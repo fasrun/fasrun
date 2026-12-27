@@ -396,6 +396,20 @@ function LiveAbout({ home }: { home: () => void }) {
   return about ? <AboutFasrunPage about={about} /> : <PageSkeleton path="/about" />;
 }
 
+function SidebarBadge({ count, testId, alert = false }: { count: number; testId: string; alert?: boolean }) {
+  const overflow = count > 99;
+  return (
+    <span
+      className={alert ? 'nav-badge fr-alert-count' : 'nav-badge'}
+      data-testid={testId}
+      data-overflow={overflow}
+      title={overflow ? String(count) : undefined}
+    >
+      {overflow ? '99+' : count}
+    </span>
+  );
+}
+
 function Workspace({
   initialPath = '/',
   initialDirty = false,
@@ -2656,9 +2670,7 @@ function Workspace({
             <Bell size={16} />
             <span className="nav-item-label">{msg('通知')}</span>
             {unreadNotificationCount > 0 && (
-              <span className="nav-badge-gray" data-testid="sidebar-unread-badge">
-                {unreadNotificationCount}
-              </span>
+              <SidebarBadge count={unreadNotificationCount} testId="sidebar-unread-badge" />
             )}
           </button>
         )}
@@ -2689,7 +2701,7 @@ function Workspace({
                     data-nav-item-id={item.id}
                     data-guide-target={guide.target === item.path || undefined}
                     data-testid={'nav-item-' + item.id}
-                    aria-label={mini ? navLabel : undefined}
+                    aria-label={mini || (showBadge && badge > 99) ? navLabel : undefined}
                     aria-current={active ? 'page' : undefined}
                     className={'nav-item' + (active ? ' active' : '')}
                     onClick={() => navigate(item.path)}
@@ -2701,16 +2713,11 @@ function Workspace({
                       {label}
                     </span>
                     {showBadge && (
-                      <span
-                        className={
-                          item.path === '/admin/plugins' && badge > 0
-                            ? 'nav-badge-gray fr-alert-count'
-                            : 'nav-badge-gray'
-                        }
-                        data-testid={'nav-badge-' + item.id}
-                      >
-                        {badge}
-                      </span>
+                      <SidebarBadge
+                        count={badge}
+                        alert={item.path === '/admin/plugins' && badge > 0}
+                        testId={'nav-badge-' + item.id}
+                      />
                     )}
                   </button>
                 );

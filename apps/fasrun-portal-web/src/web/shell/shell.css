@@ -817,21 +817,26 @@
   overflow: hidden;
   text-overflow: ellipsis;
 }
-.fr-shell .nav-badge-gray {
-  min-width: 18px;
-  height: 18px;
-  padding: 0 5px;
-  border-radius: var(--radius-pill);
+.fr-shell .nav-badge {
+  flex: 0 0 16px;
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
   background: #f1f5f9;
   color: var(--text-secondary);
   border: 1px solid var(--border-default);
-  font-size: 10.5px;
+  font-size: 10px;
   font-weight: 600;
+  line-height: 1;
   display: inline-flex;
   align-items: center;
   justify-content: center;
 }
-.fr-shell .nav-item.active .nav-badge-gray {
+.fr-shell:not(.sidebar-collapsed) .nav-badge[data-overflow='true'] {
+  font-size: 8px;
+  letter-spacing: -0.4px;
+}
+.fr-shell .nav-item.active .nav-badge {
   background: var(--brand-100);
   color: var(--brand-600);
   border-color: transparent;
@@ -844,17 +849,14 @@
 .fr-shell.sidebar-collapsed .nav-item-label {
   display: none;
 }
-.fr-shell.sidebar-collapsed .nav-badge-gray {
+.fr-shell.sidebar-collapsed .nav-badge {
   position: absolute;
-  top: 5px;
-  right: calc(var(--nav-inset) + 8px);
-  min-width: 7px;
-  width: 7px;
-  height: 7px;
-  padding: 0;
+  top: 1px;
+  right: 5px;
   font-size: 0;
   background: var(--brand-600);
-  border: 1.5px solid var(--bg-surface);
+  border: 0;
+  box-shadow: 0 0 0 1px var(--bg-surface);
 }
 .fr-shell .sidebar-footer {
   display: flex;
@@ -1264,11 +1266,11 @@
 .fr-shell .brand-lockup svg {
   filter: drop-shadow(0 1px 2px rgba(27, 86, 198, 0.24));
 }
-.fr-shell[data-theme='dark'] .nav-badge-gray {
+.fr-shell[data-theme='dark'] .nav-badge {
   background: var(--bg-subtle);
   color: var(--text-secondary);
 }
-.fr-shell .nav-item.active .nav-badge-gray {
+.fr-shell .nav-item.active .nav-badge {
   background: var(--brand-100);
   color: var(--brand-700);
 }
@@ -1309,7 +1311,12 @@
   --danger-soft: var(--fasrun-color-danger-bg);
   --danger-border: #80323e;
 }
-.fr-shell .nav-item .nav-badge-gray.fr-alert-count {
+.fr-shell .nav-item.sidebar-notifications .nav-badge {
+  background: #dc2626;
+  color: #fff;
+  border: 0;
+}
+.fr-shell .nav-item .nav-badge.fr-alert-count {
   background: var(--danger-soft);
   color: var(--danger);
   border-color: var(--danger-border);
