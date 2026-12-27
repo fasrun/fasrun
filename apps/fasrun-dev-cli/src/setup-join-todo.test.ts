@@ -395,6 +395,28 @@ describe('TC-PLATFORM-067 SETUP.md, JOIN.md, fasrun setup, fasrun node join & fa
     });
   });
 
+  it('rejects --storage / before writing any setup files', async () => {
+    const output = join(makeTemp('fasrun-root-'), 'out');
+    const result = await runCli([
+      'setup',
+      '--domain',
+      'fasrun.example.com',
+      '--identity-url',
+      'https://auth.example.com/realms/fasrun',
+      '--storage',
+      '/',
+      '--output-dir',
+      output,
+      '--confirm',
+      '--json',
+    ]);
+    expect(result.code, result.stderr).toBe(2);
+    expect(JSON.parse(result.stdout)).toMatchObject({
+      error: { code: 'FASRUN_USAGE', message: '--storage cannot be the filesystem root' },
+    });
+    expect(existsSync(output)).toBe(false);
+  });
+
   it('TC-PLATFORM-067 executes fasrun setup --plan-only --json and fasrun node join --plan-only --json via real CLI binary', async () => {
     const setupDir = join(makeTemp('fasrun-bin-setup-'), 'out');
     const setupRun = await runCli([

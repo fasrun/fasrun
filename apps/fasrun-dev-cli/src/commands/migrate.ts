@@ -34,12 +34,12 @@ export default class Migrate extends BaseCommand {
       result = await runMigrations({
         connectionString,
         plugins,
-        async migrateDbos(url) {
+        async migrateDbos(url, applicationRole) {
           // DBOS.migrate logs progress via console.log. Keep CLI stdout a single JSON envelope.
           const log = console.log;
           try {
             console.log = console.error;
-            await migrateSystemDatabase(url);
+            await migrateSystemDatabase(url, applicationRole);
           } finally {
             console.log = log;
           }

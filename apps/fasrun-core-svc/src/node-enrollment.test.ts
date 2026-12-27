@@ -5,7 +5,7 @@ import { NODE_ENROLL_PATH } from '@fasrun/plugin-environment-common';
 import { createNodeEnrollment } from './node-enrollment.js';
 import { der } from './node-certificate.js';
 
-function selfSigned(key: KeyObject, pub: KeyObject, algorithm: string) {
+function selfSigned(key: KeyObject, pub: KeyObject, algorithm: string, digest: string | null, isCa = true) {
   const id = Buffer.from(algorithm, 'hex');
   const rdn = (oid: string, name: string) => der(0x31, der(0x30, Buffer.from(oid, 'hex'), der(12, Buffer.from(name))));
   const subject = der(0x30, rdn('060355040a', 'Fasrun'), rdn('0603550403', 'Test, Root'));
@@ -17,23 +17,25 @@ function selfSigned(key: KeyObject, pub: KeyObject, algorithm: string) {
     der(0x30, der(23, Buffer.from('240101000000Z')), der(23, Buffer.from('491231235959Z'))),
     subject,
     pub.export({ format: 'der', type: 'spki' }),
-    Buffer.from('a3133011300f0603551d130101ff040530030101ff', 'hex'),
+    isCa ? Buffer.from('a3133011300f0603551d130101ff040530030101ff', 'hex') : Buffer.alloc(0),
   );
-  const signature = sign(key.asymmetricKeyType === 'ed25519' ? null : 'sha256', tbs, key);
+  const signature = sign(digest, tbs, key);
   return new X509Certificate(der(0x30, tbs, id, der(3, Buffer.of(0), signature)));
 }
-it.each(['ed25519', 'ec', 'rsa'])('enrolls a P-256 client with an in-memory %s issuer', async (type) => {
+it.each([
+  ['ed25519', '300506032b6570', null],
+  ['prime256v1', '300a06082a8648ce3d040302', 'sha256'],
+  ['secp384r1', '300a06082a8648ce3d040303', 'sha384'],
+  ['secp521r1', '300a06082a8648ce3d040304', 'sha512'],
+  ['rsa', '300d06092a864886f70d01010b0500', 'sha256'],
+] as const)('enrolls a P-256 client with an in-memory %s issuer', async (type, algorithm, digest) => {
   const { privateKey, publicKey } =
     type === 'rsa'
       ? generateKeyPairSync('rsa', { modulusLength: 2048 })
-      : type === 'ec'
-        ? generateKeyPairSync('ec', { namedCurve: 'prime256v1' })
-        : generateKeyPairSync('ed25519');
-  const ca = selfSigned(
-    privateKey,
-    publicKey,
-    type === 'rsa' ? '300d06092a864886f70d01010b0500' : type === 'ec' ? '300a06082a8648ce3d040302' : '300506032b6570',
-  );
+      : type === 'ed25519'
+        ? generateKeyPairSync('ed25519')
+        : generateKeyPairSync('ec', { namedCurve: type });
+  const ca = selfSigned(privateKey, publicKey, algorithm, digest);
   expect(ca.ca).toBe(true);
   const server = fastify();
   const options = {
@@ -49,6 +51,7 @@ it.each(['ed25519', 'ec', 'rsa'])('enrolls a P-256 client with an in-memory %s i
     const enrollment = createNodeEnrollment(server, options as unknown as Parameters<typeof createNodeEnrollment>[1]);
     const grant = enrollment.issue('org_demo', 'mem_owner', []);
     const node = generateKeyPairSync('ec', { namedCurve: 'prime256v1' });
+    const before = Date.now();
     const response = await server.inject({
       method: 'POST',
       url: NODE_ENROLL_PATH,
@@ -72,7 +75,31 @@ it.each(['ed25519', 'ec', 'rsa'])('enrolls a P-256 client with an in-memory %s i
     expect(cert.ca).toBe(false);
     expect(cert.keyUsage).toEqual(['1.3.6.1.5.5.7.3.2']);
     expect(cert.raw.includes(Buffer.from('0603551d0f0101ff040403020780', 'hex'))).toBe(true);
-    expect(cert.validToDate.getTime() - cert.validFromDate.getTime()).toBe(90 * 86400000);
+    expect(cert.raw.includes(Buffer.from(algorithm, 'hex'))).toBe(true);
+    // DER timestamps have one-second precision.
+    expect(cert.validFromDate.getTime()).toBeGreaterThanOrEqual(Math.floor(before / 1000) * 1000 - 300_000);
+    expect(cert.validFromDate.getTime()).toBeLessThanOrEqual(Date.now() - 300_000);
+    expect(cert.validToDate.getTime() - cert.validFromDate.getTime()).toBe(90 * 86400000 + 300_000);
+  } finally {
+    await server.close();
+  }
+});
+
+it.each([
+  ['secp256k1', true, 'Unsupported enrollment CA key'],
+  ['prime256v1', false, 'Enrollment certificate is not a CA'],
+] as const)('rejects invalid %s signing credentials before registering enrollment', async (namedCurve, isCa, error) => {
+  const { privateKey, publicKey } = generateKeyPairSync('ec', { namedCurve });
+  const ca = selfSigned(privateKey, publicKey, '300a06082a8648ce3d040302', 'sha256', isCa);
+  const server = fastify();
+  try {
+    expect(() =>
+      createNodeEnrollment(server, {
+        caPem: ca.toString(),
+        caKeyPem: privateKey.export({ format: 'pem', type: 'pkcs8' }),
+      } as Parameters<typeof createNodeEnrollment>[1]),
+    ).toThrow(error);
+    expect(server.hasRoute({ method: 'POST', url: NODE_ENROLL_PATH })).toBe(false);
   } finally {
     await server.close();
   }

@@ -1,6 +1,6 @@
 // Deterministic self-hosted installation wizard state machine for `fasrun setup` (SF-7 T010, D-9, R-platform-020.S1, TC-PLATFORM-067).
 import { chmodSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
-import { dirname, join, resolve } from 'node:path';
+import { dirname, join, posix, resolve } from 'node:path';
 import { stringify as stringifyYaml } from 'yaml';
 import { CliError, CliErrorCodes } from '../errors.js';
 
@@ -178,6 +178,9 @@ export async function runSetupWizard(
   if (portalUrl.username || portalUrl.password || portalUrl.pathname !== '/' || portalUrl.search || portalUrl.hash)
     throw new CliError(CliErrorCodes.USAGE, '--domain must be a bare domain or portal origin');
   const identityUrl = validateUrl(rawIdentityUrl, '--identity-url');
+  if (posix.isAbsolute(storageLocation) && posix.resolve(storageLocation) === '/') {
+    throw new CliError(CliErrorCodes.USAGE, '--storage cannot be the filesystem root');
+  }
   if (!storageLocation) {
     throw new CliError(CliErrorCodes.USAGE, 'Missing required flag --storage (or provide --resume <stateFile>)');
   }
@@ -260,7 +263,7 @@ export async function runSetupWizard(
             portalBaseUrl: portalUrl.origin,
             workbenchUrl: portalUrl.origin,
             // Legacy storage descriptions are not container mount paths.
-            storageDir: storageLocation.startsWith('/') ? storageLocation : '/var/lib/fasrun',
+            storageDir: posix.isAbsolute(storageLocation) ? posix.resolve(storageLocation) : '/var/lib/fasrun',
             telemetry: { level: telemetryLevel },
           },
           observability: {

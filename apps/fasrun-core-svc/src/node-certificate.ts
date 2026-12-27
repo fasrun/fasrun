@@ -43,10 +43,18 @@ function time(ms: number) {
 function attribute(oid: string, value: string) {
   return der(0x31, seq(der(6, hex(oid)), der(12, Buffer.from(value))));
 }
-function signatureAlgorithm(key: KeyObject) {
+export function signatureAlgorithm(key: KeyObject) {
   if (key.asymmetricKeyType === 'ed25519') return { id: hex('300506032b6570'), digest: null };
-  if (key.asymmetricKeyType === 'ec' && key.asymmetricKeyDetails?.namedCurve === 'prime256v1')
-    return { id: hex('300a06082a8648ce3d040302'), digest: 'sha256' };
+  if (key.asymmetricKeyType === 'ec') {
+    switch (key.asymmetricKeyDetails?.namedCurve) {
+      case 'prime256v1':
+        return { id: hex('300a06082a8648ce3d040302'), digest: 'sha256' };
+      case 'secp384r1':
+        return { id: hex('300a06082a8648ce3d040303'), digest: 'sha384' };
+      case 'secp521r1':
+        return { id: hex('300a06082a8648ce3d040304'), digest: 'sha512' };
+    }
+  }
   if (key.asymmetricKeyType === 'rsa') return { id: hex('300d06092a864886f70d01010b0500'), digest: 'sha256' };
   throw Error('Unsupported enrollment CA key');
 }
@@ -67,7 +75,7 @@ export function signNodeCertificate(ca: X509Certificate, caKey: KeyObject, publi
     der(2, serial),
     algorithm.id,
     issuerName(ca),
-    seq(time(now), time(now + 90 * 86400000)),
+    seq(time(now - 300_000), time(now + 90 * 86400000)),
     subject,
     publicKey.export({ type: 'spki', format: 'der' }),
     der(0xa3, extensions),

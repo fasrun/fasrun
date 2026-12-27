@@ -1,3 +1,4 @@
+{{- $storageDir := trimSuffix "/" .Values.core.storageDir -}}
 apiVersion: apps/v1
 kind: Deployment
 metadata:
@@ -7,6 +8,10 @@ metadata:
     app.kubernetes.io/name: fasrun-core-svc
 spec:
   replicas: {{ .Values.core.replicas }}
+  {{- if and .Values.core.storageClaimName (eq (int .Values.core.replicas) 1) }}
+  strategy:
+    type: Recreate
+  {{- end }}
   selector:
     matchLabels:
       app.kubernetes.io/name: fasrun-core-svc
@@ -81,9 +86,9 @@ spec:
             - name: FASRUN_TELEMETRY_LEVEL
               value: {{ .Values.core.telemetry.level | quote }}
             {{- end }}
-            {{- if .Values.core.storageDir }}
+            {{- if $storageDir }}
             - name: FASRUN_CORE_STORAGE_DIR
-              value: {{ .Values.core.storageDir | quote }}
+              value: {{ $storageDir | quote }}
             {{- end }}
             {{- $oidcIssuer := .Values.core.oidc.issuer }}
             {{- if and (not $oidcIssuer) .Values.keycloak.enabled }}
@@ -192,9 +197,9 @@ spec:
           volumeMounts:
             - name: tmp
               mountPath: /tmp
-            {{- if and .Values.core.storageDir (ne .Values.core.storageDir "/tmp") }}
+            {{- if and $storageDir (ne $storageDir "/tmp") }}
             - name: storage
-              mountPath: {{ .Values.core.storageDir | quote }}
+              mountPath: {{ $storageDir | quote }}
             {{- end }}
           livenessProbe:
             httpGet:
@@ -215,7 +220,7 @@ spec:
       volumes:
         - name: tmp
           emptyDir: {}
-        {{- if and .Values.core.storageDir (ne .Values.core.storageDir "/tmp") }}
+        {{- if and $storageDir (ne $storageDir "/tmp") }}
         - name: storage
           {{- with .Values.core.storageClaimName }}
           persistentVolumeClaim:

@@ -76,3 +76,18 @@ it.skipIf(!helm)('preserves the M0 deployment and enables private production ser
   expect(custom).toMatch(/name: data\s+emptyDir: {}/);
   expect(custom).toContain('http://custom:7010');
 });
+
+it.skipIf(!helm)('recreates single-replica Core with a PVC and mounts /tmp only once', () => {
+  const core = (values: string) => render('--show-only', 'templates/core-svc.yaml', '--set', values);
+  const pvc = core('core.storageClaimName=work-data,core.storageDir=/data/');
+  expect(pvc).toMatch(/strategy:\s+type: Recreate/);
+  expect(pvc).toContain('claimName: "work-data"');
+  expect(pvc).toContain('mountPath: "/data"');
+  expect(core('core.storageClaimName=shared,core.storageDir=/data,core.replicas=2')).not.toContain('type: Recreate');
+  const tmp = core('core.storageDir=/tmp/');
+  expect(tmp).not.toContain('type: Recreate');
+  expect(tmp).toMatch(/FASRUN_CORE_STORAGE_DIR\s+value: "\/tmp"/);
+  expect(tmp.match(/mountPath:/g)).toHaveLength(1);
+  expect(tmp).toContain('mountPath: /tmp');
+  expect(tmp).not.toContain('name: storage');
+});

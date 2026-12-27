@@ -31,6 +31,59 @@ async function freshDb(): Promise<TestDatabase> {
 }
 
 describe('migration runner and base-data sync (R-platform-008)', () => {
+  it('backfills only migration-owned DBOS objects and grants future functions without PUBLIC EXECUTE', async () => {
+    const db = await freshDb();
+    const owner = new pg.Client({ connectionString: db.ownerUrl });
+    const app = new pg.Client({ connectionString: db.appUrl });
+    await owner.connect();
+    await app.connect();
+    try {
+      await owner.query(`
+        ALTER DEFAULT PRIVILEGES REVOKE EXECUTE ON FUNCTIONS FROM PUBLIC;
+        CREATE SCHEMA dbos;
+        CREATE TABLE dbos."Old Table" (id serial primary key);
+        CREATE FUNCTION dbos."Old Func"(int) RETURNS int LANGUAGE sql AS 'SELECT $1';
+        CREATE FUNCTION dbos."Old Func"() RETURNS int LANGUAGE sql AS 'SELECT 2';
+      `);
+      const roles: (string | undefined)[] = [];
+      const migrate = () =>
+        runMigrations({
+          connectionString: db.ownerUrl,
+          plugins: [],
+          migrateDbos: (url, role) => {
+            expect(url).toBe(db.ownerUrl);
+            roles.push(role);
+            return Promise.resolve();
+          },
+        });
+      await migrate();
+      expect(roles).toEqual(['fasrun_app']);
+      await owner.query("CREATE FUNCTION dbos.future() RETURNS int LANGUAGE sql AS 'SELECT 3'");
+      await app.query('CREATE TABLE dbos.app_state (id serial)');
+      await app.query("CREATE FUNCTION dbos.app_func() RETURNS int LANGUAGE sql AS 'SELECT 4'");
+      await owner.query(`
+        REVOKE ALL ON TABLE dbos."Old Table" FROM fasrun_app;
+        REVOKE ALL ON SEQUENCE dbos."Old Table_id_seq" FROM fasrun_app;
+        REVOKE EXECUTE ON FUNCTION dbos."Old Func"(int) FROM fasrun_app;
+      `);
+      await migrate();
+      expect(roles).toEqual(['fasrun_app', undefined]);
+      const query = await app.query('INSERT INTO dbos."Old Table" DEFAULT VALUES RETURNING id');
+      expect(query.rows).toEqual([{ id: 1 }]);
+      await app.query('UPDATE dbos."Old Table" SET id=5');
+      await app.query('DELETE FROM dbos."Old Table"');
+      expect((await app.query('SELECT dbos."Old Func"(1) + dbos."Old Func"() + dbos.future() AS result')).rows).toEqual(
+        [{ result: 6 }],
+      );
+      expect((await owner.query("SELECT relacl FROM pg_class WHERE oid='dbos.app_state'::regclass")).rows).toEqual([
+        { relacl: null },
+      ]);
+    } finally {
+      await app.end();
+      await owner.end();
+    }
+  });
+
   it('TC-PLATFORM-024 runs all migrations on first call and reports no pending migrations on second call', async () => {
     const db = await freshDb();
     const plugins = discoverPluginMigrations(REPO_ROOT);

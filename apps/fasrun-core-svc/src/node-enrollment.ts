@@ -1,5 +1,5 @@
 import { createHash, createPrivateKey, createPublicKey, randomBytes, X509Certificate } from 'node:crypto';
-import { signNodeCertificate } from './node-certificate.js';
+import { signatureAlgorithm, signNodeCertificate } from './node-certificate.js';
 import type { AuditService } from '@fasrun/backend-plugin-api';
 import { newId } from '@fasrun/contracts-core';
 import {
@@ -36,6 +36,8 @@ const digest = (value: string) => createHash('sha256').update(value).digest('hex
 export function createNodeEnrollment(server: FastifyInstance, options: JoinOptions) {
   const ca = new X509Certificate(options.caPem);
   const caKey = createPrivateKey(options.caKeyPem);
+  if (!ca.ca) throw Error('Enrollment certificate is not a CA');
+  signatureAlgorithm(caKey);
   if (!ca.checkPrivateKey(caKey)) throw Error('Enrollment CA key mismatch');
   // Single-host grants. Only a digest is retained. Restart and refresh both invalidate unused grants.
   const grants = new Map<string, Grant>();

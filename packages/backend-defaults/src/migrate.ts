@@ -67,7 +67,7 @@ export interface RunMigrationsOptions {
   /** Application role granted schema/table privileges (default: `fasrun_app`). */
   appRole?: string;
   /** Apply SDK system migrations under the same lock, before the runtime uses the less privileged role. */
-  migrateDbos?: (connectionString: string) => Promise<void>;
+  migrateDbos?: (connectionString: string, applicationRole?: string) => Promise<void>;
 }
 
 export interface PluginMigrateReport {
@@ -258,7 +258,44 @@ export async function runMigrations(options: RunMigrationsOptions): Promise<Migr
       `ALTER DEFAULT PRIVILEGES IN SCHEMA dbos GRANT USAGE, SELECT, UPDATE ON SEQUENCES TO ${qAppRole}`,
     );
 
-    await options.migrateDbos?.(options.connectionString);
+    await client.query(`ALTER DEFAULT PRIVILEGES IN SCHEMA dbos GRANT EXECUTE ON FUNCTIONS TO ${qAppRole}`);
+
+    if (options.migrateDbos) {
+      // DBOS 5.7 issues GRANT ON ALL ... IN SCHEMA when given a role. On a mixed-owner
+      // installation this can fail on runtime-created objects. Use scoped grants below instead.
+      const foreignObjects = await client.query(`
+        SELECT 1 FROM pg_class
+        WHERE relnamespace = 'dbos'::regnamespace AND relowner <> current_user::regrole
+        UNION ALL
+        SELECT 1 FROM pg_proc
+        WHERE pronamespace = 'dbos'::regnamespace AND proowner <> current_user::regrole
+        LIMIT 1`);
+      await options.migrateDbos(options.connectionString, foreignObjects.rows.length ? undefined : appRole);
+    }
+
+    // Default privileges only cover new objects. Qualify overloads by their complete signature.
+    await client.query(`
+      DO $$
+      DECLARE obj record;
+      BEGIN
+        FOR obj IN
+          SELECT relkind, relname FROM pg_class
+          WHERE relnamespace = 'dbos'::regnamespace AND relowner = current_user::regrole
+            AND relkind IN ('r', 'p', 'S')
+        LOOP
+          IF obj.relkind = 'S' THEN
+            EXECUTE format('GRANT USAGE, SELECT, UPDATE ON SEQUENCE dbos.%I TO ${qAppRole}', obj.relname);
+          ELSE
+            EXECUTE format('GRANT SELECT, INSERT, UPDATE, DELETE ON TABLE dbos.%I TO ${qAppRole}', obj.relname);
+          END IF;
+        END LOOP;
+        FOR obj IN
+          SELECT oid::regprocedure AS signature FROM pg_proc
+          WHERE pronamespace = 'dbos'::regnamespace AND proowner = current_user::regrole AND prokind = 'f'
+        LOOP
+          EXECUTE format('GRANT EXECUTE ON FUNCTION %s TO ${qAppRole}', obj.signature);
+        END LOOP;
+      END $$`);
 
     const pluginReports: PluginMigrateReport[] = [];
     let totalApplied = 0;
