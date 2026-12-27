@@ -1070,6 +1070,29 @@ describe('TC-ID-002 Five-Step Member Offboarding, Directory Sync & Admin HTTP Ro
       rbacRepository,
       audit,
     });
+    await expect(
+      minimalOffboarding.offboardMember({
+        orgId,
+        memberId: orgAdmin.id,
+        triggeredBy: 'manual',
+        actorId: adminId,
+        requestId: 'last-admin',
+      }),
+    ).rejects.toMatchObject({ details: { problemCode: 'identity.last_org_admin' } });
+    const successor = await directoryRepository.createMember({
+      orgId,
+      name: 'New Admin',
+      email: 'newadmin@xinghe.test',
+      createdBy: adminId,
+    });
+    await rbacRepository.insertRoleAssignment({
+      orgId,
+      memberId: successor.id,
+      roleCode: 'org_admin',
+      scopeType: 'organization',
+      scopeRefId: orgId,
+      createdBy: adminId,
+    });
     const minimalRes = await minimalOffboarding.offboardMember({
       orgId,
       memberId: orgAdmin.id,

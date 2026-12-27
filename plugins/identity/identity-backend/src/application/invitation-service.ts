@@ -3,6 +3,8 @@ import type { OrgScopedDatabaseService } from '@fasrun/backend-defaults';
 import type { AuditService } from '@fasrun/backend-plugin-api';
 import { ErrorCodes, FasrunError, isId, newId, PLATFORM_ORG_ID } from '@fasrun/contracts-core';
 import {
+  organizationOnlyRoles,
+  teamOnlyRoles,
   acceptInvitation,
   invitationInput,
   tenantGrant,
@@ -29,7 +31,10 @@ export interface MembershipOptions {
   database: OrgScopedDatabaseService;
   audit: AuditService;
   keycloak?: KeycloakAdminClient | undefined;
-  candidates: (org: string, provider: 'feishu' | 'slack') => Promise<DirectoryCandidate[]>;
+  candidates: (
+    org: string,
+    provider: 'feishu' | 'slack',
+  ) => Promise<(DirectoryCandidate & { realmMatched?: boolean })[]>;
   send: (email: string, path: string) => Promise<void>;
   subject: (orgId: string, email: string) => Promise<string | undefined>;
 }
@@ -87,7 +92,7 @@ export function authorizeGrant(m: Manager, teamIds: string[], role: string) {
     (!['member', 'viewer'].includes(role) || !teamIds.length || teamIds.some((t) => !m.teams.includes(t)))
   )
     denied();
-  if (role === 'team_lead' && !teamIds.length) denied();
+  if (teamOnlyRoles.has(role) && !teamIds.length) denied();
 }
 export async function grant(
   store: InvitationStore,
@@ -101,9 +106,7 @@ export async function grant(
   for (const teamId of teamIds)
     if (!current.some((t) => t.id === teamId))
       await store.directory.addMemberToTeam({ orgId: m.orgId, memberId: id, teamId, createdBy: m.actorId });
-  const local =
-    teamIds.length > 0 &&
-    !['org_admin', 'security_admin', 'budget_admin', 'operator', 'env_template_admin'].includes(roleCode);
+  const local = teamIds.length > 0 && !organizationOnlyRoles.has(roleCode);
   for (const scopeRefId of local ? teamIds : [m.orgId])
     await store.roles.insertRoleAssignment({
       orgId: m.orgId,
@@ -137,8 +140,8 @@ export function createInvitationService(o: MembershipOptions) {
     external?: { provider: string; subject: string },
   ) {
     const { org, team } = await validate(store, m, teams, role);
-    if (!kc) return o.subject(m.orgId, email);
-    const sub = await kc.ensureUser({
+    if (!kc) return { id: await o.subject(m.orgId, email), created: false, linked: false };
+    const account = await kc.ensureUser({
       email,
       name,
       orgId: org.id,
@@ -148,9 +151,18 @@ export function createInvitationService(o: MembershipOptions) {
       roleCode: role,
       ...(team ? { teamId: team.id, teamName: team.name } : {}),
     });
-    if (external && (external.provider === 'feishu' || external.provider === 'slack'))
-      await kc.linkFederatedIdentity(sub, external.provider, external.subject);
-    return sub;
+    if (external && (external.provider === 'feishu' || external.provider === 'slack')) {
+      const local = await store.directory.getMemberById(m.orgId, id);
+      if (account.created || local?.externalSubject === account.id) {
+        // Re-check against the current connector, never trust the issuer's request fields.
+        const candidates = await o.candidates(m.orgId, external.provider);
+        if (candidates.some((c) => c.realmMatched && c.externalUserId === external.subject && c.email === email)) {
+          await kc.linkFederatedIdentity(account.id, external.provider, external.subject, m.orgId);
+          return { ...account, linked: true };
+        }
+      }
+    }
+    return { ...account, linked: false };
   }
   async function deliver(row: InviteRow, token: string) {
     if (row.email) {
@@ -195,12 +207,10 @@ export function createInvitationService(o: MembershipOptions) {
       const token = secret(m.orgId),
         id = newId('inv');
       const inviteeName = entry?.name ?? first?.name ?? input.inviteeName ?? null;
-      if (first && kc) await ensure(store, m, first.id, first.email, first.name, teamIds, roleCode);
-      if (entry)
-        await ensure(store, m, 'mem_' + id.slice(4), entry.email, entry.name, teamIds, roleCode, {
-          provider: entry.externalProvider,
-          subject: entry.externalUserId,
-        });
+      if (first && kc) {
+        const account = await ensure(store, m, first.id, first.email, first.name, teamIds, roleCode);
+        if (account.created && account.id) await kc.sendSetupPasswordEmail(account.id);
+      }
       const row = await store.insert({
         orgId: m.orgId,
         id,
@@ -225,11 +235,12 @@ export function createInvitationService(o: MembershipOptions) {
     }
     return { items };
   }
-  async function resolve(store: InvitationStore, token: string) {
+  async function resolve(store: InvitationStore, token: string, readOnly = false) {
+    const find = readOnly ? store.findReadOnly : store.find;
     const hash = digest(token);
-    const row = await store.find('tokenHash', hash);
+    const row = await find('tokenHash', hash);
     if (!row || !timingSafeEqual(Buffer.from(row.tokenHash, 'hex'), Buffer.from(hash, 'hex'))) invalid();
-    const parent = row.parentId ? await store.find('id', row.parentId) : undefined;
+    const parent = row.parentId ? await find('id', row.parentId) : undefined;
     if (row.parentId && !parent) invalid();
     return { row, parent, state: parent && status(parent) !== 'pending' ? status(parent) : status(row) };
   }
@@ -247,7 +258,14 @@ export function createInvitationService(o: MembershipOptions) {
       const rows = await invitationStore(o.database, m.orgId).list();
       return {
         items: rows
-          .filter((r) => !r.parentId && (m.admin || r.teamIds.some((id) => m.teams.includes(id))))
+          .filter(
+            (r) =>
+              !r.parentId &&
+              (m.admin ||
+                (['member', 'viewer'].includes(r.roleCode) &&
+                  r.teamIds.length > 0 &&
+                  r.teamIds.every((id) => m.teams.includes(id)))),
+          )
           .map((r) => ({
             ...summary(r),
             canManage:
@@ -286,23 +304,22 @@ export function createInvitationService(o: MembershipOptions) {
     },
     async preview(token: string): Promise<InvitationPreview> {
       const orgId = target(token);
-      return invitationTransaction(o.database, orgId, async (s) => {
-        const { row, state } = await resolve(s, token);
-        const org = await s.directory.getOrganization(orgId);
-        if (!org || org.deactivatedAt || org.archivedAt) invalid();
-        const teamNames = (await s.directory.listTeams(orgId))
-          .filter((t) => row.teamIds.includes(t.id) && !t.deactivatedAt)
-          .map((t) => t.name);
-        return {
-          organizationName: org.name,
-          teamNames,
-          roleCode: row.roleCode,
-          status: teamNames.length === row.teamIds.length ? state : 'revoked',
-          maskedEmail: row.email?.replace(/^(.).*@/, '$1***@') ?? null,
-          allowedDomains: row.allowedDomains,
-          loginMethods: row.externalProvider ? [row.externalProvider] : kc ? ['email', 'SSO'] : ['SSO'],
-        };
-      });
+      const s = invitationStore(o.database, orgId);
+      const { row, state } = await resolve(s, token, true);
+      const org = await s.directory.getOrganization(orgId);
+      if (!org || org.deactivatedAt || org.archivedAt) invalid();
+      const teamNames = (await s.directory.listTeams(orgId))
+        .filter((t) => row.teamIds.includes(t.id) && !t.deactivatedAt)
+        .map((t) => t.name);
+      return {
+        organizationName: org.name,
+        teamNames,
+        roleCode: row.roleCode,
+        status: teamNames.length === row.teamIds.length ? state : 'revoked',
+        maskedEmail: row.email?.replace(/^(.).*@/, '$1***@') ?? null,
+        allowedDomains: row.allowedDomains,
+        loginMethods: row.externalProvider ? [row.externalProvider] : kc ? ['email', 'SSO'] : ['SSO'],
+      };
     },
     async accept(input: unknown, session?: Member) {
       const { token, email: provided, name } = acceptInvitation.parse(input),
@@ -310,7 +327,8 @@ export function createInvitationService(o: MembershipOptions) {
       const result = await invitationTransaction(o.database, orgId, async (s) => {
         const { row, parent, state } = await resolve(s, token);
         if (state !== 'pending') invalid();
-        if (session && row.email && session.email.toLowerCase() !== row.email) denied();
+        if (session && (row.email ?? provided) && session.email.trim().toLowerCase() !== (row.email ?? provided))
+          throw new FasrunError(ErrorCodes.FORBIDDEN, '当前浏览器已登录其他账号，请先退出或使用无痕窗口打开邀请链接');
         const email = provided ?? row.email ?? session?.email.toLowerCase();
         if (
           !email ||
@@ -347,30 +365,11 @@ export function createInvitationService(o: MembershipOptions) {
             lastSentAt: new Date(),
             expiresAt: new Date(Math.min(row.expiresAt.getTime(), Date.now() + 1800000)),
           });
-          try {
-            await o.send(email, path(proof));
-          } catch {
-            throw new FasrunError(ErrorCodes.CONFLICT, '验证邮件无法发送，请联系管理员检查发信配置');
-          }
-          await audit(m, 'invitation_verification_sent', { id: child.id, parentId: row.id });
-          return { verificationRequired: true };
+          return { verificationRequired: true as const, proof, email, child, m };
         }
-        const id = existing?.id ?? 'mem_' + row.id.slice(4),
+        const id = existing?.id ?? newId('mem'),
           display = name ?? row.inviteeName ?? session?.name ?? email.split('@')[0]!;
-        const sub =
-          trusted ??
-          (await ensure(
-            s,
-            m,
-            id,
-            email,
-            display,
-            teamIds,
-            roleCode,
-            row.externalProvider && row.externalUserId
-              ? { provider: row.externalProvider, subject: row.externalUserId }
-              : undefined,
-          ));
+        const sub = trusted ?? existing?.externalSubject;
         if (sub) {
           const linked = await s.directory.findMemberBySubject(orgId, sub);
           if (linked && linked.id !== id) denied();
@@ -417,19 +416,68 @@ export function createInvitationService(o: MembershipOptions) {
           roleCode,
           invitedBy: row.invitedBy,
         });
-        return { memberId: id, orgId, loginReady: !!sub, setup: !trusted && !row.externalProvider ? sub : undefined };
+        return { memberId: id, sub, email, display, teamIds, roleCode, row, m, verificationRequired: false as const };
       });
-      if ('verificationRequired' in result) return result;
-      let setupSent = false;
-      if (result.setup && kc) {
+      // Never hold the organization's write lock while waiting for SMTP, an IdP or directory IO.
+      if (result.verificationRequired) {
+        const { child, email, proof, m } = result;
         try {
-          await kc.sendSetupPasswordEmail(result.setup);
-          setupSent = true;
+          await o.send(email, path(proof));
         } catch {
-          /* Membership is committed. Recovery is available on the login screen. */
+          await invitationTransaction(o.database, orgId, async (s) => {
+            const current = await s.find('id', child.id);
+            if (current?.status === 'pending') await s.update(child.id, { status: 'revoked' });
+          });
+          await audit(m, 'invitation_verification_failed', { id: child.id });
+          throw new FasrunError(ErrorCodes.CONFLICT, '验证邮件无法发送，请联系管理员检查发信配置');
+        }
+        await audit(m, 'invitation_verification_sent', { id: child.id, parentId: child.parentId });
+        return { verificationRequired: true };
+      }
+      const { memberId, email, display, teamIds, roleCode, row, m } = result;
+      let loginReady = !!result.sub,
+        setupSent = false;
+      if (!loginReady) {
+        try {
+          const account = await ensure(
+            invitationStore(o.database, orgId),
+            m,
+            memberId,
+            email,
+            display,
+            teamIds,
+            roleCode,
+            row.externalProvider && row.externalUserId
+              ? { provider: row.externalProvider, subject: row.externalUserId }
+              : undefined,
+          );
+          const sub = account.id;
+          if (sub) {
+            await invitationTransaction(o.database, orgId, async (s) => {
+              const current = await s.directory.getMemberById(orgId, memberId);
+              const linked = await s.directory.findMemberBySubject(orgId, sub);
+              if (
+                !current ||
+                current.deactivatedAt ||
+                (current.externalSubject && current.externalSubject !== sub) ||
+                (linked && linked.id !== memberId)
+              )
+                denied();
+              await s.directory.updateMemberExternalSubject(orgId, memberId, sub);
+            });
+            loginReady = true;
+            await audit(m, 'invitation_subject_linked', { memberId });
+            if (account.created && !account.linked && kc) {
+              await kc.sendSetupPasswordEmail(sub);
+              setupSent = true;
+            }
+          }
+        } catch {
+          await audit(m, 'invitation_provisioning_failed', { memberId });
+          return { orgId, memberId, setupSent, loginReady: false };
         }
       }
-      return { orgId, memberId: result.memberId, loginReady: result.loginReady, setupSent };
+      return { orgId, memberId, loginReady, setupSent };
     },
   };
 }

@@ -183,10 +183,9 @@ export function createPortalHost(options: PortalHostOptions = {}): PortalHost {
     }
   });
   server.all('/api/*', async (request: FastifyRequest, reply: FastifyReply) => {
-    const trusted = await auth?.proxyHeaders(request);
-    const invitation =
-      (request.method === 'GET' && request.url.split('?')[0] === '/api/identity/v1/invitations/preview') ||
-      (request.method === 'POST' && request.url === '/api/identity/v1/invitations/accept');
+    const preview = request.method === 'GET' && request.url.split('?')[0] === '/api/identity/v1/invitations/preview';
+    const trusted = preview ? undefined : await auth?.proxyHeaders(request);
+    const invitation = preview || (request.method === 'POST' && request.url === '/api/identity/v1/invitations/accept');
     if (invitation) reply.header('cache-control', 'no-store').header('referrer-policy', 'no-referrer');
     if (auth && !trusted && !invitation) return reply.code(401).send();
     const target = new URL('http://portal.invalid' + request.url);

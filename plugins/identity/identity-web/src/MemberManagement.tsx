@@ -1,4 +1,12 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react';
+import { ServiceAccounts } from './ServiceAccounts.js';
+import { SecretCopy } from './SecretCopy.js';
+import {
+  organizationOnlyRoles,
+  teamOnlyRoles,
+  type MemberOffboardingResult,
+  type ServiceAccountToken,
+} from '@fasrun/plugin-identity-common';
 import { tenantRoles, type DirectoryCandidate, type InvitationSummary } from '@fasrun/plugin-identity-common';
 import { Button, Card } from '@fasrun/ui';
 import { memberStyles } from './member-styles.js';
@@ -8,9 +16,10 @@ interface Person {
   email: string;
   status: string;
   teams: { id: string; name: string }[];
-  roles: { assignmentId: string; scopeName: string; roleCode: string }[];
+  roles: { assignmentId: string; scopeName: string; scopeRefId?: string; scopeType?: string; roleCode: string }[];
 }
 interface Team {
+  canManage?: boolean;
   id: string;
   name: string;
   slug: string;
@@ -38,9 +47,12 @@ export interface MemberApi {
   ) => Promise<{
     items?: { email?: string; code?: string; acceptUrl?: string; delivery?: string }[];
     acceptUrl?: string;
-    offboarding?: { steps: unknown };
+    offboarding?: MemberOffboardingResult;
+    plaintextToken?: string;
     verificationRequired?: boolean;
   }>;
+  listTokens?: (id: string) => Promise<readonly ServiceAccountToken[]>;
+  refreshScopes?: () => Promise<void>;
   refresh: () => void;
 }
 const labels: Record<string, string> = {
@@ -76,7 +88,7 @@ const split = (s: string) => [
       .filter(Boolean),
   ),
 ];
-const titles = ['组织成员', '待接受邀请', '团队管理', '目录同步与关联'];
+const titles = ['组织成员', '待接受邀请', '团队管理', '目录同步与关联', '服务账号'];
 type Panel =
   | '邀请成员'
   | '新建团队'
@@ -88,11 +100,26 @@ type Panel =
   | '停用团队'
   | '撤销角色'
   | '撤销邀请';
-export function MemberManagement({ api }: { api: MemberApi }) {
-  const { members, teams, canAdmin: admin, invitations, runs, links, accounts } = api.data;
+function canRemove(v: Person, team: string) {
+  const local = v.roles.filter((r) => r.scopeType === 'team' && r.scopeRefId === team);
+  return local.length > 0 && local.every((r) => ['member', 'viewer'].includes(r.roleCode));
+}
+function offboardSummary(r: MemberOffboardingResult) {
+  const { step1AccountAndCredentials: a, step2Nodes: b, step3Works: c, step4Todos: d, step5Preservation: e } = r;
+  return `5 步离职已完成 · ① 已停用账号，撤销 ${a.revokedSessionCount} 个会话、${a.revokedPatCount} 个 PAT · ② 吊销 ${b.revokedNodeIds.length} 个节点 · ③ 暂停 ${c.pausedWorkIds.length} 项工作 · ④ 转派 ${d.reassignedTodoIds.length} 条待办，升级 ${d.escalatedTodoIds.length} 条 · ⑤ ${e.historyPreserved ? '历史记录已保留' : '请核对历史记录'}`;
+}
+export function MemberManagement({
+  api,
+  canManageServiceAccounts = false,
+}: {
+  api: MemberApi;
+  canManageServiceAccounts?: boolean;
+}) {
+  const teams = api.data.teams.filter((t) => t.canManage !== false);
+  const { members, canAdmin: admin, invitations, runs, links, accounts } = api.data;
   const params = new URLSearchParams(window.location.search);
   const [tab, setTab] = useState(params.get('tab') === 'teams' ? 2 : 0);
-  const [panel, open] = useState<Panel | null>(admin && params.get('action') === 'create' ? '新建团队' : null);
+  const [panel, open] = useState<Panel | null>(null);
   const [target, setTarget] = useState(''),
     [query, search] = useState(''),
     [team, filter] = useState(''),
@@ -105,11 +132,40 @@ export function MemberManagement({ api }: { api: MemberApi }) {
   const [error, fail] = useState(''),
     [receipt, notice] = useState(''),
     [secrets, setSecrets] = useState<string[]>([]);
+  const [reactivate, setReactivate] = useState('');
+  const [now, setNow] = useState(Date.now);
+  useEffect(() => {
+    if (tab !== 1) return;
+    const timer = setInterval(() => setNow(Date.now()), 1000);
+    return () => clearInterval(timer);
+  }, [tab]);
+  const cooldown = (at?: string | null) => (at ? Math.max(0, Math.ceil((Date.parse(at) + 60000 - now) / 1000)) : 0);
+  useEffect(() => {
+    if (!admin) return;
+    const create = () => {
+      setTab(2);
+      setTarget('');
+      open('新建团队');
+      setSecrets([]);
+      fail('');
+      notice('');
+      const url = new URL(window.location.href);
+      if (url.searchParams.has('action')) {
+        url.searchParams.delete('action');
+        history.replaceState(history.state, '', url);
+      }
+    };
+    const query = new URLSearchParams(location.search);
+    if (query.get('tab') === 'teams' && query.get('action') === 'create') create();
+    window.addEventListener('fasrun:create-team', create);
+    return () => window.removeEventListener('fasrun:create-team', create);
+  }, [admin]);
   const dialog = useRef<HTMLDialogElement>(null);
   const selected = teams.find((t) => t.id === target),
     person = members.find((v) => v.id === target);
   const show = (p: Panel, id = '') => {
     fail('');
+    setReactivate('');
     notice('');
     setSecrets([]);
     setTarget(id);
@@ -166,6 +222,7 @@ export function MemberManagement({ api }: { api: MemberApi }) {
     if (busy) return;
     working(true);
     fail('');
+    setReactivate('');
     notice('');
     setSecrets([]);
     try {
@@ -193,13 +250,17 @@ export function MemberManagement({ api }: { api: MemberApi }) {
           (result.acceptUrl
             ? '邮件未送达，请复制链接'
             : result.offboarding
-              ? '5 步离职已完成，请核对审计记录。'
+              ? offboardSummary(result.offboarding)
               : '已更新'),
       );
       if (!stay) open(null);
       if (path === 'invitations') setTab(1);
+      if (stay && method !== 'DELETE') dialog.current?.querySelector('form')?.reset();
       api.refresh();
+      if (path === 'teams' || method === 'PATCH' || (path.startsWith('teams/') && path.endsWith('/deactivate')))
+        await api.refreshScopes?.();
     } catch (e) {
+      if (admin && e instanceof Error && 'memberId' in e && typeof e.memberId === 'string') setReactivate(e.memberId);
       fail(e instanceof Error ? e.message : '操作未完成，请重试');
     } finally {
       working(false);
@@ -240,6 +301,7 @@ export function MemberManagement({ api }: { api: MemberApi }) {
       case '增删成员':
         return send('teams/' + target + '/members', { memberId: value('member') }, undefined, true);
       case '授角色':
+        if (teamOnlyRoles.has(roles) && !value('scope')) return fail('请先新建团队');
         return send('roles/assign', {
           memberId: target,
           roleCode: roles,
@@ -262,20 +324,13 @@ export function MemberManagement({ api }: { api: MemberApi }) {
     <>
       {error && <p role="alert">{error}</p>}
       {receipt && <p role="status">{receipt}</p>}
+      {reactivate && admin && (
+        <Button type="button" onClick={() => show('重新激活', reactivate)}>
+          重新激活该成员
+        </Button>
+      )}
       {secrets.map((link) => (
-        <div key={link} className="mi-row">
-          <input aria-label="仅展示一次的邀请链接" value={link} readOnly onFocus={(e) => e.target.select()} />
-          <Button
-            onClick={() =>
-              void navigator.clipboard.writeText(link).then(
-                () => notice('已复制，请通过可信渠道分享'),
-                () => fail('请手动复制链接'),
-              )
-            }
-          >
-            复制链接
-          </Button>
-        </div>
+        <SecretCopy value={link} key={link} label="仅展示一次的邀请链接" />
       ))}
       {secrets.length > 0 && (
         <small>
@@ -301,7 +356,7 @@ export function MemberManagement({ api }: { api: MemberApi }) {
         {[
           ['活跃成员', people.length],
           ['待接受邀请', pending],
-          ['活跃团队', teams.length],
+          ['活跃团队', api.data.teams.length],
           ['已离职', members.length - people.length],
         ].map(([title, count]) => (
           <div key={title}>
@@ -312,7 +367,7 @@ export function MemberManagement({ api }: { api: MemberApi }) {
       </div>
       <nav>
         {titles.map((t, i) =>
-          i === 3 && !admin ? null : (
+          (i === 3 && !admin) || (i === 4 && !canManageServiceAccounts) ? null : (
             <button
               key={t}
               aria-pressed={tab === i}
@@ -322,7 +377,7 @@ export function MemberManagement({ api }: { api: MemberApi }) {
                 setSecrets([]);
               }}
             >
-              {t} <b>{[members.length, pending, teams.length, links.length][i]}</b>
+              {t} <b>{[members.length, pending, api.data.teams.length, links.length, accounts.length][i]}</b>
             </button>
           ),
         )}
@@ -408,8 +463,11 @@ export function MemberManagement({ api }: { api: MemberApi }) {
                 {v.canManage && ['pending', 'expired'].includes(v.status) && (
                   <>
                     {v.email && (
-                      <Button disabled={busy} onClick={() => void send('invitations/' + v.id + '/resend')}>
-                        重发邮件
+                      <Button
+                        disabled={busy || cooldown(v.lastSentAt) > 0}
+                        onClick={() => void send('invitations/' + v.id + '/resend')}
+                      >
+                        {cooldown(v.lastSentAt) > 0 ? `${cooldown(v.lastSentAt)} 秒后可重发` : '重发邮件'}
                       </Button>
                     )}
                     <button className="mi-risk" onClick={() => show('撤销邀请', v.id)}>
@@ -422,7 +480,7 @@ export function MemberManagement({ api }: { api: MemberApi }) {
           </>
         )}
         {tab === 2 &&
-          teams.map((t) => (
+          api.data.teams.map((t) => (
             <div className="mi-row" key={t.id}>
               <div className="mi-grow">
                 <strong>{t.name}</strong> <code>{t.slug}</code>
@@ -430,18 +488,25 @@ export function MemberManagement({ api }: { api: MemberApi }) {
                   {t.memberCount} 位成员 · {t.repoCount} 个仓库 · {t.nodeCount} 个节点
                 </small>
               </div>
-              {admin && <Button onClick={() => show('编辑团队', t.id)}>编辑团队</Button>}
-              <Button onClick={() => show('增删成员', t.id)}>增删成员</Button>
-              <Button variant="primary" onClick={() => show('邀请成员', t.id)}>
-                ＋ 邀请入组
-              </Button>
-              {admin && (
-                <button className="mi-risk" onClick={() => show('停用团队', t.id)}>
-                  停用
-                </button>
+              {t.canManage === false ? (
+                <small>只读</small>
+              ) : (
+                <>
+                  {admin && <Button onClick={() => show('编辑团队', t.id)}>编辑团队</Button>}
+                  <Button onClick={() => show('增删成员', t.id)}>增删成员</Button>
+                  <Button variant="primary" onClick={() => show('邀请成员', t.id)}>
+                    ＋ 邀请入组
+                  </Button>
+                  {admin && (
+                    <button className="mi-risk" onClick={() => show('停用团队', t.id)}>
+                      停用
+                    </button>
+                  )}
+                </>
               )}
             </div>
           ))}
+        {tab === 4 && canManageServiceAccounts && <ServiceAccounts api={api} />}
         {tab === 3 && admin && (
           <>
             <div className="mi-row">
@@ -473,7 +538,6 @@ export function MemberManagement({ api }: { api: MemberApi }) {
                 {r.provider} · {new Date(r.createdAt).toLocaleString()} · {labels[r.status]} · 新增 {r.addedCount} 人
               </div>
             ))}
-            {accounts.length > 0 && <p>服务账号 · {accounts.map((a) => a.name).join('、')}</p>}
           </>
         )}
       </Card>
@@ -577,10 +641,16 @@ export function MemberManagement({ api }: { api: MemberApi }) {
                 {panel === '授角色' ? (
                   <label>
                     授权范围
-                    <select name="scope">
-                      {roles !== 'team_lead' && <option value="">全组织</option>}
-                      {teamOptions}
+                    <select
+                      key={roles}
+                      name="scope"
+                      disabled={organizationOnlyRoles.has(roles)}
+                      required={teamOnlyRoles.has(roles)}
+                    >
+                      {!teamOnlyRoles.has(roles) && <option value="">全组织</option>}
+                      {!organizationOnlyRoles.has(roles) && teamOptions}
                     </select>
+                    {teamOnlyRoles.has(roles) && !teams.length && <small>暂无活跃团队，请先新建团队。</small>}
                   </label>
                 ) : (
                   <fieldset>
@@ -628,14 +698,16 @@ export function MemberManagement({ api }: { api: MemberApi }) {
                   .map((v) => (
                     <div className="mi-row" key={v.id}>
                       <span className="mi-grow">{v.name}</span>
-                      <button
-                        disabled={busy}
-                        type="button"
-                        className="mi-risk"
-                        onClick={() => void send('teams/' + target + '/members/' + v.id, {}, 'DELETE', true)}
-                      >
-                        移出团队
-                      </button>
+                      {(admin || canRemove(v, target)) && (
+                        <button
+                          disabled={busy}
+                          type="button"
+                          className="mi-risk"
+                          onClick={() => void send('teams/' + target + '/members/' + v.id, {}, 'DELETE', true)}
+                        >
+                          移出团队
+                        </button>
+                      )}
                     </div>
                   ))}
                 <label>
@@ -670,7 +742,7 @@ export function MemberManagement({ api }: { api: MemberApi }) {
               <p>操作将立即生效，相关权限或访问入口将失效。确认继续？</p>
             )}
             <footer>
-              <Button type="submit" variant="primary" disabled={busy}>
+              <Button type="submit" variant="primary" disabled={busy || (teamOnlyRoles.has(roles) && !teams.length)}>
                 {busy
                   ? '提交中…'
                   : panel === '邀请成员'

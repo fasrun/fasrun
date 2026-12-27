@@ -1,0 +1,222 @@
+import { fastify } from 'fastify';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { newId } from '@fasrun/contracts-core';
+import { createInvitationService, type MembershipOptions } from './invitation-service.js';
+import { createMemberOffboardingService } from './member-offboarding-service.js';
+import { registerIdentityAdminRoutes, type RegisterIdentityAdminRoutesOptions } from './identity-admin-routes.js';
+import {
+  invitationStore,
+  invitationTransaction,
+  type InvitationStore,
+  type InviteRow,
+} from '../infrastructure/invitation-repository.js';
+
+vi.mock('../infrastructure/invitation-repository.js', () => ({
+  invitationStore: vi.fn(),
+  invitationTransaction: vi.fn(),
+}));
+afterEach(() => vi.clearAllMocks());
+
+function fixture() {
+  const orgId = newId('org'),
+    actorId = newId('mem');
+  const user = { id: actorId, orgId, name: 'Ada', email: 'a@example.org', deactivatedAt: null };
+  const admin = { id: 'admin', roleCode: 'org_admin', memberId: actorId, scopeType: 'organization', scopeRefId: orgId };
+  const teamIds = ['one', 'two'];
+  const rows: InviteRow[] = [];
+  const directory = {
+    getOrganization: vi.fn().mockResolvedValue({ id: orgId, name: 'Dev', slug: 'dev' }),
+    listTeams: vi.fn().mockResolvedValue([...teamIds, 'other'].map((id) => ({ id, name: id, deactivatedAt: null }))),
+    listTeamsForMember: vi.fn().mockResolvedValue([{ id: 'other' }]),
+    listMembersInTeam: vi.fn().mockResolvedValue([user]),
+    listMembers: vi.fn().mockResolvedValue([user]),
+    getMemberById: vi.fn().mockResolvedValue(user),
+    findMemberBySubject: vi.fn(),
+    findMemberByEmail: vi.fn(),
+    createMember: vi.fn(),
+    addMemberToTeam: vi.fn(),
+    deactivateMember: vi.fn(),
+    findExternalAccountLink: vi.fn(),
+    upsertExternalAccountLink: vi.fn(),
+    updateMemberExternalSubject: vi.fn(),
+  };
+  const roles = {
+    listActiveRoleAssignments: vi.fn().mockResolvedValue([admin]),
+    listAllActiveRoleAssignments: vi.fn().mockResolvedValue([admin]),
+    revokeRoleAssignment: vi.fn(),
+    insertRoleAssignment: vi.fn(),
+  };
+  const store = {
+    directory,
+    roles,
+    find: vi.fn(() => rows[0]),
+    findReadOnly: vi.fn(() => rows[0]),
+    insert: vi.fn((input: InviteRow) => {
+      const row = { ...input, status: 'pending', usedCount: 0 };
+      rows.push(row);
+      return row;
+    }),
+    update: vi.fn(),
+    list: vi.fn(() => rows),
+  };
+  const adapter = store as unknown as InvitationStore;
+  vi.mocked(invitationStore).mockReturnValue(adapter);
+  vi.mocked(invitationTransaction).mockImplementation((_db, _org, run) => run(adapter));
+  const keycloak = {
+    ensureUser: vi.fn().mockResolvedValue({ id: 'global', created: false }),
+    linkFederatedIdentity: vi.fn(),
+    sendSetupPasswordEmail: vi.fn(),
+  };
+  const candidate = {
+    externalProvider: 'feishu',
+    externalUserId: 'ou_test',
+    email: 'person@example.org',
+    name: 'Person',
+  };
+  let link = '';
+  const options = {
+    database: {},
+    audit: { record: vi.fn() },
+    keycloak,
+    candidates: vi.fn().mockResolvedValue([{ ...candidate, realmMatched: false }]),
+    send: vi.fn((_email: string, path: string) => {
+      link = path.split('token=')[1]!;
+    }),
+  } as unknown as MembershipOptions;
+  const manager = { orgId, actorId, requestId: 'test', admin: true, teams: teamIds };
+  const app = fastify();
+  app.addHook('onRequest', (req, _reply, done) => {
+    Object.assign(req, { fasrunPrincipal: { kind: 'member', principalId: actorId, memberId: actorId, orgId } });
+    if (['/members', '/invitations'].includes(req.url))
+      expect(req.routeOptions.config.fasrunAuth?.permission).toBe('authenticated');
+    done();
+  });
+  const services = {
+    database: options.database,
+    directoryRepository: directory,
+    rbacRepository: roles,
+    audit: options.audit,
+  };
+  registerIdentityAdminRoutes(app, {
+    membership: { ...options, stats: () => Promise.resolve(() => ({ repoCount: 0, nodeCount: 0 })) },
+    directoryRepository: directory,
+    authzService: { assignRole: vi.fn() },
+    memberOffboardingService: createMemberOffboardingService(
+      services as unknown as Parameters<typeof createMemberOffboardingService>[0],
+    ),
+  } as unknown as RegisterIdentityAdminRoutesOptions);
+  return {
+    manager,
+    rows,
+    roles,
+    directory,
+    store,
+    keycloak,
+    service: createInvitationService(options),
+    candidate,
+    token: () => link,
+    app,
+  };
+}
+describe('Tenant membership boundaries', () => {
+  it('previews without locking and never provisions a directory invite before accepting or binds foreign contacts', async () => {
+    const { service, manager, token, keycloak, candidate, store, directory, app } = fixture();
+    keycloak.ensureUser.mockResolvedValue({ id: 'new', created: true });
+    await service.create(manager, { source: 'directory', directoryEntries: [candidate] });
+    expect(keycloak.ensureUser).not.toHaveBeenCalled();
+    expect((await service.preview(token())).status).toBe('pending');
+    expect(invitationTransaction).not.toHaveBeenCalled();
+    expect(store.find).not.toHaveBeenCalled();
+    await service.accept({ token: token() });
+    expect(directory.createMember).toHaveBeenCalledBefore(keycloak.ensureUser);
+    expect(keycloak.linkFederatedIdentity).not.toHaveBeenCalled();
+    expect(directory.upsertExternalAccountLink).toHaveBeenCalled();
+    await app.close();
+  });
+  it('allocates distinct memberships for separate SSO users on the same reusable link', async () => {
+    const { service, manager, store, app } = fixture();
+    const { items } = await service.create(manager, { source: 'link', teamIds: ['one'], maxUses: 2 });
+    const item = items[0]!;
+    if (!('acceptUrl' in item) || !item.acceptUrl) throw Error('Missing invite URL');
+    const token = item.acceptUrl.split('token=')[1]!;
+    const ids = new Set();
+    for (const name of ['Ada', 'Bob']) {
+      const result = await service.accept(
+        { token },
+        {
+          id: newId('mem'),
+          orgId: newId('org'),
+          source: 'idp',
+          name,
+          email: name.toLowerCase() + '@example.org',
+          externalSubject: name,
+          deactivatedAt: null,
+          createdAt: '',
+          updatedAt: '',
+          createdBy: manager.actorId,
+          version: 1,
+        },
+      );
+      ids.add(result.memberId);
+    }
+    expect(ids.size).toBe(2);
+    expect(store.update).toHaveBeenCalledTimes(2);
+    await app.close();
+  });
+  it('reuses a global subject without resetting its password', async () => {
+    const { service, manager, token, keycloak, app } = fixture();
+    await service.create(manager, { emails: ['new@example.org'] });
+    expect(await service.accept({ token: token() })).toMatchObject({ setupSent: false });
+    expect(keycloak.sendSetupPasswordEmail).not.toHaveBeenCalled();
+    await app.close();
+  });
+  it('serializes revocation and offboarding of the last active organization administrator', async () => {
+    const { app, manager, roles, directory } = fixture();
+    for (const url of ['/roles/admin/revoke', '/members/' + manager.actorId + '/deactivate']) {
+      const response = await app.inject({ method: 'POST', url, payload: {} });
+      expect(response.statusCode).toBe(409);
+      expect(response.json()).toMatchObject({ code: 'identity.last_org_admin' });
+    }
+    expect(roles.revokeRoleAssignment).not.toHaveBeenCalled();
+    expect(directory.deactivateMember).not.toHaveBeenCalled();
+    await app.close();
+  });
+  it('checks role scope and rejects inactive grantees', async () => {
+    const { app, manager, directory } = fixture();
+    const assign = (roleCode: string, scopeType: string) =>
+      app.inject({
+        method: 'POST',
+        url: '/roles/assign',
+        payload: {
+          memberId: manager.actorId,
+          roleCode,
+          scopeType,
+          scopeRefId: scopeType === 'team' ? 'one' : manager.orgId,
+        },
+      });
+    expect((await assign('org_admin', 'team')).statusCode).toBe(422);
+    expect((await assign('team_lead', 'organization')).statusCode).toBe(422);
+    directory.getMemberById.mockResolvedValue({ deactivatedAt: 'yesterday' });
+    expect((await assign('member', 'team')).statusCode).toBe(409);
+    await app.close();
+  });
+  it('allows leads without a selected team and filters privileged and mixed-team invites', async () => {
+    const { app, manager, roles, service } = fixture();
+    roles.listActiveRoleAssignments.mockResolvedValue(
+      manager.teams.map((scopeRefId) => ({ roleCode: 'team_lead', scopeType: 'team', scopeRefId })),
+    );
+    for (const [roleCode, teamIds] of [
+      ['member', ['one', 'two']],
+      ['viewer', ['one', 'other']],
+      ['security_admin', ['one']],
+    ] as const)
+      await service.create(manager, { roleCode, teamIds, emails: ['target@example.org'] });
+    for (const url of ['/members', '/invitations']) {
+      const response = await app.inject({ url });
+      expect(response.statusCode).toBe(200);
+      expect(response.json<{ items: unknown[] }>().items).toHaveLength(1);
+    }
+    expect((await app.inject({ url: '/teams' })).json<{ items: unknown[] }>().items).toHaveLength(3);
+    await app.close();
+  });
+});

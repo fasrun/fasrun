@@ -41,6 +41,14 @@ it('TC-PRF-003 plans without disk or DB access and writes deterministic password
   expect(before.join('')).not.toContain(env.FASRUN_STARTUP_ADMIN_PASSWORD);
   const realm = JSON.parse(readFileSync(join(outputDir, 'realm-fasrun.json'), 'utf8')) as Record<string, unknown>;
   expect(before.join('')).not.toContain(env.FASRUN_KEYCLOAK_SMTP_PASSWORD);
+  const profile = (realm['components'] as Record<string, { config: Record<string, string[]> }[]>)[
+    'org.keycloak.userprofile.UserProfileProvider'
+  ]![0]!;
+  const { attributes } = JSON.parse(profile.config['kc.user.profile.config']![0]!) as {
+    attributes: { name: string; permissions: { edit: string[] } }[];
+  };
+  for (const name of ['org_id', 'org_name', 'org_slug', 'member_id', 'team_id', 'team_name', 'roles'])
+    expect(attributes.find((a) => a.name === name)?.permissions.edit).toEqual(['admin']);
   expect(realm['smtpServer']).toMatchObject({
     host: '${env.FASRUN_KEYCLOAK_SMTP_HOST}',
     password: '${env.FASRUN_KEYCLOAK_SMTP_PASSWORD}',

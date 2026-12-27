@@ -22,6 +22,7 @@ it('TC-PRF-003 / TC-UI-011 authenticates a browser using PKCE, scopes the proxy 
   let idToken = '';
   let logoutCalls = 0;
   let confirmLogout = true;
+  let retired = false;
   let preference: string | undefined;
   const paths: string[] = [];
   const stub = createServer((req, res) => {
@@ -108,6 +109,40 @@ it('TC-PRF-003 / TC-UI-011 authenticates a browser using PKCE, scopes the proxy 
         expect(req.headers.authorization).toBeUndefined();
         expect(req.headers.cookie).toBeUndefined();
         return res.end(JSON.stringify({ status: 'pending' }));
+      }
+      if (retired && req.url?.startsWith('/api/identity/v1/me/')) {
+        const org = req.headers['x-fasrun-org-id'],
+          team = req.headers['x-fasrun-team-id'];
+        if (org === 'org-a' || (org === 'org-b' && team !== 'team-b')) {
+          res.writeHead(403);
+          return res.end();
+        }
+        if (req.url.endsWith('/scopes'))
+          return res.end(
+            JSON.stringify({
+              currentOrgId: 'org-b',
+              currentTeamId: 'team-b',
+              adminScopes: [],
+              workbenchScopes: [
+                {
+                  orgId: 'org-b',
+                  memberId: 'member-b',
+                  name: 'Next',
+                  slug: 'next',
+                  teams: [{ teamId: 'team-b', name: 'Dev', roles: ['member'], slug: 'dev' }],
+                  orgRoles: [],
+                  allTeamsOption: false,
+                },
+              ],
+            }),
+          );
+        return res.end(
+          JSON.stringify({
+            orgId: 'org-b',
+            memberId: 'member-b',
+            effective: { roles: ['member'], permissions: [{ permission: 'work.view', allowed: true }] },
+          }),
+        );
       }
       paths.push(req.url!);
       if (
@@ -302,6 +337,14 @@ it('TC-PRF-003 / TC-UI-011 authenticates a browser using PKCE, scopes the proxy 
       });
     }
     preference = undefined;
+    retired = true;
+    const loginB = await (await start('/'))('ok');
+    const cookieB = loginB.cookies.find((c) => c.name === 'fasrun_session')!;
+    expect((await get('/auth/session', cookieB.name + '=' + cookieB.value)).json()).toMatchObject({
+      orgId: 'org-b',
+      teamId: 'team-b',
+    });
+    retired = false;
     const sleepyLogin = await (await start('/'))('ok');
     const sleepySession = sleepyLogin.cookies.find((c) => c.name === 'fasrun_session')!;
     const sleepyCookie = sleepySession.name + '=' + sleepySession.value;
@@ -357,6 +400,14 @@ it('TC-PRF-003 / TC-UI-011 authenticates a browser using PKCE, scopes the proxy 
         expect(stale.statusCode).toBe(409);
         expect(stale.json()).toMatchObject({ problemCode: 'portal.scope_changed' });
       }
+      expect((await get('/api/identity/v1/invitations/preview?token=opaque', cookie)).statusCode).toBe(200);
+      const scopeRefresh = await host.server.inject({
+        method: 'POST',
+        url: '/auth/scopes/refresh',
+        headers: { cookie },
+        payload: { orgId: 'org-a', teamId: 'team-a' },
+      });
+      expect(scopeRefresh.json()).toMatchObject({ scopes: { currentTeamId: 'team-a' } });
       const beforeStream = paths.length;
       for (const query of [
         '_expectedOrg=other',

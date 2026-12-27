@@ -1,5 +1,13 @@
 import { z } from 'zod';
 import { BUILT_IN_ROLE_CODES } from './rbac.js';
+export const organizationOnlyRoles: ReadonlySet<string> = new Set([
+  'org_admin',
+  'security_admin',
+  'budget_admin',
+  'operator',
+  'env_template_admin',
+]);
+export const teamOnlyRoles: ReadonlySet<string> = new Set(['team_lead']);
 export const tenantRoles = BUILT_IN_ROLE_CODES.filter(
   (role) => role !== 'platform_admin' && role !== 'platform_auditor',
 );
@@ -59,6 +67,7 @@ export interface InvitationSummary {
   email: string | null;
   roleCode: string;
   status: 'pending' | 'accepted' | 'revoked' | 'expired';
+  lastSentAt?: string | null;
   expiresAt: string;
   usedCount: number;
   maxUses: number;

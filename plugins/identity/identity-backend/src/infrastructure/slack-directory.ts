@@ -37,10 +37,12 @@ interface SlackUser {
   name: string;
   profile?: { email?: string; display_name?: string };
 }
+export class SlackWorkspaceMismatch extends Error {}
 export async function syncSlack(token: string, expected?: string) {
   const headers = { authorization: 'Bearer ' + token };
   const { team_id: team, team: name } = await slack<{ team_id: string; team: string }>('auth.test', { headers });
-  if (!/^T[A-Z0-9]+$/.test(team) || (expected && expected !== team)) throw new Error('Unexpected workspace');
+  if (!/^T[A-Z0-9]+$/.test(team)) throw new Error('Unexpected workspace');
+  if (expected && expected !== team) throw new SlackWorkspaceMismatch('Unexpected workspace');
   let cursor = '';
   const seen = new Set<string>();
   const people = new Map<string, Contact>();

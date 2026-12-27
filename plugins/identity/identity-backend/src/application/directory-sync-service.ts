@@ -103,7 +103,12 @@ export function createDirectorySyncService(options: CreateDirectorySyncServiceOp
               });
               pendingLinks.push(pending);
             } else {
-              if (input.trustedDirectory && entry.active && !target.deactivatedAt) {
+              if (
+                input.trustedDirectory &&
+                entry.active &&
+                !target.deactivatedAt &&
+                entry.email.toLowerCase() === target.email.trim().toLowerCase()
+              ) {
                 const sub = await options.linkIdentity?.(target, extLink.provider, extLink.externalUserId);
                 if (sub && sub !== target.externalSubject)
                   await options.directoryRepository.updateMemberExternalSubject(input.orgId, target.id, sub);

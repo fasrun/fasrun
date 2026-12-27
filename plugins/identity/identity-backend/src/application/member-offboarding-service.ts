@@ -13,7 +13,29 @@ import type {
 import type { IdentityDirectoryRepository } from '../infrastructure/directory-repository.js';
 import type { RbacRepository } from '../infrastructure/rbac-repository.js';
 
+import type { OrgScopedDatabaseService } from '@fasrun/backend-defaults';
+import { invitationTransaction } from '../infrastructure/invitation-repository.js';
+
+export async function guardLastAdmin(
+  directory: IdentityDirectoryRepository,
+  roles: RbacRepository,
+  orgId: string,
+  memberId: string,
+) {
+  const admins = new Set(
+    (await roles.listAllActiveRoleAssignments(orgId))
+      .filter((r) => r.roleCode === 'org_admin' && r.scopeType === 'organization' && r.scopeRefId === orgId)
+      .map((r) => r.memberId),
+  );
+  if (!admins.has(memberId)) return;
+  const active = (await directory.listMembers(orgId)).filter((m) => !m.deactivatedAt && admins.has(m.id));
+  if (active.length === 1 && active[0]?.id === memberId)
+    throw new FasrunError(ErrorCodes.CONFLICT, '组织内至少保留一名活跃组织管理员', {
+      problemCode: 'identity.last_org_admin',
+    });
+}
 export interface CreateMemberOffboardingServiceOptions {
+  readonly database?: OrgScopedDatabaseService;
   readonly directoryRepository: IdentityDirectoryRepository;
   readonly rbacRepository: RbacRepository;
   readonly audit: AuditService;
@@ -162,9 +184,15 @@ export function createMemberOffboardingService(
       const primaryTeamId = memberTeams[0]?.id;
 
       // Step 1: Deactivate account & revoke all sessions, PATs, and authorized OAuth clients.
+      async function deactivate(directory: IdentityDirectoryRepository, roles: RbacRepository) {
+        await guardLastAdmin(directory, roles, input.orgId, input.memberId);
+        return directory.deactivateMember(input.orgId, input.memberId);
+      }
       const deactivatedMember = alreadyDeactivated
         ? existing
-        : ((await options.directoryRepository.deactivateMember(input.orgId, existing.id)) ?? existing);
+        : ((options.database
+            ? await invitationTransaction(options.database, input.orgId, (s) => deactivate(s.directory, s.roles))
+            : await deactivate(options.directoryRepository, options.rbacRepository)) ?? existing);
       const deactivatedAt = deactivatedMember.deactivatedAt ?? clock().toISOString();
 
       const sessionRevocation = options.revokeSessionsAndCredentials

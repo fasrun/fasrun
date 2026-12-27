@@ -90,3 +90,28 @@ it('TC-UI-011 shows the admin console for a server-authorized organization admin
     act(() => root.unmount());
   }
 });
+
+it('uses the preview member list for an OIDC session without Core', () => {
+  const el = document.createElement('div');
+  const root = createRoot(el);
+  try {
+    act(() =>
+      root.render(
+        <PortalWorkbenchApp
+          initialPath="/admin/members"
+          authSession={{
+            ...session,
+            apiBacked: false,
+            roles: ['org_admin'],
+            permissions: ['work.view', 'member.manage'],
+            scopes: { ...session.scopes, adminScopes: [org] },
+          }}
+        />,
+      ),
+    );
+    expect(el.textContent).not.toContain('正在加载成员与团队');
+    expect(el.textContent).toContain('在职成员');
+  } finally {
+    act(() => root.unmount());
+  }
+});

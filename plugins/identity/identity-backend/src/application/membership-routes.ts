@@ -5,6 +5,7 @@ import { z } from 'zod';
 import { invitationStore, invitationTransaction } from '../infrastructure/invitation-repository.js';
 import { createInvitationService, denied, grant, type Manager, type MembershipOptions } from './invitation-service.js';
 import type { RegisterIdentityAdminRoutesOptions } from './identity-admin-routes.js';
+import { guardLastAdmin } from './member-offboarding-service.js';
 export interface MembershipRoutes extends MembershipOptions {
   session: (token: string) => Promise<Member | undefined>;
   stats: (orgId: string) => Promise<(id: string) => { repoCount: number; nodeCount: number }>;
@@ -52,7 +53,8 @@ export function membershipRoutes(
       reply.header('cache-control', 'no-store');
       try {
         const bearer = req.headers.authorization?.match(/^Bearer (.+)$/)?.[1];
-        return await service.accept(req.body, bearer ? await o.session(bearer) : undefined);
+        const session = bearer ? await o.session(bearer).catch(() => undefined) : undefined;
+        return await service.accept(req.body, session);
       } catch (e) {
         return fail(reply, e);
       }
@@ -70,7 +72,7 @@ export function membershipRoutes(
       url: prefix + path,
       config: {
         fasrunAuth: {
-          permission: access === 'admin' ? 'member.manage' : 'work.view',
+          permission: access === 'admin' ? 'member.manage' : 'authenticated',
           risk: { readOnly: method === 'GET', destructive: method === 'DELETE', idempotent: method === 'GET' },
           summary: method + ' ' + path,
         },
@@ -126,14 +128,13 @@ export function membershipRoutes(
         !t.deactivatedAt &&
         (m.admin ||
           m.teams.includes(t.id) ||
-          (!m.teams.length &&
-            mine.some((v) => v.id === t.id) &&
-            (!req.fasrunScope?.teamId || t.id === req.fasrunScope.teamId))),
+          (mine.some((v) => v.id === t.id) && (!req.fasrunScope?.teamId || t.id === req.fasrunScope.teamId))),
     );
     const items = await Promise.all(
       teams.map(async (t) => ({
         ...t,
         ...stats(t.id),
+        canManage: m.admin || m.teams.includes(t.id),
         memberCount: (await dir.listMembersInTeam(m.orgId, t.id)).filter((v) => !v.deactivatedAt).length,
       })),
     );
@@ -184,6 +185,12 @@ export function membershipRoutes(
   });
   route('POST', '/members', 'admin', async ({ m, body }) => {
     const input = CreateMemberInputSchema.parse(body);
+    const id = newId('mem');
+    const initial = invitationStore(db, m.orgId);
+    const prior = await initial.directory.findMemberByEmail(m.orgId, input.email);
+    const account = prior
+      ? undefined
+      : await service.ensure(initial, m, id, input.email, input.name, input.teamIds, input.roleCode);
     const created = await invitationTransaction(db, m.orgId, async (s) => {
       const prev = await s.directory.findMemberByEmail(m.orgId, input.email);
       if (prev)
@@ -191,8 +198,7 @@ export function membershipRoutes(
           problemCode: prev.deactivatedAt ? 'identity.member_deactivated' : 'identity.member_exists',
           memberId: prev.id,
         });
-      const id = newId('mem');
-      const sub = await service.ensure(s, m, id, input.email, input.name, input.teamIds, input.roleCode);
+      const sub = account?.id;
       const member = await s.directory.createMember({
         id,
         orgId: m.orgId,
@@ -209,8 +215,8 @@ export function membershipRoutes(
     await options.onWelcome?.(m.orgId, created.id);
     return { member: created };
   });
-  route('POST', '/members/:id/reactivate', 'admin', async ({ m, id, body }) =>
-    invitationTransaction(db, m.orgId, async (s) => {
+  route('POST', '/members/:id/reactivate', 'admin', async ({ m, id, body }) => {
+    const result = await invitationTransaction(db, m.orgId, async (s) => {
       const input = tenantGrant.parse(body ?? {});
       await service.validate(s, m, input.teamIds, input.roleCode);
       const old = await s.directory.getMemberById(m.orgId, id);
@@ -220,17 +226,25 @@ export function membershipRoutes(
         await s.roles.revokeRoleAssignment(m.orgId, role.id);
       for (const team of await s.directory.listTeamsForMember(m.orgId, id))
         await s.directory.removeMemberFromTeam(m.orgId, team.id, id);
-      if (old.externalSubject) await o.keycloak?.enableUser(old.externalSubject);
+
       const member = await s.directory.reactivateMember(m.orgId, id, m.actorId);
       await grant(s, m, id, input.roleCode, input.teamIds);
       await service.audit(m, 'member_reactivated', { memberId: id, ...input });
       return { member };
-    }),
-  );
-  route('POST', '/roles/:id/revoke', 'admin', async ({ m, id, store }) => {
-    const role = (await store.roles.listAllActiveRoleAssignments(m.orgId)).find((a) => a.id === id);
-    if (!role || role.scopeType === 'platform' || role.roleCode.startsWith('platform_')) denied();
-    await options.authzService.revokeRoleAssignment({ ...m, assignmentId: id });
+    });
+    if (result.member?.externalSubject) await o.keycloak?.enableUser(result.member.externalSubject, m.orgId);
+    return result;
+  });
+  route('POST', '/roles/:id/revoke', 'admin', async ({ m, id }) => {
+    const role = await invitationTransaction(db, m.orgId, async (s) => {
+      const target = (await s.roles.listAllActiveRoleAssignments(m.orgId)).find((a) => a.id === id);
+      if (!target || target.scopeType === 'platform' || target.roleCode.startsWith('platform_')) denied();
+      if (target.roleCode === 'org_admin' && target.scopeType === 'organization' && target.scopeRefId === m.orgId)
+        await guardLastAdmin(s.directory, s.roles, m.orgId, target.memberId);
+      await s.roles.revokeRoleAssignment(m.orgId, id);
+      return target;
+    });
+    await service.audit(m, 'role_revoked', { assignmentId: id, memberId: role.memberId, roleCode: role.roleCode });
     return { ok: true };
   });
   route('POST', '/teams', 'admin', async ({ m, body }) =>

@@ -271,10 +271,19 @@ async function request<T>(
     }
     if (response.status === 401 && !signal?.aborted) unauthorized();
     if (body && url.startsWith('/api/identity/v1/') && response.headers.get('content-type')?.includes('json')) {
-      const problem = JSON.parse(text) as { detail?: string; code?: string };
-      if (problem.code === 'identity.member_deactivated') throw Error('成员已离职，请由组织管理员重新激活');
+      let problem: { detail?: string; message?: string; code?: string; memberId?: string } = {};
+      try {
+        const parsed: unknown = JSON.parse(text);
+        if (parsed && typeof parsed === 'object') problem = parsed;
+      } catch {
+        /* proxies may return plain text */
+      }
+      if (problem.code === 'identity.member_deactivated')
+        throw Object.assign(Error('成员已离职，请由组织管理员重新激活'), { memberId: problem.memberId });
+      const detail = problem.detail ?? problem.message;
+      if (typeof detail === 'string' && detail) throw Error(detail);
       if (response.status === 403) throw Error('当前身份无权管理这个团队或角色');
-      if ([409, 422].includes(response.status)) throw Error(problem.detail ?? '请检查输入和当前状态');
+      if ([409, 422].includes(response.status)) throw Error('请检查输入和当前状态');
     }
     // Connector forms display only localized errors selected by status and a known API code.
     if (body && url.startsWith(integrations + '/') && !url.endsWith('/sync-issues')) {
@@ -592,9 +601,12 @@ import type {
   PlatformOrganizationSummary,
   ProvisionOrganizationPayload,
   DirectoryCandidate,
+  ServiceAccountToken,
 } from '@fasrun/plugin-identity-common';
 const identityAdmin = '/api/identity/v1/';
-export const memberApi: Pick<MemberApi, 'candidates' | 'write'> = {
+export const memberApi: Pick<MemberApi, 'candidates' | 'write' | 'listTokens'> = {
+  listTokens: async (id) =>
+    (await request<{ items: ServiceAccountToken[] }>(identityAdmin + 'service-accounts/' + id + '/tokens')).items,
   candidates: async (provider) =>
     (await request<{ items: DirectoryCandidate[] }>(identityAdmin + 'directory-candidates?provider=' + provider)).items,
   write: (path, body, method) => request(identityAdmin + path, undefined, body, undefined, method),

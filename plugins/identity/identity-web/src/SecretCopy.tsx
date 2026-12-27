@@ -1,0 +1,35 @@
+import { useRef, useState } from 'react';
+import { Button } from '@fasrun/ui';
+
+export function SecretCopy({ value, label, hide }: { value: string; label: string; hide?: () => void }) {
+  const input = useRef<HTMLInputElement>(null);
+  const [message, setMessage] = useState('');
+  async function copy() {
+    try {
+      if (navigator.clipboard?.writeText) {
+        await navigator.clipboard.writeText(value);
+        setMessage('已复制，请妥善保管');
+        return;
+      }
+    } catch {
+      /* Some browsers restrict clipboard writes outside secure contexts. */
+    }
+    input.current?.focus();
+    input.current?.select();
+    setMessage('已选中，请手动复制');
+  }
+  return (
+    <div className="mi-row">
+      <input ref={input} aria-label={label} value={value} readOnly onFocus={(e) => e.target.select()} />
+      <Button type="button" onClick={() => void copy()}>
+        {label.includes('Token') ? '复制 Token' : '复制链接'}
+      </Button>
+      {hide && (
+        <Button type="button" onClick={hide}>
+          隐藏
+        </Button>
+      )}
+      {message && <small role="status">{message}</small>}
+    </div>
+  );
+}

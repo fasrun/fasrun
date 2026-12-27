@@ -29,6 +29,18 @@ export function invitationStore(db: OrgScopedDatabaseService, org: string) {
     directory: createIdentityDirectoryRepository(db),
     roles: createRbacRepository(db),
     list: () => db.withOrg(org, (tx) => tx.select().from(invitation).where(inOrg).orderBy(invitation.createdAt)),
+    findReadOnly: (field: 'tokenHash' | 'id', value: string) =>
+      db.withOrg(
+        org,
+        async (tx) =>
+          (
+            await tx
+              .select()
+              .from(invitation)
+              .where(and(inOrg, eq(invitation[field], value)))
+              .limit(1)
+          )[0],
+      ),
     find: (field: 'tokenHash' | 'id', value: string) =>
       db.withOrg(
         org,

@@ -1,5 +1,6 @@
 // @vitest-environment happy-dom
 // Unit, DOM & accessibility tests for @fasrun/plugin-identity-web (SF-7 T008, D-2, D-8, TC-UI-002).
+import { ROLE_LABELS_ZH } from './role-labels.js';
 import { XINGHE_PLATFORM_SETTINGS } from './xinghe-platform-data.js';
 import axe from 'axe-core';
 import { act, type ReactElement } from 'react';
@@ -446,6 +447,36 @@ it.each([false, true])('shows only permitted invitations and writes team/member 
     expect(write).toHaveBeenCalledWith('invitations/inv/revoke', {}, undefined);
     if (admin) {
       await click('组织成员');
+      await click('授角色');
+      const changeRole = (value: string) =>
+        act(() => {
+          const role = container.querySelector<HTMLSelectElement>('select[aria-label="初始角色"]')!;
+          role.value = value;
+          role.dispatchEvent(new Event('change', { bubbles: true }));
+        });
+      const scope = () => container.querySelector<HTMLSelectElement>('select[name="scope"]')!;
+      changeRole('org_admin');
+      expect(scope().disabled).toBe(true);
+      expect(scope().options).toHaveLength(1);
+      changeRole('team_lead');
+      expect(scope().value).toBe('tem');
+      expect(scope().options).toHaveLength(1);
+      changeRole('viewer');
+      expect(scope().options).toHaveLength(2);
+      await click('关闭');
+      const previous = location.href;
+      try {
+        history.replaceState(null, '', '/admin/members?tab=teams&action=create');
+        act(() => {
+          window.dispatchEvent(new Event('fasrun:create-team'));
+        });
+        expect(container.querySelector('dialog[aria-label="新建团队"]')).toBeTruthy();
+        expect(location.search).toBe('?tab=teams');
+        await click('关闭');
+        await click('组织成员');
+      } finally {
+        history.replaceState(null, '', previous);
+      }
       await click('重新激活');
       await click('确认重新激活');
       expect(write).toHaveBeenCalledWith('members/old/reactivate', expect.any(Object), undefined);
@@ -489,6 +520,13 @@ it.each(['pending', 'expired', 'revoked'])('previews and redeems a %s invitation
       await new Promise((r) => setTimeout(r, 10));
     });
     if (status === 'pending') {
+      expect(container.textContent).toContain(ROLE_LABELS_ZH.member);
+      request.mockResolvedValueOnce(Response.json({ detail: '当前浏览器已登录其他账号' }, { status: 403 }));
+      await act(async () => {
+        container.querySelector('form')!.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
+        await new Promise((r) => setTimeout(r, 5));
+      });
+      expect(container.textContent).toContain('当前浏览器已登录其他账号');
       expect(container.textContent).toContain('接受邀请');
       await act(async () => {
         container.querySelector('form')!.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
@@ -553,13 +591,118 @@ it('applies organization provisioning, deactivation and archive receipts from th
       container.querySelector<HTMLButtonElement>('[data-testid=c14-deactivate-live]')!.click();
       await Promise.resolve();
     });
+    expect(deactivate).not.toHaveBeenCalled();
+    await act(async () => {
+      [...document.querySelectorAll('button')].find((b) => b.textContent === '确认停用')!.click();
+      await Promise.resolve();
+    });
     expect(deactivate).toHaveBeenCalledWith('org_live');
     await act(async () => {
       [...container.querySelectorAll('button')].find((b) => b.textContent?.includes('归档组织'))!.click();
       await Promise.resolve();
     });
+    expect(archive).not.toHaveBeenCalled();
+    await act(async () => {
+      [...document.querySelectorAll('button')].find((b) => b.textContent === '确认归档')!.click();
+      await Promise.resolve();
+    });
     expect(archive).toHaveBeenCalledWith('org_live');
     expect(container.textContent).toContain('已归档');
+  } finally {
+    unmount();
+  }
+});
+
+it('manages real service account actions and falls back to manual one-time copying', async () => {
+  const write = vi.fn((path: string) =>
+    Promise.resolve({
+      plaintextToken: path.endsWith('rotate') ? 'fresh-token' : path.endsWith('tokens') ? 'issued-token' : '',
+    }),
+  );
+  const listTokens = vi.fn(() =>
+    Promise.resolve([
+      {
+        id: 'token',
+        orgId: 'org',
+        serviceAccountId: 'a',
+        tokenPrefix: 'tok',
+        scopes: ['work.view'],
+        expiresAt: '2027-01-01',
+        revokedAt: null,
+        lastUsedAt: null,
+        createdAt: '',
+        updatedAt: '',
+        createdBy: 'me',
+        version: 1,
+      },
+    ]),
+  );
+  const api = {
+    write,
+    orgId: 'org',
+    refresh: vi.fn(),
+    candidates: () => Promise.resolve([]),
+    listTokens,
+    data: {
+      canAdmin: true,
+      members: [],
+      teams: [],
+      invitations: [],
+      runs: [],
+      links: [],
+      accounts: [{ id: 'a', name: 'ci' }],
+    },
+  };
+  const { container, unmount } = renderElement(<AdminMembersRolesPage liveDirectory={api} canManageServiceAccounts />);
+  const click = async (text: string) =>
+    act(async () => {
+      const control = [...document.querySelectorAll('button')].find((b) => b.textContent?.startsWith(text));
+      expect(control, text).toBeTruthy();
+      control!.click();
+      await Promise.resolve();
+    });
+  try {
+    await click('服务账号');
+    container.querySelector<HTMLInputElement>('input[name="name"]')!.value = 'new';
+    await click('创建服务账号');
+    expect(write).toHaveBeenCalledWith(
+      'service-accounts',
+      expect.objectContaining({ name: 'new', scopeType: 'organization' }),
+    );
+    await click('管理 Token');
+    await click('签发 Token');
+    expect(write).toHaveBeenCalledWith('service-accounts/a/tokens', expect.objectContaining({ expiresInDays: 90 }));
+    await click('轮换 Token');
+    await click('确认轮换');
+    expect(write).toHaveBeenCalledWith('service-accounts/a/tokens/token/rotate', {});
+    const input = container.querySelector<HTMLInputElement>('input[readonly]')!;
+    expect(input.value).toBe('fresh-token');
+    vi.stubGlobal('navigator', {});
+    await click('复制 Token');
+    expect(container.textContent).toContain('请手动复制');
+    expect(input.selectionEnd).toBe(input.value.length);
+    vi.unstubAllGlobals();
+    await click('隐藏');
+    expect(container.querySelector('input[readonly]')).toBeNull();
+    await click('吊销 Token');
+    await click('确认吊销');
+    expect(write).toHaveBeenCalledWith('service-accounts/a/tokens/token/revoke', {});
+    await click('停用服务账号');
+    await click('确认停用');
+    expect(write).toHaveBeenCalledWith('service-accounts/a/deactivate', {});
+  } finally {
+    vi.unstubAllGlobals();
+    unmount();
+  }
+});
+it('provides a retry action for a failed live directory request', () => {
+  const retry = vi.fn();
+  const { container, unmount } = renderElement(
+    <AdminMembersRolesPage liveDirectory={null} directoryFailed retryDirectory={retry} />,
+  );
+  try {
+    act(() => container.querySelector('button')!.click());
+    expect(retry).toHaveBeenCalled();
   } finally {
     unmount();
   }

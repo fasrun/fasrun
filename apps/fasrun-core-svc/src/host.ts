@@ -199,6 +199,7 @@ import {
   type MembershipRoutes,
   syncFeishuDirectory,
   syncSlack,
+  SlackWorkspaceMismatch,
   createPlatformAdminService,
   createRbacRepository,
   createScopeService,
@@ -2326,7 +2327,7 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
       })
       .catch(() => logger.warn('Welcome notification failed'));
   }
-  const clientId = env['FASRUN_KEYCLOAK_ADMIN_CLIENT_ID'],
+  const clientId = env['FASRUN_KEYCLOAK_ADMIN_CLIENT_ID'] || 'fasrun-admin-sync',
     secret = env['FASRUN_KEYCLOAK_ADMIN_CLIENT_SECRET'];
   const keycloak =
     oidcIssuer && clientId && secret ? createKeycloakAdminClient(oidcIssuer, clientId, secret) : undefined;
@@ -2382,14 +2383,23 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
       if (!value || (provider === 'feishu' && !appId))
         throw new FasrunError(ErrorCodes.VALIDATION_FAILED, '当前组织未配置通讯录连接器');
       try {
+        const expected = env['FASRUN_SLACK_TEAM_ID'];
         const { people } =
           provider === 'feishu'
             ? await syncFeishuDirectory(typeof appId === 'string' ? appId : '', value)
-            : await syncSlack(value);
+            : await syncSlack(value, expected).catch((error: unknown) => {
+                if (!(error instanceof SlackWorkspaceMismatch)) throw error;
+                // Foreign workspaces can supply local contacts only.
+                return syncSlack(value);
+              });
         const entries = people.flatMap((person) =>
           person.email
             ? [
                 {
+                  realmMatched:
+                    provider === 'feishu'
+                      ? !!appId && appId === env['FASRUN_FEISHU_APP_ID']
+                      : !!expected && person.subject.startsWith(expected + '.'),
                   externalProvider: provider,
                   externalUserId: person.subject,
                   name: person.name,
@@ -2490,6 +2500,7 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
   });
   hostServiceAccountServiceRef.current = serviceAccountService;
   const memberOffboardingService = createMemberOffboardingService({
+    database: identityDb,
     directoryRepository: identityDirectoryRepo,
     rbacRepository: rbacRepo,
     audit,
@@ -2660,7 +2671,7 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
       if (!keycloak || (provider !== 'slack' && provider !== 'feishu')) return;
       const org = await identityDirectoryRepo.getOrganization(person.orgId);
       if (!org || org.deactivatedAt || org.archivedAt) return;
-      const sub = await keycloak.ensureUser({
+      const account = await keycloak.ensureUser({
         email: person.email,
         name: person.name,
         memberId: person.id,
@@ -2669,8 +2680,9 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
         orgSlug: org.slug,
         roleCode: 'member',
       });
-      await keycloak.linkFederatedIdentity(sub, provider, externalId);
-      return sub;
+      if (!account.created && person.externalSubject !== account.id) return;
+      await keycloak.linkFederatedIdentity(account.id, provider, externalId, person.orgId);
+      return account.id;
     },
     async assignDefault(orgId, memberId, actorId, requestId) {
       await identityAuthzService.assignRole({

@@ -181,6 +181,9 @@ const ROLE_PERSONAS: Readonly<Record<PortalRolePreset, RolePersonaConfig>> = {
     permissions: new Set([
       'work.view',
       'work.create',
+      'work.intervene',
+      'knowledge.edit',
+      'repo.settings',
       'observe.view',
       'node.view',
       'dispatch.view',
@@ -201,6 +204,8 @@ const ROLE_PERSONAS: Readonly<Record<PortalRolePreset, RolePersonaConfig>> = {
     permissions: new Set([
       'work.view',
       'work.create',
+      'work.intervene',
+      'knowledge.edit',
       'observe.view',
       'node.view',
       'dispatch.view',
@@ -400,7 +405,14 @@ function Workspace({
     guide.dismiss();
     helpButton.current?.focus({ preventScroll: true });
   };
-  const portalScopes = authSession?.scopes ?? XINGHE_PORTAL_SCOPES;
+  const [updatedScopes, setUpdatedScopes] = useState<{
+    session: PortalAuthSession;
+    scopes: PortalAuthSession['scopes'];
+  }>();
+  const portalScopes =
+    (updatedScopes && updatedScopes.session === authSession ? updatedScopes.scopes : undefined) ??
+    authSession?.scopes ??
+    XINGHE_PORTAL_SCOPES;
   const persona = authSession
     ? {
         memberId: authSession.user.memberId,
@@ -839,6 +851,8 @@ function Workspace({
           for (const key of [
             'run',
             'node',
+            'action',
+            'welcome',
             'drift',
             'connector',
             'todo',
@@ -878,6 +892,8 @@ function Workspace({
           const querySuffix = params.toString() ? `?${params.toString()}` : '';
           window.history.replaceState(null, '', `${route}${querySuffix}`);
         }
+        if (normalized === '/admin/members' && incoming.get('action') === 'create')
+          window.dispatchEvent(new Event('fasrun:create-team'));
         afterNavigation?.();
       });
     },
@@ -1624,14 +1640,39 @@ function Workspace({
               organizations: authSession.organizations ?? [],
               ...(live ? organizationApi : {}),
             }),
-            getAdminMembersProps: () => {
-              const data = adminRef.current.data?.admin.directory;
-              return {
-                liveDirectory: data
-                  ? { ...memberApi, data, orgId: authSession.orgId, refresh: adminRef.current.refresh }
-                  : null,
-              };
-            },
+            ...(live
+              ? {
+                  getAdminMembersProps: () => {
+                    const data = adminRef.current.data?.admin.directory;
+                    return {
+                      directoryFailed: adminRef.current.loadFailed || (!adminRef.current.loading && !data),
+                      retryDirectory: adminRef.current.refresh,
+                      liveDirectory: data
+                        ? {
+                            ...memberApi,
+                            data,
+                            orgId: authSession.orgId,
+                            refresh: adminRef.current.refresh,
+                            refreshScopes: async () => {
+                              const res = await fetch('/auth/scopes/refresh', {
+                                method: 'POST',
+                                headers: { 'content-type': 'application/json' },
+                                body: JSON.stringify({ orgId: authSession.orgId, teamId: authSession.teamId }),
+                              });
+                              if (!res.ok) throw Error('已保存，团队列表更新失败，请刷新工作台');
+                              const result = (await res.json()) as {
+                                scopes: PortalAuthSession['scopes'];
+                                reload: boolean;
+                              };
+                              if (result.reload) window.location.reload();
+                              else setUpdatedScopes({ session: authSession, scopes: result.scopes });
+                            },
+                          }
+                        : null,
+                    };
+                  },
+                }
+              : {}),
           }
         : {}),
       getPlatformBackupsProps: () => ({

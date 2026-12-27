@@ -253,6 +253,8 @@ export const XINGHE_SERVICE_ACCOUNTS: readonly ServiceAccountView[] = [
 
 import { MemberManagement, type MemberApi } from './MemberManagement.js';
 export interface AdminMembersRolesPageProps {
+  directoryFailed?: boolean;
+  retryDirectory?: () => void;
   liveDirectory?: MemberApi | null;
 
   readonly orgName?: string;
@@ -295,7 +297,15 @@ const ASSIGNABLE_ROLES: readonly BuiltInRoleCode[] = BUILT_IN_ROLE_CODES.filter(
 
 export function AdminMembersRolesPage(props: AdminMembersRolesPageProps) {
   if (props.liveDirectory !== undefined)
-    return props.liveDirectory ? <MemberManagement api={props.liveDirectory} /> : <p>正在加载成员与团队…</p>;
+    return props.liveDirectory ? (
+      <MemberManagement api={props.liveDirectory} canManageServiceAccounts={!!props.canManageServiceAccounts} />
+    ) : props.directoryFailed ? (
+      <div role="alert">
+        成员与团队加载失败或无权访问。<Button onClick={props.retryDirectory}>重试</Button>
+      </div>
+    ) : (
+      <p>正在加载成员与团队…</p>
+    );
   return <PreviewMembers {...props} />;
 }
 function PreviewMembers({

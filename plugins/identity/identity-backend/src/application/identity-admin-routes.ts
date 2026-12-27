@@ -2,6 +2,8 @@
 import type { AuditService, AuthenticatedPrincipal } from '@fasrun/backend-plugin-api';
 import { ErrorCodes, FasrunError, newId, PLATFORM_ORG_ID } from '@fasrun/contracts-core';
 import {
+  organizationOnlyRoles,
+  teamOnlyRoles,
   AssignRoleInputSchema,
   ConfirmExternalLinkInputSchema,
   CreateMemberInputSchema,
@@ -246,13 +248,21 @@ export function registerIdentityAdminRoutes(
             problemCode: 'identity.forbidden',
           });
         }
-        if (
-          !payload.memberId.startsWith('sac_') &&
-          !(await options.directoryRepository.getMemberById(principal.orgId, payload.memberId))
-        ) {
-          throw new FasrunError(ErrorCodes.FORBIDDEN, 'Invalid member', {
-            problemCode: 'identity.scope_forbidden',
-          });
+        if (!payload.memberId.startsWith('sac_')) {
+          if (
+            (organizationOnlyRoles.has(payload.roleCode) &&
+              (payload.scopeType !== 'organization' || payload.scopeRefId !== principal.orgId)) ||
+            (teamOnlyRoles.has(payload.roleCode) && payload.scopeType !== 'team')
+          )
+            throw new FasrunError(ErrorCodes.VALIDATION_FAILED, '角色与授权范围不匹配');
+          const target = await options.directoryRepository.getMemberById(principal.orgId, payload.memberId);
+          if (!target)
+            throw new FasrunError(ErrorCodes.FORBIDDEN, 'Invalid member', { problemCode: 'identity.scope_forbidden' });
+          if (target.deactivatedAt)
+            throw new FasrunError(ErrorCodes.CONFLICT, '已离职成员不可授予角色', {
+              problemCode: 'identity.member_deactivated',
+              memberId: target.id,
+            });
         }
         if (payload.memberId.startsWith('sac_')) {
           await options.serviceAccountService.assertAssignableRole({
@@ -312,12 +322,14 @@ export function registerIdentityAdminRoutes(
       if (!principal) return reply.status(401).send({ status: 401, code: 'identity.unauthorized' });
       try {
         const source = request.body as { provider?: string; fromConnector?: boolean };
+        let trustedDirectory = false;
         let data = request.body;
         if (source?.fromConnector === true && options.membership) {
           const provider = source.provider;
           if (provider !== 'feishu' && provider !== 'slack')
             throw new FasrunError(ErrorCodes.VALIDATION_FAILED, '无效目录来源');
           const people = await options.membership.candidates(principal.orgId, provider);
+          trustedDirectory = people.length > 0 && people.every((person) => person.realmMatched === true);
           data = {
             provider,
             deactivateMissing: false,
@@ -331,7 +343,7 @@ export function registerIdentityAdminRoutes(
         }
         const payload = DirectorySyncInputSchema.parse(data);
         const result = await options.directorySyncService.syncDirectory({
-          trustedDirectory: source?.fromConnector === true && !!options.membership,
+          trustedDirectory,
           orgId: principal.orgId,
           payload,
           actorId: principal.memberId ?? principal.principalId,
@@ -583,9 +595,10 @@ export function registerIdentityAdminRoutes(
     },
   );
 
-  server.delete(
-    `${prefix}/service-accounts/:id/tokens/:tokenId`,
-    {
+  for (const method of ['POST', 'DELETE'] as const)
+    server.route({
+      method,
+      url: `${prefix}/service-accounts/:id/tokens/:tokenId` + (method === 'POST' ? '/revoke' : ''),
       config: {
         fasrunAuth: {
           permission: 'service_account.manage',
@@ -593,25 +606,24 @@ export function registerIdentityAdminRoutes(
           summary: 'Immediately revoke a service account token',
         },
       },
-    },
-    async (request, reply) => {
-      const principal = request.fasrunPrincipal;
-      if (!principal) return reply.status(401).send({ status: 401, code: 'identity.unauthorized' });
-      try {
-        const params = request.params as { id: string; tokenId: string };
-        const token = await options.serviceAccountService.revokeToken({
-          orgId: principal.orgId,
-          serviceAccountId: params.id,
-          tokenId: params.tokenId,
-          actorId: principal.memberId ?? principal.principalId,
-          requestId: String(request.headers['x-request-id'] ?? newId('req')),
-        });
-        return reply.status(200).send({ token });
-      } catch (error) {
-        return sendIdentityError(reply, error);
-      }
-    },
-  );
+      async handler(request, reply) {
+        const principal = request.fasrunPrincipal;
+        if (!principal) return reply.status(401).send({ status: 401, code: 'identity.unauthorized' });
+        try {
+          const params = request.params as { id: string; tokenId: string };
+          const token = await options.serviceAccountService.revokeToken({
+            orgId: principal.orgId,
+            serviceAccountId: params.id,
+            tokenId: params.tokenId,
+            actorId: principal.memberId ?? principal.principalId,
+            requestId: String(request.headers['x-request-id'] ?? newId('req')),
+          });
+          return reply.status(200).send({ token });
+        } catch (error) {
+          return sendIdentityError(reply, error);
+        }
+      },
+    });
 
   server.post(
     `${prefix}/service-accounts/:id/interactive-login`,

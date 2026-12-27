@@ -56,6 +56,18 @@ spec:
             {{- if $oidcIssuer }}
             - name: FASRUN_CORE_OIDC_ISSUER
               value: {{ $oidcIssuer | quote }}
+            - name: FASRUN_KEYCLOAK_ADMIN_CLIENT_ID
+              value: "fasrun-admin-sync"
+            {{- if .Values.keycloak.realmImport.secretName }}
+            {{- range $key := list "FASRUN_KEYCLOAK_ADMIN_CLIENT_SECRET" "FASRUN_FEISHU_APP_ID" "FASRUN_SLACK_TEAM_ID" }}
+            - name: {{ $key }}
+              valueFrom:
+                secretKeyRef:
+                  name: {{ $.Values.keycloak.realmImport.secretName }}
+                  key: {{ $key }}
+                  optional: true
+            {{- end }}
+            {{- end }}
             - name: FASRUN_CORE_OIDC_AUDIENCE
               value: {{ .Values.core.oidc.audience | quote }}
             - name: FASRUN_CORE_MCP_AUDIENCE

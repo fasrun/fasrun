@@ -168,15 +168,28 @@ export async function adminData(
       const base = '/api/identity/v1/';
       const rows = async <K extends keyof Omit<DirectoryData, 'canAdmin'>>(path: string) =>
         (await get<{ items: DirectoryData[K] }>(base + path)).items;
+      const roster = get<{ items: DirectoryData['members']; canAdmin?: boolean }>(base + 'members');
       const [members, teams, invitations, runs, links, accounts] = await Promise.all([
-        rows<'members'>('members'),
+        roster,
         rows<'teams'>('teams'),
         rows<'invitations'>('invitations'),
-        admin ? rows<'runs'>('directory-sync/runs') : [],
-        admin ? rows<'links'>('external-links/pending') : [],
+        roster.then((r) => ((r.canAdmin ?? admin) ? rows<'runs'>('directory-sync/runs') : [])),
+        roster.then((r) => ((r.canAdmin ?? admin) ? rows<'links'>('external-links/pending') : [])),
         permissions.has('service_account.manage') ? rows<'accounts'>('service-accounts') : [],
       ]);
-      return { directory: { canAdmin: admin, members, teams, invitations, runs, links, accounts } };
+      if (!Array.isArray(members.items) || ![teams, invitations, runs, links, accounts].every(Array.isArray))
+        throw Error('成员与团队数据未加载，请重试');
+      return {
+        directory: {
+          canAdmin: members.canAdmin ?? admin,
+          members: members.items,
+          teams,
+          invitations,
+          runs,
+          links,
+          accounts,
+        },
+      };
     }
     case '/admin/budgets': {
       if (!permissions.has('cost.view')) break;

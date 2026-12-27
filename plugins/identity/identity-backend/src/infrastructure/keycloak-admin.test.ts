@@ -3,6 +3,15 @@ import { createKeycloakAdminClient } from './keycloak-admin.js';
 it('uses global sub, preserves home attributes and never disables an account that still has memberships', async () => {
   const requests: { url: string; body: unknown }[] = [];
   let exists = false;
+  let grants = 0,
+    rejected = false;
+  const existing = {
+    id: 'global',
+    email: 'a@example.org',
+    enabled: false,
+    firstName: 'Alice',
+    attributes: { member_id: ['original'], org_id: ['org_a'], extra: ['keep'] },
+  };
   const kc = createKeycloakAdminClient('https://login.example/realms/fasrun', 'sync', 'fixture', (url, options) => {
     const path = typeof url === 'string' ? url : url instanceof URL ? url.href : url.url;
     const respond = (res: Response) => Promise.resolve(res);
@@ -10,18 +19,17 @@ it('uses global sub, preserves home attributes and never disables an account tha
       expect(options?.body instanceof URLSearchParams ? options.body.toString() : '').toContain(
         'grant_type=client_credentials',
       );
-      return respond(Response.json({ access_token: 'fixture' }));
+      return respond(Response.json({ access_token: 'fixture' + ++grants, expires_in: 300 }));
     }
+    if (!rejected) {
+      rejected = true;
+      return respond(new Response(null, { status: 401 }));
+    }
+    expect(new Headers(options?.headers).get('authorization')).toBe('Bearer fixture2');
+    if (path.endsWith('/global') && options?.method === 'GET') return respond(Response.json(existing));
     const body = typeof options?.body === 'string' ? (JSON.parse(options.body) as unknown) : null;
     requests.push({ url: path, body });
-    if (path.includes('?exact=true'))
-      return respond(
-        Response.json(
-          exists
-            ? [{ id: 'global', email: 'a@example.org', enabled: true, attributes: { member_id: ['original'] } }]
-            : [],
-        ),
-      );
+    if (path.includes('?exact=true')) return respond(Response.json(exists ? [existing] : []));
     if (path.endsWith('/users')) {
       exists = true;
       return respond(new Response(null, { status: 201, headers: { location: path + '/global' } }));
@@ -38,8 +46,11 @@ it('uses global sub, preserves home attributes and never disables an account tha
     memberId: 'original',
     roleCode: 'member',
   };
-  expect(await kc.ensureUser(profile)).toBe('global');
-  expect(await kc.ensureUser({ ...profile, orgId: 'org_b', memberId: 'new' })).toBe('global');
+  expect(await kc.ensureUser(profile)).toEqual({ id: 'global', created: true });
+  expect(await kc.ensureUser({ ...profile, orgId: 'org_b', memberId: 'new' })).toEqual({
+    id: 'global',
+    created: false,
+  });
   expect(requests.filter((r) => r.body)).toHaveLength(1);
   expect(requests[1]?.body).toMatchObject({ attributes: { member_id: ['original'], org_id: ['org_a'] } });
   for (const provider of ['feishu', 'slack'] as const) await kc.linkFederatedIdentity('global', provider, 'external');
@@ -49,7 +60,10 @@ it('uses global sub, preserves home attributes and never disables an account tha
   expect(requests.at(-1)?.url).toMatch(/global\/logout$/);
   expect(requests.some((r) => JSON.stringify(r.body).includes('"enabled":false'))).toBe(false);
   await kc.logoutAndDisableUser('global', true);
-  expect(requests.at(-1)?.body).toEqual({ enabled: false });
+  expect(requests.at(-1)?.body).toEqual(existing);
   await kc.enableUser('global');
-  expect(requests.at(-1)?.body).toEqual({ enabled: true });
+  expect(requests.at(-1)?.body).toEqual({ ...existing, enabled: true });
+  expect(grants).toBe(2);
+  await expect(kc.linkFederatedIdentity('global', 'feishu', 'other', 'org_b')).rejects.toThrow();
+  await expect(kc.enableUser('global', 'org_b')).rejects.toThrow();
 });

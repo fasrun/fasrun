@@ -130,7 +130,16 @@ async function snapshot(
       if (!target) throw error;
       return [
         available,
-        await snapshot({ ...payload, org_id: target.orgId, member_id: target.memberId, team_id: null }, token, core),
+        await snapshot(
+          {
+            ...payload,
+            org_id: target.orgId,
+            member_id: target.memberId,
+            team_id: target.orgRoles.length === 0 ? (target.teams[0]?.teamId ?? null) : null,
+          },
+          token,
+          core,
+        ),
       ];
     });
     if (access && typeof access === 'object' && 'authMode' in access) return access as PortalAuthSession;
@@ -594,6 +603,47 @@ export function registerOidc(
           .header('cache-control', 'no-store')
           .send({ ...session.view, controlPlane })
       : reply.code(401).send();
+  });
+  server.post('/auth/scopes/refresh', async (req, reply) => {
+    const session = await current(req);
+    if (!session || !core) return reply.code(401).send();
+    const previous = session.view;
+    const expected = req.body as { orgId?: string; teamId?: string | null } | undefined;
+    if (expected?.orgId !== previous.orgId || expected.teamId !== previous.teamId) return reply.code(409).send();
+    try {
+      const result = await fetch(core + identity + '/me/scopes', {
+        headers: headers(session.token, previous.orgId, null),
+        redirect: 'error',
+        signal: AbortSignal.timeout(5000),
+      });
+      if (!result.ok) return reply.code(502).send();
+      const scopes = (await result.json()) as AccessibleScopesResponse;
+      const org = scopes.workbenchScopes.find(
+        (o) => o.orgId === previous.orgId && o.memberId === previous.user.memberId,
+      );
+      if (!org) return reply.code(403).send();
+      const removed = previous.teamId !== null && !org.teams.some((t) => t.teamId === previous.teamId);
+      const next = removed
+        ? await snapshot(
+            {
+              sub: previous.user.sub,
+              name: previous.user.name,
+              email: previous.user.email,
+              member_id: org.memberId,
+              org_id: org.orgId,
+              team_id: org.allTeamsOption ? null : org.teams[0]?.teamId,
+              identity_provider: previous.provider,
+            },
+            session.token,
+            core,
+          )
+        : { ...previous, scopes: { ...scopes, currentTeamId: previous.teamId } };
+      if (session.view !== previous) return reply.code(409).send();
+      session.view = next;
+      return reply.send({ scopes: next.scopes, reload: removed });
+    } catch {
+      return reply.code(502).send();
+    }
   });
   server.post('/auth/scope', async (req, reply) => {
     const session = await current(req);

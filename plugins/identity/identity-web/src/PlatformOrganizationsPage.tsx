@@ -6,7 +6,8 @@ import {
   type PlatformOrganizationStatus,
   type PlatformOrganizationSummary,
 } from '@fasrun/plugin-identity-common';
-import { AlertTriangle, Ban, Button, Card, CheckCircle2, Layers, Plus, TabularNumber } from '@fasrun/ui';
+import { SecretCopy } from './SecretCopy.js';
+import { ConfirmDialog, AlertTriangle, Ban, Button, Card, CheckCircle2, Layers, Plus, TabularNumber } from '@fasrun/ui';
 import { XINGHE_PLATFORM_ORGANIZATIONS } from './xinghe-platform-data.js';
 
 export interface PlatformOrganizationsPageProps {
@@ -38,6 +39,7 @@ export function PlatformOrganizationsPage({
     initialOrgs ?? XINGHE_PLATFORM_ORGANIZATIONS,
   );
   const orgs = localOrgs;
+  const [decision, confirm] = useState<{ org: PlatformOrganizationSummary; archive: boolean }>();
   const [busy, working] = useState(false),
     [invite, setInvite] = useState('');
   useEffect(() => {
@@ -47,8 +49,8 @@ export function PlatformOrganizationsPage({
       (rows) => {
         if (active) setLocalOrgs(rows);
       },
-      () => {
-        if (active) setError('组织清单加载失败');
+      (err: unknown) => {
+        if (active) setError(err instanceof Error ? err.message : '组织清单加载失败');
       },
     );
     return () => {
@@ -81,6 +83,10 @@ export function PlatformOrganizationsPage({
       setError('开通组织必须同时指定首位组织管理员姓名与有效邮箱。');
       return;
     }
+    if (!Number.isFinite(parsedBudget) || parsedBudget <= 0) {
+      setError('初始月度预算必须为正数');
+      return;
+    }
     if (!Number.isInteger(parsedPat) || parsedPat < 1 || parsedPat > 90) {
       setError('组织 PAT 有效期上限必须为 1–90 天。');
       return;
@@ -111,8 +117,8 @@ export function PlatformOrganizationsPage({
         setSlug('');
         setAdminName('');
         setAdminEmail('');
-      } catch {
-        setError('开通失败，请核对组织标识、管理员邮箱与权限。');
+      } catch (err) {
+        setError(err instanceof Error ? err.message : '开通失败，请核对组织标识、管理员邮箱与权限。');
       } finally {
         working(false);
       }
@@ -158,8 +164,8 @@ export function PlatformOrganizationsPage({
         const { organization } = await action(orgId);
         setLocalOrgs((rows) => rows.map((r) => (r.orgId === orgId ? organization : r)));
         setNotice(archive ? '已归档组织' : '已停用组织');
-      } catch {
-        setError('操作失败，请核对组织状态与权限。');
+      } catch (err) {
+        setError(err instanceof Error ? err.message : '操作失败，请核对组织状态与权限。');
       } finally {
         working(false);
       }
@@ -197,9 +203,20 @@ export function PlatformOrganizationsPage({
         </p>
       </header>
 
-      {invite && (
-        <input aria-label="首位管理员邀请链接，仅显示一次" readOnly value={invite} onFocus={(e) => e.target.select()} />
+      {decision && (
+        <ConfirmDialog
+          title={decision.archive ? '归档组织' : '停用组织'}
+          confirmLabel={decision.archive ? '确认归档' : '确认停用'}
+          onClose={() => confirm(undefined)}
+          onConfirm={() => {
+            confirm(undefined);
+            void handleDeactivate(decision.org.orgId, decision.archive);
+          }}
+        >
+          确认{decision.archive ? '归档' : '停用'}「{decision.org.name}」？该组织的所有成员将无法使用此工作空间。
+        </ConfirmDialog>
       )}
+      {invite && <SecretCopy label="首位管理员邀请链接，仅显示一次" value={invite} hide={() => setInvite('')} />}
       {notice ? (
         <div
           role="status"
@@ -378,13 +395,13 @@ export function PlatformOrganizationsPage({
                     variant="secondary"
                     data-testid={`c14-deactivate-${org.slug}`}
                     disabled={busy}
-                    onClick={() => void handleDeactivate(org.orgId)}
+                    onClick={() => confirm({ org, archive: false })}
                   >
                     <Ban size={13} aria-hidden="true" />
                     <span>停用组织</span>
                   </Button>
                 ) : org.status === 'deactivated' && onArchiveOrganization ? (
-                  <Button disabled={busy} onClick={() => void handleDeactivate(org.orgId, true)}>
+                  <Button disabled={busy} onClick={() => confirm({ org, archive: true })}>
                     归档组织
                   </Button>
                 ) : null}

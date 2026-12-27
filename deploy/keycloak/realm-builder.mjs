@@ -37,6 +37,34 @@ export function buildRealm({ plan, portalUrl, env = process.env }) {
     protocolMappers,
   };
   return {
+    components: {
+      'org.keycloak.userprofile.UserProfileProvider': [
+        {
+          providerId: 'declarative-user-profile',
+          config: {
+            'kc.user.profile.config': [
+              JSON.stringify({
+                attributes: [
+                  ...['username', 'email', 'firstName', 'lastName'].map((name) => ({
+                    name,
+                    permissions: {
+                      view: ['admin', 'user'],
+                      edit: name === 'username' || name === 'email' ? ['admin'] : ['admin', 'user'],
+                    },
+                    ...(name === 'email' ? { validations: { email: {} } } : {}),
+                  })),
+                  ...['org_id', 'org_name', 'org_slug', 'member_id', 'team_id', 'team_name', 'roles'].map((name) => ({
+                    name,
+                    multivalued: name === 'roles',
+                    permissions: { view: ['admin'], edit: ['admin'] },
+                  })),
+                ],
+              }),
+            ],
+          },
+        },
+      ],
+    },
     realm: 'fasrun',
     enabled: true,
     displayName: organization.name,
