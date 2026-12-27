@@ -1019,5 +1019,5 @@ function TemplateRoles({
       });
     return () => ctrl.abort();
   }, [target]);
-  return <TemplateAssignments options={options} value={value} change={change} />;
+  return <TemplateAssignments personal={true} options={options} value={value} change={change} />;
 }

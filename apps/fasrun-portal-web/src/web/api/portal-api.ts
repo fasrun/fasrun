@@ -1143,6 +1143,11 @@ export const portalApi = {
   reviewPr: (id: string) => request(works + '/' + encodeURIComponent(id) + '/review', undefined, {}),
   repairPr: (id: string, override?: Parameters<NonNullable<WorkContext['repairPr']>>[0], reason?: string) =>
     request(works + '/' + encodeURIComponent(id) + '/repair-pr', undefined, { override, reason }),
+  repairOptions: (id: string, signal: AbortSignal) =>
+    request<Pick<Awaited<ReturnType<NonNullable<CreateWorkPageProps['loadOptions']>>>, 'nodes'>>(
+      works + '/' + encodeURIComponent(id) + '/repair-options',
+      signal,
+    ),
   syncPr: (id: string) =>
     request<Pick<WorkContext, 'reviewPrs'>>(works + '/' + encodeURIComponent(id) + '/sync-pr', undefined, {}),
   workContext: (id: string, signal: AbortSignal) =>

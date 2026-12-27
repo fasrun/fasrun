@@ -29,7 +29,7 @@ export function StepAssignments({
   template?: boolean;
 }) {
   function available(key: WorkExecutor) {
-    return (eligibleModels(options?.nodes ?? [], key, null, personal) ?? []).filter(
+    return (eligibleModels(options?.nodes ?? [], key, null, template ? undefined : personal) ?? []).filter(
       (m) => !(options?.modelRestricted ?? options?.allowedModels?.length) || options?.allowedModels?.includes(m.id),
     );
   }
@@ -171,10 +171,20 @@ export function TemplateAssignments({
   value,
   change,
   options,
+  personal = false,
 }: {
+  personal?: boolean;
   value: unknown;
   change: (next: unknown) => void;
   options: WorkCreateOptions | undefined;
 }) {
-  return <StepAssignments template value={StepExecutorsSchema.parse(value)} onChange={change} options={options} />;
+  return (
+    <StepAssignments
+      template
+      personal={personal}
+      value={StepExecutorsSchema.parse(value)}
+      onChange={change}
+      options={options}
+    />
+  );
 }

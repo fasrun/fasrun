@@ -2760,6 +2760,7 @@ function NewWorkForm({
                     </div>
                   </div>
                 </div>
+                {flows?.length ? flowSelection : null}
                 <QuickRoute
                   key={teamId + '/' + repo}
                   repo={repo}
@@ -2777,7 +2778,7 @@ function NewWorkForm({
                     <>
                       <Zap size={14} strokeWidth={2.2} aria-hidden="true" />
                       <span>
-                        自动匹配「<b>{flowName}</b>」·{' '}
+                        {process ? '已选择' : '自动匹配'}「<b>{flowName}</b>」·{' '}
                         {stages.length ? stages.slice(0, 3).join(' → ') : executorName + ' ' + estimate}
                       </span>
                       {stages.length > 3 && <b className="wc-more">+{stages.length - 3}</b>}

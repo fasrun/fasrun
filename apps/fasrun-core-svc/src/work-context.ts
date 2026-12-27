@@ -290,7 +290,10 @@ export function reviewContext(
     },
     ...(code
       ? [
-          { text: '职责分离 · 触发人不能单独批准', met: independent || released },
+          {
+            text: code.soloSelfHosting ? '单人自举 · 仅组织管理员可确认' : '职责分离 · 触发人不能单独批准',
+            met: code.soloSelfHosting || independent || released,
+          },
           {
             text: '代码 PR 的 CI 全部通过',
             met: code.ciSummary.total > 0 && code.ciSummary.total === code.ciSummary.passed,

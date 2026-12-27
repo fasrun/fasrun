@@ -283,6 +283,9 @@ export function KnowledgeAndProcessesPage({
   const section = useContext(KnowledgeSection);
   const [active, tab] = useState(section === 'library' ? 'fasfile' : 'processes'),
     [expanded, toggle] = useState(false);
+  useEffect(() => {
+    tab(section === 'library' ? 'fasfile' : 'processes');
+  }, [section]);
   const [queries, setQueries] = useState<Record<string, string>>({});
   const [sort, order] = useState('usage');
   const [processFilter, setProcessFilter] = useState('all');
@@ -402,7 +405,7 @@ export function KnowledgeAndProcessesPage({
       ),
     },
   ].filter((t) => !section || (section === 'workflow') === (t.id === 'processes'));
-  const current = tabs.find((t) => t.id === active)!;
+  const current = tabs.find((t) => t.id === active) ?? tabs[0]!;
   return (
     <div className="knowledge-page fr-list-page k-list" data-testid="page-knowledge-processes" ref={root}>
       <style>{knowledgeStyles}</style>

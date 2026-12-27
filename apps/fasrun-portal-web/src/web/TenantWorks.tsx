@@ -268,9 +268,7 @@ export function TenantWorks({
                 await portalApi.reviewPr(id);
               },
               loadRepairNodes: async (signal: AbortSignal) => {
-                const teamId = summary?.teamId ?? session.teamId;
-                if (!teamId || !repo) return [];
-                return (await portalApi.workCreateOptions(teamId, repo, signal)).nodes;
+                return (await portalApi.repairOptions(id, signal)).nodes;
               },
               repairPr: async (override?: Parameters<typeof portalApi.repairPr>[1], reason?: string) => {
                 await portalApi.repairPr(id, override, reason);

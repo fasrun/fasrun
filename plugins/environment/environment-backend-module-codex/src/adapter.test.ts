@@ -102,3 +102,11 @@ it('formats and redacts commands and file changes without leaking tool output to
     }),
   ).toMatchObject({ text: '修改文件: a.ts (update), b.ts (add)' });
 });
+
+it('keeps reasoning visible without treating it as a review answer', () => {
+  expect(
+    createCodexAdapter().parseStreamLine(
+      JSON.stringify({ type: 'item.completed', item: { type: 'reasoning', text: 'example' } }),
+    ),
+  ).toContainEqual(expect.objectContaining({ text: 'example', toolOutput: true }));
+});

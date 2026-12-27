@@ -334,7 +334,7 @@ function highlight(text: string, query: string) {
   if (!query) return text;
   const parts: ReactNode[] = [];
   let start = 0;
-  const pattern = new RegExp(query.replace(/[.*+?^${()|[\]\\]/g, '\\$&'), 'giu');
+  const pattern = new RegExp(query.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'giu');
   for (const match of text.matchAll(pattern)) {
     parts.push(text.slice(start, match.index), <mark key={match.index}>{match[0]}</mark>);
     start = match.index + match[0].length;

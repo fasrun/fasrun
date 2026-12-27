@@ -3039,6 +3039,76 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
   }
 
   const executionKeys = createExecutionKeyClient(connectGatewayUrl, internalToken);
+  async function workNodeOptions(
+    orgId: string,
+    teamId: string,
+    memberId: string,
+    projectId: string,
+    environmentId: string | null,
+    nodes: Awaited<ReturnType<typeof environmentRepository.listNodes>>,
+  ) {
+    const template = environmentId
+      ? await environmentRepository.findEnvTemplateById(orgId, environmentId)
+      : (await environmentRepository.listEnvTemplates(orgId))[0];
+    const orgModels = await allowedWorkModels({ orgId, teamId, projectId });
+    const modelOptions = launchModelOptions(template, orgModels);
+    const visibleNodes = nodes
+      .filter(
+        (n) =>
+          !n.certRevokedAt &&
+          n.status !== 'revoked' &&
+          (n.teamIds.includes(teamId) ||
+            (!n.teamIds.length &&
+              n.enabledCallModes.includes('team_api') &&
+              !n.enabledCallModes.includes('personal_subscription'))) &&
+          (n.ownerMemberId === memberId || n.enabledCallModes.includes('team_api')),
+      )
+      .map((n) => {
+        const owned = n.ownerMemberId === memberId;
+        const online =
+          n.status === 'online' &&
+          hasFreshHeartbeat(
+            n.lastSeenAt,
+            Date.now(),
+            nodeGrpcCfg?.heartbeatTimeoutMs ?? DEFAULT_HEARTBEAT_TIMEOUT_MS,
+          ) &&
+          n.labels['fasrun.paused'] !== 'true' &&
+          evaluateNodeVersionPolicy(n.nodeVersion, versionPolicy).compatible;
+        return {
+          id: n.id,
+          name: n.name,
+          owned,
+          online,
+          teamApi: n.enabledCallModes.includes('team_api'),
+          executors: n.executors.map((e) => ({
+            executorKey: e.executor,
+            personalSubscriptionLoggedIn: owned && e.personalSubscriptionLoggedIn,
+            ...(e.models?.length
+              ? {
+                  catalogReported: true,
+                  models: e.models.filter(
+                    (m) => !modelOptions.modelRestricted || modelOptions.allowedModels.includes(m.id),
+                  ),
+                }
+              : {}),
+          })),
+          personal:
+            owned &&
+            template?.callModePreference !== 'api_only' &&
+            online &&
+            n.enabledCallModes.includes('personal_subscription') &&
+            n.executors.some((e) => e.personalSubscriptionLoggedIn) &&
+            (!n.personalQuotaCooldownUntil || Date.parse(n.personalQuotaCooldownUntil) <= Date.now()),
+          active: n.activeRuns,
+          capacity: n.maxConcurrency,
+        };
+      });
+    for (const key of Object.keys(workExecutorNames) as (keyof typeof workExecutorNames)[]) {
+      const models = eligibleModels(visibleNodes, key, null);
+      if (models) modelOptions.modelsByExecutor[key] = models;
+    }
+    return { visibleNodes, modelOptions };
+  }
   async function workCreateOptions(request: FastifyRequest, teamId: string, repo: string): Promise<WorkCreateOptions> {
     const principal = request.fasrunPrincipal!;
     if (principal.kind === 'service') throw new FasrunError(ErrorCodes.FORBIDDEN, '仅成员可读取发起选项');
@@ -3189,67 +3259,14 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
           processTemplateId: rule.processTemplateId,
         });
     }
-    const environmentId = settings.find((s) => s.repo === repo && s.teamId === teamId)?.defaultEnvTemplateId;
-    const template = environmentId
-      ? await environmentRepository.findEnvTemplateById(orgId, environmentId)
-      : (await environmentRepository.listEnvTemplates(orgId))[0];
-    const orgModels = await allowedWorkModels({ orgId, teamId, projectId: binding.id });
-    const modelOptions = launchModelOptions(template, orgModels);
-    const visibleNodes = nodes
-      .filter(
-        (n) =>
-          !n.certRevokedAt &&
-          n.status !== 'revoked' &&
-          (n.teamIds.includes(teamId) ||
-            (!n.teamIds.length &&
-              n.enabledCallModes.includes('team_api') &&
-              !n.enabledCallModes.includes('personal_subscription'))) &&
-          (n.ownerMemberId === memberId || n.enabledCallModes.includes('team_api')),
-      )
-      .map((n) => {
-        const owned = n.ownerMemberId === memberId;
-        const online =
-          n.status === 'online' &&
-          hasFreshHeartbeat(
-            n.lastSeenAt,
-            Date.now(),
-            nodeGrpcCfg?.heartbeatTimeoutMs ?? DEFAULT_HEARTBEAT_TIMEOUT_MS,
-          ) &&
-          n.labels['fasrun.paused'] !== 'true' &&
-          evaluateNodeVersionPolicy(n.nodeVersion, versionPolicy).compatible;
-        return {
-          id: n.id,
-          name: n.name,
-          owned,
-          online,
-          teamApi: n.enabledCallModes.includes('team_api'),
-          executors: n.executors.map((e) => ({
-            executorKey: e.executor,
-            personalSubscriptionLoggedIn: owned && e.personalSubscriptionLoggedIn,
-            ...(e.models?.length
-              ? {
-                  catalogReported: true,
-                  models: e.models.filter(
-                    (m) => !modelOptions.modelRestricted || modelOptions.allowedModels.includes(m.id),
-                  ),
-                }
-              : {}),
-          })),
-          personal:
-            owned &&
-            template?.callModePreference !== 'api_only' &&
-            online &&
-            n.enabledCallModes.includes('personal_subscription') &&
-            n.executors.some((e) => e.personalSubscriptionLoggedIn) &&
-            (!n.personalQuotaCooldownUntil || Date.parse(n.personalQuotaCooldownUntil) <= Date.now()),
-          active: n.activeRuns,
-          capacity: n.maxConcurrency,
-        };
-      });
-    for (const key of Object.keys(workExecutorNames) as (keyof typeof workExecutorNames)[]) {
-      const models = eligibleModels(visibleNodes, key, null);
-      if (models) modelOptions.modelsByExecutor[key] = models;
-    }
+    const { visibleNodes, modelOptions } = await workNodeOptions(
+      orgId,
+      teamId,
+      memberId,
+      binding.id,
+      binding.defaultEnvTemplateId,
+      nodes,
+    );
     return {
       branch: snapshot?.branch || null,
       ...modelOptions,
@@ -3335,9 +3352,9 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
     const process = choices.processes?.items.find((p) => p.id === id);
     const inherited = process?.stepExecutors;
     const pinned = launch.placement === 'auto' ? null : launch.placement.nodeId;
-    for (const step of Object.values(
-      launch.overrideWorkflowExecutors ? {} : { ...inherited, ...launch.stepExecutors },
-    )) {
+    const specOnly = launch.endMode === 'spec_only' || launch.specLevel === 'clarify';
+    const stages = launch.overrideWorkflowExecutors ? undefined : { ...inherited, ...launch.stepExecutors };
+    for (const step of specOnly ? [stages?.spec_draft] : Object.values(stages ?? {})) {
       if (!step) continue;
       if (step.modelPolicy === 'cli_default' && (callMode !== 'personal_subscription' || choices.modelRestricted))
         throw new FasrunError(ErrorCodes.CONFLICT, '当前策略下不可使用本机默认模型');
@@ -3359,9 +3376,10 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
           '阶段执行器没有匹配的已上报模型，请检查节点权限、调用方式和模型白名单。',
         );
     }
-    const selection = launch.modelSelection;
+    const usesDraftRoute = specOnly && !!stages?.spec_draft;
+    const selection = usesDraftRoute ? undefined : launch.modelSelection;
     const executor = launch.executor && launch.executor !== 'auto' ? launch.executor : choices.executorKey;
-    if (launch.executor && launch.executor !== 'auto') {
+    if (!usesDraftRoute && launch.executor && launch.executor !== 'auto') {
       const reason = executorUnavailable(
         poolNodes,
         launch.placement === 'auto' ? null : launch.placement.nodeId,
@@ -4477,6 +4495,40 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
       ),
     ];
   }
+
+  async function loadApprovalPolicy(orgId: string) {
+    const [members, roles] = await Promise.all([
+      identityDirectoryRepo.listMembers(orgId),
+      rbacRepo.listAllActiveRoleAssignments(orgId),
+    ]);
+    const active = new Set(members.filter((m) => !m.deactivatedAt).map((m) => m.id));
+    const admins = [
+      ...new Set(
+        roles
+          .filter(
+            (r) =>
+              r.roleCode === 'org_admin' &&
+              r.scopeType === 'organization' &&
+              r.scopeRefId === orgId &&
+              active.has(r.memberId),
+          )
+          .map((r) => r.memberId),
+      ),
+    ];
+    const soloAdmin = active.size === 1 ? admins[0] : undefined;
+    return (work: WorkRecord) => {
+      const explicit = mergeApproverIds(work, roles).filter((id) => active.has(id));
+      const approvers = soloAdmin
+        ? [soloAdmin]
+        : explicit.length
+          ? explicit
+          : admins.filter((id) => id !== work.triggerMemberId);
+      return { approvers, soloAdmin };
+    };
+  }
+  async function approvalPolicy(work: WorkRecord) {
+    return (await loadApprovalPolicy(work.orgId))(work);
+  }
   const assistantRepo = createEntryAssistantRepository(entryDb);
   const assistantService = createContextAssistantService({
     async assertTeamAccess(orgId, memberId, teamId) {
@@ -4499,15 +4551,12 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
       if (!candidates.length) return [];
       const works = new Map((await orchestrationRepository.listWorks(orgId, { teamId })).map((w) => [w.id, w]));
       const visibility = await machineTeams(orgId, memberId);
-      const roles = candidates.some((t) => t.kind === 'merge_approval')
-        ? await rbacRepo.listAllActiveRoleAssignments(orgId)
-        : [];
+      const policy = candidates.some((t) => t.kind === 'merge_approval') ? await loadApprovalPolicy(orgId) : undefined;
       return candidates.flatMap(({ id, todoCode, title, workId, kind, decisionCard }) => {
         const work = works.get(workId);
         if (!work || !canViewWork(work, { ...visibility, memberId, teamId })) return [];
         if (kind === 'merge_approval') {
-          const eligible = mergeApproverIds(work, roles);
-          if (work.triggerMemberId === memberId || (eligible.length && !eligible.includes(memberId))) return [];
+          if (!policy?.(work).approvers.includes(memberId)) return [];
         }
         return [{ id, ...(todoCode ? { todoCode } : {}), title, workId, workKey: work.workKey, kind, decisionCard }];
       });
@@ -4917,7 +4966,7 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
         )
           throw new FasrunError(ErrorCodes.FORBIDDEN, '当前待办不在您的处理范围。');
         const work = await requireVisibleWork(actionInput.orgId, todo.workId, actionInput.actorId, todo.teamId);
-        if (todo.kind === 'merge_approval' && work.triggerMemberId === actionInput.actorId)
+        if (todo.kind === 'merge_approval' && !(await approvalPolicy(work)).approvers.includes(actionInput.actorId))
           throw new FasrunError(ErrorCodes.FORBIDDEN, '工作触发人不能单独批准合并');
         const card = todo.decisionCard;
         const recommended = card.recommendedOptionId ?? card.options.find((o) => o.recommended)?.id;
@@ -5765,19 +5814,23 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
       );
     },
   );
-  for (const operation of ['repair-pr', 'review'] as const)
-    assembled.server.post(
-      '/api/orchestration/v1/works/:id/' + operation,
-      {
-        config: {
-          fasrunAuth: {
-            permission: 'work.view',
-            risk: { readOnly: false, destructive: false, idempotent: false },
-            summary: operation === 'review' ? '触发独立评审' : '原分支续修',
+  for (const operation of ['repair-pr', 'review', 'repair-options'] as const)
+    assembled.server.route({
+      method: operation === 'repair-options' ? 'GET' : 'POST',
+      url: '/api/orchestration/v1/works/:id/' + operation,
+      config: {
+        fasrunAuth: {
+          permission: 'work.view',
+          risk: {
+            readOnly: operation === 'repair-options',
+            destructive: false,
+            idempotent: operation === 'repair-options',
           },
+          summary:
+            operation === 'review' ? '触发独立评审' : operation === 'repair-options' ? '续修节点与模型' : '原分支续修',
         },
       },
-      async (request, reply) => {
+      handler: async (request, reply) => {
         const principal = request.fasrunPrincipal!;
         const { id } = request.params as { id: string };
         const work = await orchestrationRepository.findWorkById(principal.orgId, id);
@@ -5796,6 +5849,25 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
         );
         if (!allowed.some((v) => v?.allowed)) return reply.status(403).send();
         const actor = principal.memberId ?? principal.principalId;
+        if (operation === 'repair-options') {
+          const binding = work.repo && (await knowledgeRepo.getRepoSetting(principal.orgId, work.repo));
+          if (
+            !binding ||
+            binding.teamId !== work.teamId ||
+            binding.id !== work.projectId ||
+            principal.kind === 'service'
+          )
+            return reply.status(403).send();
+          const { visibleNodes } = await workNodeOptions(
+            principal.orgId,
+            work.teamId,
+            actor,
+            binding.id,
+            binding.defaultEnvTemplateId,
+            await environmentRepository.listNodes(principal.orgId),
+          );
+          return reply.header('Cache-Control', 'private, no-store').send({ nodes: visibleNodes });
+        }
         if (operation === 'review') return lifecycle.reviewPr(principal.orgId, id, actor);
         const reason = (request.body as { reason?: unknown } | undefined)?.reason;
         if (reason !== undefined && (typeof reason !== 'string' || reason.length > 1000))
@@ -5807,7 +5879,7 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
         await lifecycle.repairPr(principal.orgId, id, actor, parsed.data, reason?.trim());
         return { ok: true };
       },
-    );
+    });
   assembled.server.post(
     '/api/orchestration/v1/works/:id/sync-pr',
     {
@@ -6894,9 +6966,7 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
     github,
     gateway: executionKeys,
     risk: riskGradedMergeService,
-    async mergeApprovers(work) {
-      return mergeApproverIds(work, await rbacRepo.listAllActiveRoleAssignments(work.orgId));
-    },
+    approvalPolicy,
     async triggerAccounts(work) {
       const links = await identityDirectoryRepo.listExternalAccountLinksForMember(work.orgId, work.triggerMemberId);
       return [

@@ -717,11 +717,7 @@ export function RepairAction({
     }
   }
   const pr = context.prChain?.at(-1);
-  if (
-    !pr ||
-    ['completed', 'cancelled'].includes(context.workStatus ?? '') ||
-    ['merged', 'closed', 'auto_released'].includes(pr.status)
-  )
+  if (!pr || ['completed', 'cancelled'].includes(context.workStatus ?? '') || ['merged', 'closed'].includes(pr.status))
     return null;
   return (
     <div className="wi-line">

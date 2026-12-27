@@ -3287,7 +3287,7 @@ function Workspace({
                             })
                           }
                         />
-                      ) : live && currentPath === '/search' && !platformOnly ? (
+                      ) : live && currentPath === '/search' && resolution.status === 'ok' && !platformOnly ? (
                         <SearchResultsPage
                           key={[orgId, teamId, searchQuery].join('/')}
                           state={scopedState}

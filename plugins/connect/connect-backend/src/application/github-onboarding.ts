@@ -1,4 +1,4 @@
-import { githubPr, prCommands } from './github-pr.js';
+import { GithubMergeError, githubPr, prCommands } from './github-pr.js';
 import { registrationOptions, registrationConfig, rotationSchema } from '@fasrun/plugin-connect-common';
 import { matchesIntegrationScope } from '@fasrun/plugin-connect-common';
 import { repositoryScope } from './repository-scope.js';
@@ -119,9 +119,17 @@ export function githubClient(url?: string, internalToken?: string) {
       body: JSON.stringify({ orgId, actorId, ...command.parse(operation) }),
       signal: signal ?? AbortSignal.timeout(120000),
     }).catch(() => invalid('接入网关不可用。'));
-    const text = await response.text();
+    if (!response.ok && operation.action === 'mergePr') {
+      const problem = z
+        .object({ code: z.literal('connect.merge_conflict'), detail: z.string().max(200) })
+        .safeParse(await response.json().catch(() => null));
+      throw new FasrunError(
+        ErrorCodes.CONFLICT,
+        problem.success ? problem.data.detail : '无法确认 GitHub 合并结果，请同步后重试。',
+      );
+    }
     if (!response.ok) invalid('仓库操作失败，请检查仓库名称、凭据、读取权限及网关状态。');
-    const result = JSON.parse(text) as T;
+    const result = (await response.json()) as T;
     if (
       operation.action === 'verify' &&
       !z.object({ id: z.literal(operation.id), healthStatus: z.literal('healthy') }).safeParse(result).success
@@ -137,6 +145,31 @@ function appJwt(id: string, key: string) {
   return jwt + '.' + sign('RSA-SHA256', Buffer.from(jwt), key).toString('base64url');
 }
 
+export function githubApi(fetchFn: typeof fetch = fetch) {
+  return async function api<T>(
+    path: string,
+    token: string,
+    method = 'GET',
+    comment?: { body?: string; key: string; fields?: Record<string, string> },
+  ): Promise<T> {
+    const res = await fetchFn('https://api.github.com' + path, {
+      method,
+      ...(comment ? { body: JSON.stringify({ ...comment.fields, body: comment.body }) } : {}),
+      redirect: 'error',
+      signal: AbortSignal.timeout(15000),
+      headers: {
+        accept: 'application/vnd.github+json',
+        ...(comment ? { 'content-type': 'application/json', 'Idempotency-Key': comment.key } : {}),
+        ...(token ? { authorization: 'Bearer ' + token } : {}),
+        'user-agent': 'Fasrun-Connect',
+      },
+    });
+    const text = await res.text();
+    if (method === 'PUT' && !res.ok) throw new GithubMergeError(res.status);
+    if (!res.ok || text.length > 16000000) invalid('GitHub 请求失败');
+    return JSON.parse(text) as T;
+  };
+}
 export function registerGithubOnboarding(
   server: FastifyInstance,
   options: {
@@ -158,28 +191,7 @@ export function registerGithubOnboarding(
       summary: 'Authenticated GitHub gateway',
     },
   } as const;
-  async function api<T>(
-    path: string,
-    token: string,
-    method = 'GET',
-    comment?: { body: string; key: string; fields?: Record<string, string> },
-  ): Promise<T> {
-    const res = await (options.fetchFn ?? fetch)('https://api.github.com' + path, {
-      method,
-      ...(comment ? { body: JSON.stringify({ ...comment.fields, body: comment.body }) } : {}),
-      redirect: 'error',
-      signal: AbortSignal.timeout(15000),
-      headers: {
-        accept: 'application/vnd.github+json',
-        ...(comment ? { 'content-type': 'application/json', 'Idempotency-Key': comment.key } : {}),
-        ...(token ? { authorization: 'Bearer ' + token } : {}),
-        'user-agent': 'Fasrun-Connect',
-      },
-    });
-    const text = await res.text();
-    if (!res.ok || text.length > 16000000) invalid('GitHub 请求失败');
-    return JSON.parse(text) as T;
-  }
+  const api = githubApi(options.fetchFn);
   // Actions read access is optional. Only consider a push to this exact default branch and commit.
   async function mainlineCheck(
     base: string,
@@ -234,6 +246,7 @@ export function registerGithubOnboarding(
         if (
           op.action === 'publishPr' ||
           op.action === 'syncPr' ||
+          op.action === 'mergePr' ||
           op.action === 'baseBundle' ||
           op.action === 'completed' ||
           op.action === 'verifyMember' ||
@@ -310,6 +323,7 @@ export function registerGithubOnboarding(
       if (
         (op.action === 'publishPr' ||
           op.action === 'syncPr' ||
+          op.action === 'mergePr' ||
           op.action === 'baseBundle' ||
           op.action === 'issues' ||
           op.action === 'snapshot' ||
@@ -401,7 +415,7 @@ export function registerGithubOnboarding(
           op.exact,
         );
       }
-      if (op.action === 'publishPr' || op.action === 'syncPr') {
+      if (op.action === 'publishPr' || op.action === 'syncPr' || op.action === 'mergePr') {
         if (integration?.healthStatus !== 'healthy') invalid('接入不可用');
         if (op.action === 'publishPr' && options.fetchFn && !options.localPublishRepo)
           invalid('模拟接入只能推送本地测试仓库');
@@ -526,7 +540,9 @@ export function registerGithubOnboarding(
             profileUrl: '/settings',
           }
         : stats;
-    } catch {
+    } catch (error) {
+      if (error instanceof GithubMergeError)
+        return reply.code(409).send({ code: 'connect.merge_conflict', detail: error.message });
       return reply.code(422).send({ code: 'connect.github_failed' });
     }
   });

@@ -1,4 +1,5 @@
 // Unit and real OS/runtime sandbox isolation tests for SandboxPolicyEnforcer (SF-6 T005, D-5, R-environment-005.S2, TC-SEC-007).
+import type * as NodeFs from 'node:fs';
 import { execFileSync } from 'node:child_process';
 import {
   existsSync,
@@ -701,18 +702,17 @@ it.runIf(process.platform === 'darwin')(
   },
 );
 
-it('copies only the active executor state, skipping links and oversized daemon files', () => {
+it('copies only the active executor state, excluding the entire shared daemon directory', () => {
   const ctx = makeContext({ callMode: 'personal_subscription', executorKey: 'agy' });
   const host = realpathSync(dirname(ctx.tmpDir));
   vi.stubEnv('HOME', host);
   const files = [
     '.gemini/google_accounts.json',
     '.gemini/antigravity-unified-session',
-    ...['installation_id', 'jetski_state.pbtxt', 'settings.json', 'daemon/session'].map(
-      (x) => '.gemini/antigravity-cli/' + x,
-    ),
+    ...['installation_id', 'jetski_state.pbtxt', 'settings.json'].map((x) => '.gemini/antigravity-cli/' + x),
   ];
   const excluded = [
+    '.gemini/antigravity-cli/daemon/session',
     '.gemini/antigravity-cli/brain/secret',
     '.gemini/antigravity-cli/log/x',
     '.gemini/antigravity-cli/conversations/test',
@@ -734,7 +734,7 @@ it('copies only the active executor state, skipping links and oversized daemon f
     );
   const agy = wrap('agy');
   for (const path of files) expect(lstatSync(join(agy.sandboxHomeDir, path)).mode & 0o777).toBe(0o600);
-  for (const path of [...excluded, daemon + 'link', daemon + 'large'])
+  for (const path of [...excluded, daemon, daemon + 'link', daemon + 'large'])
     expect(existsSync(join(agy.sandboxHomeDir, path))).toBe(false);
   const profile = readFileSync(agy.profilePath!, 'utf8');
   for (const dir of ['.codex', '.gemini'])
@@ -742,4 +742,48 @@ it('copies only the active executor state, skipping links and oversized daemon f
   const codex = wrap('codex');
   expect(lstatSync(join(codex.sandboxHomeDir, '.codex/config.toml')).mode & 0o777).toBe(0o600);
   expect(existsSync(join(codex.sandboxHomeDir, '.gemini'))).toBe(false);
+});
+
+it('marks Linux isolated agy commands for --no-server and exposes only Codex packages read-only', async () => {
+  const ctx = makeContext({ executorKey: 'agy' });
+  const host = realpathSync(dirname(ctx.tmpDir));
+  vi.stubEnv('HOME', host);
+  mkdirSync(ctx.worktreeDir);
+  const packages = join(host, '.codex/packages');
+  mkdirSync(packages, { recursive: true });
+  const adapter: ExecutorAdapter = {
+    executorKey: 'agy',
+    displayName: 'probe',
+    parseStreamLine: () => [],
+    buildCommand(input) {
+      expect(input.outerSandbox).toBe(true);
+      expect(input.outerSeatbelt).toBe(false);
+      throw new Error('stop before spawn');
+    },
+  };
+  await expect(executeSandboxedAdapter({ adapter, ctx, platform: 'linux', requireIsolation: true })).rejects.toThrow(
+    'stop before spawn',
+  );
+  vi.doMock('node:fs', async (importOriginal) => {
+    const fs = await importOriginal<typeof NodeFs>();
+    return { ...fs, existsSync: (path: string) => path === '/usr/bin/bwrap' || fs.existsSync(path) };
+  });
+  vi.resetModules();
+  try {
+    const { wrapCommandWithSandbox: wrap } = await import('./sandbox-policy.js');
+    for (const executorKey of ['codex', 'agy'] as const) {
+      const cmd = wrap(
+        { command: '/bin/echo', args: [], env: {} },
+        { ...ctx, executorKey },
+        { ...ctx, platform: 'linux', requireIsolation: true },
+      );
+      expect(cmd.mode).toBe('linux_bubblewrap');
+      expect(cmd.args.join(' ')).toContain('--tmpfs ' + join(host, '.codex'));
+      if (executorKey === 'codex') expect(cmd.args.join(' ')).toContain('--ro-bind ' + packages + ' ' + packages);
+      else expect(cmd.args).not.toContain(packages);
+    }
+  } finally {
+    vi.doUnmock('node:fs');
+    vi.resetModules();
+  }
 });

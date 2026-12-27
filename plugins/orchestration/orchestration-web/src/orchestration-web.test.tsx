@@ -2647,74 +2647,79 @@ it('offers return without E2E evidence and sends a repair override only when exp
   }
 });
 
-it('repairs an open green PR using reported node models and can re-run review', async () => {
-  const repairPr = vi.fn(async () => {}),
-    reviewPr = vi.fn(async () => {});
-  const context: InspectorContext = {
-    id: 'green',
-    steps: [],
-    layers: [],
-    runs: [],
-    repairPr,
-    reviewPr,
-    loadRepairNodes: () =>
-      Promise.resolve([
+it.each(['approved', 'auto_released'] as const)(
+  'repairs an open %s PR using reported node models and can re-run review',
+  async (status) => {
+    const repairPr = vi.fn(async () => {}),
+      reviewPr = vi.fn(async () => {});
+    const context: InspectorContext = {
+      id: 'green',
+      steps: [],
+      layers: [],
+      runs: [],
+      repairPr,
+      reviewPr,
+      loadRepairNodes: () =>
+        Promise.resolve([
+          {
+            id: 'node',
+            name: 'test',
+            owned: true,
+            online: true,
+            teamApi: true,
+            personal: false,
+            capacity: 1,
+            active: 0,
+            executors: [
+              { executorKey: 'codex', personalSubscriptionLoggedIn: false, models: [{ id: 'gpt-reported' }] },
+            ],
+          },
+        ]),
+      prChain: [
         {
-          id: 'node',
-          name: 'test',
-          owned: true,
-          online: true,
-          teamApi: true,
-          personal: false,
-          capacity: 1,
-          active: 0,
-          executors: [{ executorKey: 'codex', personalSubscriptionLoggedIn: false, models: [{ id: 'gpt-reported' }] }],
+          kind: 'code',
+          order: 1,
+          layerLabel: '代码',
+          prNumber: 12,
+          prUrl: '',
+          title: '说明',
+          status,
+          ciSummary: { passed: 3, total: 3, failed: 0 },
+          reviewers: [],
         },
-      ]),
-    prChain: [
-      {
-        kind: 'code',
-        order: 1,
-        layerLabel: '代码',
-        prNumber: 12,
-        prUrl: '',
-        title: '说明',
-        status: 'approved',
-        ciSummary: { passed: 3, total: 3, failed: 0 },
-        reviewers: [],
-      },
-    ],
-  };
-  const { container, unmount } = renderElement(<ReviewList context={context} layers={[]} work={{ reviewPrs: [] }} />);
-  const click = async (label: string) =>
-    act(async () => {
-      Array.from(container.querySelectorAll('button'))
-        .find((b) => b.textContent === label)!
-        .click();
-      await Promise.resolve();
-    });
-  try {
-    await click('续修执行器/模型覆盖');
-    const select = container.querySelector<HTMLSelectElement>('[aria-label="节点上报模型"]')!;
-    expect(select.textContent).toContain('gpt-reported');
-    act(() => {
-      select.value = 'gpt-reported';
-      select.dispatchEvent(new Event('change', { bubbles: true }));
-      const reason = container.querySelector<HTMLInputElement>('[aria-label="续修说明"]')!;
-      Reflect.set(HTMLInputElement.prototype, 'value', '请完善文档', reason);
-      reason.dispatchEvent(new Event('input', { bubbles: true }));
-    });
-    await click('原分支续修');
-    expect(repairPr).toHaveBeenCalledWith(
-      { executor: 'codex', modelPolicy: 'explicit', modelId: 'gpt-reported' },
-      '请完善文档',
-    );
-    await click('触发独立评审');
-    expect(reviewPr).toHaveBeenCalledOnce();
-  } finally {
-    unmount();
-  }
-});
+      ],
+    };
+    const { container, unmount } = renderElement(<ReviewList context={context} layers={[]} work={{ reviewPrs: [] }} />);
+    const click = async (label: string) =>
+      act(async () => {
+        Array.from(container.querySelectorAll('button'))
+          .find((b) => b.textContent === label)!
+          .click();
+        await Promise.resolve();
+      });
+    try {
+      await click('续修执行器/模型覆盖');
+      const select = container.querySelector<HTMLSelectElement>('[aria-label="节点上报模型"]')!;
+      expect(select.textContent).toContain('gpt-reported');
+      act(() => {
+        select.value = 'gpt-reported';
+        select.dispatchEvent(new Event('change', { bubbles: true }));
+        const reason = container.querySelector<HTMLInputElement>('[aria-label="续修说明"]')!;
+        Reflect.set(HTMLInputElement.prototype, 'value', '请完善文档', reason);
+        reason.dispatchEvent(new Event('input', { bubbles: true }));
+      });
+      await click('原分支续修');
+      expect(repairPr).toHaveBeenCalledWith(
+        { executor: 'codex', modelPolicy: 'explicit', modelId: 'gpt-reported' },
+        '请完善文档',
+      );
+      await click('触发独立评审');
+      expect(reviewPr).toHaveBeenCalledOnce();
+    } finally {
+      unmount();
+    }
+  },
+);
 
 it('supports j/k and arrow navigation only while in quick preview', async () => {
   const state = buildState();

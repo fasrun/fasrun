@@ -1,6 +1,6 @@
 import { redactSecretString } from '@fasrun/contracts-core';
 import { z } from 'zod';
-import { deliveryBranch, bundleLimit, pushDelivery } from './git-remote.js';
+import { deliveryBranch, bundleLimit, pushDelivery, mergeLocalPull } from './git-remote.js';
 const sha = z.string().regex(/^[a-f0-9]{40}$/);
 export const prCommands = (repo: z.ZodType<string>) =>
   [
@@ -23,6 +23,16 @@ export const prCommands = (repo: z.ZodType<string>) =>
       aiReviewComment: z.string().max(50000).optional(),
       idempotencyKey: z.string().regex(/^[\w.:-]{1,160}$/),
     }),
+    z.object({
+      action: z.literal('mergePr'),
+      id: z.string().min(1),
+      repo,
+      prNumber: z.number().int().positive(),
+      expectedHeadSha: sha,
+      mergeMethod: z.enum(['squash', 'merge', 'rebase']).default('squash'),
+      commitTitle: z.string().max(256).optional(),
+      idempotencyKey: z.string().regex(/^[\w.:-]{1,160}$/),
+    }),
     z.object({ action: z.literal('syncPr'), id: z.string().min(1), repo, prNumber: z.number().int().positive() }),
   ] as const;
 type Op = z.output<ReturnType<typeof prCommands>[number]>;
@@ -30,7 +40,7 @@ type Api = <T>(
   path: string,
   token: string,
   method?: string,
-  data?: { body: string; key: string; fields?: Record<string, string> },
+  data?: { body?: string; key: string; fields?: Record<string, string> },
 ) => Promise<T>;
 type Pull = {
   number: number;
@@ -152,9 +162,50 @@ function pullInfo(pr: Pull, repo: string) {
     updatedAt: pr.updated_at,
   };
 }
+export class GithubMergeError extends Error {
+  constructor(status?: number) {
+    super(
+      status === 409
+        ? 'PR 提交已变化，请同步后重新评审。'
+        : status === 405
+          ? 'PR 存在合并冲突或分支保护限制，请在 GitHub 核对。'
+          : 'GitHub 未确认合并成功，请同步 PR 后重试。',
+    );
+  }
+}
 export async function githubPr(api: Api, token: string, op: Op, defaultBranch: string, localRepo?: string) {
   const { repo } = op;
   if (op.action === 'syncPr') return snapshot(api, token, repo, op.prNumber);
+  if (op.action === 'mergePr') {
+    const pr = await snapshot(api, token, repo, op.prNumber);
+    if (pr.commitSha !== op.expectedHeadSha) throw new GithubMergeError(409);
+    if (pr.state !== 'open' || pr.merged) throw new GithubMergeError(405);
+    if (localRepo) {
+      await mergeLocalPull(localRepo, pr.baseBranch, pr.headBranch, op.expectedHeadSha).catch(() => {
+        throw new GithubMergeError(405);
+      });
+      const now = new Date().toISOString();
+      return { ...pr, merged: true, state: 'closed', mergedAt: now, updatedAt: now };
+    }
+    const result = await api<{ merged: boolean }>('/repos/' + repo + '/pulls/' + op.prNumber + '/merge', token, 'PUT', {
+      key: op.idempotencyKey,
+      fields: {
+        sha: op.expectedHeadSha,
+        merge_method: op.mergeMethod,
+        ...(op.commitTitle ? { commit_title: op.commitTitle } : {}),
+      },
+    });
+    if (result.merged !== true) throw new GithubMergeError();
+    const merged = await snapshot(api, token, repo, op.prNumber);
+    if (
+      !merged.merged ||
+      merged.commitSha !== pr.commitSha ||
+      merged.baseBranch !== pr.baseBranch ||
+      merged.headBranch !== pr.headBranch
+    )
+      throw new GithubMergeError();
+    return merged;
+  }
   if (op.headBranch === defaultBranch || op.headBranch === op.baseBranch) throw Error('Invalid branch');
   const base = '/repos/' + repo,
     key = op.idempotencyKey;

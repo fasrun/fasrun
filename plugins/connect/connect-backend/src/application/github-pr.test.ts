@@ -4,6 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { it, expect } from 'vitest';
+import { githubApi } from './github-onboarding.js';
 import { githubPr } from './github-pr.js';
 import { readBaseBundle, pushDelivery } from './git-remote.js';
 
@@ -88,13 +89,13 @@ it('publishes only a verified attempt, updates an open PR and never posts an app
       path: string,
       _token: string,
       method = 'GET',
-      data?: { body: string },
+      data?: { body?: string },
     ) => {
       await Promise.resolve();
       if (method !== 'GET') calls.push(method + ' ' + path);
       if (path.includes('/pulls?')) return (calls.length ? [pr] : []) as T;
       if (path.includes('/comments')) {
-        if (data) comments.push({ body: data.body });
+        if (data?.body) comments.push({ body: data.body });
         return comments as T;
       }
       if (path.includes('/reviews?'))
@@ -135,9 +136,73 @@ it('publishes only a verified attempt, updates an open PR and never posts an app
 
     expect(git('--git-dir=local.git', 'rev-parse', 'main')).toBe(baseCommitSha);
     expect(git('--git-dir=local.git', 'rev-parse', op.headBranch)).toBe(commitSha);
+    const merge = {
+      action: 'mergePr' as const,
+      repo: op.repo,
+      prNumber: 215,
+      expectedHeadSha: commitSha,
+      mergeMethod: 'squash' as const,
+      id: op.id,
+      idempotencyKey: 'merge.215',
+    };
+    await expect(githubPr(api, '', { ...merge, expectedHeadSha: 'b'.repeat(40) }, 'main', local)).rejects.toThrow(
+      '提交已变化',
+    );
+    expect(await githubPr(api, '', merge, 'main', local)).toMatchObject({ merged: true });
+    expect(git('--git-dir=local.git', 'rev-parse', 'main')).toBe(commitSha);
     git('--git-dir=local.git', 'symbolic-ref', 'HEAD', 'refs/heads/' + op.headBranch);
     await expect(pushDelivery(local, '', op)).rejects.toThrow();
   } finally {
     rmSync(cwd, { recursive: true, force: true });
   }
 }, 30_000);
+
+it.each([200, 405, 409])('guards GitHub PUT merge against stale heads and handles HTTP %i', async (status) => {
+  const repo = 'example/local',
+    sha = 'a'.repeat(40);
+  let merged = false;
+  const puts: unknown[] = [];
+  const api = githubApi(async (url, init) => {
+    const req = new Request(url, init);
+    const path = req.url;
+    if (init?.method === 'PUT') {
+      puts.push([path, await req.json()]);
+      merged = status === 200;
+      return Response.json({ merged }, { status });
+    }
+    if (path.endsWith('/pulls/215'))
+      return Response.json({
+        number: 215,
+        id: 100,
+        user: { login: 'writer' },
+        head: { ref: 'fasrun/WRK-1', repo: { full_name: repo }, sha },
+        base: { ref: 'main' },
+        title: 'feature',
+        state: merged ? 'closed' : 'open',
+        merged,
+        updated_at: new Date().toISOString(),
+      });
+    return Response.json(path.includes('check-runs') ? { total_count: 0, check_runs: [] } : []);
+  });
+  const op = {
+    action: 'mergePr' as const,
+    id: 'test',
+    repo,
+    prNumber: 215,
+    expectedHeadSha: sha,
+    mergeMethod: 'squash' as const,
+    commitTitle: 'change',
+    idempotencyKey: 'merge.215',
+  };
+  await expect(githubPr(api, '', { ...op, expectedHeadSha: 'b'.repeat(40) }, 'main')).rejects.toThrow('提交已变化');
+  expect(puts).toHaveLength(0);
+  const result = githubPr(api, '', op, 'main');
+  if (status === 200) await expect(result).resolves.toMatchObject({ merged: true, commitSha: sha });
+  else await expect(result).rejects.toThrow(status === 405 ? '合并冲突' : '提交已变化');
+  expect(puts).toEqual([
+    [
+      'https://api.github.com/repos/example/local/pulls/215/merge',
+      { sha, merge_method: 'squash', commit_title: 'change' },
+    ],
+  ]);
+});

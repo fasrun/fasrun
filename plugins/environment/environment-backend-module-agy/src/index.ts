@@ -54,7 +54,9 @@ export function createAgyAdapter(options: AgyAdapterOptions = {}): ExecutorAdapt
         composePrompt(ctx),
         '--output-format',
         'stream-json',
-        ...(ctx.outerSeatbelt ? ['--no-server', '--log-file', join(ctx.tmpDir, 'agy.log')] : ['--sandbox']),
+        ...(ctx.outerSandbox || ctx.outerSeatbelt
+          ? ['--no-server', '--log-file', join(ctx.tmpDir, 'agy.log')]
+          : ['--sandbox']),
         '--settings',
         settingsPath,
         '--mode',

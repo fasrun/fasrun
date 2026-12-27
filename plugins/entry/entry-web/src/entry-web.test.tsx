@@ -1500,3 +1500,20 @@ it('retries failed remote searches instead of reporting zero matches', async () 
     unmount();
   }
 });
+
+it.each(['${var}', 'foo}'])('highlights literal braces in %s', (query) => {
+  const state = buildMainOrgState();
+  const { container, unmount } = renderElement(
+    <SearchResultsPage
+      state={{ ...state, searchCorpus: [{ ...state.searchCorpus[0]!, title: query }] }}
+      initialQuery={query}
+      actions={buildMockActions()}
+      onNavigate={vi.fn()}
+    />,
+  );
+  try {
+    expect(container.querySelector('mark')?.textContent).toBe(query);
+  } finally {
+    unmount();
+  }
+});

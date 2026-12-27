@@ -47,7 +47,14 @@ describe('TC-WF-001 deterministic workflow routing', () => {
       },
     ];
     const result = matchWorkflowTemplate(candidates, { workType: 'feature', specLevel: 'standard' });
-    expect(result.candidates.map((t) => t.name)).toEqual(['special', 'custom', 'second', '新功能（三层规格）', 'weak']);
+    expect(result.candidates.map((t) => t.name)).toEqual([
+      'special',
+      'custom',
+      'second',
+      '新功能（三层规格）',
+      'weak',
+      '自举研发（双执行器）',
+    ]);
     expect(result.matchedRules).toEqual(['feature', 'standard', 'bot']);
     expect(result.reason).toContain('排除');
   });

@@ -94,8 +94,10 @@ it('TC-ONB-001 bootstraps isolated tenants, pins GitHub specs and admits direct 
   const fixturePolicy = readFileSync(join(root, 'Fasfile'), 'utf8') + '\nspec_first: false\n';
   const publishRepo = join(storage, 'publish.git');
   let pull: Record<string, unknown> | undefined;
+  let solo = false;
   let wave4 = false,
     reviewRequested = false,
+    repairChecksPassed = false,
     mergedSpec = false;
   const prs = new Map<
     string,
@@ -266,13 +268,21 @@ it('TC-ONB-001 bootstraps isolated tenants, pins GitHub specs and admits direct 
         return;
       }
       if (route.endsWith('/check-runs')) {
+        if (solo) {
+          const check_runs =
+            'typecheck lint format commitlint test changesets spec-first gitleaks license-check dco migration-check spec-validate trivy'
+              .split(' ')
+              .map((name) => ({ name, status: 'completed', conclusion: 'success' }));
+          send({ check_runs, total_count: check_runs.length });
+          return;
+        }
         send({
           total_count: 1,
           check_runs: [
             {
               name: 'lint',
               status: 'completed',
-              conclusion: reviewRequested ? 'success' : 'failure',
+              conclusion: reviewRequested || repairChecksPassed ? 'success' : 'failure',
               output: { title: 'lint failed', summary: 'token=should-be-hidden' },
             },
           ],
@@ -334,7 +344,7 @@ it('TC-ONB-001 bootstraps isolated tenants, pins GitHub specs and admits direct 
     }
     if (path === base + '/pulls/215/reviews') {
       send(
-        ['writer', 'independent'].map((login) => ({
+        (solo ? ['writer'] : ['writer', 'independent']).map((login) => ({
           user: { type: 'User', login },
           state: 'APPROVED',
           commit_id: commitSha,
@@ -504,7 +514,7 @@ it('TC-ONB-001 bootstraps isolated tenants, pins GitHub specs and admits direct 
     ).id;
     const knowledge = createKnowledgeRepository(createDatabaseService(pool, 'knowledge'));
     const templates = await knowledge.listProcessTemplates(orgId);
-    expect(templates).toHaveLength(5);
+    expect(templates).toHaveLength(6);
     expect(templates.map((t) => t.templateKey)).toEqual(
       expect.arrayContaining([
         'small-change',
@@ -554,7 +564,8 @@ it('TC-ONB-001 bootstraps isolated tenants, pins GitHub specs and admits direct 
     await new Promise<void>((resolve) => socket.listen(0, '127.0.0.1', resolve));
     const port = (socket.address() as AddressInfo).port;
     await new Promise<void>((resolve) => socket.close(() => resolve()));
-    let hideUsage = false;
+    let hideUsage = false,
+      interveneOnly = false;
     let budgetChecks = 0;
     const outbound: ExecuteWritebackRequest[] = [];
     core = createCoreHost({
@@ -590,6 +601,7 @@ it('TC-ONB-001 bootstraps isolated tenants, pins GitHub specs and admits direct 
             kind: 'member',
           }),
         authorize: ({ principal, permission }) => {
+          if (interveneOnly && permission === 'work.create') return Promise.resolve({ allowed: false });
           if (permission === 'budget.manage') {
             budgetChecks++;
             return Promise.resolve({ allowed: false });
@@ -1273,7 +1285,7 @@ it('TC-ONB-001 bootstraps isolated tenants, pins GitHub specs and admits direct 
       };
       type Detail = {
         steps: { status: string; stepId: string; summary: string }[];
-        reviewPrs: { prNumber: number; ready: boolean }[];
+        reviewPrs: { prNumber: number; ready: boolean; baseBranch: string }[];
         deliverySummary: { prSkippedReason?: string };
         latestExecutionId: string;
         latestTraceId: string;
@@ -1612,7 +1624,30 @@ it('TC-ONB-001 bootstraps isolated tenants, pins GitHub specs and admits direct 
             });
             ciReady = true;
             expect(await request(works + '/' + id + '/sync-pr', {})).toMatchObject({ reviewPrs: [{ ready: true }] });
+            // Independent GitHub approval alone does not allow self-approval in a multi-person org.
+            await expect(resolveGate(id, 'merge_approval', 'approve')).rejects.toThrow('工作触发人不能自批');
+            const directory = createIdentityDirectoryRepository(database);
+            const others = (await directory.listMembers(orgId)).filter((m) => !m.deactivatedAt && m.id !== memberId);
+            for (const other of others) await directory.deactivateMember(orgId, other.id);
+            solo = true;
+            expect(await request(works + '/' + id + '/sync-pr', {})).toMatchObject({
+              reviewPrs: [{ ready: true, soloSelfHosting: true, independentReviewers: [] }],
+            });
+            const source = 'refs/heads/fasrun/' + deliveryInfo.workKey + '-attempt-2';
+            git('--git-dir=' + publishRepo, 'update-ref', source, baseCommitSha, commitSha);
+            await expect(resolveGate(id, 'merge_approval', 'approve')).rejects.toThrow(/合并冲突|提交已变化/);
+            expect(await request(works + '/' + id)).toMatchObject({ status: 'waiting_human_gate' });
+            git('--git-dir=' + publishRepo, 'update-ref', source, commitSha, baseCommitSha);
             await resolveGate(id, 'merge_approval', 'approve');
+            const target = 'refs/heads/' + deliveryInfo.reviewPrs[0]!.baseBranch;
+            expect(
+              git('--git-dir=' + publishRepo, 'rev-parse', target)
+                .toString()
+                .trim(),
+            ).toBe(commitSha);
+            git('--git-dir=' + publishRepo, 'update-ref', target, baseCommitSha, commitSha);
+            for (const other of others) await directory.reactivateMember(orgId, other.id, memberId);
+            solo = false;
           } else {
             expect(deliveryInfo.deliverySummary.prSkippedReason).toContain('验收');
             await resolveGate(id, 'acceptance', 'approve');
@@ -1850,6 +1885,24 @@ it('TC-ONB-001 bootstraps isolated tenants, pins GitHub specs and admits direct 
           409,
         );
         expect(JSON.stringify(invalidModel)).toContain('在线节点未上报该模型');
+        const draftOnly = await request<{ work: { id: string } }>(
+          works,
+          {
+            ...dual,
+            launch: {
+              ...dual.launch,
+              endMode: 'spec_only',
+              reference: launch.reference,
+              stepExecutors: {
+                ...dual.launch.stepExecutors,
+                code_execute: { executor: 'codex', modelId: 'not-in-node-catalog' },
+              },
+            },
+          },
+          memberId,
+          201,
+        );
+
         const self = (await request<{ work: { id: string } }>(works, dual, memberId, 201)).work.id;
         const key = (await request<{ workKey: string }>(works + '/' + self)).workKey;
         const path = works + '/' + self;
@@ -2072,37 +2125,62 @@ it('TC-ONB-001 bootstraps isolated tenants, pins GitHub specs and admits direct 
             { timeout: 5000 },
           );
         }
+        reviewRequested = false;
+        repairChecksPassed = true;
+        interveneOnly = true;
+        expect(await request(path + '/repair-options')).toMatchObject({
+          nodes: expect.arrayContaining([expect.objectContaining({ id: nodeId })]) as unknown,
+        });
+        interveneOnly = false;
         const history = await context(self);
         expect(history.runs.flatMap((r) => (r.delivery ? [r.delivery.commitSha] : []))).toEqual(
           expect.arrayContaining([specResult.commitSha, firstCode.commitSha]),
         );
         expect(history.runs.filter((r) => 'delivery' in r)).toHaveLength(4);
         await request(path + '/review', {});
-        const rerun = await stage(7, 'ai_review', 'agy');
+        (await stage(7, 'ai_review', 'agy')).complete({});
+        await vi.waitFor(async () => expect(await request(path)).toMatchObject({ status: 'needs_human' }));
+        expect(await request(path + '/sync-pr', {})).toMatchObject({
+          reviewPrs: [{ prNumber: 217, aiBlockingIssuesCount: 0 }],
+        });
+        await request(path + '/review', {});
+        const rerun = await stage(8, 'ai_review', 'agy');
         expect(rerun.payload.reviewBundle).toMatchObject({ head: git('rev-parse', 'HEAD').toString().trim() });
         rerun.complete({ reviewFindings: [], reviewModel: 'gemini-4-neon-medium' });
         await vi.waitFor(async () => expect(await request(path)).toMatchObject({ status: 'waiting_human_gate' }));
         const manual = await request<{ canReturn: boolean; evidenceRunId: string }>(path + '?context=1');
         expect(manual.canReturn).toBe(true);
+        expect(manual).toMatchObject({
+          reviewPrs: [
+            {
+              branch: 'fasrun/' + key,
+              riskScore: expect.any(Number) as unknown,
+              generatedByExecutionCode: expect.any(String) as unknown,
+            },
+          ],
+        });
         await request(path + '/return-for-repair', { runId: manual.evidenceRunId, reason: '完善说明' });
-        const returned = await stage(8, 'ci_repair', 'codex');
+        const returned = await stage(9, 'ci_repair', 'codex');
         expect(JSON.stringify(returned.payload.diagnostics)).toContain('完善说明');
         const base = git('rev-parse', 'HEAD').toString().trim();
         returned.complete(commit(['README.md']));
-        (await stage(9, 'ai_review', 'agy')).complete({
+        (await stage(10, 'ai_review', 'agy')).complete({
           reviewFindings: [{ file: 'README.md', severity: 'blocking', message: '遗漏安装说明' }],
         });
-        const again = await stage(10, 'ci_repair', 'codex');
+        const again = await stage(11, 'ci_repair', 'codex');
         expect(JSON.stringify(again.payload.diagnostics)).toContain('遗漏安装说明');
         expect(again.payload.headSha).toBe(base);
         git('checkout', '-q', '--detach', base);
         again.complete(commit(['README.md']));
-        (await stage(11, 'ai_review', 'agy')).complete({ reviewFindings: [] });
+        (await stage(12, 'ai_review', 'agy')).complete({ reviewFindings: [] });
         await vi.waitFor(async () => expect(await request(path)).toMatchObject({ status: 'waiting_human_gate' }));
+        await request(path + '/review', {});
+        (await stage(13, 'ai_review', 'agy')).complete({ reviewFindings: [{}] });
+        await vi.waitFor(async () => expect(await request(path)).toMatchObject({ status: 'needs_human' }));
         await request(path + '/repair-pr', {});
         expect(await request(path)).toMatchObject({ status: 'needs_human', replanCount: 4 });
         expect((await context(self)).availableActions).not.toContain('retry');
-        expect(stages).toHaveLength(12);
+        expect(stages).toHaveLength(14);
         expect(prs.size).toBe(2);
         const restorePolicy = new pg.Pool({ connectionString: db.ownerUrl });
         try {
@@ -2113,6 +2191,33 @@ it('TC-ONB-001 bootstraps isolated tenants, pins GitHub specs and admits direct 
         } finally {
           await restorePolicy.end();
         }
+        // A second spec-only workflow is approved in Fasrun, without an external merge webhook.
+        const directory = createIdentityDirectoryRepository(database);
+        const others = (await directory.listMembers(orgId)).filter((m) => !m.deactivatedAt && m.id !== memberId);
+        for (const other of others) await directory.deactivateMember(orgId, other.id);
+        solo = true;
+        await resolveGate(draftOnly.work.id, 'waiting_input', 'confirm');
+        const only = await stage(14, 'spec_draft', 'agy');
+        git('checkout', '-q', '--detach', mergedRevision.commitSha);
+        const draftResult = commit(specResult.changedFiles);
+        only.complete({
+          ...draftResult,
+          sandboxMode: 'macos_seatbelt',
+          specValidated: true,
+          specDocuments: { requirements: '规格确认', design: '文档', tasks: '- [ ] T005 更新 README.md' },
+        });
+        await vi.waitFor(async () =>
+          expect(await context(draftOnly.work.id)).toMatchObject({ deliveryStage: 'awaiting_spec_pr_merge' }),
+        );
+        await resolveGate(draftOnly.work.id, 'spec_review', 'approve');
+        expect(await request(works + '/' + draftOnly.work.id)).toMatchObject({ status: 'completed' });
+        expect(
+          git('--git-dir=' + publishRepo, 'rev-parse', spec.base.ref)
+            .toString()
+            .trim(),
+        ).toBe(draftResult.commitSha);
+        for (const other of others) await directory.reactivateMember(orgId, other.id, memberId);
+        solo = false;
         wave4 = false;
       } finally {
         await client.stop();

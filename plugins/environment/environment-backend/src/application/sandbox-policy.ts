@@ -5,7 +5,6 @@ import {
   constants,
   fstatSync,
   openSync,
-  readdirSync,
   readFileSync,
   existsSync,
   lstatSync,
@@ -189,11 +188,8 @@ export function buildSeatbeltProfile(options: {
       throw Error('Unsafe CLI release path');
     readOnly.push(cli);
   }
-  if (options.codexPackages) {
-    const packages = join(safeRealpath(homedir()), '.codex/packages');
-    if (lstatSync(packages, { throwIfNoEntry: false })?.isDirectory() && realpathSync(packages) === packages)
-      readOnly.push(packages);
-  }
+  const packages = options.codexPackages && codexPackagesPath();
+  if (packages) readOnly.push(packages);
   const ancestors = new Set<string>();
   // realpath walks from the filesystem root. Grant stat on each denied
   // component, never enumeration or file contents outside the job roots.
@@ -267,7 +263,7 @@ export function wrapCommandWithSandbox(
 }
 
 // Copy only executor-owned files into the fresh home. Never follow a linked
-// directory (including daemon) or a linked credential, or share a writable inode.
+// directory or a linked credential, or share a writable inode.
 function copyPersonalState(home: string, executor: ExecutorKey, auth: string) {
   const root = realpathSync(homedir());
   function local(relative: string) {
@@ -300,12 +296,12 @@ function copyPersonalState(home: string, executor: ExecutorKey, auth: string) {
     'antigravity-cli/settings.json',
   ])
     copy(join('.gemini', item));
-  const daemon = '.gemini/antigravity-cli/daemon';
-  if (local(daemon)?.isDirectory()) {
-    for (const item of readdirSync(join(root, daemon)).slice(0, 64)) copy(join(daemon, item), 64 * 1024);
-  }
 }
 
+function codexPackagesPath() {
+  const path = join(safeRealpath(homedir()), '.codex/packages');
+  return lstatSync(path, { throwIfNoEntry: false })?.isDirectory() && realpathSync(path) === path ? path : undefined;
+}
 function prepareCommand(
   adapterCmd: ReturnType<ExecutorAdapter['buildCommand']>,
   ctx: ExecutorInvocationContext,
@@ -428,12 +424,15 @@ function prepareCommand(
       tmp = safeRealpath(options.tmpDir);
     // Bind the two job directories back after masking ~/.fasrun. Use a private
     // PID namespace and /proc so the executor cannot reach host descriptors.
+    const packages = ctx.executorKey === 'codex' && codexPackagesPath();
     const masks = deniedReadPaths
       .filter((p) => existsSync(p) && !deniedReadPaths.some((parent) => p.startsWith(parent + '/')))
       .flatMap((p) => [
         '--tmpfs',
         p,
-        ...[tree, tmp].filter((dir) => dir.startsWith(p + '/')).flatMap((dir) => ['--dir', dir]),
+        ...[tree, tmp, ...(packages ? [packages] : [])]
+          .filter((dir) => dir.startsWith(p + '/'))
+          .flatMap((dir) => ['--dir', dir]),
         '--remount-ro',
         p,
       ]);
@@ -451,6 +450,7 @@ function prepareCommand(
         '--proc',
         '/proc',
         ...masks,
+        ...(packages ? ['--ro-bind', packages, packages] : []),
         ...(store ? ['--ro-bind', store, store] : []),
         '--bind',
         tree,
@@ -549,7 +549,8 @@ export async function executeSandboxedAdapter(input: {
 
   const outerSeatbelt =
     (input.platform ?? process.platform) === 'darwin' && canExecuteSeatbelt('/usr/bin/sandbox-exec');
-  const built = adapter.buildCommand({ ...ctx, outerSeatbelt });
+  const outerSandbox = outerSeatbelt || ((input.platform ?? process.platform) === 'linux' && !!input.requireIsolation);
+  const built = adapter.buildCommand({ ...ctx, outerSeatbelt, outerSandbox });
   const createdTempPaths: string[] = [];
 
   let wrapped: SandboxedCommandSpec;

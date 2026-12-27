@@ -134,7 +134,12 @@ export function createCodexAdapter(options: CodexAdapterOptions = {}): ExecutorA
             toolOutput: true,
           });
         } else if (typeof item['text'] === 'string') {
-          events.push({ type: 'log', stream: 'stdout', text: item['text'] });
+          events.push({
+            type: 'log',
+            stream: 'stdout',
+            text: item['text'],
+            ...(itemType === 'reasoning' ? { toolOutput: true } : {}),
+          });
         } else {
           events.push({ type: 'log', stream: 'stdout', text: `[${itemType || 'item'}]` });
         }

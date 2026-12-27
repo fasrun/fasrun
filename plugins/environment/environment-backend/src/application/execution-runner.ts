@@ -128,6 +128,63 @@ interface CommitArtifact {
   bundleBase64?: string;
   bundleTruncated?: boolean;
 }
+function commitIdentity(policy?: CommitPolicy) {
+  const name = policy?.signOffName ?? 'fasrun-dev[bot]';
+  const email = policy?.signOffEmail ?? '352286648+fasrun-dev[bot]@users.noreply.github.com';
+  if (!/^[^<>\r\n]{1,120}$/.test(name) || !/^[^<>\s]+@[^<>\s]+$/.test(email)) throw Error('Invalid commit identity');
+  return { name, email };
+}
+const validSignoff = /^[^<>\r\n]+ <[^<>\s]+@[^<>\s]+>$/m;
+export async function signOffRange(cwd: string, base: string, policy: CommitPolicy) {
+  const range = base + '..HEAD';
+  await git(cwd, ['merge-base', '--is-ancestor', base, 'HEAD']);
+  const commits = (await git(cwd, ['rev-list', range])).split('\n');
+  let missing = -1;
+  for (const [index, id] of commits.entries()) {
+    if (!id) continue;
+    const trailers = await git(cwd, ['log', '-1', '--pretty=%(trailers:key=Signed-off-by,valueonly)', id]);
+    if (!validSignoff.test(trailers)) {
+      missing = index;
+      if (index > 0) break;
+    }
+  }
+  if (missing === -1) return;
+  const identity: Record<string, string> = {};
+  const { name, email } = commitIdentity(policy);
+
+  for (const [key, value] of [
+    ['name', name],
+    ['email', email],
+  ] as const) {
+    if (!(await git(cwd, ['config', '--local', '--get', 'user.' + key]).catch(() => ''))) {
+      identity['GIT_AUTHOR_' + key.toUpperCase()] = value;
+      identity['GIT_COMMITTER_' + key.toUpperCase()] = value;
+    }
+  }
+  if (missing > 0) {
+    if (await git(cwd, ['rev-list', '--merges', range])) throw Error('无法自动补签包含合并提交的交付范围');
+    const tree = await git(cwd, ['rev-parse', 'HEAD^{tree}']);
+    try {
+      await git(cwd, ['rebase', '--signoff', '--no-gpg-sign', '--keep-empty', '--empty=keep', base], true, identity);
+      if (
+        (await git(cwd, ['rev-parse', 'HEAD^{tree}'])) !== tree ||
+        Number(await git(cwd, ['rev-list', '--count', range])) !== commits.length
+      )
+        throw Error('Rebase changed delivery');
+    } catch (err) {
+      await git(cwd, ['rebase', '--abort']).catch(() => undefined);
+      throw err;
+    }
+    return;
+  } else {
+    await git(
+      cwd,
+      ['commit', '--amend', '--only', '--no-edit', '--allow-empty', '--signoff', '--no-gpg-sign'],
+      true,
+      identity,
+    );
+  }
+}
 async function checkCommits(cwd: string, range: string, policy: CommitPolicy) {
   const hashes = await git(cwd, ['rev-list', range]);
   for (const id of hashes.split('\n')) {
@@ -136,7 +193,7 @@ async function checkCommits(cwd: string, range: string, policy: CommitPolicy) {
       return '提交标题不符合 Conventional Commits 规范';
     if (policy.requireDco) {
       const trailers = await git(cwd, ['log', '-1', '--pretty=%(trailers:key=Signed-off-by,valueonly)', id]);
-      if (!/^[^<>\r\n]+ <[^<>\s]+@[^<>\s]+>$/m.test(trailers)) return 'DCO 校验失败，提交缺少有效 Signed-off-by';
+      if (!validSignoff.test(trailers)) return 'DCO 校验失败，提交缺少有效 Signed-off-by';
     }
   }
   const required = policy.requireChangesetForPackages;
@@ -220,7 +277,12 @@ export interface NodeExecutionRunner {
   getActiveRunIds(): readonly string[];
 }
 
-async function git(cwd: string, args: readonly string[], trim = true): Promise<string> {
+async function git(
+  cwd: string,
+  args: readonly string[],
+  trim = true,
+  identity: Record<string, string> = {},
+): Promise<string> {
   const { stdout } = await execFile(
     'git',
     ['-c', 'core.hooksPath=/dev/null', '-c', 'core.fsmonitor=false', '-c', 'credential.helper=', ...args],
@@ -234,6 +296,7 @@ async function git(cwd: string, args: readonly string[], trim = true): Promise<s
         GIT_CONFIG_GLOBAL: '/dev/null',
         GIT_NO_REPLACE_OBJECTS: '1',
         GIT_ALLOW_PROTOCOL: 'file',
+        ...identity,
       },
     },
   );
@@ -455,10 +518,7 @@ export function createNodeExecutionRunner(): NodeExecutionRunner {
             mkdirSync(worktreeDir, { mode: 0o700 });
             worktreeCreated = true;
             await git(worktreeDir, ['init', '--quiet']);
-            const name = job.commitPolicy?.signOffName ?? 'fasrun-dev[bot]';
-            const email = job.commitPolicy?.signOffEmail ?? '352286648+fasrun-dev[bot]@users.noreply.github.com';
-            if (!/^[^<>\r\n]{1,120}$/.test(name) || !/^[^<>\s]+@[^<>\s]+$/.test(email))
-              throw Error('Invalid commit identity');
+            const { name, email } = commitIdentity(job.commitPolicy);
             await git(worktreeDir, ['config', 'user.name', name]);
             await git(worktreeDir, ['config', 'user.email', email]);
             await git(worktreeDir, ['fetch', '--no-tags', '--', job.repoDir, startRef]);
@@ -655,16 +715,16 @@ export function createNodeExecutionRunner(): NodeExecutionRunner {
             failureDetail = '评审不得修改提交';
           }
           if (finalStatus === 'completed' && newCommitCount > 0) {
-            if (
-              job.commitPolicy?.requireDco &&
-              !job.reviewBundle &&
-              !(await git(worktreeDir, ['log', '-1', '--pretty=%(trailers:key=Signed-off-by,valueonly)']))
-            ) {
-              // Never sweep uncommitted changes into the executor's last commit.
-              await git(worktreeDir, ['commit', '--amend', '--only', '--no-edit', '--signoff', '--no-gpg-sign']);
-              headCommitSha = await git(worktreeDir, ['rev-parse', 'HEAD']);
+            let diagnostic;
+            if (job.commitPolicy?.requireDco && !job.reviewBundle) {
+              try {
+                await signOffRange(worktreeDir, baseCommitSha, job.commitPolicy);
+                headCommitSha = await git(worktreeDir, ['rev-parse', 'HEAD']);
+              } catch {
+                diagnostic = 'DCO 自动补签失败，请检查提交历史、工作区及 Git 身份。';
+              }
             }
-            const diagnostic =
+            diagnostic ||=
               (await checkCommits(worktreeDir, baseCommitSha + '..HEAD', job.commitPolicy ?? {})) ||
               (await job.validateSpec?.(worktreeDir, tmpDir, abortController.signal));
             if (diagnostic) {

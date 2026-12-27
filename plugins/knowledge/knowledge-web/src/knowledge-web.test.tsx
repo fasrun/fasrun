@@ -251,7 +251,7 @@ describe('@fasrun/plugin-knowledge-web B9 & B10', () => {
       b10.unmount();
     }
   }, 30_000);
-  it('TC-UI-005 shows the five process definitions, typed steps, exclusions and synchronized proposal counts', () => {
+  it('TC-UI-005 shows the six process definitions, typed steps, exclusions and synchronized proposal counts', () => {
     const processTemplates = STANDARD_PROCESS_TEMPLATES.map((f, index) => ({
       ...f,
       id: f.templateKey,
@@ -301,12 +301,13 @@ describe('@fasrun/plugin-knowledge-web B9 & B10', () => {
     }
     try {
       const panel = container.querySelector('#panel-processes')!;
-      expect(panel.querySelectorAll('tbody tr')).toHaveLength(5);
+      expect(panel.querySelectorAll('tbody tr')).toHaveLength(6);
+      expect(panel.textContent).toContain('自举研发（双执行器）');
       expect(panel.textContent).toContain('规格 AGY · 编码 Codex');
       expect(panel.textContent).toContain('沿用默认策略');
       expect(panel.textContent).toContain('组织共享');
       expect(Array.from(panel.querySelectorAll('tbody tr td:first-child .pill.mono'), (el) => el.textContent)).toEqual(
-        Array(5).fill('v1.0'),
+        Array(6).fill('v1.0'),
       );
       expect(panel.querySelector('.mini-step-dot.system')?.textContent).toBe('接收');
       expect(panel.querySelector('.mini-step-dot.agent')?.textContent).toBe('起草变更摘要');
@@ -343,7 +344,7 @@ describe('@fasrun/plugin-knowledge-web B9 & B10', () => {
       click('.drawer-footer .btn-secondary');
       click('.fr-list-options .process-filter');
       click('.fr-list-options [role=option]:nth-child(3)');
-      expect(panel.querySelectorAll('tbody tr')).toHaveLength(3);
+      expect(panel.querySelectorAll('tbody tr')).toHaveLength(4);
       expect(panel.textContent).toContain('依赖安全修复');
     } finally {
       unmount();

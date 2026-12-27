@@ -25,6 +25,8 @@ import {
   codePrTitle,
   collectDelivery,
   cleanFindings,
+  parseFindings,
+  pullChecks,
   policyFor,
   checkScope,
   reviewDelivery,
@@ -82,7 +84,7 @@ type Deps = {
   gateway: ReturnType<typeof createExecutionKeyClient>;
   risk: RiskGradedMergeService;
   triggerAccounts: (work: WorkRecord) => Promise<string[]>;
-  mergeApprovers: (work: WorkRecord) => Promise<string[]>;
+  approvalPolicy: (work: WorkRecord) => Promise<{ approvers: string[]; soloAdmin: string | undefined }>;
   planLimits: (work: WorkRecord) => Promise<{ permissions: readonly string[]; remaining: number | undefined }>;
   allowedModels: (work: WorkRecord) => Promise<string[] | undefined>;
   modelAllowed: (work: WorkRecord, provider: string, model: string) => Promise<boolean>;
@@ -522,7 +524,10 @@ export function createWorkLifecycle(deps: Deps) {
         const hours = front?.planDocument.metadata?.['onboardingReviewHours'];
         const question = kind === 'waiting_input';
         const choice = kind === 'needs_human' ? 'retry' : 'approve';
-        const approvers = kind === 'merge_approval' ? await deps.mergeApprovers(work) : [];
+        const approvers =
+          kind === 'merge_approval' || (kind === 'spec_review' && specPr)
+            ? (await deps.approvalPolicy(work)).approvers
+            : [];
 
         await todos.createTodo({
           ...actor,
@@ -727,6 +732,8 @@ export function createWorkLifecycle(deps: Deps) {
             : spec
               ? 'spec_draft'
               : 'code_execute';
+        if (reviewing && s.metadata['manualReview'] && !override)
+          override = launch?.stepExecutors?.ai_review ?? defaults.ai_review ?? { executor: 'agy' };
         const routeConfig = stepRoute(
           stageRole,
           launch,
@@ -1102,7 +1109,15 @@ export function createWorkLifecycle(deps: Deps) {
       };
       const finishDelivery = async (pr: ReviewPr | undefined, approvedBy: string, decision: string | undefined) => {
         const archive = byId('archive_spec');
-        if (!archive || !merge || !review || review.aiBlockingIssuesCount || !delivery || scope?.status !== 'completed')
+        if (
+          (pr && !pr.merged) ||
+          !archive ||
+          !merge ||
+          !review ||
+          review.aiBlockingIssuesCount ||
+          !delivery ||
+          scope?.status !== 'completed'
+        )
           return conflict('交付证据不完整');
         const approval = await deps.refs.write!({
           orgId,
@@ -1254,7 +1269,77 @@ export function createWorkLifecycle(deps: Deps) {
         });
         await dispatch(target, 0, undefined, next, event.override);
       }
+      const mergeGate = async (snapshot: GithubPrSnapshot, id: string, gateId: string, required: string[]) => {
+        const { soloAdmin, approvers } = await deps.approvalPolicy(work);
+        if (!approvers.includes(actorId) || (work.triggerMemberId === actorId && soloAdmin !== actorId))
+          throw new FasrunError(ErrorCodes.FORBIDDEN, '工作触发人不能自批，仅允许独立审批人或单人自举组织管理员确认');
+        const pending = await entry.listTodos({ orgId, workId, status: 'pending' });
+        if (work.status !== 'waiting_human_gate' || !pending.some((t) => t.gateId === gateId))
+          return conflict('审批门禁已变化');
+        const { checks, changes, independentReviewers } = pullChecks(
+          snapshot,
+          required,
+          await deps.triggerAccounts(work),
+        );
+        if (
+          (!snapshot.merged && snapshot.state !== 'open') ||
+          changes ||
+          !checks.length ||
+          checks.some((c) => c.status !== 'passed') ||
+          (!soloAdmin && !independentReviewers.length)
+        )
+          return conflict('需等待所有 CI 通过、解决修改请求及独立人工评审批准');
+        const merged = snapshot.merged
+          ? snapshot
+          : await deps
+              .github<GithubPrSnapshot>(orgId, actorId, {
+                action: 'mergePr',
+                repo,
+                id,
+                prNumber: snapshot.prNumber,
+                expectedHeadSha: snapshot.commitSha,
+                mergeMethod: 'squash',
+                idempotencyKey: 'merge:' + digest(gateId + snapshot.commitSha),
+              })
+              .catch((error: unknown) =>
+                conflict(error instanceof FasrunError ? error.message : 'GitHub 合并失败，请同步 PR 后重试'),
+              );
+        if (
+          !merged.merged ||
+          merged.prNumber !== snapshot.prNumber ||
+          merged.commitSha !== snapshot.commitSha ||
+          merged.baseBranch !== snapshot.baseBranch ||
+          merged.headBranch !== snapshot.headBranch
+        )
+          return conflict('未确认目标提交已合并，请重新同步 PR');
+        await deps.audit.record(actor, 'orchestration.pr.merged', {
+          workId,
+          gateId,
+          prNumber: merged.prNumber,
+          commitSha: merged.commitSha,
+          soloSelfHostingApproval: soloAdmin === actorId,
+          alreadyMerged: snapshot.merged,
+        });
+        return merged;
+      };
       const specGate = byId('front_spec_review_gate');
+      const advanceSpec = async (pr: GithubPrSnapshot, specGate: StepRunRecord) => {
+        specPr = pr;
+        await stopGates();
+        await setStep(specGate, 'completed', { summary: '规格 PR 已合入', gateKind: 'spec_merged' });
+        for (const layer of await specs.listSpecLayersByWork(orgId, workId)) {
+          if (layer.prNumber === pr.prNumber && layer.status === 'in_review')
+            await specs.updateSpecLayerReviewState({
+              orgId,
+              specLayerId: layer.id,
+              status: 'approved',
+              approvedBy:
+                'todo' in event ? [actorId] : pr.reviewers.filter((r) => r.state === 'APPROVED').map((r) => r.login),
+              approvedAt: new Date(pr.mergedAt ?? pr.updatedAt),
+            });
+        }
+        return begin();
+      };
       if ('sync' in event && work.phase === 'front' && draftStep && specPr && front) {
         if (event.review) return conflict('请先合入规格 PR 并完成编码');
         const id = draftStep.metadata['integrationId'];
@@ -1264,7 +1349,7 @@ export function createWorkLifecycle(deps: Deps) {
           !(await deps.githubEnabled(orgId, repo, id))
         )
           return conflict('规格 PR 连接器已变化');
-        const pr = await deps.github<GithubPrSnapshot>(orgId, actorId, {
+        let pr = await deps.github<GithubPrSnapshot>(orgId, actorId, {
           action: 'syncPr',
           id,
           repo,
@@ -1277,8 +1362,20 @@ export function createWorkLifecycle(deps: Deps) {
           pr.headBranch !== specPr.headBranch
         )
           return conflict('规格 PR 编号或目标分支不匹配');
-        if (runs.some((r) => active(r) || r.status === 'queued')) return;
+        if (runs.some((r) => active(r) || r.status === 'queued'))
+          return event.gate ? conflict('仍有执行任务进行中') : undefined;
         const changed = pr.commitSha !== specPr.commitSha;
+        if (event.gate) {
+          if (
+            changed ||
+            draftStep.status !== 'completed' ||
+            specGate?.status !== 'waiting_gate' ||
+            specGate.metadata['gateId'] !== event.gate ||
+            policy.invalid
+          )
+            return conflict('规格 PR 或门禁已变化，请同步后重新确认');
+          pr = await mergeGate(pr, id, event.gate, policy.requiredChecks);
+        }
         await setStep(draftStep, draftStep.status, {
           pr,
           ...(pr.merged
@@ -1290,20 +1387,9 @@ export function createWorkLifecycle(deps: Deps) {
         if (!pr.merged) return maybeRepair(pr, draftStep);
         if (event.repair) return conflict('规格 PR 已合入，请同步 PR 状态');
         if (draftStep.status !== 'completed' || !specGate || specGate.status !== 'waiting_gate') return;
-        specPr = pr;
-        await stopGates();
-        await setStep(specGate, 'completed', { summary: '规格 PR 已合入', gateKind: 'spec_merged' });
-        for (const layer of await specs.listSpecLayersByWork(orgId, workId)) {
-          if (layer.prNumber === pr.prNumber && layer.status === 'in_review')
-            await specs.updateSpecLayerReviewState({
-              orgId,
-              specLayerId: layer.id,
-              status: 'approved',
-              approvedBy: pr.reviewers.filter((r) => r.state === 'APPROVED').map((r) => r.login),
-              approvedAt: new Date(pr.mergedAt ?? pr.updatedAt),
-            });
-        }
-        return begin();
+        // The todo winner advances the workflow after atomic resolution.
+        if (!event.gate) return advanceSpec(pr, specGate);
+        return;
       }
       if ('advance' in event || 'sync' in event) {
         if (!cfv || !current || !scope || !ai || !merge || !publish || !delivery) {
@@ -1326,17 +1412,26 @@ export function createWorkLifecycle(deps: Deps) {
           repair?.targetBranch ??
           'fasrun/' + work.workKey + (!specPr && run.attemptNumber > 1 ? '-attempt-' + run.attemptNumber : '');
         const checked = scope.metadata['scope'] as ReturnType<typeof checkScope> | undefined;
-        const persist = async (snapshot: GithubPrSnapshot) => {
+        const persist = async (snapshot: GithubPrSnapshot, assessment = review, refreshRisk = false) => {
           if (
             !linked ||
-            !review ||
+            !assessment ||
             !checked ||
             snapshot.headBranch !== headBranch ||
             snapshot.baseBranch !== baseBranch ||
             snapshot.commitSha !== delivery.commitSha
           )
             return conflict('PR 分支或提交已改变，必须重新检查');
-          const view = prView(snapshot, repo, delivery, review, checked, required, await deps.triggerAccounts(work));
+          const view = prView(
+            snapshot,
+            repo,
+            delivery,
+            assessment,
+            checked,
+            required,
+            await deps.triggerAccounts(work),
+            !!(await deps.approvalPolicy(work)).soloAdmin,
+          );
           const policy = policyFor(raw);
           const setting = await knowledge.getRepoSetting(orgId, repo);
           const specLayers = await specs.listSpecLayersByWork(orgId, workId);
@@ -1348,12 +1443,14 @@ export function createWorkLifecycle(deps: Deps) {
           const previousRisk = publish.metadata['riskAssessment'] as Record<string, unknown> | undefined;
           const eligible =
             checkPassed &&
+            assessment.aiBlockingIssuesCount === 0 &&
             view.status !== 'changes_requested' &&
             view.status !== 'closed' &&
             specLayers.every((l) => l.status === 'approved');
           const evaluationKey = digest(
             JSON.stringify([
               view.commitSha,
+              assessment.findings,
               eligible,
               setting?.autonomyLevel,
               taskConfirmed,
@@ -1364,7 +1461,7 @@ export function createWorkLifecycle(deps: Deps) {
           let riskAssessment = previousRisk;
           if (
             delivery.linesChanged !== undefined &&
-            (!previousRisk || previousRisk['evaluationKey'] !== evaluationKey)
+            (refreshRisk || !previousRisk || previousRisk['evaluationKey'] !== evaluationKey)
           ) {
             const { assessment: r, threshold } = await deps.risk.evaluatePullRequest({
               ...actor,
@@ -1381,7 +1478,7 @@ export function createWorkLifecycle(deps: Deps) {
                 ...riskInputs(delivery),
                 fasfileHighRiskPaths: policy.risk,
                 fasfileReviewRules: policy.rules,
-                aiReview: { findings: review.findings },
+                aiReview: { findings: assessment.findings },
               }),
             });
             riskAssessment = {
@@ -1484,7 +1581,8 @@ export function createWorkLifecycle(deps: Deps) {
             return conflict('验收门禁已变化或检查尚未通过');
           if (!previous) {
             if (event.review || event.repair) return conflict('尚无可用代码 PR');
-            if (event.gate && publish.status !== 'skipped') return conflict('尚未完成 PR 检查');
+            if (event.gate && (publish.status !== 'skipped' || event.gate.startsWith('merge_approval:')))
+              return conflict('尚未完成 PR 检查');
             return;
           }
           if (!linked) return conflict('仓库连接器已变化，请重新核验');
@@ -1508,7 +1606,7 @@ export function createWorkLifecycle(deps: Deps) {
               return conflict('当前 PR 已变更或缺少通过检查的提交包');
             await stopGates();
             await setStep(merge, 'pending', { gateId: null });
-            await setStep(ai, 'pending', { manualReview: true, review: null, reviewFindings: null, reviewRef: null });
+            await setStep(ai, 'pending', { manualReview: true, stageRole: 'ai_review' });
             await deps.audit.record(actor, 'orchestration.pr.review_requested', {
               workId,
               commitSha: delivery.commitSha,
@@ -1522,9 +1620,21 @@ export function createWorkLifecycle(deps: Deps) {
             );
             return;
           }
+          if (event.gate) {
+            if (
+              !checked?.passed ||
+              snapshot.commitSha !== delivery.commitSha ||
+              snapshot.headBranch !== headBranch ||
+              snapshot.baseBranch !== baseBranch
+            )
+              return conflict('PR 分支或提交已改变，必须重新检查');
+            const merged = await mergeGate(snapshot, integrationId, event.gate, required);
+            await persist(merged);
+            return;
+          }
           const pr = await persist(snapshot);
           if (
-            !event.gate &&
+            ai.status === 'completed' &&
             pr.ruleReleased &&
             snapshot.merged &&
             merge.status === 'waiting_gate' &&
@@ -1532,7 +1642,7 @@ export function createWorkLifecycle(deps: Deps) {
           )
             return finishDelivery(pr, 'platform', 'rule');
           await maybeRepair(snapshot, current);
-          if (event.gate && !pr.ready) return conflict('需等待所有 CI 通过及独立人工评审批准');
+
           return;
         }
         if (run.id !== event.advance || current.status !== 'completed' || work.status !== 'executing') return;
@@ -1612,6 +1722,7 @@ export function createWorkLifecycle(deps: Deps) {
               .catch(() => undefined);
             if (
               !snapshot ||
+              snapshot.prNumber !== previous.prNumber ||
               snapshot.merged ||
               snapshot.state !== 'open' ||
               snapshot.commitSha !== delivery.commitSha ||
@@ -1619,9 +1730,7 @@ export function createWorkLifecycle(deps: Deps) {
               snapshot.baseBranch !== baseBranch
             )
               return needHuman(ai, '评审期间 PR 已变更，请同步 PR。');
-            await setStep(publish, publish.status, {
-              pr: prView(snapshot, repo, delivery, result, checked, required, await deps.triggerAccounts(work)),
-            });
+            await persist(snapshot, result, true);
             const gateRun = String(ai.metadata['runId']);
             await setStep(merge, 'waiting_gate', {
               gateId: 'merge_approval:' + workId + ':' + gateRun,
@@ -1883,10 +1992,10 @@ export function createWorkLifecycle(deps: Deps) {
         await release(run, finalStatus);
         await stopGates();
         if (current.stepId === 'ai_review') {
-          if (finalStatus !== 'completed' || !Array.isArray(payload['reviewFindings']))
-            return needHuman(current, '独立评审未返回结构化结果');
+          const findings = parseFindings(payload['reviewFindings']);
+          if (finalStatus !== 'completed' || !findings) return needHuman(current, '独立评审未返回结构化结果');
           await setStep(current, 'running', {
-            reviewFindings: cleanFindings(payload['reviewFindings']),
+            reviewFindings: findings,
             reviewModel: actualModel ?? run.resolvedModel,
             modelId: actualModel ?? run.resolvedModel,
           });
@@ -2004,6 +2113,7 @@ export function createWorkLifecycle(deps: Deps) {
             gateId: 'spec_review:' + workId + ':' + run.id,
             summary: reason,
           });
+          specPr = pr;
           await gate('spec_review', reason, run.id);
           await update({ status: 'waiting_human_gate' });
           return;
@@ -2230,7 +2340,16 @@ export function createWorkLifecycle(deps: Deps) {
         return;
       }
       if (selected !== 'approve' && decision !== 'approve') return;
-      if (work.phase === 'front' && specPr) return;
+      if (work.phase === 'front' && specPr) {
+        if (
+          specPr.merged &&
+          todo.kind === 'spec_review' &&
+          specGate?.status === 'waiting_gate' &&
+          specGate.metadata['gateId'] === todo.gateId
+        )
+          return advanceSpec(specPr, specGate);
+        return;
+      }
       if (work.phase === 'front' && front)
         for (const s of steps.filter(
           (s) => (s.cfvId === front.id || todo.gateId.endsWith(':' + s.cfvId)) && s.status === 'waiting_gate',
@@ -2268,7 +2387,7 @@ export function createWorkLifecycle(deps: Deps) {
           !review ||
           review.aiBlockingIssuesCount ||
           scope?.status !== 'completed' ||
-          (todo.kind === 'merge_approval' && !previous?.ready)
+          (todo.kind === 'merge_approval' && !previous?.merged)
         )
           return;
         assertHumanApprovalActor({ actorId, reviewKind: 'human_review' });
@@ -2313,25 +2432,22 @@ export function createWorkLifecycle(deps: Deps) {
       gateId: string,
     ) {
       const [kind, id] = gateId.split(':');
-      if (
-        id &&
-        kind === 'spec_review' &&
-        (await createOrchestrationRepository(deps.db).listStepRunsByWork(input.orgId, id)).some(
-          (s) => s.metadata['gateKind'] === 'awaiting_spec_pr_merge' && s.status === 'waiting_gate',
+      if (!id || !['spec_review', 'merge_approval', 'acceptance'].includes(kind!)) return;
+      const repository = createOrchestrationRepository(deps.db);
+      const work = await repository.findWorkById(input.orgId, id);
+      if (!work) return;
+      if (kind === 'spec_review') {
+        if (
+          !(await repository.listStepRunsByWork(input.orgId, id)).some(
+            (s) => s.metadata['gateKind'] === 'awaiting_spec_pr_merge' && s.status === 'waiting_gate',
+          )
         )
-      )
-        throw new FasrunError(ErrorCodes.CONFLICT, '请先在托管平台合入规格 PR 并同步状态');
-      if (!id || !['merge_approval', 'acceptance'].includes(kind!)) return;
-      const work = await createOrchestrationRepository(deps.db).findWorkById(input.orgId, id);
-      if (!work || work.phase !== 'execution') return;
+          return;
+      } else if (work.phase !== 'execution') return;
       const action = input.selectedOptionId ?? input.decision;
       if (action === 'cancel' || action === 'reject') return;
       assertHumanApprovalActor({ actorId: input.actorId, reviewKind: 'human_review' });
-      if (kind === 'merge_approval') {
-        const approvers = await deps.mergeApprovers(work);
-        if (approvers.length && !approvers.includes(input.actorId))
-          throw new FasrunError(ErrorCodes.FORBIDDEN, '仅此工作范围内的合并审批人可确认');
-      }
+      if (input.decision === 'reject') throw new FasrunError(ErrorCodes.CONFLICT, '审批选项与决定不一致');
       if (action !== 'approve' && action !== 'adopt_recommendation')
         throw new FasrunError(ErrorCodes.CONFLICT, '请明确选择验收结果');
       await change(input.orgId, id, input.actorId, input.requestId, { sync: true, gate: gateId });

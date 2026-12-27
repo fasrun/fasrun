@@ -514,6 +514,11 @@ it('extracts the first complete review array across markdown and streamed fragme
   ).toEqual(report);
   expect(extractReviewReport('FASRUN_REVIEW_JSON: [broken] text FASRUN_REVIEW_JSON:\n[]')).toEqual([]);
   expect(extractReviewReport('FASRUN_REVIEW_JSON: [')).toBeUndefined();
+  expect(
+    extractReviewReport(
+      '示例 FASRUN_REVIEW_JSON: []\n最终 FASRUN_REVIEW_JSON: [{"severity":"blocking"}]\nFASRUN_REVIEW_JSON: [bad]',
+    ),
+  ).toEqual([{ severity: 'blocking' }]);
 });
 it('restores a private branch from a verified offline baseline without an origin', async () => {
   const root = mkdtempSync(join(tmpdir(), 'offline-base-'));

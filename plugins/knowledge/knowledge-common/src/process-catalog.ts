@@ -64,6 +64,7 @@ export const PROCESS_STEPS = {
 function builtin(input: {
   key: string;
   name: string;
+  dualAgent?: boolean;
   role: string;
   description: string;
   work: KnowledgeWorkType[];
@@ -79,6 +80,17 @@ function builtin(input: {
     applicableWorkTypes: input.work,
     frontPhaseDefinition: {
       maintainerRole: input.role,
+      ...(input.dualAgent
+        ? {
+            specFirst: true,
+            stepExecutors: {
+              spec_draft: { executor: 'agy' },
+              code_execute: { executor: 'codex' },
+              ai_review: { executor: 'agy' },
+              ci_repair: { executor: 'codex' },
+            },
+          }
+        : {}),
       conditions: input.conditions,
       steps: input.steps,
       specLevels: { allowed: [input.level], defaultLevel: input.level },
@@ -169,5 +181,17 @@ export const STANDARD_PROCESS_TEMPLATES = [
       'system.check_license_scan',
       'human.security_review',
     ],
+  }),
+  builtin({
+    key: 'spec-first-dual-agent',
+    name: '自举研发（双执行器）',
+    role: '团队负责人',
+    description: '由 agy 起草规格与独立评审，规格合入后由 Codex 编码和原分支续修。',
+    work: ['feature', 'bug', 'maintenance'],
+    level: 'standard',
+    hours: 24,
+    conditions: [],
+    dualAgent: true,
+    steps: ['system.receive', 'agent.draft_spec', 'system.check_spec', 'system.spec_pr', 'human.confirm'],
   }),
 ];

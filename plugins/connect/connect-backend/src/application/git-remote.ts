@@ -5,6 +5,7 @@ import { repositoryScope } from './repository-scope.js';
 // Shared read-only Git smart HTTPS transport. No checkout, hooks, credential helpers or user Git config.
 import { execFile } from 'node:child_process';
 import { mkdtemp, rm, writeFile, readFile, stat } from 'node:fs/promises';
+import { fileURLToPath } from 'node:url';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { promisify } from 'node:util';
@@ -359,4 +360,37 @@ export async function pushDelivery(
   } finally {
     await rm(cwd, { recursive: true, force: true });
   }
+}
+
+// The local test remote is a bare repository. Compare and swap the base so
+// concurrent merges cannot overwrite one another, even on a divergent base.
+export async function mergeLocalPull(remote: string, base: string, head: string, expected: string) {
+  if (!remote.startsWith('file:///')) throw Error('Expected local test repository');
+  const git = deliveryGit(fileURLToPath(remote), true, '');
+  const target = 'refs/heads/' + base;
+  const source = 'refs/heads/' + deliveryBranch.parse(head);
+  await git(['check-ref-format', target]);
+  const before = await git(['rev-parse', '--verify', target]);
+  if ((await git(['rev-parse', '--verify', source])) !== expected) throw Error('PR head changed');
+  const ancestor = await git(['merge-base', before, expected]);
+  let next = expected;
+  if (ancestor === expected) return;
+  if (ancestor !== before) {
+    const tree = await git(['merge-tree', '--write-tree', before, expected]);
+    next = await git([
+      '-c',
+      'user.name=Fasrun',
+      '-c',
+      'user.email=fasrun@example.invalid',
+      'commit-tree',
+      tree,
+      '-p',
+      before,
+      '-p',
+      expected,
+      '-m',
+      'Merge ' + head,
+    ]);
+  }
+  await git(['update-ref', target, next, before]);
 }

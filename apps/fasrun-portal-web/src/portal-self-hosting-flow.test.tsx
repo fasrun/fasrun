@@ -92,7 +92,7 @@ it.each(['light', 'dark'])(
       return (
         <>
           <StepAssignments personal options={options} value={value} onChange={setValue} />
-          <TemplateAssignments options={options} value={template} change={setTemplate} />
+          <TemplateAssignments personal options={options} value={template} change={setTemplate} />
           <ReviewList work={{ reviewPrs: [] }} context={context} layers={[]} onRefresh={onRefresh} />
         </>
       );
@@ -111,6 +111,8 @@ it.each(['light', 'dark'])(
       click(container.querySelector('summary'));
       click(container.querySelectorAll('summary')[1]);
       select('评审执行器', 'Google Antigravity CLI', 1);
+      select('评审模型', '跟随本机 CLI 默认', 1);
+      expect(container.querySelectorAll('[aria-label="评审模型"]')[1]?.textContent).toContain('跟随本机 CLI 默认');
       select('评审模型', 'gemini-neon', 1);
       expect(container.querySelectorAll('[aria-label="评审模型"]')[1]?.textContent).toContain('Neon');
       select('规格执行器', 'Google Antigravity CLI');

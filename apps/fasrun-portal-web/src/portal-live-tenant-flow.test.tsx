@@ -647,6 +647,20 @@ it.each(['light', 'dark'] as const)(
                   conditions: [{ type: 'all', rules: ['feature'] }],
                   stepExecutors: { ai_review: { executor: 'codex' } },
                 },
+                {
+                  id: 'dual',
+                  version: 1,
+                  name: '自举研发（双执行器）',
+                  defaultLevel: 'standard',
+                  allowed: ['standard'],
+                  conditions: [],
+                  stepExecutors: {
+                    spec_draft: { executor: 'agy' },
+                    code_execute: { executor: 'codex' },
+                    ai_review: { executor: 'agy' },
+                    ci_repair: { executor: 'codex' },
+                  },
+                },
               ],
             },
             references: [
@@ -656,6 +670,7 @@ it.each(['light', 'dark'] as const)(
         if (path.endsWith('/works') && options.method === 'POST') {
           workKeys.push(new Headers(options.headers).get('idempotency-key'));
           expect(body).toMatchObject({ launch: { branch: 'main', placement: 'auto', endMode: 'open_pr' } });
+          if (workKeys.length === 3) expect(body).toMatchObject({ processTemplateId: 'dual' });
           if (workKeys.length === 5) {
             expect(body).toMatchObject({
               title: '确认订单状态（更新）',
@@ -1480,6 +1495,14 @@ it.each(['light', 'dark'] as const)(
       const originalGrid = el.querySelector('.wl-grid');
       await press(get('topbar-create-work'));
       await press(el.querySelector<HTMLInputElement>('.composer-quick input[type=checkbox]'));
+      expect(get('create-work-process')?.textContent).toContain('自动匹配');
+      await press(get('create-work-process'));
+      await press(
+        [...el.querySelectorAll<HTMLElement>('[role=option]')].find((o) =>
+          o.textContent?.includes('自举研发（双执行器）'),
+        ),
+      );
+      expect(get('create-work-process')?.textContent).toContain('自举研发');
       const continuousTitle = get('create-work-title') as HTMLInputElement;
       act(() => {
         continuousTitle.focus();

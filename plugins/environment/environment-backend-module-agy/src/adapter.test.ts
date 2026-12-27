@@ -33,6 +33,9 @@ describe('Agy adapter (TC-DSP-006)', () => {
     const outer = adapter.buildCommand({ ...CTX, outerSeatbelt: true });
     expect(outer.args).not.toContain('--sandbox');
     expect(outer.args).toContain('--no-server');
+    const linux = adapter.buildCommand({ ...CTX, outerSandbox: true });
+    expect(linux.args).toEqual(expect.arrayContaining(['--no-server', '--log-file']));
+    expect(linux.args).not.toContain('--sandbox');
     expect(cmd.args).toContain('--settings');
     expect(cmd.args).toContain('--model');
     expect(cmd.args).toContain('gemini-2.5-pro');

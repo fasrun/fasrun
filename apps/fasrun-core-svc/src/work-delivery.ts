@@ -144,6 +144,7 @@ export function policyFor(raw: string) {
   const excluded = [...(doc?.forbidden_paths ?? []), ...(doc?.security_overrides?.excluded_paths ?? [])];
   const risk = [...(doc?.high_risk_paths ?? []), ...(doc?.protected_paths ?? [])];
   return {
+    requiredChecks: Array.isArray(required) ? required.filter((x): x is string => typeof x === 'string') : [],
     specFirst:
       doc?.spec_first ??
       (typeof doc?.agent?.['spec_first'] === 'boolean' ? doc.agent['spec_first'] : checks.has('spec-first')),
@@ -245,20 +246,31 @@ export function checkScope(data: Delivery, raw: string) {
   };
 }
 export function cleanFindings(input: unknown) {
-  const invalid = [
-    {
-      file: '仓库',
-      severity: 'blocking',
-      message: '未收到有效的 AI 评审报告，请检查执行器版本和输出后重试。',
-      line: 0,
-      suggestion: '',
-      ruleId: '',
-    },
-  ];
-  if (!Array.isArray(input) || input.length > 100) return invalid;
-  const result: typeof invalid = [];
+  return (
+    parseFindings(input) ?? [
+      {
+        file: '仓库',
+        severity: 'blocking',
+        message: '未收到有效的 AI 评审报告，请检查执行器版本和输出后重试。',
+        line: 0,
+        suggestion: '',
+        ruleId: '',
+      },
+    ]
+  );
+}
+export function parseFindings(input: unknown) {
+  if (!Array.isArray(input) || input.length > 100) return undefined;
+  const result: Array<{
+    file: string;
+    severity: string;
+    message: string;
+    line: number;
+    suggestion: string;
+    ruleId: string;
+  }> = [];
   for (const item of input as unknown[]) {
-    if (!item || typeof item !== 'object') return invalid;
+    if (!item || typeof item !== 'object') return undefined;
     const x = item as Record<string, unknown>;
     const severity = x['severity'],
       file = x['file'],
@@ -271,7 +283,7 @@ export function cleanFindings(input: unknown) {
       typeof severity !== 'string' ||
       !['blocking', 'critical', 'info', 'warning'].includes(severity)
     )
-      return invalid;
+      return undefined;
     result.push({
       file: redactNodeText(file, 1024),
       line: typeof line === 'number' && Number.isSafeInteger(line) && line > 0 ? line : 0,
@@ -368,15 +380,7 @@ export function riskSignals(s: ReturnType<typeof computeDeterministicRiskFloor>,
   ].map((v) => ({ ...v, level: v.delta >= 20 ? 'risk' : v.delta ? 'warn' : 'ok' }));
 }
 export type Review = Awaited<ReturnType<typeof reviewDelivery>>;
-export function prView(
-  pr: GithubPrSnapshot,
-  repo: string,
-  delivery: Delivery,
-  review: Review,
-  scope: ReturnType<typeof checkScope>,
-  requiredChecks: string[],
-  triggerAccounts: string[],
-) {
+export function pullChecks(pr: GithubPrSnapshot, requiredChecks: string[], triggerAccounts: string[]) {
   const independentReviewers = pr.reviewers
     .filter(
       (r) =>
@@ -390,6 +394,19 @@ export function prView(
     ...pr.checks,
     ...requiredChecks.filter((n) => !pr.checks.some((c) => c.name === n)).map((name) => ({ name, status: 'running' })),
   ];
+  return { independentReviewers, changes, checks };
+}
+export function prView(
+  pr: GithubPrSnapshot,
+  repo: string,
+  delivery: Delivery,
+  review: Review,
+  scope: ReturnType<typeof checkScope>,
+  requiredChecks: string[],
+  triggerAccounts: string[],
+  soloSelfHosting = false,
+) {
+  const { independentReviewers, changes, checks } = pullChecks(pr, requiredChecks, triggerAccounts);
   const { comment, ...assessment } = review;
   void comment;
   return {
@@ -408,6 +425,7 @@ export function prView(
     mergeApprover: '',
     changedFiles: delivery.changedFiles,
     independentReviewers,
+    soloSelfHosting,
     externalChecks: checks,
     executionScopeCheck: scope,
     status: pr.merged
@@ -422,7 +440,7 @@ export function prView(
     ready:
       (pr.merged || pr.state === 'open') &&
       !changes &&
-      independentReviewers.length > 0 &&
+      (soloSelfHosting || independentReviewers.length > 0) &&
       checks.length > 0 &&
       checks.every((c) => c.status === 'passed') &&
       scope.passed &&

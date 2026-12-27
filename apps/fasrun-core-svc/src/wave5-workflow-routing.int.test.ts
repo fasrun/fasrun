@@ -27,7 +27,16 @@ it('TC-WF-001 routes a single repository using its persisted rules before the op
     const orgId = newId('org'),
       repo = 'fasrun/fasrun';
     const catalog = await service.listProcessTemplates(orgId);
-    expect(catalog).toHaveLength(5);
+    expect(catalog).toHaveLength(6);
+    expect(catalog.find((t) => t.templateKey === 'spec-first-dual-agent')?.frontPhaseDefinition).toMatchObject({
+      specFirst: true,
+      stepExecutors: {
+        spec_draft: { executor: 'agy' },
+        code_execute: { executor: 'codex' },
+        ai_review: { executor: 'agy' },
+        ci_repair: { executor: 'codex' },
+      },
+    });
     const fallback = catalog.find((t) => t.templateKey === 'clarify-first')!.id;
     for (const defaultProcessTemplateId of [null, fallback, null]) {
       await repository.upsertRepoSetting({
