@@ -285,6 +285,26 @@ describe('@fasrun/plugin-identity-web ScopeSwitcher, UserMenu & B20 AboutFasrunP
       expect(container.textContent).toContain('成员与角色');
       expect(container.textContent).toContain('顾星辰');
 
+      const tabs = [...container.querySelectorAll<HTMLButtonElement>('[role=tab]')];
+      expect(tabs.map((tab) => tab.firstChild?.textContent)).toEqual(['成员管理', '用户组', '团队管理']);
+      act(() => {
+        tabs[0]!.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true }));
+      });
+      expect(tabs[1]?.getAttribute('aria-selected')).toBe('true');
+      const search = container.querySelector<HTMLInputElement>('input[type=search]')!;
+      act(() => {
+        Reflect.set(HTMLInputElement.prototype, 'value', '不存在的用户组', search);
+        search.dispatchEvent(new Event('input', { bubbles: true }));
+      });
+      expect(container.textContent).toContain('没有符合条件的用户组');
+      act(() => {
+        tabs[2]!.click();
+      });
+      expect(container.querySelector('summary')?.textContent).toContain('平台研发组');
+      expect(container.querySelector('[role=tabpanel]')?.textContent).not.toContain('星河科技（组织级）');
+      act(() => {
+        tabs[0]!.click();
+      });
       // Trigger 5-step offboarding on 顾星辰
       const gu = XINGHE_ORG_MEMBERS.find((m) => m.name === '顾星辰')!;
       act(() => {
@@ -493,6 +513,7 @@ it.each([false, true])('shows only permitted invitations and writes team/member 
           teams: [],
           roles: [
             { assignmentId: 'ras', scopeName: 'Core', roleCode: 'member' },
+            { assignmentId: 'ras2', scopeName: 'Design', roleCode: 'member' },
             { assignmentId: 'owner', scopeName: 'node-1', roleCode: 'machine_owner' },
           ],
         },
@@ -528,7 +549,29 @@ it.each([false, true])('shows only permitted invitations and writes team/member 
     });
   };
   try {
+    const tabs = [...container.querySelectorAll<HTMLElement>('.fr-list-top [role=tab]')];
+    expect(tabs.map((tab) => tab.firstChild?.textContent)).toEqual(['成员管理', '用户组', '团队管理']);
+    expect(container.querySelector('.fr-list-tools')?.textContent?.includes('目录同步与关联')).toBe(admin);
+    await click('全部状态');
+    const inactive = [...container.querySelectorAll<HTMLElement>('[role=option]')].find((el) =>
+      el.textContent?.includes('已离职 1'),
+    );
+    expect(inactive).toBeDefined();
+    act(() => inactive!.click());
+    expect(container.querySelector('[role=tabpanel]')?.textContent).not.toContain('Alice');
+    expect(container.querySelector('[role=tabpanel]')?.textContent).toContain('Old');
+    await click('已离职 1');
+    act(() => container.querySelector<HTMLElement>('[role=option]')!.click());
+    await click('用户组');
+    expect(container.querySelector('summary')?.textContent).toContain('普通成员1 位成员');
+    expect(container.querySelector('.mi-group-person')?.textContent).toContain('Core、Design');
+    expect(container.querySelector('.mi-group-person')?.textContent).toContain('Alice');
+    expect(container.querySelector('.mi-group-person')?.textContent).toContain('Core');
+    expect(container.querySelector('[role=tabpanel]')?.textContent).not.toContain('Old');
+    await click('团队管理');
+    expect(container.querySelector('[role=tabpanel]')?.textContent).toContain('Core');
     expect(container.textContent?.includes('新建团队')).toBe(admin);
+    await click('成员管理');
     await click('邀请成员');
     const role = container.querySelector<HTMLSelectElement>('select[aria-label="初始角色"]')!;
     expect([...role.options].some((o) => o.value === 'org_admin')).toBe(admin);
@@ -547,11 +590,11 @@ it.each([false, true])('shows only permitted invitations and writes team/member 
     const clock = vi.spyOn(Date, 'now').mockReturnValue(Date.now() + 120000);
     try {
       Object.assign(api.data.invitations[0]!, { lastSentAt: new Date(Date.now()).toISOString() });
-      await click('组织成员');
+      await click('成员管理');
       await click('待接受邀请');
       expect(container.textContent).toContain('60 秒后可重发');
       clock.mockReturnValue(Date.now() + 61000);
-      await click('组织成员');
+      await click('成员管理');
       await click('待接受邀请');
     } finally {
       clock.mockRestore();
@@ -562,7 +605,7 @@ it.each([false, true])('shows only permitted invitations and writes team/member 
     await click('确认撤销邀请');
     expect(write).toHaveBeenCalledWith('invitations/inv/revoke', {}, undefined);
     if (admin) {
-      await click('组织成员');
+      await click('成员管理');
       await click('授角色');
       const grantRole = container.querySelector<HTMLSelectElement>('select[aria-label="追加角色"]')!;
       checkRoleGroups(grantRole, true);
@@ -597,7 +640,7 @@ it.each([false, true])('shows only permitted invitations and writes team/member 
         expect(container.querySelector('dialog[aria-label="新建团队"]')).toBeTruthy();
         expect(location.search).toBe('?tab=teams');
         await click('关闭');
-        await click('组织成员');
+        await click('成员管理');
       } finally {
         history.replaceState(null, '', previous);
       }

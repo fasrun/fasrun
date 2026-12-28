@@ -113,7 +113,9 @@ it('uses the preview member list for an OIDC session without Core', () => {
       ),
     );
     expect(el.textContent).not.toContain('正在加载成员与团队');
-    expect(el.textContent).toContain('在职成员');
+    const directory = el.querySelector('[data-testid="page-admin-members"]')!;
+    expect(directory.querySelector('[role=tab][aria-selected=true]')?.textContent).toContain('成员管理');
+    expect(directory.querySelector('[role=tabpanel]')?.textContent).toContain('陈明远');
   } finally {
     act(() => root.unmount());
   }

@@ -10,7 +10,8 @@ import {
 import type { DirectoryCandidate, InvitationSummary } from '@fasrun/plugin-identity-common';
 import { RESOURCE_ROLES, roleLabelZh } from './role-labels.js';
 import { RoleOptions } from './RoleOptions.js';
-import { Button, Card } from '@fasrun/ui';
+import { Button } from '@fasrun/ui';
+import { MemberDirectory, type DirectoryView } from './MemberDirectory.js';
 import { memberStyles } from './member-styles.js';
 interface Person {
   id: string;
@@ -78,7 +79,6 @@ const split = (s: string) => [
       .filter(Boolean),
   ),
 ];
-const titles = ['组织成员', '待接受邀请', '团队管理', '目录同步与关联', '服务账号'];
 type Panel =
   | '邀请成员'
   | '新建团队'
@@ -108,11 +108,11 @@ export function MemberManagement({
   const teams = api.data.teams.filter((t) => t.canManage !== false);
   const { members, canAdmin: admin, invitations, runs, links, accounts } = api.data;
   const params = new URLSearchParams(window.location.search);
-  const [tab, setTab] = useState(params.get('tab') === 'teams' ? 2 : 0);
+  const [tab, setTab] = useState<DirectoryView>(
+    params.get('tab') === 'teams' ? 'teams' : params.get('tab') === 'groups' ? 'groups' : 'members',
+  );
   const [panel, open] = useState<Panel | null>(null);
   const [target, setTarget] = useState(''),
-    [query, search] = useState(''),
-    [team, filter] = useState(''),
     [source, mode] = useState('email');
   const [roles, setRole] = useState('member'),
     [emails, paste] = useState(''),
@@ -125,7 +125,7 @@ export function MemberManagement({
   const [reactivate, setReactivate] = useState('');
   const [now, setNow] = useState(Date.now);
   useEffect(() => {
-    if (tab !== 1) return;
+    if (tab !== 'invitations') return;
     setNow(Date.now());
     const timer = setInterval(() => setNow(Date.now()), 1000);
     return () => clearInterval(timer);
@@ -134,7 +134,7 @@ export function MemberManagement({
   useEffect(() => {
     if (!admin) return;
     const create = () => {
-      setTab(2);
+      setTab('teams');
       setTarget('');
       open('新建团队');
       setSecrets([]);
@@ -203,11 +203,6 @@ export function MemberManagement({
       <option value="slack">Slack</option>
     </select>
   );
-  const list = members.filter(
-    (v) =>
-      (!team || v.teams.some((t) => t.id === team)) &&
-      (v.name + ' ' + v.email).toLowerCase().includes(query.toLowerCase()),
-  );
   async function send(path: string, body: object = {}, method?: 'PATCH' | 'DELETE', stay = false) {
     if (busy) return;
     working(true);
@@ -244,7 +239,7 @@ export function MemberManagement({
               : '已更新'),
       );
       if (!stay) open(null);
-      if (path === 'invitations') setTab(1);
+      if (path === 'invitations') setTab('invitations');
       if (stay && method !== 'DELETE') dialog.current?.querySelector('form')?.reset();
       api.refresh();
       if (path === 'teams' || method === 'PATCH' || (path.startsWith('teams/') && path.endsWith('/deactivate')))
@@ -330,208 +325,180 @@ export function MemberManagement({
       )}
     </>
   );
-  return (
-    <section className="mi" data-testid="page-admin-members">
-      <style>{memberStyles}</style>
-      <header className="mi-row">
-        <div className="mi-grow">
-          <h1>成员、邀请与团队管理</h1>
-          <small>{admin ? '组织管理员 · 全组织成员与权限' : '团队负责人 · 仅管理所负责团队的成员与邀请'}</small>
-        </div>
-        {admin && <Button onClick={() => show('新建团队')}>＋ 新建团队</Button>}
-        <Button variant="primary" onClick={() => show('邀请成员')}>
-          ＋ 邀请成员
-        </Button>
-      </header>
-      <div className="mi-health">
-        {[
-          ['活跃成员', people.length],
-          ['待接受邀请', pending],
-          ['活跃团队', api.data.teams.length],
-          ['已离职', members.length - people.length],
-        ].map(([title, count]) => (
-          <div key={title}>
-            <small>{title}</small>
-            <strong>{count}</strong>
-          </div>
-        ))}
-      </div>
-      <nav>
-        {titles.map((t, i) =>
-          (i === 3 && !admin) || (i === 4 && !canManageServiceAccounts) ? null : (
-            <button
-              key={t}
-              aria-pressed={tab === i}
-              onClick={() => {
-                setTab(i);
-                fail('');
-                setSecrets([]);
-              }}
-            >
-              {t} <b>{[members.length, pending, api.data.teams.length, links.length, accounts.length][i]}</b>
-            </button>
-          ),
-        )}
-      </nav>
-      {!panel && messages}
-      <Card>
-        {tab === 0 && (
-          <>
-            <div className="mi-row">
-              <input
-                className="mi-grow"
-                type="search"
-                placeholder="搜索成员姓名、邮箱"
-                aria-label="搜索成员"
-                value={query}
-                onChange={(e) => search(e.target.value)}
-              />
-              <select aria-label="团队筛选" value={team} onChange={(e) => filter(e.target.value)}>
-                <option value="">全部团队</option>
-                {teamOptions}
-              </select>
-            </div>
-            {list.map((v) => (
-              <div key={v.id} className="mi-row">
-                <b className="mi-avatar">{v.name.slice(0, 1)}</b>
-                <div className="mi-grow">
-                  <strong>{v.name}</strong> {v.status === 'deactivated' && <em>已离职</em>}
-                  <small>
-                    {v.email} · {v.teams.map((t) => t.name).join('、') || '未入组'}
-                  </small>
-                </div>
-                <div className="mi-roles">
-                  {v.roles.map((r) => (
-                    <span key={r.assignmentId}>
-                      {roleLabelZh(r.roleCode)} · {r.scopeName}
-                      {admin && !RESOURCE_ROLES.some((code) => code === r.roleCode) && (
-                        <button
-                          aria-label={'撤销角色 ' + roleLabelZh(r.roleCode)}
-                          onClick={() => show('撤销角色', r.assignmentId)}
-                        >
-                          ×
-                        </button>
-                      )}
-                    </span>
-                  ))}
-                </div>
-                {admin &&
-                  (v.status === 'active' ? (
-                    <>
-                      <Button onClick={() => show('授角色', v.id)}>＋ 授角色</Button>
-                      <button className="mi-risk" onClick={() => show('5 步离职', v.id)}>
-                        5 步离职
-                      </button>
-                    </>
-                  ) : (
-                    <Button onClick={() => show('重新激活', v.id)}>重新激活</Button>
-                  ))}
-              </div>
-            ))}
-            {!list.length && <p>没有符合条件的成员</p>}
-          </>
-        )}
-        {tab === 1 && (
-          <>
-            {!invitations.length && <p>暂无邀请记录</p>}
-            {invitations.map((v) => (
-              <div key={v.id} className="mi-row">
-                <div className="mi-grow">
-                  <strong>{v.email ?? '团队邀请链接'}</strong> <em>{labels[v.source]}</em>
-                  <small>
-                    {roleLabelZh(v.roleCode)} ·{' '}
-                    {v.teamIds
-                      .map((id) => teams.find((t) => t.id === id)?.name)
-                      .filter(Boolean)
-                      .join('、')}{' '}
-                    · {v.usedCount}/{v.maxUses} 次
-                  </small>
-                </div>
-                <div>
-                  {labels[v.status]}
-                  <small>有效至 {new Date(v.expiresAt).toLocaleString()}</small>
-                </div>
-                {v.canManage && ['pending', 'expired'].includes(v.status) && (
-                  <>
-                    {v.email && (
-                      <Button
-                        disabled={busy || cooldown(v.lastSentAt) > 0}
-                        onClick={() => void send('invitations/' + v.id + '/resend')}
-                      >
-                        {cooldown(v.lastSentAt) > 0 ? `${cooldown(v.lastSentAt)} 秒后可重发` : '重发邮件'}
-                      </Button>
-                    )}
-                    <button className="mi-risk" onClick={() => show('撤销邀请', v.id)}>
-                      撤销邀请
-                    </button>
-                  </>
-                )}
-              </div>
-            ))}
-          </>
-        )}
-        {tab === 2 &&
-          api.data.teams.map((t) => (
-            <div className="mi-row" key={t.id}>
+  const renderDirectory = (list: Person[], filteredTeams: Team[]) => (
+    <>
+      {tab === 'members' && (
+        <>
+          {list.map((v) => (
+            <div key={v.id} className="mi-row">
+              <b className="mi-avatar">{v.name.slice(0, 1)}</b>
               <div className="mi-grow">
-                <strong>{t.name}</strong> <code>{t.slug}</code>
+                <strong>{v.name}</strong> {v.status === 'deactivated' && <em>已离职</em>}
                 <small>
-                  {t.memberCount} 位成员 · {t.repoCount} 个仓库 · {t.nodeCount} 个节点
+                  {v.email} · {v.teams.map((t) => t.name).join('、') || '未入组'}
                 </small>
               </div>
-              {t.canManage === false ? (
-                <small>只读</small>
-              ) : (
-                <>
-                  {admin && <Button onClick={() => show('编辑团队', t.id)}>编辑团队</Button>}
-                  <Button onClick={() => show('增删成员', t.id)}>增删成员</Button>
-                  <Button variant="primary" onClick={() => show('邀请成员', t.id)}>
-                    ＋ 邀请入组
-                  </Button>
-                  {admin && (
-                    <button className="mi-risk" onClick={() => show('停用团队', t.id)}>
-                      停用
+              <div className="mi-roles">
+                {v.roles.map((r) => (
+                  <span key={r.assignmentId}>
+                    {roleLabelZh(r.roleCode)} · {r.scopeName}
+                    {admin && !RESOURCE_ROLES.some((code) => code === r.roleCode) && (
+                      <button
+                        aria-label={'撤销角色 ' + roleLabelZh(r.roleCode)}
+                        onClick={() => show('撤销角色', r.assignmentId)}
+                      >
+                        ×
+                      </button>
+                    )}
+                  </span>
+                ))}
+              </div>
+              {admin &&
+                (v.status === 'active' ? (
+                  <div className="mi-row-actions">
+                    <Button onClick={() => show('授角色', v.id)}>＋ 授角色</Button>
+                    <button className="mi-risk" onClick={() => show('5 步离职', v.id)}>
+                      5 步离职
                     </button>
+                  </div>
+                ) : (
+                  <Button onClick={() => show('重新激活', v.id)}>重新激活</Button>
+                ))}
+            </div>
+          ))}
+        </>
+      )}
+      {tab === 'invitations' && (
+        <>
+          {!invitations.length && <p>暂无邀请记录</p>}
+          {invitations.map((v) => (
+            <div key={v.id} className="mi-row">
+              <div className="mi-grow">
+                <strong>{v.email ?? '团队邀请链接'}</strong> <em>{labels[v.source]}</em>
+                <small>
+                  {roleLabelZh(v.roleCode)} ·{' '}
+                  {v.teamIds
+                    .map((id) => teams.find((t) => t.id === id)?.name)
+                    .filter(Boolean)
+                    .join('、')}{' '}
+                  · {v.usedCount}/{v.maxUses} 次
+                </small>
+              </div>
+              <div>
+                {labels[v.status]}
+                <small>有效至 {new Date(v.expiresAt).toLocaleString()}</small>
+              </div>
+              {v.canManage && ['pending', 'expired'].includes(v.status) && (
+                <>
+                  {v.email && (
+                    <Button
+                      disabled={busy || cooldown(v.lastSentAt) > 0}
+                      onClick={() => void send('invitations/' + v.id + '/resend')}
+                    >
+                      {cooldown(v.lastSentAt) > 0 ? `${cooldown(v.lastSentAt)} 秒后可重发` : '重发邮件'}
+                    </Button>
                   )}
+                  <button className="mi-risk" onClick={() => show('撤销邀请', v.id)}>
+                    撤销邀请
+                  </button>
                 </>
               )}
             </div>
           ))}
-        {tab === 4 && canManageServiceAccounts && <ServiceAccounts api={api} />}
-        {tab === 3 && admin && (
-          <>
-            <div className="mi-row">
-              {providerField}
-              <Button disabled={busy} onClick={() => void send('directory-sync', { provider, fromConnector: true })}>
-                立即同步通讯录
-              </Button>
+        </>
+      )}
+      {tab === 'teams' &&
+        filteredTeams.map((t) => (
+          <div className="mi-row" key={t.id}>
+            <div className="mi-grow">
+              <strong>{t.name}</strong> <code>{t.slug}</code>
+              <small>
+                {t.memberCount} 位成员 · {t.repoCount} 个仓库 · {t.nodeCount} 个节点
+              </small>
             </div>
-            {links.map((l) => (
-              <form
-                className="mi-row"
-                key={l.id}
-                onSubmit={(e) => {
-                  e.preventDefault();
-                  void send('external-links/' + l.id + '/confirm', {
-                    memberId: new FormData(e.currentTarget).get('member'),
-                  });
-                }}
-              >
-                {l.provider} · {l.externalUserId}
-                <select required name="member" aria-label="关联成员">
-                  {memberOptions}
-                </select>
-                <Button type="submit">确认关联</Button>
-              </form>
-            ))}
-            {runs.map((r) => (
-              <div key={r.id} className="mi-row">
-                {r.provider} · {new Date(r.createdAt).toLocaleString()} · {labels[r.status]} · 新增 {r.addedCount} 人
-              </div>
-            ))}
-          </>
-        )}
-      </Card>
+            {t.canManage === false ? (
+              <small>只读</small>
+            ) : (
+              <>
+                {admin && <Button onClick={() => show('编辑团队', t.id)}>编辑团队</Button>}
+                <Button onClick={() => show('增删成员', t.id)}>增删成员</Button>
+                <Button variant="primary" onClick={() => show('邀请成员', t.id)}>
+                  ＋ 邀请入组
+                </Button>
+                {admin && (
+                  <button className="mi-risk" onClick={() => show('停用团队', t.id)}>
+                    停用
+                  </button>
+                )}
+              </>
+            )}
+          </div>
+        ))}
+      {tab === 'service-accounts' && canManageServiceAccounts && <ServiceAccounts api={api} />}
+      {tab === 'sync' && admin && (
+        <>
+          <div className="mi-row">
+            {providerField}
+            <Button disabled={busy} onClick={() => void send('directory-sync', { provider, fromConnector: true })}>
+              立即同步通讯录
+            </Button>
+          </div>
+          {links.map((l) => (
+            <form
+              className="mi-row"
+              key={l.id}
+              onSubmit={(e) => {
+                e.preventDefault();
+                void send('external-links/' + l.id + '/confirm', {
+                  memberId: new FormData(e.currentTarget).get('member'),
+                });
+              }}
+            >
+              {l.provider} · {l.externalUserId}
+              <select required name="member" aria-label="关联成员">
+                {memberOptions}
+              </select>
+              <Button type="submit">确认关联</Button>
+            </form>
+          ))}
+          {runs.map((r) => (
+            <div key={r.id} className="mi-row">
+              {r.provider} · {new Date(r.createdAt).toLocaleString()} · {labels[r.status]} · 新增 {r.addedCount} 人
+            </div>
+          ))}
+        </>
+      )}
+    </>
+  );
+  return (
+    <section className="mi fr-list-page member-directory" data-testid="page-admin-members">
+      <style>{memberStyles}</style>
+      <MemberDirectory
+        view={tab}
+        members={members}
+        teams={api.data.teams}
+        onSelect={(next) => {
+          setTab(next);
+          fail('');
+          setSecrets([]);
+          notice('');
+        }}
+        tools={{
+          invitations: { label: '待接受邀请', count: pending },
+          ...(admin && { sync: { label: '目录同步与关联', count: links.length } }),
+          ...(canManageServiceAccounts && { 'service-accounts': { label: '服务账号', count: accounts.length } }),
+        }}
+        create={
+          tab === 'members' || tab === 'invitations'
+            ? { label: '邀请成员', onClick: () => show('邀请成员') }
+            : tab === 'teams' && admin
+              ? { label: '新建团队', onClick: () => show('新建团队') }
+              : undefined
+        }
+        message={!panel && messages}
+      >
+        {renderDirectory}
+      </MemberDirectory>
       {panel && (
         <dialog
           className="mi-panel"
