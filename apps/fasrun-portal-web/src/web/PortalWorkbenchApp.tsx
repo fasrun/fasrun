@@ -4,6 +4,7 @@ import { AssistantBridge, AgentEntry, AgentPage, type AgentState } from './shell
 import { createPortal } from 'react-dom';
 import { PageToolbar, useFasrunLocale } from '@fasrun/ui';
 import { messages } from './messages.js';
+import { WorkbenchBanner } from './shell/WorkbenchBanner.js';
 import { preferenceKey, readTheme, storePreference } from './shell/language.js';
 import { PortalLanguage } from './shell/PortalLanguage.js';
 // B1 Portal Application Chrome assembling all 9 built-in frontend plugins (entry, identity, orchestration, insight, environment, spec, knowledge, governance, connect) (SF-8 T011, D-9, TC-UI-006).
@@ -80,6 +81,7 @@ import {
   AboutFasrunPage,
   createIdentityWebPlugin,
   formatRoleListZh,
+  ROLE_LABELS_ZH,
   ScopeSwitcher,
   UserMenu,
   XINGHE_PLATFORM_BACKUP_REPORT,
@@ -183,7 +185,7 @@ const ROLE_PERSONAS: Readonly<Record<PortalRolePreset, RolePersonaConfig>> = {
     memberId: 'mem_01J0XINGHE0000000000000003',
     displayName: '周景行',
     email: 'zhou.jingxing@xinghe.tech',
-    roleSummary: '团队负责人 / 设计评审人',
+    roleSummary: [ROLE_LABELS_ZH.team_lead, ROLE_LABELS_ZH.design_reviewer].join(' / '),
     permissions: new Set([
       'work.view',
       'work.create',
@@ -206,7 +208,7 @@ const ROLE_PERSONAS: Readonly<Record<PortalRolePreset, RolePersonaConfig>> = {
     memberId: 'mem_01J0XINGHE0000000000000001',
     displayName: '陈明远',
     email: 'chen.mingyuan@xinghe.tech',
-    roleSummary: '组织管理员',
+    roleSummary: ROLE_LABELS_ZH.org_admin,
     permissions: new Set([
       'work.view',
       'work.create',
@@ -235,7 +237,7 @@ const ROLE_PERSONAS: Readonly<Record<PortalRolePreset, RolePersonaConfig>> = {
     memberId: 'mem_01J0XINGHE0000000000000005',
     displayName: '沈清河',
     email: 'shen.qinghe@xinghe.tech',
-    roleSummary: '运维',
+    roleSummary: ROLE_LABELS_ZH.operator,
     permissions: new Set(['work.view', 'observe.view', 'node.view', 'dispatch.view', 'platform.backup_view']),
     hasTeamRole: true,
   },
@@ -243,7 +245,7 @@ const ROLE_PERSONAS: Readonly<Record<PortalRolePreset, RolePersonaConfig>> = {
     memberId: 'mem_01J0XINGHE0000000000000006',
     displayName: '许知微',
     email: 'xu.zhiwei@xinghe.tech',
-    roleSummary: '安全管理员',
+    roleSummary: ROLE_LABELS_ZH.security_admin,
     permissions: new Set([
       'work.view',
       'audit.view',
@@ -259,7 +261,7 @@ const ROLE_PERSONAS: Readonly<Record<PortalRolePreset, RolePersonaConfig>> = {
     memberId: 'mem_01J0XINGHE0000000000000007',
     displayName: '林嘉言',
     email: 'lin.jiayan@xinghe.tech',
-    roleSummary: '预算管理员',
+    roleSummary: ROLE_LABELS_ZH.budget_admin,
     permissions: new Set(['work.view', 'cost.view', 'budget.manage', 'budget.release']),
     hasTeamRole: true,
   },
@@ -267,7 +269,7 @@ const ROLE_PERSONAS: Readonly<Record<PortalRolePreset, RolePersonaConfig>> = {
     memberId: 'mem_01J0XINGHE0000000000000010',
     displayName: '赵明轩',
     email: 'zhao.mingxuan@xinghe.tech',
-    roleSummary: '平台审计员',
+    roleSummary: ROLE_LABELS_ZH.platform_auditor,
     permissions: new Set(['work.view', 'observe.view', 'audit.view']),
     hasTeamRole: true,
   },
@@ -275,7 +277,7 @@ const ROLE_PERSONAS: Readonly<Record<PortalRolePreset, RolePersonaConfig>> = {
     memberId: 'mem_01J0XINGHE0000000000000011',
     displayName: '吴思远',
     email: 'wu.siyuan@xinghe.tech',
-    roleSummary: '环境模板管理员',
+    roleSummary: ROLE_LABELS_ZH.env_template_admin,
     permissions: new Set(['work.view', 'env_template.manage']),
     hasTeamRole: true,
   },
@@ -283,7 +285,7 @@ const ROLE_PERSONAS: Readonly<Record<PortalRolePreset, RolePersonaConfig>> = {
     memberId: 'mem_01J0PLATFORM00000000000001',
     displayName: '陆沉舟',
     email: 'lu.chenzhou@xinghe.tech',
-    roleSummary: '平台管理员',
+    roleSummary: ROLE_LABELS_ZH.platform_admin,
     // Strictly isolated: NO work.view, NO work.create, NO insight.usage_view!
     permissions: new Set([
       'org.provision',
@@ -298,7 +300,7 @@ const ROLE_PERSONAS: Readonly<Record<PortalRolePreset, RolePersonaConfig>> = {
     memberId: 'mem_01J0XINGHE0000000000000008',
     displayName: '顾星辰',
     email: 'gu.xingchen@xinghe.tech',
-    roleSummary: '团队成员',
+    roleSummary: ROLE_LABELS_ZH.member,
     permissions: new Set(['work.view', 'work.create']),
     hasTeamRole: false,
   },
@@ -306,7 +308,7 @@ const ROLE_PERSONAS: Readonly<Record<PortalRolePreset, RolePersonaConfig>> = {
     memberId: 'mem_01J0XINGHE0000000000000009',
     displayName: '韩雨桐',
     email: 'han.yutong@xinghe.tech',
-    roleSummary: '只读观察者',
+    roleSummary: ROLE_LABELS_ZH.viewer,
     permissions: new Set(['work.view']),
     hasTeamRole: false,
   },
@@ -2190,6 +2192,7 @@ function Workspace({
     : live && summary?.orgId === orgId && summary.memberId === persona.memberId && summary.teamId === teamId
       ? summary
       : undefined;
+  const bannerScope = JSON.stringify([orgId, persona.memberId, teamId]);
   const adminDataReady: Partial<Record<string, boolean>> = {
     '/admin/dispatch': !!runtime,
     '/admin/nodes': !!runtime,
@@ -3217,6 +3220,19 @@ function Workspace({
                 {msg('WAL 连续归档失败（累计')} {backupReport.status.walArchiveFailedCount}{' '}
                 {msg('次），请立即排查 Barman Cloud /\n              SeaweedFS SSE-S3。')}
               </SystemBanner>
+            )}
+            {!platformOnly && persona.permissions.has('work.view') && (
+              <WorkbenchBanner
+                key={bannerScope}
+                scopeKey={bannerScope}
+                summary={counts}
+                escalated={
+                  live
+                    ? (counts?.escalatedTodos ?? 0)
+                    : scopedState.todos.filter((t) => t.status === 'pending' && t.escalationLevel > 0).length
+                }
+                navigate={navigate}
+              />
             )}
             <main
               className="app-content-slot"

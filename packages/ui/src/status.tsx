@@ -1,4 +1,4 @@
-// Two-layer status badges: 15 Work Statuses + 6 Execution Statuses (SF-7 T001, D-1, 1.3 状态 & 3.6 界面).
+// Two-layer status badges: 16 Work Statuses + 6 Execution Statuses (SF-7 T001, D-1, 1.3 状态 & 3.6 界面).
 import type { ReactNode } from 'react';
 import {
   Ban,
@@ -30,6 +30,7 @@ export const WORK_STATUS_CODES = [
   'pending_review',
   'pending_acceptance',
   'pending_merge',
+  'merge_queued',
   'completed',
   'waiting_input',
   'needs_human',
@@ -94,7 +95,7 @@ export const WORK_STATUS_META: Readonly<Record<WorkStatusCode, StatusVisualMeta>
   },
   spec_review: {
     code: 'spec_review',
-    label: '规格待评审',
+    label: '规格待确认',
     tone: 'warning',
     iconName: 'git-pull-request',
     primaryActionLabel: '在 PR 中评审',
@@ -136,6 +137,15 @@ export const WORK_STATUS_META: Readonly<Record<WorkStatusCode, StatusVisualMeta>
     primaryActionLabel: '确认验收',
     allowRetry: false,
     description: '等待需求评审人验收交付结果',
+  },
+  merge_queued: {
+    code: 'merge_queued',
+    label: '合并队列中',
+    tone: 'info',
+    iconName: 'git-merge',
+    primaryActionLabel: '查看合并进度',
+    allowRetry: false,
+    description: '已批准，等待合并队列自动合入',
   },
   pending_merge: {
     code: 'pending_merge',

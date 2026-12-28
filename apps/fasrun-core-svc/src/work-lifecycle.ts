@@ -599,7 +599,7 @@ export function createWorkLifecycle(deps: Deps) {
           idempotencyKey: s.idempotencyKey,
           status,
           ...(status === 'waiting_gate' ? { deadlineAt: new Date(Date.now() + 86400000) } : {}),
-          metadata: { ...(status === 'running' ? { startedAt: new Date().toISOString() } : {}), ...metadata },
+          metadata,
           createdBy: actorId,
         });
       const step = (
@@ -2015,13 +2015,14 @@ export function createWorkLifecycle(deps: Deps) {
           const draft = await collectDelivery(payload, deps.storage, run.branchName);
           const scope = steps.find((s) => s.cfvId === current.cfvId && s.stepId === 'check_execution_scope');
           const ai = steps.find((s) => s.cfvId === current.cfvId && s.stepId === 'ai_review');
+          const startedAt = new Date().toISOString();
           const result = checkScope(draft, (await knowledge.getLatestFasfileCache(orgId, repo))?.rawContent ?? '');
           if (scope && ai && result.passed) {
             await setStep(current, 'completed', {
               delivery: draft,
               summary: '变更 ' + draft.changedFiles.length + ' 个文件 · commit ' + draft.commitSha.slice(0, 8),
             });
-            await setStep(scope, 'completed', await scopeData(result, draft));
+            await setStep(scope, 'completed', { startedAt, ...(await scopeData(result, draft)) });
             await setStep(ai, 'running');
           }
           after.push(() => {
@@ -2036,7 +2037,10 @@ export function createWorkLifecycle(deps: Deps) {
         if (status === 'waiting_input') {
           if (run.status === 'waiting_input') return;
           await env.recordRunProgress(orgId, run.id, nodeId, { status: 'waiting_input' });
-          await setStep(current, 'waiting_gate', { questionId: redactNodeText(payload['questionId'], 100) });
+          await setStep(current, 'waiting_gate', {
+            gateKind: 'waiting_input',
+            questionId: redactNodeText(payload['questionId'], 100),
+          });
           await gate(
             'waiting_input',
             redactNodeText(payload['prompt'] ?? payload['question']) || '请补充执行信息',
@@ -2119,7 +2123,6 @@ export function createWorkLifecycle(deps: Deps) {
           await setStep(current, current.status, {
             ...(sandboxMode ? { ['sandbox:' + run.id]: sandboxMode } : {}),
             ...(summaryForRun ? { ['delivery:' + run.id]: summaryForRun } : {}),
-            startedAt: current.metadata['startedAt'],
           });
         await state(current, run, nodeId, finalStatus);
         await release(run, finalStatus);
@@ -2425,6 +2428,7 @@ export function createWorkLifecycle(deps: Deps) {
           const created = await step(front.id, s, pending ? 'waiting_gate' : 'completed', {
             spanId,
             ...context.metadata,
+            ...(pending ? { gateKind: clarify ? 'acceptance' : 'spec_review' } : {}),
             ...(clarify ? { clarification: summary, summary } : { specRefs: refs, specKeys }),
           });
           await recorder.recordStepRun({

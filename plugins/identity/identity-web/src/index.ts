@@ -23,7 +23,15 @@ export { PlatformOrganizationsPage, type PlatformOrganizationsPageProps } from '
 export { PlatformReleasesPage, type PlatformReleasesPageProps } from './PlatformReleasesPage.js';
 export { PlatformSettingsPage, type PlatformSettingsPageProps } from './PlatformSettingsPage.js';
 export { createIdentityWebPlugin, type CreateIdentityWebPluginOptions } from './plugin.js';
-export { formatRoleListZh, ROLE_LABELS_ZH } from './role-labels.js';
+export {
+  formatRoleListZh,
+  ROLE_LABELS_ZH,
+  roleLabelZh,
+  BASE_ROLES,
+  APPROVAL_ROLES,
+  GOVERNANCE_ROLES,
+  RESOURCE_ROLES,
+} from './role-labels.js';
 export { ScopeSwitcher, type ScopeSwitcherProps } from './ScopeSwitcher.js';
 export { UserMenu, type UserMenuProps } from './UserMenu.js';
 export {

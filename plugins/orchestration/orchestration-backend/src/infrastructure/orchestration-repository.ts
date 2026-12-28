@@ -863,6 +863,20 @@ export function createOrchestrationRepository(database: OrgScopedDatabaseService
           .select()
           .from(stepRun)
           .where(and(eq(stepRun.orgId, input.orgId), eq(stepRun.cfvId, input.cfvId), eq(stepRun.stepId, input.stepId)));
+        // Steps are created together before execution. Only a transition starts or stops the clock.
+        const now = new Date();
+        const metadata: Record<string, unknown> = { ...existing?.metadata, ...input.metadata };
+        if (existing?.status !== input.status) {
+          const active = (status?: string) => status === 'running' || status === 'waiting_gate';
+          if (active(input.status) && !active(existing?.status)) {
+            metadata['startedAt'] = now.toISOString();
+            delete metadata['finishedAt'];
+          } else if (['completed', 'failed', 'skipped'].includes(input.status)) {
+            metadata['startedAt'] ??=
+              existing && active(existing.status) ? existing.updatedAt.toISOString() : now.toISOString();
+            metadata['finishedAt'] = now.toISOString();
+          }
+        }
         if (existing) {
           const [updated] = await tx
             .update(stepRun)
@@ -870,11 +884,11 @@ export function createOrchestrationRepository(database: OrgScopedDatabaseService
               status: input.status,
               ...(input.inputRefs ? { inputRefs: { ...input.inputRefs } } : {}),
               ...(input.outputRefs ? { outputRefs: { ...input.outputRefs } } : {}),
-              ...(input.metadata ? { metadata: { ...existing.metadata, ...input.metadata } } : {}),
+              metadata,
               ...(input.deadlineAt !== undefined ? { deadlineAt: input.deadlineAt } : {}),
               ...(input.reminderSentAt !== undefined ? { reminderSentAt: input.reminderSentAt } : {}),
               ...(input.escalatedAt !== undefined ? { escalatedAt: input.escalatedAt } : {}),
-              updatedAt: new Date(),
+              updatedAt: now,
               version: existing.version + 1,
             })
             .where(eq(stepRun.id, existing.id))
@@ -898,7 +912,7 @@ export function createOrchestrationRepository(database: OrgScopedDatabaseService
             status: input.status,
             inputRefs: { ...(input.inputRefs ?? {}) },
             outputRefs: { ...(input.outputRefs ?? {}) },
-            metadata: { ...(input.metadata ?? {}) },
+            metadata,
             deadlineAt: input.deadlineAt ?? null,
             reminderSentAt: input.reminderSentAt ?? null,
             escalatedAt: input.escalatedAt ?? null,

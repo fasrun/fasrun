@@ -1,18 +1,24 @@
-import { isArchivedWork } from '@fasrun/plugin-orchestration-web';
+import { gateWorkStatus, isArchivedWork } from '@fasrun/plugin-orchestration-web';
 import { useFasrunLocale } from '@fasrun/ui';
 import { personName } from './member-display.js';
 import { messages } from './messages.js';
 import { WorkbenchHomePage, type WorkbenchHomePageProps } from '@fasrun/plugin-entry-web';
 import { WORK_STATUS_CODES, type WorkStatusCode } from '@fasrun/ui';
 import type { PortalAuthSession } from '../auth.js';
-import { livePaths, type TenantData } from './api/portal-api.js';
+import { livePaths, type TenantData, type Work } from './api/portal-api.js';
 
 type HomeState = WorkbenchHomePageProps['state'];
 export function statusOf(status: string): WorkStatusCode {
   return (
     WORK_STATUS_CODES.find((code) => code === status) ??
-    (status === 'waiting_human_gate' ? 'waiting_input' : status === 'failed' ? 'needs_human' : 'received')
+    (status === 'waiting_human_gate' || status === 'failed' ? 'needs_human' : 'received')
   );
+}
+
+export function gateStatus(work: Work, pendingKind?: string): WorkStatusCode | undefined {
+  if (isArchivedWork(work.status) || work.status === 'failed') return;
+  if (work.progress?.mergeQueued || work.reviewPrs?.some((pr) => pr.status === 'merge_queued')) return 'merge_queued';
+  return gateWorkStatus(work.progress?.gateKind ?? pendingKind);
 }
 
 interface TenantHomeProps {
@@ -57,18 +63,10 @@ export function TenantHome({
   const overview = data.summary?.overview;
   const runs = new Map(overview?.runs.map((run) => [run.workId, run]));
   const gates = new Map(data.todos.filter((t) => t.status === 'pending').map((t) => [t.workId, t.kind]));
-  const gateStatus: Partial<Record<HomeState['todos'][number]['kind'], WorkStatusCode>> = {
-    waiting_input: 'waiting_input',
-    needs_human: 'needs_human',
-    spec_review: 'spec_review',
-    acceptance: 'pending_acceptance',
-    merge_approval: 'pending_merge',
-    code_review: 'pending_review',
-  };
   const recent = [...data.workList].sort((a, b) => Date.parse(b.updatedAt) - Date.parse(a.updatedAt));
   const works: HomeState['works'] = recent.map((work) => {
-    const gate = gates.get(work.id);
-    const status = work.status === 'waiting_human_gate' && gate ? gateStatus[gate] : undefined;
+    const gate = work.status === 'waiting_human_gate' ? gates.get(work.id) : undefined;
+    const status = gateStatus(work, gate);
     return {
       id: work.id,
       key: work.workKey ?? '编号待同步',

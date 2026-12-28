@@ -2,7 +2,6 @@ import { Select } from '@fasrun/ui';
 // C4 Members, Roles, Directory Sync, Service Accounts & 5-Step Offboarding Page (SF-8 T011, D-9, R-identity-007, TC-UI-006).
 import { useState, type FormEvent } from 'react';
 import {
-  BUILT_IN_ROLE_CODES,
   HUMAN_ONLY_ROLES,
   isHumanOnlyRole,
   type BuiltInRoleCode,
@@ -23,6 +22,7 @@ import {
   TabularNumber,
   UserCheck,
 } from '@fasrun/ui';
+import { RoleOptions } from './RoleOptions.js';
 import { ROLE_LABELS_ZH } from './role-labels.js';
 
 export interface OrgMemberView {
@@ -264,6 +264,7 @@ export interface AdminMembersRolesPageProps {
   readonly syncRuns?: readonly DirectorySyncRunView[];
   readonly pendingLinks?: readonly PendingExternalLinkView[];
   readonly serviceAccounts?: readonly ServiceAccountView[];
+  readonly canAdmin?: boolean;
   readonly canManageServiceAccounts?: boolean;
   readonly onAssignRole?: (memberId: string, roleCode: BuiltInRoleCode) => void;
   readonly onOffboardMember?: (memberId: string) => MemberOffboardingResult | void;
@@ -293,8 +294,6 @@ const SYNC_STATUS_LABELS: Readonly<Record<DirectorySyncStatus, string>> = {
   failed: '同步失败',
 };
 
-const ASSIGNABLE_ROLES: readonly BuiltInRoleCode[] = BUILT_IN_ROLE_CODES.filter((r) => !r.startsWith('platform_'));
-
 export function AdminMembersRolesPage(props: AdminMembersRolesPageProps) {
   if (props.liveDirectory !== undefined)
     return props.liveDirectory ? (
@@ -316,6 +315,7 @@ function PreviewMembers({
   syncRuns: initialSyncRuns,
   pendingLinks: initialPendingLinks,
   serviceAccounts: initialServiceAccounts,
+  canAdmin = true,
   canManageServiceAccounts = true,
   onAssignRole,
   onOffboardMember,
@@ -678,7 +678,7 @@ function PreviewMembers({
             </Card>
           ) : null}
 
-          <Card title="组织成员列表" subtitle="14 项内置角色按组织/团队作用域授予；停用成员将自动执行完整五步离职流程">
+          <Card title="组织成员列表" subtitle="基础角色可叠加审批职责，节点归属在「执行节点」中管理。">
             <div style={{ display: 'grid', gap: '10px' }}>
               {members.map((member) => {
                 const draftRole = roleDraftByMember[member.id] ?? 'member';
@@ -746,24 +746,19 @@ function PreviewMembers({
 
                     {member.active ? (
                       <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
-                        <Select
+                        <select
                           aria-label={`为 ${member.name} 选择追加角色`}
                           data-testid={`c4-role-select-${member.id}`}
                           value={draftRole}
-                          onValueChange={(selectedValue) =>
-                            setRoleDraftByMember((prev) => ({
-                              ...prev,
-                              [member.id]: selectedValue as BuiltInRoleCode,
-                            }))
-                          }
+                          disabled={readOnly}
+                          onChange={(event) => {
+                            const selectedRole = event.currentTarget.value as BuiltInRoleCode;
+                            setRoleDraftByMember((prev) => ({ ...prev, [member.id]: selectedRole }));
+                          }}
                           style={selectStyle}
                         >
-                          {ASSIGNABLE_ROLES.map((r) => (
-                            <option key={r} value={r}>
-                              {ROLE_LABELS_ZH[r]}
-                            </option>
-                          ))}
-                        </Select>
+                          <RoleOptions canAdmin={canAdmin} />
+                        </select>
                         <Button
                           variant="secondary"
                           data-testid={`c4-assign-role-${member.id}`}
@@ -996,11 +991,11 @@ function PreviewMembers({
                       onValueChange={(selectedValue) => setSaRequestedRole(selectedValue)}
                       style={inputStyle}
                     >
-                      <option value="member">成员（只读/发起工作）</option>
-                      <option value="viewer">观察者（只读）</option>
-                      <option value="merge_approver">合并审批人（人工审批 · 将被拦截）</option>
-                      <option value="security_admin">安全管理员（治理角色 · 将被拦截）</option>
-                      <option value="platform_auditor">平台审计员（治理角色 · 将被拦截）</option>
+                      <option value="member">{ROLE_LABELS_ZH.member}（只读/发起工作）</option>
+                      <option value="viewer">{ROLE_LABELS_ZH.viewer}（只读）</option>
+                      <option value="merge_approver">{ROLE_LABELS_ZH.merge_approver}（人工审批 · 将被拦截）</option>
+                      <option value="security_admin">{ROLE_LABELS_ZH.security_admin}（治理角色 · 将被拦截）</option>
+                      <option value="platform_auditor">{ROLE_LABELS_ZH.platform_auditor}（治理角色 · 将被拦截）</option>
                     </Select>
                   </label>
                 </div>

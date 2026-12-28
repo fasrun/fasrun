@@ -147,6 +147,12 @@ export interface WorkLightweightFeedback {
   readonly submittedAt: string;
 }
 
+export interface GateProgress {
+  gateKind?: 'waiting_input' | 'spec_review' | 'merge_approval' | 'acceptance' | 'needs_human';
+  mergeQueued?: boolean;
+  mergeQueuePosition?: number | null;
+}
+
 export interface DetailedWorkModel extends TicketReference {
   nodeCode?: string | null;
   readonly phase?: string;
@@ -160,7 +166,7 @@ export interface DetailedWorkModel extends TicketReference {
   readonly costCents?: number | undefined;
   readonly callMode?: ModelCallMode | undefined;
   readonly progress?:
-    | {
+    | (GateProgress & {
         retryable?: boolean;
         specLevel?: string | null;
         endMode?: string | null;
@@ -171,7 +177,7 @@ export interface DetailedWorkModel extends TicketReference {
         checks: number;
         passedChecks: number;
         failedChecks: number;
-      }
+      })
     | undefined;
   readonly triggerMemberId?: string;
   readonly authorizationRecordId?: string;

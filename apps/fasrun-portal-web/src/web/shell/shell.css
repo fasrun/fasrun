@@ -985,6 +985,24 @@
   flex-direction: column;
   overflow: hidden;
 }
+.fr-workbench-alerts {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 4px 16px;
+}
+.fr-workbench-alerts button {
+  background: transparent;
+  border: 0;
+  padding: 0;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+.fr-workbench-alerts button:hover,
+.fr-workbench-alerts button:focus-visible {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
 .fr-shell .fr-body > main {
   --fasrun-workspace-gap: 10px;
   min-height: 0;

@@ -290,7 +290,7 @@ describe('@fasrun/plugin-entry-web B2/B7/B16/B17/B18 components', () => {
       expect(container.querySelector('.hb-cost')?.textContent).toContain('7 次调用 · 不计金额');
       expect(container.querySelector('.hb-cost')?.textContent).not.toMatch(/[$¥￥]|月度预算/);
       expect(container.querySelector('.hb-launch')).toBeNull();
-      expect(container.querySelector('.hb-attention')?.textContent).toContain('80%');
+      expect(container.querySelector('.hb-attention')).toBeNull();
       click('.hb-completed');
       expect(onOpenWork).toHaveBeenCalledWith('work');
       for (const [selector, path] of [

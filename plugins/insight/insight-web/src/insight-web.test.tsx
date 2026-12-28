@@ -99,6 +99,8 @@ describe('@fasrun/plugin-insight-web C2 Observable Traces', () => {
       expect(container.querySelector('[data-testid="c13-group-adoption"]')).not.toBeNull();
       expect(container.querySelector('[data-testid="c13-group-cost"]')).not.toBeNull();
 
+      expect(container.textContent).toContain('合并审批人');
+      expect(container.textContent).not.toContain('merge_approver');
       const personalBox = container.querySelector('[data-testid="c13-personal-sub-box"]')!;
       expect(personalBox.textContent).toContain('个人订阅额度');
       expect(personalBox.textContent).not.toMatch(/[$¥€£]/);

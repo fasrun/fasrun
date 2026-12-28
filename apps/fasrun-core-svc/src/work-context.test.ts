@@ -1,7 +1,14 @@
 import { requiresPrApproval, nextRepair, type RepairTarget } from './work-delivery.js';
 import { createDataRefService } from '@fasrun/backend-defaults';
 import { expect, it, vi } from 'vitest';
-import { attemptDelivery, readSpecBodies, referencedContext, runDelivery, sandboxLabel } from './work-context.js';
+import {
+  gateProgress,
+  attemptDelivery,
+  readSpecBodies,
+  referencedContext,
+  runDelivery,
+  sandboxLabel,
+} from './work-context.js';
 
 it('only recovers audited immutable spec content for the same work after restart', async () => {
   const actor = { orgId: 'org', actorId: 'viewer', requestId: 'req', authorizationRecordId: 'auth' };
@@ -106,4 +113,28 @@ it('applies assistant approval restrictions to code PRs and only the matching ac
   expect(requiresPrApproval(todo, [])).toBe(false);
   expect(requiresPrApproval({ ...todo, gateId: 'spec_review:other:run' }, [step])).toBe(false);
   expect(requiresPrApproval(todo, [{ ...step, status: 'completed' }])).toBe(false);
+});
+
+it('resolves the active approval without a personal todo and ignores earlier queued PRs', () => {
+  const work = { status: 'waiting_human_gate', phase: 'execution', currentCfvId: 'current' };
+  const steps = [
+    {
+      cfvId: 'previous',
+      stepId: 'open_code_pr',
+      catalogKey: 'connect.open_code_pr',
+      status: 'completed' as const,
+      metadata: { pr: { status: 'merge_queued' } },
+    },
+    {
+      cfvId: 'current',
+      stepId: 'merge_review_gate',
+      catalogKey: 'gate.merge_approval',
+      status: 'waiting_gate' as const,
+      metadata: {},
+    },
+  ];
+  expect(gateProgress(work, steps)).toEqual({ gateKind: 'merge_approval' });
+  expect(gateProgress(work, [], 'waiting_input')).toEqual({ gateKind: 'waiting_input' });
+  expect(gateProgress(work, [])).toEqual({ gateKind: 'needs_human' });
+  expect(gateProgress({ ...work, status: 'completed' }, steps)).toEqual({});
 });

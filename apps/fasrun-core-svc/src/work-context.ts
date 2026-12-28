@@ -6,6 +6,7 @@ import type { ExecutionRunRecord } from '@fasrun/plugin-environment-common';
 import type { ControlFlowVersion, StepRunRecord } from '@fasrun/plugin-orchestration-common';
 import type { SpecLayerRecord } from '@fasrun/plugin-spec-common';
 import { redactNodeText } from '@fasrun/plugin-environment-backend';
+import { roleLabelZh } from '@fasrun/plugin-identity-common';
 import { policyFor, deliveryContext, type Review, type Delivery } from './work-delivery.js';
 
 const layerLabels: Record<string, string> = { requirements: '需求', design: '设计', tasks: '任务' };
@@ -16,14 +17,51 @@ const titles: Record<string, string> = {
   'gate.spec_review': '人工确认规格',
   'execution.run': '实现工作并提交',
 };
-const roles: Record<string, string> = {
-  requirement_reviewer: '需求评审人',
-  design_reviewer: '设计评审人',
-  independent_reviewer: '独立评审人',
-  merge_approver: '合并审批人',
-  trigger: '触发人',
-  member: '成员',
-};
+const roles: Record<string, string> = { independent_reviewer: '独立评审人', trigger: '触发人' };
+
+const gateKinds = ['waiting_input', 'spec_review', 'merge_approval', 'acceptance', 'needs_human'] as const;
+export function gateProgress(
+  work: { status: string; phase: string; currentCfvId?: string | null },
+  steps: readonly Pick<StepRunRecord, 'cfvId' | 'stepId' | 'catalogKey' | 'status' | 'metadata'>[],
+  pendingKind?: string,
+) {
+  if (work.status === 'needs_human') return { gateKind: 'needs_human' };
+  if (work.status !== 'waiting_human_gate' && work.status !== 'waiting_input') return {};
+  const current = steps.filter((s) => s.cfvId === work.currentCfvId);
+  const gate = current.findLast((s) => s.status === 'waiting_gate');
+  const front = work.phase === 'front';
+  const pr = current.find((s) => s.stepId === (front ? 'front_draft_spec' : 'open_code_pr'))?.metadata['pr'] as
+    (Partial<GithubPrSnapshot> & { status?: string }) | undefined;
+  if (
+    pr &&
+    !pr.merged &&
+    pr.state !== 'closed' &&
+    pr.status !== 'merged' &&
+    pr.status !== 'closed' &&
+    (pr.mergeQueued || pr.status === 'merge_queued')
+  ) {
+    return {
+      gateKind: front ? 'spec_review' : 'merge_approval',
+      mergeQueued: true,
+      mergeQueuePosition: pr.mergeQueuePosition ?? null,
+    };
+  }
+  const raw = gate?.metadata['gateKind'];
+  const gateKind =
+    gateKinds.find((k) => k === raw) ??
+    gateKinds.find((k) => k === pendingKind) ??
+    (raw === 'awaiting_spec_pr_merge' || gate?.stepId === 'front_spec_review_gate'
+      ? 'spec_review'
+      : gate?.catalogKey === 'gate.acceptance'
+        ? 'acceptance'
+        : gate?.catalogKey === 'gate.merge_approval'
+          ? 'merge_approval'
+          : gate?.metadata['questionId'] || work.status === 'waiting_input'
+            ? 'waiting_input'
+            : 'needs_human');
+  return { gateKind };
+}
+
 const refs = (...items: unknown[]) => [
   ...new Set(items.flat().filter((x): x is string => typeof x === 'string' && /^ref:\/\/[^\s]+$/.test(x))),
 ];
@@ -60,7 +98,9 @@ export function flowContext(
       );
       outputs.set(s.id, outputRefs);
       const gateRoles =
-        meta['gateKind'] === 'acceptance' ? ['触发人'] : s.gate?.requiredRoles.map((role) => roles[role] ?? role);
+        meta['gateKind'] === 'acceptance'
+          ? ['触发人']
+          : s.gate?.requiredRoles.map((role) => roles[role] ?? roleLabelZh(role));
       const branch = code?.branchName ?? run?.branchName;
       const scope = layers
         .filter((l) => l.status === 'approved')

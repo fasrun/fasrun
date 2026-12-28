@@ -1,5 +1,6 @@
 // C13 Customer-Side Usage Insights Page: 4 metric groups (Value, Reliance, Adoption, Cost & Outcome) + audited CSV export (SF-8 T012, D-9, R-insight-003, TC-UI-007).
 import { useMemo, useState } from 'react';
+import { roleLabelZh } from '@fasrun/plugin-identity-common';
 import {
   computeM5HabitsAndAttribution,
   computeUsageInsightReport,
@@ -82,15 +83,6 @@ const M5_ENTRY_LABELS: Readonly<Record<M5UsageEntryChannel, string>> = {
   open_api: '开放 API',
   proactive: '主动工作',
   scheduled: '定时任务',
-};
-
-const ROLE_LABELS: Readonly<Record<string, string>> = {
-  member: '普通成员',
-  team_lead: '团队负责人',
-  org_admin: '组织管理员',
-  security_admin: '安全管理员',
-  operator: '运维',
-  viewer: '只读观察者',
 };
 
 function formatPct(rate: number): string {
@@ -359,7 +351,7 @@ export function AdminUsageInsightsPage({
                 }}
               >
                 <span>
-                  <strong>{GATE_LABELS[lat.gateKind] ?? lat.gateKind}</strong> · 角色 <code>{lat.roleCode}</code>（样本{' '}
+                  <strong>{GATE_LABELS[lat.gateKind] ?? lat.gateKind}</strong> · 角色 {roleLabelZh(lat.roleCode)}（样本{' '}
                   <TabularNumber value={lat.sampleCount} />）
                 </span>
                 <span>
@@ -649,7 +641,7 @@ export function AdminUsageInsightsPage({
                 <tbody>
                   {m5Summary.habits.intensityByRole.map((row) => (
                     <tr key={row.roleCode} style={{ borderBottom: '1px solid var(--fasrun-color-border)' }}>
-                      <td style={{ padding: '6px', fontWeight: 600 }}>{ROLE_LABELS[row.roleCode] ?? row.roleCode}</td>
+                      <td style={{ padding: '6px', fontWeight: 600 }}>{roleLabelZh(row.roleCode)}</td>
                       <td style={{ padding: '6px' }}>
                         <TabularNumber value={row.activeMemberCount} />
                       </td>

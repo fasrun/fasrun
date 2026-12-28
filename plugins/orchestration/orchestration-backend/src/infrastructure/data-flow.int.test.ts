@@ -167,7 +167,7 @@ describe('Orchestration data-flow engine, immutability triggers & taint/exclusio
     });
 
     await repo.updateWork({ orgId, workId: work.id, currentCfvId: cfv.id });
-    await repo.upsertStepRun({
+    const stepInput = {
       orgId,
       workId: work.id,
       cfvId: cfv.id,
@@ -177,9 +177,17 @@ describe('Orchestration data-flow engine, immutability triggers & taint/exclusio
       catalogVersion: '1.0.0',
       definitionHash: 'a'.repeat(64),
       idempotencyKey: 'b'.repeat(64),
-      status: 'failed',
       createdBy: 'orchestration',
-    });
+    } as const;
+    const start = await repo.upsertStepRun({ ...stepInput, status: 'running' });
+    expect(start.metadata['startedAt']).toEqual(expect.any(String));
+    const waiting = await repo.upsertStepRun({ ...stepInput, status: 'waiting_gate' });
+    expect(waiting.metadata['startedAt']).toEqual(start.metadata['startedAt']);
+    const failed = await repo.upsertStepRun({ ...stepInput, status: 'failed' });
+    expect(failed.metadata['startedAt']).toEqual(start.metadata['startedAt']);
+    expect(failed.metadata['finishedAt']).toEqual(failed.updatedAt);
+    const synced = await repo.upsertStepRun({ ...stepInput, status: 'failed', metadata: { summary: 'updated' } });
+    expect(synced.metadata['finishedAt']).toEqual(failed.metadata['finishedAt']);
     const second = await repo.insertWork({
       orgId,
       teamId: newId('team'),

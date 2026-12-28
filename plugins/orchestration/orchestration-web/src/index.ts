@@ -34,6 +34,7 @@ export type {
   ControlFlowDataRef,
   ControlFlowStep,
   DetailedWorkModel,
+  GateProgress,
   DispatchQueueItem,
   EscalatedTodoAlert,
   ExecutionDetailModel,
@@ -61,3 +62,5 @@ export {
 export { isArchivedWork, WorkInspector, type InspectorContext } from './WorkInspector.js';
 export { StepAssignments, TemplateAssignments } from './StepAssignments.js';
 export { ReviewList } from './WorkReview.js';
+
+export { gateWorkStatus } from './work-stages.js';

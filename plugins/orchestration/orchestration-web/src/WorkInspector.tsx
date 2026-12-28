@@ -29,11 +29,11 @@ import {
   X,
   formatDurationChinese,
 } from '@fasrun/ui';
-import type { DetailedWorkModel } from './types.js';
+import type { DetailedWorkModel, GateProgress } from './types.js';
 import type { WorkDetailTabKey } from './WorkDetailPage.js';
 import { ExternalLinkIcon, useWorkAnswer, type WorkDecision } from './WorkListPanels.js';
 import { Badge, rowData, type Row } from './work-list-row.js';
-import { relativeTime, specLabel, stepStage } from './work-stages.js';
+import { gateWorkStatus, relativeTime, specLabel, stepStage } from './work-stages.js';
 import { workListStyles } from './work-list-styles.js';
 import { inspectorStyles } from './work-inspector-styles.js';
 
@@ -50,6 +50,8 @@ export function isArchivedWork(status: string | undefined): status is 'completed
 export const archivedWorkMessage = '已结束的工作已封存，不可编辑';
 export interface InspectorContext {
   workStatus?: string;
+  progress?: GateProgress;
+  triggerMemberName?: string;
   referencedContext?: { referencedSpecs: string[]; referencedGuidelines: string[]; fasfileConstraints: string[] };
   specDirectory?: string;
   externalTicketSummary?: string;
@@ -73,6 +75,7 @@ export interface InspectorContext {
   repairing?: boolean;
   repairAttempts?: number;
   prChain?: {
+    mergeQueuePosition?: number | null;
     checks?: {
       name: string;
       status: string;
@@ -179,12 +182,14 @@ export interface InspectorContext {
   planned?: MachineInfo & { branch?: string; auto: boolean; executor: 'auto' | WorkExecutor };
   intakeMs?: number;
   intakeConfirmationMs?: number;
-  frontSteps?: { catalogKey: string; createdAt: string; updatedAt: string }[];
+  frontSteps?: { startedAt?: string; finishedAt?: string; catalogKey: string; createdAt: string; updatedAt: string }[];
   auditEvents?: { actorName?: string; runId?: string; id: string; action: string; createdAt: string }[];
   id: string;
   steps: {
     createdAt?: string;
     startedAt?: string;
+    finishedAt?: string;
+    mergeQueued?: boolean;
     title?: string;
     summary?: string;
     stepKind?: string;
@@ -356,9 +361,13 @@ function Timeline({
 }) {
   const durations = new Map<number, number>();
   const steps = [...(context?.frontSteps ?? []), ...(context?.steps.filter((s) => s.status === 'completed') ?? [])];
+  let previousEnd = 0;
   for (const step of steps) {
-    if (!step.createdAt) continue;
-    const ms = Date.parse(step.updatedAt) - Date.parse(step.createdAt);
+    const end = Date.parse(step.finishedAt ?? step.updatedAt);
+    // Legacy steps were pre-created together. Do not count earlier steps again.
+    const start = step.startedAt ? Date.parse(step.startedAt) : Math.max(previousEnd, Date.parse(step.createdAt ?? ''));
+    const ms = end - start;
+    if (Number.isFinite(end)) previousEnd = Math.max(previousEnd, end);
     const stage = stepStage(step.catalogKey);
     if (stage >= 0 && Number.isFinite(ms) && ms >= 0) durations.set(stage, (durations.get(stage) ?? 0) + ms);
   }
@@ -401,8 +410,24 @@ function Timeline({
     reviews.length > 0 && reviews.every((p) => p.status === 'merged') ? '已合入' : undefined,
     row.work.status === 'completed' ? '已封存' : undefined,
   ];
-  const elapsed = runElapsed(currentRun, Date.now());
-  if (elapsed != null) durations.set(3, elapsed);
+  const execution = context?.runs.find(
+    (r) => !r.stageRole || r.stageRole === 'code_execute' || r.stageRole === 'ci_repair',
+  );
+  const elapsed = runElapsed(execution, Date.now());
+  if (!durations.has(3) && elapsed != null) durations.set(3, elapsed);
+  const position =
+    context?.progress?.mergeQueuePosition ??
+    context?.prChain?.find((p) => p.status === 'merge_queued')?.mergeQueuePosition ??
+    row.work.reviewPrs.find((p) => p.status === 'merge_queued')?.mergeQueuePosition ??
+    progress?.mergeQueuePosition;
+  const waitingLabels: Partial<Record<DetailedWorkModel['status'], string>> = {
+    waiting_input: '待回答',
+    spec_review: '待规格审批',
+    pending_merge: '待合并审批',
+    pending_acceptance: '待验收',
+    pending_review: '待评审',
+    paused: '已暂停',
+  };
   return (
     <section className="wi-card wi-progress">
       <h3>
@@ -416,23 +441,26 @@ function Timeline({
           const meta = runStatus(status);
           const label = meta?.label ?? labels[status] ?? status;
           const ms = durations.get(i);
-          const text =
-            (status === 'failed' || status === 'cancelled') && i === 3 && attempt
+          const queued = status === 'running' && row.work.status === 'merge_queued';
+          const text = queued
+            ? '合并队列中' +
+              (position && Number.isInteger(position) && position > 0 ? ' · 队列第 ' + position + ' 位' : '')
+            : (status === 'failed' || status === 'cancelled') && i === 3 && attempt
               ? '第 ' + attempt + ' 次执行' + label
               : status === 'failed' && i === 4 && row.work.progress?.failedChecks
                 ? row.check.replace('× ', '')
-                : status === 'completed' && ms != null
-                  ? formatDurationChinese(ms)
-                  : status === 'pending' || status === 'completed'
+                : status === 'completed'
+                  ? formatDurationChinese(ms ?? 0)
+                  : status === 'pending'
                     ? '—'
                     : status === 'waiting'
-                      ? waited || '等待处理'
+                      ? [waitingLabels[row.work.status] ?? '需人工处理', waited].filter(Boolean).join(' · ')
                       : label;
           if (navigate) {
             const pill =
               status === 'waiting' && row.work.status === 'waiting_input' ? '待回答' : status !== 'pending' && pills[i];
             return (
-              <li key={name} data-state={status}>
+              <li key={name} data-state={status} data-queued={queued || undefined}>
                 <button type="button" onClick={() => navigate(stageTabs[i] ?? 'spec')}>
                   <i aria-hidden="true">{status === 'completed' ? <Check size={13} /> : i + 1}</i>
                   <b>{name}</b>
@@ -441,13 +469,13 @@ function Timeline({
                       {pill}
                     </span>
                   )}
-                  <small>{status === 'running' ? '进行中' : text}</small>
+                  <small>{status === 'running' && !queued ? '进行中' : text}</small>
                 </button>
               </li>
             );
           }
           return (
-            <li key={name} data-state={status}>
+            <li key={name} data-state={status} data-queued={queued || undefined}>
               <i aria-hidden="true">
                 {status === 'completed' ? (
                   <Check size={14} />
@@ -606,15 +634,31 @@ export function WorkInspector({
     (ticket.externalTicketKey === inputWork.externalTicketKey ? inputWork.externalUrl : null) ??
     (githubKey ? 'https://github.com/' + githubKey[1] + '/issues/' + githubKey[2] : null);
   const issue = externalUrl?.match(/^https:\/\/github\.com\/([\w.-]+\/[\w.-]+)\/issues\/(\d+)\/?(?:[?#].*)?$/i);
-  const work = {
+  const reviewPrs = context?.reviewPrs ?? inputWork.reviewPrs;
+  const queuedPr = context?.prChain?.find((pr) => pr.status === 'merge_queued');
+  const gate = context?.progress ?? inputWork.progress;
+  const queued = gate?.mergeQueued || queuedPr || reviewPrs.some((pr) => pr.status === 'merge_queued');
+  const triggerName = [context?.triggerMemberName, inputWork.triggerMemberName]
+    .map((n) => n?.trim())
+    .find((n) => n && n !== '—');
+  const work: DetailedWorkModel = {
     ...inputWork,
+    ...(queued && (queuedPr?.kind === 'spec' || gate?.gateKind === 'spec_review') ? { phase: 'front' } : {}),
+    ...(inputWork.progress && gate ? { progress: { ...inputWork.progress, ...gate } } : {}),
+    triggerMemberName: triggerName ?? '触发人',
     externalUrl,
     externalTicketKey: ticket.externalTicketKey || (issue ? issue[1] + '#' + issue[2] : null),
     externalTicketLabel: ticket.externalTicketLabel ?? null,
     externalTicketProvider: ticket.externalTicketProvider ?? null,
-    status: isArchivedWork(context?.workStatus) ? context.workStatus : inputWork.status,
+    status: isArchivedWork(context?.workStatus)
+      ? context.workStatus
+      : isArchivedWork(inputWork.status) || inputWork.status === 'paused'
+        ? inputWork.status
+        : queued
+          ? 'merge_queued'
+          : (gateWorkStatus(gate?.gateKind) ?? inputWork.status),
     key: context?.workKey ?? inputWork.key,
-    reviewPrs: context?.reviewPrs ?? inputWork.reviewPrs,
+    reviewPrs,
   };
   const archived = isArchivedWork(work.status);
   const [page, setPage] = useState(false);
@@ -804,7 +848,7 @@ export function WorkInspector({
     ? ({ planner: '规划器生成', workflow: '工作流模板', cache: '复用缓存' } as Record<string, string>)[flowSource]
     : undefined;
   const meta = [
-    ['负责人', work.triggerMemberName + ' · 触发人'],
+    ['负责人', triggerName ? triggerName + ' · 触发人' : '触发人'],
     ['仓库', [work.repository, context?.planned?.branch ?? work.launch?.branch].filter(Boolean).join(' @ ')],
     ...(full
       ? [

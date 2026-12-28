@@ -1,3 +1,4 @@
+export { ROLE_LABELS_ZH, roleLabelZh } from './role-labels.js';
 export {
   computeAgentPermissions,
   type AgentIdentity,

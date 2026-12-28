@@ -29,6 +29,9 @@ import { HomeInbox } from './HomeInbox.js';
 import { useLocalGreeting } from './useLocalGreeting.js';
 import { homeStyles } from './home-styles.js';
 
+function isRunningWork(work: WorkbenchHomePageProps['state']['works'][number]) {
+  return work.status === 'executing' || work.status === 'merge_queued';
+}
 export interface OptionalWorkbenchCardConfig {
   readonly id: string;
   readonly title: string;
@@ -157,65 +160,6 @@ export interface WorkbenchHomePageProps {
   readonly saveLayout?: (layout: Layout) => void;
 }
 
-function Attention({ state, cards, onNavigate, memberId }: WorkbenchHomePageProps) {
-  const msg = messages(useFasrunLocale());
-  const key = 'fasrun.home.attention:' + JSON.stringify([memberId, state.orgId, state.teamName]);
-  const [closed, setClosed] = useState(() => {
-    try {
-      return sessionStorage.getItem(key) === '1';
-    } catch {
-      return false;
-    }
-  });
-  if (closed) return null;
-  const overview = cards?.overview;
-  const backlog = overview?.backlog;
-  const peak = backlog?.highestTeam ?? backlog;
-  const alerts = [
-    {
-      value: state.todos.filter((t) => t.status === 'pending' && t.escalationLevel > 0).length,
-      label: msg('升级待办'),
-      path: '/todos',
-    },
-    { value: overview?.incompatibleNodes, label: msg('版本不兼容'), path: '/machines?filter=abnormal' },
-    { value: overview?.failed24h, label: msg('近 24h 执行失败'), path: '/works?status=failed' },
-    { value: cards?.openDrifts, label: msg('开放漂移'), path: '/specs?tab=drifts' },
-    {
-      value:
-        peak && peak.limit > 0 && peak.pending >= peak.limit * 0.8
-          ? Math.round((100 * peak.pending) / peak.limit) + '%'
-          : null,
-      label: msg('待决定水位'),
-      path: '/todos',
-    },
-  ].filter((a) => a.value);
-  if (!alerts.length) return null;
-  return (
-    <aside className="hb-attention hb-row" aria-label={msg('异常聚焦')}>
-      <AlertTriangle size={16} />
-      {alerts.map((a) => (
-        <button type="button" key={a.label} onClick={() => onNavigate(a.path)}>
-          {a.label} {a.value}
-        </button>
-      ))}
-      <button
-        type="button"
-        className="hb-end"
-        onClick={() => {
-          setClosed(true);
-          try {
-            sessionStorage.setItem(key, '1');
-          } catch {
-            /* Session storage may be disabled. */
-          }
-        }}
-      >
-        {msg('收起')}
-      </button>
-    </aside>
-  );
-}
-
 function Metrics({ state, onNavigate, cards }: WorkbenchHomePageProps) {
   const locale = useFasrunLocale();
   const msg = messages(locale);
@@ -252,7 +196,7 @@ function Metrics({ state, onNavigate, cards }: WorkbenchHomePageProps) {
       id: 'running',
       hint: msg('正在执行'),
       title: msg('执行中'),
-      count: state.works.filter((w) => w.status === 'executing').length,
+      count: state.works.filter(isRunningWork).length,
       description: msg('正在执行的工作。'),
       tone: 'accent',
     },
@@ -411,9 +355,28 @@ function Content({
   );
   switch (id) {
     case 'running': {
-      const running = state.works.filter((w) => w.status === 'executing');
+      const running = state.works.filter(isRunningWork);
       if (!running.length) return empty;
       return running.map((work) => {
+        if (work.status === 'merge_queued')
+          return (
+            <button
+              type="button"
+              className="hb-run"
+              key={work.id}
+              onClick={() =>
+                onOpenWork
+                  ? onOpenWork(work.id)
+                  : onNavigate('/works/detail?work=' + encodeURIComponent(work.id) + '&tab=review')
+              }
+            >
+              <span className="hb-run-name">
+                <span>{work.key}</span>
+                <b>{work.title}</b>
+              </span>
+              <WorkStatusBadge status={work.status} />
+            </button>
+          );
         const run = getRun?.(work.id);
         return (
           <button
@@ -1066,7 +1029,6 @@ function HomeLayout(props: WorkbenchHomePageProps & { storageKey: string }) {
       {saveError && <div role="alert">{msg('无法保存卡片布局，请检查浏览器存储权限后重试。')}</div>}
 
       <Metrics {...props} />
-      <Attention key={JSON.stringify([props.memberId, state.orgId, state.teamName])} {...props} />
       <HomeInbox key={state.orgId} {...props} editing={editing} />
       <div className={split ? 'hb-dashboard' : 'hb-grid'}>
         {columns.map((column, i) => (
@@ -1096,7 +1058,8 @@ function HomeLayout(props: WorkbenchHomePageProps & { storageKey: string }) {
                       ? undefined
                       : state.nodes.length
                     : id === 'running' || id === 'completed'
-                      ? state.works.filter((w) => w.status === (id === 'running' ? 'executing' : 'completed')).length
+                      ? state.works.filter((w) => (id === 'running' ? isRunningWork(w) : w.status === 'completed'))
+                          .length
                       : undefined;
               const title = msg(OPTIONAL_WORKBENCH_CARDS.find((c) => c.id === id)?.title ?? '');
               return (

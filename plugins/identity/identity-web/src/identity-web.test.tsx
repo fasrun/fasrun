@@ -43,6 +43,47 @@ function renderElement(node: ReactElement): { container: HTMLDivElement; unmount
   };
 }
 
+function checkRoleGroups(select: HTMLSelectElement, admin: boolean) {
+  expect(select.value).toBe('member');
+  expect(
+    [...select.querySelectorAll('optgroup')].map((group) => [
+      group.label,
+      [...group.querySelectorAll('option')].map((option) => option.textContent),
+    ]),
+  ).toEqual(
+    admin
+      ? [
+          ['基础角色', ['团队负责人', '普通成员', '只读成员']],
+          ['流程审批（可选叠加）', ['需求评审人', '设计评审人', '合并审批人']],
+          ['组织治理', ['组织管理员', '安全管理员', '预算管理员', '环境管理员', '运维人员']],
+        ]
+      : [['基础角色', ['普通成员', '只读成员']]],
+  );
+  expect(select.querySelector('option[value="machine_owner"],option[value^="platform_"]')).toBeNull();
+}
+
+it('adds an approval duty alongside an existing role and keeps resource ownership read-only', () => {
+  const member = XINGHE_ORG_MEMBERS.find((m) => m.roles.includes('machine_owner'))!;
+  const onAssignRole = vi.fn();
+  const { container, unmount } = renderElement(<AdminMembersRolesPage canAdmin onAssignRole={onAssignRole} />);
+  try {
+    const row = container.querySelector<HTMLElement>(`[data-testid="c4-member-row-${member.id}"]`)!;
+    const select = row.querySelector<HTMLSelectElement>('[data-testid^="c4-role-select"]')!;
+    checkRoleGroups(select, true);
+    act(() => {
+      select.value = 'merge_approver';
+      select.dispatchEvent(new Event('change', { bubbles: true }));
+    });
+    act(() => row.querySelector<HTMLButtonElement>('[data-testid^="c4-assign-role"]')!.click());
+    expect(onAssignRole).toHaveBeenCalledWith(member.id, 'merge_approver');
+    expect(container.querySelector('[data-testid="c4-role-feedback"]')?.textContent).toContain('合并审批人');
+    for (const name of ['普通成员', '节点所有人', '合并审批人'])
+      expect([...row.querySelectorAll('span')].some((el) => el.textContent === name)).toBe(true);
+  } finally {
+    unmount();
+  }
+});
+
 const SAMPLE_SCOPES: AccessibleScopesResponse = {
   currentOrgId: 'org_xinghe',
   currentTeamId: null,
@@ -450,7 +491,10 @@ it.each([false, true])('shows only permitted invitations and writes team/member 
           status: 'active',
           email: 'a@test.example',
           teams: [],
-          roles: [{ assignmentId: 'ras', scopeName: 'Core', roleCode: 'member' }],
+          roles: [
+            { assignmentId: 'ras', scopeName: 'Core', roleCode: 'member' },
+            { assignmentId: 'owner', scopeName: 'node-1', roleCode: 'machine_owner' },
+          ],
         },
         { id: 'old', name: 'Old', status: 'deactivated', email: 'b@test.example', teams: [], roles: [] },
       ],
@@ -488,7 +532,9 @@ it.each([false, true])('shows only permitted invitations and writes team/member 
     await click('邀请成员');
     const role = container.querySelector<HTMLSelectElement>('select[aria-label="初始角色"]')!;
     expect([...role.options].some((o) => o.value === 'org_admin')).toBe(admin);
-    expect(role.innerHTML).not.toContain('platform_');
+    checkRoleGroups(role, admin);
+    expect(container.textContent).toContain('节点所有人 · node-1');
+    expect(container.querySelector('[aria-label="撤销角色 节点所有人"]')).toBeNull();
     await click('通讯录');
     expect(container.textContent).toContain('Slack');
     await click('受控链接');
@@ -518,11 +564,12 @@ it.each([false, true])('shows only permitted invitations and writes team/member 
     if (admin) {
       await click('组织成员');
       await click('授角色');
+      const grantRole = container.querySelector<HTMLSelectElement>('select[aria-label="追加角色"]')!;
+      checkRoleGroups(grantRole, true);
       const changeRole = (value: string) =>
         act(() => {
-          const role = container.querySelector<HTMLSelectElement>('select[aria-label="初始角色"]')!;
-          role.value = value;
-          role.dispatchEvent(new Event('change', { bubbles: true }));
+          grantRole.value = value;
+          grantRole.dispatchEvent(new Event('change', { bubbles: true }));
         });
       const scope = () => container.querySelector<HTMLSelectElement>('select[name="scope"]')!;
       changeRole('org_admin');
@@ -533,7 +580,14 @@ it.each([false, true])('shows only permitted invitations and writes team/member 
       expect(scope().options).toHaveLength(1);
       changeRole('viewer');
       expect(scope().options).toHaveLength(2);
-      await click('关闭');
+      changeRole('merge_approver');
+      scope().value = 'tem';
+      await click('确认授角色');
+      expect(write).toHaveBeenCalledWith(
+        'roles/assign',
+        { memberId: 'mem', roleCode: 'merge_approver', scopeType: 'team', scopeRefId: 'tem' },
+        undefined,
+      );
       const previous = location.href;
       try {
         history.replaceState(null, '', '/admin/members?tab=teams&action=create');

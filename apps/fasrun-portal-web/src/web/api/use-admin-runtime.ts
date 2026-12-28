@@ -53,7 +53,7 @@ export function useAdminRuntime(session: PortalAuthSession | undefined) {
     void checkCluster();
     try {
       const [summary, runtime, lists] = await Promise.all([
-        portalApi.summary(signal),
+        portalApi.summary(signal, session),
         session.permissions.includes('observe.view') && session.permissions.includes('schedule.dispatch')
           ? portalApi.runtime(session, signal).catch(() => undefined)
           : undefined,

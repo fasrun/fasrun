@@ -8,7 +8,11 @@ const roleNames = new Set([
   '应急管理员',
   '研发负责人',
   '研发成员',
-  '只读成员',
+  '成员',
+  '观察者',
+  '环境模板管理员',
+  '机器主人',
+  '运维',
 ]);
 export function personName(value?: string | null) {
   const name = value?.trim();

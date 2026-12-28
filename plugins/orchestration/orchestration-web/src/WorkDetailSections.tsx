@@ -335,10 +335,22 @@ function layerStatus(status: string) {
   );
 }
 
+const stepStatuses: Record<string, string> = {
+  waiting_gate: '等待确认',
+  pending: '待开始',
+  blocked: '已阻塞',
+  skipped: '已跳过',
+  completed: '已完成',
+  failed: '失败',
+  running: '进行中',
+  cancelled: '已取消',
+};
 const auditLabels: Record<string, string> = {
   'orchestration.replan.limit_reached': '达到重规划上限',
   'orchestration.replan.consumed': '使用重规划额度',
   'orchestration.review.returned': '评审打回重做',
+  'orchestration.pr.merge_queued': '已加入合并队列',
+  'orchestration.pr.merged': '已合并 PR',
   'orchestration.pr.repair': '原分支续修',
   'orchestration.ai_review': '完成 AI 代码评审',
   'connect.issue_comment_failed': '源工单回写失败',
@@ -381,6 +393,13 @@ export function ActivityRecords({
   const [descending, setDescending] = useState(true);
   const [category, setCategory] = useState('全部');
   const [query, setQuery] = useState('');
+  const queuedPr = context.prChain?.find((pr) => pr.status === 'merge_queued');
+  const queuedGate =
+    context.progress?.mergeQueued || queuedPr || context.reviewPrs?.some((pr) => pr.status === 'merge_queued')
+      ? context.progress?.gateKind === 'spec_review' || queuedPr?.kind === 'spec'
+        ? 'gate.spec_review'
+        : 'gate.merge_approval'
+      : undefined;
   const events: {
     category: string;
     key: string;
@@ -422,7 +441,10 @@ export function ActivityRecords({
       category: s.stepKind === 'human_gate' ? '审批与门禁' : '执行与续修',
       key: 'step:' + s.stepId,
       title: s.title ?? s.catalogKey,
-      status: runStatus(s.status)?.label ?? s.status,
+      status:
+        s.status === 'waiting_gate' && (s.mergeQueued ?? s.catalogKey === queuedGate)
+          ? '合并队列中'
+          : (stepStatuses[s.status] ?? runStatus(s.status)?.label ?? '未知状态'),
       at: s.updatedAt,
       detail: s.summary,
     })),

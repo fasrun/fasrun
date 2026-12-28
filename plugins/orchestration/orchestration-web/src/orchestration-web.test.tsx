@@ -3212,3 +3212,100 @@ describe('work list filters and actions', () => {
     }
   });
 });
+
+it.each([
+  ['front', 'spec_review', 3],
+  ['execution', 'merge_approval', 7],
+] as const)('renders queued %s approval after the todo closes', async (phase, gateKind, stage) => {
+  const at = '2026-12-28T09:15:00Z';
+  const { container, unmount } = renderElement(
+    <WorkInspector
+      work={{
+        ...buildState().works[0]!,
+        triggerMemberName: '—',
+        phase,
+        status: 'waiting_input',
+        lastExecutionFailed: false,
+      }}
+      startFull={false}
+      close={() => {}}
+      todos={undefined}
+      decision={undefined}
+      loadContext={(id) =>
+        Promise.resolve({
+          id,
+          progress: { gateKind, mergeQueued: true, mergeQueuePosition: 2 },
+          steps: [
+            {
+              stepId: 'approval',
+              catalogKey: 'gate.' + gateKind,
+              stepKind: 'human_gate',
+              status: 'waiting_gate',
+              updatedAt: at,
+            },
+          ],
+          layers: [],
+          runs: [],
+          auditEvents: [{ id: 'event', action: 'orchestration.pr.merge_queued', createdAt: at }],
+        })
+      }
+    />,
+  );
+  try {
+    await act(async () => {
+      await Promise.resolve();
+    });
+    expect(container.querySelector('.wl-badge')?.textContent).toContain('合并队列中');
+    const current = container.querySelector('.wi-progress li:nth-child(' + stage + ')');
+    expect(current?.getAttribute('data-state')).toBe('running');
+    expect(current?.textContent).toContain('合并队列中 · 队列第 2 位');
+    expect(container.textContent).not.toMatch(/等待处理|等待输入|— · 触发人/);
+    act(() => container.querySelector<HTMLButtonElement>('.wi-progress li:first-child button')!.click());
+    expect(container.textContent).toContain('已加入合并队列');
+    const events = container.querySelector('.wd-events')?.textContent;
+    expect(events).toContain('合并队列中');
+    expect(events).not.toContain('waiting_gate');
+  } finally {
+    unmount();
+  }
+});
+
+it('uses recorded review time rather than step creation or a later metadata update', async () => {
+  const { container, unmount } = renderElement(
+    <WorkInspector
+      work={{ ...buildState().works[0]!, phase: 'execution', status: 'completed' }}
+      startFull={false}
+      close={() => {}}
+      todos={undefined}
+      decision={undefined}
+      loadContext={(id) =>
+        Promise.resolve({
+          id,
+          steps: [
+            {
+              stepId: 'ai_review',
+              catalogKey: 'review.ai_review',
+              status: 'completed',
+              createdAt: '2026-12-28T03:00:00Z',
+              startedAt: '2026-12-28T04:00:00Z',
+              finishedAt: '2026-12-28T04:00:17Z',
+              updatedAt: '2026-12-28T10:00:00Z',
+            },
+          ],
+          layers: [],
+          runs: [],
+          intakeMs: 0,
+        })
+      }
+    />,
+  );
+  try {
+    await act(async () => {
+      await Promise.resolve();
+    });
+    expect(container.querySelector('.wi-progress li:nth-child(6) small')?.textContent).toContain('17 秒');
+    expect(container.querySelector('.wi-progress li:first-child small')?.textContent).toContain('0 秒');
+  } finally {
+    unmount();
+  }
+});

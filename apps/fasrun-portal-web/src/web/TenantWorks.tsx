@@ -30,7 +30,7 @@ import {
   type TenantData,
   type Work,
 } from './api/portal-api.js';
-import { statusOf } from './TenantHome.js';
+import { gateStatus, statusOf } from './TenantHome.js';
 
 // Allocate once per mounted draft. Show the same key that the POST and any retry use.
 function WorkWizard({
@@ -601,15 +601,6 @@ export function TenantWorks({
     const level = setting?.autonomyLevel;
     const teamId = w.teamId ?? setting?.teamId ?? '';
     const gate = data.todos.find((t) => t.workId === w.id && t.status === 'pending');
-    const gates = {
-      waiting_input: 'waiting_input',
-      needs_human: 'needs_human',
-      spec_review: 'spec_review',
-      acceptance: 'pending_acceptance',
-      merge_approval: 'pending_merge',
-      code_review: 'pending_review',
-    } as const;
-    const gateStatus = gate && Object.hasOwn(gates, gate.kind) ? gates[gate.kind as keyof typeof gates] : undefined;
     const kind = w.progress?.referenceKind ?? w.launch?.reference?.kind;
     const badge =
       w.source === 'scheduled' || kind === 'schedule'
@@ -665,7 +656,7 @@ export function TenantWorks({
         ? statusOf(w.status)
         : w.status === 'needs_human' && w.progress?.paused
           ? 'paused'
-          : (gateStatus ??
+          : (gateStatus(w, gate?.kind) ??
             (w.status === 'front_running'
               ? w.progress?.activeKey?.includes('spec')
                 ? 'specifying'

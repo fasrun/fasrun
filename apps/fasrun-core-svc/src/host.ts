@@ -23,6 +23,7 @@ import {
   attemptDelivery,
   specTasks,
   flowContext,
+  gateProgress,
   reviewContext,
   evidenceFiles,
 } from './work-context.js';
@@ -2064,7 +2065,7 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
               orgId,
               nodeId: n.id,
               certFingerprint: n.certFingerprint,
-              reason: parsed.data.reason ?? '机器主人确认解绑',
+              reason: parsed.data.reason ?? '节点所有人确认解绑',
               revokedBy: memberId,
               ownerRevision: parsed.data.revision,
               clearTeamIds: true,
@@ -3635,7 +3636,8 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
         })
       )?.allowed;
     const canViewCost = (await hasPermission('cost.view')) && (await hasPermission('insight.usage_view'));
-    const [progress, members, calls] = await Promise.all([
+    const waitingIds = items.filter((w) => w.status === 'waiting_human_gate').map((w) => w.id);
+    const [progress, members, calls, gateSteps, gateTodos] = await Promise.all([
       orchestrationRepository.listProgress(
         orgId,
         teamId ?? undefined,
@@ -3648,7 +3650,11 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
             items.filter((w) => w.callMode === 'team_api').map((w) => w.id),
           )
         : [],
+      waitingIds.length ? orchestrationRepository.listStepRunsByWork(orgId, waitingIds) : [],
+      waitingIds.length ? entryRepository.listTodos({ orgId, workIds: waitingIds, status: 'pending' }) : [],
     ]);
+    const stepsByWork = Map.groupBy(gateSteps, (s) => s.workId);
+    const pendingByWork = Map.groupBy(gateTodos, (t) => t.workId);
     const names = new Map(members.map((m) => [m.id, m.name]));
     const costs = new Map<string, number>();
     for (const call of calls)
@@ -3664,7 +3670,10 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
         {
           ...codes(w),
           latestTraceId: progress.get(w.id)?.traceId ?? null,
-          progress: progress.get(w.id),
+          progress: {
+            ...progress.get(w.id),
+            ...gateProgress(w, stepsByWork.get(w.id) ?? [], pendingByWork.get(w.id)?.[0]?.kind),
+          },
           triggerMemberName: names.get(w.triggerMemberId),
           costCents: costs.get(w.id),
         },
@@ -5844,6 +5853,7 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
         ...(counts ? { overview: await loadOverview(counts) } : {}),
         activeWorks: await orchestrationRepository.countActiveWorks(orgId, workScope),
         pendingTodos: todos.length,
+        escalatedTodos: todos.filter((todo) => todo.escalationLevel > 0).length,
         openDrifts: drifts.filter((d) => visibleRepos.has(d.repo)).length,
         currentSpecs: counts
           ? [...counts.values()].reduce((a, b) => a + b, 0)
@@ -6106,6 +6116,7 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
           todos.filter((t) => t.status === 'pending' && requiresPrApproval(t, steps)).map((t) => t.id),
         );
         const approvers = prTodos.size ? (await approvalPolicy(work)).approvers : [];
+        const gateState = gateProgress(work, steps, todos.find((t) => t.status === 'pending')?.kind);
         const intake = todos.find((t) => t.gateId === 'intake:' + work.id && t.kind === 'waiting_input');
         const receivedAt = firstFront?.createdAt ?? intake?.createdAt;
         const lastFront = versions
@@ -6260,6 +6271,8 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
           canObserve: !!logAccess?.allowed,
           workKey: work.workKey,
           workStatus: work.status,
+          progress: gateState,
+          triggerMemberName: names.get(work.triggerMemberId),
           ...(work.status === 'completed' || work.status === 'cancelled'
             ? {
                 archivedConfiguration: {
@@ -6401,7 +6414,13 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
             work.phase === 'execution' && lastFront
               ? steps
                   .filter((s) => s.cfvId === lastFront.id && s.status === 'completed')
-                  .map(({ catalogKey, createdAt, updatedAt }) => ({ catalogKey, createdAt, updatedAt }))
+                  .map(({ catalogKey, createdAt, updatedAt, metadata }) => ({
+                    catalogKey,
+                    createdAt,
+                    updatedAt,
+                    startedAt: metadata['startedAt'],
+                    finishedAt: metadata['finishedAt'],
+                  }))
               : [],
           steps: steps
             .filter((s) => s.cfvId === work.currentCfvId)
@@ -6416,8 +6435,15 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
               modelSource: metadata['modelSource'],
               title: metadata['title'],
               summary: metadata['summary'],
-              startedAt: metadata['startedAt'],
+              startedAt:
+                metadata['startedAt'] ??
+                (metadata['gateId'] ? todos.find((t) => t.gateId === metadata['gateId'])?.createdAt : undefined),
+              finishedAt: metadata['finishedAt'],
               gateKind: metadata['gateKind'],
+              mergeQueued:
+                status === 'waiting_gate' &&
+                gateState.mergeQueued === true &&
+                stepId === (work.phase === 'front' ? 'front_spec_review_gate' : 'merge_review_gate'),
               catalogKey,
               status,
               createdAt,

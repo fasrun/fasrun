@@ -279,7 +279,7 @@ export function WorkListPage({
       action_needed:
         !['spec_review', 'pending_review', 'pending_acceptance', 'pending_merge'].includes(w.status) &&
         (pending.has(w.id) || w.status === 'waiting_input' || w.status === 'needs_human' || w.status === 'paused'),
-      executing: w.status === 'executing' || w.status === 'checking',
+      executing: w.status === 'executing' || w.status === 'checking' || w.status === 'merge_queued',
       review: ['spec_review', 'pending_review', 'pending_acceptance', 'pending_merge'].includes(w.status),
       completed: w.status === 'completed',
       failed: w.lastExecutionFailed,

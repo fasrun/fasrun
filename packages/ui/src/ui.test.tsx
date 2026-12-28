@@ -1,5 +1,5 @@
 // @vitest-environment happy-dom
-// Unit & accessibility tests for @fasrun/ui tokens, 15+6 dual-layer status badges, formatters, and UiSpecimenPage (SF-7 T001, D-1, R-platform-019.S1, TC-UI-001).
+// Unit & accessibility tests for @fasrun/ui tokens, 16+6 dual-layer status badges, formatters, and UiSpecimenPage (SF-7 T001, D-1, R-platform-019.S1, TC-UI-001).
 import { readFileSync } from 'node:fs';
 import axe from 'axe-core';
 import { act, type ReactElement } from 'react';
@@ -45,7 +45,7 @@ function renderElement(node: ReactElement): { container: HTMLDivElement; unmount
   };
 }
 
-describe('TC-UI-001 @fasrun/ui design tokens, 15+6 status badges, specimen page & accessibility (R-platform-019.S1)', () => {
+describe('TC-UI-001 @fasrun/ui design tokens, 16+6 status badges, specimen page & accessibility (R-platform-019.S1)', () => {
   it('shares control heights across regular, compact and inline actions', () => {
     const { container, unmount } = renderElement(
       <>
@@ -91,8 +91,9 @@ describe('TC-UI-001 @fasrun/ui design tokens, 15+6 status badges, specimen page 
     expect(resolveThemeMode('system', false)).toBe('light');
     expect(resolveThemeMode('light', true)).toBe('light');
 
-    // Exact 15 work statuses & 6 execution statuses (1.3 状态)
-    expect(WORK_STATUS_CODES).toHaveLength(15);
+    // Exact 16 work statuses & 6 execution statuses (1.3 状态)
+    expect(WORK_STATUS_CODES).toHaveLength(16);
+    expect(WORK_STATUS_META.merge_queued).toMatchObject({ label: '合并队列中', tone: 'info' });
     expect(EXECUTION_STATUS_CODES).toHaveLength(6);
     expect(WORK_STATUS_CODES.includes('failed' as never)).toBe(false);
 
@@ -129,7 +130,7 @@ describe('TC-UI-001 @fasrun/ui design tokens, 15+6 status badges, specimen page 
     expect(teamApi.displayText).toBe('¥4.25');
   });
 
-  it('TC-UI-001 renders UiSpecimenPage in both light and dark modes with all 15+6 badges and zero serious/critical axe-core violations', async () => {
+  it('TC-UI-001 renders UiSpecimenPage in both light and dark modes with all 16+6 badges and zero serious/critical axe-core violations', async () => {
     for (const theme of ['light', 'dark'] as const) {
       const { container, unmount } = renderElement(<UiSpecimenPage initialTheme={theme} />);
       try {
@@ -142,7 +143,7 @@ describe('TC-UI-001 @fasrun/ui design tokens, 15+6 status badges, specimen page 
         const execBadges = container.querySelectorAll(
           '[data-testid="specimen-execution-statuses"] [data-fasrun-status-layer="execution"]',
         );
-        expect(workBadges).toHaveLength(15);
+        expect(workBadges).toHaveLength(WORK_STATUS_CODES.length);
         expect(execBadges).toHaveLength(6);
 
         // Verify custom NeedsHumanIcon SVG is rendered

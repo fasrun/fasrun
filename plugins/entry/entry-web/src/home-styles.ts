@@ -1171,16 +1171,14 @@ export const homeStyles = `
 }
 @container (max-width:720px){.hb-main:has([data-card=reviews]){grid-template-columns:minmax(0,1fr)}}
 .hb-home{font-variant-numeric:tabular-nums}
-.hb-heading [data-testid=workbench-count-definition],.hb-presets,.hb-attention,.hb-runtime,.hb-launch>div{display:flex;align-items:center;flex-wrap:wrap;gap:8px}
+.hb-heading [data-testid=workbench-count-definition],.hb-presets,.hb-runtime,.hb-launch>div{display:flex;align-items:center;flex-wrap:wrap;gap:8px}
 .hb-editor .hb-presets button[aria-pressed=true]{background:var(--hb-selected);border-color:var(--hb-blue);color:var(--hb-blue)}
-.hb-launch,.hb-attention{padding:12px 16px;border:1px solid var(--hb-border);border-radius:var(--hb-card-radius);background:var(--hb-surface)}
+.hb-launch{padding:12px 16px;border:1px solid var(--hb-border);border-radius:var(--hb-card-radius);background:var(--hb-surface)}
 .hb-launch summary{cursor:pointer;font-weight:600}
 .hb-launch>div{margin-top:12px}
 .hb-launch button{flex:1 1 160px}
 .hb-launch svg{color:var(--fasrun-color-success)}
-.hb-attention{background:var(--fasrun-color-warning-bg);padding-block:8px}
-.hb-attention>svg,.hb-machine-name .hb-machine-expiry{color:var(--fasrun-color-warning)}
-.hb-home .hb-attention button{min-height:26px;font-size:12px;border-radius:20px}
+.hb-machine-name .hb-machine-expiry{color:var(--fasrun-color-warning)}
 .hb-home .hb-repo .hb-drift {
   flex: none;
   white-space: nowrap;

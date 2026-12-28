@@ -25,15 +25,30 @@ export function specLabel(w: DetailedWorkModel) {
   }
 }
 export function stepStage(key: string) {
-  if (/check_execution_scope|ai_review|^ci\./.test(key)) return 4;
+  if (/check_execution_scope|^ci\./.test(key)) return 4;
   if (/triage|clarif/.test(key)) return 1;
   if (/archive/.test(key)) return 7;
-  if (/merge/.test(key)) return 6;
+  if (/merge|open_code_pr/.test(key)) return 6;
   if (/spec|draft/.test(key)) return 2;
   if (/accept|review/.test(key)) return 5;
   if (/execut|implement/.test(key)) return 3;
   return -1;
 }
+export function gateWorkStatus(kind?: string): DetailedWorkModel['status'] | undefined {
+  switch (kind) {
+    case 'waiting_input':
+    case 'needs_human':
+    case 'spec_review':
+      return kind;
+    case 'acceptance':
+      return 'pending_acceptance';
+    case 'merge_approval':
+      return 'pending_merge';
+    case 'code_review':
+      return 'pending_review';
+  }
+}
+
 export function workStages(w: DetailedWorkModel) {
   const progress = w.progress;
   const names = stageNames.slice(
@@ -53,15 +68,25 @@ export function workStages(w: DetailedWorkModel) {
     pending_merge: 6,
   };
   const complete = w.status === 'completed';
-  const index = complete
-    ? names.length - 1
-    : progress?.failedChecks
-      ? 4
-      : active >= 0
-        ? active
-        : (byStatus[w.status] ?? (w.phase === 'execution' ? 3 : 1));
+  const queued = w.status === 'merge_queued';
+  const approvalStage = queued
+    ? progress?.gateKind === 'spec_review' || w.phase === 'front'
+      ? 2
+      : 6
+    : ['pending_merge', 'pending_acceptance', 'spec_review'].includes(w.status)
+      ? byStatus[w.status]
+      : undefined;
+  const index =
+    approvalStage ??
+    (complete
+      ? names.length - 1
+      : progress?.failedChecks
+        ? 4
+        : active >= 0
+          ? active
+          : (byStatus[w.status] ?? (w.phase === 'execution' ? 3 : 1)));
   const current = Math.min(index, names.length - 1);
-  const bad = !!progress?.failedChecks || !!progress?.failed || w.lastExecutionFailed;
+  const bad = !queued && (!!progress?.failedChecks || !!progress?.failed || w.lastExecutionFailed);
   const waiting = [
     'needs_human',
     'waiting_input',
@@ -74,7 +99,7 @@ export function workStages(w: DetailedWorkModel) {
   const stages = names.map((name, i) => ({
     name,
     status:
-      progress?.failedChecks && i === Math.min(4, names.length - 1) && w.status !== 'cancelled'
+      !queued && progress?.failedChecks && i === Math.min(4, names.length - 1) && w.status !== 'cancelled'
         ? 'failed'
         : complete || i < current
           ? 'completed'

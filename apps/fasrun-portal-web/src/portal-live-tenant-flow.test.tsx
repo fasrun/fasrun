@@ -385,7 +385,8 @@ it.each(['light', 'dark'] as const)(
                           },
                         ]
                       : [],
-                    failed24h: 0,
+                    failed24h: activeWorks ? 7 : 0,
+                    ...(activeWorks ? { backlog: { pending: 8, limit: 10 } } : {}),
                     completedThisWeek: 0,
                     personalSubscriptionCalls: 12,
                     knowledge: [],
@@ -395,7 +396,7 @@ it.each(['light', 'dark'] as const)(
               : {}),
             pendingTodos: activeWorks && pending ? 1 : 0,
             currentSpecs: matching ? repos.length : 0,
-            openDrifts: 0,
+            openDrifts: activeWorks ? 37 : 0,
             repositories: matching ? repos.length : 0,
             totalNodes: activeWorks ? 1 : 0,
             onlineNodes: activeWorks ? 1 : 0,
@@ -849,6 +850,7 @@ it.each(['light', 'dark'] as const)(
       };
       const get = (testId: string) => el.querySelector<HTMLElement>('[data-testid="' + testId + '"]');
       expect(get('page-workbench-home')).toBeTruthy();
+      expect(get('global-workbench-alert-banner')).toBeNull();
       expect(get('home-todos-empty')?.textContent).not.toContain('接入第一个开发仓库');
       expect(el.querySelector('dialog[open]')?.textContent).toContain('配置个人通知偏好');
       expect(get('nav-item-environment.nav.machines')).toBeTruthy();
@@ -1603,6 +1605,7 @@ it.each(['light', 'dark'] as const)(
           },
         });
         await render('/works');
+        expect(get('global-workbench-alert-banner')?.textContent).toContain('开放漂移 37');
         const row = get('work-row-WRK-1002')!;
         await press(row.querySelector('.wl-dots'));
         const archivedEdit = el.querySelector<HTMLButtonElement>('button[title="已结束的工作已封存，不可编辑"]');
@@ -1627,6 +1630,10 @@ it.each(['light', 'dark'] as const)(
       localStorage.removeItem(welcomeKey);
       await render('/');
       expect(get('kpi-running-value')?.textContent).toBe('1');
+      const banner = get('global-workbench-alert-banner');
+      expect(banner?.parentElement?.classList.contains('fr-body')).toBe(true);
+      expect(banner?.textContent).toContain('近 24h 执行失败 7');
+      expect(banner?.textContent).toContain('待决定水位 80%');
       expect(el.querySelector('.fr-intro')).toBeNull();
       expect(localStorage.getItem(welcomeKey)).toBeNull();
       expect(get('workbench-card-running')?.textContent).toContain('修复订单校验');

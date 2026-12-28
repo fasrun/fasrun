@@ -159,6 +159,7 @@ export interface EntryTodoNotificationRepository {
     readonly teamId?: string;
     readonly status?: TodoStatus;
     readonly workId?: string;
+    readonly workIds?: readonly string[];
   }): Promise<readonly TodoItem[]>;
   resolveGateTodosAtomically(input: {
     readonly orgId: string;
@@ -358,6 +359,7 @@ export function createEntryTodoNotificationRepository(
         if (input.status) conditions.push(eq(todoItem.status, input.status));
         if (input.gateId) conditions.push(eq(todoItem.gateId, input.gateId));
         if (input.workId) conditions.push(eq(todoItem.workId, input.workId));
+        if (input.workIds) conditions.push(inArray(todoItem.workId, [...input.workIds]));
         const rows = await tx
           .select()
           .from(todoItem)

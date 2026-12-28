@@ -3,6 +3,7 @@ import { isDeepStrictEqual } from 'node:util';
 import { withOrg, type OrgScopedDatabaseService } from '@fasrun/backend-defaults';
 import type { AuditService } from '@fasrun/backend-plugin-api';
 import { PLATFORM_ORG_ID } from '@fasrun/contracts-core';
+import { ROLE_LABELS_ZH } from '@fasrun/plugin-identity-common';
 import { sql } from 'drizzle-orm';
 import { IDENTITY_PERMISSION_MATRIX_BASE_DATA, ensurePermissionMatrix } from '../infrastructure/base-data.js';
 import { createIdentityDirectoryRepository } from '../infrastructure/directory-repository.js';
@@ -14,10 +15,10 @@ import { createAuthzService } from './rbac-evaluator.js';
 
 const names = {
   platform_admin: '应急管理员',
-  org_admin: '组织管理员',
-  team_lead: '研发负责人',
-  member: '研发成员',
-  viewer: '只读成员',
+  org_admin: ROLE_LABELS_ZH.org_admin,
+  team_lead: ROLE_LABELS_ZH.team_lead,
+  member: ROLE_LABELS_ZH.member,
+  viewer: ROLE_LABELS_ZH.viewer,
 };
 type Role = keyof typeof names;
 export interface StartupInput {

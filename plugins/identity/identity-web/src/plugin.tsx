@@ -7,6 +7,7 @@ import {
 } from '@fasrun/frontend-plugin-api';
 import type { AboutFasrunResponse } from '@fasrun/plugin-identity-common';
 import { AboutFasrunPage } from './AboutFasrunPage.js';
+import { ROLE_LABELS_ZH } from './role-labels.js';
 import { AdminMembersRolesPage, type AdminMembersRolesPageProps } from './AdminMembersRolesPage.js';
 import { PersonalSettingsPage } from './PersonalSettingsPage.js';
 import { PlatformBackupsPage, type PlatformBackupsPageProps } from './PlatformBackupsPage.js';
@@ -58,7 +59,7 @@ export function createIdentityWebPlugin(options: CreateIdentityWebPluginOptions)
           const meta = options.getSettingsMeta?.() ?? {
             orgName: '星河科技',
             memberEmail: 'member@xinghe.tech',
-            roleSummary: '团队成员',
+            roleSummary: ROLE_LABELS_ZH.member,
           };
           return (
             <PersonalSettingsPage
@@ -101,6 +102,7 @@ export function createIdentityWebPlugin(options: CreateIdentityWebPluginOptions)
         render: (ctx) => (
           <AdminMembersRolesPage
             {...(options.getAdminMembersProps?.() ?? {})}
+            canAdmin={ctx.effectivePermissions.has('member.manage')}
             canManageServiceAccounts={ctx.effectivePermissions.has('service_account.manage')}
           />
         ),

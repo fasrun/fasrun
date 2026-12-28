@@ -1385,7 +1385,10 @@ it('TC-ONB-001 bootstraps isolated tenants, pins GitHub specs and admits direct 
         }
         await request(works + '/' + workId + '/sync-pr', {});
         expect(await request(works + '/' + workId)).toMatchObject({ status: 'waiting_human_gate' });
+        const progress = { gateKind: kind, mergeQueued: true, mergeQueuePosition: 2 };
+        expect(await request(works + '/' + workId + '?summary=1')).toMatchObject({ progress });
         expect(await context(workId)).toMatchObject({
+          progress,
           prChain: expect.arrayContaining([expect.objectContaining({ status: 'merge_queued' })]) as unknown,
         });
         queueState = 'merged';

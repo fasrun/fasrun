@@ -306,6 +306,8 @@ ${terminalStyles}
 .wi .wi-progress li[data-state=waiting] small{color:light-dark(#c2410c,#fdba74)}
 .wi .wi-progress li[data-state=waiting] i:has(svg){background:light-dark(#fff7ed,#321f14);color:#f97316;box-shadow:none}
 .wi [data-state=running]{--run-color:light-dark(#6d28d9,#c4b5fd)}
+.wi .wi-progress li[data-queued=true]{--run-color:light-dark(#1d4ed8,#93c5fd);--wd-accent:var(--run-color)}
+.wi .wi-progress li[data-queued=true] small,.wi .wi-progress li[data-queued=true] button small{color:var(--run-color)}
 .wi [data-state=preparing]{--run-color:light-dark(#1d4ed8,#93c5fd)}
 .wi [data-state=waiting_input]{--run-color:light-dark(#c2410c,#fdba74)}
 .wi [data-state=completed]{--run-color:light-dark(#047857,#6ee7b7)}

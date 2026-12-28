@@ -1797,6 +1797,9 @@ importers:
       '@fasrun/frontend-plugin-api':
         specifier: workspace:*
         version: link:../../../packages/frontend-plugin-api
+      '@fasrun/plugin-identity-common':
+        specifier: workspace:*
+        version: link:../../identity/identity-common
       '@fasrun/plugin-insight-common':
         specifier: workspace:*
         version: link:../insight-common

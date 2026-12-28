@@ -13,7 +13,12 @@ import type {
   IssuedPersonalAccessToken,
 } from '@fasrun/plugin-identity-common';
 import { currentUserName, personName } from '../member-display.js';
-import type { CreateWorkFormValues, CreateWorkPageProps, InspectorContext } from '@fasrun/plugin-orchestration-web';
+import type {
+  CreateWorkFormValues,
+  CreateWorkPageProps,
+  InspectorContext,
+  GateProgress,
+} from '@fasrun/plugin-orchestration-web';
 import {
   machineInScope,
   type MachineList,
@@ -75,6 +80,8 @@ export const livePaths = [
   '/insights/activity',
 ];
 export interface WorkbenchSummary {
+  escalatedTodos?: number;
+  attention?: Pick<NonNullable<WorkbenchSummary['overview']>, 'failed24h' | 'backlog' | 'incompatibleNodes'>;
   overview?: {
     invitationProgress?: boolean;
     failed24h: number;
@@ -152,7 +159,7 @@ export interface Work extends TicketReference {
   costCents?: number;
   triggerMemberName?: string;
   dispatchPriority?: number;
-  progress?: {
+  progress?: GateProgress & {
     mergedPr?: { prNumber: number; mergedAt: string | null; mergeMethod: string | null } | null;
     paused?: boolean;
     retryable?: boolean;
@@ -351,12 +358,43 @@ async function request<T>(
   }
   return (text ? JSON.parse(text) : undefined) as T;
 }
+function sameScope(session: PortalAuthSession, summary: WorkbenchSummary) {
+  return (
+    summary.orgId === session.orgId && summary.memberId === session.user.memberId && summary.teamId === session.teamId
+  );
+}
 function validateSummary(session: PortalAuthSession, summary: WorkbenchSummary | undefined) {
-  if (
-    summary &&
-    (summary.orgId !== session.orgId || summary.memberId !== session.user.memberId || summary.teamId !== session.teamId)
-  )
-    throw Error('组织范围已更改，请刷新页面。');
+  if (summary && !sameScope(session, summary)) throw Error('组织范围已更改，请刷新页面。');
+}
+
+// Retain only alert counts, never the overview's runs, usage or knowledge across pages.
+const attentionBySession = new WeakMap<
+  PortalAuthSession,
+  {
+    scope: string;
+    expires: number;
+    attention: WorkbenchSummary['attention'];
+  }
+>();
+
+async function loadWorkbenchSummary(session: PortalAuthSession, signal: AbortSignal, home = false) {
+  const scope = JSON.stringify([session.orgId, session.user.memberId, session.teamId]);
+  const cached = attentionBySession.get(session);
+  const fresh = cached?.scope === scope && cached.expires > Date.now();
+  const query = home || !fresh ? '?overview=1&weekStart=' + weekStart(new Date()).getTime() : '';
+  const result = await request<WorkbenchSummary>(entry + 'workbench-summary' + query, signal);
+  if (!result || !sameScope(session, result)) return result;
+  if (result.overview && !signal.aborted) {
+    const { failed24h, backlog, incompatibleNodes } = result.overview;
+    const attention = {
+      failed24h,
+      ...(backlog ? { backlog } : {}),
+      ...(incompatibleNodes !== undefined ? { incompatibleNodes } : {}),
+    };
+    attentionBySession.set(session, { scope, expires: Date.now() + 60_000, attention });
+    return { ...result, attention };
+  }
+  return fresh && cached.attention ? { ...result, attention: cached.attention } : result;
 }
 
 function repositoryFields(settings: Options | undefined, caches: Cache[], teamId: string | null) {
@@ -740,7 +778,8 @@ export const portalApi = {
   },
   reorder: (orderedWorkIds: string[]) =>
     request('/api/orchestration/v1/dispatch/reorder', undefined, { orderedWorkIds }),
-  summary: (signal: AbortSignal) => request<WorkbenchSummary>(entry + 'workbench-summary', signal),
+  summary: (signal: AbortSignal, session?: PortalAuthSession) =>
+    session ? loadWorkbenchSummary(session, signal) : request<WorkbenchSummary>(entry + 'workbench-summary', signal),
 
   async quota(session: PortalAuthSession, signal: AbortSignal) {
     const { items } = await request<{ items: BudgetUsage[] }>('/api/governance/v1/budgets', signal);
@@ -869,9 +908,7 @@ export const portalApi = {
           })
         : undefined,
       view && !path.startsWith('/admin/')
-        ? get<WorkbenchSummary>(
-            entry + 'workbench-summary' + (home ? '?overview=1&weekStart=' + weekStart(new Date()).getTime() : ''),
-          ).catch(() => undefined)
+        ? loadWorkbenchSummary(session, signal, home).catch(() => undefined)
         : undefined,
       insights && path === '/insights/analytics'
         ? get<PersonalAnalyticsPageProps['report']>(insightUrl('analytics'))
@@ -884,8 +921,8 @@ export const portalApi = {
       list<Policy>(policyUrl, governance),
       list<Proposal>(policyUrl + '/proposals', governance),
     ]);
-    const workList = workPage?.items ?? [];
     validateSummary(session, summary);
+    const workList = workPage?.items ?? [];
     const member = currentUserName(session.user, profile.member.name);
     const repositories = repositoryFields(settings, caches, session.teamId);
     const { repos } = repositories;
@@ -989,7 +1026,7 @@ export const portalApi = {
     const [settings, caches, summary, health] = await Promise.all([
       request<Options>(knowledge + 'repo-settings', signal),
       request<{ items: Cache[] }>(knowledge + 'fasfile', signal),
-      request<WorkbenchSummary>(entry + 'workbench-summary', signal),
+      loadWorkbenchSummary(session, signal),
       specSource.summary(signal),
     ]);
     validateSummary(session, summary);

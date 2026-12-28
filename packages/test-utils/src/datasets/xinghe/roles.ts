@@ -47,14 +47,14 @@ export const XINGHE_BUILT_IN_ROLES: readonly XingheBuiltInRole[] = [
   {
     id: xingheId('rol', '0000000000000006'),
     code: 'env_template_admin',
-    name: '环境模板管理员',
+    name: '环境管理员',
     scope: 'organization',
     summary: '执行环境模板：agent、工具、边界、模型连接',
   },
   {
     id: xingheId('rol', '0000000000000007'),
     code: 'operator',
-    name: '运维',
+    name: '运维人员',
     scope: 'organization',
     summary: '本组织的服务与机器运行状态、可观测、故障处理',
   },
@@ -68,14 +68,14 @@ export const XINGHE_BUILT_IN_ROLES: readonly XingheBuiltInRole[] = [
   {
     id: xingheId('rol', '0000000000000009'),
     code: 'member',
-    name: '成员',
+    name: '普通成员',
     scope: 'team',
     summary: '提交与跟进工单、处理需要人决定的事、登记自己的机器',
   },
   {
     id: xingheId('rol', '000000000000000A'),
     code: 'viewer',
-    name: '观察者',
+    name: '只读成员',
     scope: 'team',
     summary: '只读查看所属范围的工作与洞察',
   },
@@ -103,7 +103,7 @@ export const XINGHE_BUILT_IN_ROLES: readonly XingheBuiltInRole[] = [
   {
     id: xingheId('rol', '000000000000000E'),
     code: 'machine_owner',
-    name: '机器主人',
+    name: '节点所有人',
     scope: 'personal',
     summary: '自己的机器与个人订阅：登记、决定服务哪些团队、停用',
   },

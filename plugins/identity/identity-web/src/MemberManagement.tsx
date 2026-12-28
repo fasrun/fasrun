@@ -7,7 +7,9 @@ import {
   type MemberOffboardingResult,
   type ServiceAccountToken,
 } from '@fasrun/plugin-identity-common';
-import { tenantRoles, type DirectoryCandidate, type InvitationSummary } from '@fasrun/plugin-identity-common';
+import type { DirectoryCandidate, InvitationSummary } from '@fasrun/plugin-identity-common';
+import { RESOURCE_ROLES, roleLabelZh } from './role-labels.js';
+import { RoleOptions } from './RoleOptions.js';
 import { Button, Card } from '@fasrun/ui';
 import { memberStyles } from './member-styles.js';
 interface Person {
@@ -56,18 +58,6 @@ export interface MemberApi {
   refresh: () => void;
 }
 const labels: Record<string, string> = {
-  member: '普通成员',
-  viewer: '只读成员',
-  team_lead: '团队负责人',
-  org_admin: '组织管理员',
-  budget_admin: '预算管理员',
-  security_admin: '安全管理员',
-  env_template_admin: '环境管理员',
-  operator: '运维人员',
-  requirement_reviewer: '需求评审人',
-  design_reviewer: '设计评审人',
-  merge_approver: '合并审批人',
-  machine_owner: '节点所有人',
   pending: '待接受',
   revoked: '已撤销',
   accepted: '已接受',
@@ -218,7 +208,6 @@ export function MemberManagement({
       (!team || v.teams.some((t) => t.id === team)) &&
       (v.name + ' ' + v.email).toLowerCase().includes(query.toLowerCase()),
   );
-  const baseRoles = admin ? tenantRoles : ['member', 'viewer'];
   async function send(path: string, body: object = {}, method?: 'PATCH' | 'DELETE', stay = false) {
     if (busy) return;
     working(true);
@@ -414,10 +403,10 @@ export function MemberManagement({
                 <div className="mi-roles">
                   {v.roles.map((r) => (
                     <span key={r.assignmentId}>
-                      {labels[r.roleCode]} · {r.scopeName}
-                      {admin && (
+                      {roleLabelZh(r.roleCode)} · {r.scopeName}
+                      {admin && !RESOURCE_ROLES.some((code) => code === r.roleCode) && (
                         <button
-                          aria-label={'撤销角色 ' + labels[r.roleCode]}
+                          aria-label={'撤销角色 ' + roleLabelZh(r.roleCode)}
                           onClick={() => show('撤销角色', r.assignmentId)}
                         >
                           ×
@@ -450,7 +439,7 @@ export function MemberManagement({
                 <div className="mi-grow">
                   <strong>{v.email ?? '团队邀请链接'}</strong> <em>{labels[v.source]}</em>
                   <small>
-                    {labels[v.roleCode]} ·{' '}
+                    {roleLabelZh(v.roleCode)} ·{' '}
                     {v.teamIds
                       .map((id) => teams.find((t) => t.id === id)?.name)
                       .filter(Boolean)
@@ -631,15 +620,21 @@ export function MemberManagement({
             {['邀请成员', '授角色', '重新激活'].includes(panel) && (
               <>
                 <label>
-                  初始角色
-                  <select aria-label="初始角色" value={roles} onChange={(e) => setRole(e.target.value)}>
-                    {baseRoles.map((r) => (
-                      <option key={r} value={r}>
-                        {labels[r]}
-                      </option>
-                    ))}
+                  {panel === '授角色' ? '追加角色' : '初始角色'}
+                  <select
+                    aria-label={panel === '授角色' ? '追加角色' : '初始角色'}
+                    value={roles}
+                    onChange={(e) => setRole(e.target.value)}
+                  >
+                    <RoleOptions canAdmin={admin} />
                   </select>
                 </label>
+                {admin && (
+                  <small>
+                    {panel === '授角色' ? '追加职责会保留已有角色。' : '可在成员加入后追加审批职责。'}
+                    节点归属请在「执行节点」中管理。
+                  </small>
+                )}
                 {panel === '授角色' ? (
                   <label>
                     授权范围
