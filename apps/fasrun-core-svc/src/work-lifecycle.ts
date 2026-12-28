@@ -87,7 +87,10 @@ type Deps = {
   gateway: ReturnType<typeof createExecutionKeyClient>;
   risk: RiskGradedMergeService;
   triggerAccounts: (work: WorkRecord) => Promise<string[]>;
-  approvalPolicy: (work: WorkRecord) => Promise<{ approvers: string[]; soloAdmin: string | undefined }>;
+  approvalPolicy: (
+    work: WorkRecord,
+    prGate?: boolean,
+  ) => Promise<{ approvers: string[]; soloAdmin: string | undefined }>;
   planLimits: (work: WorkRecord) => Promise<{ permissions: readonly string[]; remaining: number | undefined }>;
   allowedModels: (work: WorkRecord) => Promise<string[] | undefined>;
   modelAllowed: (work: WorkRecord, provider: string, model: string) => Promise<boolean>;
@@ -527,7 +530,9 @@ export function createWorkLifecycle(deps: Deps) {
         const question = kind === 'waiting_input';
         const choice = kind === 'needs_human' ? 'retry' : 'approve';
         const approval =
-          kind === 'merge_approval' || kind === 'spec_review' ? await deps.approvalPolicy(work) : undefined;
+          kind === 'merge_approval' || kind === 'spec_review'
+            ? await deps.approvalPolicy(work, kind === 'merge_approval' || !!specPr)
+            : undefined;
         const approvers = approval ? approvalAssignees(work.triggerMemberId, approval) : [];
 
         await todos.createTodo({

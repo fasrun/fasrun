@@ -56,7 +56,23 @@ export interface OutboxChannelDeliveryAdapter {
   deliver(entry: NotificationOutboxEntry): Promise<void | 'skipped'>;
 }
 
+export type CanResolveTodo = (orgId: string, todo: TodoItem, actorId: string) => Promise<boolean>;
+
+function assignedTo(todo: TodoItem, actorId: string) {
+  return todo.assigneeMemberIds.includes(actorId) || !!todo.escalatedToMemberIds?.includes(actorId);
+}
+
+export async function canHandleTodo(orgId: string, todo: TodoItem, actorId: string, canResolveTodo?: CanResolveTodo) {
+  return assignedTo(todo, actorId) || !!(await canResolveTodo?.(orgId, todo, actorId));
+}
+
 export interface CreateTodoNotificationServiceOptions {
+  readonly canResolveTodo?: CanResolveTodo;
+  /** Resolve current gate owners in one batch without rewriting the persisted assignment history. */
+  readonly currentApprovers?: (
+    orgId: string,
+    todos: readonly TodoItem[],
+  ) => Promise<ReadonlyMap<string, readonly string[]>>;
   readonly beforeResolve?: (input: ResolveTodoInput, gateId: string) => Promise<void>;
   readonly onTodoResolved?: (
     event: Pick<
@@ -320,11 +336,15 @@ export function createTodoNotificationService(options: CreateTodoNotificationSer
         ...(input.status ? { status: input.status } : {}),
         ...(input.workId ? { workId: input.workId } : {}),
       });
-      if (!input.memberId) return all;
-      return all.filter(
-        (item) =>
-          item.assigneeMemberIds.includes(input.memberId!) || item.escalatedToMemberIds.includes(input.memberId!),
-      );
+      const owners = await options.currentApprovers?.(input.orgId, all);
+      const items = owners?.size
+        ? all.map((item) => {
+            const ids = owners.get(item.id);
+            return ids ? { ...item, assigneeMemberIds: ids } : item;
+          })
+        : all;
+      const { memberId } = input;
+      return memberId ? items.filter((item) => assignedTo(item, memberId)) : items;
     },
 
     getTodo(orgId, todoId) {
@@ -341,13 +361,13 @@ export function createTodoNotificationService(options: CreateTodoNotificationSer
         : (await options.repository.listTodos({ orgId: input.orgId, gateId: input.gateId! })).filter(
             (t) => t.gateId === input.gateId,
           );
-      const todo = candidates.find(
-        (t) =>
-          t &&
-          (!t.assigneeMemberIds.length ||
-            t.assigneeMemberIds.includes(input.actorId) ||
-            t.escalatedToMemberIds.includes(input.actorId)),
-      );
+      let todo: TodoItem | undefined;
+      for (const candidate of candidates) {
+        if (candidate && (await canHandleTodo(input.orgId, candidate, input.actorId, options.canResolveTodo))) {
+          todo = candidate;
+          break;
+        }
+      }
       if (!candidates[0])
         throw new FasrunError(ErrorCodes.NOT_FOUND, 'Todo not found', { problemCode: 'entry.todo_not_found' });
       if (!todo || (input.gateId && todo.gateId !== input.gateId))

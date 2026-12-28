@@ -28,7 +28,11 @@ import {
   type Backend,
 } from '@fasrun/backend-defaults';
 import { newId } from '@fasrun/contracts-core';
-import { createIdentityDirectoryRepository, runStartupBootstrap } from '@fasrun/plugin-identity-backend';
+import {
+  createIdentityDirectoryRepository,
+  createRbacRepository,
+  runStartupBootstrap,
+} from '@fasrun/plugin-identity-backend';
 import { bootstrapOrganizationDefaults, createKnowledgeRepository } from '@fasrun/plugin-knowledge-backend';
 import { createGovernanceRepository } from '@fasrun/plugin-governance-backend';
 import { createEnvironmentRepository, createNodeRegistryService } from '@fasrun/plugin-environment-backend';
@@ -503,6 +507,7 @@ it('TC-ONB-001 bootstraps isolated tenants, pins GitHub specs and admits direct 
     const orgId = plan.organization.id,
       teamId = plan.team.id;
     const memberId = plan.accounts.find((a) => a.role === 'org_admin')!.memberId;
+    const lead = plan.accounts.find((a) => a.role === 'team_lead')!.memberId;
     const platform = plan.accounts.find((a) => a.role === 'platform_admin')!.memberId;
     const security = (
       await createIdentityDirectoryRepository(database).createMember({
@@ -1298,17 +1303,23 @@ it('TC-ONB-001 bootstraps isolated tenants, pins GitHub specs and admits direct 
         },
       });
       // Resolve real workbench and connector admissions through the public APIs.
-      const resolveGate = async (workId: string, kind: string, option: string) => {
+      const resolveGate = async (workId: string, kind: string, option: string, actor = memberId) => {
         const pending = await request<{ items: { id: string; workId: string; kind: string }[] }>(
           'entry/v1/todos?status=pending',
+          undefined,
+          actor,
         );
         const todo = pending.items.find((t) => t.workId === workId && t.kind === kind);
         expect(todo, JSON.stringify(pending.items.map((t) => t.kind))).toBeDefined();
-        await request('entry/v1/todos/' + todo!.id + '/resolve', {
-          ...(option === 'continue' ? { answerText: 'continue' } : { selectedOptionId: option }),
-          decision: option === 'approve' ? 'approve' : 'answer',
-          channel: 'workbench',
-        });
+        await request(
+          'entry/v1/todos/' + todo!.id + '/resolve',
+          {
+            ...(option === 'continue' ? { answerText: 'continue' } : { selectedOptionId: option }),
+            decision: option === 'approve' ? 'approve' : 'answer',
+            channel: 'workbench',
+          },
+          actor,
+        );
       };
       type Detail = {
         steps: { status: string; stepId: string; summary: string }[];
@@ -1332,7 +1343,11 @@ it('TC-ONB-001 bootstraps isolated tenants, pins GitHub specs and admits direct 
       };
       const context = (id: string) => request<Detail>(works + '/' + id + '?context=1');
       // Hold the todo UPDATE after beforeResolve commits the merge, then force a poll in that gap.
-      async function approveWithConcurrentSync(workId: string, kind: 'spec_review' | 'merge_approval') {
+      async function approveWithConcurrentSync(
+        workId: string,
+        kind: 'spec_review' | 'merge_approval',
+        actor = memberId,
+      ) {
         const lock = new pg.Client({ connectionString: db.ownerUrl });
         const orchestration = createOrchestrationRepository(createDatabaseService(pool, 'orchestration'));
         const stepId = kind === 'spec_review' ? 'front_draft_spec' : 'open_code_pr';
@@ -1347,14 +1362,14 @@ it('TC-ONB-001 bootstraps isolated tenants, pins GitHub specs and admits direct 
           expect(pending.rowCount).toBeGreaterThan(0);
           await store.recordIntegrationHealth(orgId, id, 'degraded');
           queueState = 'waiting';
-          approval = resolveGate(workId, kind, 'approve');
+          approval = resolveGate(workId, kind, 'approve', actor);
           await Promise.race([
             approval,
             vi.waitFor(
               async () => {
                 const step = (await orchestration.listStepRunsByWork(orgId, workId)).find((s) => s.stepId === stepId);
                 expect(step?.metadata).toMatchObject({
-                  mergedBy: memberId,
+                  mergedBy: actor,
                   pr: { merged: false, mergeQueued: true, status: 'merge_queued', mergeQueuePosition: 2 },
                 });
               },
@@ -1637,7 +1652,24 @@ it('TC-ONB-001 bootstraps isolated tenants, pins GitHub specs and admits direct 
                 expect.objectContaining({ text: expect.stringContaining('职责分离') as unknown, met: true }),
               ]) as unknown,
             });
-            await expect(resolveGate(id, 'merge_approval', 'approve')).rejects.toThrow();
+            // A fallback lead still needs passing CI and an independent GitHub review.
+            const mine = (actor: string) =>
+              request<{ items: { id: string; assigneeMemberIds: string[] }[]; pendingCount: number }>(
+                'entry/v1/todos?mineOnly=true&status=pending&workId=' + id,
+                undefined,
+                actor,
+              );
+            const first = await mine(lead);
+            expect(first).toMatchObject({ pendingCount: 1, items: [{ assigneeMemberIds: [lead] }] });
+            const gateId = first.items[0]!.id;
+            const approve = (actor: string, status: number) =>
+              request(
+                'entry/v1/todos/' + gateId + '/resolve',
+                { selectedOptionId: 'approve', decision: 'approve', channel: 'workbench' },
+                actor,
+                status,
+              );
+            await approve(lead, 409);
             expect(aiComments).toHaveLength(1);
             expect(
               git('--git-dir=' + publishRepo, 'rev-parse', 'main')
@@ -1700,7 +1732,38 @@ it('TC-ONB-001 bootstraps isolated tenants, pins GitHub specs and admits direct 
             ciReady = true;
             expect(await request(works + '/' + id + '/sync-pr', {})).toMatchObject({ reviewPrs: [{ ready: true }] });
             // Independent GitHub approval alone does not allow self-approval in a multi-person org.
-            await expect(resolveGate(id, 'merge_approval', 'approve')).rejects.toThrow('工作触发人不能自批');
+            await approve(memberId, 403);
+            expect(await mine(memberId)).toMatchObject({ pendingCount: 0, items: [] });
+            const roles = createRbacRepository(database);
+            const assign = (actor: string, roleCode: 'merge_approver' | 'team_lead', scopeRefId: string) =>
+              roles.insertRoleAssignment({
+                orgId,
+                memberId: actor,
+                roleCode,
+                scopeType: 'team',
+                scopeRefId,
+                createdBy: memberId,
+              });
+            const foreign = await assign(security, 'team_lead', secondTeam.id);
+            expect(await mine(security)).toMatchObject({ pendingCount: 0, items: [] });
+            await approve(security, 403);
+            await roles.revokeRoleAssignment(orgId, foreign.id);
+            const orgLead = await roles.insertRoleAssignment({
+              orgId,
+              memberId: security,
+              roleCode: 'team_lead',
+              scopeType: 'organization',
+              scopeRefId: orgId,
+              createdBy: memberId,
+            });
+            expect(await mine(security)).toMatchObject({ pendingCount: 1, items: [{ id: gateId }] });
+            await roles.revokeRoleAssignment(orgId, orgLead.id);
+            // An explicit reviewer supersedes even a lead with a stored assignment.
+            const explicit = await assign(security, 'merge_approver', teamId);
+            expect(await mine(security)).toMatchObject({ items: [{ id: gateId, assigneeMemberIds: [security] }] });
+            expect(await mine(lead)).toMatchObject({ pendingCount: 0, items: [] });
+            await approve(lead, 403);
+            await roles.revokeRoleAssignment(orgId, explicit.id);
             const directory = createIdentityDirectoryRepository(database);
             const others = (await directory.listMembers(orgId)).filter((m) => !m.deactivatedAt && m.id !== memberId);
             for (const other of others) await directory.deactivateMember(orgId, other.id);
@@ -1713,7 +1776,24 @@ it('TC-ONB-001 bootstraps isolated tenants, pins GitHub specs and admits direct 
             await expect(resolveGate(id, 'merge_approval', 'approve')).rejects.toThrow(/合并冲突|提交已变化/);
             expect(await request(works + '/' + id)).toMatchObject({ status: 'waiting_human_gate' });
             git('--git-dir=' + publishRepo, 'update-ref', source, commitSha, baseCommitSha);
-            await approveWithConcurrentSync(id, 'merge_approval');
+            // Only the initiator and a new lead are active. No rewrite of the old todo is needed.
+            await directory.reactivateMember(orgId, security, memberId);
+            solo = false;
+            const promoted = await assign(security, 'team_lead', teamId);
+            const original = await core.todoNotificationService.getTodo(orgId, gateId);
+            expect(original?.assigneeMemberIds).toEqual([lead]);
+            await approve(memberId, 403);
+            expect(await mine(security)).toMatchObject({
+              pendingCount: 1,
+              items: [{ id: gateId, assigneeMemberIds: [security] }],
+            });
+            expect(await request(works + '/' + id + '?context=1', undefined, security)).toMatchObject({
+              approvers: [{ memberId: security }],
+              todos: expect.arrayContaining([expect.objectContaining({ id: gateId, canResolve: true })]) as unknown,
+            });
+            await approveWithConcurrentSync(id, 'merge_approval', security);
+            expect((await core.todoNotificationService.getTodo(orgId, gateId))?.resolvedBy).toBe(security);
+            await roles.revokeRoleAssignment(orgId, promoted.id);
             const target = 'refs/heads/' + deliveryInfo.reviewPrs[0]!.baseBranch;
             expect(
               git('--git-dir=' + publishRepo, 'rev-parse', target)
@@ -1721,8 +1801,8 @@ it('TC-ONB-001 bootstraps isolated tenants, pins GitHub specs and admits direct 
                 .trim(),
             ).toBe(commitSha);
             git('--git-dir=' + publishRepo, 'update-ref', target, baseCommitSha, commitSha);
-            for (const other of others) await directory.reactivateMember(orgId, other.id, memberId);
-            solo = false;
+            for (const other of others)
+              if (other.id !== security) await directory.reactivateMember(orgId, other.id, memberId);
           } else {
             expect(deliveryInfo.deliverySummary.prSkippedReason).toContain('验收');
             await resolveGate(id, 'acceptance', 'approve');
@@ -2086,7 +2166,30 @@ it('TC-ONB-001 bootstraps isolated tenants, pins GitHub specs and admits direct 
           mergedRevision.commitSha,
           baseCommitSha,
         );
-        await expect(resolveGate(self, 'spec_review', 'approve')).rejects.toThrow();
+        const specApprovals = 'entry/v1/todos?mineOnly=true&status=pending&workId=' + self;
+        const specGate = await request<{ items: { id: string }[] }>(specApprovals, undefined, lead);
+        expect(specGate).toMatchObject({ items: [{ kind: 'spec_review', assigneeMemberIds: [lead] }] });
+        const specRoles = createRbacRepository(database);
+        const reviewer = await specRoles.insertRoleAssignment({
+          orgId,
+          memberId: security,
+          roleCode: 'merge_approver',
+          scopeType: 'team',
+          scopeRefId: teamId,
+          createdBy: memberId,
+        });
+        expect(await request(specApprovals, undefined, lead)).toMatchObject({ items: [], pendingCount: 0 });
+        expect(await request(specApprovals, undefined, security)).toMatchObject({
+          items: [{ id: specGate.items[0]!.id, assigneeMemberIds: [security] }],
+          pendingCount: 1,
+        });
+        await specRoles.revokeRoleAssignment(orgId, reviewer.id);
+        await request(
+          'entry/v1/todos/' + specGate.items[0]!.id + '/resolve',
+          { selectedOptionId: 'approve', decision: 'approve' },
+          memberId,
+          403,
+        );
         mergedSpec = true;
         const sendPrEvent = async (event: string, body: object) => {
           const payload = JSON.stringify({ repository: { full_name: repo }, ...body });

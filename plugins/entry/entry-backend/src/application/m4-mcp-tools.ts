@@ -9,8 +9,10 @@ import {
 } from '@fasrun/plugin-entry-common';
 import type { DocsService, TodoNotificationService } from '@fasrun/plugin-entry-node';
 import { z } from 'zod';
+import { canHandleTodo, type CanResolveTodo } from './todo-notification-service.js';
 
 export interface M4McpToolDependencies {
+  readonly canResolveTodo?: CanResolveTodo;
   readonly todoNotificationService?: TodoNotificationService;
   readonly docsService: DocsService;
   readonly listGuidelines?: (
@@ -94,9 +96,7 @@ export function createM4McpTools(deps: M4McpToolDependencies): readonly McpToolD
           !todo ||
           (ctx.teamId && ctx.teamId !== todo.teamId) ||
           (ctx.visibleTeamIds && !ctx.visibleTeamIds.includes(todo.teamId)) ||
-          (todo.assigneeMemberIds.length &&
-            !todo.assigneeMemberIds.includes(ctx.principalId) &&
-            !todo.escalatedToMemberIds.includes(ctx.principalId))
+          !(await canHandleTodo(ctx.orgId, todo, ctx.principalId, deps.canResolveTodo))
         )
           throw new FasrunError(ErrorCodes.FORBIDDEN, 'Todo not assigned in this team', {
             problemCode: 'identity.scope_forbidden',

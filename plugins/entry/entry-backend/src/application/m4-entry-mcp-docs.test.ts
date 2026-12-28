@@ -19,7 +19,7 @@ import { createM3EntryMcpTools } from './m3-mcp-tools.js';
 import { createM4McpTools } from './m4-mcp-tools.js';
 import { mountStatelessMcpRoutes, type McpTimelineEvent } from './mcp-server.js';
 
-function createM4McpTestHarness() {
+function createM4McpTestHarness(canResolveTodo?: Parameters<typeof createM4McpTools>[0]['canResolveTodo']) {
   const registry = createMcpToolRegistry();
   const audit = createInMemoryAuditService();
   const timeline: McpTimelineEvent[] = [];
@@ -147,6 +147,7 @@ function createM4McpTestHarness() {
   }
 
   for (const tool of createM4McpTools({
+    ...(canResolveTodo ? { canResolveTodo } : {}),
     todoNotificationService: todoSvc,
     docsService,
     listGuidelines: () =>
@@ -423,6 +424,38 @@ describe('SF-8 T008 M4 MCP contracts, grouped endpoints, readonly 403, and versi
       ).toBe(true);
       expect(events.some((e) => e.action === 'mcp.admin_endpoint_denied')).toBe(true);
       expect(events.some((e) => e.action === 'entry.mcp_client_denied')).toBe(true);
+    } finally {
+      await server.close();
+    }
+  });
+
+  it('checks current gate access before resolving an MCP todo with an old assignment', async () => {
+    const policy = vi.fn().mockResolvedValueOnce(false).mockResolvedValueOnce(true);
+    const { server, todoSvc } = createM4McpTestHarness(policy);
+    try {
+      const resolve = vi.spyOn(todoSvc, 'resolveTodo');
+      vi.spyOn(todoSvc, 'getTodo').mockResolvedValue({
+        ...(await todoSvc.listTodos({ orgId: 'org_a' }))[0]!,
+        kind: 'merge_approval',
+        assigneeMemberIds: ['mem_previous'],
+      });
+      const answer = () =>
+        server.inject({
+          method: 'POST',
+          url: '/api/entry/v1/mcp/todo',
+          headers: { authorization: 'Bearer tok-member', 'mcp-protocol-version': MCP_PROTOCOL_VERSION_TARGET },
+          payload: {
+            jsonrpc: '2.0',
+            id: 21,
+            method: 'tools/call',
+            params: { name: 'entry.answer_todo', arguments: { todoId: 'tod_1', decision: 'approve' } },
+          },
+        });
+      await answer();
+      expect(resolve).not.toHaveBeenCalled();
+      await answer();
+      expect(policy).toHaveBeenCalledWith('org_a', expect.objectContaining({ id: 'tod_1' }), 'mem_dev');
+      expect(resolve).toHaveBeenCalledTimes(1);
     } finally {
       await server.close();
     }

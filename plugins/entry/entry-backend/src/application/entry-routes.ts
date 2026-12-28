@@ -1,5 +1,6 @@
 // HTTP & SSE routes for separated todos, notifications, preferences, team pending limits, versioned docs, and real-time event stream (SF-7 T004, SF-8 T008, D-4, D-8, R-entry-004, R-entry-007).
 import { z } from 'zod';
+import { canHandleTodo, type CanResolveTodo } from './todo-notification-service.js';
 import { notificationCategories } from '@fasrun/plugin-entry-common';
 import { isFasrunError, toProblemDetails, redactSecrets, redactSecretString } from '@fasrun/contracts-core';
 import {
@@ -20,6 +21,7 @@ export interface RegisterEntryDocsRoutesOptions {
 }
 
 export interface RegisterEntryTodoNotificationRoutesOptions {
+  readonly canResolveTodo?: CanResolveTodo;
   availableChannels?: (
     orgId: string,
     memberId: string,
@@ -236,7 +238,7 @@ export function registerEntryTodoNotificationRoutes(
       const teamId = options.teamScope?.(request);
       if (!todo || (teamId && todo.teamId !== teamId))
         return reply.status(404).send({ status: 404, code: 'entry.todo_not_found' });
-      if (!todo.assigneeMemberIds.includes(actorId) && !todo.escalatedToMemberIds?.includes(actorId))
+      if (!(await canHandleTodo(principal.orgId, todo, actorId, options.canResolveTodo)))
         return reply.status(403).send({ status: 403, code: 'identity.forbidden' });
       const card = todo.decisionCard;
       const note = typeof effectiveAnswerText === 'string' ? effectiveAnswerText.trim() : '';

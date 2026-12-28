@@ -1,7 +1,7 @@
 import { outgoingMail } from './outgoing-mail.js';
 import { nodeWarnings, type HealthWarning } from './node-warnings.js';
 import { canDeliverFeishuBatch } from './feishu-notifications.js';
-import type { McpToolExecutionContext } from '@fasrun/plugin-entry-common';
+import type { McpToolExecutionContext, TodoItem } from '@fasrun/plugin-entry-common';
 import {
   referenceContext,
   saveFeishuExchange,
@@ -1294,6 +1294,8 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
     return createTodoNotificationService({
       repository,
       visibleTeams: entryTeamIds,
+      canResolveTodo,
+      currentApprovers,
       feishuAvailable: async (org, member) => !!options.entryOutboxDelivery || !!(await feishuRecipient(org, member)),
       ...(afterCommit ? { afterCommit } : {}),
       audit,
@@ -1416,6 +1418,7 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
     );
   }
   registerEntryTodoNotificationRoutes(assembled.server, {
+    canResolveTodo,
     async availableChannels(org, member) {
       return { workbench: true, email: await mail.available(), feishu: !!(await feishuRecipient(org, member)) };
     },
@@ -2723,11 +2726,11 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
       return { pausedWorkIds, createdTransferTodoIds };
     },
     reassignPendingTodos: async (hookInput) => {
-      const pending = await todoNotificationService.listTodos({
-        orgId: hookInput.orgId,
-        memberId: hookInput.memberId,
-        status: 'pending',
-      });
+      // Offboarding transfers the original stored assignment, even after the role was revoked.
+      const pending = (await entryRepository.listTodos({ orgId: hookInput.orgId, status: 'pending' })).filter(
+        (todo) =>
+          todo.assigneeMemberIds.includes(hookInput.memberId) || todo.escalatedToMemberIds.includes(hookInput.memberId),
+      );
       const reassignedTodoIds: string[] = [];
       const escalatedTodoIds: string[] = [];
       let unaffectedTodoCount = 0;
@@ -4567,8 +4570,10 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
   });
 
   // --- Context-Aware Assistant (B7) & Feishu Read-Only Q&A (SF-8 T009, D-9, R-entry-008) ---
+  type ApprovalWork = Pick<WorkRecord, 'teamId' | 'projectId' | 'triggerMemberId'>;
   function mergeApproverIds(
-    work: WorkRecord,
+    orgId: string,
+    work: ApprovalWork,
     roles: Awaited<ReturnType<typeof rbacRepo.listAllActiveRoleAssignments>>,
   ) {
     return [
@@ -4578,7 +4583,7 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
             (r) =>
               r.roleCode === 'merge_approver' &&
               r.memberId !== work.triggerMemberId &&
-              ((r.scopeType === 'organization' && r.scopeRefId === work.orgId) ||
+              ((r.scopeType === 'organization' && r.scopeRefId === orgId) ||
                 (r.scopeType === 'team' && r.scopeRefId === work.teamId) ||
                 (r.scopeType === 'project' && r.scopeRefId === work.projectId)),
           )
@@ -4607,18 +4612,57 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
       ),
     ];
     const soloAdmin = active.size === 1 ? admins[0] : undefined;
-    return (work: WorkRecord) => {
-      const explicit = mergeApproverIds(work, roles).filter((id) => active.has(id));
-      const approvers = soloAdmin
-        ? [soloAdmin]
-        : explicit.length
-          ? explicit
-          : admins.filter((id) => id !== work.triggerMemberId);
-      return { approvers, soloAdmin };
+    const leads = roles.filter((r) => r.roleCode === 'team_lead' && active.has(r.memberId));
+    return (work: ApprovalWork, prGate = true) => {
+      const explicit = mergeApproverIds(orgId, work, roles).filter((id) => active.has(id));
+      if (soloAdmin) return { approvers: [soloAdmin], soloAdmin };
+      if (explicit.length) return { approvers: explicit, soloAdmin };
+      // Ordinary spec reviews keep the original reviewer fallback.
+      const fallback = new Set(admins);
+      if (prGate) {
+        for (const lead of leads) {
+          if (
+            (lead.scopeType === 'team' && lead.scopeRefId === work.teamId) ||
+            (lead.scopeType === 'organization' && lead.scopeRefId === orgId)
+          )
+            fallback.add(lead.memberId);
+        }
+      }
+      fallback.delete(work.triggerMemberId);
+      return { approvers: [...fallback], soloAdmin };
     };
   }
-  async function approvalPolicy(work: WorkRecord) {
-    return (await loadApprovalPolicy(work.orgId))(work);
+  async function approvalPolicy(work: WorkRecord, prGate = true) {
+    return (await loadApprovalPolicy(work.orgId))(work, prGate);
+  }
+
+  async function currentApprovers(orgId: string, todos: readonly TodoItem[]) {
+    const pending = todos.filter(
+      (t) => t.orgId === orgId && t.status === 'pending' && (t.kind === 'merge_approval' || t.kind === 'spec_review'),
+    );
+    const owners = new Map<string, readonly string[]>();
+    if (!pending.length) return owners;
+    const specIds = pending.filter((t) => t.kind === 'spec_review').map((t) => t.workId);
+    const steps = specIds.length ? await orchestrationRepository.listStepRunsByWork(orgId, specIds) : [];
+    const stepsByWork = Map.groupBy(steps, (step) => step.workId);
+    const gates = pending.filter((t) => requiresPrApproval(t, stepsByWork.get(t.workId) ?? []));
+    if (!gates.length) return owners;
+    const [policy, works] = await Promise.all([
+      loadApprovalPolicy(orgId),
+      orchestrationRepository.workLabels(
+        orgId,
+        gates.map((t) => t.workId),
+      ),
+    ]);
+    for (const t of gates) {
+      const work = works.get(t.workId);
+      if (work && (work.teamId ?? work.projectId) === t.teamId) owners.set(t.id, policy(work).approvers);
+    }
+    return owners;
+  }
+
+  async function canResolveTodo(orgId: string, todo: TodoItem, actorId: string) {
+    return (await currentApprovers(orgId, [todo])).get(todo.id)?.includes(actorId) ?? false;
   }
   const assistantRepo = createEntryAssistantRepository(entryDb);
   const assistantService = createContextAssistantService({
@@ -5055,18 +5099,15 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
         delete params.teamId;
         const answer = AssistantOverridesSchema.parse(params);
         const todo = await todoNotificationService.getTodo(actionInput.orgId, actionInput.targetObject);
-        if (
-          !todo ||
-          todo.teamId !== actionInput.teamId ||
-          todo.workId !== answer.workId ||
-          !todo.assigneeMemberIds.includes(actionInput.actorId)
-        )
+        if (!todo || todo.teamId !== actionInput.teamId || todo.workId !== answer.workId)
           throw new FasrunError(ErrorCodes.FORBIDDEN, '当前待办不在您的处理范围。');
         const work = await requireVisibleWork(actionInput.orgId, todo.workId, actionInput.actorId, todo.teamId);
         const requiresApproval = requiresPrApproval(
           todo,
           todo.kind === 'spec_review' ? await orchestrationRepository.listStepRunsByWork(work.orgId, work.id) : [],
         );
+        if (!requiresApproval && !todo.assigneeMemberIds.includes(actionInput.actorId))
+          throw new FasrunError(ErrorCodes.FORBIDDEN, '当前待办不在您的处理范围。');
         if (requiresApproval && !(await approvalPolicy(work)).approvers.includes(actionInput.actorId))
           throw new FasrunError(ErrorCodes.FORBIDDEN, '工作触发人不能单独批准合并');
         const card = todo.decisionCard;
@@ -6053,7 +6094,7 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
             scopeType: work.teamId ? 'team' : 'organization',
             scopeId: work.teamId ?? principal.orgId,
           }),
-          todoNotificationService.listTodos({
+          entryRepository.listTodos({
             orgId: principal.orgId,
             workId: work.id,
             ...(work.teamId ? { teamId: work.teamId } : {}),
@@ -6061,6 +6102,10 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
         ]);
         const plan = versions.find((v) => v.id === work.currentCfvId && v.phase === 'execution');
         const firstFront = versions.find((v) => v.phase === 'front' && v.versionNumber === 1);
+        const prTodos = new Set(
+          todos.filter((t) => t.status === 'pending' && requiresPrApproval(t, steps)).map((t) => t.id),
+        );
+        const approvers = prTodos.size ? (await approvalPolicy(work)).approvers : [];
         const intake = todos.find((t) => t.gateId === 'intake:' + work.id && t.kind === 'waiting_input');
         const receivedAt = firstFront?.createdAt ?? intake?.createdAt;
         const lastFront = versions
@@ -6258,6 +6303,9 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
             todoCode: t.todoCode,
             status: t.status,
             workKey: work.workKey,
+            ...(prTodos.has(t.id)
+              ? { assigneeMemberIds: approvers, canResolve: approvers.includes(nodeScope.memberId) }
+              : {}),
           })),
           auditEvents,
           latestExecutionId: latest?.id ?? null,
@@ -6328,13 +6376,11 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
                   : null,
               }
             : null,
-          approvers: [
-            ...new Set(
-              todos
-                .filter((t) => t.kind === 'merge_approval' && t.status === 'pending')
-                .flatMap((t) => t.assigneeMemberIds),
-            ),
-          ].map((memberId) => ({ memberId, name: names.get(memberId) ?? memberId, role: '合并审批人' })),
+          approvers: approvers.map((memberId) => ({
+            memberId,
+            name: names.get(memberId) ?? memberId,
+            role: '合并审批人',
+          })),
           canReturn,
           evidenceRunId: codeRun?.id,
           ...reviewContext(
@@ -6703,6 +6749,7 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
   }
   mcpToolRegistry.registerMcpTool(createM3SearchMcpTool({ searchService: unifiedSearchService }));
   for (const tool of createM4McpTools({
+    canResolveTodo,
     todoNotificationService,
     docsService,
     listGuidelines: async (orgId, ctx) => {
