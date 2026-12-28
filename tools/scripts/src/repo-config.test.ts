@@ -75,6 +75,23 @@ describe('TC-PLATFORM-057 Fasfile extensions', () => {
     expect(validateRepoConfig('Fasfile', 'version: 1\nreview_rules: []\npre_confirm_domains: []\n')).toEqual([]);
   });
 
+  it('reports version, unknown key, and rule errors together', () => {
+    const config = stringify({
+      version: 2,
+      unexpected: true,
+      review_rules: [{ domain: 'database', instructions: 'Review changes' }, {}],
+      pre_confirm_domains: [{}, { domain: 'security', confirmers: ['owner', 'reviewer'] }],
+    });
+    expect(validateRepoConfig('Fasfile', config)).toEqual([
+      'Fasfile: version must be 1, got 2',
+      'Fasfile: unknown top-level key "unexpected"',
+      'Fasfile: review_rules[1].domain must be a non-blank string',
+      'Fasfile: review_rules[1].instructions must be a non-blank string',
+      'Fasfile: pre_confirm_domains[0].domain must be a non-blank string',
+      'Fasfile: pre_confirm_domains[0].confirmers must be a non-empty array of non-blank strings',
+    ]);
+  });
+
   it.each(['review_rules', 'pre_confirm_domains'])('requires %s to be an array of mappings', (key) => {
     expect(validateRepoConfig('Fasfile', stringify({ version: 1, [key]: null }))).toEqual([
       `Fasfile: ${key} must be an array`,
