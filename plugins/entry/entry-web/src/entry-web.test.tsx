@@ -645,6 +645,154 @@ describe('@fasrun/plugin-entry-web B2/B7/B16/B17/B18 components', () => {
 });
 
 describe('SF-10 T001 Workbench home', () => {
+  it('keeps the context and split action in compact list and board, and uses the focused card for shortcuts', () => {
+    const state = buildMainOrgState();
+    const actions = buildMockActions();
+    const todo = state.todos.find((t) => t.kind === 'waiting_input' && t.status === 'pending')!;
+    const work = state.works.find((w) => w.id === todo.workId)!;
+    const options = [
+      { id: 'warn', value: 'warn', label: '忽略并输出告警', description: '保持向后兼容' },
+      { id: 'strict', value: 'strict', label: '严格校验并报错' },
+      { id: 'pr', value: 'pr', label: '自动提 PR 迁移' },
+    ];
+    const decisionCard = { blockingReason: '迁移策略', options, recommendedOptionId: 'warn' };
+    const { container, unmount } = renderElement(
+      <WorkbenchHomePage
+        memberId="compact-test"
+        state={{ ...state, todos: [todo, { ...todo, id: 'second', decisionCard }] }}
+        actions={actions}
+        onNavigate={vi.fn()}
+      />,
+    );
+    const press = (key: string) =>
+      act(() => {
+        window.dispatchEvent(new KeyboardEvent('keydown', { key, cancelable: true }));
+      });
+    try {
+      const row = container.querySelector('[data-testid=home-todo-item-second]')!;
+      const toggle = row.querySelector<HTMLButtonElement>('.hb-toggle')!;
+      act(() => container.querySelector<HTMLButtonElement>('.hb-density:not(.hb-view) button:last-child')!.click());
+      for (const board of [false, true]) {
+        if (board) act(() => container.querySelector<HTMLButtonElement>('.hb-view button:last-child')!.click());
+        expect(row.getAttribute('data-compact')).toBe('true');
+        expect(row.querySelector('.hb-context code')?.textContent).toBe(work.repository);
+        expect(row.querySelector('.hb-context small')?.textContent).toBe(work.teamName);
+        expect(row.querySelector('.hb-recommendation')?.textContent).toContain('另有 2 项');
+        expect(row.querySelector('.hb-split .hb-submit')?.textContent).toBe('采用推荐 A');
+        act(() => toggle.click());
+        expect(toggle.getAttribute('aria-expanded')).toBe('true');
+        expect(row.querySelector('.hb-option-panel')?.textContent).toContain('按 A/B/C 快捷键');
+        expect(row.querySelector('[data-recommended=true]')?.textContent).toContain('保持向后兼容');
+        press('Escape');
+        expect(toggle.getAttribute('aria-expanded')).toBe('false');
+      }
+      act(() => toggle.click());
+      act(() => {
+        window.dispatchEvent(new KeyboardEvent('keydown', { key: 'a', ctrlKey: true }));
+      });
+      expect(actions.resolveTodo).not.toHaveBeenCalled();
+      press('c');
+      expect(actions.resolveTodo).toHaveBeenCalledTimes(1);
+      expect(actions.resolveTodo).toHaveBeenCalledWith({
+        todoId: 'second',
+        selectedOptionId: 'pr',
+        adoptedRecommendation: false,
+      });
+    } finally {
+      unmount();
+      for (const mode of ['board', 'compact'])
+        localStorage.removeItem('fasrun.home.inbox:' + JSON.stringify([state.orgId, 'compact-test']) + ':' + mode);
+    }
+  });
+  it('opens a required note without submitting and preserves its option id on submit', () => {
+    const state = buildMainOrgState();
+    const actions = buildMockActions();
+    const todo = state.todos.find((t) => t.kind === 'waiting_input' && t.status === 'pending')!;
+    const decisionCard = {
+      blockingReason: '请选择',
+      options: [
+        { id: 'keep', value: 'keep', label: '保留', recommended: true },
+        { id: 'adjust', value: 'adjust', label: '调整', requireNote: true },
+      ],
+    };
+    const { container, unmount } = renderElement(
+      <WorkbenchHomePage
+        state={{ ...state, todos: [{ ...todo, decisionCard }] }}
+        actions={actions}
+        onNavigate={vi.fn()}
+      />,
+    );
+    try {
+      act(() => container.querySelector<HTMLButtonElement>('.hb-toggle')!.click());
+      act(() => {
+        document.body.dispatchEvent(new Event('pointerdown', { bubbles: true }));
+      });
+      expect(container.querySelector('.hb-option-panel')).toBeNull();
+      act(() => container.querySelector<HTMLButtonElement>('.hb-toggle')!.click());
+      act(() => container.querySelector<HTMLButtonElement>('.hb-options button:last-child')!.click());
+      const submit = container.querySelector<HTMLButtonElement>('[data-testid=drawer-submit]')!;
+      expect(submit.disabled).toBe(true);
+      act(() => {
+        const input = container.querySelector('textarea')!;
+        input.dispatchEvent(new KeyboardEvent('keydown', { key: 'a', bubbles: true }));
+        Reflect.set(HTMLTextAreaElement.prototype, 'value', '补充兼容说明', input);
+        input.dispatchEvent(new Event('input', { bubbles: true }));
+      });
+      expect(actions.resolveTodo).not.toHaveBeenCalled();
+      act(() => submit.click());
+      expect(actions.resolveTodo).toHaveBeenCalledWith({
+        todoId: todo.id,
+        selectedOptionId: 'adjust',
+        freeTextAnswer: '补充兼容说明',
+        adoptedRecommendation: false,
+      });
+    } finally {
+      unmount();
+    }
+  });
+
+  it('confirms the actual dangerous alternative selected from the split menu', () => {
+    const state = buildMainOrgState();
+    const actions = buildMockActions();
+    const todo = state.todos.find((t) => t.status === 'pending')!;
+    const decisionCard = {
+      blockingReason: '代码 PR #220',
+      recommendedOptionId: 'approve',
+      options: [
+        { id: 'approve', value: 'approve', label: '批准' },
+        { id: 'cancel', value: 'cancel', label: '取消工作', danger: true },
+      ],
+    };
+    const { container, unmount } = renderElement(
+      <WorkbenchHomePage
+        state={{ ...state, todos: [{ ...todo, kind: 'merge_approval', decisionCard }] }}
+        actions={actions}
+        onNavigate={vi.fn()}
+      />,
+    );
+    try {
+      act(() => container.querySelector<HTMLButtonElement>('.hb-toggle')!.click());
+      expect(container.querySelector('.hb-option-panel')?.textContent).toContain('确认合并 PR #220');
+      act(() => container.querySelector<HTMLButtonElement>('.hb-options button:last-child')!.click());
+      const dialog = container.querySelector('[role=dialog]')!;
+      expect(dialog.textContent).toContain('取消工作');
+      expect(actions.resolveTodo).not.toHaveBeenCalled();
+      act(() => {
+        const input = dialog.querySelector('input')!;
+        Reflect.set(HTMLInputElement.prototype, 'value', '确认', input);
+        input.dispatchEvent(new Event('input', { bubbles: true }));
+      });
+      act(() => dialog.querySelector<HTMLButtonElement>('footer button:last-child')!.click());
+      expect(actions.resolveTodo).toHaveBeenCalledWith({
+        todoId: todo.id,
+        selectedOptionId: 'cancel',
+        adoptedRecommendation: false,
+        confirmedRisk: true,
+      });
+    } finally {
+      unmount();
+    }
+  });
   it('submits an explicit alternative and keeps empty filters separate from the total', () => {
     const state = buildMainOrgState();
     const actions = buildMockActions();
@@ -657,12 +805,11 @@ describe('SF-10 T001 Workbench home', () => {
       const idx = todo.decisionCard.options.findIndex(
         (o) => o.id !== todo.decisionCard.recommendedOptionId && !o.recommended,
       );
-      act(() => {
-        row.querySelectorAll<HTMLButtonElement>('.hb-options button')[idx]!.click();
-      });
-      act(() => {
-        row.querySelector<HTMLButtonElement>('[data-testid^="home-adopt-"]')!.click();
-      });
+      expect(row.querySelector('details')).toBeNull();
+      act(() => row.querySelector<HTMLButtonElement>('.hb-recommendation')!.click());
+      expect(row.querySelector('.hb-option-panel')?.textContent).toContain('按 A/B 快捷键');
+      act(() => row.querySelectorAll<HTMLButtonElement>('.hb-options button')[idx]!.click());
+      expect(row.querySelector('.hb-option-panel')).toBeNull();
       expect(actions.resolveTodo).toHaveBeenCalledWith({
         todoId: todo.id,
         selectedOptionId: todo.decisionCard.options[idx]!.id,

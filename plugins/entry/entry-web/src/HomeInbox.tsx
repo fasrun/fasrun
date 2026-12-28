@@ -1,7 +1,7 @@
 import { useFasrunLocale } from '@fasrun/ui';
 import { messages } from './messages.js';
-import { useState } from 'react';
-import type { TodoItem, TodoKind } from '@fasrun/plugin-entry-common';
+import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
+import type { TodoDecisionOption, TodoItem, TodoKind } from '@fasrun/plugin-entry-common';
 import {
   Button,
   ConfirmDialog,
@@ -13,6 +13,7 @@ import {
   ArrowRight,
   Play,
   CheckCircle2,
+  ChevronDown,
 } from '@fasrun/ui';
 import type { WorkbenchHomePageProps } from './WorkbenchHomePage.js';
 
@@ -66,24 +67,74 @@ function resolution(todo: TodoItem) {
   return typeof answer === 'string' ? answer : '';
 }
 type Work = WorkbenchHomePageProps['state']['works'][number];
+function letter(index: number) {
+  return index < 26 ? String.fromCharCode(65 + index) : String(index + 1);
+}
+
+function optionDescription(todo: TodoItem, option: TodoDecisionOption, msg: (text: string) => string) {
+  if (option.description) return option.description;
+  if (option.value === 'cancel')
+    return msg('终止当前工作流并关闭{kind}').replace('{kind}', msg(kinds[todo.kind].label));
+  if (option.value === 'approve' && ['merge_approval', 'spec_review'].includes(todo.kind)) {
+    const pr = /PR\s*#\d+/i.exec(todo.decisionCard.blockingReason)?.[0];
+    if (pr) return msg('确认合并 {pr}，继续执行后续工作流').replace('{pr}', pr);
+  }
+  return option.defaultNote;
+}
+
+function useOptionPanel(visible: boolean) {
+  const trigger = useRef<HTMLButtonElement>(null);
+  const panel = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    const anchor = trigger.current;
+    const popup = panel.current;
+    if (!visible || !anchor || !popup) return;
+    popup.showPopover?.();
+    const position = () => {
+      const rect = anchor.getBoundingClientRect();
+      if (rect.bottom < 0 || rect.top > window.innerHeight) {
+        popup.hidePopover?.();
+        return;
+      }
+      const below = window.innerHeight - rect.bottom - 14;
+      const above = rect.top - 14;
+      const flip = below < popup.scrollHeight && above > below;
+      popup.style.maxHeight = Math.max(0, flip ? above : below) + 'px';
+      popup.style.top = (flip ? rect.top - popup.offsetHeight - 6 : rect.bottom + 6) + 'px';
+      popup.style.left = Math.max(8, Math.min(rect.right, window.innerWidth - 8) - popup.offsetWidth) + 'px';
+    };
+    position();
+    popup.querySelector('button')?.focus({ preventScroll: true });
+    window.addEventListener('scroll', position, true);
+    window.addEventListener('resize', position);
+    return () => {
+      window.removeEventListener('scroll', position, true);
+      window.removeEventListener('resize', position);
+    };
+  }, [visible]);
+  return { trigger, panel };
+}
+
 function Decision({
   todo,
   work,
   compact,
-  board,
   actions,
   busy,
   error,
   onOpenWork,
   onNavigate,
   submitted,
+  focused,
+  onFocusRow,
 }: Pick<WorkbenchHomePageProps, 'actions' | 'busy' | 'onOpenWork' | 'onNavigate'> & {
   todo: TodoItem;
   work: Work | undefined;
   compact: boolean;
-  board: boolean;
   error: string | undefined;
   submitted: () => void;
+  focused: boolean;
+  onFocusRow: (id: string | undefined) => void;
 }) {
   const locale = useFasrunLocale();
   const msg = messages(locale);
@@ -93,58 +144,105 @@ function Decision({
   const [choice, setChoice] = useState(recommended?.id);
   const [detail, setDetail] = useState(false);
   const [answer, setAnswer] = useState('');
-  const [confirm, setConfirm] = useState(false);
+  const [confirm, setConfirm] = useState<{ option: TodoDecisionOption | undefined; note: string }>();
+  const [expanded, setExpanded] = useState(false);
+  const menuId = useId();
   const selected = card.options.find((o) => o.id === choice);
-  const free = card.allowFreeTextAnswer && detail ? answer.trim() : '';
+  const note = card.allowFreeTextAnswer || selected?.requireNote ? answer.trim() : '';
+  const free = !!note && !selected?.requireNote;
   const done = todo.status !== 'pending';
-  const risk =
-    ['release_approval', 'merge_approval', 'work_transfer'].includes(todo.kind) ||
-    /删除|清空|销毁|强制|永久|撤销授权/.test(free || selected?.label || '');
-  const submit = () => {
-    if (done || busy || !actions.resolveTodo || (!selected && !free)) return;
-    setConfirm(false);
+  const canChoose = !done && !!actions.resolveTodo && card.options.length > 0;
+  const hasMenu = canChoose && (card.options.length > 1 || !recommended);
+  const menuOpen = expanded && hasMenu;
+  const { trigger, panel } = useOptionPanel(menuOpen);
+  const keys = card.options.slice(0, 26).map((_, i) => letter(i));
+  const open = () => {
+    setExpanded(false);
+    setDetail(true);
+  };
+  const submit = (option: TodoDecisionOption | undefined, text: string) => {
+    if (done || busy || !actions.resolveTodo || (!option && !text)) return;
+    setConfirm(undefined);
     submitted();
     actions.resolveTodo({
       todoId: todo.id,
-      ...(free ? { freeTextAnswer: free } : { selectedOptionId: selected!.id }),
-      adoptedRecommendation: !free && selected === recommended,
+      ...(option ? { selectedOptionId: option.id } : {}),
+      ...(text ? { freeTextAnswer: text } : {}),
+      ...(option?.danger ? { confirmedRisk: true } : {}),
+      adoptedRecommendation: !!option && option === recommended,
     });
   };
-  const adopting = !detail && !busy && !!recommended && selected === recommended;
-  const decide = !done && actions.resolveTodo && (selected || free) && (
-    <Button
-      size={detail ? 'md' : 'xs'}
-      variant={detail || selected === recommended ? 'primary' : 'secondary'}
-      disabled={busy}
-      className="hb-submit"
-      style={
-        detail
-          ? undefined
-          : {
-              height: 26,
-              minHeight: 26,
-              borderRadius: 6,
-              gap: 6,
-              padding: '0 10px',
-              fontSize: 11.5,
-              ...(adopting ? { backgroundColor: 'var(--fasrun-brand-500)' } : {}),
-            }
+  const decide = (option: TodoDecisionOption | undefined, text = '') => {
+    if (busy || done || !actions.resolveTodo) return;
+    setExpanded(false);
+    if (option?.requireNote && !text) {
+      setChoice(option.id);
+      setAnswer(option.defaultNote ?? '');
+      open();
+      return;
+    }
+    if (
+      option?.danger ||
+      ['release_approval', 'merge_approval', 'work_transfer'].includes(todo.kind) ||
+      /删除|清空|销毁|强制|永久|撤销授权/.test((option?.label ?? '') + text)
+    ) {
+      setConfirm({ option, note: text });
+    } else submit(option, text);
+  };
+  const toggle = () => {
+    onFocusRow(todo.id);
+    setExpanded(!menuOpen);
+  };
+  useEffect(() => {
+    if (!menuOpen) return;
+    const dismiss = (event: Event) => {
+      if (
+        event.target instanceof Element &&
+        (panel.current?.contains(event.target) ||
+          event.target.closest('[aria-controls]')?.getAttribute('aria-controls') === menuId)
+      )
+        return;
+      setExpanded(false);
+    };
+    document.addEventListener('pointerdown', dismiss);
+    document.addEventListener('focusin', dismiss);
+    return () => {
+      document.removeEventListener('pointerdown', dismiss);
+      document.removeEventListener('focusin', dismiss);
+    };
+  }, [menuId, menuOpen, panel]);
+  useEffect(() => {
+    if ((!focused && !menuOpen) || !canChoose || detail || confirm) return;
+    const handle = (e: KeyboardEvent) => {
+      if (
+        e.defaultPrevented ||
+        e.isComposing ||
+        e.repeat ||
+        e.shiftKey ||
+        e.ctrlKey ||
+        e.altKey ||
+        e.metaKey ||
+        document.querySelector('[role=dialog], [role=alertdialog], dialog[open], .hb-editor') ||
+        (e.target instanceof Element && e.target.closest('input,textarea,select,[contenteditable],[role=textbox]'))
+      )
+        return;
+      if (e.key === 'Escape' && menuOpen) {
+        e.preventDefault();
+        setExpanded(false);
+        trigger.current?.focus();
+        return;
       }
-      data-testid={detail ? 'drawer-submit' : 'home-adopt-' + todo.id}
-      onClick={() => (risk ? setConfirm(true) : submit())}
-    >
-      {busy
-        ? msg('提交中…')
-        : free
-          ? msg('提交回复')
-          : selected === recommended
-            ? msg('采用推荐')
-            : msg('提交方案 ') + String.fromCharCode(65 + card.options.indexOf(selected!))}
-      {adopting && (
-        <span className="hb-option-letter"> {String.fromCharCode(65 + card.options.indexOf(recommended))}</span>
-      )}
-    </Button>
-  );
+      if (busy || (!menuOpen && document.querySelector('.hb-option-panel'))) return;
+      const option = card.options[keys.indexOf(e.key.toUpperCase())];
+      if (option) {
+        e.preventDefault();
+        decide(option);
+      }
+    };
+    window.addEventListener('keydown', handle, true);
+    return () => window.removeEventListener('keydown', handle, true);
+  });
+  const recommendedKey = recommended ? letter(card.options.indexOf(recommended)) : '';
   const options = (
     <div className="hb-options">
       {card.options.map((o, i) => (
@@ -155,10 +253,10 @@ function Decision({
           aria-pressed={!free && choice === o.id}
           onClick={() => {
             setChoice(o.id);
-            setAnswer('');
+            setAnswer(o.requireNote ? (o.defaultNote ?? '') : '');
           }}
         >
-          <b>{String.fromCharCode(65 + i)}</b>
+          <b>{letter(i)}</b>
           {o.label}
           {o === recommended && <span className="hb-end">{msg('● 推荐')}</span>}
         </button>
@@ -168,44 +266,46 @@ function Decision({
   const key = /^[A-Z]+-\d+\b/.exec(todo.title)?.[0];
   const title = todo.title.slice(key?.length ?? 0).trim() || todo.title;
   const stamp = todo.createdAt && new Date(todo.createdAt);
-  const open = () => setDetail(true);
   return (
     <>
       <article
         className="hb-decision"
         data-compact={compact}
+        data-focused={focused || menuOpen}
+        onMouseEnter={() => {
+          if (!document.querySelector('.hb-option-panel')) onFocusRow(todo.id);
+        }}
+        onMouseLeave={(event) => {
+          if (!event.currentTarget.contains(document.activeElement)) onFocusRow(undefined);
+        }}
+        onFocus={() => onFocusRow(todo.id)}
+        onBlur={(event) => {
+          if (!(event.relatedTarget instanceof Node) || !event.currentTarget.contains(event.relatedTarget))
+            onFocusRow(undefined);
+        }}
         data-testid={'home-todo-item-' + todo.id}
         onClick={(event) => {
-          if (event.target instanceof Element && !event.target.closest('button,details')) open();
+          if (event.target instanceof Element && !event.target.closest('button,.hb-option-panel')) open();
         }}
       >
         <div className="hb-decision-heading">
           <div className="hb-row hb-meta">
             {key ? <b>{key}</b> : work?.key.startsWith('#') && <b>{work.key}</b>}
-            {board && work?.repository && !done ? (
-              <code>{work.repository}</code>
-            ) : (
-              <span className="hb-tag">{done ? msg('已处理') : msg(kinds[todo.kind].label)}</span>
-            )}
+            <span className="hb-tag">{done ? msg('已处理') : msg(kinds[todo.kind].label)}</span>
             {todo.escalationLevel > 0 && (
               <small>
                 L{todo.escalationLevel} {msg('已升级')}
               </small>
             )}
-            {stamp && (
-              <time className="hb-end" dateTime={todo.createdAt}>
-                {stamp.toLocaleString('zh-CN', {
-                  month: 'numeric',
-                  day: 'numeric',
-                  hour: '2-digit',
-                  minute: '2-digit',
-                })}
-              </time>
-            )}
           </div>
           <button type="button" className="hb-card-title" onClick={open}>
             {msg(title)}
           </button>
+          {stamp && (
+            <time dateTime={todo.createdAt}>
+              {stamp.toLocaleString(locale, { month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit' })}
+            </time>
+          )}
         </div>
         {done ? (
           <div role="status">
@@ -214,35 +314,121 @@ function Decision({
         ) : (
           <div className="hb-reason">{card.blockingReason}</div>
         )}
-        {!compact && (!board || todo.deadlineAt) && (
-          <div className="hb-row hb-context">
-            {!board && work?.repository && <code>{work.repository}</code>}
-            {!board && work?.teamName && <small>{work.teamName}</small>}
-            {todo.deadlineAt && !done && (
-              <small>
-                {msg('截止')} {new Date(todo.deadlineAt).toLocaleString(locale)}
-              </small>
-            )}
-          </div>
-        )}
-        {!compact && !done && card.options.length > 1 && (
-          <details>
-            <summary>
-              {msg('可选做法 ·')} {card.options.length}
-            </summary>
-            {options}
-          </details>
-        )}
+        <div className="hb-row hb-context">
+          {work?.repository && <code>{work.repository}</code>}
+          {work?.teamName && <small>{work.teamName}</small>}
+          {todo.deadlineAt && !done && (
+            <small>
+              {msg('截止')} {new Date(todo.deadlineAt).toLocaleString(locale)}
+            </small>
+          )}
+          {hasMenu && recommended && (
+            <button
+              type="button"
+              className="hb-recommendation"
+              onClick={toggle}
+              aria-controls={menuOpen ? menuId : undefined}
+              aria-expanded={menuOpen}
+              disabled={busy}
+            >
+              <strong>
+                {msg('推荐 {key}：').replace('{key}', recommendedKey)}
+                {recommended.label}
+              </strong>
+              <span>· {msg('另有 {count} 项').replace('{count}', String(card.options.length - 1))}</span>
+            </button>
+          )}
+          {canChoose && (
+            <span className="hb-key-hint">
+              {msg('当前聚焦 · 可直接按 {keys} 键执行').replace('{keys}', keys.join(' / '))}
+            </span>
+          )}
+        </div>
         <div className="hb-row hb-actions">
-          {!detail && decide}
+          {canChoose && (
+            <div className="hb-split">
+              {recommended && (
+                <button
+                  type="button"
+                  disabled={busy}
+                  className="hb-submit"
+                  data-testid={'home-adopt-' + todo.id}
+                  onClick={() => decide(recommended)}
+                >
+                  {busy ? msg('提交中…') : msg('采用推荐')}
+                  <span className="hb-option-letter"> {recommendedKey}</span>
+                </button>
+              )}
+              {hasMenu && (
+                <button
+                  type="button"
+                  ref={trigger}
+                  className="hb-toggle"
+                  disabled={busy}
+                  aria-label={msg('可选做法 ·') + ' ' + card.options.length}
+                  aria-expanded={menuOpen}
+                  aria-controls={menuOpen ? menuId : undefined}
+                  onClick={toggle}
+                >
+                  {!recommended && msg('可选做法')}
+                  <ChevronDown size={13} />
+                </button>
+              )}
+            </div>
+          )}
           <button type="button" className="hb-end hb-link" onClick={open}>
-            {board
-              ? msg('详情 →')
-              : card.allowFreeTextAnswer && !done && actions.resolveTodo
-                ? msg('回复与详情')
-                : msg('查看详情')}
+            {card.allowFreeTextAnswer && !done && actions.resolveTodo ? msg('回复与详情') : msg('查看详情')}
           </button>
         </div>
+        {menuOpen && (
+          <div
+            ref={panel}
+            popover="manual"
+            onToggle={(event) => {
+              if (event.newState === 'closed') setExpanded(false);
+            }}
+            id={menuId}
+            className="hb-option-panel"
+            role="group"
+            aria-label={msg('可选做法')}
+          >
+            <div className="hb-row hb-panel-heading">
+              <strong>
+                {msg('可选做法 ·')} {card.options.length}
+              </strong>
+              <span className="hb-end">{msg('按 {keys} 快捷键').replace('{keys}', keys.join('/'))}</span>
+            </div>
+            <div className="hb-options">
+              {card.options.map((option, i) => {
+                const description =
+                  optionDescription(todo, option, msg) || (option === recommended && card.recommendationReason);
+                return (
+                  <button
+                    type="button"
+                    key={option.id}
+                    disabled={busy}
+                    data-recommended={option === recommended}
+                    onClick={() => decide(option)}
+                  >
+                    <kbd>{letter(i)}</kbd>
+                    <span className="hb-option-copy">
+                      <span className="hb-row">
+                        <strong>{option.label}</strong>
+                        {option === recommended && <span className="hb-end">{msg('● 推荐')}</span>}
+                      </span>
+                      {description && <small>{description}</small>}
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
+            <button type="button" className="hb-panel-footer" onClick={open}>
+              {card.allowFreeTextAnswer || card.options.some((o) => o.requireNote)
+                ? msg('在工作快览中补充意见…')
+                : msg('查看详情')}
+            </button>
+          </div>
+        )}
       </article>
       {detail && (
         <SlideOverDrawer title={msg('待办详情')} testId="home-decision-drawer" onClose={() => setDetail(false)}>
@@ -292,7 +478,7 @@ function Decision({
                   {resolution(todo)}
                 </p>
               )}
-              {!done && card.allowFreeTextAnswer && actions.resolveTodo && (
+              {!done && (card.allowFreeTextAnswer || selected?.requireNote) && actions.resolveTodo && (
                 <label className="field-group">
                   <span className="field-label">{msg('补充回复')}</span>
                   <textarea
@@ -301,14 +487,30 @@ function Decision({
                     value={answer}
                     disabled={busy}
                     onChange={(event) => setAnswer(event.target.value)}
-                    placeholder={msg('填写后将单独提交文字回复')}
+                    required={selected?.requireNote}
+                    placeholder={selected?.requireNote ? msg('请填写说明（必填）') : msg('填写后将单独提交文字回复')}
                   />
                 </label>
               )}
               {error && <p role="alert">{error}</p>}
             </div>
             <div className="hb-row fr-form-footer">
-              {decide}
+              {!done && actions.resolveTodo && (selected || free) && (
+                <Button
+                  variant="primary"
+                  data-testid="drawer-submit"
+                  disabled={busy || (!!selected?.requireNote && !note)}
+                  onClick={() => decide(free ? undefined : selected, note)}
+                >
+                  {busy
+                    ? msg('提交中…')
+                    : free
+                      ? msg('提交回复')
+                      : selected === recommended
+                        ? msg('采用推荐')
+                        : msg('提交方案 ') + letter(card.options.indexOf(selected!))}
+                </Button>
+              )}
               {work && onOpenWork && <Button onClick={() => onOpenWork(work.id)}>{msg('查看工作')}</Button>}
               <Button variant="ghost" onClick={() => onNavigate('/todos')}>
                 {msg('查看全部待办')}
@@ -321,10 +523,10 @@ function Decision({
         <ConfirmDialog
           title={msg('确认提交方案')}
           word={msg('确认')}
-          onClose={() => setConfirm(false)}
-          onConfirm={submit}
+          onClose={() => setConfirm(undefined)}
+          onConfirm={() => submit(confirm.option, confirm.note)}
         >
-          {todo.title} · {free || selected?.label}
+          {todo.title} · {[confirm.option?.label, confirm.note].filter(Boolean).join(' · ')}
         </ConfirmDialog>
       )}
     </>
@@ -364,6 +566,7 @@ export function HomeInbox({
 }: WorkbenchHomePageProps & { editing: boolean }) {
   const locale = useFasrunLocale();
   const msg = messages(locale);
+  const [focusedId, setFocusedId] = useState<string>();
   const [filter, setFilter] = useState<(typeof filters)[number]>('全部');
   const key = 'fasrun.home.inbox:' + JSON.stringify([state.orgId, memberId]);
   const [board, setBoard] = useDisplayOption(key + ':board');
@@ -466,7 +669,8 @@ export function HomeInbox({
                   todo={t}
                   actions={actions}
                   work={works.get(t.workId)}
-                  board={board}
+                  focused={!editing && t.status === 'pending' && focusedId === t.id}
+                  onFocusRow={setFocusedId}
                   compact={compact || editing}
                   onNavigate={onNavigate}
                   onOpenWork={onOpenWork}

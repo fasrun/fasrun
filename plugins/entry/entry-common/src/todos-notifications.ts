@@ -48,6 +48,7 @@ export interface TodoDecisionOption {
   readonly requireNote?: boolean;
   readonly danger?: boolean;
   readonly defaultNote?: string;
+  readonly description?: string;
 }
 
 export interface TodoDecisionCard {

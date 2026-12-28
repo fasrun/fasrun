@@ -2419,6 +2419,7 @@
   --columns: 27fr 17fr 18fr 10fr 17fr 11fr;
 }
 .fr-shell .repo-scroll > .repo-table {
+  --header-surface: var(--fasrun-bg-canvas);
   --columns: minmax(314px, 2.7fr) 1fr 1.6fr 1fr 1.2fr 1fr minmax(140px, 1fr);
 }
 .fr-shell
@@ -2429,6 +2430,11 @@
   min-height: 0;
   scrollbar-gutter: stable;
   overflow: hidden;
+}
+/* Paint the reserved scrollbar gutter without changing the header's column widths. */
+.fr-shell :is(.table-scroll, .repo-scroll) > table:is(.data-table, .node-table, .spec-table, .repo-table) > thead {
+  background: linear-gradient(var(--border-subtle), var(--border-subtle)) bottom / 100% 1px no-repeat
+    var(--header-surface, var(--bg-subtle));
 }
 .fr-shell :is(.table-scroll, .repo-scroll) > table:is(.data-table, .node-table, .spec-table, .repo-table) > tbody {
   overflow-y: auto;

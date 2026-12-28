@@ -846,9 +846,9 @@ export function TenantPage(props: Props) {
         openWork={openWork}
         onDirtyChange={props.onDirtyChange}
         busy={busy}
-        resolve={(todoId, optionId, value, answer) =>
+        resolve={(todoId, optionId, value, answer, confirmedRisk) =>
           run(async () => {
-            await portalApi.resolve(todoId, optionId, value, answer);
+            await portalApi.resolve(todoId, optionId, value, answer, confirmedRisk);
             return msg('待办已处理');
           })
         }

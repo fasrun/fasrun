@@ -27,7 +27,13 @@ interface TenantHomeProps {
   navigate: (path: string) => void;
   openWork: (id: string, tab?: 'executions') => void;
   onDirtyChange: (dirty: boolean) => void;
-  resolve: (todoId: string, optionId: string | undefined, value: string, answer?: string) => void;
+  resolve: (
+    todoId: string,
+    optionId: string | undefined,
+    value: string,
+    answer?: string,
+    confirmedRisk?: boolean,
+  ) => void;
   busy: boolean;
 }
 export function TenantHome({
@@ -194,15 +200,15 @@ export function TenantHome({
       actions={
         canAnswer
           ? {
-              resolveTodo: ({ todoId, selectedOptionId, freeTextAnswer }) => {
+              resolveTodo: ({ todoId, selectedOptionId, freeTextAnswer, confirmedRisk }) => {
                 const item = data.todos.find((t) => t.id === todoId);
                 if (item?.status !== 'pending') return;
-                if (freeTextAnswer?.trim() && item.decisionCard.allowFreeTextAnswer) {
+                if (!selectedOptionId && freeTextAnswer?.trim() && item.decisionCard.allowFreeTextAnswer) {
                   resolve(todoId, undefined, 'answer', freeTextAnswer.trim());
                   return;
                 }
                 const option = item?.decisionCard.options.find((o) => o.id === selectedOptionId);
-                if (option) resolve(todoId, option.id, option.value);
+                if (option) resolve(todoId, option.id, option.value, freeTextAnswer, confirmedRisk);
               },
             }
           : {}
