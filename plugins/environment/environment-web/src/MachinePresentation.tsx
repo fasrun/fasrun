@@ -111,14 +111,33 @@ function counts(node: Node) {
     ? Object.fromEntries(node.executorDetails.map((e) => [e.executor, e.models?.length ?? 0]))
     : (node.executorModelCounts ?? {});
 }
+export function executorHealthLabel(entry: NonNullable<Node['executorDetails']>[number], now: number) {
+  if (entry.availability === 'auth_required') return '登录失效';
+  if (entry.availability === 'network_blocked') return '网络受限';
+  if (entry.availability === 'cooldown') {
+    const until = Date.parse(entry.cooldownUntil ?? '');
+    if (!Number.isFinite(until)) return '额度耗尽';
+    if (until > now)
+      return (
+        '额度耗尽 · ' +
+        new Date(until).toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }) +
+        ' 恢复'
+      );
+  }
+  return entry.personalSubscriptionLoggedIn ? '已登录 · 可执行' : '仅团队 API 模式';
+}
 export function Executors({ node, now }: { node: Node; now: number }) {
   return (
     <div className="pool-tags">
-      {Object.entries(counts(node)).map(([key, value]) => (
-        <span key={key} className="pill pill-neutral">
-          {executorNames[key as keyof typeof executorNames] ?? key} {value}
-        </span>
-      ))}
+      {Object.entries(counts(node)).map(([key, value]) => {
+        const entry = node.executorDetails?.find((e) => e.executor === key);
+        return (
+          <span key={key} className="pill pill-neutral">
+            {executorNames[key as keyof typeof executorNames] ?? key} {value}
+            {entry?.availability && ' · ' + executorHealthLabel(entry, now)}
+          </span>
+        );
+      })}
       <Cooldown node={node} now={now} />
     </div>
   );

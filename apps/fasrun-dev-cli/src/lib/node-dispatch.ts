@@ -23,6 +23,7 @@ import {
   redactNodeText,
   type NodeExecutionRuntimeContext,
   type NodeGrpcClient,
+  type NodeProcessScope,
 } from '@fasrun/plugin-environment-backend';
 import { createCodexAdapter } from '@fasrun/plugin-environment-backend-module-codex';
 import { createClaudeCodeAdapter } from '@fasrun/plugin-environment-backend-module-claude-code';
@@ -31,6 +32,7 @@ import {
   ExecutorKeySchema,
   CallModeSchema,
   type NodeStreamFrame,
+  type ExecutorKey,
   type ExecutionUsageSummary,
 } from '@fasrun/plugin-environment-common';
 import { specTaskRows, specDraftDirectory, sfChangeDir } from '@fasrun/plugin-spec-common';
@@ -43,6 +45,9 @@ type Execute = (
   ask: (id: string, prompt: string) => Promise<string>,
 ) => Promise<{ exitCode: number; summary?: string; tokens?: ExecutionUsageSummary }>;
 export interface DispatchOptions {
+  processScope?: NodeProcessScope;
+  onPersonalResult?: (key: ExecutorKey, failure?: ExecutorFailureContext) => void;
+  stallTimeoutMs?: number;
   pnpmStoreDir?: string;
   prewarmDependencies?: boolean;
   repositories?: Record<string, string>;
@@ -587,6 +592,16 @@ export function createDispatchHandler(orgId: string, send: NodeGrpcClient['sendF
         prompt,
         fasfileConstraintsSummary,
         timeoutSeconds: Math.max(1, Math.ceil((Number(p['timeoutMs']) || 3600000) / 1000)),
+        ...(options.stallTimeoutMs ? { stallTimeoutMs: options.stallTimeoutMs } : {}),
+        onActivity(activity) {
+          emit('telemetry', {
+            activity: {
+              ...activity,
+              lastActivity: clean(activity.lastActivity),
+              inFlightTools: activity.inFlightTools.map(clean),
+            },
+          });
+        },
         onQuestion: ({ questionId, prompt }) =>
           emit('question', { questionId: clean(questionId).slice(0, 100), prompt: clean(prompt) }),
         async reviewCommit(artifact) {
@@ -787,6 +802,7 @@ export function createDispatchHandler(orgId: string, send: NodeGrpcClient['sendF
                 const previous: ExecutionUsageSummary | undefined = tokens;
                 const result = await executeSandboxedAdapter({
                   adapter,
+                  ...(options.processScope ? { processScope: options.processScope } : {}),
                   requireIsolation: true,
                   pnpmStoreDir,
                   ctx: {
@@ -809,6 +825,7 @@ export function createDispatchHandler(orgId: string, send: NodeGrpcClient['sendF
                       : [],
                   },
                   deniedReadPaths: [join(root, 'certs')],
+                  onActivity: ctx.activity,
                   onChildProcess: ctx.registerChildProcess,
                   onUsage: (snapshot) => {
                     // Each answer starts another invocation within the same attempt.
@@ -847,6 +864,8 @@ export function createDispatchHandler(orgId: string, send: NodeGrpcClient['sendF
                   },
                 });
                 if (!reviewing || standalone) sandboxMode = result.sandboxMode;
+                if (callMode === 'personal_subscription' && !result.cancelled)
+                  options.onPersonalResult?.(executorKey, result.failureContext);
                 failureContext = result.failureContext;
                 summary = clean(failureContext?.summary);
                 exitCode = result.exitCode;
@@ -885,7 +904,7 @@ export function createDispatchHandler(orgId: string, send: NodeGrpcClient['sendF
       const result = await handle.result;
       emit('telemetry', { activeElapsedMs: result.activeElapsedMs, tokens, actualModel });
       const failureSummary =
-        (result.failureKind === 'hook_failed' && clean(result.failureDetail)) ||
+        ((result.failureKind === 'hook_failed' || result.failureKind === 'timeout') && clean(result.failureDetail)) ||
         summary ||
         result.failureKind ||
         '已提交变更';

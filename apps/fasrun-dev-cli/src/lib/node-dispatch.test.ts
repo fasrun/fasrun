@@ -67,7 +67,10 @@ it('detects version labels and checks only local login state with silent CLI pro
     expect(onTransient).toHaveBeenCalledOnce();
     expect(retry.find((e) => e.executor === 'agy')?.personalSubscriptionLoggedIn).toBe(true);
     writeFileSync(script, original);
+    const cached = await executors({}, { previous: retry });
+    expect(cached.find((e) => e.executor === 'agy')?.models).toEqual([{ id: 'gemini-4', label: 'Gemini' }]);
     rmSync(join(root, 'valid-login'));
+    expect((await executors({}, { previous: cached })).find((e) => e.executor === 'agy')?.models).toEqual([]);
     expect(
       (await executors({}, { previous, onTransient })).find((e) => e.executor === 'agy')?.personalSubscriptionLoggedIn,
     ).toBe(false);
@@ -150,7 +153,7 @@ it('runs an isolated attempt, redacts streamed logs, carries trace context and c
     expect(dir).toContain('/worktrees/wrk_1/attempt-1/');
     await handler.receive({ ...input, kind: 'input_answer', payload: { answer: 'approved' } });
     await done;
-    expect(out.map((x) => x.kind)).toEqual(['status', 'log', 'question', 'telemetry', 'status']);
+    expect(out.map((x) => x.kind)).toEqual(['status', 'telemetry', 'log', 'question', 'telemetry', 'status']);
     expect(out.at(-1)?.payload).toMatchObject({ status: 'completed', summary: 'approved' });
     expect(out.at(-1)?.payload).toMatchObject({
       commitSubject: 'approved',
@@ -182,7 +185,11 @@ it('runs an isolated attempt, redacts streamed logs, carries trace context and c
     git(root, 'clone', '--quiet', repoDir, upstream);
     git(upstream, 'commit', '--allow-empty', '-qm', 'new upstream change');
     git(repoDir, 'remote', 'add', 'origin', upstream);
-    const fetched = handler.receive({ ...input, runId: 'run_fetch', payload: { ...input.payload, attemptNumber: 3 } });
+    const fetched = handler.receive({
+      ...input,
+      runId: 'run_fetch',
+      payload: { ...input.payload, attemptNumber: 3 },
+    });
     await vi.waitFor(() => expect(out.at(-1)?.kind).toBe('question'), { timeout: 3000 });
     await handler.receive({ ...input, kind: 'input_answer', runId: 'run_fetch', payload: { answer: 'done' } });
     await fetched;
@@ -193,7 +200,7 @@ it('runs an isolated attempt, redacts streamed logs, carries trace context and c
   } finally {
     rmSync(root, { recursive: true, force: true });
   }
-});
+}, 20000);
 
 it.runIf(process.platform === 'darwin')(
   'executes a non-interactive CLI in the seatbelt sandbox and preserves only the attempt branch',
@@ -360,7 +367,8 @@ it.runIf(process.platform === 'darwin')(
       expect(readFileSync(join(home, '.codex', 'auth.json'), 'utf8')).toBe('fixture');
       const tokens = { promptTokens: 90000, completionTokens: 4000, totalTokens: 94000 };
       expect(
-        frames.find((frame) => frame.runId === 'run_personal' && frame.kind === 'telemetry')?.payload,
+        frames.find((frame) => frame.runId === 'run_personal' && frame.kind === 'telemetry' && frame.payload.tokens)
+          ?.payload,
       ).toMatchObject({ tokens });
       expect(frames.at(-1)?.payload).toMatchObject({ status: 'completed', exitCode: 0, tokens });
     } finally {
@@ -380,7 +388,9 @@ it('discovers bounded model catalogs without forwarding instructions or diagnost
       '#!/bin/sh\ncase "$*" in\nmodels) printf "Fetching available models...\\n  gemini-4-neon-high   Gemini Neon (High)\\ngemini-4-neon-high\\tduplicate\\nbad id\\tinvalid\\n";;\n"debug models") cat "$0.json";;\n*) exit 1;;\nesac\n',
       { mode: 0o700 },
     );
-    expect(await discoverModels('agy', cmd)).toEqual([{ id: 'gemini-4-neon-high', label: 'Gemini Neon (High)' }]);
+    expect(await discoverModels('agy', cmd)).toEqual([
+      { id: 'gemini-4-neon-high', label: 'Gemini Neon (High)', defaultEffort: 'high', supportedEfforts: ['high'] },
+    ]);
     writeFileSync(
       json,
       JSON.stringify({

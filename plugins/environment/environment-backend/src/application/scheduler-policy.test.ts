@@ -463,3 +463,37 @@ describe('Scheduler policy: personal subscription isolation, quota fallback, and
     ]);
   });
 });
+
+it.each(['auth_required', 'cooldown'] as const)('skips %s only for the affected owner and executor', (availability) => {
+  const node = makeNode();
+  const blocked = makeNode({
+    executors: node.executors.map((e) =>
+      e.executor === 'claude-code' ? { ...e, availability, cooldownUntil: FUTURE } : e,
+    ),
+  });
+  const dispatch = (
+    nodes: ExecutionNodeRecord[],
+    request = makeRequest({ requestedCallMode: 'personal_subscription' }),
+  ) => selectNodeForExecution({ nodes, request, now: NOW, concurrency: { orgActiveRuns: 0, activeRunsByTeam: {} } });
+  expect(dispatch([blocked])).toMatchObject({
+    dispatched: false,
+    queueReason: availability === 'cooldown' ? 'quota_exhausted' : 'no_online_node',
+  });
+  expect(dispatch([blocked, makeNode({ id: 'other', ownerMemberId: 'bob' })])).toMatchObject({ dispatched: false });
+  expect(dispatch([blocked, makeNode({ id: 'mine' })])).toMatchObject({
+    dispatched: true,
+    node: { id: 'mine' },
+    callMode: 'personal_subscription',
+  });
+  expect(
+    dispatch([blocked], makeRequest({ executorKey: 'codex', requestedCallMode: 'personal_subscription' })),
+  ).toMatchObject({ dispatched: true });
+  expect(dispatch([blocked], makeRequest({ requestedCallMode: 'team_api' }))).toMatchObject({
+    dispatched: true,
+    callMode: 'team_api',
+  });
+  if (availability === 'cooldown')
+    expect(
+      dispatch([{ ...blocked, executors: blocked.executors.map((e) => ({ ...e, cooldownUntil: PAST })) }]),
+    ).toMatchObject({ dispatched: true });
+});

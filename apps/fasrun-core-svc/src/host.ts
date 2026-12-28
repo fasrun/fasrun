@@ -55,6 +55,7 @@ import { join } from 'node:path';
 import {
   evaluateNodeVersionPolicy,
   hasFreshHeartbeat,
+  personalExecutorReady,
   MemberNodeSettingsSchema,
   isManagedNodeLabel,
   RemoveMemberNodeSchema,
@@ -1946,6 +1947,18 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
             executor: e.executor,
             version: e.version,
             models: e.models ?? [],
+            ...(owned && e.availability
+              ? {
+                  availability: e.availability,
+                  cooldownUntil: e.cooldownUntil,
+                  lastFailureReason: {
+                    cooldown: '额度耗尽',
+                    auth_required: '登录失效',
+                    network_blocked: '网络受限',
+                    ready: undefined,
+                  }[e.availability],
+                }
+              : {}),
             personalSubscriptionLoggedIn: owned && e.personalSubscriptionLoggedIn,
           })),
           runtimeLabels: Object.fromEntries(
@@ -2382,6 +2395,8 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
             });
           }
         }
+        if (event.frame.kind === 'heartbeat' && event.frame.payload['executors'] !== undefined)
+          await lifecycle.wake(event.orgId);
         await lifecycle.receive(event);
         await nodeGrpcCfg.onFrameReceived?.(event);
       },
@@ -3201,7 +3216,7 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
           teamApi: n.enabledCallModes.includes('team_api'),
           executors: n.executors.map((e) => ({
             executorKey: e.executor,
-            personalSubscriptionLoggedIn: owned && e.personalSubscriptionLoggedIn,
+            personalSubscriptionLoggedIn: owned && personalExecutorReady(e),
             ...(e.models?.length
               ? {
                   catalogReported: true,
@@ -3214,7 +3229,7 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
             template?.callModePreference !== 'api_only' &&
             online &&
             n.enabledCallModes.includes('personal_subscription') &&
-            n.executors.some((e) => e.personalSubscriptionLoggedIn) &&
+            n.executors.some((e) => personalExecutorReady(e)) &&
             (!n.personalQuotaCooldownUntil || Date.parse(n.personalQuotaCooldownUntil) <= Date.now()),
           active: n.activeRuns,
           capacity: n.maxConcurrency,
@@ -6394,6 +6409,7 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
           const meta = steps.find((s) => s.id === stepRunId)?.metadata;
           const activeAttempt = meta?.['runId'] === id;
           return {
+            activity: meta?.['activity:' + id],
             sandboxMode: meta?.['sandbox:' + id] ?? (activeAttempt ? meta?.['sandboxMode'] : undefined),
             delivery: attemptDelivery(meta, id),
           };

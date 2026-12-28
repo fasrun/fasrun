@@ -1,4 +1,17 @@
 import type { InspectorContext } from './WorkInspector.js';
+export function activityLabel(run?: InspectorContext['runs'][number]) {
+  const a = run?.activity;
+  if (!a || (run.status !== 'running' && a.state !== 'stalled' && a.state !== 'timed_out')) return '';
+  const label = {
+    running: '执行中',
+    running_tool: '工具执行中',
+    running_subagent: '子 Agent 执行中',
+    quiet_warning: '已静默 ' + Math.floor(a.quietSeconds / 60) + ' 分钟',
+    stalled: '执行无响应',
+    timed_out: '执行超时',
+  }[a.state];
+  return label + ' · ' + a.lastActivity;
+}
 export function runModel(r: InspectorContext['runs'][number]) {
   const usable = (id?: string | null) => (id && id !== 'unknown' ? id : undefined);
   const requested = usable(r.resolvedModel) ?? usable(r.requestedModel);

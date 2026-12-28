@@ -1,5 +1,5 @@
 import { execFile, spawn } from 'node:child_process';
-import { assertNoLocalCredentialFields } from '@fasrun/plugin-environment-backend';
+import { assertNoLocalCredentialFields, redactNodeText } from '@fasrun/plugin-environment-backend';
 import { accessSync, constants, existsSync } from 'node:fs';
 import { homedir, userInfo } from 'node:os';
 import { delimiter, dirname, isAbsolute, join } from 'node:path';
@@ -104,13 +104,46 @@ export async function loggedIn(key: ExecutorKey, command: string) {
 const isEffort = (value: unknown): value is ReasoningEffort =>
   value === 'low' || value === 'medium' || value === 'high' || value === 'xhigh';
 
+function claudeInit(path: string) {
+  const args = [
+    '-p',
+    '--input-format',
+    'stream-json',
+    '--output-format',
+    'stream-json',
+    '--verbose',
+    '--no-session-persistence',
+    '--tools',
+    '',
+    '--strict-mcp-config',
+    '--setting-sources',
+    '',
+    '--disable-slash-commands',
+  ];
+  return new Promise<string>((resolve) => {
+    const child = execFile(
+      path,
+      args,
+      { env: env(), timeout: 8000, killSignal: 'SIGKILL', maxBuffer: 1024 * 1024 },
+      (err, stdout) => resolve(err ? '' : stdout),
+    );
+    child.stdin?.on('error', () => resolve(''));
+    child.stdin?.end(
+      JSON.stringify({ type: 'control_request', request_id: '1', request: { subtype: 'initialize' } }) + '\n',
+    );
+  });
+}
+
+function object(value: unknown): Record<string, unknown> {
+  return value && typeof value === 'object' ? (value as Record<string, unknown>) : {};
+}
+
 export async function discoverModels(executor: ExecutorKey, commandPath: string): Promise<ExecutorModel[]> {
-  if (executor === 'claude-code')
-    return [
-      { id: 'sonnet', label: 'Claude Sonnet' },
-      { id: 'opus', label: 'Claude Opus' },
-      { id: 'haiku', label: 'Claude Haiku' },
-    ];
+  const aliases = [
+    { id: 'sonnet', label: 'Claude Sonnet' },
+    { id: 'opus', label: 'Claude Opus' },
+    { id: 'haiku', label: 'Claude Haiku' },
+  ];
   const catalog = new Map<string, ExecutorModel>();
   function add(item: unknown) {
     const parsed = ExecutorModelSchema.safeParse(item);
@@ -120,9 +153,54 @@ export async function discoverModels(executor: ExecutorKey, commandPath: string)
     } catch {
       return;
     }
+    for (const field of [parsed.data.id, parsed.data.label]) {
+      if (
+        field &&
+        (field !== redactNodeText(field, 160) ||
+          /[\r\n]|bearer\s|(?:sk-|ghp_|github_pat_|ya29\.)[\w-]{6,}|(?:token|password|api[_-]?key)\s*[:=]/i.test(field))
+      )
+        return;
+    }
     catalog.set(parsed.data.id, parsed.data);
   }
   try {
+    if (executor === 'claude-code') {
+      for (const line of (await claudeInit(commandPath)).split(/\r?\n/)) {
+        let frame;
+        try {
+          frame = object(JSON.parse(line));
+        } catch {
+          continue;
+        }
+        const response = object(frame['response']);
+        if (
+          frame['type'] !== 'control_response' ||
+          response['subtype'] === 'error' ||
+          (response['request_id'] != null && response['request_id'] !== '1')
+        )
+          continue;
+        const rows = response['models'] ?? object(response['response'])['models'];
+        if (!Array.isArray(rows)) continue;
+        for (const item of rows) {
+          const row = object(item);
+          const id = row['value'] ?? row['id'];
+          const levels = row['supportedEffortLevels'];
+          const efforts = Array.isArray(levels) ? [...new Set(levels.filter(isEffort))] : [];
+          const defaultEffort = row['defaultEffort'] ?? row['defaultEffortLevel'];
+          add({
+            id,
+            label: row['displayName'] ?? row['label'] ?? id,
+            ...(efforts.length ? { supportedEfforts: efforts } : {}),
+            ...(isEffort(defaultEffort) && (!efforts.length || efforts.includes(defaultEffort))
+              ? { defaultEffort }
+              : {}),
+          });
+          if (catalog.size === 100) break;
+        }
+        if (catalog.size) return [...catalog.values()];
+      }
+      return aliases;
+    }
     const codex = executor === 'codex';
     const { stdout } = await exec(commandPath, codex ? ['debug', 'models'] : ['models'], {
       env: env(),
@@ -133,7 +211,15 @@ export async function discoverModels(executor: ExecutorKey, commandPath: string)
     if (!codex) {
       for (const line of stdout.split(/\r?\n/)) {
         const match = /^\s*([A-Za-z0-9][A-Za-z0-9._:/-]{0,127})(?:\t|\s{2,})(.+?)\s*$/.exec(line);
-        if (match) add({ id: match[1], label: match[2] });
+        if (match) {
+          // A variant is itself a selectable ID. Do not invent a base model or offer incompatible efforts.
+          const level = /-(low|medium|high|xhigh)$/i.exec(match[1]!)?.[1]?.toLowerCase();
+          add({
+            id: match[1],
+            label: match[2],
+            ...(isEffort(level) ? { defaultEffort: level, supportedEfforts: [level] } : {}),
+          });
+        }
         if (catalog.size === 100) break;
       }
     } else {
@@ -166,8 +252,7 @@ export async function discoverModels(executor: ExecutorKey, commandPath: string)
     }
     return [...catalog.values()];
   } catch {
-    // Unsupported commands, timeouts and malformed output do not affect node admission.
-    return [];
+    return executor === 'claude-code' ? aliases : [];
   }
 }
 export async function executors(
@@ -198,9 +283,20 @@ export async function executors(
       }
       const login = overrides[executor] ?? (await probeLogin(executor, command));
       if (login === undefined) options?.onTransient?.();
-      const probe = discoverModels(executor, path);
+      // A transient empty result may reuse only this daemon's current verified
+      // catalog. A changed stamp discards both the cache and its login flag.
+      const cached =
+        previous?.version === installed && previous.personalSubscriptionLoggedIn && login !== false
+          ? (previous.models ?? [])
+          : [];
+      const probe = discoverModels(executor, path).then((models) => {
+        if (models.length || !cached.length) return models;
+        options?.onTransient?.();
+        return cached;
+      });
       probes.set(executor, probe);
-      const models = await (budget ? Promise.race([budget, probe]) : probe);
+      const reported = await (budget ? Promise.race([budget, probe]) : probe);
+      const models = reported.length ? reported : cached;
       return {
         executor,
         version: installed,
@@ -214,7 +310,7 @@ export async function executors(
     void Promise.all(
       entries.map(async (entry) => ({ ...entry, models: (await probes.get(entry.executor)) ?? entry.models })),
     ).then((full) => {
-      if (full.some((e, i) => e.models.length !== entries[i]?.models.length)) options.onDiscovery?.(full);
+      if (full.some((e, i) => e.models !== entries[i]?.models)) options.onDiscovery?.(full);
     });
   }
   return entries;

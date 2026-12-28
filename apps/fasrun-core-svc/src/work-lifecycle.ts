@@ -72,7 +72,13 @@ import {
   type NodeGrpcServer,
   type InfraRetryEvent,
 } from '@fasrun/plugin-environment-backend';
-import type { ExecutionRunRecord } from '@fasrun/plugin-environment-common';
+import {
+  personalExecutorReady,
+  matchesRequiredLabels,
+  hasFreshHeartbeat,
+  ExecutorActivitySchema,
+  type ExecutionRunRecord,
+} from '@fasrun/plugin-environment-common';
 import { createKnowledgeRepository, withOrganizationLock } from '@fasrun/plugin-knowledge-backend';
 import { createOrchestrationRepository } from '@fasrun/plugin-orchestration-backend';
 import {
@@ -776,7 +782,7 @@ export function createWorkLifecycle(deps: Deps) {
         requestedRepair?: RepairTarget,
         override?: StepExecutor,
       ) {
-        const index = typeof attempt === 'number' ? attempt : count(s.metadata['chainIndex']) + 1;
+        let index = typeof attempt === 'number' ? attempt : count(s.metadata['chainIndex']) + 1;
         const previousFailure = index > 0 ? redactNodeText(s.metadata['lastFailure']) : '';
         const lastFailure =
           typeof attempt === 'number' ? previousFailure : redactNodeText(attempt.retryAfter).trim() || previousFailure;
@@ -842,7 +848,45 @@ export function createWorkLifecycle(deps: Deps) {
                 : configured.filter((c) => c.executor !== requested)),
             ]
           : configured;
-        const chainEntry = executorChain.flatMap((c) => Array.from({ length: c.maxAttempts }, () => c))[index];
+        const slots = executorChain.flatMap((c) => Array.from({ length: c.maxAttempts }, () => c));
+        // Skip only explicitly blocked accounts. Keep the original chain indices and
+        // let the scheduler recheck ownership, capacity and labels under its lock.
+        if (
+          template &&
+          !queued &&
+          work!.callMode === 'personal_subscription' &&
+          slots[index] &&
+          slots.some((c) => c.executor !== slots[index]?.executor)
+        ) {
+          const pinned = launch && launch.placement !== 'auto' ? launch.placement.nodeId : undefined;
+          const installed = (await env.listNodes(orgId))
+            .filter(
+              (n) =>
+                n.ownerMemberId === member &&
+                (!pinned || n.id === pinned) &&
+                n.enabledCallModes.includes('personal_subscription') &&
+                n.status === 'online' &&
+                !n.certRevokedAt &&
+                n.labels['fasrun.paused'] !== 'true' &&
+                hasFreshHeartbeat(n.lastSeenAt) &&
+                deps.transport()?.isNodeConnected(n.id) &&
+                matchesRequiredLabels(n.labels, template.requiredLabels),
+            )
+            .flatMap((n) => n.executors);
+          const currentEntries = installed.filter((e) => e.executor === slots[index]?.executor);
+          if (
+            currentEntries.length &&
+            currentEntries.every(
+              (e) => (e.availability === 'auth_required' || e.availability === 'cooldown') && !personalExecutorReady(e),
+            )
+          ) {
+            const next = slots.findIndex(
+              (c, i) => i > index && installed.some((e) => e.executor === c.executor && personalExecutorReady(e)),
+            );
+            if (next >= 0) index = next;
+          }
+        }
+        const chainEntry = slots[index];
         const executor = chainEntry?.executor;
         if (!template || !executor || !repo || !setting || (setting.teamId && setting.teamId !== work!.teamId)) {
           if (queued) await release(queued, 'cancelled');
@@ -2484,6 +2528,17 @@ export function createWorkLifecycle(deps: Deps) {
         const usageSummary = reportedUsage(payload, run.usageSummary);
         const actualModel = reportedModel(payload['actualModel']) ?? run.actualModel;
         if (frame.kind === 'telemetry') {
+          const activity = ExecutorActivitySchema.safeParse(payload['activity']);
+          if (activity.success && current.status === 'running') {
+            const data = activity.data;
+            await setStep(current, 'running', {
+              ['activity:' + run.id]: {
+                ...data,
+                lastActivity: redactNodeText(data.lastActivity, 160),
+                inFlightTools: data.inFlightTools.map((t) => redactNodeText(t, 160)),
+              },
+            });
+          }
           if (actualModel || (usageSummary && usageSummary !== run.usageSummary))
             await env.recordRunProgress(orgId, run.id, nodeId, {
               ...(actualModel ? { actualModel } : {}),
@@ -3101,7 +3156,9 @@ export function createWorkLifecycle(deps: Deps) {
         (!['status', 'question', 'log'].includes(frame.frame.kind) &&
           !(
             frame.frame.kind === 'telemetry' &&
-            (frame.frame.payload['tokens'] != null || frame.frame.payload['actualModel'] != null)
+            (frame.frame.payload['activity'] != null ||
+              frame.frame.payload['tokens'] != null ||
+              frame.frame.payload['actualModel'] != null)
           ))
       )
         return;

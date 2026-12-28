@@ -365,13 +365,13 @@ export class ActiveExecutionTimer {
 
   private armTimer(): void {
     this.clearTimer();
-    const remaining = this.timeoutMs - this.activeElapsedMs;
+    const remaining = this.timeoutMs - this.getActiveElapsedMs();
     if (remaining <= 0) {
       this.triggerTimeout();
       return;
     }
     this.timer = setTimeout(() => {
-      this.checkNow();
+      if (!this.checkNow() && !this.paused && !this.stopped) this.armTimer();
     }, remaining);
     this.timer.unref();
   }

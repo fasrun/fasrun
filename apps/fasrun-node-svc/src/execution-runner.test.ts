@@ -357,3 +357,30 @@ it.each([
   }
   expect(gitSync(repoDir, ['config', 'user.name'])).toBe('Fasrun Test');
 });
+
+it('stops a stalled attempt with the last tool in its failure and telemetry', async () => {
+  const { repoDir, runRootDir } = createTempGitRepo();
+  const states: string[] = [];
+  const result = await createNodeExecutionRunner().start({
+    runId: newId('run'),
+    workId: newId('wrk'),
+    orgId: newId('org'),
+    attemptNumber: 1,
+    executorKey: 'codex',
+    repoDir,
+    runRootDir,
+    prompt: 'stall',
+    stallTimeoutMs: 120,
+    tickMs: 20,
+    onActivity: (a) => states.push(a.state),
+    async execute(ctx) {
+      ctx.activity({ text: '运行 git status', kind: 'tool', toolId: '1', phase: 'start' });
+      await new Promise<void>((resolve) => ctx.signal.addEventListener('abort', () => resolve(), { once: true }));
+      return { exitCode: 1 };
+    },
+  }).result;
+  expect(result).toMatchObject({ status: 'failed', failureKind: 'timeout' });
+  expect(result.failureDetail).toContain('最后操作：运行 git status');
+  expect(states).toContain('running_tool');
+  expect(states.at(-1)).toBe('stalled');
+});

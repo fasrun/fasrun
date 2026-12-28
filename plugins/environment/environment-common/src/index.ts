@@ -15,6 +15,7 @@ export {
   ExecutorChainEntrySchema,
   ExecutorKeySchema,
   InstalledExecutorSchema,
+  ExecutorActivitySchema,
   NodeExecutorDeclarationSchema,
   ExecutorModelSchema,
   type ExecutorModel,

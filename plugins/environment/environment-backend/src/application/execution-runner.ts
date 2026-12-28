@@ -3,6 +3,7 @@ import { execFile as execFileCb, spawn, type ChildProcess } from 'node:child_pro
 import { mkdtempSync, readFileSync, statSync, existsSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { promisify } from 'node:util';
+import { StallWatchdog, type ActivitySnapshot, type ExecutorActivity } from './stall-watchdog.js';
 import { ActiveExecutionTimer, formatAttemptBranchName, type ExecutionFailureKind } from './execution-chain.js';
 import { runE2eVerificationStep, type E2eTestAccountClient, type RunE2eVerificationResult } from './e2e-evidence.js';
 import type { AuditService, FileStorageService } from '@fasrun/backend-plugin-api';
@@ -58,6 +59,7 @@ export interface NodeExecutionRuntimeContext {
   readonly signal: AbortSignal;
   readonly enterWaitingInput: (questionId: string, prompt: string) => void;
   readonly exitWaitingInput: () => void;
+  readonly activity: (event: ExecutorActivity) => void;
   readonly registerChildProcess: (child: ChildProcess) => void;
 }
 
@@ -98,6 +100,9 @@ export interface NodeExecutionJob {
   readonly prompt: string;
   readonly fasfileConstraintsSummary?: string;
   readonly requireCommits?: boolean;
+  readonly stallTimeoutMs?: number;
+  readonly tickMs?: number;
+  readonly onActivity?: (activity: ActivitySnapshot) => void;
   readonly timeoutSeconds?: number;
   readonly killGraceMs?: number;
   readonly preHooks?: readonly ExecutionHookConfig[];
@@ -456,13 +461,24 @@ export function createNodeExecutionRunner(): NodeExecutionRunner {
         await Promise.all([...childProcesses].map((child) => terminateProcessTree(child, killGraceMs)));
       };
 
+      let timeoutDetail = '';
+      const watchdog = new StallWatchdog({
+        clock,
+        tickMs: Math.max(1, job.tickMs ?? 30000),
+        timeoutMs: Math.max(1, job.stallTimeoutMs ?? 900000),
+        ...(job.onActivity ? { publish: job.onActivity } : {}),
+        onStall(summary) {
+          timedOut = true;
+          timeoutDetail = summary;
+          abortController.abort(new Error(summary));
+          void killAllChildren();
+        },
+      });
       const timer = new ActiveExecutionTimer({
         timeoutMs,
-        clock,
+        clock: watchdog.now,
         onTimeout: () => {
-          timedOut = true;
-          abortController.abort(new Error(`Execution exceeded active timeout of ${timeoutMs}ms`));
-          void killAllChildren();
+          watchdog.stallCheck(true);
         },
       });
 
@@ -596,6 +612,7 @@ export function createNodeExecutionRunner(): NodeExecutionRunner {
             finalStatus = 'taken_over';
           } else {
             await setStatus('running');
+            watchdog.start();
             timer.start();
 
             const runtimeCtx: NodeExecutionRuntimeContext = {
@@ -609,14 +626,17 @@ export function createNodeExecutionRunner(): NodeExecutionRunner {
               baseCommitSha,
               signal: abortController.signal,
               enterWaitingInput: (questionId, prompt) => {
+                watchdog.pause();
                 timer.pauseForInput();
                 void setStatus('waiting_input', prompt);
                 job.onQuestion?.({ questionId, prompt });
               },
               exitWaitingInput: () => {
+                watchdog.resume();
                 timer.resumeFromInput();
                 void setStatus('running');
               },
+              activity: watchdog.activity,
               registerChildProcess: (child) => {
                 childProcesses.add(child);
                 child.once('exit', () => {
@@ -635,7 +655,10 @@ export function createNodeExecutionRunner(): NodeExecutionRunner {
               };
             }
 
-            if (!job.reviewCommit) timer.stop();
+            if (!job.reviewCommit) {
+              timer.stop();
+              watchdog.stop();
+            }
             headCommitSha = await git(worktreeDir, ['rev-parse', 'HEAD']);
             newCommitCount = Number(await git(worktreeDir, ['rev-list', '--count', `${baseCommitSha}..HEAD`]));
             executorSummary = outcome.summary ?? {};
@@ -653,7 +676,7 @@ export function createNodeExecutionRunner(): NodeExecutionRunner {
             } else if (timedOut) {
               finalStatus = 'failed';
               failureKind = 'timeout';
-              failureDetail = `Execution exceeded active timeout of ${timeoutMs}ms`;
+              failureDetail = timeoutDetail;
             } else if (baselineError) {
               finalStatus = 'failed';
               failureKind = 'hook_failed';
@@ -772,15 +795,28 @@ export function createNodeExecutionRunner(): NodeExecutionRunner {
           if (finalStatus === 'completed' && newCommitCount > 0 && headCommitSha) {
             artifact = await collectArtifact(worktreeDir, tmpDir, baseCommitSha, headCommitSha);
             if (job.reviewCommit) {
-              await job.reviewCommit({
-                ...artifact,
-                commitSha: headCommitSha,
-                baseCommitSha,
-                newCommitCount,
-                checksPassed: hookResults.every((h) => h.exitCode === 0),
-              });
+              watchdog.activity({ text: '校验交付并执行评审' });
+              try {
+                await job.reviewCommit({
+                  ...artifact,
+                  commitSha: headCommitSha,
+                  baseCommitSha,
+                  newCommitCount,
+                  checksPassed: hookResults.every((h) => h.exitCode === 0),
+                });
+              } catch (error) {
+                if (!timedOut) throw error;
+              }
               timer.stop();
-              if (abortController.signal.aborted || (await git(worktreeDir, ['rev-parse', 'HEAD'])) !== headCommitSha)
+              watchdog.stop();
+              if (timedOut) {
+                finalStatus = 'failed';
+                failureKind = 'timeout';
+                failureDetail = timeoutDetail;
+              } else if (
+                abortController.signal.aborted ||
+                (await git(worktreeDir, ['rev-parse', 'HEAD'])) !== headCommitSha
+              )
                 throw Error('Review cancelled or commit changed');
             }
           }
@@ -815,6 +851,7 @@ export function createNodeExecutionRunner(): NodeExecutionRunner {
             });
           }
         } finally {
+          watchdog.stop();
           timer.stop();
           await killAllChildren();
 
@@ -897,6 +934,7 @@ export function createNodeExecutionRunner(): NodeExecutionRunner {
           return res.takeover;
         },
         answerQuestion() {
+          watchdog.resume();
           timer.resumeFromInput();
           void setStatus('running');
         },

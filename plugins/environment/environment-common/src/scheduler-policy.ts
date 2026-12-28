@@ -89,6 +89,13 @@ export type NodeSelectionResult<T = ExecutionNodeRecord> =
       readonly detail: string;
     };
 
+export function personalExecutorReady(entry: SchedulingNode['executors'][number], now = Date.now()) {
+  return (
+    entry.personalSubscriptionLoggedIn &&
+    entry.availability !== 'auth_required' &&
+    (entry.availability !== 'cooldown' || (!!entry.cooldownUntil && Date.parse(entry.cooldownUntil) <= now))
+  );
+}
 export function matchesRequiredLabels(
   nodeLabels: Readonly<Record<string, string>>,
   requiredLabels: Readonly<Record<string, string>>,
@@ -152,13 +159,16 @@ export function resolveCallModeForNode(
     hasPersonalMode &&
     installed.personalSubscriptionLoggedIn
   ) {
-    if (!inPersonalCooldown) {
+    if (!inPersonalCooldown && personalExecutorReady(installed, now.getTime())) {
       return { eligible: true, callMode: 'personal_subscription' };
     }
     if (request.template.allowApiFallback && hasTeamApiMode) {
       return { eligible: true, callMode: 'team_api' };
     }
-    return { eligible: false, reason: 'quota_exhausted' };
+    return {
+      eligible: false,
+      reason: inPersonalCooldown || installed.availability === 'cooldown' ? 'quota_exhausted' : 'no_personal_access',
+    };
   }
 
   if (hasTeamApiMode) {
@@ -244,7 +254,9 @@ export function selectNodeForExecution<T extends SchedulingNode = ExecutionNodeR
       node,
       requestedMode === 'team_api'
         ? { ...request, template: { ...request.template, callModePreference: 'api_only' } }
-        : request,
+        : requestedMode === 'personal_subscription'
+          ? { ...request, template: { ...request.template, allowApiFallback: false } }
+          : request,
       now,
     );
     if (resolved.eligible && (!requestedMode || resolved.callMode === requestedMode)) {

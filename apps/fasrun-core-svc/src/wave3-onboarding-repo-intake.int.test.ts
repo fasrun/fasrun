@@ -1579,7 +1579,15 @@ it('TC-ONB-001 bootstraps isolated tenants, pins GitHub specs and admits direct 
             return;
           }
           if (workId === direct && frames.length === 1) {
-            send('telemetry', { tokens: { promptTokens: 11, completionTokens: 4, totalTokens: 15 } });
+            send('telemetry', {
+              activity: {
+                state: 'running_tool',
+                lastActivity: '运行 pnpm typecheck',
+                quietSeconds: 1,
+                inFlightTools: ['运行 pnpm typecheck'],
+              },
+              tokens: { promptTokens: 11, completionTokens: 4, totalTokens: 15 },
+            });
             return;
           }
           send('status', { ...deliver, status: 'review_scope' });
@@ -1594,6 +1602,9 @@ it('TC-ONB-001 bootstraps isolated tenants, pins GitHub specs and admits direct 
         const firstRunId = (await context(direct)).latestExecutionId;
         const snapshot = async () => (await core!.environmentRepository.findRunById(orgId, firstRunId))?.usageSummary;
         await vi.waitFor(async () => expect(await snapshot()).toMatchObject({ totalTokens: 15 }), { timeout: 5000 });
+        expect((await context(direct)).runs[0]).toMatchObject({
+          activity: { state: 'running_tool', lastActivity: '运行 pnpm typecheck' },
+        });
         await request(works + '/' + direct + '/pause', {});
         await vi.waitFor(() => expect(frames).toContain('cancel'));
         expect((await context(direct)).availableActions).toContain('resume');

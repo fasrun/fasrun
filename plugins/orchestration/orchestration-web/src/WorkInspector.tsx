@@ -1,6 +1,6 @@
 import type { WorkCreateOptions, StepExecutor, WorkExecutor } from '@fasrun/plugin-orchestration-common';
 import { ControlFlow, PlanSide, workflowTitle, type Flow } from './WorkControlFlow.js';
-import { runModel } from './run-model.js';
+import { activityLabel, runModel } from './run-model.js';
 import type { LogFrame } from './terminal-stream.js';
 import { runStatus } from './RunStatus.js';
 import { People, MergeConditions, detailPrStatus, ReviewList, RepairAction, layerNames } from './WorkReview.js';
@@ -229,6 +229,12 @@ export interface InspectorContext {
     costCents?: number;
     callMode?: 'team_api' | 'personal_subscription';
     activeElapsedMs?: number;
+    activity?: {
+      state: 'running' | 'running_tool' | 'running_subagent' | 'quiet_warning' | 'stalled' | 'timed_out';
+      lastActivity: string;
+      quietSeconds: number;
+      inFlightTools: string[];
+    };
     startedAt?: string | null;
     finishedAt?: string | null;
     id: string;
@@ -893,6 +899,7 @@ export function WorkInspector({
         ]
       : []),
     ['当前阶段', row.stage],
+    ...(activityLabel(running ?? latest) ? [['执行动态', activityLabel(running ?? latest)]] : []),
     ...(full ? [['累计耗时', elapsed == null ? '—' : formatDurationChinese(elapsed)]] : []),
     ['累计用量 / 成本', cost.text],
   ];

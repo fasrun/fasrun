@@ -1,3 +1,4 @@
+import { ExecutorHealth, credentialStamp } from './executor-health.js';
 import { runtimeLabels, executors } from './node-capabilities.js';
 import { createDispatchHandler, type DispatchOptions } from './node-dispatch.js';
 // A join grant authorizes a public key once. Only the local CLI ever holds the private key.
@@ -8,6 +9,7 @@ import { join } from 'node:path';
 import { createInterface } from 'node:readline';
 import {
   createNodeGrpcClient,
+  nodeProcessScope,
   computePemCertFingerprint256,
   type NodeGrpcClientOptions,
 } from '@fasrun/plugin-environment-backend';
@@ -136,6 +138,7 @@ export async function serveNode(
     labels?: Record<string, string>;
     pnpmStoreDir?: string;
     prewarmDependencies?: boolean;
+    stallTimeoutMs?: number;
     repositories?: Record<string, string>;
     personalSubscriptionLoggedIn?: Parameters<typeof executors>[0];
     tls: { certPath: string; keyPath: string; caPath: string };
@@ -147,18 +150,53 @@ export async function serveNode(
   const custom = Object.fromEntries(
     Object.entries(declaration.labels).filter(([key, value]) => connection.detectedLabels?.[key] !== value),
   );
+  const health = new ExecutorHealth();
+  const scope = await nodeProcessScope(connection.nodeId);
+
   const handler = createDispatchHandler(orgId, (frame) => client.sendFrame(frame), {
     ...(config.pnpmStoreDir ? { pnpmStoreDir: config.pnpmStoreDir } : {}),
     ...(config.prewarmDependencies ? { prewarmDependencies: true } : {}),
     ...(config.repositories ? { repositories: config.repositories } : {}),
+    ...(scope ? { processScope: scope } : {}),
+    ...(typeof config.stallTimeoutMs === 'number' && config.stallTimeoutMs > 0
+      ? { stallTimeoutMs: config.stallTimeoutMs }
+      : {}),
     ...options,
+    onPersonalResult(key, failure) {
+      health.record(key, failure);
+      // gRPC preserves order. A chain retry must see this account's new state
+      // before the failure status of the previous attempt is delivered.
+      reportHealth();
+      options.onPersonalResult?.(key, failure);
+    },
   });
   const stopped = Promise.withResolvers<void>();
   const stop = () => stopped.resolve();
   let online = false;
   let generation = 0;
   let nextProbe = 0;
-  let previous = declaration.executors;
+  // Do not treat the enrollment file as proof of the current account.
+  let previous: Connection['declaration']['executors'] = declaration.executors.map((e) => ({
+    ...e,
+    models: [],
+    personalSubscriptionLoggedIn: false,
+  }));
+  let nextStamp = 0;
+  const checkCredentials = async () => {
+    nextStamp = Infinity;
+    try {
+      const invalidated = await health.invalidateChanged(previous, credentialStamp);
+      if (invalidated) {
+        ++generation;
+        previous = invalidated;
+        pending = previous;
+        nextProbe = 0;
+      }
+    } finally {
+      nextStamp = Date.now() + 15000;
+    }
+  };
+  let lastHealth = '';
   const scheduleProbe = (entries: typeof previous, transient: boolean) => {
     if (entries.length) previous = entries;
     nextProbe = Date.now() + (transient || entries.some((e) => !e.models?.length) ? 30_000 : 300_000);
@@ -193,7 +231,7 @@ export async function serveNode(
       return {
         ...declaration,
         labels: { ...detected, ...(hardware ? { deviceType: hardware } : {}), ...custom, ...config.labels },
-        executors: installed,
+        executors: health.apply(installed),
       };
     },
     onFrameReceived: (frame) => {
@@ -217,6 +255,16 @@ export async function serveNode(
       onReady(nodeId, nodeCode);
     },
   });
+  function reportHealth() {
+    if (!online || mismatch || !client.isConnected()) return;
+    const entries = health.apply(pending ?? previous);
+    const snapshot = entries.map((e) => [e.executor, e.availability, e.cooldownUntil].join(':')).join(',');
+    if (entries.length && (pending || snapshot !== lastHealth)) {
+      client.sendFrame({ kind: 'heartbeat', payload: { ts: new Date().toISOString(), executors: entries } });
+      lastHealth = snapshot;
+      pending = undefined;
+    }
+  }
   process.once('SIGINT', stop);
   process.once('SIGTERM', stop);
   // The transport unrefs its retry timers. Keep the worker alive while the network is down.
@@ -226,6 +274,7 @@ export async function serveNode(
       onReady(undefined);
     }
     if (!online || mismatch) return;
+    if (Date.now() >= nextStamp) void checkCredentials();
     if (Date.now() >= nextProbe) {
       nextProbe = Infinity;
       const current = generation;
@@ -245,12 +294,11 @@ export async function serveNode(
           if (current === generation) nextProbe = Date.now() + 30_000;
         });
     }
-    if (pending?.length) {
-      client.sendFrame({ kind: 'heartbeat', payload: { ts: new Date().toISOString(), executors: pending } });
-      pending = undefined;
-    }
+    reportHealth();
   }, 1000);
   try {
+    await scope?.cleanup();
+    await checkCredentials();
     await client.start();
     await stopped.promise;
     if (mismatch || client.getTerminalError())
@@ -260,6 +308,7 @@ export async function serveNode(
     process.off('SIGINT', stop);
     process.off('SIGTERM', stop);
     await handler.stop();
+    await scope?.cleanup();
     await client.stop();
   }
 }

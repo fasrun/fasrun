@@ -1,5 +1,5 @@
 import { workExecutorNames as executors } from '@fasrun/plugin-orchestration-common';
-import { runModel, sourceLabel, stageLabel } from './run-model.js';
+import { activityLabel, runModel, sourceLabel, stageLabel } from './run-model.js';
 import { terminalEntries, terminalIdentity } from './terminal-stream.js';
 import { RunTerminal } from './RunTerminal.js';
 import { RunStatusBadge, runStatus, isLiveRun } from './RunStatus.js';
@@ -180,6 +180,11 @@ export function RunHeading(
         )}
         {props.controls && <div className="wi-actions wi-line">{props.controls}</div>}
       </div>
+      {activityLabel(run) && (
+        <small role="status" title={run?.activity?.inFlightTools.join(' · ')}>
+          {activityLabel(run)}
+        </small>
+      )}
       {run && props.context && state === 'queued' && <QueueReason run={run} context={props.context} />}
     </div>
   );

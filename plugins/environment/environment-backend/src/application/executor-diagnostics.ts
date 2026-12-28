@@ -1,6 +1,7 @@
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import type { ExecutorStreamEvent } from '@fasrun/plugin-environment-node';
+import { observeActivity, type ExecutorActivity } from './stall-watchdog.js';
 import { redactNodeText } from './node-output.js';
 
 export type ExecutorFailureKind =
@@ -209,7 +210,10 @@ export class ExecutionTrace {
   private resetAt?: string | number;
   private delay?: number;
 
-  constructor(private readonly executorKey: string) {}
+  constructor(
+    private readonly executorKey: string,
+    private readonly report?: (event: ExecutorActivity) => void,
+  ) {}
 
   // Inspect the original protocol too: AGY deltas and tool starts may have no rendered log.
   observe(line: string, events: readonly ExecutorStreamEvent[]) {
@@ -237,6 +241,7 @@ export class ExecutionTrace {
       if (!transport.test(line) || toolError.test(line)) this.uncertain = true;
       return;
     }
+    if (this.report) observeActivity(frame, this.report);
     const kind = frame['event'] ?? frame['type'];
     const type = typeof kind === 'string' ? kind : '';
     const result = record(frame['result']);

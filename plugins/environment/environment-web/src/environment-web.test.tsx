@@ -775,11 +775,35 @@ it('按 / 搜索模型与能力，展示槽位与排空状态、目录和证书�
     }
     type('input[type=search]', '');
     click('tbody tr');
-    for (const label of ['本机个人订阅已登录', 'Coding', 'high', 'org/project', '恢复接收新执行'])
+    for (const label of ['已登录 · 可执行', 'Coding', 'high', 'org/project', '恢复接收新执行'])
       expect(container.querySelector('dialog')?.textContent).toContain(label);
     click('.drawer-tab:nth-child(3)');
     for (const label of ['sha256:abc', '离线待补发 3 条', '42'])
       expect(container.querySelector('dialog')?.textContent).toContain(label);
+  } finally {
+    unmount();
+  }
+});
+it('显示各执行器的独立账号状态', () => {
+  const { container, unmount, click } = poolFixture({
+    executorDetails: [
+      {
+        executor: 'codex',
+        version: '1',
+        personalSubscriptionLoggedIn: true,
+        availability: 'cooldown',
+        cooldownUntil: '2099-12-31T04:17:00.000Z',
+      },
+      { executor: 'agy', version: '1', personalSubscriptionLoggedIn: true, availability: 'network_blocked' },
+      { executor: 'claude-code', version: '1', personalSubscriptionLoggedIn: true, availability: 'auth_required' },
+    ],
+  });
+  try {
+    click('tbody tr');
+    const text = container.querySelector('dialog')?.textContent;
+    expect(text).toMatch(/额度耗尽 · \d\d:\d\d 恢复/);
+    expect(text).toContain('登录失效');
+    expect(text).toContain('网络受限');
   } finally {
     unmount();
   }

@@ -1,5 +1,7 @@
 // Shared SandboxPolicyEnforcer and streaming adapter executor for Claude Code, Codex, and Agy (SF-6 T005, D-5, R-environment-005, TC-DSP-006, TC-SEC-007).
 import { spawn, spawnSync, type ChildProcess } from 'node:child_process';
+import type { ExecutorActivity } from './stall-watchdog.js';
+import type { NodeProcessScope } from './process-scope.js';
 import { randomUUID } from 'node:crypto';
 import {
   closeSync,
@@ -654,6 +656,8 @@ export async function executeSandboxedAdapter(input: SandboxedInvocation): Promi
 }
 
 interface SandboxedInvocation {
+  readonly onActivity?: (event: ExecutorActivity) => void;
+  readonly processScope?: NodeProcessScope;
   readonly adapter: ExecutorAdapter;
   readonly pnpmStoreDir?: string | undefined;
   readonly cliReleaseDir?: string | undefined;
@@ -674,7 +678,7 @@ async function executeOnce(
   input: SandboxedInvocation,
   before: Awaited<ReturnType<typeof worktreeState>>,
 ): Promise<SandboxedExecutionResult> {
-  const trace = new ExecutionTrace(input.ctx.executorKey);
+  const trace = new ExecutionTrace(input.ctx.executorKey, input.onActivity);
   const { adapter, ctx } = input;
   const killGraceMs = input.killGraceMs ?? 200;
   mkdirSync(ctx.tmpDir, { recursive: true });
@@ -762,6 +766,8 @@ async function executeOnce(
       ...(input.platform ? { platform: input.platform } : {}),
     });
     sandboxHomeDir = wrapped.sandboxHomeDir;
+    if (input.processScope && (input.platform ?? process.platform) === 'linux')
+      wrapped = input.processScope.wrap(wrapped);
     if (wrapped.profilePath) {
       createdTempPaths.push(wrapped.profilePath);
     }

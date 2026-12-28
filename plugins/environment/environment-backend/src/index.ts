@@ -30,6 +30,7 @@ export {
   type ExecutionFailureKind,
   type PendingHumanEscalation,
 } from './application/execution-chain.js';
+export { nodeProcessScope, type NodeProcessScope } from './application/process-scope.js';
 export { type ExecutorFailureContext, classifyExecutorFailure } from './application/executor-diagnostics.js';
 export {
   ALLOWED_ENV_KEYS,

@@ -3,8 +3,15 @@ import {
   DEFAULT_CONCURRENCY_LIMITS,
   MemberLabelsSchema,
   isLocalCredentialPath,
+  personalExecutorReady,
 } from '@fasrun/plugin-environment-common';
-import { cooling, Cooldown, executorNames as shortNames, useMachineTime } from './MachinePresentation.js';
+import {
+  executorHealthLabel,
+  cooling,
+  Cooldown,
+  executorNames as shortNames,
+  useMachineTime,
+} from './MachinePresentation.js';
 import { JoinContent } from './JoinDrawer.js';
 import { UpgradeGuide, VerifyUpgrade, versionWarning } from './UpgradeGuide.js';
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
@@ -397,8 +404,15 @@ function Catalog({ node: n }: { node: Node }) {
               <strong>
                 {shortNames[e.executor]} · {e.version}
               </strong>
-              <span className={'pill ' + (e.personalSubscriptionLoggedIn ? 'pill-green' : 'pill-neutral')}>
-                {e.personalSubscriptionLoggedIn ? '✓ 本机个人订阅已登录' : '仅团队 API 模式'}
+              <span
+                className={
+                  'pill ' +
+                  (personalExecutorReady(e, now) && e.availability !== 'network_blocked'
+                    ? 'pill-green'
+                    : 'pill-neutral')
+                }
+              >
+                {executorHealthLabel(e, now)}
               </span>
             </div>
             {e.models?.length ? (

@@ -47,6 +47,12 @@ export function StepAssignments({
     const key = step?.executor ?? 'auto';
     const preset = defaults[role];
     const models = key === 'auto' ? [] : available(key);
+    const selected = step ?? preset;
+    const missing =
+      options?.nodes &&
+      selected?.modelId &&
+      selected.executor !== 'auto' &&
+      !available(selected.executor).some((m) => m.id === selected.modelId);
     const chosen = models.find((m) => m.id === step?.modelId);
     function update(entry?: StepExecutor) {
       const next = { ...value };
@@ -117,6 +123,11 @@ export function StepAssignments({
             ))}
           </Select>
         </label>
+        {missing && (
+          <small role="alert" className="field-error">
+            {label}配置的模型 {selected?.modelId} 在可用节点中未找到，请检查登录状态或重新选择模型。
+          </small>
+        )}
         {!!chosen?.supportedEfforts?.length && step && (
           <label className="field-block">
             <span className="field-label">{label}推理强度</span>

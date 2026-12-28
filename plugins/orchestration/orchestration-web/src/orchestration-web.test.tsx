@@ -93,12 +93,13 @@ it('applies stage presets using only online models permitted by the team', () =>
   }));
   const { container, unmount } = renderElement(
     <TemplateAssignments
-      value={{}}
+      value={{ code_execute: { executor: 'codex', modelPolicy: 'explicit', modelId: 'removed' } }}
       change={change}
       options={{ nodes, branch: null, knowledge: [], references: [], allowedModels: ['available'] }}
     />,
   );
   try {
+    expect(container.querySelector('[role=alert]')?.textContent).toContain('removed 在可用节点中未找到');
     expect(container.querySelectorAll('.stage-grid .two-col-fields')).toHaveLength(4);
     for (const [i, mapping] of [
       ['auto', 'codex', 'auto', 'codex'],
@@ -305,7 +306,17 @@ describe('@fasrun/plugin-orchestration-web B3/B4/B5/C1', () => {
             },
             runs: [
               { id: 'latest', attemptNumber: 2, status: 'failed' },
-              { id: 'old', attemptNumber: 1, status },
+              {
+                id: 'old',
+                attemptNumber: 1,
+                status,
+                activity: {
+                  state: 'running_subagent' as const,
+                  lastActivity: '运行 Agent',
+                  quietSeconds: 0,
+                  inFlightTools: ['运行 Agent'],
+                },
+              },
             ].map((run) => ({
               ...run,
               updatedAt: '2026-12-24T12:40:07Z',
@@ -328,6 +339,8 @@ describe('@fasrun/plugin-orchestration-web B3/B4/B5/C1', () => {
         expect(badge?.textContent).toBe(label);
         expect(badge?.querySelector('svg')).toBeTruthy();
       };
+      if (status === 'running')
+        expect(container.querySelector('.wr-heading')?.textContent).toContain('子 Agent 执行中 · 运行 Agent');
       assertBadge('.wr-heading .wi-status');
       assertBadge('.wr-topbar .wi-run-status');
       act(() => container.querySelector<HTMLElement>('.wr-heading .wr-crumb')!.click());

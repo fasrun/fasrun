@@ -1,5 +1,6 @@
 // Environment domain shared contracts: env templates, node declarations, execution runs, queue reasons, and node stream frames (SF-6 T001, D-1, R-environment-001).
 import { z } from 'zod';
+import { redactExecutorOutput } from './executor-output.js';
 
 export const EXECUTOR_KEYS = ['claude-code', 'codex', 'agy'] as const;
 export const ExecutorKeySchema = z.enum(EXECUTOR_KEYS);
@@ -136,12 +137,29 @@ export interface ExecutionEnvTemplateRecord {
   readonly version: number;
 }
 
+export const ExecutorActivitySchema = z
+  .object({
+    state: z.enum(['running', 'running_tool', 'running_subagent', 'quiet_warning', 'stalled', 'timed_out']),
+    lastActivity: z.string().max(160),
+    quietSeconds: z.number().int().nonnegative(),
+    inFlightTools: z.array(z.string().max(160)).max(8),
+  })
+  .strict();
+
 export const NodeExecutorDeclarationSchema = z
   .object({
     executor: ExecutorKeySchema,
     version: z.string().min(1),
     personalSubscriptionLoggedIn: z.boolean().default(false),
     models: z.array(ExecutorModelSchema).max(100).optional(),
+    // Personal account state only. A team API key has its own independent credentials.
+    availability: z.enum(['ready', 'cooldown', 'auth_required', 'network_blocked']).optional(),
+    cooldownUntil: z.iso.datetime({ offset: true }).optional(),
+    lastFailureReason: z
+      .string()
+      .max(160)
+      .transform((s) => redactExecutorOutput(s, 160))
+      .optional(),
   })
   .strict();
 export const InstalledExecutorSchema = NodeExecutorDeclarationSchema;
