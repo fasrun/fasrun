@@ -8,9 +8,9 @@ import {
   type ServiceAccountToken,
 } from '@fasrun/plugin-identity-common';
 import type { DirectoryCandidate, InvitationSummary } from '@fasrun/plugin-identity-common';
-import { RESOURCE_ROLES, roleLabelZh } from './role-labels.js';
+import { BASE_ROLES, APPROVAL_ROLES, GOVERNANCE_ROLES, RESOURCE_ROLES, roleLabelZh } from './role-labels.js';
 import { RoleOptions } from './RoleOptions.js';
-import { Button } from '@fasrun/ui';
+import { Button, PenLine } from '@fasrun/ui';
 import { MemberDirectory, type DirectoryView } from './MemberDirectory.js';
 import { memberStyles } from './member-styles.js';
 interface Person {
@@ -100,9 +100,11 @@ function offboardSummary(r: MemberOffboardingResult) {
 }
 export function MemberManagement({
   api,
+  orgName = '全部成员',
   canManageServiceAccounts = false,
 }: {
   api: MemberApi;
+  orgName?: string | undefined;
   canManageServiceAccounts?: boolean;
 }) {
   const teams = api.data.teams.filter((t) => t.canManage !== false);
@@ -288,7 +290,7 @@ export function MemberManagement({
       case '授角色':
         if (teamOnlyRoles.has(roles) && !value('scope')) return fail('请先新建团队');
         return send('roles/assign', {
-          memberId: target,
+          memberId: target || value('member'),
           roleCode: roles,
           scopeType: value('scope') ? 'team' : 'organization',
           scopeRefId: value('scope') || api.orgId,
@@ -325,49 +327,8 @@ export function MemberManagement({
       )}
     </>
   );
-  const renderDirectory = (list: Person[], filteredTeams: Team[]) => (
+  const toolPanels = (
     <>
-      {tab === 'members' && (
-        <>
-          {list.map((v) => (
-            <div key={v.id} className="mi-row">
-              <b className="mi-avatar">{v.name.slice(0, 1)}</b>
-              <div className="mi-grow">
-                <strong>{v.name}</strong> {v.status === 'deactivated' && <em>已离职</em>}
-                <small>
-                  {v.email} · {v.teams.map((t) => t.name).join('、') || '未入组'}
-                </small>
-              </div>
-              <div className="mi-roles">
-                {v.roles.map((r) => (
-                  <span key={r.assignmentId}>
-                    {roleLabelZh(r.roleCode)} · {r.scopeName}
-                    {admin && !RESOURCE_ROLES.some((code) => code === r.roleCode) && (
-                      <button
-                        aria-label={'撤销角色 ' + roleLabelZh(r.roleCode)}
-                        onClick={() => show('撤销角色', r.assignmentId)}
-                      >
-                        ×
-                      </button>
-                    )}
-                  </span>
-                ))}
-              </div>
-              {admin &&
-                (v.status === 'active' ? (
-                  <div className="mi-row-actions">
-                    <Button onClick={() => show('授角色', v.id)}>＋ 授角色</Button>
-                    <button className="mi-risk" onClick={() => show('5 步离职', v.id)}>
-                      5 步离职
-                    </button>
-                  </div>
-                ) : (
-                  <Button onClick={() => show('重新激活', v.id)}>重新激活</Button>
-                ))}
-            </div>
-          ))}
-        </>
-      )}
       {tab === 'invitations' && (
         <>
           {!invitations.length && <p>暂无邀请记录</p>}
@@ -407,33 +368,6 @@ export function MemberManagement({
           ))}
         </>
       )}
-      {tab === 'teams' &&
-        filteredTeams.map((t) => (
-          <div className="mi-row" key={t.id}>
-            <div className="mi-grow">
-              <strong>{t.name}</strong> <code>{t.slug}</code>
-              <small>
-                {t.memberCount} 位成员 · {t.repoCount} 个仓库 · {t.nodeCount} 个节点
-              </small>
-            </div>
-            {t.canManage === false ? (
-              <small>只读</small>
-            ) : (
-              <>
-                {admin && <Button onClick={() => show('编辑团队', t.id)}>编辑团队</Button>}
-                <Button onClick={() => show('增删成员', t.id)}>增删成员</Button>
-                <Button variant="primary" onClick={() => show('邀请成员', t.id)}>
-                  ＋ 邀请入组
-                </Button>
-                {admin && (
-                  <button className="mi-risk" onClick={() => show('停用团队', t.id)}>
-                    停用
-                  </button>
-                )}
-              </>
-            )}
-          </div>
-        ))}
       {tab === 'service-accounts' && canManageServiceAccounts && <ServiceAccounts api={api} />}
       {tab === 'sync' && admin && (
         <>
@@ -475,6 +409,86 @@ export function MemberManagement({
       <style>{memberStyles}</style>
       <MemberDirectory
         view={tab}
+        orgName={orgName}
+        renderRole={(r) => (
+          <>
+            {' '}
+            {admin && !RESOURCE_ROLES.some((code) => code === r.roleCode) && (
+              <button
+                aria-label={'撤销角色 ' + roleLabelZh(r.roleCode)}
+                onClick={() => show('撤销角色', r.assignmentId)}
+              >
+                ×
+              </button>
+            )}
+          </>
+        )}
+        addGroupMember={
+          admin
+            ? (code) =>
+                [...BASE_ROLES, ...APPROVAL_ROLES, ...GOVERNANCE_ROLES].some((role) => role === code) && (
+                  <Button
+                    size="xs"
+                    variant="primary"
+                    onClick={() => {
+                      show('授角色');
+                      setRole(code);
+                    }}
+                  >
+                    添加成员
+                  </Button>
+                )
+            : undefined
+        }
+        renderActions={
+          admin
+            ? (v) =>
+                v.status === 'active' ? (
+                  <>
+                    <Button size="xs" onClick={() => show('授角色', v.id)}>
+                      ＋ 授角色
+                    </Button>
+                    <button className="mi-risk" onClick={() => show('5 步离职', v.id)}>
+                      5 步离职
+                    </button>
+                  </>
+                ) : (
+                  <Button size="xs" onClick={() => show('重新激活', v.id)}>
+                    重新激活
+                  </Button>
+                )
+            : undefined
+        }
+        editTeam={(t) =>
+          admin &&
+          t.canManage !== false && (
+            <button className="mi-edit" aria-label={'编辑团队 ' + t.name} onClick={() => show('编辑团队', t.id)}>
+              <PenLine size={15} />
+            </button>
+          )
+        }
+        teamActions={(t) => (
+          <>
+            {' '}
+            {t.canManage === false ? (
+              <small>只读</small>
+            ) : (
+              <>
+                <Button size="xs" onClick={() => show('增删成员', t.id)}>
+                  增删成员
+                </Button>
+                <Button size="xs" variant="primary" onClick={() => show('邀请成员', t.id)}>
+                  ＋ 邀请入组
+                </Button>
+                {admin && (
+                  <button className="mi-risk" onClick={() => show('停用团队', t.id)}>
+                    停用
+                  </button>
+                )}
+              </>
+            )}
+          </>
+        )}
         members={members}
         teams={api.data.teams}
         onSelect={(next) => {
@@ -497,7 +511,7 @@ export function MemberManagement({
         }
         message={!panel && messages}
       >
-        {renderDirectory}
+        {toolPanels}
       </MemberDirectory>
       {panel && (
         <dialog
@@ -586,6 +600,17 @@ export function MemberManagement({
             )}
             {['邀请成员', '授角色', '重新激活'].includes(panel) && (
               <>
+                {panel === '授角色' && !target && (
+                  <label>
+                    选择成员
+                    <select required name="member" defaultValue="">
+                      <option value="" disabled>
+                        请选择在职成员
+                      </option>
+                      {memberOptions}
+                    </select>
+                  </label>
+                )}
                 <label>
                   {panel === '授角色' ? '追加角色' : '初始角色'}
                   <select

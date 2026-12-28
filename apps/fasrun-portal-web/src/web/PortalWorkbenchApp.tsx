@@ -80,6 +80,7 @@ import type { PlatformBackupHealthReport } from '@fasrun/plugin-identity-common'
 import {
   AboutFasrunPage,
   createIdentityWebPlugin,
+  MemberToolbar,
   formatRoleListZh,
   ROLE_LABELS_ZH,
   ScopeSwitcher,
@@ -358,10 +359,11 @@ function navigationPermissions(grants: Iterable<string>) {
   return keys;
 }
 // Reuse the registered adapter page and its permission checks for inbox links.
-const toolbarGroups = { works: '工作', library: '库', insights: '洞察' } as const;
+const toolbarGroups = { members: '成员与角色', works: '工作', library: '库', insights: '洞察' } as const;
 
 function toolbarFor(path: string) {
   if (['/', '/todos', '/agent', '/search'].includes(path)) return 'none';
+  if (path === '/admin/members') return 'members';
   if (path === '/works') return 'works';
   if (['/specs', '/knowledge', '/repos', '/machines'].includes(path)) return 'library';
   if (['/insights/analytics', '/insights/costs', '/insights/activity'].includes(path)) return 'insights';
@@ -1750,6 +1752,7 @@ function Workspace({
                     return {
                       directoryFailed: adminRef.current.loadFailed || (!adminRef.current.loading && !data),
                       retryDirectory: adminRef.current.refresh,
+                      orgName: authSession.orgName,
                       liveDirectory: data
                         ? {
                             ...memberApi,
@@ -2972,10 +2975,12 @@ function Workspace({
               <div
                 className="works-toolbar"
                 data-testid={toolbar + '-toolbar'}
-                ref={toolbar === 'library' ? setToolbarTarget : undefined}
+                ref={toolbar === 'library' || toolbar === 'members' ? setToolbarTarget : undefined}
               >
-                <strong>{currentGroup?.group ?? msg(toolbarGroups[toolbar])}</strong>
-                {section ? (
+                <strong>
+                  {toolbar === 'members' ? msg('成员与角色') : (currentGroup?.group ?? msg(toolbarGroups[toolbar]))}
+                </strong>
+                {toolbar === 'members' ? null : section ? (
                   <nav aria-label="知识与工作流" className="knowledge-sections">
                     {(['workflow', 'library'] as const).map((id) => (
                       <button
@@ -3302,7 +3307,7 @@ function Workspace({
                 <KnowledgeSection.Provider key={section} value={section}>
                   <PageToolbar.Provider
                     value={
-                      toolbar === 'library' && toolbarTarget && !scopePending
+                      (toolbar === 'library' || toolbar === 'members') && toolbarTarget && !scopePending
                         ? ({ label, onClick, disabled }) =>
                             createPortal(
                               <button
@@ -3416,7 +3421,15 @@ function Workspace({
                           </button>
                         </section>
                       ) : resolution.status === 'ok' ? (
-                        resolution.page.render(ctx)
+                        toolbar === 'members' ? (
+                          <MemberToolbar.Provider
+                            value={toolbarTarget ? (tabs) => createPortal(tabs, toolbarTarget) : null}
+                          >
+                            {resolution.page.render(ctx)}
+                          </MemberToolbar.Provider>
+                        ) : (
+                          resolution.page.render(ctx)
+                        )
                       ) : resolution.status === 'forbidden' ? (
                         <section role="alert" data-testid="page-forbidden">
                           <h1>{msg('无权限访问')}</h1>

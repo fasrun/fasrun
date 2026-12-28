@@ -284,7 +284,11 @@ const SYNC_STATUS_LABELS: Readonly<Record<DirectorySyncStatus, string>> = {
 export function AdminMembersRolesPage(props: AdminMembersRolesPageProps) {
   if (props.liveDirectory !== undefined)
     return props.liveDirectory ? (
-      <MemberManagement api={props.liveDirectory} canManageServiceAccounts={!!props.canManageServiceAccounts} />
+      <MemberManagement
+        orgName={props.orgName}
+        api={props.liveDirectory}
+        canManageServiceAccounts={!!props.canManageServiceAccounts}
+      />
     ) : props.directoryFailed ? (
       <div role="alert">
         成员与团队加载失败或无权访问。<Button onClick={props.retryDirectory}>重试</Button>
@@ -351,6 +355,17 @@ function PreviewMembers({
 
   const directoryMembers = members.map((member) => ({
     ...member,
+    description: [
+      SOURCE_LABELS[member.source],
+      member.active
+        ? '节点 ' +
+          (member.ownedNodesCount ?? '—') +
+          ' · 进行中工作 ' +
+          (member.activeWorksCount ?? '—') +
+          ' · 待办 ' +
+          (member.pendingTodosCount ?? '—')
+        : member.deactivatedAt,
+    ].join(' · '),
     sourceMember: member,
     status: member.active ? 'active' : 'deactivated',
     teams: member.teamName.endsWith('（组织级）') ? [] : [{ id: member.teamName, name: member.teamName }],
@@ -360,7 +375,7 @@ function PreviewMembers({
     (name) => ({
       id: name,
       name,
-      people: members.filter((member) => member.active && member.teamName === name),
+      memberCount: members.filter((member) => member.active && member.teamName === name).length,
     }),
   );
   const unconfirmedLinksCount = pendingLinks.filter((l) => !l.confirmedMemberName).length;
@@ -532,24 +547,8 @@ function PreviewMembers({
     setRotatedTokenBanner(`已吊销服务账号 ${account.name} 的所有有效令牌，关联定时触发已暂停。`);
   };
 
-  const renderDirectory = (filteredMembers: typeof directoryMembers, filteredTeams: typeof directoryTeams) => (
+  const toolPanels = (
     <>
-      {activeTab === 'teams' &&
-        filteredTeams.map((team) => (
-          <details className="mi-group" key={team.id}>
-            <summary>
-              {team.name}
-              <span>{team.people.length} 位成员</span>
-            </summary>
-            {team.people.map((member) => (
-              <div key={member.id} className="mi-group-person">
-                <strong>{member.name}</strong>
-                <span>{member.email}</span>
-                <span>{member.roles.map((role) => ROLE_LABELS_ZH[role]).join('、')}</span>
-              </div>
-            ))}
-          </details>
-        ))}
       {activeTab === 'members' ? (
         <div data-testid="c4-tab-members">
           {roleFeedback ? (
@@ -619,94 +618,6 @@ function PreviewMembers({
               </ol>
             </Card>
           ) : null}
-
-          {filteredMembers.map(({ sourceMember: member }) => {
-            const draftRole = roleDraftByMember[member.id] ?? 'member';
-            return (
-              <div
-                key={member.id}
-                data-testid={`c4-member-row-${member.id}`}
-                className="mi-preview-row"
-                data-active={member.active}
-              >
-                <div style={{ display: 'grid', gap: '4px' }}>
-                  <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
-                    <strong style={{ fontSize: '14px' }}>{member.name}</strong>
-                    <span style={{ fontSize: '12px', color: 'var(--fasrun-color-text-muted)' }}>{member.email}</span>
-                    <span style={pillStyle}>{member.teamName}</span>
-                    <span style={pillStyle}>{SOURCE_LABELS[member.source]}</span>
-                    {!member.active ? (
-                      <span
-                        data-testid={`c4-member-deactivated-${member.id}`}
-                        style={{
-                          ...pillStyle,
-                          backgroundColor: 'var(--fasrun-color-danger-bg)',
-                          color: 'var(--fasrun-color-danger)',
-                          borderColor: 'var(--fasrun-color-danger)',
-                        }}
-                      >
-                        已离职停用（{member.deactivatedAt}）
-                      </span>
-                    ) : null}
-                  </div>
-                  <div style={{ display: 'flex', alignItems: 'center', gap: '6px', flexWrap: 'wrap' }}>
-                    {member.roles.map((r) => (
-                      <span
-                        key={r}
-                        style={{
-                          ...pillStyle,
-                          backgroundColor: 'var(--fasrun-color-accent-soft)',
-                          color: 'var(--fasrun-color-accent)',
-                          fontWeight: 600,
-                        }}
-                      >
-                        {ROLE_LABELS_ZH[r]}
-                      </span>
-                    ))}
-                    <span style={{ fontSize: '11px', color: 'var(--fasrun-color-text-muted)' }}>
-                      节点 {member.ownedNodesCount ?? '—'} · 进行中工作 {member.activeWorksCount ?? '—'} · 待办{' '}
-                      {member.pendingTodosCount ?? '—'}
-                    </span>
-                  </div>
-                </div>
-
-                {member.active ? (
-                  <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
-                    <select
-                      aria-label={`为 ${member.name} 选择追加角色`}
-                      data-testid={`c4-role-select-${member.id}`}
-                      value={draftRole}
-                      disabled={readOnly}
-                      onChange={(event) => {
-                        const selectedRole = event.currentTarget.value as BuiltInRoleCode;
-                        setRoleDraftByMember((prev) => ({ ...prev, [member.id]: selectedRole }));
-                      }}
-                      style={selectStyle}
-                    >
-                      <RoleOptions canAdmin={canAdmin} />
-                    </select>
-                    <Button
-                      variant="secondary"
-                      data-testid={`c4-assign-role-${member.id}`}
-                      disabled={readOnly}
-                      onClick={() => handleAssignRole(member)}
-                    >
-                      授予角色
-                    </Button>
-                    <Button
-                      variant="danger"
-                      data-testid={`c4-offboard-${member.id}`}
-                      disabled={readOnly}
-                      onClick={() => handleOffboard(member)}
-                    >
-                      <Ban size={13} aria-hidden="true" />
-                      <span>停用并执行五步离职</span>
-                    </Button>
-                  </div>
-                ) : null}
-              </div>
-            );
-          })}
         </div>
       ) : null}
 
@@ -1059,6 +970,51 @@ function PreviewMembers({
     <div data-testid="page-admin-members" className="fr-list-page member-directory">
       <MemberDirectory
         view={activeTab}
+        orgName={orgName}
+        renderActions={({ sourceMember: member }) => {
+          const draftRole = roleDraftByMember[member.id] ?? 'member';
+          return (
+            <>
+              {' '}
+              {member.active ? (
+                <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
+                  <select
+                    aria-label={`为 ${member.name} 选择追加角色`}
+                    data-testid={`c4-role-select-${member.id}`}
+                    value={draftRole}
+                    disabled={readOnly}
+                    onChange={(event) => {
+                      const selectedRole = event.currentTarget.value as BuiltInRoleCode;
+                      setRoleDraftByMember((prev) => ({ ...prev, [member.id]: selectedRole }));
+                    }}
+                    style={selectStyle}
+                  >
+                    <RoleOptions canAdmin={canAdmin} />
+                  </select>
+                  <Button
+                    size="xs"
+                    variant="secondary"
+                    data-testid={`c4-assign-role-${member.id}`}
+                    disabled={readOnly}
+                    onClick={() => handleAssignRole(member)}
+                  >
+                    授予角色
+                  </Button>
+                  <Button
+                    size="xs"
+                    variant="danger"
+                    data-testid={`c4-offboard-${member.id}`}
+                    disabled={readOnly}
+                    onClick={() => handleOffboard(member)}
+                  >
+                    <Ban size={13} aria-hidden="true" />
+                    <span>停用并执行五步离职</span>
+                  </Button>
+                </div>
+              ) : null}
+            </>
+          );
+        }}
         onSelect={setActiveTab}
         members={directoryMembers}
         teams={directoryTeams}
@@ -1069,7 +1025,7 @@ function PreviewMembers({
           }),
         }}
       >
-        {renderDirectory}
+        {toolPanels}
       </MemberDirectory>
     </div>
   );

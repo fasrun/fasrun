@@ -1,12 +1,22 @@
-import { useId, useState, type ReactNode } from 'react';
-import { Button, ListPageHeader, PageCreateAction, Plus, Search, Select } from '@fasrun/ui';
+import { createContext, useContext, useId, useState, type ReactNode } from 'react';
+import {
+  Button,
+  ChevronDown,
+  ChevronRight,
+  FolderGit2,
+  Info,
+  PageCreateAction,
+  Plus,
+  Search,
+  Select,
+} from '@fasrun/ui';
 import { roleLabelZh } from './role-labels.js';
 import { directoryStyles } from './member-styles.js';
 
 const tabs = [
-  { id: 'members', label: '成员管理', placeholder: '搜索成员姓名、邮箱' },
-  { id: 'groups', label: '用户组', placeholder: '搜索用户组或成员' },
-  { id: 'teams', label: '团队管理', placeholder: '搜索团队' },
+  { id: 'members', label: '成员管理' },
+  { id: 'groups', label: '用户组' },
+  { id: 'teams', label: '团队管理' },
 ] as const;
 type Tab = (typeof tabs)[number]['id'];
 type Tool = 'invitations' | 'sync' | 'service-accounts';
@@ -16,34 +26,32 @@ interface Team {
   id: string;
   name: string;
   slug?: string;
+  memberCount?: number;
 }
 interface Member {
   id: string;
   name: string;
   email: string;
   status: string;
+  description?: string;
   teams: Team[];
   roles: { roleCode: string; scopeName: string }[];
 }
 
 function roleGroups(members: readonly Member[]) {
-  const groups = new Map<string, Map<string, { person: Member; scopes: Set<string> }>>();
+  const groups = new Map<string, Set<string>>();
   for (const person of members) {
     if (person.status !== 'active') continue;
-    for (const { roleCode, scopeName } of person.roles) {
-      let group = groups.get(roleCode);
-      if (!group) {
-        group = new Map();
-        groups.set(roleCode, group);
-      }
-      const entry = group.get(person.id) ?? { person, scopes: new Set<string>() };
-      entry.scopes.add(scopeName);
-      group.set(person.id, entry);
+    for (const { roleCode } of person.roles) {
+      const ids = groups.get(roleCode) ?? new Set<string>();
+      ids.add(person.id);
+      groups.set(roleCode, ids);
     }
   }
-  return Array.from(groups, ([code, group]) => ({ code, name: roleLabelZh(code), entries: [...group.values()] }));
+  return Array.from(groups, ([code, ids]) => ({ code, name: roleLabelZh(code), ids }));
 }
 
+export const MemberToolbar = createContext<((tabs: ReactNode) => ReactNode) | null>(null);
 interface DirectoryProps<M extends Member, T extends Team> {
   view: DirectoryView;
   onSelect: (view: DirectoryView) => void;
@@ -52,7 +60,13 @@ interface DirectoryProps<M extends Member, T extends Team> {
   tools: Partial<Record<Tool, { label: string; count: number }>>;
   create?: { label: string; onClick: () => void } | undefined;
   message?: ReactNode;
-  children: (members: M[], teams: T[]) => ReactNode;
+  orgName: string;
+  renderActions?: ((person: M) => ReactNode) | undefined;
+  addGroupMember?: ((roleCode: string) => ReactNode) | undefined;
+  renderRole?: (role: M['roles'][number]) => ReactNode;
+  teamActions?: (team: T) => ReactNode;
+  editTeam?: (team: T) => ReactNode;
+  children?: ReactNode;
 }
 
 export function MemberDirectory<M extends Member, T extends Team>({
@@ -63,176 +77,329 @@ export function MemberDirectory<M extends Member, T extends Team>({
   tools,
   create,
   message,
+  orgName,
+  renderActions,
+  addGroupMember,
+  renderRole,
+  teamActions,
+  editTeam,
   children,
 }: DirectoryProps<M, T>) {
   const id = useId();
-  const [queries, setQueries] = useState({ members: '', groups: '', teams: '' });
-  const [team, setTeam] = useState('');
-  const [status, setStatus] = useState('');
-  const activeCount = members.filter((member) => member.status === 'active').length;
-  const selectedTeam = teams.some((t) => t.id === team) ? team : '';
+
+  const toolbar = useContext(MemberToolbar);
+  const [query, search] = useState('');
+  const [groupQuery, searchGroup] = useState('');
+  const [groupKey, chooseGroup] = useState('');
+  const [unit, chooseUnit] = useState('');
+  const [expanded, toggle] = useState(true);
+  const [status, filter] = useState('');
   const current = tabs.find((t) => t.id === view) ?? tabs[0];
   const active = current.id;
-  const query = queries[active];
-  const needle = query.trim().toLowerCase();
-  const matches = (text: string) => text.toLowerCase().includes(needle);
-  const matchesPerson = (person: Member) => matches(person.name + ' ' + person.email);
   const groups = roleGroups(members);
-  const filteredGroups = groups.filter(
-    (group) => matches(group.name) || group.entries.some(({ person }) => matchesPerson(person)),
+  const counts = { members: members.length, teams: teams.length, groups: groups.length };
+  const navigation = (
+    <div
+      className={toolbar ? 'knowledge-sections mi-top-tabs' : 'page-tabs-nav'}
+      role="tablist"
+      aria-label="成员与角色"
+    >
+      {tabs.map(({ id: key, label }, i) => (
+        <button
+          key={key}
+          role="tab"
+          className={active === key ? 'works-toolbar-current' : undefined}
+          aria-current={active === key ? 'page' : undefined}
+          id={id + key}
+          aria-controls={id + 'panel'}
+          aria-selected={active === key}
+          tabIndex={active === key ? 0 : -1}
+          onClick={() => {
+            search('');
+            onSelect(key);
+          }}
+          onKeyDown={(event) => {
+            const next = (
+              { ArrowRight: i + 1, ArrowLeft: i - 1, Home: 0, End: tabs.length - 1 } as Record<string, number>
+            )[event.key];
+            if (next === undefined) return;
+            event.preventDefault();
+            const target = tabs[(next + tabs.length) % tabs.length]!.id;
+            search('');
+            onSelect(target);
+            document.getElementById(id + target)?.focus();
+          }}
+        >
+          {label}
+          {!toolbar && <span>{counts[key]}</span>}
+        </button>
+      ))}
+    </div>
   );
-  const filteredMembers = members.filter(
-    (person) =>
-      (!status || person.status === status) &&
-      (!selectedTeam || person.teams.some((t) => t.id === selectedTeam)) &&
-      matchesPerson(person),
-  );
+  const inGroup = view === 'groups';
+  const matches = (text: string) => text.toLowerCase().includes(query.trim().toLowerCase());
+  const visibleGroups = groups.filter((g) => g.name.toLowerCase().includes(groupQuery.trim().toLowerCase()));
+  const group = visibleGroups.find((g) => g.code === groupKey) ?? visibleGroups[0];
+  const activePeople = members.filter((p) => p.status === 'active');
+  const units = [
+    { id: '', name: orgName, count: members.length },
+    ...teams.map((t) => ({
+      id: t.id,
+      name: t.name,
+      count: t.memberCount ?? activePeople.filter((p) => p.teams.some((team) => team.id === t.id)).length,
+    })),
+    { id: 'unassigned', name: '未分配团队', count: activePeople.filter((p) => !p.teams.length).length },
+    { id: 'disabled', name: '已停用', count: members.filter((p) => p.status === 'deactivated').length },
+  ];
+  const selected = units.find((u) => u.id === unit) ?? units[0]!;
+  const rows = members.filter((person) => {
+    if (!matches(person.name + ' ' + person.email)) return false;
+    if (inGroup) return group?.ids.has(person.id);
+    if (status && person.status !== status) return false;
+    if (selected.id === 'disabled') return person.status === 'deactivated';
+    if (!selected.id) return true;
+    return (
+      person.status === 'active' &&
+      (selected.id === 'unassigned' ? !person.teams.length : person.teams.some((t) => t.id === selected.id))
+    );
+  });
   const filteredTeams = teams.filter((t) => matches(t.name + ' ' + (t.slug ?? '')));
-  const counts = { members: members.length, groups: groups.length, teams: teams.length };
-  const total = { members: filteredMembers.length, groups: filteredGroups.length, teams: filteredTeams.length };
+  const searchInput = (label: string, placeholder: string, value: string, set: (q: string) => void) => (
+    <div className="mi-search">
+      <Search size={14} />
+      <input
+        type="search"
+        aria-label={label}
+        placeholder={placeholder}
+        value={value}
+        onChange={(e) => set(e.target.value)}
+      />
+    </div>
+  );
+  const createButton = create && (
+    <>
+      <PageCreateAction {...create} />
+      <Button size="xs" variant="primary" onClick={create.onClick}>
+        <Plus size={14} />
+        {create.label}
+      </Button>
+    </>
+  );
+  const choose = (key: string) => {
+    chooseUnit(key);
+    filter('');
+    search('');
+    onSelect('members');
+  };
+  const memberTools = (Object.keys(tools) as Tool[]).map((key) => {
+    const action = tools[key];
+    return (
+      action && (
+        <Button size="xs" key={key} onClick={() => onSelect(key)}>
+          {action.label} {action.count}
+        </Button>
+      )
+    );
+  });
+  const label = inGroup
+    ? (group?.name ?? '用户组')
+    : selected.id || selected.name !== '全部成员'
+      ? selected.name + '的成员列表'
+      : selected.name;
   const tool = view === 'invitations' || view === 'sync' || view === 'service-accounts' ? tools[view] : undefined;
-
   return (
     <>
       <style>{directoryStyles}</style>
-      <ListPageHeader
-        caption={<h1>成员与角色</h1>}
-        tabs={
-          <div className="page-tabs-nav" role="tablist" aria-label="成员与角色">
-            {tabs.map(({ id: key, label }, i) => (
-              <button
-                key={key}
-                role="tab"
-                className={'page-tab-btn' + (active === key ? ' active' : '')}
-                id={id + key}
-                aria-controls={id + 'panel'}
-                aria-selected={active === key}
-                tabIndex={active === key ? 0 : -1}
-                onClick={() => onSelect(key)}
-                onKeyDown={(event) => {
-                  const next = (
-                    { ArrowRight: i + 1, ArrowLeft: i - 1, Home: 0, End: tabs.length - 1 } as Record<string, number>
-                  )[event.key];
-                  if (next === undefined) return;
-                  event.preventDefault();
-                  const target = tabs[(next + tabs.length) % tabs.length]!.id;
-                  onSelect(target);
-                  document.getElementById(id + target)?.focus();
-                }}
-              >
-                {label}
-                <span>{counts[key]}</span>
-              </button>
-            ))}
-          </div>
-        }
-        actions={
-          active === 'members' &&
-          (Object.keys(tools) as Tool[]).map((key) => {
-            const action = tools[key];
-            return (
-              action && (
-                <button
-                  key={key}
-                  className="btn btn-secondary"
-                  aria-pressed={view === key}
-                  onClick={() => onSelect(view === key ? 'members' : key)}
-                >
-                  {action.label} {action.count}
-                </button>
-              )
-            );
-          })
-        }
-        create={
-          create && (
-            <>
-              <PageCreateAction {...create} />
-              <Button variant="primary" onClick={create.onClick}>
-                <Plus size={15} />
-                {create.label}
-              </Button>
-            </>
-          )
-        }
-        total={
-          tool ? (
-            <>
-              <button className="mi-back" onClick={() => onSelect('members')}>
-                返回成员列表
-              </button>{' '}
-              · {tool.label}
-            </>
-          ) : (
-            <>共 {total[active]} 项</>
-          )
-        }
-      >
-        {view === active && (
-          <>
-            {active === 'members' && (
-              <>
-                <span className="fr-list-sort">
-                  状态
-                  <Select aria-label="成员状态" value={status} onValueChange={setStatus}>
-                    <option value="">全部状态</option>
-                    <option value="active">在职成员 {activeCount}</option>
-                    <option value="deactivated">
-                      已离职 {members.filter((member) => member.status === 'deactivated').length}
-                    </option>
-                  </Select>
-                </span>
-                <span className="fr-list-sort">
-                  团队
-                  <Select aria-label="团队筛选" value={selectedTeam} onValueChange={setTeam}>
-                    <option value="">全部团队</option>
-                    {teams.map((t) => (
-                      <option value={t.id} key={t.id}>
-                        {t.name}
-                      </option>
-                    ))}
-                  </Select>
-                </span>
-              </>
-            )}
-            {active === 'groups' && <span className="mi-group-note">按角色分组，仅展示在职成员</span>}
-            <div className="field-search">
-              <Search size={14} />
-              <input
-                className="field-input"
-                type="search"
-                aria-label={active === 'members' ? '搜索成员' : current.placeholder}
-                placeholder={current.placeholder}
-                value={query}
-                onChange={(event) => setQueries({ ...queries, [active]: event.target.value })}
-              />
-            </div>
-          </>
-        )}
-      </ListPageHeader>
+      {toolbar ? toolbar(navigation) : navigation}
       {message}
-      <div className="mi-directory-panel" key={view} id={id + 'panel'} role="tabpanel" aria-labelledby={id + active}>
-        {view === 'groups'
-          ? filteredGroups.map(({ code, name, entries }) => (
-              <details className="mi-group" key={code}>
-                <summary>
-                  {name}
-                  <span>{entries.length} 位成员</span>
-                </summary>
-                {entries.map(({ person, scopes }) => (
-                  <div key={person.id} className="mi-group-person">
-                    <strong>{person.name}</strong>
-                    <span>{person.email}</span>
-                    <span>{[...scopes].join('、')}</span>
+      <div
+        className="mi-directory-panel"
+        data-view={active}
+        key={view}
+        id={id + 'panel'}
+        role="tabpanel"
+        aria-labelledby={id + active}
+      >
+        {view !== active ? (
+          <section className="mi-sheet">
+            <header>
+              <button className="mi-link" onClick={() => onSelect('members')}>
+                返回成员列表
+              </button>
+              <h2>{tool?.label}</h2>
+              {createButton}
+            </header>
+            {tool && children}
+          </section>
+        ) : view === 'teams' ? (
+          <section className="mi-sheet">
+            <header>
+              <h2>团队管理</h2>
+              {searchInput('搜索团队', '搜索团队', query, search)}
+              {createButton}
+            </header>
+            <div className="mi-info">
+              <Info size={16} />
+              团队成员、仓库和执行节点按团队范围管理。
+            </div>
+            <div className="mi-team-grid">
+              {filteredTeams.map((t) => (
+                <article key={t.id}>
+                  <header>
+                    <h3>{t.name}</h3>
+                    {editTeam?.(t)}
+                  </header>
+                  <p>{units.find((u) => u.id === t.id)?.count} 位团队成员</p>
+                  <button className="mi-link" onClick={() => choose(t.id)}>
+                    查看团队成员
+                    <ChevronRight size={15} />
+                  </button>
+                  {teamActions?.(t)}
+                </article>
+              ))}
+            </div>
+            {!filteredTeams.length && <p className="mi-empty">暂无匹配团队</p>}
+          </section>
+        ) : (
+          <>
+            <aside className="mi-sheet mi-tree">
+              {inGroup ? (
+                <>
+                  <h2>用户组</h2>
+                  {searchInput('搜索用户组', '搜索用户组', groupQuery, searchGroup)}
+                  {visibleGroups.map((g) => (
+                    <button
+                      key={g.code}
+                      aria-pressed={group?.code === g.code}
+                      onClick={() => {
+                        chooseGroup(g.code);
+                        search('');
+                      }}
+                    >
+                      {g.name}
+                      <span>{g.ids.size}</span>
+                    </button>
+                  ))}
+                  {!visibleGroups.length && <p className="mi-empty">没有符合条件的用户组</p>}
+                </>
+              ) : (
+                <>
+                  <h2>组织架构</h2>
+                  <p>
+                    在职成员 {activePeople.length} / {members.length}
+                  </p>
+                  <div className="mi-root">
+                    <button aria-label="展开或收起团队" aria-expanded={expanded} onClick={() => toggle(!expanded)}>
+                      {expanded ? <ChevronDown size={15} /> : <ChevronRight size={15} />}
+                    </button>
+                    <button aria-pressed={!selected.id} onClick={() => choose('')}>
+                      <FolderGit2 size={16} />
+                      {orgName} ({members.length})
+                    </button>
                   </div>
-                ))}
-              </details>
-            ))
-          : children(filteredMembers, filteredTeams)}
-        {view === active && total[active] === 0 && (
-          <p className="mi-empty">
-            没有符合条件的{active === 'members' ? '成员' : active === 'groups' ? '用户组' : '团队'}
-          </p>
+                  {expanded &&
+                    units.slice(1).map((u) => (
+                      <button
+                        className="mi-unit"
+                        key={u.id}
+                        aria-pressed={selected.id === u.id}
+                        onClick={() => choose(u.id)}
+                      >
+                        <FolderGit2 size={15} />
+                        {u.name} ({u.count})
+                      </button>
+                    ))}
+                </>
+              )}
+            </aside>
+            <section className="mi-sheet mi-people">
+              <header>
+                <h2>
+                  {label}
+                  {inGroup ? ' (' + rows.length + ')' : ''}
+                </h2>
+                {inGroup ? (
+                  <>
+                    {searchInput('搜索组内成员', '搜索用户名、邮箱', query, search)}
+                    {group && addGroupMember?.(group.code)}
+                  </>
+                ) : (
+                  <>
+                    {memberTools}
+                    {createButton}
+                  </>
+                )}
+              </header>
+              {!inGroup && (
+                <div className="mi-filters">
+                  {selected.id === '' && (
+                    <Select aria-label="成员状态" value={status} onValueChange={filter}>
+                      <option value="">全部状态</option>
+                      <option value="active">在职成员 {activePeople.length}</option>
+                      <option value="deactivated">
+                        已离职 {members.filter((m) => m.status === 'deactivated').length}
+                      </option>
+                    </Select>
+                  )}
+                  {searchInput('搜索成员', '输入用户名、邮箱查找成员', query, search)}
+                </div>
+              )}
+              {!inGroup && children}
+              <div className="mi-table-wrap">
+                <table>
+                  <thead>
+                    <tr>
+                      <th>用户名 ({rows.length})</th>
+                      <th>邮箱</th>
+                      <th>所属团队</th>
+                      <th>{inGroup ? '授权范围' : '用户组'}</th>
+                      {renderActions && <th>操作</th>}
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {rows.map((person) => (
+                      <tr key={person.id} title={person.description} data-testid={'c4-member-row-' + person.id}>
+                        <td>
+                          <div className="mi-name">
+                            <span>{person.name.slice(0, 1)}</span>
+                            {person.name}
+                            {person.status === 'deactivated' && <small>已离职</small>}
+                          </div>
+                        </td>
+                        <td>{person.email}</td>
+                        <td>{person.teams.map((t) => t.name).join('、') || '—'}</td>
+                        <td>
+                          <div className="mi-roles">
+                            {person.roles
+                              .filter((r) => !inGroup || r.roleCode === group?.code)
+                              .map((r, index) => (
+                                <span key={index} title={r.scopeName}>
+                                  {inGroup
+                                    ? r.scopeName
+                                    : roleLabelZh(r.roleCode) +
+                                      (r.scopeName &&
+                                      !(person.teams.length === 1 && person.teams[0]?.name === r.scopeName)
+                                        ? ' · ' + r.scopeName
+                                        : '')}
+                                  {renderRole?.(r)}
+                                </span>
+                              ))}
+                            {!person.roles.length && '—'}
+                          </div>
+                        </td>
+                        {renderActions && (
+                          <td>
+                            <div className="mi-row-actions">{renderActions(person)}</div>
+                          </td>
+                        )}
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+                {!rows.length && <p className="mi-empty">{inGroup ? '暂无成员' : '没有符合条件的成员'}</p>}
+              </div>
+            </section>
+          </>
         )}
       </div>
     </>

@@ -282,7 +282,7 @@ describe('@fasrun/plugin-identity-web ScopeSwitcher, UserMenu & B20 AboutFasrunP
       </FasrunThemeProvider>,
     );
     try {
-      expect(container.textContent).toContain('成员与角色');
+      expect(container.querySelector('[role=tablist]')?.getAttribute('aria-label')).toBe('成员与角色');
       expect(container.textContent).toContain('顾星辰');
 
       const tabs = [...container.querySelectorAll<HTMLButtonElement>('[role=tab]')];
@@ -300,7 +300,7 @@ describe('@fasrun/plugin-identity-web ScopeSwitcher, UserMenu & B20 AboutFasrunP
       act(() => {
         tabs[2]!.click();
       });
-      expect(container.querySelector('summary')?.textContent).toContain('平台研发组');
+      expect(container.querySelector('.mi-team-grid h3')?.textContent).toContain('平台研发组');
       expect(container.querySelector('[role=tabpanel]')?.textContent).not.toContain('星河科技（组织级）');
       act(() => {
         tabs[0]!.click();
@@ -549,9 +549,14 @@ it.each([false, true])('shows only permitted invitations and writes team/member 
     });
   };
   try {
-    const tabs = [...container.querySelectorAll<HTMLElement>('.fr-list-top [role=tab]')];
+    const tabs = [...container.querySelectorAll<HTMLElement>('[role=tab]')];
     expect(tabs.map((tab) => tab.firstChild?.textContent)).toEqual(['成员管理', '用户组', '团队管理']);
-    expect(container.querySelector('.fr-list-tools')?.textContent?.includes('目录同步与关联')).toBe(admin);
+    expect(container.querySelector('.mi-people header')?.textContent?.includes('目录同步与关联')).toBe(admin);
+    expect(container.querySelector('.mi-tree h2')?.textContent).toBe('组织架构');
+    await click('未分配团队');
+    expect(container.querySelector('tbody')?.textContent).toContain('Alice');
+    expect(container.querySelector('tbody')?.textContent).not.toContain('Old');
+    await click('全部成员');
     await click('全部状态');
     const inactive = [...container.querySelectorAll<HTMLElement>('[role=option]')].find((el) =>
       el.textContent?.includes('已离职 1'),
@@ -563,10 +568,26 @@ it.each([false, true])('shows only permitted invitations and writes team/member 
     await click('已离职 1');
     act(() => container.querySelector<HTMLElement>('[role=option]')!.click());
     await click('用户组');
-    expect(container.querySelector('summary')?.textContent).toContain('普通成员1 位成员');
-    expect(container.querySelector('.mi-group-person')?.textContent).toContain('Core、Design');
-    expect(container.querySelector('.mi-group-person')?.textContent).toContain('Alice');
-    expect(container.querySelector('.mi-group-person')?.textContent).toContain('Core');
+    expect(container.querySelector('.mi-tree [aria-pressed=true]')?.textContent).toBe('普通成员1');
+    const row = container.querySelector('tbody tr');
+    expect(row?.textContent).toContain('Alice');
+    expect(row?.textContent).toContain('Core');
+    expect(row?.textContent).toContain('Design');
+    expect(container.textContent?.includes('添加成员')).toBe(admin);
+    if (admin) {
+      await click('添加成员');
+      expect(container.querySelector<HTMLSelectElement>('select[aria-label="追加角色"]')!.value).toBe('member');
+      const member = container.querySelector<HTMLSelectElement>('dialog select[name=member]')!;
+      member.value = 'mem';
+      await click('确认授角色');
+      expect(write).toHaveBeenCalledWith(
+        'roles/assign',
+        expect.objectContaining({ memberId: 'mem', roleCode: 'member' }),
+        undefined,
+      );
+      await click('节点所有人');
+      expect(container.textContent).not.toContain('添加成员');
+    }
     expect(container.querySelector('[role=tabpanel]')?.textContent).not.toContain('Old');
     await click('团队管理');
     expect(container.querySelector('[role=tabpanel]')?.textContent).toContain('Core');
@@ -651,7 +672,7 @@ it.each([false, true])('shows only permitted invitations and writes team/member 
       await click('确认撤销角色');
       expect(write).toHaveBeenCalledWith('roles/ras/revoke', {}, undefined);
       await click('团队管理');
-      await click('编辑团队');
+      act(() => container.querySelector<HTMLButtonElement>('[aria-label="编辑团队 Core"]')!.click());
       await click('确认编辑团队');
       expect(write).toHaveBeenCalledWith('teams/tem', expect.objectContaining({ slug: 'core' }), 'PATCH');
       await click('新建团队');
