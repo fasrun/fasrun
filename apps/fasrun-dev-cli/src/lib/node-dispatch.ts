@@ -846,7 +846,7 @@ export function createDispatchHandler(orgId: string, send: NodeGrpcClient['sendF
                 input += '\n' + redactNodeText(question.text) + '\n' + (await ask(question.id, question.text));
               }
             };
-            await invoke(prompt, standalone ? reviewBundle : undefined);
+            await invoke(ctx.prompt, standalone ? reviewBundle : undefined);
             review = async (range) => {
               const original = exitCode;
               try {

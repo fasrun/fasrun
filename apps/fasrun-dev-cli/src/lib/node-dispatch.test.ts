@@ -128,6 +128,8 @@ it('runs an isolated attempt, redacts streamed logs, carries trace context and c
         root,
         repositories: { 'dev/project': repoDir },
         async execute(ctx, log, ask) {
+          expect(ctx.prompt).toContain('必须基于当前基线 HEAD 新增独立提交');
+          expect(ctx.prompt).toContain('严禁 git commit --amend、git rebase 或 git reset');
           dir = ctx.tmpDir;
           log('token=should-never-appear');
           const answer = await ask('approval', '继续执行？');
@@ -235,6 +237,7 @@ it.runIf(process.platform === 'darwin')(
           '  echo \'{"type":"item.completed","item":{"type":"agent_message","text":"FASRUN_REVIEW_JSON: []"}}\'',
           '  exit 0;; esac',
           'echo \'{"type":"thread.started","model":"gpt-effective"}\'',
+          'case "$*" in *"git commit --amend"*"git rebase"*"git reset"*) ;; *) exit 16;; esac',
           'echo test > "$TMPDIR/probe"',
           'echo "log started"',
           'echo "token=never-send-this" >&2',
@@ -298,6 +301,7 @@ it.runIf(process.platform === 'darwin')(
           'set -eu',
           'case "$*" in *--dangerously-skip-permissions*|*--mode*) exit 10;; esac',
           'case "$*" in *--json-schema*) ;; *) exit 11;; esac',
+          'case "$*" in *"git commit --amend"*) exit 12;; esac',
           'grep -q result.txt "$(dirname "$TMPDIR")/review.diff"',
           'echo \'{"event":"result","result":{"status":"SUCCESS","response":"FASRUN_REVIEW_JSON: []","structured_output":{"findings":[{"severity":"blocking","message":"reviewed"}]}}}\'',
         ].join('\n'),

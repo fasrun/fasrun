@@ -1564,7 +1564,15 @@ it('TC-ONB-001 bootstraps isolated tenants, pins GitHub specs and admits direct 
           }
           if (workId === failedWork) {
             attempts++;
-            if (attempts <= 2) send('status', { status: 'failed', exitCode: 1 });
+            if (attempts <= 2)
+              send('status', {
+                status: 'failed',
+                exitCode: 1,
+                summary:
+                  attempts === 1
+                    ? '首次执行超时'
+                    : '提交历史已改写基线提交，请基于基线 HEAD 新增提交，严禁 amend 或改写基线历史。',
+              });
             else send('question', { questionId: 'q1', prompt: 'continue?' });
             return;
           }
@@ -1945,6 +1953,17 @@ it('TC-ONB-001 bootstraps isolated tenants, pins GitHub specs and admits direct 
           timeout: 5000,
         });
         expect(attempts).toBe(2);
+        const exhaustion =
+          '执行链已耗尽，请检查日志后重试。最近一次失败：提交历史已改写基线提交，请基于基线 HEAD 新增提交，严禁 amend 或改写基线历史。';
+        expect((await context(failedWork)).steps).toContainEqual(
+          expect.objectContaining({ stepId: 'execute_work', status: 'failed', summary: exhaustion }),
+        );
+        const pendingRetries = await request<{ items: { workId: string; kind: string }[] }>(
+          'entry/v1/todos?status=pending',
+        );
+        expect(pendingRetries.items.find((t) => t.workId === failedWork && t.kind === 'needs_human')).toMatchObject({
+          decisionCard: { blockingReason: exhaustion },
+        });
         await request(works + '/' + failedWork + '/retry', {});
         await vi.waitFor(async () => expect((await context(failedWork)).runs[0]?.status).toBe('waiting_input'), {
           timeout: 5000,
@@ -2523,7 +2542,11 @@ it('TC-ONB-001 bootstraps isolated tenants, pins GitHub specs and admits direct 
             }
             const taskId = 'T00' + task;
             expect(code.payload).toMatchObject({ specChangeDir, targetTaskId: taskId });
-            expect(JSON.stringify(code.payload)).toContain('- [x] ' + taskId);
+            expect(code.payload.goal).toContain('必须基于当前基线 HEAD 新增独立提交');
+            expect(code.payload.goal).toContain('严禁 git commit --amend、git rebase 或 git reset');
+            expect(code.payload.goal).toContain('若对应代码此前已合入主干');
+            expect(code.payload.goal).toContain('在本轮新增的提交中将 ' + tasksPath);
+            expect(code.payload.goal).toContain('- [x] ' + taskId);
             const tasks = markdown(task);
             code.complete({ ...commit([tasksPath, 'README.md'], { [tasksPath]: tasks }), specDocuments: { tasks } });
             (await stage(cursor++, 'ai_review', scenario === 'single' ? 'codex' : 'agy')).complete({

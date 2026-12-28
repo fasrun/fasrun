@@ -15,7 +15,11 @@ import {
 } from '@fasrun/plugin-connect-backend';
 import { assertHumanApprovalActor } from '@fasrun/plugin-orchestration-backend';
 import { stepRoute, pinnedExecutorIssue } from './work-executors.js';
-import { resolveExecutionModel, ModelRoutingError } from '@fasrun/plugin-environment-backend';
+import {
+  BASELINE_COMMIT_INSTRUCTION,
+  resolveExecutionModel,
+  ModelRoutingError,
+} from '@fasrun/plugin-environment-backend';
 import { EvaluateMergeRiskInputSchema } from '@fasrun/plugin-orchestration-common';
 import type { RiskGradedMergeService } from '@fasrun/plugin-orchestration-backend';
 import {
@@ -768,11 +772,15 @@ export function createWorkLifecycle(deps: Deps) {
       }
       async function dispatch(
         s: StepRunRecord,
-        index: number,
+        attempt: number | { retryAfter: string },
         queued?: ExecutionRunRecord,
         requestedRepair?: RepairTarget,
         override?: StepExecutor,
       ) {
+        const index = typeof attempt === 'number' ? attempt : count(s.metadata['chainIndex']) + 1;
+        const previousFailure = index > 0 ? redactNodeText(s.metadata['lastFailure']) : '';
+        const lastFailure =
+          typeof attempt === 'number' ? previousFailure : redactNodeText(attempt.retryAfter).trim() || previousFailure;
         let repair = requestedRepair ?? (s.metadata['repair'] as RepairTarget | undefined);
         if (s.metadata['replanExhausted'] && work!.replanCount >= work!.maxReplans)
           throw new FasrunError(ErrorCodes.CONFLICT, '已达到最大重规划次数，请人工处理。');
@@ -841,7 +849,9 @@ export function createWorkLifecycle(deps: Deps) {
           if (queued) await release(queued, 'cancelled');
           return needHuman(
             s,
-            !executor && template ? '执行链已耗尽，请检查日志后重试。' : '请检查仓库归属与默认执行环境。',
+            !executor && template
+              ? '执行链已耗尽，请检查日志后重试。' + (lastFailure ? '最近一次失败：' + lastFailure : '')
+              : '请检查仓库归属与默认执行环境。',
           );
         }
         if (routeConfig.step?.modelPolicy === 'cli_default' && work!.callMode !== 'personal_subscription')
@@ -1008,7 +1018,7 @@ export function createWorkLifecycle(deps: Deps) {
                   (typeof targetTaskId === 'string'
                     ? '本轮仅实现 ' +
                       targetTaskId +
-                      '，补齐并运行测试。确认完成后，在同一提交中将 fasrun/changes/' +
+                      '，补齐并运行测试。确认完成后，在本轮新增的提交中将 fasrun/changes/' +
                       changeDir +
                       '/tasks.md 对应的 - [ ] ' +
                       targetTaskId +
@@ -1022,7 +1032,7 @@ export function createWorkLifecycle(deps: Deps) {
           const send = await prepareDispatch(
             { orgId, run, template, nodeId: result.node.id, callMode: result.callMode },
             work!,
-            instruction,
+            stageRole === 'code_execute' ? BASELINE_COMMIT_INSTRUCTION + '\n' + instruction : instruction,
             branch,
             chainEntry.model,
             {
@@ -1096,6 +1106,7 @@ export function createWorkLifecycle(deps: Deps) {
           ...(repair ? { repairAttempts: repair.attempt } : {}),
           ['trace:' + run.id]: traceId,
           chainIndex: index,
+          lastFailure: lastFailure || null,
           delivery: null,
           summary: null,
           paused: false,
@@ -2256,7 +2267,7 @@ export function createWorkLifecycle(deps: Deps) {
           if (next) {
             answer = '';
             await dispatch(current, 0, undefined, next, current.metadata['override'] as StepExecutor | undefined);
-          } else await dispatch(current, count(current.metadata['chainIndex']) + 1);
+          } else await dispatch(current, { retryAfter: reason });
         };
         if (scope.status === 'running') {
           const result = checkScope(delivery, raw);
@@ -2762,7 +2773,7 @@ export function createWorkLifecycle(deps: Deps) {
           return needHuman(current, summary || '执行未通过校验');
         else {
           answer = summary;
-          await dispatch(current, count(current.metadata['chainIndex']) + 1);
+          await dispatch(current, { retryAfter: summary });
         }
         return;
       }

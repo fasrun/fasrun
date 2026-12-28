@@ -139,6 +139,7 @@ export {
 export { environmentPlugin as default, environmentPlugin } from './starter/plugin.js';
 export { redactNodeText } from './application/node-output.js';
 export {
+  BASELINE_COMMIT_INSTRUCTION,
   createNodeExecutionRunner,
   type HookExecutionResult,
   type NodeExecutorOutcome,

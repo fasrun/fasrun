@@ -42,7 +42,12 @@ export interface TakeoverMetadata {
   readonly autoRetryLocked: true;
 }
 
+export const BASELINE_COMMIT_INSTRUCTION =
+  '必须基于当前基线 HEAD 新增独立提交，严禁 git commit --amend、git rebase 或 git reset 改写基线提交历史。' +
+  '若对应代码此前已合入主干，仅需补充验证、补测或勾选 tasks.md，也必须新增一笔提交，严禁 amend 基线提交。';
+
 export interface NodeExecutionRuntimeContext {
+  readonly prompt: string;
   readonly runId: string;
   readonly workId: string;
   readonly orgId: string;
@@ -135,6 +140,17 @@ function commitIdentity(policy?: CommitPolicy) {
   return { name, email };
 }
 const validSignoff = /^[^<>\r\n]+ <[^<>\s]+@[^<>\s]+>$/m;
+async function baselineDiagnostic(cwd: string, base: string) {
+  try {
+    await git(cwd, ['merge-base', '--is-ancestor', base, 'HEAD']);
+    return '';
+  } catch (error) {
+    return (error as { code?: number }).code === 1
+      ? '提交历史已改写基线提交，请基于基线 HEAD 新增提交，严禁 amend 或改写基线历史。'
+      : '无法校验基线提交与 HEAD 的祖先关系，请检查 Git 仓库和提交历史。';
+  }
+}
+
 export async function signOffRange(cwd: string, base: string, policy: CommitPolicy) {
   const range = base + '..HEAD';
   await git(cwd, ['merge-base', '--is-ancestor', base, 'HEAD']);
@@ -409,6 +425,10 @@ export function createNodeExecutionRunner(): NodeExecutionRunner {
       const worktreeDir = join(runDir, 'worktree');
       const tmpDir = join(runDir, 'tmp');
       const requireCommits = job.requireCommits ?? true;
+      const executionPrompt =
+        requireCommits && !job.reviewBundle && !job.prompt.includes(BASELINE_COMMIT_INSTRUCTION)
+          ? BASELINE_COMMIT_INSTRUCTION + '\n' + job.prompt
+          : job.prompt;
       const timeoutMs = (job.timeoutSeconds ?? 3600) * 1000;
       const killGraceMs = job.killGraceMs ?? 250;
       const clock = job.clock ?? (() => Date.now());
@@ -555,7 +575,7 @@ export function createNodeExecutionRunner(): NodeExecutionRunner {
                 attemptNumber: job.attemptNumber,
                 executorKey: job.executorKey,
                 branchName,
-                prompt: job.prompt,
+                prompt: executionPrompt,
                 fasfileConstraintsSummary: job.fasfileConstraintsSummary ?? '',
               },
               null,
@@ -580,6 +600,7 @@ export function createNodeExecutionRunner(): NodeExecutionRunner {
             timer.start();
 
             const runtimeCtx: NodeExecutionRuntimeContext = {
+              prompt: executionPrompt,
               runId: job.runId,
               workId: job.workId,
               orgId: job.orgId,
@@ -619,6 +640,11 @@ export function createNodeExecutionRunner(): NodeExecutionRunner {
             headCommitSha = await git(worktreeDir, ['rev-parse', 'HEAD']);
             newCommitCount = Number(await git(worktreeDir, ['rev-list', '--count', `${baseCommitSha}..HEAD`]));
             executorSummary = outcome.summary ?? {};
+            // A reset to an earlier commit also yields zero commits in base..HEAD.
+            const baselineError =
+              headCommitSha && headCommitSha !== baseCommitSha
+                ? await baselineDiagnostic(worktreeDir, baseCommitSha)
+                : '';
 
             if (takeoverInfo) {
               finalStatus = 'taken_over';
@@ -629,17 +655,28 @@ export function createNodeExecutionRunner(): NodeExecutionRunner {
               finalStatus = 'failed';
               failureKind = 'timeout';
               failureDetail = `Execution exceeded active timeout of ${timeoutMs}ms`;
+            } else if (baselineError) {
+              finalStatus = 'failed';
+              failureKind = 'hook_failed';
+              failureDetail = baselineError;
             } else if (outcome.exitCode !== 0) {
               finalStatus = 'failed';
               failureKind = 'executor_error';
               failureDetail = outcome.errorMessage ?? `Executor exited with code ${outcome.exitCode}`;
             } else {
-              // Post-execution hooks
               const postOk = await runHooksForPhase('post');
-              headCommitSha = await git(worktreeDir, ['rev-parse', 'HEAD']);
-              newCommitCount = Number(await git(worktreeDir, ['rev-list', '--count', `${baseCommitSha}..HEAD`]));
-
-              if (!postOk) {
+              const postHead = await git(worktreeDir, ['rev-parse', 'HEAD']);
+              let postError = '';
+              if (postHead !== headCommitSha) {
+                headCommitSha = postHead;
+                postError = await baselineDiagnostic(worktreeDir, baseCommitSha);
+                newCommitCount = Number(await git(worktreeDir, ['rev-list', '--count', `${baseCommitSha}..HEAD`]));
+              }
+              if (postError) {
+                finalStatus = 'failed';
+                failureKind = 'hook_failed';
+                failureDetail = postError;
+              } else if (!postOk) {
                 finalStatus = 'failed';
                 failureKind = 'hook_failed';
                 failureDetail = 'Post-execution hook exited with non-zero status or timed out';
