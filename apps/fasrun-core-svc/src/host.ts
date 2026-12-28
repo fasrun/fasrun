@@ -783,7 +783,14 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
     ready: async () => {
       const result = await withTimeout(
         pool.query<{ migrated: boolean }>(
-          "select to_regclass('identity.invitation') is not null and to_regclass('identity.member_preference') is not null as migrated",
+          `select to_regclass('identity.invitation') is not null
+             and to_regclass('identity.member_preference') is not null
+             and to_regclass('identity.team_department') is not null
+             and exists (
+               select 1 from pg_catalog.pg_attribute
+               where attrelid = to_regclass('identity.team_member')
+                 and attname = 'department_id' and not attisdropped
+             ) as migrated`,
         ),
         2000,
         'database check',

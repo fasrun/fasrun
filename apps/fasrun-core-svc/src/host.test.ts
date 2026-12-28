@@ -67,8 +67,16 @@ describe('fasrun-core-svc with a database (R-platform-004)', () => {
     await client.connect();
     try {
       await client.query(
-        'CREATE SCHEMA identity; CREATE TABLE identity.invitation(id text); CREATE TABLE identity.member_preference(id text)',
+        'CREATE SCHEMA identity; CREATE TABLE identity.invitation(id text); CREATE TABLE identity.member_preference(id text); CREATE TABLE identity.team_member(id text)',
       );
+      const ready = () => host.backend.server.inject({ method: 'GET', url: '/readyz' });
+      // The pre-0015 database still serves login, but cannot load team directories.
+      const oldSchema = await ready();
+      expect(oldSchema.statusCode).toBe(503);
+      expect(oldSchema.body).toContain('请先运行 fasrun migrate');
+      await client.query('CREATE TABLE identity.team_department(id text)');
+      expect((await ready()).statusCode).toBe(503);
+      await client.query('ALTER TABLE identity.team_member ADD COLUMN department_id text');
     } finally {
       await client.end();
     }

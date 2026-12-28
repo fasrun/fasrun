@@ -103,15 +103,21 @@ export const directoryStyles = `
  .mi-sheet h2{font-size:14px}
 }
 
-.member-directory .tm-layout{--brand:var(--fasrun-brand-500);--blue:var(--fasrun-brand-50);--soft:var(--fasrun-bg-canvas);display:flex;align-items:flex-start;gap:16px;flex:1;min-height:0;min-width:0}
-.member-directory :is(.tm-tree,.tm-main){display:flex;flex-direction:column;overflow:hidden;min-width:0;max-height:100%;background:var(--paper);border:1px solid var(--line);border-radius:12px;box-shadow:var(--fasrun-shadow-sm)}
-.member-directory .tm-tree{flex:none;width:252px}
+.member-directory .tm-layout{
+  --brand:var(--fasrun-brand-500);--blue:var(--fasrun-brand-50);--soft:var(--fasrun-bg-canvas);
+  display:flex;flex:1;min-height:0;min-width:0;overflow:hidden;
+  background:var(--fasrun-bg-surface);border:1px solid var(--line);
+  border-radius:var(--fasrun-radius-sm,4px);box-shadow:var(--fasrun-shadow-sm)
+}
+.member-directory :is(.tm-tree,.tm-main){display:flex;flex-direction:column;overflow:hidden;min-width:0;min-height:0}
+.member-directory .tm-tree{flex:none;width:252px;border-right:1px solid var(--line)}
 .member-directory .tm-tree[data-closed=true]{width:48px}
-.member-directory .tm-tree header{display:flex;justify-content:space-between;gap:8px;padding:16px 14px 12px;border-bottom:1px solid var(--line)}
-.member-directory .tm-tree[data-closed=true] header{justify-content:center;padding:12px 8px;border:0}
-.member-directory .tm-tree h2{font-family:inherit;font-weight:600;font-size:15px;line-height:1.5;margin:0 0 3px}
+.member-directory .tm-tree header{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:8px 12px 8px 16px;flex:none;min-height:49px;border-bottom:1px solid var(--line)}
+.member-directory .tm-tree[data-closed=true] header{justify-content:center;padding-inline:0}
+.member-directory .tm-tree header>div{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.member-directory .tm-tree h2{font-weight:600;font-size:14px;line-height:1.5;margin:0}
 .member-directory .tm-tree p{font-size:12px;line-height:20px;color:var(--muted);margin:0}
-.member-directory .tm-nodes{padding:10px 8px 14px;overflow:auto}
+.member-directory .tm-nodes{padding:10px;overflow:auto;flex:1}
 .member-directory .tm-nodes hr{border:0;border-top:1px solid var(--line);margin:10px 0}
 .member-directory .tm-layout button,.member-directory .tm-tools button{display:inline-flex;align-items:center;justify-content:center;gap:6px;border:0;background:none;border-radius:8px;color:inherit;font:inherit;cursor:pointer;white-space:nowrap;padding:0 8px;height:28px}
 .member-directory .tm-layout button:disabled{cursor:default;opacity:.5}
@@ -129,13 +135,13 @@ export const directoryStyles = `
 .member-directory .tm-node[aria-pressed=true] :is(svg,span){color:inherit}
 .member-directory .tm-main{flex:1}
 .member-directory .tm-main>header,.member-directory .tm-main>footer,.member-directory .tm-bar,.member-directory .tm-batch{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;flex:none;gap:12px;padding:12px 20px;border-bottom:1px solid var(--line)}
-.member-directory .tm-main>header{padding-block:14px 10px}
-.member-directory .tm-main h2{font-size:16px;font-weight:600;line-height:24px;margin:0}
+.member-directory .tm-main>header{min-height:49px;padding-block:8px}
+.member-directory .tm-main h2{font-size:14px;font-weight:600;line-height:24px;margin:0}
 .member-directory .tm-tools,.member-directory .tm-main>footer>div{display:flex;align-items:center;flex-wrap:wrap;gap:4px}
 .member-directory .tm-tools button,.member-directory .tm-layout .tm-primary,.member-directory .tm-scroll button{font-size:13px;color:var(--brand)}
 .member-directory .tm-layout button.tm-primary{color:var(--paper);background:var(--brand);padding:0 12px}
 .member-directory .tm-layout button.tm-primary:hover:not(:disabled){background:var(--brand);color:var(--paper);filter:brightness(.93)}
-.member-directory .tm-bar{justify-content:flex-end;gap:8px;padding-block:13px}
+.member-directory .tm-bar{justify-content:flex-end;gap:8px;padding-block:9px}
 .member-directory .tm-bar strong{margin-right:auto}
 .member-directory .tm-bar strong span{padding:2px 7px;background:var(--soft);border-radius:12px;font-size:12px}
 .member-directory .tm-bar label{position:relative;width:240px}
@@ -145,7 +151,7 @@ export const directoryStyles = `
 .member-directory .tm-bar input[type=search],.member-directory .tm-bar select{font:inherit;font-size:13px;line-height:normal;color:inherit;background:var(--paper);border:1px solid var(--line);border-radius:8px;padding:0 10px;height:34px;max-width:100%}
 .member-directory .tm-bar input[type=search]{width:100%;padding-left:33px}
 .member-directory .tm-batch{background:var(--blue);color:var(--brand);justify-content:flex-start}
-.member-directory .tm-scroll{overflow:auto;min-height:0}
+.member-directory .tm-scroll{flex:1;overflow:auto;min-height:0}
 .member-directory .tm-scroll table{width:100%;border-spacing:0;text-align:left;border-collapse:separate;font:inherit}
 .member-directory .tm-scroll :is(th,td){text-align:left;vertical-align:middle;white-space:nowrap;padding:12px 14px;border-bottom:1px solid var(--line)}
 .member-directory .tm-scroll th{position:sticky;top:0;z-index:1;background:var(--soft);color:var(--muted);font-size:12.5px;font-weight:500;height:42.5px;padding-block:10px}
@@ -163,7 +169,7 @@ export const directoryStyles = `
 .member-directory .tm-person :is(strong,small){display:block;overflow:hidden;text-overflow:ellipsis;line-height:1.35}
 .member-directory .tm-person strong{margin-top:2px;font-weight:600;line-height:1.35}
 .member-directory .tm-person small{margin-top:0;font-size:12px;color:var(--muted);line-height:18px}
-.member-directory .tm-badges{display:flex;align-items:center;flex-wrap:wrap;gap:6px;min-width:148px;max-width:320px;font-size:12px}
+.member-directory .tm-badges{display:flex;align-items:center;flex-wrap:wrap;gap:6px;min-width:172px;max-width:320px;font-size:12px}
 .member-directory .tm-badges>span{display:flex;align-items:center;max-width:100%;border:1px solid var(--line);border-radius:6px;overflow:hidden}
 .member-directory .tm-badges>span>span{padding:2px 7px;color:var(--brand);background:var(--blue);white-space:normal;overflow-wrap:anywhere}
 .member-directory .tm-badges>span>span:first-child{background:var(--soft);color:var(--muted)}
@@ -182,15 +188,15 @@ export const directoryStyles = `
  .member-directory .tm-scroll :is(th,td):nth-child(n+3){padding-inline:10px}
 }
 @container (max-width:960px){
- .member-directory .tm-layout{flex-direction:column;align-items:stretch}
- .member-directory .tm-layout .tm-tree{width:100%;max-height:45%}
- .member-directory .tm-main{flex:auto}
+ .member-directory .tm-tree{width:228px}
  .member-directory .tm-bar label{width:180px}
 }
 @container (max-width:650px){
- .member-directory .tm-layout{overflow:auto}
- .member-directory .tm-layout .tm-tree{max-height:200px}
- .member-directory .tm-main{min-height:450px}
+ .member-directory .tm-layout{flex-direction:column;overflow:auto}
+ .member-directory .tm-layout .tm-tree{width:100%;max-height:200px;border-right:0;border-bottom:1px solid var(--line)}
+ .member-directory .tm-tree[data-closed=true] header{border-bottom:0}
+ .member-directory .tm-nodes{flex:auto}
+ .member-directory .tm-main{flex:1 0 450px}
  .member-directory .tm-bar{justify-content:flex-start}
  .member-directory .tm-bar label{width:100%}
 }
