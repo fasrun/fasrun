@@ -121,4 +121,4 @@ export {
 export { validateSpecs } from './validate.js';
 export * from './lifecycle.js';
 
-export { specDraftDirectory, sfChangeDir } from './draft-directory.js';
+export { specTaskRows, specDraftDirectory, sfChangeDir } from './draft-directory.js';

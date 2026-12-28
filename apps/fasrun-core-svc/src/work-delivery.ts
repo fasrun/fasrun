@@ -1,3 +1,4 @@
+import { ErrorCodes, FasrunError } from '@fasrun/contracts-core';
 import type { FileStorageService } from '@fasrun/backend-plugin-api';
 import type { GithubPrSnapshot } from '@fasrun/plugin-connect-backend';
 import { redactNodeText } from '@fasrun/plugin-environment-backend';
@@ -11,6 +12,7 @@ import type { AiReviewFinding, PlanDocument, StepRunRecord } from '@fasrun/plugi
 import {
   matchesFasfilePathPattern,
   parseAndValidateFasfile,
+  specTaskRows,
   specDraftDirectory,
   sfChangeDir,
 } from '@fasrun/plugin-spec-common';
@@ -50,6 +52,17 @@ export function requiresPrApproval(
           step.metadata['gateId'] === todo.gateId,
       ))
   );
+}
+
+export function parseSpecTaskChecklist(tasksMd: string) {
+  const rows = specTaskRows(tasksMd);
+  const seen = new Set<string>();
+  for (const { taskId } of rows) {
+    if (seen.has(taskId)) throw new FasrunError(ErrorCodes.CONFLICT, '重复任务编号 ' + taskId);
+    seen.add(taskId);
+  }
+  const remaining = rows.filter((row) => !row.done).map(({ taskId, text }) => ({ taskId, text }));
+  return { total: rows.length, completed: rows.length - remaining.length, remaining };
 }
 
 export function planTasks(tasks: string, requirements: string, goal: string) {
@@ -243,11 +256,13 @@ export async function collectDelivery(
         status: item?.status === 'passed' ? 'passed' : 'failed',
       }))
     : [];
+  const tasks = (payload['specDocuments'] as { tasks?: unknown } | undefined)?.tasks;
   const lines = payload['linesChanged'];
   const linesChanged = typeof lines === 'number' && Number.isSafeInteger(lines) && lines >= 0 ? lines : undefined;
   return {
     checks,
     linesChanged,
+    ...(typeof tasks === 'string' && tasks.length <= 65536 ? { tasks: redactNodeText(tasks, 65536) } : {}),
     baseCommitSha,
     commitSha,
     branchName,

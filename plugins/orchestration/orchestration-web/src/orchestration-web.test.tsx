@@ -3309,3 +3309,57 @@ it('uses recorded review time rather than step creation or a later metadata upda
     unmount();
   }
 });
+
+it('links merged task PRs and only lets pending tasks continue or split', () => {
+  const layers = [
+    {
+      id: 'tasks',
+      layer: 'tasks',
+      version: 2,
+      status: 'approved',
+      prUrl: null,
+      content: '- [x] T001 校验\n- [ ] T002 发布',
+    },
+  ];
+  const continueTask = vi.fn(),
+    splitTask = vi.fn();
+  const context: InspectorContext = {
+    id: 'work',
+    steps: [],
+    runs: [],
+    layers,
+    specDirectory: 'fasrun/changes/SF-12-test',
+    taskContinuation: { taskId: 'T002', summary: '下一待办任务 T002' },
+    continueTask,
+    splitTask,
+    prChain: [
+      {
+        kind: 'code',
+        taskId: 'T001',
+        layerLabel: '代码',
+        prNumber: 220,
+        prUrl: 'https://github.com/a/b/pull/220',
+        order: 1,
+        title: '交付',
+        status: 'merged',
+        reviewers: [],
+      },
+    ],
+  };
+  const { container, unmount } = renderElement(
+    <SpecContent context={context} layers={layers}>
+      {null}
+    </SpecContent>,
+  );
+  try {
+    expect(container.textContent).toContain('已完成 1 / 2 项');
+    expect(container.querySelector('a[href$="/pull/220"]')?.textContent).toBe('PR #220');
+    const actions = container.querySelectorAll<HTMLButtonElement>('.wd-task-actions button');
+    expect([...actions].map((b) => b.textContent)).toEqual(['继续执行', '拆为子工作']);
+    act(() => actions.forEach((b) => b.click()));
+    expect(continueTask).toHaveBeenCalledWith('T002');
+    expect(splitTask).toHaveBeenCalledWith('T002', '发布');
+  } finally {
+    unmount();
+  }
+});

@@ -30,6 +30,7 @@ export const WORK_STATUS_CODES = [
   'pending_review',
   'pending_acceptance',
   'pending_merge',
+  'task_pending',
   'merge_queued',
   'completed',
   'waiting_input',
@@ -137,6 +138,15 @@ export const WORK_STATUS_META: Readonly<Record<WorkStatusCode, StatusVisualMeta>
     primaryActionLabel: '确认验收',
     allowRetry: false,
     description: '等待需求评审人验收交付结果',
+  },
+  task_pending: {
+    code: 'task_pending',
+    label: '任务待续',
+    tone: 'warning',
+    iconName: 'git-pull-request',
+    primaryActionLabel: '继续执行',
+    allowRetry: false,
+    description: '当前交付已合入，等待选择下一项规格任务',
   },
   merge_queued: {
     code: 'merge_queued',

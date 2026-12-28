@@ -147,6 +147,10 @@ export const inspectorDetailStyles = `
  & .wd-design :is(th,td){white-space:normal;overflow-wrap:anywhere;min-width:0;border:1px solid var(--line);padding:8px 10px;color:var(--wd-body)}
  & .wd-design th{background:var(--wd-subtle);font-size:11.5px}
  & .wd-design td{color:var(--muted)}
+ & .wd-task-actions{display:inline-flex;gap:8px;margin-inline-start:12px;flex-wrap:wrap}
+ & .wd-task-actions button{font-size:12px;color:var(--wd-accent);border:1px solid var(--line);border-radius:6px;padding:3px 8px;background:var(--paper)}
+ & .wd-task-actions button:hover{background:var(--soft)}
+ & .md-task-list li:has(.wd-task-actions,.wi-pill){display:flex;align-items:center;flex-wrap:wrap;gap:6px}
  & .wd-tasks>div{display:flex;align-items:center;gap:10px}
  & .wd-tasks .wd-task{background:var(--fasrun-bg-canvas);min-height:38px}
  & .wd-tasks progress{display:block;width:100%;border:0;border-radius:6px;overflow:hidden;height:7px;accent-color:#16a34a}

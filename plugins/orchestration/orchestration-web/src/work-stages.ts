@@ -61,6 +61,7 @@ export function workStages(w: DetailedWorkModel) {
     clarifying: 1,
     specifying: 2,
     spec_review: 2,
+    task_pending: 3,
     executing: 3,
     checking: 4,
     pending_review: 5,
@@ -73,7 +74,7 @@ export function workStages(w: DetailedWorkModel) {
     ? progress?.gateKind === 'spec_review' || w.phase === 'front'
       ? 2
       : 6
-    : ['pending_merge', 'pending_acceptance', 'spec_review'].includes(w.status)
+    : ['pending_merge', 'pending_acceptance', 'spec_review', 'task_pending'].includes(w.status)
       ? byStatus[w.status]
       : undefined;
   const index =
@@ -88,6 +89,7 @@ export function workStages(w: DetailedWorkModel) {
   const current = Math.min(index, names.length - 1);
   const bad = !queued && (!!progress?.failedChecks || !!progress?.failed || w.lastExecutionFailed);
   const waiting = [
+    'task_pending',
     'needs_human',
     'waiting_input',
     'spec_review',
@@ -113,6 +115,12 @@ export function workStages(w: DetailedWorkModel) {
                   ? 'waiting'
                   : 'running',
   }));
-  const label = complete ? '已完成' : w.status === 'cancelled' ? '已取消' : names[current];
+  const label = complete
+    ? '已完成'
+    : w.status === 'cancelled'
+      ? '已取消'
+      : w.status === 'task_pending'
+        ? '任务待续'
+        : names[current];
   return { stages, label, number: current + 1 + '/' + names.length };
 }

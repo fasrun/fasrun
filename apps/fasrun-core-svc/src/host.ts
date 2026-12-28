@@ -32,7 +32,7 @@ import { parseDisplayCode, externalTicketFields, ticketFromUrl } from '@fasrun/c
 
 import { launchModelOptions, launchModelPolicy } from './work-executors.js';
 import { matchesFasfilePathPattern, matchPreConfirmDomains, parseAndValidateFasfile } from '@fasrun/plugin-spec-common';
-import { policyFor, requiresPrApproval } from './work-delivery.js';
+import { parseSpecTaskChecklist, policyFor, requiresPrApproval } from './work-delivery.js';
 import { createWorkLifecycle, availableActions } from './work-lifecycle.js';
 import { matchesIntegrationScope, selectIntegration } from '@fasrun/plugin-connect-common';
 // FASRUN-CORE-SVC host (SF-1 D-5, SF-6 D-2): the only backend host with a database; /readyz checks core migrations; hosts optional mTLS gRPC server for FASRUN-NODE-SVC.
@@ -252,6 +252,7 @@ import {
 import {
   StepExecutorSchema,
   StepExecutorsSchema,
+  ContinueTaskSchema,
   WorkLaunchSchema,
   executorUnavailable,
   modelMatchesExecutor,
@@ -3449,7 +3450,11 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
     const pinned = launch.placement === 'auto' ? null : launch.placement.nodeId;
     const specOnly = launch.endMode === 'spec_only' || launch.specLevel === 'clarify';
     const stages = launch.overrideWorkflowExecutors ? undefined : { ...inherited, ...launch.stepExecutors };
-    for (const step of specOnly ? [stages?.spec_draft] : Object.values(stages ?? {})) {
+    for (const step of payload.specChangeDir
+      ? [stages?.code_execute, stages?.ai_review, stages?.ci_repair]
+      : specOnly
+        ? [stages?.spec_draft]
+        : Object.values(stages ?? {})) {
       if (!step) continue;
       if (step.modelPolicy === 'cli_default' && (callMode !== 'personal_subscription' || choices.modelRestricted))
         throw new FasrunError(ErrorCodes.CONFLICT, '当前策略下不可使用本机默认模型');
@@ -3809,6 +3814,40 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
       if (!setting) throw new FasrunError(ErrorCodes.VALIDATION_FAILED, '请先接入目标仓库');
       if (setting.teamId && setting.teamId !== payload.teamId)
         throw new FasrunError(ErrorCodes.FORBIDDEN, '仓库所属团队不匹配');
+      const { specChangeDir, targetTaskId } = payload;
+      let child: GithubSnapshot | undefined;
+      if (specChangeDir || targetTaskId) {
+        if (
+          !specChangeDir ||
+          !targetTaskId ||
+          payload.launch?.endMode === 'spec_only' ||
+          payload.launch?.specLevel === 'clarify' ||
+          input.principalKind === 'service' ||
+          setting.teamId !== payload.teamId ||
+          setting.id !== payload.projectId
+        )
+          throw new FasrunError(ErrorCodes.VALIDATION_FAILED, '请指定同一仓库的规格目录与待执行任务');
+        const cache = await knowledgeRepo.getLatestFasfileCache(orgId, repo);
+        const id = cache?.parsedSummary.integrationId;
+        if (typeof id !== 'string' || !(await githubEnabled(orgId, repo, id)))
+          throw new FasrunError(ErrorCodes.CONFLICT, '请先连接可写的 GitHub 仓库');
+        child = await github<GithubSnapshot>(orgId, input.triggerMemberId, {
+          action: 'snapshot',
+          repo,
+          id,
+          changeDir: specChangeDir,
+        });
+        const prefix = 'fasrun/changes/' + specChangeDir + '/';
+        const tasks = child.specFiles[prefix + 'tasks.md'];
+        if (
+          !child.specFiles[prefix + 'requirements.md'] ||
+          !tasks ||
+          tasks.length > 65536 ||
+          !parseSpecTaskChecklist(tasks).remaining.some((task) => task.taskId === targetTaskId) ||
+          (payload.launch?.branch && payload.launch.branch !== child.branch)
+        )
+          throw new FasrunError(ErrorCodes.CONFLICT, '仓库主干未找到该规格或任务已完成');
+      }
       let source: SourceSnapshot | undefined;
       const created = await withOrganizationLock(
         orchestrationDb,
@@ -3823,16 +3862,34 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
             payload: {
               ...payload,
               repo,
+              ...(child && !payload.launch
+                ? {
+                    launch: WorkLaunchSchema.parse({
+                      placement: 'auto',
+                      permission: 'policy',
+                      specLevel: 'standard',
+                      endMode: 'open_pr',
+                    }),
+                  }
+                : {}),
             },
           });
           if (!result.deduplicated) {
             if (source)
               await saveSource(createOrchestrationRepository(db('orchestration')), sourceRefs, result.work, source);
-            await notifyIntake(db('entry'), result.work, payload.teamId, input.requestId, result.work.description);
+            if (!child)
+              await notifyIntake(db('entry'), result.work, payload.teamId, input.requestId, result.work.description);
           }
           return result;
         },
       );
+      if (!created.deduplicated && child && targetTaskId) {
+        await lifecycle.startChild(orgId, created.work.id, input.triggerMemberId, targetTaskId, child);
+        return {
+          ...created,
+          work: (await orchestrationRepository.findWorkById(orgId, created.work.id)) ?? created.work,
+        };
+      }
       if (!created.deduplicated && source?.source === 'ticket' && source.writeback)
         queueWriteback(created.work, 'created');
       return created;
@@ -5966,7 +6023,7 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
       );
     },
   );
-  for (const operation of ['repair-pr', 'review', 'repair-options'] as const)
+  for (const operation of ['repair-pr', 'review', 'repair-options', 'continue-task'] as const)
     assembled.server.route({
       method: operation === 'repair-options' ? 'GET' : 'POST',
       url: '/api/orchestration/v1/works/:id/' + operation,
@@ -5979,7 +6036,13 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
             idempotent: operation === 'repair-options',
           },
           summary:
-            operation === 'review' ? '触发独立评审' : operation === 'repair-options' ? '续修节点与模型' : '原分支续修',
+            operation === 'continue-task'
+              ? '继续执行规格任务'
+              : operation === 'review'
+                ? '触发独立评审'
+                : operation === 'repair-options'
+                  ? '续修节点与模型'
+                  : '原分支续修',
         },
       },
       handler: async (request, reply) => {
@@ -6001,6 +6064,20 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
         );
         if (!allowed.some((v) => v?.allowed)) return reply.status(403).send();
         const actor = principal.memberId ?? principal.principalId;
+        if (operation === 'continue-task') {
+          const body = ContinueTaskSchema.safeParse(request.body ?? {});
+          if (!body.success) throw new FasrunError(ErrorCodes.VALIDATION_FAILED, '任务编号无效');
+          const binding = work.repo && (await knowledgeRepo.getRepoSetting(principal.orgId, work.repo));
+          if (
+            !binding ||
+            binding.teamId !== work.teamId ||
+            binding.id !== work.projectId ||
+            principal.kind === 'service'
+          )
+            return reply.status(403).send();
+          await lifecycle.continueTask(principal.orgId, id, actor, body.data.taskId);
+          return { workId: id };
+        }
         if (operation === 'repair-options') {
           const binding = work.repo && (await knowledgeRepo.getRepoSetting(principal.orgId, work.repo));
           if (
@@ -6138,7 +6215,14 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
           authorizationRecordId: work.authorizationRecordId,
         };
         const draft = steps.find((s) => s.cfvId === lastFront?.id && s.stepId === 'front_draft_spec');
-        const dir = draft?.metadata['specChangeDir'];
+        const dir = draft?.metadata['specChangeDir'] ?? plan?.planDocument.metadata?.['specChangeDir'];
+        const archive = steps.find((s) => s.cfvId === work.currentCfvId && s.stepId === 'archive_spec');
+        const history = steps.filter(
+          (s) =>
+            s.cfvId !== work.currentCfvId &&
+            s.stepId === 'open_code_pr' &&
+            (s.metadata['pr'] as { merged?: boolean } | undefined)?.merged,
+        );
         const specDirectory =
           typeof dir === 'string' && /^[\w-][\w.-]*$/.test(dir) ? 'fasrun/changes/' + dir : undefined;
         const specBodies = await readSpecBodies(work.id, layers, steps, actor, sourceRefs, lifecycleStorage, audit);
@@ -6407,8 +6491,17 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
               ? (JSON.parse(Buffer.from(manifest).toString()) as Parameters<typeof reviewContext>[4])
               : undefined,
             specItems,
+            history,
           ),
-          planTasks: plan?.planDocument.metadata?.['planTasks'] ?? specTasks(specBodies.get(taskLayer?.id ?? '') ?? ''),
+          taskContinuation: archive?.metadata['nextTaskId']
+            ? { taskId: archive.metadata['nextTaskId'], summary: archive.metadata['summary'] }
+            : undefined,
+          archiveSummary:
+            archive?.metadata['archivePath'] || archive?.status === 'failed' ? archive.metadata['summary'] : undefined,
+          planTasks:
+            archive?.metadata['planTasks'] ??
+            plan?.planDocument.metadata?.['planTasks'] ??
+            specTasks(specBodies.get(taskLayer?.id ?? '') ?? ''),
           planVersion: plan?.versionNumber,
           frontSteps:
             work.phase === 'execution' && lastFront
@@ -7092,6 +7185,7 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
     } else if (reference?.kind === 'ticket') return readSource(orchestrationRepository, lifecycleStorage, work);
   }
   const lifecycle = createWorkLifecycle({
+    archivedDesignIndexService,
     notificationsFor,
     queueWriteback,
     async launchContext(work, launch) {

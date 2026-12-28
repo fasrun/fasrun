@@ -9,7 +9,7 @@ export interface UiSpecimenPageProps {
   readonly initialTheme?: ResolvedTheme;
 }
 
-/** Renders every --fasrun-* token, all 16 work statuses, all 6 execution statuses, and interactive controls for visual & a11y verification. */
+/** Renders every --fasrun-* token, all 17 work statuses, all 6 execution statuses, and interactive controls for visual & a11y verification. */
 export function UiSpecimenPage({ initialTheme = 'light' }: UiSpecimenPageProps) {
   const [theme, setTheme] = useState<ResolvedTheme>(initialTheme);
   const [activeTab, setActiveTab] = useState('statuses');
@@ -32,7 +32,7 @@ export function UiSpecimenPage({ initialTheme = 'light' }: UiSpecimenPageProps) 
           <div>
             <h1 style={{ margin: 0, fontSize: '22px' }}>Fasrun 帆驭 · 组件样张</h1>
             <p style={{ margin: '4px 0 0', color: 'var(--fasrun-color-text-secondary)', fontSize: '13px' }}>
-              覆盖浅色 / 深色语义令牌、16 种工作状态徽标、6 种执行状态徽标与核心控件变体
+              覆盖浅色 / 深色语义令牌、17 种工作状态徽标、6 种执行状态徽标与核心控件变体
             </p>
           </div>
           <Button
@@ -61,7 +61,7 @@ export function UiSpecimenPage({ initialTheme = 'light' }: UiSpecimenPageProps) 
 
         <div style={{ display: 'grid', gap: 'var(--fasrun-space-4)', marginTop: 'var(--fasrun-space-4)' }}>
           <Card
-            title="工作状态徽标（16 种）"
+            title="工作状态徽标（17 种）"
             subtitle="工作级生命周期状态，失败不是工作状态"
             testId="specimen-work-statuses"
           >

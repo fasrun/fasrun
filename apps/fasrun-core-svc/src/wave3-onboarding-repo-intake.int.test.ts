@@ -103,6 +103,7 @@ it('TC-ONB-001 bootstraps isolated tenants, pins GitHub specs and admits direct 
     reviewRequested = false,
     repairChecksPassed = false,
     mergedSpec = false;
+  const mergedArchives = new Set<string>();
   const prs = new Map<
     string,
     { number: number; head: { ref: string; sha: string }; base: { ref: string }; title: string }
@@ -219,7 +220,7 @@ it('TC-ONB-001 bootstraps isolated tenants, pins GitHub specs and admits direct 
           .toString()
           .trim();
       const snapshot = (pr: NonNullable<ReturnType<typeof prs.get>>) => {
-        const merged = mergedSpec && pr.number === 216;
+        const merged = (mergedSpec && pr.number === 216) || mergedArchives.has(pr.head.ref);
         return {
           ...pr,
           id: 123000 + pr.number,
@@ -2085,11 +2086,11 @@ it('TC-ONB-001 bootstraps isolated tenants, pins GitHub specs and admits direct 
           expect(stages[i]!.payload).toMatchObject({ stageRole: role, executorKey });
           return stages[i]!;
         };
-        const commit = (files: string[]) => {
+        const commit = (files: string[], content: Record<string, string> = {}) => {
           const base = git('rev-parse', 'HEAD').toString().trim();
           for (const file of files) {
             mkdirSync(join(fixture, file, '..'), { recursive: true });
-            writeFileSync(join(fixture, file), '# TC-SELF-' + stages.length + ' ' + base);
+            writeFileSync(join(fixture, file), content[file] ?? '# TC-SELF-' + stages.length + ' ' + base);
           }
           git('add', '--', ...files);
           git('-c', 'user.name=test', '-c', 'user.email=test@example.test', 'commit', '-qsm', 'feat: self');
@@ -2217,6 +2218,7 @@ it('TC-ONB-001 bootstraps isolated tenants, pins GitHub specs and admits direct 
         await sendPrEvent('pull_request', closed);
         const code = await stage(1, 'code_execute', 'codex');
         expect(code.payload.fetchBaseBeforeAttempt).toBe(true);
+        expect(code.payload).toMatchObject({ specChangeDir: 'SF-12-self-hosting', targetTaskId: 'T005' });
         const firstCode = commit(['README.md']);
         code.complete(firstCode);
         const review = await stage(2, 'ai_review', 'agy');
@@ -2424,6 +2426,120 @@ it('TC-ONB-001 bootstraps isolated tenants, pins GitHub specs and admits direct 
             .toString()
             .trim(),
         ).toBe(draftResult.commitSha);
+
+        git('checkout', '-q', '--detach', draftResult.commitSha);
+        let cursor = 15;
+        for (const scenario of ['single', 'continue', 'split']) {
+          const count = scenario === 'single' ? 1 : 2;
+          const specChangeDir = 'SF-4' + count + '-delivery-' + scenario;
+          const root = 'fasrun/changes/' + specChangeDir + '/';
+          const tasksPath = root + 'tasks.md';
+          const markdown = (done: number) =>
+            Array.from(
+              { length: count },
+              (_, index) =>
+                '- [' + (index < done ? 'x' : ' ') + '] T00' + (index + 1) + ' 更新 README.md — 对应 R-search-001',
+            ).join('\n');
+          const documents = {
+            [root + 'requirements.md']: '更新文档',
+            [root + 'design.md']: '# 设计\n更新文档',
+            [tasksPath]: markdown(0),
+            [root + 'specs/search/spec.md']:
+              '## ADDED Requirements\n### Requirement: R-search-001 搜索\n系统必须支持搜索。\n#### Scenario: R-search-001.S1 查询\n- GIVEN 文档\n- WHEN 搜索\n- THEN 返回结果\n',
+          };
+          commit(Object.keys(documents), documents);
+          git('push', '-q', publishRepo, 'HEAD:refs/heads/' + spec.base.ref);
+          const input = {
+            ...dual,
+            launch: { ...dual.launch, reference: undefined },
+            specChangeDir,
+            targetTaskId: 'T001',
+          };
+          const child = await request<{ work: { id: string } }>(works, input, memberId, 201);
+          let id = child.work.id;
+          for (let task = 1; task <= count; task++) {
+            const split = task > 1 && scenario === 'split';
+            if (split)
+              id = (await request<{ work: { id: string } }>(works, { ...input, targetTaskId: 'T002' }, memberId, 201))
+                .work.id;
+            const url = works + '/' + id;
+            if (task > 1 && !split) await request(url + '/continue-task', {});
+            const code = await stage(cursor++, 'code_execute', 'codex');
+            const taskId = 'T00' + task;
+            expect(code.payload).toMatchObject({ specChangeDir, targetTaskId: taskId });
+            expect(JSON.stringify(code.payload)).toContain('- [x] ' + taskId);
+            const tasks = markdown(task);
+            code.complete({ ...commit([tasksPath, 'README.md'], { [tasksPath]: tasks }), specDocuments: { tasks } });
+            (await stage(cursor++, 'ai_review', 'agy')).complete({ reviewFindings: [] });
+            await vi.waitFor(async () => expect(await request(url)).toMatchObject({ status: 'waiting_human_gate' }), {
+              timeout: 8000,
+            });
+            await resolveGate(id, 'merge_approval', 'approve');
+            const detail = await context(id);
+            expect(detail).toMatchObject({ planTasks: tasks.split('\n').map((line) => line.slice(2)) });
+            expect(prs.has('fasrun/' + detail.workKey + '-' + taskId.toLowerCase())).toBe(true);
+            const archive = 'fasrun/' + detail.workKey + '-archive';
+            expect(detail.layers).toContainEqual(
+              expect.objectContaining({
+                layer: 'tasks',
+                status: 'approved',
+                version: split ? 2 : task + 1,
+                content: tasks,
+              }),
+            );
+            expect(detail).toMatchObject({
+              prChain: expect.arrayContaining([expect.objectContaining({ kind: 'code', taskId })]) as unknown,
+            });
+            if (task < count) {
+              expect(detail).toMatchObject({ taskContinuation: { taskId: 'T002' } });
+              expect(prs.has(archive)).toBe(false);
+              await request(url + '/continue-task', { taskId: 'T001' }, memberId, 409);
+            } else {
+              expect(await request(url), JSON.stringify(detail.steps.slice(-3))).toMatchObject({ status: 'completed' });
+              if (split) {
+                expect(await request(works + '/' + child.work.id)).toMatchObject({ status: 'completed' });
+                expect(await context(child.work.id)).toMatchObject({
+                  planTasks: tasks.split('\n').map((line) => line.slice(2)),
+                });
+              }
+              expect(split ? await context(child.work.id) : detail).toMatchObject({
+                prChain: [
+                  ...Array.from({ length: count }, (_, i) => ({ kind: 'code', taskId: 'T00' + (i + 1) })),
+                  { kind: 'archive' },
+                ],
+              });
+              expect(
+                git('--git-dir=' + publishRepo, 'show', archive + ':fasrun/specs/search/spec.md').toString(),
+              ).toContain('R-search-001');
+              const files = git('--git-dir=' + publishRepo, 'ls-tree', '-r', '--name-only', archive).toString();
+              expect(files).toContain('-' + specChangeDir + '/tasks.md');
+              expect(files).not.toContain(tasksPath);
+              const observer = new pg.Pool({ connectionString: db.ownerUrl });
+              try {
+                expect(
+                  (
+                    await observer.query(
+                      'select id from spec.archived_design_index where org_id=$1 and change_name=$2',
+                      [orgId, specChangeDir],
+                    )
+                  ).rowCount,
+                ).toBe(1);
+              } finally {
+                await observer.end();
+              }
+              await request(works, input, memberId, 409);
+              if (split) {
+                expect(detail).toMatchObject({ archiveSummary: expect.stringContaining('待合入') as unknown });
+                git('--git-dir=' + publishRepo, 'update-ref', 'refs/heads/' + spec.base.ref, 'refs/heads/' + archive);
+                mergedArchives.add(archive);
+                await request(url + '/sync-pr', {});
+                expect(await context(id)).toMatchObject({
+                  archiveSummary: expect.stringContaining('已合入') as unknown,
+                });
+              }
+            }
+          }
+        }
         for (const other of others) await directory.reactivateMember(orgId, other.id, memberId);
         solo = false;
         wave4 = false;

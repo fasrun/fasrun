@@ -1150,6 +1150,8 @@ export const portalApi = {
       '/api/orchestration/v1/work-create-options?' + new URLSearchParams({ teamId, repo }).toString(),
       signal,
     ),
+  continueTask: (id: string, taskId: string) =>
+    request<{ workId: string }>(works + '/' + encodeURIComponent(id) + '/continue-task', undefined, { taskId }),
   create: (input: object, key: string) => request<{ work: Work }>(works, undefined, input, key),
   editableWork: (id: string, signal: AbortSignal) =>
     request<Omit<Work, 'launch'> & { launch?: CreateWorkFormValues['launch'] }>(

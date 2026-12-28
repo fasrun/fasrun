@@ -364,11 +364,14 @@ export function createTeamOrchestrationService(
         phase: 'front',
         source: 'workflow',
         planDocument:
-          workflowMatch || input.onboardingReviewHours
+          workflowMatch || input.onboardingReviewHours || parsed.specChangeDir
             ? {
                 ...frontPlan,
                 metadata: {
                   ...frontPlan.metadata,
+                  ...(parsed.specChangeDir
+                    ? { specChangeDir: parsed.specChangeDir, targetTaskId: parsed.targetTaskId }
+                    : {}),
                   ...(workflowMatch ? { workflowMatch } : {}),
                   ...(input.onboardingReviewHours ? { onboardingReviewHours: input.onboardingReviewHours } : {}),
                 },

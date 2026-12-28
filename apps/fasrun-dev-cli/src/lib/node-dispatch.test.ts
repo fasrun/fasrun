@@ -406,6 +406,13 @@ it(
       const existing = join(repo, 'fasrun/changes/SF-10-polish');
       mkdirSync(existing, { recursive: true });
       writeFileSync(join(existing, 'requirements.md'), '# Requirements');
+      const pendingTasks = '- [ ] T001 编码 — 对应 R-demo-001\n- [ ] T002 发布 — 对应 R-demo-001';
+      writeFileSync(join(existing, 'tasks.md'), pendingTasks);
+      mkdirSync(join(existing, 'specs/demo'), { recursive: true });
+      writeFileSync(
+        join(existing, 'specs/demo/spec.md'),
+        '## ADDED Requirements\n### Requirement: R-demo-001 编码\n系统必须支持编码。\n#### Scenario: R-demo-001.S1 编码\n- WHEN 提交\n- THEN 编码\n',
+      );
       git(repo, 'add', 'fasrun');
       git(
         repo,
@@ -448,6 +455,7 @@ it(
       const out: NodeStreamFrame[] = [];
       let invalid = true;
       let revision = false;
+      let coding = '';
       const handler = createDispatchHandler(
         'org',
         (data) => {
@@ -463,6 +471,7 @@ it(
             mkdirSync(dir, { recursive: true });
             for (const name of revision ? ['requirements'] : ['design', 'tasks', 'requirements'])
               writeFileSync(join(dir, name + '.md'), '# ' + name);
+            if (coding) writeFileSync(join(cwd, 'fasrun/changes/SF-10-polish/tasks.md'), coding);
             if (invalid) {
               const bad = join(cwd, 'fasrun/specs/demo');
               mkdirSync(bad, { recursive: true });
@@ -489,6 +498,22 @@ it(
         specDocuments: { tasks: '# tasks' },
       });
       expect(out.at(-1)?.payload.bundleBase64).toBeTypeOf('string');
+      const code = {
+        ...frame.payload,
+        specDraft: false,
+        stageRole: 'code_execute',
+        specChangeDir: 'SF-10-polish',
+        targetTaskId: 'T001',
+      };
+      coding = pendingTasks.replace('[ ]', '[x]');
+      await handler.receive({ ...frame, runId: 'run_code', payload: { ...code, attemptNumber: 5 } });
+      expect(out.at(-1)?.payload).toMatchObject({ status: 'completed', specDocuments: { tasks: coding } });
+      expect(out.at(-1)?.payload.specValidated).toBeUndefined();
+      coding = coding.replace('[ ]', '[x]');
+      await handler.receive({ ...frame, runId: 'run_overreach', payload: { ...code, attemptNumber: 6 } });
+      expect(out.at(-1)?.payload.status).toBe('failed');
+      expect(out.at(-1)?.payload.bundleBase64).toBeUndefined();
+      coding = '';
       revision = true;
       await handler.receive({ ...frame, runId: 'run_3', payload: { ...frame.payload, attemptNumber: 3 } });
       expect(out.at(-1)?.payload).toMatchObject({

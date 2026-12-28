@@ -18,6 +18,7 @@ export const WORK_SORT_MODES = ['priority', 'confidence'] as const;
 export type WorkSortMode = (typeof WORK_SORT_MODES)[number];
 
 export interface WorkListOptions {
+  readonly waitingForChange?: { repo: string; changeDir: string };
   readonly sort?: WorkSortMode | undefined;
   readonly teamId?: string | null | undefined;
   readonly visibleTeamIds?: readonly string[] | undefined;

@@ -1,5 +1,5 @@
 import { execFileSync } from 'node:child_process';
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -7,7 +7,7 @@ import Fastify from 'fastify';
 import { it, expect, vi } from 'vitest';
 import { githubApi, registerGithubOnboarding } from './github-onboarding.js';
 import { githubPr } from './github-pr.js';
-import { readBaseBundle, pushDelivery } from './git-remote.js';
+import { changeTree, readBaseBundle, pushDelivery } from './git-remote.js';
 
 it('publishes only a verified attempt, updates an open PR and never posts an approval', async () => {
   const cwd = mkdtempSync(join(tmpdir(), 'publish-test-'));
@@ -298,5 +298,51 @@ it.each([
     expect(fetchFn).not.toHaveBeenCalled();
   } finally {
     await server.close();
+  }
+});
+
+it('archives exactly the verified main tree and rejects stale or unfinished tasks', async () => {
+  const cwd = mkdtempSync(join(tmpdir(), 'archive-test-'));
+  const dir = 'SF-41-delivery',
+    root = 'fasrun/changes/' + dir + '/';
+  const git = (...args: string[]) =>
+    execFileSync(
+      'git',
+      ['-c', 'user.email=test@example.test', '-c', 'user.name=Test', '-c', 'core.hooksPath=/dev/null', ...args],
+      { cwd, encoding: 'utf8', env: { PATH: process.env.PATH, HOME: cwd, GIT_CONFIG_NOSYSTEM: '1' } },
+    ).trim();
+  try {
+    git('init', '-qb', 'main');
+    mkdirSync(join(cwd, root, 'specs/search'), { recursive: true });
+    writeFileSync(
+      join(cwd, root, 'specs/search/spec.md'),
+      '## ADDED Requirements\n### Requirement: R-search-001 搜索\n系统必须支持搜索。\n#### Scenario: R-search-001.S1 查询\n- GIVEN 文档\n- WHEN 搜索\n- THEN 返回结果\n',
+    );
+    writeFileSync(join(cwd, root, 'design.md'), '# 设计\n');
+    const local = pathToFileURL(cwd).href;
+    const options = { date: '2026-12-28', baseCommitSha: '' };
+    for (const flag of [' ', 'x']) {
+      writeFileSync(join(cwd, root, 'tasks.md'), '- [' + flag + '] T001 搜索 — 对应 R-search-001\n');
+      git('add', 'fasrun');
+      git('commit', '-qm', 'task');
+      if (flag === 'x') await expect(changeTree(local, '', 'main', dir, options)).rejects.toThrow('base changed');
+      options.baseCommitSha = git('rev-parse', 'HEAD');
+      if (flag === ' ') await expect(changeTree(local, '', 'main', dir, options)).rejects.toThrow('not ready');
+    }
+    const result = await changeTree(local, '', 'main', dir, options);
+    expect(result.snapshot.specFiles[root + 'design.md']).toBe('# 设计\n');
+    await pushDelivery(local, '', {
+      ...result.delivery!,
+      baseBranch: 'main',
+      baseCommitSha: options.baseCommitSha,
+      headBranch: 'fasrun/WRK-41-archive',
+    });
+    expect(git('show', 'fasrun/WRK-41-archive:fasrun/changes/archive/2026-12-28-' + dir + '/tasks.md')).toContain(
+      '[x]',
+    );
+    expect(git('show', 'fasrun/WRK-41-archive:fasrun/specs/search/spec.md')).toContain('R-search-001');
+    expect(git('rev-parse', 'main')).toBe(options.baseCommitSha);
+  } finally {
+    rmSync(cwd, { recursive: true, force: true });
   }
 });

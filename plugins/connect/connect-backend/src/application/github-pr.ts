@@ -9,7 +9,7 @@ export const prCommands = (repo: z.ZodType<string>) =>
       action: z.literal('publishPr'),
       id: z.string().min(1),
       repo,
-      headBranch: deliveryBranch,
+      headBranch: deliveryBranch.refine((v) => !v.endsWith('-archive')),
       baseBranch: z.string().min(1).max(255),
       commitSha: sha,
       baseCommitSha: sha,

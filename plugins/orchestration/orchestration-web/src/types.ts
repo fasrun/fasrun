@@ -148,6 +148,7 @@ export interface WorkLightweightFeedback {
 }
 
 export interface GateProgress {
+  nextTaskId?: string;
   gateKind?: 'waiting_input' | 'spec_review' | 'merge_approval' | 'acceptance' | 'needs_human';
   mergeQueued?: boolean;
   mergeQueuePosition?: number | null;

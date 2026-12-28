@@ -18,7 +18,7 @@ export function statusOf(status: string): WorkStatusCode {
 export function gateStatus(work: Work, pendingKind?: string): WorkStatusCode | undefined {
   if (isArchivedWork(work.status) || work.status === 'failed') return;
   if (work.progress?.mergeQueued || work.reviewPrs?.some((pr) => pr.status === 'merge_queued')) return 'merge_queued';
-  return gateWorkStatus(work.progress?.gateKind ?? pendingKind);
+  return work.progress?.nextTaskId ? 'task_pending' : gateWorkStatus(work.progress?.gateKind ?? pendingKind);
 }
 
 interface TenantHomeProps {

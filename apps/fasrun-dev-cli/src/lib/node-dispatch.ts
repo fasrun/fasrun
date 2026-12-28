@@ -31,7 +31,7 @@ import {
   type NodeStreamFrame,
   type ExecutionUsageSummary,
 } from '@fasrun/plugin-environment-common';
-import { specDraftDirectory, sfChangeDir } from '@fasrun/plugin-spec-common';
+import { specTaskRows, specDraftDirectory, sfChangeDir } from '@fasrun/plugin-spec-common';
 import { runSpecValidate, formatSpecErrors } from './spec-validate.js';
 import { executable } from './node-capabilities.js';
 
@@ -575,6 +575,40 @@ export function createDispatchHandler(orgId: string, send: NodeGrpcClient['sendF
         onQuestion: ({ questionId, prompt }) =>
           emit('question', { questionId: clean(questionId).slice(0, 100), prompt: clean(prompt) }),
         async reviewCommit(artifact) {
+          const directory = p['specChangeDir'];
+          if (!spec && !standalone && typeof directory === 'string' && validPart(directory)) {
+            const path = 'fasrun/changes/' + directory + '/tasks.md';
+            const opts = {
+              cwd: specTree,
+              signal: abort.signal,
+              env: { PATH: process.env.PATH, GIT_CONFIG_GLOBAL: '/dev/null', GIT_CONFIG_NOSYSTEM: '1' },
+            };
+            const entry = await git('git', ['ls-tree', artifact.commitSha, '--', path], opts);
+            if (/^100(?:644|755) blob /.test(entry.stdout)) {
+              const { stdout } = await git('git', ['cat-file', 'blob', artifact.commitSha + ':' + path], opts);
+              if (stdout.length > 65536) throw new DispatchError('任务清单超过 65536 字符，无法完整上报');
+              specDocuments['tasks'] = redactNodeText(stdout, 65536);
+            }
+            const target = p['targetTaskId'];
+            if (p['stageRole'] === 'code_execute' && typeof target === 'string') {
+              const before = specTaskRows(
+                (await git('git', ['cat-file', 'blob', artifact.baseCommitSha + ':' + path], opts)).stdout,
+              );
+              const after = specTaskRows(specDocuments['tasks'] ?? '');
+              const flags = new Map(after.map((row) => [row.taskId, row.done]));
+              if (
+                !before.some((row) => row.taskId === target && !row.done) ||
+                !flags.get(target) ||
+                flags.size !== before.length ||
+                after.length !== before.length ||
+                before.some((row) => row.taskId !== target && flags.get(row.taskId) !== row.done)
+              ) {
+                throw new DispatchError(
+                  '编码提交必须仅勾选本轮目标任务 ' + target + '，不得增删任务或更改其他任务状态',
+                );
+              }
+            }
+          }
           if (spec) {
             const changeDir = specDraftDirectory(
               artifact.changedFiles,
@@ -851,7 +885,9 @@ export function createDispatchHandler(orgId: string, send: NodeGrpcClient['sendF
 
         activeElapsedMs: result.activeElapsedMs,
         tokens,
-        ...(spec && result.status === 'completed' ? { specValidated: true, specDocuments } : {}),
+        ...(result.status === 'completed' && (spec || specDocuments['tasks'])
+          ? { ...(spec ? { specValidated: true } : {}), specDocuments }
+          : {}),
         summary:
           (result.failureKind === 'hook_failed' && clean(result.failureDetail)) ||
           summary ||

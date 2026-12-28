@@ -7,7 +7,7 @@ import type { ControlFlowVersion, StepRunRecord } from '@fasrun/plugin-orchestra
 import type { SpecLayerRecord } from '@fasrun/plugin-spec-common';
 import { redactNodeText } from '@fasrun/plugin-environment-backend';
 import { roleLabelZh } from '@fasrun/plugin-identity-common';
-import { policyFor, deliveryContext, type Review, type Delivery } from './work-delivery.js';
+import { policyFor, deliveryContext, type ReviewPr, type Review, type Delivery } from './work-delivery.js';
 
 const layerLabels: Record<string, string> = { requirements: '需求', design: '设计', tasks: '任务' };
 const titles: Record<string, string> = {
@@ -28,6 +28,8 @@ export function gateProgress(
   if (work.status === 'needs_human') return { gateKind: 'needs_human' };
   if (work.status !== 'waiting_human_gate' && work.status !== 'waiting_input') return {};
   const current = steps.filter((s) => s.cfvId === work.currentCfvId);
+  const nextTaskId = current.find((s) => s.stepId === 'archive_spec')?.metadata['nextTaskId'];
+  if (typeof nextTaskId === 'string') return { nextTaskId };
   const gate = current.findLast((s) => s.status === 'waiting_gate');
   const front = work.phase === 'front';
   const pr = current.find((s) => s.stepId === (front ? 'front_draft_spec' : 'open_code_pr'))?.metadata['pr'] as
@@ -192,6 +194,7 @@ export function reviewContext(
   names: Map<string, string>,
   manifest?: { status: string; testAccountMask: string | null; captured: Record<string, string> },
   specItems: readonly UnifiedWorkItem[] = [],
+  history: readonly StepRunRecord[] = [],
 ) {
   const context = deliveryContext(rows);
   const by = (id: string) => rows.find((s) => s.stepId === id);
@@ -205,8 +208,22 @@ export function reviewContext(
   const sorted = [...layers].sort(
     (a, b) => Object.keys(layerLabels).indexOf(a.layer) - Object.keys(layerLabels).indexOf(b.layer),
   );
+  const sharedPrs =
+    (by('archive_spec')?.metadata['sharedPrs'] as
+      | (Pick<
+          ReviewPr,
+          'prNumber' | 'prUrl' | 'headBranch' | 'baseBranch' | 'title' | 'mergedAt' | 'kind' | 'status'
+        > & { taskId: string; layerLabel: string; reviewers: never[] })[]
+      | undefined) ?? [];
   const specPrs = sorted
-    .filter((l) => l.prNumber && l.prUrl)
+    .filter(
+      (l) =>
+        l.prNumber &&
+        l.prUrl &&
+        !sharedPrs.some((pr) => pr.prNumber === l.prNumber) &&
+        l.prNumber !== code?.prNumber &&
+        !history.some((step) => (step.metadata['pr'] as ReviewPr | undefined)?.prNumber === l.prNumber),
+    )
     .map((l) => {
       const synced = specItems.find((item) => item.externalNumber === l.prNumber);
       return {
@@ -241,6 +258,7 @@ export function reviewContext(
   const released = risk?.['ruleReleased'] === true;
   const draft = by('front_draft_spec');
   const spec = draft?.metadata['pr'] as GithubPrSnapshot | undefined;
+  const archivePr = by('archive_spec')?.metadata['archivePr'] as GithubPrSnapshot | undefined;
   const chain = [
     ...(spec
       ? [
@@ -271,8 +289,22 @@ export function reviewContext(
           },
         ]
       : specPrs),
+    ...history.map((step) => {
+      const pr = step.metadata['pr'] as ReviewPr;
+      return {
+        ...pr,
+        taskId: step.metadata['taskId'],
+        layerLabel: '代码',
+        reviewers: pr.reviewers.map((r) => ({
+          name: r.login,
+          role: '代码评审人',
+          status: r.state === 'APPROVED' ? '已批准' : '已评审',
+        })),
+      };
+    }),
     ...context.reviewPrs.map((pr) => ({
       ...pr,
+      taskId: by('open_code_pr')?.metadata['taskId'],
       ...(by('execute_work')?.metadata['assignment'] as object),
       layerLabel: '代码',
       reviewers: [
@@ -284,6 +316,22 @@ export function reviewContext(
         ...(released ? [{ name: '平台账号', role: '自动合并规则', status: '规则放行' }] : []),
       ],
     })),
+    ...sharedPrs,
+    ...(archivePr
+      ? [
+          {
+            ...archivePr,
+            kind: 'archive',
+            reviewers: archivePr.reviewers.map((r) => ({
+              name: r.login,
+              role: '归档评审人',
+              status: r.state === 'APPROVED' ? '已批准' : '已评审',
+            })),
+            status: archivePr.merged ? 'merged' : archivePr.state === 'closed' ? 'closed' : 'pending_review',
+            layerLabel: '规格归档',
+          },
+        ]
+      : []),
   ];
   const prChain = chain.map((p, i) => ({ ...p, order: i + 1, dependsOnPrNumber: chain[i - 1]?.prNumber ?? undefined }));
   const scope = by('check_execution_scope');

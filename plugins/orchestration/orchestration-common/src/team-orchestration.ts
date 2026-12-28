@@ -268,7 +268,24 @@ export interface WorkCreateOptions {
   }[];
 }
 
+export const ContinueTaskSchema = z
+  .object({
+    taskId: z
+      .string()
+      .regex(/^T\d{1,12}$/)
+      .optional(),
+  })
+  .strict();
 export const CreateWorkbenchWorkInputSchema = z.object({
+  specChangeDir: z
+    .string()
+    .max(160)
+    .regex(/^(?:SF-\d+-[A-Za-z0-9]+(?:[._-][A-Za-z0-9]+)*|WRK-\d+-spec)$/)
+    .optional(),
+  targetTaskId: z
+    .string()
+    .regex(/^T\d{1,12}$/)
+    .optional(),
   launch: WorkLaunchSchema.optional(),
   teamId: z.string().trim().min(1).max(128),
   projectId: z.string().trim().min(1).max(128),

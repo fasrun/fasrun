@@ -1,4 +1,4 @@
-import { matchesFasfilePathPattern } from '@fasrun/plugin-spec-common';
+import { specTaskRows, archiveSpecs, matchesFasfilePathPattern } from '@fasrun/plugin-spec-common';
 import { snapshotTraces } from './snapshot-traces.js';
 import { registrationOptions } from '@fasrun/plugin-connect-common';
 import { repositoryScope } from './repository-scope.js';
@@ -195,9 +195,9 @@ export const readGitRemote: GitReader = async (remote, basic, snapshot, trunk) =
 export const deliveryBranch = z
   .string()
   .max(96)
-  .regex(/^fasrun\/WRK-\d+(?:-spec|-attempt-\d+)?$/);
+  .regex(/^fasrun\/WRK-\d+(?:-spec|-attempt-\d+|-t\d+|-archive)?$/);
 export const bundleLimit = 8 * 1024 * 1024;
-function deliveryGit(cwd: string, local: boolean, token: string) {
+function deliveryGit(cwd: string, local: boolean, token: string, stamp?: string) {
   return async function git(args: string[], network = false) {
     const { stdout } = await execute(
       'git',
@@ -216,7 +216,7 @@ function deliveryGit(cwd: string, local: boolean, token: string) {
         cwd,
         timeout: 30000,
         killSignal: 'SIGKILL',
-        maxBuffer: 256000,
+        maxBuffer: 1024 * 1024,
         env: {
           PATH: process.env.PATH,
           HOME: cwd,
@@ -226,6 +226,7 @@ function deliveryGit(cwd: string, local: boolean, token: string) {
           GIT_TERMINAL_PROMPT: '0',
           GIT_ALLOW_PROTOCOL: local ? 'file' : 'https',
           GIT_NO_REPLACE_OBJECTS: '1',
+          ...(stamp ? { GIT_AUTHOR_DATE: stamp, GIT_COMMITTER_DATE: stamp } : {}),
           ...(network && !local
             ? {
                 GIT_CONFIG_COUNT: '1',
@@ -236,7 +237,7 @@ function deliveryGit(cwd: string, local: boolean, token: string) {
         },
       },
     );
-    return args.includes('-z') ? stdout : stdout.trim();
+    return args.includes('-z') || (args[0] === 'cat-file' && args[1] === 'blob') ? stdout : stdout.trim();
   };
 }
 
@@ -325,7 +326,10 @@ export async function pushDelivery(
       ],
       true,
     );
-    if (input.repairPrNumber && (await git(['rev-parse', 'FETCH_HEAD'])) !== baseCommitSha)
+    if (
+      (input.repairPrNumber || headBranch.endsWith('-archive')) &&
+      (await git(['rev-parse', 'FETCH_HEAD'])) !== baseCommitSha
+    )
       throw Error('PR head changed');
     await git(['merge-base', '--is-ancestor', baseCommitSha, 'FETCH_HEAD']);
     await writeFile(join(cwd, 'attempt.bundle'), bytes, { mode: 0o600, flag: 'wx' });
@@ -393,4 +397,105 @@ export async function mergeLocalPull(remote: string, base: string, head: string,
     ]);
   }
   await git(['update-ref', target, next, before]);
+}
+
+// Only the server can compute the archive diff. The caller cannot supply arbitrary paths or file contents.
+// A bare index also avoids checking out filters, links and executable files from the repository.
+export async function changeTree(
+  remote: string,
+  token: string,
+  branch: string,
+  dir: string,
+  archive?: { date: string; baseCommitSha: string },
+) {
+  const local = remote.startsWith('file:///') && !token;
+  if (!local && !/^https:\/\/github\.com\/[\w.-]+\/[\w.-]+\.git$/.test(remote)) throw Error('Invalid remote');
+  if (!/^[\w][\w.-]*$/.test(dir) || dir === 'archive') throw Error('Invalid change');
+  const cwd = await mkdtemp(join(tmpdir(), 'fasrun-change-'));
+  const git = deliveryGit(cwd, local, token, archive && archive.date + 'T00:00:00Z');
+  try {
+    const ref = 'refs/heads/' + branch;
+    await git(['init', '--bare', '--quiet', '--template=', '.']);
+    await git(['check-ref-format', ref]);
+    await git(['fetch', '--no-tags', '--no-recurse-submodules', '--', remote, ref], true);
+    const sha = await git(['rev-parse', 'FETCH_HEAD']);
+    if (archive && archive.baseCommitSha !== sha) throw Error('Archive base changed');
+    const source = 'fasrun/changes/' + dir + '/';
+    const target = archive ? 'fasrun/changes/archive/' + archive.date + '-' + dir + '/' : undefined;
+    const listing = await git([
+      'ls-tree',
+      '-rz',
+      sha,
+      '--',
+      'fasrun/config.yaml',
+      'fasrun/specs/',
+      source,
+      ...(target ? [target] : []),
+    ]);
+    const specFiles: Record<string, string> = {};
+    const moves = [];
+    let size = 0;
+    for (const line of listing.split('\0').filter(Boolean)) {
+      const match = /^(100644|100755) blob ([a-f0-9]{40})\t(fasrun\/.+)$/.exec(line);
+      if (!match || match[3]!.includes('\uFFFD')) throw Error('Unsafe spec tree');
+      const path = match[3]!;
+      if (target && path.startsWith(target)) throw Error('Archive already exists');
+      if (path !== 'fasrun/config.yaml' && !path.startsWith(source) && !path.endsWith('/spec.md')) continue;
+      const body = await git(['cat-file', 'blob', match[2]!]);
+      if ((size += Buffer.byteLength(body)) > 8000000 || body.includes('\uFFFD') || body.includes('\0'))
+        throw Error('Invalid spec content');
+      specFiles[path] = body;
+      if (path.startsWith(source)) moves.push({ path, mode: match[1]!, hash: match[2]! });
+    }
+    const snapshot = { sha, branch, specFiles, fasfile: '' };
+    if (!archive || !target) return { snapshot };
+    const files = Object.fromEntries(Object.entries(specFiles).map(([k, v]) => [k.slice(7), v]));
+    const result = archiveSpecs({ changeDir: dir, date: archive.date, files });
+    const tasks = specTaskRows(files['changes/' + dir + '/tasks.md'] ?? '');
+    if (
+      !result.ok ||
+      !tasks.length ||
+      tasks.some((row) => !row.done) ||
+      new Set(tasks.map((row) => row.taskId)).size !== tasks.length
+    )
+      throw Error('Change not ready');
+    await git(['read-tree', sha]);
+    for (const { path, mode, hash } of moves) {
+      await git(['--work-tree=.', 'update-index', '--force-remove', '--', path]);
+      await git([
+        '--work-tree=.',
+        'update-index',
+        '--add',
+        '--cacheinfo',
+        mode,
+        hash,
+        target + path.slice(source.length),
+      ]);
+    }
+    for (const [path, content] of Object.entries(result.updatedSpecs)) {
+      if (!/^specs\/[\w.-]+\/spec\.md$/.test(path)) throw Error('Unexpected spec path');
+      await writeFile(join(cwd, 'merged.md'), content);
+      const blob = await git(['hash-object', '-w', '--no-filters', 'merged.md']);
+      await git(['--work-tree=.', 'update-index', '--add', '--cacheinfo', '100644', blob, 'fasrun/' + path]);
+    }
+    const tree = await git(['write-tree']);
+    const commitSha = await git([
+      '-c',
+      'user.name=Fasrun',
+      '-c',
+      'user.email=archive@fasrun.invalid',
+      'commit-tree',
+      tree,
+      '-p',
+      sha,
+      '-m',
+      'chore(spec): 归档 ' + dir + '\n\nSigned-off-by: Fasrun <archive@fasrun.invalid>',
+    ]);
+    await git(['update-ref', 'HEAD', commitSha]);
+    await git(['bundle', 'create', '--version=2', 'archive.bundle', sha + '..HEAD']);
+    const bundleBase64 = (await readFile(join(cwd, 'archive.bundle'))).toString('base64');
+    return { snapshot, delivery: { commitSha, bundleBase64 } };
+  } finally {
+    await rm(cwd, { recursive: true, force: true });
+  }
 }

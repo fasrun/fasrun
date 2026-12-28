@@ -262,8 +262,47 @@ export function TenantWorks({
           : undefined;
       return {
         ...context,
+        ...(context.specDirectory && summary && data.permissions.has('work.create')
+          ? {
+              splitTask: (taskId: string, text: string) =>
+                run(async () => {
+                  const binding = data.repos.find((r) => r.repo === summary.repo && r.teamId === summary.teamId);
+                  if (!binding) throw Error('请先确认仓库与团队绑定');
+                  const specChangeDir = context.specDirectory!.slice('fasrun/changes/'.length);
+                  const child = await portalApi.create(
+                    {
+                      teamId: summary.teamId,
+                      projectId: binding.id,
+                      repo: summary.repo,
+                      specChangeDir,
+                      targetTaskId: taskId,
+                      title: (taskId + ' ' + text).slice(0, 500),
+                      goal: '按已合入规格 ' + specChangeDir + ' 执行 ' + taskId,
+                      callMode: summary.callMode,
+                      processTemplateId: summary.processTemplateId,
+                      workType: summary.workType,
+                    },
+                    'task.' + id + '.' + taskId,
+                  );
+                  refresh();
+                  navigate('/works/detail?work=' + encodeURIComponent(child.work.id));
+                  return '子工作已创建';
+                }),
+            }
+          : {}),
         ...(data.permissions.has('work.create') || data.permissions.has('work.intervene')
           ? {
+              ...(context.taskContinuation
+                ? {
+                    continueTask: (taskId: string) =>
+                      run(async () => {
+                        await portalApi.continueTask(id, taskId);
+                        refreshInspector((n) => n + 1);
+                        refresh();
+                        return '已提交续跑请求';
+                      }),
+                  }
+                : {}),
               reviewPr: async () => {
                 await portalApi.reviewPr(id);
               },
@@ -343,6 +382,9 @@ export function TenantWorks({
       works,
       data.todos,
       data.providers,
+      data.repos,
+      run,
+      navigate,
       session.teamId,
       session.user.memberId,
       refresh,

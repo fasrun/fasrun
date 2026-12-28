@@ -51,7 +51,11 @@ function inline(text: string): ReactNode[] {
   return parts;
 }
 
-export function markdownPreview(source: string, onToggle?: (next: string) => void) {
+export function markdownPreview(
+  source: string,
+  onToggle?: (next: string) => void,
+  taskActions?: (text: string, done: boolean) => ReactNode,
+) {
   const lines = source.split('\n');
   const content: ReactNode[] = [];
   let total = 0,
@@ -172,6 +176,7 @@ export function markdownPreview(source: string, onToggle?: (next: string) => voi
               />
               <span className="md-task-text">{inline(task[3]!)}</span>
             </label>
+            {taskActions?.(task[3]!, checked)}
           </li>,
         );
       }

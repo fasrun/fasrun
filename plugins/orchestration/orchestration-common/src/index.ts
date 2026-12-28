@@ -112,6 +112,7 @@ export {
   isDocumentationGoal,
   type WorkLaunch,
   type WorkCreateOptions,
+  ContinueTaskSchema,
   CreateWorkbenchWorkInputSchema,
   DispatchBudgetReleaseInputSchema,
   DispatchReorderInputSchema,

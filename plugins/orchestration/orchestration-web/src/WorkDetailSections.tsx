@@ -94,8 +94,43 @@ export function SpecContent({
 }) {
   const prefix = useId();
   const [current, setCurrent] = useState<string>();
+  const archivePr = context.prChain?.find((p) => p.kind === 'archive');
   const taskContent = layers.find((l) => l.layer === 'tasks')?.content;
-  const taskPreview = taskContent ? markdownPreview(taskContent) : undefined;
+  const taskActions = (text: string, checked: boolean) => {
+    const match = /^(T\d+)\b\s*(.*)$/.exec(text.trim());
+    if (!match) return null;
+    const id = match[1]!;
+    if (checked) {
+      const pr = context.prChain?.find((pr) => pr.kind === 'code' && pr.status === 'merged' && pr.taskId === id);
+      return pr?.prUrl.startsWith('https://') ? (
+        <a className="wi-pill" href={pr.prUrl} target="_blank" rel="noreferrer">
+          PR #{pr.prNumber}
+        </a>
+      ) : null;
+    }
+    if (
+      !context.specDirectory ||
+      context.workStatus === 'completed' ||
+      context.workStatus === 'cancelled' ||
+      context.prChain?.some((p) => p.kind === 'spec' && p.status !== 'merged')
+    )
+      return null;
+    return (
+      <span className="wd-task-actions">
+        {context.taskContinuation && context.continueTask && (
+          <button type="button" onClick={() => context.continueTask?.(id)}>
+            继续执行
+          </button>
+        )}
+        {context.splitTask && (
+          <button type="button" onClick={() => context.splitTask?.(id, match[2] ?? '')}>
+            拆为子工作
+          </button>
+        )}
+      </span>
+    );
+  };
+  const taskPreview = taskContent ? markdownPreview(taskContent, undefined, taskActions) : undefined;
   const taskLines = taskPreview?.total ? [] : (context.planTasks ?? []);
   const tasks = taskLines.map((text) => {
     const match = text.match(/^\s*(?:[-*+]\s+)?(?:\[([ xX])\]\s+)?(T\d+\b)?\s*(.*)$/s);
@@ -214,6 +249,17 @@ export function SpecContent({
         >
           {l.layer === 'tasks' && known && (
             <div className="wd-tasks">
+              {context.taskContinuation && <p>{context.taskContinuation.summary}</p>}
+              {context.archiveSummary && (
+                <p>
+                  {context.archiveSummary}{' '}
+                  {archivePr?.prUrl.startsWith('https://') && (
+                    <a href={archivePr.prUrl} target="_blank" rel="noreferrer">
+                      查看归档 PR
+                    </a>
+                  )}
+                </p>
+              )}
               <progress value={done} max={total} aria-label="任务完成进度" />
             </div>
           )}
@@ -231,6 +277,7 @@ export function SpecContent({
                     <input aria-label={'任务 ' + (i + 1)} type="checkbox" checked={task.done} disabled />
                   )}
                   {task.code && <code>{task.code}</code>} <span>{task.label}</span>
+                  {task.code && task.done !== undefined && taskActions(task.code + ' ' + task.label, task.done)}
                 </div>
               ))}
             </div>
@@ -351,6 +398,10 @@ const auditLabels: Record<string, string> = {
   'orchestration.review.returned': '评审打回重做',
   'orchestration.pr.merge_queued': '已加入合并队列',
   'orchestration.pr.merged': '已合并 PR',
+  'orchestration.task.started': '开始执行规格任务',
+  'orchestration.task.synchronized': '同步规格任务进度',
+  'orchestration.task.sync_failed': '规格任务同步失败',
+  'spec.change_archived': '已生成规格归档',
   'orchestration.pr.repair': '原分支续修',
   'orchestration.ai_review': '完成 AI 代码评审',
   'connect.issue_comment_failed': '源工单回写失败',

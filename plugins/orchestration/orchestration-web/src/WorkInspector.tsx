@@ -54,6 +54,10 @@ export interface InspectorContext {
   triggerMemberName?: string;
   referencedContext?: { referencedSpecs: string[]; referencedGuidelines: string[]; fasfileConstraints: string[] };
   specDirectory?: string;
+  taskContinuation?: { taskId: string; summary: string };
+  archiveSummary?: string;
+  continueTask?: (taskId: string) => void;
+  splitTask?: (taskId: string, text: string) => void;
   externalTicketSummary?: string;
   archivedConfiguration?: { workType: string; callMode: string; maxReplans: number };
   conversations?: {
@@ -75,6 +79,7 @@ export interface InspectorContext {
   repairing?: boolean;
   repairAttempts?: number;
   prChain?: {
+    taskId?: string;
     mergeQueuePosition?: number | null;
     checks?: {
       name: string;
@@ -384,14 +389,18 @@ function Timeline({
   const latest = currentRun ?? row.work.latestRun;
   const attempt = latest?.attemptNumber;
   const spec =
-    context?.prChain?.find((p) => p.kind === 'spec')?.prNumber ?? context?.layers.find((l) => l.prNumber)?.prNumber;
+    context?.prChain?.find((p) => p.kind === 'spec')?.prNumber ??
+    context?.layers.find(
+      (l) => l.prNumber && !context.prChain?.some((p) => p.kind === 'code' && p.prNumber === l.prNumber),
+    )?.prNumber;
   const codePrs = context?.prChain?.filter((p) => p.kind === 'code');
   const reviews = codePrs?.length ? codePrs : row.work.reviewPrs;
   const review = reviews.at(-1)?.prNumber;
   const progress = row.work.progress;
   const auth = row.work.authorizationRecordId;
   const clarification = context?.controlFlow?.steps.filter((s) => stepStage(s.catalogKey) === 1);
-  const checks = context?.prChain?.at(-1)?.ciSummary;
+  const checks = codePrs?.at(-1)?.ciSummary ?? context?.prChain?.at(-1)?.ciSummary;
+  const archivePr = context?.prChain?.find((pr) => pr.kind === 'archive');
   const pills = [
     auth?.startsWith('auth_') ? auth.slice(0, 9) : auth,
     clarification?.length && clarification.every((s) => s.status === 'skipped')
@@ -408,7 +417,13 @@ function Timeline({
         : undefined,
     review && 'PR #' + review,
     reviews.length > 0 && reviews.every((p) => p.status === 'merged') ? '已合入' : undefined,
-    row.work.status === 'completed' ? '已封存' : undefined,
+    archivePr
+      ? '归档 PR #' +
+        archivePr.prNumber +
+        (archivePr.status === 'merged' ? ' 已合入' : archivePr.status === 'closed' ? ' 已关闭' : ' 待合入')
+      : row.work.status === 'completed'
+        ? '已封存'
+        : undefined,
   ];
   const execution = context?.runs.find(
     (r) => !r.stageRole || r.stageRole === 'code_execute' || r.stageRole === 'ci_repair',
@@ -421,6 +436,7 @@ function Timeline({
     row.work.reviewPrs.find((p) => p.status === 'merge_queued')?.mergeQueuePosition ??
     progress?.mergeQueuePosition;
   const waitingLabels: Partial<Record<DetailedWorkModel['status'], string>> = {
+    task_pending: '任务待续',
     waiting_input: '待回答',
     spec_review: '待规格审批',
     pending_merge: '待合并审批',
@@ -656,7 +672,9 @@ export function WorkInspector({
         ? inputWork.status
         : queued
           ? 'merge_queued'
-          : (gateWorkStatus(gate?.gateKind) ?? inputWork.status),
+          : gate?.nextTaskId
+            ? 'task_pending'
+            : (gateWorkStatus(gate?.gateKind) ?? inputWork.status),
     key: context?.workKey ?? inputWork.key,
     reviewPrs,
   };
@@ -771,7 +789,11 @@ export function WorkInspector({
     });
   }
   const specPr =
-    layers.find((l) => l.prUrl?.startsWith('https://')) ??
+    layers.find(
+      (l) =>
+        l.prUrl?.startsWith('https://') &&
+        !context?.prChain?.some((p) => p.kind === 'code' && p.prNumber === l.prNumber),
+    ) ??
     context?.prChain?.find((pr) => pr.kind === 'spec' && pr.prUrl.startsWith('https://')) ??
     work.specPrs?.find((pr) => pr.prUrl.startsWith('https://'));
   const directories = new Set(

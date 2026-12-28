@@ -637,7 +637,32 @@ export function createOrchestrationRepository(database: OrgScopedDatabaseService
           })
           .from(work)
           // An anchor demoted after the last request must not reappear as the next row.
-          .where(and(scope, after, cursor ? ne(work.id, cursor.id) : undefined, search))
+          .where(
+            and(
+              scope,
+              after,
+              cursor ? ne(work.id, cursor.id) : undefined,
+              search,
+              options?.waitingForChange
+                ? and(
+                    eq(work.repo, options.waitingForChange.repo),
+                    eq(work.status, 'waiting_human_gate'),
+                    inArray(
+                      work.currentCfvId,
+                      tx
+                        .select({ id: controlFlowVersion.id })
+                        .from(controlFlowVersion)
+                        .where(
+                          and(
+                            eq(controlFlowVersion.orgId, orgId),
+                            sql`${controlFlowVersion.planDocument}->'metadata'->>'specChangeDir' = ${options.waitingForChange.changeDir}`,
+                          ),
+                        ),
+                    ),
+                  )
+                : undefined,
+            ),
+          )
           .orderBy(desc(rank), desc(work.dispatchPriority), desc(timestamp), desc(work.id));
         const rows = await (options?.limit ? query.limit(options.limit) : query);
         return rows.map((row) => (row.exactTime ? { ...toWork(row), updatedAt: row.exactTime } : toWork(row)));

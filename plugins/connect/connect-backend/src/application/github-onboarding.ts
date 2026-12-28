@@ -5,7 +5,15 @@ import { repositoryScope } from './repository-scope.js';
 import { snapshotTraces, testBlobs } from './snapshot-traces.js';
 import type { MainlineCheck, TestTraceEntry } from '@fasrun/plugin-spec-common';
 // The public contract cannot select a base URL, submit arbitrary config, or read decrypted secrets.
-import { readBaseBundle, gitEndpoint, gitRegistration, gitRepo, readGitRemote, type GitReader } from './git-remote.js';
+import {
+  changeTree,
+  readBaseBundle,
+  gitEndpoint,
+  gitRegistration,
+  gitRepo,
+  readGitRemote,
+  type GitReader,
+} from './git-remote.js';
 import { sign } from 'node:crypto';
 import { ErrorCodes, FasrunError } from '@fasrun/contracts-core';
 import type { ConnectProviderAdapter } from '@fasrun/plugin-connect-node';
@@ -40,6 +48,10 @@ const registration = z
   .refine((d) =>
     d.token ? !d.privateKey && !d.appId && !d.installationId : !!(d.privateKey && d.appId && d.installationId),
   );
+const changeName = z
+  .string()
+  .max(160)
+  .regex(/^(?:SF-\d+-[A-Za-z0-9]+(?:[._-][A-Za-z0-9]+)*|WRK-\d+-spec)$/);
 const command = z.discriminatedUnion('action', [
   z.object({
     action: z.literal('baseBundle'),
@@ -76,7 +88,18 @@ const command = z.discriminatedUnion('action', [
     code: z.string().regex(/^fasrun-[0-9a-f-]{36}$/),
   }),
   z.object({
+    action: z.literal('archiveSpecPr'),
+    id: z.string().min(1),
+    repo: githubRepo,
+    changeDir: changeName,
+    date: z.string().date(),
+    workKey: z.string().regex(/^WRK-\d+$/),
+    baseBranch: z.string().min(1),
+    baseCommitSha: z.string().regex(/^[0-9a-f]{40}$/),
+  }),
+  z.object({
     action: z.literal('snapshot'),
+    changeDir: changeName.optional(),
     trunk: z.object({ sha: z.string().regex(/^[a-f0-9]{40}$/i), excluded: z.array(z.string()) }).optional(),
     id: z.string(),
     repo: z.union([githubRepo, gitRepo]),
@@ -260,6 +283,7 @@ export function registerGithubOnboarding(
       const candidate = op.action === 'verify' ? op.candidate : undefined;
       if (op.action === 'registerGit' || (integration && integration.provider !== 'github')) {
         if (
+          op.action === 'archiveSpecPr' ||
           op.action === 'publishPr' ||
           op.action === 'syncPr' ||
           op.action === 'mergePr' ||
@@ -337,7 +361,8 @@ export function registerGithubOnboarding(
       const scope = op.action === 'register' ? op.payload.scope : (candidate ?? integration!.scope);
       const repo = op.action === 'register' || op.action === 'verify' ? scope[0]! : githubRepo.parse(op.repo);
       if (
-        (op.action === 'publishPr' ||
+        (op.action === 'archiveSpecPr' ||
+          op.action === 'publishPr' ||
           op.action === 'syncPr' ||
           op.action === 'mergePr' ||
           op.action === 'baseBundle' ||
@@ -350,7 +375,13 @@ export function registerGithubOnboarding(
         invalid('仓库超出授权范围');
       const available = integration?.healthStatus === 'healthy' || integration?.healthStatus === 'degraded';
       const readOnly = Boolean((integration?.config.policies as { readOnly?: boolean } | undefined)?.readOnly);
-      if (readOnly && (op.action === 'publishPr' || op.action === 'mergePr' || op.action === 'completed'))
+      if (
+        readOnly &&
+        (op.action === 'archiveSpecPr' ||
+          op.action === 'publishPr' ||
+          op.action === 'mergePr' ||
+          op.action === 'completed')
+      )
         return reply.code(403).send({ code: 'connect.read_only', detail: readOnlyMessage });
       let token =
         op.action === 'register'
@@ -433,6 +464,40 @@ export function registerGithubOnboarding(
           op.expected,
           op.exact,
         );
+      }
+      if (op.action === 'archiveSpecPr' || (op.action === 'snapshot' && op.changeDir)) {
+        if (!available || (options.fetchFn && !options.localPublishRepo)) invalid('接入不可用');
+        const branch = metadata.default_branch;
+        if (op.action === 'archiveSpecPr' && op.baseBranch !== branch) invalid('归档目标必须为主干');
+        const result = await changeTree(
+          options.localPublishRepo ?? 'https://github.com/' + repo + '.git',
+          options.localPublishRepo ? '' : token,
+          branch,
+          op.changeDir!,
+          op.action === 'archiveSpecPr' ? op : undefined,
+        );
+        if (op.action === 'snapshot') return { ...result.snapshot, repo };
+        if (!result.delivery) invalid('归档提交生成失败');
+        const pr = await githubPr(
+          api,
+          token,
+          {
+            action: 'publishPr',
+            repo,
+            id: op.id,
+            headBranch: 'fasrun/' + op.workKey + '-archive',
+            baseBranch: branch,
+            baseCommitSha: op.baseCommitSha,
+            ...result.delivery,
+            title: '归档规格 ' + op.changeDir,
+            body: '系统归档 ' + op.workKey + ' · ' + op.changeDir,
+            idempotencyKey: 'archive.' + op.workKey + '.' + op.baseCommitSha,
+          },
+          branch,
+          options.localPublishRepo,
+        );
+        if (pr.commitSha !== result.delivery.commitSha) invalid('归档提交与 PR 不一致');
+        return pr;
       }
       if (op.action === 'publishPr' || op.action === 'syncPr' || op.action === 'mergePr') {
         if (!available) invalid('接入不可用');
