@@ -276,6 +276,24 @@ export const ContinueTaskSchema = z
       .optional(),
   })
   .strict();
+// Apply only to member launches without an explicit mode. Personal availability
+// already includes ownership, login, heartbeat, template policy and quota.
+export function availableWorkCallMode(
+  options: Pick<WorkCreateOptions, 'nodes' | 'teamApiReady'>,
+  preferred?: WorkCallMode,
+  nodeId?: string,
+): WorkCallMode {
+  const nodes = options.nodes.filter((n) => n.online && (!nodeId || n.id === nodeId));
+  const personal = nodes.some((n) => n.owned && n.personal);
+  if (
+    personal &&
+    (preferred === 'personal_subscription' || options.teamApiReady === false || !nodes.some((n) => n.teamApi))
+  ) {
+    return 'personal_subscription';
+  }
+  return 'team_api';
+}
+
 export const CreateWorkbenchWorkInputSchema = z.object({
   specChangeDir: z
     .string()

@@ -87,6 +87,7 @@ it('TC-ONB-001 bootstraps isolated tenants, pins GitHub specs and admits direct 
   let bio = '';
   const comments = new Set<string>();
   const gatewayAdmin = randomBytes(24).toString('hex');
+  let issueRequests = 0;
   let issued = 0,
     unconfigured = false;
   const revoked = new Set<string>();
@@ -709,6 +710,8 @@ it('TC-ONB-001 bootstraps isolated tenants, pins GitHub specs and admits direct 
         ),
     }).backend;
     connect.server.addHook('onRequest', async (req, reply) => {
+      if (req.url.endsWith('/execution-keys/issue')) issueRequests++;
+      if (unconfigured && req.url.endsWith('/execution-keys/ready')) return reply.send({ ready: false });
       if (unconfigured && req.url.endsWith('/execution-keys/issue')) return reply.code(404).send({ configured: false });
     });
     // Local git performs the merge immediately. Delay visibility of that merge at
@@ -1494,7 +1497,7 @@ it('TC-ONB-001 bootstraps isolated tenants, pins GitHub specs and admits direct 
         cachedRepos: [repo],
         maxConcurrency: 1,
         certFingerprint: certs.clientFingerprint,
-        enabledCallModes: ['team_api'],
+        enabledCallModes: ['team_api', 'personal_subscription'],
         executors: [
           { executor: 'codex', version: '1.0.0', personalSubscriptionLoggedIn: false },
           {
@@ -2464,8 +2467,39 @@ it('TC-ONB-001 bootstraps isolated tenants, pins GitHub specs and admits direct 
           };
           commit(Object.keys(documents), documents);
           git('push', '-q', publishRepo, 'HEAD:refs/heads/' + spec.base.ref);
+          const previousIssues = issueRequests;
+          if (scenario === 'single') {
+            unconfigured = true;
+            client.sendFrame({
+              kind: 'heartbeat',
+              payload: {
+                executors: [
+                  {
+                    executor: 'codex',
+                    version: '1.0.0',
+                    personalSubscriptionLoggedIn: true,
+                    models: [{ id: 'gpt-5-codex' }],
+                  },
+                  {
+                    executor: 'agy',
+                    version: '1.5.26',
+                    personalSubscriptionLoggedIn: false,
+                    models: [{ id: 'gemini-4-neon-medium' }],
+                  },
+                ],
+              },
+            });
+            await vi.waitFor(async () => {
+              const options = await request<{ teamApiReady: boolean; nodes: { id: string; personal: boolean }[] }>(
+                catalogPath,
+              );
+              expect(options.teamApiReady).toBe(false);
+              expect(options.nodes.find((n) => n.id === nodeId)?.personal).toBe(true);
+            });
+          }
           const input = {
             ...dual,
+            ...(scenario === 'single' ? { callMode: undefined, title: '长标题'.repeat(150) } : {}),
             launch: scenario === 'single' ? undefined : { ...dual.launch, reference: undefined },
             specChangeDir,
             targetTaskId: 'T001',
@@ -2480,6 +2514,13 @@ it('TC-ONB-001 bootstraps isolated tenants, pins GitHub specs and admits direct 
             const url = works + '/' + id;
             if (task > 1 && !split) await request(url + '/continue-task', {});
             const code = await stage(cursor++, 'code_execute', 'codex');
+            if (scenario === 'single') {
+              expect(child.work).toMatchObject({ callMode: 'personal_subscription' });
+              expect(code.payload).not.toHaveProperty('modelScopedApiKey');
+              expect(issueRequests).toBe(previousIssues);
+              expect(await request(works, input)).toMatchObject({ deduplicated: true, work: { id } });
+              unconfigured = false;
+            }
             const taskId = 'T00' + task;
             expect(code.payload).toMatchObject({ specChangeDir, targetTaskId: taskId });
             expect(JSON.stringify(code.payload)).toContain('- [x] ' + taskId);

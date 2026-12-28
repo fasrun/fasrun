@@ -29,7 +29,7 @@ export const inspectorDetailStyles = `
  padding:14px 24px 0;gap:0;max-width:1440px;margin:auto;
  & .wi-top{padding-right:40px;align-items:start;gap:16px}
  & .wi-top .wi-title{flex-wrap:wrap;gap:8px 10px}
- & .wi-title h2{white-space:normal;font-size:17px;line-height:1.35;letter-spacing:-.01em}
+ & .wi-title h2{min-width:0;max-width:100%;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-size:17px;line-height:1.35;letter-spacing:-.01em}
  & .wi-top .wi-title code{font-size:14px;line-height:16px;font-weight:700}
  & .wi-title .wl-badge{border-radius:20px;line-height:21px;padding-inline:8px}
  & .wi-title button.wi-copy{padding-block:1px;gap:7px}
@@ -389,7 +389,7 @@ export const inspectorDetailStyles = `
    padding-inline:14px;
    & .wi-top{gap:10px}
    & .wi-top .wi-title{flex-basis:100%}
-   & .wi-title h2{font-size:15px;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical}
+   & .wi-title h2{font-size:15px}
    & .wi-actions{flex-wrap:wrap;gap:6px;width:100%;margin-right:-42px;flex-basis:calc(100% + 42px);justify-content:flex-end}
    & .wi-title h2{order:5;width:100%}
    & .wi-top .wi-title{gap:4px 6px}

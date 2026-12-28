@@ -1725,6 +1725,7 @@ it('TC-UI-003 shares authorized editing and execution controls between preview a
       ),
     ).toBeTruthy();
     expect(container.querySelector('.wi-title .wl-badge')).toBeNull();
+    expect(container.querySelector('.wi-title h2')?.getAttribute('title')).toBe(buildState().works[0]!.title);
     expect(Array.from(container.querySelectorAll('.wi-foot button'), (button) => button.textContent)).toEqual([
       '规格 0',
       '执行 1',
@@ -1745,6 +1746,9 @@ it('TC-UI-003 shares authorized editing and execution controls between preview a
     click('完整详情');
     expect(container.querySelector('.fr-drawer[data-layout=panel] .wi-content[data-full=true]')).toBeTruthy();
     expect(container.querySelector('.wi-heading[data-full=true] .wi-title h2 + .wl-badge')).toBeTruthy();
+    expect(container.querySelector('.wi-heading[data-full=true] .wi-title h2')?.getAttribute('title')).toBe(
+      buildState().works[0]!.title,
+    );
     expect(container.querySelector('.wi-heading')?.textContent).not.toContain('工作操作');
     click('编辑工作');
     expect(onEditWork).toHaveBeenCalledWith(buildState().works[0]!.id);

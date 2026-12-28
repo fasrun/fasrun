@@ -151,6 +151,7 @@ import {
   type UnifiedSearchService,
 } from '@fasrun/plugin-entry-backend';
 import {
+  entryTitle,
   canUnsubscribe,
   FeishuQaRequestInputSchema,
   AssistantOverridesSchema,
@@ -268,6 +269,7 @@ import {
   WorkLaunchSchema,
   executorUnavailable,
   modelMatchesExecutor,
+  availableWorkCallMode,
   eligibleModels,
   workExecutorNames,
   type WorkRecord,
@@ -3037,7 +3039,7 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
       db.afterCommit,
     );
     const { orgId, id: workId, triggerMemberId: actorId } = work;
-    const title = '确认受理 · ' + work.title;
+    const title = entryTitle('确认受理 · ' + work.title);
     await entry.createTodo({
       orgId,
       workId,
@@ -3414,6 +3416,7 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
     request: FastifyRequest | undefined,
     payload: CreateWorkbenchWorkPayload,
     capture?: (s: SourceSnapshot) => void,
+    loadedOptions?: WorkCreateOptions,
   ) {
     if (!request) throw new FasrunError(ErrorCodes.FORBIDDEN, '不支持的发起入口');
     const { launch, teamId, repo, projectId, callMode, processTemplateId } = payload;
@@ -3422,7 +3425,7 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
       throw new FasrunError(ErrorCodes.FORBIDDEN, '仓库与项目不匹配');
     if (setting.autonomyLevel > (await resolveOrgMaxAutonomyLevel(setting.orgId)))
       throw new FasrunError(ErrorCodes.FORBIDDEN, '仓库自主等级超过组织上限');
-    const choices = await workCreateOptions(request, teamId, repo);
+    const choices = loadedOptions ?? (await workCreateOptions(request, teamId, repo));
     if (launch.poolScope === 'team' && callMode !== 'team_api')
       throw new FasrunError(ErrorCodes.CONFLICT, '仅团队共享节点需要使用团队 API，不能使用个人订阅。');
     const poolNodes = launch.poolScope === 'team' ? choices.nodes.filter((n) => !n.owned && n.teamApi) : choices.nodes;
@@ -3608,11 +3611,12 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
     db: (schema: string) => OrgScopedDatabaseService,
     request?: FastifyRequest,
     capture?: (s: SourceSnapshot) => void,
+    loadedOptions?: WorkCreateOptions,
   ) {
     return createTeamOrchestrationService({
       resolveWorkflow,
       ...intakeServices(db),
-      validateLaunch: (payload) => validateWorkLaunch(request, payload, capture),
+      validateLaunch: (payload) => validateWorkLaunch(request, payload, capture, loadedOptions),
       authzService: identityAuthzService,
       isMemberActive: async (org, id) => (await identityDirectoryRepo.getMemberById(org, id))?.deactivatedAt === null,
       isServiceAccountActive: async (org, id) =>
@@ -3868,19 +3872,62 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
         )
           throw new FasrunError(ErrorCodes.CONFLICT, '仓库主干未找到该规格或任务已完成');
       }
+      // The route schema has already defaulted omitted modes to team_api.
+      let callMode = payload.callMode;
+      let loadedOptions: WorkCreateOptions | undefined;
+      if (
+        input.principalKind === 'member' &&
+        !Object.hasOwn(request.body as object, 'callMode') &&
+        payload.launch?.poolScope !== 'team'
+      ) {
+        if (child || payload.launch) {
+          loadedOptions = await workCreateOptions(request, payload.teamId, repo);
+          const placement = payload.launch?.placement;
+          callMode = availableWorkCallMode(
+            loadedOptions,
+            undefined,
+            placement && placement !== 'auto' ? placement.nodeId : undefined,
+          );
+        } else {
+          const { visibleNodes } = await workNodeOptions(
+            orgId,
+            payload.teamId,
+            input.triggerMemberId,
+            setting.id,
+            setting.defaultEnvTemplateId,
+            await environmentRepository.listNodes(orgId),
+          );
+          if (visibleNodes.some((n) => n.personal))
+            callMode = availableWorkCallMode({ nodes: visibleNodes, teamApiReady: await executionKeys.ready(orgId) });
+        }
+      }
+      // Different click IDs for the same task must still serialize and replay the active work.
+      const taskKey = child
+        ? 'spec-task.' +
+          createHash('sha256')
+            .update(JSON.stringify([payload.teamId, setting.id, repo, specChangeDir, targetTaskId]))
+            .digest('hex')
+        : undefined;
       let source: SourceSnapshot | undefined;
       const created = await withOrganizationLock(
         orchestrationDb,
         orgId,
-        'workbench:' + (input.idempotencyKey ?? input.requestId),
+        'workbench:' + (taskKey ?? input.idempotencyKey ?? input.requestId),
         async (db) => {
-          const service = workIntake(db, request, (s) => {
-            source = s;
-          });
+          const service = workIntake(
+            db,
+            request,
+            (s) => {
+              source = s;
+            },
+            loadedOptions,
+          );
           const result = await service.createWorkFromWorkbench({
             ...input,
+            ...(taskKey ? { idempotencyKey: taskKey } : {}),
             payload: {
               ...payload,
+              callMode,
               repo,
               ...(child && !payload.launch
                 ? {

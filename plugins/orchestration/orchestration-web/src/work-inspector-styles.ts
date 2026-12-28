@@ -225,7 +225,7 @@ ${terminalStyles}
   & .wi-ident .wi-ticket{padding:2px 8px;font-size:11.5px;font-weight:600;background:light-dark(#f1f5f9,#283244)}
   & .wi-ident a:hover{color:var(--accent)}
   & .wi-top code{font-size:12px;color:inherit}
-  & .wi-title h2{font-size:15px;letter-spacing:normal;line-height:1.38;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+  & .wi-title h2{font-size:15px;letter-spacing:normal;line-height:1.38;min-width:0;max-width:100%;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
   & dl{grid-template-columns:repeat(2,minmax(0,1fr));padding-top:8px;gap:8px 12px;border-top:1px solid var(--line)}
   & dt{font-size:11px}
   & dd{font-size:12px;margin-top:1px}

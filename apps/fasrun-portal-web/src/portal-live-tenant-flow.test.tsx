@@ -7,10 +7,34 @@ import type { PortalAuthSession } from './auth.js';
 import { adminData } from './web/api/admin.js';
 import { preferenceKey } from './web/shell/language.js';
 import { NotificationDrawer } from './web/shell/details.js';
-import { useTenantNotifications } from './web/TenantPage.js';
+import { availableWorkCallMode } from '@fasrun/plugin-orchestration-web';
+import { specTaskText, useTenantNotifications } from './web/TenantPage.js';
 import { PortalWorkbenchApp } from './web/PortalWorkbenchApp.js';
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+it('keeps full spec task instructions and chooses only available subscription modes', () => {
+  const text = '长'.repeat(193) + '🚀'.repeat(210);
+  const result = specTaskText('SF-10', 'T001', text);
+  expect(result.title).toBe('T001 ' + '长'.repeat(193) + '🚀…');
+  expect(result.goal).toBe('按主干规格 SF-10 执行 T001 ' + text);
+  const node = {
+    id: 'm',
+    name: 'mine',
+    owned: true,
+    personal: true,
+    teamApi: true,
+    online: true,
+    active: 0,
+    capacity: 1,
+  };
+  const both = { teamApiReady: true, nodes: [node] };
+  expect(availableWorkCallMode({ ...both, teamApiReady: false }, 'team_api')).toBe('personal_subscription');
+  expect(availableWorkCallMode(both, 'personal_subscription')).toBe('personal_subscription');
+  expect(availableWorkCallMode(both)).toBe('team_api');
+  expect(availableWorkCallMode({ nodes: [{ ...node, owned: false }] }, 'personal_subscription')).toBe('team_api');
+  expect(availableWorkCallMode({ nodes: [{ ...node, online: false }] }, 'personal_subscription')).toBe('team_api');
+});
+
 const org = {
   orgId: 'org-a',
   memberId: 'member-a',

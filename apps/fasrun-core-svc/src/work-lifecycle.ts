@@ -1,3 +1,4 @@
+import { entryTitle } from '@fasrun/plugin-entry-common';
 import { runDelivery, sandboxLabel, specTasks } from './work-context.js';
 import {
   clarificationReport,
@@ -591,7 +592,7 @@ export function createWorkLifecycle(deps: Deps) {
             ? { deadlineAt: new Date(Date.now() + hours * 3600000).toISOString() }
             : {}),
           gateId: kind + ':' + workId + ':' + ref,
-          title:
+          title: entryTitle(
             {
               merge_approval: '合并确认',
               spec_review: '规格确认',
@@ -599,8 +600,9 @@ export function createWorkLifecycle(deps: Deps) {
               needs_human: '需人处理',
               waiting_input: '执行提问',
             }[kind] +
-            ' · ' +
-            work.title,
+              ' · ' +
+              work.title,
+          ),
           assigneeMemberIds: approvers.length ? approvers : [reviewer],
           decisionCard: {
             blockingReason: redactNodeText(reason),

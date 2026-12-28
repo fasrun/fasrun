@@ -1,6 +1,13 @@
 import { z } from 'zod';
 // Separated todo (actionable human gates) and notification (bell) contracts, 3-way sync, escalation, coalescing, and team pending limits (SF-7 T004, D-4, R-entry-004).
 
+// PostgreSQL char_length counts Unicode code points, not UTF-16 code units.
+export function entryTitle(title: string): string {
+  if (title.length <= 300) return title || '…';
+  const points = Array.from(title);
+  return points.length <= 300 ? title : points.slice(0, 299).join('') + '…';
+}
+
 export const TODO_KINDS = [
   'spec_review',
   'code_review',

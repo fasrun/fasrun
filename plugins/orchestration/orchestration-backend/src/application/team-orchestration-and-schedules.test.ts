@@ -273,6 +273,41 @@ describe('TeamOrchestrationService (TC-TEAM-001)', () => {
   const teamId = 'tem_core_001';
   const projectId = 'prj_billing_001';
 
+  it('replays an active task but allows a new attempt with the same key after cancellation', async () => {
+    const { repo, works } = createMemoryRepo();
+    const { audit } = createMemoryAudit();
+    const { authzService, authorizationService } = createAuthMocks(true);
+    const service = createTeamOrchestrationService({ repository: repo, audit, authzService, authorizationService });
+    const start = (targetTaskId = 'T001') =>
+      service.createWorkFromWorkbench({
+        orgId,
+        triggerMemberId: 'mbr_alice',
+        requestId: newId('req'),
+        idempotencyKey: 'same-task',
+        payload: {
+          teamId,
+          projectId,
+          repo: 'xinghe/billing-api',
+          workType: 'feature',
+          title: '实现任务',
+          goal: '更新测试',
+          callMode: 'personal_subscription',
+          maxReplans: 2,
+          specChangeDir: 'SF-1',
+          targetTaskId,
+        },
+      });
+    const first = await start();
+    expect((await start()).work.id).toBe(first.work.id);
+    works.set(first.work.id, { ...first.work, status: 'cancelled' });
+    await expect(start('T002')).rejects.toMatchObject({ code: ErrorCodes.CONFLICT });
+    const retry = await start();
+    expect(retry.work.id).not.toBe(first.work.id);
+    expect((await start()).work.id).toBe(retry.work.id);
+    expect(works.size).toBe(2);
+    expect(works.get(first.work.id)?.status).toBe('cancelled');
+  });
+
   it('TC-TEAM-001 creates work from B6 workbench with immutable authorization record and front CFV', async () => {
     const { repo } = createMemoryRepo();
     const { audit, events } = createMemoryAudit();

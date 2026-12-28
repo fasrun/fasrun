@@ -24,6 +24,7 @@ import type { OpenAccessProps, AdminIntegrationsPageProps } from '@fasrun/plugin
 import { PersonalActivityPage, PersonalAnalyticsPage, PersonalCostsPage } from '@fasrun/plugin-insight-web';
 import { TenantWorks } from './TenantWorks.js';
 import {
+  availableWorkCallMode,
   TemplateAssignments,
   type WorkDetailTabKey,
   type OrchestrationActions,
@@ -36,7 +37,7 @@ import { scopedStreamUrl, specSource, portalApi, type TenantData, type Workbench
 import { LoginRedirect } from './api/login.js';
 import { PageSkeleton } from './shell/PageSkeleton.js';
 import { TenantHome } from './TenantHome.js';
-import type { Draft } from './WorkComposer.js';
+import { quickPreferences, type Draft } from './WorkComposer.js';
 type Notify = (message: string, tone?: 'success' | 'info' | 'error') => void;
 interface Props {
   wizard?: Draft;
@@ -810,6 +811,15 @@ export function isWorkPage(path: string) {
   return ['/works', '/works/detail', '/works/new'].includes(path);
 }
 
+export function specTaskText(changeDir: string, taskId: string, text: string) {
+  const title = Array.from((taskId + ' ' + text).trim());
+  const goal = '按主干规格 ' + changeDir + ' 执行 ' + taskId + ' ' + text;
+  return {
+    title: title.length > 200 ? title.slice(0, 199).join('') + '…' : title.join(''),
+    goal: goal.slice(0, 4000).replace(/[\uD800-\uDBFF]$/, ''),
+  };
+}
+
 export function TenantPage(props: Props) {
   const locale = useFasrunLocale();
   const msg = repositoryMessages(locale);
@@ -995,6 +1005,8 @@ export function TenantPage(props: Props) {
             const binding = data.repos.find((r) => r.repo === repo && r.teamId === teamId);
             if (!binding) throw Error('请先确认仓库与团队绑定');
             const { taskId, text } = task;
+            const options = await portalApi.workCreateOptions(teamId, repo, new AbortController().signal);
+            const callMode = availableWorkCallMode(options, quickPreferences(session, data).callMode);
             const { work } = await portalApi.create(
               {
                 repo,
@@ -1002,10 +1014,10 @@ export function TenantPage(props: Props) {
                 projectId: binding.id,
                 specChangeDir,
                 targetTaskId: taskId,
-                title: (taskId + ' ' + text).trim().slice(0, 500),
-                goal: ('按主干规格 ' + specChangeDir + ' 执行 ' + taskId + ' ' + text).slice(0, 4000),
+                ...specTaskText(specChangeDir, taskId, text),
+                callMode,
               },
-              'spec-change.' + repo + '.' + specChangeDir + '.' + taskId,
+              'spec-change.' + crypto.randomUUID(),
             );
             openWork(work.id);
           }}

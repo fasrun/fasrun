@@ -263,7 +263,7 @@ export function createTeamOrchestrationService(
           problemCode: 'orchestration.idempotency_key_invalid',
         });
       }
-      const sourceEventKey =
+      let sourceEventKey =
         normalizedIdemKey && normalizedIdemKey.length > 0
           ? `idempotency:${normalizedIdemKey}`
           : `workbench:${newId('evt')}`;
@@ -279,10 +279,24 @@ export function createTeamOrchestrationService(
         return resolveExistingWorkResult(input.orgId, existing);
       };
       if (normalizedIdemKey && normalizedIdemKey.length > 0) {
-        const existing = await options.repository.findWorkBySourceEventKey(input.orgId, sourceEventKey);
-        if (existing) {
-          return replay(existing);
+        let existing = await options.repository.findWorkBySourceEventKey(input.orgId, sourceEventKey);
+        // Keep cancelled work immutable. Each replacement has a deterministic key, so
+        // two retries of a cancelled task still converge on the same new work.
+        while (existing?.status === 'cancelled' && parsed.specChangeDir && parsed.targetTaskId) {
+          const versions = await options.repository.listControlFlowVersions(input.orgId, existing.id);
+          const metadata = versions.find((v) => v.phase === 'front')?.planDocument.metadata;
+          if (
+            existing.teamId !== parsed.teamId ||
+            existing.projectId !== parsed.projectId ||
+            existing.repo !== parsed.repo ||
+            metadata?.['specChangeDir'] !== parsed.specChangeDir ||
+            metadata['targetTaskId'] !== parsed.targetTaskId
+          )
+            throw new FasrunError(ErrorCodes.CONFLICT, '幂等键已用于其他规格任务');
+          sourceEventKey = 'spec-retry:' + existing.id;
+          existing = await options.repository.findWorkBySourceEventKey(input.orgId, sourceEventKey);
         }
+        if (existing) return replay(existing);
       }
 
       let workflowMatch: WorkflowDecision | undefined;

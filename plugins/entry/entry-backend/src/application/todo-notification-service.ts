@@ -2,6 +2,7 @@
 import type { AuditService } from '@fasrun/backend-plugin-api';
 import { ErrorCodes, FasrunError } from '@fasrun/contracts-core';
 import {
+  entryTitle,
   defaultNotificationChannels,
   mandatoryNotification,
   mandatoryDelivery,
@@ -162,7 +163,7 @@ export function createTodoNotificationService(options: CreateTodoNotificationSer
         workId: todo.workId,
         topic,
         actorId,
-        title,
+        title: entryTitle(title),
         summary: todo.title,
         severity: level ? 'warning' : 'info',
         urgent: true,
@@ -214,7 +215,7 @@ export function createTodoNotificationService(options: CreateTodoNotificationSer
       recipientMemberId: input.recipientMemberId,
       topic: input.topic,
       severity: input.severity,
-      title: input.title,
+      title: entryTitle(input.title),
       summary: input.summary,
       workId: input.workId ?? null,
       channelDeliveryStatus: deliveryStatus,
@@ -284,7 +285,7 @@ export function createTodoNotificationService(options: CreateTodoNotificationSer
         gateId: input.gateId,
         teamId: input.teamId,
         kind: input.kind,
-        title: input.title,
+        title: entryTitle(input.title),
         assigneeMemberIds: input.assigneeMemberIds,
         decisionCard: input.decisionCard,
         changeSummarySinceLastView: input.changeSummarySinceLastView ?? [],

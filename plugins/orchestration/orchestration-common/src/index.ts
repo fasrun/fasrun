@@ -104,6 +104,7 @@ export {
   type WorkExecutor,
   type WorkEffort,
   type WorkModel,
+  availableWorkCallMode,
   eligibleModels,
   workExecutorNames,
   workExecutorModels,

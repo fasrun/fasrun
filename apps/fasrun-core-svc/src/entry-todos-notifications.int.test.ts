@@ -301,6 +301,41 @@ describe('Separated todos & notifications, 3-way sync, L1/L2 escalation, coalesc
       }),
     ).toBe(1);
     expect((await host.todoNotificationService.getTodo(orgA.id, cancelTodo.id))?.status).toBe('invalidated');
+
+    // A 500 UTF-16 unit work title may cross the 300 code point boundary in the middle of an emoji.
+    const workTitle = '文'.repeat(293) + '🚀'.repeat(100) + '收尾';
+    for (const kind of ['needs_human', 'merge_approval', 'spec_review'] as const) {
+      const created = await host.todoNotificationService.createTodo({
+        orgId: orgA.id,
+        teamId: teamA.id,
+        workId,
+        gateId: newId('gat'),
+        kind,
+        title: '合并确认 · ' + workTitle,
+        assigneeMemberIds: [alice.id],
+        decisionCard: todo.decisionCard,
+        actorId: alice.id,
+        requestId: newId('req'),
+      });
+      expect(Array.from(created.title)).toHaveLength(300);
+      expect(created.title).toBe('合并确认 · ' + '文'.repeat(292) + '…');
+    }
+    for (const title of [workTitle, '🚀'.repeat(300)]) {
+      const created = await host.todoNotificationService.createNotification({
+        orgId: orgA.id,
+        teamId: teamA.id,
+        workId,
+        recipientMemberId: alice.id,
+        topic: 'spec.pr_opened',
+        severity: 'info',
+        title,
+        summary: workTitle,
+        actorId: alice.id,
+      });
+      expect(Array.from(created.title)).toHaveLength(300);
+      expect(created.title).toBe(title === workTitle ? '文'.repeat(293) + '🚀'.repeat(6) + '…' : title);
+      expect(created.summary).toBe(workTitle);
+    }
   });
 
   it('TC-NTF-003 triggers pre-deadline reminder, L1/L2 escalation audit, 5-min coalescing, failed delivery badge, team pending cap, SSE, and MCP tools', async () => {

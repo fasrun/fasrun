@@ -55,7 +55,7 @@ export const workDetailStyles = `
 }
 .wd-title {margin-top:12px;gap:10px}
 .wd-title code {font:700 18px/1.5 ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;color:var(--wd-meta)}
-.wd .wd-title.wl h1 {font-size:20px !important;line-height:1.5;font-weight:700;letter-spacing:-.02em;margin:0}
+.wd .wd-title.wl h1 {min-width:0;max-width:100%;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-size:20px !important;line-height:1.5;font-weight:700;letter-spacing:-.02em;margin:0}
 .wd-title .wl-badge {font-size:11.5px;height:22px}
 .wd-title .wl-badge[data-fasrun-status="waiting_input"] {
   color:var(--wd-wait);
