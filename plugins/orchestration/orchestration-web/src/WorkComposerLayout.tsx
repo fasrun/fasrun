@@ -1,7 +1,7 @@
 import { useState, useEffect, useId, type ReactNode } from 'react';
 import type { CreateWorkPageProps } from './CreateWorkPage.js';
 import type { WorkCreateOptions, WorkLaunch, StepExecutors } from '@fasrun/plugin-orchestration-common';
-import { ChevronDown } from '@fasrun/ui';
+import { WorkSection, workSectionStyles } from './WorkSection.js';
 const headings = [
   ['来源与第三方接入', '从哪来？'],
   ['仓库与执行节点', '在哪执行？'],
@@ -38,25 +38,28 @@ export function ComposerStep({
 }) {
   const [name, hint] = headings[index - 1]!;
   return (
-    <details className="step-card" open={!locked}>
-      <summary className="step-head">
-        <span className="step-num" data-locked={!!locked}>
-          {locked ? <LockedIcon /> : index}
-        </span>
-        <h3 className="step-title">{name}</h3>
-        <span className="step-hint">{hint}</span>
-        {locked && (
-          <small className="wc-locked">
-            <LockedIcon /> 已锁定
-          </small>
-        )}
-        <span className="step-summary" title={summary}>
-          {summary}
-        </span>
-        <ChevronDown size={14} />
-      </summary>
-      <div className="wc-step-body">{children}</div>
-    </details>
+    <WorkSection
+      open={!locked}
+      heading={
+        <>
+          <span className="step-num" data-locked={!!locked}>
+            {locked ? <LockedIcon /> : index}
+          </span>
+          <h3 className="step-title">{name}</h3>
+          <span className="step-hint">{hint}</span>
+          {locked && (
+            <small className="wc-locked">
+              <LockedIcon /> 已锁定
+            </small>
+          )}
+          <span className="step-summary" title={summary}>
+            {summary}
+          </span>
+        </>
+      }
+    >
+      {children}
+    </WorkSection>
   );
 }
 
@@ -463,18 +466,16 @@ export const composerStyles = `
  & .wc-page-title h1{margin:0;font-size:19px;font-weight:700;letter-spacing:-.02em}
  & .wc-columns{display:grid;grid-template-columns:minmax(0,1fr) 320px;gap:18px;align-items:start}
  & .wc-steps{display:grid;gap:12px;min-width:0;grid-template-columns:minmax(0,1fr)}
- & .wc-form[data-fasrun-form] .wc-steps .step-card{display:block;padding:0;border:1px solid var(--line);border-radius:10px;background:var(--surface)}
- & .wc-form[data-fasrun-form] .wc-steps .step-head{list-style:none;padding:11px 16px;min-height:46px;gap:7px;justify-content:flex-start;flex-wrap:nowrap;border:0}
- & .step-head::-webkit-details-marker{display:none}
+ & .wc-form[data-fasrun-form] .wc-steps{
+   ${workSectionStyles}
+   & .step-card{border:1px solid var(--line);background:var(--surface)}
+ }
  & .step-head svg{flex:none;color:var(--muted)}
  & .step-head .wc-locked,& .step-num[data-locked=true]{background:var(--tint);color:var(--muted)}
  & .step-head .wc-locked{display:inline-flex;align-items:center;gap:4px;white-space:nowrap}
- & details:not([open]) .step-head>svg{transform:rotate(-90deg)}
  & .wc-form[data-fasrun-form] .wc-steps .step-title{font-size:13.5px;line-height:normal;font-weight:700;margin:0;flex:none}
  & .wc-steps .step-hint{font-size:12px}
  & .wc-steps .step-summary{margin-left:auto;min-width:0;font-size:12px}
- & .wc-step-body{display:grid;grid-template-columns:minmax(0,1fr);gap:14px;border-top:1px solid var(--line);padding:16px}
- & .wc-step-body>*{min-width:0}
  & .wc-step-body .field-block{display:flex;flex-direction:column;gap:5px}
  & .field-label{font-weight:600;font-size:12px}
  & .wc-step-body .field-input{border:1px solid var(--line);background:var(--surface);color:inherit;font:inherit;padding:6px 10px}
@@ -512,7 +513,6 @@ export const composerStyles = `
  &.composer-wizard .wc-form[data-fasrun-form] .wc-steps{
    & .step-card{box-shadow:none}
    & .step-head{font:400 13.5px/normal var(--composer-font);gap:8px}
-   & .step-head:hover{background:var(--fasrun-bg-canvas);border-radius:10px}
    & .step-head svg,& .step-hint{color:var(--wizard-hint)}
    & .step-num{width:22px;height:22px;margin-right:1px;font-size:12px;color:var(--fasrun-brand-600)}
    & .step-title{line-height:16px;margin-bottom:1px}
@@ -603,8 +603,7 @@ export const composerStyles = `
  @media(max-width:720px){
    & .step-hint,& .step-head .wc-locked{display:none}
  & .wc-step-body>.wc-stats{flex-wrap:wrap;gap:4px;font-size:12px}
-   & .wc-form[data-fasrun-form] .wc-steps .step-head{padding:10px}
-   & .wc-step-body,&.composer-edit .wc-scroll{padding:12px}
+   &.composer-edit .wc-scroll{padding:12px}
    & .wc-form[data-fasrun-form] .wc-steps .step-title{white-space:normal}
    & .wc-top{padding:6px 10px}
  & .wc-top .wc-edit-label,& .wc-top code:first-of-type,& .wc-top .wc-edit-label~.wc-crumb{flex:none}

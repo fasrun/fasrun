@@ -1,3 +1,4 @@
+import { workSectionStyles } from './WorkSection.js';
 import { markdownTypography } from './WorkComposerMarkdownStyles.js';
 
 export const inspectorDetailStyles = `
@@ -115,8 +116,11 @@ export const inspectorDetailStyles = `
  & .wd-versions p{margin:6px 0}
  & .wi-layer{grid-template-columns:minmax(0,1fr);gap:14px}
  & .wd-card-head{gap:8px;min-height:50px}
+ ${workSectionStyles}
+ & .step-head>.wi-line{flex:1;gap:7px}
+ & .step-head b{font-size:13.5px}
  & .wd-card-head b{font-size:13.5px}
- & .wi-layer .wd-card-head small{display:inline-flex;align-items:center;gap:6px;font:500 11.5px/1.5 var(--fasrun-font-sans)}
+ & .wi-layer .step-head small{display:inline-flex;align-items:center;gap:6px;font:500 11.5px/1.5 var(--fasrun-font-sans)}
  & .wi-goal{display:grid;gap:10px;font-size:13px;line-height:1.6}
  & .wi-layer{
     --accent:var(--wd-accent);
@@ -169,7 +173,7 @@ export const inspectorDetailStyles = `
  & .wd-spec-pr[data-status=merged]{color:light-dark(#047857,#6ee7b7);background:light-dark(#ecfdf5,#102d27);border-color:light-dark(#a7f3d0,#06694d)}
  & .wi-section code{max-width:100%;overflow-wrap:anywhere;font-weight:600;border-radius:14px;background:var(--wd-subtle);color:var(--wd-body);font-size:11.5px;padding:2px 8px;border:1px solid var(--line)}
  & .wi-pending{padding:8px 12px}
- & .wd-qa p{white-space:pre-wrap;color:var(--wd-body)}
+ & .wd-qa p{white-space:pre-wrap;color:var(--wd-body);margin:4px 0 0}
  & .wd-filter{flex-wrap:wrap;gap:6px;box-shadow:var(--fasrun-shadow-xs)}
  & .wd-filter button[aria-pressed=true]{color:white;background:#1b56c6;border-color:#1b56c6}
  & .wd-filter label{display:flex;align-items:center;padding:0 8px;border:1px solid var(--line);border-radius:6px;background:var(--fasrun-bg-canvas);color:var(--muted)}

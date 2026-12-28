@@ -9,6 +9,7 @@ import { CopyValue } from './WorkQuickPreview.js';
 import { displayRunBranch } from './RunInspector.js';
 import { runStatus } from './RunStatus.js';
 import { layerNames } from './WorkReview.js';
+import { WorkSection } from './WorkSection.js';
 import { markdownPreview } from './WorkComposerMarkdownPreview.js';
 
 export function DetailActions({ controls, trace }: { controls: ReactNode; trace: string | undefined }) {
@@ -146,8 +147,10 @@ export function SpecContent({
   function jump(target: string) {
     setCurrent(target);
     const section = document.getElementById(prefix + target);
-    section?.focus({ preventScroll: true });
-    section?.scrollIntoView?.({ block: 'start' });
+    if (!(section instanceof HTMLDetailsElement)) return;
+    section.open = true;
+    section.querySelector('summary')?.focus({ preventScroll: true });
+    section.scrollIntoView?.({ block: 'start' });
   }
   return (
     <>
@@ -177,31 +180,38 @@ export function SpecContent({
         </button>
       </nav>
       {layers.map((l) => (
-        <section key={l.id} id={prefix + l.layer} tabIndex={-1} className="wi-card wi-layer" data-state={l.status}>
-          <div className="wi-line wd-card-head">
-            <span className="wi-kind" data-kind={l.layer}>
-              {layerNames[l.layer]}
+        <WorkSection
+          className="wi-card wi-layer"
+          key={l.id}
+          id={prefix + l.layer}
+          status={l.status}
+          heading={
+            <span className="wi-line">
+              <span className="wi-kind" data-kind={l.layer}>
+                {layerNames[l.layer]}
+              </span>
+              <b>{l.layer}.md</b>
+              <small>v{l.version}</small>
+              <span className="wi-status wi-right" data-state={l.status}>
+                {l.status === 'approved' && <Check size={13} />}
+                {layerStatus(l.status)}
+              </span>
+              {l.layer === 'tasks' && known && (
+                <small>
+                  已完成 {done} / {total} 项
+                </small>
+              )}
+              {l.reviewers?.map((r, i) => (
+                <small key={i} title={layerNames[l.layer] + '评审人 · ' + (r.approved ? '已确认' : '待确认')}>
+                  <span className="wi-avatar" data-tone={l.layer}>
+                    {r.name[0]}
+                  </span>{' '}
+                  {r.name} {r.approved && l.approvedAt && ' · ' + time(l.approvedAt)}
+                </small>
+              ))}
             </span>
-            <b>{l.layer}.md</b>
-            <small>v{l.version}</small>
-            <span className="wi-status wi-right" data-state={l.status}>
-              {l.status === 'approved' && <Check size={13} />}
-              {layerStatus(l.status)}
-            </span>
-            {l.layer === 'tasks' && known && (
-              <small>
-                已完成 {done} / {total} 项
-              </small>
-            )}
-            {l.reviewers?.map((r, i) => (
-              <small key={i} title={layerNames[l.layer] + '评审人 · ' + (r.approved ? '已确认' : '待确认')}>
-                <span className="wi-avatar" data-tone={l.layer}>
-                  {r.name[0]}
-                </span>{' '}
-                {r.name} {r.approved && l.approvedAt && ' · ' + time(l.approvedAt)}
-              </small>
-            ))}
-          </div>
+          }
+        >
           {l.layer === 'tasks' && known && (
             <div className="wd-tasks">
               <progress value={done} max={total} aria-label="任务完成进度" />
@@ -256,21 +266,26 @@ export function SpecContent({
                 </a>
               </div>
             )}
-        </section>
+        </WorkSection>
       ))}
       {children}
       {!!conversations.length && (
-        <section tabIndex={-1} id={prefix + 'qa'} className="wi-card wd-qa">
-          <h3>
-            <MessageSquare size={14} /> 澄清问答记录 <small>{conversations.length}</small>
-          </h3>
+        <WorkSection
+          className="wi-card wd-qa"
+          id={prefix + 'qa'}
+          heading={
+            <span className="wi-line">
+              <MessageSquare size={14} /> <b>澄清问答记录</b> <small>{conversations.length}</small>
+            </span>
+          }
+        >
           {conversations.map((c) => (
             <div key={c.id}>
               <b>{c.question}</b>
               <p>{c.answer || '待回答'}</p>
             </div>
           ))}
-        </section>
+        </WorkSection>
       )}
       <section className="wi-card wd-context">
         <h3>上下文引用（只读）</h3>

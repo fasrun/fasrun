@@ -1836,6 +1836,59 @@ it('previews Markdown in all three specification layers without counting fenced 
   }
 });
 
+it('collapses each spec and clarification independently and reopens the directory target', () => {
+  const layers = ['requirements', 'design', 'tasks'].map((layer) => ({
+    id: layer,
+    layer,
+    version: 1,
+    status: 'approved',
+    prUrl: null,
+    content: layer === 'tasks' ? '- [x] 校验' : '## 正文',
+  }));
+  const context: InspectorContext = {
+    id: 'work',
+    steps: [],
+    runs: [],
+    layers,
+    conversations: [
+      {
+        id: 'c1',
+        runId: 'run',
+        question: '范围？',
+        answer: '订单',
+        createdAt: '2026-12-01T00:00:00Z',
+        resolvedAt: null,
+      },
+    ],
+  };
+  const { container, unmount } = renderElement(
+    <SpecContent context={context} layers={layers}>
+      {null}
+    </SpecContent>,
+  );
+  try {
+    const sections = [...container.querySelectorAll<HTMLDetailsElement>('details.wi-card.step-card')];
+    const links = container.querySelectorAll<HTMLButtonElement>('.wd-links button');
+    expect(sections).toHaveLength(4);
+    expect(sections.every((section) => section.open)).toBe(true);
+    for (const section of sections) {
+      act(() => section.querySelector('summary')!.click());
+      expect(section.open).toBe(false);
+    }
+    expect(sections[2]?.querySelector('summary')?.textContent).toContain('已完成 1 / 1 项');
+    expect(sections[3]?.querySelector('summary')?.textContent).toContain('澄清问答记录');
+    for (const [i, section] of sections.entries()) {
+      act(() => links[i]!.click());
+      expect(section.open).toBe(true);
+      expect(document.activeElement).toBe(section.querySelector('summary'));
+      expect(sections.filter((entry) => entry.open)).toHaveLength(1);
+      act(() => section.querySelector('summary')!.click());
+    }
+  } finally {
+    unmount();
+  }
+});
+
 it('keeps the specification directory and read-only task counts tied to supplied evidence', () => {
   const layers = ['requirements', 'design', 'tasks'].map((layer) => ({
     layer,
@@ -2506,7 +2559,7 @@ it.each(['light', 'dark'] as const)(
       expect(panel.querySelector('.wd-actions .wi-shrink')).toBeTruthy();
       expect(panel.querySelector('.wi-heading .wi-preview')?.textContent).toBe('快捷预览');
       click('.wd-links button');
-      expect(document.activeElement).toBe(panel.querySelector('.wi-layer'));
+      expect(document.activeElement).toBe(panel.querySelector('.wi-layer > summary'));
       await check();
       click('.wi-shrink');
       expect(panel.querySelector('.wd-crumb')).toBeTruthy();
