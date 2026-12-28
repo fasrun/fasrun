@@ -147,6 +147,7 @@ export const todoInboxStyles = `
  article .ib-block{padding:16px 18px;background:var(--fasrun-bg-canvas)}
  .ib-block small{font-weight:600;font-size:11px;color:var(--fasrun-color-text-muted)}
  .ib-block>strong{font-size:14px}
+ .ib-block-reason{margin:0;font-size:14px;font-weight:400}
  .ib-star{width:24px;height:24px;flex:none;display:grid;place-items:center;background:var(--fasrun-brand-500);color:white;border-radius:7px}
  .ib-rec{gap:10px;align-items:flex-start;background:linear-gradient(110deg,var(--fasrun-brand-50),var(--paper));color:var(--fasrun-brand-600);font-size:12.5px}
  .ib-rec>div>div{margin-top:3px}
@@ -186,7 +187,7 @@ export const todoInboxStyles = `
  .ib-capacity [role=progressbar]>div{height:100%;background:var(--meter);border-radius:inherit}
  .ib-main>header{position:sticky;top:0}
  .ib-title{justify-content:flex-start;flex-wrap:wrap}
- .ib-title h1{flex:1 1 220px}
+ .ib-title h1{flex:1 1 220px;min-width:0;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
  .ib-time[data-soon=false][data-alert=false]{background:var(--soft);color:var(--muted);border-color:var(--line)}
  .ib-notice{display:flex;align-items:center;gap:10px;flex-wrap:wrap;background:var(--pale);color:var(--blue);padding:10px 15px;font-size:12.5px}
  .ib-notice button,.ib-evidence :is(a,button),.ib-back{display:inline-flex;align-items:center;gap:4px;cursor:pointer;border:0;color:var(--blue);background:transparent;padding:0;font:inherit;text-decoration:none}

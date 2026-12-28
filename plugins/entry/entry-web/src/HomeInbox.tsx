@@ -1,4 +1,4 @@
-import { useFasrunLocale } from '@fasrun/ui';
+import { overflowTooltip, useFasrunLocale } from '@fasrun/ui';
 import { messages } from './messages.js';
 import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 import type { TodoDecisionOption, TodoItem, TodoKind } from '@fasrun/plugin-entry-common';
@@ -298,7 +298,7 @@ function Decision({
               </small>
             )}
           </div>
-          <button type="button" className="hb-card-title" onClick={open}>
+          <button type="button" className="hb-card-title" ref={overflowTooltip} onClick={open}>
             {msg(title)}
           </button>
           {stamp && (
@@ -696,7 +696,7 @@ export function HomeInbox({
             {running.map((w) => (
               <article className="hb-decision" key={w.id}>
                 <small>{w.key}</small>
-                <strong>{w.title}</strong>
+                <strong ref={overflowTooltip}>{w.title}</strong>
                 {!compact && <code>{w.repository}</code>}
                 <Button size="xs" onClick={() => (onOpenWork ? onOpenWork(w.id) : onNavigate('/works'))}>
                   {msg('查看工作')}

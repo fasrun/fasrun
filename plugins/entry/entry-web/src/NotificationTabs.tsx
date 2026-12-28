@@ -5,7 +5,7 @@ import {
   type NotificationCounts,
   type NotificationItem,
 } from '@fasrun/plugin-entry-common';
-import { ExternalLink, useFasrunLocale } from '@fasrun/ui';
+import { ExternalLink, overflowTooltip, useFasrunLocale } from '@fasrun/ui';
 import { messages } from './messages.js';
 
 const categories = [
@@ -78,11 +78,15 @@ export function NotificationContent({
       </header>
       {onOpen ? (
         <button className="fr-notice-link notice-summary" type="button" title={msg('前往关联页面')} onClick={onOpen}>
-          <span>{text}</span>
+          <span className="notice-body" ref={overflowTooltip} title="">
+            {text}
+          </span>
           <ExternalLink size={16} strokeWidth={2.5} aria-hidden="true" />
         </button>
       ) : (
-        <p className="notice-summary">{text}</p>
+        <p className="notice-summary notice-body" ref={overflowTooltip}>
+          {text}
+        </p>
       )}
     </>
   );
@@ -141,6 +145,7 @@ const styles = `
 :is(.notice-history,.fr-notifications) .notice-heading time {grid-area:1/2;justify-self:end;white-space:nowrap;font-variant-numeric:tabular-nums}
 :is(.notice-history,.fr-notifications) .notice-unread {display:inline-block;background:var(--fasrun-color-accent);width:6px;height:6px;border-radius:50%;margin-right:6px;vertical-align:middle}
 :is(.notice-history,.fr-notifications) article[data-unread] .notice-summary {margin:2px 0 0;color:var(--fasrun-color-text-primary);font-size:14px;line-height:21px;font-weight:400;overflow-wrap:anywhere}
+:is(.notice-history,.fr-notifications) .notice-body {display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden;min-width:0;white-space:normal}
 
 .notice-types[role=tablist] {display:flex;flex:none;min-width:0;max-width:100%;overflow-x:auto;scrollbar-width:none;align-items:stretch;gap:6px}
 .notice-types[role=tablist] button[role=tab] {flex:none;display:inline-flex;gap:6px;align-items:center;justify-content:center;height:48px;padding:0 8px;border:0;border-radius:0;background:transparent;color:var(--fasrun-color-text-secondary);cursor:pointer;white-space:nowrap;font-size:14px;font-weight:400;outline-offset:-3px}

@@ -1741,7 +1741,10 @@ it.each(['${var}', 'foo}'])('highlights literal braces in %s', (query) => {
 });
 
 it('keeps notification controls outside the scroll region and starts each category at the top', () => {
-  const sample = buildMainOrgState().notifications[0]!;
+  const sample = {
+    ...buildMainOrgState().notifications[0]!,
+    summary: '需人处理 · 补全 Fasfile 扩展字段校验'.repeat(12),
+  };
   const { container, unmount } = renderElement(
     <NotificationsPage
       state={{ notifications: Array.from({ length: 35 }, (_, i) => ({ ...sample, id: 'row-' + i })) }}
@@ -1753,6 +1756,9 @@ it('keeps notification controls outside the scroll region and starts each catego
     const slot = container.querySelector<HTMLElement>('.notice-history > [role=tabpanel]')!;
     expect(slot.tabIndex).toBe(0);
     expect(slot.querySelectorAll('article')).toHaveLength(35);
+    const body = slot.querySelector('.notice-body');
+    expect(body?.textContent).toBe(sample.summary);
+    expect(body?.classList.contains('notice-summary')).toBe(true);
     expect(slot.querySelector('.notice-tools')).toBeNull();
     const bar = container.querySelector('.notice-history > header')!;
     slot.scrollTop = 360;
@@ -1821,6 +1827,9 @@ it('follows a new todo link without remounting the inbox', () => {
     for (const todo of pending) {
       act(() => root.render(<TodoInboxPage state={state} actions={buildMockActions()} todoTarget={todo.id} />));
       expect(container.querySelector('article')?.dataset.testid).toBe('todo-card-' + todo.id);
+      expect(container.querySelector('.ib-block-reason')?.textContent).toBe(
+        todo.decisionCard.blockingReason || todo.title,
+      );
     }
   } finally {
     act(() => root.unmount());

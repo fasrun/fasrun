@@ -392,7 +392,7 @@ ${terminalStyles}
 .wr-body .wr-intro span{color:#e2e8f0}
 .wr-body .wr-intro .wi-line{margin-bottom:4px}
 .wr-body .wr-intro .wi-right,.wr-body .wr-bar.wr-bottom{color:#64748b}
-.wr-body .wr-prompt{background:#111c2e;color:#f1f5f9;padding:6px 10px;border-radius:7px;border-left:2px solid #60a5fa}
+.wr-body .wr-prompt{overflow:hidden;white-space:nowrap;text-overflow:ellipsis;background:#111c2e;color:#f1f5f9;padding:6px 10px;border-radius:7px;border-left:2px solid #60a5fa}
 .wr-body .wr-prompt:before{content:'❯';color:#60a5fa;margin-right:8px}
 .wr-body .wr-event{display:flex;flex-wrap:wrap;align-items:baseline;gap:4px}
 .wr-body .wr-event strong{color:#f8fafc}

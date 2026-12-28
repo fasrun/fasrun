@@ -7,7 +7,7 @@ import {
   type LoadWorkContext,
 } from './DecisionEvidence.js';
 import { messages } from './messages.js';
-import { TicketBadge, useFasrunLocale } from '@fasrun/ui';
+import { TicketBadge, overflowTooltip, useFasrunLocale } from '@fasrun/ui';
 import { useEffect, useRef, useState } from 'react';
 import { TODO_CHANNEL_LABELS, type TodoItem, type TodoKind } from '@fasrun/plugin-entry-common';
 import {
@@ -374,6 +374,7 @@ export function TodoInboxPage({
   const todo = conflict ?? activeList[index];
   const { data: evidence, notice } = useInboxContext(todo, loadWorkContext);
   const work = todo && works.get(todo.workId);
+  const workTitle = work?.title || todo?.title;
   const routeToChat =
     todo &&
     (inExecutor(todo) ||
@@ -855,7 +856,7 @@ export function TodoInboxPage({
                   </div>
                 )}
                 <div className="ib-line ib-title">
-                  <h1>{work?.title || todo.title}</h1>
+                  <h1 ref={overflowTooltip}>{workTitle}</h1>
                   <Tag kind={todo.kind} />
                   <span className="ib-role">
                     {memberId && todo.escalatedToMemberIds?.includes(memberId)
@@ -890,7 +891,7 @@ export function TodoInboxPage({
                     <small>卡在哪里</small>
                     <small>{sourceName(todo, work)}</small>
                   </div>
-                  <strong>{todo.decisionCard.blockingReason || todo.title}</strong>
+                  <p className="ib-block-reason">{todo.decisionCard.blockingReason || todo.title}</p>
                   {!!todo.changeSummarySinceLastView.length && (
                     <details>
                       <summary>自上次查看以来的变化摘要（{todo.changeSummarySinceLastView.length}）</summary>

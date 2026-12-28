@@ -1038,6 +1038,7 @@ export const homeStyles = `
 .hb-board[data-list=false] .hb-quiet{flex:1;font-size:11.5px;background:transparent;color:var(--hb-muted)}
 .hb-board[data-list=false] .hb-decision{box-shadow:none;padding:14px;gap:10px;border:1px solid var(--hb-border)}
 .hb-tools .hb-density button:focus:not(:focus-visible){outline:none;box-shadow:var(--fasrun-shadow-xs)}
+.hb-board[data-list=false] :is(button.hb-card-title,.hb-decision>strong){display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:3;min-width:0;overflow:hidden;overflow-wrap:anywhere;white-space:normal;height:auto}
 .hb-board[data-list=true]{display:block;padding:0}
 .hb-board[data-list=true] .hb-lane{padding:0;gap:0;min-height:0;border:0;border-radius:0;background:transparent}
 .hb-board[data-list=true] h3{min-height:32px;gap:7px;padding:0 16px;font-size:11.5px;color:var(--hb-muted);background:var(--fasrun-bg-canvas);border-block-end:1px solid var(--fasrun-border-subtle)}
@@ -1200,6 +1201,9 @@ export const homeStyles = `
 }
 .hb-home .hb-card-body button:is(.hb-line,.hb-completed,.hb-machine):hover{background:var(--fasrun-bg-hover)}
 .hb-home .hb-card-body button.hb-line{padding:7px 6px}
+.hb-home .hb-card-body button.hb-work-line{height:auto;min-height:max-content}
+.hb-work-line>b{white-space:nowrap}
+.hb-work-line>:is(span:not(.hb-end),small){min-width:0;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
 .hb-home .hb-card[data-card=metrics] button.hb-line{padding:10px 16px}
 .hb-home .hb-run-name{display:grid;min-width:0;gap:3px}
 .hb-home .hb-runtime{gap:4px}

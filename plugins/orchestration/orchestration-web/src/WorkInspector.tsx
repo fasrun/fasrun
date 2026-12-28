@@ -27,6 +27,7 @@ import {
   SlideOverDrawer,
   Terminal,
   X,
+  overflowTooltip,
   formatDurationChinese,
 } from '@fasrun/ui';
 import type { DetailedWorkModel, GateProgress } from './types.js';
@@ -918,7 +919,7 @@ export function WorkInspector({
   const title = (
     <div className="wi-line wi-title">
       {full && <CopyValue text={work.key} label="工作编号" notify={notify} />}
-      <h2 title={work.title}>{work.title}</h2>
+      <h2 ref={overflowTooltip}>{work.title}</h2>
       {full && (
         <>
           <Badge work={work} showIcon />

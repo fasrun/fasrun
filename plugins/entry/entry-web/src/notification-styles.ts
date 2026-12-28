@@ -5,7 +5,7 @@ export const notificationStyles = `
   margin:0 auto;
   width:min(100%,1000px);
   height:calc(100dvh - var(--topbar-h,56px) - 20px);
-  display:grid;grid-template-rows:auto minmax(0,1fr);min-height:0;overflow:hidden;
+  display:grid;grid-template-columns:minmax(0,1fr);grid-template-rows:auto minmax(0,1fr);min-height:0;overflow:hidden;
   border:1px solid var(--notice-line);
   background:var(--fasrun-bg-surface,white);
   color:var(--fasrun-color-text-primary);
@@ -22,7 +22,8 @@ export const notificationStyles = `
 .notice-history .notice-tools button.fr-select {height:28px;min-width:116px;padding-inline:8px;gap:6px;border-radius:4px;font-size:12px}
 .notice-history .notice-tools button:disabled,.notice-history .notice-actions button:disabled {cursor:default;opacity:.55}
 .notice-history button:is(:hover:enabled,[aria-pressed=true]) {color:var(--fasrun-color-accent)}
-.notice-history .notice-days {min-height:0;overflow-y:auto;overscroll-behavior:contain;padding:0 20px 30px}
+.notice-history .notice-days {min-height:0;overflow-y:auto;scrollbar-width:none;overscroll-behavior:contain;padding:0 20px 30px}
+.notice-history .notice-days::-webkit-scrollbar {display:none}
 .notice-history .notice-days:focus-visible {outline:2px solid var(--fasrun-color-accent);outline-offset:-2px}
 .notice-history .notice-days section {padding-top:38px}
 .notice-history .notice-days section:first-child {padding-top:16px}

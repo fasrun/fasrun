@@ -9,6 +9,7 @@ import { describe, expect, it, vi } from 'vitest';
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 import {
   animateDrawerExit,
+  overflowTooltip,
   Dialog,
   SlideOverDrawer,
   Button,
@@ -298,4 +299,39 @@ it('keeps nested modal actions outside scrolling content and scopes both shared 
   } finally {
     unmount();
   }
+});
+
+it('only shows full text for clipped lines and dismisses it on Escape, scroll or unmount', () => {
+  vi.useFakeTimers();
+  const text = '工作标题 · <em>不是 HTML</em>';
+  const { container, unmount } = renderElement(<span ref={overflowTooltip}>{text}</span>);
+  const label = container.querySelector('span')!;
+  const tip = () => document.querySelector('[role=tooltip]');
+  const enter = () => label.dispatchEvent(new MouseEvent('mouseenter'));
+  try {
+    enter();
+    vi.advanceTimersByTime(500);
+    expect(tip()).toBeNull();
+    for (const dimension of ['scrollWidth', 'scrollHeight']) {
+      Object.defineProperty(label, dimension, { configurable: true, value: 500 });
+      enter();
+      vi.advanceTimersByTime(100);
+      expect(tip()).toBeNull();
+      vi.advanceTimersByTime(300);
+      expect(tip()?.textContent).toBe(text);
+      expect(tip()?.querySelector('em')).toBeNull();
+      if (dimension === 'scrollWidth') window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }));
+      else container.dispatchEvent(new Event('scroll'));
+      expect(tip()).toBeNull();
+      Reflect.deleteProperty(label, dimension);
+    }
+    Object.defineProperty(label, 'scrollHeight', { value: 500 });
+    enter();
+    vi.advanceTimersByTime(500);
+    expect(tip()).toBeTruthy();
+  } finally {
+    unmount();
+    vi.useRealTimers();
+  }
+  expect(tip()).toBeNull();
 });

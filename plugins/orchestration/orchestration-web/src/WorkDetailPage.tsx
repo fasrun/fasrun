@@ -10,6 +10,7 @@ import {
   CostDisplay,
   ExecutionStatusBadge,
   Eye,
+  overflowTooltip,
   formatDurationChinese,
   GitPullRequest,
   ShieldCheck,
@@ -142,7 +143,7 @@ export function WorkDetailPage({
         </button>
         <div className="wd-title wl">
           <code>{work.key}</code>
-          <h1 title={work.title}>{work.title}</h1>
+          <h1 ref={overflowTooltip}>{work.title}</h1>
           <span className="wl-level">{work.autonomyLevel}</span>
           <Badge work={work} />
         </div>

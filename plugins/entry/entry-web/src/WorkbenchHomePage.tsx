@@ -1,4 +1,4 @@
-import { useFasrunLocale } from '@fasrun/ui';
+import { overflowTooltip, useFasrunLocale } from '@fasrun/ui';
 import { messages } from './messages.js';
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import {
@@ -732,14 +732,14 @@ function Content({
             ? works.map((w) => (
                 <button
                   type="button"
-                  className="hb-line"
+                  className="hb-line hb-work-line"
                   key={w.id}
                   data-failed={w.lastExecutionFailed}
                   onClick={() => open(w.id)}
                 >
                   <b>{w.key}</b>
-                  <span>{w.title}</span>
-                  <small>
+                  <span ref={overflowTooltip}>{w.title}</span>
+                  <small ref={overflowTooltip}>
                     {w.teamName} · {w.repository} · {w.triggerMemberName}{' '}
                     {w.activeDurationMs ? formatTime(w.activeDurationMs, locale) : ''}{' '}
                     {w.lastExecutionFailed ? msg('最近一次执行失败') : ''}

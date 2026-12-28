@@ -7,7 +7,16 @@ import { CopyValue } from './WorkQuickPreview.js';
 import { diffTotals } from './WorkReview.js';
 import { QueueReason, useRunLogs } from './RunDetails.js';
 import { useEffect, useMemo, useState, type ReactNode } from 'react';
-import { Clock, RefreshCw, MessageSquare, Search, Send, formatDurationChinese, formatCostDisplay } from '@fasrun/ui';
+import {
+  Clock,
+  RefreshCw,
+  MessageSquare,
+  Search,
+  Send,
+  overflowTooltip,
+  formatDurationChinese,
+  formatCostDisplay,
+} from '@fasrun/ui';
 import type { InspectorContext } from './WorkInspector.js';
 import type { DetailedWorkModel } from './types.js';
 import { DownloadIcon, useWorkAnswer, type WorkDecision } from './WorkListPanels.js';
@@ -230,6 +239,7 @@ export function RunBody(
   const messages = history.filter((c) => match(c.question + ' ' + c.answer));
   const showQuestion =
     decision && match([decision.prompt, author, time, ...decision.options.map((o) => o.label)].join(' '));
+  const workPrompt = `${work.key} · ${work.title}`;
   const showPrompt = match(work.key + ' ' + work.title);
   const terminalName = [run?.executorKey === 'agy' ? agent : run?.executorKey, (run ?? props.planned)?.machine, branch]
     .filter(Boolean)
@@ -487,8 +497,8 @@ export function RunBody(
                       </div>
                     </div>
                     {showPrompt && (
-                      <div className="wr-prompt">
-                        {work.key} · {work.title}
+                      <div className="wr-prompt" ref={overflowTooltip}>
+                        {workPrompt}
                       </div>
                     )}
                     {!run ? (

@@ -1345,9 +1345,10 @@ it.each([
     updatedAt: new Date().toISOString(),
   };
   const loadLogs = vi.fn(() => Promise.resolve([]));
+  const work = { ...buildState().works[0]!, title: '补全 Fasfile 扩展字段校验及单元测试'.repeat(12) };
   const { container, unmount } = renderElement(
     <WorkInspector
-      work={buildState().works[0]!}
+      work={work}
       initialRunId={run.id}
       close={() => {}}
       todos={undefined}
@@ -1374,6 +1375,10 @@ it.each([
     expect(container.textContent).toContain('手动指定');
     if (container.querySelector('.wr-chat'))
       act(() => container.querySelector<HTMLButtonElement>('.wr-modes button:first-child')!.click());
+    if (!query.trim()) {
+      const prompt = container.querySelector('.wr-prompt');
+      expect(prompt?.textContent).toBe(`${work.key} · ${work.title}`);
+    }
     expect(container.querySelector('.wr-log')?.textContent).toBe(message);
     expect(loadLogs).toHaveBeenCalledTimes(1);
     await act(async () => {
@@ -1725,7 +1730,7 @@ it('TC-UI-003 shares authorized editing and execution controls between preview a
       ),
     ).toBeTruthy();
     expect(container.querySelector('.wi-title .wl-badge')).toBeNull();
-    expect(container.querySelector('.wi-title h2')?.getAttribute('title')).toBe(buildState().works[0]!.title);
+    expect(container.querySelector('.wi-title h2')?.textContent).toBe(buildState().works[0]!.title);
     expect(Array.from(container.querySelectorAll('.wi-foot button'), (button) => button.textContent)).toEqual([
       '规格 0',
       '执行 1',
@@ -1746,7 +1751,7 @@ it('TC-UI-003 shares authorized editing and execution controls between preview a
     click('完整详情');
     expect(container.querySelector('.fr-drawer[data-layout=panel] .wi-content[data-full=true]')).toBeTruthy();
     expect(container.querySelector('.wi-heading[data-full=true] .wi-title h2 + .wl-badge')).toBeTruthy();
-    expect(container.querySelector('.wi-heading[data-full=true] .wi-title h2')?.getAttribute('title')).toBe(
+    expect(container.querySelector('.wi-heading[data-full=true] .wi-title h2')?.textContent).toBe(
       buildState().works[0]!.title,
     );
     expect(container.querySelector('.wi-heading')?.textContent).not.toContain('工作操作');
