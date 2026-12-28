@@ -254,6 +254,7 @@ export function createConnectHost(options: ConnectHostOptions = {}): ConnectHost
       check: (input) => checkCollaboration(input, options.collaborationFetch ?? fetch),
     });
     registerGithubOnboarding(backend.server, {
+      logger,
       gateway: providerGateway,
       store: coreStore,
       adapter: GITHUB_PROVIDER_ADAPTER,

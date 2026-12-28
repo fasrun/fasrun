@@ -43,17 +43,31 @@ export function gitProxyEnv(env: NodeJS.ProcessEnv) {
 function gitFailure(error: unknown) {
   if (!(error instanceof Error)) return;
   const stderr = 'stderr' in error && typeof error.stderr === 'string' ? error.stderr : error.message;
-  const status = /(?:^|returned error:|HTTP(?:\/[\d.]+)?|status(?: code)?[:=]?)\s*([45]\d\d)\b/i.exec(stderr)?.[1];
+  let upstreamFailure = false;
+  for (const match of stderr.matchAll(
+    /(?:^|returned error:|HTTP(?:\/[\d.]+)?(?: code)?|status(?: code)?)\s*[:=]?\s*([45]\d\d)\b/gim,
+  )) {
+    if (match[1]!.startsWith('4')) return;
+    upstreamFailure = true;
+  }
+  // A rejected request can also end with RPC failed / EOF. Never replay it.
   if (
-    status?.startsWith('4') ||
-    /authentication failed|permission denied|repository not found|couldn't find remote ref|cannot lock ref|non-fast-forward|stale info|rejected/i.test(
+    (!upstreamFailure && /\bcurl 22\b/i.test(stderr)) ||
+    /authentication failed|could not read username|invalid username|access denied|permission denied|not authorized|unauthorized|forbidden/i.test(
+      stderr,
+    ) ||
+    /certificate (?:verify failed|verification failed|problem|has expired)|self.signed certificate|unable to get local issuer certificate/i.test(
+      stderr,
+    ) ||
+    /repository not found|couldn't find remote ref|invalid refspec|cannot lock ref|non-fast-forward|stale info|rejected/i.test(
       stderr,
     )
   )
     return;
   if ('killed' in error && error.killed) return 'Git timeout';
   if (
-    status?.startsWith('5') ||
+    upstreamFailure ||
+    /SSL_ERROR_SYSCALL|SSL_connect|SSL_read|gnutls_handshake|TLS(?:v[\d.]+)?[ _-]handshake|RPC failed/i.test(stderr) ||
     /timed? out|timeout|operation too slow|TLS connection was non-properly terminated|\bEOF\b|ECONNRESET|connection (?:reset|refused|closed)|could not resolve (?:host|proxy)|failed to connect|unable to connect|network is unreachable|empty reply|remote end hung up|broken pipe|recv failure|curl (?:6|7|16|18|28|35|52|55|56|92)\b|HTTP\/2 stream/i.test(
       stderr,
     )
@@ -64,7 +78,7 @@ function gitFailure(error: unknown) {
 // push may have reached the remote even if its response was lost.
 export function runGitNetwork<T>(command: string, run: () => Promise<T>) {
   const read = command === 'ls-remote' || command === 'fetch';
-  return retryRead(read ? [400, 1200] : [], async () => {
+  return retryRead(read ? [400, 1200, 2500] : [], async () => {
     try {
       return await run();
     } catch (error) {

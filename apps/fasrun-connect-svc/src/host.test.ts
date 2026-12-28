@@ -56,6 +56,41 @@ describe('fasrun-connect-svc (R-platform-004)', () => {
       expect.any(String),
     );
   });
+  it('logs the GitHub failure with the host request ID and no credentials or upstream body', async () => {
+    const logger = pino({ level: 'silent' });
+    const warn = vi.spyOn(logger, 'warn');
+    const host = createConnectHost({
+      env: {
+        FASRUN_CONNECT_CORE_URL: 'http://127.0.0.1:1',
+        FASRUN_CONNECT_INTERNAL_TOKEN: 'internal-test-only',
+        FASRUN_CONNECT_MASTER_KEY: 'v1:' + randomBytes(32).toString('base64'),
+      },
+      logger,
+      githubFetch: vi.fn<typeof fetch>().mockResolvedValue(new Response('private upstream body', { status: 500 })),
+    });
+    hosts.push(host);
+    await host.backend.start();
+    const response = await host.backend.server.inject({
+      method: 'POST',
+      url: '/internal/connect/v1/github',
+      headers: { 'x-fasrun-internal-token': 'internal-test-only', 'x-request-id': 'github-probe-17' },
+      payload: {
+        orgId: 'org',
+        actorId: 'actor',
+        action: 'register',
+        payload: { repo: 'acme/app', token: 'ghp_private', testOnly: true },
+      },
+    });
+    expect(response.statusCode).toBe(503);
+    expect(warn).toHaveBeenCalledWith(
+      { reqId: 'github-probe-17', action: 'register', repo: 'acme/app', message: 'GitHub HTTP 500' },
+      'GitHub gateway request failed',
+    );
+    expect(JSON.stringify(warn.mock.calls)).not.toMatch(
+      /ghp_|internal-test-only|private upstream|https?:|Authorization/i,
+    );
+  });
+
   it('requires FASRUN_CONNECT_CORE_URL', () => {
     expect(() => createConnectHost({ env: {}, logger: silent })).toThrow(/FASRUN_CONNECT_CORE_URL/);
   });

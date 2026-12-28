@@ -18,6 +18,8 @@ export const ErrorCodes = {
   PRECONDITION_FAILED: 'FASRUN_PRECONDITION_FAILED',
   /** Input payload, cursor, or data reference failed validation. */
   VALIDATION_FAILED: 'FASRUN_VALIDATION_FAILED',
+  /** A required upstream service is temporarily unavailable. */
+  UPSTREAM_UNAVAILABLE: 'FASRUN_UPSTREAM_UNAVAILABLE',
   /** A business HTTP route or MCP tool failed to declare required permission metadata. */
   ROUTE_PERMISSION_MISSING: 'FASRUN_ROUTE_PERMISSION_MISSING',
 } as const;
@@ -26,17 +28,20 @@ export type ErrorCode = (typeof ErrorCodes)[keyof typeof ErrorCodes];
 
 /** Typed error carrying a stable code and structured details for logs and API responses. */
 export class FasrunError extends Error {
-  readonly code: ErrorCode;
+  /** Stable platform classification, even when a subclass exposes a plugin-specific public code. */
+  readonly platformCode: ErrorCode;
+  readonly code: ErrorCode | `${string}.${string}`;
   readonly details: Readonly<Record<string, unknown>>;
 
   constructor(code: ErrorCode, message: string, details: Record<string, unknown> = {}, options?: ErrorOptions) {
     super(message, options);
     this.name = 'FasrunError';
+    this.platformCode = code;
     this.code = code;
     this.details = details;
   }
 }
 
 export function isFasrunError(value: unknown, code?: ErrorCode): value is FasrunError {
-  return value instanceof FasrunError && (code === undefined || value.code === code);
+  return value instanceof FasrunError && (code === undefined || value.platformCode === code);
 }

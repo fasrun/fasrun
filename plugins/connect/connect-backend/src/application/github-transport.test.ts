@@ -1,6 +1,8 @@
 import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { installProblemErrorHandler } from '@fasrun/backend-defaults';
+import { ErrorCodes, isFasrunError } from '@fasrun/contracts-core';
 import { changeTree } from './git-remote.js';
 import Fastify from 'fastify';
 import { expect, it, vi, afterEach } from 'vitest';
@@ -15,13 +17,40 @@ afterEach(() => {
   vi.useRealTimers();
 });
 
-it('retries a GET after EOF and 503 at 300ms then 900ms with a new 15s deadline per attempt', async () => {
+it.each(['/api/orchestration/v1/works', '/api/spec/v1/changes/archive'])(
+  'preserves the public 503 through the global handler on %s',
+  async (url) => {
+    const app = Fastify();
+    installProblemErrorHandler(app);
+    const error = new GithubUnavailable('GitHub gateway unavailable');
+    expect(isFasrunError(error, ErrorCodes.UPSTREAM_UNAVAILABLE)).toBe(true);
+    app.post(url, () => {
+      throw error;
+    });
+    try {
+      const response = await app.inject({ method: 'POST', url });
+      expect(response.statusCode).toBe(503);
+      expect(response.json()).toMatchObject({
+        title: 'Service Unavailable',
+        status: 503,
+        code: 'connect.github_unavailable',
+        detail: '连接 GitHub 超时或网络波动，请稍后重试。',
+      });
+      expect(response.body).not.toContain(error.diagnostic);
+    } finally {
+      await app.close();
+    }
+  },
+);
+
+it('retries a GET at 300, 900 and 2000ms with a new 15s deadline per attempt', async () => {
   vi.useFakeTimers();
   const timeout = vi.spyOn(AbortSignal, 'timeout');
   const send = vi
     .fn<typeof fetch>()
     .mockRejectedValueOnce(Error('unexpected EOF'))
     .mockResolvedValueOnce(new Response(null, { status: 503 }))
+    .mockResolvedValueOnce(new Response(null, { status: 504 }))
     .mockResolvedValueOnce(Response.json({ ok: true }));
   const pending = githubApi(send)('/repos/a/b', 'secret');
   await vi.advanceTimersByTimeAsync(299);
@@ -29,9 +58,12 @@ it('retries a GET after EOF and 503 at 300ms then 900ms with a new 15s deadline 
   await vi.advanceTimersByTimeAsync(900);
   expect(send).toHaveBeenCalledTimes(2);
   await vi.advanceTimersByTimeAsync(1);
+  await vi.advanceTimersByTimeAsync(1999);
+  expect(send).toHaveBeenCalledTimes(3);
+  await vi.advanceTimersByTimeAsync(1);
   await expect(pending).resolves.toEqual({ ok: true });
-  expect(timeout.mock.calls).toEqual([[15000], [15000], [15000]]);
-  expect(new Set(send.mock.calls.map(([, init]) => init?.signal)).size).toBe(3);
+  expect(timeout.mock.calls).toEqual([[15000], [15000], [15000], [15000]]);
+  expect(new Set(send.mock.calls.map(([, init]) => init?.signal)).size).toBe(4);
 });
 
 it('retries read-only GraphQL, including dropped response streams', async () => {
@@ -40,6 +72,7 @@ it('retries read-only GraphQL, including dropped response streams', async () => 
   vi.spyOn(broken, 'text').mockRejectedValue(new DOMException('cancelled', 'AbortError'));
   const send = vi
     .fn<typeof fetch>()
+    .mockRejectedValueOnce(Error('ECONNRESET'))
     .mockResolvedValueOnce(broken)
     .mockResolvedValueOnce(new Response(null, { status: 502 }))
     .mockResolvedValueOnce(Response.json({ data: { id: 1 } }));
@@ -47,9 +80,9 @@ it('retries read-only GraphQL, including dropped response streams', async () => 
     key: 'read',
     fields: { query: ' query Queue { id }' },
   });
-  await vi.advanceTimersByTimeAsync(1200);
+  await vi.advanceTimersByTimeAsync(3200);
   await expect(result).resolves.toEqual({ data: { id: 1 } });
-  expect(send).toHaveBeenCalledTimes(3);
+  expect(send).toHaveBeenCalledTimes(4);
 });
 
 it.each([400, 401, 403, 404, 405, 409, 422, 429, 500])('does not retry HTTP %i', async (status) => {
@@ -78,17 +111,8 @@ it.each(['POST', 'PUT', 'mutation'])('does not replay a %s even on 503 or discon
 });
 
 it('reports exhausted transient failures as a sanitized 503, preserving non-transient 422 errors', async () => {
-  const logs: string[] = [];
-  const app = Fastify({
-    logger: {
-      level: 'warn',
-      stream: {
-        write: (line: string) => {
-          logs.push(line);
-        },
-      },
-    },
-  });
+  const warn = vi.fn();
+  const app = Fastify({ logger: false, genReqId: () => 'fastify-request-17' });
   const repo = 'acme/app',
     token = 'ghp_never_log_this_value';
   const send = vi.fn<typeof fetch>().mockRejectedValue(Error('EOF Authorization: Bearer ' + token));
@@ -99,6 +123,7 @@ it('reports exhausted transient failures as a sanitized 503, preserving non-tran
         .mockResolvedValue({ provider: 'github', scope: [repo], healthStatus: 'healthy', config: {} }),
       resolveDecryptedSecret: vi.fn().mockResolvedValue(token),
     },
+    logger: { warn },
     internalToken: 'internal-credential',
     fetchFn: send,
   } as unknown as Parameters<typeof registerGithubOnboarding>[1]);
@@ -111,13 +136,16 @@ it('reports exhausted transient failures as a sanitized 503, preserving non-tran
     });
   try {
     const failed = await verify();
-    expect(send).toHaveBeenCalledTimes(3);
+    expect(send).toHaveBeenCalledTimes(4);
     expect(failed.statusCode).toBe(503);
     expect(failed.json()).toEqual({
       code: 'connect.github_unavailable',
       detail: '连接 GitHub 超时或网络波动，请稍后重试。',
     });
-    expect(JSON.parse(logs[0]!)).toMatchObject({ action: 'verify', repo, message: 'GitHub connection interrupted' });
+    expect(warn).toHaveBeenCalledWith(
+      { reqId: 'fastify-request-17', action: 'verify', repo, message: 'GitHub connection interrupted' },
+      'GitHub gateway request failed',
+    );
     const client = githubClient('https://internal.invalid', 'internal-credential');
     vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response(failed.body, { status: 503 })));
     await expect(client('org', 'probe', { action: 'verify', id: 'github' })).rejects.toMatchObject({
@@ -127,10 +155,10 @@ it('reports exhausted transient failures as a sanitized 503, preserving non-tran
     });
     send.mockResolvedValueOnce(new Response(token, { status: 403 }));
     expect((await verify()).statusCode).toBe(422);
-    expect(send).toHaveBeenCalledTimes(4);
+    expect(send).toHaveBeenCalledTimes(5);
     send.mockResolvedValueOnce(new Response(token, { status: 500 }));
     expect((await verify()).statusCode).toBe(503);
-    expect(logs.join('')).not.toMatch(/ghp_|internal-credential|Authorization/i);
+    expect(JSON.stringify(warn.mock.calls)).not.toMatch(/ghp_|internal-credential|Authorization/i);
   } finally {
     await app.close();
   }
@@ -173,6 +201,120 @@ it('keeps a public snapshot without retrying a denied Actions read anonymously',
   } finally {
     await app.close();
   }
+});
+
+async function snapshotChange(
+  entries: Array<{ path: string; body: string; mode?: string; size?: number }>,
+  truncated = false,
+) {
+  const app = Fastify();
+  const repo = 'acme/app';
+  const sha = 'a'.repeat(40);
+  const paths: string[] = [];
+  const tree = entries.map(({ path, body, mode, size }, i) => ({
+    path,
+    mode: mode ?? '100644',
+    type: 'blob',
+    size: size ?? Buffer.byteLength(body),
+    sha: (i + 1).toString(16).padStart(40, '0'),
+  }));
+  const gitReader = vi.fn();
+  const send = vi.fn<typeof fetch>((input) => {
+    const path = new URL(input instanceof Request ? input.url : input).href.replace(
+      'https://api.github.com/repos/' + repo,
+      '',
+    );
+    paths.push(path);
+    if (!path) return Promise.resolve(Response.json({ full_name: repo, default_branch: 'release/current' }));
+    if (path === '/commits/release%2Fcurrent') return Promise.resolve(Response.json({ sha }));
+    if (path === '/git/trees/' + sha + '?recursive=1') return Promise.resolve(Response.json({ truncated, tree }));
+    const index = tree.findIndex((file) => path === '/git/blobs/' + file.sha);
+    if (index < 0) return Promise.resolve(new Response(null, { status: 404 }));
+    return Promise.resolve(
+      Response.json({ encoding: 'base64', content: Buffer.from(entries[index]!.body).toString('base64') }),
+    );
+  });
+  registerGithubOnboarding(app, {
+    gateway: {
+      getIntegration: vi
+        .fn()
+        .mockResolvedValue({ provider: 'github', scope: [repo], healthStatus: 'healthy', config: {} }),
+      resolveDecryptedSecret: vi.fn().mockResolvedValue('secret'),
+    },
+    internalToken: 'internal',
+    fetchFn: send,
+    gitReader,
+  } as unknown as Parameters<typeof registerGithubOnboarding>[1]);
+  try {
+    const response = await app.inject({
+      url: '/internal/connect/v1/github',
+      method: 'POST',
+      headers: { 'x-fasrun-internal-token': 'internal' },
+      payload: { orgId: 'org', actorId: 'user', action: 'snapshot', id: 'github', repo, changeDir: 'SF-1' },
+    });
+    expect(gitReader).not.toHaveBeenCalled();
+    return { response, paths, tree };
+  } finally {
+    await app.close();
+  }
+}
+
+it('pins change snapshots to the default branch commit and downloads only selected blobs', async () => {
+  const specFiles = {
+    'fasrun/config.yaml': 'version: 1',
+    'fasrun/specs/a/b/spec.md': '# 主干',
+    'fasrun/changes/SF-1/tasks.md': '- [ ] T001 测试',
+    'fasrun/changes/SF-1/specs/a/spec.md': '# 增量',
+  };
+  const selected = Object.entries(specFiles).map(([path, body]) => ({ path, body }));
+  const { response, paths, tree } = await snapshotChange([
+    ...selected,
+    ...[
+      'Fasfile',
+      'fasrun/specs/a/other.md',
+      'fasrun/changes/SF-10/tasks.md',
+      'fasrun/changes/archive/SF-1/tasks.md',
+      'src/test.ts',
+    ].map((path) => ({ path, body: 'ignored' })),
+  ]);
+  expect(response.statusCode).toBe(200);
+  expect(response.json()).toEqual({
+    repo: 'acme/app',
+    branch: 'release/current',
+    sha: 'a'.repeat(40),
+    fasfile: '',
+    specFiles,
+  });
+  expect(paths.slice(3)).toEqual(tree.slice(0, selected.length).map(({ sha }) => '/git/blobs/' + sha));
+});
+
+it.each([
+  { path: 'fasrun/changes/SF-1/../secret', body: '' },
+  { path: 'fasrun/changes/SF-1/tasks.md', body: 'target', mode: '120000' },
+  { path: 'fasrun/changes/SF-1/tasks.md', body: 'bad\0bytes' },
+  { path: 'fasrun/config.yaml', body: '\uFFFD' },
+  { path: 'fasrun/specs/a/spec.md', body: 'x', size: 1048577 },
+])('rejects unsafe change snapshot inputs ($path)', async (entry) => {
+  const { response, paths } = await snapshotChange([entry]);
+  expect(response.statusCode).toBe(422);
+  if (entry.mode || entry.size || !entry.body) expect(paths).toHaveLength(3);
+});
+
+it('checks the aggregate change size before fetching any blobs', async () => {
+  const entries = Array.from({ length: 8 }, (_, i) => ({
+    path: 'fasrun/changes/SF-1/' + i,
+    body: '',
+    size: 1024 * 1024,
+  }));
+  const { response, paths } = await snapshotChange(entries);
+  expect(response.statusCode).toBe(422);
+  expect(paths).toHaveLength(3);
+});
+
+it('rejects an incomplete change tree before reading blobs', async () => {
+  const { response, paths } = await snapshotChange([{ path: 'fasrun/config.yaml', body: 'test' }], true);
+  expect(response.statusCode).toBe(422);
+  expect(paths).toHaveLength(3);
 });
 
 it('only passes valid HTTP and SOCKS proxy URLs and no-proxy host lists', () => {
@@ -230,6 +372,7 @@ it.each(['ls-remote', 'fetch'])('backs off only for transient git %s failures', 
   vi.useFakeTimers();
   const run = vi
     .fn()
+    .mockRejectedValueOnce(Error('LibreSSL SSL_connect: SSL_ERROR_SYSCALL in connection to github.com:443'))
     .mockRejectedValueOnce(Error('curl 56 Recv failure'))
     .mockRejectedValueOnce(Error('Failed to connect to github.com port 443: early EOF'))
     .mockResolvedValue('ok');
@@ -239,11 +382,20 @@ it.each(['ls-remote', 'fetch'])('backs off only for transient git %s failures', 
   await vi.advanceTimersByTimeAsync(1200);
   expect(run).toHaveBeenCalledTimes(2);
   await vi.advanceTimersByTimeAsync(1);
-  await expect(pending).resolves.toBe('ok');
+  await vi.advanceTimersByTimeAsync(2499);
   expect(run).toHaveBeenCalledTimes(3);
+  await vi.advanceTimersByTimeAsync(1);
+  await expect(pending).resolves.toBe('ok');
+  expect(run).toHaveBeenCalledTimes(4);
 });
 
 it.each([
+  'RPC failed; HTTP 403 curl 22',
+  'RPC failed; HTTP code = 401',
+  'RPC failed; invalid refspec',
+  'RPC failed; Invalid username or token',
+  'SSL_connect: certificate verify failed',
+  'RPC failed: permission denied',
   '401',
   '403',
   '404',
@@ -260,4 +412,23 @@ it('never replays git push after a dropped connection', async () => {
   const run = vi.fn().mockRejectedValue(Error('fatal: the remote end hung up unexpectedly'));
   await expect(runGitNetwork('push', run)).rejects.toBeInstanceOf(GithubUnavailable);
   expect(run).toHaveBeenCalledTimes(1);
+});
+
+it.each([
+  'RPC failed; HTTP 503 curl 22',
+  'SSL_ERROR_SYSCALL',
+  'OpenSSL SSL_read',
+  'SSL_connect',
+  'gnutls_handshake() failed',
+  'early EOF',
+  'unexpected EOF',
+  'RPC failed',
+  'TLS handshake failed',
+])('recovers from transient git error %s', async (reason) => {
+  vi.useFakeTimers();
+  const run = vi.fn().mockRejectedValueOnce(Error(reason)).mockResolvedValue('ok');
+  const result = runGitNetwork('fetch', run);
+  await vi.advanceTimersByTimeAsync(400);
+  await expect(result).resolves.toBe('ok');
+  expect(run).toHaveBeenCalledTimes(2);
 });

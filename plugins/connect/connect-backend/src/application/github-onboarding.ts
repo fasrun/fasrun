@@ -19,7 +19,7 @@ import {
 import { createHash, sign } from 'node:crypto';
 import { ErrorCodes, FasrunError } from '@fasrun/contracts-core';
 import type { ConnectProviderAdapter } from '@fasrun/plugin-connect-node';
-import type { FastifyInstance } from 'fastify';
+import type { FastifyBaseLogger, FastifyInstance } from 'fastify';
 import { z } from 'zod';
 import type { ConnectGatewayService, ConnectStoreClient } from './connect-gateway-service.js';
 import { CONNECT_INTERNAL_TOKEN_HEADER, verifyInternalToken } from './internal-auth.js';
@@ -143,7 +143,7 @@ export function githubClient(url?: string, internalToken?: string) {
       redirect: 'error',
       headers: { [CONNECT_INTERNAL_TOKEN_HEADER]: internalToken, 'content-type': 'application/json' },
       body: JSON.stringify({ orgId, actorId, ...command.parse(operation) }),
-      // A shallow fetch can use three 60s attempts. Probes keep their own shorter lease-bound deadline.
+      // A shallow fetch can use four 60s attempts. Probes keep their own shorter lease-bound deadline.
       signal:
         signal ??
         AbortSignal.timeout(
@@ -225,7 +225,7 @@ export function githubApi(fetchFn: typeof fetch = fetch) {
         typeof query === 'string' &&
         /^\s*query\b/.test(query) &&
         !/\bmutation\b/.test(query));
-    const { res, text } = await retryRead(read ? [300, 900] : [], async () => {
+    const { res, text } = await retryRead(read ? [300, 900, 2000] : [], async () => {
       let res: Response;
       try {
         res = await fetchFn('https://api.github.com' + path, {
@@ -267,9 +267,60 @@ export function githubApi(fetchFn: typeof fetch = fetch) {
     return result;
   };
 }
+type TreeEntry = { mode?: string; type: string; path: string; sha: string; size: number };
+
+// Match changeTree's input set and limits without fetching the repository's Git objects.
+async function changeFiles(
+  tree: TreeEntry[],
+  dir: string,
+  read: (sha: string) => Promise<{ content: string; encoding: string }>,
+) {
+  const source = 'fasrun/changes/' + dir + '/';
+  const selected = new Map<string, TreeEntry>();
+  let bytes = 0;
+  let listingBytes = 0;
+  for (const file of tree) {
+    const { path, mode, type, sha, size } = file;
+    if (type === 'tree') continue;
+    if (path !== 'fasrun/config.yaml' && !path.startsWith(source) && !path.startsWith('fasrun/specs/')) continue;
+    if (
+      type !== 'blob' ||
+      (mode !== '100644' && mode !== '100755') ||
+      /[\\\uFFFD]|\p{Cc}/u.test(path) ||
+      path.split('/').some((part) => !part || part === '.' || part === '..')
+    )
+      invalid('规格目录无效');
+    // Same 1 MiB listing limit as git ls-tree -rz. Check the entire selection before downloading.
+    listingBytes += Buffer.byteLength(mode + ' blob ' + sha + '\t' + path + '\0');
+    if (listingBytes > 1024 * 1024) invalid('规格目录过大');
+    if (path.startsWith('fasrun/specs/') && !path.endsWith('/spec.md')) continue;
+    if (
+      !/^[a-f0-9]{40}$/i.test(sha) ||
+      !Number.isSafeInteger(size) ||
+      size < 0 ||
+      size > 1024 * 1024 ||
+      (bytes += size) > 8000000 ||
+      selected.has(path)
+    )
+      invalid('规格文件无效');
+    selected.set(path, file);
+  }
+  const files: Record<string, string> = {};
+  for (const [path, { sha, size }] of selected) {
+    const blob = await read(sha);
+    if (blob.encoding !== 'base64' || typeof blob.content !== 'string') invalid('规格文件编码无效');
+    const data = Buffer.from(blob.content, 'base64');
+    const content = data.toString('utf8');
+    if (data.length !== size || content.includes('\uFFFD') || content.includes('\0')) invalid('规格文件内容无效');
+    files[path] = content;
+  }
+  return files;
+}
+
 export function registerGithubOnboarding(
   server: FastifyInstance,
   options: {
+    logger?: Pick<FastifyBaseLogger, 'warn'>;
     gateway: ConnectGatewayService;
     store: ConnectStoreClient;
     internalToken: string;
@@ -528,7 +579,8 @@ export function registerGithubOnboarding(
           op.exact,
         );
       }
-      if (op.action === 'archiveSpecPr' || (op.action === 'snapshot' && op.changeDir)) {
+      if (op.action === 'snapshot' && op.changeDir && !available) invalid('接入不可用');
+      if (op.action === 'archiveSpecPr' || (op.action === 'snapshot' && op.changeDir && options.localPublishRepo)) {
         if (!available || (options.fetchFn && !options.localPublishRepo)) invalid('接入不可用');
         const branch = metadata.default_branch;
         if (op.action === 'archiveSpecPr' && op.baseBranch !== branch) invalid('归档目标必须为主干');
@@ -595,7 +647,7 @@ export function registerGithubOnboarding(
         return { posted: true };
       }
       if (op.action === 'snapshot') {
-        if (op.trunk) {
+        if (op.trunk && !op.changeDir) {
           const full = await (options.gitReader ?? readGitRemote)(
             'https://github.com/' + repo + '.git',
             Buffer.from('x-access-token:' + token).toString('base64'),
@@ -610,12 +662,18 @@ export function registerGithubOnboarding(
           .string()
           .regex(/^[a-f0-9]{40}$/i)
           .parse(commit.sha);
-        const mainline = mainlineCheck(base, branch, sha, token).catch(() => undefined);
+        const mainline = op.changeDir ? undefined : mainlineCheck(base, branch, sha, token).catch(() => undefined);
         const tree = await api<{
           truncated: boolean;
-          tree: { mode?: string; type: string; path: string; sha: string; size: number }[];
+          tree: TreeEntry[];
         }>(base + '/git/trees/' + sha + '?recursive=1', token);
         if (tree.truncated) invalid('目录树不完整');
+        if (op.changeDir) {
+          const specFiles = await changeFiles(tree.tree, op.changeDir, (hash) =>
+            api(base + '/git/blobs/' + hash, token),
+          );
+          return { repo, branch, sha, fasfile: '', specFiles };
+        }
         const blobs = tree.tree.filter((f) => f.type === 'blob' && f.mode !== '120000');
         // Avoid hundreds of per-file REST requests on a bounded repository. Never mix revisions.
         if (testBlobs(blobs).length > 48 && blobs.reduce((n, f) => n + f.size, 0) <= 64000000) {
@@ -699,7 +757,8 @@ export function registerGithubOnboarding(
             : error instanceof z.ZodError
               ? 'Invalid GitHub request or response'
               : 'GitHub operation failed';
-      request.log.warn({ action, repo, message }, 'GitHub gateway request failed');
+      const reqId = 'reqId' in request && typeof request.reqId === 'string' ? request.reqId : request.id;
+      (options.logger ?? request.log).warn({ reqId, action, repo, message }, 'GitHub gateway request failed');
       if (error instanceof GithubUnavailable) return reply.code(503).send(unavailableProblem);
       if (error instanceof GithubMergeError)
         return reply.code(409).send({ code: 'connect.merge_conflict', detail: error.message });

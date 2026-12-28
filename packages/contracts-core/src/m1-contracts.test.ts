@@ -78,6 +78,16 @@ describe('data-ref & labels (R-orchestration-005)', () => {
 });
 
 describe('RFC 9457 problem details, pagination cursor and redaction (SF-5 D-1)', () => {
+  it('defaults upstream outages to a service unavailable problem', () => {
+    const error = new FasrunError(ErrorCodes.UPSTREAM_UNAVAILABLE, 'Temporary outage');
+    expect(toProblemDetails(error, { reqId: 'r1' })).toMatchObject({
+      status: 503,
+      title: 'Service Unavailable',
+      code: 'platform.upstream_unavailable',
+      detail: 'Temporary outage',
+    });
+  });
+
   it('formats FasrunError and unexpected errors into RFC 9457 ProblemDetails with <plugin>.<name> code and reqId', () => {
     expect(PROBLEM_JSON_CONTENT_TYPE).toContain('application/problem+json');
     const err = new FasrunError(ErrorCodes.PRECONDITION_FAILED, 'ETag mismatch', {

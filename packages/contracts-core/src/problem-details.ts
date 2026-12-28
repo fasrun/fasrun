@@ -34,6 +34,7 @@ const DEFAULT_STATUS_BY_CODE: Readonly<Record<ErrorCode, { status: number; title
   [ErrorCodes.CONFIG_INVALID]: { status: 500, title: 'Internal Server Error', name: 'config_invalid' },
   [ErrorCodes.FEATURE_CONFLICT]: { status: 500, title: 'Internal Server Error', name: 'feature_conflict' },
   [ErrorCodes.SERVICE_NOT_IMPLEMENTED]: { status: 501, title: 'Not Implemented', name: 'service_not_implemented' },
+  [ErrorCodes.UPSTREAM_UNAVAILABLE]: { status: 503, title: 'Service Unavailable', name: 'upstream_unavailable' },
   [ErrorCodes.ROUTE_PERMISSION_MISSING]: {
     status: 500,
     title: 'Internal Server Error',
@@ -58,7 +59,7 @@ export function toProblemDetails(error: unknown, options: ToProblemOptions): Pro
   const plugin = options.plugin ?? 'platform';
 
   if (isFasrunError(error)) {
-    const mapped = DEFAULT_STATUS_BY_CODE[error.code];
+    const mapped = DEFAULT_STATUS_BY_CODE[error.platformCode];
     const detailCode = typeof error.details.problemCode === 'string' ? error.details.problemCode : undefined;
     const status = options.status ?? (typeof error.details.status === 'number' ? error.details.status : mapped.status);
     const code =

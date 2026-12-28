@@ -1,12 +1,14 @@
+import { ErrorCodes, FasrunError } from '@fasrun/contracts-core';
+
 // Never attach a raw fetch/child-process error, URL, response body or auth header to diagnostics.
 export const unavailableProblem = {
   code: 'connect.github_unavailable',
   detail: '连接 GitHub 超时或网络波动，请稍后重试。',
 } as const;
 
-export class GithubUnavailable extends Error {
+export class GithubUnavailable extends FasrunError {
   readonly statusCode = 503;
-  readonly code = unavailableProblem.code;
+  override readonly code = unavailableProblem.code;
   constructor(
     readonly diagnostic:
       | 'Git timeout'
@@ -19,7 +21,10 @@ export class GithubUnavailable extends Error {
       | `GitHub HTTP ${number}`,
     readonly retryable = true,
   ) {
-    super(unavailableProblem.detail);
+    super(ErrorCodes.UPSTREAM_UNAVAILABLE, unavailableProblem.detail, {
+      status: 503,
+      problemCode: unavailableProblem.code,
+    });
   }
 }
 
