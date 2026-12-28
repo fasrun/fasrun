@@ -21,6 +21,7 @@ const names = {
   viewer: ROLE_LABELS_ZH.viewer,
 };
 type Role = keyof typeof names;
+const legacyNames: Partial<Record<Role, string>> = { team_lead: '研发负责人', member: '研发成员' };
 export interface StartupInput {
   portalUrl?: string;
   deferLogin?: boolean;
@@ -216,7 +217,7 @@ export async function runStartupBootstrap(
       if (
         current &&
         (current.deactivatedAt ||
-          current.name !== account.name ||
+          (current.name !== account.name && !(account.name === names[role] && current.name === legacyNames[role])) ||
           (current.externalSubject !== memberId && current.externalSubject !== subject))
       )
         throw new Error('Startup member conflict: ' + role);

@@ -29,7 +29,7 @@ import {
   type OrchestrationActions,
 } from '@fasrun/plugin-orchestration-web';
 import { NotificationsPage } from '@fasrun/plugin-entry-web';
-import { useEffect, useState, useRef, useCallback } from 'react';
+import { useEffect, useState, useRef, useCallback, useLayoutEffect } from 'react';
 import type { PortalAuthSession } from '../auth.js';
 import { scopedStreamUrl, specSource, portalApi, type TenantData, type WorkbenchSummary } from './api/portal-api.js';
 
@@ -610,7 +610,7 @@ function useTenantData({
       });
     return () => controller.abort();
   }, [session, path, workId, assistantRevision, revision, onSummary, onHomeReady, notify]);
-  const run: Run = (task) => {
+  const runTask: Run = (task) => {
     if (busy) return;
     setBusy(true);
     setLoadFailed(false);
@@ -635,6 +635,12 @@ function useTenantData({
       });
   };
 
+  // Keep inspector callbacks stable across busy transitions without capturing stale page state.
+  const latestRun = useRef(runTask);
+  useLayoutEffect(() => {
+    latestRun.current = runTask;
+  });
+  const run = useCallback<Run>((task) => latestRun.current(task), []);
   const refreshInbox = inbox.refresh;
   const refresh = useCallback(() => {
     refreshInbox();

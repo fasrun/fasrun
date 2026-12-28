@@ -239,7 +239,7 @@ function codexHint() {
     /* optional local hint */
   }
 }
-const validPart = (text: unknown): text is string => typeof text === 'string' && /^[\w][\w.-]{0,150}$/.test(text);
+const validPart = (text: unknown): text is string => typeof text === 'string' && /^[\w][\w.-]{0,159}$/.test(text);
 export async function prewarmOffline(run: () => Promise<string>, signal: AbortSignal, log: (message: string) => void) {
   const error = await run().catch((err: unknown) =>
     redactNodeText(err instanceof Error ? err.message : '预热不可用', 600),
@@ -287,7 +287,7 @@ export function createDispatchHandler(orgId: string, send: NodeGrpcClient['sendF
       if (
         resume !== undefined &&
         (typeof resume !== 'string' ||
-          !/^fasrun\/WRK-\d+(?:-spec|-attempt-\d+)?$/.test(resume) ||
+          !/^fasrun\/WRK-\d+(?:-spec|-attempt-\d+|-t\d+)?$/.test(resume) ||
           typeof p['headSha'] !== 'string' ||
           !/^[0-9a-f]{40}$/.test(p['headSha']))
       )
@@ -576,28 +576,35 @@ export function createDispatchHandler(orgId: string, send: NodeGrpcClient['sendF
           emit('question', { questionId: clean(questionId).slice(0, 100), prompt: clean(prompt) }),
         async reviewCommit(artifact) {
           const directory = p['specChangeDir'];
-          if (!spec && !standalone && typeof directory === 'string' && validPart(directory)) {
+          if (!spec && !standalone && directory !== undefined) {
+            if (!validPart(directory)) throw new DispatchError('规格目录无效');
             const path = 'fasrun/changes/' + directory + '/tasks.md';
             const opts = {
               cwd: specTree,
               signal: abort.signal,
               env: { PATH: process.env.PATH, GIT_CONFIG_GLOBAL: '/dev/null', GIT_CONFIG_NOSYSTEM: '1' },
             };
-            const entry = await git('git', ['ls-tree', artifact.commitSha, '--', path], opts);
-            if (/^100(?:644|755) blob /.test(entry.stdout)) {
-              const { stdout } = await git('git', ['cat-file', 'blob', artifact.commitSha + ':' + path], opts);
-              if (stdout.length > 65536) throw new DispatchError('任务清单超过 65536 字符，无法完整上报');
-              specDocuments['tasks'] = redactNodeText(stdout, 65536);
-            }
+            const readTasks = async (sha: string) => {
+              try {
+                const entry = await git('git', ['ls-tree', sha, '--', path], opts);
+                if (!/^100(?:644|755) blob /.test(entry.stdout)) throw new DispatchError('任务清单缺失或不是普通文件');
+                const { stdout } = await git('git', ['cat-file', 'blob', sha + ':' + path], opts);
+                if (stdout.length > 65536) throw new DispatchError('任务清单超过 65536 字符，无法完整上报');
+                return stdout;
+              } catch (error) {
+                if (error instanceof DispatchError) throw error;
+                throw new DispatchError('无法读取提交中的任务清单');
+              }
+            };
+            specDocuments['tasks'] = redactNodeText(await readTasks(artifact.commitSha), 65536);
             const target = p['targetTaskId'];
-            if (p['stageRole'] === 'code_execute' && typeof target === 'string') {
-              const before = specTaskRows(
-                (await git('git', ['cat-file', 'blob', artifact.baseCommitSha + ':' + path], opts)).stdout,
-              );
+            const repair = p['stageRole'] === 'ci_repair';
+            if ((p['stageRole'] === 'code_execute' || repair) && typeof target === 'string') {
+              const before = specTaskRows(await readTasks(artifact.baseCommitSha));
               const after = specTaskRows(specDocuments['tasks'] ?? '');
               const flags = new Map(after.map((row) => [row.taskId, row.done]));
               if (
-                !before.some((row) => row.taskId === target && !row.done) ||
+                !before.some((row) => row.taskId === target && (repair || !row.done)) ||
                 !flags.get(target) ||
                 flags.size !== before.length ||
                 after.length !== before.length ||

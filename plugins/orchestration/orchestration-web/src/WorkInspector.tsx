@@ -750,7 +750,10 @@ export function WorkInspector({
       .sort((a, b) => b.version - a.version)
       .slice(0, 1),
   );
-  const pendingLayer = layers.find((l) => l.status === 'in_review' || l.status === 'changes_requested');
+  const pendingLayer =
+    queued && (queuedPr?.kind === 'spec' || gate?.gateKind === 'spec_review' || inputWork.phase === 'front')
+      ? undefined
+      : layers.find((l) => l.status === 'in_review' || l.status === 'changes_requested');
   const latest = context?.runs[0];
   const run = runId === 'latest' ? latest : context?.runs.find((r) => r.id === runId);
   const runProps = { run, work, canViewCost, planned: context?.planned, loading: !context && !failed, failed };

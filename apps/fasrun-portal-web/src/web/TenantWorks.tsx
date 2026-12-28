@@ -262,6 +262,12 @@ export function TenantWorks({
           : undefined;
       return {
         ...context,
+        triggerMemberName:
+          summary?.triggerMemberId === session.user.memberId
+            ? (personName(data.member) ?? '我')
+            : (personName(context.triggerMemberName === '—' ? undefined : context.triggerMemberName) ??
+              personName(summary?.triggerMemberName) ??
+              '—'),
         ...(context.specDirectory && summary && data.permissions.has('work.create')
           ? {
               splitTask: (taskId: string, text: string) =>

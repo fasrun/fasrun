@@ -1109,12 +1109,12 @@ export const workListStyles = `
 .wl-glyph{flex:none;color:var(--muted)}
 .wl-glyph[data-state=merge_queued]{color:var(--accent)}
 .wl-glyph[data-state=needs_human]{color:#ea580c}
-.wl-glyph:is([data-state=waiting_input],[data-state^=pending],[data-state=spec_review]){color:#d97706}
+.wl-glyph:is([data-state=task_pending],[data-state=waiting_input],[data-state^=pending],[data-state=spec_review]){color:#d97706}
 .wl-glyph:is([data-state=executing],[data-state=checking]){color:#7c3aed}
 :is(.wl-grid,.wi) .wl-badge[data-fasrun-status]{--tone:var(--muted);background:color-mix(in srgb,var(--tone) 6%,var(--paper));font-size:11.5px;color:var(--tone);font-weight:500;line-height:17px;display:inline-flex;align-items:center;padding:1px 7px;border-radius:6px;border:1px solid color-mix(in srgb,var(--tone) 28%,var(--paper));white-space:nowrap}
 :is(.wl-grid,.wi) .wl-badge[data-fasrun-status=merge_queued]{--tone:light-dark(#1d4ed8,#93c5fd)}
 :is(.wl-grid,.wi) .wl-badge[data-fasrun-status]:before{display:none}
-:is(.wl-grid,.wi) .wl-badge:is([data-fasrun-status=needs_human],[data-fasrun-status=waiting_input]){--tone:light-dark(#c2410c,#fdba74);background:light-dark(#fff7ed,#321f14);border-color:light-dark(#fed7aa,#9a4e1c)}
+:is(.wl-grid,.wi) .wl-badge:is([data-fasrun-status=task_pending],[data-fasrun-status=needs_human],[data-fasrun-status=waiting_input]){--tone:light-dark(#c2410c,#fdba74);background:light-dark(#fff7ed,#321f14);border-color:light-dark(#fed7aa,#9a4e1c)}
 :is(.wl-grid,.wi) .wl-badge:is([data-fasrun-status=executing],[data-fasrun-status=checking]){--tone:light-dark(#7c3aed,#c4b5fd)}
 :is(.wl-grid,.wi) .wl-badge:is([data-fasrun-status^=pending],[data-fasrun-status=spec_review]){--tone:light-dark(#b45309,#fcd34d)}
 :is(.wl-grid,.wi) .wl-badge[data-fasrun-status=completed]{--tone:light-dark(#047857,#6ee7b7);background:light-dark(#ecfdf5,#102e26);border-color:light-dark(#a7f3d0,#16634a)}

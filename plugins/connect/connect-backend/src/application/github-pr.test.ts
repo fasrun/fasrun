@@ -342,6 +342,16 @@ it('archives exactly the verified main tree and rejects stale or unfinished task
     );
     expect(git('show', 'fasrun/WRK-41-archive:fasrun/specs/search/spec.md')).toContain('R-search-001');
     expect(git('rev-parse', 'main')).toBe(options.baseCommitSha);
+    git('commit', '--allow-empty', '-qm', 'new main');
+    options.baseCommitSha = git('rev-parse', 'HEAD');
+    const retry = await changeTree(local, '', 'main', dir, options);
+    await pushDelivery(local, '', {
+      ...retry.delivery!,
+      baseBranch: 'main',
+      baseCommitSha: options.baseCommitSha,
+      headBranch: 'fasrun/WRK-41-archive',
+    });
+    expect(git('rev-parse', 'fasrun/WRK-41-archive^')).toBe(options.baseCommitSha);
   } finally {
     rmSync(cwd, { recursive: true, force: true });
   }

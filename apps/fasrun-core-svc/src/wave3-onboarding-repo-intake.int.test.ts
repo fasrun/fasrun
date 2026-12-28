@@ -103,6 +103,7 @@ it('TC-ONB-001 bootstraps isolated tenants, pins GitHub specs and admits direct 
     reviewRequested = false,
     repairChecksPassed = false,
     mergedSpec = false;
+  let archiveUnavailable = false;
   const mergedArchives = new Set<string>();
   const prs = new Map<
     string,
@@ -244,6 +245,11 @@ it('TC-ONB-001 bootstraps isolated tenants, pins GitHub specs and admits direct 
         });
         req.on('end', () => {
           const data = JSON.parse(body) as { head: string; base: string; title: string };
+          if (archiveUnavailable && data.head.endsWith('-archive')) {
+            res.writeHead(422);
+            res.end('{}');
+            return;
+          }
           const pr = {
             number: 216 + prs.size,
             head: { ref: data.head, sha: shaAt(data.head) },
@@ -2429,7 +2435,7 @@ it('TC-ONB-001 bootstraps isolated tenants, pins GitHub specs and admits direct 
 
         git('checkout', '-q', '--detach', draftResult.commitSha);
         let cursor = 15;
-        for (const scenario of ['single', 'continue', 'split']) {
+        for (const scenario of ['single', 'continue', 'external', 'split']) {
           const count = scenario === 'single' ? 1 : 2;
           const specChangeDir = 'SF-4' + count + '-delivery-' + scenario;
           const root = 'fasrun/changes/' + specChangeDir + '/';
@@ -2451,7 +2457,7 @@ it('TC-ONB-001 bootstraps isolated tenants, pins GitHub specs and admits direct 
           git('push', '-q', publishRepo, 'HEAD:refs/heads/' + spec.base.ref);
           const input = {
             ...dual,
-            launch: { ...dual.launch, reference: undefined },
+            launch: scenario === 'single' ? undefined : { ...dual.launch, reference: undefined },
             specChangeDir,
             targetTaskId: 'T001',
           };
@@ -2470,11 +2476,34 @@ it('TC-ONB-001 bootstraps isolated tenants, pins GitHub specs and admits direct 
             expect(JSON.stringify(code.payload)).toContain('- [x] ' + taskId);
             const tasks = markdown(task);
             code.complete({ ...commit([tasksPath, 'README.md'], { [tasksPath]: tasks }), specDocuments: { tasks } });
-            (await stage(cursor++, 'ai_review', 'agy')).complete({ reviewFindings: [] });
+            (await stage(cursor++, 'ai_review', scenario === 'single' ? 'codex' : 'agy')).complete({
+              reviewFindings: [],
+            });
             await vi.waitFor(async () => expect(await request(url)).toMatchObject({ status: 'waiting_human_gate' }), {
               timeout: 8000,
             });
+            archiveUnavailable = scenario === 'single';
             await resolveGate(id, 'merge_approval', 'approve');
+            if (archiveUnavailable) {
+              expect(await request(url)).toMatchObject({ status: 'needs_human' });
+              const observer = new pg.Pool({ connectionString: db.ownerUrl });
+              try {
+                expect(
+                  (
+                    await observer.query(
+                      'select id from spec.archived_design_index where org_id=$1 and change_name=$2',
+                      [orgId, specChangeDir],
+                    )
+                  ).rowCount,
+                ).toBe(0);
+              } finally {
+                await observer.end();
+              }
+              archiveUnavailable = false;
+              commit(['README.md']);
+              git('push', '-q', publishRepo, 'HEAD:refs/heads/' + spec.base.ref);
+              await request(url + '/sync-pr', {});
+            }
             const detail = await context(id);
             expect(detail).toMatchObject({ planTasks: tasks.split('\n').map((line) => line.slice(2)) });
             expect(prs.has('fasrun/' + detail.workKey + '-' + taskId.toLowerCase())).toBe(true);
@@ -2494,6 +2523,21 @@ it('TC-ONB-001 bootstraps isolated tenants, pins GitHub specs and admits direct 
               expect(detail).toMatchObject({ taskContinuation: { taskId: 'T002' } });
               expect(prs.has(archive)).toBe(false);
               await request(url + '/continue-task', { taskId: 'T001' }, memberId, 409);
+              if (scenario === 'external') {
+                await request(url + '/sync-pr', {});
+                expect(await context(id)).toMatchObject({ taskContinuation: { taskId: 'T002' } });
+                commit([tasksPath], { [tasksPath]: markdown(2) });
+                git('push', '-q', publishRepo, 'HEAD:refs/heads/' + spec.base.ref);
+                await request(url + '/sync-pr', {});
+                expect(await request(url)).toMatchObject({ status: 'completed' });
+                expect(await context(id)).toMatchObject({
+                  layers: expect.arrayContaining([
+                    expect.objectContaining({ layer: 'tasks', version: 3, content: markdown(2) }),
+                  ]) as unknown,
+                  prChain: [{ kind: 'code' }, { kind: 'archive' }],
+                });
+                break;
+              }
             } else {
               expect(await request(url), JSON.stringify(detail.steps.slice(-3))).toMatchObject({ status: 'completed' });
               if (split) {

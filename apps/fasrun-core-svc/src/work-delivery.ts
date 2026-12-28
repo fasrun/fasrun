@@ -30,11 +30,28 @@ export function queueOutcome(
   return 'waiting';
 }
 
+export function mayContinueTask(
+  work: { triggerMemberId: string; callMode?: string | null; teamId?: string | null; orgId: string },
+  actorId: string,
+  roles: readonly { roleCode: string; scopeType: string; scopeRefId: string | null }[],
+) {
+  if (work.triggerMemberId === actorId) return true;
+  if (work.callMode !== 'team_api') return false;
+  return roles.some(
+    (r) =>
+      (r.scopeType === 'organization' &&
+        r.scopeRefId === work.orgId &&
+        (r.roleCode === 'org_admin' || r.roleCode === 'team_lead')) ||
+      (r.roleCode === 'team_lead' && r.scopeType === 'team' && !!work.teamId && r.scopeRefId === work.teamId),
+  );
+}
+
 export function approvalAssignees(
   triggerMemberId: string,
   policy: { approvers: string[]; soloAdmin: string | undefined },
+  taskTriggerMemberId?: unknown,
 ) {
-  const independent = policy.approvers.filter((id) => id !== triggerMemberId);
+  const independent = policy.approvers.filter((id) => id !== triggerMemberId && id !== taskTriggerMemberId);
   return independent.length ? independent : policy.soloAdmin ? [policy.soloAdmin] : [];
 }
 

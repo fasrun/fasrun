@@ -94,6 +94,7 @@ type Deps = {
   telemetry: FasrunTelemetryRecorder;
   gateway: ReturnType<typeof createExecutionKeyClient>;
   risk: RiskGradedMergeService;
+  canContinueTask: (work: WorkRecord, actorId: string) => Promise<boolean>;
   triggerAccounts: (work: WorkRecord) => Promise<string[]>;
   approvalPolicy: (
     work: WorkRecord,
@@ -464,6 +465,14 @@ export function createWorkLifecycle(deps: Deps) {
       const runs = await env.listRunsByWork(orgId, workId);
       const steps = await orch.listStepRunsByWork(orgId, workId);
       const codeStep = steps.find((s) => s.cfvId === work.currentCfvId && s.stepId === stepKey);
+      const initiator = codeStep?.metadata['taskTriggerMemberId'];
+      const taskTriggerMemberId = typeof initiator === 'string' ? initiator : work.triggerMemberId;
+      const triggerAccounts = async () => {
+        const accounts = await deps.triggerAccounts(work);
+        if (taskTriggerMemberId !== work.triggerMemberId)
+          accounts.push(...(await deps.triggerAccounts({ ...work, triggerMemberId: taskTriggerMemberId })));
+        return accounts;
+      };
       const draftStep = steps.find((s) => s.stepId === 'front_draft_spec');
       const reviewStep = steps.find((s) => s.cfvId === work.currentCfvId && s.stepId === 'ai_review');
       const current =
@@ -487,6 +496,15 @@ export function createWorkLifecycle(deps: Deps) {
           ))
       )
         throw new FasrunError(ErrorCodes.CONFLICT, '当前没有可续修的打开 PR');
+      // Concurrent idempotent child launches serialize here, after reloading the work.
+      if ('child' in event && (work.phase !== 'front' || steps.some((s) => s.stepId === stepKey))) return;
+      if ('continueTask' in event && !(await deps.canContinueTask(work, actorId)))
+        throw new FasrunError(
+          ErrorCodes.FORBIDDEN,
+          work.callMode === 'personal_subscription'
+            ? '个人订阅仅原发起人可续跑，请拆为子工作'
+            : '仅发起人、本团队负责人或组织管理员可续跑',
+        );
       if (ended(work) && ('continueTask' in event || 'child' in event))
         throw new FasrunError(ErrorCodes.CONFLICT, '工作已结束');
       if (ended(work) && !('sync' in event)) return;
@@ -562,7 +580,7 @@ export function createWorkLifecycle(deps: Deps) {
           kind === 'merge_approval' || kind === 'spec_review'
             ? await deps.approvalPolicy(work, kind === 'merge_approval' || !!specPr)
             : undefined;
-        const approvers = approval ? approvalAssignees(work.triggerMemberId, approval) : [];
+        const approvers = approval ? approvalAssignees(work.triggerMemberId, approval, taskTriggerMemberId) : [];
 
         await todos.createTodo({
           ...actor,
@@ -787,7 +805,18 @@ export function createWorkLifecycle(deps: Deps) {
         if (strict && (!(await deps.planLimits(work!)).permissions.includes('work.create') || policy.invalid))
           return needHuman(s, '发起人执行权限或仓库策略无效');
 
-        if (!spec && versions.some((v) => v.id === s.cfvId && !v.validationOk)) return begin();
+        if (!spec && versions.some((v) => v.id === s.cfvId && !v.validationOk)) {
+          return begin(
+            executionMeta?.['taskBranch'] && typeof targetTaskId === 'string' && branch
+              ? {
+                  taskId: targetTaskId,
+                  branch,
+                  taskTriggerMemberId,
+                  specKeys: (executionMeta['specKeys'] as Record<string, string> | undefined) ?? {},
+                }
+              : undefined,
+          );
+        }
 
         const setting = await knowledge.getRepoSetting(orgId, repo);
         const template = setting?.defaultEnvTemplateId
@@ -1076,7 +1105,8 @@ export function createWorkLifecycle(deps: Deps) {
       }
       const begin = async (next?: {
         taskId: string;
-        tasks: string;
+        tasks?: string;
+        taskTriggerMemberId: string;
         branch: string;
         specKeys: Record<string, string>;
       }): Promise<void> => {
@@ -1096,7 +1126,7 @@ export function createWorkLifecycle(deps: Deps) {
               (steps.find(
                 (s) => versions.some((v) => v.phase === 'front' && v.id === s.cfvId) && s.metadata['specKeys'],
               )?.metadata['specKeys'] as Record<string, string> | undefined);
-            const path = key?.[layer.contentDataRef];
+            const path = next?.specKeys[layer.contentDataRef] ?? key?.[layer.contentDataRef];
             return path ? Buffer.from((await deps.storage.get(path)) ?? []).toString() : '';
           }
         }
@@ -1105,14 +1135,14 @@ export function createWorkLifecycle(deps: Deps) {
           next?.taskId ??
           draftStep?.metadata['targetTaskId'] ??
           draftStep?.metadata['specTaskId'] ??
-          parseSpecTaskChecklist(checklist).remaining[0]?.taskId;
+          (changeDir ? parseSpecTaskChecklist(checklist).remaining[0]?.taskId : undefined);
         const targetTaskId = changeDir ? selected : undefined;
         const tasks = planTasks(checklist, await content('requirements'), goal);
         const baseBranch = next?.branch ?? specPr?.baseBranch ?? launch?.branch ?? cache?.branch ?? 'main';
         const taskMeta = {
           baseBranch,
           ...(changeDir ? { specChangeDir: changeDir, targetTaskId } : {}),
-          ...(next ? { specKeys: next.specKeys, taskBranch: true } : {}),
+          ...(next ? { specKeys: next.specKeys, taskBranch: true, taskTriggerMemberId: next.taskTriggerMemberId } : {}),
         };
         const plan = executionPlan(
           front?.planDocument.workflowVersion ?? '1.0.0',
@@ -1146,6 +1176,12 @@ export function createWorkLifecycle(deps: Deps) {
               title: titles[definition.id],
               planTasks: tasks,
               ...(definition.id === stepKey ? taskMeta : {}),
+              ...(next && definition.id === 'merge_review_gate'
+                ? { taskTriggerMemberId: next.taskTriggerMemberId }
+                : {}),
+              ...(next && definition.id === 'archive_spec' && archiveStep?.metadata['sharedPrs']
+                ? { sharedPrs: archiveStep.metadata['sharedPrs'] }
+                : {}),
             }),
           );
         if (!validation.validationOk) return needHuman(created[0]!, '控制流校验未通过，请检查计划。');
@@ -1234,7 +1270,7 @@ export function createWorkLifecycle(deps: Deps) {
         if (
           !changeDir ||
           (child
-            ? childTask !== event.taskId || work.phase !== 'front'
+            ? childTask !== event.taskId || work.triggerMemberId !== actorId || work.phase !== 'front'
             : !waitingForTask || work.status !== 'waiting_human_gate')
         )
           return conflict('当前工作不处于任务待续状态');
@@ -1245,7 +1281,9 @@ export function createWorkLifecycle(deps: Deps) {
         const taskId = event.taskId ?? remaining[0]?.taskId;
         if (!taskId || !remaining.some((t) => t.taskId === taskId))
           return conflict('指定任务不存在或已完成，请同步主干');
-        const specKeys: Record<string, string> = {};
+        const specKeys: Record<string, string> = {
+          ...(archiveStep?.metadata['specKeys'] as Record<string, string> | undefined),
+        };
         if (child) {
           for (const layer of ['requirements', 'design', 'tasks'] as const) {
             const body = main.specFiles[prefix + layer + '.md'];
@@ -1259,9 +1297,9 @@ export function createWorkLifecycle(deps: Deps) {
           sha: main.sha,
           child,
         });
-        return begin({ taskId, tasks, branch: main.branch, specKeys });
+        return begin({ taskId, tasks, branch: main.branch, specKeys, taskTriggerMemberId: actorId });
       }
-      if (waitingForTask && 'sync' in event) return;
+
       const archivedPr = archiveStep?.metadata['archivePr'] as GithubPrSnapshot | undefined;
       if ('sync' in event && work.status === 'completed' && archiveStep && archivedPr) {
         const id = cfv?.planDocument.metadata?.['integrationId'];
@@ -1294,6 +1332,7 @@ export function createWorkLifecycle(deps: Deps) {
         }
         return;
       }
+      if (ended(work)) return;
       // A sibling has already merged its code. Only refresh works which finished
       // their own approval gate and are still waiting on this exact checklist.
       if ('shared' in event) {
@@ -1324,6 +1363,7 @@ export function createWorkLifecycle(deps: Deps) {
           total,
           nextTaskId: nextTaskId ?? null,
           specKeys: { ...(archiveStep.metadata['specKeys'] as object), ...keys },
+          tasksDigest: digest(data.tasks),
           planTasks: specTasks(redactNodeText(data.tasks, 65536)),
           sharedPrs: [
             ...sharedPrs,
@@ -1366,23 +1406,27 @@ export function createWorkLifecycle(deps: Deps) {
           scope?.status !== 'completed'
         )
           return conflict('交付证据不完整');
-        const approval = await deps.refs.write!({
-          orgId,
-          plugin: 'orchestration',
-          kind: 'approval',
-          content: JSON.stringify({ actorId: approvedBy, gateId: merge.metadata['gateId'], decision }),
-          createdBy: actorId,
-          labels: { source: 'work', trust: 'untrusted' },
-        });
-        if (publish && pr) await setStep(publish, 'completed', { taskId: codeStep?.metadata['targetTaskId'] });
-        await setStep(merge, 'completed', {
-          approvalRef: approval.ref,
-          approvedBy,
-          summary: decision === 'rule' ? '平台规则放行，远端已合并' : pr ? '人工合并确认通过' : '人工验收通过',
-        });
+        if (merge.status !== 'completed') {
+          const approval = await deps.refs.write!({
+            orgId,
+            plugin: 'orchestration',
+            kind: 'approval',
+            content: JSON.stringify({ actorId: approvedBy, gateId: merge.metadata['gateId'], decision }),
+            createdBy: actorId,
+            labels: { source: 'work', trust: 'untrusted' },
+          });
+          if (publish && pr) await setStep(publish, 'completed', { taskId: codeStep?.metadata['targetTaskId'] });
+          await setStep(merge, 'completed', {
+            approvalRef: approval.ref,
+            decision,
+            approvedBy,
+            summary: decision === 'rule' ? '平台规则放行，远端已合并' : pr ? '人工合并确认通过' : '人工验收通过',
+          });
+        }
         const taskId = codeStep?.metadata['targetTaskId'];
         const prior = await specs.listSpecLayersByWork(orgId, workId);
         const keys: Record<string, string> = {
+          ...(codeStep?.metadata['specKeys'] as Record<string, string> | undefined),
           ...(archive.metadata['specKeys'] as Record<string, string> | undefined),
         };
         let archiveInfo: Record<string, unknown> = {};
@@ -1391,7 +1435,6 @@ export function createWorkLifecycle(deps: Deps) {
         if (changeDir) {
           const prefix = 'changes/' + changeDir + '/';
           const integrationId = cfv?.planDocument.metadata?.['integrationId'];
-          const lastTasks = prior.findLast((row) => row.layer === 'tasks');
           try {
             const remote = typeof integrationId === 'string' ? await readMain() : undefined;
             const files: Record<string, string> = {};
@@ -1409,10 +1452,14 @@ export function createWorkLifecycle(deps: Deps) {
             const tasks = files[prefix + 'tasks.md'] ?? '';
             const checklist = parseSpecTaskChecklist(tasks);
             if (!checklist.total || tasks.length > 65536) throw Error('任务清单缺失或过长');
-            if (!lastTasks || lastTasks.prNumber !== pr?.prNumber || !pr) {
-              Object.assign(keys, await saveApproved('tasks', tasks, approvedBy, pr));
+            const tasksDigest = digest(tasks);
+            if (archive.metadata['tasksDigest'] !== tasksDigest) {
+              // A later main update is not part of this work's already merged PR.
+              Object.assign(keys, await saveApproved('tasks', tasks, approvedBy, waitingForTask ? undefined : pr));
             }
             const progress = {
+              tasksDigest,
+              nextTaskId: null,
               planTasks: specTasks(redactNodeText(tasks, 65536)),
               specKeys: keys,
               taskId,
@@ -1426,7 +1473,14 @@ export function createWorkLifecycle(deps: Deps) {
               summary: string;
             }) => {
               const teamId = work.teamId;
-              if (!teamId || !pr?.merged || typeof taskId !== 'string' || typeof integrationId !== 'string') return;
+              if (
+                waitingForTask ||
+                !teamId ||
+                !pr?.merged ||
+                typeof taskId !== 'string' ||
+                typeof integrationId !== 'string'
+              )
+                return;
               const shared = {
                 teamId,
                 repo,
@@ -1466,22 +1520,9 @@ export function createWorkLifecycle(deps: Deps) {
             const savedDate = archive.metadata['archiveDate'];
             const date = typeof savedDate === 'string' ? savedDate : new Date().toISOString().slice(0, 10);
             archiveInfo = { ...progress, archiveDate: date };
-            const result = await runSpecArchive({
-              ...actor,
-              workId,
-              repo,
-              changeDir,
-              files,
-              date,
-              audit: deps.audit,
-              archivedDesignIndexService: deps.archivedDesignIndexService,
-            });
-            const archivePath = 'fasrun/' + result.archivePrefix;
-            const indexed = !!result.archivedDesignIndexEntry;
-            archiveInfo = { ...archiveInfo, archivePath, indexed };
-            summary = archivePath + ' · ' + (indexed ? '设计索引已写入' : '无设计索引');
+            let archived: GithubPrSnapshot | undefined;
             if (remote && typeof integrationId === 'string') {
-              const archived = await deps.github<GithubPrSnapshot>(orgId, actorId, {
+              archived = await deps.github<GithubPrSnapshot>(orgId, actorId, {
                 action: 'archiveSpecPr',
                 id: integrationId,
                 repo,
@@ -1499,6 +1540,22 @@ export function createWorkLifecycle(deps: Deps) {
               )
                 throw Error('归档 PR 状态无效');
               archiveInfo['archivePr'] = archived;
+            }
+            const result = await runSpecArchive({
+              ...actor,
+              workId,
+              repo,
+              changeDir,
+              files,
+              date,
+              audit: deps.audit,
+              archivedDesignIndexService: deps.archivedDesignIndexService,
+            });
+            const archivePath = 'fasrun/' + result.archivePrefix;
+            const indexed = !!result.archivedDesignIndexEntry;
+            archiveInfo = { ...archiveInfo, archivePath, indexed };
+            summary = archivePath + ' · ' + (indexed ? '设计索引已写入' : '无设计索引');
+            if (archived) {
               summary += ' · 归档 PR #' + archived.prNumber + (archived.merged ? ' 已合入' : ' 待合入');
               share({ archivePath, indexed, archivePr: archived, summary });
             } else {
@@ -1515,10 +1572,13 @@ export function createWorkLifecycle(deps: Deps) {
               error instanceof FasrunError
                 ? redactNodeText(error.message, 400)
                 : '请核对主干任务、规格校验与连接器后重新同步。';
+            await stopGates();
             await setStep(archive, 'failed', {
               ...archiveInfo,
+              approvedBy,
+              decision,
               specKeys: keys,
-              summary: '交付已合入，规格归档失败。' + reason,
+              summary: (pr ? '交付已合入' : '本地已验收') + '，规格归档失败。' + reason,
             });
             await update({ status: 'needs_human' });
             return;
@@ -1565,14 +1625,17 @@ export function createWorkLifecycle(deps: Deps) {
         });
         await complete();
       };
-      if (
-        'sync' in event &&
-        archiveStep?.status === 'failed' &&
-        merge?.status === 'completed' &&
-        previous?.merged &&
-        typeof merge.metadata['approvedBy'] === 'string'
-      ) {
-        return finishDelivery(previous, merge.metadata['approvedBy'], 'approve');
+      if ('sync' in event && archiveStep && (waitingForTask || archiveStep.status === 'failed')) {
+        const approvedBy = archiveStep.metadata['approvedBy'] ?? merge?.metadata['approvedBy'];
+        const decision = archiveStep.metadata['decision'] ?? merge?.metadata['decision'];
+        const remote = typeof cfv?.planDocument.metadata?.['integrationId'] === 'string';
+        if (merge?.status !== 'completed' || (remote && !previous?.merged) || typeof approvedBy !== 'string')
+          return conflict('缺少已批准的交付记录');
+        return finishDelivery(
+          previous,
+          approvedBy,
+          typeof decision === 'string' ? decision : approvedBy === 'platform' ? 'rule' : 'approve',
+        );
       }
       if ('returnRun' in event) {
         const layers = await specs.listSpecLayersByWork(orgId, workId);
@@ -1681,17 +1744,14 @@ export function createWorkLifecycle(deps: Deps) {
         await dispatch(target, 0, undefined, next, event.override);
       }
       const mergeGate = async (snapshot: GithubPrSnapshot, id: string, gateId: string, required: string[]) => {
-        const { soloAdmin, approvers } = await deps.approvalPolicy(work);
-        if (!approvers.includes(actorId) || (work.triggerMemberId === actorId && soloAdmin !== actorId))
+        const approval = await deps.approvalPolicy(work);
+        const { soloAdmin } = approval;
+        if (!approvalAssignees(work.triggerMemberId, approval, taskTriggerMemberId).includes(actorId))
           throw new FasrunError(ErrorCodes.FORBIDDEN, '工作触发人不能自批，仅允许独立审批人或单人自举组织管理员确认');
         const pending = await entry.listTodos({ orgId, workId, status: 'pending' });
         if (work.status !== 'waiting_human_gate' || !pending.some((t) => t.gateId === gateId))
           return conflict('审批门禁已变化');
-        const { checks, changes, independentReviewers } = pullChecks(
-          snapshot,
-          required,
-          await deps.triggerAccounts(work),
-        );
+        const { checks, changes, independentReviewers } = pullChecks(snapshot, required, await triggerAccounts());
         if (
           (!snapshot.merged && snapshot.state !== 'open') ||
           changes ||
@@ -1932,7 +1992,7 @@ export function createWorkLifecycle(deps: Deps) {
             assessment,
             checked,
             required,
-            await deps.triggerAccounts(work),
+            await triggerAccounts(),
             !!(await deps.approvalPolicy(work)).soloAdmin,
           );
           const policy = policyFor(raw);

@@ -247,7 +247,7 @@ export function SpecContent({
             </span>
           }
         >
-          {l.layer === 'tasks' && known && (
+          {l.layer === 'tasks' && (known || context.archiveSummary || context.taskContinuation) && (
             <div className="wd-tasks">
               {context.taskContinuation && <p>{context.taskContinuation.summary}</p>}
               {context.archiveSummary && (
@@ -260,7 +260,7 @@ export function SpecContent({
                   )}
                 </p>
               )}
-              <progress value={done} max={total} aria-label="任务完成进度" />
+              {known && <progress value={done} max={total} aria-label="任务完成进度" />}
             </div>
           )}
           {l.content && (
@@ -393,6 +393,9 @@ const stepStatuses: Record<string, string> = {
   cancelled: '已取消',
 };
 const auditLabels: Record<string, string> = {
+  'orchestration.pr.review_requested': '触发独立评审',
+  'entry.digest_failed': '待办摘要投递失败',
+  'connect.model_gateway.revoke_failed': '回收模型网关凭据失败',
   'orchestration.replan.limit_reached': '达到重规划上限',
   'orchestration.replan.consumed': '使用重规划额度',
   'orchestration.review.returned': '评审打回重做',

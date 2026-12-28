@@ -34,9 +34,24 @@ it('TC-PRF-003 bootstraps once under fasrun_app RLS and never grants auditor to 
       orgSlug: 'LingKong-AI',
       accountNames: { org_admin: '陈月' },
     };
-    const result = await runStartupBootstrap(input, { database, audit, password, masterKey32 });
+    const result = await runStartupBootstrap(
+      { ...input, accountNames: { ...input.accountNames, team_lead: '研发负责人', member: '研发成员' } },
+      { database, audit, password, masterKey32 },
+    );
     const repeat = await runStartupBootstrap({ ...input, orgSlug: 'lingkong-ai' }, { database, audit });
-    expect(repeat.plan).toEqual(result.plan);
+    expect(repeat.plan).toEqual({
+      ...result.plan,
+      accounts: result.plan.accounts.map((a) => ({
+        ...a,
+        name: a.role === 'team_lead' ? '团队负责人' : a.role === 'member' ? '普通成员' : a.name,
+      })),
+    });
+    await expect(
+      runStartupBootstrap(
+        { ...input, accountNames: { ...input.accountNames, team_lead: '其他姓名' } },
+        { database, audit },
+      ),
+    ).rejects.toThrow('Startup member conflict');
     expect(repeat.changed).toBe(false);
     expect(
       (await createPlatformAdminRepository(database).getPlatformSetting('platform_settings'))?.payload,

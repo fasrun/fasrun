@@ -3244,9 +3244,14 @@ it.each([
               updatedAt: at,
             },
           ],
-          layers: [],
+          layers: [{ id: 'spec', prUrl: null, layer: 'tasks' as const, version: 1, status: 'in_review' as const }],
           runs: [],
-          auditEvents: [{ id: 'event', action: 'orchestration.pr.merge_queued', createdAt: at }],
+          auditEvents: [
+            'orchestration.pr.merge_queued',
+            'orchestration.pr.review_requested',
+            'entry.digest_failed',
+            'connect.model_gateway.revoke_failed',
+          ].map((action) => ({ id: action, action, createdAt: at })),
         })
       }
     />,
@@ -3259,12 +3264,16 @@ it.each([
     const current = container.querySelector('.wi-progress li:nth-child(' + stage + ')');
     expect(current?.getAttribute('data-state')).toBe('running');
     expect(current?.textContent).toContain('合并队列中 · 队列第 2 位');
+    if (gateKind === 'spec_review') expect(container.textContent).not.toContain('待决定');
     expect(container.textContent).not.toMatch(/等待处理|等待输入|— · 触发人/);
     act(() => container.querySelector<HTMLButtonElement>('.wi-progress li:first-child button')!.click());
     expect(container.textContent).toContain('已加入合并队列');
     const events = container.querySelector('.wd-events')?.textContent;
     expect(events).toContain('合并队列中');
     expect(events).not.toContain('waiting_gate');
+    expect(events).toContain('触发独立评审');
+    expect(events).toContain('待办摘要投递失败');
+    expect(events).toContain('回收模型网关凭据失败');
   } finally {
     unmount();
   }
@@ -3359,6 +3368,42 @@ it('links merged task PRs and only lets pending tasks continue or split', () => 
     act(() => actions.forEach((b) => b.click()));
     expect(continueTask).toHaveBeenCalledWith('T002');
     expect(splitTask).toHaveBeenCalledWith('T002', '发布');
+  } finally {
+    unmount();
+  }
+});
+
+it('includes pending tasks in action needed with warning styles even without an assigned todo', () => {
+  const state = buildState();
+  const work = { ...state.works[0]!, id: 'waiting-task', key: 'WRK-1007', status: 'task_pending' as const };
+  const { container, unmount } = renderElement(
+    <WorkListPage state={{ ...state, works: [work] }} actions={buildActions()} />,
+  );
+  try {
+    const button = Array.from(container.querySelectorAll('button')).find((b) => b.textContent?.startsWith('待我处理'));
+    act(() => button!.click());
+    expect(container.querySelector('[data-testid=work-row-WRK-1007]')?.textContent).toContain('任务待续');
+    const css = container.querySelector('style')?.textContent;
+    expect(css).toContain('[data-state=task_pending]');
+    expect(css).toContain('[data-fasrun-status=task_pending]');
+  } finally {
+    unmount();
+  }
+});
+
+it('renders the archive result even for a legacy task layer without checkboxes', () => {
+  const layers = [{ id: 'tasks', layer: 'tasks', version: 1, status: 'approved', prUrl: null, content: '旧任务' }];
+  const { container, unmount } = renderElement(
+    <SpecContent
+      context={{ id: 'work', runs: [], steps: [], layers, archiveSummary: '归档 PR #300 待合入' }}
+      layers={layers}
+    >
+      {null}
+    </SpecContent>,
+  );
+  try {
+    expect(container.textContent).toContain('归档 PR #300 待合入');
+    expect(container.querySelector('progress')).toBeNull();
   } finally {
     unmount();
   }

@@ -312,7 +312,15 @@ export async function pushDelivery(
   try {
     await git(['init', '--bare', '--quiet', '--template=', '.']);
     await git(['check-ref-format', 'refs/heads/' + baseBranch]);
-    const sym = await git(['ls-remote', '--symref', '--', remote, 'HEAD'], true);
+    const archiveRef = headBranch.endsWith('-archive') ? 'refs/heads/' + headBranch : undefined;
+    const sym = await git(['ls-remote', '--symref', '--', remote, 'HEAD', ...(archiveRef ? [archiveRef] : [])], true);
+    const oldArchive =
+      archiveRef &&
+      sym
+        .split('\n')
+        .find((line) => line.endsWith('\t' + archiveRef))
+        ?.split('\t')[0];
+
     const defaultBranch = /^ref: refs\/heads\/(\S+)\s+HEAD/m.exec(sym)?.[1];
     if (!defaultBranch || headBranch === defaultBranch) throw Error();
     await git(
@@ -351,6 +359,7 @@ export async function pushDelivery(
         'push',
         '--no-verify',
         ...(input.repairPrNumber ? ['--force-with-lease=refs/heads/' + headBranch + ':' + baseCommitSha] : []),
+        ...(archiveRef && !input.repairPrNumber ? ['--force-with-lease=' + archiveRef + ':' + (oldArchive ?? '')] : []),
         '--no-follow-tags',
         '--recurse-submodules=no',
         '--',

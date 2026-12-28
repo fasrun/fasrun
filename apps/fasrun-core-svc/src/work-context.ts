@@ -208,13 +208,16 @@ export function reviewContext(
   const sorted = [...layers].sort(
     (a, b) => Object.keys(layerLabels).indexOf(a.layer) - Object.keys(layerLabels).indexOf(b.layer),
   );
-  const sharedPrs =
-    (by('archive_spec')?.metadata['sharedPrs'] as
-      | (Pick<
-          ReviewPr,
-          'prNumber' | 'prUrl' | 'headBranch' | 'baseBranch' | 'title' | 'mergedAt' | 'kind' | 'status'
-        > & { taskId: string; layerLabel: string; reviewers: never[] })[]
-      | undefined) ?? [];
+  const shared = [...history.filter((s) => s.stepId === 'archive_spec'), by('archive_spec')].flatMap(
+    (step) =>
+      (step?.metadata['sharedPrs'] as
+        | (Pick<
+            ReviewPr,
+            'prNumber' | 'prUrl' | 'headBranch' | 'baseBranch' | 'title' | 'mergedAt' | 'kind' | 'status'
+          > & { taskId: string; layerLabel: string; reviewers: never[] })[]
+        | undefined) ?? [],
+  );
+  const sharedPrs = [...new Map(shared.map((pr) => [pr.prNumber, pr])).values()];
   const specPrs = sorted
     .filter(
       (l) =>
@@ -289,19 +292,21 @@ export function reviewContext(
           },
         ]
       : specPrs),
-    ...history.map((step) => {
-      const pr = step.metadata['pr'] as ReviewPr;
-      return {
-        ...pr,
-        taskId: step.metadata['taskId'],
-        layerLabel: '代码',
-        reviewers: pr.reviewers.map((r) => ({
-          name: r.login,
-          role: '代码评审人',
-          status: r.state === 'APPROVED' ? '已批准' : '已评审',
-        })),
-      };
-    }),
+    ...history
+      .filter((s) => s.stepId === 'open_code_pr')
+      .map((step) => {
+        const pr = step.metadata['pr'] as ReviewPr;
+        return {
+          ...pr,
+          taskId: step.metadata['taskId'],
+          layerLabel: '代码',
+          reviewers: pr.reviewers.map((r) => ({
+            name: r.login,
+            role: '代码评审人',
+            status: r.state === 'APPROVED' ? '已批准' : '已评审',
+          })),
+        };
+      }),
     ...context.reviewPrs.map((pr) => ({
       ...pr,
       taskId: by('open_code_pr')?.metadata['taskId'],

@@ -774,6 +774,7 @@ it.each(['light', 'dark'] as const)(
         if ((path.endsWith('/works/wrk_1') || path.endsWith('/works/wrk_2')) && String(url).includes('context=1'))
           return respond({
             id: path.split('/').at(-1),
+            triggerMemberName: '组织管理员',
             runs: [
               {
                 id: 'run_1',
@@ -1157,8 +1158,11 @@ it.each(['light', 'dark'] as const)(
         run: 'run_1',
       });
       expect(el.querySelector('.wr-heading h2')?.textContent).toBe('EXE-1002-1');
+      const initialRequests = called.filter((path) => path.includes('wrk_2?context=1')).length;
+      expect(initialRequests).toBeGreaterThan(0);
       assistantReady = true;
       await press(get('topbar-assistant-btn'));
+      expect(called.filter((path) => path.includes('wrk_2?context=1'))).toHaveLength(initialRequests);
       const draft = (message: string) =>
         act(() => {
           const field = get('assistant-prompt-input')!;

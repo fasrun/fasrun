@@ -32,7 +32,13 @@ import { parseDisplayCode, externalTicketFields, ticketFromUrl } from '@fasrun/c
 
 import { launchModelOptions, launchModelPolicy } from './work-executors.js';
 import { matchesFasfilePathPattern, matchPreConfirmDomains, parseAndValidateFasfile } from '@fasrun/plugin-spec-common';
-import { parseSpecTaskChecklist, policyFor, requiresPrApproval } from './work-delivery.js';
+import {
+  mayContinueTask,
+  approvalAssignees,
+  parseSpecTaskChecklist,
+  policyFor,
+  requiresPrApproval,
+} from './work-delivery.js';
 import { createWorkLifecycle, availableActions } from './work-lifecycle.js';
 import { matchesIntegrationScope, selectIntegration } from '@fasrun/plugin-connect-common';
 // FASRUN-CORE-SVC host (SF-1 D-5, SF-6 D-2): the only backend host with a database; /readyz checks core migrations; hosts optional mTLS gRPC server for FASRUN-NODE-SVC.
@@ -3865,6 +3871,7 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
               ...(child && !payload.launch
                 ? {
                     launch: WorkLaunchSchema.parse({
+                      branch: child.branch,
                       placement: 'auto',
                       permission: 'policy',
                       specLevel: 'standard',
@@ -3883,7 +3890,16 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
           return result;
         },
       );
-      if (!created.deduplicated && child && targetTaskId) {
+      if (
+        child &&
+        targetTaskId &&
+        (!created.deduplicated ||
+          (created.work.phase === 'front' &&
+            created.work.status === 'waiting_human_gate' &&
+            created.work.triggerMemberId === input.triggerMemberId &&
+            created.work.repo === repo &&
+            created.work.teamId === payload.teamId))
+      ) {
         await lifecycle.startChild(orgId, created.work.id, input.triggerMemberId, targetTaskId, child);
         return {
           ...created,
@@ -4708,8 +4724,10 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
     );
     const owners = new Map<string, readonly string[]>();
     if (!pending.length) return owners;
-    const specIds = pending.filter((t) => t.kind === 'spec_review').map((t) => t.workId);
-    const steps = specIds.length ? await orchestrationRepository.listStepRunsByWork(orgId, specIds) : [];
+    const steps = await orchestrationRepository.listStepRunsByWork(
+      orgId,
+      pending.map((t) => t.workId),
+    );
     const stepsByWork = Map.groupBy(steps, (step) => step.workId);
     const gates = pending.filter((t) => requiresPrApproval(t, stepsByWork.get(t.workId) ?? []));
     if (!gates.length) return owners;
@@ -4722,7 +4740,10 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
     ]);
     for (const t of gates) {
       const work = works.get(t.workId);
-      if (work && (work.teamId ?? work.projectId) === t.teamId) owners.set(t.id, policy(work).approvers);
+      if (work && (work.teamId ?? work.projectId) === t.teamId) {
+        const gate = stepsByWork.get(t.workId)?.find((s) => s.metadata['gateId'] === t.gateId);
+        owners.set(t.id, approvalAssignees(work.triggerMemberId, policy(work), gate?.metadata['taskTriggerMemberId']));
+      }
     }
     return owners;
   }
@@ -6192,7 +6213,13 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
         const prTodos = new Set(
           todos.filter((t) => t.status === 'pending' && requiresPrApproval(t, steps)).map((t) => t.id),
         );
-        const approvers = prTodos.size ? (await approvalPolicy(work)).approvers : [];
+        const approvers = prTodos.size
+          ? approvalAssignees(
+              work.triggerMemberId,
+              await approvalPolicy(work),
+              plan?.planDocument.metadata?.['taskTriggerMemberId'],
+            )
+          : [];
         const gateState = gateProgress(work, steps, todos.find((t) => t.status === 'pending')?.kind);
         const intake = todos.find((t) => t.gateId === 'intake:' + work.id && t.kind === 'waiting_input');
         const receivedAt = firstFront?.createdAt ?? intake?.createdAt;
@@ -6220,8 +6247,8 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
         const history = steps.filter(
           (s) =>
             s.cfvId !== work.currentCfvId &&
-            s.stepId === 'open_code_pr' &&
-            (s.metadata['pr'] as { merged?: boolean } | undefined)?.merged,
+            (s.stepId === 'archive_spec' ||
+              (s.stepId === 'open_code_pr' && (s.metadata['pr'] as { merged?: boolean } | undefined)?.merged)),
         );
         const specDirectory =
           typeof dir === 'string' && /^[\w-][\w.-]*$/.test(dir) ? 'fasrun/changes/' + dir : undefined;
@@ -7236,6 +7263,11 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
     gateway: executionKeys,
     risk: riskGradedMergeService,
     approvalPolicy,
+    async canContinueTask(work, actorId) {
+      const roles =
+        actorId === work.triggerMemberId ? [] : await rbacRepo.listActiveRoleAssignments(work.orgId, actorId);
+      return mayContinueTask(work, actorId, roles);
+    },
     async triggerAccounts(work) {
       const links = await identityDirectoryRepo.listExternalAccountLinksForMember(work.orgId, work.triggerMemberId);
       return [

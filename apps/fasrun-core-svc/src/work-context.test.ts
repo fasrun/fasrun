@@ -6,6 +6,7 @@ import {
   attemptDelivery,
   readSpecBodies,
   referencedContext,
+  reviewContext,
   runDelivery,
   sandboxLabel,
 } from './work-context.js';
@@ -137,4 +138,25 @@ it('resolves the active approval without a personal todo and ignores earlier que
   expect(gateProgress(work, [], 'waiting_input')).toEqual({ gateKind: 'waiting_input' });
   expect(gateProgress(work, [])).toEqual({ gateKind: 'needs_human' });
   expect(gateProgress({ ...work, status: 'completed' }, steps)).toEqual({});
+});
+
+it('keeps sibling PRs from older task rounds exactly once and does not label them as spec layers', () => {
+  const pr = {
+    kind: 'code',
+    taskId: 'T002',
+    prNumber: 222,
+    prUrl: 'https://github.com/example/app/pull/222',
+    status: 'merged',
+    reviewers: [],
+  };
+  const prior = { stepId: 'archive_spec', metadata: { sharedPrs: [pr] } } as unknown as Parameters<
+    typeof reviewContext
+  >[0][number];
+  const layers = [{ layer: 'tasks', prNumber: pr.prNumber, prUrl: pr.prUrl }] as unknown as Parameters<
+    typeof reviewContext
+  >[1];
+  for (const current of [[], [prior]]) {
+    const detail = reviewContext(current, layers, undefined, new Map(), undefined, [], [prior]);
+    expect(detail.prChain).toMatchObject([{ kind: 'code', taskId: 'T002', prNumber: 222 }]);
+  }
 });

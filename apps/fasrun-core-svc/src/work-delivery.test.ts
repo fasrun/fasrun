@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest';
-import { parseSpecTaskChecklist, approvalAssignees, queueOutcome } from './work-delivery.js';
+import { mayContinueTask, parseSpecTaskChecklist, approvalAssignees, queueOutcome } from './work-delivery.js';
 it('routes approval to independent members before a solo admin', () => {
   expect(approvalAssignees('author', { approvers: ['author', 'reviewer'], soloAdmin: undefined })).toEqual([
     'reviewer',
@@ -24,4 +24,20 @@ it('counts task IDs outside code samples and rejects ambiguous targets', () => {
     remaining: [{ taskId: 'T002', text: '发布' }],
   });
   expect(() => parseSpecTaskChecklist('- [x] T001 A\n- [ ] T001 B')).toThrow('重复任务');
+});
+
+it('restricts delegation to scoped leads and admins without sharing personal subscriptions or self-approving', () => {
+  const work = { orgId: 'org', teamId: 'team', triggerMemberId: 'author', callMode: 'team_api' };
+  const lead = { scopeType: 'team', scopeRefId: 'team', roleCode: 'team_lead' };
+  const admin = { scopeType: 'organization', scopeRefId: 'org', roleCode: 'org_admin' };
+  expect(mayContinueTask(work, 'author', [])).toBe(true);
+  expect(mayContinueTask(work, 'other', [])).toBe(false);
+  expect(mayContinueTask(work, 'other', [{ ...lead, scopeRefId: 'other' }])).toBe(false);
+  for (const role of [lead, admin]) {
+    expect(mayContinueTask(work, 'delegate', [role])).toBe(true);
+    expect(mayContinueTask({ ...work, callMode: 'personal_subscription' }, 'delegate', [role])).toBe(false);
+  }
+  expect(
+    approvalAssignees('author', { approvers: ['author', 'delegate', 'approver'], soloAdmin: undefined }, 'delegate'),
+  ).toEqual(['approver']);
 });

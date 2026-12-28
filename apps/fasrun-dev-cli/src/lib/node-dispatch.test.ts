@@ -456,6 +456,7 @@ it(
       let invalid = true;
       let revision = false;
       let coding = '';
+      let codingDir = 'SF-10-polish';
       const handler = createDispatchHandler(
         'org',
         (data) => {
@@ -471,7 +472,11 @@ it(
             mkdirSync(dir, { recursive: true });
             for (const name of revision ? ['requirements'] : ['design', 'tasks', 'requirements'])
               writeFileSync(join(dir, name + '.md'), '# ' + name);
-            if (coding) writeFileSync(join(cwd, 'fasrun/changes/SF-10-polish/tasks.md'), coding);
+            if (coding) {
+              const folder = join(cwd, 'fasrun/changes', codingDir);
+              mkdirSync(folder, { recursive: true });
+              writeFileSync(join(folder, 'tasks.md'), coding);
+            }
             if (invalid) {
               const bad = join(cwd, 'fasrun/specs/demo');
               mkdirSync(bad, { recursive: true });
@@ -509,7 +514,37 @@ it(
       await handler.receive({ ...frame, runId: 'run_code', payload: { ...code, attemptNumber: 5 } });
       expect(out.at(-1)?.payload).toMatchObject({ status: 'completed', specDocuments: { tasks: coding } });
       expect(out.at(-1)?.payload.specValidated).toBeUndefined();
+      const resumeBranch = 'fasrun/WRK-12-t001';
+      git(repo, 'remote', 'add', 'origin', repo);
+      // Real repairs resume an already checked task from the PR head.
+      git(repo, 'checkout', '-qb', resumeBranch);
+      codingDir = 'SF-10-'.padEnd(160, 'a');
+      const repairDir = join(repo, 'fasrun/changes', codingDir);
+      mkdirSync(repairDir);
+      writeFileSync(join(repairDir, 'tasks.md'), coding);
+      git(repo, 'add', 'fasrun');
+      git(repo, '-c', 'user.name=Fixture', '-c', 'user.email=node@example.test', 'commit', '-qm', 'task head');
+      const repair = {
+        ...code,
+        specChangeDir: codingDir,
+        stageRole: 'ci_repair',
+        resumeBranch,
+        headSha: git(repo, 'rev-parse', 'HEAD').toString().trim(),
+      };
+      await handler.receive({ ...frame, runId: 'run_repair', payload: { ...repair, attemptNumber: 7 } });
+      expect(out.at(-1)?.payload).toMatchObject({ status: 'completed', specDocuments: { tasks: coding } });
       coding = coding.replace('[ ]', '[x]');
+      await handler.receive({ ...frame, runId: 'run_bad_repair', payload: { ...repair, attemptNumber: 8 } });
+      expect(out.at(-1)?.payload.status).toBe('failed');
+      expect(out.at(-1)?.payload.bundleBase64).toBeUndefined();
+      codingDir = 'SF-10-missing';
+      await handler.receive({
+        ...frame,
+        runId: 'run_missing',
+        payload: { ...repair, specChangeDir: codingDir, attemptNumber: 9 },
+      });
+      expect(out.at(-1)?.payload).toMatchObject({ status: 'failed', summary: '任务清单缺失或不是普通文件' });
+      codingDir = 'SF-10-polish';
       await handler.receive({ ...frame, runId: 'run_overreach', payload: { ...code, attemptNumber: 6 } });
       expect(out.at(-1)?.payload.status).toBe('failed');
       expect(out.at(-1)?.payload.bundleBase64).toBeUndefined();
