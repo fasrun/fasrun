@@ -53,6 +53,10 @@ export const repositoryMessages = createMessages({
   待办已处理: ['Inbox item resolved', '待辦已處理'],
   已更新: ['Updated', '已更新'],
   ' 条通知更新失败，请重试。': [' notifications could not be updated. Try again.', ' 條通知更新失敗，請重試。'],
+  '登录已失效，请重新登录后查看通知。': [
+    'Your session has expired. Sign in again to view notifications.',
+    '登入已失效，請重新登入後查看通知。',
+  ],
   '通知加载失败，请重试。': ['Unable to load notifications. Try again.', '通知載入失敗，請重試。'],
   验证连接: ['Verify connection', '驗證連接'],
   'GitHub 连接正常。': ['GitHub connection verified.', 'GitHub 連接正常。'],

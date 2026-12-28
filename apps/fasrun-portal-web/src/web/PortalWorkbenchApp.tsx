@@ -2244,6 +2244,10 @@ function Workspace({
   const quickSnapshot = useRef<Draft | undefined>(undefined);
   const wizardSnapshot = useRef<Draft | undefined>(undefined);
   const [retained, setRetained] = useState(() => readWizard(draftScope));
+  function loginWithDraft() {
+    if (quickSnapshot.current) persistWizard(draftScope, quickSnapshot.current, quickKey);
+    redirectToLogin();
+  }
   const [expiring, setExpiring] = useState(sessionWarning);
   useEffect(() => {
     if (!live) return;
@@ -3493,7 +3497,8 @@ function Workspace({
               }}
               state={live ? inbox : scopedState}
               busy={live && (inbox.busy || inbox.loading)}
-              retry={live && inbox.loadFailed ? inbox.refresh : undefined}
+              retry={live && inbox.loadFailed && !inbox.loginRequired ? inbox.refresh : undefined}
+              login={live && inbox.loginRequired ? loginWithDraft : undefined}
               canVisit={live ? authSession.permissions.includes('work.view') : undefined}
               close={dismiss}
               navigate={navigate}
@@ -3533,10 +3538,7 @@ function Workspace({
                 dismissSessionWarning();
                 setExpiring(false);
               }}
-              login={() => {
-                if (quickSnapshot.current) persistWizard(draftScope, quickSnapshot.current, quickKey);
-                redirectToLogin();
-              }}
+              login={loginWithDraft}
             />
           )}
           {helpOpen && (

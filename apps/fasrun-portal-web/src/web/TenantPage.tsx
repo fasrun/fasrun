@@ -1,5 +1,6 @@
 import type { ShellToast } from '@fasrun/ui';
 import {
+  notificationCategories,
   notificationCategory,
   type NotificationCounts,
   type NotificationItem,
@@ -137,7 +138,7 @@ export function useTenantNotifications(
     key: string;
     scopeKey: string;
   }>({ items: [], key: '', scopeKey: '' });
-  const [error, setError] = useState('');
+  const [failure, setFailure] = useState<{ key: string; message: string; login: boolean }>();
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
   const [revision, setRevision] = useState(0);
@@ -154,6 +155,7 @@ export function useTenantNotifications(
   const applied = filters.toString();
   const key = JSON.stringify([active?.orgId, active?.user.memberId, teamId, applied]);
   const scopeKey = JSON.stringify([active?.orgId, active?.user.memberId, teamId]);
+  const error = failure?.key === key ? failure.message : '';
   const latestKey = useRef(key);
   latestKey.current = key;
   const latestScope = useRef(scopeKey);
@@ -253,9 +255,31 @@ export function useTenantNotifications(
     }
     if (more) params.set('cursor', more);
     setLoading(true);
-    setError('');
-    void portalApi
-      .notifications(user, ctrl.signal, params)
+    setFailure(undefined);
+    const load = async () => {
+      const category = notificationCategories.find((type) => type === params.get('category')) ?? 'all';
+      // The list and counters can see different snapshots during a concurrent update.
+      // Category counts include all severities and pages. Retry only an unexpectedly empty first page.
+      const missingUnread = (result: Awaited<ReturnType<typeof portalApi.notifications>>) =>
+        !more &&
+        params.get('unreadOnly') === 'true' &&
+        !params.has('severeOnly') &&
+        (result.counts?.[category] ?? 0) > 0 &&
+        !result.items.some(
+          (item) =>
+            !item.readAt &&
+            !item.archivedAt &&
+            (!teamId || !item.teamId || item.teamId === teamId) &&
+            (category === 'all' || notificationCategory(item) === category),
+        );
+      let result = await portalApi.notifications(user, ctrl.signal, params);
+      if (!ctrl.signal.aborted && missingUnread(result)) {
+        result = await portalApi.notifications(user, ctrl.signal, params);
+        if (missingUnread(result)) throw new Error(msg('通知加载失败，请重试。'));
+      }
+      return result;
+    };
+    void load()
       .then((next) => {
         if (ctrl.signal.aborted) return;
         setPage((prev) => ({
@@ -266,8 +290,17 @@ export function useTenantNotifications(
         }));
       })
       .catch((err: unknown) => {
-        if (!ctrl.signal.aborted && !(err instanceof LoginRedirect))
-          setError(err instanceof Error ? err.message : msg('通知加载失败，请重试。'));
+        if (ctrl.signal.aborted) return;
+        // A session warning may defer the redirect while the user saves a draft.
+        const login = err instanceof LoginRedirect;
+        if (login) setPage({ key: '', scopeKey: '', items: [] });
+        setFailure({
+          key,
+          login,
+          message: login
+            ? msg('登录已失效，请重新登录后查看通知。')
+            : (err instanceof Error && err.message) || msg('通知加载失败，请重试。'),
+        });
       })
       .finally(() => {
         if (!ctrl.signal.aborted) setLoading(false);
@@ -375,7 +408,8 @@ export function useTenantNotifications(
     notifications,
     counts,
     unread,
-    loading,
+    loading: loading || (!!active && page.key !== key && !error),
+    loginRequired: failure?.key === key && failure.login,
     loadFailed: !!error,
     error,
     busy,

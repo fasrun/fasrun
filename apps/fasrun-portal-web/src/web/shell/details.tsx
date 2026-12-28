@@ -222,6 +222,7 @@ export function NotificationDrawer({
   admin,
   busy,
   retry,
+  login,
   canVisit,
   state,
   close,
@@ -240,6 +241,7 @@ export function NotificationDrawer({
   state: Pick<WorkbenchStateSnapshot, 'notifications'> & Partial<Pick<WorkbenchStateSnapshot, 'works'>>;
   busy?: boolean;
   retry?: (() => void) | undefined;
+  login?: (() => void) | undefined;
   canVisit?: boolean | undefined;
   close: () => void;
   read: (ids: string[]) => void;
@@ -294,6 +296,11 @@ export function NotificationDrawer({
             </div>
           )}
           {error && <p role="alert">{error}</p>}
+          {login && (
+            <button type="button" onClick={login}>
+              {msg('重新登录')}
+            </button>
+          )}
           {retry && (
             <button type="button" onClick={retry}>
               {msg('重新加载通知')}
@@ -301,7 +308,7 @@ export function NotificationDrawer({
           )}
           {!error && !retry && !loading && !visible.length && !more && (
             <p className="fr-notice-empty" role="status">
-              {msg('暂无未读通知')}
+              {criticalOnly ? msg('暂无未读严重告警') : msg('暂无未读通知')}
             </p>
           )}
           {visible.map((n) => (
@@ -336,7 +343,7 @@ export function NotificationDrawer({
           <button
             className="fr-read-all"
             type="button"
-            disabled={busy || !(counts?.[category] ?? visible.length)}
+            disabled={busy || !!error || !(counts?.[category] ?? visible.length)}
             onClick={() => (readAll ? readAll(category) : read(visible.map((n) => n.id)))}
           >
             {msg('全部标为已读')}

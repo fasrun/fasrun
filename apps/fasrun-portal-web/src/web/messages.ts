@@ -31,6 +31,8 @@ export const messages = createMessages({
   前往关联页面: ['Go to related page', '前往關聯頁面'],
   标为已读: ['Mark as read', '標為已讀'],
   暂无通知: ['No notifications', '暫無通知'],
+  重新登录: ['Sign in again', '重新登入'],
+  暂无未读严重告警: ['No unread critical alerts', '暫無未讀嚴重警報'],
   重新加载通知: ['Reload notifications', '重新載入通知'],
   通知筛选: ['Notification filters', '通知篩選'],
   仅看未读: ['Unread only', '僅看未讀'],

@@ -5,6 +5,7 @@ import { createRoot } from 'react-dom/client';
 import { expect, it, vi } from 'vitest';
 import type { PortalAuthSession } from './auth.js';
 import { preferenceKey } from './web/shell/language.js';
+import { NotificationDrawer } from './web/shell/details.js';
 import { useTenantNotifications } from './web/TenantPage.js';
 import { PortalWorkbenchApp } from './web/PortalWorkbenchApp.js';
 
@@ -2127,6 +2128,95 @@ it('drops late responses from the previous team and uses the server count beyond
     expect(el.textContent).toBe('65/team-b');
   } finally {
     act(() => root.unmount());
+    vi.unstubAllGlobals();
+  }
+});
+
+it('distinguishes an expired login and a missing unread page from a genuinely empty drawer', async () => {
+  const login = await import('./web/api/login.js');
+  const unauthorized = vi.spyOn(login, 'unauthorized').mockImplementation(() => {
+    throw new login.LoginRedirect();
+  });
+  const el = document.createElement('div');
+  document.body.appendChild(el);
+  const root = createRoot(el);
+  const counts = { all: 8, todo: 7, account: 1, resource: 0, work: 0 };
+  const items = Array.from({ length: 8 }, (_, i) => ({
+    id: String(i),
+    orgId: tenant.orgId,
+    recipientMemberId: tenant.user.memberId,
+    teamId: i ? tenant.teamId : null,
+    topic: i ? 'todo.review' : 'security.account',
+    title: '通知 ' + i,
+    summary: '查看',
+    readAt: null,
+    createdAt: '2026-12-28T00:00:00Z',
+  }));
+  const pending = Promise.withResolvers<Response>();
+  const fetchNotices = vi
+    .fn(() => Promise.resolve(Response.json({ items: [], counts })))
+    .mockResolvedValueOnce(Response.json({ items, counts }))
+    .mockReturnValueOnce(pending.promise);
+  vi.stubGlobal('fetch', fetchNotices);
+  const signIn = vi.fn();
+  let inbox!: ReturnType<typeof useTenantNotifications>;
+  function View({ open }: { open: boolean }) {
+    inbox = useTenantNotifications(tenant, '/', open, vi.fn(), vi.fn());
+    return open ? (
+      <NotificationDrawer
+        admin
+        state={inbox}
+        counts={inbox.counts}
+        filterList={inbox.filterList}
+        error={inbox.error}
+        loading={inbox.loading}
+        login={inbox.loginRequired ? signIn : undefined}
+        retry={inbox.loadFailed && !inbox.loginRequired ? inbox.refresh : undefined}
+        read={vi.fn()}
+        navigate={vi.fn()}
+        visit={vi.fn()}
+        close={vi.fn()}
+      />
+    ) : null;
+  }
+  const flush = (change: () => void) =>
+    act(async () => {
+      change();
+      await Promise.resolve();
+    });
+  try {
+    await flush(() => root.render(<View open={false} />));
+    expect(inbox.unread).toBe(8);
+    await flush(() => root.render(<View open />));
+    expect(el.querySelector('.fr-notice-skeleton')).toBeTruthy();
+    expect(el.textContent).not.toContain('暂无未读通知');
+    await flush(() => pending.resolve(new Response('', { status: 401 })));
+    expect(inbox.counts).toBeUndefined();
+    expect(el.textContent).toContain('登录已失效');
+    expect(el.textContent).not.toContain('暂无未读通知');
+    const press = (text: string) =>
+      flush(() => {
+        [...el.querySelectorAll('button')].find((button) => button.textContent === text)!.click();
+      });
+    await press('重新登录');
+    expect(signIn).toHaveBeenCalledOnce();
+    await flush(inbox.refresh);
+    expect(fetchNotices).toHaveBeenCalledTimes(4);
+    expect(el.textContent).toContain('通知加载失败');
+    expect(el.textContent).not.toContain('暂无未读通知');
+    fetchNotices
+      .mockResolvedValueOnce(Response.json({ items: [], counts }))
+      .mockResolvedValueOnce(Response.json({ items, counts }));
+    await press('重新加载通知');
+    expect(inbox.unread).toBe(8);
+    expect(el.querySelectorAll('article')).toHaveLength(8);
+    await press('严重告警');
+    expect(fetchNotices).toHaveBeenCalledTimes(7);
+    expect(el.textContent).toContain('暂无未读严重告警');
+  } finally {
+    act(() => root.unmount());
+    el.remove();
+    unauthorized.mockRestore();
     vi.unstubAllGlobals();
   }
 });
