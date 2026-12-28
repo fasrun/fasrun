@@ -9,6 +9,7 @@ import { CopyValue } from './WorkQuickPreview.js';
 import { displayRunBranch } from './RunInspector.js';
 import { runStatus } from './RunStatus.js';
 import { layerNames } from './WorkReview.js';
+import { markdownPreview } from './WorkComposerMarkdownPreview.js';
 
 export function DetailActions({ controls, trace }: { controls: ReactNode; trace: string | undefined }) {
   const id = useId();
@@ -93,8 +94,8 @@ export function SpecContent({
   const prefix = useId();
   const [current, setCurrent] = useState<string>();
   const taskContent = layers.find((l) => l.layer === 'tasks')?.content;
-  const checkedTasks = taskContent?.split(/\r?\n/).filter((line) => /^\s*[-*+]\s+\[[ xX]\]\s+/.test(line));
-  const taskLines = checkedTasks?.length ? checkedTasks : (context.planTasks ?? []);
+  const taskPreview = taskContent ? markdownPreview(taskContent) : undefined;
+  const taskLines = taskPreview?.total ? [] : (context.planTasks ?? []);
   const tasks = taskLines.map((text) => {
     const match = text.match(/^\s*(?:[-*+]\s+)?(?:\[([ xX])\]\s+)?(T\d+\b)?\s*(.*)$/s);
     return {
@@ -103,8 +104,9 @@ export function SpecContent({
       done: match?.[1] === undefined ? undefined : match[1] !== ' ',
     };
   });
-  const known = tasks.length > 0 && tasks.every((t) => t.done !== undefined);
-  const done = tasks.filter((t) => t.done).length;
+  const total = taskPreview?.total || tasks.length;
+  const known = !!taskPreview?.total || (tasks.length > 0 && tasks.every((t) => t.done !== undefined));
+  const done = taskPreview?.total ? taskPreview.done : tasks.filter((t) => t.done).length;
   const conversations = context.conversations ?? [];
   const refs = Array.from(
     new Set(
@@ -162,7 +164,7 @@ export function SpecContent({
             >
               # {name}
               {layer && ' v' + layer.version}
-              {layer && kind === 'tasks' && tasks.length > 0 && ' (' + (known ? done + '/' : '') + tasks.length + ')'}
+              {layer && kind === 'tasks' && total > 0 && ' (' + (known ? done + '/' : '') + total + ')'}
             </button>
           );
         })}
@@ -188,7 +190,7 @@ export function SpecContent({
             </span>
             {l.layer === 'tasks' && known && (
               <small>
-                已完成 {done} / {tasks.length} 项
+                已完成 {done} / {total} 项
               </small>
             )}
             {l.reviewers?.map((r, i) => (
@@ -200,12 +202,19 @@ export function SpecContent({
               </small>
             ))}
           </div>
-          {l.content && l.layer !== 'tasks' && <SpecGoal goal={l.content} />}
-          {l.layer === 'tasks' && taskContent && !checkedTasks?.length && <SpecGoal goal={taskContent} />}
+          {l.layer === 'tasks' && known && (
+            <div className="wd-tasks">
+              <progress value={done} max={total} aria-label="任务完成进度" />
+            </div>
+          )}
+          {l.content && (
+            <div className="wi-goal md-preview">
+              {l.layer === 'tasks' ? taskPreview?.content : markdownPreview(l.content).content}
+            </div>
+          )}
           {!l.content && l.layer === 'requirements' && context.goal && <SpecGoal goal={context.goal} />}
           {l.layer === 'tasks' && !!tasks.length && (
             <div className="wd-tasks">
-              {known && <progress value={done} max={tasks.length} aria-label="任务完成进度" />}
               {tasks.map((task, i) => (
                 <div key={i} className="wd-task" data-done={task.done}>
                   {task.done !== undefined && (

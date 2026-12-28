@@ -144,7 +144,7 @@ export function WorkRuns({
                     <div>
                       <span title={agent}>{r.executorKey === 'agy' ? 'AGY' : agent} ·</span>
                       <code title={machineTitle || machine}>{machine}</code>
-                      <span>· {mode}</span>
+                      <span className="wi-run-mode">· {mode}</span>
                     </div>
                     <small
                       style={{ display: 'block', overflow: 'hidden', whiteSpace: 'nowrap', textOverflow: 'ellipsis' }}

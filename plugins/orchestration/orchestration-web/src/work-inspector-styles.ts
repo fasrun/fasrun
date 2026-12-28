@@ -244,7 +244,7 @@ ${terminalStyles}
   & .wi-question p+.wi-line button{justify-content:start;font-size:12px;min-height:32px;padding:6px 10px}
   & .wi-question button[aria-expanded=true]{background:var(--soft);color:var(--accent);border-color:var(--accent)}
   & .wi-error>b{display:inline-flex;gap:5px;align-items:center}
-  & .wi-error:not(.wi-question){min-height:144px}
+  & .wi-error>.wi-line:empty{display:none}
   & .wi-error>small{float:right}
   & .wi-error:not(.wi-question) p{margin-top:8px;display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
   & .wi-error>.wi-line:not(:first-child){margin-top:8px}

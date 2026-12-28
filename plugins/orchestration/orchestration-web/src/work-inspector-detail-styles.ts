@@ -1,3 +1,5 @@
+import { markdownTypography } from './WorkComposerMarkdownStyles.js';
+
 export const inspectorDetailStyles = `
 .fr-drawer:has(>header .wi-heading[data-page=true]){width:100vw;box-shadow:none;border:0}
 .fr-drawer>header:has(.wi-heading[data-full=true]) .fr-drawer-close{right:24px;top:14px;box-shadow:inset 0 0 0 1px var(--fasrun-border-default);--fr-close-fg:var(--fasrun-color-text-primary)}
@@ -116,6 +118,21 @@ export const inspectorDetailStyles = `
  & .wd-card-head b{font-size:13.5px}
  & .wi-layer .wd-card-head small{display:inline-flex;align-items:center;gap:6px;font:500 11.5px/1.5 var(--fasrun-font-sans)}
  & .wi-goal{display:grid;gap:10px;font-size:13px;line-height:1.6}
+ & .wi-layer{
+    --accent:var(--wd-accent);
+    --tint:var(--wd-subtle);
+    ${markdownTypography}
+    & .md-preview{display:block;white-space:normal;overflow-wrap:anywhere;line-height:1.7}
+    & .md-preview p{font:inherit;color:inherit}
+    & .md-preview :is(h1,h2,h3,h4,h5,h6){color:var(--ink);line-height:1.45}
+    & .md-preview :is(h5,h6){font-size:12.5px;margin:8px 0 4px}
+    & .md-preview ul:not(.md-task-list){list-style:disc}
+    & .md-preview ul ul:not(.md-task-list){list-style:circle}
+    & .md-preview ol{list-style:decimal}
+    & .md-preview :is(blockquote,.md-ref-badge){background:var(--wd-soft)}
+    & .md-preview .md-task-item,& .md-preview .md-task-item input[type=checkbox]{cursor:default}
+    & .md-preview .md-task-item:hover{background:transparent}
+ }
  & .wd-scenario{background:var(--fasrun-bg-canvas);border:1px solid var(--line);border-left:3px solid var(--wd-accent);border-radius:6px;padding:10px 12px;display:grid;gap:5px;font-size:12px;color:var(--ink)}
  & .wd-scenario strong{color:var(--wd-body);font-size:11.5px}
  & .wd-scenario code{display:inline-block;font-size:11px;font-weight:700;padding:0 6px;border-radius:4px;color:var(--wd-accent);background:var(--wd-soft)}
@@ -198,8 +215,8 @@ export const inspectorDetailStyles = `
  & .wi-run-stats>div:last-child dd{font-family:var(--fasrun-font-mono,monospace)}
  & .wi-run-stats small{display:block;margin-top:4px;font:400 11.5px/1.5 var(--fasrun-font-sans)}
  & .wi-run-table :is(th,td){padding:11px 14px}
- & .wi-run-table .wi-run-machine code{color:var(--ink);font-size:12.5px}
- & .wi-run-machine span{font-weight:600}
+ & .wi-run-table .wi-run-machine :is(code,.wi-run-mode){color:var(--ink);font:400 12.5px/1.5 var(--fasrun-font-mono,monospace)}
+ & .wi-run-machine span:first-child{font-weight:600}
  & .wi-run-table button.wi-run-link{color:var(--wd-accent);font-family:var(--fasrun-font-mono,monospace);font-size:12.5px;padding:0}
  & .wi-run-table button.wi-open-terminal{border:1px solid var(--line);padding:0 8px;min-height:26px;border-radius:6px;color:var(--ink);font-weight:500;gap:5px}
 

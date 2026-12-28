@@ -1,4 +1,4 @@
-export const markdownStyles = `
+const editorStyles = `
 .composer-surface .wc-form[data-fasrun-form] .wc-step-body {
     .md-editor { min-width:0; max-width:100%; }
     .md-editor :where(button) { border:0; background:none; padding:0; font:inherit; color:inherit; }
@@ -106,6 +106,9 @@ export const markdownStyles = `
     }
     .md-body.mode-split .md-preview { background: var(--fasrun-bg-canvas); }
 
+`;
+
+export const markdownTypography = `
     /* GFM Typography */
     .md-preview > *:first-child { margin-top: 0; }
     .md-preview > *:last-child { margin-bottom: 0; }
@@ -207,6 +210,9 @@ export const markdownStyles = `
       border: 1px solid var(--fasrun-brand-100);
       font-family: var(--fasrun-font-mono);
     }
+`;
+
+export const markdownStyles = `${editorStyles}${markdownTypography}
     .md-empty {
       height: 100%;
       min-height: 180px;

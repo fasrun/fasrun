@@ -1795,6 +1795,47 @@ it('finds the work by key, earlier attempts, latest code or raw run ID', () => {
   }
 });
 
+it('previews Markdown in all three specification layers without counting fenced tasks or running HTML', () => {
+  const layers = [
+    {
+      layer: 'requirements',
+      content: '# 标题\n\n## 范围\n- **实现**\n  - 对齐 `config.ts`\n- 不做\n\n<img src=x onerror=alert(1)>',
+    },
+    {
+      layer: 'design',
+      content:
+        '> 说明\n\n| 模式 | 值 |\n| --- | --- |\n| 标准 | 1 |\n\n[文档](https://example.org)\n[无效](javascript:alert(1))',
+    },
+    { layer: 'tasks', content: '## 发布\n- [x] 校验 `配置`\n- [ ] 发布\n\n```md\n- [x] 示例\n```\n\n保留补充说明' },
+  ].map((item) => ({ ...item, id: item.layer, version: 1, status: 'approved', prUrl: null }));
+  const context: InspectorContext = { id: 'work', steps: [], runs: [], layers };
+  const { container, unmount } = renderElement(
+    <SpecContent context={context} layers={layers}>
+      {null}
+    </SpecContent>,
+  );
+  try {
+    const [requirements, design, tasks] = container.querySelectorAll('.wi-layer .md-preview');
+    expect(requirements?.querySelector('h1')?.textContent).toBe('标题');
+    expect(requirements?.querySelector('h2')?.textContent).toBe('范围');
+    expect(requirements?.querySelector('li strong')?.textContent).toBe('实现');
+    expect(requirements?.querySelector('li ul li code')?.textContent).toBe('config.ts');
+    expect(requirements?.querySelector('img')).toBeNull();
+    expect(design?.querySelector('blockquote')?.textContent).toBe('说明');
+    expect(design?.querySelector('tbody td')?.textContent).toBe('标准');
+    expect(design?.querySelectorAll('a')).toHaveLength(1);
+    expect(design?.querySelector('a')?.getAttribute('href')).toBe('https://example.org');
+    expect(tasks?.querySelector('pre code')?.textContent).toBe('- [x] 示例');
+    expect(tasks?.querySelectorAll('input:disabled')).toHaveLength(2);
+    expect(tasks?.querySelector('li code')?.textContent).toBe('配置');
+    expect(tasks?.textContent).toContain('保留补充说明');
+    expect(container.querySelector('progress')?.max).toBe(2);
+    expect(container.querySelector('progress')?.value).toBe(1);
+  } finally {
+    unmount();
+  }
+});
+
 it('keeps the specification directory and read-only task counts tied to supplied evidence', () => {
   const layers = ['requirements', 'design', 'tasks'].map((layer) => ({
     layer,
