@@ -163,11 +163,13 @@ export const directoryStyles = `
 .member-directory .tm-scroll input[type=checkbox]{width:16px;height:16px;vertical-align:middle;accent-color:var(--brand)}
 .member-directory .tm-scroll tbody tr{cursor:pointer}
 .member-directory .tm-scroll tbody tr:is(:hover,[aria-selected=true]){background:var(--blue)}
-.member-directory .tm-person{display:flex;gap:11px;align-items:center;min-width:210px;max-width:340px}
+.member-directory .tm-person{display:flex;gap:11px;align-items:center;min-width:250px;max-width:380px}
 .member-directory .tm-person>span{display:grid;place-items:center;width:34px;height:34px;border-radius:50%;background:var(--blue);color:var(--brand);font-weight:600;flex:none}
 .member-directory .tm-person div{min-width:0}
 .member-directory .tm-person :is(strong,small){display:block;overflow:hidden;text-overflow:ellipsis;line-height:1.35}
-.member-directory .tm-person strong{margin-top:2px;font-weight:600;line-height:1.35}
+.member-directory .tm-person-name{display:flex;align-items:center;gap:6px;min-height:22px}
+.member-directory .tm-person strong{font-weight:600;line-height:1.35}
+.member-directory .tm-person-name button.tm-rename{flex:none;width:22px;height:22px;padding:0;color:var(--muted);border-radius:4px}
 .member-directory .tm-person small{margin-top:0;font-size:12px;color:var(--muted);line-height:18px}
 .member-directory .tm-badges{display:flex;align-items:center;flex-wrap:wrap;gap:6px;min-width:172px;max-width:320px;font-size:12px}
 .member-directory .tm-badges>span{display:flex;align-items:center;max-width:100%;border:1px solid var(--line);border-radius:6px;overflow:hidden}

@@ -18,6 +18,7 @@ export interface Person {
   source?: string;
   departmentId?: string | null;
   membershipId?: string;
+  memberVersion?: number;
   version?: number;
   id: string;
   name: string;

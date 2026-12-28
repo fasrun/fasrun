@@ -33,6 +33,7 @@ export function teamDepartments(db: OrgScopedDatabaseService, orgId: string, tea
           .select({
             id: member.id,
             name: member.name,
+            memberVersion: member.version,
             email: member.email,
             source: member.source,
             deactivatedAt: member.deactivatedAt,
@@ -45,6 +46,29 @@ export function teamDepartments(db: OrgScopedDatabaseService, orgId: string, tea
           .where(roster)
           .orderBy(member.name, member.id);
         return { current, departments, members };
+      }),
+    renameMember: (memberId: string, membershipId: string, memberVersion: number, name: string) =>
+      mutate(async (tx) => {
+        const [link] = await tx
+          .select({ id: teamMember.id })
+          .from(teamMember)
+          .where(and(roster, eq(teamMember.id, membershipId), eq(teamMember.memberId, memberId)))
+          .for('share');
+        if (!link) return conflict();
+        const [updated] = await tx
+          .update(member)
+          .set({ name, updatedAt: new Date(), version: sql`${member.version} + 1` })
+          .where(
+            and(
+              eq(member.orgId, orgId),
+              eq(member.id, memberId),
+              eq(member.version, memberVersion),
+              isNull(member.deactivatedAt),
+            ),
+          )
+          .returning({ id: member.id });
+        if (!updated) return conflict();
+        return updated;
       }),
     create: (name: string, actorId: string) =>
       mutate(async (tx) => {

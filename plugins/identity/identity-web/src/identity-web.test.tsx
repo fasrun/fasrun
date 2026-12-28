@@ -940,6 +940,7 @@ it('scopes the tree, resets checked rows on filtering and submits only versioned
     [...container.querySelectorAll('button')].find((b) => b.textContent?.startsWith(text))!;
   try {
     expect(container.querySelector('.tm-tree h2')?.textContent).toBe('组织架构');
+    expect(container.querySelector('.tm-rename')).toBeNull();
     expect(container.textContent).not.toContain('组织成员管理');
     expect(container.querySelectorAll('tbody tr')).toHaveLength(11);
     act(() => button('下一页').click());
@@ -1035,5 +1036,75 @@ it('discards a late organization response and drops selection and dialogs when t
     expect(container.querySelector('table')).toBeNull();
   } finally {
     act(() => root.unmount());
+  }
+});
+
+it('separates placeholder roles from names and saves a versioned rename from the pencil', async () => {
+  const team = { id: 'a', name: '研发', slug: 'a', memberCount: 3, nodeCount: 0, repoCount: 0 };
+  const data: DirectoryData = {
+    orgId: 'org',
+    teamId: team.id,
+    teams: [team],
+    canAdmin: true,
+    departments: [],
+    invitations: [],
+    accounts: [],
+    links: [],
+    runs: [],
+    members: [
+      ['研发负责人', 'team_lead'],
+      ['普通成员', 'xia'],
+      ['林夏', 'lin'],
+    ].map(([name, email], i) => ({
+      id: 'user' + i,
+      name: name!,
+      email: email + '@test.example',
+      membershipId: 'link' + i,
+      memberVersion: 7,
+      version: 2,
+      status: 'active',
+      teams: [team],
+      roles: [{ assignmentId: 'r' + i, roleCode: i === 0 ? 'team_lead' : 'member', scopeName: team.name }],
+    })),
+  };
+  const api = {
+    orgId: 'org',
+    data,
+    write: vi.fn().mockResolvedValue({}),
+    refresh: vi.fn(),
+    candidates: () => Promise.resolve([]),
+  };
+  const { container, unmount } = renderElement(<AdminMembersRolesPage liveDirectory={api} />);
+  try {
+    expect([...container.querySelectorAll('.tm-person strong')].map((e) => e.textContent)).toEqual([
+      '未设置姓名',
+      'xia',
+      '林夏',
+    ]);
+    expect(container.querySelector('.tm-person small')?.textContent).toBe('团队负责人 · team_lead@test.example');
+    act(() => container.querySelector<HTMLButtonElement>('.tm-rename')!.click());
+    expect(container.querySelector('dialog')?.getAttribute('aria-label')).toBe('编辑姓名');
+    const field = container.querySelector<HTMLInputElement>('dialog input[name=name]')!;
+    expect(field.value).toBe('');
+    const submit = async (name: string) => {
+      await act(async () => {
+        field.value = name;
+        container.querySelector<HTMLButtonElement>('dialog [type=submit]')!.click();
+        await Promise.resolve();
+      });
+    };
+    await submit('团队负责人');
+    expect(api.write).not.toHaveBeenCalled();
+    expect(container.querySelector('[role=alert]')?.textContent).toContain('姓名');
+    await submit(' 赵宁 ');
+    expect(api.write).toHaveBeenCalledWith(
+      'teams/a/members/user0/name',
+      { name: '赵宁', membershipId: 'link0', memberVersion: 7 },
+      'PATCH',
+    );
+    expect(api.refresh).toHaveBeenCalledTimes(1);
+    expect(container.querySelector('dialog')).toBeNull();
+  } finally {
+    unmount();
   }
 });

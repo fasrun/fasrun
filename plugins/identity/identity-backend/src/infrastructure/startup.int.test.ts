@@ -11,6 +11,7 @@ import { BUILT_IN_PERMISSION_MATRIX } from '@fasrun/plugin-identity-common';
 import { createTestDatabase } from '@fasrun/test-utils';
 import pg from 'pg';
 import { it, expect, inject } from 'vitest';
+import { teamDepartments } from './team-department-repository.js';
 import { runStartupBootstrap } from '../application/startup-bootstrap.js';
 import { decryptTotpSecret, verifyLocalPassword } from '../application/local-admin.js';
 import { createIdentityDirectoryRepository } from './directory-repository.js';
@@ -102,6 +103,11 @@ it('TC-PRF-003 bootstraps once under fasrun_app RLS and never grants auditor to 
     expect(await directory.listMembers(org)).toHaveLength(4);
     expect((await runStartupBootstrap(bound, { database, audit })).changed).toBe(false);
     expect(first?.id).toEqual(result.plan.accounts.find((a) => a.role === 'org_admin')?.memberId);
+    const roster = teamDepartments(database, org, result.plan.team.id);
+    const viewer = (await roster.read()).members.find((m) => m.name === '只读成员')!;
+    await roster.renameMember(viewer.id, viewer.membershipId, viewer.memberVersion, '林夏');
+    expect((await runStartupBootstrap(bound, { database, audit })).changed).toBe(false);
+    expect((await directory.getMemberById(org, viewer.id))?.name).toBe('林夏');
     const admin = await directory.findByUsername('fasrun-admin');
     expect(verifyLocalPassword(password, admin!.passwordHash)).toBe(true);
     expect(new URL(result.totpUri!).searchParams.get('secret')).toBe(

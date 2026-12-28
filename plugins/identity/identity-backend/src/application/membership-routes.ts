@@ -1,6 +1,6 @@
 import type { FastifyInstance, FastifyRequest, FastifyReply } from 'fastify';
 import { ErrorCodes, FasrunError, newId, PLATFORM_ORG_ID } from '@fasrun/contracts-core';
-import { CreateMemberInputSchema, tenantGrant, type Member } from '@fasrun/plugin-identity-common';
+import { CreateMemberInputSchema, personName, tenantGrant, type Member } from '@fasrun/plugin-identity-common';
 import { z } from 'zod';
 import { teamDepartments } from '../infrastructure/team-department-repository.js';
 import { invitationStore, invitationTransaction } from '../infrastructure/invitation-repository.js';
@@ -188,6 +188,23 @@ export function membershipRoutes(
         .filter((v) => v.teamIds.includes(id))
         .map((v) => ({ ...v, teamIds: [id], canManage: v.canManage && v.teamIds.length === 1 })),
     };
+  });
+  route('PATCH', '/teams/:id/members/:memberId/name', 'directory', async (ctx) => {
+    // Names belong to the organization member, even when edited from a team directory.
+    if (!ctx.m.admin) denied();
+    const repo = selectedTeam(ctx);
+    const { memberId } = z.object({ memberId: z.string().min(1).max(64) }).parse(ctx.req.params);
+    const input = z
+      .object({
+        name: name.refine((value) => !!personName(value) && !/\p{Cc}/u.test(value), '请输入有效的成员姓名'),
+        membershipId: z.string().min(1).max(64),
+        memberVersion: z.number().int().positive(),
+      })
+      .strict()
+      .parse(ctx.body);
+    const updated = await repo.renameMember(memberId, input.membershipId, input.memberVersion, input.name);
+    await service.audit(ctx.m, 'member_renamed', { teamId: ctx.id, memberId });
+    return updated;
   });
   route('POST', '/teams/:id/departments', 'directory', async (ctx) => {
     const repo = selectedTeam(ctx);

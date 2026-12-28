@@ -1,5 +1,6 @@
 import { useState, useRef, useEffect, type ReactNode, type FormEvent } from 'react';
-import { Search, Plus, X } from '@fasrun/ui';
+import { personName } from '@fasrun/plugin-identity-common';
+import { Search, Plus, X, PenLine } from '@fasrun/ui';
 import { roleLabelZh } from './role-labels.js';
 import { TeamMemberTree, systemNodes, inNode } from './TeamMemberTree.js';
 import type { DirectoryData, MemberApi, Person } from './MemberManagement.js';
@@ -14,7 +15,19 @@ type Props = {
   onInvitations?: () => void;
   orgTools: ReactNode;
 };
-type Panel = { kind: 'create' } | { kind: 'assign'; people: Person[] } | { kind: 'manage'; person: Person };
+type Panel =
+  | { kind: 'create' }
+  | { kind: 'assign'; people: Person[] }
+  | { kind: 'manage'; person: Person }
+  | { kind: 'rename'; person: Person };
+function memberName(person: Person) {
+  return personName(person.name) ?? personName(person.email.split('@')[0]);
+}
+function memberSummary(person: Person) {
+  const roles = [...new Set(person.roles.map((r) => roleLabelZh(r.roleCode)))];
+  return [...roles, person.email].join(' · ');
+}
+
 function Badges({ person, revoke }: { person: Person; revoke?: ((id: string) => void) | undefined }) {
   return (
     <div className="tm-badges">
@@ -50,16 +63,27 @@ function Editor({ panel, data, api, close, onManage }: Props & { panel: Panel; c
       if (trigger instanceof HTMLElement && trigger.isConnected) trigger.focus();
     };
   }, []);
-  const title = panel.kind === 'create' ? '添加子部门' : panel.kind === 'assign' ? '分配部门' : '成员详情';
+  const title = { create: '添加子部门', assign: '分配部门', manage: '成员详情', rename: '编辑姓名' }[panel.kind];
   async function save(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
     if (!api || busy || panel.kind === 'manage') return;
     const form = new FormData(e.currentTarget);
-    const path = 'teams/' + encodeURIComponent(data.teamId!) + '/departments';
+    const base = 'teams/' + encodeURIComponent(data.teamId!);
+    const path = base + '/departments';
     setBusy(true);
     fail('');
     try {
-      if (panel.kind === 'create') {
+      if (panel.kind === 'rename') {
+        const { id, membershipId, memberVersion } = panel.person;
+        const raw = form.get('name');
+        const name = typeof raw === 'string' ? personName(raw) : undefined;
+        if (!name || /\p{Cc}/u.test(name)) throw Error('请输入成员姓名，不能使用角色名称');
+        await api.write(
+          base + '/members/' + encodeURIComponent(id) + '/name',
+          { name, membershipId, memberVersion },
+          'PATCH',
+        );
+      } else if (panel.kind === 'create') {
         const raw = form.get('name');
         const name = typeof raw === 'string' ? raw.trim() : '';
         if (!name) throw Error('请输入部门名称');
@@ -101,6 +125,22 @@ function Editor({ panel, data, api, close, onManage }: Props & { panel: Panel; c
           </button>
         </header>
         <p>所属团队 · {data.teams[0]?.name}</p>
+        {panel.kind === 'rename' && (
+          <>
+            <p>{panel.person.email}</p>
+            <label>
+              成员姓名
+              <input
+                name="name"
+                defaultValue={personName(panel.person.name) ?? ''}
+                required
+                maxLength={200}
+                placeholder="请输入姓名"
+              />
+            </label>
+            <p>修改后，该成员在本组织各团队中的姓名都会更新。登录账号和权限保持不变。</p>
+          </>
+        )}
         {panel.kind === 'create' && (
           <label>
             子部门名称
@@ -128,7 +168,7 @@ function Editor({ panel, data, api, close, onManage }: Props & { panel: Panel; c
         )}
         {person && (
           <>
-            <h3>{person.name}</h3>
+            <h3>{memberName(person) ?? '未设置姓名'}</h3>
             <span>{person.email}</span>
             <p>主属部门 · {data.departments?.find((d) => d.id === person.departmentId)?.name ?? '未分配部门'}</p>
             <Badges
@@ -161,7 +201,13 @@ function Editor({ panel, data, api, close, onManage }: Props & { panel: Panel; c
               取消
             </button>
             <button className="tm-primary" type="submit" disabled={busy}>
-              {busy ? '保存中…' : panel.kind === 'create' ? '创建部门' : '确认分配'}
+              {busy
+                ? '保存中…'
+                : panel.kind === 'create'
+                  ? '创建部门'
+                  : panel.kind === 'rename'
+                    ? '保存姓名'
+                    : '确认分配'}
             </button>
           </footer>
         )}
@@ -198,7 +244,7 @@ export function TeamMemberTable(props: Props) {
       inNode(m, node) &&
       (!role || m.roles.some((r) => r.roleCode === role)) &&
       (!filter || m.status === filter || m.source === filter) &&
-      (m.name + ' ' + m.email).toLowerCase().includes(query.trim().toLowerCase()),
+      ((memberName(m) ?? '') + ' ' + m.email).toLowerCase().includes(query.trim().toLowerCase()),
   );
   const pages = Math.max(1, Math.ceil(rows.length / pageSize)),
     number = Math.min(page, pages),
@@ -323,6 +369,9 @@ export function TeamMemberTable(props: Props) {
             </thead>
             <tbody>
               {visible.map((m) => {
+                const display = memberName(m);
+                const label = display ?? m.email;
+                const summary = memberSummary(m);
                 const checked = ids.includes(m.id),
                   active = m.status === 'active';
                 return (
@@ -335,7 +384,7 @@ export function TeamMemberTable(props: Props) {
                     {api && (
                       <td onClick={(e) => e.stopPropagation()}>
                         <input
-                          aria-label={'选择 ' + m.name}
+                          aria-label={'选择 ' + label}
                           type="checkbox"
                           disabled={!available.includes(m)}
                           checked={checked}
@@ -345,10 +394,26 @@ export function TeamMemberTable(props: Props) {
                     )}
                     <td>
                       <div className="tm-person">
-                        <span>{Array.from(m.name)[0]}</span>
+                        <span aria-hidden="true">{Array.from(label)[0]?.toUpperCase()}</span>
                         <div>
-                          <strong title={m.name}>{m.name}</strong>
-                          <small title={m.email}>{m.email}</small>
+                          <div className="tm-person-name">
+                            <strong title={label}>{display ?? '未设置姓名'}</strong>
+                            {api && data.canAdmin && active && m.membershipId && m.memberVersion && (
+                              <button
+                                type="button"
+                                className="tm-rename"
+                                title="编辑姓名"
+                                aria-label={'编辑姓名 ' + label}
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  show({ kind: 'rename', person: m });
+                                }}
+                              >
+                                <PenLine size={15} />
+                              </button>
+                            )}
+                          </div>
+                          <small title={summary}>{summary}</small>
                         </div>
                       </div>
                     </td>
@@ -359,7 +424,7 @@ export function TeamMemberTable(props: Props) {
                     <td className={active ? 'tm-active' : ''}>{active ? '活跃' : '已停用'}</td>
                     <td>—</td>
                     <td>
-                      <button aria-label={'管理 ' + m.name}>{data.canAdmin && api ? '管理' : '查看'}</button>
+                      <button aria-label={'管理 ' + label}>{data.canAdmin && api ? '管理' : '查看'}</button>
                     </td>
                   </tr>
                 );

@@ -16,6 +16,7 @@ import Fastify from 'fastify';
 import { ErrorCodes, FasrunError } from '@fasrun/contracts-core';
 import { membershipRoutes } from '../application/membership-routes.js';
 import { createRbacRepository } from './rbac-repository.js';
+import { ZodError } from 'zod';
 import { afterEach, describe, expect, inject, it } from 'vitest';
 import { teamDepartments } from './team-department-repository.js';
 import { createDirectoryService } from '../application/directory-service.js';
@@ -286,7 +287,17 @@ it('requires the selected team and current manager rights for reading and moving
       candidates: () => Promise.resolve([]),
     },
     (reply, e) =>
-      reply.code(e instanceof FasrunError && e.code === ErrorCodes.FORBIDDEN ? 403 : 500).send({ message: String(e) }),
+      reply
+        .code(
+          e instanceof ZodError
+            ? 422
+            : e instanceof FasrunError && e.code === ErrorCodes.CONFLICT
+              ? 409
+              : e instanceof FasrunError && e.code === ErrorCodes.FORBIDDEN
+                ? 403
+                : 500,
+        )
+        .send({ message: String(e) }),
   );
   const call = (id: string, path = 'directory', payload?: object) =>
     app.inject({
@@ -315,6 +326,13 @@ it('requires the selected team and current manager rights for reading and moving
     });
     const { membershipId, version } = response.json<{ members: { membershipId: string; version: number }[] }>()
       .members[0]!;
+    const rename = (team: string, name: string, patch: object = {}) =>
+      app.inject({
+        url: '/identity/teams/' + team + '/members/' + alice.id + '/name',
+        method: 'PATCH',
+        payload: { name, membershipId, memberVersion: alice.version, ...patch },
+      });
+    expect((await rename(a.id, '林夏')).statusCode).toBe(403);
     const assigned = await call(a.id, 'departments/assign', {
       departmentId: created.json<{ id: string }>().id,
       selection: [{ membershipId, version }],
@@ -323,11 +341,27 @@ it('requires the selected team and current manager rights for reading and moving
     teamId = b.id;
     expect((await call(b.id)).statusCode).toBe(403);
     await grant('org_admin', orgId);
+    expect((await rename(a.id, '林夏')).statusCode).toBe(403);
+    expect((await rename(b.id, '林夏')).statusCode).toBe(409);
+    teamId = a.id;
+    credentialKind = 'pat';
+    expect((await rename(a.id, '林夏')).statusCode).toBe(403);
+    credentialKind = 'oidc';
+    for (const bad of ['  ', '研发负责人', 'A'.repeat(201)]) expect((await rename(a.id, bad)).statusCode).toBe(422);
+    expect((await rename(a.id, '林夏', { roleCode: 'org_admin' })).statusCode).toBe(422);
+    const saved = await rename(a.id, ' 林夏 ');
+    expect(saved.statusCode, saved.body).toBe(200);
+    expect((await rename(a.id, '过期更新')).statusCode).toBe(409);
+    expect((await call(a.id)).json()).toMatchObject({
+      members: [{ name: '林夏', memberVersion: alice.version + 1, email: alice.email }],
+    });
+    expect((await audit.list!(orgId)).map((row) => row.action)).toContain('identity.member_renamed');
+    teamId = b.id;
     expect((await call(a.id)).statusCode).toBe(403);
     expect((await call(b.id)).json()).toMatchObject({
       canAdmin: true,
       departments: [],
-      members: [{ departmentId: null }],
+      members: [{ name: '林夏', departmentId: null }],
     });
     teamId = null;
     expect((await call(b.id)).statusCode).toBe(403);

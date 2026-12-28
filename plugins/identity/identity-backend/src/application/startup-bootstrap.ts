@@ -214,10 +214,20 @@ export async function runStartupBootstrap(
       const { memberId, role, subject } = account;
       const accountOrg = role === 'platform_admin' ? PLATFORM_ORG_ID : orgId;
       const current = await directory.getMemberById(accountOrg, memberId);
+      // A default role label is only a seed. Keep a subsequently edited local name on reinstall.
+      const editedDefault =
+        current &&
+        role !== 'platform_admin' &&
+        account.name === names[role] &&
+        current.source === 'local' &&
+        current.version > 1 &&
+        current.email === account.email;
       if (
         current &&
         (current.deactivatedAt ||
-          (current.name !== account.name && !(account.name === names[role] && current.name === legacyNames[role])) ||
+          (current.name !== account.name &&
+            !editedDefault &&
+            !(account.name === names[role] && current.name === legacyNames[role])) ||
           (current.externalSubject !== memberId && current.externalSubject !== subject))
       )
         throw new Error('Startup member conflict: ' + role);
