@@ -71,6 +71,10 @@ describe('TC-UI-006: Admin Console M4 Governance & Connect Frontend (C1/C4/C6/C7
     try {
       expect(c4.container.querySelector('[data-testid="page-admin-members"]')).not.toBeNull();
       expect(c4.container.textContent).toContain('陈明远');
+      const team = c4.container.querySelector('.tm-main')!;
+      expect(team.textContent).toContain('周景行');
+      expect(team.textContent).not.toContain('顾星辰');
+      act(() => team.querySelector<HTMLButtonElement>('.tm-tools button')!.click());
       expect(c4.container.textContent).toContain('顾星辰');
       act(() => {
         (

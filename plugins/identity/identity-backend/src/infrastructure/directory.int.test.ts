@@ -12,7 +12,12 @@ import {
 import { newId } from '@fasrun/contracts-core';
 import { createTestDatabase, type TestDatabase } from '@fasrun/test-utils';
 import pg from 'pg';
+import Fastify from 'fastify';
+import { ErrorCodes, FasrunError } from '@fasrun/contracts-core';
+import { membershipRoutes } from '../application/membership-routes.js';
+import { createRbacRepository } from './rbac-repository.js';
 import { afterEach, describe, expect, inject, it } from 'vitest';
+import { teamDepartments } from './team-department-repository.js';
 import { createDirectoryService } from '../application/directory-service.js';
 import { createIdentityDirectoryRepository } from './directory-repository.js';
 
@@ -38,7 +43,7 @@ async function setupDirectory() {
   const audit = createPostgresAuditService(appPool);
   const repository = createIdentityDirectoryRepository(database);
   const directory = createDirectoryService({ repository, audit });
-  return { directory, repository, audit };
+  return { directory, repository, audit, database };
 }
 
 describe('identity directory & external account links on PostgreSQL RLS (R-identity-002)', () => {
@@ -183,4 +188,150 @@ describe('identity directory & external account links on PostgreSQL RLS (R-ident
       expect(linked.member.id).toBe(dave.id);
     }
   });
+});
+
+it('isolates departments by organization and team, rejects stale batches and clears placement on rejoin', async () => {
+  const { database, directory, repository } = await setupDirectory();
+  const orgId = newId('org'),
+    other = newId('org'),
+    actorId = 'admin';
+  const makeTeam = (orgId: string, slug: string) => directory.createTeam({ orgId, name: slug, slug, actorId });
+  const a = await makeTeam(orgId, 'a'),
+    b = await makeTeam(orgId, 'b'),
+    c = await makeTeam(other, 'a');
+  const alice = await directory.createMember({
+    orgId,
+    name: 'Alice',
+    email: 'a@test.example',
+    externalSubject: 'alice',
+    actorId,
+  });
+  const join = (teamId: string) => directory.addMemberToTeam({ orgId, teamId, memberId: alice.id, actorId });
+  await join(a.id);
+  await join(b.id);
+  const first = teamDepartments(database, orgId, a.id),
+    second = teamDepartments(database, orgId, b.id),
+    third = teamDepartments(database, other, c.id);
+  const dep = await first.create('研发', actorId),
+    another = await second.create('研发', actorId);
+  await third.create('研发', actorId);
+  await expect(first.create('研发', actorId)).rejects.toThrow('同名');
+  await expect(teamDepartments(database, other, a.id).read()).rejects.toThrow();
+  const row = (await first.read()).members[0]!,
+    otherRow = (await second.read()).members[0]!;
+  await expect(first.assign(another.id, [row])).rejects.toThrow();
+  await expect(first.assign(dep.id, [row, otherRow])).rejects.toThrow();
+  expect((await first.read()).members[0]!.departmentId).toBeNull();
+  await first.assign(dep.id, [row]);
+  await second.assign(another.id, [otherRow]);
+  await expect(first.assign(null, [row])).rejects.toThrow();
+  const fresh = (await first.read()).members[0]!;
+  expect(fresh.departmentId).toBe(dep.id);
+  await first.assign(null, [fresh]);
+  expect((await first.read()).members[0]!.departmentId).toBeNull();
+  await first.assign(dep.id, (await first.read()).members);
+  await repository.removeMemberFromTeam(orgId, a.id, alice.id);
+  await join(a.id);
+  expect((await first.read()).members[0]!.departmentId).toBeNull();
+  await expect(first.assign(dep.id, [row])).rejects.toThrow();
+  expect((await second.read()).members[0]!.departmentId).toBe(another.id);
+  expect((await third.read()).members).toHaveLength(0);
+});
+
+it('requires the selected team and current manager rights for reading and moving members', async () => {
+  const { database, audit, directory, repository } = await setupDirectory();
+  const orgId = newId('org'),
+    actorId = 'admin';
+  const a = await directory.createTeam({ orgId, name: 'Team A', slug: 'team-a', actorId });
+  const b = await directory.createTeam({ orgId, name: 'Team B', slug: 'team-b', actorId });
+  const alice = await directory.createMember({
+    orgId,
+    name: 'Alice',
+    email: 'alice@test.example',
+    externalSubject: 'alice',
+    actorId,
+  });
+  for (const teamId of [a.id, b.id]) await directory.addMemberToTeam({ orgId, teamId, memberId: alice.id, actorId });
+  const roles = createRbacRepository(database);
+  const grant = (roleCode: 'team_lead' | 'org_admin' | 'viewer', scopeRefId: string) =>
+    roles.insertRoleAssignment({
+      orgId,
+      memberId: alice.id,
+      roleCode,
+      scopeRefId,
+      scopeType: scopeRefId === orgId ? 'organization' : 'team',
+      createdBy: actorId,
+    });
+  const app = Fastify();
+  let teamId: string | null = a.id;
+  let credentialKind = 'oidc';
+  app.addHook('preHandler', (req, _reply, done) => {
+    Object.assign(req, {
+      fasrunPrincipal: { kind: 'member', orgId, memberId: alice.id, credentialKind, scopes: ['openid', 'profile'] },
+      fasrunScope: { teamId },
+    });
+    done();
+  });
+  membershipRoutes(
+    app,
+    '/identity',
+    { directoryRepository: repository } as Parameters<typeof membershipRoutes>[2],
+    {
+      database,
+      audit,
+      session: () => Promise.resolve(undefined),
+      stats: () => Promise.resolve(() => ({ repoCount: 0, nodeCount: 0 })),
+      subject: () => Promise.resolve(undefined),
+      send: async () => {},
+      candidates: () => Promise.resolve([]),
+    },
+    (reply, e) =>
+      reply.code(e instanceof FasrunError && e.code === ErrorCodes.FORBIDDEN ? 403 : 500).send({ message: String(e) }),
+  );
+  const call = (id: string, path = 'directory', payload?: object) =>
+    app.inject({
+      url: '/identity/teams/' + id + '/' + path,
+      method: payload ? 'POST' : 'GET',
+      ...(payload && { payload }),
+    });
+  try {
+    expect((await call(a.id)).statusCode).toBe(403);
+    await grant('team_lead', a.id);
+    credentialKind = 'pat';
+    expect((await call(a.id)).statusCode).toBe(403);
+    credentialKind = 'oidc';
+    await grant('viewer', b.id);
+    expect((await call(b.id, 'departments', { name: 'Wrong' })).statusCode).toBe(403);
+    const created = await call(a.id, 'departments', { name: '开发' });
+    expect(created.statusCode, created.body).toBe(200);
+    const response = await call(a.id);
+    expect(response.statusCode, response.body).toBe(200);
+    expect(response.body).not.toContain(b.id);
+    expect(response.json()).toMatchObject({
+      teamId: a.id,
+      canAdmin: false,
+      departments: [{ name: '开发' }],
+      members: [{ name: 'Alice', roles: [{ roleCode: 'team_lead' }] }],
+    });
+    const { membershipId, version } = response.json<{ members: { membershipId: string; version: number }[] }>()
+      .members[0]!;
+    const assigned = await call(a.id, 'departments/assign', {
+      departmentId: created.json<{ id: string }>().id,
+      selection: [{ membershipId, version }],
+    });
+    expect(assigned.json()).toEqual({ count: 1 });
+    teamId = b.id;
+    expect((await call(b.id)).statusCode).toBe(403);
+    await grant('org_admin', orgId);
+    expect((await call(a.id)).statusCode).toBe(403);
+    expect((await call(b.id)).json()).toMatchObject({
+      canAdmin: true,
+      departments: [],
+      members: [{ departmentId: null }],
+    });
+    teamId = null;
+    expect((await call(b.id)).statusCode).toBe(403);
+  } finally {
+    await app.close();
+  }
 });

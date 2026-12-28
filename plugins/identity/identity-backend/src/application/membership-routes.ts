@@ -2,6 +2,7 @@ import type { FastifyInstance, FastifyRequest, FastifyReply } from 'fastify';
 import { ErrorCodes, FasrunError, newId, PLATFORM_ORG_ID } from '@fasrun/contracts-core';
 import { CreateMemberInputSchema, tenantGrant, type Member } from '@fasrun/plugin-identity-common';
 import { z } from 'zod';
+import { teamDepartments } from '../infrastructure/team-department-repository.js';
 import { invitationStore, invitationTransaction } from '../infrastructure/invitation-repository.js';
 import { createInvitationService, denied, grant, type Manager, type MembershipOptions } from './invitation-service.js';
 import type { RegisterIdentityAdminRoutesOptions } from './identity-admin-routes.js';
@@ -64,7 +65,7 @@ export function membershipRoutes(
   function route(
     method: 'GET' | 'POST' | 'DELETE' | 'PATCH',
     path: string,
-    access: 'admin' | 'lead' | 'view',
+    access: 'admin' | 'lead' | 'view' | 'directory',
     run: (ctx: Ctx) => Promise<unknown>,
   ) {
     server.route({
@@ -83,6 +84,12 @@ export function membershipRoutes(
           const principal = req.fasrunPrincipal;
           if (!principal || principal.kind !== 'member' || principal.orgId === PLATFORM_ORG_ID) denied();
           if (access === 'view' && principal.scopes?.length && !principal.scopes.includes('work.view')) denied();
+          // Authenticated directory endpoints also accept OIDC team leads. PATs still require member.manage.
+          const { credentialKind, scopes } = principal;
+          const restricted =
+            credentialKind === 'pat' ||
+            (credentialKind !== 'oidc' && scopes?.length && !scopes.includes('openid') && !scopes.includes('*'));
+          if (access === 'directory' && restricted && !scopes?.includes('member.manage')) denied();
           const { orgId } = principal,
             actorId = principal.memberId ?? principal.principalId;
           const store = invitationStore(db, orgId);
@@ -108,7 +115,7 @@ export function membershipRoutes(
             access !== 'view' &&
             (access === 'admin' ||
               !active.length ||
-              (principal.scopes?.length && !principal.scopes.includes('member.manage')))
+              (access !== 'directory' && principal.scopes?.length && !principal.scopes.includes('member.manage')))
           )
             denied();
           const m = { orgId, actorId, admin, teams: active, requestId: String(req.id) };
@@ -140,6 +147,73 @@ export function membershipRoutes(
       })),
     );
     return { items, count: items.length };
+  });
+  function selectedTeam({ m, id, req }: Ctx) {
+    if (!id || req.fasrunScope?.teamId !== id || !m.teams.includes(id)) denied();
+    return teamDepartments(db, m.orgId, id);
+  }
+  route('GET', '/teams/:id/directory', 'directory', async (ctx) => {
+    const { m, id, store } = ctx;
+    const [{ current, departments, members }, assignments, invites] = await Promise.all([
+      selectedTeam(ctx).read(),
+      store.roles.listAllActiveRoleAssignments(m.orgId),
+      service.list(m),
+    ]);
+    const visible = assignments.filter(
+      (r) =>
+        (r.scopeType === 'team' && r.scopeRefId === id) ||
+        (m.admin && r.scopeType === 'organization' && r.scopeRefId === m.orgId),
+    );
+    return {
+      orgId: m.orgId,
+      teamId: id,
+      canAdmin: m.admin,
+      departments,
+      teams: [{ ...current, canManage: true, memberCount: members.filter((v) => !v.deactivatedAt).length }],
+      members: members.map((v) => ({
+        ...v,
+        status: v.deactivatedAt ? 'deactivated' : 'active',
+        teams: [current],
+        roles: visible
+          .filter((r) => r.memberId === v.id)
+          .map((r) => ({
+            assignmentId: r.id,
+            roleCode: r.roleCode,
+            scopeType: r.scopeType,
+            scopeRefId: r.scopeRefId,
+            scopeName: r.scopeType === 'team' ? current.name : '全组织',
+          })),
+      })),
+      invitations: invites.items
+        .filter((v) => v.teamIds.includes(id))
+        .map((v) => ({ ...v, teamIds: [id], canManage: v.canManage && v.teamIds.length === 1 })),
+    };
+  });
+  route('POST', '/teams/:id/departments', 'directory', async (ctx) => {
+    const repo = selectedTeam(ctx);
+    const input = z
+      .object({ name: z.string().trim().min(1).max(80) })
+      .strict()
+      .parse(ctx.body);
+    const created = await repo.create(input.name, ctx.m.actorId);
+    await service.audit(ctx.m, 'department_created', { teamId: ctx.id, departmentId: created.id });
+    return created;
+  });
+  route('POST', '/teams/:id/departments/assign', 'directory', async (ctx) => {
+    const repo = selectedTeam(ctx);
+    const { departmentId, selection } = z
+      .object({
+        departmentId: z.string().min(1).max(64).nullable(),
+        selection: z
+          .array(z.object({ membershipId: z.string().min(1).max(64), version: z.number().int().positive() }).strict())
+          .min(1)
+          .max(200),
+      })
+      .strict()
+      .parse(ctx.body);
+    const memberIds = await repo.assign(departmentId, selection);
+    await service.audit(ctx.m, 'department_members_assigned', { teamId: ctx.id, departmentId, memberIds });
+    return { count: memberIds.length };
   });
   route('GET', '/members', 'lead', async ({ m, store, req }) => {
     const { q, teamId, status } = req.query as Record<string, string>;

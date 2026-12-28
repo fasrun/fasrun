@@ -37,6 +37,7 @@ export const team = identitySchema.table(
     check('ck_team_slug_length', sql`char_length(${t.slug}) >= 1 and char_length(${t.slug}) <= 100`),
     check('ck_team_sync_source', sql`${t.syncSource} in ('manual', 'idp', 'scim')`),
     check('ck_team_version_positive', sql`${t.version} >= 1`),
+    uniqueIndex('uq_team_org_id').on(t.orgId, t.id),
     uniqueIndex('uq_team_org_slug').on(t.orgId, t.slug),
     index('ix_team_org_created_id').on(t.orgId, t.createdAt, t.id),
   ],
@@ -71,9 +72,35 @@ export const member = identitySchema.table(
   ],
 );
 
+export const teamDepartment = identitySchema.table(
+  'team_department',
+  {
+    id: text('id').notNull(),
+    orgId: text('org_id').notNull(),
+    teamId: text('team_id').notNull(),
+    name: text('name').notNull(),
+    createdBy: text('created_by').notNull(),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+    version: integer('version').notNull().default(1),
+  },
+  (t) => [
+    primaryKey({ name: 'pk_team_department', columns: [t.id] }),
+    idCheck(t.id, 'dep'),
+    idCheck(t.orgId, 'org'),
+    idCheck(t.teamId, 'tem'),
+    check('ck_team_department_version_positive', sql`${t.version} >= 1`),
+    check('ck_team_department_name', sql`char_length(trim(${t.name})) between 1 and 80`),
+    foreignKey({ name: 'fk_department_team', columns: [t.orgId, t.teamId], foreignColumns: [team.orgId, team.id] }),
+    uniqueIndex('uq_department_org_team_id').on(t.orgId, t.teamId, t.id),
+    uniqueIndex('uq_department_org_team_name').on(t.orgId, t.teamId, t.name),
+  ],
+);
+
 export const teamMember = identitySchema.table(
   'team_member',
   {
+    departmentId: text('department_id'),
     id: text('id').notNull(),
     orgId: text('org_id').notNull(),
     teamId: text('team_id').notNull(),
@@ -86,6 +113,11 @@ export const teamMember = identitySchema.table(
   (t) => [
     primaryKey({ name: 'pk_team_member', columns: [t.id] }),
     idCheck(t.id, 'tmb'),
+    foreignKey({
+      name: 'fk_team_member_department',
+      columns: [t.orgId, t.teamId, t.departmentId],
+      foreignColumns: [teamDepartment.orgId, teamDepartment.teamId, teamDepartment.id],
+    }),
     idCheck(t.orgId, 'org'),
     idCheck(t.teamId, 'tem'),
     idCheck(t.memberId, 'mem'),

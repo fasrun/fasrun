@@ -60,6 +60,9 @@ interface DirectoryProps<M extends Member, T extends Team> {
   tools: Partial<Record<Tool, { label: string; count: number }>>;
   create?: { label: string; onClick: () => void } | undefined;
   message?: ReactNode;
+  teamPanel?: ReactNode;
+  loadingPanel?: ReactNode;
+  onViewTeam?: (() => void) | undefined;
   orgName: string;
   renderActions?: ((person: M) => ReactNode) | undefined;
   addGroupMember?: ((roleCode: string) => ReactNode) | undefined;
@@ -77,6 +80,9 @@ export function MemberDirectory<M extends Member, T extends Team>({
   tools,
   create,
   message,
+  teamPanel,
+  loadingPanel,
+  onViewTeam,
   orgName,
   renderActions,
   addGroupMember,
@@ -189,7 +195,8 @@ export function MemberDirectory<M extends Member, T extends Team>({
     chooseUnit(key);
     filter('');
     search('');
-    onSelect('members');
+    if (onViewTeam) onViewTeam();
+    else onSelect('members');
   };
   const memberTools = (Object.keys(tools) as Tool[]).map((key) => {
     const action = tools[key];
@@ -220,7 +227,14 @@ export function MemberDirectory<M extends Member, T extends Team>({
         role="tabpanel"
         aria-labelledby={id + active}
       >
-        {view !== active ? (
+        {loadingPanel ? (
+          loadingPanel
+        ) : view === 'members' && teamPanel ? (
+          <>
+            {create && <PageCreateAction {...create} />}
+            {teamPanel}
+          </>
+        ) : view !== active ? (
           <section className="mi-sheet">
             <header>
               <button className="mi-link" onClick={() => onSelect('members')}>
@@ -284,7 +298,7 @@ export function MemberDirectory<M extends Member, T extends Team>({
                 </>
               ) : (
                 <>
-                  <h2>组织架构</h2>
+                  <h2>按团队筛选</h2>
                   <p>
                     在职成员 {activePeople.length} / {members.length}
                   </p>

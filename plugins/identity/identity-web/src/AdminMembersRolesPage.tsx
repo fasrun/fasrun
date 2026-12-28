@@ -11,6 +11,8 @@ import {
 } from '@fasrun/plugin-identity-common';
 import { AlertTriangle, Ban, Button, Card, CheckCircle2, KeyRound, Plus, ShieldCheck, TabularNumber } from '@fasrun/ui';
 import { MemberDirectory, type DirectoryView } from './MemberDirectory.js';
+import { TeamMemberTable } from './TeamMemberTable.js';
+import { memberStyles } from './member-styles.js';
 import { RoleOptions } from './RoleOptions.js';
 import { ROLE_LABELS_ZH } from './role-labels.js';
 
@@ -248,6 +250,7 @@ export interface AdminMembersRolesPageProps {
 
   readonly orgName?: string;
   readonly teamName?: string;
+  readonly previewTeamId?: string | null;
   readonly readOnly?: boolean;
   readonly members?: readonly OrgMemberView[];
   readonly syncRuns?: readonly DirectorySyncRunView[];
@@ -285,6 +288,13 @@ export function AdminMembersRolesPage(props: AdminMembersRolesPageProps) {
   if (props.liveDirectory !== undefined)
     return props.liveDirectory ? (
       <MemberManagement
+        key={JSON.stringify([
+          props.liveDirectory.orgId,
+          props.liveDirectory.actorId,
+          props.canManageServiceAccounts,
+          props.liveDirectory.data.teamId,
+          props.liveDirectory.data.canAdmin,
+        ])}
         orgName={props.orgName}
         api={props.liveDirectory}
         canManageServiceAccounts={!!props.canManageServiceAccounts}
@@ -296,11 +306,12 @@ export function AdminMembersRolesPage(props: AdminMembersRolesPageProps) {
     ) : (
       <p>正在加载成员与团队…</p>
     );
-  return <PreviewMembers {...props} />;
+  return <PreviewMembers key={JSON.stringify([props.orgName, props.previewTeamId, props.canAdmin])} {...props} />;
 }
 function PreviewMembers({
   orgName = '星河科技',
   teamName = '平台研发组',
+  previewTeamId = 'tem_platform',
   readOnly = false,
   members: initialMembers,
   syncRuns: initialSyncRuns,
@@ -316,6 +327,7 @@ function PreviewMembers({
   onRotateServiceAccountToken,
   onRevokeServiceAccountToken,
 }: AdminMembersRolesPageProps) {
+  const [organizationView, setOrganizationView] = useState(false);
   const [activeTab, setActiveTab] = useState<DirectoryView>('members');
   const [localMembers, setLocalMembers] = useState<readonly OrgMemberView[]>(initialMembers ?? XINGHE_ORG_MEMBERS);
   const [localSyncRuns, setLocalSyncRuns] = useState<readonly DirectorySyncRunView[]>(
@@ -378,6 +390,16 @@ function PreviewMembers({
       memberCount: members.filter((member) => member.active && member.teamName === name).length,
     }),
   );
+  // Preview fixtures have a team label only. Live data is always keyed by authenticated IDs.
+  const sampleMembers = directoryMembers.filter((m) => m.teamName === teamName);
+  const previewTeam = {
+    id: previewTeamId ?? '',
+    name: teamName,
+    slug: 'platform',
+    memberCount: sampleMembers.length,
+    repoCount: 0,
+    nodeCount: 0,
+  };
   const unconfirmedLinksCount = pendingLinks.filter((l) => !l.confirmedMemberName).length;
   const activeServiceAccountsCount = serviceAccounts.filter((sa) => !sa.revoked).length;
 
@@ -968,7 +990,45 @@ function PreviewMembers({
   );
   return (
     <div data-testid="page-admin-members" className="fr-list-page member-directory">
+      <style>{memberStyles}</style>
       <MemberDirectory
+        teamPanel={
+          !organizationView && (
+            <TeamMemberTable
+              key={JSON.stringify([orgName, previewTeamId, teamName])}
+              data={{
+                teamId: previewTeamId,
+                canAdmin,
+                teams: previewTeamId ? [previewTeam] : [],
+                departments: [],
+                members: previewTeamId
+                  ? sampleMembers.map((m) => ({
+                      ...m,
+                      teams: [previewTeam],
+                      roles: m.roles.map((r) => ({ ...r, scopeName: teamName, assignmentId: m.id + r.roleCode })),
+                    }))
+                  : [],
+                invitations: [],
+                runs: [],
+                accounts: [],
+                links: [],
+              }}
+              orgTools={
+                <>
+                  {canAdmin && <button onClick={() => setOrganizationView(true)}>组织成员管理</button>}
+                  {canAdmin && <button onClick={() => setActiveTab('sync')}>目录同步与关联</button>}
+                  {canManageServiceAccounts && (
+                    <button onClick={() => setActiveTab('service-accounts')}>服务账号</button>
+                  )}
+                </>
+              }
+            />
+          )
+        }
+        onViewTeam={() => {
+          setOrganizationView(true);
+          setActiveTab('members');
+        }}
         view={activeTab}
         orgName={orgName}
         renderActions={({ sourceMember: member }) => {
@@ -1015,7 +1075,10 @@ function PreviewMembers({
             </>
           );
         }}
-        onSelect={setActiveTab}
+        onSelect={(tab) => {
+          setOrganizationView(false);
+          setActiveTab(tab);
+        }}
         members={directoryMembers}
         teams={directoryTeams}
         tools={{

@@ -12,8 +12,13 @@ import { BASE_ROLES, APPROVAL_ROLES, GOVERNANCE_ROLES, RESOURCE_ROLES, roleLabel
 import { RoleOptions } from './RoleOptions.js';
 import { Button, PenLine } from '@fasrun/ui';
 import { MemberDirectory, type DirectoryView } from './MemberDirectory.js';
+import { TeamMemberTable } from './TeamMemberTable.js';
 import { memberStyles } from './member-styles.js';
-interface Person {
+export interface Person {
+  source?: string;
+  departmentId?: string | null;
+  membershipId?: string;
+  version?: number;
   id: string;
   name: string;
   email: string;
@@ -31,6 +36,9 @@ interface Team {
   repoCount: number;
 }
 export interface DirectoryData {
+  orgId?: string;
+  teamId?: string | null;
+  departments?: { id: string; name: string }[];
   canAdmin: boolean;
   members: Person[];
   teams: Team[];
@@ -41,6 +49,8 @@ export interface DirectoryData {
 }
 export interface MemberApi {
   data: DirectoryData;
+  actorId?: string;
+  loadOrganization?: (signal: AbortSignal, accounts: boolean) => Promise<DirectoryData>;
   orgId: string;
   candidates: (provider: string) => Promise<DirectoryCandidate[]>;
   write: (
@@ -107,12 +117,37 @@ export function MemberManagement({
   orgName?: string | undefined;
   canManageServiceAccounts?: boolean;
 }) {
-  const teams = api.data.teams.filter((t) => t.canManage !== false);
-  const { members, canAdmin: admin, invitations, runs, links, accounts } = api.data;
   const params = new URLSearchParams(window.location.search);
   const [tab, setTab] = useState<DirectoryView>(
     params.get('tab') === 'teams' ? 'teams' : params.get('tab') === 'groups' ? 'groups' : 'members',
   );
+  const [organizationView, setOrganizationView] = useState(false);
+  const scoped = api.data.teamId !== undefined;
+  const useOrganization =
+    scoped && (tab === 'groups' || tab === 'teams' || tab === 'sync' || tab === 'service-accounts' || organizationView);
+  const [org, setOrg] = useState<{ base: DirectoryData; data?: DirectoryData; error?: string }>();
+  const [retry, reload] = useState(0);
+  const { loadOrganization, data: base } = api;
+  useEffect(() => {
+    if (!useOrganization || !loadOrganization) {
+      setOrg(undefined);
+      return;
+    }
+    const controller = new AbortController();
+    setOrg(undefined);
+    void loadOrganization(controller.signal, !!canManageServiceAccounts)
+      .then((data) => {
+        if (!controller.signal.aborted) setOrg({ base, data });
+      })
+      .catch(() => {
+        if (!controller.signal.aborted) setOrg({ base, error: '组织目录加载失败' });
+      });
+    return () => controller.abort();
+  }, [useOrganization, loadOrganization, base, retry, canManageServiceAccounts]);
+  const loaded = org?.base === base ? org : undefined;
+  const directory = useOrganization && loaded?.data ? loaded.data : base;
+  const teams = directory.teams.filter((t) => t.canManage !== false);
+  const { members, canAdmin: admin, invitations, runs, links, accounts } = directory;
   const [panel, open] = useState<Panel | null>(null);
   const [target, setTarget] = useState(''),
     [source, mode] = useState('email');
@@ -136,6 +171,7 @@ export function MemberManagement({
   useEffect(() => {
     if (!admin) return;
     const create = () => {
+      setOrganizationView(false);
       setTab('teams');
       setTarget('');
       open('新建团队');
@@ -169,7 +205,7 @@ export function MemberManagement({
   };
   useEffect(() => {
     if (panel && !dialog.current?.open) dialog.current?.showModal?.();
-  }, [panel]);
+  }, [panel, loaded?.data]);
   useEffect(() => {
     if (panel !== '邀请成员' || source !== 'directory') return;
     let active = true;
@@ -257,7 +293,7 @@ export function MemberManagement({
     e.preventDefault();
     const data = new FormData(e.currentTarget);
     const value = (key: string) => ((data.get(key) as string | null) ?? '').trim();
-    const teamIds = data.getAll('teams').map(String);
+    const teamIds = directory.teamId ? [directory.teamId] : data.getAll('teams').map(String);
     const grant = { teamIds, roleCode: roles };
     switch (panel) {
       case '邀请成员': {
@@ -404,11 +440,58 @@ export function MemberManagement({
       )}
     </>
   );
+  const loadingPanel = useOrganization && !loaded?.data && (
+    <section className="tm-empty">
+      <button
+        onClick={() => {
+          setTab('members');
+          open(null);
+          setOrganizationView(false);
+        }}
+      >
+        返回成员管理
+      </button>
+      {loaded?.error ? (
+        <p role="alert">
+          {loaded.error}
+          <Button onClick={() => reload((n) => n + 1)}>重试</Button>
+        </p>
+      ) : (
+        <p role="status">正在加载组织目录…</p>
+      )}
+    </section>
+  );
   return (
     <section className="mi fr-list-page member-directory" data-testid="page-admin-members">
       <style>{memberStyles}</style>
       <MemberDirectory
         view={tab}
+        loadingPanel={loadingPanel}
+        onViewTeam={
+          scoped
+            ? () => {
+                setOrganizationView(true);
+                setTab('members');
+              }
+            : undefined
+        }
+        teamPanel={
+          scoped && !organizationView ? (
+            <TeamMemberTable
+              data={directory}
+              api={api}
+              onManage={(action, id) => show(action, id)}
+              onInvitations={() => setTab('invitations')}
+              orgTools={
+                <>
+                  {admin && <button onClick={() => setOrganizationView(true)}>组织成员管理</button>}
+                  {admin && <button onClick={() => setTab('sync')}>目录同步与关联</button>}
+                  {canManageServiceAccounts && <button onClick={() => setTab('service-accounts')}>服务账号</button>}
+                </>
+              }
+            />
+          ) : undefined
+        }
         orgName={orgName}
         renderRole={(r) => (
           <>
@@ -490,8 +573,9 @@ export function MemberManagement({
           </>
         )}
         members={members}
-        teams={api.data.teams}
+        teams={directory.teams}
         onSelect={(next) => {
+          setOrganizationView(organizationView && next === 'invitations');
           setTab(next);
           fail('');
           setSecrets([]);
@@ -503,17 +587,32 @@ export function MemberManagement({
           ...(canManageServiceAccounts && { 'service-accounts': { label: '服务账号', count: accounts.length } }),
         }}
         create={
-          tab === 'members' || tab === 'invitations'
+          (tab === 'members' || tab === 'invitations') && directory.teamId !== null
             ? { label: '邀请成员', onClick: () => show('邀请成员') }
             : tab === 'teams' && admin
               ? { label: '新建团队', onClick: () => show('新建团队') }
               : undefined
         }
-        message={!panel && messages}
+        message={
+          <>
+            {organizationView && (
+              <button
+                className="mi-link"
+                onClick={() => {
+                  setOrganizationView(false);
+                  setTab('members');
+                }}
+              >
+                返回当前团队
+              </button>
+            )}
+            {!panel && messages}
+          </>
+        }
       >
         {toolPanels}
       </MemberDirectory>
-      {panel && (
+      {!loadingPanel && panel && (
         <dialog
           className="mi-panel"
           ref={dialog}
@@ -631,6 +730,7 @@ export function MemberManagement({
                   <label>
                     授权范围
                     <select
+                      defaultValue={directory.teamId && !organizationOnlyRoles.has(roles) ? directory.teamId : ''}
                       key={roles}
                       name="scope"
                       disabled={organizationOnlyRoles.has(roles)}
@@ -650,6 +750,7 @@ export function MemberManagement({
                           type="checkbox"
                           value={t.id}
                           name="teams"
+                          disabled={!!directory.teamId}
                           defaultChecked={target === t.id || teams.length === 1}
                         />
                         {t.name}

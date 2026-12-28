@@ -106,6 +106,13 @@
       "when": 1798448000001,
       "tag": "0014_create_invitations",
       "breakpoints": true
+    },
+    {
+      "idx": 15,
+      "version": "7",
+      "when": 1798448000002,
+      "tag": "0015_team_departments",
+      "breakpoints": true
     }
   ]
 }

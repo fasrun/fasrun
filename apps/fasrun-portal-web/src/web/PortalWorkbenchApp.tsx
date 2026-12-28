@@ -359,7 +359,7 @@ function navigationPermissions(grants: Iterable<string>) {
   return keys;
 }
 // Reuse the registered adapter page and its permission checks for inbox links.
-const toolbarGroups = { members: '成员与角色', works: '工作', library: '库', insights: '洞察' } as const;
+const toolbarGroups = { members: '组织', works: '工作', library: '库', insights: '洞察' } as const;
 
 function toolbarFor(path: string) {
   if (['/', '/todos', '/agent', '/search'].includes(path)) return 'none';
@@ -1756,6 +1756,7 @@ function Workspace({
                       liveDirectory: data
                         ? {
                             ...memberApi,
+                            actorId: authSession.user.memberId,
                             data,
                             orgId: authSession.orgId,
                             refresh: adminRef.current.refresh,
@@ -1778,7 +1779,13 @@ function Workspace({
                     };
                   },
                 }
-              : {}),
+              : {
+                  getAdminMembersProps: () => ({
+                    orgName: authSession.orgName,
+                    previewTeamId: authSession.teamId,
+                    teamName: authSession.teamName ?? '',
+                  }),
+                }),
           }
         : {}),
       getPlatformBackupsProps: () => ({
@@ -2978,7 +2985,7 @@ function Workspace({
                 ref={toolbar === 'library' || toolbar === 'members' ? setToolbarTarget : undefined}
               >
                 <strong>
-                  {toolbar === 'members' ? msg('成员与角色') : (currentGroup?.group ?? msg(toolbarGroups[toolbar]))}
+                  {toolbar !== 'members' && currentGroup ? currentGroup.group : msg(toolbarGroups[toolbar])}
                 </strong>
                 {toolbar === 'members' ? null : section ? (
                   <nav aria-label="知识与工作流" className="knowledge-sections">

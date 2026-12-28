@@ -152,6 +152,33 @@ export async function adminLists(session: PortalAuthSession, get: Get) {
   return { traces, templates, requests };
 }
 
+const baseDirectory = '/api/identity/v1/';
+export async function loadOrganizationDirectory(get: Get, canManageServiceAccounts: boolean): Promise<DirectoryData> {
+  const base = baseDirectory;
+  const rows = async <K extends keyof Omit<DirectoryData, 'canAdmin'>>(path: string) =>
+    (await get<{ items: DirectoryData[K] }>(base + path)).items;
+  const roster = get<{ items: DirectoryData['members']; canAdmin?: boolean }>(base + 'members');
+  const [members, teams, invitations, runs, links, accounts] = await Promise.all([
+    roster,
+    rows<'teams'>('teams'),
+    rows<'invitations'>('invitations'),
+    roster.then((r) => (r.canAdmin ? rows<'runs'>('directory-sync/runs') : [])),
+    roster.then((r) => (r.canAdmin ? rows<'links'>('external-links/pending') : [])),
+    canManageServiceAccounts ? rows<'accounts'>('service-accounts') : [],
+  ]);
+  if (!Array.isArray(members.items) || ![teams, invitations, runs, links, accounts].every(Array.isArray))
+    throw Error('成员与团队数据未加载，请重试');
+  return {
+    canAdmin: members.canAdmin ?? false,
+    members: members.items,
+    teams,
+    invitations,
+    runs,
+    links,
+    accounts,
+  };
+}
+
 // Adapt API records to the existing plugin contracts. Never use sample records to fill missing fields.
 export async function adminData(
   session: PortalAuthSession,
@@ -165,31 +192,44 @@ export async function adminData(
     case '/admin/members': {
       const admin = permissions.has('member.manage');
       if (!admin && !session.roles.includes('team_lead')) break;
-      const base = '/api/identity/v1/';
-      const rows = async <K extends keyof Omit<DirectoryData, 'canAdmin'>>(path: string) =>
-        (await get<{ items: DirectoryData[K] }>(base + path)).items;
-      const roster = get<{ items: DirectoryData['members']; canAdmin?: boolean }>(base + 'members');
-      const [members, teams, invitations, runs, links, accounts] = await Promise.all([
-        roster,
-        rows<'teams'>('teams'),
-        rows<'invitations'>('invitations'),
-        roster.then((r) => ((r.canAdmin ?? admin) ? rows<'runs'>('directory-sync/runs') : [])),
-        roster.then((r) => ((r.canAdmin ?? admin) ? rows<'links'>('external-links/pending') : [])),
-        permissions.has('service_account.manage') ? rows<'accounts'>('service-accounts') : [],
-      ]);
-      if (!Array.isArray(members.items) || ![teams, invitations, runs, links, accounts].every(Array.isArray))
-        throw Error('成员与团队数据未加载，请重试');
-      return {
-        directory: {
-          canAdmin: members.canAdmin ?? admin,
-          members: members.items,
-          teams,
-          invitations,
-          runs,
-          links,
-          accounts,
-        },
-      };
+      if (!teamId)
+        return {
+          directory: {
+            teamId: null,
+            orgId,
+            canAdmin: admin,
+            members: [],
+            teams: [],
+            invitations: [],
+            runs: [],
+            links: [],
+            accounts: [],
+          },
+        };
+      const data = await get<DirectoryData>(baseDirectory + 'teams/' + encodeURIComponent(teamId) + '/directory');
+      if (
+        data.orgId !== orgId ||
+        data.teamId !== teamId ||
+        data.teams.length !== 1 ||
+        data.teams[0]?.id !== teamId ||
+        !Array.isArray(data.departments) ||
+        !Array.isArray(data.invitations) ||
+        !Array.isArray(data.members) ||
+        data.members.some(
+          (m) =>
+            m.teams.length !== 1 ||
+            m.teams[0]?.id !== teamId ||
+            m.roles.some(
+              (r) =>
+                !(r.scopeType === 'team' && r.scopeRefId === teamId) &&
+                !(data.canAdmin && r.scopeType === 'organization' && r.scopeRefId === orgId),
+            ),
+        ) ||
+        data.invitations.some((inv) => inv.teamIds.length !== 1 || inv.teamIds[0] !== teamId)
+      )
+        throw Error('成员目录与当前团队不一致，请刷新');
+      const members = [...new Map(data.members.map((member) => [member.id, member])).values()];
+      return { directory: { ...data, members, runs: [], links: [], accounts: [] } };
     }
     case '/admin/budgets': {
       if (!permissions.has('cost.view')) break;

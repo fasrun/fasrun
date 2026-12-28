@@ -4,6 +4,7 @@ import { act } from 'react';
 import { createRoot } from 'react-dom/client';
 import { expect, it, vi } from 'vitest';
 import type { PortalAuthSession } from './auth.js';
+import { adminData } from './web/api/admin.js';
 import { preferenceKey } from './web/shell/language.js';
 import { NotificationDrawer } from './web/shell/details.js';
 import { useTenantNotifications } from './web/TenantPage.js';
@@ -132,6 +133,20 @@ it.each(['light', 'dark'] as const)(
         }
         const body = JSON.parse(typeof options.body === 'string' ? options.body : '{}') as Record<string, string>;
         const path = url.split('?')[0]!;
+        if (path === '/api/identity/v1/teams/team-a/directory') {
+          const team = { id: 'team-a', name: '核心研发组' };
+          return respond({
+            orgId: 'org-a',
+            teamId: team.id,
+            teams: [team],
+            canAdmin: true,
+            departments: [],
+            invitations: [],
+            members: [
+              { id: 'member-a', name: '真实成员', status: 'active', email: 'a@example.org', teams: [team], roles: [] },
+            ],
+          });
+        }
         if (path === '/api/identity/v1/members')
           return respond({
             items: [
@@ -2356,3 +2371,31 @@ it.each([401, 409, 503])(
     }
   },
 );
+
+it('only requests the selected team directory and rejects mismatched organizations, team roles and invitations', async () => {
+  const get = vi.fn(),
+    load = (teamId: string | null) =>
+      adminData({ ...session, teamId }, '/admin/members', new Set(['member.manage']), get, vi.fn());
+  expect((await load(null)).directory?.members).toEqual([]);
+  expect(get).not.toHaveBeenCalled();
+  const teams = [{ id: 'a' }],
+    directory = {
+      orgId: session.orgId,
+      teamId: 'a',
+      teams,
+      canAdmin: true,
+      departments: [],
+      members: [],
+      invitations: [],
+    };
+  for (const patch of [
+    { orgId: 'other' },
+    { teamId: 'b' },
+    { members: [{ teams, roles: [{ scopeType: 'team', scopeRefId: 'b' }] }] },
+    { invitations: [{ teamIds: ['a', 'b'] }] },
+  ]) {
+    get.mockResolvedValueOnce({ ...directory, ...patch });
+    await expect(load('a')).rejects.toThrow('成员目录与当前团队不一致');
+  }
+  expect(get.mock.calls.every(([url]) => url === '/api/identity/v1/teams/a/directory')).toBe(true);
+});

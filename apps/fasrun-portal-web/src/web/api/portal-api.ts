@@ -27,7 +27,7 @@ import {
 } from '@fasrun/plugin-environment-web';
 import type { CatalogSource } from '@fasrun/plugin-spec-web';
 import type { SecurityPolicyView } from '@fasrun/plugin-governance-web';
-import { adminData, adminLists, searchTraces, type Runtime } from './admin.js';
+import { loadOrganizationDirectory, adminData, adminLists, searchTraces, type Runtime } from './admin.js';
 import type {
   PersonalActivityPageProps,
   PersonalAnalyticsPageProps,
@@ -658,7 +658,9 @@ import type {
   ServiceAccountToken,
 } from '@fasrun/plugin-identity-common';
 const identityAdmin = '/api/identity/v1/';
-export const memberApi: Pick<MemberApi, 'candidates' | 'write' | 'listTokens'> = {
+export const memberApi: Pick<MemberApi, 'candidates' | 'write' | 'listTokens' | 'loadOrganization'> = {
+  loadOrganization: (signal, accounts) =>
+    loadOrganizationDirectory(<T>(url: string) => request<T>(url, signal), accounts),
   listTokens: async (id) =>
     (await request<{ items: ServiceAccountToken[] }>(identityAdmin + 'service-accounts/' + id + '/tokens')).items,
   candidates: async (provider) =>
