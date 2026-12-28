@@ -1,4 +1,4 @@
-import { entryTitle } from '@fasrun/plugin-entry-common';
+import { entryTitle, type TodoItem } from '@fasrun/plugin-entry-common';
 import { runDelivery, sandboxLabel, specTasks } from './work-context.js';
 import {
   clarificationReport,
@@ -40,6 +40,7 @@ import {
   collectDelivery,
   cleanFindings,
   parseFindings,
+  mergeBlocker,
   pullChecks,
   policyFor,
   checkScope,
@@ -111,6 +112,11 @@ type Deps = {
   risk: RiskGradedMergeService;
   steeringScope: (work: WorkRecord) => Promise<string | undefined>;
   canContinueTask: (work: WorkRecord, actorId: string) => Promise<boolean>;
+  publishGithubResolution: (
+    actor: { orgId: string; actorId: string; actorName: string; requestId: string },
+    rows: readonly TodoItem[],
+  ) => Promise<void>;
+  githubApprover: (orgId: string, externalId: string) => Promise<{ id: string; name: string } | undefined>;
   triggerAccounts: (work: WorkRecord) => Promise<string[]>;
   approvalPolicy: (
     work: WorkRecord,
@@ -473,6 +479,7 @@ export function createWorkLifecycle(deps: Deps) {
       | { infra: InfraRetryEvent },
   ) {
     const after: Array<() => void> = [];
+    let publishApproval: (() => Promise<void>) | undefined;
     let propagate: (() => Promise<void>) | undefined;
     let invalidated = false;
     let released = false;
@@ -1913,28 +1920,44 @@ export function createWorkLifecycle(deps: Deps) {
         });
         await dispatch(target, 0, undefined, next, event.override);
       }
-      const mergeGate = async (snapshot: GithubPrSnapshot, id: string, gateId: string, required: string[]) => {
+      const mergeGate = async (
+        snapshot: GithubPrSnapshot,
+        id: string,
+        gateId: string,
+        required: string[],
+        external?: { id: string; name: string; githubId: string },
+      ) => {
+        const approver = external?.id ?? actorId;
         const approval = await deps.approvalPolicy(work);
         const { soloAdmin } = approval;
-        if (!approvalAssignees(work.triggerMemberId, approval, taskTriggerMemberId).includes(actorId))
+        if (!approvalAssignees(work.triggerMemberId, approval, taskTriggerMemberId).includes(approver))
           throw new FasrunError(ErrorCodes.FORBIDDEN, '工作触发人不能自批，仅允许独立审批人或单人自举组织管理员确认');
-        const pending = await entry.listTodos({ orgId, workId, status: 'pending' });
-        if (work.status !== 'waiting_human_gate' || !pending.some((t) => t.gateId === gateId))
+        const pending = await entry.listTodos({ orgId, workId, gateId });
+        if (work.status !== 'waiting_human_gate' || !pending.some((t) => t.status === 'pending'))
           return conflict('审批门禁已变化');
-        const { checks, changes, independentReviewers } = pullChecks(snapshot, required, await triggerAccounts());
-        if (
-          (!snapshot.merged && snapshot.state !== 'open') ||
-          changes ||
-          !checks.length ||
-          checks.some((c) => c.status !== 'passed') ||
-          (!soloAdmin && !independentReviewers.length)
-        )
-          return conflict('需等待所有 CI 通过、解决修改请求及独立人工评审批准');
+        const blocker = mergeBlocker(snapshot, pullChecks(snapshot, required, await triggerAccounts()), !!soloAdmin);
+        if (blocker) return conflict(blocker);
+        if (external) {
+          // Claim the pending gate in the same lifecycle transaction. A failed GitHub write rolls this back.
+          const resolved = await entry.resolveGateTodosAtomically({
+            orgId,
+            gateId,
+            resolvedBy: external.id,
+            resolvedByName: external.name,
+            resolvedChannel: 'github',
+            resolutionPayload: { decision: 'approve', selectedOptionId: 'approve' },
+            now: new Date(),
+          });
+          if (!resolved.won) return conflict('审批门禁已变化');
+          publishApproval = () =>
+            deps.publishGithubResolution({ ...actor, actorId: external.id, actorName: external.name }, resolved.todos);
+        }
         const merged = snapshot.merged
           ? snapshot
           : await deps
-              .github<GithubPrSnapshot>(orgId, actorId, {
+              .github<GithubPrSnapshot>(orgId, approver, {
                 action: 'mergePr',
+                ...(external ? { externalApproval: { githubId: external.githubId, requiredChecks: required } } : {}),
                 repo,
                 id,
                 prNumber: snapshot.prNumber,
@@ -1953,14 +1976,18 @@ export function createWorkLifecycle(deps: Deps) {
           merged.headBranch !== snapshot.headBranch
         )
           return conflict('未确认目标提交已合并，请重新同步 PR');
-        await deps.audit.record(actor, merged.merged ? 'orchestration.pr.merged' : 'orchestration.pr.merge_queued', {
-          workId,
-          gateId,
-          prNumber: merged.prNumber,
-          commitSha: merged.commitSha,
-          soloSelfHostingApproval: soloAdmin === actorId,
-          alreadyMerged: snapshot.merged,
-        });
+        await deps.audit.record(
+          { ...actor, actorId: approver },
+          merged.merged ? 'orchestration.pr.merged' : 'orchestration.pr.merge_queued',
+          {
+            workId,
+            gateId,
+            prNumber: merged.prNumber,
+            commitSha: merged.commitSha,
+            soloSelfHostingApproval: soloAdmin === approver,
+            alreadyMerged: snapshot.merged,
+          },
+        );
         return merged;
       };
       const specGate = byId('front_spec_review_gate');
@@ -2145,7 +2172,16 @@ export function createWorkLifecycle(deps: Deps) {
                 ? '-attempt-' + run.attemptNumber
                 : '');
         const checked = scope.metadata['scope'] as ReturnType<typeof checkScope> | undefined;
-        const persist = async (snapshot: GithubPrSnapshot, assessment = review, refreshRisk = false) => {
+        const setting = await knowledge.getRepoSetting(orgId, repo);
+        const autoMergeOnExternalApproval =
+          setting?.autoMergeOnExternalApproval !== false && (!setting?.teamId || setting.teamId === work.teamId);
+        let approvalHint: string | undefined;
+        const persist = async (
+          snapshot: GithubPrSnapshot,
+          assessment = review,
+          refreshRisk = false,
+          mergedBy?: string,
+        ) => {
           if (
             !linked ||
             !assessment ||
@@ -2166,7 +2202,6 @@ export function createWorkLifecycle(deps: Deps) {
             !!(await deps.approvalPolicy(work)).soloAdmin,
           );
           const policy = policyFor(raw);
-          const setting = await knowledge.getRepoSetting(orgId, repo);
           const specLayers = await specs.listSpecLayersByWork(orgId, workId);
           const taskConfirmed = specLayers.some(
             (l) => l.layer === 'tasks' && l.status === 'approved' && l.approvedBy.length > 0,
@@ -2232,6 +2267,8 @@ export function createWorkLifecycle(deps: Deps) {
           const released = eligible && riskAssessment?.['ruleReleased'] === true;
           const pr = {
             ...view,
+            autoMergeOnExternalApproval,
+            ...(approvalHint ? { approvalHint } : {}),
             branch: headBranch,
             order: specPr ? 2 : 1,
             ...(specPr ? { dependsOnPrNumber: specPr.prNumber } : {}),
@@ -2292,7 +2329,7 @@ export function createWorkLifecycle(deps: Deps) {
           });
           await setStep(publish, 'completed', {
             pr,
-            ...('sync' in event && event.gate ? { mergedBy: actorId } : {}),
+            ...(mergedBy ? { mergedBy } : 'sync' in event && event.gate ? { mergedBy: actorId } : {}),
             prRef: body.ref,
             riskAssessment: riskAssessment
               ? { ...riskAssessment, ruleReleased: released, autoMerged: released && snapshot.merged }
@@ -2400,6 +2437,76 @@ export function createWorkLifecycle(deps: Deps) {
             await persist(merged);
             if (merged.mergeQueued && !merged.merged) await setStep(merge, 'waiting_gate', { summary: queuedSummary });
             return;
+          }
+          const gateId = merge.metadata['gateId'];
+          if (
+            !event.repair &&
+            work.status === 'waiting_human_gate' &&
+            merge.status === 'waiting_gate' &&
+            typeof gateId === 'string' &&
+            gateId.startsWith('merge_approval:' + workId + ':') &&
+            ai.status === 'completed' &&
+            scope.status === 'completed' &&
+            checked?.passed &&
+            review &&
+            !review.aiBlockingIssuesCount &&
+            snapshot.state === 'open' &&
+            !snapshot.merged &&
+            snapshot.headBranch === headBranch &&
+            snapshot.baseBranch === baseBranch &&
+            snapshot.commitSha === delivery.commitSha &&
+            (await entry.listTodos({ orgId, workId, gateId, status: 'pending' })).some(
+              (t) => t.kind === 'merge_approval',
+            )
+          ) {
+            const policy = await deps.approvalPolicy(work);
+            const eligible = approvalAssignees(work.triggerMemberId, policy, taskTriggerMemberId);
+            const checks = pullChecks(snapshot, required, await triggerAccounts());
+            const blocker = mergeBlocker(snapshot, checks, !!policy.soloAdmin);
+            let summary = blocker ?? 'CI 已通过，等待站内批准合并';
+            if (autoMergeOnExternalApproval && !blocker) {
+              for (const r of snapshot.reviewers) {
+                if (r.state !== 'APPROVED') continue;
+                const githubId = r.externalId;
+                const member = githubId && (await deps.githubApprover(orgId, githubId));
+                if (!member || !githubId) {
+                  summary = approvalHint = 'GitHub 评审账号未绑定本组织有效成员，无法自动合入';
+                  continue;
+                }
+                if (
+                  member.id === work.triggerMemberId ||
+                  member.id === taskTriggerMemberId ||
+                  !checks.independentReviewers.includes(r.login) ||
+                  !eligible.includes(member.id)
+                ) {
+                  summary = approvalHint = 'GitHub 评审人是触发人或无本团队独立审批权限，无法自动合入';
+                  continue;
+                }
+                if (!(await deps.githubEnabled(orgId, repo, integrationId, 'write'))) {
+                  summary = approvalHint = '仓库连接器无写入权限，无法自动合入';
+                  break;
+                }
+                approvalHint = undefined;
+                const merged = await mergeGate(snapshot, integrationId, gateId, required, { ...member, githubId });
+                const pr = await persist(merged, review, false, member.id);
+                await deps.audit.record(
+                  { ...actor, actorId: member.id },
+                  'orchestration.pr.merged_by_github_approval',
+                  {
+                    workId,
+                    gateId,
+                    approverMemberId: member.id,
+                    approverGithubId: githubId,
+                    prNumber: pr.prNumber,
+                    commitSha: pr.commitSha,
+                  },
+                );
+                if (pr.merged) return finishDelivery(pr, member.id, 'approve');
+                await setStep(merge, 'waiting_gate', { summary: queuedSummary });
+                return;
+              }
+            }
+            if (summary !== merge.metadata['summary']) await setStep(merge, 'waiting_gate', { summary });
           }
           const pr = await persist(snapshot);
           if (
@@ -2555,7 +2662,16 @@ export function createWorkLifecycle(deps: Deps) {
           if (pr.ruleReleased && snapshot.merged) return finishDelivery(pr, 'platform', 'rule');
         } else await setStep(publish, 'skipped', { prSkippedReason: skipped, summary: skipped });
         const kind = snapshot ? 'merge_approval' : 'acceptance';
-        const reason = snapshot ? '代码 PR #' + snapshot.prNumber + ' · 等待 CI 和独立评审通过后确认合并' : skipped;
+        const reason = snapshot
+          ? '代码 PR #' +
+            snapshot.prNumber +
+            ' · ' +
+            (mergeBlocker(
+              snapshot,
+              pullChecks(snapshot, required, await triggerAccounts()),
+              !!(await deps.approvalPolicy(work)).soloAdmin,
+            ) ?? '等待站内批准合并')
+          : skipped;
         await setStep(merge, 'waiting_gate', {
           gateId: kind + ':' + workId + ':' + run.id,
           gateKind: kind,
@@ -3227,6 +3343,10 @@ export function createWorkLifecycle(deps: Deps) {
       throw error;
     });
     for (const send of after) send();
+    if (publishApproval)
+      await publishApproval().catch(() =>
+        deps.audit.record({ orgId, actorId, requestId }, 'entry.digest_failed', { workId }),
+      );
     if (propagate)
       await propagate().catch(() =>
         deps.audit.record({ orgId, actorId, requestId }, 'orchestration.task.sync_failed', { workId }),

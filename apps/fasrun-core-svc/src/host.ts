@@ -131,6 +131,7 @@ import {
   createM5McpTools,
   createMcpToolRegistry,
   createTodoNotificationService,
+  publishTodoResolution,
   createUnifiedSearchService,
   mountStatelessMcpRoutes,
   registerEntryAssistantRoutes,
@@ -953,7 +954,7 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
       inboxRepository: inboxRepo,
       async onPullRequest({ orgId, integrationId, workItem }) {
         if (!workItem) return;
-        const key = /^fasrun\/(WRK-\d+)(?:-spec|-attempt-\d+)?$/.exec(workItem.headBranch ?? '')?.[1];
+        const key = /^fasrun\/(WRK-\d+)(?:-spec|-attempt-\d+|-t\d+)?$/.exec(workItem.headBranch ?? '')?.[1];
         const work = key ? await orchestrationRepository.findWorkByKey(orgId, key) : undefined;
         if (!work || work.repo !== workItem.repo) return;
         const row = (await orchestrationRepository.listStepRunsByWork(orgId, work.id)).find(
@@ -4515,7 +4516,14 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
               orgId,
               actorId,
               requestId,
-              payload: { repo, teamId, defaultEnvTemplateId, defaultProcessTemplateId, autonomyLevel },
+              payload: {
+                repo,
+                teamId,
+                defaultEnvTemplateId,
+                defaultProcessTemplateId,
+                autonomyLevel,
+                autoMergeOnExternalApproval: input.autoMergeOnExternalApproval,
+              },
             })
           : previous;
         const { branch, sha, fasfile, specFiles } = snapshot;
@@ -7514,6 +7522,26 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
       const roles =
         actorId === work.triggerMemberId ? [] : await rbacRepo.listActiveRoleAssignments(work.orgId, actorId);
       return mayContinueTask(work, actorId, roles);
+    },
+    async publishGithubResolution(actor, rows) {
+      const primary = rows[0]!;
+      await publishTodoResolution(
+        {
+          audit,
+          eventHub: entryEventStreamHub,
+          ...(options.entryChannelSync ? { channelSync: options.entryChannelSync } : {}),
+        },
+        { ...actor, channel: 'github' },
+        rows,
+        primary.resolutionPayload ?? {},
+      );
+    },
+    async githubApprover(orgId, externalId) {
+      if (!/^[1-9]\d*$/.test(externalId)) return;
+      const link = await identityDirectoryRepo.findExternalAccountLink(orgId, 'github', externalId);
+      if (!link?.memberId || link.status !== 'linked') return;
+      const member = await identityDirectoryRepo.getMemberById(orgId, link.memberId);
+      if (member && member.deactivatedAt === null) return { id: member.id, name: member.name };
     },
     async triggerAccounts(work) {
       const links = await identityDirectoryRepo.listExternalAccountLinksForMember(work.orgId, work.triggerMemberId);

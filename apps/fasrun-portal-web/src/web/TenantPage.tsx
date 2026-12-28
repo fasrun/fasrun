@@ -1101,6 +1101,7 @@ export function TenantPage(props: Props) {
           defaultProcessTemplateKey: data.processes.find((p) => p.id === r.defaultProcessTemplateId)?.templateKey ?? '',
           defaultEnvTemplateName: data.envs.find((e) => e.id === r.defaultEnvTemplateId)?.name ?? '—',
           autonomyLevel: r.autonomyLevel,
+          autoMergeOnExternalApproval: r.autoMergeOnExternalApproval ?? true,
           updatedAt: r.updatedAt,
           activeWorksCount: data.repositoryActivity[r.repo]?.count ?? sample.length,
         };

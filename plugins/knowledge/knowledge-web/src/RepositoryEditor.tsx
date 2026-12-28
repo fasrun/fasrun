@@ -80,6 +80,7 @@ export function RepositoryEditor({
   const [draft, setDraft] = useState<{ team?: string; process?: string; env?: string }>({});
   const [name, setName] = useState(item?.repo ?? '');
   const limit = state.orgMaxAutonomyLevel;
+  const [autoMerge, setAutoMerge] = useState(item?.autoMergeOnExternalApproval ?? true);
   const [level, setLevel] = useState(item?.autonomyLevel ?? (limit === 'L1' ? 'L1' : 'L2'));
   const [protocol, setProtocol] = useState('');
   const [credential, setCredential] = useState('');
@@ -129,6 +130,7 @@ export function RepositoryEditor({
       setDirty(false);
       setDraft({});
       setLevel(item.autonomyLevel);
+      setAutoMerge(item.autoMergeOnExternalApproval ?? true);
       setError('');
       setDiscard(null);
     } else if (destination === 'connectors') credentials?.();
@@ -198,6 +200,10 @@ export function RepositoryEditor({
       const value = fields.get(key);
       return typeof value === 'string' ? value : '';
     };
+    const approvalSetting =
+      provider === 'github' && autoMerge !== (item?.autoMergeOnExternalApproval ?? true)
+        ? { autoMergeOnExternalApproval: autoMerge }
+        : {};
     const teamId = field('teamId');
     const process = field('defaultProcessTemplateId');
     const env = field('defaultEnvTemplateId');
@@ -212,6 +218,7 @@ export function RepositoryEditor({
           ...(!item ? { provider } : {}),
           teamId,
           autonomyLevel: level,
+          ...approvalSetting,
           defaultProcessTemplateId: process || null,
           ...(env ? { defaultEnvTemplateId: env } : {}),
           ...(id && !item ? { integrationId: id } : {}),
@@ -225,6 +232,7 @@ export function RepositoryEditor({
         defaultProcessTemplateKey: state.processTemplates.find((p) => p.id === process)?.templateKey ?? '',
         defaultEnvTemplateName: env,
         autonomyLevel: level,
+        ...approvalSetting,
       });
       close();
     }
@@ -647,6 +655,20 @@ export function RepositoryEditor({
                       </label>
                     ))}
                   </div>
+                  {provider === 'github' && (
+                    <label className="repo-choice">
+                      <input
+                        type="checkbox"
+                        name="autoMergeOnExternalApproval"
+                        checked={autoMerge}
+                        onChange={(e) => setAutoMerge(e.target.checked)}
+                      />
+                      <span>
+                        <strong>{msg('GitHub 独立评审批准后自动合入')}</strong>
+                        <small>{msg('仅限已绑定账号的独立审批人。当前提交通过全部检查后自动合并或入队。')}</small>
+                      </span>
+                    </label>
+                  )}
                   <p className="repo-limit" data-restricted={restricted}>
                     <LimitIcon size={16} aria-hidden="true" />
                     <span>

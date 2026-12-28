@@ -323,7 +323,71 @@ function useWaitLabel(createdAt?: string) {
   );
 }
 
-function QuickAnswer({ decision: d, heading, waited }: { decision: WorkDecision; heading: string; waited: string }) {
+type GatePr = DetailedWorkModel['reviewPrs'][number];
+function gateState(pr: GatePr) {
+  const failed = pr.externalChecks.some((c) => c.status === 'failed');
+  const passed = pr.externalChecks.length > 0 && pr.externalChecks.every((c) => c.status === 'passed');
+  const changes =
+    pr.status === 'changes_requested' ||
+    pr.reviewDecision === 'CHANGES_REQUESTED' ||
+    pr.reviewers?.some((r) => r.state === 'CHANGES_REQUESTED');
+  const required = pr.reviewDecision === 'REVIEW_REQUIRED' && !pr.independentReviewers.length;
+  return {
+    failed,
+    passed,
+    changes,
+    required,
+    blocked: !!pr.gateBlocker || !passed || changes || pr.status === 'closed' || (required && !pr.soloSelfHosting),
+  };
+}
+function MergeChecklist({ pr }: { pr: GatePr }) {
+  const { failed, passed, changes, required } = gateState(pr);
+  const approved = pr.reviewDecision === 'APPROVED' || pr.independentReviewers.length > 0;
+  return (
+    <div className="wi-gate-checks">
+      <div className="wi-line">
+        <span data-state={failed ? 'failed' : passed ? 'passed' : 'pending'}>
+          CI 检查 · {failed ? '失败' : passed ? '已通过' : pr.externalChecks.length ? '进行中' : '暂无结果'}
+        </span>
+        <span data-state={changes ? 'failed' : 'passed'}>修改请求 · {changes ? '待解决' : '无'}</span>
+        <span data-state={changes ? 'failed' : required ? 'pending' : approved ? 'passed' : 'neutral'}>
+          GitHub 评审状态 · {changes ? '要求修改' : required ? '待独立评审' : approved ? '已批准' : '仓库未强制'}
+        </span>
+      </div>
+      {pr.gateBlocker && !pr.gateBlocker.startsWith('该仓库开启了') && <span>{pr.gateBlocker}</span>}
+      {pr.approvalHint && <span>{pr.approvalHint}</span>}
+      {required && (
+        <div className="wi-line">
+          <span>
+            需 GitHub 独立评审批准
+            {pr.autoMergeOnExternalApproval === false
+              ? '（批准后请返回工作台确认合并）'
+              : '（在 GitHub 批准后将自动合入，无需返回再点）'}
+          </span>
+          {/^https:\/\/github\.com\/[\w.-]+\/[\w.-]+\/pull\/\d+$/.test(pr.prUrl) && (
+            <a className="wd-button" href={pr.prUrl + '/files'} target="_blank" rel="noreferrer">
+              查看 PR 文件变更 ↗
+            </a>
+          )}
+        </div>
+      )}
+      {required && pr.autoMergeOnExternalApproval !== false && (
+        <small>仅限已绑定 GitHub 账号的本团队独立审批人，且须通过全部检查。</small>
+      )}
+    </div>
+  );
+}
+function QuickAnswer({
+  decision: d,
+  heading,
+  waited,
+  pr,
+}: {
+  decision: WorkDecision;
+  heading: string;
+  waited: string;
+  pr?: GatePr | undefined;
+}) {
   const { answer, setAnswer, selected, input, editor, open, submit, confirmation } = useWorkAnswer(d);
   const waiting = d.kind !== 'needs_human';
   return (
@@ -333,10 +397,16 @@ function QuickAnswer({ decision: d, heading, waited }: { decision: WorkDecision;
         <strong>{heading}</strong>
         {waiting && waited && <span>{waited}</span>}
       </div>
-      <p>{d.prompt}</p>
+      {pr ? <MergeChecklist pr={pr} /> : <p>{d.prompt}</p>}
       <div className="wi-line">
         {d.options.map((o) => (
-          <button key={o.id} disabled={d.busy} onClick={() => (o.requireNote ? open(o.id) : submit(o))}>
+          <button
+            key={o.id}
+            disabled={
+              d.busy || (!!pr && (o.id === 'approve' || o.id === 'adopt_recommendation') && gateState(pr).blocked)
+            }
+            onClick={() => (o.requireNote ? open(o.id) : submit(o))}
+          >
             {o.label}
           </button>
         ))}
@@ -979,9 +1049,14 @@ export function WorkInspector({
         : '';
   const reviewDecision = decision && ['merge_approval', 'code_review', 'acceptance'].includes(decision.kind);
   const intervention = decision?.kind === 'waiting_input' || decision?.kind === 'needs_human';
+  const gatePr =
+    !queued && !archived && (decision?.kind === 'merge_approval' || (!decision && gate?.gateKind === 'merge_approval'))
+      ? reviewPrs.find((p) => p.status !== 'merged' && p.status !== 'merge_queued')
+      : undefined;
   const action = archived ? null : decision ? (
     <QuickAnswer
       key={decision.id}
+      pr={gatePr}
       decision={decision}
       heading={
         {
@@ -995,6 +1070,11 @@ export function WorkInspector({
       }
       waited={waited}
     />
+  ) : gatePr ? (
+    <section className="wi-card wi-question">
+      <strong>合并确认</strong>
+      <MergeChecklist pr={gatePr} />
+    </section>
   ) : todos ? (
     <button onClick={todos}>前往待我处理</button>
   ) : null;
@@ -1102,7 +1182,7 @@ export function WorkInspector({
                   <>
                     <AlertTriangle size={14} />
                     <span>
-                      <b>待决定</b> · {!failedCi && !pendingLayer && decision?.prompt}
+                      <b>待决定</b> · {!failedCi && !pendingLayer && (gatePr ? '合并确认' : decision?.prompt)}
                       {failedCi ? 'CI 检查失败（' + failedCi + ' 项）' : ''}
                       {failedCi && pendingLayer ? ' · ' : ''}
                       {pendingLayer &&
@@ -1222,7 +1302,7 @@ export function WorkInspector({
               {(action || (!full && failure)) && (
                 <div
                   className="wi-notices"
-                  hidden={full && tab !== 'spec' && !intervention && !(tab === 'review' && reviewDecision)}
+                  hidden={full && tab !== 'spec' && !intervention && !(tab === 'review' && (reviewDecision || gatePr))}
                 >
                   {!full && failure && decision?.kind !== 'needs_human' && (
                     <section className="wi-card wi-error">

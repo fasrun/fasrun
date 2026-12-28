@@ -103,13 +103,109 @@ const DEFAULT_REMINDER_LEAD_MS = 30 * 60 * 1000;
 const DEFAULT_L2_GRACE_MS = 60 * 60 * 1000;
 const DEFAULT_MAX_OUTBOX_ATTEMPTS = 4;
 
-export function createTodoNotificationService(options: CreateTodoNotificationServiceOptions): TodoNotificationService {
-  const clock = options.clock ?? (() => new Date());
+function eventPublisher(options: Pick<CreateTodoNotificationServiceOptions, 'eventHub' | 'afterCommit'>) {
   function publish(...args: Parameters<EntryEventStreamHub['publish']>) {
     const send = () => options.eventHub?.publish(...args);
     if (options.afterCommit) options.afterCommit(send);
     else send();
   }
+  return publish;
+}
+
+/** Publish only committed, winning resolutions. Never run the workflow hooks a second time. */
+export async function publishTodoResolution(
+  options: Pick<CreateTodoNotificationServiceOptions, 'audit' | 'channelSync' | 'eventHub' | 'afterCommit'>,
+  input: Pick<ResolveTodoInput, 'orgId' | 'requestId' | 'actorId' | 'actorName' | 'channel'>,
+  todos: readonly TodoItem[],
+  resolutionPayload: Readonly<Record<string, unknown>>,
+) {
+  const primary = todos[0]!;
+  const publish = eventPublisher(options);
+  await options.channelSync?.onGateResolved?.({
+    orgId: input.orgId,
+    gateId: primary.gateId,
+    workId: primary.workId,
+    actorId: input.actorId,
+    actorName: input.actorName,
+    channel: input.channel,
+    resolutionPayload,
+  });
+
+  const syncResults: Array<{
+    readonly channel: 'feishu' | 'github';
+    readonly synced: boolean;
+    readonly error?: string;
+  }> = [];
+  const seenRefs = new Set<string>();
+  for (const todo of todos) {
+    for (const ref of todo.externalCardRefs) {
+      const refKey = `${ref.channel}:${ref.messageId ?? ref.externalObjectId ?? String(ref.issueNumber ?? '')}`;
+      if (seenRefs.has(refKey)) continue;
+      seenRefs.add(refKey);
+      try {
+        if (ref.channel === 'feishu' && options.channelSync?.syncFeishuCardResolved) {
+          await options.channelSync.syncFeishuCardResolved({
+            orgId: input.orgId,
+            todo,
+            cardRef: ref,
+            actorName: input.actorName,
+            channel: input.channel,
+          });
+          syncResults.push({ channel: 'feishu', synced: true });
+        } else if (ref.channel === 'github' && options.channelSync?.syncGithubWorkItemResolved) {
+          await options.channelSync.syncGithubWorkItemResolved({
+            orgId: input.orgId,
+            todo,
+            cardRef: ref,
+            actorName: input.actorName,
+            channel: input.channel,
+          });
+          syncResults.push({ channel: 'github', synced: true });
+        }
+      } catch (error) {
+        syncResults.push({
+          channel: ref.channel,
+          synced: false,
+          error: error instanceof Error ? error.message : String(error),
+        });
+      }
+    }
+  }
+
+  await options.audit.record(
+    { orgId: input.orgId, actorId: input.actorId, requestId: input.requestId },
+    'entry.todo_resolved',
+    {
+      gateId: primary.gateId,
+      workId: primary.workId,
+      resolvedTodoIds: todos.map((t) => t.id),
+      actorName: input.actorName,
+      channel: input.channel,
+      syncResults,
+    },
+  );
+
+  // One gate may close multiple todos with different audiences.
+  for (const row of todos) {
+    const route = { teamId: row.teamId, assigneeMemberIds: row.assigneeMemberIds };
+    publish(input.orgId, 'todo.updated', {
+      ...route,
+      action: 'resolved',
+      gateId: row.gateId,
+      workId: row.workId,
+      resolvedBy: input.actorId,
+      resolvedByName: input.actorName,
+      resolvedChannel: input.channel,
+      todoIds: [row.id],
+    });
+    publish(input.orgId, 'todo.count_changed', { ...route, delta: -1 });
+  }
+  return syncResults;
+}
+
+export function createTodoNotificationService(options: CreateTodoNotificationServiceOptions): TodoNotificationService {
+  const clock = options.clock ?? (() => new Date());
+  const publish = eventPublisher(options);
   const coalesceWindowMs = options.coalesceWindowMs ?? DEFAULT_NOTIFICATION_COALESCE_WINDOW_MS;
   const maxOutboxAttempts = options.maxOutboxAttempts ?? DEFAULT_MAX_OUTBOX_ATTEMPTS;
   const defaultReminderLeadMs = options.defaultReminderLeadMs ?? DEFAULT_REMINDER_LEAD_MS;
@@ -413,85 +509,7 @@ export function createTodoNotificationService(options: CreateTodoNotificationSer
       const primary = outcome.todos[0]!;
       // Only the winning transaction may drive a work gate.
       await options.onTodoResolved?.({ ...input, todo: primary });
-      await options.channelSync?.onGateResolved?.({
-        orgId: input.orgId,
-        gateId: primary.gateId,
-        workId: primary.workId,
-        actorId: input.actorId,
-        actorName: input.actorName,
-        channel: input.channel,
-        resolutionPayload,
-      });
-
-      const syncResults: Array<{
-        readonly channel: 'feishu' | 'github';
-        readonly synced: boolean;
-        readonly error?: string;
-      }> = [];
-      const seenRefs = new Set<string>();
-      for (const todo of outcome.todos) {
-        for (const ref of todo.externalCardRefs) {
-          const refKey = `${ref.channel}:${ref.messageId ?? ref.externalObjectId ?? String(ref.issueNumber ?? '')}`;
-          if (seenRefs.has(refKey)) continue;
-          seenRefs.add(refKey);
-          try {
-            if (ref.channel === 'feishu' && options.channelSync?.syncFeishuCardResolved) {
-              await options.channelSync.syncFeishuCardResolved({
-                orgId: input.orgId,
-                todo,
-                cardRef: ref,
-                actorName: input.actorName,
-                channel: input.channel,
-              });
-              syncResults.push({ channel: 'feishu', synced: true });
-            } else if (ref.channel === 'github' && options.channelSync?.syncGithubWorkItemResolved) {
-              await options.channelSync.syncGithubWorkItemResolved({
-                orgId: input.orgId,
-                todo,
-                cardRef: ref,
-                actorName: input.actorName,
-                channel: input.channel,
-              });
-              syncResults.push({ channel: 'github', synced: true });
-            }
-          } catch (error) {
-            syncResults.push({
-              channel: ref.channel,
-              synced: false,
-              error: error instanceof Error ? error.message : String(error),
-            });
-          }
-        }
-      }
-
-      await options.audit.record(
-        { orgId: input.orgId, actorId: input.actorId, requestId: input.requestId },
-        'entry.todo_resolved',
-        {
-          gateId: primary.gateId,
-          workId: primary.workId,
-          resolvedTodoIds: outcome.todos.map((t) => t.id),
-          actorName: input.actorName,
-          channel: input.channel,
-          syncResults,
-        },
-      );
-
-      // One gate may close multiple todos with different audiences.
-      for (const row of outcome.todos) {
-        const route = { teamId: row.teamId, assigneeMemberIds: row.assigneeMemberIds };
-        publish(input.orgId, 'todo.updated', {
-          ...route,
-          action: 'resolved',
-          gateId: row.gateId,
-          workId: row.workId,
-          resolvedBy: input.actorId,
-          resolvedByName: input.actorName,
-          resolvedChannel: input.channel,
-          todoIds: [row.id],
-        });
-        publish(input.orgId, 'todo.count_changed', { ...route, delta: -1 });
-      }
+      const syncResults = await publishTodoResolution(options, input, outcome.todos, resolutionPayload);
       return { resolvedTodos: outcome.todos, syncResults };
     },
 

@@ -458,13 +458,35 @@ export function pullChecks(pr: GithubPrSnapshot, requiredChecks: string[], trigg
         !triggerAccounts.includes(r.externalId ?? ''),
     )
     .map((r) => r.login);
-  const changes = pr.reviewers.some((r) => r.state === 'CHANGES_REQUESTED');
+  const changes =
+    pr.reviewDecision === 'CHANGES_REQUESTED' || pr.reviewers.some((r) => r.state === 'CHANGES_REQUESTED');
   const checks = [
     ...pr.checks,
     ...requiredChecks.filter((n) => !pr.checks.some((c) => c.name === n)).map((name) => ({ name, status: 'running' })),
   ];
   return { independentReviewers, changes, checks };
 }
+export function mergeBlocker(
+  pr: Pick<GithubPrSnapshot, 'state' | 'merged' | 'reviewDecision'>,
+  { checks, changes, independentReviewers }: ReturnType<typeof pullChecks>,
+  soloAdmin: boolean,
+) {
+  if (!pr.merged && pr.state !== 'open') return 'PR 已关闭或状态异常，请同步 PR 后确认';
+  const names = (status: string) =>
+    checks
+      .filter((c) => c.status === status)
+      .map((c) => c.name || '未命名检查')
+      .join('、');
+  const failed = names('failed');
+  if (failed) return '存在失败的 CI 检查：' + failed;
+  if (!checks.length || checks.some((c) => c.status !== 'passed'))
+    return '需等待所有 CI 检查通过（进行中：' + (names('running') || '暂无检查结果') + '）';
+  if (changes) return 'PR 存在未解决的修改请求（CHANGES_REQUESTED），请修复并重新确认';
+  if (pr.reviewDecision === 'REVIEW_REQUIRED' && !soloAdmin && !independentReviewers.length)
+    return '该仓库开启了 GitHub 分支保护，需先由独立评审人在 GitHub 批准（或在工作台完成 GitHub 授权后一键批准）';
+  return null;
+}
+
 export function prView(
   pr: GithubPrSnapshot,
   repo: string,
@@ -476,6 +498,7 @@ export function prView(
   soloSelfHosting = false,
 ) {
   const { independentReviewers, changes, checks } = pullChecks(pr, requiredChecks, triggerAccounts);
+  const gateBlocker = mergeBlocker(pr, { checks, changes, independentReviewers }, soloSelfHosting);
   const { comment, ...assessment } = review;
   void comment;
   return {
@@ -495,6 +518,7 @@ export function prView(
     changedFiles: delivery.changedFiles,
     independentReviewers,
     soloSelfHosting,
+    gateBlocker,
     externalChecks: checks,
     executionScopeCheck: scope,
     status: pr.merged
@@ -508,14 +532,7 @@ export function prView(
             : independentReviewers.length
               ? 'approved'
               : 'pending_review',
-    ready:
-      (pr.merged || pr.state === 'open') &&
-      !changes &&
-      (soloSelfHosting || independentReviewers.length > 0) &&
-      checks.length > 0 &&
-      checks.every((c) => c.status === 'passed') &&
-      scope.passed &&
-      review.aiBlockingIssuesCount === 0,
+    ready: !gateBlocker && scope.passed && review.aiBlockingIssuesCount === 0,
   };
 }
 export type ReviewPr = ReturnType<typeof prView>;
@@ -603,6 +620,9 @@ export function codePrTitle(workKey: string, title: string, draft?: Record<strin
   const task = draft?.['specTaskId'];
   const text = redactNodeText(title, 230);
   if (typeof change !== 'string' || !/^SF-\d+$/.test(change)) return workKey + ' ' + text;
-  const prefix = typeof task === 'string' && /^T\d{3}$/.test(task) ? change + ' ' + task : change;
-  return [prefix, text.replace(/^SF-\d+(?: T\d{3})?(?:\s+|$)/, '')].filter(Boolean).join(' ') + '（' + workKey + '）';
+  const validTask = typeof task === 'string' && /^T\d{3}$/.test(task) ? task : undefined;
+  const prefix = validTask ? change + ' ' + validTask : change;
+  let body = text.replace(/^SF-\d+(?:\s+T\d{3})?(?:\s+|$)/, '');
+  if (validTask) body = body.replace(new RegExp('^' + validTask + '(?:\\s+|$)'), '');
+  return [prefix, body].filter(Boolean).join(' ') + '（' + workKey + '）';
 }

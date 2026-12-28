@@ -159,6 +159,12 @@ ${terminalStyles}
 .wi .wi-error{background:light-dark(#fef2f2,#36191d);border-color:light-dark(#fecaca,#842b35)}
 .wi .wi-error>b{color:light-dark(#b91c1c,#fca5a5)}
 .wi .wi-notices:not([hidden]){display:grid;gap:14px}
+.wi .wi-gate-checks{display:grid;gap:8px}
+.wi .wi-gate-checks>.wi-line{flex-wrap:wrap;gap:6px}
+.wi .wi-gate-checks [data-state]{padding:3px 8px;border-radius:6px;font-size:12px;font-weight:500;background:var(--paper);color:var(--muted)}
+.wi .wi-gate-checks [data-state=passed]{color:light-dark(#067647,#6ee7b7);background:light-dark(#ecfdf3,#022c22)}
+.wi .wi-gate-checks [data-state=pending]{color:light-dark(#92400e,#fcd34d);background:light-dark(#fef3c7,#422006)}
+.wi .wi-gate-checks [data-state=failed]{color:light-dark(#b42318,#fca5a5);background:light-dark(#fee2e2,#450a0a)}
 .wi .wi-question{display:grid;gap:10px;padding:14px 16px;box-shadow:none;font-family:-apple-system,BlinkMacSystemFont,"PingFang SC","Hiragino Sans GB","Microsoft YaHei",Inter,system-ui,sans-serif;line-height:1.5;-webkit-font-smoothing:antialiased}
 .wi .wi-question:not(.wi-error){background:light-dark(#fff8f1,#321f14);border-color:light-dark(#fdba74,#9a4e1c)}
 .wi .wi-question>.wi-line:first-child{color:light-dark(#c2410c,#fdba74);font-size:13px;gap:7px}

@@ -30,6 +30,9 @@ export const prCommands = (repo: z.ZodType<string>) =>
       repo,
       prNumber: z.number().int().positive(),
       expectedHeadSha: sha,
+      externalApproval: z
+        .object({ githubId: z.string().regex(/^[1-9]\d*$/), requiredChecks: z.array(z.string()) })
+        .optional(),
       mergeMethod: z.enum(['squash', 'merge', 'rebase']).default('squash'),
       commitTitle: z.string().max(256).optional(),
       idempotencyKey: z.string().regex(/^[\w.:-]{1,160}$/),
@@ -90,7 +93,26 @@ export type GithubPrSnapshot = Awaited<ReturnType<typeof snapshot>> & {
   mergeQueued?: boolean;
   mergeQueuePosition?: number | null;
 };
-async function snapshot(api: Api, token: string, repo: string, num: number) {
+type Protection = {
+  headRefOid?: string;
+  reviewDecision?: 'APPROVED' | 'CHANGES_REQUESTED' | 'REVIEW_REQUIRED' | null;
+  mergeStateStatus?: string | null;
+  mergeQueueEntry?: { position: number | null } | null;
+};
+async function protection(api: Api, token: string, id: string, queue: boolean) {
+  const result = await api<{ data: { node: Protection | null } }>('/graphql', token, 'POST', {
+    key: 'protection.' + id,
+    fields: {
+      query:
+        'query Protection($id: ID!) { node(id: $id) { ... on PullRequest { headRefOid reviewDecision mergeStateStatus ' +
+        (queue ? 'mergeQueueEntry { position }' : '') +
+        ' } } }',
+      variables: { id },
+    },
+  });
+  return result.data.node;
+}
+async function snapshot(api: Api, token: string, repo: string, num: number, localRepo?: string, queue = false) {
   const base = '/repos/' + repo,
     path = base + '/pulls/' + num;
   const pr = await api<Pull>(path, token);
@@ -98,11 +120,13 @@ async function snapshot(api: Api, token: string, repo: string, num: number) {
     throw Error('Unexpected PR');
   deliveryBranch.parse(pr.head.ref);
   const commit = base + '/commits/' + sha.parse(pr.head.sha);
-  const [reviews, runs, statuses] = await Promise.all([
+  const [policy, reviews, runs, statuses] = await Promise.all([
+    !localRepo && pr.node_id ? protection(api, token, pr.node_id, queue) : null,
     api<Review[]>(path + '/reviews?per_page=100', token),
     api<{ check_runs: Check[]; total_count: number }>(commit + '/check-runs?per_page=100', token),
     api<Status[]>(commit + '/statuses?per_page=100', token),
   ]);
+  if (policy?.headRefOid && policy.headRefOid !== pr.head.sha) throw new GithubMergeError(409);
   const comments = await api<{ body?: string; commit_id?: string }[]>(path + '/comments?per_page=100', token).catch(
     () => [],
   );
@@ -110,7 +134,7 @@ async function snapshot(api: Api, token: string, repo: string, num: number) {
     .filter((c) => c.commit_id === pr.head.sha && c.body)
     .slice(-10)
     .map((c) => ({ taint: 'untrusted' as const, summary: diagnostic(c.body) }));
-  const humans = new Map<string, string>();
+  const humans = new Map<string, { login: string; state: string; externalId: string | undefined }>();
   for (const r of reviews) {
     const name = r.user?.login;
     if (
@@ -121,13 +145,14 @@ async function snapshot(api: Api, token: string, repo: string, num: number) {
       !['APPROVED', 'CHANGES_REQUESTED', 'DISMISSED'].includes(r.state)
     )
       continue;
-    humans.set(name, r.commit_id === pr.head.sha ? r.state : 'STALE');
+    const externalId = r.user.id && Number.isSafeInteger(r.user.id) ? String(r.user.id) : undefined;
+    humans.set(externalId ?? name.toLowerCase(), {
+      login: name,
+      state: r.commit_id === pr.head.sha ? r.state : 'STALE',
+      externalId,
+    });
   }
-  const reviewers = [...humans].map(([login, state]) => ({
-    login,
-    state,
-    externalId: reviews.find((r) => r.user?.login === login)?.user.id?.toString(),
-  }));
+  const reviewers = [...humans.values()];
   const link = (url?: string) =>
     url?.startsWith('https://') && !url.includes('@') ? { detailsUrl: url.split(/[?#]/)[0]!.slice(0, 1024) } : {};
   const checks = runs.check_runs.map((c) => ({
@@ -155,7 +180,20 @@ async function snapshot(api: Api, token: string, repo: string, num: number) {
     }
   if (reviews.length >= 100 || statuses.length >= 100 || runs.total_count > runs.check_runs.length)
     checks.push({ name: '检查或评审记录不完整', status: 'running' });
-  return { ...pullInfo(pr, repo), reviewers, checks, reviewComments };
+  return {
+    ...pullInfo(pr, repo),
+    reviewers,
+    checks,
+    reviewComments,
+    reviewDecision: policy?.reviewDecision ?? null,
+    mergeStateStatus: policy?.mergeStateStatus ?? null,
+    ...(queue && !pr.merged && pr.state === 'open' && policy?.mergeQueueEntry !== undefined
+      ? {
+          mergeQueued: !!policy.mergeQueueEntry,
+          mergeQueuePosition: policy.mergeQueueEntry?.position ?? null,
+        }
+      : {}),
+  };
 }
 function pullInfo(pr: Pull, repo: string) {
   return {
@@ -194,29 +232,31 @@ export class GithubMergeError extends Error {
 export async function githubPr(api: Api, token: string, op: Op, defaultBranch: string, localRepo?: string) {
   const { repo } = op;
   if (op.action === 'syncPr') {
-    const pr = await snapshot(api, token, repo, op.prNumber);
-    if (!op.checkQueue || !pr.nodeId || pr.merged || pr.state !== 'open') return pr;
-    const result = await api<{ data: { node: { mergeQueueEntry: { position: number | null } | null } } }>(
-      '/graphql',
-      token,
-      'POST',
-      {
-        key: 'queue.' + pr.nodeId,
-        fields: {
-          query: 'query Queue($id: ID!) { node(id: $id) { ... on PullRequest { mergeQueueEntry { position } } } }',
-          variables: { id: pr.nodeId },
-        },
-      },
-    );
-    const entry = result.data.node.mergeQueueEntry;
-    // The merge can complete between the REST read and the queue lookup.
-    const latest = entry === null ? await snapshot(api, token, repo, op.prNumber) : pr;
-    return { ...latest, mergeQueued: !!entry, mergeQueuePosition: entry?.position ?? null };
+    const pr = await snapshot(api, token, repo, op.prNumber, localRepo, op.checkQueue);
+    if (pr.mergeQueued !== false) return pr;
+    // A merge may complete between the REST read and the queue lookup.
+    return {
+      ...(await snapshot(api, token, repo, op.prNumber, localRepo)),
+      mergeQueued: false,
+      mergeQueuePosition: null,
+    };
   }
   if (op.action === 'mergePr') {
-    const pr = await snapshot(api, token, repo, op.prNumber);
+    const pr = await snapshot(api, token, repo, op.prNumber, localRepo);
     if (pr.commitSha !== op.expectedHeadSha) throw new GithubMergeError(409);
     if (pr.state !== 'open' || pr.merged) throw new GithubMergeError(405);
+    // Revalidate the exact approval just before writing, including a dismissal on an unchanged HEAD.
+    const approval = op.externalApproval;
+    if (
+      approval &&
+      (!pr.reviewers.some((r) => r.state === 'APPROVED' && r.externalId === approval.githubId) ||
+        pr.reviewDecision === 'CHANGES_REQUESTED' ||
+        pr.reviewers.some((r) => r.state === 'CHANGES_REQUESTED') ||
+        !pr.checks.length ||
+        pr.checks.some((c) => c.status !== 'passed') ||
+        approval.requiredChecks.some((name) => !pr.checks.some((c) => c.name === name)))
+    )
+      throw new GithubMergeError(405);
     if (localRepo) {
       await mergeLocalPull(localRepo, pr.baseBranch, pr.headBranch, op.expectedHeadSha).catch(() => {
         throw new GithubMergeError(405);
@@ -259,7 +299,7 @@ export async function githubPr(api: Api, token: string, op: Op, defaultBranch: s
       } catch (err) {
         if (!(err instanceof GithubMergeError && err.responseText.split(', ').every(alreadyInMergeQueue))) throw err;
       }
-      const fresh = await snapshot(api, token, repo, op.prNumber);
+      const fresh = await snapshot(api, token, repo, op.prNumber, localRepo);
       if (
         fresh.commitSha !== op.expectedHeadSha ||
         fresh.headBranch !== pr.headBranch ||
@@ -271,7 +311,7 @@ export async function githubPr(api: Api, token: string, op: Op, defaultBranch: s
       if (fresh.state !== 'open') throw new GithubMergeError(405);
       return { ...fresh, mergeQueued: true, mergeQueuePosition: position };
     }
-    const merged = await snapshot(api, token, repo, op.prNumber);
+    const merged = await snapshot(api, token, repo, op.prNumber, localRepo);
     if (
       !merged.merged ||
       merged.commitSha !== pr.commitSha ||
@@ -301,7 +341,7 @@ export async function githubPr(api: Api, token: string, op: Op, defaultBranch: s
   if (op.repairPrNumber) {
     if (!existing || existing.number !== op.repairPrNumber || existing.state !== 'open' || existing.merged)
       throw Error('Repair requires the original open PR');
-    if (existing.head.sha === op.commitSha) return snapshot(api, token, repo, existing.number);
+    if (existing.head.sha === op.commitSha) return snapshot(api, token, repo, existing.number, localRepo);
     if (existing.head.sha !== op.baseCommitSha) throw Error('Repair head changed');
   }
   await pushDelivery(localRepo ?? 'https://github.com/' + repo + '.git', localRepo ? '' : token, op);
@@ -339,9 +379,15 @@ export async function githubPr(api: Api, token: string, op: Op, defaultBranch: s
         }
       }
     }
-    return await snapshot(api, token, repo, number);
+    return await snapshot(api, token, repo, number, localRepo);
   } catch {
     // A PR already exists. A failed status read must not downgrade it to local acceptance.
-    return { ...pullInfo(pr, repo), reviewers: [], checks: [{ name: '等待同步评审与检查', status: 'running' }] };
+    return {
+      ...pullInfo(pr, repo),
+      reviewDecision: null,
+      mergeStateStatus: null,
+      reviewers: [],
+      checks: [{ name: '等待同步评审与检查', status: 'running' }],
+    };
   }
 }

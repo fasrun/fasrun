@@ -1,5 +1,13 @@
 import { createMessages } from '@fasrun/ui';
 export const repositoryMessages = createMessages({
+  'GitHub 独立评审批准后自动合入': [
+    'Merge automatically after independent GitHub approval',
+    'GitHub 獨立評審批准後自動合併',
+  ],
+  '仅限已绑定账号的独立审批人。当前提交通过全部检查后自动合并或入队。': [
+    'Only independent approvers with linked accounts qualify. Merge or enqueue once all checks pass on the current commit.',
+    '僅限已綁定帳號的獨立審批人。目前提交通過全部檢查後自動合併或加入佇列。',
+  ],
   全部仓库: ['All repositories', '全部儲存庫'],
   仓库筛选: ['Repository filters', '儲存庫篩選'],
   当前无进行中工作: ['No active work', '目前無進行中工作'],

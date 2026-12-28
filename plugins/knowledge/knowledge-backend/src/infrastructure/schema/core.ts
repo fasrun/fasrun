@@ -150,6 +150,7 @@ export const repoSetting = knowledgeSchema.table(
     teamId: text('team_id'),
     defaultProcessTemplateId: text('default_process_template_id'),
     defaultEnvTemplateId: text('default_env_template_id'),
+    autoMergeOnExternalApproval: boolean('auto_merge_on_external_approval').notNull().default(true),
     autonomyLevel: text('autonomy_level').notNull().default('L1'),
     createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
     updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),

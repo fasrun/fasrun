@@ -101,7 +101,7 @@ it('publishes only a verified attempt, updates an open PR and never posts an app
       }
       if (path.includes('/reviews?'))
         return ['author', 'independent', 'bot', 'outdated'].map((login) => ({
-          user: { login, type: login === 'bot' ? 'Bot' : 'User' },
+          user: { login, id: login === 'independent' ? 918 : 919, type: login === 'bot' ? 'Bot' : 'User' },
           commit_id: login === 'outdated' ? baseCommitSha : commitSha,
           state: 'APPROVED',
         })) as T;
@@ -114,6 +114,8 @@ it('publishes only a verified attempt, updates an open PR and never posts an app
     for (let i = 0; i < 2; i++)
       expect(await githubPr(api, '', op, 'main', local)).toMatchObject({
         prNumber: 215,
+        reviewDecision: null,
+        mergeStateStatus: null,
         reviewers: [
           { login: 'independent', state: 'APPROVED' },
           { login: 'outdated', state: 'STALE' },
@@ -149,7 +151,27 @@ it('publishes only a verified attempt, updates an open PR and never posts an app
     await expect(githubPr(api, '', { ...merge, expectedHeadSha: 'b'.repeat(40) }, 'main', local)).rejects.toThrow(
       '提交已变化',
     );
-    expect(await githubPr(api, '', merge, 'main', local)).toMatchObject({ merged: true });
+    await expect(
+      githubPr(api, '', { ...merge, externalApproval: { githubId: '919', requiredChecks: ['unit'] } }, 'main', local),
+    ).rejects.toThrow('合并冲突');
+    await expect(
+      githubPr(
+        api,
+        '',
+        { ...merge, externalApproval: { githubId: '918', requiredChecks: ['missing'] } },
+        'main',
+        local,
+      ),
+    ).rejects.toThrow('合并冲突');
+    expect(
+      await githubPr(
+        api,
+        '',
+        { ...merge, externalApproval: { githubId: '918', requiredChecks: ['unit'] } },
+        'main',
+        local,
+      ),
+    ).toMatchObject({ merged: true });
     expect(git('--git-dir=local.git', 'rev-parse', 'main')).toBe(commitSha);
     git('--git-dir=local.git', 'symbolic-ref', 'HEAD', 'refs/heads/' + op.headBranch);
     await expect(pushDelivery(local, '', op)).rejects.toThrow();
@@ -177,10 +199,16 @@ it.each([200, 405, 409, 'queue', 'already', 'denied', 'stale'])(
           : Response.json({ merged }, { status });
       }
       if (path.endsWith('/graphql')) {
-        graphql++;
         expect(req.method).toBe('POST');
         const body = (await req.json()) as { query: string };
-        if (body.query.startsWith('query')) return Response.json({ data: { node: { mergeQueueEntry: null } } });
+        if (body.query.startsWith('query')) {
+          expect(body.query).toContain('reviewDecision mergeStateStatus');
+          if (body.query.includes('mergeQueueEntry')) graphql++;
+          return Response.json({
+            data: { node: { reviewDecision: 'APPROVED', mergeStateStatus: 'CLEAN', mergeQueueEntry: null } },
+          });
+        }
+        graphql++;
         expect(body).toEqual({
           query: expect.stringContaining('enqueuePullRequest(') as unknown,
           variables: { pullRequestId: 'PR_215', expectedHeadOid: sha },
@@ -236,7 +264,7 @@ it.each([200, 405, 409, 'queue', 'already', 'denied', 'stale'])(
       });
       await expect(
         githubPr(api, '', { action: 'syncPr', id: op.id, repo, prNumber: 215, checkQueue: true }, 'main'),
-      ).resolves.toMatchObject({ mergeQueued: false });
+      ).resolves.toMatchObject({ mergeQueued: false, reviewDecision: 'APPROVED', mergeStateStatus: 'CLEAN' });
     } else
       await expect(result).rejects.toThrow(
         status === 405 ? '合并冲突' : status === 'denied' ? 'Permission denied' : '提交已变化',

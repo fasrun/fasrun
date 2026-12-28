@@ -1,5 +1,11 @@
 import { expect, it } from 'vitest';
-import { mayContinueTask, parseSpecTaskChecklist, approvalAssignees, queueOutcome } from './work-delivery.js';
+import {
+  mergeBlocker,
+  mayContinueTask,
+  parseSpecTaskChecklist,
+  approvalAssignees,
+  queueOutcome,
+} from './work-delivery.js';
 it('routes approval to independent members before a solo admin', () => {
   expect(approvalAssignees('author', { approvers: ['author', 'reviewer'], soloAdmin: undefined })).toEqual([
     'reviewer',
@@ -40,4 +46,21 @@ it('restricts delegation to scoped leads and admins without sharing personal sub
   expect(
     approvalAssignees('author', { approvers: ['author', 'delegate', 'approver'], soloAdmin: undefined }, 'delegate'),
   ).toEqual(['approver']);
+});
+
+it('separates CI, changes and required GitHub review from site approval', () => {
+  const pr = { state: 'open', merged: false, reviewDecision: null };
+  const ok = { changes: false, checks: [{ name: 'lint', status: 'passed' }], independentReviewers: [] };
+  expect(mergeBlocker(pr, ok, false)).toBeNull();
+  expect(mergeBlocker({ ...pr, state: 'closed' }, ok, false)).toContain('PR 已关闭');
+  expect(mergeBlocker(pr, { ...ok, checks: [] }, false)).toContain('暂无检查结果');
+  expect(mergeBlocker(pr, { ...ok, checks: [{ name: 'test', status: 'failed' }] }, false)).toBe(
+    '存在失败的 CI 检查：test',
+  );
+  expect(mergeBlocker(pr, { ...ok, checks: [{ name: 'build', status: 'running' }] }, false)).toContain('进行中：build');
+  expect(mergeBlocker(pr, { ...ok, changes: true }, false)).toContain('CHANGES_REQUESTED');
+  const protectedPr = { ...pr, reviewDecision: 'REVIEW_REQUIRED' as const };
+  expect(mergeBlocker(protectedPr, ok, false)).toContain('GitHub 分支保护');
+  expect(mergeBlocker(protectedPr, { ...ok, independentReviewers: ['alice'] }, false)).toBeNull();
+  expect(mergeBlocker(protectedPr, ok, true)).toBeNull();
 });

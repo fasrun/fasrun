@@ -108,6 +108,7 @@ function toRepoSetting(row: typeof repoSetting.$inferSelect): RepoSettingRecord 
     teamId: row.teamId,
     defaultProcessTemplateId: row.defaultProcessTemplateId,
     defaultEnvTemplateId: row.defaultEnvTemplateId,
+    autoMergeOnExternalApproval: row.autoMergeOnExternalApproval,
     autonomyLevel: row.autonomyLevel as KnowledgeAutonomyLevel,
     createdAt: row.createdAt.toISOString(),
     updatedAt: row.updatedAt.toISOString(),
@@ -182,6 +183,7 @@ export interface KnowledgeRepository {
     readonly defaultProcessTemplateId: string | null;
     readonly defaultEnvTemplateId: string | null;
     readonly autonomyLevel: KnowledgeAutonomyLevel;
+    readonly autoMergeOnExternalApproval?: boolean;
     readonly createdBy: string;
   }): Promise<RepoSettingRecord>;
   getRepoSetting(orgId: string, repo: string): Promise<RepoSettingRecord | undefined>;
@@ -458,6 +460,7 @@ export function createKnowledgeRepository(database: OrgScopedDatabaseService): K
               defaultProcessTemplateId: input.defaultProcessTemplateId,
               defaultEnvTemplateId: input.defaultEnvTemplateId,
               autonomyLevel: input.autonomyLevel,
+              autoMergeOnExternalApproval: input.autoMergeOnExternalApproval,
               updatedAt: new Date(),
               version: sql`${repoSetting.version} + 1`,
             })
@@ -476,6 +479,7 @@ export function createKnowledgeRepository(database: OrgScopedDatabaseService): K
             defaultProcessTemplateId: input.defaultProcessTemplateId,
             defaultEnvTemplateId: input.defaultEnvTemplateId,
             autonomyLevel: input.autonomyLevel,
+            autoMergeOnExternalApproval: input.autoMergeOnExternalApproval,
             createdBy: input.createdBy,
           })
           .returning();

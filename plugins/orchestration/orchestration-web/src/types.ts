@@ -40,6 +40,13 @@ export interface ControlFlowStep {
 }
 
 export interface ReviewPrItem {
+  readonly reviewDecision?: 'APPROVED' | 'CHANGES_REQUESTED' | 'REVIEW_REQUIRED' | null;
+  readonly mergeStateStatus?: string | null;
+  readonly autoMergeOnExternalApproval?: boolean;
+  readonly soloSelfHosting?: boolean;
+  readonly gateBlocker?: string | null;
+  readonly approvalHint?: string;
+
   readonly mergedAt?: string | null;
   readonly mergeMethod?: string | null;
   readonly headBranch?: string;

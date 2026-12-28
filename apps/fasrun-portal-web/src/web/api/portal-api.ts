@@ -194,6 +194,7 @@ export interface Repository {
   defaultProcessTemplateId: string | null;
   defaultEnvTemplateId: string;
   updatedAt: string;
+  autoMergeOnExternalApproval?: boolean;
   autonomyLevel: KnowledgeWebStateSnapshot['orgMaxAutonomyLevel'];
 }
 interface Template {

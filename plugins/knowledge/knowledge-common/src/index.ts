@@ -328,6 +328,7 @@ export interface RepoSettingRecord {
   readonly defaultProcessTemplateId: string | null;
   readonly defaultEnvTemplateId: string | null;
   readonly autonomyLevel: KnowledgeAutonomyLevel;
+  readonly autoMergeOnExternalApproval?: boolean;
   readonly createdAt: string;
   readonly updatedAt: string;
   readonly createdBy: string;
@@ -341,6 +342,7 @@ export const UpsertRepoSettingInputSchema = z
     defaultProcessTemplateId: z.string().trim().min(1).nullable().optional(),
     defaultEnvTemplateId: z.string().trim().min(1).nullable().optional(),
     autonomyLevel: z.enum(KNOWLEDGE_AUTONOMY_LEVELS),
+    autoMergeOnExternalApproval: z.boolean().optional(),
   })
   .strict();
 

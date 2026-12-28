@@ -1,3 +1,4 @@
+import { createEntryTodoNotificationRepository } from '@fasrun/plugin-entry-backend';
 import { ExecutionNodeDeclarationSchema } from '@fasrun/plugin-environment-common';
 import { PLATFORM_ORG_ID } from '@fasrun/contracts-core';
 import { createCoreConnectWritebackService } from '@fasrun/plugin-connect-backend';
@@ -101,6 +102,8 @@ it('TC-ONB-001 bootstraps isolated tenants, pins GitHub specs and admits direct 
   const publishRepo = join(storage, 'publish.git');
   let pull: Record<string, unknown> | undefined;
   let solo = false;
+  let externalReview: number | undefined;
+  let requireReview = false;
   let wave4 = false,
     reviewRequested = false,
     repairChecksPassed = false,
@@ -266,6 +269,17 @@ it('TC-ONB-001 bootstraps isolated tenants, pins GitHub specs and admits direct 
       const existing = [...prs.values()].find((p) => route === '/pulls/' + p.number);
       if (existing) {
         send(snapshot(existing));
+        return;
+      }
+      if (externalReview && route.endsWith('/reviews')) {
+        const target = [...prs.values()].find((p) => route === '/pulls/' + p.number + '/reviews')!;
+        send([
+          {
+            user: { type: 'User', login: 'reviewer', id: externalReview },
+            state: 'APPROVED',
+            commit_id: shaAt(target.head.ref),
+          },
+        ]);
         return;
       }
       if (reviewRequested && route === '/pulls/217/reviews') {
@@ -720,7 +734,9 @@ it('TC-ONB-001 bootstraps isolated tenants, pins GitHub specs and admits direct 
     let queueState: 'waiting' | 'merged' | undefined;
     let queueNumber: number | undefined;
     connect.server.addHook('preSerialization', async (req, reply, payload) => {
-      if (!queueState || req.url !== '/internal/connect/v1/github' || reply.statusCode !== 200) return payload;
+      if (req.url !== '/internal/connect/v1/github' || reply.statusCode !== 200) return payload;
+      if (requireReview) return { ...(payload as object), reviewDecision: 'REVIEW_REQUIRED' };
+      if (!queueState) return payload;
       const op = req.body as { action: string; prNumber: number };
       if (op.action === 'mergePr') queueNumber = op.prNumber;
       if (queueNumber === undefined || op.prNumber !== queueNumber) return payload;
@@ -1727,7 +1743,7 @@ it('TC-ONB-001 bootstraps isolated tenants, pins GitHub specs and admits direct 
                 expect.objectContaining({ text: expect.stringContaining('职责分离') as unknown, met: true }),
               ]) as unknown,
             });
-            // A fallback lead still needs passing CI and an independent GitHub review.
+            // A fallback lead still needs passing CI.
             const mine = (actor: string) =>
               request<{ items: { id: string; assigneeMemberIds: string[] }[]; pendingCount: number }>(
                 'entry/v1/todos?mineOnly=true&status=pending&workId=' + id,
@@ -2300,7 +2316,7 @@ it('TC-ONB-001 bootstraps isolated tenants, pins GitHub specs and admits direct 
           403,
         );
         mergedSpec = true;
-        const sendPrEvent = async (event: string, body: object) => {
+        const sendPrEvent = async (event: string, body: object, delivery = event) => {
           const payload = JSON.stringify({ repository: { full_name: repo }, ...body });
           const response = await connect!.server.inject({
             url: '/webhooks/github?orgId=' + orgId + '&integrationId=' + id,
@@ -2309,7 +2325,7 @@ it('TC-ONB-001 bootstraps isolated tenants, pins GitHub specs and admits direct 
             headers: {
               'content-type': 'application/json',
               'x-hub-signature-256': 'sha256=' + createHmac('sha256', webhookSecret).update(payload).digest('hex'),
-              'x-github-delivery': 'wave4-' + event,
+              'x-github-delivery': 'wave4-' + delivery,
               'x-github-event': event,
             },
           });
@@ -2624,7 +2640,114 @@ it('TC-ONB-001 bootstraps isolated tenants, pins GitHub specs and admits direct 
               timeout: 8000,
             });
             archiveUnavailable = scenario === 'single';
-            await resolveGate(id, 'merge_approval', 'approve');
+            if (scenario === 'continue') {
+              await directory.reactivateMember(orgId, lead, memberId);
+              const gate = (await core.orchestrationRepository.listStepRunsByWork(orgId, id)).find(
+                (s) => s.stepId === 'merge_review_gate' && s.status === 'waiting_gate',
+              )!;
+              const gateId = String(gate.metadata['gateId']);
+              const todo = async () =>
+                (
+                  await createEntryTodoNotificationRepository(createDatabaseService(pool, 'entry')).listTodos({
+                    orgId,
+                    workId: id,
+                    gateId,
+                  })
+                )[0];
+              if (task === 1) {
+                requireReview = true;
+                await expect(resolveGate(id, 'merge_approval', 'approve', lead)).rejects.toThrow(
+                  '该仓库开启了 GitHub 分支保护',
+                );
+                requireReview = false;
+                expect(await request(url + '/sync-pr', {})).toMatchObject({
+                  reviewPrs: [{ reviewDecision: null, independentReviewers: [], ready: true }],
+                });
+                await resolveGate(id, 'merge_approval', 'approve', lead);
+              } else {
+                const pr = prs.get('fasrun/' + (await context(id)).workKey + '-t002')!;
+                const approveFromGitHub = async (user: number) => {
+                  externalReview = user;
+                  await sendPrEvent(
+                    'pull_request_review',
+                    {
+                      action: 'submitted',
+                      pull_request: { ...pr, id: 123000 + pr.number, state: 'open', user: { login: 'writer' } },
+                      review: {
+                        id: 900 + user,
+                        state: 'approved',
+                        user: { login: 'reviewer', id: user },
+                        body: 'LGTM',
+                      },
+                    },
+                    'approval-' + user,
+                  );
+                };
+                await approveFromGitHub(876);
+                expect(await todo()).toMatchObject({ status: 'pending' });
+                expect((await context(id)).steps).toContainEqual(
+                  expect.objectContaining({
+                    stepId: 'merge_review_gate',
+                    summary: expect.stringContaining('未绑定') as unknown,
+                  }),
+                );
+                await approveFromGitHub(42);
+                expect(await todo()).toMatchObject({ status: 'pending' });
+                await directory.upsertExternalAccountLink({
+                  orgId,
+                  memberId: lead,
+                  provider: 'github',
+                  externalUserId: '877',
+                  externalUsername: 'reviewer',
+                  createdBy: lead,
+                  status: 'linked',
+                });
+                const config = (await knowledge.getRepoSetting(orgId, repo))!;
+                const updatePolicy = (autoMergeOnExternalApproval: boolean) =>
+                  request('knowledge/v1/repo-settings', {
+                    repo,
+                    teamId,
+                    defaultEnvTemplateId: config.defaultEnvTemplateId,
+                    defaultProcessTemplateId: config.defaultProcessTemplateId,
+                    autonomyLevel: config.autonomyLevel,
+                    autoMergeOnExternalApproval,
+                  });
+                await updatePolicy(false);
+                externalReview = 877;
+                expect(await request(url + '/sync-pr', {})).toMatchObject({
+                  reviewPrs: [{ autoMergeOnExternalApproval: false }],
+                });
+                expect(await todo()).toMatchObject({ status: 'pending' });
+                await updatePolicy(true);
+                queueState = 'waiting';
+                await approveFromGitHub(877);
+                expect(await todo()).toMatchObject({
+                  status: 'completed',
+                  resolvedChannel: 'github',
+                  resolvedBy: lead,
+                });
+                expect(await context(id)).toMatchObject({ progress: { mergeQueued: true, mergeQueuePosition: 2 } });
+                const approvals = (await createPostgresAuditService(pool).list!(orgId, Number.MAX_SAFE_INTEGER)).filter(
+                  (a) => a.action === 'orchestration.pr.merged_by_github_approval',
+                );
+                expect(approvals).toHaveLength(1);
+                expect(approvals[0]).toMatchObject({
+                  actorId: lead,
+                  details: {
+                    approverMemberId: lead,
+                    approverGithubId: '877',
+                    prNumber: pr.number,
+                    commitSha: pr.head.sha,
+                  },
+                });
+                queueState = 'merged';
+                await request(url + '/sync-pr', {});
+                queueNumber = undefined;
+                queueState = undefined;
+                externalReview = undefined;
+              }
+              await directory.deactivateMember(orgId, lead);
+            } else await resolveGate(id, 'merge_approval', 'approve');
             if (archiveUnavailable) {
               expect(await request(url)).toMatchObject({ status: 'needs_human' });
               const observer = new pg.Pool({ connectionString: db.ownerUrl });

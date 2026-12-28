@@ -978,6 +978,8 @@ describe('@fasrun/plugin-knowledge-web B9 & B10', () => {
       expect(drawer.querySelector('[data-tab=overview]')?.getAttribute('aria-selected')).toBe('true');
       click('[data-tab=config]');
       click('.repo-choice input[value=L1]');
+      expect(drawer.querySelector<HTMLInputElement>('[name=autoMergeOnExternalApproval]')?.checked).toBe(true);
+      click('[name=autoMergeOnExternalApproval]');
       click('[data-tab=runs]');
       expect(drawer.querySelector('[data-tab=config] i')).not.toBeNull();
       expect(drawer.textContent).toContain('主干规格与追溯健康');
@@ -990,6 +992,7 @@ describe('@fasrun/plugin-knowledge-web B9 & B10', () => {
       expect(container.querySelectorAll('.fr-drawer')).toHaveLength(1);
       expect(drawer.querySelector<HTMLInputElement>('[value=L1]')?.checked).toBe(true);
       click('.repo-form button[type=submit]');
+      expect(save).toHaveBeenCalledWith(expect.objectContaining({ autoMergeOnExternalApproval: false }));
       expect(save).toHaveBeenCalledOnce();
       expect(container.querySelector('.fr-drawer')).toBeNull();
     } finally {

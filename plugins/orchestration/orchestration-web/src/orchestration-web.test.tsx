@@ -3499,3 +3499,62 @@ it('shows permission-scoped steering, server receipts and structured plan items'
     view.unmount();
   }
 });
+
+it.each([null, 'REVIEW_REQUIRED', 'APPROVED'] as const)(
+  'shows GitHub merge conditions before approval (%s)',
+  (reviewDecision) => {
+    const required = reviewDecision === 'REVIEW_REQUIRED';
+    const pr = {
+      reviewDecision,
+      id: 'pr',
+      order: 1,
+      repository: 'example/demo',
+      prNumber: 15,
+      title: '交付',
+      prUrl: 'https://github.com/example/demo/pull/15',
+      status: 'pending_review' as const,
+      triggerMemberName: 'A',
+      independentReviewers: reviewDecision === 'APPROVED' ? ['B'] : [],
+      mergeApprover: 'B',
+      riskScore: 1,
+      riskLevel: 'low' as const,
+      riskSignals: [],
+      ready: !required,
+      executionScopeCheck: { passed: true, changedFilesCount: 1, outOfScopeFilesCount: 0, summary: 'scope' },
+      externalChecks: [{ name: 'unit-test', status: 'passed' as const }],
+    };
+    const { container, unmount } = renderElement(
+      <WorkInspector
+        work={{ ...buildState().works[0]!, status: 'pending_merge', phase: 'execution', reviewPrs: [pr] }}
+        loadContext={() => new Promise(() => {})}
+        startFull={false}
+        close={() => {}}
+        todos={undefined}
+        decision={{
+          kind: 'merge_approval',
+          prompt: '合并确认',
+          id: 'gate',
+          recommended: 'approve',
+          options: [{ id: 'approve', label: '批准合并' }],
+          custom: false,
+          submit: vi.fn(),
+        }}
+      />,
+    );
+    try {
+      const card = container.querySelector('.wi-question')!;
+      expect(card.textContent).toContain('CI 检查 · 已通过');
+      expect(card.textContent).toContain('修改请求 · 无');
+      expect(card.textContent).toContain(
+        'GitHub 评审状态 · ' + (required ? '待独立评审' : reviewDecision ? '已批准' : '仓库未强制'),
+      );
+      expect(card.querySelector('button')?.disabled).toBe(required);
+      if (required) {
+        expect(card.textContent).toContain('在 GitHub 批准后将自动合入，无需返回再点');
+        expect(card.querySelector('a')?.getAttribute('href')).toBe(pr.prUrl + '/files');
+      }
+    } finally {
+      unmount();
+    }
+  },
+);

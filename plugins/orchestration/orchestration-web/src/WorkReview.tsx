@@ -86,7 +86,7 @@ export function mergeConditions({ work, layers, context }: Props) {
           met: prs.every((p) => p.externalChecks.length > 0 && p.externalChecks.every((c) => c.status === 'passed')),
           failed: prs.some((p) => p.externalChecks.some((c) => c.status === 'failed')),
         },
-        { text: '人工评审/合并确认', met: accepted && prs.every((p) => p.ready && p.independentReviewers.length > 0) },
+        { text: '人工评审/合并确认', met: accepted && prs.every((p) => p.ready) },
       ]
     : [
         spec,
@@ -249,7 +249,7 @@ export function ReviewList({
                 独立评审人{' '}
                 {pr.reviewers?.map((r) => r.login + ' ' + r.state).join('、') ||
                   pr.independentReviewers.join('、') ||
-                  '待评审'}
+                  (pr.reviewDecision === 'REVIEW_REQUIRED' ? '待独立评审' : '仓库未强制')}
               </p>
               <strong>CI 检查</strong>
               {pr.externalChecks.map((c, i) => (

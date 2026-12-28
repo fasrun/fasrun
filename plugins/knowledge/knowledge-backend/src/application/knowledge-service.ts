@@ -396,6 +396,9 @@ export function createKnowledgeGovernanceService(
         defaultProcessTemplateId: parsed.defaultProcessTemplateId ?? null,
         defaultEnvTemplateId: parsed.defaultEnvTemplateId ?? null,
         autonomyLevel: parsed.autonomyLevel,
+        ...(parsed.autoMergeOnExternalApproval !== undefined
+          ? { autoMergeOnExternalApproval: parsed.autoMergeOnExternalApproval }
+          : {}),
         createdBy: input.actorId,
       });
 
@@ -409,6 +412,7 @@ export function createKnowledgeGovernanceService(
           defaultProcessTemplateId: saved.defaultProcessTemplateId,
           defaultEnvTemplateId: saved.defaultEnvTemplateId,
           autonomyLevel: saved.autonomyLevel,
+          autoMergeOnExternalApproval: saved.autoMergeOnExternalApproval,
           orgMaxAutonomyLevel: orgMaxAutonomy,
         },
       );

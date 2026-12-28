@@ -104,6 +104,7 @@ export interface RepoSettingView {
   readonly teamName: string;
   readonly defaultProcessTemplateKey: string;
   readonly defaultEnvTemplateName: string;
+  readonly autoMergeOnExternalApproval?: boolean;
   readonly autonomyLevel: KnowledgeAutonomyLevel;
   readonly activeWorksCount: number;
   readonly updatedAt: string;
@@ -138,6 +139,7 @@ export interface KnowledgeWebActions {
     readonly repo: string;
     readonly defaultProcessTemplateKey: string;
     readonly defaultEnvTemplateName: string;
+    readonly autoMergeOnExternalApproval?: boolean;
     readonly autonomyLevel: KnowledgeAutonomyLevel;
   }) => void;
 }
@@ -149,6 +151,7 @@ export interface RepositoryConfiguration {
   defaultProcessTemplateId?: string | null;
   defaultEnvTemplateId?: string;
   integrationId?: string;
+  autoMergeOnExternalApproval?: boolean;
   autonomyLevel: KnowledgeAutonomyLevel;
 }
 

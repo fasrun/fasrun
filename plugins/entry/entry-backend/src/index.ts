@@ -88,6 +88,7 @@ export {
 } from './application/search-service.js';
 export {
   createTodoNotificationService,
+  publishTodoResolution,
   type CreateTodoNotificationServiceOptions,
   type ExternalChannelSyncAdapter,
   type OutboxChannelDeliveryAdapter,

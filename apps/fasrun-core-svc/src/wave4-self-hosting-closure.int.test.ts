@@ -105,6 +105,9 @@ it('keeps SF drafts within one change and derives the gate prefix from the first
   const docs = { requirements: '目标', tasks: '- [x] T001 完成\n- [ ] T005 待办\n- [ ] T006 后续' };
   const large = specDraftMetadata([file], 'WRK-1', docs);
   expect(codePrTitle('WRK-1', 'SF-10 改进', large)).toBe('SF-10 T005 改进（WRK-1）');
+  expect(codePrTitle('WRK-1', 'T005 改进', large)).toBe('SF-10 T005 改进（WRK-1）');
+  expect(codePrTitle('WRK-1', 'SF-10 T005 T005 改进', large)).toBe('SF-10 T005 改进（WRK-1）');
+  expect(codePrTitle('WRK-1', 'T006 关联改进', large)).toBe('SF-10 T005 T006 关联改进（WRK-1）');
   const small = specDraftMetadata([file.replace('tasks.md', 'requirements.md')], 'WRK-1', { requirements: '改进' });
   expect(codePrTitle('WRK-1', '改进', small)).toBe('SF-10 改进（WRK-1）');
   for (const extra of [
