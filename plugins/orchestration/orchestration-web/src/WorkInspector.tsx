@@ -19,6 +19,7 @@ import { useInterventions, type Intervention } from './RunDetails.js';
 import { RunClock, RunHeading, RunBody, displayRunBranch, runElapsed } from './RunInspector.js';
 import { useEffect, useId, useRef, useState } from 'react';
 import {
+  ExecutionSpinner,
   PenLine,
   Copy,
   AlertTriangle,
@@ -473,13 +474,33 @@ function Timeline({
                     : status === 'waiting'
                       ? [waitingLabels[row.work.status] ?? '需人工处理', waited].filter(Boolean).join(' · ')
                       : label;
+          const marker =
+            status === 'running' || status === 'preparing' ? (
+              <ExecutionSpinner className="wi-stage-spinner" size={20} />
+            ) : (
+              <i aria-hidden="true">
+                {status === 'completed' ? (
+                  <Check size={navigate ? 13 : 14} />
+                ) : navigate ? (
+                  i + 1
+                ) : status === 'failed' ? (
+                  <X size={14} />
+                ) : meta ? (
+                  <meta.Icon size={status === 'cancelled' || status === 'queued' ? 22 : 13} />
+                ) : status === 'waiting' && row.work.status === 'waiting_input' ? (
+                  <MessageSquare size={12} />
+                ) : (
+                  i + 1
+                )}
+              </i>
+            );
           if (navigate) {
             const pill =
               status === 'waiting' && row.work.status === 'waiting_input' ? '待回答' : status !== 'pending' && pills[i];
             return (
               <li key={name} data-state={status} data-queued={queued || undefined}>
                 <button type="button" onClick={() => navigate(stageTabs[i] ?? 'spec')}>
-                  <i aria-hidden="true">{status === 'completed' ? <Check size={13} /> : i + 1}</i>
+                  {marker}
                   <b>{name}</b>
                   {pill && (
                     <span className="wi-pill" title={i === 0 && auth ? auth : String(pill)}>
@@ -493,19 +514,7 @@ function Timeline({
           }
           return (
             <li key={name} data-state={status} data-queued={queued || undefined}>
-              <i aria-hidden="true">
-                {status === 'completed' ? (
-                  <Check size={14} />
-                ) : status === 'failed' ? (
-                  <X size={14} />
-                ) : meta && status !== 'running' && status !== 'preparing' ? (
-                  <meta.Icon size={status === 'cancelled' || status === 'queued' ? 22 : 13} />
-                ) : status === 'waiting' && row.work.status === 'waiting_input' ? (
-                  <MessageSquare size={12} />
-                ) : (
-                  i + 1
-                )}
-              </i>
+              {marker}
               <div>
                 <b>{name}</b>
                 <small>{text} </small>
@@ -595,6 +604,7 @@ export function WorkPlan({
                 )}
               </span>
               <span className="wi-run-status" data-state={status}>
+                {status === 'running' && <ExecutionSpinner />}
                 {stateLabels[status] ?? labels[status] ?? runStatus(status)?.label ?? status}
               </span>
             </li>

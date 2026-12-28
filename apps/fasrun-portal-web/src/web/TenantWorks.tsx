@@ -558,6 +558,7 @@ export function TenantWorks({
               repo: edit.repo,
               description: seed.goal ?? '',
               stage,
+              executing: stage === 'locked' && edit.status === 'executing',
               stateLabel:
                 stage !== 'locked'
                   ? '待确认'

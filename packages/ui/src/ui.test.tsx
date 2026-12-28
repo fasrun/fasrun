@@ -146,6 +146,10 @@ describe('TC-UI-001 @fasrun/ui design tokens, 17+6 status badges, specimen page 
         );
         expect(workBadges).toHaveLength(WORK_STATUS_CODES.length);
         expect(execBadges).toHaveLength(6);
+        for (const badge of [...workBadges, ...execBadges]) {
+          const running = ['executing', 'running'].includes(badge.getAttribute('data-fasrun-status') ?? '');
+          expect(badge.querySelectorAll('.fr-execution-spinner[aria-hidden=true]')).toHaveLength(running ? 1 : 0);
+        }
 
         // Verify custom NeedsHumanIcon SVG is rendered
         expect(container.querySelector('[data-fasrun-icon="needs-human"]')).not.toBeNull();

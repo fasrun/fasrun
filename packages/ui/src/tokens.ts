@@ -232,6 +232,7 @@ span.fr-select-list[role=listbox]{position:fixed;inset:auto;margin:0;box-sizing:
 .fr-toast[data-tone=error]>svg{color:var(--fasrun-color-danger)}
 .fr-toast[data-tone=warning]>svg{color:var(--fasrun-color-warning)}
 .fr-toast[data-tone=loading]>svg{animation:fr-spin .8s linear infinite}
+@media(prefers-reduced-motion:no-preference){.fr-execution-spinner{animation:fr-spin .85s linear infinite}}
 @keyframes fr-spin{to{transform:rotate(360deg)}}
 .fr-toast i{position:absolute;bottom:0;left:0;right:0;height:2px;background:var(--fasrun-brand-500);transform-origin:left;animation:fr-deplete linear forwards}
 @keyframes fr-deplete{to{transform:scaleX(0)}}

@@ -3,7 +3,7 @@ import { workExecutorNames } from '@fasrun/plugin-orchestration-common';
 import { ExternalLinkIcon } from './WorkListPanels.js';
 import { relativeTime } from './work-stages.js';
 import { stageLabel, runModel } from './run-model.js';
-import { ChevronDown, MessageSquare, Check, Terminal, Shield, GitPullRequest } from '@fasrun/ui';
+import { ExecutionSpinner, ChevronDown, MessageSquare, Check, Terminal, Shield, GitPullRequest } from '@fasrun/ui';
 import type { InspectorContext } from './WorkInspector.js';
 import { CopyValue } from './WorkQuickPreview.js';
 import { displayRunBranch } from './RunInspector.js';
@@ -460,6 +460,7 @@ export function ActivityRecords({
     title: string;
     at: string;
     status: string;
+    running?: boolean;
     actor?: string | undefined;
     member?: boolean;
     detail?: string | undefined;
@@ -494,6 +495,7 @@ export function ActivityRecords({
     ...context.steps.map((s) => ({
       category: s.stepKind === 'human_gate' ? '审批与门禁' : '执行与续修',
       key: 'step:' + s.stepId,
+      running: s.status === 'running',
       title: s.title ?? s.catalogKey,
       status:
         s.status === 'waiting_gate' && (s.mergeQueued ?? s.catalogKey === queuedGate)
@@ -509,6 +511,7 @@ export function ActivityRecords({
         (r.executionCode ?? '执行 #' + r.attemptNumber) +
         ' · ' +
         displayRunBranch(r.branchName, context.id, context.workKey),
+      running: r.status === 'running' && !r.finishedAt,
       status: runStatus(r.status)?.label ?? r.status,
       at: r.updatedAt,
       run: r,
@@ -594,7 +597,13 @@ export function ActivityRecords({
                 <small className="wi-kind">{role}</small>
                 <span>
                   {e.title}
-                  {e.status && ' · ' + e.status}
+                  {e.status && (
+                    <>
+                      {' '}
+                      · {e.running && <ExecutionSpinner inline />}
+                      {e.status}
+                    </>
+                  )}
                 </span>
                 {e.at && (
                   <time dateTime={e.at} className="wi-right" title={new Date(e.at).toLocaleString()}>

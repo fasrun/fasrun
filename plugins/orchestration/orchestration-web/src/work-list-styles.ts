@@ -620,8 +620,8 @@ export const workListStyles = `
 .wl-focus strong {
   color: var(--tone);
 }
-.wl-focus strong:before,
-.wl-badge:before {
+.wl-focus:not([data-tone=executing]) strong:before,
+.wl-badge:not([data-fasrun-status=executing]):before {
   content: "";
   display: inline-block;
   width: 7px;

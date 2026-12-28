@@ -1,4 +1,4 @@
-import { ListPageHeader, PageCreateAction, WorkDetailLink, WorkNavigation } from '@fasrun/ui';
+import { ExecutionSpinner, ListPageHeader, PageCreateAction, WorkDetailLink, WorkNavigation } from '@fasrun/ui';
 import { FindingCard } from './FailureCard.js';
 import { traceGaps } from './trace-gaps.js';
 import { SpecPager, useSpecPagination } from './SpecPager.js';
@@ -1026,7 +1026,7 @@ function SpecsContent({
                     <span className="meta-divider" aria-hidden="true" />
                     {ci && !lifecycle?.reports.length ? (
                       <span className={'status-inline ' + ciTone} title={ciTitle}>
-                        <span className={'st-dot ' + ciTone} />
+                        {check?.status === 'running' ? <ExecutionSpinner /> : <span className={'st-dot ' + ciTone} />}
                         主干 {ci}
                       </span>
                     ) : (
@@ -1143,7 +1143,11 @@ function SpecsContent({
                             </td>
                             <td>
                               <span className={'status-inline ' + tone} title={workflow ? ciTitle : undefined}>
-                                <span className={'st-dot ' + tone} />
+                                {workflow && !item.implementationDrift && check?.status === 'running' ? (
+                                  <ExecutionSpinner />
+                                ) : (
+                                  <span className={'st-dot ' + tone} />
+                                )}
                                 {item.implementationDrift
                                   ? '实现漂移'
                                   : workflow ||

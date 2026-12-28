@@ -18,6 +18,7 @@ import {
   type WorkLaunch,
 } from '@fasrun/plugin-orchestration-common';
 import {
+  ExecutionSpinner,
   ArrowLeft,
   Button,
   Select,
@@ -2817,7 +2818,10 @@ function NewWorkForm({
                   <div className="wc-top">
                     <strong className="wc-edit-label">编辑工作</strong>
                     <code>{edit.workKey}</code>
-                    <span className="wc-crumb">{edit.stateLabel}</span>
+                    <span className="wc-crumb">
+                      {edit.executing && <ExecutionSpinner inline />}
+                      {edit.stateLabel}
+                    </span>
                     <code>{repo}</code>
                     {close}
                   </div>

@@ -1,5 +1,6 @@
 import { useState, useEffect, useRef } from 'react';
 import {
+  ExecutionSpinner,
   Activity,
   ArrowLeft,
   Card,
@@ -197,6 +198,7 @@ function Execution({
               data-fasrun-status={effectiveStatus}
               data-fasrun-allow-retry={String(meta.allowRetry)}
             >
+              {!mode && effectiveStatus === 'running' && <ExecutionSpinner />}
               {mode === 'takeover' ? '人工接管中' : mode === 'paused' ? '已暂停' : meta.label}
               {!mode && !isTerminal && meta.primaryActionLabel && (
                 <span data-fasrun-primary-action={meta.primaryActionLabel}> · {meta.primaryActionLabel}</span>
@@ -473,7 +475,13 @@ function Execution({
           </dialog>
         </section>
       )}
-      <ExecutionPanels steps={mergedSteps} logs={mergedLogs} canViewLogs={canViewLogs} copy={copy} />
+      <ExecutionPanels
+        running={!mode && effectiveStatus === 'running'}
+        steps={mergedSteps}
+        logs={mergedLogs}
+        canViewLogs={canViewLogs}
+        copy={copy}
+      />
       <span className="copy-result" role="status">
         {feedback}
       </span>
@@ -482,12 +490,14 @@ function Execution({
 }
 
 function ExecutionPanels({
+  running,
   steps,
   logs,
   canViewLogs,
   copy,
 }: {
   steps: readonly ExecutionStepProgress[];
+  running: boolean;
   logs: readonly ExecutionStepLogItem[];
   canViewLogs: boolean;
   copy: (value: string) => Promise<void>;
@@ -568,6 +578,7 @@ function ExecutionPanels({
                   data-fasrun-status={s.status}
                   className={'status-pill st-' + s.status}
                 >
+                  {running && s.status === 'running' && <ExecutionSpinner />}
                   {EXECUTION_STATUS_META[s.status].label}
                 </span>
               </button>

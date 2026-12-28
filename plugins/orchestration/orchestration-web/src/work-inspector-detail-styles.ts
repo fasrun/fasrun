@@ -238,7 +238,7 @@ export const inspectorDetailStyles = `
  & .wi-progress li>div{display:flex;align-items:center;flex:1;gap:4px}
  & .wi-progress li>div small{font:inherit;font-size:11.5px;margin:0 0 0 auto;text-align:right}
  & .wi-progress li i{font:600 11px/1 var(--fasrun-font-mono,monospace);width:20px;height:20px;color:var(--muted);background:var(--wd-subtle)}
- & .wi-progress li:is([data-state=completed],[data-state=failed],[data-state=running],[data-state=preparing]) i{animation:none;color:white;border:0;background:var(--wd-accent)}
+ & .wi-progress li:is([data-state=completed],[data-state=failed]) i{color:white;border:0;background:var(--wd-accent)}
  & .wi-progress li[data-state=completed] i{background:light-dark(#16a34a,#047857)}
  & .wi-progress li[data-state=failed] i{background:#dc2626}
  & .wi-person strong,& .wi-person span:not(.wi-avatar){display:block}

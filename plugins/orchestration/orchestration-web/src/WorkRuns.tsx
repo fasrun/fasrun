@@ -1,6 +1,6 @@
 import { runModel, stageLabel, sourceLabel } from './run-model.js';
 import { RunStatusBadge } from './RunStatus.js';
-import { Terminal, formatDurationChinese } from '@fasrun/ui';
+import { ExecutionSpinner, Terminal, formatDurationChinese } from '@fasrun/ui';
 import { formatRunTokens, runElapsed, runSummary } from './RunInspector.js';
 import type { InspectorContext } from './WorkInspector.js';
 import type { DetailedWorkModel } from './types.js';
@@ -94,6 +94,7 @@ export function WorkRuns({
               {latestCode}
               <small>
                 <span className="wd-sr"> · </span>
+                {latest.run.status === 'running' && <ExecutionSpinner inline />}
                 {latest.status}
               </small>
             </dd>

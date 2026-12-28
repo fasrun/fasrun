@@ -4,7 +4,7 @@ import {
   StepExecutorSchema,
   type StepExecutor,
 } from '@fasrun/plugin-orchestration-common';
-import { Select } from '@fasrun/ui';
+import { ExecutionSpinner, Select } from '@fasrun/ui';
 import { runModel, stageLabel, sourceLabel } from './run-model.js';
 import { useState, useEffect } from 'react';
 import { Check, RefreshCw, Play, Clock, GitPullRequest, ShieldCheck, XCircle } from '@fasrun/ui';
@@ -262,6 +262,7 @@ export function ReviewList({
                     c.name
                   )}
                   <span className="wi-run-status" data-state={c.status === 'passed' ? 'completed' : c.status}>
+                    {c.status === 'running' && <ExecutionSpinner />}
                     {{ passed: '通过', failed: '未通过', running: '等待通过', warn: '警告' }[c.status]}
                   </span>
                 </div>

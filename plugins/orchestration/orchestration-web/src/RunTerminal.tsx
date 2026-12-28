@@ -1,3 +1,4 @@
+import { ExecutionSpinner } from '@fasrun/ui';
 import { blockedRemoval, scriptLines, scriptTitle, shellTokens } from './terminal-shell.js';
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { terminalEntries, type LogFrame, type TerminalEntry } from './terminal-stream.js';
@@ -155,7 +156,7 @@ function Entry({
           {exec ? (
             <>
               <span className="wt-symbol" aria-hidden="true">
-                {closed ? '▸' : status === 'done' ? '●' : status === 'failed' ? '✗' : '⠇'}
+                {closed ? '▸' : status === 'done' ? '●' : status === 'failed' ? '✗' : '›'}
               </span>
               <strong>exec #{exec.id}</strong> {exec.shell}
               <span className="wt-delimiter">·</span>
@@ -189,7 +190,12 @@ function Entry({
             </>
           )}
         </button>
-        {summary && !blocked && <span className="wt-time">{summary}</span>}
+        {summary && !blocked && (
+          <span className="wt-time">
+            {live && <ExecutionSpinner inline />}
+            {summary}
+          </span>
+        )}
         <span className="wt-actions">
           {recorded && !closed && (
             <span className="wt-recorded" title="最后一条带编号的命令事件状态">
@@ -464,7 +470,7 @@ export function RunTerminal({
           <Entry
             key={item.frames[0]!.seq + ':' + folded}
             item={item}
-            active={active}
+            active={!!running && !replay}
             quiet={quiet && !keyword}
             folded={folded}
             query={keyword}
@@ -480,6 +486,7 @@ export function RunTerminal({
       )}
       {length > 0 && active && (
         <div className="wt-live" role="status">
+          {!replay && <ExecutionSpinner inline />}
           {replay ? '正在重放 ' + position + ' / ' + length : running}
         </div>
       )}

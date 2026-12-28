@@ -1,4 +1,4 @@
-import { ListPageHeader, PageCreateAction, WorkNavigation } from '@fasrun/ui';
+import { ExecutionSpinner, ListPageHeader, PageCreateAction, WorkNavigation } from '@fasrun/ui';
 import { DispatchSimulator } from './DispatchSimulator.js';
 import { Capacity, Executors, Slots, cooling, useMachineTime } from './MachinePresentation.js';
 import type {
@@ -653,6 +653,7 @@ function MachinePool(props: MemberMachinesPageProps) {
                       <div className="load-cell">
                         <Slots used={n.activeRuns ?? 0} total={n.maxConcurrency ?? 0} />
                         <span className={running(n) ? 'load-active' : 'ver-sub'}>
+                          {running(n) && <ExecutionSpinner inline />}
                           {running(n)
                             ? '执行中 ' + (n.activeRuns ?? '')
                             : n.activeRuns === 0 && online(n)

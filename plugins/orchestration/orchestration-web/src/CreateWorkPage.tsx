@@ -99,6 +99,7 @@ export interface CreateWorkPageProps {
     readonly description: string;
     readonly stage?: 'locked' | 'drafted' | 'open';
     readonly stateLabel?: string;
+    readonly executing?: boolean;
     readonly save: (values: {
       title: string;
       description: string;

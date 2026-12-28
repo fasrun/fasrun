@@ -9,7 +9,6 @@ import {
   GitMerge,
   GitPullRequest,
   Inbox,
-  Loader2,
   MessageCircleQuestion,
   MinusCircle,
   NeedsHumanIcon,
@@ -290,6 +289,33 @@ const TONE_STYLE: Readonly<Record<StatusSemanticTone, { readonly fg: string; rea
   cancelled: { fg: 'var(--fasrun-color-cancelled)', bg: 'var(--fasrun-color-cancelled-bg)' },
 };
 
+export function ExecutionSpinner({
+  size = 13,
+  inline = false,
+  className = '',
+}: {
+  size?: number;
+  inline?: boolean;
+  className?: string;
+}) {
+  return (
+    <svg
+      aria-hidden="true"
+      className={('fr-execution-spinner ' + className).trim()}
+      width={size}
+      height={size}
+      style={{ flex: 'none', verticalAlign: '-0.14em', marginInlineEnd: inline ? 4 : undefined }}
+      viewBox="0 0 20 20"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="2"
+    >
+      <circle cx="10" cy="10" r="9" opacity=".2" />
+      <path d="M10 1a9 9 0 0 1 9 9" strokeLinecap="round" />
+    </svg>
+  );
+}
+
 function renderStatusIcon(iconName: string): ReactNode {
   const props = { size: 14, 'aria-hidden': true as const };
   switch (iconName) {
@@ -302,7 +328,7 @@ function renderStatusIcon(iconName: string): ReactNode {
     case 'git-pull-request':
       return <GitPullRequest {...props} />;
     case 'loader-2':
-      return <Loader2 {...props} />;
+      return <ExecutionSpinner size={14} />;
     case 'shield-check':
       return <ShieldCheck {...props} />;
     case 'eye':

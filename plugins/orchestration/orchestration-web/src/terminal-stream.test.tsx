@@ -111,10 +111,13 @@ it('streams new frames, filters, folds and replays only the local snapshot', () 
   try {
     show([start], '', true);
     expect(host.querySelector('.wt-time')?.textContent).toBe('运行中');
+    expect(host.querySelector('.wt-time .fr-execution-spinner')).toBeTruthy();
+    expect(host.querySelector('.wt-live .fr-execution-spinner')).toBeTruthy();
     expect(host.querySelector('.wt-live')?.textContent).toBe('执行中');
     show(frames);
     expect(host.querySelector('.wt-time')?.textContent).toContain('退出码 1 · 1.3s');
     expect(host.querySelector('.wt-live')).toBeNull();
+    expect(host.querySelector('.wt-time .fr-execution-spinner')).toBeNull();
     expect(host.querySelectorAll('.wt-entry')).toHaveLength(3);
     expect(host.querySelector('img')).toBeNull();
     expect(host.textContent).not.toContain('item.started');
@@ -142,6 +145,7 @@ it('streams new frames, filters, folds and replays only the local snapshot', () 
     click('[2] 原始流');
     expect(Array.from(host.querySelectorAll('.wt-raw code'), (n) => n.textContent)).toEqual(frames.map((f) => f.text));
     click('重放');
+    expect(host.querySelector('.wt-live .fr-execution-spinner')).toBeNull();
     expect(host.querySelectorAll('.wt-raw')).toHaveLength(1);
     act(() => {
       vi.advanceTimersByTime(500);

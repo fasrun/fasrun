@@ -1,4 +1,4 @@
-import { WorkDetailLink } from '@fasrun/ui';
+import { ExecutionSpinner, WorkDetailLink } from '@fasrun/ui';
 import {
   DEFAULT_CONCURRENCY_LIMITS,
   MemberLabelsSchema,
@@ -213,7 +213,13 @@ function Runs({ load, node, showAll }: { load: Options['onRuns']; node: Node; sh
               </div>
               <div className="exec-row-right">
                 <span className={'pill pill-round pill-' + tone}>
-                  {active(r) ? <Play size={11} /> : r.status === 'waiting_input' ? <MessageSquare size={11} /> : null}
+                  {r.status === 'running' || r.status === 'preparing' ? (
+                    <ExecutionSpinner size={11} />
+                  ) : active(r) ? (
+                    <Play size={11} />
+                  ) : r.status === 'waiting_input' ? (
+                    <MessageSquare size={11} />
+                  ) : null}
                   {states[r.status] ?? r.status}
                 </span>
                 <span className="exec-time">{time}</span>

@@ -1,3 +1,4 @@
+import { ExecutionSpinner } from '@fasrun/ui';
 import type { TodoItem } from '@fasrun/plugin-entry-common';
 import { useEffect, useState, type ReactNode } from 'react';
 
@@ -288,14 +289,17 @@ export function WorkActivity({ data }: { data: InboxWorkContext }) {
   const entries = [
     ...(data.steps ?? []).map((s) => ({
       time: s.updatedAt,
+      running: s.status === 'running',
       label: (s.title || s.catalogKey) + ' · ' + (states[s.status] ?? s.status),
     })),
     ...(data.runs ?? []).map((r) => ({
       time: r.updatedAt,
+      running: r.status === 'running',
       label: (r.executionCode ?? '执行 #' + r.attemptNumber) + ' · ' + (states[r.status] ?? r.status ?? '未上报'),
     })),
     ...(data.auditEvents ?? []).map((e) => ({
       time: e.createdAt,
+      running: false,
       label: [e.actorName, e.action].filter(Boolean).join(' · '),
     })),
   ].sort((a, b) => Date.parse(b.time) - Date.parse(a.time));
@@ -304,9 +308,10 @@ export function WorkActivity({ data }: { data: InboxWorkContext }) {
       {data.goal && <p>{data.goal}</p>}
       <strong>最近活动</strong>
       {entries.length ? (
-        entries.map(({ label, time }, i) => (
+        entries.map(({ label, time, running }, i) => (
           <div className="ev-stat" key={i}>
             <small>{new Date(time).toLocaleString('zh-CN')}</small>
+            {running && <ExecutionSpinner inline />}
             {label}
           </div>
         ))

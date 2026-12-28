@@ -15,6 +15,7 @@ import {
 export type AssistantAttachment = {
   label: string;
   statusLabel?: string;
+  executing?: boolean;
   ref: Omit<AssistantContextRef, 'page' | 'teamId'>;
 };
 export type AssistantHost = {

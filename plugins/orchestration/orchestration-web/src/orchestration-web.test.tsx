@@ -1722,8 +1722,21 @@ it('TC-UI-003 shares authorized editing and execution controls between preview a
           .find((button) => button.textContent === label)!
           .click();
       });
-    expect(container.querySelectorAll('.wi-progress li[data-state=running]')).toHaveLength(1);
+    expect(container.querySelector('.wi-latest .fr-execution-spinner')).toBeTruthy();
+    const checkStageMarker = () => {
+      expect(container.querySelectorAll('.wi-heading .wl-badge .fr-execution-spinner')).toHaveLength(1);
+      const current = container.querySelector('.wi-progress li[data-state=running]');
+      expect(container.querySelectorAll('.wi-progress .wi-stage-spinner')).toHaveLength(1);
+      expect(current?.querySelector('.wi-stage-spinner[aria-hidden=true]')).toBeTruthy();
+      expect(current?.querySelector('i')).toBeNull();
+      expect(container.querySelector('.wi-progress li:nth-child(5) i')?.textContent).toBe('5');
+    };
+    checkStageMarker();
     expect(container.querySelector('.wi-progress li[data-state=running] small')?.textContent).toBe('进行中');
+    act(() => container.querySelector<HTMLButtonElement>('.wi-progress li:first-child button')!.click());
+    checkStageMarker();
+    expect(container.querySelector('.wi-progress li[data-state=running] small')?.textContent?.trim()).toBe('执行中');
+    click('快捷预览');
     expect(
       container.querySelector(
         '.fr-drawer[data-layout=panel] .wi-heading[data-full=false] .wi-ident .wi-copy + .wl-badge',
@@ -1759,7 +1772,7 @@ it('TC-UI-003 shares authorized editing and execution controls between preview a
     expect(onEditWork).toHaveBeenCalledWith(buildState().works[0]!.id);
     click('快捷预览');
     click('打开终端 >');
-    expect(container.querySelector('.wr-heading')).toBeTruthy();
+    expect(container.querySelector('.wr-heading .wi-run-status .fr-execution-spinner')).toBeTruthy();
     expect(container.querySelector('.wr-heading')?.textContent).toContain('暂停');
     expect(intervene).not.toHaveBeenCalled();
   } finally {

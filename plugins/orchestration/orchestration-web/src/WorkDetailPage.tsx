@@ -4,6 +4,7 @@ import { workListStyles } from './work-list-styles.js';
 import { workDetailStyles } from './work-detail-styles.js';
 import { useId, useState } from 'react';
 import {
+  ExecutionSpinner,
   Button,
   Card,
   CheckCircle2,
@@ -265,6 +266,7 @@ export function WorkDetailPage({
                     步骤 {i + 1} · {step.name.replace(/^S\d+\s+/, '')}
                   </strong>
                   <span className="wd-end">
+                    {step.status === 'running' && <ExecutionSpinner inline />}
                     {
                       { completed: '已完成', running: '执行中', waiting: '等待中', pending: '待执行', failed: '失败' }[
                         step.status
@@ -595,6 +597,7 @@ export function WorkDetailPage({
                           }}
                         >
                           <span>
+                            {chk.status === 'running' && <ExecutionSpinner inline />}
                             {chk.name} (
                             {chk.status === 'passed'
                               ? '通过'

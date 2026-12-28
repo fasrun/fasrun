@@ -1,5 +1,5 @@
 import { workStages } from './work-stages.js';
-import { MessageSquare, formatCostDisplay, WORK_STATUS_META } from '@fasrun/ui';
+import { ExecutionSpinner, MessageSquare, formatCostDisplay, WORK_STATUS_META } from '@fasrun/ui';
 import type { DetailedWorkModel, ExecutionDetailModel } from './types.js';
 
 const colors = ['#2563eb', '#7c3aed', '#ea580c', '#059669', '#0891b2'];
@@ -118,6 +118,7 @@ export function Badge({ work, showIcon = false }: { work: DetailedWorkModel; sho
       data-tone={info.tone}
       title={info.description}
     >
+      {work.status === 'executing' && <ExecutionSpinner inline />}
       {showIcon && work.status === 'waiting_input' && <MessageSquare size={12} />}
       {info.label}
     </span>

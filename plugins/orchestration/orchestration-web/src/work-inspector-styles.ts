@@ -219,7 +219,6 @@ ${terminalStyles}
   & .wi-ident .wi-ticket{font-family:var(--fasrun-font-mono,monospace);border-radius:20px}
   & .wi-top{align-items:center;padding-right:34px;flex-wrap:nowrap}
   & .wi-ident .wl-badge{border-radius:14px;font-size:11px;line-height:20px;padding-inline:7px}
-  & .wi-ident .wl-badge[data-fasrun-status=executing]::before{content:"";width:7px;height:7px;display:inline-block;background:var(--positive);border-radius:50%;margin-right:4px}
   & .wi-copy [role=status]{position:absolute;z-index:1;background:var(--paper);padding:3px 6px;border:1px solid var(--line);border-radius:6px}
   & .wi-ident .wi-copy, & .wi-ident .wl-badge{max-width:100%;overflow:hidden;text-overflow:ellipsis}
   & .wi-ident .wi-ticket{padding:2px 8px;font-size:11.5px;font-weight:600;background:light-dark(#f1f5f9,#283244)}
@@ -253,7 +252,7 @@ ${terminalStyles}
   & .wi-latest small{display:block;margin-top:4px}
   & .wi-latest .wr-clock{font-weight:600;color:var(--positive);font-size:11.5px;font-family:var(--fasrun-font-mono,monospace)}
   & .wi-dot{width:8px;height:8px;border-radius:50%;background:var(--muted)}
-  & .wi-dot:is([data-status=running],[data-status=completed]){background:var(--positive)}
+  & .wi-dot[data-status=completed]{background:var(--positive)}
   & .wi-dot[data-status=failed]{background:var(--danger)}
   & .wi-dot:is([data-status=queued],[data-status=waiting_input]){background:light-dark(#b45309,#fcd34d)}
   & .wi-progress,& .wi-delivery{padding:0}
@@ -265,7 +264,6 @@ ${terminalStyles}
   & .wi-progress li button{min-height:30px}
   & .wi-progress li button:hover,& .wi-pr-row:hover{background:var(--subtle)}
   & .wi-progress i{width:20px;height:20px;font-style:normal;font-size:11px;font-weight:600;color:var(--muted);background:transparent;animation:none;border:1.5px solid var(--fasrun-border-strong)}
-  & .wi-progress li:is([data-state=running],[data-state=preparing]) button i{animation:none}
   & .wi-progress li:not([data-state=pending]) i{background:var(--accent);color:var(--paper);border:none;box-shadow:0 0 0 4px color-mix(in srgb,var(--accent) 16%,transparent)}
   & .wi-progress li[data-state=completed] i{background:#16a34a;color:white;box-shadow:none}
   & .wi-progress li:is([data-state=failed],[data-state=cancelled]) i{background:var(--danger);box-shadow:none}
@@ -326,9 +324,7 @@ ${terminalStyles}
 .wi .wi-progress li i{flex:none;border:1.5px solid var(--fasrun-border-strong);border-radius:50%;width:22px;height:22px;display:grid;place-items:center}
 .wi .wi-progress li[data-state=completed] i{background:#10b981;border-color:transparent;color:white}
 .wi .wi-progress li[data-state=failed] i{border-color:#ef4444;color:#ef4444}
-.wi .wi-progress li:is([data-state=running],[data-state=preparing]) i{border:2px solid var(--run-color);border-left-color:color-mix(in srgb,var(--run-color) 20%,transparent)}
-@keyframes wi-spin{to{transform:rotate(1turn)}}
-@media(prefers-reduced-motion:no-preference){.wi .wi-progress li:is([data-state=running],[data-state=preparing]) i,.wi .wi-run-status:is([data-state=running],[data-state=preparing]) svg{animation:wi-spin .85s linear infinite}}
+.wi .wi-progress .wi-stage-spinner,.wi .wi-latest .fr-execution-spinner,.wr-body .wr-live .fr-execution-spinner{color:var(--run-color,var(--accent))}
 .wi .wi-progress li[data-state=waiting] i{border-color:#f97316;background:#f97316;box-shadow:inset 0 0 0 4px var(--paper)}
 .wi .wi-progress li[data-state=pending] b{color:light-dark(#64748b,#afbed4);font-weight:500}
 .wi .wi-progress small{display:block;margin-top:1px}
@@ -362,7 +358,6 @@ ${terminalStyles}
 .wr-body .wr-toolbar button[aria-pressed=true]{color:var(--fasrun-brand-600);font-weight:600;background:var(--fasrun-brand-50)}
 .wr-body .wr-toolbar button[aria-pressed]:focus:not(:focus-visible){outline:0;box-shadow:none}
 .wr-body .wr-live{color:var(--muted);font-size:12px}
-.wr-body .wr-live:before{content:"";display:inline-block;vertical-align:middle;width:7px;height:7px;border-radius:50%;background:var(--run-color);margin-right:6px}
 .wr-body .wr-tools button:not(.fr-btn){height:25px;min-height:25px;padding:0 8px;font-size:11.5px;line-height:1}
 .wr-body .wr-toolbar .wr-search,.wr-body .wr-compose input{border:1px solid var(--line);border-radius:7px;color:var(--muted);padding:5px 9px;background:var(--paper);font-size:12px}
 .wr-body .wr-toolbar .wr-search{width:170px;height:28px;flex-wrap:nowrap;gap:7px}

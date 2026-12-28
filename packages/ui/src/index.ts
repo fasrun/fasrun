@@ -30,6 +30,7 @@ export { UiSpecimenPage, type UiSpecimenPageProps } from './specimen.js';
 export {
   EXECUTION_STATUS_CODES,
   EXECUTION_STATUS_META,
+  ExecutionSpinner,
   ExecutionStatusBadge,
   WORK_STATUS_CODES,
   WORK_STATUS_META,

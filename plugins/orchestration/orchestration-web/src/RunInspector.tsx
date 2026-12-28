@@ -8,6 +8,7 @@ import { diffTotals } from './WorkReview.js';
 import { QueueReason, useRunLogs } from './RunDetails.js';
 import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import {
+  ExecutionSpinner,
   Clock,
   RefreshCw,
   MessageSquare,
@@ -376,6 +377,7 @@ export function RunBody(
             )}
             {state === 'running' && (
               <span className="wr-live" data-state={state}>
+                <ExecutionSpinner inline />
                 Agent 终端运行中{lineCount != null && ' · ' + lineCount + ' 行'}
               </span>
             )}

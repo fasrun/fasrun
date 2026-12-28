@@ -1,4 +1,4 @@
-import { overflowTooltip, useFasrunLocale } from '@fasrun/ui';
+import { ExecutionSpinner, overflowTooltip, useFasrunLocale } from '@fasrun/ui';
 import { messages } from './messages.js';
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import {
@@ -414,6 +414,7 @@ function Content({
             </span>
             <span className="hb-run-stats">
               <span>
+                {work.status === 'executing' && <ExecutionSpinner inline />}
                 {run?.stageProgress
                   ? run.stageProgress.completed + '/' + run.stageProgress.total
                   : (run?.progress ?? msg('执行中'))}

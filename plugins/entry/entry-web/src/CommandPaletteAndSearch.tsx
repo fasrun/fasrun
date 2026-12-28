@@ -1,7 +1,15 @@
 // B18 Command Palette (⌘K) and Full Search Results Page (SF-7 T008, D-5, D-8, R-entry-005, 1.6 Figma 搜索).
 import { type ReactNode, useEffect, useId, useRef, useMemo, useState } from 'react';
 import { SEARCH_ENTITY_TYPES, type SearchEntityType } from '@fasrun/plugin-entry-common';
-import { ArrowLeft, Search, XCircle, Plus, WORK_STATUS_META, EXECUTION_STATUS_META } from '@fasrun/ui';
+import {
+  ExecutionSpinner,
+  ArrowLeft,
+  Search,
+  XCircle,
+  Plus,
+  WORK_STATUS_META,
+  EXECUTION_STATUS_META,
+} from '@fasrun/ui';
 import { searchStyles } from './search-styles.js';
 import type { WorkbenchActions, WorkbenchSearchCorpusItem, WorkbenchStateSnapshot } from './types.js';
 
@@ -505,9 +513,18 @@ export function SearchResultsPage({ state, actions, initialQuery = '', onNavigat
                         </span>
                       )}
                       <small>
-                        {[SEARCH_TYPE_LABELS[item.entityType], item.repo, item.capability, resultStatus(item)]
-                          .filter(Boolean)
-                          .join(' · ')}
+                        {[SEARCH_TYPE_LABELS[item.entityType], item.repo, item.capability].filter(Boolean).join(' · ')}
+                        {item.status && (
+                          <>
+                            {' '}
+                            ·{' '}
+                            {((item.entityType === 'work' && item.status === 'executing') ||
+                              (item.entityType === 'execution' && item.status === 'running')) && (
+                              <ExecutionSpinner inline />
+                            )}
+                            {resultStatus(item)}
+                          </>
+                        )}
                       </small>
                     </button>
                   </li>

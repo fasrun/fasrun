@@ -1,6 +1,14 @@
 import { downloadWorks } from './work-list-export.js';
 import { useEffect, useRef, useState } from 'react';
-import { AlertTriangle, ChevronRight, ConfirmDialog, formatDurationChinese, WORK_STATUS_META, X } from '@fasrun/ui';
+import {
+  ExecutionSpinner,
+  AlertTriangle,
+  ChevronRight,
+  ConfirmDialog,
+  formatDurationChinese,
+  WORK_STATUS_META,
+  X,
+} from '@fasrun/ui';
 import type { ExecutionDetailModel, OrchestrationActions } from './types.js';
 import { Badge, Initiator, type Row } from './work-list-row.js';
 
@@ -448,7 +456,10 @@ export function Preview({
           <ReviewCard pr={pendingPr} open={() => actions.onOpenWorkDetail(work.id, 'review')} />
         ) : (
           <section className="wl-focus" data-tone={review ? 'review' : work.status}>
-            <strong>{review ? '等待评审' : WORK_STATUS_META[work.status].label}</strong>
+            <strong>
+              {!review && work.status === 'executing' && <ExecutionSpinner inline />}
+              {review ? '等待评审' : WORK_STATUS_META[work.status].label}
+            </strong>
             <p>{run?.waitingQuestion?.prompt ?? WORK_STATUS_META[work.status].description}</p>
             <div className="wl-flex wl-actions">
               {review && (

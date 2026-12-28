@@ -1,5 +1,6 @@
 import { useEffect, useId, useLayoutEffect, useRef, useState, useMemo, type ReactNode } from 'react';
 import {
+  ExecutionSpinner,
   Search,
   GitBranch,
   Workflow,
@@ -146,6 +147,7 @@ export function AssistantBridge({ children, session, preview, query, onSummary, 
           if (target.entityType === 'work')
             next.push({
               label: target.code + ' · ' + target.title,
+              executing: statusOf(target.status) === 'executing',
               statusLabel: WORK_STATUS_META[statusOf(target.status)].label,
               ref: { entityType: 'work', workId: target.entityId, entityId: target.entityId },
             });
@@ -190,6 +192,7 @@ export function AssistantBridge({ children, session, preview, query, onSummary, 
   const catalog = useMemo<AssistantCatalog>(() => {
     const items: AssistantAttachment[] = (preview?.works ?? []).map((w) => ({
       label: w.key + ' · ' + w.title,
+      executing: w.status === 'executing',
       statusLabel: WORK_STATUS_META[w.status].label,
       ref: { entityType: 'work', workId: w.id, entityId: w.id },
     }));
@@ -205,6 +208,7 @@ export function AssistantBridge({ children, session, preview, query, onSummary, 
       for (const w of data.workList.slice().sort((a, b) => (b.updatedAt ?? '').localeCompare(a.updatedAt ?? '')))
         items.push({
           label: (w.workKey ?? w.id) + ' · ' + w.title,
+          executing: statusOf(w.status) === 'executing',
           statusLabel: WORK_STATUS_META[statusOf(w.status)].label,
           ref: { entityType: 'work', workId: w.id, entityId: w.id, repo: w.repo ?? undefined },
         });
@@ -507,7 +511,12 @@ function Welcome() {
             <button key={item.ref.entityId} disabled={!!busy} onClick={() => attach(item)} title={item.label}>
               <span>
                 <b>{code}</b>
-                {item.statusLabel && <em>{item.statusLabel}</em>}
+                {item.statusLabel && (
+                  <em>
+                    {item.executing && <ExecutionSpinner inline />}
+                    {item.statusLabel}
+                  </em>
+                )}
               </span>
               <strong>{title.join(' · ')}</strong>
               <small>{context?.ref.entityId === item.ref.entityId ? '已挂载' : '点击挂载上下文'}</small>
@@ -525,7 +534,12 @@ function Welcome() {
                 <button key={item.ref.entityId} title={item.label} disabled={!!busy} onClick={() => attach(item)}>
                   {i === 1 && <BookOpen size={13} />}
                   <span>{item.label}</span>
-                  {item.statusLabel && <em>{item.statusLabel}</em>}
+                  {item.statusLabel && (
+                    <em>
+                      {item.executing && <ExecutionSpinner inline />}
+                      {item.statusLabel}
+                    </em>
+                  )}
                 </button>
               ))}
             </div>

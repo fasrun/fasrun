@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { LockedIcon } from './WorkComposerLayout.js';
-import { Copy, GitPullRequest } from '@fasrun/ui';
+import { ExecutionSpinner, Copy, GitPullRequest } from '@fasrun/ui';
 import { workExecutorNames } from '@fasrun/plugin-orchestration-common';
 import { ExternalLinkIcon } from './WorkListPanels.js';
 import { useInterventions } from './RunDetails.js';
@@ -160,7 +160,13 @@ export function LatestExecution({
     <section className="wi-card wi-latest" aria-label="最近执行">
       <div>
         <div className="wi-line">
-          <span className="wi-dot" data-status={run.status} role="img" aria-label={status} title={status} />
+          {run.status === 'running' || run.status === 'preparing' ? (
+            <span role="img" aria-label={status} title={status} data-state={run.status}>
+              <ExecutionSpinner />
+            </span>
+          ) : (
+            <span className="wi-dot" data-status={run.status} role="img" aria-label={status} title={status} />
+          )}
           <strong>{run.executionCode || '执行 #' + run.attemptNumber}</strong>
           <span className="wi-pill">{stageLabel(role) || status}</span>
           {run.status === 'running' && !archived && <RunClock run={run} compact />}

@@ -1,9 +1,18 @@
-import { Ban, CheckCircle2, Clock, EXECUTION_STATUS_META, Hand, Loader2, MessageSquare, XCircle } from '@fasrun/ui';
+import {
+  ExecutionSpinner,
+  Ban,
+  CheckCircle2,
+  Clock,
+  EXECUTION_STATUS_META,
+  Hand,
+  MessageSquare,
+  XCircle,
+} from '@fasrun/ui';
 
 const states = {
   queued: { label: EXECUTION_STATUS_META.queued.label, Icon: Clock },
-  preparing: { label: '准备中', Icon: Loader2 },
-  running: { label: EXECUTION_STATUS_META.running.label, Icon: Loader2 },
+  preparing: { label: '准备中', Icon: ExecutionSpinner },
+  running: { label: EXECUTION_STATUS_META.running.label, Icon: ExecutionSpinner },
   waiting_input: { label: EXECUTION_STATUS_META.waiting_input.label, Icon: MessageSquare },
   completed: { label: EXECUTION_STATUS_META.completed.label, Icon: CheckCircle2 },
   failed: { label: EXECUTION_STATUS_META.failed.label, Icon: XCircle },

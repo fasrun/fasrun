@@ -1,6 +1,14 @@
 import type { StepExecutors } from '@fasrun/plugin-orchestration-common';
 import { stageLabel, sourceLabel } from './run-model.js';
-import { Check, Terminal, ChevronDown, XCircle, ShieldCheck, formatDurationChinese } from '@fasrun/ui';
+import {
+  ExecutionSpinner,
+  Check,
+  Terminal,
+  ChevronDown,
+  XCircle,
+  ShieldCheck,
+  formatDurationChinese,
+} from '@fasrun/ui';
 import type { InspectorContext } from './WorkInspector.js';
 
 type Kind = 'system' | 'agent' | 'human_gate';
@@ -180,6 +188,7 @@ export function ControlFlow({
                     )}
                 </small>
                 <span className="wi-run-status" data-state={s.status}>
+                  {s.status === 'running' && <ExecutionSpinner />}
                   {s.status ? (states[s.status] ?? s.status) : '未调度'}
                 </span>
               </div>

@@ -97,14 +97,10 @@ export const terminalStyles = `
 .wr-body .wt-entry .wt-raw code{color:#8b949e}
 .wr-body .wt-entry[data-kind=err] .wt-raw code{color:#ff7b72cc}
 @container(max-width:600px){.wr-body .wt-recorded{display:none}.wr-body .wt-head{flex-wrap:wrap;gap:2px 6px}.wr-body .wt-actions{margin-left:auto}.wr-body .wt-entry[data-kind=exec] .wt-title{flex-basis:140px}.wr-body .wt-row{gap:6px}}
-@media(prefers-reduced-motion:no-preference){.wr-body .wt-entry[data-tone=live] .wt-symbol{animation:wt-spin 1s steps(8) infinite}}
 .wr-body .wt-stats span{margin-left:auto}
 .wr-body .wt-stats{display:flex;flex-wrap:wrap;gap:6px;font-size:11.5px;color:#8996aa}
 .wr-body .wt-live{padding:6px 10px;border-radius:7px;border:1px solid #a78bfa40;background:#8b5cf61e;color:#ddd6fe}
-.wr-body .wt-live:before{content:"✶";display:inline-block;color:#a78bfa;margin-right:8px}
-.wr-body .wt-live svg{display:none}
+.wr-body .wt-live .fr-execution-spinner{color:#a78bfa}
 .wr-body .wr-log mark{color:#fef3c7;background:#854d0e}
 @media(hover:none){.wr-body .wt-actions{opacity:1}}
-@media(prefers-reduced-motion:no-preference){.wr-body .wt-live:before{animation:wt-spin 2s linear infinite}}
-@keyframes wt-spin{to{transform:rotate(360deg)}}
 `;

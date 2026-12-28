@@ -1,4 +1,4 @@
-import { overflowTooltip, useFasrunLocale } from '@fasrun/ui';
+import { ExecutionSpinner, overflowTooltip, useFasrunLocale } from '@fasrun/ui';
 import { messages } from './messages.js';
 import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 import type { TodoDecisionOption, TodoItem, TodoKind } from '@fasrun/plugin-entry-common';
@@ -695,7 +695,10 @@ export function HomeInbox({
             </h3>
             {running.map((w) => (
               <article className="hb-decision" key={w.id}>
-                <small>{w.key}</small>
+                <small>
+                  <ExecutionSpinner inline />
+                  {w.key}
+                </small>
                 <strong ref={overflowTooltip}>{w.title}</strong>
                 {!compact && <code>{w.repository}</code>}
                 <Button size="xs" onClick={() => (onOpenWork ? onOpenWork(w.id) : onNavigate('/works'))}>
