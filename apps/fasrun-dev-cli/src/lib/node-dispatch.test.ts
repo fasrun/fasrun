@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import { createServer } from 'node:http';
 import { execFileSync } from 'node:child_process';
 import { mkdtempSync, readFileSync, rmSync, writeFileSync, existsSync, mkdirSync } from 'node:fs';
@@ -248,6 +249,11 @@ it.runIf(process.platform === 'darwin')(
           'if cat "$PWD/../../../../private-test" >/dev/null 2>&1; then exit 12; fi',
           'case "$*" in *FASRUN_REVIEW_JSON*|*"git commit --amend"*) exit 17;; esac',
           'prompt=$(cat)',
+          'case "$prompt" in *verify-deferred*)',
+          '  case "$prompt" in *approved-answer*)',
+          '    case "$prompt" in *不授予任何新权限*extra-check*) ;; *) exit 19;; esac',
+          '    echo \'{"type":"turn.completed","usage":{"input_tokens":9,"output_tokens":2}}\' ;;',
+          '  *) echo \'{"type":"item.completed","item":{"type":"question","id":"q","text":"确认？"}}\';exit 0;; esac;; esac',
           'case "$prompt" in *simulate-startup-failure*) echo ECONNREFUSED >&2;exit 1;; esac',
           'case "$prompt" in *FASRUN_REVIEW_JSON*)',
           '  echo \'{"type":"item.completed","item":{"type":"agent_message","text":"FASRUN_REVIEW_JSON: []"}}\'',
@@ -357,6 +363,25 @@ it.runIf(process.platform === 'darwin')(
         frames.filter((f) => f.runId === 'run_unreachable' && f.kind === 'log' && f.payload.text === 'ECONNREFUSED'),
       ).toHaveLength(2);
       expect(JSON.stringify(frames)).not.toContain('fixture-scoped');
+      const turn = { ...dispatch, runId: 'run_steer' };
+      const pending = client.receive({
+        ...turn,
+        payload: { ...dispatch.payload, attemptNumber: 5, goal: 'verify-deferred' },
+      });
+      await vi.waitFor(() => expect(frames.at(-1)?.kind).toBe('question'), { timeout: 5000 });
+      const messageId = randomUUID();
+      await client.receive({
+        ...turn,
+        kind: 'steer',
+        payload: { messageId, actorId: 'member', sentAt: new Date().toISOString(), text: 'extra-check' },
+      });
+      expect(frames.at(-1)?.payload.receipt).toEqual({ messageId, status: 'deferred' });
+      await client.receive({ ...turn, kind: 'input_answer', payload: { answer: 'approved-answer' } });
+      await pending;
+      expect(frames.at(-1)?.payload.status).toBe('completed');
+      expect(frames.filter((f) => f.runId === 'run_steer' && f.payload.receipt).map((f) => f.payload.receipt)).toEqual(
+        ['delivered', 'deferred', 'acknowledged', 'applied'].map((status) => ({ messageId, status })),
+      );
       mkdirSync(join(home, '.codex'));
       writeFileSync(join(home, '.codex', 'auth.json'), 'fixture');
       await client.receive({

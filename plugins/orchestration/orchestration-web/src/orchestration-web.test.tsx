@@ -1,3 +1,4 @@
+import { RunInstructions, RunProgress } from './RunInspector.js';
 import { TemplateAssignments } from './StepAssignments.js';
 import { SpecContent } from './WorkDetailSections.js';
 import { WorkPlan, type InspectorContext } from './WorkInspector.js';
@@ -3441,5 +3442,60 @@ it('renders the archive result even for a legacy task layer without checkboxes',
     expect(container.querySelector('progress')).toBeNull();
   } finally {
     unmount();
+  }
+});
+it('shows permission-scoped steering, server receipts and structured plan items', async () => {
+  const sentAt = '2026-12-28T00:00:00Z';
+  const steer = vi.fn(() => Promise.resolve({ messageId: 'a', sentAt, status: 'sent' as const }));
+  const run = { id: 'r', branchName: 'test', updatedAt: sentAt, attemptNumber: 1, status: 'running', canSteer: true };
+  const { container, unmount } = renderElement(<RunInstructions run={run} steer={steer} />);
+  try {
+    const input = container.querySelector('input')!;
+    act(() => {
+      Reflect.set(HTMLInputElement.prototype, 'value', '补充单测', input);
+      input.dispatchEvent(new Event('input', { bubbles: true }));
+    });
+    await act(async () => {
+      container.querySelector('button')!.click();
+      await Promise.resolve();
+    });
+    expect(steer).toHaveBeenCalledWith('r', '补充单测');
+    expect(container.textContent).toContain('已发送');
+  } finally {
+    unmount();
+  }
+  const view = renderElement(
+    <>
+      <RunProgress
+        progress={{
+          planItems: [
+            { text: '构建', status: 'completed' },
+            { text: '补测', status: 'in_progress' },
+          ],
+          currentStep: '补测',
+          activeTool: 'Bash',
+        }}
+      />
+      <RunInstructions
+        steer={steer}
+        run={{
+          ...run,
+          canSteer: false,
+          instructions: (['delivered', 'acknowledged', 'applied', 'deferred'] as const).map((status) => ({
+            status,
+            messageId: status,
+            sentAt,
+            text: '验证',
+          })),
+        }}
+      />
+    </>,
+  );
+  try {
+    expect(view.container.querySelector('input')).toBeNull();
+    for (const label of ['已送达节点', '执行器已接收', '已响应', '下一轮生效', '1 / 2', '补测', 'Bash'])
+      expect(view.container.textContent).toContain(label);
+  } finally {
+    view.unmount();
   }
 });

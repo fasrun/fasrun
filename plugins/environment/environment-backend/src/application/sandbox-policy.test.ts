@@ -1,8 +1,9 @@
 // Unit and real OS/runtime sandbox isolation tests for SandboxPolicyEnforcer (SF-6 T005, D-5, R-environment-005.S2, TC-SEC-007).
+import { ExecutionInbox } from './executor-session.js';
 import type * as NodeFs from 'node:fs';
 import { createServer } from 'node:http';
 import { once } from 'node:events';
-import { execFileSync, spawn } from 'node:child_process';
+import { execFileSync, spawn, type ChildProcess } from 'node:child_process';
 import {
   existsSync,
   lstatSync,
@@ -959,6 +960,79 @@ describe('private input and startup replay', () => {
     git('commit', '-qm', 'initial', '--allow-empty');
     return ctx;
   }
+  it('falls back from an unstarted app-server to exec with private stdin and no config edits', async () => {
+    const ctx = fixture('codex');
+    const home = join(ctx.tmpDir, '.codex');
+    mkdirSync(home, { recursive: true });
+    const cfg = join(home, 'config.toml');
+    writeFileSync(cfg, '# unchanged');
+    vi.stubEnv('HOME', ctx.tmpDir);
+    const cli = join(ctx.tmpDir, 'codex');
+    writeFileSync(
+      cli,
+      '#!/bin/sh\nif [ "$1" = app-server ]; then read -r init; read -r wait; exit 1; fi\ntest "$1 $2 $3" = "exec --json -" || exit 2\ntest "$(cat)" = "secret-prompt" || exit 3\necho \'{"type":"turn.completed","usage":{"input_tokens":3}}\'\n',
+      { mode: 0o700 },
+    );
+    const spawned = vi.fn<(child: ChildProcess) => void>();
+    const result = await executeSandboxedAdapter({
+      ctx,
+      platform: 'linux',
+      codexAppServer: true,
+      appServerStartMs: 100,
+      inbox: new ExecutionInbox(vi.fn()),
+      onChildProcess: spawned,
+      adapter: {
+        executorKey: 'codex',
+        displayName: 'codex',
+        buildCommand: () => ({ command: cli, args: ['exec', '--json', '-'], stdin: 'secret-prompt', env: {} }),
+        parseStreamLine: (line) => [{ type: 'log', stream: 'stdout', text: line }],
+      },
+    });
+    expect(result.exitCode).toBe(0);
+    expect(spawned).toHaveBeenCalledTimes(2);
+    expect(spawned.mock.calls[0]![0].spawnargs).toContain('sandbox_mode="workspace-write"');
+    expect(readFileSync(cfg, 'utf8')).toBe('# unchanged');
+  });
+  it('keeps Claude stdin open for questions and does not log replayed user input', async () => {
+    const ctx = fixture('claude-code');
+    const ask = vi.fn(() => Promise.resolve('answer'));
+    const result = await executeSandboxedAdapter({
+      ctx,
+      platform: 'linux',
+      inbox: new ExecutionInbox(vi.fn()),
+      onQuestion: ask,
+      adapter: {
+        executorKey: 'claude-code',
+        displayName: 'claude',
+        buildCommand: () => ({
+          command: '/bin/sh',
+          args: [
+            '-c',
+            [
+              'test "$0" = --replay-user-messages || exit 2',
+              'read -r input',
+              'echo \'{"type":"user","uuid":"first","isReplay":true,"message":{"content":"private"}}\'',
+              'echo \'{"type":"question"}\'',
+              'read -r answer || exit 3',
+              'echo "$answer" | grep -q answer || exit 4',
+              'echo \'{"type":"result","num_turns":1}\'',
+              'echo \'{"type":"result","num_turns":1,"usage":{"input_tokens":3}}\'',
+              'cat >/dev/null',
+            ].join('\n'),
+          ],
+          env: {},
+          stdin: '{"type":"user","uuid":"first"}\n',
+        }),
+        parseStreamLine: (line) =>
+          line.includes('question')
+            ? [{ type: 'question', questionId: 'q', prompt: 'clarify' }]
+            : [{ type: 'log', stream: 'stdout', text: line }],
+      },
+    });
+    expect(ask).toHaveBeenCalledWith('q', 'clarify');
+    expect(result.stdout).not.toContain('private');
+    expect(result.exitCode).toBe(0);
+  });
   const startup = {
     event: 'result',
     result: {

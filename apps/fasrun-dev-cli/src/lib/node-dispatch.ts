@@ -18,6 +18,7 @@ import {
   wrapCommandWithSandbox,
   type CommitPolicy,
   executeSandboxedAdapter,
+  ExecutionInbox,
   type ExecutorFailureContext,
   classifyExecutorFailure,
   redactNodeText,
@@ -30,6 +31,7 @@ import { createClaudeCodeAdapter } from '@fasrun/plugin-environment-backend-modu
 import { createAgyAdapter } from '@fasrun/plugin-environment-backend-module-agy';
 import {
   ExecutorKeySchema,
+  SteerMessageSchema,
   CallModeSchema,
   type NodeStreamFrame,
   type ExecutorKey,
@@ -46,6 +48,7 @@ type Execute = (
 ) => Promise<{ exitCode: number; summary?: string; tokens?: ExecutionUsageSummary }>;
 export interface DispatchOptions {
   processScope?: NodeProcessScope;
+  codexAppServer?: boolean;
   onPersonalResult?: (key: ExecutorKey, failure?: ExecutorFailureContext) => void;
   stallTimeoutMs?: number;
   pnpmStoreDir?: string;
@@ -257,7 +260,10 @@ export async function prewarmOffline(run: () => Promise<string>, signal: AbortSi
 
 export function createDispatchHandler(orgId: string, send: NodeGrpcClient['sendFrame'], options: DispatchOptions = {}) {
   const runner = createNodeExecutionRunner();
-  const jobs = new Map<string, { abort: AbortController; answer?: (text: string) => void; done: Promise<void> }>();
+  const jobs = new Map<
+    string,
+    { abort: AbortController; inbox?: ExecutionInbox; answer?: (text: string) => void; done: Promise<void> }
+  >();
   const root = options.root ?? join(homedir(), '.fasrun');
   async function receive(frame: NodeStreamFrame) {
     const { runId, payload: p } = frame;
@@ -265,6 +271,11 @@ export function createDispatchHandler(orgId: string, send: NodeGrpcClient['sendF
     const active = jobs.get(runId);
     if (frame.kind === 'cancel') {
       active?.abort.abort();
+      return;
+    }
+    if (frame.kind === 'steer') {
+      const parsed = SteerMessageSchema.safeParse(p);
+      if (parsed.success && active && !active.abort.signal.aborted) active.inbox?.receive(parsed.data);
       return;
     }
     if (frame.kind === 'input_answer') {
@@ -279,14 +290,26 @@ export function createDispatchHandler(orgId: string, send: NodeGrpcClient['sendF
     const emit = (kind: 'status' | 'question' | 'log' | 'telemetry', data: Record<string, unknown>) =>
       send({ kind, runId, payload: { ...data, ...ids } });
     const abort = new AbortController();
-    const job: { abort: AbortController; answer?: (text: string) => void; done: Promise<void> } = {
+    const job: {
+      abort: AbortController;
+      inbox?: ExecutionInbox;
+      answer?: (text: string) => void;
+      done: Promise<void>;
+    } = {
       abort,
       done: Promise.resolve(),
     };
+    const inbox = new ExecutionInbox((receipt) => emit('telemetry', { receipt }));
+    if (p['stageRole'] !== 'ai_review') job.inbox = inbox;
     jobs.set(runId, job);
     let temporaryRepo: string | undefined;
     const perform = async () => {
       emit('status', { status: 'running' });
+      if (Array.isArray(p['deferred']))
+        for (const entry of p['deferred']) {
+          const pending = SteerMessageSchema.safeParse(entry);
+          if (pending.success) job.inbox?.receive(pending.data);
+        }
       const workId = p['workId'],
         repo = p['repo'],
         attemptNumber = Number(p['attemptNumber']);
@@ -593,6 +616,12 @@ export function createDispatchHandler(orgId: string, send: NodeGrpcClient['sendF
         fasfileConstraintsSummary,
         timeoutSeconds: Math.max(1, Math.ceil((Number(p['timeoutMs']) || 3600000) / 1000)),
         ...(options.stallTimeoutMs ? { stallTimeoutMs: options.stallTimeoutMs } : {}),
+        onCheckpoint(text) {
+          if (job.inbox) {
+            job.inbox.write(text);
+            log(text);
+          }
+        },
         onActivity(activity) {
           emit('telemetry', {
             activity: {
@@ -605,6 +634,7 @@ export function createDispatchHandler(orgId: string, send: NodeGrpcClient['sendF
         onQuestion: ({ questionId, prompt }) =>
           emit('question', { questionId: clean(questionId).slice(0, 100), prompt: clean(prompt) }),
         async reviewCommit(artifact) {
+          delete job.inbox;
           const directory = p['specChangeDir'];
           if (!spec && !standalone && directory !== undefined) {
             if (!validPart(directory)) throw new DispatchError('规格目录无效');
@@ -826,6 +856,8 @@ export function createDispatchHandler(orgId: string, send: NodeGrpcClient['sendF
                   },
                   deniedReadPaths: [join(root, 'certs')],
                   onActivity: ctx.activity,
+                  ...(!reviewing ? { inbox, onQuestion: ask, codexAppServer: options.codexAppServer === true } : {}),
+                  onProgress: (progress) => emit('telemetry', { progress }),
                   onChildProcess: ctx.registerChildProcess,
                   onUsage: (snapshot) => {
                     // Each answer starts another invocation within the same attempt.

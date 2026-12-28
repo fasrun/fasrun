@@ -102,6 +102,7 @@ export interface NodeExecutionJob {
   readonly requireCommits?: boolean;
   readonly stallTimeoutMs?: number;
   readonly tickMs?: number;
+  readonly onCheckpoint?: (text: string) => void;
   readonly onActivity?: (activity: ActivitySnapshot) => void;
   readonly timeoutSeconds?: number;
   readonly killGraceMs?: number;
@@ -462,11 +463,29 @@ export function createNodeExecutionRunner(): NodeExecutionRunner {
       };
 
       let timeoutDetail = '';
+      const checkpoint =
+        requireCommits && !job.reviewBundle && timeoutMs >= 1800000
+          ? '执行时限仅剩约 10 分钟，请先落盘并新增提交保存已验证的阶段进展，记录未完成项，不得跳过测试或审批。'
+          : '';
+      let reminded = false;
       const watchdog = new StallWatchdog({
         clock,
         tickMs: Math.max(1, job.tickMs ?? 30000),
         timeoutMs: Math.max(1, job.stallTimeoutMs ?? 900000),
-        ...(job.onActivity ? { publish: job.onActivity } : {}),
+        publish(activity) {
+          job.onActivity?.(activity);
+          if (
+            checkpoint &&
+            !reminded &&
+            !abortController.signal.aborted &&
+            activity.state !== 'stalled' &&
+            activity.state !== 'timed_out' &&
+            timer.getActiveElapsedMs() >= timeoutMs - 600000
+          ) {
+            reminded = true;
+            job.onCheckpoint?.(checkpoint);
+          }
+        },
         onStall(summary) {
           timedOut = true;
           timeoutDetail = summary;
@@ -616,7 +635,12 @@ export function createNodeExecutionRunner(): NodeExecutionRunner {
             timer.start();
 
             const runtimeCtx: NodeExecutionRuntimeContext = {
-              prompt: executionPrompt,
+              prompt: checkpoint
+                ? executionPrompt +
+                  '\n总时限 ' +
+                  Math.floor(timeoutMs / 60000) +
+                  ' 分钟，请预留最后 10 分钟提交已验证的阶段进展。'
+                : executionPrompt,
               runId: job.runId,
               workId: job.workId,
               orgId: job.orgId,

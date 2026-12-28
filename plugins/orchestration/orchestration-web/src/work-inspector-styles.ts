@@ -349,6 +349,15 @@ ${terminalStyles}
 .wr-body .wi-side{min-height:0;overflow:auto;grid-template-rows:auto minmax(min-content,1fr)}
 .wr-body .wi-side .wi-card{padding:15px 17px;font-size:13px}
 .wr-body .wi-side h3{font-size:13px}
+.wr-receipts{max-height:94px;overflow:auto;flex:none;border-top:1px solid var(--line);padding:5px 14px;font-size:12px}
+.wr-receipts>div,.wr-plan>div{display:flex;align-items:center;gap:8px;padding:3px 0}
+.wr-receipts span{flex:1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.wr-receipts small{padding:2px 7px;border-radius:10px;background:var(--soft);color:var(--brand);font-size:11px}
+.wr-receipts [data-receipt=applied],.wr-plan [data-progress=completed]{color:#169656}
+.wr-receipts [data-receipt=deferred]{color:#b86b07}
+.wr-plan{overflow-wrap:anywhere}
+.wr-plan code,.wr-plan [data-progress=in_progress]{color:var(--brand)}
+.wr-plan svg{flex:none;width:14px}
 .wr-body .wr-panel{display:flex;flex-direction:column;padding:0;overflow:hidden;min-height:0}
 .wr-body .wr-toolbar,.wr-body .wr-compose{padding:10px 14px;flex:none}
 .wr-body .wr-toolbar{background:var(--fasrun-bg-canvas);border-bottom:1px solid var(--line)}

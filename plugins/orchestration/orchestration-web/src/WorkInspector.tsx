@@ -178,6 +178,7 @@ export interface InspectorContext {
   availableActions?: Intervention[];
   paused?: boolean;
   canObserve?: boolean;
+  steer?: (runId: string, text: string) => Promise<{ messageId: string; sentAt: string; status: 'sent' }>;
   intervene?: (action: Intervention) => Promise<void>;
   loadLogs?: (id: string, signal: AbortSignal) => Promise<LogFrame[]>;
   sourceChat?: { title: string; excerpt: string };
@@ -229,6 +230,18 @@ export interface InspectorContext {
     costCents?: number;
     callMode?: 'team_api' | 'personal_subscription';
     activeElapsedMs?: number;
+    canSteer?: boolean;
+    instructions?: {
+      messageId: string;
+      text: string;
+      sentAt: string;
+      status: 'sent' | 'delivered' | 'acknowledged' | 'applied' | 'deferred';
+    }[];
+    progress?: {
+      planItems: { text: string; status: 'pending' | 'in_progress' | 'completed' }[];
+      currentStep: string;
+      activeTool: string;
+    };
     activity?: {
       state: 'running' | 'running_tool' | 'running_subagent' | 'quiet_warning' | 'stalled' | 'timed_out';
       lastActivity: string;

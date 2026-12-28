@@ -384,3 +384,36 @@ it('stops a stalled attempt with the last tool in its failure and telemetry', as
   expect(states).toContain('running_tool');
   expect(states.at(-1)).toBe('stalled');
 });
+
+it('reminds once when ten active minutes remain after a long wait for input', async () => {
+  const { repoDir, runRootDir } = createTempGitRepo();
+  let now = Date.now();
+  const notices: string[] = [];
+  await createNodeExecutionRunner().start({
+    runId: newId('run'),
+    workId: newId('wrk'),
+    orgId: newId('org'),
+    attemptNumber: 1,
+    executorKey: 'codex',
+    repoDir,
+    runRootDir,
+    prompt: 'check',
+    timeoutSeconds: 1800,
+    tickMs: 30000,
+    clock: () => now,
+    onCheckpoint: (text) => notices.push(text),
+    execute(ctx) {
+      ctx.enterWaitingInput('q', '确认');
+      now += 3600000;
+      ctx.exitWaitingInput();
+      for (let i = 1; i <= 22; i++) {
+        now += 60000;
+        ctx.activity({ text: '验证' });
+        if (i < 20) expect(notices).toHaveLength(0);
+      }
+      return Promise.resolve({ exitCode: 1 });
+    },
+  }).result;
+  expect(notices).toHaveLength(1);
+  expect(notices[0]).toContain('10 分钟');
+});

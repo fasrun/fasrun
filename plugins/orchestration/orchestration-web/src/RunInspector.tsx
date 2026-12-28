@@ -189,6 +189,99 @@ export function RunHeading(
     </div>
   );
 }
+type Execution = InspectorContext['runs'][number];
+const receiptLabels = {
+  sent: '已发送',
+  delivered: '已送达节点',
+  acknowledged: '执行器已接收',
+  applied: '已响应',
+  deferred: '下一轮生效',
+};
+export function RunInstructions({ run, steer }: { run: Execution; steer: InspectorContext['steer'] }) {
+  const [draft, setDraft] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState(false);
+  const [sent, setSent] = useState<NonNullable<Execution['instructions']>>([]);
+  const history = run.instructions ?? [];
+  const messages = [...history, ...sent.filter((m) => !history.some((x) => x.messageId === m.messageId))];
+  const allowed = run.canSteer && run.status === 'running' && steer;
+  async function submit() {
+    const text = draft.trim();
+    if (!allowed || busy || !text) return;
+    setBusy(true);
+    setError(false);
+    try {
+      const result = await allowed(run.id, text);
+      setSent((current) => [...current, { ...result, text }]);
+      setDraft('');
+    } catch {
+      setError(true);
+    } finally {
+      setBusy(false);
+    }
+  }
+  return (
+    <>
+      {!!messages.length && (
+        <div className="wr-receipts" role="log" aria-label="补充指令回执">
+          {messages.map((m) => (
+            <div key={m.messageId}>
+              <span title={m.text}>{m.text}</span>
+              <small data-receipt={m.status}>{receiptLabels[m.status]}</small>
+            </div>
+          ))}
+        </div>
+      )}
+      {allowed && (
+        <form
+          className="wi-line wr-compose"
+          onSubmit={(e) => {
+            e.preventDefault();
+            void submit();
+          }}
+        >
+          <input
+            aria-label="补充指令"
+            maxLength={2000}
+            placeholder="补充指令，仅用于澄清或纠偏，不能替代审批"
+            value={draft}
+            disabled={busy}
+            onChange={(e) => setDraft(e.target.value)}
+          />
+          <button type="submit" className="wi-brand" disabled={busy || !draft.trim()}>
+            <Send size={14} />
+            {busy ? '发送中' : '补充指令'}
+          </button>
+        </form>
+      )}
+      {error && <small role="alert">发送未确认，请刷新核对回执及当前执行权限。</small>}
+    </>
+  );
+}
+export function RunProgress({ progress: p }: { progress: NonNullable<Execution['progress']> }) {
+  const done = p.planItems.filter((i) => i.status === 'completed').length;
+  return (
+    <section className="wi-card wr-plan">
+      <h3>
+        执行计划{' '}
+        {p.planItems.length > 0 && (
+          <small>
+            {done} / {p.planItems.length}
+          </small>
+        )}
+      </h3>
+      {p.currentStep && <p>{p.currentStep}</p>}
+      {p.activeTool && <code>{p.activeTool}</code>}
+      {p.planItems.map((item, i) => (
+        <div key={i} data-progress={item.status}>
+          {item.status === 'in_progress' ? <ExecutionSpinner /> : item.status === 'completed' ? '✓' : '○'}{' '}
+          <span>{item.text}</span>
+        </div>
+      ))}
+    </section>
+  );
+}
+
 export function RunBody(
   props: Props & {
     context: InspectorContext | undefined;
@@ -270,6 +363,7 @@ export function RunBody(
       <div className="wi-scroll">
         {props.heading}
         <div className="wi-side">
+          {run?.progress && <RunProgress progress={run.progress} />}
           <section className="wi-card wr-stats">
             <h3>模型与用量</h3>
             <dl>
@@ -582,6 +676,7 @@ export function RunBody(
               </div>
             )}
           </div>
+          {run && <RunInstructions key={run.id} run={run} steer={context?.steer} />}
           {chat && decision && (decision.custom || selected?.requireNote) && (
             <form
               className="wi-line wr-compose"

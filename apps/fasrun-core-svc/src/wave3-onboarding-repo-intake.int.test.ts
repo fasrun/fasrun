@@ -30,6 +30,7 @@ import {
 import { newId } from '@fasrun/contracts-core';
 import {
   createIdentityDirectoryRepository,
+  createAuthorizationRepository,
   createRbacRepository,
   runStartupBootstrap,
 } from '@fasrun/plugin-identity-backend';
@@ -1516,6 +1517,7 @@ it('TC-ONB-001 bootstraps isolated tenants, pins GitHub specs and admits direct 
         status: 'offline',
         createdBy: enrolledDeclaration.ownerMemberId,
       });
+      const steered: string[] = [];
       const client = createNodeGrpcClient({
         orgId,
         target: '127.0.0.1:' + core.nodeGrpcServer!.getBoundPort(),
@@ -1527,6 +1529,20 @@ it('TC-ONB-001 bootstraps isolated tenants, pins GitHub specs and admits direct 
         },
         declaration: enrolledDeclaration,
         onFrameReceived(frame) {
+          if (frame.kind === 'steer') {
+            const message = frame.payload as { messageId: string; actorId: string; text: string };
+            steered.push(message.text);
+            for (const status of ['delivered', 'acknowledged', 'applied', 'delivered'])
+              client.sendFrame({
+                kind: 'telemetry',
+                runId: frame.runId!,
+                payload: {
+                  receipt: { messageId: message.messageId, status },
+                  progress: { planItems: [], currentStep: '验证', activeTool: 'Bash' },
+                },
+              });
+            return;
+          }
           if (frame.kind === 'input_answer') {
             if (frame.payload.answer === 'review:' + commitSha) {
               client.sendFrame({
@@ -1605,7 +1621,23 @@ it('TC-ONB-001 bootstraps isolated tenants, pins GitHub specs and admits direct 
         expect((await context(direct)).runs[0]).toMatchObject({
           activity: { state: 'running_tool', lastActivity: '运行 pnpm typecheck' },
         });
+        const steer = works + '/' + direct + '/runs/' + firstRunId + '/steer';
+        await request(steer, { text: '越权' }, security, 403);
+        await request(steer, { text: '跨租户' }, platform, 403);
+        await request(steer, { text: '改变授权', scope: 'admin' }, memberId, 400);
+        const sent = await request<{ messageId: string }>(steer, { text: '补齐验证' });
+        await vi.waitFor(
+          async () =>
+            expect((await context(direct)).runs[0]).toMatchObject({
+              instructions: [{ messageId: sent.messageId, status: 'applied' }],
+              progress: { activeTool: 'Bash', currentStep: '验证' },
+            }),
+          { timeout: 5000 },
+        );
+        expect(steered).toEqual(['补齐验证']);
         await request(works + '/' + direct + '/pause', {});
+        await request(steer, { text: '停止后禁止注入' }, memberId, 409);
+        expect(steered).toHaveLength(1);
         await vi.waitFor(() => expect(frames).toContain('cancel'));
         expect((await context(direct)).availableActions).toContain('resume');
         const directSummary = () => request(works + '?summary=1&limit=1&q=' + direct);
@@ -1988,6 +2020,26 @@ it('TC-ONB-001 bootstraps isolated tenants, pins GitHub specs and admits direct 
         await resolveGate(failedWork, 'waiting_input', 'continue');
         expect(await context(failedWork)).toMatchObject({ conversations: [{ answer: 'continue' }] });
         await vi.waitFor(() => expect(frames).toContain('continue'));
+        const revokedWork = await createOrchestrationRepository(
+          createDatabaseService(pool, 'orchestration'),
+        ).findWorkById(orgId, failedWork);
+        await createAuthorizationRepository(database).insertAuthorizationRevocation({
+          orgId,
+          authorizationRecordId: revokedWork!.authorizationRecordId,
+          reason: '撤销工作权限',
+          createdBy: memberId,
+          revokedBy: memberId,
+        });
+        const revokedRun = (await context(failedWork)).latestExecutionId;
+        await request(
+          works + '/' + failedWork + '/runs/' + revokedRun + '/steer',
+          { text: '撤销后不得进入会话' },
+          memberId,
+          403,
+        );
+        await vi.waitFor(() => expect(frames.filter((f) => f === 'cancel')).toHaveLength(2));
+        expect(steered).toHaveLength(1);
+        expect(await request(works + '/' + failedWork)).toMatchObject({ status: 'needs_human' });
         await request(works + '/' + failedWork + '/cancel', {});
         await vi.waitFor(() => expect(frames.filter((f) => f === 'cancel')).toHaveLength(2));
         expect(await request(works + '/' + failedWork)).toMatchObject({ status: 'cancelled' });

@@ -1,5 +1,8 @@
 // Shared SandboxPolicyEnforcer and streaming adapter executor for Claude Code, Codex, and Agy (SF-6 T005, D-5, R-environment-005, TC-DSP-006, TC-SEC-007).
 import { spawn, spawnSync, type ChildProcess } from 'node:child_process';
+import { type ExecutionInbox, JsonConversation, ProgressStream, object, instruction } from './executor-session.js';
+import { CodexSession, appServerArgs } from './codex-session.js';
+import type { ExecutionProgress } from '@fasrun/plugin-environment-common';
 import type { ExecutorActivity } from './stall-watchdog.js';
 import type { NodeProcessScope } from './process-scope.js';
 import { randomUUID } from 'node:crypto';
@@ -614,6 +617,7 @@ export interface SandboxedExecutionResult {
   readonly stdout: string;
   readonly stderr: string;
   readonly tempFilesCleaned: boolean;
+  readonly appServerUnavailable?: boolean;
   readonly failureContext?: ExecutorFailureContext;
 }
 
@@ -624,7 +628,14 @@ export interface SandboxedExecutionResult {
  */
 export async function executeSandboxedAdapter(input: SandboxedInvocation): Promise<SandboxedExecutionResult> {
   const baseline = await worktreeState(input.ctx.worktreeDir);
-  const first = await executeOnce(input, baseline);
+  let first = await executeOnce(input, baseline);
+  if (first.appServerUnavailable && !input.ctx.signal.aborted) {
+    const current = await worktreeState(input.ctx.worktreeDir);
+    if (!current || current.dirty || current.head !== baseline?.head) return first;
+    input.onEvent?.({ type: 'log', stream: 'stderr', text: 'Codex 双向会话启动失败，切换至单轮执行。' });
+    input = { ...input, codexAppServer: false };
+    first = await executeOnce(input, current);
+  }
   if (!first.failureContext?.retryable || input.ctx.signal.aborted) return first;
   const notice = {
     type: 'log',
@@ -656,6 +667,11 @@ export async function executeSandboxedAdapter(input: SandboxedInvocation): Promi
 }
 
 interface SandboxedInvocation {
+  readonly inbox?: ExecutionInbox;
+  readonly onQuestion?: (id: string, text: string) => Promise<string>;
+  readonly onProgress?: (progress: ExecutionProgress) => void;
+  readonly codexAppServer?: boolean;
+  readonly appServerStartMs?: number;
   readonly onActivity?: (event: ExecutorActivity) => void;
   readonly processScope?: NodeProcessScope;
   readonly adapter: ExecutorAdapter;
@@ -686,7 +702,17 @@ async function executeOnce(
   const outerSeatbelt =
     (input.platform ?? process.platform) === 'darwin' && canExecuteSeatbelt('/usr/bin/sandbox-exec');
   const outerSandbox = outerSeatbelt || ((input.platform ?? process.platform) === 'linux' && !!input.requireIsolation);
-  const built = adapter.buildCommand({ ...ctx, outerSeatbelt, outerSandbox });
+  const inbox = ctx.stageRole === 'ai_review' ? undefined : input.inbox;
+  const rpcMode = !!(inbox && ctx.executorKey === 'codex' && input.codexAppServer);
+  const streaming = !!inbox && (rpcMode || ctx.executorKey !== 'codex');
+  const carried = inbox && !streaming ? inbox.deferred() : [];
+  const prompt = [ctx.prompt, ...carried.map(instruction)].join('\n');
+  const built = adapter.buildCommand({ ...ctx, prompt, outerSeatbelt, outerSandbox });
+  const progress = input.onProgress ? new ProgressStream(input.onProgress) : undefined;
+  let json: JsonConversation | undefined;
+  let rpc: CodexSession | undefined;
+  let started = false;
+  let replied = false;
   const createdTempPaths: string[] = [];
 
   let wrapped: SandboxedCommandSpec;
@@ -711,7 +737,34 @@ async function executeOnce(
     return text;
   };
   const consumeLine = (rawLine: string, newline = true): void => {
-    const safe = redact(stripImages(rawLine));
+    let safe = redact(stripImages(rawLine));
+    if (progress || json || rpc || carried.length) {
+      let row;
+      try {
+        row = object(JSON.parse(safe));
+      } catch {
+        if (rpc) return;
+      }
+      if (row) {
+        if (rpc) {
+          if (row['method'] === 'turn/plan/updated' && rpc.owns(row)) progress?.observe(row);
+          row = rpc.observe(row);
+          if (!row) return;
+          safe = JSON.stringify(row);
+        }
+        if (row['type'] === 'user' && row['isReplay'] === true) {
+          json?.observe(row);
+          return;
+        }
+        json?.observe(row);
+        progress?.observe(row);
+        if (row['type'] === 'turn.started' || row['type'] === 'turn.completed') {
+          started = true;
+          for (const m of carried) inbox?.receipt(m.messageId, 'acknowledged');
+        }
+        if (row['type'] === 'turn.completed') replied = true;
+      }
+    }
     stdout += safe + (newline ? '\n' : '');
     const trimmed = safe.trim();
     if (!trimmed) return;
@@ -720,6 +773,10 @@ async function executeOnce(
     for (const evt of parsed) {
       if (evt.type === 'quota_exhausted' && classifyExecutorFailure(evt.message).failureKind !== 'quota_exhausted')
         continue;
+      if (evt.type === 'question' && json && input.onQuestion) {
+        json.question(input.onQuestion(evt.questionId, evt.prompt));
+        continue;
+      }
       events.push(evt);
       if (evt.type === 'result' && evt.exitCode !== 0) streamFailure = evt.exitCode;
       if (evt.type === 'usage') {
@@ -756,7 +813,12 @@ async function executeOnce(
       }
     }
 
-    wrapped = wrapCommandWithSandbox(built, ctx, {
+    const args = rpcMode
+      ? appServerArgs(built.args)
+      : streaming && ctx.executorKey === 'claude-code'
+        ? [...built.args, '--replay-user-messages']
+        : built.args;
+    wrapped = wrapCommandWithSandbox({ ...built, args }, ctx, {
       worktreeDir: ctx.worktreeDir,
       tmpDir: ctx.tmpDir,
       allowedDomains: ctx.allowedDomains,
@@ -778,7 +840,7 @@ async function executeOnce(
       const launch = () => {
         let fd: number | undefined;
         try {
-          if (built.stdin !== undefined) {
+          if (!streaming && built.stdin !== undefined) {
             const path = join(ctx.tmpDir, 'stdin-' + randomUUID());
             const writer = openSync(path, 'wx', 0o600);
             createdTempPaths.push(path);
@@ -793,7 +855,7 @@ async function executeOnce(
           return spawn(wrapped.command, [...wrapped.args], {
             cwd: ctx.worktreeDir,
             env: { ...wrapped.env },
-            stdio: [fd ?? 'ignore', 'pipe', 'pipe'],
+            stdio: [streaming ? 'pipe' : (fd ?? 'ignore'), 'pipe', 'pipe'],
           });
         } finally {
           if (fd !== undefined) closeSync(fd);
@@ -811,6 +873,8 @@ async function executeOnce(
       const done = (code: number) => {
         if (settled) return;
         settled = true;
+        json?.close();
+        rpc?.close();
         ctx.signal.removeEventListener('abort', onAbort);
         resolveCode(code);
       };
@@ -842,6 +906,30 @@ async function executeOnce(
         ctx.signal.addEventListener('abort', onAbort, { once: true });
       }
 
+      if (streaming && inbox && child.stdin) {
+        const stdin = child.stdin;
+        stdin.on('error', () => {
+          json?.close();
+          rpc?.close();
+        });
+        const write = (s: string) => {
+          if (!stdin.writable || ctx.signal.aborted || settled) return false;
+          stdin.write(s);
+          return true;
+        };
+        const end = () => stdin.end();
+        if (rpcMode)
+          rpc = new CodexSession(
+            ctx,
+            built.stdin ?? '',
+            inbox,
+            write,
+            end,
+            () => child.kill('SIGKILL'),
+            input.appServerStartMs,
+          );
+        else json = new JsonConversation(ctx.executorKey === 'agy', built.stdin ?? '', write, end, inbox);
+      }
       child.stdout!.setEncoding('utf8').on('data', (text: string) => {
         lineBuffer += text;
         let idx = lineBuffer.indexOf('\n');
@@ -875,6 +963,7 @@ async function executeOnce(
       });
     });
   } finally {
+    progress?.flush();
     if (sandboxHomeDir) rmSync(sandboxHomeDir, { recursive: true, force: true });
     for (const tempPath of createdTempPaths) {
       if (existsSync(tempPath)) {
@@ -890,6 +979,9 @@ async function executeOnce(
 
   const after = await worktreeState(ctx.worktreeDir);
   cancelled ||= ctx.signal.aborted;
+  const appServerUnavailable = rpcMode && !rpc?.started && !cancelled && !violation.violated;
+  if (appServerUnavailable || (rpcMode && !replied)) exitCode = 1;
+  if (replied && !exitCode && !cancelled) for (const m of carried) inbox?.receipt(m.messageId, 'applied');
   const context = trace.diagnose(stderr, exitCode, violation.violated, before, after);
   if (!cancelled && context.retryable && !exitCode) exitCode = 1;
   if (violation.violated && input.audit) {
@@ -911,6 +1003,7 @@ async function executeOnce(
   }
 
   return {
+    ...(appServerUnavailable ? { appServerUnavailable: true } : {}),
     executorKey: adapter.executorKey,
     exitCode,
     cancelled,
@@ -924,7 +1017,9 @@ async function executeOnce(
       totalTokens,
       ...(hasCost ? { estimatedCostCents } : {}),
     },
-    ...(!cancelled && exitCode !== 0 ? { failureContext: context } : {}),
+    ...(!cancelled && exitCode !== 0
+      ? { failureContext: started || rpc?.started ? { ...context, retryable: false } : context }
+      : {}),
     quotaExhausted: context.failureKind === 'quota_exhausted',
     stdout,
     stderr,

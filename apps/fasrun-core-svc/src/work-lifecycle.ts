@@ -77,6 +77,10 @@ import {
   matchesRequiredLabels,
   hasFreshHeartbeat,
   ExecutorActivitySchema,
+  SteerReceiptSchema,
+  ExecutionProgressSchema,
+  type SteerMessage,
+  type SteerReceipt,
   type ExecutionRunRecord,
 } from '@fasrun/plugin-environment-common';
 import { createKnowledgeRepository, withOrganizationLock } from '@fasrun/plugin-knowledge-backend';
@@ -105,6 +109,7 @@ type Deps = {
   telemetry: FasrunTelemetryRecorder;
   gateway: ReturnType<typeof createExecutionKeyClient>;
   risk: RiskGradedMergeService;
+  steeringScope: (work: WorkRecord) => Promise<string | undefined>;
   canContinueTask: (work: WorkRecord, actorId: string) => Promise<boolean>;
   triggerAccounts: (work: WorkRecord) => Promise<string[]>;
   approvalPolicy: (
@@ -132,6 +137,20 @@ type Deps = {
   queueWriteback: (work: WorkRecord, event: WriteEvent) => void;
   completed: (work: WorkRecord) => Promise<void>;
 };
+type Note = SteerMessage & { status: 'sent' | SteerReceipt['status']; updatedAt: string };
+function notes(meta: Record<string, unknown>, runId: string) {
+  const value = meta['steer:' + runId];
+  return Array.isArray(value) ? (value as Note[]) : [];
+}
+export function steerSummary(meta: Record<string, unknown>, runId: string) {
+  return notes(meta, runId).map(({ messageId, text, status, sentAt, updatedAt }) => ({
+    messageId,
+    status,
+    sentAt,
+    updatedAt,
+    text,
+  }));
+}
 type LogItem = { seq: number; timestamp: string; stream: string; text: string };
 const digest = (value: string) => createHash('sha256').update(value).digest('hex');
 const active = (r: ExecutionRunRecord) => ['preparing', 'running', 'waiting_input'].includes(r.status);
@@ -419,6 +438,7 @@ export function createWorkLifecycle(deps: Deps) {
     actorId: string,
     requestId: string,
     event:
+      | { steer: SteerMessage; runId: string; allowed: (work: WorkRecord) => Promise<boolean> }
       | { advance: string }
       | { continueTask: true; taskId?: string | undefined }
       | { child: GithubSnapshot; taskId: string }
@@ -454,6 +474,7 @@ export function createWorkLifecycle(deps: Deps) {
   ) {
     const after: Array<() => void> = [];
     let propagate: (() => Promise<void>) | undefined;
+    let invalidated = false;
     let released = false;
     let advance: string | undefined;
     let issued: ExecutionRunRecord | undefined;
@@ -469,6 +490,7 @@ export function createWorkLifecycle(deps: Deps) {
       const todos = deps.notificationsFor(entry, (fn) => after.push(fn));
       const work = await orch.findWorkById(orgId, workId);
       if (!work || ('action' in event && event.teamId && work.teamId !== event.teamId)) {
+        if ('steer' in event) throw new FasrunError(ErrorCodes.FORBIDDEN, '无权干预该执行');
         if ('action' in event) missing();
         return;
       }
@@ -495,7 +517,8 @@ export function createWorkLifecycle(deps: Deps) {
             : codeStep;
       if ('action' in event && !availableActions(work, steps, runs).includes(event.action))
         throw new FasrunError(ErrorCodes.CONFLICT, '当前状态不支持此操作');
-      if (ended(work) && 'returnRun' in event) throw new FasrunError(ErrorCodes.CONFLICT, '工作已结束');
+      if (ended(work) && ('returnRun' in event || 'steer' in event))
+        throw new FasrunError(ErrorCodes.CONFLICT, '工作已结束');
       if (
         'sync' in event &&
         (event.repair || event.review) &&
@@ -750,6 +773,78 @@ export function createWorkLifecycle(deps: Deps) {
         });
         await gate('needs_human', reason, newId('evt'), replanExhausted);
       };
+      const scopeStamp = async (s: StepRunRecord) => {
+        const base = await deps.steeringScope(work);
+        return base
+          ? digest(
+              JSON.stringify([
+                base,
+                work.authorizationRecordId,
+                s.cfvId,
+                work.teamId,
+                work.projectId,
+                repo,
+                config?.rawContent,
+                s.metadata['targetTaskId'],
+              ]),
+            )
+          : null;
+      };
+      const stopForChangedScope = async (step: StepRunRecord, r: ExecutionRunRecord) => {
+        const stamp = await scopeStamp(step);
+        const node = await env.findNodeById(orgId, r.nodeId!);
+        if (
+          !stamp ||
+          stamp !== step.metadata['steeringScope'] ||
+          !node ||
+          node.certRevokedAt ||
+          (r.callMode === 'personal_subscription' && node.ownerMemberId !== work.triggerMemberId)
+        ) {
+          await stop();
+          await needHuman(step, '授权或执行范围已变化，已停止本轮。请核验权限后在新沙箱重试。');
+          return true;
+        }
+        return false;
+      };
+      if ('steer' in event) {
+        if (!(await event.allowed(work))) throw new FasrunError(ErrorCodes.FORBIDDEN, '无权干预该执行');
+        const r = runs.find((r) => r.id === event.runId && r.teamId === work.teamId);
+        if (!r) throw new FasrunError(ErrorCodes.FORBIDDEN, '无权干预该执行');
+        if (
+          !current ||
+          r.stepRunId !== current.id ||
+          r.id !== current.metadata['runId'] ||
+          !r.nodeId ||
+          work.status !== 'executing' ||
+          current.stepId === 'ai_review' ||
+          current.status !== 'running' ||
+          r.status !== 'running'
+        )
+          throw new FasrunError(ErrorCodes.CONFLICT, '当前执行已结束、暂停或处于评审阶段');
+        if (await stopForChangedScope(current, r)) {
+          invalidated = true;
+          return;
+        }
+        const grpc = deps.transport();
+        const nodeId = r.nodeId;
+        if (!grpc?.isNodeConnected(nodeId)) throw new FasrunError(ErrorCodes.CONFLICT, '节点已断开');
+        const history = notes(current.metadata, r.id);
+        if (history.length >= 20) throw new FasrunError(ErrorCodes.CONFLICT, '本轮补充指令已达上限');
+        const message = event.steer;
+        await setStep(current, 'running', {
+          ['steer:' + r.id]: [...history, { ...message, status: 'sent', updatedAt: message.sentAt }],
+        });
+        await deps.audit.record(actor, 'orchestration.execution.steered', {
+          workId,
+          runId: r.id,
+          stepRunId: current.id,
+          messageId: message.messageId,
+          sentAt: message.sentAt,
+          textHash: digest(message.text),
+        });
+        after.push(() => grpc.sendToNode(nodeId, { kind: 'steer', runId: r.id, payload: message }));
+        return;
+      }
       // One shared work limit for review returns and CI repairs. Queue retries,
       // transport failures and the initial dispatch do not constitute replans.
       async function consumeReplan(target: StepRunRecord, reason: string) {
@@ -1038,6 +1133,11 @@ export function createWorkLifecycle(deps: Deps) {
           await release(run, 'cancelled');
           return needHuman(s, '没有符合本阶段执行器、登录状态和模型要求的在线节点。');
         }
+        const stamp = !reviewing ? await scopeStamp(s) : null;
+        const deferred =
+          stamp && stamp === s.metadata['steeringScope']
+            ? notes(s.metadata, String(s.metadata['runId'])).filter((m) => m.status === 'deferred')
+            : [];
         const assignment = { stageRole, executor, modelId: run.resolvedModel, modelSource: routeConfig.modelSource };
         if (result.dispatched) {
           const reviewBase = reviewing ? (codeStep?.metadata['repair'] as RepairTarget | undefined) : undefined;
@@ -1080,6 +1180,16 @@ export function createWorkLifecycle(deps: Deps) {
             chainEntry.model,
             {
               ...assignment,
+              ...(deferred.length
+                ? {
+                    deferred: deferred.map(({ messageId, actorId, text, sentAt }) => ({
+                      messageId,
+                      actorId,
+                      text,
+                      sentAt,
+                    })),
+                  }
+                : {}),
               ...(humanAnswer ? { humanAnswer } : {}),
               ...(lastFailure ? { previousFailure: lastFailure } : {}),
               commitPolicy: policy.commitPolicy,
@@ -1146,6 +1256,8 @@ export function createWorkLifecycle(deps: Deps) {
           ...assignment,
           assignment,
           ['assignment:' + run.id]: assignment,
+          steeringScope: stamp,
+          ['steer:' + run.id]: deferred,
           override: override ?? (queued ? s.metadata['override'] : null),
           repair: repair ?? null,
           ...(repair ? { repairAttempts: repair.attempt } : {}),
@@ -2525,6 +2637,48 @@ export function createWorkLifecycle(deps: Deps) {
           await deps.storage.put(logKey(orgId, run.id), Buffer.from(JSON.stringify(items.slice(-1000))));
           return;
         }
+        // Re-check on activity snapshots even when nobody opens the inspector.
+        if (
+          frame.kind === 'telemetry' &&
+          payload['activity'] &&
+          current.status === 'running' &&
+          current.metadata['steeringScope'] &&
+          (await stopForChangedScope(current, run))
+        )
+          return;
+        if (frame.kind === 'telemetry' || frame.kind === 'status') {
+          const receipt = SteerReceiptSchema.safeParse(payload['receipt']);
+          const progress = ExecutionProgressSchema.safeParse(payload['progress']);
+          const patch: Record<string, unknown> = {};
+          if (receipt.success) {
+            const history = notes(current.metadata, run.id);
+            const { messageId, status } = receipt.data;
+            const prior = history.find((m) => m.messageId === messageId);
+            if (
+              prior &&
+              prior.status !== 'applied' &&
+              prior.status !== status &&
+              !(prior.status === 'acknowledged' && status !== 'applied')
+            ) {
+              const updatedAt = new Date().toISOString();
+              patch['steer:' + run.id] = history.map((m) => (m === prior ? { ...m, status, updatedAt } : m));
+              await deps.audit.record(actor, 'orchestration.execution.steer_' + status, {
+                workId,
+                runId: run.id,
+                messageId,
+              });
+            }
+          }
+          if (progress.success) {
+            const p = progress.data;
+            patch['progress:' + run.id] = {
+              currentStep: redactNodeText(p.currentStep, 160),
+              activeTool: redactNodeText(p.activeTool, 80),
+              planItems: p.planItems.map((i) => ({ status: i.status, text: redactNodeText(i.text, 160) })),
+            };
+          }
+          if (Object.keys(patch).length) await setStep(current, current.status, patch);
+        }
         const usageSummary = reportedUsage(payload, run.usageSummary);
         const actualModel = reportedModel(payload['actualModel']) ?? run.actualModel;
         if (frame.kind === 'telemetry') {
@@ -2989,6 +3143,7 @@ export function createWorkLifecycle(deps: Deps) {
       if (todo.kind === 'waiting_input') {
         const run = runs.find((r) => r.status === 'waiting_input' && todo.gateId.includes(':' + r.id + ':'));
         if (!current || !run || !run.nodeId) return;
+        if (current.metadata['steeringScope'] && (await stopForChangedScope(current, run))) return;
         humanAnswer = redactNodeText(answerText || selected);
         const node = run.nodeId,
           grpc = deps.transport();
@@ -3078,6 +3233,7 @@ export function createWorkLifecycle(deps: Deps) {
       );
     if (advance) await change(orgId, workId, actorId, requestId, { advance });
     if (released && !('queued' in event)) await wake(orgId);
+    if (invalidated) throw new FasrunError(ErrorCodes.FORBIDDEN, '授权或执行范围已变化，本轮已停止');
   }
   async function disconnected(orgId: string, runId: string, nodeId: string) {
     const env = createEnvironmentRepository(deps.db);
@@ -3150,13 +3306,25 @@ export function createWorkLifecycle(deps: Deps) {
       if (t.gateId !== 'intake:' + t.workId && !t.gateId.startsWith(t.kind + ':' + t.workId + ':')) return;
       await change(todo.orgId, todo.todo.workId, todo.actorId, todo.requestId, { todo });
     },
+    async steer(
+      orgId: string,
+      workId: string,
+      runId: string,
+      requestId: string,
+      steer: SteerMessage,
+      allowed: (work: WorkRecord) => Promise<boolean>,
+    ) {
+      await change(orgId, workId, steer.actorId, requestId, { steer, runId, allowed });
+    },
     async receive(frame: NodeFrameEvent) {
       if (
         !frame.frame.runId ||
         (!['status', 'question', 'log'].includes(frame.frame.kind) &&
           !(
             frame.frame.kind === 'telemetry' &&
-            (frame.frame.payload['activity'] != null ||
+            (frame.frame.payload['receipt'] != null ||
+              frame.frame.payload['progress'] != null ||
+              frame.frame.payload['activity'] != null ||
               frame.frame.payload['tokens'] != null ||
               frame.frame.payload['actualModel'] != null)
           ))

@@ -44,11 +44,11 @@ import {
   policyFor,
   requiresPrApproval,
 } from './work-delivery.js';
-import { createWorkLifecycle, availableActions } from './work-lifecycle.js';
+import { createWorkLifecycle, availableActions, steerSummary } from './work-lifecycle.js';
 import { matchesIntegrationScope, selectIntegration } from '@fasrun/plugin-connect-common';
 // FASRUN-CORE-SVC host (SF-1 D-5, SF-6 D-2): the only backend host with a database; /readyz checks core migrations; hosts optional mTLS gRPC server for FASRUN-NODE-SVC.
 import { AsyncLocalStorage } from 'node:async_hooks';
-import { createHash, createHmac, randomBytes, timingSafeEqual } from 'node:crypto';
+import { createHash, createHmac, randomBytes, randomUUID, timingSafeEqual } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -6123,6 +6123,72 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
         .send(Buffer.from(bytes));
     },
   );
+  async function canSteer(request: FastifyRequest, work: WorkRecord) {
+    const p = request.fasrunPrincipal!;
+    if (
+      !p.memberId ||
+      p.kind === 'service' ||
+      p.orgId !== work.orgId ||
+      !work.teamId ||
+      !canViewWork(work, await machineScope(request))
+    )
+      return false;
+    if (p.memberId === work.triggerMemberId) return true;
+    const roles = await rbacRepo.listActiveRoleAssignments(work.orgId, p.memberId);
+    const manages = roles.some(
+      (r) =>
+        (r.scopeType === 'organization' &&
+          r.scopeRefId === work.orgId &&
+          ['org_admin', 'team_lead'].includes(r.roleCode)) ||
+        (r.scopeType === 'team' && r.scopeRefId === work.teamId && r.roleCode === 'team_lead'),
+    );
+    return (
+      manages &&
+      !!(
+        await wrappedHostAuth?.authorize?.({
+          principal: p,
+          permission: 'work.intervene',
+          scopeType: 'team',
+          scopeId: work.teamId,
+        })
+      )?.allowed
+    );
+  }
+  assembled.server.post(
+    '/api/orchestration/v1/works/:id/runs/:runId/steer',
+    {
+      config: {
+        fasrunAuth: {
+          permission: 'work.view',
+          risk: { readOnly: false, destructive: false, idempotent: false },
+          summary: '补充当前执行指令',
+        },
+      },
+    },
+    async (request) => {
+      const p = request.fasrunPrincipal!;
+      const { id, runId } = request.params as { id: string; runId: string };
+      const input = request.body as { text?: unknown } | null;
+      if (!p.memberId || p.kind === 'service') throw new FasrunError(ErrorCodes.FORBIDDEN, '无权干预该执行');
+      if (
+        !input ||
+        Object.keys(input).length !== 1 ||
+        typeof input.text !== 'string' ||
+        !input.text.trim() ||
+        input.text.length > 2000 ||
+        input.text.includes('\0')
+      )
+        throw new FasrunError(ErrorCodes.VALIDATION_FAILED, '仅接受 1 至 2000 字符的澄清内容');
+      const message = {
+        messageId: randomUUID(),
+        actorId: p.memberId,
+        text: redactNodeText(input.text.trim(), 2000),
+        sentAt: new Date().toISOString(),
+      };
+      await lifecycle.steer(p.orgId, id, runId, request.id, message, (work) => canSteer(request, work));
+      return { messageId: message.messageId, sentAt: message.sentAt, status: 'sent' };
+    },
+  );
   async function mayReturnAsAdmin(request: FastifyRequest, teamId: string) {
     const principal = request.fasrunPrincipal!;
     if (!principal.memberId) return false;
@@ -6405,11 +6471,27 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
         )
           ? (await knowledgeRepo.listGuidelines(work.orgId)).filter((g) => !g.teamId || g.teamId === work.teamId)
           : [];
+        const maySteer = await canSteer(request, work);
         const runInfo = (stepRunId: string, id: string) => {
           const meta = steps.find((s) => s.id === stepRunId)?.metadata;
           const activeAttempt = meta?.['runId'] === id;
           return {
             activity: meta?.['activity:' + id],
+            progress: meta?.['progress:' + id],
+            canSteer:
+              maySteer &&
+              activeAttempt &&
+              !!meta?.['steeringScope'] &&
+              work.status === 'executing' &&
+              visibleRuns.some((r) => r.id === id && r.status === 'running') &&
+              steps.some(
+                (s) =>
+                  s.id === stepRunId &&
+                  s.status === 'running' &&
+                  s.stepId !== 'ai_review' &&
+                  s.cfvId === work.currentCfvId,
+              ),
+            ...(meta && (maySteer || logAccess?.allowed) ? { instructions: steerSummary(meta, id) } : {}),
             sandboxMode: meta?.['sandbox:' + id] ?? (activeAttempt ? meta?.['sandboxMode'] : undefined),
             delivery: attemptDelivery(meta, id),
           };
@@ -7400,6 +7482,34 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
     gateway: executionKeys,
     risk: riskGradedMergeService,
     approvalPolicy,
+    async steeringScope(work) {
+      if (!work.repo || !work.teamId) return;
+      const [auth, revoked, roles, binding] = await Promise.all([
+        identityAuthorizationRepo.findAuthorizationRecordById(work.orgId, work.authorizationRecordId),
+        identityAuthorizationRepo.findRevocationByRecordId(work.orgId, work.authorizationRecordId),
+        rbacRepo.listActiveRoleAssignments(work.orgId, work.triggerMemberId),
+        knowledgeRepo.getRepoSetting(work.orgId, work.repo),
+      ]);
+      if (!auth || revoked || !binding || binding.teamId !== work.teamId) return;
+      const template = binding.defaultEnvTemplateId
+        ? await environmentRepository.findEnvTemplateById(work.orgId, binding.defaultEnvTemplateId)
+        : (await environmentRepository.listEnvTemplates(work.orgId))[0];
+      if (!template) return;
+      return JSON.stringify([
+        auth.policyVersion,
+        auth.grantedPermissions,
+        auth.receiveScope,
+        binding.id,
+        template.id,
+        template.version,
+        roles
+          .filter(
+            (r) => r.scopeType === 'organization' || r.scopeRefId === work.teamId || r.scopeRefId === work.projectId,
+          )
+          .map((r) => [r.scopeType, r.scopeRefId, r.roleCode].join('/'))
+          .sort(),
+      ]);
+    },
     async canContinueTask(work, actorId) {
       const roles =
         actorId === work.triggerMemberId ? [] : await rbacRepo.listActiveRoleAssignments(work.orgId, actorId);

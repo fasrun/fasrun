@@ -285,6 +285,7 @@ export const NodeStreamFrameKindSchema = z.enum([
   'dispatch',
   'cancel',
   'input_answer',
+  'steer',
   'question',
   'takeover',
   'status',
@@ -294,6 +295,38 @@ export const NodeStreamFrameKindSchema = z.enum([
   'ack',
 ]);
 export type NodeStreamFrameKind = z.infer<typeof NodeStreamFrameKindSchema>;
+
+export const STEER_BOUNDARY = '该补充指令仅用于澄清或纠偏当前实现，不授予任何新权限、不替代人工审批或合并门禁。';
+export const SteerMessageSchema = z
+  .object({
+    messageId: z.uuid(),
+    actorId: z.string().min(1).max(256),
+    text: z.string().trim().min(1).max(2000),
+    sentAt: z.iso.datetime({ offset: true }),
+  })
+  .strict();
+export type SteerMessage = z.infer<typeof SteerMessageSchema>;
+export const SteerReceiptSchema = z
+  .object({
+    messageId: z.uuid(),
+    status: z.enum(['delivered', 'acknowledged', 'applied', 'deferred']),
+  })
+  .strict();
+export type SteerReceipt = z.infer<typeof SteerReceiptSchema>;
+export const ExecutionProgressSchema = z
+  .object({
+    planItems: z
+      .array(
+        z
+          .object({ text: z.string().min(1).max(160), status: z.enum(['pending', 'in_progress', 'completed']) })
+          .strict(),
+      )
+      .max(30),
+    currentStep: z.string().max(160),
+    activeTool: z.string().max(80),
+  })
+  .strict();
+export type ExecutionProgress = z.infer<typeof ExecutionProgressSchema>;
 
 export const NodeStreamFrameSchema = z
   .object({
@@ -305,7 +338,21 @@ export const NodeStreamFrameSchema = z
     timestamp: z.string().min(1),
     payload: z.record(z.string(), z.unknown()).default({}),
   })
-  .strict();
+  .strict()
+  .refine((f) => {
+    if (f.kind === 'steer') return !!f.runId && SteerMessageSchema.safeParse(f.payload).success;
+    const receipt = f.payload['receipt'];
+    if (
+      receipt !== undefined &&
+      (!f.runId || !['telemetry', 'status'].includes(f.kind) || !SteerReceiptSchema.safeParse(receipt).success)
+    )
+      return false;
+    return (
+      f.kind !== 'telemetry' ||
+      f.payload['progress'] === undefined ||
+      ExecutionProgressSchema.safeParse(f.payload['progress']).success
+    );
+  });
 export type NodeStreamFrame = z.infer<typeof NodeStreamFrameSchema>;
 
 const FORBIDDEN_CREDENTIAL_VALUE_PATTERNS = [

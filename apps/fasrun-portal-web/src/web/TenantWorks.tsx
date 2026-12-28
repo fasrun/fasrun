@@ -262,6 +262,9 @@ export function TenantWorks({
           : undefined;
       return {
         ...context,
+        ...(context.runs.some((r) => r.canSteer)
+          ? { steer: (runId: string, text: string) => portalApi.steer(id, runId, text) }
+          : {}),
         triggerMemberName:
           summary?.triggerMemberId === session.user.memberId
             ? (personName(data.member) ?? '我')

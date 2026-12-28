@@ -139,6 +139,7 @@ export async function serveNode(
     pnpmStoreDir?: string;
     prewarmDependencies?: boolean;
     stallTimeoutMs?: number;
+    codexAppServer?: boolean;
     repositories?: Record<string, string>;
     personalSubscriptionLoggedIn?: Parameters<typeof executors>[0];
     tls: { certPath: string; keyPath: string; caPath: string };
@@ -157,6 +158,7 @@ export async function serveNode(
     ...(config.pnpmStoreDir ? { pnpmStoreDir: config.pnpmStoreDir } : {}),
     ...(config.prewarmDependencies ? { prewarmDependencies: true } : {}),
     ...(config.repositories ? { repositories: config.repositories } : {}),
+    codexAppServer: config.codexAppServer === true,
     ...(scope ? { processScope: scope } : {}),
     ...(typeof config.stallTimeoutMs === 'number' && config.stallTimeoutMs > 0
       ? { stallTimeoutMs: config.stallTimeoutMs }

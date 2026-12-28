@@ -1153,6 +1153,12 @@ export const portalApi = {
       '/api/orchestration/v1/work-create-options?' + new URLSearchParams({ teamId, repo }).toString(),
       signal,
     ),
+  steer: (id: string, runId: string, text: string) =>
+    request<{ messageId: string; sentAt: string; status: 'sent' }>(
+      works + '/' + encodeURIComponent(id) + '/runs/' + encodeURIComponent(runId) + '/steer',
+      undefined,
+      { text },
+    ),
   continueTask: (id: string, taskId: string) =>
     request<{ workId: string }>(works + '/' + encodeURIComponent(id) + '/continue-task', undefined, { taskId }),
   create: (input: object, key: string) => request<{ work: Work }>(works, undefined, input, key),
