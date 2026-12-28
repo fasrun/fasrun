@@ -300,7 +300,7 @@ export function createWorkLifecycle(deps: Deps) {
     }
     const key = callMode === 'team_api' ? await issue(event, work, run.resolvedModel ?? configuredModel) : undefined;
     if (typeof key === 'string') return key;
-    return (traceId: string, parentSpanId: string, answer = '') => {
+    return (traceId: string, parentSpanId: string) => {
       const grpc = deps.transport();
       if (!grpc?.isNodeConnected(nodeId)) {
         void disconnected(orgId, run.id, nodeId).catch(() => undefined);
@@ -335,7 +335,6 @@ export function createWorkLifecycle(deps: Deps) {
           timeoutMs: template.timeoutSeconds * 1000,
           allowedDomains: template.allowedDomains,
           allowedTools: template.allowedTools,
-          answer,
         },
       });
     };
@@ -712,7 +711,7 @@ export function createWorkLifecycle(deps: Deps) {
         isNodeReady: (nodeId) => deps.transport()?.isNodeConnected(nodeId) ?? false,
         repository: createSchedulerRepository(db('environment')),
       });
-      let answer = '';
+      let humanAnswer = '';
       const release = async (run: ExecutionRunRecord, finalStatus: 'completed' | 'failed' | 'cancelled') => {
         await scheduler.completeRunAndRelease({ ...actor, runId: run.id, finalStatus });
         if (active(run)) await revoke(run, finalStatus === 'completed');
@@ -1037,6 +1036,8 @@ export function createWorkLifecycle(deps: Deps) {
             chainEntry.model,
             {
               ...assignment,
+              ...(humanAnswer ? { humanAnswer } : {}),
+              ...(lastFailure ? { previousFailure: lastFailure } : {}),
               commitPolicy: policy.commitPolicy,
               specDraft: spec,
               ...(spec ? { workKey: work!.workKey } : {}),
@@ -1070,7 +1071,7 @@ export function createWorkLifecycle(deps: Deps) {
             return needHuman(s, send);
           }
           if (result.callMode === 'team_api') issued = run;
-          after.push(() => send(traceId, rootSpanId, answer));
+          after.push(() => send(traceId, rootSpanId));
         }
         if (!queued || result.dispatched) {
           await deps.audit.record(
@@ -1665,16 +1666,16 @@ export function createWorkLifecycle(deps: Deps) {
           previous?.status === 'closed'
         )
           return conflict('当前执行不可打回');
-        answer = redactNodeText(event.reason, 1000);
-        await deps.audit.record(actor, 'orchestration.review.returned', { workId, runId: run.id, reason: answer });
+        humanAnswer = redactNodeText(event.reason, 1000);
+        await deps.audit.record(actor, 'orchestration.review.returned', { workId, runId: run.id, reason: humanAnswer });
         await stopGates();
         if (previous) {
           const attempt = count(current.metadata['repairAttempts']) + 1;
           if (attempt > policy.maxRepairs) return needHuman(current, '原分支续修已达上限，请人工处理。');
           if (!(await consumeReplan(current, 'review_return'))) return;
           const target = repairTarget(previous, attempt);
-          target.diagnostics.unshift(answer);
-          answer = '';
+          target.diagnostics.unshift(humanAnswer);
+          humanAnswer = '';
           const data = await deps.refs.write!({
             orgId,
             plugin: 'orchestration',
@@ -2260,12 +2261,10 @@ export function createWorkLifecycle(deps: Deps) {
         if (run.id !== event.advance || current.status !== 'completed' || work.status !== 'executing') return;
         const fail = async (s: StepRunRecord, reason: string) => {
           await setStep(s, 'failed', { summary: reason });
-          answer = reason;
           const next = repair && nextRepair(repair, policy.maxRepairs, reason);
           if (repair && !next) return needHuman(current, '已达到原分支续修上限，请人工处理。');
           if (!(await consumeReplan(current, 'review_rejected'))) return;
           if (next) {
-            answer = '';
             await dispatch(current, 0, undefined, next, current.metadata['override'] as StepExecutor | undefined);
           } else await dispatch(current, { retryAfter: reason });
         };
@@ -2772,7 +2771,6 @@ export function createWorkLifecycle(deps: Deps) {
         )
           return needHuman(current, summary || '执行未通过校验');
         else {
-          answer = summary;
           await dispatch(current, { retryAfter: summary });
         }
         return;
@@ -2936,7 +2934,7 @@ export function createWorkLifecycle(deps: Deps) {
       if (todo.kind === 'waiting_input') {
         const run = runs.find((r) => r.status === 'waiting_input' && todo.gateId.includes(':' + r.id + ':'));
         if (!current || !run || !run.nodeId) return;
-        answer = redactNodeText(answerText || selected);
+        humanAnswer = redactNodeText(answerText || selected);
         const node = run.nodeId,
           grpc = deps.transport();
         if (grpc?.isNodeConnected(node)) {
@@ -2947,7 +2945,7 @@ export function createWorkLifecycle(deps: Deps) {
             grpc.sendToNode(node, {
               kind: 'input_answer',
               runId: run.id,
-              payload: { answer, questionId: current.metadata['questionId'] },
+              payload: { answer: humanAnswer, questionId: current.metadata['questionId'] },
             });
           });
         } else {

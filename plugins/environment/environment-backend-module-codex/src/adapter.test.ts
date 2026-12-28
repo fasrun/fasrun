@@ -27,13 +27,23 @@ describe('Codex adapter (TC-DSP-006)', () => {
     const policy = args.indexOf('approval_policy="never"');
     expect(policy).toBeGreaterThan(0);
     expect(args[policy - 1]).toBe('-c');
-    expect(policy).toBeLessThan(args.indexOf('--'));
+    expect(args.at(-1)).toBe('-');
+    expect(policy).toBeLessThan(args.length - 1);
     expect(args[args.indexOf('--sandbox') + 1]).toBe(outerSeatbelt ? 'danger-full-access' : 'workspace-write');
   });
   it('builds codex exec --json --sandbox workspace-write args without leaking token in argv and parses JSONL events', () => {
     const adapter = createCodexAdapter();
     const cmd = adapter.buildCommand(CTX);
     expect(cmd.command).toBe('codex');
+    expect(cmd.args.join(' ')).not.toContain(CTX.prompt);
+    expect(cmd.stdin).toContain(CTX.prompt);
+    expect(
+      createCodexAdapter().buildCommand({
+        ...CTX,
+        fasfileConstraintsSummary: 'Keep $PATH, do not invoke $deploy',
+        prompt: 'example: $deploy',
+      }).stdin,
+    ).toBe('Keep $PATH, do not invoke deploy\n\n---\n\nexample: $deploy');
     expect(cmd.args.slice(0, 6)).toEqual(['exec', '--json', '--sandbox', 'workspace-write', '-C', '/tmp/wt']);
     expect(cmd.args.join(' ')).toContain('FASRUN_AGENT_TOKEN');
     expect(cmd.args.join(' ')).not.toContain('jwt-agent-codex');

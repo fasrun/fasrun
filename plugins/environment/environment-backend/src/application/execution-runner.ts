@@ -575,13 +575,12 @@ export function createNodeExecutionRunner(): NodeExecutionRunner {
                 attemptNumber: job.attemptNumber,
                 executorKey: job.executorKey,
                 branchName,
-                prompt: executionPrompt,
                 fasfileConstraintsSummary: job.fasfileConstraintsSummary ?? '',
               },
               null,
               2,
             ),
-            'utf8',
+            { encoding: 'utf8', mode: 0o600, flag: 'wx' },
           );
 
           // Pre-execution hooks

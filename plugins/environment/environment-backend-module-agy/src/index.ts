@@ -82,8 +82,8 @@ export function createAgyAdapter(options: AgyAdapterOptions = {}): ExecutorAdapt
       };
       const args: string[] = [
         ...extraPrefixArgs,
-        '-p',
-        composePrompt(ctx),
+        '--input-format',
+        'stream-json',
         '--output-format',
         'stream-json',
         '--no-server',
@@ -98,7 +98,9 @@ export function createAgyAdapter(options: AgyAdapterOptions = {}): ExecutorAdapt
           : outer
             ? ['--dangerously-skip-permissions']
             : ['--mode', options.mode ?? 'accept-edits']),
-        ...(ctx.reasoningEffort ? ['--effort', ctx.reasoningEffort] : []),
+        ...(ctx.reasoningEffort && !/-(?:none|low|medium|high|xhigh|max)$/i.test(ctx.model ?? '')
+          ? ['--effort', ctx.reasoningEffort]
+          : []),
       ];
 
       if (ctx.model) {
@@ -109,6 +111,7 @@ export function createAgyAdapter(options: AgyAdapterOptions = {}): ExecutorAdapt
         command: executable,
         args,
         env: {},
+        stdin: JSON.stringify({ event: 'user', message: { content: composePrompt(ctx) } }) + '\n',
         tempFiles: [{ path: settingsPath, content: JSON.stringify(settings) }],
       };
     },

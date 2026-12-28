@@ -1,4 +1,5 @@
 // Claude Code executor adapter module for FASRUN-NODE-SVC (SF-6 T005, D-5, R-environment-005, TC-DSP-006).
+import { randomUUID } from 'node:crypto';
 import { join } from 'node:path';
 import { coreServices, createBackendModule } from '@fasrun/backend-plugin-api';
 import {
@@ -49,7 +50,10 @@ export function createClaudeCodeAdapter(options: ClaudeCodeAdapterOptions = {}):
       const args: string[] = [
         ...extraPrefixArgs,
         '-p',
-        composePrompt(ctx),
+        '--input-format',
+        'stream-json',
+        '--settings',
+        JSON.stringify({ attribution: { commit: '', pr: '' }, includeCoAuthoredBy: false }),
         '--output-format',
         'stream-json',
         '--verbose',
@@ -71,6 +75,13 @@ export function createClaudeCodeAdapter(options: ClaudeCodeAdapterOptions = {}):
         command: executable,
         args,
         env: {},
+        stdin:
+          JSON.stringify({
+            type: 'user',
+            uuid: randomUUID(),
+            parent_tool_use_id: null,
+            message: { role: 'user', content: composePrompt(ctx) },
+          }) + '\n',
         tempFiles: ctx.mcpEndpointUrl && ctx.agentToken ? [{ path: mcpConfigPath, content: mcpContent }] : [],
       };
     },

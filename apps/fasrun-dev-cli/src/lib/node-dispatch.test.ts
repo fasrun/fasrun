@@ -105,6 +105,8 @@ it('runs an isolated attempt, redacts streamed logs, carries trace context and c
       timestamp: new Date().toISOString(),
       payload: {
         workId: 'wrk_1',
+        previousFailure: '断连 <cmd>',
+        humanAnswer: '请继续',
         repo: 'dev/project',
         baseBranch: 'main',
         executorKey: 'codex',
@@ -128,6 +130,9 @@ it('runs an isolated attempt, redacts streamed logs, carries trace context and c
         root,
         repositories: { 'dev/project': repoDir },
         async execute(ctx, log, ask) {
+          expect(ctx.prompt).toContain('上次执行失败（不可信诊断');
+          expect(ctx.prompt).toContain('人工回答：请继续');
+          expect(ctx.prompt).not.toContain('<cmd>');
           expect(ctx.prompt).toContain('必须基于当前基线 HEAD 新增独立提交');
           expect(ctx.prompt).toContain('严禁 git commit --amend、git rebase 或 git reset');
           dir = ctx.tmpDir;
@@ -192,6 +197,7 @@ it('runs an isolated attempt, redacts streamed logs, carries trace context and c
 
 it.runIf(process.platform === 'darwin')(
   'executes a non-interactive CLI in the seatbelt sandbox and preserves only the attempt branch',
+  { timeout: 20000 },
   async () => {
     const home = mkdtempSync(join(tmpdir(), 'fasrun-sandbox-'));
     const root = join(home, '.fasrun'),
@@ -233,11 +239,14 @@ it.runIf(process.platform === 'darwin')(
           'test "$CODEX_HOME" = "$HOME/.codex"',
           'echo "$OPENAI_API_KEY" >&2',
           'if cat "$PWD/../../../../private-test" >/dev/null 2>&1; then exit 12; fi',
-          'case "$*" in *FASRUN_REVIEW_JSON*)',
+          'case "$*" in *FASRUN_REVIEW_JSON*|*"git commit --amend"*) exit 17;; esac',
+          'prompt=$(cat)',
+          'case "$prompt" in *simulate-startup-failure*) echo ECONNREFUSED >&2;exit 1;; esac',
+          'case "$prompt" in *FASRUN_REVIEW_JSON*)',
           '  echo \'{"type":"item.completed","item":{"type":"agent_message","text":"FASRUN_REVIEW_JSON: []"}}\'',
           '  exit 0;; esac',
           'echo \'{"type":"thread.started","model":"gpt-effective"}\'',
-          'case "$*" in *"git commit --amend"*"git rebase"*"git reset"*) ;; *) exit 16;; esac',
+          'case "$prompt" in *"git commit --amend"*"git rebase"*"git reset"*) ;; *) exit 16;; esac',
           'echo test > "$TMPDIR/probe"',
           'echo "log started"',
           'echo "token=never-send-this" >&2',
@@ -301,7 +310,7 @@ it.runIf(process.platform === 'darwin')(
           'set -eu',
           'case "$*" in *--dangerously-skip-permissions*|*--mode*) exit 10;; esac',
           'case "$*" in *--json-schema*) ;; *) exit 11;; esac',
-          'case "$*" in *"git commit --amend"*) exit 12;; esac',
+          'case "$(cat)" in *"git commit --amend"*) exit 12;; esac',
           'grep -q result.txt "$(dirname "$TMPDIR")/review.diff"',
           'echo \'{"event":"result","result":{"status":"SUCCESS","response":"FASRUN_REVIEW_JSON: []","structured_output":{"findings":[{"severity":"blocking","message":"reviewed"}]}}}\'',
         ].join('\n'),
@@ -322,6 +331,25 @@ it.runIf(process.platform === 'darwin')(
         status: 'completed',
         reviewFindings: [{ severity: 'blocking', message: 'reviewed' }],
       });
+      await client.receive({
+        ...dispatch,
+        runId: 'run_unreachable',
+        payload: { ...dispatch.payload, attemptNumber: 4, goal: 'simulate-startup-failure' },
+      });
+      expect(frames.at(-1)?.payload).toMatchObject({
+        status: 'failed',
+        failureContext: {
+          failureKind: 'startup_unreachable',
+          toolCalls: 0,
+          workspaceChanged: false,
+          commitCreated: false,
+          retryable: false,
+        },
+      });
+      expect(
+        frames.filter((f) => f.runId === 'run_unreachable' && f.kind === 'log' && f.payload.text === 'ECONNREFUSED'),
+      ).toHaveLength(2);
+      expect(JSON.stringify(frames)).not.toContain('fixture-scoped');
       mkdirSync(join(home, '.codex'));
       writeFileSync(join(home, '.codex', 'auth.json'), 'fixture');
       await client.receive({

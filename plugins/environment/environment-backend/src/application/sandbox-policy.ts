@@ -1,5 +1,6 @@
 // Shared SandboxPolicyEnforcer and streaming adapter executor for Claude Code, Codex, and Agy (SF-6 T005, D-5, R-environment-005, TC-DSP-006, TC-SEC-007).
 import { spawn, spawnSync, type ChildProcess } from 'node:child_process';
+import { randomUUID } from 'node:crypto';
 import {
   closeSync,
   constants,
@@ -21,6 +22,13 @@ import { dirname, join, resolve, sep } from 'node:path';
 import type { AuditService } from '@fasrun/backend-plugin-api';
 import type { ExecutionUsageSummary, ExecutorKey } from '@fasrun/plugin-environment-common';
 import type { ExecutorAdapter, ExecutorInvocationContext, ExecutorStreamEvent } from '@fasrun/plugin-environment-node';
+import {
+  ExecutionTrace,
+  stripImages,
+  worktreeState,
+  classifyExecutorFailure,
+  type ExecutorFailureContext,
+} from './executor-diagnostics.js';
 
 export const DEFAULT_SENSITIVE_READ_SUBPATHS = ['.ssh', '.aws', '.config/gh', '.fasrun'] as const;
 
@@ -90,6 +98,9 @@ export function buildSandboxedEnv(
   const env: Record<string, string> = {
     PATH: options.basePath ?? '/usr/local/bin:/opt/homebrew/bin:/usr/bin:/bin',
     TMPDIR: join(dirname(options.sandboxHomeDir), 'scratch'),
+    ...(ctx.executorKey === 'claude-code'
+      ? { CLAUDE_CODE_TMPDIR: ctx.tmpDir, CLAUDE_CODE_PRINT_BG_WAIT_CEILING_MS: '0' }
+      : {}),
     HOME: options.sandboxHomeDir,
     XDG_RUNTIME_DIR: options.sandboxHomeDir,
     XDG_STATE_HOME: join(options.sandboxHomeDir, 'state'),
@@ -601,6 +612,7 @@ export interface SandboxedExecutionResult {
   readonly stdout: string;
   readonly stderr: string;
   readonly tempFilesCleaned: boolean;
+  readonly failureContext?: ExecutorFailureContext;
 }
 
 /**
@@ -608,7 +620,40 @@ export interface SandboxedExecutionResult {
  * `adapter.parseStreamLine`, collecting token usage, handling AbortSignal cancellation, auditing
  * OS sandbox violations, and cleaning up ephemeral MCP/settings/profile files on exit.
  */
-export async function executeSandboxedAdapter(input: {
+export async function executeSandboxedAdapter(input: SandboxedInvocation): Promise<SandboxedExecutionResult> {
+  const baseline = await worktreeState(input.ctx.worktreeDir);
+  const first = await executeOnce(input, baseline);
+  if (!first.failureContext?.retryable || input.ctx.signal.aborted) return first;
+  const notice = {
+    type: 'log',
+    stream: 'stderr',
+    text: '执行器启动时断连或未返回内容，确认无执行痕迹，在当前尝试内重试一次。',
+  } as const;
+  const current = await worktreeState(input.ctx.worktreeDir);
+  if (!current || current.dirty || current.head !== baseline?.head || input.ctx.signal.aborted)
+    return {
+      ...first,
+      cancelled: input.ctx.signal.aborted,
+      failureContext: {
+        ...first.failureContext,
+        workspaceChanged: !current || current.dirty,
+        commitCreated: !!current && current.head !== baseline?.head,
+        retryable: false,
+      },
+    };
+  input.onEvent?.(notice);
+  const second = await executeOnce(input, current);
+  return {
+    ...second,
+    ...(second.failureContext ? { failureContext: { ...second.failureContext, retryable: false } } : {}),
+    events: [...first.events, notice, ...second.events],
+    stdout: [first.stdout, second.stdout].filter(Boolean).join('\n'),
+    stderr: [first.stderr, notice.text, second.stderr].filter(Boolean).join('\n'),
+    tempFilesCleaned: first.tempFilesCleaned && second.tempFilesCleaned,
+  };
+}
+
+interface SandboxedInvocation {
   readonly adapter: ExecutorAdapter;
   readonly pnpmStoreDir?: string | undefined;
   readonly cliReleaseDir?: string | undefined;
@@ -623,7 +668,13 @@ export async function executeSandboxedAdapter(input: {
   readonly onEvent?: (event: ExecutorStreamEvent) => void;
   readonly onUsage?: (snapshot: ExecutionUsageSummary) => void;
   readonly onChildProcess?: (child: ChildProcess) => void;
-}): Promise<SandboxedExecutionResult> {
+}
+
+async function executeOnce(
+  input: SandboxedInvocation,
+  before: Awaited<ReturnType<typeof worktreeState>>,
+): Promise<SandboxedExecutionResult> {
+  const trace = new ExecutionTrace(input.ctx.executorKey);
   const { adapter, ctx } = input;
   const killGraceMs = input.killGraceMs ?? 200;
   mkdirSync(ctx.tmpDir, { recursive: true });
@@ -642,7 +693,6 @@ export async function executeSandboxedAdapter(input: {
   let totalTokens = 0;
   let estimatedCostCents = 0;
   let hasCost = false;
-  let quotaExhausted = false;
   let cancelled = false;
   let stdout = '';
   let stderr = '';
@@ -656,11 +706,16 @@ export async function executeSandboxedAdapter(input: {
     if (ctx.modelScopedApiKey) text = text.replaceAll(ctx.modelScopedApiKey, '[REDACTED]');
     return text;
   };
-  const consumeLine = (rawLine: string): void => {
-    const trimmed = redact(rawLine.trim());
+  const consumeLine = (rawLine: string, newline = true): void => {
+    const safe = redact(stripImages(rawLine));
+    stdout += safe + (newline ? '\n' : '');
+    const trimmed = safe.trim();
     if (!trimmed) return;
     const parsed = adapter.parseStreamLine(trimmed);
+    trace.observe(trimmed, parsed);
     for (const evt of parsed) {
+      if (evt.type === 'quota_exhausted' && classifyExecutorFailure(evt.message).failureKind !== 'quota_exhausted')
+        continue;
       events.push(evt);
       if (evt.type === 'result' && evt.exitCode !== 0) streamFailure = evt.exitCode;
       if (evt.type === 'usage') {
@@ -677,11 +732,15 @@ export async function executeSandboxedAdapter(input: {
           estimatedCostCents += evt.usage.estimatedCostCents;
           hasCost = true;
         }
-      } else if (evt.type === 'quota_exhausted') {
-        quotaExhausted = true;
       }
       input.onEvent?.(evt);
     }
+  };
+
+  const consumeStderr = (line: string, newline = true) => {
+    const safe = redact(stripImages(line));
+    stderr += safe + (newline ? '\n' : '');
+    if (safe) input.onEvent?.({ type: 'log', stream: 'stderr', text: safe });
   };
 
   try {
@@ -708,11 +767,38 @@ export async function executeSandboxedAdapter(input: {
     }
 
     exitCode = await new Promise<number>((resolveCode) => {
-      const child = spawn(wrapped.command, [...wrapped.args], {
-        cwd: ctx.worktreeDir,
-        env: { ...wrapped.env },
-        stdio: ['ignore', 'pipe', 'pipe'],
-      });
+      // Regular file stdin is available before the CLI starts its input timeout.
+      // Unlink before handing control to the child, leaving only a read-only fd.
+      const launch = () => {
+        let fd: number | undefined;
+        try {
+          if (built.stdin !== undefined) {
+            const path = join(ctx.tmpDir, 'stdin-' + randomUUID());
+            const writer = openSync(path, 'wx', 0o600);
+            createdTempPaths.push(path);
+            try {
+              writeFileSync(writer, built.stdin);
+            } finally {
+              closeSync(writer);
+            }
+            fd = openSync(path, constants.O_RDONLY | constants.O_NOFOLLOW);
+            rmSync(path);
+          }
+          return spawn(wrapped.command, [...wrapped.args], {
+            cwd: ctx.worktreeDir,
+            env: { ...wrapped.env },
+            stdio: [fd ?? 'ignore', 'pipe', 'pipe'],
+          });
+        } finally {
+          if (fd !== undefined) closeSync(fd);
+        }
+      };
+      if (ctx.signal.aborted) {
+        cancelled = true;
+        resolveCode(1);
+        return;
+      }
+      const child = launch();
       input.onChildProcess?.(child);
 
       let settled = false;
@@ -750,9 +836,7 @@ export async function executeSandboxedAdapter(input: {
         ctx.signal.addEventListener('abort', onAbort, { once: true });
       }
 
-      child.stdout.on('data', (chunk: Buffer) => {
-        const text = chunk.toString('utf8');
-        stdout += text;
+      child.stdout!.setEncoding('utf8').on('data', (text: string) => {
         lineBuffer += text;
         let idx = lineBuffer.indexOf('\n');
         while (idx >= 0) {
@@ -763,27 +847,25 @@ export async function executeSandboxedAdapter(input: {
         }
       });
 
-      child.stderr.on('data', (chunk: Buffer) => {
-        const text = chunk.toString('utf8');
-        stderr += text;
+      child.stderr!.setEncoding('utf8').on('data', (text: string) => {
         stderrBuffer += text;
         const lines = stderrBuffer.split('\n');
         stderrBuffer = lines.pop() ?? '';
-        for (const line of lines) if (line) input.onEvent?.({ type: 'log', stream: 'stderr', text: redact(line) });
+        for (const line of lines) consumeStderr(line);
       });
 
       child.once('error', (err) => {
-        stderr += err.message;
+        consumeStderr(err.message, false);
         done(1);
       });
 
       child.once('close', (code) => {
-        if (stderrBuffer) input.onEvent?.({ type: 'log', stream: 'stderr', text: redact(stderrBuffer) });
+        if (stderrBuffer) consumeStderr(stderrBuffer, false);
         if (lineBuffer.trim().length > 0) {
-          consumeLine(lineBuffer);
+          consumeLine(lineBuffer, false);
           lineBuffer = '';
         }
-        done(code === 0 ? streamFailure : (code ?? 1));
+        done(code === 0 ? streamFailure || Number(trace.failed) : (code ?? 1));
       });
     });
   } finally {
@@ -800,6 +882,10 @@ export async function executeSandboxedAdapter(input: {
   stderr = redact(stderr);
   const violation = exitCode !== 0 && !cancelled ? detectSandboxViolation(stderr, stdout) : { violated: false };
 
+  const after = await worktreeState(ctx.worktreeDir);
+  cancelled ||= ctx.signal.aborted;
+  const context = trace.diagnose(stderr, exitCode, violation.violated, before, after);
+  if (!cancelled && context.retryable && !exitCode) exitCode = 1;
   if (violation.violated && input.audit) {
     await input.audit.record(
       {
@@ -832,7 +918,8 @@ export async function executeSandboxedAdapter(input: {
       totalTokens,
       ...(hasCost ? { estimatedCostCents } : {}),
     },
-    quotaExhausted,
+    ...(!cancelled && exitCode !== 0 ? { failureContext: context } : {}),
+    quotaExhausted: context.failureKind === 'quota_exhausted',
     stdout,
     stderr,
     tempFilesCleaned,

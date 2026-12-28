@@ -54,6 +54,8 @@ export interface ExecutorAdapter {
     readonly command: string;
     readonly args: readonly string[];
     readonly env: Readonly<Record<string, string>>;
+    /** Private, one-shot input. Never append this to argv or the environment. */
+    readonly stdin?: string;
     readonly tempFiles?: readonly { readonly path: string; readonly content: string }[];
   };
   parseStreamLine(line: string): readonly ExecutorStreamEvent[];

@@ -28,10 +28,18 @@ const CTX: ExecutorInvocationContext = {
 };
 
 describe('Agy adapter (TC-DSP-006)', () => {
-  it('builds agy -p --output-format stream-json --sandbox without inline MCP settings and parses NDJSON events', () => {
+  it('builds agy --input-format stream-json --output-format stream-json --sandbox without inline MCP settings and parses NDJSON events', () => {
     const adapter = createAgyAdapter();
     const cmd = adapter.buildCommand(CTX);
     expect(cmd.command).toBe('agy');
+    expect(cmd.args).not.toContain(CTX.prompt);
+    expect(cmd.args[cmd.args.indexOf('--input-format') + 1]).toBe('stream-json');
+    expect(cmd.stdin?.split('\n')).toHaveLength(2);
+    expect(JSON.parse(cmd.stdin!)).toMatchObject({
+      event: 'user',
+      message: { content: expect.stringContaining(CTX.prompt) as unknown },
+    });
+    expect(cmd.args).not.toContain('-p');
     expect(cmd.args).toContain('--output-format');
     expect(cmd.args).toContain('stream-json');
     expect(cmd.args).toContain('--sandbox');
@@ -224,4 +232,9 @@ it.each(['ERROR', 'CANCELED', 'INTERRUPTED', 'INVALID', 'WAITING', 'RUNNING'])('
     { type: 'log', stream: 'stderr', text: 'incomplete' },
     { type: 'result', exitCode: 1 },
   ]);
+});
+
+it.each(['low', 'medium', 'high', 'xhigh'])('does not override model variant %s', (level) => {
+  const cmd = createAgyAdapter().buildCommand({ ...CTX, model: 'gemini-4-neon-' + level, reasoningEffort: 'high' });
+  expect(cmd.args).not.toContain('--effort');
 });

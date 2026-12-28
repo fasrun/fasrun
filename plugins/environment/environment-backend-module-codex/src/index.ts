@@ -21,9 +21,14 @@ export interface CodexAdapterOptions {
   readonly extraPrefixArgs?: readonly string[];
 }
 
+// Neutralize skill mentions in generated instructions only. Never rewrite the user's source text.
+function unmentionSkills(prefix: string) {
+  return prefix.replace(/\$+(?=[a-z][a-z0-9_-]*)/g, '');
+}
+
 function composePrompt(ctx: ExecutorInvocationContext): string {
   if (!ctx.fasfileConstraintsSummary.trim()) return ctx.prompt;
-  return `${ctx.fasfileConstraintsSummary.trim()}\n\n---\n\n${ctx.prompt}`;
+  return `${unmentionSkills(ctx.fasfileConstraintsSummary.trim())}\n\n---\n\n${ctx.prompt}`;
 }
 
 export function createCodexAdapter(options: CodexAdapterOptions = {}): ExecutorAdapter {
@@ -63,12 +68,13 @@ export function createCodexAdapter(options: CodexAdapterOptions = {}): ExecutorA
         args.push('-c', `sandbox_workspace_write.network_access=true`);
       }
 
-      args.push('--', composePrompt(ctx));
+      args.push('-');
 
       return {
         command: executable,
         args,
         env: {},
+        stdin: composePrompt(ctx),
       };
     },
 

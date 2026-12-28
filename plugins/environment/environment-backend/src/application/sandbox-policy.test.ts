@@ -946,3 +946,139 @@ it('limits macOS Keychain access to personal agy and keeps the host and review t
   expect(existsSync(join(guarded, 'Library/Keychains'))).toBe(false);
   expect(existsSync(join(guarded, scope))).toBe(false);
 });
+
+describe('private input and startup replay', () => {
+  function fixture(executorKey: ExecutorInvocationContext['executorKey'] = 'agy') {
+    const ctx = makeContext({ executorKey });
+    mkdirSync(ctx.worktreeDir);
+    const git = (...args: string[]) =>
+      execFileSync('git', ['-c', 'user.name=test', '-c', 'user.email=test@example.org', ...args], {
+        cwd: ctx.worktreeDir,
+      });
+    git('init', '-q');
+    git('commit', '-qm', 'initial', '--allow-empty');
+    return ctx;
+  }
+  const startup = {
+    event: 'result',
+    result: {
+      error: 'Eligibility check failed: Post "https://example.test": EOF',
+      status: 'ERROR',
+      num_turns: 0,
+      response: '',
+      usage: { total_tokens: 0 },
+    },
+  };
+  const failed = JSON.stringify(startup);
+  function execute(ctx: ExecutorInvocationContext, script: string, stdin?: string) {
+    let count = 0;
+    const logs: string[] = [];
+    const run = executeSandboxedAdapter({
+      platform: 'linux',
+      ctx,
+      adapter: {
+        executorKey: ctx.executorKey,
+        displayName: 'probe',
+        buildCommand: () => ({
+          command: '/bin/sh',
+          args: ['-c', script],
+          env: {},
+          ...(stdin !== undefined ? { stdin } : {}),
+        }),
+        parseStreamLine: (line) => [{ type: 'log', stream: 'stdout', text: line }],
+      },
+      onChildProcess: () => {
+        count++;
+      },
+      onEvent: (event) => {
+        if (event.type === 'log') logs.push(event.text);
+      },
+    });
+    return run.then((result) => ({ count, logs, result }));
+  }
+  it('feeds a large UTF-8 prompt from an unlinked private file, masks images and removes secrets from both pipes', async () => {
+    const ctx = fixture('claude-code');
+    const text = '提示词'.repeat(50000);
+    const script = `test "$CLAUDE_CODE_PRINT_BG_WAIT_CEILING_MS" = 0 && test -d "$CLAUDE_CODE_TMPDIR" || exit 1
+      test -f /dev/stdin || exit 2
+      test "$(wc -c | tr -d ' ')" = ${Buffer.byteLength(text)} || exit 3
+      printf '{"type":"image/png","base64":"YWJjZA==","token":"%s"}\\n' "$FASRUN_AGENT_TOKEN"
+      printf 'data:image/png;base64,YWJjZA== %s' "$ANTHROPIC_API_KEY" >&2`;
+    const r = await execute(ctx, script, text);
+    expect(r.result).toMatchObject({ exitCode: 0, tempFilesCleaned: true });
+    expect(readdirSync(ctx.tmpDir).some((name) => name.startsWith('stdin-'))).toBe(false);
+    for (const secret of [ctx.agentToken, ctx.modelScopedApiKey!, 'YWJjZA==', '提示词'])
+      expect(JSON.stringify(r)).not.toContain(secret);
+    expect(r.logs.join(' ')).toContain('[image/png, 4 bytes omitted]');
+  });
+  it.each(["printf '%s\\n' '" + failed + "';exit 1", 'echo ECONNRESET >&2;exit 1', 'exit 0'])(
+    'replays once within the same attempt for %s',
+    async (first) => {
+      const ctx = fixture();
+      const { count, result } = await execute(
+        ctx,
+        `if test ! -f "$TMPDIR/seen";then touch "$TMPDIR/seen"; ${first};fi;cat`,
+        'completed',
+      );
+      expect(count).toBe(2);
+      expect(result.exitCode).toBe(0);
+      expect(result.stderr).toContain('重试一次');
+      expect(result.stdout).toContain('completed');
+      expect(result.failureContext).toBeUndefined();
+    },
+  );
+  it('does not launch or replay cancelled attempts', async () => {
+    const ctx = { ...fixture(), signal: AbortSignal.abort() };
+    const { count, result } = await execute(ctx, 'echo ECONNRESET >&2;exit 1');
+    expect(count).toBe(0);
+    expect(result.cancelled).toBe(true);
+  });
+  it('rejects a lookalike eligibility error without AGY startup evidence', async () => {
+    const { count } = await execute(fixture('codex'), `echo '${failed}';exit 1`);
+    expect(count).toBe(1);
+  });
+  it('keeps provider reset metadata even if the process exits successfully after a quota error', async () => {
+    const { count, result } = await execute(
+      fixture('claude-code'),
+      `echo '{"type":"error","message":"HTTP 429","retry_after_seconds":60}'`,
+    );
+    expect(count).toBe(1);
+    expect(result.exitCode).toBe(1);
+    expect(result.failureContext).toMatchObject({
+      failureKind: 'quota_exhausted',
+      retryAfterSeconds: 60,
+      retryable: false,
+    });
+  });
+  it('caps persistent failures at two launches and retains both redacted streams', async () => {
+    const { count, result } = await execute(fixture(), 'echo ECONNREFUSED "$FASRUN_AGENT_TOKEN" >&2;exit 1');
+    expect(count).toBe(2);
+    expect(result.stderr.match(/ECONNREFUSED \[REDACTED\]/g)).toHaveLength(2);
+    expect(result.failureContext).toMatchObject({
+      failureKind: 'startup_unreachable',
+      retryable: false,
+      toolCalls: 0,
+      workspaceChanged: false,
+      commitCreated: false,
+    });
+  });
+  it.each([
+    [`echo '{"event":"result","result":{"response":"non-empty"}}'`, {}],
+    [`echo '{"type":"result","tool_calls":[{"id":"call"}]}'`, { toolCalls: 1 }],
+    ['touch changed', { workspaceChanged: true }],
+    ['echo ignored >> .git/info/exclude; touch ignored', { workspaceChanged: true }],
+    ['git -c user.name=test -c user.email=t@test.dev commit --allow-empty -qm change', { commitCreated: true }],
+    [`echo '{"event":"step_update","step_update":{"step_type":"tool"}}'`, { toolCalls: 1 }],
+    [`echo '{"type":"item.started","item":{"id":"x","type":"command_execution"}}'`, { toolCalls: 1 }],
+    [`echo '{"type":"assistant","message":{"content":[{"type":"tool_use","id":"tool"}]}}'`, { toolCalls: 1 }],
+    [`echo '{"event":"step_update","step_update":{"step_type":"agent_response","text_delta":"Hi"}}'`, {}],
+    [`echo '{"type":"turn.completed","usage":{"input_tokens":1}}'`, {}],
+    [`echo '{"event":"init"}';echo '${failed}'`, {}],
+    [`echo '${failed.replace('"num_turns":0', '"num_turns":1')}'`, {}],
+    [`echo '${failed.replace('"total_tokens":0', '"total_tokens":1')}'`, {}],
+  ] as const)('refuses replay after %s', async (before, evidence) => {
+    const { count, result } = await execute(fixture(), before + ';echo ECONNRESET >&2;exit 1');
+    expect(count).toBe(1);
+    expect(result.failureContext).toMatchObject({ ...evidence, retryable: false });
+  });
+});

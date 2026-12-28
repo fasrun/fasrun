@@ -53,6 +53,10 @@ import { readFileSync } from 'node:fs';
 const kind = process.argv[2];
 const mode = process.argv[3];
 const rest = process.argv.slice(4);
+const stdin = readFileSync(0,'utf8');
+const prompt = kind === 'codex' ? stdin : JSON.parse(stdin).message.content;
+if (rest.some(arg=>arg.includes('Implement task')) || !prompt.includes('Implement task') || !prompt.includes('Allowed: src/**')) throw Error('stdin');
+if (kind==='claude-code' && (!process.env.CLAUDE_CODE_TMPDIR || process.env.CLAUDE_CODE_PRINT_BG_WAIT_CEILING_MS!=='0')) throw Error('Claude environment');
 
 if (mode === 'hang') {
   console.log(JSON.stringify({ type: 'status', status: 'running' }));

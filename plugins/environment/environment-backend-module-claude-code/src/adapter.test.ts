@@ -26,6 +26,19 @@ describe('Claude Code adapter (TC-DSP-006)', () => {
     const adapter = createClaudeCodeAdapter();
     const cmd = adapter.buildCommand(CTX);
     expect(cmd.command).toBe('claude');
+    expect(cmd.args).not.toContain(CTX.prompt);
+    expect(cmd.args[cmd.args.indexOf('--input-format') + 1]).toBe('stream-json');
+    expect(cmd.stdin?.split('\n')).toHaveLength(2);
+    expect(JSON.parse(cmd.stdin!)).toMatchObject({
+      type: 'user',
+      uuid: expect.any(String) as unknown,
+      parent_tool_use_id: null,
+      message: { role: 'user', content: expect.stringContaining(CTX.prompt) as unknown },
+    });
+    expect(JSON.parse(cmd.args[cmd.args.indexOf('--settings') + 1]!)).toEqual({
+      attribution: { commit: '', pr: '' },
+      includeCoAuthoredBy: false,
+    });
     expect(cmd.args).toContain('--output-format');
     expect(cmd.args).toContain('stream-json');
     expect(cmd.args).toContain('--mcp-config');

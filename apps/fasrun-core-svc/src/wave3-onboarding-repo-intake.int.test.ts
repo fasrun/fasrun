@@ -1469,6 +1469,7 @@ it('TC-ONB-001 bootstraps isolated tenants, pins GitHub specs and admits direct 
         await fixtureDb.end();
       }
       const failedWork = todos.find((t) => t.workId !== direct && t.workId !== synced)!.workId;
+      const failureDispatches: Record<string, unknown>[] = [];
       let attempts = 0;
       const frames: string[] = [];
       const executorFrames = new Map<string, { executor: unknown; model: unknown }>();
@@ -1563,6 +1564,7 @@ it('TC-ONB-001 bootstraps isolated tenants, pins GitHub specs and admits direct 
             return;
           }
           if (workId === failedWork) {
+            failureDispatches.push(frame.payload);
             attempts++;
             if (attempts <= 2)
               send('status', {
@@ -1953,6 +1955,9 @@ it('TC-ONB-001 bootstraps isolated tenants, pins GitHub specs and admits direct 
           timeout: 5000,
         });
         expect(attempts).toBe(2);
+        expect(failureDispatches[1]).toMatchObject({ previousFailure: '首次执行超时' });
+        expect(failureDispatches[1]).not.toHaveProperty('humanAnswer');
+        expect(failureDispatches[1]).not.toHaveProperty('answer');
         const exhaustion =
           '执行链已耗尽，请检查日志后重试。最近一次失败：提交历史已改写基线提交，请基于基线 HEAD 新增提交，严禁 amend 或改写基线历史。';
         expect((await context(failedWork)).steps).toContainEqual(
