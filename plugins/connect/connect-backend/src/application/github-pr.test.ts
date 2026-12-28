@@ -335,6 +335,16 @@ it('archives exactly the verified main tree and rejects stale or unfinished task
     const snapshot = await readGitRemote(local, '', true);
     expect(Object.keys(snapshot.specFiles).sort()).toEqual([root + 'meta.yaml', root + 'tasks.md']);
     const result = await changeTree(local, '', 'main', dir, options);
+    // Even with a shallow fetch, the bundle must require exactly the verified mainline tip.
+    const header = Buffer.from(result.delivery!.bundleBase64, 'base64')
+      .toString('latin1')
+      .split('\n\n')[0]!
+      .split('\n');
+    expect(header).toEqual([
+      '# v2 git bundle',
+      expect.stringMatching('^-' + options.baseCommitSha + ' '),
+      result.delivery!.commitSha + ' HEAD',
+    ]);
     expect(result.snapshot.specFiles[root + 'design.md']).toBe('# 设计\n');
     await pushDelivery(local, '', {
       ...result.delivery!,

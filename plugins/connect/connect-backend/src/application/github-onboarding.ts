@@ -1,3 +1,4 @@
+import { GithubUnavailable, retryRead, unavailableProblem } from './github-transport.js';
 import { GithubMergeError, githubPr, prCommands } from './github-pr.js';
 import { registrationOptions, registrationConfig, rotationSchema } from '@fasrun/plugin-connect-common';
 import { matchesIntegrationScope } from '@fasrun/plugin-connect-common';
@@ -142,12 +143,26 @@ export function githubClient(url?: string, internalToken?: string) {
       redirect: 'error',
       headers: { [CONNECT_INTERNAL_TOKEN_HEADER]: internalToken, 'content-type': 'application/json' },
       body: JSON.stringify({ orgId, actorId, ...command.parse(operation) }),
-      signal: signal ?? AbortSignal.timeout(120000),
-    }).catch(() => invalid('接入网关不可用。'));
+      // A shallow fetch can use three 60s attempts. Probes keep their own shorter lease-bound deadline.
+      signal:
+        signal ??
+        AbortSignal.timeout(
+          operation.action === 'archiveSpecPr' ||
+            operation.action === 'publishPr' ||
+            operation.action === 'baseBundle' ||
+            (operation.action === 'snapshot' && (operation.changeDir || operation.trunk))
+            ? 600000
+            : 120000,
+        ),
+    }).catch(() => {
+      throw new GithubUnavailable('Connect transport failure');
+    });
     if (!response.ok) {
       const problem = z
         .object({ code: z.string(), detail: z.string().max(200) })
         .safeParse(await response.json().catch(() => null));
+      if (response.status === 503 && problem.success && problem.data.code === unavailableProblem.code)
+        throw new GithubUnavailable('GitHub gateway unavailable');
       if (response.status === 403 && problem.success && problem.data.code === 'connect.read_only')
         throw new FasrunError(ErrorCodes.FORBIDDEN, readOnlyMessage);
       if (operation.action === 'mergePr')
@@ -159,7 +174,10 @@ export function githubClient(url?: string, internalToken?: string) {
         );
       invalid('GitHub 请求失败，请检查网络、仓库权限和连接器凭据。');
     }
-    const result = (await response.json()) as T;
+    const result = (await response.json().catch((error: unknown) => {
+      if (error instanceof SyntaxError) throw error;
+      throw new GithubUnavailable('Connect transport failure');
+    })) as T;
     if (
       operation.action === 'verify' &&
       !z.object({ id: z.literal(operation.id), healthStatus: z.literal('healthy') }).safeParse(result).success
@@ -175,6 +193,19 @@ function appJwt(id: string, key: string) {
   return jwt + '.' + sign('RSA-SHA256', Buffer.from(jwt), key).toString('base64url');
 }
 
+class GithubHttpError extends Error {
+  constructor(readonly status: number) {
+    super('GitHub 请求失败');
+  }
+}
+
+function transportError(error: unknown) {
+  const message = error instanceof Error ? error.name + ' ' + error.message : '';
+  if (/AbortError|TimeoutError|ETIMEDOUT/i.test(message)) return new GithubUnavailable('GitHub request timeout');
+  if (/ECONNRESET|EOF|terminated/i.test(message)) return new GithubUnavailable('GitHub connection interrupted');
+  return new GithubUnavailable('GitHub fetch failed');
+}
+
 export function githubApi(fetchFn: typeof fetch = fetch) {
   return async function api<T>(
     path: string,
@@ -186,21 +217,47 @@ export function githubApi(fetchFn: typeof fetch = fetch) {
       path === '/graphql'
         ? { query: comment?.fields?.['query'], variables: comment?.fields?.['variables'] }
         : { ...comment?.fields, body: comment?.body };
-    const res = await fetchFn('https://api.github.com' + path, {
-      method,
-      ...(comment ? { body: JSON.stringify(body) } : {}),
-      redirect: 'error',
-      signal: AbortSignal.timeout(15000),
-      headers: {
-        accept: 'application/vnd.github+json',
-        ...(comment ? { 'content-type': 'application/json', 'Idempotency-Key': comment.key } : {}),
-        ...(token ? { authorization: 'Bearer ' + token } : {}),
-        'user-agent': 'Fasrun-Connect',
-      },
+    const query = comment?.fields?.['query'];
+    const read =
+      method === 'GET' ||
+      (method === 'POST' &&
+        path === '/graphql' &&
+        typeof query === 'string' &&
+        /^\s*query\b/.test(query) &&
+        !/\bmutation\b/.test(query));
+    const { res, text } = await retryRead(read ? [300, 900] : [], async () => {
+      let res: Response;
+      try {
+        res = await fetchFn('https://api.github.com' + path, {
+          method,
+          ...(comment ? { body: JSON.stringify(body) } : {}),
+          redirect: 'error',
+          signal: AbortSignal.timeout(15000),
+          headers: {
+            accept: 'application/vnd.github+json',
+            ...(comment ? { 'content-type': 'application/json', 'Idempotency-Key': comment.key } : {}),
+            ...(token ? { authorization: 'Bearer ' + token } : {}),
+            'user-agent': 'Fasrun-Connect',
+          },
+        });
+      } catch (error) {
+        throw transportError(error);
+      }
+      if (res.status >= 500) {
+        await res.body?.cancel().catch(() => undefined);
+        throw new GithubUnavailable(`GitHub HTTP ${res.status}`, [502, 503, 504].includes(res.status));
+      }
+      try {
+        return { res, text: await res.text() };
+      } catch (error) {
+        // A broken error body cannot make a rejected 4xx eligible for replay.
+        if (!res.ok) throw new GithubHttpError(res.status);
+        throw transportError(error);
+      }
     });
-    const text = await res.text();
     if (method === 'PUT' && !res.ok) throw new GithubMergeError(res.status, text);
-    if ((!res.ok && path !== '/graphql') || text.length > 16000000) invalid('GitHub 请求失败');
+    if (!res.ok && path !== '/graphql') throw new GithubHttpError(res.status);
+    if (text.length > 16000000) invalid('GitHub 请求失败');
     const result = JSON.parse(text) as T;
     if (path === '/graphql') {
       const errors = (result as { errors?: { message: string }[] }).errors;
@@ -238,11 +295,10 @@ export function registerGithubOnboarding(
     branch: string,
     sha: string,
     token: string,
-    isPublic: boolean,
   ): Promise<MainlineCheck | undefined> {
     const query = new URLSearchParams({ branch, head_sha: sha, event: 'push', per_page: '100' });
     const path = base + '/actions/runs?' + query.toString();
-    const data = await api<unknown>(path, token).catch(async () => (isPublic ? api<unknown>(path, '') : undefined));
+    const data = await api<unknown>(path, token);
     const parsed = z
       .object({
         workflow_runs: z.array(
@@ -276,9 +332,13 @@ export function registerGithubOnboarding(
   }
   server.post(endpoint, { config, bodyLimit: 12 * 1024 * 1024 }, async (request, reply) => {
     verifyInternalToken(internalToken, request.headers[CONNECT_INTERNAL_TOKEN_HEADER] as string);
+    let action = 'invalid',
+      logRepo: string | undefined;
     try {
       const { orgId, actorId } = z.object({ orgId: z.string(), actorId: z.string() }).parse(request.body);
       const op = command.parse(request.body);
+      action = op.action;
+      if ('repo' in op) logRepo = op.repo;
       const integration = 'id' in op ? await gateway.getIntegration(orgId, op.id) : undefined;
       const replacement = op.action === 'verify' ? op.replacement : undefined;
       const candidate = op.action === 'verify' ? op.candidate : undefined;
@@ -361,6 +421,7 @@ export function registerGithubOnboarding(
         invalid('无效接入');
       const scope = op.action === 'register' ? op.payload.scope : (candidate ?? integration!.scope);
       const repo = op.action === 'register' || op.action === 'verify' ? scope[0]! : githubRepo.parse(op.repo);
+      logRepo = repo;
       if (
         (op.action === 'archiveSpecPr' ||
           op.action === 'publishPr' ||
@@ -404,7 +465,7 @@ export function registerGithubOnboarding(
         );
       }
       async function metadataFor(key: string) {
-        const data = await api<{ default_branch: string; full_name: string; private?: boolean }>(
+        const data = await api<{ default_branch: string; full_name: string }>(
           '/repos/' + githubRepo.parse(key),
           token!,
         );
@@ -422,9 +483,10 @@ export function registerGithubOnboarding(
             await api('/installation/repositories', token);
           } else {
             await api('/user', token);
-            const account = await api<{ login: string }>('/orgs/' + owner, token).catch(() =>
-              api<{ login: string }>('/users/' + owner, token),
-            );
+            const account = await api<{ login: string }>('/orgs/' + owner, token).catch((error: unknown) => {
+              if (!(error instanceof GithubHttpError) || error.status !== 404) throw error;
+              return api<{ login: string }>('/users/' + owner, token);
+            });
             if (account.login.toLowerCase() !== owner) invalid('命名空间不匹配');
           }
         }
@@ -548,7 +610,7 @@ export function registerGithubOnboarding(
           .string()
           .regex(/^[a-f0-9]{40}$/i)
           .parse(commit.sha);
-        const mainline = mainlineCheck(base, branch, sha, token, metadata.private === false).catch(() => undefined);
+        const mainline = mainlineCheck(base, branch, sha, token).catch(() => undefined);
         const tree = await api<{
           truncated: boolean;
           tree: { mode?: string; type: string; path: string; sha: string; size: number }[];
@@ -626,6 +688,19 @@ export function registerGithubOnboarding(
           }
         : stats;
     } catch (error) {
+      // Only emit allowlisted diagnostics. Never log upstream text, raw errors, request bodies or headers.
+      const parsed = githubRepo.safeParse(logRepo);
+      const repo = parsed.success && !/(?:github_pat_|gh[pousr]_|sk-)/i.test(parsed.data) ? parsed.data : '[redacted]';
+      const message =
+        error instanceof GithubUnavailable
+          ? error.diagnostic
+          : error instanceof GithubMergeError || error instanceof GithubHttpError
+            ? 'GitHub HTTP ' + (error.status ?? 'merge conflict')
+            : error instanceof z.ZodError
+              ? 'Invalid GitHub request or response'
+              : 'GitHub operation failed';
+      request.log.warn({ action, repo, message }, 'GitHub gateway request failed');
+      if (error instanceof GithubUnavailable) return reply.code(503).send(unavailableProblem);
       if (error instanceof GithubMergeError)
         return reply.code(409).send({ code: 'connect.merge_conflict', detail: error.message });
       return reply.code(422).send({ code: 'connect.github_failed' });

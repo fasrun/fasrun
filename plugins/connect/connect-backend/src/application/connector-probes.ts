@@ -1,3 +1,4 @@
+import { GithubUnavailable } from './github-transport.js';
 import type { ConnectStoreRepository } from '../infrastructure/connect-store-repository.js';
 
 interface ProbeOptions {
@@ -33,14 +34,19 @@ export function connectorProbes(options: ProbeOptions) {
           if (!lease || signal.aborted) continue;
           const start = Date.now();
           const timeout = AbortSignal.any([signal, AbortSignal.timeout(120000)]);
-          const healthy = await options.verify(orgId, id, provider, timeout).then(
-            () => true,
-            () => false,
-          );
+          let healthy = true,
+            transient = false;
+          try {
+            await options.verify(orgId, id, provider, timeout);
+          } catch (error) {
+            healthy = false;
+            transient = provider === 'github' && error instanceof GithubUnavailable;
+          }
           if (!signal.aborted)
             await repository.recordIntegrationHealth(orgId, id, healthy ? 'healthy' : 'degraded', {
               version,
               lease,
+              ...(transient ? { transient: true } : {}),
               durationMs: Date.now() - start,
             });
         } catch {

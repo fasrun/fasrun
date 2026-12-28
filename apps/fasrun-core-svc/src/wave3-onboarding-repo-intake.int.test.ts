@@ -3289,7 +3289,8 @@ it('TC-ONB-001 bootstraps isolated tenants, pins GitHub specs and admits direct 
     });
     await request(basePath + 'enable', {}, memberId, 409);
     await request(basePath + 'disable', {});
-    const auditRows = await createPostgresAuditService(pool).list!(orgId);
+    // This onboarding scenario can emit more than the first 1,000 rows before the final connector checks.
+    const auditRows = await createPostgresAuditService(pool).list!(orgId, Number.MAX_SAFE_INTEGER);
     expect(auditRows.map((row) => row.action)).toEqual(
       expect.arrayContaining([
         'connect.integration_rotated',

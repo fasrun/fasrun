@@ -1,3 +1,4 @@
+import { GithubUnavailable, unavailableProblem } from './github-transport.js';
 import type { ConnectorMappings } from '@fasrun/plugin-connect-common';
 import { registerConnectorManagement, type ManagementOptions } from './connector-management.js';
 // Control-plane C9 HTTP routes for external integration health overview and MCP pre-registered client management (SF-8 T005, D-5, R-connect-008, TC-MCP-001).
@@ -31,6 +32,7 @@ export interface RegisterConnectAdminRoutesOptions {
 }
 
 function sendConnectAdminError(reply: FastifyReply, error: unknown): FastifyReply {
+  if (error instanceof GithubUnavailable) return reply.code(503).send(unavailableProblem);
   if (error instanceof ZodError) {
     return reply
       .status(422)

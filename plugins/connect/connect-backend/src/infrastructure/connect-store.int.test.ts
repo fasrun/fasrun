@@ -1,3 +1,4 @@
+import { GithubUnavailable } from '../application/github-transport.js';
 import { connectorProbes } from '../application/connector-probes.js';
 // PostgreSQL integration tests for connect store migrations, RLS isolation, and internal token auth (SF-5 T007, D-7).
 import { randomBytes } from 'node:crypto';
@@ -12,7 +13,7 @@ import { ErrorCodes, isId, newId } from '@fasrun/contracts-core';
 import { createTestDatabase, type TestDatabase } from '@fasrun/test-utils';
 import Fastify from 'fastify';
 import pg from 'pg';
-import { afterEach, describe, expect, inject, it } from 'vitest';
+import { afterEach, describe, expect, inject, it, vi } from 'vitest';
 import { registerConnectStoreInternalRoutes } from '../application/connect-store-service.js';
 import { encryptSecretEnvelope, parseMasterKeyring } from '../application/envelope-crypto.js';
 import { CONNECT_INTERNAL_TOKEN_HEADER, verifyInternalToken } from '../application/internal-auth.js';
@@ -98,6 +99,42 @@ describe('Connect store PostgreSQL repository & internal API (D-7, R-connect-001
     expect((await repo.findIntegrationById(orgA, created.id))?.healthStatus).toBe('healthy');
     await a.stop();
     await b.stop();
+
+    // Each poll can be handled by a different replica. A recovered check resets the streak.
+    const clock = vi.spyOn(Date, 'now').mockReturnValue(Date.now() + 600000);
+    const verify = vi.fn().mockRejectedValue(new GithubUnavailable('GitHub connection interrupted'));
+    const poll = async () => {
+      const monitor = connectorProbes({
+        repository: repo,
+        organizations: () => Promise.resolve([orgA]),
+        verify,
+        report: () => {
+          throw Error('probe failed');
+        },
+      });
+      await monitor.tick();
+      await monitor.stop();
+      return repo.findIntegrationById(orgA, created.id);
+    };
+    try {
+      expect(await poll()).toMatchObject({ healthStatus: 'healthy' });
+      verify.mockResolvedValueOnce(undefined);
+      expect(await poll()).toMatchObject({ healthStatus: 'healthy' });
+      const first = await poll();
+      expect(first?.healthStatus).toBe('healthy');
+      expect(first?.config).toHaveProperty(
+        'checks.0',
+        expect.objectContaining({ status: 'degraded', source: 'scheduled' }),
+      );
+      expect(await poll()).toMatchObject({ healthStatus: 'degraded' });
+      verify.mockResolvedValueOnce(undefined);
+      expect(await poll()).toMatchObject({ healthStatus: 'healthy' });
+      verify.mockRejectedValueOnce(Error('invalid credentials'));
+      expect(await poll()).toMatchObject({ healthStatus: 'degraded' });
+      expect(verify).toHaveBeenCalledTimes(6);
+    } finally {
+      clock.mockRestore();
+    }
 
     // Internal token verification rejects missing/wrong tokens and accepts exact token.
     const internalToken = randomBytes(24).toString('hex');

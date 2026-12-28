@@ -17,7 +17,14 @@ import { join } from 'node:path';
 import { promisify } from 'node:util';
 import type { ConnectProviderAdapter } from '@fasrun/plugin-connect-node';
 import { z } from 'zod';
+import { runGitNetwork, gitProxyEnv } from './git-network.js';
+import { GithubUnavailable } from './github-transport.js';
 import type { GithubSnapshot } from './github-onboarding.js';
+
+// Git stderr can echo proxy credentials. Only the classified error may cross the process boundary.
+function safeGitError(error: unknown, message: string) {
+  return error instanceof GithubUnavailable ? error : new Error(message);
+}
 
 export const gitPlatforms = ['gitlab', 'gitee', 'custom'] as const;
 type Platform = (typeof gitPlatforms)[number];
@@ -95,35 +102,40 @@ export const readGitRemote: GitReader = async (remote, basic, snapshot, trunk) =
   const cwd = await mkdtemp(join(tmpdir(), 'fasrun-git-'));
   const deadline = Date.now() + 90000;
   async function git(args: string[], authenticated = false) {
-    const timeout = Math.min(30000, deadline - Date.now());
-    if (timeout <= 0) throw new Error('Git timeout');
-    const { stdout } = await execute(
-      'git',
-      ['-c', 'http.followRedirects=false', '-c', 'core.hooksPath=/dev/null', '-c', 'credential.helper=', ...args],
-      {
-        cwd,
-        timeout,
-        killSignal: 'SIGKILL',
-        maxBuffer: 8000000,
-        encoding: 'utf8',
-        env: {
-          PATH: process.env.PATH,
-          HOME: cwd,
-          LANG: 'C',
-          GIT_TERMINAL_PROMPT: '0',
-          GIT_CONFIG_NOSYSTEM: '1',
-          GIT_CONFIG_GLOBAL: '/dev/null',
-          GIT_ALLOW_PROTOCOL: new URL(remote).protocol.slice(0, -1),
-          ...(authenticated
-            ? {
-                GIT_CONFIG_COUNT: '1',
-                GIT_CONFIG_KEY_0: 'http.extraHeader',
-                GIT_CONFIG_VALUE_0: 'Authorization: Basic ' + basic,
-              }
-            : {}),
+    const network = authenticated && remote.startsWith('https://');
+    const run = () => {
+      const timeout = Math.min(network ? 60000 : 30000, deadline - Date.now());
+      if (timeout <= 0) throw new GithubUnavailable('Git timeout', false);
+      return execute(
+        'git',
+        ['-c', 'http.followRedirects=false', '-c', 'core.hooksPath=/dev/null', '-c', 'credential.helper=', ...args],
+        {
+          cwd,
+          timeout,
+          killSignal: 'SIGKILL',
+          maxBuffer: 8000000,
+          encoding: 'utf8',
+          env: {
+            PATH: process.env.PATH,
+            HOME: cwd,
+            LANG: 'C',
+            GIT_TERMINAL_PROMPT: '0',
+            GIT_CONFIG_NOSYSTEM: '1',
+            GIT_CONFIG_GLOBAL: '/dev/null',
+            GIT_ALLOW_PROTOCOL: new URL(remote).protocol.slice(0, -1),
+            ...(network ? gitProxyEnv(process.env) : {}),
+            ...(authenticated
+              ? {
+                  GIT_CONFIG_COUNT: '1',
+                  GIT_CONFIG_KEY_0: 'http.extraHeader',
+                  GIT_CONFIG_VALUE_0: 'Authorization: Basic ' + basic,
+                }
+              : {}),
+          },
         },
-      },
-    );
+      );
+    };
+    const { stdout } = await (network ? runGitNetwork(args[0]!, run) : run());
     return stdout;
   }
   try {
@@ -191,8 +203,8 @@ export const readGitRemote: GitReader = async (remote, basic, snapshot, trunk) =
     result.testTraces = await snapshotTraces(files, (hash) => git(['cat-file', 'blob', hash]));
     if (!result.fasfile && files.some((f) => f.path === 'Fasfile')) throw new Error('Empty Fasfile');
     return result;
-  } catch {
-    throw new Error('Git read failed');
+  } catch (error) {
+    throw safeGitError(remote.startsWith('https://github.com/') ? error : undefined, 'Git read failed');
   } finally {
     await rm(cwd, { recursive: true, force: true });
   }
@@ -209,44 +221,49 @@ export const deliveryBranch = z
 export const bundleLimit = 8 * 1024 * 1024;
 function deliveryGit(cwd: string, local: boolean, token: string, stamp?: string) {
   return async function git(args: string[], network = false) {
-    const { stdout } = await execute(
-      'git',
-      [
-        '-c',
-        'core.hooksPath=/dev/null',
-        '-c',
-        'credential.helper=',
-        '-c',
-        'http.followRedirects=false',
-        '-c',
-        'fetch.fsckObjects=true',
-        ...args,
-      ],
-      {
-        cwd,
-        timeout: 30000,
-        killSignal: 'SIGKILL',
-        maxBuffer: 1024 * 1024,
-        env: {
-          PATH: process.env.PATH,
-          HOME: cwd,
-          LANG: 'C',
-          GIT_CONFIG_NOSYSTEM: '1',
-          GIT_CONFIG_GLOBAL: '/dev/null',
-          GIT_TERMINAL_PROMPT: '0',
-          GIT_ALLOW_PROTOCOL: local ? 'file' : 'https',
-          GIT_NO_REPLACE_OBJECTS: '1',
-          ...(stamp ? { GIT_AUTHOR_DATE: stamp, GIT_COMMITTER_DATE: stamp } : {}),
-          ...(network && !local
-            ? {
-                GIT_CONFIG_COUNT: '1',
-                GIT_CONFIG_KEY_0: 'http.extraHeader',
-                GIT_CONFIG_VALUE_0: 'Authorization: Basic ' + Buffer.from('x-access-token:' + token).toString('base64'),
-              }
-            : {}),
+    const external = network && !local;
+    const run = () =>
+      execute(
+        'git',
+        [
+          '-c',
+          'core.hooksPath=/dev/null',
+          '-c',
+          'credential.helper=',
+          '-c',
+          'http.followRedirects=false',
+          '-c',
+          'fetch.fsckObjects=true',
+          ...args,
+        ],
+        {
+          cwd,
+          timeout: external ? 60000 : 30000,
+          killSignal: 'SIGKILL',
+          maxBuffer: 1024 * 1024,
+          env: {
+            PATH: process.env.PATH,
+            HOME: cwd,
+            LANG: 'C',
+            GIT_CONFIG_NOSYSTEM: '1',
+            GIT_CONFIG_GLOBAL: '/dev/null',
+            GIT_TERMINAL_PROMPT: '0',
+            GIT_ALLOW_PROTOCOL: local ? 'file' : 'https',
+            GIT_NO_REPLACE_OBJECTS: '1',
+            ...(stamp ? { GIT_AUTHOR_DATE: stamp, GIT_COMMITTER_DATE: stamp } : {}),
+            ...(external
+              ? {
+                  ...gitProxyEnv(process.env),
+                  GIT_CONFIG_COUNT: '1',
+                  GIT_CONFIG_KEY_0: 'http.extraHeader',
+                  GIT_CONFIG_VALUE_0:
+                    'Authorization: Basic ' + Buffer.from('x-access-token:' + token).toString('base64'),
+                }
+              : {}),
+          },
         },
-      },
-    );
+      );
+    const { stdout } = await (external ? runGitNetwork(args[0]!, run) : run());
     return args.includes('-z') || (args[0] === 'cat-file' && args[1] === 'blob') ? stdout : stdout.trim();
   };
 }
@@ -336,6 +353,8 @@ export async function pushDelivery(
     await git(
       [
         'fetch',
+        // Archive bundles have exactly one parent, pinned to the current mainline tip.
+        ...(archiveRef && !input.repairPrNumber ? ['--depth=1'] : []),
         '--no-tags',
         '--no-recurse-submodules',
         '--',
@@ -378,8 +397,8 @@ export async function pushDelivery(
       ],
       true,
     );
-  } catch {
-    throw Error('Delivery push failed');
+  } catch (error) {
+    throw safeGitError(error, 'Delivery push failed');
   } finally {
     await rm(cwd, { recursive: true, force: true });
   }
@@ -436,7 +455,7 @@ export async function changeTree(
     const ref = 'refs/heads/' + branch;
     await git(['init', '--bare', '--quiet', '--template=', '.']);
     await git(['check-ref-format', ref]);
-    await git(['fetch', '--no-tags', '--no-recurse-submodules', '--', remote, ref], true);
+    await git(['fetch', '--depth=1', '--no-tags', '--no-recurse-submodules', '--', remote, ref], true);
     const sha = await git(['rev-parse', 'FETCH_HEAD']);
     if (archive && archive.baseCommitSha !== sha) throw Error('Archive base changed');
     const source = 'fasrun/changes/' + dir + '/';

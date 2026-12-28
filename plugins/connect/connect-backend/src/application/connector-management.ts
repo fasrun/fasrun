@@ -1,3 +1,4 @@
+import { GithubUnavailable, unavailableProblem } from './github-transport.js';
 import type { AuditService } from '@fasrun/backend-plugin-api';
 import { ErrorCodes, FasrunError } from '@fasrun/contracts-core';
 import { repositoryScope } from './repository-scope.js';
@@ -179,7 +180,8 @@ export function registerConnectorManagement(server: FastifyInstance, prefix: str
               if (item.provider === 'jira' || item.provider === 'feishu')
                 await collaborationClient(options.url, options.internalToken)(orgId, ctx.actorId, operation);
               else await githubClient(options.url, options.internalToken)(orgId, ctx.actorId, operation);
-            } catch {
+            } catch (error) {
+              if (error instanceof GithubUnavailable) return reply.code(503).send(unavailableProblem);
               return reply
                 .code(422)
                 .send({ code: 'connect.verification_failed', detail: '验证未通过，请检查凭据和授权范围。' });

@@ -107,7 +107,7 @@ export interface ConnectStoreRepository {
     orgId: string,
     integrationId: string,
     status: 'healthy' | 'degraded',
-    check?: { version: number; lease?: string; durationMs: number },
+    check?: { version: number; lease?: string; durationMs: number; transient?: boolean },
   ): Promise<void>;
   disableIntegration(orgId: string, integrationId: string, disabledAt: Date): Promise<ExternalIntegration | undefined>;
   listEnvelopes(orgId: string, integrationId: string): Promise<readonly EncryptedSecretEnvelope[]>;
@@ -469,10 +469,18 @@ export function createConnectStoreRepository(database: OrgScopedDatabaseService)
         await tx
           .update(externalIntegration)
           .set({
-            healthStatus: status,
+            // Keep the failed sample, but require two consecutive transient scheduled failures
+            // to demote a healthy GitHub connector. The previous check is shared by all replicas.
+            healthStatus:
+              check?.lease && check.transient && status === 'degraded'
+                ? sql`case when ${externalIntegration.provider} = 'github'
+                 and ${externalIntegration.healthStatus}='healthy'
+                 and (${externalIntegration.config} #>> '{checks,0,transient}') is distinct from 'true'
+                 then 'healthy' else 'degraded' end`
+                : status,
             updatedAt: new Date(),
             ...(check?.lease ? {} : { version: sql`${externalIntegration.version} + 1` }),
-            config: sql`jsonb_set(${externalIntegration.config} - 'probeLeaseUntil', '{checks}', jsonb_build_array(${JSON.stringify({ at: new Date().toISOString(), status, source: check?.lease ? 'scheduled' : 'manual', durationMs: check?.durationMs })}::jsonb) || (coalesce(${externalIntegration.config}->'checks','[]'::jsonb) - 9))`,
+            config: sql`jsonb_set(${externalIntegration.config} - 'probeLeaseUntil', '{checks}', jsonb_build_array(${JSON.stringify({ at: new Date().toISOString(), status, source: check?.lease ? 'scheduled' : 'manual', durationMs: check?.durationMs, ...(check?.transient ? { transient: true } : {}) })}::jsonb) || (coalesce(${externalIntegration.config}->'checks','[]'::jsonb) - 9))`,
           })
           .where(
             and(
