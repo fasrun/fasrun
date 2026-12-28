@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import { tmpdir, userInfo } from 'node:os';
 import { it, expect, vi } from 'vitest';
 import type { NodeStreamFrame } from '@fasrun/plugin-environment-common';
-import { extractReviewReport, createDispatchHandler, prepareRepository } from './node-dispatch.js';
+import { prewarmOffline, extractReviewReport, createDispatchHandler, prepareRepository } from './node-dispatch.js';
 import { discoverModels, executors, runtimeLabels } from './node-capabilities.js';
 
 it('detects version labels and checks only local login state with silent CLI probes', { timeout: 20000 }, async () => {
@@ -597,4 +597,15 @@ it('restores a private branch from a verified offline baseline without an origin
   } finally {
     rmSync(root, { recursive: true, force: true });
   }
+});
+
+it('warns on an offline pnpm cache miss and still honors cancellation', async () => {
+  const signal = new AbortController();
+  const log = vi.fn();
+  await expect(
+    prewarmOffline(() => Promise.resolve('ERR_PNPM_NO_OFFLINE_META'), signal.signal, log),
+  ).resolves.toBeUndefined();
+  expect(log).toHaveBeenCalledWith(expect.stringContaining('跳过预热并继续执行'));
+  signal.abort();
+  await expect(prewarmOffline(() => Promise.resolve(''), signal.signal, log)).rejects.toThrow();
 });

@@ -55,7 +55,10 @@ export interface ReviewPrItem {
   readonly repository: string;
   readonly prUrl: string;
   readonly dependsOnPrNumber?: number;
-  readonly status: 'merged' | 'approved' | 'pending_review' | 'changes_requested' | 'closed' | 'auto_released';
+  readonly status:
+    'merged' | 'approved' | 'pending_review' | 'changes_requested' | 'closed' | 'auto_released' | 'merge_queued';
+  readonly mergeQueued?: boolean;
+  readonly mergeQueuePosition?: number | null;
   readonly triggerMemberName: string;
   readonly independentReviewers: readonly string[];
   readonly mergeApprover: string;

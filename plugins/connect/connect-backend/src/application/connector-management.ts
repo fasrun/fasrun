@@ -162,6 +162,7 @@ export function registerConnectorManagement(server: FastifyInstance, prefix: str
             if (settings.scope.some((key) => !hosts.has(key.split('/')[0])))
               return reply.code(422).send({ code: 'connect.host_changed', detail: '新增主机请单独登记连接器。' });
           }
+          const started = Date.now();
           if (
             replacement ||
             enable ||
@@ -184,7 +185,14 @@ export function registerConnectorManagement(server: FastifyInstance, prefix: str
                 .send({ code: 'connect.verification_failed', detail: '验证未通过，请检查凭据和授权范围。' });
             }
           }
-          if (action === 'test') return { verified: true };
+          if (action === 'test') {
+            if (!item.disabledAt && item.healthStatus !== 'healthy')
+              await repository.recordIntegrationHealth(orgId, id, 'healthy', {
+                version: item.version,
+                durationMs: Date.now() - started,
+              });
+            return { verified: true };
+          }
           try {
             const envelope = replacement ? await seal(options, orgId, id, replacement) : undefined;
             if (

@@ -407,6 +407,8 @@ function prepareCommand(
       : {}),
   };
 
+  const runtimeDir = dirname(process.execPath);
+  env['PATH'] = [runtimeDir, ...(env['PATH'] ?? '').split(':').filter((dir) => dir && dir !== runtimeDir)].join(':');
   const deniedReadPaths = resolveDeniedReadPaths([
     ...(options.deniedReadPaths ?? []),
     ...(platform === 'darwin'
@@ -443,7 +445,7 @@ function prepareCommand(
       mkdirSync(bin, { mode: 0o700 });
       for (const name of ['fasrun', 'fas'])
         symlinkSync(join(realpathSync(options.cliReleaseDir), 'bin/run.js'), join(bin, name));
-      env['PATH'] = bin + ':' + env['PATH'];
+      env['PATH'] = [runtimeDir, bin, ...env['PATH'].split(':').slice(1)].join(':');
     }
     // A previous stage could have left a symlink in the shared run tmp directory.
     const staged = join(sandboxHomeDir, 'seatbelt.sb');
@@ -568,7 +570,14 @@ export function detectSandboxViolation(
   readonly violated: boolean;
   readonly evidence?: string;
 } {
-  const combined = `${stderr}\n${stdout}`;
+  const combined = `${stderr}\n${stdout}`
+    .split('\n')
+    .filter(
+      (line) =>
+        !/\bENOSPC\b|no space left on device/i.test(line) &&
+        !(/xcrun_db/i.test(line) && /operation not permitted/i.test(line)),
+    )
+    .join('\n');
   for (const pattern of SANDBOX_DENIAL_PATTERNS) {
     const match = pattern.exec(combined);
     if (match) {

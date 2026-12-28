@@ -554,7 +554,7 @@ export function createGitHubSimulator(options: GitHubSimulatorOptions = {}): Git
       }
       const existingIdx = cfg.mergeQueue.indexOf(pullNumber);
       if (existingIdx !== -1 || pr.mergeQueueEnqueued) {
-        record('POST', `/repos/${repo}/pulls/${String(pullNumber)}/merge-queue`, { alreadyEnqueued: true });
+        record('POST', '/graphql', { alreadyEnqueued: true });
         return {
           enqueued: true,
           alreadyEnqueued: true,
@@ -567,7 +567,7 @@ export function createGitHubSimulator(options: GitHubSimulatorOptions = {}): Git
       const now = new Date().toISOString();
       pr.updatedAt = now;
       mergedOrder.push({ repo, pullNumber, mode: 'merge_queue', timestamp: now });
-      record('POST', `/repos/${repo}/pulls/${String(pullNumber)}/merge-queue`, {
+      record('POST', '/graphql', {
         queuePosition: cfg.mergeQueue.length,
       });
       maybeThrowAfterCommit();
@@ -704,7 +704,11 @@ export function createGitHubSimulator(options: GitHubSimulatorOptions = {}): Git
         const params = req.params as { owner: string; repo: string; number: string };
         const pr = sim.getPullRequest(`${params.owner}/${params.repo}`, Number(params.number));
         if (!pr) return reply.status(404).send({ message: 'Not Found' });
-        return pr;
+        return {
+          ...pr,
+          node_id: 'PR_' + pr.number,
+          head: { ref: pr.headBranch, sha: sim.getRepoConfig(pr.repo).baseSha },
+        };
       });
 
       server.get('/repos/:owner/:repo/merge-queue', (req) => {
@@ -713,20 +717,26 @@ export function createGitHubSimulator(options: GitHubSimulatorOptions = {}): Git
         return { enabled: cfg.mergeQueueEnabled, entries: [...cfg.mergeQueue] };
       });
 
-      server.post('/repos/:owner/:repo/pulls/:number/merge-queue', (req, reply) => {
-        const params = req.params as { owner: string; repo: string; number: string };
-        const repo = `${params.owner}/${params.repo}`;
-        const cfg = sim.getRepoConfig(repo);
-        if (!cfg.mergeQueueEnabled) {
-          return reply.status(409).send({ status: 'merge_queue_disabled', message: `Merge queue disabled on ${repo}` });
-        }
-        const res = sim.enqueueMergeQueue(repo, Number(params.number));
-        return reply.status(res.alreadyEnqueued ? 200 : 201).send({
-          enqueued: res.enqueued,
-          alreadyEnqueued: res.alreadyEnqueued,
-          queuePosition: res.queuePosition,
-          pullNumber: Number(params.number),
-        });
+      server.post('/graphql', (req) => {
+        const { query, variables } = req.body as {
+          query: string;
+          variables: { pullRequestId: string; expectedHeadOid: string };
+        };
+        const pr = pullRequests.find((p) => 'PR_' + p.number === variables.pullRequestId);
+        if (
+          !query.includes('enqueuePullRequest(') ||
+          !pr ||
+          variables.expectedHeadOid !== sim.getRepoConfig(pr.repo).baseSha
+        )
+          return { errors: [{ message: 'Unexpected mutation or stale head' }] };
+        const result = sim.enqueueMergeQueue(pr.repo, pr.number);
+        return {
+          data: {
+            enqueuePullRequest: {
+              mergeQueueEntry: { id: 'entry_' + pr.number, position: result.queuePosition, state: 'QUEUED' },
+            },
+          },
+        };
       });
 
       server.post('/repos/:owner/:repo/pulls/:number/rebase', (req, reply) => {

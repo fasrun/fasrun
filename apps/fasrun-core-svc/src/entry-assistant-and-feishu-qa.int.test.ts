@@ -429,7 +429,7 @@ describe('Context-Aware Assistant (B7) & Feishu Read-Only Q&A Integration (SF-8 
     }
   });
   it('binds real team repos, resolves an assigned gate by workId and audits the assistant', async () => {
-    const { host, orgA, teamAlpha, teamLead, work } = await setupAssistantStack();
+    const { host, orgA, teamAlpha, teamLead, orgAdmin, work } = await setupAssistantStack();
     const server = host.backend.server;
     const headers = { authorization: 'Bearer tok-lead' };
     const orgId = orgA.id,
@@ -573,12 +573,16 @@ describe('Context-Aware Assistant (B7) & Feishu Read-Only Q&A Integration (SF-8 
     const race = await confirm(duplicate, answer);
     expect(race.statusCode, race.body).toBe(409);
     expect(race.json()).toMatchObject({ resolvedByName: '林晓 经助手', resolvedChannel: 'workbench' });
-    // A configured spec gate can legitimately follow the intake gate.
+    // The intake owner cannot approve their own spec when an independent admin exists.
+    expect(await send('批准规格', workId)).toBeNull();
+    expect(await host.todoNotificationService.listTodos({ orgId, workId, status: 'pending' })).toMatchObject([
+      { kind: 'spec_review', assigneeMemberIds: [orgAdmin.id] },
+    ]);
+    headers.authorization = 'Bearer tok-orgadmin';
     const review = await send('批准规格', workId);
-    if (review) {
-      const approved = await confirm(review, { selectedOptionId: 'approve', decision: 'approve' });
-      expect(approved.statusCode, approved.body).toBe(200);
-    }
+    expect(review).toBeTruthy();
+    const approved = await confirm(review!, { selectedOptionId: 'approve', decision: 'approve' });
+    expect(approved.statusCode, approved.body).toBe(200);
     expect((await host.orchestrationRepository.findWorkById(orgId, workId))?.status).not.toBe('waiting_human_gate');
   });
   it('TC-AST-001 enforces caller RBAC, confirmation cards with "<成员> 经助手" audit, dual-control proposals, prompt-injection defense, personal/RLS isolation, 30-day retention, policy & team_api billing', async () => {

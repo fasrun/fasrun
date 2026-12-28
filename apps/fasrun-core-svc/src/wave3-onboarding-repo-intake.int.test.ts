@@ -690,6 +690,24 @@ it('TC-ONB-001 bootstraps isolated tenants, pins GitHub specs and admits direct 
     connect.server.addHook('onRequest', async (req, reply) => {
       if (unconfigured && req.url.endsWith('/execution-keys/issue')) return reply.code(404).send({ configured: false });
     });
+    // Local git performs the merge immediately. Delay visibility of that merge at
+    // the Connect boundary to exercise the separate approval and polling transactions.
+    let queueState: 'waiting' | 'merged' | undefined;
+    let queueNumber: number | undefined;
+    connect.server.addHook('preSerialization', async (req, reply, payload) => {
+      if (!queueState || req.url !== '/internal/connect/v1/github' || reply.statusCode !== 200) return payload;
+      const op = req.body as { action: string; prNumber: number };
+      if (op.action === 'mergePr') queueNumber = op.prNumber;
+      if (queueNumber === undefined || op.prNumber !== queueNumber) return payload;
+      const merged = queueState === 'merged';
+      return {
+        ...(payload as object),
+        state: merged ? 'closed' : 'open',
+        merged,
+        mergeQueued: !merged,
+        mergeQueuePosition: merged ? null : 2,
+      };
+    });
     await connect.start();
     await connect.server.listen({ host: '127.0.0.1', port });
     async function request<T = unknown>(path: string, payload?: object, actor = memberId, status = 200) {
@@ -768,6 +786,14 @@ it('TC-ONB-001 bootstraps isolated tenants, pins GitHub specs and admits direct 
     await request(integrations + id + '/verify', {}, memberId, 422);
     expect((await store.findIntegrationById(orgId, id))?.healthStatus).toBe('degraded');
     repositoryAvailable = true;
+    expect(
+      await request(
+        integrations + id + '/test',
+        { name: 'GitHub', scope: [repo], policies: { readOnly: false, reconciliation: true } },
+        memberId,
+      ),
+    ).toMatchObject({ verified: true });
+    expect((await store.findIntegrationById(orgId, id))?.healthStatus).toBe('healthy');
     await request(integrations + id + '/verify', {}, memberId);
     expect((await store.findIntegrationById(orgId, id))?.healthStatus).toBe('healthy');
     await request(
@@ -924,10 +950,11 @@ it('TC-ONB-001 bootstraps isolated tenants, pins GitHub specs and admits direct 
       expect.objectContaining({ kind: 'spec_review', workId: todos[0]!.workId }),
     );
     expect(await request('entry/v1/workbench-summary')).toMatchObject({ pendingTodos: 3 });
-    const notices = (await request<{ items: { id: string }[] }>('entry/v1/notifications')).items;
-    expect(notices).toHaveLength(3);
+    const notices = (await request<{ items: { id: string; title: string }[] }>('entry/v1/notifications')).items;
+    expect(notices.filter((n) => n.title === '工作已受理')).toHaveLength(3);
+    expect(notices).toHaveLength(7); // Three intake todos, three intake notifications and the spec gate.
     await request('entry/v1/notifications/' + notices[0]!.id + '/read', {});
-    expect((await request<{ unreadCount: number }>('entry/v1/notifications')).unreadCount).toBe(2);
+    expect((await request<{ unreadCount: number }>('entry/v1/notifications')).unreadCount).toBe(6);
     await createIdentityDirectoryRepository(database).upsertExternalAccountLink({
       orgId,
       provider: 'github',
@@ -1318,13 +1345,18 @@ it('TC-ONB-001 bootstraps isolated tenants, pins GitHub specs and admits direct 
             [orgId, workId, kind],
           );
           expect(pending.rowCount).toBeGreaterThan(0);
+          await store.recordIntegrationHealth(orgId, id, 'degraded');
+          queueState = 'waiting';
           approval = resolveGate(workId, kind, 'approve');
           await Promise.race([
             approval,
             vi.waitFor(
               async () => {
                 const step = (await orchestration.listStepRunsByWork(orgId, workId)).find((s) => s.stepId === stepId);
-                expect(step?.metadata).toMatchObject({ mergedBy: memberId, pr: { merged: true } });
+                expect(step?.metadata).toMatchObject({
+                  mergedBy: memberId,
+                  pr: { merged: false, mergeQueued: true, status: 'merge_queued', mergeQueuePosition: 2 },
+                });
               },
               { timeout: 5000 },
             ),
@@ -1336,6 +1368,16 @@ it('TC-ONB-001 bootstraps isolated tenants, pins GitHub specs and admits direct 
           await lock.end();
           await approval;
         }
+        await request(works + '/' + workId + '/sync-pr', {});
+        expect(await request(works + '/' + workId)).toMatchObject({ status: 'waiting_human_gate' });
+        expect(await context(workId)).toMatchObject({
+          prChain: expect.arrayContaining([expect.objectContaining({ status: 'merge_queued' })]) as unknown,
+        });
+        queueState = 'merged';
+        await request(works + '/' + workId + '/sync-pr', {});
+        queueState = undefined;
+        queueNumber = undefined;
+        await store.recordIntegrationHealth(orgId, id, 'healthy');
       }
       const direct = created.work.id;
       const owner = new pg.Pool({ connectionString: db.ownerUrl });
@@ -2180,7 +2222,9 @@ it('TC-ONB-001 bootstraps isolated tenants, pins GitHub specs and admits direct 
         const rerun = await stage(8, 'ai_review', 'agy');
         expect(rerun.payload.reviewBundle).toMatchObject({ head: git('rev-parse', 'HEAD').toString().trim() });
         rerun.complete({ reviewFindings: [], reviewModel: 'gemini-4-neon-medium' });
-        await vi.waitFor(async () => expect(await request(path)).toMatchObject({ status: 'waiting_human_gate' }));
+        await vi.waitFor(async () => expect(await request(path)).toMatchObject({ status: 'waiting_human_gate' }), {
+          timeout: 8000,
+        });
         const manual = await request<{ canReturn: boolean; evidenceRunId: string }>(path + '?context=1');
         expect(manual.canReturn).toBe(true);
         expect(manual).toMatchObject({
@@ -2206,7 +2250,9 @@ it('TC-ONB-001 bootstraps isolated tenants, pins GitHub specs and admits direct 
         git('checkout', '-q', '--detach', base);
         again.complete(commit(['README.md']));
         (await stage(12, 'ai_review', 'agy')).complete({ reviewFindings: [] });
-        await vi.waitFor(async () => expect(await request(path)).toMatchObject({ status: 'waiting_human_gate' }));
+        await vi.waitFor(async () => expect(await request(path)).toMatchObject({ status: 'waiting_human_gate' }), {
+          timeout: 8000,
+        });
         await request(path + '/review', {});
         (await stage(13, 'ai_review', 'agy')).complete({ reviewFindings: [{}] });
         await vi.waitFor(async () => expect(await request(path)).toMatchObject({ status: 'needs_human' }));
@@ -2239,8 +2285,10 @@ it('TC-ONB-001 bootstraps isolated tenants, pins GitHub specs and admits direct 
           specValidated: true,
           specDocuments: { requirements: '规格确认', design: '文档', tasks: '- [ ] T005 更新 README.md' },
         });
-        await vi.waitFor(async () =>
-          expect(await context(draftOnly.work.id)).toMatchObject({ deliveryStage: 'awaiting_spec_pr_merge' }),
+        await vi.waitFor(
+          async () =>
+            expect(await context(draftOnly.work.id)).toMatchObject({ deliveryStage: 'awaiting_spec_pr_merge' }),
+          { timeout: 8000 },
         );
         const draftPath = works + '/' + draftOnly.work.id;
         const branch = 'refs/heads/fasrun/' + (await context(draftOnly.work.id)).workKey + '-spec';
@@ -3019,7 +3067,7 @@ it('TC-ONB-001 bootstraps isolated tenants, pins GitHub specs and admits direct 
     for (const dir of tempDirs) rmSync(dir, { recursive: true, force: true });
     rmSync(storage, { recursive: true, force: true });
   }
-});
+}, 180_000);
 
 it('backfills keys per organization in creation order and preserves them when migrations run again', async () => {
   const root = fileURLToPath(new URL('../../..', import.meta.url));

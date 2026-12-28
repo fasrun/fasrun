@@ -1,6 +1,16 @@
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { mkdtempSync, mkdirSync, readFileSync, writeFileSync, rmSync, existsSync, readlinkSync } from 'node:fs';
+import {
+  symlinkSync,
+  readdirSync,
+  mkdtempSync,
+  mkdirSync,
+  readFileSync,
+  writeFileSync,
+  rmSync,
+  existsSync,
+  readlinkSync,
+} from 'node:fs';
 import { hostname, homedir, tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { expect, it, vi } from 'vitest';
@@ -94,6 +104,18 @@ it('TC-ENVIRONMENT-002 checks without writes, verifies the archive before switch
       nodeVersion: '0.2.0',
       connection: { nodeId: 'node', declaration: { nodeVersion: '0.2.0' } },
     });
+    const first = readlinkSync(join(prefix, 'cli'));
+    const expired = join(prefix, '.release-expired');
+    mkdirSync(join(expired, 'package/bin'), { recursive: true });
+    writeFileSync(join(expired, 'package/bin/run.js'), '');
+    symlinkSync(dir, join(prefix, '.release-outside'));
+    writeFileSync(file, JSON.stringify(config));
+    await upgradeNode(opts);
+    expect(existsSync(first)).toBe(true);
+    expect(existsSync(expired)).toBe(false);
+    expect(
+      readdirSync(prefix, { withFileTypes: true }).filter((d) => d.name.startsWith('.release-') && d.isDirectory()),
+    ).toHaveLength(2);
     const previous = readlinkSync(join(prefix, 'cli'));
     writeFileSync(file, JSON.stringify(config));
     service
@@ -101,6 +123,7 @@ it('TC-ENVIRONMENT-002 checks without writes, verifies the archive before switch
       .mockRejectedValueOnce(Error('restart failed'));
     await expect(upgradeNode(opts)).rejects.toThrow('restart failed');
     expect(readlinkSync(join(prefix, 'cli'))).toBe(previous);
+    expect(existsSync(first)).toBe(true);
     expect(readFileSync(file, 'utf8')).toBe(JSON.stringify(config));
     expect(readFileSync(cert, 'utf8')).toBe('unchanged');
     await expect(upgradeNode({ ...opts, controlPlane: 'http://control.example.org' })).rejects.toThrow('HTTPS');

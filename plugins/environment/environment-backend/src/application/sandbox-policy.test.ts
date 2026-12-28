@@ -496,6 +496,12 @@ if (mode === 'write') {
 
     // Violation detector covers both negative and positive cases
     expect(detectSandboxViolation('normal output')).toEqual({ violated: false });
+    const noise = 'xcrun: error: cannot create /tmp/xcrun_db-123 (Operation not permitted)';
+    expect(detectSandboxViolation(noise, 'ENOSPC: sandbox-exec: no space left on device')).toEqual({ violated: false });
+    expect(detectSandboxViolation(noise, 'EACCES: forbidden')).toEqual({
+      violated: true,
+      evidence: 'EACCES: forbidden',
+    });
     expect(detectSandboxViolation('EPERM: operation not permitted').violated).toBe(true);
 
     // Security audit events recorded for every blocked sandbox escape
@@ -542,6 +548,7 @@ if (mode === 'write') {
       makeContext({ worktreeDir, tmpDir }),
       { worktreeDir, tmpDir, platform: 'darwin', seatbeltBinary: '/usr/bin/true' },
     );
+    expect(fakeSeatbelt.env['PATH']?.split(':')[0]).toBe(dirname(process.execPath));
     expect(fakeSeatbelt.mode).toBe('macos_seatbelt');
     expect(fakeSeatbelt.profilePath).toBeDefined();
     expect(existsSync(fakeSeatbelt.profilePath!)).toBe(true);

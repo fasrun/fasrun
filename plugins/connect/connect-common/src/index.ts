@@ -188,3 +188,4 @@ export {
 } from './collaboration.js';
 export { matchesIntegrationScope, selectIntegration } from './integration-scope.js';
 export * from './connector-management.js';
+export { enqueuePullRequest, alreadyInMergeQueue, type GithubQueueResult } from './github-queue.js';

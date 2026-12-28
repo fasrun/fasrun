@@ -5,6 +5,7 @@ import {
   lstatSync,
   mkdirSync,
   mkdtempSync,
+  readdirSync,
   readFileSync,
   readlinkSync,
   realpathSync,
@@ -169,6 +170,25 @@ export async function upgradeNode(options: UpgradeOptions) {
       const status = options.service ? await service('restart', dir) : restart(entry, dir, runtime);
       if (status.state !== 'online' || status.nodeId !== saved?.connection?.nodeId || status.version !== target)
         throw Error('升级后的节点未按期上线，正在回退。');
+    }
+    // A cleanup error must never roll back a verified upgrade.
+    try {
+      const nodeDir = saved ? realpathSync(dir) : dir;
+      const keep = new Set([realpathSync(stage), ...(old ? [dirname(realpathSync(resolve(prefix, old)))] : [])]);
+      for (const item of readdirSync(prefix, { withFileTypes: true })) {
+        if (!item.isDirectory() || !item.name.startsWith('.release-')) continue;
+        const path = join(prefix, item.name);
+        const real = realpathSync(path);
+        if (
+          !keep.has(real) &&
+          !nodeDir.startsWith(real + '/') &&
+          real !== nodeDir &&
+          existsSync(join(path, 'package/bin/run.js'))
+        )
+          rmSync(path, { recursive: true, force: true });
+      }
+    } catch {
+      /* Retry on the next verified upgrade. */
     }
     return { ...plan, updated: true, entry: join(bin, 'fasrun') };
   } catch (error) {

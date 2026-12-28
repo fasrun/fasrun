@@ -15,6 +15,27 @@ import {
   sfChangeDir,
 } from '@fasrun/plugin-spec-common';
 
+// Older Connect versions return no queue membership. Preserve approval until a
+// failing check, closed PR or changed head provides evidence of invalidation.
+export function queueOutcome(
+  approvedSha: string,
+  snapshot: Pick<GithubPrSnapshot, 'commitSha' | 'state' | 'merged' | 'mergeQueued' | 'checks'>,
+) {
+  if (snapshot.commitSha !== approvedSha) return 'changed';
+  if (snapshot.merged) return 'merged';
+  if (snapshot.state !== 'open' || !(snapshot.mergeQueued ?? !snapshot.checks.some((c) => c.status === 'failed')))
+    return 'dropped';
+  return 'waiting';
+}
+
+export function approvalAssignees(
+  triggerMemberId: string,
+  policy: { approvers: string[]; soloAdmin: string | undefined },
+) {
+  const independent = policy.approvers.filter((id) => id !== triggerMemberId);
+  return independent.length ? independent : policy.soloAdmin ? [policy.soloAdmin] : [];
+}
+
 export function requiresPrApproval(
   todo: { kind: string; gateId: string },
   steps: readonly Pick<StepRunRecord, 'status' | 'metadata'>[],
@@ -446,13 +467,15 @@ export function prView(
     executionScopeCheck: scope,
     status: pr.merged
       ? 'merged'
-      : pr.state !== 'open'
-        ? 'closed'
-        : changes
-          ? 'changes_requested'
-          : independentReviewers.length
-            ? 'approved'
-            : 'pending_review',
+      : pr.mergeQueued
+        ? 'merge_queued'
+        : pr.state !== 'open'
+          ? 'closed'
+          : changes
+            ? 'changes_requested'
+            : independentReviewers.length
+              ? 'approved'
+              : 'pending_review',
     ready:
       (pr.merged || pr.state === 'open') &&
       !changes &&

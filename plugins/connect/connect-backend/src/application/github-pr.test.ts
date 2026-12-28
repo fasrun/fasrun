@@ -158,55 +158,98 @@ it('publishes only a verified attempt, updates an open PR and never posts an app
   }
 }, 30_000);
 
-it.each([200, 405, 409])('guards GitHub PUT merge against stale heads and handles HTTP %i', async (status) => {
-  const repo = 'example/local',
-    sha = 'a'.repeat(40);
-  let merged = false;
-  const puts: unknown[] = [];
-  const api = githubApi(async (url, init) => {
-    const req = new Request(url, init);
-    const path = req.url;
-    if (init?.method === 'PUT') {
-      puts.push([path, await req.json()]);
-      merged = status === 200;
-      return Response.json({ merged }, { status });
-    }
-    if (path.endsWith('/pulls/215'))
-      return Response.json({
-        number: 215,
-        id: 100,
-        user: { login: 'writer' },
-        head: { ref: 'fasrun/WRK-1', repo: { full_name: repo }, sha },
-        base: { ref: 'main' },
-        title: 'feature',
-        state: merged ? 'closed' : 'open',
-        merged,
-        updated_at: new Date().toISOString(),
+it.each([200, 405, 409, 'queue', 'already', 'denied', 'stale'])(
+  'guards GitHub PUT merge against stale heads and handles merge response %s',
+  async (status) => {
+    const repo = 'example/local',
+      sha = 'a'.repeat(40);
+    let merged = false;
+    let graphql = 0;
+    const puts: unknown[] = [];
+    const api = githubApi(async (url, init) => {
+      const req = new Request(url, init);
+      const path = req.url;
+      if (init?.method === 'PUT') {
+        puts.push([path, await req.json()]);
+        merged = status === 200;
+        return typeof status === 'string'
+          ? Response.json({ message: 'Requires a Merge Queue' }, { status: 405 })
+          : Response.json({ merged }, { status });
+      }
+      if (path.endsWith('/graphql')) {
+        graphql++;
+        expect(req.method).toBe('POST');
+        const body = (await req.json()) as { query: string };
+        if (body.query.startsWith('query')) return Response.json({ data: { node: { mergeQueueEntry: null } } });
+        expect(body).toEqual({
+          query: expect.stringContaining('enqueuePullRequest(') as unknown,
+          variables: { pullRequestId: 'PR_215', expectedHeadOid: sha },
+        });
+        if (status === 'already' || status === 'denied')
+          return Response.json({
+            errors: [
+              { message: status === 'already' ? 'Pull request is already in the merge queue' : 'Permission denied' },
+            ],
+          });
+        return Response.json({
+          data: { enqueuePullRequest: { mergeQueueEntry: { id: 'entry', state: 'QUEUED', position: 3 } } },
+        });
+      }
+      if (path.endsWith('/pulls/215'))
+        return Response.json({
+          number: 215,
+          node_id: 'PR_215',
+          id: 100,
+          user: { login: 'writer' },
+          head: {
+            ref: 'fasrun/WRK-1',
+            repo: { full_name: repo },
+            sha: graphql && status === 'stale' ? 'c'.repeat(40) : sha,
+          },
+          base: { ref: 'main' },
+          title: 'feature',
+          state: merged ? 'closed' : 'open',
+          merged,
+          updated_at: new Date().toISOString(),
+        });
+      return Response.json(path.includes('check-runs') ? { total_count: 0, check_runs: [] } : []);
+    });
+    const op = {
+      action: 'mergePr' as const,
+      id: 'test',
+      repo,
+      prNumber: 215,
+      expectedHeadSha: sha,
+      mergeMethod: 'squash' as const,
+      commitTitle: 'change',
+      idempotencyKey: 'merge.215',
+    };
+    await expect(githubPr(api, '', { ...op, expectedHeadSha: 'b'.repeat(40) }, 'main')).rejects.toThrow('提交已变化');
+    expect(puts).toHaveLength(0);
+    const result = githubPr(api, '', op, 'main');
+    if (status === 200) await expect(result).resolves.toMatchObject({ merged: true, commitSha: sha });
+    else if (status === 'queue' || status === 'already') {
+      await expect(result).resolves.toMatchObject({
+        merged: false,
+        mergeQueued: true,
+        mergeQueuePosition: status === 'queue' ? 3 : null,
       });
-    return Response.json(path.includes('check-runs') ? { total_count: 0, check_runs: [] } : []);
-  });
-  const op = {
-    action: 'mergePr' as const,
-    id: 'test',
-    repo,
-    prNumber: 215,
-    expectedHeadSha: sha,
-    mergeMethod: 'squash' as const,
-    commitTitle: 'change',
-    idempotencyKey: 'merge.215',
-  };
-  await expect(githubPr(api, '', { ...op, expectedHeadSha: 'b'.repeat(40) }, 'main')).rejects.toThrow('提交已变化');
-  expect(puts).toHaveLength(0);
-  const result = githubPr(api, '', op, 'main');
-  if (status === 200) await expect(result).resolves.toMatchObject({ merged: true, commitSha: sha });
-  else await expect(result).rejects.toThrow(status === 405 ? '合并冲突' : '提交已变化');
-  expect(puts).toEqual([
-    [
-      'https://api.github.com/repos/example/local/pulls/215/merge',
-      { sha, merge_method: 'squash', commit_title: 'change' },
-    ],
-  ]);
-});
+      await expect(
+        githubPr(api, '', { action: 'syncPr', id: op.id, repo, prNumber: 215, checkQueue: true }, 'main'),
+      ).resolves.toMatchObject({ mergeQueued: false });
+    } else
+      await expect(result).rejects.toThrow(
+        status === 405 ? '合并冲突' : status === 'denied' ? 'Permission denied' : '提交已变化',
+      );
+    expect(graphql).toBe(typeof status === 'number' ? 0 : status === 'stale' || status === 'denied' ? 1 : 2);
+    expect(puts).toEqual([
+      [
+        'https://api.github.com/repos/example/local/pulls/215/merge',
+        { sha, merge_method: 'squash', commit_title: 'change' },
+      ],
+    ]);
+  },
+);
 
 it.each([
   { action: 'mergePr', expectedHeadSha: 'a'.repeat(40), prNumber: 1 },

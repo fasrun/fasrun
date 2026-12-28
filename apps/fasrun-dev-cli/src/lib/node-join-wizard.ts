@@ -1,6 +1,7 @@
 // Deterministic member machine join wizard for `fasrun node join` (SF-7 T010, D-9, R-platform-020.S2, TC-PLATFORM-067).
-import { chmodSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
-import { dirname, join, resolve } from 'node:path';
+import { execFileSync } from 'node:child_process';
+import { realpathSync, statSync, chmodSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { dirname, join, resolve, isAbsolute } from 'node:path';
 import { CliError, CliErrorCodes } from '../errors.js';
 
 import { hostname, homedir } from 'node:os';
@@ -8,6 +9,20 @@ import { grantTrust, nodeEndpoint, nodeFetch, savedTrust } from './node-lan.js';
 import { CLI_MANIFEST_PATH, isPrivateIPv4 } from '@fasrun/plugin-environment-common';
 import { installedVersion } from './node-version.js';
 import { enrollNode } from './node-connection.js';
+export function detectPnpmStore() {
+  try {
+    const path = execFileSync('pnpm', ['store', 'path'], {
+      encoding: 'utf8',
+      timeout: 3000,
+      stdio: ['ignore', 'pipe', 'ignore'],
+      cwd: homedir(),
+    }).trim();
+    if (isAbsolute(path) && statSync(path).isDirectory()) return realpathSync(path);
+  } catch {
+    /* Optional local cache. */
+  }
+  return undefined;
+}
 export type NodeCallMode = 'personal_subscription' | 'team_api';
 
 export type NodeJoinStepId =
@@ -381,7 +396,10 @@ export async function runNodeJoinWizard(options: NodeJoinOptions, deps: NodeJoin
         step.detail = `nodeVersion=${nodeVersion} within ${minSupportedVersion} ~ ${maxSupportedVersion}`;
       } else if (step.id === 'write_node_config') {
         const connection = await (deps.enroll ?? enrollNode)(statePayload.inputs, options.joinToken ?? '', fetchFn);
+        const pnpmStoreDir = detectPnpmStore();
         const nodeConfig = {
+          ...(pnpmStoreDir ? { pnpmStoreDir } : {}),
+          prewarmDependencies: false,
           connection,
           ...(trust ? { lanServerName: trust.name } : {}),
           version: 1,

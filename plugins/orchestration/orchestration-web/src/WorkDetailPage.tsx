@@ -427,6 +427,7 @@ export function WorkDetailPage({
                           approved: '已批准',
                           merged: '已合并',
                           pending_review: '待评审',
+                          merge_queued: '合并队列中',
                           auto_released: '规则放行',
                           closed: '已关闭',
                           changes_requested: '要求修改',

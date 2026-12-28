@@ -1,6 +1,9 @@
 // GitHub REST adapter for idempotent writebacks (query-before-write fallback) and reconciliation polling (SF-5 T009, D-9).
 import { ErrorCodes, FasrunError } from '@fasrun/contracts-core';
 import {
+  enqueuePullRequest,
+  alreadyInMergeQueue,
+  type GithubQueueResult,
   appendIdempotencyMarker,
   buildReconcileDeliveryId,
   composeCodePullRequestBody,
@@ -26,7 +29,8 @@ interface GitHubPullRequestResponse {
   readonly body: string;
   readonly headBranch?: string;
   readonly baseBranch?: string;
-  readonly head?: { readonly ref?: string };
+  readonly node_id?: string;
+  readonly head?: { readonly ref?: string; readonly sha?: string };
   readonly base?: { readonly ref?: string };
   readonly state?: string;
   readonly merged?: boolean;
@@ -284,28 +288,28 @@ export async function executeGitHubWriteback(input: {
       };
     }
 
-    const enqueueRes = await githubJson<{
-      enqueued: boolean;
-      alreadyEnqueued: boolean;
-      queuePosition: number;
-      pullNumber: number;
-    }>(
+    if (!existingPr.node_id || !existingPr.head?.sha) throw new Error('GitHub 未返回 PR 节点或提交标识');
+    const result = await githubJson<GithubQueueResult>(
       fetchImpl,
-      `${baseUrl}/repos/${payload.repo}/pulls/${String(payload.pullNumber)}/merge-queue`,
-      { method: 'POST', body: JSON.stringify({ idempotencyKey }) },
+      `${baseUrl}/graphql`,
+      { method: 'POST', body: JSON.stringify(enqueuePullRequest(existingPr.node_id, existingPr.head.sha)) },
       credential,
     );
+    const entry = result.data?.enqueuePullRequest?.mergeQueueEntry;
+    const alreadyEnqueued = !!result.errors?.length && result.errors.every((e) => alreadyInMergeQueue(e.message));
+    if (!alreadyEnqueued && (result.errors?.length || !entry?.id))
+      throw new Error(result.errors?.map((e) => e.message).join(', ') || 'GitHub 未确认入队');
     return {
       externalObjectId: String(payload.pullNumber),
       externalNumber: payload.pullNumber,
-      recoveredViaFallbackQuery: enqueueRes.alreadyEnqueued,
+      recoveredViaFallbackQuery: alreadyEnqueued,
       responseSummary: {
         status: 'enqueued',
         mode: 'merge_queue',
         repo: payload.repo,
         pullNumber: payload.pullNumber,
-        queuePosition: enqueueRes.queuePosition,
-        alreadyEnqueued: enqueueRes.alreadyEnqueued,
+        queuePosition: entry?.position ?? null,
+        alreadyEnqueued,
       },
     };
   }

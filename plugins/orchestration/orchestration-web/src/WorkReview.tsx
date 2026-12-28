@@ -124,6 +124,7 @@ export function MergeConditions(props: Props) {
 }
 
 export const prStatus: Record<string, string> = {
+  merge_queued: '合并队列中',
   auto_released: '规则放行',
   closed: '已关闭',
   merged: '已合并',
@@ -717,7 +718,11 @@ export function RepairAction({
     }
   }
   const pr = context.prChain?.at(-1);
-  if (!pr || ['completed', 'cancelled'].includes(context.workStatus ?? '') || ['merged', 'closed'].includes(pr.status))
+  if (
+    !pr ||
+    ['completed', 'cancelled'].includes(context.workStatus ?? '') ||
+    ['merged', 'closed', 'merge_queued'].includes(pr.status)
+  )
     return null;
   return (
     <div className="wi-line">

@@ -1,4 +1,5 @@
 import { redactSecretString } from '@fasrun/contracts-core';
+import { enqueuePullRequest, alreadyInMergeQueue, type GithubQueueResult } from '@fasrun/plugin-connect-common';
 import { z } from 'zod';
 import { deliveryBranch, bundleLimit, pushDelivery, mergeLocalPull } from './git-remote.js';
 const sha = z.string().regex(/^[a-f0-9]{40}$/);
@@ -33,16 +34,23 @@ export const prCommands = (repo: z.ZodType<string>) =>
       commitTitle: z.string().max(256).optional(),
       idempotencyKey: z.string().regex(/^[\w.:-]{1,160}$/),
     }),
-    z.object({ action: z.literal('syncPr'), id: z.string().min(1), repo, prNumber: z.number().int().positive() }),
+    z.object({
+      action: z.literal('syncPr'),
+      checkQueue: z.boolean().optional(),
+      id: z.string().min(1),
+      repo,
+      prNumber: z.number().int().positive(),
+    }),
   ] as const;
 type Op = z.output<ReturnType<typeof prCommands>[number]>;
 type Api = <T>(
   path: string,
   token: string,
   method?: string,
-  data?: { body?: string; key: string; fields?: Record<string, string> },
+  data?: { body?: string; key: string; fields?: Record<string, unknown> },
 ) => Promise<T>;
 type Pull = {
+  node_id?: string;
   number: number;
   id: number;
   user: { login: string };
@@ -78,7 +86,10 @@ type Check = {
   html_url?: string;
 };
 type Status = { context: string; state: string; target_url?: string };
-export type GithubPrSnapshot = Awaited<ReturnType<typeof snapshot>>;
+export type GithubPrSnapshot = Awaited<ReturnType<typeof snapshot>> & {
+  mergeQueued?: boolean;
+  mergeQueuePosition?: number | null;
+};
 async function snapshot(api: Api, token: string, repo: string, num: number) {
   const base = '/repos/' + repo,
     path = base + '/pulls/' + num;
@@ -148,6 +159,7 @@ async function snapshot(api: Api, token: string, repo: string, num: number) {
 }
 function pullInfo(pr: Pull, repo: string) {
   return {
+    ...(pr.node_id ? { nodeId: pr.node_id } : {}),
     prNumber: pr.number,
     mergedAt: pr.merged_at ?? null,
     externalId: String(pr.id),
@@ -163,19 +175,44 @@ function pullInfo(pr: Pull, repo: string) {
   };
 }
 export class GithubMergeError extends Error {
-  constructor(status?: number) {
+  constructor(
+    readonly status?: number,
+    readonly responseText = '',
+    graphql = false,
+  ) {
     super(
-      status === 409
-        ? 'PR 提交已变化，请同步后重新评审。'
-        : status === 405
-          ? 'PR 存在合并冲突或分支保护限制，请在 GitHub 核对。'
-          : 'GitHub 未确认合并成功，请同步 PR 后重试。',
+      graphql
+        ? diagnostic(responseText, 190) || 'GitHub 入队失败'
+        : status === 409
+          ? 'PR 提交已变化，请同步后重新评审。'
+          : status === 405
+            ? 'PR 存在合并冲突或分支保护限制，请在 GitHub 核对。'
+            : 'GitHub 未确认合并成功，请同步 PR 后重试。',
     );
   }
 }
 export async function githubPr(api: Api, token: string, op: Op, defaultBranch: string, localRepo?: string) {
   const { repo } = op;
-  if (op.action === 'syncPr') return snapshot(api, token, repo, op.prNumber);
+  if (op.action === 'syncPr') {
+    const pr = await snapshot(api, token, repo, op.prNumber);
+    if (!op.checkQueue || !pr.nodeId || pr.merged || pr.state !== 'open') return pr;
+    const result = await api<{ data: { node: { mergeQueueEntry: { position: number | null } | null } } }>(
+      '/graphql',
+      token,
+      'POST',
+      {
+        key: 'queue.' + pr.nodeId,
+        fields: {
+          query: 'query Queue($id: ID!) { node(id: $id) { ... on PullRequest { mergeQueueEntry { position } } } }',
+          variables: { id: pr.nodeId },
+        },
+      },
+    );
+    const entry = result.data.node.mergeQueueEntry;
+    // The merge can complete between the REST read and the queue lookup.
+    const latest = entry === null ? await snapshot(api, token, repo, op.prNumber) : pr;
+    return { ...latest, mergeQueued: !!entry, mergeQueuePosition: entry?.position ?? null };
+  }
   if (op.action === 'mergePr') {
     const pr = await snapshot(api, token, repo, op.prNumber);
     if (pr.commitSha !== op.expectedHeadSha) throw new GithubMergeError(409);
@@ -187,15 +224,53 @@ export async function githubPr(api: Api, token: string, op: Op, defaultBranch: s
       const now = new Date().toISOString();
       return { ...pr, merged: true, state: 'closed', mergedAt: now, updatedAt: now };
     }
-    const result = await api<{ merged: boolean }>('/repos/' + repo + '/pulls/' + op.prNumber + '/merge', token, 'PUT', {
-      key: op.idempotencyKey,
-      fields: {
-        sha: op.expectedHeadSha,
-        merge_method: op.mergeMethod,
-        ...(op.commitTitle ? { commit_title: op.commitTitle } : {}),
-      },
-    });
-    if (result.merged !== true) throw new GithubMergeError();
+    try {
+      const result = await api<{ merged: boolean }>(
+        '/repos/' + repo + '/pulls/' + op.prNumber + '/merge',
+        token,
+        'PUT',
+        {
+          key: op.idempotencyKey,
+          fields: {
+            sha: op.expectedHeadSha,
+            merge_method: op.mergeMethod,
+            ...(op.commitTitle ? { commit_title: op.commitTitle } : {}),
+          },
+        },
+      );
+      if (result.merged !== true) throw new GithubMergeError();
+    } catch (error) {
+      if (!(
+        error instanceof GithubMergeError &&
+        error.status === 405 &&
+        /merge queue/i.test(error.responseText) &&
+        pr.nodeId
+      ))
+        throw error;
+      let position: number | null = null;
+      try {
+        const result = await api<GithubQueueResult>('/graphql', token, 'POST', {
+          key: op.idempotencyKey,
+          fields: enqueuePullRequest(pr.nodeId, op.expectedHeadSha),
+        });
+        const entry = result.data?.enqueuePullRequest?.mergeQueueEntry;
+        if (!entry?.id) throw new GithubMergeError();
+        position = entry.position ?? null;
+      } catch (err) {
+        if (!(err instanceof GithubMergeError && err.responseText.split(', ').every(alreadyInMergeQueue))) throw err;
+      }
+      const fresh = await snapshot(api, token, repo, op.prNumber);
+      if (
+        fresh.commitSha !== op.expectedHeadSha ||
+        fresh.headBranch !== pr.headBranch ||
+        fresh.baseBranch !== pr.baseBranch ||
+        fresh.nodeId !== pr.nodeId
+      )
+        throw new GithubMergeError(409);
+      if (fresh.merged) return fresh;
+      if (fresh.state !== 'open') throw new GithubMergeError(405);
+      return { ...fresh, mergeQueued: true, mergeQueuePosition: position };
+    }
     const merged = await snapshot(api, token, repo, op.prNumber);
     if (
       !merged.merged ||

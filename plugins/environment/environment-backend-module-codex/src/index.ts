@@ -55,7 +55,7 @@ export function createCodexAdapter(options: CodexAdapterOptions = {}): ExecutorA
           : []),
       ];
 
-      if (ctx.reasoningEffort) args.push('-c', 'model_reasoning_effort=' + JSON.stringify(ctx.reasoningEffort));
+      if (ctx.reasoningEffort) args.push('--effort', ctx.reasoningEffort);
       if (ctx.model) {
         args.push('-m', ctx.model);
       }

@@ -240,6 +240,14 @@ function codexHint() {
   }
 }
 const validPart = (text: unknown): text is string => typeof text === 'string' && /^[\w][\w.-]{0,150}$/.test(text);
+export async function prewarmOffline(run: () => Promise<string>, signal: AbortSignal, log: (message: string) => void) {
+  const error = await run().catch((err: unknown) =>
+    redactNodeText(err instanceof Error ? err.message : '预热不可用', 600),
+  );
+  signal.throwIfAborted();
+  if (error) log('警告：离线依赖预热失败，跳过预热并继续执行。' + error);
+}
+
 export function createDispatchHandler(orgId: string, send: NodeGrpcClient['sendFrame'], options: DispatchOptions = {}) {
   const runner = createNodeExecutionRunner();
   const jobs = new Map<string, { abort: AbortController; answer?: (text: string) => void; done: Promise<void> }>();
@@ -512,14 +520,18 @@ export function createDispatchHandler(orgId: string, send: NodeGrpcClient['sendF
               prepare: async (tree: string, tmp: string, signal: AbortSignal) => {
                 if (existsSync(join(tree, 'pnpm-lock.yaml'))) {
                   log('命中只读 pnpm store，开始离线预热依赖（超时 180 秒）。');
-                  const error = await check(
-                    tree,
-                    tmp,
+                  await prewarmOffline(
+                    () =>
+                      check(
+                        tree,
+                        tmp,
+                        signal,
+                        'pnpm install --offline --prefer-offline --ignore-scripts --frozen-lockfile --package-import-method=copy',
+                        true,
+                      ),
                     signal,
-                    'pnpm install --offline --prefer-offline --ignore-scripts --frozen-lockfile --package-import-method=copy',
-                    true,
+                    log,
                   );
-                  if (error) throw new DispatchError(error);
                 }
               },
             }

@@ -283,6 +283,7 @@ ${terminalStyles}
   & .wi-pr-row small{margin-left:auto;font-size:11px;font-weight:400}
   & .wi-pr-row span[data-state]{font-size:10.5px;padding:2px 8px;font-weight:600}
   & .wi-pr-row strong{font-weight:700}
+  & .wi-pr-row span[data-state=merge_queued], & .wi-status[data-state=merge_queued], & [data-status=merge_queued]{color:var(--accent);background:light-dark(#eff6ff,#172554);border-color:light-dark(#bfdbfe,#1e40af)}
   & .wi-pr-row span:is([data-state=merged],[data-state=approved],[data-state=auto_released]){color:var(--positive);background:light-dark(#f0fdf4,#102d25);border-color:light-dark(#bbf7d0,#14532d)}
   & .wi-pr-row span[data-state=changes_requested],.wi-progress li[data-state=failed] .wi-pill{color:var(--danger)}
   & .wi-risk{background:var(--subtle);line-height:18px;font-variant-numeric:tabular-nums}

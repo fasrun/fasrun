@@ -133,7 +133,7 @@ export function githubClient(url?: string, internalToken?: string) {
             ? problem.data.detail
             : '无法确认 GitHub 合并结果，请同步后重试。',
         );
-      invalid('仓库操作失败，请检查仓库名称、凭据、读取权限及网关状态。');
+      invalid('GitHub 请求失败，请检查网络、仓库权限和连接器凭据。');
     }
     const result = (await response.json()) as T;
     if (
@@ -156,11 +156,15 @@ export function githubApi(fetchFn: typeof fetch = fetch) {
     path: string,
     token: string,
     method = 'GET',
-    comment?: { body?: string; key: string; fields?: Record<string, string> },
+    comment?: { body?: string; key: string; fields?: Record<string, unknown> },
   ): Promise<T> {
+    const body =
+      path === '/graphql'
+        ? { query: comment?.fields?.['query'], variables: comment?.fields?.['variables'] }
+        : { ...comment?.fields, body: comment?.body };
     const res = await fetchFn('https://api.github.com' + path, {
       method,
-      ...(comment ? { body: JSON.stringify({ ...comment.fields, body: comment.body }) } : {}),
+      ...(comment ? { body: JSON.stringify(body) } : {}),
       redirect: 'error',
       signal: AbortSignal.timeout(15000),
       headers: {
@@ -171,9 +175,15 @@ export function githubApi(fetchFn: typeof fetch = fetch) {
       },
     });
     const text = await res.text();
-    if (method === 'PUT' && !res.ok) throw new GithubMergeError(res.status);
-    if (!res.ok || text.length > 16000000) invalid('GitHub 请求失败');
-    return JSON.parse(text) as T;
+    if (method === 'PUT' && !res.ok) throw new GithubMergeError(res.status, text);
+    if ((!res.ok && path !== '/graphql') || text.length > 16000000) invalid('GitHub 请求失败');
+    const result = JSON.parse(text) as T;
+    if (path === '/graphql') {
+      const errors = (result as { errors?: { message: string }[] }).errors;
+      if (errors?.length) throw new GithubMergeError(res.status, errors.map((e) => e.message).join(', '), true);
+      if (!res.ok) invalid('GitHub GraphQL 请求失败');
+    }
+    return result;
   };
 }
 export function registerGithubOnboarding(
@@ -338,6 +348,7 @@ export function registerGithubOnboarding(
         !matchesIntegrationScope(scope, repo)
       )
         invalid('仓库超出授权范围');
+      const available = integration?.healthStatus === 'healthy' || integration?.healthStatus === 'degraded';
       const readOnly = Boolean((integration?.config.policies as { readOnly?: boolean } | undefined)?.readOnly);
       if (readOnly && (op.action === 'publishPr' || op.action === 'mergePr' || op.action === 'completed'))
         return reply.code(403).send({ code: 'connect.read_only', detail: readOnlyMessage });
@@ -414,8 +425,7 @@ export function registerGithubOnboarding(
       const base = '/repos/' + repo;
       const metadata = await metadataFor(repo);
       if (op.action === 'baseBundle') {
-        if (integration?.healthStatus !== 'healthy' || (options.fetchFn && !options.localPublishRepo))
-          invalid('接入不可用');
+        if (!available || (options.fetchFn && !options.localPublishRepo)) invalid('接入不可用');
         return await readBaseBundle(
           options.localPublishRepo ?? 'https://github.com/' + repo + '.git',
           options.localPublishRepo ? '' : token,
@@ -425,15 +435,14 @@ export function registerGithubOnboarding(
         );
       }
       if (op.action === 'publishPr' || op.action === 'syncPr' || op.action === 'mergePr') {
-        if (integration?.healthStatus !== 'healthy') invalid('接入不可用');
+        if (!available) invalid('接入不可用');
         if (op.action === 'publishPr' && options.fetchFn && !options.localPublishRepo)
           invalid('模拟接入只能推送本地测试仓库');
         return await githubPr(api, token, op, metadata.default_branch, options.localPublishRepo);
       }
 
       if (op.action === 'completed' || op.action === 'verifyMember') {
-        if (integration?.healthStatus !== 'healthy' || metadata.full_name.toLowerCase() !== repo.toLowerCase())
-          invalid('仓库验证失败');
+        if (!available || metadata.full_name.toLowerCase() !== repo.toLowerCase()) invalid('仓库验证失败');
         if (op.action === 'verifyMember') {
           const user = z
             .object({ id: z.number().int().positive(), login: z.string(), bio: z.string() })

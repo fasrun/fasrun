@@ -211,11 +211,13 @@ export function reviewContext(
             layerLabel: '规格',
             status: spec.merged
               ? 'merged'
-              : spec.state === 'closed'
-                ? 'closed'
-                : spec.reviewers.some((r) => r.state === 'CHANGES_REQUESTED')
-                  ? 'changes_requested'
-                  : 'pending_review',
+              : spec.mergeQueued
+                ? 'merge_queued'
+                : spec.state === 'closed'
+                  ? 'closed'
+                  : spec.reviewers.some((r) => r.state === 'CHANGES_REQUESTED')
+                    ? 'changes_requested'
+                    : 'pending_review',
             reviewers: spec.reviewers.map((r) => ({
               name: r.login,
               role: '规格评审人',

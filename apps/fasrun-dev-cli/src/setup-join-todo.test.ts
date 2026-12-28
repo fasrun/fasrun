@@ -2,7 +2,7 @@
 // Verifies SETUP.md, JOIN.md, `fasrun setup`, `fasrun node join`, and `fasrun todo --json` (SF-7 T010).
 import { parse as parseYaml } from 'yaml';
 import { spawn } from 'node:child_process';
-import { existsSync, mkdtempSync, readFileSync, rmSync, statSync } from 'node:fs';
+import { writeFileSync, realpathSync, existsSync, mkdtempSync, readFileSync, rmSync, statSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -262,6 +262,11 @@ describe('TC-PLATFORM-067 SETUP.md, JOIN.md, fasrun setup, fasrun node join & fa
     ).rejects.toThrow(/incompatible/i);
 
     // 4. Compatible join succeeds, writes 0600 config with ZERO joinToken & ZERO personal credentials
+    const pnpmBin = makeTemp('pnpm-');
+    writeFileSync(join(pnpmBin, 'pnpm'), '#!/bin/sh\n[ "$*" = "store path" ] && echo "' + pnpmBin + '"\n', {
+      mode: 0o700,
+    });
+    vi.stubEnv('PATH', pnpmBin + ':' + process.env.PATH);
     const joined = await runNodeJoinWizard(
       {
         controlPlaneUrl: 'http://127.0.0.1:17011',
@@ -297,6 +302,11 @@ describe('TC-PLATFORM-067 SETUP.md, JOIN.md, fasrun setup, fasrun node join & fa
     );
     expect(joined.mode).toBe('applied');
     expect(joined.connectivityCheck.status).toBe('passed');
+    vi.unstubAllEnvs();
+    expect(JSON.parse(readFileSync(joined.configFile, 'utf8'))).toMatchObject({
+      pnpmStoreDir: realpathSync(pnpmBin),
+      prewarmDependencies: false,
+    });
     expect(joined.personalCredentialsPersisted).toBe(false);
     expect(statSync(joined.configFile).mode & 0o777).toBe(0o600);
 

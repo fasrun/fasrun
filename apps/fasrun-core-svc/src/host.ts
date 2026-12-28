@@ -6997,7 +6997,7 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
       !!link &&
       !link.disabledAt &&
       link.provider === 'github' &&
-      link.healthStatus === 'healthy' &&
+      (link.healthStatus === 'healthy' || link.healthStatus === 'degraded') &&
       (access === 'read' || !(link.config.policies as { readOnly?: boolean } | undefined)?.readOnly) &&
       matchesIntegrationScope(link.scope, repo)
     );

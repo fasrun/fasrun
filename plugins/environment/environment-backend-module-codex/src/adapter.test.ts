@@ -65,9 +65,10 @@ it('passes model options and reports the effective stream model', () => {
   for (const reasoningEffort of ['low', 'medium', 'high', 'xhigh'] as const) {
     const { args } = adapter.buildCommand({ ...CTX, reasoningEffort });
     expect(args).toEqual(expect.arrayContaining(['-m', CTX.model]));
-    const index = args.indexOf('model_reasoning_effort=' + JSON.stringify(reasoningEffort));
-    expect(args[index - 1]).toBe('-c');
-    expect(args).not.toContain('--effort');
+    const index = args.indexOf('--effort');
+    expect(index).toBeGreaterThan(args.indexOf('exec'));
+    expect(args[index + 1]).toBe(reasoningEffort);
+    expect(args.join(' ')).not.toContain('model_reasoning_effort');
   }
   const model = 'reported-model';
   for (const frame of [

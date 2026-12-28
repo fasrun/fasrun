@@ -2741,6 +2741,37 @@ it('offers return without E2E evidence and sends a repair override only when exp
   }
 });
 
+it('shows the merge queue label and withholds mutating actions while queued', () => {
+  const context: InspectorContext = {
+    id: 'queued',
+    steps: [],
+    layers: [],
+    runs: [],
+    repairPr: vi.fn(),
+    reviewPr: vi.fn(),
+    prChain: [
+      {
+        kind: 'code',
+        order: 1,
+        layerLabel: '代码',
+        prNumber: 12,
+        prUrl: '',
+        title: '说明',
+        status: 'merge_queued',
+        reviewers: [],
+      },
+    ],
+  };
+  const { container, unmount } = renderElement(<ReviewList context={context} layers={[]} work={{ reviewPrs: [] }} />);
+  try {
+    expect(container.querySelector('[data-state="merge_queued"]')?.textContent).toBe('合并队列中');
+    expect(container.textContent).not.toContain('原分支续修');
+    expect(container.textContent).not.toContain('触发独立评审');
+  } finally {
+    unmount();
+  }
+});
+
 it.each(['approved', 'auto_released'] as const)(
   'repairs an open %s PR using reported node models and can re-run review',
   async (status) => {

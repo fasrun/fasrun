@@ -21,6 +21,8 @@ import {
   validateControlFlowPlan,
   executionPlan,
   planTasks,
+  approvalAssignees,
+  queueOutcome,
   requiresPrApproval,
   specDraftMetadata,
   codePrTitle,
@@ -524,10 +526,9 @@ export function createWorkLifecycle(deps: Deps) {
         const hours = front?.planDocument.metadata?.['onboardingReviewHours'];
         const question = kind === 'waiting_input';
         const choice = kind === 'needs_human' ? 'retry' : 'approve';
-        const approvers =
-          kind === 'merge_approval' || (kind === 'spec_review' && specPr)
-            ? (await deps.approvalPolicy(work)).approvers
-            : [];
+        const approval =
+          kind === 'merge_approval' || kind === 'spec_review' ? await deps.approvalPolicy(work) : undefined;
+        const approvers = approval ? approvalAssignees(work.triggerMemberId, approval) : [];
 
         await todos.createTodo({
           ...actor,
@@ -1311,14 +1312,14 @@ export function createWorkLifecycle(deps: Deps) {
                 conflict(error instanceof FasrunError ? error.message : 'GitHub 合并失败，请同步 PR 后重试'),
               );
         if (
-          !merged.merged ||
+          (!merged.merged && !(merged.mergeQueued === true && merged.state === 'open')) ||
           merged.prNumber !== snapshot.prNumber ||
           merged.commitSha !== snapshot.commitSha ||
           merged.baseBranch !== snapshot.baseBranch ||
           merged.headBranch !== snapshot.headBranch
         )
           return conflict('未确认目标提交已合并，请重新同步 PR');
-        await deps.audit.record(actor, 'orchestration.pr.merged', {
+        await deps.audit.record(actor, merged.merged ? 'orchestration.pr.merged' : 'orchestration.pr.merge_queued', {
           workId,
           gateId,
           prNumber: merged.prNumber,
@@ -1349,18 +1350,33 @@ export function createWorkLifecycle(deps: Deps) {
         }
         return begin();
       };
+      const queuedSummary = '已批准并加入合并队列，等待自动合入';
+      let queueApprover: string | undefined;
+      const renewGate = async (step: StepRunRecord, kind: 'spec_review' | 'merge_approval') => {
+        const ref = newId('req');
+        const summary = 'PR 已退出合并队列，请重新检查并审批';
+        await setStep(step, 'waiting_gate', { gateId: kind + ':' + workId + ':' + ref, summary });
+        await gate(kind, summary, ref);
+      };
       // The merge and the todo resolution commit separately. Don't invalidate a pending
       // approval or replace its verified snapshot with a stale webhook/poll response.
+      if (
+        'sync' in event &&
+        (event.review || event.repair) &&
+        (work.phase === 'front' ? specPr : previous)?.mergeQueued
+      )
+        return conflict('PR 已在合并队列中，请先同步队列状态');
       if ('sync' in event && !event.review && !event.repair) {
         const spec = work.phase === 'front';
         const gateStep = spec ? specGate : merge;
+        const savedPr = spec ? specPr : previous;
         const mergedBy = (spec ? draftStep : publish)?.metadata['mergedBy'];
         const gateId = gateStep?.metadata['gateId'];
         if (
           typeof mergedBy === 'string' &&
           typeof gateId === 'string' &&
           gateStep?.status === 'waiting_gate' &&
-          (spec ? specPr : previous)?.merged
+          (savedPr?.merged || savedPr?.mergeQueued)
         ) {
           if (event.gate) {
             if (event.gate !== gateId || mergedBy !== actorId) return conflict('该门禁已由其他审批人合并');
@@ -1376,8 +1392,11 @@ export function createWorkLifecycle(deps: Deps) {
             );
           });
           if (!approved) return;
-          if (spec && specPr) return advanceSpec(specPr, gateStep);
-          return finishDelivery(previous, mergedBy, 'approve');
+          if (savedPr.merged) {
+            if (spec && specPr) return advanceSpec(specPr, gateStep);
+            return finishDelivery(previous, mergedBy, 'approve');
+          }
+          queueApprover = mergedBy;
         }
       }
       if ('sync' in event && work.phase === 'front' && draftStep && specPr && front) {
@@ -1394,6 +1413,7 @@ export function createWorkLifecycle(deps: Deps) {
           id,
           repo,
           prNumber: specPr.prNumber,
+          ...(queueApprover ? { checkQueue: true } : {}),
         });
         if (
           pr.headBranch !== 'fasrun/' + work.workKey + '-spec' ||
@@ -1419,16 +1439,39 @@ export function createWorkLifecycle(deps: Deps) {
             return conflict('规格 PR 或门禁已变化，请同步后重新确认');
           pr = await mergeGate(pr, id, event.gate, policy.requiredChecks);
         }
+        const outcome = queueApprover ? queueOutcome(specPr.commitSha, pr) : undefined;
+        const dropped = outcome === 'dropped' || outcome === 'changed';
+        const queued = outcome === 'waiting' || (event.gate && pr.mergeQueued && !pr.merged);
         await setStep(draftStep, draftStep.status, {
-          pr,
+          pr: queued
+            ? {
+                ...pr,
+                status: 'merge_queued',
+                mergeQueued: true,
+                mergeQueuePosition: pr.mergeQueuePosition ?? specPr.mergeQueuePosition ?? null,
+              }
+            : { ...pr, mergeQueued: false, mergeQueuePosition: null },
+          ...(dropped ? { mergedBy: null } : {}),
           ...(event.gate ? { mergedBy: actorId } : {}),
-          ...(pr.merged
-            ? { summary: '规格 PR 已合入' }
-            : changed
-              ? { summary: '规格 PR 已更新至 ' + pr.commitSha.slice(0, 8) + '，等待审批并合入。' }
-              : {}),
+          ...(queued
+            ? { summary: queuedSummary }
+            : dropped
+              ? { summary: '规格 PR 已退出合并队列，请重新检查' }
+              : pr.merged
+                ? { summary: '规格 PR 已合入' }
+                : changed
+                  ? { summary: '规格 PR 已更新至 ' + pr.commitSha.slice(0, 8) + '，等待审批并合入。' }
+                  : {}),
         });
+        if (queued && specGate) {
+          if (event.gate) {
+            await setStep(specGate, 'waiting_gate', { summary: queuedSummary });
+          }
+          return;
+        }
+        if (dropped && specGate) await renewGate(specGate, 'spec_review');
         if (!pr.merged) return maybeRepair(pr, draftStep);
+        if (outcome === 'changed') return;
         if (event.repair) return conflict('规格 PR 已合入，请同步 PR 状态');
         if (draftStep.status !== 'completed' || !specGate || specGate.status !== 'waiting_gate') return;
         // The todo winner advances the workflow after atomic resolution.
@@ -1554,7 +1597,7 @@ export function createWorkLifecycle(deps: Deps) {
             ready: view.ready || released,
             generatedByExecutionCode: run.executionCode,
             ruleReleased: released,
-            ...(released && !snapshot.merged ? { status: 'auto_released' } : {}),
+            ...(released && !snapshot.merged && !snapshot.mergeQueued ? { status: 'auto_released' } : {}),
             ...(riskAssessment
               ? {
                   riskScore: Number(riskAssessment['riskScore']),
@@ -1614,7 +1657,8 @@ export function createWorkLifecycle(deps: Deps) {
               ? { ...riskAssessment, ruleReleased: released, autoMerged: released && snapshot.merged }
               : null,
             integrationId,
-            summary: '代码 PR #' + pr.prNumber,
+            ...(queueApprover && !pr.mergeQueued && !pr.merged ? { mergedBy: null } : {}),
+            summary: pr.mergeQueued && !pr.merged ? queuedSummary : '代码 PR #' + pr.prNumber,
           });
           return pr;
         };
@@ -1641,8 +1685,41 @@ export function createWorkLifecycle(deps: Deps) {
             repo,
             id: integrationId,
             prNumber: previous.prNumber,
+            ...(queueApprover ? { checkQueue: true } : {}),
           });
           if (snapshot.prNumber !== previous.prNumber) return conflict('PR 编号不一致');
+          if (queueApprover) {
+            if (snapshot.headBranch !== headBranch || snapshot.baseBranch !== baseBranch)
+              return conflict('PR 分支已改变，必须重新检查');
+            const outcome = queueOutcome(delivery.commitSha, snapshot);
+            if (outcome === 'changed') {
+              await setStep(publish, 'completed', {
+                pr: {
+                  ...previous,
+                  mergeQueued: false,
+                  mergeQueuePosition: null,
+                  status: 'pending_review',
+                  ready: false,
+                },
+                mergedBy: null,
+                summary: 'PR 提交已变化，必须重新检查',
+              });
+              await renewGate(merge, 'merge_approval');
+              return;
+            }
+            if (outcome === 'waiting') {
+              await persist({
+                ...snapshot,
+                mergeQueued: true,
+                mergeQueuePosition: snapshot.mergeQueuePosition ?? previous.mergeQueuePosition ?? null,
+              });
+              return;
+            }
+            const synced = await persist({ ...snapshot, mergeQueued: false, mergeQueuePosition: null });
+            if (snapshot.merged) return finishDelivery(synced, queueApprover, 'approve');
+            await renewGate(merge, 'merge_approval');
+            return maybeRepair(snapshot, current);
+          }
           if (event.review) {
             if (
               snapshot.merged ||
@@ -1680,6 +1757,7 @@ export function createWorkLifecycle(deps: Deps) {
               return conflict('PR 分支或提交已改变，必须重新检查');
             const merged = await mergeGate(snapshot, integrationId, event.gate, required);
             await persist(merged);
+            if (merged.mergeQueued && !merged.merged) await setStep(merge, 'waiting_gate', { summary: queuedSummary });
             return;
           }
           const pr = await persist(snapshot);
