@@ -356,6 +356,20 @@ describe('@fasrun/plugin-entry-web B2/B7/B16/B17/B18 components', () => {
       unmount();
     }
   });
+  it('keeps overview decision actions outside the single scrolling drawer body', () => {
+    const { container, unmount } = renderElement(
+      <WorkbenchHomePage state={buildMainOrgState()} actions={buildMockActions()} onNavigate={vi.fn()} />,
+    );
+    try {
+      act(() => container.querySelector<HTMLButtonElement>('.hb-card-title')!.click());
+      const form = container.querySelector('[data-testid=home-decision-drawer] .fr-overlay-content > .fr-drawer-form');
+      expect(form?.querySelector('.fr-form-body .hb-options')).toBeTruthy();
+      expect(form?.querySelector('.fr-form-body + .fr-form-footer [data-testid=drawer-submit]')).toBeTruthy();
+    } finally {
+      unmount();
+    }
+  });
+
   it('renders B2 WorkbenchHomePage edit mode and triggers one-click recommended adoption', () => {
     const state = buildMainOrgState();
     const actions = buildMockActions();

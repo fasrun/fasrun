@@ -432,18 +432,14 @@ export const homeStyles = `
 .hb-home button.hb-card-title:hover {
   color: var(--hb-blue);
 }
-.hb-home .fr-drawer .fr-overlay-content {
-  padding: 0;
-}
-.hb-detail {
-  padding: 18px 20px 0;
-  overflow-wrap: anywhere;
-  gap: 16px;
-  min-height: 100%;
-  grid-template-rows: auto;
+/* The drawer receives focus on open. Keep focus rings on the controls inside it. */
+.hb-home .fr-backdrop > .fr-drawer[role='dialog']:focus-visible {
+  outline: none !important;
+  box-shadow: var(--fasrun-shadow-lg) !important;
 }
 .hb-detail {
   --lane-color: var(--fasrun-color-warning);
+  overflow-wrap: anywhere;
 }
 .hb-detail h2 {
   font-size: 16px;
@@ -470,13 +466,7 @@ export const homeStyles = `
   font-size: 13px;
   font-weight: 600;
 }
-.hb-submit-bar {
-  position: sticky;
-  bottom: 0;
-  background: var(--hb-surface);
-  border-top: 1px solid var(--hb-border);
-  padding: 14px 0;
-}
+.hb-detail .fr-form-body,
 .hb-editor .hb-editor-fields {
   background: var(--hb-surface);
 }
@@ -502,9 +492,6 @@ export const homeStyles = `
 }
 .hb-edit-item .hb-row {
   margin-top: var(--fasrun-field-gap);
-}
-.hb-editor .hb-submit-bar {
-  position: static;
 }
 .hb-editor .hb-submit-bar > :first-child {
   margin-right: auto;
@@ -560,9 +547,6 @@ export const homeStyles = `
   border: 1px solid var(--hb-border);
   background: var(--hb-surface);
   color: inherit;
-}
-.hb-detail .hb-row {
-  justify-content: flex-end;
 }
 .hb-home .hb-decision .hb-actions .hb-submit {
   color: color-mix(in srgb, var(--lane-color) 65%, var(--fasrun-color-text-primary));

@@ -246,66 +246,68 @@ function Decision({
       </article>
       {detail && (
         <SlideOverDrawer title={msg('待办详情')} testId="home-decision-drawer" onClose={() => setDetail(false)}>
-          <div className="hb-list hb-detail" data-fasrun-form="">
-            <div>
-              <h2>{todo.title}</h2>
-              <small>
-                {msg(kinds[todo.kind].label)}
-                {todo.updatedAt && msg(' · 更新于 ') + new Date(todo.updatedAt).toLocaleString(locale)}
-              </small>
-            </div>
-            {work && (
-              <dl className="hb-facts">
-                {work.repository && (
+          <div className="hb-detail fr-drawer-form" data-fasrun-form="">
+            <div className="hb-list fr-form-body">
+              <div>
+                <h2>{todo.title}</h2>
+                <small>
+                  {msg(kinds[todo.kind].label)}
+                  {todo.updatedAt && msg(' · 更新于 ') + new Date(todo.updatedAt).toLocaleString(locale)}
+                </small>
+              </div>
+              {work && (
+                <dl className="hb-facts">
+                  {work.repository && (
+                    <div>
+                      <dt>{msg('目标仓库')}</dt>
+                      <dd>
+                        <code>{work.repository}</code>
+                      </dd>
+                    </div>
+                  )}
                   <div>
-                    <dt>{msg('目标仓库')}</dt>
-                    <dd>
-                      <code>{work.repository}</code>
-                    </dd>
+                    <dt>{msg('所属范围')}</dt>
+                    <dd>{work.teamName}</dd>
                   </div>
-                )}
-                <div>
-                  <dt>{msg('所属范围')}</dt>
-                  <dd>{work.teamName}</dd>
-                </div>
-              </dl>
-            )}
-            <div>
-              <strong>{msg('待确认内容')}</strong>
-              <p className="hb-reason">{card.blockingReason}</p>
+                </dl>
+              )}
+              <div>
+                <strong>{msg('待确认内容')}</strong>
+                <p className="hb-reason">{card.blockingReason}</p>
+              </div>
+              {options}
+              {card.recommendationReason && (
+                <p>
+                  {msg('推荐理由 ·')} {card.recommendationReason}
+                </p>
+              )}
+              {todo.changeSummarySinceLastView.map((c) => (
+                <p key={c.timestamp + c.summary}>
+                  {c.actor} {c.summary}
+                </p>
+              ))}
+              {todo.resolvedAt && (
+                <p>
+                  {msg('处理记录 ·')} {todo.resolvedByName} · {new Date(todo.resolvedAt).toLocaleString(locale)} ·{' '}
+                  {resolution(todo)}
+                </p>
+              )}
+              {!done && card.allowFreeTextAnswer && actions.resolveTodo && (
+                <label className="field-group">
+                  <span className="field-label">{msg('补充回复')}</span>
+                  <textarea
+                    className="field-input"
+                    rows={4}
+                    value={answer}
+                    disabled={busy}
+                    onChange={(event) => setAnswer(event.target.value)}
+                    placeholder={msg('填写后将单独提交文字回复')}
+                  />
+                </label>
+              )}
+              {error && <p role="alert">{error}</p>}
             </div>
-            {options}
-            {card.recommendationReason && (
-              <p>
-                {msg('推荐理由 ·')} {card.recommendationReason}
-              </p>
-            )}
-            {todo.changeSummarySinceLastView.map((c) => (
-              <p key={c.timestamp + c.summary}>
-                {c.actor} {c.summary}
-              </p>
-            ))}
-            {todo.resolvedAt && (
-              <p>
-                {msg('处理记录 ·')} {todo.resolvedByName} · {new Date(todo.resolvedAt).toLocaleString(locale)} ·{' '}
-                {resolution(todo)}
-              </p>
-            )}
-            {!done && card.allowFreeTextAnswer && actions.resolveTodo && (
-              <label className="field-group">
-                <span className="field-label">{msg('补充回复')}</span>
-                <textarea
-                  className="field-input"
-                  rows={4}
-                  value={answer}
-                  disabled={busy}
-                  onChange={(event) => setAnswer(event.target.value)}
-                  placeholder={msg('填写后将单独提交文字回复')}
-                />
-              </label>
-            )}
-            {error && <p role="alert">{error}</p>}
-            <div className="hb-row hb-submit-bar">
+            <div className="hb-row fr-form-footer">
               {decide}
               {work && onOpenWork && <Button onClick={() => onOpenWork(work.id)}>{msg('查看工作')}</Button>}
               <Button variant="ghost" onClick={() => onNavigate('/todos')}>
