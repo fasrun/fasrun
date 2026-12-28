@@ -253,7 +253,11 @@ export function createConnectHost(options: ConnectHostOptions = {}): ConnectHost
       internalToken,
       check: (input) => checkCollaboration(input, options.collaborationFetch ?? fetch),
     });
+    const clientId = env['FASRUN_GITHUB_OAUTH_CLIENT_ID']?.trim();
+    const secret = env['FASRUN_GITHUB_OAUTH_CLIENT_SECRET']?.trim();
+    const redirectUri = env['FASRUN_GITHUB_OAUTH_REDIRECT_URI']?.trim();
     registerGithubOnboarding(backend.server, {
+      ...(clientId && secret ? { oauth: { clientId, secret, keyring, ...(redirectUri ? { redirectUri } : {}) } } : {}),
       logger,
       gateway: providerGateway,
       store: coreStore,

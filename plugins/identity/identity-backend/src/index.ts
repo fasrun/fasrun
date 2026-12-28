@@ -162,7 +162,7 @@ export {
   type StartupInput,
 } from './application/startup-bootstrap.js';
 
-export { registerPersonalGithubRoutes } from './application/personal-github.js';
+export { registerPersonalGithubRoutes, bindGithubOAuth } from './application/personal-github.js';
 
 export * from './infrastructure/feishu-directory.js';
 

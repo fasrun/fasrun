@@ -113,6 +113,7 @@ export function ProfileCenter(props: Props) {
   const [revision, reload] = useState(0);
   const active = useRef(false);
   const writing = useRef(false);
+  const [oauth, setOAuth] = useState<Awaited<ReturnType<typeof api.oauthStatus>>>();
   const [loading, loadingState] = useState(live);
   const refresh = () => reload((n) => n + 1);
   useEffect(() => {
@@ -120,6 +121,12 @@ export function ProfileCenter(props: Props) {
     const ctrl = new AbortController();
     if (live) {
       loadingState(true);
+      void api
+        .oauthStatus(ctrl.signal)
+        .catch(() => undefined)
+        .then((status) => {
+          if (!ctrl.signal.aborted) setOAuth(status);
+        });
       void api
         .connections(ctrl.signal)
         .then((result) => {
@@ -397,6 +404,46 @@ export function ProfileCenter(props: Props) {
                     onClick={() => void perform(async () => pair(await api.start()), '')}
                   >
                     {t('立即关联', 'Link account', '立即關聯')} <ChevronRight size={14} aria-hidden="true" />
+                  </button>
+                )}
+              </div>
+            )}
+            {oauth?.enabled && (
+              <div className="pc-item fr-setting-row">
+                <GitBranch size={16} />
+                <div>
+                  <b>
+                    {t(
+                      '授权站内一键审批 PR（GitHub OAuth）',
+                      'Approve PRs with GitHub OAuth',
+                      '授權站內一鍵審批 PR（GitHub OAuth）',
+                    )}
+                  </b>{' '}
+                  <span className={oauth.authorized ? 'pc-ok' : 'pc-label'}>
+                    {oauth.authorized
+                      ? t('已授权', 'Authorized', '已授權')
+                      : oauth.expired
+                        ? t('已过期', 'Expired', '已過期')
+                        : t('未授权', 'Not authorized', '未授權')}
+                  </span>
+                  {oauth.externalUsername && <small>@{oauth.externalUsername}</small>}
+                </div>
+                {!oauth.authorized && (
+                  <button disabled={busy} onClick={() => void perform(api.authorizeGithub, '')}>
+                    {t('授权 GitHub', 'Authorize GitHub', '授權 GitHub')}
+                  </button>
+                )}
+                {oauth.externalUsername && (
+                  <button
+                    disabled={busy}
+                    onClick={() =>
+                      ask({
+                        label: t('解除 GitHub 审批授权', 'Revoke GitHub approval access', '解除 GitHub 審批授權'),
+                        run: api.revokeGithub,
+                      })
+                    }
+                  >
+                    {t('解除授权', 'Revoke', '解除授權')}
                   </button>
                 )}
               </div>

@@ -1,3 +1,4 @@
+import type { registerGithubOAuth } from './github-oauth.js';
 import { entryTitle, type TodoItem } from '@fasrun/plugin-entry-common';
 import { runDelivery, sandboxLabel, specTasks } from './work-context.js';
 import {
@@ -105,6 +106,7 @@ type Dispatch = Parameters<NonNullable<ExecutionSchedulerDeps['onDispatch']>>[0]
 type Resolution = Parameters<NonNullable<CreateTodoNotificationServiceOptions['onTodoResolved']>>[0];
 type Action = 'pause' | 'resume' | 'retry' | 'cancel';
 type Deps = {
+  approveOnGithub: ReturnType<typeof registerGithubOAuth>;
   github: ReturnType<typeof githubClient>;
   archivedDesignIndexService: ArchivedDesignIndexService;
   telemetry: FasrunTelemetryRecorder;
@@ -467,6 +469,7 @@ export function createWorkLifecycle(deps: Deps) {
       | {
           sync: true;
           gate?: string;
+          interactiveMember?: boolean;
           repair?: boolean;
           review?: boolean;
           reason?: string | undefined;
@@ -1935,8 +1938,39 @@ export function createWorkLifecycle(deps: Deps) {
         const pending = await entry.listTodos({ orgId, workId, gateId });
         if (work.status !== 'waiting_human_gate' || !pending.some((t) => t.status === 'pending'))
           return conflict('审批门禁已变化');
-        const blocker = mergeBlocker(snapshot, pullChecks(snapshot, required, await triggerAccounts()), !!soloAdmin);
+        const accounts = await triggerAccounts();
+        const checks = pullChecks(snapshot, required, accounts);
+        const canReview =
+          !external &&
+          'sync' in event &&
+          event.interactiveMember &&
+          !snapshot.merged &&
+          snapshot.reviewDecision === 'REVIEW_REQUIRED' &&
+          !checks.independentReviewers.length;
+        const blocker = mergeBlocker(snapshot, checks, !!soloAdmin || !!canReview);
         if (blocker) return conflict(blocker);
+        let oauthId: string | undefined;
+        if (canReview) {
+          oauthId = await deps.approveOnGithub(orgId, approver, [...accounts, snapshot.author.toLowerCase()], {
+            repo,
+            id,
+            prNumber: snapshot.prNumber,
+            expectedHeadSha: snapshot.commitSha,
+          });
+          if (!oauthId) {
+            const missing = mergeBlocker(snapshot, checks, !!soloAdmin);
+            if (missing) return conflict(missing);
+          } else
+            await deps.audit.record(actor, 'orchestration.pr.approved', {
+              workId,
+              gateId,
+              prNumber: snapshot.prNumber,
+              commitSha: snapshot.commitSha,
+              approvalChannel: 'workbench_github_oauth',
+              approverGithubId: oauthId,
+            });
+        }
+        const reviewerId = external?.githubId ?? oauthId;
         if (external) {
           // Claim the pending gate in the same lifecycle transaction. A failed GitHub write rolls this back.
           const resolved = await entry.resolveGateTodosAtomically({
@@ -1957,7 +1991,7 @@ export function createWorkLifecycle(deps: Deps) {
           : await deps
               .github<GithubPrSnapshot>(orgId, approver, {
                 action: 'mergePr',
-                ...(external ? { externalApproval: { githubId: external.githubId, requiredChecks: required } } : {}),
+                ...(reviewerId ? { externalApproval: { githubId: reviewerId, requiredChecks: required } } : {}),
                 repo,
                 id,
                 prNumber: snapshot.prNumber,
@@ -1986,6 +2020,7 @@ export function createWorkLifecycle(deps: Deps) {
             commitSha: merged.commitSha,
             soloSelfHostingApproval: soloAdmin === approver,
             alreadyMerged: snapshot.merged,
+            ...(oauthId ? { approvalChannel: 'workbench_github_oauth', approverGithubId: oauthId } : {}),
           },
         );
         return merged;
@@ -2103,7 +2138,12 @@ export function createWorkLifecycle(deps: Deps) {
         const outcome = queueApprover ? queueOutcome(specPr.commitSha, pr) : undefined;
         const dropped = outcome === 'dropped' || outcome === 'changed';
         const queued = outcome === 'waiting' || (event.gate && pr.mergeQueued && !pr.merged);
+        const specChecks =
+          pr.reviewDecision === 'REVIEW_REQUIRED'
+            ? pullChecks(pr, policy.requiredChecks, await triggerAccounts())
+            : undefined;
         await setStep(draftStep, draftStep.status, {
+          approvalChecks: specChecks ?? null,
           pr: queued
             ? {
                 ...pr,
@@ -3377,6 +3417,7 @@ export function createWorkLifecycle(deps: Deps) {
     onDispatch,
     async beforeResolve(
       input: {
+        interactiveMember?: boolean;
         orgId: string;
         actorId: string;
         requestId: string;
@@ -3399,7 +3440,11 @@ export function createWorkLifecycle(deps: Deps) {
       if (input.decision === 'reject') throw new FasrunError(ErrorCodes.CONFLICT, '审批选项与决定不一致');
       if (action !== 'approve' && action !== 'adopt_recommendation')
         throw new FasrunError(ErrorCodes.CONFLICT, '请明确选择验收结果');
-      await change(input.orgId, id, input.actorId, input.requestId, { sync: true, gate: gateId });
+      await change(input.orgId, id, input.actorId, input.requestId, {
+        sync: true,
+        gate: gateId,
+        interactiveMember: input.interactiveMember === true,
+      });
     },
     async continueTask(orgId: string, id: string, actorId: string, taskId?: string) {
       await change(orgId, id, actorId, newId('req'), { continueTask: true, taskId });

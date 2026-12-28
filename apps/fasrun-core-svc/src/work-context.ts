@@ -267,6 +267,7 @@ export function reviewContext(
       ? [
           {
             ...spec,
+            approvalChecks: draft?.metadata['approvalChecks'],
             ...(draft?.metadata['assignment'] as object),
             kind: 'spec',
             layerLabel: '规格',

@@ -1,5 +1,13 @@
 import { GithubUnavailable, retryRead, unavailableProblem } from './github-transport.js';
-import { GithubMergeError, githubPr, prCommands } from './github-pr.js';
+import {
+  userCommands,
+  approvalCredential,
+  authRequired,
+  githubAuthRequired,
+  githubUser,
+  type GithubOAuthConfig,
+} from './github-user.js';
+import { approvalTarget, GithubMergeError, githubPr, prCommands } from './github-pr.js';
 import { registrationOptions, registrationConfig, rotationSchema } from '@fasrun/plugin-connect-common';
 import { matchesIntegrationScope } from '@fasrun/plugin-connect-common';
 import { repositoryScope } from './repository-scope.js';
@@ -52,6 +60,8 @@ const registration = z
   );
 const changeName = changeDirectorySchema;
 const command = z.discriminatedUnion('action', [
+  ...userCommands,
+  approvalTarget.extend({ repo: githubRepo, ...approvalCredential.shape }),
   z.object({
     action: z.literal('baseBundle'),
     id: z.string().min(1),
@@ -158,6 +168,7 @@ export function githubClient(url?: string, internalToken?: string) {
       throw new GithubUnavailable('Connect transport failure');
     });
     if (!response.ok) {
+      if (response.status === 412) throw githubAuthRequired();
       const problem = z
         .object({ code: z.string(), detail: z.string().max(200) })
         .safeParse(await response.json().catch(() => null));
@@ -320,6 +331,7 @@ async function changeFiles(
 export function registerGithubOnboarding(
   server: FastifyInstance,
   options: {
+    oauth?: GithubOAuthConfig;
     logger?: Pick<FastifyBaseLogger, 'warn'>;
     gateway: ConnectGatewayService;
     store: ConnectStoreClient;
@@ -389,6 +401,11 @@ export function registerGithubOnboarding(
       const { orgId, actorId } = z.object({ orgId: z.string(), actorId: z.string() }).parse(request.body);
       const op = command.parse(request.body);
       action = op.action;
+      if (op.action === 'oauthStatus') return { enabled: !!options.oauth };
+      if (op.action === 'oauthStart' || op.action === 'oauthRefresh' || op.action === 'oauthExchange') {
+        if (!options.oauth) throw githubAuthRequired();
+        return await githubUser(options.oauth, { orgId, memberId: actorId }, options.fetchFn).oauth(op);
+      }
       if ('repo' in op) logRepo = op.repo;
       const integration = 'id' in op ? await gateway.getIntegration(orgId, op.id) : undefined;
       const replacement = op.action === 'verify' ? op.replacement : undefined;
@@ -398,6 +415,7 @@ export function registerGithubOnboarding(
           op.action === 'archiveSpecPr' ||
           op.action === 'publishPr' ||
           op.action === 'syncPr' ||
+          op.action === 'approvePr' ||
           op.action === 'mergePr' ||
           op.action === 'baseBundle' ||
           op.action === 'completed' ||
@@ -477,6 +495,7 @@ export function registerGithubOnboarding(
         (op.action === 'archiveSpecPr' ||
           op.action === 'publishPr' ||
           op.action === 'syncPr' ||
+          op.action === 'approvePr' ||
           op.action === 'mergePr' ||
           op.action === 'baseBundle' ||
           op.action === 'issues' ||
@@ -492,10 +511,15 @@ export function registerGithubOnboarding(
         readOnly &&
         (op.action === 'archiveSpecPr' ||
           op.action === 'publishPr' ||
+          op.action === 'approvePr' ||
           op.action === 'mergePr' ||
           op.action === 'completed')
       )
         return reply.code(403).send({ code: 'connect.read_only', detail: readOnlyMessage });
+      if (op.action === 'approvePr') {
+        if (!available || !options.oauth) throw githubAuthRequired();
+        return await githubUser(options.oauth, { orgId, memberId: actorId }, options.fetchFn).approve(op);
+      }
       let token =
         op.action === 'register'
           ? op.payload.token
@@ -759,6 +783,8 @@ export function registerGithubOnboarding(
               : 'GitHub operation failed';
       const reqId = 'reqId' in request && typeof request.reqId === 'string' ? request.reqId : request.id;
       (options.logger ?? request.log).warn({ reqId, action, repo, message }, 'GitHub gateway request failed');
+      if (error instanceof FasrunError && error.details.problemCode === authRequired.code)
+        return reply.code(412).send(authRequired);
       if (error instanceof GithubUnavailable) return reply.code(503).send(unavailableProblem);
       if (error instanceof GithubMergeError)
         return reply.code(409).send({ code: 'connect.merge_conflict', detail: error.message });

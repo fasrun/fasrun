@@ -515,6 +515,13 @@ it('TC-PRF-003 / TC-UI-011 authenticates a browser using PKCE, scopes the proxy 
         expect(stale.statusCode).toBe(409);
         expect(stale.json()).toMatchObject({ problemCode: 'portal.scope_changed' });
       }
+      const oauthCallback = '/api/connect/v1/me/github-oauth/callback?code=sample&state=example';
+      expect((await get(oauthCallback)).statusCode).toBe(401);
+      const resultOAuth = await get(oauthCallback, cookie);
+      expect(resultOAuth.statusCode).toBe(302);
+      expect(paths.at(-1)).toBe(oauthCallback);
+      expect(resultOAuth.headers.location).toBe('/settings?githubOAuth=connected');
+      expect(resultOAuth.headers['referrer-policy']).toBe('no-referrer');
       expect((await get('/api/identity/v1/invitations/preview?token=opaque', cookie)).statusCode).toBe(200);
       const scopeRefresh = await host.server.inject({
         method: 'POST',

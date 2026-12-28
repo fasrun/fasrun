@@ -51,6 +51,7 @@ export function isArchivedWork(status: string | undefined): status is 'completed
 }
 export const archivedWorkMessage = '已结束的工作已封存，不可编辑';
 export interface InspectorContext {
+  githubOAuth?: { authorized: boolean; start: () => Promise<void> };
   workStatus?: string;
   progress?: GateProgress;
   triggerMemberName?: string;
@@ -81,6 +82,8 @@ export interface InspectorContext {
   repairing?: boolean;
   repairAttempts?: number;
   prChain?: {
+    reviewDecision?: GatePr['reviewDecision'];
+    approvalChecks?: { independentReviewers: string[]; checks: { status: string }[] } | null;
     taskId?: string;
     mergeQueuePosition?: number | null;
     checks?: {
@@ -323,8 +326,18 @@ function useWaitLabel(createdAt?: string) {
   );
 }
 
-type GatePr = DetailedWorkModel['reviewPrs'][number];
-function gateState(pr: GatePr) {
+type GatePr = Pick<
+  DetailedWorkModel['reviewPrs'][number],
+  | 'reviewDecision'
+  | 'independentReviewers'
+  | 'prUrl'
+  | 'soloSelfHosting'
+  | 'gateBlocker'
+  | 'reviewers'
+  | 'approvalHint'
+  | 'autoMergeOnExternalApproval'
+> & { status: string; externalChecks: readonly { status: string }[] };
+function gateState(pr: GatePr, authorized = false) {
   const failed = pr.externalChecks.some((c) => c.status === 'failed');
   const passed = pr.externalChecks.length > 0 && pr.externalChecks.every((c) => c.status === 'passed');
   const changes =
@@ -337,10 +350,17 @@ function gateState(pr: GatePr) {
     passed,
     changes,
     required,
-    blocked: !!pr.gateBlocker || !passed || changes || pr.status === 'closed' || (required && !pr.soloSelfHosting),
+    blocked:
+      (!!pr.gateBlocker && !(required && authorized && pr.gateBlocker.startsWith('该仓库开启了'))) ||
+      !passed ||
+      changes ||
+      pr.status === 'closed' ||
+      (required && !authorized && !pr.soloSelfHosting),
   };
 }
-function MergeChecklist({ pr }: { pr: GatePr }) {
+function MergeChecklist({ pr, oauth }: { pr: GatePr; oauth?: InspectorContext['githubOAuth'] }) {
+  const [starting, setStarting] = useState(false);
+  const [failedStart, setFailedStart] = useState(false);
   const { failed, passed, changes, required } = gateState(pr);
   const approved = pr.reviewDecision === 'APPROVED' || pr.independentReviewers.length > 0;
   return (
@@ -358,15 +378,34 @@ function MergeChecklist({ pr }: { pr: GatePr }) {
       {pr.approvalHint && <span>{pr.approvalHint}</span>}
       {required && (
         <div className="wi-line">
-          <span>
-            需 GitHub 独立评审批准
-            {pr.autoMergeOnExternalApproval === false
-              ? '（批准后请返回工作台确认合并）'
-              : '（在 GitHub 批准后将自动合入，无需返回再点）'}
-          </span>
+          {oauth?.authorized ? (
+            <span>将以你的 GitHub 身份批准当前提交并发起合并。</span>
+          ) : oauth ? (
+            <button
+              disabled={starting}
+              onClick={() => {
+                setStarting(true);
+                setFailedStart(false);
+                void oauth.start().catch(() => {
+                  setStarting(false);
+                  setFailedStart(true);
+                });
+              }}
+            >
+              授权 GitHub 以站内一键批准
+            </button>
+          ) : (
+            <span>
+              需 GitHub 独立评审批准
+              {pr.autoMergeOnExternalApproval === false
+                ? '（批准后请返回工作台确认合并）'
+                : '（在 GitHub 批准后将自动合入，无需返回再点）'}
+            </span>
+          )}
+          {failedStart && <span role="alert">无法发起授权，请稍后重试。</span>}
           {/^https:\/\/github\.com\/[\w.-]+\/[\w.-]+\/pull\/\d+$/.test(pr.prUrl) && (
             <a className="wd-button" href={pr.prUrl + '/files'} target="_blank" rel="noreferrer">
-              查看 PR 文件变更 ↗
+              {oauth ? '去 GitHub 评审 ↗' : '查看 PR 文件变更 ↗'}
             </a>
           )}
         </div>
@@ -379,6 +418,7 @@ function MergeChecklist({ pr }: { pr: GatePr }) {
 }
 function QuickAnswer({
   decision: d,
+  oauth,
   heading,
   waited,
   pr,
@@ -387,6 +427,7 @@ function QuickAnswer({
   heading: string;
   waited: string;
   pr?: GatePr | undefined;
+  oauth?: InspectorContext['githubOAuth'];
 }) {
   const { answer, setAnswer, selected, input, editor, open, submit, confirmation } = useWorkAnswer(d);
   const waiting = d.kind !== 'needs_human';
@@ -397,17 +438,25 @@ function QuickAnswer({
         <strong>{heading}</strong>
         {waiting && waited && <span>{waited}</span>}
       </div>
-      {pr ? <MergeChecklist pr={pr} /> : <p>{d.prompt}</p>}
+      {pr ? <MergeChecklist pr={pr} oauth={oauth} /> : <p>{d.prompt}</p>}
       <div className="wi-line">
         {d.options.map((o) => (
           <button
             key={o.id}
             disabled={
-              d.busy || (!!pr && (o.id === 'approve' || o.id === 'adopt_recommendation') && gateState(pr).blocked)
+              d.busy ||
+              (!!pr &&
+                (o.id === 'approve' || o.id === 'adopt_recommendation') &&
+                gateState(pr, oauth?.authorized).blocked)
             }
             onClick={() => (o.requireNote ? open(o.id) : submit(o))}
           >
-            {o.label}
+            {oauth?.authorized &&
+            pr &&
+            gateState(pr).required &&
+            (o.id === 'approve' || o.id === 'adopt_recommendation')
+              ? '一键批准并合并'
+              : o.label}
           </button>
         ))}
         {d.custom && (
@@ -1049,14 +1098,34 @@ export function WorkInspector({
         : '';
   const reviewDecision = decision && ['merge_approval', 'code_review', 'acceptance'].includes(decision.kind);
   const intervention = decision?.kind === 'waiting_input' || decision?.kind === 'needs_human';
-  const gatePr =
-    !queued && !archived && (decision?.kind === 'merge_approval' || (!decision && gate?.gateKind === 'merge_approval'))
-      ? reviewPrs.find((p) => p.status !== 'merged' && p.status !== 'merge_queued')
+  const specGate =
+    decision?.kind === 'spec_review' && context?.githubOAuth
+      ? context.prChain?.find(
+          (p) => p.kind === 'spec' && p.reviewDecision === 'REVIEW_REQUIRED' && p.status === 'pending_review',
+        )
       : undefined;
+  const gatePr: GatePr | undefined =
+    specGate && !queued && !archived
+      ? {
+          prUrl: specGate.prUrl,
+          status: specGate.status,
+          reviewDecision: 'REVIEW_REQUIRED',
+          independentReviewers:
+            specGate.approvalChecks?.independentReviewers ??
+            specGate.reviewers.filter((r) => r.status === '已批准').map((r) => r.name),
+          externalChecks: specGate.approvalChecks?.checks ?? specGate.checks ?? [],
+          autoMergeOnExternalApproval: false,
+        }
+      : !queued &&
+          !archived &&
+          (decision?.kind === 'merge_approval' || (!decision && gate?.gateKind === 'merge_approval'))
+        ? reviewPrs.find((p) => p.status !== 'merged' && p.status !== 'merge_queued')
+        : undefined;
   const action = archived ? null : decision ? (
     <QuickAnswer
       key={decision.id}
       pr={gatePr}
+      oauth={context?.githubOAuth}
       decision={decision}
       heading={
         {

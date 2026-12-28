@@ -26,6 +26,7 @@ import {
   TodoConflict,
   WorkArchived,
   portalApi,
+  profileApi,
   type WorkContext,
   type TenantData,
   type Work,
@@ -233,6 +234,13 @@ export function TenantWorks({
   const loadContext = useCallback(
     async (id: string, signal: AbortSignal) => {
       const context = await portalApi.workContext(id, signal);
+      const oauth =
+        context.reviewPrs?.some((p) => p.reviewDecision === 'REVIEW_REQUIRED') ||
+        context.prChain?.some(
+          (p) => p.kind === 'spec' && p.status === 'pending_review' && p.reviewDecision === 'REVIEW_REQUIRED',
+        )
+          ? await profileApi.oauthStatus(signal).catch(() => undefined)
+          : undefined;
       // During a rolling upgrade the work summary may already include the node code
       // while the detail endpoint still omits the machine. Match only the exact attempt.
       const summary = detail?.id === id ? detail : works.find((w) => w.id === id);
@@ -262,6 +270,9 @@ export function TenantWorks({
           : undefined;
       return {
         ...context,
+        ...(oauth?.enabled && summary?.triggerMemberId !== session.user.memberId
+          ? { githubOAuth: { authorized: oauth.authorized, start: profileApi.authorizeGithub } }
+          : {}),
         ...(context.runs.some((r) => r.canSteer)
           ? { steer: (runId: string, text: string) => portalApi.steer(id, runId, text) }
           : {}),

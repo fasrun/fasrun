@@ -134,3 +134,5 @@ export {
   type ExecutionKey,
 } from './application/execution-keys.js';
 export type { GithubPrSnapshot } from './application/github-pr.js';
+export { memberOAuthStore } from './infrastructure/member-oauth.js';
+export { sealedGrant, githubAuthRequired, type SealedGrant } from './application/github-user.js';

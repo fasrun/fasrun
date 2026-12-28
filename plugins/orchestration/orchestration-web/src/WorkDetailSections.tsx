@@ -393,6 +393,7 @@ const stepStatuses: Record<string, string> = {
   cancelled: '已取消',
 };
 const auditLabels: Record<string, string> = {
+  'orchestration.pr.approved': '已在工作台以个人 GitHub 身份批准 PR',
   'orchestration.pr.merged_by_github_approval': 'GitHub 独立评审批准并发起合并',
   'orchestration.pr.review_requested': '触发独立评审',
   'entry.digest_failed': '待办摘要投递失败',

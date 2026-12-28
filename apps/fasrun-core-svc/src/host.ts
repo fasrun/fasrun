@@ -1,3 +1,4 @@
+import { registerGithubOAuth } from './github-oauth.js';
 import { outgoingMail } from './outgoing-mail.js';
 import { nodeWarnings, type HealthWarning } from './node-warnings.js';
 import { canDeliverFeishuBatch } from './feishu-notifications.js';
@@ -2619,6 +2620,7 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
     platformAdminService,
   });
 
+  const approveOnGithub = registerGithubOAuth(assembled.server, connectDb, github, audit);
   registerPersonalGithubRoutes(assembled.server, {
     database: identityDb,
     audit,
@@ -7439,6 +7441,7 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
     } else if (reference?.kind === 'ticket') return readSource(orchestrationRepository, lifecycleStorage, work);
   }
   const lifecycle = createWorkLifecycle({
+    approveOnGithub,
     archivedDesignIndexService,
     notificationsFor,
     queueWriteback,

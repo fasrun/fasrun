@@ -204,6 +204,8 @@ export function createPortalHost(options: PortalHostOptions = {}): PortalHost {
     if (invitation) reply.header('cache-control', 'no-store').header('referrer-policy', 'no-referrer');
     if (auth && !trusted && !invitation) return reply.code(401).send();
     const target = new URL('http://portal.invalid' + request.url);
+    const githubCallback = target.pathname === '/api/connect/v1/me/github-oauth/callback';
+    if (githubCallback) reply.header('cache-control', 'no-store').header('referrer-policy', 'no-referrer');
     const query = target.searchParams;
     const expectedOrg = request.headers['x-fasrun-expected-org-id'];
     const expectedTeam = request.headers['x-fasrun-expected-team-id'];
@@ -281,6 +283,10 @@ export function createPortalHost(options: PortalHostOptions = {}): PortalHost {
         signal: abortController.signal,
       });
 
+      if (githubCallback && upstream.ok) {
+        await upstream.body?.cancel();
+        return reply.redirect('/settings?githubOAuth=connected');
+      }
       const contentType = upstream.headers.get('content-type') ?? 'application/octet-stream';
       const isSse = contentType.toLowerCase().includes('text/event-stream');
 
@@ -313,7 +319,8 @@ export function createPortalHost(options: PortalHostOptions = {}): PortalHost {
       if (abortController.signal.aborted && (reply.raw.closed || reply.raw.destroyed)) {
         return reply;
       }
-      logger.warn({ err: error, upstreamUrl }, 'portal /api/* upstream proxy request failed');
+      if (githubCallback) logger.warn('GitHub OAuth callback unavailable');
+      else logger.warn({ err: error, upstreamUrl }, 'portal /api/* upstream proxy request failed');
       return reply.code(502).type('application/problem+json').send({
         type: 'https://fasrun.dev/problems/portal.upstream_unavailable',
         title: 'Control plane upstream request failed',

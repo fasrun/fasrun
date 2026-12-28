@@ -223,3 +223,61 @@ export function registerPersonalGithubRoutes(
     );
   }
 }
+
+// Serialize verified bindings with the existing personal GitHub setup flow.
+export async function bindGithubOAuth(
+  database: OrgScopedDatabaseService,
+  orgId: string,
+  memberId: string,
+  externalId: string,
+  login: string,
+) {
+  return database.withOrg(orgId, async (tx) => {
+    const [active] = await tx
+      .select({ id: member.id })
+      .from(member)
+      .where(and(eq(member.id, memberId), eq(member.orgId, orgId), isNull(member.deactivatedAt)))
+      .for('update');
+    if (!active) return false;
+    const github = and(eq(links.orgId, orgId), eq(links.provider, 'github'));
+    const own = await tx
+      .select()
+      .from(links)
+      .where(and(github, eq(links.memberId, memberId), eq(links.status, 'linked')));
+    if (own.some((row) => row.externalUserId !== externalId)) return false;
+    const [existing] = await tx
+      .select()
+      .from(links)
+      .where(and(github, eq(links.externalUserId, externalId)))
+      .for('update');
+    if (existing) {
+      if (existing.memberId !== null && existing.memberId !== memberId) return false;
+      await tx
+        .update(links)
+        .set({
+          memberId,
+          status: 'linked',
+          externalUsername: login,
+          version: sql`${links.version}+1`,
+          updatedAt: new Date(),
+        })
+        .where(and(github, eq(links.id, existing.id)));
+      return true;
+    }
+    const [created] = await tx
+      .insert(links)
+      .values({
+        id: newId('eal'),
+        orgId,
+        memberId,
+        provider: 'github',
+        externalUserId: externalId,
+        externalUsername: login,
+        status: 'linked',
+        createdBy: memberId,
+      })
+      .onConflictDoNothing()
+      .returning({ id: links.id });
+    return !!created;
+  });
+}

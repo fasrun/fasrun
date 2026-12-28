@@ -60,6 +60,24 @@ spec:
                   name: {{ .Values.connect.secretsName }}
                   key: master-key
                   optional: true
+            - name: FASRUN_GITHUB_OAUTH_CLIENT_ID
+              valueFrom:
+                secretKeyRef:
+                  name: {{ .Values.connect.secretsName }}
+                  key: github-oauth-client-id
+                  optional: true
+            - name: FASRUN_GITHUB_OAUTH_CLIENT_SECRET
+              valueFrom:
+                secretKeyRef:
+                  name: {{ .Values.connect.secretsName }}
+                  key: github-oauth-client-secret
+                  optional: true
+            - name: FASRUN_GITHUB_OAUTH_REDIRECT_URI
+              valueFrom:
+                secretKeyRef:
+                  name: {{ .Values.connect.secretsName }}
+                  key: github-oauth-redirect-uri
+                  optional: true
             - name: FASRUN_CONNECT_INTERNAL_TOKEN
               valueFrom:
                 secretKeyRef:

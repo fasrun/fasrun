@@ -38,7 +38,11 @@ import {
 import { bootstrapOrganizationDefaults, createKnowledgeRepository } from '@fasrun/plugin-knowledge-backend';
 import { createGovernanceRepository } from '@fasrun/plugin-governance-backend';
 import { createEnvironmentRepository, createNodeRegistryService } from '@fasrun/plugin-environment-backend';
-import { createConnectStoreRepository, createModelCallRepository } from '@fasrun/plugin-connect-backend';
+import {
+  memberOAuthStore,
+  createConnectStoreRepository,
+  createModelCallRepository,
+} from '@fasrun/plugin-connect-backend';
 import { createTestDatabase } from '@fasrun/test-utils';
 import pg from 'pg';
 import { pino } from 'pino';
@@ -104,6 +108,12 @@ it('TC-ONB-001 bootstraps isolated tenants, pins GitHub specs and admits direct 
   let solo = false;
   let externalReview: number | undefined;
   let requireReview = false;
+  let oauthEnabled = false;
+  let oauthTrigger = false;
+  let refreshCount = 0;
+  const approvals: unknown[] = [];
+  const access = 'mock-user-' + randomBytes(10).toString('hex');
+  const refreshToken = 'mock-refresh-' + randomBytes(10).toString('hex');
   let wave4 = false,
     reviewRequested = false,
     repairChecksPassed = false,
@@ -660,6 +670,8 @@ it('TC-ONB-001 bootstraps isolated tenants, pins GitHub specs and admits direct 
     connect = createConnectHost({
       env: {
         FASRUN_CONNECT_CORE_URL: url,
+        FASRUN_GITHUB_OAUTH_CLIENT_ID: 'test-app',
+        FASRUN_GITHUB_OAUTH_CLIENT_SECRET: randomBytes(32).toString('hex'),
         FASRUN_CONNECT_MODEL_GATEWAY_URL: local,
         FASRUN_CONNECT_MODEL_GATEWAY_ORG_ID: orgId,
         FASRUN_CONNECT_MODEL_GATEWAY_ADMIN_TOKEN: gatewayAdmin,
@@ -715,14 +727,48 @@ it('TC-ONB-001 bootstraps isolated tenants, pins GitHub specs and admits direct 
         }
         return Promise.resolve(new Response(null, { status: 403 }));
       },
-      githubFetch: (input, init) =>
-        fetch(
+      githubFetch: (input, init) => {
+        if (input === 'https://github.com/login/oauth/access_token') {
+          if (!(init?.body instanceof URLSearchParams)) throw Error('Expected OAuth form');
+          const params = init.body;
+          const refresh = params.has('refresh_token');
+          if (refresh) {
+            expect(params.get('refresh_token')).toBe(refreshToken);
+            refreshCount++;
+          } else expect(params.get('code_verifier')).toHaveLength(43);
+          return Promise.resolve(
+            Response.json({
+              access_token: refresh ? access + '-renewed' : access,
+              expires_in: refresh ? 3600 : 1,
+              refresh_token: refreshToken,
+              refresh_token_expires_in: 86400,
+            }),
+          );
+        }
+        if (
+          input === 'https://api.github.com/user' &&
+          new Headers(init?.headers).get('authorization')?.startsWith('Bearer ' + access)
+        )
+          return Promise.resolve(
+            Response.json(oauthTrigger ? { id: 42, login: 'same-login' } : { id: 877, login: 'reviewer' }),
+          );
+        if (typeof input === 'string' && input.endsWith('/reviews') && init?.method === 'POST') {
+          if (typeof init.body !== 'string') throw Error('Expected review JSON');
+          expect(new Headers(init.headers).get('authorization')).toBe('Bearer ' + access + '-renewed');
+          const data = JSON.parse(init.body) as { commit_id: string };
+          approvals.push(data);
+          externalReview = 877;
+          requireReview = false;
+          return Promise.resolve(Response.json({ user: { id: 877 }, state: 'APPROVED', commit_id: data.commit_id }));
+        }
+        return fetch(
           (typeof input === 'string' ? input : input instanceof URL ? input.href : input.url).replace(
             'https://api.github.com',
             local,
           ),
           init,
-        ),
+        );
+      },
     }).backend;
     connect.server.addHook('onRequest', async (req, reply) => {
       if (req.url.endsWith('/execution-keys/issue')) issueRequests++;
@@ -735,7 +781,9 @@ it('TC-ONB-001 bootstraps isolated tenants, pins GitHub specs and admits direct 
     let queueNumber: number | undefined;
     connect.server.addHook('preSerialization', async (req, reply, payload) => {
       if (req.url !== '/internal/connect/v1/github' || reply.statusCode !== 200) return payload;
-      if (requireReview) return { ...(payload as object), reviewDecision: 'REVIEW_REQUIRED' };
+      if ((req.body as { action: string }).action === 'oauthStatus' && !oauthEnabled) return { enabled: false };
+      if (requireReview && (req.body as { action: string }).action === 'syncPr')
+        return { ...(payload as object), reviewDecision: 'REVIEW_REQUIRED' };
       if (!queueState) return payload;
       const op = req.body as { action: string; prNumber: number };
       if (op.action === 'mergePr') queueNumber = op.prNumber;
@@ -767,7 +815,9 @@ it('TC-ONB-001 bootstraps isolated tenants, pins GitHub specs and admits direct 
         ...(payload ? { payload } : {}),
       });
       expect(
-        [token, replacement, webhookSecret, appToken, 'PRIVATE KEY'].some((secret) => response.body.includes(secret)),
+        [token, replacement, webhookSecret, appToken, access, refreshToken, 'PRIVATE KEY'].some((secret) =>
+          response.body.includes(secret),
+        ),
       ).toBe(false);
       expect(response.statusCode, response.statusCode === status ? '' : response.body.slice(0, 450)).toBe(status);
       return response.json<T>();
@@ -856,6 +906,19 @@ it('TC-ONB-001 bootstraps isolated tenants, pins GitHub specs and admits direct 
     bio = challenge.code;
     expect(await request('identity/v1/me/github/verify', verifyLogin)).toEqual({ linked: true });
     await request('identity/v1/me/github/verify', verifyLogin, memberId, 410);
+    const oauth = 'connect/v1/me/github-oauth';
+    const authorize = async (actor: string) => {
+      const { url: location } = await request<{ url: string }>(oauth + '/start', {}, actor);
+      const params = new URL(location).searchParams;
+      expect(params.get('code_challenge_method')).toBe('S256');
+      return oauth + '/callback?code=test-code&state=' + params.get('state');
+    };
+    // Verify the existing personal binding before the legacy multi-account fixture is added.
+    await request(await authorize(memberId), undefined, memberId, 409);
+    oauthTrigger = true;
+    await request(await authorize(memberId), undefined, memberId);
+    oauthTrigger = false;
+
     const created = await request<{ work: { id: string } }>(works, payload, memberId, 201);
     expect(
       (await request<{ authorizationRecordId: string }>(works + '/' + created.work.id)).authorizationRecordId,
@@ -2663,7 +2726,89 @@ it('TC-ONB-001 bootstraps isolated tenants, pins GitHub specs and admits direct 
                 expect(await request(url + '/sync-pr', {})).toMatchObject({
                   reviewPrs: [{ reviewDecision: null, independentReviewers: [], ready: true }],
                 });
+                oauthEnabled = true;
+                requireReview = true;
+                const resolve = (actor: string, status: number) =>
+                  todo().then((item) =>
+                    request(
+                      'entry/v1/todos/' + item!.id + '/resolve',
+                      { decision: 'approve', selectedOptionId: 'approve', channel: 'workbench' },
+                      actor,
+                      status,
+                    ),
+                  );
+                expect(await resolve(lead, 412)).toMatchObject({ code: 'connect.github_user_auth_required' });
+                const callback = await authorize(lead);
+                const nonce = new URLSearchParams(callback.split('?')[1]).get('state')!;
+                expect(await memberOAuthStore(createDatabaseService(pool, 'connect'), other, lead).consume(nonce)).toBe(
+                  false,
+                );
+                await request(callback, undefined, memberId, 403);
+                expect(await request(oauth + '/status', undefined, memberId)).toMatchObject({ authorized: true });
+                await resolve(memberId, 403);
+                expect(await request(callback, undefined, lead)).toMatchObject({
+                  authorized: true,
+                  externalUsername: 'reviewer',
+                });
+                await request(callback, undefined, lead, 403);
+                const inspect = new pg.Pool({ connectionString: db.ownerUrl });
+                try {
+                  const stored = await inspect.query(
+                    'SELECT * FROM connect.member_oauth_credential WHERE org_id=$1 AND member_id=$2',
+                    [orgId, lead],
+                  );
+                  expect(stored.rows[0]).toMatchObject({ external_user_id: '877', key_id: 'v1' });
+                  for (const secret of [access, refreshToken])
+                    expect(JSON.stringify(stored.rows)).not.toContain(secret);
+                } finally {
+                  await inspect.end();
+                }
+                const revoke = async () =>
+                  expect(
+                    (
+                      await api.inject({
+                        method: 'DELETE',
+                        url: '/api/' + oauth,
+                        headers: { authorization: 'Bearer ' + lead },
+                      })
+                    ).statusCode,
+                  ).toBe(200);
+                await revoke();
+                expect(await request(oauth + '/status', undefined, lead)).toMatchObject({
+                  enabled: true,
+                  authorized: false,
+                });
+                await resolve(lead, 412);
+                expect(approvals).toHaveLength(0);
+                await request(await authorize(lead), undefined, lead);
+                expect(await request(oauth + '/status', undefined, lead)).toMatchObject({ authorized: true });
                 await resolveGate(id, 'merge_approval', 'approve', lead);
+                expect(refreshCount).toBe(1);
+                expect(approvals).toEqual([
+                  expect.objectContaining({
+                    event: 'APPROVE',
+                    commit_id: expect.stringMatching(/^[a-f0-9]{40}$/) as unknown,
+                  }),
+                ]);
+                expect((await todo())?.resolvedBy).toBe(lead);
+                const events = await createPostgresAuditService(pool).list!(orgId, Number.MAX_SAFE_INTEGER);
+                expect(events.map((e) => e.action)).toEqual(
+                  expect.arrayContaining(['connect.member_oauth.connected', 'connect.member_oauth.revoked']),
+                );
+                expect(events).toContainEqual(
+                  expect.objectContaining({
+                    action: 'orchestration.pr.merged',
+                    actorId: lead,
+                    details: expect.objectContaining({
+                      approvalChannel: 'workbench_github_oauth',
+                      approverGithubId: '877',
+                    }) as unknown,
+                  }),
+                );
+                for (const secret of [access, refreshToken]) expect(JSON.stringify(events)).not.toContain(secret);
+                await revoke();
+                externalReview = undefined;
+                oauthEnabled = false;
               } else {
                 const pr = prs.get('fasrun/' + (await context(id)).workKey + '-t002')!;
                 const approveFromGitHub = async (user: number) => {

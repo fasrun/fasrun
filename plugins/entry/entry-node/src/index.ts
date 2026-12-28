@@ -97,6 +97,7 @@ export interface CreateTodoInput {
 }
 
 export interface ResolveTodoInput {
+  readonly interactiveMember?: boolean;
   readonly confirmedRisk?: boolean;
   readonly orgId: string;
   readonly todoId?: string;

@@ -3,6 +3,12 @@ import { enqueuePullRequest, alreadyInMergeQueue, type GithubQueueResult } from 
 import { z } from 'zod';
 import { isArchiveBranch, deliveryBranch, bundleLimit, pushDelivery, mergeLocalPull } from './git-remote.js';
 const sha = z.string().regex(/^[a-f0-9]{40}$/);
+export const approvalTarget = z.object({
+  action: z.literal('approvePr'),
+  id: z.string().min(1),
+  prNumber: z.number().int().positive(),
+  expectedHeadSha: sha,
+});
 export const prCommands = (repo: z.ZodType<string>) =>
   [
     z.object({

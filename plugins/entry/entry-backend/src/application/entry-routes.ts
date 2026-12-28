@@ -269,6 +269,8 @@ export function registerEntryTodoNotificationRoutes(
       let result;
       try {
         result = await svc.resolveTodo({
+          interactiveMember:
+            principal.kind === 'member' && !principal.scopes && (body.channel ?? 'workbench') === 'workbench',
           orgId: principal.orgId,
           todoId: params.id,
           actorId,

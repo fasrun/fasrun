@@ -541,7 +541,19 @@ async function loadActivity(days: number, signal: AbortSignal) {
   return { ...first, items: [...items.values()] };
 }
 
+const githubOAuth = '/api/connect/v1/me/github-oauth';
 export const profileApi = {
+  oauthStatus: (signal: AbortSignal) =>
+    request<{ enabled: boolean; authorized: boolean; expired: boolean; externalUsername: string | null }>(
+      githubOAuth + '/status',
+      signal,
+    ),
+  authorizeGithub: async () => {
+    const { url } = await request<{ url: string }>(githubOAuth + '/start', undefined, {});
+    if (!url.startsWith('https://github.com/login/oauth/authorize?')) throw Error('授权地址无效');
+    window.location.assign(url);
+  },
+  revokeGithub: () => request<void>(githubOAuth, undefined, undefined, undefined, 'DELETE'),
   channels: async (signal: AbortSignal) =>
     (
       await request<{ availableChannels?: { workbench: true; email: boolean; feishu: boolean } }>(
