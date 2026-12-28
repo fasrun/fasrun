@@ -111,9 +111,7 @@ export const directoryStyles = `
 }
 .member-directory :is(.tm-tree,.tm-main){display:flex;flex-direction:column;overflow:hidden;min-width:0;min-height:0}
 .member-directory .tm-tree{flex:none;width:252px;border-right:1px solid var(--line)}
-.member-directory .tm-tree[data-closed=true]{width:48px}
 .member-directory .tm-tree header{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:8px 12px 8px 16px;flex:none;min-height:49px;border-bottom:1px solid var(--line)}
-.member-directory .tm-tree[data-closed=true] header{justify-content:center;padding-inline:0}
 .member-directory .tm-tree header>div{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
 .member-directory .tm-tree h2{font-weight:600;font-size:14px;line-height:1.5;margin:0}
 .member-directory .tm-tree p{font-size:12px;line-height:20px;color:var(--muted);margin:0}
@@ -136,6 +134,8 @@ export const directoryStyles = `
 .member-directory .tm-main{flex:1}
 .member-directory .tm-main>header,.member-directory .tm-main>footer,.member-directory .tm-bar,.member-directory .tm-batch{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;flex:none;gap:12px;padding:12px 20px;border-bottom:1px solid var(--line)}
 .member-directory .tm-main>header{min-height:49px;padding-block:8px}
+.member-directory .tm-heading{display:flex;align-items:center;min-width:0;gap:8px}
+.member-directory .tm-heading button{flex:none;width:28px;padding:0;margin-left:-6px}
 .member-directory .tm-main h2{font-size:14px;font-weight:600;line-height:24px;margin:0}
 .member-directory .tm-tools,.member-directory .tm-main>footer>div{display:flex;align-items:center;flex-wrap:wrap;gap:4px}
 .member-directory .tm-tools button,.member-directory .tm-layout .tm-primary,.member-directory .tm-scroll button{font-size:13px;color:var(--brand)}
@@ -196,7 +196,6 @@ export const directoryStyles = `
 @container (max-width:650px){
  .member-directory .tm-layout{flex-direction:column;overflow:auto}
  .member-directory .tm-layout .tm-tree{width:100%;max-height:200px;border-right:0;border-bottom:1px solid var(--line)}
- .member-directory .tm-tree[data-closed=true] header{border-bottom:0}
  .member-directory .tm-nodes{flex:auto}
  .member-directory .tm-main{flex:1 0 450px}
  .member-directory .tm-bar{justify-content:flex-start}

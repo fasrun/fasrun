@@ -40,17 +40,21 @@ export function TeamMemberTree({
   data,
   node,
   choose,
+  closed,
+  onCollapse,
   onCreate,
   onInvitations,
 }: {
   data: DirectoryData;
   node: string;
+  closed: boolean;
+  onCollapse: () => void;
   choose: (node: string) => void;
   onCreate?: (() => void) | undefined;
   onInvitations?: (() => void) | undefined;
 }) {
-  const [closed, collapse] = useState(false),
-    [open, expand] = useState(true);
+  const [open, expand] = useState(true);
+  if (closed) return null;
   const { members, departments = [], teams } = data;
   const count = (id: string) => members.filter((m) => inNode(m, id)).length;
   const row = (key: string, label: string, icon = <FolderIcon />) => (
@@ -61,55 +65,47 @@ export function TeamMemberTree({
     </button>
   );
   return (
-    <aside className="tm-tree" data-closed={closed} aria-label="团队组织架构">
+    <aside className="tm-tree" aria-label="团队组织架构">
       <header>
-        {!closed && (
-          <div>
-            <h2>组织架构</h2>
-            <p>
-              在职成员 {members.filter((m) => m.status === 'active').length} / {members.length}
-            </p>
-          </div>
-        )}
-        <button
-          aria-expanded={!closed}
-          title={closed ? '展开组织架构' : '收起组织架构'}
-          onClick={() => collapse(!closed)}
-        >
+        <div>
+          <h2>组织架构</h2>
+          <p>
+            在职成员 {members.filter((m) => m.status === 'active').length} / {members.length}
+          </p>
+        </div>
+        <button type="button" aria-expanded={true} aria-label="收起组织架构" title="收起组织架构" onClick={onCollapse}>
           <PanelLeft size={15} />
         </button>
       </header>
-      {!closed && (
-        <div className="tm-nodes">
-          <div className="tm-root" data-active={node === 'root'}>
-            <button aria-label={open ? '收起部门' : '展开部门'} aria-expanded={open} onClick={() => expand(!open)}>
-              {open ? <ChevronDown size={14} /> : <ChevronRight size={14} />}
-            </button>
-            {row('root', teams[0]!.name, <Users size={15} />)}
-            {onCreate && (
-              <button title="添加子部门" aria-label="添加子部门" onClick={onCreate}>
-                •••
-              </button>
-            )}
-          </div>
-          {open && (
-            <div className="tm-branches">
-              {departments.map((dep) => row(dep.id, dep.name))}
-              {row('unassigned', systemNodes.unassigned)}
-            </div>
-          )}
-          <hr />
-          {data.canAdmin && row('organization', systemNodes.organization, <Shield size={15} />)}
-          {row('disabled', systemNodes.disabled, <Ban size={15} />)}
-          {onInvitations && (
-            <button className="tm-node" onClick={onInvitations}>
-              <Plus size={15} />
-              <span>待接受邀请</span>
-              <span>({data.invitations.filter((v) => v.status === 'pending').length})</span>
+      <div className="tm-nodes">
+        <div className="tm-root" data-active={node === 'root'}>
+          <button aria-label={open ? '收起部门' : '展开部门'} aria-expanded={open} onClick={() => expand(!open)}>
+            {open ? <ChevronDown size={14} /> : <ChevronRight size={14} />}
+          </button>
+          {row('root', teams[0]!.name, <Users size={15} />)}
+          {onCreate && (
+            <button title="添加子部门" aria-label="添加子部门" onClick={onCreate}>
+              •••
             </button>
           )}
         </div>
-      )}
+        {open && (
+          <div className="tm-branches">
+            {departments.map((dep) => row(dep.id, dep.name))}
+            {row('unassigned', systemNodes.unassigned)}
+          </div>
+        )}
+        <hr />
+        {data.canAdmin && row('organization', systemNodes.organization, <Shield size={15} />)}
+        {row('disabled', systemNodes.disabled, <Ban size={15} />)}
+        {onInvitations && (
+          <button className="tm-node" onClick={onInvitations}>
+            <Plus size={15} />
+            <span>待接受邀请</span>
+            <span>({data.invitations.filter((v) => v.status === 'pending').length})</span>
+          </button>
+        )}
+      </div>
     </aside>
   );
 }

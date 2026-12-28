@@ -947,6 +947,15 @@ it('scopes the tree, resets checked rows on filtering and submits only versioned
     expect(container.querySelector('tbody')?.textContent).toContain('同事11');
     act(() => container.querySelector<HTMLInputElement>('tbody input')!.click());
     expect(button('分配部门')).toBeDefined();
+    act(() => container.querySelector<HTMLButtonElement>('[aria-label="收起组织架构"]')!.click());
+    expect(container.querySelector('.tm-tree')).toBeNull();
+    const expand = container.querySelector<HTMLButtonElement>('.tm-main header [aria-label="展开组织架构"]')!;
+    expect(expand.nextElementSibling?.textContent).toBe('研发一队的成员列表');
+    expect(button('分配部门')).toBeDefined();
+    act(() => expand.click());
+    expect(container.querySelector('.tm-tree h2')?.textContent).toBe('组织架构');
+    expect(container.querySelector('.tm-main header [aria-label="展开组织架构"]')).toBeNull();
+    expect(container.querySelector('tbody')?.textContent).toContain('同事11');
     act(() => button('产品组').click());
     expect(button('分配部门')).toBeUndefined();
     expect(container.querySelectorAll('tbody tr')).toHaveLength(1);

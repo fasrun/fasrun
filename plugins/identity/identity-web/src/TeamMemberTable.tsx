@@ -1,6 +1,6 @@
 import { useState, useRef, useEffect, type ReactNode, type FormEvent } from 'react';
 import { personName } from '@fasrun/plugin-identity-common';
-import { Search, Plus, X, PenLine } from '@fasrun/ui';
+import { Search, Plus, X, PenLine, PanelLeft } from '@fasrun/ui';
 import { roleLabelZh } from './role-labels.js';
 import { TeamMemberTree, systemNodes, inNode } from './TeamMemberTree.js';
 import type { DirectoryData, MemberApi, Person } from './MemberManagement.js';
@@ -218,6 +218,7 @@ function Editor({ panel, data, api, close, onManage }: Props & { panel: Panel; c
 export function TeamMemberTable(props: Props) {
   const { data, orgTools, api, onManage, onInvitations } = props;
   const { members, departments = [], teams } = data;
+  const [treeClosed, setTreeClosed] = useState(false);
   const [current, choose] = useState('root'),
     [query, search] = useState(''),
     [role, filterRole] = useState(''),
@@ -273,6 +274,8 @@ export function TeamMemberTable(props: Props) {
       <TeamMemberTree
         data={data}
         node={node}
+        closed={treeClosed}
+        onCollapse={() => setTreeClosed(true)}
         choose={(id) => {
           choose(id);
           reset();
@@ -282,7 +285,20 @@ export function TeamMemberTable(props: Props) {
       />
       <section className="tm-main">
         <header>
-          <h2>{label}的成员列表</h2>
+          <div className="tm-heading">
+            {treeClosed && (
+              <button
+                type="button"
+                aria-expanded={false}
+                aria-label="展开组织架构"
+                title="展开组织架构"
+                onClick={() => setTreeClosed(false)}
+              >
+                <PanelLeft size={15} />
+              </button>
+            )}
+            <h2>{label}的成员列表</h2>
+          </div>
           {actions}
         </header>
         <div className="tm-bar">
