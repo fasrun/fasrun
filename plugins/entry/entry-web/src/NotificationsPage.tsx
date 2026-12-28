@@ -142,7 +142,13 @@ export function NotificationsPage({
           )}
         </div>
       </header>
-      <div {...panelProps} className="notice-days" aria-busy={busy || loading}>
+      <div
+        key={JSON.stringify([currentTeamId, category, filter, severe])}
+        {...panelProps}
+        tabIndex={0}
+        className="notice-days"
+        aria-busy={busy || loading}
+      >
         {loading && !groups.size && (
           <div className="notice-skeleton" aria-label={msg('加载中')}>
             {[1, 2, 3].map((i) => (

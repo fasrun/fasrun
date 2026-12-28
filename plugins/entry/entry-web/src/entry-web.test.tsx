@@ -1740,6 +1740,29 @@ it.each(['${var}', 'foo}'])('highlights literal braces in %s', (query) => {
   }
 });
 
+it('keeps notification controls outside the scroll region and starts each category at the top', () => {
+  const sample = buildMainOrgState().notifications[0]!;
+  const { container, unmount } = renderElement(
+    <NotificationsPage
+      state={{ notifications: Array.from({ length: 35 }, (_, i) => ({ ...sample, id: 'row-' + i })) }}
+      actions={buildMockActions()}
+      onNavigate={vi.fn()}
+    />,
+  );
+  try {
+    const slot = container.querySelector<HTMLElement>('.notice-history > [role=tabpanel]')!;
+    expect(slot.tabIndex).toBe(0);
+    expect(slot.querySelectorAll('article')).toHaveLength(35);
+    expect(slot.querySelector('.notice-tools')).toBeNull();
+    const bar = container.querySelector('.notice-history > header')!;
+    slot.scrollTop = 360;
+    act(() => bar.querySelectorAll<HTMLButtonElement>('[role=tab]')[1]!.click());
+    expect(container.querySelector('.notice-history > header')).toBe(bar);
+    expect(container.querySelector<HTMLElement>('.notice-days')!.scrollTop).toBe(0);
+  } finally {
+    unmount();
+  }
+});
 it('requests only archived notifications and restores the selected one', () => {
   const sample = { ...buildMainOrgState().notifications[0]!, id: 'archived', archivedAt: new Date().toISOString() };
   const onFilter = vi.fn(),
