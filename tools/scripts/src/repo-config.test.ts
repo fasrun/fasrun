@@ -5,11 +5,12 @@
 // TC-PLATFORM-054 — R-platform-018.S1: no old names from the residue check configuration remain.
 // TC-PLATFORM-055 — R-platform-018.S2: workspace packages use the new names.
 // TC-PLATFORM-056 — R-platform-018.S3: README and CONTRIBUTING follow the brand rules.
+// TC-PLATFORM-057 — R-platform-017.S4–S5: Fasfile accepts extension keys and checks rule structure.
 import { execFileSync, spawnSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { parse } from 'yaml';
+import { parse, stringify } from 'yaml';
 import { findOldNames, loadOldNames, OLD_NAMES_CONFIG } from './old-names.js';
 import { validateRepoConfig } from './repo-config.js';
 
@@ -49,6 +50,63 @@ describe('repository config (R-platform-017)', () => {
   it('TC-PLATFORM-053 fasrun.local.yaml is ignored by git', () => {
     const result = spawnSync('git', ['check-ignore', '-q', 'fasrun.local.yaml'], { cwd: REPO_ROOT });
     expect(result.status).toBe(0);
+  });
+});
+
+describe('TC-PLATFORM-057 Fasfile extensions', () => {
+  it('accepts all extension keys with valid rules', () => {
+    const config = stringify({
+      version: 1,
+      review_rules: [{ domain: 'database', instructions: 'Review migration compatibility', severity: 'blocking' }],
+      pre_confirm_domains: [{ domain: 'security', confirmers: ['security-owner'], match_tags: ['security'] }],
+      forbidden_paths: ['secrets/'],
+      protected_paths: ['fasrun/changes/archive/'],
+      security_overrides: { excluded_paths: ['secrets/'] },
+      spec_first: true,
+      spec_validate: 'fasrun spec validate fasrun/',
+      autoRepairOnCiFailure: true,
+      maxCiRepairAttempts: 2,
+      commitPolicy: { requireDco: true },
+    });
+    expect(validateRepoConfig('Fasfile', config)).toEqual([]);
+  });
+
+  it('accepts empty rule lists', () => {
+    expect(validateRepoConfig('Fasfile', 'version: 1\nreview_rules: []\npre_confirm_domains: []\n')).toEqual([]);
+  });
+
+  it.each(['review_rules', 'pre_confirm_domains'])('requires %s to be an array of mappings', (key) => {
+    expect(validateRepoConfig('Fasfile', stringify({ version: 1, [key]: null }))).toEqual([
+      `Fasfile: ${key} must be an array`,
+    ]);
+    expect(validateRepoConfig('Fasfile', stringify({ version: 1, [key]: [null, [], 'rule'] }))).toEqual([
+      `Fasfile: ${key}[0] must be a mapping`,
+      `Fasfile: ${key}[1] must be a mapping`,
+      `Fasfile: ${key}[2] must be a mapping`,
+    ]);
+  });
+
+  it.each([undefined, '', '  ', 42])('rejects invalid rule strings (%j)', (value) => {
+    const config = stringify({
+      version: 1,
+      review_rules: [
+        { domain: value, instructions: 'Review changes' },
+        { domain: 'database', instructions: value },
+      ],
+      pre_confirm_domains: [{ domain: value, confirmers: ['owner'] }],
+    });
+    expect(validateRepoConfig('Fasfile', config)).toEqual([
+      'Fasfile: review_rules[0].domain must be a non-blank string',
+      'Fasfile: review_rules[1].instructions must be a non-blank string',
+      'Fasfile: pre_confirm_domains[0].domain must be a non-blank string',
+    ]);
+  });
+
+  it.for([undefined, 'owner', [], ['owner', ''], ['  '], [42]])('rejects invalid confirmers (%j)', (confirmers) => {
+    const config = stringify({ version: 1, pre_confirm_domains: [{ domain: 'security', confirmers }] });
+    expect(validateRepoConfig('Fasfile', config)).toEqual([
+      'Fasfile: pre_confirm_domains[0].confirmers must be a non-empty array of non-blank strings',
+    ]);
   });
 });
 
