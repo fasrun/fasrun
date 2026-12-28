@@ -1,3 +1,5 @@
+import { parse } from 'yaml';
+import { specTaskRows } from './draft-directory.js';
 import { z } from 'zod';
 import type { ChangeProposalStatus, SpecLayerRecord } from './models.js';
 
@@ -98,7 +100,62 @@ export interface SpecChangeView {
   request: SpecChange | null;
   layers: Pick<SpecLayerRecord, 'layer' | 'layerVersion' | 'prNumber' | 'prUrl' | 'status' | 'updatedAt'>[];
 }
+
+export interface SpecRepoChangeTask {
+  taskId: string;
+  text: string;
+  done: boolean;
+}
+export interface SpecRepoChangeView {
+  changeDir: string;
+  title: string;
+  tasks: SpecRepoChangeTask[];
+  doneCount: number;
+  totalCount: number;
+  readyToArchive: boolean;
+}
+export const changeDirectorySchema = z.string().regex(/^(?!archive$)\w[\w.-]{0,159}$/);
+export const changeFilePath = /^fasrun\/changes\/((?!archive\/)\w[\w.-]{0,159})\/(tasks\.md|meta\.yaml)$/;
+export const currentSpecPath = /^fasrun\/specs\/(?:[\w.-]+\/)+spec\.md$/;
+
+function metaTitle(text?: string) {
+  if (!text) return;
+  try {
+    const data: unknown = parse(text, { maxAliasCount: 0 });
+    if (data && typeof data === 'object' && 'title' in data && typeof data.title === 'string') return data.title.trim();
+  } catch {
+    /* Optional metadata must not hide a valid checklist. */
+  }
+}
+export function repoChanges(files: Readonly<Record<string, string>>): SpecRepoChangeView[] {
+  return Object.keys(files)
+    .sort()
+    .flatMap((path) => {
+      const match = changeFilePath.exec(path);
+      if (!match || match[2] !== 'tasks.md') return [];
+      const changeDir = match[1]!;
+      const markdown = files[path]!;
+      const tasks = specTaskRows(markdown);
+      const doneCount = tasks.filter((t) => t.done).length;
+      const title =
+        /^#[ \t]+(.+)$/m.exec(markdown)?.[1]?.trim() ||
+        metaTitle(files['fasrun/changes/' + changeDir + '/meta.yaml']) ||
+        changeDir;
+      return [
+        {
+          changeDir,
+          title,
+          tasks,
+          doneCount,
+          totalCount: tasks.length,
+          readyToArchive:
+            tasks.length > 0 && doneCount === tasks.length && new Set(tasks.map((t) => t.taskId)).size === tasks.length,
+        },
+      ];
+    });
+}
 export interface SpecLifecycle {
+  repoChanges?: SpecRepoChangeView[];
   revision: string;
   changes: SpecChangeView[];
   reports: SpecTestReport[];

@@ -7,7 +7,7 @@ import Fastify from 'fastify';
 import { it, expect, vi } from 'vitest';
 import { githubApi, registerGithubOnboarding } from './github-onboarding.js';
 import { githubPr } from './github-pr.js';
-import { changeTree, readBaseBundle, pushDelivery } from './git-remote.js';
+import { readGitRemote, changeTree, readBaseBundle, pushDelivery } from './git-remote.js';
 
 it('publishes only a verified attempt, updates an open PR and never posts an approval', async () => {
   const cwd = mkdtempSync(join(tmpdir(), 'publish-test-'));
@@ -321,6 +321,9 @@ it('archives exactly the verified main tree and rejects stale or unfinished task
     writeFileSync(join(cwd, root, 'design.md'), '# 设计\n');
     const local = pathToFileURL(cwd).href;
     const options = { date: '2026-12-28', baseCommitSha: '' };
+    mkdirSync(join(cwd, 'fasrun/changes/archive/old'), { recursive: true });
+    writeFileSync(join(cwd, 'fasrun/changes/archive/old/tasks.md'), 'old');
+    writeFileSync(join(cwd, root, 'meta.yaml'), 'title: 搜索');
     for (const flag of [' ', 'x']) {
       writeFileSync(join(cwd, root, 'tasks.md'), '- [' + flag + '] T001 搜索 — 对应 R-search-001\n');
       git('add', 'fasrun');
@@ -329,6 +332,8 @@ it('archives exactly the verified main tree and rejects stale or unfinished task
       options.baseCommitSha = git('rev-parse', 'HEAD');
       if (flag === ' ') await expect(changeTree(local, '', 'main', dir, options)).rejects.toThrow('not ready');
     }
+    const snapshot = await readGitRemote(local, '', true);
+    expect(Object.keys(snapshot.specFiles).sort()).toEqual([root + 'meta.yaml', root + 'tasks.md']);
     const result = await changeTree(local, '', 'main', dir, options);
     expect(result.snapshot.specFiles[root + 'design.md']).toBe('# 设计\n');
     await pushDelivery(local, '', {
@@ -355,4 +360,4 @@ it('archives exactly the verified main tree and rejects stale or unfinished task
   } finally {
     rmSync(cwd, { recursive: true, force: true });
   }
-});
+}, 30_000);

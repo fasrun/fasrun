@@ -443,6 +443,7 @@ export function RepositoryExplorer({
   orgId,
   orgName,
   source,
+  onExecuteTask,
   summaries,
   teamNames,
   canCreateFixWork,
@@ -637,6 +638,12 @@ export function RepositoryExplorer({
           localQuery: term,
           clearQuery: () => setTerm(''),
           actions: {
+            ...(canCreateFixWork && row?.teamId && onExecuteTask
+              ? { executeTask: (dir, task) => onExecuteTask(repo, row.teamId!, dir, task) }
+              : {}),
+            ...(canCreateFixWork && row?.teamId && source.archiveChange
+              ? { archiveChange: (dir) => source.archiveChange!(repo, dir) }
+              : {}),
             submit:
               source.submit && canCreateFixWork && row?.teamId && state.lifecycle?.revision
                 ? (input) =>

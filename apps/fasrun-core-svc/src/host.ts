@@ -31,7 +31,12 @@ import { parseTrunk } from './trunk-parser.js';
 import { parseDisplayCode, externalTicketFields, ticketFromUrl } from '@fasrun/contracts-core';
 
 import { launchModelOptions, launchModelPolicy } from './work-executors.js';
-import { matchesFasfilePathPattern, matchPreConfirmDomains, parseAndValidateFasfile } from '@fasrun/plugin-spec-common';
+import {
+  currentSpecPath,
+  matchesFasfilePathPattern,
+  matchPreConfirmDomains,
+  parseAndValidateFasfile,
+} from '@fasrun/plugin-spec-common';
 import {
   mayContinueTask,
   approvalAssignees,
@@ -100,6 +105,7 @@ import {
   githubRepo,
   gitRepo,
   type GithubSnapshot,
+  type GithubPrSnapshot,
   registerConnectAdminRoutes,
   registerConnectExtensibilityRoutes,
   registerConnectStoreInternalRoutes,
@@ -288,6 +294,7 @@ import {
   createCatalogReader,
   syncCurrentSpecs,
   registerSpecRoutes,
+  runSpecArchive,
   type PeriodicDriftAuditRunner,
   type ResolveRepoSpecSnapshotFn,
 } from '@fasrun/plugin-spec-backend';
@@ -3998,6 +4005,64 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
   });
   registerSpecRoutes(assembled.server, {
     prefix: '/api/spec/v1',
+    async archiveChange({ orgId, teamId, repo, actorId, requestId, changeDir }) {
+      return withOrganizationLock(specDb, orgId, 'repo:' + repo, async (db) => {
+        const knowledge = createKnowledgeRepository(db('knowledge'));
+        const binding = await knowledge.getRepoSetting(orgId, repo);
+        if (binding?.teamId !== teamId || binding.repo !== repo)
+          throw new FasrunError(ErrorCodes.CONFLICT, '仓库或所属团队已变更');
+        const id = (await knowledge.getLatestFasfileCache(orgId, repo))?.parsedSummary.integrationId;
+        if (typeof id !== 'string' || !(await githubEnabled(orgId, repo, id)))
+          throw new FasrunError(ErrorCodes.CONFLICT, '请先连接可写的 GitHub 仓库');
+        const main = await github<GithubSnapshot>(orgId, actorId, { action: 'snapshot', repo, id, changeDir });
+        const checklist = parseSpecTaskChecklist(main.specFiles['fasrun/changes/' + changeDir + '/tasks.md'] ?? '');
+        if (!checklist.total || checklist.remaining.length)
+          throw new FasrunError(ErrorCodes.CONFLICT, '仍有未完成任务，请先执行并勾选全部任务');
+        const date = new Date().toISOString().slice(0, 10);
+        const pr = await github<GithubPrSnapshot>(orgId, actorId, {
+          action: 'archiveSpecPr',
+          repo,
+          id,
+          changeDir,
+          date,
+          baseBranch: main.branch,
+          baseCommitSha: main.sha,
+        });
+        if (
+          !pr.prNumber ||
+          !pr.prUrl ||
+          pr.baseBranch !== main.branch ||
+          !pr.headBranch.startsWith('fasrun/archive-') ||
+          (!pr.merged && pr.state !== 'open')
+        )
+          throw new FasrunError(ErrorCodes.CONFLICT, '归档 PR 状态无效');
+        const files = Object.fromEntries(
+          Object.entries(main.specFiles)
+            .filter(([path]) => path.startsWith('fasrun/'))
+            .map(([path, body]) => [path.slice(7), body]),
+        );
+        const result = await runSpecArchive({
+          orgId,
+          actorId,
+          requestId,
+          repo,
+          changeDir,
+          files,
+          date,
+          audit,
+          archivedDesignIndexService: createArchivedDesignIndexService({
+            repository: createArchivedDesignIndexRepository(db('spec')),
+            audit,
+          }),
+        });
+        return {
+          archivePath: 'fasrun/' + result.archivePrefix,
+          prNumber: pr.prNumber,
+          prUrl: pr.prUrl,
+          indexed: !!result.archivedDesignIndexEntry && !!files[result.sourcePrefix + '/design.md'],
+        };
+      });
+    },
     async fixWorkKeys(orgId, ids) {
       return orchestrationRepository.workLabels(orgId, ids);
     },
@@ -4147,14 +4212,16 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
         const parsedConfig = parseAndValidateFasfile(cache?.rawContent ?? '');
         const config = parsedConfig.ok ? parsedConfig.document : undefined;
         const preConfirmCapabilities = config
-          ? Object.keys(specFiles).flatMap((path) => {
-              const cap = path.split('/').at(-2);
-              return cap &&
-                matchPreConfirmDomains(config, { changedPaths: [path], tags: [cap], specText: cap }).matchedDomains
-                  .length
-                ? [cap]
-                : [];
-            })
+          ? Object.keys(specFiles)
+              .filter((path) => currentSpecPath.test(path))
+              .flatMap((path) => {
+                const cap = path.split('/').at(-2);
+                return cap &&
+                  matchPreConfirmDomains(config, { changedPaths: [path], tags: [cap], specText: cap }).matchedDomains
+                    .length
+                  ? [cap]
+                  : [];
+              })
           : [];
         return {
           preConfirmCapabilities,

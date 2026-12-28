@@ -440,6 +440,13 @@ it('TC-ONB-001 bootstraps isolated tenants, pins GitHub specs and admits direct 
             ? [{ type: 'blob', path: 'tests/order.test.ts', sha: 'c'.repeat(40), size: 90 }]
             : []),
           { type: 'blob', path: 'fasrun/specs/orders/spec.md', sha: specSha, size: 500 },
+          ...(currentRepo === 'fasrun/special-repo'
+            ? [
+                { type: 'blob', path: 'fasrun/changes/demo/tasks.md', sha: 'e'.repeat(40), size: 80 },
+                { type: 'blob', path: 'fasrun/changes/demo/meta.yaml', sha: 'f'.repeat(40), size: 30 },
+                { type: 'blob', path: 'fasrun/changes/archive/old/tasks.md', sha: '0'.repeat(40), size: 50 },
+              ]
+            : []),
         ],
       },
       [base + '/git/blobs/' + sha]: blob(fixturePolicy),
@@ -450,6 +457,8 @@ it('TC-ONB-001 bootstraps isolated tenants, pins GitHub specs and admits direct 
             ? blob('// no annotations')
             : blob('// R-orders-001.S1 TC-ORD-001 private test source'),
       [base + '/git/blobs/' + specSha]: blob(ordersMarkdown),
+      [base + '/git/blobs/' + 'e'.repeat(40)]: blob('- [x] T001 测试\n- [ ] T002 开发'),
+      [base + '/git/blobs/' + 'f'.repeat(40)]: blob('title: 主干变更'),
       [base + '/issues']: [issue(1), issue(2), issue(3, 77), { ...issue(4), pull_request: {} }],
     };
     res.writeHead(
@@ -2526,8 +2535,42 @@ it('TC-ONB-001 bootstraps isolated tenants, pins GitHub specs and admits direct 
               if (scenario === 'external') {
                 await request(url + '/sync-pr', {});
                 expect(await context(id)).toMatchObject({ taskContinuation: { taskId: 'T002' } });
+                const endpoint = 'spec/v1/changes/archive';
+                const payload = { repo: input.repo, changeDir: specChangeDir };
+                await request(endpoint, { ...payload, changeDir: '../archive' }, memberId, 422);
+                await request(endpoint, payload, memberId, 409);
                 commit([tasksPath], { [tasksPath]: markdown(2) });
                 git('push', '-q', publishRepo, 'HEAD:refs/heads/' + spec.base.ref);
+                const receipt = await request<{
+                  prNumber: number;
+                  prUrl: string;
+                  archivePath: string;
+                  indexed: boolean;
+                }>(endpoint, payload);
+                expect(receipt.indexed).toBe(true);
+                expect(receipt.archivePath).toContain('fasrun/changes/archive/');
+                expect(receipt.prNumber).toBe(prs.get('fasrun/archive-' + specChangeDir)?.number);
+                expect(receipt.prUrl).toContain('/pull/' + receipt.prNumber);
+                expect(
+                  git(
+                    '--git-dir=' + publishRepo,
+                    'show',
+                    'fasrun/archive-' + specChangeDir + ':' + receipt.archivePath + '/tasks.md',
+                  ).toString(),
+                ).toContain('[x] T002');
+                const dbCheck = new pg.Pool({ connectionString: db.ownerUrl });
+                try {
+                  expect(
+                    (
+                      await dbCheck.query(
+                        'select id from spec.archived_design_index where org_id=$1 and change_name=$2',
+                        [orgId, specChangeDir],
+                      )
+                    ).rowCount,
+                  ).toBe(1);
+                } finally {
+                  await dbCheck.end();
+                }
                 await request(url + '/sync-pr', {});
                 expect(await request(url)).toMatchObject({ status: 'completed' });
                 expect(await context(id)).toMatchObject({
@@ -2917,7 +2960,14 @@ it('TC-ONB-001 bootstraps isolated tenants, pins GitHub specs and admits direct 
     const catalog = await request(specs + 'catalog?repo=fasrun/app-a');
     expect(catalog).toMatchObject({
       mainline: { revision: sha, runId: 100, status: 'success' },
-      lifecycle: { reports: [] },
+      capabilities: [{ capability: 'orders' }],
+      lifecycle: { reports: [], repoChanges: [] },
+    });
+    expect(await request(specs + 'catalog?repo=' + target)).toMatchObject({
+      capabilities: [{ capability: 'orders' }],
+      lifecycle: {
+        repoChanges: [{ changeDir: 'demo', title: '主干变更', totalCount: 2, doneCount: 1, readyToArchive: false }],
+      },
     });
     expect(JSON.stringify(catalog)).toContain('TC-ORD-001');
     expect(JSON.stringify(catalog)).not.toContain('private test source');

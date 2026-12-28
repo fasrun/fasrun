@@ -1,7 +1,7 @@
 import { redactSecretString } from '@fasrun/contracts-core';
 import { enqueuePullRequest, alreadyInMergeQueue, type GithubQueueResult } from '@fasrun/plugin-connect-common';
 import { z } from 'zod';
-import { deliveryBranch, bundleLimit, pushDelivery, mergeLocalPull } from './git-remote.js';
+import { isArchiveBranch, deliveryBranch, bundleLimit, pushDelivery, mergeLocalPull } from './git-remote.js';
 const sha = z.string().regex(/^[a-f0-9]{40}$/);
 export const prCommands = (repo: z.ZodType<string>) =>
   [
@@ -9,7 +9,7 @@ export const prCommands = (repo: z.ZodType<string>) =>
       action: z.literal('publishPr'),
       id: z.string().min(1),
       repo,
-      headBranch: deliveryBranch.refine((v) => !v.endsWith('-archive')),
+      headBranch: deliveryBranch.refine((v) => !isArchiveBranch(v)),
       baseBranch: z.string().min(1).max(255),
       commitSha: sha,
       baseCommitSha: sha,

@@ -665,6 +665,13 @@ export const livingSpecsStyles = `
 .living-specs .spec-modal p{margin:12px 0}
 .living-specs .change-list {display:grid}
 .living-specs .change-card{text-align:left}
+.living-specs .repo-change {overflow-wrap:anywhere}
+.living-specs .repo-change :is(header,.repo-task,.repo-progress){display:flex;align-items:center;flex-wrap:wrap;gap:10px}
+.living-specs .repo-task {border-top:1px solid var(--border-default);padding-top:10px}
+.living-specs .repo-task span {flex:1;min-width:100px}
+.living-specs .repo-change > button {align-self:flex-end}
+.living-specs .repo-progress progress {width:min(240px,50%);accent-color:var(--fasrun-color-accent)}
+.living-specs .repo-change [role=alert]{color:var(--fasrun-color-danger)}
 .living-specs .change-card:hover{background:var(--bg-hover)}
 .living-specs .textarea{font-family:inherit}
 .living-specs .pulse-hl {outline:2px solid var(--brand);outline-offset:-2px;background:var(--brand-soft)}

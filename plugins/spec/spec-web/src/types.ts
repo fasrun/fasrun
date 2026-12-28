@@ -3,6 +3,7 @@ import type {
   ArchivedDesignIndexRecord,
   CreateDriftFixWorkInput,
   SpecChange,
+  SpecRepoChangeTask,
   SpecLifecycle,
   DriftSourceKind,
   DriftStatus,
@@ -81,7 +82,15 @@ interface DriftActions {
   dismissDrift?: (id: string, input: { category: string; reason: string }) => Promise<unknown>;
   reopenDrift?: (id: string) => Promise<unknown>;
 }
+export interface ArchiveReceipt {
+  archivePath: string;
+  prNumber: number;
+  prUrl: string;
+  indexed: boolean;
+}
 export interface SpecWebActions extends DriftActions {
+  executeTask?: (changeDir: string, task: SpecRepoChangeTask) => Promise<void>;
+  archiveChange?: (changeDir: string) => Promise<ArchiveReceipt>;
   readonly submit?: ((input: SpecChange) => Promise<void>) | undefined;
   readonly scan?: () => void;
   readonly busy?: boolean;
@@ -89,6 +98,7 @@ export interface SpecWebActions extends DriftActions {
 }
 
 export interface CatalogSource extends DriftActions {
+  archiveChange?: (repo: string, changeDir: string) => Promise<ArchiveReceipt>;
   submit?(input: SpecChange): Promise<{ workId: string; workKey?: string }>;
   summary(signal: AbortSignal): Promise<{ items: SpecRepoSummary[]; totalRepos: number }>;
   load(repo: string, signal: AbortSignal): Promise<{ catalog: SpecCatalogResponse; drifts: SpecDriftFinding[] }>;
@@ -106,6 +116,7 @@ export interface SpecNavigation {
   readonly onOpenRepo?: (repo: string) => void;
 }
 export interface RepositorySpecsProps extends SpecNavigation {
+  onExecuteTask?: (repo: string, teamId: string, changeDir: string, task: SpecRepoChangeTask) => Promise<void>;
   orgId: string;
   orgName: string;
   teamNames: ReadonlyMap<string, string>;

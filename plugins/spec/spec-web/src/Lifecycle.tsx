@@ -2,9 +2,14 @@ import { WorkDetailLink } from '@fasrun/ui';
 import { Bdd, initialScene, inspectScene } from './Bdd.js';
 import { SpecChangeSchema } from '@fasrun/plugin-spec-common';
 import { useEffect, useState, useLayoutEffect, useRef, type ReactNode } from 'react';
-import type { ArchivedDesignIndexRecord, SpecChange, SpecChangeView } from '@fasrun/plugin-spec-common';
+import type {
+  SpecRepoChangeView,
+  ArchivedDesignIndexRecord,
+  SpecChange,
+  SpecChangeView,
+} from '@fasrun/plugin-spec-common';
 import { animateDrawerExit, X, Plus, Select } from '@fasrun/ui';
-import type { SpecRequirementItem, SpecWebActions } from './types.js';
+import type { ArchiveReceipt, SpecRequirementItem, SpecWebActions } from './types.js';
 export function fieldText(data: FormData, k: string) {
   const value = data.get(k);
   return typeof value === 'string' ? value.trim() : '';
@@ -239,12 +244,94 @@ function Pipeline({ item }: { item: SpecChangeView }) {
     </div>
   );
 }
-export function Changes({ items }: { items: SpecChangeView[] }) {
+type ChangeActions = Pick<SpecWebActions, 'executeTask' | 'archiveChange'>;
+function MainlineChange({ change, actions }: { change: SpecRepoChangeView; actions: ChangeActions }) {
+  const { changeDir, title, tasks, doneCount, totalCount, readyToArchive } = change;
+  const [pending, setPending] = useState('');
+  const [error, setError] = useState('');
+  const [receipt, setReceipt] = useState<ArchiveReceipt>();
+  async function run(key: string, action: () => Promise<void>) {
+    if (pending) return;
+    setPending(key);
+    setError('');
+    try {
+      await action();
+    } catch (e) {
+      setError(e instanceof Error ? e.message : '操作失败，请重试');
+    } finally {
+      setPending('');
+    }
+  }
+  return (
+    <article className="change-card repo-change">
+      <header>
+        <span className="pill pill-blue">仓库主干</span>
+        <strong>{title}</strong>
+        <code>{changeDir}</code>
+      </header>
+      <div className="repo-progress">
+        <progress value={doneCount} max={totalCount || 1} aria-label="任务进度" />
+        已完成 {doneCount} / {totalCount} 项
+      </div>
+      {tasks.map((task, index) => (
+        <div key={index} className="repo-task">
+          <input type="checkbox" aria-label={task.taskId} checked={task.done} disabled />
+          <span>
+            <code>{task.taskId}</code> {task.text}
+          </span>
+          {!task.done && actions.executeTask && (
+            <button
+              className="btn btn-outline"
+              disabled={!!pending}
+              onClick={() => void run(task.taskId, () => actions.executeTask!(changeDir, task))}
+            >
+              {pending === task.taskId ? '正在发起…' : '发起执行工作'}
+            </button>
+          )}
+        </div>
+      ))}
+      {!totalCount && <span>未识别到任务，请检查 tasks.md。</span>}
+      {receipt ? (
+        <div role="status">
+          已发起{' '}
+          <a href={receipt.prUrl} target="_blank" rel="noreferrer">
+            归档 PR #{receipt.prNumber}
+          </a>
+          ，合入后请同步仓库并刷新。
+        </div>
+      ) : (
+        readyToArchive &&
+        actions.archiveChange && (
+          <button
+            className="btn btn-primary"
+            disabled={!!pending}
+            onClick={() => void run('archive', async () => setReceipt(await actions.archiveChange!(changeDir)))}
+          >
+            {pending ? '正在发起…' : '一键发起归档 PR'}
+          </button>
+        )
+      )}
+      {error && <div role="alert">{error}</div>}
+    </article>
+  );
+}
+export function Changes({
+  items,
+  repoChanges = [],
+  actions = {},
+}: {
+  items: SpecChangeView[];
+  repoChanges?: SpecRepoChangeView[];
+  actions?: ChangeActions;
+}) {
   const [selected, setSelected] = useState('');
   const item = items.find((c) => c.id === selected);
-  if (!items.length) return <div className="empty">当前仓库暂无相关变更</div>;
+  if (!items.length && !repoChanges.length) return <div className="empty">当前仓库暂无相关变更</div>;
   return (
     <section className="change-list">
+      {repoChanges.map((change) => (
+        <MainlineChange key={change.changeDir} change={change} actions={actions} />
+      ))}
       {items.map((c) => (
         <article className="change-card" key={c.id}>
           <WorkLink workKey={c.workKey} />

@@ -1,4 +1,10 @@
-import { specTaskRows, archiveSpecs, matchesFasfilePathPattern } from '@fasrun/plugin-spec-common';
+import {
+  changeFilePath,
+  currentSpecPath,
+  specTaskRows,
+  archiveSpecs,
+  matchesFasfilePathPattern,
+} from '@fasrun/plugin-spec-common';
 import { snapshotTraces } from './snapshot-traces.js';
 import { registrationOptions } from '@fasrun/plugin-connect-common';
 import { repositoryScope } from './repository-scope.js';
@@ -165,7 +171,7 @@ export const readGitRemote: GitReader = async (remote, basic, snapshot, trunk) =
       }
       files.push({ path, sha: match[1]!, size });
       if (trunk) continue;
-      if (path !== 'Fasfile' && !/^fasrun\/specs\/(?:[\w.-]+\/)+spec\.md$/.test(path)) continue;
+      if (path !== 'Fasfile' && !currentSpecPath.test(path) && !changeFilePath.test(path)) continue;
       if (size > 1000000 || (total += size) > 9000000) throw new Error('Repository content too large');
       const content = await git(['cat-file', 'blob', match[1]!]);
       if (path === 'Fasfile') result.fasfile = content;
@@ -192,10 +198,14 @@ export const readGitRemote: GitReader = async (remote, basic, snapshot, trunk) =
   }
 };
 
+export function isArchiveBranch(branch: string) {
+  return branch.endsWith('-archive') || branch.startsWith('fasrun/archive-');
+}
 export const deliveryBranch = z
   .string()
-  .max(96)
-  .regex(/^fasrun\/WRK-\d+(?:-spec|-attempt-\d+|-t\d+|-archive)?$/);
+  .max(175)
+  .regex(/^fasrun\/(?:WRK-\d+(?:-spec|-attempt-\d+|-t\d+|-archive)?|archive-\w[\w.-]{0,159})$/)
+  .refine((v) => !v.includes('..') && !v.endsWith('.') && !v.endsWith('.lock'));
 export const bundleLimit = 8 * 1024 * 1024;
 function deliveryGit(cwd: string, local: boolean, token: string, stamp?: string) {
   return async function git(args: string[], network = false) {
@@ -312,7 +322,7 @@ export async function pushDelivery(
   try {
     await git(['init', '--bare', '--quiet', '--template=', '.']);
     await git(['check-ref-format', 'refs/heads/' + baseBranch]);
-    const archiveRef = headBranch.endsWith('-archive') ? 'refs/heads/' + headBranch : undefined;
+    const archiveRef = isArchiveBranch(headBranch) ? 'refs/heads/' + headBranch : undefined;
     const sym = await git(['ls-remote', '--symref', '--', remote, 'HEAD', ...(archiveRef ? [archiveRef] : [])], true);
     const oldArchive =
       archiveRef &&
@@ -335,7 +345,7 @@ export async function pushDelivery(
       true,
     );
     if (
-      (input.repairPrNumber || headBranch.endsWith('-archive')) &&
+      (input.repairPrNumber || isArchiveBranch(headBranch)) &&
       (await git(['rev-parse', 'FETCH_HEAD'])) !== baseCommitSha
     )
       throw Error('PR head changed');

@@ -23,7 +23,7 @@ function asStringRecord(value: unknown): Record<string, string> {
  */
 export async function runSpecArchive(input: {
   readonly orgId: string;
-  readonly workId: string;
+  readonly workId?: string;
   readonly repo?: string | undefined;
   readonly changeDir: string;
   readonly files: Readonly<Record<string, string>>;
@@ -72,7 +72,7 @@ export async function runSpecArchive(input: {
       { orgId: input.orgId, actorId: input.actorId, requestId: input.requestId },
       'spec.change_archived',
       {
-        workId: input.workId,
+        ...(input.workId ? { workId: input.workId } : { repo: input.repo }),
         changeDir: input.changeDir,
         sourcePrefix: result.sourcePrefix,
         archivePrefix: result.archivePrefix,

@@ -991,6 +991,24 @@ export function TenantPage(props: Props) {
           teamNames={new Map(data.teams.map((t) => [t.teamId, t.name]))}
           summaries={data.specs}
           source={specSource}
+          onExecuteTask={async (repo, teamId, specChangeDir, task) => {
+            const binding = data.repos.find((r) => r.repo === repo && r.teamId === teamId);
+            if (!binding) throw Error('请先确认仓库与团队绑定');
+            const { taskId, text } = task;
+            const { work } = await portalApi.create(
+              {
+                repo,
+                teamId,
+                projectId: binding.id,
+                specChangeDir,
+                targetTaskId: taskId,
+                title: (taskId + ' ' + text).trim().slice(0, 500),
+                goal: ('按主干规格 ' + specChangeDir + ' 执行 ' + taskId + ' ' + text).slice(0, 4000),
+              },
+              'spec-change.' + repo + '.' + specChangeDir + '.' + taskId,
+            );
+            openWork(work.id);
+          }}
           canCreateFixWork={data.permissions.has('work.create')}
         />
       ) : (

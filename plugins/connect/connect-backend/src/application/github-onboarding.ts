@@ -3,6 +3,7 @@ import { registrationOptions, registrationConfig, rotationSchema } from '@fasrun
 import { matchesIntegrationScope } from '@fasrun/plugin-connect-common';
 import { repositoryScope } from './repository-scope.js';
 import { snapshotTraces, testBlobs } from './snapshot-traces.js';
+import { changeDirectorySchema, changeFilePath, currentSpecPath } from '@fasrun/plugin-spec-common';
 import type { MainlineCheck, TestTraceEntry } from '@fasrun/plugin-spec-common';
 // The public contract cannot select a base URL, submit arbitrary config, or read decrypted secrets.
 import {
@@ -14,7 +15,7 @@ import {
   readGitRemote,
   type GitReader,
 } from './git-remote.js';
-import { sign } from 'node:crypto';
+import { createHash, sign } from 'node:crypto';
 import { ErrorCodes, FasrunError } from '@fasrun/contracts-core';
 import type { ConnectProviderAdapter } from '@fasrun/plugin-connect-node';
 import type { FastifyInstance } from 'fastify';
@@ -48,10 +49,7 @@ const registration = z
   .refine((d) =>
     d.token ? !d.privateKey && !d.appId && !d.installationId : !!(d.privateKey && d.appId && d.installationId),
   );
-const changeName = z
-  .string()
-  .max(160)
-  .regex(/^(?:SF-\d+-[A-Za-z0-9]+(?:[._-][A-Za-z0-9]+)*|WRK-\d+-spec)$/);
+const changeName = changeDirectorySchema;
 const command = z.discriminatedUnion('action', [
   z.object({
     action: z.literal('baseBundle'),
@@ -93,7 +91,10 @@ const command = z.discriminatedUnion('action', [
     repo: githubRepo,
     changeDir: changeName,
     date: z.string().date(),
-    workKey: z.string().regex(/^WRK-\d+$/),
+    workKey: z
+      .string()
+      .regex(/^WRK-\d+$/)
+      .optional(),
     baseBranch: z.string().min(1),
     baseCommitSha: z.string().regex(/^[0-9a-f]{40}$/),
   }),
@@ -478,6 +479,11 @@ export function registerGithubOnboarding(
         );
         if (op.action === 'snapshot') return { ...result.snapshot, repo };
         if (!result.delivery) invalid('归档提交生成失败');
+        const digest = createHash('sha256').update(op.changeDir).digest('hex');
+        const suffix =
+          op.changeDir.includes('..') || op.changeDir.endsWith('.') || op.changeDir.endsWith('.lock')
+            ? 'id-' + digest
+            : op.changeDir;
         const pr = await githubPr(
           api,
           token,
@@ -485,13 +491,13 @@ export function registerGithubOnboarding(
             action: 'publishPr',
             repo,
             id: op.id,
-            headBranch: 'fasrun/' + op.workKey + '-archive',
+            headBranch: op.workKey ? 'fasrun/' + op.workKey + '-archive' : 'fasrun/archive-' + suffix,
             baseBranch: branch,
             baseCommitSha: op.baseCommitSha,
             ...result.delivery,
             title: '归档规格 ' + op.changeDir,
-            body: '系统归档 ' + op.workKey + ' · ' + op.changeDir,
-            idempotencyKey: 'archive.' + op.workKey + '.' + op.baseCommitSha,
+            body: '系统归档 ' + (op.workKey ? op.workKey + ' · ' : '') + op.changeDir,
+            idempotencyKey: 'archive.' + (op.workKey ?? digest) + '.' + op.baseCommitSha,
           },
           branch,
           options.localPublishRepo,
@@ -563,12 +569,8 @@ export function registerGithubOnboarding(
         }
         const snapshot: GithubSnapshot = { repo, branch, sha, fasfile: '', specFiles: {} };
         let bytes = 0;
-        for (const file of tree.tree) {
-          if (
-            file.type !== 'blob' ||
-            (file.path !== 'Fasfile' && !/^fasrun\/specs\/(?:[\w.-]+\/)+spec\.md$/.test(file.path))
-          )
-            continue;
+        for (const file of blobs) {
+          if (file.path !== 'Fasfile' && !currentSpecPath.test(file.path) && !changeFilePath.test(file.path)) continue;
           if (file.size > 1000000 || !/^[a-f0-9]{40}$/i.test(file.sha)) invalid('文件无效');
           const blob = await api<{ content: string; encoding: string }>(base + '/git/blobs/' + file.sha, token);
           if (blob.encoding !== 'base64' || (bytes += blob.content.length) > 12000000) invalid('文件过大');

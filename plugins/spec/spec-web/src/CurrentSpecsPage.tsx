@@ -656,7 +656,7 @@ function SpecsContent({
     else setExpanded(false);
   }
   const driftDomains = new Set(pending.map((d) => d.capability));
-  const counts = [items.length, active.length, archived.length];
+  const counts = [items.length, active.length + (lifecycle?.repoChanges?.length ?? 0), archived.length];
   const addSpec = () => {
     setView(0);
     setEditor({});
@@ -784,7 +784,11 @@ function SpecsContent({
       <div role="tabpanel" id={tabs + 'panel'} aria-labelledby={tabs + view} className="spec-stack">
         {view !== 0 ? (
           view === 1 ? (
-            <Changes items={active} />
+            <Changes
+              items={active}
+              repoChanges={lifecycle?.repoChanges ?? []}
+              actions={canCreateFixWork ? actions : {}}
+            />
           ) : (
             <Archive
               repo={state.repo ?? requirements[0]?.repo ?? ''}

@@ -870,3 +870,68 @@ describe('多仓库现行规格', () => {
       30000,
     );
 });
+
+it.each([true, false])(
+  'shows mainline tasks and gates execution and archive on work.create (%s)',
+  async (canCreate) => {
+    const executeTask = vi.fn().mockResolvedValue(undefined);
+    const archiveChange = vi.fn().mockResolvedValue({
+      prNumber: 44,
+      prUrl: 'https://github.com/acme/demo/pull/44',
+      archivePath: 'fasrun/changes/archive/demo',
+      indexed: true,
+    });
+    const task = { taskId: 'T001', text: '核对清单', done: false };
+    const repoChanges = [false, true].map((done) => ({
+      changeDir: done ? 'ready' : 'pending',
+      title: done ? '已交付' : '待交付',
+      tasks: [{ ...task, done }],
+      doneCount: Number(done),
+      totalCount: 1,
+      readyToArchive: done,
+    }));
+    const state = {
+      orgId: 'org',
+      orgName: '组织',
+      repo: 'acme/demo',
+      requirements: [],
+      drifts: [],
+      lifecycle: { revision: 'a', reports: [], changes: [], repoChanges },
+    };
+    const { container, unmount } = renderElement(
+      <CurrentSpecsPage
+        state={state}
+        canCreateFixWork={canCreate}
+        actions={{ executeTask, archiveChange, createDriftFixWork: vi.fn() }}
+      />,
+    );
+    const button = (text: string) =>
+      [...container.querySelectorAll('button')].find((el) => el.textContent?.includes(text));
+    try {
+      act(() => button('进行中的变更')!.click());
+      expect(container.querySelectorAll('.repo-change')).toHaveLength(2);
+      expect(container.textContent).toContain('已完成 0 / 1 项');
+      expect(container.textContent).toContain('已完成 1 / 1 项');
+      expect(container.querySelectorAll('.repo-task input:checked')).toHaveLength(1);
+      expect(!!button('发起执行工作')).toBe(canCreate);
+      expect(!!button('一键发起归档 PR')).toBe(canCreate);
+      if (canCreate) {
+        await act(async () => {
+          button('发起执行工作')!.click();
+          await Promise.resolve();
+        });
+        expect(executeTask).toHaveBeenCalledWith('pending', task);
+        await act(async () => {
+          button('一键发起归档 PR')!.click();
+          await Promise.resolve();
+        });
+        expect(archiveChange).toHaveBeenCalledWith('ready');
+        expect(container.querySelector('.repo-change a')?.getAttribute('href')).toBe(
+          'https://github.com/acme/demo/pull/44',
+        );
+      }
+    } finally {
+      unmount();
+    }
+  },
+);

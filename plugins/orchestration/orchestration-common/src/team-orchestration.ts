@@ -279,8 +279,7 @@ export const ContinueTaskSchema = z
 export const CreateWorkbenchWorkInputSchema = z.object({
   specChangeDir: z
     .string()
-    .max(160)
-    .regex(/^(?:SF-\d+-[A-Za-z0-9]+(?:[._-][A-Za-z0-9]+)*|WRK-\d+-spec)$/)
+    .regex(/^(?!archive$)\w[\w.-]{0,159}$/)
     .optional(),
   targetTaskId: z
     .string()

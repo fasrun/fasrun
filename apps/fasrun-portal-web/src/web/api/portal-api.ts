@@ -483,6 +483,7 @@ interface BudgetUsage {
 }
 const specRoot = '/api/spec/v1/';
 export const specSource: CatalogSource = {
+  archiveChange: (repo, changeDir) => request(specRoot + 'changes/archive', undefined, { repo, changeDir }),
   submit: (input) => request(specRoot + 'changes', undefined, input),
   summary: (signal) => request(specRoot + 'repos/summary', signal),
   async load(repo, signal) {

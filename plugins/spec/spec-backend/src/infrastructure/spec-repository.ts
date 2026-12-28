@@ -1,3 +1,4 @@
+import { currentSpecPath } from '@fasrun/plugin-spec-common';
 // PostgreSQL repository for spec.spec_layer, spec.change_proposal, and spec.current_spec_index (SF-5 T014, D-14).
 import type { OrgScopedDatabaseService } from '@fasrun/backend-defaults';
 import { newId } from '@fasrun/contracts-core';
@@ -368,31 +369,33 @@ export async function syncCurrentSpecs(
 ) {
   const covered = traces && new Set(traces.filter((t) => t.passed).flatMap((t) => t.scenarioIds));
   const byCapability = new Map<string, ReturnType<typeof parseSpecFile>>();
-  const specs = Object.entries(files).map(([path, text]) => {
-    const capability = path.slice('fasrun/specs/'.length, -'/spec.md'.length);
-    const parsed = parseSpecFile(path, capability, text);
-    byCapability.set(parsed.capability, parsed);
-    const scenarios = parsed.requirements.flatMap((r) => r.scenarios);
-    return {
-      orgId,
-      repo,
-      capability: parsed.capability,
-      specPath: path,
-      specVersion: sha,
-      catalog: {
-        requirementCount: parsed.requirements.length,
-        scenarioCount: scenarios.length,
-        coveredScenarioCount: covered ? scenarios.filter((sc) => covered.has(sc.id)).length : null,
-        searchEntries: parsed.requirements.map((r) => ({
-          id: r.id,
-          title: r.title,
-          content: [r.body, ...r.scenarios.flatMap((sc) => [sc.id, sc.title, sc.body])].join('\n'),
-        })),
-      },
-      createdBy,
-      contentHash: createHash('sha256').update(text).digest('hex'),
-    };
-  });
+  const specs = Object.entries(files)
+    .filter(([path]) => currentSpecPath.test(path))
+    .map(([path, text]) => {
+      const capability = path.slice('fasrun/specs/'.length, -'/spec.md'.length);
+      const parsed = parseSpecFile(path, capability, text);
+      byCapability.set(parsed.capability, parsed);
+      const scenarios = parsed.requirements.flatMap((r) => r.scenarios);
+      return {
+        orgId,
+        repo,
+        capability: parsed.capability,
+        specPath: path,
+        specVersion: sha,
+        catalog: {
+          requirementCount: parsed.requirements.length,
+          scenarioCount: scenarios.length,
+          coveredScenarioCount: covered ? scenarios.filter((sc) => covered.has(sc.id)).length : null,
+          searchEntries: parsed.requirements.map((r) => ({
+            id: r.id,
+            title: r.title,
+            content: [r.body, ...r.scenarios.flatMap((sc) => [sc.id, sc.title, sc.body])].join('\n'),
+          })),
+        },
+        createdBy,
+        contentHash: createHash('sha256').update(text).digest('hex'),
+      };
+    });
   return database.withOrg(orgId, async (tx) => {
     const repository = createSpecRepository({ ...database, withOrg: (_, run) => run(tx) });
     for (const spec of specs) await repository.upsertCurrentSpecIndex(spec);

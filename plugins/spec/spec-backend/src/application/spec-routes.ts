@@ -2,6 +2,8 @@ import { registerLifecycle, type LifecyclePort } from './lifecycle.js';
 // Permission-annotated HTTP routes for B8 current-spec catalog and three-source drift detection (SF-8 T006, D-6, R-spec-009).
 import { ErrorCodes, FasrunError, newId } from '@fasrun/contracts-core';
 import {
+  changeDirectorySchema,
+  repoChanges,
   CreateDriftFixWorkInputSchema,
   CreateFixRequestSchema,
   ScanRepoRequestSchema,
@@ -36,6 +38,14 @@ export type ResolveRepoSpecSnapshotFn = (
 export interface RegisterSpecRoutesOptions {
   fixWorkKeys?: (orgId: string, ids: string[]) => Promise<Map<string, { workKey: string; teamId?: string | null }>>;
   readonly lifecycle?: LifecyclePort;
+  archiveChange?: (input: {
+    orgId: string;
+    actorId: string;
+    requestId: string;
+    repo: string;
+    teamId: string;
+    changeDir: string;
+  }) => Promise<{ archivePath: string; prNumber: number; prUrl: string; indexed: boolean }>;
   readonly teamScope?: (request: FastifyRequest) => string | null | undefined;
   readonly reader?: ReturnType<typeof createCatalogReader>;
   readonly resolveTeams?: (orgId: string, memberId: string, team?: string | null) => Promise<string[] | undefined>;
@@ -134,6 +144,44 @@ export function registerSpecRoutes(server: FastifyInstance, options: RegisterSpe
     );
   }
 
+  const archive = options.archiveChange;
+  if (archive)
+    server.post(
+      prefix + '/changes/archive',
+      {
+        config: {
+          fasrunAuth: {
+            permission: 'work.create',
+            risk: { readOnly: false, destructive: false, idempotent: false },
+            summary: 'Open an archive PR for a completed mainline change',
+          },
+        },
+      },
+      async (request, reply) => {
+        const principal = request.fasrunPrincipal;
+        if (!principal) return reply.status(401).send({ status: 401 });
+        try {
+          const { repo, changeDir } = z
+            .object({ repo: z.string().trim().min(1).max(200), changeDir: changeDirectorySchema })
+            .strict()
+            .parse(request.body);
+          const access = await scope(request);
+          const binding = await options.binding?.(access, repo);
+          if (!binding?.teamId) return missing(reply);
+          return await archive({
+            orgId: access.orgId,
+            teamId: binding.teamId,
+            actorId: principal.memberId ?? principal.principalId,
+            requestId: newId('req'),
+            repo,
+            changeDir,
+          });
+        } catch (error) {
+          return sendSpecError(reply, error);
+        }
+      },
+    );
+
   async function lookup(request: FastifyRequest, repo: string) {
     const access = await scope(request);
     const binding = await options.binding?.(access, repo);
@@ -159,6 +207,7 @@ export function registerSpecRoutes(server: FastifyInstance, options: RegisterSpe
       },
       teamId: binding?.teamId ?? null,
       revision: snapshot.revision ?? '',
+      repoChanges: repoChanges(snapshot.specFiles),
     };
   }
   if (options.lifecycle) registerLifecycle(server, prefix, options.lifecycle, lookup, sendSpecError);
@@ -182,13 +231,17 @@ export function registerSpecRoutes(server: FastifyInstance, options: RegisterSpe
         const current = await lookup(request, repo);
         if (!current) return missing(reply);
         const { catalog, teamId, revision } = current;
-        return reply
-          .status(200)
-          .send(
-            options.lifecycle && revision
-              ? { ...catalog, lifecycle: await options.lifecycle.read(principal.orgId, repo, teamId, revision) }
-              : catalog,
-          );
+        return reply.status(200).send(
+          options.lifecycle && revision
+            ? {
+                ...catalog,
+                lifecycle: {
+                  ...(await options.lifecycle.read(principal.orgId, repo, teamId, revision)),
+                  repoChanges: current.repoChanges,
+                },
+              }
+            : catalog,
+        );
       },
     );
 
