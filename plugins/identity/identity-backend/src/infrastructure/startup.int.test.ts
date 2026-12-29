@@ -85,7 +85,13 @@ it('TC-PRF-003 bootstraps once under fasrun_app RLS and never grants auditor to 
     const adminId = result.plan.accounts.find((a) => a.role === 'org_admin')!.memberId;
     expect((await directory.getMemberById(org, adminId))?.name).toEqual('陈月');
     expect(await directory.listExternalAccountLinksForMember(org, adminId)).toHaveLength(0);
-    const bound = { ...input, users: { org_admin: { subject: 'ou_test_admin' }, member: { subject: 'ou_member' } } };
+    const bound = {
+      ...input,
+      users: {
+        org_admin: { subject: 'ou_test_admin', name: '通讯录昵称' },
+        member: { subject: 'ou_member', name: '林舟' },
+      },
+    };
     await runStartupBootstrap(bound, { database, audit });
     expect((await directory.findExternalAccountLink(org, 'feishu', 'ou_member'))?.memberId).toBe(
       result.plan.accounts.find((a) => a.role === 'member')?.memberId,
@@ -98,7 +104,11 @@ it('TC-PRF-003 bootstraps once under fasrun_app RLS and never grants auditor to 
     ]) {
       await expect(runStartupBootstrap(conflict, { database, audit })).rejects.toThrow(/conflict/i);
     }
+    expect(
+      (await directory.getMemberById(org, result.plan.accounts.find((a) => a.role === 'member')!.memberId))?.name,
+    ).toBe('林舟');
     const first = await directory.findMemberBySubject(org, adminId);
+    expect(first?.name).toBe('陈月');
     expect((await directory.findExternalAccountLink(org, 'feishu', 'ou_test_admin'))?.memberId).toBe(adminId);
     expect(await directory.listMembers(org)).toHaveLength(4);
     expect((await runStartupBootstrap(bound, { database, audit })).changed).toBe(false);

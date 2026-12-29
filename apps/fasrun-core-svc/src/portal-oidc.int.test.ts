@@ -79,9 +79,30 @@ it('TC-PRF-003 accepts a portal login through the configured Core issuer without
         headers: { authorization: 'Bearer ' + token, 'x-fasrun-org-id': orgId, 'x-fasrun-team-id': teamId },
       });
     };
-    const scopes = await get('/scopes');
+    const roster = async () => {
+      const result = await get('/members');
+      expect(result.statusCode).toBe(200);
+      return result.json<{ items: { id: string; name: string }[] }>().items.find((m) => m.id === memberId);
+    };
+    expect(await roster()).toMatchObject({ name: '组织管理员' });
+    await get('/scopes', { name: '不应同步', aud: 'other' });
+    await get('/scopes', { name: 'team_lead' });
+    await get('/scopes', { name: '另一位用户', member_id: 'wrong' });
+    expect(await roster()).toMatchObject({ name: '组织管理员' });
+    const scopes = await get('/scopes', { name: '远洋' });
     expect(scopes.statusCode).toBe(200);
-    expect(scopes.json()).toMatchObject({ workbenchScopes: [{ memberId, orgId, teams: [{ teamId }] }] });
+    expect(scopes.json()).toMatchObject({
+      workbenchScopes: [{ memberId, memberName: '远洋', orgId, teams: [{ teamId }] }],
+      adminScopes: [{ memberId, memberName: '远洋' }],
+    });
+    expect(await roster()).toMatchObject({ name: '远洋' });
+    await get('/me/scopes', { name: '后续登录名' });
+    expect(await roster()).toMatchObject({ name: '远洋' });
+    expect(
+      (await createPostgresAuditService(pool).list!(orgId)).filter(
+        (e) => e.action === 'identity.member_name_synced_from_idp',
+      ),
+    ).toHaveLength(1);
     const access = await get('/me/permissions?teamId=' + teamId);
     expect(access.statusCode).toBe(200);
     expect(access.json()).toMatchObject({ orgId, memberId, effective: { roles: ['org_admin'] } });

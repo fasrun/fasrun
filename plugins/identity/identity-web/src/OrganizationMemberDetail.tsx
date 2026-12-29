@@ -1,6 +1,7 @@
 import { useState } from 'react';
-import { Button, ChevronRight, MemberSelect, UserAvatar, X } from '@fasrun/ui';
-import { roleLabelZh } from './role-labels.js';
+import { personName } from '@fasrun/plugin-identity-common';
+import { Input, Button, ChevronRight, MemberSelect, UserAvatar, X } from '@fasrun/ui';
+import { memberName, roleLabelZh } from './role-labels.js';
 import type { OrganizationMember } from './OrganizationMembers.js';
 
 export function OrganizationMemberDetail({
@@ -11,6 +12,7 @@ export function OrganizationMemberDetail({
   viewTeam,
   manage,
   canEdit,
+  rename,
   saveManager,
 }: {
   member: OrganizationMember;
@@ -20,8 +22,24 @@ export function OrganizationMemberDetail({
   viewTeam: (id: string) => void;
   manage: (() => void) | undefined;
   canEdit: boolean;
+  rename:
+    | ((
+        name: string,
+        title: string | null,
+        memberVersion: number,
+      ) => Promise<{ name: string; title: string | null; version: number } | undefined>)
+    | undefined;
   saveManager: (manager: string | null) => Promise<void>;
 }) {
+  const [profile, setProfile] = useState({
+    name: member.name,
+    title: member.title ?? '',
+    version: member.memberVersion,
+  });
+  const [name, setName] = useState(profile.name);
+  const [title, setTitle] = useState(profile.title);
+  const changed = name.trim() !== profile.name || title.trim() !== profile.title;
+  const invalid = changed && (!personName(name) || /\p{Cc}/u.test(name));
   const [saved, setSaved] = useState(member.managerMemberId ?? '');
   const [manager, choose] = useState(saved);
   const [busy, working] = useState(false);
@@ -36,13 +54,22 @@ export function OrganizationMemberDetail({
     notify('');
   }
   async function save() {
-    if (!editable || busy || manager === saved) return;
+    if (!editable || busy || invalid || (!changed && manager === saved)) return;
     working(true);
     fail('');
     try {
-      await saveManager(manager || null);
-      setSaved(manager);
-      notify('直属上级已更新');
+      if (changed && rename && profile.version) {
+        const result = await rename(name.trim(), title.trim() || null, profile.version);
+        if (!result) throw Error('成员已更新，请刷新查看最新资料');
+        setProfile({ ...result, title: result.title ?? '' });
+        setName(result.name);
+        setTitle(result.title ?? '');
+      }
+      if (manager !== saved) {
+        await saveManager(manager || null);
+        setSaved(manager);
+      }
+      notify(changed ? '成员信息已更新' : '直属上级已更新');
     } catch (e) {
       fail(e instanceof Error ? e.message : '更新失败，请检查成员状态和上下级关系。');
     } finally {
@@ -62,8 +89,8 @@ export function OrganizationMemberDetail({
         <h2>成员详情</h2>
       </nav>
       <section className="om-profile" aria-label="成员信息">
-        <UserAvatar size="detail" decorative name={member.name || member.email} memberId={member.id} />
-        <h3>{member.name || member.email}</h3>
+        <UserAvatar size="detail" decorative name={memberName(profile)} memberId={member.id} />
+        <h3>{memberName(profile)}</h3>
         <p>{member.email}</p>
         <h4>所属团队</h4>
         <div className="om-joined">
@@ -89,6 +116,38 @@ export function OrganizationMemberDetail({
           })}
         </div>
         <div className="om-attributes">
+          {editable && rename && (
+            <>
+              <label htmlFor="om-name">姓名</label>
+              <div>
+                <Input
+                  id="om-name"
+                  required
+                  maxLength={200}
+                  disabled={busy}
+                  value={name}
+                  onChange={(e) => {
+                    setName(e.target.value);
+                    fail('');
+                    notify('');
+                  }}
+                />
+                {invalid && <p role="alert">请输入成员姓名，不能使用角色名称</p>}
+              </div>
+              <label htmlFor="om-title">职位</label>
+              <Input
+                id="om-title"
+                maxLength={120}
+                disabled={busy}
+                value={title}
+                onChange={(e) => {
+                  setTitle(e.target.value);
+                  fail('');
+                  notify('');
+                }}
+              />
+            </>
+          )}
           <label htmlFor="om-manager">直属上级</label>
           {editable ? (
             <div className="om-manager">
@@ -126,7 +185,12 @@ export function OrganizationMemberDetail({
           </div>
           {editable && (
             <div className="om-update">
-              <Button variant="primary" size="sm" disabled={busy || saved === manager} onClick={() => void save()}>
+              <Button
+                variant="primary"
+                size="sm"
+                disabled={busy || invalid || (!changed && saved === manager)}
+                onClick={() => void save()}
+              >
                 更新信息
               </Button>
               {error && <p role="alert">{error}</p>}

@@ -24,7 +24,7 @@ import { CreateMemberInputSchema, personName, tenantGrant, type Member } from '@
 import { z } from 'zod';
 import { teamUserGroups } from '../infrastructure/team-user-groups.js';
 import { teamInfoFields, organizationInfoFields } from '../infrastructure/directory-repository.js';
-import { teamDepartments } from '../infrastructure/team-department-repository.js';
+import { renameOrganizationMember, teamDepartments } from '../infrastructure/team-department-repository.js';
 import { invitationStore, invitationTransaction } from '../infrastructure/invitation-repository.js';
 import { createInvitationService, denied, grant, type Manager, type MembershipOptions } from './invitation-service.js';
 import type { RegisterIdentityAdminRoutesOptions } from './identity-admin-routes.js';
@@ -714,9 +714,7 @@ export function membershipRoutes(
         const { lead, security, departmentCount, ...team } = info;
         return {
           ...team,
-          lead: lead
-            ? { ...lead, email: visibleMemberEmail(lead, m.actorId, !m.admin && !!security?.maskEmail) }
-            : null,
+          lead: lead ? { ...lead, email: visibleMemberEmail(lead, m.actorId, !!security?.maskEmail) } : null,
           memberCount: roster?.total ?? 0,
           departmentCount,
         };
@@ -737,7 +735,7 @@ export function membershipRoutes(
       m.orgId,
       members.map((p) => p.id),
     );
-    const mask = !m.admin && (await dir.getOrganization(m.orgId))?.memberSecurity?.maskEmail;
+    const mask = (await dir.getOrganization(m.orgId))?.memberSecurity?.maskEmail;
     const visible = assignments.filter(
       (r) =>
         (r.scopeType === 'team' && r.scopeRefId === id) ||
@@ -777,24 +775,45 @@ export function membershipRoutes(
         .map((v) => ({ ...v, teamIds: [id], canManage: v.canManage && v.teamIds.length === 1 })),
     };
   });
-  route('PATCH', '/teams/:id/members/:memberId/name', 'directory', async (ctx) => {
-    // Names belong to the organization member, even when edited from a team directory.
+  const profileInput = z
+    .object({
+      name: name.refine((value) => !!personName(value) && !/\p{Cc}/u.test(value), '请输入有效的成员姓名'),
+      title: z.string().trim().min(1).max(120).nullable().optional(),
+      memberVersion: z.number().int().positive(),
+    })
+    .strict();
+  async function rename(ctx: Ctx, team: boolean) {
     if (!ctx.m.admin) denied();
-    const repo = selectedTeam(ctx);
     const { memberId } = z.object({ memberId: z.string().min(1).max(64) }).parse(ctx.req.params);
-    const input = z
-      .object({
-        name: name.refine((value) => !!personName(value) && !/\p{Cc}/u.test(value), '请输入有效的成员姓名'),
-        title: z.string().trim().min(1).max(120).nullable().optional(),
-        membershipId: z.string().min(1).max(64),
-        memberVersion: z.number().int().positive(),
-      })
-      .strict()
-      .parse(ctx.body);
-    const updated = await repo.renameMember(memberId, input.membershipId, input.memberVersion, input.name, input.title);
-    await service.audit(ctx.m, 'member_renamed', { teamId: ctx.id, memberId });
-    return updated;
-  });
+    const { m } = ctx;
+    const input = team
+      ? profileInput.extend({ membershipId: z.string().min(1).max(64) }).parse(ctx.body)
+      : profileInput.parse(ctx.body);
+    const updated =
+      'membershipId' in input && typeof input.membershipId === 'string'
+        ? await selectedTeam(ctx).renameMember(
+            memberId,
+            input.membershipId,
+            input.memberVersion,
+            input.name,
+            input.title,
+          )
+        : await db.withOrg(m.orgId, (tx) =>
+            renameOrganizationMember(tx, m.orgId, memberId, input.memberVersion, input.name, input.title),
+          );
+    await service.audit(m, 'member_renamed', { ...(team ? { teamId: ctx.id } : {}), memberId });
+    const { externalSubject, email, ...member } = updated;
+    if (o.keycloak && externalSubject && z.string().uuid().safeParse(externalSubject).success) {
+      try {
+        await o.keycloak.syncProfile(externalSubject, m.orgId, email, updated.name);
+      } catch {
+        ctx.req.log.warn({ orgId: m.orgId, memberId }, 'Keycloak member profile sync failed after rename');
+      }
+    }
+    return { ...member, member };
+  }
+  route('PATCH', '/members/:memberId/name', 'admin', (ctx) => rename(ctx, false));
+  route('PATCH', '/teams/:id/members/:memberId/name', 'directory', (ctx) => rename(ctx, true));
   const deptId = z.string().min(1).max(64);
   const department = z
     .object({
@@ -902,7 +921,7 @@ export function membershipRoutes(
         .from(people)
         .where(eq(people.orgId, m.orgId)),
     );
-    const mask = !m.admin && (await dir.getOrganization(m.orgId))?.memberSecurity?.maskEmail;
+    const mask = (await dir.getOrganization(m.orgId))?.memberSecurity?.maskEmail;
     const items = all
       .map((v) => ({
         ...profiles.find((p) => p.id === v.id),
@@ -913,6 +932,7 @@ export function membershipRoutes(
           : {}),
         email: visibleMemberEmail(v, m.actorId, !!mask),
         name: v.name,
+        memberVersion: 'memberVersion' in v ? v.memberVersion : v.version,
         source: v.source,
         deactivatedAt: v.deactivatedAt,
         status: v.deactivatedAt ? 'deactivated' : 'active',

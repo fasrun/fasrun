@@ -72,18 +72,10 @@ describe('TC-UI-006: Admin Console M4 Governance & Connect Frontend (C1/C4/C6/C7
       expect(c4.container.querySelector('[data-testid="page-admin-members"]')).not.toBeNull();
       expect(c4.container.textContent).toContain('陈明远');
       expect(c4.container.querySelector('.om-body')).toBeTruthy();
-      act(() => c4.container.querySelector<HTMLButtonElement>('[data-testid=om-advanced]')!.click());
-      const team = c4.container.querySelector('.tm-main')!;
-      expect(team.textContent).toContain('周景行');
-      expect(team.textContent).toContain('顾星辰');
-      expect(c4.container.textContent).toContain('顾星辰');
-      act(() => {
-        (
-          c4.container.querySelector('[data-testid="c4-offboard-mbr_01J0XINGHE0000000000000004"]') as HTMLButtonElement
-        ).click();
-      });
-      expect(c4.container.querySelector('[data-testid="c4-offboarding-report"]')).not.toBeNull();
-      expect(c4.container.textContent).toContain('团队 API Key 与服务账号均不受影响');
+      expect(c4.container.querySelector('[aria-label="更多管理"],.tm-main')).toBeNull();
+      expect(c4.container.querySelector('.om-list')?.textContent).toContain('周景行');
+      act(() => c4.container.querySelector<HTMLButtonElement>('.om-member')!.click());
+      expect(c4.container.querySelector('.om-detail')).toBeTruthy();
     } finally {
       c4.unmount();
     }

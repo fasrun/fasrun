@@ -356,6 +356,8 @@ describe('Scope switcher, per-request withOrg isolation, and B20 About Fasrun (R
     });
     expect(discovered.adminScopes.map((s) => s.orgId)).toContain(auditorA.orgId);
     const scopes = scopesRes.json<AccessibleScopesResponse>();
+    expect(scopes.workbenchScopes.map((s) => s.memberName)).toEqual([aliceA.name, aliceB.name]);
+    expect(scopes.adminScopes[0]?.memberName).toBe(aliceB.name);
     expect(scopes.workbenchScopes.map((s) => s.orgId)).toEqual([orgA.id, orgB.id]);
     expect(scopes.adminScopes.map((s) => s.orgId)).toEqual([orgB.id]);
     expect(scopes.workbenchScopes.some((s) => s.orgId === orgC.id)).toBe(false);

@@ -94,6 +94,7 @@ export interface ScopeTeamEntry {
 }
 
 export interface ScopeOrganizationEntry {
+  readonly memberName: string;
   readonly timezone: string;
   readonly logoVersion?: number | null;
   readonly watermarkEnabled?: boolean;

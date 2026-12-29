@@ -13,6 +13,7 @@ import {
 } from '@fasrun/plugin-identity-common';
 import { AlertTriangle, Ban, Button, Card, CheckCircle2, KeyRound, Plus, ShieldCheck, TabularNumber } from '@fasrun/ui';
 import { InvitationRecords } from './InvitationRecords.js';
+import { TeamAccessDialog } from './TeamAccessDialog.js';
 import { MemberHeader, OrganizationMembers } from './OrganizationMembers.js';
 import { TeamPermissions } from './TeamPermissions.js';
 import { MemberDirectory, type DirectoryView } from './MemberDirectory.js';
@@ -343,7 +344,7 @@ function PreviewMembers({
   onRevokeServiceAccountToken,
 }: AdminMembersRolesPageProps) {
   const [initialNode, focusTeam] = useState('root');
-  const [advanced, setAdvanced] = useState(false);
+  const [locked, setLocked] = useState(false);
   const dedicated = initialView === 'teams' || initialView === 'sync';
   const [sampleTeams, updateTeams] =
     useState<{ leadMemberId?: string | undefined; id: string; name: string; memberCount: number }[]>();
@@ -1110,27 +1111,21 @@ function PreviewMembers({
             </Dialog>
           )}
         </>
-      ) : organizationDirectory || (previewTeamId && !dedicated) ? (
-        advanced || activeTab !== 'members' ? (
-          <div>
-            <Button
-              size="sm"
-              onClick={() => {
-                setAdvanced(false);
-                setActiveTab('members');
-              }}
-            >
-              {previewTeamId ? '返回团队成员' : '返回组织成员'}
-            </Button>
-          </div>
-        ) : null
+      ) : previewTeamId && !dedicated ? (
+        <div>
+          <Button size="sm" onClick={() => setActiveTab('members')}>
+            返回团队成员
+          </Button>
+        </div>
       ) : (
+        !organizationDirectory &&
         !dedicated && (
           <div className="mi-breadcrumb">
             {orgName} / {!previewTeamId ? '全部团队' : teamName}
           </div>
         )
       )}
+      {locked && <TeamAccessDialog close={() => setLocked(false)} />}
       {editing?.id && (
         <TeamEditDialog
           team={editing}
@@ -1183,13 +1178,12 @@ function PreviewMembers({
           </form>
         </Dialog>
       )}
-      {organizationDirectory && !advanced && activeTab === 'members' ? (
+      {organizationDirectory ? (
         <>
           <OrganizationMembers
             members={directoryMembers}
             teams={directoryTeams}
-            create={() => edit({ id: '', name: '' })}
-            more={() => setAdvanced(true)}
+            create={() => (canAdmin ? edit({ id: '', name: '' }) : setLocked(true))}
           />
         </>
       ) : (

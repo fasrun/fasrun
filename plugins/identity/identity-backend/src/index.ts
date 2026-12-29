@@ -128,6 +128,7 @@ export {
   type AuthorizationRepository,
 } from './infrastructure/authorization-repository.js';
 export {
+  backfillStartupMemberName,
   createIdentityDirectoryRepository,
   type IdentityDirectoryRepository,
   readOrganizationMail,

@@ -22,3 +22,8 @@ export function formatRoleListZh(roles: readonly BuiltInRoleCode[]): string {
   if (roles.length === 0) return '未分配角色';
   return roles.map(roleLabelZh).join(' · ');
 }
+
+export function memberName(person: { name: string }) {
+  const name = person.name.trim();
+  return !name || name === '未设置姓名' || name === '—' || /^\*+$/.test(name) ? '待完善姓名' : name;
+}

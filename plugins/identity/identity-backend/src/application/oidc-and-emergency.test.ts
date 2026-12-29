@@ -29,7 +29,11 @@ describe('Keycloak OIDC/JWT verifier (R-identity-001.S1)', () => {
       const activeMemberId = newId('mem');
       const deactivatedMemberId = newId('mem');
 
+      const names: string[] = [];
       const verifier = createOidcVerifier({
+        onVerifiedSubject: (_sub, _token, _feishu, profile) => {
+          if (profile) names.push(profile.name);
+        },
         issuer,
         audience: 'fasrun-api',
         mcpAudience: 'fasrun-mcp',
@@ -40,6 +44,7 @@ describe('Keycloak OIDC/JWT verifier (R-identity-001.S1)', () => {
           ),
         memberLookup: {
           findBySubject(_orgId, sub) {
+            if (sub === 'seed') return Promise.resolve({ id: 'seeded', name: '组织管理员', deactivatedAt: null });
             if (sub === 'kc-sub-active') {
               return Promise.resolve({ id: activeMemberId, name: 'Alice', deactivatedAt: null });
             }
@@ -65,6 +70,13 @@ describe('Keycloak OIDC/JWT verifier (R-identity-001.S1)', () => {
           .sign(privateKey);
       };
 
+      for (const [sub, name] of [
+        ['seed', ' 远洋 '],
+        ['seed', '普通成员'],
+        ['kc-sub-active', '旧名'],
+      ] as const)
+        await verifier.verifyToken(await sign({ sub, name, org_id: orgId, aud: 'fasrun-api' }));
+      expect(names).toEqual(['远洋']);
       // Valid general API token
       const recovered = await verifier.verifyToken(
         await sign({ sub: 'kc-sub-disabled', aud: 'fasrun-api', org_id: orgId, member_id: deactivatedMemberId }),

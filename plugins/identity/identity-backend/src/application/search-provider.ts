@@ -7,7 +7,7 @@ export function visibleMemberEmail(member: Pick<Member, 'id' | 'email'>, actor: 
   return mask && member.id !== actor ? member.email.replace(/^[^@]+/, '***') : member.email;
 }
 export function createIdentityMemberSearchProvider(deps: {
-  readonly maskEmails?: (orgId: string, actor: string) => Promise<boolean>;
+  readonly maskEmails?: (orgId: string) => Promise<boolean>;
   readonly listMembers: (orgId: string) => Promise<readonly Member[]> | readonly Member[];
 }): SearchProvider {
   return {
@@ -18,7 +18,7 @@ export function createIdentityMemberSearchProvider(deps: {
       if (!q) return [];
       const [members, mask] = await Promise.all([
         deps.listMembers(query.orgId),
-        deps.maskEmails?.(query.orgId, query.principalId) ?? false,
+        deps.maskEmails?.(query.orgId) ?? false,
       ]);
       const results: SearchResultItem[] = [];
       for (const member of members) {

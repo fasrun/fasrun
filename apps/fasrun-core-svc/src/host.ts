@@ -228,6 +228,7 @@ import {
   createIdentityAuthProvider,
   lockAccountSettings,
   readOrganizationMail,
+  backfillStartupMemberName,
   createIdentityDirectoryRepository,
   createIdentityMemberSearchProvider,
   createMemberOffboardingService,
@@ -597,7 +598,12 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
   const scopedPrincipalStore = new AsyncLocalStorage<{
     principal?: AuthenticatedPrincipal;
     sessionChecks: Map<string, Promise<boolean>>;
-    verified?: { sub: string; hash: string; feishu?: { openId?: string } };
+    verified?: {
+      sub: string;
+      hash: string;
+      feishu?: { openId?: string };
+      profile?: { orgId: string; memberId: string; previous: string; name: string };
+    };
   }>();
   const sessionHash = (credential: string) => createHash('sha256').update(credential).digest('hex');
   const mcpRequestMetaStore = new AsyncLocalStorage<{ readonly idempotencyKey?: string | undefined }>();
@@ -747,9 +753,15 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
             audience: oidcAudience ?? DEFAULT_OIDC_AUDIENCE,
             ...(jwksUri ? { jwksUri } : {}),
             audit,
-            onVerifiedSubject(sub, token, feishu) {
+            onVerifiedSubject(sub, token, feishu, profile) {
               const request = scopedPrincipalStore.getStore();
-              if (request) request.verified = { sub, hash: sessionHash(token), ...(feishu ? { feishu } : {}) };
+              if (request)
+                request.verified = {
+                  sub,
+                  hash: sessionHash(token),
+                  ...(feishu ? { feishu } : {}),
+                  ...(profile ? { profile } : {}),
+                };
             },
             async fallbackMembership(primary, sub) {
               const home = await identityDirectoryRepo.findMemberBySubject(primary, sub);
@@ -1291,6 +1303,24 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
         if (principal.kind === 'member') touchMember(principal.orgId, principal.memberId ?? principal.principalId);
         const box = scopedPrincipalStore.getStore();
         if (box) box.principal = principal;
+        const verified = box?.verified;
+        const profile = verified?.profile;
+        if (
+          profile &&
+          principal.credentialKind === 'oidc' &&
+          verified.hash === sessionHash(token) &&
+          profile.orgId === principal.orgId &&
+          profile.memberId === principal.memberId
+        ) {
+          const { orgId, memberId, previous, name } = profile;
+          if (await backfillStartupMemberName(identityDb, orgId, memberId, verified.sub, previous, name)) {
+            await audit.record(
+              { orgId, actorId: memberId, requestId: newId('evt') },
+              'identity.member_name_synced_from_idp',
+              { memberId },
+            );
+          }
+        }
       },
     });
   }
@@ -1812,12 +1842,7 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
     authzCheck: options.searchAuthzCheck ?? defaultSearchAuthzCheck,
     providers: [
       createIdentityMemberSearchProvider({
-        maskEmails: async (orgId, actor) => {
-          if (!(await identityDirectoryRepo.getOrganization(orgId))?.memberSecurity?.maskEmail) return false;
-          return !(await rbacRepo.listActiveRoleAssignments(orgId, actor)).some(
-            (a) => a.scopeType === 'organization' && a.scopeRefId === orgId && a.roleCode === 'org_admin',
-          );
-        },
+        maskEmails: async (orgId) => !!(await identityDirectoryRepo.getOrganization(orgId))?.memberSecurity?.maskEmail,
         listMembers: (orgId) => identityDirectoryRepo.listMembers(orgId),
       }),
       createConnectRepoSearchProvider({

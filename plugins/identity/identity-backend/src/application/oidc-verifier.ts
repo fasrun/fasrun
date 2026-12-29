@@ -1,4 +1,5 @@
 // Keycloak OIDC/JWT verifier using jose (SF-5 T003, D-2, R-identity-001.S1).
+import { personName } from '@fasrun/plugin-identity-common';
 import type { AuditService, AuthenticatedPrincipal } from '@fasrun/backend-plugin-api';
 import { ErrorCodes, FasrunError, PLATFORM_ORG_ID } from '@fasrun/contracts-core';
 import { createLocalJWKSet, createRemoteJWKSet, jwtVerify, type JSONWebKeySet, type JWTPayload } from 'jose';
@@ -22,7 +23,12 @@ export interface OidcVerifierOptions {
     sub: string,
   ) => Promise<{ orgId: string; memberId: string; name: string } | undefined>;
   readonly memberLookup?: MemberLookup;
-  readonly onVerifiedSubject?: (sub: string, token: string, feishu?: { openId?: string }) => void;
+  readonly onVerifiedSubject?: (
+    sub: string,
+    token: string,
+    feishu?: { openId?: string },
+    profile?: { orgId: string; memberId: string; previous: string; name: string },
+  ) => void;
 }
 
 export interface OidcVerifier {
@@ -123,11 +129,21 @@ export function createOidcVerifier(options: OidcVerifierOptions): OidcVerifier {
               .filter((scope) => scope && !(portalLogin && ['openid', 'profile', 'email'].includes(scope)))
           : undefined;
 
+      const loginName = payload.name;
+      const name = typeof loginName === 'string' ? personName(loginName) : undefined;
       const openId = payload['feishu_open_id'] ?? payload['open_id'];
       options.onVerifiedSubject?.(
         payload.sub,
         token,
         payload['identity_provider'] === 'feishu' ? { ...(typeof openId === 'string' ? { openId } : {}) } : undefined,
+        options.memberLookup &&
+          orgId === payload.org_id &&
+          memberId &&
+          memberName !== undefined &&
+          !personName(memberName) &&
+          name
+          ? { orgId, memberId, previous: memberName, name }
+          : undefined,
       );
       return {
         principalId: memberId ?? payload.sub,

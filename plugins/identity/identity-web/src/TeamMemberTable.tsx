@@ -12,7 +12,7 @@ import {
   PanelLeft,
 } from '@fasrun/ui';
 import { MemberDetails, RoleChecks, departmentPath } from './MemberGovernance.js';
-import { ROLE_LABELS_ZH, roleLabelZh } from './role-labels.js';
+import { memberName, roleLabelZh } from './role-labels.js';
 import { TeamMemberTree, systemNodes, inNode, teamRoster } from './TeamMemberTree.js';
 import type { DirectoryData, MemberApi, Person } from './MemberManagement.js';
 
@@ -35,18 +35,6 @@ type Panel =
   | { kind: 'assign'; people: Person[] }
   | { kind: 'manage'; personId: string }
   | { kind: 'rename'; personId: string };
-function memberName(person: Person) {
-  const account = person.email.split('@')[0] ?? '';
-  const name = personName(person.name);
-  if (name && name !== '未设置姓名' && name !== '—') return name;
-  const alias = personName(account);
-  if (alias) return alias;
-  // Bootstrap names can be role labels, including org roles hidden in a team directory.
-  // Never infer an administrative identity from an email prefix alone.
-  const role = person.roles.find((r) => r.roleCode === account.toLowerCase()) ?? person.roles[0];
-  const initial = Object.values(ROLE_LABELS_ZH).find((label) => label === person.name);
-  return initial ?? (role && roleLabelZh(role.roleCode)) ?? person.email;
-}
 function memberSummary(person: Person, label: string) {
   const roles = [...new Set(person.roles.map((r) => roleLabelZh(r.roleCode)))];
   return [...roles.filter((role) => role !== label), person.email].join(' · ');
@@ -135,6 +123,7 @@ function Editor({ panel, data, api, close, onManage }: Props & { panel: Panel; c
           },
           'PATCH',
         );
+        if (id === api.actorId) await api.refreshScopes?.();
       } else if (panel.kind === 'create') {
         const raw = form.get('name');
         const name = typeof raw === 'string' ? raw.trim() : '';

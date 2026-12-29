@@ -320,6 +320,8 @@ async function request<T>(
       throw new ScopeChanged(scopeChangedMessage);
     }
     if (response.status === 401 && !signal?.aborted) unauthorized();
+    if (url === '/api/identity/v1/teams' && body && (response.status === 402 || response.status === 403))
+      throw Object.assign(Error('当前账号未获创建团队授权'), { status: response.status });
     if (url.startsWith('/api/identity/v1/') && response.headers.get('content-type')?.includes('json')) {
       let problem: { detail?: string; message?: string; code?: string; memberId?: string } = {};
       try {

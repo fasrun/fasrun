@@ -373,6 +373,7 @@ it('requires the selected team and current manager rights for reading and moving
       createdBy: actorId,
     });
   const app = Fastify();
+  const syncProfile = vi.fn().mockRejectedValue(new Error('temporarily offline'));
   const revoked: string[] = [];
   let teamId: string | null = a.id;
   let credentialKind = 'oidc';
@@ -390,6 +391,7 @@ it('requires the selected team and current manager rights for reading and moving
     {
       database,
       audit,
+      keycloak: { syncProfile } as unknown as ReturnType<typeof createKeycloakAdminClient>,
       revokeGithub: (_, id) => {
         revoked.push(id);
         return Promise.resolve();
@@ -606,6 +608,28 @@ it('requires the selected team and current manager rights for reading and moving
     const updateOrg = (payload: object) => app.inject({ method: 'PATCH', url: '/identity/organization', payload });
     expect((await updateOrg({ name: '禁止' })).statusCode).toBe(403);
     await grant('org_admin', orgId);
+    const unassigned = await directory.createMember({
+      orgId,
+      actorId,
+      name: '未入队',
+      email: 'solo@test.example',
+      externalSubject: 'bb206a9d-9d20-410a-9b0f-1cee04ea7d1c',
+    });
+    const orgRename = (name: string) =>
+      app.inject({
+        method: 'PATCH',
+        url: '/identity/members/' + unassigned.id + '/name',
+        payload: { name, title: '工程师', memberVersion: unassigned.version },
+      });
+    expect((await orgRename('组织管理员')).statusCode).toBe(422);
+    const renamed = await orgRename('远洋');
+    expect(renamed.statusCode, renamed.body).toBe(200);
+    expect(renamed.json()).toMatchObject({
+      member: { name: '远洋', id: unassigned.id, title: '工程师', version: unassigned.version + 1 },
+    });
+    expect(syncProfile).toHaveBeenCalledWith(unassigned.externalSubject, orgId, unassigned.email, '远洋');
+    expect((await orgRename('过期')).statusCode).toBe(409);
+    expect(syncProfile).toHaveBeenCalledTimes(1);
     const leadGroup = (await call(b.id, 'user-groups', { name: '团队管理' })).json<{ id: string }>().id;
     const bindLead = (payload: object) =>
       app.inject({ method: 'PATCH', url: '/identity/teams/' + b.id + '/user-groups/' + leadGroup, payload });
@@ -624,6 +648,24 @@ it('requires the selected team and current manager rights for reading and moving
     });
     expect(await lead()).toBe(bob.id);
     expect((await call(b.id, 'info')).json()).toMatchObject({ lead: { id: bob.id, name: bob.name, email: bob.email } });
+    const setMask = (maskEmail: boolean) =>
+      updateOrg({ memberSecurity: { maskEmail, idleMinutes: null, durationHours: null, searchOnly: false } });
+    expect((await setMask(true)).statusCode).toBe(200);
+    const masked = (await app.inject({ method: 'GET', url: '/identity/members' })).json<{ items: unknown[] }>().items;
+    expect(masked).toContainEqual(expect.objectContaining({ id: alice.id, email: alice.email }));
+    expect(masked).toContainEqual(
+      expect.objectContaining({
+        id: unassigned.id,
+        name: '远洋',
+        memberVersion: unassigned.version + 1,
+        email: '***@test.example',
+      }),
+    );
+    expect((await call(b.id, 'info')).json<{ lead: { email: string } }>().lead.email).toBe('***@test.example');
+    expect((await call(b.id)).json<{ members: unknown[] }>().members).toContainEqual(
+      expect.objectContaining({ id: bob.id, email: '***@test.example' }),
+    );
+    expect((await setMask(false)).statusCode).toBe(200);
     await roles.revokeRoleAssignment(orgId, appointed.id);
     expect(await lead()).toBe(alice.id);
     await bindLead({ roles: [] });

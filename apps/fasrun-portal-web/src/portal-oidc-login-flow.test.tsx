@@ -16,6 +16,7 @@ const org = {
   name: '灵控智能',
   slug: 'lingkong-ai',
   timezone: 'Asia/Shanghai',
+  memberName: '陈月',
   orgRoles: [],
   allTeamsOption: false,
   teams: [{ teamId: 'team-a', name: '核心研发组', slug: 'core-engineering', roles: ['viewer'] }],
@@ -121,16 +122,7 @@ it('uses the preview member list for an OIDC session without Core', () => {
     expect(el.textContent).not.toContain('正在加载成员与团队');
     const directory = el.querySelector('[data-testid="page-admin-members"]')!;
     expect(directory.querySelector('.om-list')?.textContent).toContain('陈明远');
-    act(() => directory.querySelector<HTMLButtonElement>('[data-testid=om-advanced]')!.click());
-    expect(directory.querySelector('[role=tablist]')).toBeTruthy();
-    expect(Array.from(directory.querySelectorAll('[role=tab]'), (tab) => tab.firstChild?.textContent)).toEqual([
-      '成员与部门',
-      '团队管理',
-      '角色与权限',
-      '邀请与同步',
-    ]);
-    expect(directory.querySelector('.tm-root')?.textContent).toContain(org.name);
-    expect(directory.querySelector('[role=tabpanel]')?.textContent).toContain('陈明远');
+    expect(directory.querySelector('[aria-label="更多管理"],[role=tablist]')).toBeNull();
   } finally {
     act(() => root.unmount());
   }
@@ -144,6 +136,7 @@ it.each(['/admin/platform/settings', '/about', '/admin/platform/backups', '/admi
     const platform = {
       ...org,
       orgId: PLATFORM_ORG_ID,
+      memberName: '陈月',
       orgRoles: ['platform_admin'] as const,
       teams: [],
       allTeamsOption: true,
@@ -393,6 +386,7 @@ it('keeps organization lists and runtime independent of the workbench team and l
   const { orgId } = session;
   const managed = {
     ...org,
+    memberName: '陈月',
     orgRoles: ['org_admin'] as const,
     teams: [...org.teams, { ...org.teams[0], teamId: 'team-b', roles: ['team_lead'] as const }],
   };
@@ -857,7 +851,8 @@ it('checks idle sessions without interaction and refreshes workbench watermark o
   const { defaultMemberSecurity, defaultWatermark } = await import('@fasrun/plugin-identity-common');
   const entry = { ...org, memberSecurity: { ...defaultMemberSecurity, idleMinutes: 1, searchOnly: true } };
   const user = { ...session, apiBacked: true, scopes: { ...session.scopes, workbenchScopes: [entry] } };
-  const root = createRoot(document.createElement('div'));
+  const el = document.createElement('div');
+  const root = createRoot(el);
   const { XINGHE_ABOUT_DATA } = await import('@fasrun/plugin-entry-web');
   const timers = vi.spyOn(window, 'setTimeout');
   const requests: string[] = [];
@@ -871,7 +866,9 @@ it('checks idle sessions without interaction and refreshes workbench watermark o
               reload: false,
               scopes: {
                 ...user.scopes,
-                workbenchScopes: [{ ...entry, watermarkEnabled: true, watermark: defaultWatermark }],
+                workbenchScopes: [
+                  { ...entry, memberName: '远洋', watermarkEnabled: true, watermark: defaultWatermark },
+                ],
               },
             }
           : { items: [] },
@@ -895,6 +892,7 @@ it('checks idle sessions without interaction and refreshes workbench watermark o
       await Promise.resolve();
     });
     expect(requests.filter((u) => u === '/auth/scopes/refresh')).toHaveLength(1);
+    expect(el.querySelector('.sidebar-profile')?.textContent).toContain('远洋');
     expect(document.querySelector('.org-screen-watermark')).not.toBeNull();
   } finally {
     act(() => root.unmount());

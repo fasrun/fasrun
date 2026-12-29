@@ -381,6 +381,17 @@ describe('Identity Service Accounts, Directory Sync & Five-Step Offboarding (TC-
     const issued = issueTokRes.json<IssuedServiceAccountToken>();
     expect(issued.plaintextToken.startsWith(`fas_sat_${orgA.id}_`)).toBe(true);
 
+    for (const path of ['', '/' + serviceAccount.id + '/tokens']) {
+      const listed = await host.backend.server.inject({
+        method: 'GET',
+        url: '/api/identity/v1/service-accounts' + path,
+        headers: authHeaders('tok-admin-a'),
+      });
+      expect(listed.statusCode).toBe(200);
+      expect(listed.json<{ items: { creatorName: string }[] }>().items[0]?.creatorName).toBe(orgAdmin.name);
+      expect(listed.body).not.toContain(issued.plaintextToken);
+      expect(listed.body).not.toContain('tokenHash');
+    }
     const ownerPool = new pg.Pool({ connectionString: db.ownerUrl, max: 2 });
     pools.push(ownerPool);
     const rawTokenRows = await ownerPool.query<{ token_hash: string }>(

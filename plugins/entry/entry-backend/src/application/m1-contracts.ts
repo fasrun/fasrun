@@ -329,6 +329,7 @@ const ScopeOrganizationEntrySchema = z.object({
   name: z.string(),
   slug: z.string(),
   memberId: z.string(),
+  memberName: z.string(),
   orgRoles: z.array(z.string()),
   allTeamsOption: z.boolean(),
   teams: z.array(ScopeTeamEntrySchema),

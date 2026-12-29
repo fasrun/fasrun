@@ -25,7 +25,8 @@ it('TC-PRF-003 / TC-UI-011 authenticates a browser using PKCE, scopes the proxy 
   let logoutCalls = 0;
   let confirmLogout = true;
   let teamOnly = false;
-  let orgTitle = 'Home';
+  let orgTitle = 'Home',
+    memberName = '远洋';
   const leadTeams = ['team-a', 'team-c', 'team-d'].map((teamId) => ({
     teamId,
     name: teamId,
@@ -153,7 +154,7 @@ it('TC-PRF-003 / TC-UI-011 authenticates a browser using PKCE, scopes the proxy 
               currentOrgId: org ?? 'org-a',
               currentTeamId: team ?? null,
               adminScopes: [
-                { orgId: 'org-a', memberId: 'member-a', orgRoles: [], teams: leadTeams.slice(0, 2) },
+                { orgId: 'org-a', memberId: 'member-a', memberName, orgRoles: [], teams: leadTeams.slice(0, 2) },
                 {
                   orgId: 'org-managed',
                   memberSecurity: { idleMinutes: 1 },
@@ -169,6 +170,7 @@ it('TC-PRF-003 / TC-UI-011 authenticates a browser using PKCE, scopes the proxy 
                   orgId: 'org-b',
                   memberId: 'member-b',
                   name: 'Next',
+                  memberName: '目标姓名',
                   slug: 'next',
                   orgRoles: [],
                   allTeamsOption: false,
@@ -178,6 +180,7 @@ it('TC-PRF-003 / TC-UI-011 authenticates a browser using PKCE, scopes the proxy 
                   orgId: 'org-a',
                   memberId: 'member-a',
                   name: orgTitle,
+                  memberName,
                   slug: 'home',
                   orgRoles: [],
                   allTeamsOption: leadTeams.length > 1,
@@ -406,6 +409,21 @@ it('TC-PRF-003 / TC-UI-011 authenticates a browser using PKCE, scopes the proxy 
       return session.name + '=' + session.value;
     };
     const leadCookie = await loginTeamUser();
+    expect((await get('/auth/session', leadCookie)).json()).toMatchObject({ user: { name: '远洋' } });
+    const switched = await loginTeamUser();
+    expect(
+      (
+        await host.server.inject({
+          url: '/auth/scope',
+          method: 'POST',
+          headers: { cookie: switched },
+          payload: { orgId: 'org-b', teamId: 'team-b' },
+        })
+      ).statusCode,
+    ).toBe(204);
+    expect((await get('/auth/session', switched)).json()).toMatchObject({
+      user: { memberId: 'member-b', name: '目标姓名' },
+    });
     const probe = async (surface: string, orgId: string, team?: string) =>
       host.server.inject({
         method: 'GET',
@@ -451,6 +469,7 @@ it('TC-PRF-003 / TC-UI-011 authenticates a browser using PKCE, scopes the proxy 
     });
     expect(all.scopes.workbenchScopes.find((o) => o.orgId === 'org-a')?.orgRoles).toEqual([]);
     expect((await changeTeam('/auth/scope', 'team-a')).statusCode).toBe(204);
+    memberName = '团队改名';
     leadTeams[0]!.name = 'Team config rename';
     expect(
       (
@@ -467,12 +486,17 @@ it('TC-PRF-003 / TC-UI-011 authenticates a browser using PKCE, scopes the proxy 
         })
       ).statusCode,
     ).toBe(200);
-    expect((await get('/auth/session', leadCookie)).json()).toMatchObject({ teamName: 'Team config rename' });
+    expect((await get('/auth/session', leadCookie)).json()).toMatchObject({
+      teamName: 'Team config rename',
+      user: { name: '团队改名' },
+    });
+    memberName = '工作台新姓名';
     orgTitle = 'New Home';
     leadTeams[0]!.name = 'Renamed';
     expect((await changeTeam('/auth/scopes/refresh', 'team-a')).statusCode).toBe(200);
     expect((await get('/auth/session', leadCookie)).json()).toMatchObject({
       orgName: 'New Home',
+      user: { name: '工作台新姓名' },
       teamId: 'team-a',
       teamName: 'Renamed',
     });

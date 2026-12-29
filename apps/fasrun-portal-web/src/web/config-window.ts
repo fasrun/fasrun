@@ -1,3 +1,4 @@
+import { currentUserName } from './member-display.js';
 import { BUILT_IN_PERMISSION_MATRIX, type BuiltInRoleCode } from '@fasrun/plugin-identity-common';
 import { XINGHE_PORTAL_SCOPES } from '@fasrun/plugin-entry-web';
 import type { PortalAuthSession } from '../auth.js';
@@ -124,7 +125,7 @@ export function configWindow(
       ...session,
       orgId: selected.orgId,
       orgName: selected.name,
-      user: { ...session.user, memberId: selected.memberId },
+      user: { ...session.user, memberId: selected.memberId, name: currentUserName(session.user, selected.memberName) },
       teamId: team?.teamId ?? null,
       teamName: team?.name ?? null,
       roles,

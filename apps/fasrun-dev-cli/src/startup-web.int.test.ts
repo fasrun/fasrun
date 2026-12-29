@@ -276,6 +276,12 @@ it.each(['lark-no-key', 'slack-bot', 'slack-oauth'])(
       const org = replay.plan.organization.id;
       const store = createConnectStoreRepository(createDatabaseService(pool, 'connect'));
       const directory = createIdentityDirectoryRepository(createDatabaseService(pool, 'identity'));
+      const linked = replay.plan.accounts.find((a) => a.role === 'org_admin')!;
+      expect((await directory.getMemberById(org, linked.memberId))?.name).toBe('测试用户');
+      const generated = JSON.parse(await readFile(join(outputDir, 'realm-fasrun.json'), 'utf8')) as {
+        users: { username: string; firstName: string }[];
+      };
+      expect(generated.users).toContainEqual(expect.objectContaining({ username: 'org_admin', firstName: '测试用户' }));
       const items = await store.listIntegrations(org);
       if (slack) {
         expect(replay).toMatchObject({

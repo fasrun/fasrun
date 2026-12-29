@@ -1,4 +1,5 @@
 import { reconcileTeamLead } from './rbac-repository.js';
+import { personName } from '@fasrun/plugin-identity-common';
 import type { Watermark, MemberSecurity, AccountProviders } from '@fasrun/plugin-identity-common';
 // Infrastructure repository for identity directory and local admin tables (SF-5 T003, D-2, D-3).
 // Row types stay strictly inside infrastructure/; methods map to @fasrun/plugin-identity-common contracts.
@@ -25,6 +26,36 @@ import {
   teamDepartment,
   teamMember,
 } from './schema/index.js';
+
+// Only replace a bootstrap placeholder. A concurrent rename wins, even if it happened after OIDC verification.
+export async function backfillStartupMemberName(
+  database: OrgScopedDatabaseService,
+  orgId: string,
+  memberId: string,
+  subject: string,
+  previous: string,
+  candidate: string,
+) {
+  const name = personName(candidate);
+  if (orgId === PLATFORM_ORG_ID || personName(previous) || !name || name.length > 200 || /\p{Cc}/u.test(name))
+    return false;
+  return database.withOrg(orgId, async (tx) => {
+    const [changed] = await tx
+      .update(member)
+      .set({ name, updatedAt: new Date(), version: sql`${member.version} + 1` })
+      .where(
+        and(
+          eq(member.orgId, orgId),
+          eq(member.id, memberId),
+          eq(member.externalSubject, subject),
+          isNull(member.deactivatedAt),
+          eq(member.name, previous),
+        ),
+      )
+      .returning({ id: member.id });
+    return !!changed;
+  });
+}
 
 async function checkBinding(
   tx: DatabaseTransaction,

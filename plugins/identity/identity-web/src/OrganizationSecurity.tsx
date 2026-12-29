@@ -230,7 +230,7 @@ function SecurityTabs({
         <>
           <section>
             <h3>成员邮箱可见性</h3>
-            <p>设置团队成员目录中的邮箱显示方式。</p>
+            <p>开启脱敏后，组织和团队成员目录及搜索结果仅显示他人的邮箱域名，管理员同样适用。</p>
             <Choice
               title="成员邮箱可见性"
               value={!data.maskEmail}

@@ -42,6 +42,7 @@ export interface ServiceAccount {
   readonly createdAt: string;
   readonly updatedAt: string;
   readonly createdBy: string;
+  readonly creatorName?: string;
   readonly version: number;
 }
 
@@ -58,6 +59,7 @@ export interface ServiceAccountToken {
   readonly createdAt: string;
   readonly updatedAt: string;
   readonly createdBy: string;
+  readonly creatorName?: string;
   readonly version: number;
 }
 

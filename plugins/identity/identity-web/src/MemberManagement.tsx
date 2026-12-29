@@ -1,3 +1,4 @@
+import { TeamAccessDialog } from './TeamAccessDialog.js';
 import { TeamEditDialog } from './TeamEditDialog.js';
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { ServiceAccounts } from './ServiceAccounts.js';
@@ -112,6 +113,8 @@ export interface MemberApi {
     items?: { email?: string; code?: string; acceptUrl?: string; delivery?: string }[];
     acceptUrl?: string;
     offboarding?: MemberOffboardingResult;
+    member?: { name: string; title: string | null; version: number };
+    serviceAccount?: { id: string };
     plaintextToken?: string;
     verificationRequired?: boolean;
   }>;
@@ -182,7 +185,10 @@ function MemberWorkspace({
 }) {
   const params = new URLSearchParams(window.location.search);
   const [tab, setTab] = useState<DirectoryView>(
-    initialView ?? (params.get('tab') === 'teams' ? 'teams' : params.get('tab') === 'groups' ? 'groups' : 'members'),
+    organizationDirectory
+      ? 'members'
+      : (initialView ??
+          (params.get('tab') === 'teams' ? 'teams' : params.get('tab') === 'groups' ? 'groups' : 'members')),
   );
   const [initialNode, focusTeam] = useState('root');
   useEffect(() => {
@@ -212,7 +218,7 @@ function MemberWorkspace({
     [receipt, notice] = useState(''),
     [secrets, setSecrets] = useState<string[]>([]);
   const [reactivate, setReactivate] = useState('');
-  const [advanced, setAdvanced] = useState(false);
+  const [locked, setLocked] = useState(false);
   const dedicated = initialView === 'teams' || initialView === 'sync';
   function manageInvite(id: string, action: 'resend' | 'revoke') {
     if (action === 'resend') void send('invitations/' + encodeURIComponent(id) + '/resend');
@@ -221,7 +227,7 @@ function MemberWorkspace({
   useEffect(() => {
     if (!admin) return;
     const create = () => {
-      setTab('teams');
+      if (!organizationDirectory) setTab('teams');
       setTarget('');
       open('新建团队');
       setSecrets([]);
@@ -237,7 +243,7 @@ function MemberWorkspace({
     if (query.get('tab') === 'teams' && query.get('action') === 'create') create();
     window.addEventListener('fasrun:create-team', create);
     return () => window.removeEventListener('fasrun:create-team', create);
-  }, [admin]);
+  }, [admin, organizationDirectory]);
   const dialog = useRef<HTMLFormElement>(null);
   const preview = useMemberInfo<Preview>(api, panel === '5 步离职' ? 'members/' + target + '/offboarding-preview' : '');
   const joined = (t: Team) =>
@@ -352,7 +358,7 @@ function MemberWorkspace({
               : '已更新'),
       );
       if (!stay) open(null);
-      if (path === 'invitations' && !scoped && (!organizationDirectory || advanced)) setTab('invitations');
+      if (path === 'invitations' && !scoped && !organizationDirectory) setTab('invitations');
       if (stay && method !== 'DELETE') dialog.current?.reset();
       api.refresh();
       if (
@@ -362,6 +368,11 @@ function MemberWorkspace({
       )
         await api.refreshScopes?.();
     } catch (e) {
+      if (path === 'teams' && e instanceof Error && 'status' in e && (e.status === 403 || e.status === 402)) {
+        open(null);
+        setLocked(true);
+        return;
+      }
       if (admin && e instanceof Error && 'memberId' in e && typeof e.memberId === 'string') setReactivate(e.memberId);
       fail(e instanceof Error ? e.message : '操作未完成，请重试');
     } finally {
@@ -561,7 +572,7 @@ function MemberWorkspace({
       {tab === 'sync' && syncPanel}
     </>
   );
-  const showOrganizationMembers = organizationDirectory && !advanced && tab === 'members';
+  const showOrganizationMembers = organizationDirectory;
   return (
     <section
       className={showOrganizationMembers ? 'fr-list-page member-directory' : 'mi fr-list-page member-directory'}
@@ -597,23 +608,16 @@ function MemberWorkspace({
             />
           )}
         </>
-      ) : organizationDirectory || scoped ? (
-        advanced || tab !== 'members' ? (
-          <div>
-            <Button
-              size="sm"
-              onClick={() => {
-                setAdvanced(false);
-                setTab('members');
-              }}
-            >
-              {scoped ? '返回团队成员' : '返回组织成员'}
-            </Button>
-          </div>
-        ) : null
+      ) : scoped ? (
+        <div>
+          <Button size="sm" onClick={() => setTab('members')}>
+            返回团队成员
+          </Button>
+        </div>
       ) : (
-        !dedicated && <div className="mi-breadcrumb">{orgName} / 全部团队</div>
+        !organizationDirectory && !dedicated && <div className="mi-breadcrumb">{orgName} / 全部团队</div>
       )}
+      {locked && <TeamAccessDialog close={() => setLocked(false)} />}
       {showOrganizationMembers ? (
         <>
           {!panel && messages}
@@ -630,10 +634,9 @@ function MemberWorkspace({
             api={api}
             detail={(id) => show('成员详情', id)}
             invite={() => show('邀请成员')}
-            create={() => show('新建团队')}
+            create={() => (admin ? show('新建团队') : setLocked(true))}
             manageInvite={manageInvite}
             busyInviting={busy}
-            more={() => setAdvanced(true)}
           />
         </>
       ) : (

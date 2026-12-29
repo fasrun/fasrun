@@ -10,7 +10,7 @@ import type {
   ServiceAccountToken,
 } from '@fasrun/plugin-identity-common';
 import { and, desc, eq, isNull, sql } from 'drizzle-orm';
-import { directorySyncRun, serviceAccount, serviceAccountToken } from './schema/index.js';
+import { directorySyncRun, member, serviceAccount, serviceAccountToken } from './schema/index.js';
 
 function toServiceAccount(row: typeof serviceAccount.$inferSelect): ServiceAccount {
   return {
@@ -149,11 +149,15 @@ export function createServiceAccountRepository(database: OrgScopedDatabaseServic
         if (filter?.scopeRefId) conditions.push(eq(serviceAccount.scopeRefId, filter.scopeRefId));
         if (!filter?.includeDeactivated) conditions.push(isNull(serviceAccount.deactivatedAt));
         const rows = await tx
-          .select()
+          .select({ record: serviceAccount, creatorName: member.name })
           .from(serviceAccount)
+          .leftJoin(member, and(eq(member.orgId, serviceAccount.orgId), eq(member.id, serviceAccount.createdBy)))
           .where(and(...conditions))
           .orderBy(desc(serviceAccount.createdAt));
-        return rows.map(toServiceAccount);
+        return rows.map(({ record, creatorName }) => ({
+          ...toServiceAccount(record),
+          ...(creatorName ? { creatorName } : {}),
+        }));
       });
     },
 
@@ -214,11 +218,18 @@ export function createServiceAccountRepository(database: OrgScopedDatabaseServic
     async listServiceAccountTokens(orgId, serviceAccountId) {
       return database.withOrg(orgId, async (tx) => {
         const rows = await tx
-          .select()
+          .select({ record: serviceAccountToken, creatorName: member.name })
           .from(serviceAccountToken)
+          .leftJoin(
+            member,
+            and(eq(member.orgId, serviceAccountToken.orgId), eq(member.id, serviceAccountToken.createdBy)),
+          )
           .where(and(eq(serviceAccountToken.orgId, orgId), eq(serviceAccountToken.serviceAccountId, serviceAccountId)))
           .orderBy(desc(serviceAccountToken.createdAt));
-        return rows.map(toServiceAccountToken);
+        return rows.map(({ record, creatorName }) => ({
+          ...toServiceAccountToken(record),
+          ...(creatorName ? { creatorName } : {}),
+        }));
       });
     },
 

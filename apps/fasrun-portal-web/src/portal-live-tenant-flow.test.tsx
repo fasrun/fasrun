@@ -41,6 +41,7 @@ const org = {
   name: '灵控智能',
   slug: 'lingkong-ai',
   timezone: 'Asia/Shanghai',
+  memberName: '陈月',
   orgRoles: [],
   allTeamsOption: false,
   teams: [{ teamId: 'team-a', name: '核心研发组', slug: 'core-engineering', roles: ['viewer'] }],

@@ -4,6 +4,7 @@ import {
   BUILT_IN_PERMISSION_MATRIX,
   BUILT_IN_ROLE_CODES,
   isAdminConsoleRole,
+  personName,
   type AccessibleScopesResponse,
   type BuiltInRoleCode,
   type MemberPermissionsResponse,
@@ -83,6 +84,9 @@ class ScopeResponseError extends Error {
   }
 }
 const identity = '/api/identity/v1';
+function resolveSessionUserName(memberName: string | undefined, jwtName: string, fallback: string) {
+  return personName(memberName) ?? personName(jwtName) ?? (memberName || fallback);
+}
 async function snapshot(
   payload: JWTPayload,
   token: string,
@@ -196,6 +200,7 @@ async function snapshot(
     const org: ScopeOrganizationEntry = {
       orgId,
       memberId,
+      memberName: user.name,
       name: claim(payload.org_name ?? '灵控智能'),
       slug: typeof payload.org_slug === 'string' ? payload.org_slug : 'lingkong-ai',
       timezone: 'Asia/Shanghai',
@@ -233,7 +238,7 @@ async function snapshot(
         : payload.identity_provider === 'feishu'
           ? 'feishu'
           : 'local_admin',
-    user,
+    user: { ...user, name: resolveSessionUserName(org.memberName, user.name, user.name) },
     orgId,
     orgName: org.name,
     teamId,
@@ -297,6 +302,7 @@ interface Session {
   deadline: number;
   token: string;
   idToken: string;
+  jwtName: string;
   expires: number;
   view: PortalAuthSession;
 }
@@ -444,6 +450,8 @@ export function registerOidc(
         });
         if (payload.sub !== session.view.user.sub || (payload.azp && payload.azp !== clientId)) return false;
         session.idToken = id;
+        const name = payload.name ?? payload.preferred_username;
+        if (typeof name === 'string') session.jwtName = name;
       }
       if (typeof tokens.refresh_token === 'string' && tokens.refresh_token) {
         session.refreshToken = tokens.refresh_token;
@@ -633,6 +641,7 @@ export function registerOidc(
         lastActivity: Date.now(),
         token,
         idToken,
+        jwtName: claim(payload.name ?? payload.preferred_username),
         view,
         ...(refreshToken ? { refreshToken } : {}),
         deadline,
@@ -691,13 +700,19 @@ export function registerOidc(
       });
       if (!result.ok) return reply.code(502).send();
       const scopes = (await result.json()) as AccessibleScopesResponse;
-      const orgName =
-        [...scopes.workbenchScopes, ...scopes.adminScopes].find((o) => o.orgId === previous.orgId)?.name ??
-        previous.orgName;
+      const currentOrg = [...scopes.workbenchScopes, ...scopes.adminScopes].find(
+        (o) => o.orgId === previous.orgId && o.memberId === previous.user.memberId,
+      );
+      const orgName = currentOrg?.name ?? previous.orgName;
+      const user = {
+        ...previous.user,
+        name: resolveSessionUserName(currentOrg?.memberName, session.jwtName, previous.user.name),
+      };
       if (req.headers['x-fasrun-surface'] && req.headers['x-fasrun-surface'] !== 'workbench') {
         if (session.view !== previous) return reply.code(409).send();
         session.view = {
           ...previous,
+          user,
           orgName,
           teamName: previous.teamId
             ? ([...scopes.workbenchScopes, ...scopes.adminScopes]
@@ -719,7 +734,7 @@ export function registerOidc(
         ? await snapshot(
             {
               sub: previous.user.sub,
-              name: previous.user.name,
+              name: session.jwtName,
               email: previous.user.email,
               member_id: org.memberId,
               org_id: org.orgId,
@@ -729,7 +744,13 @@ export function registerOidc(
             session.token,
             core,
           )
-        : { ...previous, orgName, teamName: team?.name ?? null, scopes: { ...scopes, currentTeamId: previous.teamId } };
+        : {
+            ...previous,
+            user,
+            orgName,
+            teamName: team?.name ?? null,
+            scopes: { ...scopes, currentTeamId: previous.teamId },
+          };
       if (session.view !== previous) return reply.code(409).send();
       session.view = next;
       return reply.send({ scopes: next.scopes, reload: removed });
@@ -755,7 +776,7 @@ export function registerOidc(
             hasAdminAccess: view.roles.some(isAdminConsoleRole),
           })
         : reply.code(204).send();
-    if (org.orgId === session.view.orgId && teamId === session.view.teamId) return respond(session.view);
+    if (!core && org.orgId === session.view.orgId && teamId === session.view.teamId) return respond(session.view);
     if (!core) return reply.code(403).send();
     const previous = session.view;
     const { user, provider } = previous;
@@ -763,7 +784,7 @@ export function registerOidc(
       const next = await snapshot(
         {
           sub: user.sub,
-          name: user.name,
+          name: session.jwtName,
           email: user.email,
           org_id: org.orgId,
           member_id: org.memberId,

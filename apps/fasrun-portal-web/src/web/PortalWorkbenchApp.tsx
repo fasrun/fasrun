@@ -545,10 +545,20 @@ function Workspace({
     guide.dismiss();
     helpButton.current?.focus({ preventScroll: true });
   };
+  const activeOrgScope = useMemo(
+    () =>
+      portalScopes.workbenchScopes.find((o) => o.orgId === orgId) ??
+      portalScopes.adminScopes.find((o) => o.orgId === orgId),
+    [orgId, portalScopes],
+  );
+  const displayScope = admin
+    ? (portalScopes.adminScopes.find((o) => o.orgId === center.orgId) ??
+      portalScopes.workbenchScopes.find((o) => o.orgId === center.orgId))
+    : activeOrgScope;
   const persona = authSession
     ? {
         memberId: authSession.user.memberId,
-        displayName: currentUserName(authSession.user),
+        displayName: currentUserName(authSession.user, displayScope?.memberName),
         email: authSession.user.email,
         roleSummary: formatRoleListZh(authSession.roles),
         permissions: new Set(authSession.permissions),
@@ -785,12 +795,6 @@ function Workspace({
     setCollapsed,
   ]);
 
-  const activeOrgScope = useMemo(
-    () =>
-      portalScopes.workbenchScopes.find((o) => o.orgId === orgId) ??
-      portalScopes.adminScopes.find((o) => o.orgId === orgId),
-    [orgId, portalScopes],
-  );
   const activeTeamScope = useMemo(
     () => activeOrgScope?.teams.find((t) => t.teamId === teamId) ?? null,
     [activeOrgScope, teamId],

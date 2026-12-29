@@ -72,7 +72,14 @@ export function startupConflict(saved: StartupOptions | undefined, next: Startup
     return '已有组织使用其他标识，请沿用原标识。新组织请在配置中心创建。';
   if (prior.organization.name !== current.organization.name)
     return '该标识已关联其他组织名称。请沿用原名称，或在配置中心修改。';
-  if (prior.accounts.some((a, index) => a.name !== current.accounts[index]?.name))
+  if (
+    prior.accounts.some(
+      (a, index) =>
+        a.role !== 'platform_admin' &&
+        a.name !== current.accounts[index]?.name &&
+        (saved.accountNames?.[a.role]?.trim() || next.accountNames?.[a.role]?.trim()),
+    )
+  )
     return '已有系统账号的显示名称不能在初始化时改写，请在配置中心修改。';
   if (
     prior.identityProvider.issuer !== current.identityProvider.issuer ||

@@ -3,10 +3,13 @@ import { isDeepStrictEqual } from 'node:util';
 import { withOrg, type OrgScopedDatabaseService } from '@fasrun/backend-defaults';
 import type { AuditService } from '@fasrun/backend-plugin-api';
 import { PLATFORM_ORG_ID } from '@fasrun/contracts-core';
-import { ROLE_LABELS_ZH } from '@fasrun/plugin-identity-common';
+import { personName, ROLE_LABELS_ZH } from '@fasrun/plugin-identity-common';
 import { sql } from 'drizzle-orm';
 import { IDENTITY_PERMISSION_MATRIX_BASE_DATA, ensurePermissionMatrix } from '../infrastructure/base-data.js';
-import { createIdentityDirectoryRepository } from '../infrastructure/directory-repository.js';
+import {
+  backfillStartupMemberName,
+  createIdentityDirectoryRepository,
+} from '../infrastructure/directory-repository.js';
 import { createPlatformAdminRepository } from '../infrastructure/personal-and-platform-repository.js';
 import { createRbacRepository } from '../infrastructure/rbac-repository.js';
 import { encryptTotpSecret, hashLocalPassword } from './local-admin.js';
@@ -86,7 +89,10 @@ export function startupPlan(input: StartupInput = {}) {
         !/^T[A-Z0-9]+\.[UW][A-Z0-9]+$/.test(user.subject))
     )
       throw new Error('Slack user outside workspace');
-    const accountName = role === 'platform_admin' ? names[role] : input.accountNames?.[role]?.trim() || names[role];
+    const accountName =
+      role === 'platform_admin'
+        ? names[role]
+        : input.accountNames?.[role]?.trim() || personName(user?.name) || names[role];
     if (accountName.includes('${') || accountName.length > 64) throw new Error('Invalid account name');
     const memberId = id('mem', role === 'platform_admin' ? 'platform:emergency' : slugKey + ':' + role);
     if (
@@ -216,11 +222,13 @@ export async function runStartupBootstrap(
       const { memberId, role, subject } = account;
       const accountOrg = role === 'platform_admin' ? PLATFORM_ORG_ID : orgId;
       const current = await directory.getMemberById(accountOrg, memberId);
+      const inferredName =
+        role !== 'platform_admin' && !input.accountNames?.[role]?.trim() && personName(input.users?.[role]?.name);
       // A default role label is only a seed. Keep a subsequently edited local name on reinstall.
       const editedDefault =
         current &&
         role !== 'platform_admin' &&
-        account.name === names[role] &&
+        (account.name === names[role] || inferredName) &&
         current.source === 'local' &&
         current.version > 1 &&
         current.email === account.email;
@@ -229,6 +237,12 @@ export async function runStartupBootstrap(
         (current.deactivatedAt ||
           (current.name !== account.name &&
             !editedDefault &&
+            !(
+              inferredName &&
+              !personName(current.name) &&
+              current.source === 'local' &&
+              current.createdBy === actorId
+            ) &&
             !(account.name === names[role] && current.name === legacyNames[role])) ||
           (current.externalSubject !== memberId && current.externalSubject !== subject))
       )
@@ -293,6 +307,20 @@ export async function runStartupBootstrap(
           });
           changed = true;
         }
+        const linkedName = inferredName;
+        if (
+          current &&
+          linkedName &&
+          (await backfillStartupMemberName(
+            database,
+            orgId,
+            memberId,
+            current.externalSubject ?? memberId,
+            current.name,
+            linkedName,
+          ))
+        )
+          changed = true;
       }
       if (!(await directory.listTeamsForMember(orgId, memberId)).some((t) => t.id === team.id)) {
         if (local) throw new Error('Startup team membership conflict: ' + role);

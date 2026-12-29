@@ -1,31 +1,33 @@
 import { useEffect, useState } from 'react';
-import { Input, Button, ConfirmDialog, Dialog, Info, Select } from '@fasrun/ui';
-import {
-  APPROVAL_PERMISSIONS,
-  PLATFORM_ONLY_PERMISSIONS,
-  PERMISSION_POINTS,
-  type ServiceAccount,
-  type ServiceAccountToken,
-} from '@fasrun/plugin-identity-common';
-import { permissionNames } from './MemberGovernance.js';
+import { Input, Button, ConfirmDialog, Dialog, Info, Select, ChevronRight, UserAvatar } from '@fasrun/ui';
+import type { ServiceAccount, ServiceAccountToken } from '@fasrun/plugin-identity-common';
+import { CredentialScopes } from './CredentialScopes.js';
 import { SecretCopy } from './SecretCopy.js';
 import type { OrganizationInfoProps } from './ScopeInfoPage.js';
 
-const names: Readonly<Record<string, string>> = { ...permissionNames, 'directory.sync': '同步目录' };
-const allowed = [
-  ...PERMISSION_POINTS.filter((p) => !APPROVAL_PERMISSIONS.has(p) && !PLATFORM_ONLY_PERMISSIONS.has(p)),
-  'directory.sync',
-];
-const groups = [
-  ['工作与研发', /^(work|knowledge|repo|merge)\./],
-  ['自动化与运行', /^(automation|schedule|observe|machine|env_template)\./],
-  ['组织与接入', /^(member|directory|service_account|integration|plugin)\./],
-  ['治理与安全', /^(insight|policy|audit|cost|budget)\./],
-] as const;
 const root = (id: string) => 'service-accounts/' + encodeURIComponent(id);
-const date = (value: string | null) => (value ? new Date(value).toLocaleString('zh-CN', { hour12: false }) : '—');
+const date = (value: string | null) => (value ? new Date(value).toLocaleString('sv-SE', { hourCycle: 'h23' }) : '—');
+function tokenStatus(token: ServiceAccountToken) {
+  return token.revokedAt ? '已吊销' : Date.parse(token.expiresAt) <= Date.now() ? '已过期' : '有效';
+}
+function Creator({ record }: { record: Pick<ServiceAccount, 'createdBy' | 'creatorName'> }) {
+  const name = record.createdBy === 'system:scim' ? 'SCIM 2.0' : record.creatorName?.trim();
+  if (!name) return <>—</>;
+  return (
+    <span className="api-creator">
+      <UserAvatar name={name} memberId={record.createdBy} size="option" decorative />
+      <span>{name}</span>
+    </span>
+  );
+}
+
 type Account = ServiceAccount & { tokens: ServiceAccountToken[] };
-type Action = { title: string; path: string; description: string; issue?: boolean };
+type TokenAction = '轮换' | '吊销';
+type Panel =
+  | { kind: 'issue'; account?: Account }
+  | { kind: 'secret'; token: string }
+  | { kind: '停用'; account: Account }
+  | { kind: TokenAction; account: Account; tokens: ServiceAccountToken[] };
 const managed = (a: ServiceAccount) => a.createdBy === 'system:scim';
 const message = (e: unknown) => (e instanceof Error ? e.message : '无法完成请求，请重试');
 
@@ -34,9 +36,12 @@ export function OrganizationCredentials({ api, orgId }: OrganizationInfoProps) {
   const [revision, reload] = useState(0);
   const [error, fail] = useState('');
   const [busy, setBusy] = useState(false);
-  const [panel, show] = useState<'new' | 'issue' | 'secret' | Action>();
-  const [secret, setSecret] = useState('');
-  const [account, choose] = useState('');
+  const [panel, show] = useState<Panel>();
+  const [detailId, view] = useState('');
+  const [selectedToken, selectToken] = useState('');
+  const [targetId, target] = useState('');
+  const [name, rename] = useState('');
+  const [createdId, remember] = useState('');
   const [scopes, pick] = useState<string[]>([]);
   const read = api?.read;
   useEffect(() => {
@@ -66,295 +71,361 @@ export function OrganizationCredentials({ api, orgId }: OrganizationInfoProps) {
     });
     return () => controller.abort();
   }, [read, orgId, revision]);
-  const active = accounts?.filter((a) => !managed(a) && !a.deactivatedAt) ?? [];
+  const detail = accounts?.find((a) => a.id === detailId);
+  const token =
+    detail?.tokens.find((t) => t.id === selectedToken) ??
+    detail?.tokens.find((t) => tokenStatus(t) === '有效') ??
+    detail?.tokens[0];
+  const actionToken = panel && 'tokens' in panel ? panel.tokens.find((t) => t.id === targetId) : undefined;
+  function refresh() {
+    setAccounts(undefined);
+    reload((n) => n + 1);
+  }
   function close() {
     show(undefined);
-    setSecret('');
-    fail('');
-    choose('');
+    if (panel?.kind !== 'secret') fail('');
+    rename('');
     pick([]);
+    target('');
+    if (createdId) refresh();
+    remember('');
   }
   async function submit(form?: FormData) {
-    if (!api || busy) return;
+    if (!api || !panel || busy || panel.kind === 'secret') return;
     setBusy(true);
     fail('');
+    let newId = createdId;
     try {
-      let token: string | undefined;
-      if (panel === 'new' && form) {
-        await api.write('service-accounts', {
-          name: (form.get('name') as string).trim(),
-          scopeType: 'organization',
-          scopeRefId: orgId,
-        });
-      } else if (panel === 'issue' && form && active.some((a) => a.id === account) && scopes.length) {
+      let plaintext: string | undefined;
+      if (panel.kind === 'issue') {
+        if (!form || !scopes.length) return;
         const expiresInDays = Number(form.get('days'));
         if (!Number.isInteger(expiresInDays) || expiresInDays < 1 || expiresInDays > 365)
           throw Error('有效期应为 1 至 365 天');
-        token = (await api.write(root(account) + '/tokens', { scopes, expiresInDays })).plaintextToken;
-      } else if (typeof panel === 'object') {
-        const result = await api.write(panel.path, {});
-        if (panel.issue) token = result.plaintextToken;
-      } else return;
+        if (!panel.account && !newId) {
+          if (!name.trim()) throw Error('请输入服务账号名称');
+          const result = await api.write('service-accounts', {
+            name: name.trim(),
+            scopeType: 'organization',
+            scopeRefId: orgId,
+          });
+          if (!result.serviceAccount?.id) throw Error('未收到服务账号 ID，请刷新列表确认创建结果');
+          newId = result.serviceAccount.id;
+          remember(newId);
+        }
+        plaintext = (await api.write(root(panel.account?.id ?? newId) + '/tokens', { scopes, expiresInDays }))
+          .plaintextToken;
+      } else if (panel.kind === '停用') {
+        await api.write(root(panel.account.id) + '/deactivate', {});
+      } else {
+        if (!actionToken || tokenStatus(actionToken) !== '有效') throw Error('请选择有效的访问令牌');
+        const path = root(panel.account.id) + '/tokens/' + encodeURIComponent(actionToken.id);
+        const result = await api.write(path + (panel.kind === '轮换' ? '/rotate' : '/revoke'), {});
+        if (panel.kind === '轮换') plaintext = result.plaintextToken;
+      }
+      if ((panel.kind === '轮换' || panel.kind === 'issue') && !plaintext)
+        throw Error('未收到新令牌，请关闭弹窗并检查签发结果');
       close();
-      setAccounts(undefined);
-      reload((n) => n + 1);
-      if (token) {
-        setSecret(token);
-        show('secret');
-      } else if (panel === 'issue' || (typeof panel === 'object' && panel.issue)) fail('未收到新令牌，请检查签发结果');
+      if (!createdId) refresh();
+      selectToken('');
+      if (plaintext) show({ kind: 'secret', token: plaintext });
     } catch (e) {
-      fail(message(e));
+      fail((newId ? '账号已创建，签发未确认。' : '') + message(e));
     } finally {
       setBusy(false);
     }
   }
+  function actions(a: Account, tokens: ServiceAccountToken[]) {
+    if (managed(a)) return <a href="/admin/members?sync=scim">管理 SCIM 令牌</a>;
+    if (a.deactivatedAt) return '已停用';
+    const valid = tokens.filter((t) => tokenStatus(t) === '有效');
+    return (
+      <div className="api-actions">
+        {!valid.length ? (
+          <button type="button" onClick={() => show({ kind: 'issue', account: a })}>
+            签发
+          </button>
+        ) : (
+          (['轮换', '吊销'] as const).map((kind) => (
+            <button
+              type="button"
+              key={kind}
+              onClick={() => {
+                target(valid.length === 1 ? valid[0]!.id : '');
+                show({ kind, account: a, tokens: valid });
+              }}
+            >
+              {kind}
+            </button>
+          ))
+        )}
+        {!detail && (
+          <button type="button" onClick={() => show({ kind: '停用', account: a })}>
+            停用
+          </button>
+        )}
+      </div>
+    );
+  }
   const alert = error && <p role="alert">{error}</p>;
   return (
     <div className="org-settings org-credentials">
-      <header>
-        <h2>API 凭据</h2>
-        <div className="api-actions">
-          <Button
-            size="sm"
-            disabled={!active.length}
-            onClick={() => {
-              choose(active[0]!.id);
-              show('issue');
-            }}
-          >
-            签发访问令牌
-          </Button>
-          <Button size="sm" variant="primary" disabled={!api || !accounts} onClick={() => show('new')}>
-            新建服务账号
-          </Button>
-        </div>
-      </header>
-      <div className="org-hint">
-        <Info size={17} />
-        <div>
-          管理外部系统或 CI/CD 调用 Fasrun Open API 的组织服务账号与访问令牌。第三方连接器密钥请在
-          <a href="/admin/integrations">「连接器」</a>管理。个人访问令牌（PAT）请在「个人设置 → API 密钥 /
-          PAT」自助管理，有效期上限在<a href="/admin/member-security?tab=info">「成员安全设置」</a>配置。
-        </div>
-      </div>
-      {!panel && error && (
-        <div>
-          {alert}
-          <Button
-            onClick={() => {
-              fail('');
-              reload((n) => n + 1);
-            }}
-          >
-            重试
-          </Button>
-        </div>
-      )}
-      {!accounts?.length && !error && (
-        <p>{!api ? '预览模式不读取或签发真实凭据' : accounts ? '暂无组织服务账号，请先新建服务账号。' : '正在加载…'}</p>
-      )}
-      {accounts?.map((a) => (
-        <section className="api-account" key={a.id}>
-          <div className="api-actions">
-            <strong>{a.name}</strong>
-            <code>{a.id}</code>
-            {managed(a) ? (
-              <span>SCIM 2.0 托管 · 只读</span>
-            ) : a.deactivatedAt ? (
-              <span>已停用</span>
-            ) : (
-              <Button
-                size="sm"
-                onClick={() =>
-                  show({
-                    title: '停用账号',
-                    description: '停用「' + a.name + '」将立即吊销其下全部令牌，使用这些令牌的调用将中断。',
-                    path: root(a.id) + '/deactivate',
-                  })
-                }
-              >
-                停用账号
-              </Button>
-            )}
-          </div>
-          {managed(a) ? (
+      {detail ? (
+        <div className="api-detail">
+          <nav aria-label="凭据详情导航">
+            <button
+              type="button"
+              onClick={() => {
+                view('');
+                selectToken('');
+              }}
+            >
+              API 凭据
+            </button>
+            <ChevronRight size={17} />
+            <h2>凭据详情</h2>
+          </nav>
+          <h3>名称</h3>
+          <div>{detail.name}</div>
+          <h3>访问令牌</h3>
+          {managed(detail) ? (
             <p>
-              请在<a href="/admin/members?sync=scim">「组织成员 → 组织架构数据同步」</a>中管理 SCIM 令牌
+              SCIM 2.0 托管 · 只读，请在<a href="/admin/members?sync=scim">「组织成员 → 组织架构数据同步」</a>中管理
+              SCIM 令牌。
             </p>
-          ) : !a.tokens.length ? (
-            <p>暂无访问令牌</p>
           ) : (
-            <div style={{ overflowX: 'auto' }}>
-              <table>
+            <>
+              <div className="api-token-hint">
+                <Info size={16} />
+                为保障信息安全，访问令牌仅在签发或轮换时可查看和复制。
+              </div>
+              <div className="api-token-bar">
+                {token ? (
+                  <Select aria-label="查看访问令牌" value={token.id} onValueChange={selectToken}>
+                    {detail.tokens.map((t) => (
+                      <option key={t.id} value={t.id}>
+                        {t.tokenPrefix + '… · ' + tokenStatus(t) + ' · ' + date(t.createdAt)}
+                      </option>
+                    ))}
+                  </Select>
+                ) : (
+                  <span>暂无访问令牌</span>
+                )}
+                {!detail.deactivatedAt &&
+                  (!token || tokenStatus(token) === '有效' || !detail.tokens.some((t) => tokenStatus(t) === '有效')) &&
+                  actions(detail, token ? [token] : [])}
+              </div>
+              {token && (
+                <>
+                  <div className="api-token-info">
+                    <span>
+                      签发人 <Creator record={token} />
+                    </span>
+                    <span>到期时间 {date(token.expiresAt)}</span>
+                    <span>最近使用时间 {date(token.lastUsedAt)}</span>
+                  </div>
+                  <h3>范围</h3>
+                  <CredentialScopes key={token.id} value={token.scopes} />
+                </>
+              )}
+            </>
+          )}
+          <h3>创建者</h3>
+          <Creator record={detail} />
+          <h3>创建时间</h3>
+          <div>{date(detail.createdAt)}</div>
+          <h3>服务账号 ID</h3>
+          <code>{detail.id}</code>
+          {!managed(detail) && (
+            <footer>
+              {detail.deactivatedAt ? (
+                '已停用'
+              ) : (
+                <Button size="sm" variant="danger" onClick={() => show({ kind: '停用', account: detail })}>
+                  停用账号
+                </Button>
+              )}
+            </footer>
+          )}
+        </div>
+      ) : (
+        <>
+          <header>
+            <h2>API 凭据</h2>
+            <Button size="sm" variant="primary" disabled={!api || !accounts} onClick={() => show({ kind: 'issue' })}>
+              新建服务账号
+            </Button>
+          </header>
+          <div className="org-hint">
+            <Info size={17} />
+            管理外部系统或 CI/CD 调用 Fasrun Open API 的组织服务账号与访问令牌。
+          </div>
+          {!panel && error && (
+            <div>
+              {alert}
+              <Button
+                onClick={() => {
+                  fail('');
+                  reload((n) => n + 1);
+                }}
+              >
+                重试
+              </Button>
+            </div>
+          )}
+          {!accounts?.length && !error && (
+            <p>
+              {!api ? '预览模式不读取或签发真实凭据' : accounts ? '暂无组织服务账号，请先新建服务账号。' : '正在加载…'}
+            </p>
+          )}
+          {!!accounts?.length && (
+            <div className="api-list">
+              <table aria-label="服务账号列表">
                 <thead>
                   <tr>
-                    {['令牌前缀', '权限范围', '状态', '创建者', '创建时间', '到期时间', '最近使用时间', '操作'].map(
-                      (x) => (
-                        <th key={x}>{x}</th>
-                      ),
-                    )}
+                    {['名称', '凭据类型', '创建者', '创建时间', '操作'].map((heading) => (
+                      <th key={heading}>{heading}</th>
+                    ))}
                   </tr>
                 </thead>
                 <tbody>
-                  {a.tokens.map((t) => {
-                    const status =
-                      t.revokedAt || a.deactivatedAt
-                        ? '已吊销'
-                        : Date.parse(t.expiresAt) <= Date.now()
-                          ? '已过期'
-                          : '有效';
-                    const path = root(a.id) + '/tokens/' + encodeURIComponent(t.id);
-                    return (
-                      <tr key={t.id}>
-                        <td>
-                          <code>{t.tokenPrefix}…</code>
-                        </td>
-                        <td>
-                          {t.scopes.map((s) => (
-                            <small key={s} title={s}>
-                              {names[s] ?? s}
-                            </small>
-                          ))}
-                        </td>
-                        <td>{status}</td>
-                        <td>{t.createdBy}</td>
-                        <td>{date(t.createdAt)}</td>
-                        <td>{date(t.expiresAt)}</td>
-                        <td>{date(t.lastUsedAt)}</td>
-                        <td>
-                          {status === '有效' && (
-                            <div className="api-actions">
-                              <Button
-                                size="xs"
-                                onClick={() =>
-                                  show({
-                                    title: '轮换令牌',
-                                    description:
-                                      '轮换 ' + t.tokenPrefix + '… 将立即吊销旧令牌，并签发相同权限的新令牌。',
-                                    path: path + '/rotate',
-                                    issue: true,
-                                  })
-                                }
-                              >
-                                轮换令牌
-                              </Button>
-                              <Button
-                                size="xs"
-                                onClick={() =>
-                                  show({
-                                    title: '吊销令牌',
-                                    description: '吊销后 ' + t.tokenPrefix + '… 将立即失效，使用该令牌的调用将中断。',
-                                    path: path + '/revoke',
-                                  })
-                                }
-                              >
-                                吊销令牌
-                              </Button>
-                            </div>
-                          )}
-                        </td>
-                      </tr>
-                    );
-                  })}
+                  {accounts.map((a) => (
+                    <tr className="api-account" key={a.id}>
+                      <td>
+                        <button
+                          type="button"
+                          title={a.name}
+                          onClick={() => {
+                            view(a.id);
+                            selectToken('');
+                          }}
+                        >
+                          {a.name}
+                        </button>
+                      </td>
+                      <td>{managed(a) ? 'SCIM 2.0 托管 · 只读' : '组织'}</td>
+                      <td>
+                        <Creator record={a} />
+                      </td>
+                      <td>{date(a.createdAt)}</td>
+                      <td>{actions(a, a.tokens)}</td>
+                    </tr>
+                  ))}
                 </tbody>
               </table>
             </div>
           )}
-        </section>
-      ))}
-      {(panel === 'new' || panel === 'issue') && (
+        </>
+      )}
+      {panel?.kind === 'issue' && (
         <Dialog
-          title={panel === 'new' ? '新建服务账号' : '签发访问令牌'}
+          className="credential-editor"
+          size="large"
+          title={panel.account || createdId ? '签发访问令牌' : '新建服务账号'}
           closeDisabled={busy}
           onClose={close}
           footer={
-            <Button
-              type="submit"
-              form="api-credential"
-              variant="primary"
-              disabled={busy || (panel === 'issue' && (!account || !scopes.length))}
-            >
-              {panel === 'new' ? '创建' : '签发'}
-            </Button>
+            <>
+              <Button disabled={busy} onClick={close}>
+                取消
+              </Button>
+              <Button
+                type="submit"
+                form="api-credential"
+                variant="primary"
+                disabled={busy || (!panel.account && !name.trim()) || !scopes.length}
+              >
+                {panel.account || createdId ? '确认签发' : '创建并签发'}
+              </Button>
+            </>
           }
         >
           <form
             id="api-credential"
-            className="org-preferences"
             onSubmit={(e) => {
               e.preventDefault();
               void submit(new FormData(e.currentTarget));
             }}
           >
             <fieldset disabled={busy}>
-              {panel === 'new' ? (
+              <div className="org-hint">
+                <Info size={17} />
+                组织服务账号可使用访问令牌调用 Fasrun Open API。请仅授予所需权限，令牌签发后仅显示一次。
+              </div>
+              <div className="credential-fields">
                 <label>
-                  服务账号名称
-                  <Input name="name" required maxLength={200} pattern=".*\S.*" />
+                  <span className="os-required">名称</span>
+                  <Input
+                    name="name"
+                    required
+                    maxLength={64}
+                    placeholder="请输入"
+                    readOnly={!!panel.account || !!createdId}
+                    value={panel.account?.name ?? name}
+                    onChange={(e) => rename(e.target.value)}
+                  />
                 </label>
-              ) : (
-                <>
-                  <label>
-                    组织服务账号
-                    <Select aria-label="组织服务账号" value={account} onValueChange={choose}>
-                      {active.map((a) => (
-                        <option key={a.id} value={a.id}>
-                          {a.name}
-                        </option>
-                      ))}
-                    </Select>
-                  </label>
-                  <label>
-                    有效期（天）
-                    <Input name="days" required type="number" defaultValue={90} min={1} max={365} />
-                  </label>
-                  <strong>权限范围（可多选）</strong>
-                  {groups.map(([title, pattern]) => (
-                    <section key={title}>
-                      <h4>{title}</h4>
-                      <div className="api-scopes">
-                        {allowed
-                          .filter((p) => pattern.test(p))
-                          .map((p) => (
-                            <Button
-                              key={p}
-                              type="button"
-                              size="sm"
-                              role="checkbox"
-                              aria-checked={scopes.includes(p)}
-                              value={p}
-                              variant={scopes.includes(p) ? 'primary' : 'secondary'}
-                              onClick={() => pick(scopes.includes(p) ? scopes.filter((x) => x !== p) : [...scopes, p])}
-                            >
-                              {scopes.includes(p) ? '✓ ' : ''}
-                              {names[p]} <small>{p}</small>
-                            </Button>
-                          ))}
-                      </div>
-                    </section>
-                  ))}
-                </>
-              )}
+                <label>
+                  <span>凭据类型</span>
+                  <Input readOnly value="组织" />
+                </label>
+                <label>
+                  <span className="os-required">有效期（天）</span>
+                  <Input name="days" required type="number" defaultValue={90} min={1} max={365} />
+                </label>
+              </div>
+              <strong className="os-required">范围</strong>
+              <CredentialScopes value={scopes} onChange={pick} />
               {alert}
             </fieldset>
           </form>
         </Dialog>
       )}
-      {panel === 'secret' && (
+      {panel?.kind === 'secret' && (
         <Dialog title="令牌已签发" onClose={close} footer={<Button onClick={close}>关闭</Button>}>
           <p>令牌仅显示一次，请立即复制并妥善保管。</p>
-          <SecretCopy value={secret} label="访问 Token" />
+          <SecretCopy value={panel.token} label="访问 Token" />
         </Dialog>
       )}
-      {typeof panel === 'object' && (
+      {panel && 'account' in panel && panel.kind !== 'issue' && (
         <ConfirmDialog
-          title={panel.title}
-          confirmLabel={'确认' + panel.title}
+          title={panel.kind === '停用' ? '停用账号' : panel.kind + '令牌'}
+          confirmLabel={'确认' + panel.kind}
           closeDisabled={busy}
           onClose={close}
           onConfirm={() => void submit()}
         >
-          {panel.description}
+          {panel.kind === '停用' ? (
+            '停用「' + panel.account.name + '」将立即吊销其下全部令牌，使用这些令牌的调用将中断。'
+          ) : (
+            <>
+              {panel.tokens.length > 1 && (
+                <Select
+                  aria-label="选择目标令牌"
+                  value={targetId}
+                  onValueChange={(id) => {
+                    target(id);
+                    fail('');
+                  }}
+                >
+                  <option value="" disabled>
+                    请选择访问令牌
+                  </option>
+                  {panel.tokens.map((t) => (
+                    <option key={t.id} value={t.id}>
+                      {t.tokenPrefix + '… · ' + date(t.createdAt)}
+                    </option>
+                  ))}
+                </Select>
+              )}
+              {actionToken && (
+                <p>
+                  {panel.account.name} 的令牌 {actionToken.tokenPrefix}… 将立即失效。
+                  {panel.kind === '轮换' ? '系统会签发相同权限的新令牌。' : '使用该令牌的调用将中断。'}
+                </p>
+              )}
+            </>
+          )}
           {alert}
         </ConfirmDialog>
       )}

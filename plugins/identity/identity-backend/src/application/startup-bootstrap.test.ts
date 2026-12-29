@@ -15,3 +15,11 @@ it('keeps the 15 sample roles and startup placeholders aligned with the built-in
     '林舟',
   );
 });
+
+it('seeds directory names unless an explicit account name takes priority', () => {
+  const users = { org_admin: { subject: 'ou_one', name: ' 远洋 ' }, member: { subject: 'ou_two', name: '普通成员' } };
+  expect(startupPlan({ users }).accounts.find((a) => a.role === 'org_admin')?.name).toBe('远洋');
+  expect(
+    startupPlan({ users, accountNames: { org_admin: '林舟' } }).accounts.find((a) => a.role === 'org_admin')?.name,
+  ).toBe('林舟');
+});

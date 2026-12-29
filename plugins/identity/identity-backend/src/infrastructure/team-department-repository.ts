@@ -10,6 +10,42 @@ import {
   teamMember,
 } from './schema/index.js';
 
+export async function renameOrganizationMember(
+  tx: DatabaseTransaction,
+  orgId: string,
+  memberId: string,
+  memberVersion: number,
+  name: string,
+  title?: string | null,
+) {
+  const [updated] = await tx
+    .update(member)
+    .set({
+      name,
+      ...(title !== undefined ? { title } : {}),
+      updatedAt: new Date(),
+      version: sql`${member.version} + 1`,
+    })
+    .where(
+      and(
+        eq(member.orgId, orgId),
+        eq(member.id, memberId),
+        eq(member.version, memberVersion),
+        isNull(member.deactivatedAt),
+      ),
+    )
+    .returning({
+      id: member.id,
+      name: member.name,
+      title: member.title,
+      version: member.version,
+      email: member.email,
+      externalSubject: member.externalSubject,
+    });
+  if (!updated) throw new FasrunError(ErrorCodes.CONFLICT, '成员信息已变化，请刷新后重试');
+  return updated;
+}
+
 export function teamDepartments(db: OrgScopedDatabaseService, orgId: string, teamId: string) {
   const scope = and(
     eq(teamDepartment.orgId, orgId),
@@ -176,25 +212,7 @@ export function teamDepartments(db: OrgScopedDatabaseService, orgId: string, tea
           .where(and(roster, eq(teamMember.id, membershipId), eq(teamMember.memberId, memberId)))
           .for('share');
         if (!link) return conflict();
-        const [updated] = await tx
-          .update(member)
-          .set({
-            name,
-            ...(title !== undefined ? { title } : {}),
-            updatedAt: new Date(),
-            version: sql`${member.version} + 1`,
-          })
-          .where(
-            and(
-              eq(member.orgId, orgId),
-              eq(member.id, memberId),
-              eq(member.version, memberVersion),
-              isNull(member.deactivatedAt),
-            ),
-          )
-          .returning({ id: member.id });
-        if (!updated) return conflict();
-        return updated;
+        return renameOrganizationMember(tx, orgId, memberId, memberVersion, name, title);
       }),
     create: (name: string, actorId: string, input: DepartmentPatch = {}) => save({ ...input, name }, actorId),
     update: (id: string, input: DepartmentPatch, actorId: string) => save(input, actorId, id),

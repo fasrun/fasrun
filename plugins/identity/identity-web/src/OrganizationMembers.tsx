@@ -1,3 +1,4 @@
+import { memberName } from './role-labels.js';
 import { OrganizationMemberDetail } from './OrganizationMemberDetail.js';
 import { OrgDirectorySyncDialog } from './OrgDirectorySyncDialog.js';
 import { useState, type ReactNode } from 'react';
@@ -32,7 +33,7 @@ export function MemberHeader({
 }: {
   title: '组织成员' | '团队成员';
   count: number;
-  more: () => void;
+  more?: () => void;
   sync?: () => void;
   records: () => void;
   invite: () => void;
@@ -40,17 +41,11 @@ export function MemberHeader({
   return (
     <header className="member-page-header">
       <h2>{title}</h2>
-      <Button
-        variant="ghost"
-        iconOnly
-        size="sm"
-        aria-label="更多管理"
-        title="更多管理"
-        data-testid="om-advanced"
-        onClick={more}
-      >
-        <EllipsisVertical size={16} />
-      </Button>
+      {more && (
+        <Button variant="ghost" iconOnly size="sm" aria-label="更多管理" title="更多管理" onClick={more}>
+          <EllipsisVertical size={16} />
+        </Button>
+      )}
       <span>
         已激活/激活上限 {count}/-{' '}
         <i title="当前未提供激活上限">
@@ -86,6 +81,8 @@ type Team = { id: string; name: string; memberCount?: number };
 export type OrganizationMember = {
   id: string;
   name: string;
+  memberVersion?: number;
+  title?: string | null;
   email: string;
   status: string;
   teams: Team[];
@@ -100,7 +97,6 @@ type Props = {
   invite?: () => void;
   create: () => void;
   detail?: (id: string) => void;
-  more: () => void;
   manageInvite?: (id: string, action: 'resend' | 'revoke') => void;
   busyInviting?: boolean;
 };
@@ -112,7 +108,6 @@ export function OrganizationMembers({
   invite,
   create,
   detail,
-  more,
   manageInvite,
   busyInviting,
 }: Props) {
@@ -194,6 +189,20 @@ export function OrganizationMembers({
           choose(id);
           open('');
         }}
+        rename={
+          api && person.memberVersion
+            ? async (name, title, memberVersion) => {
+                const { member } = await api.write(
+                  'members/' + encodeURIComponent(person.id) + '/name',
+                  { name, title, memberVersion },
+                  'PATCH',
+                );
+                api.refresh();
+                if (person.id === api.actorId) await api.refreshScopes?.();
+                return member;
+              }
+            : undefined
+        }
         saveManager={async (managerMemberId) => {
           if (api) {
             await api.write('members/manager', { memberIds: [person.id], managerMemberId }, 'PUT');
@@ -210,7 +219,6 @@ export function OrganizationMembers({
         title="组织成员"
         sync={() => sync(true)}
         count={active.length}
-        more={more}
         records={() => start('邀请记录')}
         invite={invite ?? (() => start('邀请成员'))}
       />
@@ -314,10 +322,10 @@ export function OrganizationMembers({
                     </td>
                     <td>
                       <button className="om-member" onClick={() => start('成员详情', m.id)}>
-                        <UserAvatar decorative memberId={m.id} name={m.name} />
+                        <UserAvatar decorative memberId={m.id} name={memberName(m)} />
                         <span>
                           <span>
-                            {m.name || m.email}
+                            {memberName(m)}
                             {m.roles.some((r) => r.systemDefault && r.roleCode === 'org_admin') && <em>组织负责人</em>}
                           </span>
                           <small>
