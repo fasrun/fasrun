@@ -1,7 +1,7 @@
 // Five-step member offboarding & deactivation orchestrator (SF-8 T002, D-2, R-identity-007.S2, TC-ID-002).
 // Steps execute in strict idempotent order and record per-step audit entries; team API keys & service accounts are NEVER touched.
 import type { AuditService } from '@fasrun/backend-plugin-api';
-import { ErrorCodes, FasrunError } from '@fasrun/contracts-core';
+import { ErrorCodes, FasrunError, PLATFORM_ORG_ID } from '@fasrun/contracts-core';
 import type { BuiltInRoleCode, MemberOffboardingResult, RoleAssignment } from '@fasrun/plugin-identity-common';
 import type {
   MemberOffboardingService,
@@ -24,15 +24,24 @@ export async function guardLastAdmin(
 ) {
   const admins = new Set(
     (await roles.listAllActiveRoleAssignments(orgId))
-      .filter((r) => r.roleCode === 'org_admin' && r.scopeType === 'organization' && r.scopeRefId === orgId)
+      .filter(
+        (r) =>
+          r.roleCode === (orgId === PLATFORM_ORG_ID ? 'platform_admin' : 'org_admin') &&
+          r.scopeType === (orgId === PLATFORM_ORG_ID ? 'platform' : 'organization') &&
+          r.scopeRefId === orgId,
+      )
       .map((r) => r.memberId),
   );
   if (!admins.has(memberId)) return;
   const active = (await directory.listMembers(orgId)).filter((m) => !m.deactivatedAt && admins.has(m.id));
   if (active.length === 1 && active[0]?.id === memberId)
-    throw new FasrunError(ErrorCodes.CONFLICT, '组织内至少保留一名活跃组织管理员', {
-      problemCode: 'identity.last_org_admin',
-    });
+    throw new FasrunError(
+      ErrorCodes.CONFLICT,
+      orgId === PLATFORM_ORG_ID ? '至少保留一名活跃平台管理员' : '组织内至少保留一名活跃组织管理员',
+      {
+        problemCode: orgId === PLATFORM_ORG_ID ? 'identity.last_platform_admin' : 'identity.last_org_admin',
+      },
+    );
 }
 export interface CreateMemberOffboardingServiceOptions {
   readonly database?: OrgScopedDatabaseService;
@@ -180,8 +189,12 @@ export function createMemberOffboardingService(
 
       const alreadyDeactivated = existing.deactivatedAt !== null;
       const reason = input.reason?.trim() || `member_offboarded:${input.triggeredBy}`;
-      const memberTeams = await options.directoryRepository.listTeamsForMember(input.orgId, existing.id);
-      const primaryTeamId = memberTeams[0]?.id;
+      const handover = input.handoverMemberId;
+      if (handover) {
+        const person = await options.directoryRepository.getMemberById(input.orgId, handover);
+        if (!person || person.deactivatedAt || handover === existing.id)
+          throw new FasrunError(ErrorCodes.VALIDATION_FAILED, '交接人必须是本组织的其他活跃成员');
+      }
 
       // Step 1: Deactivate account & revoke all sessions, PATs, and authorized OAuth clients.
       async function deactivate(directory: IdentityDirectoryRepository, roles: RbacRepository) {
@@ -259,7 +272,8 @@ export function createMemberOffboardingService(
             reason,
             actorId: input.actorId,
             requestId: input.requestId,
-            resolveTeamLeads: (teamId) => resolveActiveTeamLeads(input.orgId, existing.id, teamId ?? primaryTeamId),
+            resolveTeamLeads: (teamId) =>
+              handover ? Promise.resolve([handover]) : resolveActiveTeamLeads(input.orgId, existing.id, teamId),
           })
         : {
             pausedWorkIds: [],
@@ -281,7 +295,15 @@ export function createMemberOffboardingService(
             memberId: existing.id,
             actorId: input.actorId,
             requestId: input.requestId,
-            resolveReplacementAssignees: (todo) => resolveReplacementAssigneesForTodo(input.orgId, existing.id, todo),
+            resolveReplacementAssignees: (todo) =>
+              handover
+                ? Promise.resolve({
+                    assigneeMemberIds: [
+                      ...new Set([...todo.currentAssignees.filter((id) => id !== existing.id), handover]),
+                    ],
+                    escalatedToTeamLead: false,
+                  })
+                : resolveReplacementAssigneesForTodo(input.orgId, existing.id, todo),
           })
         : {
             reassignedTodoIds: [],

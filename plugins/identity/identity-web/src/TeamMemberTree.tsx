@@ -7,7 +7,7 @@ export const systemNodes = {
   organization: '全组织角色',
   disabled: '已停用成员',
 };
-export function inNode(person: Person, node: string) {
+export function inNode(person: Person, node: string, departments: DirectoryData['departments'] = []) {
   switch (node) {
     case 'root':
       return true;
@@ -16,9 +16,22 @@ export function inNode(person: Person, node: string) {
     case 'organization':
       return person.roles.some((r) => r.scopeType === 'organization');
     case 'unassigned':
-      return !person.departmentId && person.status === 'active';
+      return (
+        !(person.primaryDepartmentId ?? person.departmentId) &&
+        !person.secondaryDepartmentIds?.length &&
+        person.status === 'active'
+      );
     default:
-      return person.departmentId === node && person.status === 'active';
+      return (
+        person.status === 'active' &&
+        [person.primaryDepartmentId ?? person.departmentId, ...(person.secondaryDepartmentIds ?? [])].some((id) => {
+          for (let n = 0; id && n < 6; n++) {
+            if (id === node) return true;
+            id = departments.find((d) => d.id === id)?.parentId;
+          }
+          return false;
+        })
+      );
   }
 }
 function FolderIcon() {
@@ -43,6 +56,7 @@ export function TeamMemberTree({
   closed,
   onCollapse,
   onCreate,
+  onEdit,
   onInvitations,
 }: {
   data: DirectoryData;
@@ -50,13 +64,15 @@ export function TeamMemberTree({
   closed: boolean;
   onCollapse: () => void;
   choose: (node: string) => void;
-  onCreate?: (() => void) | undefined;
+  onEdit?: ((id: string) => void) | undefined;
+  onCreate?: ((id?: string) => void) | undefined;
   onInvitations?: (() => void) | undefined;
 }) {
+  const [folded, fold] = useState<string[]>([]);
   const [open, expand] = useState(true);
   if (closed) return null;
   const { members, departments = [], teams } = data;
-  const count = (id: string) => members.filter((m) => inNode(m, id)).length;
+  const count = (id: string) => members.filter((m) => inNode(m, id, departments)).length;
   const row = (key: string, label: string, icon = <FolderIcon />) => (
     <button key={key} className="tm-node" aria-pressed={node === key} onClick={() => choose(key)}>
       {icon}
@@ -64,6 +80,43 @@ export function TeamMemberTree({
       <span>({count(key)})</span>
     </button>
   );
+  function branches(parent: string | null, depth = 0): React.ReactNode {
+    if (depth >= 6) return null;
+    return departments
+      .filter((d) => (d.parentId ?? null) === parent)
+      .map((d) => {
+        const lead = members.find((m) => m.id === d.leadMemberId);
+        const closed = folded.includes(d.id);
+        return (
+          <div key={d.id} style={{ paddingInlineStart: depth ? 'var(--fasrun-space-2)' : 0 }}>
+            <div className="tm-root tm-branch">
+              {departments.some((c) => c.parentId === d.id) && (
+                <button
+                  aria-label={(closed ? '展开' : '收起') + d.name}
+                  aria-expanded={!closed}
+                  onClick={() => fold(closed ? folded.filter((k) => k !== d.id) : [...folded, d.id])}
+                >
+                  {closed ? <ChevronRight size={14} /> : <ChevronDown size={14} />}
+                </button>
+              )}
+              {row(d.id, d.name)}
+              {lead && <small title={'部门负责人 · ' + lead.name}>{lead.name}</small>}
+              {depth < 5 && onCreate && (
+                <button aria-label={'添加子部门 ' + d.name} onClick={() => onCreate(d.id)}>
+                  ＋
+                </button>
+              )}
+              {onEdit && (
+                <button title="重命名、移动或归档" aria-label={'编辑部门 ' + d.name} onClick={() => onEdit(d.id)}>
+                  ···
+                </button>
+              )}
+            </div>
+            {!closed && branches(d.id, depth + 1)}
+          </div>
+        );
+      });
+  }
   return (
     <aside className="tm-tree" aria-label="团队组织架构">
       <header>
@@ -84,14 +137,14 @@ export function TeamMemberTree({
           </button>
           {row('root', teams[0]!.name, <Users size={15} />)}
           {onCreate && (
-            <button title="添加子部门" aria-label="添加子部门" onClick={onCreate}>
+            <button title="添加子部门" aria-label="添加子部门" onClick={() => onCreate()}>
               •••
             </button>
           )}
         </div>
         {open && (
           <div className="tm-branches">
-            {departments.map((dep) => row(dep.id, dep.name))}
+            {branches(null)}
             {row('unassigned', systemNodes.unassigned)}
           </div>
         )}

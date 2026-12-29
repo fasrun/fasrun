@@ -471,6 +471,35 @@ describe('Identity Service Accounts, Directory Sync & Five-Step Offboarding (TC-
       authorizationRecordId: authRec.id,
       createdBy: alice.id,
     });
+    const secondTeam = await directoryRepo.createTeam({
+      orgId: orgA.id,
+      name: '交付团队',
+      slug: 'delivery',
+      createdBy: 'sys',
+    });
+    for (const p of [orgAdmin, alice])
+      await directoryRepo.addMemberToTeam({ orgId: orgA.id, teamId: secondTeam.id, memberId: p.id, createdBy: 'sys' });
+    await authz.assignRole({
+      orgId: orgA.id,
+      memberId: orgAdmin.id,
+      roleCode: 'team_lead',
+      scopeType: 'team',
+      scopeRefId: secondTeam.id,
+      actorId: 'sys',
+      requestId: 'lead-2',
+    });
+    const otherWork = await host.orchestrationRepository.insertWork({
+      orgId: orgA.id,
+      teamId: secondTeam.id,
+      projectId: newId('prj'),
+      sourceEventKey: 'ev:other-work',
+      title: '第二团队交付',
+      status: 'executing',
+      phase: 'execution',
+      triggerMemberId: alice.id,
+      authorizationRecordId: authRec.id,
+      createdBy: alice.id,
+    });
     const completedWork = await host.orchestrationRepository.insertWork({
       orgId: orgA.id,
       projectId: newId('prj'),
@@ -616,12 +645,16 @@ describe('Identity Service Accounts, Directory Sync & Five-Step Offboarding (TC-
     expect(activeWorkAfter?.pendingHumanItems.some((item) => item.kind === 'work_transfer')).toBe(true);
     const completedWorkAfter = await host.orchestrationRepository.findWorkById(orgA.id, completedWork.id);
     expect(completedWorkAfter?.status).toBe('completed');
-    expect(offboarded.step3Works.pausedWorkIds).toEqual([activeWork.id]);
-    expect(offboarded.step3Works.createdTransferTodoIds).toHaveLength(1);
-    const transferTodo = await host.todoNotificationService.getTodo(
-      orgA.id,
-      offboarded.step3Works.createdTransferTodoIds[0]!,
+    expect(new Set(offboarded.step3Works.pausedWorkIds)).toEqual(new Set([activeWork.id, otherWork.id]));
+    const transfers = await Promise.all(
+      offboarded.step3Works.createdTransferTodoIds.map((id) => host.todoNotificationService.getTodo(orgA.id, id)),
     );
+    expect(transfers).toHaveLength(2);
+    expect(transfers.find((t) => t?.workId === otherWork.id)).toMatchObject({
+      teamId: secondTeam.id,
+      assigneeMemberIds: [orgAdmin.id],
+    });
+    const transferTodo = transfers.find((t) => t?.workId === activeWork.id);
     expect(transferTodo?.kind).toBe('work_transfer');
     expect(transferTodo?.assigneeMemberIds).toEqual([teamLead.id]);
 
@@ -738,6 +771,10 @@ describe('Identity Service Accounts, Directory Sync & Five-Step Offboarding (TC-
         headers: as ? { ...authHeaders(as), ...(as === 'tok-lead' ? { 'x-fasrun-team-id': teamAlpha.id } : {}) } : {},
         ...(payload ? { payload } : {}),
       });
+    const impact = await api('members/' + orgAdmin.id + '/offboarding-preview');
+    expect(impact.statusCode, impact.body).toBe(200);
+    expect(impact.json()).toMatchObject({ canOffboard: false });
+    expect(impact.body).toContain('管理员');
     const teamResult = await api('teams', { name: '新增团队', slug: 'fresh' });
     expect(teamResult.statusCode, teamResult.body).toBe(201);
     const teamId = teamResult.json<{ team: { id: string } }>().team.id;
@@ -746,6 +783,55 @@ describe('Identity Service Accounts, Directory Sync & Five-Step Offboarding (TC-
     expect(
       (await api('teams/' + teamId + '/members/' + orgAdmin.id, undefined, 'tok-admin-a', 'DELETE')).statusCode,
     ).toBe(200);
+    const scopedAccount = { name: 'alpha-bot', scopeType: 'team', scopeRefId: teamAlpha.id };
+    const createdBot = await api('service-accounts', scopedAccount, 'tok-lead');
+    expect(createdBot.statusCode, createdBot.body).toBe(201);
+    expect((await api('service-accounts', { ...scopedAccount, scopeRefId: teamId }, 'tok-lead')).statusCode).toBe(403);
+    expect(
+      (await api('service-accounts', { ...scopedAccount, scopeType: 'organization', scopeRefId: orgA.id }, 'tok-lead'))
+        .statusCode,
+    ).toBe(403);
+    const listBots = await api('service-accounts?scopeType=team&scopeRefId=' + teamAlpha.id, undefined, 'tok-lead');
+    expect(listBots.body).toContain('alpha-bot');
+    const direct = await api('members', {
+      name: '双角色',
+      title: '开发工程师',
+      email: 'roles@identity.test',
+      teamIds: [teamAlpha.id],
+      roleCodes: ['member', 'design_reviewer'],
+    });
+    expect(direct.statusCode, direct.body).toBe(201);
+    const effective = await api(
+      'effective-permissions?scopeType=team&scopeRefId=' +
+        teamAlpha.id +
+        '&memberId=' +
+        direct.json<{ member: { id: string } }>().member.id,
+      undefined,
+      'tok-lead',
+    );
+    expect(effective.statusCode, effective.body).toBe(200);
+    expect(effective.json<{ permissions: unknown[] }>().permissions).toHaveLength(35);
+    expect(effective.body).toContain('design_reviewer');
+    // The designated contact may change while other team leads retain their own grants.
+    const directId = direct.json<{ member: { id: string } }>().member.id;
+    for (const leadMemberId of [orgAdmin.id, teamLead.id, directId]) {
+      const changed = await api(
+        'teams/' + teamId,
+        { leadMemberId, revokePreviousLead: leadMemberId === directId },
+        'tok-admin-a',
+        'PATCH',
+      );
+      expect(changed.statusCode, changed.body).toBe(200);
+    }
+    const teams = await api('teams');
+    expect(
+      teams.json<{ items: { id: string; leadMemberId: string }[] }>().items.find((t) => t.id === teamId)?.leadMemberId,
+    ).toBe(directId);
+    const leads = (await api('members?teamId=' + teamId))
+      .json<{ items: { id: string; roles: { roleCode: string; scopeRefId: string }[] }[] }>()
+      .items.filter((p) => p.roles.some((r) => r.roleCode === 'team_lead' && r.scopeRefId === teamId))
+      .map((p) => p.id);
+    expect(leads.sort()).toEqual([orgAdmin.id, directId].sort());
     const invite = { teamIds: [teamAlpha.id], emails: ['New@identity.test'], roleCode: 'viewer' };
     for (const roleCode of [
       'org_admin',
@@ -759,7 +845,11 @@ describe('Identity Service Accounts, Directory Sync & Five-Step Offboarding (TC-
     }
     expect((await api('invitations', { ...invite, teamIds: [teamId] }, 'tok-lead')).statusCode).toBe(403);
     expect((await api('invitations', { ...invite, roleCode: 'platform_admin' })).statusCode).toBe(403);
-    const issuedInvitation = await api('invitations', invite, 'tok-lead');
+    const issuedInvitation = await api(
+      'invitations',
+      { ...invite, roleCodes: ['viewer', 'design_reviewer'] },
+      'tok-lead',
+    );
     expect(issuedInvitation.statusCode, issuedInvitation.body).toBe(201);
     const extract = (r: typeof issuedInvitation) => r.json<{ items: { id: string; acceptUrl: string }[] }>().items[0]!;
     const issuedRow = extract(issuedInvitation);
@@ -796,9 +886,14 @@ describe('Identity Service Accounts, Directory Sync & Five-Step Offboarding (TC-
     expect(memberList.statusCode, memberList.body).toBe(200);
     const role = memberList.json<{ items: { roles: { assignmentId: string; roleCode: string }[] }[] }>().items[0]!
       .roles[0]!;
-    expect(role.roleCode).toBe('viewer');
-    expect((await api('roles/' + role.assignmentId + '/revoke', {}, 'tok-lead')).statusCode).toBe(403);
-    expect((await api('roles/' + role.assignmentId + '/revoke', {})).statusCode).toBe(200);
+    expect(
+      memberList
+        .json<{ items: { roles: { roleCode: string }[] }[] }>()
+        .items[0]!.roles.map((a: { roleCode: string }) => a.roleCode)
+        .sort(),
+    ).toEqual(['design_reviewer', 'viewer']);
+    expect((await api('roles/' + role.assignmentId + '/revoke', {}, 'tok-lead')).statusCode).toBe(200);
+    expect((await api('roles/' + role.assignmentId + '/revoke', {})).statusCode).toBe(403);
     const link = extract(
       await api(
         'invitations',
@@ -833,8 +928,17 @@ describe('Identity Service Accounts, Directory Sync & Five-Step Offboarding (TC-
     });
     expect((await api('members', { email: bob.email, name: '重复' })).statusCode).toBe(409);
     expect((await api('invitations', { emails: [bob.email] })).statusCode).toBe(409);
-    expect((await api('members/' + bob.id + '/reactivate', { teamIds: [teamAlpha.id] })).statusCode).toBe(200);
+    expect(
+      (
+        await api('members/' + bob.id + '/reactivate', {
+          teamIds: [teamAlpha.id],
+          roleCodes: ['member', 'merge_approver'],
+        })
+      ).statusCode,
+    ).toBe(200);
     expect((await directoryRepo.getMemberById(orgA.id, bob.id))?.deactivatedAt).toBeNull();
+    const activated = await api('members?q=' + encodeURIComponent(bob.email) + '&teamId=' + teamAlpha.id);
+    expect(activated.body).toContain('merge_approver');
     expect(manualDeactivateRes.statusCode).toBe(200);
     expect(manualDeactivateRes.json<{ offboarding: MemberOffboardingResult }>().offboarding.triggeredBy).toBe('manual');
   });

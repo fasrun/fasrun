@@ -12,8 +12,17 @@ export const memberStyles = `
 .mi-roles{max-width:42%}.mi b,.mi-roles span,.mi em{background:var(--fill);padding:3px 9px;border-radius:16px;font-size:12px;font-style:normal}
 .mi .mi-avatar{display:grid;place-items:center;inline-size:34px;block-size:34px;background:color-mix(in srgb,var(--accent) 12%,var(--bg));color:var(--accent);border-radius:50%;padding:0}
 .mi input:not([type=checkbox]),.mi textarea,.mi select{box-sizing:border-box;font:inherit;padding:9px 10px;color:inherit;border:1px solid var(--line);border-radius:7px;background:var(--bg)}
-.mi-panel{margin:0 0 0 auto;border:0;padding:0 22px;background:var(--bg);color:inherit;width:min(510px,96vw);height:100dvh;max-height:100dvh;box-sizing:border-box}
-.mi-panel::backdrop{background:rgb(15 23 42 / 36%)}
+.mi-panel{min-width:0;overflow-wrap:anywhere}
+.mi-checks fieldset,.mi-panel fieldset,.mi-panel nav,.member-directory nav{display:flex;align-items:center;gap:var(--fasrun-space-2);flex-wrap:wrap}
+.mi-panel fieldset{border:1px solid var(--line);padding:var(--fasrun-space-3);border-radius:var(--fasrun-radius-md)}
+.mi-panel label{min-width:0}
+.mi-panel select,.mi-panel input{max-width:100%}
+.mi-breadcrumb{padding:var(--fasrun-space-2) var(--fasrun-space-4);border-bottom:1px solid var(--line);background:var(--bg)}
+.mi-matrix{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,300px),1fr));overflow:auto;padding:var(--fasrun-space-4);gap:var(--fasrun-space-4)}
+.mi-matrix section>div{display:flex;justify-content:space-between;padding-block:var(--fasrun-space-2);border-bottom:1px solid var(--line)}
+.mi-matrix span{color:var(--accent)}
+.mi .tm-branch small{margin:0;max-width:30%;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+@media(hover:hover){.mi .tm-branch:not(:hover,:focus-within)>button[title],.mi .tm-branch:not(:hover,:focus-within)>button[aria-label^=添加]{opacity:0}}
 .mi-panel form,.mi label:not(:has([type=checkbox])){display:grid;gap:12px}
 .mi-panel header,.mi-panel footer{position:sticky;top:0;background:var(--bg);padding:18px 0}
 .mi-panel footer{bottom:0;top:auto;text-align:right;border-top:1px solid var(--line)}
@@ -150,7 +159,7 @@ export const directoryStyles = `
 .member-directory .tm-bar svg{position:absolute;left:11px;top:9px;color:var(--muted)}
 .member-directory .tm-bar input[type=search],.member-directory .tm-bar select{font:inherit;font-size:13px;line-height:normal;color:inherit;background:var(--paper);border:1px solid var(--line);border-radius:8px;padding:0 10px;height:34px;max-width:100%}
 .member-directory .tm-bar input[type=search]{width:100%;padding-left:33px}
-.member-directory .tm-batch{background:var(--blue);color:var(--brand);justify-content:flex-start}
+.member-directory .tm-batch{order:10;position:sticky;bottom:0;z-index:1;background:var(--blue);color:var(--brand);justify-content:flex-start}
 .member-directory .tm-scroll{flex:1;overflow:auto;min-height:0}
 .member-directory .tm-scroll table{width:100%;border-spacing:0;text-align:left;border-collapse:separate;font:inherit}
 .member-directory .tm-scroll :is(th,td){text-align:left;vertical-align:middle;white-space:nowrap;padding:12px 14px;border-bottom:1px solid var(--line)}

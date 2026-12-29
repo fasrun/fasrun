@@ -1,3 +1,6 @@
+import { invitationStore, invitationTransaction } from '../infrastructure/invitation-repository.js';
+import { checkDelegate, platformGrant } from './membership-grants.js';
+import { denied, delegated } from './invitation-service.js';
 // Permission-annotated HTTP routes for member/role management, directory sync, service accounts, and 5-step offboarding (SF-8 T002, D-2, R-identity-007).
 import type { AuditService, AuthenticatedPrincipal } from '@fasrun/backend-plugin-api';
 import { ErrorCodes, FasrunError, newId, PLATFORM_ORG_ID } from '@fasrun/contracts-core';
@@ -20,7 +23,7 @@ import type {
   MemberOffboardingService,
   ServiceAccountService,
 } from '@fasrun/plugin-identity-node';
-import type { FastifyInstance, FastifyReply } from 'fastify';
+import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { ZodError } from 'zod';
 import type { IdentityDirectoryRepository } from '../infrastructure/directory-repository.js';
 
@@ -33,7 +36,7 @@ export interface RegisterIdentityAdminRoutesOptions {
   readonly audit?: AuditService;
   readonly authorizeAssignment?: (
     principal: AuthenticatedPrincipal,
-    permission: 'member.manage' | 'org.provision',
+    permission: 'member.manage' | 'org.provision' | 'service_account.manage',
   ) => Promise<boolean>;
   readonly isPlatformAdmin?: (actorId: string) => Promise<boolean>;
   readonly authzService: AuthzService;
@@ -183,6 +186,7 @@ export function registerIdentityAdminRoutes(
           orgId: principal.orgId,
           memberId: params.id,
           triggeredBy: 'manual',
+          ...(body.handoverMemberId ? { handoverMemberId: body.handoverMemberId } : {}),
           ...(body.reason ? { reason: body.reason } : {}),
           actorId: principal.memberId ?? principal.principalId,
           requestId: String(request.headers['x-request-id'] ?? newId('req')),
@@ -244,9 +248,21 @@ export function registerIdentityAdminRoutes(
           options.authorizeAssignment &&
           !(await options.authorizeAssignment(principal, platform ? 'org.provision' : 'member.manage'))
         ) {
-          throw new FasrunError(ErrorCodes.FORBIDDEN, 'Missing role assignment permission', {
-            problemCode: 'identity.forbidden',
-          });
+          if (
+            !options.membership ||
+            principal.kind !== 'member' ||
+            principal.credentialKind === 'pat' ||
+            !delegated.has(payload.roleCode) ||
+            payload.scopeType !== 'team' ||
+            (request.fasrunScope?.teamId && request.fasrunScope.teamId !== payload.scopeRefId)
+          )
+            denied();
+          await checkDelegate(
+            invitationStore(options.membership.database, principal.orgId),
+            { orgId: principal.orgId, actorId, admin: false, requestId, teams: [payload.scopeRefId] },
+            payload.scopeRefId,
+            payload.memberId,
+          );
         }
         if (!payload.memberId.startsWith('sac_')) {
           if (
@@ -288,6 +304,21 @@ export function registerIdentityAdminRoutes(
           )
         )
           throw new FasrunError(ErrorCodes.FORBIDDEN, 'Invalid team');
+        if (platform && options.membership) {
+          if (principal.kind !== 'member') denied();
+          const assignment = await invitationTransaction(options.membership.database, principal.orgId, (s) =>
+            platformGrant(s, actorId, {
+              memberId: payload.memberId,
+              roleCode: payload.roleCode as 'platform_admin' | 'platform_auditor',
+            }),
+          );
+          await options.audit?.record(
+            { orgId: principal.orgId, actorId, requestId },
+            'identity.platform_role_assigned',
+            { ...payload },
+          );
+          return reply.status(201).send({ assignment });
+        }
         const assignment = await options.authzService.assignRole({
           orgId: principal.orgId,
           memberId: payload.memberId,
@@ -425,13 +456,50 @@ export function registerIdentityAdminRoutes(
     },
   );
 
+  const serviceScope = async (request: FastifyRequest, reply: FastifyReply) => {
+    try {
+      if (!options.membership || !options.authorizeAssignment) return;
+      const p = request.fasrunPrincipal;
+      if (!p || p.kind !== 'member') denied();
+      if (await options.authorizeAssignment(p, 'service_account.manage')) return;
+      if (
+        p.credentialKind === 'pat' ||
+        (p.credentialKind !== 'oidc' && p.scopes?.length && !p.scopes.includes('openid'))
+      )
+        denied();
+      const { id } = request.params as { id?: string };
+      const account = id
+        ? await options.serviceAccountService.getServiceAccount(p.orgId, id)
+        : ((request.method === 'GET' ? request.query : request.body) as
+            { scopeType?: string; scopeRefId?: string } | undefined);
+      const teamId = account?.scopeRefId;
+      if (
+        !teamId ||
+        account?.scopeType !== 'team' ||
+        (request.fasrunScope?.teamId && request.fasrunScope.teamId !== teamId)
+      )
+        denied();
+      const actor = p.memberId ?? p.principalId;
+      const s = invitationStore(options.membership.database, p.orgId);
+      if (
+        !(await s.directory.listTeamsForMember(p.orgId, actor)).some((t) => !t.deactivatedAt && t.id === teamId) ||
+        !(await s.roles.listActiveRoleAssignments(p.orgId, actor)).some(
+          (r) => r.scopeType === 'team' && r.scopeRefId === teamId && r.roleCode === 'team_lead',
+        )
+      )
+        denied();
+    } catch (e) {
+      return sendIdentityError(reply, e);
+    }
+  };
   // --- Service Accounts & Tokens ---
   server.get(
     `${prefix}/service-accounts`,
     {
+      preHandler: serviceScope,
       config: {
         fasrunAuth: {
-          permission: 'service_account.manage',
+          permission: options.membership && options.authorizeAssignment ? 'authenticated' : 'service_account.manage',
           risk: { readOnly: true, destructive: false, idempotent: true },
           summary: 'List organization and team service accounts',
         },
@@ -457,9 +525,10 @@ export function registerIdentityAdminRoutes(
   server.post(
     `${prefix}/service-accounts`,
     {
+      preHandler: serviceScope,
       config: {
         fasrunAuth: {
-          permission: 'service_account.manage',
+          permission: options.membership && options.authorizeAssignment ? 'authenticated' : 'service_account.manage',
           risk: { readOnly: false, destructive: false, idempotent: false },
           summary: 'Create an organization or team service account',
         },
@@ -486,9 +555,10 @@ export function registerIdentityAdminRoutes(
   server.post(
     `${prefix}/service-accounts/:id/deactivate`,
     {
+      preHandler: serviceScope,
       config: {
         fasrunAuth: {
-          permission: 'service_account.manage',
+          permission: options.membership && options.authorizeAssignment ? 'authenticated' : 'service_account.manage',
           risk: { readOnly: false, destructive: true, idempotent: true },
           summary: 'Deactivate a service account (soft deactivation, revokes all active tokens)',
         },
@@ -515,9 +585,10 @@ export function registerIdentityAdminRoutes(
   server.get(
     `${prefix}/service-accounts/:id/tokens`,
     {
+      preHandler: serviceScope,
       config: {
         fasrunAuth: {
-          permission: 'service_account.manage',
+          permission: options.membership && options.authorizeAssignment ? 'authenticated' : 'service_account.manage',
           risk: { readOnly: true, destructive: false, idempotent: true },
           summary: 'List non-secret token metadata for a service account',
         },
@@ -535,9 +606,10 @@ export function registerIdentityAdminRoutes(
   server.post(
     `${prefix}/service-accounts/:id/tokens`,
     {
+      preHandler: serviceScope,
       config: {
         fasrunAuth: {
-          permission: 'service_account.manage',
+          permission: options.membership && options.authorizeAssignment ? 'authenticated' : 'service_account.manage',
           risk: { readOnly: false, destructive: false, idempotent: false },
           summary: 'Issue a scoped, expiring token for a service account (plaintext returned once)',
         },
@@ -566,9 +638,10 @@ export function registerIdentityAdminRoutes(
   server.post(
     `${prefix}/service-accounts/:id/tokens/:tokenId/rotate`,
     {
+      preHandler: serviceScope,
       config: {
         fasrunAuth: {
-          permission: 'service_account.manage',
+          permission: options.membership && options.authorizeAssignment ? 'authenticated' : 'service_account.manage',
           risk: { readOnly: false, destructive: false, idempotent: false },
           summary: 'Rotate a service account token (issues new token and revokes previous token by default)',
         },
@@ -599,9 +672,10 @@ export function registerIdentityAdminRoutes(
     server.route({
       method,
       url: `${prefix}/service-accounts/:id/tokens/:tokenId` + (method === 'POST' ? '/revoke' : ''),
+      preHandler: serviceScope,
       config: {
         fasrunAuth: {
-          permission: 'service_account.manage',
+          permission: options.membership && options.authorizeAssignment ? 'authenticated' : 'service_account.manage',
           risk: { readOnly: false, destructive: true, idempotent: true },
           summary: 'Immediately revoke a service account token',
         },

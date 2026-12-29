@@ -22,6 +22,7 @@ export const team = identitySchema.table(
     orgId: text('org_id').notNull(),
     name: text('name').notNull(),
     slug: text('slug').notNull(),
+    leadMemberId: text('lead_member_id'),
     syncSource: text('sync_source').notNull().default('manual'),
     deactivatedAt: timestamp('deactivated_at', { withTimezone: true }),
     createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
@@ -32,6 +33,7 @@ export const team = identitySchema.table(
   (t) => [
     primaryKey({ name: 'pk_team', columns: [t.id] }),
     idCheck(t.id, 'tem'),
+    foreignKey({ name: 'fk_team_lead', columns: [t.orgId, t.leadMemberId], foreignColumns: [member.orgId, member.id] }),
     idCheck(t.orgId, 'org'),
     check('ck_team_name_length', sql`char_length(${t.name}) >= 1 and char_length(${t.name}) <= 200`),
     check('ck_team_slug_length', sql`char_length(${t.slug}) >= 1 and char_length(${t.slug}) <= 100`),
@@ -51,6 +53,8 @@ export const member = identitySchema.table(
     name: text('name').notNull(),
     email: text('email').notNull(),
     source: text('source').notNull().default('idp'),
+    lastActiveAt: timestamp('last_active_at', { withTimezone: true }),
+    title: text('title'),
     externalSubject: text('external_subject'),
     deactivatedAt: timestamp('deactivated_at', { withTimezone: true }),
     createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
@@ -66,6 +70,8 @@ export const member = identitySchema.table(
     check('ck_member_email_length', sql`char_length(${t.email}) >= 3 and char_length(${t.email}) <= 320`),
     check('ck_member_source', sql`${t.source} in ('idp', 'invite', 'local')`),
     check('ck_member_version_positive', sql`${t.version} >= 1`),
+    uniqueIndex('uq_member_org_id').on(t.orgId, t.id),
+    check('ck_member_title', sql`char_length(${t.title}) between 1 and 120`),
     uniqueIndex('uq_member_org_email').on(t.orgId, t.email),
     index('ix_member_org_external_subject').on(t.orgId, t.externalSubject),
     index('ix_member_org_created_id').on(t.orgId, t.createdAt, t.id),
@@ -75,6 +81,12 @@ export const member = identitySchema.table(
 export const teamDepartment = identitySchema.table(
   'team_department',
   {
+    parentId: text('parent_id'),
+    leadMemberId: text('lead_member_id'),
+    sortOrder: integer('sort_order').notNull().default(0),
+    syncSource: text('sync_source').notNull().default('manual'),
+    externalDeptId: text('external_dept_id'),
+    archivedAt: timestamp('archived_at', { withTimezone: true }),
     id: text('id').notNull(),
     orgId: text('org_id').notNull(),
     teamId: text('team_id').notNull(),
@@ -93,7 +105,21 @@ export const teamDepartment = identitySchema.table(
     check('ck_team_department_name', sql`char_length(trim(${t.name})) between 1 and 80`),
     foreignKey({ name: 'fk_department_team', columns: [t.orgId, t.teamId], foreignColumns: [team.orgId, team.id] }),
     uniqueIndex('uq_department_org_team_id').on(t.orgId, t.teamId, t.id),
-    uniqueIndex('uq_department_org_team_name').on(t.orgId, t.teamId, t.name),
+    check('ck_department_parent', sql`${t.parentId}<>${t.id}`),
+    check('ck_department_source', sql`${t.syncSource} in ('manual','feishu','slack','wecom','dingtalk','scim')`),
+    foreignKey({
+      name: 'fk_department_parent',
+      columns: [t.orgId, t.teamId, t.parentId],
+      foreignColumns: [t.orgId, t.teamId, t.id],
+    }).onDelete('restrict'),
+    foreignKey({
+      name: 'fk_department_lead',
+      columns: [t.orgId, t.leadMemberId],
+      foreignColumns: [member.orgId, member.id],
+    }),
+    uniqueIndex('uq_active_department_sibling')
+      .on(t.orgId, t.teamId, t.parentId, t.name)
+      .where(sql`${t.archivedAt} is null`),
   ],
 );
 
@@ -207,6 +233,8 @@ export const invitation = identitySchema.table(
       .$type<string[]>()
       .notNull()
       .default(sql`'[]'::jsonb`),
+    departmentId: text('department_id'),
+    roleCodes: jsonb('role_codes').$type<string[]>().notNull().default([]),
     roleCode: text('role_code').notNull().default('member'),
     tokenHash: text('token_hash').notNull(),
     status: text('status').notNull().default('pending'),
@@ -230,6 +258,7 @@ export const invitation = identitySchema.table(
   },
   (t) => [
     primaryKey({ name: 'pk_invitation', columns: [t.id] }),
+    check('ck_invitation_role_codes', sql`jsonb_typeof(${t.roleCodes})='array'`),
     idCheck(t.id, 'inv'),
     idCheck(t.orgId, 'org'),
     check('ck_invitation_source', sql`source in ('email','directory','link')`),
@@ -241,5 +270,40 @@ export const invitation = identitySchema.table(
     check('ck_invitation_uses', sql`max_uses >= 1 and used_count >= 0 and used_count <= max_uses`),
     check('ck_invitation_version_positive', sql`version >= 1`),
     uniqueIndex('uq_invitation_org_token').on(t.orgId, t.tokenHash),
+  ],
+);
+
+export const teamMemberDepartment = identitySchema.table(
+  'team_member_department',
+  {
+    updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+    version: integer('version').notNull().default(1),
+    id: text('id').notNull(),
+    orgId: text('org_id').notNull(),
+    teamId: text('team_id').notNull(),
+    memberId: text('member_id').notNull(),
+    departmentId: text('department_id').notNull(),
+    isPrimary: boolean('is_primary').notNull().default(false),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+    createdBy: text('created_by').notNull(),
+  },
+  (t) => [
+    primaryKey({ name: 'pk_team_member_department', columns: [t.id] }),
+    idCheck(t.id, 'tmd'),
+    idCheck(t.orgId, 'org'),
+    foreignKey({
+      name: 'fk_tmd_membership',
+      columns: [t.orgId, t.teamId, t.memberId],
+      foreignColumns: [teamMember.orgId, teamMember.teamId, teamMember.memberId],
+    }).onDelete('cascade'),
+    foreignKey({
+      name: 'fk_tmd_department',
+      columns: [t.orgId, t.teamId, t.departmentId],
+      foreignColumns: [teamDepartment.orgId, teamDepartment.teamId, teamDepartment.id],
+    }),
+    uniqueIndex('uq_tmd_link').on(t.orgId, t.teamId, t.memberId, t.departmentId),
+    uniqueIndex('uq_tmd_primary')
+      .on(t.orgId, t.teamId, t.memberId)
+      .where(sql`${t.isPrimary}`),
   ],
 );

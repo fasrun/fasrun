@@ -113,6 +113,20 @@
       "when": 1798448000002,
       "tag": "0015_team_departments",
       "breakpoints": true
+    },
+    {
+      "idx": 16,
+      "version": "7",
+      "when": 1798590000001,
+      "tag": "0016_multi_level_departments_and_multi_roles",
+      "breakpoints": true
+    },
+    {
+      "idx": 17,
+      "version": "7",
+      "when": 1798590000002,
+      "tag": "0017_validate_department_constraints",
+      "breakpoints": true
     }
   ]
 }

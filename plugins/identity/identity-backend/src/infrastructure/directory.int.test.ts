@@ -9,6 +9,7 @@ import {
   discoverPluginMigrations,
   runMigrations,
 } from '@fasrun/backend-defaults';
+import { teamMemberDepartment } from './schema/index.js';
 import { newId } from '@fasrun/contracts-core';
 import { createTestDatabase, type TestDatabase } from '@fasrun/test-utils';
 import pg from 'pg';
@@ -215,7 +216,40 @@ it('isolates departments by organization and team, rejects stale batches and cle
     third = teamDepartments(database, other, c.id);
   const dep = await first.create('研发', actorId),
     another = await second.create('研发', actorId);
-  await third.create('研发', actorId);
+  const foreign = await third.create('研发', actorId);
+  const product = await first.create('产品', actorId, { leadMemberId: alice.id });
+  const client = await first.create('客户端', actorId, { parentId: dep.id });
+  const twin = await first.create('客户端', actorId, { parentId: product.id });
+  await expect(first.create('客户端', actorId, { parentId: product.id })).rejects.toThrow();
+  await expect(first.update(dep.id, { parentId: client.id }, actorId)).rejects.toThrow();
+  await expect(first.update(dep.id, { parentId: foreign.id }, actorId)).rejects.toThrow();
+  await expect(first.archive(dep.id)).rejects.toThrow();
+  let parent = client.id;
+  for (let depth = 3; depth <= 6; depth++)
+    parent = (await first.create('层' + depth, actorId, { parentId: parent })).id;
+  await expect(first.create('第七层', actorId, { parentId: parent })).rejects.toThrow();
+  await first.assign(dep.id, [alice.id], actorId, [dep.id, twin.id, twin.id]);
+  expect((await first.read()).members[0]).toMatchObject({
+    primaryDepartmentId: dep.id,
+    secondaryDepartmentIds: [twin.id],
+  });
+  expect(await database.withOrg(other, (tx) => tx.select().from(teamMemberDepartment))).toHaveLength(0);
+  await expect(
+    database.withOrg(orgId, (tx) =>
+      tx.insert(teamMemberDepartment).values({
+        id: newId('tmd'),
+        orgId,
+        teamId: a.id,
+        memberId: alice.id,
+        departmentId: client.id,
+        isPrimary: true,
+        createdBy: actorId,
+      }),
+    ),
+  ).rejects.toMatchObject({ cause: { code: '23505' } });
+  await first.archive(twin.id);
+  expect((await first.read()).members[0]?.secondaryDepartmentIds).toEqual([]);
+  await first.assign(null, [alice.id], actorId, []);
   await expect(first.create('研发', actorId)).rejects.toThrow('同名');
   await expect(teamDepartments(database, other, a.id).read()).rejects.toThrow();
   const row = (await first.read()).members[0]!,
@@ -338,6 +372,34 @@ it('requires the selected team and current manager rights for reading and moving
       selection: [{ membershipId, version }],
     });
     expect(assigned.json()).toEqual({ count: 1 });
+    const bob = await directory.createMember({
+      orgId,
+      name: 'Bob',
+      email: 'bob@test.example',
+      externalSubject: 'bob',
+      actorId,
+    });
+    await directory.addMemberToTeam({ orgId, teamId: a.id, memberId: bob.id, actorId });
+    const sync = (roleCodes: string[], scopeRefId = a.id) =>
+      app.inject({
+        method: 'PUT',
+        url: '/identity/members/' + bob.id + '/roles',
+        payload: { scopeType: 'team', scopeRefId, roleCodes },
+      });
+    for (const r of ['org_admin', 'team_lead', 'platform_admin']) expect((await sync([r])).statusCode).toBe(403);
+    expect((await sync(['member'], b.id)).statusCode).toBe(403);
+    const result = await sync(['member', 'merge_approver', 'member']);
+    expect(result.statusCode, result.body).toBe(200);
+    expect(result.json<{ roles: unknown[] }>().roles).toHaveLength(2);
+    expect((await sync(['viewer'])).json<{ roles: unknown[] }>().roles).toMatchObject([{ roleCode: 'viewer' }]);
+    const batch = await app.inject({
+      method: 'POST',
+      url: '/identity/roles/assign-batch',
+      payload: { memberIds: [bob.id, alice.id], scopeType: 'team', scopeRefId: a.id, roleCodes: ['merge_approver'] },
+    });
+    expect(batch.statusCode).toBe(403);
+    expect(await roles.listActiveRoleAssignments(orgId, bob.id)).toHaveLength(1);
+    await repository.removeMemberFromTeam(orgId, a.id, bob.id);
     teamId = b.id;
     expect((await call(b.id)).statusCode).toBe(403);
     await grant('org_admin', orgId);
@@ -363,8 +425,16 @@ it('requires the selected team and current manager rights for reading and moving
       departments: [],
       members: [{ name: '林夏', departmentId: null }],
     });
+    const assign = {
+      memberId: alice.id,
+      primaryDepartmentId: created.json<{ id: string }>().id,
+      secondaryDepartmentIds: [],
+    };
+    expect((await call(a.id, 'departments/assign', assign)).statusCode).toBe(403);
     teamId = null;
     expect((await call(b.id)).statusCode).toBe(403);
+    expect((await call(a.id, 'departments/assign', assign)).statusCode).toBe(200);
+    expect((await call(b.id, 'departments/assign', assign)).statusCode).toBe(409);
   } finally {
     await app.close();
   }

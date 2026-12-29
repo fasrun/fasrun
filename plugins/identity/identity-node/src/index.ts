@@ -393,6 +393,7 @@ export interface MemberOffboardingService {
   offboardMember(input: {
     readonly orgId: string;
     readonly memberId: string;
+    readonly handoverMemberId?: string;
     readonly triggeredBy: OffboardingTrigger;
     readonly reason?: string;
     readonly actorId: string;
@@ -511,6 +512,15 @@ export const personalSettingsServiceRef = createServiceRef<PersonalSettingsServi
 
 /** Platform-level organization provisioning, 5-category settings, release approval gates, and backup monitoring (SF-8 T003, D-3, R-identity-009). */
 export interface PlatformAdminService {
+  updateOrganization?(input: {
+    orgId: string;
+    actorId: string;
+    requestId: string;
+    name?: string | undefined;
+    maxPatDays?: number | undefined;
+    initialMonthlyBudgetUsd?: number | undefined;
+    reactivate?: boolean;
+  }): Promise<PlatformOrganizationSummary>;
   listOrganizations(): Promise<readonly PlatformOrganizationSummary[]>;
   provisionOrganization(input: {
     readonly payload: ProvisionOrganizationPayload;

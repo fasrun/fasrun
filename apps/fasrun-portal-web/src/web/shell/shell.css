@@ -618,6 +618,57 @@
   z-index: 35;
   user-select: none;
 }
+.fr-shell .workspace-card {
+  display: flex;
+  align-items: center;
+  gap: var(--fasrun-space-2, 8px);
+  text-align: left;
+  color: var(--fasrun-color-text-primary);
+  background: transparent;
+  width: 100%;
+  padding: var(--fasrun-space-3, 12px);
+  border: 0;
+  cursor: pointer;
+  font: inherit;
+  justify-content: center;
+}
+.fr-shell .workspace-card:is(:hover, [aria-expanded='true']) {
+  background: var(--fasrun-color-surface-elevated);
+}
+.fr-shell .workspace-avatar {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 28px;
+  height: 28px;
+  background: var(--fasrun-brand-500);
+  color: var(--fasrun-color-accent-contrast);
+  border-radius: var(--fasrun-radius-md);
+}
+.fr-shell .workspace-meta {
+  display: grid;
+  flex: 1;
+  min-width: 0;
+  gap: var(--fasrun-space-1, 4px);
+}
+.fr-shell .workspace-title {
+  font-weight: 600;
+}
+.fr-shell .workspace-sub-row {
+  display: flex;
+  gap: var(--fasrun-space-1, 4px);
+  color: var(--fasrun-color-text-muted);
+  font-size: var(--fasrun-font-size-xs, 12px);
+  min-width: 0;
+}
+.fr-shell .workspace-card :is(.workspace-title, .workspace-sub, .role-mini-badge) {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.fr-shell .workspace-card .role-mini-badge {
+  max-width: 48%;
+}
 .fr-shell .sidebar-edge-wrap {
   position: absolute;
   top: 50%;
@@ -1989,7 +2040,9 @@
 [data-theme='light'] .fr-body > main:has(> .fr-content > .c9-connectors) {
   background: #f5f7fb;
 }
-.fr-shell .fr-content h1:not(.wc-page-title h1, .hb-title, .repo-title h1, .agent-greeting h1, .agent-skill-center h1, .ib-blank h1) {
+.fr-shell
+  .fr-content
+  h1:not(.wc-page-title h1, .hb-title, .repo-title h1, .agent-greeting h1, .agent-skill-center h1, .ib-blank h1) {
   font-size: 17px !important;
   letter-spacing: -0.015em;
   font-weight: 700;

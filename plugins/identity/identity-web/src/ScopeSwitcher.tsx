@@ -63,16 +63,16 @@ export function ScopeSwitcher({
   const cancelClose = () => window.clearTimeout(closeTimer.current);
   useEffect(() => cancelClose, [open]);
   const card = variant === 'workspace-card';
-  const prefix = variant === 'breadcrumb' ? 'breadcrumb-scope' : 'scope-switcher';
-  const org = activeOrg?.name ?? '星河科技',
-    team = activeTeam?.name ?? (account ? msg('选择团队') : msg('全部团队'));
+  const prefix = card ? 'sidebar-scope' : variant === 'breadcrumb' ? 'breadcrumb-scope' : 'scope-switcher';
+  const org = activeOrg?.name ?? msg('选择组织'),
+    team = activeTeam?.name ?? (!account && activeOrg?.allTeamsOption ? msg('全部团队') : msg('选择团队'));
   const label = org + ' / ' + team;
   function choose(id: string | null, orgId = currentOrgId) {
     setOpen(false);
     onSelectScope(orgId, id);
   }
   const teams = activeOrg
-    ? [...(!account && activeOrg.allTeamsOption ? [{ teamId: null, name: msg('全部团队') }] : []), ...activeOrg.teams]
+    ? [...(activeOrg.allTeamsOption ? [{ teamId: null, name: msg('全部团队') }] : []), ...activeOrg.teams]
     : [];
   const options =
     open &&
@@ -159,14 +159,14 @@ export function ScopeSwitcher({
       }
       onFocus={account ? cancelClose : undefined}
       onBlur={
-        account
+        account || card
           ? (event) => {
               if (open && event.relatedTarget && !event.currentTarget.contains(event.relatedTarget)) setOpen(false);
             }
           : undefined
       }
       onKeyDown={
-        account
+        account || card
           ? (event) => {
               if (open && (event.key === 'ArrowLeft' || event.key === 'Escape')) {
                 event.preventDefault();
@@ -211,6 +211,7 @@ export function ScopeSwitcher({
       ) : variant !== 'default' ? (
         <button
           type="button"
+          ref={trigger}
           className={card ? 'workspace-card' : 'breadcrumb-parent'}
           data-testid={prefix + '-trigger'}
           aria-haspopup="dialog"
@@ -272,7 +273,7 @@ export function ScopeSwitcher({
         >
           <Layers size={15} aria-hidden="true" />
           <span data-testid="scope-switcher-label">
-            {activeOrg?.name ?? '星河科技'} / {activeTeam ? activeTeam.name : msg('全部团队')}
+            {activeOrg?.name ?? msg('选择组织')} / {activeTeam ? activeTeam.name : msg('全部团队')}
           </span>
           <span
             style={{

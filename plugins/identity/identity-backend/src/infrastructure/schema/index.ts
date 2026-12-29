@@ -7,6 +7,7 @@ export {
   member,
   team,
   teamDepartment,
+  teamMemberDepartment,
   teamMember,
 } from './directory.js';
 export { organization } from './organization.js';

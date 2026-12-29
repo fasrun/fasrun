@@ -10,11 +10,22 @@ import {
 import type { DirectoryCandidate, InvitationSummary } from '@fasrun/plugin-identity-common';
 import { BASE_ROLES, APPROVAL_ROLES, GOVERNANCE_ROLES, RESOURCE_ROLES, roleLabelZh } from './role-labels.js';
 import { RoleOptions } from './RoleOptions.js';
-import { Button, PenLine } from '@fasrun/ui';
+import { Assets, MemberDetails, RoleChecks, departmentPath, useMemberInfo, type Preview } from './MemberGovernance.js';
+import { Button, PenLine, SlideOverDrawer } from '@fasrun/ui';
 import { MemberDirectory, type DirectoryView } from './MemberDirectory.js';
 import { TeamMemberTable } from './TeamMemberTable.js';
 import { memberStyles } from './member-styles.js';
 export interface Person {
+  protectedMember?: boolean;
+  title?: string | null;
+  primaryDepartmentId?: string | null;
+  secondaryDepartmentIds?: string[];
+  lastActiveAt?: string | null;
+  githubUsername?: string | null;
+  githubOAuth?: boolean;
+  linkedProviders?: string[];
+  oidcLinked?: boolean;
+
   source?: string;
   departmentId?: string | null;
   membershipId?: string;
@@ -24,10 +35,13 @@ export interface Person {
   name: string;
   email: string;
   status: string;
-  teams: { id: string; name: string }[];
+  teams: { id: string; name: string; primaryDepartmentId?: string | null; secondaryDepartmentIds?: string[] }[];
   roles: { assignmentId: string; scopeName: string; scopeRefId?: string; scopeType?: string; roleCode: string }[];
 }
 interface Team {
+  leadMemberId?: string;
+  leadName?: string;
+  departmentCount?: number;
   canManage?: boolean;
   id: string;
   name: string;
@@ -39,7 +53,14 @@ interface Team {
 export interface DirectoryData {
   orgId?: string;
   teamId?: string | null;
-  departments?: { id: string; name: string }[];
+  departments?: {
+    id: string;
+    name: string;
+    parentId?: string | null;
+    leadMemberId?: string | null;
+    sortOrder?: number;
+    teamId?: string;
+  }[];
   canAdmin: boolean;
   members: Person[];
   teams: Team[];
@@ -49,6 +70,8 @@ export interface DirectoryData {
   accounts: { id: string; name: string }[];
 }
 export interface MemberApi {
+  read?: <T>(path: string, signal: AbortSignal) => Promise<T>;
+  selectTeam?: (team: string) => void;
   data: DirectoryData;
   actorId?: string;
   loadOrganization?: (signal: AbortSignal, accounts: boolean) => Promise<DirectoryData>;
@@ -57,7 +80,7 @@ export interface MemberApi {
   write: (
     path: string,
     payload: object,
-    method?: 'PATCH' | 'DELETE',
+    method?: 'PUT' | 'PATCH' | 'DELETE',
   ) => Promise<{
     items?: { email?: string; code?: string; acceptUrl?: string; delivery?: string }[];
     acceptUrl?: string;
@@ -91,6 +114,7 @@ const split = (s: string) => [
   ),
 ];
 type Panel =
+  | '成员详情'
   | '邀请成员'
   | '新建团队'
   | '编辑团队'
@@ -123,9 +147,15 @@ export function MemberManagement({
     params.get('tab') === 'teams' ? 'teams' : params.get('tab') === 'groups' ? 'groups' : 'members',
   );
   const [organizationView, setOrganizationView] = useState(false);
-  const scoped = api.data.teamId !== undefined;
+  const scoped = !!api.data.teamId;
+  const canAccounts = canManageServiceAccounts || (scoped && !api.data.canAdmin);
   const useOrganization =
-    scoped && (tab === 'groups' || tab === 'teams' || tab === 'sync' || tab === 'service-accounts' || organizationView);
+    scoped &&
+    ((tab === 'groups' && api.data.canAdmin) ||
+      tab === 'teams' ||
+      tab === 'sync' ||
+      (tab === 'service-accounts' && api.data.canAdmin) ||
+      organizationView);
   const [org, setOrg] = useState<{ base: DirectoryData; data?: DirectoryData; error?: string }>();
   const [retry, reload] = useState(0);
   const { loadOrganization, data: base } = api;
@@ -190,7 +220,8 @@ export function MemberManagement({
     window.addEventListener('fasrun:create-team', create);
     return () => window.removeEventListener('fasrun:create-team', create);
   }, [admin]);
-  const dialog = useRef<HTMLDialogElement>(null);
+  const dialog = useRef<HTMLFormElement>(null);
+  const preview = useMemberInfo<Preview>(api, panel === '5 步离职' ? 'members/' + target + '/offboarding-preview' : '');
   const selected = teams.find((t) => t.id === target),
     person = members.find((v) => v.id === target);
   const show = (p: Panel, id = '') => {
@@ -204,9 +235,6 @@ export function MemberManagement({
     paste('');
     open(p);
   };
-  useEffect(() => {
-    if (panel && !dialog.current?.open) dialog.current?.showModal?.();
-  }, [panel, loaded?.data]);
   useEffect(() => {
     if (panel !== '邀请成员' || source !== 'directory') return;
     let active = true;
@@ -224,6 +252,13 @@ export function MemberManagement({
       active = false;
     };
   }, [panel, source, provider, api.candidates]);
+  const serviceList = useMemberInfo<{ items: DirectoryData['accounts'] }>(
+    api,
+    tab === 'service-accounts' && !admin && directory.teamId
+      ? 'service-accounts?scopeType=team&scopeRefId=' + encodeURIComponent(directory.teamId)
+      : '',
+    directory,
+  );
   const pending = invitations.filter((i) => i.status === 'pending').length;
   const teamOptions = teams.map((t) => (
     <option key={t.id} value={t.id}>
@@ -242,7 +277,7 @@ export function MemberManagement({
       <option value="slack">Slack</option>
     </select>
   );
-  async function send(path: string, body: object = {}, method?: 'PATCH' | 'DELETE', stay = false) {
+  async function send(path: string, body: object = {}, method?: 'PUT' | 'PATCH' | 'DELETE', stay = false) {
     if (busy) return;
     working(true);
     fail('');
@@ -279,7 +314,7 @@ export function MemberManagement({
       );
       if (!stay) open(null);
       if (path === 'invitations') setTab('invitations');
-      if (stay && method !== 'DELETE') dialog.current?.querySelector('form')?.reset();
+      if (stay && method !== 'DELETE') dialog.current?.reset();
       api.refresh();
       if (path === 'teams' || method === 'PATCH' || (path.startsWith('teams/') && path.endsWith('/deactivate')))
         await api.refreshScopes?.();
@@ -295,10 +330,21 @@ export function MemberManagement({
     const data = new FormData(e.currentTarget);
     const value = (key: string) => ((data.get(key) as string | null) ?? '').trim();
     const teamIds = directory.teamId ? [directory.teamId] : data.getAll('teams').map(String);
-    const grant = { teamIds, roleCode: roles };
+    const roleCodes = data.getAll('roleCodes').map(String);
+    if (['邀请成员', '重新激活'].includes(panel ?? '') && !roleCodes.length) return fail('请至少选择一个角色');
+    const department = directory.departments?.find((d) => d.id === value('departmentId'));
+    if (department && (teamIds.length !== 1 || (department.teamId && teamIds[0] !== department.teamId)))
+      return fail('预选主部门时请只勾选该部门所属的团队');
+    const grant = {
+      teamIds,
+      roleCode: roleCodes[0],
+      roleCodes,
+      ...(value('departmentId') ? { departmentId: value('departmentId') } : {}),
+    };
     switch (panel) {
       case '邀请成员': {
-        if ((!admin || source === 'link' || roles === 'team_lead') && !teamIds.length) return fail('请选择目标团队');
+        if ((!admin || source === 'link' || roleCodes.includes('team_lead')) && !teamIds.length)
+          return fail('请选择目标团队');
         const entries = contacts.filter((c) => data.getAll('contacts').includes(c.externalUserId));
         if (source === 'directory' && !entries.length) return fail('请勾选通讯录成员');
         return send('invitations', {
@@ -319,7 +365,16 @@ export function MemberManagement({
       case '编辑团队':
         return send(
           selected ? 'teams/' + target : 'teams',
-          { name: value('name'), slug: value('slug'), ...(value('lead') ? { leadMemberId: value('lead') } : {}) },
+          {
+            name: value('name'),
+            slug: value('slug'),
+            ...(value('lead')
+              ? {
+                  leadMemberId: value('lead'),
+                  ...(selected ? { revokePreviousLead: value('revokeLead') === 'on' } : {}),
+                }
+              : {}),
+          },
           selected ? 'PATCH' : undefined,
         );
       case '增删成员':
@@ -333,10 +388,13 @@ export function MemberManagement({
           scopeRefId: value('scope') || api.orgId,
         });
       case '重新激活':
-        if (teamOnlyRoles.has(roles) && !teamIds.length) return fail('请选择目标团队');
+        if (roleCodes.includes('team_lead') && !teamIds.length) return fail('请选择目标团队');
         return send('members/' + target + '/reactivate', grant);
       case '5 步离职':
-        return send('members/' + target + '/deactivate', { reason: value('reason') });
+        return send('members/' + target + '/deactivate', {
+          reason: value('reason'),
+          ...(value('handover') ? { handoverMemberId: value('handover') } : {}),
+        });
       case '停用团队':
         return send('teams/' + target + '/deactivate');
       case '撤销角色':
@@ -374,12 +432,13 @@ export function MemberManagement({
               <div className="mi-grow">
                 <strong>{v.email ?? '团队邀请链接'}</strong> <em>{labels[v.source]}</em>
                 <small>
-                  {roleLabelZh(v.roleCode)} ·{' '}
+                  {(v.roleCodes ?? [v.roleCode]).map(roleLabelZh).join('、')} ·{' '}
                   {v.teamIds
                     .map((id) => teams.find((t) => t.id === id)?.name)
                     .filter(Boolean)
                     .join('、')}{' '}
-                  · {v.usedCount}/{v.maxUses} 次
+                  {(v.teamCount ?? 0) > v.teamIds.length && '等 ' + v.teamCount + ' 个团队 '}· {v.usedCount}/{v.maxUses}{' '}
+                  次
                 </small>
               </div>
               <div>
@@ -405,7 +464,13 @@ export function MemberManagement({
           ))}
         </>
       )}
-      {tab === 'service-accounts' && canManageServiceAccounts && <ServiceAccounts api={api} />}
+      {tab === 'service-accounts' &&
+        canAccounts &&
+        (serviceList?.error ? (
+          <p role="alert">{serviceList.error}</p>
+        ) : (
+          <ServiceAccounts api={{ ...api, data: { ...directory, accounts: serviceList?.data?.items ?? accounts } }} />
+        ))}
       {tab === 'sync' && admin && (
         <>
           <div className="mi-row">
@@ -465,12 +530,21 @@ export function MemberManagement({
   return (
     <section className="mi fr-list-page member-directory" data-testid="page-admin-members">
       <style>{memberStyles}</style>
+      <div className="mi-breadcrumb">
+        {orgName} / {base.teamId ? base.teams[0]?.name : '全部团队'}
+      </div>
       <MemberDirectory
         view={tab}
         loadingPanel={loadingPanel}
         onViewTeam={
-          scoped
-            ? () => {
+          api.selectTeam || scoped
+            ? (id) => {
+                if (id && api.selectTeam && teams.some((t) => t.id === id)) {
+                  setOrganizationView(false);
+                  api.selectTeam(id);
+                  setTab('members');
+                  return;
+                }
                 setOrganizationView(true);
                 setTab('members');
               }
@@ -487,7 +561,7 @@ export function MemberManagement({
                 <>
                   {admin && <button onClick={() => setOrganizationView(true)}>组织成员管理</button>}
                   {admin && <button onClick={() => setTab('sync')}>目录同步与关联</button>}
-                  {canManageServiceAccounts && <button onClick={() => setTab('service-accounts')}>服务账号</button>}
+                  {canAccounts && <button onClick={() => setTab('service-accounts')}>服务账号</button>}
                 </>
               }
             />
@@ -508,9 +582,10 @@ export function MemberManagement({
           </>
         )}
         addGroupMember={
-          admin
+          admin || scoped
             ? (code) =>
-                [...BASE_ROLES, ...APPROVAL_ROLES, ...GOVERNANCE_ROLES].some((role) => role === code) && (
+                [...BASE_ROLES, ...APPROVAL_ROLES, ...GOVERNANCE_ROLES].some((role) => role === code) &&
+                (admin || (!organizationOnlyRoles.has(code) && code !== 'team_lead')) && (
                   <Button
                     size="xs"
                     variant="primary"
@@ -529,6 +604,9 @@ export function MemberManagement({
             ? (v) =>
                 v.status === 'active' ? (
                   <>
+                    <Button size="xs" onClick={() => show('成员详情', v.id)}>
+                      成员详情
+                    </Button>
                     <Button size="xs" onClick={() => show('授角色', v.id)}>
                       ＋ 授角色
                     </Button>
@@ -544,7 +622,6 @@ export function MemberManagement({
             : undefined
         }
         editTeam={(t) =>
-          admin &&
           t.canManage !== false && (
             <button className="mi-edit" aria-label={'编辑团队 ' + t.name} onClick={() => show('编辑团队', t.id)}>
               <PenLine size={15} />
@@ -585,10 +662,10 @@ export function MemberManagement({
         tools={{
           invitations: { label: '待接受邀请', count: pending },
           ...(admin && { sync: { label: '目录同步与关联', count: links.length } }),
-          ...(canManageServiceAccounts && { 'service-accounts': { label: '服务账号', count: accounts.length } }),
+          ...(canAccounts && { 'service-accounts': { label: '服务账号', count: accounts.length } }),
         }}
         create={
-          (tab === 'members' || tab === 'invitations') && directory.teamId !== null
+          (tab === 'members' || tab === 'invitations') && (admin || teams.length > 0)
             ? { label: '邀请成员', onClick: () => show('邀请成员') }
             : tab === 'teams' && admin
               ? { label: '新建团队', onClick: () => show('新建团队') }
@@ -613,240 +690,297 @@ export function MemberManagement({
       >
         {toolPanels}
       </MemberDirectory>
-      {!loadingPanel && panel && (
-        <dialog
-          className="mi-panel"
-          ref={dialog}
-          aria-label={panel}
-          onCancel={(e) => {
-            e.preventDefault();
+      {panel === '成员详情' && person && (
+        <SlideOverDrawer title={panel} onClose={() => open(null)}>
+          <div className="mi mi-panel">
+            <MemberDetails
+              person={person}
+              api={api}
+              data={directory}
+              act={show}
+              badges={<p>{person.roles.map((r) => roleLabelZh(r.roleCode) + ' · ' + r.scopeName).join('、')}</p>}
+            />
+          </div>
+        </SlideOverDrawer>
+      )}
+      {!loadingPanel && panel && panel !== '成员详情' && (
+        <SlideOverDrawer
+          title={panel}
+          onClose={() => {
             if (!busy) open(null);
           }}
         >
-          <form onSubmit={(e) => void submit(e)}>
-            <header className="mi-row">
-              <h2 className="mi-grow">
-                {panel} {selected?.name ?? person?.name}
-              </h2>
-              <Button type="button" disabled={busy} onClick={() => open(null)}>
-                关闭
-              </Button>
-            </header>
-            {messages}
-            {panel === '邀请成员' && (
-              <>
-                <nav>
-                  {['email', 'directory', 'link'].map((t) => (
-                    <button
-                      type="button"
-                      key={t}
-                      aria-pressed={source === t}
-                      onClick={() => {
-                        mode(t);
-                        setRole('member');
-                        fail('');
-                      }}
-                    >
-                      {labels[t]}
-                    </button>
-                  ))}
-                </nav>
-                {source === 'email' ? (
-                  <>
-                    <label>
-                      邀请邮箱 · 最多 100 人
-                      <textarea
-                        required
-                        rows={5}
-                        placeholder="粘贴多个邮箱，以逗号或换行分隔"
-                        value={emails}
-                        onChange={(e) => paste(e.target.value)}
-                      />
-                    </label>
-                    {members
-                      .filter((m) => split(emails).includes(m.email.toLowerCase()))
-                      .map((v) => (
-                        <small key={v.id}>
-                          {v.email} {v.status === 'active' ? '已加入组织' : '已离职，请联系组织管理员重新激活'}
-                        </small>
-                      ))}
-                  </>
-                ) : source === 'directory' ? (
-                  <>
-                    {providerField}
-                    {contacts.map((c) => (
-                      <label key={c.externalUserId}>
-                        <input name="contacts" type="checkbox" value={c.externalUserId} /> {c.name} · {c.email}
-                      </label>
+          <div className="mi mi-panel">
+            <form ref={dialog} onSubmit={(e) => void submit(e)}>
+              {person && (
+                <strong>
+                  {person.name} · {person.email}
+                </strong>
+              )}
+              {messages}
+              {panel === '邀请成员' && (
+                <>
+                  <nav>
+                    {['email', 'directory', 'link'].map((t) => (
+                      <button
+                        type="button"
+                        key={t}
+                        aria-pressed={source === t}
+                        onClick={() => {
+                          mode(t);
+                          setRole('member');
+                          fail('');
+                        }}
+                      >
+                        {labels[t]}
+                      </button>
                     ))}
-                  </>
-                ) : (
-                  <>
-                    <label>
-                      最大使用人数
-                      <input name="limit" type="number" min={1} max={1000} defaultValue={10} required />
-                    </label>
-                    <label>
-                      有效小时数
-                      <input name="hours" type="number" min={1} max={720} defaultValue={168} required />
-                    </label>
-                    <label>
-                      限定邮箱域名
-                      <input name="domains" placeholder="example.com" />
-                    </label>
-                  </>
-                )}
-              </>
-            )}
-            {['邀请成员', '授角色', '重新激活'].includes(panel) && (
-              <>
-                {panel === '授角色' && !target && (
-                  <label>
-                    选择成员
-                    <select required name="member" defaultValue="">
-                      <option value="" disabled>
-                        请选择在职成员
-                      </option>
-                      {memberOptions}
-                    </select>
-                  </label>
-                )}
-                <label>
-                  {panel === '授角色' ? '追加角色' : '初始角色'}
-                  <select
-                    aria-label={panel === '授角色' ? '追加角色' : '初始角色'}
-                    value={roles}
-                    onChange={(e) => setRole(e.target.value)}
-                  >
-                    <RoleOptions canAdmin={admin} />
-                  </select>
-                </label>
-                {admin && (
-                  <small>
-                    {panel === '授角色' ? '追加职责会保留已有角色。' : '可在成员加入后追加审批职责。'}
-                    节点归属请在「执行节点」中管理。
-                  </small>
-                )}
-                {panel === '授角色' ? (
-                  <label>
-                    授权范围
-                    <select
-                      defaultValue={directory.teamId && !organizationOnlyRoles.has(roles) ? directory.teamId : ''}
-                      key={roles}
-                      name="scope"
-                      disabled={organizationOnlyRoles.has(roles)}
-                      required={teamOnlyRoles.has(roles)}
-                    >
-                      {!teamOnlyRoles.has(roles) && <option value="">全组织</option>}
-                      {!organizationOnlyRoles.has(roles) && teamOptions}
-                    </select>
-                    {teamOnlyRoles.has(roles) && !teams.length && <small>暂无活跃团队，请先新建团队。</small>}
-                  </label>
-                ) : (
-                  <fieldset>
-                    <legend>加入团队</legend>
-                    {teams.map((t) => (
-                      <label key={t.id}>
-                        <input
-                          type="checkbox"
-                          value={t.id}
-                          name="teams"
-                          disabled={!!directory.teamId}
-                          defaultChecked={target === t.id || teams.length === 1}
+                  </nav>
+                  {source === 'email' ? (
+                    <>
+                      <label>
+                        邀请邮箱 · 最多 100 人
+                        <textarea
+                          required
+                          rows={5}
+                          placeholder="粘贴多个邮箱，以逗号或换行分隔"
+                          value={emails}
+                          onChange={(e) => paste(e.target.value)}
                         />
-                        {t.name}
                       </label>
-                    ))}
-                  </fieldset>
-                )}
-              </>
-            )}
-            {['编辑团队', '新建团队'].includes(panel) && (
-              <>
-                <label>
-                  团队名称
-                  <input name="name" required defaultValue={selected?.name} />
-                </label>
-                <label>
-                  团队标识
-                  <input name="slug" required defaultValue={selected?.slug} />
-                </label>
-                {!selected && (
-                  <label>
-                    负责人
-                    <select name="lead">
-                      <option value="">稍后指定</option>
-                      {memberOptions}
-                    </select>
-                  </label>
-                )}
-              </>
-            )}
-            {panel === '增删成员' && (
-              <>
-                {people
-                  .filter((v) => v.teams.some((t) => t.id === target))
-                  .map((v) => (
-                    <div className="mi-row" key={v.id}>
-                      <span className="mi-grow">{v.name}</span>
-                      {(admin || canRemove(v, target)) && (
-                        <button
-                          disabled={busy}
-                          type="button"
-                          className="mi-risk"
-                          onClick={() => void send('teams/' + target + '/members/' + v.id, {}, 'DELETE', true)}
-                        >
-                          移出团队
-                        </button>
-                      )}
-                    </div>
-                  ))}
-                <label>
-                  添加已有组织成员
-                  {admin ? (
-                    <select name="member" required>
-                      <option value="">选择成员</option>
-                      {people
-                        .filter((v) => !v.teams.some((t) => t.id === target))
+                      {members
+                        .filter((m) => split(emails).includes(m.email.toLowerCase()))
                         .map((v) => (
-                          <option key={v.id} value={v.id}>
-                            {v.name}
-                          </option>
+                          <small key={v.id}>
+                            {v.email} {v.status === 'active' ? '已加入组织' : '已离职，请联系组织管理员重新激活'}
+                          </small>
                         ))}
-                    </select>
+                    </>
+                  ) : source === 'directory' ? (
+                    <>
+                      {providerField}
+                      {contacts.map((c) => (
+                        <label key={c.externalUserId}>
+                          <input name="contacts" type="checkbox" value={c.externalUserId} /> {c.name} · {c.email}
+                        </label>
+                      ))}
+                    </>
                   ) : (
-                    <input name="member" placeholder="输入组织成员邮箱或编号" required />
+                    <>
+                      <label>
+                        最大使用人数
+                        <input name="limit" type="number" min={1} max={1000} defaultValue={10} required />
+                      </label>
+                      <label>
+                        有效小时数
+                        <input name="hours" type="number" min={1} max={720} defaultValue={168} required />
+                      </label>
+                      <label>
+                        限定邮箱域名
+                        <input name="domains" placeholder="example.com" />
+                      </label>
+                    </>
                   )}
-                </label>
-              </>
-            )}
-            {panel === '5 步离职' && (
-              <>
-                <p>停用成员、吊销节点、转派待办、暂停工作、撤销会话与凭据。请确认已完成交接。</p>
+                </>
+              )}
+              {['邀请成员', '授角色', '重新激活'].includes(panel) && (
+                <>
+                  {panel === '授角色' && !target && (
+                    <label>
+                      选择成员
+                      <select required name="member" defaultValue="">
+                        <option value="" disabled>
+                          请选择在职成员
+                        </option>
+                        {memberOptions}
+                      </select>
+                    </label>
+                  )}
+                  {panel === '授角色' ? (
+                    <label>
+                      追加角色
+                      <select aria-label="追加角色" value={roles} onChange={(e) => setRole(e.target.value)}>
+                        <RoleOptions canAdmin={admin} />
+                      </select>
+                    </label>
+                  ) : (
+                    <>
+                      <RoleChecks admin={admin} initial={['member']} />
+                      {!!directory.departments?.length && (
+                        <label>
+                          预选主部门
+                          <select name="departmentId">
+                            <option value="">未分配部门</option>
+                            {directory.departments.map((d) => (
+                              <option value={d.id} key={d.id}>
+                                {!directory.teamId && teams.find((t) => t.id === d.teamId)?.name + ' / '}
+                                {departmentPath(directory, d.id)}
+                              </option>
+                            ))}
+                          </select>
+                        </label>
+                      )}
+                    </>
+                  )}
+                  {panel === '授角色' ? (
+                    <label>
+                      授权范围
+                      <select
+                        defaultValue={directory.teamId && !organizationOnlyRoles.has(roles) ? directory.teamId : ''}
+                        key={roles}
+                        name="scope"
+                        disabled={organizationOnlyRoles.has(roles)}
+                        required={teamOnlyRoles.has(roles)}
+                      >
+                        {admin && !teamOnlyRoles.has(roles) && <option value="">全组织</option>}
+                        {!organizationOnlyRoles.has(roles) && teamOptions}
+                      </select>
+                      {teamOnlyRoles.has(roles) && !teams.length && <small>暂无活跃团队，请先新建团队。</small>}
+                    </label>
+                  ) : (
+                    <fieldset>
+                      <legend>加入团队</legend>
+                      {teams.map((t) => (
+                        <label key={t.id}>
+                          <input
+                            type="checkbox"
+                            value={t.id}
+                            name="teams"
+                            disabled={!!directory.teamId}
+                            defaultChecked={target === t.id || teams.length === 1 || directory.teamId === t.id}
+                          />
+                          {t.name}
+                        </label>
+                      ))}
+                    </fieldset>
+                  )}
+                </>
+              )}
+              {['编辑团队', '新建团队'].includes(panel) && (
+                <>
+                  <label>
+                    团队名称
+                    <input name="name" required defaultValue={selected?.name} />
+                  </label>
+                  <label>
+                    团队标识
+                    <input name="slug" required defaultValue={selected?.slug} />
+                  </label>
+                  {admin && (
+                    <label>
+                      负责人
+                      <select name="lead" defaultValue={selected?.leadMemberId ?? ''}>
+                        <option value="">稍后指定</option>
+                        {memberOptions}
+                      </select>
+                    </label>
+                  )}
+                </>
+              )}
+              {panel === '编辑团队' && selected?.leadMemberId && admin && (
                 <label>
-                  离职原因
-                  <input name="reason" required />
+                  <input type="checkbox" name="revokeLead" />
+                  同时撤销原负责人的团队负责人角色
                 </label>
-              </>
-            )}
-            {['撤销角色', '停用团队', '撤销邀请'].includes(panel) && (
-              <p>操作将立即生效，相关权限或访问入口将失效。确认继续？</p>
-            )}
-            <footer>
-              <Button type="submit" variant="primary" disabled={busy || (teamOnlyRoles.has(roles) && !teams.length)}>
-                {busy
-                  ? '提交中…'
-                  : panel === '邀请成员'
-                    ? source === 'link'
-                      ? '生成一次性展示链接'
-                      : '发送邀请'
-                    : panel === '增删成员'
-                      ? '添加成员'
-                      : '确认' + panel}
-              </Button>
-            </footer>
-          </form>
-        </dialog>
+              )}
+              {panel === '增删成员' && (
+                <>
+                  {people
+                    .filter((v) => v.teams.some((t) => t.id === target))
+                    .map((v) => (
+                      <div className="mi-row" key={v.id}>
+                        <span className="mi-grow">{v.name}</span>
+                        {(admin || canRemove(v, target)) && (
+                          <button
+                            disabled={busy}
+                            type="button"
+                            className="mi-risk"
+                            onClick={() => void send('teams/' + target + '/members/' + v.id, {}, 'DELETE', true)}
+                          >
+                            移出团队
+                          </button>
+                        )}
+                      </div>
+                    ))}
+                  <label>
+                    添加已有组织成员
+                    {admin ? (
+                      <select name="member" required>
+                        <option value="">选择成员</option>
+                        {people
+                          .filter((v) => !v.teams.some((t) => t.id === target))
+                          .map((v) => (
+                            <option key={v.id} value={v.id}>
+                              {v.name}
+                            </option>
+                          ))}
+                      </select>
+                    ) : (
+                      <input name="member" placeholder="输入组织成员邮箱或编号" required />
+                    )}
+                  </label>
+                </>
+              )}
+              {panel === '5 步离职' && (
+                <>
+                  <ol>
+                    {['停用账号并撤销会话与凭据', '吊销节点', '暂停并交接在途工作', '转派待办', '保留历史记录'].map(
+                      (v) => (
+                        <li key={v}>{v}</li>
+                      ),
+                    )}
+                  </ol>
+                  {preview?.data ? (
+                    <>
+                      <Assets preview={preview.data} />
+                      <label>
+                        交接人
+                        <select name="handover">
+                          <option value="">按工作所属团队自动交接</option>
+                          {preview.data.suggestedHandoverMembers.map((p) => (
+                            <option key={p.id} value={p.id}>
+                              {p.name} · {p.email}
+                            </option>
+                          ))}
+                        </select>
+                      </label>
+                    </>
+                  ) : (
+                    api.read && (preview?.error ?? '正在预检…')
+                  )}
+                  <label>
+                    离职原因
+                    <input name="reason" required />
+                  </label>
+                </>
+              )}
+              {['撤销角色', '停用团队', '撤销邀请'].includes(panel) && (
+                <p>操作将立即生效，相关权限或访问入口将失效。确认继续？</p>
+              )}
+              <footer>
+                <Button
+                  type="submit"
+                  variant="primary"
+                  disabled={
+                    busy ||
+                    (!!api.read && panel === '5 步离职' && !preview?.data?.canOffboard) ||
+                    (teamOnlyRoles.has(roles) && !teams.length)
+                  }
+                >
+                  {busy
+                    ? '提交中…'
+                    : panel === '邀请成员'
+                      ? source === 'link'
+                        ? '生成一次性展示链接'
+                        : '发送邀请'
+                      : panel === '增删成员'
+                        ? '添加成员'
+                        : '确认' + panel}
+                </Button>
+              </footer>
+            </form>
+          </div>
+        </SlideOverDrawer>
       )}
     </section>
   );

@@ -157,7 +157,11 @@ export async function loadOrganizationDirectory(get: Get, canManageServiceAccoun
   const base = baseDirectory;
   const rows = async <K extends keyof Omit<DirectoryData, 'canAdmin'>>(path: string) =>
     (await get<{ items: DirectoryData[K] }>(base + path)).items;
-  const roster = get<{ items: DirectoryData['members']; canAdmin?: boolean }>(base + 'members');
+  const roster = get<{
+    items: DirectoryData['members'];
+    departments?: DirectoryData['departments'];
+    canAdmin?: boolean;
+  }>(base + 'members');
   const [members, teams, invitations, runs, links, accounts] = await Promise.all([
     roster,
     rows<'teams'>('teams'),
@@ -171,6 +175,7 @@ export async function loadOrganizationDirectory(get: Get, canManageServiceAccoun
   return {
     canAdmin: members.canAdmin ?? false,
     members: members.items,
+    departments: members.departments ?? [],
     teams,
     invitations,
     runs,
@@ -195,15 +200,9 @@ export async function adminData(
       if (!teamId)
         return {
           directory: {
-            teamId: null,
+            ...(await loadOrganizationDirectory(get, permissions.has('service_account.manage'))),
             orgId,
-            canAdmin: admin,
-            members: [],
-            teams: [],
-            invitations: [],
-            runs: [],
-            links: [],
-            accounts: [],
+            teamId: null,
           },
         };
       const data = await get<DirectoryData>(baseDirectory + 'teams/' + encodeURIComponent(teamId) + '/directory');

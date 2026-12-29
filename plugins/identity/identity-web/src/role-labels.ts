@@ -18,6 +18,6 @@ export const GOVERNANCE_ROLES = [
 export const RESOURCE_ROLES: readonly BuiltInRoleCode[] = ['machine_owner'];
 
 export function formatRoleListZh(roles: readonly BuiltInRoleCode[]): string {
-  if (roles.length === 0) return '成员';
+  if (roles.length === 0) return '未分配角色';
   return roles.map(roleLabelZh).join(' · ');
 }

@@ -159,6 +159,31 @@ const SAMPLE_ABOUT: AboutFasrunResponse = {
 };
 
 describe('@fasrun/plugin-identity-web ScopeSwitcher, UserMenu & B20 AboutFasrunPage', () => {
+  it('selects the organization-wide view from the permanent sidebar switcher', () => {
+    const onSelectScope = vi.fn();
+    const { container, unmount } = renderElement(
+      <ScopeSwitcher
+        scopes={SAMPLE_SCOPES}
+        surface="workbench"
+        variant="workspace-card"
+        currentOrgId="org_xinghe"
+        currentTeamId="tem_platform"
+        onSelectScope={onSelectScope}
+      />,
+    );
+    try {
+      const trigger = container.querySelector<HTMLButtonElement>('[data-testid=sidebar-scope-trigger]')!;
+      act(() => trigger.click());
+      const all = container.querySelector<HTMLButtonElement>('[data-testid=scope-option-org_xinghe-all]')!;
+      expect(all.textContent).toContain('全部团队');
+      act(() => all.click());
+      expect(onSelectScope).toHaveBeenCalledWith('org_xinghe', null);
+      expect(trigger.getAttribute('aria-expanded')).toBe('false');
+    } finally {
+      unmount();
+    }
+  });
+
   it('formats built-in role labels in Chinese and switches workbench/admin scopes', () => {
     expect(formatRoleListZh(['team_lead', 'design_reviewer'])).toBe('团队负责人 · 设计评审人');
     const onSelectScope = vi.fn();
@@ -288,19 +313,26 @@ describe('@fasrun/plugin-identity-web ScopeSwitcher, UserMenu & B20 AboutFasrunP
       expect(container.textContent).toContain('周景行');
 
       const tabs = [...container.querySelectorAll<HTMLButtonElement>('[role=tab]')];
-      expect(tabs.map((tab) => tab.firstChild?.textContent)).toEqual(['成员管理', '用户组', '团队管理']);
+      expect(tabs.map((tab) => tab.firstChild?.textContent)).toEqual([
+        '成员与部门',
+        '团队管理',
+        '角色与权限',
+        '邀请、同步与服务账号',
+      ]);
       act(() => {
         tabs[0]!.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true }));
       });
       expect(tabs[1]?.getAttribute('aria-selected')).toBe('true');
+      act(() => tabs[2]!.click());
+      expect(container.querySelectorAll('.mi-tree section button')).toHaveLength(14);
       const search = container.querySelector<HTMLInputElement>('input[type=search]')!;
       act(() => {
-        Reflect.set(HTMLInputElement.prototype, 'value', '不存在的用户组', search);
+        Reflect.set(HTMLInputElement.prototype, 'value', '不存在的角色与权限', search);
         search.dispatchEvent(new Event('input', { bubbles: true }));
       });
-      expect(container.textContent).toContain('没有符合条件的用户组');
+      expect(container.textContent).toContain('没有符合条件的角色');
       act(() => {
-        tabs[2]!.click();
+        tabs[1]!.click();
       });
       expect(container.querySelector('.mi-team-grid h3')?.textContent).toContain('平台研发组');
       expect(container.querySelector('[role=tabpanel]')?.textContent).not.toContain('星河科技（组织级）');
@@ -319,7 +351,7 @@ describe('@fasrun/plugin-identity-web ScopeSwitcher, UserMenu & B20 AboutFasrunP
 
       // Switch to service accounts tab and verify human-only role guard
       const saTab = Array.from(container.querySelectorAll('button')).find((b) =>
-        b.textContent?.includes('服务账号'),
+        b.textContent?.startsWith('服务账号'),
       ) as HTMLButtonElement;
       act(() => {
         saTab.click();
@@ -472,8 +504,8 @@ it('switches an open invitation dialog to reactivation without reopening it and 
     });
   try {
     await click('邀请成员');
-    const dialog = container.querySelector('dialog')!;
-    expect(dialog.open).toBe(true);
+    const dialog = container.querySelector('[role=dialog]')!;
+    expect(dialog.textContent).toContain('邀请成员');
     act(() => {
       const email = dialog.querySelector('textarea')!;
       Reflect.set(HTMLTextAreaElement.prototype, 'value', 'old@example.org', email);
@@ -481,12 +513,10 @@ it('switches an open invitation dialog to reactivation without reopening it and 
     });
     await click('发送邀请');
     await click('重新激活该成员');
-    expect(container.querySelector('dialog[aria-label="重新激活"]')).toBe(dialog);
-    expect(showModal).toHaveBeenCalledOnce();
+    expect(dialog.textContent).toContain('重新激活');
+    expect(showModal).not.toHaveBeenCalled();
     act(() => {
-      const select = dialog.querySelector('select')!;
-      select.value = 'team_lead';
-      select.dispatchEvent(new Event('change', { bubbles: true }));
+      dialog.querySelector<HTMLInputElement>('input[value=team_lead]')!.click();
     });
     await click('确认重新激活');
     expect(dialog.textContent).toContain('请选择目标团队');
@@ -553,7 +583,12 @@ it.each([false, true])('shows only permitted invitations and writes team/member 
   };
   try {
     const tabs = [...container.querySelectorAll<HTMLElement>('[role=tab]')];
-    expect(tabs.map((tab) => tab.firstChild?.textContent)).toEqual(['成员管理', '用户组', '团队管理']);
+    expect(tabs.map((tab) => tab.firstChild?.textContent)).toEqual([
+      '成员与部门',
+      '团队管理',
+      '角色与权限',
+      '邀请、同步与服务账号',
+    ]);
     expect(container.querySelector('.mi-people header')?.textContent?.includes('目录同步与关联')).toBe(admin);
     expect(container.querySelector('.mi-tree h2')?.textContent).toBe('按团队筛选');
     await click('未分配团队');
@@ -570,7 +605,8 @@ it.each([false, true])('shows only permitted invitations and writes team/member 
     expect(container.querySelector('[role=tabpanel]')?.textContent).toContain('Old');
     await click('已离职 1');
     act(() => container.querySelector<HTMLElement>('[role=option]')!.click());
-    await click('用户组');
+    await click('角色与权限');
+    await click('普通成员');
     expect(container.querySelector('.mi-tree [aria-pressed=true]')?.textContent).toBe('普通成员1');
     const row = container.querySelector('tbody tr');
     expect(row?.textContent).toContain('Alice');
@@ -580,7 +616,7 @@ it.each([false, true])('shows only permitted invitations and writes team/member 
     if (admin) {
       await click('添加成员');
       expect(container.querySelector<HTMLSelectElement>('select[aria-label="追加角色"]')!.value).toBe('member');
-      const member = container.querySelector<HTMLSelectElement>('dialog select[name=member]')!;
+      const member = container.querySelector<HTMLSelectElement>('[role=dialog] select[name=member]')!;
       member.value = 'mem';
       await click('确认授角色');
       expect(write).toHaveBeenCalledWith(
@@ -595,11 +631,13 @@ it.each([false, true])('shows only permitted invitations and writes team/member 
     await click('团队管理');
     expect(container.querySelector('[role=tabpanel]')?.textContent).toContain('Core');
     expect(container.textContent?.includes('新建团队')).toBe(admin);
-    await click('成员管理');
+    await click('成员与部门');
     await click('邀请成员');
-    const role = container.querySelector<HTMLSelectElement>('select[aria-label="初始角色"]')!;
-    expect([...role.options].some((o) => o.value === 'org_admin')).toBe(admin);
-    checkRoleGroups(role, admin);
+    const checks = container.querySelector('[role=dialog]')!;
+    expect(!!checks.querySelector('input[value=org_admin]')).toBe(admin);
+    expect(checks.querySelector('input[value=machine_owner]')).toBeNull();
+    expect(checks.querySelector<HTMLInputElement>('input[value=member]')!.checked).toBe(true);
+    act(() => checks.querySelector<HTMLInputElement>('input[value=merge_approver]')!.click());
     expect(container.textContent).toContain('节点所有人 · node-1');
     expect(container.querySelector('[aria-label="撤销角色 节点所有人"]')).toBeNull();
     await click('通讯录');
@@ -608,17 +646,17 @@ it.each([false, true])('shows only permitted invitations and writes team/member 
     await click('生成一次性展示链接');
     expect(write).toHaveBeenCalledWith(
       'invitations',
-      expect.objectContaining({ source: 'link', teamIds: ['tem'] }),
+      expect.objectContaining({ source: 'link', teamIds: ['tem'], roleCodes: ['member', 'merge_approver'] }),
       undefined,
     );
     const clock = vi.spyOn(Date, 'now').mockReturnValue(Date.now() + 120000);
     try {
       Object.assign(api.data.invitations[0]!, { lastSentAt: new Date(Date.now()).toISOString() });
-      await click('成员管理');
+      await click('成员与部门');
       await click('待接受邀请');
       expect(container.textContent).toContain('60 秒后可重发');
       clock.mockReturnValue(Date.now() + 61000);
-      await click('成员管理');
+      await click('成员与部门');
       await click('待接受邀请');
     } finally {
       clock.mockRestore();
@@ -629,7 +667,7 @@ it.each([false, true])('shows only permitted invitations and writes team/member 
     await click('确认撤销邀请');
     expect(write).toHaveBeenCalledWith('invitations/inv/revoke', {}, undefined);
     if (admin) {
-      await click('成员管理');
+      await click('成员与部门');
       await click('授角色');
       const grantRole = container.querySelector<HTMLSelectElement>('select[aria-label="追加角色"]')!;
       checkRoleGroups(grantRole, true);
@@ -661,10 +699,10 @@ it.each([false, true])('shows only permitted invitations and writes team/member 
         act(() => {
           window.dispatchEvent(new Event('fasrun:create-team'));
         });
-        expect(container.querySelector('dialog[aria-label="新建团队"]')).toBeTruthy();
+        expect(container.querySelector('[role=dialog]')?.textContent?.includes('新建团队')).toBeTruthy();
         expect(location.search).toBe('?tab=teams');
-        await click('关闭');
-        await click('成员管理');
+        act(() => container.querySelector<HTMLButtonElement>('.fr-drawer-close')!.click());
+        await click('成员与部门');
       } finally {
         history.replaceState(null, '', previous);
       }
@@ -679,7 +717,7 @@ it.each([false, true])('shows only permitted invitations and writes team/member 
       await click('确认编辑团队');
       expect(write).toHaveBeenCalledWith('teams/tem', expect.objectContaining({ slug: 'core' }), 'PATCH');
       await click('新建团队');
-      for (const input of container.querySelectorAll<HTMLInputElement>('dialog input')) input.value = 'new';
+      for (const input of container.querySelectorAll<HTMLInputElement>('[role=dialog] input')) input.value = 'new';
       await click('确认新建团队');
       expect(write).toHaveBeenCalledWith('teams', expect.objectContaining({ name: 'new' }), undefined);
     }
@@ -963,7 +1001,7 @@ it('scopes the tree, resets checked rows on filtering and submits only versioned
     act(() => button('分配部门').click());
     await act(async () => {
       await Promise.resolve();
-      container.querySelector<HTMLSelectElement>('dialog select')!.value = 'unassigned';
+      container.querySelector<HTMLSelectElement>('[role=dialog] select')!.value = 'unassigned';
       button('确认分配').click();
     });
     expect(api.write).toHaveBeenCalledWith('teams/team-a/departments/assign', {
@@ -973,10 +1011,15 @@ it('scopes the tree, resets checked rows on filtering and submits only versioned
     act(() => container.querySelector<HTMLButtonElement>('[aria-label="添加子部门"]')!.click());
     await act(async () => {
       await Promise.resolve();
-      container.querySelector<HTMLInputElement>('dialog input')!.value = ' 设计 ';
+      container.querySelector<HTMLInputElement>('[role=dialog] input')!.value = ' 设计 ';
       button('创建部门').click();
     });
-    expect(api.write).toHaveBeenLastCalledWith('teams/team-a/departments', { name: '设计' });
+    expect(api.write).toHaveBeenLastCalledWith('teams/team-a/departments', {
+      name: '设计',
+      parentId: null,
+      leadMemberId: null,
+      sortOrder: 0,
+    });
     expect(api.refresh).toHaveBeenCalledTimes(2);
   } finally {
     unmount();
@@ -1035,14 +1078,14 @@ it('discards a late organization response and drops selection and dialogs when t
     expect(container.textContent).toContain('成员B');
     act(() => container.querySelector<HTMLInputElement>('tbody input')!.click());
     act(() => container.querySelector<HTMLButtonElement>('[aria-label="添加子部门"]')!.click());
-    expect(container.querySelector('dialog')).toBeTruthy();
+    expect(container.querySelector('[role=dialog]')).toBeTruthy();
     render('A');
-    expect(container.querySelector('dialog')).toBeNull();
+    expect(container.querySelector('[role=dialog]')).toBeNull();
     expect(container.querySelector('.tm-batch')).toBeNull();
     render(null);
-    expect(container.textContent).toContain('请选择具体团队');
+    expect(container.textContent).toContain('按团队筛选');
     expect(container.querySelector('.tm-tree')).toBeNull();
-    expect(container.querySelector('table')).toBeNull();
+    expect(container.querySelector('.mi-tree')).not.toBeNull();
   } finally {
     act(() => root.unmount());
   }
@@ -1092,13 +1135,13 @@ it('separates placeholder roles from names and saves a versioned rename from the
     ]);
     expect(container.querySelector('.tm-person small')?.textContent).toBe('团队负责人 · team_lead@test.example');
     act(() => container.querySelector<HTMLButtonElement>('.tm-rename')!.click());
-    expect(container.querySelector('dialog')?.getAttribute('aria-label')).toBe('编辑姓名');
-    const field = container.querySelector<HTMLInputElement>('dialog input[name=name]')!;
+    expect(container.querySelector('[role=dialog]')?.textContent).toContain('编辑姓名');
+    const field = container.querySelector<HTMLInputElement>('[role=dialog] input[name=name]')!;
     expect(field.value).toBe('');
     const submit = async (name: string) => {
       await act(async () => {
         field.value = name;
-        container.querySelector<HTMLButtonElement>('dialog [type=submit]')!.click();
+        container.querySelector<HTMLButtonElement>('[role=dialog] [type=submit]')!.click();
         await Promise.resolve();
       });
     };
@@ -1112,7 +1155,91 @@ it('separates placeholder roles from names and saves a versioned rename from the
       'PATCH',
     );
     expect(api.refresh).toHaveBeenCalledTimes(1);
-    expect(container.querySelector('dialog')).toBeNull();
+    expect(container.querySelector('[role=dialog]')).toBeNull();
+  } finally {
+    unmount();
+  }
+});
+
+it('filters nested departments and saves the combined team roles from the member drawer', async () => {
+  const team = { id: 'tt', name: '研发团队', slug: 'dev', memberCount: 1, repoCount: 0, nodeCount: 0 };
+  const data = {
+    orgId: 'o',
+    teamId: team.id,
+    teams: [team],
+    canAdmin: true,
+    departments: [
+      { id: 'a', name: '研发' },
+      { id: 'b', parentId: 'a', name: '前端' },
+    ],
+    members: [
+      {
+        id: 'm',
+        name: '林夏',
+        email: 'lin@test.example',
+        membershipId: 'link',
+        version: 1,
+        departmentId: 'b',
+        primaryDepartmentId: 'b',
+        status: 'active',
+        teams: [team],
+        roles: [{ assignmentId: 'r', scopeType: 'team', scopeRefId: 'tt', scopeName: team.name, roleCode: 'member' }],
+      },
+    ],
+    invitations: [],
+    runs: [],
+    accounts: [],
+    links: [],
+  };
+  const api = {
+    orgId: 'o',
+    write: vi.fn().mockResolvedValue({}),
+    refresh: vi.fn(),
+    data,
+    candidates: () => Promise.resolve([]),
+  };
+  const { container, unmount } = renderElement(<AdminMembersRolesPage liveDirectory={api} />);
+  try {
+    const btn = (label: string) => container.querySelector<HTMLButtonElement>('[aria-label="' + label + '"]')!;
+    act(() => btn('收起研发').click());
+    expect(container.querySelector('.tm-tree')?.textContent).not.toContain('前端');
+    act(() => btn('展开研发').click());
+    act(() =>
+      [...container.querySelectorAll<HTMLButtonElement>('.tm-tree button')]
+        .find((b) => b.textContent?.includes('前端'))!
+        .click(),
+    );
+    expect(container.querySelector('tbody')?.textContent).toContain('林夏');
+    act(() => container.querySelector<HTMLTableRowElement>('tbody tr')!.click());
+    const dialog = document.querySelector('[role=dialog]')!;
+    act(() => dialog.querySelector<HTMLInputElement>('input[name=roleCodes][value=merge_approver]')!.click());
+    await act(async () => {
+      [...dialog.querySelectorAll('button')].find((b) => b.textContent === '保存角色')!.click();
+      await Promise.resolve();
+    });
+    expect(api.write).toHaveBeenCalledWith(
+      'members/m/roles',
+      { scopeType: 'team', scopeRefId: team.id, roleCodes: ['member', 'merge_approver'] },
+      'PUT',
+    );
+  } finally {
+    unmount();
+  }
+});
+it('shows platform roles on the second tab and protects the last administrator', async () => {
+  const readRoles = vi.fn().mockResolvedValue({
+    members: [{ id: 'a', name: '林夏', email: 'lin@test.example' }],
+    items: [{ id: 'r', memberId: 'a', roleCode: 'platform_admin' }],
+  });
+  const { container, unmount } = renderElement(<PlatformOrganizationsPage readRoles={readRoles} />);
+  try {
+    await act(async () => {
+      container.querySelectorAll<HTMLButtonElement>('[role=tab]')[1]!.click();
+      await Promise.resolve();
+    });
+    expect(container.textContent).toContain('平台管理员与平台审计员互斥');
+    expect(container.textContent).toContain('林夏');
+    expect([...container.querySelectorAll('button')].find((b) => b.textContent?.includes('撤销'))?.disabled).toBe(true);
   } finally {
     unmount();
   }

@@ -134,6 +134,13 @@
       "when": 1798590000000,
       "tag": "0018_member_oauth_credential",
       "breakpoints": true
+    },
+    {
+      "idx": 19,
+      "version": "7",
+      "when": 1798590000002,
+      "tag": "0019_member_oauth_identity",
+      "breakpoints": true
     }
   ]
 }

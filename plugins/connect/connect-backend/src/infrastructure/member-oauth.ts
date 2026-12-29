@@ -1,35 +1,32 @@
 import type { OrgScopedDatabaseService } from '@fasrun/backend-defaults';
 import { createHash } from 'node:crypto';
-import { and, eq, gt } from 'drizzle-orm';
-import { jsonb, primaryKey, text, timestamp } from 'drizzle-orm/pg-core';
-import { connectSchema } from './schema/schema.js';
+import { and, eq, gt, inArray, isNull, isNotNull, or } from 'drizzle-orm';
+import { sql } from 'drizzle-orm';
+import { newId } from '@fasrun/contracts-core';
+import { memberOAuthCredential as table } from './schema/member-oauth.js';
 import { sealedGrant, type SealedGrant } from '../application/github-user.js';
-
-const time = (name: string) => timestamp(name, { withTimezone: true });
-const table = connectSchema.table(
-  'member_oauth_credential',
-  {
-    orgId: text('org_id').notNull(),
-    memberId: text('member_id').notNull(),
-    provider: text('provider').notNull(),
-    externalId: text('external_user_id'),
-    externalUsername: text('external_username'),
-    encrypted: jsonb('encrypted_payload').$type<Record<string, string>>(),
-    keyId: text('key_id'),
-    iv: text('iv'),
-    authTag: text('auth_tag'),
-    tokenExpiresAt: time('token_expires_at'),
-    refreshExpiresAt: time('refresh_expires_at'),
-    scopes: jsonb('scopes').$type<string[]>(),
-    revokedAt: time('revoked_at'),
-    stateHash: text('state_hash'),
-    stateExpiresAt: time('state_expires_at'),
-    updatedAt: time('updated_at'),
-  },
-  (t) => [primaryKey({ columns: [t.orgId, t.memberId, t.provider] })],
-);
-
 const hash = (nonce: string) => createHash('sha256').update(nonce).digest('hex');
+// Directory views only need verified identities. Never read sealed tokens on this path.
+export async function activeGithubGrants(db: OrgScopedDatabaseService, org: string, ids: string[]) {
+  if (!ids.length) return new Map<string, string | null>();
+  const now = new Date();
+  const rows = await db.withOrg(org, (tx) =>
+    tx
+      .select({ id: table.memberId, externalId: table.externalId })
+      .from(table)
+      .where(
+        and(
+          eq(table.orgId, org),
+          eq(table.provider, 'github'),
+          inArray(table.memberId, ids),
+          isNull(table.revokedAt),
+          isNotNull(table.encrypted),
+          or(isNull(table.tokenExpiresAt), gt(table.tokenExpiresAt, now), gt(table.refreshExpiresAt, now)),
+        ),
+      ),
+  );
+  return new Map(rows.map((r) => [r.id, r.externalId]));
+}
 export function memberOAuthStore(db: OrgScopedDatabaseService, orgId: string, memberId: string) {
   const key = { orgId, memberId, provider: 'github' };
   const own = and(eq(table.orgId, orgId), eq(table.memberId, memberId), eq(table.provider, key.provider));
@@ -39,15 +36,18 @@ export function memberOAuthStore(db: OrgScopedDatabaseService, orgId: string, me
       await db.withOrg(orgId, (tx) =>
         tx
           .insert(table)
-          .values({ ...key, ...patch })
-          .onConflictDoUpdate({ target: [table.orgId, table.memberId, table.provider], set: patch }),
+          .values({ id: newId('moc'), createdBy: memberId, ...key, ...patch })
+          .onConflictDoUpdate({
+            target: [table.orgId, table.memberId, table.provider],
+            set: { ...patch, version: sql`${table.version}+1` },
+          }),
       );
     },
     async consume(state: string) {
       const rows = await db.withOrg(orgId, (tx) =>
         tx
           .update(table)
-          .set({ stateHash: null, stateExpiresAt: null })
+          .set({ version: sql`${table.version}+1`, stateHash: null, stateExpiresAt: null })
           .where(and(own, eq(table.stateHash, hash(state)), gt(table.stateExpiresAt, new Date())))
           .returning({ id: table.memberId }),
       );
@@ -60,6 +60,7 @@ export function memberOAuthStore(db: OrgScopedDatabaseService, orgId: string, me
         tx
           .update(table)
           .set({
+            version: sql`${table.version}+1`,
             externalId: grant.externalId,
             externalUsername: grant.externalUsername,
             iv,
@@ -100,6 +101,7 @@ export function memberOAuthStore(db: OrgScopedDatabaseService, orgId: string, me
         tx
           .update(table)
           .set({
+            version: sql`${table.version}+1`,
             encrypted: null,
             keyId: null,
             iv: null,

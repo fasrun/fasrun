@@ -1,3 +1,4 @@
+import { teamDepartments } from '../infrastructure/team-department-repository.js';
 import { randomBytes, createHash, timingSafeEqual } from 'node:crypto';
 import type { OrgScopedDatabaseService } from '@fasrun/backend-defaults';
 import type { AuditService } from '@fasrun/backend-plugin-api';
@@ -82,16 +83,16 @@ function summary(row: InviteRow) {
     lastSentAt,
     inviteeName,
     externalProvider,
+    roleCodes: row.roleCodes,
+    departmentId: row.departmentId,
+    teamCount: row.teamIds.length,
     status: status(row),
   };
 }
+export const delegated = new Set(['member', 'viewer', 'requirement_reviewer', 'design_reviewer', 'merge_approver']);
 export function authorizeGrant(m: Manager, teamIds: string[], role: string) {
-  if (role.startsWith('platform_') || m.orgId === PLATFORM_ORG_ID) denied();
-  if (
-    !m.admin &&
-    (!['member', 'viewer'].includes(role) || !teamIds.length || teamIds.some((t) => !m.teams.includes(t)))
-  )
-    denied();
+  if (role === 'machine_owner' || role.startsWith('platform_') || m.orgId === PLATFORM_ORG_ID) denied();
+  if (!m.admin && (!delegated.has(role) || !teamIds.length || teamIds.some((t) => !m.teams.includes(t)))) denied();
   if (teamOnlyRoles.has(role) && !teamIds.length) denied();
 }
 export async function grant(
@@ -100,22 +101,41 @@ export async function grant(
   id: string,
   roleCode: BuiltInRoleCode,
   teamIds: string[],
+  roleCodes: BuiltInRoleCode[] = [roleCode],
+  departmentId?: string | null,
 ) {
-  authorizeGrant(m, teamIds, roleCode);
+  for (const role of roleCodes) authorizeGrant(m, teamIds, role);
+  await validateDepartment(store, m, teamIds, departmentId);
   const current = await store.directory.listTeamsForMember(m.orgId, id);
   for (const teamId of teamIds)
     if (!current.some((t) => t.id === teamId))
       await store.directory.addMemberToTeam({ orgId: m.orgId, memberId: id, teamId, createdBy: m.actorId });
-  const local = teamIds.length > 0 && !organizationOnlyRoles.has(roleCode);
-  for (const scopeRefId of local ? teamIds : [m.orgId])
-    await store.roles.insertRoleAssignment({
-      orgId: m.orgId,
-      memberId: id,
-      roleCode,
-      scopeType: local ? 'team' : 'organization',
-      scopeRefId,
-      createdBy: m.actorId,
-    });
+  for (const roleCode of roleCodes) {
+    const local = teamIds.length > 0 && !organizationOnlyRoles.has(roleCode);
+    for (const scopeRefId of local ? teamIds : [m.orgId])
+      await store.roles.insertRoleAssignment({
+        orgId: m.orgId,
+        memberId: id,
+        roleCode,
+        scopeType: local ? 'team' : 'organization',
+        scopeRefId,
+        createdBy: m.actorId,
+      });
+  }
+  if (departmentId) await teamDepartments(store.db, m.orgId, teamIds[0]!).assign(departmentId, [id], m.actorId);
+}
+export async function validateDepartment(
+  s: InvitationStore,
+  m: Manager,
+  teamIds: string[],
+  departmentId?: string | null,
+) {
+  if (!departmentId) return;
+  if (
+    teamIds.length !== 1 ||
+    !(await teamDepartments(s.db, m.orgId, teamIds[0]!).read()).departments.some((d) => d.id === departmentId)
+  )
+    denied();
 }
 export function createInvitationService(o: MembershipOptions) {
   const kc = o.keycloak;
@@ -177,10 +197,11 @@ export function createInvitationService(o: MembershipOptions) {
   }
   async function create(m: Manager, body: unknown, first?: Member) {
     const input = invitationInput.parse(body);
-    const { roleCode, teamIds, source } = input;
-    authorizeGrant(m, teamIds, roleCode);
+    const { roleCode, roleCodes, teamIds, source } = input;
+    for (const role of roleCodes) authorizeGrant(m, teamIds, role);
     const store = invitationStore(o.database, m.orgId);
     await validate(store, m, teamIds, roleCode);
+    await validateDepartment(store, m, teamIds, input.departmentId);
     if (source === 'directory') {
       for (const provider of new Set(input.directoryEntries.map((d) => d.externalProvider))) {
         const real = await o.candidates(m.orgId, provider);
@@ -228,6 +249,8 @@ export function createInvitationService(o: MembershipOptions) {
         source,
         teamIds,
         roleCode,
+        roleCodes,
+        departmentId: input.departmentId ?? null,
         externalProvider: entry?.externalProvider ?? null,
         externalUserId: entry?.externalUserId ?? null,
         tokenHash: digest(token),
@@ -239,7 +262,7 @@ export function createInvitationService(o: MembershipOptions) {
         expiresAt: new Date(Date.now() + 3600000 * input.expiresInHours),
         acceptedMemberId: first?.id ?? null,
       });
-      await audit(m, 'invitation_created', { id, teamIds, roleCode, source });
+      await audit(m, 'invitation_created', { id, teamIds, roleCode, roleCodes, source });
       const receipt = await deliver(row, token);
       items.push(setupFailed ? { ...receipt, setupSent: false, acceptUrl: path(token) } : receipt);
     }
@@ -272,14 +295,17 @@ export function createInvitationService(o: MembershipOptions) {
             (r) =>
               !r.parentId &&
               (m.admin ||
-                (['member', 'viewer'].includes(r.roleCode) &&
+                ([r.roleCode, ...r.roleCodes].every((code) => delegated.has(code)) &&
                   r.teamIds.length > 0 &&
-                  r.teamIds.every((id) => m.teams.includes(id)))),
+                  r.teamIds.some((id) => m.teams.includes(id)))),
           )
           .map((r) => ({
             ...summary(r),
+            teamIds: m.admin ? r.teamIds : r.teamIds.filter((t) => m.teams.includes(t)),
             canManage:
-              m.admin || (['member', 'viewer'].includes(r.roleCode) && r.teamIds.every((t) => m.teams.includes(t))),
+              m.admin ||
+              ([r.roleCode, ...r.roleCodes].every((code) => delegated.has(code)) &&
+                r.teamIds.every((t) => m.teams.includes(t))),
           }))
           .reverse(),
       };
@@ -289,7 +315,7 @@ export function createInvitationService(o: MembershipOptions) {
       const updated = await invitationTransaction(o.database, m.orgId, async (store) => {
         const row = await store.find('id', id);
         if (!row || row.parentId) invalid();
-        authorizeGrant(m, row.teamIds, row.roleCode);
+        for (const role of [row.roleCode, ...row.roleCodes]) authorizeGrant(m, row.teamIds, role);
         if (!['pending', 'expired'].includes(status(row))) invalid();
         if (resend) {
           await validate(store, m, row.teamIds, row.roleCode);
@@ -325,6 +351,7 @@ export function createInvitationService(o: MembershipOptions) {
         organizationName: org.name,
         teamNames,
         roleCode: row.roleCode,
+        roleCodes: row.roleCodes,
         status: teamNames.length === row.teamIds.length ? state : 'revoked',
         maskedEmail: row.email?.replace(/^(.).*@/, '$1***@') ?? null,
         allowedDomains: row.allowedDomains,
@@ -347,7 +374,7 @@ export function createInvitationService(o: MembershipOptions) {
         )
           denied();
         const trusted = session && session.email.trim().toLowerCase() === email ? session.externalSubject : null;
-        const { roleCode, teamIds } = tenantGrant.parse(row);
+        const { roleCode, roleCodes, teamIds } = tenantGrant.parse(row);
         const m = { orgId, actorId: row.invitedBy, requestId: newId('req'), admin: true, teams: teamIds };
         await validate(s, m, teamIds, roleCode);
         const existing = await s.directory.findMemberByEmail(orgId, email);
@@ -368,6 +395,8 @@ export function createInvitationService(o: MembershipOptions) {
             email,
             teamIds,
             roleCode,
+            roleCodes,
+            departmentId: row.departmentId,
             inviteeName: name ?? null,
             tokenHash: digest(proof),
             invitedBy: m.actorId,
@@ -396,7 +425,7 @@ export function createInvitationService(o: MembershipOptions) {
             externalSubject: sub ?? null,
             createdBy: m.actorId,
           });
-        await grant(s, m, id, roleCode, teamIds);
+        await grant(s, m, id, roleCode, teamIds, roleCodes, row.departmentId);
         if (row.externalProvider && row.externalUserId) {
           const old = await s.directory.findExternalAccountLink(orgId, row.externalProvider, row.externalUserId);
           if (old?.memberId && old.memberId !== id) denied();
@@ -424,6 +453,7 @@ export function createInvitationService(o: MembershipOptions) {
           memberId: id,
           teamIds,
           roleCode,
+          roleCodes,
           invitedBy: row.invitedBy,
         });
         return {

@@ -1,3 +1,5 @@
+import { BUILT_IN_ROLE_CODES, HUMAN_ONLY_ROLE_SET } from '@fasrun/plugin-identity-common';
+import { Matrix } from './MemberGovernance.js';
 import { createContext, useContext, useId, useState, type ReactNode } from 'react';
 import {
   Button,
@@ -14,9 +16,10 @@ import { roleLabelZh } from './role-labels.js';
 import { directoryStyles } from './member-styles.js';
 
 const tabs = [
-  { id: 'members', label: '成员管理' },
-  { id: 'groups', label: '用户组' },
+  { id: 'members', label: '成员与部门' },
   { id: 'teams', label: '团队管理' },
+  { id: 'groups', label: '角色与权限' },
+  { id: 'invitations', label: '邀请、同步与服务账号' },
 ] as const;
 type Tab = (typeof tabs)[number]['id'];
 type Tool = 'invitations' | 'sync' | 'service-accounts';
@@ -27,6 +30,10 @@ interface Team {
   name: string;
   slug?: string;
   memberCount?: number;
+  departmentCount?: number;
+  repoCount?: number;
+  nodeCount?: number;
+  leadName?: string;
 }
 interface Member {
   id: string;
@@ -39,7 +46,7 @@ interface Member {
 }
 
 function roleGroups(members: readonly Member[]) {
-  const groups = new Map<string, Set<string>>();
+  const groups = new Map<string, Set<string>>(BUILT_IN_ROLE_CODES.map((code) => [code, new Set<string>()]));
   for (const person of members) {
     if (person.status !== 'active') continue;
     for (const { roleCode } of person.roles) {
@@ -62,7 +69,7 @@ interface DirectoryProps<M extends Member, T extends Team> {
   message?: ReactNode;
   teamPanel?: ReactNode;
   loadingPanel?: ReactNode;
-  onViewTeam?: (() => void) | undefined;
+  onViewTeam?: ((id: string) => void) | undefined;
   orgName: string;
   renderActions?: ((person: M) => ReactNode) | undefined;
   addGroupMember?: ((roleCode: string) => ReactNode) | undefined;
@@ -101,9 +108,15 @@ export function MemberDirectory<M extends Member, T extends Team>({
   const [expanded, toggle] = useState(true);
   const [status, filter] = useState('');
   const current = tabs.find((t) => t.id === view) ?? tabs[0];
-  const active = current.id;
+  const active = view === 'sync' || view === 'service-accounts' ? 'invitations' : current.id;
+  const [roleView, setRoleView] = useState('持有成员列表');
   const groups = roleGroups(members);
-  const counts = { members: members.length, teams: teams.length, groups: groups.length };
+  const counts = {
+    members: members.length,
+    teams: teams.length,
+    groups: groups.length,
+    invitations: tools.invitations?.count ?? 0,
+  };
   const navigation = (
     <div
       className={toolbar ? 'knowledge-sections mi-top-tabs' : 'page-tabs-nav'}
@@ -195,21 +208,21 @@ export function MemberDirectory<M extends Member, T extends Team>({
     chooseUnit(key);
     filter('');
     search('');
-    if (onViewTeam) onViewTeam();
+    if (onViewTeam) onViewTeam(key);
     else onSelect('members');
   };
   const memberTools = (Object.keys(tools) as Tool[]).map((key) => {
     const action = tools[key];
     return (
       action && (
-        <Button size="xs" key={key} onClick={() => onSelect(key)}>
+        <Button size="xs" aria-pressed={view === key} key={key} onClick={() => onSelect(key)}>
           {action.label} {action.count}
         </Button>
       )
     );
   });
   const label = inGroup
-    ? (group?.name ?? '用户组')
+    ? (group?.name ?? '角色')
     : selected.id || selected.name !== '全部成员'
       ? selected.name + '的成员列表'
       : selected.name;
@@ -234,13 +247,13 @@ export function MemberDirectory<M extends Member, T extends Team>({
             {create && <PageCreateAction {...create} />}
             {teamPanel}
           </>
-        ) : view !== active ? (
+        ) : active === 'invitations' ? (
           <section className="mi-sheet">
             <header>
               <button className="mi-link" onClick={() => onSelect('members')}>
                 返回成员列表
               </button>
-              <h2>{tool?.label}</h2>
+              <nav>{memberTools}</nav>
               {createButton}
             </header>
             {tool && children}
@@ -264,6 +277,10 @@ export function MemberDirectory<M extends Member, T extends Team>({
                     {editTeam?.(t)}
                   </header>
                   <p>{units.find((u) => u.id === t.id)?.count} 位团队成员</p>
+                  <p>负责人 · {t.leadName ?? '未指定'}</p>
+                  <p>
+                    {t.departmentCount ?? 0} 个部门 · {t.repoCount ?? 0} 个仓库 · {t.nodeCount ?? 0} 个节点
+                  </p>
                   <button className="mi-link" onClick={() => choose(t.id)}>
                     查看团队成员
                     <ChevronRight size={15} />
@@ -279,22 +296,45 @@ export function MemberDirectory<M extends Member, T extends Team>({
             <aside className="mi-sheet mi-tree">
               {inGroup ? (
                 <>
-                  <h2>用户组</h2>
-                  {searchInput('搜索用户组', '搜索用户组', groupQuery, searchGroup)}
-                  {visibleGroups.map((g) => (
-                    <button
-                      key={g.code}
-                      aria-pressed={group?.code === g.code}
-                      onClick={() => {
-                        chooseGroup(g.code);
-                        search('');
-                      }}
-                    >
-                      {g.name}
-                      <span>{g.ids.size}</span>
-                    </button>
+                  <h2>角色</h2>
+                  {searchInput('搜索角色', '搜索角色', groupQuery, searchGroup)}
+                  {['平台', '组织', '团队与审批', '动态归属'].map((scope) => (
+                    <section key={scope}>
+                      <strong>{scope}</strong>
+                      {visibleGroups
+                        .filter(
+                          (g) =>
+                            (g.code.startsWith('platform_')
+                              ? '平台'
+                              : g.code === 'machine_owner'
+                                ? '动态归属'
+                                : [
+                                      'org_admin',
+                                      'security_admin',
+                                      'operator',
+                                      'env_template_admin',
+                                      'budget_admin',
+                                    ].includes(g.code)
+                                  ? '组织'
+                                  : '团队与审批') === scope,
+                        )
+                        .map((g) => (
+                          <button
+                            key={g.code}
+                            aria-pressed={group?.code === g.code}
+                            onClick={() => {
+                              chooseGroup(g.code);
+                              search('');
+                            }}
+                          >
+                            {g.name}
+                            {HUMAN_ONLY_ROLE_SET.has(g.code) && <small title="禁服务账号/Agent">人类专属</small>}
+                            <span>{g.ids.size}</span>
+                          </button>
+                        ))}
+                    </section>
                   ))}
-                  {!visibleGroups.length && <p className="mi-empty">没有符合条件的用户组</p>}
+                  {!visibleGroups.length && <p className="mi-empty">没有符合条件的角色</p>}
                 </>
               ) : (
                 <>
@@ -359,59 +399,77 @@ export function MemberDirectory<M extends Member, T extends Team>({
                 </div>
               )}
               {!inGroup && children}
-              <div className="mi-table-wrap">
-                <table>
-                  <thead>
-                    <tr>
-                      <th>用户名 ({rows.length})</th>
-                      <th>邮箱</th>
-                      <th>所属团队</th>
-                      <th>{inGroup ? '授权范围' : '用户组'}</th>
-                      {renderActions && <th>操作</th>}
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {rows.map((person) => (
-                      <tr key={person.id} title={person.description} data-testid={'c4-member-row-' + person.id}>
-                        <td>
-                          <div className="mi-name">
-                            <span>{person.name.slice(0, 1)}</span>
-                            {person.name}
-                            {person.status === 'deactivated' && <small>已离职</small>}
-                          </div>
-                        </td>
-                        <td>{person.email}</td>
-                        <td>{person.teams.map((t) => t.name).join('、') || '—'}</td>
-                        <td>
-                          <div className="mi-roles">
-                            {person.roles
-                              .filter((r) => !inGroup || r.roleCode === group?.code)
-                              .map((r, index) => (
-                                <span key={index} title={r.scopeName}>
-                                  {inGroup
-                                    ? r.scopeName
-                                    : roleLabelZh(r.roleCode) +
-                                      (r.scopeName &&
-                                      !(person.teams.length === 1 && person.teams[0]?.name === r.scopeName)
-                                        ? ' · ' + r.scopeName
-                                        : '')}
-                                  {renderRole?.(r)}
-                                </span>
-                              ))}
-                            {!person.roles.length && '—'}
-                          </div>
-                        </td>
-                        {renderActions && (
-                          <td>
-                            <div className="mi-row-actions">{renderActions(person)}</div>
-                          </td>
-                        )}
+              {inGroup && (
+                <nav>
+                  {['35 项权限矩阵', '持有成员列表', 'SoD 约束说明'].map((t) => (
+                    <Button size="xs" key={t} aria-pressed={roleView === t} onClick={() => setRoleView(t)}>
+                      {t}
+                    </Button>
+                  ))}
+                </nav>
+              )}
+              {inGroup && roleView === '35 项权限矩阵' ? (
+                <Matrix code={group?.code ?? ''} />
+              ) : inGroup && roleView === 'SoD 约束说明' ? (
+                <p>
+                  平台管理员与平台审计员互斥。组织与平台分别保留至少一位活跃管理员。触发人不可自批，Agent
+                  和服务账号不可获得人类专属角色或审批权限。
+                </p>
+              ) : (
+                <div className="mi-table-wrap">
+                  <table>
+                    <thead>
+                      <tr>
+                        <th>用户名 ({rows.length})</th>
+                        <th>邮箱</th>
+                        <th>所属团队</th>
+                        <th>{inGroup ? '授权范围' : '角色'}</th>
+                        {renderActions && <th>操作</th>}
                       </tr>
-                    ))}
-                  </tbody>
-                </table>
-                {!rows.length && <p className="mi-empty">{inGroup ? '暂无成员' : '没有符合条件的成员'}</p>}
-              </div>
+                    </thead>
+                    <tbody>
+                      {rows.map((person) => (
+                        <tr key={person.id} title={person.description} data-testid={'c4-member-row-' + person.id}>
+                          <td>
+                            <div className="mi-name">
+                              <span>{person.name.slice(0, 1)}</span>
+                              {person.name}
+                              {person.status === 'deactivated' && <small>已离职</small>}
+                            </div>
+                          </td>
+                          <td>{person.email}</td>
+                          <td>{person.teams.map((t) => t.name).join('、') || '—'}</td>
+                          <td>
+                            <div className="mi-roles">
+                              {person.roles
+                                .filter((r) => !inGroup || r.roleCode === group?.code)
+                                .map((r, index) => (
+                                  <span key={index} title={r.scopeName}>
+                                    {inGroup
+                                      ? r.scopeName
+                                      : roleLabelZh(r.roleCode) +
+                                        (r.scopeName &&
+                                        !(person.teams.length === 1 && person.teams[0]?.name === r.scopeName)
+                                          ? ' · ' + r.scopeName
+                                          : '')}
+                                    {renderRole?.(r)}
+                                  </span>
+                                ))}
+                              {!person.roles.length && '—'}
+                            </div>
+                          </td>
+                          {renderActions && (
+                            <td>
+                              <div className="mi-row-actions">{renderActions(person)}</div>
+                            </td>
+                          )}
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                  {!rows.length && <p className="mi-empty">{inGroup ? '暂无成员' : '没有符合条件的成员'}</p>}
+                </div>
+              )}
             </section>
           </>
         )}

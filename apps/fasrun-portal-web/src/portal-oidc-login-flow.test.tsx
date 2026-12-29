@@ -116,12 +116,13 @@ it('uses the preview member list for an OIDC session without Core', () => {
     const directory = el.querySelector('[data-testid="page-admin-members"]')!;
     const toolbar = el.querySelector('[data-testid="members-toolbar"]')!;
     expect(toolbar.querySelector('strong')?.textContent).toBe('组织');
-    expect(toolbar.querySelector('[role=tab][aria-selected=true]')?.textContent).toBe('成员管理');
+    expect(toolbar.querySelector('[role=tab][aria-selected=true]')?.textContent).toBe('成员与部门');
     expect(directory.querySelector('[role=tablist]')).toBeNull();
     expect(Array.from(toolbar.querySelectorAll('[role=tab]'), (tab) => tab.textContent)).toEqual([
-      '成员管理',
-      '用户组',
+      '成员与部门',
       '团队管理',
+      '角色与权限',
+      '邀请、同步与服务账号',
     ]);
     expect(directory.querySelector('.tm-root')?.textContent).toContain(session.teamName);
     expect(directory.querySelector('[role=tabpanel]')?.textContent).not.toContain('陈明远');

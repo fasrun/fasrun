@@ -1,13 +1,24 @@
 import type { DatabaseTransaction, OrgScopedDatabaseService } from '@fasrun/backend-defaults';
 import { ErrorCodes, FasrunError, newId } from '@fasrun/contracts-core';
 import { and, eq, inArray, isNull, sql } from 'drizzle-orm';
-import { member, team, teamDepartment, teamMember } from './schema/index.js';
+import { member, team, teamMemberDepartment as placements, teamDepartment, teamMember } from './schema/index.js';
 
 export function teamDepartments(db: OrgScopedDatabaseService, orgId: string, teamId: string) {
-  const scope = and(eq(teamDepartment.orgId, orgId), eq(teamDepartment.teamId, teamId));
+  const scope = and(
+    eq(teamDepartment.orgId, orgId),
+    eq(teamDepartment.teamId, teamId),
+    isNull(teamDepartment.archivedAt),
+  );
   const roster = and(eq(teamMember.orgId, orgId), eq(teamMember.teamId, teamId));
   const active = and(eq(team.orgId, orgId), eq(team.id, teamId), isNull(team.deactivatedAt));
-  const fields = { id: teamDepartment.id, name: teamDepartment.name };
+  const own = and(eq(placements.orgId, orgId), eq(placements.teamId, teamId));
+  const fields = {
+    parentId: teamDepartment.parentId,
+    leadMemberId: teamDepartment.leadMemberId,
+    sortOrder: teamDepartment.sortOrder,
+    id: teamDepartment.id,
+    name: teamDepartment.name,
+  };
   function conflict(): never {
     throw new FasrunError(ErrorCodes.CONFLICT, '团队、部门或成员已变化，请刷新后重试');
   }
@@ -28,12 +39,15 @@ export function teamDepartments(db: OrgScopedDatabaseService, orgId: string, tea
           .select(fields)
           .from(teamDepartment)
           .where(scope)
-          .orderBy(teamDepartment.createdAt, teamDepartment.id);
+          .orderBy(teamDepartment.sortOrder, teamDepartment.createdAt, teamDepartment.id);
         const members = await tx
           .select({
             id: member.id,
             name: member.name,
+            oidcLinked: sql<boolean>`${member.externalSubject} is not null`,
             memberVersion: member.version,
+            lastActiveAt: member.lastActiveAt,
+            title: member.title,
             email: member.email,
             source: member.source,
             deactivatedAt: member.deactivatedAt,
@@ -45,9 +59,27 @@ export function teamDepartments(db: OrgScopedDatabaseService, orgId: string, tea
           .innerJoin(member, and(eq(teamMember.memberId, member.id), eq(teamMember.orgId, member.orgId)))
           .where(roster)
           .orderBy(member.name, member.id);
-        return { current, departments, members };
+        const secondary = await tx
+          .select()
+          .from(placements)
+          .where(and(own, eq(placements.isPrimary, false)));
+        return {
+          current,
+          departments,
+          members: members.map((m) => ({
+            ...m,
+            primaryDepartmentId: m.departmentId,
+            secondaryDepartmentIds: secondary.filter((r) => r.memberId === m.id).map((r) => r.departmentId),
+          })),
+        };
       }),
-    renameMember: (memberId: string, membershipId: string, memberVersion: number, name: string) =>
+    renameMember: (
+      memberId: string,
+      membershipId: string,
+      memberVersion: number,
+      name: string,
+      title?: string | null,
+    ) =>
       mutate(async (tx) => {
         const [link] = await tx
           .select({ id: teamMember.id })
@@ -57,7 +89,12 @@ export function teamDepartments(db: OrgScopedDatabaseService, orgId: string, tea
         if (!link) return conflict();
         const [updated] = await tx
           .update(member)
-          .set({ name, updatedAt: new Date(), version: sql`${member.version} + 1` })
+          .set({
+            name,
+            ...(title !== undefined ? { title } : {}),
+            updatedAt: new Date(),
+            version: sql`${member.version} + 1`,
+          })
           .where(
             and(
               eq(member.orgId, orgId),
@@ -70,44 +107,199 @@ export function teamDepartments(db: OrgScopedDatabaseService, orgId: string, tea
         if (!updated) return conflict();
         return updated;
       }),
-    create: (name: string, actorId: string) =>
-      mutate(async (tx) => {
-        const [created] = await tx
-          .insert(teamDepartment)
-          .values({ id: newId('dep'), orgId, teamId, name, createdBy: actorId })
-          .onConflictDoNothing()
-          .returning(fields);
-        if (!created) throw new FasrunError(ErrorCodes.CONFLICT, '本团队已有同名部门');
-        return created;
-      }),
-    assign: (departmentId: string | null, selection: { membershipId: string; version: number }[]) =>
+    create: (name: string, actorId: string, input: DepartmentPatch = {}) => save({ ...input, name }, actorId),
+    update: (id: string, input: DepartmentPatch, actorId: string) => save(input, actorId, id),
+    archive: (id: string) =>
       mutate(async (tx) => {
         if (
-          departmentId &&
-          !(
+          (
             await tx
               .select(fields)
               .from(teamDepartment)
-              .where(and(scope, eq(teamDepartment.id, departmentId)))
+              .where(and(scope, eq(teamDepartment.parentId, id)))
           ).length
         )
-          conflict();
-        const ids = selection.map((s) => s.membershipId);
-        const where = and(roster, inArray(teamMember.id, ids));
-        const rows = await tx
-          .select({ id: teamMember.id, memberId: member.id, version: teamMember.version })
-          .from(teamMember)
-          .innerJoin(member, and(eq(member.orgId, teamMember.orgId), eq(member.id, teamMember.memberId)))
-          .where(and(where, isNull(member.deactivatedAt)))
-          .for('update');
-        const versions = new Map(rows.map((r) => [r.id, r.version]));
-        if (rows.length !== selection.length || selection.some((s) => versions.get(s.membershipId) !== s.version))
-          conflict();
+          throw new FasrunError(ErrorCodes.CONFLICT, '请先移动或归档子部门');
+        const now = new Date();
+        const [row] = await tx
+          .update(teamDepartment)
+          .set({ archivedAt: now, updatedAt: now, version: sql`${teamDepartment.version}+1` })
+          .where(and(scope, eq(teamDepartment.id, id)))
+          .returning(fields);
+        if (!row) return conflict();
+        const removed = await tx
+          .delete(placements)
+          .where(and(own, eq(placements.departmentId, id)))
+          .returning({ id: placements.memberId });
         await tx
           .update(teamMember)
-          .set({ departmentId, updatedAt: new Date(), version: sql`${teamMember.version} + 1` })
-          .where(where);
-        return rows.map((r) => r.memberId);
+          .set({
+            departmentId: sql`case when ${teamMember.departmentId}=${id} then null else ${teamMember.departmentId} end`,
+            updatedAt: now,
+            version: sql`${teamMember.version}+1`,
+          })
+          .where(
+            and(
+              roster,
+              inArray(
+                teamMember.memberId,
+                removed.map((r) => r.id),
+              ),
+            ),
+          );
+        return row;
       }),
+    assign,
+  };
+  type DepartmentPatch = {
+    name?: string | undefined;
+    parentId?: string | null | undefined;
+    leadMemberId?: string | null | undefined;
+    sortOrder?: number | undefined;
+  };
+  function save(input: DepartmentPatch, actorId: string, id?: string) {
+    return mutate(async (tx) => {
+      const rows = await tx.select(fields).from(teamDepartment).where(scope);
+      const old = rows.find((r) => r.id === id);
+      if (id && !old) return conflict();
+      const key = id ?? newId('dep');
+      const name = input.name ?? old?.name;
+      if (!name) return conflict();
+      const parentId = input.parentId === undefined ? (old?.parentId ?? null) : input.parentId;
+      const leadMemberId = input.leadMemberId === undefined ? (old?.leadMemberId ?? null) : input.leadMemberId;
+      if (rows.some((r) => r.id !== key && r.name === name && r.parentId === parentId))
+        throw new FasrunError(ErrorCodes.CONFLICT, '同级已有同名部门');
+      const parents = new Map(rows.map((r) => [r.id, r.parentId]));
+      parents.set(key, parentId);
+      for (const start of parents.keys()) {
+        let curr: string | null = start;
+        const path = new Set<string>();
+        while (curr) {
+          if (path.has(curr) || path.size >= 6) throw new FasrunError(ErrorCodes.CONFLICT, '部门不能成环且最多为六级');
+          path.add(curr);
+          const next = parents.get(curr);
+          if (next === undefined) return conflict();
+          curr = next;
+        }
+      }
+      if (
+        leadMemberId &&
+        !(
+          await tx
+            .select({ id: member.id })
+            .from(teamMember)
+            .innerJoin(member, and(eq(member.orgId, orgId), eq(member.id, teamMember.memberId)))
+            .where(and(roster, eq(member.id, leadMemberId), isNull(member.deactivatedAt)))
+            .for('share')
+        ).length
+      )
+        return conflict();
+      const values = { name, parentId, leadMemberId, sortOrder: input.sortOrder ?? old?.sortOrder ?? 0 };
+      const [saved] = id
+        ? await tx
+            .update(teamDepartment)
+            .set({ ...values, updatedAt: new Date(), version: sql`${teamDepartment.version}+1` })
+            .where(and(scope, eq(teamDepartment.id, id)))
+            .returning(fields)
+        : await tx
+            .insert(teamDepartment)
+            .values({ ...values, id: key, orgId, teamId, createdBy: actorId })
+            .returning(fields);
+      return saved ?? conflict();
+    });
+  }
+  function assign(
+    departmentId: string | null,
+    selection: { membershipId: string; version: number }[] | string[],
+    actorId?: string,
+    secondary?: string[],
+    protectedIds: string[] = [],
+  ) {
+    return mutate(async (tx) => {
+      const others = [...new Set(secondary)].filter((id) => id !== departmentId);
+      const departments = departmentId ? [departmentId, ...others] : others;
+      if (
+        (
+          await tx
+            .select(fields)
+            .from(teamDepartment)
+            .where(and(scope, inArray(teamDepartment.id, departments)))
+        ).length !== departments.length
+      )
+        conflict();
+      const ids = selection.map((s) => (typeof s === 'string' ? s : s.membershipId));
+      const where = and(roster, inArray(typeof selection[0] === 'string' ? teamMember.memberId : teamMember.id, ids));
+      const rows = await tx
+        .select({ id: teamMember.id, memberId: member.id, version: teamMember.version })
+        .from(teamMember)
+        .innerJoin(member, and(eq(member.orgId, teamMember.orgId), eq(member.id, teamMember.memberId)))
+        .where(and(where, isNull(member.deactivatedAt)))
+        .for('update');
+      const versions = new Map(rows.map((r) => [r.id, r.version]));
+      if (
+        rows.length !== selection.length ||
+        selection.some((s) => typeof s !== 'string' && versions.get(s.membershipId) !== s.version)
+      )
+        conflict();
+      const members = rows.map((r) => r.memberId);
+      if (members.some((id) => protectedIds.includes(id)))
+        throw new FasrunError(ErrorCodes.FORBIDDEN, '不可调整管理员或其他团队负责人的部门');
+      await tx
+        .update(teamMember)
+        .set({ departmentId, updatedAt: new Date(), version: sql`${teamMember.version}+1` })
+        .where(where);
+      await tx
+        .delete(placements)
+        .where(
+          and(
+            own,
+            inArray(placements.memberId, members),
+            secondary === undefined
+              ? sql`(${placements.isPrimary} or ${placements.departmentId}=${departmentId})`
+              : undefined,
+          ),
+        );
+      if (departments.length)
+        await tx.insert(placements).values(
+          members.flatMap((memberId) =>
+            departments.map((id) => ({
+              id: newId('tmd'),
+              orgId,
+              teamId,
+              memberId,
+              departmentId: id,
+              isPrimary: id === departmentId,
+              createdBy: actorId ?? memberId,
+            })),
+          ),
+        );
+      return members;
+    });
+  }
+}
+
+export function memberActivityTracker(db: OrgScopedDatabaseService) {
+  const touched = new Map<string, number>();
+  return (org: string, id: string) => {
+    const key = org + ':' + id,
+      now = Date.now();
+    if ((touched.get(key) ?? 0) > now) return;
+    if (touched.size >= 10000) for (const [k, expiry] of touched) if (expiry <= now) touched.delete(k);
+    touched.set(key, now + 300000);
+    void db
+      .withOrg(org, (tx) =>
+        tx
+          .update(member)
+          .set({ lastActiveAt: new Date(now) })
+          .where(
+            and(
+              eq(member.orgId, org),
+              eq(member.id, id),
+              isNull(member.deactivatedAt),
+              sql`(${member.lastActiveAt} is null or ${member.lastActiveAt}<now()-interval '5 minutes')`,
+            ),
+          ),
+      )
+      .catch(() => touched.delete(key));
   };
 }

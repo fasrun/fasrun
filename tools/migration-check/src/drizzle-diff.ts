@@ -123,6 +123,40 @@ async function filterNoopNamedKeyPairs(pool: pg.Pool, statements: string[], defa
     }
   }
 
+  // drizzle-kit can lose referenced unique indexes and misorder composite FK columns
+  // during introspection. Only suppress DDL proved identical by PostgreSQL itself.
+  const normalize = (ddl: string) =>
+    ddl
+      .replace(/ ON (UPDATE|DELETE) no action/gi, '')
+      .replace(/"([a-z_][a-z0-9_]*)"/g, '$1')
+      .replace(/\s*([(),])\s*/g, '$1')
+      .replace(/;$/, '')
+      .replace(/ON DELETE (restrict|cascade)/g, (_, action: string) => 'ON DELETE ' + action.toUpperCase());
+  for (const [j, stmt] of statements.entries()) {
+    const fk = stmt.match(
+      /^ALTER TABLE ("\w+"\."\w+") ADD CONSTRAINT "(\w+)" (FOREIGN KEY \("[\w",]+\) REFERENCES .+)$/,
+    );
+    if (fk) {
+      const drop = statements.indexOf('ALTER TABLE ' + fk[1] + ' DROP CONSTRAINT "' + fk[2] + '";');
+      if (drop < 0) continue;
+      const result = await pool.query<{ ddl: string }>(
+        "select pg_get_constraintdef(oid) as ddl from pg_constraint where conrelid=to_regclass($1) and conname=$2 and contype='f' and convalidated",
+        [fk[1], fk[2]],
+      );
+      if (result.rows[0] && normalize(result.rows[0].ddl) === normalize(fk[3]!)) {
+        toSkip.add(drop);
+        toSkip.add(j);
+      }
+    }
+    const idx = stmt.match(/^CREATE UNIQUE INDEX "(\w+)" ON "(\w+)"\."(\w+)" USING btree \("[\w",]+\);$/);
+    if (idx) {
+      const result = await pool.query<{ ddl: string }>(
+        'select pg_get_indexdef(indexrelid) as ddl from pg_index where indexrelid=to_regclass($1) and indisvalid and indisunique',
+        [idx[2] + '.' + idx[1]],
+      );
+      if (result.rows[0] && normalize(result.rows[0].ddl) === normalize(stmt)) toSkip.add(j);
+    }
+  }
   return statements.filter((_, idx) => !toSkip.has(idx));
 }
 

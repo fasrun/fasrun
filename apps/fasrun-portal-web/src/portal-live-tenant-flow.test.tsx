@@ -1865,8 +1865,8 @@ it.each(['light', 'dark'] as const)(
         await press(get('scope-switcher-trigger'));
         expect(get('user-menu-popover-sidebar')?.querySelector('.fr-id-role')?.textContent).not.toContain(org.name);
         expect(get('scope-switcher-trigger')?.textContent).toContain(org.name);
-        expect(get('scope-switcher-popover')?.textContent).not.toContain('全部团队');
-        expect(get('scope-option-org-a-all')).toBeNull();
+        expect(get('scope-switcher-popover')?.textContent).toContain('全部团队');
+        expect(get('scope-option-org-a-all')).not.toBeNull();
         expect(get('scope-option-org-a-team-a')?.textContent).toContain('待办');
         expect(get('scope-option-org-a-team-a')?.getAttribute('aria-pressed')).toBe('true');
         await render('/admin/integrations');
@@ -2400,8 +2400,10 @@ it('only requests the selected team directory and rejects mismatched organizatio
   const get = vi.fn(),
     load = (teamId: string | null) =>
       adminData({ ...session, teamId }, '/admin/members', new Set(['member.manage']), get, vi.fn());
+  get.mockResolvedValue({ items: [] });
   expect((await load(null)).directory?.members).toEqual([]);
-  expect(get).not.toHaveBeenCalled();
+  expect(get).toHaveBeenCalledWith('/api/identity/v1/teams');
+  get.mockClear();
   const teams = [{ id: 'a' }],
     directory = {
       orgId: session.orgId,

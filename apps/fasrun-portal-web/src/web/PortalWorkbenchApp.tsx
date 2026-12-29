@@ -1756,6 +1756,7 @@ function Workspace({
                       liveDirectory: data
                         ? {
                             ...memberApi,
+                            selectTeam: (id: string) => handleSelectScope(authSession.orgId, id),
                             actorId: authSession.user.memberId,
                             data,
                             orgId: authSession.orgId,
@@ -2647,6 +2648,9 @@ function Workspace({
           </button>
           <span className="edge-tooltip">{mini ? msg('展开侧栏') : msg('收起侧栏')} ⌘\</span>
         </div>
+      )}
+      {scopes.length > 0 && !platformOnly && (
+        <ScopeSwitcher {...workspace} variant="workspace-card" collapsed={mini && !isMobile} />
       )}
       <div className="sidebar-shortcuts" data-testid="sidebar-shortcuts">
         <button

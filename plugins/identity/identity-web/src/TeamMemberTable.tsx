@@ -1,6 +1,7 @@
-import { useState, useRef, useEffect, type ReactNode, type FormEvent } from 'react';
+import { useState, useRef, type ReactNode, type FormEvent } from 'react';
 import { personName } from '@fasrun/plugin-identity-common';
-import { Search, Plus, X, PenLine, PanelLeft } from '@fasrun/ui';
+import { ConfirmDialog, Search, Plus, SlideOverDrawer, PenLine, PanelLeft } from '@fasrun/ui';
+import { MemberDetails, RoleChecks, departmentPath } from './MemberGovernance.js';
 import { roleLabelZh } from './role-labels.js';
 import { TeamMemberTree, systemNodes, inNode } from './TeamMemberTree.js';
 import type { DirectoryData, MemberApi, Person } from './MemberManagement.js';
@@ -16,7 +17,8 @@ type Props = {
   orgTools: ReactNode;
 };
 type Panel =
-  | { kind: 'create' }
+  | { kind: 'create'; parent?: string | undefined; edit?: string }
+  | { kind: 'batch'; people: Person[] }
   | { kind: 'assign'; people: Person[] }
   | { kind: 'manage'; person: Person }
   | { kind: 'rename'; person: Person };
@@ -51,19 +53,17 @@ function Badges({ person, revoke }: { person: Person; revoke?: ((id: string) => 
   );
 }
 function Editor({ panel, data, api, close, onManage }: Props & { panel: Panel; close: () => void }) {
-  const ref = useRef<HTMLDialogElement>(null);
   const [busy, setBusy] = useState(false),
     [error, fail] = useState('');
-  useEffect(() => {
-    const el = ref.current!;
-    const trigger = document.activeElement;
-    el.showModal();
-    return () => {
-      el.close();
-      if (trigger instanceof HTMLElement && trigger.isConnected) trigger.focus();
-    };
-  }, []);
-  const title = { create: '添加子部门', assign: '分配部门', manage: '成员详情', rename: '编辑姓名' }[panel.kind];
+  const [archive, confirmArchive] = useState(false);
+  const dept = panel.kind === 'create' ? data.departments?.find((d) => d.id === panel.edit) : undefined;
+  const title = {
+    create: dept ? '编辑部门' : '添加子部门',
+    batch: '批量叠加授角色',
+    assign: '分配部门',
+    manage: '成员详情',
+    rename: '编辑姓名',
+  }[panel.kind];
   async function save(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
     if (!api || busy || panel.kind === 'manage') return;
@@ -80,14 +80,35 @@ function Editor({ panel, data, api, close, onManage }: Props & { panel: Panel; c
         if (!name || /\p{Cc}/u.test(name)) throw Error('请输入成员姓名，不能使用角色名称');
         await api.write(
           base + '/members/' + encodeURIComponent(id) + '/name',
-          { name, membershipId, memberVersion },
+          {
+            name,
+            membershipId,
+            memberVersion,
+            ...(form.get('title') || panel.person.title ? { title: form.get('title') || null } : {}),
+          },
           'PATCH',
         );
       } else if (panel.kind === 'create') {
         const raw = form.get('name');
         const name = typeof raw === 'string' ? raw.trim() : '';
         if (!name) throw Error('请输入部门名称');
-        await api.write(path, { name });
+        const body = {
+          name,
+          parentId: form.get('parent') || null,
+          leadMemberId: form.get('lead') || null,
+          sortOrder: Number(form.get('sort')),
+        };
+        if (dept) await api.write(path + '/' + dept.id, body, 'PATCH');
+        else await api.write(path, body);
+      } else if (panel.kind === 'batch') {
+        const roleCodes = form.getAll('roleCodes');
+        if (!roleCodes.length) throw Error('请至少选择一个角色');
+        await api.write('roles/assign-batch', {
+          scopeType: 'team',
+          scopeRefId: data.teamId,
+          memberIds: panel.people.map((m) => m.id),
+          roleCodes,
+        });
       } else {
         const selection = panel.people.map(({ membershipId, version }) => ({ membershipId, version }));
         await api.write(path + '/assign', {
@@ -108,111 +129,147 @@ function Editor({ panel, data, api, close, onManage }: Props & { panel: Panel; c
   };
   const person = panel.kind === 'manage' ? panel.person : undefined;
   return (
-    <dialog
-      ref={ref}
-      aria-label={title}
-      className="mi-panel tm-editor"
-      onCancel={(e) => {
-        e.preventDefault();
+    <SlideOverDrawer
+      title={title}
+      onClose={() => {
         if (!busy) close();
       }}
     >
-      <form onSubmit={(e) => void save(e)}>
-        <header>
-          <h2>{title}</h2>
-          <button type="button" disabled={busy} aria-label="关闭" onClick={close}>
-            <X size={16} />
-          </button>
-        </header>
-        <p>所属团队 · {data.teams[0]?.name}</p>
-        {panel.kind === 'rename' && (
-          <>
-            <p>{panel.person.email}</p>
-            <label>
-              成员姓名
-              <input
-                name="name"
-                defaultValue={personName(panel.person.name) ?? ''}
-                required
-                maxLength={200}
-                placeholder="请输入姓名"
-              />
-            </label>
-            <p>修改后，该成员在本组织各团队中的姓名都会更新。登录账号和权限保持不变。</p>
-          </>
-        )}
-        {panel.kind === 'create' && (
-          <label>
-            子部门名称
-            <input name="name" maxLength={80} required />
-          </label>
-        )}
-        {panel.kind === 'assign' && (
-          <>
-            <p>已选择 {panel.people.length} 位成员</p>
-            <label>
-              主属部门
-              <select name="department" required defaultValue="">
-                <option value="" disabled>
-                  请选择部门
-                </option>
-                {(data.departments ?? []).map((d) => (
-                  <option value={d.id} key={d.id}>
-                    {d.name}
-                  </option>
-                ))}
-                <option value="unassigned">移出部门，保留团队成员身份</option>
-              </select>
-            </label>
-          </>
-        )}
-        {person && (
-          <>
-            <h3>{memberName(person) ?? '未设置姓名'}</h3>
-            <span>{person.email}</span>
-            <p>主属部门 · {data.departments?.find((d) => d.id === person.departmentId)?.name ?? '未分配部门'}</p>
-            <Badges
-              person={person}
-              revoke={onManage && data.canAdmin && person.status === 'active' ? (id) => act('撤销角色', id) : undefined}
-            />
-
-            {onManage &&
-              data.canAdmin &&
-              (person.status === 'active' ? (
-                <>
-                  <button type="button" className="tm-primary" onClick={() => act('授角色', person.id)}>
-                    授角色
+      <div className="mi mi-panel tm-editor">
+        {person ? (
+          <MemberDetails api={api} data={data} person={person} act={act} badges={<Badges person={person} />} />
+        ) : (
+          <form onSubmit={(e) => void save(e)}>
+            {panel.kind === 'batch' && <RoleChecks admin={data.canAdmin} scope="team" />}
+            <p>所属团队 · {data.teams[0]?.name}</p>
+            {panel.kind === 'rename' && (
+              <>
+                <p>{panel.person.email}</p>
+                <label>
+                  成员姓名
+                  <input
+                    name="name"
+                    defaultValue={personName(panel.person.name) ?? ''}
+                    required
+                    maxLength={200}
+                    placeholder="请输入姓名"
+                  />
+                </label>
+                <label>
+                  职位
+                  <input name="title" maxLength={120} defaultValue={panel.person.title ?? ''} />
+                </label>{' '}
+                <p>修改后，该成员在本组织各团队中的姓名都会更新。登录账号和权限保持不变。</p>
+              </>
+            )}
+            {panel.kind === 'create' && (
+              <>
+                <label>
+                  子部门名称
+                  <input name="name" maxLength={80} required defaultValue={dept?.name} />
+                </label>
+                <label>
+                  上级部门
+                  <select name="parent" defaultValue={dept?.parentId ?? panel.parent ?? ''}>
+                    <option value="">团队根目录</option>
+                    {data.departments
+                      ?.filter((d) => d.id !== dept?.id)
+                      .map((d) => (
+                        <option key={d.id} value={d.id}>
+                          {departmentPath(data, d.id)}
+                        </option>
+                      ))}
+                  </select>
+                </label>
+                <label>
+                  部门负责人
+                  <select name="lead" defaultValue={dept?.leadMemberId ?? ''}>
+                    <option value="">未指定</option>
+                    {data.members
+                      .filter((m) => m.status === 'active')
+                      .map((m) => (
+                        <option key={m.id} value={m.id}>
+                          {m.name}
+                        </option>
+                      ))}
+                  </select>
+                </label>
+                <label>
+                  排序
+                  <input type="number" name="sort" min="0" defaultValue={dept?.sortOrder ?? 0} />
+                </label>
+                {dept && api && (
+                  <button type="button" className="mi-risk" disabled={busy} onClick={() => confirmArchive(true)}>
+                    归档部门
                   </button>
-                  <button type="button" className="mi-risk" onClick={() => act('5 步离职', person.id)}>
-                    组织级操作 · 5 步离职
-                  </button>
-                </>
-              ) : (
-                <button type="button" onClick={() => act('重新激活', person.id)}>
-                  重新激活
+                )}
+              </>
+            )}
+            {panel.kind === 'assign' && (
+              <>
+                <p>已选择 {panel.people.length} 位成员</p>
+                <label>
+                  主属部门
+                  <select name="department" required defaultValue="">
+                    <option value="" disabled>
+                      请选择部门
+                    </option>
+                    {(data.departments ?? []).map((d) => (
+                      <option value={d.id} key={d.id}>
+                        {d.name}
+                      </option>
+                    ))}
+                    <option value="unassigned">移出部门，保留团队成员身份</option>
+                  </select>
+                </label>
+              </>
+            )}
+            {error && <p role="alert">{error}</p>}
+            {!person && (
+              <footer>
+                <button type="button" disabled={busy} onClick={close}>
+                  取消
                 </button>
-              ))}
-          </>
+                <button className="tm-primary" type="submit" disabled={busy}>
+                  {busy
+                    ? '保存中…'
+                    : panel.kind === 'create'
+                      ? dept
+                        ? '保存部门'
+                        : '创建部门'
+                      : panel.kind === 'rename'
+                        ? '保存姓名'
+                        : '确认分配'}
+                </button>
+              </footer>
+            )}
+          </form>
         )}
-        {error && <p role="alert">{error}</p>}
-        {!person && (
-          <footer>
-            <button type="button" disabled={busy} onClick={close}>
-              取消
-            </button>
-            <button className="tm-primary" type="submit" disabled={busy}>
-              {busy
-                ? '保存中…'
-                : panel.kind === 'create'
-                  ? '创建部门'
-                  : panel.kind === 'rename'
-                    ? '保存姓名'
-                    : '确认分配'}
-            </button>
-          </footer>
-        )}
-      </form>
-    </dialog>
+      </div>
+      {archive && dept && api && (
+        <ConfirmDialog
+          title="归档部门"
+          confirmLabel="确认归档"
+          onClose={() => confirmArchive(false)}
+          onConfirm={() => {
+            confirmArchive(false);
+            setBusy(true);
+            void api.write('teams/' + data.teamId + '/departments/' + dept.id, {}, 'DELETE').then(
+              () => {
+                api.refresh();
+                close();
+              },
+              (e: unknown) => {
+                fail(e instanceof Error ? e.message : '归档失败');
+                setBusy(false);
+              },
+            );
+          }}
+        >
+          归档「{dept.name}」将移除其所有成员关联，确认归档？
+        </ConfirmDialog>
+      )}
+    </SlideOverDrawer>
   );
 }
 export function TeamMemberTable(props: Props) {
@@ -232,7 +289,7 @@ export function TeamMemberTable(props: Props) {
     return (
       <section className="tm-empty">
         <h2>请选择具体团队</h2>
-        <p>请从左上角切换到要管理的团队，查看团队组织架构和成员。</p>
+        <p>暂无可管理的团队。</p>
         <div className="tm-tools">{orgTools}</div>
       </section>
     );
@@ -242,7 +299,7 @@ export function TeamMemberTable(props: Props) {
   const roles = [...new Set(members.flatMap((m) => m.roles.map((r) => r.roleCode)))];
   const rows = members.filter(
     (m) =>
-      inNode(m, node) &&
+      inNode(m, node, departments) &&
       (!role || m.roles.some((r) => r.roleCode === role)) &&
       (!filter || m.status === filter || m.source === filter) &&
       ((memberName(m) ?? '') + ' ' + m.email).toLowerCase().includes(query.trim().toLowerCase()),
@@ -280,7 +337,8 @@ export function TeamMemberTable(props: Props) {
           choose(id);
           reset();
         }}
-        onCreate={api ? () => show({ kind: 'create' }) : undefined}
+        onCreate={api ? (parent) => show({ kind: 'create', parent }) : undefined}
+        onEdit={api ? (edit) => show({ kind: 'create', edit }) : undefined}
         onInvitations={onInvitations}
       />
       <section className="tm-main">
@@ -357,6 +415,7 @@ export function TeamMemberTable(props: Props) {
             <button className="tm-primary" onClick={() => show({ kind: 'assign', people: selected })}>
               分配部门
             </button>
+            <button onClick={() => show({ kind: 'batch', people: selected })}>批量叠加授角色</button>
             <button onClick={() => select([])}>取消选择</button>
           </div>
         )}
@@ -376,7 +435,7 @@ export function TeamMemberTable(props: Props) {
                   </th>
                 )}
                 <th>成员</th>
-                <th>团队 · 角色</th>
+                <th>部门与角色</th>
                 <th>来源</th>
                 <th>状态</th>
                 <th>最近活跃</th>
@@ -434,11 +493,20 @@ export function TeamMemberTable(props: Props) {
                       </div>
                     </td>
                     <td>
+                      <div className="tm-badges">
+                        {m.departmentId && <span>主 · {departmentPath(data, m.departmentId)}</span>}
+                        {m.secondaryDepartmentIds?.map((d) => (
+                          <span key={d}>兼 · {departmentPath(data, d)}</span>
+                        ))}
+                      </div>
                       <Badges person={m} />
                     </td>
-                    <td data-source={m.source}>{sources[m.source ?? ''] ?? '—'}</td>
+                    <td data-source={m.source}>
+                      {sources[m.source ?? ''] ?? '—'}
+                      {m.githubOAuth && <small>GitHub 已授权</small>}
+                    </td>
                     <td className={active ? 'tm-active' : ''}>{active ? '活跃' : '已停用'}</td>
-                    <td>—</td>
+                    <td>{m.lastActiveAt ? new Date(m.lastActiveAt).toLocaleString() : '暂无记录'}</td>
                     <td>
                       <button aria-label={'管理 ' + label}>{data.canAdmin && api ? '管理' : '查看'}</button>
                     </td>

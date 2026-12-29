@@ -1,3 +1,5 @@
+import { activeGithubGrants } from '@fasrun/plugin-connect-backend';
+import { registerAuthorizationRevocationRoute, memberActivityTracker } from '@fasrun/plugin-identity-backend';
 import { registerGithubOAuth } from './github-oauth.js';
 import { outgoingMail } from './outgoing-mail.js';
 import { nodeWarnings, type HealthWarning } from './node-warnings.js';
@@ -651,6 +653,7 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
   };
   const audit = createPostgresAuditService(pool);
   const identityDb = createDatabaseService(pool, 'identity');
+  const touchMember = memberActivityTracker(identityDb);
   const identityDirectoryRepo = createIdentityDirectoryRepository(identityDb);
   hostDirectoryRepoRef.current = identityDirectoryRepo;
   const rbacRepo = createRbacRepository(identityDb);
@@ -703,6 +706,7 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
             throw new FasrunError(ErrorCodes.FORBIDDEN, 'Organization inactive', {
               problemCode: 'identity.organization_inactive',
             });
+          if (principal.kind === 'member') touchMember(principal.orgId, principal.memberId ?? principal.principalId);
           return principal;
         },
         ...(hostAuth.authorize
@@ -2477,6 +2481,21 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
   const keycloak =
     oidcIssuer && clientId && secret ? createKeycloakAdminClient(oidcIssuer, clientId, secret) : undefined;
   const membership: MembershipRoutes = {
+    githubGrants: (org, ids) => activeGithubGrants(connectDb, org, ids),
+    assets: async (orgId, id) => {
+      const [nodes, works, todos] = await Promise.all([
+        environmentRepository.listNodes(orgId),
+        orchestrationRepository.listActiveWorksByTriggerMember(orgId, id),
+        entryRepository.listTodos({ orgId, status: 'pending' }),
+      ]);
+      return {
+        ownedNodes: nodes
+          .filter((n) => n.ownerMemberId === id && !n.certRevokedAt)
+          .map((n) => ({ id: n.id, name: n.name })),
+        activeWorks: works.map(({ id, title, teamId }) => ({ id, title, teamId })),
+        pendingTodoCount: todos.filter((t) => t.assigneeMemberIds.includes(id)).length,
+      };
+    },
     database: identityDb,
     audit,
     keycloak,
@@ -2576,6 +2595,25 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
     directoryRepository: identityDirectoryRepo,
     authzService: identityAuthzService,
     audit,
+    onBudgetUpdated: async ({ orgId, monthlyLimitUsd, actorId, requestId }) => {
+      const current = (await governanceRepo.listBudgetPolicies(orgId)).find(
+        (p) => p.scopeType === 'organization' && p.scopeRefId === orgId,
+      );
+      await governanceBudgetService.upsertBudgetPolicy({
+        orgId,
+        actorId,
+        requestId,
+        payload: {
+          scopeType: 'organization',
+          scopeRefId: orgId,
+          monthlyLimit: monthlyLimitUsd,
+          currency: 'USD',
+          mode: current?.mode ?? 'warn_only',
+          warnThresholdPct: current?.warnThresholdPct ?? 80,
+          hardThresholdPct: current?.hardThresholdPct ?? 100,
+        },
+      });
+    },
     onOrganizationProvisioned: async ({ orgId, monthlyLimitUsd, actorId, requestId }) => {
       await governanceBudgetService.upsertBudgetPolicy({
         orgId,
@@ -2720,12 +2758,18 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
         hookInput.orgId,
         hookInput.memberId,
       );
-      const memberTeams = await identityDirectoryRepo.listTeamsForMember(hookInput.orgId, hookInput.memberId);
-      const primaryTeamId = memberTeams[0]?.id;
-      const teamLeads = await hookInput.resolveTeamLeads(primaryTeamId);
       const pausedWorkIds: string[] = [];
       const createdTransferTodoIds: string[] = [];
       for (const activeWork of activeWorks) {
+        // Older work rows carry their team only in the immutable authorization snapshot.
+        const auth = activeWork.teamId
+          ? undefined
+          : await identityAuthorizationRepo.findAuthorizationRecordById(
+              hookInput.orgId,
+              activeWork.authorizationRecordId,
+            );
+        const workTeam = activeWork.teamId ?? (auth?.scopeType === 'team' ? auth.scopeRefId : undefined);
+        const teamLeads = await hookInput.resolveTeamLeads(workTeam);
         const nowIso = new Date().toISOString();
         const transferItem = {
           id: newId('phi'),
@@ -2741,12 +2785,12 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
           pendingHumanItems: [...activeWork.pendingHumanItems, transferItem],
         });
         pausedWorkIds.push(activeWork.id);
-        if (teamLeads.length > 0) {
+        if (workTeam && teamLeads.length > 0) {
           const createdTodo = await todoNotificationService.createTodo({
             orgId: hookInput.orgId,
             workId: activeWork.id,
             gateId: newId('gat'),
-            teamId: primaryTeamId ?? hookInput.orgId,
+            teamId: workTeam,
             kind: 'work_transfer',
             title: `待转交工作：${activeWork.title}`,
             assigneeMemberIds: teamLeads,
@@ -2847,6 +2891,7 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
     offboardingService: memberOffboardingService,
     audit,
   });
+  registerAuthorizationRevocationRoute(assembled.server, identityAuthorizationService, '/api/identity/v1');
   registerIdentityAdminRoutes(assembled.server, {
     membership,
     onWelcome,

@@ -15,6 +15,15 @@ vi.mock('../infrastructure/invitation-repository.js', () => ({
   invitationStore: vi.fn(),
   invitationTransaction: vi.fn(),
 }));
+vi.mock('../infrastructure/team-department-repository.js', () => ({
+  teamDepartments: () => ({
+    read: () =>
+      Promise.resolve({
+        departments: [],
+        members: [{ id: 'fixture', name: 'Ada', email: 'a@test.example', deactivatedAt: null }],
+      }),
+  }),
+}));
 afterEach(() => vi.clearAllMocks());
 
 function fixture(scopes?: string[]) {
@@ -36,6 +45,7 @@ function fixture(scopes?: string[]) {
     createMember: vi.fn(),
     addMemberToTeam: vi.fn(),
     deactivateMember: vi.fn(),
+    listExternalAccountLinksForMember: vi.fn().mockResolvedValue([]),
     findExternalAccountLink: vi.fn(),
     upsertExternalAccountLink: vi.fn(),
     updateMemberExternalSubject: vi.fn(),
@@ -76,7 +86,7 @@ function fixture(scopes?: string[]) {
   };
   let link = '';
   const options = {
-    database: {},
+    database: { withOrg: () => Promise.resolve([]) },
     audit: { record: vi.fn() },
     keycloak,
     candidates: vi.fn().mockResolvedValue([{ ...candidate, realmMatched: false }]),
@@ -288,7 +298,8 @@ describe('Tenant membership boundaries', () => {
     await app.close();
   });
   it('allows leads without a selected team and filters privileged and mixed-team invites', async () => {
-    const { app, manager, roles, service } = fixture();
+    const { app, manager, roles, service, directory } = fixture();
+    directory.listTeamsForMember.mockResolvedValue([...manager.teams, 'other'].map((id) => ({ id })));
     roles.listActiveRoleAssignments.mockResolvedValue(
       manager.teams.map((scopeRefId) => ({ roleCode: 'team_lead', scopeType: 'team', scopeRefId })),
     );
@@ -301,7 +312,11 @@ describe('Tenant membership boundaries', () => {
     for (const url of ['/members', '/invitations']) {
       const response = await app.inject({ url });
       expect(response.statusCode).toBe(200);
-      expect(response.json<{ items: unknown[] }>().items).toHaveLength(1);
+      if (url === '/invitations') {
+        const rows = response.json<{ items: { teamIds: string[]; teamCount: number; canManage: boolean }[] }>().items;
+        expect(rows).toHaveLength(2);
+        expect(rows).toContainEqual(expect.objectContaining({ teamIds: ['one'], teamCount: 2, canManage: false }));
+      } else expect(response.json<{ items: unknown[] }>().items).toHaveLength(1);
     }
     expect((await app.inject({ url: '/teams' })).json<{ items: unknown[] }>().items).toHaveLength(3);
     await app.close();

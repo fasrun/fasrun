@@ -385,11 +385,52 @@ export function registerPersonalAndPlatformRoutes(
     },
     async (request, reply) => {
       if (!request.fasrunPrincipal) return reply.status(401).send({ status: 401, code: 'identity.unauthorized' });
-      const items = await options.platformAdminService.listOrganizations();
+      const { q, status } = request.query as { q?: string; status?: string };
+      const items = (await options.platformAdminService.listOrganizations()).filter(
+        (o) =>
+          (!status || status === o.status) &&
+          (!q || [o.name, o.slug, o.orgId].join(' ').toLowerCase().includes(q.toLowerCase())),
+      );
       return reply.status(200).send({ items, count: items.length });
     },
   );
 
+  for (const reactivate of [true, false])
+    server.route({
+      method: reactivate ? 'POST' : 'PATCH',
+      url: prefix + '/platform/organizations/:id' + (reactivate ? '/reactivate' : ''),
+      preHandler: requirePlatformScope,
+      config: {
+        fasrunAuth: {
+          permission: 'org.provision',
+          risk: { readOnly: false, destructive: false, idempotent: true },
+          summary: 'Edit organization or restore a deactivated tenant',
+        },
+      },
+      async handler(request, reply) {
+        try {
+          const p = request.fasrunPrincipal;
+          if (!p || p.kind !== 'member' || !options.platformAdminService.updateOrganization)
+            throw new FasrunError(ErrorCodes.FORBIDDEN, '仅限平台管理员');
+          const patch = reactivate
+            ? {}
+            : ProvisionOrganizationInputSchema.pick({ name: true, initialMonthlyBudgetUsd: true, maxPatDays: true })
+                .partial()
+                .strict()
+                .parse(request.body);
+          const organization = await options.platformAdminService.updateOrganization({
+            ...patch,
+            reactivate,
+            orgId: (request.params as { id: string }).id,
+            actorId: p.memberId ?? p.principalId,
+            requestId: String(request.id),
+          });
+          return { organization };
+        } catch (e) {
+          return sendRouteError(reply, e);
+        }
+      },
+    });
   server.post(
     `${prefix}/platform/organizations`,
     {

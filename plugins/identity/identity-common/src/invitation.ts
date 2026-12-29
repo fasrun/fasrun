@@ -12,14 +12,22 @@ export const tenantRoles = BUILT_IN_ROLE_CODES.filter(
   (role) => role !== 'platform_admin' && role !== 'platform_auditor',
 );
 export const emailAddress = z.string().trim().email().max(320).toLowerCase();
-export const tenantGrant = z.object({
+export const grantFields = z.object({
   teamIds: z
     .array(z.string().min(1).max(128))
     .max(100)
     .default([])
     .transform((ids) => [...new Set(ids)]),
-  roleCode: z.enum(BUILT_IN_ROLE_CODES).default('member'),
+  roleCode: z.enum(BUILT_IN_ROLE_CODES).optional(),
+  roleCodes: z.array(z.enum(BUILT_IN_ROLE_CODES)).max(14).optional(),
+  departmentId: z.string().min(1).max(64).nullish(),
 });
+export function normalizeGrant<T extends z.infer<typeof grantFields>>(input: T) {
+  const roleCodes = [...new Set([...(input.roleCode ? [input.roleCode] : []), ...(input.roleCodes ?? [])])];
+  if (!roleCodes.length) roleCodes.push('member');
+  return { ...input, roleCodes, roleCode: roleCodes[0]! };
+}
+export const tenantGrant = grantFields.transform(normalizeGrant);
 export const candidate = z.object({
   email: emailAddress,
   name: z.string().trim().min(1).max(200),
@@ -27,7 +35,7 @@ export const candidate = z.object({
   externalUserId: z.string().trim().min(1).max(200),
 });
 export type DirectoryCandidate = z.infer<typeof candidate>;
-export const invitationInput = tenantGrant
+export const invitationInput = grantFields
   .extend({
     source: z.enum(['email', 'directory', 'link']).default('email'),
     emails: z.array(emailAddress).max(100).default([]),
@@ -53,7 +61,8 @@ export const invitationInput = tenantGrant
       : v.source === 'email'
         ? v.emails.length > 0
         : v.directoryEntries.length > 0,
-  );
+  )
+  .transform(normalizeGrant);
 export const acceptInvitation = z.object({
   token: z.string().max(160),
   email: emailAddress.optional(),
@@ -66,6 +75,9 @@ export interface InvitationSummary {
   teamIds: string[];
   email: string | null;
   roleCode: string;
+  roleCodes?: string[];
+  teamCount?: number;
+  departmentId?: string | null;
   status: 'pending' | 'accepted' | 'revoked' | 'expired';
   lastSentAt?: string | null;
   expiresAt: string;
@@ -77,6 +89,9 @@ export interface InvitationPreview {
   organizationName: string;
   teamNames: string[];
   roleCode: string;
+  roleCodes?: string[];
+  teamCount?: number;
+  departmentId?: string | null;
   status: InvitationSummary['status'];
   maskedEmail: string | null;
   loginMethods: string[];

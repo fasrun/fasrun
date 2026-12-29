@@ -438,6 +438,27 @@ describe('Personal Settings, <= 90-Day PAT, Logout & Platform Admin Isolation (T
       },
     });
     expect(assignment.statusCode).toBe(201);
+    const platformRoles = '/api/identity/v1/platform/roles';
+    const headers = authHeaders('sess-platform-admin');
+    const list = await host.backend.server.inject({ method: 'GET', url: platformRoles, headers });
+    expect(list.statusCode, list.body).toBe(200);
+    const administrator = list
+      .json<{ items: { id: string; roleCode: string }[] }>()
+      .items.find((row: { roleCode: string }) => row.roleCode === 'platform_admin')!;
+    const clash = await host.backend.server.inject({
+      method: 'POST',
+      url: platformRoles + '/assign',
+      headers,
+      payload: { memberId: reviewer.id, roleCode: 'platform_admin' },
+    });
+    expect(clash.statusCode, clash.body).toBe(409);
+    const last = await host.backend.server.inject({
+      method: 'POST',
+      url: platformRoles + '/' + administrator.id + '/revoke',
+      headers,
+      payload: {},
+    });
+    expect(last.statusCode, last.body).toBe(409);
     const crossOrgPat = await host.backend.server.inject({
       method: 'GET',
       url: '/api/identity/v1/me/connections',
@@ -510,6 +531,32 @@ describe('Personal Settings, <= 90-Day PAT, Logout & Platform Admin Isolation (T
       true,
     );
 
+    const orgUrl = '/api/identity/v1/platform/organizations/' + provBody.organization.orgId;
+    const edit = await host.backend.server.inject({
+      method: 'PATCH',
+      url: orgUrl,
+      headers,
+      payload: { name: '新组织', initialMonthlyBudgetUsd: 700, maxPatDays: 30 },
+    });
+    expect(edit.statusCode, edit.body).toBe(200);
+    expect(edit.json<{ organization: PlatformOrganizationSummary }>().organization).toMatchObject({
+      maxPatDays: 30,
+      name: '新组织',
+    });
+    expect(
+      (await host.governanceBudgetService.listBudgetUsageSummaries(provBody.organization.orgId)).some(
+        (b) => b.policy.monthlyLimit === 700,
+      ),
+    ).toBe(true);
+    for (const action of ['deactivate', 'reactivate']) {
+      const res = await host.backend.server.inject({
+        method: 'POST',
+        url: orgUrl + '/' + action,
+        headers,
+        payload: {},
+      });
+      expect(res.statusCode, res.body).toBe(200);
+    }
     // Reject logs retention = 3 days (< 7d minimum) with 422
     const settingsUrl = '/api/identity/v1/platform/settings';
     const platformHeaders = authHeaders('sess-platform-admin');

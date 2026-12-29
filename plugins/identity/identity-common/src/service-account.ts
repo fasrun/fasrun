@@ -1,3 +1,4 @@
+import { grantFields, normalizeGrant } from './invitation.js';
 // Service account, directory sync, and 5-step member offboarding contracts (SF-8 T002, D-2, R-identity-007).
 import { z } from 'zod';
 import { BUILT_IN_ROLE_CODES } from './rbac.js';
@@ -154,14 +155,15 @@ export const RotateServiceAccountTokenInputSchema = z.object({
 
 export type RotateServiceAccountTokenPayload = z.infer<typeof RotateServiceAccountTokenInputSchema>;
 
-export const CreateMemberInputSchema = z.object({
-  roleCode: z.enum(BUILT_IN_ROLE_CODES).default('member'),
-  name: z.string().trim().min(1).max(200),
-  email: z.string().trim().email().max(320),
-  source: z.enum(['idp', 'invite', 'local']).optional().default('invite'),
-  externalSubject: z.string().trim().min(1).max(200).nullable().optional(),
-  teamIds: z.array(z.string().trim().min(1).max(128)).optional().default([]),
-});
+export const CreateMemberInputSchema = grantFields
+  .extend({
+    title: z.string().trim().min(1).max(120).optional(),
+    name: z.string().trim().min(1).max(200),
+    email: z.string().trim().email().max(320),
+    source: z.enum(['idp', 'invite', 'local']).optional().default('invite'),
+    externalSubject: z.string().trim().min(1).max(200).nullable().optional(),
+  })
+  .transform(normalizeGrant);
 
 export type CreateMemberPayload = z.infer<typeof CreateMemberInputSchema>;
 
@@ -175,6 +177,7 @@ export const AssignRoleInputSchema = z.object({
 export type AssignRolePayload = z.infer<typeof AssignRoleInputSchema>;
 
 export const DeactivateMemberInputSchema = z.object({
+  handoverMemberId: z.string().min(1).optional(),
   reason: z.string().trim().max(500).optional(),
 });
 

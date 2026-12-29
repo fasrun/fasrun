@@ -53,6 +53,7 @@ function toTeam(row: typeof team.$inferSelect): Team {
     orgId: row.orgId,
     name: row.name,
     slug: row.slug,
+    leadMemberId: row.leadMemberId,
     syncSource: row.syncSource as TeamSyncSource,
     deactivatedAt: row.deactivatedAt ? row.deactivatedAt.toISOString() : null,
     createdAt: row.createdAt.toISOString(),
@@ -103,6 +104,10 @@ export interface IdentityDirectoryRepository extends LocalAdminRepository {
     createdBy: string;
   }): Promise<OrganizationRecord>;
   getOrganization(orgId: string): Promise<OrganizationRecord | undefined>;
+  updateOrganization?(
+    orgId: string,
+    patch: { name?: string; maxPatDays?: number; deactivatedAt?: null },
+  ): Promise<OrganizationRecord | undefined>;
   deactivateOrganization(orgId: string, now?: Date): Promise<OrganizationRecord | undefined>;
   archiveOrganization(
     orgId: string,
@@ -130,7 +135,11 @@ export interface IdentityDirectoryRepository extends LocalAdminRepository {
   }): Promise<Member>;
   getMemberById(orgId: string, memberId: string): Promise<Member | undefined>;
   findMemberBySubject(orgId: string, externalSubject: string): Promise<Member | undefined>;
-  updateTeam(orgId: string, id: string, fields: { name?: string; slug?: string }): Promise<Team | undefined>;
+  updateTeam(
+    orgId: string,
+    id: string,
+    fields: { name?: string; slug?: string; leadMemberId?: string },
+  ): Promise<Team | undefined>;
   deactivateTeam(orgId: string, id: string): Promise<Team | undefined>;
   removeMemberFromTeam(orgId: string, teamId: string, memberId: string): Promise<void>;
   reactivateMember(orgId: string, memberId: string, actorId: string): Promise<Member | undefined>;
@@ -203,6 +212,16 @@ export function createIdentityDirectoryRepository(database: OrgScopedDatabaseSer
       });
     },
 
+    async updateOrganization(orgId, patch) {
+      return database.withOrg(orgId, async (tx) => {
+        const [row] = await tx
+          .update(organization)
+          .set({ ...patch, updatedAt: new Date(), version: sql`${organization.version}+1` })
+          .where(and(eq(organization.id, orgId), sql`${organization.archivedAt} is null`))
+          .returning();
+        return row ? toOrganization(row) : undefined;
+      });
+    },
     async deactivateOrganization(orgId, now = new Date()) {
       return database.withOrg(orgId, async (tx) => {
         const [existing] = await tx.select().from(organization).where(eq(organization.id, orgId));

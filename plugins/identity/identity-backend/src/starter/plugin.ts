@@ -110,9 +110,10 @@ export function registerEffectivePermissionsRoute(server: FastifyInstance, authz
 export function registerAuthorizationRevocationRoute(
   server: FastifyInstance,
   authorizationService: AuthorizationService,
+  prefix = '',
 ): void {
   server.post(
-    '/authorizations/:id/revoke',
+    prefix + '/authorizations/:id/revoke',
     {
       config: {
         fasrunAuth: {

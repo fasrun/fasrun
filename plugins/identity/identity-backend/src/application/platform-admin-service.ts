@@ -44,6 +44,7 @@ export interface CreatePlatformAdminServiceOptions {
   readonly audit: AuditService;
   readonly inviteAdmin?: (member: Member, actor: string, requestId: string) => Promise<unknown>;
   readonly onWelcome?: (orgId: string, memberId: string) => Promise<void>;
+  readonly onBudgetUpdated?: ProvisionedOrganizationBudgetHook;
   readonly onOrganizationProvisioned?: ProvisionedOrganizationBudgetHook;
   readonly listIncompatibleNodes?: (policy: {
     readonly minNodeVersion: string;
@@ -236,6 +237,44 @@ export function createPlatformAdminService(options: CreatePlatformAdminServiceOp
       return loadOrgRegistry();
     },
 
+    async updateOrganization(input) {
+      const registry = await loadOrgRegistry();
+      const existing = registry.find((r) => r.orgId === input.orgId);
+      if (
+        !existing ||
+        existing.status === 'archived' ||
+        input.orgId === PLATFORM_ORG_ID ||
+        (input.reactivate && existing.status !== 'deactivated')
+      )
+        throw new FasrunError(ErrorCodes.CONFLICT, '组织不存在或状态不支持此操作');
+      const updated = await options.directoryRepository.updateOrganization?.(input.orgId, {
+        ...(input.name ? { name: input.name } : {}),
+        ...(input.maxPatDays ? { maxPatDays: input.maxPatDays } : {}),
+        ...(input.reactivate ? { deactivatedAt: null } : {}),
+      });
+      if (!updated) throw new FasrunError(ErrorCodes.CONFLICT, '组织不存在或已归档');
+      if (input.initialMonthlyBudgetUsd !== undefined)
+        await options.onBudgetUpdated?.({ ...input, monthlyLimitUsd: input.initialMonthlyBudgetUsd });
+      const summary: PlatformOrganizationSummary = {
+        ...existing,
+        name: updated.name,
+        maxPatDays: updated.maxPatDays,
+        initialMonthlyBudgetUsd: input.initialMonthlyBudgetUsd ?? existing.initialMonthlyBudgetUsd,
+        status: input.reactivate ? 'active' : existing.status,
+        deactivatedAt: updated.deactivatedAt,
+        updatedAt: clock().toISOString(),
+      };
+      await saveOrgRegistry(
+        registry.map((r) => (r.orgId === input.orgId ? summary : r)),
+        input.actorId,
+      );
+      await options.audit.record(
+        { orgId: PLATFORM_ORG_ID, actorId: input.actorId, requestId: input.requestId },
+        input.reactivate ? 'platform.organization_reactivated' : 'platform.organization_updated',
+        { ...input },
+      );
+      return summary;
+    },
     async provisionOrganization(input) {
       const parsed = ProvisionOrganizationInputSchema.parse(input.payload);
       const registry = await loadOrgRegistry();

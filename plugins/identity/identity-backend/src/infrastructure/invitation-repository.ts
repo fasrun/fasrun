@@ -26,6 +26,7 @@ export function hasInvitationProgress(db: OrgScopedDatabaseService, orgId: strin
 export function invitationStore(db: OrgScopedDatabaseService, org: string) {
   const inOrg = eq(invitation.orgId, org);
   return {
+    db,
     directory: createIdentityDirectoryRepository(db),
     roles: createRbacRepository(db),
     list: () => db.withOrg(org, (tx) => tx.select().from(invitation).where(inOrg).orderBy(invitation.createdAt)),

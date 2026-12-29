@@ -671,7 +671,8 @@ import type {
   ServiceAccountToken,
 } from '@fasrun/plugin-identity-common';
 const identityAdmin = '/api/identity/v1/';
-export const memberApi: Pick<MemberApi, 'candidates' | 'write' | 'listTokens' | 'loadOrganization'> = {
+export const memberApi: Pick<MemberApi, 'read' | 'candidates' | 'write' | 'listTokens' | 'loadOrganization'> = {
+  read: <T>(path: string, signal: AbortSignal) => request<T>(identityAdmin + path, signal),
   loadOrganization: (signal, accounts) =>
     loadOrganizationDirectory(<T>(url: string) => request<T>(url, signal), accounts),
   listTokens: async (id) =>
@@ -686,6 +687,20 @@ type OrganizationResponse = {
   invitations?: { items: { acceptUrl?: string }[] };
 };
 export const organizationApi = {
+  readRoles: () =>
+    request<{
+      members: { id: string; name: string; email: string }[];
+      items: { id: string; memberId: string; roleCode: string }[];
+    }>(identityAdmin + 'platform/roles'),
+  writeRole: (path: string, body: object) => request(identityAdmin + 'platform/roles/' + path, undefined, body),
+  updateOrg: (id: string, body: object, restore: boolean) =>
+    request<OrganizationResponse>(
+      organizationsUrl + '/' + id + (restore ? '/reactivate' : ''),
+      undefined,
+      body,
+      undefined,
+      restore ? 'POST' : 'PATCH',
+    ),
   onProvisionOrganization: (body: ProvisionOrganizationPayload) =>
     request<OrganizationResponse>(organizationsUrl, undefined, body),
   onDeactivateOrganization: (id: string) =>

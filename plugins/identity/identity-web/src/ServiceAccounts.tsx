@@ -68,7 +68,7 @@ export function ServiceAccounts({ api }: { api: MemberApi }) {
       <form className="mi-row" onSubmit={create}>
         <input name="name" aria-label="服务账号名称" placeholder="服务账号名称" required maxLength={200} />
         <select name="scope" aria-label="服务账号范围">
-          <option value="">全组织</option>
+          {api.data.canAdmin && <option value="">全组织</option>}
           {api.data.teams.map((t) => (
             <option key={t.id} value={t.id}>
               {t.name}

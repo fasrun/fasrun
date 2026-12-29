@@ -92,7 +92,9 @@ export function InviteAcceptPage({ token }: { token: string }) {
             <div>
               {[
                 info.teamNames.join('、'),
-                ROLE_LABELS_ZH[info.roleCode as keyof typeof ROLE_LABELS_ZH] ?? info.roleCode,
+                (info.roleCodes ?? [info.roleCode])
+                  .map((role) => ROLE_LABELS_ZH[role as keyof typeof ROLE_LABELS_ZH] ?? role)
+                  .join('、'),
               ]
                 .filter(Boolean)
                 .join(' · ')}
