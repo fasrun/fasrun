@@ -38,7 +38,10 @@ describe('@fasrun/plugin-governance-web C5/C6/C7/C8', () => {
     const plugin = createGovernanceWebPlugin();
     expect(plugin.id).toBe('fasrun.plugin.governance');
     expect(plugin.isBuiltIn).toBe(true);
-    expect(plugin.extensions.length).toBe(8);
+    expect(plugin.extensions).toHaveLength(10);
+    expect(plugin.extensions.map((e) => e.id)).toEqual(
+      expect.arrayContaining(['governance.nav.platform.audit', 'governance.page.platform.audit']),
+    );
   });
 
   it('C5 renders installed plugins, enforces SoD on new permissions, and passes axe-core', async () => {

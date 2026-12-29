@@ -56,6 +56,7 @@ describe('SF-9 T005 connect extensibility E2E (PostgreSQL + RLS + Gateway + Simu
 
   const orgId = newId('org');
   const otherOrgId = newId('org');
+  const otherMemberId = newId('mem');
   const adminMemberId = newId('mem');
   let teamId: string;
   const internalToken = `int-token-${randomBytes(12).toString('hex')}`;
@@ -77,6 +78,13 @@ describe('SF-9 T005 connect extensibility E2E (PostgreSQL + RLS + Gateway + Simu
           slug: id.toLowerCase().replace('_', '-'),
           createdBy: 'sys',
         });
+      await directory.createMember({
+        orgId: otherOrgId,
+        id: otherMemberId,
+        name: 'Other',
+        email: 'other@example.test',
+        createdBy: 'sys',
+      });
       teamId = (await directory.createTeam({ orgId, name: 'Billing', slug: 'billing', createdBy: 'sys' })).id;
       await directory.createMember({
         orgId,
@@ -150,8 +158,8 @@ describe('SF-9 T005 connect extensibility E2E (PostgreSQL + RLS + Gateway + Simu
         }
         if (credential === otherOrgAdminBearer) {
           return Promise.resolve({
-            principalId: newId('usr'),
-            memberId: newId('usr'),
+            principalId: otherMemberId,
+            memberId: otherMemberId,
             orgId: otherOrgId,
             kind: 'member',
             actorDisplay: 'Other Org Admin',

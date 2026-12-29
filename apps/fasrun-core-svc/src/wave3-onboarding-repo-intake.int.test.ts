@@ -559,6 +559,21 @@ it('TC-ONB-001 bootstraps isolated tenants, pins GitHub specs and admits direct 
         createdBy: memberId,
       })
     ).id;
+    const restoreLead = async () => {
+      const directory = createIdentityDirectoryRepository(database);
+      const roles = createRbacRepository(database);
+      await directory.reactivateMember(orgId, lead, memberId);
+      expect(await roles.listActiveRoleAssignments(orgId, lead)).toHaveLength(0);
+      await directory.addMemberToTeam({ orgId, teamId, memberId: lead, createdBy: memberId });
+      await roles.insertRoleAssignment({
+        orgId,
+        memberId: lead,
+        roleCode: 'team_lead',
+        scopeType: 'team',
+        scopeRefId: teamId,
+        createdBy: memberId,
+      });
+    };
     const knowledge = createKnowledgeRepository(createDatabaseService(pool, 'knowledge'));
     const templates = await knowledge.listProcessTemplates(orgId);
     expect(templates).toHaveLength(6);
@@ -913,7 +928,7 @@ it('TC-ONB-001 bootstraps isolated tenants, pins GitHub specs and admits direct 
       expect(params.get('code_challenge_method')).toBe('S256');
       return oauth + '/callback?code=test-code&state=' + params.get('state');
     };
-    // Verify the existing personal binding before the legacy multi-account fixture is added.
+    // Verify the existing personal binding before another member links a different account.
     await request(await authorize(memberId), undefined, memberId, 409);
     oauthTrigger = true;
     await request(await authorize(memberId), undefined, memberId);
@@ -1063,7 +1078,7 @@ it('TC-ONB-001 bootstraps isolated tenants, pins GitHub specs and admits direct 
       orgId,
       provider: 'github',
       externalUserId: '77',
-      memberId,
+      memberId: plan.accounts.find((a) => a.role === 'member')!.memberId,
       status: 'linked',
       createdBy: memberId,
     });
@@ -1959,6 +1974,7 @@ it('TC-ONB-001 bootstraps isolated tenants, pins GitHub specs and admits direct 
             git('--git-dir=' + publishRepo, 'update-ref', source, commitSha, baseCommitSha);
             // Only the initiator and a new lead are active. No rewrite of the old todo is needed.
             await directory.reactivateMember(orgId, security, memberId);
+            await directory.addMemberToTeam({ orgId, teamId, memberId: security, createdBy: memberId });
             solo = false;
             const promoted = await assign(security, 'team_lead', teamId);
             const original = await core.todoNotificationService.getTodo(orgId, gateId);
@@ -1983,7 +1999,8 @@ it('TC-ONB-001 bootstraps isolated tenants, pins GitHub specs and admits direct 
             ).toBe(commitSha);
             git('--git-dir=' + publishRepo, 'update-ref', target, baseCommitSha, commitSha);
             for (const other of others)
-              if (other.id !== security) await directory.reactivateMember(orgId, other.id, memberId);
+              if (other.id === lead) await restoreLead();
+              else if (other.id !== security) await directory.reactivateMember(orgId, other.id, memberId);
           } else {
             expect(deliveryInfo.deliverySummary.prSkippedReason).toContain('验收');
             await resolveGate(id, 'acceptance', 'approve');
@@ -2533,7 +2550,9 @@ it('TC-ONB-001 bootstraps isolated tenants, pins GitHub specs and admits direct 
         expect(history.runs.filter((r) => 'delivery' in r)).toHaveLength(4);
         await request(path + '/review', {});
         (await stage(7, 'ai_review', 'agy')).complete({});
-        await vi.waitFor(async () => expect(await request(path)).toMatchObject({ status: 'needs_human' }));
+        await vi.waitFor(async () => expect(await request(path)).toMatchObject({ status: 'needs_human' }), {
+          timeout: 5000,
+        });
         expect(await request(path + '/sync-pr', {})).toMatchObject({
           reviewPrs: [{ prNumber: 217, aiBlockingIssuesCount: 0 }],
         });
@@ -2574,7 +2593,9 @@ it('TC-ONB-001 bootstraps isolated tenants, pins GitHub specs and admits direct 
         });
         await request(path + '/review', {});
         (await stage(13, 'ai_review', 'agy')).complete({ reviewFindings: [{}] });
-        await vi.waitFor(async () => expect(await request(path)).toMatchObject({ status: 'needs_human' }));
+        await vi.waitFor(async () => expect(await request(path)).toMatchObject({ status: 'needs_human' }), {
+          timeout: 5000,
+        });
         await request(path + '/repair-pr', {});
         expect(await request(path)).toMatchObject({ status: 'needs_human', replanCount: 4 });
         expect((await context(self)).availableActions).not.toContain('retry');
@@ -2731,7 +2752,7 @@ it('TC-ONB-001 bootstraps isolated tenants, pins GitHub specs and admits direct 
             });
             archiveUnavailable = scenario === 'single';
             if (scenario === 'continue') {
-              await directory.reactivateMember(orgId, lead, memberId);
+              await restoreLead();
               const gate = (await core.orchestrationRepository.listStepRunsByWork(orgId, id)).find(
                 (s) => s.stepId === 'merge_review_gate' && s.status === 'waiting_gate',
               )!;

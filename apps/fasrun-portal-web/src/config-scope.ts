@@ -16,7 +16,8 @@ export const leadTeams = (o?: ScopeOrganizationEntry) => o?.teams.filter((t) => 
 export const managedTeams = (org?: ScopeOrganizationEntry) =>
   org?.orgRoles.some((role) => ['org_admin', 'operator', 'budget_admin'].includes(role)) ? org.teams : leadTeams(org);
 export const managesPlatform = (o: ScopeOrganizationEntry) =>
-  o.orgId === PLATFORM_ORG_ID && o.orgRoles.some((r) => r === 'platform_admin' || r === 'operator');
+  o.orgId === PLATFORM_ORG_ID &&
+  o.orgRoles.some((r) => r === 'platform_admin' || r === 'platform_auditor' || r === 'operator');
 export function surfaceFor(path: string) {
   if (path.startsWith('/admin/platform/')) return 'platform-admin';
   if (path.startsWith('/admin/team/')) return 'team-admin';

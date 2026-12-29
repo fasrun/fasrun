@@ -68,14 +68,41 @@ export function createKeycloakAdminClient(issuer: string, clientId: string, secr
     if (current.id !== id) throw fail();
     return current;
   }
-  async function setEnabled(id: string, enabled: boolean, homeOrg?: string) {
-    const current = await representation(id);
-    if (enabled && current.enabled) return;
-    if (homeOrg && current.attributes?.['org_id']?.[0] !== homeOrg) throw fail();
-    await call(user(id), 'PUT', { ...current, enabled });
+  function orgs(current: User) {
+    return new Set([...(current.attributes?.org_id ?? []), ...(current.attributes?.org_ids ?? [])]);
   }
-  const enableUser = (id: string, orgId?: string) => setEnabled(id, true, orgId);
+  function checkTenant(current: User, org: string, verified = false) {
+    if (current.attributes?.roles?.some((r) => r.startsWith('platform_')) || (!verified && !orgs(current).has(org)))
+      throw fail();
+  }
+  async function enableUser(id: string, orgId?: string, verified = false) {
+    const current = await representation(id);
+    if (orgId) checkTenant(current, orgId, verified);
+    if (current.enabled && (!orgId || current.attributes?.org_ids?.includes(orgId))) return;
+    await call(user(id), 'PUT', {
+      ...current,
+      enabled: true,
+      ...(orgId ? { attributes: { ...current.attributes, org_ids: [...orgs(current).add(orgId)] } } : {}),
+    });
+  }
   return {
+    async syncProfile(id: string, orgId: string, email: string, name: string) {
+      const current = await representation(id);
+      checkTenant(current, orgId, true);
+      if (
+        current.email.toLowerCase() === email &&
+        current.attributes?.org_ids?.includes(orgId) &&
+        (current as User & { firstName?: string }).firstName === name
+      )
+        return;
+      await call(user(id), 'PUT', {
+        ...current,
+        email,
+        firstName: name,
+        ...(current.email.toLowerCase() !== email ? { emailVerified: false } : {}),
+        attributes: { ...current.attributes, org_ids: [...orgs(current).add(orgId)] },
+      });
+    },
     async ensureUser(p: Profile) {
       const email = p.email.trim().toLowerCase();
       async function find() {
@@ -86,6 +113,7 @@ export function createKeycloakAdminClient(issuer: string, clientId: string, secr
       }
       const attributes = {
         org_id: [p.orgId],
+        org_ids: [p.orgId],
         org_name: [p.orgName],
         org_slug: [p.orgSlug],
         member_id: [p.memberId],
@@ -110,12 +138,8 @@ export function createKeycloakAdminClient(issuer: string, clientId: string, secr
     async linkFederatedIdentity(id: string, provider: 'feishu' | 'slack', externalUserId: string, homeOrg?: string) {
       if (homeOrg) {
         const current = await representation(id);
-        if (
-          !current.enabled ||
-          current.attributes?.['org_id']?.[0] !== homeOrg ||
-          current.attributes?.['roles']?.some((r) => r.startsWith('platform_'))
-        )
-          throw fail();
+        checkTenant(current, homeOrg);
+        if (!current.enabled) throw fail();
       }
       const path = user(id) + '/federated-identity';
       const existing = ((await (await call(path)).json()) as { identityProvider: string; userId: string }[]).find(
@@ -137,7 +161,7 @@ export function createKeycloakAdminClient(issuer: string, clientId: string, secr
         !current.enabled ||
         current.emailVerified !== false ||
         current.email.toLowerCase() !== email.toLowerCase() ||
-        current.attributes?.['org_id']?.[0] !== orgId ||
+        !orgs(current).has(orgId) ||
         current.attributes?.['member_id']?.[0] !== memberId
       )
         return false;
@@ -148,8 +172,10 @@ export function createKeycloakAdminClient(issuer: string, clientId: string, secr
       await call(user(id) + '/execute-actions-email', 'PUT', ['UPDATE_PASSWORD', 'VERIFY_EMAIL']);
     },
     async logoutAndDisableUser(id: string, disableAccount: boolean) {
+      if (!disableAccount) return;
       await call(user(id) + '/logout', 'POST');
-      if (disableAccount) await setEnabled(id, false);
+      const current = await representation(id);
+      await call(user(id), 'PUT', { ...current, enabled: false });
     },
     enableUser,
   };

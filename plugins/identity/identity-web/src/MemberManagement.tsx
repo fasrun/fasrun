@@ -283,6 +283,7 @@ function MemberWorkspace({
       <option value="slack">Slack</option>
     </Select>
   );
+  const [deactivateMissing, setDeactivateMissing] = useState(false);
   async function send(path: string, body: object = {}, method?: 'PUT' | 'PATCH' | 'DELETE', stay = false) {
     if (busy) return;
     working(true);
@@ -474,7 +475,18 @@ function MemberWorkspace({
         <>
           <div className="mi-row">
             {providerField}
-            <Button disabled={busy} onClick={() => void send('directory-sync', { provider, fromConnector: true })}>
+            <label>
+              <input
+                type="checkbox"
+                checked={deactivateMissing}
+                onChange={(e) => setDeactivateMissing(e.target.checked)}
+              />
+              对该目录中缺失的已关联成员执行离职
+            </label>
+            <Button
+              disabled={busy}
+              onClick={() => void send('directory-sync', { provider, fromConnector: true, deactivateMissing })}
+            >
               立即同步通讯录
             </Button>
           </div>
@@ -494,6 +506,9 @@ function MemberWorkspace({
                 {memberOptions}
               </select>
               <Button type="submit">确认关联</Button>
+              <Button type="button" disabled={busy} onClick={() => void send('external-links/' + l.id, {}, 'DELETE')}>
+                忽略
+              </Button>
             </form>
           ))}
           {runs.map((r) => (

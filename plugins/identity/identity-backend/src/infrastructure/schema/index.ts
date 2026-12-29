@@ -2,6 +2,7 @@
 export { agentIdentity, authorizationRecord, authorizationRevocation } from './authorization.js';
 export {
   invitation,
+  revokedSession,
   externalAccountLink,
   localAdminAccount,
   member,

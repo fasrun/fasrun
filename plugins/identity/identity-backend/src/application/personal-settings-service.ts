@@ -79,7 +79,25 @@ export function createPersonalSettingsService(options: CreatePersonalSettingsSer
   const clock = options.clock ?? (() => new Date());
   const apiEndpoint = (options.apiEndpoint ?? DEFAULT_API_ENDPOINT).replace(/\/+$/, '');
   const oidcIssuer = (options.oidcIssuer ?? DEFAULT_KEYCLOAK_ISSUER).replace(/\/+$/, '');
-  const revokedSessionHashes = new Set<string>();
+  // Claims are used for retention only, after authentication. Opaque tokens have a bounded retention window.
+  function lifetime(token: string, now: Date) {
+    const fallback = new Date(now.getTime() + 90 * 86400000);
+    try {
+      const { exp, iat } = JSON.parse(Buffer.from(token.split('.')[1] ?? '', 'base64url').toString()) as {
+        exp?: number;
+        iat?: number;
+      };
+      return {
+        expiresAt:
+          typeof exp === 'number' && exp * 1000 > now.getTime() && exp * 1000 < 8640000000000000
+            ? new Date(exp * 1000)
+            : fallback,
+        issuedAt: typeof iat === 'number' ? iat * 1000 : undefined,
+      };
+    } catch {
+      return { expiresAt: fallback, issuedAt: undefined };
+    }
+  }
 
   const requireMember = async (orgId: string, memberId: string) => {
     const member = await options.directoryRepository.getMemberById(orgId, memberId);
@@ -442,7 +460,10 @@ export function createPersonalSettingsService(options: CreatePersonalSettingsSer
     async logoutSession(input): Promise<LogoutResponse> {
       const now = clock();
       const sessionHash = hashPersonalAccessToken(input.sessionToken);
-      revokedSessionHashes.add(sessionHash);
+      await options.repository.revokeSessions(input.orgId, input.memberId, now, {
+        hash: sessionHash,
+        expiresAt: lifetime(input.sessionToken, now).expiresAt,
+      });
 
       // Logout strictly invalidates the interactive session only; PATs & authorized OAuth/MCP clients MUST remain valid (R-identity-008.S2).
       await options.audit.record(
@@ -464,19 +485,29 @@ export function createPersonalSettingsService(options: CreatePersonalSettingsSer
       };
     },
 
-    isSessionRevoked(sessionToken: string): boolean {
+    async isSessionRevoked(orgId, memberId, sessionToken) {
       if (!sessionToken) return false;
-      return revokedSessionHashes.has(hashPersonalAccessToken(sessionToken));
+      const now = clock();
+      const { expiresAt, issuedAt } = lifetime(sessionToken, now);
+      return options.repository.checkSession(
+        orgId,
+        memberId,
+        hashPersonalAccessToken(sessionToken),
+        expiresAt,
+        issuedAt,
+        now,
+      );
     },
 
     async revokeAllMemberCredentialsForOffboarding(input) {
       const now = clock();
-      const [revokedPatCount, revokedClientCount] = await Promise.all([
+      const [revokedSessionCount, revokedPatCount, revokedClientCount] = await Promise.all([
+        options.repository.revokeSessions(input.orgId, input.memberId, now),
         options.repository.revokeAllPersonalAccessTokensForMember(input.orgId, input.memberId, now),
         options.repository.revokeAllAuthorizedClientsForMember(input.orgId, input.memberId, now),
       ]);
       return {
-        revokedSessionCount: 0,
+        revokedSessionCount,
         revokedPatCount,
         revokedClientCount,
       };

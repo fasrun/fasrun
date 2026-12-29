@@ -19,11 +19,18 @@ import { ErrorCodes, FasrunError } from '@fasrun/contracts-core';
 import { membershipRoutes } from '../application/membership-routes.js';
 import { createRbacRepository } from './rbac-repository.js';
 import { ZodError } from 'zod';
-import { afterEach, describe, expect, inject, it } from 'vitest';
+import { afterEach, describe, expect, inject, it, vi } from 'vitest';
 import { teamDepartments } from './team-department-repository.js';
 import { createDirectoryService } from '../application/directory-service.js';
 import { createIdentityDirectoryRepository } from './directory-repository.js';
 
+import { createDirectorySyncService } from '../application/directory-sync-service.js';
+import { createServiceAccountRepository } from './service-account-repository.js';
+import { createMemberOffboardingService } from '../application/member-offboarding-service.js';
+import { createPersonalSettingsRepository } from './personal-and-platform-repository.js';
+import { createAuthzService } from '../application/rbac-evaluator.js';
+import { createPersonalSettingsService } from '../application/personal-settings-service.js';
+import { revokedSession, teamDepartment } from './schema/index.js';
 const REPO = fileURLToPath(new URL('../../../../..', import.meta.url));
 
 const dbs: TestDatabase[] = [];
@@ -254,6 +261,9 @@ it('isolates departments by organization and team, rejects stale batches and cle
       }),
     ),
   ).rejects.toMatchObject({ cause: { code: '23505' } });
+  await first.assign(null, [alice.id], actorId);
+  expect((await first.read()).members[0]).toMatchObject({ departmentId: null, secondaryDepartmentIds: [] });
+  expect((await first.read()).departments.find((d) => d.id === product.id)?.leadMemberId).toBeNull();
   await first.archive(twin.id);
   expect((await first.read()).members[0]?.secondaryDepartmentIds).toEqual([]);
   await first.assign(null, [alice.id], actorId, []);
@@ -573,4 +583,162 @@ it('requires the selected team and current manager rights for reading and moving
   } finally {
     await app.close();
   }
+});
+
+it('keeps connector identity, teams and nested departments stable and revokes access across replicas', async () => {
+  const { database, repository: directoryRepository, audit } = await setupDirectory();
+  const orgId = newId('org'),
+    actorId = newId('mem'),
+    requestId = newId('req');
+  const team = await directoryRepository.createTeam({
+    orgId,
+    name: 'Core',
+    slug: 'core',
+    syncSource: 'scim',
+    createdBy: actorId,
+  });
+  const rbacRepository = createRbacRepository(database);
+  const authzService = createAuthzService({ repository: rbacRepository, audit });
+  const service = () =>
+    createPersonalSettingsService({
+      repository: createPersonalSettingsRepository(database),
+      directoryRepository,
+      rbacRepository,
+      audit,
+      authzService,
+    });
+  const recorded = vi.spyOn(audit, 'record');
+  const offboardingService = createMemberOffboardingService({
+    syncOffboardingIdP: () => Promise.reject(new Error('Keycloak 404')),
+    database,
+    directoryRepository,
+    rbacRepository,
+    audit,
+    revokeSessionsAndCredentials: (i) => service().revokeAllMemberCredentialsForOffboarding(i),
+  });
+  const sync = createDirectorySyncService({
+    database,
+    directoryRepository,
+    serviceAccountRepository: createServiceAccountRepository(database),
+    audit,
+    offboardingService,
+  });
+  const person = await directoryRepository.createMember({
+    orgId,
+    createdBy: actorId,
+    source: 'idp',
+    externalSubject: 'kc-1',
+    name: 'Old',
+    email: 'old@test.example',
+  });
+  const memberId = person.id;
+  const join = (memberId: string) =>
+    directoryRepository.addMemberToTeam({ orgId, memberId, teamId: team.id, createdBy: actorId });
+  await join(memberId);
+  const grant = (memberId: string) =>
+    rbacRepository.insertRoleAssignment({
+      orgId,
+      memberId,
+      scopeType: 'team',
+      scopeRefId: team.id,
+      roleCode: 'team_lead',
+      createdBy: actorId,
+    });
+  const lead = await grant(memberId);
+  const other = await directoryRepository.createMember({
+    orgId,
+    createdBy: actorId,
+    source: 'local',
+    name: 'Lead',
+    email: 'lead@test.example',
+  });
+  await join(other.id);
+  await grant(other.id);
+  const owner = async () => (await directoryRepository.listTeams(orgId))[0]?.leadMemberId;
+  expect(await owner()).toBe(memberId);
+  await rbacRepository.revokeRoleAssignment(orgId, lead.id);
+  expect(await owner()).toBe(other.id);
+  await grant(memberId);
+  const link = await directoryRepository.upsertExternalAccountLink({
+    orgId,
+    provider: 'feishu',
+    externalUserId: 'ou-1',
+    status: 'linked',
+    memberId,
+    createdBy: actorId,
+  });
+  await expect(
+    sync.confirmExternalLink({ orgId, actorId, requestId, linkId: link.id, memberId: other.id }),
+  ).rejects.toMatchObject({ code: ErrorCodes.CONFLICT });
+  const run = (active: boolean) =>
+    sync.syncDirectory({
+      orgId,
+      actorId,
+      requestId,
+      payload: {
+        provider: 'feishu',
+        deactivateMissing: false,
+        unmatchedExternalLinks: [],
+        members: [
+          {
+            name: 'New',
+            email: 'new@test.example',
+            active,
+            externalSubject: 'ou-1',
+            externalLinks: [{ provider: 'feishu', externalUserId: 'ou-1', ambiguous: false }],
+            departmentPath: [
+              { id: 'root', name: '研发' },
+              { id: 'leaf', name: '平台' },
+            ],
+          },
+        ],
+      },
+    });
+  expect((await run(true)).addedMembers).toHaveLength(0);
+  expect(await directoryRepository.getMemberById(orgId, memberId)).toMatchObject({
+    externalSubject: 'kc-1',
+    name: 'New',
+    email: 'new@test.example',
+  });
+  const tree = await database.withOrg(orgId, (tx) => tx.select().from(teamDepartment));
+  expect(tree).toHaveLength(2);
+  const child = tree.find((row) => row.externalDeptId === 'leaf')!;
+  expect(child).toMatchObject({
+    parentId: tree.find((row) => row.externalDeptId === 'root')?.id,
+    syncSource: 'feishu',
+  });
+  expect(
+    (await teamDepartments(database, orgId, team.id).read()).members.find((v) => v.id === memberId)?.departmentId,
+  ).toBe(child.id);
+  await service().logoutSession({ orgId, memberId, requestId, sessionToken: 'logout' });
+  expect(await service().isSessionRevoked(orgId, memberId, 'logout')).toBe(true);
+  expect(await service().isSessionRevoked(orgId, memberId, 'live')).toBe(false);
+  const report = (await run(false)).offboardedMembers[0]!;
+  expect(report.warnings).toEqual(['identity.offboarding_idp_sync_failed']);
+  expect(
+    recorded.mock.calls.map(([, event]) => event).filter((event) => event.startsWith('identity.offboarding')),
+  ).toEqual([
+    'identity.offboarding_idp_sync_failed',
+    'identity.offboarding.step1_account_revoked',
+    'identity.offboarding.step2_nodes_revoked',
+    'identity.offboarding.step3_works_paused',
+    'identity.offboarding.step4_todos_reassigned',
+    'identity.offboarding.step5_preserved',
+  ]);
+
+  expect(report.step1AccountAndCredentials.revokedSessionCount).toBe(1);
+  expect(await database.withOrg(orgId, (tx) => tx.select().from(revokedSession))).toHaveLength(2);
+  expect(await database.withOrg(newId('org'), (tx) => tx.select().from(revokedSession))).toHaveLength(0);
+  expect(await directoryRepository.listTeamsForMember(orgId, memberId)).toHaveLength(0);
+  expect(await rbacRepository.listActiveRoleAssignments(orgId, memberId)).toHaveLength(0);
+  const decision = await authzService.check({
+    orgId,
+    principalId: memberId,
+    permission: 'work.view',
+    scope: { orgId, teamId: team.id },
+    requestId,
+  });
+  expect(decision.allowed).toBe(false);
+  await directoryRepository.reactivateMember(orgId, memberId, actorId);
+  expect(await service().isSessionRevoked(orgId, memberId, 'live')).toBe(true);
 });

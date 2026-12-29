@@ -579,6 +579,12 @@ export function createAuthzService(options: {
         }
       }
 
+      if (
+        (!request.principalKind || request.principalKind === 'member') &&
+        options.repository.isMemberActive &&
+        !(await options.repository.isMemberActive(request.orgId, request.principalId))
+      )
+        return { allowed: false, permission: request.permission, matchedRule: 'identity.member_inactive' };
       const [assignments, orgRules] = await Promise.all([
         options.repository.listActiveRoleAssignments(request.orgId, request.principalId),
         options.repository.listOrgPermissionRules(request.orgId),
@@ -606,6 +612,24 @@ export function createAuthzService(options: {
     },
 
     async getEffectivePermissions(query): Promise<EffectivePermissionsResponse> {
+      if (
+        (!query.principalKind || query.principalKind === 'member') &&
+        options.repository.isMemberActive &&
+        !(await options.repository.isMemberActive(query.orgId, query.principalId))
+      )
+        return {
+          orgId: query.orgId,
+          principalId: query.principalId,
+          scopeType: query.scopeType,
+          scopeRefId: query.scopeRefId,
+          roles: [],
+          permissions: PERMISSION_POINTS.map((permission) => ({
+            permission,
+            allowed: false,
+            matchedRule: 'identity.member_inactive',
+            pendingObjectChecks: [],
+          })),
+        };
       const [assignments, orgRules] = await Promise.all([
         options.repository.listActiveRoleAssignments(query.orgId, query.principalId),
         options.repository.listOrgPermissionRules(query.orgId),

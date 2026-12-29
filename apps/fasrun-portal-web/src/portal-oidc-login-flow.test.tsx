@@ -320,7 +320,7 @@ it('opens organization settings separately and keeps platform and team navigatio
     const auditor = { ...platform, orgRoles: ['platform_auditor'] as const };
     for (const [scope, href] of [
       [operator, '/admin/platform/backups'],
-      [auditor, undefined],
+      [auditor, '/admin/platform/audit'],
     ] as const) {
       const result = configWindow({ ...user, scopes: { ...user.scopes, adminScopes: [scope] } }, '/');
       expect(result.entries.find((e) => e.kind === 'platform')?.href).toBe(href);

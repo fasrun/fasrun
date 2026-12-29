@@ -44,6 +44,7 @@ export {
 } from './application/device-auth-service.js';
 export { createDirectoryService, type DirectoryService } from './application/directory-service.js';
 export {
+  connectorDirectory,
   createDirectorySyncService,
   type CreateDirectorySyncServiceOptions,
 } from './application/directory-sync-service.js';

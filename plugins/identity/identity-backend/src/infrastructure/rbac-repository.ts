@@ -1,6 +1,6 @@
 // Infrastructure repository for identity.role_assignment and identity.permission_rule (SF-5 T005, D-4).
 // Row types stay strictly inside infrastructure/; methods return @fasrun/plugin-identity-common contracts.
-import type { OrgScopedDatabaseService } from '@fasrun/backend-defaults';
+import type { DatabaseTransaction, OrgScopedDatabaseService } from '@fasrun/backend-defaults';
 import { newId, FasrunError, ErrorCodes } from '@fasrun/contracts-core';
 import type {
   BuiltInRoleCode,
@@ -10,8 +10,8 @@ import type {
   RoleScopeType,
 } from '@fasrun/plugin-identity-common';
 import type { ConditionExpression } from '@fasrun/plugin-orchestration-common';
-import { and, eq, isNull } from 'drizzle-orm';
-import { permissionRule, roleAssignment } from './schema/index.js';
+import { and, eq, isNull, sql } from 'drizzle-orm';
+import { permissionRule, roleAssignment, member, team } from './schema/index.js';
 
 export function isDefaultOrgAdmin(role: RoleAssignment) {
   return (
@@ -63,6 +63,7 @@ function toPermissionRule(row: typeof permissionRule.$inferSelect): PermissionRu
 }
 
 export interface RbacRepository {
+  isMemberActive?(orgId: string, memberId: string): Promise<boolean>;
   listActiveRoleAssignments(orgId: string, memberId: string): Promise<readonly RoleAssignment[]>;
   listAllActiveRoleAssignments(orgId: string): Promise<readonly RoleAssignment[]>;
   insertRoleAssignment(input: {
@@ -88,8 +89,48 @@ export interface RbacRepository {
   }): Promise<PermissionRule>;
 }
 
+// Serialize the projection on the team row. Keep a valid incumbent when there are multiple leads.
+export async function reconcileTeamLead(tx: DatabaseTransaction, orgId: string, teamId: string) {
+  const scope = and(eq(team.orgId, orgId), eq(team.id, teamId), isNull(team.deactivatedAt));
+  const [current] = await tx.select({ lead: team.leadMemberId }).from(team).where(scope).for('update');
+  if (!current) return;
+  const [next] = await tx
+    .select({ id: member.id })
+    .from(roleAssignment)
+    .innerJoin(member, and(eq(member.orgId, roleAssignment.orgId), eq(member.id, roleAssignment.memberId)))
+    .where(
+      and(
+        eq(roleAssignment.orgId, orgId),
+        eq(roleAssignment.scopeType, 'team'),
+        eq(roleAssignment.scopeRefId, teamId),
+        eq(roleAssignment.roleCode, 'team_lead'),
+        isNull(roleAssignment.revokedAt),
+        isNull(member.deactivatedAt),
+      ),
+    )
+    .orderBy(sql`${member.id} = ${current.lead} desc`, roleAssignment.createdAt, member.id)
+    .limit(1);
+  if (current.lead !== (next?.id ?? null))
+    await tx
+      .update(team)
+      .set({ leadMemberId: next?.id ?? null, updatedAt: new Date(), version: sql`${team.version}+1` })
+      .where(scope);
+}
+
 export function createRbacRepository(database: OrgScopedDatabaseService): RbacRepository {
   return {
+    async isMemberActive(orgId, memberId) {
+      return database.withOrg(
+        orgId,
+        async (tx) =>
+          (
+            await tx
+              .select({ id: member.id })
+              .from(member)
+              .where(and(eq(member.orgId, orgId), eq(member.id, memberId), isNull(member.deactivatedAt)))
+          ).length > 0,
+      );
+    },
     async listActiveRoleAssignments(orgId, memberId) {
       return database.withOrg(orgId, async (tx) => {
         const rows = await tx
@@ -137,6 +178,8 @@ export function createRbacRepository(database: OrgScopedDatabaseService): RbacRe
             .set({ revokedAt: null, updatedAt: new Date(), version: existing.version + 1 })
             .where(and(eq(roleAssignment.orgId, input.orgId), eq(roleAssignment.id, existing.id)))
             .returning();
+          if (input.roleCode === 'team_lead' && input.scopeType === 'team')
+            await reconcileTeamLead(tx, input.orgId, input.scopeRefId);
           return toRoleAssignment(updated!);
         }
         const [inserted] = await tx
@@ -151,6 +194,8 @@ export function createRbacRepository(database: OrgScopedDatabaseService): RbacRe
             createdBy: input.createdBy,
           })
           .returning();
+        if (input.roleCode === 'team_lead' && input.scopeType === 'team')
+          await reconcileTeamLead(tx, input.orgId, input.scopeRefId);
         return toRoleAssignment(inserted!);
       });
     },
@@ -169,6 +214,8 @@ export function createRbacRepository(database: OrgScopedDatabaseService): RbacRe
           .set({ revokedAt: now, updatedAt: now, version: existing.version + 1 })
           .where(and(eq(roleAssignment.orgId, orgId), eq(roleAssignment.id, assignmentId)))
           .returning();
+        if (existing.roleCode === 'team_lead' && existing.scopeType === 'team')
+          await reconcileTeamLead(tx, existing.orgId, existing.scopeRefId);
         return updated ? toRoleAssignment(updated) : undefined;
       });
     },

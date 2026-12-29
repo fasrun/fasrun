@@ -8,7 +8,7 @@ import {
 } from '@fasrun/backend-defaults';
 import type { AuthService } from '@fasrun/backend-plugin-api';
 import { newId } from '@fasrun/contracts-core';
-import { createModelCallRepository } from '@fasrun/plugin-connect-backend';
+import { createModelCallRepository, memberOAuthStore } from '@fasrun/plugin-connect-backend';
 import {
   createAuthorizationRepository,
   createAuthorizationService,
@@ -575,6 +575,27 @@ describe('Identity Service Accounts, Directory Sync & Five-Step Offboarding (TC-
 
     // Seed a team_api model call record to confirm team API usage/keys stay untouched
     const connectDb = createDatabaseService(appPool, 'connect');
+    const oauth = memberOAuthStore(connectDb, orgA.id, alice.id);
+    await oauth.start('test');
+    await oauth.save({
+      externalId: '42',
+      externalUsername: 'alice',
+      tokenExpiresAt: null,
+      refreshExpiresAt: null,
+      scopes: [],
+      envelope: {
+        secretKind: 'access_token',
+        masterKeyId: 'v1',
+        encryptedDek: 'test',
+        dekIv: 'test',
+        dekAuthTag: 'test',
+        ciphertext: 'test',
+        iv: 'a'.repeat(16),
+        authTag: 'b'.repeat(24),
+        keyFingerprint: 'test',
+      },
+    });
+    expect(await oauth.read()).toBeDefined();
     const modelCallRepo = createModelCallRepository(connectDb);
     const teamApiCall = await modelCallRepo.createRecord({
       orgId: orgA.id,
@@ -631,6 +652,7 @@ describe('Identity Service Accounts, Directory Sync & Five-Step Offboarding (TC-
 
     const offboarded = syncBody.offboardedMembers[0]!;
     expect(offboarded.memberId).toBe(alice.id);
+    expect(await oauth.read()).toBeUndefined();
     expect(offboarded.triggeredBy).toBe('directory_sync');
 
     // Step 1 assertions: member deactivated (not deleted), sessions/PAT/clients revoked
@@ -918,6 +940,55 @@ describe('Identity Service Accounts, Directory Sync & Five-Step Offboarding (TC-
     const cleared = await api('teams/' + teamId, { leadMemberId: null }, 'tok-admin-a', 'PATCH');
     expect(cleared.statusCode, cleared.body).toBe(200);
     expect(cleared.json()).toMatchObject({ team: { leadMemberId: null } });
+    const exitNode = await host.environmentRepository.upsertNodeByCertFingerprint({
+      orgId: orgA.id,
+      declaration: {
+        name: 'direct-mac',
+        ownerMemberId: directId,
+        teamIds: [teamAlpha.id, teamId],
+        nodeVersion: '0.5.0',
+        executors: [],
+        enabledCallModes: ['personal_subscription'],
+        labels: {},
+        cachedRepos: [],
+        maxConcurrency: 1,
+        certFingerprint: 'aa:bb:cc:dd:ee:02',
+      },
+      status: 'online',
+      createdBy: directId,
+    });
+    const exitWork = await host.orchestrationRepository.insertWork({
+      orgId: orgA.id,
+      teamId,
+      projectId: newId('prj'),
+      sourceEventKey: 'ev:team-exit',
+      title: '成员移出团队',
+      status: 'executing',
+      phase: 'execution',
+      triggerMemberId: directId,
+      authorizationRecordId: authRec.id,
+      createdBy: directId,
+    });
+    const exitTodo = await host.todoNotificationService.createTodo({
+      orgId: orgA.id,
+      workId: exitWork.id,
+      gateId: newId('gat'),
+      teamId,
+      kind: 'spec_review',
+      title: '成员移出团队',
+      assigneeMemberIds: [directId],
+      decisionCard: { blockingReason: '待评审', options: [{ id: 'approve', label: '批准', value: 'approve' }] },
+      actorId: 'sys',
+      requestId: 'exit-todo',
+    });
+    const exit = await api('teams/' + teamId + '/members/' + directId, undefined, 'tok-admin-a', 'DELETE');
+    expect(exit.statusCode, exit.body).toBe(200);
+    expect((await host.environmentRepository.findNodeById(orgA.id, exitNode.id))?.teamIds).toEqual([teamAlpha.id]);
+    expect((await host.orchestrationRepository.findWorkById(orgA.id, exitWork.id))?.status).toBe('waiting_human_gate');
+    expect((await host.todoNotificationService.getTodo(orgA.id, exitTodo.id))?.assigneeMemberIds).toEqual([
+      orgAdmin.id,
+    ]);
+    expect((await directoryRepo.listTeams(orgA.id)).find((t) => t.id === teamId)?.leadMemberId).toBe(orgAdmin.id);
     const invite = { teamIds: [teamAlpha.id], emails: ['New@identity.test'], roleCode: 'viewer' };
     for (const roleCode of [
       'org_admin',
@@ -1003,7 +1074,21 @@ describe('Identity Service Accounts, Directory Sync & Five-Step Offboarding (TC-
     ).toBe(200);
     expect((await directoryRepo.findMemberByEmail(orgB.id, teamLead.email))?.externalSubject).toBe('sub-lead');
     expect((await api('me/scopes', undefined, 'tok-lead')).body).toContain(orgB.id);
+
+    const soloInvite = extract(
+      await api('invitations', { ...invite, teamIds: [teamId], emails: ['solo@identity.test'] }),
+    );
+    const multiInvite = extract(
+      await api('invitations', { ...invite, teamIds: [teamId, teamAlpha.id], emails: ['multi@identity.test'] }),
+    );
     expect((await api('teams/' + teamId + '/deactivate', {})).statusCode).toBe(200);
+    expect((await api('invitations/accept', { token: soloInvite.acceptUrl.split('token=')[1] }, '')).statusCode).toBe(
+      409,
+    );
+    const acceptedMulti = await api('invitations/accept', { token: multiInvite.acceptUrl.split('token=')[1] }, '');
+    expect(acceptedMulti.statusCode, acceptedMulti.body).toBe(200);
+    const multi = await directoryRepo.findMemberByEmail(orgA.id, 'multi@identity.test');
+    expect((await directoryRepo.listTeamsForMember(orgA.id, multi!.id)).map((t) => t.id)).toEqual([teamAlpha.id]);
     await directoryRepo.deactivateOrganization(orgB.id);
     const disabled = await host.backend.server.inject({
       url: '/api/identity/v1/about',

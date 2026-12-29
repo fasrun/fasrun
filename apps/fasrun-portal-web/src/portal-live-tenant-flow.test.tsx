@@ -2413,5 +2413,22 @@ it('only requests the selected team directory and rejects mismatched organizatio
     get.mockResolvedValueOnce({ ...directory, ...patch });
     await expect(load('a')).rejects.toThrow('成员目录与当前团队不一致');
   }
+  const admin = {
+    id: 'owner',
+    teams,
+    protectedMember: false,
+    roles: [{ roleCode: 'org_admin', scopeType: 'organization', scopeRefId: session.orgId }],
+  };
+  get.mockResolvedValueOnce({ ...directory, members: [admin] });
+  expect((await load('a')).directory).toMatchObject({ canAdmin: true, members: [admin] });
+  get.mockResolvedValueOnce({
+    ...directory,
+    canAdmin: false,
+    members: [{ ...admin, roles: [], protectedMember: true }],
+  });
+  expect((await load('a')).directory).toMatchObject({
+    canAdmin: false,
+    members: [{ id: admin.id, protectedMember: true, roles: [] }],
+  });
   expect(get.mock.calls.every(([url]) => url === '/api/identity/v1/teams/a/directory')).toBe(true);
 });

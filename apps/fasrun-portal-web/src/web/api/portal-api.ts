@@ -789,31 +789,48 @@ const createPortalApi = (request: ReturnType<typeof scopedRequest>) => ({
     filters: { from: string; to: string; action?: string; actorId?: string },
     signal: AbortSignal,
   ) {
-    const result = await request<{
+    const result = await (orgId === PLATFORM_ORG_ID ? platformRequest : request)<{
       chainOrgId: string;
       items: GovernanceAuditEventView[];
-    }>('/api/governance/v1/audit?' + new URLSearchParams({ ...filters, limit: '500' }).toString(), signal);
+    }>(
+      '/api/governance/v1/audit?' +
+        new URLSearchParams({
+          ...filters,
+          chain: orgId === PLATFORM_ORG_ID ? 'platform' : 'organization',
+          limit: '500',
+        }).toString(),
+      signal,
+    );
     if (result.chainOrgId !== orgId) throw Error('审计查询范围不匹配');
     return result.items
       .filter((e) => e.orgId === orgId)
-      .map((e) => ({ ...e, chain: 'organization' as const, summaryText: e.action }));
+      .map((e) => ({
+        ...e,
+        chain: orgId === PLATFORM_ORG_ID ? ('platform' as const) : ('organization' as const),
+        summaryText: e.action,
+      }));
   },
   async downloadOrganizationAudit(
     orgId: string,
     format: 'csv' | 'json',
     filters?: { from: string; to: string; action?: string; actorId?: string },
   ) {
-    const result = await request<{ chainOrgId: string; content: string; recordCount: number; format: string }>(
-      '/api/governance/v1/audit/export',
-      undefined,
-      { ...filters, chain: 'organization', format },
-    );
+    const result = await (orgId === PLATFORM_ORG_ID ? platformRequest : request)<{
+      chainOrgId: string;
+      content: string;
+      recordCount: number;
+      format: string;
+    }>('/api/governance/v1/audit/export', undefined, {
+      ...filters,
+      chain: orgId === PLATFORM_ORG_ID ? 'platform' : 'organization',
+      format,
+    });
     if (result.chainOrgId !== orgId || result.format !== format) throw Error('审计导出范围不匹配');
     const link = document.createElement('a');
     link.href = URL.createObjectURL(
       new Blob([result.content], { type: format === 'csv' ? 'text/csv;charset=utf-8' : 'application/json' }),
     );
-    link.download = 'organization-audit.' + format;
+    link.download = (orgId === PLATFORM_ORG_ID ? 'platform' : 'organization') + '-audit.' + format;
     try {
       link.click();
     } finally {

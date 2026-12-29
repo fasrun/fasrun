@@ -35,7 +35,14 @@ export interface MembershipOptions {
   candidates: (
     org: string,
     provider: 'feishu' | 'slack',
-  ) => Promise<(DirectoryCandidate & { realmMatched?: boolean })[]>;
+  ) => Promise<
+    (DirectoryCandidate & {
+      realmMatched?: boolean;
+      active?: boolean;
+      partial?: boolean;
+      departmentPath?: { id: string; name: string }[];
+    })[]
+  >;
   send: (email: string, path: string) => Promise<void>;
   subject: (orgId: string, email: string) => Promise<string | undefined>;
 }
@@ -111,7 +118,7 @@ export async function grant(
     if (!current.some((t) => t.id === teamId))
       await store.directory.addMemberToTeam({ orgId: m.orgId, memberId: id, teamId, createdBy: m.actorId });
   for (const roleCode of roleCodes) {
-    const local = teamIds.length > 0 && !organizationOnlyRoles.has(roleCode);
+    const local = !organizationOnlyRoles.has(roleCode);
     for (const scopeRefId of local ? teamIds : [m.orgId])
       await store.roles.insertRoleAssignment({
         orgId: m.orgId,
@@ -176,7 +183,11 @@ export function createInvitationService(o: MembershipOptions) {
       if (account.created || local?.externalSubject === account.id) {
         // Re-check against the current connector, never trust the issuer's request fields.
         const candidates = await o.candidates(m.orgId, external.provider);
-        if (candidates.some((c) => c.realmMatched && c.externalUserId === external.subject && c.email === email)) {
+        if (
+          candidates.some(
+            (c) => c.active !== false && c.realmMatched && c.externalUserId === external.subject && c.email === email,
+          )
+        ) {
           await kc.linkFederatedIdentity(account.id, external.provider, external.subject, m.orgId);
           return { ...account, linked: true };
         }
@@ -206,7 +217,10 @@ export function createInvitationService(o: MembershipOptions) {
       for (const provider of new Set(input.directoryEntries.map((d) => d.externalProvider))) {
         const real = await o.candidates(m.orgId, provider);
         for (const item of input.directoryEntries.filter((d) => d.externalProvider === provider))
-          if (!real.some((c) => c.externalUserId === item.externalUserId && c.email === item.email)) denied();
+          if (
+            !real.some((c) => c.active !== false && c.externalUserId === item.externalUserId && c.email === item.email)
+          )
+            denied();
       }
     }
     const emails =

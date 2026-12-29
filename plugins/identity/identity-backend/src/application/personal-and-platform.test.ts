@@ -273,7 +273,15 @@ function createInMemoryStores() {
     upsertPermissionRule: vi.fn(),
   };
 
+  const revoked = new Set<string>();
   const personalRepo: PersonalSettingsRepository = {
+    checkSession(org, _member, hash) {
+      return Promise.resolve(revoked.has(org + hash));
+    },
+    revokeSessions(org, _member, _now, single) {
+      if (single) revoked.add(org + single.hash);
+      return Promise.resolve(single ? 1 : 0);
+    },
     getMemberPreference(orgId, memberId) {
       return Promise.resolve(preferences.get(`${orgId}:${memberId}`));
     },
@@ -666,8 +674,8 @@ describe('TC-PRF-003 Personal Settings four tabs, <= 90-day PAT, and interactive
 
     // Interactive logout revokes ONLY the session token; PAT & authorized client remain usable!
     const sessionToken = 'session-jwt-sample-123';
-    expect(service.isSessionRevoked('')).toBe(false);
-    expect(service.isSessionRevoked(sessionToken)).toBe(false);
+    expect(await service.isSessionRevoked(org.id, member.id, '')).toBe(false);
+    expect(await service.isSessionRevoked(org.id, member.id, sessionToken)).toBe(false);
     const logoutRes = await service.logoutSession({
       orgId: org.id,
       memberId: member.id,
@@ -678,10 +686,16 @@ describe('TC-PRF-003 Personal Settings four tabs, <= 90-day PAT, and interactive
     expect(logoutRes.patUnaffected).toBe(true);
     expect(logoutRes.authorizedClientsUnaffected).toBe(true);
     expect(logoutRes.keycloakLogoutUrl).toBe('https://auth.xinghe.test/realms/xinghe/protocol/openid-connect/logout');
-    expect(service.isSessionRevoked(sessionToken)).toBe(true);
+    expect(await service.isSessionRevoked(org.id, member.id, sessionToken)).toBe(true);
 
     // AuthProvider rejects logged-out session but accepts PAT & enforces PAT scopes
-    const authProvider = createIdentityAuthProvider({ personalSettingsService: service, authzService });
+    const authProvider = createIdentityAuthProvider({
+      personalSettingsService: service,
+      authzService,
+      oidcVerifier: {
+        verifyToken: () => Promise.resolve({ kind: 'member' as const, orgId: org.id, principalId: member.id }),
+      },
+    });
     await expect(authProvider.authenticate(sessionToken)).rejects.toMatchObject({ code: ErrorCodes.UNAUTHORIZED });
     const patPrincipal = await authProvider.authenticate(issued.plaintextToken);
     expect(patPrincipal.memberId).toBe(member.id);

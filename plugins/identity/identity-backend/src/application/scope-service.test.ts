@@ -2,7 +2,7 @@ import { newId } from '@fasrun/contracts-core';
 import { expect, it, vi } from 'vitest';
 import { createScopeService, type CreateScopeServiceOptions } from './scope-service.js';
 
-it('audits a forged team header, while accepting membership, direct grants and organization grants', async () => {
+it('requires membership or organization administration even with legacy role grants', async () => {
   const orgId = newId('org'),
     memberId = newId('mem'),
     targetTeamId = newId('tem');
@@ -32,13 +32,14 @@ it('audits a forged team header, while accepting membership, direct grants and o
   await expect(resolve()).rejects.toMatchObject({ details: { problemCode: 'identity.scope_forbidden' } });
   memberTeams.mockResolvedValueOnce([team]);
   await expect(resolve()).resolves.toMatchObject({ teamId: targetTeamId });
-  for (const [scopeType, scopeRefId] of [
-    ['team', targetTeamId],
-    ['organization', orgId],
-  ]) {
-    roles.mockResolvedValueOnce([{ scopeType, scopeRefId, roleCode: 'viewer' }]);
-    await expect(resolve()).resolves.toMatchObject({ teamId: targetTeamId });
+  for (const roleCode of ['member', 'viewer', 'budget_admin', 'env_template_admin', 'security_admin']) {
+    roles.mockResolvedValueOnce([{ scopeType: 'organization', scopeRefId: orgId, roleCode }]);
+    await expect(resolve()).rejects.toMatchObject({ details: { problemCode: 'identity.scope_forbidden' } });
   }
+  roles.mockResolvedValueOnce([{ scopeType: 'team', scopeRefId: targetTeamId, roleCode: 'viewer' }]);
+  await expect(resolve()).rejects.toMatchObject({ details: { problemCode: 'identity.scope_forbidden' } });
+  roles.mockResolvedValueOnce([{ scopeType: 'organization', scopeRefId: orgId, roleCode: 'org_admin' }]);
+  await expect(resolve()).resolves.toMatchObject({ teamId: targetTeamId });
 });
 
 it.each([undefined, { deactivatedAt: new Date(), archivedAt: null }, { deactivatedAt: null, archivedAt: new Date() }])(

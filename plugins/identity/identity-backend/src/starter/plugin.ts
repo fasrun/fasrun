@@ -336,12 +336,6 @@ export function createIdentityAuthProvider(options: {
 }): AuthService {
   return {
     async authenticate(credential, authOptions) {
-      if (options.personalSettingsService?.isSessionRevoked(credential)) {
-        throw new FasrunError(ErrorCodes.UNAUTHORIZED, 'Session has been logged out and revoked', {
-          problemCode: 'identity.session_revoked',
-        });
-      }
-
       if (credential.startsWith(PAT_TOKEN_PREFIX) && options.personalSettingsService) {
         const verified = await options.personalSettingsService.verifyPat(credential);
         return {
@@ -389,10 +383,21 @@ export function createIdentityAuthProvider(options: {
       }
 
       if (options.oidcVerifier) {
-        return options.oidcVerifier.verifyToken(credential, {
+        const principal = await options.oidcVerifier.verifyToken(credential, {
           discoverMembership: !!authOptions?.discoverMembership,
           ...(authOptions?.audience ? { expectedAudience: authOptions.audience } : {}),
         });
+        if (
+          await options.personalSettingsService?.isSessionRevoked(
+            principal.orgId,
+            principal.memberId ?? principal.principalId,
+            credential,
+          )
+        )
+          throw new FasrunError(ErrorCodes.UNAUTHORIZED, 'Session revoked', {
+            problemCode: 'identity.session_revoked',
+          });
+        return principal;
       }
 
       if (options.agentIdentityService) {

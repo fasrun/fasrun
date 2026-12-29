@@ -42,6 +42,7 @@ describe('SF-9 T006 knowledge code map, external context, onboarding/retrospecti
 
   let orgId: string;
   const otherOrgId = newId('org');
+  const otherMemberId = newId('mem');
   let teamId: string;
   let memberId: string;
   const memberBearer = 't006-member-token';
@@ -86,8 +87,8 @@ describe('SF-9 T006 knowledge code map, external context, onboarding/retrospecti
         }
         if (credential === otherOrgBearer) {
           return Promise.resolve({
-            principalId: newId('usr'),
-            memberId: newId('usr'),
+            principalId: otherMemberId,
+            memberId: otherMemberId,
             orgId: otherOrgId,
             kind: 'member',
             actorDisplay: 'Other Org Member',
@@ -115,6 +116,13 @@ describe('SF-9 T006 knowledge code map, external context, onboarding/retrospecti
       const directory = createIdentityDirectoryRepository(createDatabaseService(seedPool, 'identity'));
       const createdBy = 'system:test';
       await directory.createOrganization({ id: otherOrgId, name: 'Other', slug: 'other', createdBy });
+      await directory.createMember({
+        orgId: otherOrgId,
+        id: otherMemberId,
+        name: 'Other',
+        email: 'other@example.test',
+        createdBy: 'sys',
+      });
       orgId = (await directory.createOrganization({ name: '星河', slug: 'xinghe', createdBy })).id;
       teamId = (await directory.createTeam({ orgId, name: '开发团队', slug: 'developers', createdBy })).id;
       memberId = (

@@ -15,6 +15,7 @@ import { guardDefaultOrgAdmin, type RbacRepository } from '../infrastructure/rba
 
 import type { OrgScopedDatabaseService } from '@fasrun/backend-defaults';
 import { invitationTransaction } from '../infrastructure/invitation-repository.js';
+import { createAuthzService } from './rbac-evaluator.js';
 
 export async function guardLastAdmin(
   directory: IdentityDirectoryRepository,
@@ -50,6 +51,7 @@ export interface CreateMemberOffboardingServiceOptions {
   readonly directoryRepository: IdentityDirectoryRepository;
   readonly rbacRepository: RbacRepository;
   readonly audit: AuditService;
+  readonly syncOffboardingIdP?: (input: Parameters<OffboardingSessionRevocationHook>[0]) => Promise<void>;
   readonly revokeSessionsAndCredentials?: OffboardingSessionRevocationHook;
   readonly revokeMemberNodes?: OffboardingNodeRevocationHook;
   readonly pauseTriggeredWorks?: OffboardingWorkPauseHook;
@@ -77,6 +79,7 @@ export function createMemberOffboardingService(
   options: CreateMemberOffboardingServiceOptions,
 ): MemberOffboardingService {
   const clock = options.clock ?? (() => new Date());
+  const permissions = createAuthzService({ repository: options.rbacRepository, audit: options.audit });
 
   const resolveActiveTeamLeads = async (
     orgId: string,
@@ -94,7 +97,7 @@ export function createMemberOffboardingService(
     const teamLeads = new Set<string>();
     for (const a of assignments) {
       if (!activeMemberIds.has(a.memberId)) continue;
-      if (a.roleCode === 'team_lead' && matchesTeamOrOrgScope(a, orgId, teamId)) {
+      if (a.roleCode === 'team_lead' && a.scopeType === 'team' && a.scopeRefId === teamId) {
         teamLeads.add(a.memberId);
       }
     }
@@ -183,9 +186,20 @@ export function createMemberOffboardingService(
     }
 
     // 3. Reassign to another active member in the same team (non-team_lead peer first, then escalate if none).
-    const teamLeads = (await resolveActiveTeamLeads(orgId, offboardedMemberId, todo.teamId)).filter(
+    let teamLeads = (await resolveActiveTeamLeads(orgId, offboardedMemberId, todo.teamId)).filter(
       (id) => !preferredRoles.length || id !== todo.triggerMemberId,
     );
+    if (!teamLeads.length)
+      teamLeads = assignments
+        .filter(
+          (a) =>
+            a.roleCode === 'org_admin' &&
+            a.scopeType === 'organization' &&
+            a.scopeRefId === orgId &&
+            activeMemberIds.has(a.memberId) &&
+            a.memberId !== todo.triggerMemberId,
+        )
+        .map((a) => a.memberId);
     const teamLeadSet = new Set(teamLeads);
     const otherTeamPeers = [...activeTeamMemberIds].filter((id) => !teamLeadSet.has(id));
     if (otherTeamPeers.length > 0 && preferredRoles.length === 0) {
@@ -244,6 +258,17 @@ export function createMemberOffboardingService(
             revokedAgentTokenCount: 0,
           };
 
+      const warnings = [...(sessionRevocation.warnings ?? [])];
+      try {
+        await options.syncOffboardingIdP?.(input);
+      } catch {
+        warnings.push('identity.offboarding_idp_sync_failed');
+        await options.audit.record(
+          { orgId: input.orgId, actorId: input.actorId, requestId: input.requestId },
+          'identity.offboarding_idp_sync_failed',
+          { severity: 'high', memberId: existing.id, retryable: true },
+        );
+      }
       const step1 = {
         memberDeactivated: true,
         deactivatedAt,
@@ -294,8 +319,26 @@ export function createMemberOffboardingService(
             reason,
             actorId: input.actorId,
             requestId: input.requestId,
-            resolveTeamLeads: (teamId) =>
-              handover ? Promise.resolve([handover]) : resolveActiveTeamLeads(input.orgId, existing.id, teamId),
+            resolveTeamLeads: async (teamId) => {
+              if (
+                handover &&
+                ((teamId &&
+                  (await options.directoryRepository.listTeamsForMember(input.orgId, handover)).some(
+                    (t) => t.id === teamId && !t.deactivatedAt,
+                  )) ||
+                  (
+                    await permissions.check({
+                      orgId: input.orgId,
+                      principalId: handover,
+                      scope: { orgId: input.orgId, ...(teamId ? { teamId } : {}) },
+                      permission: 'work.transfer',
+                      requestId: input.requestId,
+                    })
+                  ).allowed)
+              )
+                return [handover];
+              return resolveActiveTeamLeads(input.orgId, existing.id, teamId);
+            },
           })
         : {
             pausedWorkIds: [],
@@ -354,6 +397,7 @@ export function createMemberOffboardingService(
         orgId: input.orgId,
         triggeredBy: input.triggeredBy,
         alreadyDeactivated,
+        ...(warnings.length ? { warnings } : {}),
         step1AccountAndCredentials: step1,
         step2Nodes: step2,
         step3Works: step3,

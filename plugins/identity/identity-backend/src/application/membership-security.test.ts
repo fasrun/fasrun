@@ -296,6 +296,11 @@ describe('Tenant membership boundaries', () => {
       });
     expect((await assign('org_admin', 'team')).statusCode).toBe(422);
     expect((await assign('team_lead', 'organization')).statusCode).toBe(422);
+    for (const scope of ['project', 'personal']) expect((await assign('member', scope)).statusCode).toBe(422);
+    expect((await assign('machine_owner', 'team')).statusCode).toBe(422);
+    directory.getMemberById.mockResolvedValue({ deactivatedAt: null });
+    directory.listTeamsForMember.mockResolvedValue([]);
+    expect((await assign('member', 'team')).statusCode).toBe(422);
     directory.getMemberById.mockResolvedValue({ deactivatedAt: 'yesterday' });
     expect((await assign('member', 'team')).statusCode).toBe(409);
     await app.close();

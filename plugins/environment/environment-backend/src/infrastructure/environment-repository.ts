@@ -844,6 +844,26 @@ export function createEnvironmentRepository(
   };
 }
 
+export async function detachExecutionTeam(db: OrgScopedDatabaseService, orgId: string, teamId: string, owner?: string) {
+  return db.withOrg(orgId, (tx) =>
+    tx
+      .update(executionNode)
+      .set({
+        teamIds: sql`${executionNode.teamIds} - ${teamId}::text`,
+        updatedAt: new Date(),
+        version: sql`${executionNode.version}+1`,
+      })
+      .where(
+        and(
+          eq(executionNode.orgId, orgId),
+          owner ? eq(executionNode.ownerMemberId, owner) : undefined,
+          sql`${executionNode.teamIds} ? ${teamId}`,
+        ),
+      )
+      .returning({ id: executionNode.id }),
+  );
+}
+
 export async function configureMemberNode(
   db: OrgScopedDatabaseService,
   orgId: string,

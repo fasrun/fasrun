@@ -31,6 +31,7 @@ export interface AdminAuditPageProps {
   readonly orgId?: string;
   readonly orgName?: string;
   readonly events?: readonly GovernanceAuditEventView[];
+  readonly platformOnly?: boolean;
   readonly canViewPlatformChain?: boolean;
   readonly currentActorDisplay?: string;
   readonly queryOrganizationAudit?: (filters: Filters, signal: AbortSignal) => Promise<GovernanceAuditEventView[]>;
@@ -67,6 +68,7 @@ export function AdminAuditPage({
   orgId = '',
   orgName = '星河科技',
   events: initialEvents,
+  platformOnly = false,
   canViewPlatformChain = true,
   currentActorDisplay = '审计查看人',
   onExportAudit,
@@ -78,7 +80,7 @@ export function AdminAuditPage({
   );
   const events = initialEvents ?? localEvents;
 
-  const [chain, setChain] = useState<'organization' | 'platform'>('organization');
+  const [chain, setChain] = useState<'organization' | 'platform'>(platformOnly ? 'platform' : 'organization');
   const [query, setQuery] = useState('');
   const startDate = useRef<HTMLInputElement>(null);
   const [range, dates] = useState(() =>
@@ -105,7 +107,7 @@ export function AdminAuditPage({
     [range, valid, actorId, action],
   );
   useEffect(() => {
-    if (!filters || !queryOrganizationAudit || chain !== 'organization') return;
+    if (!filters || !queryOrganizationAudit || (!platformOnly && chain !== 'organization')) return;
     const c = new AbortController();
     fail(false);
     show(undefined);
@@ -117,7 +119,7 @@ export function AdminAuditPage({
         if (!c.signal.aborted) fail(true);
       });
     return () => c.abort();
-  }, [filters, queryOrganizationAudit, chain, retry]);
+  }, [filters, queryOrganizationAudit, chain, retry, platformOnly]);
 
   const [verification, setVerification] = useState<AuditChainVerificationSummary | null>(null);
   const [exportPreview, setExportPreview] = useState<{
@@ -131,7 +133,7 @@ export function AdminAuditPage({
   const filteredEvents = useMemo(() => {
     const q = query.trim().toLowerCase();
     if (!filters) return [];
-    const available = queryOrganizationAudit && chain === 'organization' ? (rows ?? []) : chainEvents;
+    const available = queryOrganizationAudit && (platformOnly || chain === 'organization') ? (rows ?? []) : chainEvents;
     const within = available.filter(
       (e) =>
         (!action || e.action === action) &&
@@ -148,16 +150,16 @@ export function AdminAuditPage({
         e.summaryText.toLowerCase().includes(q) ||
         e.requestId.toLowerCase().includes(q),
     );
-  }, [chainEvents, query, filters, action, actorId, queryOrganizationAudit, rows, chain]);
+  }, [chainEvents, query, filters, action, actorId, queryOrganizationAudit, rows, chain, platformOnly]);
 
   const handleVerifyHashChain = () => {
-    setVerification(verifyChainIntegrity(orgId, chainEvents));
+    setVerification(verifyChainIntegrity(orgId, rows ?? chainEvents));
   };
 
   const [downloading, setDownloading] = useState(false);
   const [receipt, setReceipt] = useState('');
   const handleExport = (format: AuditExportFormat) => {
-    if (downloadOrganizationAudit && chain === 'organization') {
+    if (downloadOrganizationAudit && (platformOnly || chain === 'organization')) {
       if (downloading || !filters) return;
       setDownloading(true);
       setReceipt('');

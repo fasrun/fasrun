@@ -253,13 +253,15 @@ export async function adminData(
       return {
         directory: {
           ...data,
-          canAdmin: false,
-          members: members.map((m) => ({
-            ...m,
-            protectedMember:
-              m.protectedMember || m.roles.some((r) => r.roleCode === 'org_admin' || r.roleCode === 'team_lead'),
-            roles: m.roles.filter((r) => r.scopeType === 'team'),
-          })),
+          members:
+            data.canAdmin === false
+              ? members.map((m) => ({
+                  ...m,
+                  protectedMember:
+                    m.protectedMember || m.roles.some((r) => r.roleCode === 'org_admin' || r.roleCode === 'team_lead'),
+                  roles: m.roles.filter((r) => r.scopeType === 'team'),
+                }))
+              : members,
           runs: [],
           links: [],
           accounts: [],

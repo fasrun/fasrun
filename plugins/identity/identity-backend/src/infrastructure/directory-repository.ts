@@ -1,8 +1,9 @@
+import { reconcileTeamLead } from './rbac-repository.js';
 import type { Watermark, MemberSecurity, AccountProviders } from '@fasrun/plugin-identity-common';
 // Infrastructure repository for identity directory and local admin tables (SF-5 T003, D-2, D-3).
 // Row types stay strictly inside infrastructure/; methods map to @fasrun/plugin-identity-common contracts.
 import type { DatabaseTransaction, OrgScopedDatabaseService } from '@fasrun/backend-defaults';
-import { newId, PLATFORM_ORG_ID } from '@fasrun/contracts-core';
+import { ErrorCodes, FasrunError, newId, PLATFORM_ORG_ID } from '@fasrun/contracts-core';
 import type {
   ExternalAccountLink,
   ExternalAccountLinkStatus,
@@ -12,9 +13,10 @@ import type {
   TeamMembership,
   TeamSyncSource,
 } from '@fasrun/plugin-identity-common';
-import { and, eq, getTableColumns, sql } from 'drizzle-orm';
+import { and, eq, getTableColumns, sql, isNull } from 'drizzle-orm';
 import type { LocalAdminRecord, LocalAdminRepository } from '../application/local-admin.js';
 import {
+  roleAssignment,
   externalAccountLink,
   localAdminAccount,
   member,
@@ -23,6 +25,21 @@ import {
   teamDepartment,
   teamMember,
 } from './schema/index.js';
+
+async function checkBinding(
+  tx: DatabaseTransaction,
+  org: string,
+  provider: string,
+  memberId: string,
+  externalId: string,
+) {
+  const l = externalAccountLink;
+  const [other] = await tx
+    .select({ id: l.externalUserId })
+    .from(l)
+    .where(and(eq(l.orgId, org), eq(l.provider, provider), eq(l.memberId, memberId), eq(l.status, 'linked')));
+  if (other && other.id !== externalId) throw new FasrunError(ErrorCodes.CONFLICT, '成员已绑定该渠道其他账号');
+}
 
 async function clearLeader(tx: DatabaseTransaction, orgId: string, id: string, teamId?: string) {
   const updatedAt = new Date();
@@ -213,6 +230,8 @@ export interface IdentityDirectoryRepository extends LocalAdminRepository {
   deactivateTeam(orgId: string, id: string): Promise<Team | undefined>;
   removeMemberFromTeam(orgId: string, teamId: string, memberId: string): Promise<void>;
   reactivateMember(orgId: string, memberId: string, actorId: string): Promise<Member | undefined>;
+  updateDirectoryProfile?(orgId: string, id: string, name: string, email: string): Promise<Member | undefined>;
+  deleteExternalAccountLink?(orgId: string, id: string): Promise<ExternalAccountLink | undefined>;
   updateMemberExternalSubject(orgId: string, memberId: string, externalSubject: string): Promise<Member | undefined>;
   findMemberByEmail(orgId: string, email: string): Promise<Member | undefined>;
   listMembers(orgId: string): Promise<readonly Member[]>;
@@ -400,7 +419,12 @@ export function createIdentityDirectoryRepository(database: OrgScopedDatabaseSer
       return database.withOrg(orgId, async (tx) => {
         const [row] = await tx
           .update(team)
-          .set({ deactivatedAt: new Date(), updatedAt: new Date(), version: sql`${team.version} + 1` })
+          .set({
+            deactivatedAt: new Date(),
+            leadMemberId: null,
+            updatedAt: new Date(),
+            version: sql`${team.version} + 1`,
+          })
           .where(and(eq(team.orgId, orgId), eq(team.id, id)))
           .returning(teamFields);
         return row ? toTeam(row) : undefined;
@@ -416,6 +440,25 @@ export function createIdentityDirectoryRepository(database: OrgScopedDatabaseSer
         return row ? toMember(row) : undefined;
       });
     },
+    async updateDirectoryProfile(orgId, id, name, email) {
+      return database.withOrg(orgId, async (tx) => {
+        const [updated] = await tx
+          .update(member)
+          .set({ name, email, version: sql`${member.version}+1`, updatedAt: new Date() })
+          .where(and(eq(member.orgId, orgId), eq(member.id, id), isNull(member.deactivatedAt)))
+          .returning();
+        return updated ? toMember(updated) : undefined;
+      });
+    },
+    async deleteExternalAccountLink(orgId, id) {
+      return database.withOrg(orgId, async (tx) => {
+        const [row] = await tx
+          .delete(externalAccountLink)
+          .where(and(eq(externalAccountLink.orgId, orgId), eq(externalAccountLink.id, id)))
+          .returning();
+        return row ? toLink(row) : undefined;
+      });
+    },
     async updateMemberExternalSubject(orgId, id, externalSubject) {
       return database.withOrg(orgId, async (tx) => {
         const [row] = await tx
@@ -428,7 +471,20 @@ export function createIdentityDirectoryRepository(database: OrgScopedDatabaseSer
     },
     async removeMemberFromTeam(orgId, teamId, memberId) {
       await database.withOrg(orgId, async (tx) => {
+        await tx
+          .update(roleAssignment)
+          .set({ revokedAt: new Date(), updatedAt: new Date(), version: sql`${roleAssignment.version}+1` })
+          .where(
+            and(
+              eq(roleAssignment.orgId, orgId),
+              eq(roleAssignment.memberId, memberId),
+              eq(roleAssignment.scopeType, 'team'),
+              eq(roleAssignment.scopeRefId, teamId),
+              isNull(roleAssignment.revokedAt),
+            ),
+          );
         await clearLeader(tx, orgId, memberId, teamId);
+        await reconcileTeamLead(tx, orgId, teamId);
         await tx
           .delete(teamMember)
           .where(and(eq(teamMember.orgId, orgId), eq(teamMember.teamId, teamId), eq(teamMember.memberId, memberId)));
@@ -455,13 +511,33 @@ export function createIdentityDirectoryRepository(database: OrgScopedDatabaseSer
       return database.withOrg(orgId, async (tx) => {
         const now = new Date();
         await clearLeader(tx, orgId, memberId);
+        const revoked = await tx
+          .update(roleAssignment)
+          .set({ revokedAt: now, updatedAt: now, version: sql`${roleAssignment.version}+1` })
+          .where(
+            and(
+              eq(roleAssignment.orgId, orgId),
+              eq(roleAssignment.memberId, memberId),
+              isNull(roleAssignment.revokedAt),
+            ),
+          )
+          .returning();
+        for (const a of revoked)
+          if (a.scopeType === 'team' && a.roleCode === 'team_lead') await reconcileTeamLead(tx, orgId, a.scopeRefId);
+        await tx.delete(teamMember).where(and(eq(teamMember.orgId, orgId), eq(teamMember.memberId, memberId)));
         await tx
           .update(member)
           .set({ managerMemberId: null, updatedAt: now })
           .where(and(eq(member.orgId, orgId), eq(member.managerMemberId, memberId)));
         const [updated] = await tx
           .update(member)
-          .set({ deactivatedAt: now, updatedAt: now, managerMemberId: null })
+          .set({
+            deactivatedAt: now,
+            sessionsRevokedAt: now,
+            updatedAt: now,
+            managerMemberId: null,
+            version: sql`${member.version}+1`,
+          })
           .where(and(eq(member.orgId, orgId), eq(member.id, memberId)))
           .returning();
         return updated ? toMember(updated) : undefined;
@@ -514,6 +590,9 @@ export function createIdentityDirectoryRepository(database: OrgScopedDatabaseSer
 
     async upsertExternalAccountLink(input) {
       return database.withOrg(input.orgId, async (tx) => {
+        await tx.execute(sql`select pg_advisory_xact_lock(hashtextextended(${input.orgId + ':membership'},0))`);
+        if (input.memberId && input.status === 'linked')
+          await checkBinding(tx, input.orgId, input.provider, input.memberId, input.externalUserId);
         const [existing] = await tx
           .select()
           .from(externalAccountLink)
@@ -525,6 +604,8 @@ export function createIdentityDirectoryRepository(database: OrgScopedDatabaseSer
             ),
           );
         if (existing) {
+          if (existing.status === 'linked' && (existing.memberId !== input.memberId || input.status !== 'linked'))
+            throw new FasrunError(ErrorCodes.CONFLICT, '外部账号已绑定');
           const [updated] = await tx
             .update(externalAccountLink)
             .set({
@@ -534,7 +615,7 @@ export function createIdentityDirectoryRepository(database: OrgScopedDatabaseSer
               updatedAt: new Date(),
               version: existing.version + 1,
             })
-            .where(eq(externalAccountLink.id, existing.id))
+            .where(and(eq(externalAccountLink.orgId, input.orgId), eq(externalAccountLink.id, existing.id)))
             .returning();
           return toLink(updated!);
         }
@@ -603,11 +684,14 @@ export function createIdentityDirectoryRepository(database: OrgScopedDatabaseSer
 
     async confirmExternalAccountLink(orgId, linkId, memberId) {
       return database.withOrg(orgId, async (tx) => {
+        await tx.execute(sql`select pg_advisory_xact_lock(hashtextextended(${orgId + ':membership'},0))`);
         const [existing] = await tx
           .select()
           .from(externalAccountLink)
           .where(and(eq(externalAccountLink.orgId, orgId), eq(externalAccountLink.id, linkId)));
         if (!existing) return undefined;
+        if (existing.status !== 'pending_confirmation') throw new FasrunError(ErrorCodes.CONFLICT, '外部账号已处理');
+        await checkBinding(tx, orgId, existing.provider, memberId, existing.externalUserId);
         const [updated] = await tx
           .update(externalAccountLink)
           .set({
@@ -616,8 +700,15 @@ export function createIdentityDirectoryRepository(database: OrgScopedDatabaseSer
             updatedAt: new Date(),
             version: existing.version + 1,
           })
-          .where(and(eq(externalAccountLink.orgId, orgId), eq(externalAccountLink.id, linkId)))
+          .where(
+            and(
+              eq(externalAccountLink.orgId, orgId),
+              eq(externalAccountLink.id, linkId),
+              eq(externalAccountLink.status, 'pending_confirmation'),
+            ),
+          )
           .returning();
+        if (!updated) throw new FasrunError(ErrorCodes.CONFLICT, '外部账号已处理');
         return updated ? toLink(updated) : undefined;
       });
     },

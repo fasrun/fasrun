@@ -423,6 +423,8 @@ describe('Separated todos & notifications, 3-way sync, L1/L2 escalation, coalesc
       email: 'scoped@test.invalid',
       createdBy: 'sys',
     });
+    for (const person of [teamLead, scopedLead])
+      await directoryRepo.addMemberToTeam({ orgId: org.id, teamId: team.id, memberId: person.id, createdBy: 'sys' });
     await authz.assignRole({
       orgId: org.id,
       memberId: scopedLead.id,

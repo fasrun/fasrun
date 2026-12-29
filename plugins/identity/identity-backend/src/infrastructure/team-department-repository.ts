@@ -38,6 +38,44 @@ export function teamDepartments(db: OrgScopedDatabaseService, orgId: string, tea
     });
   }
   return {
+    async syncFeishu(path: { id: string; name: string }[], memberId: string, actorId: string) {
+      // Called inside invitationTransaction so the whole hierarchy and placement commit together.
+      const primary = await mutate(async (tx) => {
+        const rows = await tx.select().from(teamDepartment).where(scope);
+        let parentId: string | null = null;
+        for (const entry of path) {
+          const existing = rows.find((row) => row.syncSource === 'feishu' && row.externalDeptId === entry.id);
+          const name = entry.name.trim();
+          if (existing) {
+            if (existing.name !== name || existing.parentId !== parentId)
+              await tx
+                .update(teamDepartment)
+                .set({ name, parentId, updatedAt: new Date(), version: sql`${teamDepartment.version}+1` })
+                .where(and(scope, eq(teamDepartment.id, existing.id)));
+            parentId = existing.id;
+          } else {
+            const id = newId('dep');
+            await tx.insert(teamDepartment).values({
+              orgId,
+              teamId,
+              id,
+              parentId,
+              name,
+              syncSource: 'feishu',
+              externalDeptId: entry.id,
+              createdBy: actorId,
+            });
+            parentId = id;
+          }
+        }
+        const [row] = await tx
+          .select({ id: teamMember.departmentId })
+          .from(teamMember)
+          .where(and(roster, eq(teamMember.memberId, memberId)));
+        return row?.id === parentId ? null : parentId;
+      });
+      if (primary) await assign(primary, [memberId], actorId);
+    },
     isArchived: (id: string) =>
       db.withOrg(orgId, async (tx) => {
         const [row] = await tx
@@ -274,7 +312,7 @@ export function teamDepartments(db: OrgScopedDatabaseService, orgId: string, tea
           and(
             own,
             inArray(placements.memberId, members),
-            secondary === undefined
+            departmentId && secondary === undefined
               ? sql`(${placements.isPrimary} or ${placements.departmentId}=${departmentId})`
               : undefined,
           ),
@@ -291,6 +329,18 @@ export function teamDepartments(db: OrgScopedDatabaseService, orgId: string, tea
               isPrimary: id === departmentId,
               createdBy: actorId ?? memberId,
             })),
+          ),
+        );
+      await tx
+        .update(teamDepartment)
+        .set({ leadMemberId: null, updatedAt: new Date(), version: sql`${teamDepartment.version}+1` })
+        .where(
+          and(
+            scope,
+            inArray(teamDepartment.leadMemberId, members),
+            sql`not exists (select 1 from ${placements}
+        where ${placements.orgId}=${teamDepartment.orgId} and ${placements.teamId}=${teamDepartment.teamId}
+        and ${placements.departmentId}=${teamDepartment.id} and ${placements.memberId}=${teamDepartment.leadMemberId})`,
           ),
         );
       return members;

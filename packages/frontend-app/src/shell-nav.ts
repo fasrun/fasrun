@@ -110,6 +110,7 @@ const items: readonly [string, string, keyof typeof icons | ReturnType<typeof sh
   ['/admin/platform/telemetry', '平台设置', 'Cloud'],
   ['/admin/platform/releases', '平台设置', 'History'],
   ['/admin/platform/backups', '平台设置', 'DatabaseBackup'],
+  ['/admin/platform/audit', '平台设置', shellIcon('activity')],
 ];
 const shellLabels: Readonly<Record<string, string>> = {
   '/': '概览',
@@ -131,6 +132,7 @@ const shellLabels: Readonly<Record<string, string>> = {
   '/admin/platform/telemetry': '遥测',
   '/admin/platform/releases': '版本与升级放行',
   '/admin/platform/backups': '备份与恢复演练',
+  '/admin/platform/audit': '平台审计日志',
   '/admin/audit': '审计日志',
 };
 // Personal sidebar entries stand alone. Keep the shorter tab labels under 库 and 洞察.

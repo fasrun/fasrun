@@ -100,6 +100,7 @@ describe('Cross-domain unified metadata search with pg_trgm, RBAC, content exclu
       email: 'zhouming@xinghe.tech',
       createdBy: 'sys',
     });
+    await directoryRepo.addMemberToTeam({ orgId: orgA.id, teamId: teamPay.id, memberId: alice.id, createdBy: 'sys' });
     await authz.assignRole({
       orgId: orgA.id,
       memberId: alice.id,

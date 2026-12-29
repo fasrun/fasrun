@@ -56,8 +56,9 @@ it('uses global sub, preserves home attributes and never disables an account tha
   for (const provider of ['feishu', 'slack'] as const) await kc.linkFederatedIdentity('global', provider, 'external');
   await kc.sendSetupPasswordEmail('global');
   expect(requests.at(-1)?.body).toEqual(['UPDATE_PASSWORD', 'VERIFY_EMAIL']);
+  const before = requests.length;
   await kc.logoutAndDisableUser('global', false);
-  expect(requests.at(-1)?.url).toMatch(/global\/logout$/);
+  expect(requests).toHaveLength(before);
   expect(requests.some((r) => JSON.stringify(r.body).includes('"enabled":false'))).toBe(false);
   await kc.logoutAndDisableUser('global', true);
   expect(requests.at(-1)?.body).toEqual(existing);
@@ -66,6 +67,8 @@ it('uses global sub, preserves home attributes and never disables an account tha
   expect(grants).toBe(2);
   await expect(kc.linkFederatedIdentity('global', 'feishu', 'other', 'org_b')).rejects.toThrow();
   await expect(kc.enableUser('global', 'org_b')).rejects.toThrow();
+  await kc.enableUser('global', 'org_b', true);
+  expect(requests.at(-1)?.body).toMatchObject({ enabled: true, attributes: { org_ids: ['org_a', 'org_b'] } });
 });
 
 it('limits initial password retries to the unverified original administrator without federation', async () => {

@@ -57,7 +57,6 @@ export async function syncSlack(token: string, expected?: string) {
     );
     for (const u of result.members) {
       if (
-        u.deleted ||
         u.is_bot ||
         u.is_app_user ||
         u.is_stranger ||
@@ -69,6 +68,7 @@ export async function syncSlack(token: string, expected?: string) {
       people.set(u.id, {
         ...(u.profile?.email ? { email: u.profile.email } : {}),
         subject: team + '.' + u.id,
+        active: !u.deleted,
         name: u.real_name || u.profile?.display_name || u.name,
         department: '@' + u.name,
       });

@@ -66,8 +66,15 @@ export function configWindow(
   const org = scopes.adminScopes.find((o) => o.orgId === id);
   const platform = session ? scopes.adminScopes.find(managesPlatform) : undefined;
   const platformRoles = platform?.orgRoles ?? (session ? [] : [demo]);
-  const hasPlatform = platformRoles.includes('platform_admin') || platformRoles.includes('operator');
-  const platformStart = platformRoles.includes('platform_admin') ? '/admin/platform/orgs' : '/admin/platform/backups';
+  const hasPlatform =
+    platformRoles.includes('platform_admin') ||
+    platformRoles.includes('operator') ||
+    platformRoles.includes('platform_auditor');
+  const platformStart = platformRoles.includes('platform_admin')
+    ? '/admin/platform/orgs'
+    : platformRoles.includes('platform_auditor')
+      ? '/admin/platform/audit'
+      : '/admin/platform/backups';
   const teams = session
     ? managedTeams(org)
     : demo === 'team_lead'

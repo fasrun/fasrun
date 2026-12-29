@@ -75,6 +75,30 @@ export function createGovernanceWebPlugin(options: CreateGovernanceWebPluginOpti
         ),
       }),
       createNavItemExtension({
+        id: 'governance.nav.platform.audit',
+        surface: 'admin',
+        group: 'platform',
+        label: '平台审计日志',
+        path: '/admin/platform/audit',
+        order: 60,
+        requiredPermissions: ['audit.view'],
+      }),
+      createPageExtension({
+        id: 'governance.page.platform.audit',
+        surface: 'admin',
+        path: '/admin/platform/audit',
+        title: '平台审计日志',
+        requiredPermissions: ['audit.view'],
+        render: (ctx) => (
+          <AdminAuditPage
+            {...options.getAuditProps?.()}
+            platformOnly
+            canViewPlatformChain={false}
+            currentActorDisplay={ctx.memberDisplayName}
+          />
+        ),
+      }),
+      createNavItemExtension({
         id: 'governance.nav.admin.audit',
         surface: 'admin',
         group: 'main',

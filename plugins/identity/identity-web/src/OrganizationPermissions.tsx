@@ -12,6 +12,26 @@ const sections = [
     title: '「系统日志」审计员',
     description: '允许成员查看和导出本组织的审计日志。组织管理员和安全管理员已拥有此权限。',
   },
+  {
+    code: 'security_admin',
+    title: '安全管理员',
+    description: '管理本组织安全策略并查看审计日志。安全审批遵循职责分离，不能审批自己的提案。',
+  },
+  {
+    code: 'budget_admin',
+    title: '预算管理员',
+    description: '管理本组织及团队预算和成本。预算权限不授予团队工作访问权。',
+  },
+  {
+    code: 'env_template_admin',
+    title: '环境模板管理员',
+    description: '管理本组织的执行环境模板，不授予节点所有权或团队工作访问权。',
+  },
+  {
+    code: 'operator',
+    title: '运维人员',
+    description: '负责本组织调度与执行运维。平台管理与平台审计须在平台单独授权，二者互斥。',
+  },
 ] as const;
 type Code = (typeof sections)[number]['code'];
 type Member = Pick<Person, 'id' | 'name' | 'email'> & { defaultAdmin: boolean; assignments: Map<string, string> };

@@ -109,6 +109,7 @@ import {
   decryptSecretEnvelope,
   parseMasterKeyring,
   collaborationClient,
+  memberOAuthStore,
   githubClient,
   githubRepo,
   gitRepo,
@@ -168,6 +169,7 @@ import {
   tagUntrustedField,
 } from '@fasrun/plugin-entry-common';
 import {
+  detachExecutionTeam,
   configureMemberNode,
   DEFAULT_HEARTBEAT_TIMEOUT_MS,
   readActiveConcurrency,
@@ -211,6 +213,7 @@ import {
   createAuthorizationService,
   createAuthzService,
   createDeviceAuthService,
+  connectorDirectory,
   createDirectorySyncService,
   createIdentityAuthProvider,
   createIdentityDirectoryRepository,
@@ -247,6 +250,8 @@ import {
   type DeviceAuthService,
   type DirectorySyncService,
   type MemberOffboardingService,
+  type OffboardingTodoReassignHook,
+  type OffboardingWorkPauseHook,
   type OffboardingSessionRevocationHook,
   type PersonalSettingsService,
   type PlatformAdminService,
@@ -321,6 +326,7 @@ import {
   createRiskGradedMergeService,
   createRiskMergeRepository,
   createScheduleRuleService,
+  matchesCronAt,
   scheduleDue,
   matchesRepoPattern,
   resolveEffectiveProactiveMode,
@@ -588,12 +594,19 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
   } = {};
   const rawDeviceTokenSecret = config.get('DEVICE_TOKEN_SECRET');
   const deviceTokenKey = rawDeviceTokenSecret ? new TextEncoder().encode(rawDeviceTokenSecret) : randomBytes(32);
+  async function checkSession(principal: AuthenticatedPrincipal, credential: string) {
+    if (
+      principal.kind === 'member' &&
+      principal.credentialKind !== 'pat' &&
+      (await hostPersonalSettingsRef.current?.isSessionRevoked(
+        principal.orgId,
+        principal.memberId ?? principal.principalId,
+        credential,
+      ))
+    )
+      throw new FasrunError(ErrorCodes.UNAUTHORIZED, 'Session revoked', { problemCode: 'identity.session_revoked' });
+  }
   const authenticateDeviceOrPat = async (credential: string): Promise<AuthenticatedPrincipal | null> => {
-    if (hostPersonalSettingsRef.current?.isSessionRevoked(credential)) {
-      throw new FasrunError(ErrorCodes.UNAUTHORIZED, 'Session has been logged out and revoked', {
-        problemCode: 'identity.session_revoked',
-      });
-    }
     if (credential.startsWith(SERVICE_ACCOUNT_TOKEN_PREFIX) && hostServiceAccountServiceRef.current) {
       const verified = await hostServiceAccountServiceRef.current.verifyToken(credential);
       return {
@@ -706,6 +719,7 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
         authenticate: async (credential, authOpts) => {
           const resolved = await authenticateDeviceOrPat(credential);
           const principal = resolved ?? (await hostAuth.authenticate(credential, authOpts));
+          if (!authOpts?.discoverMembership) await checkSession(principal, credential);
           if (!(await isOrganizationActive(principal.orgId)))
             throw new FasrunError(ErrorCodes.FORBIDDEN, 'Organization inactive', {
               problemCode: 'identity.organization_inactive',
@@ -1216,7 +1230,8 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
     installScopeAwareAuthGuard(assembled.server, {
       auth: wrappedHostAuth,
       scopeService,
-      onPrincipalResolved: (principal) => {
+      onPrincipalResolved: async (principal, token) => {
+        await checkSession(principal, token);
         if (principal.kind === 'member') touchMember(principal.orgId, principal.memberId ?? principal.principalId);
         const box = scopedPrincipalStore.getStore();
         if (box) box.principal = principal;
@@ -1443,8 +1458,7 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
     return (!teams || teams.includes(teamId)) && allowedInScope(request, 'work.view', teamId);
   }
   async function entryTeamIds(orgId: string, memberId: string) {
-    // An organization-wide team_lead may manage pending limits across active teams.
-    const { admin, teams } = await machineTeams(orgId, memberId, true);
+    const { admin, teams } = await machineTeams(orgId, memberId);
     return admin ? undefined : teams.map((t) => t.id);
   }
   function entryTeams(request: FastifyRequest) {
@@ -1860,15 +1874,14 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
   // Member machines use the selected scope for visibility. A resource-specific
   // machine.own decision is required in addition to work.view for every write.
   const machinePath = '/api/environment/v1/machines';
-  async function machineTeams(orgId: string, memberId: string, includeOrgLead = false) {
+  async function machineTeams(orgId: string, memberId: string) {
     const [ids, roles, all] = await Promise.all([
       resolveMemberTeams(orgId, memberId),
       rbacRepo.listActiveRoleAssignments(orgId, memberId),
       identityDirectoryRepo.listTeams(orgId),
     ]);
     const admin = roles.some((r) => r.scopeType === 'organization' && r.roleCode === 'org_admin');
-    const lead = includeOrgLead && roles.some((r) => r.scopeType === 'organization' && r.roleCode === 'team_lead');
-    return { admin, teams: all.filter((t) => t.deactivatedAt === null && (admin || lead || ids.includes(t.id))) };
+    return { admin, teams: all.filter((t) => t.deactivatedAt === null && (admin || ids.includes(t.id))) };
   }
   function canViewWork(
     work: Pick<WorkRecord, 'teamId' | 'triggerMemberId'>,
@@ -2490,7 +2503,62 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
     secret = env['FASRUN_KEYCLOAK_ADMIN_CLIENT_SECRET'];
   const keycloak =
     oidcIssuer && clientId && secret ? createKeycloakAdminClient(oidcIssuer, clientId, secret) : undefined;
+  async function revokeGithub(orgId: string, memberId: string) {
+    await withOrganizationLock(connectDb, orgId, 'member-oauth:' + memberId, (db) =>
+      memberOAuthStore(db('connect'), orgId, memberId).revoke(),
+    );
+  }
   const membership: MembershipRoutes = {
+    revokeGithub,
+    async onTeamExit(actor, teamId, memberId) {
+      const { orgId, actorId, requestId } = actor;
+      const [members, roles] = await Promise.all([
+        identityDirectoryRepo.listMembers(orgId),
+        rbacRepo.listAllActiveRoleAssignments(orgId),
+      ]);
+      const active = new Set(members.filter((m) => !m.deactivatedAt && m.id !== memberId).map((m) => m.id));
+      const leads = roles
+        .filter(
+          (a) =>
+            active.has(a.memberId) && a.scopeType === 'team' && a.scopeRefId === teamId && a.roleCode === 'team_lead',
+        )
+        .map((a) => a.memberId);
+      const admins = roles
+        .filter(
+          (a) =>
+            active.has(a.memberId) &&
+            a.scopeType === 'organization' &&
+            a.scopeRefId === orgId &&
+            a.roleCode === 'org_admin',
+        )
+        .map((a) => a.memberId);
+      const replacements = (trigger?: string) => {
+        const eligible = leads.filter((id) => id !== trigger);
+        return eligible.length ? eligible : admins.filter((id) => id !== trigger);
+      };
+      const nodes = await detachExecutionTeam(envDb, orgId, teamId, memberId);
+      const context = { orgId, actorId, requestId, memberId: memberId ?? '', teamId };
+      const todos = await reassignPendingTodos({
+        ...context,
+        resolveReplacementAssignees: (todo) =>
+          Promise.resolve({
+            assigneeMemberIds: replacements(todo.approvalCandidates ? todo.triggerMemberId : undefined),
+            escalatedToTeamLead: true,
+          }),
+      });
+      const works = await pauseTriggeredWorks({
+        ...context,
+        reason: memberId ? '移出团队' : '停用团队',
+        resolveTeamLeads: () => Promise.resolve(replacements()),
+      });
+      await audit.record({ orgId, actorId, requestId }, 'identity.team_assets_transferred', {
+        memberId,
+        teamId,
+        nodeIds: nodes.map((n) => n.id),
+        ...works,
+        ...todos,
+      });
+    },
     sealSmsSecret: mail.sealMailSecret,
     accountBindings: async (org) => {
       const providers: string[] = [];
@@ -2520,7 +2588,8 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
           .filter((n) => n.ownerMemberId === id && !n.certRevokedAt)
           .map((n) => ({ id: n.id, name: n.name })),
         activeWorks: works.map(({ id, title, teamId }) => ({ id, title, teamId })),
-        pendingTodoCount: todos.filter((t) => t.assigneeMemberIds.includes(id)).length,
+        pendingTodoCount: todos.filter((t) => t.assigneeMemberIds.includes(id) || t.escalatedToMemberIds.includes(id))
+          .length,
       };
     },
     database: identityDb,
@@ -2528,6 +2597,7 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
     keycloak,
     async session(token) {
       const actor = await wrappedHostAuth?.authenticate(token, { discoverMembership: true });
+      if (actor) await checkSession(actor, token);
       if (actor?.kind !== 'member' || actor.credentialKind !== 'oidc') return;
       const user = await identityDirectoryRepo.getMemberById(actor.orgId, actor.memberId ?? actor.principalId);
       return user && !user.deactivatedAt ? user : undefined;
@@ -2575,7 +2645,7 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
         throw new FasrunError(ErrorCodes.VALIDATION_FAILED, '当前组织未配置通讯录连接器');
       try {
         const expected = env['FASRUN_SLACK_TEAM_ID'];
-        const { people } =
+        const contacts =
           provider === 'feishu'
             ? await syncFeishuDirectory(typeof appId === 'string' ? appId : '', value)
             : await syncSlack(value, expected).catch((error: unknown) => {
@@ -2583,10 +2653,23 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
                 // Foreign workspaces can supply local contacts only.
                 return syncSlack(value);
               });
+        const { people } = contacts;
+        for (const person of people) {
+          if (person.active !== false || person.email) continue;
+          const link = await identityDirectoryRepo.findExternalAccountLink(org, provider, person.subject);
+          if (link?.memberId) {
+            const member = await identityDirectoryRepo.getMemberById(org, link.memberId);
+            if (member) person.email = member.email;
+          }
+        }
+        const partial = ('warning' in contacts && !!contacts.warning) || people.some((p) => !p.email);
         const entries = people.flatMap((person) =>
           person.email
             ? [
                 {
+                  active: person.active !== false,
+                  partial,
+                  ...(person.departmentPath ? { departmentPath: person.departmentPath } : {}),
                   realmMatched:
                     provider === 'feishu'
                       ? !!appId && appId === env['FASRUN_FEISHU_APP_ID']
@@ -2687,6 +2770,7 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
 
   const approveOnGithub = registerGithubOAuth(assembled.server, connectDb, github, audit);
   registerPersonalGithubRoutes(assembled.server, {
+    revokeGithub,
     database: identityDb,
     audit,
     clientId: config.get('GITHUB_CLIENT_ID'),
@@ -2741,32 +2825,158 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
     audit,
   });
   hostServiceAccountServiceRef.current = serviceAccountService;
+  const pauseTriggeredWorks = async (hookInput: Parameters<OffboardingWorkPauseHook>[0] & { teamId?: string }) => {
+    const activeWorks = await orchestrationRepository.listActiveWorksByTriggerMember(
+      hookInput.orgId,
+      hookInput.memberId || undefined,
+    );
+    const pausedWorkIds: string[] = [];
+    const createdTransferTodoIds: string[] = [];
+    for (const activeWork of activeWorks) {
+      // Older work rows carry their team only in the immutable authorization snapshot.
+      const auth = activeWork.teamId
+        ? undefined
+        : await identityAuthorizationRepo.findAuthorizationRecordById(
+            hookInput.orgId,
+            activeWork.authorizationRecordId,
+          );
+      const workTeam = activeWork.teamId ?? (auth?.scopeType === 'team' ? auth.scopeRefId : undefined);
+      if (hookInput.teamId && workTeam !== hookInput.teamId) continue;
+      if (activeWork.pendingHumanItems.some((item) => item.kind === 'work_transfer')) continue;
+      const teamLeads = await hookInput.resolveTeamLeads(workTeam);
+      const nowIso = new Date().toISOString();
+      const transferItem = {
+        id: newId('phi'),
+        kind: 'work_transfer' as const,
+        assigneeMemberId: teamLeads[0] ?? hookInput.actorId,
+        summary: `工作需要交接，工作「${activeWork.title}」已暂停并等待团队负责人转交或取消`,
+        createdAt: nowIso,
+      };
+      await orchestrationRepository.updateWork({
+        orgId: hookInput.orgId,
+        workId: activeWork.id,
+        status: 'waiting_human_gate',
+        pendingHumanItems: [...activeWork.pendingHumanItems, transferItem],
+      });
+      pausedWorkIds.push(activeWork.id);
+      if (workTeam && teamLeads.length > 0) {
+        const createdTodo = await todoNotificationService.createTodo({
+          orgId: hookInput.orgId,
+          workId: activeWork.id,
+          gateId: newId('gat'),
+          teamId: workTeam,
+          kind: 'work_transfer',
+          title: `待转交工作：${activeWork.title}`,
+          assigneeMemberIds: teamLeads,
+          decisionCard: {
+            blockingReason: `工作需要交接（${hookInput.reason}），请转交给新触发人重签授权或取消工作`,
+            options: [
+              { id: 'transfer', label: '转交给新触发人继续执行', value: 'transfer', recommended: true },
+              { id: 'cancel', label: '取消该工作', value: 'cancel', recommended: false },
+            ],
+            recommendedOptionId: 'transfer',
+            allowFreeTextAnswer: true,
+          },
+          actorId: hookInput.actorId,
+          requestId: hookInput.requestId,
+        });
+        createdTransferTodoIds.push(createdTodo.id);
+      }
+    }
+    return { pausedWorkIds, createdTransferTodoIds };
+  };
+  const reassignPendingTodos = async (hookInput: Parameters<OffboardingTodoReassignHook>[0] & { teamId?: string }) => {
+    // Offboarding transfers the original stored assignment, even after the role was revoked.
+    const pending = (await entryRepository.listTodos({ orgId: hookInput.orgId, status: 'pending' })).filter(
+      (todo) =>
+        (!hookInput.teamId || todo.teamId === hookInput.teamId) &&
+        (!hookInput.memberId ||
+          todo.assigneeMemberIds.includes(hookInput.memberId) ||
+          todo.escalatedToMemberIds.includes(hookInput.memberId)),
+    );
+    const reassignedTodoIds: string[] = [];
+    const escalatedTodoIds: string[] = [];
+    let unaffectedTodoCount = 0;
+    const [approvers, workInfo] = await Promise.all([
+      currentApprovers(hookInput.orgId, pending),
+      orchestrationRepository.workLabels(
+        hookInput.orgId,
+        pending.map((t) => t.workId),
+      ),
+    ]);
+    for (const todo of pending) {
+      const replacement = await hookInput.resolveReplacementAssignees({
+        todoId: todo.id,
+        teamId: todo.teamId,
+        kind: todo.kind,
+        currentAssignees: todo.assigneeMemberIds,
+        triggerMemberId: workInfo.get(todo.workId)?.triggerMemberId,
+        approvalCandidates: approvers.get(todo.id),
+      });
+      if (replacement.assigneeMemberIds.length === 0) {
+        await audit.record(
+          { orgId: hookInput.orgId, actorId: hookInput.actorId, requestId: hookInput.requestId },
+          'identity.todo_handover_required',
+          { severity: 'high', todoId: todo.id, teamId: todo.teamId },
+        );
+        unaffectedTodoCount += 1;
+        continue;
+      }
+      await todoNotificationService.reassignTodo({
+        orgId: hookInput.orgId,
+        todoId: todo.id,
+        assigneeMemberIds: replacement.assigneeMemberIds,
+        ...(replacement.escalatedToTeamLead
+          ? { escalatedToMemberIds: replacement.assigneeMemberIds, escalationLevel: 1 }
+          : { escalatedToMemberIds: todo.escalatedToMemberIds.filter((id) => id !== hookInput.memberId) }),
+        reason: hookInput.teamId
+          ? '团队或成员变更，待办已转派'
+          : replacement.escalatedToTeamLead
+            ? `原处理成员 ${hookInput.memberId} 已离职，同域无其他成员，已升级给团队负责人`
+            : `原处理成员 ${hookInput.memberId} 已离职，已按权限规则重分配给同域成员`,
+        actorId: hookInput.actorId,
+        requestId: hookInput.requestId,
+      });
+      if (replacement.escalatedToTeamLead) {
+        escalatedTodoIds.push(todo.id);
+      } else {
+        reassignedTodoIds.push(todo.id);
+      }
+    }
+    return { reassignedTodoIds, escalatedTodoIds, unaffectedTodoCount };
+  };
   const memberOffboardingService = createMemberOffboardingService({
     database: identityDb,
     directoryRepository: identityDirectoryRepo,
     rbacRepository: rbacRepo,
     audit,
     async revokeSessionsAndCredentials(input) {
-      const revoked = await (
-        options.onMemberOffboardingSessionRevoke ??
-        ((i) => personalSettingsService.revokeAllMemberCredentialsForOffboarding(i))
-      )(input);
-      if (keycloak) {
-        const sub = (await identityDirectoryRepo.getMemberById(input.orgId, input.memberId))?.externalSubject;
-        if (sub) {
-          let disable = true;
-          for (const id of await candidateOrgs()) {
-            if (id === input.orgId || !(await isOrganizationActive(id))) continue;
-            const other = await identityDirectoryRepo.findMemberBySubject(id, sub);
-            if (other && !other.deactivatedAt) {
-              disable = false;
-              break;
-            }
+      const local = await personalSettingsService.revokeAllMemberCredentialsForOffboarding(input);
+      await revokeGithub(input.orgId, input.memberId);
+      const extra = await options.onMemberOffboardingSessionRevoke?.(input);
+      if (!extra) return local;
+      return {
+        ...extra,
+        revokedSessionCount: local.revokedSessionCount + extra.revokedSessionCount,
+        revokedPatCount: local.revokedPatCount + extra.revokedPatCount,
+        revokedClientCount: local.revokedClientCount + extra.revokedClientCount,
+      };
+    },
+    async syncOffboardingIdP(input) {
+      if (!keycloak) return;
+      const sub = (await identityDirectoryRepo.getMemberById(input.orgId, input.memberId))?.externalSubject;
+      if (sub) {
+        let disable = true;
+        for (const id of await candidateOrgs()) {
+          if (id === input.orgId || !(await isOrganizationActive(id))) continue;
+          const other = await identityDirectoryRepo.findMemberBySubject(id, sub);
+          if (other && !other.deactivatedAt) {
+            disable = false;
+            break;
           }
-          await keycloak.logoutAndDisableUser(sub, disable);
         }
+        if (disable) await keycloak.logoutAndDisableUser(sub, true);
       }
-      return revoked;
     },
     revokeMemberNodes: async (hookInput) => {
       const ownedNodes = (await environmentRepository.listNodes(hookInput.orgId)).filter(
@@ -2810,124 +3020,25 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
       }
       return { revokedNodeIds, disconnectedNodeIds, requeuedRunIds };
     },
-    pauseTriggeredWorks: async (hookInput) => {
-      const activeWorks = await orchestrationRepository.listActiveWorksByTriggerMember(
-        hookInput.orgId,
-        hookInput.memberId,
-      );
-      const pausedWorkIds: string[] = [];
-      const createdTransferTodoIds: string[] = [];
-      for (const activeWork of activeWorks) {
-        // Older work rows carry their team only in the immutable authorization snapshot.
-        const auth = activeWork.teamId
-          ? undefined
-          : await identityAuthorizationRepo.findAuthorizationRecordById(
-              hookInput.orgId,
-              activeWork.authorizationRecordId,
-            );
-        const workTeam = activeWork.teamId ?? (auth?.scopeType === 'team' ? auth.scopeRefId : undefined);
-        const teamLeads = await hookInput.resolveTeamLeads(workTeam);
-        const nowIso = new Date().toISOString();
-        const transferItem = {
-          id: newId('phi'),
-          kind: 'work_transfer' as const,
-          assigneeMemberId: teamLeads[0] ?? hookInput.actorId,
-          summary: `触发成员已离职/停用，工作「${activeWork.title}」已暂停并等待团队负责人转交或取消`,
-          createdAt: nowIso,
-        };
-        await orchestrationRepository.updateWork({
-          orgId: hookInput.orgId,
-          workId: activeWork.id,
-          status: 'waiting_human_gate',
-          pendingHumanItems: [...activeWork.pendingHumanItems, transferItem],
-        });
-        pausedWorkIds.push(activeWork.id);
-        if (workTeam && teamLeads.length > 0) {
-          const createdTodo = await todoNotificationService.createTodo({
-            orgId: hookInput.orgId,
-            workId: activeWork.id,
-            gateId: newId('gat'),
-            teamId: workTeam,
-            kind: 'work_transfer',
-            title: `待转交工作：${activeWork.title}`,
-            assigneeMemberIds: teamLeads,
-            decisionCard: {
-              blockingReason: `触发成员已离职/停用（${hookInput.reason}），请转交给新触发人重签授权或取消工作`,
-              options: [
-                { id: 'transfer', label: '转交给新触发人继续执行', value: 'transfer', recommended: true },
-                { id: 'cancel', label: '取消该工作', value: 'cancel', recommended: false },
-              ],
-              recommendedOptionId: 'transfer',
-              allowFreeTextAnswer: true,
-            },
-            actorId: hookInput.actorId,
-            requestId: hookInput.requestId,
-          });
-          createdTransferTodoIds.push(createdTodo.id);
-        }
-      }
-      return { pausedWorkIds, createdTransferTodoIds };
-    },
-    reassignPendingTodos: async (hookInput) => {
-      // Offboarding transfers the original stored assignment, even after the role was revoked.
-      const pending = (await entryRepository.listTodos({ orgId: hookInput.orgId, status: 'pending' })).filter(
-        (todo) =>
-          todo.assigneeMemberIds.includes(hookInput.memberId) || todo.escalatedToMemberIds.includes(hookInput.memberId),
-      );
-      const reassignedTodoIds: string[] = [];
-      const escalatedTodoIds: string[] = [];
-      let unaffectedTodoCount = 0;
-      const [approvers, workInfo] = await Promise.all([
-        currentApprovers(hookInput.orgId, pending),
-        orchestrationRepository.workLabels(
-          hookInput.orgId,
-          pending.map((t) => t.workId),
-        ),
-      ]);
-      for (const todo of pending) {
-        if (!todo.assigneeMemberIds.includes(hookInput.memberId)) {
-          unaffectedTodoCount += 1;
-          continue;
-        }
-        const replacement = await hookInput.resolveReplacementAssignees({
-          todoId: todo.id,
-          teamId: todo.teamId,
-          kind: todo.kind,
-          currentAssignees: todo.assigneeMemberIds,
-          triggerMemberId: workInfo.get(todo.workId)?.triggerMemberId,
-          approvalCandidates: approvers.get(todo.id),
-        });
-        if (replacement.assigneeMemberIds.length === 0) {
-          unaffectedTodoCount += 1;
-          continue;
-        }
-        await todoNotificationService.reassignTodo({
-          orgId: hookInput.orgId,
-          todoId: todo.id,
-          assigneeMemberIds: replacement.assigneeMemberIds,
-          ...(replacement.escalatedToTeamLead
-            ? { escalatedToMemberIds: replacement.assigneeMemberIds, escalationLevel: 1 }
-            : {}),
-          reason: replacement.escalatedToTeamLead
-            ? `原处理成员 ${hookInput.memberId} 已离职，同域无其他成员，已升级给团队负责人`
-            : `原处理成员 ${hookInput.memberId} 已离职，已按权限规则重分配给同域成员`,
-          actorId: hookInput.actorId,
-          requestId: hookInput.requestId,
-        });
-        if (replacement.escalatedToTeamLead) {
-          escalatedTodoIds.push(todo.id);
-        } else {
-          reassignedTodoIds.push(todo.id);
-        }
-      }
-      return { reassignedTodoIds, escalatedTodoIds, unaffectedTodoCount };
-    },
+    pauseTriggeredWorks,
+    reassignPendingTodos,
   });
   const directorySyncService = createDirectorySyncService({
+    database: identityDb,
+    async onRemoved(orgId, teamId, memberId, actorId, requestId) {
+      if (!(await rbacRepo.listActiveRoleAssignments(orgId, memberId)).some((a) => a.roleCode === 'merge_approver'))
+        await revokeGithub(orgId, memberId);
+      await membership.onTeamExit?.({ orgId, actorId, requestId, teams: [teamId], admin: true }, teamId, memberId);
+    },
     async linkIdentity(person, provider, externalId) {
       if (!keycloak || (provider !== 'slack' && provider !== 'feishu')) return;
       const org = await identityDirectoryRepo.getOrganization(person.orgId);
       if (!org || org.deactivatedAt || org.archivedAt) return;
+      if (person.externalSubject && person.externalSubject !== externalId) {
+        await keycloak.syncProfile(person.externalSubject, person.orgId, person.email, person.name);
+        await keycloak.linkFederatedIdentity(person.externalSubject, provider, externalId, person.orgId);
+        return person.externalSubject;
+      }
       const account = await keycloak.ensureUser({
         email: person.email,
         name: person.name,
@@ -2941,15 +3052,15 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
       await keycloak.linkFederatedIdentity(account.id, provider, externalId, person.orgId);
       return account.id;
     },
-    async assignDefault(orgId, memberId, actorId, requestId) {
+    async assignDefault(orgId, memberId, actorId, requestId, teamId) {
       await identityAuthzService.assignRole({
         orgId,
         memberId,
         actorId,
         requestId,
         roleCode: 'member',
-        scopeType: 'organization',
-        scopeRefId: orgId,
+        scopeType: 'team',
+        scopeRefId: teamId,
       });
     },
     directoryRepository: identityDirectoryRepo,
@@ -7320,6 +7431,7 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
     authenticate: async (credential) => {
       const resolved = await authenticateDeviceOrPat(credential);
       if (resolved) {
+        await checkSession(resolved, credential);
         if (!(await isOrganizationActive(resolved.orgId)))
           throw new FasrunError(ErrorCodes.FORBIDDEN, 'Organization inactive', {
             problemCode: 'identity.organization_inactive',
@@ -7767,6 +7879,50 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
 
   let scheduleTimer: ReturnType<typeof setInterval> | undefined;
   let scanning: Promise<void> | undefined;
+  let syncingDirectories: Promise<void> | undefined;
+  async function scanDirectories(now: Date) {
+    const { directorySyncCron } = (await platformAdminService.getSettings()).identityProvider;
+    if (!matchesCronAt(directorySyncCron, now, 'UTC')) return;
+    const minute = Math.floor(now.getTime() / 60000);
+    for (const org of await platformAdminService.listOrganizations()) {
+      if (org.status !== 'active' || !scheduleTimer) continue;
+      const orgId = org.orgId;
+      const integrations = await connectRepo.listIntegrations(orgId);
+      for (const provider of ['feishu', 'slack'] as const) {
+        if (
+          !integrations.some(
+            (i) =>
+              !i.disabledAt &&
+              (i.provider === provider ||
+                (provider === 'slack' && i.provider === 'custom' && i.config.provider === 'slack')),
+          )
+        )
+          continue;
+        const actorId = 'system:directory-sync';
+        await withOrganizationLock(identityDb, orgId, 'directory-sync:' + provider, async () => {
+          const runs = await directorySyncService.listSyncRuns(orgId);
+          if (runs.some((r) => r.provider === provider && Math.floor(Date.parse(r.createdAt) / 60000) === minute))
+            return;
+          try {
+            const sync = await connectorDirectory(membership, orgId, provider);
+            await directorySyncService.syncDirectory({ orgId, actorId, requestId: newId('req'), ...sync });
+          } catch {
+            await serviceAccountRepo.insertDirectorySyncRun({
+              orgId,
+              provider,
+              createdBy: actorId,
+              status: 'failed',
+              addedCount: 0,
+              deactivatedCount: 0,
+              pendingLinkCount: 0,
+              summary: { scheduled: true },
+            });
+            logger.warn({ orgId, provider }, 'Scheduled directory sync failed');
+          }
+        });
+      }
+    }
+  }
   async function scanSchedules() {
     const now = options.entryClock?.() ?? new Date();
     for (const org of await platformAdminService.listOrganizations()) {
@@ -7937,6 +8093,11 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
       const tick = Number(env['FASRUN_CORE_SCHEDULE_TICK_MS'] ?? 30000);
       if (Number.isFinite(tick) && tick > 0 && !scheduleTimer) {
         scheduleTimer = setInterval(() => {
+          syncingDirectories ??= scanDirectories(new Date())
+            .catch(() => logger.warn('Directory scan failed'))
+            .finally(() => {
+              syncingDirectories = undefined;
+            });
           scanning ??= scanSchedules()
             .catch(() => logger.warn('Schedule scan failed'))
             .finally(() => {
@@ -7977,7 +8138,7 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
       scheduleTimer = undefined;
       clearInterval(pollTimer);
       pollTimer = undefined;
-      await Promise.all([scanning, polling, ...pendingWrites.values()]);
+      await Promise.all([scanning, syncingDirectories, polling, ...pendingWrites.values()]);
       await lan?.stop();
       if (nodeGrpcServer) {
         await nodeGrpcServer.stop();

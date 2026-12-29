@@ -11,12 +11,52 @@ import type { DirectorySyncService, MemberOffboardingService } from '@fasrun/plu
 import type { IdentityDirectoryRepository } from '../infrastructure/directory-repository.js';
 import type { ServiceAccountRepository } from '../infrastructure/service-account-repository.js';
 
+import type { OrgScopedDatabaseService } from '@fasrun/backend-defaults';
+import { invitationTransaction } from '../infrastructure/invitation-repository.js';
+import { teamDepartments } from '../infrastructure/team-department-repository.js';
+import type { MembershipOptions } from './invitation-service.js';
+
+export async function connectorDirectory(
+  membership: Pick<MembershipOptions, 'candidates'>,
+  orgId: string,
+  provider: 'feishu' | 'slack',
+  deactivateMissing = false,
+) {
+  const people = await membership.candidates(orgId, provider);
+  const complete = people.length > 0 && !people.some((p) => p.partial);
+  if (deactivateMissing && !complete) throw new FasrunError(ErrorCodes.CONFLICT, '通讯录不完整，已阻止按缺失成员离职');
+  return {
+    trustedDirectory: people.length > 0 && people.every((p) => p.realmMatched === true),
+    payload: DirectorySyncInputSchema.parse({
+      provider,
+      deactivateMissing,
+      members: people.map((person) => ({
+        email: person.email,
+        name: person.name,
+        active: person.active,
+        departmentPath: person.departmentPath,
+        externalSubject: person.externalUserId,
+        externalLinks: [{ provider, externalUserId: person.externalUserId }],
+      })),
+    }),
+  };
+}
+
 export interface CreateDirectorySyncServiceOptions {
   readonly directoryRepository: IdentityDirectoryRepository;
   readonly serviceAccountRepository: ServiceAccountRepository;
   readonly offboardingService: MemberOffboardingService;
   linkIdentity?: (member: Member, provider: string, externalId: string) => Promise<string | undefined>;
-  assignDefault?: (orgId: string, memberId: string, actorId: string, requestId: string) => Promise<void>;
+  database?: OrgScopedDatabaseService;
+  assignDefault?: (
+    orgId: string,
+    memberId: string,
+    actorId: string,
+    requestId: string,
+    teamId: string,
+  ) => Promise<void>;
+  onRemoved?: (orgId: string, teamId: string, memberId: string, actorId: string, requestId: string) => Promise<void>;
+
   readonly audit: AuditService;
 }
 
@@ -40,16 +80,44 @@ export function createDirectorySyncService(options: CreateDirectorySyncServiceOp
       const pendingLinks: ExternalAccountLink[] = [];
       const seenSubjects = new Set<string>();
       const seenMemberIds = new Set<string>();
+      const directory = options.directoryRepository;
+      const byId = new Map(existingMembers.map((m) => [m.id, m]));
+      const connector = parsed.provider === 'feishu' || parsed.provider === 'slack';
+      const conflict = () => new FasrunError(ErrorCodes.CONFLICT, '目录身份与现有成员或外部账号不一致');
 
       for (const entry of parsed.members) {
         seenSubjects.add(entry.externalSubject);
-        let target = bySubject.get(entry.externalSubject) ?? byEmail.get(entry.email.toLowerCase());
+        const email = entry.email.toLowerCase();
+        const identity = entry.externalLinks.find((l) => l.provider === parsed.provider && !l.ambiguous);
+        const linked = await directory.findExternalAccountLink(
+          input.orgId,
+          parsed.provider,
+          identity?.externalUserId ?? entry.externalSubject,
+        );
+        const byLink = linked?.status === 'linked' && linked.memberId ? byId.get(linked.memberId) : undefined;
+        const subject = bySubject.get(entry.externalSubject);
+        let target = byLink ?? subject ?? (entry.active || !connector ? byEmail.get(email) : undefined);
+        if (byLink && subject && subject.id !== byLink.id) throw conflict();
+        if (target && entry.active && byEmail.has(email) && byEmail.get(email)?.id !== target.id) throw conflict();
+        if (target && entry.active) {
+          const currentLinks = await directory.listExternalAccountLinksForMember(input.orgId, target.id);
+          for (const ext of entry.externalLinks.filter((e) => !e.ambiguous)) {
+            const other = await directory.findExternalAccountLink(input.orgId, ext.provider, ext.externalUserId);
+            if (
+              (other?.status === 'linked' && other.memberId !== target.id) ||
+              currentLinks.some(
+                (l) => l.status === 'linked' && l.provider === ext.provider && l.externalUserId !== ext.externalUserId,
+              )
+            )
+              throw conflict();
+          }
+        }
 
         if (!target && entry.active) {
           target = await options.directoryRepository.createMember({
             orgId: input.orgId,
             name: entry.name,
-            email: entry.email,
+            email,
             source: 'idp',
             externalSubject: entry.externalSubject,
             createdBy: input.actorId,
@@ -58,23 +126,46 @@ export function createDirectorySyncService(options: CreateDirectorySyncServiceOp
           bySubject.set(entry.externalSubject, target);
           byEmail.set(entry.email.toLowerCase(), target);
 
-          await options.assignDefault?.(input.orgId, target.id, input.actorId, input.requestId);
+          byId.set(target.id, target);
         }
         if (target && entry.active && !target.deactivatedAt) {
-          const current = await options.directoryRepository.listTeamsForMember(input.orgId, target.id);
-          for (const slug of new Set(entry.teamSlugs)) {
-            const team = teamBySlug.get(slug);
-            if (team && !team.deactivatedAt && !current.some((t) => t.id === team.id))
-              await options.directoryRepository.addMemberToTeam({
+          if (target.name !== entry.name || target.email !== email) {
+            const updated = await directory.updateDirectoryProfile?.(input.orgId, target.id, entry.name, email);
+            if (!updated) throw conflict();
+            byEmail.delete(target.email.toLowerCase());
+            target = updated;
+            byEmail.set(email, target);
+            byId.set(target.id, target);
+            bySubject.set(entry.externalSubject, target);
+          }
+          if (entry.teamSlugs !== undefined) {
+            const current = await directory.listTeamsForMember(input.orgId, target.id);
+            for (const slug of new Set(entry.teamSlugs)) {
+              const team = teamBySlug.get(slug);
+              if (!team || team.deactivatedAt || current.some((t) => t.id === team.id)) continue;
+              await directory.addMemberToTeam({
                 orgId: input.orgId,
                 teamId: team.id,
                 memberId: target.id,
                 createdBy: input.actorId,
               });
+              await options.assignDefault?.(input.orgId, target.id, input.actorId, input.requestId, team.id);
+            }
+            for (const t of current)
+              if (t.syncSource !== 'manual' && !entry.teamSlugs.includes(t.slug)) {
+                await directory.removeMemberFromTeam(input.orgId, t.id, target.id);
+                await options.onRemoved?.(input.orgId, t.id, target.id, input.actorId, input.requestId);
+              }
           }
-          for (const t of current)
-            if (t.syncSource !== 'manual' && !entry.teamSlugs.includes(t.slug))
-              await options.directoryRepository.removeMemberFromTeam(input.orgId, t.id, target.id);
+          const path = entry.departmentPath;
+          if (options.database && parsed.provider === 'feishu' && path?.length) {
+            const memberId = target.id;
+            await invitationTransaction(options.database, input.orgId, async (s) => {
+              for (const t of await s.directory.listTeamsForMember(input.orgId, memberId))
+                if (!t.deactivatedAt)
+                  await teamDepartments(s.db, input.orgId, t.id).syncFeishu(path, memberId, input.actorId);
+            });
+          }
         }
         if (target) {
           seenMemberIds.add(target.id);
@@ -90,6 +181,7 @@ export function createDirectorySyncService(options: CreateDirectorySyncServiceOp
             offboardedMembers.push(offboarded);
           }
 
+          if (!entry.active || target.deactivatedAt) continue;
           for (const extLink of entry.externalLinks) {
             if (extLink.ambiguous) {
               const pending = await options.directoryRepository.upsertExternalAccountLink({
@@ -103,6 +195,15 @@ export function createDirectorySyncService(options: CreateDirectorySyncServiceOp
               });
               pendingLinks.push(pending);
             } else {
+              await options.directoryRepository.upsertExternalAccountLink({
+                orgId: input.orgId,
+                provider: extLink.provider,
+                externalUserId: extLink.externalUserId,
+                externalUsername: extLink.externalUsername ?? null,
+                memberId: target.id,
+                status: 'linked',
+                createdBy: input.actorId,
+              });
               if (
                 input.trustedDirectory &&
                 entry.active &&
@@ -113,15 +214,6 @@ export function createDirectorySyncService(options: CreateDirectorySyncServiceOp
                 if (sub && sub !== target.externalSubject)
                   await options.directoryRepository.updateMemberExternalSubject(input.orgId, target.id, sub);
               }
-              await options.directoryRepository.upsertExternalAccountLink({
-                orgId: input.orgId,
-                provider: extLink.provider,
-                externalUserId: extLink.externalUserId,
-                externalUsername: extLink.externalUsername ?? null,
-                memberId: target.id,
-                status: 'linked',
-                createdBy: input.actorId,
-              });
             }
           }
         }
@@ -144,6 +236,13 @@ export function createDirectorySyncService(options: CreateDirectorySyncServiceOp
         for (const existing of existingMembers) {
           if (existing.deactivatedAt !== null) continue;
           if (existing.source !== 'idp') continue;
+          if (
+            connector &&
+            !(await directory.listExternalAccountLinksForMember(input.orgId, existing.id)).some(
+              (l) => l.provider === parsed.provider && l.status === 'linked',
+            )
+          )
+            continue;
           const present =
             seenMemberIds.has(existing.id) ||
             (existing.externalSubject !== null && seenSubjects.has(existing.externalSubject));
@@ -218,6 +317,9 @@ export function createDirectorySyncService(options: CreateDirectorySyncServiceOp
         );
       }
 
+      const pending = await options.directoryRepository.getExternalAccountLinkById(input.orgId, input.linkId);
+      if (pending && pending.status !== 'pending_confirmation')
+        throw new FasrunError(ErrorCodes.CONFLICT, '外部账号已处理');
       const confirmed = await options.directoryRepository.confirmExternalAccountLink(
         input.orgId,
         input.linkId,
@@ -230,6 +332,9 @@ export function createDirectorySyncService(options: CreateDirectorySyncServiceOp
         });
       }
 
+      const sub = await options.linkIdentity?.(targetMember, confirmed.provider, confirmed.externalUserId);
+      if (sub && sub !== targetMember.externalSubject)
+        await options.directoryRepository.updateMemberExternalSubject(input.orgId, targetMember.id, sub);
       await options.audit.record(
         { orgId: input.orgId, actorId: input.actorId, requestId: input.requestId },
         'identity.external_account_confirmed',

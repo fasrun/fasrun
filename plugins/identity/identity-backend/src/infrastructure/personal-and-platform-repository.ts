@@ -17,6 +17,8 @@ import type {
 import { and, desc, eq, isNull, sql } from 'drizzle-orm';
 import {
   authorizedClient,
+  member,
+  revokedSession,
   memberPreference,
   personalAccessToken,
   platformBackupStatus,
@@ -114,6 +116,21 @@ function toBackupStatus(row: typeof platformBackupStatus.$inferSelect): Platform
 }
 
 export interface PersonalSettingsRepository {
+  checkSession(
+    orgId: string,
+    memberId: string,
+    hash: string,
+    expiresAt: Date,
+    issuedAt: number | undefined,
+    now: Date,
+  ): Promise<boolean>;
+  revokeSessions(
+    orgId: string,
+    memberId: string,
+    now: Date,
+    single?: { hash: string; expiresAt: Date },
+  ): Promise<number>;
+
   getMemberPreference(orgId: string, memberId: string): Promise<MemberPreference | undefined>;
   upsertMemberPreference(input: {
     readonly orgId: string;
@@ -228,6 +245,74 @@ export interface PlatformAdminRepository {
 
 export function createPersonalSettingsRepository(database: OrgScopedDatabaseService): PersonalSettingsRepository {
   return {
+    async checkSession(orgId, memberId, hash, expiresAt, issuedAt, now) {
+      return database.withOrg(orgId, async (tx) => {
+        const scope = and(eq(member.orgId, orgId), eq(member.id, memberId));
+        const [m] = await tx
+          .select({ hashes: member.sessionHashes, cutoff: member.sessionsRevokedAt, inactive: member.deactivatedAt })
+          .from(member)
+          .where(scope)
+          .for('update');
+        if (!m || m.inactive || (m.cutoff && issuedAt !== undefined && issuedAt <= m.cutoff.getTime())) return true;
+        const [blocked] = await tx
+          .select({ id: revokedSession.id })
+          .from(revokedSession)
+          .where(
+            and(
+              eq(revokedSession.orgId, orgId),
+              eq(revokedSession.tokenHash, hash),
+              sql`${revokedSession.expiresAt} > ${now}`,
+            ),
+          );
+        if (blocked) return true;
+        if (!m.hashes[hash] || m.hashes[hash] <= now.getTime()) {
+          const hashes = Object.fromEntries(Object.entries(m.hashes).filter(([, expiry]) => expiry > now.getTime()));
+          hashes[hash] = expiresAt.getTime();
+          await tx.update(member).set({ sessionHashes: hashes }).where(scope);
+          await tx
+            .delete(revokedSession)
+            .where(and(eq(revokedSession.orgId, orgId), sql`${revokedSession.expiresAt} <= ${now}`));
+        }
+        return false;
+      });
+    },
+    async revokeSessions(orgId, memberId, now, single) {
+      return database.withOrg(orgId, async (tx) => {
+        const scope = and(eq(member.orgId, orgId), eq(member.id, memberId));
+        const [m] = await tx.select({ hashes: member.sessionHashes }).from(member).where(scope).for('update');
+        const hashes = m?.hashes ?? {};
+        const targets = single
+          ? [single]
+          : Object.entries(hashes)
+              .filter(([, exp]) => exp > now.getTime())
+              .map(([hash, exp]) => ({ hash, expiresAt: new Date(exp) }));
+        if (single) delete hashes[single.hash];
+        await tx
+          .update(member)
+          .set({ sessionHashes: single ? hashes : {} })
+          .where(scope);
+        await tx
+          .delete(revokedSession)
+          .where(and(eq(revokedSession.orgId, orgId), sql`${revokedSession.expiresAt} <= ${now}`));
+        if (!targets.length) return 0;
+        const rows = await tx
+          .insert(revokedSession)
+          .values(
+            targets.map(({ hash, expiresAt }) => ({
+              id: newId('rvs'),
+              orgId,
+              memberId,
+              tokenHash: hash,
+              expiresAt,
+              revokedAt: now,
+              createdBy: memberId,
+            })),
+          )
+          .onConflictDoNothing()
+          .returning({ id: revokedSession.id });
+        return rows.length;
+      });
+    },
     async getMemberPreference(orgId, memberId) {
       return database.withOrg(orgId, async (tx) => {
         const [row] = await tx

@@ -338,6 +338,7 @@ export type OffboardingSessionRevocationHook = (input: {
   readonly revokedSessionCount: number;
   readonly revokedPatCount: number;
   readonly revokedClientCount: number;
+  readonly warnings?: readonly string[];
   readonly revokedAgentTokenCount?: number;
 }>;
 
@@ -493,7 +494,7 @@ export interface PersonalSettingsService {
     readonly sessionToken: string;
     readonly requestId: string;
   }): Promise<LogoutResponse>;
-  isSessionRevoked(sessionToken: string): boolean;
+  isSessionRevoked(orgId: string, memberId: string, sessionToken: string): Promise<boolean>;
   /** Used by Step 1 of member offboarding to revoke all member PATs and authorized OAuth clients in PostgreSQL. */
   revokeAllMemberCredentialsForOffboarding(input: {
     readonly orgId: string;

@@ -93,6 +93,7 @@ export {
   type TelemetryStreamTransport,
 } from './application/telemetry-spooler.js';
 export {
+  detachExecutionTeam,
   configureMemberNode,
   memberNodeRuns,
   latestWorkRuns,

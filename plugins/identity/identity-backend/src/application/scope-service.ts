@@ -112,7 +112,7 @@ export function createScopeService(options: CreateScopeServiceOptions): ScopeSer
         );
 
         // Log access alone must not add any team to the member's workbench.
-        const orgTeamAccess = orgLevelRoles.some((role) => role !== 'org_auditor');
+        const orgTeamAccess = orgLevelRoles.includes('org_admin');
         const teamRoleMap = new Map<string, Set<BuiltInRoleCode>>();
         for (const a of assignments) {
           if (a.scopeType === 'team') {
@@ -134,8 +134,18 @@ export function createScopeService(options: CreateScopeServiceOptions): ScopeSer
 
         for (const teamRecord of activeTeams) {
           const directTeamRoles = teamRoleMap.get(teamRecord.id);
-          const hasAccessToTeam = orgTeamAccess || memberTeamIds.has(teamRecord.id) || (directTeamRoles?.size ?? 0) > 0;
-          if (!hasAccessToTeam) continue;
+          const hasAccessToTeam = orgTeamAccess || memberTeamIds.has(teamRecord.id);
+          if (!hasAccessToTeam) {
+            const management = orgLevelRoles.filter((role) => role === 'operator' || role === 'budget_admin');
+            if (management.length)
+              adminTeams.push({
+                teamId: teamRecord.id,
+                name: teamRecord.name,
+                slug: teamRecord.slug,
+                roles: management,
+              });
+            continue;
+          }
 
           const combinedTeamRoles = uniqueSortedRoles([...orgLevelRoles, ...(directTeamRoles ?? [])]);
           if (combinedTeamRoles.length === 0) continue;
@@ -277,10 +287,7 @@ export function createScopeService(options: CreateScopeServiceOptions): ScopeSer
         const allowed =
           targetTeam &&
           (assignments.some(
-            (a) =>
-              (a.scopeType === 'organization' && a.roleCode !== 'org_auditor') ||
-              a.scopeType === 'platform' ||
-              (a.scopeType === 'team' && a.scopeRefId === targetTeam.id),
+            (a) => a.scopeType === 'organization' && a.scopeRefId === input.targetOrgId && a.roleCode === 'org_admin',
           ) ||
             (await options.directoryRepository.listTeamsForMember(input.targetOrgId, memberRecord.id)).some(
               (t) => t.id === targetTeam.id,
@@ -386,7 +393,7 @@ export function installScopeAwareAuthGuard(
   deps: {
     readonly auth: AuthService;
     readonly scopeService: ScopeService;
-    readonly onPrincipalResolved?: (principal: AuthenticatedPrincipal) => void;
+    readonly onPrincipalResolved?: (principal: AuthenticatedPrincipal, token: string) => void | Promise<void>;
   },
 ): void {
   server.addHook('preHandler', async (request: FastifyRequest) => {
@@ -435,7 +442,7 @@ export function installScopeAwareAuthGuard(
       throw new FasrunError(ErrorCodes.FORBIDDEN, '团队服务账号不可操作组织资源', {
         problemCode: 'identity.scope_forbidden',
       });
-    deps.onPrincipalResolved?.(principal);
+    await deps.onPrincipalResolved?.(principal, token);
 
     if (deps.auth.authorize) {
       const decision = await deps.auth.authorize({

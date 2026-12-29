@@ -2811,7 +2811,9 @@ function Workspace({
       currentPath === '/admin/plugins' &&
       registry.getVisibleNavItems('admin', navPermissions).some((item) => item.path === currentPath));
   const livePlatformPage =
-    live && platformAdmin && !['/admin/platform/orgs', '/admin/platform/settings'].includes(currentPath);
+    live &&
+    platformAdmin &&
+    !['/admin/platform/orgs', '/admin/platform/settings', '/admin/platform/audit'].includes(currentPath);
   const watermarkOrg = portalScopes.workbenchScopes.find((o) => o.orgId === dataOrgId);
   const configContent = admin ? (
     <MemberSearchOnly.Provider value={!!watermarkOrg?.memberSecurity?.searchOnly}>

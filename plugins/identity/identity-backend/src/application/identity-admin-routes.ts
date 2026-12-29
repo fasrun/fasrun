@@ -26,6 +26,7 @@ import type {
 } from '@fasrun/plugin-identity-node';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { ZodError } from 'zod';
+import { connectorDirectory } from './directory-sync-service.js';
 import type { IdentityDirectoryRepository } from '../infrastructure/directory-repository.js';
 
 import { membershipRoutes, type MembershipRoutes } from './membership-routes.js';
@@ -224,6 +225,8 @@ export function registerIdentityAdminRoutes(
       try {
         if (principal.kind !== 'member' || isRestrictedCredential(principal)) denied();
         const payload = AssignRoleInputSchema.parse(request.body);
+        if (payload.roleCode === 'machine_owner' || payload.scopeType === 'project' || payload.scopeType === 'personal')
+          throw new FasrunError(ErrorCodes.VALIDATION_FAILED, '不支持静态授予该角色或范围');
         const actorId = principal.memberId ?? principal.principalId;
         const requestId = String(request.headers['x-request-id'] ?? newId('req'));
         const platform =
@@ -311,6 +314,14 @@ export function registerIdentityAdminRoutes(
           )
         )
           throw new FasrunError(ErrorCodes.FORBIDDEN, 'Invalid team');
+        if (
+          payload.scopeType === 'team' &&
+          !payload.memberId.startsWith('sac_') &&
+          !(await options.directoryRepository.listTeamsForMember(principal.orgId, payload.memberId)).some(
+            (t) => t.id === payload.scopeRefId && !t.deactivatedAt,
+          )
+        )
+          throw new FasrunError(ErrorCodes.VALIDATION_FAILED, '请先将目标成员加入团队');
         if (platform && options.membership) {
           if (principal.kind !== 'member') denied();
           const assignment = await invitationTransaction(options.membership.database, principal.orgId, (s) =>
@@ -360,25 +371,21 @@ export function registerIdentityAdminRoutes(
       const principal = request.fasrunPrincipal;
       if (!principal) return reply.status(401).send({ status: 401, code: 'identity.unauthorized' });
       try {
-        const source = request.body as { provider?: string; fromConnector?: boolean };
+        const source = request.body as { provider?: string; fromConnector?: boolean; deactivateMissing?: boolean };
         let trustedDirectory = false;
         let data = request.body;
         if (source?.fromConnector === true && options.membership) {
           const provider = source.provider;
           if (provider !== 'feishu' && provider !== 'slack')
             throw new FasrunError(ErrorCodes.VALIDATION_FAILED, '无效目录来源');
-          const people = await options.membership.candidates(principal.orgId, provider);
-          trustedDirectory = people.length > 0 && people.every((person) => person.realmMatched === true);
-          data = {
+          const sync = await connectorDirectory(
+            options.membership,
+            principal.orgId,
             provider,
-            deactivateMissing: false,
-            members: people.map((person) => ({
-              email: person.email,
-              name: person.name,
-              externalSubject: person.externalUserId,
-              externalLinks: [{ provider, externalUserId: person.externalUserId }],
-            })),
-          };
+            source.deactivateMissing === true,
+          );
+          trustedDirectory = sync.trustedDirectory;
+          data = sync.payload;
         }
         const payload = DirectorySyncInputSchema.parse(data);
         const result = await options.directorySyncService.syncDirectory({
@@ -432,6 +439,42 @@ export function registerIdentityAdminRoutes(
       if (!principal) return reply.status(401).send({ status: 401, code: 'identity.unauthorized' });
       const items = await options.directorySyncService.listPendingExternalLinks(principal.orgId);
       return reply.status(200).send({ items, count: items.length });
+    },
+  );
+
+  server.delete(
+    `${prefix}/external-links/:id`,
+    {
+      preHandler: organizationOnly,
+      config: {
+        fasrunAuth: {
+          permission: 'member.manage',
+          risk: { readOnly: false, destructive: true, idempotent: true },
+          summary: 'Ignore a pending link or unlink an external account',
+        },
+      },
+    },
+    async (request, reply) => {
+      const principal = request.fasrunPrincipal;
+      if (!principal) return reply.code(401).send();
+      try {
+        const { orgId } = principal;
+        if (principal.kind !== 'member' || isRestrictedCredential(principal)) denied();
+        const link = await options.directoryRepository.deleteExternalAccountLink?.(
+          orgId,
+          (request.params as { id: string }).id,
+        );
+        if (!link) return reply.code(404).send();
+        if (link.provider === 'github' && link.memberId) await options.membership?.revokeGithub?.(orgId, link.memberId);
+        await options.audit?.record(
+          { orgId, actorId: principal.memberId ?? principal.principalId, requestId: request.id },
+          'identity.external_account_removed',
+          { linkId: link.id, provider: link.provider, memberId: link.memberId },
+        );
+        return reply.code(204).send();
+      } catch (error) {
+        return sendIdentityError(reply, error);
+      }
     },
   );
 

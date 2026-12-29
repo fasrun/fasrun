@@ -162,6 +162,13 @@
       "when": 1798590000007,
       "tag": "0022_members_and_settings",
       "breakpoints": true
+    },
+    {
+      "idx": 23,
+      "version": "7",
+      "when": 1798590000008,
+      "tag": "0023_identity_consistency_and_session_revocation",
+      "breakpoints": true
     }
   ]
 }

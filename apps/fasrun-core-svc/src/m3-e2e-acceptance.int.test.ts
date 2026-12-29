@@ -328,6 +328,12 @@ describe('TC-PILOT-001 Four-Host Full-Chain M3 Single-Machine Pilot Acceptance T
       createdBy: 'sys',
     });
 
+    await directoryRepo.addMemberToTeam({
+      orgId: org.id,
+      teamId: team.id,
+      memberId: reviewerLead.id,
+      createdBy: 'sys',
+    });
     for (const [memberId, roleCode, scopeType, scopeRefId] of [
       [triggerMember.id, 'member', 'organization', org.id],
       [reviewerLead.id, 'team_lead', 'organization', org.id],

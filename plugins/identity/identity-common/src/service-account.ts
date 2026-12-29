@@ -121,6 +121,7 @@ export interface MemberOffboardingStep5Result {
 }
 
 export interface MemberOffboardingResult {
+  readonly warnings?: readonly string[];
   readonly memberId: string;
   readonly orgId: string;
   readonly triggeredBy: OffboardingTrigger;
@@ -194,7 +195,11 @@ export const DirectorySyncMemberEntrySchema = z.object({
   name: z.string().trim().min(1).max(200),
   email: z.string().trim().email().max(320),
   active: z.boolean().default(true),
-  teamSlugs: z.array(z.string().trim().min(1).max(100)).optional().default([]),
+  teamSlugs: z.array(z.string().trim().min(1).max(100)).optional(),
+  departmentPath: z
+    .array(z.object({ id: z.string().min(1), name: z.string().trim().min(1).max(80) }))
+    .max(64)
+    .optional(),
   externalLinks: z.array(DirectorySyncExternalLinkSchema).optional().default([]),
 });
 

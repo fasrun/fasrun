@@ -50,6 +50,7 @@ export const BUILT_IN_RESERVED_PATHS: ReadonlySet<string> = new Set([
   '/admin/platform/telemetry',
   '/admin/platform/releases',
   '/admin/platform/backups',
+  '/admin/platform/audit',
 ]);
 
 /** Reserved built-in component/extension IDs that third-party plugins may NEVER override. */

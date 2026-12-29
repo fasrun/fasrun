@@ -3,10 +3,13 @@ export interface Contact {
   subject: string;
   name: string;
   department: string;
+  active?: boolean;
+  departmentPath?: { id: string; name: string }[];
 }
 
 interface Department {
   open_department_id: string;
+  parent_department_id?: string;
   name: string;
 }
 interface User {
@@ -130,6 +133,7 @@ export async function syncFeishuDirectory(appId: string, secret: string, onVerif
   const roots = new Set<string>();
   const direct = new Set<string>();
   const departments = new Map<string, string>();
+  const parents = new Map<string, string>();
   const contacts = new Map<string, Contact>();
   for await (const scope of pages('读取通讯录授权范围', 'scopes')) {
     for (const id of scope.department_ids ?? []) roots.add(id);
@@ -154,17 +158,29 @@ export async function syncFeishuDirectory(appId: string, secret: string, onVerif
     // A missing child-department scope must not hide directly authorized users.
     try {
       for await (const page of pages<Department>('读取子部门', path + '/children', { fetch_child: 'true' })) {
-        for (const dept of page.items ?? []) departments.set(dept.open_department_id, dept.name);
+        for (const dept of page.items ?? []) {
+          departments.set(dept.open_department_id, dept.name);
+          parents.set(dept.open_department_id, dept.parent_department_id ?? id);
+        }
       }
     } catch (error) {
       if (!(error instanceof FeishuSyncError && error.permissionDenied)) throw error;
       warning = error.message;
     }
   }
-  function add(user: User, department = '') {
+  function add(user: User, department = '', fallbackId?: string) {
     const s = user.status;
-    if (!user.open_id || !user.name || s?.is_frozen || s?.is_resigned || s?.is_unjoin || s?.is_activated === false)
-      return;
+    if (!user.open_id || !user.name) return;
+    const active = !(s?.is_frozen || s?.is_resigned || s?.is_unjoin || s?.is_activated === false);
+    const departmentPath: { id: string; name: string }[] = [];
+    let cursor = user.department_ids?.[0] ?? fallbackId;
+    const visited = new Set<string>();
+    while (cursor && cursor !== '0' && !visited.has(cursor)) {
+      visited.add(cursor);
+      const name = departments.get(cursor);
+      if (name) departmentPath.unshift({ id: cursor, name });
+      cursor = parents.get(cursor);
+    }
     const label =
       user.department_ids
         ?.map((id) => departments.get(id))
@@ -172,6 +188,8 @@ export async function syncFeishuDirectory(appId: string, secret: string, onVerif
         .join('、') || department;
     contacts.set(user.open_id, {
       subject: user.open_id,
+      active,
+      departmentPath,
       ...(user.enterprise_email || user.email ? { email: user.enterprise_email || user.email } : {}),
       name: user.name,
       department: label,
@@ -180,7 +198,7 @@ export async function syncFeishuDirectory(appId: string, secret: string, onVerif
   for (const [id, name] of departments) {
     try {
       for await (const page of pages<User>('读取部门成员', 'users/find_by_department', { department_id: id })) {
-        for (const user of page.items ?? []) add(user, name);
+        for (const user of page.items ?? []) add(user, name, id);
       }
     } catch (error) {
       if (!(error instanceof FeishuSyncError && error.permissionDenied)) throw error;

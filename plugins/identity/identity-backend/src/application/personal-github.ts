@@ -8,6 +8,7 @@ import { z } from 'zod';
 import { externalAccountLink as links, member } from '../infrastructure/schema/index.js';
 
 type Options = {
+  revokeGithub?: (org: string, member: string) => Promise<void>;
   database: OrgScopedDatabaseService;
   audit: AuditService;
   verifyConnector?: (orgId: string, memberId: string, repo: string, login: string, code: string) => Promise<unknown>;
@@ -27,7 +28,7 @@ const issueFilter = z
 type Challenge = { id: string; device: string; expires: number; interval: number; next: number; checking: boolean };
 export function registerPersonalGithubRoutes(
   server: FastifyInstance,
-  { database, audit, clientId, verifyConnector, fetcher = fetch }: Options,
+  { database, audit, clientId, verifyConnector, revokeGithub, fetcher = fetch }: Options,
 ) {
   const challenges = new Map<string, Challenge>();
   const base = '/api/identity/v1/me/github';
@@ -90,6 +91,7 @@ export function registerPersonalGithubRoutes(
                   .returning({ id: links.id }),
           );
           if (!changed) return reply.code(404).send();
+          if (action === 'unlink') await revokeGithub?.(orgId, memberId);
           challenges.delete(key);
           await record(action, id);
           return reply.code(204).send();

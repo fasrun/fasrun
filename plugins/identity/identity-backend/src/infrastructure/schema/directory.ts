@@ -57,6 +57,11 @@ export const member = identitySchema.table(
     source: text('source').notNull().default('idp'),
     lastActiveAt: timestamp('last_active_at', { withTimezone: true }),
     title: text('title'),
+    sessionHashes: jsonb('session_hashes')
+      .$type<Record<string, number>>()
+      .notNull()
+      .default(sql`'{}'::jsonb`),
+    sessionsRevokedAt: timestamp('sessions_revoked_at', { withTimezone: true }),
     managerMemberId: text('supervisor_member_id'),
     externalSubject: text('external_subject'),
     deactivatedAt: timestamp('deactivated_at', { withTimezone: true }),
@@ -196,6 +201,9 @@ export const externalAccountLink = identitySchema.table(
     ),
     check('ck_external_account_link_status', sql`${t.status} in ('linked', 'pending_confirmation')`),
     check('ck_external_account_link_version_positive', sql`${t.version} >= 1`),
+    uniqueIndex('uq_external_member_provider')
+      .on(t.orgId, t.provider, t.memberId)
+      .where(sql`${t.status}='linked' AND ${t.memberId} IS NOT NULL`),
     uniqueIndex('uq_external_account_link_org_provider_user').on(t.orgId, t.provider, t.externalUserId),
     index('ix_external_account_link_org_member').on(t.orgId, t.memberId),
   ],
@@ -370,5 +378,29 @@ export const teamUserGroupMember = identitySchema.table(
       foreignColumns: [teamMember.orgId, teamMember.teamId, teamMember.memberId],
     }).onDelete('cascade'),
     uniqueIndex('uq_tgm_link').on(t.orgId, t.teamId, t.groupId, t.memberId),
+  ],
+);
+
+export const revokedSession = identitySchema.table(
+  'revoked_session',
+  {
+    id: text('id').notNull(),
+    orgId: text('org_id').notNull(),
+    memberId: text('member_id').notNull(),
+    tokenHash: text('token_hash').notNull(),
+    expiresAt: timestamp('expires_at', { withTimezone: true }).notNull(),
+    revokedAt: timestamp('revoked_at', { withTimezone: true }).notNull().defaultNow(),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+    createdBy: text('created_by').notNull(),
+    version: integer('version').notNull().default(1),
+  },
+  (t) => [
+    primaryKey({ name: 'pk_revoked_session', columns: [t.id] }),
+    idCheck(t.id, 'rvs'),
+    idCheck(t.orgId, 'org'),
+    check('ck_revoked_session_hash', sql`${t.tokenHash} ~ '^[0-9a-f]{64}$'`),
+    uniqueIndex('uq_revoked_session_token').on(t.orgId, t.tokenHash),
+    index('ix_revoked_session_expiry').on(t.orgId, t.expiresAt),
   ],
 );
