@@ -32,6 +32,8 @@ import { createDirectorySyncService } from '../application/directory-sync-servic
 import { createServiceAccountRepository } from './service-account-repository.js';
 import { createMemberOffboardingService } from '../application/member-offboarding-service.js';
 import { createPersonalSettingsRepository } from './personal-and-platform-repository.js';
+import { writeUser } from '../application/scim-users.js';
+import type { ScimContext } from '../application/scim-routes.js';
 import { createScopeService } from '../application/scope-service.js';
 import { createAuthzService } from '../application/rbac-evaluator.js';
 import { createPersonalSettingsService } from '../application/personal-settings-service.js';
@@ -62,6 +64,49 @@ async function setupDirectory() {
 }
 
 describe('identity directory & external account links on PostgreSQL RLS (R-identity-002)', () => {
+  it('enables Keycloak only after SCIM reactivation commits successfully', async () => {
+    const { database: db, repository } = await setupDirectory();
+    const orgId = newId('org'),
+      actorId = newId('mem');
+    const member = await repository.createMember({
+      orgId,
+      name: 'First',
+      email: 'first@scim.test',
+      externalSubject: 'sub1',
+      createdBy: actorId,
+    });
+    await repository.createMember({ orgId, name: 'Second', email: 'second@scim.test', createdBy: actorId });
+    await repository.deactivateMember(orgId, member.id);
+    const enableUser = vi.fn(async () => {
+      expect((await repository.getMemberById(orgId, member.id))?.deactivatedAt).toBeNull();
+    });
+    const ctx: ScimContext = {
+      orgId,
+      actorId,
+      db,
+      requestId: newId('req'),
+      audit: vi.fn(),
+      options: { membership: { keycloak: { enableUser } } } as unknown as ScimContext['options'],
+    };
+    const activate = (value: string) =>
+      writeUser(
+        ctx,
+        'PATCH',
+        {
+          Operations: [
+            { op: 'replace', path: 'active', value: 'true' },
+            { op: 'replace', path: 'userName', value },
+          ],
+        },
+        member.id,
+      );
+    await expect(activate('second@scim.test')).rejects.toMatchObject({ status: 409 });
+    expect(enableUser).not.toHaveBeenCalled();
+    expect((await repository.getMemberById(orgId, member.id))?.deactivatedAt).not.toBeNull();
+    await activate('third@scim.test');
+    expect(enableUser).toHaveBeenCalledWith('sub1', orgId);
+  });
+
   it('TC-IDENTITY-004 isolates teams, members, multi-team memberships and external links across organizations via fasrun_app RLS', async () => {
     const { directory } = await setupDirectory();
     const orgA = newId('org');
@@ -345,8 +390,9 @@ it('requires the selected team and current manager rights for reading and moving
     {
       database,
       audit,
-      revokeGithub: async (_, id) => {
+      revokeGithub: (_, id) => {
         revoked.push(id);
+        return Promise.resolve();
       },
       sealSmsSecret: () => ({ ciphertext: 'test-envelope' }),
       session: () => Promise.resolve(undefined),
@@ -1125,6 +1171,7 @@ it('enforces organization matrix constraints and restores the live evaluator on 
     offboardingService,
   });
   const app = Fastify();
+  const revokeGithub = vi.fn<(orgId: string, memberId: string) => Promise<void>>().mockResolvedValue(undefined);
   let actor = admin.id;
   app.addHook('preHandler', (req, _reply, done) => {
     Object.assign(req, {
@@ -1142,7 +1189,7 @@ it('enforces organization matrix constraints and restores the live evaluator on 
     membership: {
       database,
       audit,
-
+      revokeGithub,
       session: () => Promise.resolve(undefined),
       stats: () => Promise.resolve(() => ({ repoCount: 0, nodeCount: 0 })),
       subject: () => Promise.resolve(undefined),
@@ -1162,7 +1209,7 @@ it('enforces organization matrix constraints and restores the live evaluator on 
     const reset = () => post('/permission-rules/builtin.work.create/reset', {});
     const matrixResponse = await matrix();
     expect(matrixResponse.statusCode, matrixResponse.body).toBe(200);
-    expect(matrixResponse.json().items).toContainEqual(
+    expect(matrixResponse.json<{ items: unknown[] }>().items).toContainEqual(
       expect.objectContaining({ permission: 'org.provision', locked: true }),
     );
     for (const key of ['platform.upgrade', 'telemetry.manage', 'org.provision'])
@@ -1183,10 +1230,15 @@ it('enforces organization matrix constraints and restores the live evaluator on 
         requestId: newId('req'),
       });
     expect((await check()).allowed).toBe(true);
+    expect((await put('pr.merge', ['org_admin'])).statusCode).toBe(200);
+    expect((await put('pr.merge', ['org_admin', 'design_reviewer'])).statusCode).toBe(200);
+    expect(revokeGithub).not.toHaveBeenCalled();
+    expect((await post('/permission-rules/builtin.pr.merge/reset', {})).statusCode).toBe(200);
+    expect(revokeGithub).toHaveBeenCalledWith(orgId, admin.id);
     const updated = await put('work.create', ['team_lead']);
     expect(updated.statusCode, updated.body).toBe(200);
     expect((await check()).allowed).toBe(false);
-    expect((await matrix()).json().items).toContainEqual(
+    expect((await matrix()).json<{ items: unknown[] }>().items).toContainEqual(
       expect.objectContaining({ permission: 'work.create', isCustomized: true }),
     );
     const viewer = await directoryRepository.createMember({
@@ -1205,7 +1257,7 @@ it('enforces organization matrix constraints and restores the live evaluator on 
       scopeRefId: orgId,
       createdBy,
     });
-    expect((await matrix()).json().canAdmin).toBe(false);
+    expect((await matrix()).json<{ canAdmin: boolean }>().canAdmin).toBe(false);
     expect((await put('work.create', ['member'])).statusCode).toBe(403);
     expect((await reset()).statusCode).toBe(403);
     actor = admin.id;

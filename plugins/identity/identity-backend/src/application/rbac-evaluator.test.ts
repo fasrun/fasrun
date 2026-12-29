@@ -178,6 +178,29 @@ describe('15 built-in roles × 2.17 permission matrix & inheritance (R-identity-
     expect(otherTeamDecision.allowed).toBe(false);
   });
 
+  it('ignores stored overrides for machine ownership', () => {
+    const builtin = mergePermissionRules([]).find((r) => r.permission === 'machine.own');
+    expect(
+      mergePermissionRules([
+        {
+          id: 'prm_01J00000000000000000000099',
+          orgId: ORG_ID,
+          ruleKey: 'builtin.machine.own',
+          permission: 'machine.own',
+          grantedRoles: ['member'],
+          dynamicDomains: [],
+          additionalCheck: null,
+          additionalCheckNote: null,
+          isBuiltin: false,
+          enabled: false,
+          createdAt: '2026-12-08T00:00:00.000Z',
+          updatedAt: '2026-12-08T00:00:00.000Z',
+          version: 1,
+        },
+      ]).find((r) => r.permission === 'machine.own'),
+    ).toEqual(builtin);
+  });
+
   it('TC-SEC-002 resolves dynamic principal domains and evaluates additionalCheck condition expressions', () => {
     const rules = mergePermissionRules([
       {

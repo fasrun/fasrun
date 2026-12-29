@@ -239,6 +239,8 @@ import {
   SlackWorkspaceMismatch,
   createPlatformAdminService,
   expandTeamGroups,
+  approvalRoles,
+  checkApprovers,
   createRbacRepository,
   createScopeService,
   createServiceAccountRepository,
@@ -1858,23 +1860,11 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
     costSource: options.governanceCostSource ?? defaultGovernanceCostSource,
     onBudgetReleaseRequested: async (event) => {
       if (!event.teamId) return;
-      const members = await identityDirectoryRepo.listMembers(event.orgId);
-      const approverIds: string[] = [];
-      for (const m of members) {
-        const assignments = await rbacRepo.listActiveRoleAssignments(event.orgId, m.id);
-        if (
-          m.deactivatedAt === null &&
-          assignments.some(
-            (a) =>
-              (a.scopeType === 'team' &&
-                a.scopeRefId === event.teamId &&
-                (a.roleCode === 'team_lead' || a.roleCode === 'budget_admin')) ||
-              (a.roleCode === 'budget_admin' && a.scopeType === 'organization'),
-          )
-        ) {
-          approverIds.push(m.id);
-        }
-      }
+      const [policy, work] = await Promise.all([
+        loadApprovalPolicy(event.orgId),
+        orchestrationRepository.findWorkById(event.orgId, event.release.workId),
+      ]);
+      const approverIds = policy({ teamId: event.teamId, triggerMemberId: work?.triggerMemberId }, 'budget').approvers;
       if (approverIds.length === 0) return;
       await todoNotificationService.createTodo({
         orgId: event.orgId,
@@ -3323,8 +3313,7 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
     ...(keycloak ? { validateImportedSubject: keycloak.validateImportedSubject } : {}),
     database: identityDb,
     async onRemoved(orgId, teamId, memberId, actorId, requestId) {
-      if (!(await rbacRepo.listActiveRoleAssignments(orgId, memberId)).some((a) => a.roleCode === 'merge_approver'))
-        await revokeGithub(orgId, memberId);
+      await checkApprovers(membership, orgId, [memberId]);
       await membership.onTeamExit?.({ orgId, actorId, requestId, teams: [teamId], admin: true }, teamId, memberId);
     },
     async linkIdentity(person, provider, externalId) {
@@ -5329,56 +5318,49 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
   });
 
   // --- Context-Aware Assistant (B7) & Feishu Read-Only Q&A (SF-8 T009, D-9, R-entry-008) ---
-  type ApprovalWork = Pick<WorkRecord, 'teamId' | 'projectId' | 'triggerMemberId'>;
-  function mergeApproverIds(
-    orgId: string,
-    work: ApprovalWork,
-    roles: Awaited<ReturnType<typeof rbacRepo.listAllActiveRoleAssignments>>,
-  ) {
-    return [
-      ...new Set(
-        roles
-          .filter(
-            (r) =>
-              r.roleCode === 'merge_approver' &&
-              r.memberId !== work.triggerMemberId &&
-              ((r.scopeType === 'organization' && r.scopeRefId === orgId) ||
-                (r.scopeType === 'team' && r.scopeRefId === work.teamId) ||
-                (r.scopeType === 'project' && r.scopeRefId === work.projectId)),
-          )
-          .map((r) => r.memberId),
-      ),
-    ];
-  }
-
+  type ApprovalWork = { teamId?: string | null; projectId?: string; triggerMemberId: string | undefined };
   async function loadApprovalPolicy(orgId: string) {
-    const [members, roles] = await Promise.all([
+    const [members, assignments, rules] = await Promise.all([
       identityDirectoryRepo.listMembers(orgId),
       rbacRepo.listAllActiveRoleAssignments(orgId),
+      rbacRepo.listOrgPermissionRules(orgId),
     ]);
     const active = new Set(members.filter((m) => !m.deactivatedAt).map((m) => m.id));
+    const roles = assignments.filter((r) => active.has(r.memberId));
+    const merge = approvalRoles(rules, 'pr.merge');
+    const budget = approvalRoles(rules, 'budget.release');
+    const defaultMerge = merge.size === 1 && merge.has('merge_approver');
     const admins = [
       ...new Set(
         roles
-          .filter(
-            (r) =>
-              r.roleCode === 'org_admin' &&
-              r.scopeType === 'organization' &&
-              r.scopeRefId === orgId &&
-              active.has(r.memberId),
-          )
+          .filter((r) => r.roleCode === 'org_admin' && r.scopeType === 'organization' && r.scopeRefId === orgId)
           .map((r) => r.memberId),
       ),
     ];
     const soloAdmin = active.size === 1 ? admins[0] : undefined;
-    const leads = roles.filter((r) => r.roleCode === 'team_lead' && active.has(r.memberId));
-    return (work: ApprovalWork, prGate = true) => {
-      const explicit = mergeApproverIds(orgId, work, roles).filter((id) => active.has(id));
+    const leads = roles.filter((r) => r.roleCode === 'team_lead');
+    return (work: ApprovalWork, gate: 'merge' | 'spec' | 'budget' = 'merge') => {
+      const grants = gate === 'budget' ? budget : merge;
+      const explicit = [
+        ...new Set(
+          roles
+            .filter(
+              (r) =>
+                grants.has(r.roleCode) &&
+                r.memberId !== work.triggerMemberId &&
+                ((r.scopeType === 'organization' && r.scopeRefId === orgId) ||
+                  (r.scopeType === 'team' && r.scopeRefId === work.teamId) ||
+                  (gate !== 'budget' && r.scopeType === 'project' && r.scopeRefId === work.projectId)),
+            )
+            .map((r) => r.memberId),
+        ),
+      ];
+      if (gate === 'budget') return { approvers: explicit, soloAdmin: undefined };
       if (soloAdmin) return { approvers: [soloAdmin], soloAdmin };
-      if (explicit.length) return { approvers: explicit, soloAdmin };
+      if (explicit.length || (gate === 'merge' && !defaultMerge)) return { approvers: explicit, soloAdmin };
       // Ordinary spec reviews keep the original reviewer fallback.
       const fallback = new Set(admins);
-      if (prGate) {
+      if (gate === 'merge') {
         for (const lead of leads) {
           if (
             (lead.scopeType === 'team' && lead.scopeRefId === work.teamId) ||
@@ -5387,17 +5369,20 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
             fallback.add(lead.memberId);
         }
       }
-      fallback.delete(work.triggerMemberId);
+      if (work.triggerMemberId) fallback.delete(work.triggerMemberId);
       return { approvers: [...fallback], soloAdmin };
     };
   }
   async function approvalPolicy(work: WorkRecord, prGate = true) {
-    return (await loadApprovalPolicy(work.orgId))(work, prGate);
+    return (await loadApprovalPolicy(work.orgId))(work, prGate ? 'merge' : 'spec');
   }
 
   async function currentApprovers(orgId: string, todos: readonly TodoItem[]) {
     const pending = todos.filter(
-      (t) => t.orgId === orgId && t.status === 'pending' && (t.kind === 'merge_approval' || t.kind === 'spec_review'),
+      (t) =>
+        t.orgId === orgId &&
+        t.status === 'pending' &&
+        (t.kind === 'merge_approval' || t.kind === 'spec_review' || t.kind === 'release_approval'),
     );
     const owners = new Map<string, readonly string[]>();
     if (!pending.length) return owners;
@@ -5406,7 +5391,9 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
       pending.map((t) => t.workId),
     );
     const stepsByWork = Map.groupBy(steps, (step) => step.workId);
-    const gates = pending.filter((t) => requiresPrApproval(t, stepsByWork.get(t.workId) ?? []));
+    const gates = pending.filter(
+      (t) => t.kind === 'release_approval' || requiresPrApproval(t, stepsByWork.get(t.workId) ?? []),
+    );
     if (!gates.length) return owners;
     const [policy, works] = await Promise.all([
       loadApprovalPolicy(orgId),
@@ -5418,6 +5405,10 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
     for (const t of gates) {
       const work = works.get(t.workId);
       if (work && (work.teamId ?? work.projectId) === t.teamId) {
+        if (t.kind === 'release_approval') {
+          owners.set(t.id, policy({ ...work, teamId: t.teamId }, 'budget').approvers);
+          continue;
+        }
         const gate = stepsByWork.get(t.workId)?.find((s) => s.metadata['gateId'] === t.gateId);
         owners.set(t.id, approvalAssignees(work.triggerMemberId, policy(work), gate?.metadata['taskTriggerMemberId']));
       }
@@ -5426,7 +5417,7 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
   }
 
   async function canResolveTodo(orgId: string, todo: TodoItem, actorId: string) {
-    return (await currentApprovers(orgId, [todo])).get(todo.id)?.includes(actorId) ?? false;
+    return (await currentApprovers(orgId, [todo])).get(todo.id)?.includes(actorId);
   }
   const assistantRepo = createEntryAssistantRepository(entryDb);
   const assistantService = createContextAssistantService({
@@ -6165,7 +6156,11 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
                 principalKind: 'member',
                 principalId: actorId,
                 permission,
-                scope: { orgId, teamId: todo.teamId },
+                scope: {
+                  orgId,
+                  teamId: todo.teamId,
+                  ...(permission === 'pr.merge' ? { projectId: work.projectId } : {}),
+                },
                 resource: { triggerMemberId: work.triggerMemberId, workId: work.id },
                 requestId,
               })

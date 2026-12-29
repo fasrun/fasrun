@@ -181,7 +181,8 @@ export function createMemberOffboardingService(
         }
       }
     }
-    if (domainPeers.size > 0) {
+    // A live approval list already includes permitted fallbacks. Never escalate beyond that list.
+    if (domainPeers.size > 0 || todo.approvalCandidates) {
       return { assigneeMemberIds: [...domainPeers], escalatedToTeamLead: false };
     }
 

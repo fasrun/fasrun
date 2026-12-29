@@ -4,6 +4,7 @@ import { newId } from '@fasrun/contracts-core';
 import type { Team } from '@fasrun/plugin-identity-common';
 import { invitationStore, invitationTransaction } from '../infrastructure/invitation-repository.js';
 import { teamMember } from '../infrastructure/schema/index.js';
+import { approvalRoles } from './rbac-evaluator.js';
 import { deactivateTeam, finishTeamExit } from './team-exit.js';
 import { groupSchema, operations, invalid, conflict, missing, ScimError } from './scim-protocol.js';
 import type { ScimContext } from './scim-routes.js';
@@ -125,11 +126,12 @@ export async function writeGroup(ctx: ScimContext, method: string, body: unknown
         createdBy: actorId,
       });
     }
+    const grants = approvalRoles(await s.roles.listOrgPermissionRules(orgId), 'pr.merge');
     const approvers: string[] = [];
     for (const memberId of removed) {
       if (
         (await s.roles.listActiveRoleAssignments(orgId, memberId)).some(
-          (r) => r.roleCode === 'merge_approver' && r.scopeType === 'team' && r.scopeRefId === teamId,
+          (r) => grants.has(r.roleCode) && r.scopeType === 'team' && r.scopeRefId === teamId,
         )
       )
         approvers.push(memberId);

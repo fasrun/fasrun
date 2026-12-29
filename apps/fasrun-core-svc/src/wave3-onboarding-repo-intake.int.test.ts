@@ -821,6 +821,7 @@ it('TC-ONB-001 bootstraps isolated tenants, pins GitHub specs and admits direct 
     async function request<T = unknown>(path: string, payload?: object, actor = memberId, status = 200) {
       const response = await api.inject({
         method:
+          path.endsWith('/permission-rules/builtin.pr.merge') ||
           path.endsWith('/me/preferences') ||
           path.endsWith('/mappings') ||
           path.endsWith('/settings') ||
@@ -1983,6 +1984,19 @@ it('TC-ONB-001 bootstraps isolated tenants, pins GitHub specs and admits direct 
             const group = await groups.save(memberId, '', { name: '架构评审组' });
             await groups.save(memberId, group!, { add: [security, memberId] });
             await groups.save(memberId, group!, { roles: ['merge_approver'] });
+            const mergeRule = 'identity/v1/permission-rules/builtin.pr.merge';
+            const designOnly = { enabled: true, grantedRoles: ['design_reviewer'] };
+            await request(mergeRule, designOnly);
+            expect(await mine(security)).toMatchObject({ pendingCount: 0 });
+            await approve(security, 403);
+            await groups.save(memberId, group!, { roles: ['design_reviewer'] });
+            expect(await mine(security)).toMatchObject({ items: [{ id: gateId, assigneeMemberIds: [security] }] });
+            await request(mergeRule, { ...designOnly, enabled: false });
+            expect(await mine(security)).toMatchObject({ pendingCount: 0 });
+            await approve(security, 403);
+            await request(mergeRule + '/reset', {});
+            expect(await mine(security)).toMatchObject({ pendingCount: 0 });
+            await request(mergeRule, designOnly);
             const original = await core.todoNotificationService.getTodo(orgId, gateId);
             expect(original?.assigneeMemberIds).toEqual([lead]);
             await approve(memberId, 403);
@@ -2000,7 +2014,13 @@ it('TC-ONB-001 bootstraps isolated tenants, pins GitHub specs and admits direct 
             git('--git-dir=' + publishRepo, 'update-ref', source, commitSha, baseCommitSha);
             await approveWithConcurrentSync(id, 'merge_approval', security);
             expect((await core.todoNotificationService.getTodo(orgId, gateId))?.resolvedBy).toBe(security);
+            await request(mergeRule + '/reset', {});
             await groups.save(memberId, group!, { delete: true });
+            // Losing the group's last matching grant also invalidates the trigger's old OAuth credential.
+            expect(await request(oauth + '/status', undefined, memberId)).toMatchObject({ authorized: false });
+            oauthTrigger = true;
+            await request(await authorize(memberId), undefined, memberId);
+            oauthTrigger = false;
             const target = 'refs/heads/' + deliveryInfo.reviewPrs[0]!.baseBranch;
             expect(
               git('--git-dir=' + publishRepo, 'rev-parse', target)

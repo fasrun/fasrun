@@ -89,6 +89,12 @@ describe('Governance Budgets, Dual-Control Security Policies & Audit Query/Expor
     });
     const projectId = newId('prj');
 
+    const orgAdmin = await directoryRepo.createMember({
+      orgId: orgA.id,
+      name: '组织管理员',
+      email: 'admin@gov.test',
+      createdBy: 'sys',
+    });
     const budgetAdmin = await directoryRepo.createMember({
       orgId: orgA.id,
       name: '顾财务',
@@ -117,6 +123,7 @@ describe('Governance Budgets, Dual-Control Security Policies & Audit Query/Expor
     const platAuditor = await platformMember(identityDb, 'platform_auditor');
 
     for (const [memberId, roleCode, scopeType, scopeRefId] of [
+      [orgAdmin.id, 'org_admin', 'organization', orgA.id],
       [budgetAdmin.id, 'budget_admin', 'organization', orgA.id],
       [teamLead.id, 'team_lead', 'team', teamA.id],
       [otherLead.id, 'team_lead', 'team', otherTeam.id],
@@ -207,6 +214,7 @@ describe('Governance Budgets, Dual-Control Security Policies & Audit Query/Expor
     const testAuth: AuthService = {
       authenticate(token) {
         const map: Record<string, string> = {
+          'tok-admin': orgAdmin.id,
           'tok-budget': budgetAdmin.id,
           'tok-lead': teamLead.id,
           'tok-sec1': secAdmin1.id,
@@ -374,6 +382,52 @@ describe('Governance Budgets, Dual-Control Security Policies & Audit Query/Expor
     expect(approveReleaseRes.json<{ release: BudgetReleaseRecord }>().release.status).toBe('approved');
 
     // =========================================================================
+    // An organization override drives both persisted recipients and the actual decision endpoint.
+    const ruleUrl = '/api/identity/v1/permission-rules/builtin.budget.release';
+    const headers = { authorization: 'Bearer tok-admin' };
+    const update = await host.backend.server.inject({
+      method: 'PUT',
+      url: ruleUrl,
+      headers,
+      payload: { enabled: true, grantedRoles: ['org_admin'] },
+    });
+    expect(update.statusCode, update.body).toBe(200);
+    const block = async () => {
+      const res = await host.backend.server.inject({
+        method: 'POST',
+        url: '/api/governance/v1/budgets/evaluate',
+        headers: { authorization: 'Bearer tok-lead' },
+        payload: {
+          teamId: teamA.id,
+          workId: newId('wrk'),
+          executionId: newId('exe'),
+          callMode: 'team_api',
+          estimatedCostUsd: 80,
+          allowDowngrade: false,
+        },
+      });
+      const { releaseId } = res.json<BudgetEvaluationResult>();
+      expect(releaseId, res.body).toBeTruthy();
+      const todo = (await host.todoNotificationService.listTodos({ orgId: orgA.id, status: 'pending' })).find(
+        (t) => t.gateId === releaseId,
+      );
+      expect(todo).toBeDefined();
+      return (await host.todoNotificationService.getTodo(orgA.id, todo!.id))!;
+    };
+    const custom = await block();
+    expect(custom.assigneeMemberIds).toEqual([orgAdmin.id]);
+    const decide = await host.backend.server.inject({
+      method: 'POST',
+      url: '/api/governance/v1/budget-releases/' + custom.gateId + '/decide',
+      headers,
+      payload: { decision: 'approved', reason: 'Matrix reviewer' },
+    });
+    expect(decide.statusCode, decide.body).toBe(200);
+    expect(
+      (await host.backend.server.inject({ method: 'POST', url: ruleUrl + '/reset', headers, payload: {} })).statusCode,
+    ).toBe(200);
+    expect((await block()).assigneeMemberIds.slice().sort()).toEqual([teamLead.id, budgetAdmin.id].sort());
+
     // TC-SEC-013: Dual-control security policy propose/confirm SoD + live checkpoint blocking
     // =========================================================================
     const proposeRes = await host.backend.server.inject({

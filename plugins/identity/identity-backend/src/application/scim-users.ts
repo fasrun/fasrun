@@ -22,7 +22,7 @@ const attributes = z.object({
     .object({ formatted: label.optional(), givenName: z.string().optional(), familyName: z.string().optional() })
     .optional(),
   emails: z.array(address).min(1).optional(),
-  active: z.boolean().optional(),
+  active: z.union([z.boolean(), z.enum(['true', 'false']).transform((value) => value === 'true')]).optional(),
 });
 function changes(body: unknown, patch: boolean) {
   if (!patch) return attributes.parse(body);
@@ -37,7 +37,8 @@ function changes(body: unknown, patch: boolean) {
       const part = key === 'name.formatted' ? 'formatted' : key === 'name.givenname' ? 'givenName' : 'familyName';
       values.name = { ...record.parse(values.name ?? {}), [part]: value };
     } else if (key === 'emails') values.emails = value;
-    else if (/^emails(?:\[type eq "work"\])?\.value$/.test(key)) values.emails = [{ value }];
+    else if (/^emails(?:\[\s*(?:type\s+eq\s+"work"|primary\s+eq\s+true)\s*\])?\.value$/.test(key))
+      values.emails = [{ value }];
     else if (key === 'active') values.active = value;
     else invalid('不支持的用户属性', 'invalidPath');
   }
@@ -84,11 +85,6 @@ export async function writeUser(ctx: ScimContext, method: string, body: unknown,
   const input = method === 'DELETE' ? { active: false } : changes(body, method === 'PATCH');
   const creating = !id;
   if (creating && !input.userName) invalid('必须提供 userName');
-  const previous =
-    id && input.active === true ? await invitationStore(db, orgId).directory.getMemberById(orgId, id) : undefined;
-  if (previous?.deactivatedAt && previous.externalSubject && options.membership.keycloak) {
-    await options.membership.keycloak.enableUser(previous.externalSubject, orgId);
-  }
   const target = await invitationTransaction(db, orgId, async (s) => {
     const dir = s.directory;
 
@@ -140,8 +136,9 @@ export async function writeUser(ctx: ScimContext, method: string, body: unknown,
       ([input.name?.givenName, input.name?.familyName].filter(Boolean).join(' ').trim() || member?.name || username);
     label.parse(name);
     if (!member) member = await dir.createMember({ orgId, name, email: mail, source: 'idp', createdBy: actorId });
-    if (member.deactivatedAt && input.active === true) {
-      if (!previous?.deactivatedAt || previous.version !== member.version) conflict();
+    const reactivating = !!member.deactivatedAt && input.active === true;
+    const subject = reactivating ? member.externalSubject : null;
+    if (reactivating) {
       member = (await dir.reactivateMember(orgId, member.id, actorId)) ?? missing();
     }
     if (name !== member.name || mail !== member.email) {
@@ -163,17 +160,18 @@ export async function writeUser(ctx: ScimContext, method: string, body: unknown,
         createdBy: actorId,
       });
     }
-    return member;
+    return { member, subject };
   });
-  if (input.active === false && !target.deactivatedAt)
+  if (target.subject) await options.membership.keycloak?.enableUser(target.subject, orgId);
+  if (input.active === false && !target.member.deactivatedAt)
     await options.memberOffboardingService.offboardMember({
       orgId,
       actorId,
       requestId,
-      memberId: target.id,
+      memberId: target.member.id,
       triggeredBy: 'directory_sync',
       reason: 'SCIM',
     });
-  await ctx.audit('user', target.id);
-  return target.id;
+  await ctx.audit('user', target.member.id);
+  return target.member.id;
 }

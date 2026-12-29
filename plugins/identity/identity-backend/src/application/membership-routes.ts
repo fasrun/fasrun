@@ -1,4 +1,5 @@
-import { deactivateTeam, finishTeamExit } from './team-exit.js';
+import { approvalRoles } from './rbac-evaluator.js';
+import { checkApprovers, deactivateTeam, finishTeamExit } from './team-exit.js';
 import { TEAM_GROUP_ROLES } from '@fasrun/plugin-identity-common';
 import { isDefaultOrgAdmin, reconcileTeamLead } from '../infrastructure/rbac-repository.js';
 import { and, eq, inArray, isNull, sql } from 'drizzle-orm';
@@ -62,14 +63,6 @@ export function membershipRoutes(
 ) {
   const service = createInvitationService(o);
   const db = o.database;
-  async function checkApprover(org: string, id: string) {
-    if (
-      !(await invitationStore(db, org).roles.listActiveRoleAssignments(org, id)).some(
-        (a) => a.roleCode === 'merge_approver',
-      )
-    )
-      await o.revokeGithub?.(org, id);
-  }
   const dir = options.directoryRepository;
   const publicRoute = {
     fasrunAuth: {
@@ -493,7 +486,7 @@ export function membershipRoutes(
         return { id: saved ?? groupId, lost, gained, affected };
       });
       const { lost, gained, affected } = result;
-      if (lost.includes('merge_approver')) for (const member of affected) await checkApprover(m.orgId, member);
+      await checkApprovers(o, m.orgId, affected, lost);
       await service.audit(
         m,
         method === 'POST' ? 'team_group_created' : method === 'DELETE' ? 'team_group_deleted' : 'team_group_updated',
@@ -860,7 +853,7 @@ export function membershipRoutes(
       await s.roles.revokeRoleAssignment(m.orgId, id);
       return target;
     });
-    if (role.roleCode === 'merge_approver') await checkApprover(m.orgId, role.memberId);
+    await checkApprovers(o, m.orgId, [role.memberId], [role.roleCode]);
     await service.audit(m, 'role_revoked', { assignmentId: id, memberId: role.memberId, roleCode: role.roleCode });
     return { ok: true };
   });
@@ -974,7 +967,8 @@ export function membershipRoutes(
             else await grant(s, m, memberId, roles.some((a) => a.roleCode === 'member') ? 'member' : 'viewer', [id]);
           }
           await service.audit(m, remove ? 'team_member_removed' : 'team_member_added', { teamId: id, memberId });
-          return { memberId, approver: local.some((a) => a.roleCode === 'merge_approver') };
+          const grants = remove ? approvalRoles(await s.roles.listOrgPermissionRules(m.orgId), 'pr.merge') : undefined;
+          return { memberId, approver: local.some((a) => grants?.has(a.roleCode)) };
         });
         if (remove) {
           await finishTeamExit(o, m, id, result.approver ? [result.memberId] : [], result.memberId);
@@ -1006,8 +1000,7 @@ export function membershipRoutes(
           return result;
         });
         for (const { action, ...fields } of changes) {
-          if (action === 'role_revoked' && fields.roleCode === 'merge_approver')
-            await checkApprover(m.orgId, fields.memberId);
+          if (action === 'role_revoked') await checkApprovers(o, m.orgId, [fields.memberId], [fields.roleCode]);
           await service.audit(m, action, fields);
         }
         return {

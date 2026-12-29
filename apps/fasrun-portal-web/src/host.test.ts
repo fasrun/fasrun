@@ -18,6 +18,87 @@ const webRoot = (withIndex: boolean) => {
 const silent = pino({ level: 'silent' });
 
 describe('fasrun-portal-web', () => {
+  it('proxies raw SCIM requests under OIDC without cookies, CSRF checks or trusted headers', async () => {
+    const host = createPortalHost({
+      webRoot: webRoot(true),
+      logger: silent,
+      coreUrl: 'https://core.test',
+      oidc: {
+        issuer: 'https://id.test/realms/fasrun',
+        portalUrl: 'https://portal.test',
+        sessionSecret: 's'.repeat(48),
+      },
+    });
+    const body = '{ "userName" : "a@example.test" }\n';
+    const fetcher = vi.spyOn(globalThis, 'fetch');
+    try {
+      for (const [method, status, content] of [
+        ['POST', 201, 'application/scim+json'],
+        ['PATCH', 200, 'application/json'],
+        ['PUT', 401, 'application/scim+json'],
+        ['DELETE', 204, 'application/scim+json'],
+      ] as const) {
+        const path = '/scim/v2/Users' + (method === 'POST' ? '' : '/m_1') + '?attributes=userName%2Cactive';
+        const headers = {
+          'content-type': content,
+          accept: 'application/scim+json',
+          'user-agent': 'IdP',
+          'x-request-id': 'r1',
+          ...(status === 401 ? {} : { authorization: 'Bearer fas_sat_test' }),
+        };
+        const responseHeaders = {
+          'content-type': 'application/scim+json',
+          'cache-control': 'no-store',
+          location: '/scim/v2/Users/m_1',
+          'www-authenticate': 'Bearer',
+        };
+        fetcher.mockResolvedValueOnce(
+          new Response(status === 204 ? null : body, {
+            status,
+            headers: { ...responseHeaders, 'set-cookie': 'private=yes', 'x-fasrun-org-id': 'private' },
+          }),
+        );
+        const res = await host.server.inject({
+          method,
+          url: path,
+          headers: {
+            ...headers,
+            ...(method === 'POST'
+              ? {}
+              : { origin: 'https://idp.test', 'sec-fetch-site': 'cross-site', cookie: 'session=test' }),
+            'x-fasrun-internal-token': 'fake',
+            'x-fasrun-team-id': 'fake',
+          },
+          ...(method === 'DELETE' ? {} : { payload: body }),
+        });
+        expect(res.statusCode, res.body).toBe(status);
+        const [url, init] = fetcher.mock.calls.at(-1)!;
+        expect(url).toBe('https://core.test' + path);
+        expect(init?.method).toBe(method);
+        expect(Object.fromEntries(new Headers(init?.headers))).toEqual(headers);
+        if (method !== 'DELETE') expect(new TextDecoder().decode(init?.body as Uint8Array)).toBe(body);
+        expect(res.body).toBe(status === 204 ? '' : body);
+        if (status !== 204) expect(res.headers).toMatchObject(responseHeaders);
+        expect(res.headers['set-cookie']).toBeUndefined();
+        expect(res.headers['x-fasrun-org-id']).toBeUndefined();
+      }
+    } finally {
+      fetcher.mockRestore();
+      await host.stop();
+    }
+  });
+  it('returns a SCIM error when no Core URL is configured', async () => {
+    const host = createPortalHost({ env: {}, logger: silent, webRoot: webRoot(true) });
+    try {
+      const res = await host.server.inject({ url: '/scim/v2/Users' });
+      expect(res.statusCode).toBe(503);
+      expect(res.headers['content-type']).toContain('application/scim+json');
+      expect(res.json()).toMatchObject({ schemas: ['urn:ietf:params:scim:api:messages:2.0:Error'], status: '503' });
+    } finally {
+      await host.stop();
+    }
+  });
+
   it('serves the page, its assets and the health endpoints', async () => {
     const host = createPortalHost({ webRoot: webRoot(true), logger: silent });
     const page = await host.server.inject({ method: 'GET', url: '/' });

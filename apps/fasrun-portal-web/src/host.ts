@@ -149,6 +149,52 @@ export function createPortalHost(options: PortalHostOptions = {}): PortalHost {
     });
   }
 
+  // Isolate the raw body parser from the browser API and never derive credentials from a Portal session.
+  server.register((scim, _options, done) => {
+    scim.removeAllContentTypeParsers();
+    scim.addContentTypeParser('*', { parseAs: 'buffer' }, (_req, body, done) => done(null, body));
+    async function proxy(request: FastifyRequest, reply: FastifyReply) {
+      const fail = (status: number, detail: string) =>
+        reply
+          .code(status)
+          .type('application/scim+json')
+          .send({
+            schemas: ['urn:ietf:params:scim:api:messages:2.0:Error'],
+            status: String(status),
+            detail,
+          });
+      if (!coreUrl) return fail(503, 'SCIM upstream is not configured');
+      const target = new URL(request.url, 'http://portal.invalid');
+      if (target.pathname !== '/scim/v2' && !target.pathname.startsWith('/scim/v2/'))
+        return fail(400, 'Invalid SCIM path');
+      const headers = new Headers();
+      for (const key of ['authorization', 'content-type', 'accept', 'user-agent', 'x-request-id']) {
+        const value = request.headers[key];
+        if (typeof value === 'string') headers.set(key, value);
+      }
+      try {
+        const response = await fetch(coreUrl + target.pathname + target.search, {
+          method: request.method,
+          headers,
+          redirect: 'manual',
+          ...(Buffer.isBuffer(request.body) ? { body: new Uint8Array(request.body) } : {}),
+          signal: AbortSignal.timeout(60000),
+        });
+        const body = Buffer.from(await response.arrayBuffer());
+        for (const key of ['content-type', 'location', 'www-authenticate', 'cache-control']) {
+          const value = response.headers.get(key);
+          if (value !== null) reply.header(key, value);
+        }
+        return reply.code(response.status).send(response.body === null ? undefined : body);
+      } catch {
+        return fail(502, 'SCIM upstream is unavailable');
+      }
+    }
+    scim.all('/scim/v2', proxy);
+    scim.all('/scim/v2/*', proxy);
+    done();
+  });
+
   // Reverse proxy /api/* to FASRUN-CORE-SVC (including SSE streaming passthrough per SF-7 D-8)
   // These two endpoints carry signed capabilities only. Never forward cookies or identity headers.
   server.get('/api/entry/v1/mail/open', async (req, reply) => {

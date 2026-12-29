@@ -210,7 +210,7 @@ export function mergePermissionRules(orgRules: readonly PermissionRule[]): reado
     const existing = byKey.get(custom.ruleKey);
     if (existing) {
       // A tenant override can only replace the static grants and the switch.
-      if (!PLATFORM_ONLY_PERMISSIONS.has(existing.permission))
+      if (!PLATFORM_ONLY_PERMISSIONS.has(existing.permission) && existing.permission !== 'machine.own')
         byKey.set(custom.ruleKey, { ...existing, grantedRoles: custom.grantedRoles, enabled: custom.enabled });
       continue;
     }
@@ -225,6 +225,11 @@ export function mergePermissionRules(orgRules: readonly PermissionRule[]): reado
     });
   }
   return [...byKey.values()];
+}
+
+export function approvalRoles(rules: readonly PermissionRule[], permission: 'pr.merge' | 'budget.release') {
+  const rule = mergePermissionRules(rules).find((r) => r.ruleKey === 'builtin.' + permission);
+  return new Set<string>(rule?.enabled ? rule.grantedRoles : []);
 }
 
 /** Pure deterministic RBAC decision evaluator (SF-5 D-4, R-identity-003). */

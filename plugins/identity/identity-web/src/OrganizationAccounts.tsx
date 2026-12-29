@@ -158,12 +158,13 @@ export function OrganizationAccounts({ api, children }: OrganizationInfoProps & 
             </header>
             <div style={{ padding: 16 }}>
               <p>
-                服务基址　<code>{typeof window === 'undefined' ? '' : window.location.origin}/scim/v2</code>
+                服务基址 <code>{typeof window === 'undefined' ? '' : window.location.origin}/scim/v2</code>
               </p>
               <p>Users 同步成员资料和启停状态，Groups 同步由 SCIM 管理的团队及成员关系。</p>
               <p>
-                请将 /scim/v2 路径反向代理至 Core 服务。在「凭据管理」新建凭据，选择组织服务账号，签发仅含
-                directory.sync 权限的令牌，在身份提供商中选择 Bearer 认证，填入该令牌。停用成员会触发五步离职。
+                默认通过当前站点的 /scim/v2 直接接入，无需另配反向代理。多网关部署也可将 /scim/v2 直接路由至
+                Core。在「凭据管理」新建凭据，选择组织服务账号，签发仅含 directory.sync 权限的令牌，在身份提供商中选择
+                Bearer 认证，填入该令牌。停用成员会触发五步离职。
               </p>
             </div>
           </article>

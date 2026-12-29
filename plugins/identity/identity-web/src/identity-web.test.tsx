@@ -1686,6 +1686,9 @@ it.each([true, false])('manages the organization matrix with canAdmin=%s', async
     await act(async () => {
       await Promise.resolve();
     });
+    const headings = container.querySelectorAll('.permission-matrix table:first-of-type thead tr')[0]!;
+    expect(headings.children).toHaveLength(12 + (canAdmin ? 3 : 2));
+    expect(headings.textContent).not.toMatch(/平台管理员|平台审计员|节点所有者/);
     expect(container.querySelector('[aria-label="系统锁定"]')?.getAttribute('title')).toBe('平台权限');
     const check = container.querySelectorAll<HTMLInputElement>('tbody tr:first-child input:not(:disabled)');
     if (!canAdmin) {
@@ -1696,6 +1699,7 @@ it.each([true, false])('manages the organization matrix with canAdmin=%s', async
     act(() => check[1]!.click());
     await act(async () => {
       container.querySelector<HTMLButtonElement>('tbody button')!.click();
+      await Promise.resolve();
     });
     expect(write).toHaveBeenCalledWith(
       'permission-rules/builtin.work.create',
@@ -1704,6 +1708,7 @@ it.each([true, false])('manages the organization matrix with canAdmin=%s', async
     );
     await act(async () => {
       container.querySelectorAll<HTMLButtonElement>('tbody button')[1]!.click();
+      await Promise.resolve();
     });
     expect(write).toHaveBeenLastCalledWith('permission-rules/builtin.work.create/reset', {});
   } finally {
@@ -1713,12 +1718,12 @@ it.each([true, false])('manages the organization matrix with canAdmin=%s', async
 
 it('issues SCIM credentials only for an organization service account', async () => {
   const write = vi.fn().mockResolvedValue({ plaintextToken: 'test' });
-  const read = async <T,>(path: string) =>
-    ({
+  const read = <T,>(path: string) =>
+    Promise.resolve({
       items: path.startsWith('service-accounts?')
         ? [{ id: 's', name: 'Directory', scopeType: 'organization', scopeRefId: 'o', orgId: 'o' }]
         : [],
-    }) as T;
+    } as T);
   const { container, unmount } = renderElement(
     <OrganizationCredentials orgName="Org" orgId="o" actorId="a" api={{ read, write }} />,
   );
@@ -1738,6 +1743,7 @@ it('issues SCIM credentials only for an organization service account', async () 
     form.querySelector<HTMLSelectElement>('[name=scope]')!.value = 'directory.sync';
     await act(async () => {
       form.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
+      await Promise.resolve();
     });
     expect(write).toHaveBeenCalledWith('service-accounts/s/tokens', { scopes: ['directory.sync'], expiresInDays: 7 });
   } finally {

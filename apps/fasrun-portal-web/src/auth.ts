@@ -489,6 +489,8 @@ export function registerOidc(
   const sameOrigin = (req: FastifyRequest) =>
     (!req.headers.origin || req.headers.origin === portal) && req.headers['sec-fetch-site'] !== 'cross-site';
   server.addHook('onRequest', async (req, reply) => {
+    // Stateless SCIM clients authenticate at Core, independently of the browser session.
+    if (req.routeOptions.url === '/scim/v2' || req.routeOptions.url === '/scim/v2/*') return;
     if (req.method === 'POST' && req.routeOptions.url === '/api/entry/v1/mail/unsubscribe') return;
     if (req.url.startsWith('/auth/'))
       reply.header('cache-control', 'no-store').header('referrer-policy', 'no-referrer');

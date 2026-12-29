@@ -10,6 +10,8 @@ import type { FastifyInstance, FastifyReply } from 'fastify';
 import { z } from 'zod';
 import { invitationStore, invitationTransaction } from '../infrastructure/invitation-repository.js';
 import { isRestrictedCredential } from './credential-policy.js';
+import { approvalRoles } from './rbac-evaluator.js';
+import { checkApprovers } from './team-exit.js';
 import { denied } from './invitation-service.js';
 import type { MembershipRoutes } from './membership-routes.js';
 
@@ -67,6 +69,7 @@ export function permissionRuleRoutes(
           )
             denied();
           const { orgId, memberId: actorId } = p;
+          let previousApprovers: string[] = [];
           const run = async (store: ReturnType<typeof invitationStore>) => {
             const { roles, directory } = store;
             const member = await directory.getMemberById(orgId, actorId);
@@ -101,6 +104,12 @@ export function permissionRuleRoutes(
             if (!rule) throw new FasrunError(ErrorCodes.NOT_FOUND, '未知权限规则');
             const { locked, requiredRoles, allowedRoles } = constraints(rule.permission);
             if (locked) denied();
+            if (rule.permission === 'pr.merge') {
+              const previous = approvalRoles(await roles.listOrgPermissionRules(orgId), 'pr.merge');
+              previousApprovers = (await roles.listAllActiveRoleAssignments(orgId))
+                .filter((r) => previous.has(r.roleCode))
+                .map((r) => r.memberId);
+            }
             const context = { orgId, actorId, requestId: request.id };
             if (method === 'POST') {
               await roles.resetPermissionRule!(orgId, ruleKey);
@@ -126,9 +135,11 @@ export function permissionRuleRoutes(
             }
             return { ruleKey };
           };
-          return await (read
+          const result = await (read
             ? run(invitationStore(options.database, orgId))
             : invitationTransaction(options.database, orgId, run));
+          await checkApprovers(options, orgId, previousApprovers);
+          return result;
         } catch (e) {
           return sendError(reply, e);
         }

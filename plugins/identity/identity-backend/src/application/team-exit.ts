@@ -11,16 +11,47 @@ import {
 import { invitationStore, type InvitationStore } from '../infrastructure/invitation-repository.js';
 import { denied, type Manager } from './invitation-service.js';
 import type { MembershipRoutes } from './membership-routes.js';
+import { approvalRoles } from './rbac-evaluator.js';
+
+// Recheck after commit: direct or inherited grants in another scope can still require the credential.
+export async function checkApprovers(
+  o: MembershipRoutes,
+  orgId: string,
+  ids: readonly string[],
+  lost?: readonly string[],
+) {
+  if (!o.revokeGithub || !ids.length || lost?.length === 0) return;
+  const { roles } = invitationStore(o.database, orgId);
+  const grants = approvalRoles(await roles.listOrgPermissionRules(orgId), 'pr.merge');
+  if (lost && !lost.some((code) => grants.has(code))) return;
+  const assignments =
+    ids.length === 1
+      ? await roles.listActiveRoleAssignments(orgId, ids[0]!)
+      : await roles.listAllActiveRoleAssignments(orgId);
+  const retained = new Set(
+    assignments
+      .filter(
+        (r) =>
+          grants.has(r.roleCode) &&
+          ((r.scopeType === 'organization' && r.scopeRefId === orgId) ||
+            r.scopeType === 'team' ||
+            r.scopeType === 'project'),
+      )
+      .map((r) => r.memberId),
+  );
+  for (const id of new Set(ids)) if (!retained.has(id)) await o.revokeGithub(orgId, id);
+}
 
 export async function deactivateTeam(s: InvitationStore, m: Manager, id: string) {
   if (!m.teams.includes(id)) denied();
   if ((await s.directory.listTeams(m.orgId)).filter((t) => !t.deactivatedAt).length <= 1)
     throw new FasrunError(ErrorCodes.CONFLICT, '至少保留一个活跃团队');
+  const grants = approvalRoles(await s.roles.listOrgPermissionRules(m.orgId), 'pr.merge');
   const approvers: string[] = [];
   for (const r of await s.roles.listAllActiveRoleAssignments(m.orgId))
     if (r.scopeType === 'team' && r.scopeRefId === id) {
       if (r.source !== 'group') await s.roles.revokeRoleAssignment(m.orgId, r.id);
-      if (r.roleCode === 'merge_approver') approvers.push(r.memberId);
+      if (grants.has(r.roleCode)) approvers.push(r.memberId);
     }
   await s.db.withOrg(m.orgId, async (tx) => {
     await tx.delete(teamMember).where(and(eq(teamMember.orgId, m.orgId), eq(teamMember.teamId, id)));
@@ -74,9 +105,6 @@ export async function finishTeamExit(
   approvers: string[],
   memberId?: string,
 ) {
-  for (const id of new Set(approvers)) {
-    const roles = await invitationStore(o.database, m.orgId).roles.listActiveRoleAssignments(m.orgId, id);
-    if (!roles.some((r) => r.roleCode === 'merge_approver')) await o.revokeGithub?.(m.orgId, id);
-  }
+  await checkApprovers(o, m.orgId, approvers);
   await o.onTeamExit?.(m, teamId, memberId);
 }

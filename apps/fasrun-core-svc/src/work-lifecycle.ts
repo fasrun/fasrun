@@ -645,7 +645,10 @@ export function createWorkLifecycle(deps: Deps) {
               ' · ' +
               work.title,
           ),
-          assigneeMemberIds: approvers.length ? approvers : [reviewer],
+          assigneeMemberIds:
+            approvers.length || kind === 'merge_approval' || (kind === 'spec_review' && specPr)
+              ? approvers
+              : [reviewer],
           decisionCard: {
             blockingReason: redactNodeText(reason),
             allowFreeTextAnswer: question,

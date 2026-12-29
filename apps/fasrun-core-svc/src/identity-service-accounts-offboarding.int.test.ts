@@ -1209,6 +1209,15 @@ describe('Identity Service Accounts, Directory Sync & Five-Step Offboarding (TC-
     expect(
       (await callScim(userPath, 'PUT', { userName: 'three@scim.test', name: { formatted: 'Three' } })).json(),
     ).toMatchObject({ id: uid, displayName: 'Three' });
+    for (const [path, value] of [
+      ['emails[type eq "work"].value', 'work@scim.test'],
+      ['emails[primary eq true].value', 'primary@scim.test'],
+    ] as const) {
+      expect((await callScim(userPath, 'PATCH', patch(path, value))).json()).toMatchObject({
+        id: uid,
+        emails: [{ value }],
+      });
+    }
     const members = [{ value: uid }];
     const scimGroup = await callScim('Groups', 'POST', { externalId: 'team-1', displayName: 'Directory', members });
     expect(scimGroup.statusCode, scimGroup.body).toBe(201);
@@ -1268,14 +1277,14 @@ describe('Identity Service Accounts, Directory Sync & Five-Step Offboarding (TC-
     });
     expect(await userOauth.read()).toBeDefined();
 
-    const ended = await callScim(userPath, 'PATCH', patch('active', false));
+    const ended = await callScim(userPath, 'PATCH', patch('active', 'false'));
     expect(ended.statusCode, ended.body).toBe(200);
     expect(ended.json()).toMatchObject({ active: false });
     expect(revokedSessionMemberIds).toContain(uid);
     expect(await directoryRepo.listTeamsForMember(orgA.id, uid)).toHaveLength(0);
     expect(await rbacRepo.listActiveRoleAssignments(orgA.id, uid)).toHaveLength(0);
     expect(await userOauth.read()).toBeUndefined();
-    expect((await callScim(userPath, 'PATCH', patch('active', true))).json()).toMatchObject({ active: true });
+    expect((await callScim(userPath, 'PATCH', patch('active', 'true'))).json()).toMatchObject({ active: true });
     expect((await callScim(groupPath, 'PATCH', patch('members', members))).json()).toMatchObject({ members });
     expect((await callScim(groupPath, 'DELETE')).statusCode).toBe(204);
     expect(await directoryRepo.listTeamsForMember(orgA.id, uid)).toHaveLength(0);

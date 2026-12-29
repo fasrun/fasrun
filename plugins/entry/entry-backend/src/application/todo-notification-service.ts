@@ -57,14 +57,15 @@ export interface OutboxChannelDeliveryAdapter {
   deliver(entry: NotificationOutboxEntry): Promise<void | 'skipped'>;
 }
 
-export type CanResolveTodo = (orgId: string, todo: TodoItem, actorId: string) => Promise<boolean>;
+export type CanResolveTodo = (orgId: string, todo: TodoItem, actorId: string) => Promise<boolean | undefined>;
 
 function assignedTo(todo: TodoItem, actorId: string) {
   return todo.assigneeMemberIds.includes(actorId) || !!todo.escalatedToMemberIds?.includes(actorId);
 }
 
 export async function canHandleTodo(orgId: string, todo: TodoItem, actorId: string, canResolveTodo?: CanResolveTodo) {
-  return assignedTo(todo, actorId) || !!(await canResolveTodo?.(orgId, todo, actorId));
+  // Live approval policy supersedes stale persisted assignments. Other todos use normal ownership.
+  return (await canResolveTodo?.(orgId, todo, actorId)) ?? assignedTo(todo, actorId);
 }
 
 export interface CreateTodoNotificationServiceOptions {
@@ -448,7 +449,13 @@ export function createTodoNotificationService(options: CreateTodoNotificationSer
       const items = owners?.size
         ? all.map((item) => {
             const ids = owners.get(item.id);
-            return ids ? { ...item, assigneeMemberIds: ids } : item;
+            return ids
+              ? {
+                  ...item,
+                  assigneeMemberIds: ids,
+                  escalatedToMemberIds: item.escalatedToMemberIds.filter((id) => ids.includes(id)),
+                }
+              : item;
           })
         : all;
       const { memberId } = input;

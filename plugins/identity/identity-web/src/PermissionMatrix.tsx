@@ -3,6 +3,8 @@ import { Button } from '@fasrun/ui';
 import { BUILT_IN_ROLE_CODES, roleLabelZh, type BuiltInRoleCode } from '@fasrun/plugin-identity-common';
 import type { OrganizationInfoProps } from './ScopeInfoPage.js';
 
+const matrixRoles = BUILT_IN_ROLE_CODES.filter((code) => !code.startsWith('platform_') && code !== 'machine_owner');
+
 type Rule = {
   ruleKey: string;
   permission: string;
@@ -97,7 +99,7 @@ export function PermissionMatrix({ api }: { api: OrganizationInfoProps['api'] })
                         <tr>
                           <th>权限点</th>
                           <th>启用</th>
-                          {BUILT_IN_ROLE_CODES.map((code) => (
+                          {matrixRoles.map((code) => (
                             <th key={code}>{roleLabelZh(code)}</th>
                           ))}
                           {matrix.canAdmin && <th>操作</th>}
@@ -134,7 +136,7 @@ function RuleRow({
   const disabled = !admin || rule.locked || busy;
   const dirty =
     draft.enabled !== rule.enabled ||
-    BUILT_IN_ROLE_CODES.some((r) => rule.grantedRoles.includes(r) !== draft.grantedRoles.includes(r));
+    matrixRoles.some((r) => rule.grantedRoles.includes(r) !== draft.grantedRoles.includes(r));
   return (
     <tr>
       <th scope="row">
@@ -159,7 +161,7 @@ function RuleRow({
           onChange={(e) => edit({ ...draft, enabled: e.target.checked })}
         />
       </td>
-      {BUILT_IN_ROLE_CODES.map((code) => (
+      {matrixRoles.map((code) => (
         <td key={code}>
           <input
             aria-label={rule.permission + ' ' + roleLabelZh(code)}
