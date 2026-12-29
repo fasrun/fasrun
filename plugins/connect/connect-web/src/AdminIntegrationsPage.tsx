@@ -4,6 +4,7 @@ import { ConnectorDetail } from './ConnectorDetail.js';
 import { workspaceStyles } from './connector-workspace-styles.js';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import {
+  Input,
   Select,
   Activity,
   ArrowLeft,
@@ -624,7 +625,7 @@ function ConnectorWorkspace(props: AdminIntegrationsPageProps) {
                 </button>
                 <span className="cx-jump">
                   {msg('前往')}
-                  <input
+                  <Input
                     className="field-input"
                     key={current}
                     type="number"

@@ -11,7 +11,7 @@ import {
   type UsageAttributionDailyRecord,
   type WorkFeedbackRecord,
 } from '@fasrun/plugin-insight-common';
-import { ShieldCheck, Layers, List, Search, Select } from '@fasrun/ui';
+import { Input, ShieldCheck, Layers, List, Search, Select } from '@fasrun/ui';
 import {
   Drawer,
   Empty,
@@ -280,7 +280,8 @@ export function PersonalActivityPage({
           <div className="ip-line">
             <label className="ip-search field-frame field-search">
               <Search size={14} aria-hidden="true" />
-              <input
+              <Input
+                variant="embedded"
                 ref={ref}
                 type="search"
                 aria-label="搜索活动"

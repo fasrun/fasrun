@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { DEFAULT_CLI_PACKAGE, isPrivateIPv4 } from '@fasrun/plugin-environment-common';
 import {
+  Input,
   ArrowRight,
   Check,
   Copy,
@@ -409,8 +410,7 @@ export function JoinContent({
         {!options.controlPlane && (
           <label className="join-address">
             后端连接地址
-            <input
-              className="input"
+            <Input
               type="url"
               disabled={pending}
               placeholder="请输入控制平面地址"

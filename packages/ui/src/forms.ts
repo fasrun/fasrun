@@ -36,7 +36,7 @@ const sizes = (Object.keys(FORM_SIZES) as FormSize[]).map((size) => {
 
 const focusTargets = `
 [data-fasrun-focus] :focus-visible:not(.field-frame input),
-:is(.field-input, .field-select, button.fr-select[role=combobox]):focus:not(.field-frame input),
+:is(input[data-fr-input]:not([data-fr-input=embedded]), .field-input, .field-select, button.fr-select[role=combobox]):focus:not(.field-frame input),
 button.fr-select[aria-expanded=true],
 .field-frame:focus-within`;
 
@@ -193,4 +193,77 @@ ${focusTargets} {
  .fr-drawer>header:has(.fr-form-heading),.fr-drawer-form .fr-form-body,.fr-drawer-form>.fr-form-footer{padding-inline:14px}
  .fr-drawer-form .fr-form-grid{grid-template-columns:minmax(0,1fr)}
 }
+
+/* Keep plain inputs in the layout flow. Only counters and compound searches need a frame. */
+:root, [data-theme=light] {
+  --fr-input-hint: #87888a;
+  --fr-input-border: #bfc1c4;
+}
+[data-theme=dark] {
+  --fr-input-hint: var(--fasrun-color-placeholder, #a1a1ad);
+  --fr-input-border: var(--fasrun-border-strong, #52525b);
+}
+.fr-input.field-frame {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  cursor: text;
+}
+:where(input[data-fr-input=default], input[data-fr-input=decorated], .fr-input.field-frame) {
+  width: 100%;
+  min-width: 0;
+}
+input[data-fr-input=default],
+.fr-input.field-frame,
+.field-frame:has(> input[data-fr-input=embedded][type=search]),
+.field-frame.field-search {
+  padding: 0 9px;
+}
+/* Decorated controls keep their existing icon and shortcut insets. */
+:is(input[data-fr-input=default], input[data-fr-input=decorated], .fr-input.field-frame,
+    .field-frame:has(> input[data-fr-input=embedded][type=search]), .field-frame.field-search) {
+  box-sizing: border-box;
+  min-width: 0;
+  height: 30px;
+  border: 1px solid var(--fr-input-border);
+  border-radius: var(--fasrun-radius, 3px);
+  background: var(--fr-input-surface, var(--fasrun-bg-surface, #fff));
+  color: var(--fr-input-text, var(--fasrun-color-text-primary, #303133));
+  font: 400 14px/1.5 var(--fasrun-font-sans, sans-serif);
+}
+:is(.fr-input.field-frame > input, .field-frame.field-search > input,
+    .field-frame > input[data-fr-input=embedded][type=search]) {
+  flex: 1;
+  min-width: 0;
+  height: 100%;
+  padding: 0;
+  margin: 0;
+  box-sizing: border-box;
+  background: transparent;
+  border: 0;
+  color: inherit;
+  font: inherit;
+}
+.search-wrap.field-search > input[data-fr-input=decorated] { padding-inline: 31px 40px; }
+input[data-fr-input].mono, .fr-input.field-frame > input.mono { font-family: var(--fasrun-font-mono, monospace); }
+input[data-fr-input]::placeholder,
+.fr-input.field-frame > input::placeholder { color: var(--fr-input-hint); opacity: 1; }
+.fr-input-count {
+  flex: none;
+  color: var(--fr-input-hint);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  pointer-events: none;
+  user-select: none;
+}
+input[data-fr-input=default]:disabled,
+input[data-fr-input=decorated]:disabled,
+.fr-input.field-frame:has(input:disabled) {
+  --fr-input-surface: var(--fasrun-bg-subtle, #f1f5f9);
+  --fr-input-text: var(--fr-input-hint);
+  cursor: not-allowed;
+}
+.fr-input > input:disabled { cursor: not-allowed; }
+input[data-fr-input=default][aria-invalid=true],
+.fr-input.field-frame:has(input[aria-invalid=true]) { border-color: var(--fasrun-color-danger, #dc2626) !important; }
 `;

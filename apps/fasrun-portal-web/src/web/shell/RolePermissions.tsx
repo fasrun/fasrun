@@ -1,5 +1,5 @@
 import { PERMISSION_POINTS, type PermissionPoint } from '@fasrun/plugin-identity-common';
-import { Button, Check, Copy, Dialog, Search, Shield, useFasrunLocale } from '@fasrun/ui';
+import { Input, Button, Check, Copy, Dialog, Search, Shield, useFasrunLocale } from '@fasrun/ui';
 import { Fragment, useState } from 'react';
 
 const groups = {
@@ -141,7 +141,8 @@ export function RolePermissions({
       <div className="prm-toolbar">
         <div className="field-frame field-search">
           <Search size={15} aria-hidden="true" />
-          <input
+          <Input
+            variant="embedded"
             type="search"
             aria-label={placeholder}
             placeholder={placeholder}

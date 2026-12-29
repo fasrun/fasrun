@@ -8,7 +8,16 @@ import {
   type IntegrationProvider,
   type RotationInput,
 } from '@fasrun/plugin-connect-common';
-import { ArrowRight, Layers, ShieldCheck, PenLine, SlidersHorizontal, Select, useFasrunLocale } from '@fasrun/ui';
+import {
+  Input,
+  ArrowRight,
+  Layers,
+  ShieldCheck,
+  PenLine,
+  SlidersHorizontal,
+  Select,
+  useFasrunLocale,
+} from '@fasrun/ui';
 import { repositoryMessages } from './repository-messages.js';
 import type { ExternalIntegrationView as Integration } from './types.js';
 
@@ -167,9 +176,9 @@ export function MappingEditor({
               return (
                 <div className="map-line" key={key}>
                   <span>{msg(labels[key])}</span>
-                  <input
+                  <Input
                     disabled={disabled}
-                    className="field-input"
+
                     aria-label={msg(labels[key])}
                     value={value.field}
                     required
@@ -212,9 +221,9 @@ export function MappingEditor({
               return (
                 <label key={workStatus} className="map-line status-line">
                   {msg(statuses[workStatus])}
-                  <input
+                  <Input
                     disabled={disabled}
-                    className="field-input"
+
                     maxLength={100}
                     required={team === 'default'}
                     placeholder={fallback.ticketStatus}
@@ -296,14 +305,7 @@ export function RotationForm({
               spellCheck={false}
             />
           ) : (
-            <input
-              key={secretKind}
-              type="password"
-              name="secret"
-              autoComplete="new-password"
-              required
-              className="field-input"
-            />
+            <Input key={secretKind} type="password" name="secret" autoComplete="new-password" required />
           )}
         </label>
         {error && <p role="alert">{error}</p>}

@@ -559,7 +559,7 @@ export const livingSpecsStyles = `
 .living-specs .inspector-empty strong{color:var(--text-primary);font-size:14px}
 .living-specs .trace-summary{padding:11px 14px;background:var(--brand-50);color:var(--brand-700);border:1px solid var(--brand-200);border-radius:12px;font-size:12.5px}
 .living-specs .trace-card .bind-tc-form{grid-template-columns:120px minmax(0,1fr) minmax(0,1fr) auto}
-.living-specs .trace-card .bind-tc-form input{min-width:0;height:32px;font-size:12px}
+.living-specs .trace-card .bind-tc-form input{min-width:0}
 .living-specs .trace-card .bind-tc-form .btn{height:32px}
 @media(max-width:650px){.living-specs .trace-card .bind-tc-form{grid-template-columns:1fr}}
 
@@ -636,7 +636,7 @@ export const livingSpecsStyles = `
 .living-specs .sc-title-btn{text-align:left}
 .living-specs .st-dot{background:var(--border-strong)}
 .living-specs .repo-controls{gap:8px}
-.living-specs .repo-controls .search-wrap .input:not(:placeholder-shown){padding-right:9px}
+.living-specs .repo-controls .search-wrap input:not(:placeholder-shown){padding-right:9px}
 .living-specs .toolbar-right .search-wrap {width:245px}
 .living-specs .toolbar-right .fr-select {height:32px;border:1px solid var(--border);border-radius:9px;padding-inline:10px;background:var(--bg-surface);font-size:12px;width:140px}
 .living-specs .repo-controls .repo-switch>.btn{max-width:190px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}

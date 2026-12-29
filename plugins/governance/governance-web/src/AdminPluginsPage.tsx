@@ -1,6 +1,16 @@
 // C5 Plugin Management Page: installed plugins across 3 runtimes, deprecation transition notices, schema-driven config forms, install/offline-bundle requests, permission diffs, security-admin SoD review, and org-admin approval (SF-9 T009, D-1, D-8, R-platform-023, R-entry-010, TC-UI-009).
 import { useState } from 'react';
-import { AlertTriangle, Button, Card, CheckCircle2, Layers, ShieldCheck, TabBar, TabularNumber } from '@fasrun/ui';
+import {
+  Input,
+  AlertTriangle,
+  Button,
+  Card,
+  CheckCircle2,
+  Layers,
+  ShieldCheck,
+  TabBar,
+  TabularNumber,
+} from '@fasrun/ui';
 import type {
   InstalledPluginView,
   PluginReviewRequestView,
@@ -474,7 +484,7 @@ export function AdminPluginsPage({
                           </div>
                         ) : (
                           <>
-                            <input
+                            <Input
                               id={inputId}
                               data-testid={`c5-config-input-${field.key}`}
                               type={field.type === 'number' ? 'number' : 'text'}
@@ -487,14 +497,6 @@ export function AdminPluginsPage({
                                   field.type === 'number' ? Number(e.target.value) : e.target.value,
                                 )
                               }
-                              style={{
-                                padding: '7px 10px',
-                                borderRadius: 'var(--fasrun-radius, 3px)',
-                                border: '1px solid var(--fasrun-color-border)',
-                                backgroundColor: 'var(--fasrun-color-surface)',
-                                color: 'var(--fasrun-color-text-primary)',
-                                fontSize: '13px',
-                              }}
                             />
                             <span style={{ fontSize: '11px', color: 'var(--fasrun-color-text-muted)' }}>
                               {field.description}
@@ -572,42 +574,26 @@ export function AdminPluginsPage({
                   <label htmlFor="c5-new-plugin-name" style={{ fontSize: '12px', fontWeight: 600 }}>
                     适配器名称
                   </label>
-                  <input
+                  <Input
                     id="c5-new-plugin-name"
                     data-testid="c5-new-plugin-name-input"
                     type="text"
                     value={newPluginName}
                     onChange={(e) => setNewPluginName(e.target.value)}
                     placeholder="例如：内部工单集成适配器"
-                    style={{
-                      padding: '7px 10px',
-                      borderRadius: 'var(--fasrun-radius, 3px)',
-                      border: '1px solid var(--fasrun-color-border)',
-                      backgroundColor: 'var(--fasrun-color-surface)',
-                      color: 'var(--fasrun-color-text-primary)',
-                      fontSize: '13px',
-                    }}
                   />
                 </div>
                 <div style={{ display: 'grid', gap: '4px' }}>
                   <label htmlFor="c5-new-source-ref" style={{ fontSize: '12px', fontWeight: 600 }}>
                     制品引用或离线包文件名
                   </label>
-                  <input
+                  <Input
                     id="c5-new-source-ref"
                     data-testid="c5-new-source-ref-input"
                     type="text"
                     value={newSourceRef}
                     onChange={(e) => setNewSourceRef(e.target.value)}
                     placeholder="例如：xinghe-ticket-1.0.0.fasrun.tgz"
-                    style={{
-                      padding: '7px 10px',
-                      borderRadius: 'var(--fasrun-radius, 3px)',
-                      border: '1px solid var(--fasrun-color-border)',
-                      backgroundColor: 'var(--fasrun-color-surface)',
-                      color: 'var(--fasrun-color-text-primary)',
-                      fontSize: '13px',
-                    }}
                   />
                 </div>
               </div>

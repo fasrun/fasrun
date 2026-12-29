@@ -1,4 +1,4 @@
-import { ExecutionSpinner, ListPageHeader, PageCreateAction, WorkNavigation } from '@fasrun/ui';
+import { Input, ExecutionSpinner, ListPageHeader, PageCreateAction, WorkNavigation } from '@fasrun/ui';
 import { DispatchSimulator } from './DispatchSimulator.js';
 import { Capacity, Executors, Slots, cooling, useMachineTime } from './MachinePresentation.js';
 import type {
@@ -415,10 +415,11 @@ function MachinePool(props: MemberMachinesPageProps) {
         </span>
         <label className="search-wrap field-search">
           <Search size={14} />
-          <input
+          <Input
+            variant="decorated"
             ref={search}
             type="search"
-            className="input field-input"
+            className="field-input"
             aria-keyshortcuts="/"
             aria-label="搜索节点"
             placeholder="搜索节点、标签、模型或团队"

@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react';
-import { Button, Select, Copy, FasrunBrandMark } from '@fasrun/ui';
+import { Input, Button, Select, Copy, FasrunBrandMark } from '@fasrun/ui';
 import type { MemberApi } from './MemberManagement.js';
 
 interface Profile {
@@ -142,26 +142,30 @@ export function ScopeInfoPage(props: TeamInfoProps | OrganizationInfoProps) {
     <form className="team-info" onSubmit={(event) => void submit(event)} data-testid={org ? 'org-info' : 'team-info'}>
       <h2>{label}信息</h2>
       <label htmlFor={fieldId}>{label}名称</label>
-      <div className="team-info-name field-frame">
-        <input
-          id={fieldId}
-          value={name}
-          required
-          disabled={busy}
-          onChange={(e) => {
-            clear();
-            setName(Array.from(e.target.value).slice(0, limit).join(''));
-          }}
-        />
-        <span>
-          {length}/{limit}
-        </span>
-      </div>
+      <Input
+        count={{ current: length, limit }}
+        id={fieldId}
+        value={name}
+        required
+        disabled={busy}
+        onChange={(e) => {
+          clear();
+          setName(Array.from(e.target.value).slice(0, limit).join(''));
+        }}
+      />
+
       {org && (
         <>
           <label htmlFor="org-id">组织ID</label>
           <div className="scope-info-id">
-            <input id="org-id" title={props.orgId} readOnly value={props.orgId} onFocus={(e) => e.target.select()} />
+            <Input
+              variant="embedded"
+              id="org-id"
+              title={props.orgId}
+              readOnly
+              value={props.orgId}
+              onFocus={(e) => e.target.select()}
+            />
             <Button size="sm" onClick={() => void copyId(props.orgId)}>
               <Copy size={15} />
               复制

@@ -7,7 +7,7 @@ import {
   type LoadWorkContext,
 } from './DecisionEvidence.js';
 import { messages } from './messages.js';
-import { TicketBadge, overflowTooltip, useFasrunLocale } from '@fasrun/ui';
+import { Input, TicketBadge, overflowTooltip, useFasrunLocale } from '@fasrun/ui';
 import { useEffect, useRef, useState } from 'react';
 import { TODO_CHANNEL_LABELS, type TodoItem, type TodoKind } from '@fasrun/plugin-entry-common';
 import {
@@ -672,7 +672,8 @@ export function TodoInboxPage({
           <div className="ib-line">
             <label className="ib-search field-frame field-search">
               <Search size={14} />
-              <input
+              <Input
+                variant="embedded"
                 ref={search}
                 type="search"
                 aria-label="搜索待办"

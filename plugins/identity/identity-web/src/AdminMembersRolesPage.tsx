@@ -1,4 +1,4 @@
-import { Dialog, PenLine } from '@fasrun/ui';
+import { Input, Dialog, PenLine } from '@fasrun/ui';
 import { OverlayPortal, Select } from '@fasrun/ui';
 // C4 Members, Roles, Directory Sync, Service Accounts & 5-Step Offboarding Page (SF-8 T011, D-9, R-identity-007, TC-UI-006).
 import { useState, type FormEvent } from 'react';
@@ -844,14 +844,13 @@ function PreviewMembers({
                 >
                   <label style={{ display: 'grid', gap: '4px', fontSize: '12px' }}>
                     <span>服务账号名称</span>
-                    <input
+                    <Input
                       type="text"
                       aria-label="服务账号名称"
                       data-testid="c4-sa-name-input"
                       placeholder="例如：sa-nightly-spec-check"
                       value={saName}
                       onChange={(e) => setSaName(e.target.value)}
-                      style={inputStyle}
                     />
                   </label>
                   <label style={{ display: 'grid', gap: '4px', fontSize: '12px' }}>
@@ -891,14 +890,13 @@ function PreviewMembers({
 
                 <label style={{ display: 'grid', gap: '4px', fontSize: '12px' }}>
                   <span>用途说明</span>
-                  <input
+                  <Input
                     type="text"
                     aria-label="服务账号用途说明"
                     data-testid="c4-sa-desc-input"
                     placeholder="例如：定时触发每周规格漂移检查"
                     value={saDescription}
                     onChange={(e) => setSaDescription(e.target.value)}
-                    style={inputStyle}
                   />
                 </label>
 
@@ -1100,7 +1098,7 @@ function PreviewMembers({
               >
                 <label>
                   邀请邮箱
-                  <input type="email" required />
+                  <Input type="email" required />
                 </label>
                 <p>目标团队为{teamName}。预览模式下不会发送邀请。</p>
               </form>
@@ -1156,7 +1154,7 @@ function PreviewMembers({
             <fieldset>
               <label>
                 团队名称
-                <input name="name" required maxLength={64} defaultValue={editing.name} />
+                <Input name="name" required maxLength={64} defaultValue={editing.name} />
               </label>
               <p>预览模式，仅在当前页面生效。</p>
             </fieldset>

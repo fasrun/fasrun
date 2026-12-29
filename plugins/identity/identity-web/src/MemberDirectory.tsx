@@ -2,6 +2,7 @@ import { BUILT_IN_ROLE_CODES, HUMAN_ONLY_ROLE_SET, organizationOnlyRoles } from 
 import { Matrix } from './MemberGovernance.js';
 import { useId, useState, type ReactNode } from 'react';
 import {
+  Input,
   UserAvatar,
   Button,
   ChevronDown,
@@ -183,9 +184,10 @@ export function MemberDirectory<M extends Member, T extends Team>({
   });
   const filteredTeams = teams.filter((t) => matches(t.name + ' ' + (t.slug ?? '')));
   const searchInput = (label: string, placeholder: string, value: string, set: (q: string) => void) => (
-    <div className="mi-search">
+    <div className="mi-search field-frame">
       <Search size={14} />
-      <input
+      <Input
+        variant="embedded"
         type="search"
         aria-label={label}
         placeholder={placeholder}

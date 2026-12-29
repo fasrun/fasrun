@@ -1,4 +1,4 @@
-import { DateRangePicker, type DateRange, isSearchShortcut } from '@fasrun/ui';
+import { Input, DateRangePicker, type DateRange, isSearchShortcut } from '@fasrun/ui';
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { ChevronDown, RefreshCw, SlideOverDrawer } from '@fasrun/ui';
 import { insightStyles } from './personal-insight-styles.js';
@@ -242,7 +242,7 @@ export function Picker({
       </button>
       {open && (
         <div className="ip-menu ip-stack">
-          <input
+          <Input
             autoFocus
             aria-label="搜索选项"
             placeholder="搜索…"

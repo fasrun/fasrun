@@ -19,6 +19,7 @@ import { useInterventions, type Intervention } from './RunDetails.js';
 import { RunClock, RunHeading, RunBody, displayRunBranch, runElapsed } from './RunInspector.js';
 import { useEffect, useId, useRef, useState } from 'react';
 import {
+  Input,
   ExecutionSpinner,
   PenLine,
   Copy,
@@ -475,7 +476,7 @@ function QuickAnswer({
             submit(selected);
           }}
         >
-          <input
+          <Input
             ref={input}
             aria-label="自定义回答"
             placeholder={selected ? selected.label + ' · 请补充说明' : '输入具体说明…'}

@@ -362,7 +362,7 @@ export const machineStyles = `
 .machines-page .k-modal .drawer-body label{display:grid;gap:6px}
 .machines-page .k-modal .drawer-body .textarea{padding:8px;min-height:78px}
 .machines-page .k-modal .drawer-body .select{height:auto}
-.machines-page .pool-line .input{flex:1}
+.machines-page .pool-line input{flex:1}
 .machines-page .pool-kpis strong.pool-warn{font-size:20px}
 .machines-page .machine-slots,.machines-page .pool-line,.machines-page .pool-tags{display:flex;align-items:center;gap:8px;min-width:0}
 .machines-page .pool-tags{flex-wrap:wrap;gap:5px;overflow-wrap:anywhere}

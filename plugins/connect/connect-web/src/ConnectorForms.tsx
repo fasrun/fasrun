@@ -2,7 +2,7 @@ import { ConnectorTabs, PolicyFields, defaultPolicies, MappingEditor } from './c
 import type { ConnectorMappings, ConnectorPolicies } from '@fasrun/plugin-connect-common';
 import { useState } from 'react';
 import { ConnectorHeading, platforms } from './connector-display.js';
-import { SlideOverDrawer, KeyRound, RefreshCw, Check, ShieldCheck, Info, useFasrunLocale } from '@fasrun/ui';
+import { Input, SlideOverDrawer, KeyRound, RefreshCw, Check, ShieldCheck, Info, useFasrunLocale } from '@fasrun/ui';
 import {
   collaborationRegistration,
   type IntegrationProvider,
@@ -104,8 +104,8 @@ function Secret({
   return (
     <label className="form-group">
       <FieldLabel label={msg(label)} required={required} />
-      <input
-        className="field-input mono"
+      <Input
+        className="mono"
         type="password"
         autoComplete="new-password"
         required={required}
@@ -125,18 +125,12 @@ function ScopeFields({ provider }: { provider: IntegrationProvider }) {
       <>
         <label className="form-group">
           <FieldLabel label={msg('Jira 站点地址')} />
-          <input
-            className="field-input mono"
-            type="url"
-            required
-            name="siteUrl"
-            placeholder="https://example.atlassian.net"
-          />
+          <Input className="mono" type="url" required name="siteUrl" placeholder="https://example.atlassian.net" />
         </label>
         <label className="form-group">
           <FieldLabel label={msg('项目键')} />
-          <input
-            className="field-input mono"
+          <Input
+            className="mono"
             name="projectKey"
             required
             pattern="[A-Za-z0-9_]{1,32}"
@@ -150,7 +144,7 @@ function ScopeFields({ provider }: { provider: IntegrationProvider }) {
     return (
       <label className="form-group">
         <FieldLabel label={msg('授权范围（租户或群聊 ID）')} />
-        <input className="field-input mono" required name="scope" maxLength={128} placeholder="oc_…" />
+        <Input className="mono" required name="scope" maxLength={128} placeholder="oc_…" />
       </label>
     );
   const example = {
@@ -179,7 +173,7 @@ function ScopeFields({ provider }: { provider: IntegrationProvider }) {
       {provider !== 'github' && (
         <label className="form-group">
           <FieldLabel label={msg('校验仓库（选填）')} required={false} />
-          <input className="field-input mono" name="sampleRepo" />
+          <Input className="mono" name="sampleRepo" />
           <span className="form-hint">
             {msg('仅填通配范围时，可指定校验仓库。留空则从首个成功接入的仓库开始定时探测。')}
           </span>
@@ -195,7 +189,7 @@ function CollaborationCredentials({ provider }: { provider: 'jira' | 'feishu' })
     <>
       <label className="form-group">
         <FieldLabel label={msg('Atlassian 账号邮箱')} />
-        <input className="field-input" type="email" required name="accountEmail" maxLength={254} />
+        <Input type="email" required name="accountEmail" maxLength={254} />
       </label>
       <Secret name="token" label="API Token" />
       <Secret name="webhookSecret" label="Webhook 密钥" />
@@ -204,7 +198,7 @@ function CollaborationCredentials({ provider }: { provider: 'jira' | 'feishu' })
     <>
       <label className="form-group">
         <FieldLabel label="App ID" />
-        <input className="field-input" name="appId" required maxLength={128} placeholder="cli_…" autoComplete="off" />
+        <Input name="appId" required maxLength={128} placeholder="cli_…" autoComplete="off" />
       </label>
       <Secret name="appSecret" label="App Secret" />
       <Secret name="verificationToken" label="Verification Token" />
@@ -349,8 +343,7 @@ export function CredentialDrawer({
               <h3>{msg('基础信息与授权范围')}</h3>
               <label className="form-group">
                 <FieldLabel label={msg('连接器名称')} />
-                <input
-                  className="field-input"
+                <Input
                   required
                   name="name"
                   pattern=".*\S.*"
@@ -396,7 +389,7 @@ export function CredentialDrawer({
                   ) : (
                     <label className="form-group">
                       <FieldLabel label={msg('用户名')} />
-                      <input className="field-input" name="username" required autoComplete="off" />
+                      <Input name="username" required autoComplete="off" />
                     </label>
                   )}
                   {github && app ? (
@@ -404,23 +397,11 @@ export function CredentialDrawer({
                       <div className="cx-app-ids">
                         <label className="form-group">
                           <FieldLabel label="App ID" />
-                          <input
-                            className="field-input mono"
-                            required
-                            name="appId"
-                            pattern="[0-9]+"
-                            inputMode="numeric"
-                          />
+                          <Input className="mono" required name="appId" pattern="[0-9]+" inputMode="numeric" />
                         </label>
                         <label className="form-group">
                           <FieldLabel label="Installation ID" />
-                          <input
-                            className="field-input mono"
-                            required
-                            name="installationId"
-                            pattern="[0-9]+"
-                            inputMode="numeric"
-                          />
+                          <Input className="mono" required name="installationId" pattern="[0-9]+" inputMode="numeric" />
                         </label>
                       </div>
                       <label className="form-group">
@@ -539,8 +520,7 @@ export function ClientForm({
       <fieldset className="c9-body" disabled={busy}>
         <label className="form-group">
           <span className="form-label">{msg('客户端名称')}</span>
-          <input
-            className="field-input"
+          <Input
             name="name"
             required
             maxLength={120}
@@ -550,17 +530,11 @@ export function ClientForm({
         </label>
         <label className="form-group">
           <span className="form-label">{msg('客户端标识')} · clientId</span>
-          <input
-            className="field-input"
-            name="clientId"
-            required
-            data-testid="c9-mcp-client-id-input"
-            placeholder="vscode-team-mcp"
-          />
+          <Input name="clientId" required data-testid="c9-mcp-client-id-input" placeholder="vscode-team-mcp" />
         </label>
         <label className="form-group">
           <span className="form-label">{msg('用途说明')}</span>
-          <input name="description" maxLength={500} data-testid="c9-mcp-client-desc-input" className="field-input" />
+          <Input name="description" maxLength={500} data-testid="c9-mcp-client-desc-input" />
         </label>
         <div className="form-group">
           <strong className="form-label">{msg('允许调用的工具分组')}</strong>

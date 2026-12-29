@@ -1,3 +1,4 @@
+import { Input } from './Input.js';
 import { useId, useRef, useState, useLayoutEffect, type KeyboardEvent } from 'react';
 import { Calendar, ChevronLeft, ChevronRight, ChevronsLeft, ChevronsRight } from 'lucide-react';
 import { useFasrunLocale } from './locale.js';
@@ -213,7 +214,8 @@ function Picker(props: (DatePickerProps & { range: false }) | (DateRangePickerPr
     const value = index ? end : start;
     const editing = open && active === index;
     return (
-      <input
+      <Input
+        variant="embedded"
         ref={(el) => {
           fields.current[index] = el;
         }}

@@ -1,6 +1,16 @@
 import { useState } from 'react';
 import { InvitationRecords } from './InvitationRecords.js';
-import { EllipsisVertical, Button, Dialog, MemberSelect, Search, Select, UserAvatar, CircleHelp } from '@fasrun/ui';
+import {
+  Input,
+  EllipsisVertical,
+  Button,
+  Dialog,
+  MemberSelect,
+  Search,
+  Select,
+  UserAvatar,
+  CircleHelp,
+} from '@fasrun/ui';
 import type { MemberApi } from './MemberManagement.js';
 const actionStyle = {
   height: 30,
@@ -185,7 +195,8 @@ export function OrganizationMembers({
         {receipt && <span role="status">{receipt}</span>}
         <label className="field-frame">
           <Search size={16} />
-          <input
+          <Input
+            variant="embedded"
             type="search"
             placeholder="输入用户名、邮箱、成员 ID 查找成员"
             aria-label="查找组织成员"
@@ -346,7 +357,7 @@ export function OrganizationMembers({
                 </p>
               ) : (
                 <label>
-                  成员邮箱 <input type="email" required />
+                  成员邮箱 <Input type="email" required />
                 </label>
               )}
               {error && <p role="alert">{error}</p>}

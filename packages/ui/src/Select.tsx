@@ -1,3 +1,4 @@
+import { Input } from './Input.js';
 import {
   createContext,
   useContext,
@@ -163,7 +164,8 @@ export function Select({
       {name && <input type="hidden" name={name} disabled={disabled} value={selected?.value ?? ''} />}
       {searchable ? (
         <span className={'fr-select fr-select-search field-frame ' + (className ?? '')} hidden={hidden}>
-          <input
+          <Input
+            variant="embedded"
             {...props}
             ref={input}
             disabled={disabled || first < 0}

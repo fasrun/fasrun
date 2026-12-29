@@ -2,6 +2,7 @@
 import { useMemo, useState } from 'react';
 import type { AboutFasrunResponse } from '@fasrun/plugin-identity-common';
 import {
+  Input,
   FASRUN_EDITION,
   Card,
   CheckCircle2,
@@ -177,21 +178,13 @@ export function AboutFasrunPage({ about }: AboutFasrunPageProps) {
             <span className="sr-only" style={{ position: 'absolute', width: '1px', height: '1px', overflow: 'hidden' }}>
               筛选开源组件
             </span>
-            <input
+            <Input
               type="search"
               aria-label="筛选第三方开源组件或许可证"
               placeholder="按包名或许可证筛选（如 React、Apache-2.0、MIT）..."
               value={licenseFilter}
               onChange={(e) => setLicenseFilter(e.target.value)}
-              style={{
-                flex: 1,
-                padding: '7px 10px',
-                borderRadius: 'var(--fasrun-radius, 3px)',
-                border: '1px solid var(--fasrun-color-border)',
-                backgroundColor: 'var(--fasrun-color-surface)',
-                color: 'var(--fasrun-color-text-primary)',
-                fontSize: '13px',
-              }}
+              style={{ flex: 1 }}
             />
           </label>
 

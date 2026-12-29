@@ -1,3 +1,4 @@
+import { Input } from '@fasrun/ui';
 import { useState } from 'react';
 import type { SpecScenarioItem } from './types.js';
 const steps = ['GIVEN', 'WHEN', 'THEN'];
@@ -59,10 +60,10 @@ export function Bdd({ body, index, update }: { body: string; index: number; upda
                   row.keyword ? (
                     <div className="bdd-edit-row" key={row.keyword === keyword ? keyword : row.index}>
                       <span className={'bdd-kw ' + row.keyword.toLowerCase()}>{row.keyword}</span>
-                      <input
+                      <Input
                         aria-label={row.keyword + ' ' + (index + 1)}
                         name={row.keyword + index}
-                        className="input field-input"
+
                         placeholder={
                           row.keyword === 'AND' ? '补充条件' : ['前置条件', '触发动作', '可判定的预期结果'][n]
                         }

@@ -1,6 +1,16 @@
 import { useState, useRef, type ReactNode, type FormEvent } from 'react';
 import { personName } from '@fasrun/plugin-identity-common';
-import { UserAvatar, ConfirmDialog, Search, Select, Plus, SlideOverDrawer, PenLine, PanelLeft } from '@fasrun/ui';
+import {
+  Input,
+  UserAvatar,
+  ConfirmDialog,
+  Search,
+  Select,
+  Plus,
+  SlideOverDrawer,
+  PenLine,
+  PanelLeft,
+} from '@fasrun/ui';
 import { MemberDetails, RoleChecks, departmentPath } from './MemberGovernance.js';
 import { ROLE_LABELS_ZH, roleLabelZh } from './role-labels.js';
 import { TeamMemberTree, systemNodes, inNode, teamRoster } from './TeamMemberTree.js';
@@ -185,7 +195,7 @@ function Editor({ panel, data, api, close, onManage }: Props & { panel: Panel; c
                   <p>{person!.email}</p>
                   <label>
                     成员姓名
-                    <input
+                    <Input
                       name="name"
                       defaultValue={personName(person!.name) ?? ''}
                       required
@@ -195,7 +205,7 @@ function Editor({ panel, data, api, close, onManage }: Props & { panel: Panel; c
                   </label>
                   <label>
                     职位
-                    <input name="title" maxLength={120} defaultValue={person!.title ?? ''} />
+                    <Input name="title" maxLength={120} defaultValue={person!.title ?? ''} />
                   </label>{' '}
                   <p>修改后，该成员在本组织各团队中的姓名都会更新。登录账号和权限保持不变。</p>
                 </>
@@ -204,7 +214,7 @@ function Editor({ panel, data, api, close, onManage }: Props & { panel: Panel; c
                 <>
                   <label>
                     子部门名称
-                    <input name="name" maxLength={80} required defaultValue={dept?.name} />
+                    <Input name="name" maxLength={80} required defaultValue={dept?.name} />
                   </label>
                   <label>
                     上级部门
@@ -234,7 +244,7 @@ function Editor({ panel, data, api, close, onManage }: Props & { panel: Panel; c
                   </label>
                   <label>
                     排序
-                    <input type="number" name="sort" min="0" defaultValue={dept?.sortOrder ?? 0} />
+                    <Input type="number" name="sort" min="0" defaultValue={dept?.sortOrder ?? 0} />
                   </label>
                   {dept && api && (
                     <button type="button" className="mi-risk" disabled={busy} onClick={() => confirmArchive(true)}>
@@ -429,7 +439,8 @@ export function TeamMemberTable(props: Props) {
           </strong>
           <label>
             <Search size={15} />
-            <input
+            <Input
+              variant="decorated"
               type="search"
               aria-label="搜索成员"
               placeholder="搜索成员（姓名、邮箱）"

@@ -2,7 +2,7 @@
 import { belowRecommended } from '@fasrun/plugin-environment-common';
 import { UpgradeGuide } from './UpgradeGuide.js';
 import { useMemo, useState } from 'react';
-import { AlertTriangle, Card, CheckCircle2, Server, ShieldCheck, TabBar, TabularNumber } from '@fasrun/ui';
+import { Input, AlertTriangle, Card, CheckCircle2, Server, ShieldCheck, TabBar, TabularNumber } from '@fasrun/ui';
 import type { EnvironmentNodesStateSnapshot, ManagedNodeStatus } from './types.js';
 
 type NodeTabFilter = 'all' | 'active' | 'attention' | 'revoked';
@@ -125,7 +125,7 @@ export function AdminNodesPage({ state }: AdminNodesPageProps) {
 
       {/* Node Pool List */}
       <div style={{ display: 'grid', gap: 'var(--fasrun-space-3)' }}>
-        <input
+        <Input
           type="search"
           aria-label="搜索节点"
           placeholder="搜索节点编号或主机名"

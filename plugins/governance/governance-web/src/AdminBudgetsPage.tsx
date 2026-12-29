@@ -1,4 +1,4 @@
-import { Select } from '@fasrun/ui';
+import { Input, Select } from '@fasrun/ui';
 // C6 Budgets & Costs Page: Hierarchical budgets, warn_only/hard_limit, parent>=child validation, personal subscription zero-money display (SF-8 T011, D-9, R-governance-001, TC-UI-006).
 import { useState, type FormEvent } from 'react';
 import type { BudgetMode, BudgetScopeType } from '@fasrun/plugin-governance-common';
@@ -381,14 +381,13 @@ export function AdminBudgetsPage({
                   >
                     <label style={{ display: 'grid', gap: '4px', fontSize: '12px' }}>
                       <span>月度上限（USD）</span>
-                      <input
+                      <Input
                         type="number"
                         step="10"
                         aria-label={`${policy.scopeLabel} 月度上限（USD）`}
                         data-testid={`c6-limit-input-${policy.id}`}
                         value={limitDraft}
                         onChange={(e) => setLimitDraft(e.target.value)}
-                        style={inputStyle}
                       />
                     </label>
                     <label style={{ display: 'grid', gap: '4px', fontSize: '12px' }}>

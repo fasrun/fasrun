@@ -3,7 +3,7 @@ import { traceGaps } from './trace-gaps.js';
 import type { SpecChange, SpecChangeView, SpecLifecycle } from '@fasrun/plugin-spec-common';
 import { Archive, WorkLink, fieldText, Changes, ConfirmChange, type Submit } from './Lifecycle.js';
 import { useEffect, useState } from 'react';
-import { SlideOverDrawer, Copy, FileText, Check, Plus, Eye, ArrowRight, X, AlertTriangle } from '@fasrun/ui';
+import { Input, SlideOverDrawer, Copy, FileText, Check, Plus, Eye, ArrowRight, X, AlertTriangle } from '@fasrun/ui';
 import type { SpecWebActions, SpecRequirementItem, SpecDriftFindingView, SpecScenarioItem } from './types.js';
 
 export type InspectorTab = 'source' | 'tests' | 'drifts' | 'changes';
@@ -523,24 +523,24 @@ export function SpecInspector({
                         });
                       }}
                     >
-                      <input
+                      <Input
                         required
-                        className="input field-input"
+
                         name="tc"
                         aria-label="用例编号"
                         placeholder="TC-ORD-001"
                         pattern="TC-[A-Z]+-[0-9]{3}"
                       />
-                      <input
+                      <Input
                         required
-                        className="input field-input"
+
                         name="file"
                         aria-label="测试文件"
                         placeholder="测试文件"
                       />
-                      <input
+                      <Input
                         required
-                        className="input field-input"
+
                         name="fn"
                         aria-label="测试函数"
                         placeholder="测试函数（如 TestLimit）"

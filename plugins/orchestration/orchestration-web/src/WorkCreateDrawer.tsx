@@ -18,6 +18,7 @@ import {
   type WorkLaunch,
 } from '@fasrun/plugin-orchestration-common';
 import {
+  Input,
   ExecutionSpinner,
   ArrowLeft,
   Button,
@@ -481,10 +482,10 @@ function WorkFields({
             '标题'
           )}
         </span>
-        <input
+        <Input
           id="wc-title"
           name="title"
-          className="field-input"
+
           data-testid="create-work-title"
           required
           maxLength={500}
@@ -1519,7 +1520,8 @@ function NewWorkForm({
             <>
               <div className="wc-ticket-search">
                 <Search size={16} aria-hidden />
-                <input
+                <Input
+                  variant="decorated"
                   type="search"
                   className="field-input"
                   aria-label="搜索工单"
@@ -1732,7 +1734,8 @@ function NewWorkForm({
           </label>
           <div className={kind === 'ticket' ? 'search-field-wrap' : 'wc-origin ' + kind}>
             {kind === 'ticket' && <Search size={15} aria-hidden />}
-            <input
+            <Input
+              variant="decorated"
               id="wc-source"
               className="field-input"
               placeholder={
@@ -1929,8 +1932,7 @@ function NewWorkForm({
           </div>
         )}
         <div className="wc-ref-filter">
-          <input
-            className="field-input"
+          <Input
             type="search"
             aria-label="搜索上下文引用"
             placeholder="搜索组织规范、规格编号或标题"
@@ -2243,9 +2245,9 @@ function NewWorkForm({
             {choice === 'custom' && (
               <label className="field-block">
                 <span className="field-label">模型 ID</span>
-                <input
+                <Input
                   aria-label="模型 ID"
-                  className="field-input"
+
                   placeholder={'输入 ' + executorName + ' 模型 ID'}
                   value={customId}
                   maxLength={128}
@@ -2355,12 +2357,11 @@ function NewWorkForm({
         <div className="two-col-fields">
           <label className="field-block">
             <span className="field-label">自主等级（组织上限 {orgMaxAutonomyLevel}）</span>
-            <input className="field-input" readOnly data-testid="create-work-autonomy" value={autonomyLevel} />
+            <Input readOnly data-testid="create-work-autonomy" value={autonomyLevel} />
           </label>
           <label className="field-block">
             <span className="field-label">最大重规划次数</span>
-            <input
-              className="field-input"
+            <Input
               type="number"
               required
               min={0}
@@ -2435,8 +2436,7 @@ function NewWorkForm({
         </summary>
         <label>
           最大重规划次数{' '}
-          <input
-            className="field-input"
+          <Input
             type="number"
             required
             min={0}
@@ -2674,7 +2674,8 @@ function NewWorkForm({
                     </div>
                   )}
                   <div className="wc-copy">
-                    <input
+                    <Input
+                      variant="embedded"
                       aria-label="标题"
                       data-testid="create-work-title"
                       id="wc-title"

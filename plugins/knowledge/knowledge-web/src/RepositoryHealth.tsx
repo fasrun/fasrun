@@ -1,4 +1,4 @@
-import { WorkDetailLink } from '@fasrun/ui';
+import { Input, WorkDetailLink } from '@fasrun/ui';
 import { useState } from 'react';
 import { Button, Dialog } from '@fasrun/ui';
 import type { RepoSettingView, FasfileCacheView, RepositoryTools } from './types.js';
@@ -127,12 +127,7 @@ export function RepositoryDialog({
             <p>将移除仓库绑定与本地只读缓存。远端代码、历史工作与审计日志均保留。</p>
             <label className="field-group">
               输入完整仓库路径确认解绑
-              <input
-                className="field-input"
-                autoComplete="off"
-                value={name}
-                onChange={(e) => setName(e.target.value)}
-              />
+              <Input autoComplete="off" value={name} onChange={(e) => setName(e.target.value)} />
             </label>
           </>
         ) : result ? (
@@ -147,14 +142,7 @@ export function RepositoryDialog({
             </span>
             <label className="field-group">
               规格评审时限（小时）
-              <input
-                className="field-input"
-                type="number"
-                min={12}
-                max={168}
-                value={hours}
-                onChange={(e) => setHours(e.target.value)}
-              />
+              <Input type="number" min={12} max={168} value={hours} onChange={(e) => setHours(e.target.value)} />
             </label>
             <small>12–168 小时，默认 72 小时</small>
             <div className="rp-callout">

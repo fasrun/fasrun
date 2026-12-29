@@ -2,7 +2,7 @@ import { WorkLink } from './Lifecycle.js';
 import { SpecPager, useSpecPagination } from './SpecPager.js';
 import { useLayoutEffect, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import type { SpecRepoSummary, SpecSearchHit } from '@fasrun/plugin-spec-common';
-import { ListPageHeader, ChevronDown, Search, Select } from '@fasrun/ui';
+import { Input, ListPageHeader, ChevronDown, Search, Select } from '@fasrun/ui';
 import type { CatalogSource, RepositorySpecsProps, SpecWebStateSnapshot } from './types.js';
 import type { CurrentSpecsPageProps } from './CurrentSpecsPage.js';
 
@@ -106,7 +106,8 @@ function Switcher({ rows, active, pick }: { rows: readonly SpecRepoSummary[]; ac
         <div className="repo-picker">
           <div className="spec-search field-frame field-search">
             <Search size={15} />
-            <input
+            <Input
+              variant="embedded"
               aria-label="搜索并切换仓库"
               placeholder="搜索仓库"
               ref={(node) => {
@@ -293,7 +294,8 @@ function Overview({
           </Select>
           <div className="spec-search field-frame field-search">
             <Search size={15} />
-            <input
+            <Input
+              variant="embedded"
               aria-label="搜索仓库"
               placeholder="搜索仓库名称或团队"
               value={term}
@@ -546,8 +548,9 @@ export function RepositoryExplorer({
       )}
       <div className="search-wrap field-search">
         <Search size={15} />
-        <input
-          className="input field-input"
+        <Input
+          variant="decorated"
+          className="field-input"
           type="search"
           aria-label="搜索规格"
           aria-keyshortcuts="/"

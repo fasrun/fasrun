@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import type { InvitationPreview } from '@fasrun/plugin-identity-common';
-import { Button } from '@fasrun/ui';
+import { Input, Button } from '@fasrun/ui';
 import { memberStyles } from './member-styles.js';
 import { ROLE_LABELS_ZH } from './role-labels.js';
 async function responseError(response: Response, fallback: string) {
@@ -112,12 +112,12 @@ export function InviteAcceptPage({ token }: { token: string }) {
             >
               <label>
                 姓名
-                <input name="name" maxLength={200} />
+                <Input name="name" maxLength={200} />
               </label>
               {!info.maskedEmail && (
                 <label>
                   企业邮箱
-                  <input name="email" type="email" required />
+                  <Input name="email" type="email" required />
                 </label>
               )}
               <Button variant="primary" type="submit" disabled={busy}>

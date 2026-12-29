@@ -3,7 +3,7 @@ import { WorkflowMatchSimulator } from './WorkflowMatchSimulator.js';
 import { CreateProcessTemplateInputSchema } from '@fasrun/plugin-knowledge-common';
 import { processMajor, processVersion } from './process-version.js';
 import { useState, Fragment } from 'react';
-import { Select, Workflow, Plus, Check, ChevronRight, Info, PenLine } from '@fasrun/ui';
+import { Input, Select, Workflow, Plus, Check, ChevronRight, Info, PenLine } from '@fasrun/ui';
 import {
   KNOWLEDGE_WORK_TYPES,
   PROCESS_SPEC_LEVELS,
@@ -559,8 +559,7 @@ function StepCanvas({ list, change }: { list: Step[]; change: (next: Step[]) => 
             </label>
             <label className="form-field">
               步骤名称
-              <input
-                className="input"
+              <Input
                 required
                 maxLength={80}
                 value={row.name}
@@ -569,8 +568,7 @@ function StepCanvas({ list, change }: { list: Step[]; change: (next: Step[]) => 
             </label>
             <label className="form-field">
               执行角色
-              <input
-                className="input"
+              <Input
                 required
                 maxLength={40}
                 value={row.actor}
@@ -815,8 +813,7 @@ export function FlowEditor({
                 <span>
                   工作流名称<span className="process-required">*</span>
                 </span>
-                <input
-                  className="input field-input"
+                <Input
                   placeholder="例如：缺陷修复（紧急热修）"
                   required
                   maxLength={120}
@@ -826,7 +823,7 @@ export function FlowEditor({
               </label>
               <label className="form-field">
                 所属团队
-                <input className="input field-input" readOnly value={setting(current, 'teamName', teamName)} />
+                <Input readOnly value={setting(current, 'teamName', teamName)} />
               </label>
             </div>
             {!current && (
@@ -834,8 +831,8 @@ export function FlowEditor({
                 <summary>高级设置 · 工作流标识</summary>
                 <label className="form-field">
                   工作流标识
-                  <input
-                    className="input mono"
+                  <Input
+                    className="mono"
                     minLength={2}
                     maxLength={80}
                     pattern="[a-z0-9._\-]+"
@@ -860,8 +857,7 @@ export function FlowEditor({
             </label>
             <label className="form-field">
               维护人职责
-              <input
-                className="input"
+              <Input
                 maxLength={40}
                 value={role}
                 onChange={(e) => setRole(e.target.value)}
@@ -978,8 +974,7 @@ export function FlowEditor({
             <div className="form-grid process-parameters">
               <label className="form-field">
                 关卡时限（小时）
-                <input
-                  className="input"
+                <Input
                   name="gateTimeoutHours"
                   type="number"
                   required
@@ -991,8 +986,7 @@ export function FlowEditor({
               </label>
               <label className="form-field">
                 最大重规划次数
-                <input
-                  className="input"
+                <Input
                   name="maxReplans"
                   type="number"
                   required
@@ -1013,8 +1007,7 @@ export function FlowEditor({
               ).map(([field, title, placeholder]) => (
                 <label className="form-field" key={field}>
                   {title}
-                  <input
-                    className="input"
+                  <Input
                     value={params[field]}
                     placeholder={placeholder}
                     maxLength={180}

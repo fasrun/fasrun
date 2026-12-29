@@ -550,8 +550,8 @@ export const composerStyles = `
    }
    & .wc-ticket-search{position:relative;display:flex;align-items:center;color:var(--wizard-hint)}
    & .wc-ticket-search>svg{position:absolute;left:10px;width:14px;height:14px;pointer-events:none}
-   & .wc-ticket-search input.field-input,& .wc-source-actions :is(button,a){box-sizing:border-box;height:28px;min-height:28px}
-   & .wc-ticket-search input.field-input{padding:0 10px 0 32px;width:100%;font-size:12px;border-radius:6px}
+   & .wc-source-actions :is(button,a){box-sizing:border-box;height:28px;min-height:28px}
+   & .wc-ticket-search input.field-input{padding:0 10px 0 32px;width:100%}
    & .wc-ticket-picker [aria-label=已关联工单]{max-height:none}
    & .wc-excerpt{white-space:pre-wrap;overflow-wrap:anywhere;flex-basis:100%;line-height:1.65}
    & .wc-source-empty{display:flex;color:var(--fasrun-color-text-primary);align-items:center;gap:18px;padding:12px 18px;border:1px solid var(--line);border-radius:8px;background:var(--fasrun-bg-canvas);font:400 12px/1.5 var(--composer-font)}

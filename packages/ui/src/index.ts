@@ -5,6 +5,7 @@ export {
   type DatePickerProps,
   type DateRangePickerProps,
 } from './DatePicker.js';
+export { Input, type InputProps } from './Input.js';
 export { UserAvatar, type UserAvatarProps } from './UserAvatar.js';
 export { overflowTooltip } from './overflowTooltip.js';
 export { TicketBadge, type TicketReference } from './TicketBadge.js';

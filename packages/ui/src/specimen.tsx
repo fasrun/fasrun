@@ -1,5 +1,6 @@
 // Complete UI Component Specimen Page aligned with Figma Prototype Group A (SF-7 T001, D-1, R-platform-019.S1, TC-UI-001).
 import { DatePicker, DateRangePicker, type DateRange } from './DatePicker.js';
+import { Input } from './Input.js';
 import { UserAvatar } from './UserAvatar.js';
 import { useState } from 'react';
 import { Button, Card, CostDisplay, FasrunThemeProvider, TabBar, TabularNumber } from './components.js';
@@ -98,6 +99,12 @@ export function UiSpecimenPage({ initialTheme = 'light' }: UiSpecimenPageProps) 
               <ExecutionStatusBadge status="cancelled" showPrimaryAction />
               <WorkStatusBadge status="waiting_input" showPrimaryAction />
               <WorkStatusBadge status="needs_human" showPrimaryAction />
+            </div>
+          </Card>
+
+          <Card title="输入框" testId="specimen-input">
+            <div style={{ maxWidth: 480 }}>
+              <Input aria-label="视图名称" placeholder="请输入视图名称" maxLength={32} />
             </div>
           </Card>
 

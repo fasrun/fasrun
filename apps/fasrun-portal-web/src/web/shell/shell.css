@@ -2376,6 +2376,9 @@
 }
 .fr-shell :is(.fr-mail-prefs-form, .fr-mail-form) :is(input:not([type='checkbox']), select) {
   margin-inline-start: auto;
+  width: min(100%, 280px);
+}
+.fr-shell :is(.fr-mail-prefs-form, .fr-mail-form) select {
   font: inherit;
   color: inherit;
   background: var(--fasrun-bg-surface);
@@ -2383,7 +2386,6 @@
   border-radius: var(--fasrun-radius, 3px);
   min-height: 34px;
   padding: 4px 10px;
-  width: min(100%, 280px);
 }
 .fr-shell .fr-mail-prefs-form button[type='submit'] {
   justify-self: start;

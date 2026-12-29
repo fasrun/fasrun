@@ -1,6 +1,6 @@
 // C11 Execution Environments & Templates Admin Page (SF-8 T011, D-9, R-entry-009, TC-UI-006).
 import { useState } from 'react';
-import { Button, Card, CostDisplay, Layers, ShieldCheck, TabularNumber, Terminal } from '@fasrun/ui';
+import { Input, Button, Card, CostDisplay, Layers, ShieldCheck, TabularNumber, Terminal } from '@fasrun/ui';
 
 type ModelConfig = {
   executorChain: { executor: string; maxAttempts: number; model?: string; reasoningEffort?: string }[];
@@ -57,7 +57,7 @@ function TemplateModels({
       {config.executorChain.map((entry, index) => (
         <label key={index}>
           {entry.executor}{' '}
-          <input
+          <Input
             aria-label={entry.executor + ' 模型'}
             placeholder="留空自动选择"
             required={mode === 'fixed'}
@@ -79,7 +79,7 @@ function TemplateModels({
       ))}
       <label>
         模型白名单{' '}
-        <input name="allow" placeholder="逗号分隔，留空遵循组织策略" defaultValue={config.allowedModels.join(', ')} />
+        <Input name="allow" placeholder="逗号分隔，留空遵循组织策略" defaultValue={config.allowedModels.join(', ')} />
       </label>
       <details>
         <summary>自定义档位（fast / balanced / frontier）</summary>

@@ -2,7 +2,7 @@
 // Unit & accessibility tests for @fasrun/ui tokens, 17+6 dual-layer status badges, formatters, and UiSpecimenPage (SF-7 T001, D-1, R-platform-019.S1, TC-UI-001).
 import { readFileSync } from 'node:fs';
 import axe from 'axe-core';
-import { act, type ReactElement } from 'react';
+import { act, createRef, type ReactElement } from 'react';
 import { createRoot } from 'react-dom/client';
 import { describe, expect, it, vi } from 'vitest';
 
@@ -11,6 +11,7 @@ import {
   animateDrawerExit,
   overflowTooltip,
   Dialog,
+  Input,
   DatePicker,
   DateRangePicker,
   SlideOverDrawer,
@@ -49,6 +50,86 @@ function renderElement(node: ReactElement): { container: HTMLDivElement; unmount
     },
   };
 }
+
+describe('Input', () => {
+  it('counts edits and native form resets with the same length units as maxLength', async () => {
+    const { container, unmount } = renderElement(
+      <form>
+        <Input aria-label="视图名称" aria-describedby="hint" placeholder="请输入视图名称" maxLength={32} />
+      </form>,
+    );
+    try {
+      const field = container.querySelector('input')!;
+      const counter = container.querySelector('.fr-input-count')!;
+      expect(field.maxLength).toBe(32);
+      expect(field.getAttribute('aria-describedby')).toBe('hint ' + counter.id);
+      expect(counter.textContent).toBe('0/32');
+      act(() => {
+        field.value = '视图🚀';
+        field.dispatchEvent(new Event('input', { bubbles: true }));
+      });
+      expect(counter.textContent).toBe('4/32');
+      await act(async () => {
+        field.form!.reset();
+        await Promise.resolve();
+      });
+      expect(counter.textContent).toBe('0/32');
+    } finally {
+      unmount();
+    }
+  });
+
+  it('keeps the native input ref, validation and submission inside a counted field', () => {
+    const ref = createRef<HTMLInputElement>();
+    const { container, unmount } = renderElement(
+      <form>
+        <Input name="team" value="星🚀" count={{ current: 2, limit: 64 }} readOnly ref={ref} />
+        <Input type="number" name="days" min={1} defaultValue={0} />
+      </form>,
+    );
+    try {
+      expect(container.textContent).toBe('2/64');
+      const form = container.querySelector('form')!;
+      expect(ref.current).toBe(form.elements.namedItem('team'));
+      expect(new FormData(form).get('team')).toBe('星🚀');
+      expect(form.checkValidity()).toBe(false);
+    } finally {
+      unmount();
+    }
+  });
+
+  it('keeps embedded and decorated inputs next to icons without a second frame', () => {
+    const { container, unmount } = renderElement(
+      <label className="field-frame">
+        <Input variant="embedded" maxLength={10} />
+        <Input variant="decorated" type="search" maxLength={128} />
+      </label>,
+    );
+    try {
+      expect(container.querySelectorAll('label > input[data-fr-input]')).toHaveLength(2);
+      expect(container.querySelector('.fr-input-count')).toBeNull();
+    } finally {
+      unmount();
+    }
+  });
+
+  it('uses the controlled value and omits counters for hidden, unlimited and password fields', () => {
+    const { container, unmount } = renderElement(
+      <>
+        <Input value="我的视图" maxLength={32} readOnly />
+        <Input defaultValue="测试" maxLength={32} showCount={false} />
+        <Input type="password" maxLength={32} />
+        <Input disabled />
+      </>,
+    );
+    try {
+      expect(container.textContent).toBe('4/32');
+      expect(container.querySelectorAll('input[aria-describedby]')).toHaveLength(1);
+    } finally {
+      unmount();
+    }
+  });
+});
 
 describe('TC-UI-001 @fasrun/ui design tokens, 17+6 status badges, specimen page & accessibility (R-platform-019.S1)', () => {
   it('keeps the shared shape scale and separates controls from menus', () => {

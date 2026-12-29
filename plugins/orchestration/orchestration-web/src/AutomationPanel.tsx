@@ -1,5 +1,5 @@
 import { useEffect, useState, type FormEvent } from 'react';
-import { Button, Card } from '@fasrun/ui';
+import { Input, Button, Card } from '@fasrun/ui';
 import type {
   ScheduleRuleRecord,
   ScheduleTriggerOutcome,
@@ -195,7 +195,7 @@ export function AutomationPanel({ api }: { api: AutomationApi }) {
     <form onSubmit={save} key={editor}>
       <label>
         规则名称
-        <input name="name" required maxLength={200} />
+        <Input name="name" required maxLength={200} />
       </label>
       <label>
         目标仓库
@@ -233,11 +233,11 @@ export function AutomationPanel({ api }: { api: AutomationApi }) {
           </label>
           <label>
             Cron（分 时 日 月 周）
-            <input required value={cron} onChange={(e) => setCron(e.target.value)} />
+            <Input required value={cron} onChange={(e) => setCron(e.target.value)} />
           </label>
           <label>
             时区
-            <input name="zone" required defaultValue="Asia/Shanghai" />
+            <Input name="zone" required defaultValue="Asia/Shanghai" />
           </label>
           {api.canCreate ? (
             <>
@@ -275,7 +275,7 @@ export function AutomationPanel({ api }: { api: AutomationApi }) {
           ) : (
             <label>
               服务账号 ID
-              <input name="account" required placeholder="请向组织管理员获取团队服务账号" />
+              <Input name="account" required placeholder="请向组织管理员获取团队服务账号" />
             </label>
           )}
         </>
@@ -283,7 +283,7 @@ export function AutomationPanel({ api }: { api: AutomationApi }) {
         <>
           <label>
             来源系统
-            <input required name="source" list="hook-systems" defaultValue="GitHub" />
+            <Input required name="source" list="hook-systems" defaultValue="GitHub" />
             <datalist id="hook-systems">
               <option value="GitHub" />
               <option value="Sentry" />
@@ -291,7 +291,7 @@ export function AutomationPanel({ api }: { api: AutomationApi }) {
           </label>
           <label>
             匹配标签
-            <input name="labels" placeholder="逗号分隔，留空不限" />
+            <Input name="labels" placeholder="逗号分隔，留空不限" />
           </label>
         </>
       )}

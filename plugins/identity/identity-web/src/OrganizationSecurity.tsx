@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { Button, ConfirmDialog, Dialog, Info, Select, FasrunBrandMark, ExternalLink } from '@fasrun/ui';
+import { Button, ConfirmDialog, Dialog, Info, Input, Select, FasrunBrandMark, ExternalLink } from '@fasrun/ui';
 import {
   defaultMemberSecurity,
   defaultWatermark,
@@ -109,7 +109,8 @@ function Duration({
       <p>{description}</p>
       {value !== null && (
         <div className="os-duration field-frame">
-          <input
+          <Input
+            variant="embedded"
             aria-label={title + '数值'}
             type="number"
             min={1}
@@ -513,7 +514,7 @@ export function OrganizationSecurity({
                       </label>
                     </div>
                     {custom && (
-                      <input
+                      <Input
                         aria-label="自定义水印"
                         required
                         maxLength={64}
@@ -572,16 +573,13 @@ export function OrganizationSecurity({
                       ).map(([label, key]) => (
                         <label key={key}>
                           <span className="os-required">{label}</span>
-                          <span className="os-field field-frame">
-                            <input
-                              aria-label={label}
-                              required
-                              maxLength={32}
-                              value={draft[key]}
-                              onChange={(e) => patch({ [key]: e.target.value })}
-                            />
-                            <small>{draft[key].length}/32</small>
-                          </span>
+                          <Input
+                            aria-label={label}
+                            required
+                            maxLength={32}
+                            value={draft[key]}
+                            onChange={(e) => patch({ [key]: e.target.value })}
+                          />
                         </label>
                       ))}
                     </div>
@@ -615,7 +613,7 @@ export function OrganizationSecurity({
                     </p>
                     <label className="os-sms">
                       <span className="os-required">URL</span>
-                      <input
+                      <Input
                         required
                         type="url"
                         maxLength={1024}
@@ -626,7 +624,7 @@ export function OrganizationSecurity({
                     </label>
                     <label className="os-sms">
                       <span className="os-required">Token</span>
-                      <input
+                      <Input
                         required={needsToken}
                         autoComplete="new-password"
                         type="password"

@@ -5,7 +5,7 @@ import { useCallback, useState } from 'react';
 import { computePersonalCosts, type UsageAttributionDailyRecord } from '@fasrun/plugin-insight-common';
 import type { InsightBudget } from '@fasrun/plugin-insight-common';
 import { Surface, Drawer, spanLabel, useReport, useFindShortcut, type LoadReport } from './personal-insight-ui.js';
-import { DatePicker, Card, Settings, Search, overflowTooltip, TabBar, TabularNumber } from '@fasrun/ui';
+import { Input, DatePicker, Card, Settings, Search, overflowTooltip, TabBar, TabularNumber } from '@fasrun/ui';
 import {
   XINGHE_M5_ATTRIBUTION_DAILY_RECORDS,
   XINGHE_PORTAL_MEMBER_IDS,
@@ -315,9 +315,10 @@ export function PersonalCostsPage({
                   清除日期
                 </button>
               )}
-              <label className="ip-search">
+              <label className="ip-search field-frame">
                 <Search size={13} />
-                <input
+                <Input
+                  variant="embedded"
                   ref={searchRef}
                   type="search"
                   aria-label="搜索工作"

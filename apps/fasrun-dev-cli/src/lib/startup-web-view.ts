@@ -111,10 +111,10 @@ export function page(step: number, title: string, body: string, deadline: number
 const alertBox = (body: string, type = 'info') =>
   `<div class="alert alert-${type}" ${type === 'error' ? 'role="alert"' : ''}><span class="alert-icon">${type === 'error' || type === 'warning' ? i.warning : i.info}</span><div>${body}</div></div>`;
 const input = (label: string, key: string, value: string, attrs = 'required', tag = '') =>
-  `<label class="field-group"><span class="field-label-row"><span class="field-label">${label}</span>${tag ? `<span class="field-role-tag">${tag}</span>` : ''}</span><input class="field-input" name="${key}" ${attrs} value="${esc(value)}"></label>`;
+  `<label class="field-group"><span class="field-label-row"><span class="field-label">${label}</span>${tag ? `<span class="field-role-tag">${tag}</span>` : ''}</span><input data-fr-input="default" class="field-input" name="${key}" ${attrs} value="${esc(value)}"></label>`;
 function password(label: string, name: string, zh: string, en: string, attributes = '') {
   return `<div class="field-group"><label class="field-label" for="${name}">${label}</label>
-  <div class="input-wrap"><input class="field-input has-suffix" type="password" data-private id="${name}" name="${name}" autocomplete="new-password" spellcheck="false" maxlength="256" placeholder="${zh}" data-placeholder="${en}" ${attributes}>
+  <div class="input-wrap"><input data-fr-input="default" class="field-input has-suffix" type="password" data-private id="${name}" name="${name}" autocomplete="new-password" spellcheck="false" maxlength="256" placeholder="${zh}" data-placeholder="${en}" ${attributes}>
   <button class="btn input-suffix-btn eye-icon" data-size="xs" data-icon-only type="button" ${name === 'secret' ? 'id="eye"' : ''} aria-pressed="false" aria-label="显示内容">${i.eyeOff}${i.eye}</button></div></div>`;
 }
 const fold = (label: string, body: string, open = false) =>
@@ -344,7 +344,7 @@ function emergencyCard(login: string, password?: string) {
       <div class="vault-item"><div class="vault-item-label" id="password-label">${password ? t('初始临时密码', 'Temporary password') : t('密码', 'Password')}</div>
       <div class="vault-item-val">${
         password
-          ? `<input id="initial-password" class="mono" aria-labelledby="password-label" type="password" readonly autocomplete="off" data-private value="${esc(password)}">
+          ? `<input data-fr-input="default" id="initial-password" class="mono" aria-labelledby="password-label" type="password" readonly autocomplete="off" data-private value="${esc(password)}">
       <button type="button" class="btn copy-btn eye-icon" data-size="xs" data-icon-only aria-controls="initial-password" aria-pressed="false" aria-label="显示密码">${i.eye}${i.eyeOff}</button>
       ${iconCopy('复制密码', 'Copy password')}`
           : t('沿用已有密码', 'Unchanged')

@@ -1,5 +1,5 @@
 import { useState, type CSSProperties } from 'react';
-import { Wallet, Users, KeyRound, SlideOverDrawer, Button } from '@fasrun/ui';
+import { Input, Wallet, Users, KeyRound, SlideOverDrawer, Button } from '@fasrun/ui';
 import type { PersonalCostsResponse, InsightBudget, InsightRun, InsightWork } from '@fasrun/plugin-insight-common';
 import { Meter, spanLabel } from './personal-insight-ui.js';
 import { colors, money, percentage, sum } from './cost-metrics.js';
@@ -357,7 +357,7 @@ function BudgetDrawer({
             </b>
             <label>
               个人每周提醒上限（{currency}）
-              <input name="weekly" type="number" min=".01" step=".01" required defaultValue={weekly} />
+              <Input name="weekly" type="number" min=".01" step=".01" required defaultValue={weekly} />
             </label>
             <small>仅用于本页个人成本追踪与进度展示，不影响个人订阅额度的使用。</small>
           </section>
@@ -370,7 +370,7 @@ function BudgetDrawer({
               </b>
               <label>
                 月度预算上限（{t.currency}）
-                <input
+                <Input
                   name={'limit' + i}
                   disabled={!t.editable}
                   type="number"
@@ -382,7 +382,7 @@ function BudgetDrawer({
               </label>
               <label>
                 {t.policy?.scopeType === 'member' ? '预警百分比' : '通知团队负责人阈值（%）'}
-                <input
+                <Input
                   name={'warn' + i}
                   disabled={!t.editable}
                   type="number"

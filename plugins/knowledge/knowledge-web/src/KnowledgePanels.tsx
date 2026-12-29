@@ -1,6 +1,6 @@
 import { RemoveRow } from './ProcessConditions.js';
 import { useState } from 'react';
-import { FileText, Layers, ListChecks, Select, PenLine } from '@fasrun/ui';
+import { Input, FileText, Layers, ListChecks, Select, PenLine } from '@fasrun/ui';
 import {
   REQUIRED_SPEC_TEMPLATE_SECTIONS as required,
   REQUIRED_SPEC_ID_RULES as rules,
@@ -344,8 +344,7 @@ function GuidelineEditor({
           {(['title', 'slug'] as const).map((k, i) => (
             <label key={k} className="form-field">
               {['规范名称', '规范标识'][i]}
-              <input
-                className="input field-input"
+              <Input
                 required
                 placeholder={k === 'slug' ? '2–80 位小写字母、数字或连字符' : undefined}
                 readOnly={!!rule && k === 'slug'}
@@ -671,8 +670,7 @@ function ChapterForm({
     >
       <label className="form-field">
         章节名称
-        <input
-          className="input"
+        <Input
           required
           maxLength={120}
           placeholder="例如：安全影响"

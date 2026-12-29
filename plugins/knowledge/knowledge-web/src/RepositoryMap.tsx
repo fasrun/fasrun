@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import { Button, RefreshCw } from '@fasrun/ui';
+import { Input, Button, RefreshCw } from '@fasrun/ui';
 import { parse } from 'yaml';
 import type { CodeMapQueryResult } from '@fasrun/plugin-knowledge-common';
 import type { FasfileCacheView, RepositoryTools } from './types.js';
@@ -174,7 +174,7 @@ export function RepositoryMap({
             <p className="rt-sub">
               {map.branch} @ {map.commitSha.slice(0, 8)} {map.generatedAt && new Date(map.generatedAt).toLocaleString()}
             </p>
-            <input
+            <Input
               type="search"
               aria-label="搜索模块路径或规格编号"
               placeholder="搜索模块路径或规格编号"

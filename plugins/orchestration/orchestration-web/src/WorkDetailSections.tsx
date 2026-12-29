@@ -4,6 +4,7 @@ import { ExternalLinkIcon } from './WorkListPanels.js';
 import { relativeTime } from './work-stages.js';
 import { stageLabel, runModel } from './run-model.js';
 import {
+  Input,
   UserAvatar,
   ExecutionSpinner,
   ChevronDown,
@@ -575,7 +576,8 @@ export function ActivityRecords({
           </button>
         ))}
         <label className="wi-right">
-          <input
+          <Input
+            variant="embedded"
             type="search"
             aria-label="检索事件"
             placeholder="检索事件…"

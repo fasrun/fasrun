@@ -1,6 +1,15 @@
 // C12 Risk-Tiered Auto-Merge Rules Page: risk threshold & extra high-risk paths, observe->auto guard requiring observation records, 5 mandatory manual-approval guards, and observation revert/defect tracking + recent auto-approved list (SF-9 T009, D-4, D-8, R-orchestration-012, R-entry-010, TC-UI-009).
 import { useState } from 'react';
-import { AlertTriangle, Button, Card, CheckCircle2, GitPullRequest, ShieldCheck, TabularNumber } from '@fasrun/ui';
+import {
+  Input,
+  AlertTriangle,
+  Button,
+  Card,
+  CheckCircle2,
+  GitPullRequest,
+  ShieldCheck,
+  TabularNumber,
+} from '@fasrun/ui';
 
 export type MergeRuleModeView = 'observe' | 'auto' | 'disabled';
 
@@ -365,21 +374,13 @@ export function AdminMergeRulesPage({
                   <label htmlFor="c12-extra-path-input" style={{ fontSize: '12px', fontWeight: 600 }}>
                     追加高风险路径：
                   </label>
-                  <input
+                  <Input
                     id="c12-extra-path-input"
                     data-testid="c12-extra-path-input"
                     type="text"
                     value={extraPathInput}
                     onChange={(e) => setExtraPathInput(e.target.value)}
                     placeholder="例如：src/billing/tax/**"
-                    style={{
-                      padding: '6px 10px',
-                      borderRadius: 'var(--fasrun-radius, 3px)',
-                      border: '1px solid var(--fasrun-color-border)',
-                      backgroundColor: 'var(--fasrun-color-surface)',
-                      color: 'var(--fasrun-color-text-primary)',
-                      fontSize: '12px',
-                    }}
                   />
                   <Button
                     variant="secondary"

@@ -1,4 +1,4 @@
-import { isSearchShortcut } from '@fasrun/ui';
+import { Input, isSearchShortcut } from '@fasrun/ui';
 import { useEffect, useRef, useState } from 'react';
 import { Copy, KeyRound, ToastStack, X, Search, useFasrunLocale, type ShellToast } from '@fasrun/ui';
 import { repositoryMessages } from './repository-messages.js';
@@ -157,8 +157,9 @@ export function useManagementPage<Overlay>(
       <div className="workspace-toolbar">
         <div className="search-box" data-fasrun-form="">
           <Search size={15} />
-          <input
+          <Input
             ref={search}
+            variant="decorated"
             className="field-input search-input"
             aria-label={placeholder}
             placeholder={placeholder}

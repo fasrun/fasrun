@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Search } from '@fasrun/ui';
+import { Input, Search } from '@fasrun/ui';
 
 const categories = ['全部', '研发协作', '规格与知识', '执行与排障', '效率分析'] as const;
 type Category = (typeof categories)[number];
@@ -73,9 +73,10 @@ export function AgentSkillCenter({ busy, onApply }: { busy: boolean; onApply: (p
             <h1>Fasrun 技能中心</h1>
             <p>选择专业研发技能，一键带入上下文开启高效对话</p>
           </div>
-          <label>
+          <label className="field-frame">
             <Search size={14} />
-            <input
+            <Input
+              variant="embedded"
               type="search"
               aria-label="搜索技能"
               placeholder="搜索技能..."

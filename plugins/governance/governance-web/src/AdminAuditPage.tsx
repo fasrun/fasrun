@@ -5,7 +5,18 @@ import {
   type AuditChainVerificationSummary,
   type AuditExportFormat,
 } from '@fasrun/plugin-governance-common';
-import { Button, Card, CheckCircle2, Info, DateRangePicker, ChevronDown, UserAvatar, Select, Dialog } from '@fasrun/ui';
+import {
+  Input,
+  Button,
+  Card,
+  CheckCircle2,
+  Info,
+  DateRangePicker,
+  ChevronDown,
+  UserAvatar,
+  Select,
+  Dialog,
+} from '@fasrun/ui';
 import type { GovernanceAuditEventView } from './types.js';
 import { XINGHE_AUDIT_EVENTS } from './xinghe-governance-data.js';
 
@@ -295,7 +306,7 @@ export function AdminAuditPage({
               </option>
             ))}
           </Select>
-          <input
+          <Input
             type="search"
             aria-label="按动作、操作人或请求号筛选审计日志"
             data-testid="c7-search-input"

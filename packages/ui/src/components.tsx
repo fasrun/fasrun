@@ -1,3 +1,4 @@
+import { Input } from './Input.js';
 import { useFasrunLocale } from './locale.js';
 // Core reusable accessible UI primitives built on --fasrun-* tokens (SF-7 T001, D-1, R-platform-019).
 import { buttonMetrics, type FormSize } from './forms.js';
@@ -659,12 +660,7 @@ export function ConfirmDialog({
                   ? '輸入「' + word + '」以確認'
                   : '输入「' + word + '」以确认'}
             </span>
-            <input
-              className="field-input"
-              autoComplete="off"
-              value={value}
-              onChange={(e) => setValue(e.target.value)}
-            />
+            <Input autoComplete="off" value={value} onChange={(e) => setValue(e.target.value)} />
           </label>
         </div>
       )}

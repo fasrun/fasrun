@@ -1,5 +1,5 @@
 import type { WorkDetailTabKey } from './WorkDetailPage.js';
-import { ConfirmDialog, TicketBadge } from '@fasrun/ui';
+import { Input, ConfirmDialog, TicketBadge } from '@fasrun/ui';
 import { archivedWorkMessage, isArchivedWork, WorkInspector, ExpandIcon, type LoadInspector } from './WorkInspector.js';
 import { Copy, Terminal, PenLine, Select, SlideOverDrawer, ChevronDown, Plus } from '@fasrun/ui';
 import { repoLabel, specLabel, relativeTime } from './work-stages.js';
@@ -734,7 +734,7 @@ export function WorkListPage({
               </button>
               <label className="wl-search field-frame field-search">
                 <Search size={15} />
-                <input
+                <Input
                   type="search"
                   aria-label="搜索工作"
                   data-testid="work-list-search"

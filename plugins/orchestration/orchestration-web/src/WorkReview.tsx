@@ -4,7 +4,7 @@ import {
   StepExecutorSchema,
   type StepExecutor,
 } from '@fasrun/plugin-orchestration-common';
-import { UserAvatar, ExecutionSpinner, Select } from '@fasrun/ui';
+import { Input, UserAvatar, ExecutionSpinner, Select } from '@fasrun/ui';
 import { runModel, stageLabel, sourceLabel } from './run-model.js';
 import { useState, useEffect } from 'react';
 import { Check, RefreshCw, Play, Clock, GitPullRequest, ShieldCheck, XCircle } from '@fasrun/ui';
@@ -731,7 +731,7 @@ export function RepairAction({
       ) : (
         context.repairPr && (
           <>
-            <input
+            <Input
               aria-label="续修说明"
               placeholder="续修说明或验收问题（可选）"
               maxLength={1000}
@@ -789,7 +789,7 @@ export function RepairAction({
                     ))}
                   </select>
                 )}
-                <input
+                <Input
                   aria-label="续修模型 ID"
                   placeholder="模型 ID（可选）"
                   value={model}

@@ -1,7 +1,7 @@
 import { TEAM_GROUP_ROLES } from '@fasrun/plugin-identity-common';
 import { roleLabelZh } from './role-labels.js';
 import { useEffect, useState } from 'react';
-import { Button, ConfirmDialog, Dialog, PenLine, Plus, UserAvatar } from '@fasrun/ui';
+import { Input, Button, ConfirmDialog, Dialog, PenLine, Plus, UserAvatar } from '@fasrun/ui';
 import type { TeamInfoProps } from './ScopeInfoPage.js';
 import { XINGHE_ORG_MEMBERS } from './AdminMembersRolesPage.js';
 
@@ -140,7 +140,7 @@ export function TeamUserGroups({ teamId, teamName, api }: TeamInfoProps) {
             <Plus size={16} />
           </Button>
         </header>
-        <input
+        <Input
           type="search"
           aria-label="搜索用户组"
           placeholder="搜索用户组"
@@ -179,7 +179,7 @@ export function TeamUserGroups({ teamId, teamName, api }: TeamInfoProps) {
               <Button size="xs" variant="ghost" onClick={() => open('删除用户组')}>
                 删除用户组
               </Button>
-              <input
+              <Input
                 type="search"
                 aria-label="搜索用户名、邮箱"
                 placeholder="搜索用户名、邮箱"
@@ -191,7 +191,7 @@ export function TeamUserGroups({ teamId, teamName, api }: TeamInfoProps) {
               </Button>
             </header>
             <p>
-              绑定角色　
+              绑定角色{'\u3000'}
               {group.roleCodes?.length
                 ? group.roleCodes.map((code) => (
                     <span key={code} className="team-role-chip">
@@ -308,7 +308,7 @@ export function TeamUserGroups({ teamId, teamName, api }: TeamInfoProps) {
             ) : (
               <label>
                 用户组名称
-                <input value={name} maxLength={64} disabled={busy} onChange={(e) => rename(e.target.value)} />
+                <Input value={name} maxLength={64} disabled={busy} onChange={(e) => rename(e.target.value)} />
               </label>
             )}
             {message}

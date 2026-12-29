@@ -1,4 +1,4 @@
-import { ExecutionSpinner } from '@fasrun/ui';
+import { Input, ExecutionSpinner } from '@fasrun/ui';
 import { blockedRemoval, scriptLines, scriptTitle, shellTokens } from './terminal-shell.js';
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { terminalEntries, type LogFrame, type TerminalEntry } from './terminal-stream.js';
@@ -407,7 +407,8 @@ export function RunTerminal({
           <span className="wt-options">
             <span className="wt-grep">
               <span aria-hidden="true">/</span>
-              <input
+              <Input
+                variant="embedded"
                 ref={grep}
                 type="search"
                 aria-label="搜索终端输出"

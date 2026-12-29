@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import type { groupShellNav } from '@fasrun/frontend-app';
 import {
+  Input,
   Select,
   Network,
   UserRoundCog,
@@ -171,7 +172,8 @@ function TeamConfigNav({
         </small>
         <label className="field-frame">
           <Search size={16} aria-hidden="true" />
-          <input
+          <Input
+            variant="embedded"
             type="search"
             aria-label="搜索配置项"
             placeholder="搜索配置项"

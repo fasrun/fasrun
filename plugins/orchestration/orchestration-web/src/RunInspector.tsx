@@ -8,6 +8,7 @@ import { diffTotals } from './WorkReview.js';
 import { QueueReason, useRunLogs } from './RunDetails.js';
 import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import {
+  Input,
   ExecutionSpinner,
   Clock,
   RefreshCw,
@@ -240,7 +241,7 @@ export function RunInstructions({ run, steer }: { run: Execution; steer: Inspect
             void submit();
           }}
         >
-          <input
+          <Input
             aria-label="补充指令"
             maxLength={2000}
             placeholder="补充指令，仅用于澄清或纠偏，不能替代审批"
@@ -484,7 +485,8 @@ export function RunBody(
               {!showStream && (
                 <div className="wi-line wr-search field-frame field-search">
                   <Search size={13} />
-                  <input
+                  <Input
+                    variant="embedded"
                     type="search"
                     aria-label={chat ? '搜索对话' : '搜索终端输出'}
                     placeholder={chat ? '搜索对话' : '搜索终端输出'}
@@ -686,7 +688,7 @@ export function RunBody(
                 if (canReply && showQuestion) submit(selected?.requireNote ? selected : undefined);
               }}
             >
-              <input
+              <Input
                 ref={input}
                 aria-label="回答当前提问"
                 value={answer}

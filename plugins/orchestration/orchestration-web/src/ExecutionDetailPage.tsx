@@ -1,5 +1,6 @@
 import { useState, useEffect, useRef } from 'react';
 import {
+  Input,
   Dialog,
   UserAvatar,
   ExecutionSpinner,
@@ -324,7 +325,7 @@ function Execution({
                   setPaused(false);
                 }}
               >
-                <input
+                <Input
                   ref={input}
                   onKeyDown={(event) => {
                     if (event.key === 'Enter' && (event.metaKey || event.ctrlKey) && !event.nativeEvent.isComposing) {
@@ -332,7 +333,7 @@ function Execution({
                       event.currentTarget.form?.requestSubmit();
                     }
                   }}
-                  className="text-input"
+
                   aria-label="回答澄清提问"
                   data-testid="waiting-input-answer-field"
                   value={answerText}
@@ -424,7 +425,8 @@ function Execution({
           >
             <label className="inject-input-wrap">
               <span className="inject-prefix">注入上下文</span>
-              <input
+              <Input
+                variant="embedded"
                 aria-label="向执行中的 Agent 发送补充指示"
                 data-testid="intervene-instruction-input"
                 value={instructionText}
@@ -591,7 +593,8 @@ function ExecutionPanels({
           </strong>
           {canViewLogs && (
             <div className="log-tools">
-              <input
+              <Input
+                variant="embedded"
                 type="search"
                 className="log-search"
                 aria-label="筛选日志"

@@ -1,6 +1,6 @@
 import type { WorkCreateOptions, WorkLaunch } from '@fasrun/plugin-orchestration-common';
 import { WorkCreateDrawer } from './WorkCreateDrawer.js';
-import { Select } from '@fasrun/ui';
+import { Input, Select } from '@fasrun/ui';
 // B6 Create Work Form Page aligned with 1.6 Figma prototype & R-orchestration-010 (SF-8 T010, D-9, TC-UI-005).
 import { useState, type FormEvent } from 'react';
 import { Button, Card, CostDisplay, Plus, ShieldCheck, TabularNumber } from '@fasrun/ui';
@@ -286,15 +286,14 @@ function StandaloneWorkPage({
 
         <label className="field-group field-label" style={labelStyle}>
           <span>最大重规划次数</span>
-          <input
-            className="field-input"
+          <Input
             type="number"
             min={0}
             max={5}
             data-testid="create-work-max-replans"
             value={maxReplans}
             onChange={(e) => setMaxReplans(Math.max(0, Math.min(5, Number(e.target.value) || 0)))}
-            style={{ ...inputStyle, fontFamily: 'var(--fasrun-font-mono)' }}
+            style={{ fontFamily: 'var(--fasrun-font-mono)' }}
           />
         </label>
       </div>
@@ -470,16 +469,15 @@ function StandaloneWorkPage({
 
             <label className="field-group field-label" style={labelStyle}>
               <span>工作标题</span>
-              <input
+              <Input
                 type="text"
-                className="field-input"
+
                 name="title"
                 maxLength={500}
                 data-testid="create-work-title"
                 placeholder="例如：订单结算服务补齐幂等重试与对账监控"
                 value={title}
                 onChange={(e) => setTitle(e.target.value)}
-                style={inputStyle}
               />
             </label>
 

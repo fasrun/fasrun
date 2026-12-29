@@ -1,5 +1,5 @@
 import { useRef, useState } from 'react';
-import { Button } from '@fasrun/ui';
+import { Input, Button } from '@fasrun/ui';
 
 export function SecretCopy({ value, label, hide }: { value: string; label: string; hide?: () => void }) {
   const input = useRef<HTMLInputElement>(null);
@@ -20,7 +20,7 @@ export function SecretCopy({ value, label, hide }: { value: string; label: strin
   }
   return (
     <div className="mi-row" style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
-      <input ref={input} aria-label={label} value={value} readOnly onFocus={(e) => e.target.select()} />
+      <Input ref={input} aria-label={label} value={value} readOnly onFocus={(e) => e.target.select()} />
       <Button type="button" onClick={() => void copy()}>
         {label.includes('Token') ? '复制 Token' : '复制链接'}
       </Button>

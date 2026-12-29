@@ -11,7 +11,7 @@ import type { DirectoryCandidate, InvitationSummary } from '@fasrun/plugin-ident
 import { BASE_ROLES, APPROVAL_ROLES, GOVERNANCE_ROLES, RESOURCE_ROLES, roleLabelZh } from './role-labels.js';
 import { RoleOptions } from './RoleOptions.js';
 import { Assets, MemberDetails, RoleChecks, departmentPath, useMemberInfo, type Preview } from './MemberGovernance.js';
-import { Select, Button, OverlayPortal, PenLine, SlideOverDrawer } from '@fasrun/ui';
+import { Input, Select, Button, OverlayPortal, PenLine, SlideOverDrawer } from '@fasrun/ui';
 import { InvitationActions, InvitationRecords } from './InvitationRecords.js';
 import { MemberHeader, OrganizationMembers } from './OrganizationMembers.js';
 import { MemberDirectory, type DirectoryView } from './MemberDirectory.js';
@@ -828,15 +828,15 @@ function MemberWorkspace({
                     <>
                       <label>
                         最大使用人数
-                        <input name="limit" type="number" min={1} max={1000} defaultValue={10} required />
+                        <Input name="limit" type="number" min={1} max={1000} defaultValue={10} required />
                       </label>
                       <label>
                         有效小时数
-                        <input name="hours" type="number" min={1} max={720} defaultValue={168} required />
+                        <Input name="hours" type="number" min={1} max={720} defaultValue={168} required />
                       </label>
                       <label>
                         限定邮箱域名
-                        <input name="domains" placeholder="example.com" />
+                        <Input name="domains" placeholder="example.com" />
                       </label>
                     </>
                   )}
@@ -921,11 +921,11 @@ function MemberWorkspace({
                 <>
                   <label>
                     团队名称
-                    <input name="name" required defaultValue={selected?.name} />
+                    <Input name="name" required defaultValue={selected?.name} />
                   </label>
                   <label>
                     团队标识
-                    <input name="slug" required defaultValue={selected?.slug} />
+                    <Input name="slug" required defaultValue={selected?.slug} />
                   </label>
                   {admin && (
                     <label>
@@ -977,7 +977,7 @@ function MemberWorkspace({
                           ))}
                       </select>
                     ) : (
-                      <input name="member" placeholder="输入组织成员邮箱或编号" required />
+                      <Input name="member" placeholder="输入组织成员邮箱或编号" required />
                     )}
                   </label>
                 </>
@@ -1011,7 +1011,7 @@ function MemberWorkspace({
                   )}
                   <label>
                     离职原因
-                    <input name="reason" required />
+                    <Input name="reason" required />
                   </label>
                 </>
               )}

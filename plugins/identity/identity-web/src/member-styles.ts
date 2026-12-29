@@ -10,7 +10,8 @@ export const memberStyles = `
 .mi nav button{padding:12px;border-bottom:2px solid transparent;font-weight:600}
 .mi nav button[aria-pressed=true]{color:var(--accent);border-color:currentColor}
 .mi-roles{max-width:42%}.mi b,.mi-roles span,.mi em{background:var(--fill);padding:3px 9px;border-radius:var(--fasrun-radius,3px);font-size:12px;font-style:normal}
-.mi input:not([type=checkbox]),.mi textarea,.mi select{box-sizing:border-box;font:inherit;padding:9px 10px;color:inherit;border:1px solid var(--line);border-radius:var(--fasrun-radius,3px);background:var(--bg)}
+.mi-row > :is(input[data-fr-input=default], .fr-input){flex:1 1 160px}
+.mi textarea,.mi select{box-sizing:border-box;font:inherit;padding:9px 10px;color:inherit;border:1px solid var(--line);border-radius:var(--fasrun-radius,3px);background:var(--bg)}
 .mi-panel{min-width:0;overflow-wrap:anywhere}
 .mi-checks fieldset,.mi-panel fieldset,.mi-panel nav,.member-directory nav{display:flex;align-items:center;gap:var(--fasrun-space-2);flex-wrap:wrap}
 .mi-panel fieldset{border:1px solid var(--line);padding:var(--fasrun-space-3);border-radius:var(--fasrun-radius, 3px)}
@@ -158,7 +159,7 @@ export const directoryStyles = `
 .member-directory .tm-bar button.fr-select{width:142px;justify-content:space-between}
 .member-directory .tm-bar button.fr-select:first-of-type{width:120px}
 .member-directory .tm-bar label svg{position:absolute;left:11px;top:9px;color:var(--muted)}
-.member-directory .tm-bar input[type=search],.member-directory .tm-bar button.fr-select{font:inherit;font-size:13px;line-height:normal;color:inherit;background:var(--paper);border:1px solid var(--line);border-radius:var(--fasrun-radius,3px);padding:0 10px;height:34px;max-width:100%}
+.member-directory .tm-bar button.fr-select{font:inherit;font-size:13px;line-height:normal;color:inherit;background:var(--paper);border:1px solid var(--line);border-radius:var(--fasrun-radius,3px);padding:0 10px;height:34px;max-width:100%}
 .member-directory .tm-bar input[type=search]{width:100%;padding-left:33px}
 .member-directory .tm-batch{order:10;position:sticky;bottom:0;z-index:1;background:var(--blue);color:var(--brand);justify-content:flex-start}
 .member-directory .tm-scroll{flex:1;overflow:auto;min-height:0}

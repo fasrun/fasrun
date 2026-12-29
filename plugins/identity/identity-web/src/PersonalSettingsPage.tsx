@@ -1,6 +1,7 @@
 // B19 Personal Settings 4-Tab Page (Profile, Roles & Permissions, Preferences, Connections & Notifications with <= 90d one-time PAT) (SF-8 T010, D-9, R-identity-008, TC-UI-005).
 import { useState, type FormEvent } from 'react';
 import {
+  Input,
   Button,
   Card,
   Check,
@@ -364,25 +365,24 @@ export function PersonalSettingsPage({
                 >
                   <label style={{ display: 'grid', gap: '4px', fontSize: '12px' }}>
                     <span>令牌名称</span>
-                    <input
+                    <Input
                       type="text"
                       aria-label="令牌名称"
                       data-testid="pat-name-input"
                       placeholder="例如：CLI 脚本访问令牌"
                       value={patName}
                       onChange={(e) => setPatName(e.target.value)}
-                      style={inputStyle}
                     />
                   </label>
                   <label style={{ display: 'grid', gap: '4px', fontSize: '12px' }}>
                     <span>有效期（1–90 天）</span>
-                    <input
+                    <Input
                       type="number"
                       aria-label="令牌有效期天数"
                       data-testid="pat-days-input"
                       value={patDays}
                       onChange={(e) => setPatDays(Number(e.target.value))}
-                      style={{ ...inputStyle, fontFamily: 'var(--fasrun-font-mono)' }}
+                      style={{ fontFamily: 'var(--fasrun-font-mono)' }}
                     />
                   </label>
                   <Button type="submit" variant="primary" data-testid="pat-create-btn">
@@ -558,15 +558,4 @@ const ddStyle: React.CSSProperties = {
   margin: '4px 0 0',
   fontWeight: 600,
   color: 'var(--fasrun-color-text-primary)',
-};
-
-const inputStyle: React.CSSProperties = {
-  width: '100%',
-  boxSizing: 'border-box',
-  padding: '7px 10px',
-  borderRadius: 'var(--fasrun-radius, 3px)',
-  border: '1px solid var(--fasrun-color-border)',
-  backgroundColor: 'var(--fasrun-color-surface)',
-  color: 'var(--fasrun-color-text-primary)',
-  fontSize: '13px',
 };

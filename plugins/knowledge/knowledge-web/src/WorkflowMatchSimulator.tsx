@@ -1,5 +1,5 @@
 import { useState, type ReactNode } from 'react';
-import { Select } from '@fasrun/ui';
+import { Input, Select } from '@fasrun/ui';
 import {
   matchWorkflowTemplate,
   PROCESS_RULES,
@@ -78,8 +78,7 @@ export function WorkflowMatchSimulator({
           </label>
           <label className="form-field">
             涉及仓库数
-            <input
-              className="input"
+            <Input
               type="number"
               min={1}
               value={repos}
@@ -88,13 +87,7 @@ export function WorkflowMatchSimulator({
           </label>
           <label className="form-field">
             预计天数
-            <input
-              className="input"
-              type="number"
-              min={0}
-              value={days}
-              onChange={(e) => estimate(Math.max(0, Number(e.target.value)))}
-            />
+            <Input type="number" min={0} value={days} onChange={(e) => estimate(Math.max(0, Number(e.target.value)))} />
           </label>
         </div>
         <div className="k-row">

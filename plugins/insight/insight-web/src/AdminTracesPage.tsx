@@ -1,4 +1,4 @@
-import { TicketBadge } from '@fasrun/ui';
+import { Input, TicketBadge } from '@fasrun/ui';
 // C2 Observable Execution Traces Page: Search, Span Tree Waterfall, Correlated Logs & Audit Usage Reconciliation (SF-7 T009, D-7, D-8, 1.6 Figma 可观测执行链路, TC-UI-004).
 import { useEffect, useMemo, useState } from 'react';
 import {
@@ -228,20 +228,12 @@ export function AdminTracesPage({
       {/* Filter Bar */}
       <div style={{ display: 'flex', flexWrap: 'wrap', gap: 'var(--fasrun-space-3)', alignItems: 'center' }}>
         <div
-          style={{
-            display: 'flex',
-            alignItems: 'center',
-            gap: '8px',
-            flex: '1 1 260px',
-            maxWidth: '420px',
-            padding: '7px 12px',
-            borderRadius: 'var(--fasrun-radius, 3px)',
-            border: '1px solid var(--fasrun-color-border)',
-            backgroundColor: 'var(--fasrun-color-surface)',
-          }}
+          className="field-frame"
+          style={{ display: 'flex', alignItems: 'center', gap: '8px', flex: '1 1 260px', maxWidth: '420px' }}
         >
           <Search size={14} aria-hidden="true" />
-          <input
+          <Input
+            variant="embedded"
             type="search"
             aria-label="按工作编号、执行号或 Trace ID 搜索链路"
             data-testid="traces-search-input"

@@ -1,4 +1,4 @@
-import { ExecutionSpinner, WorkDetailLink } from '@fasrun/ui';
+import { Input, ExecutionSpinner, WorkDetailLink } from '@fasrun/ui';
 import {
   DEFAULT_CONCURRENCY_LIMITS,
   MemberLabelsSchema,
@@ -624,15 +624,13 @@ export function MachineDrawer({
                 </div>
                 {labels.map(([key, value], i) => (
                   <div className="pool-line" key={i}>
-                    <input
-                      className="input"
+                    <Input
                       aria-label={'标签键 ' + (i + 1)}
                       value={key}
                       placeholder="gpu"
                       onChange={(e) => setLabels(labels.map((pair, j) => (i === j ? [e.target.value, value] : pair)))}
                     />
-                    <input
-                      className="input"
+                    <Input
                       aria-label={'标签值 ' + (i + 1)}
                       value={value}
                       placeholder="m4"
@@ -662,8 +660,8 @@ export function MachineDrawer({
                 <div className="kv-grid node-fields">
                   <label>
                     机器名称
-                    <input
-                      className="input mono"
+                    <Input
+                      className="mono"
                       value={name}
                       maxLength={120}
                       disabled={busy || !options.onSave}

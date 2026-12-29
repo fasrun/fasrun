@@ -57,13 +57,13 @@ export const workspaceStyles = `
 .c9-connectors .mapping-heading button.fr-select{width:min(180px,100%)}
 .c9-connectors .c9-body .form-group>button.fr-select{width:100%}
 .c9-connectors .cx-toolbar .search-box{width:min(300px,100%)}
-.c9-connectors .cx-toolbar .search-box .field-input.search-input{height:32px;width:100%;font-size:12.5px;padding:0 46px 0 32px;background:var(--fasrun-bg-surface)}
+.c9-connectors .cx-toolbar .search-box .field-input.search-input{width:100%;padding:0 46px 0 32px}
 .c9-connectors .cx-toolbar .search-box .field-input.search-input:not(:focus){border-color:var(--cx-outline)}
 .c9-connectors .cx-toolbar .search-box>svg{color:var(--cx-faint)}
 .cx-toolbar .kbd-hint{position:absolute;right:7px;top:50%;transform:translateY(-50%);font:inherit;font-size:11px;line-height:17px;color:var(--cx-faint);background:var(--cx-pale);border:1px solid var(--cx-outline);border-radius:5px;padding:0 5px;pointer-events:none}
 .c9-connectors .cx-pages .btn{height:30px}
 .cx-pages .cx-jump{display:inline-flex;align-items:center;gap:8px;white-space:nowrap;color:var(--cx-caption)}
-.c9-connectors .cx-pages .cx-jump input.field-input{width:48px;height:30px;text-align:center;border-radius:8px;border:1px solid var(--cx-outline);color:var(--fasrun-color-text-primary);background:var(--fasrun-bg-surface);font-size:12px;padding:0 6px;font-variant-numeric:tabular-nums;appearance:textfield}
+.c9-connectors .cx-pages .cx-jump input.field-input{width:48px;height:30px;text-align:center;border-radius:var(--fasrun-radius,3px);border:1px solid var(--cx-outline);color:var(--fasrun-color-text-primary);background:var(--fasrun-bg-surface);font-size:12px;padding:0 6px;font-variant-numeric:tabular-nums;appearance:textfield}
 .cx-jump input::-webkit-inner-spin-button,.cx-jump input::-webkit-outer-spin-button{appearance:none;margin:0}
 .cx-pages{border-bottom:0;border-top:var(--cx-line)}
 .cx-batch{background:var(--fasrun-brand-50)}
@@ -141,7 +141,7 @@ export const workspaceStyles = `
 .c9-connectors .mapping-grid .map-line{grid-template-columns:56px minmax(0,1fr) 76px;gap:6px;border:var(--cx-line);border-radius:8px;background:var(--cx-pale);color:var(--cx-label);padding:7px 9px;font-size:12px;font-weight:600}
 .c9-connectors .mapping-grid .status-line{display:flex;align-items:stretch;flex-direction:column;background:none;color:inherit;border:none;padding:0}
 .c9-connectors .c9-body .mapping-grid input.field-input,.c9-connectors .mapping-grid button.fr-select[role=combobox]{width:100%;min-width:0;height:32px;font-size:12.5px;padding:0 9px;font-weight:400;color:var(--fasrun-color-text-primary);border-color:var(--cx-outline);border-radius:8px}
-.c9-connectors .c9-body .mapping-grid input.field-input,.c9-connectors .c9-body textarea.mono{font-family:var(--fasrun-font-mono,monospace)}
+.c9-connectors .c9-body .mapping-grid .fr-input > input,.c9-connectors .c9-body textarea.mono{font-family:var(--fasrun-font-mono,monospace)}
 .c9-connectors .form-section{gap:16px}
 .cx-app-ids{display:grid;gap:12px;grid-template-columns:repeat(2,minmax(0,1fr))}
 .cx-platforms .platform-option{border:1.5px solid var(--cx-outline);border-radius:8px;min-height:61px;gap:11px;line-height:1.3;cursor:pointer}

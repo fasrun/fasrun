@@ -2,6 +2,7 @@
 import { type ReactNode, useEffect, useId, useRef, useMemo, useState } from 'react';
 import { SEARCH_ENTITY_TYPES, type SearchEntityType } from '@fasrun/plugin-entry-common';
 import {
+  Input,
   Dialog,
   overflowTooltip,
   ExecutionSpinner,
@@ -301,7 +302,8 @@ function Palette({
       >
         <header>
           <Search size={16} strokeWidth={1.75} />
-          <input
+          <Input
+            variant="embedded"
             ref={input}
             data-initial-focus=""
             role="combobox"
@@ -456,7 +458,8 @@ export function SearchResultsPage({ state, actions, initialQuery = '', onNavigat
         >
           <div className="as-input field-frame">
             <Search size={17} aria-hidden="true" />
-            <input
+            <Input
+              variant="embedded"
               ref={input}
               type="search"
               aria-label="跨领域搜索输入框"

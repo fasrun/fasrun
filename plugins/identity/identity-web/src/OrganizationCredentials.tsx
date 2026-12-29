@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { Button, ConfirmDialog, Dialog, Info, Select, UserAvatar } from '@fasrun/ui';
+import { Input, Button, ConfirmDialog, Dialog, Info, Select, UserAvatar } from '@fasrun/ui';
 import type { PersonalAccessToken, ServiceAccount, ServiceAccountToken } from '@fasrun/plugin-identity-common';
 import { SecretCopy } from './SecretCopy.js';
 import type { OrganizationInfoProps } from './ScopeInfoPage.js';
@@ -201,12 +201,12 @@ export function OrganizationCredentials({ api, orgId, actorId }: OrganizationInf
               {!account && (
                 <label>
                   名称
-                  <input name="name" required maxLength={120} pattern=".*\S.*" />
+                  <Input name="name" required maxLength={120} pattern=".*\S.*" />
                 </label>
               )}
               <label>
                 有效期（天）
-                <input name="days" required type="number" defaultValue={7} min={1} max={365} />
+                <Input name="days" required type="number" defaultValue={7} min={1} max={365} />
               </label>
               {account ? (
                 <label>

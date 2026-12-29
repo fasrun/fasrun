@@ -1,7 +1,17 @@
 // C10 Proactive Work Management Page: proactive work rules, org/team 3-tier receive modes (off/observe/auto) with org_admin confirmation dialog & audit notice, and observation records convert-to-work / ignore loop (SF-9 T009, D-3, D-8, R-orchestration-011, R-entry-010, TC-UI-009).
 import { AutomationPanel, type AutomationApi } from './AutomationPanel.js';
 import { useState } from 'react';
-import { Dialog, Activity, AlertTriangle, Button, Card, CheckCircle2, ShieldCheck, TabularNumber } from '@fasrun/ui';
+import {
+  Input,
+  Dialog,
+  Activity,
+  AlertTriangle,
+  Button,
+  Card,
+  CheckCircle2,
+  ShieldCheck,
+  TabularNumber,
+} from '@fasrun/ui';
 
 export type ProactiveReceiveMode = 'off' | 'observe' | 'auto';
 
@@ -524,59 +534,35 @@ function ProactiveOverview({
               <label htmlFor="c10-new-rule-name" style={{ fontSize: '12px', fontWeight: 600 }}>
                 新增规则名称
               </label>
-              <input
+              <Input
                 id="c10-new-rule-name"
                 type="text"
                 value={newRuleName}
                 onChange={(e) => setNewRuleName(e.target.value)}
                 placeholder="例如：回归测试失败自动分诊"
-                style={{
-                  padding: '7px 10px',
-                  borderRadius: 'var(--fasrun-radius, 3px)',
-                  border: '1px solid var(--fasrun-color-border)',
-                  backgroundColor: 'var(--fasrun-color-surface)',
-                  color: 'var(--fasrun-color-text-primary)',
-                  fontSize: '13px',
-                }}
               />
             </div>
             <div style={{ display: 'grid', gap: '4px' }}>
               <label htmlFor="c10-new-rule-source" style={{ fontSize: '12px', fontWeight: 600 }}>
                 来源通配符
               </label>
-              <input
+              <Input
                 id="c10-new-rule-source"
                 type="text"
                 placeholder="jira:PROJECT/*"
                 value={newRuleSource}
                 onChange={(e) => setNewRuleSource(e.target.value)}
-                style={{
-                  padding: '7px 10px',
-                  borderRadius: 'var(--fasrun-radius, 3px)',
-                  border: '1px solid var(--fasrun-color-border)',
-                  backgroundColor: 'var(--fasrun-color-surface)',
-                  color: 'var(--fasrun-color-text-primary)',
-                  fontSize: '13px',
-                }}
               />
             </div>
             <div style={{ display: 'grid', gap: '4px' }}>
               <label htmlFor="c10-new-rule-cond" style={{ fontSize: '12px', fontWeight: 600 }}>
                 触发条件表达式
               </label>
-              <input
+              <Input
                 id="c10-new-rule-cond"
                 type="text"
                 value={newRuleCondition}
                 onChange={(e) => setNewRuleCondition(e.target.value)}
-                style={{
-                  padding: '7px 10px',
-                  borderRadius: 'var(--fasrun-radius, 3px)',
-                  border: '1px solid var(--fasrun-color-border)',
-                  backgroundColor: 'var(--fasrun-color-surface)',
-                  color: 'var(--fasrun-color-text-primary)',
-                  fontSize: '13px',
-                }}
               />
             </div>
             <Button disabled={readOnly} type="submit" variant="primary">

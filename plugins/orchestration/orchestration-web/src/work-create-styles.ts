@@ -12,7 +12,7 @@ export const workCreateStyles = `
   & .seg-tab:disabled:has([data-logo]){opacity:1;color:var(--fasrun-color-text-muted)}
   & .seg-tab [data-logo]{flex:none}
   & .field-block{min-width:0}
-  & :is(.field-input,button.fr-select[role=combobox]){min-width:0;width:100%;height:38px;border-radius:9px;font-size:13.5px;padding-inline:12px}
+  & :is(textarea.field-input,button.fr-select[role=combobox]){min-width:0;width:100%;height:38px;border-radius:9px;font-size:13.5px;padding-inline:12px}
   & textarea.field-input{min-height:96px;height:auto}
   & .wc-reset{min-width:51px;background:none;border:none;color:var(--fasrun-color-text-secondary);box-shadow:none;padding:6px 12px}
   & .fr-form-footer{box-sizing:border-box;justify-content:space-between;padding:13px 24px;gap:14px}

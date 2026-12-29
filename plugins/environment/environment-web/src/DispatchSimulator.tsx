@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Dialog, Select } from '@fasrun/ui';
+import { Input, Dialog, Select } from '@fasrun/ui';
 import {
   EXECUTOR_KEYS,
   DEFAULT_CONCURRENCY_LIMITS,
@@ -229,12 +229,7 @@ export function DispatchSimulator({
         </div>
         <label>
           所需能力标签
-          <input
-            className="input"
-            placeholder="os=darwin, arch=arm64"
-            value={labels}
-            onChange={(e) => setLabels(e.target.value)}
-          />
+          <Input placeholder="os=darwin, arch=arm64" value={labels} onChange={(e) => setLabels(e.target.value)} />
         </label>
         <small>仅按可见节点和默认模型策略模拟，不派单。其他成员不能使用你的个人订阅。</small>
         <div aria-live="polite" className="pool-result">

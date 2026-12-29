@@ -6,7 +6,7 @@ import {
   TEAM_SERVICE_SCOPES,
   type ServiceAccountToken,
 } from '@fasrun/plugin-identity-common';
-import { Button, ConfirmDialog } from '@fasrun/ui';
+import { Input, Button, ConfirmDialog } from '@fasrun/ui';
 import type { MemberApi } from './MemberManagement.js';
 import { SecretCopy } from './SecretCopy.js';
 
@@ -70,7 +70,7 @@ export function ServiceAccounts({ api }: { api: MemberApi }) {
   return (
     <>
       <form className="mi-row" onSubmit={create}>
-        <input name="name" aria-label="服务账号名称" placeholder="服务账号名称" required maxLength={200} />
+        <Input name="name" aria-label="服务账号名称" placeholder="服务账号名称" required maxLength={200} />
         <select name="scope" aria-label="服务账号范围">
           {api.data.canAdmin && <option value="">全组织</option>}
           {api.data.teams.map((t) => (
@@ -128,7 +128,7 @@ export function ServiceAccounts({ api }: { api: MemberApi }) {
                   </label>
                   <label>
                     有效天数
-                    <input name="days" type="number" min={1} max={365} defaultValue={90} required />
+                    <Input name="days" type="number" min={1} max={365} defaultValue={90} required />
                   </label>
                   <Button type="submit" disabled={busy}>
                     签发 Token

@@ -277,7 +277,7 @@ span.fr-select-grouped[role=listbox]{
 [data-theme=light] .fr-provider-name{background:#f0f6ff;border-color:#dbeafe}
 .fr-provider-heading h2{font-size:16.5px;line-height:1.3;margin:0;font-weight:700;overflow-wrap:anywhere;max-height:3.9em;overflow:auto}
 .fr-overlay-content{overflow:auto;padding:16px 18px;flex:1;min-height:0}
-.fr-dialog input{background:var(--fasrun-bg-canvas);color:inherit;border:1px solid var(--fasrun-border-strong)}
+.fr-dialog :where(input:not([data-fr-input], .fr-input input)){background:var(--fasrun-bg-canvas);color:inherit;border:1px solid var(--fasrun-border-strong)}
 `,
   renderCssRule(":root, [data-theme='light']", FASRUN_LIGHT_TOKENS),
   renderCssRule("[data-theme='dark']", FASRUN_DARK_TOKENS),

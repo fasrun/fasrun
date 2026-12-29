@@ -9,6 +9,7 @@ import {
 import { SecretCopy } from './SecretCopy.js';
 import { roleLabelZh } from './role-labels.js';
 import {
+  Input,
   SlideOverDrawer,
   ConfirmDialog,
   AlertTriangle,
@@ -379,29 +380,29 @@ export function PlatformOrganizationsPage({
               >
                 <label>
                   组织名称
-                  <input name="name" style={inputStyle} required defaultValue={editing.name} />
+                  <Input name="name" required defaultValue={editing.name} />
                 </label>
                 <label>
                   月度预算（USD）
-                  <input
+                  <Input
                     name="budget"
                     type="number"
                     step="0.01"
                     min="0"
-                    style={inputStyle}
+
                     required
                     defaultValue={editing.initialMonthlyBudgetUsd ?? 0}
                   />
                 </label>
                 <label>
                   PAT 上限（天）
-                  <input
+                  <Input
                     name="pat"
                     type="number"
                     min="1"
                     max="90"
                     required
-                    style={inputStyle}
+
                     defaultValue={editing.maxPatDays}
                   />
                 </label>
@@ -480,70 +481,64 @@ export function PlatformOrganizationsPage({
               >
                 <label style={{ display: 'grid', gap: '4px', fontSize: '12px' }}>
                   <span>组织名称</span>
-                  <input
+                  <Input
                     type="text"
                     aria-label="新组织名称"
                     data-testid="c14-org-name-input"
                     placeholder="例如：星河智算研究院"
                     value={name}
                     onChange={(e) => setName(e.target.value)}
-                    style={inputStyle}
                   />
                 </label>
                 <label style={{ display: 'grid', gap: '4px', fontSize: '12px' }}>
                   <span>组织标识（slug）</span>
-                  <input
+                  <Input
                     type="text"
                     aria-label="新组织标识"
                     data-testid="c14-org-slug-input"
                     placeholder="例如：XingHe-AI-Lab"
                     value={slug}
                     onChange={(e) => setSlug(e.target.value)}
-                    style={inputStyle}
                   />
                 </label>
                 <label style={{ display: 'grid', gap: '4px', fontSize: '12px' }}>
                   <span>首位组织管理员姓名</span>
-                  <input
+                  <Input
                     type="text"
                     aria-label="首位组织管理员姓名"
                     data-testid="c14-admin-name-input"
                     placeholder="例如：陆沉舟"
                     value={adminName}
                     onChange={(e) => setAdminName(e.target.value)}
-                    style={inputStyle}
                   />
                 </label>
                 <label style={{ display: 'grid', gap: '4px', fontSize: '12px' }}>
                   <span>首位组织管理员邮箱</span>
-                  <input
+                  <Input
                     type="email"
                     aria-label="首位组织管理员邮箱"
                     data-testid="c14-admin-email-input"
                     placeholder="lu.chenzhou@xinghe.tech"
                     value={adminEmail}
                     onChange={(e) => setAdminEmail(e.target.value)}
-                    style={inputStyle}
                   />
                 </label>
                 <label style={{ display: 'grid', gap: '4px', fontSize: '12px' }}>
                   <span>初始月度预算（USD）</span>
-                  <input
+                  <Input
                     type="number"
                     aria-label="初始月度预算"
                     value={budgetUsd}
                     onChange={(e) => setBudgetUsd(e.target.value)}
-                    style={inputStyle}
                   />
                 </label>
                 <label style={{ display: 'grid', gap: '4px', fontSize: '12px' }}>
                   <span>PAT 最长有效期（≤90天）</span>
-                  <input
+                  <Input
                     type="number"
                     aria-label="PAT 最长有效期"
                     value={maxPatDays}
                     onChange={(e) => setMaxPatDays(e.target.value)}
-                    style={inputStyle}
                   />
                 </label>
               </div>
@@ -583,11 +578,11 @@ export function PlatformOrganizationsPage({
             subtitle="仅展示组织元数据与生命周期状态，不暴露组织业务数据"
           >
             <div style={{ display: 'grid', gap: '10px' }}>
-              <input
+              <Input
                 type="search"
                 aria-label="搜索组织"
                 placeholder="搜索组织名称或标识"
-                style={inputStyle}
+
                 value={q}
                 onChange={(e) => search(e.target.value)}
               />

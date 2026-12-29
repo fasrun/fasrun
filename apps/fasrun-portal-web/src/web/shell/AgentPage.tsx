@@ -1,5 +1,6 @@
 import { useEffect, useId, useLayoutEffect, useRef, useState, useMemo, type ReactNode } from 'react';
 import {
+  Input,
   ExecutionSpinner,
   Search,
   GitBranch,
@@ -382,9 +383,10 @@ function History({
       >
         <Workflow size={14} /> 技能中心 <span>{skillCount}</span>
       </button>
-      <label>
+      <label className="field-frame">
         <Search size={14} />
-        <input
+        <Input
+          variant="embedded"
           type="search"
           aria-label="搜索历史对话"
           placeholder="搜索历史对话…"

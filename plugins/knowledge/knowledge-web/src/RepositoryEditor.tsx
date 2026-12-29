@@ -1,5 +1,6 @@
 import { matchesIntegrationScope, selectIntegration } from '@fasrun/plugin-connect-common';
 import {
+  Input,
   AlertTriangle,
   ArrowLeft,
   Check,
@@ -460,7 +461,8 @@ export function RepositoryEditor({
                     </div>
                     <div className="repo-path field-frame">
                       <span>{provider === 'github' ? 'github.com/' : 'https://'}</span>
-                      <input
+                      <Input
+                        variant="embedded"
                         ref={address}
                         aria-invalid={!!addressError}
                         aria-describedby={addressError ? fieldId + '-error' : undefined}
@@ -563,12 +565,7 @@ export function RepositoryEditor({
                     {management && (
                       <label className="field-group">
                         <span className="field-label">{msg('默认分支')}</span>
-                        <input
-                          className="field-input"
-                          readOnly
-                          value={branch ?? ''}
-                          placeholder={msg('留空自动读取，如 main')}
-                        />
+                        <Input readOnly value={branch ?? ''} placeholder={msg('留空自动读取，如 main')} />
                       </label>
                     )}
                     <div className="field-group">

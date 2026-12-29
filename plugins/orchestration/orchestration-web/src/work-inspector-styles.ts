@@ -161,7 +161,7 @@ ${terminalStyles}
 .wi .wi-question>.wi-line>span{font-weight:500}
 .wi .wi-question>p{margin:0;color:var(--ink);font-size:13.5px;line-height:1.55}
 .wi .wi-question button:not(.fr-btn){white-space:normal;text-align:left;max-width:100%;overflow-wrap:anywhere}
-.wi .wi-question input{flex:1;border-radius:7px;padding:6px 10px;background:var(--paper);border:1px solid var(--line);font:inherit;color:inherit}
+.wi .wi-question :is(input[data-fr-input=default],.fr-input){flex:1}
 .wi-heading .wl-badge[data-fasrun-status=waiting_input]{display:inline-flex;align-items:center;gap:5px}
 
 .wi-heading[data-full=false] .wi-actions{align-items:center}
@@ -362,14 +362,13 @@ ${terminalStyles}
 .wr-body .wr-toolbar button[aria-pressed]:focus:not(:focus-visible){outline:0;box-shadow:none}
 .wr-body .wr-live{color:var(--muted);font-size:12px}
 .wr-body .wr-tools button:not(.fr-btn){height:25px;min-height:25px;padding:0 8px;font-size:11.5px;line-height:1}
-.wr-body .wr-toolbar .wr-search,.wr-body .wr-compose input{border:1px solid var(--line);border-radius:7px;color:var(--muted);padding:5px 9px;background:var(--paper);font-size:12px}
 .wr-body .wr-toolbar .wr-search{width:170px;height:28px;flex-wrap:nowrap;gap:7px}
 .wr-body .wr-toolbar .wr-search input{border:none;background:none;color:var(--ink);font:inherit;flex:1;outline:none;padding:0}
 .wr-body .wr-tools button.wr-refresh{font-size:0;gap:0;padding:0 6px}
 .wr-body .wr-compose button.wi-brand{background:#2563eb}
 .wr-body .wr-toolbar .wr-search:focus-within,.wr-body .wr-compose input:focus{border-color:var(--brand);box-shadow:0 0 0 3px color-mix(in srgb,var(--brand) 12%,transparent);outline:0}
 .wr-body .wr-compose{border-top:1px solid var(--line);background:var(--paper);margin:0}
-.wr-body .wr-compose input{flex:1;min-height:32px;color:var(--ink);font:inherit;font-size:12.5px}
+.wr-body .wr-compose > :is(input,.fr-input){flex:1}
 .wr-body .wr-panel input::placeholder{color:light-dark(#889bb6,#a8b6cc)}
 .wr-body .wr-output{flex:1;min-height:0;display:flex;flex-direction:column;overflow:hidden;background:#0b0f14;color:#d8dee9;font:12.5px/1.65 var(--fasrun-font-mono,monospace)}
 .wr-body .wr-bar{flex:none;padding:8px 14px;color:#a7b6cc;background:#0f141b;font-size:11.5px;gap:6px}

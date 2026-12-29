@@ -1,4 +1,5 @@
 import {
+  Input,
   Dialog,
   SlideOverDrawer,
   ExecutionSpinner,
@@ -159,12 +160,7 @@ function DriftPrompt({
             </fieldset>
             <label>
               工作标题
-              <input
-                className="input field-input"
-                maxLength={300}
-                value={title}
-                onChange={(e) => setTitle(e.target.value)}
-              />
+              <Input maxLength={300} value={title} onChange={(e) => setTitle(e.target.value)} />
             </label>
           </>
         )}
@@ -773,8 +769,9 @@ function SpecsContent({
             {controls ?? (
               <label className="search-wrap field-search">
                 <Search size={14} />
-                <input
-                  className="input field-input"
+                <Input
+                  variant="decorated"
+                  className="field-input"
                   type="search"
                   aria-keyshortcuts="/"
                   aria-label="搜索规格"

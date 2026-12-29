@@ -1,5 +1,15 @@
 import { useState, useEffect, type ReactNode } from 'react';
-import { useFasrunLocale, Activity, AlertTriangle, Check, Clock, PenLine, RefreshCw, ShieldCheck } from '@fasrun/ui';
+import {
+  Input,
+  useFasrunLocale,
+  Activity,
+  AlertTriangle,
+  Check,
+  Clock,
+  PenLine,
+  RefreshCw,
+  ShieldCheck,
+} from '@fasrun/ui';
 import { type ConnectorMappings, type ConnectorSettings } from '@fasrun/plugin-connect-common';
 import { ConnectorTabs, defaultPolicies, MappingEditor, PolicyFields, secretLabels } from './connector-settings.js';
 import { repositoryMessages } from './repository-messages.js';
@@ -105,14 +115,7 @@ export function ConnectorDetail({
                     {msg('连接器名称')}
                     <span aria-hidden="true"> *</span>
                   </strong>
-                  <input
-                    className="field-input"
-                    name="name"
-                    value={name}
-                    maxLength={120}
-                    required
-                    onChange={(e) => setName(e.target.value)}
-                  />
+                  <Input name="name" value={name} maxLength={120} required onChange={(e) => setName(e.target.value)} />
                 </label>
                 <label className="form-group">
                   <strong>
@@ -171,8 +174,7 @@ export function ConnectorDetail({
                         placeholder={msg('粘贴新的 PEM 私钥')}
                       />
                     ) : (
-                      <input
-                        className="field-input"
+                      <Input
                         type="password"
                         name="replacement"
                         autoComplete="new-password"

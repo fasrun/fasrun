@@ -262,8 +262,7 @@ body:has(.config-center) {
   height: 34px;
   box-sizing: border-box;
 }
-.team-config-tools input,
-.team-info-name input {
+.team-config-tools input {
   min-width: 0;
   flex: 1;
   font: 400 14px/1.5 var(--fasrun-font-sans);
@@ -319,25 +318,15 @@ body:has(.config-center) {
 .team-info > label {
   position: relative;
 }
-.team-info > label:has(+ .team-info-name)::before {
+.team-info > label:has(+ .fr-input)::before {
   content: '*';
   position: absolute;
   right: calc(100% + 3px);
   color: var(--fasrun-color-danger);
 }
-.team-info-name {
-  width: min(280px, 100%);
-  display: flex;
-  align-items: center;
-  box-sizing: border-box;
-  gap: 6px;
-  height: 32px;
-  border: 1px solid var(--fasrun-border-default);
-  border-radius: var(--fasrun-radius);
-  padding: 0 9px;
+.team-info > .fr-input {
+  max-width: 280px;
   margin: 6px 0 18px;
-  font-size: 12px;
-  color: var(--fasrun-color-text-muted);
 }
 .team-info-logo {
   display: flex;
@@ -637,21 +626,12 @@ body:has(.config-center) {
   margin-right: 8px;
   accent-color: var(--fasrun-brand-600);
 }
-.org-preferences input:not([type='checkbox'], [type='radio'], [type='range']),
+.org-preferences .os-watermark .fr-input,
 .org-preferences .fr-select {
   box-sizing: border-box;
-  display: block;
   margin-top: 6px;
   width: min(100%, 280px);
   height: 30px;
-}
-.org-preferences input:not([type='checkbox'], [type='radio'], [type='range']) {
-  padding: 4px 8px;
-  color: inherit;
-  font: inherit;
-  background: var(--fasrun-bg-surface);
-  border: 1px solid var(--fasrun-border-strong);
-  border-radius: var(--fasrun-radius);
 }
 .org-screen-watermark {
   position: fixed;
@@ -853,7 +833,6 @@ body:has(.config-center) {
 }
 .os-choice label,
 .os-slider,
-.os-field,
 .os-sms,
 .os-duration {
   display: flex;
@@ -866,7 +845,7 @@ body:has(.config-center) {
   accent-color: var(--fasrun-brand-600);
   margin: 0;
 }
-.os-form :is(.os-field, .os-duration),
+.os-form .os-duration,
 .om-actions label {
   box-sizing: border-box;
   height: 30px;
@@ -899,7 +878,7 @@ body:has(.config-center) {
   width: 94px;
   flex: none;
 }
-.os-form :is(.os-field, .os-duration) input,
+.os-form .os-duration input,
 .om-actions label input {
   background: transparent;
   border: none;
@@ -914,7 +893,7 @@ body:has(.config-center) {
   outline: none;
   box-shadow: none;
 }
-.os-form :is(.os-field, .os-duration):focus-within,
+.os-form .os-duration:focus-within,
 .om-actions label:focus-within {
   border-color: var(--fasrun-brand-600);
 }
@@ -922,7 +901,7 @@ body:has(.config-center) {
   margin: 10px 0;
   max-width: 580px;
 }
-.os-form .os-sms span {
+.os-form .os-sms > span:first-child {
   width: 64px;
   flex: none;
 }
@@ -980,7 +959,7 @@ body:has(.config-center) {
 .os-mail small {
   color: var(--fasrun-color-text-muted);
 }
-.os-field {
+.os-mail .fr-input {
   margin: 6px 0 20px;
 }
 .os-mail-preview {
@@ -1488,14 +1467,7 @@ body:has(.config-center) {
   width: 190px;
 }
 .audit-tools > input {
-  background: var(--fasrun-bg-surface);
-  color: inherit;
-  border: 1px solid var(--fasrun-border-strong);
-  border-radius: var(--fasrun-radius);
-  height: 30px;
-  font: inherit;
-  padding: 0 8px;
-  box-sizing: border-box;
+  width: min(100%, 280px);
 }
 .audit-tools details {
   margin-left: auto;

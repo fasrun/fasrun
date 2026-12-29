@@ -1,4 +1,4 @@
-import { WorkDetailLink } from '@fasrun/ui';
+import { Input, WorkDetailLink } from '@fasrun/ui';
 import { Bdd, initialScene, inspectScene } from './Bdd.js';
 import { SpecChangeSchema } from '@fasrun/plugin-spec-common';
 import { useEffect, useState, useRef, type ReactNode } from 'react';
@@ -102,9 +102,9 @@ export function Archive({
               </option>
             ))}
           </Select>
-          <input
+          <Input
             type="search"
-            className="input field-input"
+
             aria-label="检索归档"
             placeholder="检索决策编号、关键词或路径"
             value={query}
@@ -708,8 +708,8 @@ export function Editor({
                 {!spec && <option value="">{repo} / 新建能力</option>}
               </Select>
               {!choice && (
-                <input
-                  className="input field-input mono"
+                <Input
+                  className="mono"
                   aria-label="新建能力"
                   required
                   pattern="[a-z][a-z0-9\-]*"
@@ -722,9 +722,9 @@ export function Editor({
             </div>
             <label className="form-field">
               <FieldLabel>规格编号</FieldLabel>
-              <input
+              <Input
                 name="id"
-                className="input field-input mono"
+                className="mono"
                 readOnly={!!spec}
                 required
                 maxLength={150}
@@ -736,18 +736,13 @@ export function Editor({
             </label>
             <label className="form-field full">
               <span className="form-label">来源文件路径</span>
-              <input
-                className="input field-input mono"
-                readOnly
-                value={path}
-                placeholder="fasrun/specs/orders/spec.md"
-              />
+              <Input className="mono" readOnly value={path} placeholder="fasrun/specs/orders/spec.md" />
             </label>
             <label className="form-field full">
               <FieldLabel>需求标题</FieldLabel>
-              <input
+              <Input
                 name="title"
-                className="input field-input"
+
                 required
                 maxLength={300}
                 value={title}
@@ -813,9 +808,9 @@ export function Editor({
                   删除
                 </button>
               </div>
-              <input
+              <Input
                 name={'title' + i}
-                className="input field-input"
+
                 aria-label={'场景标题 ' + (i + 1)}
                 required
                 maxLength={300}
@@ -827,21 +822,21 @@ export function Editor({
               <details className="test-fields">
                 <summary>可选 · 同步绑定初始测试用例</summary>
                 <div className="form-grid">
-                  <input
+                  <Input
                     maxLength={256}
-                    className="input field-input mono"
+                    className="mono"
                     aria-label={'测试文件 ' + (i + 1)}
                     value={f.file}
                     onChange={(e) => patchField(i, { file: e.target.value })}
                     name={'file' + i}
                     placeholder="测试文件（如 reconcile_test.go）"
                   />
-                  <input
+                  <Input
                     maxLength={200}
                     value={f.fn}
                     onChange={(e) => patchField(i, { fn: e.target.value })}
                     name={'fn' + i}
-                    className="input field-input mono"
+                    className="mono"
                     aria-label={'测试函数 ' + (i + 1)}
                     placeholder="测试函数（如 TestRetryLimit）"
                   />

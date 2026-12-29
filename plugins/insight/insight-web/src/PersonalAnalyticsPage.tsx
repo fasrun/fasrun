@@ -1,5 +1,5 @@
 // B13 Personal Workbench Analytics Page: personal delivery + own-team summary, 8-channel entry habits, work types, and 5-stage conversion funnel (SF-9 T008, D-8, R-entry-010, R-insight-005, TC-UI-008).
-import { Clock, RefreshCw, User, Users, Info, ShieldCheck as Shield } from '@fasrun/ui';
+import { Input, Clock, RefreshCw, User, Users, Info, ShieldCheck as Shield } from '@fasrun/ui';
 import type { InsightWork } from '@fasrun/plugin-insight-common';
 import { Surface, Drawer, Meter, Picker, Empty, useReport, type LoadReport } from './personal-insight-ui.js';
 import { StageTimes, WeeklyThroughput, DeliveryFunnel, ProcessPassRates } from './DeliveryCharts.js';
@@ -486,7 +486,7 @@ export function PersonalAnalyticsPage({
       {drill && (
         <Drawer title={drill.title + ' · 工作明细'} close={() => open(null)}>
           {!drill.rows.length && <Empty />}
-          <input
+          <Input
             aria-label="搜索工作或执行编号"
             placeholder="搜索工作或执行编号"
             value={search}

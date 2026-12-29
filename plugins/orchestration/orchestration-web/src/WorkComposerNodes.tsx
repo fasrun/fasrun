@@ -1,5 +1,5 @@
 import { useState, useEffect } from 'react';
-import { List, Search, Select, SlideOverDrawer } from '@fasrun/ui';
+import { Input, List, Search, Select, SlideOverDrawer } from '@fasrun/ui';
 import type { WorkCreateOptions, WorkExecutor, WorkLaunch } from '@fasrun/plugin-orchestration-common';
 import type { CreateWorkPageProps } from './CreateWorkPage.js';
 
@@ -289,7 +289,8 @@ function NodePanel({
         <div>
           <label className="wc-pool-search">
             <Search size={14} aria-hidden />
-            <input
+            <Input
+              variant="decorated"
               aria-label="搜索执行节点"
               placeholder="按主机名、架构或执行器搜索..."
               value={query}
@@ -487,7 +488,8 @@ export const nodeStyles = `
  & .wc-pool-tools>div,& .wc-pool-group,& .wc-pool-foot{display:flex;gap:8px;align-items:center;justify-content:space-between;flex-wrap:wrap}
  & .wc-pool-search{position:relative;flex:1;min-width:min(100%,190px)}
  & .wc-pool-search svg{position:absolute;left:9px;top:8px;color:var(--hint)}
- & .wc-pool-search input,& .wc-pool-tools button.fr-select[role=combobox]{width:100%;height:29px;min-height:0;padding:0 8px 0 29px;font:400 12px var(--composer-font);background:var(--surface);border:1px solid var(--line);color:var(--ink);border-radius:7px}
+ & .wc-pool-search input{width:100%;padding:0 8px 0 29px}
+ & .wc-pool-tools button.fr-select[role=combobox]{height:29px;min-height:0;font:400 12px var(--composer-font);background:var(--surface);border:1px solid var(--line);color:var(--ink);border-radius:7px}
  & .wc-pool-tools button.fr-select[role=combobox]{width:auto;padding-inline:8px;max-width:100%;gap:6px}
  & .wc-pool-actions,& .wc-pool-tabs{display:flex;align-items:center;gap:6px}
  & .wc-pool-tabs{border:1px solid var(--line);border-radius:8px;padding:3px;gap:2px;flex-wrap:wrap}

@@ -1,4 +1,4 @@
-import { ListPageHeader, PageCreateAction, WorkNavigation } from '@fasrun/ui';
+import { Input, ListPageHeader, PageCreateAction, WorkNavigation } from '@fasrun/ui';
 import { useFasrunLocale, ProviderLogo } from '@fasrun/ui';
 import { repositoryMessages } from './repository-messages.js';
 import { platforms, platformName } from './repository-address.js';
@@ -387,7 +387,8 @@ function RepositoryContent({
           </span>
           <div className="repo-query field-search">
             <Search size={15} />
-            <input
+            <Input
+              variant="decorated"
               className="field-input"
               ref={search}
               aria-keyshortcuts="/"

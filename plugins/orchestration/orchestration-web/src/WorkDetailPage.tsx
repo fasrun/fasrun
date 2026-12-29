@@ -4,6 +4,7 @@ import { workListStyles } from './work-list-styles.js';
 import { workDetailStyles } from './work-detail-styles.js';
 import { useId, useState } from 'react';
 import {
+  Input,
   ExecutionSpinner,
   Button,
   Card,
@@ -717,7 +718,7 @@ export function WorkDetailPage({
                   >
                     一句话补充说明（可选，最多 500 字，仅用于复盘与洞察）
                   </label>
-                  <input
+                  <Input
                     id={`work-feedback-comment-${work.id}`}
                     data-testid="work-feedback-comment-input"
                     type="text"
@@ -725,14 +726,6 @@ export function WorkDetailPage({
                     value={feedbackComment}
                     onChange={(e) => setFeedbackComment(e.target.value)}
                     placeholder="例如：规格评审准确，低风险自动合并节省了等待时间"
-                    style={{
-                      padding: '8px 10px',
-                      borderRadius: 'var(--fasrun-radius, 3px)',
-                      border: '1px solid var(--fasrun-color-border)',
-                      backgroundColor: 'var(--fasrun-color-surface)',
-                      color: 'var(--fasrun-color-text-primary)',
-                      fontSize: '13px',
-                    }}
                   />
                 </div>
 

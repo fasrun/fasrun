@@ -9,6 +9,7 @@ import {
   type TelemetryGroupSnapshot,
 } from '@fasrun/plugin-insight-common';
 import {
+  Input,
   AlertTriangle,
   Button,
   Card,
@@ -197,21 +198,13 @@ export function PlatformTelemetryPage({
 
           <label style={{ display: 'grid', gap: '4px', fontSize: '12px', maxWidth: '420px' }}>
             <span>数据协议编号（仅级别 2 必填，例如 DPA-XINGHE-2026-01）</span>
-            <input
+            <Input
               type="text"
               aria-label="数据协议编号"
               data-testid="c16-agreement-input"
               placeholder="例如：DPA-XINGHE-2026-01"
               value={agreementRef}
               onChange={(e) => setAgreementRef(e.target.value)}
-              style={{
-                padding: '7px 10px',
-                borderRadius: 'var(--fasrun-radius, 3px)',
-                border: '1px solid var(--fasrun-color-border)',
-                backgroundColor: 'var(--fasrun-color-surface)',
-                color: 'var(--fasrun-color-text-primary)',
-                fontSize: '13px',
-              }}
             />
           </label>
 

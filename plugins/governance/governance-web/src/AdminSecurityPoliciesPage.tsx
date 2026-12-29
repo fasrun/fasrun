@@ -1,4 +1,4 @@
-import { Select } from '@fasrun/ui';
+import { Input, Select } from '@fasrun/ui';
 // C8 Security Policies Page: 4-category security policies with mandatory dual-control SoD (propose / confirm) (SF-8 T011, D-9, R-governance-002, TC-UI-006).
 import { useState, type FormEvent } from 'react';
 import type { SecurityPolicyCategory } from '@fasrun/plugin-governance-common';
@@ -361,27 +361,25 @@ export function AdminSecurityPoliciesPage({
               </label>
               <label style={{ display: 'grid', gap: '4px', fontSize: '12px' }}>
                 <span>策略名称</span>
-                <input
+                <Input
                   type="text"
                   aria-label="安全策略名称"
                   data-testid="c8-propose-name"
                   placeholder="例如：禁止访问未审批外部代码托管域名"
                   value={draftName}
                   onChange={(e) => setDraftName(e.target.value)}
-                  style={inputStyle}
                 />
               </label>
             </div>
             <label style={{ display: 'grid', gap: '4px', fontSize: '12px' }}>
               <span>规则详情摘要</span>
-              <input
+              <Input
                 type="text"
                 aria-label="安全策略规则摘要"
                 data-testid="c8-propose-rule"
                 placeholder="例如：deniedHosts: ['paste.example.com']"
                 value={draftRuleSummary}
                 onChange={(e) => setDraftRuleSummary(e.target.value)}
-                style={inputStyle}
               />
             </label>
             <div>

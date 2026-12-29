@@ -2,6 +2,7 @@ import type { MemberOptions } from '@fasrun/plugin-identity-common';
 import { defaultNotificationChannels, mandatoryNotification } from '@fasrun/plugin-entry-common';
 import { useEffect, useRef, useState } from 'react';
 import {
+  Input,
   UserAvatar,
   ArrowRight,
   Button,
@@ -754,7 +755,7 @@ export function ProfileCenter(props: Props) {
             </label>
             <label>
               {t('仓库筛选（留空为全部）', 'Repository filter (optional)', '倉庫篩選（留空為全部）')}
-              <input
+              <Input
                 placeholder="org/repo"
                 pattern="[a-zA-Z0-9_\-]+/[a-zA-Z0-9_.\-]+"
                 value={issues.issuesRepository ?? ''}
@@ -781,17 +782,17 @@ export function ProfileCenter(props: Props) {
             }}
           >
             <p>在 10 分钟内将下方一次性验证码临时添加到你的 GitHub 公开简介。验证成功后即可删除。</p>
-            <input readOnly aria-label="验证码" value={device.code} />
+            <Input readOnly aria-label="验证码" value={device.code} />
             <a href="https://github.com/settings/profile" target="_blank" rel="noreferrer">
               编辑 GitHub 简介 ↗
             </a>
             <label>
               组织已接入的仓库
-              <input name="repo" required placeholder="owner/repo" />
+              <Input name="repo" required placeholder="owner/repo" />
             </label>
             <label>
               GitHub 用户名
-              <input name="login" required />
+              <Input name="login" required />
             </label>
             <button type="submit" disabled={busy}>
               验证并关联
@@ -802,7 +803,7 @@ export function ProfileCenter(props: Props) {
       {device && device.mode !== 'connector' && (
         <Dialog title="GitHub" onClose={() => pair(undefined)}>
           <p>{t('在 GitHub 输入设备码完成授权', 'Enter the code on GitHub', '在 GitHub 輸入裝置碼完成授權')}</p>
-          <input readOnly autoComplete="off" aria-label="GitHub" value={device.code} />{' '}
+          <Input readOnly autoComplete="off" aria-label="GitHub" value={device.code} />{' '}
           <a href="https://github.com/login/device" target="_blank" rel="noreferrer">
             GitHub ↗
           </a>
@@ -926,7 +927,7 @@ function Tokens({
         <section className="pc-card">
           <div className="pc-item fr-setting-row">
             <div>
-              <input readOnly autoComplete="off" aria-label="PAT" value={token} onFocus={(e) => e.target.select()} />
+              <Input readOnly autoComplete="off" aria-label="PAT" value={token} onFocus={(e) => e.target.select()} />
             </div>
             <button onClick={() => void copyToken()}>
               <Copy size={14} />
@@ -968,7 +969,7 @@ function Tokens({
             <div className="pc-token-fields">
               <label className="field-group">
                 {t('名称', 'Name', '名稱')}
-                <input
+                <Input
                   maxLength={120}
                   required
                   placeholder="ide-lin-mbp"
@@ -1169,13 +1170,13 @@ function MailPreferences() {
       {(custom || !zones.includes(value.timezone)) && (
         <label>
           IANA
-          <input required value={value.timezone} onChange={(e) => set({ ...value, timezone: e.target.value })} />
+          <Input required value={value.timezone} onChange={(e) => set({ ...value, timezone: e.target.value })} />
         </label>
       )}
 
       <label>
         {msg('静默开始')}
-        <input
+        <Input
           type="time"
           required={!!value.quietEnd}
           value={value.quietStart ?? ''}
@@ -1184,7 +1185,7 @@ function MailPreferences() {
       </label>
       <label>
         {msg('静默结束')}
-        <input
+        <Input
           type="time"
           required={!!value.quietStart}
           value={value.quietEnd ?? ''}

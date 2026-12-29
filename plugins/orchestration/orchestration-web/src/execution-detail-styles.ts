@@ -134,12 +134,7 @@ export const executionDetailStyles = `
     }
     .quick-chip:hover { border-color: var(--brand); color: var(--brand); background: var(--brand-soft); }
     .reply-row { display: flex; align-items: center; gap: 10px; }
-    .text-input {
-      flex: 1; height: 36px; padding: 0 12px; border-radius: var(--r-md);
-      background: var(--bg-surface); border: 1px solid var(--border-strong); color: var(--text-primary);
-      font-size: 13px; transition: border-color var(--dur-fast), box-shadow var(--dur-fast);
-    }
-    .text-input:focus { border-color: var(--brand); box-shadow: 0 0 0 3px var(--brand-ring); outline: none; }
+    .reply-row input { flex: 1; }
     .status-banner {
       display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap;
       padding: 12px 16px; border-radius: var(--r-lg); border: 1px solid transparent;

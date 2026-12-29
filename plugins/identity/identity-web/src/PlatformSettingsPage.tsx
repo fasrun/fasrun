@@ -1,7 +1,7 @@
 // C15 Platform Settings — 5-Category Platform Configuration & Retention Floor Validation Page (SF-8 T012, D-9, R-identity-009, TC-UI-007).
 import { useEffect, useState, type FormEvent } from 'react';
 import { RETENTION_MINIMUM_DAYS, type PlatformSettingsDocument } from '@fasrun/plugin-identity-common';
-import { AlertTriangle, Button, Card, CheckCircle2, Settings, ShieldCheck, TabularNumber } from '@fasrun/ui';
+import { Input, AlertTriangle, Button, Card, CheckCircle2, Settings, ShieldCheck, TabularNumber } from '@fasrun/ui';
 import { XINGHE_PLATFORM_SETTINGS } from './xinghe-platform-data.js';
 
 export interface PlatformSettingsPageProps {
@@ -197,64 +197,58 @@ function SettingsForm({ api, initialSettings = XINGHE_PLATFORM_SETTINGS, onSaveS
           >
             <label style={labelStyle}>
               <span>链路 traces（≥{RETENTION_MINIMUM_DAYS.traces}天）</span>
-              <input
+              <Input
                 type="number"
                 aria-label="traces 保留天数"
                 data-testid="c15-retention-traces"
                 value={tracesDays}
                 onChange={(e) => setTracesDays(e.target.value)}
-                style={inputStyle}
               />
             </label>
             <label style={labelStyle}>
               <span>日志 logs（≥{RETENTION_MINIMUM_DAYS.logs}天）</span>
-              <input
+              <Input
                 type="number"
                 aria-label="logs 保留天数"
                 data-testid="c15-retention-logs"
                 value={logsDays}
                 onChange={(e) => setLogsDays(e.target.value)}
-                style={inputStyle}
               />
             </label>
             <label style={labelStyle}>
               <span>指标 metrics（≥{RETENTION_MINIMUM_DAYS.metrics}天）</span>
-              <input
+              <Input
                 type="number"
                 aria-label="metrics 保留天数"
                 value={metricsDays}
                 onChange={(e) => setMetricsDays(e.target.value)}
-                style={inputStyle}
               />
             </label>
             <label style={labelStyle}>
               <span>产品事件（≥{RETENTION_MINIMUM_DAYS.productEvents}天）</span>
-              <input
+              <Input
                 type="number"
                 aria-label="产品事件保留天数"
                 value={productEventsDays}
                 onChange={(e) => setProductEventsDays(e.target.value)}
-                style={inputStyle}
               />
             </label>
             <label style={labelStyle}>
               <span>助手对话（≥{RETENTION_MINIMUM_DAYS.assistantConversations}天）</span>
-              <input
+              <Input
                 type="number"
                 aria-label="助手对话保留天数"
                 value={assistantDays}
                 onChange={(e) => setAssistantDays(e.target.value)}
-                style={inputStyle}
               />
             </label>
             <label style={labelStyle}>
               <span>归档组织数据（≥{RETENTION_MINIMUM_DAYS.archivedOrgData}天）</span>
-              <input
+              <Input
                 type="number"
                 aria-label="归档组织数据保留天数"
                 value={archivedOrgDays}
                 onChange={(e) => setArchivedOrgDays(e.target.value)}
-                style={inputStyle}
               />
             </label>
           </div>
@@ -379,17 +373,6 @@ const labelStyle: React.CSSProperties = {
   fontSize: '12px',
 };
 
-const inputStyle: React.CSSProperties = {
-  width: '100%',
-  boxSizing: 'border-box',
-  padding: '7px 10px',
-  borderRadius: 'var(--fasrun-radius, 3px)',
-  border: '1px solid var(--fasrun-color-border)',
-  backgroundColor: 'var(--fasrun-color-surface)',
-  color: 'var(--fasrun-color-text-primary)',
-  fontSize: '13px',
-};
-
 function OutgoingSettings({
   api,
   initial,
@@ -409,10 +392,10 @@ function OutgoingSettings({
   const feishuDirty = feishuEnabled !== cfg.feishuEnabled || feishuAppId !== (cfg.feishuAppId ?? '');
   const key = http ? 'emailHttpSecret' : 'emailSmtpPassword';
   const configured = http ? cfg.emailHttpSecretConfigured : cfg.emailSmtpPasswordConfigured;
-  const field = (id: keyof typeof cfg, label: string, type = 'text') => (
+  const field = (id: keyof typeof cfg, label: string, type: 'text' | 'url' | 'number' | 'email' = 'text') => (
     <label key={id}>
       {label}
-      <input
+      <Input
         key={id}
         name={id}
         type={type}
@@ -535,7 +518,7 @@ function OutgoingSettings({
           )}
           <label key={key}>
             {http ? '网关密钥' : 'SMTP 密码'}{' '}
-            <input
+            <Input
               type="password"
               name={key}
               autoComplete="new-password"
@@ -563,7 +546,7 @@ function OutgoingSettings({
         }}
       >
         <label>
-          测试收件箱 <input type="email" required value={recipient} onChange={(e) => address(e.target.value)} />
+          测试收件箱 <Input type="email" required value={recipient} onChange={(e) => address(e.target.value)} />
         </label>
         <Button type="submit" disabled={busy || dirty || !api || !cfg.emailEnabled} data-testid="c15-test-notify-btn">
           发送测试邮件
@@ -611,7 +594,7 @@ function OutgoingSettings({
         </label>
         <label>
           飞书应用 ID
-          <input
+          <Input
             name="feishuAppId"
             disabled={busy}
             value={feishuAppId}

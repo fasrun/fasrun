@@ -1,5 +1,6 @@
 import { useId, useState, useLayoutEffect, type ReactNode } from 'react';
 import {
+  Input,
   Dialog,
   SlideOverDrawer,
   TablePagination,
@@ -46,8 +47,9 @@ export function Find({
   return (
     <label className="search-wrap field-search">
       <Search size={14} />
-      <input
-        className="input field-input"
+      <Input
+        variant="decorated"
+        className="field-input"
         type="search"
         aria-keyshortcuts="/"
         aria-label={placeholder}
