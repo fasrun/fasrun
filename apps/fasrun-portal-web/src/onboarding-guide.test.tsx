@@ -1,4 +1,5 @@
 // @vitest-environment happy-dom
+import { readFileSync } from 'node:fs';
 import { act } from 'react';
 import { createRoot } from 'react-dom/client';
 import { it, expect, vi } from 'vitest';
@@ -19,6 +20,9 @@ for (const [role, title, facts, count] of [
     >);
     const node = document.createElement('div');
     document.body.append(node);
+    const style = document.createElement('style');
+    style.textContent = readFileSync(import.meta.dirname + '/web/shell/getting-started.css', 'utf8');
+    document.head.appendChild(style);
     const root = createRoot(node);
     function Example() {
       const guide = useGettingStarted('org/member', [role], true, facts);
@@ -43,6 +47,12 @@ for (const [role, title, facts, count] of [
           await Promise.resolve();
         });
       await click('.fr-intro-welcome footer button:last-child');
+      const surfaces = node.querySelectorAll('.fr-intro-guide, .intro-focus, .fr-intro-guide li button');
+      expect(surfaces).toHaveLength(6);
+      for (const radius of ['3px', '7px']) {
+        node.style.setProperty('--fasrun-radius', radius);
+        for (const item of surfaces) expect(getComputedStyle(item).borderRadius).toBe(radius);
+      }
       await click('.intro-focus button');
       await click('[aria-label="收起引导"]');
       expect(node.querySelector('.fr-guide-mini')?.textContent).toContain(count + '/4');
@@ -53,6 +63,7 @@ for (const [role, title, facts, count] of [
       expect(persisted?.welcomedAt).toEqual(expect.any(String));
     } finally {
       act(() => root.unmount());
+      style.remove();
       node.remove();
       vi.restoreAllMocks();
     }

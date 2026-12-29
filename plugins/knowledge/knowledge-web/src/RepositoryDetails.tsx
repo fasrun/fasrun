@@ -41,7 +41,7 @@ export function RepositoryDetails({
   const flow = state.processTemplates.find((t) => t.templateKey === item.defaultProcessTemplateKey);
   const file = state.fasfiles.find((f) => f.repo === item.repo);
   const connection = (
-    <section className="ins-sec rp-wide">
+    <section className="ins-sec fr-form-card rp-wide">
       <div className="rp-pair">
         <h3>绑定连接器</h3>
         <span className={'repo-ci ' + (connector?.healthStatus ?? '')}>{connectionLabel(connector?.healthStatus)}</span>
@@ -89,8 +89,8 @@ export function RepositoryDetails({
     </section>
   );
   return (
-    <div className="inspector-card">
-      <div className="ins-body" key={tab}>
+    <div className="inspector-card fr-drawer-form">
+      <div className="ins-body fr-form-body fr-form-body-grid" key={tab}>
         <p className="ins-perm-bar">
           <ShieldCheck size={15} />
           {editable ? msg('可编辑仓库设置') : msg('当前仅可查看')} {msg('· 组织自主等级上限')}{' '}
@@ -100,12 +100,12 @@ export function RepositoryDetails({
           <RepositoryMap repo={item.repo} operations={operations} file={file} />
         ) : runs ? (
           <>
-            <section className="ins-sec rp-wide">
+            <section className="ins-sec fr-form-card rp-wide">
               <h3 className="ins-k">进行中工作 · {item.activeWorksCount}</h3>
               {item.activeWorksCount ? <ActiveWorks item={item} /> : <p>当前无进行中工作</p>}
             </section>
             {connection}
-            <section className="ins-sec rp-wide">
+            <section className="ins-sec fr-form-card rp-wide">
               <h3 className="ins-k">主干规格与追溯健康</h3>
               {health ? (
                 <>
@@ -123,7 +123,7 @@ export function RepositoryDetails({
               )}
             </section>
             {editable && operations?.unbind && (
-              <section className="ins-sec rp-wide rp-danger">
+              <section className="ins-sec fr-form-card rp-wide rp-danger">
                 <h3 className="ins-k">危险操作</h3>
                 <p>仅移除绑定和缓存，保留远端仓库、历史工作与审计记录。</p>
                 <Button variant="danger" size="sm" disabled={busy || dirty} onClick={() => showDialog('unbind')}>
@@ -136,7 +136,7 @@ export function RepositoryDetails({
         ) : (
           <>
             {!hasFasfile(file) && (
-              <section className="ins-sec rp-wide rp-legacy">
+              <section className="ins-sec fr-form-card rp-wide rp-legacy">
                 <h3>存量仓库尚未配置 Fasfile</h3>
                 <p>接入完成前仍可正常受理工作。通过 PR 评审补齐项目约束与能力规格。</p>
                 {operations?.onboard ? (
@@ -148,7 +148,7 @@ export function RepositoryDetails({
                 )}
               </section>
             )}
-            <section className="ins-sec">
+            <section className="ins-sec fr-form-card">
               <h3 className="ins-k">{msg('仓库信息')}</h3>
               <div className="repo-summary">
                 <div>
@@ -161,7 +161,7 @@ export function RepositoryDetails({
                 </div>
               </div>
             </section>
-            <section className="ins-sec ins-autonomy">
+            <section className="ins-sec fr-form-card ins-autonomy">
               <h3 className="ins-k">{msg('自主等级与风险分级合并')}</h3>
               <p className="rt-sub">
                 组织上限 {state.orgMaxAutonomyLevel} ≥ 仓库等级 {item.autonomyLevel} ≥ Fasfile 仅可收紧
@@ -179,7 +179,7 @@ export function RepositoryDetails({
                 </strong>
               </div>
             </section>
-            <section className="ins-sec">
+            <section className="ins-sec fr-form-card">
               <h3 className="ins-k">{msg('工作流')}</h3>
               <strong>{msg('按组织/团队工作流规则自动匹配')}</strong>
               {item.defaultProcessTemplateKey && (
@@ -188,11 +188,11 @@ export function RepositoryDetails({
                 </span>
               )}
             </section>
-            <section className="ins-sec">
+            <section className="ins-sec fr-form-card">
               <h3 className="ins-k">{msg('执行环境模板')}</h3>
               <strong className="env">{item.defaultEnvTemplateName}</strong>
             </section>
-            <section className="ins-sec ins-source">
+            <section className="ins-sec fr-form-card ins-source">
               <h3 className="ins-k">{msg('主分支 Fasfile')}</h3>
               <span className="mono">
                 {file ? file.branch + '@' + file.commitSha.slice(0, 7) : msg('暂无同步数据')}
@@ -205,7 +205,7 @@ export function RepositoryDetails({
           {msg('更新于')} {new Date(item.updatedAt).toLocaleString(locale, { hour12: false })}
         </span>
       </div>
-      <footer className="ins-foot">
+      <footer className="ins-foot fr-form-footer">
         {extra}
         {onSpecs && (
           <Button size="sm" disabled={busy} onClick={onSpecs}>

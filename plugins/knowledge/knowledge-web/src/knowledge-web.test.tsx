@@ -1049,11 +1049,15 @@ describe('@fasrun/plugin-knowledge-web B9 & B10', () => {
         click('.repo-name');
         const drawer = container.querySelector('.fr-drawer');
         expect(mode()).toBe('仓库详情');
+        expect(drawer?.getAttribute('data-layout')).not.toBe('panel');
+        expect(drawer?.querySelectorAll('.drawer-tabs .drawer-tab')).toHaveLength(4);
+        expect(drawer?.querySelector('.fr-form-body-grid > .fr-form-card')).toBeTruthy();
+        expect(drawer?.querySelector('.fr-drawer-form > .fr-form-footer')).toBeTruthy();
         await checkA11y();
         click('[data-tab=runs]');
         click('.ins-foot button:last-child');
         expect(mode()).toBe('编辑配置');
-        expect(container.querySelectorAll('.repo-form-card')).toHaveLength(3);
+        expect(drawer?.querySelectorAll('.fr-drawer-form > .fr-form-body > .fr-form-card')).toHaveLength(3);
         await checkA11y();
         click('.repo-choice input[value=L1]');
         click('.repo-back');

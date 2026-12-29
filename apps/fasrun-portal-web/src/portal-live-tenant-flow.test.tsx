@@ -934,7 +934,9 @@ it.each(['light', 'dark'] as const)(
       const editor = get('home-card-editor')!;
       expect(editor.querySelector('[data-fasrun-form] .field-label')).toBeTruthy();
       expect(editor.querySelector('.hb-editor-fields .hb-submit-bar')).toBeNull();
-      expect(editor.querySelector('.hb-submit-bar')).toBeTruthy();
+      expect(editor.querySelector('.fr-drawer-form > .fr-form-footer.hb-submit-bar')).toBeTruthy();
+      expect(editor.querySelectorAll('.fr-form-card .hb-presets button')).toHaveLength(3);
+      expect(editor.querySelector('.fr-settings-list > .fr-setting-row [role="switch"]')).toBeTruthy();
       await click('执行中全宽');
       expect(get('workbench-card-running')?.dataset.wide).toBe('true');
       await click('执行中单列');

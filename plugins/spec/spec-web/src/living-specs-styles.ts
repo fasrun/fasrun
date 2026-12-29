@@ -107,7 +107,7 @@ export const livingSpecsStyles = `
       background: #0F172A; color: #E2E8F0; border-radius: var(--r-md); padding: 14px;
       font-family: var(--font-mono); font-size: 12px; line-height: 1.65; overflow-x: auto; white-space: pre;
     }
-.living-specs .dr-right,.living-specs .sc-actions,.living-specs .drawer-tabs,.living-specs .tests {display:flex;flex-wrap:wrap;gap:6px;max-width:100%}
+.living-specs .dr-right,.living-specs .sc-actions,.living-specs .tests {display:flex;flex-wrap:wrap;gap:6px;max-width:100%}
 .living-specs .pill {max-width:100%;white-space:normal;overflow-wrap:anywhere}
 .living-specs .spec-search {min-width:min(230px,100%)}
 .living-specs .empty {padding:44px 12px;text-align:center;color:var(--text-secondary)}
@@ -499,11 +499,6 @@ export const livingSpecsStyles = `
 .living-specs .drawer-header-top { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; }
 .living-specs .drawer-title { margin: 5px 0 0; font-size: 16.5px; font-weight: 700; line-height: 1.3; }
 .living-specs .drawer-sub-row { display: flex; align-items: center; gap: 7px; flex-wrap: wrap; }
-.living-specs .drawer-tabs { display: flex; align-items: center; gap: 2px; margin-bottom: -15px; overflow-x: auto; }
-.living-specs .drawer-tab { position: relative; border: none; background: transparent; padding: 8px 12px 11px; font-size: 13px; font-weight: 500; color: var(--text-muted); display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; }
-.living-specs .drawer-tab:hover { color: var(--text-primary); }
-.living-specs .drawer-tab.active { color: var(--brand-600); font-weight: 600; }
-.living-specs .drawer-tab.active::after { content: ""; position: absolute; left: 10px; right: 10px; bottom: 0; height: 2px; border-radius: 2px 2px 0 0; background: var(--brand-600); }
 
 .living-specs .drawer-body { flex: 1; overflow-y: auto; padding: 16px 22px 26px; background: var(--bg-subtle); display: flex; flex-direction: column; gap: 14px; }
 .living-specs .drawer-footer { padding: 12px 22px; border-top: 1px solid var(--border-default); background: var(--bg-surface); display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-shrink: 0; }
@@ -646,8 +641,8 @@ export const livingSpecsStyles = `
 .living-specs .toolbar-right .fr-select {height:32px;border:1px solid var(--border);border-radius:9px;padding-inline:10px;background:var(--bg-surface);font-size:12px;width:140px}
 .living-specs .repo-controls .repo-switch>.btn{max-width:190px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .living-specs .spec-table .btn-outline,.living-specs .drawer .btn-outline{border:1px solid var(--border)}
-.living-specs .drawer-tabs,.living-specs .page-tabs-nav{max-width:100%;overflow:auto;scrollbar-width:none}
-.living-specs .page-tab-btn,.living-specs .drawer-tab{flex-shrink:0}
+.living-specs .page-tabs-nav{max-width:100%;overflow:auto;scrollbar-width:none}
+.living-specs .page-tab-btn{flex-shrink:0}
 .living-specs .drawer-body{min-height:0}
 .living-specs .drawer-body p,.living-specs .code-view{white-space:pre-wrap;overflow-wrap:anywhere}
 .living-specs .drawer-body .d-card,.living-specs .drawer-body .source-preview-bar{flex-shrink:0}

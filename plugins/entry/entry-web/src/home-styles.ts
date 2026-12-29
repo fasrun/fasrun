@@ -48,7 +48,7 @@ export const homeStyles = `
   line-height: 1.4;
   min-height: 32px;
   padding: 5px 12px;
-  border-radius: 8px;
+  border-radius: var(--fasrun-radius, 3px);
   border: 1px solid var(--hb-border);
   background: var(--hb-surface);
   color: inherit;
@@ -479,39 +479,27 @@ export const homeStyles = `
   font-size: 13px;
   font-weight: 600;
 }
-.hb-detail .fr-form-body,
-.hb-editor .hb-editor-fields {
+.hb-detail .fr-form-body {
   background: var(--hb-surface);
 }
-.hb-editor .hint-muted {
-  color: var(--hb-muted);
-}
-.hb-editor .hb-presets {
-  padding-bottom: 6px;
-}
 .hb-editor p {
-  margin: var(--fasrun-form-gap) 0;
-}
-.hb-editor .hb-edit-item {
-  padding-block: var(--fasrun-form-gap);
-  border-top: 1px solid var(--fasrun-border-subtle);
-  flex-wrap: nowrap;
-}
-.hb-editor .hb-edit-item .field-group {
   margin: 0;
 }
-.hb-edit-item .hb-end {
-  flex-shrink: 0;
+.hb-editor .hb-presets {
+  padding-bottom: var(--fasrun-field-gap);
 }
-.hb-edit-item .hb-row {
-  margin-top: var(--fasrun-field-gap);
+.hb-editor .hb-presets button span:last-child {
+  font-weight: 400;
+  font-size: 11px;
 }
 .hb-editor .hb-submit-bar > :first-child {
   margin-right: auto;
 }
 @media (max-width: 460px) {
   .hb-editor .hb-presets button {
-    padding-inline: 6px;
+    flex-direction: column;
+    gap: 2px;
+    padding-inline: 2px;
     flex: 1;
   }
   .hb-editor.fr-drawer-form > .hb-submit-bar {

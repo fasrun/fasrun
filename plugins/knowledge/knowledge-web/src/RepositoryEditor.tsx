@@ -250,7 +250,6 @@ export function RepositoryEditor({
   return (
     <>
       <SlideOverDrawer
-        layout="panel"
         title={item ? modeLabel : msg('接入代码仓库')}
         heading={
           <ProviderDrawerHeading
@@ -286,13 +285,14 @@ export function RepositoryEditor({
         onClose={requestClose}
       >
         {item && (
-          <div className="ins-tabs" role="tablist" aria-label={msg('仓库详情')}>
+          <div className="drawer-tabs" role="tablist" aria-label={msg('仓库详情')}>
             {tabs.map(({ id, label }, index) => (
               <button
                 type="button"
                 key={id}
                 id={fieldId + '-' + id}
                 data-tab={id}
+                className="drawer-tab"
                 role="tab"
                 aria-selected={active === id}
                 aria-controls={fieldId + '-panel'}
@@ -318,7 +318,7 @@ export function RepositoryEditor({
           </div>
         )}
         <div
-          className="repo-drawer-panel fr-drawer-panel"
+          className="fr-drawer-stack"
           {...(item ? { role: 'tabpanel', id: fieldId + '-panel', 'aria-labelledby': fieldId + '-' + active } : {})}
         >
           {item && active !== 'config' ? (
@@ -338,7 +338,7 @@ export function RepositoryEditor({
           ) : (
             <form
               data-fasrun-form=""
-              className="repo-form"
+              className="repo-form fr-drawer-form"
               noValidate
               onChange={() => {
                 setDirty(true);

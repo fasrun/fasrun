@@ -92,7 +92,7 @@ export function RepositoryMap({
   );
   return (
     <>
-      <section className="ins-sec rp-wide">
+      <section className="ins-sec fr-form-card rp-wide">
         <div className="rp-pair">
           <h3>Fasfile · 默认分支只读</h3>
           {hasFasfile(file) && (
@@ -139,7 +139,7 @@ export function RepositoryMap({
           <p>当前仓库尚未配置 Fasfile，可从概览发起存量接入。</p>
         )}
       </section>
-      <section className="ins-sec rp-wide">
+      <section className="ins-sec fr-form-card rp-wide">
         <div className="rp-pair">
           <h3>主干代码地图</h3>
           {operations?.updateMap && (

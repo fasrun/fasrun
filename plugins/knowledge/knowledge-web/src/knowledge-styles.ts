@@ -178,11 +178,6 @@ export const knowledgeStyles = `
 .knowledge-page .drawer-header-top { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; }
 .knowledge-page .drawer-title { margin: 5px 0 0; font-size: 16.5px; font-weight: 700; line-height: 1.3; }
 .knowledge-page .drawer-sub-row { display: flex; align-items: center; gap: 7px; flex-wrap: wrap; }
-.knowledge-page .drawer-tabs { display: flex; align-items: center; gap: 2px; margin-bottom: -15px; overflow-x: auto; }
-.knowledge-page .drawer-tab { position: relative; border: none; background: transparent; padding: 8px 12px 11px; font-size: 13px; font-weight: 500; color: var(--text-muted); display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; }
-.knowledge-page .drawer-tab:hover { color: var(--text-primary); }
-.knowledge-page .drawer-tab.active { color: var(--brand-600); font-weight: 600; }
-.knowledge-page .drawer-tab.active::after { content: ""; position: absolute; left: 10px; right: 10px; bottom: 0; height: 2px; border-radius: 2px 2px 0 0; background: var(--brand-600); }
 .knowledge-page .drawer-body { flex: 1; overflow-y: auto; padding: 16px 22px 26px; background: var(--bg-subtle); display: flex; flex-direction: column; gap: 14px; }
 .knowledge-page .drawer-footer { padding: 12px 22px; border-top: 1px solid var(--border-default); background: var(--bg-surface); display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-shrink: 0; }
 .knowledge-page .d-card { background: var(--bg-surface); border: 1px solid var(--border-default); border-radius: var(--radius-md); padding: 14px 16px; display: flex; flex-direction: column; gap: 11px; }

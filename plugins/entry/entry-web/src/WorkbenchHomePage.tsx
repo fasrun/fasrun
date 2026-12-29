@@ -1253,55 +1253,62 @@ function HomeLayout(props: WorkbenchHomePageProps & { storageKey: string }) {
         <SlideOverDrawer title={msg('编辑卡片')} onClose={() => setCatalog(false)} testId="home-card-editor">
           <div className="hb-editor fr-drawer-form" data-fasrun-form="">
             <div className="hb-editor-fields fr-form-body">
-              <div className="hb-row hb-presets">
-                {presets.map((p) => (
-                  <button key={p.title} type="button" aria-pressed={current === p} onClick={() => update(p.layout)}>
-                    {msg(p.title)} · {p.layout.length} {msg('卡')}
-                  </button>
-                ))}
-              </div>
-              <p className="hint-muted">{msg('选择卡片和宽度，返回工作台后可拖动排序。')}</p>
-              <div className="hb-row hb-edit-item">
-                <strong className="field-label">{msg('「需要你处理」与计数卡')}</strong>
-                <small className="hint-muted hb-end">{msg('固定显示')}</small>
-              </div>
-              {OPTIONAL_WORKBENCH_CARDS.map((c) => {
-                const item = layout.find((item) => item.id === c.id);
-                return (
-                  <div className="hb-row hb-edit-item" key={c.id}>
-                    <div className="field-group">
-                      <strong className="field-label">{msg(c.title)}</strong>
-                      <small className="hint-muted">{msg(c.description)}</small>
-                      {item && (
-                        <div className="hb-row" role="group" aria-label={msg(c.title) + msg('卡片宽度')}>
-                          {[false, true].map((wide) => (
-                            <button
-                              type="button"
-                              className="btn"
-                              data-size="xs"
-                              key={String(wide)}
-                              aria-pressed={item.wide === wide}
-                              aria-label={msg(c.title) + (wide ? msg('全宽') : msg('单列'))}
-                              onClick={() => update(layout.map((row) => (row.id === c.id ? { ...row, wide } : row)))}
-                            >
-                              {wide ? msg('全宽') : msg('单列')}
-                            </button>
-                          ))}
-                        </div>
-                      )}
+              <section className="fr-form-card">
+                <div className="hb-row hb-presets" role="group" aria-label={msg('布局预设')}>
+                  {presets.map((p) => (
+                    <button key={p.title} type="button" aria-pressed={current === p} onClick={() => update(p.layout)}>
+                      <span>{msg(p.title)}</span>
+                      <span>
+                        {p.layout.length} {msg('卡')}
+                      </span>
+                    </button>
+                  ))}
+                </div>
+                <p className="hint-muted">{msg('选择卡片和宽度，返回工作台后可拖动排序。')}</p>
+              </section>
+              <section className="fr-form-card fr-settings-list">
+                <div className="fr-setting-row">
+                  <strong className="field-label">{msg('「需要你处理」与计数卡')}</strong>
+                  <small className="hint-muted hb-end">{msg('固定显示')}</small>
+                </div>
+                {OPTIONAL_WORKBENCH_CARDS.map((c) => {
+                  const item = layout.find((item) => item.id === c.id);
+                  return (
+                    <div className="fr-setting-row" key={c.id}>
+                      <div className="field-group">
+                        <strong className="field-label">{msg(c.title)}</strong>
+                        <small className="hint-muted">{msg(c.description)}</small>
+                        {item && (
+                          <div className="hb-row" role="group" aria-label={msg(c.title) + msg('卡片宽度')}>
+                            {[false, true].map((wide) => (
+                              <button
+                                type="button"
+                                className="btn"
+                                data-size="xs"
+                                key={String(wide)}
+                                aria-pressed={item.wide === wide}
+                                aria-label={msg(c.title) + (wide ? msg('全宽') : msg('单列'))}
+                                onClick={() => update(layout.map((row) => (row.id === c.id ? { ...row, wide } : row)))}
+                              >
+                                {wide ? msg('全宽') : msg('单列')}
+                              </button>
+                            ))}
+                          </div>
+                        )}
+                      </div>
+                      <button
+                        type="button"
+                        role="switch"
+                        aria-checked={!!item}
+                        className="hb-end hb-switch"
+                        aria-label={msg(c.title)}
+                        data-testid={'toggle-card-' + c.id}
+                        onClick={() => toggle(c.id)}
+                      />
                     </div>
-                    <button
-                      type="button"
-                      role="switch"
-                      aria-checked={!!item}
-                      className="hb-end hb-switch"
-                      aria-label={msg(c.title)}
-                      data-testid={'toggle-card-' + c.id}
-                      onClick={() => toggle(c.id)}
-                    />
-                  </div>
-                );
-              })}
+                  );
+                })}
+              </section>
             </div>
             <div className="hb-row hb-submit-bar fr-form-footer">
               <Button variant="secondary" onClick={() => update(overviewLayout)}>
