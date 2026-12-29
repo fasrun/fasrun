@@ -457,10 +457,10 @@ describe('Feishu dual-host integration, envelope crypto, authz, in-place update,
       expect(longClient.getState().reconnectCount).toBeGreaterThanOrEqual(1);
 
       // Verify in-place updated card on FeishuSimulator shows "已由 林晓 在 飞书 处理" and disabled buttons.
-      const card1InSim = feishuSim.getMessage(sent1.messageId)?.card as FeishuInteractiveCard;
-      expect(card1InSim.metadata.resolved).toBe(true);
-      expect(card1InSim.body.actions).toEqual([]);
-      expect(card1InSim.body.resolvedBanner).toBe('已由 林晓 在 飞书 处理');
+      const card1InSim = feishuSim.getMessage(sent1.messageId)?.card;
+      expect(card1InSim).toMatchObject({ header: { template: 'green' } });
+      expect(JSON.stringify(card1InSim)).not.toContain('"callback"');
+      expect(JSON.stringify(card1InSim)).toContain('已由 林晓 在 飞书 处理');
 
       // 5. Duplicate callback with same eventId is deduplicated and never double-advances the gate.
       const dupResult = await longClient.handleIncomingEvent({
@@ -517,9 +517,9 @@ describe('Feishu dual-host integration, envelope crypto, authz, in-place update,
       });
       expect(wbUpdateRes.statusCode).toBe(200);
       expect(wbUpdateRes.json<FeishuUpdateCardResult>().resolvedBanner).toBe('已由 林晓 在 工作台 处理');
-      const card2InSim = feishuSim.getMessage(sent2.messageId)?.card as FeishuInteractiveCard;
-      expect(card2InSim.body.resolvedBanner).toBe('已由 林晓 在 工作台 处理');
-      expect(card2InSim.body.actions).toEqual([]);
+      const card2InSim = feishuSim.getMessage(sent2.messageId)?.card;
+      expect(JSON.stringify(card2InSim)).toContain('已由 林晓 在 工作台 处理');
+      expect(JSON.stringify(card2InSim)).not.toContain('"callback"');
 
       // Zero Feishu contact directory API calls were made across the entire flow.
       expect(feishuSim.listRecordedRequests().some((r) => r.path.startsWith('/open-apis/contact/'))).toBe(false);

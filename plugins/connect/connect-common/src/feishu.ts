@@ -1,11 +1,13 @@
 // Feishu interactive card, callback event, and channel resolution contracts (SF-7 T003, D-3, R-connect-007).
 
-export type FeishuResolutionChannel = 'workbench' | 'feishu' | 'github';
+export type FeishuResolutionChannel = 'workbench' | 'feishu' | 'github' | 'cli' | 'mcp';
 
 export const FEISHU_CHANNEL_LABELS: Readonly<Record<FeishuResolutionChannel, string>> = {
   workbench: '工作台',
   feishu: '飞书',
   github: '工单/PR',
+  cli: '命令行',
+  mcp: 'MCP 客户端',
 };
 
 /** Formats the authoritative in-place updated Feishu card banner (R-connect-007.S1). */
@@ -34,6 +36,7 @@ export interface FeishuDecisionCardInput {
 }
 
 export interface FeishuNotificationCardItem {
+  readonly actionUrl?: string;
   readonly title: string;
   readonly summary: string;
   readonly severity: 'info' | 'warning' | 'error';
@@ -166,7 +169,7 @@ export interface FeishuQaAnswerPayload {
 
 export interface FeishuQaHandlingResult {
   readonly accepted: boolean;
-  readonly status: 'answered' | 'ignored_not_mentioned' | 'duplicate' | 'unlinked_sender';
+  readonly status: 'answered' | 'ignored_not_mentioned' | 'duplicate' | 'unlinked_sender' | 'unverified_group';
   readonly messageId?: string;
   readonly replyId?: string;
   readonly qa?: FeishuQaAnswerPayload;

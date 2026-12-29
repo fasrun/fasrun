@@ -171,7 +171,7 @@ export function defaultNotificationChannels(eventType: string, feishu = false): 
   const channels = ['workbench'];
   if (feishu) channels.push('feishu');
   if (
-    mandatoryNotification(eventType) ||
+    mandatoryDelivery(eventType) ||
     ['todo.needs_human', 'todo.due', 'environment.node', 'governance.budget', 'work.digest'].includes(eventType)
   )
     channels.push('email');

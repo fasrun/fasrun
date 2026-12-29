@@ -28,6 +28,7 @@ const kinds: Record<TodoKind, { filter: Exclude<(typeof filters)[number], '全�
   merge_approval: { filter: '待评审', label: '合并审批' },
   release_approval: { filter: '待评审', label: '发布审批' },
   policy_confirm: { filter: '待评审', label: '策略确认' },
+  ci_release: { filter: '待评审', label: 'CI 放行' },
   work_transfer: { filter: '待评审', label: '工作转交' },
 };
 const lanes = [

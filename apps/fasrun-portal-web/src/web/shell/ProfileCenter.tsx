@@ -198,6 +198,7 @@ export function ProfileCenter(props: Props) {
       ctrl.abort();
     };
   }, [device, notify, actionMessage]);
+  const feishu = data?.externalLinks?.find((l) => l.provider === 'feishu' && l.status === 'linked');
   const github = data?.externalLinks?.find((l) => l.provider === 'github' && l.status === 'linked');
   const clients = data?.authorizedClients?.filter((c) => !c.revokedAt) ?? [];
   const tokens = data?.personalAccessTokens?.filter((c) => !c.revokedAt) ?? [];
@@ -292,12 +293,8 @@ export function ProfileCenter(props: Props) {
     <div className="pc-item fr-setting-row">
       <MessageSquare size={16} />
       <div>
-        <b>{identity}</b> <span className="pc-account-name">{name}</span> <span className="pc-ok">{linked}</span>
-        <small>
-          {props.provider === 'feishu'
-            ? t('组织身份登录与消息卡片通知', 'Organization sign-in and message cards', '組織身分登入與訊息卡片通知')
-            : t('组织身份登录', 'Organization sign-in', '組織身分登入')}
-        </small>
+        <b>{orgLogin}</b> <span className="pc-account-name">{name}</span>
+        <small>{t('组织身份登录', 'Organization sign-in', '組織身分登入')}</small>
       </div>
       <span className="pc-label">
         <svg
@@ -450,6 +447,24 @@ export function ProfileCenter(props: Props) {
               </div>
             )}
             {provider}
+            <div className="pc-item fr-setting-row" data-testid="feishu-binding">
+              <MessageSquare size={16} />
+              <div>
+                <b>{t('飞书', 'Feishu', '飛書')}</b>{' '}
+                {feishu && <code>{feishu.externalUsername || feishu.externalUserId}</code>}{' '}
+                <span className={feishu ? 'pc-ok' : 'pc-label'}>
+                  {feishu ? linked : t('未关联', 'Not linked', '未關聯')}
+                </span>
+                {feishu && (
+                  <small>
+                    {feishu.externalUsername
+                      ? feishu.externalUserId
+                      : t('消息卡片通知', 'Message cards', '訊息卡片通知')}
+                  </small>
+                )}
+              </div>
+            </div>
+
             {data && (
               <div className="pc-item fr-setting-row">
                 <ListChecks size={16} />

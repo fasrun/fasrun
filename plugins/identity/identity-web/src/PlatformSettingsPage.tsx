@@ -8,7 +8,7 @@ export interface PlatformSettingsPageProps {
   readonly api?: {
     load: () => Promise<PlatformSettingsDocument>;
     save: (input: object) => Promise<PlatformSettingsDocument>;
-    test: (address: string) => Promise<void>;
+    test: (address: string, channel?: 'email' | 'feishu') => Promise<void>;
   };
   readonly initialSettings?: PlatformSettingsDocument;
   readonly onSaveSettings?: (next: PlatformSettingsDocument) => void;
@@ -454,11 +454,15 @@ function OutgoingSettings({
       lock(false);
     }
   }
-  async function test() {
+  async function test(channel: 'email' | 'feishu' = 'email') {
     if (!api) return;
     lock(true);
     try {
-      await api.test(recipient);
+      await api.test(recipient, channel);
+      if (channel === 'feishu') {
+        report('已向当前平台管理员发送飞书测试卡片');
+        return;
+      }
       report('测试邮件已交付发信通道');
       window.dispatchEvent(new Event('fasrun:mail-tested'));
     } catch (error) {
@@ -565,7 +569,43 @@ function OutgoingSettings({
           {cfg.lastTestLatencyMs} ms {cfg.lastTestError}
         </p>
       )}
-      <p>飞书应用 · {cfg.feishuAppId ?? '未配置'}</p>
+      <form
+        className="fr-mail-form"
+        onSubmit={(e) => {
+          e.preventDefault();
+          if (!api) return;
+          const form = new FormData(e.currentTarget);
+          lock(true);
+          void api
+            .save({
+              notificationChannels: {
+                feishuEnabled: form.has('feishuEnabled'),
+                feishuAppId: form.get('feishuAppId') || null,
+              },
+            })
+            .then((updated) => {
+              set(updated.notificationChannels);
+              report('已保存飞书通知设置');
+            })
+            .catch(() => report('飞书通知设置保存失败'))
+            .finally(() => lock(false));
+        }}
+      >
+        <label>
+          <input type="checkbox" defaultChecked={cfg.feishuEnabled} name="feishuEnabled" />
+          启用飞书通知
+        </label>
+        <label>
+          飞书应用 ID
+          <input name="feishuAppId" defaultValue={cfg.feishuAppId ?? ''} />
+        </label>
+        <Button type="submit" disabled={busy || !api}>
+          保存飞书设置
+        </Button>
+        <Button type="button" disabled={busy || !api || !cfg.feishuEnabled} onClick={() => void test('feishu')}>
+          发送飞书测试卡片
+        </Button>
+      </form>
     </Card>
   );
 }

@@ -53,11 +53,13 @@ export function buildRealm({ plan, portalUrl, env = process.env }) {
                     },
                     ...(name === 'email' ? { validations: { email: {} } } : {}),
                   })),
-                  ...['org_id', 'org_name', 'org_slug', 'member_id', 'team_id', 'team_name', 'roles'].map((name) => ({
-                    name,
-                    multivalued: name === 'roles',
-                    permissions: { view: ['admin'], edit: ['admin'] },
-                  })),
+                  ...['org_ids', 'org_id', 'org_name', 'org_slug', 'member_id', 'team_id', 'team_name', 'roles'].map(
+                    (name) => ({
+                      name,
+                      multivalued: name === 'roles' || name === 'org_ids',
+                      permissions: { view: ['admin'], edit: ['admin'] },
+                    }),
+                  ),
                 ],
               }),
             ],

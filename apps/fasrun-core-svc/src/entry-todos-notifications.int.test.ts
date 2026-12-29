@@ -10,7 +10,7 @@ import {
 import type { AuthService } from '@fasrun/backend-plugin-api';
 import { newId } from '@fasrun/contracts-core';
 import { buildFeishuDecisionCard, createFeishuConnectAdapter } from '@fasrun/plugin-connect-backend-module-feishu';
-import type { FeishuInteractiveCard } from '@fasrun/plugin-connect-common';
+
 import {
   ALL_RESOURCE_HTTP_CONTRACTS,
   createEntryTodoNotificationRepository,
@@ -272,11 +272,10 @@ describe('Separated todos & notifications, 3-way sync, L1/L2 escalation, coalesc
     expect(gateResolutions).toHaveLength(1);
     expect(githubSyncedEvents).toEqual([expect.objectContaining({ issueNumber: 42, actorName: winnerName })]);
 
-    const updatedCardInFeishu = feishuSim.getMessage(sentCard.messageId)?.card as FeishuInteractiveCard;
-    expect(updatedCardInFeishu.metadata.resolved).toBe(true);
-    expect(updatedCardInFeishu.body.actions).toEqual([]);
-    expect(updatedCardInFeishu.body.resolvedBanner).toBe(`已由 ${winnerName} 在 ${winnerChannelLabel} 处理`);
-
+    const wire = feishuSim.getMessage(sentCard.messageId)?.card;
+    expect(wire).toMatchObject({ header: { template: 'green' } });
+    expect(JSON.stringify(wire)).not.toContain('"callback"');
+    expect(JSON.stringify(wire)).toContain(`已由 ${winnerName} 在 ${winnerChannelLabel} 处理`);
     // Auto-invalidation: pending todo becomes invalidated when its gate is cancelled.
     const cancelGateId = newId('gat');
     const cancelTodo = await host.todoNotificationService.createTodo({
@@ -731,6 +730,7 @@ describe('Separated todos & notifications, 3-way sync, L1/L2 escalation, coalesc
     expect(failedN1?.channelDeliveryStatus['feishu']).toBe('failed');
     expect(failedN1?.channelDeliveryStatus['workbench']).toBe('delivered');
 
+    expect((await audit.list?.(org.id, 100))?.some((r) => r.action === 'entry.outbox_failed')).toBe(true);
     const replay = (token: string) =>
       host.backend.server.inject({
         method: 'POST',

@@ -251,6 +251,12 @@ importers:
       '@fasrun/plugin-connect-backend':
         specifier: workspace:*
         version: link:../../plugins/connect/connect-backend
+      '@fasrun/plugin-connect-backend-module-feishu':
+        specifier: workspace:*
+        version: link:../../plugins/connect/connect-backend-module-feishu
+      '@fasrun/plugin-connect-common':
+        specifier: workspace:*
+        version: link:../../plugins/connect/connect-common
       '@fasrun/plugin-connect-node':
         specifier: workspace:*
         version: link:../../plugins/connect/connect-node
@@ -315,18 +321,12 @@ importers:
       '@fasrun/fasrun-portal-web':
         specifier: workspace:*
         version: link:../fasrun-portal-web
-      '@fasrun/plugin-connect-backend-module-feishu':
-        specifier: workspace:*
-        version: link:../../plugins/connect/connect-backend-module-feishu
       '@fasrun/plugin-connect-backend-module-github':
         specifier: workspace:*
         version: link:../../plugins/connect/connect-backend-module-github
       '@fasrun/plugin-connect-backend-module-jira':
         specifier: workspace:*
         version: link:../../plugins/connect/connect-backend-module-jira
-      '@fasrun/plugin-connect-common':
-        specifier: workspace:*
-        version: link:../../plugins/connect/connect-common
       '@fasrun/plugin-entry-node':
         specifier: workspace:*
         version: link:../../plugins/entry/entry-node

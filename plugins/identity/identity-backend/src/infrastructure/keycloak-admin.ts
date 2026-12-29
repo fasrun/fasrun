@@ -89,6 +89,14 @@ export function createKeycloakAdminClient(issuer: string, clientId: string, secr
     if (!current.enabled) await call(user(id), 'PUT', { ...current, enabled: true });
   }
   return {
+    async feishuIdentity(this: void, id: string, orgId: string) {
+      await tenantUser(id, orgId);
+      const links = (await (await call(user(id) + '/federated-identity')).json()) as {
+        identityProvider: string;
+        userId: string;
+      }[];
+      return links.find((l) => l.identityProvider === 'feishu')?.userId;
+    },
     async validateImportedSubject(this: void, id: string, orgId: string) {
       // An upstream UUID may be a directory-native ID or an existing realm account.
       // Only the pre-import probe tolerates missing accounts. Mutations always require a tenant match.

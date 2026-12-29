@@ -92,6 +92,7 @@ const labels: Record<TodoKind, string> = {
   merge_approval: '合并审批',
   release_approval: '发布审批',
   policy_confirm: '策略确认',
+  ci_release: 'CI 放行',
   work_transfer: '工作转交',
 };
 const reviewPhrases = ['同意按推荐执行，请留意监控', '已同步相关方知悉', '优先保障稳定性，合入后回归观察 15 分钟'];

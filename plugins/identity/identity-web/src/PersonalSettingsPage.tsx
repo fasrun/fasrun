@@ -36,6 +36,12 @@ export interface AuthorizedClientView {
 }
 
 export interface PersonalSettingsPageProps {
+  readonly externalLinks?: readonly {
+    provider: string;
+    status: string;
+    externalUserId: string;
+    externalUsername?: string | null;
+  }[];
   readonly orgName: string;
   readonly memberDisplayName: string;
   readonly memberEmail: string;
@@ -85,12 +91,17 @@ export function PersonalSettingsPage({
   memberDisplayName,
   memberEmail,
   provider,
+  externalLinks = [],
   roleSummary,
   effectivePermissions,
   theme,
   onToggleTheme,
   onLogout,
 }: PersonalSettingsPageProps) {
+  const bound = (kind: string) => {
+    const account = externalLinks.find((l) => l.provider === kind && l.status === 'linked');
+    return account?.externalUsername || account?.externalUserId || '未绑定';
+  };
   const [activeTab, setActiveTab] = useState<SettingsTabKey>('profile');
 
   // PAT state (<= 90 days, plaintext shown ONCE on creation)
@@ -232,12 +243,12 @@ export function PersonalSettingsPage({
             <div>
               <dt style={dtStyle}>{provider === 'slack' ? 'Slack 账号' : '已绑定飞书账号'}</dt>
               <dd style={{ ...ddStyle, fontFamily: 'var(--fasrun-font-mono)' }}>
-                {provider ? (provider !== 'local_admin' ? '已绑定' : '未绑定') : 'ou_xinghe_linked_01'}
+                {bound(provider === 'slack' ? 'slack' : 'feishu')}
               </dd>
             </div>
             <div>
               <dt style={dtStyle}>已绑定 GitHub</dt>
-              <dd style={{ ...ddStyle, fontFamily: 'var(--fasrun-font-mono)' }}>{provider ? '—' : '@xinghe-dev'}</dd>
+              <dd style={{ ...ddStyle, fontFamily: 'var(--fasrun-font-mono)' }}>{bound('github')}</dd>
             </div>
           </dl>
         </Card>

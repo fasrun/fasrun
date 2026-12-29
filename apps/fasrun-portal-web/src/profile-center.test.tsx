@@ -16,6 +16,7 @@ it('uses member APIs, enforces token lifetime, forgets plaintext and saves notif
   const secret = 'temporary-example';
   const me = '/api/identity/v1/me/';
   let preferences: unknown[] = [];
+  let externalLinks: unknown[] = [];
   vi.stubGlobal('fetch', (url: string, init: RequestInit) => {
     const body = typeof init.body === 'string' ? (JSON.parse(init.body) as unknown) : null;
     requests.push({ url, method: init.method ?? 'GET', body });
@@ -28,7 +29,7 @@ it('uses member APIs, enforces token lifetime, forgets plaintext and saves notif
           authorizedClients: [
             { id: 'id', clientId: 'cli', clientName: 'Test CLI', scopes: ['work.view'], grantedAt: '2026-01-01' },
           ],
-          externalLinks: [],
+          externalLinks,
         }),
       );
     if (url === me + 'tokens') return Promise.resolve(Response.json({ plaintextToken: secret }));
@@ -45,6 +46,7 @@ it('uses member APIs, enforces token lifetime, forgets plaintext and saves notif
   const props = {
     notify: vi.fn(),
     name: '陈月',
+    provider: 'feishu',
     email: 'chen@example.test',
     summary: '成员',
     theme: 'light',
@@ -60,6 +62,19 @@ it('uses member APIs, enforces token lifetime, forgets plaintext and saves notif
       root.render(<ProfileCenter {...props} />);
       await Promise.resolve();
     });
+    expect(container.querySelector('[data-testid=feishu-binding]')?.textContent).toContain('未关联');
+    externalLinks = [
+      { provider: 'feishu', status: 'pending_confirmation', externalUserId: 'ou_pending' },
+      { provider: 'feishu', status: 'linked', externalUserId: 'ou_actual', externalUsername: 'Chen' },
+    ];
+    await act(async () => {
+      root.render(<ProfileCenter key="linked" {...props} />);
+      await Promise.resolve();
+    });
+    const binding = container.querySelector('[data-testid=feishu-binding]')?.textContent;
+    expect(binding).toContain('ou_actual');
+    expect(binding).toContain('Chen');
+    expect(binding).not.toContain('ou_pending');
     expect(container.textContent).toContain('GitHub Issues');
     expect(container.textContent).toContain('关联 GitHub 后可管理工单同步');
     const writeText = vi.fn().mockResolvedValue(undefined);

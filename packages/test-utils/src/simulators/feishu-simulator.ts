@@ -219,6 +219,16 @@ export async function createFeishuSimulator(options: FeishuSimulatorOptions = {}
         const idempotencyKey = typeof body.uuid === 'string' && body.uuid.trim() ? body.uuid.trim() : null;
         const parsedContent =
           typeof body.content === 'string' ? (JSON.parse(body.content) as unknown) : (body.content ?? {});
+        const wire = parsedContent as {
+          schema?: string;
+          header?: { title?: { tag?: string } };
+          body?: { elements?: unknown[] };
+        };
+        if (wire?.schema !== '2.0' || wire.header?.title?.tag !== 'plain_text' || !Array.isArray(wire.body?.elements)) {
+          record(method, path, 400);
+          sendJson(res, 400, { code: 230099, msg: 'Expected Card JSON 2.0' });
+          return;
+        }
 
         if (idempotencyKey && idempotencyToMessageId.has(idempotencyKey)) {
           const existingId = idempotencyToMessageId.get(idempotencyKey)!;
@@ -301,6 +311,17 @@ export async function createFeishuSimulator(options: FeishuSimulatorOptions = {}
         const body = await readJsonBody(req);
         const parsedContent =
           typeof body.content === 'string' ? (JSON.parse(body.content) as unknown) : (body.content ?? {});
+        const wire = parsedContent as {
+          schema?: string;
+          header?: { title?: { tag?: string } };
+          body?: { elements?: unknown[] };
+        };
+        if (wire?.schema !== '2.0' || wire.header?.title?.tag !== 'plain_text' || !Array.isArray(wire.body?.elements)) {
+          record(method, path, 400);
+          sendJson(res, 400, { code: 230099, msg: 'Expected Card JSON 2.0' });
+          return;
+        }
+
         const now = new Date().toISOString();
         target.card = parsedContent;
         target.updatedAt = now;

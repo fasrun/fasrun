@@ -37,6 +37,7 @@ export interface ProvisionedOrganizationBudgetHook {
 
 export interface CreatePlatformAdminServiceOptions {
   readonly sealMailSecret?: (secret: string) => unknown;
+  readonly sendTestFeishu?: (actorId: string, appId: string | null) => Promise<void>;
   readonly sendTestMail?: (recipient: string) => Promise<void>;
   readonly repository: PlatformAdminRepository;
   readonly directoryRepository: IdentityDirectoryRepository;
@@ -596,14 +597,20 @@ export function createPlatformAdminService(options: CreatePlatformAdminServiceOp
     async testNotificationChannel(input) {
       const current = await loadSettingsDocument();
       const now = clock();
-      const recipient = input.recipientEmail?.trim();
+      const feishu = input.channel === 'feishu';
+      const recipient = feishu ? input.actorId : input.recipientEmail?.trim();
+      if (feishu && (!current.notificationChannels.feishuEnabled || !options.sendTestFeishu))
+        throw new FasrunError(ErrorCodes.VALIDATION_FAILED, '请配置飞书通知通道', {
+          problemCode: 'identity.feishu_unconfigured',
+        });
       if (
-        input.channel !== 'email' ||
-        !current.notificationChannels.emailEnabled ||
-        !options.sendTestMail ||
-        !recipient ||
-        !/^[^\s<>@]+@[^\s<>@]+\.[^\s<>@]+$/.test(recipient) ||
-        recipient.length > 254
+        !feishu &&
+        (input.channel !== 'email' ||
+          !current.notificationChannels.emailEnabled ||
+          !options.sendTestMail ||
+          !recipient ||
+          !/^[^\s<>@]+@[^\s<>@]+\.[^\s<>@]+$/.test(recipient) ||
+          recipient.length > 254)
       )
         throw new FasrunError(ErrorCodes.VALIDATION_FAILED, 'Configure email and provide a valid recipient', {
           problemCode: 'identity.mail_unconfigured',
@@ -611,13 +618,15 @@ export function createPlatformAdminService(options: CreatePlatformAdminServiceOp
       const started = Date.now();
       let failure: string | null = null;
       try {
-        await options.sendTestMail(recipient);
+        if (feishu) await options.sendTestFeishu!(input.actorId, current.notificationChannels.feishuAppId);
+        else await options.sendTestMail!(recipient!);
       } catch (e) {
-        failure =
-          e instanceof Error &&
-          /^Mail (HTTP \d{3}|SMTP \d{3}|timeout|host forbidden|configuration invalid|connection failed)$/.test(
-            e.message,
-          )
+        failure = feishu
+          ? '飞书测试投递失败，请检查应用与账号绑定'
+          : e instanceof Error &&
+              /^Mail (HTTP \d{3}|SMTP \d{3}|timeout|host forbidden|configuration invalid|connection failed)$/.test(
+                e.message,
+              )
             ? e.message
             : 'Mail connection failed';
       }
@@ -631,7 +640,7 @@ export function createPlatformAdminService(options: CreatePlatformAdminServiceOp
           ...current.notificationChannels,
           lastTestSentAt: testedAt,
           lastTestStatus: failure ? 'failed' : 'ok',
-          lastTestRecipient: recipient,
+          lastTestRecipient: recipient ?? null,
           lastTestLatencyMs: latencyMs,
           lastTestError: failure,
         },
@@ -649,7 +658,9 @@ export function createPlatformAdminService(options: CreatePlatformAdminServiceOp
         { channel: input.channel, testedAt, latencyMs, failure },
       );
       if (failure)
-        throw new FasrunError(ErrorCodes.VALIDATION_FAILED, failure, { problemCode: 'identity.mail_test_failed' });
+        throw new FasrunError(ErrorCodes.VALIDATION_FAILED, failure, {
+          problemCode: feishu ? 'identity.feishu_test_failed' : 'identity.mail_test_failed',
+        });
       return { ok: true as const, channel: input.channel, testedAt, latencyMs };
     },
 

@@ -219,7 +219,7 @@ export function createTodoNotificationService(options: CreateTodoNotificationSer
       ? specific
       : ((await options.repository.getPreference(orgId, memberId, eventType)) ?? specific);
     const feishu = await options.feishuAvailable?.(orgId, memberId);
-    const mandatory = mandatoryNotification(topic);
+    const mandatory = mandatoryDelivery(topic);
     const chosen = mandatory
       ? defaultNotificationChannels(topic, feishu)
       : (pref?.channels ?? requested ?? defaultNotificationChannels(eventType, feishu));
@@ -776,7 +776,7 @@ export function createTodoNotificationService(options: CreateTodoNotificationSer
           const backoffMs = delays[Math.min(nextAttempts - 1, delays.length - 1)] ?? 600000;
           const errorMessage =
             error instanceof Error &&
-            /^Mail (HTTP \d{3}|SMTP \d{3}|timeout|host forbidden|configuration invalid|connection failed)$/.test(
+            /^(?:Feishu HTTP \d{3}(?: code -?\d+)?|Mail (HTTP \d{3}|SMTP \d{3}|timeout|host forbidden|configuration invalid|connection failed))$/.test(
               error.message,
             )
               ? error.message
@@ -800,6 +800,13 @@ export function createTodoNotificationService(options: CreateTodoNotificationSer
             terminal ? 'failed' : 'pending',
             now,
           );
+          if (terminal)
+            await options.audit.record({ orgId, actorId: 'system', requestId: entry.id }, 'entry.outbox_failed', {
+              outboxId: entry.id,
+              channel: entry.channel,
+              attempts: nextAttempts,
+              errorMessage,
+            });
           failedIds.push(entry.id);
           continue;
         }

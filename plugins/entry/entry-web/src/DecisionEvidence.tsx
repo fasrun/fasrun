@@ -138,11 +138,13 @@ const levels: Record<string, string> = { low: '低风险', medium: '中风险', 
 const governancePages: Record<string, { path: string; label: string }> = {
   policy_confirm: { path: '/admin/security-policies', label: '核对安全策略' },
   plugin_review: { path: '/admin/adapters', label: '核对适配器' },
+  ci_release: { path: '/works', label: 'CI 放行' },
   work_transfer: { path: '/admin/members', label: '核对成员' },
 };
 const policyTitles: Record<string, string> = {
   policy_confirm: '策略与权限',
   plugin_review: '插件权限评审',
+  ci_release: 'CI 放行',
   work_transfer: '工作交接',
   release_approval: '发布审批',
 };

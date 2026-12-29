@@ -152,6 +152,7 @@ export interface EntryTodoNotificationRepository {
     readonly externalCardRefs: readonly TodoExternalCardRef[];
     readonly createdBy: string;
   }): Promise<TodoItem>;
+  appendCardRef?(orgId: string, todoId: string, ref: TodoExternalCardRef): Promise<TodoItem | undefined>;
   getTodoById(orgId: string, todoId: string): Promise<TodoItem | undefined>;
   listTodos(input: {
     readonly gateId?: string;
@@ -342,6 +343,20 @@ export function createEntryTodoNotificationRepository(
       });
     },
 
+    async appendCardRef(orgId, todoId, ref) {
+      return database.withOrg(orgId, async (tx) => {
+        const [row] = await tx
+          .update(todoItem)
+          .set({
+            externalCardRefs: sql`case when ${todoItem.externalCardRefs} @> ${JSON.stringify([{ channel: ref.channel, messageId: ref.messageId }])}::jsonb then ${todoItem.externalCardRefs} else ${todoItem.externalCardRefs} || ${JSON.stringify([ref])}::jsonb end`,
+            updatedAt: new Date(),
+            version: sql`${todoItem.version}+1`,
+          })
+          .where(and(eq(todoItem.orgId, orgId), eq(todoItem.id, todoId)))
+          .returning();
+        return row ? toTodo(row) : undefined;
+      });
+    },
     async getTodoById(orgId, todoId) {
       return database.withOrg(orgId, async (tx) => {
         const [row] = await tx

@@ -7,6 +7,13 @@ import {
 import { registerGithubOAuth } from './github-oauth.js';
 import { outgoingMail } from './outgoing-mail.js';
 import { nodeWarnings, type HealthWarning } from './node-warnings.js';
+import {
+  buildFeishuDecisionCard,
+  buildFeishuNotificationCard,
+  buildResolvedFeishuCard,
+  serializeFeishuOpenPlatformCard,
+} from '@fasrun/plugin-connect-backend-module-feishu';
+import type { FeishuInteractiveCard } from '@fasrun/plugin-connect-common';
 import { canDeliverFeishuBatch } from './feishu-notifications.js';
 import type { McpToolExecutionContext, TodoItem } from '@fasrun/plugin-entry-common';
 import {
@@ -581,7 +588,7 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
   const scopedPrincipalStore = new AsyncLocalStorage<{
     principal?: AuthenticatedPrincipal;
     sessionChecks: Map<string, Promise<boolean>>;
-    verified?: { sub: string; hash: string };
+    verified?: { sub: string; hash: string; feishu?: { openId?: string } };
   }>();
   const sessionHash = (credential: string) => createHash('sha256').update(credential).digest('hex');
   const mcpRequestMetaStore = new AsyncLocalStorage<{ readonly idempotencyKey?: string | undefined }>();
@@ -686,10 +693,38 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
     repository: identityAuthorizationRepo,
     audit,
   });
+
+  const roleAudit: typeof audit = {
+    ...audit,
+    async record(context, action, details) {
+      await audit.record(context, action, details);
+      if (
+        (action !== 'identity.role_assigned' && action !== 'identity.role_revoked') ||
+        !context.orgId ||
+        context.orgId === PLATFORM_ORG_ID ||
+        typeof details?.memberId !== 'string' ||
+        typeof details.roleCode !== 'string'
+      )
+        return;
+      await todoNotificationService
+        .createNotification({
+          orgId: context.orgId,
+          recipientMemberId: details.memberId,
+          actorId: context.actorId ?? 'system',
+          topic: action,
+          severity: 'info',
+          title: action === 'identity.role_assigned' ? '已授予角色' : '已撤销角色',
+          summary: details.roleCode,
+          urgent: true,
+          actionUrl: '/',
+        })
+        .catch(() => logger.warn('Role notification failed'));
+    },
+  };
   const identityAuthzService = createAuthzService({
     repository: rbacRepo,
     authorizationRepository: identityAuthorizationRepo,
-    audit,
+    audit: roleAudit,
   });
   const oidcIssuer = config.get('OIDC_ISSUER');
   const oidcAudience = config.get('OIDC_AUDIENCE');
@@ -703,9 +738,9 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
             audience: oidcAudience ?? DEFAULT_OIDC_AUDIENCE,
             ...(jwksUri ? { jwksUri } : {}),
             audit,
-            onVerifiedSubject(sub, token) {
+            onVerifiedSubject(sub, token, feishu) {
               const request = scopedPrincipalStore.getStore();
-              if (request) request.verified = { sub, hash: sessionHash(token) };
+              if (request) request.verified = { sub, hash: sessionHash(token), ...(feishu ? { feishu } : {}) };
             },
             async fallbackMembership(primary, sub) {
               const home = await identityDirectoryRepo.findMemberBySubject(primary, sub);
@@ -1284,7 +1319,7 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
   const entryEventStreamHub = createEntryEventStreamHub();
   const mailPreference = async (org: string, id: string) =>
     (await personalSettingsRepo.getMemberPreference(org, id))?.mail;
-  async function feishuRecipient(org: string, member: string) {
+  async function feishuIntegration(org: string) {
     if (!connectGatewayUrl || !internalToken) return;
     const providers = (await identityDirectoryRepo.getOrganization(org))?.accountProviders;
     if (providers && !providers.feishu) return;
@@ -1294,7 +1329,6 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
         !i.disabledAt &&
         i.healthStatus === 'healthy' &&
         !(i.config.policies as { readOnly?: boolean } | undefined)?.readOnly &&
-        !i.scope.some((id) => id.startsWith('oc_')) &&
         !!i.config.appId,
     );
     if (
@@ -1302,11 +1336,61 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
       !(await connectRepo.listEnvelopes(org, integration.id)).some((e) => e.secretKind === 'app_secret')
     )
       return;
+    return integration;
+  }
+  async function feishuRecipient(org: string, member: string) {
+    const integration = await feishuIntegration(org);
+    if (!integration) return;
     const link = (await identityDirectoryRepo.listExternalAccountLinksForMember(org, member)).find(
       (l) => l.provider === 'feishu' && l.status === 'linked',
     );
     if (link) return { integrationId: integration.id, receiveId: link.externalUserId };
   }
+
+  function absoluteAction(path: unknown) {
+    const target = new URL(typeof path === 'string' ? path : '/', workbenchBaseUrl);
+    if (target.origin !== new URL(workbenchBaseUrl).origin) throw Error('Invalid destination');
+    return target.href;
+  }
+  async function postFeishu(action: 'send-card' | 'update-card', input: Record<string, unknown>) {
+    if (!internalToken || !connectGatewayUrl) throw Error('Feishu unavailable');
+    const response = await fetch(new URL('/internal/connect/v1/feishu/' + action, connectGatewayUrl), {
+      method: 'POST',
+      redirect: 'error',
+      signal: AbortSignal.timeout(10000),
+      headers: { 'content-type': 'application/json', 'x-fasrun-internal-token': internalToken },
+      body: JSON.stringify(input),
+    });
+    const result = (await response.json().catch(() => null)) as {
+      messageId?: string;
+      upstreamStatus?: number;
+      feishuCode?: number;
+    } | null;
+    if (!response.ok || !result?.messageId) {
+      const status = Number.isInteger(result?.upstreamStatus) ? result?.upstreamStatus : response.status;
+      throw Error(
+        'Feishu HTTP ' +
+          String(status) +
+          (Number.isInteger(result?.feishuCode) ? ' code ' + String(result?.feishuCode) : ''),
+      );
+    }
+    return result.messageId;
+  }
+  const channelSync: ExternalChannelSyncAdapter = {
+    async syncFeishuCardResolved({ orgId, cardRef, actorName, channel }) {
+      const { integrationId, messageId, originalCard } = cardRef;
+      if (!messageId || !integrationId || !originalCard) return;
+      await postFeishu('update-card', {
+        orgId,
+        integrationId,
+        messageId,
+        existingCard: originalCard,
+        actorName,
+        channel,
+      });
+    },
+    ...options.entryChannelSync,
+  };
   const delivery: OutboxChannelDeliveryAdapter = {
     async deliver(entry) {
       const { orgId, recipientMemberId } = entry;
@@ -1327,33 +1411,78 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
       )
         return 'skipped';
       const target = await feishuRecipient(orgId, recipientMemberId);
-      if (!target || !internalToken || !connectGatewayUrl) throw new Error('Feishu unavailable');
-      const response = await fetch(new URL('/internal/connect/v1/feishu/send-card', connectGatewayUrl), {
-        method: 'POST',
-        redirect: 'error',
-        signal: AbortSignal.timeout(10000),
-        headers: { 'content-type': 'application/json', 'x-fasrun-internal-token': internalToken },
-        body: JSON.stringify({
-          orgId,
-          ...target,
-          receiveIdType: 'open_id',
-          idempotencyKey: entry.id,
-          card: {
-            schema: '2.0',
-            header: { title: 'Fasrun 通知', template: entry.urgent ? 'orange' : 'blue' },
-            body: {
-              summary: batch
-                .map((item) => [item['title'], item['summary']].filter((v) => typeof v === 'string' && v).join(' · '))
-                .join('\n')
-                .slice(0, 3000),
-              actions: [],
-            },
-            metadata: { resolved: false },
-          },
-        }),
+
+      if (!target || !(await isOrganizationActive(orgId))) return 'skipped';
+      const item = batch.length === 1 ? batch[0] : undefined;
+      const todoId = item?.['todoId'];
+      const todo = typeof todoId === 'string' ? await entryRepository.getTodoById(orgId, todoId) : undefined;
+      if (
+        todoId &&
+        (!todo || todo.status !== 'pending' || todo.teamId !== item?.['teamId'] || todo.gateId !== item?.['gateId'])
+      )
+        return 'skipped';
+      const interactive =
+        todo &&
+        [
+          'merge_approval',
+          'spec_review',
+          'acceptance',
+          'needs_human',
+          'waiting_input',
+          'release_approval',
+          'ci_release',
+          'work_transfer',
+        ].includes(todo.kind);
+      const card = interactive
+        ? buildFeishuDecisionCard({
+            todoId: todo.id,
+            workId: todo.workId,
+            gateId: todo.gateId,
+            title: todo.title,
+            blockingReason: todo.decisionCard.blockingReason.slice(0, 3000),
+            options: todo.decisionCard.options
+              .filter((o) => !o.danger && !o.requireNote)
+              .map((o) => ({ ...o, recommended: !!o.recommended || todo.decisionCard.recommendedOptionId === o.id })),
+            ...(todo.decisionCard.recommendationReason
+              ? { recommendation: todo.decisionCard.recommendationReason }
+              : {}),
+            allowFreeTextAnswer: !!todo.decisionCard.allowFreeTextAnswer,
+            workbenchUrl: absoluteAction(item?.['actionUrl']),
+          })
+        : buildFeishuNotificationCard({
+            heading: 'Fasrun 通知',
+            items: batch.map((row) => ({
+              title: typeof row['title'] === 'string' ? row['title'] : '通知',
+              summary: typeof row['summary'] === 'string' ? row['summary'] : '',
+              severity: row['severity'] === 'error' ? 'error' : row['severity'] === 'warning' ? 'warning' : 'info',
+              actionUrl: absoluteAction(row['actionUrl']),
+            })),
+          });
+      const messageId = await postFeishu('send-card', {
+        orgId,
+        ...target,
+        receiveIdType: 'open_id',
+        idempotencyKey: entry.id,
+        card,
       });
-      if (!response.ok || !((await response.json()) as { messageId?: string }).messageId)
-        throw new Error('Feishu delivery failed');
+      if (interactive) {
+        const cardRef = {
+          channel: 'feishu' as const,
+          integrationId: target.integrationId,
+          messageId,
+          originalCard: card,
+        };
+        const current = await entryRepository.appendCardRef!(orgId, todo.id, cardRef);
+        // Resolution may have won during the outbound HTTP request.
+        if (current?.resolvedByName && current.resolvedChannel)
+          await channelSync.syncFeishuCardResolved?.({
+            orgId,
+            cardRef,
+            todo: current,
+            actorName: current.resolvedByName,
+            channel: current.resolvedChannel,
+          });
+      }
     },
   };
   function notificationsFor(
@@ -1374,7 +1503,7 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
       eventHub: entryEventStreamHub,
       beforeResolve: (input, gate) => lifecycle.beforeResolve(input, gate),
       onTodoResolved: (event) => lifecycle.resolved(event),
-      ...(options.entryChannelSync ? { channelSync: options.entryChannelSync } : {}),
+      channelSync,
       outboxDelivery: options.entryOutboxDelivery ?? delivery,
       mailPreference,
       ...(options.entryClock ? { clock: options.entryClock } : {}),
@@ -2464,11 +2593,28 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
 
   const personalSettingsRepo = createPersonalSettingsRepository(identityDb, async (orgId, memberId, hash) => {
     const verified = scopedPrincipalStore.getStore()?.verified;
-    if (!keycloak || !verified || verified.hash !== hash) return;
+    if (!verified || verified.hash !== hash) return;
     try {
-      await invitations.enrollInvitedSession(orgId, memberId, verified.sub);
+      if (keycloak) await invitations.enrollInvitedSession(orgId, memberId, verified.sub);
+      if (!verified.feishu) return;
+      const member = await identityDirectoryRepo.getMemberById(orgId, memberId);
+      if (!member || member.deactivatedAt || member.externalSubject !== verified.sub) return;
+      const externalUserId = verified.feishu.openId ?? (await keycloak?.feishuIdentity(verified.sub, orgId));
+      if (!externalUserId || !/^ou_[A-Za-z0-9_-]{1,190}$/.test(externalUserId)) return;
+      const owner = await identityDirectoryRepo.findExternalAccountLink(orgId, 'feishu', externalUserId);
+      if (owner?.memberId && owner.memberId !== memberId) return;
+      const links = await identityDirectoryRepo.listExternalAccountLinksForMember(orgId, memberId);
+      if (links.some((l) => l.provider === 'feishu' && l.status === 'linked')) return;
+      await identityDirectoryRepo.upsertExternalAccountLink({
+        orgId,
+        memberId,
+        provider: 'feishu',
+        externalUserId,
+        status: 'linked',
+        createdBy: memberId,
+      });
     } catch {
-      logger.warn({ orgId, memberId }, 'Invited session enrollment failed, will retry on next sign-in');
+      logger.warn({ orgId, memberId }, 'Session identity synchronization failed, will retry on next sign-in');
     }
   });
   const platformAdminRepo = createPlatformAdminRepository(identityDb);
@@ -2598,7 +2744,6 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
           integration.provider === 'feishu' &&
           integration.config.appId &&
           !(integration.config.policies as { readOnly?: boolean } | undefined)?.readOnly &&
-          !integration.scope.some((id) => id.startsWith('oc_')) &&
           (await connectRepo.listEnvelopes(org, integration.id)).some((e) => e.secretKind === 'app_secret')
         )
           providers.push('feishu');
@@ -2623,7 +2768,30 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
       };
     },
     database: identityDb,
-    audit,
+    audit: roleAudit,
+    onAccepted: onWelcome,
+    async sendFeishuInvite(org, openId, path) {
+      const integration = await feishuIntegration(org);
+      if (!integration) return;
+      await postFeishu('send-card', {
+        orgId: org,
+        integrationId: integration.id,
+        receiveIdType: 'open_id',
+        receiveId: openId,
+        idempotencyKey: newId('req'),
+        card: buildFeishuNotificationCard({
+          heading: 'Fasrun 邀请',
+          items: [
+            {
+              title: '接受邀请',
+              summary: '请前往工作台确认加入组织',
+              severity: 'info',
+              actionUrl: absoluteAction(path),
+            },
+          ],
+        }),
+      });
+    },
     keycloak,
     async session(token) {
       const actor = await wrappedHostAuth?.authenticate(token, { discoverMembership: true });
@@ -2732,6 +2900,22 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
       );
     },
     sealMailSecret: mail.sealMailSecret,
+
+    async sendTestFeishu(actorId, appId) {
+      const target = await feishuRecipient(PLATFORM_ORG_ID, actorId);
+      if (!target || (appId && (await feishuIntegration(PLATFORM_ORG_ID))?.config.appId !== appId))
+        throw Error('Feishu unavailable');
+      await postFeishu('send-card', {
+        orgId: PLATFORM_ORG_ID,
+        ...target,
+        receiveIdType: 'open_id',
+        idempotencyKey: newId('req'),
+        card: buildFeishuNotificationCard({
+          heading: 'Fasrun 平台通知测试',
+          items: [{ title: '测试通知', summary: '飞书卡片投递成功', severity: 'info', actionUrl: absoluteAction('/') }],
+        }),
+      });
+    },
     sendTestMail: (recipient) => mail.sendTestMail(recipient),
     repository: platformAdminRepo,
     directoryRepository: identityDirectoryRepo,
@@ -5200,6 +5384,7 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
     audit,
     workbenchBaseUrl,
     ...(options.entryClock ? { clock: options.entryClock } : {}),
+    resolveMemberTeamIds: async (orgId, memberId) => (await machineTeams(orgId, memberId)).teams.map((t) => t.id),
     resolveMemberTeamId: async (orgId, memberId) => {
       const teams = await identityDirectoryRepo.listTeamsForMember(orgId, memberId);
       return teams[0]?.id;
@@ -5412,6 +5597,7 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
         allItems.push({
           id: b.policy.id,
           entityType: 'usage',
+          ...(b.policy.scopeType === 'team' && teamId ? { teamId } : {}),
           title: `预算使用：${b.policy.scopeType} (${b.policy.currency})`,
           summary: '请前往预算页查看授权范围内的团队 API 用量。',
           url: '/admin/budgets',
@@ -5425,6 +5611,7 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
           entityType: 'knowledge',
           title: g.title,
           summary: g.contentMarkdown.slice(0, 120),
+          ...(g.teamId ? { teamId: g.teamId } : {}),
           url: '/knowledge',
           requiredPermission: 'work.view',
         });
@@ -5437,11 +5624,20 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
       const normQuery = query.trim().toLowerCase();
       const isOverviewQuery =
         normQuery.length === 0 ||
-        /(进度|状态|概览|汇总|所有|列表|情况|工作|待办|策略|预算|洞察|status|summary|overview|work|policy|budget|usage)/i.test(
+        /(进度|状态|概览|汇总|所有|列表|情况|工作|待办|策略|规范|预算|洞察|status|summary|overview|work|policy|budget|usage)/i.test(
           normQuery,
         );
       if (isOverviewQuery) {
-        return allItems.slice(0, 12);
+        const topics: Partial<Record<AssistantReadableItem['entityType'], RegExp>> = {
+          usage: /预算|budget|usage/,
+          policy: /策略|policy/,
+          knowledge: /规范|知识|guideline/,
+          work: /工作|work/,
+          todo: /待办|todo/,
+        };
+        const priority = (item: AssistantReadableItem) =>
+          item.id === contextRef?.workId ? 2 : Number(topics[item.entityType]?.test(normQuery) ?? false);
+        return allItems.sort((a, b) => priority(b) - priority(a)).slice(0, 12);
       }
       const matched = allItems.filter(
         (item) =>
@@ -5802,6 +5998,139 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
       },
     } as const;
 
+    assembled.server.post(
+      '/internal/entry/v1/feishu/card-action',
+      { config: internalAssistantRouteConfig },
+      async (request) => {
+        verifyInternalHeader(request.headers['x-fasrun-internal-token']);
+        const { orgId, integrationId, openId, messageId, value, answer } = request.body as {
+          orgId: string;
+          integrationId: string;
+          openId: string;
+          messageId: string;
+          value?: { todoId?: string; gateId?: string; workId?: string; optionId?: string; optionValue?: string };
+          answer?: string;
+        };
+        let actorId = 'anonymous';
+        const requestId = String(request.id);
+        async function deny(content: string) {
+          await audit.record({ orgId, actorId, requestId }, 'entry.feishu_card_denied', {
+            integrationId,
+            todoId: value?.todoId,
+            reason: content,
+          });
+          return { toast: { type: 'error', content } };
+        }
+        if (!(await isOrganizationActive(orgId))) return deny('组织已停用');
+        const link = await identityDirectoryRepo.findExternalAccountLink(orgId, 'feishu', openId);
+        if (!link?.memberId || link.status !== 'linked') return deny('请先关联飞书账号');
+        actorId = link.memberId;
+        const member = await identityDirectoryRepo.getMemberById(orgId, actorId);
+        if (!member || member.deactivatedAt) return deny('成员已停用');
+        const todo = value?.todoId ? await entryRepository.getTodoById(orgId, value.todoId) : undefined;
+        if (
+          !todo ||
+          todo.orgId !== orgId ||
+          todo.workId !== value?.workId ||
+          todo.gateId !== value.gateId ||
+          todo.status !== 'pending'
+        )
+          return deny('待办不存在或已处理');
+        const card = todo.externalCardRefs.find(
+          (ref) => ref.channel === 'feishu' && ref.messageId === messageId && ref.integrationId === integrationId,
+        )?.originalCard as FeishuInteractiveCard | undefined;
+        if (!card || !integrationId || (await feishuIntegration(orgId))?.id !== integrationId)
+          return deny('卡片无效或集成已停用');
+        if (!(await machineTeams(orgId, actorId)).teams.some((team) => team.id === todo.teamId))
+          return deny('无权访问此团队');
+        const work = await orchestrationRepository.findWorkById(orgId, todo.workId);
+        if (!work || (work.teamId ?? work.projectId) !== todo.teamId) return deny('工作不属于此团队');
+        const steps = await orchestrationRepository.listStepRunsByWork(orgId, todo.workId);
+        const gate = steps.find((s) => s.metadata['gateId'] === todo.gateId);
+        const clarification = todo.kind === 'needs_human' || todo.kind === 'waiting_input';
+        if (!clarification && (actorId === work.triggerMemberId || actorId === gate?.metadata['taskTriggerMemberId']))
+          return deny('触发人不能审批自己的工作');
+        const permission = (
+          {
+            spec_review:
+              gate?.metadata['specLevel'] === 'design' ||
+              gate?.metadata['specLayer'] === 'design' ||
+              gate?.metadata['layer'] === 'design' ||
+              /(?:^|:)design(?:$|:)/.test(todo.gateId)
+                ? 'spec.approve_design'
+                : 'spec.approve_requirements',
+            merge_approval: 'pr.merge',
+            acceptance: 'pr.review',
+            release_approval: 'budget.release',
+            ci_release: 'ci.release',
+            work_transfer: 'work.transfer',
+            needs_human: 'work.answer',
+            waiting_input: 'work.answer',
+            code_review: null,
+            policy_confirm: null,
+            plugin_review: null,
+          } as const
+        )[todo.kind];
+        if (
+          !permission ||
+          !(
+            await identityAuthzService.check({
+              orgId,
+              principalKind: 'member',
+              principalId: actorId,
+              permission,
+              scope: { orgId, teamId: todo.teamId },
+              resource: { triggerMemberId: work.triggerMemberId, workId: work.id },
+              requestId,
+            })
+          ).allowed
+        )
+          return deny('缺少此待办的处理权限');
+        const allowed = await todoNotificationService.listTodos({
+          orgId,
+          memberId: actorId,
+          teamId: todo.teamId,
+          status: 'pending',
+          workId: todo.workId,
+        });
+        if (!allowed.some((t) => t.id === todo.id)) return deny('此待办未分配给你');
+        const choice = todo.decisionCard.options.find((o) => o.id === value.optionId);
+        const note = typeof answer === 'string' ? answer.trim() : '';
+        if (
+          !card.body.actions.some(
+            (a) => a.value['optionId'] === value.optionId && a.value['optionValue'] === value.optionValue,
+          ) ||
+          (choice
+            ? choice.value !== value.optionValue || choice.danger || choice.requireNote || note
+            : !clarification ||
+              !todo.decisionCard.allowFreeTextAnswer ||
+              !note ||
+              note.length > 4000 ||
+              value.optionId !== undefined)
+        )
+          return deny('请在工作台核对选项和风险提示');
+        try {
+          await todoNotificationService.resolveTodo({
+            orgId,
+            actorId,
+            actorName: member.name,
+            requestId,
+            todoId: todo.id,
+            channel: 'feishu',
+            interactiveMember: true,
+            decision: choice?.value === 'approve' || choice?.value === 'reject' ? choice.value : 'answer',
+            ...(choice ? { selectedOptionId: choice.id } : { answerText: note }),
+          });
+        } catch {
+          return deny('处理失败或待办状态已变更，请前往工作台确认');
+        }
+        const updated = buildResolvedFeishuCard(card, { actorName: member.name, channel: 'feishu' });
+        return {
+          toast: { type: 'success', content: '待办已处理' },
+          card: { type: 'raw', data: serializeFeishuOpenPlatformCard(updated.card) },
+        };
+      },
+    );
     assembled.server.get(
       '/internal/entry/v1/assistant/feishu-member',
       { config: internalAssistantRouteConfig },
@@ -5811,6 +6140,7 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
         if (!query.orgId || !query.openId) {
           return reply.status(400).send({ error: 'orgId and openId are required' });
         }
+        if (!(await isOrganizationActive(query.orgId))) return reply.code(403).send({ error: '组织已停用' });
         const link = await identityDirectoryRepo.findExternalAccountLink(query.orgId, 'feishu', query.openId);
         if (!link || link.status !== 'linked' || !link.memberId) {
           return reply.status(404).send({ error: 'Feishu account not linked' });
@@ -5841,6 +6171,14 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
         const integrationId = rest['integrationId'];
         delete rest['integrationId'];
         const payload = FeishuQaRequestInputSchema.parse(rest);
+        if (!(await isOrganizationActive(orgId))) return reply.code(403).send({ error: '组织已停用' });
+        if (payload.chatType === 'group' && !payload.participantMemberIds.length)
+          return reply.code(403).send({ error: '缺少群成员' });
+        for (const id of new Set([payload.senderMemberId, ...payload.participantMemberIds])) {
+          const member = await identityDirectoryRepo.getMemberById(orgId, id);
+          if (!member || member.deactivatedAt) return reply.code(403).send({ error: '成员不可用' });
+        }
+
         const answer = await assistantService.answerFeishuQuestion({
           orgId,
           payload,
@@ -5849,7 +6187,11 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
         if (!answer.writeOperationRefused) {
           const ownerMemberId = payload.senderMemberId;
           const teams = await identityDirectoryRepo.listTeamsForMember(orgId, ownerMemberId);
-          const teamId = payload.teamId ? teams.find((t) => t.id === payload.teamId)?.id : teams[0]?.id;
+          const teamId = payload.teamId
+            ? teams.find((t) => t.id === payload.teamId)?.id
+            : teams.length === 1
+              ? teams[0]?.id
+              : undefined;
           // Only the resolved sender's question and permission-filtered answer. No chat history or participant IDs.
           if (teamId)
             await saveFeishuExchange(assistantRepo, {
@@ -7814,7 +8156,7 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
         {
           audit,
           eventHub: entryEventStreamHub,
-          ...(options.entryChannelSync ? { channelSync: options.entryChannelSync } : {}),
+          channelSync,
         },
         { ...actor, channel: 'github' },
         rows,

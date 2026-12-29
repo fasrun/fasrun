@@ -1,6 +1,6 @@
 // FASRUN-CONNECT-SVC host (SF-1 T007, D-5).
 // TC-PLATFORM-014 — R-platform-004.S5: readiness depends on fasrun-core-svc; no database is configured.
-import { randomBytes } from 'node:crypto';
+import { createCipheriv, createHash, randomBytes } from 'node:crypto';
 import type { AddressInfo } from 'node:net';
 import { encryptSecretEnvelope, parseMasterKeyring } from '@fasrun/plugin-connect-backend';
 import { FEISHU_INTERNAL_TOKEN_HEADER } from '@fasrun/plugin-connect-backend-module-feishu';
@@ -122,9 +122,15 @@ describe('fasrun-connect-svc (R-platform-004)', () => {
     );
     mockFeishu.post('/open-apis/im/v1/messages', (req, reply) => {
       feishuRequests.push(req.url);
+      if ((req.body as { receive_id: string }).receive_id === 'ou_error')
+        return reply.code(400).send({ code: 230001, msg: 'sensitive upstream text' });
       sentCards.push(req.body);
       return reply.send({ code: 0, msg: 'ok', data: { message_id: 'om_reply_card_01' } });
     });
+    mockFeishu.get('/open-apis/im/v1/chats/oc_group_1/members', () => ({
+      code: 0,
+      data: { items: [{ member_id: 'ou_admin' }, { member_id: 'ou_member' }], has_more: false },
+    }));
     await mockFeishu.listen({ port: 0, host: '127.0.0.1' });
     const feishuPort = (mockFeishu.server.address() as AddressInfo).port;
     const feishuBaseUrl = `http://127.0.0.1:${String(feishuPort)}`;
@@ -139,7 +145,7 @@ describe('fasrun-connect-svc (R-platform-004)', () => {
         orgId: 'org_test_1',
         provider: 'feishu',
         name: 'Feishu QA',
-        scope: ['org'],
+        scope: ['oc_group_1'],
         config: { appId: 'cli_test_app', apiBaseUrl: feishuBaseUrl },
         disabledAt: null,
         healthStatus: 'healthy',
@@ -153,6 +159,12 @@ describe('fasrun-connect-svc (R-platform-004)', () => {
     mockCore.get('/internal/connect/v1/integrations/int_feishu_1/envelopes', (_req, reply) =>
       reply.send({
         envelopes: [
+          ...(['verification_token', 'encrypt_key'] as const).map((kind) => ({
+            id: kind,
+            orgId: 'org_test_1',
+            integrationId: 'int_feishu_1',
+            ...encryptSecretEnvelope(keyring, kind, kind === 'encrypt_key' ? 'test-key' : 'verify'),
+          })),
           {
             id: 'sec_1',
             orgId: 'org_test_1',
@@ -181,6 +193,19 @@ describe('fasrun-connect-svc (R-platform-004)', () => {
         redactedItemCount: 1,
         visibleItemIds: ['wrk_1'],
       });
+    });
+    const seen = new Set<string>();
+    const actions: unknown[] = [];
+    mockCore.post('/internal/connect/v1/inbox', (req) => {
+      const id = (req.body as { deliveryId: string }).deliveryId;
+      const duplicate = seen.has(id);
+      seen.add(id);
+      return { duplicate, inserted: !duplicate };
+    });
+    mockCore.post('/internal/entry/v1/feishu/card-action', (req) => {
+      expect(req.headers[FEISHU_INTERNAL_TOKEN_HEADER]).toBe(internalToken);
+      actions.push(req.body);
+      return { toast: { type: 'success', content: '已处理' } };
     });
     await mockCore.listen({ port: 0, host: '127.0.0.1' });
     const corePort = (mockCore.server.address() as AddressInfo).port;
@@ -237,6 +262,80 @@ describe('fasrun-connect-svc (R-platform-004)', () => {
         question: '查看工作进度',
       });
       expect(sentCards).toHaveLength(1);
+      const webhook = (data: object, tamper = false) => {
+        const key = 'test-key';
+        const iv = randomBytes(16);
+        const cipher = createCipheriv('aes-256-cbc', createHash('sha256').update(key).digest(), iv);
+        const encrypt = Buffer.concat([iv, cipher.update(JSON.stringify(data)), cipher.final()]).toString('base64');
+        const payload = JSON.stringify({ encrypt }, null, 2);
+        const timestamp = String(Math.floor(Date.now() / 1000));
+        const signature = createHash('sha256')
+          .update(timestamp + 'nonce' + key + payload)
+          .digest('hex');
+        return host.backend.server.inject({
+          method: 'POST',
+          url: '/webhooks/feishu/org_test_1/int_feishu_1',
+          payload,
+          headers: {
+            'content-type': 'application/json',
+            'x-lark-request-timestamp': timestamp,
+            'x-lark-request-nonce': 'nonce',
+            'x-lark-signature': tamper ? 'bad' : signature,
+          },
+        });
+      };
+      const challenge = { type: 'url_verification', challenge: 'value', token: 'verify' };
+      expect((await webhook(challenge, true)).statusCode).toBe(401);
+      expect((await webhook({ ...challenge, token: 'wrong' })).statusCode).toBe(401);
+      expect((await webhook(challenge)).json()).toEqual({ challenge: 'value' });
+      const event = {
+        header: { event_type: 'card.action.trigger', event_id: 'event1', token: 'verify' },
+        event: {
+          operator: { open_id: 'ou_admin' },
+          context: { open_message_id: 'om_1' },
+          action: { value: { todoId: 'todo_1' } },
+        },
+      };
+      expect((await webhook(event)).json()).toMatchObject({ toast: { type: 'success' } });
+      await webhook(event);
+      expect(actions).toEqual([
+        expect.objectContaining({ openId: 'ou_admin', messageId: 'om_1', value: { todoId: 'todo_1' } }),
+      ]);
+      await webhook({
+        header: { event_type: 'im.message.receive_v1', event_id: 'event2', token: 'verify' },
+        event: {
+          sender: { sender_id: { open_id: 'ou_admin' } },
+          message: {
+            message_type: 'text',
+            content: JSON.stringify({ text: '@Fasrun 工作情况' }),
+            chat_type: 'group',
+            chat_id: 'oc_group_1',
+          },
+        },
+      });
+      expect(coreQaCalls[1]).toMatchObject({ participantMemberIds: ['mem_admin', 'mem_regular'] });
+      const sendCard = (receiveId: string) =>
+        host.backend.server.inject({
+          method: 'POST',
+          url: '/internal/connect/v1/feishu/send-card',
+          headers: { [FEISHU_INTERNAL_TOKEN_HEADER]: internalToken },
+          payload: {
+            orgId: 'org_test_1',
+            integrationId: 'int_feishu_1',
+            receiveIdType: 'open_id',
+            receiveId,
+            card: {
+              header: { title: '通知', template: 'blue' },
+              body: { summary: '消息', actions: [] },
+              metadata: { resolved: false },
+            },
+          },
+        });
+      expect((await sendCard('ou_admin')).statusCode).toBe(200);
+      const failed = await sendCard('ou_error');
+      expect(failed.statusCode).toBe(502);
+      expect(failed.json()).toEqual({ upstreamStatus: 400, feishuCode: 230001 });
+
       expect(feishuRequests.some((url) => url.startsWith('/open-apis/contact/'))).toBe(false);
     } finally {
       await mockCore.close();

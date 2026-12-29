@@ -16,6 +16,7 @@ export const TODO_KINDS = [
   'waiting_input',
   'needs_human',
   'release_approval',
+  'ci_release',
   'plugin_review',
   'policy_confirm',
   'work_transfer',
@@ -73,6 +74,7 @@ export interface TodoChangeSummaryEntry {
 }
 
 export interface TodoExternalCardRef {
+  readonly originalCard?: unknown;
   readonly channel: 'feishu' | 'github';
   readonly integrationId?: string;
   readonly messageId?: string;

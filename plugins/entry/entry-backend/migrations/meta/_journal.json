@@ -78,6 +78,13 @@
       "when": 1796870001003,
       "tag": "0010_notification_scope_and_actions",
       "breakpoints": true
+    },
+    {
+      "idx": 11,
+      "version": "7",
+      "when": 1798600000000,
+      "tag": "0011_ci_release",
+      "breakpoints": true
     }
   ]
 }

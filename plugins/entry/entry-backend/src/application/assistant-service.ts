@@ -127,6 +127,7 @@ export interface CreateContextAssistantServiceOptions {
   readonly evaluateBudget?: (input: AssistantBudgetCheckInput) => Promise<AssistantBudgetCheckResult>;
   readonly recordTeamApiUsage?: (usage: AssistantTeamApiUsageRecord) => Promise<void>;
   readonly assertTeamAccess?: (orgId: string, memberId: string, teamId: string) => Promise<void>;
+  readonly resolveMemberTeamIds?: (orgId: string, memberId: string) => Promise<readonly string[]>;
   readonly resolveMemberTeamId?: (orgId: string, memberId: string) => Promise<string | undefined>;
   readonly resolveRetentionDays?: (orgId: string) => Promise<number>;
   readonly workbenchBaseUrl?: string;
@@ -973,6 +974,8 @@ export function createContextAssistantService(options: CreateContextAssistantSer
 
     async answerFeishuQuestion(input): Promise<FeishuQaResponse> {
       const payload = FeishuQaRequestInputSchema.parse(input.payload);
+      if (payload.teamId) await options.assertTeamAccess?.(input.orgId, payload.senderMemberId, payload.teamId);
+
       const participants =
         payload.chatType === 'group'
           ? [...new Set([payload.senderMemberId, ...payload.participantMemberIds])]
@@ -1009,18 +1012,44 @@ export function createContextAssistantService(options: CreateContextAssistantSer
       }
 
       // Query candidates & enforce sender permissions (DM) or strict intersection across ALL group participants (group chat)!
-      const teamId =
-        payload.teamId ?? (await options.resolveMemberTeamId?.(input.orgId, payload.senderMemberId)) ?? input.orgId;
-      const candidates = await options.listReadableItems({
-        orgId: input.orgId,
-        query: payload.question,
-        teamId,
-      });
 
+      const teamIds = payload.teamId
+        ? [payload.teamId]
+        : ((await options.resolveMemberTeamIds?.(input.orgId, payload.senderMemberId)) ?? [
+            (await options.resolveMemberTeamId?.(input.orgId, payload.senderMemberId)) ?? input.orgId,
+          ]);
+      // Exclude teams outside the group's membership intersection before looking up any candidates.
+      let sharedTeams = teamIds;
+      if (isGroup && options.resolveMemberTeamIds) {
+        for (const id of participants) {
+          if (id === payload.senderMemberId) continue;
+          const allowed = new Set(await options.resolveMemberTeamIds(input.orgId, id));
+          sharedTeams = sharedTeams.filter((team) => allowed.has(team));
+        }
+      }
+      const items = new Map<string, { item: AssistantReadableItem; rank: number }>();
+      for (const teamId of sharedTeams) {
+        const rows = await options.listReadableItems({
+          orgId: input.orgId,
+          query: payload.question,
+          memberId: payload.senderMemberId,
+          teamId,
+        });
+        for (const [rank, item] of rows.entries()) {
+          const key = item.entityType + ':' + item.id;
+          if ((items.get(key)?.rank ?? Infinity) > rank) items.set(key, { item, rank });
+        }
+      }
+      // Interleave teams so the first team's work list cannot crowd out the next team's matches.
+      const candidates = [...items.values()].sort((a, b) => a.rank - b.rank).map((row) => row.item);
       const visibleItems: AssistantReadableItem[] = [];
       let redactedItemCount = 0;
 
       for (const item of candidates) {
+        if (isGroup && item.entityType === 'todo') {
+          redactedItemCount++;
+          continue;
+        }
         let allowedForAll = true;
         for (const memberId of participants) {
           const decision = await options.authorize({
@@ -1066,7 +1095,8 @@ export function createContextAssistantService(options: CreateContextAssistantSer
             : '当前未找到您有权查看的匹配内容，请登录工作台查看更多详情。';
 
       const usage = estimateTokenUsage(payload.question, answer);
-      if (options.recordTeamApiUsage) {
+      const teamId = teamIds.length === 1 ? teamIds[0] : undefined;
+      if (teamId && options.recordTeamApiUsage) {
         await options.recordTeamApiUsage({
           orgId: input.orgId,
           teamId,

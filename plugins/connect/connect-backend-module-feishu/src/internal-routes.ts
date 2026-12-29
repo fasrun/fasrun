@@ -45,13 +45,21 @@ export function registerFeishuInternalRoutes(
     verifyToken(request, options.internalToken);
     const body = request.body as FeishuSendCardRequest;
     const adapter = await options.resolveAdapter(body.orgId, body.integrationId);
-    const result = await adapter.sendCard({
-      receiveIdType: body.receiveIdType,
-      receiveId: body.receiveId,
-      idempotencyKey: body.idempotencyKey,
-      card: body.card,
-    });
-    return reply.status(200).send(result);
+    try {
+      const result = await adapter.sendCard({
+        receiveIdType: body.receiveIdType,
+        receiveId: body.receiveId,
+        idempotencyKey: body.idempotencyKey,
+        card: body.card,
+      });
+      return reply.send(result);
+    } catch (error) {
+      const matches = error instanceof Error ? /HTTP (\d{3})(?: code (-?\d+))?$/.exec(error.message) : null;
+      return reply.code(502).send({
+        upstreamStatus: Number(matches?.[1] ?? 502),
+        ...(matches?.[2] ? { feishuCode: Number(matches[2]) } : {}),
+      });
+    }
   });
 
   server.post('/internal/connect/v1/feishu/update-card', async (request, reply) => {

@@ -6,6 +6,7 @@ import { createHash } from 'node:crypto';
 import { createFeishuConnectAdapter, verifyFeishuCallbackSignature } from './feishu-client.js';
 
 export {
+  serializeFeishuOpenPlatformCard,
   buildFeishuDecisionCard,
   buildFeishuNotificationCard,
   buildResolvedFeishuCard,
@@ -118,3 +119,4 @@ export const connectFeishuModule = createBackendModule({
 });
 
 export default connectFeishuModule;
+export { registerFeishuWebhook } from './webhook.js';

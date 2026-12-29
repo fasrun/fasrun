@@ -7,11 +7,11 @@ import type {
   FeishuQaAnswerPayload,
   FeishuQaHandlingResult,
 } from '@fasrun/plugin-connect-common';
+import { RecentEvents } from './recent-events.js';
 import type { FeishuConnectAdapter } from './feishu-client.js';
 
 const MENTION_PATTERN = /@(?:fasrun|帆驭)\b/gi;
 const MENTION_TAG_PATTERN = /<at[^>]*>(?:fasrun|帆驭)<\/at>/gi;
-const UNLINKED_GROUP_PARTICIPANT_ID = 'mem_unlinked_group_member';
 
 /** Extracts a clean question from Feishu DM or group @Fasrun messages. */
 export function extractFeishuMentionQuestion(input: {
@@ -85,11 +85,12 @@ export interface FeishuQaHandler {
 
 /** Handles Feishu DM and group @Fasrun questions on connect-svc, forwarding read-only queries to core-svc and sending card replies back. */
 export function createFeishuQaHandler(options: FeishuQaHandlerOptions): FeishuQaHandler {
-  const seenEventIds = new Set<string>();
+  const seenEventIds = new RecentEvents();
 
   return {
     async handleMentionQuestion(event): Promise<FeishuQaHandlingResult> {
-      if (seenEventIds.has(event.eventId)) {
+      const eventKey = JSON.stringify([event.orgId, event.integrationId, event.eventId]);
+      if (seenEventIds.has(eventKey)) {
         return {
           accepted: false,
           status: 'duplicate',
@@ -121,17 +122,29 @@ export function createFeishuQaHandler(options: FeishuQaHandlerOptions): FeishuQa
 
       const participantMemberIds: string[] = [sender.memberId];
       if (event.chatType === 'group') {
-        const allOpenIds = new Set<string>([event.senderOpenId, ...(event.participantOpenIds ?? [])]);
-        for (const openId of allOpenIds) {
+        const unavailable = {
+          accepted: false,
+          status: 'unverified_group' as const,
+          reason: '无法确认全部群成员的访问权限，请改用私聊。',
+        };
+        let ids = event.participantOpenIds;
+        if (!ids?.length) {
+          try {
+            ids = await (
+              await options.resolveAdapter(event.orgId, event.integrationId)
+            ).listChatMembers?.(event.chatId);
+          } catch {
+            return unavailable;
+          }
+        }
+        if (!ids?.length || !ids.includes(event.senderOpenId)) return unavailable;
+        for (const openId of new Set(ids)) {
           if (openId === event.senderOpenId) continue;
           const mapped = await options.resolveMemberByOpenId(event.orgId, openId);
-          // Conservatively include an unprivileged synthetic participant when a group member has no linked Fasrun account,
-          // ensuring zero restricted data leaks into a shared group chat.
-          participantMemberIds.push(mapped ? mapped.memberId : UNLINKED_GROUP_PARTICIPANT_ID);
+          if (!mapped) return unavailable;
+          participantMemberIds.push(mapped.memberId);
         }
       }
-
-      seenEventIds.add(event.eventId);
       const qa = await options.askCoreAssistant({
         integrationId: event.integrationId,
         orgId: event.orgId,
@@ -152,6 +165,7 @@ export function createFeishuQaHandler(options: FeishuQaHandlerOptions): FeishuQa
         card,
       });
 
+      seenEventIds.add(eventKey);
       let replyId: string | undefined;
       if (event.messageId) {
         try {

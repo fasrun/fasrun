@@ -147,6 +147,48 @@ export function buildResolvedFeishuCard(
   };
 }
 
+/** Keep internal fields out of the public Card JSON 2.0 payload. */
+export function serializeFeishuOpenPlatformCard(card: FeishuInteractiveCard) {
+  const { body, header } = card;
+  const plain = (content: string) => ({ tag: 'plain_text', content });
+  const escape = (text: string) => text.replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;');
+  const elements: Record<string, unknown>[] = [{ tag: 'markdown', content: escape(body.summary || header.title) }];
+  if (body.recommendation) elements.push({ tag: 'markdown', content: '**推荐说明** ' + escape(body.recommendation) });
+  if (body.resolvedBanner && !body.summary.includes(body.resolvedBanner))
+    elements.push({ tag: 'markdown', content: escape(body.resolvedBanner) });
+  if (!card.metadata.resolved && !body.resolvedBanner)
+    for (const action of body.actions) {
+      const button = {
+        tag: 'button',
+        text: plain(action.label),
+        type: action.primary ? 'primary' : 'default',
+        behaviors: [{ type: 'callback', value: action.value }],
+      };
+      if (action.actionType === 'answer') {
+        elements.push({
+          tag: 'form',
+          name: 'clarification',
+          elements: [
+            { tag: 'input', name: 'answer', required: true, placeholder: plain('请输入澄清回答') },
+            { ...button, name: 'submit_answer', form_action_type: 'submit' },
+          ],
+        });
+      } else elements.push(button);
+    }
+  function link(label: string, url?: string) {
+    if (url && /^https?:\/\//i.test(url))
+      elements.push({ tag: 'button', text: plain(label), behaviors: [{ type: 'open_url', default_url: url }] });
+  }
+  for (const item of body.items ?? []) link(item.title, item.actionUrl);
+  link('前往工作台', body.workbenchUrl);
+  return {
+    schema: '2.0',
+    config: { update_multi: true, wide_screen_mode: true },
+    header: { title: plain(header.title), template: body.resolvedBanner ? 'green' : header.template },
+    body: { elements },
+  };
+}
+
 function constantTimeStringEqual(a: string, b: string): boolean {
   const bufA = Buffer.from(a, 'utf8');
   const bufB = Buffer.from(b, 'utf8');
@@ -186,6 +228,7 @@ export interface FeishuConnectAdapterOptions {
 
 export interface FeishuConnectAdapter {
   readonly apiBaseUrl: string;
+  listChatMembers?(chatId: string): Promise<string[]>;
   getTenantAccessToken(): Promise<string>;
   sendCard(input: {
     readonly receiveIdType: 'open_id' | 'chat_id';
@@ -215,6 +258,14 @@ interface FeishuApiEnvelope<T> {
   readonly data?: T;
 }
 
+// Keep diagnostics numeric. Upstream bodies can contain recipient IDs and message content.
+async function feishuFailure(response: Response) {
+  const payload = (await response.json().catch(() => null)) as { code?: number } | null;
+  return (
+    'Feishu HTTP ' + String(response.status) + (Number.isInteger(payload?.code) ? ' code ' + String(payload?.code) : '')
+  );
+}
+
 /** Creates an HTTP client talking to Feishu Open Platform (or local FeishuSimulator) without touching any DB or contact APIs. */
 export function createFeishuConnectAdapter(options: FeishuConnectAdapterOptions): FeishuConnectAdapter {
   const apiBaseUrl = options.apiBaseUrl.replace(/\/+$/, '');
@@ -231,17 +282,20 @@ export function createFeishuConnectAdapter(options: FeishuConnectAdapterOptions)
       body: JSON.stringify({ app_id: options.appId, app_secret: options.appSecret }),
     });
     if (!response.ok) {
-      throw new FasrunError(
-        ErrorCodes.UNAUTHORIZED,
-        `Feishu tenant_access_token request failed with HTTP ${String(response.status)}`,
-        { problemCode: 'connect.feishu_auth_failed', status: response.status },
-      );
+      throw new FasrunError(ErrorCodes.UNAUTHORIZED, await feishuFailure(response), {
+        problemCode: 'connect.feishu_auth_failed',
+        status: response.status,
+      });
     }
     const payload = (await response.json()) as FeishuApiEnvelope<unknown>;
     if (payload.code !== 0 || !payload.tenant_access_token) {
-      throw new FasrunError(ErrorCodes.UNAUTHORIZED, `Feishu auth error: ${payload.msg}`, {
-        problemCode: 'connect.feishu_auth_failed',
-      });
+      throw new FasrunError(
+        ErrorCodes.UNAUTHORIZED,
+        `Feishu HTTP ${String(response.status)} code ${String(payload.code)}`,
+        {
+          problemCode: 'connect.feishu_auth_failed',
+        },
+      );
     }
     cachedToken = {
       token: payload.tenant_access_token,
@@ -253,6 +307,30 @@ export function createFeishuConnectAdapter(options: FeishuConnectAdapterOptions)
   return {
     apiBaseUrl,
     getTenantAccessToken,
+    async listChatMembers(chatId) {
+      const token = await getTenantAccessToken();
+      const members: string[] = [];
+      const query = new URLSearchParams({ member_id_type: 'open_id', page_size: '100' });
+      for (let page = 0; page < 20; page++) {
+        const response = await fetchImpl(
+          apiBaseUrl + '/open-apis/im/v1/chats/' + encodeURIComponent(chatId) + '/members?' + query.toString(),
+          { headers: { authorization: 'Bearer ' + token }, redirect: 'error', signal: AbortSignal.timeout(5000) },
+        );
+        if (!response.ok) throw Error('飞书群成员不可用');
+        const { code, data } = (await response.json()) as FeishuApiEnvelope<{
+          items: { member_id: string }[];
+          has_more: boolean;
+          page_token?: string;
+        }>;
+        if (code !== 0 || !data || !Array.isArray(data.items) || data.items.some((m) => !m.member_id))
+          throw Error('无法核实飞书群成员');
+        members.push(...data.items.map((m) => m.member_id));
+        if (data.has_more === false) return members;
+        if (!data.page_token) break;
+        query.set('page_token', data.page_token);
+      }
+      throw Error('飞书群成员列表不完整');
+    },
 
     async sendCard(input): Promise<FeishuSendCardResult> {
       const token = await getTenantAccessToken();
@@ -267,23 +345,26 @@ export function createFeishuConnectAdapter(options: FeishuConnectAdapterOptions)
           body: JSON.stringify({
             receive_id: input.receiveId,
             msg_type: 'interactive',
-            content: JSON.stringify(input.card),
+            content: JSON.stringify(serializeFeishuOpenPlatformCard(input.card)),
             uuid: input.idempotencyKey,
           }),
         },
       );
       if (!response.ok) {
-        throw new FasrunError(
-          ErrorCodes.VALIDATION_FAILED,
-          `Feishu sendCard failed with HTTP ${String(response.status)}`,
-          { problemCode: 'connect.feishu_send_failed', status: response.status },
-        );
+        throw new FasrunError(ErrorCodes.VALIDATION_FAILED, await feishuFailure(response), {
+          problemCode: 'connect.feishu_send_failed',
+          status: response.status,
+        });
       }
       const payload = (await response.json()) as FeishuApiEnvelope<{ message_id: string; deduplicated?: boolean }>;
       if (payload.code !== 0 || !payload.data?.message_id) {
-        throw new FasrunError(ErrorCodes.VALIDATION_FAILED, `Feishu sendCard error: ${payload.msg}`, {
-          problemCode: 'connect.feishu_send_failed',
-        });
+        throw new FasrunError(
+          ErrorCodes.VALIDATION_FAILED,
+          `Feishu HTTP ${String(response.status)} code ${String(payload.code)}`,
+          {
+            problemCode: 'connect.feishu_send_failed',
+          },
+        );
       }
       return {
         messageId: payload.data.message_id,
@@ -308,22 +389,25 @@ export function createFeishuConnectAdapter(options: FeishuConnectAdapterOptions)
             authorization: `Bearer ${token}`,
           },
           body: JSON.stringify({
-            content: JSON.stringify(card),
+            content: JSON.stringify(serializeFeishuOpenPlatformCard(card)),
           }),
         },
       );
       if (!response.ok) {
-        throw new FasrunError(
-          ErrorCodes.VALIDATION_FAILED,
-          `Feishu updateCardInPlace failed with HTTP ${String(response.status)}`,
-          { problemCode: 'connect.feishu_update_failed', status: response.status },
-        );
+        throw new FasrunError(ErrorCodes.VALIDATION_FAILED, await feishuFailure(response), {
+          problemCode: 'connect.feishu_update_failed',
+          status: response.status,
+        });
       }
       const payload = (await response.json()) as FeishuApiEnvelope<{ message_id: string; updated_at?: string }>;
       if (payload.code !== 0) {
-        throw new FasrunError(ErrorCodes.VALIDATION_FAILED, `Feishu updateCardInPlace error: ${payload.msg}`, {
-          problemCode: 'connect.feishu_update_failed',
-        });
+        throw new FasrunError(
+          ErrorCodes.VALIDATION_FAILED,
+          `Feishu HTTP ${String(response.status)} code ${String(payload.code)}`,
+          {
+            problemCode: 'connect.feishu_update_failed',
+          },
+        );
       }
       return {
         messageId: input.messageId,
@@ -350,17 +434,20 @@ export function createFeishuConnectAdapter(options: FeishuConnectAdapterOptions)
         },
       );
       if (!response.ok) {
-        throw new FasrunError(
-          ErrorCodes.VALIDATION_FAILED,
-          `Feishu replyInThread failed with HTTP ${String(response.status)}`,
-          { problemCode: 'connect.feishu_reply_failed', status: response.status },
-        );
+        throw new FasrunError(ErrorCodes.VALIDATION_FAILED, await feishuFailure(response), {
+          problemCode: 'connect.feishu_reply_failed',
+          status: response.status,
+        });
       }
       const payload = (await response.json()) as FeishuApiEnvelope<{ message_id: string }>;
       if (payload.code !== 0 || !payload.data?.message_id) {
-        throw new FasrunError(ErrorCodes.VALIDATION_FAILED, `Feishu replyInThread error: ${payload.msg}`, {
-          problemCode: 'connect.feishu_reply_failed',
-        });
+        throw new FasrunError(
+          ErrorCodes.VALIDATION_FAILED,
+          `Feishu HTTP ${String(response.status)} code ${String(payload.code)}`,
+          {
+            problemCode: 'connect.feishu_reply_failed',
+          },
+        );
       }
       return { replyId: payload.data.message_id };
     },

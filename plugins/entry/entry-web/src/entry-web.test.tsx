@@ -75,7 +75,7 @@ function buildMockActions(): WorkbenchActions {
 }
 
 describe('@fasrun/plugin-entry-web B2/B7/B16/B17/B18 components', () => {
-  it('keeps all ten pending kinds on the board without counting running work as a decision', () => {
+  it('keeps all pending kinds on the board without counting running work as a decision', () => {
     const state = buildMainOrgState();
     const pending = state.todos.find((t) => t.status === 'pending')!;
     const actions = buildMockActions();
@@ -87,15 +87,15 @@ describe('@fasrun/plugin-entry-web B2/B7/B16/B17/B18 components', () => {
     );
     try {
       const count = () => container.querySelector('[data-testid="kpi-pending-todos-value"]')?.textContent;
-      expect(count()).toBe('10');
+      expect(count()).toBe(String(TODO_KINDS.length));
       expect(
         Array.from(container.querySelectorAll('.hb-lane'), (lane) => lane.querySelectorAll('.hb-decision').length),
-      ).toEqual([1, 8, 1]);
+      ).toEqual([1, 9, 1]);
       for (const todo of todos)
         expect(container.querySelectorAll('[data-testid="home-todo-item-' + todo.id + '"]')).toHaveLength(1);
       act(() => container.querySelector<HTMLButtonElement>('.hb-running-toggle')!.click());
       expect(container.querySelectorAll('.hb-lane')).toHaveLength(4);
-      expect(count()).toBe('10');
+      expect(count()).toBe(String(TODO_KINDS.length));
       act(() =>
         container.querySelector<HTMLButtonElement>('[data-testid="home-adopt-todo_release_approval"]')!.click(),
       );

@@ -29,6 +29,9 @@ export interface Manager {
   teams: string[];
 }
 export interface MembershipOptions {
+  onAccepted?: (orgId: string, memberId: string) => Promise<void>;
+  sendFeishuInvite?: (orgId: string, openId: string, path: string) => Promise<void>;
+
   database: OrgScopedDatabaseService;
   audit: AuditService;
   keycloak?: KeycloakAdminClient | undefined;
@@ -196,6 +199,18 @@ export function createInvitationService(o: MembershipOptions) {
     return { ...account, linked: false };
   }
   async function deliver(row: InviteRow, token: string) {
+    if (row.externalProvider === 'feishu' && row.externalUserId && o.sendFeishuInvite) {
+      try {
+        await o.sendFeishuInvite(row.orgId, row.externalUserId, path(token));
+      } catch {
+        await o.audit.record(
+          { orgId: row.orgId, actorId: row.invitedBy, requestId: newId('req') },
+          'identity.feishu_invitation_failed',
+          { invitationId: row.id },
+        );
+      }
+    }
+
     if (row.email) {
       try {
         await o.send(row.email, path(token));
@@ -518,6 +533,7 @@ export function createInvitationService(o: MembershipOptions) {
         return { verificationRequired: true };
       }
       const { memberId, email, display, teamIds, roleCode, row, m } = result;
+      await o.onAccepted?.(orgId, memberId);
       let loginReady = !!result.sub,
         setupSent = false;
       // Only the original single-use administrator invitation can retry initial setup.

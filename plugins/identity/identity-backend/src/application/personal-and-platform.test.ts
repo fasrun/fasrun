@@ -821,7 +821,9 @@ describe('TC-PLT-001 Platform Admin: org provisioning, retention floors, release
     const welcome = vi.fn().mockResolvedValue(undefined);
     const budgetHook = vi.fn().mockResolvedValue(undefined);
 
+    const sendTestFeishu = vi.fn().mockResolvedValue(undefined);
     const platformService = createPlatformAdminService({
+      sendTestFeishu,
       repository: platformRepo,
       directoryRepository,
       authzService,
@@ -948,6 +950,19 @@ describe('TC-PLT-001 Platform Admin: org provisioning, retention floors, release
       }),
     ).rejects.toThrow();
 
+    await platformService.updateSettings({
+      payload: { notificationChannels: { feishuEnabled: true, feishuAppId: 'cli_test' } },
+      actorId: 'mem_platform_admin',
+      requestId: 'req-enable',
+    });
+    await expect(
+      platformService.testNotificationChannel({
+        channel: 'feishu',
+        actorId: 'mem_platform_admin',
+        requestId: 'req-card',
+      }),
+    ).resolves.toMatchObject({ ok: true, channel: 'feishu' });
+    expect(sendTestFeishu).toHaveBeenCalledWith('mem_platform_admin', 'cli_test');
     // Release approval: minor without passed staging blocked (422); patch or passed minor allowed
     const minorUnverified = await platformService.createRelease({
       payload: {

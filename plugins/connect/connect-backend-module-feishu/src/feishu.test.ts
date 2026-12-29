@@ -1,6 +1,6 @@
 // Unit tests for Feishu provider adapter, interactive cards, signature verification, and resumable long-connection reconnect (SF-7 T003, D-3, R-connect-007, TC-NTF-001, TC-REL-003).
 import { createHash } from 'node:crypto';
-import type { FeishuCardActionEvent, FeishuInteractiveCard } from '@fasrun/plugin-connect-common';
+import type { FeishuCardActionEvent } from '@fasrun/plugin-connect-common';
 import { createFeishuSimulator, type FeishuSimulator } from '@fasrun/test-utils';
 import { afterEach, describe, expect, it } from 'vitest';
 import {
@@ -131,6 +131,19 @@ describe('Feishu connect adapter and resumable long connection (R-connect-007)',
       card,
     });
     expect(firstSend.deduplicated).toBe(false);
+    const serialized = JSON.stringify(sim.getMessage(firstSend.messageId)?.card);
+    expect(serialized).toContain('"optionValue":"conflict_409"');
+    expect(serialized).toContain('"form_action_type":"submit"');
+    expect(serialized).not.toContain('"metadata"');
+    const legacy = await fetch(sim.baseUrl + '/open-apis/im/v1/messages?receive_id_type=open_id', {
+      method: 'POST',
+      headers: {
+        'content-type': 'application/json',
+        authorization: 'Bearer ' + (await adapter.getTenantAccessToken()),
+      },
+      body: JSON.stringify({ receive_id: 'ou_test', msg_type: 'interactive', content: JSON.stringify(card) }),
+    });
+    expect(legacy.status).toBe(400);
 
     const dupSend = await adapter.sendCard({
       receiveIdType: 'open_id',
@@ -174,14 +187,14 @@ describe('Feishu connect adapter and resumable long connection (R-connect-007)',
     expect(updated.resolvedBanner).toBe('已由 林晓 在 工作台 处理');
 
     const stored = sim.getMessage(firstSend.messageId);
-    const updatedCard = stored?.card as FeishuInteractiveCard;
-    expect(updatedCard.metadata.resolved).toBe(true);
-    expect(updatedCard.body.actions).toEqual([]);
-    expect(updatedCard.body.resolvedBanner).toBe('已由 林晓 在 工作台 处理');
-
-    // Confirm zero calls to Feishu contact APIs
+    expect(stored?.card).toMatchObject({
+      schema: '2.0',
+      config: { update_multi: true, wide_screen_mode: true },
+      header: { template: 'green', title: { tag: 'plain_text' } },
+    });
+    expect(JSON.stringify(stored?.card)).toContain('已由 林晓 在 工作台 处理');
+    expect(JSON.stringify(stored?.card)).not.toContain('"callback"');
     expect(sim.listRecordedRequests().some((r) => r.path.startsWith('/open-apis/contact/'))).toBe(false);
-
     const builtResolved = buildResolvedFeishuCard(card, { actorName: '周明', channel: 'feishu' });
     expect(builtResolved.resolvedBanner).toBe('已由 周明 在 飞书 处理');
   });

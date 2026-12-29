@@ -152,6 +152,7 @@ export function OrganizationAccounts({ api, children }: OrganizationInfoProps & 
               </article>
             ))}
           {!Object.keys(providers).length && <p>暂无账号集成</p>}
+          {api?.read && <DeliveryFailures api={api} />}
         </>
       )}
       <details>
@@ -184,5 +185,66 @@ export function OrganizationAccounts({ api, children }: OrganizationInfoProps & 
         )
       )}
     </div>
+  );
+}
+
+type Delivery = {
+  id: string;
+  channel: string;
+  attempts: number;
+  recipientMemberId: string;
+  lastError: string;
+  updatedAt: string;
+};
+function DeliveryFailures({ api }: { api: NonNullable<OrganizationInfoProps['api']> }) {
+  const [rows, setRows] = useState<Delivery[]>();
+  const [error, fail] = useState('');
+  const [pending, mark] = useState('');
+  const [revision, reload] = useState(0);
+  const read = api.read;
+  useEffect(() => {
+    if (!read) return;
+    const controller = new AbortController();
+    fail('');
+    void read<{ items: Delivery[] }>('notification-outbox?status=failed&limit=50', controller.signal)
+      .then(({ items }) => {
+        if (!controller.signal.aborted) setRows(items);
+      })
+      .catch(() => {
+        if (!controller.signal.aborted) fail('加载失败，请确认组织管理员权限后重试');
+      });
+    return () => controller.abort();
+  }, [read, revision]);
+  async function retry(id: string) {
+    mark(id);
+    try {
+      await api.write('notification-outbox/' + encodeURIComponent(id) + '/retry', {});
+      reload((n) => n + 1);
+    } catch {
+      fail('重新投递失败，请刷新后重试');
+    } finally {
+      mark('');
+    }
+  }
+  return (
+    <article>
+      <header>
+        <strong>通知投递失败记录</strong>
+        <Button size="sm" disabled={!!pending} onClick={() => reload((n) => n + 1)}>
+          刷新
+        </Button>
+      </header>
+      {error && <p role="alert">{error}</p>}
+      {!error && !rows?.length && <div>{rows ? '暂无失败的飞书或邮件投递' : '正在加载…'}</div>}
+      {rows?.map((row) => (
+        <div className="oa-status" key={row.id}>
+          <b>{row.channel === 'email' ? '邮件' : '飞书'}</b> {row.recipientMemberId} ·{' '}
+          {new Date(row.updatedAt).toLocaleString()} · 已尝试 {row.attempts} 次 · {row.lastError}
+          <Button size="sm" disabled={!!pending} onClick={() => void retry(row.id)}>
+            {pending === row.id ? '提交中…' : '重试'}
+          </Button>
+        </div>
+      ))}
+    </article>
   );
 }

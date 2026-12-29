@@ -22,7 +22,7 @@ export interface OidcVerifierOptions {
     sub: string,
   ) => Promise<{ orgId: string; memberId: string; name: string } | undefined>;
   readonly memberLookup?: MemberLookup;
-  readonly onVerifiedSubject?: (sub: string, token: string) => void;
+  readonly onVerifiedSubject?: (sub: string, token: string, feishu?: { openId?: string }) => void;
 }
 
 export interface OidcVerifier {
@@ -123,7 +123,12 @@ export function createOidcVerifier(options: OidcVerifierOptions): OidcVerifier {
               .filter((scope) => scope && !(portalLogin && ['openid', 'profile', 'email'].includes(scope)))
           : undefined;
 
-      options.onVerifiedSubject?.(payload.sub, token);
+      const openId = payload['feishu_open_id'] ?? payload['open_id'];
+      options.onVerifiedSubject?.(
+        payload.sub,
+        token,
+        payload['identity_provider'] === 'feishu' ? { ...(typeof openId === 'string' ? { openId } : {}) } : undefined,
+      );
       return {
         principalId: memberId ?? payload.sub,
         orgId,

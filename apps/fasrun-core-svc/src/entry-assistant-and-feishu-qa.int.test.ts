@@ -6,6 +6,7 @@
 // TC-AST-002 — R-entry-008.S2: Feishu DM & group @Fasrun strictly read-only Q&A via DB-less connect-svc + FeishuSimulator,
 // refusing write operations with workbench URLs, filtering group responses strictly by the effective-permission intersection
 // of ALL group participants with zero unauthorized data leakage, and making zero Feishu /open-apis/contact/* calls.
+import Fastify from 'fastify';
 import { createServer } from 'node:http';
 import { randomBytes } from 'node:crypto';
 import type { AddressInfo } from 'node:net';
@@ -35,11 +36,7 @@ import connectFeishuModule, {
   FEISHU_PROVIDER_ADAPTER,
   registerFeishuInternalRoutes,
 } from '@fasrun/plugin-connect-backend-module-feishu';
-import type {
-  FeishuInteractiveCard,
-  FeishuQaAnswerPayload,
-  FeishuQaHandlingResult,
-} from '@fasrun/plugin-connect-common';
+import type { FeishuQaAnswerPayload, FeishuQaHandlingResult } from '@fasrun/plugin-connect-common';
 import type { ConfirmAssistantActionResult, SendAssistantMessageResult } from '@fasrun/plugin-entry-common';
 import {
   createAuthorizationRepository,
@@ -75,6 +72,7 @@ async function setupAssistantStack(options?: {
   readonly catalog?: string;
   readonly clock?: () => Date;
   readonly internalToken?: string;
+  readonly connectUrl?: string;
 }) {
   const db = await createTestDatabase(inject('fasrunPostgres'));
   dbs.push(db);
@@ -258,6 +256,7 @@ async function setupAssistantStack(options?: {
       FASRUN_CORE_DATABASE_URL: db.appUrl,
       FASRUN_CORE_HOST: '127.0.0.1',
       FASRUN_CORE_PORT: '0',
+      ...(options?.connectUrl ? { FASRUN_CORE_CONNECT_URL: options.connectUrl } : {}),
       ...(options?.catalog
         ? {
             FASRUN_CORE_ASSISTANT_GATEWAYS: JSON.stringify([
@@ -1001,11 +1000,11 @@ describe('Context-Aware Assistant (B7) & Feishu Read-Only Q&A Integration (SF-8 
     expect(dmBody.qa?.visibleItemIds).toContain(stack.work.id);
     expect(dmBody.qa?.visibleItemIds).toContain(stack.activePolicy.id);
 
-    const dmCard = feishuSim.getMessage(dmBody.messageId!)?.card as FeishuInteractiveCard;
-    expect(dmCard.body.actions).toEqual([]); // Strictly read-only card
-    expect(dmCard.body.summary).toContain('订单结算幂等重试优化');
-    expect(dmCard.body.summary).toContain('核心密钥仓库机密排除策略');
-    expect(dmCard.body.summary).toContain('https://workbench.xinghe.test/works/detail?work=');
+    const dmCard = feishuSim.getMessage(dmBody.messageId!)?.card;
+    expect(JSON.stringify(dmCard)).not.toContain('"callback"'); // Strictly read-only card
+    expect(JSON.stringify(dmCard)).toContain('订单结算幂等重试优化');
+    expect(JSON.stringify(dmCard)).toContain('核心密钥仓库机密排除策略');
+    expect(JSON.stringify(dmCard)).toContain('https://workbench.xinghe.test/works/detail?work=');
 
     // 2. Feishu Group (@Fasrun): SAME org_admin asks SAME question in a group with regular_member ->
     //    STRICTLY intersects effective permissions of ALL participants: work stays visible, restricted policy & org budget REDACTED!
@@ -1033,13 +1032,13 @@ describe('Context-Aware Assistant (B7) & Feishu Read-Only Q&A Integration (SF-8 
     expect(groupBody.qa?.visibleItemIds).toContain(stack.work.id);
     expect(groupBody.qa?.visibleItemIds).not.toContain(stack.activePolicy.id);
 
-    const groupCard = feishuSim.getMessage(groupBody.messageId!)?.card as FeishuInteractiveCard;
-    expect(groupCard.body.actions).toEqual([]);
-    expect(groupCard.body.summary).toContain('订单结算幂等重试优化');
-    expect(groupCard.body.summary).toContain('群聊权限交集过滤');
+    const groupCard = feishuSim.getMessage(groupBody.messageId!)?.card;
+    expect(JSON.stringify(groupCard)).not.toContain('"callback"');
+    expect(JSON.stringify(groupCard)).toContain('订单结算幂等重试优化');
+    expect(JSON.stringify(groupCard)).toContain('群聊权限交集过滤');
     // ZERO unauthorized leakage of restricted security policy title or org budget!
-    expect(groupCard.body.summary).not.toContain('核心密钥仓库机密排除策略');
-    expect(groupCard.body.summary).not.toContain('预算使用');
+    expect(JSON.stringify(groupCard)).not.toContain('核心密钥仓库机密排除策略');
+    expect(JSON.stringify(groupCard)).not.toContain('预算使用');
 
     // 3. Feishu Group with an unlinked external guest -> conservatively filters out ALL restricted items (zero leakage!).
     const guestGroupRes = await connectBackend.server.inject({
@@ -1059,12 +1058,8 @@ describe('Context-Aware Assistant (B7) & Feishu Read-Only Q&A Integration (SF-8 
     });
     expect(guestGroupRes.statusCode).toBe(200);
     const guestGroupBody = guestGroupRes.json<FeishuQaHandlingResult>();
-    expect(guestGroupBody.qa?.visibleItemIds).toEqual([]);
-    expect(guestGroupBody.qa?.redactedItemCount).toBeGreaterThanOrEqual(3);
-    const guestCard = feishuSim.getMessage(guestGroupBody.messageId!)?.card as FeishuInteractiveCard;
-    expect(guestCard.body.summary).not.toContain('订单结算幂等重试优化');
-    expect(guestCard.body.summary).not.toContain('核心密钥仓库机密排除策略');
-
+    expect(guestGroupBody.status).toBe('unverified_group');
+    expect(guestGroupBody.messageId).toBeUndefined();
     // 4. Feishu write operation attempt ("@Fasrun 暂停工作") -> REFUSED with workbench URL, zero work mutation!
     const writeAttemptRes = await connectBackend.server.inject({
       method: 'POST',
@@ -1087,10 +1082,10 @@ describe('Context-Aware Assistant (B7) & Feishu Read-Only Q&A Integration (SF-8 
     expect(writeAttempt.qa?.writeOperationRefused).toBe(true);
     expect(writeAttempt.qa?.workbenchUrl).toContain('https://workbench.xinghe.test/works');
 
-    const refuseCard = feishuSim.getMessage(writeAttempt.messageId!)?.card as FeishuInteractiveCard;
-    expect(refuseCard.header.template).toBe('orange');
-    expect(refuseCard.body.actions).toEqual([]);
-    expect(refuseCard.body.workbenchUrl).toContain('https://workbench.xinghe.test/works');
+    const refuseCard = feishuSim.getMessage(writeAttempt.messageId!)?.card;
+    expect(refuseCard).toMatchObject({ header: { template: 'orange' } });
+    expect(JSON.stringify(refuseCard)).not.toContain('"callback"');
+    expect(JSON.stringify(refuseCard)).toContain('https://workbench.xinghe.test/works');
 
     // Work in PostgreSQL MUST remain completely unchanged!
     const workAfterFeishuWrite = await stack.host.orchestrationRepository.findWorkById(stack.orgA.id, stack.work.id);
@@ -1099,4 +1094,213 @@ describe('Context-Aware Assistant (B7) & Feishu Read-Only Q&A Integration (SF-8 
     // 5. ZERO Feishu /open-apis/contact/* API calls across the entire dual-host flow!
     expect(feishuSim.listRecordedRequests().some((r) => r.path.startsWith('/open-apis/contact/'))).toBe(false);
   });
+});
+
+it('delivers compulsory decision cards, rejects unauthorized callbacks and refreshes both resolution paths', async () => {
+  const internalToken = randomBytes(24).toString('hex');
+  const sim = await createFeishuSimulator({
+    expectedAppId: 'cli_test',
+    expectedAppSecret: 'secret',
+    verificationToken: 'verify',
+  });
+  simulators.push(sim);
+  const server = Fastify();
+  registerFeishuInternalRoutes(server, {
+    internalToken,
+    resolveAdapter: () =>
+      Promise.resolve(createFeishuConnectAdapter({ appId: 'cli_test', appSecret: 'secret', apiBaseUrl: sim.baseUrl })),
+  });
+  const connectUrl = await server.listen({ host: '127.0.0.1', port: 0 });
+  try {
+    const stack = await setupAssistantStack({ internalToken, connectUrl });
+    const { host, directory, orgA, regularMember, teamAlpha, teamLead, secAdmin1, work, authz, directoryRepo } = stack;
+    const orgId = orgA.id,
+      teamId = teamAlpha.id,
+      actorId = stack.orgAdmin.id;
+    const coreUrl = await host.backend.server.listen({ host: '127.0.0.1', port: 0 });
+    const storeClient = createHttpConnectStoreClient({ coreUrl, internalToken });
+    const gateway = createConnectGatewayService({
+      storeClient,
+      keyring: parseMasterKeyring('v1:' + randomBytes(32).toString('base64')),
+      providers: new Map([['feishu', FEISHU_PROVIDER_ADAPTER]]),
+    });
+    const integration = await gateway.registerIntegration({
+      orgId,
+      actorId,
+      verified: true,
+      payload: {
+        name: '消息卡片',
+        provider: 'feishu',
+        scope: ['oc_1'],
+        config: { appId: 'cli_test' },
+        secrets: { app_secret: 'secret', verification_token: 'verify' },
+      },
+    });
+    const integrationId = integration.id;
+    const receipt = {
+      orgId,
+      integrationId,
+      provider: 'feishu' as const,
+      deliveryId: 'evt_test',
+      eventType: 'card.action.trigger',
+      payloadSummary: {},
+    };
+    expect((await storeClient.submitInbox(receipt)).inserted).toBe(true);
+    expect((await storeClient.submitInbox(receipt)).duplicate).toBe(true);
+    for (const m of [teamLead, regularMember, secAdmin1])
+      await directory.linkExternalAccount({
+        orgId,
+        actorId,
+        memberId: m.id,
+        provider: 'feishu',
+        externalUserId: 'ou_' + m.id,
+        requestId: newId('req'),
+      });
+    const svc = host.todoNotificationService;
+    const memberId = regularMember.id;
+    await svc.upsertPreference({
+      orgId,
+      memberId,
+      eventType: 'todo.release_approval',
+      actorId,
+      channels: ['workbench'],
+    });
+    const create = () =>
+      svc.createTodo({
+        orgId,
+        teamId,
+        actorId,
+        requestId: newId('req'),
+        workId: work.id,
+        gateId: newId('gat'),
+        kind: 'release_approval',
+        title: '受限放行请求',
+        assigneeMemberIds: [memberId],
+        decisionCard: { blockingReason: '预算上限', options: [{ id: 'approve', value: 'approve', label: '批准' }] },
+      });
+    const todo = await create();
+    expect(
+      (await svc.listOutboxEntries(orgId)).filter((e) => e.recipientMemberId === memberId).map((e) => e.channel),
+    ).toEqual(expect.arrayContaining(['feishu', 'email']));
+    await svc.dispatchPendingOutbox(orgId);
+    const ref = (await svc.getTodo(orgId, todo.id))?.externalCardRefs[0];
+    expect(ref).toMatchObject({ integrationId, originalCard: { metadata: { todoId: todo.id } } });
+    const messageId = ref!.messageId!;
+    const wire = JSON.stringify(sim.getMessage(messageId)?.card);
+    expect(wire).toContain('https://workbench.xinghe.test/todos?todo=');
+    expect(wire).toContain('"callback"');
+    const headers = { [FEISHU_INTERNAL_TOKEN_HEADER]: internalToken };
+    const click = async (id: string) =>
+      (
+        await host.backend.server.inject({
+          method: 'POST',
+          url: '/internal/entry/v1/feishu/card-action',
+          headers,
+          payload: {
+            orgId,
+            integrationId,
+            openId: 'ou_' + id,
+            messageId,
+            value: {
+              todoId: todo.id,
+              workId: work.id,
+              gateId: todo.gateId,
+              optionId: 'approve',
+              optionValue: 'approve',
+            },
+          },
+        })
+      ).json<{ toast: { type: string; content: string } }>();
+    expect((await click(teamLead.id)).toast.content).toContain('触发人');
+    expect((await click(memberId)).toast.content).toContain('权限');
+    const qa = (id: string, team?: string, question = '待办概览') =>
+      host.backend.server.inject({
+        method: 'POST',
+        url: '/internal/entry/v1/assistant/feishu-qa',
+        headers,
+        payload: {
+          orgId,
+          chatType: 'p2p',
+          chatId: 'oc_1',
+          senderMemberId: id,
+          participantMemberIds: [id],
+          question,
+          ...(team ? { teamId: team } : {}),
+        },
+      });
+    expect((await qa(teamLead.id)).body).not.toContain('受限放行请求');
+    expect((await qa(memberId, newId('tem'))).statusCode).toBe(403);
+    const beta = await directoryRepo.createTeam({ orgId, name: '第二团队', slug: 'team-beta', createdBy: actorId });
+    await directoryRepo.addMemberToTeam({ orgId, teamId: beta.id, memberId: teamLead.id, createdBy: actorId });
+    await authz.assignRole({
+      orgId,
+      memberId: teamLead.id,
+      roleCode: 'team_lead',
+      scopeType: 'team',
+      scopeRefId: beta.id,
+      actorId,
+      requestId: newId('req'),
+    });
+    const budget = await host.governanceBudgetService.upsertBudgetPolicy({
+      orgId,
+      actorId,
+      requestId: newId('req'),
+      payload: {
+        scopeType: 'team',
+        scopeRefId: beta.id,
+        currency: 'USD',
+        monthlyLimit: 10,
+        mode: 'warn_only',
+        warnThresholdPct: 80,
+        hardThresholdPct: 100,
+      },
+    });
+    expect(
+      (await qa(teamLead.id, undefined, '预算概览')).json<{ visibleItemIds: string[] }>().visibleItemIds,
+    ).toContain(budget.id);
+    expect((await qa(teamLead.id, teamId, '预算概览')).body).not.toContain(budget.id);
+
+    await directoryRepo.removeMemberFromTeam(orgId, teamId, secAdmin1.id);
+    expect((await click(secAdmin1.id)).toast.content).toContain('团队');
+    await directoryRepo.deactivateMember(orgId, secAdmin1.id);
+    expect((await click(secAdmin1.id)).toast.content).toContain('停用');
+    expect((await qa(secAdmin1.id)).statusCode).toBe(403);
+    await authz.assignRole({
+      orgId,
+      memberId,
+      roleCode: 'team_lead',
+      scopeType: 'team',
+      scopeRefId: teamId,
+      actorId,
+      requestId: newId('req'),
+    });
+    expect(await click(memberId)).toMatchObject({
+      toast: { type: 'success' },
+      card: { type: 'raw', data: { header: { template: 'green' } } },
+    });
+    expect((await svc.getTodo(orgId, todo.id))?.resolvedChannel).toBe('feishu');
+    expect(JSON.stringify(sim.getMessage(messageId)?.card)).toContain('在 飞书 处理');
+    const second = await create();
+    await svc.dispatchPendingOutbox(orgId);
+    const secondId = (await svc.getTodo(orgId, second.id))!.externalCardRefs[0]!.messageId!;
+    await svc.resolveTodo({
+      orgId,
+      todoId: second.id,
+      actorId: memberId,
+      actorName: regularMember.name,
+      requestId: newId('req'),
+      channel: 'workbench',
+      decision: 'approve',
+      selectedOptionId: 'approve',
+    });
+    expect(JSON.stringify(sim.getMessage(secondId)?.card)).toContain('在 工作台 处理');
+    await directoryRepo.deactivateOrganization(orgId);
+    expect((await click(memberId)).toast.content).toContain('组织已停用');
+    expect((await qa(memberId)).statusCode).toBe(403);
+    expect(
+      (await stack.audit.list?.(orgId, 100))?.filter((row) => row.action === 'entry.feishu_card_denied'),
+    ).toHaveLength(5);
+  } finally {
+    await server.close();
+  }
 });

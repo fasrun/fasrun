@@ -704,14 +704,15 @@ import type {
 const identityAdmin = '/api/identity/v1/';
 export function memberApi(session: PortalAuthSession): Pick<MemberApi, 'read' | 'candidates' | 'write' | 'listTokens'> {
   const request = configRequest(session);
+  const endpoint = (path: string) => (path.startsWith('notification-outbox') ? entry : identityAdmin) + path;
   return {
-    read: <T>(path: string, signal: AbortSignal) => request<T>(identityAdmin + path, signal),
+    read: <T>(path: string, signal: AbortSignal) => request<T>(endpoint(path), signal),
     listTokens: async (id) =>
       (await request<{ items: ServiceAccountToken[] }>(identityAdmin + 'service-accounts/' + id + '/tokens')).items,
     candidates: async (provider) =>
       (await request<{ items: DirectoryCandidate[] }>(identityAdmin + 'directory-candidates?provider=' + provider))
         .items,
-    write: (path, body, method) => request(identityAdmin + path, undefined, body, undefined, method),
+    write: (path, body, method) => request(endpoint(path), undefined, body, undefined, method),
   };
 }
 const organizationsUrl = identityAdmin + 'platform/organizations';
@@ -779,8 +780,11 @@ export const platformApi = {
   load: async () => (await platformRequest<SettingsResponse>(platformSettings)).settings,
   save: async (input: object) =>
     (await platformRequest<SettingsResponse>(platformSettings, undefined, input, undefined, 'PUT')).settings,
-  test: async (recipientEmail: string) => {
-    await platformRequest(platformSettings + '/notifications/test', undefined, { channel: 'email', recipientEmail });
+  test: async (recipientEmail: string, channel: 'email' | 'feishu' = 'email') => {
+    await platformRequest(platformSettings + '/notifications/test', undefined, {
+      channel,
+      ...(channel === 'email' ? { recipientEmail } : {}),
+    });
   },
 };
 const createPortalApi = (request: ReturnType<typeof scopedRequest>) => ({

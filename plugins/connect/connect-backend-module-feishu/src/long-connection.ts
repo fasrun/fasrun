@@ -1,5 +1,6 @@
 // Resumable Feishu long-connection client with exponential-backoff reconnect, cursor replay, idempotent event deduplication, and expiry guard (SF-7 T003, D-3, R-connect-007.S2, TC-REL-003).
 import type { FeishuCardActionEvent, FeishuCardActionOutcome } from '@fasrun/plugin-connect-common';
+import { RecentEvents } from './recent-events.js';
 import type { FeishuConnectAdapter } from './feishu-client.js';
 
 export const DEFAULT_FEISHU_CALLBACK_MAX_AGE_MS = 5 * 60 * 1000;
@@ -58,7 +59,7 @@ export function createFeishuLongConnectionClient(
   const maxDelayMs = options.maxReconnectDelayMs ?? DEFAULT_RECONNECT_MAX_DELAY_MS;
   const maxCallbackAgeMs = options.maxCallbackAgeMs ?? DEFAULT_FEISHU_CALLBACK_MAX_AGE_MS;
 
-  const seenEventIds = new Set<string>();
+  const seenEventIds = new RecentEvents();
   let running = false;
   let connected = false;
   let lastSeq = 0;
@@ -71,7 +72,8 @@ export function createFeishuLongConnectionClient(
     if (event.seq > lastSeq) {
       lastSeq = event.seq;
     }
-    if (seenEventIds.has(event.eventId)) {
+    const eventKey = JSON.stringify([event.integrationId, event.eventId]);
+    if (seenEventIds.has(eventKey)) {
       await options.onEventRejected?.(event, 'duplicate');
       return {
         accepted: false,
@@ -82,7 +84,7 @@ export function createFeishuLongConnectionClient(
 
     const occurredMs = Date.parse(event.occurredAt);
     if (!Number.isFinite(occurredMs) || Math.abs(clock().getTime() - occurredMs) > maxCallbackAgeMs) {
-      seenEventIds.add(event.eventId);
+      seenEventIds.add(eventKey);
       await options.onEventRejected?.(event, 'expired');
       return {
         accepted: false,
@@ -91,7 +93,7 @@ export function createFeishuLongConnectionClient(
       };
     }
 
-    seenEventIds.add(event.eventId);
+    seenEventIds.add(eventKey);
     processedEventCount += 1;
     return options.onCardAction(event);
   }
