@@ -191,6 +191,18 @@ body:has(.config-center) {
   display: block;
   min-height: 0;
 }
+/* Let the grid subtract the card margins even when a standalone page requests 100% height. */
+.fr-shell .config-center > .fr-content.config-content {
+  height: auto;
+  align-self: stretch;
+}
+.config-center[data-surface='team-admin'] > .config-content > * {
+  grid-auto-columns: minmax(0, 1fr);
+  overflow-wrap: anywhere;
+}
+.config-center[data-surface='team-admin'] > .config-content table {
+  overflow-wrap: normal;
+}
 .config-center > .config-content:has(> :is(.member-directory, .c9-connectors, .team-user-groups)) {
   padding: 0;
 }

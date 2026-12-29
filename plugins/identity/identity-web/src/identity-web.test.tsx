@@ -1017,6 +1017,25 @@ it('scopes the tree, resets checked rows on filtering and submits only versioned
     [...container.querySelectorAll('button')].find((b) => b.textContent?.startsWith(text))!;
   try {
     expect(container.querySelector('.member-page-header h2')?.textContent).toBe('团队成员');
+    const tree = container.querySelector('.tm-team-tree')!;
+    expect([...tree.querySelectorAll('.tm-node')].map((row) => row.textContent)).toEqual([
+      '研发一队(12)',
+      '部门(1)',
+      '产品组(1)',
+      '未分配部门(11)',
+      '已禁用(0)',
+      '未激活成员(1)',
+    ]);
+    act(() => tree.querySelector<HTMLButtonElement>('[aria-label="收起部门"]')!.click());
+    expect(tree.textContent).not.toContain('产品组');
+    expect(tree.textContent).toContain('未分配部门');
+    act(() => tree.querySelector<HTMLButtonElement>('[aria-label="展开部门"]')!.click());
+    act(() => button('部门(').click());
+    expect(container.querySelectorAll('tbody tr')).toHaveLength(1);
+    act(() => button('研发一队(').click());
+    act(() => tree.querySelector<HTMLButtonElement>('[aria-label="收起团队"]')!.click());
+    expect(tree.querySelectorAll('.tm-node')).toHaveLength(1);
+    act(() => tree.querySelector<HTMLButtonElement>('[aria-label="展开团队"]')!.click());
     expect(container.querySelector('.mi-breadcrumb,.page-tabs-nav')).toBeNull();
     expect(container.textContent).not.toContain('批量操作已排除');
     expect(container.querySelector<HTMLInputElement>('[aria-label="选择 同事2"]')?.disabled).toBe(true);

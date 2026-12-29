@@ -117,6 +117,7 @@ export const directoryStyles = `
   background:var(--fasrun-bg-surface);border:1px solid var(--line);
   border-radius:var(--fasrun-radius, 3px);box-shadow:var(--fasrun-shadow-sm)
 }
+.config-content > .member-directory .tm-layout{border:0;border-radius:0;box-shadow:none}
 .member-directory :is(.tm-tree,.tm-main){display:flex;flex-direction:column;overflow:hidden;min-width:0;min-height:0}
 .member-directory .tm-tree{flex:none;width:252px;border-right:1px solid var(--line)}
 .member-directory .tm-tree header{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:8px 12px 8px 16px;flex:none;min-height:49px;border-bottom:1px solid var(--line)}
@@ -139,9 +140,30 @@ export const directoryStyles = `
 :is(.member-directory,.mi.tm-editor) .tm-badges>span:not(:has(>span)){padding:2px 7px;color:var(--brand);background:var(--blue)}
 .member-directory .tm-branches .tm-branches{padding-inline-start:var(--fasrun-space-3)}
 .member-directory .tm-scroll td summary{color:var(--brand);cursor:pointer}
-.member-directory .tm-branches svg{color:var(--brand)}
-.member-directory .tm-nodes :is([data-active=true],[aria-pressed=true],[aria-pressed=true]:hover){background:var(--blue);color:var(--brand);font-weight:600}
+.member-directory .tm-nodes:not(.tm-team-tree) .tm-branches svg{color:var(--brand)}
+.member-directory .tm-nodes:not(.tm-team-tree) :is([data-active=true],[aria-pressed=true],[aria-pressed=true]:hover){background:var(--blue);color:var(--brand);font-weight:600}
 .member-directory .tm-node[aria-pressed=true] :is(svg,span){color:inherit}
+/* The team directory uses a single hierarchy with the count next to its label. */
+.tm-nodes.tm-team-tree{padding:10px 8px;--tree-text:color-mix(in srgb,var(--ink) 69%,var(--paper))}
+.member-directory .tm-team-tree :is(.tm-root,.tm-node){font-size:14px;gap:5px;color:var(--tree-text)}
+.member-directory .tm-team-tree .tm-root{padding-inline:10px 4px}
+.member-directory .tm-team-tree .tm-root button:not(.tm-node){width:18px;flex:none}
+.member-directory .tm-team-tree .tm-root>button[aria-expanded]{color:var(--tree-text)}
+.member-directory .tm-team-tree button[aria-expanded] svg{stroke-width:3}
+.member-directory .tm-team-tree .tm-node svg{color:color-mix(in srgb,var(--brand) 55%,var(--paper))}
+.member-directory .tm-team-tree .tm-node span:last-child{margin:0;font:inherit;color:inherit}
+.member-directory .tm-team-tree .tm-branches{padding-inline-start:21px;display:grid;grid-template-columns:minmax(0,1fr);gap:4px;margin-top:4px}
+.member-directory .tm-team-tree .tm-branches>.tm-node{padding-inline:10px 4px}
+.member-directory .tm-team-tree .tm-branches>.tm-node:before,
+.member-directory .tm-team-tree .tm-branch:not(:has(>button[aria-expanded])):before{
+  content:'';flex:none;width:18px;height:4px;background:radial-gradient(circle,var(--fasrun-border-strong) 2px,transparent 2px)
+}
+.member-directory .tm-team-tree .tm-root .tm-node{background:transparent;color:inherit}
+.member-directory .tm-team-tree :is(.tm-root:has([aria-pressed=true]),.tm-branches>.tm-node[aria-pressed=true]){
+  background:color-mix(in srgb,var(--brand) 12%,var(--paper));color:var(--brand)
+}
+.member-directory .tm-team-tree .tm-root:not(:has([aria-pressed=true])):hover{background:var(--soft)}
+.member-directory .tm-team-tree .tm-empty-branch{margin:4px 0 6px 34px;color:var(--muted)}
 .member-directory .tm-main{flex:1}
 .member-directory .tm-main>header,.member-directory .tm-main>footer,.member-directory .tm-bar,.member-directory .tm-batch{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;flex:none;gap:12px;padding:12px 20px;border-bottom:1px solid var(--line)}
 .member-directory .tm-main>header{min-height:49px;padding-block:8px}
@@ -211,7 +233,8 @@ export const directoryStyles = `
  .member-directory .tm-layout{flex-direction:column;overflow:auto}
  .member-directory .tm-layout .tm-tree{width:100%;max-height:200px;border-right:0;border-bottom:1px solid var(--line)}
  .member-directory .tm-nodes{flex:auto}
- .member-directory .tm-main{flex:1 0 450px}
+ .member-directory .tm-main{flex:1 0 auto}
+ .member-directory .tm-scroll{flex:1 0 95px}
  .member-directory .tm-bar{justify-content:flex-start}
  .member-directory .tm-bar label{width:100%}
 }

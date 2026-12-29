@@ -367,7 +367,7 @@ export function AdminUsageInsightsPage({
       <div
         style={{
           display: 'grid',
-          gridTemplateColumns: 'repeat(auto-fit, minmax(320px, 1fr))',
+          gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 320px), 1fr))',
           gap: 'var(--fasrun-space-4)',
         }}
       >
@@ -469,7 +469,7 @@ export function AdminUsageInsightsPage({
         <div
           style={{
             display: 'grid',
-            gridTemplateColumns: 'repeat(auto-fit, minmax(300px, 1fr))',
+            gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 300px), 1fr))',
             gap: 'var(--fasrun-space-4)',
           }}
         >
@@ -594,7 +594,7 @@ export function AdminUsageInsightsPage({
           data-testid="c13-intensity-tables"
           style={{
             display: 'grid',
-            gridTemplateColumns: 'repeat(auto-fit, minmax(300px, 1fr))',
+            gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 300px), 1fr))',
             gap: 'var(--fasrun-space-4)',
           }}
         >

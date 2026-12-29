@@ -143,7 +143,7 @@ export function AdminDispatchPage({ state, actions }: AdminDispatchPageProps) {
                     </div>
                   </div>
 
-                  <div style={{ display: 'flex', gap: '6px', flexShrink: 0, flexWrap: 'wrap' }}>
+                  <div style={{ display: 'flex', gap: '6px', maxWidth: '100%', flexWrap: 'wrap' }}>
                     {actions.onReorderQueueItem ? (
                       <>
                         <Button
