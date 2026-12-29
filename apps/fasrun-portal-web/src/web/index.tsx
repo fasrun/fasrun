@@ -55,7 +55,7 @@ function BrowserApp({
   const initialWorkId = params.get('work') || null;
   const tabParam = params.get('tab') as WorkDetailTabKey | null;
   const initialWorkTab: WorkDetailTabKey = tabParam && VALID_TABS.has(tabParam) ? tabParam : 'spec';
-  const initialExecutionId = params.get('exec') || null;
+  const initialExecutionId = params.get('execution') || params.get('exec') || null;
   const initialTraceFilter =
     (window.location.pathname.endsWith('/traces') ? params.get('work') : null) ?? params.get('workKey') ?? '';
   const initialTraceId = params.get('trace') || null;
@@ -132,24 +132,7 @@ async function mount(root: HTMLElement) {
       session = (await response.json()) as PortalAuthSession;
       if (session.authMode !== 'oidc') throw new Error();
       const { bindPortalScope } = await import('./api/portal-api.js');
-      const { configWindow } = await import('./config-window.js');
-      const params = new URLSearchParams(window.location.search);
-      const center = configWindow(
-        session,
-        window.location.pathname,
-        params.get('org') ?? undefined,
-        params.get('team'),
-      );
-      if (center.valid && center.session) {
-        bindPortalScope(center.session, center.surface);
-        if (center.surface !== 'workbench') {
-          if (center.team) params.set('team', center.team.teamId);
-          else params.delete('team');
-          if (center.surface === 'platform-admin') params.delete('org');
-          else params.set('org', center.orgId);
-          window.history.replaceState(null, '', center.route + (params.size ? '?' + params.toString() : ''));
-        }
-      }
+      bindPortalScope(session);
       scheduleLogin(Number(response.headers.get('x-fasrun-session-ttl-ms')));
     }
     stage(3, labelFor('正在准备工作台', 'Preparing workspace', '正在準備工作台'));

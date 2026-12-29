@@ -212,7 +212,7 @@ it.each(['/admin/platform/settings', '/about', '/admin/platform/backups', '/admi
   },
 );
 
-it('opens isolated config windows only for authenticated management scopes', async () => {
+it('navigates between three isolated configuration scopes in the same workbench', async () => {
   const { configWindow } = await import('./web/config-window.js');
   const leads = [
     { ...org.teams[0], teamId: 'team-b', roles: ['team_lead'] as const },
@@ -239,33 +239,79 @@ it('opens isolated config windows only for authenticated management scopes', asy
       '组织管理员',
       '团队管理员',
     ]);
-    expect(links.every((link) => link.querySelector('svg:first-child + span + .config-external:last-child'))).toBe(
-      true,
-    );
+    expect(links.every((link) => link.target === '' && link.href.includes('/admin/'))).toBe(true);
     expect(el.querySelector('.config-links > :last-child')?.textContent).toBe('配置中心');
-    expect(links.every((a) => a.target === '_blank' && a.rel === 'noopener noreferrer')).toBe(true);
-    expect(links[2]?.search).toContain('team=team-b');
-    act(() => {
-      document.body.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true }));
-    });
-    expect(el.querySelector('.config-links')).toBeNull();
+    expect(links[2]?.search).toContain('team=team-a');
+    const shell = el.querySelector('.fr-shell');
+    const nav = () => Array.from(el.querySelectorAll('.config-center nav [data-nav-item-id]'), (b) => b.textContent);
+    for (const [index, labels] of [
+      ['组织与租户管理', '平台基础设置', '遥测', '版本与升级放行', '备份与恢复演练'],
+      ['组织与团队管理', '安全策略', '环境模板', '集成', '开放接入', '插件', '组织预算与成本总览', '审计日志'],
+      ['团队成员与部门', '调度', '执行链路', '节点', '主动工作', '自动合并规则', '团队预算', '团队使用洞察'],
+    ].entries()) {
+      if (index) act(() => trigger.click());
+      act(() => el.querySelectorAll<HTMLAnchorElement>('.config-links a')[index]!.click());
+      expect(el.querySelector('.fr-shell')).toBe(shell);
+      expect(el.querySelector('.sidebar')).toBeTruthy();
+      expect(el.querySelector('.config-links')).toBeNull();
+      expect(nav()).toEqual(labels);
+    }
+    act(() => el.querySelector<HTMLButtonElement>('.sidebar [data-nav-item-id]')!.click());
+    expect(el.querySelector('.config-center')).toBeNull();
     const lead = { ...user, scopes: { ...user.scopes, adminScopes: [{ ...managed, orgRoles: [] }] } };
+    const operator = { ...platform, orgRoles: ['operator'] as const };
+    const auditor = { ...platform, orgRoles: ['platform_auditor'] as const };
+    for (const [scope, href] of [
+      [operator, '/admin/platform/backups'],
+      [auditor, undefined],
+    ] as const) {
+      const result = configWindow({ ...user, scopes: { ...user.scopes, adminScopes: [scope] } }, '/');
+      expect(result.entries.find((e) => e.kind === 'platform')?.href).toBe(href);
+    }
     const projected = configWindow(lead, '/admin/members');
     expect(projected.route).toBe('/admin/team/members');
-    expect(projected.session?.teamId).toBe('team-b');
+    expect(projected.chooseTeam).toBe(true);
     expect(configWindow(user, '/admin/members').session?.teamId).toBeNull();
-    expect(configWindow(user, '/admin/team/members', org.orgId, 'team-a').valid).toBe(false);
+    expect(configWindow(user, '/admin/team/members', org.orgId, 'team-a').valid).toBe(true);
     expect(
       configWindow({ ...user, scopes: { ...user.scopes, workbenchScopes: [platform], adminScopes: [platform] } }, '/')
         .route,
     ).toBe('/admin/platform/orgs');
     act(() => root.render(<PortalWorkbenchApp key="teams" authSession={lead} initialPath="/admin/members" />));
-    const selector = el.querySelector<HTMLSelectElement>('[aria-label="切换团队"]')!;
-    expect(Array.from(selector.options, (o) => o.value)).toEqual(['team-b', 'team-c']);
-    expect(el.querySelector('.sidebar')).toBeNull();
-    expect(el.querySelectorAll('[data-nav-item-id]')).toHaveLength(8);
+    expect(el.textContent).toContain('请选择可管理团队');
+    expect(el.querySelectorAll('.config-team-picker button')).toHaveLength(2);
+    expect(el.querySelector('[aria-label="切换团队"]')).toBeNull();
+    expect(el.querySelector('.sidebar')).not.toBeNull();
+    act(() =>
+      root.render(
+        <PortalWorkbenchApp
+          key="authorized"
+          authSession={{ ...lead, teamId: 'team-b' }}
+          initialPath="/admin/team/members"
+        />,
+      ),
+    );
+    expect(el.querySelectorAll('.config-center [data-nav-item-id]')).toHaveLength(8);
     expect(el.querySelector('.tm-tree')?.textContent).not.toContain('全组织角色');
     expect(user.teamId).toBe('team-a');
+    const previousUrl = window.location.href;
+    try {
+      window.history.replaceState(null, '', '/admin/traces?work=wrk-1&execution=exe-1&trace=span-1');
+      act(() =>
+        root.render(<PortalWorkbenchApp key="legacy" syncBrowserUrl initialPath="/admin/traces" authSession={user} />),
+      );
+      expect(window.location.pathname).toBe('/admin/team/traces');
+      expect(Object.fromEntries(new URLSearchParams(window.location.search))).toEqual({
+        team: 'team-a',
+        work: 'wrk-1',
+        execution: 'exe-1',
+        trace: 'span-1',
+      });
+      act(() => el.querySelector<HTMLButtonElement>('.sidebar [data-nav-item-id]')!.click());
+      expect(window.location.search).not.toMatch(/work=|trace=|execution=/);
+    } finally {
+      window.history.replaceState(null, '', previousUrl);
+    }
   } finally {
     act(() => root.unmount());
     el.remove();
@@ -274,7 +320,7 @@ it('opens isolated config windows only for authenticated management scopes', asy
 
 it('keeps organization lists and runtime independent of the workbench team and limits team schedule credentials', async () => {
   const { configWindow } = await import('./web/config-window.js');
-  const { bindPortalScope, portalApi } = await import('./web/api/portal-api.js');
+  const { bindPortalScope, portalApi, adminApi } = await import('./web/api/portal-api.js');
   const { adminData } = await import('./web/api/admin.js');
   const { orgId } = session;
   const managed = {
@@ -310,9 +356,9 @@ it('keeps organization lists and runtime independent of the workbench team and l
     }),
   );
   try {
-    bindPortalScope(orgView, 'org-admin');
-    await portalApi.runtime(orgView, signal);
-    await portalApi.adminLists(orgView, signal);
+    bindPortalScope(user);
+    await adminApi(orgView).runtime(orgView, signal);
+    await adminApi(orgView).adminLists(orgView, signal);
     expect(headers.length).toBeGreaterThan(1);
     for (const h of headers) {
       expect(h.get('x-fasrun-surface')).toBe('org-admin');
@@ -326,10 +372,12 @@ it('keeps organization lists and runtime independent of the workbench team and l
     await (await load(orgView, '/admin/proactive')).proactive!.automation!.load(signal);
     expect(calls).toContain('/api/identity/v1/members');
     expect(calls.some((url) => url.includes('teamId='))).toBe(false);
-    bindPortalScope(teamView, 'team-admin');
-    await portalApi.runtime(teamView, signal);
+    await adminApi(teamView).runtime(teamView, signal);
     expect(headers.at(-1)?.get('x-fasrun-admin-team-id')).toBe('team-b');
     expect(headers.at(-1)?.get('x-fasrun-surface')).toBe('team-admin');
+    await portalApi.quota(user, signal);
+    expect(headers.at(-1)?.get('x-fasrun-surface')).toBe('workbench');
+    expect(headers.at(-1)?.get('x-fasrun-expected-team-id')).toBe('team-a');
     expect((await load(teamView, '/admin/budgets')).budgets).toHaveLength(1);
     await (await load(teamView, '/admin/proactive')).proactive!.automation!.load(signal);
     expect(calls).toContain('/api/identity/v1/service-accounts?scopeType=team&scopeRefId=team-b');

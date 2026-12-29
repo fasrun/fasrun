@@ -165,7 +165,11 @@ export function TeamMemberTree({
           <button aria-label={open ? '收起部门' : '展开部门'} aria-expanded={open} onClick={() => expand(!open)}>
             {open ? <ChevronDown size={14} /> : <ChevronRight size={14} />}
           </button>
-          {row('root', data.teamId ? teams[0]!.name : orgName, <Users size={15} />)}
+          {row(
+            'root',
+            data.teamId ? (teams.find((t) => t.id === data.teamId)?.name ?? '当前团队') : orgName,
+            <Users size={15} />,
+          )}
           {data.teamId && onCreate && (
             <button title="添加子部门" aria-label="添加子部门" onClick={() => onCreate()}>
               ＋

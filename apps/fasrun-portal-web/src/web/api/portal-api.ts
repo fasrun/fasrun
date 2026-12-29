@@ -1,3 +1,4 @@
+import { PLATFORM_ORG_ID } from '@fasrun/contracts-core';
 import type { Surface } from '../../config-scope.js';
 import type { PlatformTelemetryPageProps } from '@fasrun/plugin-insight-web';
 import type { NotificationCounts } from '@fasrun/plugin-entry-common';
@@ -247,8 +248,11 @@ const works = '/api/orchestration/v1/works',
 // The view is fixed for the lifetime of this browser document. Never re-read scope from the shared cookie.
 let expectedScope: Record<string, string> = { 'x-fasrun-surface': 'workbench' };
 export function bindPortalScope(session: Pick<PortalAuthSession, 'orgId' | 'teamId'>, surface: Surface = 'workbench') {
+  expectedScope = scopeHeaders(session, surface);
+}
+function scopeHeaders(session: Pick<PortalAuthSession, 'orgId' | 'teamId'>, surface: Surface) {
   const teamId = surface === 'team-admin' || surface === 'workbench' ? session.teamId : null;
-  expectedScope = {
+  return {
     'x-fasrun-surface': surface,
     'x-fasrun-expected-org-id': session.orgId,
     'x-fasrun-expected-team-id': teamId ?? '',
@@ -263,23 +267,39 @@ export function scopedStreamUrl(path: string, session: Pick<PortalAuthSession, '
   return url.href;
 }
 export const scopeChangedMessage = '工作空间已在其他标签页切换，请刷新当前页';
+// Capture admin headers on the client, not in the shared workbench transport.
+// A late write keeps its original scope even after SPA navigation.
+function scopedRequest(headers: Record<string, string>) {
+  return <T>(
+    url: string,
+    signal?: AbortSignal,
+    body?: object,
+    key?: string,
+    method?: 'POST' | 'PUT' | 'PATCH' | 'DELETE',
+  ) => request<T>(url, signal, body, key, method, headers);
+}
+const platformRequest = scopedRequest(scopeHeaders({ orgId: PLATFORM_ORG_ID, teamId: null }, 'platform-admin'));
+function configRequest(session: PortalAuthSession) {
+  return scopedRequest(scopeHeaders(session, session.teamId ? 'team-admin' : 'org-admin'));
+}
 async function request<T>(
   url: string,
   signal?: AbortSignal,
   body?: object,
   key?: string,
   method: 'POST' | 'PUT' | 'PATCH' | 'DELETE' = 'POST',
+  headers = expectedScope,
 ): Promise<T> {
   const response = await fetch(url, {
     cache: 'no-store',
     redirect: 'error',
     ...(signal ? { signal } : {}),
-    headers: expectedScope,
+    headers,
     ...(method === 'DELETE' ? { method } : {}),
     ...(body
       ? {
           method,
-          headers: { ...expectedScope, 'content-type': 'application/json', ...(key ? { 'idempotency-key': key } : {}) },
+          headers: { ...headers, 'content-type': 'application/json', ...(key ? { 'idempotency-key': key } : {}) },
           body: JSON.stringify(body),
         }
       : {}),
@@ -681,14 +701,18 @@ import type {
   ServiceAccountToken,
 } from '@fasrun/plugin-identity-common';
 const identityAdmin = '/api/identity/v1/';
-export const memberApi: Pick<MemberApi, 'read' | 'candidates' | 'write' | 'listTokens'> = {
-  read: <T>(path: string, signal: AbortSignal) => request<T>(identityAdmin + path, signal),
-  listTokens: async (id) =>
-    (await request<{ items: ServiceAccountToken[] }>(identityAdmin + 'service-accounts/' + id + '/tokens')).items,
-  candidates: async (provider) =>
-    (await request<{ items: DirectoryCandidate[] }>(identityAdmin + 'directory-candidates?provider=' + provider)).items,
-  write: (path, body, method) => request(identityAdmin + path, undefined, body, undefined, method),
-};
+export function memberApi(session: PortalAuthSession): Pick<MemberApi, 'read' | 'candidates' | 'write' | 'listTokens'> {
+  const request = configRequest(session);
+  return {
+    read: <T>(path: string, signal: AbortSignal) => request<T>(identityAdmin + path, signal),
+    listTokens: async (id) =>
+      (await request<{ items: ServiceAccountToken[] }>(identityAdmin + 'service-accounts/' + id + '/tokens')).items,
+    candidates: async (provider) =>
+      (await request<{ items: DirectoryCandidate[] }>(identityAdmin + 'directory-candidates?provider=' + provider))
+        .items,
+    write: (path, body, method) => request(identityAdmin + path, undefined, body, undefined, method),
+  };
+}
 const organizationsUrl = identityAdmin + 'platform/organizations';
 type OrganizationResponse = {
   organization: PlatformOrganizationSummary;
@@ -696,13 +720,13 @@ type OrganizationResponse = {
 };
 export const organizationApi = {
   readRoles: () =>
-    request<{
+    platformRequest<{
       members: { id: string; name: string; email: string }[];
       items: { id: string; memberId: string; roleCode: string }[];
     }>(identityAdmin + 'platform/roles'),
-  writeRole: (path: string, body: object) => request(identityAdmin + 'platform/roles/' + path, undefined, body),
+  writeRole: (path: string, body: object) => platformRequest(identityAdmin + 'platform/roles/' + path, undefined, body),
   updateOrg: (id: string, body: object, restore: boolean) =>
-    request<OrganizationResponse>(
+    platformRequest<OrganizationResponse>(
       organizationsUrl + '/' + id + (restore ? '/reactivate' : ''),
       undefined,
       body,
@@ -710,12 +734,13 @@ export const organizationApi = {
       restore ? 'POST' : 'PATCH',
     ),
   onProvisionOrganization: (body: ProvisionOrganizationPayload) =>
-    request<OrganizationResponse>(organizationsUrl, undefined, body),
+    platformRequest<OrganizationResponse>(organizationsUrl, undefined, body),
   onDeactivateOrganization: (id: string) =>
-    request<OrganizationResponse>(organizationsUrl + '/' + id + '/deactivate', undefined, {}),
+    platformRequest<OrganizationResponse>(organizationsUrl + '/' + id + '/deactivate', undefined, {}),
   onArchiveOrganization: (id: string) =>
-    request<OrganizationResponse>(organizationsUrl + '/' + id + '/archive', undefined, {}),
-  loadOrganizations: async () => (await request<{ items: PlatformOrganizationSummary[] }>(organizationsUrl)).items,
+    platformRequest<OrganizationResponse>(organizationsUrl + '/' + id + '/archive', undefined, {}),
+  loadOrganizations: async () =>
+    (await platformRequest<{ items: PlatformOrganizationSummary[] }>(organizationsUrl)).items,
 };
 const platformSettings = '/api/identity/v1/platform/settings';
 type SettingsResponse = { settings: PlatformSettingsDocument };
@@ -724,37 +749,40 @@ const telemetryUrl = '/api/insight/v1/platform/telemetry';
 export const platformApi = {
   async configuration(path: string, signal: AbortSignal) {
     if (path === '/admin/platform/backups') {
-      const report = await request<PlatformBackupHealthReport>(identityAdmin + 'platform/backups', signal);
+      const report = await platformRequest<PlatformBackupHealthReport>(identityAdmin + 'platform/backups', signal);
       if (!report.status || !Array.isArray(report.alerts)) throw Error('缺少备份状态');
       return { kind: 'backups', report } as const;
     }
     if (path === '/admin/platform/telemetry') {
-      const config = await request<TelemetryConfig>(telemetryUrl, signal);
+      const config = await platformRequest<TelemetryConfig>(telemetryUrl, signal);
       if (![0, 1, 2].includes(config.level)) throw Error('缺少遥测配置');
       return { kind: 'telemetry', config } as const;
     }
-    const { items } = await request<{ items: PlatformReleaseRecord[] }>(identityAdmin + 'platform/releases', signal);
+    const { items } = await platformRequest<{ items: PlatformReleaseRecord[] }>(
+      identityAdmin + 'platform/releases',
+      signal,
+    );
     if (!Array.isArray(items)) throw Error('缺少版本列表');
     return { kind: 'releases', items } as const;
   },
   approve: (id: string) =>
-    request<{ release: PlatformReleaseRecord }>(
+    platformRequest<{ release: PlatformReleaseRecord }>(
       identityAdmin + 'platform/releases/' + encodeURIComponent(id) + '/approve',
       undefined,
       {},
     ),
   async saveTelemetry(input: Pick<TelemetryConfig, 'level' | 'dataAgreementRef'>) {
-    await request(telemetryUrl, undefined, input, undefined, 'PUT');
+    await platformRequest(telemetryUrl, undefined, input, undefined, 'PUT');
   },
 
-  load: async () => (await request<SettingsResponse>(platformSettings)).settings,
+  load: async () => (await platformRequest<SettingsResponse>(platformSettings)).settings,
   save: async (input: object) =>
-    (await request<SettingsResponse>(platformSettings, undefined, input, undefined, 'PUT')).settings,
+    (await platformRequest<SettingsResponse>(platformSettings, undefined, input, undefined, 'PUT')).settings,
   test: async (recipientEmail: string) => {
-    await request(platformSettings + '/notifications/test', undefined, { channel: 'email', recipientEmail });
+    await platformRequest(platformSettings + '/notifications/test', undefined, { channel: 'email', recipientEmail });
   },
 };
-export const portalApi = {
+const createPortalApi = (request: ReturnType<typeof scopedRequest>) => ({
   about: (signal: AbortSignal) => request<AboutFasrunResponse>(identityAdmin + 'about', signal),
   async moreWorks(
     session: PortalAuthSession,
@@ -1337,7 +1365,9 @@ export const portalApi = {
     request<NotificationItem>(entry + 'notifications/' + encodeURIComponent(id) + '/save', undefined, { saved }),
   read: (id: string) =>
     request<NotificationItem>(entry + 'notifications/' + encodeURIComponent(id) + '/read', undefined, {}),
-};
+});
+export const portalApi = createPortalApi(request);
+export const adminApi = (session: PortalAuthSession) => createPortalApi(configRequest(session));
 export type TenantData = Awaited<ReturnType<typeof portalApi.load>>;
 
 export function createAssistantClient(session: PortalAuthSession, surface: AssistantSurface, allSurfaces = false) {

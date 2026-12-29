@@ -1,6 +1,6 @@
 import { useEffect, useRef, type ReactNode } from 'react';
 import type { groupShellNav } from '@fasrun/frontend-app';
-import { ExternalLink, Network, UserRoundCog, Settings, UserAvatar, Moon, Sun } from '@fasrun/ui';
+import { Network, UserRoundCog, Settings, UserAvatar, Moon, Sun } from '@fasrun/ui';
 import { orgStart, type ConfigWindow } from '../config-window.js';
 
 const menuItems = {
@@ -11,6 +11,7 @@ const menuItems = {
 
 export function ConfigEntry({
   entries,
+  navigate,
   mini,
   open,
   preview,
@@ -18,6 +19,7 @@ export function ConfigEntry({
   close,
 }: {
   entries: ConfigWindow['entries'];
+  navigate: (href: string) => void;
   mini: boolean;
   open: boolean;
   preview: () => void;
@@ -87,14 +89,15 @@ export function ConfigEntry({
                 <small>{group}</small>
                 <a
                   href={href}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  onClick={close}
-                  aria-label={label + '（在新窗口打开）'}
+                  onClick={(e) => {
+                    if (e.button !== 0 || e.metaKey || e.ctrlKey || e.altKey || e.shiftKey) return;
+                    e.preventDefault();
+                    close();
+                    navigate(href);
+                  }}
                 >
                   <Icon size={16} strokeWidth={1.6} aria-hidden="true" />
                   <span>{label}</span>
-                  <ExternalLink className="config-external" size={16} strokeWidth={1.6} aria-hidden="true" />
                 </a>
               </div>
             );
@@ -137,7 +140,7 @@ export function ConfigCenterLayout({
   const platform = center.surface === 'platform-admin',
     team = center.surface === 'team-admin';
   const title = platform ? '平台管理配置' : team ? '团队配置' : '组织管理';
-  const embedded = center.surface === 'org-admin';
+  const embedded = !center.purePlatform;
   const Content = embedded ? 'section' : 'main';
   return (
     <div
@@ -180,23 +183,7 @@ export function ConfigCenterLayout({
         <div className="config-context">
           <small>{platform ? 'Fasrun' : orgName}</small>
           <strong>{title}</strong>
-          {team && (
-            <select
-              aria-label="切换团队"
-              value={center.team?.teamId}
-              onChange={(e) => {
-                const u = new URL(window.location.href);
-                u.searchParams.set('team', e.target.value);
-                switchScope(u.pathname + u.search);
-              }}
-            >
-              {center.teams.map((t) => (
-                <option key={t.teamId} value={t.teamId}>
-                  {t.name}
-                </option>
-              ))}
-            </select>
-          )}
+          {team && center.team && <span>{center.team.name}</span>}
         </div>
         {groups.map(({ group, links, testId }) => (
           <section key={group} data-testid={testId}>
@@ -208,16 +195,19 @@ export function ConfigCenterLayout({
                 data-testid={'nav-item-' + item.id}
                 key={item.id}
                 aria-current={item.path === path ? 'page' : undefined}
-                onClick={() => navigate(item.path)}
+                onClick={() => navigate(team ? item.path.replace('/admin/', '/admin/team/') : item.path)}
               >
                 {!embedded && <Icon size={16} />}
-                {team && item.path === '/admin/members' ? '成员与部门' : label}
+                {label}
               </button>
             ))}
           </section>
         ))}
       </nav>
-      <Content className="fr-content config-content" key={path}>
+      <Content
+        className="fr-content config-content"
+        key={JSON.stringify([center.surface, center.orgId, center.team?.teamId, path])}
+      >
         {children}
       </Content>
     </div>

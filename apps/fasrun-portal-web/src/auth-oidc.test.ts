@@ -153,7 +153,12 @@ it('TC-PRF-003 / TC-UI-011 authenticates a browser using PKCE, scopes the proxy 
               currentTeamId: team ?? null,
               adminScopes: [
                 { orgId: 'org-a', memberId: 'member-a', orgRoles: [], teams: leadTeams.slice(0, 2) },
-                { orgId: 'org-managed', memberId: 'member-managed', orgRoles: ['org_admin'], teams: [] },
+                {
+                  orgId: 'org-managed',
+                  memberId: 'member-managed',
+                  orgRoles: ['org_admin'],
+                  teams: [{ teamId: 'team-wide', roles: ['org_admin'] }],
+                },
                 { orgId: PLATFORM_ORG_ID, memberId: 'platform-member', orgRoles: ['platform_admin'], teams: [] },
               ],
               workbenchScopes: [
@@ -414,6 +419,11 @@ it('TC-PRF-003 / TC-UI-011 authenticates a browser using PKCE, scopes the proxy 
     expect((await probe('org-admin', 'org-managed')).json()).toEqual({ org: 'org-managed' });
     expect((await probe('platform-admin', PLATFORM_ORG_ID)).json()).toEqual({ org: PLATFORM_ORG_ID });
     expect((await probe('team-admin', 'org-a', 'team-c')).json()).toEqual({ org: 'org-a', team: 'team-c' });
+    expect((await probe('team-admin', 'org-managed', 'team-wide')).json()).toEqual({
+      org: 'org-managed',
+      team: 'team-wide',
+    });
+    expect((await probe('team-admin', 'org-managed', 'team-c')).statusCode).toBe(403);
     expect((await probe('team-admin', 'org-a', 'team-d')).statusCode).toBe(403);
     expect((await probe('team-admin', 'org-a')).statusCode).toBe(403);
     expect((await probe('org-admin', 'org-a')).statusCode).toBe(403);

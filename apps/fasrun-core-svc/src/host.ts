@@ -5854,6 +5854,8 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
       },
     );
 
+  // Only team API nodes may be shared implicitly. An empty team list on a
+  // personal subscription is not a grant to every team in the organization.
   // Tenant console. Never return executor configuration, credentials, logs or work payloads.
   assembled.server.get(
     '/api/entry/v1/admin-runtime',
@@ -5967,13 +5969,22 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
           }),
         versionPolicy: (await distribution.release()).nodeVersionPolicy,
         nodes: nodes
-          .filter((n) => n.status !== 'revoked' && (!teamId || !n.teamIds.length || n.teamIds.includes(teamId)))
+          .filter(
+            (n) =>
+              !n.certRevokedAt &&
+              n.status !== 'revoked' &&
+              (!teamId ||
+                n.teamIds.includes(teamId) ||
+                (!n.teamIds.length &&
+                  n.enabledCallModes.includes('team_api') &&
+                  !n.enabledCallModes.includes('personal_subscription'))),
+          )
           .map((n) => ({
             nodeId: n.id,
             nodeCode: n.nodeCode,
             orgId,
-            teamIds: teamId ? [teamId] : n.teamIds,
-            teamNames: (teamId ? [teamId] : n.teamIds).map((id) => teamNames.get(id) ?? id),
+            teamIds: n.teamIds.filter((id) => !teamId || id === teamId),
+            teamNames: n.teamIds.filter((id) => !teamId || id === teamId).map((id) => teamNames.get(id) ?? id),
             hostname: n.name,
             ownerName: memberNames.get(n.ownerMemberId) ?? '—',
             osArch: [n.labels.os, n.labels.arch].filter(Boolean).join('/') || '—',
@@ -6695,6 +6706,7 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
 
         return reply.send({
           id: work.id,
+          teamId: work.teamId,
           goal: work.description ? redactNodeText(work.description) : work.description,
           specDirectory,
           referencedContext: referencedContext(metadata, guidelines, file?.rawContent ?? ''),

@@ -295,7 +295,8 @@ describe('TC-UI-004 Admin Console (C1 Dispatch, C2 Traces, C3 Nodes), Role Visib
     const memberRender = renderApp(<PortalWorkbenchApp initialPath="/admin/traces" rolePreset="member" />);
     try {
       expect(memberRender.container.querySelector('[data-testid="page-forbidden"]')).not.toBeNull();
-      expect(memberRender.container.querySelector('.sidebar')).toBeNull();
+      expect(memberRender.container.querySelector('.sidebar')).not.toBeNull();
+      expect(memberRender.container.querySelector('[data-testid=config-trigger]')).toBeNull();
       expect(memberRender.container.querySelector('[data-testid="toggle-surface-btn"]')).toBeNull();
     } finally {
       memberRender.unmount();

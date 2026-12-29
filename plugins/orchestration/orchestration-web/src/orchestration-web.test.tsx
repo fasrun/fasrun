@@ -1424,6 +1424,7 @@ it.each(['light', 'dark'] as const)(
               Promise.resolve({
                 id,
                 workKey: 'WRK-1001',
+                teamId: 'team-1',
                 steps: [],
                 layers: [],
                 runs: [
@@ -1516,7 +1517,7 @@ it.each(['light', 'dark'] as const)(
       await click('确认暂停');
       expect(intervene).toHaveBeenCalledWith('pause');
       expect(panel.querySelector('.wr-intro a')?.getAttribute('href')).toBe(
-        '/admin/traces?work=WRK-1001&execution=EXE-1001-1&trace=trace1',
+        '/admin/team/traces?team=team-1&work=' + buildState().works[0]!.id + '&execution=EXE-1001-1&trace=trace1',
       );
       await click('执行列表');
       expect(panel.querySelectorAll('.wi-run-table tbody tr')).toHaveLength(1);

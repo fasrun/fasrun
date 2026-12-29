@@ -80,6 +80,7 @@ export interface DirectoryData {
 }
 export interface MemberApi {
   managedTeamIds?: readonly string[];
+  navigate?: (url: string) => void;
   read?: <T>(path: string, signal: AbortSignal) => Promise<T>;
   data: DirectoryData;
   actorId?: string;
@@ -162,6 +163,9 @@ function MemberWorkspace({
     params.get('tab') === 'teams' ? 'teams' : params.get('tab') === 'groups' ? 'groups' : 'members',
   );
   const [initialNode, focusTeam] = useState('root');
+  useEffect(() => {
+    if (tab === 'members' && initialNode !== 'root') focusTeam('root');
+  }, [tab, initialNode]);
   const directory = api.data;
   const scoped = !!directory.teamId;
   const canAccounts = canManageServiceAccounts || (scoped && !directory.canAdmin);
@@ -509,7 +513,7 @@ function MemberWorkspace({
       <MemberDirectory
         view={tab}
         onViewTeam={(id) => {
-          focusTeam('team:' + id);
+          focusTeam(scoped ? 'root' : 'team:' + id);
           setTab('members');
         }}
         teamPanel={
@@ -591,10 +595,13 @@ function MemberWorkspace({
               <a
                 className="mi-link"
                 href={'/admin/team/members?team=' + encodeURIComponent(t.id) + '&org=' + encodeURIComponent(api.orgId)}
-                target="_blank"
-                rel="noopener noreferrer"
+                onClick={(e) => {
+                  if (!api.navigate || e.button !== 0 || e.metaKey || e.ctrlKey || e.altKey || e.shiftKey) return;
+                  e.preventDefault();
+                  api.navigate(e.currentTarget.pathname + e.currentTarget.search);
+                }}
               >
-                进入团队配置 ↗
+                进入团队配置
               </a>
             )}
             {t.canManage === false ? (

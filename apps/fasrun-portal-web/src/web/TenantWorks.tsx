@@ -270,6 +270,7 @@ export function TenantWorks({
           : undefined;
       return {
         ...context,
+        teamId: context.teamId ?? summary?.teamId ?? null,
         ...(oauth?.enabled && summary?.triggerMemberId !== session.user.memberId
           ? { githubOAuth: { authorized: oauth.authorized, start: profileApi.authorizeGithub } }
           : {}),

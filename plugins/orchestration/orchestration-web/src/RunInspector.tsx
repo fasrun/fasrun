@@ -584,9 +584,10 @@ export function RunBody(
                             title="查看调用链路"
                             aria-label={title + ' 查看调用链路'}
                             href={
-                              '/admin/traces?' +
+                              '/admin/team/traces?' +
                               new URLSearchParams({
-                                work: context.workKey ?? work.key,
+                                ...(context.teamId ? { team: context.teamId } : {}),
+                                work: context.id,
                                 ...(run.executionCode ? { execution: run.executionCode } : {}),
                                 trace: run.traceId,
                               }).toString()

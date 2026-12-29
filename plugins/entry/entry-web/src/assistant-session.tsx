@@ -311,8 +311,8 @@ function useSession(props: ContextAssistantDrawerProps) {
         ? '在线'
         : '离线';
   useEffect(() => {
-    onStatus?.(status);
-  }, [status, onStatus]);
+    if (gateway !== 'checking' || status !== '离线') onStatus?.(status);
+  }, [gateway, status, onStatus]);
   useEffect(() => {
     if (!client || !open) return;
     const ctrl = new AbortController();

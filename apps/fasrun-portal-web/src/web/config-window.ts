@@ -1,23 +1,43 @@
 import { BUILT_IN_PERMISSION_MATRIX, type BuiltInRoleCode } from '@fasrun/plugin-identity-common';
 import { XINGHE_PORTAL_SCOPES } from '@fasrun/plugin-entry-web';
 import type { PortalAuthSession } from '../auth.js';
-import { leadTeams, managesOrg, managesPlatform, organizationManagers, surfaceFor } from '../config-scope.js';
-export const teamPages = [
+import {
+  leadTeams,
+  managedTeams,
+  managesOrg,
+  managesPlatform,
+  organizationManagers,
+  surfaceFor,
+} from '../config-scope.js';
+
+const teamOnly = ['dispatch', 'traces', 'nodes', 'proactive', 'merge-rules', 'usage-insights'];
+export const teamPages = ['members', ...teamOnly, 'budgets'];
+export const orgPages = [
   'members',
-  'dispatch',
-  'traces',
-  'nodes',
-  'proactive',
-  'merge-rules',
+  'security-policies',
+  'env-templates',
+  'integrations',
+  'open-access',
+  'plugins',
   'budgets',
-  'usage-insights',
+  'audit',
 ];
 export function orgStart(roles: readonly BuiltInRoleCode[]) {
   if (roles.includes('org_admin')) return '/admin/members';
-  if (roles.includes('operator')) return '/admin/dispatch';
   if (roles.includes('security_admin')) return '/admin/security-policies';
   if (roles.includes('env_template_admin')) return '/admin/env-templates';
-  return '/admin/budgets';
+  if (roles.includes('budget_admin')) return '/admin/budgets';
+  // Operators can list managed teams, but cannot inspect the organization directory.
+  return '/admin/members';
+}
+function teamStart(roles: readonly BuiltInRoleCode[]) {
+  if (
+    roles.includes('org_admin') ||
+    roles.includes('team_lead') ||
+    (!roles.includes('operator') && !roles.includes('budget_admin'))
+  )
+    return '/admin/team/members';
+  return roles.includes('operator') ? '/admin/team/dispatch' : '/admin/team/budgets';
 }
 export function configWindow(
   session: PortalAuthSession | undefined,
@@ -35,32 +55,38 @@ export function configWindow(
   const id = orgId ?? session?.orgId ?? scopes.currentOrgId;
   const org = scopes.adminScopes.find((o) => o.orgId === id);
   const platform = session ? scopes.adminScopes.find(managesPlatform) : undefined;
-  const hasPlatform = session ? !!platform : ['platform_admin', 'platform_auditor', 'operator'].includes(demo);
-  const teams = session ? leadTeams(org) : demo === 'team_lead' ? leadTeams(org) : [];
+  const platformRoles = platform?.orgRoles ?? (session ? [] : [demo]);
+  const hasPlatform = platformRoles.includes('platform_admin') || platformRoles.includes('operator');
+  const platformStart = platformRoles.includes('platform_admin') ? '/admin/platform/orgs' : '/admin/platform/backups';
+  const teams = session
+    ? managedTeams(org)
+    : demo === 'team_lead'
+      ? leadTeams(org)
+      : ['org_admin', 'budget_admin', 'operator'].includes(demo)
+        ? (orgs.find((o) => o.orgId === id)?.teams ?? [])
+        : [];
   const currentOrg = orgs.find((o) => o.orgId === id);
-  const orgAllowed = !!currentOrg;
   const purePlatform = !!platform && !scopes.workbenchScopes.some((o) => o.orgId !== platform.orgId);
   let route = path;
-  if (path === '/' && purePlatform) route = '/admin/platform/orgs';
-  if (surfaceFor(route) === 'org-admin' && !orgAllowed && teams.length) {
+  if (purePlatform && path === '/') route = platformStart;
+  if (surfaceFor(route) === 'org-admin') {
     const page = route.slice(7);
-    route = '/admin/team/' + (teamPages.includes(page) ? page : 'members');
+    if (teamOnly.includes(page) || (!currentOrg && teams.length))
+      route = '/admin/team/' + (teamPages.includes(page) ? page : 'members');
   }
-  const surface: ReturnType<typeof surfaceFor> = surfaceFor(route);
-  const team =
-    surface === 'team-admin'
-      ? teamId && path.startsWith('/admin/team/')
-        ? teams.find((t) => t.teamId === teamId)
-        : teams[0]
-      : undefined;
+  const surface = surfaceFor(route);
+  const desired = teamId ?? (id === session?.orgId ? session.teamId : undefined);
+  const team = surface === 'team-admin' ? teams.find((t) => t.teamId === desired) : undefined;
+  const chooseTeam = surface === 'team-admin' && !!session && !team && teams.length > 0;
   const valid =
     surface === 'workbench' ||
-    (surface === 'platform-admin' ? hasPlatform : surface === 'team-admin' ? !!team : orgAllowed);
+    (surface === 'platform-admin' ? hasPlatform : surface === 'team-admin' ? teams.length > 0 : !!currentOrg);
   const selected = surface === 'platform-admin' ? platform : org;
+  const roles = session ? [...new Set([...(selected?.orgRoles ?? []), ...(team?.roles ?? [])])] : [demo];
+  const operatorDirectory =
+    surface === 'org-admin' && route === '/admin/members' && roles.includes('operator') && !roles.includes('org_admin');
   let view = session;
   if (session && selected && valid && surface !== 'workbench') {
-    const roles = team?.roles ?? selected.orgRoles;
-    const same = session.orgId === selected.orgId && session.teamId === (team?.teamId ?? null);
     view = {
       ...session,
       orgId: selected.orgId,
@@ -69,47 +95,61 @@ export function configWindow(
       teamId: team?.teamId ?? null,
       teamName: team?.name ?? null,
       roles,
-      permissions: same
-        ? session.permissions
-        : BUILT_IN_PERMISSION_MATRIX.filter(
-            (r) => r.grantedRoles.some((role) => roles.includes(role)) && !r.additionalCheck,
-          ).map((r) => r.permission),
+      permissions: BUILT_IN_PERMISSION_MATRIX.filter(
+        (r) => r.grantedRoles.some((role) => roles.includes(role)) && !r.additionalCheck,
+      ).map((r) => r.permission),
       scopes: { ...scopes, currentTeamId: team?.teamId ?? null, currentOrgId: selected.orgId },
     };
   }
   const managed = currentOrg ?? orgs[0];
-  const leadOrg = teams.length ? org : session ? scopes.adminScopes.find((o) => leadTeams(o).length) : undefined;
-  const target = teams.find((t) => t.teamId === (session?.teamId ?? teamId)) ?? leadTeams(leadOrg)[0];
+  const leadOrg = teams.length ? org : session ? scopes.adminScopes.find((o) => managedTeams(o).length) : undefined;
+  const target = teams.find((t) => t.teamId === desired);
+  const params = new URLSearchParams();
+  if (target) params.set('team', target.teamId);
+  if (leadOrg && leadOrg.orgId !== id) params.set('org', leadOrg.orgId);
   const entries = [
     ...(hasPlatform
-      ? [{ kind: 'platform' as const, group: '平台管理员', title: '平台管理配置', href: '/admin/platform/orgs' }]
+      ? [{ kind: 'platform' as const, group: '平台管理员', title: '平台配置', href: platformStart }]
       : []),
     ...(managed
       ? [
           {
             kind: 'organization' as const,
             group: '组织管理员',
-            title: '组织管理配置',
+            title: '组织配置',
             href:
               orgStart(session ? managed.orgRoles : [demo]) +
               (managed.orgId === id ? '' : '?org=' + encodeURIComponent(managed.orgId)),
           },
         ]
       : []),
-    ...(target
+    ...(leadOrg
       ? [
           {
             kind: 'team' as const,
             group: '团队管理员',
             title: '团队配置',
             href:
-              '/admin/team/members?team=' +
-              encodeURIComponent(target.teamId) +
-              (leadOrg && leadOrg.orgId !== id ? '&org=' + encodeURIComponent(leadOrg.orgId) : ''),
+              teamStart(session ? [...leadOrg.orgRoles, ...(target?.roles ?? [])] : [demo]) +
+              (params.size ? '?' + params.toString() : ''),
           },
         ]
       : []),
   ];
-  return { surface, valid, session: view, route, orgs, teams, team, entries, orgId: selected?.orgId ?? id } as const;
+  return {
+    surface,
+    valid,
+    session: view,
+    route,
+    orgs,
+    teams,
+    team,
+    entries,
+    orgId: selected?.orgId ?? id,
+    purePlatform,
+    chooseTeam,
+    operatorDirectory,
+    roles,
+  } as const;
 }
 export type ConfigWindow = ReturnType<typeof configWindow>;

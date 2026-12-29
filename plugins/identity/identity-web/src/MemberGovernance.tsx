@@ -144,6 +144,7 @@ export function MemberDetails({
       setChoice(undefined);
       setNotice('已保存');
       api.refresh();
+      if (path.endsWith('/roles')) await api.refreshScopes?.();
     } catch (e) {
       setNotice(e instanceof Error ? e.message : '保存失败');
     } finally {

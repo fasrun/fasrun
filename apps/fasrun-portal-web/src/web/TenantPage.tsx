@@ -33,7 +33,14 @@ import {
 import { NotificationsPage } from '@fasrun/plugin-entry-web';
 import { useEffect, useState, useRef, useCallback, useLayoutEffect } from 'react';
 import type { PortalAuthSession } from '../auth.js';
-import { scopedStreamUrl, specSource, portalApi, type TenantData, type WorkbenchSummary } from './api/portal-api.js';
+import {
+  scopedStreamUrl,
+  specSource,
+  adminApi,
+  portalApi,
+  type TenantData,
+  type WorkbenchSummary,
+} from './api/portal-api.js';
 
 import { LoginRedirect } from './api/login.js';
 import { PageSkeleton } from './shell/PageSkeleton.js';
@@ -79,6 +86,7 @@ const titles: Record<string, string> = {
 };
 type Run = (task: () => Promise<string | void>) => void;
 const PullIssues = ({
+  sync,
   locale,
   msg,
   id,
@@ -89,6 +97,7 @@ const PullIssues = ({
   msg: (s: string) => string;
   id: string;
   repo: string;
+  sync: typeof portalApi.pull;
   run: Run;
 }) => {
   const [pending, show] = useState(false);
@@ -98,7 +107,7 @@ const PullIssues = ({
         type="button"
         onClick={() =>
           run(async () => {
-            const stats = await portalApi.pull(id, repo);
+            const stats = await sync(id, repo);
             show(stats.pending > 0);
             return (
               (locale === 'en'
@@ -123,7 +132,8 @@ const pull = (
   id: string,
   repo: string,
   run: Run,
-) => <PullIssues {...{ locale, msg, id, repo, run }} />;
+  sync = portalApi.pull,
+) => <PullIssues {...{ locale, msg, id, repo, run, sync }} />;
 // One recipient-scoped list drives the bell, drawer, home metrics and B17.
 export function useTenantNotifications(
   session: PortalAuthSession | undefined,
@@ -570,12 +580,12 @@ function useTenantData({
     const controller = new AbortController();
     pageSignal.current = controller.signal;
     savingRepository.current = false;
-    void portalApi
+    void (path.startsWith('/admin/') ? adminApi(session) : portalApi)
       .load(session, path, workId, controller.signal)
       .then((next) => {
         if (controller.signal.aborted) return;
         setResult({ session, path, data: next, refreshedAt: Date.now() });
-        onSummary(next.summary);
+        if (!path.startsWith('/admin/')) onSummary(next.summary);
         if (next.permissions.has('work.view'))
           onHomeReady?.(
             [
@@ -602,7 +612,7 @@ function useTenantData({
           setLoadFailed(true);
           if (path !== '/') {
             setResult(undefined);
-            onSummary(undefined);
+            if (!path.startsWith('/admin/')) onSummary(undefined);
           }
           if (!(err instanceof ScopeChanged)) notify(err.message, 'error');
         }
@@ -624,7 +634,7 @@ function useTenantData({
       })
       .catch((err: Error) => {
         if (err instanceof LoginRedirect) return;
-        notify(err.message, 'error');
+        if (!(err instanceof ScopeChanged)) notify(err.message, 'error');
         setBusy(false);
         if (
           err instanceof TodoConflict ||
@@ -670,7 +680,7 @@ function useTenantData({
         onSummary(patch.summary);
       })
       .catch((err: Error) => {
-        if (signal.aborted || err instanceof LoginRedirect) return;
+        if (signal.aborted || err instanceof LoginRedirect || err instanceof ScopeChanged) return;
         notify(saved ? msg('操作已完成，列表更新失败。请重新打开仓库页。') : err.message, 'error');
       })
       .finally(() => {
@@ -713,6 +723,7 @@ export function useAdminBindings(input: DataInput & Pick<Props, 'navigate'>): {
   autonomy: React.ReactNode;
 } {
   const { session, navigate } = input;
+  const api = session ? adminApi(session) : portalApi;
   const locale = useFasrunLocale();
   const msg = repositoryMessages(locale);
   const { data, loadFailed, run, refresh, busy } = useTenantData(input);
@@ -724,10 +735,10 @@ export function useAdminBindings(input: DataInput & Pick<Props, 'navigate'>): {
           mcpClients: data.mcpClients,
           refresh,
           onRegisterMcpClient: async (client) => {
-            await portalApi.registerMcp(client);
+            await api.registerMcp(client);
           },
           onToggleMcpClient: async (id, enabled) => {
-            await portalApi.toggleMcp(id, enabled);
+            await api.toggleMcp(id, enabled);
           },
         }
       : undefined;
@@ -739,17 +750,17 @@ export function useAdminBindings(input: DataInput & Pick<Props, 'navigate'>): {
           refresh,
           teams: data.teams,
           ...(data.overview ? { metrics: data.overview } : {}),
-          onRotate: portalApi.rotate,
-          onDisable: portalApi.disableConnector,
-          onEnable: portalApi.enableConnector,
-          onSettings: portalApi.configureConnector,
-          onTestSettings: portalApi.testConnector,
+          onRotate: api.rotate,
+          onDisable: api.disableConnector,
+          onEnable: api.enableConnector,
+          onSettings: api.configureConnector,
+          onTestSettings: api.testConnector,
           canTestRegistration: true,
-          onMappings: portalApi.saveMappings,
-          onVerify: portalApi.verify,
+          onMappings: api.saveMappings,
+          onVerify: api.verify,
           onRegisterCredential: async (provider, payload, options) => {
             if (provider === 'jira' || provider === 'feishu') {
-              await portalApi.register({ ...payload, ...options }, provider);
+              await api.register({ ...payload, ...options }, provider);
               return;
             }
             const normalize = (raw: string) => {
@@ -763,7 +774,7 @@ export function useAdminBindings(input: DataInput & Pick<Props, 'navigate'>): {
               .split(/[,\n\r]+/)
               .filter((value) => value.trim())
               .map(normalize);
-            await portalApi.register(
+            await api.register(
               {
                 ...fields,
                 ...options,
@@ -781,7 +792,7 @@ export function useAdminBindings(input: DataInput & Pick<Props, 'navigate'>): {
                 {repos.map((repo) => (
                   <div className="tenant-actions" key={repo}>
                     <code>{repo}</code>
-                    {pull(locale, msg, item.id, repo, run)}
+                    {pull(locale, msg, item.id, repo, run, api.pull)}
                   </div>
                 ))}
               </div>

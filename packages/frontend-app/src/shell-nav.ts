@@ -105,7 +105,8 @@ const shellLabels: Readonly<Record<string, string>> = {
   '/works': '工作',
   '/todos': '收件箱',
   '/specs': '规格',
-  '/admin/budgets': '成本与度量',
+  '/admin/members': '组织与团队管理',
+  '/admin/budgets': '组织预算与成本总览',
   '/admin/env-templates': '环境模板',
   '/admin/platform/settings': '平台基础设置',
   '/admin/traces': '执行链路',
@@ -120,7 +121,7 @@ const shellLabels: Readonly<Record<string, string>> = {
   '/admin/platform/telemetry': '遥测',
   '/admin/platform/releases': '版本与升级放行',
   '/admin/platform/backups': '备份与恢复演练',
-  '/admin/audit': '审计',
+  '/admin/audit': '审计日志',
 };
 // Personal sidebar entries stand alone. Keep the shorter tab labels under 库 and 洞察.
 const sidebarLabels: Readonly<Record<string, string>> = {
@@ -135,7 +136,12 @@ const sidebarLabels: Readonly<Record<string, string>> = {
 const metadata = new Map(items.map(([path, group, icon], order) => [path, { group, icon, order }]));
 const anchors: Record<string, string> = { 库: 'library', 洞察: 'insights', 平台设置: 'platform' };
 /** Presentation only. Call after registry permission filtering. */
-export function groupShellNav(visible: readonly NavItemExtension[]) {
+export function groupShellNav(visible: readonly NavItemExtension[], team = false) {
+  const teamLabels: Record<string, string> = {
+    '/admin/members': '团队成员与部门',
+    '/admin/budgets': '团队预算',
+    '/admin/usage-insights': '团队使用洞察',
+  };
   const sorted = visible
     .filter(
       (i) => !i.hiddenInSidebar && !['/search', '/notifications', '/settings', '/about', '/specimen'].includes(i.path),
@@ -152,10 +158,10 @@ export function groupShellNav(visible: readonly NavItemExtension[]) {
       const key = item.icon ?? spec?.icon ?? 'PanelLeft';
       const Icon =
         typeof key === 'function' ? key : Object.hasOwn(icons, key) ? icons[key as keyof typeof icons] : PanelLeft;
-      const label = shellLabels[item.path] ?? item.label;
+      const label = (team ? teamLabels[item.path] : undefined) ?? shellLabels[item.path] ?? item.label;
       return {
         item,
-        group,
+        group: team ? (group === '组织管理' ? '团队管理' : '团队治理') : group,
         Icon,
         label,
         sidebarLabel: sidebarLabels[item.path] ?? label,

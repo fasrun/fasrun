@@ -168,9 +168,6 @@ describe('TC-UI-006: Admin Console M4 Governance & Connect Frontend (C1/C4/C6/C7
         role: 'org_admin',
         initialPath: '/admin/members',
         expectedNavIds: [
-          'orchestration.nav.admin.dispatch',
-          'insight.nav.admin.traces',
-          'environment.nav.admin.nodes',
           'identity.nav.admin.members',
           'governance.nav.admin.plugins',
           'governance.nav.admin.budgets',
@@ -178,10 +175,7 @@ describe('TC-UI-006: Admin Console M4 Governance & Connect Frontend (C1/C4/C6/C7
           'governance.nav.admin.security',
           'connect.nav.admin.integrations',
           'connect.nav.admin.open-access',
-          'orchestration.nav.admin.proactive',
           'environment.nav.admin.templates',
-          'orchestration.nav.admin.merge_rules',
-          'insight.nav.admin.usage',
         ],
       },
       {

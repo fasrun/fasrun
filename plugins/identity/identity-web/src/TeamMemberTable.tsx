@@ -312,7 +312,7 @@ export function TeamMemberTable(props: Props) {
   const { data, orgTools, api, onManage, onInvitations } = props;
   const { orgName = '全部团队' } = props;
   const [treeClosed, setTreeClosed] = useState(false);
-  const [current, choose] = useState(props.initialNode ?? 'root'),
+  const [current, choose] = useState(data.teamId ? 'root' : (props.initialNode ?? 'root')),
     [query, search] = useState(''),
     [role, filterRole] = useState(''),
     [filter, filterBy] = useState('');
@@ -481,11 +481,12 @@ export function TeamMemberTable(props: Props) {
             <button onClick={() => select([])}>取消选择</button>
           </div>
         )}
+        {api && !team && <small>请选择团队或部门后，再批量分配部门或授予角色。</small>}
         <div className="tm-scroll" ref={table}>
           <table aria-label="团队成员">
             <thead>
               <tr>
-                {api && (
+                {api && team && (
                   <th>
                     <input
                       type="checkbox"
@@ -506,6 +507,7 @@ export function TeamMemberTable(props: Props) {
             </thead>
             <tbody>
               {visible.map((m) => {
+                const primary = m.primaryDepartmentId ?? m.departmentId;
                 const label = memberName(m);
                 const summary = memberSummary(m, label);
                 const checked = selected.includes(m),
@@ -517,7 +519,7 @@ export function TeamMemberTable(props: Props) {
                     aria-selected={checked}
                     onClick={() => show({ kind: 'manage', personId: m.id })}
                   >
-                    {api && (
+                    {api && team && (
                       <td onClick={(e) => e.stopPropagation()}>
                         <input
                           aria-label={'选择 ' + label}
@@ -569,7 +571,7 @@ export function TeamMemberTable(props: Props) {
                               </span>
                             </span>
                           ))}
-                        {team && m.departmentId && <span>主 · {departmentPath(data, m.departmentId)}</span>}
+                        {team && primary && <span>主 · {departmentPath(data, primary)}</span>}
                         {team &&
                           m.secondaryDepartmentIds?.map((d) => <span key={d}>兼 · {departmentPath(data, d)}</span>)}
                       </div>

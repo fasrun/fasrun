@@ -51,6 +51,7 @@ export function isArchivedWork(status: string | undefined): status is 'completed
 }
 export const archivedWorkMessage = '已结束的工作已封存，不可编辑';
 export interface InspectorContext {
+  teamId?: string | null;
   githubOAuth?: { authorized: boolean; start: () => Promise<void> };
   workStatus?: string;
   progress?: GateProgress;

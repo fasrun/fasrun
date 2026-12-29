@@ -437,8 +437,8 @@ it.each(['light', 'dark'] as const)(
             currentSpecs: matching ? repos.length : 0,
             openDrifts: activeWorks ? 37 : 0,
             repositories: matching ? repos.length : 0,
-            totalNodes: activeWorks ? 1 : 0,
-            onlineNodes: activeWorks ? 1 : 0,
+            totalNodes: activeWorks || active.roles.includes('org_admin') ? 1 : 0,
+            onlineNodes: activeWorks || active.roles.includes('org_admin') ? 1 : 0,
           });
         }
         if (path.endsWith('/me/analytics'))
@@ -846,7 +846,7 @@ it.each(['light', 'dark'] as const)(
             initialPath={path}
             initialTheme={theme}
             authSession={
-              path.startsWith('/admin/')
+              path.startsWith('/admin/') || active.permissions.includes('integration.manage')
                 ? {
                     ...active,
                     scopes: {
@@ -968,13 +968,13 @@ it.each(['light', 'dark'] as const)(
         );
       });
       const expected = nav();
-      expect(expected).toHaveLength(14);
-      expect(expected).toContain('connect.nav.admin.open-access');
+      expect(expected).toHaveLength(8);
+      expect(expected).not.toContain('connect.nav.admin.open-access');
       const beforeAdmin = active;
       active = {
         ...tenant,
         roles: ['org_admin'],
-        teamId: null,
+        teamId: 'team-a',
         permissions: [
           ...permissions,
           'member.manage',
@@ -991,18 +991,23 @@ it.each(['light', 'dark'] as const)(
       await render('/admin/dispatch');
       expect(nav()).toEqual(expected);
       expect(get('page-admin-dispatch')).toBeTruthy();
+      expect(get('agent-entry')?.querySelector('.fr-agent-dot')?.getAttribute('data-state')).toBe('在线');
+      await press(get('sidebar-notifications-btn'));
+      expect(get('sidebar-notifications-btn')?.getAttribute('aria-expanded')).toBe('true');
+      await press(get('sidebar-notifications-btn'));
       expect(get('desktop-sidebar')).toBeTruthy();
       expect(get('help-trigger')).toBeTruthy();
       expect(get('user-menu-trigger-sidebar')).toBeTruthy();
       expect(el.querySelector('.app-content-slot > .config-center')).toBeTruthy();
-      expect(get('nav-item-connect.nav.admin.integrations')?.textContent).toContain('集成');
+      expect(get('nav-item-connect.nav.admin.integrations')).toBeNull();
 
       await render('/admin/members');
       expect(el.querySelector('.mi')?.textContent).toContain('真实成员');
       expect(el.querySelector('.mi')?.textContent).toContain('邀请成员');
       active = { ...active, teamId: 'team-c' };
       await render('/admin/integrations');
-      expect(nav()).toEqual(expected);
+      expect(nav()).toContain('connect.nav.admin.integrations');
+      expect(nav()).not.toContain('orchestration.nav.admin.dispatch');
       traceFailure = true;
       await render('/admin/integrations');
       expect(get('health-trigger')).toBeNull();
@@ -1069,11 +1074,8 @@ it.each(['light', 'dark'] as const)(
       expect(el.querySelector('.repo-panel .empty')?.textContent).toContain('暂无已接入的代码仓库');
       const opened = vi.spyOn(window, 'open').mockReturnValue(null);
       await press(el.querySelector('.repo-guide'));
-      expect(opened).toHaveBeenCalledWith(
-        expect.stringContaining('/admin/integrations'),
-        '_blank',
-        'noopener,noreferrer',
-      );
+      expect(opened).not.toHaveBeenCalled();
+      expect(window.location.pathname).toBe('/admin/integrations');
       await render('/admin/integrations');
       expect(el.querySelector('.fr-dialog')).toBeNull();
       expect(get('c9-tab-integrations')).toBeTruthy();
@@ -1250,8 +1252,8 @@ it.each(['light', 'dark'] as const)(
       todoKind = 'plugin_review';
       await render('/todos');
       await press(el.querySelector('.ib-evidence button'));
-      expect(opened).toHaveBeenCalledWith('/admin/adapters', '_blank', 'noopener,noreferrer');
-      expect(get('page-admin-plugins')).toBeNull();
+      expect(opened).not.toHaveBeenCalled();
+      expect(get('page-admin-plugins')).toBeTruthy();
       active = { ...active, teamId: null };
       await render('/admin/adapters');
       expect(get('page-admin-plugins')).toBeTruthy();
@@ -1816,11 +1818,8 @@ it.each(['light', 'dark'] as const)(
       expect(el.querySelector<HTMLInputElement>('.repo-choice input:checked')?.value).toBe('L1');
       await click('调整上限');
       await click('放弃并前往调整');
-      expect(opened).toHaveBeenCalledWith(
-        expect.stringContaining('/admin/security-policies'),
-        '_blank',
-        'noopener,noreferrer',
-      );
+      expect(opened).not.toHaveBeenCalled();
+      expect(get('page-admin-security-policies')).toBeTruthy();
       opened.mockRestore();
       active = { ...active, teamId: null };
       await render('/admin/security-policies');

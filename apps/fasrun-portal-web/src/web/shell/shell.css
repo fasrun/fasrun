@@ -987,7 +987,10 @@
   gap: 16px;
 }
 /* Let workspaces with internal scrolling fill the available content area. */
-.fr-shell .fr-content:has(> :is(.repo-page, .c9-connectors, .ins-activity, .fr-agent, .fr-advanced-search)) {
+.fr-shell
+  .fr-content:not(.config-content):has(
+    > :is(.repo-page, .c9-connectors, .ins-activity, .fr-agent, .fr-advanced-search)
+  ) {
   height: 100%;
   grid-template-rows: minmax(0, 1fr);
 }

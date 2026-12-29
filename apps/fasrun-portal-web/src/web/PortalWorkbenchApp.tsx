@@ -1,4 +1,5 @@
-import { configWindow, teamPages, type ConfigWindow } from './config-window.js';
+import { managedTeams } from '../config-scope.js';
+import { configWindow, orgPages, teamPages } from './config-window.js';
 import { LivePlatformPage } from './LivePlatformPage.js';
 import { ConfigEntry, ConfigCenterLayout } from './shell/ConfigCenterLayout.js';
 import { currentUserName } from './member-display.js';
@@ -14,7 +15,7 @@ import { PortalLanguage } from './shell/PortalLanguage.js';
 import type { PortalAuthSession } from '../auth.js';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import './shell/shell.css';
-import { dismissSessionWarning, sessionWarning, LoginRedirect, redirectToLogin } from './api/login.js';
+import { dismissSessionWarning, sessionWarning, LoginRedirect, ScopeChanged, redirectToLogin } from './api/login.js';
 import { PageSkeleton } from './shell/PageSkeleton.js';
 import { QuickComposer, quickKey, WizardLeaveDialog, type Draft, readWizard, persistWizard } from './WorkComposer.js';
 import { TenantPage, useTenantNotifications, useAdminBindings, isWorkPage } from './TenantPage.js';
@@ -22,6 +23,7 @@ import { GettingStarted, GuideBar, UsageGuide, useGettingStarted, useGuideFacts 
 import {
   platformApi,
   memberApi,
+  adminApi,
   organizationApi,
   portalApi,
   scopeChangedMessage,
@@ -340,34 +342,9 @@ export interface PortalWorkbenchAppProps {
 }
 
 export function PortalWorkbenchApp(props: PortalWorkbenchAppProps) {
-  const center = useMemo(
-    () =>
-      configWindow(
-        props.authSession,
-        props.initialPath ?? '/',
-        props.initialPath?.startsWith('/admin/') ? props.initialOrgId : props.authSession?.orgId,
-        props.initialTeamId,
-        props.rolePreset,
-      ),
-    [props.authSession, props.initialPath, props.initialOrgId, props.initialTeamId, props.rolePreset],
-  );
-  if (!center.valid)
-    return (
-      <FasrunThemeProvider theme={props.initialTheme ?? 'light'}>
-        <section role="alert" data-testid="page-forbidden">
-          无权限访问
-        </section>
-      </FasrunThemeProvider>
-    );
   return (
     <PortalLanguage key={preferenceKey(props.authSession)} account={preferenceKey(props.authSession)}>
-      <Workspace
-        {...props}
-        center={center}
-        {...(center.session ? { authSession: center.session } : {})}
-        initialPath={center.route}
-        initialTeamId={center.surface === 'workbench' ? (props.initialTeamId ?? null) : (center.team?.teamId ?? null)}
-      />
+      <Workspace {...props} />
     </PortalLanguage>
   );
 }
@@ -438,12 +415,11 @@ function SidebarBadge({ count, testId, alert = false }: { count: number; testId:
 }
 
 function Workspace({
-  center,
   initialPath = '/',
   initialDirty = false,
   healthStatus,
   initialTheme = 'light',
-  initialOrgId = XINGHE_ORG_MAIN_ID,
+  initialOrgId,
   initialTeamId = null,
   rolePreset: demoRole = 'team_lead',
   authSession,
@@ -461,19 +437,62 @@ function Workspace({
   subscribeExecutionEvents,
   sseStreamUrl,
   syncBrowserUrl = false,
-}: PortalWorkbenchAppProps & { center: ConfigWindow }) {
+}: PortalWorkbenchAppProps) {
   const locale = useFasrunLocale();
   const msg = messages(locale);
   const rolePreset = authSession
     ? (authSession.roles.find((r): r is PortalRolePreset => Object.hasOwn(ROLE_PERSONAS, r)) ?? 'viewer')
     : demoRole;
   const live = authSession?.apiBacked === true;
+  const [updatedScopes, setUpdatedScopes] = useState<{
+    session: PortalAuthSession;
+    scopes: PortalAuthSession['scopes'];
+  }>();
+  const portalScopes =
+    (updatedScopes && updatedScopes.session === authSession ? updatedScopes.scopes : undefined) ??
+    authSession?.scopes ??
+    XINGHE_PORTAL_SCOPES;
+  // The shell always retains the authenticated workbench. Configuration pages
+  // project a separate, immutable scope from the route and refreshed grants.
+  const [orgId, setOrgId] = useState(authSession?.orgId ?? initialOrgId ?? XINGHE_ORG_MAIN_ID);
+  const [teamId, setTeamId] = useState<string | null>(authSession ? authSession.teamId : initialTeamId);
+  const [target, setTarget] = useState({
+    path: initialPath,
+    org: initialPath.startsWith('/admin/') ? (initialOrgId ?? orgId) : orgId,
+    team: initialTeamId,
+  });
+  const center = useMemo(
+    () =>
+      configWindow(
+        authSession && portalScopes !== authSession.scopes ? { ...authSession, scopes: portalScopes } : authSession,
+        workspaceRoute(target.path),
+        target.org,
+        target.team ?? teamId,
+        rolePreset,
+      ),
+    [authSession, portalScopes, target, teamId, rolePreset],
+  );
   const admin = center.surface !== 'workbench';
-  const orgAdmin = center.surface === 'org-admin';
-  const standalone = admin && !orgAdmin;
   const teamAdmin = center.surface === 'team-admin';
-  const platformOnly = center.surface === 'platform-admin';
-
+  const platformAdmin = center.surface === 'platform-admin';
+  const standalone = center.purePlatform && admin;
+  const currentPath = center.route.replace('/admin/team/', '/admin/');
+  const tenantAdmin =
+    live && admin && !platformAdmin && center.valid && !center.chooseTeam && !center.operatorDirectory;
+  const adminSession = tenantAdmin ? center.session : undefined;
+  const runtimeSource = useAdminRuntime(adminSession);
+  const runtime = runtimeSource.snapshot?.runtime;
+  const lists = runtimeSource.snapshot?.lists;
+  useEffect(() => {
+    if (!syncBrowserUrl || !admin) return;
+    const params = new URLSearchParams(window.location.search);
+    if (center.team) params.set('team', center.team.teamId);
+    else if (live) params.delete('team');
+    if (platformAdmin) params.delete('org');
+    else if (center.orgId !== orgId) params.set('org', center.orgId);
+    const next = center.route + (params.size ? '?' + params.toString() : '');
+    if (next !== location.pathname + location.search) window.history.replaceState(null, '', next);
+  }, [syncBrowserUrl, admin, center, orgId, platformAdmin, live]);
   const [summary, setSummary] = useState<WorkbenchSummary>();
   const guideEnabled = live && !admin && authSession.permissions.includes('work.view');
   const guideScope = guideEnabled
@@ -494,14 +513,6 @@ function Workspace({
     guide.dismiss();
     helpButton.current?.focus({ preventScroll: true });
   };
-  const [updatedScopes, setUpdatedScopes] = useState<{
-    session: PortalAuthSession;
-    scopes: PortalAuthSession['scopes'];
-  }>();
-  const portalScopes =
-    (updatedScopes && updatedScopes.session === authSession ? updatedScopes.scopes : undefined) ??
-    authSession?.scopes ??
-    XINGHE_PORTAL_SCOPES;
   const persona = authSession
     ? {
         memberId: authSession.user.memberId,
@@ -515,14 +526,7 @@ function Workspace({
 
   const [pure, setPure] = useState(previewSlot);
   const [destinationQuery, setDestinationQuery] = useState('');
-  const [currentPath, setCurrentPath] = useState(workspaceRoute(initialPath.replace('/admin/team/', '/admin/')));
-  const tenantAdmin = live && admin && !platformOnly && !currentPath.startsWith('/admin/platform/');
-  const runtimeSource = useAdminRuntime(tenantAdmin ? authSession : undefined);
-  const runtime = runtimeSource.snapshot?.runtime;
-  const lists = runtimeSource.snapshot?.lists;
   const [theme, setTheme] = useState<ResolvedTheme>(() => readTheme(preferenceKey(authSession), initialTheme));
-  const [orgId, setOrgId] = useState(authSession?.orgId ?? initialOrgId);
-  const [teamId, setTeamId] = useState<string | null>(authSession ? authSession.teamId : initialTeamId);
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [commandPaletteOpen, setCommandPaletteOpen] = useState(initialCommandPaletteOpen);
   const shell = useShell(initialAssistantOpen, initialDirty);
@@ -545,7 +549,7 @@ function Workspace({
     setCollapsed,
   } = shell;
   const inbox = useTenantNotifications(
-    admin ? undefined : authSession,
+    standalone ? undefined : authSession,
     currentPath,
     panel === 'notifications',
     notify,
@@ -625,7 +629,7 @@ function Workspace({
   }));
 
   const isMobile = mobileViewport ?? windowMobile;
-  const toolbar = orgAdmin ? 'none' : toolbarFor(currentPath);
+  const toolbar = admin ? 'none' : toolbarFor(currentPath);
   const section =
     currentPath === '/knowledge'
       ? new URLSearchParams(
@@ -742,7 +746,9 @@ function Workspace({
   ]);
 
   const activeOrgScope = useMemo(
-    () => portalScopes.workbenchScopes.find((o) => o.orgId === orgId) ?? portalScopes.workbenchScopes[0],
+    () =>
+      portalScopes.workbenchScopes.find((o) => o.orgId === orgId) ??
+      portalScopes.adminScopes.find((o) => o.orgId === orgId),
     [orgId, portalScopes],
   );
   const activeTeamScope = useMemo(
@@ -763,6 +769,31 @@ function Workspace({
     .join(' · ');
   const orgName = activeOrgScope?.name ?? authSession?.orgName ?? '星河科技';
   const teamName = activeTeamScope?.name ?? msg('全部团队');
+  const dataOrgId = admin ? center.orgId : orgId;
+  const dataTeamId = admin ? (center.team?.teamId ?? null) : teamId;
+  const dataOrgName = admin ? (center.session?.orgName ?? orgName) : orgName;
+  const dataTeamName = admin ? (center.team?.name ?? msg('全部团队')) : teamName;
+  useEffect(() => {
+    if (!admin || standalone || !live || !authSession.permissions.includes('work.view')) return;
+    const controller = new AbortController();
+    const update = () => {
+      if (!document.hidden)
+        void portalApi
+          .summary(controller.signal)
+          .then((next) => {
+            if (!controller.signal.aborted) setSummary(next);
+          })
+          .catch(() => undefined);
+    };
+    update();
+    const timer = window.setInterval(update, 30000);
+    document.addEventListener('visibilitychange', update);
+    return () => {
+      controller.abort();
+      window.clearInterval(timer);
+      document.removeEventListener('visibilitychange', update);
+    };
+  }, [admin, standalone, live, authSession]);
 
   // Scoped Entry Workbench snapshot
   const scopedState = useMemo<WorkbenchStateSnapshot>(() => {
@@ -802,7 +833,7 @@ function Workspace({
       notifications,
       nodes,
       repos,
-      ...(authSession && !platformOnly
+      ...(authSession && !standalone
         ? {
             searchRemote: (q: string, signal: AbortSignal) => portalApi.search(orgId, teamId, q, signal),
             loadRecent: (signal: AbortSignal) => portalApi.recent(signal),
@@ -821,34 +852,38 @@ function Workspace({
     allNotifications,
     recentSearch,
     authSession,
-    platformOnly,
+    standalone,
   ]);
 
   // Scoped Orchestration snapshot (B3/B4/B5/B6/C1)
   const scopedOrchestration = useMemo<OrchestrationStateSnapshot>(
     () => ({
-      orgId,
-      orgName,
-      teamId,
-      teamName,
-      works: allDetailedWorks.filter((w) => w.orgId === orgId && (teamId === null || w.teamId === teamId)),
-      executions: allExecutions.filter((e) => e.orgId === orgId && (teamId === null || e.teamId === teamId)),
+      orgId: dataOrgId,
+      orgName: dataOrgName,
+      teamId: dataTeamId,
+      teamName: dataTeamName,
+      works: allDetailedWorks.filter((w) => w.orgId === dataOrgId && (dataTeamId === null || w.teamId === dataTeamId)),
+      executions: allExecutions.filter(
+        (e) => e.orgId === dataOrgId && (dataTeamId === null || e.teamId === dataTeamId),
+      ),
       dispatchQueue: authSession
         ? (runtime?.dispatchQueue ?? [])
-        : allDispatchQueue.filter((q) => q.orgId === orgId && (teamId === null || q.teamId === teamId)),
-      budgetReleases: allBudgetReleases.filter((b) => b.orgId === orgId && (teamId === null || b.teamId === teamId)),
+        : allDispatchQueue.filter((q) => q.orgId === dataOrgId && (dataTeamId === null || q.teamId === dataTeamId)),
+      budgetReleases: allBudgetReleases.filter(
+        (b) => b.orgId === dataOrgId && (dataTeamId === null || b.teamId === dataTeamId),
+      ),
       escalations: authSession
         ? (runtime?.escalations ?? [])
-        : XINGHE_ESCALATIONS.filter((e) => e.orgId === orgId && (teamId === null || e.teamId === teamId)),
+        : XINGHE_ESCALATIONS.filter((e) => e.orgId === dataOrgId && (dataTeamId === null || e.teamId === dataTeamId)),
       teamBacklogs: authSession
         ? (runtime?.teamBacklogs ?? [])
-        : XINGHE_TEAM_BACKLOGS.filter((b) => b.orgId === orgId && (teamId === null || b.teamId === teamId)),
+        : XINGHE_TEAM_BACKLOGS.filter((b) => b.orgId === dataOrgId && (dataTeamId === null || b.teamId === dataTeamId)),
     }),
     [
-      orgId,
-      orgName,
-      teamId,
-      teamName,
+      dataOrgId,
+      dataOrgName,
+      dataTeamId,
+      dataTeamName,
       allDetailedWorks,
       allExecutions,
       allDispatchQueue,
@@ -897,48 +932,42 @@ function Workspace({
   // Scoped Insight Traces snapshot (C2)
   const scopedInsight = useMemo<InsightTracesStateSnapshot>(
     () => ({
-      orgId,
-      orgName,
-      teamId,
-      teamName,
+      orgId: dataOrgId,
+      orgName: dataOrgName,
+      teamId: dataTeamId,
+      teamName: dataTeamName,
       traces: authSession
         ? []
-        : XINGHE_OBSERVABLE_TRACES.filter((t) => t.orgId === orgId && (teamId === null || t.teamId === teamId)),
+        : XINGHE_OBSERVABLE_TRACES.filter(
+            (t) => t.orgId === dataOrgId && (dataTeamId === null || t.teamId === dataTeamId),
+          ),
     }),
-    [orgId, orgName, teamId, teamName],
+    [dataOrgId, dataOrgName, dataTeamId, dataTeamName],
   );
 
   // Scoped Environment Nodes snapshot (C3)
   const scopedEnvironment = useMemo<EnvironmentNodesStateSnapshot>(
     () => ({
-      orgId,
-      orgName,
-      teamId,
-      teamName,
+      orgId: dataOrgId,
+      orgName: dataOrgName,
+      teamId: dataTeamId,
+      teamName: dataTeamName,
       ...(authSession?.controlPlane ? { controlPlane: authSession.controlPlane } : {}),
       versionPolicy: authSession
         ? (runtime?.versionPolicy ?? { minSupportedVersion: '—', maxSupportedVersion: '—' })
         : XINGHE_NODE_VERSION_POLICY,
       nodes: authSession
         ? (runtime?.nodes ?? [])
-        : XINGHE_MANAGED_NODES.filter((n) => n.orgId === orgId && (teamId === null || n.teamIds.includes(teamId))),
+        : XINGHE_MANAGED_NODES.filter(
+            (n) => n.orgId === dataOrgId && (dataTeamId === null || n.teamIds.includes(dataTeamId)),
+          ),
     }),
-    [orgId, orgName, teamId, teamName, authSession, runtime],
+    [dataOrgId, dataOrgName, dataTeamId, dataTeamName, authSession, runtime],
   );
 
   const navigate = useCallback(
     (nextPath: string, afterNavigation?: () => void) => {
       const [route = '', query] = (nextPath.startsWith('/') ? nextPath : `/${nextPath}`).split('?');
-      if (!admin && route.startsWith('/admin/')) {
-        setCommandPaletteOpen(false);
-        dismiss();
-        window.open(nextPath, '_blank', 'noopener,noreferrer');
-        return;
-      }
-      if (admin && !route.startsWith('/admin/')) {
-        window.open(nextPath, '_blank', 'noopener,noreferrer');
-        return;
-      }
       const normalized = workspaceRoute(route.replace('/admin/team/', '/admin/'));
       const incoming = new URLSearchParams(query);
       guard(() => {
@@ -947,7 +976,15 @@ function Workspace({
           searchReturn.current = syncBrowserUrl ? window.location.pathname + window.location.search : currentPath;
         }
         setDestinationQuery(query ?? '');
-        setCurrentPath(normalized);
+        const adminRoute = route.startsWith('/admin/');
+        const withinTeam = route.startsWith('/admin/team/');
+        const destinationOrg = incoming.get('org') ?? (adminRoute && admin && !platformAdmin ? center.orgId : orgId);
+        const destinationTeam = withinTeam ? (incoming.get('team') ?? (teamAdmin ? dataTeamId : teamId)) : null;
+        setTarget({ path: route, org: destinationOrg, team: destinationTeam });
+        setScopeConflict(false);
+        setSelectedExecutionId(incoming.get('execution') ?? incoming.get('exec'));
+        setSelectedTraceId(incoming.get('trace'));
+        setTraceWorkFilter(normalized === '/admin/traces' ? (incoming.get('work') ?? '') : '');
         if (incoming.has('work')) {
           setSelectedWorkId(incoming.get('work'));
           const tab = incoming.get('tab');
@@ -969,6 +1006,11 @@ function Workspace({
           const params = new URLSearchParams(window.location.search);
           for (const key of [
             'run',
+            'work',
+            'workKey',
+            'execution',
+            'exec',
+            'trace',
             'node',
             'action',
             'profile',
@@ -985,7 +1027,12 @@ function Workspace({
             'filter',
           ])
             params.delete(key);
-          if (normalized === '/works' || normalized === '/works/new') params.delete('work');
+          if (live || adminRoute) {
+            params.delete('org');
+            params.delete('team');
+            if (adminRoute && destinationOrg !== orgId) params.set('org', destinationOrg);
+            if (withinTeam && destinationTeam) params.set('team', destinationTeam);
+          }
           if (isWorkPage(currentPath) && !isWorkPage(normalized)) {
             for (const name of [
               'scope',
@@ -1010,11 +1057,7 @@ function Workspace({
           }
           incoming.forEach((value, key) => params.set(key, value));
           const querySuffix = params.toString() ? `?${params.toString()}` : '';
-          window.history.replaceState(
-            null,
-            '',
-            (teamAdmin ? normalized.replace('/admin/', '/admin/team/') : route) + querySuffix,
-          );
+          window.history.replaceState(null, '', route + querySuffix);
         }
         if (normalized === '/admin/members' && incoming.get('action') === 'create')
           window.dispatchEvent(new Event('fasrun:create-team'));
@@ -1026,12 +1069,26 @@ function Workspace({
         afterNavigation?.();
       });
     },
-    [syncBrowserUrl, guard, progress, dismiss, currentPath, admin, teamAdmin],
+    [
+      syncBrowserUrl,
+      guard,
+      progress,
+      dismiss,
+      currentPath,
+      admin,
+      teamAdmin,
+      platformAdmin,
+      center.orgId,
+      orgId,
+      teamId,
+      dataTeamId,
+      live,
+    ],
   );
 
   const settingsReturn = useRef('/');
   const openSettings = (tab: string) => {
-    if (currentPath !== '/settings') settingsReturn.current = currentPath;
+    if (currentPath !== '/settings') settingsReturn.current = center.route;
     setSettingsTab(tab);
     navigate('/settings');
   };
@@ -1101,7 +1158,7 @@ function Workspace({
       setScopePending(true);
       const target = { orgId, teamId };
 
-      const destination = currentPath === '/works/detail' ? '/works' : currentPath;
+      const destination = currentPath === '/works/detail' ? '/works' : center.route;
       try {
         const response = await fetch('/auth/scope', {
           method: 'POST',
@@ -1153,7 +1210,7 @@ function Workspace({
       switching.current = false;
       setScopePending(false);
     },
-    [authSession, notify, msg, currentPath],
+    [authSession, notify, msg, currentPath, center.route],
   );
   useEffect(() => {
     if (!authSession) return;
@@ -1189,6 +1246,7 @@ function Workspace({
         setSelectedExecutionId(null);
         setSelectedTraceId(null);
         setTraceWorkFilter('');
+        setTarget({ path: center.route, org: nextOrgId, team: nextTeamId });
         setOrgId(nextOrgId);
         setTeamId(nextTeamId);
         if (syncBrowserUrl && typeof window !== 'undefined') {
@@ -1203,7 +1261,7 @@ function Workspace({
         }
       }, assistantDirty.current);
     },
-    [syncBrowserUrl, guard, dismiss, authSession, switchSession],
+    [syncBrowserUrl, guard, dismiss, authSession, switchSession, center.route],
   );
 
   const changePreviewNotification = useCallback((id: string, action: 'unread' | 'archive' | 'restore') => {
@@ -1320,16 +1378,19 @@ function Workspace({
       onOpenWorkDetail: (workId, tab = 'spec') => {
         setSelectedWorkId(workId);
         setSelectedWorkTab(tab);
-        navigate('/works/detail');
+        navigate('/works/detail?' + new URLSearchParams({ work: workId, tab }).toString());
       },
       onOpenExecutionDetail: (executionId) => {
         setSelectedExecutionId(executionId);
-        navigate('/executions/detail');
+        navigate('/executions/detail?execution=' + encodeURIComponent(executionId));
       },
       onOpenTraceForWork: (workKey, traceId) => {
         setTraceWorkFilter(workKey);
         setSelectedTraceId(traceId ?? null);
-        navigate('/admin/traces');
+        const params = new URLSearchParams({ work: workKey });
+        if (traceId) params.set('trace', traceId);
+        if (dataTeamId) params.set('team', dataTeamId);
+        navigate('/admin/team/traces?' + params.toString());
       },
       onAnswerWaitingInput: (executionId, answerText) => {
         setAllExecutions((prev) =>
@@ -1460,7 +1521,7 @@ function Workspace({
         );
       },
     }),
-    [allDetailedWorks, navigate, orgId, persona.displayName, persona.memberId],
+    [allDetailedWorks, navigate, orgId, persona.displayName, persona.memberId, dataTeamId],
   );
 
   const handleCreateWorkSubmit = useCallback(
@@ -1711,7 +1772,7 @@ function Workspace({
   }, []);
 
   const bindings = useAdminBindings({
-    session: tenantAdmin ? authSession : undefined,
+    session: adminSession,
     onHomeReady,
     path: currentPath,
     inbox,
@@ -1719,11 +1780,16 @@ function Workspace({
     navigate,
     onSummary: setSummary,
   });
-  const navPermissions = navigationPermissions(bindings.data?.permissions ?? persona.permissions);
+  const effective = admin
+    ? (bindings.data?.permissions ?? new Set(center.session?.permissions ?? persona.permissions))
+    : persona.permissions;
+  const navPermissions = navigationPermissions(effective);
   const adminRef = useRef(bindings);
   adminRef.current = bindings;
   const operationalRef = useRef(runtimeSource);
   operationalRef.current = runtimeSource;
+  const pageSession = admin ? center.session : authSession;
+  const configApi = useMemo(() => (adminSession ? adminApi(adminSession) : portalApi), [adminSession]);
   const registry = useMemo(() => {
     const stableActions: WorkbenchActions = {
       resolveTodo: (input) => actionsRef.current.resolveTodo(input),
@@ -1741,7 +1807,7 @@ function Workspace({
       if (index < 0 || dest < 0 || dest >= rows.length) return;
       const ids = rows.map((r) => r.workId);
       ids.splice(dest, 0, ...ids.splice(index, 1));
-      void portalApi
+      void configApi
         .reorder([...new Set(ids)])
         .then(() => operationalRef.current.refresh())
         .catch((err: Error) => notify(err.message, 'error'));
@@ -1778,17 +1844,23 @@ function Workspace({
     });
 
     const identityPlugin = createIdentityWebPlugin({
-      teamLead: teamAdmin,
-      ...(!authSession
-        ? { getAdminMembersProps: () => ({ orgName, previewTeamId: teamAdmin ? teamId : null, teamName }) }
+      teamLead: teamAdmin && center.roles.includes('team_lead'),
+      ...(!pageSession
+        ? {
+            getAdminMembersProps: () => ({
+              orgName,
+              previewTeamId: teamAdmin ? dataTeamId : null,
+              teamName: dataTeamName,
+            }),
+          }
         : {}),
       getAboutData: () => XINGHE_ABOUT_DATA,
       getSettingsMeta: () => settingsMetaRef.current,
-      ...(authSession
+      ...(pageSession
         ? {
             ...(live ? { getPlatformSettingsProps: () => ({ api: platformApi }) } : {}),
             getPlatformOrgsProps: () => ({
-              organizations: authSession.organizations ?? [],
+              organizations: pageSession.organizations ?? [],
               ...(live ? organizationApi : {}),
             }),
             ...(live
@@ -1798,14 +1870,15 @@ function Workspace({
                     return {
                       directoryFailed: adminRef.current.loadFailed || (!adminRef.current.loading && !data),
                       retryDirectory: adminRef.current.refresh,
-                      orgName: authSession.orgName,
+                      orgName: pageSession.orgName,
                       liveDirectory: data
                         ? {
-                            ...memberApi,
+                            ...memberApi(pageSession),
+                            navigate,
                             managedTeamIds: center.teams.map((t) => t.teamId),
-                            actorId: authSession.user.memberId,
+                            actorId: pageSession.user.memberId,
                             data,
-                            orgId: authSession.orgId,
+                            orgId: pageSession.orgId,
                             refresh: adminRef.current.refresh,
                             refreshScopes: async () => {
                               const res = await fetch('/auth/scopes/refresh', {
@@ -1813,10 +1886,10 @@ function Workspace({
                                 headers: {
                                   'content-type': 'application/json',
                                   'x-fasrun-surface': center.surface,
-                                  'x-fasrun-expected-org-id': authSession.orgId,
-                                  ...(teamAdmin ? { 'x-fasrun-admin-team-id': authSession.teamId ?? '' } : {}),
+                                  'x-fasrun-expected-org-id': pageSession.orgId,
+                                  ...(teamAdmin ? { 'x-fasrun-admin-team-id': pageSession.teamId ?? '' } : {}),
                                 },
-                                body: JSON.stringify({ orgId: authSession.orgId, teamId: authSession.teamId }),
+                                body: JSON.stringify({ orgId: pageSession.orgId, teamId: pageSession.teamId }),
                               });
                               if (!res.ok) throw Error('已保存，团队列表更新失败，请刷新工作台');
                               const result = (await res.json()) as {
@@ -1833,9 +1906,9 @@ function Workspace({
                 }
               : {
                   getAdminMembersProps: () => ({
-                    orgName: authSession.orgName,
-                    previewTeamId: authSession.teamId,
-                    teamName: authSession.teamName ?? '',
+                    orgName: pageSession.orgName,
+                    previewTeamId: pageSession.teamId,
+                    teamName: pageSession.teamName ?? '',
                   }),
                 }),
           }
@@ -1915,7 +1988,7 @@ function Workspace({
       getSelectedExecutionId: () => selectedExecutionIdRef.current,
       ...(subscribeExecutionEvents ? { subscribeExecutionEvents } : {}),
       ...(sseStreamUrl
-        ? { sseStreamUrl: authSession ? scopedStreamUrl(sseStreamUrl, authSession) : sseStreamUrl }
+        ? { sseStreamUrl: pageSession ? scopedStreamUrl(sseStreamUrl, pageSession) : sseStreamUrl }
         : {}),
       getCreateWorkRepos: () =>
         knowledgeStateRef.current.repoSettings.map((r) => ({
@@ -1925,7 +1998,7 @@ function Workspace({
         })),
       onCreateWorkSubmit: (values) => createWorkSubmitRef.current(values),
       getProactiveProps: () =>
-        authSession
+        pageSession
           ? {
               readOnly: true,
               teamName: orchStateRef.current.teamName,
@@ -1960,7 +2033,7 @@ function Workspace({
               },
             },
       getMergeRulesProps: () =>
-        authSession
+        pageSession
           ? { readOnly: true, initialRules: [], initialAssessments: [], ...adminRef.current.data?.admin.merge }
           : {
               onAuditNotice: (msg) => notify(msg),
@@ -1970,13 +2043,13 @@ function Workspace({
     const insightPlugin = createInsightWebPlugin({
       getState: () => ({
         ...insightStateRef.current,
-        ...(authSession ? { traces: operationalRef.current.snapshot?.lists.traces ?? [] } : {}),
+        ...(pageSession ? { traces: operationalRef.current.snapshot?.lists.traces ?? [] } : {}),
       }),
       actions: {
-        ...(authSession
+        ...(pageSession
           ? {
-              loadTrace: portalApi.loadTrace,
-              searchTraces: (filter, signal) => portalApi.searchTraces(authSession, filter, signal),
+              loadTrace: configApi.loadTrace,
+              searchTraces: (filter, signal) => configApi.searchTraces(pageSession, filter, signal),
             }
           : {}),
         onOpenWorkDetail: (workId) => orchActionsRef.current.onOpenWorkDetail(workId, 'review'),
@@ -1985,7 +2058,7 @@ function Workspace({
       getInitialWorkFilter: () => traceWorkFilterRef.current,
       getInitialTraceId: () => selectedTraceIdRef.current,
       getUsageInsightsProps: () =>
-        authSession
+        pageSession
           ? { rollups: [], m5AttributionRows: [], feedbacks: [], report: adminRef.current.data?.admin.report }
           : {
               feedbacks: workFeedbacksRef.current,
@@ -2019,16 +2092,16 @@ function Workspace({
       getState: () => envStateRef.current,
       getMemberMachines: () => memberMachinesRef.current,
       getEnvTemplates: () =>
-        authSession
+        pageSession
           ? (operationalRef.current.snapshot?.lists.templates ?? []).map((t) => ({
               ...t,
               saveModels: async (config: NonNullable<EnvTemplateAdminItem['modelConfig']>) => {
-                await portalApi.saveTemplateModels(t.id, t.version, config);
+                await configApi.saveTemplateModels(t.id, t.version, config);
                 await operationalRef.current.refresh();
               },
             }))
           : envTemplatesRef.current,
-      ...(!authSession
+      ...(!pageSession
         ? {
             onBumpEnvTemplateVersion: (templateId: string) => {
               setAllEnvTemplates((prev) =>
@@ -2118,12 +2191,12 @@ function Workspace({
     });
 
     const governancePlugin = createGovernanceWebPlugin({
-      ...(authSession
+      ...(pageSession
         ? {
             getAuditProps: () => ({
-              orgId: authSession.orgId,
+              orgId: pageSession.orgId,
               events: adminRef.current.data?.admin.events ?? [],
-              orgName: authSession.orgName,
+              orgName: pageSession.orgName,
               canViewPlatformChain: false,
             }),
             getBudgetsProps: () => ({
@@ -2132,8 +2205,8 @@ function Workspace({
               policies: adminRef.current.data?.admin.budgets ?? [],
             }),
             getSecurityPoliciesProps: () => ({
-              orgId: authSession.orgId,
-              orgName: authSession.orgName,
+              orgId: pageSession.orgId,
+              orgName: pageSession.orgName,
               policies: adminRef.current.data?.securityPolicies ?? [],
               proposals: adminRef.current.data?.securityProposals ?? [],
               canConfirm: false,
@@ -2142,7 +2215,7 @@ function Workspace({
           }
         : {}),
       getPluginsProps: () =>
-        authSession
+        pageSession
           ? {
               readOnly: true,
               initialInstalled: adminRef.current.data?.admin.plugins ?? [],
@@ -2154,7 +2227,7 @@ function Workspace({
             },
     });
     const connectPlugin = createConnectWebPlugin(
-      authSession
+      pageSession
         ? {
             getIntegrationsProps: () => adminRef.current.integration ?? { integrations: [] },
             getAccessProps: () => adminRef.current.access ?? { mcpClients: [] },
@@ -2181,20 +2254,27 @@ function Workspace({
     markDirty,
     getHomeRun,
     authSession,
+    pageSession,
+    configApi,
+    center,
+    teamAdmin,
+    dataTeamId,
+    dataTeamName,
+    orgName,
     rolePreset,
     changePreviewNotification,
   ]);
 
   const ctx: FrontendRuntimeContext = {
-    orgId,
-    teamId,
-    memberId: persona.memberId,
+    orgId: dataOrgId,
+    teamId: dataTeamId,
+    memberId: pageSession?.user.memberId ?? persona.memberId,
     memberDisplayName: persona.displayName,
-    effectivePermissions: persona.permissions,
-    hasTeamRole: persona.hasTeamRole,
+    effectivePermissions: effective,
+    hasTeamRole: !!dataTeamId,
     theme,
     currentPath,
-    hasPermission: (permission) => persona.permissions.has(permission),
+    hasPermission: (permission) => effective.has(permission),
     navigate,
   };
 
@@ -2202,30 +2282,33 @@ function Workspace({
     () => (live ? createAssistantClient(authSession, 'workbench', true) : undefined),
     [live, authSession],
   );
-  const adminNavItems = platformOnly
-    ? registry.getVisiblePlatformNavItems(navPermissions)
-    : registry
-        .getVisibleNavItems('admin', navPermissions)
-        .filter(
-          (item) =>
-            item.group !== 'platform' &&
-            !item.path.startsWith('/admin/platform/') &&
-            (!teamAdmin || teamPages.includes(item.path.slice(7))),
-        );
-  const visibleNavItems = standalone
-    ? adminNavItems
-    : registry.getVisibleNavItems('workbench', navPermissions).filter((item) => !live || livePaths.includes(item.path));
-  const translatedGroups = (items: typeof visibleNavItems) =>
-    groupShellNav(items).map((section) => ({
+  const adminNavItems = !center.valid
+    ? []
+    : platformAdmin
+      ? registry.getVisiblePlatformNavItems(navPermissions)
+      : registry
+          .getVisibleNavItems('admin', navPermissions)
+          .filter(
+            (item) =>
+              (teamAdmin ? teamPages : orgPages).includes(item.path.slice(7)) &&
+              (!teamAdmin ||
+                item.path !== '/admin/usage-insights' ||
+                center.roles.some((r) => r === 'org_admin' || r === 'team_lead')),
+          );
+  const visibleNavItems = registry
+    .getVisibleNavItems('workbench', navigationPermissions(persona.permissions))
+    .filter((item) => !live || livePaths.includes(item.path));
+  const translatedGroups = (items: typeof adminNavItems, team = false) =>
+    groupShellNav(items, team).map((section) => ({
       ...section,
-      group: msg(teamAdmin ? (section.group === '组织管理' ? '团队管理' : '团队治理') : section.group),
+      group: msg(section.group),
       links: section.links.map((link) => ({ ...link, label: msg(link.label), sidebarLabel: msg(link.sidebarLabel) })),
     }));
   const groups = translatedGroups(visibleNavItems);
-  const configGroups = orgAdmin ? translatedGroups(adminNavItems) : groups;
+  const configGroups = translatedGroups(adminNavItems, teamAdmin);
   const showBackupAlertStrip =
     !authSession &&
-    platformOnly &&
+    platformAdmin &&
     persona.permissions.has('platform.backup_view') &&
     (backupReport.alertLevel === 'critical' || !backupReport.status.walArchiveHealthy);
   const showCreateWork = registry.canShowCreateWorkAction(persona.permissions);
@@ -2250,7 +2333,7 @@ function Workspace({
   const missingRuntime =
     tenantAdmin &&
     adminDataReady[currentPath] === false &&
-    (currentPath !== '/admin/plugins' || persona.permissions.has('plugin.request'));
+    (currentPath !== '/admin/plugins' || effective.has('plugin.request'));
   const badges: Record<string, number | undefined> = {
     '/works': counts?.activeWorks,
     '/todos': counts?.pendingTodos,
@@ -2285,7 +2368,7 @@ function Workspace({
   useEffect(() => {
     if (agentActive && panel === 'assistant') navigate('/', () => setPanel('assistant'));
   }, [agentActive, panel, navigate]);
-  const currentGroup = (orgAdmin ? configGroups : groups).find((group) =>
+  const currentGroup = (admin ? configGroups : groups).find((group) =>
     group.links.some((link) => link.item.path === currentPath),
   );
   const currentPageTitle = agentActive
@@ -2413,7 +2496,7 @@ function Workspace({
       setComposer(undefined);
   }, [currentPath, composer, draftScope]);
   const mini = shell.collapsed && !isMobile;
-  const visibleNodes = platformOnly ? [] : scopedState.nodes;
+  const visibleNodes = standalone ? [] : scopedState.nodes;
   const total = live ? (counts?.totalNodes ?? 0) : visibleNodes.length;
   const machineCount = live && !counts ? '—' : onlineNodeCount + '/' + total;
   const health = offline
@@ -2423,7 +2506,7 @@ function Workspace({
   const healthText = { healthy: msg('正常'), offline: msg('离线'), degraded: msg('降级'), pending: ' —' };
   const healthLabel = msg('执行节点') + healthText[health];
   const canSeeBudget =
-    !platformOnly && persona.permissions.has('cost.view') && persona.permissions.has('insight.usage_view');
+    !standalone && persona.permissions.has('cost.view') && persona.permissions.has('insight.usage_view');
   const [usage, setUsage] = useState<{
     session: PortalAuthSession;
     row: Awaited<ReturnType<typeof portalApi.quota>>;
@@ -2441,7 +2524,7 @@ function Workspace({
       .catch(() => undefined);
     return () => controller.abort();
   }, [live, accountOpen, productVersion]);
-  const menuOpen = accountOpen;
+  const menuOpen = accountOpen || panel === 'quota';
   useEffect(() => {
     if (!live || !canSeeBudget || !menuOpen) return;
     const controller = new AbortController();
@@ -2480,6 +2563,15 @@ function Workspace({
     setTheme(next);
     storePreference(preferenceKey(authSession) + '.theme', next);
   }
+  const switcherScopes = teamAdmin
+    ? {
+        ...portalScopes,
+        workbenchScopes: portalScopes.adminScopes.flatMap((org) => {
+          const teams = managedTeams(org);
+          return teams.length ? [{ ...org, teams, allTeamsOption: false }] : [];
+        }),
+      }
+    : portalScopes;
   const workspace = {
     teamHint: (id: string | null) => {
       if (live) {
@@ -2497,16 +2589,16 @@ function Workspace({
       const nodes = XINGHE_MANAGED_NODES.filter((n) => n.orgId === orgId && (!id || n.teamIds.includes(id)));
       return nodes.filter((n) => ['busy', 'online'].includes(n.status)).length + '/' + nodes.length + msg(' 节点');
     },
-    ...(!platformOnly && persona.permissions.has('member.manage')
+    ...(!standalone && persona.permissions.has('member.manage')
       ? { onCreateTeam: () => navigate('/admin/members?tab=teams&action=create') }
       : {}),
-    scopes: portalScopes,
+    scopes: switcherScopes,
     surface: 'workbench' as const,
-    currentOrgId: orgId,
-    currentTeamId: teamId,
+    currentOrgId: teamAdmin ? center.orgId : orgId,
+    currentTeamId: teamAdmin ? dataTeamId : teamId,
     onSelectScope: handleSelectScope,
   };
-  const scopes = admin ? portalScopes.adminScopes : portalScopes.workbenchScopes;
+  const scopes = switcherScopes.workbenchScopes;
   const canQuickCreate = live && !admin && showCreateWork;
   const commands = [
     ...(canQuickCreate
@@ -2537,7 +2629,7 @@ function Workspace({
         run: () => navigate(item.path),
       })),
     ),
-    ...(!admin && !platformOnly
+    ...(!admin && !standalone
       ? scopedState.works.slice(0, 5).map((work) => ({
           label: work.key + ' · ' + work.title,
           section: msg('近期工作项'),
@@ -2546,7 +2638,7 @@ function Workspace({
           run: () => orchestrationActions.onOpenWorkDetail(work.id),
         }))
       : []),
-    ...(platformOnly
+    ...(standalone
       ? []
       : scopes.flatMap((org) =>
           org.teams.map((t) => ({
@@ -2560,10 +2652,7 @@ function Workspace({
       label: title,
       section: '配置中心',
       icon: <Settings size={16} />,
-      run: () => {
-        setCommandPaletteOpen(false);
-        window.open(href, '_blank', 'noopener,noreferrer');
-      },
+      run: () => navigate(href),
     })),
     {
       label: msg('打开 AI 助手'),
@@ -2631,26 +2720,25 @@ function Workspace({
   const notificationsActive = currentPath === '/notifications';
   function openNotifications() {
     setDrawerOpen(false);
-    if (orgAdmin) navigate('/notifications');
-    else if (!notificationsActive) shell.open('notifications');
+    if (!notificationsActive) shell.open('notifications');
   }
   const notificationsLabel = msg('通知中心 · ') + unreadNotificationCount + msg(' 条未读');
   const allowed = adminNavItems.some((item) => item.path === currentPath);
   const livePlatformPage =
-    live && platformOnly && !['/admin/platform/orgs', '/admin/platform/settings'].includes(currentPath);
+    live && platformAdmin && !['/admin/platform/orgs', '/admin/platform/settings'].includes(currentPath);
   const configContent = admin ? (
     <ConfigCenterLayout
       center={center}
       groups={configGroups}
       path={currentPath}
-      orgName={orgName}
+      orgName={dataOrgName}
       member={persona.memberId}
       name={persona.displayName}
       toggleTheme={toggleTheme}
       dark={theme === 'dark'}
       logout={exit}
       navigate={navigate}
-      switchScope={(url) => guard(() => window.location.assign(url))}
+      switchScope={navigate}
     >
       {healthStatus === 'offline' && (
         <div className="fr-banner" data-tone="offline">
@@ -2678,12 +2766,28 @@ function Workspace({
           {msg('次），请立即排查 Barman Cloud /\n              SeaweedFS SSE-S3。')}
         </SystemBanner>
       )}
-      {scopeConflict ? (
+      {center.chooseTeam || center.operatorDirectory ? (
+        <section className="config-team-picker">
+          <h2>{center.chooseTeam ? '请选择可管理团队' : '组织与团队管理'}</h2>
+          {center.teams.map((t) => (
+            <Button
+              key={t.teamId}
+              onClick={() => {
+                if (center.operatorDirectory) navigate('/admin/team/dispatch?team=' + encodeURIComponent(t.teamId));
+                else handleSelectScope(center.orgId, t.teamId);
+              }}
+            >
+              {t.name}
+            </Button>
+          ))}
+          {!center.teams.length && <p>暂无可管理团队</p>}
+        </section>
+      ) : scopeConflict ? (
         <section role="alert" data-testid="config-scope-conflict">
           <p>配置范围与当前会话不一致，请刷新页面重新确认权限。</p>
           <Button onClick={() => window.location.reload()}>刷新页面</Button>
         </section>
-      ) : !allowed || resolution.status !== 'ok' ? (
+      ) : !center.valid || !allowed || resolution.status !== 'ok' ? (
         <section role="alert" data-testid="page-forbidden">
           {msg('无权限访问')}
         </section>
@@ -2691,10 +2795,7 @@ function Workspace({
         <LivePlatformPage path={currentPath} />
       ) : tenantAdmin &&
         (bindings.loading ||
-          (missingRuntime &&
-            !runtimeSource.snapshot &&
-            !runtimeSource.failed &&
-            persona.permissions.has('work.view'))) ? (
+          (missingRuntime && !runtimeSource.snapshot && !runtimeSource.failed && effective.has('work.view'))) ? (
         <PageSkeleton path={currentPath} />
       ) : tenantAdmin && (bindings.loadFailed || missingRuntime) ? (
         <section role="alert">
@@ -2792,7 +2893,7 @@ function Workspace({
           }}
           status={agentState ?? (onlineNodeCount ? '在线' : '离线')}
         />
-        {!platformOnly && (
+        {!standalone && (
           <button
             type="button"
             className={'nav-item sidebar-notifications' + (notificationsActive ? ' active' : '')}
@@ -2953,6 +3054,7 @@ function Workspace({
         </div>
         <ConfigEntry
           entries={center.entries}
+          navigate={navigate}
           mini={mini}
           open={popup === 'config'}
           preview={() => {
@@ -2973,7 +3075,6 @@ function Workspace({
             onExpandedChange={(open) => setPopup(open ? 'user' : '')}
             productVersion={live ? productVersion : undefined}
             scopeSwitcher={
-              !orgAdmin &&
               workspace.scopes.workbenchScopes.length > 0 && (
                 <ScopeSwitcher
                   {...workspace}
@@ -3006,7 +3107,7 @@ function Workspace({
               closeFooterMenu();
               setShortcuts(true);
             }}
-            {...(!platformOnly && (!authSession || quotaRow)
+            {...(!standalone && (!authSession || quotaRow)
               ? {
                   onQuota: () => {
                     closeFooterMenu();
@@ -3049,7 +3150,7 @@ function Workspace({
         onNavigate={navigate}
         onModelChange={(name) => notify(msg('已切换模型 · ') + name)}
         onError={(err, message) => {
-          if (!(err instanceof LoginRedirect)) notify(message, 'error');
+          if (!(err instanceof LoginRedirect) && !(err instanceof ScopeChanged)) notify(message, 'error');
         }}
         onActionConfirmed={(card, actor) => {
           inbox.refresh();
@@ -3409,7 +3510,7 @@ function Workspace({
                               })
                             }
                           />
-                        ) : live && currentPath === '/search' && resolution.status === 'ok' && !platformOnly ? (
+                        ) : live && currentPath === '/search' && resolution.status === 'ok' && !standalone ? (
                           <SearchResultsPage
                             key={[orgId, teamId, searchQuery].join('/')}
                             state={scopedState}
@@ -3420,7 +3521,7 @@ function Workspace({
                           />
                         ) : live && currentPath === '/about' ? (
                           <LiveAbout key={orgId} home={() => navigate('/')} />
-                        ) : live && !platformOnly && livePaths.includes(currentPath) ? (
+                        ) : live && !standalone && livePaths.includes(currentPath) ? (
                           <TenantPage
                             assistantRevision={assistantRevision}
                             {...(local?.wizard || retainedDraft ? { wizard: local?.wizard ?? retainedDraft! } : {})}
@@ -3506,7 +3607,7 @@ function Workspace({
               {...(!live ? { switchView: openSettings } : {})}
             />
           )}
-          {panel === 'quota' && !platformOnly && (
+          {panel === 'quota' && !standalone && (
             <QuotaDrawer
               admin={admin}
               online={onlineNodeCount}
@@ -3521,7 +3622,7 @@ function Workspace({
                 : {})}
             />
           )}
-          {panel === 'notifications' && !platformOnly && (
+          {panel === 'notifications' && !standalone && (
             <NotificationDrawer
               admin={admin || !!authSession?.roles.includes('org_admin') || rolePreset === 'org_admin'}
               loading={live && inbox.loading}
@@ -3586,7 +3687,7 @@ function Workspace({
           )}
           {helpOpen && (
             <UsageGuide
-              hasWorkbench={!platformOnly && (!live || !!authSession?.permissions.includes('work.view'))}
+              hasWorkbench={!standalone && (!live || !!authSession?.permissions.includes('work.view'))}
               close={() => showUsage(false)}
               act={(path) => {
                 showUsage(false);

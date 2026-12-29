@@ -1141,7 +1141,7 @@ it('TC-ONB-001 bootstraps isolated tenants, pins GitHub specs and admits direct 
         repository: core.environmentRepository,
         audit: createPostgresAuditService(pool),
       });
-      async function register(name: string, digit: string, team: string) {
+      async function register(name: string, digit: string, team: string, shared = false) {
         const result = await registry.registerOrUpdateNode({
           orgId,
           actorId: memberId,
@@ -1149,10 +1149,10 @@ it('TC-ONB-001 bootstraps isolated tenants, pins GitHub specs and admits direct 
           declaration: {
             name,
             ownerMemberId: memberId,
-            teamIds: [team],
+            teamIds: team ? [team] : [],
             nodeVersion: '0.5.0',
             executors: [{ executor: 'agy', version: '1.5.26', personalSubscriptionLoggedIn: true }],
-            enabledCallModes: ['team_api', 'personal_subscription'],
+            enabledCallModes: shared ? ['team_api'] : ['team_api', 'personal_subscription'],
             labels: {},
             cachedRepos: [],
             maxConcurrency: 1,
@@ -1303,6 +1303,33 @@ it('TC-ONB-001 bootstraps isolated tenants, pins GitHub specs and admits direct 
       expect((await scoped(overviewPath, secondTeam.id)).json()).toMatchObject({
         overview: { personalSubscriptionCalls: 0, repoStats: {} },
       });
+      const privateId = await register('private', 'd', '');
+      const sharedId = await register('shared', 'e', '', true);
+      const runtime = await api.inject({
+        method: 'GET',
+        url: '/api/entry/v1/admin-runtime',
+        headers: {
+          authorization: 'Bearer ' + lead,
+          'x-fasrun-org-id': orgId,
+          'x-fasrun-team-id': teamId,
+        },
+      });
+      expect(runtime.statusCode, runtime.body).toBe(200);
+      const visibleNodes = runtime.json<{ nodes: { nodeId: string; teamIds: string[] }[] }>().nodes;
+      expect(visibleNodes.some((n) => n.nodeId === privateId)).toBe(false);
+      expect(visibleNodes.find((n) => n.nodeId === sharedId)).toMatchObject({ teamIds: [], teamNames: [] });
+      for (const [nodeId, digit] of [
+        [privateId, 'd'],
+        [sharedId, 'e'],
+      ] as const) {
+        await core.environmentRepository.revokeNodeCertificate({
+          orgId,
+          nodeId,
+          certFingerprint: 'sha256:' + digit.repeat(64),
+          reason: 'test complete',
+          revokedBy: memberId,
+        });
+      }
       const otherNode = await register('other-team', 'a', secondTeam.id);
       const spare = await register('spare', 'b', teamId);
       const chosen = await register('chosen', 'c', teamId);

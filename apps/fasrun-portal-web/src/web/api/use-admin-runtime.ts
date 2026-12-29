@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { PortalAuthSession } from '../../auth.js';
-import { portalApi } from './portal-api.js';
+import { adminApi, type portalApi } from './portal-api.js';
 import type { Runtime } from './admin.js';
 
 interface Snapshot {
@@ -19,12 +19,13 @@ export function useAdminRuntime(session: PortalAuthSession | undefined) {
     const controller = new AbortController();
     pending.current = controller;
     const { signal } = controller;
+    const api = adminApi(session);
     try {
       const [runtime, lists] = await Promise.all([
         session.permissions.includes('observe.view') && session.permissions.includes('schedule.dispatch')
-          ? portalApi.runtime(session, signal).catch(() => undefined)
+          ? api.runtime(session, signal).catch(() => undefined)
           : undefined,
-        portalApi.adminLists(session, signal),
+        api.adminLists(session, signal),
       ]);
       if (signal.aborted) return false;
       setResult({ session, runtime, lists });

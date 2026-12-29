@@ -653,7 +653,7 @@ export function registerOidc(
     if (expected?.orgId !== selected.orgId || expected.teamId !== selected.teamId) return reply.code(409).send();
     try {
       const result = await fetch(core + identity + '/me/scopes', {
-        headers: headers(session.token, previous.orgId, null),
+        headers: headers(session.token, selected.orgId, null),
         redirect: 'error',
         signal: AbortSignal.timeout(5000),
       });

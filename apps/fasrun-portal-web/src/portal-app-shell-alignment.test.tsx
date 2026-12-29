@@ -517,8 +517,8 @@ describe('TC-UI-010 · R-entry-011.S1/S2', () => {
       click('config-trigger');
       expect(find('user-menu-popover-sidebar')).toBeNull();
       const link = container.querySelector('.config-links a');
-      expect(link?.getAttribute('rel')).toBe('noopener noreferrer');
-      expect(link?.getAttribute('target')).toBe('_blank');
+      expect(link?.getAttribute('href')).toMatch(/^\/admin\//);
+      expect(link?.getAttribute('target')).toBeNull();
       key('Escape');
       expect(container.querySelector('.config-links')).toBeNull();
       click('user-menu-trigger-sidebar');
@@ -665,7 +665,7 @@ describe('TC-UI-010 · R-entry-011.S1/S2', () => {
     }
   });
   it('embeds organization management in the personal workbench content slot', () => {
-    const { find, container, unmount } = mount({ initialPath: '/admin/dispatch', rolePreset: 'operator' });
+    const { find, container, unmount } = mount({ initialPath: '/admin/members', rolePreset: 'org_admin' });
     try {
       expect(find('config-center')?.dataset.surface).toBe('org-admin');
       expect(container.querySelector('.app-content-slot > .config-center h1')?.textContent).toBe('组织管理');
@@ -687,7 +687,7 @@ describe('TC-UI-010 · R-entry-011.S1/S2', () => {
     try {
       expect(container.querySelectorAll('.config-center>nav section')).toHaveLength(1);
       expect(find('sidebar-platform-nav')).not.toBeNull();
-      expect(find('sidebar-notifications-btn')).toBeNull();
+      expect(find('sidebar-notifications-btn')).not.toBeNull();
       expect(container.querySelector('.fr-banner[data-tone=offline]')).not.toBeNull();
       expect(find('quota-trigger')).toBeNull();
     } finally {

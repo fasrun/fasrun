@@ -3,7 +3,7 @@ import { repositoryMessages } from './repository-messages.js';
 import { useState } from 'react';
 import { Button, Select, Card, ShieldCheck } from '@fasrun/ui';
 import type { PortalAuthSession } from '../auth.js';
-import { portalApi, type TenantData } from './api/portal-api.js';
+import { adminApi, type TenantData } from './api/portal-api.js';
 
 export function AutonomyControls({
   data,
@@ -51,7 +51,7 @@ export function AutonomyControls({
               e.preventDefault();
               if (!level || level === limit || busy) return;
               run(async () => {
-                await portalApi.proposeLevel(baseline, level);
+                await adminApi(session).proposeLevel(baseline, level);
                 setLevel('');
                 return msg('提案已提交，等待另一位安全管理员确认。');
               });
@@ -89,7 +89,7 @@ export function AutonomyControls({
         const mine = p.proposedBy === session.user.memberId;
         const decide = (decision: 'confirm' | 'reject') =>
           run(async () => {
-            await portalApi.decideLevel(p.id, decision);
+            await adminApi(session).decideLevel(p.id, decision);
             return decision === 'confirm' ? msg('组织上限已更新。') : msg('提案已拒绝。');
           });
         return (

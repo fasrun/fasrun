@@ -591,7 +591,14 @@ export function ActivityRecords({
             全链路追踪： <CopyValue text={trace} label="追踪链路 ID" />
             <a
               className="wi-right"
-              href={'/admin/traces?' + new URLSearchParams({ work: context.workKey ?? context.id, trace }).toString()}
+              href={
+                '/admin/team/traces?' +
+                new URLSearchParams({
+                  ...(context.teamId ? { team: context.teamId } : {}),
+                  work: context.id,
+                  trace,
+                }).toString()
+              }
             >
               在配置中心查看 Span 瀑布图 <ExternalLinkIcon />
             </a>
