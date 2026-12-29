@@ -1,11 +1,11 @@
-import { useId, useRef, useState, useLayoutEffect, type ReactNode } from 'react';
+import { useId, useState, useLayoutEffect, type ReactNode } from 'react';
 import {
-  animateDrawerExit,
+  Dialog,
+  SlideOverDrawer,
   TablePagination,
   usePagedRows,
   Copy,
   Search,
-  X,
   ArrowLeft,
   Eye,
   FileText,
@@ -64,55 +64,6 @@ export function Find({
   );
 }
 
-function Layer({
-  title,
-  small,
-  children,
-  close,
-}: {
-  title: string;
-  small: boolean;
-  children: ReactNode;
-  close: () => void;
-}) {
-  const ref = useRef<HTMLDialogElement>(null);
-  useLayoutEffect(() => {
-    const el = ref.current!;
-    el.showModal();
-    if (!el.querySelector('[autofocus]')) el.focus({ preventScroll: true });
-    return () => {
-      if (el.classList.contains('fr-drawer-motion')) animateDrawerExit(el);
-      el.close();
-    };
-  }, []);
-  return (
-    <dialog
-      ref={ref}
-      aria-label={title}
-      className={small ? 'k-modal' : 'k-drawer fr-drawer-motion'}
-      onCancel={(e) => {
-        e.preventDefault();
-        close();
-      }}
-      onKeyDown={(e) => {
-        if (e.key === 'Escape') {
-          e.preventDefault();
-          e.stopPropagation();
-          if (!e.repeat) close();
-        }
-      }}
-      onClick={(e) => {
-        if (e.target === e.currentTarget) {
-          const r = e.currentTarget.getBoundingClientRect();
-          if (e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom) close();
-        }
-      }}
-    >
-      {children}
-    </dialog>
-  );
-}
-
 export function Sheet({
   title,
   badges,
@@ -154,37 +105,10 @@ export function Sheet({
       else close();
     }
   }
-  return (
-    <Layer title={title} small={small} close={cancel}>
-      <header className="drawer-header">
-        <div className="drawer-header-top">
-          <div>
-            <div className="drawer-sub-row">{badges}</div>
-            <h2 className="drawer-title">{title}</h2>
-          </div>
-          {back && (
-            <button
-              type="button"
-              className="btn btn-ghost btn-sm drawer-back"
-              disabled={busy}
-              onClick={() => (dirty ? setDiscard('back') : back())}
-            >
-              <ArrowLeft size={13} />
-              返回详情
-            </button>
-          )}
-          <button
-            type="button"
-            className="btn btn-ghost fr-drawer-close"
-            aria-label="关闭"
-            disabled={busy}
-            onClick={cancel}
-          >
-            <X size={16} />
-          </button>
-        </div>
-        {tabs}
-      </header>
+
+  const content = (
+    <>
+      {tabs}
       {save ? (
         <form
           className="drawer-body"
@@ -211,34 +135,82 @@ export function Sheet({
           {error}
         </div>
       )}
-      <footer className="drawer-footer fr-drawer-footer-compact">
-        <span className="wf-sub">{footerNote ?? (save && !small ? '保存后保留历史记录' : '')}</span>
-        <div className="k-row">
-          <button className="btn btn-secondary btn-sm" disabled={busy} onClick={cancel}>
-            {save ? '取消' : '关闭'}
-          </button>
-          {actions}
-          {save && (
-            <button className="btn btn-primary btn-sm" disabled={busy || disabled} type="submit" form={form}>
-              {busy ? '提交中…' : submit}
-            </button>
-          )}
-        </div>
-      </footer>
+
       {discard && (
-        <Layer small title="放弃未保存的修改？" close={() => setDiscard(undefined)}>
-          <h2 className="drawer-header">放弃未保存的修改？</h2>
-          <footer className="drawer-footer">
-            <button className="btn btn-secondary" onClick={() => setDiscard(undefined)}>
-              继续编辑
-            </button>
-            <button className="btn btn-danger-soft" onClick={discard === 'back' ? back : close}>
-              放弃修改
-            </button>
-          </footer>
-        </Layer>
+        <Dialog
+          className="k-modal"
+          title="放弃未保存的修改？"
+          onClose={() => setDiscard(undefined)}
+          footer={
+            <>
+              <button className="btn btn-secondary" onClick={() => setDiscard(undefined)}>
+                继续编辑
+              </button>
+              <button className="btn btn-danger-soft" onClick={discard === 'back' ? back : close}>
+                放弃修改
+              </button>
+            </>
+          }
+        >
+          未保存的修改将丢失。
+        </Dialog>
       )}
-    </Layer>
+    </>
+  );
+  const footer = (
+    <>
+      <span className="wf-sub">{footerNote ?? (save && !small ? '保存后保留历史记录' : '')}</span>
+      <div className="k-row">
+        <button className="btn btn-secondary btn-sm" disabled={busy} onClick={cancel}>
+          {save ? '取消' : '关闭'}
+        </button>
+        {actions}
+        {save && (
+          <button className="btn btn-primary btn-sm" disabled={busy || disabled} type="submit" form={form}>
+            {busy ? '提交中…' : submit}
+          </button>
+        )}
+      </div>
+    </>
+  );
+  const props = {
+    title,
+    closeDisabled: busy,
+    onClose: cancel,
+    closeLabel: '关闭',
+    actions: back && (
+      <button
+        type="button"
+        className="btn btn-ghost btn-sm drawer-back"
+        disabled={busy}
+        onClick={() => (dirty ? setDiscard('back') : back())}
+      >
+        <ArrowLeft size={13} />
+        返回详情
+      </button>
+    ),
+  };
+  return small ? (
+    <Dialog {...props} className="k-modal" footer={footer}>
+      {badges}
+      {content}
+    </Dialog>
+  ) : (
+    <SlideOverDrawer
+      {...props}
+      size="lg"
+      layout="panel"
+      className="k-drawer"
+      heading={
+        <>
+          <div className="drawer-sub-row">{badges}</div>
+          <h2 className="drawer-title">{title}</h2>
+        </>
+      }
+    >
+      {content}
+      <footer className="drawer-footer">{footer}</footer>
+    </SlideOverDrawer>
   );
 }
 export function Source({ title, value }: { title: string; value: string }) {

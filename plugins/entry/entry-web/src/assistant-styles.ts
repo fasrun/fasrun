@@ -158,13 +158,13 @@ export const assistantStyles = /* CSS */ `
   color: var(--text-muted);
   transition: all 130ms ease;
 }
-:is(.fr-drawer[data-testid='context-assistant-drawer'],.agent-main) > header button:last-child {
+.agent-main > header button:last-child {
   width: 30px !important;
   height: 30px !important;
   border-radius: 7px !important;
   color: var(--text-muted) !important;
 }
-:is(.fr-drawer[data-testid='context-assistant-drawer'],.agent-main) > header button:last-child svg {
+.agent-main > header button:last-child svg {
   width: 15px;
   height: 15px;
 }

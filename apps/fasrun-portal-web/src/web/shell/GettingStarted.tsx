@@ -1,6 +1,6 @@
 import type { MemberOptions } from '@fasrun/plugin-identity-common';
 import { LanguageSwitch } from './PortalLanguage.js';
-import { Button, Check, X } from '@fasrun/ui';
+import { Dialog, Button, Check, X } from '@fasrun/ui';
 import { useState, useEffect, useRef, useCallback } from 'react';
 import { profileApi, platformApi } from '../api/portal-api.js';
 type Progress = NonNullable<MemberOptions['onboarding']>;
@@ -227,23 +227,24 @@ export function GettingStarted({
   close: () => void;
   navigate: (path: string) => void;
 }) {
-  const dialog = useRef<HTMLDialogElement>(null);
-  useEffect(() => {
-    if (g.mode === 'welcome') dialog.current?.showModal();
-  }, [g.mode]);
   if (g.mode === 'welcome')
     return (
-      <dialog className="fr-intro fr-intro-welcome" ref={dialog} onCancel={close} aria-labelledby="intro-heading">
-        <header>
-          <div className="intro-row">
-            <strong>Fasrun · {orgName}</strong>
-            <LanguageSwitch />
-            <Button aria-label="关闭欢迎引导" variant="ghost" onClick={close}>
-              <X size={16} />
+      <Dialog
+        className="fr-intro fr-intro-welcome"
+        onClose={close}
+        title="欢迎使用 Fasrun"
+        actions={<LanguageSwitch />}
+        closeLabel="关闭欢迎引导"
+        footer={
+          <>
+            <Button onClick={close}>稍后再说</Button>
+            <Button variant="primary" onClick={() => g.open(0)}>
+              了解功能
             </Button>
-          </div>
-          <h2 id="intro-heading">欢迎使用 Fasrun</h2>
-        </header>
+          </>
+        }
+      >
+        <strong>Fasrun · {orgName}</strong>{' '}
         <div className="intro-body">
           <p>按你的职责准备工作台。进度随个人账号保存，随时可以回看。</p>
           <ol>
@@ -259,14 +260,8 @@ export function GettingStarted({
               </li>
             ))}
           </ol>
-          <div className="intro-actions">
-            <Button variant="primary" onClick={() => g.open(0)}>
-              了解功能
-            </Button>
-            <Button onClick={close}>稍后再说</Button>
-          </div>
-        </div>
-      </dialog>
+        </div>{' '}
+      </Dialog>
     );
   if (g.mode === 'mini')
     return (

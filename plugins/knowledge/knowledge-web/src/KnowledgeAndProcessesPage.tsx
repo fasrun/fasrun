@@ -309,7 +309,7 @@ export function KnowledgeAndProcessesPage({
             'input,textarea,select,[contenteditable]:not([contenteditable=false]),[role=combobox],[role=textbox]',
           )
         ) &&
-        !document.querySelector('dialog[open], [aria-modal=true]')
+        !document.querySelector('[aria-modal=true]')
       ) {
         const input = root.current?.querySelector<HTMLInputElement>('.fr-list-options input[type=search]');
         if (input) {

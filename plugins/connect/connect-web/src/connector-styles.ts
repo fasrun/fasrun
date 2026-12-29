@@ -141,7 +141,6 @@ export const connectorStyles = `
 .c9 .detail-kv { padding: 12px; border-radius: 10px; background: var(--fasrun-bg-canvas); border: 1px solid var(--fasrun-border-subtle); }
 .c9 .detail-kv-label { font-size: 11.5px; color: var(--fasrun-color-text-muted); margin-bottom: 4px; }
 .c9 .detail-kv-val { font-size: 13px; font-weight: 600; color: var(--fasrun-color-text-primary); word-break: break-all; }
-.c9 .fr-drawer{--fasrun-drawer-md:520px}
 .c9 .fr-drawer .fr-overlay-content{padding:0}
 .c9 .c9-form {height:100%;display:flex;flex-direction:column}
 .c9 .c9-body {border:0;margin:0;min-width:0;padding:20px 22px;display:flex;flex-direction:column;gap:18px;overflow:auto;flex:1}
@@ -173,12 +172,10 @@ export const connectorStyles = `
 .c9 .c9-body .tenant-actions {flex-wrap:wrap}
 .c9 .fr-dialog .fr-drawer-heading{min-width:0}
 .c9 .fr-dialog .fr-drawer-heading p{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.c9 .fr-dialog>header:has(.fr-drawer-heading){height:auto;flex:none;padding-block:12px}
 .c9 .fr-dialog .c9-form{height:auto}
 .c9 .fr-dialog .c9-body{padding:0;overflow:visible;flex:auto;background:transparent}
 .c9 .fr-dialog .policy-banner{margin:0}
 .c9 .fr-dialog p {margin:0;line-height:1.7}
-.c9 .fr-dialog{--fasrun-dialog-width:min(460px, calc(100vw - 48px))}
 .c9 [data-testid=c9-disable] footer [data-fasrun-button-variant=primary]{
   --fasrun-color-accent:var(--fasrun-bg-surface);
   --fasrun-color-accent-contrast:var(--fasrun-color-danger);

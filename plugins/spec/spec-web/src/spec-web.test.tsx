@@ -150,10 +150,10 @@ describe('现行规格筛选与修正确认', () => {
       });
     try {
       click('.dr-right button');
-      click('.confirm-box .btn-outline');
+      click('.spec-modal > footer .btn-outline');
       expect(createDriftFixWork).not.toHaveBeenCalled();
       click('.dr-right button');
-      const submit = container.querySelector('.confirm-box .btn-primary') as HTMLButtonElement;
+      const submit = container.querySelector('.spec-modal > footer .btn-primary') as HTMLButtonElement;
       act(() => {
         submit.click();
         submit.click();
@@ -284,7 +284,7 @@ describe('多仓库现行规格', () => {
     try {
       click('.page-header .btn-primary');
       click('.fr-drawer-close');
-      expect(get('dialog')).toBeNull();
+      expect(get('[role=dialog]')).toBeNull();
       click('.page-header .btn-primary');
       click('#spec-editor .btn-outline');
       click('.drawer-footer .btn-outline');
@@ -298,7 +298,7 @@ describe('多仓库现行规格', () => {
       expect(container.querySelectorAll('.sc-edit-card')).toHaveLength(2);
       click('.fr-drawer-close');
       click('.spec-modal .btn-danger-soft');
-      expect(get('dialog')).toBeNull();
+      expect(get('[role=dialog]')).toBeNull();
       expect(submit).not.toHaveBeenCalled();
     } finally {
       unmount();
@@ -750,7 +750,7 @@ describe('多仓库现行规格', () => {
           });
           expect(search).toHaveBeenCalledTimes(1);
           await click('.spec-hit');
-          expect(get('dialog .drawer-title').textContent).toContain(hit.requirementId);
+          expect(get('[role=dialog] .drawer-title').textContent).toContain(hit.requirementId);
           await click('.fr-drawer-close');
           expect(get('.sc-title-btn').textContent).toContain(hit.repo);
           expect(container.querySelectorAll('[data-testid=cap-filter-auth]')).toHaveLength(1);
@@ -793,16 +793,16 @@ describe('多仓库现行规格', () => {
           expect(get('.drift-strip-body').textContent).toContain('发起工作修正');
           expect(get('.drift-item-actions .btn-secondary').textContent).toBe('查看差异');
           await click('.drift-item-actions .btn-secondary');
-          expect(get('dialog').textContent).toContain(hit.specPath);
+          expect(get('[role=dialog]').textContent).toContain(hit.specPath);
           await click('.drawer-footer .btn-outline');
           await click('.dr-right .btn-outline');
-          expect(get('.confirm-box .btn-primary').hasAttribute('disabled')).toBe(true);
+          expect(get('.spec-modal > footer .btn-primary').hasAttribute('disabled')).toBe(true);
           const note = get('.confirm-box textarea');
           act(() => {
             Reflect.set(HTMLTextAreaElement.prototype, 'value', '由现有单元测试覆盖并经过核对', note);
             note.dispatchEvent(new Event('input', { bubbles: true }));
           });
-          await click('.confirm-box .btn-primary');
+          await click('.spec-modal > footer .btn-primary');
           expect(dismissDrift).toHaveBeenCalledWith(XINGHE_SPEC_DRIFT_FINDINGS[0]!.id, {
             category: '误报',
             reason: '由现有单元测试覆盖并经过核对',
@@ -815,7 +815,7 @@ describe('多仓库现行规格', () => {
           await click('.dr-right button');
           expect(fix).not.toHaveBeenCalled();
           await accessible();
-          await click('.confirm-box .btn-primary');
+          await click('.spec-modal > footer .btn-primary');
           expect(fix).toHaveBeenCalledWith(
             XINGHE_SPEC_DRIFT_FINDINGS[0]!.id,
             expect.objectContaining({ direction: 'code' }),
@@ -823,13 +823,13 @@ describe('多仓库现行规格', () => {
           expect(container.querySelector('.drift-strip, .header-status-pill')).toBeNull();
           expect(get('.tree-trace button').textContent).toBe('查看记录');
           await click('.tree-trace button');
-          expect(get('dialog').textContent).toContain('WRK-1001');
-          expect(get('dialog').textContent).not.toContain('wrk_demo');
+          expect(get('[role=dialog]').textContent).toContain('WRK-1001');
+          expect(get('[role=dialog]').textContent).not.toContain('wrk_demo');
           await click('.fr-drawer-close');
           await click('.spec-tabs button:first-child');
           expect(get('.tree-pane-head').textContent).toContain('仓库能力树');
           await click('.delta-fail-note');
-          expect(get('dialog').textContent).toContain('登录断言失败');
+          expect(get('[role=dialog]').textContent).toContain('登录断言失败');
           await accessible();
           await click('.drawer-footer .btn-primary');
           await accessible();

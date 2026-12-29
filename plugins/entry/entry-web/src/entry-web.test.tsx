@@ -1898,3 +1898,48 @@ it('updates the welcome message at local time boundaries without reloading', () 
     vi.useRealTimers();
   }
 });
+
+it('groups only unique recent queries as tags and supports keyboard replay without closing search', () => {
+  const base = buildMainOrgState();
+  const state = {
+    ...base,
+    recentSearch: {
+      recentVisits: [],
+      recentQueries: ['执行节点', '  执行节点 ', ' ', '代码仓库'].map((queryText, index) => ({
+        ...base.recentSearch.recentQueries[0]!,
+        id: String(index),
+        queryText,
+      })),
+    },
+  };
+  const onClose = vi.fn();
+  const { container, unmount } = renderElement(
+    <CommandPaletteModal
+      open
+      state={state}
+      actions={buildMockActions()}
+      canCreateWork={false}
+      onNavigate={vi.fn()}
+      onSubmitFullSearch={vi.fn()}
+      onClose={onClose}
+    />,
+  );
+  try {
+    const tags = container.querySelectorAll<HTMLButtonElement>('.fr-recent-tags [role=option]');
+    expect(Array.from(tags, (t) => t.textContent)).toEqual(['执行节点', '代码仓库']);
+    const input = container.querySelector<HTMLInputElement>('[role=combobox]')!;
+    expect(document.activeElement).toBe(input);
+    const key = (key: string) =>
+      act(() => {
+        input.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true }));
+      });
+    key('ArrowDown');
+    expect(input.getAttribute('aria-activedescendant')).toBe(tags[1]!.id);
+    key('Enter');
+    expect(input.value).toBe('代码仓库');
+    expect(container.querySelector('.fr-recent-tags')).toBeNull();
+    expect(onClose).not.toHaveBeenCalled();
+  } finally {
+    unmount();
+  }
+});

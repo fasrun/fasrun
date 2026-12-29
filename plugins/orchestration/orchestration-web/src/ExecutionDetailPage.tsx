@@ -1,5 +1,6 @@
 import { useState, useEffect, useRef } from 'react';
 import {
+  Dialog,
   UserAvatar,
   ExecutionSpinner,
   Activity,
@@ -157,7 +158,7 @@ function Execution({
   const [submitted, setSubmitted] = useState<string>();
   const [taken, setTaken] = useState(false);
   const [confirm, setConfirm] = useState<'takeover' | 'cancel' | null>(null);
-  const dialog = useRef<HTMLDialogElement>(null);
+
   const [feedback, setFeedback] = useState('');
   useEffect(() => {
     if (!feedback) return;
@@ -395,7 +396,6 @@ function Execution({
                 data-testid="btn-intervene-takeover"
                 onClick={() => {
                   setConfirm('takeover');
-                  dialog.current?.showModal();
                 }}
               >
                 <UserCheck size={14} />
@@ -406,7 +406,6 @@ function Execution({
                 data-testid="btn-intervene-cancel"
                 onClick={() => {
                   setConfirm('cancel');
-                  dialog.current?.showModal();
                 }}
               >
                 <XCircle size={14} />
@@ -442,35 +441,35 @@ function Execution({
               发送补充指示
             </button>
           </form>
-          <dialog
-            ref={dialog}
-            aria-label={cancel ? '取消执行' : '人工接管'}
-            onClose={() => {
-              if (!dialog.current?.open) setConfirm(null);
-            }}
-          >
-            <strong>{cancel ? '确认取消执行？' : '确认人工接管？'}</strong>
-            <p>
-              {e.code} {cancel ? '取消后无法恢复本次执行。' : '将转为人工处理。'}
-            </p>
-            <div className="ctrl-btns">
-              <button className="btn btn-outline" onClick={() => dialog.current?.close()}>
-                返回
-              </button>
-              <button
-                className={cancel ? 'btn btn-danger' : 'btn btn-primary'}
-                data-testid="confirm-intervention"
-                onClick={() => {
-                  if (!confirm || !dialog.current?.open) return;
-                  dialog.current.close();
-                  actions.onInterveneExecution(e.id, confirm);
-                  if (!cancel) setTaken(true);
-                }}
-              >
-                {cancel ? '确认取消执行' : '确认接管'}
-              </button>
-            </div>
-          </dialog>
+          {confirm && (
+            <Dialog
+              title={cancel ? '确认取消执行？' : '确认人工接管？'}
+              onClose={() => setConfirm(null)}
+              footer={
+                <>
+                  <button className="btn btn-outline" onClick={() => setConfirm(null)}>
+                    返回
+                  </button>
+                  <button
+                    className={cancel ? 'btn btn-danger' : 'btn btn-primary'}
+                    data-testid="confirm-intervention"
+                    onClick={() => {
+                      setConfirm(null);
+                      actions.onInterveneExecution(e.id, confirm);
+                      if (!cancel) setTaken(true);
+                    }}
+                  >
+                    {cancel ? '确认取消执行' : '确认接管'}
+                  </button>
+                </>
+              }
+            >
+              {' '}
+              <p>
+                {e.code} {cancel ? '取消后无法恢复本次执行。' : '将转为人工处理。'}
+              </p>
+            </Dialog>
+          )}
         </section>
       )}
       <ExecutionPanels

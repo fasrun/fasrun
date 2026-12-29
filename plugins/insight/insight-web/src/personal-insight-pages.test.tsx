@@ -124,7 +124,7 @@ it('merges overlapping waits and drills down by authorized team', () => {
     expect(picker).toBeTruthy();
     expect(document.activeElement).toBe(picker);
     ui.click('.ip-stat');
-    expect(ui.div.querySelector('dialog')?.textContent).toContain('统一结算');
+    expect(ui.div.querySelector('[role=dialog]')?.textContent).toContain('统一结算');
   } finally {
     ui.close();
   }
@@ -215,7 +215,7 @@ it('refreshes a conflicting cross-channel task instead of locally approving it',
   try {
     ui.click('[data-testid="b15-filter-pending"]');
     ui.click('.ip-answer');
-    const buttons = ui.div.querySelectorAll<HTMLButtonElement>('dialog button');
+    const buttons = ui.div.querySelectorAll<HTMLButtonElement>('[role=dialog] button');
     const approve = [...buttons].find((b) => b.textContent === '验收通过')!;
     expect(approve.disabled).toBe(true);
     const text = ui.div.querySelector('textarea')!;
@@ -308,7 +308,7 @@ it('groups work with its title, repo, pending state and newest time, and opens t
     press('ArrowUp');
     expect(document.activeElement).toBe(rows[0]);
     press('Enter');
-    expect(ui.div.querySelector('dialog')).toBeTruthy();
+    expect(ui.div.querySelector('[role=dialog]')).toBeTruthy();
   } finally {
     ui.close();
   }

@@ -369,8 +369,8 @@ it('keeps nested modal actions outside scrolling content and scopes both shared 
     expect(modal?.querySelector(':scope > footer')?.textContent).toBe('Done');
     expect(FASRUN_TOKENS_CSS).toContain('@layer fasrun-dialog');
     expect(FASRUN_TOKENS_CSS).toContain('@layer fasrun-drawer');
-    expect(FASRUN_TOKENS_CSS).toContain('@scope (.fr-drawer, dialog.fr-drawer-motion)');
-    expect(FASRUN_TOKENS_CSS).toContain('@scope (.fr-dialog, dialog:not(.fr-drawer-motion)');
+    expect(FASRUN_TOKENS_CSS).toContain('@scope (.fr-drawer)');
+    expect(FASRUN_TOKENS_CSS).toContain('@scope (.fr-dialog)');
   } finally {
     unmount();
   }
@@ -409,4 +409,48 @@ it('only shows full text for clipped lines and dismisses it on Escape, scroll or
     vi.useRealTimers();
   }
   expect(tip()).toBeNull();
+});
+
+it('keeps Escape, initial focus and backdrop dismissal inside the active shared overlay', () => {
+  const closeDrawer = vi.fn(),
+    closeDialog = vi.fn();
+  const { container, unmount } = renderElement(
+    <SlideOverDrawer size="preview" title="Preview" onClose={closeDrawer}>
+      <Dialog title="Edit" onClose={closeDialog} closeLabel="Dismiss">
+        <input data-initial-focus="" />
+      </Dialog>
+    </SlideOverDrawer>,
+  );
+  try {
+    expect(container.querySelector('dialog')).toBeNull();
+    expect(container.querySelector('.fr-drawer')?.getAttribute('data-size')).toBe('preview');
+    const dialog = container.querySelector<HTMLElement>('.fr-dialog')!;
+    const field = dialog.querySelector('input')!;
+    expect(document.activeElement).toBe(field);
+    field.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }));
+    expect(closeDialog).toHaveBeenCalledOnce();
+    dialog.parentElement!.click();
+    expect(closeDialog).toHaveBeenCalledTimes(2);
+    expect(closeDrawer).not.toHaveBeenCalled();
+  } finally {
+    unmount();
+  }
+});
+
+it('locks close, backdrop and Escape together during modal submission', () => {
+  const close = vi.fn();
+  const { container, unmount } = renderElement(
+    <Dialog title="Save" closeDisabled onClose={close}>
+      Saving
+    </Dialog>,
+  );
+  try {
+    const dialog = container.querySelector<HTMLElement>('.fr-dialog')!;
+    expect(dialog.querySelector<HTMLButtonElement>('.fr-dialog-close')?.disabled).toBe(true);
+    dialog.parentElement!.click();
+    dialog.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }));
+    expect(close).not.toHaveBeenCalled();
+  } finally {
+    unmount();
+  }
 });

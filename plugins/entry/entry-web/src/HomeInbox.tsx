@@ -222,7 +222,7 @@ function Decision({
         e.ctrlKey ||
         e.altKey ||
         e.metaKey ||
-        document.querySelector('[role=dialog], [role=alertdialog], dialog[open], .hb-editor') ||
+        document.querySelector('[role=dialog], [role=alertdialog], .hb-editor') ||
         (e.target instanceof Element && e.target.closest('input,textarea,select,[contenteditable],[role=textbox]'))
       )
         return;
@@ -431,7 +431,12 @@ function Decision({
         )}
       </article>
       {detail && (
-        <SlideOverDrawer title={msg('待办详情')} testId="home-decision-drawer" onClose={() => setDetail(false)}>
+        <SlideOverDrawer
+          size="preview"
+          title={msg('待办详情')}
+          testId="home-decision-drawer"
+          onClose={() => setDetail(false)}
+        >
           <div className="hb-detail fr-drawer-form" data-fasrun-form="">
             <div className="hb-list fr-form-body">
               <div>

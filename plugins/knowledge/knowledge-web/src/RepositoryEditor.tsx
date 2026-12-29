@@ -250,6 +250,7 @@ export function RepositoryEditor({
   return (
     <>
       <SlideOverDrawer
+        layout="panel"
         title={item ? modeLabel : msg('接入代码仓库')}
         heading={
           <ProviderDrawerHeading

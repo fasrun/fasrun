@@ -219,16 +219,10 @@ export const knowledgeStyles = `
 .knowledge-page .k-row,.knowledge-page .k-between{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
 .knowledge-page .k-between{justify-content:space-between}
 .knowledge-page .k-grow{flex:1;min-width:0}
-.knowledge-page dialog{color:inherit;background:var(--bg-surface);padding:0;border:0;overflow-wrap:anywhere}
-.knowledge-page dialog[open]{display:flex;flex-direction:column}
-.knowledge-page dialog::backdrop{background:rgba(15,23,42,.3);backdrop-filter:blur(2px)}
-.knowledge-page .k-drawer{position:fixed;inset:0 0 0 auto;margin:0;width:min(740px,100vw);height:100dvh;max-width:100vw;max-height:100dvh;box-shadow:var(--shadow-drawer)}
-.knowledge-page .k-modal{width:min(520px,94vw);border-radius:14px;box-shadow:var(--shadow-modal);margin:auto}
 .knowledge-page .drawer-body{min-height:0}
 .knowledge-page .drawer-body>*{flex:none}
 .knowledge-page .drawer-body fieldset{display:flex;flex-direction:column;gap:14px;padding:0;border:0;margin:0;min-width:0}
 .knowledge-page .drawer-header{font-size:16px;margin:0}
-.knowledge-page .fr-drawer-close{width:32px;height:32px;padding:0;flex:none}
 .knowledge-page .form-field{font-size:12.5px;font-weight:600}
 .knowledge-page :is(input,textarea,select){font-weight:400}
 .knowledge-page .btn-primary{background:var(--brand);color:#fff}
@@ -263,7 +257,6 @@ export const knowledgeStyles = `
 .knowledge-page .textarea{width:100%}
 .knowledge-page .k-markdown{white-space:pre-wrap}
 .knowledge-page summary{cursor:pointer}
-.knowledge-page dialog:focus-visible{outline:none}
 .knowledge-page :focus-visible{outline:2px solid var(--brand);outline-offset:-2px}
 @media(max-width:1080px){.knowledge-page .main-card.two-col{grid-template-columns:minmax(0,1fr)}.knowledge-page .tree-pane{max-height:240px;min-width:0}}
 @media(max-width:680px){.knowledge-page .form-grid{grid-template-columns:minmax(0,1fr)}.knowledge-page .search-wrap{width:100%}.knowledge-page .drawer-body{padding:12px}.knowledge-page .drawer-header{padding-inline:14px}}
@@ -300,7 +293,6 @@ export const knowledgeStyles = `
 
 .knowledge-page .drawer-body :is(.input,.select,.textarea){width:100%;max-width:100%}
 .knowledge-page :is(button,input,textarea,select){min-width:0}
-.knowledge-page .fr-drawer-close{min-width:32px}
 .knowledge-page .page-tabs-nav button,.knowledge-page .filter-pill-bar button{min-width:max-content}
 
 .knowledge-page .drawer-header-top > div:first-child{display:grid;gap:5px;min-width:0;overflow-wrap:anywhere}
@@ -391,8 +383,6 @@ export const knowledgeStyles = `
 .knowledge-page .table-toolbar>.k-row{flex-wrap:wrap}
 .knowledge-page .tree-pane{min-width:0}
 
-.knowledge-page .k-drawer:has(>.flow-lint){width:min(840px,100vw)}
-.knowledge-page .k-modal:has(.route-simulator){width:min(620px,96vw);max-height:92dvh}
 .knowledge-page .flow-stack:not([hidden]),.knowledge-page .repo-filter{display:flex;flex-direction:column;gap:12px}
 .knowledge-page .flow-stack[hidden]{display:none}
 .knowledge-page .flow-lint{display:flex;gap:6px;align-items:center;flex-wrap:wrap;padding:10px 20px;border-top:1px solid var(--border-default);background:var(--bg-surface);max-height:20dvh;overflow:auto;flex:none}

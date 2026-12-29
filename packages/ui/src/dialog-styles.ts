@@ -2,46 +2,70 @@
 // own scope so neither a drawer nor an enclosing dialog can resize their fields.
 export const FASRUN_DIALOG_CSS = `
 @layer fasrun-dialog {
-  @scope (.fr-dialog, dialog:not(.fr-drawer-motion), [role=dialog][aria-modal=true]:not(.fr-drawer)) to (.fr-backdrop, dialog, .fr-drawer) {
+  .fr-backdrop[data-drawer=false] {
+    background: var(--fasrun-dialog-mask, rgba(45,45,46,.5));
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: minmax(0, 1fr);
+  }
+  @scope (.fr-dialog) to (.fr-backdrop, .fr-drawer) {
     :scope {
-      box-sizing: border-box !important;
-      font: 400 14px/1.5 var(--fasrun-font-sans) !important;
-    }
-    :scope:is(.fr-dialog,dialog) {
-      max-height: calc(100dvh - 48px) !important;
+      --fr-dialog-inset: var(--fasrun-dialog-inset, 20px);
+      --fr-dialog-control: var(--fasrun-dialog-control, 30px);
+      --fr-dialog-spacing: var(--fasrun-dialog-spacing, 10px);
+      width: var(--fasrun-dialog-width);
+      max-height: calc(100dvh - 40px) !important;
       max-width: calc(100vw - 32px) !important;
-      border-radius: var(--fasrun-radius, 3px) !important;
+      border-radius: var(--fasrun-dialog-radius, var(--fasrun-radius, 3px)) !important;
+      box-shadow: var(--fasrun-dialog-shadow, 0 20px 32px -8px rgb(45 45 46 / 15%), 0 0 1px rgb(45 45 46 / 30%)) !important;
+      font: 400 14px/22px var(--fasrun-font-sans) !important;
+      overflow-wrap: anywhere;
     }
-    :scope.fr-dialog[data-size=large] { width: 720px !important; max-height: min(86dvh,calc(100dvh - 48px)) !important; }
-    :scope > :is(header,.modal-header,.drawer-header), :scope > :is(form,.fr-dialog-panel) > header, :scope > strong:first-child {
-      box-sizing: border-box !important;
-      padding: 16px 24px !important;
-      height: auto !important;
-      flex: none !important;
-      border-bottom: 1px solid var(--fasrun-border-default) !important;
-    }
-    :scope > :is(h2,h3,strong:first-child),
-    :scope > :is(header,.modal-header,.drawer-header) :is(h2,h3,strong,.drawer-title,.modal-title),
-    :scope > :is(form,.fr-dialog-panel) > header :is(h2,h3,strong) {
-      font: 700 18px/1.4 var(--fasrun-font-sans) !important;
-      color: var(--fasrun-color-text-primary) !important;
-      margin: 0 !important;
-    }
-    .fr-dialog-close, .fr-drawer-close, .modal-close {
-      width: 32px !important; height: 32px !important; flex: none !important; padding: 0 !important;
-    }
-    :scope > :is(.fr-overlay-content,.modal-body,.drawer-body), :scope > :is(form,.fr-dialog-panel) > .modal-body {
-      box-sizing: border-box !important;
-      min-height: 0 !important;
-      padding: 24px !important;
-      overflow: auto !important;
-      flex: 1 1 auto !important;
-    }
-    :scope > :is(footer,.drawer-footer,.modal-footer), :scope > :is(form,.fr-dialog-panel) > footer, .fr-dialog-footer {
+    @media(prefers-reduced-motion:no-preference) { :scope { animation: fr-in .18s; } }
+    :scope[data-size=medium] { width: var(--fasrun-dialog-medium-width, 600px); }
+    :scope[data-size=wide] { width: var(--fasrun-dialog-wide-width, min(960px, 92vw)); }
+    :scope[data-size=large] { width: var(--fasrun-dialog-large-width, 780px); }
+    :scope > header, :scope > footer {
       display: flex !important;
       flex: none !important;
-      padding: 16px 24px !important;
-      gap: 8px !important;
+      align-items: center !important;
+      gap: var(--fr-dialog-spacing) !important;
+      box-sizing: border-box;
+    }
+    :scope > header {
+      padding: 8px calc(var(--fr-dialog-inset) - 5px) 8px var(--fr-dialog-inset) !important;
+      border-bottom: 1px solid var(--fasrun-border-default) !important;
+    }
+    :scope > header > strong, :scope > header > .fr-drawer-heading > strong {
+      font: 500 18px/26px var(--fasrun-font-sans) !important;
+      min-width: 0;
+      flex: 1;
+    }
+    :scope > header > .fr-dialog-close, :scope > footer button {
+      box-sizing: border-box !important;
+      height: var(--fr-dialog-control) !important;
+      min-height: var(--fr-dialog-control) !important;
+      padding: 0 15px !important;
+      font: 400 14px/20px var(--fasrun-font-sans) !important;
+      border-radius: var(--fasrun-radius, 3px) !important;
+    }
+    :scope > footer button:last-child { font-weight: 500 !important; }
+    :scope > header > .fr-dialog-close {
+      width: var(--fr-dialog-control) !important;
+      flex: none !important;
+      padding: 0 !important;
+    }
+    :scope > .fr-overlay-content {
+      padding: var(--fr-dialog-inset) !important;
+      overscroll-behavior: contain;
+      overflow: auto;
+      flex: 1 1 auto;
+      min-height: 0;
+    }
+    :scope[data-layout=panel] > .fr-overlay-content { padding: 0 !important; }
+    :scope > .fr-overlay-content > .drawer-body {padding:0 !important}
+    :scope > footer {
+      flex-wrap: wrap;
+      padding: var(--fr-dialog-spacing) var(--fr-dialog-inset) !important;
       border-top: 1px solid var(--fasrun-border-default) !important;
       justify-content: flex-end !important;
     }
@@ -76,15 +100,9 @@ export const FASRUN_DIALOG_CSS = `
     :is(input,select,button[role=combobox],.field-frame):not(.field-frame *,[type=checkbox],[type=radio],[type=range],[type=color],[type=file],[type=image],[type=hidden],[type=submit],[type=button],[type=reset]) {
       height: 36px !important;
     }
-    @media(max-width:768px) {
-      :scope:is(.fr-dialog,dialog) { max-height: calc(100dvh - 32px) !important; }
-      :scope > :is(header,.modal-header,.drawer-header,.fr-overlay-content,.modal-body,.drawer-body,footer,.drawer-footer,.modal-footer), :scope > :is(form,.fr-dialog-panel) > :is(header,.modal-body,footer) {
-        padding: 16px !important;
-      }
-      :scope > :is(footer,.drawer-footer,.modal-footer), :scope > :is(form,.fr-dialog-panel) > footer, .fr-dialog-footer {
-        flex-direction: column-reverse !important;
-        align-items: stretch !important;
-      }
+    @media(max-width:600px) {
+      :scope { --fr-dialog-inset: 16px; max-height: calc(100dvh - 32px) !important; }
+      :scope > footer button { max-width:100%; white-space: normal; height:auto !important; }
     }
   }
 }

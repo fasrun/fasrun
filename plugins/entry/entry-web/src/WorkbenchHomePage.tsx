@@ -901,7 +901,7 @@ function HomeLayout(props: WorkbenchHomePageProps & { storageKey: string }) {
         setCatalog(false);
         return;
       }
-      if (document.querySelector('[role=dialog],dialog[open]') && !(catalog && key === 'e')) return;
+      if (document.querySelector('[role=dialog]') && !(catalog && key === 'e')) return;
       if (key === 'e') toggleEditing();
       else if (key === 'r' && props.onRefresh) props.onRefresh();
       else return;

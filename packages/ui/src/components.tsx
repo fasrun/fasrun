@@ -396,7 +396,17 @@ export function ToastStack({ items, onDismiss }: { items: readonly ShellToast[];
   );
 }
 
-type OverlayProps = { title: string; subtitle?: string; children: ReactNode; onClose: () => void; testId?: string };
+type OverlayProps = {
+  className?: string;
+  closeLabel?: string;
+  closeDisabled?: boolean;
+  descriptionId?: string;
+  title: string;
+  subtitle?: string;
+  children: ReactNode;
+  onClose: () => void;
+  testId?: string;
+};
 // Keep the overlay outside page containers while inheriting the active theme and tokens.
 function Overlay(props: Parameters<typeof OverlayContent>[0]) {
   const root = useContext(OverlayRoot);
@@ -406,6 +416,11 @@ function Overlay(props: Parameters<typeof OverlayContent>[0]) {
   return createPortal(<OverlayContent {...props} />, root ?? document.body);
 }
 function OverlayContent({
+  className,
+  closeLabel,
+  closeDisabled,
+  descriptionId,
+  customHeader,
   heading,
   subtitle,
   title,
@@ -422,12 +437,13 @@ function OverlayContent({
   actions,
 }: {
   drawer?: boolean;
+  customHeader?: boolean;
   footer?: ReactNode;
   icon?: ReactNode;
   large?: boolean;
   fullscreen?: boolean;
-  layout?: DrawerLayout;
-  size?: DrawerSize;
+  layout?: OverlayLayout;
+  size?: DrawerSize | DialogSize;
   actions?: ReactNode;
   heading?: ReactNode;
 } & OverlayProps) {
@@ -443,9 +459,11 @@ function OverlayContent({
   }, [drawer]);
   useEffect(() => {
     const before = document.activeElement;
-    panel.current?.focus();
+    const node = panel.current;
+    if (node && !node.contains(before))
+      (node.querySelector<HTMLElement>('[data-initial-focus]') ?? node).focus({ preventScroll: true });
     return () => {
-      if (before instanceof HTMLElement) before.focus();
+      if (before instanceof HTMLElement && before.isConnected) before.focus({ preventScroll: true });
     };
   }, []);
   return (
@@ -453,7 +471,7 @@ function OverlayContent({
       className="fr-backdrop"
       data-drawer={drawer}
       onClick={(ev) => {
-        if (ev.target === ev.currentTarget) onClose();
+        if (ev.target === ev.currentTarget && !closeDisabled) onClose();
       }}
     >
       <div
@@ -461,21 +479,44 @@ function OverlayContent({
         tabIndex={-1}
         role="dialog"
         aria-modal="true"
-        aria-labelledby={id}
+        aria-labelledby={!drawer && layout === 'panel' ? undefined : id}
+        aria-label={!drawer && layout === 'panel' ? title : undefined}
+        aria-describedby={descriptionId}
         data-testid={testId}
         data-size={large ? 'large' : size}
         data-fullscreen={fullscreen || undefined}
         data-layout={layout}
-        className={drawer ? 'fr-drawer' : 'fr-dialog'}
+        className={[drawer ? 'fr-drawer' : 'fr-dialog', className].filter(Boolean).join(' ')}
         onKeyDown={(ev) => {
-          if (ev.key === 'Escape') {
+          if (
+            ev.key === 'Escape' &&
+            !ev.defaultPrevented &&
+            !ev.nativeEvent.isComposing &&
+            (ev.target as HTMLElement).closest('[role=dialog]') === ev.currentTarget
+          ) {
             ev.stopPropagation();
-            onClose();
+            ev.preventDefault();
+            if (!ev.repeat && !closeDisabled) onClose();
           }
-          if (ev.key === 'Tab' && (ev.target as HTMLElement).closest('[role=dialog]') === ev.currentTarget) {
-            const list = ev.currentTarget.querySelectorAll<HTMLElement>(
-              'button:not(:disabled),a[href],input:not(:disabled),select,textarea,[tabindex="0"]',
+          if (
+            !ev.defaultPrevented &&
+            ev.key === 'Tab' &&
+            (ev.target as HTMLElement).closest('[role=dialog]') === ev.currentTarget
+          ) {
+            const list = Array.from(
+              ev.currentTarget.querySelectorAll<HTMLElement>(
+                'button:enabled,a[href],input:enabled:not([type=hidden]),select:enabled,textarea:enabled,[tabindex="0"]',
+              ),
+            ).filter(
+              (item) =>
+                item.tabIndex >= 0 &&
+                !item.closest('[hidden],[inert]') &&
+                item.closest('[role=dialog]') === ev.currentTarget,
             );
+            if (!list.length) {
+              ev.preventDefault();
+              return;
+            }
             const first = list[0],
               last = list[list.length - 1];
             if (ev.shiftKey && (ev.target === first || ev.target === ev.currentTarget)) {
@@ -488,40 +529,35 @@ function OverlayContent({
           }
         }}
       >
-        <header>
-          {icon}
-          {heading ? (
-            <div id={id} className="fr-drawer-heading">
-              {heading}
-            </div>
-          ) : subtitle ? (
-            <div className="fr-drawer-heading">
+        {(drawer || layout !== 'panel') && (
+          <header data-custom-heading={customHeader || undefined}>
+            {icon}
+            {heading ? (
+              <div id={id} className="fr-drawer-heading">
+                {heading}
+              </div>
+            ) : subtitle ? (
+              <div className="fr-drawer-heading">
+                <strong id={id}>{title}</strong>
+                <p>{subtitle}</p>
+              </div>
+            ) : (
               <strong id={id}>{title}</strong>
-              <p>{subtitle}</p>
-            </div>
-          ) : (
-            <strong id={id}>{title}</strong>
-          )}
-          {actions}
-          <Button
-            size={drawer || subtitle ? 'sm' : 'xs'}
-            className={drawer ? 'fr-drawer-close' : 'fr-dialog-close'}
-            style={
-              drawer
-                ? {
-                    backgroundColor: 'var(--fr-close-bg,transparent)',
-                    color: 'var(--fr-close-fg,var(--fasrun-color-text-secondary))',
-                  }
-                : undefined
-            }
-            iconOnly
-            variant="ghost"
-            aria-label={(locale === 'en' ? 'Close ' : locale === 'zh-TW' ? '關閉' : '关闭') + title}
-            onClick={onClose}
-          >
-            <X size={16} />
-          </Button>
-        </header>
+            )}
+            {actions}
+            <Button
+              size={drawer || subtitle ? 'sm' : 'xs'}
+              className={drawer ? 'fr-drawer-close' : 'fr-dialog-close'}
+              iconOnly
+              variant="ghost"
+              disabled={closeDisabled}
+              aria-label={closeLabel ?? (locale === 'en' ? 'Close ' : locale === 'zh-TW' ? '關閉' : '关闭') + title}
+              onClick={onClose}
+            >
+              <X size={16} />
+            </Button>
+          </header>
+        )}
         <div className="fr-overlay-content">{children}</div>
         {footer && <footer>{footer}</footer>}
       </div>
@@ -559,11 +595,13 @@ export function ProviderDrawerHeading({
 }
 
 // Panel drawers own their content padding and scroll region, including custom headings.
-type DrawerLayout = 'standard' | 'panel';
-type DrawerSize = 'sm' | 'md' | 'lg' | 'notifications';
+type OverlayLayout = 'standard' | 'panel';
+type DialogSize = 'medium' | 'large' | 'wide';
+type DrawerSize = 'navigation' | 'preview' | 'detail' | 'sm' | 'md' | 'lg' | 'notifications';
 export function SlideOverDrawer(
   props: OverlayProps & {
-    layout?: DrawerLayout;
+    layout?: OverlayLayout;
+    customHeader?: boolean;
     fullscreen?: boolean;
     actions?: ReactNode;
     size?: DrawerSize;
@@ -572,7 +610,16 @@ export function SlideOverDrawer(
 ) {
   return <Overlay {...props} drawer />;
 }
-export function Dialog(props: OverlayProps & { icon?: ReactNode; footer?: ReactNode; large?: boolean }) {
+export function Dialog(
+  props: OverlayProps & {
+    layout?: OverlayLayout;
+    icon?: ReactNode;
+    actions?: ReactNode;
+    footer?: ReactNode;
+    large?: boolean;
+    size?: DialogSize;
+  },
+) {
   return <Overlay {...props} />;
 }
 export function ConfirmDialog({
@@ -588,8 +635,14 @@ export function ConfirmDialog({
       {...props}
       footer={
         <>
-          <Button onClick={props.onClose}>{locale === 'en' ? 'Cancel' : '取消'}</Button>
-          <Button variant={word ? 'danger' : 'primary'} disabled={!!word && word !== value} onClick={onConfirm}>
+          <Button disabled={props.closeDisabled} onClick={props.onClose}>
+            {locale === 'en' ? 'Cancel' : '取消'}
+          </Button>
+          <Button
+            variant={word ? 'danger' : 'primary'}
+            disabled={props.closeDisabled || (!!word && word !== value)}
+            onClick={onConfirm}
+          >
             {confirmLabel ?? (locale === 'en' ? 'Confirm' : locale === 'zh-TW' ? '確認' : '确认')}
           </Button>
         </>

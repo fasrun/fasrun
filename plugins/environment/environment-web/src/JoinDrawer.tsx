@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { DEFAULT_CLI_PACKAGE, isPrivateIPv4 } from '@fasrun/plugin-environment-common';
 import {
   ArrowRight,
@@ -12,19 +12,14 @@ import {
   Sparkles,
   Terminal,
   Users,
-  X,
+  Dialog,
+  SlideOverDrawer,
 } from '@fasrun/ui';
 import { validAddress } from './UpgradeGuide.js';
 import type { MemberMachinesPageProps as Options, MemberMachineItem as Node } from './MemberMachinesPage.js';
 
 function Guide({ url, viaPortal, close }: { url: string; viaPortal: boolean; close: () => void }) {
-  const dialog = useRef<HTMLDialogElement>(null);
   const [text, setText] = useState('正在加载 JOIN.md…');
-  useLayoutEffect(() => {
-    const el = dialog.current!;
-    el.showModal();
-    return () => el.close();
-  }, []);
   useEffect(() => {
     const controller = new AbortController();
     const source = viaPortal ? '/api/environment/v1/cli/JOIN.md' : url;
@@ -46,39 +41,14 @@ function Guide({ url, viaPortal, close }: { url: string; viaPortal: boolean; clo
     return () => controller.abort();
   }, [url, viaPortal]);
   return (
-    <dialog
-      ref={dialog}
-      className="join-doc"
-      aria-label="JOIN.md 预览"
-      onKeyDown={(e) => {
-        if (e.key === 'Escape') {
-          e.preventDefault();
-          e.stopPropagation();
-          close();
-        }
-      }}
-      onCancel={(e) => {
-        e.preventDefault();
-        e.stopPropagation();
-        close();
-      }}
-      onClick={(e) => {
-        if (e.target === e.currentTarget) close();
-      }}
-    >
-      <header className="modal-header">
-        <strong>JOIN.md 预览</strong>
-        <a href={url} className="badge badge-neutral" target="_blank" rel="noreferrer">
-          {url}
-        </a>
-        <button className="icon-btn" aria-label="关闭预览" onClick={close}>
-          <X size={16} />
-        </button>
-      </header>
+    <Dialog large className="join-doc" title="JOIN.md 预览" closeLabel="关闭预览" onClose={close}>
+      <a href={url} className="badge badge-neutral" target="_blank" rel="noreferrer">
+        {url}
+      </a>
       <div className="modal-body" tabIndex={0}>
         {text}
       </div>
-    </dialog>
+    </Dialog>
   );
 }
 const installs = ['一键脚本 (macOS / Linux)', 'npm (Node 24+)', '已安装 CLI'];
@@ -357,8 +327,12 @@ export function JoinContent({
     <p className="callout-info">当前仅可预览接入计划。</p>
   );
   return (
-    <>
-      <header tabIndex={-1} className="drawer-header join-header">
+    <SlideOverDrawer
+      title="接入一台新机器"
+      onClose={close}
+      layout="panel"
+      className="k-drawer join-drawer"
+      heading={
         <div>
           <div className="drawer-badges">
             <span className="badge badge-brand">新增执行节点</span>
@@ -367,10 +341,8 @@ export function JoinContent({
           <h2 className="drawer-title">接入一台新机器</h2>
           <p className="drawer-subtitle">配置默认服务团队后，选择 AI Agent 自动接入或手动终端接入。</p>
         </div>
-        <button className="icon-btn fr-drawer-close" aria-label="关闭" onClick={close}>
-          <X size={16} />
-        </button>
-      </header>
+      }
+    >
       <div className="drawer-body join-body">
         <section className="d-card">
           <h3 className="d-card-title">上线后自动探测与安全承诺</h3>
@@ -625,6 +597,6 @@ export function JoinContent({
         {notice?.text}
       </div>
       {preview && guide && <Guide viaPortal={!!options.controlPlane} url={guide} close={() => setPreview(false)} />}
-    </>
+    </SlideOverDrawer>
   );
 }

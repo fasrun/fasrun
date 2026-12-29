@@ -14,7 +14,7 @@ import {
 } from './MachinePresentation.js';
 import { JoinContent } from './JoinDrawer.js';
 import { UpgradeGuide, VerifyUpgrade, versionWarning } from './UpgradeGuide.js';
-import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
 import { MachineIcon, systemName, machineStatus, Heartbeat } from './MachinePresentation.js';
 import {
   ArrowRight,
@@ -24,13 +24,13 @@ import {
   Play,
   Info,
   MessageSquare,
-  animateDrawerExit,
+  SlideOverDrawer,
+  Dialog,
   ArrowLeft,
   Check,
   Copy,
   ProviderLogo,
   Select,
-  X,
 } from '@fasrun/ui';
 import type {
   MemberMachinesPageProps as Options,
@@ -41,63 +41,6 @@ export interface Selection {
   node: Node;
   tab?: number;
   edit?: boolean;
-}
-export function Dialog({
-  title,
-  close,
-  small = false,
-  join = false,
-  children,
-}: {
-  title: string;
-  close: () => void;
-  small?: boolean;
-  join?: boolean;
-  children: ReactNode;
-}) {
-  const ref = useRef<HTMLDialogElement>(null);
-  useLayoutEffect(() => {
-    const el = ref.current!;
-    el.showModal();
-    el.querySelector<HTMLElement>('.drawer-header')?.focus({ preventScroll: true });
-    return () => {
-      if (el.classList.contains('fr-drawer-motion')) animateDrawerExit(el);
-      el.close();
-    };
-  }, []);
-  return (
-    <dialog
-      aria-label={title}
-      ref={ref}
-      className={small ? 'k-modal' : 'k-drawer fr-drawer-motion' + (join ? ' join-drawer' : '')}
-      onCancel={(e) => {
-        e.preventDefault();
-        close();
-      }}
-      onKeyDown={(e) => {
-        if (e.key === 'Escape') {
-          e.preventDefault();
-          e.stopPropagation();
-          if (!e.repeat) close();
-        }
-      }}
-      onClick={(e) => {
-        if (e.target === e.currentTarget) {
-          const r = e.currentTarget.getBoundingClientRect();
-          if (e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom) close();
-        }
-      }}
-    >
-      {children}
-    </dialog>
-  );
-}
-function Close({ close }: { close: () => void }) {
-  return (
-    <button className="btn btn-ghost fr-drawer-close" aria-label="关闭" onClick={close}>
-      <X size={16} />
-    </button>
-  );
 }
 function Command({ text, copied, onCopy }: { text: string; copied: boolean; onCopy: () => void }) {
   return (
@@ -111,13 +54,7 @@ function Command({ text, copied, onCopy }: { text: string; copied: boolean; onCo
   );
 }
 
-export function Join(props: Parameters<typeof JoinContent>[0]) {
-  return (
-    <Dialog join title="接入一台新机器" close={props.close}>
-      <JoinContent {...props} />
-    </Dialog>
-  );
-}
+export { JoinContent as Join };
 const states: Record<string, string> = {
   queued: '排队中',
   preparing: '准备中',
@@ -583,71 +520,76 @@ export function MachineDrawer({
     back(true);
   };
   return (
-    <Dialog title={n.hostname} close={cancel}>
-      <header tabIndex={-1} className="drawer-header machine-header">
-        <div className="drawer-header-top">
-          <div>
-            <div className="drawer-sub-row">
-              {editing ? (
-                <span className="pill pill-orange">编辑节点配置</span>
-              ) : (
-                <>
-                  <span className={'pill pill-' + status.tone}>● {status.label}</span>
-                  <span className="pill pill-neutral">
-                    {n.owned === false ? '团队共享 · 只读' : '机器签发：' + n.ownerName}
-                  </span>
-                </>
-              )}
-              <span className="pill pill-neutral mono">{systemName(n.osArch)}</span>
-              {!editing && (
-                <span className={'pill mono ' + (warning ? 'pill-amber' : 'pill-blue')}>节点 {n.version}</span>
-              )}
-            </div>
-            <div className="drawer-title-row">
-              {!editing && <MachineIcon node={n} />}
-              <h2 className="drawer-title mono">
-                {n.hostname} <code title={n.nodeId}>{n.nodeCode}</code>
-              </h2>
-            </div>
-          </div>
-          <div className="k-row">
-            {editing && !selection.edit && (
-              <button
-                className="btn btn-ghost btn-sm"
-                onClick={() => {
-                  back(true);
-                  if (dirty) confirm('discard');
-                  else edit(false);
-                }}
-              >
-                <ArrowLeft size={14} />
-                返回详情
-              </button>
+    <SlideOverDrawer
+      title={n.hostname}
+      layout="panel"
+      size="lg"
+      className="k-drawer"
+      onClose={cancel}
+      closeDisabled={busy}
+      heading={
+        <div>
+          <div className="drawer-sub-row">
+            {editing ? (
+              <span className="pill pill-orange">编辑节点配置</span>
+            ) : (
+              <>
+                <span className={'pill pill-' + status.tone}>● {status.label}</span>
+                <span className="pill pill-neutral">
+                  {n.owned === false ? '团队共享 · 只读' : '机器签发：' + n.ownerName}
+                </span>
+              </>
             )}
-            <Close close={cancel} />
+            <span className="pill pill-neutral mono">{systemName(n.osArch)}</span>
+            {!editing && (
+              <span className={'pill mono ' + (warning ? 'pill-amber' : 'pill-blue')}>节点 {n.version}</span>
+            )}
+          </div>
+          <div className="drawer-title-row">
+            {!editing && <MachineIcon node={n} />}
+            <h2 className="drawer-title mono">
+              {n.hostname} <code title={n.nodeId}>{n.nodeCode}</code>
+            </h2>
           </div>
         </div>
-        {!editing && (
-          <div className="drawer-tabs">
-            {['概览与执行器模型', '当前与最近执行', '版本、mTLS 与安全边界'].map((v, i) => (
-              <button
-                key={v}
-                aria-pressed={tab === i}
-                className={'drawer-tab' + (tab === i ? ' active' : '')}
-                onClick={() => select(i)}
-              >
-                {v}
-                {i === 2 && warning && <span className="dot-warn" aria-label={warning} />}
-                {i === 1 && (
-                  <span className={'pill tabular ' + (n.activeRuns ? 'pill-purple' : 'pill-neutral')}>
-                    {n.activeRuns ?? 0}
-                  </span>
-                )}
-              </button>
-            ))}
-          </div>
-        )}
-      </header>
+      }
+      actions={
+        editing &&
+        !selection.edit && (
+          <button
+            className="btn btn-ghost btn-sm"
+            onClick={() => {
+              back(true);
+              if (dirty) confirm('discard');
+              else edit(false);
+            }}
+          >
+            <ArrowLeft size={14} />
+            返回详情
+          </button>
+        )
+      }
+    >
+      {!editing && (
+        <div className="drawer-tabs">
+          {['概览与执行器模型', '当前与最近执行', '版本、mTLS 与安全边界'].map((v, i) => (
+            <button
+              key={v}
+              aria-pressed={tab === i}
+              className={'drawer-tab' + (tab === i ? ' active' : '')}
+              onClick={() => select(i)}
+            >
+              {v}
+              {i === 2 && warning && <span className="dot-warn" aria-label={warning} />}
+              {i === 1 && (
+                <span className={'pill tabular ' + (n.activeRuns ? 'pill-purple' : 'pill-neutral')}>
+                  {n.activeRuns ?? 0}
+                </span>
+              )}
+            </button>
+          ))}
+        </div>
+      )}
       <div className="drawer-body">
         {editing || tab === 0 ? (
           <>
@@ -919,15 +861,34 @@ export function MachineDrawer({
       </footer>
       {modal && (
         <Dialog
-          small
-          title={modal === 'remove' ? '解绑并移除' : '放弃修改'}
-          close={() => {
-            if (!busy) confirm(undefined);
-          }}
+          className="k-modal"
+          title={modal === 'remove' ? '确认解绑并移除 ' + n.hostname + '？' : '放弃未保存的配置？'}
+          closeDisabled={busy}
+          onClose={() => confirm(undefined)}
+          footer={
+            <>
+              <button className="btn btn-secondary" disabled={busy} onClick={() => confirm(undefined)}>
+                取消
+              </button>
+              {modal === 'remove' && active && !n.paused && options.onSave && (
+                <button
+                  disabled={busy || n.canConfigure === false}
+                  className="btn btn-primary"
+                  onClick={() => void submit(false, true)}
+                >
+                  先暂停排空 (Drain)
+                </button>
+              )}
+              <button
+                className="btn btn-danger-soft"
+                disabled={busy || (modal === 'remove' && (active || !reason.trim() || invalidReason))}
+                onClick={() => (modal === 'remove' ? void submit(true) : exit())}
+              >
+                {modal === 'remove' ? '确认解绑移除' : '放弃修改'}
+              </button>
+            </>
+          }
         >
-          <h2 tabIndex={-1} className="drawer-header">
-            {modal === 'remove' ? '确认解绑并移除 ' + n.hostname + '？' : '放弃未保存的配置？'}
-          </h2>
           <div className="drawer-body">
             {modal === 'remove' ? (
               active ? (
@@ -965,29 +926,8 @@ export function MachineDrawer({
               '未保存的节点配置将丢失。'
             )}
           </div>
-          <footer className="drawer-footer">
-            <button className="btn btn-secondary" disabled={busy} onClick={() => confirm(undefined)}>
-              取消
-            </button>
-            {modal === 'remove' && active && !n.paused && options.onSave && (
-              <button
-                disabled={busy || n.canConfigure === false}
-                className="btn btn-primary"
-                onClick={() => void submit(false, true)}
-              >
-                先暂停排空 (Drain)
-              </button>
-            )}
-            <button
-              className="btn btn-danger-soft"
-              disabled={busy || (modal === 'remove' && (active || !reason.trim() || invalidReason))}
-              onClick={() => (modal === 'remove' ? void submit(true) : exit())}
-            >
-              {modal === 'remove' ? '确认解绑移除' : '放弃修改'}
-            </button>
-          </footer>
         </Dialog>
       )}
-    </Dialog>
+    </SlideOverDrawer>
   );
 }

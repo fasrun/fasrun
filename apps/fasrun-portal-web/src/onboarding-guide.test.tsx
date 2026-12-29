@@ -35,14 +35,14 @@ for (const [role, title, facts, count] of [
         await Promise.resolve();
       });
       expect(save).not.toHaveBeenCalled();
-      expect(node.querySelector('dialog')?.textContent).toContain(title);
+      expect(node.querySelector('.fr-intro-welcome')?.textContent).toContain(title);
       expect(node.querySelector('summary')?.textContent).toContain(count + '/4');
       const click = async (selector: string) =>
         act(async () => {
           node.querySelector<HTMLButtonElement>(selector)!.click();
           await Promise.resolve();
         });
-      await click('.intro-actions button');
+      await click('.fr-intro-welcome footer button:last-child');
       await click('.intro-focus button');
       await click('[aria-label="收起引导"]');
       expect(node.querySelector('.fr-guide-mini')?.textContent).toContain(count + '/4');
@@ -93,7 +93,7 @@ it('isolates observed facts per tenant and lets a viewer finish without creating
     await render('a/team', 'viewer');
     await click('[data-fact]');
     expect(save).not.toHaveBeenCalled();
-    await click('dialog li:nth-child(3) button');
+    await click('.fr-intro-welcome li:nth-child(3) button');
     await click('.intro-focus button');
     expect(navigate).toHaveBeenLastCalledWith('/works');
     await click('.intro-focus button:last-child');
@@ -101,7 +101,7 @@ it('isolates observed facts per tenant and lets a viewer finish without creating
     for (const role of ['team_lead', 'org_admin']) {
       await render('b/' + role, role);
       expect(node.querySelector('output')?.textContent).toBe('0/4');
-      await click('dialog li:nth-child(3) button');
+      await click('.fr-intro-welcome li:nth-child(3) button');
       await click('.intro-focus button');
       expect(navigate).toHaveBeenLastCalledWith('/knowledge');
     }

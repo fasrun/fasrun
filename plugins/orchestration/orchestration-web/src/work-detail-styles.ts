@@ -1,5 +1,4 @@
 export const workDetailStyles = `
-.fr-drawer[data-size=lg]:has(.wd){width:min(1160px,100vw)}
 .wd {
   --wd-border: #e2e8f0;
   --wd-text: var(--fasrun-color-text-primary);

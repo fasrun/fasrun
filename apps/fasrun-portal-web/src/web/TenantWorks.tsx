@@ -20,7 +20,7 @@ import {
   type DetailedWorkModel,
   type OrchestrationActions,
 } from '@fasrun/plugin-orchestration-web';
-import { Button, ConfirmDialog, SlideOverDrawer } from '@fasrun/ui';
+import { Button, Dialog, ConfirmDialog, SlideOverDrawer } from '@fasrun/ui';
 import type { PortalAuthSession } from '../auth.js';
 import {
   TodoConflict,
@@ -541,19 +541,16 @@ export function TenantWorks({
       const { edit, stage, seed } = draft;
       if (draft.rejected)
         return (
-          <ComposerModal name="工作已封存" close={cancelEdit}>
-            <section className="wc-leave">
-              <h2>工作已封存</h2>
-              <p>编辑期间工作已结束。以下文字未保存，可复制后再离开。</p>
-              <p>{draft.rejected.title}</p>
-              <p style={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>{draft.rejected.description}</p>
-              <Button onClick={cancelEdit}>关闭</Button>
-            </section>
-          </ComposerModal>
+          <Dialog title="工作已封存" onClose={cancelEdit} footer={<Button onClick={cancelEdit}>关闭</Button>}>
+            {' '}
+            <p>编辑期间工作已结束。以下文字未保存，可复制后再离开。</p>
+            <p>{draft.rejected.title}</p>
+            <p style={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>{draft.rejected.description}</p>
+          </Dialog>
         );
       const repos = props.repos.filter((r) => r.repo === edit.repo && (!edit.teamId || r.teamId === edit.teamId));
       return (
-        <ComposerModal name="编辑工作" close={cancelEdit}>
+        <ComposerModal wide name="编辑工作" close={cancelEdit}>
           <CreateWorkPage
             {...props}
             inDrawer

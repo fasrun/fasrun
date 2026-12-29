@@ -1,7 +1,7 @@
 // C10 Proactive Work Management Page: proactive work rules, org/team 3-tier receive modes (off/observe/auto) with org_admin confirmation dialog & audit notice, and observation records convert-to-work / ignore loop (SF-9 T009, D-3, D-8, R-orchestration-011, R-entry-010, TC-UI-009).
 import { AutomationPanel, type AutomationApi } from './AutomationPanel.js';
 import { useState } from 'react';
-import { Activity, AlertTriangle, Button, Card, CheckCircle2, ShieldCheck, TabularNumber } from '@fasrun/ui';
+import { Dialog, Activity, AlertTriangle, Button, Card, CheckCircle2, ShieldCheck, TabularNumber } from '@fasrun/ui';
 
 export type ProactiveReceiveMode = 'off' | 'observe' | 'auto';
 
@@ -346,21 +346,29 @@ function ProactiveOverview({
 
           {/* Explicit Confirmation Dialog for Switching to Auto Mode */}
           {pendingAutoTarget ? (
-            <div
-              role="dialog"
-              aria-label="切换至自动模式确认"
-              data-testid="c10-auto-confirm-dialog"
-              style={{
-                padding: '12px 14px',
-                borderRadius: 'var(--fasrun-radius, 3px)',
-                border: '1px solid var(--fasrun-color-warning)',
-                backgroundColor: 'var(--fasrun-color-warning-bg)',
-                color: 'var(--fasrun-color-warning)',
-                display: 'grid',
-                gap: '8px',
-                fontSize: '13px',
-              }}
+            <Dialog
+              title="切换至自动模式确认"
+              testId="c10-auto-confirm-dialog"
+              onClose={() => setPendingAutoTarget(null)}
+              footer={
+                <>
+                  <Button variant="secondary" onClick={() => setPendingAutoTarget(null)}>
+                    取消
+                  </Button>
+
+                  <Button
+                    variant="primary"
+                    disabled={readOnly || !isOrgAdmin}
+                    data-testid="c10-confirm-auto-btn"
+                    onClick={confirmAutoSwitch}
+                  >
+                    <ShieldCheck size={14} aria-hidden="true" />
+                    <span>{isOrgAdmin ? '组织管理员确认开启自动模式（记审计）' : '仅组织管理员可确认'}</span>
+                  </Button>
+                </>
+              }
             >
+              {' '}
               <div style={{ display: 'flex', alignItems: 'center', gap: '8px', fontWeight: 700 }}>
                 <AlertTriangle size={16} aria-hidden="true" />
                 <span>
@@ -371,21 +379,7 @@ function ProactiveOverview({
                 此变更须由组织管理员显式确认并写入只追加审计事件 <code>orchestration.proactive_mode.changed</code>
                 ；切换后命中启用规则的事件将在待决定上限内自动创建工作。
               </p>
-              <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
-                <Button
-                  variant="primary"
-                  disabled={readOnly || !isOrgAdmin}
-                  data-testid="c10-confirm-auto-btn"
-                  onClick={confirmAutoSwitch}
-                >
-                  <ShieldCheck size={14} aria-hidden="true" />
-                  <span>{isOrgAdmin ? '组织管理员确认开启自动模式（记审计）' : '仅组织管理员可确认'}</span>
-                </Button>
-                <Button variant="secondary" onClick={() => setPendingAutoTarget(null)}>
-                  取消
-                </Button>
-              </div>
-            </div>
+            </Dialog>
           ) : null}
         </div>
       </Card>

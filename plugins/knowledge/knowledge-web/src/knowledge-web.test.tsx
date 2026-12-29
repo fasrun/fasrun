@@ -328,8 +328,8 @@ describe('@fasrun/plugin-knowledge-web B9 & B10', () => {
       click('.proposal-strip-head button');
       expect(container.querySelector('.proposal-trigger')?.getAttribute('aria-expanded')).toBe('false');
       click('#panel-processes .row-actions-cell .btn-secondary');
-      expect(container.querySelector('dialog')?.textContent).toContain('AGY · 模型 neon · 推理强度 高');
-      click('dialog .process-modes button:last-child');
+      expect(container.querySelector('[role=dialog]')?.textContent).toContain('AGY · 模型 neon · 推理强度 高');
+      click('[role=dialog] .process-modes button:last-child');
       const lines = Array.from(container.querySelectorAll('.process-line code'), (n) => n.textContent);
       expect(lines[0]).toBe('# fasrun/workflows/small-change.yaml');
       expect(parse(lines.join('\n'))).toMatchObject({
@@ -452,9 +452,9 @@ describe('@fasrun/plugin-knowledge-web B9 & B10', () => {
     try {
       await click('.page-header-right .btn-primary');
       expect(container.querySelector('.drawer-title')?.textContent).toBe('新建团队工作流');
-      expect(container.querySelector<HTMLInputElement>('dialog input[readonly]')?.value).toBe('核心研发组');
+      expect(container.querySelector<HTMLInputElement>('[role=dialog] input[readonly]')?.value).toBe('核心研发组');
       expect(container.querySelectorAll('.canvas .step-node')).toHaveLength(4);
-      fill('dialog input[required]', '紧急修复');
+      fill('[role=dialog] input[required]', '紧急修复');
       await click('[data-rule="bug"]');
       await click('[data-rule="standard"]');
       await click('.canvas .step-node:last-child');
@@ -516,7 +516,7 @@ describe('@fasrun/plugin-knowledge-web B9 & B10', () => {
       await click('.fr-list-options .process-filter');
       await click('.fr-list-options [role=option]:nth-child(4)');
       await click('.clone-flow');
-      expect(get('dialog input[required]').value).toContain('（自定义副本）');
+      expect(get('[role=dialog] input[required]').value).toContain('（自定义副本）');
       expect(get('[data-rule=scan]').getAttribute('aria-pressed')).toBe('true');
       await click('.insert-step');
       await click('[aria-label="右移步骤"]');
@@ -535,7 +535,7 @@ describe('@fasrun/plugin-knowledge-web B9 & B10', () => {
       expect(get('.route-simulator .d-card').textContent).toContain('条件命中');
       expect(get('.route-simulator .d-card').textContent).toContain('（草稿）');
       expect(saveProcess).not.toHaveBeenCalled();
-      await click('.k-modal .fr-drawer-close');
+      await click('.k-modal .fr-dialog-close');
       await click('.drawer-footer .btn-primary');
       const saved: unknown = saveProcess.mock.calls[0]?.[0];
       expect(saved).toHaveProperty('templateKey', expect.stringMatching(/^flow-/));
@@ -564,7 +564,7 @@ describe('@fasrun/plugin-knowledge-web B9 & B10', () => {
     );
     try {
       act(() => container.querySelector<HTMLButtonElement>('.text-action-btn')!.click());
-      expect(container.querySelector('dialog')?.textContent).toContain('保存时保留原值');
+      expect(container.querySelector('[role=dialog]')?.textContent).toContain('保存时保留原值');
       expect(container.querySelector('.canvas')).toBeNull();
       const max = container.querySelector<HTMLInputElement>('[name=maxReplans]')!;
       const submit = container.querySelector<HTMLButtonElement>('.drawer-footer .btn-primary')!;
@@ -674,13 +674,13 @@ describe('@fasrun/plugin-knowledge-web B9 & B10', () => {
     try {
       await click('.proposal-trigger');
       await click('.proposal-actions .btn-ghost');
-      expect(get('dialog').textContent).toContain('WRK-1001');
-      await click('dialog a[href*="WRK-1001"]');
+      expect(get('[role=dialog]').textContent).toContain('WRK-1001');
+      await click('[role=dialog] a[href*="WRK-1001"]');
       expect(openWork).toHaveBeenCalledWith('WRK-1001');
       expect(get('.diff-before').textContent).toContain(String(flow.gateTimeoutHours));
       expect(get('.diff-after').textContent).toContain('72');
-      const submit = get('dialog .drawer-footer .btn-primary');
-      const note = get('dialog textarea');
+      const submit = get('.fr-dialog > footer .btn-primary');
+      const note = get('[role=dialog] textarea');
       for (const value of ['短意见', '请补充时限依据']) {
         act(() => {
           Reflect.set(HTMLTextAreaElement.prototype, 'value', value, note);
@@ -688,13 +688,13 @@ describe('@fasrun/plugin-knowledge-web B9 & B10', () => {
         });
         expect(submit.disabled).toBe(value.length < 6);
       }
-      await click('dialog .drawer-footer .btn-primary');
+      await click('.fr-dialog > footer .btn-primary');
       expect(reviewProposal).toHaveBeenCalledWith('process_template', 'reject', '请补充时限依据');
       await click('.proposal-row:nth-child(2) .btn-primary');
       expect(get('.proposal-patch .diff-after').textContent).toContain('build: make');
-      expect(get('dialog').textContent).toContain('采纳仅生成待审 PR 草案');
+      expect(get('[role=dialog]').textContent).toContain('采纳仅生成待审 PR 草案');
       expect(reviewProposal).toHaveBeenCalledOnce();
-      await click('dialog .drawer-footer .btn-primary');
+      await click('.fr-dialog > footer .btn-primary');
       expect(reviewProposal).toHaveBeenLastCalledWith('fasfile', 'approve', '');
     } finally {
       unmount();
@@ -732,12 +732,12 @@ describe('@fasrun/plugin-knowledge-web B9 & B10', () => {
       expect(panel.textContent).toContain('进行中 2 项');
       await click('#panel-processes .row-actions-cell .btn-secondary');
       expect(container.querySelector('.drawer-sub-row')?.textContent).toContain('v2.0 · 当前');
-      expect(container.querySelector('dialog .process-preview')?.textContent).toContain('fasrun/workflows/');
-      expect(container.querySelector('dialog .process-source')).toBeNull();
-      await click('dialog .process-preview button:nth-child(2)');
-      expect(container.querySelector('dialog .process-source')?.textContent).toContain('version: v2.0');
+      expect(container.querySelector('[role=dialog] .process-preview')?.textContent).toContain('fasrun/workflows/');
+      expect(container.querySelector('[role=dialog] .process-source')).toBeNull();
+      await click('[role=dialog] .process-preview button:nth-child(2)');
+      expect(container.querySelector('[role=dialog] .process-source')?.textContent).toContain('version: v2.0');
       await click('.process-versions button:last-child');
-      expect(container.querySelector('dialog .process-source')?.textContent).toContain('version: v1.0');
+      expect(container.querySelector('[role=dialog] .process-source')?.textContent).toContain('version: v1.0');
       expect(errors.mock.calls.flat().join(' ')).not.toContain('Encountered two children with the same key');
       expect(container.querySelector('.drawer-footer .btn-primary')).toBeNull();
       await click('.drawer-footer .btn-secondary');
@@ -746,12 +746,12 @@ describe('@fasrun/plugin-knowledge-web B9 & B10', () => {
       await click('.text-action-btn');
       expect(container.querySelector('.drawer-sub-row')?.textContent).toContain('v2.0 → v2.1');
       await click('.drawer-back');
-      expect(container.querySelector('dialog .process-preview')).not.toBeNull();
+      expect(container.querySelector('[role=dialog] .process-preview')).not.toBeNull();
       await click('.drawer-footer .btn-primary');
-      await click('dialog .chapter-chip:nth-child(2) input');
+      await click('[role=dialog] .chapter-chip:nth-child(2) input');
       await click('.drawer-back');
-      expect(container.querySelector('dialog dialog')?.textContent).toContain('放弃修改');
-      await click('dialog dialog .btn-secondary');
+      expect(container.querySelector('.fr-drawer .fr-dialog')?.textContent).toContain('放弃修改');
+      await click('.fr-drawer .fr-dialog .btn-secondary');
       const block = '[data-testid="process-spec-levels"]';
       expect(container.querySelector<HTMLInputElement>(block + ' tbody tr:nth-child(2) input')!.checked).toBe(true);
       await click(block + ' tbody tr:first-child input');
@@ -770,7 +770,7 @@ describe('@fasrun/plugin-knowledge-web B9 & B10', () => {
           },
         }),
       );
-      expect(container.querySelector('dialog')).toBeNull();
+      expect(container.querySelector('[role=dialog]')).toBeNull();
       expect(
         (await axe.run(container)).violations.filter((v) => v.impact === 'serious' || v.impact === 'critical'),
       ).toEqual([]);
@@ -827,7 +827,7 @@ describe('@fasrun/plugin-knowledge-web B9 & B10', () => {
         expect(container.querySelectorAll('.custom-chapter')).toHaveLength(index);
         if (index === 0) {
           click('.chapter-add');
-          const field = container.querySelector<HTMLInputElement>('dialog input[required]')!;
+          const field = container.querySelector<HTMLInputElement>('[role=dialog] input[required]')!;
           act(() => {
             Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(field, '安全目标');
             field.dispatchEvent(new Event('input', { bubbles: true }));
@@ -836,7 +836,7 @@ describe('@fasrun/plugin-knowledge-web B9 & B10', () => {
           click('.custom-chapter button');
         }
         await act(async () => {
-          container.querySelector<HTMLButtonElement>('dialog button[type="submit"]')!.click();
+          container.querySelector<HTMLButtonElement>('[role=dialog] button[type="submit"]')!.click();
           await Promise.resolve();
         });
         expect(saveTemplate).toHaveBeenLastCalledWith(
@@ -874,7 +874,7 @@ describe('@fasrun/plugin-knowledge-web B9 & B10', () => {
       expect(container.querySelector(nav + '[aria-pressed=true]')?.textContent).toBe('设计');
       expect(container.querySelector('.templates-body .process-preview')?.textContent).toContain('design.md');
       click('.fr-list-create .chapter-add');
-      expect(container.querySelector('dialog .drawer-title')?.textContent).toContain('新增定制章节');
+      expect(container.querySelector('.fr-dialog > header')?.textContent).toContain('新增定制章节');
     } finally {
       unmount();
     }
@@ -894,18 +894,18 @@ describe('@fasrun/plugin-knowledge-web B9 & B10', () => {
       const action = '.page-header-right .btn-primary';
       expect(container.querySelector(action)?.textContent).toContain('新建规范');
       click(action);
-      expect(container.querySelector('dialog .drawer-title')?.textContent).toBe('新建规范');
-      expect(container.querySelector('dialog [role=combobox]')?.textContent).toContain('工程协作');
-      expect(container.querySelector('dialog')?.textContent).toContain('全组织');
-      click('dialog .drawer-tabs button:last-child');
-      expect(container.querySelector('dialog textarea')).toBeNull();
-      expect(container.querySelector('dialog .d-card')?.textContent).toContain('工程协作');
-      click('dialog .fr-drawer-close');
+      expect(container.querySelector('[role=dialog] .drawer-title')?.textContent).toBe('新建规范');
+      expect(container.querySelector('[role=dialog] [role=combobox]')?.textContent).toContain('工程协作');
+      expect(container.querySelector('[role=dialog]')?.textContent).toContain('全组织');
+      click('[role=dialog] .drawer-tabs button:last-child');
+      expect(container.querySelector('[role=dialog] textarea')).toBeNull();
+      expect(container.querySelector('[role=dialog] .d-card')?.textContent).toContain('工程协作');
+      click('[role=dialog] .fr-drawer-close');
       click('#panel-guidelines .row-actions-cell button');
-      expect(container.querySelector('dialog .drawer-sub-row')?.textContent).toContain('组织规范 · 只读');
-      click('dialog .process-modes button:last-child');
-      expect(container.querySelector('dialog .process-source-bar')?.textContent).toContain('org-policies/');
-      click('dialog .fr-drawer-close');
+      expect(container.querySelector('[role=dialog] .drawer-sub-row')?.textContent).toContain('组织规范 · 只读');
+      click('[role=dialog] .process-modes button:last-child');
+      expect(container.querySelector('[role=dialog] .process-source-bar')?.textContent).toContain('org-policies/');
+      click('[role=dialog] .fr-drawer-close');
       click('#tab-processes');
       expect(container.querySelector(action)?.textContent).toContain('新建工作流');
     } finally {

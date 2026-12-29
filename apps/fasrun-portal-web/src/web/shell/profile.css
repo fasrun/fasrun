@@ -8,10 +8,7 @@
   border-radius: var(--fasrun-radius, 3px);
   box-sizing: border-box;
 }
-.fr-shell .fr-drawer[data-testid='profile-drawer'] {
-  width: min(680px, 100vw);
-  max-width: 100vw;
-}
+
 .fr-drawer[data-fullscreen] .fr-drawer-heading,
 [data-testid='profile-drawer'] .fr-drawer-heading,
 .pc-heading {
@@ -165,9 +162,7 @@
 [data-theme='light'] .pc-nav button[aria-selected='true'] small {
   color: white;
 }
-[data-testid='profile-drawer'] .fr-drawer-close {
-  --fr-close-fg: var(--fasrun-color-text-muted);
-}
+
 .pc-body {
   min-height: 0;
   min-width: 0;

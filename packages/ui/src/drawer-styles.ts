@@ -1,42 +1,118 @@
 // Important declarations in this layer precede unlayered plugin styles, even late
 // stylesheets and inline sizing. Stop at nested dialogs and keep page forms independent.
 export const FASRUN_DRAWER_CSS = `
+/* SlideOverDrawer is the only drawer shell.
+   Always set the local variables on each root so nested drawers start fresh. */
+.fr-drawer {
+  --fr-slide-offset:100%;
+  --fr-drawer-width: var(--fasrun-drawer-md);
+  --fr-drawer-inset: var(--fasrun-drawer-inset, 24px);
+  --fr-drawer-action-size: var(--fasrun-drawer-action-size, 32px);
+  --fr-drawer-action-radius: var(--fasrun-drawer-action-radius, var(--fasrun-radius-sm, 6px));
+  --fr-drawer-icon: 16px;
+  --fr-drawer-title: 16px;
+  --fr-drawer-header-y: var(--fasrun-drawer-header-y, 14px);
+  --fr-drawer-gap: var(--fasrun-drawer-gap, 8px);
+  --fr-drawer-footer: 10px var(--fr-drawer-inset) calc(10px + env(safe-area-inset-bottom));
+  --fr-drawer-body: 14px var(--fr-drawer-inset) 20px;
+  width: var(--fr-drawer-width);
+  max-width: 100vw;
+  height: 100dvh;
+  max-height: 100dvh;
+  box-sizing: border-box;
+  border-radius: 0 !important;
+  overscroll-behavior: contain;
+}
+.fr-drawer[data-size=navigation] {
+  --fr-drawer-width:var(--fasrun-drawer-navigation-width,min(260px,85vw));
+  --fr-drawer-header-y:10px;
+  --fr-slide-offset:-100%;
+  justify-self:start;
+}
+.fr-drawer[data-size=navigation] > .fr-overlay-content {overflow:auto}
+.fr-drawer[data-size=sm] { --fr-drawer-width: var(--fasrun-drawer-sm); }
+.fr-drawer[data-size=lg] { --fr-drawer-width: var(--fasrun-drawer-lg); }
+.fr-drawer:where([data-size=preview], [data-size=notifications]) {
+  --fr-drawer-width: var(--fasrun-drawer-preview-width, 460px);
+  --fr-drawer-inset: var(--fasrun-drawer-preview-inset, 16px);
+  --fr-drawer-action-size: var(--fasrun-drawer-preview-action-size, 26px);
+  --fr-drawer-title: 15px;
+  --fr-drawer-icon: 14px;
+  --fr-drawer-body: 14px var(--fr-drawer-inset) 24px;
+}
+.fr-drawer[data-size=detail] {
+  --fr-drawer-width: var(--fasrun-drawer-detail-width, min(1240px, 94vw));
+  --fr-drawer-title: 17px;
+}
+@media (max-width:760px) {
+  .fr-drawer[data-size=detail] { --fr-drawer-width: 100vw; --fr-drawer-title: 15px; }
+}
+@media (max-width:600px) {
+  .fr-drawer {
+    --fr-drawer-inset: var(--fasrun-drawer-mobile-inset, 14px);
+  }
+}
+@media (prefers-reduced-motion:no-preference) {
+  .fr-drawer:is([data-size=preview],[data-size=detail]) { transition: width var(--fr-slide-timing); }
+}
+.fr-backdrop[data-drawer=true] { grid-template-columns: minmax(0,1fr); overflow: clip; }
+.fr-drawer[data-layout=panel] > .fr-overlay-content { display:flex; flex-direction:column; padding:0; overflow:hidden; gap:0; }
+.fr-drawer > header {
+  display:flex;
+  align-items:center;
+  flex:none;
+  box-sizing:border-box;
+  gap:var(--fr-drawer-gap);
+  padding:var(--fr-drawer-header-y) var(--fr-drawer-inset);
+  border-bottom:1px solid var(--fasrun-border-default);
+  font-size:var(--fr-drawer-title);
+}
+.fr-drawer > header > strong { flex:1; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; font-weight:600; }
+.fr-drawer-heading { flex:1; min-width:0; overflow-wrap:anywhere; }
+.fr-drawer-heading p { font:400 12px/18px var(--fasrun-font-sans); color:var(--fasrun-color-text-muted); margin:2px 0 0; }
+.fr-drawer > header[data-custom-heading] {
+  display:block;
+  position:relative;
+  padding:0;
+  max-height:53dvh;
+  overflow:auto;
+  overscroll-behavior:contain;
+}
+.fr-drawer > header[data-custom-heading] > .fr-drawer-close {
+  position:absolute;
+  right:var(--fr-drawer-inset);
+  top:var(--fr-drawer-close-top, var(--fr-drawer-header-y));
+}
+.fr-drawer > header[data-custom-heading] .fr-drawer-actions { anchor-name:--fr-drawer-actions; }
+.fr-drawer[data-size=preview] > header[data-custom-heading] > .fr-drawer-close {
+  top:anchor(--fr-drawer-actions top, var(--fr-drawer-close-top, var(--fr-drawer-header-y)));
+}
+.fr-backdrop[data-drawer=true]{background:transparent}
+.fr-backdrop[data-drawer=true]::before{content:"";position:absolute;inset:0;z-index:-1;pointer-events:none}
+.fr-backdrop[data-drawer=true]::before{background:rgba(15,23,42,.30);backdrop-filter:blur(2px)}
+@media(prefers-reduced-motion:no-preference){
+ .fr-backdrop[data-drawer=true]{--fr-slide-timing:280ms cubic-bezier(.16,1,.3,1);--fr-fade-timing:220ms ease}
+ .fr-drawer{animation:fr-slide var(--fr-slide-timing)}
+ .fr-backdrop[data-drawer=true]::before{animation:fr-drawer-fade var(--fr-fade-timing)}
+ .fr-backdrop[data-drawer=true][data-exiting]::before{animation:fr-drawer-fade-out var(--fr-fade-timing) both}
+ .fr-backdrop[data-exiting]>.fr-drawer{animation:fr-slide-out var(--fr-slide-timing) both}
+}
+.fr-backdrop[data-exiting]{pointer-events:none;overflow:hidden}
+@keyframes fr-slide-out{from{transform:var(--fr-exit-from,translateX(0))}to{transform:translateX(var(--fr-slide-offset,100%))}}
+@keyframes fr-drawer-fade-out{from{opacity:var(--fr-exit-opacity,1)}to{opacity:0}}
+@keyframes fr-slide{from{transform:translateX(var(--fr-slide-offset,100%))}to{transform:translateX(0)}}
+@keyframes fr-drawer-fade{from{opacity:0}to{opacity:1}}
 @layer fasrun-drawer {
-  @scope (.fr-drawer:not([data-layout=panel]), dialog.fr-drawer-motion) to (.fr-backdrop, dialog, .fr-dialog) {
-    :scope > :is(header, .drawer-header, .fr-drawer-header) {
-      box-sizing: border-box !important;
-      padding: 16px 24px !important;
-      gap: 16px !important;
-      height: auto !important;
-      min-height: 0 !important;
-      flex-shrink: 0 !important;
-      border-bottom: 1px solid var(--fasrun-border-default) !important;
-    }
+  @scope (.fr-drawer:not([data-layout=panel])) to (.fr-backdrop, .fr-dialog) {
     :scope > :is(header, .drawer-header, .fr-drawer-header) :is(h2, strong, .drawer-title),
     :scope > h2.drawer-header, .fr-drawer-heading {
-      font: 600 16px/1.35 var(--fasrun-font-sans) !important;
+      font: 600 var(--fr-drawer-title)/1.35 var(--fasrun-font-sans) !important;
       letter-spacing: normal !important;
       margin: 0 !important;
     }
-    :scope > :is(header, .drawer-header, .fr-drawer-header) > button:not([data-icon-only], .fr-drawer-close, [role=tab], :has(> svg:only-child)[aria-label]),
-    :scope > :is(header, .drawer-header, .fr-drawer-header) .fr-drawer-actions > button:not([data-icon-only], .fr-drawer-close) {
-      box-sizing: border-box !important;
-      height: 36px !important;
-      min-height: 36px !important;
-      padding: 0 14px !important;
-      gap: 8px !important;
-      font: 600 14px/1.2 var(--fasrun-font-sans) !important;
-    }
-    :scope > header > [data-icon-only], .fr-drawer-close {
-      box-sizing: border-box !important;
-      width: 32px !important;
-      height: 32px !important;
-      padding: 0 !important;
-      flex: none !important;
-    }
     :scope > .fr-overlay-content, :scope > .drawer-body, .fr-form-body {
       box-sizing: border-box !important;
-      padding: 14px 24px 20px !important;
+      padding: var(--fr-drawer-body) !important;
       gap: 12px !important;
       min-height: 0 !important;
     }
@@ -55,24 +131,10 @@ export const FASRUN_DRAWER_CSS = `
     }
     :scope > :is(footer, .drawer-footer), .fr-form-footer {
       box-sizing: border-box !important;
-      padding: 16px 24px calc(16px + env(safe-area-inset-bottom)) !important;
-      gap: 8px !important;
+      padding: var(--fr-drawer-footer) !important;
+      gap: var(--fr-drawer-gap) !important;
       flex: none !important;
       border-top: 1px solid var(--fasrun-border-default) !important;
-    }
-    :scope > footer.fr-drawer-footer-compact {
-      padding: 12px 22px calc(12px + env(safe-area-inset-bottom)) !important;
-    }
-    :scope > footer.fr-drawer-footer-compact button {
-      min-height: 30px !important;
-      font: 500 12.5px/1.2 var(--fasrun-font-sans) !important;
-    }
-    :scope > footer.fr-drawer-footer-compact .btn-primary {
-      color: white !important;
-      background: #2563eb !important;
-    }
-    :scope > footer.fr-drawer-footer-compact .btn-primary:hover:not(:disabled) {
-      background: #1d4ed8 !important;
     }
     form, [data-fasrun-form], .drawer-body {
       font: 400 13px/1.5 var(--fasrun-font-sans) !important;
@@ -151,18 +213,74 @@ export const FASRUN_DRAWER_CSS = `
     @media(max-width:768px) {
       .fr-form-grid, .two-col-fields { grid-template-columns: minmax(0,1fr) !important; }
     }
-    @media(max-width:540px) {
-      :scope > :is(header,.drawer-header,.fr-drawer-header),
-      :scope > footer.fr-drawer-footer-compact, .fr-form-body, :scope > .drawer-body, .fr-form-footer, .drawer-footer {
-        padding-inline: 14px !important;
-      }
-      :scope > header { gap: 6px !important; }
-    }
   }
-  @scope (.fr-drawer, dialog.fr-drawer-motion) to (.fr-backdrop, dialog, .fr-dialog) {
+  @scope (.fr-drawer) to (.fr-backdrop, .fr-dialog) {
     :scope {
       font: 400 13px/1.5 var(--fasrun-font-sans) !important;
     }
+    :scope > .fr-overlay-content > .drawer-tabs {
+      flex:none; margin:0 !important; padding-inline:var(--fr-drawer-inset);
+      border-bottom:1px solid var(--fasrun-border-default);
+    }
+    :scope > .fr-overlay-content > .drawer-body {
+      flex:1; min-height:0; overflow:auto; overscroll-behavior:contain;
+      padding:var(--fr-drawer-body) !important;
+      gap:12px !important;
+    }
+    :scope > .fr-overlay-content > .drawer-footer {
+      flex:none; padding:var(--fr-drawer-footer) !important;
+      border-top:1px solid var(--fasrun-border-default) !important;
+      gap:var(--fr-drawer-gap) !important;
+    }
+    :scope > header:not([data-custom-heading]) {
+      padding:var(--fr-drawer-header-y) var(--fr-drawer-inset) !important;
+      gap:var(--fr-drawer-gap) !important;
+      height:auto !important;
+      min-height:0 !important;
+      border-bottom:1px solid var(--fasrun-border-default) !important;
+    }
+    :scope > header:not([data-custom-heading]) :is(h2,.drawer-title) {
+      font:600 var(--fr-drawer-title)/1.35 var(--fasrun-font-sans) !important;
+      margin:0 !important;
+      overflow-wrap:anywhere;
+    }
+    :scope > :is(header,.drawer-header,.fr-drawer-header) > button:not([role=tab]),
+    :scope > :is(header,.drawer-header,.fr-drawer-header) :is(.fr-drawer-actions > button,.fr-drawer-action,.drawer-back),
+    .fr-drawer-close {
+      box-sizing:border-box !important;
+      height:var(--fr-drawer-action-size) !important;
+      min-height:var(--fr-drawer-action-size) !important;
+      border-radius:var(--fr-drawer-action-radius) !important;
+    }
+    :scope > header > button:not([data-icon-only],.icon-btn,.fr-drawer-close,[role=tab],:has(> svg:only-child)[aria-label]) {
+      padding:0 12px !important;
+      gap:6px !important;
+      font:600 13px/1.2 var(--fasrun-font-sans) !important;
+    }
+    :scope > header > :is([data-icon-only],button.icon-btn), .fr-drawer-close {
+      width:var(--fr-drawer-action-size) !important;
+      min-width:var(--fr-drawer-action-size) !important;
+      padding:0 !important;
+      flex:none !important;
+    }
+    .fr-drawer-close {
+      display:inline-flex !important;
+      align-items:center !important;
+      justify-content:center !important;
+      border:1px solid var(--fasrun-border-default) !important;
+      background:var(--fasrun-bg-surface) !important;
+      color:var(--fasrun-color-text-primary) !important;
+      box-shadow:none !important;
+      cursor:pointer;
+      transition:background-color .15s,border-color .15s;
+    }
+    .fr-drawer-close:disabled {opacity:.55;cursor:not-allowed}
+    .fr-drawer-close svg { width:var(--fr-drawer-icon) !important; height:var(--fr-drawer-icon) !important; }
+    .fr-drawer-close:is(:hover,:focus-visible) {
+      background:var(--fasrun-bg-subtle) !important;
+      border-color:var(--fasrun-border-strong) !important;
+    }
+    .fr-drawer-close:focus-visible { outline:2px solid var(--fasrun-brand-500) !important; outline-offset:2px !important; }
     :scope[data-fullscreen] {
       width: 100vw !important;
       height: 100dvh !important;
@@ -172,16 +290,13 @@ export const FASRUN_DRAWER_CSS = `
     }
     :scope[data-fullscreen] > header {
       height: 58px !important;
-      padding: 0 28px !important;
+      padding: 0 var(--fr-drawer-inset) !important;
       background: var(--fasrun-bg-surface);
     }
     :scope[data-fullscreen] > .fr-overlay-content {
       padding: 0 !important;
       display: flex !important;
       background: var(--fasrun-bg-canvas);
-    }
-    @media(max-width:540px) {
-      :scope[data-fullscreen] > header { padding-inline: 14px !important; }
     }
   }
 }

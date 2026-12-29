@@ -1,9 +1,9 @@
 import { FailureCard, FindingCard } from './FailureCard.js';
 import { traceGaps } from './trace-gaps.js';
 import type { SpecChange, SpecChangeView, SpecLifecycle } from '@fasrun/plugin-spec-common';
-import { Archive, WorkLink, fieldText, Overlay, Close, Changes, ConfirmChange, type Submit } from './Lifecycle.js';
+import { Archive, WorkLink, fieldText, Changes, ConfirmChange, type Submit } from './Lifecycle.js';
 import { useEffect, useState } from 'react';
-import { Copy, FileText, Check, Plus, Eye, ArrowRight, X, AlertTriangle } from '@fasrun/ui';
+import { SlideOverDrawer, Copy, FileText, Check, Plus, Eye, ArrowRight, X, AlertTriangle } from '@fasrun/ui';
 import type { SpecWebActions, SpecRequirementItem, SpecDriftFindingView, SpecScenarioItem } from './types.js';
 
 export type InspectorTab = 'source' | 'tests' | 'drifts' | 'changes';
@@ -215,41 +215,44 @@ export function SpecInspector({
     confirmed: true as const,
   };
   return (
-    <Overlay close={close} label="规格与追溯检查器">
-      <header className="drawer-header">
-        <div className="drawer-header-top">
-          <div>
-            <div className="drawer-sub-row">
-              <span className="pill pill-neutral mono">现行 · {branch}</span>
-              <span className="pill pill-blue mono">{spec.id}</span>
-              {modifying && <span className="pill pill-orange">{modifying}</span>}
-              {issues ? (
-                <span className="pill pill-red">{issues} 项失败/异常</span>
-              ) : passed && checked ? (
-                <span className="pill pill-green">全部通过</span>
-              ) : (
-                <span className="pill pill-neutral">{workflow ?? (checked ? '主干未采集' : '未核对')}</span>
-              )}
-            </div>
-            <h2 className="drawer-title">
-              {spec.id} {spec.title}
-            </h2>
+    <SlideOverDrawer
+      layout="panel"
+      size="lg"
+      className="drawer"
+      onClose={close}
+      title="规格与追溯检查器"
+      heading={
+        <div>
+          <div className="drawer-sub-row">
+            <span className="pill pill-neutral mono">现行 · {branch}</span>
+            <span className="pill pill-blue mono">{spec.id}</span>
+            {modifying && <span className="pill pill-orange">{modifying}</span>}
+            {issues ? (
+              <span className="pill pill-red">{issues} 项失败/异常</span>
+            ) : passed && checked ? (
+              <span className="pill pill-green">全部通过</span>
+            ) : (
+              <span className="pill pill-neutral">{workflow ?? (checked ? '主干未采集' : '未核对')}</span>
+            )}
           </div>
-          <Close onClick={close} />
+          <h2 className="drawer-title">
+            {spec.id} {spec.title}
+          </h2>
         </div>
-        <div className="drawer-tabs">
-          {(Object.keys(tabs) as InspectorTab[]).map((k) => (
-            <button
-              key={k}
-              className={'drawer-tab ' + (k === tab ? 'active' : '')}
-              aria-pressed={k === tab}
-              onClick={() => setTab(k)}
-            >
-              {tabs[k]}
-            </button>
-          ))}
-        </div>
-      </header>
+      }
+    >
+      <div className="drawer-tabs">
+        {(Object.keys(tabs) as InspectorTab[]).map((k) => (
+          <button
+            key={k}
+            className={'drawer-tab ' + (k === tab ? 'active' : '')}
+            aria-pressed={k === tab}
+            onClick={() => setTab(k)}
+          >
+            {tabs[k]}
+          </button>
+        ))}
+      </div>
       <div className="drawer-body" key={tab}>
         {tab === 'source' && (
           <>
@@ -643,6 +646,6 @@ export function SpecInspector({
       {delta && submit && (
         <ConfirmChange delta={delta} submit={submit} cancel={() => setDelta(undefined)} done={close} />
       )}
-    </Overlay>
+    </SlideOverDrawer>
   );
 }

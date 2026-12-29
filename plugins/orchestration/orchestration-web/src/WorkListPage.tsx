@@ -532,7 +532,7 @@ export function WorkListPage({
         e.isComposing ||
         e.altKey ||
         popup ||
-        document.querySelector('[role=dialog],dialog[open],[role=listbox]')
+        document.querySelector('[role=dialog],[role=listbox]')
       )
         return;
       const k = e.key.toLowerCase();
@@ -1066,7 +1066,7 @@ export function WorkListPage({
             canViewCost={canViewCost}
           />
         ) : (
-          <SlideOverDrawer title="工作快览" layout="panel" size="sm" onClose={closePreview}>
+          <SlideOverDrawer title="工作快览" layout="panel" size="preview" onClose={closePreview}>
             <Preview
               key={quick.work.id}
               context={renderContext?.(quick.work.id, '活动')}

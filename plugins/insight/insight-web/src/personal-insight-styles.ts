@@ -39,12 +39,7 @@ export const insightStyles = `
 .ins-page .ip-meter i{display:block;height:100%;background:var(--blue);border-radius:inherit}
 .ins-page .ip-empty{padding:36px 12px;text-align:center}
 .ins-page .ip-stack{display:grid;align-content:start;gap:12px}
-.ins-page .ip-drawer{color:var(--ink);background:var(--soft);width:min(680px,100vw);height:100dvh;max-height:100dvh;max-width:100vw;border:0;inset:0 0 0 auto;padding:0;margin:0;box-shadow:-6px 0 40px #0f172a29}
-.ins-page.ins-activity .ip-drawer{width:min(660px,100vw)}
-.ins-page .ip-drawer>.ip-between{position:sticky;top:0;background:var(--surface);padding:18px 22px;border-bottom:1px solid var(--line);z-index:2;flex-wrap:nowrap}
 .ins-page .ip-drawer h2{font-size:17px}
-.ins-page .ip-drawer .fr-drawer-close{width:32px;flex:none;border:0;box-shadow:none;padding:0}
-.ins-page .ip-drawer section{display:grid;gap:14px;padding:18px 22px}
 .ins-page .ip-drawer textarea{height:100px;width:100%;padding:10px}
 .ins-page summary{cursor:pointer}
 .ins-page .ip-link{color:var(--textblue);font-weight:600}

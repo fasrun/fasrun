@@ -1,6 +1,6 @@
 import { isSearchShortcut } from '@fasrun/ui';
-import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
-import { X, ChevronDown, RefreshCw, animateDrawerExit } from '@fasrun/ui';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { ChevronDown, RefreshCw, SlideOverDrawer } from '@fasrun/ui';
 import { insightStyles } from './personal-insight-styles.js';
 export type LoadReport<T> = (offset: number, signal: AbortSignal) => Promise<T>;
 export function useReport<T extends { orgId: string; scope: { memberId: string; teamIds: readonly string[] | null } }>(
@@ -104,38 +104,10 @@ export function Surface({
   );
 }
 export function Drawer({ title, close, children }: { title: string; close: () => void; children: ReactNode }) {
-  const el = useRef<HTMLDialogElement>(null);
-  useLayoutEffect(() => {
-    const d = el.current!;
-    d.showModal?.();
-    return () => {
-      if (d.open) {
-        animateDrawerExit(d);
-        d.close();
-      }
-    };
-  }, []);
   return (
-    <dialog
-      ref={el}
-      aria-label={title}
-      className="ip-drawer fr-drawer-motion"
-      onCancel={(e) => {
-        e.preventDefault();
-        close();
-      }}
-      onClick={(e) => {
-        if (e.target === el.current && e.clientX < el.current.getBoundingClientRect().left) close();
-      }}
-    >
-      <div className="ip-between fr-drawer-header">
-        <h2>{title}</h2>
-        <button type="button" aria-label="关闭" className="fr-drawer-close" onClick={close}>
-          <X size={17} />
-        </button>
-      </div>
-      <section className="fr-form-body">{children}</section>
-    </dialog>
+    <SlideOverDrawer title={title} onClose={close} className="ip-drawer">
+      <section>{children}</section>
+    </SlideOverDrawer>
   );
 }
 export function Switcher({

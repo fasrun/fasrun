@@ -38,6 +38,7 @@ export function DetailActions({ controls, trace }: { controls: ReactNode; trace:
     >
       <button
         type="button"
+        className="fr-drawer-action"
         popoverTarget={id}
         onClick={(event) => {
           const rect = event.currentTarget.getBoundingClientRect();

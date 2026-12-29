@@ -1,73 +1,18 @@
 import { WorkDetailLink } from '@fasrun/ui';
 import { Bdd, initialScene, inspectScene } from './Bdd.js';
 import { SpecChangeSchema } from '@fasrun/plugin-spec-common';
-import { useEffect, useState, useLayoutEffect, useRef, type ReactNode } from 'react';
+import { useEffect, useState, useRef, type ReactNode } from 'react';
 import type {
   SpecRepoChangeView,
   ArchivedDesignIndexRecord,
   SpecChange,
   SpecChangeView,
 } from '@fasrun/plugin-spec-common';
-import { animateDrawerExit, X, Plus, Select } from '@fasrun/ui';
+import { SlideOverDrawer, Dialog, Plus, Select } from '@fasrun/ui';
 import type { ArchiveReceipt, SpecRequirementItem, SpecWebActions } from './types.js';
 export function fieldText(data: FormData, k: string) {
   const value = data.get(k);
   return typeof value === 'string' ? value.trim() : '';
-}
-export function Overlay({
-  children,
-  close,
-  label,
-  small = false,
-}: {
-  children: ReactNode;
-  close: () => void;
-  label: string;
-  small?: boolean;
-}) {
-  const ref = useRef<HTMLDialogElement>(null);
-  useLayoutEffect(() => {
-    const el = ref.current!;
-    el.showModal();
-    el.querySelector<HTMLElement>('[data-initial-focus]')?.focus({ preventScroll: true });
-    return () => {
-      if (el.classList.contains('fr-drawer-motion')) animateDrawerExit(el);
-      el.close();
-    };
-  }, []);
-  return (
-    <dialog
-      ref={ref}
-      aria-label={label}
-      className={small ? 'spec-modal' : 'drawer fr-drawer-motion'}
-      onKeyDown={(e) => {
-        if (e.key !== 'Escape') return;
-        e.preventDefault();
-        e.stopPropagation();
-        if (!e.repeat) close();
-      }}
-      onCancel={(e) => {
-        e.preventDefault();
-        e.stopPropagation();
-        close();
-      }}
-      onClick={(e) => {
-        if (e.target === e.currentTarget) {
-          const r = e.currentTarget.getBoundingClientRect();
-          if (e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom) close();
-        }
-      }}
-    >
-      {children}
-    </dialog>
-  );
-}
-export function Close({ onClick }: { onClick: () => void }) {
-  return (
-    <button type="button" className="icon-btn fr-drawer-close" aria-label="关闭" onClick={onClick}>
-      <X size={16} />
-    </button>
-  );
 }
 export const changeStatus = {
   draft: '草案',
@@ -349,11 +294,14 @@ export function Changes({
         </article>
       ))}
       {item && (
-        <Overlay close={() => setSelected('')} label="变更详情">
-          <header className="drawer-header drawer-header-top">
-            <h2 className="drawer-title">{item.title}</h2>
-            <Close onClick={() => setSelected('')} />
-          </header>
+        <SlideOverDrawer
+          className="drawer"
+          layout="panel"
+          size="lg"
+          onClose={() => setSelected('')}
+          title={item.title}
+          heading={<h2 className="drawer-title">{item.title}</h2>}
+        >
           <div className="drawer-body">
             <section className="d-card">
               <h3 className="d-card-title">变更目录与增量说明</h3>
@@ -429,7 +377,7 @@ export function Changes({
               关闭
             </button>
           </footer>
-        </Overlay>
+        </SlideOverDrawer>
       )}
     </section>
   );
@@ -450,14 +398,37 @@ export function ConfirmChange({
   const [pending, setPending] = useState(false);
   const [error, setError] = useState(false);
   return (
-    <Overlay
-      small
-      label="确认规格变更"
-      close={() => {
+    <Dialog
+      className="spec-modal"
+      title={delta.operation === 'delete' ? '确认提交删除申请？' : '确认提交规格变更？'}
+      closeDisabled={pending}
+      onClose={() => {
         if (!pending) cancel();
       }}
+      footer={
+        <>
+          <button className="btn btn-outline" disabled={pending} onClick={cancel}>
+            取消
+          </button>
+          <button
+            className="btn btn-primary"
+            disabled={pending}
+            onClick={() => {
+              if (sending.current) return;
+              sending.current = true;
+              setPending(true);
+              void submit(delta).then(done, () => {
+                sending.current = false;
+                setPending(false);
+                setError(true);
+              });
+            }}
+          >
+            确认提交
+          </button>
+        </>
+      }
     >
-      <h2>确认提交{delta.operation === 'delete' ? '删除申请' : '规格变更'}？</h2>
       <p>
         {delta.repo} · {delta.requirementId}
       </p>
@@ -471,28 +442,7 @@ export function ConfirmChange({
       )}
       <p>将创建受控变更工作，不会直接修改主干。PR 审批合并并同步后，现行规格才会更新。</p>
       {error && <p role="alert">提交未完成，请检查仓库版本、进行中的变更和权限。</p>}
-      <div className="row-actions-cell">
-        <button className="btn btn-outline" disabled={pending} onClick={cancel}>
-          取消
-        </button>
-        <button
-          className="btn btn-primary"
-          disabled={pending}
-          onClick={() => {
-            if (sending.current) return;
-            sending.current = true;
-            setPending(true);
-            void submit(delta).then(done, () => {
-              sending.current = false;
-              setPending(false);
-              setError(true);
-            });
-          }}
-        >
-          确认提交
-        </button>
-      </div>
-    </Overlay>
+    </Dialog>
   );
 }
 function suggestId(cap: string, existing: string[], reserved: Set<string>) {
@@ -635,8 +585,13 @@ export function Editor({
   const label = spec ? '编辑现行规格' : '新增现行规格';
   const next = useRef(Math.max(0, ...fields.map((f) => Number(f.key.split('.S')[1]) || 0)) + 1);
   return (
-    <Overlay close={exit} label={label}>
-      <header className="drawer-header drawer-header-top">
+    <SlideOverDrawer
+      layout="panel"
+      className="drawer"
+      size="lg"
+      onClose={exit}
+      title={label}
+      heading={
         <div>
           <div className="drawer-sub-row">
             <span className={spec ? 'pill pill-orange' : 'pill pill-blue'}>{label}</span>
@@ -646,15 +601,15 @@ export function Editor({
             {spec?.title ?? '创建新的能力规格与 BDD 场景'}
           </h2>
         </div>
-        <div className="row-actions-cell">
-          {back && (
-            <button className="btn btn-ghost" onClick={exit}>
-              ← 返回详情
-            </button>
-          )}
-          <Close onClick={exit} />
-        </div>
-      </header>
+      }
+      actions={
+        back && (
+          <button className="btn btn-ghost" onClick={exit}>
+            ← 返回详情
+          </button>
+        )
+      }
+    >
       <div className="spec-toolbar editor-tabs">
         {['编辑表单', '变更预览 (Diff)'].map((text, n) => (
           <button
@@ -945,14 +900,47 @@ export function Editor({
         </div>
       </footer>
       {spec && removing && (
-        <Overlay
-          small
-          label="删除规格 REMOVED"
-          close={() => {
+        <Dialog
+          className="spec-modal"
+          title={'申请删除 ' + spec.id + ' · REMOVED'}
+          closeDisabled={deletingNow}
+          onClose={() => {
             if (!deleting.current) setRemoving(false);
           }}
+          footer={
+            <>
+              {deleteFailed && <p role="alert">删除申请未提交，请核对仓库版本、权限与进行中的变更。</p>}
+              <button disabled={deletingNow} className="btn btn-outline" onClick={() => setRemoving(false)}>
+                取消
+              </button>
+              <button
+                className="btn btn-primary"
+                disabled={deletingNow || !accepted || reason.trim().length < 10 || migration.trim().length < 10}
+                onClick={() => {
+                  if (deleting.current) return;
+                  deleting.current = true;
+                  setDeletingNow(true);
+                  void submit({
+                    operation: 'delete',
+                    repo,
+                    revision,
+                    confirmed: true,
+                    requirementId: spec.id,
+                    capability: cap,
+                    removalReason: reason.trim(),
+                    migrationPath: migration.trim(),
+                  }).then(done, () => {
+                    deleting.current = false;
+                    setDeletingNow(false);
+                    setDeleteFailed(true);
+                  });
+                }}
+              >
+                确认提交删除申请
+              </button>
+            </>
+          }
         >
-          <h2>申请删除 {spec.id} · REMOVED</h2>
           <p className="spec-notice warning">
             将影响 {spec.scenarios.length} 个场景与 {new Set(spec.scenarios.flatMap((sc) => sc.tracedTestIds)).size}{' '}
             个活跃 TC-* 用例。合并前请确认替代方案。
@@ -981,54 +969,28 @@ export function Editor({
             <input type="checkbox" checked={accepted} onChange={(e) => setAccepted(e.target.checked)} />
             我确认通过受控变更工作与 PR 删除，审批合并后生效
           </label>
-          <div className="row-actions-cell">
-            {deleteFailed && <p role="alert">删除申请未提交，请核对仓库版本、权限与进行中的变更。</p>}
-            <button disabled={deletingNow} className="btn btn-outline" onClick={() => setRemoving(false)}>
-              取消
-            </button>
-            <button
-              className="btn btn-primary"
-              disabled={deletingNow || !accepted || reason.trim().length < 10 || migration.trim().length < 10}
-              onClick={() => {
-                if (deleting.current) return;
-                deleting.current = true;
-                setDeletingNow(true);
-                void submit({
-                  operation: 'delete',
-                  repo,
-                  revision,
-                  confirmed: true,
-                  requirementId: spec.id,
-                  capability: cap,
-                  removalReason: reason.trim(),
-                  migrationPath: migration.trim(),
-                }).then(done, () => {
-                  deleting.current = false;
-                  setDeletingNow(false);
-                  setDeleteFailed(true);
-                });
-              }}
-            >
-              确认提交删除申请
-            </button>
-          </div>
-        </Overlay>
+        </Dialog>
       )}
       {discarding && (
-        <Overlay small label="放弃未提交的修改？" close={resume}>
-          <h2>放弃未提交的修改？</h2>
+        <Dialog
+          className="spec-modal"
+          title="放弃未提交的修改？"
+          onClose={resume}
+          footer={
+            <>
+              <button type="button" className="btn btn-secondary btn-sm" onClick={resume}>
+                继续编辑
+              </button>
+              <button type="button" className="btn btn-danger-soft btn-sm" onClick={close}>
+                放弃修改
+              </button>
+            </>
+          }
+        >
           <p>放弃后，本次填写的规格和场景内容将丢失。</p>
-          <div className="row-actions-cell">
-            <button type="button" className="btn btn-secondary btn-sm" onClick={resume}>
-              继续编辑
-            </button>
-            <button type="button" className="btn btn-danger-soft btn-sm" onClick={close}>
-              放弃修改
-            </button>
-          </div>
-        </Overlay>
+        </Dialog>
       )}
       {delta && <ConfirmChange delta={delta} submit={submit} done={done} cancel={() => setDelta(undefined)} />}
-    </Overlay>
+    </SlideOverDrawer>
   );
 }

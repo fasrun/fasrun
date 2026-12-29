@@ -203,7 +203,6 @@ export const todoInboxStyles = `
  .ib-danger,.ev-stat[data-alert=true],.opt-card[data-alert=true] .opt-label{color:var(--danger)}
  .opt-card:has(:disabled){opacity:.65;cursor:not-allowed}
  .ib-back{display:none}
- .fr-drawer{width:min(460px,100vw);overflow-wrap:anywhere}
 }
 [data-theme=dark] .todo-inbox{color-scheme:dark}
 [data-theme=light] .todo-inbox{color-scheme:light}

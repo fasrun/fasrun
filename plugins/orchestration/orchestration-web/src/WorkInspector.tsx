@@ -1150,8 +1150,9 @@ export function WorkInspector({
   return (
     <SlideOverDrawer
       title={inRun ? '执行详情' : full ? '工作详情' : '工作快览'}
-      size={full ? 'lg' : 'sm'}
+      size={full ? 'detail' : 'preview'}
       layout="panel"
+      customHeader
       onClose={close}
       heading={
         <div className="wi wi-heading" data-full={full} data-page={page}>
@@ -1175,7 +1176,7 @@ export function WorkInspector({
                 <QuickTicket work={work} />
               </div>
             )}
-            <div className="wi-line wi-actions">
+            <div className="wi-line wi-actions fr-drawer-actions">
               {full ? (
                 <>
                   {(awaitingIntake || waitingRun) && decision?.kind === 'waiting_input' && (

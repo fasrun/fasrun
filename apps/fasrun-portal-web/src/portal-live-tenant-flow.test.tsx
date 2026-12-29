@@ -866,7 +866,7 @@ it.each(['light', 'dark'] as const)(
     const click = async (text: string) => {
       const button = [
         ...el.querySelectorAll<HTMLButtonElement>(
-          '[data-testid=page-admin-open-access] button,[data-testid=page-admin-integrations] button, .wl button, .repo-page button, .tenant-page button, .hb-home button,.fr-intro button,.fr-help button,.wc-leave button',
+          '[data-testid=page-admin-open-access] button,[data-testid=page-admin-integrations] button, .wl button, .repo-page button, .tenant-page button, .hb-home button,.fr-intro button,.fr-help button,[data-testid=shell-confirm] footer button',
         ),
       ].find((b) => b.textContent === text || b.getAttribute('aria-label') === text);
       expect(button, text).toBeDefined();
@@ -892,7 +892,7 @@ it.each(['light', 'dark'] as const)(
       expect(get('page-workbench-home')).toBeTruthy();
       expect(get('global-workbench-alert-banner')).toBeNull();
       expect(get('home-todos-empty')?.textContent).not.toContain('接入第一个开发仓库');
-      expect(el.querySelector('dialog[open]')?.textContent).toContain('配置个人通知偏好');
+      expect(el.querySelector('.fr-dialog.fr-intro-welcome')?.textContent).toContain('配置个人通知偏好');
       expect(get('nav-item-environment.nav.machines')).toBeTruthy();
       expect(get('toggle-surface-btn')).toBeNull();
       expect(el.querySelector('.hb-online')?.textContent).toContain('0/0 节点在线');
@@ -908,18 +908,18 @@ it.each(['light', 'dark'] as const)(
       expect(el.querySelector('.fr-guide-mini')?.textContent).toContain('1/4');
       expect(el.querySelector('[data-guide-target]')).toBeNull();
       await render('/');
-      expect(el.querySelector('dialog[open]')).toBeNull();
+      expect(el.querySelector('.fr-dialog.fr-intro-welcome')).toBeNull();
       expect(el.textContent).not.toContain('接入第一个开发仓库');
       expect(get('kpi-running-value')?.textContent).toBe('0');
       act(() => {
         window.dispatchEvent(new Event('fasrun:session-expiring'));
       });
-      expect(el.querySelector('#session-warning')?.textContent).toContain('登录会话即将过期');
-      const warning = el.querySelector('dialog.fr-session-warning')!;
+      expect(el.querySelector('.fr-dialog.fr-session-warning')?.textContent).toContain('登录会话即将过期');
+      const warning = el.querySelector('.fr-dialog.fr-session-warning')!;
       expect(warning.querySelector('footer [data-fasrun-button-variant=primary]')?.textContent).toBe('立即重新登录');
       expect(warning.textContent).not.toContain('工作草稿已暂存');
       await press(warning.querySelector('footer [data-fasrun-button-variant=secondary]'));
-      expect(el.querySelector('#session-warning')).toBeNull();
+      expect(el.querySelector('.fr-dialog.fr-session-warning')).toBeNull();
       await render('/');
       expect(get('workbench-card-machines')).toBeTruthy();
       expect(get('workbench-card-cost')).toBeTruthy();
@@ -1246,7 +1246,7 @@ it.each(['light', 'dark'] as const)(
       expect(el.querySelector('#tab-fasfile')).toBeNull();
       await press(el.querySelector('.simulate-route'));
       expect(el.querySelector('.route-simulator')).toBeTruthy();
-      await press(el.querySelector('.fr-drawer-close'));
+      await press(el.querySelector('.fr-dialog-close'));
       await press(el.querySelector('.knowledge-sections button:last-child'));
       expect(el.querySelector('#tab-processes')).toBeNull();
       expect(el.querySelector('.simulate-route')).toBeNull();
@@ -1488,7 +1488,7 @@ it.each(['light', 'dark'] as const)(
         quickTitle.dispatchEvent(new Event('input', { bubbles: true }));
       });
       await keyDown('Escape');
-      expect(el.querySelectorAll('.wc-leave button')).toHaveLength(3);
+      expect(el.querySelectorAll('[data-testid=shell-confirm] footer button')).toHaveLength(3);
       await click('保留草稿并离开');
       await press(get('topbar-create-work'));
       expect(el.querySelector('.wc-restored')?.textContent).toContain('已恢复上次草稿');

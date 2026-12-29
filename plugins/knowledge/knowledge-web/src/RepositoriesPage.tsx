@@ -114,7 +114,7 @@ function RepositoryContent({
           event.target instanceof Element &&
           event.target.closest('input,textarea,select,[contenteditable=true],[role=combobox],[role=textbox]')
         ) &&
-        !document.querySelector('dialog[open], [role="dialog"][aria-modal="true"]') &&
+        !document.querySelector('[role="dialog"][aria-modal="true"]') &&
         search.current
       ) {
         event.preventDefault();

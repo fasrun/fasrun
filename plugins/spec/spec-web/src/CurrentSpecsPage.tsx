@@ -1,8 +1,16 @@
-import { ExecutionSpinner, ListPageHeader, PageCreateAction, WorkDetailLink, WorkNavigation } from '@fasrun/ui';
+import {
+  Dialog,
+  SlideOverDrawer,
+  ExecutionSpinner,
+  ListPageHeader,
+  PageCreateAction,
+  WorkDetailLink,
+  WorkNavigation,
+} from '@fasrun/ui';
 import { FindingCard } from './FailureCard.js';
 import { traceGaps } from './trace-gaps.js';
 import { SpecPager, useSpecPagination } from './SpecPager.js';
-import { Archive, Changes, Editor, Overlay, Close, changeStatus } from './Lifecycle.js';
+import { Archive, Changes, Editor, changeStatus } from './Lifecycle.js';
 // B8 Current Specifications, Traceability & 3-Source Drift Findings Page (SF-8 T010, D-9, R-spec-009, TC-UI-005).
 import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import type { SpecChangeView, DriftSourceKind, SpecRepoSummary, SpecSearchHit } from '@fasrun/plugin-spec-common';
@@ -96,15 +104,31 @@ function DriftPrompt({
     }
   }
   return (
-    <Overlay
-      small
-      label={label}
-      close={() => {
+    <Dialog
+      className="spec-modal"
+      title={label}
+      closeDisabled={saving}
+      onClose={() => {
         if (!saving) close();
       }}
+      footer={
+        <>
+          <button className="btn btn-outline btn-sm" disabled={saving} onClick={close}>
+            取消
+          </button>
+
+          <button
+            className="btn btn-primary btn-sm"
+            data-testid={'drift-confirm-submit-' + d.id}
+            disabled={saving || actions.busy || (dismiss ? notes.trim().length < 10 : !title.trim())}
+            onClick={() => void save()}
+          >
+            {dismiss ? '确认忽略' : '确认发起'}
+          </button>
+        </>
+      }
     >
       <div className="confirm-box" data-testid={'drift-confirm-box-' + d.id}>
-        <h2>{label}</h2>
         <span className="mono">
           {d.repo} · {d.driftCode}
         </span>
@@ -159,21 +183,8 @@ function DriftPrompt({
             : '漂移仅作证据。确认后创建受控工作，Agent 不会自动改写规格或业务代码，变更须经 PR 审批。'}
         </small>
         {error && <span role="alert">操作未完成，请核对权限与漂移状态。</span>}
-        <div className="cb-bottom">
-          <button
-            className="btn btn-primary btn-sm"
-            data-testid={'drift-confirm-submit-' + d.id}
-            disabled={saving || actions.busy || (dismiss ? notes.trim().length < 10 : !title.trim())}
-            onClick={() => void save()}
-          >
-            {dismiss ? '确认忽略' : '确认发起'}
-          </button>
-          <button className="btn btn-outline btn-sm" disabled={saving} onClick={close}>
-            取消
-          </button>
-        </div>
       </div>
-    </Overlay>
+    </Dialog>
   );
 }
 function DriftDetails({
@@ -394,7 +405,7 @@ export function CurrentSpecsPage(props: CurrentSpecsPageProps | RepositorySpecsP
         e.key !== '/' ||
         (e.target instanceof Element &&
           e.target.closest('input,textarea,select,[contenteditable=true],[role=textbox]')) ||
-        document.querySelector('dialog[open],[role="dialog"],[aria-modal="true"]')
+        document.querySelector('[role="dialog"],[aria-modal="true"]')
       )
         return;
       e.preventDefault();
@@ -821,20 +832,18 @@ function SpecsContent({
               </section>
             )}
             {showHistory && !evidence && !hasPending && (
-              <Overlay label="漂移记录" close={() => setShowHistory(false)}>
-                <div className="drawer-header drawer-header-top">
-                  <h2 className="drawer-title">漂移记录</h2>
-                  <Close onClick={() => setShowHistory(false)} />
-                </div>
+              <SlideOverDrawer layout="panel" className="drawer" title="漂移记录" onClose={() => setShowHistory(false)}>
                 <div className="drawer-body">{panel}</div>
-              </Overlay>
+              </SlideOverDrawer>
             )}
             {evidence && (
-              <Overlay label="漂移详情" close={() => setEvidence(undefined)}>
-                <div className="drawer-header drawer-header-top">
-                  <h2 className="drawer-title">{evidence.title}</h2>
-                  <Close onClick={() => setEvidence(undefined)} />
-                </div>
+              <SlideOverDrawer
+                layout="panel"
+                className="drawer"
+                title={evidence.title}
+                onClose={() => setEvidence(undefined)}
+                heading={<h2 className="drawer-title">{evidence.title}</h2>}
+              >
                 <div className="drawer-body">
                   <FindingCard finding={evidence} branch={state.branch ?? '默认分支'} />
                 </div>
@@ -873,7 +882,7 @@ function SpecsContent({
                     </button>
                   )}
                 </div>
-              </Overlay>
+              </SlideOverDrawer>
             )}
             <div className="main-card">
               <aside className="tree-pane">

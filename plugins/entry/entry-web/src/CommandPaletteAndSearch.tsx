@@ -2,6 +2,8 @@
 import { type ReactNode, useEffect, useId, useRef, useMemo, useState } from 'react';
 import { SEARCH_ENTITY_TYPES, type SearchEntityType } from '@fasrun/plugin-entry-common';
 import {
+  Dialog,
+  overflowTooltip,
   ExecutionSpinner,
   ArrowLeft,
   Search,
@@ -10,7 +12,7 @@ import {
   WORK_STATUS_META,
   EXECUTION_STATUS_META,
 } from '@fasrun/ui';
-import { searchStyles } from './search-styles.js';
+import { searchStyles, recentSearchStyles } from './search-styles.js';
 import type { WorkbenchActions, WorkbenchSearchCorpusItem, WorkbenchStateSnapshot } from './types.js';
 
 function useSearch(state: WorkbenchStateSnapshot, q: string) {
@@ -111,6 +113,59 @@ function groupByType(
   return groups;
 }
 
+function recentTerms(history: WorkbenchStateSnapshot['recentSearch']) {
+  return [
+    ...new Set(history.recentQueries.map((row) => row.queryText?.trim()).filter((text): text is string => !!text)),
+  ];
+}
+function RecentSearchTags({
+  terms,
+  select,
+  palette,
+}: {
+  terms: string[];
+  select: (term: string) => void;
+  palette?: {
+    id: string;
+    start: number;
+    active: number;
+    highlight: (index: number) => void;
+  };
+}) {
+  if (!terms.length) return null;
+  const label = '最近搜索（仅本人可见）';
+  return (
+    <div className="fr-recent-search" role="group" aria-label={label}>
+      <style>{recentSearchStyles}</style>
+      <div className="fr-command-title" aria-hidden="true">
+        {label}
+      </div>
+      <div className="fr-recent-tags">
+        {terms.map((term, n) => {
+          const index = (palette?.start ?? 0) + n;
+          return (
+            <button
+              key={term}
+              type="button"
+              {...(palette && {
+                id: palette.id + '-' + index,
+                role: 'option',
+                tabIndex: -1,
+                'aria-selected': index === palette.active,
+                onMouseMove: () => palette.highlight(index),
+              })}
+              onMouseDown={(event) => event.preventDefault()}
+              onClick={() => select(term)}
+            >
+              <span ref={overflowTooltip}>{term}</span>
+            </button>
+          );
+        })}
+      </div>
+    </div>
+  );
+}
+
 interface PaletteCommand {
   label: string;
   run: () => void;
@@ -177,10 +232,6 @@ function Palette({
           run: () => onNavigate(match.path ?? '/search'),
         });
     }
-    for (const recent of history.recentQueries) {
-      const text = recent.queryText;
-      if (text) rows.push({ section: '最近搜索（仅本人可见）', label: text, keepOpen: true, run: () => update(text) });
-    }
   } else {
     for (const group of groupByType(results)) {
       for (const item of group.items) {
@@ -215,56 +266,44 @@ function Palette({
     if (!row.keepOpen) onClose();
     row.run();
   }
-  useEffect(() => {
-    const previous = document.activeElement;
-    input.current?.focus();
-    return () => {
-      if (previous instanceof HTMLElement) previous.focus();
-    };
-  }, []);
-  const active = Math.min(selected, rows.length - 1);
+  const terms = q ? [] : recentTerms(history);
+  const count = rows.length + terms.length;
+  const active = Math.min(selected, count - 1);
   return (
-    <div
-      role="dialog"
-      aria-modal="true"
-      aria-label="全局命令面板与统一搜索"
-      data-testid="command-palette-modal"
+    <Dialog
+      large
+      layout="panel"
+      title="全局命令面板与统一搜索"
       className="fr-palette"
-      onClick={(e) => {
-        if (e.target === e.currentTarget) onClose();
-      }}
-      onKeyDown={(e) => {
-        if (e.nativeEvent.isComposing) return;
-        if (e.key === 'Escape') {
-          e.stopPropagation();
-          e.preventDefault();
-          onClose();
-          return;
-        }
-        if (e.key === 'Tab') {
-          e.preventDefault();
-          (e.target === input.current ? e.currentTarget.querySelector('button') : input.current)?.focus();
-          return;
-        }
-        if (e.target !== input.current || !rows.length) return;
-        if (e.key === 'Enter') {
-          e.preventDefault();
-          const row = rows[active];
-          if (row) execute(row);
-          return;
-        }
-        if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp') return;
-        e.preventDefault();
-        const next = (active + (e.key === 'ArrowDown' ? 1 : -1) + rows.length) % rows.length;
-        setSelected(next);
-        list.current?.querySelectorAll('[role=option]')[next]?.scrollIntoView?.({ block: 'nearest' });
-      }}
+      testId="command-palette-modal"
+      onClose={onClose}
     >
-      <section>
+      <section
+        onKeyDown={(e) => {
+          if (e.nativeEvent.isComposing) return;
+          if (e.target !== input.current || !count) return;
+          if (e.key === 'Enter') {
+            e.preventDefault();
+            const row = rows[active];
+            if (row) execute(row);
+            else {
+              const term = terms[active - rows.length];
+              if (term) update(term);
+            }
+            return;
+          }
+          if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp') return;
+          e.preventDefault();
+          const next = (active + (e.key === 'ArrowDown' ? 1 : -1) + count) % count;
+          setSelected(next);
+          list.current?.querySelectorAll('[role=option]')[next]?.scrollIntoView?.({ block: 'nearest' });
+        }}
+      >
         <header>
           <Search size={16} strokeWidth={1.75} />
           <input
             ref={input}
+            data-initial-focus=""
             role="combobox"
             aria-expanded="true"
             aria-controls={id}
@@ -304,13 +343,18 @@ function Palette({
               </button>
             </div>
           ))}
+          <RecentSearchTags
+            terms={terms}
+            select={update}
+            palette={{ id, start: rows.length, active, highlight: setSelected }}
+          />
         </div>
         <footer>
           <span>↑↓ 选择 · Enter 执行</span>
-          <span>共 {rows.length} 项</span>
+          <span>共 {count} 项</span>
         </footer>
       </section>
-    </div>
+    </Dialog>
   );
 }
 
@@ -458,19 +502,7 @@ export function SearchResultsPage({ state, actions, initialQuery = '', onNavigat
                 <>
                   <strong>输入关键词开始搜索</strong>
                   <p>可以按编号或名称查找工作、规格和仓库。</p>
-                  {recent.recentQueries.length > 0 && (
-                    <div className="as-recent">
-                      最近搜索
-                      {recent.recentQueries.map(
-                        (item) =>
-                          item.queryText && (
-                            <button type="button" key={item.id} onClick={() => update(item.queryText ?? '')}>
-                              {item.queryText}
-                            </button>
-                          ),
-                      )}
-                    </div>
-                  )}
+                  <RecentSearchTags terms={recentTerms(recent)} select={update} />
                 </>
               ) : groups.length ? (
                 <>

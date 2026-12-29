@@ -486,12 +486,7 @@ export function TodoInboxPage({
   }, [target]);
   useEffect(() => {
     function keys(e: KeyboardEvent) {
-      if (
-        e.defaultPrevented ||
-        e.isComposing ||
-        e.altKey ||
-        document.querySelector('dialog[open],[role=dialog],[role=listbox]')
-      )
+      if (e.defaultPrevented || e.isComposing || e.altKey || document.querySelector('[role=dialog],[role=listbox]'))
         return;
       const narrow = window.matchMedia('(max-width:1023px)').matches;
       if (e.metaKey || e.ctrlKey) {
@@ -983,7 +978,7 @@ export function TodoInboxPage({
               </article>
             </div>
             {context && (
-              <SlideOverDrawer title="工作上下文" onClose={() => setContext(false)}>
+              <SlideOverDrawer size="preview" title="工作上下文" onClose={() => setContext(false)}>
                 <section className="ib-block">
                   <strong>{todo.title}</strong>
                   <p>{[todo.repository ?? work?.repository, work?.triggerMemberName].filter(Boolean).join(' · ')}</p>

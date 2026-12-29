@@ -212,7 +212,7 @@ function MachinePool(props: MemberMachinesPageProps) {
         !e.ctrlKey &&
         !e.altKey &&
         !e.isComposing &&
-        !document.querySelector('dialog[open]') &&
+        !document.querySelector('[role=dialog][aria-modal=true]') &&
         !(e.target instanceof Element && e.target.closest('input,textarea,select,[contenteditable],[role=combobox]'))
       ) {
         e.preventDefault();

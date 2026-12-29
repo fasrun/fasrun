@@ -37,9 +37,7 @@ export const joinStyles = `
   --shadow-md: 0 6px 16px -4px rgba(15, 23, 42, 0.08), 0 2px 6px -2px rgba(15, 23, 42, 0.04);
   --shadow-drawer: -12px 0 36px rgba(15, 23, 42, 0.14);
   --shadow-modal: 0 20px 50px rgba(15, 23, 42, 0.22);
-  --drawer-width: 640px;
   --transition: 180ms cubic-bezier(0.2, 0.8, 0.2, 1);
-  width:min(var(--drawer-width),100vw);
   background:var(--bg-surface);
   border:none;
   font:14px/1.55 var(--font-sans);
@@ -132,13 +130,11 @@ export const joinStyles = `
 .machines-page .join-drawer .spin{animation: join-spin 0.8s linear infinite;}
  @keyframes join-spin {to {transform: rotate(360deg);}
 }
-.machines-page .join-drawer .join-doc{width: min(560px, 100%); max-height: 82vh; background: var(--bg-surface); border-radius: var(--radius-lg); box-shadow: var(--shadow-modal); display: flex; flex-direction: column; overflow: hidden;}
 .machines-page .join-drawer .modal-header{padding: 14px 18px; border-bottom: 1px solid var(--border-subtle); display: flex; align-items: center; justify-content: space-between;}
 .machines-page .join-drawer .modal-body{padding: 16px 18px; overflow-y: auto; background: #0f172a; color: #e2e8f0; font-family: var(--font-mono); font-size: 12.5px; line-height: 1.65; white-space: pre-wrap;}
 .machines-page .join-drawer .toast{position: fixed; top: 20px; left: 50%; transform: translate(-50%, -16px); background: #0f172a; color: #fff; padding: 9px 16px; border-radius: var(--radius-full); font-size: 13px; font-weight: 500; box-shadow: var(--shadow-md); z-index: 90; opacity: 0; pointer-events: none; display: flex; align-items: center; gap: 7px; transition: all 200ms ease;}
 .machines-page .join-drawer .toast.is-show{opacity: 1; transform: translate(-50%, 0);}
 
-.machines-page .join-drawer .join-doc{margin:auto;max-width:calc(100vw - 32px);color:var(--text-primary)}
 .machines-page .join-drawer .modal-header{gap:8px;flex-wrap:wrap}
 .machines-page .join-drawer .modal-header a{max-width:100%;overflow-wrap:anywhere;white-space:normal}
 .machines-page .join-drawer .modal-body{overflow-wrap:anywhere}
@@ -151,7 +147,6 @@ export const joinStyles = `
 .machines-page .join-drawer .heartbeat-status{line-height:1.55}
 .machines-page .join-drawer .join-doc .modal-header strong{white-space:nowrap}
 .machines-page .join-drawer .drawer-header>div{min-width:0;overflow-wrap:anywhere}
-.machines-page .join-drawer .fr-drawer-close{border-radius:8px}
 .machines-page .join-drawer .drawer-badges{flex-wrap:wrap}
 .machines-page .join-drawer .drawer-badges .badge-neutral{white-space:normal;overflow-wrap:anywhere}
 .machines-page .join-drawer .join-address{display:grid;gap:6px;font-size:12.5px}

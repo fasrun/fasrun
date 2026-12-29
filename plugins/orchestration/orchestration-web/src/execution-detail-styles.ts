@@ -281,9 +281,6 @@ export const executionDetailStyles = `
     .step-card .status-pill {height:21px;font-size:11px;padding:0 7px}
     .copy-result:not(:empty) {position:fixed;bottom:60px;left:50%;transform:translateX(-50%);background:var(--bg-dark);color:white;border-radius:8px;padding:8px 14px;z-index:10}
     .copy-result:empty {position:absolute}
-    dialog {background:var(--bg-surface);color:inherit;border:1px solid var(--border);width:var(--fasrun-dialog-width);padding:20px;border-radius:12px}
-    dialog::backdrop {background:rgba(15,23,42,.36)}
-    dialog .ctrl-btns {justify-content:flex-end}
     @media(prefers-reduced-motion:no-preference){.step-node.run,.step-node.wait {animation:b5-pulse 1.6s infinite}}
     @media(max-width:600px){
       margin-top:0;

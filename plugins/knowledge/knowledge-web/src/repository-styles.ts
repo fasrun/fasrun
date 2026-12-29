@@ -111,14 +111,12 @@ export const repositoryStyles = `
 [data-theme=dark] .repo-page :is(.repo-name,.fr-drawer>header) :is(.gitlab,.gitee,.custom){background:var(--rp-gray);border-color:var(--rp-line);color:var(--rp-ink)}
 .repo-page .fr-drawer{--rp-line:var(--fasrun-border-default);--rp-canvas:var(--fasrun-bg-canvas)}
 [data-theme=light] .repo-page .fr-drawer{--rp-line:#e2e8f0;--rp-canvas:#f8fafc;--rp-sub:#64748b}
-.repo-page .fr-drawer:not(:has(.ins-tabs))>header{border-bottom:1px solid var(--rp-line)}
 .repo-page .repo-detail-icon{width:40px;height:40px;border-radius:10px;border:1px solid var(--rp-line);color:var(--rp-ink);background:var(--rp-canvas)}
 .repo-page .repo-back{white-space:nowrap;flex:none}
 .repo-page .repo-summary{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
 .repo-page .repo-summary>div{display:grid;gap:4px}
 .repo-page .ins-autonomy{grid-column:1/-1}
 .repo-page .fr-drawer-heading{min-width:0;overflow-wrap:anywhere}
-.repo-page .fr-drawer>.fr-overlay-content{display:flex;flex-direction:column;overflow:hidden}
 .repo-page .repo-drawer-panel{min-height:0;flex:1}
 .repo-page .ins-tabs{display:flex;gap:4px;padding-inline:22px;flex:0 0 40px;overflow-x:auto;scrollbar-width:none;border-bottom:1px solid var(--rp-line)}
 .repo-page .ins-tabs button{display:flex;align-items:center;gap:6px;position:relative;white-space:nowrap;padding:0 12px;font-size:13px;font-weight:500;color:var(--rp-sub);outline-offset:-2px}
@@ -147,7 +145,6 @@ export const repositoryStyles = `
 }
 @container inspector (max-width:440px){.repo-page .ins-body .ins-sec{grid-column:1/-1}}
 .repo-page .fr-provider-heading h2{scrollbar-width:none}
-.repo-page .fr-drawer>.fr-overlay-content{padding:0}
 .repo-page .repo-form{display:flex;flex-direction:column;height:100%}
 
 .repo-page .repo-form fieldset{border:none;min-inline-size:0;min-height:0;flex:1;overflow:auto;padding:20px 22px 28px;background:var(--rp-canvas);margin:0;container:editor / inline-size}

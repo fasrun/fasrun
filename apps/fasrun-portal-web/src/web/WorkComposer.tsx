@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import { preferenceKey, storePreference } from './shell/language.js';
-import { Button } from '@fasrun/ui';
+import { Dialog, Button } from '@fasrun/ui';
 import { CreateWorkPage, type CreateWorkFormValues, type CreateWorkPageProps } from '@fasrun/plugin-orchestration-web';
 import type { PortalAuthSession } from '../auth.js';
 import { portalApi, type TenantData } from './api/portal-api.js';
@@ -101,59 +101,21 @@ export function createFromDraft(data: TenantData, values: CreateWorkFormValues, 
   );
 }
 
-export function ComposerModal({ name, close, children }: { name: string; close: () => void; children: ReactNode }) {
-  const panel = useRef<HTMLDivElement>(null);
-  useEffect(() => {
-    const before = document.activeElement;
-    panel.current?.focus();
-    return () => {
-      if (before instanceof HTMLElement) before.focus({ preventScroll: true });
-    };
-  }, []);
+export function ComposerModal({
+  name,
+  close,
+  children,
+  wide,
+}: {
+  name: string;
+  close: () => void;
+  children: ReactNode;
+  wide?: boolean;
+}) {
   return (
-    <div
-      className="fr-backdrop wc-backdrop"
-      onClick={(e) => {
-        if (e.target === e.currentTarget) close();
-      }}
-    >
-      <div
-        className="wc-dialog"
-        role="dialog"
-        aria-modal="true"
-        aria-label={name}
-        tabIndex={-1}
-        ref={panel}
-        onKeyDown={(e) => {
-          if (
-            e.nativeEvent.isComposing ||
-            e.defaultPrevented ||
-            (e.target as HTMLElement).closest('[role=dialog]') !== e.currentTarget
-          )
-            return;
-          if (e.key === 'Escape') {
-            e.stopPropagation();
-            close();
-          }
-          if (e.key === 'Tab') {
-            const items = Array.from(
-              e.currentTarget.querySelectorAll<HTMLElement>(
-                'button:enabled,input:enabled,textarea:enabled,select:enabled,a[href],[tabindex="0"]',
-              ),
-            ).filter((n) => !n.closest('[inert]') && n.getClientRects().length);
-            if (e.shiftKey && (e.target === items[0] || e.target === e.currentTarget)) {
-              e.preventDefault();
-              items.at(-1)?.focus();
-            } else if (!e.shiftKey && e.target === items.at(-1)) {
-              e.preventDefault();
-              items[0]?.focus();
-            }
-          }
-        }}
-      >
-        {children}
-      </div>
-    </div>
+    <Dialog title={name} onClose={close} className="wc-dialog" size={wide ? 'wide' : 'medium'} layout="panel">
+      {children}
+    </Dialog>
   );
 }
 
@@ -167,34 +129,27 @@ export function WizardLeaveDialog({
   quick?: boolean;
 }) {
   const title = quick ? '离开快捷发起？' : '离开新建工作向导？';
-  const compact = { height: 29, minHeight: 29, fontSize: 12, padding: '0 10px', borderRadius: 8 };
   return (
-    <ComposerModal name={title} close={resume}>
-      <section className="wc-leave" data-testid="shell-confirm">
-        <h2>{title}</h2>
-        <p>您有尚未提交的草稿内容，是否保留以便稍后继续？</p>
-        <div>
-          <Button variant="ghost" size="sm" style={compact} onClick={resume}>
+    <Dialog
+      title={title}
+      testId="shell-confirm"
+      onClose={resume}
+      footer={
+        <>
+          <Button variant="ghost" onClick={resume}>
             继续编辑
           </Button>
-          <Button
-            variant="ghost"
-            size="sm"
-            style={{
-              ...compact,
-              backgroundColor: 'color-mix(in srgb,var(--fasrun-color-danger-bg) 55%,var(--fasrun-bg-surface))',
-              color: 'var(--fasrun-color-danger)',
-            }}
-            onClick={() => leave(false)}
-          >
+          <Button variant="danger" onClick={() => leave(false)}>
             放弃并离开
           </Button>
-          <Button variant="primary" size="sm" style={compact} onClick={() => leave(true)}>
+          <Button variant="primary" onClick={() => leave(true)}>
             保留草稿并离开
           </Button>
-        </div>
-      </section>
-    </ComposerModal>
+        </>
+      }
+    >
+      您有尚未提交的草稿内容，是否保留以便稍后继续？
+    </Dialog>
   );
 }
 

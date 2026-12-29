@@ -197,7 +197,7 @@ it('builds the node plan from the configured backend and current team and only a
     });
   try {
     await click('.page-header-right .btn-primary');
-    expect(container.querySelector('.join-header')?.textContent).toContain('组织 xinghe');
+    expect(container.querySelector('.join-drawer > header')?.textContent).toContain('组织 xinghe');
     expect(container.querySelector('.join-team')?.textContent).toContain('支付平台组');
     await click('.cmd-copy-btn');
     expect(write).toHaveBeenLastCalledWith(container.querySelector('code')?.textContent);
@@ -361,7 +361,7 @@ it('filters by owner and team, displays hardware, splits active and recent attem
     expect(container.querySelectorAll('tbody tr')).toHaveLength(1);
     await click('.row-actions-cell .btn');
     expect(container.querySelector('.drawer-title')?.textContent).toContain('NOD-001');
-    expect(container.querySelector('.machine-header')?.textContent).toContain('机器签发：远洋');
+    expect(container.querySelector('.k-drawer > header')?.textContent).toContain('机器签发：远洋');
     expect(container.querySelector('.drawer-body')?.textContent).toContain('EXE-1001-2');
     expect(container.querySelector('.drawer-body')?.textContent).toContain('WRK-1001');
     expect(container.querySelector('.drawer-body')?.textContent).not.toContain('89ABCDEF');
@@ -477,7 +477,7 @@ it('TC-UI-004 installs from the selected channel and stops polling after the new
     });
     expect(pollMachines).toHaveBeenCalledTimes(1);
     await click('.callout-success button');
-    expect(container.querySelector('.machine-header')?.textContent).toContain('new-machine');
+    expect(container.querySelector('.k-drawer > header')?.textContent).toContain('new-machine');
   } finally {
     vi.useRealTimers();
     unmount();
@@ -503,7 +503,7 @@ it.each(['light', 'dark'] as const)(
     );
     try {
       act(() => container.querySelector<HTMLButtonElement>('.page-header-right .btn-primary')!.click());
-      expect(container.querySelector('.join-header')).toBeTruthy();
+      expect(container.querySelector('.join-drawer > header')).toBeTruthy();
       expect(
         (await axe.run(container)).violations
           .filter((v) => v.impact === 'serious' || v.impact === 'critical')
@@ -652,7 +652,7 @@ it('TC-UI-004 keeps upgrade reminders until a new version is reported and opens 
     await click('.alert-item-row .btn-primary');
     expect(refreshed).toHaveBeenCalledOnce();
     await click('.row-actions-cell .btn');
-    expect(container.querySelector('.machine-header .pill-amber')?.textContent).toContain('0.1.0');
+    expect(container.querySelector('.k-drawer > header .pill-amber')?.textContent).toContain('0.1.0');
     expect(container.querySelector('.drawer-tab:nth-child(3) .dot-warn')).toBeTruthy();
     await click('.version-callout .btn-secondary');
     expect(container.querySelector('.drawer-body')?.textContent).toContain('fasrun node upgrade --confirm');
@@ -776,10 +776,10 @@ it('按 / 搜索模型与能力，展示槽位与排空状态、目录和证书�
     type('input[type=search]', '');
     click('tbody tr');
     for (const label of ['已登录 · 可执行', 'Coding', 'high', 'org/project', '恢复接收新执行'])
-      expect(container.querySelector('dialog')?.textContent).toContain(label);
+      expect(container.querySelector('[role=dialog]')?.textContent).toContain(label);
     click('.drawer-tab:nth-child(3)');
     for (const label of ['sha256:abc', '离线待补发 3 条', '42'])
-      expect(container.querySelector('dialog')?.textContent).toContain(label);
+      expect(container.querySelector('[role=dialog]')?.textContent).toContain(label);
   } finally {
     unmount();
   }
@@ -800,7 +800,7 @@ it('显示各执行器的独立账号状态', () => {
   });
   try {
     click('tbody tr');
-    const text = container.querySelector('dialog')?.textContent;
+    const text = container.querySelector('[role=dialog]')?.textContent;
     expect(text).toMatch(/额度耗尽 · \d\d:\d\d 恢复/);
     expect(text).toContain('登录失效');
     expect(text).toContain('网络受限');
@@ -979,7 +979,7 @@ it('opens the next linked node by code or id on the same machines page', () => {
           </FasrunThemeProvider>,
         ),
       );
-      expect(container.querySelector('dialog')?.textContent).toContain('machine-' + index);
+      expect(container.querySelector('[role=dialog]')?.textContent).toContain('machine-' + index);
     }
   } finally {
     act(() => root.unmount());

@@ -2,7 +2,7 @@ import { currentUserName } from './member-display.js';
 import { useAdminRuntime } from './api/use-admin-runtime.js';
 import { AssistantBridge, AgentEntry, AgentPage, type AgentState } from './shell/AgentPage.js';
 import { createPortal } from 'react-dom';
-import { PageToolbar, useFasrunLocale } from '@fasrun/ui';
+import { Dialog, SlideOverDrawer, PageToolbar, useFasrunLocale } from '@fasrun/ui';
 import { messages } from './messages.js';
 import { WorkbenchBanner } from './shell/WorkbenchBanner.js';
 import { preferenceKey, readTheme, storePreference } from './shell/language.js';
@@ -141,7 +141,6 @@ import {
   SystemBanner,
   Button,
   Clock,
-  X,
   ConfirmDialog,
   ChevronDown,
   ChevronLeft,
@@ -2352,7 +2351,7 @@ function Workspace({
         e.metaKey ||
         e.key.toLowerCase() !== 'c' ||
         document.querySelector('.todo-inbox .opt-card:nth-child(3)') ||
-        document.querySelector('[role=dialog],dialog[open],[role=listbox]') ||
+        document.querySelector('[role=dialog],[role=listbox]') ||
         [document.activeElement, e.target].some(
           (el) =>
             el instanceof Element &&
@@ -3196,15 +3195,19 @@ function Workspace({
             )}
           </header>
           <TopProgressBar active={shell.busy} />
-          {(!isMobile || drawerOpen) && sidebar}
-          {drawerOpen && isMobile && (
-            <button
-              type="button"
-              className="fr-mobile-mask"
-              aria-label={msg('关闭导航')}
-              onClick={() => setDrawerOpen(false)}
-            />
-          )}
+          {!isMobile
+            ? sidebar
+            : drawerOpen && (
+                <SlideOverDrawer
+                  title={msg('导航')}
+                  size="navigation"
+                  layout="panel"
+                  closeLabel={msg('关闭导航')}
+                  onClose={closeFooterMenu}
+                >
+                  {sidebar}
+                </SlideOverDrawer>
+              )}
           {tip && !commandPaletteOpen && !dialog && !shortcuts && !panel && (
             <span role="tooltip" className="fr-tip" style={{ top: tip.y, left: tip.x }}>
               {tip.text}
@@ -3789,35 +3792,24 @@ function SessionWarning({ login, close, saved }: { login: () => void; close: () 
             '暂不跳转',
             '关闭',
           ];
-  const ref = useRef<HTMLDialogElement>(null);
-  useEffect(() => {
-    const dialog = ref.current;
-    if (dialog && !dialog.open) dialog.showModal();
-  }, []);
   return (
-    <dialog
-      className="fr-dialog fr-session-warning"
-      ref={ref}
-      aria-labelledby="session-warning"
-      aria-describedby="session-warning-body"
-      onCancel={close}
+    <Dialog
+      title={title}
+      icon={<Clock size={20} aria-hidden="true" />}
+      closeLabel={dismiss}
+      descriptionId="session-warning-body"
+      onClose={close}
+      footer={
+        <>
+          <Button onClick={close}>{defer}</Button>
+          <Button variant="primary" onClick={login}>
+            {relogin}
+          </Button>
+        </>
+      }
+      className="fr-session-warning"
     >
-      <header>
-        <Clock size={20} aria-hidden="true" />
-        <strong id="session-warning">{title}</strong>
-        <Button iconOnly variant="ghost" className="fr-dialog-close" aria-label={dismiss} onClick={close}>
-          <X size={16} />
-        </Button>
-      </header>
-      <div className="fr-overlay-content" id="session-warning-body">
-        {body}
-      </div>
-      <footer>
-        <Button onClick={close}>{defer}</Button>
-        <Button variant="primary" onClick={login}>
-          {relogin}
-        </Button>
-      </footer>
-    </dialog>
+      <div id="session-warning-body">{body}</div>{' '}
+    </Dialog>
   );
 }

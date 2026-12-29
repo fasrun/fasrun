@@ -7,7 +7,7 @@ import {
   ConfirmDialog,
   formatDurationChinese,
   WORK_STATUS_META,
-  X,
+  Dialog,
 } from '@fasrun/ui';
 import type { ExecutionDetailModel, OrchestrationActions } from './types.js';
 import { Badge, Initiator, type Row } from './work-list-row.js';
@@ -69,52 +69,14 @@ const formats = [
 export function ExportDialog({ rows, close }: { rows: readonly Row[]; close: () => void }) {
   const [format, setFormat] = useState<(typeof formats)[number][0]>('csv');
   const [failed, setFailed] = useState(false);
-  const dialog = useRef<HTMLDialogElement>(null);
-  useEffect(() => {
-    const el = dialog.current;
-    el?.showModal();
-    return () => el?.close();
-  }, []);
   return (
-    <dialog
-      ref={dialog}
-      aria-labelledby="wl-export-title"
+    <Dialog
+      title="导出工作列表"
+      closeLabel="关闭导出"
       className="wl-export"
-      onCancel={close}
-      onClick={(e) => {
-        if (e.target === e.currentTarget) close();
-      }}
-    >
-      <div className="fr-dialog-panel">
-        <header className="wl-flex">
-          <strong id="wl-export-title">导出工作列表</strong>
-          <button className="wl-end" aria-label="关闭导出" onClick={close}>
-            <X size={16} />
-          </button>
-        </header>
-        <div className="wl-export-body modal-body">
-          <div>
-            将导出当前已加载且符合筛选条件的 <strong>{rows.length}</strong> 条工作记录。
-          </div>
-          <div className="wl-formats" role="radiogroup" aria-label="导出格式">
-            {formats.map(([value, name, description]) => (
-              <label key={value}>
-                <input
-                  type="radio"
-                  name="format"
-                  value={value}
-                  checked={value === format}
-                  onChange={() => setFormat(value)}
-                />
-                <span>
-                  <strong>{name}</strong>
-                  <small>{description}</small>
-                </span>
-              </label>
-            ))}
-          </div>
-        </div>
-        <footer className="wl-flex">
+      onClose={close}
+      footer={
+        <>
           {failed && <small role="alert">下载失败，请重试</small>}
           <button className="wl-btn wl-end" onClick={close}>
             取消
@@ -133,9 +95,33 @@ export function ExportDialog({ rows, close }: { rows: readonly Row[]; close: () 
             <DownloadIcon />
             确认导出
           </button>
-        </footer>
+        </>
+      }
+    >
+      {' '}
+      <div className="wl-export-body modal-body">
+        <div>
+          将导出当前已加载且符合筛选条件的 <strong>{rows.length}</strong> 条工作记录。
+        </div>
+        <div className="wl-formats" role="radiogroup" aria-label="导出格式">
+          {formats.map(([value, name, description]) => (
+            <label key={value}>
+              <input
+                type="radio"
+                name="format"
+                value={value}
+                checked={value === format}
+                onChange={() => setFormat(value)}
+              />
+              <span>
+                <strong>{name}</strong>
+                <small>{description}</small>
+              </span>
+            </label>
+          ))}
+        </div>
       </div>
-    </dialog>
+    </Dialog>
   );
 }
 

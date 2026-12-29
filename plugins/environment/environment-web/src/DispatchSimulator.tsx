@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Select } from '@fasrun/ui';
+import { Dialog, Select } from '@fasrun/ui';
 import {
   EXECUTOR_KEYS,
   DEFAULT_CONCURRENCY_LIMITS,
@@ -13,7 +13,7 @@ import {
   type QueueReason,
 } from '@fasrun/plugin-environment-common';
 import type { MachineList, MemberMachineItem } from './MemberMachinesPage.js';
-import { Dialog } from './MachineDrawer.js';
+
 import { cooling, executorNames } from './MachinePresentation.js';
 const reasons: Record<QueueReason, string> = {
   budget_hold: '团队预算挂起',
@@ -178,10 +178,16 @@ export function DispatchSimulator({
     );
   }
   return (
-    <Dialog small title="调度匹配预检" close={close}>
-      <h2 tabIndex={-1} className="drawer-header">
-        调度匹配预检
-      </h2>
+    <Dialog
+      className="k-modal"
+      title="调度匹配预检"
+      onClose={close}
+      footer={
+        <button className="btn btn-secondary" onClick={close}>
+          关闭
+        </button>
+      }
+    >
       <div className="drawer-body">
         <div className="kv-grid">
           {field('触发成员', trigger, setTrigger, [
@@ -248,11 +254,6 @@ export function DispatchSimulator({
           </section>
         )}
       </div>
-      <footer className="drawer-footer">
-        <button className="btn btn-secondary" onClick={close}>
-          关闭
-        </button>
-      </footer>
     </Dialog>
   );
 }

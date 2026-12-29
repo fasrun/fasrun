@@ -531,10 +531,6 @@ export const nodeStyles = `
  & .wc-pool-cards .wc-pool-node[aria-pressed=true]{border-color:var(--blue)}
  & .wc-pool-cards .wc-pool-badges{grid-column:1/-1}
  & .wc-pool-cards .wc-pool-load{display:flex;grid-column:1/-1;align-items:center}
- & .wc-pool-drawer .fr-drawer{width:min(640px,100vw);max-width:100vw}
- & .wc-pool-drawer .fr-drawer>header:has(.fr-drawer-heading){padding:12px 15px;min-height:66px;box-sizing:border-box;gap:10px;border-bottom:1px solid var(--line)}
- & .wc-pool-drawer .fr-drawer-heading strong{font:600 15px/21px var(--composer-font)}
- & .wc-pool-drawer .fr-drawer-heading p{margin:2px 0 0;font:400 12px/18px var(--composer-font);color:var(--hint)}
  & .wc-pool-drawer .wc-pool-tools{padding:12px 15px}
  & .wc-pool-drawer .wc-pool-filters{justify-content:flex-start;gap:6px}
  & .wc-pool-drawer .wc-pool-filters button.fr-select[role=combobox]{height:25px;font-size:11.5px}

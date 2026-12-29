@@ -257,7 +257,7 @@ export function ActivityFeed({
       const feed = root.current;
       if (!feed || document.querySelector('.ins-activity [aria-expanded=true]')) return;
       const focused = document.activeElement;
-      const drawer = feed.closest('.ins-activity')?.querySelector('dialog[open]');
+      const drawer = feed.closest('.ins-activity')?.querySelector('.fr-drawer[aria-modal=true]');
       if (drawer) {
         if (
           !drawer.contains(focused) ||

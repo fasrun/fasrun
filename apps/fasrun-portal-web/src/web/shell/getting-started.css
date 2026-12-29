@@ -54,67 +54,12 @@
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 10px;
 }
-.fr-intro-welcome {
-  width: 580px;
-  max-width: calc(100vw - 40px);
-  max-height: calc(100dvh - 40px);
-  margin: auto;
-  overflow: auto;
-  box-shadow: var(--shadow-modal);
-}
-.fr-intro-welcome::backdrop {
-  background: rgba(15, 23, 42, 0.44);
-  backdrop-filter: blur(3px);
-}
-.fr-intro-welcome header {
-  position: relative;
-  padding: 34px 30px 26px;
-  background:
-    radial-gradient(ellipse 85% 90% at 92% 10%, var(--brand-ring), transparent 68%),
-    linear-gradient(135deg, var(--tint), var(--bg-surface));
-  border-bottom: 1px solid var(--line);
-}
-.fr-intro-welcome header:before {
-  content: '';
-  position: absolute;
-  inset: 0;
-  pointer-events: none;
-  background-image:
-    linear-gradient(to right, var(--brand-ring) 1px, transparent 1px),
-    linear-gradient(to bottom, var(--brand-ring) 1px, transparent 1px);
-  background-size: 24px 24px;
-  mask-image: linear-gradient(rgba(0, 0, 0, 0.22), transparent);
-}
-.fr-intro-welcome header .intro-row {
-  align-items: flex-start;
-}
-.fr-intro-welcome header button {
-  flex: none;
-}
 .fr-intro-welcome strong {
   display: flex;
   align-items: center;
   gap: 7px;
   font-size: 13.5px;
   font-weight: 600;
-}
-.fr-intro-welcome header strong {
-  font-size: 12.5px;
-  color: var(--accent);
-  margin-bottom: 10px;
-}
-.fr-intro-welcome header strong:before {
-  content: '';
-  width: 6px;
-  height: 6px;
-  flex: none;
-  background: currentColor;
-  border-radius: 50%;
-}
-.fr-intro-welcome h2 {
-  font-size: 21px;
-  line-height: 1.35;
-  letter-spacing: -0.02em;
 }
 .fr-intro-welcome .intro-pipeline {
   display: inline-flex;
@@ -136,9 +81,6 @@
 }
 .intro-pipeline > svg {
   color: var(--accent);
-}
-.fr-intro-welcome .intro-body {
-  padding: 24px 30px;
 }
 .fr-intro h3 {
   font-size: 16px;
@@ -371,19 +313,11 @@
     right: 12px;
     width: calc(100vw - 24px);
   }
-  .fr-intro-welcome ol,
-  .fr-intro-welcome .intro-actions {
+  .fr-intro-welcome ol {
     grid-template-columns: 1fr;
   }
 }
 @media (max-width: 480px) {
-  .fr-intro-welcome {
-    max-width: calc(100vw - 24px);
-  }
-  .fr-intro-welcome header,
-  .fr-intro-welcome .intro-body {
-    padding: 16px;
-  }
   .fr-intro-welcome .intro-pipeline {
     gap: 4px;
     padding: 6px;
@@ -454,14 +388,6 @@
   font-weight: 600;
 }
 
-.fr-dialog.fr-session-warning {
-  width: min(440px, calc(100vw - 32px));
-  padding: 0;
-  border: 1px solid var(--fasrun-border-default);
-}
-.fr-session-warning::backdrop {
-  background: rgb(15 23 42 / 36%);
-}
 .fr-session-warning > header > svg {
   color: var(--fasrun-color-warning);
   flex: none;

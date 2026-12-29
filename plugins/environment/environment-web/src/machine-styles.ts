@@ -225,16 +225,10 @@ export const machineStyles = `
 .machines-page .k-row,.machines-page .k-between{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
 .machines-page .k-between{justify-content:space-between}
 .machines-page .k-grow{flex:1;min-width:0}
-.machines-page dialog{color:inherit;background:var(--bg-surface);padding:0;border:0;overflow-wrap:anywhere}
-.machines-page dialog[open]{display:flex;flex-direction:column}
-.machines-page dialog::backdrop{background:rgba(15,23,42,.3);backdrop-filter:blur(2px)}
-.machines-page .k-drawer{position:fixed;inset:0 0 0 auto;margin:0;width:min(720px,100vw);height:100dvh;max-width:100vw;max-height:100dvh;box-shadow:var(--shadow-drawer)}
-.machines-page .k-modal{width:min(520px,94vw);border-radius:14px;box-shadow:var(--shadow-modal);margin:auto}
 .machines-page .drawer-body{min-height:0}
 .machines-page .drawer-body>*{flex:none}
 .machines-page .drawer-body fieldset{display:flex;flex-direction:column;gap:14px;padding:0;border:0;margin:0;min-width:0}
 .machines-page .drawer-header{font-size:16px;margin:0}
-.machines-page .fr-drawer-close{width:32px;height:32px;padding:0;flex:none}
 .machines-page .form-field{font-size:12.5px;font-weight:600}
 .machines-page :is(input,textarea,select){font-weight:400}
 .machines-page .btn-primary{background:var(--brand);color:#fff}
@@ -293,7 +287,6 @@ export const machineStyles = `
 
 .machines-page .drawer-body :is(.input,.select,.textarea){width:100%;max-width:100%}
 .machines-page :is(button,input,textarea,select){min-width:0}
-.machines-page .fr-drawer-close{min-width:32px}
 .machines-page .page-tabs-nav button{min-width:max-content}
 
 .machines-page .alert-strip-note{flex:1}
@@ -324,7 +317,6 @@ export const machineStyles = `
 .machines-page .drawer-tab .pill{padding:0 6px;font-size:11px}
 .machines-page .k-drawer .drawer-tabs .drawer-tab:focus-visible{outline:2px solid var(--brand-600)!important;outline-offset:-3px;border-radius:7px;box-shadow:none!important}
 .machines-page .drawer-tab:focus:not(:focus-visible){outline:none;box-shadow:none}
-.machines-page .fr-drawer-close:focus:not(:focus-visible){box-shadow:none;outline:none}
 .machines-page .d-card-head{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap}
 .machines-page .node-link{display:inline-flex;align-items:center;gap:4px;font-weight:500;color:var(--brand-600);background:none;border:none;font-size:12px;cursor:pointer}
 .machines-page .served-team{font-size:13px;color:var(--brand-700);background:var(--brand-50);border:1px solid var(--brand-200);border-radius:6px;padding:3px 10px;font-weight:500}
@@ -344,7 +336,6 @@ export const machineStyles = `
 .machines-page .machine-executors .pill { max-width: 100%; padding: 1px 6px; font-size: 11px; white-space: normal; }
 .machines-page .info-callout svg{flex:none}
 .machines-page .node-table .load-cell .pill{font-size:11px}
-.machines-page .k-drawer{border-left:1px solid var(--border-default)}
 @media(max-width:560px){
 .machines-page .drawer-footer,.machines-page .drawer-header-top{flex-wrap:wrap}
 .machines-page .drawer-header-top>div:first-child{flex:1;min-width:0}
@@ -390,7 +381,6 @@ export const machineStyles = `
 .machines-page .machine-slots progress::-webkit-progress-value{background:var(--brand);border-radius:6px}
 .machines-page .machine-executor{background:var(--bg-subtle);margin-top:10px;padding:8px 12px}
 .machines-page .pool-result{background:var(--info-bg);border-color:var(--info-bd);color:var(--info-tx);font-size:13px}
-.machines-page .k-modal{max-height:90dvh}
 .machines-page .k-modal .kv-grid label{font-size:12px;display:flex;gap:6px;flex-wrap:wrap;align-items:center}
 .machines-page .k-modal .drawer-footer{flex-wrap:wrap;gap:8px}
 @media(max-width:540px){.machines-page .pool-kpis article{padding:10px}.machines-page .pool-line{flex-wrap:wrap}.machines-page .k-modal .kv-grid{grid-template-columns:1fr}}

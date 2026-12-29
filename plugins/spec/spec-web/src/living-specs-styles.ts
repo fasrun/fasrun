@@ -494,7 +494,6 @@ export const livingSpecsStyles = `
 
 .living-specs .changes-stack { display: flex; flex-direction: column; gap: 12px; }
 .living-specs .change-card { border-bottom: 1px solid var(--border-default); padding: 16px 18px; display: flex; flex-direction: column; gap: 12px; }
-.living-specs .drawer { position: fixed; top: 0; right: 0; bottom: 0; z-index: 65; width: min(var(--drawer-width), 100vw); background: var(--bg-surface); box-shadow: var(--shadow-drawer); border-left: 1px solid var(--border-default); display: flex; flex-direction: column; }
 
 .living-specs .drawer-header { padding: 18px 22px 14px; border-bottom: 1px solid var(--border-default); display: flex; flex-direction: column; gap: 12px; flex-shrink: 0; }
 .living-specs .drawer-header-top { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; }
@@ -647,10 +646,6 @@ export const livingSpecsStyles = `
 .living-specs .toolbar-right .fr-select {height:32px;border:1px solid var(--border);border-radius:9px;padding-inline:10px;background:var(--bg-surface);font-size:12px;width:140px}
 .living-specs .repo-controls .repo-switch>.btn{max-width:190px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .living-specs .spec-table .btn-outline,.living-specs .drawer .btn-outline{border:1px solid var(--border)}
-.living-specs dialog{padding:0;max-height:100dvh;max-width:100vw;border:none;color:inherit;overscroll-behavior:contain}
-.living-specs .drawer{margin:0 0 0 auto;height:100dvh}
-.living-specs dialog:not([open]){display:none}
-.living-specs .spec-modal::backdrop{background:rgba(15,23,42,.30);backdrop-filter:blur(2px)}
 .living-specs .drawer-tabs,.living-specs .page-tabs-nav{max-width:100%;overflow:auto;scrollbar-width:none}
 .living-specs .page-tab-btn,.living-specs .drawer-tab{flex-shrink:0}
 .living-specs .drawer-body{min-height:0}
@@ -658,9 +653,6 @@ export const livingSpecsStyles = `
 .living-specs .drawer-body .d-card,.living-specs .drawer-body .source-preview-bar{flex-shrink:0}
 .living-specs .drawer-footer,.living-specs .drawer-header{flex-shrink:0}
 .living-specs .drawer-footer .btn{height:30px;padding-inline:11px;font-size:12.5px}
-.living-specs .fr-drawer-close{height:32px;width:32px;flex:none;border-radius:8px}
-.living-specs .fr-drawer-close:is(:hover,:focus-visible){background:var(--bg-hover)}
-.living-specs .spec-modal{margin:auto;width:min(480px,94vw);background:var(--bg-surface);border-radius:16px;padding:22px;box-shadow:var(--shadow-modal)}
 .living-specs .spec-modal h2{font-size:16px}
 .living-specs .spec-modal p{margin:12px 0}
 .living-specs .change-list {display:grid}
@@ -770,7 +762,6 @@ export const livingSpecsStyles = `
 .living-specs .bdd-group,.living-specs .confirm-box label{display:grid;gap:6px}
 .living-specs .bdd-group .locate-link{justify-self:end}
 .living-specs .bdd-edit-row{grid-template-columns:52px minmax(0,1fr) auto}
-.living-specs .spec-modal{color:var(--text-primary);max-height:92dvh;overflow:auto;border:1px solid var(--border)}
 .living-specs .spec-modal .form-field,.living-specs .spec-modal .row-actions-cell{margin:12px 0}
 .living-specs .spec-modal fieldset{border:1px solid var(--border);padding:10px;border-radius:8px}
 .living-specs .spec-modal fieldset label{display:flex;align-items:center;gap:6px;margin-block:5px}

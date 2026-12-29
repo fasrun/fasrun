@@ -2,13 +2,12 @@
 // Animate a non-interactive presentation only. Never delay routing, focus
 // restoration, permission checks or discard confirmation for an animation.
 export function animateDrawerExit(panel: HTMLElement) {
-  const native = panel.matches('dialog.fr-drawer-motion[open]');
-  const root = native ? panel : panel.closest<HTMLElement>('.fr-backdrop[data-drawer=true]');
+  const root = panel.closest<HTMLElement>('.fr-backdrop[data-drawer=true]');
   const parent = root?.parentElement;
   if (!root || !parent || !window.matchMedia?.('(prefers-reduced-motion: no-preference)').matches || !panel.offsetWidth)
     return;
   const transform = getComputedStyle(panel).transform;
-  const opacity = getComputedStyle(root, native ? '::backdrop' : '::before').opacity;
+  const opacity = getComputedStyle(root, '::before').opacity;
   const layer = document.createElement('div');
   layer.className = 'fr-backdrop';
   layer.dataset.drawer = 'true';
@@ -19,14 +18,9 @@ export function animateDrawerExit(panel: HTMLElement) {
   const visual = panel.cloneNode(true) as HTMLElement;
   visual.style.setProperty('--fr-exit-from', transform);
   visual.style.width = panel.offsetWidth + 'px';
-  if (native) {
-    visual.removeAttribute('open');
-    visual.style.display = 'flex';
-    visual.style.flexDirection = 'column';
-  }
   layer.append(visual);
   // Don't register duplicate controls, retain secrets or restart embedded content.
-  for (const el of layer.querySelectorAll('script,iframe,object,embed,audio,video,dialog dialog')) el.remove();
+  for (const el of layer.querySelectorAll('script,iframe,object,embed,audio,video,.fr-backdrop')) el.remove();
   for (const field of layer.querySelectorAll<HTMLInputElement | HTMLTextAreaElement>(
     'input[type=password],input[type=hidden],input[autocomplete=off],textarea[autocomplete=off],textarea.private-key',
   )) {
@@ -44,11 +38,7 @@ export function animateDrawerExit(panel: HTMLElement) {
   );
   queueMicrotask(() => {
     // Ignore StrictMode replays, page changes and immediate drawer replacements.
-    if (
-      root.isConnected ||
-      !parent.isConnected ||
-      parent.querySelector(':scope > .fr-backdrop[data-drawer=true],:scope > dialog.fr-drawer-motion[open]')
-    )
+    if (root.isConnected || !parent.isConnected || parent.querySelector(':scope > .fr-backdrop[data-drawer=true]'))
       return;
     parent.append(layer);
     layer.querySelectorAll('.fr-overlay-content,.fr-form-body,.drawer-body,[data-drawer-scroll]').forEach((node, n) => {

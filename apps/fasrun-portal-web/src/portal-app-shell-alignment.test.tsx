@@ -234,6 +234,7 @@ describe('TC-UI-010 · R-entry-011.S1/S2', () => {
     const { find, click, unmount } = mount({ mobileViewport: true });
     try {
       click('mobile-menu-toggle');
+      expect(find('mobile-nav-drawer')?.closest('.fr-drawer[data-size=navigation]')).toBeTruthy();
       expect(find('mobile-nav-drawer')?.querySelector('.nav-group-title')).toBeNull();
       expect(find('sidebar-scope-trigger')).toBeNull();
       click('sidebar-notifications-btn');

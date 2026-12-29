@@ -3,6 +3,7 @@ import { useState } from 'react';
 import type { FrontendRuntimeContext, FrontendSurface } from '@fasrun/frontend-plugin-api';
 import { groupShellNav } from './shell-nav.js';
 import {
+  SlideOverDrawer,
   FASRUN_EDITION,
   FasrunBrandMark,
   PanelLeft,
@@ -262,20 +263,14 @@ export function FasrunPortalShell({
               {navContent}
             </aside>
           ) : drawerOpen ? (
-            <aside
-              data-testid="mobile-nav-drawer"
-              role="dialog"
-              aria-label="移动端导航抽屉"
-              style={{
-                width: 'min(260px, 85vw)',
-                boxSizing: 'border-box',
-                paddingBlock: 'var(--fasrun-space-4)',
-                borderRight: '1px solid var(--fasrun-color-border)',
-                backgroundColor: 'var(--fasrun-color-surface)',
-              }}
+            <SlideOverDrawer
+              title="移动端导航抽屉"
+              testId="mobile-nav-drawer"
+              size="navigation"
+              onClose={() => setDrawerOpen(false)}
             >
               {navContent}
-            </aside>
+            </SlideOverDrawer>
           ) : null}
 
           <main style={{ flex: 1, padding: 'var(--fasrun-space-5)' }}>
