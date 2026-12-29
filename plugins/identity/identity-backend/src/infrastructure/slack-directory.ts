@@ -24,7 +24,7 @@ export async function slackGrant(clientId: string, secret: string, redirect: str
     body: new URLSearchParams({ client_id: clientId, client_secret: secret, redirect_uri: redirect, code }),
   });
   if (!grant.access_token || !grant.team?.id) throw new Error('Expected workspace install');
-  return syncSlack(grant.access_token, grant.team.id);
+  return { ...(await syncSlack(grant.access_token, grant.team.id)), botToken: grant.access_token };
 }
 interface SlackUser {
   id: string;

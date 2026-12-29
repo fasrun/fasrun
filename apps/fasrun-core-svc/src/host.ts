@@ -102,6 +102,7 @@ import {
   createConnectRepoSearchProvider,
   createAccountIntegrations,
   ensureStartupFeishuConnector,
+  ensureStartupSlackConnector,
   createConnectStoreRepository,
   connectorProbes,
   createConnectWritebackRepository,
@@ -2921,7 +2922,8 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
                 typeof appId === 'string' ? appId : '',
                 value,
                 undefined,
-                connector?.config.apiBaseUrl === 'https://open.larksuite.com',
+                (startupOrg ? env['FASRUN_FEISHU_API_BASE_URL'] : connector?.config.apiBaseUrl) ===
+                  'https://open.larksuite.com',
               )
             : connector?.config.workspaceId && typeof connector.config.workspaceId === 'string'
               ? await syncSlack(value, connector.config.workspaceId)
@@ -3038,25 +3040,35 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
   hostPlatformAdminRef.current = platformAdminService;
   assembled.server.addHook('onReady', async () => {
     const startupOrgId = env['FASRUN_DIRECTORY_ORG_ID'];
-    if (
-      startupOrgId &&
-      env['FASRUN_FEISHU_APP_ID'] &&
-      env['FASRUN_FEISHU_APP_SECRET'] &&
-      env['FASRUN_CONNECT_MASTER_KEY']
-    ) {
+    const masterKey = env['FASRUN_CONNECT_MASTER_KEY'];
+    const appId = env['FASRUN_FEISHU_APP_ID'];
+    const appSecret = env['FASRUN_FEISHU_APP_SECRET'];
+    const botToken = env['FASRUN_SLACK_BOT_TOKEN'];
+    if (!startupOrgId || !masterKey || (!(appId && appSecret) && !botToken)) return;
+    const startup = { orgId: startupOrgId, database: connectDb, lockSettings: lockAccountSettings, audit, masterKey };
+    try {
+      if (!(await isOrganizationActive(startupOrgId))) return;
+    } catch {
+      logger.warn('Could not verify startup organization');
+      return;
+    }
+    if (appId && appSecret) {
       try {
-        if (await isOrganizationActive(startupOrgId))
-          await ensureStartupFeishuConnector({
-            orgId: startupOrgId,
-            database: connectDb,
-            lockSettings: lockAccountSettings,
-            audit,
-            appId: env['FASRUN_FEISHU_APP_ID'],
-            appSecret: env['FASRUN_FEISHU_APP_SECRET'],
-            masterKey: env['FASRUN_CONNECT_MASTER_KEY'],
-          });
+        await ensureStartupFeishuConnector({
+          ...startup,
+          appId,
+          appSecret,
+          apiBaseUrl: env['FASRUN_FEISHU_API_BASE_URL'],
+        });
       } catch {
         logger.warn('Startup Feishu integration could not be initialized');
+      }
+    }
+    if (botToken) {
+      try {
+        await ensureStartupSlackConnector({ ...startup, botToken, workspaceId: env['FASRUN_SLACK_TEAM_ID'] });
+      } catch {
+        logger.warn('Startup Slack integration could not be initialized');
       }
     }
   });

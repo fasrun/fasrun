@@ -136,4 +136,9 @@ export {
 export type { GithubPrSnapshot } from './application/github-pr.js';
 export { memberOAuthStore, activeGithubGrants } from './infrastructure/member-oauth.js';
 export { sealedGrant, githubAuthRequired, type SealedGrant } from './application/github-user.js';
-export { ensureStartupFeishuConnector, createAccountIntegrations } from './application/account-integrations.js';
+export {
+  startupFeishuApiBaseUrl,
+  ensureStartupFeishuConnector,
+  ensureStartupSlackConnector,
+  createAccountIntegrations,
+} from './application/account-integrations.js';

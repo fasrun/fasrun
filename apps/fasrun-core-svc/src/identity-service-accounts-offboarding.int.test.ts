@@ -270,6 +270,9 @@ describe('Identity Service Accounts, Directory Sync & Five-Step Offboarding (TC-
         FASRUN_DIRECTORY_ORG_ID: orgB.id,
         FASRUN_FEISHU_APP_ID: 'cli_heal',
         FASRUN_FEISHU_APP_SECRET: 'startup-secret',
+        FASRUN_FEISHU_API_BASE_URL: 'https://open.larksuite.com',
+        FASRUN_SLACK_BOT_TOKEN: 'private-slack-startup',
+        FASRUN_SLACK_TEAM_ID: 'T123',
         FASRUN_CORE_DATABASE_URL: db.appUrl,
         FASRUN_CORE_PORT: '0',
       },
@@ -1335,7 +1338,7 @@ describe('Identity Service Accounts, Directory Sync & Five-Step Offboarding (TC-
     expect(await directoryRepo.listTeamsForMember(orgA.id, uid)).toHaveLength(0);
     expect((await callScim(userPath, 'DELETE')).statusCode).toBe(204);
     expect((await callScim(userPath)).json()).toMatchObject({ active: false });
-    await saRepo.insertDirectorySyncRun({
+    const slackRun = await saRepo.insertDirectorySyncRun({
       orgId: orgA.id,
       provider: 'slack',
       addedCount: 2,
@@ -1345,6 +1348,14 @@ describe('Identity Service Accounts, Directory Sync & Five-Step Offboarding (TC-
       summary: { updatedCount: 3 },
       createdBy: orgAdmin.id,
     });
+    // Audit times use the host clock, whereas sync runs use the PostgreSQL container clock.
+    // Establish an explicit order even when those clocks differ.
+    await ownerPool.query(
+      `update identity.directory_sync_run set created_at =
+        (select max(created_at) + interval '1 second' from governance.audit_event where org_id = $1)
+        where org_id = $1 and id = $2`,
+      [orgA.id, slackRun.id],
+    );
     const firstLog = await api('organization/directory-sync/logs?source=all&pageSize=1');
     expect(firstLog.json()).toMatchObject({
       items: [{ source: 'slack', summary: { added: 2, deactivated: 1, updated: 3 } }],
@@ -1360,8 +1371,36 @@ describe('Identity Service Accounts, Directory Sync & Five-Step Offboarding (TC-
     });
     expect((await api('organization/directory-sync/logs', undefined, 'tok-lead')).statusCode).toBe(403);
     const store = createConnectStoreRepository(createDatabaseService(appPool, 'connect'));
-    expect(await store.listIntegrations(orgB.id)).toMatchObject([
-      { provider: 'feishu', config: { appId: 'cli_heal', source: 'startup' } },
+    const initialized = await store.listIntegrations(orgB.id);
+    expect(initialized.find((row) => row.provider === 'feishu')?.config).toMatchObject({
+      appId: 'cli_heal',
+      apiBaseUrl: 'https://open.larksuite.com',
+      source: 'startup',
+    });
+    const slackStartup = initialized.find((row) => row.config.provider === 'slack')!;
+    expect(slackStartup).toMatchObject({ provider: 'custom', config: { workspaceId: 'T123', source: 'startup' } });
+    const [envelope] = await store.listEnvelopes(orgB.id, slackStartup.id);
+    expect(envelope?.secretKind).toBe('access_token');
+    expect(decryptSecretEnvelope(parseMasterKeyring(master), envelope!)).toBe('private-slack-startup');
+    const startupEvents = (await audit.list!(orgB.id)).filter((e) => e.action === 'connect.startup_slack_bootstrapped');
+    expect(startupEvents).toHaveLength(1);
+    expect(JSON.stringify([startupEvents, initialized, envelope])).not.toContain('private-slack-startup');
+    await store.disableIntegration(orgB.id, slackStartup.id, new Date());
+    const restarted = createCoreHost({
+      env: {
+        FASRUN_CORE_DATABASE_URL: db.appUrl,
+        FASRUN_CORE_PORT: '0',
+        FASRUN_CONNECT_MASTER_KEY: master,
+        FASRUN_DIRECTORY_ORG_ID: orgB.id,
+        FASRUN_SLACK_BOT_TOKEN: 'replacement-slack-startup',
+      },
+      logger: silent,
+      auth,
+    });
+    hosts.push(restarted);
+    await restarted.backend.start();
+    expect((await store.listIntegrations(orgB.id)).filter((row) => row.config.provider === 'slack')).toMatchObject([
+      { id: slackStartup.id, healthStatus: 'disabled' },
     ]);
     const accountPath = 'organization/account-integrations/feishu';
     const payload = {

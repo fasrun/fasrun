@@ -6,7 +6,11 @@ import { lstat, open, readFile, mkdir, writeFile, rename, rm } from 'node:fs/pro
 import { randomBytes, randomUUID } from 'node:crypto';
 import { resolve, join } from 'node:path';
 import { createDatabaseService, createPostgresAuditService } from '@fasrun/backend-defaults';
-import { ensureStartupFeishuConnector } from '@fasrun/plugin-connect-backend';
+import {
+  startupFeishuApiBaseUrl,
+  ensureStartupFeishuConnector,
+  ensureStartupSlackConnector,
+} from '@fasrun/plugin-connect-backend';
 import {
   lockAccountSettings,
   runStartupBootstrap,
@@ -113,6 +117,9 @@ async function save(dir: string, file: string, content: string) {
   }
 }
 
+export const missingConnectKeyNotice =
+  '本次初始化未注入 FASRUN_CONNECT_MASTER_KEY，尚未自动写入账号集成。请在启动 fasrun-core-svc 时注入与 fasrun-connect-svc 相同的 FASRUN_CONNECT_MASTER_KEY、FASRUN_DIRECTORY_ORG_ID 与应用密钥以自动补齐，或登录后在「组织配置 → 账号集成」补填。';
+
 export async function runStartup(options: StartupOptions, env: NodeJS.ProcessEnv = process.env) {
   const summary = describeStartup(options);
   const { plan, portalUrl, outputDir, callback, feishuSecretEnv } = summary;
@@ -124,10 +131,26 @@ export async function runStartup(options: StartupOptions, env: NodeJS.ProcessEnv
   };
   const { buildRealm } = await loadRealmBuilder();
   const slack = options.provider === 'slack';
+  const botToken = env.FASRUN_SLACK_BOT_TOKEN?.trim();
+  const appId = options.feishuAppId || env.FASRUN_FEISHU_APP_ID;
+  const masterKey = env.FASRUN_CONNECT_MASTER_KEY;
+  const integrationStatus = (created: boolean | undefined) => {
+    if (options.deferLogin || (slack && !botToken)) return {};
+    if (created) return { accountIntegrationBootstrapped: true };
+    const accountIntegrationReason = !masterKey?.trim()
+      ? 'missing_connect_master_key'
+      : !env.FASRUN_DATABASE_URL
+        ? 'files_only'
+        : !slack && (!appId?.trim() || !env[feishuSecretEnv]?.trim())
+          ? 'missing_app_credentials'
+          : 'already_exists';
+    return { accountIntegrationBootstrapped: false, accountIntegrationReason };
+  };
   const template = [
     ...(slack && plan.identityProvider.slack?.teamId
       ? ['FASRUN_SLACK_TEAM_ID=' + plan.identityProvider.slack.teamId]
       : []),
+    '# startup、fasrun-core-svc 和 fasrun-connect-svc 须使用同一把连接器主密钥。',
     'FASRUN_CONNECT_MASTER_KEY=${FASRUN_CONNECT_MASTER_KEY}',
     'FASRUN_DIRECTORY_ORG_ID=' + plan.organization.id,
     'FASRUN_KEYCLOAK_ADMIN_CLIENT_ID=${FASRUN_KEYCLOAK_ADMIN_CLIENT_ID:-fasrun-admin-sync}',
@@ -138,10 +161,12 @@ export async function runStartup(options: StartupOptions, env: NodeJS.ProcessEnv
     'FASRUN_PORTAL_SESSION_SECRET=${FASRUN_PORTAL_SESSION_SECRET}',
     ...(slack
       ? [
+          'FASRUN_SLACK_BOT_TOKEN=${FASRUN_SLACK_BOT_TOKEN}',
           'FASRUN_SLACK_CLIENT_ID=${FASRUN_SLACK_CLIENT_ID:-' + (options.slackClientId ?? '') + '}',
           'FASRUN_SLACK_CLIENT_SECRET=${FASRUN_SLACK_CLIENT_SECRET}',
         ]
       : [
+          'FASRUN_FEISHU_API_BASE_URL=' + startupFeishuApiBaseUrl(env.FASRUN_FEISHU_API_BASE_URL),
           'FASRUN_FEISHU_APP_ID=${FASRUN_FEISHU_APP_ID' + (options.feishuAppId ? ':-' + options.feishuAppId : '') + '}',
           'FASRUN_FEISHU_APP_SECRET=${' + feishuSecretEnv + '}',
         ]),
@@ -213,7 +238,7 @@ export async function runStartup(options: StartupOptions, env: NodeJS.ProcessEnv
   }
   if (!env.FASRUN_DATABASE_URL) {
     await publish(plan);
-    return { ...summary, adminSync, mode: 'files' as const };
+    return { ...summary, adminSync, ...integrationStatus(undefined), mode: 'files' as const };
   }
   const saved = await savedStartup(outputDir);
   const conflict = startupConflict(saved, options);
@@ -223,7 +248,7 @@ export async function runStartup(options: StartupOptions, env: NodeJS.ProcessEnv
     const result = await pool.query<{ role: string }>('select current_user as role');
     if (result.rows[0]?.role !== 'fasrun_app') throw new Error('FASRUN_DATABASE_URL requires fasrun_app');
     const audit = createPostgresAuditService(pool);
-    const bootstrap = await runStartupBootstrap(options, {
+    const { accountIntegrationBootstrapped, ...bootstrap } = await runStartupBootstrap(options, {
       database: createDatabaseService(pool, 'identity'),
       initializeDefaults: (db, orgId) =>
         bootstrapOrganizationDefaults(db, orgId, { createEnvironmentRepository, createGovernanceRepository }),
@@ -234,16 +259,33 @@ export async function runStartup(options: StartupOptions, env: NodeJS.ProcessEnv
           orgId,
           audit,
           lockSettings: lockAccountSettings,
-          masterKey: env.FASRUN_CONNECT_MASTER_KEY,
-          appId: options.feishuAppId || env.FASRUN_FEISHU_APP_ID,
+          masterKey,
+          appId,
+          apiBaseUrl: env.FASRUN_FEISHU_API_BASE_URL,
           appSecret: env[feishuSecretEnv],
+        }),
+      ensureSlack: (database, orgId) =>
+        ensureStartupSlackConnector({
+          database,
+          orgId,
+          audit,
+          lockSettings: lockAccountSettings,
+          masterKey,
+          botToken,
+          workspaceId: options.slackTeamId || env.FASRUN_SLACK_TEAM_ID,
         }),
       ...(env.FASRUN_STARTUP_ADMIN_PASSWORD ? { password: env.FASRUN_STARTUP_ADMIN_PASSWORD } : {}),
       ...(env.FASRUN_TOTP_MASTER_KEY ? { masterKey32: Buffer.from(env.FASRUN_TOTP_MASTER_KEY, 'base64') } : {}),
     });
     // Never publish a rejected plan over the last successful installation.
     await publish(bootstrap.plan);
-    return { ...summary, adminSync, ...bootstrap, mode: 'applied' as const };
+    return {
+      ...summary,
+      adminSync,
+      ...bootstrap,
+      ...integrationStatus(accountIntegrationBootstrapped),
+      mode: 'applied' as const,
+    };
   } finally {
     await pool.end();
   }

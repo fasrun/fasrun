@@ -4,6 +4,8 @@
 
 ## 在本机解锁
 
+若要在初始化时自动写入「组织配置 → 账号集成」，请在运行 `fasrun startup --web --confirm` 前注入 `FASRUN_CONNECT_MASTER_KEY`。向导、`fasrun-core-svc` 和 `fasrun-connect-svc` 必须使用同一把随机生成的 32 字节主密钥（Base64 编码）。它与保护本机安装文件的 `FASRUN_STARTUP_MASTER_KEY` 用途不同。使用 Lark 国际版时，在向导和 Core 环境中设置 `FASRUN_FEISHU_API_BASE_URL=https://open.larksuite.com`。
+
 1. 首次创建数据库账号前，准备已完成现有迁移的数据库。通过环境变量注入 `FASRUN_DATABASE_URL`（`fasrun_app` 用户）、`FASRUN_STARTUP_ADMIN_PASSWORD`（至少 16 个字符）及 `FASRUN_TOTP_MASTER_KEY`（32 字节随机密钥的 Base64 编码，妥善保管）。Web 向导需要数据库连接。仅导出配置时，使用未设置数据库地址的命令行环境运行 `fasrun startup --confirm`，不加 `--web`。
 2. 运行 `fasrun startup --web --confirm`。打开终端提示的 `127.0.0.1` 地址。在安装机上读取终端提示的 `initialAdminPassword` 文件，把一次性解锁码粘贴到解锁页。文件权限为 `0600`，解锁成功后立即删除。向导在 15 分钟后、5 次解锁失败或提交成功后关闭。
 3. 确认组织与系统账号。默认创建「灵控智能」和「核心研发组」，并为组织管理员、团队负责人、成员、只读成员预设显示名称。每个账号有固定的成员 ID，权限归属系统账号。门户地址、组织标识与签发地址在高级设置中。
@@ -28,9 +30,13 @@
 [Slack 应用安装授权](https://docs.slack.dev/authentication/installing-with-oauth/)与[个人登录](https://docs.slack.dev/authentication/sign-in-with-slack/)分开进行。先在 Slack 应用中允许 `users:read`。登录回调为 `<Keycloak 签发地址>/broker/slack/endpoint`，请在高级设置中填写可访问的 HTTPS 签发地址，并把回调加入应用的 Redirect URLs。支持两种成员同步方式。
 
 - 管理员在线授权时，给向导指定固定空闲端口 `FASRUN_STARTUP_PORT`，设置 `FASRUN_SLACK_REDIRECT_URL=https://你的域名/startup/slack/callback`，将该 HTTPS 地址加入 Slack 的 Redirect URLs。仅将此回调路径反向代理至安装机的 `127.0.0.1` 向导端口，关闭回调查询串日志。不要公开整个向导。管理员授权并返回向导后即可选择成员。
-- 已安装应用时，可直接使用有上述权限的 Bot Token，或设置 `FASRUN_SLACK_BOT_TOKEN`，无需安装授权回调。令牌只在本次同步使用。选择工作区内的活跃成员，不同步机器人和外部工作区成员。登录时校验已签名的工作区 ID 与用户 ID，未关联账号无法登录。
+- 已安装应用时，可直接使用有上述权限的 Bot Token，或设置 `FASRUN_SLACK_BOT_TOKEN`，无需安装授权回调。向导只在内存中暂存 Bot Token。启用账号集成自动写入后，确认时会将令牌加密存入数据库。选择工作区内的活跃成员，不同步机器人和外部工作区成员。登录时校验已签名的工作区 ID 与用户 ID，未关联账号无法登录。
 
 ## 密钥和启动
+
+如果初始化时缺少 `FASRUN_CONNECT_MASTER_KEY`，可在启动 `fasrun-core-svc` 时补齐共享主密钥、`FASRUN_DIRECTORY_ORG_ID`（见生成的 `.env.example`）和应用凭据。飞书使用 `FASRUN_FEISHU_APP_ID`、`FASRUN_FEISHU_APP_SECRET`，Slack 使用 `FASRUN_SLACK_BOT_TOKEN`，可选填 `FASRUN_SLACK_TEAM_ID`。启动时只补建尚未配置的集成，已移除或停用的集成不会自动恢复。
+
+启动 `fasrun-portal-web` 时须将 `FASRUN_PORTAL_CONNECT_URL` 指向门户可访问的 `fasrun-connect-svc`（例如 `http://fasrun-connect-svc:7011`）。门户通过该地址转发账号集成页提供的 `/webhooks/feishu/:orgId/:integrationId` 回调。请将完整的公网回调地址复制到飞书开放平台，再在账号集成详情页填写 Verification Token 和 Encrypt Key。
 
 向导可直接粘贴应用密钥，默认隐藏。确认时使用 AES-256-GCM 加密后写入输出目录的 `feishu.enc` 或 `slack.enc`，主密钥默认单独保存在安装用户的 `~/.fasrun/secrets/startup.key`，限制为本人读写。请分别备份。容器或多机部署可在向导和启动进程注入相同的 `FASRUN_STARTUP_MASTER_KEY`（32 字节随机值的 Base64 编码），由部署系统保管。已有外部 Secret 时优先注入应用凭据，网页留空即可。Slack 使用 `FASRUN_SLACK_CLIENT_ID` 和 `FASRUN_SLACK_CLIENT_SECRET`。
 

@@ -331,6 +331,12 @@ export function OrganizationAccounts({ api, markDirty }: OrganizationInfoProps) 
                 </section>
                 <section>
                   <h3>消息通知与卡片回调</h3>
+                  {item?.source === 'startup' && !item.hasVerificationToken && !item.hasEncryptKey && (
+                    <p role="note">
+                      已自动带入初始化应用凭据（可直接发送飞书通知与同步通讯录）。如需启用卡片按钮审批回调与群聊 @
+                      问答，请复制下方回调地址到飞书开放平台并补填 Verification Token / Encrypt Key。
+                    </p>
+                  )}
                   <SettingSwitch
                     title="消息通知"
                     value={enabled}

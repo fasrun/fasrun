@@ -48,7 +48,7 @@ function id(prefix: string, seed: string) {
 }
 export function startupPlan(input: StartupInput = {}) {
   const provider = input.provider ?? 'feishu';
-  if (provider === 'slack' && input.slackTeamId && !/^T[A-Z0-9]+$/.test(input.slackTeamId))
+  if (provider === 'slack' && input.slackTeamId && !/^T[A-Z0-9]{1,63}$/.test(input.slackTeamId))
     throw new Error('Invalid Slack workspace');
   const slug = input.orgSlug ?? 'lingkong-ai';
   const name = (input.orgName ?? '灵控智能').trim();
@@ -136,6 +136,7 @@ export async function runStartupBootstrap(
     audit: AuditService;
     password?: string;
     masterKey32?: Buffer;
+    ensureSlack?: (db: OrgScopedDatabaseService, orgId: string) => Promise<boolean>;
     ensureFeishu?: (db: OrgScopedDatabaseService, orgId: string) => Promise<boolean>;
     initializeDefaults?: (db: OrgScopedDatabaseService, orgId: string) => Promise<void>;
   },
@@ -339,7 +340,13 @@ export async function runStartupBootstrap(
       });
       changed = true;
     }
-    if (identityProvider.feishu.enabled && (await deps.ensureFeishu?.(database, orgId))) changed = true;
+    const ensureConnector = identityProvider.feishu.enabled
+      ? deps.ensureFeishu
+      : identityProvider.slack?.enabled
+        ? deps.ensureSlack
+        : undefined;
+    const accountIntegrationBootstrapped = await ensureConnector?.(database, orgId);
+    if (accountIntegrationBootstrapped) changed = true;
     let totpUri: string | undefined;
     if (!local) {
       const secret = Array.from(randomBytes(32), (byte) => 'ABCDEFGHIJKLMNOPQRSTUVWXYZ234567'[byte & 31]).join('');
@@ -361,6 +368,6 @@ export async function runStartupBootstrap(
         roles: accounts.map((a) => a.role),
         matrixVersion: plan.matrixVersion,
       });
-    return { plan, changed, ...(totpUri ? { totpUri } : {}) };
+    return { plan, changed, accountIntegrationBootstrapped, ...(totpUri ? { totpUri } : {}) };
   });
 }

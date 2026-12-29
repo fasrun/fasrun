@@ -98,7 +98,9 @@ export async function syncFeishuDirectory(
     } catch {
       throw new FeishuSyncError(
         step,
-        signal.aborted ? '同步超时，请稍后重试。' : '无法连接 open.feishu.cn，请检查安装机的网络和代理。',
+        signal.aborted
+          ? '同步超时，请稍后重试。'
+          : '无法连接 ' + new URL(api).hostname + '，请检查安装机的网络和代理。',
       );
     }
     const result = (await response.json().catch(() => null)) as (T & FeishuResult) | null;

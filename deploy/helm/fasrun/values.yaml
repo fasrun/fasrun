@@ -42,8 +42,11 @@ core:
     jwksUri: ''
     mcpAudience: 'fasrun-mcp'
   # Optional Kubernetes Secret name containing keys `agent-token-secret` and/or `internal-token`.
+  # core's connect-master-key and connect's master-key must be the same Base64-encoded 32-byte key.
   # Secrets are never committed to Git.
   secretsName: ''
+  # Overrides FASRUN_DIRECTORY_ORG_ID from the Keycloak realm import Secret.
+  directoryOrgId: ''
   # Optional M2 mTLS gRPC node control plane (SF-6 T012, D-2).
   # Disabled by default so M0/M1 k3d deploy remains unchanged.
   grpc:
@@ -71,6 +74,7 @@ connect:
   modelGatewayUrl: ''
   # Restrict the TokenHub admin credential to one organization.
   modelGatewayOrgId: ''
+  # connect's master-key and core's connect-master-key must be the same Base64-encoded 32-byte key.
   # Optional Kubernetes Secret name containing keys `master-key` and/or `internal-token`.
   secretsName: ''
   resources:

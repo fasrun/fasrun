@@ -35,7 +35,10 @@ it('TC-PRF-003 plans without disk or DB access and writes deterministic password
   await runStartup({ ...options, planOnly: true, confirm: true }, env);
   expect(existsSync(outputDir)).toBe(false);
   const apply = () => runStartup({ ...options, confirm: true }, { ...env, FASRUN_DATABASE_URL: '' });
-  await apply();
+  expect(await apply()).toMatchObject({
+    accountIntegrationBootstrapped: false,
+    accountIntegrationReason: 'missing_connect_master_key',
+  });
   const contents = () => readdirSync(outputDir).map((file) => readFileSync(join(outputDir, file), 'utf8'));
   const before = contents();
   const { readCredential } = await adapters.credentials();
@@ -464,7 +467,11 @@ it.each(['slack', 'feishu'])(
       expect(preview).not.toContain(secret);
       expect(existsSync(outputDir)).toBe(false);
       const confirm = finalReview.match(/name="confirm" value="([^"]+)"/)![1]!;
-      expect((await post('/apply', { confirm })).status).toBe(200);
+      const applied = await post('/apply', { confirm });
+      expect(applied.status).toBe(200);
+      const completed = await applied.text();
+      expect(completed.includes('本次初始化未注入 FASRUN_CONNECT_MASTER_KEY')).toBe(true);
+      expect(completed.includes('test-access')).toBe(false);
       const realm = JSON.parse(readFileSync(join(outputDir, 'realm-fasrun.json'), 'utf8')) as {
         identityProviders: { alias: string; config: { defaultScope?: string } }[];
       };
@@ -552,4 +559,19 @@ it('generates a confidential directory client without persisting its secret and 
   const java = readFileSync(new URL('../../../deploy/keycloak/FeishuFactory.java', import.meta.url), 'utf8');
   expect(java.split('getFirstAttribute("member_id").isBlank')).toHaveLength(3);
   expect(java).not.toContain('getId().equals(');
+});
+
+it('keeps untrusted Feishu URLs out of startup artifacts and rejects malformed Slack workspace IDs', async () => {
+  const outputDir = temp();
+  const env = {
+    FASRUN_KEYCLOAK_ADMIN_CLIENT_SECRET: randomUUID(),
+    FASRUN_FEISHU_API_BASE_URL: 'https://open.larksuite.com.example.org',
+  };
+  await runStartup({ outputDir, confirm: true }, env);
+  const template = readFileSync(join(outputDir, '.env.example'), 'utf8');
+  expect(template).toContain('FASRUN_FEISHU_API_BASE_URL=https://open.feishu.cn');
+  expect(template).not.toContain(env.FASRUN_FEISHU_API_BASE_URL);
+  for (const slackTeamId of ['T', 'TX/invalid', 'T' + 'A'.repeat(64)]) {
+    await expect(runStartup({ provider: 'slack', slackTeamId }, {})).rejects.toThrow('Invalid Slack workspace');
+  }
 });

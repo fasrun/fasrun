@@ -10,7 +10,7 @@ function render(...flags: string[]) {
 it.skipIf(!helm)('preserves the M0 deployment and enables private production services independently', () => {
   const defaults = render();
   expect(defaults).not.toMatch(
-    /kind: (Ingress|PersistentVolumeClaim)|FASRUN_PORTAL_CORE_URL|FASRUN_CORE_OIDC_ISSUER|KC_HEALTH_ENABLED/,
+    /kind: (Ingress|PersistentVolumeClaim)|FASRUN_PORTAL_CORE_URL|FASRUN_PORTAL_CONNECT_URL|FASRUN_\w*OIDC|FASRUN_KEYCLOAK|FASRUN_CONNECT_MASTER_KEY|FASRUN_DIRECTORY_ORG_ID|FASRUN_FEISHU|FASRUN_SLACK|KC_HEALTH_ENABLED/,
   );
   expect(defaults).toContain('mountPath: /tmp');
   const production = render(
@@ -29,6 +29,7 @@ it.skipIf(!helm)('preserves the M0 deployment and enables private production ser
       'core.storageDir=/var/lib/fasrun',
       'keycloak.enabled=true',
       'keycloak.realmImport.enabled=true',
+      'keycloak.realmImport.secretName=realm-env',
       'keycloak.persistence.enabled=true',
       'keycloak.database.vendor=postgres',
       'keycloak.database.secretName=db',
@@ -41,6 +42,25 @@ it.skipIf(!helm)('preserves the M0 deployment and enables private production ser
   );
   expect(production).toMatch(/FASRUN_CORE_OIDC_AUDIENCE\s+value: "fasrun-api"/);
   expect(production).toMatch(/FASRUN_PORTAL_CORE_URL\s+value: "http:\/\/day0-core-svc:7010"/);
+  expect(production).toMatch(/FASRUN_PORTAL_CONNECT_URL\s+value: "http:\/\/day0-connect-svc:7011"/);
+  const core = production
+    .split('---')
+    .find((doc) => doc.includes('kind: Deployment') && doc.includes('name: fasrun-core-svc'))!;
+  for (const key of ['FASRUN_FEISHU_APP_SECRET', 'FASRUN_FEISHU_API_BASE_URL', 'FASRUN_DIRECTORY_ORG_ID']) {
+    expect(core.replace(/\s+/g, ' ')).toContain(
+      `name: ${key} valueFrom: secretKeyRef: name: realm-env key: ${key} optional: true`,
+    );
+  }
+  expect(core).not.toContain('FASRUN_SLACK_BOT_TOKEN');
+  const explicit = render(
+    '--set',
+    'keycloak.enabled=true,keycloak.realmImport.provider=slack,core.directoryOrgId=org_example',
+    '--show-only',
+    'templates/core-svc.yaml',
+  );
+  expect(explicit).toMatch(/key: FASRUN_SLACK_BOT_TOKEN\s+optional: true/);
+  expect(explicit.match(/FASRUN_DIRECTORY_ORG_ID/g)).toHaveLength(1);
+  expect(explicit).toMatch(/FASRUN_DIRECTORY_ORG_ID\s+value: "org_example"/);
   expect(production).toMatch(/FASRUN_OUTBOX_ENABLED\s+value: "false"/);
   expect(production).toMatch(/FASRUN_TELEMETRY_LEVEL\s+value: "0"/);
   for (const expected of [

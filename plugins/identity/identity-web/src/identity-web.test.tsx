@@ -1917,6 +1917,53 @@ it('adds a Feishu app from account integrations and verifies saved credentials w
   }
 });
 
+it.each([
+  ['startup', false, false, true],
+  ['startup', true, false, false],
+  ['startup', false, true, false],
+  ['manual', false, false, false],
+] as const)(
+  'guides callback setup for %s Feishu with token=%s and encryption=%s',
+  async (source, hasVerificationToken, hasEncryptKey, show) => {
+    const read = vi.fn().mockResolvedValue({
+      items: [],
+      accountProviders: { feishu: true },
+      accountIntegrations: {
+        feishu: {
+          source,
+          hasVerificationToken,
+          hasEncryptKey,
+          integrationId: 'int_setup',
+          hasAppSecret: true,
+          appId: 'cli_startup',
+          webhookUrl: '/webhooks/feishu/org/int_setup',
+        },
+      },
+    });
+    const { container, unmount } = renderElement(
+      <OrganizationAccounts
+        orgId="org"
+        orgName="组织"
+        actorId="admin"
+        api={{ read, write: vi.fn(), refreshScopes: vi.fn() }}
+      />,
+    );
+    try {
+      await act(async () => {
+        await Promise.resolve();
+      });
+      await pressSync('查看详情');
+      const callback = Array.from(container.querySelectorAll('section')).find(
+        (s) => s.querySelector('h3')?.textContent === '消息通知与卡片回调',
+      )!;
+      expect(callback.textContent?.includes('已自动带入初始化应用凭据')).toBe(show);
+      if (show) expect(callback.textContent).toContain('补填 Verification Token / Encrypt Key');
+    } finally {
+      unmount();
+    }
+  },
+);
+
 it('shows active holders for the selected team and manages direct, department and group grants only under 团队管理员', async () => {
   const role = (assignmentId: string, scopeRefId = 'core') => ({
     assignmentId,

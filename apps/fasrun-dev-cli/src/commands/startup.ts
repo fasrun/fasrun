@@ -1,6 +1,6 @@
 import { Flags } from '@oclif/core';
 import { BaseCommand } from '../base.js';
-import { runStartup, type StartupOptions } from '../lib/startup.js';
+import { missingConnectKeyNotice, runStartup, type StartupOptions } from '../lib/startup.js';
 import { startWizard } from '../lib/startup-web.js';
 
 export default class Startup extends BaseCommand {
@@ -64,6 +64,8 @@ export default class Startup extends BaseCommand {
           result.plan.accounts.map((a) => a.role).join(', '),
       );
       this.log('输出目录 ' + result.outputDir + '\n飞书开放平台 → 安全设置 → 重定向 URL ' + result.callback);
+      if ('accountIntegrationReason' in result && result.accountIntegrationReason === 'missing_connect_master_key')
+        this.warn(missingConnectKeyNotice);
       if ('adminSync' in result)
         this.log(
           `请将 ${result.adminSync.clientId} 的密钥（${result.adminSync.credential}）通过 ${result.adminSync.variable} 配置给 core-svc。`,

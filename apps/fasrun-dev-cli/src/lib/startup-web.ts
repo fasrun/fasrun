@@ -47,7 +47,7 @@ export async function startWizard(options: StartupOptions, env: NodeJS.ProcessEn
   let installed: StartupOptions | undefined;
   let draft: StartupOptions = { ...options, feishuAppId: options.feishuAppId || env.FASRUN_FEISHU_APP_ID || '' };
   let retry: { id: string; secret: string } | undefined;
-  let connection: { id: string; secret: string; people: Contact[]; external: boolean } | undefined;
+  let connection: { botToken?: string; id: string; secret: string; people: Contact[]; external: boolean } | undefined;
   let grant: { state: string; id: string; secret: string; expires: number; external: boolean } | undefined;
   const redirect = env.FASRUN_SLACK_REDIRECT_URL ?? '';
   const render = (message: LinkIssue = '') =>
@@ -60,6 +60,7 @@ export async function startWizard(options: StartupOptions, env: NodeJS.ProcessEn
       redirect,
       !!env[draft.provider === 'slack' ? 'FASRUN_SLACK_CLIENT_SECRET' : feishuKey],
       !!retry && retry.id === draft.feishuAppId,
+      env.FASRUN_FEISHU_API_BASE_URL,
     );
   let linking = false;
   let attempts = 0;
@@ -80,6 +81,9 @@ export async function startWizard(options: StartupOptions, env: NodeJS.ProcessEn
   let closedForInput = false;
   const close = () => {
     closedForInput = true;
+    connection = undefined;
+    grant = undefined;
+    retry = undefined;
     server.close();
   };
   const timer = setTimeout(close, 15 * 60 * 1000);
@@ -116,6 +120,7 @@ export async function startWizard(options: StartupOptions, env: NodeJS.ProcessEn
         const result = await slackGrant(current.id, current.secret, redirect, code);
         connection = {
           id: current.id,
+          botToken: result.botToken,
           secret: current.secret,
           external: current.external,
           people: eligibleContacts(result.people),
@@ -424,12 +429,23 @@ export async function startWizard(options: StartupOptions, env: NodeJS.ProcessEn
             }
             const result = await syncSlack(bot);
             draft = { ...draft, slackTeamId: result.team };
-            connection = { id: appId, secret, external: !!external, people: eligibleContacts(result.people) };
+            connection = {
+              id: appId,
+              secret,
+              botToken: bot,
+              external: !!external,
+              people: eligibleContacts(result.people),
+            };
             return res.end(render());
           }
-          const { people: contacts, warning } = await syncFeishuDirectory(appId, secret, () => {
-            retry = { id: appId, secret };
-          });
+          const { people: contacts, warning } = await syncFeishuDirectory(
+            appId,
+            secret,
+            () => {
+              retry = { id: appId, secret };
+            },
+            env.FASRUN_FEISHU_API_BASE_URL === 'https://open.larksuite.com',
+          );
           const people = eligibleContacts(contacts);
           if (!people.length && warning) return invalid(warning);
           if (!people.length) return invalid('没有找到可用成员，请检查通讯录授权范围是否包含部门或人员。');
@@ -481,7 +497,11 @@ export async function startWizard(options: StartupOptions, env: NodeJS.ProcessEn
     busy = true;
     pending = '';
     try {
-      const result = await runStartup(draft, connection ? { ...env, [secretName]: connection.secret } : env);
+      const result = await runStartup(draft, {
+        ...env,
+        ...(connection ? { [secretName]: connection.secret } : {}),
+        ...(slack && connection?.botToken ? { FASRUN_SLACK_BOT_TOKEN: connection.botToken } : {}),
+      });
       if (connection && !connection.external) {
         const { saveCredential, readCredential } = await adapters.credentials();
         const key = prefix + connection.id;
@@ -505,6 +525,7 @@ export async function startWizard(options: StartupOptions, env: NodeJS.ProcessEn
           result.mode === 'applied',
           password,
           'adminSync' in result ? result.adminSync.credential : undefined,
+          'accountIntegrationReason' in result && result.accountIntegrationReason === 'missing_connect_master_key',
         ),
       );
     } catch {

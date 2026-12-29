@@ -94,13 +94,24 @@ spec:
             {{- if and (not $oidcIssuer) .Values.keycloak.enabled }}
             {{- $oidcIssuer = default (printf "http://%s-keycloak:%v/realms/%s" (include "fasrun.fullname" .) .Values.keycloak.port .Values.keycloak.realm) .Values.keycloak.issuerUrl }}
             {{- end }}
+            {{- with .Values.core.directoryOrgId }}
+            - name: FASRUN_DIRECTORY_ORG_ID
+              value: {{ . | quote }}
+            {{- end }}
             {{- if $oidcIssuer }}
             - name: FASRUN_CORE_OIDC_ISSUER
               value: {{ $oidcIssuer | quote }}
             - name: FASRUN_KEYCLOAK_ADMIN_CLIENT_ID
               value: "fasrun-admin-sync"
             {{- if .Values.keycloak.realmImport.secretName }}
-            {{- range $key := list "FASRUN_KEYCLOAK_ADMIN_CLIENT_SECRET" "FASRUN_FEISHU_APP_ID" "FASRUN_SLACK_TEAM_ID" }}
+            {{- $keys := list "FASRUN_KEYCLOAK_ADMIN_CLIENT_SECRET" "FASRUN_FEISHU_APP_ID" "FASRUN_FEISHU_APP_SECRET" "FASRUN_FEISHU_API_BASE_URL" "FASRUN_SLACK_TEAM_ID" }}
+            {{- if eq .Values.keycloak.realmImport.provider "slack" }}
+            {{- $keys = append $keys "FASRUN_SLACK_BOT_TOKEN" }}
+            {{- end }}
+            {{- if not .Values.core.directoryOrgId }}
+            {{- $keys = append $keys "FASRUN_DIRECTORY_ORG_ID" }}
+            {{- end }}
+            {{- range $key := $keys }}
             - name: {{ $key }}
               valueFrom:
                 secretKeyRef:

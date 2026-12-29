@@ -25,6 +25,9 @@ interface Options {
   }>;
 }
 const domestic = 'https://open.feishu.cn';
+export function startupFeishuApiBaseUrl(value?: string) {
+  return value === 'https://open.larksuite.com' ? value : domestic;
+}
 const secret = z.string().trim().max(4096).optional();
 const feishu = z.strictObject({
   appId: z
@@ -111,32 +114,68 @@ function locked<T>(
     return run(createConnectStoreRepository(db), settings, tx);
   });
 }
-export async function ensureStartupFeishuConnector(
-  o: Options & { orgId: string; appId: string | undefined; appSecret: string | undefined },
-) {
+type StartupOptions = Options & { orgId: string };
+type StartupAccount =
+  | { provider: 'feishu'; appId: string; apiBaseUrl: string; credential: string }
+  | { provider: 'slack'; workspaceId: string; credential: string };
+
+async function ensureStartupConnector(o: StartupOptions, account: StartupAccount) {
   const { orgId, masterKey } = o;
-  const appId = o.appId?.trim(),
-    appSecret = o.appSecret?.trim();
-  if (!appId || !appSecret || !masterKey?.trim()) return false;
+  if (!masterKey?.trim() || !account.credential) return false;
   return locked(o, orgId, async (repo, settings) => {
-    if ((await repo.listIntegrations(orgId)).some((i) => i.provider === 'feishu')) return false;
+    // Disabled records are intentional. A restart must never re-enable them.
+    if ((await repo.listIntegrations(orgId)).some((i) => matches(i, account.provider))) return false;
     const actorId = 'system:startup';
+    const isSlack = account.provider === 'slack';
+    if (isSlack && account.workspaceId && !/^T[A-Z0-9]{1,63}$/.test(account.workspaceId))
+      invalid('Slack 工作区 ID 无效');
     const item = await repo.createIntegrationWithEnvelopes({
       orgId,
-      provider: 'feishu',
-      name: '飞书企业应用',
+      provider: isSlack ? 'custom' : 'feishu',
+      name: isSlack ? 'Slack 企业应用' : '飞书企业应用',
       scope: [],
-      config: { appId, apiBaseUrl: domestic, source: 'startup' },
+      config: isSlack
+        ? { provider: 'slack', workspaceId: account.workspaceId, source: 'startup' }
+        : { appId: account.appId, apiBaseUrl: account.apiBaseUrl, source: 'startup' },
       healthStatus: 'unknown',
       createdBy: actorId,
-      envelopes: [encryptSecretEnvelope(parseMasterKeyring(masterKey), 'app_secret', appSecret)],
+      envelopes: [
+        encryptSecretEnvelope(
+          parseMasterKeyring(masterKey),
+          isSlack ? 'access_token' : 'app_secret',
+          account.credential,
+        ),
+      ],
     });
-    if (settings.providers === null) await settings.update({ feishu: true });
-    await settings.prefill(appId);
-    await o.audit.record({ orgId, actorId, requestId: 'startup-' + orgId }, 'connect.startup_feishu_bootstrapped', {
-      integrationId: item.id,
-    });
+    if (settings.providers === null) await settings.update({ [account.provider]: true });
+    if (!isSlack) await settings.prefill(account.appId);
+    await o.audit.record(
+      { orgId, actorId, requestId: 'startup-' + orgId },
+      isSlack ? 'connect.startup_slack_bootstrapped' : 'connect.startup_feishu_bootstrapped',
+      { integrationId: item.id },
+    );
     return true;
+  });
+}
+export async function ensureStartupFeishuConnector(
+  o: StartupOptions & { appId: string | undefined; appSecret: string | undefined; apiBaseUrl?: string | undefined },
+) {
+  const appId = o.appId?.trim();
+  if (!appId) return false;
+  return ensureStartupConnector(o, {
+    provider: 'feishu',
+    appId,
+    credential: o.appSecret?.trim() ?? '',
+    apiBaseUrl: startupFeishuApiBaseUrl(o.apiBaseUrl),
+  });
+}
+export async function ensureStartupSlackConnector(
+  o: StartupOptions & { botToken: string | undefined; workspaceId?: string | undefined },
+) {
+  return ensureStartupConnector(o, {
+    provider: 'slack',
+    credential: o.botToken?.trim() ?? '',
+    workspaceId: o.workspaceId?.trim() ?? '',
   });
 }
 function invalid(message: string): never {

@@ -1,7 +1,8 @@
+import { startupFeishuApiBaseUrl } from '@fasrun/plugin-connect-backend';
 import { icons as i, logo, serverArt } from './startup-web-art.js';
 import { script } from './startup-web-client.js';
 import { styles } from './startup-web-styles.js';
-import { describeStartup, type StartupOptions } from './startup.js';
+import { describeStartup, missingConnectKeyNotice, type StartupOptions } from './startup.js';
 import type { Contact, FeishuSyncError } from './feishu-directory.js';
 
 export const esc = (s: string) =>
@@ -218,6 +219,7 @@ export function form(
   redirect = '',
   managed = false,
   verified = false,
+  apiBaseUrl?: string,
 ) {
   const { plan, callback } = describeStartup(options);
   const slack = options.provider === 'slack';
@@ -251,9 +253,8 @@ export function form(
   const diagnostics = message.match(/HTTP [0-9]+|\d{4,}|contact:[a-z0-9.:_]+/g) ?? [];
   const hasSecret = (connected || verified || managed) && field !== 'secret';
   const mask = '••••••••••••';
-  const feishuConsole = appId
-    ? 'https://open.feishu.cn/app/' + encodeURIComponent(appId) + '/auth'
-    : 'https://open.feishu.cn/app';
+  const appConsole = startupFeishuApiBaseUrl(apiBaseUrl) + '/app';
+  const feishuConsole = appId ? appConsole + '/' + encodeURIComponent(appId) + '/auth' : appConsole;
   const action = connected
     ? t('重新同步成员', 'Refresh members')
     : slack
@@ -272,13 +273,13 @@ export function form(
  ${field ? `<div id="${errorId}">${alertBox(fieldMessage, 'error')}</div>` : ''}
  <div class="provider-grid">${provider('feishu', !slack, i.feishuColor + t('飞书', 'Feishu'))}${provider('slack', slack, i.slackColor + 'Slack')}</div>
  <div class="section-block">
- <p class="guide-link-line">${t('在 ', 'Open ')}${slack ? ext('https://api.slack.com/apps', t('Slack 应用管理', 'Slack apps')) + t(' 授予 users:read 权限并安装至工作区。', ' to grant users:read and install the app.') : ext('https://open.feishu.cn/app', t('飞书开放平台', 'Feishu Open Platform')) + t(' 打开企业自建应用，授权读取通讯录并发布。', ' to grant directory access and publish your app.')}</p>
+ <p class="guide-link-line">${t('在 ', 'Open ')}${slack ? ext('https://api.slack.com/apps', t('Slack 应用管理', 'Slack apps')) + t(' 授予 users:read 权限并安装至工作区。', ' to grant users:read and install the app.') : ext(appConsole, t('飞书开放平台', 'Feishu Open Platform')) + t(' 打开企业自建应用，授权读取通讯录并发布。', ' to grant directory access and publish your app.')}</p>
  ${fold(t('登录回调地址', 'Sign-in callback URL'), `<p class="callback-guide">${callbackGuide}</p>` + copy(callback) + (slack && redirect ? `<p class="callback-guide">${t('成员授权回调', 'Directory authorization callback')}</p>` + copy(redirect) : ''), !slack && !connected && !issue)}
  ${input(slack ? 'Client ID' : 'App ID', 'appId', appId, `spellcheck="false" placeholder="例如 ${example}" data-placeholder="e.g. ${example}" ${validation('appId')}`)}
  ${password(slack ? 'Client Secret' : 'App Secret', 'secret', hasSecret ? mask : '粘贴应用密钥，已保存时可留空', hasSecret ? mask : 'Paste the secret or leave blank if saved', hasSecret ? 'data-masked aria-describedby="secret-status"' : validation('secret'))}
  <p class="hint-muted" id="secret-status">${hasSecret ? `<span id="secret-current">${managed ? t('正在使用部署环境提供的密钥。', 'Using the secret provided by your deployment.') : t('密钥已验证，将继续使用。粘贴新密钥即可替换。', 'Verified secret in use. Paste a new secret to replace it.')}</span>` : ''}<span id="secret-new" ${hasSecret ? 'hidden' : ''}>${t('密钥将在确认后加密保存。', 'The secret will be encrypted and saved on confirmation.')}</span></p>
  ${slack && !redirect ? alertBox(t('当前未配置 HTTPS 授权回调。可使用已授权的 Bot Token 同步。', 'No HTTPS callback is configured. Use an authorized bot token instead.'), 'warning') : ''}
- ${slack ? fold(t('使用已授权的工作区', 'Use an authorized workspace'), password('Bot Token', 'botToken', '仅用于本次同步', 'Only used for this sync'), !redirect) : ''}
+ ${slack ? fold(t('使用已授权的工作区', 'Use an authorized workspace'), password('Bot Token', 'botToken', '配置连接器主密钥后将加密保存', 'Stored encrypted if the connector master key is configured'), !redirect) : ''}
  <button type="submit" class="btn btn-${connected ? 'tint' : 'primary'} success-action" formaction="/sync" formnovalidate data-busy="正在同步通讯录…" data-busy-en="Syncing directory…">${connected ? i.refresh : i.users}${action}</button>
  ${message ? alertBox(t(message, [advice, ...diagnostics].join(' · ')) + (scope ? copy(scope) : '') + (!slack ? `<div class="error-detail">${ext(feishuConsole, t('打开飞书权限管理', 'Feishu permissions'))}${verified ? t(' 应用凭证已验证，可直接重试。', ' Credentials verified. Retry without re-entering them.') : ''}</div>` : ''), 'error') : ''}
  ${connected ? mappings(options, contacts) : options.deferLogin === false ? `<p class="hint-muted helper">${t('已保留上次的登录配置和账号关联。可直接进入下一步，或同步通讯录补充关联。', 'Existing sign-in settings and links are preserved. Continue or sync to add links.')}</p>` : `<p class="hint-muted helper">${t('同步后可按姓名选择成员。未关联的账号仍会创建，暂时无法通过第三方登录。', 'Choose people after syncing. Unlinked accounts will be created without third-party sign-in.')}</p>`}
@@ -355,7 +356,13 @@ function emergencyCard(login: string, password?: string) {
   </section>`;
 }
 
-export function complete(options: StartupOptions, applied: boolean, password?: string, syncCredential?: string) {
+export function complete(
+  options: StartupOptions,
+  applied: boolean,
+  password?: string,
+  syncCredential?: string,
+  missingConnectKey = false,
+) {
   const { plan, portalUrl } = describeStartup(options);
   const login = portalUrl + '/auth/login';
   const metric = (key: string, value: string) =>
@@ -366,6 +373,7 @@ export function complete(options: StartupOptions, applied: boolean, password?: s
     `
  <div class="view-header"><p class="view-subtitle"><strong>${esc(plan.organization.name)}</strong> ${applied ? t('的工作空间与系统账号已完成初始化，本机安装向导服务已安全关闭。', 'workspace and system accounts have been initialized. The local setup wizard has shut down securely.') : t('本次仅生成配置文件，尚未创建账号。', 'Only files were generated. Accounts have not been created.')}</p></div>
  <div class="ready-metrics">${metric(t('系统账号', 'Accounts'), applied ? t(plan.accounts.length + ' 个（含应急）', plan.accounts.length + ' incl. emergency') : t('待初始化', 'Pending'))}${metric(t('第三方登录', 'Sign-in'), options.deferLogin ? t('待关联', 'Skipped') : options.provider === 'slack' ? 'Slack' : t('飞书', 'Feishu'))}${metric(t('向导状态', 'Setup'), `<span class="wizard-closed">${t('已锁定关闭', 'Locked and closed')}</span>`)}</div>
+ ${missingConnectKey && !options.deferLogin ? alertBox(t(missingConnectKeyNotice, 'FASRUN_CONNECT_MASTER_KEY was missing. To provision account integration, start fasrun-core-svc with the same FASRUN_CONNECT_MASTER_KEY as fasrun-connect-svc, FASRUN_DIRECTORY_ORG_ID and app credentials, or configure Account integrations under Organization settings.'), 'warning') : ''}
  ${syncCredential ? '<p>' + t('请将 Keycloak 同步密钥配置给 core-svc', 'Configure the Keycloak sync secret for core-svc') + ' <code>FASRUN_KEYCLOAK_ADMIN_CLIENT_SECRET</code> (' + esc(syncCredential) + ')</p>' : ''}
  ${applied ? emergencyCard(login, password) : ''}
  <div class="step-actions"><button class="btn btn-secondary copy" data-summary="true" type="button">${i.copy}${t('复制配置摘要', 'Copy summary')}</button><a class="btn btn-primary" href="${esc(login)}">${t('前往登录工作台', 'Sign in')}${i.arrowRight}</a></div>`,

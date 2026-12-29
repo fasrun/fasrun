@@ -1,10 +1,10 @@
 import { randomBytes } from 'node:crypto';
-import { mkdtemp, readFile, rm, stat } from 'node:fs/promises';
+import { mkdtemp, readdir, readFile, rm, stat } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import pg from 'pg';
-import { runStartup } from './lib/startup.js';
+import { runStartup, savedStartup } from './lib/startup.js';
 import {
   createConnectStoreRepository,
   parseMasterKeyring,
@@ -13,7 +13,7 @@ import {
 import { createIdentityDirectoryRepository, createPlatformAdminRepository } from '@fasrun/plugin-identity-backend';
 import { createDatabaseService, discoverPluginMigrations, runMigrations } from '@fasrun/backend-defaults';
 import { createTestDatabase } from '@fasrun/test-utils';
-import { expect, inject, it } from 'vitest';
+import { expect, inject, it, vi } from 'vitest';
 import { adapters } from './lib/startup-web-preparation.js';
 import { startWizard } from './lib/startup-web.js';
 
@@ -77,6 +77,7 @@ it('initializes identity in PostgreSQL after Web confirmation and only shows the
         const response = await post('/apply', { confirm });
         expect(response.status).toBe(200);
         const html = await response.text();
+        expect(html).not.toContain('本次初始化未注入');
         expect(html.includes('Fasrun 已准备就绪')).toBe(true);
         expect(html.includes('<strong>灵控智能</strong>')).toBe(true);
         expect(html.includes('的工作空间与系统账号已完成初始化，本机安装向导服务已安全关闭。')).toBe(true);
@@ -125,6 +126,7 @@ it('initializes encrypted Feishu once and respects explicit notification and rem
     FASRUN_TOTP_MASTER_KEY: key,
     FASRUN_STARTUP_ADMIN_PASSWORD: randomBytes(24).toString('hex'),
     FASRUN_FEISHU_APP_SECRET: 'private-demo-value',
+    FASRUN_FEISHU_API_BASE_URL: 'https://open.larksuite.com',
   };
   const options = { confirm: true, outputDir, provider: 'feishu' as const, feishuAppId: 'cli_boot' };
   try {
@@ -133,6 +135,7 @@ it('initializes encrypted Feishu once and respects explicit notification and rem
       plugins: discoverPluginMigrations(fileURLToPath(new URL('../../../', import.meta.url))),
     });
     const first = await runStartup(options, env);
+    expect(first).toMatchObject({ accountIntegrationBootstrapped: true });
     const org = first.plan.organization.id;
     const database = createDatabaseService(pool, 'identity');
     const directory = createIdentityDirectoryRepository(database);
@@ -145,7 +148,7 @@ it('initializes encrypted Feishu once and respects explicit notification and rem
       provider: 'feishu',
       healthStatus: 'unknown',
       scope: [],
-      config: { appId: 'cli_boot', source: 'startup' },
+      config: { appId: 'cli_boot', apiBaseUrl: 'https://open.larksuite.com', source: 'startup' },
     });
     const [app] = await store.listEnvelopes(org, item.id);
     expect(decryptSecretEnvelope(parseMasterKeyring(key), app!)).toBe(env.FASRUN_FEISHU_APP_SECRET);
@@ -179,3 +182,143 @@ it('initializes encrypted Feishu once and respects explicit notification and rem
     await rm(outputDir, { recursive: true, force: true });
   }
 });
+
+it.each(['lark-no-key', 'slack-bot', 'slack-oauth'])(
+  'keeps wizard credentials private and provisions account integration on confirmation (%s)',
+  async (scenario) => {
+    const db = await createTestDatabase(inject('fasrunPostgres'));
+    const outputDir = await mkdtemp(join(tmpdir(), 'fasrun-account-integration-'));
+    const pool = new pg.Pool({ connectionString: db.appUrl });
+    const owner = new pg.Pool({ connectionString: db.ownerUrl });
+    const key = randomBytes(32).toString('base64');
+    const botToken = 'xoxb-' + randomBytes(20).toString('hex');
+    const secret = randomBytes(20).toString('hex');
+    const slack = scenario !== 'lark-no-key';
+    const appId = slack ? '123.456' : 'cli_lark';
+    const env = {
+      FASRUN_DATABASE_URL: db.appUrl,
+      FASRUN_STARTUP_MASTER_KEY: randomBytes(32).toString('base64'),
+      FASRUN_TOTP_MASTER_KEY: randomBytes(32).toString('base64'),
+      FASRUN_STARTUP_ADMIN_PASSWORD: randomBytes(24).toString('hex'),
+      FASRUN_FEISHU_API_BASE_URL: 'https://open.larksuite.com',
+      FASRUN_SLACK_REDIRECT_URL: 'https://setup.example.org/startup/slack/callback',
+      ...(slack ? { FASRUN_CONNECT_MASTER_KEY: key } : {}),
+    };
+    try {
+      await runMigrations({
+        connectionString: db.ownerUrl,
+        plugins: discoverPluginMigrations(fileURLToPath(new URL('../../../', import.meta.url))),
+      });
+      const wizard = await startWizard({ confirm: true, outputDir }, env);
+      const { origin } = wizard;
+      const local = globalThis.fetch;
+      const json = (value: unknown) => Promise.resolve(Response.json(value));
+      const spy = vi.spyOn(globalThis, 'fetch').mockImplementation((input, init) => {
+        const url = new URL(input instanceof Request ? input.url : input);
+        if (slack && url.hostname === 'slack.com') {
+          if (url.pathname === '/api/oauth.v2.access')
+            return json({ ok: true, access_token: botToken, team: { id: 'T01' } });
+          if (new Headers(init?.headers).get('authorization') !== 'Bearer ' + botToken)
+            throw Error('Unexpected authorization');
+          if (url.pathname === '/api/auth.test') return json({ ok: true, team_id: 'T01', team: '研发' });
+          if (url.pathname === '/api/users.list') return json({ ok: true, members: [{ id: 'U01', name: '测试用户' }] });
+        }
+        if (!slack && url.origin === env.FASRUN_FEISHU_API_BASE_URL) {
+          if (url.pathname.endsWith('/internal')) return json({ code: 0, tenant_access_token: 'mocked' });
+          if (url.pathname.endsWith('/scopes')) return json({ code: 0, data: { user_ids: ['ou_test'] } });
+          if (url.pathname.endsWith('/batch'))
+            return json({ code: 0, data: { items: [{ open_id: 'ou_test', name: '测试用户' }] } });
+        }
+        throw Error('Unexpected directory endpoint');
+      });
+      const pages: string[] = [];
+      try {
+        let cookie = '';
+        const post = async (path: string, values: Record<string, string>) => {
+          const res = await local(origin + path, {
+            method: 'POST',
+            headers: { cookie, origin, 'content-type': 'application/x-www-form-urlencoded' },
+            body: new URLSearchParams(values),
+            redirect: 'manual',
+          });
+          const html = await res.text();
+          pages.push(html);
+          expect([200, 303]).toContain(res.status);
+          return { html, headers: res.headers };
+        };
+        cookie = (await post('/unlock', { key: await readFile(wizard.keyFile, 'utf8') })).headers
+          .get('set-cookie')!
+          .split(';')[0]!;
+        await post('/source', { provider: slack ? 'slack' : 'feishu' });
+        const sync = await post('/sync', { appId, secret, ...(scenario === 'slack-bot' ? { botToken } : {}) });
+        if (scenario === 'slack-oauth') {
+          const state = new URL(sync.headers.get('location')!).searchParams.get('state');
+          const grant = await local(origin + '/startup/slack/callback?code=mocked&state=' + state);
+          pages.push(await grant.text());
+        }
+        const review = await post('/review', { appId, org_admin: slack ? 'T01.U01' : 'ou_test' });
+        const confirm = review.html.match(/name="confirm" value="([^"]+)"/)![1]!;
+        const result = await post('/apply', { confirm });
+        expect(result.html.includes('本次初始化未注入 FASRUN_CONNECT_MASTER_KEY')).toBe(!slack);
+        if (!slack) expect(result.html).toContain('组织配置 → 账号集成');
+      } finally {
+        spy.mockRestore();
+        wizard.close();
+      }
+      const stored = await savedStartup(outputDir);
+      expect(stored?.provider).toBe(slack ? 'slack' : 'feishu');
+      const options = { ...stored, confirm: true, outputDir };
+      const replayEnv = {
+        ...env,
+        ...(slack ? { FASRUN_SLACK_BOT_TOKEN: botToken } : { FASRUN_FEISHU_APP_SECRET: secret }),
+      };
+      const replay = await runStartup(options, replayEnv);
+      const org = replay.plan.organization.id;
+      const store = createConnectStoreRepository(createDatabaseService(pool, 'connect'));
+      const directory = createIdentityDirectoryRepository(createDatabaseService(pool, 'identity'));
+      const items = await store.listIntegrations(org);
+      if (slack) {
+        expect(replay).toMatchObject({
+          accountIntegrationBootstrapped: false,
+          accountIntegrationReason: 'already_exists',
+        });
+        expect(items).toMatchObject([
+          {
+            provider: 'custom',
+            config: { provider: 'slack', workspaceId: 'T01', source: 'startup' },
+            healthStatus: 'unknown',
+          },
+        ]);
+        expect((await directory.getOrganization(org))?.accountProviders).toEqual({ slack: true });
+        const [token] = await store.listEnvelopes(org, items[0]!.id);
+        expect(token?.secretKind).toBe('access_token');
+        expect(decryptSecretEnvelope(parseMasterKeyring(key), token!)).toBe(botToken);
+        await store.disableIntegration(org, items[0]!.id, new Date());
+        await owner.query('update identity.organization set account_providers=$1 where id=$2', [{ slack: false }, org]);
+        await runStartup(options, replayEnv);
+        expect(await store.listIntegrations(org)).toMatchObject([{ id: items[0]!.id, healthStatus: 'disabled' }]);
+        expect((await directory.getOrganization(org))?.accountProviders).toEqual({ slack: false });
+      } else {
+        expect(replay).toMatchObject({
+          accountIntegrationBootstrapped: false,
+          accountIntegrationReason: 'missing_connect_master_key',
+        });
+        expect(items).toHaveLength(0);
+      }
+      const events = (
+        await owner.query<{ action: string; details: unknown }>('select action,details from governance.audit_event')
+      ).rows;
+      expect(events.filter((e) => e.action === 'connect.startup_slack_bootstrapped')).toHaveLength(slack ? 1 : 0);
+      const files = await Promise.all(
+        (await readdir(outputDir)).map((file) => readFile(join(outputDir, file), 'utf8')),
+      );
+      const published = JSON.stringify([pages, files, events, replay, items]);
+      for (const value of [botToken, secret, key]) expect(published.includes(value)).toBe(false);
+    } finally {
+      await pool.end();
+      await owner.end();
+      await db.drop();
+      await rm(outputDir, { recursive: true, force: true });
+    }
+  },
+);
