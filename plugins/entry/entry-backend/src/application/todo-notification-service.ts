@@ -750,8 +750,8 @@ export function createTodoNotificationService(options: CreateTodoNotificationSer
       });
     },
 
-    listOutboxEntries(orgId, status, limit) {
-      return options.repository.listOutboxEntries(orgId, status, limit);
+    listOutboxEntries(orgId, status, limit, channel) {
+      return options.repository.listOutboxEntries(orgId, status, limit, channel);
     },
 
     async retryOutbox(orgId, id, actorId, requestId) {

@@ -41,6 +41,7 @@ export interface ProactiveObservationView {
 
 export interface AdminProactiveWorkPageProps {
   readonly automation?: AutomationApi;
+  readonly organizationTimezone?: string;
   readonly readOnly?: boolean;
   readonly orgName?: string;
   readonly teamName?: string;
@@ -122,7 +123,14 @@ export const XINGHE_PROACTIVE_OBSERVATIONS: readonly ProactiveObservationView[] 
 ];
 
 export function AdminProactiveWorkPage(props: AdminProactiveWorkPageProps) {
-  if (props.automation) return <AutomationPanel key={props.automation.scope} api={props.automation} />;
+  if (props.automation)
+    return (
+      <AutomationPanel
+        key={props.automation.scope}
+        api={props.automation}
+        organizationTimezone={props.organizationTimezone ?? 'Asia/Shanghai'}
+      />
+    );
   return <ProactiveOverview {...props} />;
 }
 function ProactiveOverview({

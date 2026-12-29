@@ -1,19 +1,9 @@
 import { useState, type FormEvent } from 'react';
-import {
-  APPROVAL_PERMISSIONS,
-  PLATFORM_ONLY_PERMISSIONS,
-  PERMISSION_POINTS,
-  TEAM_SERVICE_SCOPES,
-  type ServiceAccountToken,
-} from '@fasrun/plugin-identity-common';
+import { TEAM_SERVICE_SCOPES, type ServiceAccountToken } from '@fasrun/plugin-identity-common';
 import { Input, Button, ConfirmDialog } from '@fasrun/ui';
 import type { MemberApi } from './MemberManagement.js';
 import { SecretCopy } from './SecretCopy.js';
 
-const allowed = [
-  ...PERMISSION_POINTS.filter((p) => !APPROVAL_PERMISSIONS.has(p) && !PLATFORM_ONLY_PERMISSIONS.has(p)),
-  'directory.sync',
-];
 export function ServiceAccounts({ api }: { api: MemberApi }) {
   const [busy, setBusy] = useState(false),
     [error, fail] = useState(''),
@@ -46,12 +36,13 @@ export function ServiceAccounts({ api }: { api: MemberApi }) {
     event.preventDefault();
     const form = event.currentTarget,
       data = new FormData(form);
-    const team = data.get('scope');
+    const team = api.data.teamId;
+    if (!team) return;
     void run(async () => {
       await api.write('service-accounts', {
         name: data.get('name'),
-        scopeType: team ? 'team' : 'organization',
-        scopeRefId: team || api.orgId,
+        scopeType: 'team',
+        scopeRefId: team,
       });
       form.reset();
       api.refresh();
@@ -71,14 +62,7 @@ export function ServiceAccounts({ api }: { api: MemberApi }) {
     <>
       <form className="mi-row" onSubmit={create}>
         <Input name="name" aria-label="服务账号名称" placeholder="服务账号名称" required maxLength={200} />
-        <select name="scope" aria-label="服务账号范围">
-          {api.data.canAdmin && <option value="">全组织</option>}
-          {api.data.teams.map((t) => (
-            <option key={t.id} value={t.id}>
-              {t.name}
-            </option>
-          ))}
-        </select>
+        <span>当前团队 · {api.data.teams.find((t) => t.id === api.data.teamId)?.name}</span>
         <Button type="submit" disabled={busy}>
           创建服务账号
         </Button>
@@ -119,11 +103,9 @@ export function ServiceAccounts({ api }: { api: MemberApi }) {
                   <label>
                     权限范围（可多选）
                     <select name="permission" multiple required defaultValue={['work.view']}>
-                      {allowed
-                        .filter((p) => a.scopeType !== 'team' || TEAM_SERVICE_SCOPES.has(p))
-                        .map((p) => (
-                          <option key={p}>{p}</option>
-                        ))}
+                      {Array.from(TEAM_SERVICE_SCOPES).map((p) => (
+                        <option key={p}>{p}</option>
+                      ))}
                     </select>
                   </label>
                   <label>

@@ -227,6 +227,7 @@ import {
   createDirectorySyncService,
   createIdentityAuthProvider,
   lockAccountSettings,
+  readOrganizationMail,
   createIdentityDirectoryRepository,
   createIdentityMemberSearchProvider,
   createMemberOffboardingService,
@@ -1306,6 +1307,7 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
   const entryDb = createDatabaseService(pool, 'entry');
   const entryRepository = createEntryTodoNotificationRepository(entryDb, resolveWorkSeq);
   const mail = outgoingMail({
+    organization: (orgId) => readOrganizationMail(identityDb, orgId),
     workKey: async (org, id) => (await orchestrationRepository.workLabels(org, [id])).get(id)?.workKey,
     preference: (org, id, topic) => entryRepository.getPreference(org, id, topic),
 
@@ -1315,19 +1317,12 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
     member: async (org, id) => {
       const member = await identityDirectoryRepo.getMemberById(org, id);
       if (!member?.email || member.deactivatedAt) return;
-      const orgSettings = await identityDirectoryRepo.getOrganization(org);
-      return {
-        email: member.email,
-        mailSubject: orgSettings?.mailSubject,
-        mailSenderName: orgSettings?.mailSenderName,
-        notificationMailEnabled: orgSettings?.notificationMailEnabled ?? true,
-        mail: (await personalSettingsRepo.getMemberPreference(org, id))?.mail,
-      };
+      return { email: member.email, mail: await mailPreference(org, id) };
     },
   });
   const entryEventStreamHub = createEntryEventStreamHub();
   const mailPreference = async (org: string, id: string) =>
-    (await personalSettingsRepo.getMemberPreference(org, id))?.mail;
+    (await personalSettingsService.getPreferences(org, id)).mail;
   async function feishuIntegration(org: string) {
     if (!connectGatewayUrl || !internalToken) return;
     const providers = (await identityDirectoryRepo.getOrganization(org))?.accountProviders;
@@ -1693,7 +1688,7 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
   registerEntryTodoNotificationRoutes(assembled.server, {
     canResolveTodo,
     async availableChannels(org, member) {
-      return { workbench: true, email: await mail.available(), feishu: !!(await feishuRecipient(org, member)) };
+      return { workbench: true, email: await mail.available(org), feishu: !!(await feishuRecipient(org, member)) };
     },
     async isOrgAdmin(request) {
       const a = request.fasrunPrincipal!;
@@ -1816,7 +1811,15 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
     visibleTeams: entryTeamIds,
     authzCheck: options.searchAuthzCheck ?? defaultSearchAuthzCheck,
     providers: [
-      createIdentityMemberSearchProvider({ listMembers: (orgId) => identityDirectoryRepo.listMembers(orgId) }),
+      createIdentityMemberSearchProvider({
+        maskEmails: async (orgId, actor) => {
+          if (!(await identityDirectoryRepo.getOrganization(orgId))?.memberSecurity?.maskEmail) return false;
+          return !(await rbacRepo.listActiveRoleAssignments(orgId, actor)).some(
+            (a) => a.scopeType === 'organization' && a.scopeRefId === orgId && a.roleCode === 'org_admin',
+          );
+        },
+        listMembers: (orgId) => identityDirectoryRepo.listMembers(orgId),
+      }),
       createConnectRepoSearchProvider({
         async visibleRepos({ orgId, principalId, teamId }) {
           const { admin, teams } = await machineTeams(orgId, principalId);
@@ -2798,6 +2801,8 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
         ...todos,
       });
     },
+    mail,
+    oidcConfigured: !!oidcIssuer,
     sealSmsSecret: mail.sealMailSecret,
     ...(oidcIssuer ? { feishuRedirectUrl: oidcIssuer.replace(/\/+$/, '') + '/broker/feishu/endpoint' } : {}),
     accountIntegrations: createAccountIntegrations({
@@ -2883,8 +2888,8 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
         nodeCount: nodes.filter((n) => !n.certRevokedAt && n.teamIds.includes(id)).length,
       });
     },
-    async send(email, path) {
-      await mail.deliver(undefined, email, path);
+    async send(email, path, orgId) {
+      await mail.sendInvitation(orgId, email, path);
     },
     async subject(org, email) {
       for (const id of await candidateOrgs()) {
@@ -2995,7 +3000,7 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
         }),
       });
     },
-    sendTestMail: (recipient) => mail.sendTestMail(recipient),
+    sendTestMail: (recipient) => mail.sendPlatformTestMail(recipient),
     repository: platformAdminRepo,
     directoryRepository: identityDirectoryRepo,
     authzService: identityAuthzService,
@@ -3514,6 +3519,7 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
 
   function schedules(repository: OrchestrationRepository, entry: OrgScopedDatabaseService, requestId: string) {
     return createScheduleRuleService({
+      getOrganizationTimezone: async (orgId) => (await identityDirectoryRepo.getOrganization(orgId))?.timezone,
       repository,
       resolveWorkflow: async (rule) =>
         (await resolveWorkflow(rule.orgId, { ...rule, workType: 'maintenance' }, { source: 'schedule' }))?.id,

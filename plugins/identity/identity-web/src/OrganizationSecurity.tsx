@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { Button, ConfirmDialog, Dialog, Info, Input, Select, FasrunBrandMark, ExternalLink } from '@fasrun/ui';
+import { Button, Dialog, Info, Input, Select, ExternalLink } from '@fasrun/ui';
 import {
   defaultMemberSecurity,
   defaultWatermark,
@@ -11,13 +11,11 @@ import type { OrganizationInfoProps } from './ScopeInfoPage.js';
 const titles = {
   'member-security': '成员安全设置',
   watermark: '安全水印',
-  mail: '邮件设置',
   sms: '手机号与短信服务设置',
 };
 const hints = {
   'member-security': '管理成员的登录密码规则、会话状态、两步验证等安全设置，保障数据安全。',
   watermark: '开启安全水印后，工作台和配置页面会显示指定内容，便于追溯截图来源。',
-  mail: '开启邮件通知服务后，可通过邮件发送工作项、页面动态等通知。邮件通过平台配置的发信通道发送。',
   sms: '用于配置手机号和短信通知服务。当前仅保存渠道设置，尚未接入手机号绑定服务，不会发送短信。',
 };
 export function SettingSwitch({
@@ -116,8 +114,12 @@ function Duration({
             min={1}
             max={Math.floor(max / multiplier)}
             required
-            value={value ? value / multiplier : ''}
-            onChange={(e) => onChange(Number(e.target.value) * multiplier)}
+            value={Number.isFinite(value) ? value / multiplier : ''}
+            onChange={(e) =>
+              onChange(
+                e.target.value === '' || !Number.isInteger(+e.target.value) ? NaN : Number(e.target.value) * multiplier,
+              )
+            }
           />
           {unit === '天' ? (
             <span>天</span>
@@ -127,7 +129,7 @@ function Duration({
               value={String(multiplier)}
               onValueChange={(v) => {
                 setUnit(+v);
-                onChange(Math.round(value / multiplier) * Number(v));
+                onChange(Math.max(1, Math.min(Math.floor(max / +v), Math.round(value / +v) || 1)) * Number(v));
               }}
             >
               {Object.entries(units).map(([k, v]) => (
@@ -147,36 +149,62 @@ function SecurityTabs({
   change,
   pat,
   maxPat,
+  effectivePat,
   changePat,
+  oidc,
+  providers,
 }: {
+  oidc: boolean;
+  providers: string[];
   data: MemberSecurity;
   change: (value: Partial<MemberSecurity>) => void;
   pat: number | null;
   maxPat: number;
+  effectivePat: number;
   changePat: (v: number | null) => void;
 }) {
-  const [tab, select] = useState('密码规则');
+  const initial = () => new URLSearchParams(location.search).get('tab') ?? 'auth';
+  const [tab, select] = useState(initial);
+  useEffect(() => {
+    const sync = () => select(initial());
+    window.addEventListener('popstate', sync);
+    return () => window.removeEventListener('popstate', sync);
+  }, []);
+  const current = ['session', 'info'].includes(tab) ? tab : 'auth';
   return (
     <>
       <div className="os-tabs" role="tablist" aria-label="安全设置">
-        {['密码规则', '会话设置', '两步验证', '信息安全'].map((label) => (
-          <button key={label} type="button" role="tab" aria-selected={tab === label} onClick={() => select(label)}>
+        {Object.entries({ auth: '登录与认证', session: '会话设置', info: '信息安全' }).map(([id, label]) => (
+          <button
+            key={id}
+            type="button"
+            role="tab"
+            aria-selected={id === current}
+            onClick={() => {
+              const url = new URL(location.href);
+              url.searchParams.set('tab', id);
+              history.replaceState(history.state, '', url);
+              select(id);
+            }}
+          >
             {label}
           </button>
         ))}
       </div>
-      {tab === '密码规则' && (
-        <Duration
-          title="密码有效期"
-          value={data.passwordDays}
-          unit="天"
-          base={30}
-          max={3650}
-          description="要求成员定期修改密码。此项记录组织要求，需在登录身份服务中配置后执行。"
-          onChange={(passwordDays) => change({ passwordDays })}
-        />
+      {current === 'auth' && (
+        <section className="org-hint">
+          <div>
+            <h3>身份认证策略</h3>
+            <p>
+              OIDC {oidc ? '已配置' : '未配置'} 账号集成{' '}
+              {providers.map((p) => (p === 'feishu' ? '飞书' : p === 'slack' ? 'Slack' : p)).join('、') || '未配置'}
+            </p>
+            密码有效期和两步验证（MFA）由实际登录使用的身份提供商（Keycloak、飞书或
+            Slack）统一执行。请在对应身份提供商中配置强制策略。
+          </div>
+        </section>
       )}
-      {tab === '会话设置' && (
+      {current === 'session' && (
         <>
           <Duration
             title="空闲超时时间"
@@ -189,7 +217,7 @@ function SecurityTabs({
           />
           <Duration
             title="会话持续时间"
-            description="登录状态最长可以保持的时间，仍受平台和身份服务时限约束。"
+            description="实际会话时长取本设置与平台会话硬上限的较小值。"
             value={data.durationHours}
             unit="小时"
             base={2160}
@@ -198,13 +226,7 @@ function SecurityTabs({
           />
         </>
       )}
-      {tab === '两步验证' && (
-        <section>
-          <SettingSwitch title="要求两步验证" value={data.twoStep} onChange={(twoStep) => change({ twoStep })} />
-          <p>此项记录组织要求。请在登录身份服务中启用多因素认证并完成成员绑定。</p>
-        </section>
-      )}
-      {tab === '信息安全' && (
+      {current === 'info' && (
         <>
           <section>
             <h3>成员邮箱可见性</h3>
@@ -213,7 +235,7 @@ function SecurityTabs({
               title="成员邮箱可见性"
               value={!data.maskEmail}
               onChange={(v) => change({ maskEmail: !v })}
-              choices={['公开', '加密（email@example.com 显示为 ***@example.com）']}
+              choices={['公开', '脱敏（email@example.com 显示为 ***@example.com）']}
             />
           </section>
           <section>
@@ -226,16 +248,6 @@ function SecurityTabs({
               choices={['受限，仅能通过搜索获取成员', '不受限']}
             />
           </section>
-          <section>
-            <h3>工作项成员属性可选范围</h3>
-            <p>仅记录组织的范围要求，实际可选成员仍由工作项权限决定。</p>
-            <Choice
-              title="工作项成员属性可选范围"
-              value={!data.projectOnly}
-              onChange={(v) => change({ projectOnly: !v })}
-              choices={['当前团队的团队成员', '所属项目的项目成员']}
-            />
-          </section>
           <Duration
             title="个人访问令牌最长有效期"
             value={pat}
@@ -245,69 +257,31 @@ function SecurityTabs({
             description={'适用于新签发的令牌，关闭后沿用平台上限 ' + maxPat + ' 天。'}
             onChange={changePat}
           />
+          <p>
+            平台硬上限 {maxPat} 天，当前生效上限 {effectivePat} 天。 个人 PAT 请在个人设置中管理。
+            <a href="/admin/credentials">管理组织 API 凭据</a>
+          </p>
         </>
       )}
     </>
   );
 }
-function MailPreview({ subject, sender }: { subject: string; sender: string }) {
-  return (
-    <div>
-      邮件预览
-      <div className="os-mail-preview">
-        <dl>
-          <dt>主题</dt>
-          <dd>[{subject}] Andy 编辑了「#16728 官网」</dd>
-          <dt>发件人名称</dt>
-          <dd>
-            {sender} <small>&lt;sys@example.com&gt;</small>
-          </dd>
-          <dt>收件人</dt>
-          <dd>
-            我 <small>&lt;noreply@example.com&gt;</small>
-          </dd>
-        </dl>
-        <article>
-          <header>
-            <FasrunBrandMark />
-            Fasrun
-          </header>
-          <h4>工作项有 1 条工作项属性变更记录</h4>
-          <dl>
-            <dt>#16728</dt>
-            <dd>编写测试计划</dd>
-            <dt>工作项类型</dt>
-            <dd>任务</dd>
-            <dt>项目名称</dt>
-            <dd>团队项目</dd>
-          </dl>
-          <strong>工作项属性</strong>
-          <div>
-            <b>用户 A</b> 移除了关注者「用户 B」
-            <br />
-            <small>2026-08-01 15:17</small>
-          </div>
-          <span>查看详情</span>
-        </article>
-      </div>
-    </div>
-  );
-}
 const defaults = {
+  oidcConfigured: false,
+  accountBindings: [] as string[],
   memberPatDays: null as number | null,
   maxPatDays: 90,
   memberSecurity: defaultMemberSecurity,
   watermarkEnabled: false,
   watermark: defaultWatermark,
-  notificationMailEnabled: true,
-  mailSubject: 'Fasrun通知',
-  mailSenderName: 'Fasrun',
+  timezone: 'Asia/Shanghai',
   smsBindingEnabled: false,
   smsNotificationsEnabled: false,
   smsEndpoint: '',
   smsTokenConfigured: false,
 };
-type Settings = typeof defaults;
+import { configError } from './ScopeInfoPage.js';
+type Settings = typeof defaults & { version?: number };
 export function OrganizationSecurity({
   page,
   api,
@@ -316,7 +290,9 @@ export function OrganizationSecurity({
   actorEmail,
 }: OrganizationInfoProps & { page: keyof typeof titles }) {
   const [saved, setSaved] = useState<Settings | undefined>(api ? undefined : defaults);
-  const [draft, set] = useState(defaults);
+  const [draft, set] = useState<Settings>(defaults);
+  const [resetKey, resetForm] = useState(0);
+  const [touched, touch] = useState(false);
   const [custom, setCustom] = useState(false);
   const [busy, setBusy] = useState(false);
   const [token, setToken] = useState('');
@@ -332,6 +308,12 @@ export function OrganizationSecurity({
       .then((row) => {
         if (controller.signal.aborted) return;
         const data = { ...defaults, ...Object.fromEntries(Object.entries(row).filter(([, v]) => v != null)) };
+        data.watermark = {
+          ...defaultWatermark,
+          ...row.watermark,
+          opacity: Math.min(50, row.watermark?.opacity ?? defaultWatermark.opacity),
+        };
+        data.memberSecurity = { ...defaultMemberSecurity, ...row.memberSecurity };
         setSaved(data);
         set(data);
         setCustom(!!data.watermark.custom);
@@ -345,14 +327,16 @@ export function OrganizationSecurity({
     watermark: wm,
     watermarkEnabled,
     memberSecurity: security,
-    mailSubject,
-    mailSenderName,
-    notificationMailEnabled,
     smsBindingEnabled: binding,
     smsNotificationsEnabled: notifications,
     smsEndpoint: endpoint,
   } = draft;
-  const dirty = !!saved && (!!token || JSON.stringify(saved) !== JSON.stringify(draft));
+  const dirty =
+    !!saved &&
+    ((page === 'member-security' &&
+      [security.idleMinutes, security.durationHours, draft.memberPatDays].some((v) => Number.isNaN(v))) ||
+      !!token ||
+      JSON.stringify(saved) !== JSON.stringify(draft));
   useEffect(() => {
     if (dirty) {
       markDirty?.(true);
@@ -367,51 +351,57 @@ export function OrganizationSecurity({
   function mark(value: Partial<Watermark>) {
     patch({ watermark: { ...wm, ...value } });
   }
-  const preview = watermarkText(wm, actorName || '当前成员', actorEmail || 'member@example.com');
+  const preview = watermarkText(
+    wm,
+    actorName || '当前成员',
+    actorEmail || 'member@example.com',
+    new Date().toLocaleString('sv-SE', { timeZone: draft.timezone }).slice(0, 16),
+  );
   const needsToken = !saved?.smsTokenConfigured || saved.smsEndpoint !== endpoint;
+  const badDuration = (
+    [
+      ['空闲超时时间', security.idleMinutes, 525600, '分钟'],
+      ['会话持续时间', security.durationHours, 8760, '小时'],
+      ['个人访问令牌最长有效期', draft.memberPatDays, draft.maxPatDays, '天'],
+    ] as const
+  ).find(([, v, max]) => v !== null && (!Number.isInteger(v) || v < 1 || v > max));
   const invalid =
-    page === 'watermark' && watermarkEnabled && (!preview || (custom && !wm.custom.trim()))
-      ? '请选择水印内容并填写已勾选的自定义内容。'
-      : page === 'mail' &&
-          notificationMailEnabled &&
-          [mailSubject, mailSenderName].some((v) => !v.trim() || /[<>]/.test(v))
-        ? '主题和发件人名称不能为空或包含尖括号。'
+    page === 'member-security' && badDuration
+      ? badDuration[0] + '须为 1 至 ' + badDuration[2] + ' ' + badDuration[3] + '的整数'
+      : page === 'watermark' && watermarkEnabled && (!preview || (custom && !wm.custom.trim()))
+        ? '请选择水印内容并填写已勾选的自定义内容。'
         : page === 'member-security' &&
             security.idleMinutes &&
             security.durationHours &&
             security.idleMinutes > security.durationHours * 60
           ? '空闲超时时间不能超过会话持续时间。'
           : '';
-  async function save(toggle?: boolean) {
-    if (!saved || busy || (toggle === undefined && (!dirty || invalid))) return;
+  async function save() {
+    if (!saved || busy || !dirty || invalid) return;
     setBusy(true);
     fail('');
     try {
       let next = draft;
+      const guard = saved.version ? { expectedVersion: saved.version } : {};
+      let response;
       if (page === 'sms') {
-        await api?.write(
+        response = await api?.write(
           'organization/sms',
-          binding ? { binding, notifications, endpoint, ...(token ? { token } : {}) } : { binding },
+          { ...guard, ...(binding ? { binding, notifications, endpoint, ...(token ? { token } : {}) } : { binding }) },
           'PUT',
         );
         next = binding ? { ...draft, smsTokenConfigured: true } : { ...saved, smsBindingEnabled: false };
         setToken('');
       } else {
-        if (toggle !== undefined) next = { ...saved, notificationMailEnabled: toggle };
-        else if (page === 'mail')
-          next = { ...draft, mailSubject: mailSubject.trim(), mailSenderName: mailSenderName.trim() };
-        else if (page === 'watermark')
+        if (page === 'watermark')
           next = { ...draft, watermark: watermarkEnabled ? { ...wm, custom: wm.custom.trim() } : saved.watermark };
         const fields =
           page === 'watermark'
             ? { watermarkEnabled, watermark: next.watermark }
-            : page === 'member-security'
-              ? { memberSecurity: security, memberPatDays: draft.memberPatDays }
-              : toggle !== undefined
-                ? { notificationMailEnabled: toggle }
-                : { mailSubject: next.mailSubject, mailSenderName: next.mailSenderName };
-        await api?.write('organization', fields, 'PATCH');
+            : { memberSecurity: security, memberPatDays: draft.memberPatDays };
+        response = await api?.write('organization', { ...fields, ...guard }, 'PATCH');
       }
+      if (response?.version) next = { ...next, version: response.version };
       setSaved(next);
       set(next);
       setCustom(!!next.watermark.custom);
@@ -419,7 +409,8 @@ export function OrganizationSecurity({
       notify(!api ? '预览模式，仅在当前页面生效' : page === 'sms' ? '短信设置已保存，尚未接通发送服务' : '设置已更新');
       if (page === 'watermark' || page === 'member-security') await api?.refreshScopes?.();
     } catch (e) {
-      fail(e instanceof Error ? e.message : '保存失败，请重试');
+      open('');
+      fail(configError(e, '保存失败，请重试'));
     } finally {
       setBusy(false);
     }
@@ -467,6 +458,10 @@ export function OrganizationSecurity({
         <fieldset disabled={busy}>
           {help && (
             <SecurityTabs
+              key={resetKey}
+              effectivePat={Math.min(saved.maxPatDays, saved.memberPatDays ?? saved.maxPatDays)}
+              oidc={draft.oidcConfigured}
+              providers={draft.accountBindings}
               data={security}
               change={(v) => patch({ memberSecurity: { ...security, ...v } })}
               pat={draft.memberPatDays}
@@ -490,12 +485,13 @@ export function OrganizationSecurity({
                         [
                           ['用户名', 'name'],
                           ['邮箱', 'email'],
+                          ['当前时间（精确到分钟）', 'timestamp'],
                         ] as const
                       ).map(([label, key]) => (
                         <label key={key}>
                           <input
                             type="checkbox"
-                            checked={wm[key]}
+                            checked={!!wm[key]}
                             onChange={(e) => mark({ [key]: e.target.checked })}
                           />
                           {label}
@@ -506,6 +502,7 @@ export function OrganizationSecurity({
                           type="checkbox"
                           checked={custom}
                           onChange={(e) => {
+                            touch(false);
                             setCustom(e.target.checked);
                             if (!e.target.checked) mark({ custom: '' });
                           }}
@@ -516,6 +513,7 @@ export function OrganizationSecurity({
                     {custom && (
                       <Input
                         aria-label="自定义水印"
+                        onBlur={() => touch(true)}
                         required
                         maxLength={64}
                         value={wm.custom}
@@ -529,18 +527,28 @@ export function OrganizationSecurity({
                           aria-label="不透明度"
                           type="range"
                           min={1}
-                          max={100}
+                          max={50}
                           value={wm.opacity}
                           onChange={(e) => mark({ opacity: +e.target.value })}
                         />
                         {wm.opacity}%
                       </label>
+                      <small>1% ~ 50%，推荐 6% ~ 15%</small>
+                      {wm.opacity > 25 && <p>过高不透明度可能影响页面阅读体验</p>}
                     </section>
-                    {submit}
                   </div>
                   <div>
-                    <b>预览</b>
+                    <b>效果预览</b>
                     <div className="os-mark-preview">
+                      <div className="os-mark-sample">
+                        <h3>团队工作概览</h3>
+                        <p>本周工作进度与交付计划</p>
+                        {['需求规格 · 评审中', '迭代计划 · 进行中', '交付验收 · 待处理', '版本发布 · 已完成'].map(
+                          (s) => (
+                            <div key={s}>{s}</div>
+                          ),
+                        )}
+                      </div>
                       {Array.from({ length: 4 }, (_, n) => (
                         <span style={{ opacity: wm.opacity / 100 }} key={n}>
                           {preview}
@@ -549,43 +557,6 @@ export function OrganizationSecurity({
                     </div>
                   </div>
                 </div>
-              )}
-            </>
-          )}
-          {page === 'mail' && (
-            <>
-              <SettingSwitch
-                title="邮件通知服务"
-                value={notificationMailEnabled}
-                onChange={(v) => (v ? void save(true) : open('关闭邮件通知服务'))}
-              />
-              {notificationMailEnabled && (
-                <section>
-                  <h3>设置邮件模板</h3>
-                  <p>邮件模板用于设置系统发送邮件时，显示的主题、发件人名称等信息。</p>
-                  <div className="os-mail">
-                    <div>
-                      {(
-                        [
-                          ['主题', 'mailSubject'],
-                          ['发件人名称', 'mailSenderName'],
-                        ] as const
-                      ).map(([label, key]) => (
-                        <label key={key}>
-                          <span className="os-required">{label}</span>
-                          <Input
-                            aria-label={label}
-                            required
-                            maxLength={32}
-                            value={draft[key]}
-                            onChange={(e) => patch({ [key]: e.target.value })}
-                          />
-                        </label>
-                      ))}
-                    </div>
-                    <MailPreview subject={mailSubject} sender={mailSenderName} />
-                  </div>
-                </section>
               )}
             </>
           )}
@@ -652,30 +623,53 @@ export function OrganizationSecurity({
               )}
             </>
           )}
-          {!(page === 'watermark' && watermarkEnabled) && !(page === 'mail' && !notificationMailEnabled) && submit}
+          {page === 'watermark' || (help && dirty) ? (
+            <div className="os-mark-buttons">
+              {submit}
+              <Button
+                size="sm"
+                disabled={!dirty && !custom}
+                onClick={() => {
+                  resetForm((v) => v + 1);
+                  set(saved);
+                  setCustom(!!saved.watermark.custom);
+                  touch(false);
+                  fail('');
+                  notify('');
+                }}
+              >
+                重置
+              </Button>
+            </div>
+          ) : help && !dirty ? null : (
+            submit
+          )}
         </fieldset>
       )}
       {notice && <p role="status">{notice}</p>}
-      {(error || invalid) && <p role="alert">{error || invalid}</p>}
-      {dialog === '关闭邮件通知服务' ? (
-        <ConfirmDialog
-          title={dialog}
-          confirmLabel="确定"
-          closeDisabled={busy}
-          onClose={() => open('')}
-          onConfirm={() => void save(false)}
-        >
-          关闭后将停止发送工作通知邮件，邀请和必要的安全邮件仍会发送。重新开启后会恢复上次保存的配置。确定关闭邮件通知服务？
-          {error && <p role="alert">{error}</p>}
-        </ConfirmDialog>
-      ) : (
-        dialog && (
-          <Dialog title={dialog} onClose={() => open('')}>
-            {help
-              ? '密码有效期和两步验证需由身份服务执行。会话时限在刷新组织权限后生效。个人访问令牌有效期仅影响新签发的令牌。'
-              : '填写 HTTP 或 HTTPS 服务地址，不支持用户名、密码、查询参数或锚点。令牌单独加密保存，修改地址需重新填写令牌。'}
-          </Dialog>
-        )
+      {(error || (invalid && (page !== 'watermark' || !custom || touched))) && (
+        <p role="alert">
+          {error || invalid}{' '}
+          {error && saved && (
+            <Button
+              onClick={() => {
+                fail('');
+                setToken('');
+                setSaved(undefined);
+                reload((v) => v + 1);
+              }}
+            >
+              重新加载
+            </Button>
+          )}
+        </p>
+      )}
+      {dialog && (
+        <Dialog title={dialog} onClose={() => open('')}>
+          {help
+            ? '密码有效期和两步验证需由身份服务执行。会话时限在刷新组织权限后生效。个人访问令牌有效期仅影响新签发的令牌。'
+            : '填写 HTTP 或 HTTPS 服务地址，不支持用户名、密码、查询参数或锚点。令牌单独加密保存，修改地址需重新填写令牌。'}
+        </Dialog>
       )}
     </form>
   );

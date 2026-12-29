@@ -266,6 +266,35 @@ describe('Personal Settings, <= 90-Day PAT, Logout & Platform Admin Isolation (T
     checks.mockRestore();
     expect(permRes.json<MemberPermissionsResponse>().rolesByScope[0]?.roles).toContain('member');
 
+    const prefs = async (payload?: object) =>
+      (
+        await host.backend.server.inject({
+          method: payload ? 'PUT' : 'GET',
+          url: '/api/identity/v1/me/preferences',
+          headers: authHeaders('sess-dev-browser'),
+          ...(payload ? { payload } : {}),
+        })
+      ).json<{ preferences: MemberPreference }>().preferences;
+    const zone = async (timezone: string) =>
+      expect(
+        (
+          await host.backend.server.inject({
+            method: 'PATCH',
+            url: '/api/identity/v1/organization',
+            headers: authHeaders('sess-org-admin'),
+            payload: { timezone },
+          })
+        ).statusCode,
+      ).toBe(200);
+    await prefs({ theme: 'dark' });
+    await zone('Asia/Tokyo');
+    expect(await prefs()).toMatchObject({ timezone: 'Asia/Tokyo', timezoneSource: 'organization' });
+    await prefs({ timezone: 'UTC' });
+    await zone('Asia/Taipei');
+    expect(await prefs()).toMatchObject({ timezone: 'UTC', timezoneSource: 'personal' });
+    await prefs({ timezone: null });
+    await zone('Asia/Shanghai');
+    expect(await prefs()).toMatchObject({ timezone: 'Asia/Shanghai', timezoneSource: 'organization' });
     const prefPutRes = await host.backend.server.inject({
       method: 'PUT',
       url: '/api/identity/v1/me/preferences',
@@ -308,7 +337,7 @@ describe('Personal Settings, <= 90-Day PAT, Logout & Platform Admin Isolation (T
           headers: authHeaders('sess-dev-browser'),
         })
       ).json(),
-    ).toMatchObject({ preferences: { onboarding, mail, theme: 'dark' } });
+    ).toMatchObject({ preferences: { onboarding, mail: { ...mail, timezone: 'Asia/Tokyo' }, theme: 'dark' } });
     // 120-day PAT rejected with 422 identity.pat_ttl_exceeded
     const pat120Res = await host.backend.server.inject({
       method: 'POST',
@@ -618,6 +647,7 @@ describe('Personal Settings, <= 90-Day PAT, Logout & Platform Admin Isolation (T
       });
     expect((await probe()).statusCode).toBe(422);
     const unsubscribe: string[] = [];
+    const senders: string[] = [];
     let sent = false;
     const smtp = createServer((socket) => {
       socket.write('220 ready\r\n');
@@ -625,6 +655,7 @@ describe('Personal Settings, <= 90-Day PAT, Logout & Platform Admin Isolation (T
       createInterface({ input: socket })
         .on('error', () => undefined)
         .on('line', (line) => {
+          if (line.startsWith('MAIL FROM:')) senders.push(line);
           if (line.startsWith('List-Unsubscribe: <')) unsubscribe.push(line.slice('List-Unsubscribe: <'.length, -1));
           if (line === 'QUIT') {
             socket.end('221 bye\r\n');
@@ -667,6 +698,47 @@ describe('Personal Settings, <= 90-Day PAT, Logout & Platform Admin Isolation (T
           },
         },
       });
+      const url = '/api/identity/v1/organization/mail-service';
+      const testMail = () =>
+        host.backend.server.inject({
+          method: 'POST',
+          url: url + '/test',
+          headers: authHeaders('sess-org-admin'),
+          payload: { recipient: 'user@example.com' },
+        });
+      sent = false;
+      const unavailable = await testMail();
+      expect(unavailable.statusCode).toBe(400);
+      expect(unavailable.body).toContain('当前组织尚未配置发信服务');
+      expect(sent).toBe(false);
+      const orgConfig = await host.backend.server.inject({
+        method: 'PUT',
+        url,
+        headers: authHeaders('sess-org-admin'),
+        payload: {
+          mailConfig: {
+            provider: 'smtp',
+            smtpHost: '127.0.0.1',
+            smtpPort: (smtp.address() as { port: number }).port,
+            smtpSecurity: 'none',
+            fromAddress: 'org@example.com',
+          },
+        },
+      });
+      expect(orgConfig.statusCode, orgConfig.body).toBe(200);
+      expect((await testMail()).json()).toMatchObject({ lastTestStatus: 'ok', lastTestRecipient: 'u***@example.com' });
+      expect(sent).toBe(true);
+      for (let n = 1; n < 5; n++) expect((await testMail()).statusCode).toBe(200);
+      expect((await testMail()).statusCode).toBe(429);
+      senders.length = 0;
+      const invite = await host.backend.server.inject({
+        method: 'POST',
+        url: '/api/identity/v1/invitations',
+        headers: authHeaders('sess-org-admin'),
+        payload: { emails: ['onboarding@example.com'], roleCode: 'viewer', teamIds: [teamA.id] },
+      });
+      expect(invite.statusCode, invite.body).toBeLessThan(300);
+      expect(senders).toEqual(['MAIL FROM:<org@example.com>']);
       const service = host.todoNotificationService;
       await service.createNotification({
         orgId: orgA.id,
@@ -683,6 +755,7 @@ describe('Personal Settings, <= 90-Day PAT, Logout & Platform Admin Isolation (T
       expect(unsubscribe.length).toBeGreaterThan(0);
       const grant = new URL(unsubscribe.at(-1)!).searchParams.get('token')!;
       const rotated = outgoingMail({
+        organization: () => Promise.resolve(undefined),
         key: 'new:' + randomBytes(32).toString('base64') + ',v1:' + oldKey,
         portal: undefined,
         workKey: () => Promise.resolve(undefined),

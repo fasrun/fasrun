@@ -645,25 +645,11 @@ body:has(.config-center) {
   width: min(100%, 280px);
   height: 30px;
 }
-.org-screen-watermark {
-  position: fixed;
-  inset: 0;
-  overflow: hidden;
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(min(310px, 100%), 1fr));
-  grid-auto-rows: 170px;
-  place-items: center;
-  pointer-events: none;
-  user-select: none;
-  opacity: 0.08;
-  color: var(--fasrun-color-text-primary);
-  z-index: 9999;
-}
-.org-screen-watermark span {
-  transform: rotate(-20deg);
-  font-size: 13px;
-  max-width: 100%;
-  overflow-wrap: anywhere;
+@media print {
+  .org-screen-watermark {
+    -webkit-print-color-adjust: exact;
+    print-color-adjust: exact;
+  }
 }
 .org-credentials > header,
 .org-hint,
@@ -1524,9 +1510,23 @@ body:has(.config-center) {
 .audit-list tr:hover {
   background: var(--fasrun-bg-hover);
 }
+.config-center > .config-content:has(> .audit-page) {
+  overflow: hidden;
+}
+.audit-page {
+  height: 100%;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+.audit-page > :not(.audit-list) {
+  flex-shrink: 0;
+}
 .audit-list {
+  min-height: 0;
   overflow: auto;
-  margin: 0 -20px 16px;
+  overscroll-behavior: contain;
+  margin: 0 -20px;
 }
 .audit-list table {
   width: 100%;
@@ -1546,6 +1546,9 @@ body:has(.config-center) {
   font-size: 14px;
 }
 .audit-list th {
+  position: sticky;
+  top: 0;
+  z-index: 1;
   font-weight: 500;
   background: var(--fasrun-bg-canvas);
 }
@@ -1834,4 +1837,153 @@ body:has(.config-center) {
 }
 .team-permissions .fr-select-search:has(input:disabled) {
   background: var(--fasrun-bg-subtle);
+}
+
+.team-info .timezone-select {
+  width: min(360px, 100%);
+}
+.scope-overview {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 20px;
+  color: var(--fasrun-color-text-muted);
+}
+
+.scope-logo {
+  max-width: 96px;
+  max-height: 28px;
+  object-fit: contain;
+}
+:is(.config-context, .team-config-tools) small > :is(.scope-logo, svg) {
+  max-height: 20px;
+  max-width: 60px;
+  vertical-align: middle;
+  margin-right: 6px;
+}
+
+[role='dialog']:has(#edit-team) {
+  width: min(520px, calc(100vw - 32px));
+}
+#edit-team,
+#edit-team label {
+  display: grid;
+  gap: 6px;
+  font-size: 15px;
+  font-weight: 500;
+}
+#edit-team {
+  gap: 20px;
+}
+.edit-team-lead {
+  position: relative;
+}
+.edit-team-lead > .fr-select,
+#edit-team .fr-input {
+  width: 100%;
+  font-size: 14px;
+  font-weight: 400;
+}
+.edit-team-lead > [data-user-avatar] {
+  position: absolute;
+  z-index: 1;
+  inset: 50% auto auto 10px;
+  transform: translateY(-50%);
+  pointer-events: none;
+}
+.edit-team-lead:has(> [data-user-avatar]) input {
+  padding-left: 34px;
+}
+
+.org-mail-fields {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 280px), 1fr));
+  gap: 16px;
+}
+.org-mail-fields label,
+.org-mail .os-mail label {
+  display: grid;
+  gap: 6px;
+}
+.org-mail-fields .fr-input,
+.org-mail .os-mail .fr-input {
+  width: 100%;
+}
+.org-mail-test,
+.os-mark-buttons {
+  display: flex;
+  gap: 8px;
+  margin: 12px 0;
+}
+.os-mark-buttons {
+  position: sticky;
+  bottom: 0;
+  padding: 8px 0;
+  background: var(--fasrun-bg-surface);
+}
+.os-mark-preview {
+  position: relative;
+  background: var(--fasrun-bg-surface);
+}
+.os-mark-preview > span {
+  position: relative;
+}
+.os-mark-sample {
+  position: absolute;
+  inset: 24px 18px;
+}
+.os-mark-sample > div {
+  padding: 15px 8px;
+  border-bottom: 1px solid var(--fasrun-border-subtle);
+}
+.os-mark-sample > div:nth-child(odd) {
+  background: var(--fasrun-bg-canvas);
+}
+
+.team-quick-actions {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-block: 10px;
+}
+.mi-team-page .mi-team-grid p {
+  font-size: 13px;
+  line-height: 1.8;
+  overflow-wrap: anywhere;
+}
+.team-permissions h2 [data-fasrun-button-variant] {
+  margin-left: auto;
+}
+.api-actions {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+.api-account {
+  min-width: 0;
+  margin-block: 20px;
+}
+.api-account > .api-actions {
+  margin-bottom: 10px;
+}
+.api-account > .api-actions button {
+  margin-left: auto;
+}
+.api-account td small {
+  display: inline-block;
+  background: var(--fasrun-bg-muted);
+  padding: 2px 6px;
+  margin: 2px;
+  border-radius: 4px;
+}
+.api-scopes {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+  gap: 8px;
+}
+.api-scopes button {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
 }

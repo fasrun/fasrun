@@ -25,6 +25,7 @@ it('TC-PRF-003 / TC-UI-011 authenticates a browser using PKCE, scopes the proxy 
   let logoutCalls = 0;
   let confirmLogout = true;
   let teamOnly = false;
+  let orgTitle = 'Home';
   const leadTeams = ['team-a', 'team-c', 'team-d'].map((teamId) => ({
     teamId,
     name: teamId,
@@ -134,7 +135,7 @@ it('TC-PRF-003 / TC-UI-011 authenticates a browser using PKCE, scopes the proxy 
         expect(req.headers.cookie).toBeUndefined();
         return res.end(JSON.stringify({ status: 'pending' }));
       }
-      if (req.url === '/api/surface-probe') {
+      if (req.url === '/api/surface-probe' || req.url?.startsWith('/api/identity/v1/teams/team-c/logo')) {
         return res.end(JSON.stringify({ org: req.headers['x-fasrun-org-id'], team: req.headers['x-fasrun-team-id'] }));
       }
       if (teamOnly && req.url?.startsWith('/api/identity/v1/me/')) {
@@ -155,6 +156,7 @@ it('TC-PRF-003 / TC-UI-011 authenticates a browser using PKCE, scopes the proxy 
                 { orgId: 'org-a', memberId: 'member-a', orgRoles: [], teams: leadTeams.slice(0, 2) },
                 {
                   orgId: 'org-managed',
+                  memberSecurity: { idleMinutes: 1 },
                   memberId: 'member-managed',
                   orgRoles: ['org_admin'],
                   teams: [{ teamId: 'team-wide', roles: ['org_admin'] }],
@@ -175,7 +177,7 @@ it('TC-PRF-003 / TC-UI-011 authenticates a browser using PKCE, scopes the proxy 
                 {
                   orgId: 'org-a',
                   memberId: 'member-a',
-                  name: 'Home',
+                  name: orgTitle,
                   slug: 'home',
                   orgRoles: [],
                   allTeamsOption: leadTeams.length > 1,
@@ -428,6 +430,10 @@ it('TC-PRF-003 / TC-UI-011 authenticates a browser using PKCE, scopes the proxy 
     expect((await probe('team-admin', 'org-a')).statusCode).toBe(403);
     expect((await probe('org-admin', 'org-a')).statusCode).toBe(403);
     expect((await probe('workbench', 'org-a')).json()).toEqual({ org: 'org-a', team: 'team-a' });
+    expect((await get('/api/identity/v1/teams/team-c/logo?v=3&_expectedOrg=org-a', leadCookie)).json()).toEqual({
+      org: 'org-a',
+      team: 'team-c',
+    });
     const changeTeam = (url: string, teamId: string | null) =>
       host.server.inject({
         url,
@@ -445,9 +451,31 @@ it('TC-PRF-003 / TC-UI-011 authenticates a browser using PKCE, scopes the proxy 
     });
     expect(all.scopes.workbenchScopes.find((o) => o.orgId === 'org-a')?.orgRoles).toEqual([]);
     expect((await changeTeam('/auth/scope', 'team-a')).statusCode).toBe(204);
+    leadTeams[0]!.name = 'Team config rename';
+    expect(
+      (
+        await host.server.inject({
+          url: '/auth/scopes/refresh',
+          payload: { orgId: 'org-a', teamId: 'team-a' },
+          method: 'POST',
+          headers: {
+            cookie: leadCookie,
+            'x-fasrun-surface': 'team-admin',
+            'x-fasrun-expected-org-id': 'org-a',
+            'x-fasrun-admin-team-id': 'team-a',
+          },
+        })
+      ).statusCode,
+    ).toBe(200);
+    expect((await get('/auth/session', leadCookie)).json()).toMatchObject({ teamName: 'Team config rename' });
+    orgTitle = 'New Home';
     leadTeams[0]!.name = 'Renamed';
     expect((await changeTeam('/auth/scopes/refresh', 'team-a')).statusCode).toBe(200);
-    expect((await get('/auth/session', leadCookie)).json()).toMatchObject({ teamId: 'team-a', teamName: 'Renamed' });
+    expect((await get('/auth/session', leadCookie)).json()).toMatchObject({
+      orgName: 'New Home',
+      teamId: 'team-a',
+      teamName: 'Renamed',
+    });
     leadTeams.shift();
     const removed = await changeTeam('/auth/scopes/refresh', 'team-a');
     expect(removed.statusCode).toBe(200);
@@ -466,6 +494,20 @@ it('TC-PRF-003 / TC-UI-011 authenticates a browser using PKCE, scopes the proxy 
     leadTeams.shift();
     expect((await changeTeam('/auth/scopes/refresh', null)).statusCode).toBe(200);
     expect((await get('/auth/session', leadCookie)).json()).toMatchObject({ teamId: 'team-d', roles: ['member'] });
+    const idleClock = vi.spyOn(Date, 'now').mockReturnValue(Date.now() + 61000);
+    try {
+      expect((await get('/auth/session', leadCookie)).statusCode).toBe(200);
+      expect(
+        (
+          await host.server.inject({
+            url: '/auth/session',
+            headers: { cookie: leadCookie, 'x-fasrun-expected-org-id': 'org-managed' },
+          })
+        ).statusCode,
+      ).toBe(401);
+    } finally {
+      idleClock.mockRestore();
+    }
     // When home is gone, skip organizations that have no roles or teams.
     leadTeams.length = 0;
     expect((await get('/auth/session', await loginTeamUser())).json()).toMatchObject({

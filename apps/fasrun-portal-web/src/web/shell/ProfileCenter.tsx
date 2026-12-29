@@ -1,3 +1,4 @@
+import { TimezoneSelect } from '@fasrun/plugin-identity-web';
 import type { MemberOptions } from '@fasrun/plugin-identity-common';
 import { defaultNotificationChannels, mandatoryNotification } from '@fasrun/plugin-entry-common';
 import { useEffect, useRef, useState } from 'react';
@@ -1083,28 +1084,21 @@ function Tokens({
 }
 
 type Timing = NonNullable<MemberOptions['mail']>;
-const zones = [
-  'Asia/Shanghai',
-  'Asia/Taipei',
-  'Asia/Hong_Kong',
-  'Asia/Tokyo',
-  'Asia/Singapore',
-  'UTC',
-  'Europe/London',
-  'Europe/Paris',
-  'America/New_York',
-  'America/Los_Angeles',
-  'Australia/Sydney',
-];
 function MailPreferences() {
   const msg = repositoryMessages(useFasrunLocale());
-  const [custom, setCustom] = useState(false);
+  const [orgZone, setOrgZone] = useState('Asia/Shanghai');
+  const [choice, choose] = useState('');
+  const [savedZone, saveZone] = useState('');
   const [value, set] = useState<Timing>();
   const [status, report] = useState('');
   useEffect(() => {
     void api
       .preferences()
-      .then((pref) =>
+      .then((pref) => {
+        const zone = pref.timezoneSource === 'personal' || pref.timezoneExplicit ? pref.timezone : '';
+        setOrgZone(pref.organizationTimezone || pref.timezone || 'Asia/Shanghai');
+        choose(zone);
+        saveZone(zone);
         set(
           pref.mail ?? {
             frequency: 'batch',
@@ -1114,8 +1108,8 @@ function MailPreferences() {
             urgentBypass: true,
             locale: 'zh-CN',
           },
-        ),
-      )
+        );
+      })
       .catch(() => report(msg('无法读取邮件偏好')));
   }, []);
   if (!value) return <p>{status}</p>;
@@ -1125,8 +1119,12 @@ function MailPreferences() {
       onSubmit={(e) => {
         e.preventDefault();
         void api
-          .savePreferences({ mail: value, timezone: value.timezone })
+          .savePreferences({
+            mail: { ...value, timezone: choice || orgZone },
+            ...(choice !== savedZone ? { timezone: choice || null } : {}),
+          })
           .then(() => {
+            saveZone(choice);
             report(msg('已保存邮件偏好'));
             window.dispatchEvent(new Event('fasrun:mail-preference'));
           })
@@ -1153,27 +1151,8 @@ function MailPreferences() {
         </select>
       </label>
       <label>
-        {msg('时区')}{' '}
-        <select
-          value={custom || !zones.includes(value.timezone) ? '' : value.timezone}
-          onChange={(e) => {
-            setCustom(!e.target.value);
-            set({ ...value, timezone: e.target.value });
-          }}
-        >
-          {zones.map((zone) => (
-            <option key={zone}>{zone}</option>
-          ))}
-          <option value="">{msg('自定义时区')}</option>
-        </select>
+        {msg('时区')} <TimezoneSelect organizationTimezone={orgZone} value={choice} onChange={choose} />
       </label>
-      {(custom || !zones.includes(value.timezone)) && (
-        <label>
-          IANA
-          <Input required value={value.timezone} onChange={(e) => set({ ...value, timezone: e.target.value })} />
-        </label>
-      )}
-
       <label>
         {msg('静默开始')}
         <Input

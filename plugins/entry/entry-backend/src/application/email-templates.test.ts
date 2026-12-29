@@ -93,8 +93,15 @@ describe('mail', () => {
       }
       for (const ip of ['10.1.1.1', '172.31.1.2', '192.168.1.2', 'fc00::1'])
         await expect(resolve(ip)).rejects.toThrow('Mail host forbidden');
+      for (const ip of ['10.1.1.1', '192.168.1.1'])
+        await expect(resolveMailHost(ip, false, AbortSignal.timeout(1000), false)).rejects.toThrow(
+          'Mail host forbidden',
+        );
       await expect(resolve('10.1.1.1', false)).resolves.toEqual({ host: '10.1.1.1' });
       vi.stubEnv('FASRUN_MAIL_ALLOW_PRIVATE_HOSTS', '10.1.1.1,169.254.169.254');
+      await expect(resolveMailHost('10.1.1.1', false, AbortSignal.timeout(1000), false)).resolves.toEqual({
+        host: '10.1.1.1',
+      });
       await expect(resolve('10.1.1.1')).resolves.toEqual({ host: '10.1.1.1' });
       await expect(resolve('169.254.169.254')).rejects.toThrow('Mail host forbidden');
       await expect(

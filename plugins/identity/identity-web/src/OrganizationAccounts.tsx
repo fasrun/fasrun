@@ -420,7 +420,7 @@ export function OrganizationAccounts({ api, markDirty }: OrganizationInfoProps) 
             </article>
           ))}
           {!installed.length && <p>暂无账号集成</p>}
-          {api?.read && <DeliveryFailures api={api} />}
+          {api?.read && <DeliveryFailures api={api} channel="feishu" />}
         </>
       )}
       {modal === '放弃未保存的修改' ? (
@@ -477,7 +477,13 @@ type Delivery = {
   lastError: string;
   updatedAt: string;
 };
-function DeliveryFailures({ api }: { api: NonNullable<OrganizationInfoProps['api']> }) {
+export function DeliveryFailures({
+  api,
+  channel,
+}: {
+  channel: 'email' | 'feishu';
+  api: NonNullable<OrganizationInfoProps['api']>;
+}) {
   const [rows, setRows] = useState<Delivery[]>();
   const [error, fail] = useState('');
   const [pending, mark] = useState('');
@@ -487,15 +493,15 @@ function DeliveryFailures({ api }: { api: NonNullable<OrganizationInfoProps['api
     if (!read) return;
     const controller = new AbortController();
     fail('');
-    void read<{ items: Delivery[] }>('notification-outbox?status=failed&limit=50', controller.signal)
+    void read<{ items: Delivery[] }>('notification-outbox?status=failed&limit=50&channel=' + channel, controller.signal)
       .then(({ items }) => {
-        if (!controller.signal.aborted) setRows(items);
+        if (!controller.signal.aborted) setRows(items.filter((r) => r.channel === channel));
       })
       .catch(() => {
         if (!controller.signal.aborted) fail('加载失败，请确认组织管理员权限后重试');
       });
     return () => controller.abort();
-  }, [read, revision]);
+  }, [read, revision, channel]);
   async function retry(id: string) {
     mark(id);
     try {
@@ -511,13 +517,13 @@ function DeliveryFailures({ api }: { api: NonNullable<OrganizationInfoProps['api
   return (
     <article className="oa-failures">
       <header>
-        <strong>通知投递失败记录</strong>
+        <strong>{channel === 'email' ? '邮件' : '飞书'}投递失败记录</strong>
         <Button size="sm" disabled={!!pending} onClick={() => reload((n) => n + 1)}>
           刷新
         </Button>
       </header>
       {error && <p role="alert">{error}</p>}
-      {!error && !rows?.length && <div>{rows ? '暂无失败的飞书或邮件投递' : '正在加载…'}</div>}
+      {!error && !rows?.length && <div>{rows ? '暂无失败的投递记录' : '正在加载…'}</div>}
       {rows?.map((row) => (
         <div className="oa-failure" key={row.id}>
           <div>

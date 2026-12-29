@@ -130,6 +130,7 @@ export {
 export {
   createIdentityDirectoryRepository,
   type IdentityDirectoryRepository,
+  readOrganizationMail,
   type OrganizationRecord,
 } from './infrastructure/directory-repository.js';
 export {

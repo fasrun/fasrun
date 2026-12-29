@@ -1,13 +1,18 @@
+import { saveOrganizationMail, testOrganizationMail, type OrgMailTransport } from './organization-mail.js';
+import { visibleMemberEmail } from './search-provider.js';
 import { manageScim, directoryLogs } from './scim-admin.js';
 import { approvalRoles } from './rbac-evaluator.js';
 import { checkApprovers, deactivateTeam, finishTeamExit } from './team-exit.js';
 import { TEAM_GROUP_ROLES } from '@fasrun/plugin-identity-common';
 import { isDefaultOrgAdmin, reconcileTeamLead } from '../infrastructure/rbac-repository.js';
-import { and, eq, inArray, isNull, sql } from 'drizzle-orm';
+import { and, count, eq, inArray, isNull, sql } from 'drizzle-orm';
 import {
   externalAccountLink,
   member as people,
+  memberPreference,
   team as teamsTable,
+  teamMember,
+  teamDepartment,
   organization,
 } from '../infrastructure/schema/index.js';
 import { isRestrictedCredential } from './credential-policy.js';
@@ -28,7 +33,9 @@ export interface MembershipRoutes extends MembershipOptions {
   onTeamExit?: (m: Manager, teamId: string, memberId?: string) => Promise<void>;
   revokeGithub?: (org: string, member: string) => Promise<void>;
 
+  mail?: OrgMailTransport;
   sealSmsSecret?: (value: string) => unknown;
+  oidcConfigured?: boolean;
   feishuRedirectUrl?: string;
   accountIntegrations?: {
     list: (orgId: string) => Promise<unknown>;
@@ -109,7 +116,14 @@ export function membershipRoutes(
       }
     },
   );
-  type Ctx = { m: Manager; body: unknown; id: string; req: FastifyRequest; store: ReturnType<typeof invitationStore> };
+  type Ctx = {
+    reply: FastifyReply;
+    m: Manager;
+    body: unknown;
+    id: string;
+    req: FastifyRequest;
+    store: ReturnType<typeof invitationStore>;
+  };
   function route(
     method: 'PUT' | 'GET' | 'POST' | 'DELETE' | 'PATCH',
     path: string,
@@ -159,6 +173,7 @@ export function membershipRoutes(
             return await run({
               m: { actorId, orgId, admin: true, teams: [], requestId: String(req.id) },
               req,
+              reply,
               store,
               body: req.body,
               id: (req.params as { id: string }).id,
@@ -179,12 +194,28 @@ export function membershipRoutes(
                 req.fasrunScope?.teamId === r.scopeRefId,
             )
             .map((r) => r.scopeRefId);
+          const viewingTeamLogo = path === '/teams/:id/logo';
+          const allTeamLogos =
+            viewingTeamLogo &&
+            assignments.some(
+              (a) =>
+                a.scopeType === 'organization' &&
+                a.scopeRefId === orgId &&
+                ['org_admin', 'operator', 'budget_admin'].includes(a.roleCode),
+            );
           const active = (await dir.listTeams(orgId))
-            .filter((t) => !t.deactivatedAt && (admin || teams.includes(t.id)))
+            .filter(
+              (t) =>
+                !t.deactivatedAt &&
+                (admin ||
+                  teams.includes(t.id) ||
+                  allTeamLogos ||
+                  (viewingTeamLogo && joined.some((j) => j.id === t.id))),
+            )
             .map((t) => t.id);
           if (!admin && access !== 'view' && (access === 'admin' || !active.length || restricted)) denied();
           const m = { orgId, actorId, admin, teams: active, requestId: String(req.id) };
-          const result = await run({ m, req, store, body: req.body, id: (req.params as { id: string }).id });
+          const result = await run({ m, req, reply, store, body: req.body, id: (req.params as { id: string }).id });
           if (method === 'POST' && ['/teams', '/members', '/invitations'].includes(path)) reply.code(201);
           return result;
         } catch (error) {
@@ -261,17 +292,90 @@ export function membershipRoutes(
   }
   const currentOrg = (id: string) =>
     and(eq(organization.id, id), isNull(organization.archivedAt), isNull(organization.deactivatedAt));
+  for (const kind of ['org', 'team'] as const) {
+    route('GET', kind === 'org' ? '/organization/logo' : '/teams/:id/logo', 'view', async ({ m, id, req, reply }) => {
+      const missing = () => new FasrunError(ErrorCodes.NOT_FOUND, '未设置 Logo');
+      if (kind === 'team' && !m.teams.includes(id)) throw missing();
+      const [image] = await db.withOrg(m.orgId, async (tx) => {
+        const member = and(eq(people.orgId, m.orgId), eq(people.id, m.actorId), isNull(people.deactivatedAt));
+        if (kind === 'org')
+          return tx
+            .select({ logo: organization.logoPng, version: organization.version })
+            .from(organization)
+            .innerJoin(people, member)
+            .where(currentOrg(m.orgId));
+        return tx
+          .select({ logo: teamsTable.logoPng, version: teamsTable.version })
+          .from(teamsTable)
+          .innerJoin(organization, currentOrg(m.orgId))
+          .innerJoin(people, member)
+          .where(and(eq(teamsTable.orgId, m.orgId), eq(teamsTable.id, id), isNull(teamsTable.deactivatedAt)));
+      });
+      if (!image?.logo) throw missing();
+      const tag = '"' + kind + '-logo-' + image.version + '"';
+      reply
+        .header('etag', 'W/' + tag)
+        .header('cache-control', 'private, max-age=300')
+        .header('x-content-type-options', 'nosniff');
+      if (
+        req.headers['if-none-match']?.split(',').some((v) => v.trim() === '*' || v.trim().replace(/^W\//, '') === tag)
+      ) {
+        reply.code(304);
+        return null;
+      }
+      reply.type('image/png');
+      return Buffer.from(image.logo, 'base64');
+    });
+  }
   route('GET', '/organization/info', 'admin', async ({ m }) => {
     const [info] = await db.withOrg(m.orgId, (tx) =>
-      tx.select(organizationInfoFields).from(organization).where(currentOrg(m.orgId)),
+      tx
+        .select({
+          ...organizationInfoFields,
+          stats: {
+            teamCount: tx.$count(teamsTable, and(eq(teamsTable.orgId, m.orgId), isNull(teamsTable.deactivatedAt))),
+            memberCount: tx.$count(people, and(eq(people.orgId, m.orgId), isNull(people.deactivatedAt))),
+          },
+        })
+        .from(organization)
+        .where(currentOrg(m.orgId)),
     );
     if (!info) denied();
     return {
       ...info,
+      mailService: {
+        encryptionConfigured: o.mail?.configured ?? false,
+        portalUrlConfigured: o.mail?.portalConfigured ?? false,
+        mailConfig: info.mailConfig,
+        mailSmtpPasswordConfigured: info.mailSmtpPasswordConfigured,
+        mailHttpSecretConfigured: info.mailHttpSecretConfigured,
+      },
+      oidcConfigured: !!o.oidcConfigured,
       feishuRedirectUrl: o.feishuRedirectUrl,
       accountBindings: await o.accountBindings?.(m.orgId),
       accountIntegrations: await o.accountIntegrations?.list(m.orgId),
     };
+  });
+  route('PUT', '/organization/mail-service', 'admin', async ({ m, body, reply }) => {
+    const result = await saveOrganizationMail(db, m.orgId, body, o.mail);
+    if ('status' in result) {
+      reply.code(result.status);
+      return result;
+    }
+    await service.audit(m, 'organization_mail_service_updated', {
+      provider: result.mailConfig?.provider,
+      version: result.version,
+    });
+    return result;
+  });
+  route('POST', '/organization/mail-service/test', 'admin', async ({ m, body, reply }) => {
+    const result = await testOrganizationMail(db, m.orgId, body, o.mail);
+    if ('status' in result) {
+      reply.code(result.status);
+      return result;
+    }
+    await service.audit(m, 'organization_mail_service_tested', result);
+    return result;
   });
   const scim = '/organization/scim';
   route('GET', scim, 'admin', ({ m }) => manageScim(db, o.audit, m, 'get'));
@@ -297,9 +401,13 @@ export function membershipRoutes(
     .min(1)
     .max(32)
     .regex(/^[^<>\r\n]+$/);
+  const expected = z.number().int().positive().optional();
+  const staleOrganization = (version: number) =>
+    new FasrunError(ErrorCodes.CONFLICT, '组织配置已被其他管理员更新，请刷新后重试', { version });
   route('PATCH', '/organization', 'admin', async ({ m, body }) => {
-    const input = z
+    const { expectedVersion, ...input } = z
       .object({
+        expectedVersion: expected,
         name: z
           .string()
           .trim()
@@ -323,20 +431,21 @@ export function membershipRoutes(
             name: z.boolean(),
             email: z.boolean(),
             custom: z.string().trim().max(64),
-            opacity: z.number().int().min(1).max(100),
+            opacity: z.number().int().min(1).max(50),
+            timestamp: z.boolean().optional(),
           })
           .strict()
-          .refine((v) => v.name || v.email || !!v.custom)
+          .refine((v) => v.name || v.email || !!v.timestamp || !!v.custom)
           .optional(),
         memberSecurity: z
           .object({
-            passwordDays: z.number().int().min(1).max(3650).nullable(),
+            passwordDays: z.number().int().min(1).max(3650).nullable().default(null),
             idleMinutes: z.number().int().min(1).max(525600).nullable(),
             durationHours: z.number().int().min(1).max(8760).nullable(),
-            twoStep: z.boolean(),
+            twoStep: z.boolean().default(false),
             maskEmail: z.boolean(),
             searchOnly: z.boolean(),
-            projectOnly: z.boolean(),
+            projectOnly: z.boolean().default(false),
           })
           .strict()
           .refine((v) => !v.idleMinutes || !v.durationHours || v.idleMinutes <= 60 * v.durationHours)
@@ -360,22 +469,48 @@ export function membershipRoutes(
           .optional(),
       })
       .strict()
-      .refine((value) => Object.keys(value).length > 0)
+      .refine((value) => Object.keys(value).some((k) => k !== 'expectedVersion'))
       .parse(body);
     if (input.accountProviders?.feishu && !(await o.accountBindings?.(m.orgId))?.includes('feishu')) denied();
-    const [row] = await db.withOrg(m.orgId, (tx) =>
-      tx
+    const row = await db.withOrg(m.orgId, async (tx) => {
+      // Resolve legacy rows against the old default before changing it for the first time.
+      if (input.timezone) {
+        const [previous] = await tx
+          .select({ timezone: organization.timezone })
+          .from(organization)
+          .where(currentOrg(m.orgId))
+          .for('update');
+        if (previous && previous.timezone !== input.timezone)
+          await tx
+            .update(memberPreference)
+            .set({
+              options: sql`${memberPreference.options} || jsonb_build_object('timezoneExplicit', ${memberPreference.timezone} <> ${previous.timezone})`,
+            })
+            .where(
+              and(eq(memberPreference.orgId, m.orgId), sql`not (${memberPreference.options} ? 'timezoneExplicit')`),
+            );
+      }
+      const [updated] = await tx
         .update(organization)
         .set({ ...input, updatedAt: new Date(), version: sql`${organization.version}+1` })
         .where(
           and(
             currentOrg(m.orgId),
+            expectedVersion === undefined ? undefined : eq(organization.version, expectedVersion),
             input.memberPatDays ? sql`${organization.maxPatDays} >= ${input.memberPatDays}` : undefined,
           ),
         )
-        .returning({ id: organization.id }),
-    );
-    if (!row) denied();
+        .returning({ id: organization.id, version: organization.version });
+      if (updated) return updated;
+      if (expectedVersion !== undefined) {
+        const [current] = await tx
+          .select({ version: organization.version })
+          .from(organization)
+          .where(currentOrg(m.orgId));
+        if (current && current.version !== expectedVersion) throw staleOrganization(current.version);
+      }
+      return denied();
+    });
     const { logoPng, ...fields } = input;
     await service.audit(m, 'organization_updated', { ...fields, logoChanged: logoPng !== undefined });
     return row;
@@ -383,10 +518,11 @@ export function membershipRoutes(
   route('PUT', '/organization/sms', 'admin', async ({ m, body }) => {
     const input = z
       .discriminatedUnion('binding', [
-        z.object({ binding: z.literal(false) }).strict(),
+        z.object({ binding: z.literal(false), expectedVersion: expected }).strict(),
         z
           .object({
             binding: z.literal(true),
+            expectedVersion: expected,
             notifications: z.boolean(),
             endpoint: z
               .string()
@@ -412,13 +548,19 @@ export function membershipRoutes(
           .strict(),
       ])
       .parse(body);
-    await db.withOrg(m.orgId, async (tx) => {
+    const version = await db.withOrg(m.orgId, async (tx) => {
       const [row] = await tx
-        .select({ endpoint: organization.smsEndpoint, configured: organizationInfoFields.smsTokenConfigured })
+        .select({
+          version: organization.version,
+          endpoint: organization.smsEndpoint,
+          configured: organizationInfoFields.smsTokenConfigured,
+        })
         .from(organization)
         .where(currentOrg(m.orgId))
         .for('update');
       if (!row) denied();
+      if (input.expectedVersion !== undefined && row.version !== input.expectedVersion)
+        throw staleOrganization(row.version);
       if (input.binding && !input.token && (!row.configured || row.endpoint !== input.endpoint)) denied();
       const secret = input.binding && input.token ? o.sealSmsSecret?.(input.token) : undefined;
       if (input.binding && input.token && !secret) denied();
@@ -432,12 +574,13 @@ export function membershipRoutes(
           version: sql`${organization.version}+1`,
         })
         .where(currentOrg(m.orgId));
+      return row.version + 1;
     });
     await service.audit(m, 'organization_sms_updated', {
       binding: input.binding,
       notifications: input.binding && input.notifications,
     });
-    return { id: m.orgId };
+    return { id: m.orgId, version };
   });
   route('PUT', '/members/manager', 'admin', async ({ m, body }) => {
     const { memberIds, managerMemberId } = z
@@ -540,14 +683,48 @@ export function membershipRoutes(
   }
   route('GET', '/teams/:id/info', 'lead', async ({ m, id }) => {
     if (!m.teams.includes(id)) denied();
-    const [info] = await db.withOrg(m.orgId, (tx) =>
-      tx
-        .select(teamInfoFields)
-        .from(teamsTable)
-        .where(and(eq(teamsTable.orgId, m.orgId), eq(teamsTable.id, id), isNull(teamsTable.deactivatedAt))),
-    );
-    if (!info) denied();
-    return info;
+    const [details, resources] = await Promise.all([
+      db.withOrg(m.orgId, async (tx) => {
+        const [info] = await tx
+          .select({
+            ...teamInfoFields,
+            lead: { id: people.id, name: people.name, email: people.email },
+            security: organization.memberSecurity,
+            departmentCount: tx.$count(
+              teamDepartment,
+              and(eq(teamDepartment.orgId, m.orgId), eq(teamDepartment.teamId, id), isNull(teamDepartment.archivedAt)),
+            ),
+          })
+          .from(teamsTable)
+          .innerJoin(organization, eq(organization.id, teamsTable.orgId))
+          .leftJoin(
+            people,
+            and(eq(people.orgId, m.orgId), eq(people.id, teamsTable.leadMemberId), isNull(people.deactivatedAt)),
+          )
+          .where(and(eq(teamsTable.orgId, m.orgId), eq(teamsTable.id, id), isNull(teamsTable.deactivatedAt)));
+        if (!info) denied();
+        const [roster] = await tx
+          .select({ total: count() })
+          .from(teamMember)
+          .innerJoin(
+            people,
+            and(eq(people.id, teamMember.memberId), eq(people.orgId, m.orgId), isNull(people.deactivatedAt)),
+          )
+          .where(and(eq(teamMember.orgId, m.orgId), eq(teamMember.teamId, id)));
+        const { lead, security, departmentCount, ...team } = info;
+        return {
+          ...team,
+          lead: lead
+            ? { ...lead, email: visibleMemberEmail(lead, m.actorId, !m.admin && !!security?.maskEmail) }
+            : null,
+          memberCount: roster?.total ?? 0,
+          departmentCount,
+        };
+      }),
+      o.stats(m.orgId),
+    ]);
+    const { memberCount, departmentCount, ...team } = details;
+    return { ...team, stats: { memberCount, departmentCount, ...resources(id) } };
   });
   route('GET', '/teams/:id/directory', 'directory', async (ctx) => {
     const { m, id, store } = ctx;
@@ -578,7 +755,7 @@ export function membershipRoutes(
           !m.admin &&
           assignments.some((r) => r.memberId === v.id && (r.roleCode === 'org_admin' || r.roleCode === 'team_lead')),
         ...v,
-        ...(mask && v.id !== m.actorId ? { email: v.email.replace(/^[^@]+/, '***') } : {}),
+        email: visibleMemberEmail(v, m.actorId, !!mask),
         status: v.deactivatedAt ? 'deactivated' : 'active',
         teams: [current],
         roles: visible
@@ -734,7 +911,7 @@ export function membershipRoutes(
         ...(teamId || links.length === 1
           ? links.find((l) => !teamId || l.team.id === teamId)?.members.find((p) => p.id === v.id)
           : {}),
-        email: mask && v.id !== m.actorId ? v.email.replace(/^[^@]+/, '***') : v.email,
+        email: visibleMemberEmail(v, m.actorId, !!mask),
         name: v.name,
         source: v.source,
         deactivatedAt: v.deactivatedAt,
@@ -918,6 +1095,7 @@ export function membershipRoutes(
           logoPng: logoSchema.nullish(),
           leadMemberId: z.string().min(1).nullish(),
           revokePreviousLead: z.boolean().optional(),
+          expectedVersion: z.number().int().positive().optional(),
         })
         .strict()
         .parse(body);
@@ -949,12 +1127,25 @@ export function membershipRoutes(
       }
       if (input.slug && (await s.directory.listTeams(m.orgId)).some((t) => t.id !== id && t.slug === input.slug))
         throw new FasrunError(ErrorCodes.CONFLICT, '团队标识已存在');
-      const team = await s.directory.updateTeam(m.orgId, id, {
-        ...(input.name ? { name: input.name } : {}),
-        ...(input.slug ? { slug: input.slug } : {}),
-        ...(input.logoPng !== undefined ? { logoPng: input.logoPng } : {}),
-        ...(input.leadMemberId !== undefined ? { leadMemberId: input.leadMemberId } : {}),
-      });
+      const team = await s.directory.updateTeam(
+        m.orgId,
+        id,
+        {
+          ...(input.name ? { name: input.name } : {}),
+          ...(input.slug ? { slug: input.slug } : {}),
+          ...(input.logoPng !== undefined ? { logoPng: input.logoPng } : {}),
+          ...(input.leadMemberId !== undefined ? { leadMemberId: input.leadMemberId } : {}),
+        },
+        input.expectedVersion,
+      );
+      if (!team) {
+        if (
+          input.expectedVersion !== undefined &&
+          (await s.directory.listTeams(m.orgId)).some((t) => t.id === id && !t.deactivatedAt)
+        )
+          throw new FasrunError(ErrorCodes.CONFLICT, '团队信息已被其他管理员更新，请刷新后重试');
+        denied();
+      }
       const { logoPng, ...changes } = input;
       await service.audit(m, 'team_updated', {
         id,

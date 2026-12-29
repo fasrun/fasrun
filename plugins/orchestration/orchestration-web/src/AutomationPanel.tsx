@@ -64,7 +64,13 @@ const skipNames: Record<string, string> = {
   previous_work_still_active: '上次工作仍在进行中',
 };
 
-export function AutomationPanel({ api }: { api: AutomationApi }) {
+export function AutomationPanel({
+  api,
+  organizationTimezone = 'Asia/Shanghai',
+}: {
+  api: AutomationApi;
+  organizationTimezone?: string;
+}) {
   const [catalog, setCatalog] = useState<Catalog>();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
@@ -237,7 +243,7 @@ export function AutomationPanel({ api }: { api: AutomationApi }) {
           </label>
           <label>
             时区
-            <Input name="zone" required defaultValue="Asia/Shanghai" />
+            <Input name="zone" required defaultValue={organizationTimezone} />
           </label>
           {api.canCreate ? (
             <>

@@ -518,12 +518,36 @@ it('requires the selected team and current manager rights for reading and moving
     expect((await call(b.id, 'info')).statusCode).toBe(403);
     expect((await saveTeam(b.id, { logoPng })).statusCode).toBe(403);
     expect((await saveTeam(a.id, { logoPng: 'PHN2Zz4=' })).statusCode).toBe(422);
-    expect((await saveTeam(a.id, { name: '研发一组', logoPng })).statusCode).toBe(200);
-    expect((await call(a.id, 'info')).json()).toEqual({ name: '研发一组', logoPng });
+    const initial = (await call(a.id, 'info')).json<{
+      version: number;
+      createdAt: string;
+      stats: { memberCount: number; departmentCount: number };
+    }>();
+    expect(initial.version).toBeGreaterThan(0);
+    expect(initial.createdAt).toBeTruthy();
+    expect(initial.stats.memberCount).toBeGreaterThan(0);
+    expect(initial.stats.departmentCount).toBeGreaterThanOrEqual(0);
+    expect(initial).toMatchObject({
+      id: a.id,
+      slug: a.slug,
+      syncSource: a.syncSource,
+      stats: { repoCount: 0, nodeCount: 0 },
+    });
+    expect(initial).toHaveProperty('lead');
+    const updatedTeam = await saveTeam(a.id, { name: '研发一组', logoPng, expectedVersion: initial.version });
+    expect(updatedTeam.statusCode, updatedTeam.body).toBe(200);
+    expect(updatedTeam.json<{ team: { version: number } }>().team.version).toBe(initial.version + 1);
+    const stale = await saveTeam(a.id, { name: 'stale', expectedVersion: initial.version });
+    expect(stale.statusCode, stale.body).toBe(409);
+    expect((await call(a.id, 'info')).json()).toMatchObject({
+      name: '研发一组',
+      logoPng,
+      version: initial.version + 1,
+    });
     expect((await call(a.id)).body).not.toContain(logoPng);
     expect(JSON.stringify(await audit.list!(orgId))).not.toContain(logoPng);
     expect((await saveTeam(a.id, { logoPng: null })).statusCode).toBe(200);
-    expect((await call(a.id, 'info')).json()).toEqual({ name: '研发一组', logoPng: null });
+    expect((await call(a.id, 'info')).json()).toMatchObject({ name: '研发一组', logoPng: null });
     const created = await call(a.id, 'departments', { name: '开发' });
     expect(created.statusCode, created.body).toBe(200);
     const response = await call(a.id);
@@ -599,6 +623,7 @@ it('requires the selected team and current manager rights for reading and moving
       createdBy: actorId,
     });
     expect(await lead()).toBe(bob.id);
+    expect((await call(b.id, 'info')).json()).toMatchObject({ lead: { id: bob.id, name: bob.name, email: bob.email } });
     await roles.revokeRoleAssignment(orgId, appointed.id);
     expect(await lead()).toBe(alice.id);
     await bindLead({ roles: [] });

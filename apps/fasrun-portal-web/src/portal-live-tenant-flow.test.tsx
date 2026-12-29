@@ -40,6 +40,7 @@ const org = {
   memberId: 'member-a',
   name: '灵控智能',
   slug: 'lingkong-ai',
+  timezone: 'Asia/Shanghai',
   orgRoles: [],
   allTeamsOption: false,
   teams: [{ teamId: 'team-a', name: '核心研发组', slug: 'core-engineering', roles: ['viewer'] }],
@@ -1751,7 +1752,9 @@ it.each(['light', 'dark'] as const)(
       expect(
         get('settings-tab-connections')?.querySelector<HTMLInputElement>('[aria-label="工作摘要 feishu"]')?.disabled,
       ).toBe(true);
-      expect(get('settings-tab-connections')?.querySelectorAll('select').length).toBeGreaterThanOrEqual(3);
+      expect(
+        get('settings-tab-connections')?.querySelectorAll('select,#personal-timezone').length,
+      ).toBeGreaterThanOrEqual(3);
       await render('/');
       expect(el.querySelector('.hb-brand')).toBeNull();
       expect(get('workbench-count-definition')?.textContent).toContain('每 60 秒自动刷新');

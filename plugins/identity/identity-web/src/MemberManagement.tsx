@@ -1,3 +1,4 @@
+import { TeamEditDialog } from './TeamEditDialog.js';
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { ServiceAccounts } from './ServiceAccounts.js';
 import { SecretCopy } from './SecretCopy.js';
@@ -90,7 +91,7 @@ export interface DirectoryData {
   invitations: (InvitationSummary & { canManage: boolean })[];
   runs: { id: string; provider: string; status: string; addedCount: number; createdAt: string }[];
   links: { id: string; externalUserId: string; provider: string }[];
-  accounts: { id: string; name: string; scopeType?: string }[];
+  accounts: { id: string; name: string; scopeType?: string; scopeRefId?: string }[];
 }
 export interface MemberApi {
   managedTeamIds?: readonly string[];
@@ -106,6 +107,8 @@ export interface MemberApi {
     method?: 'PUT' | 'PATCH' | 'DELETE',
   ) => Promise<{
     id?: string;
+    version?: number;
+    team?: { version: number };
     items?: { email?: string; code?: string; acceptUrl?: string; delivery?: string }[];
     acceptUrl?: string;
     offboarding?: MemberOffboardingResult;
@@ -189,7 +192,12 @@ function MemberWorkspace({
   const scoped = !!directory.teamId;
   const teamMembers = scoped && tab === 'members';
   const [recordsOpen, setRecordsOpen] = useState(false);
-  const canAccounts = canManageServiceAccounts || (scoped && !directory.canAdmin);
+  const canAccounts =
+    !organizationDirectory &&
+    scoped &&
+    (canManageServiceAccounts ||
+      directory.canAdmin ||
+      directory.teams.some((t) => t.id === directory.teamId && t.canManage !== false));
   const teams = directory.teams.filter((t) => t.canManage !== false);
   const { members, canAdmin: admin, invitations, runs, links, accounts } = directory;
   const [panel, open] = useState<Panel | null>(null);
@@ -232,6 +240,26 @@ function MemberWorkspace({
   }, [admin]);
   const dialog = useRef<HTMLFormElement>(null);
   const preview = useMemberInfo<Preview>(api, panel === '5 步离职' ? 'members/' + target + '/offboarding-preview' : '');
+  const joined = (t: Team) =>
+    !!api.actorId && members.some((m) => m.id === api.actorId && m.teams.some((mt) => mt.id === t.id));
+  async function enter(t: Team, href: string) {
+    if (busy) return;
+    working(true);
+    fail('');
+    try {
+      if (admin && api.actorId && !joined(t)) {
+        await api.write('teams/' + encodeURIComponent(t.id) + '/members', { memberId: api.actorId });
+        await api.refreshScopes?.();
+        api.refresh();
+      }
+      if (api.navigate) api.navigate(href);
+      else location.assign(href);
+    } catch (e) {
+      fail(e instanceof Error ? e.message : '进入团队失败，请刷新后重试');
+    } finally {
+      working(false);
+    }
+  }
   const selected = teams.find((t) => t.id === target),
     person = members.find((v) => v.id === target);
   const show = (p: Panel, id = '') => {
@@ -264,7 +292,7 @@ function MemberWorkspace({
   }, [panel, source, provider, api.candidates]);
   const serviceList = useMemberInfo<{ items: DirectoryData['accounts'] }>(
     api,
-    (tab === 'service-accounts' || tab === 'invitations') && !admin && directory.teamId
+    (tab === 'service-accounts' || tab === 'invitations') && canAccounts && directory.teamId
       ? 'service-accounts?scopeType=team&scopeRefId=' + encodeURIComponent(directory.teamId)
       : '',
     directory,
@@ -327,7 +355,11 @@ function MemberWorkspace({
       if (path === 'invitations' && !scoped && (!organizationDirectory || advanced)) setTab('invitations');
       if (stay && method !== 'DELETE') dialog.current?.reset();
       api.refresh();
-      if (path === 'teams' || method === 'PATCH' || (path.startsWith('teams/') && path.endsWith('/deactivate')))
+      if (
+        path === 'teams' ||
+        method === 'PATCH' ||
+        (path.startsWith('teams/') && (path.endsWith('/deactivate') || path.includes('/members')))
+      )
         await api.refreshScopes?.();
     } catch (e) {
       if (admin && e instanceof Error && 'memberId' in e && typeof e.memberId === 'string') setReactivate(e.memberId);
@@ -373,23 +405,11 @@ function MemberWorkspace({
         });
       }
       case '新建团队':
-      case '编辑团队':
-        return send(
-          selected ? 'teams/' + target : 'teams',
-          {
-            name: value('name'),
-            slug: value('slug'),
-            ...(value('lead')
-              ? {
-                  leadMemberId: value('lead'),
-                  ...(selected ? { revokePreviousLead: value('revokeLead') === 'on' } : {}),
-                }
-              : selected && admin
-                ? { leadMemberId: null, revokePreviousLead: value('revokeLead') === 'on' }
-                : {}),
-          },
-          selected ? 'PATCH' : undefined,
-        );
+        return send('teams', {
+          name: value('name'),
+          slug: value('slug'),
+          ...(value('lead') ? { leadMemberId: value('lead') } : {}),
+        });
       case '增删成员':
         return send('teams/' + target + '/members', { memberId: value('member') }, undefined, true);
       case '授角色':
@@ -472,9 +492,9 @@ function MemberWorkspace({
             }}
           >
             {l.provider} · {l.externalUserId}
-            <select required name="member" aria-label="关联成员">
+            <Select placeholder="选择成员" searchable groupLabel="成员" required name="member" aria-label="关联成员">
               {memberOptions}
-            </select>
+            </Select>
             <Button type="submit">确认关联</Button>
             <Button type="button" disabled={busy} onClick={() => void send('external-links/' + l.id, {}, 'DELETE')}>
               忽略
@@ -526,7 +546,17 @@ function MemberWorkspace({
         (serviceList?.error ? (
           <p role="alert">{serviceList.error}</p>
         ) : (
-          <ServiceAccounts api={{ ...api, data: { ...directory, accounts: serviceList?.data?.items ?? accounts } }} />
+          <ServiceAccounts
+            api={{
+              ...api,
+              data: {
+                ...directory,
+                accounts: (serviceList?.data?.items ?? accounts).filter(
+                  (a) => a.scopeType === 'team' && a.scopeRefId === directory.teamId,
+                ),
+              },
+            }}
+          />
         ))}
       {tab === 'sync' && syncPanel}
     </>
@@ -609,7 +639,17 @@ function MemberWorkspace({
       ) : (
         <MemberDirectory
           dedicated={dedicated || teamMembers}
-          teamPermissions={(team, back) => <TeamPermissions team={team} back={back} members={members} api={api} />}
+          joinFirst={(t) => admin && !!api.actorId && !joined(t)}
+          enter={(t, href) => void enter(t, href)}
+          teamPermissions={(team, back) => (
+            <TeamPermissions
+              manage={() => show('增删成员', team.id)}
+              team={team}
+              back={back}
+              members={members}
+              api={api}
+            />
+          )}
           teamHref={(team) => '/admin/team/info?' + new URLSearchParams({ team: team.id, org: api.orgId }).toString()}
           view={tab}
           onViewTeam={(id) => {
@@ -692,43 +732,56 @@ function MemberWorkspace({
               </button>
             )
           }
-          teamActions={(t) => (
-            <>
-              {' '}
-              {!scoped && (!api.managedTeamIds || api.managedTeamIds.includes(t.id)) && (
-                <a
-                  className="mi-link"
-                  href={
-                    '/admin/team/members?team=' + encodeURIComponent(t.id) + '&org=' + encodeURIComponent(api.orgId)
-                  }
-                  onClick={(e) => {
-                    if (!api.navigate || e.button !== 0 || e.metaKey || e.ctrlKey || e.altKey || e.shiftKey) return;
-                    e.preventDefault();
-                    api.navigate(e.currentTarget.pathname + e.currentTarget.search);
-                  }}
-                >
-                  进入团队配置
-                </a>
-              )}
-              {t.canManage === false ? (
-                <small>只读</small>
-              ) : (
+          teamActions={(t) =>
+            dedicated ? (
+              admin && (
                 <>
                   <Button size="xs" onClick={() => show('增删成员', t.id)}>
                     增删成员
                   </Button>
-                  <Button size="xs" variant="primary" onClick={() => show('邀请成员', t.id)}>
-                    ＋ 邀请入组
-                  </Button>
-                  {admin && (
-                    <button className="mi-risk" onClick={() => show('停用团队', t.id)}>
-                      停用
-                    </button>
-                  )}
+                  <button type="button" className="mi-risk" onClick={() => show('停用团队', t.id)}>
+                    停用团队
+                  </button>
                 </>
-              )}
-            </>
-          )}
+              )
+            ) : (
+              <>
+                {' '}
+                {!scoped && (!api.managedTeamIds || api.managedTeamIds.includes(t.id)) && (
+                  <a
+                    className="mi-link"
+                    href={
+                      '/admin/team/members?team=' + encodeURIComponent(t.id) + '&org=' + encodeURIComponent(api.orgId)
+                    }
+                    onClick={(e) => {
+                      if (!api.navigate || e.button !== 0 || e.metaKey || e.ctrlKey || e.altKey || e.shiftKey) return;
+                      e.preventDefault();
+                      api.navigate(e.currentTarget.pathname + e.currentTarget.search);
+                    }}
+                  >
+                    进入团队配置
+                  </a>
+                )}
+                {t.canManage === false ? (
+                  <small>只读</small>
+                ) : (
+                  <>
+                    <Button size="xs" onClick={() => show('增删成员', t.id)}>
+                      增删成员
+                    </Button>
+                    <Button size="xs" variant="primary" onClick={() => show('邀请成员', t.id)}>
+                      ＋ 邀请入组
+                    </Button>
+                    {admin && (
+                      <button className="mi-risk" onClick={() => show('停用团队', t.id)}>
+                        停用
+                      </button>
+                    )}
+                  </>
+                )}
+              </>
+            )
+          }
           members={members}
           teams={directory.teams}
           onSelect={(next) => {
@@ -776,7 +829,23 @@ function MemberWorkspace({
           </div>
         </SlideOverDrawer>
       )}
-      {panel && panel !== '成员详情' && (
+      {panel === '编辑团队' && selected && (
+        <TeamEditDialog
+          team={selected}
+          members={people}
+          viaGroup={people.some(
+            (m) =>
+              m.id === selected.leadMemberId &&
+              m.roles.some((r) => r.roleCode === 'team_lead' && r.scopeRefId === selected.id && r.source === 'group'),
+          )}
+          admin={admin}
+          busy={busy}
+          error={error}
+          onClose={() => open(null)}
+          onSave={(changes) => void send('teams/' + target, changes, 'PATCH')}
+        />
+      )}
+      {panel && panel !== '编辑团队' && panel !== '成员详情' && (
         <SlideOverDrawer
           title={panel}
           onClose={() => {
@@ -861,12 +930,12 @@ function MemberWorkspace({
                   {panel === '授角色' && !target && (
                     <label>
                       选择成员
-                      <select required name="member" defaultValue="">
+                      <Select searchable groupLabel="成员" required name="member" defaultValue="">
                         <option value="" disabled>
                           请选择在职成员
                         </option>
                         {memberOptions}
-                      </select>
+                      </Select>
                     </label>
                   )}
                   {panel === '授角色' ? (
@@ -931,7 +1000,7 @@ function MemberWorkspace({
                   )}
                 </>
               )}
-              {['编辑团队', '新建团队'].includes(panel) && (
+              {panel === '新建团队' && (
                 <>
                   <label>
                     团队名称
@@ -944,19 +1013,19 @@ function MemberWorkspace({
                   {admin && (
                     <label>
                       负责人
-                      <Select aria-label="负责人" name="lead" defaultValue={selected?.leadMemberId ?? ''}>
+                      <Select
+                        searchable
+                        groupLabel="成员"
+                        aria-label="负责人"
+                        name="lead"
+                        defaultValue={selected?.leadMemberId ?? ''}
+                      >
                         <option value="">稍后指定</option>
                         {memberOptions}
                       </Select>
                     </label>
                   )}
                 </>
-              )}
-              {panel === '编辑团队' && selected?.leadMemberId && admin && (
-                <label>
-                  <input type="checkbox" name="revokeLead" />
-                  同时撤销原负责人的团队负责人角色
-                </label>
               )}
               {panel === '增删成员' && (
                 <>
@@ -980,7 +1049,7 @@ function MemberWorkspace({
                   <label>
                     添加已有组织成员
                     {admin ? (
-                      <select name="member" required>
+                      <Select placeholder="选择成员" searchable groupLabel="成员" name="member" required>
                         <option value="">选择成员</option>
                         {people
                           .filter((v) => !v.teams.some((t) => t.id === target))
@@ -989,7 +1058,7 @@ function MemberWorkspace({
                               {v.name}
                             </option>
                           ))}
-                      </select>
+                      </Select>
                     ) : (
                       <Input name="member" placeholder="输入组织成员邮箱或编号" required />
                     )}
@@ -1010,14 +1079,14 @@ function MemberWorkspace({
                       <Assets preview={preview.data} />
                       <label>
                         交接人
-                        <select name="handover">
+                        <Select searchable groupLabel="成员" name="handover">
                           <option value="">按工作所属团队自动交接</option>
                           {preview.data.suggestedHandoverMembers.map((p) => (
                             <option key={p.id} value={p.id}>
                               {p.name} · {p.email}
                             </option>
                           ))}
-                        </select>
+                        </Select>
                       </label>
                     </>
                   ) : (
@@ -1029,9 +1098,10 @@ function MemberWorkspace({
                   </label>
                 </>
               )}
-              {['撤销角色', '停用团队', '撤销邀请'].includes(panel) && (
-                <p>操作将立即生效，相关权限或访问入口将失效。确认继续？</p>
+              {panel === '停用团队' && (
+                <p>确认停用团队「{selected?.name}」？将暂停在途工作，交接未完成的待办并解除执行节点绑定。</p>
               )}
+              {['撤销角色', '撤销邀请'].includes(panel) && <p>操作将立即生效，相关权限或访问入口将失效。确认继续？</p>}
               <footer>
                 <Button
                   type="submit"
@@ -1039,7 +1109,7 @@ function MemberWorkspace({
                   disabled={
                     busy ||
                     (!!api.read && panel === '5 步离职' && !preview?.data?.canOffboard) ||
-                    (teamOnlyRoles.has(roles) && !teams.length)
+                    (panel === '授角色' && teamOnlyRoles.has(roles) && !teams.length)
                   }
                 >
                   {busy

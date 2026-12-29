@@ -97,9 +97,20 @@ export function registerEntryTodoNotificationRoutes(
     async (request, reply) => {
       if (!request.fasrunPrincipal || !(await options.isOrgAdmin?.(request)))
         return reply.code(403).send({ code: 'entry.forbidden' });
-      const q = z.object({ status: z.enum(['failed', 'pending', 'sent']).optional(), limit }).safeParse(request.query);
+      const q = z
+        .object({
+          channel: z.enum(['email', 'feishu']).optional(),
+          status: z.enum(['failed', 'pending', 'sent']).optional(),
+          limit,
+        })
+        .safeParse(request.query);
       if (!q.success) return reply.code(400).send({ code: 'entry.invalid_query' });
-      const rows = await svc.listOutboxEntries(request.fasrunPrincipal.orgId, q.data.status, q.data.limit);
+      const rows = await svc.listOutboxEntries(
+        request.fasrunPrincipal.orgId,
+        q.data.status,
+        q.data.limit,
+        q.data.channel,
+      );
       return {
         items: rows.map(
           ({ id, status, recipientMemberId, channel, attempts, nextAttemptAt, lastError, createdAt, updatedAt }) => ({

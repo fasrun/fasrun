@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
 import { Button, ChevronRight, ConfirmDialog, Select, X } from '@fasrun/ui';
 import type { MemberApi, Person } from './MemberManagement.js';
 
@@ -11,12 +11,23 @@ type Change =
   | { kind: 'group'; group: Group; grant: boolean }
   | { kind: 'grant'; name: string; ids: string[]; department?: boolean }
   | { kind: 'revoke'; name: string; id: string; assignment: string };
+const definitions = [
+  ['team_lead', '团队负责人', '管理本团队信息、成员、部门、用户组与团队配置。', ['org_admin']],
+  ['requirement_reviewer', '需求评审人', '评审本团队的需求规格，遵循职责分离，不可自批。', []],
+  ['design_reviewer', '设计评审人', '评审本团队的设计规格，遵循职责分离，不可自批。', []],
+  ['merge_approver', '合并审批人', '审批本团队的合并请求，工作触发人及代码作者不可自批。', []],
+  ['member', '普通成员', '在本团队创建、处理并查看工作。', ['org_admin', 'team_lead']],
+  ['viewer', '只读成员', '查看本团队的工作与进度。', ['org_admin', 'team_lead', 'member']],
+] as const;
+type Definition = (typeof definitions)[number];
+const specialNames = { org_admin: '组织管理员', team_lead: '团队负责人', member: '普通成员' };
 type Props = {
+  manage?: () => void;
   team: { id: string; name: string };
   back: () => void;
   members: Member[];
   api?: MemberApi;
-  onPreview?: ((id: string, grant: boolean) => void) | undefined;
+  onPreview?: ((id: string, grant: boolean, role: Definition[0]) => void) | undefined;
 };
 
 function PermissionSection({
@@ -43,15 +54,11 @@ function PermissionSection({
   );
 }
 
-export function TeamPermissions({ team, back, members, api, onPreview }: Props) {
+export function TeamPermissions(props: Props) {
+  const { team, back, api, manage } = props;
   const [groups, setGroups] = useState<Group[]>([]);
   const [groupError, setGroupError] = useState(false);
   const [revision, reload] = useState(0);
-  const [change, ask] = useState<Change>();
-  const [busy, working] = useState(false);
-  const [error, fail] = useState('');
-  const [notice, notify] = useState('');
-  const picker = useRef<HTMLDivElement>(null);
   const path = 'teams/' + encodeURIComponent(team.id) + '/user-groups';
   const read = api?.read;
   const orgId = api?.orgId;
@@ -73,33 +80,84 @@ export function TeamPermissions({ team, back, members, api, onPreview }: Props) 
     return () => ctrl.abort();
   }, [path, read, team.id, orgId, revision]);
 
-  const active = members.filter((m) => m.status === 'active');
-  const teamMembers = active.filter((m) => m.teams.some((t) => t.id === team.id));
-  const admins = active.filter((m) =>
-    m.roles.some(
-      (r) => r.roleCode === 'org_admin' && (!api || (r.scopeType === 'organization' && r.scopeRefId === api.orgId)),
-    ),
+  return (
+    <div className="org-settings team-permissions">
+      <h2>
+        <button type="button" onClick={back}>
+          团队管理
+        </button>
+        <ChevronRight size={16} />
+        {team.name} 团队权限配置
+        {manage && (
+          <Button size="sm" onClick={manage}>
+            管理团队成员
+          </Button>
+        )}
+      </h2>
+      {groupError && (
+        <p role="alert">
+          用户组加载失败。
+          <Button size="xs" onClick={() => reload((v) => v + 1)}>
+            重试
+          </Button>
+        </p>
+      )}
+      {definitions.map((definition) => (
+        <TeamGrant
+          key={team.id + definition[0]}
+          {...props}
+          groups={groups}
+          path={path}
+          definition={definition}
+          reload={() => reload((n) => n + 1)}
+        />
+      ))}
+    </div>
   );
-  const leads = teamMembers.flatMap((m) => {
-    const roles = m.roles.filter(
-      (r) => r.roleCode === 'team_lead' && (!api || (r.scopeType === 'team' && r.scopeRefId === team.id)),
+}
+function TeamGrant({
+  team,
+  members,
+  api,
+  onPreview,
+  definition,
+  groups,
+  path,
+  reload,
+}: Props & { groups: Group[]; path: string; definition: Definition; reload: () => void }) {
+  const [role, title, description, special] = definition;
+  const [change, ask] = useState<Change>();
+  const [busy, working] = useState(false);
+  const [error, fail] = useState('');
+  const [notice, notify] = useState('');
+  const read = api?.read;
+  const orgId = api?.orgId;
+  const teamMembers = members.filter((m) => m.status === 'active' && m.teams.some((t) => t.id === team.id));
+  const matches = (m: Member, code: string) =>
+    m.roles.filter(
+      (r) =>
+        r.roleCode === code &&
+        (!api ||
+          (code === 'org_admin'
+            ? r.scopeType === 'organization' && r.scopeRefId === orgId
+            : r.scopeType === 'team' && r.scopeRefId === team.id)),
     );
+  const holders = teamMembers.flatMap((m) => {
+    const roles = matches(m, role);
     return roles.length
       ? [{ member: m, direct: roles.find((r) => r.source !== 'group'), via: roles.filter((r) => r.source === 'group') }]
       : [];
   });
-  const sources = new Map<string, string[]>();
-  for (const m of admins) sources.set(m.id, ['组织管理员']);
-  for (const { member, direct, via } of leads) {
-    const labels = sources.get(member.id) ?? [];
-    if (direct) labels.push('团队管理员');
-    for (const role of via) labels.push('用户组 · ' + (role.groupName ?? role.groupId));
-    sources.set(member.id, labels);
-  }
-  const eligible = teamMembers.filter((m) => !sources.has(m.id));
+  const eligible = teamMembers.filter(
+    (m) =>
+      ![role, ...special].some(
+        (code) =>
+          matches(m, code).length || groups.some((g) => g.roleCodes.includes(code) && g.memberIds.includes(m.id)),
+      ),
+  );
   const options = new Map<string, { label: string; action: Change }>();
   for (const group of groups)
-    if (!group.roleCodes.includes('team_lead')) {
+    if (!group.roleCodes.includes(role)) {
       options.set('group:' + group.id, {
         label: '用户组 · ' + group.name,
         action: { kind: 'group', group, grant: true },
@@ -151,15 +209,15 @@ export function TeamPermissions({ team, back, members, api, onPreview }: Props) 
           fresh.orgId !== orgId ||
           !group ||
           group.name !== change.group.name ||
-          group.roleCodes.includes('team_lead') === change.grant ||
+          group.roleCodes.includes(role) === change.grant ||
           group.memberIds.length !== change.group.memberIds.length ||
           group.memberIds.some((id) => !expectedMembers.has(id))
         )
           throw Error('用户组已变更，请刷新后重试。');
-        const roles = group.roleCodes.filter((code) => code !== 'team_lead');
-        if (change.grant) roles.push('team_lead');
+        const roles = group.roleCodes.filter((code) => code !== role);
+        if (change.grant) roles.push(role);
         await api.write(path + '/' + encodeURIComponent(group.id), { roles }, 'PATCH');
-        reload((n) => n + 1);
+        reload();
       } else if (change.kind === 'grant') {
         if (change.ids.length > 200) throw Error('每次最多授权 200 人，请分批选择成员。');
         if (api)
@@ -167,12 +225,12 @@ export function TeamPermissions({ team, back, members, api, onPreview }: Props) 
             memberIds: change.ids,
             scopeType: 'team',
             scopeRefId: team.id,
-            roleCodes: ['team_lead'],
+            roleCodes: [role],
           });
-        else for (const id of change.ids) onPreview?.(id, true);
+        else for (const id of change.ids) onPreview?.(id, true, role);
       } else if (api) {
         await api.write('roles/' + encodeURIComponent(change.assignment) + '/revoke', {});
-      } else onPreview?.(change.id, false);
+      } else onPreview?.(change.id, false, role);
       ask(undefined);
       notify(api ? '团队权限已更新' : '预览模式，仅在当前页面生效');
       api?.refresh();
@@ -198,7 +256,7 @@ export function TeamPermissions({ team, back, members, api, onPreview }: Props) 
         iconOnly
         variant="ghost"
         disabled={busy}
-        aria-label={'撤销' + label + '的团队管理员权限'}
+        aria-label={'撤销' + label + '的' + title + '权限'}
         onClick={() => open(action)}
       >
         <X size={17} />
@@ -214,9 +272,14 @@ export function TeamPermissions({ team, back, members, api, onPreview }: Props) 
       {action}
     </div>
   );
-  const holders = active.filter((m) => sources.has(m.id)).map((m) => person(m, sources.get(m.id)!));
-  const managedGroups = groups.filter((g) => g.roleCodes.includes('team_lead'));
-  const managerRows = [
+  const managedGroups = groups.filter((g) => g.roleCodes.includes(role));
+  const rows = [
+    ...special.map((code) => (
+      <div key={code}>
+        {specialNames[code]}
+        <small>特殊角色</small>
+      </div>
+    )),
     ...managedGroups.map((group) => (
       <div key={group.id}>
         <span>
@@ -226,10 +289,10 @@ export function TeamPermissions({ team, back, members, api, onPreview }: Props) 
         {remove(group.name, { kind: 'group', group, grant: false })}
       </div>
     )),
-    ...leads.map(({ member, direct, via }) =>
+    ...holders.map(({ member, direct, via }) =>
       person(
         member,
-        [...(direct ? ['直接授权'] : []), ...via.map((r) => '用户组 · ' + (r.groupName ?? r.groupId))],
+        [...(direct ? ['成员'] : []), ...via.map((r) => '用户组 · ' + (r.groupName ?? r.groupId))],
         direct &&
           (!api || direct.assignmentId) &&
           remove(member.name, {
@@ -241,57 +304,22 @@ export function TeamPermissions({ team, back, members, api, onPreview }: Props) 
       ),
     ),
   ];
-  const manage = canEdit && (
-    <button
-      className="mi-link"
-      type="button"
-      onClick={() => {
-        picker.current?.scrollIntoView?.({ block: 'center' });
-        picker.current?.querySelector('input')?.focus({ preventScroll: true });
-      }}
-    >
-      在「团队管理员」中配置
-      <ChevronRight size={15} />
-    </button>
-  );
   const revoking = change?.kind === 'revoke' || (change?.kind === 'group' && !change.grant);
   return (
-    <div className="org-settings team-permissions">
-      <h2>
-        <button type="button" onClick={back} disabled={busy}>
-          团队管理
-        </button>
-        <ChevronRight size={16} />
-        {team.name} 团队权限配置
-      </h2>
+    <>
       <PermissionSection
-        title="超级管理员"
-        description="组织管理员可以管理团队信息、权限和团队配置，成员名单由组织权限统一维护。"
-        rows={admins.map((m) => person(m, ['组织管理员']))}
+        title={title}
+        description={description}
+        rows={rows}
         footer={
-          <Select searchable value="" disabled placeholder="搜索成员" aria-label="超级管理员由组织权限管理">
-            {null}
-          </Select>
-        }
-      />
-      <PermissionSection
-        title="邀请团队成员"
-        description="允许邀请新成员加入团队，由组织管理员和团队管理员自动获得。"
-        rows={holders}
-        footer={manage}
-      />
-      <PermissionSection
-        title="团队管理员"
-        description="团队管理员对应团队负责人，可管理团队信息、邀请成员和管理用户组。"
-        rows={managerRows}
-        footer={
-          <div ref={picker}>
+          <>
             <Select
               searchable
+              groupLabel="成员"
               openOnFocus={false}
               disabled={busy || !canEdit}
               value=""
-              aria-label="添加团队管理员"
+              aria-label={'添加' + title}
               placeholder="搜索用户组、部门、成员"
               onValueChange={(id) => open(options.get(id)?.action)}
             >
@@ -301,28 +329,13 @@ export function TeamPermissions({ team, back, members, api, onPreview }: Props) 
                 </option>
               ))}
             </Select>
-            {groupError && (
-              <p role="alert">
-                用户组加载失败。
-                <Button size="xs" onClick={() => reload((n) => n + 1)}>
-                  重试
-                </Button>
-              </p>
-            )}
             {notice && <p role="status">{notice}</p>}
-            {error && !change && <p role="alert">{error}</p>}
-          </div>
+          </>
         }
-      />
-      <PermissionSection
-        title="管理用户组"
-        description="允许新建、删除用户组，添加或移除组内成员，由组织管理员和团队管理员自动获得。"
-        rows={holders}
-        footer={manage}
       />
       {change && (
         <ConfirmDialog
-          title={revoking ? '撤销团队管理员' : '授予团队管理员'}
+          title={(revoking ? '撤销' : '授予') + title}
           confirmLabel={revoking ? '确认撤销' : '确认授权'}
           onConfirm={() => void save()}
           closeDisabled={busy}
@@ -342,11 +355,13 @@ export function TeamPermissions({ team, back, members, api, onPreview }: Props) 
               名符合条件的成员逐一授权。后续部门成员变化不会自动调整权限。
             </p>
           ) : (
-            <p>将授予「{change.name}」团队负责人角色，包含邀请团队成员和管理用户组等权限。</p>
+            <p>
+              将授予「{change.name}」{title}角色。
+            </p>
           )}
           {error && <p role="alert">{error}</p>}
         </ConfirmDialog>
       )}
-    </div>
+    </>
   );
 }

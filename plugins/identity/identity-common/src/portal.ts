@@ -86,6 +86,7 @@ export function isAdminConsoleRole(role: BuiltInRoleCode): boolean {
 }
 
 export interface ScopeTeamEntry {
+  readonly logoVersion?: number | null;
   readonly teamId: string;
   readonly name: string;
   readonly slug: string;
@@ -93,6 +94,8 @@ export interface ScopeTeamEntry {
 }
 
 export interface ScopeOrganizationEntry {
+  readonly timezone: string;
+  readonly logoVersion?: number | null;
   readonly watermarkEnabled?: boolean;
   readonly watermark?: Watermark;
   readonly memberSecurity?: MemberSecurity;

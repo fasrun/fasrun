@@ -181,13 +181,18 @@ export function createPersonalSettingsService(options: CreatePersonalSettingsSer
 
     async getPreferences(orgId, memberId): Promise<MemberPreference> {
       const existing = await options.repository.getMemberPreference(orgId, memberId);
-      if (existing) return existing;
+      const organizationTimezone =
+        (await options.directoryRepository.getOrganization(orgId))?.timezone ?? DEFAULT_TIMEZONE;
+      if (existing) return effectivePreference(existing, organizationTimezone);
       const nowIso = clock().toISOString();
       return {
         id: newId('mpr'),
         orgId,
         memberId,
-        timezone: (await options.directoryRepository.getOrganization(orgId))?.timezone ?? DEFAULT_TIMEZONE,
+        timezone: organizationTimezone,
+        organizationTimezone,
+        timezoneSource: 'organization',
+        timezoneExplicit: false,
         theme: 'system',
         defaultOrgId: orgId,
         defaultTeamId: null,
@@ -201,15 +206,19 @@ export function createPersonalSettingsService(options: CreatePersonalSettingsSer
       await requireMember(input.orgId, input.memberId);
       const parsed = UpdateMemberPreferenceInputSchema.parse(input.payload);
       const existing = await options.repository.getMemberPreference(input.orgId, input.memberId);
+      const organizationTimezone =
+        (await options.directoryRepository.getOrganization(input.orgId))?.timezone ?? DEFAULT_TIMEZONE;
+      const timezoneExplicit =
+        parsed.useOrganizationTimezone || parsed.timezone === null
+          ? false
+          : parsed.timezone !== undefined || (existing ? explicitZone(existing, organizationTimezone) : false);
       const saved = await options.repository.upsertMemberPreference({
         orgId: input.orgId,
         memberId: input.memberId,
-        options: { mail: parsed.mail, onboarding: parsed.onboarding },
-        timezone:
-          parsed.timezone ??
-          existing?.timezone ??
-          (await options.directoryRepository.getOrganization(input.orgId))?.timezone ??
-          DEFAULT_TIMEZONE,
+        options: { mail: parsed.mail, onboarding: parsed.onboarding, timezoneExplicit },
+        timezone: timezoneExplicit
+          ? (parsed.timezone ?? existing?.timezone ?? organizationTimezone)
+          : organizationTimezone,
         theme: parsed.theme ?? existing?.theme ?? 'system',
         defaultOrgId: parsed.defaultOrgId !== undefined ? parsed.defaultOrgId : (existing?.defaultOrgId ?? input.orgId),
         defaultTeamId: parsed.defaultTeamId !== undefined ? parsed.defaultTeamId : (existing?.defaultTeamId ?? null),
@@ -228,7 +237,7 @@ export function createPersonalSettingsService(options: CreatePersonalSettingsSer
         },
       );
 
-      return saved;
+      return effectivePreference(saved, organizationTimezone);
     },
 
     async getConnections(orgId, memberId): Promise<MemberConnectionsResponse> {
@@ -512,5 +521,21 @@ export function createPersonalSettingsService(options: CreatePersonalSettingsSer
         revokedClientCount,
       };
     },
+  };
+}
+
+function explicitZone(pref: MemberPreference, orgZone: string) {
+  return pref.timezoneExplicit ?? pref.timezone !== orgZone;
+}
+function effectivePreference(pref: MemberPreference, organizationTimezone: string): MemberPreference {
+  const timezoneExplicit = explicitZone(pref, organizationTimezone);
+  const timezone = timezoneExplicit ? pref.timezone : organizationTimezone;
+  return {
+    ...pref,
+    timezoneExplicit,
+    timezone,
+    organizationTimezone,
+    timezoneSource: timezoneExplicit ? 'personal' : 'organization',
+    ...(pref.mail ? { mail: { ...pref.mail, timezone } } : {}),
   };
 }

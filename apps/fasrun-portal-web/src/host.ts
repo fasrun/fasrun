@@ -28,6 +28,7 @@ const CONTENT_TYPES: Record<string, string> = {
 };
 
 const FORWARDED_REQUEST_HEADERS = [
+  'if-none-match',
   'accept',
   'authorization',
   'content-type',
@@ -399,6 +400,11 @@ export function createPortalHost(options: PortalHostOptions = {}): PortalHost {
       reply.header('content-type', contentType);
       const cacheControl = upstream.headers.get('cache-control');
       if (cacheControl) reply.header('cache-control', cacheControl);
+      for (const key of ['etag', 'x-content-type-options']) {
+        const value = upstream.headers.get(key);
+        if (value) reply.header(key, value);
+      }
+      if (target.pathname.endsWith('/logo')) reply.header('vary', 'Cookie');
       const buf = Buffer.from(await upstream.arrayBuffer());
       return reply.send(buf);
     } catch (error) {

@@ -2,7 +2,12 @@ import { createHmac, timingSafeEqual } from 'node:crypto';
 import { encryptSecretEnvelope, decryptSecretEnvelope, parseMasterKeyring } from '@fasrun/plugin-connect-backend';
 import { sendMail, renderEmail, mandatoryMail, type MailScenario } from '@fasrun/plugin-entry-backend';
 import { normalizeNotificationEventType, type NotificationOutboxEntry } from '@fasrun/plugin-entry-common';
-import type { MemberOptions, PlatformNotificationChannelsSettings } from '@fasrun/plugin-identity-common';
+import type { readOrganizationMail } from '@fasrun/plugin-identity-backend';
+import {
+  organizationMailReady,
+  type MemberOptions,
+  type PlatformNotificationChannelsSettings,
+} from '@fasrun/plugin-identity-common';
 import { FasrunError, ErrorCodes } from '@fasrun/contracts-core';
 
 function describe(payload: Record<string, unknown>): [MailScenario, string] {
@@ -26,6 +31,7 @@ export function outgoingMail(options: {
     member: string,
     topic: string,
   ) => Promise<{ mandatory: boolean; channels: readonly string[] } | undefined>;
+  organization: (orgId: string) => ReturnType<typeof readOrganizationMail>;
   document: () => Promise<Readonly<Record<string, unknown>> | undefined>;
   member: (
     org: string,
@@ -33,9 +39,6 @@ export function outgoingMail(options: {
   ) => Promise<
     | {
         email: string;
-        notificationMailEnabled?: boolean;
-        mailSenderName?: string | undefined;
-        mailSubject?: string | undefined;
         mail?: MemberOptions['mail'];
       }
     | undefined
@@ -84,13 +87,59 @@ export function outgoingMail(options: {
     };
     return data.expires > Date.now() && data.action === action ? data : undefined;
   }
-  async function deliver(entry?: NotificationOutboxEntry, recipient?: string, invitePath?: string) {
+  const portalConfigured =
+    !!options.portal &&
+    (/^https:\/\//i.test(options.portal) || /^http:\/\/(127\.0\.0\.1|localhost)(:\d+)?\/?$/i.test(options.portal));
+  function ready(row: Awaited<ReturnType<typeof readOrganizationMail>>) {
+    return (
+      !!row && organizationMailReady(row.mailConfig, !!row.mailSecretEnvelope?.smtp, !!row.mailSecretEnvelope?.http)
+    );
+  }
+  type MailRequest =
+    | { kind: 'platform'; recipient: string }
+    | { kind: 'test'; org: string; recipient: string; version: number }
+    | { kind: 'invite'; org: string; recipient: string; path: string }
+    | { kind: 'notification'; entry: NotificationOutboxEntry };
+  async function deliver(request: MailRequest) {
+    const entry = request.kind === 'notification' ? request.entry : undefined;
+    const recipient = request.kind === 'notification' ? undefined : request.recipient;
+    const invitePath = request.kind === 'invite' ? request.path : undefined;
     if (entry && entry.channel !== 'email') return 'skipped' as const;
-    const doc = await options.document();
-    const config = doc?.['notificationChannels'] as PlatformNotificationChannelsSettings | undefined;
-    if (!config?.emailEnabled || (!recipient && (!options.key || !options.portal))) {
-      if (recipient) throw new Error('Mail configuration invalid');
-      return 'skipped' as const;
+    let config: Parameters<typeof sendMail>[0];
+    let envelope: unknown;
+    let subject: string | null = null;
+    if (request.kind === 'platform') {
+      const doc = await options.document();
+      const platform = doc?.['notificationChannels'] as PlatformNotificationChannelsSettings | undefined;
+      if (!platform?.emailEnabled) throw Error('Mail configuration invalid');
+      config = platform;
+      envelope = (doc?.['mailSecrets'] as Record<string, unknown> | undefined)?.[
+        config.emailProvider === 'http_api' ? 'http' : 'smtp'
+      ];
+    } else {
+      const row = await options.organization(request.kind === 'notification' ? request.entry.orgId : request.org);
+      const cfg = row?.mailConfig;
+      if (!row || !cfg || !ready(row) || !options.key || !portalConfigured) {
+        if (entry) return 'skipped' as const;
+        throw Error('当前组织尚未配置发信服务');
+      }
+      if (request.kind === 'test' && row.version !== request.version) throw Error('Mail configuration invalid');
+      if (entry && !row.notificationMailEnabled) return 'skipped' as const;
+      subject = row.mailSubject;
+      config = {
+        emailProvider: cfg.provider,
+        emailFromAddress: cfg.fromAddress,
+        emailFromName: row.mailSenderName || 'Fasrun',
+        emailReplyTo: cfg.replyTo ?? null,
+        emailSmtpHost: cfg.smtpHost ?? null,
+        emailSmtpPort: cfg.smtpPort ?? 587,
+        emailSmtpSecurity: cfg.smtpSecurity ?? 'starttls',
+        emailSmtpUser: cfg.smtpUser ?? null,
+        emailHttpEndpointUrl: cfg.endpointUrl ?? null,
+        emailHttpPreset: cfg.httpPreset ?? 'generic_webhook',
+        emailHttpAuthHeader: cfg.httpAuthHeader ?? 'Authorization',
+      };
+      envelope = row.mailSecretEnvelope?.[cfg.provider === 'http_api' ? 'http' : 'smtp'];
     }
     const person = entry ? await options.member(entry.orgId, entry.recipientMemberId) : undefined;
     const to = recipient ?? person?.email;
@@ -114,8 +163,6 @@ export function outgoingMail(options: {
         ? specific
         : ((await options.preference(entry.orgId, entry.recipientMemberId, topic)) ?? specific)
       : undefined;
-    if (entry && person?.notificationMailEnabled === false && !policy?.mandatory && !mandatoryMail(scenario))
-      return 'skipped' as const;
     if (policy && !policy.channels.includes('email') && !mandatoryMail(scenario)) return 'skipped' as const;
     const todoId =
       typeof first['todoId'] === 'string' && /^tod_[a-zA-Z0-9_-]+$/.test(first['todoId']) ? first['todoId'] : undefined;
@@ -125,7 +172,9 @@ export function outgoingMail(options: {
         : undefined;
     const deadline = first['deadlineAt'] ?? first['certExpiresAt'];
     const path = recipient
-      ? '/admin/platform/settings'
+      ? request.kind === 'platform'
+        ? '/admin/platform/settings'
+        : '/admin/mail'
       : scenario.startsWith('todo') || scenario.startsWith('work_') || scenario.startsWith('budget')
         ? todoId
           ? '/todos?todo=' + todoId
@@ -155,20 +204,17 @@ export function outgoingMail(options: {
         topic,
       }),
     });
-    const envelope = (doc?.['mailSecrets'] as Record<string, ReturnType<typeof encryptSecretEnvelope>> | undefined)?.[
-      config.emailProvider === 'http_api' ? 'http' : 'smtp'
-    ];
-    const template = entry && !policy?.mandatory && !mandatoryMail(scenario) ? person : undefined;
     await sendMail(
-      template?.mailSenderName ? { ...config, emailFromName: template.mailSenderName } : config,
-      envelope ? decryptSecretEnvelope(keyring(), envelope) : undefined,
+      config,
+      envelope ? decryptSecretEnvelope(keyring(), envelope as ReturnType<typeof encryptSecretEnvelope>) : undefined,
       to,
-      template?.mailSubject
-        ? { ...message, subject: '[' + template.mailSubject + '] ' + message.subject.replace(/^Fasrun · /, '') }
-        : message,
+      subject ? { ...message, subject: '[' + subject + '] ' + message.subject.replace(/^Fasrun · /, '') } : message,
+      10000,
+      request.kind === 'platform',
     );
   }
   return {
+    portalConfigured,
     get configured() {
       try {
         keyring();
@@ -177,17 +223,22 @@ export function outgoingMail(options: {
         return false;
       }
     },
-    async available() {
-      if (!this.configured || !options.portal) return false;
-      const settings = (await options.document())?.['notificationChannels'] as
-        PlatformNotificationChannelsSettings | undefined;
-      return !!settings?.emailEnabled;
+    async available(orgId: string) {
+      if (!this.configured || !portalConfigured) return false;
+      const row = await options.organization(orgId);
+      return !!row?.notificationMailEnabled && ready(row);
     },
     verify,
-    deliver,
+    deliver: (entry: NotificationOutboxEntry) => deliver({ kind: 'notification', entry }),
     sealMailSecret: (value: string) => encryptSecretEnvelope(keyring(), 'access_token', value),
-    async sendTestMail(recipient: string) {
-      await deliver(undefined, recipient);
+    async sendPlatformTestMail(recipient: string) {
+      await deliver({ kind: 'platform', recipient });
+    },
+    async sendOrgTestMail(org: string, recipient: string, version: number) {
+      await deliver({ kind: 'test', org, recipient, version });
+    },
+    async sendInvitation(org: string, recipient: string, path: string) {
+      await deliver({ kind: 'invite', org, recipient, path });
     },
   };
 }

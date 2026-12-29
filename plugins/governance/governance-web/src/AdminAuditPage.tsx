@@ -234,7 +234,7 @@ export function AdminAuditPage({
 
   return (
     <div data-testid="page-admin-audit" className="org-settings audit-page">
-      <h2>操作日志</h2>
+      <h2>系统日志</h2>
       <div className="org-hint">
         <Info size={17} />
         <div>
@@ -424,7 +424,7 @@ export function AdminAuditPage({
         </table>
       </div>
       {!filteredEvents.length && valid && !failure && (
-        <p>{queryOrganizationAudit && !rows ? '正在加载…' : '该范围内暂无操作日志'}</p>
+        <p>{queryOrganizationAudit && !rows ? '正在加载…' : '该范围内暂无系统日志'}</p>
       )}
       {rows?.length === 500 && <p>仅显示最近 500 条，请缩小日期范围以查看更多记录。</p>}
       {selected && (

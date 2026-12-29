@@ -85,6 +85,10 @@ export function configWindow(
   const currentOrg = orgs.find((o) => o.orgId === id);
   const purePlatform = !!platform && !scopes.workbenchScopes.some((o) => o.orgId !== platform.orgId);
   let route = path;
+  if (route === '/admin/organization' && currentOrg) {
+    const grants = session ? currentOrg.orgRoles : [demo];
+    if (!grants.includes('org_admin')) route = orgStart(grants);
+  }
   if (purePlatform && path === '/') route = platformStart;
   if (surfaceFor(route) === 'org-admin') {
     const page = route.slice(7);
@@ -104,6 +108,14 @@ export function configWindow(
     (surface === 'platform-admin' ? hasPlatform : surface === 'team-admin' ? teams.length > 0 : !!currentOrg);
   const selected = surface === 'platform-admin' ? platform : org;
   const roles = session ? [...new Set([...(selected?.orgRoles ?? []), ...(team?.roles ?? [])])] : [demo];
+  if (
+    surface === 'team-admin' &&
+    route === '/admin/team/info' &&
+    team &&
+    !roles.includes('team_lead') &&
+    !roles.includes('org_admin')
+  )
+    route = teamStart(roles);
   const operatorDirectory =
     surface === 'org-admin' && route === '/admin/members' && roles.includes('operator') && !roles.includes('org_admin');
   let view = session;

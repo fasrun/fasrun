@@ -96,6 +96,7 @@ export function scheduleDue(
 }
 
 export interface CreateScheduleRuleServiceOptions {
+  readonly getOrganizationTimezone?: (orgId: string) => Promise<string | undefined>;
   readonly onWorkCreated?: (work: WorkRecord, rule: ScheduleRuleRecord) => Promise<void>;
   readonly resolveWorkflow?: (rule: ScheduleRuleRecord) => Promise<string | undefined>;
   readonly repository: OrchestrationRepository;
@@ -150,13 +151,8 @@ export function createScheduleRuleService(options: CreateScheduleRuleServiceOpti
   return {
     async createRule(input): Promise<ScheduleRuleRecord> {
       const parsed = CreateScheduleRuleInputSchema.parse(input.payload);
-      await assertCronAndServiceAccount(
-        input.orgId,
-        parsed.cronExpr,
-        parsed.serviceAccountId,
-        parsed.teamId,
-        parsed.timezone,
-      );
+      const timezone = parsed.timezone ?? (await options.getOrganizationTimezone?.(input.orgId)) ?? 'Asia/Shanghai';
+      await assertCronAndServiceAccount(input.orgId, parsed.cronExpr, parsed.serviceAccountId, parsed.teamId, timezone);
 
       // Creating a schedule rule by a team lead serves as explicit pre-authorization (R-orchestration-010.S1).
       const preAuth = await options.authorizationService.createRecord({
@@ -181,7 +177,7 @@ export function createScheduleRuleService(options: CreateScheduleRuleServiceOpti
         repo: parsed.repo,
         name: parsed.name,
         cronExpr: parsed.cronExpr,
-        timezone: parsed.timezone,
+        timezone,
         processTemplateId: parsed.processTemplateId ?? null,
         serviceAccountId: parsed.serviceAccountId,
         enabled: parsed.enabled,

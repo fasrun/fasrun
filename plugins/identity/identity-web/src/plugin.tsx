@@ -9,14 +9,11 @@ import type { AboutFasrunResponse } from '@fasrun/plugin-identity-common';
 import { OrganizationPermissions } from './OrganizationPermissions.js';
 import { OrganizationCredentials } from './OrganizationCredentials.js';
 import { OrganizationAccounts } from './OrganizationAccounts.js';
+import { OrganizationMail } from './OrganizationMail.js';
 import { OrganizationSecurity } from './OrganizationSecurity.js';
 import { TeamUserGroups } from './TeamUserGroups.js';
-import {
-  ScopeInfoPage,
-  OrganizationTimezone,
-  type OrganizationInfoProps,
-  type TeamInfoProps,
-} from './ScopeInfoPage.js';
+import { ScopeInfoPage, OrganizationTimezone, type OrganizationInfoProps } from './ScopeInfoPage.js';
+import { TeamInfoPage, type TeamInfoProps } from './TeamInfoPage.js';
 import { AboutFasrunPage } from './AboutFasrunPage.js';
 import { ROLE_LABELS_ZH } from './role-labels.js';
 import { AdminMembersRolesPage, type AdminMembersRolesPageProps } from './AdminMembersRolesPage.js';
@@ -105,7 +102,7 @@ export function createIdentityWebPlugin(options: CreateIdentityWebPluginOptions)
               ['roles', '组织权限', null],
               ['timezone', '时区', null],
               ['teams', '团队管理', 'teams'],
-              ['credentials', '凭据管理', null],
+              ['credentials', 'API 凭据', null],
               ['accounts', '账号集成', null],
               ['member-security', '成员安全设置', null],
               ['watermark', '安全水印', null],
@@ -122,14 +119,14 @@ export function createIdentityWebPlugin(options: CreateIdentityWebPluginOptions)
                 path,
                 label,
                 order: 30 + order,
-                requiredPermissions: ['member.manage'],
+                requiredPermissions: [page === 'credentials' ? 'service_account.manage' : 'member.manage'],
               }),
               createPageExtension({
                 id: 'identity.page.admin.' + page,
                 surface: 'admin',
                 path,
                 title: label,
-                requiredPermissions: ['member.manage'],
+                requiredPermissions: [page === 'credentials' ? 'service_account.manage' : 'member.manage'],
                 render: (ctx) =>
                   page === 'accounts' ? (
                     <OrganizationAccounts {...organizationInfo} />
@@ -143,8 +140,10 @@ export function createIdentityWebPlugin(options: CreateIdentityWebPluginOptions)
                   ) : page === 'roles' ? (
                     <OrganizationPermissions {...organizationInfo} />
                   ) : page === 'credentials' ? (
-                    <OrganizationCredentials {...organizationInfo} />
-                  ) : page === 'watermark' || page === 'member-security' || page === 'sms' || page === 'mail' ? (
+                    <OrganizationCredentials key={organizationInfo.orgId} {...organizationInfo} />
+                  ) : page === 'mail' ? (
+                    <OrganizationMail key={organizationInfo.orgId} {...organizationInfo} />
+                  ) : page === 'watermark' || page === 'member-security' || page === 'sms' ? (
                     <OrganizationSecurity key={organizationInfo.orgId + page} {...organizationInfo} page={page} />
                   ) : page === 'timezone' ? (
                     <OrganizationTimezone {...organizationInfo} />
@@ -172,7 +171,7 @@ export function createIdentityWebPlugin(options: CreateIdentityWebPluginOptions)
               path: '/admin/info',
               title: '团队信息',
               requiredPermissions: [options.teamLead ? 'work.view' : 'member.manage'],
-              render: () => <ScopeInfoPage {...teamInfo} />,
+              render: () => <TeamInfoPage key={teamInfo.teamId} {...teamInfo} />,
             }),
             createNavItemExtension({
               id: 'identity.nav.admin.user-groups',

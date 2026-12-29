@@ -30,11 +30,11 @@ internal.addSubnet('100.64.0.0', 10);
 internal.addSubnet('fc00::', 7, 'ipv6');
 
 // Pin the transport to one verified address. Keep the original hostname for TLS and HTTP.
-export async function resolveMailHost(host: string, http: boolean, signal: AbortSignal) {
+export async function resolveMailHost(host: string, http: boolean, signal: AbortSignal, allowPrivateSmtp = true) {
   const hostname = host.replace(/^\[|\]$/g, '').toLowerCase();
   if (!hostname || hostname.includes('%')) throw new Error('Mail host forbidden');
   const privateAllowed =
-    !http ||
+    (!http && allowPrivateSmtp) ||
     (process.env['FASRUN_MAIL_ALLOW_PRIVATE_HOSTS'] ?? '')
       .toLowerCase()
       .split(',')
@@ -101,7 +101,14 @@ function mime(mail: Mail, from: string, to: string, domain: string, reply?: stri
       .replace(/^\./gm, '..') + '\r\n.\r\n'
   );
 }
-export async function sendMail(config: Config, secret: string | undefined, to: string, mail: Mail, timeout = 10000) {
+export async function sendMail(
+  config: Config,
+  secret: string | undefined,
+  to: string,
+  mail: Mail,
+  timeout = 10000,
+  allowPrivateSmtp = true,
+) {
   const from = config.emailFromAddress;
   const name = config.emailFromName ?? 'Fasrun';
   if (
@@ -164,7 +171,7 @@ export async function sendMail(config: Config, secret: string | undefined, to: s
     const mode = config.emailSmtpSecurity ?? 'starttls';
     if (!host || (mode === 'none' && (secret || config.emailSmtpUser))) throw new Error('Mail configuration invalid');
     const port = config.emailSmtpPort ?? 587;
-    const pinned = await resolveMailHost(host, false, signal);
+    const pinned = await resolveMailHost(host, false, signal, allowPrivateSmtp);
     const domainPart = from.split('@')[1] ?? '';
     const domain =
       domainPart.length <= 253 && /^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$/i.test(domainPart)

@@ -82,6 +82,9 @@ function sendIdentityError(reply: FastifyReply, error: unknown): FastifyReply {
         title: error.message,
         status,
         ...(typeof error.details?.['memberId'] === 'string' ? { memberId: error.details['memberId'] } : {}),
+        ...(status === 409 && typeof error.details?.['version'] === 'number'
+          ? { version: error.details['version'] }
+          : {}),
         code: problemCode,
         detail: error.message,
       });

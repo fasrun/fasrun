@@ -115,7 +115,7 @@ export function OrganizationMembers({
   manageInvite,
   busyInviting,
 }: Props) {
-  const [syncOpen, sync] = useState(false);
+  const [syncOpen, sync] = useState(() => new URLSearchParams(location.search).get('sync') === 'scim');
   const [q, search] = useState(''),
     [filter, choose] = useState(''),
     [selected, select] = useState<string[]>([]);

@@ -36,6 +36,7 @@ interface SelectProps {
   'data-testid'?: string;
 }
 interface Option {
+  'data-search'?: string;
   value?: string;
   disabled?: boolean;
   children: ReactNode;
@@ -82,7 +83,7 @@ export function Select({
   const restricted = useContext(MemberSearchOnly) && !!groupLabel;
   const matches = (text: string) =>
     !searchable || ((!restricted || !!query.trim()) && text.toLowerCase().includes(query.trim().toLowerCase()));
-  const visible = options.map((o, i) => ({ ...o, i })).filter((o) => matches(o.text));
+  const visible = options.map((o, i) => ({ ...o, i })).filter((o) => matches(o.text + ' ' + (o['data-search'] ?? '')));
   const choices = visible.filter((o) => !o.disabled);
   const cursor = choices.find((o) => o.i === active) ?? choices[0];
   const selected = options[current];

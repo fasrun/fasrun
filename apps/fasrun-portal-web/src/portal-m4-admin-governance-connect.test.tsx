@@ -287,3 +287,17 @@ describe('TC-UI-006: Admin Console M4 Governance & Connect Frontend (C1/C4/C6/C7
     }
   }, 60_000);
 });
+
+it('groups organization API credentials with governance and security', () => {
+  const { container, unmount } = renderApp(
+    <PortalWorkbenchApp initialPath="/admin/credentials" rolePreset="org_admin" />,
+  );
+  try {
+    const link = container.querySelector('[data-nav-item-id="identity.nav.admin.credentials"]');
+    expect(link?.textContent).toBe('API 凭据');
+    expect(link?.closest('section')?.textContent).toContain('治理与安全');
+    expect(container.querySelector('.org-credentials h2')?.textContent).toBe('API 凭据');
+  } finally {
+    unmount();
+  }
+});

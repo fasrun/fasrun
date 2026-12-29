@@ -1,4 +1,9 @@
-import type { Watermark, MemberSecurity, AccountProviders } from '@fasrun/plugin-identity-common';
+import type {
+  OrganizationMailConfig,
+  Watermark,
+  MemberSecurity,
+  AccountProviders,
+} from '@fasrun/plugin-identity-common';
 // Sample table implementing the database table template (tech plan 2.4, SF-1 D-7, R-platform-007).
 // Column order: identifier -> tenant -> business -> standard columns.
 import { idCheck } from '@fasrun/backend-defaults';
@@ -14,6 +19,8 @@ export const organization = identitySchema.table(
     name: text('name').notNull(),
     slug: text('slug').notNull(),
     notificationMailEnabled: boolean('notification_mail_enabled').notNull().default(true),
+    mailConfig: jsonb('mail_config').$type<OrganizationMailConfig & { testTimes?: number[] }>(),
+    mailSecretEnvelope: jsonb('mail_secret_envelope').$type<{ smtp?: unknown; http?: unknown }>(),
     mailSubject: text('mail_subject'),
     mailSenderName: text('mail_sender_name'),
     smsBindingEnabled: boolean('sms_binding_enabled').notNull().default(false),

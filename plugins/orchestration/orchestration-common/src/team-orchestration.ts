@@ -332,7 +332,7 @@ export const CreateScheduleRuleInputSchema = z.object({
   repo: z.string().trim().min(1).max(256),
   name: z.string().trim().min(1).max(200),
   cronExpr: z.string().trim().min(5).max(100),
-  timezone: z.string().trim().min(1).max(80).optional().default('Asia/Shanghai'),
+  timezone: z.string().trim().min(1).max(80).optional(),
   processTemplateId: z.string().trim().min(1).max(128).nullable().optional(),
   serviceAccountId: z.string().trim().min(1).max(128),
   enabled: z.boolean().optional().default(true),

@@ -2,7 +2,7 @@ import { TEAM_GROUP_ROLES } from '@fasrun/plugin-identity-common';
 import { roleLabelZh } from './role-labels.js';
 import { useEffect, useState } from 'react';
 import { Input, Button, ConfirmDialog, Dialog, PenLine, Plus, UserAvatar } from '@fasrun/ui';
-import type { TeamInfoProps } from './ScopeInfoPage.js';
+import type { TeamInfoProps } from './TeamInfoPage.js';
 import { XINGHE_ORG_MEMBERS } from './AdminMembersRolesPage.js';
 
 type Group = { roleCodes?: string[]; id: string; name: string; memberIds: string[] };

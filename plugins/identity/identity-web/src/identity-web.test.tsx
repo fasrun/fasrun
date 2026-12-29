@@ -1,4 +1,10 @@
 // @vitest-environment happy-dom
+import { OrganizationMail } from './OrganizationMail.js';
+import { OrganizationSecurity } from './OrganizationSecurity.js';
+import { TeamEditDialog } from './TeamEditDialog.js';
+import { MemberSearchOnly } from '@fasrun/ui';
+import { ScopeInfoPage, OrganizationTimezone } from './ScopeInfoPage.js';
+import { TeamInfoPage } from './TeamInfoPage.js';
 import { OrganizationPermissions } from './OrganizationPermissions.js';
 // Unit, DOM & accessibility tests for @fasrun/plugin-identity-web (SF-7 T008, D-2, D-8, TC-UI-002).
 import type { DirectoryData } from './MemberManagement.js';
@@ -99,6 +105,7 @@ const SAMPLE_SCOPES: AccessibleScopesResponse = {
       name: '星河科技',
       slug: 'xinghe-tech',
       memberId: 'mem_zhou',
+      timezone: 'Asia/Shanghai',
       orgRoles: ['budget_admin'],
       allTeamsOption: true,
       teams: [
@@ -111,6 +118,7 @@ const SAMPLE_SCOPES: AccessibleScopesResponse = {
       name: '星河云研（分部）',
       slug: 'xinghe-cloud-lab',
       memberId: 'mem_zhou',
+      timezone: 'Asia/Shanghai',
       orgRoles: ['org_admin'],
       allTeamsOption: true,
       teams: [{ teamId: 'tem_ai', name: '智能体基础设施组', slug: 'agent-infra', roles: ['team_lead'] }],
@@ -122,6 +130,7 @@ const SAMPLE_SCOPES: AccessibleScopesResponse = {
       name: '星河云研（分部）',
       slug: 'xinghe-cloud-lab',
       memberId: 'mem_zhou',
+      timezone: 'Asia/Shanghai',
       orgRoles: ['org_admin'],
       allTeamsOption: true,
       teams: [],
@@ -316,7 +325,7 @@ describe('@fasrun/plugin-identity-web ScopeSwitcher, UserMenu & B20 AboutFasrunP
     }
   }, 30_000);
 
-  it('renders C4 AdminMembersRolesPage with 5-step offboarding, directory sync, service account human-role guard, and 0 axe violations', async () => {
+  it('renders C4 AdminMembersRolesPage with 5-step offboarding, directory sync, isolated service accounts, and 0 axe violations', async () => {
     const { container, unmount } = renderElement(
       <FasrunThemeProvider theme="light">
         <main>
@@ -333,7 +342,7 @@ describe('@fasrun/plugin-identity-web ScopeSwitcher, UserMenu & B20 AboutFasrunP
         '成员与部门',
         '团队管理',
         '角色与权限',
-        '邀请、同步与服务账号',
+        '邀请与同步',
       ]);
       act(() => {
         tabs[0]!.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true }));
@@ -364,30 +373,8 @@ describe('@fasrun/plugin-identity-web ScopeSwitcher, UserMenu & B20 AboutFasrunP
       expect(container.textContent).toContain('第 1 步');
       expect(container.textContent).toContain('第 5 步');
 
-      // Switch to service accounts tab and verify human-only role guard
-      const saTab = Array.from(container.querySelectorAll('button')).find((b) =>
-        b.textContent?.startsWith('服务账号'),
-      ) as HTMLButtonElement;
-      act(() => {
-        saTab.click();
-      });
-      const nameInput = container.querySelector('[data-testid="c4-sa-name-input"]') as HTMLInputElement;
-      const roleSelect = container.querySelector('[data-testid="c4-sa-role-select"]') as HTMLButtonElement;
-      act(() => {
-        Reflect.set(HTMLInputElement.prototype, 'value', 'sa-bad-approver', nameInput);
-        nameInput.dispatchEvent(new Event('input', { bubbles: true }));
-        roleSelect.click();
-      });
-      act(() => {
-        container.querySelectorAll<HTMLElement>('[role=option]').forEach((option) => {
-          if (option.textContent?.includes('合并审批人')) option.click();
-        });
-      });
-      act(() => {
-        (container.querySelector('[data-testid="c4-sa-create-btn"]') as HTMLButtonElement).click();
-      });
-      expect(container.querySelector('[data-testid="c4-sa-error"]')?.textContent).toContain('严禁授予人工审批');
-
+      expect(container.querySelector('[data-testid="c4-tab-service-accounts"]')).toBeNull();
+      expect([...container.querySelectorAll('button')].some((b) => b.textContent?.startsWith('服务账号'))).toBe(false);
       const results = await axe.run(container);
       const seriousOrCritical = results.violations.filter((v) => v.impact === 'serious' || v.impact === 'critical');
       expect(seriousOrCritical).toEqual([]);
@@ -464,13 +451,17 @@ it('isolates provider inputs and permits disabling incomplete outgoing mail', as
     });
     const input = (name: string) => container.querySelector<HTMLInputElement>('input[name="' + name + '"]')!;
     const form = input('enabled').form!;
-    const mode = form.querySelector('select')!;
+    const mode = form.querySelector<HTMLElement>('[role=combobox]')!;
+    expect(container.textContent).toContain('平台邮件服务');
+    expect(container.querySelector('[name=feishuAppId]')).toBeNull();
     input('emailSmtpHost').value = 'local-edits.example.test';
     input('emailSmtpPassword').value = 'not-saved';
-    act(() => {
-      mode.value = 'http_api';
-      mode.dispatchEvent(new Event('change', { bubbles: true }));
-    });
+    act(() => mode.click());
+    act(() =>
+      Array.from(document.querySelectorAll<HTMLElement>('[role=option]'))
+        .find((o) => o.textContent?.includes('HTTP'))!
+        .click(),
+    );
     expect(input('emailHttpEndpointUrl').value).toBe('https://gateway.example.test/mail');
     expect(input('emailHttpSecret').value).toBe('');
     input('emailHttpEndpointUrl').value = '';
@@ -610,10 +601,10 @@ it.each([false, true])('shows only permitted invitations and writes team/member 
       '成员与部门',
       '团队管理',
       '角色与权限',
-      '邀请、同步与服务账号',
+      '邀请与同步',
     ]);
     expect(container.querySelector('.tm-tree h2')?.textContent).toBe('组织架构');
-    await click('邀请、同步与服务账号');
+    await click('邀请与同步');
     expect(container.textContent?.includes('目录同步与关联')).toBe(admin);
     await click('成员与部门');
     await click('未分配团队');
@@ -633,8 +624,12 @@ it.each([false, true])('shows only permitted invitations and writes team/member 
     if (admin) {
       await click('添加成员');
       expect(container.querySelector<HTMLSelectElement>('select[aria-label="追加角色"]')!.value).toBe('member');
-      const member = container.querySelector<HTMLSelectElement>('[role=dialog] select[name=member]')!;
-      member.value = 'mem';
+      act(() => container.querySelector<HTMLInputElement>('[role=dialog] input[role=combobox]')!.click());
+      act(() =>
+        Array.from(document.querySelectorAll<HTMLElement>('[role=option]'))
+          .find((el) => el.textContent?.includes('Alice'))!
+          .click(),
+      );
       await click('确认授角色');
       expect(write).toHaveBeenCalledWith(
         'roles/assign',
@@ -737,8 +732,14 @@ it.each([false, true])('shows only permitted invitations and writes team/member 
       expect(write).toHaveBeenCalledWith('roles/ras/revoke', {}, undefined);
       await click('团队管理');
       act(() => container.querySelector<HTMLButtonElement>('[aria-label="编辑团队 Core"]')!.click());
-      await click('确认编辑团队');
-      expect(write).toHaveBeenCalledWith('teams/tem', expect.objectContaining({ slug: 'core' }), 'PATCH');
+      const field = document.querySelector<HTMLInputElement>('#edit-team [name=name]')!;
+      expect(document.querySelector<HTMLButtonElement>('button[form=edit-team]')?.disabled).toBe(true);
+      act(() => {
+        Reflect.set(HTMLInputElement.prototype, 'value', 'New Core', field);
+        field.dispatchEvent(new Event('input', { bubbles: true }));
+      });
+      await click('确定');
+      expect(write).toHaveBeenCalledWith('teams/tem', { name: 'New Core' }, 'PATCH');
       await click('新建团队');
       for (const input of container.querySelectorAll<HTMLInputElement>('[role=dialog] input')) input.value = 'new';
       await click('确认新建团队');
@@ -907,10 +908,13 @@ it('manages real service account actions and falls back to manual one-time copyi
       invitations: [],
       runs: [],
       links: [],
-      accounts: [{ id: 'a', name: 'ci' }],
+      teamId: 't',
+      accounts: [{ id: 'a', name: 'ci', scopeType: 'team', scopeRefId: 't' }],
     },
   };
-  const { container, unmount } = renderElement(<AdminMembersRolesPage liveDirectory={api} canManageServiceAccounts />);
+  const { container, unmount } = renderElement(
+    <AdminMembersRolesPage liveDirectory={api} initialView="invitations" canManageServiceAccounts />,
+  );
   const click = async (text: string) =>
     act(async () => {
       const control = [...document.querySelectorAll('button')].find((b) => b.textContent?.startsWith(text));
@@ -925,7 +929,7 @@ it('manages real service account actions and falls back to manual one-time copyi
     await click('创建服务账号');
     expect(write).toHaveBeenCalledWith(
       'service-accounts',
-      expect.objectContaining({ name: 'new', scopeType: 'organization' }),
+      expect.objectContaining({ name: 'new', scopeType: 'team', scopeRefId: 't' }),
     );
     await click('管理 Token');
     await click('签发 Token');
@@ -1583,53 +1587,6 @@ it('filters organization invitation records in a dialog and opens the accepted m
   }
 });
 
-it('keeps Feishu tests on the saved configuration', async () => {
-  const settings = {
-    ...XINGHE_PLATFORM_SETTINGS,
-    notificationChannels: {
-      ...XINGHE_PLATFORM_SETTINGS.notificationChannels,
-      feishuEnabled: true,
-      feishuAppId: 'cli_before',
-    },
-  };
-  const saved = { ...settings, notificationChannels: { ...settings.notificationChannels, feishuAppId: 'cli_after' } };
-  const test = vi.fn().mockResolvedValue(undefined),
-    save = vi.fn().mockResolvedValue(saved);
-  const { container, unmount } = renderElement(
-    <PlatformSettingsPage
-      api={{ load: () => Promise.resolve(save.mock.calls.length ? saved : settings), save, test }}
-    />,
-  );
-  try {
-    await act(async () => {
-      await Promise.resolve();
-    });
-    const field = container.querySelector<HTMLInputElement>('[name=feishuAppId]')!;
-    const send = field.form!.querySelector<HTMLButtonElement>('button[type=button]')!;
-    act(() => {
-      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(field, 'cli_after');
-      field.dispatchEvent(new Event('input', { bubbles: true }));
-    });
-    await act(async () => {
-      await Promise.resolve();
-      send.click();
-    });
-    expect(test).not.toHaveBeenCalled();
-    expect(container.textContent).toContain('请先保存飞书通知设置');
-    await act(async () => {
-      await Promise.resolve();
-      field.form!.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
-    });
-    expect(save).toHaveBeenCalledWith({ notificationChannels: { feishuEnabled: true, feishuAppId: 'cli_after' } });
-    await act(async () => {
-      await Promise.resolve();
-      send.click();
-    });
-    expect(test).toHaveBeenCalledWith('', 'feishu');
-  } finally {
-    unmount();
-  }
-});
 it('renders failed notifications separately and retries only the selected delivery', async () => {
   const read = vi
     .fn()
@@ -1638,7 +1595,7 @@ it('renders failed notifications separately and retries only the selected delive
       items: [
         {
           id: 'mail/1',
-          channel: 'email',
+          channel: 'feishu',
           recipientMemberId: 'mem',
           updatedAt: '2026-01-01',
           attempts: 4,
@@ -1751,36 +1708,128 @@ it('shows six organization groups directly and excludes default special roles fr
   }
 });
 
-it('issues SCIM credentials only for an organization service account', async () => {
-  const write = vi.fn().mockResolvedValue({ plaintextToken: 'test' });
-  const read = <T,>(path: string) =>
+it('manages only organization API credentials and leaves SCIM tokens to directory sync', async () => {
+  const write = vi.fn().mockResolvedValue({ plaintextToken: 'secret-1' });
+  const base = { orgId: 'o', scopeType: 'organization', scopeRefId: 'o' };
+  const read = vi.fn().mockImplementation((path: string) =>
     Promise.resolve({
       items: path.startsWith('service-accounts?')
-        ? [{ id: 's', name: 'Directory', scopeType: 'organization', scopeRefId: 'o', orgId: 'o' }]
-        : [],
-    } as T);
+        ? [
+            { ...base, id: 's', name: 'Build' },
+            { ...base, id: 'scim', name: 'Managed', createdBy: 'system:scim' },
+            { ...base, id: 'other', scopeRefId: 'another', name: 'Other' },
+          ]
+        : [
+            {
+              id: 't',
+              tokenPrefix: 'prefix',
+              scopes: ['work.view'],
+              expiresAt: '2100-01-01',
+              createdAt: '2026-01-01',
+              createdBy: 'me',
+            },
+          ],
+    }),
+  );
   const { container, unmount } = renderElement(
     <OrganizationCredentials orgName="Org" orgId="o" actorId="a" api={{ read, write }} />,
   );
   try {
-    await act(async () => {
-      await Promise.resolve();
+    await act(async () => {});
+    expect(container.textContent).toContain('SCIM 2.0 托管 · 只读');
+    expect(container.textContent).not.toContain('Other');
+    expect(container.querySelectorAll('.api-account')[1]?.querySelector('button')).toBeNull();
+    await pressSync('新建服务账号');
+    document.querySelector<HTMLInputElement>('#api-credential input[name=name]')!.value = 'CI';
+    await pressSync('创建');
+    expect(write).toHaveBeenCalledWith('service-accounts', { name: 'CI', scopeType: 'organization', scopeRefId: 'o' });
+    await pressSync('签发访问令牌');
+    const form = document.querySelector<HTMLFormElement>('#api-credential')!;
+    expect(form.textContent).not.toContain('Managed');
+    expect(form.textContent).not.toMatch(/pr.merge|platform.upgrade|budget.release/);
+    expect(form.querySelector('input[name=days]')?.getAttribute('max')).toBe('365');
+    for (const scope of ['work.view', 'work.create'])
+      act(() => form.querySelector<HTMLButtonElement>('[value="' + scope + '"]')!.click());
+    await pressSync('签发');
+    expect(write).toHaveBeenCalledWith('service-accounts/s/tokens', {
+      scopes: ['work.view', 'work.create'],
+      expiresInDays: 90,
     });
-    act(() => container.querySelector<HTMLButtonElement>('header button')!.click());
-    const form = document.querySelector<HTMLFormElement>('#new-credential')!;
-    expect(form.querySelector('[name=scope]')).toBeNull();
-    act(() => form.querySelector<HTMLElement>('[role=combobox]')!.click());
-    act(() =>
-      Array.from(document.querySelectorAll<HTMLElement>('[role=option]'))
-        .find((e) => e.textContent?.includes('Directory'))!
-        .click(),
-    );
-    form.querySelector<HTMLSelectElement>('[name=scope]')!.value = 'directory.sync';
-    await act(async () => {
-      form.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
-      await Promise.resolve();
-    });
-    expect(write).toHaveBeenCalledWith('service-accounts/s/tokens', { scopes: ['directory.sync'], expiresInDays: 7 });
+    const secret = () => document.querySelector<HTMLInputElement>('input[aria-label="访问 Token"]');
+    expect(secret()?.value).toBe('secret-1');
+    await pressSync('关闭');
+    expect(secret()).toBeNull();
+    for (const [title, path] of [
+      ['轮换令牌', 'tokens/t/rotate'],
+      ['吊销令牌', 'tokens/t/revoke'],
+      ['停用账号', 'deactivate'],
+    ]) {
+      await pressSync(title!);
+      await pressSync('确认' + title);
+      expect(write).toHaveBeenCalledWith('service-accounts/s/' + path, {});
+      if (title === '轮换令牌') {
+        expect(secret()?.value).toBe('secret-1');
+        await pressSync('关闭');
+      }
+    }
+    expect(read.mock.calls.map((c) => String(c[0])).join()).not.toMatch(/me\/tokens|scim\/tokens/);
+  } finally {
+    unmount();
+  }
+});
+
+function changeInput(selector: string, value: string) {
+  const field = document.querySelector<HTMLInputElement>(selector)!;
+  act(() => {
+    Reflect.set(HTMLInputElement.prototype, 'value', value, field);
+    field.dispatchEvent(new Event('input', { bubbles: true }));
+  });
+}
+
+it('keeps team information independent and reloads version conflicts before updating the logo', async () => {
+  const info = {
+    name: 'Core',
+    slug: 'core-team',
+    version: 4,
+    logoPng: 'logo',
+    syncSource: 'scim',
+    lead: { name: 'Lee', email: 'lee@example.org' },
+    stats: { memberCount: 5, departmentCount: 2, repoCount: 3, nodeCount: 4 },
+  };
+  const api = {
+    read: vi.fn().mockResolvedValue(info),
+    write: vi
+      .fn()
+      .mockRejectedValueOnce(Object.assign(Error('组织配置'), { status: 409 }))
+      .mockResolvedValue({ team: { version: 5 } }),
+    refreshScopes: vi.fn(),
+  };
+  const markDirty = vi.fn();
+  const { container, unmount } = renderElement(
+    <TeamInfoPage teamId="tem_1" teamName="Core" api={api} markDirty={markDirty} />,
+  );
+  try {
+    await act(async () => {});
+    expect(container.querySelector<HTMLInputElement>('#team-id')?.value).toBe('tem_1');
+    expect(container.querySelector<HTMLInputElement>('#team-slug')?.value).toBe('core-team');
+    expect(container.textContent).toContain('SCIM 2.0 同步托管');
+    expect(container.textContent).toContain('lee@example.org');
+    changeInput('#team-name', 'New');
+    expect(markDirty).toHaveBeenCalledWith(true);
+    await pressSync('重置');
+    await pressSync('恢复默认');
+    await pressSync('更新信息');
+    expect(api.write).toHaveBeenCalledWith('teams/tem_1', { expectedVersion: 4, logoPng: null }, 'PATCH');
+    const alert = container.querySelector('[role=alert]')?.textContent;
+    expect(alert).toContain('团队信息已被');
+    expect(alert).not.toContain('组织配置');
+    await pressSync('重新加载');
+    await pressSync('恢复默认');
+    await pressSync('更新信息');
+    expect(api.refreshScopes).toHaveBeenCalledOnce();
+    changeInput('#team-name', 'Updated');
+    await pressSync('更新信息');
+    expect(api.write).toHaveBeenCalledWith('teams/tem_1', { name: 'Updated', expectedVersion: 5 }, 'PATCH');
   } finally {
     unmount();
   }
@@ -1964,7 +2013,7 @@ it.each([
   },
 );
 
-it('shows active holders for the selected team and manages direct, department and group grants only under 团队管理员', async () => {
+it('shows active holders for the selected team and manages direct, department and group grants across six team roles', async () => {
   const role = (assignmentId: string, scopeRefId = 'core') => ({
     assignmentId,
     scopeRefId,
@@ -2021,21 +2070,20 @@ it('shows active holders for the selected team and manages direct, department an
     expect(page.textContent).not.toMatch(/其他负责人|已停用/);
     const sections = Array.from(page.querySelectorAll('.org-grant'));
     expect(sections.map((s) => s.querySelector('h3')?.textContent)).toEqual([
-      '超级管理员',
-      '邀请团队成员',
-      '团队管理员',
-      '管理用户组',
+      '团队负责人',
+      '需求评审人',
+      '设计评审人',
+      '合并审批人',
+      '普通成员',
+      '只读成员',
     ]);
-    expect(sections[0]!.textContent).toContain('组织负责人');
-    expect(sections[0]!.querySelector('input')?.disabled).toBe(true);
-    for (const s of [sections[1]!, sections[3]!]) {
-      expect(s.textContent).toContain('组织负责人');
-      expect(s.textContent).toContain('直接授权人');
-      expect(s.textContent).toContain('组内成员');
-      expect(s.textContent).toContain('用户组 · 评审组');
-      expect(s.querySelector('[aria-label^="撤销"]')).toBeNull();
-    }
-    const managers = sections[2]!;
+    expect(
+      sections.map((s) => Array.from(s.querySelectorAll('small')).filter((t) => t.textContent === '特殊角色').length),
+    ).toEqual([1, 0, 0, 0, 2, 3]);
+    expect(location.search).toContain('permissions=core');
+    const managers = sections[0]!;
+    expect(managers.textContent).toContain('组织管理员');
+    expect(managers.textContent).toContain('用户组 · 评审组');
     expect(managers.querySelector('[aria-label^="撤销组内成员"]')).toBeNull();
     const select = async (text: string) => {
       act(() => managers.querySelector('input')!.click());
@@ -2046,6 +2094,19 @@ it('shows active holders for the selected team and manages direct, department an
       act(() => choices.find((o) => o.textContent?.includes(text))!.click());
       await pressSync('确认授权');
     };
+    act(() => sections[3]!.querySelector('input')!.click());
+    act(() =>
+      Array.from(document.querySelectorAll<HTMLElement>('[role=option]'))
+        .find((x) => x.textContent?.includes('候选乙'))!
+        .click(),
+    );
+    await pressSync('确认授权');
+    expect(write).toHaveBeenLastCalledWith('roles/assign-batch', {
+      memberIds: ['候选乙'],
+      scopeType: 'team',
+      scopeRefId: 'core',
+      roleCodes: ['merge_approver'],
+    });
     await select('候选甲');
     expect(write).toHaveBeenLastCalledWith('roles/assign-batch', {
       memberIds: ['候选甲'],
@@ -2063,7 +2124,7 @@ it('shows active holders for the selected team and manages direct, department an
     await select('运维组');
     expect(write).toHaveBeenLastCalledWith('teams/core/user-groups/g2', { roles: ['member', 'team_lead'] }, 'PATCH');
     const revoke = async (name: string) => {
-      act(() => managers.querySelector<HTMLButtonElement>('[aria-label="撤销' + name + '的团队管理员权限"]')!.click());
+      act(() => managers.querySelector<HTMLButtonElement>('[aria-label="撤销' + name + '的团队负责人权限"]')!.click());
       await pressSync('确认撤销');
     };
     await revoke('评审组');
@@ -2084,5 +2145,278 @@ it('shows active holders for the selected team and manages direct, department an
     expect(container.querySelector('.mi-team-grid')).not.toBeNull();
   } finally {
     unmount();
+  }
+});
+
+const orgProps = { orgId: 'o', orgName: 'Core', actorId: 'alice' };
+it('displays organization metadata, resets changes and refreshes scopes when only the logo changes', async () => {
+  const api = {
+    read: vi.fn().mockResolvedValue({
+      version: 2,
+      name: 'Core',
+      slug: 'core',
+      logoPng: 'foo',
+      stats: { teamCount: 3, memberCount: 4 },
+      timezone: 'UTC',
+    }),
+    write: vi.fn().mockResolvedValue({ version: 3 }),
+    refreshScopes: vi.fn(),
+  };
+  const { container, unmount } = renderElement(<ScopeInfoPage {...orgProps} api={api} />);
+  try {
+    await act(async () => {});
+    expect(container.querySelector<HTMLInputElement>('#org-slug')?.value).toBe('core');
+    expect(container.textContent).toContain('组织概览');
+    changeInput('#org-name', 'Changed');
+    await pressSync('重置');
+    expect(container.querySelector<HTMLInputElement>('#org-name')?.value).toBe('Core');
+    await pressSync('恢复默认');
+    await pressSync('更新信息');
+    expect(api.write).toHaveBeenCalledWith('organization', { expectedVersion: 2, logoPng: null }, 'PATCH');
+    expect(api.refreshScopes).toHaveBeenCalledOnce();
+  } finally {
+    unmount();
+  }
+});
+
+it('prevents overwriting a concurrent organization timezone update', async () => {
+  const api = {
+    read: vi.fn().mockResolvedValue({ timezone: 'UTC', version: 3 }),
+    write: vi.fn().mockRejectedValue(Object.assign(Error('stale'), { status: 409 })),
+  };
+  const { container, unmount } = renderElement(<OrganizationTimezone {...orgProps} api={api} />);
+  try {
+    await act(async () => {});
+    act(() => container.querySelector<HTMLInputElement>('#org-timezone')!.focus());
+    changeInput('#org-timezone', '东京');
+    act(() => document.querySelector<HTMLElement>('[role=option]')!.click());
+    await pressSync('更新信息');
+    expect(api.write).toHaveBeenCalledWith('organization', { timezone: 'Asia/Tokyo', expectedVersion: 3 }, 'PATCH');
+    expect(container.textContent).toContain('组织配置已被其他管理员更新');
+    await pressSync('重新加载');
+    expect(api.read).toHaveBeenCalledTimes(2);
+  } finally {
+    unmount();
+  }
+});
+
+it('limits member security to three effective tabs, rejects invalid timeouts and resets the units', async () => {
+  const url = location.href;
+  const api = {
+    read: vi.fn().mockResolvedValue({
+      version: 6,
+      maxPatDays: 90,
+      memberPatDays: 14,
+      memberSecurity: { idleMinutes: 3 },
+      oidcConfigured: true,
+    }),
+    write: vi.fn().mockResolvedValue({ version: 7 }),
+  };
+  const { container, unmount } = renderElement(<OrganizationSecurity {...orgProps} api={api} page="member-security" />);
+  try {
+    await act(async () => {});
+    expect(Array.from(container.querySelectorAll('[role=tab]'), (el) => el.textContent)).toEqual([
+      '登录与认证',
+      '会话设置',
+      '信息安全',
+    ]);
+    expect(container.textContent).toContain('MFA');
+    expect(container.querySelector('[role=switch]')).toBeNull();
+    await pressSync('会话设置');
+    const selector = 'input[aria-label="空闲超时时间数值"]';
+    act(() => container.querySelector<HTMLElement>('[aria-label="空闲超时时间单位"]')!.click());
+    act(() =>
+      Array.from(document.querySelectorAll<HTMLElement>('[role=option]'))
+        .find((el) => el.textContent === '小时')!
+        .click(),
+    );
+    expect(container.querySelector<HTMLInputElement>(selector)?.value).toBe('1');
+    await pressSync('重置');
+    expect(container.querySelector<HTMLInputElement>(selector)?.value).toBe('3');
+    for (const v of ['0', '', '525601']) {
+      changeInput(selector, v);
+      expect(container.querySelector<HTMLButtonElement>('[type=submit]')?.disabled).toBe(true);
+      expect(container.querySelector('[role=alert]')?.textContent).toContain('整数');
+    }
+    changeInput(selector, '15');
+    await pressSync('更新');
+    expect(api.write).toHaveBeenCalledWith('organization', expect.objectContaining({ expectedVersion: 6 }), 'PATCH');
+    await pressSync('信息安全');
+    expect(location.search).toContain('tab=info');
+    expect(container.textContent).not.toContain('工作项成员属性');
+    expect(container.textContent).toContain('当前生效上限 14 天');
+  } finally {
+    unmount();
+    history.replaceState(null, '', url);
+  }
+});
+
+it('keeps organization mail drafts, saves credentials once and lists only failed email deliveries', async () => {
+  const api = {
+    read: vi.fn().mockImplementation((path: string) =>
+      Promise.resolve(
+        path === 'organization/info'
+          ? { name: 'Core', version: 1, mailService: { encryptionConfigured: true, portalUrlConfigured: true } }
+          : {
+              items: [
+                { channel: 'email', id: 'e', lastError: '邮件失败' },
+                { channel: 'feishu', id: 'f', lastError: '飞书失败' },
+              ],
+            },
+      ),
+    ),
+    write: vi
+      .fn()
+      .mockResolvedValueOnce({ version: 2, mailSmtpPasswordConfigured: true })
+      .mockResolvedValueOnce({ lastTestStatus: 'ok', lastTestDurationMs: 42, lastTestAt: '2026-02-03' }),
+  };
+  const { container, unmount } = renderElement(<OrganizationMail {...orgProps} api={api} />);
+  try {
+    await act(async () => {});
+    expect(container.textContent).toContain('未配置发信服务');
+    expect(container.textContent).toContain('邮件失败');
+    expect(container.textContent).not.toContain('飞书失败');
+    changeInput('[name=smtpHost]', 'smtp.example.org');
+    changeInput('[name=fromAddress]', 'sender@example.org');
+    changeInput('input[type=password]', 'my-password');
+    expect(container.querySelector('.os-mail-preview')?.textContent).toContain('sender@example.org');
+    await pressSync('保存设置');
+    expect(api.write).toHaveBeenCalledWith(
+      'organization/mail-service',
+      expect.objectContaining({ expectedVersion: 1, smtpPassword: 'my-password' }),
+      'PUT',
+    );
+    expect(container.querySelector<HTMLInputElement>('input[type=password]')?.value).toBe('');
+    expect(container.textContent).toContain('已就绪');
+    changeInput('[aria-label=测试收件箱]', 'to@example.org');
+    await pressSync('发送测试邮件');
+    expect(container.textContent).toContain('测试成功');
+    expect(container.textContent).toContain('42 ms');
+  } finally {
+    unmount();
+  }
+});
+
+it('allows creating the first team and joining before SPA navigation', async () => {
+  const data: DirectoryData = {
+    canAdmin: true,
+    teamId: null,
+    teams: [],
+    members: [],
+    invitations: [],
+    runs: [],
+    links: [],
+    accounts: [],
+  };
+  const api = {
+    actorId: 'alice',
+    orgId: 'o',
+    data,
+    write: vi.fn().mockResolvedValue({}),
+    candidates: vi.fn(),
+    refresh: vi.fn(),
+    navigate: vi.fn(),
+    refreshScopes: vi.fn(),
+  };
+  const first = renderElement(<AdminMembersRolesPage initialView="teams" liveDirectory={api} canAdmin />);
+  try {
+    await pressSync('新建团队');
+    changeInput('input[name=name]', 'Core');
+    changeInput('input[name=slug]', 'core');
+    await pressSync('确认新建团队');
+    expect(api.write).toHaveBeenCalledWith('teams', { name: 'Core', slug: 'core' }, undefined);
+  } finally {
+    first.unmount();
+  }
+  data.teams.push({ id: 't', name: 'Core', slug: 'core', memberCount: 0, nodeCount: 0, repoCount: 0 });
+  const second = renderElement(<AdminMembersRolesPage initialView="teams" liveDirectory={api} canAdmin />);
+  try {
+    expect(second.container.textContent).toContain('增删成员');
+    expect(second.container.textContent).toContain('停用团队');
+    await pressSync('加入并进入团队');
+    expect(api.write).toHaveBeenCalledWith('teams/t/members', { memberId: 'alice' });
+    expect(api.refreshScopes).toHaveBeenCalled();
+    expect(api.navigate).toHaveBeenCalledWith('/admin/team/info?team=t&org=o');
+  } finally {
+    second.unmount();
+  }
+});
+
+it('restricts team lead selection to searches and optionally revokes the previous lead', async () => {
+  const save = vi.fn();
+  const { unmount } = renderElement(
+    <MemberSearchOnly.Provider value>
+      <TeamEditDialog
+        team={{ name: 'Core', leadMemberId: 'old' }}
+        members={[{ id: 'outside', name: '候选人', email: 'candidate@example.com' }]}
+        onClose={vi.fn()}
+        onSave={save}
+      />
+    </MemberSearchOnly.Provider>,
+  );
+  try {
+    const selector = 'input[aria-label=团队负责人]';
+    act(() => document.querySelector<HTMLInputElement>(selector)!.click());
+    expect(document.querySelector('[role=option]')?.textContent).toBe('输入姓名或邮箱搜索成员');
+    changeInput(selector, '候选');
+    act(() => document.querySelector<HTMLElement>('[role=option]')!.click());
+    act(() => document.querySelector<HTMLInputElement>('#edit-team input[type=checkbox]')!.click());
+    await pressSync('确定');
+    expect(save).toHaveBeenCalledWith({ leadMemberId: 'outside', revokePreviousLead: true });
+  } finally {
+    unmount();
+  }
+});
+
+it('restores team permission deep links and navigates existing members without a second join', async () => {
+  const previous = location.href;
+  history.replaceState(null, '', '/admin/teams?permissions=t');
+  const data: DirectoryData = {
+    canAdmin: true,
+    teamId: null,
+    teams: [{ id: 't', name: 'Core', slug: 'core', memberCount: 1, nodeCount: 0, repoCount: 0 }],
+    members: [
+      {
+        id: 'a',
+        name: 'Alice',
+        email: 'a@example.org',
+        roles: [],
+        status: 'active',
+        teams: [{ id: 't', name: 'Core' }],
+      },
+    ],
+    accounts: [],
+    links: [],
+    runs: [],
+    invitations: [],
+  };
+  const api = {
+    data,
+    actorId: 'a',
+    orgId: 'o',
+    navigate: vi.fn(),
+    refresh: vi.fn(),
+    write: vi.fn(),
+    candidates: vi.fn(),
+  };
+  const { container, unmount } = renderElement(
+    <AdminMembersRolesPage liveDirectory={api} initialView="teams" canAdmin />,
+  );
+  try {
+    expect(container.querySelectorAll('.team-permissions .org-grant')).toHaveLength(6);
+    await pressSync('团队管理');
+    expect(location.search).not.toContain('permissions');
+    const link = container.querySelector<HTMLAnchorElement>('a[href*="/admin/team/info"]')!;
+    const click = new MouseEvent('click', { cancelable: true, bubbles: true, button: 0 });
+    await act(async () => {
+      link.dispatchEvent(click);
+      await Promise.resolve();
+    });
+    expect(click.defaultPrevented).toBe(true);
+    expect(api.navigate).toHaveBeenCalledWith('/admin/team/info?team=t&org=o');
+    expect(api.write).not.toHaveBeenCalled();
+  } finally {
+    unmount();
+    history.replaceState(null, '', previous);
   }
 });

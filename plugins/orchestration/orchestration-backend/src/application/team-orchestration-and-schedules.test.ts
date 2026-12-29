@@ -757,6 +757,7 @@ describe('ScheduleRuleService & DBOS wrapper (TC-ID-003)', () => {
     let saActive = true;
     let pendingAllowed = true;
     const svc = createScheduleRuleService({
+      getOrganizationTimezone: () => Promise.resolve('Asia/Taipei'),
       repository: repo,
       authorizationService,
       audit,
@@ -837,12 +838,13 @@ describe('ScheduleRuleService & DBOS wrapper (TC-ID-003)', () => {
         repo: 'xinghe/core',
         name: '每周一依赖安全扫描与升级',
         cronExpr: '0 9 * * 1',
-        timezone: 'Asia/Shanghai',
+
         processTemplateId: 'tpl_maint_1',
         serviceAccountId: 'svc_bot_001',
         enabled: true,
       },
     });
+    expect(rule.timezone).toBe('Asia/Taipei');
     expect(rule.preAuthorizedBy).toBe('mbr_lead');
     expect(rule.preAuthorizationRecordId).toBe(createdAuthRecords[0]?.id);
     expect(createdAuthRecords[0]?.source).toBe('schedule_pre_authorization');

@@ -316,7 +316,7 @@ async function request<T>(
       throw new ScopeChanged(scopeChangedMessage);
     }
     if (response.status === 401 && !signal?.aborted) unauthorized();
-    if (body && url.startsWith('/api/identity/v1/') && response.headers.get('content-type')?.includes('json')) {
+    if (url.startsWith('/api/identity/v1/') && response.headers.get('content-type')?.includes('json')) {
       let problem: { detail?: string; message?: string; code?: string; memberId?: string } = {};
       try {
         const parsed: unknown = JSON.parse(text);
@@ -326,6 +326,14 @@ async function request<T>(
       }
       if (problem.code === 'identity.member_deactivated')
         throw Object.assign(Error('成员已离职，请由组织管理员重新激活'), { memberId: problem.memberId });
+      if (
+        response.status === 409 &&
+        /^\/api\/identity\/v1\/teams\/[^/?]+(?:\?|$)/.test(url) &&
+        problem.detail?.includes('团队信息已被')
+      )
+        throw Object.assign(Error(problem.detail), { status: 409 });
+      if (response.status === 409 && /\/organization(?:\/(?:sms|mail-service))?(?:\?|$)/.test(url))
+        throw Object.assign(Error('组织配置已被其他管理员更新，请刷新后重试'), { status: 409 });
       const detail = problem.detail ?? problem.message;
       if (typeof detail === 'string' && detail) throw Error(detail);
       if (response.status === 403) throw Error('当前身份无权管理这个团队或角色');
@@ -574,7 +582,7 @@ export const profileApi = {
       )
     ).availableChannels,
   preferences: async () => (await request<{ preferences: MemberPreference }>(me + 'preferences')).preferences,
-  savePreferences: (value: MemberOptions & { timezone?: string }) =>
+  savePreferences: (value: MemberOptions & { timezone?: string | null }) =>
     request(me + 'preferences', undefined, value, undefined, 'PUT'),
 
   connections: (signal?: AbortSignal) => request<MemberConnectionsResponse>(me + 'connections', signal),

@@ -19,6 +19,31 @@ import {
 } from '@fasrun/ui';
 import { orgStart, type ConfigWindow } from '../config-window.js';
 
+export function ScopeLogo({
+  orgId,
+  teamId,
+  version,
+  fallback,
+}: {
+  orgId: string;
+  teamId?: string | undefined;
+  version?: number | null | undefined;
+  fallback: ReactNode;
+}) {
+  const [failed, setFailed] = useState('');
+  const src =
+    '/api/identity/v1/' +
+    (teamId ? 'teams/' + encodeURIComponent(teamId) : 'organization') +
+    '/logo?v=' +
+    version +
+    '&_expectedOrg=' +
+    encodeURIComponent(orgId);
+  return version && src !== failed ? (
+    <img className="scope-logo" src={src} alt="" onError={() => setFailed(src)} />
+  ) : (
+    <>{fallback}</>
+  );
+}
 const menuIcons = {
   platform: Settings,
   organization: Network,
@@ -137,6 +162,7 @@ export function ConfigEntry({
   );
 }
 function TeamConfigNav({
+  logo,
   groups,
   path,
   orgName,
@@ -146,6 +172,7 @@ function TeamConfigNav({
   groups: ReturnType<typeof groupShellNav>;
   path: string;
   orgName: string;
+  logo: ReactNode;
   teamName: string | undefined;
   navigate: (href: string) => void;
 }) {
@@ -167,6 +194,7 @@ function TeamConfigNav({
     <nav className="team-config-nav" aria-label="团队配置导航">
       <div className="team-config-tools">
         <small>
+          {logo}
           {orgName}
           {teamName && ' / ' + teamName}
         </small>
@@ -305,6 +333,14 @@ export function ConfigCenterLayout({
       </header>
       {team ? (
         <TeamConfigNav
+          logo={
+            <ScopeLogo
+              orgId={center.orgId}
+              teamId={center.team?.teamId}
+              version={center.team?.logoVersion}
+              fallback={<Users size={16} />}
+            />
+          }
           key={JSON.stringify([center.orgId, center.team?.teamId])}
           orgName={orgName}
           teamName={center.team?.name}
@@ -315,7 +351,16 @@ export function ConfigCenterLayout({
       ) : (
         <nav aria-label={title + '导航'}>
           <div className="config-context">
-            <small>{platform ? 'Fasrun' : orgName}</small>
+            <small>
+              {!platform && (
+                <ScopeLogo
+                  orgId={center.orgId}
+                  version={center.orgs.find((o) => o.orgId === center.orgId)?.logoVersion}
+                  fallback={<Network size={16} />}
+                />
+              )}
+              {platform ? 'Fasrun' : orgName}
+            </small>
             <strong>{title}</strong>
           </div>
           {groups.map(({ group, links, testId }) => (

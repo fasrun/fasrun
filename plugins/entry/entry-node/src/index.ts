@@ -233,7 +233,12 @@ export interface TodoNotificationService {
     readonly actorId: string;
   }): Promise<NotificationPreference>;
 
-  listOutboxEntries(orgId: string, status?: string, limit?: number): Promise<readonly NotificationOutboxEntry[]>;
+  listOutboxEntries(
+    orgId: string,
+    status?: string,
+    limit?: number,
+    channel?: 'feishu' | 'email',
+  ): Promise<readonly NotificationOutboxEntry[]>;
   retryOutbox(orgId: string, id: string, actorId: string, requestId: string): Promise<boolean>;
   dispatchPendingOutbox(orgId: string): Promise<OutboxDispatchResult>;
 

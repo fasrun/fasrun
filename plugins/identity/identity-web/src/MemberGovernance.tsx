@@ -338,7 +338,7 @@ export function departmentPath(data: DirectoryData, id: string) {
   }
   return names.join(' / ');
 }
-const permissionNames: Record<(typeof PERMISSION_POINTS)[number], string> = {
+export const permissionNames: Record<(typeof PERMISSION_POINTS)[number], string> = {
   'work.view': '查看工作',
   'work.create': '创建工作',
   'work.answer': '回答提问',

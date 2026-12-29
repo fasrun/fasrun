@@ -142,6 +142,7 @@ export function createScopeService(options: CreateScopeServiceOptions): ScopeSer
                 teamId: teamRecord.id,
                 name: teamRecord.name,
                 slug: teamRecord.slug,
+                logoVersion: teamRecord.logoVersion ?? null,
                 roles: management,
               });
             continue;
@@ -154,6 +155,7 @@ export function createScopeService(options: CreateScopeServiceOptions): ScopeSer
             teamId: teamRecord.id,
             name: teamRecord.name,
             slug: teamRecord.slug,
+            logoVersion: teamRecord.logoVersion ?? null,
             roles: combinedTeamRoles,
           });
 
@@ -168,6 +170,7 @@ export function createScopeService(options: CreateScopeServiceOptions): ScopeSer
               teamId: teamRecord.id,
               name: teamRecord.name,
               slug: teamRecord.slug,
+              logoVersion: teamRecord.logoVersion ?? null,
               roles: teamAdminRoles,
             });
           }
@@ -179,6 +182,8 @@ export function createScopeService(options: CreateScopeServiceOptions): ScopeSer
           ...(org.memberSecurity ? { memberSecurity: org.memberSecurity } : {}),
           name: org.name,
           slug: org.slug,
+          timezone: org.timezone ?? 'Asia/Shanghai',
+          logoVersion: org.logoVersion ?? null,
           memberId: memberRecord.id,
           orgRoles: orgLevelRoles,
           allTeamsOption: orgTeamAccess || workbenchTeams.length > 1,
@@ -193,6 +198,8 @@ export function createScopeService(options: CreateScopeServiceOptions): ScopeSer
             ...(org.memberSecurity ? { memberSecurity: org.memberSecurity } : {}),
             name: org.name,
             slug: org.slug,
+            timezone: org.timezone ?? 'Asia/Shanghai',
+            logoVersion: org.logoVersion ?? null,
             memberId: memberRecord.id,
             orgRoles: orgAdminRoles,
             allTeamsOption: orgAdminRoles.length > 0,

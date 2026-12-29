@@ -46,7 +46,7 @@ export interface MembershipOptions {
       departmentPath?: { id: string; name: string }[];
     })[]
   >;
-  send: (email: string, path: string) => Promise<void>;
+  send: (email: string, path: string, orgId: string) => Promise<void>;
   subject: (orgId: string, email: string) => Promise<string | undefined>;
 }
 export function denied(): never {
@@ -213,7 +213,7 @@ export function createInvitationService(o: MembershipOptions) {
 
     if (row.email) {
       try {
-        await o.send(row.email, path(token));
+        await o.send(row.email, path(token), row.orgId);
         return { ...summary(row), delivery: 'sent' };
       } catch {
         return { ...summary(row), delivery: 'failed', acceptUrl: path(token) };
@@ -520,7 +520,7 @@ export function createInvitationService(o: MembershipOptions) {
       if (result.verificationRequired) {
         const { child, email, proof, m } = result;
         try {
-          await o.send(email, path(proof));
+          await o.send(email, path(proof), m.orgId);
         } catch {
           await invitationTransaction(o.database, orgId, async (s) => {
             const current = await s.find('id', child.id);

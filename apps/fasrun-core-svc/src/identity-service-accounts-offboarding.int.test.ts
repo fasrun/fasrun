@@ -266,6 +266,8 @@ describe('Identity Service Accounts, Directory Sync & Five-Step Offboarding (TC-
       env: {
         FASRUN_CORE_CONNECT_URL: 'http://127.0.0.1:1',
         FASRUN_CORE_INTERNAL_TOKEN: 'i'.repeat(48),
+        FASRUN_MAIL_MASTER_KEY: master,
+        FASRUN_PORTAL_BASE_URL: 'https://portal.example.test',
         FASRUN_CONNECT_MASTER_KEY: master,
         FASRUN_DIRECTORY_ORG_ID: orgB.id,
         FASRUN_FEISHU_APP_ID: 'cli_heal',
@@ -834,6 +836,76 @@ describe('Identity Service Accounts, Directory Sync & Five-Step Offboarding (TC-
           : {},
         ...(payload ? { payload } : {}),
       });
+    {
+      const info = (await api('organization/info')).json<{
+        version: number;
+        createdAt: string;
+        stats: { teamCount: number; memberCount: number };
+      }>();
+      expect(info).toMatchObject({ slug: orgA.slug });
+      expect(info.createdAt).toBeTruthy();
+      expect(info.version).toBeGreaterThan(0);
+      expect(info.stats.teamCount).toBeGreaterThan(0);
+      expect(info.stats.memberCount).toBeGreaterThan(0);
+      const png = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=';
+      const patch = (payload: object) => api('organization', payload, 'tok-admin-a', 'PATCH');
+      const watermark = { name: false, email: false, custom: '', timestamp: true, opacity: 21 };
+      expect((await patch({ watermark: { ...watermark, opacity: 51 } })).statusCode).toBe(422);
+      for (const path of ['organization', 'teams/' + teamAlpha.id]) {
+        const route = path + '/logo';
+        expect((await api(route)).statusCode).toBe(404);
+        const saved =
+          path === 'organization'
+            ? await patch({ expectedVersion: info.version, logoPng: png, watermark })
+            : await api(path, { logoPng: png }, 'tok-admin-a', 'PATCH');
+        expect(saved.statusCode, saved.body).toBe(200);
+        if (path === 'organization') {
+          expect(saved.json()).toMatchObject({ version: info.version + 1 });
+          const stale = await patch({ expectedVersion: info.version, timezone: 'UTC' });
+          expect(stale.statusCode).toBe(409);
+          expect(stale.json()).toMatchObject({ version: info.version + 1 });
+          expect((await api('organization/info')).json()).toMatchObject({ watermark });
+        }
+        const image = await api(route, undefined, 'tok-lead');
+        expect(image.statusCode, image.body).toBe(200);
+        expect(image.rawPayload.toString('base64')).toBe(png);
+        expect(image.headers.etag).toMatch(/^W\//);
+        expect(image.headers).toMatchObject({
+          'content-type': 'image/png',
+          'x-content-type-options': 'nosniff',
+          'cache-control': 'private, max-age=300',
+        });
+        expect(
+          (
+            await host.backend.server.inject({
+              url: '/api/identity/v1/' + route,
+              headers: { ...authHeaders('tok-admin-a'), 'if-none-match': String(image.headers.etag) },
+            })
+          ).statusCode,
+        ).toBe(304);
+        expect((await api(route, undefined, 'tok-admin-b')).statusCode).toBe(404);
+      }
+      const scopes = await api('me/scopes');
+      expect(scopes.body).toContain('logoVersion');
+      expect(scopes.body).not.toContain(png);
+      const mailUrl = 'organization/mail-service';
+      const cfg = { provider: 'http_api', endpointUrl: 'https://example.test/a', fromAddress: 'org@example.test' };
+      const save = await api(mailUrl, { mailConfig: cfg, httpSecret: 'mail-private-value' }, 'tok-admin-a', 'PUT');
+      expect(save.statusCode, save.body).toBe(200);
+      expect(save.json()).toMatchObject({ mailHttpSecretConfigured: true });
+      const view = await api('organization/info');
+      expect(view.body).not.toContain('mail-private-value');
+      expect(view.body).not.toContain('mailSecretEnvelope');
+      expect((await api('organization/info', undefined, 'tok-admin-b')).json()).toMatchObject({
+        mailConfig: null,
+        mailHttpSecretConfigured: false,
+      });
+      expect(
+        (
+          await api(mailUrl, { mailConfig: { ...cfg, endpointUrl: 'https://example.test/b' } }, 'tok-admin-a', 'PUT')
+        ).json(),
+      ).toMatchObject({ mailHttpSecretConfigured: false });
+    }
     // A selected team is not sufficient authority over a record in a different scope.
     for (const [scopeType, scopeRefId] of [
       ['team', secondTeam.id],

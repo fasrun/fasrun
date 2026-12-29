@@ -1,4 +1,6 @@
 // @vitest-environment happy-dom
+import { ScreenWatermark } from './web/shell/ScreenWatermark.js';
+import { configWindow as resolveConfig } from './web/config-window.js';
 import { PLATFORM_ORG_ID } from '@fasrun/contracts-core';
 import axe from 'axe-core';
 import { act } from 'react';
@@ -13,6 +15,7 @@ const org = {
   memberId: 'member-a',
   name: '灵控智能',
   slug: 'lingkong-ai',
+  timezone: 'Asia/Shanghai',
   orgRoles: [],
   allTeamsOption: false,
   teams: [{ teamId: 'team-a', name: '核心研发组', slug: 'core-engineering', roles: ['viewer'] }],
@@ -124,7 +127,7 @@ it('uses the preview member list for an OIDC session without Core', () => {
       '成员与部门',
       '团队管理',
       '角色与权限',
-      '邀请、同步与服务账号',
+      '邀请与同步',
     ]);
     expect(directory.querySelector('.tm-root')?.textContent).toContain(org.name);
     expect(directory.querySelector('[role=tabpanel]')?.textContent).toContain('陈明远');
@@ -256,13 +259,13 @@ it('opens organization settings separately and keeps platform and team navigatio
         '组织权限',
         '时区',
         '团队管理',
-        '凭据管理',
         '组织成员管理',
         '账号集成',
         '成员安全设置',
         '安全策略',
         '环境模板',
         '集成',
+        'API 凭据',
         '开放接入',
         '组织预算与成本总览',
         '审计日志',
@@ -327,6 +330,9 @@ it('opens organization settings separately and keeps platform and team navigatio
     }
     for (const role of ['operator', 'budget_admin'] as const) {
       const scope = { ...org, orgRoles: [role] };
+      expect(
+        configWindow({ ...user, scopes: { ...user.scopes, adminScopes: [scope] } }, '/admin/organization').route,
+      ).toBe(role === 'operator' ? '/admin/members' : '/admin/budgets');
       const limited = configWindow({ ...user, scopes: { ...user.scopes, adminScopes: [scope] } }, '/');
       expect(limited.entries.filter((e) => e.group === '团队管理员').map((e) => e.title)).toEqual(['团队配置']);
     }
@@ -476,13 +482,12 @@ it('keeps the directory when optional tools fail, but never accepts a scope conf
       return Promise.reject(new Error('unavailable'));
     return Promise.resolve({ canAdmin: true, items: url.endsWith('members') ? [{ id: 'real' }] : [] } as T);
   };
-  const data = await loadOrganizationDirectory(get, true);
+  const data = await loadOrganizationDirectory(get);
   expect(data.members).toEqual([{ id: 'real' }]);
-  expect(data.unavailable?.sort()).toEqual(['service-accounts', 'sync']);
+  expect(data.unavailable?.sort()).toEqual(['sync']);
   await expect(
-    loadOrganizationDirectory(
-      <T,>(url: string) => (url.endsWith('service-accounts') ? Promise.reject(new ScopeChanged()) : get<T>(url)),
-      true,
+    loadOrganizationDirectory(<T,>(url: string) =>
+      url.endsWith('directory-sync/runs') ? Promise.reject(new ScopeChanged()) : get<T>(url),
     ),
   ).rejects.toBeInstanceOf(ScopeChanged);
 });
@@ -511,7 +516,7 @@ it('filters team settings, edits the active team and refreshes its scope label',
         saved = data.name;
         return reply({ team: { name: saved } });
       }
-      return reply({ name: saved, logoPng: null });
+      return reply({ name: saved, logoPng: null, version: 3, slug: 'core', syncSource: 'scim' });
     }
     if (url === '/auth/scopes/refresh') {
       const updated = { ...managed, teams: [{ ...team, name: saved }] };
@@ -546,7 +551,7 @@ it('filters team settings, edits the active team and refreshes its scope label',
       submit.click();
       await Promise.resolve();
     });
-    expect(writes).toEqual([{ name: '研发 A' }]);
+    expect(writes).toEqual([{ name: '研发 A', expectedVersion: 3 }]);
     expect(calls.length).toBeGreaterThanOrEqual(2);
     expect(
       calls.every(
@@ -632,8 +637,17 @@ it('edits organization details and timezone without the workbench team scope', a
     });
     expect(el.querySelector('.config-center select')).toBeNull();
     const zone = el.querySelector<HTMLInputElement>('#org-timezone')!;
-    expect(zone.value).toBe('Asia/Shanghai');
+    expect(zone.value).toContain('Asia/Shanghai');
+    expect(zone.value).toContain('北京');
+    expect(el.textContent).toContain('当前组织时间实时预览');
     act(() => zone.focus());
+    for (const text of ['+08', 'UTC+8', '北京', '东京', '纽约']) {
+      act(() => {
+        Reflect.set(HTMLInputElement.prototype, 'value', text, zone);
+        zone.dispatchEvent(new Event('input', { bubbles: true }));
+      });
+      expect(el.querySelector('[role=option]')?.textContent, text).toBeTruthy();
+    }
     act(() => {
       Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(zone, 'taipei');
       zone.dispatchEvent(new Event('input', { bubbles: true }));
@@ -692,6 +706,12 @@ it('edits organization details and timezone without the workbench team scope', a
     expect(el.querySelector('.os-form [role=switch]')!.getAttribute('aria-checked')).toBe('false');
     await openSettings('watermark');
     act(() => el.querySelector<HTMLButtonElement>('.os-form [role=switch]')!.click());
+    const custom = Array.from(el.querySelectorAll('.os-watermark label'))
+      .find((l) => l.textContent?.includes('自定义内容'))!
+      .querySelector('input')!;
+    act(() => custom.click());
+    expect(el.querySelector('.org-preferences [role=alert]')).toBeNull();
+    act(() => custom.click());
     fill('.os-form input[type=range]', '21');
     expect(el.querySelector<HTMLElement>('.os-mark-preview span')!.style.opacity).toEqual('0.21');
     await saveSettings();
@@ -778,6 +798,96 @@ it('creates team user groups separately from permission roles and adds a member'
   } finally {
     act(() => root.unmount());
     el.remove();
+    vi.unstubAllGlobals();
+  }
+});
+
+it('restores the timestamped watermark after DOM removal or style tampering', async () => {
+  const root = createRoot(document.createElement('div'));
+  const node = () => document.querySelector<HTMLElement>('.org-screen-watermark')!;
+  const flush = () => new Promise((resolve) => setTimeout(resolve, 10));
+  try {
+    act(() =>
+      root.render(
+        <ScreenWatermark
+          name="Alice"
+          email=""
+          timezone="UTC"
+          dark={false}
+          mark={{ name: true, timestamp: true, custom: '', email: false, opacity: 21 }}
+        />,
+      ),
+    );
+    expect(node().style.backgroundImage).toBeTruthy();
+    expect(decodeURIComponent(node().style.backgroundImage)).toMatch(/Alice.*\d{4}-\d\d-\d\d \d\d:\d\d/);
+    node().style.display = 'none';
+    node().hidden = true;
+    node().className = 'removed';
+    await flush();
+    expect(node().style.display).toBe('block');
+    expect(node().hidden).toBe(false);
+    node().remove();
+    await flush();
+    expect(node().style.opacity).toBe('0.21');
+  } finally {
+    act(() => root.unmount());
+  }
+  expect(node()).toBeNull();
+});
+
+it('redirects operator team information and organization information to authorized pages', () => {
+  const entry = { ...org, orgRoles: ['operator'] as const, teams: [{ ...org.teams[0], roles: ['operator'] as const }] };
+  const user = { ...session, scopes: { ...session.scopes, adminScopes: [entry] } };
+  expect(resolveConfig(user, '/admin/team/info', org.orgId, 'team-a').route).toBe('/admin/team/dispatch');
+  expect(resolveConfig(user, '/admin/organization').route).not.toBe('/admin/organization');
+});
+
+it('checks idle sessions without interaction and refreshes workbench watermark on a remote scope signal', async () => {
+  const { defaultMemberSecurity, defaultWatermark } = await import('@fasrun/plugin-identity-common');
+  const entry = { ...org, memberSecurity: { ...defaultMemberSecurity, idleMinutes: 1, searchOnly: true } };
+  const user = { ...session, apiBacked: true, scopes: { ...session.scopes, workbenchScopes: [entry] } };
+  const root = createRoot(document.createElement('div'));
+  const { XINGHE_ABOUT_DATA } = await import('@fasrun/plugin-entry-web');
+  const timers = vi.spyOn(window, 'setTimeout');
+  const requests: string[] = [];
+  vi.stubGlobal('fetch', (url: string) => {
+    if (url === '/api/identity/v1/about') return Promise.resolve(Response.json(XINGHE_ABOUT_DATA));
+    requests.push(url);
+    return Promise.resolve(
+      Response.json(
+        url === '/auth/scopes/refresh'
+          ? {
+              reload: false,
+              scopes: {
+                ...user.scopes,
+                workbenchScopes: [{ ...entry, watermarkEnabled: true, watermark: defaultWatermark }],
+              },
+            }
+          : { items: [] },
+      ),
+    );
+  });
+  try {
+    await act(async () => {
+      root.render(<PortalWorkbenchApp initialPath="/about" authSession={user} />);
+      await Promise.resolve();
+    });
+    const timer = timers.mock.calls.find((call) => call[1] === 60000)?.[0];
+    expect(timer).toBeTypeOf('function');
+    requests.length = 0;
+    if (typeof timer === 'function') timer();
+    expect(requests).toContain('/auth/session');
+    await act(async () => {
+      window.dispatchEvent(
+        new StorageEvent('storage', { key: 'fasrun:scopes', newValue: JSON.stringify({ orgId: org.orgId }) }),
+      );
+      await Promise.resolve();
+    });
+    expect(requests.filter((u) => u === '/auth/scopes/refresh')).toHaveLength(1);
+    expect(document.querySelector('.org-screen-watermark')).not.toBeNull();
+  } finally {
+    act(() => root.unmount());
+    timers.mockRestore();
     vi.unstubAllGlobals();
   }
 });

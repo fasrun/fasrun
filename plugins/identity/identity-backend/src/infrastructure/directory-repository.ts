@@ -59,6 +59,7 @@ async function clearLeader(tx: DatabaseTransaction, orgId: string, id: string, t
     .where(and(eq(team.orgId, orgId), eq(team.leadMemberId, id), teamId ? eq(team.id, teamId) : undefined));
 }
 export interface OrganizationRecord {
+  readonly logoVersion?: number | null;
   readonly id: string;
   readonly orgId: string;
   readonly name: string;
@@ -82,8 +83,40 @@ export interface OrganizationRecord {
   readonly version: number;
 }
 
-const { logoPng: orgLogo, smsTokenEnvelope, ...organizationFields } = getTableColumns(organization);
+const {
+  logoPng: orgLogo,
+  smsTokenEnvelope,
+  mailConfig,
+  mailSecretEnvelope,
+  ...orgFields
+} = getTableColumns(organization);
+const organizationFields = {
+  ...orgFields,
+  logoVersion: sql<number | null>`case when ${orgLogo} is not null then ${organization.version} end`,
+};
+export async function readOrganizationMail(database: OrgScopedDatabaseService, orgId: string) {
+  return database.withOrg(orgId, async (tx) => {
+    const [row] = await tx
+      .select({
+        mailConfig,
+        mailSecretEnvelope,
+        notificationMailEnabled: organization.notificationMailEnabled,
+        mailSubject: organization.mailSubject,
+        mailSenderName: organization.mailSenderName,
+        version: organization.version,
+      })
+      .from(organization)
+      .where(and(eq(organization.id, orgId), isNull(organization.archivedAt), isNull(organization.deactivatedAt)));
+    return row;
+  });
+}
 export const organizationInfoFields = {
+  mailConfig: sql<typeof organization.$inferSelect.mailConfig>`${mailConfig} - 'testTimes'::text`,
+  mailSmtpPasswordConfigured: sql<boolean>`(${mailSecretEnvelope}->'smtp') is not null`,
+  mailHttpSecretConfigured: sql<boolean>`(${mailSecretEnvelope}->'http') is not null`,
+  slug: organization.slug,
+  createdAt: organization.createdAt,
+  version: organization.version,
   name: organization.name,
   logoPng: orgLogo,
   smsTokenConfigured: sql<boolean>`${smsTokenEnvelope} is not null`,
@@ -104,7 +137,9 @@ export const organizationInfoFields = {
   maxPatDays: organization.maxPatDays,
 };
 function toOrganization(
-  row: Omit<typeof organization.$inferSelect, 'logoPng' | 'smsTokenEnvelope'>,
+  row: Omit<typeof organization.$inferSelect, 'logoPng' | 'smsTokenEnvelope' | 'mailSecretEnvelope' | 'mailConfig'> & {
+    logoVersion?: number | null;
+  },
 ): OrganizationRecord {
   return {
     id: row.id,
@@ -112,6 +147,7 @@ function toOrganization(
     name: row.name,
     slug: row.slug,
     deactivatedAt: row.deactivatedAt ? row.deactivatedAt.toISOString() : null,
+    logoVersion: row.logoVersion ?? null,
     archivedAt: row.archivedAt ? row.archivedAt.toISOString() : null,
     retentionCleanupAfter: row.retentionCleanupAfter ? row.retentionCleanupAfter.toISOString() : null,
     maxPatDays: row.maxPatDays,
@@ -132,14 +168,27 @@ function toOrganization(
 }
 
 // Keep image data out of routine directory and scope lookups.
-const { logoPng, ...teamFields } = getTableColumns(team);
-export const teamInfoFields = { name: team.name, logoPng };
-function toTeam(row: Omit<typeof team.$inferSelect, 'logoPng'>): Team {
+const { logoPng, ...baseTeamFields } = getTableColumns(team);
+const teamFields = {
+  ...baseTeamFields,
+  logoVersion: sql<number | null>`case when ${logoPng} is not null then ${team.version} end`,
+};
+export const teamInfoFields = {
+  id: team.id,
+  name: team.name,
+  slug: team.slug,
+  version: team.version,
+  createdAt: team.createdAt,
+  syncSource: team.syncSource,
+  logoPng,
+};
+function toTeam(row: Omit<typeof team.$inferSelect, 'logoPng'> & { logoVersion?: number | null }): Team {
   return {
     id: row.id,
     orgId: row.orgId,
     name: row.name,
     slug: row.slug,
+    logoVersion: row.logoVersion ?? null,
     leadMemberId: row.leadMemberId,
     syncSource: row.syncSource as TeamSyncSource,
     externalGroupId: row.externalGroupId,
@@ -228,6 +277,7 @@ export interface IdentityDirectoryRepository extends LocalAdminRepository {
     orgId: string,
     id: string,
     fields: { name?: string; slug?: string; leadMemberId?: string | null; logoPng?: string | null },
+    expectedVersion?: number,
   ): Promise<Team | undefined>;
   deactivateTeam(orgId: string, id: string): Promise<Team | undefined>;
   removeMemberFromTeam(orgId: string, teamId: string, memberId: string): Promise<void>;
@@ -409,12 +459,19 @@ export function createIdentityDirectoryRepository(database: OrgScopedDatabaseSer
       });
     },
 
-    async updateTeam(orgId, id, fields) {
+    async updateTeam(orgId, id, fields, expectedVersion) {
       return database.withOrg(orgId, async (tx) => {
         const [row] = await tx
           .update(team)
           .set({ ...fields, updatedAt: new Date(), version: sql`${team.version} + 1` })
-          .where(and(eq(team.orgId, orgId), eq(team.id, id)))
+          .where(
+            and(
+              eq(team.orgId, orgId),
+              eq(team.id, id),
+              isNull(team.deactivatedAt),
+              expectedVersion === undefined ? undefined : eq(team.version, expectedVersion),
+            ),
+          )
           .returning(teamFields);
         return row ? toTeam(row) : undefined;
       });

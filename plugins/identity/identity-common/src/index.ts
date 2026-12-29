@@ -175,6 +175,7 @@ export interface OAuthAuthorizationServerMetadata {
 export type TeamSyncSource = 'manual' | 'idp' | 'scim';
 
 export interface Team {
+  readonly logoVersion?: number | null;
   readonly externalGroupId?: string | null;
   readonly leadMemberId?: string | null;
   readonly id: string;
@@ -261,3 +262,5 @@ export function buildOAuthServerMetadata(options: {
 
 export * from './invitation.js';
 export * from './org-settings.js';
+
+export { organizationMailReady, type OrganizationMailConfig } from './org-settings.js';

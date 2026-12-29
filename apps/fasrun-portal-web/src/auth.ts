@@ -198,6 +198,7 @@ async function snapshot(
       memberId,
       name: claim(payload.org_name ?? '灵控智能'),
       slug: typeof payload.org_slug === 'string' ? payload.org_slug : 'lingkong-ai',
+      timezone: 'Asia/Shanghai',
       orgRoles: roles,
       allTeamsOption: !teamId,
       teams: teamId
@@ -465,12 +466,16 @@ export function registerOidc(
     const session = id ? sessions.get(id) : undefined;
     if (!session || !id) return;
     const now = Date.now();
-    const settings = session.view.scopes.workbenchScopes.find(
-      (row) => row.orgId === session.view.orgId,
-    )?.memberSecurity;
+    const targetIds = [session.view.orgId, req.headers['x-fasrun-expected-org-id'], req.headers['x-fasrun-org-id']];
     if (
-      (settings?.idleMinutes && now - session.lastActivity >= settings.idleMinutes * 60000) ||
-      (settings?.durationHours && now - session.started >= settings.durationHours * 3600000)
+      [...session.view.scopes.workbenchScopes, ...session.view.scopes.adminScopes].some((row) => {
+        const settings = row.memberSecurity;
+        return (
+          targetIds.includes(row.orgId) &&
+          ((settings?.idleMinutes && now - session.lastActivity >= settings.idleMinutes * 60000) ||
+            (settings?.durationHours && now - session.started >= settings.durationHours * 3600000))
+        );
+      })
     ) {
       sessions.delete(id);
       return;
@@ -686,10 +691,20 @@ export function registerOidc(
       });
       if (!result.ok) return reply.code(502).send();
       const scopes = (await result.json()) as AccessibleScopesResponse;
+      const orgName =
+        [...scopes.workbenchScopes, ...scopes.adminScopes].find((o) => o.orgId === previous.orgId)?.name ??
+        previous.orgName;
       if (req.headers['x-fasrun-surface'] && req.headers['x-fasrun-surface'] !== 'workbench') {
         if (session.view !== previous) return reply.code(409).send();
         session.view = {
           ...previous,
+          orgName,
+          teamName: previous.teamId
+            ? ([...scopes.workbenchScopes, ...scopes.adminScopes]
+                .filter((o) => o.orgId === previous.orgId)
+                .flatMap((o) => o.teams)
+                .find((t) => t.teamId === previous.teamId)?.name ?? previous.teamName)
+            : null,
           scopes: { ...scopes, currentOrgId: previous.orgId, currentTeamId: previous.teamId },
         };
         return reply.send({ scopes: session.view.scopes, reload: !proxyScope(session.view, req.headers) });
@@ -714,7 +729,7 @@ export function registerOidc(
             session.token,
             core,
           )
-        : { ...previous, teamName: team?.name ?? null, scopes: { ...scopes, currentTeamId: previous.teamId } };
+        : { ...previous, orgName, teamName: team?.name ?? null, scopes: { ...scopes, currentTeamId: previous.teamId } };
       if (session.view !== previous) return reply.code(409).send();
       session.view = next;
       return reply.send({ scopes: next.scopes, reload: removed });
@@ -810,7 +825,19 @@ export function registerOidc(
     async proxyHeaders(req: FastifyRequest) {
       const session = await current(req);
       if (!session) return undefined;
-      const scope = proxyScope(session.view, req.headers);
+      // Image requests cannot attach the configuration window's custom scope headers.
+      const url = new URL(req.url, 'http://portal.invalid');
+      const logo =
+        req.method === 'GET' && /^\/api\/identity\/v1\/(?:organization|teams\/([^/]+))\/logo$/.exec(url.pathname);
+      const expectedOrg = url.searchParams.get('_expectedOrg') ?? session.view.orgId;
+      const scope =
+        logo && (expectedOrg !== session.view.orgId || (logo[1] && logo[1] !== session.view.teamId))
+          ? proxyScope(session.view, {
+              'x-fasrun-surface': logo[1] ? 'team-admin' : 'org-admin',
+              'x-fasrun-expected-org-id': expectedOrg,
+              'x-fasrun-admin-team-id': logo[1],
+            })
+          : proxyScope(session.view, req.headers);
       return scope ? headers(session.token, scope.orgId, scope.teamId) : null;
     },
   };

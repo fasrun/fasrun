@@ -183,6 +183,13 @@
       "when": 1798590000010,
       "tag": "0025_scim_group_external_id",
       "breakpoints": true
+    },
+    {
+      "idx": 26,
+      "version": "7",
+      "when": 1798590000011,
+      "tag": "0026_organization_mail_service",
+      "breakpoints": true
     }
   ]
 }

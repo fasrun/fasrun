@@ -1,3 +1,4 @@
+import { TeamEditDialog } from './TeamEditDialog.js';
 import { Input, Dialog, PenLine } from '@fasrun/ui';
 import { OverlayPortal, Select } from '@fasrun/ui';
 // C4 Members, Roles, Directory Sync, Service Accounts & 5-Step Offboarding Page (SF-8 T011, D-9, R-identity-007, TC-UI-006).
@@ -332,7 +333,7 @@ function PreviewMembers({
   pendingLinks: initialPendingLinks,
   serviceAccounts: initialServiceAccounts,
   canAdmin = true,
-  canManageServiceAccounts = true,
+  canManageServiceAccounts: canManageAccounts = true,
   onAssignRole,
   onOffboardMember,
   onConfirmExternalLink,
@@ -344,9 +345,11 @@ function PreviewMembers({
   const [initialNode, focusTeam] = useState('root');
   const [advanced, setAdvanced] = useState(false);
   const dedicated = initialView === 'teams' || initialView === 'sync';
-  const [sampleTeams, updateTeams] = useState<{ id: string; name: string; memberCount: number }[]>();
-  const [editing, edit] = useState<{ id: string; name: string }>();
+  const [sampleTeams, updateTeams] =
+    useState<{ leadMemberId?: string | undefined; id: string; name: string; memberCount: number }[]>();
+  const [editing, edit] = useState<{ leadMemberId?: string | undefined; id: string; name: string }>();
   const [activeTab, setActiveTab] = useState<DirectoryView>(initialView);
+  const canManageServiceAccounts = !!previewTeamId && !organizationDirectory && canManageAccounts;
   const teamMembers = !!previewTeamId && activeTab === 'members';
   const [teamDialog, setTeamDialog] = useState<'records' | 'invite' | null>(null);
   const [localMembers, setLocalMembers] = useState<readonly OrgMemberView[]>(initialMembers ?? XINGHE_ORG_MEMBERS);
@@ -412,6 +415,7 @@ function PreviewMembers({
     [...new Set(directoryMembers.flatMap((member) => member.teams.map((t) => t.name)))].map((name) => ({
       id: name,
       name,
+      leadMemberId: members.find((m) => m.active && m.teamName === name && m.roles.includes('team_lead'))?.id,
       memberCount: members.filter((member) => member.active && member.teamName === name).length,
     }));
   // Preview fixtures have a team label only. Live data is always keyed by authenticated IDs.
@@ -1127,9 +1131,30 @@ function PreviewMembers({
           </div>
         )
       )}
-      {editing && (
+      {editing?.id && (
+        <TeamEditDialog
+          team={editing}
+          members={members.filter((m) => m.active)}
+          onClose={() => edit(undefined)}
+          onSave={(changes) => {
+            updateTeams(directoryTeams.map((t) => (t.id === editing.id ? { ...t, ...changes } : t)));
+            if (changes.leadMemberId)
+              setLocalMembers((rows) =>
+                rows.map((m) =>
+                  changes.revokePreviousLead && m.id === editing.leadMemberId
+                    ? { ...m, roles: m.roles.filter((r) => r !== 'team_lead') }
+                    : m.id === changes.leadMemberId && !m.roles.includes('team_lead')
+                      ? { ...m, roles: [...m.roles, 'team_lead'] }
+                      : m,
+                ),
+              );
+            edit(undefined);
+          }}
+        />
+      )}
+      {editing && !editing.id && (
         <Dialog
-          title={editing.id ? '编辑团队' : '新建团队'}
+          title="新建团队"
           onClose={() => edit(undefined)}
           footer={
             <Button form="sample-team" type="submit" variant="primary">
@@ -1144,11 +1169,7 @@ function PreviewMembers({
               e.preventDefault();
               const name = (new FormData(e.currentTarget).get('name') as string).trim();
               if (!name) return;
-              updateTeams(
-                editing.id
-                  ? directoryTeams.map((t) => (t.id === editing.id ? { ...t, name } : t))
-                  : [...directoryTeams, { id: name, name, memberCount: 0 }],
-              );
+              updateTeams([...directoryTeams, { id: name, name, memberCount: 0 }]);
               edit(undefined);
             }}
           >
@@ -1182,16 +1203,14 @@ function PreviewMembers({
               onPreview={
                 !canAdmin || initialMembers
                   ? undefined
-                  : (id, grant) =>
+                  : (id, grant, code) =>
                       setLocalMembers((rows) =>
                         rows.map((m) =>
                           m.id !== id
                             ? m
                             : {
                                 ...m,
-                                roles: grant
-                                  ? [...m.roles, 'team_lead']
-                                  : m.roles.filter((role) => role !== 'team_lead'),
+                                roles: grant ? [...m.roles, code] : m.roles.filter((role) => role !== code),
                               },
                         ),
                       )

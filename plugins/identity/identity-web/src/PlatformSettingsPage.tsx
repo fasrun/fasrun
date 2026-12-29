@@ -1,7 +1,17 @@
 // C15 Platform Settings — 5-Category Platform Configuration & Retention Floor Validation Page (SF-8 T012, D-9, R-identity-009, TC-UI-007).
 import { useEffect, useState, type FormEvent } from 'react';
 import { RETENTION_MINIMUM_DAYS, type PlatformSettingsDocument } from '@fasrun/plugin-identity-common';
-import { Input, AlertTriangle, Button, Card, CheckCircle2, Settings, ShieldCheck, TabularNumber } from '@fasrun/ui';
+import {
+  Select,
+  Input,
+  AlertTriangle,
+  Button,
+  Card,
+  CheckCircle2,
+  Settings,
+  ShieldCheck,
+  TabularNumber,
+} from '@fasrun/ui';
 import { XINGHE_PLATFORM_SETTINGS } from './xinghe-platform-data.js';
 
 export interface PlatformSettingsPageProps {
@@ -387,9 +397,6 @@ function OutgoingSettings({
   const [status, report] = useState('');
   const [busy, lock] = useState(false);
   const [dirty, edit] = useState(false);
-  const [feishuEnabled, setFeishuEnabled] = useState(initial.feishuEnabled);
-  const [feishuAppId, setFeishuAppId] = useState(initial.feishuAppId ?? '');
-  const feishuDirty = feishuEnabled !== cfg.feishuEnabled || feishuAppId !== (cfg.feishuAppId ?? '');
   const key = http ? 'emailHttpSecret' : 'emailSmtpPassword';
   const configured = http ? cfg.emailHttpSecretConfigured : cfg.emailSmtpPasswordConfigured;
   const field = (id: keyof typeof cfg, label: string, type: 'text' | 'url' | 'number' | 'email' = 'text') => (
@@ -440,19 +447,11 @@ function OutgoingSettings({
       lock(false);
     }
   }
-  async function test(channel: 'email' | 'feishu' = 'email') {
-    if (channel === 'feishu' && feishuDirty) {
-      report('请先保存飞书通知设置，再发送测试卡片');
-      return;
-    }
+  async function test() {
     if (!api) return;
     lock(true);
     try {
-      await api.test(recipient, channel);
-      if (channel === 'feishu') {
-        report('已向当前平台管理员发送飞书测试卡片');
-        return;
-      }
+      await api.test(recipient, 'email');
       report('测试邮件已交付发信通道');
       window.dispatchEvent(new Event('fasrun:mail-tested'));
     } catch (error) {
@@ -467,7 +466,7 @@ function OutgoingSettings({
     }
   }
   return (
-    <Card title="4. 平台通知通道" subtitle="保存后可发送测试邮件。更换端点会清除旧凭据。">
+    <Card title="4. 平台邮件服务" subtitle="仅用于平台级邮件，与各组织的邮件设置数据完全独立。更换端点会清除旧凭据。">
       <form
         className="fr-mail-form"
         noValidate={!enabled}
@@ -484,20 +483,26 @@ function OutgoingSettings({
           </label>
           <label>
             发信方式{' '}
-            <select value={http ? 'http_api' : 'smtp'} onChange={(e) => toggle(e.target.value === 'http_api')}>
+            <Select
+              value={http ? 'http_api' : 'smtp'}
+              onValueChange={(v) => {
+                toggle(v === 'http_api');
+                edit(true);
+              }}
+            >
               <option value="smtp">SMTP / TLS</option>
               <option value="http_api">HTTP 邮件网关</option>
-            </select>
+            </Select>
           </label>
           {http ? (
             <>
               {field('emailHttpEndpointUrl', 'HTTPS 端点', 'url')}
               <label>
                 网关预设{' '}
-                <select name="emailHttpPreset" defaultValue={cfg.emailHttpPreset}>
+                <Select onValueChange={() => edit(true)} name="emailHttpPreset" defaultValue={cfg.emailHttpPreset}>
                   <option value="resend">Resend</option>
                   <option value="generic_webhook">通用 Webhook</option>
-                </select>
+                </Select>
               </label>
               {field('emailHttpAuthHeader', '认证头')}
             </>
@@ -507,11 +512,11 @@ function OutgoingSettings({
               {field('emailSmtpPort', '端口', 'number')}
               <label>
                 安全模式{' '}
-                <select name="emailSmtpSecurity" defaultValue={cfg.emailSmtpSecurity}>
+                <Select onValueChange={() => edit(true)} name="emailSmtpSecurity" defaultValue={cfg.emailSmtpSecurity}>
                   <option value="starttls">STARTTLS</option>
                   <option value="tls">TLS</option>
                   <option value="none">无加密（仅匿名中继）</option>
-                </select>
+                </Select>
               </label>
               {field('emailSmtpUser', '用户名')}
             </>
@@ -559,59 +564,7 @@ function OutgoingSettings({
           {cfg.lastTestLatencyMs} ms {cfg.lastTestError}
         </p>
       )}
-      <form
-        className="fr-mail-form"
-        onSubmit={(e) => {
-          e.preventDefault();
-          if (!api) return;
-          lock(true);
-          void api
-            .save({
-              notificationChannels: {
-                feishuEnabled,
-                feishuAppId: feishuAppId.trim() || null,
-              },
-            })
-            .then((updated) => {
-              set(updated.notificationChannels);
-              setFeishuEnabled(updated.notificationChannels.feishuEnabled);
-              setFeishuAppId(updated.notificationChannels.feishuAppId ?? '');
-              report('已保存飞书通知设置');
-            })
-            .catch(() => report('飞书通知设置保存失败'))
-            .finally(() => lock(false));
-        }}
-      >
-        <label>
-          <input
-            type="checkbox"
-            disabled={busy}
-            checked={feishuEnabled}
-            onChange={(e) => setFeishuEnabled(e.target.checked)}
-            name="feishuEnabled"
-          />
-          启用飞书通知
-        </label>
-        <label>
-          飞书应用 ID
-          <Input
-            name="feishuAppId"
-            disabled={busy}
-            value={feishuAppId}
-            onChange={(e) => setFeishuAppId(e.target.value)}
-          />
-        </label>
-        <Button type="submit" disabled={busy || !api}>
-          保存飞书设置
-        </Button>
-        <Button
-          type="button"
-          disabled={busy || !api || (!feishuDirty && !cfg.feishuEnabled)}
-          onClick={() => void test('feishu')}
-        >
-          发送飞书测试卡片
-        </Button>
-      </form>
+      <p>飞书通知统一在各组织的「账号集成」中管理。</p>
     </Card>
   );
 }

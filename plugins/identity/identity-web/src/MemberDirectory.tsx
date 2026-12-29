@@ -1,6 +1,6 @@
 import { BUILT_IN_ROLE_CODES, HUMAN_ONLY_ROLE_SET, organizationOnlyRoles } from '@fasrun/plugin-identity-common';
 import { Matrix } from './MemberGovernance.js';
-import { useId, useState, type ReactNode } from 'react';
+import { useEffect, useId, useState, type ReactNode } from 'react';
 import {
   Input,
   UserAvatar,
@@ -76,6 +76,8 @@ interface DirectoryProps<M extends Member, T extends Team> {
   addGroupMember?: ((roleCode: string) => ReactNode) | undefined;
   renderRole?: (role: M['roles'][number]) => ReactNode;
   dedicated?: boolean;
+  joinFirst?: (team: T) => boolean;
+  enter?: (team: T, href: string) => void;
   teamHref?: (team: T) => string;
   teamPermissions?: (team: T, back: () => void) => ReactNode;
   teamActions?: (team: T) => ReactNode;
@@ -100,6 +102,8 @@ export function MemberDirectory<M extends Member, T extends Team>({
   renderRole,
   dedicated,
   teamHref,
+  joinFirst,
+  enter,
   teamPermissions,
   teamActions,
   editTeam,
@@ -107,7 +111,22 @@ export function MemberDirectory<M extends Member, T extends Team>({
 }: DirectoryProps<M, T>) {
   const id = useId();
 
-  const [permissionId, configure] = useState('');
+  const readPermission = () =>
+    typeof location === 'undefined' ? '' : (new URLSearchParams(location.search).get('permissions') ?? '');
+  const [permissionId, selectPermission] = useState(readPermission);
+  useEffect(() => {
+    if (!dedicated || view !== 'teams') return;
+    const sync = () => selectPermission(readPermission());
+    window.addEventListener('popstate', sync);
+    return () => window.removeEventListener('popstate', sync);
+  }, [dedicated, view]);
+  function configure(id: string) {
+    const url = new URL(location.href);
+    if (id) url.searchParams.set('permissions', id);
+    else url.searchParams.delete('permissions');
+    history.pushState(history.state, '', url);
+    selectPermission(id);
+  }
   const selectedTeam = teams.find((team) => team.id === permissionId);
   const [query, search] = useState('');
   const [groupQuery, searchGroup] = useState('');
@@ -153,7 +172,7 @@ export function MemberDirectory<M extends Member, T extends Team>({
             document.getElementById(id + target)?.focus();
           }}
         >
-          {label}
+          {key === 'invitations' && !tools['service-accounts'] ? '邀请与同步' : label}
           <span>{counts[key]}</span>
         </button>
       ))}
@@ -269,7 +288,7 @@ export function MemberDirectory<M extends Member, T extends Team>({
           <section className={dedicated ? 'mi-sheet mi-team-page' : 'mi-sheet'}>
             <header>
               <h2>团队管理</h2>
-              {(!dedicated || teams.length > 8) && searchInput('搜索团队', '搜索团队', query, search)}
+              {(!dedicated || teams.length > 1) && searchInput('搜索团队', '搜索团队', query, search)}
               {createButton}
             </header>
             <div className="mi-info">
@@ -283,13 +302,35 @@ export function MemberDirectory<M extends Member, T extends Team>({
                     <h3>{t.name}</h3>
                     {editTeam?.(t)}
                   </header>
-                  <p>{t.memberCount ?? units.find((u) => u.id === t.id)?.count} 位团队成员</p>
                   {dedicated && teamHref ? (
                     <>
-                      <a className="mi-link" href={teamHref(t)}>
-                        进入团队
-                        <ChevronRight size={16} />
-                      </a>
+                      <p>
+                        {t.slug} · 负责人 {t.leadName ?? '未指定'}
+                      </p>
+                      <p>
+                        {t.memberCount ?? 0} 位团队成员 · {t.departmentCount ?? 0} 个部门 · {t.repoCount ?? 0} 个仓库 ·{' '}
+                        {t.nodeCount ?? 0} 个节点
+                      </p>
+                      <div className="team-quick-actions">{teamActions?.(t)}</div>
+                      {joinFirst?.(t) ? (
+                        <button className="mi-link" type="button" onClick={() => enter?.(t, teamHref(t))}>
+                          加入并进入团队
+                          <ChevronRight size={16} />
+                        </button>
+                      ) : (
+                        <a
+                          className="mi-link"
+                          href={teamHref(t)}
+                          onClick={(e) => {
+                            if (!enter || e.button !== 0 || e.metaKey || e.ctrlKey || e.altKey || e.shiftKey) return;
+                            e.preventDefault();
+                            enter(t, teamHref(t));
+                          }}
+                        >
+                          进入团队
+                          <ChevronRight size={16} />
+                        </a>
+                      )}
                       {teamPermissions && (
                         <button type="button" className="mi-link" onClick={() => configure(t.id)}>
                           团队权限配置
@@ -299,6 +340,7 @@ export function MemberDirectory<M extends Member, T extends Team>({
                     </>
                   ) : (
                     <>
+                      <p>{t.memberCount ?? units.find((u) => u.id === t.id)?.count} 位团队成员</p>
                       <p>负责人 · {t.leadName ?? '未指定'}</p>
                       <p>
                         {t.departmentCount ?? 0} 个部门 · {t.repoCount ?? 0} 个仓库 · {t.nodeCount ?? 0} 个节点

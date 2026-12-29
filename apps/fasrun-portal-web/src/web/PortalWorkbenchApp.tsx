@@ -1,9 +1,11 @@
 import { MemberSearchOnly } from '@fasrun/ui';
-import { watermarkText, defaultWatermark } from '@fasrun/plugin-identity-common';
+import { ScreenWatermark } from './shell/ScreenWatermark.js';
+import { broadcastScopes, useScopeSync } from './shell/scope-sync.js';
+import { defaultWatermark } from '@fasrun/plugin-identity-common';
 import { managedTeams } from '../config-scope.js';
 import { configWindow, orgPages, teamPages } from './config-window.js';
 import { LivePlatformPage } from './LivePlatformPage.js';
-import { ConfigEntry, ConfigCenterLayout } from './shell/ConfigCenterLayout.js';
+import { ScopeLogo, ConfigEntry, ConfigCenterLayout } from './shell/ConfigCenterLayout.js';
 import { currentUserName } from './member-display.js';
 import { useAdminRuntime } from './api/use-admin-runtime.js';
 import { AssistantBridge, AgentEntry, AgentPage, type AgentState } from './shell/AgentPage.js';
@@ -15,7 +17,7 @@ import { preferenceKey, readTheme, storePreference } from './shell/language.js';
 import { PortalLanguage } from './shell/PortalLanguage.js';
 // B1 Portal Application Chrome assembling all 9 built-in frontend plugins (entry, identity, orchestration, insight, environment, spec, knowledge, governance, connect) (SF-8 T011, D-9, TC-UI-006).
 import type { PortalAuthSession } from '../auth.js';
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { type PropsWithChildren, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import './shell/shell.css';
 import { dismissSessionWarning, sessionWarning, LoginRedirect, ScopeChanged, redirectToLogin } from './api/login.js';
 import { PageSkeleton } from './shell/PageSkeleton.js';
@@ -341,6 +343,18 @@ export interface PortalWorkbenchAppProps {
   readonly subscribeExecutionEvents?: ExecutionEventSubscriber;
   readonly sseStreamUrl?: string;
   readonly syncBrowserUrl?: boolean;
+}
+
+function WorkbenchProviders({
+  theme,
+  searchOnly,
+  children,
+}: PropsWithChildren<{ theme: ResolvedTheme; searchOnly: boolean }>) {
+  return (
+    <MemberSearchOnly.Provider value={searchOnly}>
+      <FasrunThemeProvider theme={theme}>{children}</FasrunThemeProvider>
+    </MemberSearchOnly.Provider>
+  );
 }
 
 export function PortalWorkbenchApp(props: PortalWorkbenchAppProps) {
@@ -793,29 +807,59 @@ function Workspace({
     .split(' · ')
     .map((part) => part.split(' / ').map(msg).join(' / '))
     .join(' · ');
-  const sessionRules = activeOrgScope?.memberSecurity;
-  useEffect(() => {
-    if (!live || (!sessionRules?.idleMinutes && !sessionRules?.durationHours)) return;
-    let last = 0;
-    const record = () => {
-      const now = Date.now();
-      if (now - last < 10000) return;
-      last = now;
-      void fetch('/auth/activity', { method: 'POST' })
-        .then((res) => {
-          if (res.status === 401) window.location.reload();
-        })
-        .catch(() => {});
-    };
-    const events = ['pointerdown', 'keydown', 'scroll', 'pointermove'];
-    for (const event of events) window.addEventListener(event, record, true);
-    return () => {
-      for (const event of events) window.removeEventListener(event, record, true);
-    };
-  }, [live, sessionRules]);
   const orgName = activeOrgScope?.name ?? authSession?.orgName ?? '星河科技';
   const teamName = activeTeamScope?.name ?? msg('全部团队');
   const dataOrgId = admin ? center.orgId : orgId;
+  const policies = [...portalScopes.workbenchScopes, ...portalScopes.adminScopes].filter(
+    (o) => o.orgId === orgId || o.orgId === dataOrgId,
+  );
+  const idle = Math.min(...policies.map((o) => o.memberSecurity?.idleMinutes ?? Infinity));
+  const duration = Math.min(...policies.map((o) => o.memberSecurity?.durationHours ?? Infinity));
+  useEffect(() => {
+    if (!live || (!Number.isFinite(idle) && !Number.isFinite(duration))) return;
+    let last = 0,
+      timer: number | undefined,
+      disposed = false;
+    const headers = { 'x-fasrun-expected-org-id': dataOrgId };
+    const verify = async (activity: boolean) => {
+      try {
+        const response = await fetch(activity ? '/auth/activity' : '/auth/session', {
+          method: activity ? 'POST' : 'GET',
+          headers,
+          cache: 'no-store',
+        });
+        if (!disposed && response.status === 401) window.location.reload();
+      } catch {
+        /* Recheck after a transient network failure. */
+      }
+    };
+    const reset = (retry = false) => {
+      if (!Number.isFinite(idle)) return;
+      window.clearTimeout(timer);
+      timer = window.setTimeout(
+        () => {
+          void verify(false);
+          reset(true);
+        },
+        retry ? 15000 : Math.min(idle * 60000, 2147483647),
+      );
+    };
+    const record = () => {
+      reset();
+      if (Date.now() - last >= 10000) {
+        last = Date.now();
+        void verify(true);
+      }
+    };
+    reset();
+    const events = ['pointerdown', 'keydown', 'scroll', 'pointermove'];
+    for (const event of events) window.addEventListener(event, record, true);
+    return () => {
+      disposed = true;
+      window.clearTimeout(timer);
+      for (const event of events) window.removeEventListener(event, record, true);
+    };
+  }, [live, idle, duration, dataOrgId]);
   const dataTeamId = admin ? (center.team?.teamId ?? null) : teamId;
   const dataOrgName = admin ? (center.session?.orgName ?? orgName) : orgName;
   const dataTeamName = admin ? (center.team?.name ?? msg('全部团队')) : teamName;
@@ -1835,6 +1879,53 @@ function Workspace({
   const operationalRef = useRef(runtimeSource);
   operationalRef.current = runtimeSource;
   const pageSession = admin ? center.session : authSession;
+  const dirtyRef = useRef(false);
+  dirtyRef.current = shell.dirty;
+  const [deferredScopes, setDeferredScopes] = useState<typeof updatedScopes>();
+  useEffect(() => {
+    if (!shell.dirty && deferredScopes) {
+      setUpdatedScopes(deferredScopes);
+      setDeferredScopes(undefined);
+    }
+  }, [shell.dirty, deferredScopes]);
+  const refreshScopeData = useCallback(
+    async (silent: boolean) => {
+      if (!live || !pageSession) return;
+
+      const request = () =>
+        fetch('/auth/scopes/refresh', {
+          method: 'POST',
+          headers: {
+            'content-type': 'application/json',
+            'x-fasrun-surface': center.surface,
+            'x-fasrun-expected-org-id': pageSession.orgId,
+            ...(teamAdmin ? { 'x-fasrun-admin-team-id': pageSession.teamId ?? '' } : {}),
+          },
+          body: JSON.stringify({ orgId: pageSession.orgId, teamId: pageSession.teamId }),
+        });
+      let res = await request();
+      if (silent && res.status === 409) res = await request();
+      if (!res.ok) throw Error('已保存，工作空间信息更新失败，请刷新页面');
+      const result = (await res.json()) as {
+        scopes: PortalAuthSession['scopes'];
+        reload: boolean;
+      };
+      if (!silent) broadcastScopes(pageSession.orgId);
+      if (result.reload) {
+        if (!silent) window.location.reload();
+        return;
+      }
+      if (silent && dirtyRef.current) {
+        setDeferredScopes({ session: authSession, scopes: result.scopes });
+        return;
+      }
+      setDeferredScopes(undefined);
+      if (JSON.stringify(result.scopes) !== JSON.stringify(portalScopes))
+        setUpdatedScopes({ session: authSession, scopes: result.scopes });
+    },
+    [live, pageSession, authSession, center.surface, teamAdmin, portalScopes],
+  );
+  useScopeSync(dataOrgId, live && !platformAdmin && !!pageSession, () => refreshScopeData(true));
   const configApi = useMemo(() => (adminSession ? adminApi(adminSession) : portalApi), [adminSession]);
   const registry = useMemo(() => {
     const stableActions: WorkbenchActions = {
@@ -1893,25 +1984,7 @@ function Workspace({
       live && pageSession
         ? {
             ...memberApi(pageSession),
-            refreshScopes: async () => {
-              const res = await fetch('/auth/scopes/refresh', {
-                method: 'POST',
-                headers: {
-                  'content-type': 'application/json',
-                  'x-fasrun-surface': center.surface,
-                  'x-fasrun-expected-org-id': pageSession.orgId,
-                  ...(teamAdmin ? { 'x-fasrun-admin-team-id': pageSession.teamId ?? '' } : {}),
-                },
-                body: JSON.stringify({ orgId: pageSession.orgId, teamId: pageSession.teamId }),
-              });
-              if (!res.ok) throw Error('已保存，工作空间信息更新失败，请刷新页面');
-              const result = (await res.json()) as {
-                scopes: PortalAuthSession['scopes'];
-                reload: boolean;
-              };
-              if (result.reload) window.location.reload();
-              else setUpdatedScopes({ session: authSession, scopes: result.scopes });
-            },
+            refreshScopes: () => refreshScopeData(false),
           }
         : undefined;
     const identityPlugin = createIdentityWebPlugin({
@@ -2081,6 +2154,7 @@ function Workspace({
               initialRules: [],
               initialObservations: [],
               ...adminRef.current.data?.admin.proactive,
+              organizationTimezone: activeOrgScope?.timezone ?? 'Asia/Shanghai',
             }
           : {
               onAuditNotice: (msg) => notify(msg),
@@ -2338,6 +2412,8 @@ function Workspace({
     getHomeRun,
     authSession,
     pageSession,
+    refreshScopeData,
+    activeOrgScope?.timezone,
     configApi,
     center,
     teamAdmin,
@@ -2823,100 +2899,123 @@ function Workspace({
     live &&
     platformAdmin &&
     !['/admin/platform/orgs', '/admin/platform/settings', '/admin/platform/audit'].includes(currentPath);
-  const watermarkOrg = portalScopes.workbenchScopes.find((o) => o.orgId === dataOrgId);
+  const latest = deferredScopes && deferredScopes.session === authSession ? deferredScopes.scopes : portalScopes;
+  const watermarkOrg =
+    (admin ? latest.adminScopes : latest.workbenchScopes).find((o) => o.orgId === dataOrgId) ??
+    (admin ? latest.workbenchScopes : latest.adminScopes).find((o) => o.orgId === dataOrgId);
+  const [personalZone, setPersonalZone] = useState<string>();
+  const timed = !!(watermarkOrg?.watermarkEnabled && watermarkOrg.watermark?.timestamp);
+  useEffect(() => {
+    setPersonalZone(undefined);
+    if (!timed || !pageSession || !live) return;
+    const controller = new AbortController();
+    const refresh = () => {
+      void memberApi(pageSession)
+        .read?.<{ preferences: { timezone: string; timezoneSource: string } }>('me/preferences', controller.signal)
+        .then(({ preferences }) => {
+          if (!controller.signal.aborted)
+            setPersonalZone(preferences.timezoneSource === 'personal' ? preferences.timezone : undefined);
+        })
+        .catch(() => undefined);
+    };
+    refresh();
+    window.addEventListener('fasrun:mail-preference', refresh);
+    return () => {
+      controller.abort();
+      window.removeEventListener('fasrun:mail-preference', refresh);
+    };
+  }, [timed, pageSession, live]);
   const configContent = admin ? (
-    <MemberSearchOnly.Provider value={!!watermarkOrg?.memberSecurity?.searchOnly}>
-      <ConfigCenterLayout
-        center={center}
-        groups={configGroups}
-        path={currentPath}
-        orgName={dataOrgName}
-        member={persona.memberId}
-        name={persona.displayName}
-        toggleTheme={toggleTheme}
-        dark={theme === 'dark'}
-        logout={exit}
-        navigate={navigate}
-        switchScope={navigate}
-      >
-        {healthStatus === 'offline' && (
-          <div className="fr-banner" data-tone="offline">
-            {msg('集群离线')}
-          </div>
-        )}
-        {showBackupAlertStrip && (
-          <SystemBanner
-            tone="warning"
-            title={msg('平台备份告警')}
-            testId="global-backup-alert-banner"
-            action={
-              currentPath !== '/admin/platform/backups' ? (
-                <button
-                  type="button"
-                  data-testid="global-backup-alert-goto"
-                  onClick={() => navigate('/admin/platform/backups')}
-                >
-                  {msg('查看备份状态')}
-                </button>
-              ) : null
-            }
-          >
-            {msg('WAL 连续归档失败（累计')} {backupReport.status.walArchiveFailedCount}{' '}
-            {msg('次），请立即排查 Barman Cloud /\n              SeaweedFS SSE-S3。')}
-          </SystemBanner>
-        )}
-        {center.chooseTeam || center.operatorDirectory ? (
-          <section className="config-team-picker">
-            <h2>{center.chooseTeam ? '请选择可管理团队' : '组织与团队管理'}</h2>
-            {center.teams.map((t) => (
-              <Button
-                key={t.teamId}
-                onClick={() => {
-                  if (center.operatorDirectory) navigate('/admin/team/dispatch?team=' + encodeURIComponent(t.teamId));
-                  else handleSelectScope(center.orgId, t.teamId);
-                }}
+    <ConfigCenterLayout
+      center={center}
+      groups={configGroups}
+      path={currentPath}
+      orgName={dataOrgName}
+      member={persona.memberId}
+      name={persona.displayName}
+      toggleTheme={toggleTheme}
+      dark={theme === 'dark'}
+      logout={exit}
+      navigate={navigate}
+      switchScope={navigate}
+    >
+      {healthStatus === 'offline' && (
+        <div className="fr-banner" data-tone="offline">
+          {msg('集群离线')}
+        </div>
+      )}
+      {showBackupAlertStrip && (
+        <SystemBanner
+          tone="warning"
+          title={msg('平台备份告警')}
+          testId="global-backup-alert-banner"
+          action={
+            currentPath !== '/admin/platform/backups' ? (
+              <button
+                type="button"
+                data-testid="global-backup-alert-goto"
+                onClick={() => navigate('/admin/platform/backups')}
               >
-                {t.name}
-              </Button>
-            ))}
-            {!center.teams.length && <p>暂无可管理团队</p>}
-          </section>
-        ) : scopeConflict ? (
-          <section role="alert" data-testid="config-scope-conflict">
-            <p>配置范围与当前会话不一致，请刷新页面重新确认权限。</p>
-            <Button onClick={() => window.location.reload()}>刷新页面</Button>
-          </section>
-        ) : !center.valid || !allowed || resolution.status !== 'ok' ? (
-          <section role="alert" data-testid="page-forbidden">
-            {msg('无权限访问')}
-          </section>
-        ) : livePlatformPage ? (
-          <LivePlatformPage path={currentPath} />
-        ) : tenantAdmin &&
-          (bindings.loading ||
-            (missingRuntime && !runtimeSource.snapshot && !runtimeSource.failed && effective.has('work.view'))) ? (
-          <PageSkeleton path={currentPath} />
-        ) : tenantAdmin && (bindings.loadFailed || missingRuntime) ? (
-          <section role="alert">
-            <p>{msg('当前页面暂不可用')}</p>
+                {msg('查看备份状态')}
+              </button>
+            ) : null
+          }
+        >
+          {msg('WAL 连续归档失败（累计')} {backupReport.status.walArchiveFailedCount}{' '}
+          {msg('次），请立即排查 Barman Cloud /\n              SeaweedFS SSE-S3。')}
+        </SystemBanner>
+      )}
+      {center.chooseTeam || center.operatorDirectory ? (
+        <section className="config-team-picker">
+          <h2>{center.chooseTeam ? '请选择可管理团队' : '组织与团队管理'}</h2>
+          {center.teams.map((t) => (
             <Button
+              key={t.teamId}
               onClick={() => {
-                bindings.refresh();
-                void runtimeSource.refresh();
+                if (center.operatorDirectory) navigate('/admin/team/dispatch?team=' + encodeURIComponent(t.teamId));
+                else handleSelectScope(center.orgId, t.teamId);
               }}
             >
-              重试
+              {t.name}
             </Button>
-          </section>
-        ) : (
-          resolution.page.render(ctx)
-        )}
-      </ConfigCenterLayout>
-    </MemberSearchOnly.Provider>
+          ))}
+          {!center.teams.length && <p>暂无可管理团队</p>}
+        </section>
+      ) : scopeConflict ? (
+        <section role="alert" data-testid="config-scope-conflict">
+          <p>配置范围与当前会话不一致，请刷新页面重新确认权限。</p>
+          <Button onClick={() => window.location.reload()}>刷新页面</Button>
+        </section>
+      ) : !center.valid || !allowed || resolution.status !== 'ok' ? (
+        <section role="alert" data-testid="page-forbidden">
+          {msg('无权限访问')}
+        </section>
+      ) : livePlatformPage ? (
+        <LivePlatformPage path={currentPath} />
+      ) : tenantAdmin &&
+        (bindings.loading ||
+          (missingRuntime && !runtimeSource.snapshot && !runtimeSource.failed && effective.has('work.view'))) ? (
+        <PageSkeleton path={currentPath} />
+      ) : tenantAdmin && (bindings.loadFailed || missingRuntime) ? (
+        <section role="alert">
+          <p>{msg('当前页面暂不可用')}</p>
+          <Button
+            onClick={() => {
+              bindings.refresh();
+              void runtimeSource.refresh();
+            }}
+          >
+            重试
+          </Button>
+        </section>
+      ) : (
+        resolution.page.render(ctx)
+      )}
+    </ConfigCenterLayout>
   ) : null;
   if (standalone) {
     return (
-      <FasrunThemeProvider theme={theme}>
+      <WorkbenchProviders searchOnly={!!watermarkOrg?.memberSecurity?.searchOnly} theme={theme}>
         {configContent}
         {dialog && (
           <ConfirmDialog
@@ -2945,7 +3044,7 @@ function Workspace({
           items={shell.toasts}
           onDismiss={(id) => shell.setToasts((prev) => prev.filter((t) => t.id !== id))}
         />
-      </FasrunThemeProvider>
+      </WorkbenchProviders>
     );
   }
   const inboxLink = groups.flatMap((g) => g.links).find((l) => l.item.path === '/todos');
@@ -3227,15 +3326,15 @@ function Workspace({
     </aside>
   );
   return (
-    <FasrunThemeProvider theme={theme}>
+    <WorkbenchProviders searchOnly={!!watermarkOrg?.memberSecurity?.searchOnly} theme={theme}>
       {!platformAdmin && watermarkOrg?.watermarkEnabled && (
-        <div className="org-screen-watermark" style={{ opacity: mark.opacity / 100 }} aria-hidden="true">
-          {Array.from({ length: 200 }, (_, idx) => (
-            <span key={idx}>
-              {watermarkText(mark, persona.displayName, pageSession?.user.email || persona.email || persona.memberId)}
-            </span>
-          ))}
-        </div>
+        <ScreenWatermark
+          mark={mark}
+          name={persona.displayName}
+          email={pageSession?.user.email || persona.email || persona.memberId}
+          timezone={personalZone ?? watermarkOrg.timezone ?? 'Asia/Shanghai'}
+          dark={theme === 'dark'}
+        />
       )}
       <AssistantBridge
         preview={live ? undefined : scopedState}
@@ -3315,7 +3414,11 @@ function Workspace({
                 type="button"
                 onClick={() => navigate('/')}
               >
-                <FasrunBrandMark />
+                <ScopeLogo
+                  orgId={orgId}
+                  version={center.purePlatform ? null : activeOrgScope?.logoVersion}
+                  fallback={<FasrunBrandMark />}
+                />
                 <span className="brand-text-wrap">
                   <span className="brand-wordmark">{msg('Fasrun 帆驭')}</span>
                   <span className="brand-edition-pill">{FASRUN_EDITION}</span>
@@ -3958,7 +4061,7 @@ function Workspace({
           />
         </div>
       </AssistantBridge>
-    </FasrunThemeProvider>
+    </WorkbenchProviders>
   );
 }
 

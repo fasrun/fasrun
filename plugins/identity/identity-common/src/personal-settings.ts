@@ -98,8 +98,10 @@ const preferenceOptions = z.object({
     .refine((v) => (v.quietStart === null) === (v.quietEnd === null))
     .optional(),
 });
-export type MemberOptions = z.infer<typeof preferenceOptions>;
+export type MemberOptions = z.infer<typeof preferenceOptions> & { readonly timezoneExplicit?: boolean };
 export interface MemberPreference extends MemberOptions {
+  readonly timezoneSource?: 'organization' | 'personal';
+  readonly organizationTimezone?: string;
   readonly id: string;
   readonly orgId: string;
   readonly memberId: string;
@@ -114,7 +116,21 @@ export interface MemberPreference extends MemberOptions {
 
 export const UpdateMemberPreferenceInputSchema = z.object({
   ...preferenceOptions.shape,
-  timezone: z.string().trim().min(1).max(80).optional(),
+  timezone: z
+    .string()
+    .trim()
+    .min(1)
+    .max(80)
+    .refine((timeZone) => {
+      try {
+        new Intl.DateTimeFormat('en', { timeZone });
+        return true;
+      } catch {
+        return false;
+      }
+    })
+    .nullish(),
+  useOrganizationTimezone: z.boolean().optional(),
   theme: z.enum(PREFERENCE_THEMES).optional(),
   defaultOrgId: z.string().trim().min(1).max(128).nullable().optional(),
   defaultTeamId: z.string().trim().min(1).max(128).nullable().optional(),

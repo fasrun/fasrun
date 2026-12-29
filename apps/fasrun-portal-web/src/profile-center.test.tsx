@@ -214,17 +214,32 @@ it('localizes mail controls in dark mode and saves the selected IANA zone at bot
     expect(el.textContent).toContain('Email unavailable');
     expect(el.textContent).toContain('Quiet hours start');
     expect(el.querySelector<HTMLInputElement>('[aria-label="Account security email"]')?.disabled).toBe(true);
-    const zone = el.querySelectorAll<HTMLSelectElement>('.fr-mail-prefs-form select')[2]!;
-    expect(zone.value).toBe('Asia/Taipei');
-    act(() => {
-      zone.value = 'UTC';
-      zone.dispatchEvent(new Event('change', { bubbles: true }));
-    });
-    await act(async () => {
-      el.querySelector<HTMLButtonElement>('.fr-mail-prefs-form button')!.click();
-      await Promise.resolve();
-    });
-    expect(save.mock.calls[0]?.[0] as unknown).toMatchObject({ timezone: 'UTC', mail: { timezone: 'UTC' } });
+    const zone = el.querySelector<HTMLInputElement>('#personal-timezone')!;
+    expect(zone.value).toContain('跟随组织默认（当前：Asia/Taipei）');
+    const submit = () =>
+      act(async () => {
+        el.querySelector<HTMLFormElement>('.fr-mail-prefs-form')!.requestSubmit();
+        await Promise.resolve();
+      });
+    await submit();
+    expect(save.mock.calls.at(-1)?.[0]).not.toHaveProperty('timezone');
+    const pick = (text: string) => {
+      act(() => {
+        zone.focus();
+        zone.click();
+      });
+      act(() =>
+        Array.from(document.querySelectorAll<HTMLElement>('[role=option]'))
+          .find((o) => o.textContent?.includes(text))!
+          .click(),
+      );
+    };
+    pick('协调世界时');
+    await submit();
+    expect(save.mock.calls.at(-1)?.[0]).toMatchObject({ timezone: 'UTC', mail: { timezone: 'UTC' } });
+    pick('跟随组织默认');
+    await submit();
+    expect(save.mock.calls.at(-1)?.[0]).toMatchObject({ timezone: null });
   } finally {
     act(() => root.unmount());
     el.remove();

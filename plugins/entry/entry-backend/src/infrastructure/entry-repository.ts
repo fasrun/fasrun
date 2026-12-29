@@ -243,7 +243,12 @@ export interface EntryTodoNotificationRepository {
     readonly nextAttemptAt: Date;
     readonly createdBy: string;
   }): Promise<NotificationOutboxEntry>;
-  listOutboxEntries(orgId: string, status?: string, limit?: number): Promise<readonly NotificationOutboxEntry[]>;
+  listOutboxEntries(
+    orgId: string,
+    status?: string,
+    limit?: number,
+    channel?: 'feishu' | 'email',
+  ): Promise<readonly NotificationOutboxEntry[]>;
   deferOutbox(orgId: string, id: string, until: Date, version?: number): Promise<void>;
   retryFailed(orgId: string, id: string, now: Date): Promise<NotificationOutboxEntry | undefined>;
   listDueOutboxEntries(orgId: string, now: Date): Promise<readonly NotificationOutboxEntry[]>;
@@ -772,12 +777,18 @@ export function createEntryTodoNotificationRepository(
       });
     },
 
-    async listOutboxEntries(orgId, status, limit) {
+    async listOutboxEntries(orgId, status, limit, channel) {
       return database.withOrg(orgId, async (tx) => {
         const rows = await tx
           .select()
           .from(notificationOutbox)
-          .where(and(eq(notificationOutbox.orgId, orgId), status ? eq(notificationOutbox.status, status) : undefined))
+          .where(
+            and(
+              eq(notificationOutbox.orgId, orgId),
+              channel ? eq(notificationOutbox.channel, channel) : undefined,
+              status ? eq(notificationOutbox.status, status) : undefined,
+            ),
+          )
           .orderBy(desc(notificationOutbox.createdAt))
           .limit(limit ?? 2147483647);
         return rows.map(toOutbox);

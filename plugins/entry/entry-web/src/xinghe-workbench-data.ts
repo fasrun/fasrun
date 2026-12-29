@@ -26,6 +26,7 @@ export const XINGHE_PORTAL_SCOPES: AccessibleScopesResponse = {
       name: '星河科技',
       slug: 'xinghe-tech',
       memberId: 'mem_01J0XINGHE0000000000000003',
+      timezone: 'Asia/Shanghai',
       orgRoles: ['budget_admin'],
       allTeamsOption: true,
       teams: [
@@ -60,6 +61,7 @@ export const XINGHE_PORTAL_SCOPES: AccessibleScopesResponse = {
       name: '星河云研（分部）',
       slug: 'xinghe-cloud-lab',
       memberId: 'mem_01J0XINGHE0000000000000003',
+      timezone: 'Asia/Shanghai',
       orgRoles: ['org_admin'],
       allTeamsOption: true,
       teams: [
@@ -78,6 +80,7 @@ export const XINGHE_PORTAL_SCOPES: AccessibleScopesResponse = {
       name: '星河科技',
       slug: 'xinghe-tech',
       memberId: 'mem_01J0XINGHE0000000000000003',
+      timezone: 'Asia/Shanghai',
       orgRoles: ['budget_admin'],
       allTeamsOption: true,
       teams: [
@@ -94,6 +97,7 @@ export const XINGHE_PORTAL_SCOPES: AccessibleScopesResponse = {
       name: '星河云研（分部）',
       slug: 'xinghe-cloud-lab',
       memberId: 'mem_01J0XINGHE0000000000000003',
+      timezone: 'Asia/Shanghai',
       orgRoles: ['org_admin'],
       allTeamsOption: true,
       teams: [

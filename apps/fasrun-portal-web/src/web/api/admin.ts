@@ -154,13 +154,13 @@ export async function adminLists(session: PortalAuthSession, get: Get) {
 }
 
 const baseDirectory = '/api/identity/v1/';
-export async function loadOrganizationDirectory(get: Get, canManageServiceAccounts: boolean): Promise<DirectoryData> {
+export async function loadOrganizationDirectory(get: Get): Promise<DirectoryData> {
   const base = baseDirectory;
   const rows = async <K extends keyof Omit<DirectoryData, 'canAdmin'>>(path: string) =>
     (await get<{ items: DirectoryData[K] }>(base + path)).items;
   // The member tree must remain usable when an auxiliary tab is unavailable.
-  const unavailable = new Set<'sync' | 'service-accounts'>();
-  async function auxiliary<K extends 'runs' | 'links' | 'accounts'>(key: K, path: string) {
+  const unavailable = new Set<'sync'>();
+  async function auxiliary<K extends 'runs' | 'links'>(path: string) {
     try {
       const data = await rows<K>(path);
       if (!Array.isArray(data)) throw Error('列表数据无效');
@@ -172,7 +172,7 @@ export async function loadOrganizationDirectory(get: Get, canManageServiceAccoun
         (error instanceof Error && error.name === 'AbortError')
       )
         throw error;
-      unavailable.add(key === 'accounts' ? 'service-accounts' : 'sync');
+      unavailable.add('sync');
       return [];
     }
   }
@@ -181,15 +181,14 @@ export async function loadOrganizationDirectory(get: Get, canManageServiceAccoun
     departments?: DirectoryData['departments'];
     canAdmin?: boolean;
   }>(base + 'members');
-  const [members, teams, invitations, runs, links, accounts] = await Promise.all([
+  const [members, teams, invitations, runs, links] = await Promise.all([
     roster,
     rows<'teams'>('teams'),
     rows<'invitations'>('invitations'),
-    roster.then((r) => (r.canAdmin ? auxiliary('runs', 'directory-sync/runs') : [])),
-    roster.then((r) => (r.canAdmin ? auxiliary('links', 'external-links/pending') : [])),
-    canManageServiceAccounts ? auxiliary('accounts', 'service-accounts') : [],
+    roster.then((r) => (r.canAdmin ? auxiliary<'runs'>('directory-sync/runs') : [])),
+    roster.then((r) => (r.canAdmin ? auxiliary<'links'>('external-links/pending') : [])),
   ]);
-  if (!Array.isArray(members.items) || ![teams, invitations, runs, links, accounts].every(Array.isArray))
+  if (!Array.isArray(members.items) || ![teams, invitations, runs, links].every(Array.isArray))
     throw Error('成员与团队数据未加载，请重试');
   return {
     ...(unavailable.size ? { unavailable: [...unavailable] } : {}),
@@ -200,7 +199,7 @@ export async function loadOrganizationDirectory(get: Get, canManageServiceAccoun
     invitations,
     runs,
     links,
-    accounts,
+    accounts: [],
   };
 }
 
@@ -224,7 +223,7 @@ export async function adminData(
       if (!teamId)
         return {
           directory: {
-            ...(await loadOrganizationDirectory(get, permissions.has('service_account.manage'))),
+            ...(await loadOrganizationDirectory(get)),
             orgId,
             teamId: null,
           },
