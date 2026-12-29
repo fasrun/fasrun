@@ -38,12 +38,12 @@ body:has(.config-center) {
   text-decoration: none;
   color: inherit;
 }
-.fr-shell .config-links a .config-external,
-.fr-shell .config-links a:is(:hover, :focus-visible) > svg:first-child {
-  display: none;
+.fr-shell .config-links a .config-external {
+  margin-inline-start: auto;
+  visibility: hidden;
 }
 .fr-shell .config-links a:is(:hover, :focus-visible) .config-external {
-  display: block;
+  visibility: visible;
 }
 .fr-shell .config-links a:focus-visible {
   outline: 2px solid var(--fasrun-brand-500);

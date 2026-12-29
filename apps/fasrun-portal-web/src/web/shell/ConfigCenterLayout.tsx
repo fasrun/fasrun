@@ -93,8 +93,8 @@ export function ConfigEntry({
                   aria-label={label + '（在新窗口打开）'}
                 >
                   <Icon size={16} strokeWidth={1.6} aria-hidden="true" />
+                  <span>{label}</span>
                   <ExternalLink className="config-external" size={16} strokeWidth={1.6} aria-hidden="true" />
-                  {label}
                 </a>
               </div>
             );

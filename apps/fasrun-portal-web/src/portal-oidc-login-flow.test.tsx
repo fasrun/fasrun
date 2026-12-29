@@ -239,7 +239,9 @@ it('opens isolated config windows only for authenticated management scopes', asy
       '组织管理员',
       '团队管理员',
     ]);
-    expect(links.every((link) => link.querySelector('svg:first-child + .config-external'))).toBe(true);
+    expect(links.every((link) => link.querySelector('svg:first-child + span + .config-external:last-child'))).toBe(
+      true,
+    );
     expect(el.querySelector('.config-links > :last-child')?.textContent).toBe('配置中心');
     expect(links.every((a) => a.target === '_blank' && a.rel === 'noopener noreferrer')).toBe(true);
     expect(links[2]?.search).toContain('team=team-b');

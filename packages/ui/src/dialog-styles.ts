@@ -48,7 +48,6 @@ export const FASRUN_DIALOG_CSS = `
       font: 400 14px/20px var(--fasrun-font-sans) !important;
       border-radius: var(--fasrun-radius, 3px) !important;
     }
-    :scope > footer button:last-child { font-weight: 500 !important; }
     :scope > header > .fr-dialog-close {
       width: var(--fr-dialog-control) !important;
       flex: none !important;
