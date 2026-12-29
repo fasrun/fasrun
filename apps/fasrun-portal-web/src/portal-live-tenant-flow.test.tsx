@@ -954,7 +954,9 @@ it.each(['light', 'dark'] as const)(
       await click('完成编辑');
       await accessible();
       const nav = () =>
-        Array.from(el.querySelectorAll('[data-nav-item-id]'), (item) => item.getAttribute('data-nav-item-id'));
+        Array.from(el.querySelectorAll('.config-center [data-nav-item-id]'), (item) =>
+          item.getAttribute('data-nav-item-id'),
+        );
       act(() => {
         root.render(
           <PortalWorkbenchApp
@@ -989,8 +991,10 @@ it.each(['light', 'dark'] as const)(
       await render('/admin/dispatch');
       expect(nav()).toEqual(expected);
       expect(get('page-admin-dispatch')).toBeTruthy();
-      for (const id of ['global-status-bar', 'health-trigger', 'help-trigger', 'user-menu-trigger-sidebar'])
-        expect(get(id)).toBeNull();
+      expect(get('desktop-sidebar')).toBeTruthy();
+      expect(get('help-trigger')).toBeTruthy();
+      expect(get('user-menu-trigger-sidebar')).toBeTruthy();
+      expect(el.querySelector('.app-content-slot > .config-center')).toBeTruthy();
       expect(get('nav-item-connect.nav.admin.integrations')?.textContent).toContain('集成');
 
       await render('/admin/members');

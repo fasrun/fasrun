@@ -1,6 +1,7 @@
 // All requests in one document share a single login redirect. Never replay mutations.
 let redirecting = false;
 export class LoginRedirect extends Error {}
+export class ScopeChanged extends Error {}
 
 export function redirectToLogin(returnTo = window.location.pathname + window.location.search) {
   if (redirecting) return;

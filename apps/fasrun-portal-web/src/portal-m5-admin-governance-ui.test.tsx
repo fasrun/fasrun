@@ -27,7 +27,7 @@ function renderApp(node: ReactElement): { container: HTMLDivElement; unmount: ()
 }
 
 function getVisibleNavIds(container: HTMLElement): string[] {
-  return Array.from(container.querySelectorAll('[data-nav-item-id]')).map(
+  return Array.from(container.querySelectorAll('.config-center [data-nav-item-id]')).map(
     (el) => el.getAttribute('data-nav-item-id') ?? '',
   );
 }

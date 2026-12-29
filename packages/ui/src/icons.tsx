@@ -72,6 +72,7 @@ export {
   Monitor,
   Hand,
   User,
+  UserRoundCog,
   Play,
   Plus,
   Search,

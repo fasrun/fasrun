@@ -1,3 +1,4 @@
+import { LoginRedirect, ScopeChanged } from './login.js';
 import type { DirectoryData } from '@fasrun/plugin-identity-web';
 import type { PortalAuthSession } from '../../auth.js';
 import type { EnvironmentNodesStateSnapshot, EnvTemplateAdminItem } from '@fasrun/plugin-environment-web';
@@ -157,6 +158,24 @@ export async function loadOrganizationDirectory(get: Get, canManageServiceAccoun
   const base = baseDirectory;
   const rows = async <K extends keyof Omit<DirectoryData, 'canAdmin'>>(path: string) =>
     (await get<{ items: DirectoryData[K] }>(base + path)).items;
+  // The member tree must remain usable when an auxiliary tab is unavailable.
+  const unavailable = new Set<'sync' | 'service-accounts'>();
+  async function auxiliary<K extends 'runs' | 'links' | 'accounts'>(key: K, path: string) {
+    try {
+      const data = await rows<K>(path);
+      if (!Array.isArray(data)) throw Error('列表数据无效');
+      return data;
+    } catch (error) {
+      if (
+        error instanceof LoginRedirect ||
+        error instanceof ScopeChanged ||
+        (error instanceof Error && error.name === 'AbortError')
+      )
+        throw error;
+      unavailable.add(key === 'accounts' ? 'service-accounts' : 'sync');
+      return [];
+    }
+  }
   const roster = get<{
     items: DirectoryData['members'];
     departments?: DirectoryData['departments'];
@@ -166,13 +185,14 @@ export async function loadOrganizationDirectory(get: Get, canManageServiceAccoun
     roster,
     rows<'teams'>('teams'),
     rows<'invitations'>('invitations'),
-    roster.then((r) => (r.canAdmin ? rows<'runs'>('directory-sync/runs') : [])),
-    roster.then((r) => (r.canAdmin ? rows<'links'>('external-links/pending') : [])),
-    canManageServiceAccounts ? rows<'accounts'>('service-accounts') : [],
+    roster.then((r) => (r.canAdmin ? auxiliary('runs', 'directory-sync/runs') : [])),
+    roster.then((r) => (r.canAdmin ? auxiliary('links', 'external-links/pending') : [])),
+    canManageServiceAccounts ? auxiliary('accounts', 'service-accounts') : [],
   ]);
   if (!Array.isArray(members.items) || ![teams, invitations, runs, links, accounts].every(Array.isArray))
     throw Error('成员与团队数据未加载，请重试');
   return {
+    ...(unavailable.size ? { unavailable: [...unavailable] } : {}),
     canAdmin: members.canAdmin ?? false,
     members: members.items,
     departments: members.departments ?? [],

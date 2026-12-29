@@ -62,7 +62,7 @@ import type {
   ConfirmAssistantActionResult,
   SendAssistantMessageResult,
 } from '@fasrun/plugin-entry-common';
-import { unauthorized } from './login.js';
+import { ScopeChanged, unauthorized } from './login.js';
 import type { PortalAuthSession } from '../../auth.js';
 
 import type { MemberPermissionsResponse, MemberProfileResponse } from '@fasrun/plugin-identity-common';
@@ -291,8 +291,8 @@ async function request<T>(
   const text = await response.text();
   if (!response.ok) {
     if (response.status === 409 && text.includes('portal.scope_changed')) {
-      window.dispatchEvent(new Event('fasrun:scope-changed'));
-      throw new Error(scopeChangedMessage);
+      if (!signal?.aborted) window.dispatchEvent(new Event('fasrun:scope-changed'));
+      throw new ScopeChanged(scopeChangedMessage);
     }
     if (response.status === 401 && !signal?.aborted) unauthorized();
     if (body && url.startsWith('/api/identity/v1/') && response.headers.get('content-type')?.includes('json')) {

@@ -81,10 +81,13 @@ export function configWindow(
   const leadOrg = teams.length ? org : session ? scopes.adminScopes.find((o) => leadTeams(o).length) : undefined;
   const target = teams.find((t) => t.teamId === (session?.teamId ?? teamId)) ?? leadTeams(leadOrg)[0];
   const entries = [
-    ...(hasPlatform ? [{ group: '平台管理员', title: '平台管理配置', href: '/admin/platform/orgs' }] : []),
+    ...(hasPlatform
+      ? [{ kind: 'platform' as const, group: '平台管理员', title: '平台管理配置', href: '/admin/platform/orgs' }]
+      : []),
     ...(managed
       ? [
           {
+            kind: 'organization' as const,
             group: '组织管理员',
             title: '组织管理配置',
             href:
@@ -96,6 +99,7 @@ export function configWindow(
     ...(target
       ? [
           {
+            kind: 'team' as const,
             group: '团队管理员',
             title: '团队配置',
             href:

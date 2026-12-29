@@ -27,7 +27,7 @@ function renderApp(node: ReactElement): { container: HTMLDivElement; unmount: ()
 }
 
 function getVisibleAdminNavIds(container: HTMLElement): string[] {
-  return Array.from(container.querySelectorAll('[data-nav-item-id]')).map(
+  return Array.from(container.querySelectorAll('.config-center [data-nav-item-id]')).map(
     (el) => el.getAttribute('data-nav-item-id') ?? '',
   );
 }
@@ -272,7 +272,7 @@ describe('TC-UI-006: Admin Console M4 Governance & Connect Frontend (C1/C4/C6/C7
             string
           >
         )[sc.path];
-        if (title) expect(rendered.container.querySelector('main h1')?.textContent).toContain(title);
+        if (title) expect(rendered.container.querySelector('.config-content h1')?.textContent).toContain(title);
         const results = await axe.run(rendered.container);
         const seriousOrCritical = results.violations.filter((v) => v.impact === 'serious' || v.impact === 'critical');
         expect(seriousOrCritical, `axe violations on ${sc.path} (${sc.theme})`).toEqual([]);

@@ -1176,7 +1176,7 @@
   padding: 0;
   justify-content: center;
 }
-.fr-shell[data-mobile='true'] .shell-pop:not(.fr-help, .fr-account) {
+.fr-shell[data-mobile='true'] .shell-pop:not(.fr-help, .fr-account, .config-links) {
   position: fixed !important;
   top: var(--topbar-h) !important;
   left: auto !important;
@@ -1312,11 +1312,13 @@
   width: 268px;
 }
 .fr-shell .shell-pop.fr-help,
+.fr-shell .shell-pop.config-links,
 .fr-shell .shell-pop.fr-account {
   width: min(280px, calc(100vw - 32px));
 }
 .fr-shell .shell-pop.fr-account,
 .fr-shell .shell-pop.fr-help,
+.fr-shell .shell-pop.config-links,
 .fr-shell .fr-team-options {
   border-radius: var(--fasrun-radius, 3px);
 }

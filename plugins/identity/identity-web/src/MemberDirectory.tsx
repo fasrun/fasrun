@@ -64,7 +64,7 @@ interface DirectoryProps<M extends Member, T extends Team> {
   onSelect: (view: DirectoryView) => void;
   members: readonly M[];
   teams: readonly T[];
-  tools: Partial<Record<Tool, { label: string; count: number }>>;
+  tools: Partial<Record<Tool, { label: string; count: number | '—' }>>;
   create?: { label: string; onClick: () => void } | undefined;
   message?: ReactNode;
   teamPanel?: ReactNode;

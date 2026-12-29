@@ -664,22 +664,16 @@ describe('TC-UI-010 · R-entry-011.S1/S2', () => {
       unmount();
     }
   });
-  it('isolates the organization center from workspace utilities', () => {
+  it('embeds organization management in the personal workbench content slot', () => {
     const { find, container, unmount } = mount({ initialPath: '/admin/dispatch', rolePreset: 'operator' });
     try {
       expect(find('config-center')?.dataset.surface).toBe('org-admin');
-      expect(container.querySelector('h1')?.textContent).toBe('组织管理配置');
-      for (const id of [
-        'desktop-sidebar',
-        'sidebar-notifications-btn',
-        'global-status-bar',
-        'topbar-create-work',
-        'health-trigger',
-        'topbar-assistant-btn',
-        'sidebar-platform-nav',
-      ])
-        expect(find(id)).toBeNull();
-      expect(container.querySelector('[aria-label="切换主题"]')).toBeTruthy();
+      expect(container.querySelector('.app-content-slot > .config-center h1')?.textContent).toBe('组织管理');
+      for (const id of ['desktop-sidebar', 'sidebar-notifications-btn', 'help-trigger', 'user-menu-trigger-sidebar'])
+        expect(find(id)).not.toBeNull();
+      expect(container.querySelector('.config-center > nav button svg')).toBeNull();
+      expect(container.querySelector('.sidebar .config-center')).toBeNull();
+      expect(find('sidebar-platform-nav')).toBeNull();
     } finally {
       unmount();
     }

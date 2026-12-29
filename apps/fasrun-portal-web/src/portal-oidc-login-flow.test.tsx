@@ -233,7 +233,14 @@ it('opens isolated config windows only for authenticated management scopes', asy
     ).toBeTruthy();
     act(() => trigger.click());
     const links = Array.from(el.querySelectorAll<HTMLAnchorElement>('.config-links a'));
-    expect(links.map((a) => a.textContent)).toEqual(['平台管理配置', '组织管理配置', '团队配置']);
+    expect(links.map((a) => a.textContent)).toEqual(['平台配置', '组织配置', '团队配置']);
+    expect(Array.from(el.querySelectorAll('.config-links small'), (node) => node.textContent)).toEqual([
+      '平台管理员',
+      '组织管理员',
+      '团队管理员',
+    ]);
+    expect(links.every((link) => link.querySelector('svg:first-child + .config-external'))).toBe(true);
+    expect(el.querySelector('.config-links > :last-child')?.textContent).toBe('配置中心');
     expect(links.every((a) => a.target === '_blank' && a.rel === 'noopener noreferrer')).toBe(true);
     expect(links[2]?.search).toContain('team=team-b');
     act(() => {
@@ -329,4 +336,41 @@ it('keeps organization lists and runtime independent of the workbench team and l
     bindPortalScope(session);
     vi.unstubAllGlobals();
   }
+});
+
+it('shows one scope warning instead of stacking errors for parallel organization requests', () => {
+  const el = document.createElement('div');
+  const root = createRoot(el);
+  const admin = { ...org, orgRoles: ['org_admin'] as const };
+  const user = { ...session, scopes: { ...session.scopes, adminScopes: [admin] } };
+  try {
+    act(() => root.render(<PortalWorkbenchApp authSession={user} initialPath="/admin/members" />));
+    act(() => {
+      for (let i = 0; i < 4; i++) window.dispatchEvent(new Event('fasrun:scope-changed'));
+    });
+    expect(el.querySelectorAll('[data-testid=config-scope-conflict]')).toHaveLength(1);
+    expect(el.querySelector('[data-testid=toast-stack]')?.textContent ?? '').not.toContain(
+      '工作空间已在其他标签页切换',
+    );
+  } finally {
+    act(() => root.unmount());
+  }
+});
+it('keeps the directory when optional tools fail, but never accepts a scope conflict', async () => {
+  const { loadOrganizationDirectory } = await import('./web/api/admin.js');
+  const { ScopeChanged } = await import('./web/api/login.js');
+  const get = <T,>(url: string) => {
+    if (url.endsWith('service-accounts') || url.endsWith('directory-sync/runs'))
+      return Promise.reject(new Error('unavailable'));
+    return Promise.resolve({ canAdmin: true, items: url.endsWith('members') ? [{ id: 'real' }] : [] } as T);
+  };
+  const data = await loadOrganizationDirectory(get, true);
+  expect(data.members).toEqual([{ id: 'real' }]);
+  expect(data.unavailable?.sort()).toEqual(['service-accounts', 'sync']);
+  await expect(
+    loadOrganizationDirectory(
+      <T,>(url: string) => (url.endsWith('service-accounts') ? Promise.reject(new ScopeChanged()) : get<T>(url)),
+      true,
+    ),
+  ).rejects.toBeInstanceOf(ScopeChanged);
 });

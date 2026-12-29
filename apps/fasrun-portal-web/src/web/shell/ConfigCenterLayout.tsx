@@ -1,32 +1,77 @@
-import type { ReactNode } from 'react';
+import { useEffect, useRef, type ReactNode } from 'react';
 import type { groupShellNav } from '@fasrun/frontend-app';
-import { Building2, Users, Settings, ExternalLink, UserAvatar, Moon, Sun } from '@fasrun/ui';
+import { ExternalLink, Network, UserRoundCog, Settings, UserAvatar, Moon, Sun } from '@fasrun/ui';
 import { orgStart, type ConfigWindow } from '../config-window.js';
+
+const menuItems = {
+  platform: { Icon: Settings, label: '平台配置' },
+  organization: { Icon: Network, label: '组织配置' },
+  team: { Icon: UserRoundCog, label: '团队配置' },
+};
 
 export function ConfigEntry({
   entries,
   mini,
   open,
+  preview,
   toggle,
   close,
 }: {
   entries: ConfigWindow['entries'];
   mini: boolean;
   open: boolean;
+  preview: () => void;
   toggle: () => void;
   close: () => void;
 }) {
+  const timer = useRef<number | undefined>(undefined);
+  const hovering = useRef(false);
+  function clearTimer() {
+    window.clearTimeout(timer.current);
+  }
+  useEffect(() => {
+    if (!open) hovering.current = false;
+    return clearTimer;
+  }, [open]);
   if (!entries.length) return null;
   return (
-    <div className="fr-anchor" data-popup="config">
+    <div
+      className="fr-anchor"
+      data-popup="config"
+      onPointerEnter={(e) => {
+        if (e.pointerType !== 'mouse') return;
+        clearTimer();
+        if (!open)
+          timer.current = window.setTimeout(() => {
+            hovering.current = true;
+            preview();
+          }, 160);
+      }}
+      onPointerLeave={(e) => {
+        if (e.pointerType !== 'mouse') return;
+        clearTimer();
+        // Allow the pointer to cross the gap between the sidebar and the flyout.
+        if (open && hovering.current) timer.current = window.setTimeout(toggle, 220);
+      }}
+      onFocus={(e) => {
+        if (e.target.closest('a')) {
+          clearTimer();
+          hovering.current = false;
+        }
+      }}
+    >
       <button
         type="button"
         className="fr-footer-action"
         aria-label="配置中心"
         data-testid="config-trigger"
         aria-expanded={open}
-        data-shell-tip={mini ? '配置中心' : undefined}
-        onClick={toggle}
+        data-shell-tip={mini && !open ? '配置中心' : undefined}
+        onClick={() => {
+          clearTimer();
+          if (open && hovering.current) hovering.current = false;
+          else toggle();
+        }}
       >
         <span className="fr-footer-icon">
           <Settings size={16} />
@@ -34,20 +79,29 @@ export function ConfigEntry({
         <span className="fr-footer-label">配置中心</span>
       </button>
       {open && (
-        <nav className="shell-pop fr-help config-links" aria-label="配置中心">
-          {entries.map(({ group, title, href }) => {
-            const Icon = group === '团队管理员' ? Users : group === '平台管理员' ? Settings : Building2;
+        <nav className="shell-pop config-links" aria-label="配置中心">
+          {entries.map(({ kind, group, href }) => {
+            const { Icon, label } = menuItems[kind];
             return (
-              <div key={group}>
+              <div key={kind}>
                 <small>{group}</small>
-                <a href={href} target="_blank" rel="noopener noreferrer" onClick={close}>
-                  <Icon size={16} />
-                  {title}
-                  <ExternalLink size={14} />
+                <a
+                  href={href}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  onClick={close}
+                  aria-label={label + '（在新窗口打开）'}
+                >
+                  <Icon size={16} strokeWidth={1.6} aria-hidden="true" />
+                  <ExternalLink className="config-external" size={16} strokeWidth={1.6} aria-hidden="true" />
+                  {label}
                 </a>
               </div>
             );
           })}
+          <div className="config-caption" aria-hidden="true">
+            配置中心
+          </div>
         </nav>
       )}
     </div>
@@ -82,7 +136,9 @@ export function ConfigCenterLayout({
 }) {
   const platform = center.surface === 'platform-admin',
     team = center.surface === 'team-admin';
-  const title = platform ? '平台管理配置' : team ? '团队配置' : '组织管理配置';
+  const title = platform ? '平台管理配置' : team ? '团队配置' : '组织管理';
+  const embedded = center.surface === 'org-admin';
+  const Content = embedded ? 'section' : 'main';
   return (
     <div
       className="config-center"
@@ -108,13 +164,17 @@ export function ConfigCenterLayout({
             ))}
           </select>
         )}
-        <button aria-label="切换主题" onClick={toggleTheme}>
-          {dark ? <Sun size={16} /> : <Moon size={16} />}
-        </button>
-        <UserAvatar name={name} memberId={member} />
-        <button onClick={logout} aria-label="退出登录" title="退出登录">
-          退出
-        </button>
+        {!embedded && (
+          <>
+            <button aria-label="切换主题" onClick={toggleTheme}>
+              {dark ? <Sun size={16} /> : <Moon size={16} />}
+            </button>
+            <UserAvatar name={name} memberId={member} />
+            <button onClick={logout} aria-label="退出登录" title="退出登录">
+              退出
+            </button>
+          </>
+        )}
       </header>
       <nav aria-label={title + '导航'}>
         <div className="config-context">
@@ -150,16 +210,16 @@ export function ConfigCenterLayout({
                 aria-current={item.path === path ? 'page' : undefined}
                 onClick={() => navigate(item.path)}
               >
-                <Icon size={16} />
+                {!embedded && <Icon size={16} />}
                 {team && item.path === '/admin/members' ? '成员与部门' : label}
               </button>
             ))}
           </section>
         ))}
       </nav>
-      <main className="fr-content" key={path}>
+      <Content className="fr-content config-content" key={path}>
         {children}
-      </main>
+      </Content>
     </div>
   );
 }

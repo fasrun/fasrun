@@ -6,6 +6,7 @@ import {
   type NotificationItem,
   type NotificationCategory,
 } from '@fasrun/plugin-entry-common';
+import { ScopeChanged } from './api/login.js';
 import { TodoConflict, WorkEditConflict } from './api/portal-api.js';
 import { useFasrunLocale } from '@fasrun/ui';
 import { repositoryMessages } from './repository-messages.js';
@@ -603,7 +604,7 @@ function useTenantData({
             setResult(undefined);
             onSummary(undefined);
           }
-          notify(err.message, 'error');
+          if (!(err instanceof ScopeChanged)) notify(err.message, 'error');
         }
       })
       .finally(() => {

@@ -59,6 +59,7 @@ interface Team {
   repoCount: number;
 }
 export interface DirectoryData {
+  unavailable?: ('sync' | 'service-accounts')[];
   orgId?: string;
   teamId?: string | null;
   departments?: {
@@ -410,7 +411,12 @@ function MemberWorkspace({
       )}
     </>
   );
-  const toolPanels = (
+  const toolUnavailable = (tab === 'sync' || tab === 'service-accounts') && directory.unavailable?.includes(tab);
+  const toolPanels = toolUnavailable ? (
+    <p role="alert">
+      {tab === 'sync' ? '目录同步与关联' : '服务账号'}暂时无法加载。<Button onClick={api.refresh}>重试</Button>
+    </p>
+  ) : (
     <>
       {tab === 'invitations' && (
         <>
@@ -620,11 +626,15 @@ function MemberWorkspace({
         }}
         tools={{
           invitations: { label: '待接受邀请', count: pending },
-          ...(admin && { sync: { label: '目录同步与关联', count: links.length } }),
+          ...(admin && {
+            sync: { label: '目录同步与关联', count: directory.unavailable?.includes('sync') ? '—' : links.length },
+          }),
           ...(canAccounts && {
             'service-accounts': {
               label: '服务账号',
-              count: serviceList?.data?.items.length ?? accounts.length,
+              count: directory.unavailable?.includes('service-accounts')
+                ? '—'
+                : (serviceList?.data?.items.length ?? accounts.length),
             },
           }),
         }}

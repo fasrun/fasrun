@@ -1,7 +1,6 @@
 body:has(.config-center) {
   margin: 0;
 }
-.config-links small,
 .config-context small,
 .config-center > nav h2 {
   display: block;
@@ -10,19 +9,50 @@ body:has(.config-center) {
   margin: 0;
   padding: 10px 14px 4px;
 }
-.config-links a {
+.fr-shell .shell-pop.config-links {
+  display: block;
+  padding: 5px 0 0;
+  color: var(--fasrun-color-text-primary);
+  box-shadow: 0 6px 18px rgb(0 0 0 / 10%);
+}
+.fr-shell .config-links > div {
+  padding: 0;
+  border-radius: 0;
+  font: 400 14px/1.5 var(--fasrun-font-sans);
+}
+.fr-shell .config-links small,
+.fr-shell .config-links a,
+.fr-shell .config-links .config-caption {
   display: flex;
   align-items: center;
-  gap: 10px;
-  height: 36px;
-  padding: 0 14px;
-  text-decoration: none;
-  color: var(--fasrun-color-text-primary);
-  border-radius: var(--fasrun-radius);
+  min-height: 34px;
+  padding-inline: 20px;
 }
-.config-links a svg:last-child {
-  margin-left: auto;
-  color: var(--fasrun-color-text-muted);
+.fr-shell .shell-pop.config-links small {
+  color: color-mix(in srgb, var(--fasrun-color-text-muted) 76%, var(--fasrun-bg-surface));
+  font-weight: 600;
+  font-size: 12px;
+}
+.fr-shell .config-links a {
+  gap: 10px;
+  text-decoration: none;
+  color: inherit;
+}
+.fr-shell .config-links a .config-external,
+.fr-shell .config-links a:is(:hover, :focus-visible) > svg:first-child {
+  display: none;
+}
+.fr-shell .config-links a:is(:hover, :focus-visible) .config-external {
+  display: block;
+}
+.fr-shell .config-links a:focus-visible {
+  outline: 2px solid var(--fasrun-brand-500);
+  outline-offset: -2px;
+}
+.fr-shell .config-links .config-caption {
+  margin-top: 10px;
+  min-height: 45px;
+  border-top: 1px solid var(--fasrun-border-default);
 }
 .config-center {
   height: 100dvh;
@@ -114,7 +144,7 @@ body:has(.config-center) {
   box-shadow: inset 3px 0 var(--fasrun-brand-600);
   font-weight: 600;
 }
-.config-center > main {
+.config-center > .config-content {
   min-width: 0;
   overflow: auto;
   margin: 16px;
@@ -123,11 +153,53 @@ body:has(.config-center) {
   border-radius: var(--fasrun-radius);
   box-shadow: var(--fasrun-shadow-xs);
 }
-.config-center > main > [role='alert'] {
+.config-center > .config-content > [role='alert'] {
   padding: 24px;
 }
+.fr-shell .fr-body > .app-content-slot:has(> .config-center) {
+  padding: 0;
+  overflow: hidden;
+}
+.fr-shell .config-center {
+  height: 100%;
+  min-width: 0;
+  grid-template-columns: 230px minmax(0, 1fr);
+  grid-template-rows: 46px minmax(0, 1fr);
+}
+.fr-shell .config-center > header {
+  box-shadow: var(--fasrun-shadow-sm);
+  z-index: 1;
+}
+.fr-shell .config-center > header h1 {
+  color: var(--fasrun-color-text-secondary);
+}
+.fr-shell .config-center > nav {
+  background: transparent;
+  border: 0;
+  padding: 10px 14px 16px 0;
+}
+.fr-shell .config-context {
+  border: 0;
+  gap: 6px;
+}
+.fr-shell .config-context strong {
+  font-size: 17px;
+}
+.fr-shell .config-center > nav h2 {
+  padding: 13px 20px 3px;
+}
+.fr-shell .config-center > nav button {
+  height: 34px;
+  font-size: 14px;
+}
+.fr-shell .config-center > .config-content {
+  margin: 10px 10px 10px 0;
+  display: block;
+  min-height: 0;
+}
 @media (max-width: 760px) {
-  .config-center {
+  .config-center,
+  .fr-shell .config-center {
     grid-template-columns: 100%;
     grid-template-rows: 56px auto minmax(0, 1fr);
   }
@@ -138,6 +210,7 @@ body:has(.config-center) {
   .config-center > header select {
     max-width: 30vw;
   }
+  .fr-shell .config-center > nav,
   .config-center > nav,
   .config-center > nav section {
     display: flex;
@@ -156,7 +229,8 @@ body:has(.config-center) {
     flex: none;
     max-width: 45vw;
   }
-  .config-center > main {
+  .config-center > .config-content,
+  .fr-shell .config-center > .config-content {
     margin: 8px;
   }
 }

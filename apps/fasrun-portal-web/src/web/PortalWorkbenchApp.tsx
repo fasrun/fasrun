@@ -469,6 +469,8 @@ function Workspace({
     : demoRole;
   const live = authSession?.apiBacked === true;
   const admin = center.surface !== 'workbench';
+  const orgAdmin = center.surface === 'org-admin';
+  const standalone = admin && !orgAdmin;
   const teamAdmin = center.surface === 'team-admin';
   const platformOnly = center.surface === 'platform-admin';
 
@@ -623,7 +625,7 @@ function Workspace({
   }));
 
   const isMobile = mobileViewport ?? windowMobile;
-  const toolbar = toolbarFor(currentPath);
+  const toolbar = orgAdmin ? 'none' : toolbarFor(currentPath);
   const section =
     currentPath === '/knowledge'
       ? new URLSearchParams(
@@ -672,7 +674,7 @@ function Workspace({
   useEffect(() => {
     const key = (event: KeyboardEvent) => {
       if (
-        (admin && event.key !== 'Escape') ||
+        (standalone && event.key !== 'Escape') ||
         event.defaultPrevented ||
         event.isComposing ||
         document.querySelector('.wc-dialog')
@@ -691,7 +693,7 @@ function Workspace({
         else if (intro === 'guide') closeGuide();
         return;
       }
-      if (admin || dialog || shortcuts) return;
+      if (standalone || dialog || shortcuts) return;
       if (cmd && event.key.toLowerCase() === 'k') {
         event.preventDefault();
         setCommandPaletteOpen((v) => !v);
@@ -721,7 +723,7 @@ function Workspace({
     window.addEventListener('keydown', key);
     return () => window.removeEventListener('keydown', key);
   }, [
-    admin,
+    standalone,
     intro,
     helpOpen,
     closeGuide,
@@ -1033,13 +1035,15 @@ function Workspace({
     setSettingsTab(tab);
     navigate('/settings');
   };
+  const [scopeConflict, setScopeConflict] = useState(false);
   useEffect(() => {
     function changed() {
-      notify(scopeChangedMessage, 'error');
+      if (admin) setScopeConflict(true);
+      else toast({ id: 'scope-changed', message: scopeChangedMessage, tone: 'error' });
     }
     window.addEventListener('fasrun:scope-changed', changed);
     return () => window.removeEventListener('fasrun:scope-changed', changed);
-  }, [notify]);
+  }, [admin, toast]);
   useEffect(() => {
     if (!live) return;
     const tab = new URLSearchParams(window.location.search).get('profile');
@@ -2208,18 +2212,17 @@ function Workspace({
             !item.path.startsWith('/admin/platform/') &&
             (!teamAdmin || teamPages.includes(item.path.slice(7))),
         );
-  const visibleNavItems = admin
+  const visibleNavItems = standalone
     ? adminNavItems
-    : platformOnly
-      ? []
-      : registry
-          .getVisibleNavItems('workbench', navPermissions)
-          .filter((item) => !live || livePaths.includes(item.path));
-  const groups = groupShellNav(visibleNavItems).map((section) => ({
-    ...section,
-    group: msg(teamAdmin ? (section.group === '组织管理' ? '团队管理' : '团队治理') : section.group),
-    links: section.links.map((link) => ({ ...link, label: msg(link.label), sidebarLabel: msg(link.sidebarLabel) })),
-  }));
+    : registry.getVisibleNavItems('workbench', navPermissions).filter((item) => !live || livePaths.includes(item.path));
+  const translatedGroups = (items: typeof visibleNavItems) =>
+    groupShellNav(items).map((section) => ({
+      ...section,
+      group: msg(teamAdmin ? (section.group === '组织管理' ? '团队管理' : '团队治理') : section.group),
+      links: section.links.map((link) => ({ ...link, label: msg(link.label), sidebarLabel: msg(link.sidebarLabel) })),
+    }));
+  const groups = translatedGroups(visibleNavItems);
+  const configGroups = orgAdmin ? translatedGroups(adminNavItems) : groups;
   const showBackupAlertStrip =
     !authSession &&
     platformOnly &&
@@ -2277,12 +2280,14 @@ function Workspace({
     provider: authSession?.provider,
     live,
   };
-  const showAgent = !admin && !platformOnly;
+  const showAgent = !standalone;
   const agentActive = showAgent && currentPath === '/agent';
   useEffect(() => {
     if (agentActive && panel === 'assistant') navigate('/', () => setPanel('assistant'));
   }, [agentActive, panel, navigate]);
-  const currentGroup = groups.find((group) => group.links.some((link) => link.item.path === currentPath));
+  const currentGroup = (orgAdmin ? configGroups : groups).find((group) =>
+    group.links.some((link) => link.item.path === currentPath),
+  );
   const currentPageTitle = agentActive
     ? 'Fasrun Agent'
     : (currentGroup?.links.find((link) => link.item.path === currentPath)?.label ??
@@ -2626,83 +2631,92 @@ function Workspace({
   const notificationsActive = currentPath === '/notifications';
   function openNotifications() {
     setDrawerOpen(false);
-    if (!notificationsActive) shell.open('notifications');
+    if (orgAdmin) navigate('/notifications');
+    else if (!notificationsActive) shell.open('notifications');
   }
   const notificationsLabel = msg('通知中心 · ') + unreadNotificationCount + msg(' 条未读');
-  if (admin) {
-    const allowed = adminNavItems.some((item) => item.path === currentPath);
-    const livePlatformPage =
-      live && platformOnly && !['/admin/platform/orgs', '/admin/platform/settings'].includes(currentPath);
+  const allowed = adminNavItems.some((item) => item.path === currentPath);
+  const livePlatformPage =
+    live && platformOnly && !['/admin/platform/orgs', '/admin/platform/settings'].includes(currentPath);
+  const configContent = admin ? (
+    <ConfigCenterLayout
+      center={center}
+      groups={configGroups}
+      path={currentPath}
+      orgName={orgName}
+      member={persona.memberId}
+      name={persona.displayName}
+      toggleTheme={toggleTheme}
+      dark={theme === 'dark'}
+      logout={exit}
+      navigate={navigate}
+      switchScope={(url) => guard(() => window.location.assign(url))}
+    >
+      {healthStatus === 'offline' && (
+        <div className="fr-banner" data-tone="offline">
+          {msg('集群离线')}
+        </div>
+      )}
+      {showBackupAlertStrip && (
+        <SystemBanner
+          tone="warning"
+          title={msg('平台备份告警')}
+          testId="global-backup-alert-banner"
+          action={
+            currentPath !== '/admin/platform/backups' ? (
+              <button
+                type="button"
+                data-testid="global-backup-alert-goto"
+                onClick={() => navigate('/admin/platform/backups')}
+              >
+                {msg('查看备份状态')}
+              </button>
+            ) : null
+          }
+        >
+          {msg('WAL 连续归档失败（累计')} {backupReport.status.walArchiveFailedCount}{' '}
+          {msg('次），请立即排查 Barman Cloud /\n              SeaweedFS SSE-S3。')}
+        </SystemBanner>
+      )}
+      {scopeConflict ? (
+        <section role="alert" data-testid="config-scope-conflict">
+          <p>配置范围与当前会话不一致，请刷新页面重新确认权限。</p>
+          <Button onClick={() => window.location.reload()}>刷新页面</Button>
+        </section>
+      ) : !allowed || resolution.status !== 'ok' ? (
+        <section role="alert" data-testid="page-forbidden">
+          {msg('无权限访问')}
+        </section>
+      ) : livePlatformPage ? (
+        <LivePlatformPage path={currentPath} />
+      ) : tenantAdmin &&
+        (bindings.loading ||
+          (missingRuntime &&
+            !runtimeSource.snapshot &&
+            !runtimeSource.failed &&
+            persona.permissions.has('work.view'))) ? (
+        <PageSkeleton path={currentPath} />
+      ) : tenantAdmin && (bindings.loadFailed || missingRuntime) ? (
+        <section role="alert">
+          <p>{msg('当前页面暂不可用')}</p>
+          <Button
+            onClick={() => {
+              bindings.refresh();
+              void runtimeSource.refresh();
+            }}
+          >
+            重试
+          </Button>
+        </section>
+      ) : (
+        resolution.page.render(ctx)
+      )}
+    </ConfigCenterLayout>
+  ) : null;
+  if (standalone) {
     return (
       <FasrunThemeProvider theme={theme}>
-        <ConfigCenterLayout
-          center={center}
-          groups={groups}
-          path={currentPath}
-          orgName={orgName}
-          member={persona.memberId}
-          name={persona.displayName}
-          toggleTheme={toggleTheme}
-          dark={theme === 'dark'}
-          logout={exit}
-          navigate={navigate}
-          switchScope={(url) => guard(() => window.location.assign(url))}
-        >
-          {healthStatus === 'offline' && (
-            <div className="fr-banner" data-tone="offline">
-              {msg('集群离线')}
-            </div>
-          )}
-          {showBackupAlertStrip && (
-            <SystemBanner
-              tone="warning"
-              title={msg('平台备份告警')}
-              testId="global-backup-alert-banner"
-              action={
-                currentPath !== '/admin/platform/backups' ? (
-                  <button
-                    type="button"
-                    data-testid="global-backup-alert-goto"
-                    onClick={() => navigate('/admin/platform/backups')}
-                  >
-                    {msg('查看备份状态')}
-                  </button>
-                ) : null
-              }
-            >
-              {msg('WAL 连续归档失败（累计')} {backupReport.status.walArchiveFailedCount}{' '}
-              {msg('次），请立即排查 Barman Cloud /\n              SeaweedFS SSE-S3。')}
-            </SystemBanner>
-          )}
-          {!allowed || resolution.status !== 'ok' ? (
-            <section role="alert" data-testid="page-forbidden">
-              {msg('无权限访问')}
-            </section>
-          ) : livePlatformPage ? (
-            <LivePlatformPage path={currentPath} />
-          ) : tenantAdmin &&
-            (bindings.loading ||
-              (missingRuntime &&
-                !runtimeSource.snapshot &&
-                !runtimeSource.failed &&
-                persona.permissions.has('work.view'))) ? (
-            <PageSkeleton path={currentPath} />
-          ) : tenantAdmin && (bindings.loadFailed || missingRuntime) ? (
-            <section role="alert">
-              <p>{msg('当前页面暂不可用')}</p>
-              <Button
-                onClick={() => {
-                  bindings.refresh();
-                  void runtimeSource.refresh();
-                }}
-              >
-                重试
-              </Button>
-            </section>
-          ) : (
-            resolution.page.render(ctx)
-          )}
-        </ConfigCenterLayout>
+        {configContent}
         {dialog && (
           <ConfirmDialog
             title={dialog.title}
@@ -2941,6 +2955,10 @@ function Workspace({
           entries={center.entries}
           mini={mini}
           open={popup === 'config'}
+          preview={() => {
+            setTip(null);
+            setPopup('config');
+          }}
           toggle={() => shell.toggle('config')}
           close={closeFooterMenu}
         />
@@ -2955,6 +2973,7 @@ function Workspace({
             onExpandedChange={(open) => setPopup(open ? 'user' : '')}
             productVersion={live ? productVersion : undefined}
             scopeSwitcher={
+              !orgAdmin &&
               workspace.scopes.workbenchScopes.length > 0 && (
                 <ScopeSwitcher
                   {...workspace}
@@ -3311,7 +3330,7 @@ function Workspace({
                 {msg('节点暂不可用。')}
               </SystemBanner>
             )}
-            {!platformOnly && persona.permissions.has('work.view') && (
+            {!admin && persona.permissions.has('work.view') && (
               <WorkbenchBanner
                 key={bannerScope}
                 scopeKey={bannerScope}
@@ -3339,143 +3358,144 @@ function Workspace({
               }}
             >
               {guideEnabled && currentPath === '/' && <GuideBar guide={guide} />}
-              {pure && resolution.status === 'ok' ? (
-                <>
-                  <section className="fr-blueprint" data-testid="shell-content-slot">
-                    <strong>
-                      {msg('内容插槽 ·')} {teamName} / {currentPageTitle}
-                    </strong>
-                    <p>{msg('当前框架处于「无内容」纯净模式，可直接体验顶栏与侧栏的全局交互。')}</p>
-                    <button type="button" onClick={() => setPure(false)}>
-                      {msg('返回业务页面')}
-                    </button>
-                  </section>
-                </>
-              ) : (
-                <KnowledgeSection.Provider key={section} value={section}>
-                  <PageToolbar.Provider
-                    value={
-                      toolbar === 'library' && toolbarTarget && !scopePending
-                        ? ({ label, onClick, disabled }) =>
-                            createPortal(
-                              <button
-                                type="button"
-                                data-testid="toolbar-create"
-                                aria-label={label}
-                                data-shell-tip={label}
-                                onClick={onClick}
-                                disabled={disabled}
-                              >
-                                <Plus size={16} aria-hidden="true" />
-                              </button>,
-                              toolbarTarget,
-                            )
-                        : null
-                    }
-                  >
-                    {scopePending && <PageSkeleton path={currentPath} />}
-                    <div className="fr-content" ref={settingsRoot} hidden={scopePending}>
-                      {agentActive && <AgentPage onSearch={openSearch} />}
-                      {agentActive ? null : live && currentPath === '/settings' && resolution.status === 'ok' ? (
-                        <ProfileCenter
-                          {...profileProps}
-                          key={JSON.stringify([orgId, persona.memberId])}
-                          full
-                          close={() => navigate(settingsReturn.current)}
-                          switchView={(tab) =>
-                            navigate(settingsReturn.current, () => {
-                              setSettingsTab(tab);
-                              shell.open('profile');
-                            })
-                          }
-                        />
-                      ) : live && currentPath === '/search' && resolution.status === 'ok' && !platformOnly ? (
-                        <SearchResultsPage
-                          key={[orgId, teamId, searchQuery].join('/')}
-                          state={scopedState}
-                          actions={actions}
-                          initialQuery={searchQuery}
-                          onBack={() => navigate(searchReturn.current)}
-                          onNavigate={navigate}
-                        />
-                      ) : live && currentPath === '/about' ? (
-                        <LiveAbout key={orgId} home={() => navigate('/')} />
-                      ) : live && !platformOnly && livePaths.includes(currentPath) ? (
-                        <TenantPage
-                          assistantRevision={assistantRevision}
-                          {...(local?.wizard || retainedDraft ? { wizard: local?.wizard ?? retainedDraft! } : {})}
-                          rememberWizard={rememberWizard}
-                          startWizard={startWizard}
-                          openAssistant={() => shell.open('assistant')}
-                          onOpenQuickCreate={canQuickCreate ? handleCreateWork : undefined}
-                          key={
-                            isWorkPage(currentPath)
-                              ? JSON.stringify([orgId, teamId, persona.memberId, '/works'])
-                              : currentPath === '/todos' || currentPath === '/machines'
-                                ? JSON.stringify([orgId, teamId, persona.memberId, currentPath])
-                                : [orgId, teamId, currentPath, selectedWorkId, destinationQuery].join('/')
-                          }
-                          session={authSession}
-                          path={currentPath}
-                          workId={selectedWorkId}
-                          syncBrowserUrl={syncBrowserUrl}
-                          workTab={selectedWorkTab}
-                          destinationQuery={destinationQuery}
-                          navigate={navigate}
-                          openConnections={() => openSettings('connections')}
-                          inbox={inbox}
-                          notify={notify}
-                          onSummary={setSummary}
-                          onHomeReady={onHomeReady}
-                          onDirtyChange={markDirty}
-                          openWork={(id, tab = 'spec', runId) => {
-                            markDirty(false);
-                            const params = new URLSearchParams({ work: id, tab });
-                            if (runId) params.set('run', runId);
-                            navigate('/works/detail?' + params.toString());
-                          }}
-                        />
-                      ) : live && !admin && currentPath !== '/settings' ? (
-                        <section>
-                          <h1>{msg('当前页面暂不可用')}</h1>
-                          <button type="button" onClick={() => navigate('/')}>
-                            {msg('前往仪表盘')}
-                          </button>
-                        </section>
-                      ) : resolution.status === 'ok' ? (
-                        resolution.page.render(ctx)
-                      ) : resolution.status === 'forbidden' ? (
-                        <section role="alert" data-testid="page-forbidden">
-                          <h1>{msg('无权限访问')}</h1>
-                          <p>
-                            {msg('当前角色缺少访问「')}
-                            {resolution.page.title}
-                            {msg('」所需的权限。')}
-                          </p>
-                        </section>
-                      ) : (
-                        <WorkbenchHomePage
-                          memberId={persona.memberId}
-                          cards={homeCards}
-                          onOpenWork={(id, tab) => orchestrationActions.onOpenWorkDetail(id, tab)}
-                          onOpenQuickCreate={showCreateWork ? handleCreateWork : undefined}
-                          memberName={persona.displayName}
-                          getRun={(id) =>
-                            getHomeRun(
-                              id,
-                              persona.permissions.has('cost.view') && persona.permissions.has('insight.usage_view'),
-                            )
-                          }
-                          onDirtyChange={markDirty}
-                          state={scopedState}
-                          actions={actions}
-                          onNavigate={navigate}
-                        />
-                      )}
-                    </div>
-                  </PageToolbar.Provider>
-                </KnowledgeSection.Provider>
-              )}
+              {configContent ??
+                (pure && resolution.status === 'ok' ? (
+                  <>
+                    <section className="fr-blueprint" data-testid="shell-content-slot">
+                      <strong>
+                        {msg('内容插槽 ·')} {teamName} / {currentPageTitle}
+                      </strong>
+                      <p>{msg('当前框架处于「无内容」纯净模式，可直接体验顶栏与侧栏的全局交互。')}</p>
+                      <button type="button" onClick={() => setPure(false)}>
+                        {msg('返回业务页面')}
+                      </button>
+                    </section>
+                  </>
+                ) : (
+                  <KnowledgeSection.Provider key={section} value={section}>
+                    <PageToolbar.Provider
+                      value={
+                        toolbar === 'library' && toolbarTarget && !scopePending
+                          ? ({ label, onClick, disabled }) =>
+                              createPortal(
+                                <button
+                                  type="button"
+                                  data-testid="toolbar-create"
+                                  aria-label={label}
+                                  data-shell-tip={label}
+                                  onClick={onClick}
+                                  disabled={disabled}
+                                >
+                                  <Plus size={16} aria-hidden="true" />
+                                </button>,
+                                toolbarTarget,
+                              )
+                          : null
+                      }
+                    >
+                      {scopePending && <PageSkeleton path={currentPath} />}
+                      <div className="fr-content" ref={settingsRoot} hidden={scopePending}>
+                        {agentActive && <AgentPage onSearch={openSearch} />}
+                        {agentActive ? null : live && currentPath === '/settings' && resolution.status === 'ok' ? (
+                          <ProfileCenter
+                            {...profileProps}
+                            key={JSON.stringify([orgId, persona.memberId])}
+                            full
+                            close={() => navigate(settingsReturn.current)}
+                            switchView={(tab) =>
+                              navigate(settingsReturn.current, () => {
+                                setSettingsTab(tab);
+                                shell.open('profile');
+                              })
+                            }
+                          />
+                        ) : live && currentPath === '/search' && resolution.status === 'ok' && !platformOnly ? (
+                          <SearchResultsPage
+                            key={[orgId, teamId, searchQuery].join('/')}
+                            state={scopedState}
+                            actions={actions}
+                            initialQuery={searchQuery}
+                            onBack={() => navigate(searchReturn.current)}
+                            onNavigate={navigate}
+                          />
+                        ) : live && currentPath === '/about' ? (
+                          <LiveAbout key={orgId} home={() => navigate('/')} />
+                        ) : live && !platformOnly && livePaths.includes(currentPath) ? (
+                          <TenantPage
+                            assistantRevision={assistantRevision}
+                            {...(local?.wizard || retainedDraft ? { wizard: local?.wizard ?? retainedDraft! } : {})}
+                            rememberWizard={rememberWizard}
+                            startWizard={startWizard}
+                            openAssistant={() => shell.open('assistant')}
+                            onOpenQuickCreate={canQuickCreate ? handleCreateWork : undefined}
+                            key={
+                              isWorkPage(currentPath)
+                                ? JSON.stringify([orgId, teamId, persona.memberId, '/works'])
+                                : currentPath === '/todos' || currentPath === '/machines'
+                                  ? JSON.stringify([orgId, teamId, persona.memberId, currentPath])
+                                  : [orgId, teamId, currentPath, selectedWorkId, destinationQuery].join('/')
+                            }
+                            session={authSession}
+                            path={currentPath}
+                            workId={selectedWorkId}
+                            syncBrowserUrl={syncBrowserUrl}
+                            workTab={selectedWorkTab}
+                            destinationQuery={destinationQuery}
+                            navigate={navigate}
+                            openConnections={() => openSettings('connections')}
+                            inbox={inbox}
+                            notify={notify}
+                            onSummary={setSummary}
+                            onHomeReady={onHomeReady}
+                            onDirtyChange={markDirty}
+                            openWork={(id, tab = 'spec', runId) => {
+                              markDirty(false);
+                              const params = new URLSearchParams({ work: id, tab });
+                              if (runId) params.set('run', runId);
+                              navigate('/works/detail?' + params.toString());
+                            }}
+                          />
+                        ) : live && !admin && currentPath !== '/settings' ? (
+                          <section>
+                            <h1>{msg('当前页面暂不可用')}</h1>
+                            <button type="button" onClick={() => navigate('/')}>
+                              {msg('前往仪表盘')}
+                            </button>
+                          </section>
+                        ) : resolution.status === 'ok' ? (
+                          resolution.page.render(ctx)
+                        ) : resolution.status === 'forbidden' ? (
+                          <section role="alert" data-testid="page-forbidden">
+                            <h1>{msg('无权限访问')}</h1>
+                            <p>
+                              {msg('当前角色缺少访问「')}
+                              {resolution.page.title}
+                              {msg('」所需的权限。')}
+                            </p>
+                          </section>
+                        ) : (
+                          <WorkbenchHomePage
+                            memberId={persona.memberId}
+                            cards={homeCards}
+                            onOpenWork={(id, tab) => orchestrationActions.onOpenWorkDetail(id, tab)}
+                            onOpenQuickCreate={showCreateWork ? handleCreateWork : undefined}
+                            memberName={persona.displayName}
+                            getRun={(id) =>
+                              getHomeRun(
+                                id,
+                                persona.permissions.has('cost.view') && persona.permissions.has('insight.usage_view'),
+                              )
+                            }
+                            onDirtyChange={markDirty}
+                            state={scopedState}
+                            actions={actions}
+                            onNavigate={navigate}
+                          />
+                        )}
+                      </div>
+                    </PageToolbar.Provider>
+                  </KnowledgeSection.Provider>
+                ))}
             </main>
           </div>
           {panel === 'profile' && (
