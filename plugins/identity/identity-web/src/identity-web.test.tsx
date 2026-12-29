@@ -3,6 +3,7 @@ import { OrganizationPermissions } from './OrganizationPermissions.js';
 // Unit, DOM & accessibility tests for @fasrun/plugin-identity-web (SF-7 T008, D-2, D-8, TC-UI-002).
 import type { DirectoryData } from './MemberManagement.js';
 import { ROLE_LABELS_ZH } from './role-labels.js';
+import { OrganizationAccounts } from './OrganizationAccounts.js';
 import { XINGHE_PLATFORM_SETTINGS } from './xinghe-platform-data.js';
 import axe from 'axe-core';
 import { act, type ReactElement } from 'react';
@@ -1540,6 +1541,99 @@ it('filters organization invitation records in a dialog and opens the accepted m
     expect(container.querySelector('.om-records')).toBeNull();
     expect(container.querySelector('[role=dialog]')?.textContent).toContain('joined@example.org');
     expect(container.querySelector('.om-page')).toBeTruthy();
+  } finally {
+    unmount();
+  }
+});
+
+it('keeps Feishu tests on the saved configuration', async () => {
+  const settings = {
+    ...XINGHE_PLATFORM_SETTINGS,
+    notificationChannels: {
+      ...XINGHE_PLATFORM_SETTINGS.notificationChannels,
+      feishuEnabled: true,
+      feishuAppId: 'cli_before',
+    },
+  };
+  const saved = { ...settings, notificationChannels: { ...settings.notificationChannels, feishuAppId: 'cli_after' } };
+  const test = vi.fn().mockResolvedValue(undefined),
+    save = vi.fn().mockResolvedValue(saved);
+  const { container, unmount } = renderElement(
+    <PlatformSettingsPage
+      api={{ load: () => Promise.resolve(save.mock.calls.length ? saved : settings), save, test }}
+    />,
+  );
+  try {
+    await act(async () => {
+      await Promise.resolve();
+    });
+    const field = container.querySelector<HTMLInputElement>('[name=feishuAppId]')!;
+    const send = field.form!.querySelector<HTMLButtonElement>('button[type=button]')!;
+    act(() => {
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(field, 'cli_after');
+      field.dispatchEvent(new Event('input', { bubbles: true }));
+    });
+    await act(async () => {
+      await Promise.resolve();
+      send.click();
+    });
+    expect(test).not.toHaveBeenCalled();
+    expect(container.textContent).toContain('请先保存飞书通知设置');
+    await act(async () => {
+      await Promise.resolve();
+      field.form!.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
+    });
+    expect(save).toHaveBeenCalledWith({ notificationChannels: { feishuEnabled: true, feishuAppId: 'cli_after' } });
+    await act(async () => {
+      await Promise.resolve();
+      send.click();
+    });
+    expect(test).toHaveBeenCalledWith('', 'feishu');
+  } finally {
+    unmount();
+  }
+});
+it('renders failed notifications separately and retries only the selected delivery', async () => {
+  const read = vi
+    .fn()
+    .mockResolvedValueOnce({ accountProviders: {} })
+    .mockResolvedValueOnce({
+      items: [
+        {
+          id: 'mail/1',
+          channel: 'email',
+          recipientMemberId: 'mem',
+          updatedAt: '2026-01-01',
+          attempts: 4,
+          lastError: 'HTTP 503',
+        },
+      ],
+    })
+    .mockResolvedValue({ items: [] });
+  const write = vi.fn().mockRejectedValueOnce(Error()).mockResolvedValue({});
+  const { container, unmount } = renderElement(
+    <OrganizationAccounts orgId="org" orgName="组织" actorId="admin" api={{ read, write, refreshScopes: vi.fn() }}>
+      {null}
+    </OrganizationAccounts>,
+  );
+  try {
+    await act(async () => {
+      await Promise.resolve();
+    });
+    const retry = container.querySelector<HTMLButtonElement>('.oa-failure button')!;
+    expect(container.querySelector('.oa-failure')?.textContent).toContain('HTTP 503');
+    await act(async () => {
+      await Promise.resolve();
+      retry.click();
+    });
+    expect(container.textContent).toContain('重新投递失败');
+    await act(async () => {
+      await Promise.resolve();
+      retry.click();
+    });
+    expect(write).toHaveBeenCalledWith('notification-outbox/mail%2F1/retry', {});
+    expect(container.querySelector('.oa-failure')).toBeNull();
+    expect(container.textContent).toContain('暂无失败');
   } finally {
     unmount();
   }

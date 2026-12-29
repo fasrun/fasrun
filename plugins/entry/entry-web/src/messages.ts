@@ -182,6 +182,7 @@ export const messages = createMessages({
   代码评审: ['Code review', '程式碼評審'],
   插件评审: ['Plugin review', '插件評審'],
   合并审批: ['Merge approval', '合併審批'],
+  'CI 放行': ['CI release', 'CI 放行'],
   发布审批: ['Release approval', '發佈審批'],
   策略确认: ['Policy confirmation', '策略確認'],
   工作转交: ['Work transfer', '工作轉交'],

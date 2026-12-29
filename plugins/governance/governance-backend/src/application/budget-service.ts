@@ -385,6 +385,10 @@ export function createGovernanceBudgetService(options: CreateGovernanceBudgetSer
         approvedBy: input.actorId,
         reason: input.payload.reason ?? null,
       });
+      if (!updated)
+        throw new FasrunError(ErrorCodes.CONFLICT, '预算放行请求已处理', {
+          problemCode: 'governance.budget_release_already_decided',
+        });
       await options.audit.record(
         { orgId: input.orgId, actorId: input.actorId, requestId: input.requestId },
         input.payload.decision === 'approved'
@@ -398,7 +402,7 @@ export function createGovernanceBudgetService(options: CreateGovernanceBudgetSer
           reason: input.payload.reason ?? null,
         },
       );
-      return updated!;
+      return updated;
     },
   };
 }

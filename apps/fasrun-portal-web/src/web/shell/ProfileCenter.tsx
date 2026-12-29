@@ -447,23 +447,25 @@ export function ProfileCenter(props: Props) {
               </div>
             )}
             {provider}
-            <div className="pc-item fr-setting-row" data-testid="feishu-binding">
-              <MessageSquare size={16} />
-              <div>
-                <b>{t('飞书', 'Feishu', '飛書')}</b>{' '}
-                {feishu && <code>{feishu.externalUsername || feishu.externalUserId}</code>}{' '}
-                <span className={feishu ? 'pc-ok' : 'pc-label'}>
-                  {feishu ? linked : t('未关联', 'Not linked', '未關聯')}
-                </span>
-                {feishu && (
-                  <small>
-                    {feishu.externalUsername
-                      ? feishu.externalUserId
-                      : t('消息卡片通知', 'Message cards', '訊息卡片通知')}
-                  </small>
-                )}
+            {data && !loading && !loadFailed && (
+              <div className="pc-item fr-setting-row" data-testid="feishu-binding">
+                <MessageSquare size={16} />
+                <div>
+                  <b>{t('飞书', 'Feishu', '飛書')}</b>{' '}
+                  {feishu && <code>{feishu.externalUsername || feishu.externalUserId}</code>}{' '}
+                  <span className={feishu ? 'pc-ok' : 'pc-label'}>
+                    {feishu ? linked : t('未关联', 'Not linked', '未關聯')}
+                  </span>
+                  {feishu && (
+                    <small>
+                      {feishu.externalUsername
+                        ? feishu.externalUserId
+                        : t('消息卡片通知', 'Message cards', '訊息卡片通知')}
+                    </small>
+                  )}
+                </div>
               </div>
-            </div>
+            )}
 
             {data && (
               <div className="pc-item fr-setting-row">

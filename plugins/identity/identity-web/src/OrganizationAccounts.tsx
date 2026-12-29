@@ -219,6 +219,7 @@ function DeliveryFailures({ api }: { api: NonNullable<OrganizationInfoProps['api
     mark(id);
     try {
       await api.write('notification-outbox/' + encodeURIComponent(id) + '/retry', {});
+      setRows((current) => current?.filter((row) => row.id !== id));
       reload((n) => n + 1);
     } catch {
       fail('重新投递失败，请刷新后重试');
@@ -227,7 +228,7 @@ function DeliveryFailures({ api }: { api: NonNullable<OrganizationInfoProps['api
     }
   }
   return (
-    <article>
+    <article className="oa-failures">
       <header>
         <strong>通知投递失败记录</strong>
         <Button size="sm" disabled={!!pending} onClick={() => reload((n) => n + 1)}>
@@ -237,9 +238,14 @@ function DeliveryFailures({ api }: { api: NonNullable<OrganizationInfoProps['api
       {error && <p role="alert">{error}</p>}
       {!error && !rows?.length && <div>{rows ? '暂无失败的飞书或邮件投递' : '正在加载…'}</div>}
       {rows?.map((row) => (
-        <div className="oa-status" key={row.id}>
-          <b>{row.channel === 'email' ? '邮件' : '飞书'}</b> {row.recipientMemberId} ·{' '}
-          {new Date(row.updatedAt).toLocaleString()} · 已尝试 {row.attempts} 次 · {row.lastError}
+        <div className="oa-failure" key={row.id}>
+          <div>
+            <strong>{row.channel === 'email' ? '邮件' : '飞书'}</strong> · {row.lastError || '投递失败'}
+            <small>
+              {row.recipientMemberId} · <time dateTime={row.updatedAt}>{new Date(row.updatedAt).toLocaleString()}</time>{' '}
+              · 已尝试 {row.attempts} 次
+            </small>
+          </div>
           <Button size="sm" disabled={!!pending} onClick={() => void retry(row.id)}>
             {pending === row.id ? '提交中…' : '重试'}
           </Button>

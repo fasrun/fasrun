@@ -48,7 +48,9 @@ import {
 import { createFeishuSimulator, createTestDatabase, type FeishuSimulator, type TestDatabase } from '@fasrun/test-utils';
 import pg from 'pg';
 import { pino } from 'pino';
-import { afterEach, describe, expect, inject, it } from 'vitest';
+import { afterEach, describe, expect, inject, it, vi } from 'vitest';
+import { createGovernanceRepository } from '@fasrun/plugin-governance-backend';
+import { createSpecRepository } from '@fasrun/plugin-spec-backend';
 import { createCoreHost, type CoreHost } from './host.js';
 
 const REPO_ROOT = fileURLToPath(new URL('../../..', import.meta.url));
@@ -1105,6 +1107,10 @@ it('delivers compulsory decision cards, rejects unauthorized callbacks and refre
   });
   simulators.push(sim);
   const server = Fastify();
+  const allowPatch = Promise.withResolvers<void>();
+  server.addHook('onRequest', async (request) => {
+    if (request.url.endsWith('/update-card')) await allowPatch.promise;
+  });
   registerFeishuInternalRoutes(server, {
     internalToken,
     resolveAdapter: () =>
@@ -1145,7 +1151,12 @@ it('delivers compulsory decision cards, rejects unauthorized callbacks and refre
       eventType: 'card.action.trigger',
       payloadSummary: {},
     };
+    const firstClaim = await storeClient.submitInbox(receipt);
+    expect(firstClaim.inserted).toBe(true);
+    expect((await storeClient.submitInbox(receipt)).duplicate).toBe(true);
+    await storeClient.releaseFeishuClaim(orgId, integrationId, firstClaim.inboxId!);
     expect((await storeClient.submitInbox(receipt)).inserted).toBe(true);
+    await storeClient.releaseFeishuClaim(orgId, integrationId, firstClaim.inboxId!);
     expect((await storeClient.submitInbox(receipt)).duplicate).toBe(true);
     for (const m of [teamLead, regularMember, secAdmin1])
       await directory.linkExternalAccount({
@@ -1165,20 +1176,40 @@ it('delivers compulsory decision cards, rejects unauthorized callbacks and refre
       actorId,
       channels: ['workbench'],
     });
-    const create = () =>
+    const repo = createGovernanceRepository(createDatabaseService(stack.appPool, 'governance'));
+    const policy = (await repo.listBudgetPolicies(orgId))[0]!;
+    const release = () =>
+      repo.createBudgetRelease({
+        orgId,
+        workId: work.id,
+        executionId: newId('exe'),
+        budgetPolicyId: policy.id,
+        requestedBy: teamLead.id,
+        actorId,
+        reason: '预算上限',
+      });
+    const create = (
+      gateId: string,
+      kind: 'spec_review' | 'release_approval' | 'work_transfer' | 'ci_release' = 'release_approval',
+    ) =>
       svc.createTodo({
         orgId,
         teamId,
         actorId,
         requestId: newId('req'),
         workId: work.id,
-        gateId: newId('gat'),
-        kind: 'release_approval',
-        title: '受限放行请求',
+        gateId,
+        kind,
+        title: kind === 'release_approval' ? '受限放行请求' : kind,
         assigneeMemberIds: [memberId],
-        decisionCard: { blockingReason: '预算上限', options: [{ id: 'approve', value: 'approve', label: '批准' }] },
+        decisionCard: {
+          blockingReason: '预算上限',
+          allowFreeTextAnswer: true,
+          options: [{ id: 'approve_release', value: 'approved', label: '批准' }],
+        },
       });
-    const todo = await create();
+    const budgetRelease = await release();
+    const todo = await create(budgetRelease.id);
     expect(
       (await svc.listOutboxEntries(orgId)).filter((e) => e.recipientMemberId === memberId).map((e) => e.channel),
     ).toEqual(expect.arrayContaining(['feishu', 'email']));
@@ -1190,7 +1221,8 @@ it('delivers compulsory decision cards, rejects unauthorized callbacks and refre
     expect(wire).toContain('https://workbench.xinghe.test/todos?todo=');
     expect(wire).toContain('"callback"');
     const headers = { [FEISHU_INTERNAL_TOKEN_HEADER]: internalToken };
-    const click = async (id: string) =>
+    expect(wire).not.toContain('clarification');
+    const click = async (id: string, target = todo, mid = messageId) =>
       (
         await host.backend.server.inject({
           method: 'POST',
@@ -1200,19 +1232,55 @@ it('delivers compulsory decision cards, rejects unauthorized callbacks and refre
             orgId,
             integrationId,
             openId: 'ou_' + id,
-            messageId,
+            messageId: mid,
             value: {
-              todoId: todo.id,
+              todoId: target.id,
               workId: work.id,
-              gateId: todo.gateId,
-              optionId: 'approve',
-              optionValue: 'approve',
+              gateId: target.gateId,
+              optionId: 'approve_release',
+              optionValue: 'approved',
             },
           },
         })
       ).json<{ toast: { type: string; content: string } }>();
     expect((await click(teamLead.id)).toast.content).toContain('触发人');
     expect((await click(memberId)).toast.content).toContain('权限');
+    expect((await repo.findBudgetReleaseById(orgId, todo.gateId))?.status).toBe('pending');
+    for (const kind of ['work_transfer', 'ci_release'] as const) {
+      const jump = await create(newId('gat'), kind);
+      await svc.dispatchPendingOutbox(orgId);
+      const jumpWire = JSON.stringify(sim.listMessages().find((m) => JSON.stringify(m.card).includes(jump.id))?.card);
+      expect(jumpWire).toContain('open_url');
+      expect(jumpWire).not.toContain('callback');
+      expect(jumpWire).not.toContain('clarification');
+      expect((await click(memberId, jump)).toast.type).toBe('error');
+      expect((await svc.getTodo(orgId, jump.id))?.status).toBe('pending');
+    }
+    await authz.assignRole({
+      orgId,
+      memberId,
+      roleCode: 'requirement_reviewer',
+      scopeType: 'team',
+      scopeRefId: teamId,
+      actorId,
+      requestId: newId('req'),
+    });
+    const specs = createSpecRepository(createDatabaseService(stack.appPool, 'spec'));
+    for (const layer of ['requirements', 'design'] as const) {
+      const item = await specs.insertSpecLayer({
+        orgId,
+        workId: work.id,
+        layer,
+        contentDataRef: 'ref://test/' + layer,
+        createdBy: actorId,
+      });
+      await specs.updateSpecLayerReviewState({ orgId, specLayerId: item.id, status: 'in_review' });
+    }
+    const review = await create('spec_review:' + work.id + ':gate', 'spec_review');
+    await svc.dispatchPendingOutbox(orgId);
+    const reviewId = (await svc.getTodo(orgId, review.id))!.externalCardRefs[0]!.messageId!;
+    expect((await click(memberId, review, reviewId)).toast.content).toContain('权限');
+    expect((await svc.getTodo(orgId, review.id))?.status).toBe('pending');
     const qa = (id: string, team?: string, question = '待办概览') =>
       host.backend.server.inject({
         method: 'POST',
@@ -1274,13 +1342,37 @@ it('delivers compulsory decision cards, rejects unauthorized callbacks and refre
       actorId,
       requestId: newId('req'),
     });
-    expect(await click(memberId)).toMatchObject({
-      toast: { type: 'success' },
-      card: { type: 'raw', data: { header: { template: 'green' } } },
-    });
+    // A blocked outbound PATCH must not delay the interactive callback.
+    try {
+      const result = await click(memberId);
+      expect(result).toMatchObject({
+        toast: { type: 'success' },
+        card: { type: 'raw', data: { header: { template: 'green' } } },
+      });
+      expect(JSON.stringify(sim.getMessage(messageId)?.card)).not.toContain('在 飞书 处理');
+    } finally {
+      allowPatch.resolve();
+    }
     expect((await svc.getTodo(orgId, todo.id))?.resolvedChannel).toBe('feishu');
-    expect(JSON.stringify(sim.getMessage(messageId)?.card)).toContain('在 飞书 处理');
-    const second = await create();
+    expect(await repo.findBudgetReleaseById(orgId, todo.gateId)).toMatchObject({
+      status: 'approved',
+      approvedBy: memberId,
+    });
+    await vi.waitFor(() => expect(JSON.stringify(sim.getMessage(messageId)?.card)).toContain('在 飞书 处理'));
+    const failed = await create((await release()).id);
+    await svc.dispatchPendingOutbox(orgId);
+    const failedId = (await svc.getTodo(orgId, failed.id))!.externalCardRefs[0]!.messageId!;
+    await host.governanceBudgetService.decideBudgetRelease({
+      orgId,
+      releaseId: failed.gateId,
+      actorId,
+      requestId: newId('req'),
+      payload: { decision: 'rejected' },
+    });
+    expect((await click(memberId, failed, failedId)).toast.type).toBe('error');
+    expect((await svc.getTodo(orgId, failed.id))?.status).toBe('pending');
+    expect((await repo.findBudgetReleaseById(orgId, failed.gateId))?.status).toBe('rejected');
+    const second = await create((await release()).id);
     await svc.dispatchPendingOutbox(orgId);
     const secondId = (await svc.getTodo(orgId, second.id))!.externalCardRefs[0]!.messageId!;
     await svc.resolveTodo({
@@ -1291,15 +1383,16 @@ it('delivers compulsory decision cards, rejects unauthorized callbacks and refre
       requestId: newId('req'),
       channel: 'workbench',
       decision: 'approve',
-      selectedOptionId: 'approve',
+      selectedOptionId: 'approve_release',
     });
     expect(JSON.stringify(sim.getMessage(secondId)?.card)).toContain('在 工作台 处理');
     await directoryRepo.deactivateOrganization(orgId);
+    await expect(storeClient.getIntegration(orgId, integrationId)).rejects.toMatchObject({ details: { status: 403 } });
     expect((await click(memberId)).toast.content).toContain('组织已停用');
     expect((await qa(memberId)).statusCode).toBe(403);
     expect(
       (await stack.audit.list?.(orgId, 100))?.filter((row) => row.action === 'entry.feishu_card_denied'),
-    ).toHaveLength(5);
+    ).toHaveLength(9);
   } finally {
     await server.close();
   }

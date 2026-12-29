@@ -88,6 +88,7 @@ export interface ConnectInboxRepository {
     | { readonly inserted: false; readonly pending?: { inboxId: string; discussionId: string } }
   >;
 
+  releaseFeishuClaim(orgId: string, integrationId: string, inboxId: string): Promise<void>;
   markInboxProcessed(
     orgId: string,
     inboxId: string,
@@ -191,6 +192,20 @@ export function createConnectInboxRepository(database: OrgScopedDatabaseService)
       });
     },
 
+    async releaseFeishuClaim(orgId, integrationId, inboxId) {
+      await database.withOrg(orgId, async (tx) => {
+        await tx
+          .delete(webhookInbox)
+          .where(
+            and(
+              eq(webhookInbox.orgId, orgId),
+              eq(webhookInbox.integrationId, integrationId),
+              eq(webhookInbox.provider, 'feishu'),
+              eq(webhookInbox.id, inboxId),
+            ),
+          );
+      });
+    },
     async markInboxProcessed(orgId, inboxId, processedAt, issue) {
       await database.withOrg(orgId, async (tx) => {
         await tx

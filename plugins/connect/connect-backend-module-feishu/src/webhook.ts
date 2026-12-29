@@ -18,7 +18,8 @@ interface Credentials {
 }
 interface Hooks {
   credentials(orgId: string, integrationId: string): Promise<Credentials | undefined>;
-  claim(orgId: string, integrationId: string, id: string, type: string): Promise<boolean>;
+  claim(orgId: string, integrationId: string, id: string, type: string): Promise<string | undefined>;
+  release(orgId: string, integrationId: string, inboxId: string): Promise<void>;
   action(input: Obj): Promise<unknown>;
   question(input: FeishuMentionQuestionEvent): Promise<unknown>;
 }
@@ -26,36 +27,42 @@ interface Hooks {
 function authenticate(rawBody: string, headers: Obj, credentials: Credentials) {
   const { encryptKey, verificationToken } = credentials;
   let payload = object(JSON.parse(rawBody));
-  if (encryptKey) {
-    const timestamp = str(headers['x-lark-request-timestamp']);
-    const nonce = str(headers['x-lark-request-nonce']);
-    const signatureHeader = str(headers['x-lark-signature']);
+  const timestamp = str(headers['x-lark-request-timestamp']);
+  const nonce = str(headers['x-lark-request-nonce']);
+  const signatureHeader = str(headers['x-lark-signature']);
+  const signed = !!(timestamp && nonce && signatureHeader);
+  if (signed) {
     if (
-      !nonce ||
-      !signatureHeader ||
+      !encryptKey ||
       !/^\d{10}$/.test(timestamp) ||
       Math.abs(Date.now() - Number(timestamp) * 1000) > 300000 ||
       !verifyFeishuCallbackSignature({ rawBody, timestamp, nonce, signatureHeader, encryptKey })
     )
       return;
-    if (payload.encrypt) {
-      const bytes = Buffer.from(str(payload.encrypt), 'base64');
-      const aes = createDecipheriv(
-        'aes-256-cbc',
-        createHash('sha256').update(encryptKey).digest(),
-        bytes.subarray(0, 16),
-      );
-      payload = object(JSON.parse(Buffer.concat([aes.update(bytes.subarray(16)), aes.final()]).toString('utf8')));
-    }
+  } else if (!verificationToken || (encryptKey && !payload.encrypt)) return;
+  if (encryptKey && payload.encrypt) {
+    const bytes = Buffer.from(str(payload.encrypt), 'base64');
+    const aes = createDecipheriv(
+      'aes-256-cbc',
+      createHash('sha256').update(encryptKey).digest(),
+      bytes.subarray(0, 16),
+    );
+    payload = object(JSON.parse(Buffer.concat([aes.update(bytes.subarray(16)), aes.final()]).toString('utf8')));
   }
   const header = object(payload.header);
-  if (!verificationToken && !encryptKey) return;
+  const challenge = payload.type === 'url_verification';
+  if (challenge) {
+    if (typeof payload.challenge !== 'string') return;
+  } else if (!signed || header.app_id !== credentials.appId) return;
   if (
     verificationToken &&
-    !verifyFeishuCallbackSignature({ rawBody, verificationToken, payloadToken: str(header.token ?? payload.token) })
+    !verifyFeishuCallbackSignature({
+      rawBody,
+      verificationToken,
+      payloadToken: str(challenge ? payload.token : header.token),
+    })
   )
     return;
-  if (header.app_id && header.app_id !== credentials.appId) return;
   return payload;
 }
 
@@ -88,17 +95,23 @@ export function registerFeishuWebhook(server: FastifyInstance, hooks: Hooks) {
         const openId = str(object(event.operator).open_id),
           messageId = str(context.open_message_id);
         if (!openId || !messageId) return reply.code(400).send();
-        if (!(await hooks.claim(orgId, integrationId, eventId, type)))
-          return { toast: { type: 'info', content: '此操作已接收' } };
-        return hooks.action({
-          orgId,
-          integrationId,
-          eventId,
-          openId,
-          messageId,
-          value: object(action.value),
-          answer: str(object(action.form_value).answer),
-        });
+        const claim = await hooks.claim(orgId, integrationId, eventId, type);
+        if (!claim) return { toast: { type: 'info', content: '此操作已接收' } };
+        try {
+          return await hooks.action({
+            orgId,
+            integrationId,
+            eventId,
+            openId,
+            messageId,
+            value: object(action.value),
+            answer: str(object(action.form_value).answer),
+          });
+        } catch {
+          // Release only this attempt. A delayed failure must not remove a newer receipt.
+          await hooks.release(orgId, integrationId, claim);
+          return reply.code(503).send({ error: '审批服务暂不可用' });
+        }
       }
       if (type === 'im.message.receive_v1') {
         const msg = object(event.message),
@@ -114,7 +127,7 @@ export function registerFeishuWebhook(server: FastifyInstance, hooks: Hooks) {
           (chatType !== 'p2p' && chatType !== 'group')
         )
           return {};
-        if (chatType === 'group' && !allowed(chatId)) return reply.code(403).send();
+        if (chatType === 'group' && (!chatId.startsWith('oc_') || !allowed(chatId))) return reply.code(403).send();
         let text: string;
         try {
           text = str(object(JSON.parse(str(msg.content))).text);
@@ -124,19 +137,25 @@ export function registerFeishuWebhook(server: FastifyInstance, hooks: Hooks) {
         const mentions = Array.isArray(msg.mentions) ? msg.mentions.map(object) : [];
         for (const mention of mentions)
           if (mention.key) text = text.replaceAll(str(mention.key), '@' + str(mention.name));
-        if (!(await hooks.claim(orgId, integrationId, eventId, type))) return {};
-        await hooks.question({
-          occurredAt: new Date().toISOString(),
-          orgId,
-          integrationId,
-          eventId,
-          chatId,
-          chatType,
-          senderOpenId,
-          messageId: str(msg.message_id),
-          text,
-          mentions: mentions.map((m) => str(m.name)),
-        });
+        const claim = await hooks.claim(orgId, integrationId, eventId, type);
+        if (!claim) return {};
+        try {
+          await hooks.question({
+            occurredAt: new Date().toISOString(),
+            orgId,
+            integrationId,
+            eventId,
+            chatId,
+            chatType,
+            senderOpenId,
+            messageId: str(msg.message_id),
+            text,
+            mentions: mentions.map((m) => str(m.name)),
+          });
+        } catch {
+          await hooks.release(orgId, integrationId, claim);
+          return reply.code(503).send({ error: '问答服务暂不可用' });
+        }
       }
       return {};
     });

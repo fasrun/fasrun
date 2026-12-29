@@ -196,13 +196,23 @@ describe('fasrun-connect-svc (R-platform-004)', () => {
     });
     const seen = new Set<string>();
     const actions: unknown[] = [];
+    mockCore.get('/internal/connect/v1/integrations/disabled', (_req, reply) =>
+      reply.code(403).send({ error: '组织已停用' }),
+    );
+    mockCore.post('/internal/connect/v1/inbox/release-feishu', (req) => {
+      expect(req.headers[FEISHU_INTERNAL_TOKEN_HEADER]).toBe(internalToken);
+      seen.delete((req.body as { inboxId: string }).inboxId);
+      return { ok: true };
+    });
     mockCore.post('/internal/connect/v1/inbox', (req) => {
       const id = (req.body as { deliveryId: string }).deliveryId;
       const duplicate = seen.has(id);
       seen.add(id);
-      return { duplicate, inserted: !duplicate };
+      return { duplicate, inserted: !duplicate, inboxId: id };
     });
-    mockCore.post('/internal/entry/v1/feishu/card-action', (req) => {
+    let unavailable = false;
+    mockCore.post('/internal/entry/v1/feishu/card-action', (req, reply) => {
+      if (unavailable) return reply.code(503).send({});
       expect(req.headers[FEISHU_INTERNAL_TOKEN_HEADER]).toBe(internalToken);
       actions.push(req.body);
       return { toast: { type: 'success', content: '已处理' } };
@@ -230,6 +240,17 @@ describe('fasrun-connect-svc (R-platform-004)', () => {
         payload: {},
       });
       expect(unauth.statusCode).toBe(401);
+
+      expect(
+        (
+          await host.backend.server.inject({
+            method: 'POST',
+            url: '/internal/connect/v1/feishu/qa-event',
+            headers: { [FEISHU_INTERNAL_TOKEN_HEADER]: internalToken },
+            payload: { chatType: 'group', chatId: 'ou_admin' },
+          })
+        ).statusCode,
+      ).toBe(400);
 
       // Valid group @Fasrun Q&A event succeeds and posts strictly read-only card
       const res = await host.backend.server.inject({
@@ -262,13 +283,13 @@ describe('fasrun-connect-svc (R-platform-004)', () => {
         question: '查看工作进度',
       });
       expect(sentCards).toHaveLength(1);
-      const webhook = (data: object, tamper = false) => {
+      const webhook = (data: object, tamper: boolean | 'unsigned' | 'expired' = false) => {
         const key = 'test-key';
         const iv = randomBytes(16);
         const cipher = createCipheriv('aes-256-cbc', createHash('sha256').update(key).digest(), iv);
         const encrypt = Buffer.concat([iv, cipher.update(JSON.stringify(data)), cipher.final()]).toString('base64');
         const payload = JSON.stringify({ encrypt }, null, 2);
-        const timestamp = String(Math.floor(Date.now() / 1000));
+        const timestamp = String(Math.floor(Date.now() / 1000) - (tamper === 'expired' ? 301 : 0));
         const signature = createHash('sha256')
           .update(timestamp + 'nonce' + key + payload)
           .digest('hex');
@@ -278,31 +299,58 @@ describe('fasrun-connect-svc (R-platform-004)', () => {
           payload,
           headers: {
             'content-type': 'application/json',
-            'x-lark-request-timestamp': timestamp,
-            'x-lark-request-nonce': 'nonce',
-            'x-lark-signature': tamper ? 'bad' : signature,
+            ...(tamper === 'unsigned'
+              ? {}
+              : {
+                  'x-lark-request-timestamp': timestamp,
+                  'x-lark-request-nonce': 'nonce',
+                  'x-lark-signature': tamper === true ? 'bad' : signature,
+                }),
           },
         });
       };
       const challenge = { type: 'url_verification', challenge: 'value', token: 'verify' };
+      expect((await webhook(challenge, 'unsigned')).json()).toEqual({ challenge: 'value' });
+      expect((await webhook({ ...challenge, token: '' }, 'unsigned')).statusCode).toBe(401);
+      expect(
+        (
+          await host.backend.server.inject({
+            method: 'POST',
+            url: '/webhooks/feishu/org_test_1/disabled',
+            payload: challenge,
+          })
+        ).statusCode,
+      ).toBe(401);
       expect((await webhook(challenge, true)).statusCode).toBe(401);
       expect((await webhook({ ...challenge, token: 'wrong' })).statusCode).toBe(401);
       expect((await webhook(challenge)).json()).toEqual({ challenge: 'value' });
       const event = {
-        header: { event_type: 'card.action.trigger', event_id: 'event1', token: 'verify' },
+        header: { app_id: 'cli_test_app', event_type: 'card.action.trigger', event_id: 'event1', token: 'verify' },
         event: {
           operator: { open_id: 'ou_admin' },
           context: { open_message_id: 'om_1' },
           action: { value: { todoId: 'todo_1' } },
         },
       };
+      expect((await webhook(event, 'expired')).statusCode).toBe(401);
+      expect((await webhook(event, 'unsigned')).statusCode).toBe(401);
+      expect(
+        (await webhook({ ...event, header: { ...event.header, event_type: 'im.message.receive_v1' } }, 'unsigned'))
+          .statusCode,
+      ).toBe(401);
+      for (const app_id of [undefined, 'other'])
+        expect((await webhook({ ...event, header: { ...event.header, app_id } })).statusCode).toBe(401);
+      unavailable = true;
+      expect((await webhook(event)).statusCode).toBe(503);
+      expect(seen.has('event1')).toBe(false);
+      unavailable = false;
       expect((await webhook(event)).json()).toMatchObject({ toast: { type: 'success' } });
       await webhook(event);
       expect(actions).toEqual([
         expect.objectContaining({ openId: 'ou_admin', messageId: 'om_1', value: { todoId: 'todo_1' } }),
       ]);
       await webhook({
-        header: { event_type: 'im.message.receive_v1', event_id: 'event2', token: 'verify' },
+        header: { app_id: 'cli_test_app', event_type: 'im.message.receive_v1', event_id: 'event2', token: 'verify' },
         event: {
           sender: { sender_id: { open_id: 'ou_admin' } },
           message: {

@@ -119,7 +119,7 @@ type Deps = {
     rows: readonly TodoItem[],
   ) => Promise<void>;
   githubApprover: (orgId: string, externalId: string) => Promise<{ id: string; name: string } | undefined>;
-  triggerAccounts: (work: WorkRecord) => Promise<string[]>;
+  memberAccounts: (orgId: string, memberId: string) => Promise<string[]>;
   approvalPolicy: (
     work: WorkRecord,
     prGate?: boolean,
@@ -510,9 +510,9 @@ export function createWorkLifecycle(deps: Deps) {
       const initiator = codeStep?.metadata['taskTriggerMemberId'];
       const taskTriggerMemberId = typeof initiator === 'string' ? initiator : work.triggerMemberId;
       const triggerAccounts = async () => {
-        const accounts = await deps.triggerAccounts(work);
+        const accounts = await deps.memberAccounts(orgId, work.triggerMemberId);
         if (taskTriggerMemberId !== work.triggerMemberId)
-          accounts.push(...(await deps.triggerAccounts({ ...work, triggerMemberId: taskTriggerMemberId })));
+          accounts.push(...(await deps.memberAccounts(orgId, taskTriggerMemberId)));
         return accounts;
       };
       const draftStep = steps.find((s) => s.stepId === 'front_draft_spec');
@@ -1939,7 +1939,12 @@ export function createWorkLifecycle(deps: Deps) {
         if (work.status !== 'waiting_human_gate' || !pending.some((t) => t.status === 'pending'))
           return conflict('审批门禁已变化');
         const accounts = await triggerAccounts();
-        const checks = pullChecks(snapshot, required, accounts);
+        const reviewers = await deps.memberAccounts(orgId, approver);
+        if (external) reviewers.push(external.githubId);
+        const authors = [snapshot.author.toLowerCase(), ...(snapshot.authorId ? [snapshot.authorId] : [])];
+        if (reviewers.some((id) => authors.includes(id.toLowerCase()) || accounts.includes(id)))
+          throw new FasrunError(ErrorCodes.FORBIDDEN, 'PR 作者或提交发起人不能批准合并');
+        const checks = pullChecks(snapshot, required, [...accounts, ...authors]);
         const canReview =
           !external &&
           'sync' in event &&
@@ -1951,7 +1956,7 @@ export function createWorkLifecycle(deps: Deps) {
         if (blocker) return conflict(blocker);
         let oauthId: string | undefined;
         if (canReview) {
-          oauthId = await deps.approveOnGithub(orgId, approver, [...accounts, snapshot.author.toLowerCase()], {
+          oauthId = await deps.approveOnGithub(orgId, approver, [...accounts, ...authors], {
             repo,
             id,
             prNumber: snapshot.prNumber,

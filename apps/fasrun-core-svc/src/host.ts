@@ -1017,6 +1017,7 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
       options.connectDataRef ?? createDataRefService({ fileStorage: createLocalFileStorage(storageDir), audit });
     connectEvents = options.connectEvents ?? createEventsService();
     registerConnectStoreInternalRoutes(assembled.server, {
+      isOrganizationActive,
       repository: connectRepo,
       inboxRepository: inboxRepo,
       async onPullRequest({ orgId, integrationId, workItem }) {
@@ -1380,14 +1381,20 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
     async syncFeishuCardResolved({ orgId, cardRef, actorName, channel }) {
       const { integrationId, messageId, originalCard } = cardRef;
       if (!messageId || !integrationId || !originalCard) return;
-      await postFeishu('update-card', {
-        orgId,
-        integrationId,
-        messageId,
-        existingCard: originalCard,
-        actorName,
-        channel,
-      });
+      const patch = () =>
+        postFeishu('update-card', {
+          orgId,
+          integrationId,
+          messageId,
+          existingCard: originalCard,
+          actorName,
+          channel,
+        });
+      if (channel === 'feishu') {
+        setImmediate(() => {
+          void patch().catch(() => assembled.server.log.warn({ orgId, messageId }, 'Feishu card refresh failed'));
+        });
+      } else await patch();
     },
     ...options.entryChannelSync,
   };
@@ -1423,16 +1430,9 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
         return 'skipped';
       const interactive =
         todo &&
-        [
-          'merge_approval',
-          'spec_review',
-          'acceptance',
-          'needs_human',
-          'waiting_input',
-          'release_approval',
-          'ci_release',
-          'work_transfer',
-        ].includes(todo.kind);
+        ['merge_approval', 'spec_review', 'acceptance', 'needs_human', 'waiting_input', 'release_approval'].includes(
+          todo.kind,
+        );
       const card = interactive
         ? buildFeishuDecisionCard({
             todoId: todo.id,
@@ -1446,7 +1446,8 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
             ...(todo.decisionCard.recommendationReason
               ? { recommendation: todo.decisionCard.recommendationReason }
               : {}),
-            allowFreeTextAnswer: !!todo.decisionCard.allowFreeTextAnswer,
+            allowFreeTextAnswer:
+              (todo.kind === 'needs_human' || todo.kind === 'waiting_input') && !!todo.decisionCard.allowFreeTextAnswer,
             workbenchUrl: absoluteAction(item?.['actionUrl']),
           })
         : buildFeishuNotificationCard({
@@ -1502,6 +1503,65 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
       },
       eventHub: entryEventStreamHub,
       beforeResolve: (input, gate) => lifecycle.beforeResolve(input, gate),
+      async resolveReleaseGate(todo, input, claim) {
+        const { orgId, actorId, requestId } = input;
+        const releaseId = todo.gateId;
+        const choice = todo.decisionCard.options.find((o) => o.id === input.selectedOptionId);
+        const value = choice?.value ?? input.decision;
+        const decision =
+          value === 'approved' || value === 'approve'
+            ? 'approved'
+            : value === 'rejected' || value === 'reject'
+              ? 'rejected'
+              : undefined;
+        if (
+          !decision ||
+          (input.selectedOptionId && !choice) ||
+          (input.decision === 'approve' && decision !== 'approved') ||
+          (input.decision === 'reject' && decision !== 'rejected')
+        )
+          throw new FasrunError(ErrorCodes.VALIDATION_FAILED, '请明确选择批准或拒绝放行');
+        const work = await orchestrationRepository.findWorkById(orgId, todo.workId);
+        if (
+          !work ||
+          (work.teamId ?? work.projectId) !== todo.teamId ||
+          work.triggerMemberId === actorId ||
+          !(
+            await identityAuthzService.check({
+              orgId,
+              principalKind: 'member',
+              principalId: actorId,
+              permission: 'budget.release',
+              scope: { orgId, teamId: todo.teamId },
+              resource: { triggerMemberId: work.triggerMemberId, workId: work.id },
+              requestId,
+            })
+          ).allowed
+        )
+          throw new FasrunError(ErrorCodes.FORBIDDEN, '无权审批此预算放行请求');
+        // Commit the budget decision and gate together. Publish only after both writes succeed.
+        return withOrganizationLock(governanceDb, orgId, 'budget-release:' + releaseId, async (db) => {
+          const repository = createGovernanceRepository(db('governance'));
+          const release = await repository.findBudgetReleaseById(orgId, releaseId);
+          if (release?.workId !== todo.workId) throw new FasrunError(ErrorCodes.CONFLICT, '预算放行记录与工作不匹配');
+          if (release.requestedBy === actorId)
+            throw new FasrunError(ErrorCodes.FORBIDDEN, '不能审批自己的预算放行请求');
+          const budget = createGovernanceBudgetService({ repository, audit });
+          await budget.decideBudgetRelease({
+            orgId,
+            releaseId,
+            actorId,
+            requestId,
+            payload: { decision, ...(input.answerText ? { reason: input.answerText } : {}) },
+          });
+          const outcome = await createEntryTodoNotificationRepository(
+            db('entry'),
+            resolveWorkSeq,
+          ).resolveGateTodosAtomically(claim);
+          if (!outcome.won) throw new FasrunError(ErrorCodes.CONFLICT, '待办已由他人处理');
+          return outcome;
+        });
+      },
       onTodoResolved: (event) => lifecycle.resolved(event),
       channelSync,
       outboxDelivery: options.entryOutboxDelivery ?? delivery,
@@ -1821,7 +1881,6 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
             { id: 'reject_release', label: '拒绝放行并终止执行', value: 'rejected', recommended: true },
           ],
           recommendedOptionId: 'reject_release',
-          allowFreeTextAnswer: true,
         },
         actorId: 'system:governance',
         requestId: `budget-release:${event.release.id}`,
@@ -6036,6 +6095,7 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
           todo.status !== 'pending'
         )
           return deny('待办不存在或已处理');
+        if (todo.kind === 'work_transfer' || todo.kind === 'ci_release') return deny('请前往工作台处理此待办');
         const card = todo.externalCardRefs.find(
           (ref) => ref.channel === 'feishu' && ref.messageId === messageId && ref.integrationId === integrationId,
         )?.originalCard as FeishuInteractiveCard | undefined;
@@ -6050,42 +6110,42 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
         const clarification = todo.kind === 'needs_human' || todo.kind === 'waiting_input';
         if (!clarification && (actorId === work.triggerMemberId || actorId === gate?.metadata['taskTriggerMemberId']))
           return deny('触发人不能审批自己的工作');
-        const permission = (
-          {
-            spec_review:
+        const permissions: string[] = [];
+        if (todo.kind === 'spec_review') {
+          const layers = (await specRepo.listSpecLayersByWork(orgId, work.id)).filter((l) => l.status === 'in_review');
+          if (layers.some((l) => l.layer === 'requirements')) permissions.push('spec.approve_requirements');
+          if (layers.some((l) => l.layer === 'design')) permissions.push('spec.approve_design');
+          // Some gates (including task-only reviews) have no corresponding layer rows.
+          if (!permissions.length)
+            permissions.push(
               gate?.metadata['specLevel'] === 'design' ||
-              gate?.metadata['specLayer'] === 'design' ||
-              gate?.metadata['layer'] === 'design' ||
-              /(?:^|:)design(?:$|:)/.test(todo.gateId)
+                gate?.metadata['specLayer'] === 'design' ||
+                gate?.metadata['layer'] === 'design' ||
+                /(?:^|:)design(?:$|:)/.test(todo.gateId)
                 ? 'spec.approve_design'
                 : 'spec.approve_requirements',
-            merge_approval: 'pr.merge',
-            acceptance: 'pr.review',
-            release_approval: 'budget.release',
-            ci_release: 'ci.release',
-            work_transfer: 'work.transfer',
-            needs_human: 'work.answer',
-            waiting_input: 'work.answer',
-            code_review: null,
-            policy_confirm: null,
-            plugin_review: null,
-          } as const
-        )[todo.kind];
-        if (
-          !permission ||
-          !(
-            await identityAuthzService.check({
-              orgId,
-              principalKind: 'member',
-              principalId: actorId,
-              permission,
-              scope: { orgId, teamId: todo.teamId },
-              resource: { triggerMemberId: work.triggerMemberId, workId: work.id },
-              requestId,
-            })
-          ).allowed
-        )
-          return deny('缺少此待办的处理权限');
+            );
+        } else if (clarification) permissions.push('work.answer');
+        else if (todo.kind === 'merge_approval') permissions.push('pr.merge');
+        else if (todo.kind === 'acceptance') permissions.push('pr.review');
+        else if (todo.kind === 'release_approval') permissions.push('budget.release');
+        else return deny('请前往工作台处理此待办');
+        for (const permission of permissions) {
+          if (
+            !(
+              await identityAuthzService.check({
+                orgId,
+                principalKind: 'member',
+                principalId: actorId,
+                permission,
+                scope: { orgId, teamId: todo.teamId },
+                resource: { triggerMemberId: work.triggerMemberId, workId: work.id },
+                requestId,
+              })
+            ).allowed
+          )
+            return deny('缺少此待办的处理权限');
+        }
         const allowed = await todoNotificationService.listTodos({
           orgId,
           memberId: actorId,
@@ -6118,7 +6178,14 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
             todoId: todo.id,
             channel: 'feishu',
             interactiveMember: true,
-            decision: choice?.value === 'approve' || choice?.value === 'reject' ? choice.value : 'answer',
+            decision:
+              choice?.value === 'approved'
+                ? 'approve'
+                : choice?.value === 'rejected'
+                  ? 'reject'
+                  : choice?.value === 'approve' || choice?.value === 'reject'
+                    ? choice.value
+                    : 'answer',
             ...(choice ? { selectedOptionId: choice.id } : { answerText: note }),
           });
         } catch {
@@ -8170,10 +8237,10 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
       const member = await identityDirectoryRepo.getMemberById(orgId, link.memberId);
       if (member && member.deactivatedAt === null) return { id: member.id, name: member.name };
     },
-    async triggerAccounts(work) {
-      const links = await identityDirectoryRepo.listExternalAccountLinksForMember(work.orgId, work.triggerMemberId);
+    async memberAccounts(orgId, memberId) {
+      const links = await identityDirectoryRepo.listExternalAccountLinksForMember(orgId, memberId);
       return [
-        work.triggerMemberId,
+        memberId,
         ...links
           .filter((l) => l.provider === 'github' && l.status === 'linked')
           .flatMap((l) => [l.externalUserId, l.externalUsername?.toLowerCase() ?? ''].filter(Boolean)),

@@ -151,6 +151,7 @@ export function normalizeNotificationEventType(topic: string): string {
   if (category.startsWith('intake.')) return 'todo.waiting_input';
   if (
     [
+      'todo.ci_release',
       'todo.work_transfer',
       'todo.spec_review',
       'todo.code_review',

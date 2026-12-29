@@ -187,11 +187,23 @@ export function createConnectHost(options: ConnectHostOptions = {}): ConnectHost
       const apiBaseUrl =
         typeof integration.config.apiBaseUrl === 'string' ? integration.config.apiBaseUrl : 'https://open.feishu.cn';
       const adapter = createFeishuConnectAdapter({ apiBaseUrl, appId, appSecret });
-      if (!integration.scope.some((key) => key.startsWith('oc_'))) return adapter;
+      const restricted = integration.scope.some((key) => key.startsWith('oc_'));
       return {
         ...adapter,
+        async listChatMembers(chatId: string) {
+          if (
+            !chatId.startsWith('oc_') ||
+            (restricted && !integration.scope.includes(chatId)) ||
+            !adapter.listChatMembers
+          )
+            throw new FasrunError(ErrorCodes.FORBIDDEN, 'Invalid Feishu chat');
+          return adapter.listChatMembers(chatId);
+        },
         sendCard(input: Parameters<typeof adapter.sendCard>[0]) {
-          if (input.receiveIdType === 'chat_id' && !integration.scope.includes(input.receiveId))
+          if (
+            input.receiveIdType === 'chat_id' &&
+            (!input.receiveId.startsWith('oc_') || (restricted && !integration.scope.includes(input.receiveId)))
+          )
             throw new FasrunError(ErrorCodes.FORBIDDEN, 'Chat outside Feishu connector scope');
           return adapter.sendCard(input);
         },
@@ -233,39 +245,44 @@ export function createConnectHost(options: ConnectHostOptions = {}): ConnectHost
 
     registerFeishuWebhook(backend.server, {
       async credentials(orgId, integrationId) {
-        const integration = await coreStore.getIntegration(orgId, integrationId);
-        if (
-          !integration ||
-          integration.provider !== 'feishu' ||
-          integration.disabledAt !== null ||
-          typeof integration.config.appId !== 'string' ||
-          !integration.config.appId ||
-          (integration.config.policies as { readOnly?: boolean } | undefined)?.readOnly
-        )
-          return;
-        const envelopes = await coreStore.listEnvelopes(orgId, integrationId);
-        const secret = (kind: string) => {
-          const item = envelopes.find((e) => e.secretKind === kind);
-          return item ? decryptSecretEnvelope(keyring, item) : '';
-        };
-        return {
-          appId: integration.config.appId,
-          scope: integration.scope,
-          verificationToken: secret('verification_token'),
-          encryptKey: secret('encrypt_key'),
-        };
+        try {
+          const integration = await coreStore.getIntegration(orgId, integrationId);
+          if (
+            !integration ||
+            integration.provider !== 'feishu' ||
+            integration.disabledAt !== null ||
+            typeof integration.config.appId !== 'string' ||
+            !integration.config.appId ||
+            (integration.config.policies as { readOnly?: boolean } | undefined)?.readOnly
+          )
+            return;
+          const envelopes = await coreStore.listEnvelopes(orgId, integrationId);
+          const secret = (kind: string) => {
+            const item = envelopes.find((e) => e.secretKind === kind);
+            return item ? decryptSecretEnvelope(keyring, item) : '';
+          };
+          return {
+            appId: integration.config.appId,
+            scope: integration.scope,
+            verificationToken: secret('verification_token'),
+            encryptKey: secret('encrypt_key'),
+          };
+        } catch (error) {
+          if (error instanceof FasrunError && error.details['status'] === 403) return;
+          throw error;
+        }
       },
+      release: (orgId, integrationId, inboxId) => coreStore.releaseFeishuClaim(orgId, integrationId, inboxId),
       async claim(orgId, integrationId, deliveryId, eventType) {
-        return (
-          await coreStore.submitInbox({
-            orgId,
-            integrationId,
-            provider: 'feishu',
-            deliveryId,
-            eventType,
-            payloadSummary: {},
-          })
-        ).inserted;
+        const result = await coreStore.submitInbox({
+          orgId,
+          integrationId,
+          provider: 'feishu',
+          deliveryId,
+          eventType,
+          payloadSummary: {},
+        });
+        return result.inserted ? result.inboxId : undefined;
       },
       async action(input) {
         const response = await fetch(new URL('/internal/entry/v1/feishu/card-action', coreUrl), {
@@ -275,6 +292,7 @@ export function createConnectHost(options: ConnectHostOptions = {}): ConnectHost
           body: JSON.stringify(input),
           signal: AbortSignal.timeout(10000),
         });
+        if (response.status >= 500) throw Error('Core temporarily unavailable');
         if (!response.ok) return { toast: { type: 'error', content: '无法处理，请前往工作台确认待办状态' } };
         return response.json();
       },

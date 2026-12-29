@@ -349,7 +349,13 @@ export function createGovernanceRepository(database: OrgScopedDatabaseService): 
             updatedAt: new Date(),
             version: existing.version + 1,
           })
-          .where(and(eq(budgetRelease.orgId, input.orgId), eq(budgetRelease.id, input.releaseId)))
+          .where(
+            and(
+              eq(budgetRelease.orgId, input.orgId),
+              eq(budgetRelease.id, input.releaseId),
+              eq(budgetRelease.status, 'pending'),
+            ),
+          )
           .returning();
         return updated ? toBudgetRelease(updated) : undefined;
       });

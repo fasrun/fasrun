@@ -183,7 +183,7 @@ export function serializeFeishuOpenPlatformCard(card: FeishuInteractiveCard) {
   link('前往工作台', body.workbenchUrl);
   return {
     schema: '2.0',
-    config: { update_multi: true, wide_screen_mode: true },
+    config: { update_multi: true, width_mode: 'fill' },
     header: { title: plain(header.title), template: body.resolvedBanner ? 'green' : header.template },
     body: { elements },
   };
@@ -308,8 +308,11 @@ export function createFeishuConnectAdapter(options: FeishuConnectAdapterOptions)
     apiBaseUrl,
     getTenantAccessToken,
     async listChatMembers(chatId) {
+      if (!chatId.startsWith('oc_')) throw Error('飞书群 ID 无效');
       const token = await getTenantAccessToken();
-      const members: string[] = [];
+      const members = new Set<string>();
+      const tenants = new Set<string>();
+      let total = 0;
       const query = new URLSearchParams({ member_id_type: 'open_id', page_size: '100' });
       for (let page = 0; page < 20; page++) {
         const response = await fetchImpl(
@@ -318,14 +321,26 @@ export function createFeishuConnectAdapter(options: FeishuConnectAdapterOptions)
         );
         if (!response.ok) throw Error('飞书群成员不可用');
         const { code, data } = (await response.json()) as FeishuApiEnvelope<{
-          items: { member_id: string }[];
+          items: { member_id: string; tenant_key?: string }[];
+          member_total?: number;
           has_more: boolean;
           page_token?: string;
         }>;
         if (code !== 0 || !data || !Array.isArray(data.items) || data.items.some((m) => !m.member_id))
           throw Error('无法核实飞书群成员');
-        members.push(...data.items.map((m) => m.member_id));
-        if (data.has_more === false) return members;
+        if (data.member_total !== undefined) {
+          if (!Number.isSafeInteger(data.member_total) || data.member_total < 0) throw Error('飞书群人数无效');
+          total = Math.max(total, data.member_total);
+        }
+        for (const item of data.items) {
+          if (item.tenant_key) tenants.add(item.tenant_key);
+          if (tenants.size > 1) throw Error('不支持跨租户飞书群问答');
+          members.add(item.member_id);
+        }
+        if (data.has_more === false) {
+          if (total > members.size) break;
+          return [...members];
+        }
         if (!data.page_token) break;
         query.set('page_token', data.page_token);
       }

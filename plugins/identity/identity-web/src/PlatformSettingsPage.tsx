@@ -404,6 +404,9 @@ function OutgoingSettings({
   const [status, report] = useState('');
   const [busy, lock] = useState(false);
   const [dirty, edit] = useState(false);
+  const [feishuEnabled, setFeishuEnabled] = useState(initial.feishuEnabled);
+  const [feishuAppId, setFeishuAppId] = useState(initial.feishuAppId ?? '');
+  const feishuDirty = feishuEnabled !== cfg.feishuEnabled || feishuAppId !== (cfg.feishuAppId ?? '');
   const key = http ? 'emailHttpSecret' : 'emailSmtpPassword';
   const configured = http ? cfg.emailHttpSecretConfigured : cfg.emailSmtpPasswordConfigured;
   const field = (id: keyof typeof cfg, label: string, type = 'text') => (
@@ -455,6 +458,10 @@ function OutgoingSettings({
     }
   }
   async function test(channel: 'email' | 'feishu' = 'email') {
+    if (channel === 'feishu' && feishuDirty) {
+      report('请先保存飞书通知设置，再发送测试卡片');
+      return;
+    }
     if (!api) return;
     lock(true);
     try {
@@ -574,17 +581,18 @@ function OutgoingSettings({
         onSubmit={(e) => {
           e.preventDefault();
           if (!api) return;
-          const form = new FormData(e.currentTarget);
           lock(true);
           void api
             .save({
               notificationChannels: {
-                feishuEnabled: form.has('feishuEnabled'),
-                feishuAppId: form.get('feishuAppId') || null,
+                feishuEnabled,
+                feishuAppId: feishuAppId.trim() || null,
               },
             })
             .then((updated) => {
               set(updated.notificationChannels);
+              setFeishuEnabled(updated.notificationChannels.feishuEnabled);
+              setFeishuAppId(updated.notificationChannels.feishuAppId ?? '');
               report('已保存飞书通知设置');
             })
             .catch(() => report('飞书通知设置保存失败'))
@@ -592,17 +600,32 @@ function OutgoingSettings({
         }}
       >
         <label>
-          <input type="checkbox" defaultChecked={cfg.feishuEnabled} name="feishuEnabled" />
+          <input
+            type="checkbox"
+            disabled={busy}
+            checked={feishuEnabled}
+            onChange={(e) => setFeishuEnabled(e.target.checked)}
+            name="feishuEnabled"
+          />
           启用飞书通知
         </label>
         <label>
           飞书应用 ID
-          <input name="feishuAppId" defaultValue={cfg.feishuAppId ?? ''} />
+          <input
+            name="feishuAppId"
+            disabled={busy}
+            value={feishuAppId}
+            onChange={(e) => setFeishuAppId(e.target.value)}
+          />
         </label>
         <Button type="submit" disabled={busy || !api}>
           保存飞书设置
         </Button>
-        <Button type="button" disabled={busy || !api || !cfg.feishuEnabled} onClick={() => void test('feishu')}>
+        <Button
+          type="button"
+          disabled={busy || !api || (!feishuDirty && !cfg.feishuEnabled)}
+          onClick={() => void test('feishu')}
+        >
           发送飞书测试卡片
         </Button>
       </form>

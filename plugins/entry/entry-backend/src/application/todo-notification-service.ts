@@ -74,6 +74,11 @@ export interface CreateTodoNotificationServiceOptions {
     orgId: string,
     todos: readonly TodoItem[],
   ) => Promise<ReadonlyMap<string, readonly string[]>>;
+  readonly resolveReleaseGate?: (
+    todo: TodoItem,
+    input: ResolveTodoInput,
+    claim: Parameters<EntryTodoNotificationRepository['resolveGateTodosAtomically']>[0],
+  ) => ReturnType<EntryTodoNotificationRepository['resolveGateTodosAtomically']>;
   readonly beforeResolve?: (input: ResolveTodoInput, gateId: string) => Promise<void>;
   readonly onTodoResolved?: (
     event: Pick<
@@ -479,7 +484,7 @@ export function createTodoNotificationService(options: CreateTodoNotificationSer
       };
 
       await options.beforeResolve?.(input, targetGateId);
-      const outcome = await options.repository.resolveGateTodosAtomically({
+      const claim = {
         orgId: input.orgId,
         gateId: targetGateId,
         resolvedBy: input.actorId,
@@ -487,7 +492,11 @@ export function createTodoNotificationService(options: CreateTodoNotificationSer
         resolvedChannel: input.channel,
         resolutionPayload,
         now,
-      });
+      };
+      const outcome =
+        todo.kind === 'release_approval' && options.resolveReleaseGate
+          ? await options.resolveReleaseGate(todo, input, claim)
+          : await options.repository.resolveGateTodosAtomically(claim);
 
       if (!outcome.won) {
         const existing = outcome.existing;

@@ -62,7 +62,7 @@ type Pull = {
   node_id?: string;
   number: number;
   id: number;
-  user: { login: string };
+  user: { login: string; id?: number };
   title: string;
   head: { ref: string; sha: string; repo: { full_name: string } };
   base: { ref: string };
@@ -208,6 +208,7 @@ function pullInfo(pr: Pull, repo: string) {
     mergedAt: pr.merged_at ?? null,
     externalId: String(pr.id),
     author: pr.user.login,
+    ...(pr.user.id ? { authorId: String(pr.user.id) } : {}),
     prUrl: 'https://github.com/' + repo + '/pull/' + pr.number,
     title: pr.title,
     headBranch: pr.head.ref,

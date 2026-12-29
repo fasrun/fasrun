@@ -78,6 +78,7 @@ export function registerConnectStoreInternalRoutes(
   server: FastifyInstance,
   options: {
     readonly repository: ConnectStoreRepository;
+    isOrganizationActive?: (orgId: string) => Promise<boolean>;
     onPullRequest?: (body: InternalInboxSubmitRequest) => Promise<void>;
     onIssue?: (
       body: InternalInboxSubmitRequest,
@@ -148,6 +149,12 @@ export function registerConnectStoreInternalRoutes(
         });
       }
       const item = await options.repository.findIntegrationById(query.orgId, params.id);
+      if (
+        item?.provider === 'feishu' &&
+        options.isOrganizationActive &&
+        !(await options.isOrganizationActive(query.orgId))
+      )
+        return reply.code(403).send({ error: '组织已停用' });
       if (!item) {
         throw new FasrunError(ErrorCodes.NOT_FOUND, `External integration "${params.id}" not found`, {
           integrationId: params.id,
@@ -200,6 +207,22 @@ export function registerConnectStoreInternalRoutes(
       }
       const envelopes = await options.repository.listEnvelopes(query.orgId, params.id);
       return reply.send({ envelopes });
+    },
+  );
+
+  server.post(
+    '/internal/connect/v1/inbox/release-feishu',
+    { config: INTERNAL_ROUTE_AUTH_CONFIG },
+    async (request, reply) => {
+      verifyInternalToken(options.internalToken, readInternalHeader(request));
+      const { orgId, integrationId, inboxId } = request.body as {
+        orgId: string;
+        integrationId: string;
+        inboxId: string;
+      };
+      if (!orgId || !integrationId || !inboxId || !options.inboxRepository) return reply.code(400).send();
+      await options.inboxRepository.releaseFeishuClaim(orgId, integrationId, inboxId);
+      return { ok: true };
     },
   );
 

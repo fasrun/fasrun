@@ -81,6 +81,8 @@ export function registerFeishuInternalRoutes(
     server.post('/internal/connect/v1/feishu/qa-event', async (request, reply) => {
       verifyToken(request, options.internalToken);
       const event = request.body as FeishuMentionQuestionEvent;
+      if (event.chatType === 'group' && (typeof event.chatId !== 'string' || !event.chatId.startsWith('oc_')))
+        return reply.code(400).send({ error: '飞书群 ID 无效' });
       const result = await handleQa(event);
       return reply.status(200).send(result);
     });

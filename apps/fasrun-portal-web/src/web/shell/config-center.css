@@ -1103,6 +1103,25 @@ body:has(.config-center) {
 .oa-page article > div {
   padding: 24px 20px;
 }
+.oa-page .oa-failures header {
+  justify-content: space-between;
+}
+.oa-page .oa-failure {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 16px;
+  align-items: center;
+  padding: 14px 20px;
+  overflow-wrap: anywhere;
+}
+.oa-failure + .oa-failure {
+  border-top: 1px solid var(--fasrun-border-default);
+}
+.oa-failure small {
+  display: block;
+  margin-top: 4px;
+  color: var(--fasrun-color-text-secondary);
+}
 .oa-status {
   display: grid;
   align-items: center;

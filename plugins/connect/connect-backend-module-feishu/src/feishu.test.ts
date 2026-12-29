@@ -189,7 +189,7 @@ describe('Feishu connect adapter and resumable long connection (R-connect-007)',
     const stored = sim.getMessage(firstSend.messageId);
     expect(stored?.card).toMatchObject({
       schema: '2.0',
-      config: { update_multi: true, wide_screen_mode: true },
+      config: { update_multi: true, width_mode: 'fill' },
       header: { template: 'green', title: { tag: 'plain_text' } },
     });
     expect(JSON.stringify(stored?.card)).toContain('已由 林晓 在 工作台 处理');
@@ -299,4 +299,33 @@ describe('Feishu connect adapter and resumable long connection (R-connect-007)',
       await client.stop();
     }
   });
+});
+
+it('rejects invalid ids, truncated group membership and mixed tenants across pages', async () => {
+  const pages: object[] = [];
+  const adapter = createFeishuConnectAdapter({
+    apiBaseUrl: 'https://example.test',
+    appId: 'test',
+    appSecret: 'secret',
+    fetchFn: (url) =>
+      Promise.resolve(
+        (url instanceof Request ? url.url : String(url)).includes('/auth/')
+          ? Response.json({ code: 0, tenant_access_token: 't' })
+          : Response.json({ code: 0, data: pages.shift() }),
+      ),
+  });
+  const first = { member_id: 'ou_1', tenant_key: 'org' };
+  await expect(adapter.listChatMembers!('ou_1')).rejects.toThrow('群 ID');
+  pages.push({ items: [first, first], member_total: 2, has_more: false });
+  await expect(adapter.listChatMembers!('oc_1')).rejects.toThrow('不完整');
+  pages.push(
+    { items: [first], member_total: 2, has_more: true, page_token: 'next' },
+    { items: [{ member_id: 'ou_2', tenant_key: 'other' }], has_more: false },
+  );
+  await expect(adapter.listChatMembers!('oc_1')).rejects.toThrow('跨租户');
+  pages.push(
+    { items: [first], member_total: 2, has_more: true, page_token: 'next' },
+    { items: [{ ...first, member_id: 'ou_2' }], has_more: false },
+  );
+  expect(await adapter.listChatMembers!('oc_1')).toEqual(['ou_1', 'ou_2']);
 });

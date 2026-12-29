@@ -69,6 +69,7 @@ describe('mail', () => {
       'todo.spec_review': 'todo.review',
       'ci_repair.wrk_1': 'todo.needs_human',
       'intake.wrk_2': 'todo.waiting_input',
+      'todo.ci_release': 'todo.review',
       'todo.release_approval': 'governance.budget',
     }))
       expect(normalizeNotificationEventType(event)).toBe(category);

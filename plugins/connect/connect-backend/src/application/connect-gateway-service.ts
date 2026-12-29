@@ -34,6 +34,7 @@ export interface ConnectStoreClient {
   getIntegration(orgId: string, integrationId: string): Promise<ExternalIntegration | undefined>;
   disableIntegration(orgId: string, integrationId: string, actorId: string): Promise<ExternalIntegration>;
   listEnvelopes(orgId: string, integrationId: string): Promise<readonly EncryptedSecretEnvelope[]>;
+  releaseFeishuClaim(orgId: string, integrationId: string, inboxId: string): Promise<void>;
   submitInbox(input: InternalInboxSubmitRequest): Promise<InternalInboxSubmitResult>;
   findWritebackReceipt(orgId: string, idempotencyKey: string): Promise<WritebackReceipt | undefined>;
   recordWritebackReceipt(input: {
@@ -141,6 +142,12 @@ export function createHttpConnectStoreClient(options: {
       return res.envelopes;
     },
 
+    async releaseFeishuClaim(orgId, integrationId, inboxId) {
+      await requestJson('/internal/connect/v1/inbox/release-feishu', {
+        method: 'POST',
+        body: JSON.stringify({ orgId, integrationId, inboxId }),
+      });
+    },
     submitInbox(input) {
       return requestJson<InternalInboxSubmitResult>('/internal/connect/v1/inbox', {
         method: 'POST',

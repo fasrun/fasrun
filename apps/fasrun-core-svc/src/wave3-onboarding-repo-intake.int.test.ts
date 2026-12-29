@@ -108,6 +108,7 @@ it('TC-ONB-001 bootstraps isolated tenants, pins GitHub specs and admits direct 
   let solo = false;
   let externalReview: number | undefined;
   let requireReview = false;
+  let selfAuthored = false;
   let oauthEnabled = false;
   let oauthTrigger = false;
   let refreshCount = 0;
@@ -797,6 +798,8 @@ it('TC-ONB-001 bootstraps isolated tenants, pins GitHub specs and admits direct 
     connect.server.addHook('preSerialization', async (req, reply, payload) => {
       if (req.url !== '/internal/connect/v1/github' || reply.statusCode !== 200) return payload;
       if ((req.body as { action: string }).action === 'oauthStatus' && !oauthEnabled) return { enabled: false };
+      if (selfAuthored && (req.body as { action: string }).action === 'syncPr')
+        return { ...(payload as object), author: 'REVIEWER', reviewDecision: null };
       if (requireReview && (req.body as { action: string }).action === 'syncPr')
         return { ...(payload as object), reviewDecision: 'REVIEW_REQUIRED' };
       if (!queueState) return payload;
@@ -1968,10 +1971,8 @@ it('TC-ONB-001 bootstraps isolated tenants, pins GitHub specs and admits direct 
               reviewPrs: [{ ready: true, soloSelfHosting: true, independentReviewers: [] }],
             });
             const source = 'refs/heads/fasrun/' + deliveryInfo.workKey + '-attempt-2';
-            git('--git-dir=' + publishRepo, 'update-ref', source, baseCommitSha, commitSha);
-            await expect(resolveGate(id, 'merge_approval', 'approve')).rejects.toThrow(/合并冲突|提交已变化/);
+            await expect(resolveGate(id, 'merge_approval', 'approve')).rejects.toThrow('提交发起人');
             expect(await request(works + '/' + id)).toMatchObject({ status: 'waiting_human_gate' });
-            git('--git-dir=' + publishRepo, 'update-ref', source, commitSha, baseCommitSha);
             // Only the initiator and a new lead are active. No rewrite of the old todo is needed.
             await directory.reactivateMember(orgId, security, memberId);
             await directory.addMemberToTeam({ orgId, teamId, memberId: security, createdBy: memberId });
@@ -1988,6 +1989,10 @@ it('TC-ONB-001 bootstraps isolated tenants, pins GitHub specs and admits direct 
               approvers: [{ memberId: security }],
               todos: expect.arrayContaining([expect.objectContaining({ id: gateId, canResolve: true })]) as unknown,
             });
+            git('--git-dir=' + publishRepo, 'update-ref', source, baseCommitSha, commitSha);
+            await expect(resolveGate(id, 'merge_approval', 'approve', security)).rejects.toThrow(/合并冲突|提交已变化/);
+            expect(await request(works + '/' + id)).toMatchObject({ status: 'waiting_human_gate' });
+            git('--git-dir=' + publishRepo, 'update-ref', source, commitSha, baseCommitSha);
             await approveWithConcurrentSync(id, 'merge_approval', security);
             expect((await core.todoNotificationService.getTodo(orgId, gateId))?.resolvedBy).toBe(security);
             await roles.revokeRoleAssignment(orgId, promoted.id);
@@ -2646,12 +2651,14 @@ it('TC-ONB-001 bootstraps isolated tenants, pins GitHub specs and admits direct 
         ).toBe(mergedRevision.commitSha);
         git('--git-dir=' + publishRepo, 'update-ref', branch, draftResult.commitSha, external.commitSha);
         await request(draftPath + '/sync-pr', {});
-        await approveWithConcurrentSync(draftOnly.work.id, 'spec_review');
+        await restoreLead();
+        await approveWithConcurrentSync(draftOnly.work.id, 'spec_review', lead);
+        await directory.deactivateMember(orgId, lead);
         const approvedLayers = await createSpecRepository(createDatabaseService(pool, 'spec')).listSpecLayersByWork(
           orgId,
           draftOnly.work.id,
         );
-        expect(approvedLayers.map((l) => l.approvedBy)).toEqual([[memberId], [memberId], [memberId]]);
+        expect(approvedLayers.map((l) => l.approvedBy)).toEqual([[lead], [lead], [lead]]);
         expect(await request(works + '/' + draftOnly.work.id)).toMatchObject({ status: 'completed' });
         expect(
           git('--git-dir=' + publishRepo, 'rev-parse', spec.base.ref)
@@ -2798,6 +2805,10 @@ it('TC-ONB-001 bootstraps isolated tenants, pins GitHub specs and admits direct 
                   authorized: true,
                   externalUsername: 'reviewer',
                 });
+                selfAuthored = true;
+                await expect(resolveGate(id, 'merge_approval', 'approve', lead)).rejects.toThrow('PR 作者');
+                expect((await todo())?.status).toBe('pending');
+                selfAuthored = false;
                 await request(callback, undefined, lead, 403);
                 const inspect = new pg.Pool({ connectionString: db.ownerUrl });
                 try {
@@ -2940,7 +2951,11 @@ it('TC-ONB-001 bootstraps isolated tenants, pins GitHub specs and admits direct 
                 externalReview = undefined;
               }
               await directory.deactivateMember(orgId, lead);
-            } else await resolveGate(id, 'merge_approval', 'approve');
+            } else {
+              await restoreLead();
+              await resolveGate(id, 'merge_approval', 'approve', lead);
+              await directory.deactivateMember(orgId, lead);
+            }
             if (archiveUnavailable) {
               expect(await request(url)).toMatchObject({ status: 'needs_human' });
               const observer = new pg.Pool({ connectionString: db.ownerUrl });

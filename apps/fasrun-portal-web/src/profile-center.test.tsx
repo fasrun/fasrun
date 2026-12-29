@@ -17,9 +17,11 @@ it('uses member APIs, enforces token lifetime, forgets plaintext and saves notif
   const me = '/api/identity/v1/me/';
   let preferences: unknown[] = [];
   let externalLinks: unknown[] = [];
+  let offline = true;
   vi.stubGlobal('fetch', (url: string, init: RequestInit) => {
     const body = typeof init.body === 'string' ? (JSON.parse(init.body) as unknown) : null;
     requests.push({ url, method: init.method ?? 'GET', body });
+    if (offline && url === me + 'connections') return Promise.resolve(new Response(null, { status: 503 }));
     if (url === me + 'connections')
       return Promise.resolve(
         Response.json({
@@ -58,6 +60,14 @@ it('uses member APIs, enforces token lifetime, forgets plaintext and saves notif
     permissions: new Set(['work.view']),
   };
   try {
+    act(() => root.render(<ProfileCenter key="pending" {...props} />));
+    expect(container.querySelector('[data-testid=feishu-binding]')).toBeNull();
+    await act(async () => {
+      await Promise.resolve();
+    });
+    expect(props.notify).toHaveBeenCalled();
+    expect(container.querySelector('[data-testid=feishu-binding]')).toBeNull();
+    offline = false;
     await act(async () => {
       root.render(<ProfileCenter {...props} />);
       await Promise.resolve();
