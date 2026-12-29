@@ -404,3 +404,33 @@ export const revokedSession = identitySchema.table(
     index('ix_revoked_session_expiry').on(t.orgId, t.expiresAt),
   ],
 );
+
+export const teamUserGroupRole = identitySchema.table(
+  'team_user_group_role',
+  {
+    id: text('id').notNull(),
+    orgId: text('org_id').notNull(),
+    teamId: text('team_id').notNull(),
+    groupId: text('group_id').notNull(),
+    roleCode: text('role_code').notNull(),
+    createdBy: text('created_by').notNull(),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+    version: integer('version').notNull().default(1),
+  },
+  (t) => [
+    primaryKey({ name: 'pk_team_user_group_role', columns: [t.id] }),
+    idCheck(t.id, 'tgr'),
+    idCheck(t.orgId, 'org'),
+    foreignKey({
+      name: 'fk_tgr_group',
+      columns: [t.orgId, t.teamId, t.groupId],
+      foreignColumns: [teamUserGroup.orgId, teamUserGroup.teamId, teamUserGroup.id],
+    }).onDelete('cascade'),
+    check(
+      'ck_tgr_role',
+      sql`${t.roleCode} IN ('team_lead', 'member', 'viewer', 'requirement_reviewer', 'design_reviewer', 'merge_approver')`,
+    ),
+    uniqueIndex('uq_tgr_link').on(t.orgId, t.teamId, t.groupId, t.roleCode),
+  ],
+);

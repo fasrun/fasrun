@@ -169,6 +169,13 @@
       "when": 1798590000008,
       "tag": "0023_identity_consistency_and_session_revocation",
       "breakpoints": true
+    },
+    {
+      "idx": 24,
+      "version": "7",
+      "when": 1798590000009,
+      "tag": "0024_team_user_group_roles",
+      "breakpoints": true
     }
   ]
 }

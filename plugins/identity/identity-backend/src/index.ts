@@ -176,3 +176,6 @@ export { hasInvitationProgress } from './infrastructure/invitation-repository.js
 export { createInvitationService } from './application/invitation-service.js';
 export type { MembershipRoutes } from './application/membership-routes.js';
 export { memberActivityTracker } from './infrastructure/team-department-repository.js';
+
+export { expandTeamGroups } from './infrastructure/rbac-repository.js';
+export { teamUserGroups } from './infrastructure/team-user-groups.js';

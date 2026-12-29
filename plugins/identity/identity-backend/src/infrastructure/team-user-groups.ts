@@ -1,7 +1,14 @@
 import type { OrgScopedDatabaseService } from '@fasrun/backend-defaults';
 import { ErrorCodes, FasrunError, newId } from '@fasrun/contracts-core';
 import { and, eq, inArray, isNull, sql } from 'drizzle-orm';
-import { team, teamUserGroup as groups, teamUserGroupMember as links, member, teamMember } from './schema/index.js';
+import {
+  team,
+  teamUserGroup as groups,
+  teamUserGroupRole as grants,
+  teamUserGroupMember as links,
+  member,
+  teamMember,
+} from './schema/index.js';
 import { teamDepartments } from './team-department-repository.js';
 
 export function teamUserGroups(db: OrgScopedDatabaseService, orgId: string, teamId: string) {
@@ -26,9 +33,16 @@ export function teamUserGroups(db: OrgScopedDatabaseService, orgId: string, team
           .from(groups)
           .where(scope)
           .orderBy(groups.createdAt, groups.id);
-        const byGroup = new Map(rows.map((row) => [row.id, { ...row, memberIds: [] as string[] }]));
+        const byGroup = new Map(
+          rows.map((row) => [row.id, { ...row, memberIds: [] as string[], roleCodes: [] as string[] }]),
+        );
         for (const link of await tx.select({ groupId: links.groupId, memberId: links.memberId }).from(links).where(own))
           if (active.has(link.memberId)) byGroup.get(link.groupId)?.memberIds.push(link.memberId);
+        for (const grant of await tx
+          .select()
+          .from(grants)
+          .where(and(eq(grants.orgId, orgId), eq(grants.teamId, teamId))))
+          byGroup.get(grant.groupId)?.roleCodes.push(grant.roleCode);
         return [...byGroup.values()];
       });
       return { orgId, teamId, items, people };
@@ -37,7 +51,7 @@ export function teamUserGroups(db: OrgScopedDatabaseService, orgId: string, team
     save: (
       actorId: string,
       id: string,
-      change: { name: string } | { add: string[] } | { remove: string } | { delete: true },
+      change: { name: string } | { add: string[] } | { remove: string } | { delete: true } | { roles: string[] },
     ) =>
       db.withOrg(orgId, async (tx) => {
         const target = and(scope, eq(groups.id, id));
@@ -75,6 +89,17 @@ export function teamUserGroups(db: OrgScopedDatabaseService, orgId: string, team
           .where(target)
           .returning({ id: groups.id });
         if (!updated) throw changed();
+        if ('roles' in change) {
+          await tx
+            .delete(grants)
+            .where(and(eq(grants.orgId, orgId), eq(grants.teamId, teamId), eq(grants.groupId, id)));
+          if (change.roles.length)
+            await tx
+              .insert(grants)
+              .values(
+                [...new Set(change.roles)].map((roleCode) => ({ ...row, id: newId('tgr'), groupId: id, roleCode })),
+              );
+        }
         if ('remove' in change)
           await tx.delete(links).where(and(own, eq(links.groupId, id), eq(links.memberId, change.remove)));
         if ('add' in change) {

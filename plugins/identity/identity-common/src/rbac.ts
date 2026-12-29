@@ -368,7 +368,18 @@ export const BUILT_IN_PERMISSION_MATRIX: readonly BuiltInPermissionRuleDefinitio
   },
 ];
 
+export const TEAM_GROUP_ROLES = [
+  'team_lead',
+  'member',
+  'viewer',
+  'requirement_reviewer',
+  'design_reviewer',
+  'merge_approver',
+] as const;
 export interface RoleAssignment {
+  readonly source?: 'direct' | 'group';
+  readonly groupId?: string;
+  readonly groupName?: string;
   readonly id: string;
   readonly orgId: string;
   readonly memberId: string;

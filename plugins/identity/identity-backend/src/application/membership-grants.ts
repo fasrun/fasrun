@@ -59,7 +59,7 @@ export async function changeRoles(
     (m.admin || delegated.has(code)) &&
     !(scopeType === 'team' ? organizationOnlyRoles : teamOnlyRoles).has(code);
   const current = (await s.roles.listActiveRoleAssignments(orgId, memberId)).filter(
-    (a) => a.scopeType === scopeType && a.scopeRefId === scopeRefId,
+    (a) => a.source !== 'group' && a.scopeType === scopeType && a.scopeRefId === scopeRefId,
   );
   const next = new Set(input.roleCodes);
   const changes = [];

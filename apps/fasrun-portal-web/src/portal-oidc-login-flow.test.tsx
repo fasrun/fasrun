@@ -726,7 +726,10 @@ it('creates team user groups separately from permission roles and adds a member'
       const payload = JSON.parse(init.body as string) as { name: string; add: string[] };
       requests.push([url, init.method, payload]);
       if (init.method === 'POST') groups.push({ id: 'tug_a', name: payload.name, memberIds: [] });
-      if (init.method === 'PATCH') groups[0]!.memberIds.push(...payload.add);
+      if (init.method === 'PATCH') {
+        if (payload.add) groups[0]!.memberIds.push(...payload.add);
+        else Object.assign(groups[0]!, { roleCodes: (payload as { roles?: string[] }).roles });
+      }
       return reply({ id: 'tug_a' });
     }
     return reply({
@@ -758,10 +761,19 @@ it('creates team user groups separately from permission roles and adds a member'
     await click('.team-user-groups button', '添加成员');
     act(() => document.querySelector<HTMLInputElement>('.team-group-choices input')!.click());
     await click('[role=dialog] button', '确定');
+    await click('.team-user-groups button', '绑定角色');
+    act(() =>
+      Array.from(document.querySelectorAll<HTMLLabelElement>('.team-group-choices label'))
+        .find((l) => l.textContent === '合并审批人')!
+        .click(),
+    );
+    await click('[role=dialog] button', '确定');
+    expect(el.querySelector('.team-role-chip')?.textContent).toBe('合并审批人');
     expect(el.querySelector('.team-user-groups tbody')?.textContent).toContain('lin@example.org');
     expect(requests).toEqual([
       ['/api/identity/v1/teams/team-a/user-groups', 'POST', { name: '外包' }],
       ['/api/identity/v1/teams/team-a/user-groups/tug_a', 'PATCH', { add: ['mem_1'] }],
+      ['/api/identity/v1/teams/team-a/user-groups/tug_a', 'PATCH', { roles: ['merge_approver'] }],
     ]);
   } finally {
     act(() => root.unmount());

@@ -50,6 +50,9 @@ export interface Person {
   roles: {
     systemDefault?: boolean;
     assignmentId: string;
+    source?: 'group' | 'direct';
+    groupName?: string;
+    groupId?: string;
     scopeName: string;
     scopeRefId?: string;
     scopeType?: string;
@@ -614,14 +617,18 @@ function MemberWorkspace({
           renderRole={(r) => (
             <>
               {' '}
-              {admin && !r.systemDefault && !RESOURCE_ROLES.some((code) => code === r.roleCode) && (
-                <button
-                  aria-label={'撤销角色 ' + roleLabelZh(r.roleCode)}
-                  onClick={() => show('撤销角色', r.assignmentId)}
-                >
-                  ×
-                </button>
-              )}
+              {r.source === 'group' && <small title="请前往用户组调整"> · 组：{r.groupName}</small>}
+              {admin &&
+                r.source !== 'group' &&
+                !r.systemDefault &&
+                !RESOURCE_ROLES.some((code) => code === r.roleCode) && (
+                  <button
+                    aria-label={'撤销角色 ' + roleLabelZh(r.roleCode)}
+                    onClick={() => show('撤销角色', r.assignmentId)}
+                  >
+                    ×
+                  </button>
+                )}
             </>
           )}
           addGroupMember={

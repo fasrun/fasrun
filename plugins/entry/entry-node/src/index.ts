@@ -81,6 +81,7 @@ export const entryRegistryServiceRef = createServiceRef<EntryRegistryService>({
 });
 
 export interface CreateTodoInput {
+  readonly assigneeGroupIds?: readonly string[];
   readonly orgId: string;
   readonly workId: string;
   readonly gateId: string;

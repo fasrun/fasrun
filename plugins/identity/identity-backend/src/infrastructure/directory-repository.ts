@@ -485,10 +485,10 @@ export function createIdentityDirectoryRepository(database: OrgScopedDatabaseSer
             ),
           );
         await clearLeader(tx, orgId, memberId, teamId);
-        await reconcileTeamLead(tx, orgId, teamId);
         await tx
           .delete(teamMember)
           .where(and(eq(teamMember.orgId, orgId), eq(teamMember.teamId, teamId), eq(teamMember.memberId, memberId)));
+        await reconcileTeamLead(tx, orgId, teamId);
       });
     },
     async findMemberByEmail(orgId, email) {
@@ -523,9 +523,15 @@ export function createIdentityDirectoryRepository(database: OrgScopedDatabaseSer
             ),
           )
           .returning();
-        for (const a of revoked)
-          if (a.scopeType === 'team' && a.roleCode === 'team_lead') await reconcileTeamLead(tx, orgId, a.scopeRefId);
-        await tx.delete(teamMember).where(and(eq(teamMember.orgId, orgId), eq(teamMember.memberId, memberId)));
+        const lost = await tx
+          .delete(teamMember)
+          .where(and(eq(teamMember.orgId, orgId), eq(teamMember.memberId, memberId)))
+          .returning({ teamId: teamMember.teamId });
+        for (const teamId of new Set([
+          ...lost.map((t) => t.teamId),
+          ...revoked.filter((a) => a.scopeType === 'team' && a.roleCode === 'team_lead').map((a) => a.scopeRefId),
+        ]))
+          await reconcileTeamLead(tx, orgId, teamId);
         await tx
           .update(member)
           .set({ managerMemberId: null, updatedAt: now })

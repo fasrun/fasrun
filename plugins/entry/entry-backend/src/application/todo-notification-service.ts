@@ -68,6 +68,7 @@ export async function canHandleTodo(orgId: string, todo: TodoItem, actorId: stri
 }
 
 export interface CreateTodoNotificationServiceOptions {
+  readonly expandAssignees?: (input: CreateTodoInput) => Promise<readonly string[]>;
   readonly canResolveTodo?: CanResolveTodo;
   /** Resolve current gate owners in one batch without rewriting the persisted assignment history. */
   readonly currentApprovers?: (
@@ -380,6 +381,11 @@ export function createTodoNotificationService(options: CreateTodoNotificationSer
   }
   const service: TodoNotificationService = {
     async createTodo(input: CreateTodoInput): Promise<TodoItem> {
+      const assigneeMemberIds = input.assigneeGroupIds?.length
+        ? await options.expandAssignees?.(input)
+        : input.assigneeMemberIds;
+      if (!assigneeMemberIds || (input.assigneeGroupIds?.length && !assigneeMemberIds.length))
+        throw new FasrunError(ErrorCodes.VALIDATION_FAILED, '用户组没有符合条件的待办接收人');
       const created = await options.repository.insertTodo({
         orgId: input.orgId,
         workId: input.workId,
@@ -387,7 +393,7 @@ export function createTodoNotificationService(options: CreateTodoNotificationSer
         teamId: input.teamId,
         kind: input.kind,
         title: entryTitle(input.title),
-        assigneeMemberIds: input.assigneeMemberIds,
+        assigneeMemberIds,
         decisionCard: input.decisionCard,
         changeSummarySinceLastView: input.changeSummarySinceLastView ?? [],
         deadlineAt: input.deadlineAt ? new Date(input.deadlineAt) : null,

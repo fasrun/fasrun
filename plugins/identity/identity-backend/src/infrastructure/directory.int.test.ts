@@ -32,6 +32,7 @@ import { createDirectorySyncService } from '../application/directory-sync-servic
 import { createServiceAccountRepository } from './service-account-repository.js';
 import { createMemberOffboardingService } from '../application/member-offboarding-service.js';
 import { createPersonalSettingsRepository } from './personal-and-platform-repository.js';
+import { createScopeService } from '../application/scope-service.js';
 import { createAuthzService } from '../application/rbac-evaluator.js';
 import { createPersonalSettingsService } from '../application/personal-settings-service.js';
 import { revokedSession, teamDepartment } from './schema/index.js';
@@ -327,6 +328,7 @@ it('requires the selected team and current manager rights for reading and moving
       createdBy: actorId,
     });
   const app = Fastify();
+  const revoked: string[] = [];
   let teamId: string | null = a.id;
   let credentialKind = 'oidc';
   app.addHook('preHandler', (req, _reply, done) => {
@@ -343,6 +345,9 @@ it('requires the selected team and current manager rights for reading and moving
     {
       database,
       audit,
+      revokeGithub: async (_, id) => {
+        revoked.push(id);
+      },
       sealSmsSecret: () => ({ ciphertext: 'test-envelope' }),
       session: () => Promise.resolve(undefined),
       stats: () => Promise.resolve(() => ({ repoCount: 0, nodeCount: 0 })),
@@ -393,11 +398,74 @@ it('requires the selected team and current manager rights for reading and moving
       items: [{ name: '协作组', memberIds: [alice.id] }],
     });
     expect((await changeGroup({ remove: alice.id })).statusCode).toBe(200);
-    expect((await call(a.id, 'user-groups')).json()).toMatchObject({ items: [{ memberIds: [] }] });
+    for (const code of ['org_admin', 'machine_owner', 'platform_admin'])
+      expect((await changeGroup({ roles: [code] })).statusCode).toBe(422);
+    expect((await changeGroup({ roles: ['team_lead'] })).statusCode).toBe(403);
+    await repository.createOrganization({ id: orgId, name: '组织', slug: 'org', createdBy: actorId });
+    const reviewer = await directory.createMember({
+      orgId,
+      name: 'Group reviewer',
+      email: 'reviewer@group.example',
+      externalSubject: 'group-reviewer',
+      actorId,
+    });
+    const reviewerId = reviewer.id;
+    await directory.addMemberToTeam({ orgId, teamId: a.id, memberId: reviewerId, actorId });
+    expect((await changeGroup({ roles: ['merge_approver'] })).statusCode).toBe(200);
+    const attached = await changeGroup({ add: [reviewerId] });
+    expect(attached.statusCode, attached.body).toBe(200);
+    const evaluator = createAuthzService({ repository: roles, audit });
+    const req = {
+      orgId,
+      principalId: reviewerId,
+      permission: 'pr.merge',
+      requestId: newId('req'),
+      scope: { teamId: a.id },
+    };
+    expect(await roles.listActiveRoleAssignments(orgId, reviewerId)).toMatchObject([
+      { source: 'group', groupId, groupName: '协作组', roleCode: 'merge_approver' },
+    ]);
+    expect(
+      (await roles.listAllActiveRoleAssignments(orgId)).some((a) => a.memberId === reviewerId && a.groupId === groupId),
+    ).toBe(true);
+    const scope = await createScopeService({
+      directoryRepository: repository,
+      rbacRepository: roles,
+      audit,
+    }).listAccessibleScopes({ currentOrgId: orgId, principalId: reviewerId });
+    expect(scope.workbenchScopes[0]?.teams[0]?.roles).toContain('merge_approver');
+    expect((await evaluator.check(req)).allowed).toBe(true);
+    expect((await evaluator.check({ ...req, resource: { triggerMemberId: reviewerId } })).allowed).toBe(false);
+    expect((await evaluator.getEffectivePermissions({ ...req, scopeType: 'team', scopeRefId: a.id })).roles).toContain(
+      'merge_approver',
+    );
+    expect((await changeGroup({ remove: reviewerId })).statusCode).toBe(200);
+    expect((await evaluator.check(req)).allowed).toBe(false);
+    expect(revoked).toEqual([reviewerId]);
+    await changeGroup({ add: [reviewerId] });
+    const direct = await roles.insertRoleAssignment({
+      orgId,
+      memberId: reviewerId,
+      roleCode: 'merge_approver',
+      scopeType: 'team',
+      scopeRefId: a.id,
+      createdBy: actorId,
+    });
+    await changeGroup({ roles: [] });
+    expect(revoked).toHaveLength(1);
+    await roles.revokeRoleAssignment(orgId, direct.id);
+    await changeGroup({ roles: ['merge_approver'] });
+    expect((await call(a.id, 'user-groups')).json()).toMatchObject({
+      items: [{ memberIds: [reviewerId], roleCodes: ['merge_approver'] }],
+    });
     expect(
       (await app.inject({ url: '/identity/teams/' + a.id + '/user-groups/' + groupId, method: 'DELETE' })).statusCode,
     ).toBe(200);
     expect((await call(a.id, 'user-groups')).json()).toMatchObject({ items: [] });
+    expect(revoked).toHaveLength(2);
+    expect((await evaluator.check(req)).allowed).toBe(false);
+    await repository.removeMemberFromTeam(orgId, a.id, reviewerId);
+    await repository.deactivateMember(orgId, reviewerId);
     const saveTeam = (id: string, payload: object) =>
       app.inject({ url: '/identity/teams/' + id, method: 'PATCH', payload });
     const logoPng = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+sZ9sAAAAASUVORK5CYII=';
@@ -465,10 +533,31 @@ it('requires the selected team and current manager rights for reading and moving
     await repository.removeMemberFromTeam(orgId, a.id, bob.id);
     teamId = b.id;
     expect((await call(b.id)).statusCode).toBe(403);
-    await repository.createOrganization({ id: orgId, name: '组织', slug: 'org', createdBy: actorId });
     const updateOrg = (payload: object) => app.inject({ method: 'PATCH', url: '/identity/organization', payload });
     expect((await updateOrg({ name: '禁止' })).statusCode).toBe(403);
     await grant('org_admin', orgId);
+    const leadGroup = (await call(b.id, 'user-groups', { name: '团队管理' })).json<{ id: string }>().id;
+    const bindLead = (payload: object) =>
+      app.inject({ method: 'PATCH', url: '/identity/teams/' + b.id + '/user-groups/' + leadGroup, payload });
+    await bindLead({ add: [alice.id] });
+    expect((await bindLead({ roles: ['team_lead'] })).statusCode).toBe(200);
+    const lead = async () => (await repository.listTeams(orgId)).find((t) => t.id === b.id)?.leadMemberId;
+    expect(await lead()).toBe(alice.id);
+    await repository.addMemberToTeam({ orgId, teamId: b.id, memberId: bob.id, createdBy: actorId });
+    const appointed = await roles.insertRoleAssignment({
+      orgId,
+      memberId: bob.id,
+      roleCode: 'team_lead',
+      scopeType: 'team',
+      scopeRefId: b.id,
+      createdBy: actorId,
+    });
+    expect(await lead()).toBe(bob.id);
+    await roles.revokeRoleAssignment(orgId, appointed.id);
+    expect(await lead()).toBe(alice.id);
+    await bindLead({ roles: [] });
+    expect(await lead()).toBeNull();
+    await repository.removeMemberFromTeam(orgId, b.id, bob.id);
     const system = await roles.insertRoleAssignment({
       orgId,
       memberId: bob.id,

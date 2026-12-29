@@ -10,6 +10,7 @@ export {
   teamDepartment,
   teamUserGroup,
   teamUserGroupMember,
+  teamUserGroupRole,
   teamMemberDepartment,
   teamMember,
 } from './directory.js';

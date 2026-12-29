@@ -267,7 +267,7 @@ export function MemberDetails({
                   admin={data.canAdmin}
                   scope={scopeType}
                   locked={p.roles.filter((r) => r.scopeRefId === scope && r.systemDefault).map((r) => r.roleCode)}
-                  initial={p.roles.filter((r) => r.scopeRefId === scope).map((r) => r.roleCode)}
+                  initial={p.roles.filter((r) => r.source !== 'group' && r.scopeRefId === scope).map((r) => r.roleCode)}
                 />
                 <Button variant="primary" type="submit" disabled={busy}>
                   保存角色

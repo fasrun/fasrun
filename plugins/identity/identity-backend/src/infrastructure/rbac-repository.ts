@@ -10,8 +10,17 @@ import type {
   RoleScopeType,
 } from '@fasrun/plugin-identity-common';
 import type { ConditionExpression } from '@fasrun/plugin-orchestration-common';
-import { and, eq, isNull, sql } from 'drizzle-orm';
-import { permissionRule, roleAssignment, member, team } from './schema/index.js';
+import { and, eq, isNull, sql, inArray } from 'drizzle-orm';
+import {
+  permissionRule,
+  roleAssignment,
+  member,
+  team,
+  teamMember,
+  teamUserGroup as groups,
+  teamUserGroupMember as links,
+  teamUserGroupRole as grants,
+} from './schema/index.js';
 
 export function isDefaultOrgAdmin(role: RoleAssignment) {
   return (
@@ -30,6 +39,7 @@ export function guardDefaultOrgAdmin(role: RoleAssignment) {
 
 function toRoleAssignment(row: typeof roleAssignment.$inferSelect): RoleAssignment {
   return {
+    source: 'direct',
     id: row.id,
     orgId: row.orgId,
     memberId: row.memberId,
@@ -90,6 +100,65 @@ export interface RbacRepository {
 }
 
 // Serialize the projection on the team row. Keep a valid incumbent when there are multiple leads.
+function activeGroups(tx: DatabaseTransaction, orgId: string) {
+  return tx
+    .select({ groupId: links.groupId, groupName: groups.name, teamId: links.teamId, memberId: links.memberId })
+    .from(groups)
+    .innerJoin(links, and(eq(links.orgId, groups.orgId), eq(links.teamId, groups.teamId), eq(links.groupId, groups.id)))
+    .innerJoin(
+      teamMember,
+      and(
+        eq(teamMember.orgId, links.orgId),
+        eq(teamMember.teamId, links.teamId),
+        eq(teamMember.memberId, links.memberId),
+      ),
+    )
+    .innerJoin(team, and(eq(team.orgId, groups.orgId), eq(team.id, groups.teamId), isNull(team.deactivatedAt)))
+    .innerJoin(member, and(eq(member.orgId, links.orgId), eq(member.id, links.memberId), isNull(member.deactivatedAt)))
+    .where(eq(groups.orgId, orgId))
+    .as('active_groups');
+}
+async function inherited(
+  tx: DatabaseTransaction,
+  orgId: string,
+  memberId?: string,
+  leadTeam?: string,
+): Promise<RoleAssignment[]> {
+  const active = activeGroups(tx, orgId);
+  const rows = await tx
+    .select({ role: grants, memberId: active.memberId, groupName: active.groupName })
+    .from(grants)
+    .innerJoin(active, and(eq(active.groupId, grants.groupId), eq(active.teamId, grants.teamId)))
+    .where(
+      and(
+        eq(grants.orgId, orgId),
+        memberId ? eq(active.memberId, memberId) : undefined,
+        leadTeam ? and(eq(grants.teamId, leadTeam), eq(grants.roleCode, 'team_lead')) : undefined,
+      ),
+    )
+    .orderBy(grants.createdAt, active.memberId);
+  return rows.map(({ role, memberId, groupName }) => ({
+    ...toRoleAssignment({ ...role, memberId, scopeType: 'team', scopeRefId: role.teamId, revokedAt: null }),
+    source: 'group',
+    groupId: role.groupId,
+    groupName,
+  }));
+}
+export async function expandTeamGroups(
+  database: OrgScopedDatabaseService,
+  orgId: string,
+  teamId: string,
+  groupIds: readonly string[],
+) {
+  return database.withOrg(orgId, async (tx) => {
+    const active = activeGroups(tx, orgId);
+    const rows = await tx
+      .selectDistinct({ id: active.memberId })
+      .from(active)
+      .where(and(eq(active.teamId, teamId), inArray(active.groupId, [...groupIds])));
+    return rows.map((row) => row.id);
+  });
+}
 export async function reconcileTeamLead(tx: DatabaseTransaction, orgId: string, teamId: string) {
   const scope = and(eq(team.orgId, orgId), eq(team.id, teamId), isNull(team.deactivatedAt));
   const [current] = await tx.select({ lead: team.leadMemberId }).from(team).where(scope).for('update');
@@ -110,10 +179,13 @@ export async function reconcileTeamLead(tx: DatabaseTransaction, orgId: string, 
     )
     .orderBy(sql`${member.id} = ${current.lead} desc`, roleAssignment.createdAt, member.id)
     .limit(1);
-  if (current.lead !== (next?.id ?? null))
+  const fallback = next ? [] : await inherited(tx, orgId, undefined, teamId);
+  const leadMemberId =
+    next?.id ?? fallback.find((r) => r.memberId === current.lead)?.memberId ?? fallback[0]?.memberId ?? null;
+  if (current.lead !== leadMemberId)
     await tx
       .update(team)
-      .set({ leadMemberId: next?.id ?? null, updatedAt: new Date(), version: sql`${team.version}+1` })
+      .set({ leadMemberId, updatedAt: new Date(), version: sql`${team.version}+1` })
       .where(scope);
 }
 
@@ -143,7 +215,7 @@ export function createRbacRepository(database: OrgScopedDatabaseService): RbacRe
               isNull(roleAssignment.revokedAt),
             ),
           );
-        return rows.map(toRoleAssignment);
+        return rows.map(toRoleAssignment).concat(await inherited(tx, orgId, memberId));
       });
     },
 
@@ -153,7 +225,7 @@ export function createRbacRepository(database: OrgScopedDatabaseService): RbacRe
           .select()
           .from(roleAssignment)
           .where(and(eq(roleAssignment.orgId, orgId), isNull(roleAssignment.revokedAt)));
-        return rows.map(toRoleAssignment);
+        return rows.map(toRoleAssignment).concat(await inherited(tx, orgId));
       });
     },
 

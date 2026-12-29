@@ -48,8 +48,11 @@ function Badges({ person, revoke }: { person: Person; revoke?: ((id: string) => 
       {person.roles.map((r) => (
         <span key={r.assignmentId}>
           <span>{r.scopeName}</span>
-          <span>{roleLabelZh(r.roleCode)}</span>
-          {revoke && r.scopeType === 'team' && r.roleCode !== 'machine_owner' && (
+          <span title={r.source === 'group' ? '继承角色，请前往用户组调整' : undefined}>
+            {roleLabelZh(r.roleCode)}
+            {r.source === 'group' && ' · 组：' + r.groupName}
+          </span>
+          {revoke && r.source !== 'group' && r.scopeType === 'team' && r.roleCode !== 'machine_owner' && (
             <button
               type="button"
               aria-label={'撤销角色 ' + roleLabelZh(r.roleCode)}

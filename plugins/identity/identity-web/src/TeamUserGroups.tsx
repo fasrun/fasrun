@@ -1,11 +1,17 @@
+import { TEAM_GROUP_ROLES } from '@fasrun/plugin-identity-common';
+import { roleLabelZh } from './role-labels.js';
 import { useEffect, useState } from 'react';
 import { Button, ConfirmDialog, Dialog, PenLine, Plus, UserAvatar } from '@fasrun/ui';
 import type { TeamInfoProps } from './ScopeInfoPage.js';
 import { XINGHE_ORG_MEMBERS } from './AdminMembersRolesPage.js';
 
-type Group = { id: string; name: string; memberIds: string[] };
-type Directory = { items: Group[]; people: { id: string; name: string; email: string; department: string | null }[] };
-type Edit = '创建用户组' | '重命名用户组' | '添加成员' | '删除用户组';
+type Group = { roleCodes?: string[]; id: string; name: string; memberIds: string[] };
+type Directory = {
+  canAdmin?: boolean;
+  items: Group[];
+  people: { id: string; name: string; email: string; department: string | null }[];
+};
+type Edit = '绑定角色' | '创建用户组' | '重命名用户组' | '添加成员' | '删除用户组';
 export function TeamUserGroups({ teamId, teamName, api }: TeamInfoProps) {
   const base = 'teams/' + encodeURIComponent(teamId) + '/user-groups';
   const [data, setData] = useState<Directory | undefined>(() =>
@@ -54,7 +60,7 @@ export function TeamUserGroups({ teamId, teamName, api }: TeamInfoProps) {
     if (busy) return;
     fail('');
     rename(mode === '重命名用户组' ? (group?.name ?? '') : '');
-    choose([]);
+    choose(mode === '绑定角色' ? (group?.roleCodes ?? []) : []);
     edit(mode);
   }
   async function apply(remove?: string) {
@@ -63,7 +69,16 @@ export function TeamUserGroups({ teamId, teamName, api }: TeamInfoProps) {
     if (!create && !group) return;
     const deleting = editor === '删除用户组';
     const adding = editor === '添加成员';
-    const payload = remove ? { remove } : deleting ? {} : adding ? { add: chosen } : { name: name.trim() };
+    const payload =
+      editor === '绑定角色'
+        ? { roles: chosen }
+        : remove
+          ? { remove }
+          : deleting
+            ? {}
+            : adding
+              ? { add: chosen }
+              : { name: name.trim() };
     save(true);
     fail('');
     try {
@@ -79,6 +94,7 @@ export function TeamUserGroups({ teamId, teamName, api }: TeamInfoProps) {
           ? data.items.filter((g) => g.id !== id)
           : data.items.map((g) => {
               if (g.id !== id) return g;
+              if (editor === '绑定角色') return { ...g, roleCodes: chosen };
               if (remove) return { ...g, memberIds: g.memberIds.filter((m) => m !== remove) };
               if (adding) return { ...g, memberIds: [...g.memberIds, ...chosen] };
               return { ...g, name: name.trim() };
@@ -157,6 +173,9 @@ export function TeamUserGroups({ teamId, teamName, api }: TeamInfoProps) {
               <Button size="xs" variant="ghost" iconOnly aria-label="重命名用户组" onClick={() => open('重命名用户组')}>
                 <PenLine size={14} />
               </Button>
+              <Button size="xs" onClick={() => open('绑定角色')}>
+                绑定角色
+              </Button>
               <Button size="xs" variant="ghost" onClick={() => open('删除用户组')}>
                 删除用户组
               </Button>
@@ -171,6 +190,16 @@ export function TeamUserGroups({ teamId, teamName, api }: TeamInfoProps) {
                 添加成员
               </Button>
             </header>
+            <p>
+              绑定角色　
+              {group.roleCodes?.length
+                ? group.roleCodes.map((code) => (
+                    <span key={code} className="team-role-chip">
+                      {roleLabelZh(code)}
+                    </span>
+                  ))
+                : '未绑定'}
+            </p>
             <table>
               <thead>
                 <tr>
@@ -209,7 +238,7 @@ export function TeamUserGroups({ teamId, teamName, api }: TeamInfoProps) {
             ) : (
               <>
                 <h2>暂无用户组</h2>
-                <p>可将本团队成员加入多个用户组。分组不会更改成员权限。</p>
+                <p>可将本团队成员加入多个用户组。成员会继承用户组绑定的团队角色。</p>
                 {action}
               </>
             )}
@@ -218,7 +247,7 @@ export function TeamUserGroups({ teamId, teamName, api }: TeamInfoProps) {
       </section>
       {editor === '删除用户组' ? (
         <ConfirmDialog title={editor} confirmLabel="删除" onClose={() => open()} onConfirm={() => void apply()}>
-          删除「{group?.name}」后，组内成员仍保留在团队中。{message}
+          删除「{group?.name}」后，成员将失去通过此组获得的角色，仍保留在团队中。{message}
         </ConfirmDialog>
       ) : (
         editor && (
@@ -231,7 +260,7 @@ export function TeamUserGroups({ teamId, teamName, api }: TeamInfoProps) {
                   取消
                 </Button>
                 <Button
-                  disabled={busy || (editor === '添加成员' ? !chosen.length : !name.trim())}
+                  disabled={busy || (editor === '添加成员' ? !chosen.length : editor !== '绑定角色' && !name.trim())}
                   variant="primary"
                   onClick={() => void apply()}
                 >
@@ -240,7 +269,24 @@ export function TeamUserGroups({ teamId, teamName, api }: TeamInfoProps) {
               </>
             }
           >
-            {editor === '添加成员' ? (
+            {editor === '绑定角色' ? (
+              <div className="team-group-choices">
+                <p>
+                  「{group?.name}」的 {members.size} 位成员将继承选中的团队角色。取消勾选不影响其他来源的授权。
+                </p>
+                {TEAM_GROUP_ROLES.map((code) => (
+                  <label key={code}>
+                    <input
+                      type="checkbox"
+                      checked={chosen.includes(code)}
+                      disabled={busy || (!data.canAdmin && code === 'team_lead')}
+                      onChange={(e) => choose(e.target.checked ? [...chosen, code] : chosen.filter((v) => v !== code))}
+                    />
+                    {roleLabelZh(code)}
+                  </label>
+                ))}
+              </div>
+            ) : editor === '添加成员' ? (
               <div className="team-group-choices">
                 {members.size === data.people.length && <p>暂无可添加的成员</p>}
                 {data.people

@@ -32,6 +32,7 @@ import { newId } from '@fasrun/contracts-core';
 import {
   createIdentityDirectoryRepository,
   createAuthorizationRepository,
+  teamUserGroups,
   createRbacRepository,
   runStartupBootstrap,
 } from '@fasrun/plugin-identity-backend';
@@ -1977,7 +1978,11 @@ it('TC-ONB-001 bootstraps isolated tenants, pins GitHub specs and admits direct 
             await directory.reactivateMember(orgId, security, memberId);
             await directory.addMemberToTeam({ orgId, teamId, memberId: security, createdBy: memberId });
             solo = false;
-            const promoted = await assign(security, 'team_lead', teamId);
+            // A group grant must also move an existing PR gate to the current approver.
+            const groups = teamUserGroups(database, orgId, teamId);
+            const group = await groups.save(memberId, '', { name: '架构评审组' });
+            await groups.save(memberId, group!, { add: [security, memberId] });
+            await groups.save(memberId, group!, { roles: ['merge_approver'] });
             const original = await core.todoNotificationService.getTodo(orgId, gateId);
             expect(original?.assigneeMemberIds).toEqual([lead]);
             await approve(memberId, 403);
@@ -1995,7 +2000,7 @@ it('TC-ONB-001 bootstraps isolated tenants, pins GitHub specs and admits direct 
             git('--git-dir=' + publishRepo, 'update-ref', source, commitSha, baseCommitSha);
             await approveWithConcurrentSync(id, 'merge_approval', security);
             expect((await core.todoNotificationService.getTodo(orgId, gateId))?.resolvedBy).toBe(security);
-            await roles.revokeRoleAssignment(orgId, promoted.id);
+            await groups.save(memberId, group!, { delete: true });
             const target = 'refs/heads/' + deliveryInfo.reviewPrs[0]!.baseBranch;
             expect(
               git('--git-dir=' + publishRepo, 'rev-parse', target)

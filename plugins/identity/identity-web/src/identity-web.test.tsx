@@ -1252,7 +1252,18 @@ it('filters nested departments and saves the combined team roles from the member
         primaryDepartmentId: 'b',
         status: 'active',
         teams: [team],
-        roles: [{ assignmentId: 'r', scopeType: 'team', scopeRefId: 'tt', scopeName: team.name, roleCode: 'member' }],
+        roles: [
+          { assignmentId: 'r', scopeType: 'team', scopeRefId: 'tt', scopeName: team.name, roleCode: 'member' },
+          {
+            source: 'group' as const,
+            groupName: '架构评审组',
+            assignmentId: 'g',
+            scopeType: 'team',
+            scopeRefId: 'tt',
+            scopeName: team.name,
+            roleCode: 'member',
+          },
+        ],
       },
     ],
     invitations: [],
@@ -1270,6 +1281,7 @@ it('filters nested departments and saves the combined team roles from the member
   const { container, unmount, rerender } = renderElement(<AdminMembersRolesPage liveDirectory={api} />);
   try {
     const btn = (label: string) => container.querySelector<HTMLButtonElement>('[aria-label="' + label + '"]')!;
+    expect(container.querySelector('[title*="前往用户组"]')?.textContent).toContain('组：架构评审组');
     act(() => btn('收起研发').click());
     expect(container.querySelector('.tm-tree')?.textContent).not.toContain('前端');
     act(() => btn('展开研发').click());

@@ -43,6 +43,7 @@ import {
   createAuthzService,
   createDirectoryService,
   createIdentityDirectoryRepository,
+  teamUserGroups,
   createRbacRepository,
 } from '@fasrun/plugin-identity-backend';
 import { createFeishuSimulator, createTestDatabase, type FeishuSimulator, type TestDatabase } from '@fasrun/test-utils';
@@ -1188,6 +1189,9 @@ it('delivers compulsory decision cards, rejects unauthorized callbacks and refre
         actorId,
         reason: '预算上限',
       });
+    const groups = teamUserGroups(createDatabaseService(stack.appPool, 'identity'), orgId, teamId);
+    const groupId = (await groups.save(actorId, '', { name: '评审组' }))!;
+    await groups.save(actorId, groupId, { add: [memberId, teamLead.id] });
     const create = (
       gateId: string,
       kind: 'spec_review' | 'release_approval' | 'work_transfer' | 'ci_release' = 'release_approval',
@@ -1201,7 +1205,8 @@ it('delivers compulsory decision cards, rejects unauthorized callbacks and refre
         gateId,
         kind,
         title: kind === 'release_approval' ? '受限放行请求' : kind,
-        assigneeMemberIds: [memberId],
+        assigneeGroupIds: [groupId],
+        assigneeMemberIds: [],
         decisionCard: {
           blockingReason: '预算上限',
           allowFreeTextAnswer: true,
@@ -1210,6 +1215,7 @@ it('delivers compulsory decision cards, rejects unauthorized callbacks and refre
       });
     const budgetRelease = await release();
     const todo = await create(budgetRelease.id);
+    expect(todo.assigneeMemberIds).toEqual([memberId]);
     expect(
       (await svc.listOutboxEntries(orgId)).filter((e) => e.recipientMemberId === memberId).map((e) => e.channel),
     ).toEqual(expect.arrayContaining(['feishu', 'email']));

@@ -238,6 +238,7 @@ import {
   syncSlack,
   SlackWorkspaceMismatch,
   createPlatformAdminService,
+  expandTeamGroups,
   createRbacRepository,
   createScopeService,
   createServiceAccountRepository,
@@ -1494,6 +1495,14 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
       repository,
       visibleTeams: entryTeamIds,
       canResolveTodo,
+      async expandAssignees(input) {
+        const { orgId, teamId, workId } = input;
+        const work = await orchestrationRepository.findWorkById(orgId, workId);
+        if (!work || (work.teamId ?? work.projectId) !== teamId)
+          throw new FasrunError(ErrorCodes.FORBIDDEN, '工作不属于目标团队');
+        const ids = await expandTeamGroups(identityDb, orgId, teamId, input.assigneeGroupIds ?? []);
+        return [...new Set([...input.assigneeMemberIds, ...ids])].filter((id) => id !== work.triggerMemberId);
+      },
       currentApprovers,
       feishuAvailable: async (org, member) => !!options.entryOutboxDelivery || !!(await feishuRecipient(org, member)),
       ...(afterCommit ? { afterCommit } : {}),

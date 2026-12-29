@@ -1,4 +1,5 @@
-import { isDefaultOrgAdmin } from '../infrastructure/rbac-repository.js';
+import { TEAM_GROUP_ROLES } from '@fasrun/plugin-identity-common';
+import { isDefaultOrgAdmin, reconcileTeamLead } from '../infrastructure/rbac-repository.js';
 import { and, eq, inArray, isNull, sql } from 'drizzle-orm';
 import {
   invitation,
@@ -451,7 +452,7 @@ export function membershipRoutes(
   const groupPath = '/teams/:id/user-groups';
   route('GET', groupPath, 'lead', async ({ m, id }) => {
     if (!m.teams.includes(id)) denied();
-    return teamUserGroups(db, m.orgId, id).read();
+    return { ...(await teamUserGroups(db, m.orgId, id).read()), canAdmin: m.admin };
   });
   const groupName = z.object({ name: z.string().trim().min(1).max(64) }).strict();
   const memberId = z.string().min(1).max(64);
@@ -468,19 +469,54 @@ export function membershipRoutes(
             : z
                 .union([
                   groupName,
+                  z.object({ roles: z.array(z.enum(TEAM_GROUP_ROLES)).max(6) }).strict(),
                   z.object({ add: z.array(memberId).min(1).max(200) }).strict(),
                   z.object({ remove: memberId }).strict(),
                 ])
                 .parse(body);
-      return invitationTransaction(db, m.orgId, async (s) => {
-        const result = await teamUserGroups(s.db, m.orgId, id).save(m.actorId, groupId, change);
-        await service.audit(
-          m,
-          method === 'POST' ? 'team_group_created' : method === 'DELETE' ? 'team_group_deleted' : 'team_group_updated',
-          { teamId: id, groupId: result ?? groupId, ...change },
-        );
-        return { id: result ?? groupId };
+      const result = await invitationTransaction(db, m.orgId, async (s) => {
+        const groups = teamUserGroups(s.db, m.orgId, id);
+        const before = groupId ? (await groups.read()).items.find((g) => g.id === groupId) : undefined;
+        const old = before?.roleCodes ?? [];
+        const next = 'roles' in change ? change.roles : 'delete' in change ? [] : old;
+        const members = before?.memberIds ?? [];
+        const affected =
+          'add' in change
+            ? [...new Set(change.add)].filter((v) => !members.includes(v))
+            : 'remove' in change
+              ? members.filter((v) => v === change.remove)
+              : members;
+        if (!('name' in change) && (old.length || next.length)) {
+          if (!m.admin && [...old, ...next].some((code) => !delegated.has(code))) denied();
+          for (const key of affected) await checkDelegate(s, m, id, key);
+        }
+        const saved = await groups.save(m.actorId, groupId, change);
+        if ([...old, ...next].includes('team_lead'))
+          await s.db.withOrg(m.orgId, (tx) => reconcileTeamLead(tx, m.orgId, id));
+        const lost = old.filter((v) => 'remove' in change || !next.includes(v));
+        const gained = next.filter((v) => 'add' in change || !old.includes(v));
+        return { id: saved ?? groupId, lost, gained, affected };
       });
+      const { lost, gained, affected } = result;
+      if (lost.includes('merge_approver')) for (const member of affected) await checkApprover(m.orgId, member);
+      await service.audit(
+        m,
+        method === 'POST' ? 'team_group_created' : method === 'DELETE' ? 'team_group_deleted' : 'team_group_updated',
+        { teamId: id, groupId: result.id, ...change },
+      );
+      if ('roles' in change || lost.length || gained.length) {
+        await service.audit(m, 'team_group_roles_updated', { teamId: id, groupId, affected, gained, lost });
+        for (const memberId of affected)
+          for (const roleCode of [...lost, ...gained])
+            await service.audit(m, lost.includes(roleCode) ? 'role_revoked' : 'role_assigned', {
+              memberId,
+              roleCode,
+              groupId,
+              scopeType: 'team',
+              scopeRefId: id,
+            });
+      }
+      return { id: result.id };
     });
   }
   route('GET', '/teams/:id/info', 'lead', async ({ m, id }) => {
@@ -530,6 +566,9 @@ export function membershipRoutes(
           .filter((r) => r.memberId === v.id)
           .map((r) => ({
             assignmentId: r.id,
+            source: r.source,
+            groupId: r.groupId,
+            groupName: r.groupName,
             ...(isDefaultOrgAdmin(r) ? { systemDefault: true } : {}),
             roleCode: r.roleCode,
             scopeType: r.scopeType,
@@ -700,6 +739,9 @@ export function membershipRoutes(
           .filter((a) => a.memberId === v.id && (m.admin || (a.scopeType === 'team' && m.teams.includes(a.scopeRefId))))
           .map((a) => ({
             assignmentId: a.id,
+            source: a.source,
+            groupId: a.groupId,
+            groupName: a.groupName,
             ...(isDefaultOrgAdmin(a) ? { systemDefault: true } : {}),
             roleCode: a.roleCode,
             scopeType: a.scopeType,
@@ -810,7 +852,9 @@ export function membershipRoutes(
   });
   route('POST', '/roles/:id/revoke', 'lead', async ({ m, id }) => {
     const role = await invitationTransaction(db, m.orgId, async (s) => {
-      const target = (await s.roles.listAllActiveRoleAssignments(m.orgId)).find((a) => a.id === id);
+      const target = (await s.roles.listAllActiveRoleAssignments(m.orgId)).find(
+        (a) => a.source !== 'group' && a.id === id,
+      );
       if (!target || target.scopeType === 'platform' || target.roleCode.startsWith('platform_')) denied();
       if (!m.admin) {
         if (target.scopeType !== 'team' || !delegated.has(target.roleCode)) denied();
@@ -874,6 +918,7 @@ export function membershipRoutes(
         const previous = activeLeads.find((p) => p.id === designated);
         if (input.revokePreviousLead && previous && previous.id !== input.leadMemberId) {
           const assignment = leads.find((a) => a.memberId === previous.id)!;
+          if (assignment.source === 'group') denied();
           await s.roles.revokeRoleAssignment(m.orgId, assignment.id);
           await service.audit(m, 'role_revoked', {
             assignmentId: assignment.id,
@@ -908,7 +953,7 @@ export function membershipRoutes(
       const approvers: string[] = [];
       for (const r of await s.roles.listAllActiveRoleAssignments(m.orgId))
         if (r.scopeType === 'team' && r.scopeRefId === id) {
-          await s.roles.revokeRoleAssignment(m.orgId, r.id);
+          if (r.source !== 'group') await s.roles.revokeRoleAssignment(m.orgId, r.id);
           if (r.roleCode === 'merge_approver') approvers.push(r.memberId);
         }
       await s.db.withOrg(m.orgId, async (tx) => {
@@ -961,7 +1006,7 @@ export function membershipRoutes(
       await service.audit(m, 'team_deactivated', { id });
       return { team, approvers };
     });
-    for (const memberId of result.approvers) await checkApprover(m.orgId, memberId);
+    for (const memberId of new Set(result.approvers)) await checkApprover(m.orgId, memberId);
     await o.onTeamExit?.(m, id);
     return { team: result.team };
   });
@@ -983,7 +1028,7 @@ export function membershipRoutes(
           if (!m.admin && local.some((a) => !delegated.has(a.roleCode))) denied();
           if (remove) {
             if (!(await s.directory.listTeamsForMember(m.orgId, memberId)).some((t) => t.id === id)) denied();
-            for (const a of local) await s.roles.revokeRoleAssignment(m.orgId, a.id);
+            for (const a of local) if (a.source !== 'group') await s.roles.revokeRoleAssignment(m.orgId, a.id);
             await s.directory.removeMemberFromTeam(m.orgId, id, memberId);
           } else if (!(await s.directory.listTeamsForMember(m.orgId, memberId)).some((t) => t.id === id)) {
             if (roles.some((a) => a.scopeType === 'organization') || local.length)
