@@ -34,7 +34,7 @@
 .sk-bar {
   display: block;
   height: 12px;
-  border-radius: var(--radius-sm);
+  border-radius: var(--fasrun-radius, 3px);
   background: color-mix(in srgb, var(--text-muted) 15%, var(--bg-surface));
   animation: fr-skeleton-pulse 1.6s ease-in-out infinite;
 }
@@ -67,7 +67,6 @@
 .sk-action {
   width: 108px;
   height: 36px;
-  border-radius: var(--radius-md);
 }
 .sk-label {
   width: min(55%, 96px);
@@ -86,7 +85,7 @@
   padding: 16px;
   border: 1px solid var(--border-default);
   background: var(--bg-surface);
-  border-radius: var(--radius-lg);
+  border-radius: var(--fasrun-radius, 3px);
 }
 .sk-inbox {
   padding: 0;
@@ -110,7 +109,7 @@
 }
 .sk-lane {
   background: var(--bg-subtle);
-  border-radius: var(--radius-lg);
+  border-radius: var(--fasrun-radius, 3px);
   padding: 14px 10px 10px;
 }
 .sk-lane .sk-panel {

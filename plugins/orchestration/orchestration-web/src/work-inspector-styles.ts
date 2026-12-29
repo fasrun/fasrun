@@ -182,8 +182,8 @@ ${terminalStyles}
   & .wi-ident .wl-badge{flex:none}
   & .wi-latest{min-height:74px}
   & .wi-workflow{height:32px}
-  & .wi-workflow[aria-busy=true] div,& .wi-skeleton:before,& .wi-skeleton:after{content:"";display:block;height:10px;border-radius:4px;background:var(--line);width:58%}
-  & .wi-skeleton.wi-card{display:grid;align-content:center;gap:9px;grid-template-columns:1fr;padding:14px 15px}
+  & .wi-workflow[aria-busy=true] div,& .wi-skeleton:before,& .wi-skeleton:after{content:"";display:block;height:10px;border-radius:var(--fasrun-radius,3px);background:var(--line);width:58%}
+  & .wi-skeleton.wi-card{border-radius:var(--fasrun-radius,3px);display:grid;align-content:center;gap:9px;grid-template-columns:1fr;padding:14px 15px}
   & .wi-skeleton:after{width:83%}
   & .wi-delivery.wi-skeleton{min-height:144px}
   & .wi-archived{padding:9px 12px;border-radius:10px;border:1px solid var(--line);background:light-dark(#f1f5f9,#283244);color:var(--fasrun-color-text-secondary);line-height:18px}
