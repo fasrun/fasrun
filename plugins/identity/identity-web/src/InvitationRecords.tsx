@@ -11,6 +11,7 @@ type Props = Actions & {
   records: Invitation[];
   teams: { id: string; name: string }[];
   teamId: string;
+  teamOnly?: boolean;
   members: { id: string; name: string; email: string }[];
   onClose: () => void;
   onDetail: (id: string) => void;
@@ -53,7 +54,7 @@ export function InvitationActions({ record, busy, onManage }: Actions & { record
   );
 }
 
-export function InvitationRecords({ records, teams, teamId, members, onClose, onDetail, ...actions }: Props) {
+export function InvitationRecords({ records, teams, teamId, teamOnly, members, onClose, onDetail, ...actions }: Props) {
   const [team, choose] = useState(
     teamId || (teams.length === 1 && records.every((r) => r.teamIds.includes(teams[0]!.id)) ? teams[0]!.id : ''),
   );
@@ -68,8 +69,8 @@ export function InvitationRecords({ records, teams, teamId, members, onClose, on
     <Dialog title="邀请记录" size="wide" className="om-records" onClose={onClose}>
       <div className="om-records-team">
         <strong>目标团队</strong>
-        <Select aria-label="目标团队" value={team} onValueChange={choose}>
-          <option value="">全部团队</option>
+        <Select aria-label="目标团队" value={team} disabled={!!teamOnly} onValueChange={choose}>
+          {!teamOnly && <option value="">全部团队</option>}
           {teams.map((t) => (
             <option key={t.id} value={t.id}>
               {t.name}

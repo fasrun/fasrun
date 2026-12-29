@@ -155,10 +155,10 @@ export const directoryStyles = `
 .member-directory .tm-bar strong{margin-right:auto}
 .member-directory .tm-bar strong span{padding:2px 7px;background:var(--soft);border-radius:var(--fasrun-radius-full);font-size:12px}
 .member-directory .tm-bar label{position:relative;width:240px}
-.member-directory .tm-bar select{width:142px}
-.member-directory .tm-bar select:first-of-type{width:120px}
-.member-directory .tm-bar svg{position:absolute;left:11px;top:9px;color:var(--muted)}
-.member-directory .tm-bar input[type=search],.member-directory .tm-bar select{font:inherit;font-size:13px;line-height:normal;color:inherit;background:var(--paper);border:1px solid var(--line);border-radius:var(--fasrun-radius,3px);padding:0 10px;height:34px;max-width:100%}
+.member-directory .tm-bar button.fr-select{width:142px;justify-content:space-between}
+.member-directory .tm-bar button.fr-select:first-of-type{width:120px}
+.member-directory .tm-bar label svg{position:absolute;left:11px;top:9px;color:var(--muted)}
+.member-directory .tm-bar input[type=search],.member-directory .tm-bar button.fr-select{font:inherit;font-size:13px;line-height:normal;color:inherit;background:var(--paper);border:1px solid var(--line);border-radius:var(--fasrun-radius,3px);padding:0 10px;height:34px;max-width:100%}
 .member-directory .tm-bar input[type=search]{width:100%;padding-left:33px}
 .member-directory .tm-batch{order:10;position:sticky;bottom:0;z-index:1;background:var(--blue);color:var(--brand);justify-content:flex-start}
 .member-directory .tm-scroll{flex:1;overflow:auto;min-height:0}

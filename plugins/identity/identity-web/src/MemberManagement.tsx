@@ -12,8 +12,8 @@ import { BASE_ROLES, APPROVAL_ROLES, GOVERNANCE_ROLES, RESOURCE_ROLES, roleLabel
 import { RoleOptions } from './RoleOptions.js';
 import { Assets, MemberDetails, RoleChecks, departmentPath, useMemberInfo, type Preview } from './MemberGovernance.js';
 import { Select, Button, OverlayPortal, PenLine, SlideOverDrawer } from '@fasrun/ui';
-import { InvitationActions } from './InvitationRecords.js';
-import { OrganizationMembers } from './OrganizationMembers.js';
+import { InvitationActions, InvitationRecords } from './InvitationRecords.js';
+import { MemberHeader, OrganizationMembers } from './OrganizationMembers.js';
 import { MemberDirectory, type DirectoryView } from './MemberDirectory.js';
 import { TeamMemberTable } from './TeamMemberTable.js';
 import { memberStyles } from './member-styles.js';
@@ -183,6 +183,8 @@ function MemberWorkspace({
   }, [tab, initialNode]);
   const directory = api.data;
   const scoped = !!directory.teamId;
+  const teamMembers = scoped && tab === 'members';
+  const [recordsOpen, setRecordsOpen] = useState(false);
   const canAccounts = canManageServiceAccounts || (scoped && !directory.canAdmin);
   const teams = directory.teams.filter((t) => t.canManage !== false);
   const { members, canAdmin: admin, invitations, runs, links, accounts } = directory;
@@ -317,7 +319,7 @@ function MemberWorkspace({
               : '已更新'),
       );
       if (!stay) open(null);
-      if (path === 'invitations' && (!organizationDirectory || advanced)) setTab('invitations');
+      if (path === 'invitations' && !scoped && (!organizationDirectory || advanced)) setTab('invitations');
       if (stay && method !== 'DELETE') dialog.current?.reset();
       api.refresh();
       if (path === 'teams' || method === 'PATCH' || (path.startsWith('teams/') && path.endsWith('/deactivate')))
@@ -510,7 +512,36 @@ function MemberWorkspace({
       data-testid="page-admin-members"
     >
       <style>{memberStyles}</style>
-      {organizationDirectory ? (
+      {teamMembers ? (
+        <>
+          <MemberHeader
+            title="团队成员"
+            count={people.length}
+            more={() => setTab('groups')}
+            records={() => setRecordsOpen(true)}
+            invite={() => show('邀请成员', directory.teamId!)}
+          />
+          {recordsOpen && (
+            <InvitationRecords
+              teamOnly
+              teamId={directory.teamId!}
+              teams={directory.teams}
+              members={members}
+              records={invitations}
+              busy={busy}
+              onClose={() => setRecordsOpen(false)}
+              onDetail={(id) => {
+                setRecordsOpen(false);
+                show('成员详情', id);
+              }}
+              onManage={(id, action) => {
+                setRecordsOpen(false);
+                manageInvite(id, action);
+              }}
+            />
+          )}
+        </>
+      ) : organizationDirectory || scoped ? (
         advanced || tab !== 'members' ? (
           <div>
             <Button
@@ -520,16 +551,12 @@ function MemberWorkspace({
                 setTab('members');
               }}
             >
-              返回组织成员
+              {scoped ? '返回团队成员' : '返回组织成员'}
             </Button>
           </div>
         ) : null
       ) : (
-        !dedicated && (
-          <div className="mi-breadcrumb">
-            {orgName} / {directory.teamId ? directory.teams[0]?.name : '全部团队'}
-          </div>
-        )
+        !dedicated && <div className="mi-breadcrumb">{orgName} / 全部团队</div>
       )}
       {showOrganizationMembers ? (
         <>
@@ -548,7 +575,7 @@ function MemberWorkspace({
         </>
       ) : (
         <MemberDirectory
-          dedicated={dedicated}
+          dedicated={dedicated || teamMembers}
           teamHref={(team, page) =>
             '/admin/team/' + page + '?' + new URLSearchParams({ team: team.id, org: api.orgId }).toString()
           }
@@ -564,7 +591,7 @@ function MemberWorkspace({
               data={directory}
               api={api}
               onManage={(action, id) => show(action, id)}
-              onInvitations={() => setTab('invitations')}
+              onInvitations={() => (teamMembers ? setRecordsOpen(true) : setTab('invitations'))}
               orgTools={null}
             />
           }

@@ -1,6 +1,6 @@
 import { useState, useRef, type ReactNode, type FormEvent } from 'react';
 import { personName } from '@fasrun/plugin-identity-common';
-import { UserAvatar, ConfirmDialog, Search, Plus, SlideOverDrawer, PenLine, PanelLeft } from '@fasrun/ui';
+import { UserAvatar, ConfirmDialog, Search, Select, Plus, SlideOverDrawer, PenLine, PanelLeft } from '@fasrun/ui';
 import { MemberDetails, RoleChecks, departmentPath } from './MemberGovernance.js';
 import { ROLE_LABELS_ZH, roleLabelZh } from './role-labels.js';
 import { TeamMemberTree, systemNodes, inNode, teamRoster } from './TeamMemberTree.js';
@@ -418,7 +418,7 @@ export function TeamMemberTable(props: Props) {
             )}
             <h2>{label}的成员列表</h2>
           </div>
-          {actions}
+          {!data.teamId && actions}
         </header>
         <div className="tm-bar">
           <strong>
@@ -437,11 +437,11 @@ export function TeamMemberTable(props: Props) {
               }}
             />
           </label>
-          <select
+          <Select
             aria-label="筛选角色"
             value={role}
-            onChange={(e) => {
-              filterRole(e.target.value);
+            onValueChange={(next) => {
+              filterRole(next);
               reset();
             }}
           >
@@ -451,12 +451,12 @@ export function TeamMemberTable(props: Props) {
                 {roleLabelZh(r)}
               </option>
             ))}
-          </select>
-          <select
+          </Select>
+          <Select
             aria-label="筛选来源或状态"
             value={filter}
-            onChange={(e) => {
-              filterBy(e.target.value);
+            onValueChange={(next) => {
+              filterBy(next);
               reset();
             }}
           >
@@ -468,9 +468,8 @@ export function TeamMemberTable(props: Props) {
             ))}
             <option value="active">状态：活跃</option>
             <option value="deactivated">状态：已停用</option>
-          </select>
+          </Select>
         </div>
-        {api && visible.some(protectedRow) && <small>批量操作已排除团队负责人和组织管理员</small>}
         {!!selected.length && (
           <div className="tm-batch">
             已选 {selected.length} 人

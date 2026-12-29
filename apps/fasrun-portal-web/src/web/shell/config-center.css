@@ -1152,16 +1152,16 @@ body:has(.config-center) {
   flex: 1;
   font-size: 14px;
 }
-.om-page > header,
+.member-page-header,
 .om-actions,
-.om-page > header > span,
+.member-page-header > span,
 .om-member,
 .om-body aside > div > button {
   display: flex;
   align-items: center;
   gap: 10px;
 }
-.om-page > header,
+.member-page-header,
 .om-actions {
   min-height: 68px;
   flex-shrink: 0;
@@ -1169,18 +1169,18 @@ body:has(.config-center) {
   padding: 12px 20px;
   flex-wrap: wrap;
 }
-.om-page > header h2 {
+.member-directory .member-page-header h2 {
   font-size: 18px;
   margin: 0;
   font-weight: 500;
 }
-.om-page > header > span {
+.member-page-header > span {
   margin-left: auto;
   color: var(--fasrun-color-text-muted);
   font-size: 12px;
   gap: 5px;
 }
-.om-page > header i {
+.member-page-header i {
   display: flex;
 }
 .om-page .om-actions {

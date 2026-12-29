@@ -10,6 +10,53 @@ const actionStyle = {
   color: 'var(--fasrun-color-text-secondary)',
   borderColor: 'var(--fasrun-border-strong)',
 };
+export function MemberHeader({
+  title,
+  count,
+  more,
+  records,
+  invite,
+}: {
+  title: '组织成员' | '团队成员';
+  count: number;
+  more: () => void;
+  records: () => void;
+  invite: () => void;
+}) {
+  return (
+    <header className="member-page-header">
+      <h2>{title}</h2>
+      <Button
+        variant="ghost"
+        iconOnly
+        size="sm"
+        aria-label="更多管理"
+        title="更多管理"
+        data-testid="om-advanced"
+        onClick={more}
+      >
+        <EllipsisVertical size={16} />
+      </Button>
+      <span>
+        已激活/激活上限 {count}/-{' '}
+        <i title="当前未提供激活上限">
+          <CircleHelp size={14} />
+        </i>
+      </span>
+      <Button size="sm" style={actionStyle} onClick={records}>
+        邀请记录
+      </Button>
+      <Button
+        size="sm"
+        style={{ height: 30, padding: '0 15px', fontSize: 14, fontWeight: 500 }}
+        variant="primary"
+        onClick={invite}
+      >
+        邀请成员
+      </Button>
+    </header>
+  );
+}
 const disabledStyle = {
   ...actionStyle,
   background: 'var(--fasrun-bg-subtle)',
@@ -111,37 +158,13 @@ export function OrganizationMembers({
   const person = people.find((m) => m.id === target);
   return (
     <div className="om-page">
-      <header>
-        <h2>组织成员</h2>
-        <Button
-          variant="ghost"
-          iconOnly
-          size="sm"
-          aria-label="更多管理"
-          title="更多管理"
-          data-testid="om-advanced"
-          onClick={more}
-        >
-          <EllipsisVertical size={16} />
-        </Button>
-        <span>
-          已激活/激活上限 {active.length}/-{' '}
-          <i title="当前未提供组织激活上限">
-            <CircleHelp size={14} />
-          </i>
-        </span>
-        <Button size="sm" style={actionStyle} onClick={() => start('邀请记录')}>
-          邀请记录
-        </Button>
-        <Button
-          size="sm"
-          style={{ height: 30, padding: '0 15px', fontSize: 14, fontWeight: 500 }}
-          variant="primary"
-          onClick={invite ?? (() => start('邀请成员'))}
-        >
-          邀请成员
-        </Button>
-      </header>
+      <MemberHeader
+        title="组织成员"
+        count={active.length}
+        more={more}
+        records={() => start('邀请记录')}
+        invite={invite ?? (() => start('邀请成员'))}
+      />
       <div className="om-actions">
         <Button
           size="sm"

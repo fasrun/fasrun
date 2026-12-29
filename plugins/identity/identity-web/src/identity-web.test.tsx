@@ -976,6 +976,7 @@ it('scopes the tree, resets checked rows on filtering and submits only versioned
       id: 'm' + n,
       membershipId: 'link' + n,
       version: 3,
+      protectedMember: n === 2,
       departmentId: n === 0 ? 'd1' : null,
       name: '同事' + n,
       email: n + '@test.example',
@@ -983,7 +984,21 @@ it('scopes the tree, resets checked rows on filtering and submits only versioned
       teams: [team],
       roles: [],
     })),
-    invitations: [],
+    invitations: [
+      {
+        canManage: true,
+        id: 'team-inv',
+        email: 'invite@example.org',
+        status: 'pending' as const,
+        source: 'email' as const,
+        roleCode: 'member',
+        usedCount: 0,
+        maxUses: 1,
+        allowedDomains: [],
+        teamIds: [team.id],
+        expiresAt: '2027-01-01',
+      },
+    ],
     accounts: [],
     links: [],
     runs: [],
@@ -999,6 +1014,22 @@ it('scopes the tree, resets checked rows on filtering and submits only versioned
   const button = (text: string) =>
     [...container.querySelectorAll('button')].find((b) => b.textContent?.startsWith(text))!;
   try {
+    expect(container.querySelector('.member-page-header h2')?.textContent).toBe('团队成员');
+    expect(container.querySelector('.mi-breadcrumb,.page-tabs-nav')).toBeNull();
+    expect(container.textContent).not.toContain('批量操作已排除');
+    expect(container.querySelector<HTMLInputElement>('[aria-label="选择 同事2"]')?.disabled).toBe(true);
+    expect([...container.querySelectorAll('button')].filter((b) => b.textContent === '邀请成员')).toHaveLength(1);
+    act(() => button('邀请记录').click());
+    const records = container.querySelector('.om-records')!;
+    expect(records.textContent).toContain('invite@example.org');
+    expect(records.querySelector<HTMLButtonElement>('[aria-label=目标团队]')?.disabled).toBe(true);
+    expect(records.querySelector('[aria-label=目标团队]')?.textContent).toContain(team.name);
+    act(() => records.querySelector<HTMLButtonElement>('[aria-label=关闭邀请记录]')!.click());
+    act(() => button('邀请成员').click());
+    const locked = container.querySelector<HTMLInputElement>('[name=teams]')!;
+    expect(locked.value).toBe(team.id);
+    expect(locked.checked && locked.disabled).toBe(true);
+    act(() => container.querySelector<HTMLButtonElement>('[aria-label=关闭邀请成员]')!.click());
     expect(container.querySelector('.tm-tree h2')?.textContent).toBe('组织架构');
     expect(container.querySelector('.tm-rename')).toBeNull();
     expect(container.textContent).not.toContain('组织成员管理');

@@ -11,7 +11,8 @@ import {
   type ServiceAccountScopeType,
 } from '@fasrun/plugin-identity-common';
 import { AlertTriangle, Ban, Button, Card, CheckCircle2, KeyRound, Plus, ShieldCheck, TabularNumber } from '@fasrun/ui';
-import { OrganizationMembers } from './OrganizationMembers.js';
+import { InvitationRecords } from './InvitationRecords.js';
+import { MemberHeader, OrganizationMembers } from './OrganizationMembers.js';
 import { MemberDirectory, type DirectoryView } from './MemberDirectory.js';
 import { TeamMemberTable } from './TeamMemberTable.js';
 import { memberStyles } from './member-styles.js';
@@ -345,6 +346,8 @@ function PreviewMembers({
   const [sampleTeams, updateTeams] = useState<{ id: string; name: string; memberCount: number }[]>();
   const [editing, edit] = useState<{ id: string; name: string }>();
   const [activeTab, setActiveTab] = useState<DirectoryView>(initialView);
+  const teamMembers = !!previewTeamId && activeTab === 'members';
+  const [teamDialog, setTeamDialog] = useState<'records' | 'invite' | null>(null);
   const [localMembers, setLocalMembers] = useState<readonly OrgMemberView[]>(initialMembers ?? XINGHE_ORG_MEMBERS);
   const [localSyncRuns, setLocalSyncRuns] = useState<readonly DirectorySyncRunView[]>(
     initialSyncRuns ?? XINGHE_DIRECTORY_SYNC_RUNS,
@@ -1056,7 +1059,55 @@ function PreviewMembers({
   return (
     <div data-testid="page-admin-members" className="fr-list-page member-directory">
       <style>{memberStyles}</style>
-      {organizationDirectory ? (
+      {teamMembers ? (
+        <>
+          <MemberHeader
+            title="团队成员"
+            count={sampleMembers.filter((m) => m.active).length}
+            more={() => setActiveTab('groups')}
+            records={() => setTeamDialog('records')}
+            invite={() => setTeamDialog('invite')}
+          />
+          {teamDialog === 'records' && (
+            <InvitationRecords
+              teamOnly
+              teamId={previewTeamId}
+              teams={[previewTeam]}
+              members={sampleMembers}
+              records={[]}
+              busy={false}
+              onClose={() => setTeamDialog(null)}
+              onDetail={() => setTeamDialog(null)}
+              onManage={() => setTeamDialog(null)}
+            />
+          )}
+          {teamDialog === 'invite' && (
+            <Dialog
+              title="邀请成员"
+              onClose={() => setTeamDialog(null)}
+              footer={
+                <Button variant="primary" type="submit" form="preview-team-invite">
+                  确定
+                </Button>
+              }
+            >
+              <form
+                id="preview-team-invite"
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  setTeamDialog(null);
+                }}
+              >
+                <label>
+                  邀请邮箱
+                  <input type="email" required />
+                </label>
+                <p>目标团队为{teamName}。预览模式下不会发送邀请。</p>
+              </form>
+            </Dialog>
+          )}
+        </>
+      ) : organizationDirectory || (previewTeamId && !dedicated) ? (
         advanced || activeTab !== 'members' ? (
           <div>
             <Button
@@ -1066,7 +1117,7 @@ function PreviewMembers({
                 setActiveTab('members');
               }}
             >
-              返回组织成员
+              {previewTeamId ? '返回团队成员' : '返回组织成员'}
             </Button>
           </div>
         ) : null
@@ -1123,7 +1174,7 @@ function PreviewMembers({
         </>
       ) : (
         <MemberDirectory
-          dedicated={dedicated}
+          dedicated={dedicated || teamMembers}
           teamHref={(team, page) =>
             '/admin/team/' + page + '?' + new URLSearchParams({ role: 'org_admin', team: team.id }).toString()
           }
@@ -1143,7 +1194,7 @@ function PreviewMembers({
               <TeamMemberTable
                 orgName={orgName}
                 initialNode={initialNode}
-                onInvitations={() => setActiveTab('invitations')}
+                onInvitations={() => (teamMembers ? setTeamDialog('records') : setActiveTab('invitations'))}
                 rowActions={(id) => {
                   const row = directoryMembers.find((m) => m.id === id);
                   return row && renderActions(row);

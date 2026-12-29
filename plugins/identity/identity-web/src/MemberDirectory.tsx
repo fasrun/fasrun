@@ -237,14 +237,16 @@ export function MemberDirectory<M extends Member, T extends Team>({
         key={view}
         id={id + 'panel'}
         role={dedicated ? 'region' : 'tabpanel'}
-        aria-label={dedicated ? (view === 'teams' ? '团队管理' : '账号集成') : undefined}
+        aria-label={
+          dedicated ? (view === 'members' ? '团队成员' : view === 'teams' ? '团队管理' : '账号集成') : undefined
+        }
         aria-labelledby={dedicated ? undefined : id + active}
       >
         {loadingPanel ? (
           loadingPanel
         ) : view === 'members' && teamPanel ? (
           <>
-            {create && <PageCreateAction {...create} />}
+            {!dedicated && create && <PageCreateAction {...create} />}
             {teamPanel}
           </>
         ) : active === 'invitations' ? (

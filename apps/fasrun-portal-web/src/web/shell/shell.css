@@ -2391,10 +2391,17 @@
   flex: 1;
 }
 .fr-shell .sidebar-profile .sidebar-notifications {
-  width: 44px;
+  width: calc(16px + 2 * var(--nav-inset));
   justify-content: center;
   padding: 0;
   color: var(--fasrun-color-text-secondary);
+}
+.fr-shell:not(.sidebar-collapsed) .sidebar-notifications:has(.notif-badge) {
+  width: calc(38px + var(--nav-inset));
+  padding-right: var(--nav-inset);
+}
+.fr-shell:not(.sidebar-collapsed) .sidebar-notifications .notif-badge {
+  right: var(--nav-inset);
 }
 .fr-shell.sidebar-collapsed .sidebar-profile {
   flex-direction: column-reverse;
