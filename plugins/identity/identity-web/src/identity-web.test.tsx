@@ -1916,3 +1916,126 @@ it('adds a Feishu app from account integrations and verifies saved credentials w
     unmount();
   }
 });
+
+it('shows active holders for the selected team and manages direct, department and group grants only under 团队管理员', async () => {
+  const role = (assignmentId: string, scopeRefId = 'core') => ({
+    assignmentId,
+    scopeRefId,
+    scopeType: scopeRefId === 'org' ? 'organization' : 'team',
+    scopeName: scopeRefId,
+    roleCode: scopeRefId === 'org' ? 'org_admin' : 'team_lead',
+  });
+  const person = (id: string, roles: DirectoryData['members'][number]['roles'] = []) => ({
+    id,
+    name: id,
+    email: id + '@example.org',
+    status: 'active',
+    roles,
+    teams: [{ id: 'core', name: '研发', primaryDepartmentId: 'dep' }],
+  });
+  const data: DirectoryData = {
+    canAdmin: true,
+    teamId: null,
+    teams: ['core', 'other'].map((id) => ({ id, name: id, slug: id, memberCount: 4, nodeCount: 0, repoCount: 0 })),
+    departments: [
+      { teamId: 'core', id: 'dep', name: '研发部' },
+      { teamId: 'other', id: 'ops', name: '其他部门' },
+    ],
+    members: [
+      { ...person('组织负责人', [role('admin', 'org')]), teams: [] },
+      person('直接授权人', [role('direct/1')]),
+      person('组内成员', [{ ...role('via'), source: 'group', groupId: 'g', groupName: '评审组' }]),
+      { ...person('已停用', [role('inactive')]), status: 'deactivated' },
+      { ...person('其他负责人', [role('otherLead', 'other')]), teams: [{ id: 'other', name: 'other' }] },
+      person('候选甲'),
+      { ...person('候选乙'), teams: [{ id: 'core', name: '研发', secondaryDepartmentIds: ['dep'] }] },
+    ],
+    accounts: [],
+    runs: [],
+    links: [],
+    invitations: [],
+  };
+  const read = vi.fn().mockResolvedValue({
+    orgId: 'org',
+    teamId: 'core',
+    items: [
+      { id: 'g', name: '评审组', roleCodes: ['team_lead', 'design_reviewer'], memberIds: ['组内成员'] },
+      { id: 'g2', name: '运维组', roleCodes: ['member'], memberIds: ['候选甲'] },
+    ],
+  });
+  const write = vi.fn().mockResolvedValue({});
+  const api = { orgId: 'org', data, read, write, refresh: vi.fn(), candidates: vi.fn() };
+  const { container, unmount } = renderElement(
+    <AdminMembersRolesPage liveDirectory={api} initialView="teams" canAdmin />,
+  );
+  try {
+    await pressSync('团队权限配置');
+    const page = container.querySelector('.team-permissions')!;
+    expect(page.textContent).not.toMatch(/其他负责人|已停用/);
+    const sections = Array.from(page.querySelectorAll('.org-grant'));
+    expect(sections.map((s) => s.querySelector('h3')?.textContent)).toEqual([
+      '超级管理员',
+      '邀请团队成员',
+      '团队管理员',
+      '管理用户组',
+    ]);
+    expect(sections[0]!.textContent).toContain('组织负责人');
+    expect(sections[0]!.querySelector('input')?.disabled).toBe(true);
+    for (const s of [sections[1]!, sections[3]!]) {
+      expect(s.textContent).toContain('组织负责人');
+      expect(s.textContent).toContain('直接授权人');
+      expect(s.textContent).toContain('组内成员');
+      expect(s.textContent).toContain('用户组 · 评审组');
+      expect(s.querySelector('[aria-label^="撤销"]')).toBeNull();
+    }
+    const managers = sections[2]!;
+    expect(managers.querySelector('[aria-label^="撤销组内成员"]')).toBeNull();
+    const select = async (text: string) => {
+      act(() => managers.querySelector('input')!.click());
+      const choices = Array.from(document.querySelectorAll<HTMLElement>('[role="option"]'));
+      expect(choices.map((o) => o.textContent).join()).not.toMatch(
+        /组织负责人|直接授权人|组内成员|已停用|其他负责人|其他部门/,
+      );
+      act(() => choices.find((o) => o.textContent?.includes(text))!.click());
+      await pressSync('确认授权');
+    };
+    await select('候选甲');
+    expect(write).toHaveBeenLastCalledWith('roles/assign-batch', {
+      memberIds: ['候选甲'],
+      scopeType: 'team',
+      scopeRefId: 'core',
+      roleCodes: ['team_lead'],
+    });
+    await select('研发部（2 人）');
+    expect(write).toHaveBeenLastCalledWith('roles/assign-batch', {
+      memberIds: ['候选甲', '候选乙'],
+      scopeType: 'team',
+      scopeRefId: 'core',
+      roleCodes: ['team_lead'],
+    });
+    await select('运维组');
+    expect(write).toHaveBeenLastCalledWith('teams/core/user-groups/g2', { roles: ['member', 'team_lead'] }, 'PATCH');
+    const revoke = async (name: string) => {
+      act(() => managers.querySelector<HTMLButtonElement>('[aria-label="撤销' + name + '的团队管理员权限"]')!.click());
+      await pressSync('确认撤销');
+    };
+    await revoke('评审组');
+    expect(write).toHaveBeenLastCalledWith('teams/core/user-groups/g', { roles: ['design_reviewer'] }, 'PATCH');
+    await revoke('直接授权人');
+    expect(write).toHaveBeenLastCalledWith('roles/direct%2F1/revoke', {});
+    read.mockResolvedValueOnce({
+      orgId: 'org',
+      teamId: 'core',
+      items: [{ id: 'g2', name: '运维组', roleCodes: ['member'], memberIds: ['候选乙'] }],
+    });
+    write.mockClear();
+    await select('运维组');
+    expect(write).not.toHaveBeenCalled();
+    expect(document.body.textContent).toContain('用户组已变更');
+    await pressSync('取消');
+    await pressSync('团队管理');
+    expect(container.querySelector('.mi-team-grid')).not.toBeNull();
+  } finally {
+    unmount();
+  }
+});

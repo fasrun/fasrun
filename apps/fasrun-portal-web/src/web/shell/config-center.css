@@ -1789,3 +1789,49 @@ body:has(.config-center) {
   flex-wrap: wrap;
   margin: 10px 0;
 }
+
+.team-permissions {
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+  overflow: auto;
+  padding: 20px;
+}
+.team-permissions > h2 {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  overflow-wrap: anywhere;
+}
+.team-permissions > h2 button {
+  background: none;
+  padding: 0;
+  border: 0;
+  font: inherit;
+  color: var(--fasrun-color-text-secondary);
+  white-space: nowrap;
+  cursor: pointer;
+}
+.team-permissions > h2 button:hover,
+.team-permissions .mi-link {
+  color: var(--fasrun-brand-600);
+}
+.team-permissions .team-grant-empty {
+  justify-content: center;
+  color: var(--fasrun-color-text-muted);
+}
+.team-permissions .org-grant-list footer p {
+  margin: 8px 0 0;
+}
+.team-permissions .mi-link {
+  min-height: 30px;
+  padding: 0;
+}
+.team-permissions .org-grant-list small {
+  max-width: 100%;
+  text-overflow: ellipsis;
+  overflow: hidden;
+}
+.team-permissions .fr-select-search:has(input:disabled) {
+  background: var(--fasrun-bg-subtle);
+}

@@ -14,6 +14,7 @@ import { Assets, MemberDetails, RoleChecks, departmentPath, useMemberInfo, type 
 import { Input, Select, Button, OverlayPortal, PenLine, SlideOverDrawer } from '@fasrun/ui';
 import { InvitationActions, InvitationRecords } from './InvitationRecords.js';
 import { MemberHeader, OrganizationMembers } from './OrganizationMembers.js';
+import { TeamPermissions } from './TeamPermissions.js';
 import { MemberDirectory, type DirectoryView } from './MemberDirectory.js';
 import { TeamMemberTable } from './TeamMemberTable.js';
 import { memberStyles } from './member-styles.js';
@@ -608,9 +609,8 @@ function MemberWorkspace({
       ) : (
         <MemberDirectory
           dedicated={dedicated || teamMembers}
-          teamHref={(team, page) =>
-            '/admin/team/' + page + '?' + new URLSearchParams({ team: team.id, org: api.orgId }).toString()
-          }
+          teamPermissions={(team, back) => <TeamPermissions team={team} back={back} members={members} api={api} />}
+          teamHref={(team) => '/admin/team/info?' + new URLSearchParams({ team: team.id, org: api.orgId }).toString()}
           view={tab}
           onViewTeam={(id) => {
             focusTeam(scoped ? 'root' : 'team:' + id);

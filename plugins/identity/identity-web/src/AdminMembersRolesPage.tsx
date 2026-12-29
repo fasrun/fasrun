@@ -13,6 +13,7 @@ import {
 import { AlertTriangle, Ban, Button, Card, CheckCircle2, KeyRound, Plus, ShieldCheck, TabularNumber } from '@fasrun/ui';
 import { InvitationRecords } from './InvitationRecords.js';
 import { MemberHeader, OrganizationMembers } from './OrganizationMembers.js';
+import { TeamPermissions } from './TeamPermissions.js';
 import { MemberDirectory, type DirectoryView } from './MemberDirectory.js';
 import { TeamMemberTable } from './TeamMemberTable.js';
 import { memberStyles } from './member-styles.js';
@@ -1173,8 +1174,32 @@ function PreviewMembers({
       ) : (
         <MemberDirectory
           dedicated={dedicated || teamMembers}
-          teamHref={(team, page) =>
-            '/admin/team/' + page + '?' + new URLSearchParams({ role: 'org_admin', team: team.id }).toString()
+          teamPermissions={(team, back) => (
+            <TeamPermissions
+              team={team}
+              back={back}
+              members={directoryMembers}
+              onPreview={
+                !canAdmin || initialMembers
+                  ? undefined
+                  : (id, grant) =>
+                      setLocalMembers((rows) =>
+                        rows.map((m) =>
+                          m.id !== id
+                            ? m
+                            : {
+                                ...m,
+                                roles: grant
+                                  ? [...m.roles, 'team_lead']
+                                  : m.roles.filter((role) => role !== 'team_lead'),
+                              },
+                        ),
+                      )
+              }
+            />
+          )}
+          teamHref={(team) =>
+            '/admin/team/info?' + new URLSearchParams({ role: 'org_admin', team: team.id }).toString()
           }
           {...(initialView === 'teams' && canAdmin
             ? {

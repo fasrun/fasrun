@@ -76,7 +76,8 @@ interface DirectoryProps<M extends Member, T extends Team> {
   addGroupMember?: ((roleCode: string) => ReactNode) | undefined;
   renderRole?: (role: M['roles'][number]) => ReactNode;
   dedicated?: boolean;
-  teamHref?: (team: T, page: 'info' | 'members') => string;
+  teamHref?: (team: T) => string;
+  teamPermissions?: (team: T, back: () => void) => ReactNode;
   teamActions?: (team: T) => ReactNode;
   editTeam?: (team: T) => ReactNode;
   children?: ReactNode;
@@ -99,12 +100,15 @@ export function MemberDirectory<M extends Member, T extends Team>({
   renderRole,
   dedicated,
   teamHref,
+  teamPermissions,
   teamActions,
   editTeam,
   children,
 }: DirectoryProps<M, T>) {
   const id = useId();
 
+  const [permissionId, configure] = useState('');
+  const selectedTeam = teams.find((team) => team.id === permissionId);
   const [query, search] = useState('');
   const [groupQuery, searchGroup] = useState('');
   const [groupKey, chooseGroup] = useState('');
@@ -259,6 +263,8 @@ export function MemberDirectory<M extends Member, T extends Team>({
             </header>
             {tool && children}
           </section>
+        ) : view === 'teams' && dedicated && selectedTeam && teamPermissions ? (
+          teamPermissions(selectedTeam, () => configure(''))
         ) : view === 'teams' ? (
           <section className={dedicated ? 'mi-sheet mi-team-page' : 'mi-sheet'}>
             <header>
@@ -280,14 +286,16 @@ export function MemberDirectory<M extends Member, T extends Team>({
                   <p>{t.memberCount ?? units.find((u) => u.id === t.id)?.count} 位团队成员</p>
                   {dedicated && teamHref ? (
                     <>
-                      <a className="mi-link" href={teamHref(t, 'info')}>
+                      <a className="mi-link" href={teamHref(t)}>
                         进入团队
                         <ChevronRight size={16} />
                       </a>
-                      <a className="mi-link" href={teamHref(t, 'members')}>
-                        团队权限配置
-                        <ChevronRight size={16} />
-                      </a>
+                      {teamPermissions && (
+                        <button type="button" className="mi-link" onClick={() => configure(t.id)}>
+                          团队权限配置
+                          <ChevronRight size={16} />
+                        </button>
+                      )}
                     </>
                   ) : (
                     <>
