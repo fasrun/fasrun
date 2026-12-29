@@ -99,6 +99,7 @@ export interface ServiceAccountRepository {
   touchServiceAccountTokenLastUsed(orgId: string, tokenId: string, now?: Date): Promise<void>;
 
   insertDirectorySyncRun(input: {
+    readonly scheduledRunId?: string;
     readonly orgId: string;
     readonly provider: string;
     readonly addedCount: number;
@@ -268,21 +269,28 @@ export function createServiceAccountRepository(database: OrgScopedDatabaseServic
 
     async insertDirectorySyncRun(input) {
       return database.withOrg(input.orgId, async (tx) => {
-        const [inserted] = await tx
-          .insert(directorySyncRun)
-          .values({
-            id: newId('dsr'),
-            orgId: input.orgId,
-            provider: input.provider,
-            addedCount: input.addedCount,
-            deactivatedCount: input.deactivatedCount,
-            pendingLinkCount: input.pendingLinkCount,
-            status: input.status,
-            summary: { ...input.summary },
-            createdBy: input.createdBy,
-          })
-          .returning();
-        return toDirectorySyncRun(inserted!);
+        const { scheduledRunId, ...values } = input;
+        const t = directorySyncRun;
+        const [inserted] = scheduledRunId
+          ? await tx
+              .update(t)
+              .set({ ...values, updatedAt: new Date(), version: sql`${t.version}+1` })
+              .where(
+                and(
+                  eq(t.orgId, input.orgId),
+                  eq(t.id, scheduledRunId),
+                  eq(t.provider, input.provider),
+                  eq(t.createdBy, input.createdBy),
+                  eq(t.version, 1),
+                ),
+              )
+              .returning()
+          : await tx
+              .insert(t)
+              .values({ ...values, id: newId('dsr') })
+              .returning();
+        if (!inserted) throw new Error('Scheduled directory run already finalized');
+        return toDirectorySyncRun(inserted);
       });
     },
 
@@ -292,7 +300,8 @@ export function createServiceAccountRepository(database: OrgScopedDatabaseServic
           .select()
           .from(directorySyncRun)
           .where(eq(directorySyncRun.orgId, orgId))
-          .orderBy(desc(directorySyncRun.createdAt));
+          .orderBy(desc(directorySyncRun.createdAt))
+          .limit(50);
         return rows.map(toDirectorySyncRun);
       });
     },

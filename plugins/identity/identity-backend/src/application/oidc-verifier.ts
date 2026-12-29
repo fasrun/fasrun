@@ -22,6 +22,7 @@ export interface OidcVerifierOptions {
     sub: string,
   ) => Promise<{ orgId: string; memberId: string; name: string } | undefined>;
   readonly memberLookup?: MemberLookup;
+  readonly onVerifiedSubject?: (sub: string, token: string) => void;
 }
 
 export interface OidcVerifier {
@@ -122,6 +123,7 @@ export function createOidcVerifier(options: OidcVerifierOptions): OidcVerifier {
               .filter((scope) => scope && !(portalLogin && ['openid', 'profile', 'email'].includes(scope)))
           : undefined;
 
+      options.onVerifiedSubject?.(payload.sub, token);
       return {
         principalId: memberId ?? payload.sub,
         orgId,

@@ -13,7 +13,6 @@ import {
   CreateMemberInputSchema,
   CreateServiceAccountInputSchema,
   DeactivateMemberInputSchema,
-  DirectorySyncInputSchema,
   IssueServiceAccountTokenInputSchema,
   RotateServiceAccountTokenInputSchema,
   type ServiceAccountScopeType,
@@ -26,7 +25,7 @@ import type {
 } from '@fasrun/plugin-identity-node';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { ZodError } from 'zod';
-import { connectorDirectory } from './directory-sync-service.js';
+import { connectorDirectory, directoryBatchSchema } from './directory-sync-service.js';
 import type { IdentityDirectoryRepository } from '../infrastructure/directory-repository.js';
 
 import { membershipRoutes, type MembershipRoutes } from './membership-routes.js';
@@ -387,7 +386,7 @@ export function registerIdentityAdminRoutes(
           trustedDirectory = sync.trustedDirectory;
           data = sync.payload;
         }
-        const payload = DirectorySyncInputSchema.parse(data);
+        const payload = directoryBatchSchema.parse(data);
         const result = await options.directorySyncService.syncDirectory({
           trustedDirectory,
           orgId: principal.orgId,

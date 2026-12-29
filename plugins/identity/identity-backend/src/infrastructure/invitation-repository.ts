@@ -30,6 +30,15 @@ export function invitationStore(db: OrgScopedDatabaseService, org: string) {
     directory: createIdentityDirectoryRepository(db),
     roles: createRbacRepository(db),
     list: () => db.withOrg(org, (tx) => tx.select().from(invitation).where(inOrg).orderBy(invitation.createdAt)),
+    hasAcceptedInvitation: (id: string) =>
+      db.withOrg(org, async (tx) => {
+        const [row] = await tx
+          .select({ id: invitation.id })
+          .from(invitation)
+          .where(and(inOrg, eq(invitation.acceptedMemberId, id), sql`${invitation.usedCount} > 0`))
+          .limit(1);
+        return !!row;
+      }),
     findReadOnly: (field: 'tokenHash' | 'id', value: string) =>
       db.withOrg(
         org,

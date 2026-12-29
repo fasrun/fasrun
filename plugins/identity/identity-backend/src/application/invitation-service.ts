@@ -247,6 +247,7 @@ export function createInvitationService(o: MembershipOptions) {
         try {
           const account = await ensure(store, m, first.id, first.email, first.name, teamIds, roleCode);
           if (account.id) {
+            if (!account.created) await kc.enrollOrganization(account.id, m.orgId, first.email);
             await store.directory.updateMemberExternalSubject(m.orgId, first.id, account.id);
             if (account.created) await kc.sendSetupPasswordEmail(account.id);
           }
@@ -372,6 +373,16 @@ export function createInvitationService(o: MembershipOptions) {
         allowedDomains: row.allowedDomains,
         loginMethods: row.externalProvider ? [row.externalProvider] : kc ? ['email', 'SSO'] : ['SSO'],
       };
+    },
+    // An imported subject or an unredeemed invitation is not proof of ownership.
+    async enrollInvitedSession(orgId: string, memberId: string, verifiedSubject: string) {
+      if (!kc) return;
+      const store = invitationStore(o.database, orgId);
+      const member = await store.directory.getMemberById(orgId, memberId);
+      if (!member || member.deactivatedAt || member.source !== 'invite' || member.externalSubject !== verifiedSubject)
+        return;
+      if (await store.hasAcceptedInvitation(memberId))
+        await kc.enrollOrganization(verifiedSubject, orgId, member.email);
     },
     async accept(input: unknown, session?: Member) {
       const { token, email: provided, name } = acceptInvitation.parse(input),
@@ -514,6 +525,18 @@ export function createInvitationService(o: MembershipOptions) {
         if (result.retrySetup && kc && (await kc.needsInitialSetup(sub, orgId, memberId, email))) {
           await kc.sendSetupPasswordEmail(sub);
           setupSent = true;
+        }
+      }
+      if (kc && result.sub && session?.externalSubject === result.sub) {
+        try {
+          await kc.enrollOrganization(result.sub, orgId, email);
+          if (row.externalProvider && row.externalUserId)
+            await ensure(invitationStore(o.database, orgId), m, memberId, email, display, teamIds, roleCode, {
+              provider: row.externalProvider,
+              subject: row.externalUserId,
+            });
+        } catch {
+          await audit(m, 'invitation_provisioning_failed', { memberId, retryable: true });
         }
       }
       if (result.sub && result.retrySetup) {

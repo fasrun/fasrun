@@ -287,7 +287,10 @@ export function createScopeService(options: CreateScopeServiceOptions): ScopeSer
         const allowed =
           targetTeam &&
           (assignments.some(
-            (a) => a.scopeType === 'organization' && a.scopeRefId === input.targetOrgId && a.roleCode === 'org_admin',
+            (a) =>
+              a.scopeType === 'organization' &&
+              a.scopeRefId === input.targetOrgId &&
+              ['org_admin', 'budget_admin', 'operator'].includes(a.roleCode),
           ) ||
             (await options.directoryRepository.listTeamsForMember(input.targetOrgId, memberRecord.id)).some(
               (t) => t.id === targetTeam.id,

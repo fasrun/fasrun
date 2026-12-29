@@ -205,6 +205,10 @@ function createInMemoryRepos() {
         [...links.values()].filter((l) => l.orgId === orgId && l.status === 'pending_confirmation'),
       );
     },
+    restorePendingLink(link) {
+      links.set(link.id, { ...link, memberId: null, status: 'pending_confirmation', version: link.version + 1 });
+      return Promise.resolve();
+    },
     confirmExternalAccountLink(orgId, linkId, memberId) {
       const existing = links.get(linkId);
       if (!existing || existing.orgId !== orgId) return Promise.resolve(undefined);
@@ -1027,7 +1031,8 @@ describe('TC-ID-002 Five-Step Member Offboarding, Directory Sync & Admin HTTP Ro
       requeuedRunIds: ['run_1'],
     });
     expect(result.step3Works).toEqual({ pausedWorkIds: ['wrk_1'], createdTransferTodoIds: ['tod_transfer_1'] });
-    expect(resolvedTeamLeadsForStep3).toEqual([bob.id]);
+    // A requirement reviewer can keep their own approval todos but cannot transfer work.
+    expect(resolvedTeamLeadsForStep3).toEqual([lead.id]);
     expect(reassignedCalls).toEqual([
       { todoId: 'tod_spec', assignees: [bob.id], escalated: false },
       { todoId: 'tod_merge', assignees: [lead.id], escalated: true },
@@ -1046,6 +1051,7 @@ describe('TC-ID-002 Five-Step Member Offboarding, Directory Sync & Admin HTTP Ro
     expect(actions).toEqual([
       'identity.offboarding.step1_account_revoked',
       'identity.offboarding.step2_nodes_revoked',
+      'authz.denied',
       'identity.offboarding.step3_works_paused',
       'identity.offboarding.step4_todos_reassigned',
       'identity.offboarding.step5_preserved',

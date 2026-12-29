@@ -234,6 +234,7 @@ function createInMemoryStores() {
       return Promise.resolve([...links.values()].filter((l) => l.orgId === orgId && l.memberId === memberId));
     },
     listPendingExternalAccountLinks: () => Promise.resolve([]),
+    restorePendingLink: vi.fn(),
     confirmExternalAccountLink: () => Promise.resolve(undefined),
     createLocalAdmin: vi.fn(),
     findByUsername: vi.fn(),

@@ -15,6 +15,7 @@ interface User {
   email: string;
   enabled: boolean;
   emailVerified?: boolean;
+  firstName?: string;
   attributes?: Record<string, string[]>;
 }
 export type KeycloakAdminClient = ReturnType<typeof createKeycloakAdminClient>;
@@ -40,7 +41,7 @@ export function createKeycloakAdminClient(issuer: string, clientId: string, secr
     cached = { token, until: Date.now() + 1000 * (ttl - 30) };
     return token;
   }
-  async function call(path: string, method = 'GET', body?: unknown) {
+  async function call(path: string, method = 'GET', body?: unknown, allowMissing = false) {
     for (let attempt = 0; attempt < 2; attempt++) {
       const token =
         cached && cached.until > Date.now()
@@ -55,14 +56,17 @@ export function createKeycloakAdminClient(issuer: string, clientId: string, secr
         headers: { Authorization: 'Bearer ' + token, 'content-type': 'application/json' },
         ...(body !== undefined ? { body: JSON.stringify(body) } : {}),
       });
-      if (result.ok) return result;
+      if (result.ok || (allowMissing && method === 'GET' && result.status === 404)) return result;
       await result.body?.cancel();
       if (result.status !== 401) throw fail();
       if (cached?.token === token) cached = undefined;
     }
     throw fail();
   }
-  const user = (id: string) => '/' + encodeURIComponent(id);
+  const user = (id: string) => {
+    if (!id || id === '.' || id === '..') throw fail();
+    return '/' + encodeURIComponent(id);
+  };
   async function representation(id: string) {
     const current = (await (await call(user(id))).json()) as User;
     if (current.id !== id) throw fail();
@@ -71,36 +75,61 @@ export function createKeycloakAdminClient(issuer: string, clientId: string, secr
   function orgs(current: User) {
     return new Set([...(current.attributes?.org_id ?? []), ...(current.attributes?.org_ids ?? [])]);
   }
-  function checkTenant(current: User, org: string, verified = false) {
-    if (current.attributes?.roles?.some((r) => r.startsWith('platform_')) || (!verified && !orgs(current).has(org)))
+  function checkTenant(current: User, org: string) {
+    if (!org || !orgs(current).has(org) || current.attributes?.roles?.some((r) => r.startsWith('platform_')))
       throw fail();
   }
-  async function enableUser(id: string, orgId?: string, verified = false) {
+  async function tenantUser(id: string, orgId: string) {
     const current = await representation(id);
-    if (orgId) checkTenant(current, orgId, verified);
-    if (current.enabled && (!orgId || current.attributes?.org_ids?.includes(orgId))) return;
-    await call(user(id), 'PUT', {
-      ...current,
-      enabled: true,
-      ...(orgId ? { attributes: { ...current.attributes, org_ids: [...orgs(current).add(orgId)] } } : {}),
-    });
+    checkTenant(current, orgId);
+    return current;
+  }
+  async function enableUser(id: string, orgId: string) {
+    const current = await tenantUser(id, orgId);
+    if (!current.enabled) await call(user(id), 'PUT', { ...current, enabled: true });
   }
   return {
-    async syncProfile(id: string, orgId: string, email: string, name: string) {
-      const current = await representation(id);
-      checkTenant(current, orgId, true);
-      if (
-        current.email.toLowerCase() === email &&
-        current.attributes?.org_ids?.includes(orgId) &&
-        (current as User & { firstName?: string }).firstName === name
-      )
+    async validateImportedSubject(this: void, id: string, orgId: string) {
+      // An upstream UUID may be a directory-native ID or an existing realm account.
+      // Only the pre-import probe tolerates missing accounts. Mutations always require a tenant match.
+      if (!/^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i.test(id)) return;
+      const response = await call(user(id), 'GET', undefined, true);
+      if (response.status === 404) {
+        await response.body?.cancel();
         return;
+      }
+      const current = (await response.json()) as User;
+      if (current.id !== id) throw fail();
+      checkTenant(current, orgId);
+    },
+    // Only signed-in invitees and platform provisioning can extend a realm account.
+    // Never call this from directory import, email lookup, or reactivation.
+    async enrollOrganization(id: string, orgId: string, email: string) {
+      const current = await representation(id);
+      if (
+        !orgId ||
+        !current.email ||
+        current.email.toLowerCase() !== email.trim().toLowerCase() ||
+        current.attributes?.roles?.some((r) => r.startsWith('platform_'))
+      )
+        throw fail();
+      if (current.attributes?.org_ids?.includes(orgId)) return;
       await call(user(id), 'PUT', {
         ...current,
-        email,
-        firstName: name,
-        ...(current.email.toLowerCase() !== email ? { emailVerified: false } : {}),
         attributes: { ...current.attributes, org_ids: [...orgs(current).add(orgId)] },
+      });
+    },
+    async syncProfile(id: string, orgId: string, email: string, name: string) {
+      const current = await tenantUser(id, orgId);
+      const normalized = email?.trim().toLowerCase();
+      if (!normalized || !current.enabled) throw fail();
+      const changed = current.email?.trim().toLowerCase() !== normalized;
+      if (!changed && current.firstName === name) return;
+      await call(user(id), 'PUT', {
+        ...current,
+        email: normalized,
+        firstName: name,
+        ...(changed ? { emailVerified: false } : {}),
       });
     },
     async ensureUser(p: Profile) {
@@ -135,12 +164,9 @@ export function createKeycloakAdminClient(issuer: string, clientId: string, secr
       if (!id) throw fail();
       return { id, created: true };
     },
-    async linkFederatedIdentity(id: string, provider: 'feishu' | 'slack', externalUserId: string, homeOrg?: string) {
-      if (homeOrg) {
-        const current = await representation(id);
-        checkTenant(current, homeOrg);
-        if (!current.enabled) throw fail();
-      }
+    async linkFederatedIdentity(id: string, provider: 'feishu' | 'slack', externalUserId: string, homeOrg: string) {
+      const current = await tenantUser(id, homeOrg);
+      if (!current.enabled) throw fail();
       const path = user(id) + '/federated-identity';
       const existing = ((await (await call(path)).json()) as { identityProvider: string; userId: string }[]).find(
         (v) => v.identityProvider === provider,
@@ -160,7 +186,7 @@ export function createKeycloakAdminClient(issuer: string, clientId: string, secr
       if (
         !current.enabled ||
         current.emailVerified !== false ||
-        current.email.toLowerCase() !== email.toLowerCase() ||
+        current.email?.toLowerCase() !== email.toLowerCase() ||
         !orgs(current).has(orgId) ||
         current.attributes?.['member_id']?.[0] !== memberId
       )
@@ -171,10 +197,9 @@ export function createKeycloakAdminClient(issuer: string, clientId: string, secr
     async sendSetupPasswordEmail(id: string) {
       await call(user(id) + '/execute-actions-email', 'PUT', ['UPDATE_PASSWORD', 'VERIFY_EMAIL']);
     },
-    async logoutAndDisableUser(id: string, disableAccount: boolean) {
-      if (!disableAccount) return;
+    async logoutAndDisableUser(id: string, orgId: string) {
+      const current = await tenantUser(id, orgId);
       await call(user(id) + '/logout', 'POST');
-      const current = await representation(id);
       await call(user(id), 'PUT', { ...current, enabled: false });
     },
     enableUser,

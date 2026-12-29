@@ -263,6 +263,7 @@ export interface IdentityDirectoryRepository extends LocalAdminRepository {
   getExternalAccountLinkById(orgId: string, linkId: string): Promise<ExternalAccountLink | undefined>;
   listExternalAccountLinksForMember(orgId: string, memberId: string): Promise<readonly ExternalAccountLink[]>;
   listPendingExternalAccountLinks(orgId: string): Promise<readonly ExternalAccountLink[]>;
+  restorePendingLink(link: ExternalAccountLink): Promise<void>;
   confirmExternalAccountLink(orgId: string, linkId: string, memberId: string): Promise<ExternalAccountLink | undefined>;
 
   createLocalAdmin(input: {
@@ -682,6 +683,15 @@ export function createIdentityDirectoryRepository(database: OrgScopedDatabaseSer
       });
     },
 
+    async restorePendingLink(link) {
+      const t = externalAccountLink;
+      await database.withOrg(link.orgId, (tx) =>
+        tx
+          .update(t)
+          .set({ status: 'pending_confirmation', memberId: null, updatedAt: new Date(), version: sql`${t.version}+1` })
+          .where(and(eq(t.orgId, link.orgId), eq(t.id, link.id), eq(t.status, 'linked'), eq(t.version, link.version))),
+      );
+    },
     async confirmExternalAccountLink(orgId, linkId, memberId) {
       return database.withOrg(orgId, async (tx) => {
         await tx.execute(sql`select pg_advisory_xact_lock(hashtextextended(${orgId + ':membership'},0))`);

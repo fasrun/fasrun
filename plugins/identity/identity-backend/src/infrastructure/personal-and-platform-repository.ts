@@ -243,38 +243,56 @@ export interface PlatformAdminRepository {
   }): Promise<PlatformBackupStatus>;
 }
 
-export function createPersonalSettingsRepository(database: OrgScopedDatabaseService): PersonalSettingsRepository {
+export function createPersonalSettingsRepository(
+  database: OrgScopedDatabaseService,
+  onRegistered?: (orgId: string, memberId: string, hash: string) => Promise<void>,
+): PersonalSettingsRepository {
   return {
     async checkSession(orgId, memberId, hash, expiresAt, issuedAt, now) {
-      return database.withOrg(orgId, async (tx) => {
-        const scope = and(eq(member.orgId, orgId), eq(member.id, memberId));
+      const scope = and(eq(member.orgId, orgId), eq(member.id, memberId));
+      const blocked = and(
+        eq(revokedSession.orgId, orgId),
+        eq(revokedSession.tokenHash, hash),
+        sql`${revokedSession.expiresAt} > ${now}`,
+      );
+      const denied = (row: { inactive: Date | null; cutoff: Date | null }) =>
+        !!row.inactive || (!!row.cutoff && issuedAt !== undefined && issuedAt <= row.cutoff.getTime());
+      const status = { cutoff: member.sessionsRevokedAt, inactive: member.deactivatedAt };
+      // The hot path reads one snapshot without locking or fetching the full session map.
+      const [state] = await database.withOrg(orgId, (tx) =>
+        tx
+          .select({
+            ...status,
+            expiry: sql<string | null>`${member.sessionHashes} ->> ${hash}::text`,
+            blocked: revokedSession.id,
+          })
+          .from(member)
+          .leftJoin(revokedSession, blocked)
+          .where(scope),
+      );
+      if (!state || state.blocked || denied(state)) return true;
+      if (Number(state.expiry) > now.getTime()) return false;
+      const result = await database.withOrg(orgId, async (tx) => {
+        // Serialize only first use with logout, then recheck both revocation mechanisms.
         const [m] = await tx
-          .select({ hashes: member.sessionHashes, cutoff: member.sessionsRevokedAt, inactive: member.deactivatedAt })
+          .select({ ...status, hashes: member.sessionHashes })
           .from(member)
           .where(scope)
           .for('update');
-        if (!m || m.inactive || (m.cutoff && issuedAt !== undefined && issuedAt <= m.cutoff.getTime())) return true;
-        const [blocked] = await tx
-          .select({ id: revokedSession.id })
-          .from(revokedSession)
-          .where(
-            and(
-              eq(revokedSession.orgId, orgId),
-              eq(revokedSession.tokenHash, hash),
-              sql`${revokedSession.expiresAt} > ${now}`,
-            ),
-          );
-        if (blocked) return true;
-        if (!m.hashes[hash] || m.hashes[hash] <= now.getTime()) {
-          const hashes = Object.fromEntries(Object.entries(m.hashes).filter(([, expiry]) => expiry > now.getTime()));
-          hashes[hash] = expiresAt.getTime();
-          await tx.update(member).set({ sessionHashes: hashes }).where(scope);
-          await tx
-            .delete(revokedSession)
-            .where(and(eq(revokedSession.orgId, orgId), sql`${revokedSession.expiresAt} <= ${now}`));
-        }
-        return false;
+        if (!m || denied(m)) return 'blocked';
+        const [revoked] = await tx.select({ id: revokedSession.id }).from(revokedSession).where(blocked);
+        if (revoked) return 'blocked';
+        if ((m.hashes[hash] ?? 0) > now.getTime()) return 'known';
+        const hashes = Object.fromEntries(Object.entries(m.hashes).filter(([, expiry]) => expiry > now.getTime()));
+        hashes[hash] = expiresAt.getTime();
+        await tx.update(member).set({ sessionHashes: hashes }).where(scope);
+        await tx
+          .delete(revokedSession)
+          .where(and(eq(revokedSession.orgId, orgId), sql`${revokedSession.expiresAt} <= ${now}`));
+        return 'registered';
       });
+      if (result === 'registered') await onRegistered?.(orgId, memberId, hash);
+      return result === 'blocked';
     },
     async revokeSessions(orgId, memberId, now, single) {
       return database.withOrg(orgId, async (tx) => {

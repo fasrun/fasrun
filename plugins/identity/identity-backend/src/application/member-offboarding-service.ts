@@ -322,19 +322,15 @@ export function createMemberOffboardingService(
             resolveTeamLeads: async (teamId) => {
               if (
                 handover &&
-                ((teamId &&
-                  (await options.directoryRepository.listTeamsForMember(input.orgId, handover)).some(
-                    (t) => t.id === teamId && !t.deactivatedAt,
-                  )) ||
-                  (
-                    await permissions.check({
-                      orgId: input.orgId,
-                      principalId: handover,
-                      scope: { orgId: input.orgId, ...(teamId ? { teamId } : {}) },
-                      permission: 'work.transfer',
-                      requestId: input.requestId,
-                    })
-                  ).allowed)
+                (
+                  await permissions.check({
+                    orgId: input.orgId,
+                    principalId: handover,
+                    scope: { orgId: input.orgId, ...(teamId ? { teamId } : {}) },
+                    permission: 'work.transfer',
+                    requestId: input.requestId,
+                  })
+                ).allowed
               )
                 return [handover];
               return resolveActiveTeamLeads(input.orgId, existing.id, teamId);

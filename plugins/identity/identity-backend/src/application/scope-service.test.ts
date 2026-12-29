@@ -32,14 +32,16 @@ it('requires membership or organization administration even with legacy role gra
   await expect(resolve()).rejects.toMatchObject({ details: { problemCode: 'identity.scope_forbidden' } });
   memberTeams.mockResolvedValueOnce([team]);
   await expect(resolve()).resolves.toMatchObject({ teamId: targetTeamId });
-  for (const roleCode of ['member', 'viewer', 'budget_admin', 'env_template_admin', 'security_admin']) {
+  for (const roleCode of ['member', 'viewer', 'env_template_admin', 'security_admin']) {
     roles.mockResolvedValueOnce([{ scopeType: 'organization', scopeRefId: orgId, roleCode }]);
     await expect(resolve()).rejects.toMatchObject({ details: { problemCode: 'identity.scope_forbidden' } });
   }
   roles.mockResolvedValueOnce([{ scopeType: 'team', scopeRefId: targetTeamId, roleCode: 'viewer' }]);
   await expect(resolve()).rejects.toMatchObject({ details: { problemCode: 'identity.scope_forbidden' } });
-  roles.mockResolvedValueOnce([{ scopeType: 'organization', scopeRefId: orgId, roleCode: 'org_admin' }]);
-  await expect(resolve()).resolves.toMatchObject({ teamId: targetTeamId });
+  for (const roleCode of ['org_admin', 'budget_admin', 'operator']) {
+    roles.mockResolvedValueOnce([{ scopeType: 'organization', scopeRefId: orgId, roleCode }]);
+    await expect(resolve()).resolves.toMatchObject({ teamId: targetTeamId });
+  }
 });
 
 it.each([undefined, { deactivatedAt: new Date(), archivedAt: null }, { deactivatedAt: null, archivedAt: new Date() }])(

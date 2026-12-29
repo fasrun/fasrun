@@ -29,6 +29,20 @@ export function teamDepartments(db: OrgScopedDatabaseService, orgId: string, tea
   function conflict(): never {
     throw new FasrunError(ErrorCodes.CONFLICT, '团队、部门或成员已变化，请刷新后重试');
   }
+  function validateTree(parents: Map<string, string | null>, key: string, parentId: string | null) {
+    parents.set(key, parentId);
+    for (const start of parents.keys()) {
+      let curr: string | null = start;
+      const path = new Set<string>();
+      while (curr) {
+        if (path.has(curr) || path.size >= 6) throw new FasrunError(ErrorCodes.CONFLICT, '部门不能成环且最多为六级');
+        path.add(curr);
+        const next = parents.get(curr);
+        if (next === undefined) return conflict();
+        curr = next;
+      }
+    }
+  }
   // Serialize with team membership changes and validate the whole selection before writing.
   async function mutate<T>(run: (tx: DatabaseTransaction) => Promise<T>) {
     return db.withOrg(orgId, async (tx) => {
@@ -43,18 +57,40 @@ export function teamDepartments(db: OrgScopedDatabaseService, orgId: string, tea
       const primary = await mutate(async (tx) => {
         const rows = await tx.select().from(teamDepartment).where(scope);
         let parentId: string | null = null;
-        for (const entry of path) {
-          const existing = rows.find((row) => row.syncSource === 'feishu' && row.externalDeptId === entry.id);
+        const parents = new Map(rows.map((row) => [row.id, row.parentId]));
+        const visited = new Set<string>();
+        for (const entry of path.slice(0, 6)) {
+          if (visited.has(entry.id)) conflict();
+          visited.add(entry.id);
           const name = entry.name.trim();
+          const external = rows.find((row) => row.syncSource === 'feishu' && row.externalDeptId === entry.id);
+          const sibling = rows.find((row) => row.parentId === parentId && row.name === name);
+          if (
+            sibling &&
+            sibling !== external &&
+            (external || sibling.syncSource !== 'manual' || sibling.externalDeptId)
+          )
+            conflict();
+          const existing = external ?? sibling;
           if (existing) {
-            if (existing.name !== name || existing.parentId !== parentId)
+            if (!external || existing.name !== name || existing.parentId !== parentId) {
+              validateTree(parents, existing.id, parentId);
               await tx
                 .update(teamDepartment)
-                .set({ name, parentId, updatedAt: new Date(), version: sql`${teamDepartment.version}+1` })
+                .set({
+                  name,
+                  parentId,
+                  syncSource: 'feishu',
+                  externalDeptId: entry.id,
+                  updatedAt: new Date(),
+                  version: sql`${teamDepartment.version}+1`,
+                })
                 .where(and(scope, eq(teamDepartment.id, existing.id)));
+            }
             parentId = existing.id;
           } else {
             const id = newId('dep');
+            parents.set(id, parentId);
             await tx.insert(teamDepartment).values({
               orgId,
               teamId,
@@ -226,19 +262,7 @@ export function teamDepartments(db: OrgScopedDatabaseService, orgId: string, tea
       const leadMemberId = input.leadMemberId === undefined ? (old?.leadMemberId ?? null) : input.leadMemberId;
       if (rows.some((r) => r.id !== key && r.name === name && r.parentId === parentId))
         throw new FasrunError(ErrorCodes.CONFLICT, '同级已有同名部门');
-      const parents = new Map(rows.map((r) => [r.id, r.parentId]));
-      parents.set(key, parentId);
-      for (const start of parents.keys()) {
-        let curr: string | null = start;
-        const path = new Set<string>();
-        while (curr) {
-          if (path.has(curr) || path.size >= 6) throw new FasrunError(ErrorCodes.CONFLICT, '部门不能成环且最多为六级');
-          path.add(curr);
-          const next = parents.get(curr);
-          if (next === undefined) return conflict();
-          curr = next;
-        }
-      }
+      validateTree(new Map(rows.map((r) => [r.id, r.parentId])), key, parentId);
       if (
         leadMemberId &&
         leadMemberId !== old?.leadMemberId &&

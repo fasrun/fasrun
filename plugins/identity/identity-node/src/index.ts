@@ -413,8 +413,12 @@ export const memberOffboardingServiceRef = createServiceRef<MemberOffboardingSer
 export interface DirectorySyncService {
   syncDirectory(input: {
     readonly trustedDirectory?: boolean;
+    readonly scheduledRunId?: string;
     readonly orgId: string;
-    readonly payload: DirectorySyncPayload;
+    readonly payload: Pick<DirectorySyncPayload,'provider'|'deactivateMissing'> & {
+      readonly members: readonly unknown[];
+      readonly unmatchedExternalLinks: readonly unknown[];
+    };
     readonly actorId: string;
     readonly requestId: string;
   }): Promise<{

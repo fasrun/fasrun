@@ -578,7 +578,12 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
   });
   // A failed idle connection must not crash the process; readiness reports it instead.
   pool.on('error', (error) => logger.warn({ err: error }, 'database connection error'));
-  const scopedPrincipalStore = new AsyncLocalStorage<{ principal?: AuthenticatedPrincipal }>();
+  const scopedPrincipalStore = new AsyncLocalStorage<{
+    principal?: AuthenticatedPrincipal;
+    sessionChecks: Map<string, Promise<boolean>>;
+    verified?: { sub: string; hash: string };
+  }>();
+  const sessionHash = (credential: string) => createHash('sha256').update(credential).digest('hex');
   const mcpRequestMetaStore = new AsyncLocalStorage<{ readonly idempotencyKey?: string | undefined }>();
 
   const hostPersonalSettingsRef: { current?: PersonalSettingsService } = {};
@@ -595,15 +600,17 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
   const rawDeviceTokenSecret = config.get('DEVICE_TOKEN_SECRET');
   const deviceTokenKey = rawDeviceTokenSecret ? new TextEncoder().encode(rawDeviceTokenSecret) : randomBytes(32);
   async function checkSession(principal: AuthenticatedPrincipal, credential: string) {
-    if (
-      principal.kind === 'member' &&
-      principal.credentialKind !== 'pat' &&
-      (await hostPersonalSettingsRef.current?.isSessionRevoked(
-        principal.orgId,
-        principal.memberId ?? principal.principalId,
-        credential,
-      ))
-    )
+    const settings = hostPersonalSettingsRef.current;
+    if (!settings || principal.kind !== 'member' || principal.credentialKind === 'pat') return;
+    const memberId = principal.memberId ?? principal.principalId;
+    const checks = scopedPrincipalStore.getStore()?.sessionChecks;
+    const key = JSON.stringify([principal.orgId, memberId, sessionHash(credential)]);
+    let check = checks?.get(key);
+    if (!check) {
+      check = settings.isSessionRevoked(principal.orgId, memberId, credential);
+      checks?.set(key, check);
+    }
+    if (await check)
       throw new FasrunError(ErrorCodes.UNAUTHORIZED, 'Session revoked', { problemCode: 'identity.session_revoked' });
   }
   const authenticateDeviceOrPat = async (credential: string): Promise<AuthenticatedPrincipal | null> => {
@@ -696,6 +703,10 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
             audience: oidcAudience ?? DEFAULT_OIDC_AUDIENCE,
             ...(jwksUri ? { jwksUri } : {}),
             audit,
+            onVerifiedSubject(sub, token) {
+              const request = scopedPrincipalStore.getStore();
+              if (request) request.verified = { sub, hash: sessionHash(token) };
+            },
             async fallbackMembership(primary, sub) {
               const home = await identityDirectoryRepo.findMemberBySubject(primary, sub);
               if (home && !home.deactivatedAt && (await isOrganizationActive(primary))) return;
@@ -800,7 +811,7 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
   });
   if (wrappedHostAuth) {
     assembled.server.addHook('onRequest', (_request, _reply, done) => {
-      scopedPrincipalStore.run({}, done);
+      scopedPrincipalStore.run({ sessionChecks: new Map() }, done);
     });
   }
   for (const plugin of options.plugins ?? defaultPlugins) assembled.add(plugin);
@@ -2450,7 +2461,15 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
     });
   }
 
-  const personalSettingsRepo = createPersonalSettingsRepository(identityDb);
+  const personalSettingsRepo = createPersonalSettingsRepository(identityDb, async (orgId, memberId, hash) => {
+    const verified = scopedPrincipalStore.getStore()?.verified;
+    if (!keycloak || !verified || verified.hash !== hash) return;
+    try {
+      await invitations.enrollInvitedSession(orgId, memberId, verified.sub);
+    } catch {
+      logger.warn({ orgId, memberId }, 'Invited session enrollment failed, will retry on next sign-in');
+    }
+  });
   const platformAdminRepo = createPlatformAdminRepository(identityDb);
   const apiEndpoint = config.get('PUBLIC_API_URL');
   const personalSettingsService = createPersonalSettingsService({
@@ -2540,11 +2559,21 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
       const context = { orgId, actorId, requestId, memberId: memberId ?? '', teamId };
       const todos = await reassignPendingTodos({
         ...context,
-        resolveReplacementAssignees: (todo) =>
-          Promise.resolve({
-            assigneeMemberIds: replacements(todo.approvalCandidates ? todo.triggerMemberId : undefined),
-            escalatedToTeamLead: true,
-          }),
+        resolveReplacementAssignees: (todo) => {
+          const remaining = memberId
+            ? todo.currentAssignees.filter(
+                (id) =>
+                  active.has(id) &&
+                  (!todo.approvalCandidates || (id !== todo.triggerMemberId && todo.approvalCandidates.includes(id))),
+              )
+            : [];
+          return Promise.resolve({
+            assigneeMemberIds: remaining.length
+              ? remaining
+              : replacements(todo.approvalCandidates ? todo.triggerMemberId : undefined),
+            escalatedToTeamLead: !remaining.length,
+          });
+        },
       });
       const works = await pauseTriggeredWorks({
         ...context,
@@ -2600,6 +2629,8 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
       if (actor) await checkSession(actor, token);
       if (actor?.kind !== 'member' || actor.credentialKind !== 'oidc') return;
       const user = await identityDirectoryRepo.getMemberById(actor.orgId, actor.memberId ?? actor.principalId);
+      const verified = scopedPrincipalStore.getStore()?.verified;
+      if (!verified || verified.hash !== sessionHash(token) || verified.sub !== user?.externalSubject) return;
       return user && !user.deactivatedAt ? user : undefined;
     },
     async stats(orgId) {
@@ -2975,7 +3006,7 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
             break;
           }
         }
-        if (disable) await keycloak.logoutAndDisableUser(sub, true);
+        if (disable) await keycloak.logoutAndDisableUser(sub, input.orgId);
       }
     },
     revokeMemberNodes: async (hookInput) => {
@@ -3024,6 +3055,7 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
     reassignPendingTodos,
   });
   const directorySyncService = createDirectorySyncService({
+    ...(keycloak ? { validateImportedSubject: keycloak.validateImportedSubject } : {}),
     database: identityDb,
     async onRemoved(orgId, teamId, memberId, actorId, requestId) {
       if (!(await rbacRepo.listActiveRoleAssignments(orgId, memberId)).some((a) => a.roleCode === 'merge_approver'))
@@ -3048,7 +3080,8 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
         orgSlug: org.slug,
         roleCode: 'member',
       });
-      if (!account.created && person.externalSubject !== account.id) return;
+      if (!account.created && person.externalSubject !== account.id)
+        throw new FasrunError(ErrorCodes.CONFLICT, '请先使用本人账号登录并确认组织归属');
       await keycloak.linkFederatedIdentity(account.id, provider, externalId, person.orgId);
       return account.id;
     },
@@ -7887,39 +7920,54 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
     for (const org of await platformAdminService.listOrganizations()) {
       if (org.status !== 'active' || !scheduleTimer) continue;
       const orgId = org.orgId;
-      const integrations = await connectRepo.listIntegrations(orgId);
-      for (const provider of ['feishu', 'slack'] as const) {
-        if (
-          !integrations.some(
-            (i) =>
-              !i.disabledAt &&
-              (i.provider === provider ||
-                (provider === 'slack' && i.provider === 'custom' && i.config.provider === 'slack')),
+      try {
+        const integrations = await connectRepo.listIntegrations(orgId);
+        for (const provider of ['feishu', 'slack'] as const) {
+          if (
+            !integrations.some(
+              (i) =>
+                !i.disabledAt &&
+                (i.provider === provider ||
+                  (provider === 'slack' && i.provider === 'custom' && i.config.provider === 'slack')),
+            )
           )
-        )
-          continue;
-        const actorId = 'system:directory-sync';
-        await withOrganizationLock(identityDb, orgId, 'directory-sync:' + provider, async () => {
-          const runs = await directorySyncService.listSyncRuns(orgId);
-          if (runs.some((r) => r.provider === provider && Math.floor(Date.parse(r.createdAt) / 60000) === minute))
-            return;
+            continue;
+          const actorId = 'system:directory-sync';
+          const base = { orgId, provider, createdBy: actorId, addedCount: 0, deactivatedCount: 0, pendingLinkCount: 0 };
+          // Reserve this minute in a short transaction. No advisory lock spans connector or IdP calls.
+          const claim = await withOrganizationLock(identityDb, orgId, 'directory-sync:' + provider, async (db) => {
+            const repo = createServiceAccountRepository(db('identity'));
+            const runs = await repo.listDirectorySyncRuns(orgId);
+            if (runs.some((r) => r.provider === provider && Math.floor(Date.parse(r.createdAt) / 60000) === minute))
+              return;
+            return repo.insertDirectorySyncRun({
+              ...base,
+              status: 'partial',
+              summary: { scheduled: true, inProgress: true },
+            });
+          });
+          if (!claim) continue;
           try {
             const sync = await connectorDirectory(membership, orgId, provider);
-            await directorySyncService.syncDirectory({ orgId, actorId, requestId: newId('req'), ...sync });
-          } catch {
-            await serviceAccountRepo.insertDirectorySyncRun({
+            await directorySyncService.syncDirectory({
               orgId,
-              provider,
-              createdBy: actorId,
+              actorId,
+              requestId: newId('req'),
+              scheduledRunId: claim.id,
+              ...sync,
+            });
+          } catch {
+            logger.warn({ orgId, provider }, 'Scheduled directory sync failed');
+            await serviceAccountRepo.insertDirectorySyncRun({
+              ...base,
+              scheduledRunId: claim.id,
               status: 'failed',
-              addedCount: 0,
-              deactivatedCount: 0,
-              pendingLinkCount: 0,
               summary: { scheduled: true },
             });
-            logger.warn({ orgId, provider }, 'Scheduled directory sync failed');
           }
-        });
+        }
+      } catch {
+        logger.warn({ orgId }, 'Scheduled directory scan failed for organization');
       }
     }
   }

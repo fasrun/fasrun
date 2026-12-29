@@ -8,7 +8,7 @@ it('uses global sub, preserves home attributes and never disables an account tha
   const existing = {
     id: 'global',
     email: 'a@example.org',
-    enabled: false,
+    enabled: true,
     firstName: 'Alice',
     attributes: { member_id: ['original'], org_id: ['org_a'], extra: ['keep'] },
   };
@@ -53,22 +53,32 @@ it('uses global sub, preserves home attributes and never disables an account tha
   });
   expect(requests.filter((r) => r.body)).toHaveLength(1);
   expect(requests[1]?.body).toMatchObject({ attributes: { member_id: ['original'], org_id: ['org_a'] } });
-  for (const provider of ['feishu', 'slack'] as const) await kc.linkFederatedIdentity('global', provider, 'external');
+  for (const provider of ['feishu', 'slack'] as const)
+    await kc.linkFederatedIdentity('global', provider, 'external', 'org_a');
   await kc.sendSetupPasswordEmail('global');
   expect(requests.at(-1)?.body).toEqual(['UPDATE_PASSWORD', 'VERIFY_EMAIL']);
   const before = requests.length;
-  await kc.logoutAndDisableUser('global', false);
+  await expect(kc.linkFederatedIdentity('global', 'feishu', 'other', 'org_b')).rejects.toThrow();
+  await expect(kc.syncProfile('global', 'org_b', 'other@example.org', 'Other')).rejects.toThrow();
+  await expect(kc.logoutAndDisableUser('global', 'org_b')).rejects.toThrow();
+  await expect(kc.enableUser('global', 'org_b')).rejects.toThrow();
+  await expect(kc.enrollOrganization('global', 'org_b', 'other@example.org')).rejects.toThrow();
+  await kc.syncProfile('global', 'org_a', 'A@example.org', 'Alice');
   expect(requests).toHaveLength(before);
-  expect(requests.some((r) => JSON.stringify(r.body).includes('"enabled":false'))).toBe(false);
-  await kc.logoutAndDisableUser('global', true);
-  expect(requests.at(-1)?.body).toEqual(existing);
-  await kc.enableUser('global');
+  await kc.logoutAndDisableUser('global', 'org_a');
+  expect(requests.at(-1)?.body).toEqual({ ...existing, enabled: false });
+  existing.enabled = false;
+  await kc.enableUser('global', 'org_a');
   expect(requests.at(-1)?.body).toEqual({ ...existing, enabled: true });
   expect(grants).toBe(2);
-  await expect(kc.linkFederatedIdentity('global', 'feishu', 'other', 'org_b')).rejects.toThrow();
-  await expect(kc.enableUser('global', 'org_b')).rejects.toThrow();
-  await kc.enableUser('global', 'org_b', true);
+  existing.enabled = true;
+  await kc.enrollOrganization('global', 'org_b', existing.email);
   expect(requests.at(-1)?.body).toMatchObject({ enabled: true, attributes: { org_ids: ['org_a', 'org_b'] } });
+  Object.assign(existing.attributes, { org_ids: ['org_a', 'org_b'] });
+  await kc.linkFederatedIdentity('global', 'feishu', 'other', 'org_b');
+  existing.enabled = false;
+  await kc.enableUser('global', 'org_b');
+  expect(requests.at(-1)?.body).toEqual({ ...existing, enabled: true });
 });
 
 it('limits initial password retries to the unverified original administrator without federation', async () => {

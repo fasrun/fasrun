@@ -16,6 +16,10 @@ import { createTestDatabase, type TestDatabase } from '@fasrun/test-utils';
 import pg from 'pg';
 import Fastify from 'fastify';
 import { ErrorCodes, FasrunError } from '@fasrun/contracts-core';
+import { createKeycloakAdminClient } from './keycloak-admin.js';
+import { createInvitationService } from '../application/invitation-service.js';
+import { registerIdentityAdminRoutes } from '../application/identity-admin-routes.js';
+import { createServiceAccountService } from '../application/service-account-service.js';
 import { membershipRoutes } from '../application/membership-routes.js';
 import { createRbacRepository } from './rbac-repository.js';
 import { ZodError } from 'zod';
@@ -670,6 +674,8 @@ it('keeps connector identity, teams and nested departments stable and revokes ac
   await expect(
     sync.confirmExternalLink({ orgId, actorId, requestId, linkId: link.id, memberId: other.id }),
   ).rejects.toMatchObject({ code: ErrorCodes.CONFLICT });
+  const departments = teamDepartments(database, orgId, team.id);
+  const manual = await departments.create('研发', actorId);
   const run = (active: boolean) =>
     sync.syncDirectory({
       orgId,
@@ -680,6 +686,18 @@ it('keeps connector identity, teams and nested departments stable and revokes ac
         deactivateMissing: false,
         unmatchedExternalLinks: [],
         members: [
+          {
+            name: 'Malformed',
+            email: 'invalid',
+            externalSubject: 'bad',
+          },
+          {
+            name: 'Conflict',
+            email: other.email,
+            active: true,
+            externalSubject: 'kc-1',
+            externalLinks: [],
+          },
           {
             name: 'New',
             email: 'new@test.example',
@@ -702,6 +720,8 @@ it('keeps connector identity, teams and nested departments stable and revokes ac
   });
   const tree = await database.withOrg(orgId, (tx) => tx.select().from(teamDepartment));
   expect(tree).toHaveLength(2);
+  expect(tree.find((d) => d.id === manual.id)).toMatchObject({ externalDeptId: 'root', syncSource: 'feishu' });
+
   const child = tree.find((row) => row.externalDeptId === 'leaf')!;
   expect(child).toMatchObject({
     parentId: tree.find((row) => row.externalDeptId === 'root')?.id,
@@ -710,10 +730,37 @@ it('keeps connector identity, teams and nested departments stable and revokes ac
   expect(
     (await teamDepartments(database, orgId, team.id).read()).members.find((v) => v.id === memberId)?.departmentId,
   ).toBe(child.id);
+  const deep = Array.from({ length: 9 }, (_, i) => ({ id: 'depth-' + i, name: '层' + i }));
+  await departments.syncFeishu(deep, memberId, actorId);
+  await departments.syncFeishu(deep, memberId, actorId);
+  const nested = (await departments.read()).departments.filter((d) => d.name.startsWith('层'));
+  expect(nested).toHaveLength(6);
+  const sixth = nested.find((d) => d.name === '层5')!;
+  await expect(departments.create('第七层', actorId, { parentId: sixth.id })).rejects.toThrow('六级');
   await service().logoutSession({ orgId, memberId, requestId, sessionToken: 'logout' });
   expect(await service().isSessionRevoked(orgId, memberId, 'logout')).toBe(true);
   expect(await service().isSessionRevoked(orgId, memberId, 'live')).toBe(false);
-  const report = (await run(false)).offboardedMembers[0]!;
+  // A known token must not wait for a concurrent writer's member row lock.
+  await database.withOrg(orgId, async (tx) => {
+    await tx.execute(sql`select id from identity.member where id=${memberId} for update`);
+    expect(
+      await Promise.race([
+        service().isSessionRevoked(orgId, memberId, 'live'),
+        new Promise((resolve) => setTimeout(() => resolve('blocked'), 2000)),
+      ]),
+    ).toBe(false);
+  });
+  const batch = await run(false);
+  expect(batch.run).toMatchObject({
+    status: 'partial',
+    summary: {
+      errors: [
+        { section: 'members', index: 0, code: ErrorCodes.VALIDATION_FAILED },
+        { section: 'members', index: 1, code: ErrorCodes.CONFLICT },
+      ],
+    },
+  });
+  const report = batch.offboardedMembers[0]!;
   expect(report.warnings).toEqual(['identity.offboarding_idp_sync_failed']);
   expect(
     recorded.mock.calls.map(([, event]) => event).filter((event) => event.startsWith('identity.offboarding')),
@@ -741,4 +788,220 @@ it('keeps connector identity, teams and nested departments stable and revokes ac
   expect(decision.allowed).toBe(false);
   await directoryRepository.reactivateMember(orgId, memberId, actorId);
   expect(await service().isSessionRevoked(orgId, memberId, 'live')).toBe(true);
+});
+
+it('rejects a foreign directory subject on confirmation and reactivation, while keeping a failed binding retryable', async () => {
+  const { database, repository: directoryRepository, audit } = await setupDirectory();
+  const orgId = newId('org'),
+    foreign = newId('org'),
+    createdBy = 'platform';
+  await directoryRepository.createOrganization({ id: orgId, name: 'B', slug: 'org-b', createdBy });
+  const admin = await directoryRepository.createMember({
+    orgId,
+    createdBy,
+    source: 'local',
+    name: 'Admin',
+    email: 'admin@test.example',
+  });
+  const rbacRepository = createRbacRepository(database);
+  await rbacRepository.insertRoleAssignment({
+    orgId,
+    memberId: admin.id,
+    roleCode: 'org_admin',
+    scopeType: 'organization',
+    scopeRefId: orgId,
+    createdBy,
+  });
+  const subject = '12345678-1234-4234-9234-123456789012';
+  const user = {
+    id: subject,
+    email: 'owner@test.example',
+    enabled: true,
+    attributes: { org_id: [foreign], org_ids: [foreign] },
+  };
+  const writes: string[] = [];
+  let offline = true;
+  const keycloak = createKeycloakAdminClient('https://login.test/realms/test', 'service', 'test', (url, options) => {
+    const path = typeof url === 'string' ? url : url instanceof URL ? url.href : url.url;
+    if (path.endsWith('/token')) return Promise.resolve(Response.json({ access_token: 'fixture', expires_in: 300 }));
+    if (options?.method === 'GET')
+      return Promise.resolve(Response.json(path.endsWith('/federated-identity') ? [] : user));
+    writes.push(path);
+    return Promise.resolve(new Response(null, { status: offline ? 503 : 204 }));
+  });
+  const repo = createServiceAccountRepository(database);
+  const offboardingService = createMemberOffboardingService({ database, directoryRepository, rbacRepository, audit });
+  const sync = createDirectorySyncService({
+    database,
+    directoryRepository,
+    serviceAccountRepository: repo,
+    audit,
+    offboardingService,
+    validateImportedSubject: keycloak.validateImportedSubject,
+    async linkIdentity(person, provider, externalId) {
+      await keycloak.syncProfile(person.externalSubject!, person.orgId, person.email, person.name);
+      if (provider === 'feishu')
+        await keycloak.linkFederatedIdentity(person.externalSubject!, provider, externalId, person.orgId);
+      return person.externalSubject!;
+    },
+  });
+  const app = Fastify();
+  app.addHook('preHandler', (req, _reply, done) => {
+    Object.assign(req, {
+      fasrunPrincipal: { kind: 'member', orgId, principalId: admin.id, memberId: admin.id, credentialKind: 'oidc' },
+    });
+    done();
+  });
+  registerIdentityAdminRoutes(app, {
+    directoryRepository,
+    audit,
+    authzService: createAuthzService({ repository: rbacRepository, audit }),
+    serviceAccountService: createServiceAccountService({ repository: repo, audit }),
+    memberOffboardingService: offboardingService,
+    directorySyncService: sync,
+    membership: {
+      database,
+      audit,
+      keycloak,
+      session: () => Promise.resolve(undefined),
+      stats: () => Promise.resolve(() => ({ repoCount: 0, nodeCount: 0 })),
+      subject: () => Promise.resolve(undefined),
+      send: async () => {},
+      candidates: () => Promise.resolve([]),
+    },
+  });
+  const post = (url: string, payload: object) => app.inject({ method: 'POST', url, payload });
+  try {
+    const claim = await repo.insertDirectorySyncRun({
+      orgId,
+      provider: 'slack',
+      createdBy: admin.id,
+      status: 'partial',
+      addedCount: 0,
+      deactivatedCount: 0,
+      pendingLinkCount: 0,
+      summary: { scheduled: true, inProgress: true },
+    });
+    await sync.syncDirectory({
+      orgId,
+      actorId: admin.id,
+      requestId: newId('req'),
+      scheduledRunId: claim.id,
+      payload: { provider: 'slack', members: [], unmatchedExternalLinks: [], deactivateMissing: false },
+    });
+    expect(await sync.listSyncRuns(orgId)).toMatchObject([
+      { id: claim.id, status: 'completed', version: 2, summary: { scheduled: true } },
+    ]);
+    const response = await post('/directory-sync', {
+      provider: 'feishu',
+      deactivateMissing: false,
+      members: [
+        {
+          externalSubject: subject,
+          name: 'Imported',
+          email: 'other@test.example',
+          externalLinks: [{ provider: 'feishu', externalUserId: 'ou-other', ambiguous: true }],
+        },
+      ],
+    });
+    expect(response.statusCode).toBe(409);
+    expect(await directoryRepository.findMemberBySubject(orgId, subject)).toBeUndefined();
+    expect(await sync.listPendingExternalLinks(orgId)).toHaveLength(0);
+    // A stale local record created by the previous version cannot authorize realm changes either.
+    const { id: memberId } = await directoryRepository.createMember({
+      orgId,
+      createdBy,
+      source: 'idp',
+      externalSubject: subject,
+      name: 'Imported',
+      email: 'other@test.example',
+    });
+    await directoryRepository.upsertExternalAccountLink({
+      orgId,
+      provider: 'feishu',
+      externalUserId: 'ou-other',
+      memberId: null,
+      status: 'pending_confirmation',
+      createdBy,
+    });
+    const [link] = await sync.listPendingExternalLinks(orgId);
+    const confirm = () => post('/external-links/' + link!.id + '/confirm', { memberId });
+    expect((await confirm()).statusCode).toBe(409);
+    expect(await sync.listPendingExternalLinks(orgId)).toHaveLength(1);
+    await directoryRepository.deactivateMember(orgId, memberId);
+    const reactivate = () => post('/members/' + memberId + '/reactivate', { teamIds: [] });
+    expect((await reactivate()).statusCode).toBe(409);
+    expect((await directoryRepository.getMemberById(orgId, memberId))?.deactivatedAt).toBeTruthy();
+    expect(writes).toEqual([]);
+    user.attributes.org_ids.push(orgId);
+    expect((await reactivate()).statusCode).toBe(200);
+    expect((await confirm()).statusCode).toBe(409);
+    expect(await sync.listPendingExternalLinks(orgId)).toHaveLength(1);
+    offline = false;
+    expect((await confirm()).statusCode).toBe(200);
+    expect(writes.at(-1)).toMatch(/federated-identity\/feishu$/);
+    expect((await confirm()).statusCode).toBe(409);
+    const team = await post('/teams', { name: 'Core', slug: 'core', leadMemberId: memberId });
+    expect(team.statusCode).toBe(201);
+    expect(team.json()).toMatchObject({ team: { leadMemberId: memberId } });
+  } finally {
+    await app.close();
+  }
+});
+
+it('extends realm membership on authenticated invitation acceptance and retries only for the same signed subject', async () => {
+  const { repository, database, audit } = await setupDirectory();
+  const orgId = newId('org'),
+    home = newId('org'),
+    actorId = newId('mem');
+  await repository.createOrganization({ id: orgId, name: 'Invited', slug: 'invited', createdBy: actorId });
+  const session = await repository.createMember({
+    orgId: home,
+    source: 'invite',
+    externalSubject: 'signed-sub',
+    email: 'owner@test.example',
+    name: 'Owner',
+    createdBy: actorId,
+  });
+  const writes: unknown[] = [];
+  const keycloak = createKeycloakAdminClient('https://login.test/realms/test', 'service', 'test', (url, options) => {
+    const path = typeof url === 'string' ? url : url instanceof URL ? url.href : url.url;
+    if (path.endsWith('/token')) return Promise.resolve(Response.json({ access_token: 'fixture', expires_in: 300 }));
+    if (options?.method === 'GET')
+      return Promise.resolve(
+        Response.json({
+          id: session.externalSubject,
+          email: session.email,
+          enabled: true,
+          attributes: { org_id: [home], member_id: [session.id] },
+        }),
+      );
+    if (typeof options?.body !== 'string') throw new Error('Expected JSON account update');
+    writes.push(JSON.parse(options.body));
+    return Promise.resolve(new Response(null, { status: 204 }));
+  });
+  let url = '';
+  const invites = createInvitationService({
+    database,
+    audit,
+    keycloak,
+    candidates: () => Promise.resolve([]),
+    subject: () => Promise.resolve(undefined),
+    send: (_email, path) => {
+      url = path;
+      return Promise.resolve();
+    },
+  });
+  await invites.create(
+    { orgId, actorId, requestId: newId('req'), admin: true, teams: [] },
+    { emails: [session.email] },
+  );
+  expect(writes).toHaveLength(0);
+  await invites.accept({ token: new URL(url, 'https://example.test').searchParams.get('token') }, session);
+  const member = await repository.findMemberBySubject(orgId, 'signed-sub');
+  expect(writes).toMatchObject([{ attributes: { org_id: [home], org_ids: [home, orgId], member_id: [session.id] } }]);
+  await invites.enrollInvitedSession(orgId, member!.id, 'wrong-sub');
+  expect(writes).toHaveLength(1);
+  await invites.enrollInvitedSession(orgId, member!.id, 'signed-sub');
+  expect(writes).toHaveLength(2);
 });

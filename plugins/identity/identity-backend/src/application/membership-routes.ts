@@ -776,11 +776,25 @@ export function membershipRoutes(
     return { member: created };
   });
   route('POST', '/members/:id/reactivate', 'admin', async ({ m, id, body }) => {
+    const candidate = await dir.getMemberById(m.orgId, id);
+    if (!candidate?.deactivatedAt) denied();
+    const requested = tenantGrant.parse(body ?? {});
+    await service.validate(invitationStore(db, m.orgId), m, requested.teamIds, requested.roleCode);
+    if (candidate.externalSubject && o.keycloak) {
+      try {
+        await o.keycloak.enableUser(candidate.externalSubject, m.orgId);
+      } catch (error) {
+        await service.audit(m, 'reactivation_idp_sync_failed', { memberId: id, retryable: true, severity: 'high' });
+        if (error instanceof FasrunError) throw error;
+        throw new FasrunError(ErrorCodes.CONFLICT, 'Keycloak 同步失败，请重试');
+      }
+    }
     const result = await invitationTransaction(db, m.orgId, async (s) => {
-      const input = tenantGrant.parse(body ?? {});
+      const input = requested;
       await service.validate(s, m, input.teamIds, input.roleCode);
       const old = await s.directory.getMemberById(m.orgId, id);
-      if (!old?.deactivatedAt) denied();
+      if (!old?.deactivatedAt || old.externalSubject !== candidate.externalSubject || old.version !== candidate.version)
+        denied();
       // Reactivation must not resurrect former admin grants or old team access.
       for (const role of await s.roles.listActiveRoleAssignments(m.orgId, id))
         await s.roles.revokeRoleAssignment(m.orgId, role.id);
@@ -792,14 +806,6 @@ export function membershipRoutes(
       await service.audit(m, 'member_reactivated', { memberId: id, ...input });
       return { member };
     });
-    if (result.member?.externalSubject && o.keycloak) {
-      try {
-        await o.keycloak.enableUser(result.member.externalSubject, m.orgId, true);
-      } catch {
-        await service.audit(m, 'reactivation_idp_sync_failed', { memberId: id, retryable: true, severity: 'high' });
-        return { ...result, warnings: ['identity.reactivation_idp_sync_failed'] };
-      }
-    }
     return result;
   });
   route('POST', '/roles/:id/revoke', 'lead', async ({ m, id }) => {
@@ -824,7 +830,7 @@ export function membershipRoutes(
       const input = teamForm.parse(body);
       if ((await s.directory.listTeams(m.orgId)).some((t) => t.slug === input.slug))
         throw new FasrunError(ErrorCodes.CONFLICT, '团队标识已存在');
-      const team = await s.directory.createTeam({
+      let team = await s.directory.createTeam({
         name: input.name,
         slug: input.slug,
         orgId: m.orgId,
@@ -834,7 +840,7 @@ export function membershipRoutes(
         const lead = await s.directory.getMemberById(m.orgId, input.leadMemberId);
         if (!lead || lead.deactivatedAt) denied();
         await grant(s, m, lead.id, 'team_lead', [team.id]);
-        await s.directory.updateTeam(m.orgId, team.id, { leadMemberId: lead.id });
+        team = (await s.directory.updateTeam(m.orgId, team.id, { leadMemberId: lead.id })) ?? denied();
       }
       await service.audit(m, 'team_created', { id: team.id, leadMemberId: input.leadMemberId ?? null });
       return { team };

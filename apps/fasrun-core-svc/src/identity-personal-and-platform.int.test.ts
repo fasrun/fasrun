@@ -38,7 +38,7 @@ import type {
 import { createTestDatabase, type TestDatabase } from '@fasrun/test-utils';
 import pg from 'pg';
 import { pino } from 'pino';
-import { afterEach, describe, expect, inject, it } from 'vitest';
+import { afterEach, describe, expect, inject, it, vi } from 'vitest';
 import { createCoreHost, type CoreHost } from './host.js';
 
 const REPO = fileURLToPath(new URL('../../..', import.meta.url));
@@ -243,12 +243,14 @@ describe('Personal Settings, <= 90-Day PAT, Logout & Platform Admin Isolation (T
     // =========================================================================
     // Part 1: TC-PRF-003 (R-identity-008.S1 & S2) — B19 four tabs, <= 90d PAT, logout isolation
     // =========================================================================
+    const checks = vi.spyOn(host.personalSettingsService, 'isSessionRevoked');
     const profileRes = await host.backend.server.inject({
       method: 'GET',
       url: '/api/identity/v1/me/profile',
       headers: authHeaders('sess-dev-browser'),
     });
     expect(profileRes.statusCode).toBe(200);
+    expect(checks).toHaveBeenCalledTimes(1);
     const profile = profileRes.json<MemberProfileResponse>();
     expect(profile.readOnly).toBe(true);
     expect(profile.member.email).toBe('dev@xinghe.test');
@@ -260,6 +262,8 @@ describe('Personal Settings, <= 90-Day PAT, Logout & Platform Admin Isolation (T
       headers: authHeaders('sess-dev-browser'),
     });
     expect(permRes.statusCode).toBe(200);
+    expect(checks).toHaveBeenCalledTimes(2);
+    checks.mockRestore();
     expect(permRes.json<MemberPermissionsResponse>().rolesByScope[0]?.roles).toContain('member');
 
     const prefPutRes = await host.backend.server.inject({
