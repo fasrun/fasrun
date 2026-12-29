@@ -402,11 +402,11 @@ function LiveAbout({ home }: { home: () => void }) {
   return about ? <AboutFasrunPage about={about} /> : <PageSkeleton path="/about" />;
 }
 
-function SidebarBadge({ count, testId, alert = false }: { count: number; testId: string; alert?: boolean }) {
+function SidebarBadge({ count, testId, className }: { count: number; testId: string; className: string }) {
   const overflow = count > 99;
   return (
     <span
-      className={alert ? 'nav-badge fr-alert-count' : 'nav-badge'}
+      className={className}
       data-testid={testId}
       data-empty={count === 0}
       title={overflow ? String(count) : undefined}
@@ -2965,7 +2965,7 @@ function Workspace({
         {showBadge && (
           <SidebarBadge
             count={badge}
-            alert={item.path === '/admin/plugins' && badge > 0}
+            className={item.path === '/admin/plugins' && badge > 0 ? 'nav-badge fr-alert-count' : 'nav-badge'}
             testId={'nav-badge-' + item.id}
           />
         )}
@@ -3207,7 +3207,7 @@ function Workspace({
             >
               <Bell size={16} />
               {unreadNotificationCount > 0 && (
-                <SidebarBadge count={unreadNotificationCount} testId="sidebar-unread-badge" />
+                <SidebarBadge className="notif-badge" count={unreadNotificationCount} testId="sidebar-unread-badge" />
               )}
             </button>
           )}

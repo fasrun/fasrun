@@ -554,7 +554,7 @@ describe('TC-UI-010 · R-entry-011.S1/S2', () => {
       advance(4501);
       expect(item.isConnected).toBe(false);
       const unread = find('sidebar-unread-badge')!.textContent;
-      expect(find('sidebar-unread-badge')?.textContent).toBe(unread);
+      expect(find('sidebar-notifications-btn')?.querySelector('.notif-badge')).toBe(find('sidebar-unread-badge'));
       click('sidebar-notifications-btn');
       const drawer = find('notifications-drawer')!;
       expect(drawer.dataset.layout).toBe('panel');
