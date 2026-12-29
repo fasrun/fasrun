@@ -394,6 +394,7 @@ export interface RoleAssignment {
 }
 
 export interface PermissionRule {
+  readonly isCustomized?: boolean;
   readonly id: string;
   readonly orgId: string;
   readonly ruleKey: string;

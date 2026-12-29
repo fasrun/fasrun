@@ -1606,3 +1606,43 @@ body:has(.config-center) {
   color: #1954be;
   font-size: 12px;
 }
+
+.permission-matrix {
+  min-width: 0;
+  max-width: 100%;
+}
+.permission-matrix table {
+  border-collapse: collapse;
+  font-size: 12px;
+  width: 100%;
+}
+.permission-matrix :is(td, th) {
+  padding: 9px 8px;
+  border-bottom: 1px solid #e2e8f0;
+  white-space: nowrap;
+  text-align: center;
+}
+.permission-matrix th {
+  background: #f8fafc;
+}
+.permission-matrix th:first-child {
+  position: sticky;
+  left: 0;
+  text-align: left;
+  z-index: 1;
+}
+.permission-matrix small {
+  display: block;
+  max-width: 210px;
+  white-space: normal;
+  color: #64748b;
+}
+.permission-matrix input {
+  accent-color: #2563eb;
+}
+.permission-matrix tr:hover td {
+  background: #f1f5ff;
+}
+.permission-matrix h3 {
+  margin: 18px 0 8px;
+}

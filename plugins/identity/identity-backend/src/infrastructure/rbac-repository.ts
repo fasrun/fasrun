@@ -65,6 +65,7 @@ function toPermissionRule(row: typeof permissionRule.$inferSelect): PermissionRu
     additionalCheck: row.additionalCheck,
     additionalCheckNote: row.additionalCheckNote,
     isBuiltin: row.isBuiltin,
+    isCustomized: row.isCustomized,
     enabled: row.enabled,
     createdAt: row.createdAt.toISOString(),
     updatedAt: row.updatedAt.toISOString(),
@@ -86,6 +87,7 @@ export interface RbacRepository {
   }): Promise<RoleAssignment>;
   revokeRoleAssignment(orgId: string, assignmentId: string): Promise<RoleAssignment | undefined>;
   listOrgPermissionRules(orgId: string): Promise<readonly PermissionRule[]>;
+  resetPermissionRule?(orgId: string, ruleKey: string): Promise<void>;
   upsertPermissionRule(input: {
     orgId: string;
     ruleKey: string;
@@ -299,6 +301,19 @@ export function createRbacRepository(database: OrgScopedDatabaseService): RbacRe
       });
     },
 
+    async resetPermissionRule(orgId, ruleKey) {
+      await database.withOrg(orgId, async (tx) => {
+        await tx
+          .delete(permissionRule)
+          .where(
+            and(
+              eq(permissionRule.orgId, orgId),
+              eq(permissionRule.ruleKey, ruleKey),
+              eq(permissionRule.isCustomized, true),
+            ),
+          );
+      });
+    },
     async upsertPermissionRule(input) {
       return database.withOrg(input.orgId, async (tx) => {
         const [existing] = await tx
@@ -315,6 +330,7 @@ export function createRbacRepository(database: OrgScopedDatabaseService): RbacRe
               additionalCheck: input.additionalCheck ?? null,
               additionalCheckNote: input.additionalCheckNote ?? null,
               enabled: input.enabled ?? true,
+              isCustomized: true,
               updatedAt: new Date(),
               version: existing.version + 1,
             })
@@ -335,6 +351,7 @@ export function createRbacRepository(database: OrgScopedDatabaseService): RbacRe
             additionalCheckNote: input.additionalCheckNote ?? null,
             isBuiltin: false,
             enabled: input.enabled ?? true,
+            isCustomized: true,
             createdBy: input.createdBy,
           })
           .returning();

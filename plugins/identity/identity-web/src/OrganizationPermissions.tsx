@@ -1,3 +1,4 @@
+import { PermissionMatrix } from './PermissionMatrix.js';
 import { useState, useEffect } from 'react';
 import { Button, ConfirmDialog, MemberSelect, X } from '@fasrun/ui';
 import { ROLE_LABELS_ZH } from './role-labels.js';
@@ -37,7 +38,8 @@ type Code = (typeof sections)[number]['code'];
 type Member = Pick<Person, 'id' | 'name' | 'email'> & { defaultAdmin: boolean; assignments: Map<string, string> };
 type Change = { member: Member; role: Code; assignment?: string };
 
-export function OrganizationPermissions({ api, orgId, actorId }: OrganizationInfoProps) {
+export function OrganizationPermissions({ api, orgId, actorId, matrixOnly }: OrganizationInfoProps) {
+  const [matrix, toggle] = useState(false);
   const [members, setMembers] = useState<Member[] | undefined>(() =>
     api
       ? undefined
@@ -54,7 +56,7 @@ export function OrganizationPermissions({ api, orgId, actorId }: OrganizationInf
   const [revision, reload] = useState(0);
   const read = api?.read;
   useEffect(() => {
-    if (!read) return;
+    if (!read || matrixOnly) return;
     const controller = new AbortController();
     void read<{ items: Person[]; canAdmin: boolean }>('members', controller.signal)
       .then((result) => {
@@ -82,7 +84,7 @@ export function OrganizationPermissions({ api, orgId, actorId }: OrganizationInf
         if (!controller.signal.aborted) fail('无法读取组织权限，请刷新重试');
       });
     return () => controller.abort();
-  }, [read, orgId, revision]);
+  }, [read, orgId, revision, matrixOnly]);
   function open(change?: Required<Change>) {
     fail('');
     setNotice('');
@@ -120,9 +122,32 @@ export function OrganizationPermissions({ api, orgId, actorId }: OrganizationInf
       setBusy(false);
     }
   }
+  const heading = (
+    <>
+      <h2>组织权限</h2>
+      {!matrixOnly && (
+        <nav aria-label="组织权限">
+          <Button aria-pressed={!matrix} onClick={() => toggle(false)}>
+            治理角色
+          </Button>
+          <Button aria-pressed={matrix} onClick={() => toggle(true)}>
+            权限矩阵
+          </Button>
+        </nav>
+      )}
+    </>
+  );
+  if (matrixOnly || matrix)
+    return (
+      <div className="org-settings">
+        {heading}
+        {matrixOnly && <h3>权限矩阵</h3>}
+        <PermissionMatrix key={orgId} api={api} />
+      </div>
+    );
   return (
     <div className="org-settings">
-      <h2>组织权限</h2>
+      {heading}
       {notice && <p role="status">{notice}</p>}
       {error && !pending && (
         <p role="alert">

@@ -1650,3 +1650,60 @@ it('renders failed notifications separately and retries only the selected delive
     unmount();
   }
 });
+
+it.each([true, false])('manages the organization matrix with canAdmin=%s', async (canAdmin) => {
+  const write = vi.fn().mockResolvedValue({});
+  const rule = {
+    ruleKey: 'builtin.work.create',
+    permission: 'work.create',
+    enabled: true,
+    grantedRoles: [],
+    allowedRoles: ['member'],
+    requiredRoles: [],
+    dynamicDomains: [],
+    isCustomized: true,
+  };
+  const read = vi.fn().mockResolvedValue({
+    canAdmin,
+    items: [
+      rule,
+      {
+        ...rule,
+        ruleKey: 'builtin.org.provision',
+        permission: 'org.provision',
+        locked: true,
+        lockReason: '平台权限',
+      },
+    ],
+  });
+  const { container, unmount } = renderElement(
+    <OrganizationPermissions api={{ read, write }} actorId="m" orgName="test" orgId="o" matrixOnly />,
+  );
+  try {
+    await act(async () => {
+      await Promise.resolve();
+    });
+    expect(container.querySelector('[aria-label="系统锁定"]')?.getAttribute('title')).toBe('平台权限');
+    const check = container.querySelectorAll<HTMLInputElement>('tbody tr:first-child input:not(:disabled)');
+    if (!canAdmin) {
+      expect(check).toHaveLength(0);
+      expect(container.querySelector('tbody button')).toBeNull();
+      return;
+    }
+    act(() => check[1]!.click());
+    await act(async () => {
+      container.querySelector<HTMLButtonElement>('tbody button')!.click();
+    });
+    expect(write).toHaveBeenCalledWith(
+      'permission-rules/builtin.work.create',
+      { enabled: true, grantedRoles: ['member'] },
+      'PUT',
+    );
+    await act(async () => {
+      container.querySelectorAll<HTMLButtonElement>('tbody button')[1]!.click();
+    });
+    expect(write).toHaveBeenLastCalledWith('permission-rules/builtin.work.create/reset', {});
+  } finally {
+    unmount();
+  }
+});

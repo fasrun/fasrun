@@ -113,7 +113,9 @@ export function createIdentityWebPlugin(options: CreateIdentityWebPluginOptions)
               ['sms', '短信设置', null],
             ] as const
           ).flatMap(([page, label, view], order) => {
+            if (organizationInfo.matrixOnly && page !== 'roles') return [];
             const path = '/admin/' + page;
+            const orgPermission = organizationInfo.matrixOnly ? 'audit.view' : 'member.manage';
             return [
               createNavItemExtension({
                 id: 'identity.nav.admin.' + page,
@@ -122,14 +124,14 @@ export function createIdentityWebPlugin(options: CreateIdentityWebPluginOptions)
                 path,
                 label,
                 order: 30 + order,
-                requiredPermissions: ['member.manage'],
+                requiredPermissions: [orgPermission],
               }),
               createPageExtension({
                 id: 'identity.page.admin.' + page,
                 surface: 'admin',
                 path,
                 title: label,
-                requiredPermissions: ['member.manage'],
+                requiredPermissions: [orgPermission],
                 render: (ctx) =>
                   view === 'sync' ? (
                     <OrganizationAccounts {...organizationInfo}>
@@ -216,7 +218,7 @@ export function createIdentityWebPlugin(options: CreateIdentityWebPluginOptions)
         requiredPermissions: [options.teamLead ? 'work.view' : 'member.manage'],
         render: (ctx) => (
           <AdminMembersRolesPage
-            organizationDirectory={!!organizationInfo}
+            organizationDirectory={!!organizationInfo && !organizationInfo.matrixOnly}
             {...(options.getAdminMembersProps?.() ?? {})}
             canAdmin={ctx.effectivePermissions.has('member.manage')}
             canManageServiceAccounts={ctx.effectivePermissions.has('service_account.manage')}

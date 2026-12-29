@@ -208,13 +208,19 @@ export function mergePermissionRules(orgRules: readonly PermissionRule[]): reado
   }
   for (const custom of orgRules) {
     const existing = byKey.get(custom.ruleKey);
+    if (existing) {
+      // A tenant override can only replace the static grants and the switch.
+      if (!PLATFORM_ONLY_PERMISSIONS.has(existing.permission))
+        byKey.set(custom.ruleKey, { ...existing, grantedRoles: custom.grantedRoles, enabled: custom.enabled });
+      continue;
+    }
     byKey.set(custom.ruleKey, {
       ruleKey: custom.ruleKey,
       permission: custom.permission,
       grantedRoles: custom.grantedRoles,
       dynamicDomains: custom.dynamicDomains,
       additionalCheck: custom.additionalCheck,
-      ...(existing?.pendingObjectChecks ? { pendingObjectChecks: existing.pendingObjectChecks } : {}),
+
       enabled: custom.enabled,
     });
   }

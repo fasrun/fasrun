@@ -1094,3 +1094,127 @@ it('extends realm membership on authenticated invitation acceptance and retries 
   await invites.enrollInvitedSession(orgId, member!.id, 'signed-sub');
   expect(writes).toHaveLength(2);
 });
+
+it('enforces organization matrix constraints and restores the live evaluator on reset', async () => {
+  const { database, audit, repository: directoryRepository } = await setupDirectory();
+  const createdBy = 'platform';
+  const { id: orgId } = await directoryRepository.createOrganization({ name: 'Matrix', slug: 'matrix', createdBy });
+  const admin = await directoryRepository.createMember({
+    orgId,
+    createdBy,
+    source: 'local',
+    name: 'Admin',
+    email: 'admin@test.example',
+  });
+  const rbacRepository = createRbacRepository(database);
+  await rbacRepository.insertRoleAssignment({
+    orgId,
+    memberId: admin.id,
+    roleCode: 'org_admin',
+    scopeType: 'organization',
+    scopeRefId: orgId,
+    createdBy,
+  });
+  const repo = createServiceAccountRepository(database);
+  const offboardingService = createMemberOffboardingService({ database, directoryRepository, rbacRepository, audit });
+  const sync = createDirectorySyncService({
+    database,
+    directoryRepository,
+    serviceAccountRepository: repo,
+    audit,
+    offboardingService,
+  });
+  const app = Fastify();
+  let actor = admin.id;
+  app.addHook('preHandler', (req, _reply, done) => {
+    Object.assign(req, {
+      fasrunPrincipal: { kind: 'member', orgId, principalId: actor, memberId: actor, credentialKind: 'oidc' },
+    });
+    done();
+  });
+  registerIdentityAdminRoutes(app, {
+    directoryRepository,
+    audit,
+    authzService: createAuthzService({ repository: rbacRepository, audit }),
+    serviceAccountService: createServiceAccountService({ repository: repo, audit }),
+    memberOffboardingService: offboardingService,
+    directorySyncService: sync,
+    membership: {
+      database,
+      audit,
+
+      session: () => Promise.resolve(undefined),
+      stats: () => Promise.resolve(() => ({ repoCount: 0, nodeCount: 0 })),
+      subject: () => Promise.resolve(undefined),
+      send: async () => {},
+      candidates: () => Promise.resolve([]),
+    },
+  });
+  const post = (url: string, payload: object) => app.inject({ method: 'POST', url, payload });
+  try {
+    const matrix = async () => app.inject({ url: '/permission-rules', method: 'GET' });
+    const put = (key: string, grantedRoles: string[], extra: object = {}) =>
+      app.inject({
+        method: 'PUT',
+        url: '/permission-rules/builtin.' + key,
+        payload: { enabled: true, grantedRoles, ...extra },
+      });
+    const reset = () => post('/permission-rules/builtin.work.create/reset', {});
+    const matrixResponse = await matrix();
+    expect(matrixResponse.statusCode, matrixResponse.body).toBe(200);
+    expect(matrixResponse.json().items).toContainEqual(
+      expect.objectContaining({ permission: 'org.provision', locked: true }),
+    );
+    for (const key of ['platform.upgrade', 'telemetry.manage', 'org.provision'])
+      expect((await put(key, ['org_admin'])).statusCode).toBe(403);
+    for (const code of ['viewer', 'platform_admin', 'platform_auditor', 'agent', 'machine_owner', 'unknown'])
+      expect((await put('pr.merge', [code])).statusCode).toBe(422);
+    for (const extra of [{ dynamicDomains: [] }, { additionalCheck: null }])
+      expect((await put('pr.merge', ['member'], extra)).statusCode).toBe(422);
+    expect((await put('member.manage', [])).statusCode).toBe(422);
+    expect((await put('member.manage', ['org_admin'], { enabled: false })).statusCode).toBe(422);
+    expect((await put('audit.view', ['org_admin'])).statusCode).toBe(422);
+    const check = () =>
+      createAuthzService({ repository: rbacRepository, audit }).check({
+        orgId,
+        principalId: admin.id,
+        permission: 'work.create',
+        scope: { orgId },
+        requestId: newId('req'),
+      });
+    expect((await check()).allowed).toBe(true);
+    const updated = await put('work.create', ['team_lead']);
+    expect(updated.statusCode, updated.body).toBe(200);
+    expect((await check()).allowed).toBe(false);
+    expect((await matrix()).json().items).toContainEqual(
+      expect.objectContaining({ permission: 'work.create', isCustomized: true }),
+    );
+    const viewer = await directoryRepository.createMember({
+      orgId,
+      createdBy,
+      source: 'local',
+      name: 'Audit',
+      email: 'audit@test.example',
+    });
+    actor = viewer.id;
+    await rbacRepository.insertRoleAssignment({
+      orgId,
+      memberId: actor,
+      roleCode: 'org_auditor',
+      scopeType: 'organization',
+      scopeRefId: orgId,
+      createdBy,
+    });
+    expect((await matrix()).json().canAdmin).toBe(false);
+    expect((await put('work.create', ['member'])).statusCode).toBe(403);
+    expect((await reset()).statusCode).toBe(403);
+    actor = admin.id;
+    expect((await reset()).statusCode).toBe(200);
+    expect((await check()).allowed).toBe(true);
+    expect((await audit.list!(orgId)).map((e) => e.action)).toEqual(
+      expect.arrayContaining(['identity.permission_rule_updated', 'identity.permission_rule_reset']),
+    );
+  } finally {
+    await app.close();
+  }
+});

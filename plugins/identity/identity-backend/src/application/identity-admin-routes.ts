@@ -28,6 +28,7 @@ import { ZodError } from 'zod';
 import { connectorDirectory, directoryBatchSchema } from './directory-sync-service.js';
 import type { IdentityDirectoryRepository } from '../infrastructure/directory-repository.js';
 
+import { permissionRuleRoutes } from './permission-rule-routes.js';
 import { membershipRoutes, type MembershipRoutes } from './membership-routes.js';
 export interface RegisterIdentityAdminRoutesOptions {
   membership?: MembershipRoutes;
@@ -98,6 +99,7 @@ export function registerIdentityAdminRoutes(
     if (request.fasrunPrincipal?.serviceScope?.scopeType === 'team')
       return reply.code(403).send({ status: 403, code: 'identity.scope_forbidden' });
   };
+  if (options.membership) permissionRuleRoutes(server, prefix, options.membership, sendIdentityError);
   if (options.membership) membershipRoutes(server, prefix, options, options.membership, sendIdentityError);
   else {
     // --- Members & Role Management ---

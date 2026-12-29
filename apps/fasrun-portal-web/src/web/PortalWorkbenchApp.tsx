@@ -1915,9 +1915,11 @@ function Workspace({
           }
         : undefined;
     const identityPlugin = createIdentityWebPlugin({
-      ...(center.surface === 'org-admin' && center.roles.includes('org_admin')
+      ...(center.surface === 'org-admin' &&
+      center.roles.some((role) => ['org_admin', 'org_auditor', 'security_admin'].includes(role))
         ? {
             organizationInfo: {
+              matrixOnly: !center.roles.includes('org_admin'),
               actorName: persona.displayName,
               actorEmail: pageSession?.user.email || persona.email,
               orgId: dataOrgId,
