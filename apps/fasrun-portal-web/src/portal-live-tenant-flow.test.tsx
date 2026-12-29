@@ -1002,8 +1002,8 @@ it.each(['light', 'dark'] as const)(
       expect(get('nav-item-connect.nav.admin.integrations')).toBeNull();
 
       await render('/admin/members');
-      expect(el.querySelector('.mi')?.textContent).toContain('真实成员');
-      expect(el.querySelector('.mi')?.textContent).toContain('邀请成员');
+      expect(el.querySelector('[data-testid=page-admin-members]')?.textContent).toContain('真实成员');
+      expect(el.querySelector('[data-testid=page-admin-members]')?.textContent).toContain('邀请成员');
       active = { ...active, teamId: 'team-c' };
       await render('/admin/integrations');
       expect(nav()).toContain('connect.nav.admin.integrations');

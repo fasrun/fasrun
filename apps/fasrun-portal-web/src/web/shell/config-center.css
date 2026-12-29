@@ -1133,8 +1133,19 @@ body:has(.config-center) {
   margin: 16px 0;
   color: var(--fasrun-color-text-secondary);
 }
-.om-page {
+.config-content > .member-directory:has(> .om-page) {
+  display: flex;
+  flex-direction: column;
   height: 100%;
+  min-height: 0;
+  border: 0;
+  box-shadow: none;
+}
+.om-page,
+.om-page * {
+  box-sizing: border-box;
+}
+.om-page {
   display: flex;
   flex-direction: column;
   min-height: 0;
@@ -1153,15 +1164,18 @@ body:has(.config-center) {
 .om-page > header,
 .om-actions {
   min-height: 68px;
+  flex-shrink: 0;
   border-bottom: 1px solid var(--fasrun-border-default);
   padding: 12px 20px;
   flex-wrap: wrap;
 }
 .om-page > header h2 {
   font-size: 18px;
-  margin: 0 auto 0 0;
+  margin: 0;
+  font-weight: 500;
 }
 .om-page > header > span {
+  margin-left: auto;
   color: var(--fasrun-color-text-muted);
   font-size: 12px;
   gap: 5px;
@@ -1171,6 +1185,7 @@ body:has(.config-center) {
 }
 .om-page .om-actions {
   min-height: 60px;
+  gap: 20px;
 }
 .om-actions label {
   display: flex;
@@ -1180,8 +1195,15 @@ body:has(.config-center) {
   width: min(300px, 100%);
   color: var(--fasrun-color-text-muted);
 }
+.om-actions label input[type='search'] {
+  color: var(--fasrun-color-text-primary);
+}
+.om-actions label svg {
+  flex: none;
+}
 .om-body {
   display: grid;
+  grid-template-rows: minmax(0, 1fr);
   grid-template-columns: minmax(135px, min(23%, 200px)) minmax(0, 1fr);
   flex: 1;
   min-height: 0;
@@ -1292,8 +1314,133 @@ body:has(.config-center) {
 .om-member small {
   display: block;
 }
+.om-member em,
+.om-records-table [data-state] {
+  display: inline-block;
+  padding: 0 5px;
+  font: 400 12px/18px var(--fasrun-font-sans);
+  color: var(--fasrun-color-text-muted);
+  border: 1px solid var(--fasrun-border-strong);
+  border-radius: 999px;
+  vertical-align: middle;
+}
 .om-member em {
   margin-left: 6px;
+}
+.fr-dialog.om-records {
+  --fasrun-dialog-wide-width: 1040px;
+  height: min(900px, calc(100dvh - 40px));
+}
+.om-records-team {
+  display: grid;
+  gap: 6px;
+  width: min(295px, 100%);
+  margin-bottom: 10px;
+}
+.om-records strong {
+  font-weight: 500;
+}
+.om-records-team strong:before {
+  content: '*';
+  color: var(--fasrun-color-danger);
+  margin-left: -9px;
+  margin-right: 3px;
+}
+.om-records .os-tabs,
+.om-records-table {
+  margin-inline: calc(-1 * var(--fr-dialog-inset, 20px));
+}
+.om-records .os-tabs {
+  padding-inline: var(--fr-dialog-inset, 20px);
+}
+.om-records-tools {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 20px 0 10px;
+  color: var(--fasrun-color-text-secondary);
+}
+.om-records-tools strong {
+  margin-right: auto;
+  color: var(--fasrun-color-text-primary);
+}
+.om-records-tools strong span {
+  font-weight: 400;
+  color: var(--fasrun-color-text-muted);
+}
+.om-records-tools .fr-select {
+  width: 98px;
+}
+.om-records-table {
+  overflow-x: auto;
+}
+.om-records-table table {
+  width: 100%;
+  min-width: 810px;
+  table-layout: fixed;
+  border-collapse: collapse;
+}
+.om-records-table :is(td, th) {
+  box-sizing: border-box;
+  padding: 6px 4px 6px 20px;
+  height: 35px;
+  font-weight: 400;
+  text-align: left;
+  border-block: 1px solid var(--fasrun-border-default);
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.om-records-table th {
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--fasrun-color-text-secondary);
+}
+.om-records-table th:first-child {
+  width: 32%;
+}
+.om-records-table th:nth-child(2) {
+  width: 14%;
+}
+.om-records-table th:nth-child(4) {
+  width: 18%;
+}
+.om-records-table :is(th, td):last-child {
+  width: 19%;
+  padding-right: 18px;
+  white-space: normal;
+}
+.om-records-table [data-state='accepted'] {
+  color: var(--fasrun-color-success);
+  border-color: currentColor;
+}
+.om-records-table [data-state='pending'] {
+  color: var(--fasrun-brand-600);
+  border-color: currentColor;
+}
+.om-records-table p {
+  margin: 32px 0;
+  text-align: center;
+  color: var(--fasrun-color-text-muted);
+}
+.om-invite-actions {
+  display: inline-flex;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+.om-records-table button,
+.om-invite-actions button {
+  border: 0;
+  padding: 0;
+  background: none;
+  font: inherit;
+  cursor: pointer;
+  color: var(--fasrun-brand-600);
+  white-space: nowrap;
+}
+.om-invite-actions button:disabled {
+  color: var(--fasrun-color-text-muted);
+  cursor: not-allowed;
 }
 .om-list .om-member small {
   margin: 0;

@@ -80,6 +80,9 @@ export interface InvitationSummary {
   teamCount?: number;
   departmentId?: string | null;
   status: 'pending' | 'accepted' | 'revoked' | 'expired';
+  createdAt?: string;
+  invitedBy?: string;
+  acceptedMemberId?: string | null;
   lastSentAt?: string | null;
   expiresAt: string;
   usedCount: number;

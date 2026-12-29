@@ -397,7 +397,11 @@ function PreviewMembers({
     sourceMember: member,
     status: member.active ? 'active' : 'deactivated',
     teams: member.teamName.endsWith('（组织级）') ? [] : [{ id: member.teamName, name: member.teamName }],
-    roles: member.roles.map((roleCode) => ({ roleCode, scopeName: member.teamName })),
+    roles: member.roles.map((roleCode) => ({
+      roleCode,
+      scopeName: member.teamName,
+      systemDefault: roleCode === 'org_admin',
+    })),
   }));
   const directoryTeams =
     sampleTeams ??
@@ -1114,10 +1118,7 @@ function PreviewMembers({
             members={directoryMembers}
             teams={directoryTeams}
             create={() => edit({ id: '', name: '' })}
-            more={(records) => {
-              setAdvanced(true);
-              setActiveTab(records ? 'invitations' : 'members');
-            }}
+            more={() => setAdvanced(true)}
           />
         </>
       ) : (

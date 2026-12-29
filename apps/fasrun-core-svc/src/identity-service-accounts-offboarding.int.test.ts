@@ -88,9 +88,16 @@ describe('Identity Service Accounts, Directory Sync & Five-Step Offboarding (TC-
     expect(sent.size).toBe(2);
     const attempts = await Promise.allSettled(Array.from(sent.values(), (proof) => service.accept({ token: proof })));
     expect(attempts.filter((r) => r.status === 'fulfilled')).toHaveLength(1);
-    expect(await directory.listMembersInTeam(org.id, team.id)).toHaveLength(1);
+    const joined = await directory.listMembersInTeam(org.id, team.id);
+    expect(joined).toHaveLength(1);
     expect((await service.preview(token)).status).toBe('accepted');
-    expect((await service.list(manager)).items).toMatchObject([{ usedCount: 1, status: 'accepted' }]);
+    const managed = (await service.list(manager)).items;
+    expect(managed).toMatchObject([{ usedCount: 1, status: 'accepted' }]);
+    expect(managed[0]).not.toHaveProperty('invitedBy');
+    expect(managed[0]).not.toHaveProperty('acceptedMemberId');
+    const [record] = (await service.list({ ...manager, admin: true })).items;
+    expect(record).toMatchObject({ invitedBy: actorId, acceptedMemberId: joined[0]!.id });
+    expect(record?.createdAt).toBeInstanceOf(Date);
   });
   it('TC-ID-001 TC-ID-002 enforces service account security boundaries, RLS isolation, and full 5-step offboarding workflow with real PostgreSQL', async () => {
     const db = await createTestDatabase(inject('fasrunPostgres'));

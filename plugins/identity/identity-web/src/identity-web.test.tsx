@@ -1447,3 +1447,69 @@ it.each(['org_auditor', 'org_admin'])(
     }
   },
 );
+
+it('filters organization invitation records in a dialog and opens the accepted member by ID', () => {
+  const base = {
+    canManage: true,
+    teamIds: ['core'],
+    invitedBy: 'lead',
+    source: 'email' as const,
+    status: 'pending' as const,
+    roleCode: 'member',
+    usedCount: 0,
+    maxUses: 1,
+    allowedDomains: [],
+    createdAt: '2026-06-10T09:00:00Z',
+    expiresAt: '2026-06-17T09:00:00Z',
+  };
+  const data: DirectoryData = {
+    canAdmin: true,
+    links: [],
+    accounts: [],
+    runs: [],
+    teams: ['core', 'dev'].map((id) => ({ id, slug: id, name: id, memberCount: 0, nodeCount: 0, repoCount: 0 })),
+    members: ['lead', 'joined'].map((id) => ({
+      id,
+      name: id,
+      email: id + '@example.org',
+      status: 'active',
+      teams: [],
+      roles: [],
+    })),
+    invitations: [
+      { ...base, id: '1', email: 'former@example.org', status: 'accepted', acceptedMemberId: 'joined' },
+      { ...base, id: '2', email: 'pending@example.org' },
+      { ...base, id: '3', email: 'elsewhere@example.org', teamIds: ['dev'] },
+      { ...base, id: '4', email: null, source: 'link', maxUses: 10, usedCount: 2 },
+    ],
+  };
+  const api = { data, orgId: 'org', refresh: vi.fn(), write: vi.fn(), candidates: vi.fn() };
+  const { container, unmount } = renderElement(<AdminMembersRolesPage organizationDirectory liveDirectory={api} />);
+  const click = (s: string, name?: string) =>
+    act(() => {
+      const el = [...container.querySelectorAll<HTMLElement>(s)].find((e) => !name || e.textContent === name);
+      expect(el, name ?? s).toBeDefined();
+      el!.click();
+    });
+  try {
+    click('button', '邀请记录');
+    const modal = container.querySelector('.om-records')!;
+    expect(modal.querySelectorAll('tbody tr')).toHaveLength(3);
+    expect(modal.querySelector('tbody')?.textContent).toContain('lead');
+    click('.om-records button[aria-label=目标团队]');
+    click('[role=option]', 'core');
+    expect(modal.querySelectorAll('tbody tr')).toHaveLength(2);
+    click('.om-records button[aria-label=状态]');
+    click('[role=option]', '已加入');
+    expect(modal.querySelectorAll('tbody tr')).toHaveLength(1);
+    click('[role=tab]', '链接邀请记录');
+    expect(modal.querySelector('tbody')?.textContent).toContain('2 / 10');
+    click('[role=tab]', '邮箱邀请记录');
+    click('button', '查看成员详情');
+    expect(container.querySelector('.om-records')).toBeNull();
+    expect(container.querySelector('[role=dialog]')?.textContent).toContain('joined@example.org');
+    expect(container.querySelector('.om-page')).toBeTruthy();
+  } finally {
+    unmount();
+  }
+});

@@ -301,6 +301,7 @@ export function createInvitationService(o: MembershipOptions) {
           )
           .map((r) => ({
             ...summary(r),
+            ...(m.admin ? { invitedBy: r.invitedBy, acceptedMemberId: r.acceptedMemberId } : {}),
             teamIds: m.admin ? r.teamIds : r.teamIds.filter((t) => m.teams.includes(t)),
             canManage:
               m.admin ||

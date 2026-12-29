@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { User } from './icons.js';
 
 const sizes = { option: 16, compact: 20, sidebar: 24, account: 30, member: 32, profile: 40 } as const;
-const palette = ['#1b56c6', '#007584', '#b93623', '#7241bb', '#ac4906', '#086dac', '#935800', '#b31958'];
+const palette = ['#0066ff', '#009dac', '#f33c26', '#8551ef', '#f76508', '#0093dd', '#f59600', '#e93473'];
 const segmenter =
   typeof Intl.Segmenter === 'function' ? new Intl.Segmenter(undefined, { granularity: 'grapheme' }) : null;
 

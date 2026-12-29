@@ -12,6 +12,7 @@ import { BASE_ROLES, APPROVAL_ROLES, GOVERNANCE_ROLES, RESOURCE_ROLES, roleLabel
 import { RoleOptions } from './RoleOptions.js';
 import { Assets, MemberDetails, RoleChecks, departmentPath, useMemberInfo, type Preview } from './MemberGovernance.js';
 import { Select, Button, OverlayPortal, PenLine, SlideOverDrawer } from '@fasrun/ui';
+import { InvitationActions } from './InvitationRecords.js';
 import { OrganizationMembers } from './OrganizationMembers.js';
 import { MemberDirectory, type DirectoryView } from './MemberDirectory.js';
 import { TeamMemberTable } from './TeamMemberTable.js';
@@ -199,14 +200,10 @@ function MemberWorkspace({
   const [reactivate, setReactivate] = useState('');
   const [advanced, setAdvanced] = useState(false);
   const dedicated = initialView === 'teams' || initialView === 'sync';
-  const [now, setNow] = useState(Date.now);
-  useEffect(() => {
-    if (tab !== 'invitations') return;
-    setNow(Date.now());
-    const timer = setInterval(() => setNow(Date.now()), 1000);
-    return () => clearInterval(timer);
-  }, [tab]);
-  const cooldown = (at?: string | null) => (at ? Math.max(0, Math.ceil((Date.parse(at) + 60000 - now) / 1000)) : 0);
+  function manageInvite(id: string, action: 'resend' | 'revoke') {
+    if (action === 'resend') void send('invitations/' + encodeURIComponent(id) + '/resend');
+    else show('撤销邀请', id);
+  }
   useEffect(() => {
     if (!admin) return;
     const create = () => {
@@ -320,7 +317,7 @@ function MemberWorkspace({
               : '已更新'),
       );
       if (!stay) open(null);
-      if (path === 'invitations') setTab('invitations');
+      if (path === 'invitations' && (!organizationDirectory || advanced)) setTab('invitations');
       if (stay && method !== 'DELETE') dialog.current?.reset();
       api.refresh();
       if (path === 'teams' || method === 'PATCH' || (path.startsWith('teams/') && path.endsWith('/deactivate')))
@@ -459,21 +456,7 @@ function MemberWorkspace({
                 {labels[v.status]}
                 <small>有效至 {new Date(v.expiresAt).toLocaleString()}</small>
               </div>
-              {v.canManage && ['pending', 'expired'].includes(v.status) && (
-                <>
-                  {v.email && (
-                    <Button
-                      disabled={busy || cooldown(v.lastSentAt) > 0}
-                      onClick={() => void send('invitations/' + v.id + '/resend')}
-                    >
-                      {cooldown(v.lastSentAt) > 0 ? `${cooldown(v.lastSentAt)} 秒后可重发` : '重发邮件'}
-                    </Button>
-                  )}
-                  <button className="mi-risk" onClick={() => show('撤销邀请', v.id)}>
-                    撤销邀请
-                  </button>
-                </>
-              )}
+              <InvitationActions record={v} busy={busy} onManage={manageInvite} />
             </div>
           ))}
         </>
@@ -520,8 +503,12 @@ function MemberWorkspace({
       )}
     </>
   );
+  const showOrganizationMembers = organizationDirectory && !advanced && tab === 'members';
   return (
-    <section className="mi fr-list-page member-directory" data-testid="page-admin-members">
+    <section
+      className={showOrganizationMembers ? 'fr-list-page member-directory' : 'mi fr-list-page member-directory'}
+      data-testid="page-admin-members"
+    >
       <style>{memberStyles}</style>
       {organizationDirectory ? (
         advanced || tab !== 'members' ? (
@@ -544,7 +531,7 @@ function MemberWorkspace({
           </div>
         )
       )}
-      {organizationDirectory && !advanced && tab === 'members' ? (
+      {showOrganizationMembers ? (
         <>
           {!panel && messages}
           <OrganizationMembers
@@ -554,10 +541,9 @@ function MemberWorkspace({
             detail={(id) => show('成员详情', id)}
             invite={() => show('邀请成员')}
             create={() => show('新建团队')}
-            more={(records) => {
-              setAdvanced(true);
-              setTab(records ? 'invitations' : 'members');
-            }}
+            manageInvite={manageInvite}
+            busyInviting={busy}
+            more={() => setAdvanced(true)}
           />
         </>
       ) : (

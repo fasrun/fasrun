@@ -1,6 +1,21 @@
 import { useState } from 'react';
-import { Button, Dialog, MemberSelect, Search, Select, UserAvatar, CircleHelp } from '@fasrun/ui';
+import { InvitationRecords } from './InvitationRecords.js';
+import { EllipsisVertical, Button, Dialog, MemberSelect, Search, Select, UserAvatar, CircleHelp } from '@fasrun/ui';
 import type { MemberApi } from './MemberManagement.js';
+const actionStyle = {
+  height: 30,
+  padding: '0 15px',
+  fontSize: 14,
+  fontWeight: 400,
+  color: 'var(--fasrun-color-text-secondary)',
+  borderColor: 'var(--fasrun-border-strong)',
+};
+const disabledStyle = {
+  ...actionStyle,
+  background: 'var(--fasrun-bg-subtle)',
+  borderColor: 'var(--fasrun-border-default)',
+  color: 'var(--fasrun-color-text-muted)',
+};
 type Team = { id: string; name: string };
 type Person = {
   id: string;
@@ -18,9 +33,21 @@ type Props = {
   invite?: () => void;
   create: () => void;
   detail?: (id: string) => void;
-  more: (records: boolean) => void;
+  more: () => void;
+  manageInvite?: (id: string, action: 'resend' | 'revoke') => void;
+  busyInviting?: boolean;
 };
-export function OrganizationMembers({ members, teams, api, invite, create, detail, more }: Props) {
+export function OrganizationMembers({
+  members,
+  teams,
+  api,
+  invite,
+  create,
+  detail,
+  more,
+  manageInvite,
+  busyInviting,
+}: Props) {
   const [q, search] = useState(''),
     [filter, choose] = useState(''),
     [selected, select] = useState<string[]>([]);
@@ -79,37 +106,58 @@ export function OrganizationMembers({ members, teams, api, invite, create, detai
       setBusy(false);
     }
   }
+  const canAdd = ids.length > 0 && available.length > 0;
+  const canAssign = ids.length > 0 && ids.length <= 200;
   const person = people.find((m) => m.id === target);
   return (
     <div className="om-page">
       <header>
         <h2>组织成员</h2>
+        <Button
+          variant="ghost"
+          iconOnly
+          size="sm"
+          aria-label="更多管理"
+          title="更多管理"
+          data-testid="om-advanced"
+          onClick={more}
+        >
+          <EllipsisVertical size={16} />
+        </Button>
         <span>
           已激活/激活上限 {active.length}/-{' '}
           <i title="当前未提供组织激活上限">
             <CircleHelp size={14} />
           </i>
         </span>
-        <Button size="sm" onClick={() => more(true)}>
+        <Button size="sm" style={actionStyle} onClick={() => start('邀请记录')}>
           邀请记录
         </Button>
-        <Button size="sm" variant="primary" onClick={invite ?? (() => start('邀请成员'))}>
+        <Button
+          size="sm"
+          style={{ height: 30, padding: '0 15px', fontSize: 14, fontWeight: 500 }}
+          variant="primary"
+          onClick={invite ?? (() => start('邀请成员'))}
+        >
           邀请成员
         </Button>
       </header>
       <div className="om-actions">
         <Button
           size="sm"
-          disabled={!ids.length || !available.length}
+          disabled={!canAdd}
+          style={canAdd ? actionStyle : disabledStyle}
           onClick={() => start('添加到团队', available[0]?.id)}
         >
           添加到团队
         </Button>
-        <Button size="sm" disabled={!ids.length || ids.length > 200} onClick={() => start('设置上级')}>
+        <Button
+          size="sm"
+          disabled={!canAssign}
+          style={canAssign ? actionStyle : disabledStyle}
+          onClick={() => start('设置上级')}
+        >
           设置上级
-        </Button>
-        <Button variant="ghost" size="sm" data-testid="om-advanced" onClick={() => more(false)}>
-          更多管理
         </Button>
         {receipt && <span role="status">{receipt}</span>}
         <label className="field-frame">
@@ -211,57 +259,77 @@ export function OrganizationMembers({ members, teams, api, invite, create, detai
           {!rows.length && <p>没有符合条件的成员</p>}
         </div>
       </div>
-      {dialog && (
-        <Dialog
-          title={dialog}
-          closeDisabled={busy}
+      {dialog === '邀请记录' ? (
+        <InvitationRecords
+          teams={teams}
+          teamId={filter}
+          members={people}
+          records={api?.data.invitations ?? []}
+          busy={!!busyInviting}
           onClose={() => open('')}
-          footer={
-            dialog === '成员详情' ? undefined : (
-              <Button variant="primary" form="om-submit" type="submit" disabled={busy}>
-                {dialog === '设置上级' && !target ? '清除上级' : '确定'}
-              </Button>
-            )
-          }
-        >
-          <form
-            id="om-submit"
-            onSubmit={(e) => {
-              e.preventDefault();
-              void submit();
-            }}
+          onDetail={(id) => {
+            open('');
+            if (detail) detail(id);
+            else start('成员详情', id);
+          }}
+          onManage={(id, action) => {
+            open('');
+            manageInvite?.(id, action);
+          }}
+        />
+      ) : (
+        dialog && (
+          <Dialog
+            title={dialog}
+            closeDisabled={busy}
+            onClose={() => open('')}
+            footer={
+              dialog === '成员详情' ? undefined : (
+                <Button variant="primary" form="om-submit" type="submit" disabled={busy}>
+                  {dialog === '设置上级' && !target ? '清除上级' : '确定'}
+                </Button>
+              )
+            }
           >
-            {adding ? (
-              <Select aria-label="目标团队" value={target} onValueChange={setTarget}>
-                {available.map((t) => (
-                  <option key={t.id} value={t.id}>
-                    {t.name}
-                  </option>
-                ))}
-              </Select>
-            ) : dialog === '设置上级' ? (
-              <>
-                <p>为 {ids.length} 位成员设置直属上级，留空将清除已有上级。</p>
-                <MemberSelect
-                  aria-label="直属上级"
-                  placeholder="搜索成员"
-                  value={target}
-                  members={active.filter((p) => !ids.includes(p.id))}
-                  onValueChange={setTarget}
-                />
-              </>
-            ) : dialog === '成员详情' ? (
-              <p>
-                {person?.name} · {person?.email}
-              </p>
-            ) : (
-              <label>
-                成员邮箱 <input type="email" required />
-              </label>
-            )}
-            {error && <p role="alert">{error}</p>}
-          </form>
-        </Dialog>
+            <form
+              id="om-submit"
+              onSubmit={(e) => {
+                e.preventDefault();
+                void submit();
+              }}
+            >
+              {adding ? (
+                <Select aria-label="目标团队" value={target} onValueChange={setTarget}>
+                  {available.map((t) => (
+                    <option key={t.id} value={t.id}>
+                      {t.name}
+                    </option>
+                  ))}
+                </Select>
+              ) : dialog === '设置上级' ? (
+                <>
+                  <p>为 {ids.length} 位成员设置直属上级，留空将清除已有上级。</p>
+                  <MemberSelect
+                    aria-label="直属上级"
+                    placeholder="搜索成员"
+                    value={target}
+                    members={active.filter((p) => !ids.includes(p.id))}
+                    onValueChange={setTarget}
+                  />
+                </>
+              ) : dialog === '成员详情' ? (
+                <p>
+                  {person?.name} · {person?.email}
+                </p>
+              ) : (
+                <label>
+                  成员邮箱 <input type="email" required />
+                </label>
+              )}
+              {error && <p role="alert">{error}</p>}
+            </form>
+          </Dialog>
+        )
       )}
     </div>
   );
