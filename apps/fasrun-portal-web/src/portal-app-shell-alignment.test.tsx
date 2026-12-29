@@ -191,7 +191,7 @@ describe('TC-UI-010 · R-entry-011.S1/S2', () => {
       unmount();
     }
   });
-  it('places search, Agent and notifications above the separated navigation', () => {
+  it('places inbox under Agent and the notification bell next to the account', () => {
     const { find, click, unmount } = mount();
     try {
       const shortcuts = find('sidebar-shortcuts')!;
@@ -201,8 +201,12 @@ describe('TC-UI-010 · R-entry-011.S1/S2', () => {
       expect([...shortcuts.querySelectorAll('.nav-item-label')].map((label) => label.textContent)).toEqual([
         '搜索',
         'Agent',
-        '通知',
+        '收件箱',
       ]);
+      const bell = find('sidebar-notifications-btn')!;
+      expect(bell.parentElement?.contains(find('user-menu-trigger-sidebar'))).toBe(true);
+      expect(bell.querySelector('.nav-item-label')).toBeNull();
+      expect(shortcuts.contains(find('nav-item-entry.nav.todos'))).toBe(true);
       expect(shortcuts.nextElementSibling?.tagName).toBe('HR');
       const scrollArea = shortcuts.nextElementSibling?.nextElementSibling;
       expect(scrollArea?.classList.contains('sidebar-nav')).toBe(true);
@@ -518,7 +522,7 @@ describe('TC-UI-010 · R-entry-011.S1/S2', () => {
       expect(find('user-menu-popover-sidebar')).toBeNull();
       const link = container.querySelector('.config-links a');
       expect(link?.getAttribute('href')).toMatch(/^\/admin\//);
-      expect(link?.getAttribute('target')).toBeNull();
+      expect(link?.getAttribute('target')).toBe(link?.textContent === '组织配置' ? '_blank' : null);
       key('Escape');
       expect(container.querySelector('.config-links')).toBeNull();
       click('user-menu-trigger-sidebar');

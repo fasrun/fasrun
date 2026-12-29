@@ -6,6 +6,17 @@ import {
   type FrontendPluginManifest,
 } from '@fasrun/frontend-plugin-api';
 import type { AboutFasrunResponse } from '@fasrun/plugin-identity-common';
+import { OrganizationPermissions } from './OrganizationPermissions.js';
+import { OrganizationCredentials } from './OrganizationCredentials.js';
+import { OrganizationAccounts } from './OrganizationAccounts.js';
+import { OrganizationSecurity } from './OrganizationSecurity.js';
+import { TeamUserGroups } from './TeamUserGroups.js';
+import {
+  ScopeInfoPage,
+  OrganizationTimezone,
+  type OrganizationInfoProps,
+  type TeamInfoProps,
+} from './ScopeInfoPage.js';
 import { AboutFasrunPage } from './AboutFasrunPage.js';
 import { ROLE_LABELS_ZH } from './role-labels.js';
 import { AdminMembersRolesPage, type AdminMembersRolesPageProps } from './AdminMembersRolesPage.js';
@@ -24,6 +35,8 @@ export interface CreateIdentityWebPluginOptions {
     readonly roleSummary: string;
   };
   readonly teamLead?: boolean;
+  readonly organizationInfo?: OrganizationInfoProps;
+  readonly teamInfo?: TeamInfoProps;
   readonly getAdminMembersProps?: () => AdminMembersRolesPageProps;
   readonly getPlatformOrgsProps?: () => PlatformOrganizationsPageProps;
   readonly getPlatformSettingsProps?: () => PlatformSettingsPageProps;
@@ -34,6 +47,7 @@ export interface CreateIdentityWebPluginOptions {
 }
 
 export function createIdentityWebPlugin(options: CreateIdentityWebPluginOptions): FrontendPluginManifest {
+  const { teamInfo, organizationInfo } = options;
   return createFrontendPlugin({
     id: 'fasrun.plugin.identity',
     displayName: '身份与范围管理',
@@ -84,6 +98,107 @@ export function createIdentityWebPlugin(options: CreateIdentityWebPluginOptions)
         requiredPermissions: [],
         render: () => <AboutFasrunPage about={options.getAboutData()} />,
       }),
+      ...(organizationInfo
+        ? (
+            [
+              ['organization', '组织信息', null],
+              ['roles', '组织权限', null],
+              ['timezone', '时区', null],
+              ['teams', '团队管理', 'teams'],
+              ['credentials', '凭据管理', null],
+              ['accounts', '账号集成', 'sync'],
+              ['member-security', '成员安全设置', null],
+              ['watermark', '安全水印', null],
+              ['mail', '邮件设置', null],
+              ['sms', '短信设置', null],
+            ] as const
+          ).flatMap(([page, label, view], order) => {
+            const path = '/admin/' + page;
+            return [
+              createNavItemExtension({
+                id: 'identity.nav.admin.' + page,
+                surface: 'admin',
+                group: 'main',
+                path,
+                label,
+                order: 30 + order,
+                requiredPermissions: ['member.manage'],
+              }),
+              createPageExtension({
+                id: 'identity.page.admin.' + page,
+                surface: 'admin',
+                path,
+                title: label,
+                requiredPermissions: ['member.manage'],
+                render: (ctx) =>
+                  view === 'sync' ? (
+                    <OrganizationAccounts {...organizationInfo}>
+                      <AdminMembersRolesPage
+                        {...options.getAdminMembersProps?.()}
+                        initialView="sync"
+                        canAdmin={ctx.effectivePermissions.has('member.manage')}
+                      />
+                    </OrganizationAccounts>
+                  ) : view ? (
+                    <AdminMembersRolesPage
+                      {...options.getAdminMembersProps?.()}
+                      initialView={view}
+                      canAdmin={ctx.effectivePermissions.has('member.manage')}
+                      canManageServiceAccounts={ctx.effectivePermissions.has('service_account.manage')}
+                    />
+                  ) : page === 'roles' ? (
+                    <OrganizationPermissions {...organizationInfo} />
+                  ) : page === 'credentials' ? (
+                    <OrganizationCredentials {...organizationInfo} />
+                  ) : page === 'watermark' || page === 'member-security' || page === 'sms' || page === 'mail' ? (
+                    <OrganizationSecurity key={organizationInfo.orgId + page} {...organizationInfo} page={page} />
+                  ) : page === 'timezone' ? (
+                    <OrganizationTimezone {...organizationInfo} />
+                  ) : (
+                    <ScopeInfoPage {...organizationInfo} />
+                  ),
+              }),
+            ];
+          })
+        : []),
+      ...(teamInfo
+        ? [
+            createNavItemExtension({
+              id: 'identity.nav.admin.team-info',
+              surface: 'admin',
+              group: 'main',
+              label: '团队信息',
+              path: '/admin/info',
+              order: 39,
+              requiredPermissions: [options.teamLead ? 'work.view' : 'member.manage'],
+            }),
+            createPageExtension({
+              id: 'identity.page.admin.team-info',
+              surface: 'admin',
+              path: '/admin/info',
+              title: '团队信息',
+              requiredPermissions: [options.teamLead ? 'work.view' : 'member.manage'],
+              render: () => <ScopeInfoPage {...teamInfo} />,
+            }),
+            createNavItemExtension({
+              id: 'identity.nav.admin.user-groups',
+              surface: 'admin',
+              group: 'main',
+              path: '/admin/user-groups',
+              label: '用户组',
+              order: 41,
+              requiredPermissions: [options.teamLead ? 'work.view' : 'member.manage'],
+            }),
+            createPageExtension({
+              id: 'identity.page.admin.user-groups',
+              surface: 'admin',
+              path: '/admin/user-groups',
+              title: '用户组',
+              requiredPermissions: [options.teamLead ? 'work.view' : 'member.manage'],
+              render: () => <TeamUserGroups {...teamInfo} />,
+            }),
+          ]
+        : []),
       createNavItemExtension({
         id: 'identity.nav.admin.members',
         surface: 'admin',
@@ -101,6 +216,7 @@ export function createIdentityWebPlugin(options: CreateIdentityWebPluginOptions)
         requiredPermissions: [options.teamLead ? 'work.view' : 'member.manage'],
         render: (ctx) => (
           <AdminMembersRolesPage
+            organizationDirectory={!!organizationInfo}
             {...(options.getAdminMembersProps?.() ?? {})}
             canAdmin={ctx.effectivePermissions.has('member.manage')}
             canManageServiceAccounts={ctx.effectivePermissions.has('service_account.manage')}

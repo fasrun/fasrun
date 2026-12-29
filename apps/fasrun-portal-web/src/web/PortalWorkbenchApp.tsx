@@ -1,3 +1,5 @@
+import { MemberSearchOnly } from '@fasrun/ui';
+import { watermarkText, defaultWatermark } from '@fasrun/plugin-identity-common';
 import { managedTeams } from '../config-scope.js';
 import { configWindow, orgPages, teamPages } from './config-window.js';
 import { LivePlatformPage } from './LivePlatformPage.js';
@@ -479,7 +481,23 @@ function Workspace({
   const currentPath = center.route.replace('/admin/team/', '/admin/');
   const tenantAdmin =
     live && admin && !platformAdmin && center.valid && !center.chooseTeam && !center.operatorDirectory;
-  const adminSession = tenantAdmin ? center.session : undefined;
+  // Team information has a scoped endpoint and needs no dispatch, trace or directory data.
+  const adminSession =
+    tenantAdmin &&
+    ![
+      '/admin/info',
+      '/admin/user-groups',
+      '/admin/organization',
+      '/admin/timezone',
+      '/admin/member-security',
+      '/admin/watermark',
+      '/admin/mail',
+      '/admin/sms',
+      '/admin/roles',
+      '/admin/credentials',
+    ].includes(currentPath)
+      ? center.session
+      : undefined;
   const runtimeSource = useAdminRuntime(adminSession);
   const runtime = runtimeSource.snapshot?.runtime;
   const lists = runtimeSource.snapshot?.lists;
@@ -767,6 +785,26 @@ function Workspace({
     .split(' · ')
     .map((part) => part.split(' / ').map(msg).join(' / '))
     .join(' · ');
+  const sessionRules = activeOrgScope?.memberSecurity;
+  useEffect(() => {
+    if (!live || (!sessionRules?.idleMinutes && !sessionRules?.durationHours)) return;
+    let last = 0;
+    const record = () => {
+      const now = Date.now();
+      if (now - last < 10000) return;
+      last = now;
+      void fetch('/auth/activity', { method: 'POST' })
+        .then((res) => {
+          if (res.status === 401) window.location.reload();
+        })
+        .catch(() => {});
+    };
+    const events = ['pointerdown', 'keydown', 'scroll', 'pointermove'];
+    for (const event of events) window.addEventListener(event, record, true);
+    return () => {
+      for (const event of events) window.removeEventListener(event, record, true);
+    };
+  }, [live, sessionRules]);
   const orgName = activeOrgScope?.name ?? authSession?.orgName ?? '星河科技';
   const teamName = activeTeamScope?.name ?? msg('全部团队');
   const dataOrgId = admin ? center.orgId : orgId;
@@ -1843,7 +1881,55 @@ function Workspace({
       getSearchReturn: () => searchReturn.current,
     });
 
+    const directoryApi =
+      live && pageSession
+        ? {
+            ...memberApi(pageSession),
+            refreshScopes: async () => {
+              const res = await fetch('/auth/scopes/refresh', {
+                method: 'POST',
+                headers: {
+                  'content-type': 'application/json',
+                  'x-fasrun-surface': center.surface,
+                  'x-fasrun-expected-org-id': pageSession.orgId,
+                  ...(teamAdmin ? { 'x-fasrun-admin-team-id': pageSession.teamId ?? '' } : {}),
+                },
+                body: JSON.stringify({ orgId: pageSession.orgId, teamId: pageSession.teamId }),
+              });
+              if (!res.ok) throw Error('已保存，工作空间信息更新失败，请刷新页面');
+              const result = (await res.json()) as {
+                scopes: PortalAuthSession['scopes'];
+                reload: boolean;
+              };
+              if (result.reload) window.location.reload();
+              else setUpdatedScopes({ session: authSession, scopes: result.scopes });
+            },
+          }
+        : undefined;
     const identityPlugin = createIdentityWebPlugin({
+      ...(center.surface === 'org-admin' && center.roles.includes('org_admin')
+        ? {
+            organizationInfo: {
+              actorName: persona.displayName,
+              actorEmail: pageSession?.user.email || persona.email,
+              orgId: dataOrgId,
+              orgName: dataOrgName,
+              actorId: pageSession?.user.memberId ?? persona.memberId,
+              markDirty,
+              ...(directoryApi ? { api: directoryApi } : {}),
+            },
+          }
+        : {}),
+      ...(teamAdmin && center.roles.some((role) => role === 'org_admin' || role === 'team_lead')
+        ? {
+            teamInfo: {
+              teamId: dataTeamId ?? '',
+              teamName: dataTeamName,
+              markDirty,
+              ...(directoryApi ? { api: directoryApi } : {}),
+            },
+          }
+        : {}),
       teamLead: teamAdmin && center.roles.includes('team_lead'),
       ...(!pageSession
         ? {
@@ -1863,7 +1949,7 @@ function Workspace({
               organizations: pageSession.organizations ?? [],
               ...(live ? organizationApi : {}),
             }),
-            ...(live
+            ...(directoryApi
               ? {
                   getAdminMembersProps: () => {
                     const data = adminRef.current.data?.admin.directory;
@@ -1873,32 +1959,13 @@ function Workspace({
                       orgName: pageSession.orgName,
                       liveDirectory: data
                         ? {
-                            ...memberApi(pageSession),
                             navigate,
                             managedTeamIds: center.teams.map((t) => t.teamId),
                             actorId: pageSession.user.memberId,
                             data,
                             orgId: pageSession.orgId,
                             refresh: adminRef.current.refresh,
-                            refreshScopes: async () => {
-                              const res = await fetch('/auth/scopes/refresh', {
-                                method: 'POST',
-                                headers: {
-                                  'content-type': 'application/json',
-                                  'x-fasrun-surface': center.surface,
-                                  'x-fasrun-expected-org-id': pageSession.orgId,
-                                  ...(teamAdmin ? { 'x-fasrun-admin-team-id': pageSession.teamId ?? '' } : {}),
-                                },
-                                body: JSON.stringify({ orgId: pageSession.orgId, teamId: pageSession.teamId }),
-                              });
-                              if (!res.ok) throw Error('已保存，团队列表更新失败，请刷新工作台');
-                              const result = (await res.json()) as {
-                                scopes: PortalAuthSession['scopes'];
-                                reload: boolean;
-                              };
-                              if (result.reload) window.location.reload();
-                              else setUpdatedScopes({ session: authSession, scopes: result.scopes });
-                            },
+                            ...directoryApi,
                           }
                         : null,
                     };
@@ -2190,10 +2257,18 @@ function Workspace({
       ],
     });
 
+    const auditRequests =
+      live && pageSession
+        ? {
+            queryOrganizationAudit: configApi.queryOrganizationAudit.bind(null, pageSession.orgId),
+            downloadOrganizationAudit: configApi.downloadOrganizationAudit.bind(null, pageSession.orgId),
+          }
+        : {};
     const governancePlugin = createGovernanceWebPlugin({
       ...(pageSession
         ? {
             getAuditProps: () => ({
+              ...auditRequests,
               orgId: pageSession.orgId,
               events: adminRef.current.data?.admin.events ?? [],
               orgName: pageSession.orgName,
@@ -2258,6 +2333,8 @@ function Workspace({
     configApi,
     center,
     teamAdmin,
+    dataOrgId,
+    dataOrgName,
     dataTeamId,
     dataTeamName,
     orgName,
@@ -2648,11 +2725,14 @@ function Workspace({
             run: () => handleSelectScope(org.orgId, t.teamId),
           })),
         )),
-    ...center.entries.map(({ title, href }) => ({
+    ...center.entries.map(({ kind, title, href }) => ({
       label: title,
       section: '配置中心',
       icon: <Settings size={16} />,
-      run: () => navigate(href),
+      run: () => {
+        if (kind === 'organization') window.open(href, '_blank', 'noopener,noreferrer');
+        else navigate(href);
+      },
     })),
     {
       label: msg('打开 AI 助手'),
@@ -2723,96 +2803,105 @@ function Workspace({
     if (!notificationsActive) shell.open('notifications');
   }
   const notificationsLabel = msg('通知中心 · ') + unreadNotificationCount + msg(' 条未读');
-  const allowed = adminNavItems.some((item) => item.path === currentPath);
+  // Plugin requests still have permission-checked deep links from the inbox.
+  const allowed =
+    adminNavItems.some((item) => item.path === currentPath) ||
+    (center.valid &&
+      center.surface === 'org-admin' &&
+      currentPath === '/admin/plugins' &&
+      registry.getVisibleNavItems('admin', navPermissions).some((item) => item.path === currentPath));
   const livePlatformPage =
     live && platformAdmin && !['/admin/platform/orgs', '/admin/platform/settings'].includes(currentPath);
+  const watermarkOrg = portalScopes.workbenchScopes.find((o) => o.orgId === dataOrgId);
   const configContent = admin ? (
-    <ConfigCenterLayout
-      center={center}
-      groups={configGroups}
-      path={currentPath}
-      orgName={dataOrgName}
-      member={persona.memberId}
-      name={persona.displayName}
-      toggleTheme={toggleTheme}
-      dark={theme === 'dark'}
-      logout={exit}
-      navigate={navigate}
-      switchScope={navigate}
-    >
-      {healthStatus === 'offline' && (
-        <div className="fr-banner" data-tone="offline">
-          {msg('集群离线')}
-        </div>
-      )}
-      {showBackupAlertStrip && (
-        <SystemBanner
-          tone="warning"
-          title={msg('平台备份告警')}
-          testId="global-backup-alert-banner"
-          action={
-            currentPath !== '/admin/platform/backups' ? (
-              <button
-                type="button"
-                data-testid="global-backup-alert-goto"
-                onClick={() => navigate('/admin/platform/backups')}
+    <MemberSearchOnly.Provider value={!!watermarkOrg?.memberSecurity?.searchOnly}>
+      <ConfigCenterLayout
+        center={center}
+        groups={configGroups}
+        path={currentPath}
+        orgName={dataOrgName}
+        member={persona.memberId}
+        name={persona.displayName}
+        toggleTheme={toggleTheme}
+        dark={theme === 'dark'}
+        logout={exit}
+        navigate={navigate}
+        switchScope={navigate}
+      >
+        {healthStatus === 'offline' && (
+          <div className="fr-banner" data-tone="offline">
+            {msg('集群离线')}
+          </div>
+        )}
+        {showBackupAlertStrip && (
+          <SystemBanner
+            tone="warning"
+            title={msg('平台备份告警')}
+            testId="global-backup-alert-banner"
+            action={
+              currentPath !== '/admin/platform/backups' ? (
+                <button
+                  type="button"
+                  data-testid="global-backup-alert-goto"
+                  onClick={() => navigate('/admin/platform/backups')}
+                >
+                  {msg('查看备份状态')}
+                </button>
+              ) : null
+            }
+          >
+            {msg('WAL 连续归档失败（累计')} {backupReport.status.walArchiveFailedCount}{' '}
+            {msg('次），请立即排查 Barman Cloud /\n              SeaweedFS SSE-S3。')}
+          </SystemBanner>
+        )}
+        {center.chooseTeam || center.operatorDirectory ? (
+          <section className="config-team-picker">
+            <h2>{center.chooseTeam ? '请选择可管理团队' : '组织与团队管理'}</h2>
+            {center.teams.map((t) => (
+              <Button
+                key={t.teamId}
+                onClick={() => {
+                  if (center.operatorDirectory) navigate('/admin/team/dispatch?team=' + encodeURIComponent(t.teamId));
+                  else handleSelectScope(center.orgId, t.teamId);
+                }}
               >
-                {msg('查看备份状态')}
-              </button>
-            ) : null
-          }
-        >
-          {msg('WAL 连续归档失败（累计')} {backupReport.status.walArchiveFailedCount}{' '}
-          {msg('次），请立即排查 Barman Cloud /\n              SeaweedFS SSE-S3。')}
-        </SystemBanner>
-      )}
-      {center.chooseTeam || center.operatorDirectory ? (
-        <section className="config-team-picker">
-          <h2>{center.chooseTeam ? '请选择可管理团队' : '组织与团队管理'}</h2>
-          {center.teams.map((t) => (
+                {t.name}
+              </Button>
+            ))}
+            {!center.teams.length && <p>暂无可管理团队</p>}
+          </section>
+        ) : scopeConflict ? (
+          <section role="alert" data-testid="config-scope-conflict">
+            <p>配置范围与当前会话不一致，请刷新页面重新确认权限。</p>
+            <Button onClick={() => window.location.reload()}>刷新页面</Button>
+          </section>
+        ) : !center.valid || !allowed || resolution.status !== 'ok' ? (
+          <section role="alert" data-testid="page-forbidden">
+            {msg('无权限访问')}
+          </section>
+        ) : livePlatformPage ? (
+          <LivePlatformPage path={currentPath} />
+        ) : tenantAdmin &&
+          (bindings.loading ||
+            (missingRuntime && !runtimeSource.snapshot && !runtimeSource.failed && effective.has('work.view'))) ? (
+          <PageSkeleton path={currentPath} />
+        ) : tenantAdmin && (bindings.loadFailed || missingRuntime) ? (
+          <section role="alert">
+            <p>{msg('当前页面暂不可用')}</p>
             <Button
-              key={t.teamId}
               onClick={() => {
-                if (center.operatorDirectory) navigate('/admin/team/dispatch?team=' + encodeURIComponent(t.teamId));
-                else handleSelectScope(center.orgId, t.teamId);
+                bindings.refresh();
+                void runtimeSource.refresh();
               }}
             >
-              {t.name}
+              重试
             </Button>
-          ))}
-          {!center.teams.length && <p>暂无可管理团队</p>}
-        </section>
-      ) : scopeConflict ? (
-        <section role="alert" data-testid="config-scope-conflict">
-          <p>配置范围与当前会话不一致，请刷新页面重新确认权限。</p>
-          <Button onClick={() => window.location.reload()}>刷新页面</Button>
-        </section>
-      ) : !center.valid || !allowed || resolution.status !== 'ok' ? (
-        <section role="alert" data-testid="page-forbidden">
-          {msg('无权限访问')}
-        </section>
-      ) : livePlatformPage ? (
-        <LivePlatformPage path={currentPath} />
-      ) : tenantAdmin &&
-        (bindings.loading ||
-          (missingRuntime && !runtimeSource.snapshot && !runtimeSource.failed && effective.has('work.view'))) ? (
-        <PageSkeleton path={currentPath} />
-      ) : tenantAdmin && (bindings.loadFailed || missingRuntime) ? (
-        <section role="alert">
-          <p>{msg('当前页面暂不可用')}</p>
-          <Button
-            onClick={() => {
-              bindings.refresh();
-              void runtimeSource.refresh();
-            }}
-          >
-            重试
-          </Button>
-        </section>
-      ) : (
-        resolution.page.render(ctx)
-      )}
-    </ConfigCenterLayout>
+          </section>
+        ) : (
+          resolution.page.render(ctx)
+        )}
+      </ConfigCenterLayout>
+    </MemberSearchOnly.Provider>
   ) : null;
   if (standalone) {
     return (
@@ -2848,6 +2937,42 @@ function Workspace({
       </FasrunThemeProvider>
     );
   }
+  const inboxLink = groups.flatMap((g) => g.links).find((l) => l.item.path === '/todos');
+  const renderLink = ({ item, sidebarLabel: label, Icon, order }: (typeof groups)[number]['links'][number]) => {
+    const badge = live ? badges[item.path] : item.badgeCount?.(ctx);
+    const showBadge = badge !== undefined && (badge > 0 || Object.hasOwn(badges, item.path));
+    const navLabel = showBadge ? label + ' (' + badge + ')' : label;
+    const active =
+      currentPath === item.path ||
+      (item.path === '/works' && ['/works/detail', '/executions/detail', '/works/new'].includes(currentPath));
+    return (
+      <button
+        type="button"
+        key={item.id}
+        style={{ order }}
+        data-nav-item-id={item.id}
+        data-guide-target={guide.target === item.path || undefined}
+        data-testid={'nav-item-' + item.id}
+        aria-label={mini || (showBadge && badge > 99) ? navLabel : undefined}
+        aria-current={active ? 'page' : undefined}
+        className={'nav-item' + (active ? ' active' : '')}
+        onClick={() => navigate(item.path)}
+        data-shell-tip={navLabel}
+        data-tip-on-overflow=""
+      >
+        <Icon size={16} strokeWidth={1.75} />
+        <span className="nav-item-label">{label}</span>
+        {showBadge && (
+          <SidebarBadge
+            count={badge}
+            alert={item.path === '/admin/plugins' && badge > 0}
+            testId={'nav-badge-' + item.id}
+          />
+        )}
+      </button>
+    );
+  };
+  const mark = watermarkOrg?.watermark ?? defaultWatermark;
   const sidebar = (
     <aside className="sidebar" data-testid={isMobile ? 'mobile-nav-drawer' : 'desktop-sidebar'}>
       {!isMobile && (
@@ -2893,24 +3018,7 @@ function Workspace({
           }}
           status={agentState ?? (onlineNodeCount ? '在线' : '离线')}
         />
-        {!standalone && (
-          <button
-            type="button"
-            className={'nav-item sidebar-notifications' + (notificationsActive ? ' active' : '')}
-            aria-current={notificationsActive ? 'page' : undefined}
-            data-testid="sidebar-notifications-btn"
-            aria-label={notificationsLabel}
-            aria-expanded={notificationsActive ? undefined : panel === 'notifications'}
-            data-shell-tip={mini ? notificationsLabel : undefined}
-            onClick={openNotifications}
-          >
-            <Bell size={16} />
-            <span className="nav-item-label">{msg('通知')}</span>
-            {unreadNotificationCount > 0 && (
-              <SidebarBadge count={unreadNotificationCount} testId="sidebar-unread-badge" />
-            )}
-          </button>
-        )}
+        {inboxLink && renderLink(inboxLink)}
       </div>
       {groups.length > 0 && <hr className="sidebar-shortcuts-divider" />}
       <div
@@ -2924,41 +3032,8 @@ function Workspace({
             {links
               .slice()
               .sort((a, b) => visibleNavItems.indexOf(a.item) - visibleNavItems.indexOf(b.item))
-              .map(({ item, sidebarLabel: label, Icon, order }) => {
-                const badge = live ? badges[item.path] : item.badgeCount?.(ctx);
-                const showBadge = badge !== undefined && (badge > 0 || Object.hasOwn(badges, item.path));
-                const navLabel = showBadge ? label + ' (' + badge + ')' : label;
-                const active =
-                  currentPath === item.path ||
-                  (item.path === '/works' &&
-                    ['/works/detail', '/executions/detail', '/works/new'].includes(currentPath));
-                return (
-                  <button
-                    type="button"
-                    key={item.id}
-                    style={{ order }}
-                    data-nav-item-id={item.id}
-                    data-guide-target={guide.target === item.path || undefined}
-                    data-testid={'nav-item-' + item.id}
-                    aria-label={mini || (showBadge && badge > 99) ? navLabel : undefined}
-                    aria-current={active ? 'page' : undefined}
-                    className={'nav-item' + (active ? ' active' : '')}
-                    onClick={() => navigate(item.path)}
-                    data-shell-tip={navLabel}
-                    data-tip-on-overflow=""
-                  >
-                    <Icon size={16} strokeWidth={1.75} />
-                    <span className="nav-item-label">{label}</span>
-                    {showBadge && (
-                      <SidebarBadge
-                        count={badge}
-                        alert={item.path === '/admin/plugins' && badge > 0}
-                        testId={'nav-badge-' + item.id}
-                      />
-                    )}
-                  </button>
-                );
-              })}
+              .filter((link) => link !== inboxLink)
+              .map(renderLink)}
           </div>
         ))}
       </div>
@@ -3064,65 +3139,93 @@ function Workspace({
           toggle={() => shell.toggle('config')}
           close={closeFooterMenu}
         />
-        <div
-          data-popup={popup === 'workspace' ? 'workspace' : 'user'}
-          data-tip-on-overflow=""
-          data-shell-tip={!popup ? persona.displayName + msg(' · 个人信息中心') : undefined}
-        >
-          <UserMenu
-            placement="sidebar"
-            expanded={accountOpen}
-            onExpandedChange={(open) => setPopup(open ? 'user' : '')}
-            productVersion={live ? productVersion : undefined}
-            scopeSwitcher={
-              workspace.scopes.workbenchScopes.length > 0 && (
-                <ScopeSwitcher
-                  {...workspace}
-                  variant="account"
-                  expanded={popup === 'workspace'}
-                  onExpandedChange={(open) => setPopup(open ? 'workspace' : 'user')}
-                />
-              )
-            }
-            organization={orgName}
-            memberId={persona.memberId}
-            memberDisplayName={persona.displayName}
-            memberEmail={persona.email}
-            roleSummary={activeScopeRoleSummary}
-            theme={theme}
-            onToggleTheme={toggleTheme}
-            onOpenAbout={() => navigate('/about')}
-            onLogout={() => guard(signOut)}
-            onOpenSettings={() => {
-              closeFooterMenu();
-              document
-                .querySelector<HTMLButtonElement>(
-                  isMobile ? '[data-testid="mobile-menu-toggle"]' : '[data-testid="user-menu-trigger-sidebar"]',
+        <div className="sidebar-profile">
+          <div
+            data-popup={popup === 'workspace' ? 'workspace' : 'user'}
+            data-tip-on-overflow=""
+            data-shell-tip={!popup ? persona.displayName + msg(' · 个人信息中心') : undefined}
+          >
+            <UserMenu
+              placement="sidebar"
+              expanded={accountOpen}
+              onExpandedChange={(open) => setPopup(open ? 'user' : '')}
+              productVersion={live ? productVersion : undefined}
+              scopeSwitcher={
+                workspace.scopes.workbenchScopes.length > 0 && (
+                  <ScopeSwitcher
+                    {...workspace}
+                    variant="account"
+                    expanded={popup === 'workspace'}
+                    onExpandedChange={(open) => setPopup(open ? 'workspace' : 'user')}
+                  />
                 )
-                ?.focus();
-              setSettingsTab('profile');
-              shell.open('profile');
-            }}
-            onShortcuts={() => {
-              closeFooterMenu();
-              setShortcuts(true);
-            }}
-            {...(!standalone && (!authSession || quotaRow)
-              ? {
-                  onQuota: () => {
-                    closeFooterMenu();
-                    shell.open('quota');
-                  },
-                }
-              : {})}
-            {...(menuQuota ? { quota: menuQuota } : {})}
-          />
+              }
+              organization={orgName}
+              memberId={persona.memberId}
+              memberDisplayName={persona.displayName}
+              memberEmail={persona.email}
+              roleSummary={activeScopeRoleSummary}
+              theme={theme}
+              onToggleTheme={toggleTheme}
+              onOpenAbout={() => navigate('/about')}
+              onLogout={() => guard(signOut)}
+              onOpenSettings={() => {
+                closeFooterMenu();
+                document
+                  .querySelector<HTMLButtonElement>(
+                    isMobile ? '[data-testid="mobile-menu-toggle"]' : '[data-testid="user-menu-trigger-sidebar"]',
+                  )
+                  ?.focus();
+                setSettingsTab('profile');
+                shell.open('profile');
+              }}
+              onShortcuts={() => {
+                closeFooterMenu();
+                setShortcuts(true);
+              }}
+              {...(!standalone && (!authSession || quotaRow)
+                ? {
+                    onQuota: () => {
+                      closeFooterMenu();
+                      shell.open('quota');
+                    },
+                  }
+                : {})}
+              {...(menuQuota ? { quota: menuQuota } : {})}
+            />
+          </div>
+          {!standalone && (
+            <button
+              type="button"
+              className={'nav-item sidebar-notifications' + (notificationsActive ? ' active' : '')}
+              aria-current={notificationsActive ? 'page' : undefined}
+              data-testid="sidebar-notifications-btn"
+              aria-label={notificationsLabel}
+              aria-expanded={notificationsActive ? undefined : panel === 'notifications'}
+              data-shell-tip={notificationsLabel}
+              onClick={openNotifications}
+            >
+              <Bell size={16} />
+              {unreadNotificationCount > 0 && (
+                <SidebarBadge count={unreadNotificationCount} testId="sidebar-unread-badge" />
+              )}
+            </button>
+          )}
         </div>
       </div>
     </aside>
   );
   return (
     <FasrunThemeProvider theme={theme}>
+      {!platformAdmin && watermarkOrg?.watermarkEnabled && (
+        <div className="org-screen-watermark" style={{ opacity: mark.opacity / 100 }} aria-hidden="true">
+          {Array.from({ length: 200 }, (_, idx) => (
+            <span key={idx}>
+              {watermarkText(mark, persona.displayName, pageSession?.user.email || persona.email || persona.memberId)}
+            </span>
+          ))}
+        </div>
+      )}
       <AssistantBridge
         preview={live ? undefined : scopedState}
         key={draftScope}

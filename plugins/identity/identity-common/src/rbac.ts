@@ -1,11 +1,12 @@
-// 14 built-in roles, 2.17 permission matrix (35 permission points), and RBAC contracts (SF-5 T005, D-4, R-identity-003).
+// 15 built-in roles, 2.17 permission matrix (35 permission points), and RBAC contracts (SF-5 T005, D-4, R-identity-003).
 import type { ConditionExpression } from '@fasrun/plugin-orchestration-common';
 
-/** All 14 built-in roles defined in requirements 1.2 & tech plan 2.17. */
+/** All 15 built-in roles defined in requirements 1.2 & tech plan 2.17. */
 export const BUILT_IN_ROLE_CODES = [
   'platform_admin',
   'platform_auditor',
   'org_admin',
+  'org_auditor',
   'budget_admin',
   'security_admin',
   'env_template_admin',
@@ -115,7 +116,7 @@ export interface BuiltInPermissionRuleDefinition {
   readonly note?: string;
 }
 
-export const PERMISSION_MATRIX_VERSION = '2.18.0';
+export const PERMISSION_MATRIX_VERSION = '2.19.0';
 
 const WORK_VIEW_ROLES: readonly BuiltInRoleCode[] = [
   'org_admin',
@@ -131,7 +132,7 @@ const WORK_VIEW_ROLES: readonly BuiltInRoleCode[] = [
   'merge_approver',
 ];
 
-/** Authoritative 2.17 permission matrix covering all 35 permission points and 14 built-in roles. */
+/** Authoritative 2.17 permission matrix covering all 35 permission points and 15 built-in roles. */
 export const BUILT_IN_PERMISSION_MATRIX: readonly BuiltInPermissionRuleDefinition[] = [
   {
     ruleKey: 'builtin.work.view',
@@ -361,7 +362,7 @@ export const BUILT_IN_PERMISSION_MATRIX: readonly BuiltInPermissionRuleDefinitio
   {
     ruleKey: 'builtin.audit.view',
     permission: 'audit.view',
-    grantedRoles: ['platform_auditor', 'org_admin', 'security_admin'],
+    grantedRoles: ['platform_auditor', 'org_admin', 'security_admin', 'org_auditor'],
     dynamicDomains: [],
     pendingObjectChecks: ['auditor_not_platform_admin'],
   },

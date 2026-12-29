@@ -11,6 +11,7 @@ export const APPROVAL_ROLES = [
 export const GOVERNANCE_ROLES = [
   'org_admin',
   'security_admin',
+  'org_auditor',
   'budget_admin',
   'env_template_admin',
   'operator',

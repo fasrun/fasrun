@@ -1,20 +1,40 @@
 // C7 Audit Logs Page: Org/Platform chain switcher, hash-chain verification, search & audited sanitized CSV/JSON export (SF-8 T011, D-9, R-governance-003, TC-UI-006).
-import { useMemo, useState } from 'react';
+import { useMemo, useState, useEffect, useRef } from 'react';
 import {
   sanitizeAuditExportDetails,
   type AuditChainVerificationSummary,
   type AuditExportFormat,
 } from '@fasrun/plugin-governance-common';
-import { Button, Card, CheckCircle2, FileText, Search, ShieldCheck, TabBar, TabularNumber } from '@fasrun/ui';
+import { Button, Card, CheckCircle2, Info, Calendar, ChevronDown, UserAvatar, Select, Dialog } from '@fasrun/ui';
 import type { GovernanceAuditEventView } from './types.js';
 import { XINGHE_AUDIT_EVENTS } from './xinghe-governance-data.js';
 
+type Filters = { from: string; to: string; action?: string; actorId?: string };
+function dateText(d: Date) {
+  return [d.getFullYear(), String(d.getMonth() + 1).padStart(2, '0'), String(d.getDate()).padStart(2, '0')].join('-');
+}
+function weekOf(date: Date) {
+  const start = new Date(date);
+  start.setDate(start.getDate() - ((start.getDay() + 6) % 7));
+  const end = new Date(start);
+  end.setDate(start.getDate() + 6);
+  return [dateText(start), dateText(end)] as const;
+}
+function detail(row: GovernanceAuditEventView, ...keys: string[]) {
+  for (const k of keys) {
+    const v = row.details[k];
+    if (typeof v === 'string' && v) return v;
+  }
+  return '';
+}
 export interface AdminAuditPageProps {
   readonly orgId?: string;
   readonly orgName?: string;
   readonly events?: readonly GovernanceAuditEventView[];
   readonly canViewPlatformChain?: boolean;
   readonly currentActorDisplay?: string;
+  readonly queryOrganizationAudit?: (filters: Filters, signal: AbortSignal) => Promise<GovernanceAuditEventView[]>;
+  readonly downloadOrganizationAudit?: (format: AuditExportFormat, filters: Filters) => Promise<number>;
   readonly onExportAudit?: (format: AuditExportFormat, chain: 'organization' | 'platform', count: number) => void;
 }
 
@@ -50,6 +70,8 @@ export function AdminAuditPage({
   canViewPlatformChain = true,
   currentActorDisplay = '审计查看人',
   onExportAudit,
+  downloadOrganizationAudit,
+  queryOrganizationAudit,
 }: AdminAuditPageProps) {
   const [localEvents, setLocalEvents] = useState<readonly GovernanceAuditEventView[]>(
     initialEvents ?? XINGHE_AUDIT_EVENTS,
@@ -58,6 +80,45 @@ export function AdminAuditPage({
 
   const [chain, setChain] = useState<'organization' | 'platform'>('organization');
   const [query, setQuery] = useState('');
+  const startDate = useRef<HTMLInputElement>(null);
+  const [range, dates] = useState(() =>
+    weekOf(!initialEvents && events[0] ? new Date(events[0].createdAt) : new Date()),
+  );
+  const [actorId, actor] = useState(''),
+    [action, operation] = useState('');
+  const [filter, expand] = useState(false),
+    [selected, inspect] = useState<GovernanceAuditEventView>();
+  const [rows, show] = useState<GovernanceAuditEventView[]>(),
+    [failure, fail] = useState(false),
+    [retry, reload] = useState(0);
+  const valid = !!range[0] && !!range[1] && range[0] <= range[1] && range[0].length === 10 && range[1].length === 10;
+  const filters = useMemo(
+    () =>
+      valid
+        ? {
+            from: new Date(range[0] + 'T00:00:00').toISOString(),
+            to: new Date(range[1] + 'T23:59:59.999').toISOString(),
+            ...(actorId ? { actorId } : {}),
+            ...(action ? { action } : {}),
+          }
+        : undefined,
+    [range, valid, actorId, action],
+  );
+  useEffect(() => {
+    if (!filters || !queryOrganizationAudit || chain !== 'organization') return;
+    const c = new AbortController();
+    fail(false);
+    show(undefined);
+    void queryOrganizationAudit(filters, c.signal)
+      .then((items) => {
+        if (!c.signal.aborted) show(items);
+      })
+      .catch(() => {
+        if (!c.signal.aborted) fail(true);
+      });
+    return () => c.abort();
+  }, [filters, queryOrganizationAudit, chain, retry]);
+
   const [verification, setVerification] = useState<AuditChainVerificationSummary | null>(null);
   const [exportPreview, setExportPreview] = useState<{
     readonly format: AuditExportFormat;
@@ -69,8 +130,17 @@ export function AdminAuditPage({
 
   const filteredEvents = useMemo(() => {
     const q = query.trim().toLowerCase();
-    if (!q) return chainEvents;
-    return chainEvents.filter(
+    if (!filters) return [];
+    const available = queryOrganizationAudit && chain === 'organization' ? (rows ?? []) : chainEvents;
+    const within = available.filter(
+      (e) =>
+        (!action || e.action === action) &&
+        (!actorId || e.actorId === actorId) &&
+        Date.parse(e.createdAt) >= Date.parse(filters.from) &&
+        Date.parse(e.createdAt) <= Date.parse(filters.to),
+    );
+    if (!q) return within;
+    return within.filter(
       (e) =>
         e.businessCodes?.some((code) => code.toLowerCase().includes(q)) ||
         e.action.toLowerCase().includes(q) ||
@@ -78,13 +148,25 @@ export function AdminAuditPage({
         e.summaryText.toLowerCase().includes(q) ||
         e.requestId.toLowerCase().includes(q),
     );
-  }, [chainEvents, query]);
+  }, [chainEvents, query, filters, action, actorId, queryOrganizationAudit, rows, chain]);
 
   const handleVerifyHashChain = () => {
     setVerification(verifyChainIntegrity(orgId, chainEvents));
   };
 
+  const [downloading, setDownloading] = useState(false);
+  const [receipt, setReceipt] = useState('');
   const handleExport = (format: AuditExportFormat) => {
+    if (downloadOrganizationAudit && chain === 'organization') {
+      if (downloading || !filters) return;
+      setDownloading(true);
+      setReceipt('');
+      void downloadOrganizationAudit(format, filters)
+        .then((count) => setReceipt('已导出 ' + String(count) + ' 条组织审计日志'))
+        .catch(() => setReceipt('导出失败，请检查权限后重试'))
+        .finally(() => setDownloading(false));
+      return;
+    }
     const sanitizedRecords = filteredEvents.map((e) => ({
       seq: e.seq,
       action: e.action,
@@ -133,81 +215,137 @@ export function AdminAuditPage({
         createdBy: 'current_actor',
       };
       setLocalEvents((prev) => [nextEvent, ...prev]);
+      if (dateText(new Date(nextEvent.createdAt)) > range[1]) dates(weekOf(new Date(nextEvent.createdAt)));
     }
     onExportAudit?.(format, chain, sanitizedRecords.length);
   };
 
   return (
-    <div data-testid="page-admin-audit" style={{ display: 'grid', gap: 'var(--fasrun-space-4)' }}>
-      <header
-        style={{
-          display: 'flex',
-          justifyContent: 'space-between',
-          alignItems: 'center',
-          flexWrap: 'wrap',
-          gap: '12px',
-        }}
-      >
+    <div data-testid="page-admin-audit" className="org-settings audit-page">
+      <h2>操作日志</h2>
+      <div className="org-hint">
+        <Info size={17} />
         <div>
-          <h1
-            style={{
-              margin: 0,
-              fontSize: '20px',
-              fontWeight: 700,
-              display: 'inline-flex',
-              alignItems: 'center',
-              gap: '8px',
+          日志按操作时间倒序展示，建议定期归档。导出时会脱敏并记录导出操作。
+          <br />
+          {chain === 'organization' ? orgName + ' · 组织审计链' : '平台审计链'}
+          <button data-testid="c7-verify-chain-btn" onClick={handleVerifyHashChain}>
+            校验哈希链
+          </button>
+          {canViewPlatformChain && (
+            <button
+              onClick={() => {
+                setChain(chain === 'organization' ? 'platform' : 'organization');
+                actor('');
+                operation('');
+                setVerification(null);
+                setExportPreview(null);
+              }}
+            >
+              {chain === 'organization' ? '查看平台审计链' : '查看组织审计链'}
+            </button>
+          )}
+        </div>
+      </div>
+      <div className="audit-tools">
+        <div className="audit-range field-frame">
+          {range.map((day, k) => (
+            <label key={k}>
+              {k === 1 && '至'}
+              <input
+                aria-label={k === 0 ? '开始日期' : '结束日期'}
+                ref={k === 0 ? startDate : undefined}
+                type="date"
+                value={day}
+                onChange={(e) => dates(k === 0 ? [e.target.value, range[1]] : [range[0], e.target.value])}
+              />
+            </label>
+          ))}
+          <button
+            type="button"
+            aria-label="选择开始日期"
+            onClick={() => {
+              const field = startDate.current;
+              if (field?.showPicker) field.showPicker();
+              else field?.focus();
             }}
           >
-            <FileText size={20} aria-hidden="true" />
-            <span>审计日志</span>
-          </h1>
-          <p style={{ margin: '4px 0 0', fontSize: '13px', color: 'var(--fasrun-color-text-secondary)' }}>
-            只追加防篡改哈希链（组织链 / 平台链分链存储）；合规导出自动脱敏并反写审计事件
-          </p>
+            <Calendar size={15} />
+          </button>
         </div>
-        <div
-          data-fasrun-page-actions=""
-          style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}
-        >
-          <Button variant="primary" data-testid="c7-verify-chain-btn" onClick={handleVerifyHashChain}>
-            <ShieldCheck size={14} aria-hidden="true" />
-            <span>校验哈希链</span>
-          </Button>
-          <Button variant="secondary" data-testid="c7-export-csv-btn" onClick={() => handleExport('csv')}>
-            导出脱敏 CSV
-          </Button>
-          <Button variant="secondary" data-testid="c7-export-json-btn" onClick={() => handleExport('json')}>
-            导出脱敏 JSON
+        <Button size="sm" aria-expanded={filter} onClick={() => expand(!filter)}>
+          筛选
+          <ChevronDown size={14} />
+        </Button>
+        <details>
+          <summary>导出日志</summary>
+          <div>
+            <button
+              disabled={!valid || downloading}
+              data-testid="c7-export-csv-btn"
+              onClick={() => handleExport('csv')}
+            >
+              导出脱敏 CSV
+            </button>
+            <button
+              disabled={!valid || downloading}
+              data-testid="c7-export-json-btn"
+              onClick={() => handleExport('json')}
+            >
+              导出脱敏 JSON
+            </button>
+            {downloadOrganizationAudit && <small>按日期、操作人和类型导出，最多 1000 条，不含页内搜索。</small>}
+          </div>
+        </details>
+      </div>
+      {filter && (
+        <div className="audit-tools">
+          <Select aria-label="操作人" value={actorId} onValueChange={actor}>
+            <option value="">全部操作人</option>
+            {Array.from(
+              new Map([...chainEvents, ...(rows ?? [])].map((e) => [e.actorId, e.actorDisplay || e.actorId])),
+            ).map(([id, label]) => (
+              <option key={id} value={id}>
+                {label}
+              </option>
+            ))}
+          </Select>
+          <Select aria-label="操作类型" value={action} onValueChange={operation}>
+            <option value="">全部操作类型</option>
+            {Array.from(new Set([...chainEvents, ...(rows ?? [])].map((e) => e.action))).map((name) => (
+              <option key={name} value={name}>
+                {name}
+              </option>
+            ))}
+          </Select>
+          <input
+            type="search"
+            aria-label="按动作、操作人或请求号筛选审计日志"
+            data-testid="c7-search-input"
+            placeholder="在本页搜索操作人、动作或请求号"
+            value={query}
+            onChange={(e) => setQuery(e.target.value)}
+          />
+          <Button
+            size="sm"
+            onClick={() => {
+              actor('');
+              operation('');
+              setQuery('');
+              dates(weekOf(new Date()));
+            }}
+          >
+            重置
           </Button>
         </div>
-      </header>
-
-      <TabBar
-        label="审计链切换"
-        activeKey={chain}
-        onSelect={(key) => {
-          setChain(key as 'organization' | 'platform');
-          setVerification(null);
-        }}
-        tabs={[
-          {
-            key: 'organization',
-            label: `组织审计链（${orgName}）`,
-            badgeCount: events.filter((e) => e.chain === 'organization').length,
-          },
-          ...(canViewPlatformChain
-            ? [
-                {
-                  key: 'platform',
-                  label: '平台级审计链（跨组织动作）',
-                  badgeCount: events.filter((e) => e.chain === 'platform').length,
-                },
-              ]
-            : []),
-        ]}
-      />
-
+      )}
+      {!valid && <p role="alert">请填写有效的起止日期。</p>}
+      {failure && (
+        <p role="alert">
+          日志加载失败 <Button onClick={() => reload((v) => v + 1)}>重试</Button>
+        </p>
+      )}
+      {(downloading || receipt) && <p role="status">{downloading ? '正在导出…' : receipt}</p>}
       {verification ? (
         <div
           role="status"
@@ -255,90 +393,65 @@ export function AdminAuditPage({
         </Card>
       ) : null}
 
-      <Card
-        title={chain === 'organization' ? `${orgName}组织审计链` : '平台级独立审计链'}
-        subtitle="按序列号倒序展示，每条事件附带前序哈希与当前 SHA-256 事件哈希"
-        actions={
-          <div style={{ display: 'inline-flex', alignItems: 'center', gap: '6px' }}>
-            <Search size={14} aria-hidden="true" />
-            <input
-              type="search"
-              aria-label="按动作、操作人或请求号筛选审计日志"
-              data-testid="c7-search-input"
-              placeholder="筛选动作 / 操作人 / requestId…"
-              value={query}
-              onChange={(e) => setQuery(e.target.value)}
-              style={{
-                padding: '6px 10px',
-                borderRadius: 'var(--fasrun-radius, 3px)',
-                border: '1px solid var(--fasrun-color-border)',
-                backgroundColor: 'var(--fasrun-color-surface)',
-                color: 'var(--fasrun-color-text-primary)',
-                fontSize: '12px',
-                minWidth: '220px',
-              }}
-            />
-          </div>
-        }
-      >
-        <div style={{ display: 'grid', gap: '8px' }}>
-          {filteredEvents.map((ev) => (
-            <div
-              key={ev.id}
-              data-testid={`c7-audit-row-${ev.seq}`}
-              style={{
-                padding: '10px 12px',
-                borderRadius: 'var(--fasrun-radius, 3px)',
-                border: '1px solid var(--fasrun-color-border)',
-                display: 'grid',
-                gap: '4px',
-              }}
-            >
-              <div
-                style={{
-                  display: 'flex',
-                  justifyContent: 'space-between',
-                  alignItems: 'center',
-                  flexWrap: 'wrap',
-                  gap: '8px',
-                }}
-              >
-                <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
-                  <span
-                    style={{
-                      fontFamily: 'var(--fasrun-font-mono)',
-                      fontSize: '12px',
-                      fontWeight: 700,
-                      color: 'var(--fasrun-color-accent)',
-                    }}
-                  >
-                    #<TabularNumber value={ev.seq} />
-                  </span>
-                  <code style={{ fontSize: '12px', fontWeight: 600 }}>{ev.action}</code>{' '}
-                  <code>{ev.businessCodes?.join(' · ')}</code>
-                  <span style={{ fontSize: '12px', color: 'var(--fasrun-color-text-secondary)' }}>
-                    {ev.actorDisplay ?? ev.actorId}
-                  </span>
-                </div>
-                <span style={{ fontSize: '11px', color: 'var(--fasrun-color-text-muted)' }}>
-                  {ev.createdAt.slice(0, 19).replace('T', ' ')} · <code>{ev.requestId}</code>
-                </span>
-              </div>
-              <div style={{ fontSize: '13px', color: 'var(--fasrun-color-text-primary)' }}>{ev.summaryText}</div>
-              <div
-                style={{
-                  fontSize: '11px',
-                  fontFamily: 'var(--fasrun-font-mono)',
-                  color: 'var(--fasrun-color-text-muted)',
-                  wordBreak: 'break-all',
-                }}
-              >
-                hash: {ev.eventHash.slice(0, 26)}… ← prev: {ev.prevHash.slice(0, 26)}…
-              </div>
-            </div>
-          ))}
-        </div>
-      </Card>
+      <div className="audit-list">
+        <table>
+          <thead>
+            <tr>
+              {['操作时间', '操作人', '操作类型', '具体描述', 'IP', '所属团队'].map((key) => (
+                <th key={key}>{key}</th>
+              ))}
+            </tr>
+          </thead>
+          <tbody>
+            {filteredEvents.map((row) => {
+              const user = row.actorDisplay || row.actorId;
+              const when = new Date(row.createdAt);
+              const summary =
+                [
+                  row.summaryText !== row.action ? row.summaryText : detail(row, 'description', 'summary', 'reason'),
+                  ...(row.businessCodes ?? []),
+                ]
+                  .filter(Boolean)
+                  .join(' · ') || '—';
+              const ip = detail(row, 'ip', 'clientIp', 'ipAddress') || '—';
+              const team = detail(row, 'teamName', 'teamId') || (chain === 'organization' ? '组织' : '平台');
+              return (
+                <tr key={row.id} data-testid={'c7-audit-row-' + row.seq}>
+                  <td>
+                    {dateText(when)} {when.toTimeString().slice(0, 8)}
+                  </td>
+                  <td title={user}>
+                    <UserAvatar name={user} memberId={row.actorId} size="option" decorative /> {user}
+                  </td>
+                  <td title={row.action}>
+                    <button onClick={() => inspect(row)}>{row.action}</button>
+                  </td>
+                  <td title={summary}>{summary}</td>
+                  <td title={ip}>{ip}</td>
+                  <td title={team}>{team}</td>
+                </tr>
+              );
+            })}
+          </tbody>
+        </table>
+      </div>
+      {!filteredEvents.length && valid && !failure && (
+        <p>{queryOrganizationAudit && !rows ? '正在加载…' : '该范围内暂无操作日志'}</p>
+      )}
+      {rows?.length === 500 && <p>仅显示最近 500 条，请缩小日期范围以查看更多记录。</p>}
+      {selected && (
+        <Dialog title="操作详情" onClose={() => inspect(undefined)}>
+          <p>
+            {selected.action} · #{selected.seq}
+          </p>
+          <p>请求号 {selected.requestId}</p>
+          <p style={{ overflowWrap: 'anywhere' }}>
+            前序哈希 {selected.prevHash}
+            <br />
+            当前哈希 {selected.eventHash}
+          </p>
+        </Dialog>
+      )}
     </div>
   );
 }

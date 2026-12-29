@@ -1,7 +1,7 @@
 // Infrastructure repository for identity.role_assignment and identity.permission_rule (SF-5 T005, D-4).
 // Row types stay strictly inside infrastructure/; methods return @fasrun/plugin-identity-common contracts.
 import type { OrgScopedDatabaseService } from '@fasrun/backend-defaults';
-import { newId } from '@fasrun/contracts-core';
+import { newId, FasrunError, ErrorCodes } from '@fasrun/contracts-core';
 import type {
   BuiltInRoleCode,
   DynamicPrincipalDomain,
@@ -12,6 +12,21 @@ import type {
 import type { ConditionExpression } from '@fasrun/plugin-orchestration-common';
 import { and, eq, isNull } from 'drizzle-orm';
 import { permissionRule, roleAssignment } from './schema/index.js';
+
+export function isDefaultOrgAdmin(role: RoleAssignment) {
+  return (
+    role.roleCode === 'org_admin' &&
+    role.scopeType === 'organization' &&
+    role.scopeRefId === role.orgId &&
+    role.createdBy === 'system:startup'
+  );
+}
+export function guardDefaultOrgAdmin(role: RoleAssignment) {
+  if (isDefaultOrgAdmin(role))
+    throw new FasrunError(ErrorCodes.CONFLICT, '系统默认组织管理员不可移除', {
+      problemCode: 'identity.default_org_admin',
+    });
+}
 
 function toRoleAssignment(row: typeof roleAssignment.$inferSelect): RoleAssignment {
   return {
@@ -148,6 +163,7 @@ export function createRbacRepository(database: OrgScopedDatabaseService): RbacRe
           .from(roleAssignment)
           .where(and(eq(roleAssignment.orgId, orgId), eq(roleAssignment.id, assignmentId)));
         if (!existing) return undefined;
+        guardDefaultOrgAdmin(toRoleAssignment(existing));
         const [updated] = await tx
           .update(roleAssignment)
           .set({ revokedAt: now, updatedAt: now, version: existing.version + 1 })

@@ -8,7 +8,7 @@ import { guardLastAdmin } from './member-offboarding-service.js';
 export const roleSet = z.object({
   scopeType: z.enum(['organization', 'team']),
   scopeRefId: z.string().min(1),
-  roleCodes: z.array(z.enum(BUILT_IN_ROLE_CODES)).max(14),
+  roleCodes: z.array(z.enum(BUILT_IN_ROLE_CODES)).max(BUILT_IN_ROLE_CODES.length),
 });
 export const batch = roleSet.extend({
   memberIds: z.array(z.string().min(1)).min(1).max(200),

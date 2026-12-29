@@ -6,6 +6,7 @@ export const organizationManagers: readonly BuiltInRoleCode[] = [
   'org_admin',
   'budget_admin',
   'security_admin',
+  'org_auditor',
   'env_template_admin',
   'operator',
 ];

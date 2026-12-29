@@ -11,22 +11,32 @@ import {
 } from '../config-scope.js';
 
 const teamOnly = ['dispatch', 'traces', 'nodes', 'proactive', 'merge-rules', 'usage-insights'];
-export const teamPages = ['members', ...teamOnly, 'budgets'];
+export const teamPages = ['info', 'members', 'user-groups', ...teamOnly, 'budgets'];
 export const orgPages = [
+  'organization',
+  'roles',
+  'timezone',
+  'teams',
+  'credentials',
   'members',
   'security-policies',
   'env-templates',
   'integrations',
   'open-access',
-  'plugins',
+  'accounts',
+  'member-security',
+  'watermark',
+  'mail',
+  'sms',
   'budgets',
   'audit',
 ];
 export function orgStart(roles: readonly BuiltInRoleCode[]) {
-  if (roles.includes('org_admin')) return '/admin/members';
+  if (roles.includes('org_admin')) return '/admin/organization';
   if (roles.includes('security_admin')) return '/admin/security-policies';
   if (roles.includes('env_template_admin')) return '/admin/env-templates';
   if (roles.includes('budget_admin')) return '/admin/budgets';
+  if (roles.includes('org_auditor') && !roles.includes('operator')) return '/admin/audit';
   // Operators can list managed teams, but cannot inspect the organization directory.
   return '/admin/members';
 }
@@ -36,7 +46,7 @@ function teamStart(roles: readonly BuiltInRoleCode[]) {
     roles.includes('team_lead') ||
     (!roles.includes('operator') && !roles.includes('budget_admin'))
   )
-    return '/admin/team/members';
+    return '/admin/team/info';
   return roles.includes('operator') ? '/admin/team/dispatch' : '/admin/team/budgets';
 }
 export function configWindow(
@@ -77,7 +87,8 @@ export function configWindow(
   const surface = surfaceFor(route);
   const desired = teamId ?? (id === session?.orgId ? session.teamId : undefined);
   const team = surface === 'team-admin' ? teams.find((t) => t.teamId === desired) : undefined;
-  const chooseTeam = surface === 'team-admin' && !!session && !team && teams.length > 0;
+  const chooseTeam =
+    surface === 'team-admin' && (!!session || route === '/admin/team/info') && !team && teams.length > 0;
   const valid =
     surface === 'workbench' ||
     (surface === 'platform-admin' ? hasPlatform : surface === 'team-admin' ? teams.length > 0 : !!currentOrg);

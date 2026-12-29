@@ -1,7 +1,7 @@
 import { PLATFORM_ORG_ID } from '@fasrun/contracts-core';
-// Unit tests for 14 built-in roles, 2.17 permission matrix, hierarchical inheritance, dynamic domains & SoD (SF-5 T005, D-4).
-// TC-SEC-002 — 14 built-in roles × 2.17 permission matrix, dynamic domains, additional checks & separation of duties.
-// TC-IDENTITY-007 — R-identity-003.S1: 14 built-in roles matrix & downward scope inheritance.
+// Unit tests for 15 built-in roles, 2.17 permission matrix, hierarchical inheritance, dynamic domains & SoD (SF-5 T005, D-4).
+// TC-SEC-002 — 15 built-in roles × 2.17 permission matrix, dynamic domains, additional checks & separation of duties.
+// TC-IDENTITY-007 — R-identity-003.S1: 15 built-in roles matrix & downward scope inheritance.
 // TC-IDENTITY-008 — R-identity-003.S2: separation of duties constraints at evaluation time.
 import {
   APPROVAL_PERMISSIONS,
@@ -40,6 +40,7 @@ function makeAssignment(roleCode: BuiltInRoleCode, scopeType: RoleScopeType, sco
 const DEFAULT_SCOPE_FOR_ROLE: Readonly<Record<BuiltInRoleCode, { scopeType: RoleScopeType; scopeRefId: string }>> = {
   platform_admin: { scopeType: 'platform', scopeRefId: PLATFORM_ID },
   platform_auditor: { scopeType: 'platform', scopeRefId: PLATFORM_ID },
+  org_auditor: { scopeType: 'organization', scopeRefId: ORG_ID },
   org_admin: { scopeType: 'organization', scopeRefId: ORG_ID },
   budget_admin: { scopeType: 'organization', scopeRefId: ORG_ID },
   security_admin: { scopeType: 'organization', scopeRefId: ORG_ID },
@@ -54,9 +55,31 @@ const DEFAULT_SCOPE_FOR_ROLE: Readonly<Record<BuiltInRoleCode, { scopeType: Role
   machine_owner: { scopeType: 'personal', scopeRefId: MEMBER_ID },
 };
 
-describe('14 built-in roles × 2.17 permission matrix & inheritance (R-identity-003.S1)', () => {
-  it('TC-SEC-002 TC-IDENTITY-007 evaluates the complete 14 × 35 built-in permission matrix accurately', () => {
-    expect(BUILT_IN_ROLE_CODES).toHaveLength(14);
+describe('15 built-in roles × 2.17 permission matrix & inheritance (R-identity-003.S1)', () => {
+  it('limits organization auditors to their own audit log without team or platform authority', () => {
+    const check = (orgId: string, scopeType: RoleScopeType = 'organization', agent = false) =>
+      evaluateAuthz({
+        request: {
+          orgId,
+          principalId: MEMBER_ID,
+          permission: 'audit.view',
+          scope: { orgId, teamId: TEAM_ID },
+          requestId: 'req-logs',
+          principalKind: agent ? 'agent' : 'member',
+        },
+        assignments: [makeAssignment('org_auditor', scopeType, scopeType === 'team' ? TEAM_ID : ORG_ID)],
+        rules: mergePermissionRules([]),
+      }).allowed;
+    expect(check(ORG_ID)).toBe(true);
+    expect(check('other')).toBe(false);
+    expect(check(ORG_ID, 'team')).toBe(false);
+    expect(check(ORG_ID, 'organization', true)).toBe(false);
+    expect(
+      BUILT_IN_PERMISSION_MATRIX.filter((p) => p.grantedRoles.includes('org_auditor')).map((p) => p.permission),
+    ).toEqual(['audit.view']);
+  });
+  it('TC-SEC-002 TC-IDENTITY-007 evaluates the complete 15 × 35 built-in permission matrix accurately', () => {
+    expect(BUILT_IN_ROLE_CODES).toHaveLength(15);
     expect(PERMISSION_POINTS).toHaveLength(35);
 
     const rules = mergePermissionRules([]);
@@ -64,10 +87,11 @@ describe('14 built-in roles × 2.17 permission matrix & inheritance (R-identity-
 
     for (const role of BUILT_IN_ROLE_CODES) {
       const { scopeType, scopeRefId } = DEFAULT_SCOPE_FOR_ROLE[role];
+      const tenant = role === 'org_auditor' ? ORG_ID : PLATFORM_ORG_ID;
       const assignments = [
         {
-          ...makeAssignment(role, scopeType, scopeType === 'organization' ? PLATFORM_ORG_ID : scopeRefId),
-          orgId: PLATFORM_ORG_ID,
+          ...makeAssignment(role, scopeType, scopeType === 'organization' ? tenant : scopeRefId),
+          orgId: tenant,
         },
       ];
 
@@ -75,10 +99,10 @@ describe('14 built-in roles × 2.17 permission matrix & inheritance (R-identity-
         const expected = BUILT_IN_PERMISSION_MATRIX.some((r) => r.permission === perm && r.grantedRoles.includes(role));
         const decision = evaluateAuthz({
           request: {
-            orgId: PLATFORM_ORG_ID,
+            orgId: tenant,
             principalId: MEMBER_ID,
             permission: perm,
-            scope: fullScope,
+            scope: { ...fullScope, orgId: tenant },
             requestId: `req-${role}-${perm}`,
           },
           assignments,

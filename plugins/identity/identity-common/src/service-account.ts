@@ -9,6 +9,7 @@ export const HUMAN_ONLY_ROLES = [
   'design_reviewer',
   'merge_approver',
   'security_admin',
+  'org_auditor',
   'platform_auditor',
 ] as const;
 

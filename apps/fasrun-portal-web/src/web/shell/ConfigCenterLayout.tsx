@@ -1,6 +1,19 @@
-import { useEffect, useRef, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import type { groupShellNav } from '@fasrun/frontend-app';
-import { Network, UserRoundCog, Settings, UserAvatar, Moon, Sun } from '@fasrun/ui';
+import {
+  Select,
+  Network,
+  UserRoundCog,
+  Settings,
+  UserAvatar,
+  Moon,
+  Sun,
+  ChevronRight,
+  ChevronDown,
+  Search,
+  ExternalLink,
+  ShellIcon,
+} from '@fasrun/ui';
 import { orgStart, type ConfigWindow } from '../config-window.js';
 
 const menuItems = {
@@ -89,7 +102,14 @@ export function ConfigEntry({
                 <small>{group}</small>
                 <a
                   href={href}
+                  {...(kind === 'organization'
+                    ? { target: '_blank', rel: 'noopener noreferrer', title: '在新窗口打开组织配置' }
+                    : {})}
                   onClick={(e) => {
+                    if (kind === 'organization') {
+                      close();
+                      return;
+                    }
                     if (e.button !== 0 || e.metaKey || e.ctrlKey || e.altKey || e.shiftKey) return;
                     e.preventDefault();
                     close();
@@ -98,6 +118,7 @@ export function ConfigEntry({
                 >
                   <Icon size={16} strokeWidth={1.6} aria-hidden="true" />
                   <span>{label}</span>
+                  {kind === 'organization' && <ExternalLink className="config-external" size={14} aria-hidden="true" />}
                 </a>
               </div>
             );
@@ -108,6 +129,103 @@ export function ConfigEntry({
         </nav>
       )}
     </div>
+  );
+}
+function TeamConfigNav({
+  groups,
+  path,
+  orgName,
+  teamName,
+  navigate,
+}: {
+  groups: ReturnType<typeof groupShellNav>;
+  path: string;
+  orgName: string;
+  teamName: string | undefined;
+  navigate: (href: string) => void;
+}) {
+  const [query, setQuery] = useState('');
+  const selected = groups.find((g) => g.links.some((l) => l.item.path === path))?.group;
+  const [open, setOpen] = useState<string[]>(() => (selected ? [selected] : []));
+  useEffect(() => {
+    if (selected) setOpen((prev) => (prev.includes(selected) ? prev : [...prev, selected]));
+  }, [selected]);
+  const term = query.trim().toLocaleLowerCase();
+  const matches = groups
+    .map(({ group, links }) => ({
+      group,
+      links: links.filter((link) => (group + ' ' + link.label).toLocaleLowerCase().includes(term)),
+    }))
+    .filter((g) => g.links.length);
+  const expanded = matches.every((g) => open.includes(g.group));
+  return (
+    <nav className="team-config-nav" aria-label="团队配置导航">
+      <div className="team-config-tools">
+        <small>
+          {orgName}
+          {teamName && ' / ' + teamName}
+        </small>
+        <label className="field-frame">
+          <Search size={16} aria-hidden="true" />
+          <input
+            type="search"
+            aria-label="搜索配置项"
+            placeholder="搜索配置项"
+            value={query}
+            onChange={(e) => setQuery(e.target.value)}
+          />
+        </label>
+        <div>
+          配置项
+          {!term && (
+            <button
+              type="button"
+              aria-label={expanded ? '全部收起' : '全部展开'}
+              title={expanded ? '全部收起' : '全部展开'}
+              onClick={() => setOpen(expanded ? [] : matches.map((g) => g.group))}
+            >
+              <ShellIcon name="listToggle" size={16} />
+            </button>
+          )}
+        </div>
+      </div>
+      {!matches.length && <p role="status">没有匹配的配置项</p>}
+      {matches.map(({ group, links }) => {
+        const visible = !!term || open.includes(group);
+        const Icon = visible ? ChevronDown : ChevronRight;
+        return (
+          <section key={group}>
+            <button
+              type="button"
+              className="team-config-group"
+              aria-expanded={visible}
+              disabled={!!term}
+              onClick={() => setOpen((prev) => (visible ? prev.filter((g) => g !== group) : [...prev, group]))}
+            >
+              <Icon size={15} aria-hidden="true" />
+              {group}
+            </button>
+            <div hidden={!visible}>
+              {links.map(({ item, label }) => (
+                <button
+                  key={item.id}
+                  type="button"
+                  data-nav-item-id={item.id}
+                  data-testid={'nav-item-' + item.id}
+                  aria-current={item.path === path ? 'page' : undefined}
+                  onClick={() => {
+                    setQuery('');
+                    navigate(item.path.replace('/admin/', '/admin/team/'));
+                  }}
+                >
+                  {label}
+                </button>
+              ))}
+            </div>
+          </section>
+        );
+      })}
+    </nav>
   );
 }
 export function ConfigCenterLayout({
@@ -139,7 +257,7 @@ export function ConfigCenterLayout({
 }) {
   const platform = center.surface === 'platform-admin',
     team = center.surface === 'team-admin';
-  const title = platform ? '平台管理配置' : team ? '团队配置' : '组织管理';
+  const title = platform ? '平台管理配置' : team ? '配置中心' : '组织管理';
   const embedded = !center.purePlatform;
   const Content = embedded ? 'section' : 'main';
   return (
@@ -152,11 +270,11 @@ export function ConfigCenterLayout({
       <header>
         <h1>{title}</h1>
         {!platform && !team && center.orgs.length > 1 && (
-          <select
+          <Select
             aria-label="切换组织"
             value={center.orgId}
-            onChange={(e) => {
-              const o = center.orgs.find((t) => t.orgId === e.target.value);
+            onValueChange={(value) => {
+              const o = center.orgs.find((t) => t.orgId === value);
               if (o) switchScope(orgStart(o.orgRoles) + '?org=' + encodeURIComponent(o.orgId));
             }}
           >
@@ -165,7 +283,7 @@ export function ConfigCenterLayout({
                 {o.name}
               </option>
             ))}
-          </select>
+          </Select>
         )}
         {!embedded && (
           <>
@@ -179,31 +297,41 @@ export function ConfigCenterLayout({
           </>
         )}
       </header>
-      <nav aria-label={title + '导航'}>
-        <div className="config-context">
-          <small>{platform ? 'Fasrun' : orgName}</small>
-          <strong>{title}</strong>
-          {team && center.team && <span>{center.team.name}</span>}
-        </div>
-        {groups.map(({ group, links, testId }) => (
-          <section key={group} data-testid={testId}>
-            <h2>{group}</h2>
-            {links.map(({ item, label, Icon }) => (
-              <button
-                type="button"
-                data-nav-item-id={item.id}
-                data-testid={'nav-item-' + item.id}
-                key={item.id}
-                aria-current={item.path === path ? 'page' : undefined}
-                onClick={() => navigate(team ? item.path.replace('/admin/', '/admin/team/') : item.path)}
-              >
-                {!embedded && <Icon size={16} />}
-                {label}
-              </button>
-            ))}
-          </section>
-        ))}
-      </nav>
+      {team ? (
+        <TeamConfigNav
+          key={JSON.stringify([center.orgId, center.team?.teamId])}
+          orgName={orgName}
+          teamName={center.team?.name}
+          groups={groups}
+          path={path}
+          navigate={navigate}
+        />
+      ) : (
+        <nav aria-label={title + '导航'}>
+          <div className="config-context">
+            <small>{platform ? 'Fasrun' : orgName}</small>
+            <strong>{title}</strong>
+          </div>
+          {groups.map(({ group, links, testId }) => (
+            <section key={group} data-testid={testId}>
+              <h2>{group}</h2>
+              {links.map(({ item, label, Icon }) => (
+                <button
+                  type="button"
+                  data-nav-item-id={item.id}
+                  data-testid={'nav-item-' + item.id}
+                  key={item.id}
+                  aria-current={item.path === path ? 'page' : undefined}
+                  onClick={() => navigate(item.path)}
+                >
+                  {!embedded && <Icon size={16} />}
+                  {label}
+                </button>
+              ))}
+            </section>
+          ))}
+        </nav>
+      )}
       <Content
         className="fr-content config-content"
         key={JSON.stringify([center.surface, center.orgId, center.team?.teamId, path])}

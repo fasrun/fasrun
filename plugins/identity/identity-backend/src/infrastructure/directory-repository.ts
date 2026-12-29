@@ -1,3 +1,4 @@
+import type { Watermark, MemberSecurity, AccountProviders } from '@fasrun/plugin-identity-common';
 // Infrastructure repository for identity directory and local admin tables (SF-5 T003, D-2, D-3).
 // Row types stay strictly inside infrastructure/; methods map to @fasrun/plugin-identity-common contracts.
 import type { DatabaseTransaction, OrgScopedDatabaseService } from '@fasrun/backend-defaults';
@@ -11,7 +12,7 @@ import type {
   TeamMembership,
   TeamSyncSource,
 } from '@fasrun/plugin-identity-common';
-import { and, eq, sql } from 'drizzle-orm';
+import { and, eq, getTableColumns, sql } from 'drizzle-orm';
 import type { LocalAdminRecord, LocalAdminRepository } from '../application/local-admin.js';
 import {
   externalAccountLink,
@@ -49,13 +50,45 @@ export interface OrganizationRecord {
   readonly archivedAt: string | null;
   readonly retentionCleanupAfter: string | null;
   readonly maxPatDays: number;
+  readonly notificationMailEnabled?: boolean;
+  readonly memberPatDays?: number | null;
+  readonly watermarkEnabled?: boolean;
+  readonly watermark?: Watermark;
+  readonly memberSecurity?: MemberSecurity;
+  readonly accountProviders?: AccountProviders;
+  readonly mailSubject?: string;
+  readonly mailSenderName?: string;
+  readonly timezone?: string;
   readonly createdAt: string;
   readonly updatedAt: string;
   readonly createdBy: string;
   readonly version: number;
 }
 
-function toOrganization(row: typeof organization.$inferSelect): OrganizationRecord {
+const { logoPng: orgLogo, smsTokenEnvelope, ...organizationFields } = getTableColumns(organization);
+export const organizationInfoFields = {
+  name: organization.name,
+  logoPng: orgLogo,
+  smsTokenConfigured: sql<boolean>`${smsTokenEnvelope} is not null`,
+  mailSubject: organization.mailSubject,
+  mailSenderName: organization.mailSenderName,
+  smsBindingEnabled: organization.smsBindingEnabled,
+  smsNotificationsEnabled: organization.smsNotificationsEnabled,
+  smsEndpoint: organization.smsEndpoint,
+  watermark: organization.watermark,
+  memberSecurity: organization.memberSecurity,
+  accountProviders: organization.accountProviders,
+  timezone: organization.timezone,
+  notificationMailEnabled: organization.notificationMailEnabled,
+  smsTemplateId: organization.smsTemplateId,
+  smsSignature: organization.smsSignature,
+  memberPatDays: organization.memberPatDays,
+  watermarkEnabled: organization.watermarkEnabled,
+  maxPatDays: organization.maxPatDays,
+};
+function toOrganization(
+  row: Omit<typeof organization.$inferSelect, 'logoPng' | 'smsTokenEnvelope'>,
+): OrganizationRecord {
   return {
     id: row.id,
     orgId: row.orgId,
@@ -65,6 +98,15 @@ function toOrganization(row: typeof organization.$inferSelect): OrganizationReco
     archivedAt: row.archivedAt ? row.archivedAt.toISOString() : null,
     retentionCleanupAfter: row.retentionCleanupAfter ? row.retentionCleanupAfter.toISOString() : null,
     maxPatDays: row.maxPatDays,
+    notificationMailEnabled: row.notificationMailEnabled,
+    memberPatDays: row.memberPatDays,
+    watermarkEnabled: row.watermarkEnabled,
+    ...(row.watermark ? { watermark: row.watermark } : {}),
+    ...(row.memberSecurity ? { memberSecurity: row.memberSecurity } : {}),
+    ...(row.accountProviders ? { accountProviders: row.accountProviders } : {}),
+    ...(row.mailSubject ? { mailSubject: row.mailSubject } : {}),
+    ...(row.mailSenderName ? { mailSenderName: row.mailSenderName } : {}),
+    timezone: row.timezone,
     createdAt: row.createdAt.toISOString(),
     updatedAt: row.updatedAt.toISOString(),
     createdBy: row.createdBy,
@@ -72,7 +114,10 @@ function toOrganization(row: typeof organization.$inferSelect): OrganizationReco
   };
 }
 
-function toTeam(row: typeof team.$inferSelect): Team {
+// Keep image data out of routine directory and scope lookups.
+const { logoPng, ...teamFields } = getTableColumns(team);
+export const teamInfoFields = { name: team.name, logoPng };
+function toTeam(row: Omit<typeof team.$inferSelect, 'logoPng'>): Team {
   return {
     id: row.id,
     orgId: row.orgId,
@@ -163,7 +208,7 @@ export interface IdentityDirectoryRepository extends LocalAdminRepository {
   updateTeam(
     orgId: string,
     id: string,
-    fields: { name?: string; slug?: string; leadMemberId?: string | null },
+    fields: { name?: string; slug?: string; leadMemberId?: string | null; logoPng?: string | null },
   ): Promise<Team | undefined>;
   deactivateTeam(orgId: string, id: string): Promise<Team | undefined>;
   removeMemberFromTeam(orgId: string, teamId: string, memberId: string): Promise<void>;
@@ -232,7 +277,7 @@ export function createIdentityDirectoryRepository(database: OrgScopedDatabaseSer
 
     async getOrganization(orgId) {
       return database.withOrg(orgId, async (tx) => {
-        const [row] = await tx.select().from(organization).where(eq(organization.id, orgId));
+        const [row] = await tx.select(organizationFields).from(organization).where(eq(organization.id, orgId));
         return row ? toOrganization(row) : undefined;
       });
     },
@@ -249,7 +294,7 @@ export function createIdentityDirectoryRepository(database: OrgScopedDatabaseSer
     },
     async deactivateOrganization(orgId, now = new Date()) {
       return database.withOrg(orgId, async (tx) => {
-        const [existing] = await tx.select().from(organization).where(eq(organization.id, orgId));
+        const [existing] = await tx.select(organizationFields).from(organization).where(eq(organization.id, orgId));
         if (!existing) return undefined;
         const [updated] = await tx
           .update(organization)
@@ -262,7 +307,7 @@ export function createIdentityDirectoryRepository(database: OrgScopedDatabaseSer
 
     async archiveOrganization(orgId, archivedAt, retentionCleanupAfter) {
       return database.withOrg(orgId, async (tx) => {
-        const [existing] = await tx.select().from(organization).where(eq(organization.id, orgId));
+        const [existing] = await tx.select(organizationFields).from(organization).where(eq(organization.id, orgId));
         if (!existing) return undefined;
         const [updated] = await tx
           .update(organization)
@@ -298,7 +343,7 @@ export function createIdentityDirectoryRepository(database: OrgScopedDatabaseSer
 
     async listTeams(orgId) {
       return database.withOrg(orgId, async (tx) => {
-        const rows = await tx.select().from(team).where(eq(team.orgId, orgId));
+        const rows = await tx.select(teamFields).from(team).where(eq(team.orgId, orgId));
         return rows.map(toTeam);
       });
     },
@@ -347,7 +392,7 @@ export function createIdentityDirectoryRepository(database: OrgScopedDatabaseSer
           .update(team)
           .set({ ...fields, updatedAt: new Date(), version: sql`${team.version} + 1` })
           .where(and(eq(team.orgId, orgId), eq(team.id, id)))
-          .returning();
+          .returning(teamFields);
         return row ? toTeam(row) : undefined;
       });
     },
@@ -357,7 +402,7 @@ export function createIdentityDirectoryRepository(database: OrgScopedDatabaseSer
           .update(team)
           .set({ deactivatedAt: new Date(), updatedAt: new Date(), version: sql`${team.version} + 1` })
           .where(and(eq(team.orgId, orgId), eq(team.id, id)))
-          .returning();
+          .returning(teamFields);
         return row ? toTeam(row) : undefined;
       });
     },
@@ -410,9 +455,13 @@ export function createIdentityDirectoryRepository(database: OrgScopedDatabaseSer
       return database.withOrg(orgId, async (tx) => {
         const now = new Date();
         await clearLeader(tx, orgId, memberId);
+        await tx
+          .update(member)
+          .set({ managerMemberId: null, updatedAt: now })
+          .where(and(eq(member.orgId, orgId), eq(member.managerMemberId, memberId)));
         const [updated] = await tx
           .update(member)
-          .set({ deactivatedAt: now, updatedAt: now })
+          .set({ deactivatedAt: now, updatedAt: now, managerMemberId: null })
           .where(and(eq(member.orgId, orgId), eq(member.id, memberId)))
           .returning();
         return updated ? toMember(updated) : undefined;
@@ -444,7 +493,7 @@ export function createIdentityDirectoryRepository(database: OrgScopedDatabaseSer
     async listTeamsForMember(orgId, memberId) {
       return database.withOrg(orgId, async (tx) => {
         const rows = await tx
-          .select({ team })
+          .select({ team: teamFields })
           .from(teamMember)
           .innerJoin(team, and(eq(teamMember.teamId, team.id), eq(teamMember.orgId, team.orgId)))
           .where(and(eq(teamMember.orgId, orgId), eq(teamMember.memberId, memberId)));

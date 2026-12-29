@@ -214,6 +214,8 @@ export async function adminData(
 ): Promise<AdminData> {
   const { orgId, teamId, label, team, teams: orgTeams, governance, orch, list } = adminScope(session, get);
   switch (path) {
+    case '/admin/accounts':
+    case '/admin/teams':
     case '/admin/members': {
       const admin = permissions.has('member.manage');
       if (!admin && !session.roles.includes('team_lead')) break;

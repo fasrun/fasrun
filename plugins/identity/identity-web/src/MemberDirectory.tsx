@@ -1,4 +1,4 @@
-import { BUILT_IN_ROLE_CODES, HUMAN_ONLY_ROLE_SET } from '@fasrun/plugin-identity-common';
+import { BUILT_IN_ROLE_CODES, HUMAN_ONLY_ROLE_SET, organizationOnlyRoles } from '@fasrun/plugin-identity-common';
 import { Matrix } from './MemberGovernance.js';
 import { useId, useState, type ReactNode } from 'react';
 import {
@@ -74,6 +74,8 @@ interface DirectoryProps<M extends Member, T extends Team> {
   renderActions?: ((person: M) => ReactNode) | undefined;
   addGroupMember?: ((roleCode: string) => ReactNode) | undefined;
   renderRole?: (role: M['roles'][number]) => ReactNode;
+  dedicated?: boolean;
+  teamHref?: (team: T, page: 'info' | 'members') => string;
   teamActions?: (team: T) => ReactNode;
   editTeam?: (team: T) => ReactNode;
   children?: ReactNode;
@@ -94,6 +96,8 @@ export function MemberDirectory<M extends Member, T extends Team>({
   renderActions,
   addGroupMember,
   renderRole,
+  dedicated,
+  teamHref,
   teamActions,
   editTeam,
   children,
@@ -225,15 +229,16 @@ export function MemberDirectory<M extends Member, T extends Team>({
   return (
     <>
       <style>{directoryStyles}</style>
-      {navigation}
+      {!dedicated && navigation}
       {message}
       <div
         className="mi-directory-panel"
         data-view={active}
         key={view}
         id={id + 'panel'}
-        role="tabpanel"
-        aria-labelledby={id + active}
+        role={dedicated ? 'region' : 'tabpanel'}
+        aria-label={dedicated ? (view === 'teams' ? '团队管理' : '账号集成') : undefined}
+        aria-labelledby={dedicated ? undefined : id + active}
       >
         {loadingPanel ? (
           loadingPanel
@@ -245,16 +250,16 @@ export function MemberDirectory<M extends Member, T extends Team>({
         ) : active === 'invitations' ? (
           <section className="mi-sheet">
             <header>
-              <nav>{memberTools}</nav>
+              {dedicated ? <h2>账号集成</h2> : <nav>{memberTools}</nav>}
               {createButton}
             </header>
             {tool && children}
           </section>
         ) : view === 'teams' ? (
-          <section className="mi-sheet">
+          <section className={dedicated ? 'mi-sheet mi-team-page' : 'mi-sheet'}>
             <header>
               <h2>团队管理</h2>
-              {searchInput('搜索团队', '搜索团队', query, search)}
+              {(!dedicated || teams.length > 8) && searchInput('搜索团队', '搜索团队', query, search)}
               {createButton}
             </header>
             <div className="mi-info">
@@ -268,16 +273,31 @@ export function MemberDirectory<M extends Member, T extends Team>({
                     <h3>{t.name}</h3>
                     {editTeam?.(t)}
                   </header>
-                  <p>{units.find((u) => u.id === t.id)?.count} 位团队成员</p>
-                  <p>负责人 · {t.leadName ?? '未指定'}</p>
-                  <p>
-                    {t.departmentCount ?? 0} 个部门 · {t.repoCount ?? 0} 个仓库 · {t.nodeCount ?? 0} 个节点
-                  </p>
-                  <button className="mi-link" onClick={() => choose(t.id)}>
-                    查看团队成员
-                    <ChevronRight size={15} />
-                  </button>
-                  {teamActions?.(t)}
+                  <p>{t.memberCount ?? units.find((u) => u.id === t.id)?.count} 位团队成员</p>
+                  {dedicated && teamHref ? (
+                    <>
+                      <a className="mi-link" href={teamHref(t, 'info')}>
+                        进入团队
+                        <ChevronRight size={16} />
+                      </a>
+                      <a className="mi-link" href={teamHref(t, 'members')}>
+                        团队权限配置
+                        <ChevronRight size={16} />
+                      </a>
+                    </>
+                  ) : (
+                    <>
+                      <p>负责人 · {t.leadName ?? '未指定'}</p>
+                      <p>
+                        {t.departmentCount ?? 0} 个部门 · {t.repoCount ?? 0} 个仓库 · {t.nodeCount ?? 0} 个节点
+                      </p>
+                      <button className="mi-link" onClick={() => choose(t.id)}>
+                        查看团队成员
+                        <ChevronRight size={15} />
+                      </button>
+                      {teamActions?.(t)}
+                    </>
+                  )}
                 </article>
               ))}
             </div>
@@ -300,13 +320,7 @@ export function MemberDirectory<M extends Member, T extends Team>({
                               ? '平台'
                               : g.code === 'machine_owner'
                                 ? '动态归属'
-                                : [
-                                      'org_admin',
-                                      'security_admin',
-                                      'operator',
-                                      'env_template_admin',
-                                      'budget_admin',
-                                    ].includes(g.code)
+                                : organizationOnlyRoles.has(g.code)
                                   ? '组织'
                                   : '团队与审批') === scope,
                         )

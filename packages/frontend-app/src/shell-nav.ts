@@ -80,7 +80,16 @@ const items: readonly [string, string, keyof typeof icons | ReturnType<typeof sh
   ['/insights/analytics', '洞察', shellIcon('barChart')],
   ['/insights/costs', '洞察', shellIcon('coin')],
   ['/insights/activity', '洞察', shellIcon('activity')],
-  ['/admin/members', '组织管理', shellIcon('users')],
+  ['/admin/organization', '组织管理', 'Settings'],
+  ['/admin/roles', '组织管理', shellIcon('users')],
+  ['/admin/timezone', '组织管理', 'Settings'],
+  ['/admin/teams', '组织管理', shellIcon('users')],
+  ['/admin/credentials', '组织管理', shellIcon('shieldCheck')],
+  ['/admin/info', '团队配置', 'Settings'],
+  ['/admin/members', '账号和成员', shellIcon('users')],
+  ['/admin/accounts', '账号和成员', shellIcon('users')],
+  ['/admin/member-security', '账号和成员', shellIcon('shieldCheck')],
+  ['/admin/user-groups', '账号与成员', shellIcon('users')],
   ['/admin/dispatch', '组织管理', shellIcon('grid')],
   ['/admin/traces', '组织管理', shellIcon('traces')],
   ['/admin/nodes', '组织管理', shellIcon('server')],
@@ -88,12 +97,14 @@ const items: readonly [string, string, keyof typeof icons | ReturnType<typeof sh
   ['/admin/env-templates', '治理与安全', shellIcon('terminal')],
   ['/admin/integrations', '治理与安全', 'Plug'],
   ['/admin/open-access', '治理与安全', 'Network'],
-  ['/admin/plugins', '治理与安全', shellIcon('box')],
   ['/admin/proactive', '治理与安全', shellIcon('inbox')],
   ['/admin/merge-rules', '治理与安全', shellIcon('gitMerge')],
   ['/admin/budgets', '治理与安全', shellIcon('coin')],
   ['/admin/usage-insights', '治理与安全', shellIcon('barChart')],
-  ['/admin/audit', '治理与安全', shellIcon('activity')],
+  ['/admin/audit', '系统安全', shellIcon('activity')],
+  ['/admin/watermark', '系统安全', shellIcon('shieldCheck')],
+  ['/admin/mail', '系统设置', 'Settings'],
+  ['/admin/sms', '系统设置', 'Settings'],
   ['/admin/platform/orgs', '平台设置', 'Building2'],
   ['/admin/platform/settings', '平台设置', 'Settings'],
   ['/admin/platform/telemetry', '平台设置', 'Cloud'],
@@ -105,7 +116,7 @@ const shellLabels: Readonly<Record<string, string>> = {
   '/works': '工作',
   '/todos': '收件箱',
   '/specs': '规格',
-  '/admin/members': '组织与团队管理',
+  '/admin/members': '组织成员管理',
   '/admin/budgets': '组织预算与成本总览',
   '/admin/env-templates': '环境模板',
   '/admin/platform/settings': '平台基础设置',
@@ -113,7 +124,6 @@ const shellLabels: Readonly<Record<string, string>> = {
   '/admin/dispatch': '调度',
   '/admin/nodes': '节点',
   '/admin/integrations': '集成',
-  '/admin/plugins': '插件',
   '/admin/proactive': '主动工作',
   '/admin/merge-rules': '自动合并规则',
   '/admin/usage-insights': '使用洞察',
@@ -138,9 +148,17 @@ const anchors: Record<string, string> = { 库: 'library', 洞察: 'insights', �
 /** Presentation only. Call after registry permission filtering. */
 export function groupShellNav(visible: readonly NavItemExtension[], team = false) {
   const teamLabels: Record<string, string> = {
-    '/admin/members': '团队成员与部门',
+    '/admin/members': '成员管理',
     '/admin/budgets': '团队预算',
     '/admin/usage-insights': '团队使用洞察',
+  };
+  const teamGroups: Record<string, string> = {
+    '/admin/info': '团队配置',
+    '/admin/members': '账号与成员',
+    '/admin/user-groups': '账号与成员',
+    '/admin/dispatch': '执行管理',
+    '/admin/traces': '执行管理',
+    '/admin/nodes': '执行管理',
   };
   const sorted = visible
     .filter(
@@ -161,7 +179,7 @@ export function groupShellNav(visible: readonly NavItemExtension[], team = false
       const label = (team ? teamLabels[item.path] : undefined) ?? shellLabels[item.path] ?? item.label;
       return {
         item,
-        group: team ? (group === '组织管理' ? '团队管理' : '团队治理') : group,
+        group: team ? (teamGroups[item.path] ?? '团队治理') : group,
         Icon,
         label,
         sidebarLabel: sidebarLabels[item.path] ?? label,

@@ -169,7 +169,7 @@ export function createPersonalSettingsService(options: CreatePersonalSettingsSer
         id: newId('mpr'),
         orgId,
         memberId,
-        timezone: DEFAULT_TIMEZONE,
+        timezone: (await options.directoryRepository.getOrganization(orgId))?.timezone ?? DEFAULT_TIMEZONE,
         theme: 'system',
         defaultOrgId: orgId,
         defaultTeamId: null,
@@ -187,7 +187,11 @@ export function createPersonalSettingsService(options: CreatePersonalSettingsSer
         orgId: input.orgId,
         memberId: input.memberId,
         options: { mail: parsed.mail, onboarding: parsed.onboarding },
-        timezone: parsed.timezone ?? existing?.timezone ?? DEFAULT_TIMEZONE,
+        timezone:
+          parsed.timezone ??
+          existing?.timezone ??
+          (await options.directoryRepository.getOrganization(input.orgId))?.timezone ??
+          DEFAULT_TIMEZONE,
         theme: parsed.theme ?? existing?.theme ?? 'system',
         defaultOrgId: parsed.defaultOrgId !== undefined ? parsed.defaultOrgId : (existing?.defaultOrgId ?? input.orgId),
         defaultTeamId: parsed.defaultTeamId !== undefined ? parsed.defaultTeamId : (existing?.defaultTeamId ?? null),
@@ -226,7 +230,11 @@ export function createPersonalSettingsService(options: CreatePersonalSettingsSer
         notificationPreferences,
         personalAccessTokens,
         authorizedClients,
-        orgMaxPatDays: Math.min(MAX_PAT_TTL_DAYS, org?.maxPatDays ?? MAX_PAT_TTL_DAYS),
+        orgMaxPatDays: Math.min(
+          MAX_PAT_TTL_DAYS,
+          org?.maxPatDays ?? MAX_PAT_TTL_DAYS,
+          org?.memberPatDays ?? MAX_PAT_TTL_DAYS,
+        ),
       };
     },
 
@@ -245,7 +253,11 @@ export function createPersonalSettingsService(options: CreatePersonalSettingsSer
 
       const parsed = CreatePatInputSchema.parse(input.payload);
       const org = await options.directoryRepository.getOrganization(input.orgId);
-      const maxAllowedDays = Math.min(MAX_PAT_TTL_DAYS, org?.maxPatDays ?? MAX_PAT_TTL_DAYS);
+      const maxAllowedDays = Math.min(
+        MAX_PAT_TTL_DAYS,
+        org?.maxPatDays ?? MAX_PAT_TTL_DAYS,
+        org?.memberPatDays ?? MAX_PAT_TTL_DAYS,
+      );
 
       if (parsed.expiresInDays > maxAllowedDays) {
         throw new FasrunError(

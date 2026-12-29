@@ -71,6 +71,8 @@ describe('TC-UI-006: Admin Console M4 Governance & Connect Frontend (C1/C4/C6/C7
     try {
       expect(c4.container.querySelector('[data-testid="page-admin-members"]')).not.toBeNull();
       expect(c4.container.textContent).toContain('陈明远');
+      expect(c4.container.querySelector('.om-body')).toBeTruthy();
+      act(() => c4.container.querySelector<HTMLButtonElement>('[data-testid=om-advanced]')!.click());
       const team = c4.container.querySelector('.tm-main')!;
       expect(team.textContent).toContain('周景行');
       expect(team.textContent).toContain('顾星辰');
@@ -168,8 +170,17 @@ describe('TC-UI-006: Admin Console M4 Governance & Connect Frontend (C1/C4/C6/C7
         role: 'org_admin',
         initialPath: '/admin/members',
         expectedNavIds: [
+          'identity.nav.admin.organization',
+          'identity.nav.admin.roles',
+          'identity.nav.admin.timezone',
+          'identity.nav.admin.teams',
+          'identity.nav.admin.credentials',
           'identity.nav.admin.members',
-          'governance.nav.admin.plugins',
+          'identity.nav.admin.accounts',
+          'identity.nav.admin.member-security',
+          'identity.nav.admin.watermark',
+          'identity.nav.admin.mail',
+          'identity.nav.admin.sms',
           'governance.nav.admin.budgets',
           'governance.nav.admin.audit',
           'governance.nav.admin.security',
@@ -181,7 +192,7 @@ describe('TC-UI-006: Admin Console M4 Governance & Connect Frontend (C1/C4/C6/C7
       {
         role: 'security_admin',
         initialPath: '/admin/security-policies',
-        expectedNavIds: ['governance.nav.admin.plugins', 'governance.nav.admin.audit', 'governance.nav.admin.security'],
+        expectedNavIds: ['governance.nav.admin.audit', 'governance.nav.admin.security'],
       },
       {
         role: 'budget_admin',

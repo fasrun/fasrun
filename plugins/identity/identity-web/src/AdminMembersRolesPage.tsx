@@ -1,3 +1,4 @@
+import { Dialog, PenLine } from '@fasrun/ui';
 import { OverlayPortal, Select } from '@fasrun/ui';
 // C4 Members, Roles, Directory Sync, Service Accounts & 5-Step Offboarding Page (SF-8 T011, D-9, R-identity-007, TC-UI-006).
 import { useState, type FormEvent } from 'react';
@@ -10,6 +11,7 @@ import {
   type ServiceAccountScopeType,
 } from '@fasrun/plugin-identity-common';
 import { AlertTriangle, Ban, Button, Card, CheckCircle2, KeyRound, Plus, ShieldCheck, TabularNumber } from '@fasrun/ui';
+import { OrganizationMembers } from './OrganizationMembers.js';
 import { MemberDirectory, type DirectoryView } from './MemberDirectory.js';
 import { TeamMemberTable } from './TeamMemberTable.js';
 import { memberStyles } from './member-styles.js';
@@ -246,6 +248,8 @@ import { MemberManagement, type MemberApi } from './MemberManagement.js';
 export interface AdminMembersRolesPageProps {
   directoryFailed?: boolean;
   retryDirectory?: () => void;
+  initialView?: DirectoryView;
+  organizationDirectory?: boolean;
   liveDirectory?: MemberApi | null;
 
   readonly orgName?: string;
@@ -297,6 +301,8 @@ export function AdminMembersRolesPage(props: AdminMembersRolesPageProps) {
         ])}
         orgName={props.orgName}
         api={props.liveDirectory}
+        initialView={props.initialView}
+        organizationDirectory={!!props.organizationDirectory}
         canManageServiceAccounts={!!props.canManageServiceAccounts}
       />
     ) : props.directoryFailed ? (
@@ -313,6 +319,8 @@ export function AdminMembersRolesPage(props: AdminMembersRolesPageProps) {
   );
 }
 function PreviewMembers({
+  initialView = 'members',
+  organizationDirectory,
   orgName = '星河科技',
   teamName = '平台研发组',
   previewTeamId = null,
@@ -332,7 +340,11 @@ function PreviewMembers({
   onRevokeServiceAccountToken,
 }: AdminMembersRolesPageProps) {
   const [initialNode, focusTeam] = useState('root');
-  const [activeTab, setActiveTab] = useState<DirectoryView>('members');
+  const [advanced, setAdvanced] = useState(false);
+  const dedicated = initialView === 'teams' || initialView === 'sync';
+  const [sampleTeams, updateTeams] = useState<{ id: string; name: string; memberCount: number }[]>();
+  const [editing, edit] = useState<{ id: string; name: string }>();
+  const [activeTab, setActiveTab] = useState<DirectoryView>(initialView);
   const [localMembers, setLocalMembers] = useState<readonly OrgMemberView[]>(initialMembers ?? XINGHE_ORG_MEMBERS);
   const [localSyncRuns, setLocalSyncRuns] = useState<readonly DirectorySyncRunView[]>(
     initialSyncRuns ?? XINGHE_DIRECTORY_SYNC_RUNS,
@@ -387,13 +399,13 @@ function PreviewMembers({
     teams: member.teamName.endsWith('（组织级）') ? [] : [{ id: member.teamName, name: member.teamName }],
     roles: member.roles.map((roleCode) => ({ roleCode, scopeName: member.teamName })),
   }));
-  const directoryTeams = [...new Set(directoryMembers.flatMap((member) => member.teams.map((t) => t.name)))].map(
-    (name) => ({
+  const directoryTeams =
+    sampleTeams ??
+    [...new Set(directoryMembers.flatMap((member) => member.teams.map((t) => t.name)))].map((name) => ({
       id: name,
       name,
       memberCount: members.filter((member) => member.active && member.teamName === name).length,
-    }),
-  );
+    }));
   // Preview fixtures have a team label only. Live data is always keyed by authenticated IDs.
   const sampleMembers = directoryMembers.filter((m) => m.teamName === teamName);
   const previewTeam = {
@@ -1040,71 +1052,152 @@ function PreviewMembers({
   return (
     <div data-testid="page-admin-members" className="fr-list-page member-directory">
       <style>{memberStyles}</style>
-      <div className="mi-breadcrumb">
-        {orgName} / {!previewTeamId ? '全部团队' : teamName}
-      </div>
-      <MemberDirectory
-        teamPanel={
-          <>
-            {(roleFeedback || offboardingReport) && toolPanels}
-            <TeamMemberTable
-              orgName={orgName}
-              initialNode={initialNode}
-              onInvitations={() => setActiveTab('invitations')}
-              rowActions={(id) => {
-                const row = directoryMembers.find((m) => m.id === id);
-                return row && renderActions(row);
+      {organizationDirectory ? (
+        advanced || activeTab !== 'members' ? (
+          <div>
+            <Button
+              size="sm"
+              onClick={() => {
+                setAdvanced(false);
+                setActiveTab('members');
               }}
-              data={{
-                teamId: previewTeamId,
-                canAdmin,
-                teams: previewTeamId
-                  ? [previewTeam]
-                  : directoryTeams.map((t) => ({ ...t, slug: t.id, nodeCount: 0, repoCount: 0 })),
-                departments: [],
-                members: (previewTeamId ? sampleMembers : directoryMembers).map((m) => ({
-                  ...m,
-                  teams: previewTeamId ? [previewTeam] : m.teams,
-                  roles: m.roles.map((r) => ({ ...r, assignmentId: m.id + r.roleCode })),
-                })),
-                invitations: [],
-                runs: [],
-                accounts: [],
-                links: [],
-              }}
-              orgTools={
-                <>
-                  {canAdmin && <button onClick={() => setActiveTab('sync')}>目录同步与关联</button>}
-                  {canManageServiceAccounts && (
-                    <button onClick={() => setActiveTab('service-accounts')}>服务账号</button>
-                  )}
-                </>
+            >
+              返回组织成员
+            </Button>
+          </div>
+        ) : null
+      ) : (
+        !dedicated && (
+          <div className="mi-breadcrumb">
+            {orgName} / {!previewTeamId ? '全部团队' : teamName}
+          </div>
+        )
+      )}
+      {editing && (
+        <Dialog
+          title={editing.id ? '编辑团队' : '新建团队'}
+          onClose={() => edit(undefined)}
+          footer={
+            <Button form="sample-team" type="submit" variant="primary">
+              保存
+            </Button>
+          }
+        >
+          <form
+            id="sample-team"
+            className="org-preferences"
+            onSubmit={(e) => {
+              e.preventDefault();
+              const name = (new FormData(e.currentTarget).get('name') as string).trim();
+              if (!name) return;
+              updateTeams(
+                editing.id
+                  ? directoryTeams.map((t) => (t.id === editing.id ? { ...t, name } : t))
+                  : [...directoryTeams, { id: name, name, memberCount: 0 }],
+              );
+              edit(undefined);
+            }}
+          >
+            <fieldset>
+              <label>
+                团队名称
+                <input name="name" required maxLength={64} defaultValue={editing.name} />
+              </label>
+              <p>预览模式，仅在当前页面生效。</p>
+            </fieldset>
+          </form>
+        </Dialog>
+      )}
+      {organizationDirectory && !advanced && activeTab === 'members' ? (
+        <>
+          <OrganizationMembers
+            members={directoryMembers}
+            teams={directoryTeams}
+            create={() => edit({ id: '', name: '' })}
+            more={(records) => {
+              setAdvanced(true);
+              setActiveTab(records ? 'invitations' : 'members');
+            }}
+          />
+        </>
+      ) : (
+        <MemberDirectory
+          dedicated={dedicated}
+          teamHref={(team, page) =>
+            '/admin/team/' + page + '?' + new URLSearchParams({ role: 'org_admin', team: team.id }).toString()
+          }
+          {...(initialView === 'teams' && canAdmin
+            ? {
+                create: { label: '新建团队', onClick: () => edit({ id: '', name: '' }) },
+                editTeam: (team: { name: string; id: string }) => (
+                  <button className="mi-edit" aria-label={'编辑团队 ' + team.name} onClick={() => edit(team)}>
+                    <PenLine size={16} />
+                  </button>
+                ),
               }
-            />
-          </>
-        }
-        onViewTeam={(id) => {
-          focusTeam('team:' + id);
-          setActiveTab('members');
-        }}
-        view={activeTab}
-        orgName={orgName}
-        renderActions={renderActions}
-        onSelect={(tab) => {
-          setActiveTab(tab);
-        }}
-        members={directoryMembers}
-        teams={directoryTeams}
-        tools={{
-          invitations: { label: '待接受邀请', count: 0 },
-          ...(canAdmin && { sync: { label: '目录同步与关联', count: unconfirmedLinksCount } }),
-          ...(canManageServiceAccounts && {
-            'service-accounts': { label: '服务账号', count: activeServiceAccountsCount },
-          }),
-        }}
-      >
-        {toolPanels}
-      </MemberDirectory>
+            : {})}
+          teamPanel={
+            <>
+              {(roleFeedback || offboardingReport) && toolPanels}
+              <TeamMemberTable
+                orgName={orgName}
+                initialNode={initialNode}
+                onInvitations={() => setActiveTab('invitations')}
+                rowActions={(id) => {
+                  const row = directoryMembers.find((m) => m.id === id);
+                  return row && renderActions(row);
+                }}
+                data={{
+                  teamId: previewTeamId,
+                  canAdmin,
+                  teams: previewTeamId
+                    ? [previewTeam]
+                    : directoryTeams.map((t) => ({ ...t, slug: t.id, nodeCount: 0, repoCount: 0 })),
+                  departments: [],
+                  members: (previewTeamId ? sampleMembers : directoryMembers).map((m) => ({
+                    ...m,
+                    teams: previewTeamId ? [previewTeam] : m.teams,
+                    roles: m.roles.map((r) => ({ ...r, assignmentId: m.id + r.roleCode })),
+                  })),
+                  invitations: [],
+                  runs: [],
+                  accounts: [],
+                  links: [],
+                }}
+                orgTools={
+                  <>
+                    {canAdmin && <button onClick={() => setActiveTab('sync')}>目录同步与关联</button>}
+                    {canManageServiceAccounts && (
+                      <button onClick={() => setActiveTab('service-accounts')}>服务账号</button>
+                    )}
+                  </>
+                }
+              />
+            </>
+          }
+          onViewTeam={(id) => {
+            focusTeam('team:' + id);
+            setActiveTab('members');
+          }}
+          view={activeTab}
+          orgName={orgName}
+          renderActions={renderActions}
+          onSelect={(tab) => {
+            setActiveTab(tab);
+          }}
+          members={directoryMembers}
+          teams={directoryTeams}
+          tools={{
+            invitations: { label: '待接受邀请', count: 0 },
+            ...(canAdmin && { sync: { label: '目录同步与关联', count: unconfirmedLinksCount } }),
+            ...(canManageServiceAccounts && {
+              'service-accounts': { label: '服务账号', count: activeServiceAccountsCount },
+            }),
+          }}
+        >
+          {toolPanels}
+        </MemberDirectory>
+      )}
     </div>
   );
 }

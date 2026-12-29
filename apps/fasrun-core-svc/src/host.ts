@@ -1245,7 +1245,14 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
     member: async (org, id) => {
       const member = await identityDirectoryRepo.getMemberById(org, id);
       if (!member?.email || member.deactivatedAt) return;
-      return { email: member.email, mail: (await personalSettingsRepo.getMemberPreference(org, id))?.mail };
+      const orgSettings = await identityDirectoryRepo.getOrganization(org);
+      return {
+        email: member.email,
+        mailSubject: orgSettings?.mailSubject,
+        mailSenderName: orgSettings?.mailSenderName,
+        notificationMailEnabled: orgSettings?.notificationMailEnabled ?? true,
+        mail: (await personalSettingsRepo.getMemberPreference(org, id))?.mail,
+      };
     },
   });
   const entryEventStreamHub = createEntryEventStreamHub();
@@ -1253,6 +1260,8 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
     (await personalSettingsRepo.getMemberPreference(org, id))?.mail;
   async function feishuRecipient(org: string, member: string) {
     if (!connectGatewayUrl || !internalToken) return;
+    const providers = (await identityDirectoryRepo.getOrganization(org))?.accountProviders;
+    if (providers && !providers.feishu) return;
     const integration = (await connectRepo.listIntegrations(org)).find(
       (i) =>
         i.provider === 'feishu' &&
@@ -2482,6 +2491,23 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
   const keycloak =
     oidcIssuer && clientId && secret ? createKeycloakAdminClient(oidcIssuer, clientId, secret) : undefined;
   const membership: MembershipRoutes = {
+    sealSmsSecret: mail.sealMailSecret,
+    accountBindings: async (org) => {
+      const providers: string[] = [];
+      for (const integration of await connectRepo.listIntegrations(org)) {
+        if (integration.disabledAt || integration.healthStatus !== 'healthy') continue;
+        if (
+          integration.provider === 'feishu' &&
+          integration.config.appId &&
+          !(integration.config.policies as { readOnly?: boolean } | undefined)?.readOnly &&
+          !integration.scope.some((id) => id.startsWith('oc_')) &&
+          (await connectRepo.listEnvelopes(org, integration.id)).some((e) => e.secretKind === 'app_secret')
+        )
+          providers.push('feishu');
+        if (integration.provider === 'custom' && integration.config['provider'] === 'slack') providers.push('slack');
+      }
+      return providers;
+    },
     githubGrants: (org, ids) => activeGithubGrants(connectDb, org, ids),
     assets: async (orgId, id) => {
       const [nodes, works, todos] = await Promise.all([

@@ -111,6 +111,8 @@ export function createScopeService(options: CreateScopeServiceOptions): ScopeSer
             .map((a) => a.roleCode),
         );
 
+        // Log access alone must not add any team to the member's workbench.
+        const orgTeamAccess = orgLevelRoles.some((role) => role !== 'org_auditor');
         const teamRoleMap = new Map<string, Set<BuiltInRoleCode>>();
         for (const a of assignments) {
           if (a.scopeType === 'team') {
@@ -132,8 +134,7 @@ export function createScopeService(options: CreateScopeServiceOptions): ScopeSer
 
         for (const teamRecord of activeTeams) {
           const directTeamRoles = teamRoleMap.get(teamRecord.id);
-          const hasAccessToTeam =
-            orgLevelRoles.length > 0 || memberTeamIds.has(teamRecord.id) || (directTeamRoles?.size ?? 0) > 0;
+          const hasAccessToTeam = orgTeamAccess || memberTeamIds.has(teamRecord.id) || (directTeamRoles?.size ?? 0) > 0;
           if (!hasAccessToTeam) continue;
 
           const combinedTeamRoles = uniqueSortedRoles([...orgLevelRoles, ...(directTeamRoles ?? [])]);
@@ -148,6 +149,7 @@ export function createScopeService(options: CreateScopeServiceOptions): ScopeSer
 
           const teamAdminRoles = combinedTeamRoles.filter(
             (role) =>
+              role !== 'org_auditor' &&
               isAdminConsoleRole(role) &&
               (role !== 'team_lead' || (memberTeamIds.has(teamRecord.id) && directTeamRoles?.has(role))),
           );
@@ -163,11 +165,13 @@ export function createScopeService(options: CreateScopeServiceOptions): ScopeSer
 
         workbenchScopes.push({
           orgId: org.id,
+          ...(org.watermarkEnabled ? { watermarkEnabled: true, watermark: org.watermark } : {}),
+          ...(org.memberSecurity ? { memberSecurity: org.memberSecurity } : {}),
           name: org.name,
           slug: org.slug,
           memberId: memberRecord.id,
           orgRoles: orgLevelRoles,
-          allTeamsOption: orgLevelRoles.length > 0 || workbenchTeams.length > 1,
+          allTeamsOption: orgTeamAccess || workbenchTeams.length > 1,
           teams: workbenchTeams,
         });
 
@@ -175,6 +179,8 @@ export function createScopeService(options: CreateScopeServiceOptions): ScopeSer
         if (orgAdminRoles.length > 0 || adminTeams.length > 0) {
           adminScopes.push({
             orgId: org.id,
+            ...(org.watermarkEnabled ? { watermarkEnabled: true, watermark: org.watermark } : {}),
+            ...(org.memberSecurity ? { memberSecurity: org.memberSecurity } : {}),
             name: org.name,
             slug: org.slug,
             memberId: memberRecord.id,
@@ -272,7 +278,7 @@ export function createScopeService(options: CreateScopeServiceOptions): ScopeSer
           targetTeam &&
           (assignments.some(
             (a) =>
-              a.scopeType === 'organization' ||
+              (a.scopeType === 'organization' && a.roleCode !== 'org_auditor') ||
               a.scopeType === 'platform' ||
               (a.scopeType === 'team' && a.scopeRefId === targetTeam.id),
           ) ||

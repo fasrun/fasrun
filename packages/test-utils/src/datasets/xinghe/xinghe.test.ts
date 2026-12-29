@@ -1,17 +1,17 @@
 // Xinghe Tech ("星河科技") dataset completeness & prefix validation (SF-1 T017, D-15, R-platform-011).
-// TC-PLATFORM-036 — R-platform-011.S3: 1 org, 4 teams, 14 built-in roles, 3 executions for SF-1051, all prefixed IDs.
+// TC-PLATFORM-036 — R-platform-011.S3: 1 org, 4 teams, 15 built-in roles, 3 executions for SF-1051, all prefixed IDs.
 import { isId } from '@fasrun/contracts-core';
 import { describe, expect, it } from 'vitest';
 import { collectXingheIds, isXingheId, XINGHE_DATASET, XINGHE_ULID_TIME_PREFIX } from './index.js';
 
 describe('Xinghe Tech example dataset (R-platform-011)', () => {
-  it('TC-PLATFORM-036 has 1 organization, 4 teams, 14 built-in roles, 3 executions for SF-1051, and example-prefixed IDs', () => {
+  it('TC-PLATFORM-036 has 1 organization, 4 teams, 15 built-in roles, 3 executions for SF-1051, and example-prefixed IDs', () => {
     expect(XINGHE_DATASET.organizations).toHaveLength(1);
     expect(XINGHE_DATASET.organizations[0]?.name).toBe('星河科技');
     expect(XINGHE_DATASET.organizations[0]?.slug).toBe('xinghe');
 
     expect(XINGHE_DATASET.teams).toHaveLength(4);
-    expect(XINGHE_DATASET.builtInRoles).toHaveLength(14);
+    expect(XINGHE_DATASET.builtInRoles).toHaveLength(15);
 
     const sf1051 = XINGHE_DATASET.works.find((work) => work.key === 'SF-1051');
     expect(sf1051).toBeDefined();
@@ -56,7 +56,7 @@ describe('Xinghe Tech example dataset (R-platform-011)', () => {
       expect(roleCodes.has(assignment.roleCode)).toBe(true);
     }
     // Every built-in role is demonstrated at least once in roleAssignments.
-    expect(new Set(XINGHE_DATASET.roleAssignments.map((a) => a.roleCode)).size).toBe(14);
+    expect(new Set(XINGHE_DATASET.roleAssignments.map((a) => a.roleCode)).size).toBe(15);
 
     // Platform auditor is never the same member as platform admin.
     const platformAdmins = new Set(

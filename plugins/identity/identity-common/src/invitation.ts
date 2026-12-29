@@ -3,6 +3,7 @@ import { BUILT_IN_ROLE_CODES } from './rbac.js';
 export const organizationOnlyRoles: ReadonlySet<string> = new Set([
   'org_admin',
   'security_admin',
+  'org_auditor',
   'budget_admin',
   'operator',
   'env_template_admin',
@@ -19,7 +20,7 @@ export const grantFields = z.object({
     .default([])
     .transform((ids) => [...new Set(ids)]),
   roleCode: z.enum(BUILT_IN_ROLE_CODES).optional(),
-  roleCodes: z.array(z.enum(BUILT_IN_ROLE_CODES)).max(14).optional(),
+  roleCodes: z.array(z.enum(BUILT_IN_ROLE_CODES)).max(BUILT_IN_ROLE_CODES.length).optional(),
   departmentId: z.string().min(1).max(64).nullish(),
 });
 export function normalizeGrant<T extends z.infer<typeof grantFields>>(input: T) {

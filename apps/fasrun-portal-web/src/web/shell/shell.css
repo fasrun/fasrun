@@ -2387,3 +2387,30 @@
   > table:is(.data-table, .node-table, .spec-table, .repo-table):not(:has(tbody > tr)) {
   height: auto;
 }
+.fr-shell .sidebar-profile {
+  display: flex;
+  align-items: center;
+}
+.fr-shell .sidebar-profile > [data-popup] {
+  min-width: 0;
+  flex: 1;
+}
+.fr-shell .sidebar-profile .sidebar-notifications {
+  width: auto;
+  min-width: 40px;
+  justify-content: center;
+  gap: 5px;
+  padding: 0 10px;
+  color: var(--fasrun-color-text-secondary);
+}
+.fr-shell .sidebar-profile .sidebar-notifications .nav-badge {
+  margin: 0;
+}
+.fr-shell.sidebar-collapsed .sidebar-profile {
+  flex-direction: column-reverse;
+  align-items: stretch;
+}
+.fr-shell.sidebar-collapsed .sidebar-profile .sidebar-notifications {
+  width: 100%;
+  padding: 0;
+}

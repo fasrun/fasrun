@@ -13,10 +13,12 @@ export function RoleChecks({
   admin,
   scope,
   initial = [],
+  locked = [],
 }: {
   admin: boolean;
   scope?: 'organization' | 'team';
   initial?: string[];
+  locked?: string[];
 }) {
   const sections = [
     ['基础角色', BASE_ROLES.filter((c) => c !== 'team_lead' || (admin && scope !== 'organization'))],
@@ -32,7 +34,14 @@ export function RoleChecks({
               <legend>{label}</legend>
               {roles.map((role) => (
                 <label key={role}>
-                  <input name="roleCodes" type="checkbox" value={role} defaultChecked={initial.includes(role)} />
+                  {locked.includes(role) && <input type="hidden" name="roleCodes" value={role} />}
+                  <input
+                    name="roleCodes"
+                    disabled={locked.includes(role)}
+                    type="checkbox"
+                    value={role}
+                    defaultChecked={initial.includes(role)}
+                  />
                   {roleLabelZh(role)}
                 </label>
               ))}
@@ -257,6 +266,7 @@ export function MemberDetails({
                 <RoleChecks
                   admin={data.canAdmin}
                   scope={scopeType}
+                  locked={p.roles.filter((r) => r.scopeRefId === scope && r.systemDefault).map((r) => r.roleCode)}
                   initial={p.roles.filter((r) => r.scopeRefId === scope).map((r) => r.roleCode)}
                 />
                 <Button variant="primary" type="submit" disabled={busy}>

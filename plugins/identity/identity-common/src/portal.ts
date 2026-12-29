@@ -1,3 +1,4 @@
+import type { Watermark, MemberSecurity } from './org-settings.js';
 // OAuth 2.0 device authorization confirmation, scope switcher, and About Fasrun (B20) contracts (SF-7 T002, D-2, R-identity-006).
 import type { BuiltInRoleCode } from './rbac.js';
 
@@ -72,6 +73,7 @@ export const ADMIN_CONSOLE_ROLE_CODES: readonly BuiltInRoleCode[] = [
   'org_admin',
   'budget_admin',
   'security_admin',
+  'org_auditor',
   'env_template_admin',
   'operator',
   'team_lead',
@@ -91,6 +93,9 @@ export interface ScopeTeamEntry {
 }
 
 export interface ScopeOrganizationEntry {
+  readonly watermarkEnabled?: boolean;
+  readonly watermark?: Watermark;
+  readonly memberSecurity?: MemberSecurity;
   readonly orgId: string;
   readonly name: string;
   readonly slug: string;

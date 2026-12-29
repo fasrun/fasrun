@@ -27,7 +27,19 @@ export function outgoingMail(options: {
     topic: string,
   ) => Promise<{ mandatory: boolean; channels: readonly string[] } | undefined>;
   document: () => Promise<Readonly<Record<string, unknown>> | undefined>;
-  member: (org: string, id: string) => Promise<{ email: string; mail?: MemberOptions['mail'] } | undefined>;
+  member: (
+    org: string,
+    id: string,
+  ) => Promise<
+    | {
+        email: string;
+        notificationMailEnabled?: boolean;
+        mailSenderName?: string | undefined;
+        mailSubject?: string | undefined;
+        mail?: MemberOptions['mail'];
+      }
+    | undefined
+  >;
 }) {
   const keyring = () => {
     if (!options.key) throw new FasrunError(ErrorCodes.VALIDATION_FAILED, 'Mail encryption is not configured');
@@ -102,6 +114,8 @@ export function outgoingMail(options: {
         ? specific
         : ((await options.preference(entry.orgId, entry.recipientMemberId, topic)) ?? specific)
       : undefined;
+    if (entry && person?.notificationMailEnabled === false && !policy?.mandatory && !mandatoryMail(scenario))
+      return 'skipped' as const;
     if (policy && !policy.channels.includes('email') && !mandatoryMail(scenario)) return 'skipped' as const;
     const todoId =
       typeof first['todoId'] === 'string' && /^tod_[a-zA-Z0-9_-]+$/.test(first['todoId']) ? first['todoId'] : undefined;
@@ -144,7 +158,15 @@ export function outgoingMail(options: {
     const envelope = (doc?.['mailSecrets'] as Record<string, ReturnType<typeof encryptSecretEnvelope>> | undefined)?.[
       config.emailProvider === 'http_api' ? 'http' : 'smtp'
     ];
-    await sendMail(config, envelope ? decryptSecretEnvelope(keyring(), envelope) : undefined, to, message);
+    const template = entry && !policy?.mandatory && !mandatoryMail(scenario) ? person : undefined;
+    await sendMail(
+      template?.mailSenderName ? { ...config, emailFromName: template.mailSenderName } : config,
+      envelope ? decryptSecretEnvelope(keyring(), envelope) : undefined,
+      to,
+      template?.mailSubject
+        ? { ...message, subject: '[' + template.mailSubject + '] ' + message.subject.replace(/^Fasrun · /, '') }
+        : message,
+    );
   }
   return {
     get configured() {

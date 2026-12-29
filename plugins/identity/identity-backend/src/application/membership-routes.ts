@@ -1,10 +1,13 @@
-import { and, eq, inArray, isNull } from 'drizzle-orm';
+import { isDefaultOrgAdmin } from '../infrastructure/rbac-repository.js';
+import { and, eq, inArray, isNull, sql } from 'drizzle-orm';
 import {
   externalAccountLink,
   member as people,
   serviceAccount,
   serviceAccountToken,
   teamMember,
+  team as teamsTable,
+  organization,
 } from '../infrastructure/schema/index.js';
 import { isRestrictedCredential } from './credential-policy.js';
 import { roleSet, batch, changeRoles, platformGrant, checkDelegate } from './membership-grants.js';
@@ -13,12 +16,16 @@ import type { FastifyInstance, FastifyRequest, FastifyReply } from 'fastify';
 import { ErrorCodes, FasrunError, newId, PLATFORM_ORG_ID } from '@fasrun/contracts-core';
 import { CreateMemberInputSchema, personName, tenantGrant, type Member } from '@fasrun/plugin-identity-common';
 import { z } from 'zod';
+import { teamUserGroups } from '../infrastructure/team-user-groups.js';
+import { teamInfoFields, organizationInfoFields } from '../infrastructure/directory-repository.js';
 import { teamDepartments } from '../infrastructure/team-department-repository.js';
 import { invitationStore, invitationTransaction } from '../infrastructure/invitation-repository.js';
 import { createInvitationService, denied, grant, type Manager, type MembershipOptions } from './invitation-service.js';
 import type { RegisterIdentityAdminRoutesOptions } from './identity-admin-routes.js';
 import { guardLastAdmin } from './member-offboarding-service.js';
 export interface MembershipRoutes extends MembershipOptions {
+  sealSmsSecret?: (value: string) => unknown;
+  accountBindings?: (org: string) => Promise<string[]>;
   githubGrants?: (org: string, ids: string[]) => Promise<Map<string, string | null>>;
   assets?: (
     org: string,
@@ -29,6 +36,20 @@ export interface MembershipRoutes extends MembershipOptions {
 }
 const name = z.string().trim().min(1).max(200),
   slug = z.string().trim().min(1).max(100);
+const logoSchema = z
+  .string()
+  .max(174764)
+  .refine((encoded) => {
+    if (encoded.length > 174764) return false;
+    const png = Buffer.from(encoded, 'base64');
+    if (png.length < 57 || png.length > 128 * 1024 || png.toString('base64') !== encoded) return false;
+    if (
+      png.toString('hex', 0, 16) !== '89504e470d0a1a0a0000000d49484452' ||
+      png.toString('hex', png.length - 12) !== '0000000049454e44ae426082'
+    )
+      return false;
+    return [png.readUInt32BE(16), png.readUInt32BE(20)].every((size) => size > 0 && size <= 2048);
+  }, '请上传 128 KB 以内、宽高不超过 2048 像素的 PNG 图片');
 const teamForm = z.object({ name, slug, leadMemberId: z.string().optional() });
 export function membershipRoutes(
   server: FastifyInstance,
@@ -227,6 +248,238 @@ export function membershipRoutes(
     if (!id || !m.teams.includes(id)) denied();
     return teamDepartments(db, m.orgId, id);
   }
+  const currentOrg = (id: string) =>
+    and(eq(organization.id, id), isNull(organization.archivedAt), isNull(organization.deactivatedAt));
+  route('GET', '/organization/info', 'admin', async ({ m }) => {
+    const [info] = await db.withOrg(m.orgId, (tx) =>
+      tx.select(organizationInfoFields).from(organization).where(currentOrg(m.orgId)),
+    );
+    if (!info) denied();
+    return { ...info, accountBindings: await o.accountBindings?.(m.orgId) };
+  });
+  const mailLabel = z
+    .string()
+    .trim()
+    .min(1)
+    .max(32)
+    .regex(/^[^<>\r\n]+$/);
+  route('PATCH', '/organization', 'admin', async ({ m, body }) => {
+    const input = z
+      .object({
+        name: z
+          .string()
+          .trim()
+          .min(1)
+          .refine((v) => Array.from(v).length <= 64)
+          .optional(),
+        logoPng: logoSchema.nullish(),
+        notificationMailEnabled: z.boolean().optional(),
+        smsSignature: z.string().trim().min(1).max(40).nullish(),
+        smsTemplateId: z
+          .string()
+          .trim()
+          .regex(/^[a-zA-Z0-9_.-]{1,100}$/)
+          .nullish(),
+        memberPatDays: z.number().int().min(1).max(90).nullish(),
+        watermarkEnabled: z.boolean().optional(),
+        mailSubject: mailLabel.optional(),
+        mailSenderName: mailLabel.optional(),
+        watermark: z
+          .object({
+            name: z.boolean(),
+            email: z.boolean(),
+            custom: z.string().trim().max(64),
+            opacity: z.number().int().min(1).max(100),
+          })
+          .strict()
+          .refine((v) => v.name || v.email || !!v.custom)
+          .optional(),
+        memberSecurity: z
+          .object({
+            passwordDays: z.number().int().min(1).max(3650).nullable(),
+            idleMinutes: z.number().int().min(1).max(525600).nullable(),
+            durationHours: z.number().int().min(1).max(8760).nullable(),
+            twoStep: z.boolean(),
+            maskEmail: z.boolean(),
+            searchOnly: z.boolean(),
+            projectOnly: z.boolean(),
+          })
+          .strict()
+          .refine((v) => !v.idleMinutes || !v.durationHours || v.idleMinutes <= 60 * v.durationHours)
+          .optional(),
+        accountProviders: z
+          .object({ feishu: z.boolean().optional(), slack: z.literal(false).optional() })
+          .strict()
+          .optional(),
+        timezone: z
+          .string()
+          .min(1)
+          .max(80)
+          .refine((zone) => {
+            try {
+              new Intl.DateTimeFormat('zh-CN', { timeZone: zone });
+              return true;
+            } catch {
+              return false;
+            }
+          })
+          .optional(),
+      })
+      .strict()
+      .refine((value) => Object.keys(value).length > 0)
+      .parse(body);
+    if (input.accountProviders?.feishu && !(await o.accountBindings?.(m.orgId))?.includes('feishu')) denied();
+    const [row] = await db.withOrg(m.orgId, (tx) =>
+      tx
+        .update(organization)
+        .set({ ...input, updatedAt: new Date(), version: sql`${organization.version}+1` })
+        .where(
+          and(
+            currentOrg(m.orgId),
+            input.memberPatDays ? sql`${organization.maxPatDays} >= ${input.memberPatDays}` : undefined,
+          ),
+        )
+        .returning({ id: organization.id }),
+    );
+    if (!row) denied();
+    const { logoPng, ...fields } = input;
+    await service.audit(m, 'organization_updated', { ...fields, logoChanged: logoPng !== undefined });
+    return row;
+  });
+  route('PUT', '/organization/sms', 'admin', async ({ m, body }) => {
+    const input = z
+      .discriminatedUnion('binding', [
+        z.object({ binding: z.literal(false) }).strict(),
+        z
+          .object({
+            binding: z.literal(true),
+            notifications: z.boolean(),
+            endpoint: z
+              .string()
+              .trim()
+              .max(1024)
+              .url()
+              .refine((value) => {
+                try {
+                  const url = new URL(value);
+                  return (
+                    ['https:', 'http:'].includes(url.protocol) &&
+                    !url.username &&
+                    !url.password &&
+                    !url.search &&
+                    !url.hash
+                  );
+                } catch {
+                  return false;
+                }
+              }),
+            token: z.string().trim().min(1).max(2048).optional(),
+          })
+          .strict(),
+      ])
+      .parse(body);
+    await db.withOrg(m.orgId, async (tx) => {
+      const [row] = await tx
+        .select({ endpoint: organization.smsEndpoint, configured: organizationInfoFields.smsTokenConfigured })
+        .from(organization)
+        .where(currentOrg(m.orgId))
+        .for('update');
+      if (!row) denied();
+      if (input.binding && !input.token && (!row.configured || row.endpoint !== input.endpoint)) denied();
+      const secret = input.binding && input.token ? o.sealSmsSecret?.(input.token) : undefined;
+      if (input.binding && input.token && !secret) denied();
+      await tx
+        .update(organization)
+        .set({
+          smsBindingEnabled: input.binding,
+          ...(input.binding ? { smsEndpoint: input.endpoint, smsNotificationsEnabled: input.notifications } : {}),
+          ...(secret ? { smsTokenEnvelope: secret } : {}),
+          updatedAt: new Date(),
+          version: sql`${organization.version}+1`,
+        })
+        .where(currentOrg(m.orgId));
+    });
+    await service.audit(m, 'organization_sms_updated', {
+      binding: input.binding,
+      notifications: input.binding && input.notifications,
+    });
+    return { id: m.orgId };
+  });
+  route('PUT', '/members/manager', 'admin', async ({ m, body }) => {
+    const { memberIds, managerMemberId } = z
+      .object({
+        memberIds: z.array(z.string().min(1).max(64)).min(1).max(200),
+        managerMemberId: z.string().min(1).max(64).nullable(),
+      })
+      .strict()
+      .parse(body);
+    await db.withOrg(m.orgId, async (tx) => {
+      await tx.execute(sql`select pg_advisory_xact_lock(hashtextextended(${m.orgId + ':membership'},0))`);
+      const rows = await tx
+        .select({ id: people.id, parent: people.managerMemberId })
+        .from(people)
+        .where(and(eq(people.orgId, m.orgId), isNull(people.deactivatedAt)));
+      const parents = new Map(rows.map((v) => [v.id, v.parent]));
+      if (memberIds.some((id) => !parents.has(id))) denied();
+      const seen = new Set(memberIds);
+      for (let id = managerMemberId; id; id = parents.get(id) ?? null) {
+        if (seen.has(id) || !parents.has(id)) denied();
+        seen.add(id);
+      }
+      await tx
+        .update(people)
+        .set({ managerMemberId, updatedAt: new Date(), version: sql`${people.version}+1` })
+        .where(and(eq(people.orgId, m.orgId), inArray(people.id, memberIds)));
+    });
+    await service.audit(m, 'member_manager_updated', { memberIds, managerMemberId });
+    return { count: memberIds.length };
+  });
+  const groupPath = '/teams/:id/user-groups';
+  route('GET', groupPath, 'lead', async ({ m, id }) => {
+    if (!m.teams.includes(id)) denied();
+    return teamUserGroups(db, m.orgId, id).read();
+  });
+  const groupName = z.object({ name: z.string().trim().min(1).max(64) }).strict();
+  const memberId = z.string().min(1).max(64);
+  for (const method of ['POST', 'PATCH', 'DELETE'] as const) {
+    route(method, method === 'POST' ? groupPath : groupPath + '/:groupId', 'lead', async ({ m, id, req, body }) => {
+      if (!m.teams.includes(id)) denied();
+      const groupId =
+        method === 'POST' ? '' : z.object({ groupId: z.string().min(1).max(64) }).parse(req.params).groupId;
+      const change =
+        method === 'POST'
+          ? groupName.parse(body)
+          : method === 'DELETE'
+            ? { delete: true as const }
+            : z
+                .union([
+                  groupName,
+                  z.object({ add: z.array(memberId).min(1).max(200) }).strict(),
+                  z.object({ remove: memberId }).strict(),
+                ])
+                .parse(body);
+      return invitationTransaction(db, m.orgId, async (s) => {
+        const result = await teamUserGroups(s.db, m.orgId, id).save(m.actorId, groupId, change);
+        await service.audit(
+          m,
+          method === 'POST' ? 'team_group_created' : method === 'DELETE' ? 'team_group_deleted' : 'team_group_updated',
+          { teamId: id, groupId: result ?? groupId, ...change },
+        );
+        return { id: result ?? groupId };
+      });
+    });
+  }
+  route('GET', '/teams/:id/info', 'lead', async ({ m, id }) => {
+    if (!m.teams.includes(id)) denied();
+    const [info] = await db.withOrg(m.orgId, (tx) =>
+      tx
+        .select(teamInfoFields)
+        .from(teamsTable)
+        .where(and(eq(teamsTable.orgId, m.orgId), eq(teamsTable.id, id), isNull(teamsTable.deactivatedAt))),
+    );
+    if (!info) denied();
+    return info;
+  });
   route('GET', '/teams/:id/directory', 'directory', async (ctx) => {
     const { m, id, store } = ctx;
     const [{ current, departments, members }, assignments, invites] = await Promise.all([
@@ -238,6 +491,7 @@ export function membershipRoutes(
       m.orgId,
       members.map((p) => p.id),
     );
+    const mask = !m.admin && (await dir.getOrganization(m.orgId))?.memberSecurity?.maskEmail;
     const visible = assignments.filter(
       (r) =>
         (r.scopeType === 'team' && r.scopeRefId === id) ||
@@ -255,12 +509,14 @@ export function membershipRoutes(
           !m.admin &&
           assignments.some((r) => r.memberId === v.id && (r.roleCode === 'org_admin' || r.roleCode === 'team_lead')),
         ...v,
+        ...(mask && v.id !== m.actorId ? { email: v.email.replace(/^[^@]+/, '***') } : {}),
         status: v.deactivatedAt ? 'deactivated' : 'active',
         teams: [current],
         roles: visible
           .filter((r) => r.memberId === v.id)
           .map((r) => ({
             assignmentId: r.id,
+            ...(isDefaultOrgAdmin(r) ? { systemDefault: true } : {}),
             roleCode: r.roleCode,
             scopeType: r.scopeType,
             scopeRefId: r.scopeRefId,
@@ -388,10 +644,16 @@ export function membershipRoutes(
     const assignments = await store.roles.listAllActiveRoleAssignments(m.orgId);
     const profiles = await db.withOrg(m.orgId, (tx) =>
       tx
-        .select({ id: people.id, title: people.title, lastActiveAt: people.lastActiveAt })
+        .select({
+          id: people.id,
+          title: people.title,
+          lastActiveAt: people.lastActiveAt,
+          ...(m.admin ? { managerMemberId: people.managerMemberId } : {}),
+        })
         .from(people)
         .where(eq(people.orgId, m.orgId)),
     );
+    const mask = !m.admin && (await dir.getOrganization(m.orgId))?.memberSecurity?.maskEmail;
     const items = all
       .map((v) => ({
         ...profiles.find((p) => p.id === v.id),
@@ -400,7 +662,7 @@ export function membershipRoutes(
         ...(teamId || links.length === 1
           ? links.find((l) => !teamId || l.team.id === teamId)?.members.find((p) => p.id === v.id)
           : {}),
-        email: v.email,
+        email: mask && v.id !== m.actorId ? v.email.replace(/^[^@]+/, '***') : v.email,
         name: v.name,
         source: v.source,
         deactivatedAt: v.deactivatedAt,
@@ -424,6 +686,7 @@ export function membershipRoutes(
           .filter((a) => a.memberId === v.id && (m.admin || (a.scopeType === 'team' && m.teams.includes(a.scopeRefId))))
           .map((a) => ({
             assignmentId: a.id,
+            ...(isDefaultOrgAdmin(a) ? { systemDefault: true } : {}),
             roleCode: a.roleCode,
             scopeType: a.scopeType,
             scopeRefId: a.scopeRefId,
@@ -560,7 +823,11 @@ export function membershipRoutes(
       if (!m.teams.includes(id)) denied();
       const input = teamForm
         .partial()
-        .extend({ leadMemberId: z.string().min(1).nullish(), revokePreviousLead: z.boolean().optional() })
+        .extend({
+          logoPng: logoSchema.nullish(),
+          leadMemberId: z.string().min(1).nullish(),
+          revokePreviousLead: z.boolean().optional(),
+        })
         .strict()
         .parse(body);
       if ((input.leadMemberId !== undefined || input.revokePreviousLead) && !m.admin) denied();
@@ -593,9 +860,15 @@ export function membershipRoutes(
       const team = await s.directory.updateTeam(m.orgId, id, {
         ...(input.name ? { name: input.name } : {}),
         ...(input.slug ? { slug: input.slug } : {}),
+        ...(input.logoPng !== undefined ? { logoPng: input.logoPng } : {}),
         ...(input.leadMemberId !== undefined ? { leadMemberId: input.leadMemberId } : {}),
       });
-      await service.audit(m, 'team_updated', { id, ...input });
+      const { logoPng, ...changes } = input;
+      await service.audit(m, 'team_updated', {
+        id,
+        ...changes,
+        ...(logoPng !== undefined ? { logoChanged: true } : {}),
+      });
       return { team };
     }),
   );

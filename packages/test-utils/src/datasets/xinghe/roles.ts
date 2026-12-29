@@ -7,7 +7,7 @@ import type { XingheBuiltInRole, XingheRoleAssignment } from './types.js';
 export const XINGHE_PROJECT_ID = xingheId('prj', '0000000000000001');
 export const XINGHE_PLATFORM_SCOPE_ID = xingheId('plt', '0000000000000001');
 
-/** All 14 built-in roles defined in 1.2 of the requirements plan (Agent identity is issued per work run). */
+/** All 15 built-in roles defined in 1.2 of the requirements plan (Agent identity is issued per work run). */
 export const XINGHE_BUILT_IN_ROLES: readonly XingheBuiltInRole[] = [
   {
     id: xingheId('rol', '0000000000000001'),
@@ -29,6 +29,13 @@ export const XINGHE_BUILT_IN_ROLES: readonly XingheBuiltInRole[] = [
     name: '组织管理员',
     scope: 'organization',
     summary: '本组织的团队、成员、角色、项目接入、组织级规范与配置',
+  },
+  {
+    id: xingheId('rol', '000000000000000F'),
+    code: 'org_auditor',
+    name: '组织审计员',
+    scope: 'organization',
+    summary: '仅查看和导出本组织审计日志',
   },
   {
     id: xingheId('rol', '0000000000000004'),
@@ -109,7 +116,7 @@ export const XINGHE_BUILT_IN_ROLES: readonly XingheBuiltInRole[] = [
   },
 ];
 
-/** Role assignments demonstrating separation of duties across all 14 built-in roles. */
+/** Role assignments demonstrating separation of duties across all 15 built-in roles. */
 export const XINGHE_ROLE_ASSIGNMENTS: readonly XingheRoleAssignment[] = [
   {
     id: xingheId('ras', '0000000000000001'),
@@ -222,6 +229,14 @@ export const XINGHE_ROLE_ASSIGNMENTS: readonly XingheRoleAssignment[] = [
     roleCode: 'merge_approver',
     scope: 'project',
     scopeRefId: XINGHE_PROJECT_ID,
+  },
+  {
+    id: xingheId('ras', '0000000000000010'),
+    orgId: XINGHE_ORG_ID,
+    memberId: XINGHE_MEMBER_IDS.linZhiyuan,
+    roleCode: 'org_auditor',
+    scope: 'organization',
+    scopeRefId: XINGHE_ORG_ID,
   },
   {
     id: xingheId('ras', '000000000000000F'),

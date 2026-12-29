@@ -3,7 +3,7 @@ import { XINGHE_BUILT_IN_ROLES } from '@fasrun/test-utils';
 import { expect, it } from 'vitest';
 import { startupPlan } from './startup-bootstrap.js';
 
-it('keeps the 14 sample roles and startup placeholders aligned with the built-in labels', () => {
+it('keeps the 15 sample roles and startup placeholders aligned with the built-in labels', () => {
   expect(Object.keys(ROLE_LABELS_ZH).sort()).toEqual([...BUILT_IN_ROLE_CODES].sort());
   expect(Object.fromEntries(XINGHE_BUILT_IN_ROLES.map((r) => [r.code, r.name]))).toEqual(ROLE_LABELS_ZH);
   expect(Object.fromEntries(startupPlan().accounts.map((a) => [a.role, a.name]))).toMatchObject({

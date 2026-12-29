@@ -1,10 +1,11 @@
-// Canonical Chinese labels for all 14 Fasrun built-in roles (1.2 角色与权限, 1.6 Figma prototype).
+// Canonical Chinese labels for all 15 Fasrun built-in roles (1.2 角色与权限, 1.6 Figma prototype).
 import type { BuiltInRoleCode } from './rbac.js';
 
 export const ROLE_LABELS_ZH: Readonly<Record<BuiltInRoleCode, string>> = {
   platform_admin: '平台管理员',
   platform_auditor: '平台审计员',
   org_admin: '组织管理员',
+  org_auditor: '组织审计员',
   budget_admin: '预算管理员',
   security_admin: '安全管理员',
   env_template_admin: '环境管理员',

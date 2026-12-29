@@ -22,6 +22,7 @@ export const team = identitySchema.table(
     orgId: text('org_id').notNull(),
     name: text('name').notNull(),
     slug: text('slug').notNull(),
+    logoPng: text('logo_png'),
     leadMemberId: text('lead_member_id'),
     syncSource: text('sync_source').notNull().default('manual'),
     deactivatedAt: timestamp('deactivated_at', { withTimezone: true }),
@@ -36,6 +37,7 @@ export const team = identitySchema.table(
     foreignKey({ name: 'fk_team_lead', columns: [t.orgId, t.leadMemberId], foreignColumns: [member.orgId, member.id] }),
     idCheck(t.orgId, 'org'),
     check('ck_team_name_length', sql`char_length(${t.name}) >= 1 and char_length(${t.name}) <= 200`),
+    check('ck_team_logo_png_size', sql`octet_length(${t.logoPng}) <= 174764`),
     check('ck_team_slug_length', sql`char_length(${t.slug}) >= 1 and char_length(${t.slug}) <= 100`),
     check('ck_team_sync_source', sql`${t.syncSource} in ('manual', 'idp', 'scim')`),
     check('ck_team_version_positive', sql`${t.version} >= 1`),
@@ -55,6 +57,7 @@ export const member = identitySchema.table(
     source: text('source').notNull().default('idp'),
     lastActiveAt: timestamp('last_active_at', { withTimezone: true }),
     title: text('title'),
+    managerMemberId: text('supervisor_member_id'),
     externalSubject: text('external_subject'),
     deactivatedAt: timestamp('deactivated_at', { withTimezone: true }),
     createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
@@ -65,6 +68,10 @@ export const member = identitySchema.table(
   (t) => [
     primaryKey({ name: 'pk_member', columns: [t.id] }),
     idCheck(t.id, 'mem'),
+    foreignKey({ name: 'fk_member_manager', columns: [t.managerMemberId], foreignColumns: [t.id] }).onDelete(
+      'restrict',
+    ),
+    check('ck_member_manager', sql`${t.managerMemberId} <> ${t.id}`),
     idCheck(t.orgId, 'org'),
     check('ck_member_name_length', sql`char_length(${t.name}) >= 1 and char_length(${t.name}) <= 200`),
     check('ck_member_email_length', sql`char_length(${t.email}) >= 3 and char_length(${t.email}) <= 320`),
@@ -307,5 +314,61 @@ export const teamMemberDepartment = identitySchema.table(
     uniqueIndex('uq_tmd_primary')
       .on(t.orgId, t.teamId, t.memberId)
       .where(sql`${t.isPrimary}`),
+  ],
+);
+
+export const teamUserGroup = identitySchema.table(
+  'team_user_group',
+  {
+    id: text('id').notNull(),
+    orgId: text('org_id').notNull(),
+    teamId: text('team_id').notNull(),
+    name: text('name').notNull(),
+    createdBy: text('created_by').notNull(),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+    version: integer('version').notNull().default(1),
+  },
+  (t) => [
+    primaryKey({ name: 'pk_team_user_group', columns: [t.id] }),
+    idCheck(t.id, 'tug'),
+    idCheck(t.orgId, 'org'),
+    check('ck_team_user_group_name', sql`char_length(${t.name}) BETWEEN 1 AND 64`),
+    foreignKey({ name: 'fk_tug_team', columns: [t.orgId, t.teamId], foreignColumns: [team.orgId, team.id] }).onDelete(
+      'cascade',
+    ),
+    uniqueIndex('uq_tug_team_id').on(t.orgId, t.teamId, t.id),
+    uniqueIndex('uq_tug_name').on(t.orgId, t.teamId, t.name),
+  ],
+);
+
+export const teamUserGroupMember = identitySchema.table(
+  'team_user_group_member',
+  {
+    id: text('id').notNull(),
+    orgId: text('org_id').notNull(),
+    teamId: text('team_id').notNull(),
+    groupId: text('group_id').notNull(),
+    memberId: text('member_id').notNull(),
+    createdBy: text('created_by').notNull(),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+    version: integer('version').notNull().default(1),
+  },
+  (t) => [
+    primaryKey({ name: 'pk_team_user_group_member', columns: [t.id] }),
+    idCheck(t.id, 'tgm'),
+    idCheck(t.orgId, 'org'),
+    foreignKey({
+      name: 'fk_tgm_group',
+      columns: [t.orgId, t.teamId, t.groupId],
+      foreignColumns: [teamUserGroup.orgId, teamUserGroup.teamId, teamUserGroup.id],
+    }).onDelete('cascade'),
+    foreignKey({
+      name: 'fk_tgm_member',
+      columns: [t.orgId, t.teamId, t.memberId],
+      foreignColumns: [teamMember.orgId, teamMember.teamId, teamMember.memberId],
+    }).onDelete('cascade'),
+    uniqueIndex('uq_tgm_link').on(t.orgId, t.teamId, t.groupId, t.memberId),
   ],
 );

@@ -1,0 +1,188 @@
+import { useEffect, useState, type ReactNode } from 'react';
+import { Button, ChevronRight, ConfirmDialog, Dialog, Info, ProviderLogo } from '@fasrun/ui';
+import type { AccountProviders } from '@fasrun/plugin-identity-common';
+import type { OrganizationInfoProps } from './ScopeInfoPage.js';
+import { SettingSwitch } from './OrganizationSecurity.js';
+const labels = { feishu: '飞书（服务商应用）', slack: 'Slack' };
+type Provider = keyof typeof labels;
+type Profile = { accountProviders: AccountProviders | null; accountBindings?: Provider[] };
+export function OrganizationAccounts({ api, children }: OrganizationInfoProps & { children: ReactNode }) {
+  const [profile, load] = useState<Profile | undefined>(api ? undefined : { accountProviders: { feishu: false } });
+  const [detail, select] = useState<Provider>();
+  const [busy, working] = useState(false),
+    [error, fail] = useState(''),
+    [modal, show] = useState('');
+  const [revision, retry] = useState(0);
+  const read = api?.read;
+  useEffect(() => {
+    if (!read) return;
+    const controller = new AbortController();
+    void read<Profile>('organization/info', controller.signal)
+      .then((data) => {
+        if (!controller.signal.aborted) load(data);
+      })
+      .catch(() => {
+        if (!controller.signal.aborted) fail('账号集成加载失败');
+      });
+    return () => controller.abort();
+  }, [read, revision]);
+  if (!profile)
+    return error ? (
+      <Button
+        onClick={() => {
+          fail('');
+          retry((v) => v + 1);
+        }}
+      >
+        重试
+      </Button>
+    ) : (
+      <p>正在加载…</p>
+    );
+  const bound = profile.accountBindings ?? [];
+  const providers = profile.accountProviders ?? {
+    feishu: bound.includes('feishu'),
+    ...(bound.includes('slack') ? { slack: false } : {}),
+  };
+  const options = Object.keys(labels) as Provider[];
+  const available = options.filter((k) => providers[k] === undefined);
+  async function change(k: Provider, value: boolean | undefined) {
+    if (busy || !profile) return;
+    working(true);
+    fail('');
+    const next = { ...providers };
+    if (value === undefined) delete next[k];
+    else next[k] = value;
+    try {
+      await api?.write('organization', { accountProviders: next }, 'PATCH');
+      load({ ...profile, accountProviders: next });
+      show('');
+      select(value === undefined ? undefined : k);
+    } catch {
+      fail('更新失败，请检查连接器状态或稍后重试');
+    } finally {
+      working(false);
+    }
+  }
+  const status = (k: Provider) => (
+    <div className="oa-status">
+      启用状态<span>{!providers[k] ? '未开启' : bound.includes(k) ? '已开启' : '绑定失效'}</span>
+    </div>
+  );
+  const help = (
+    <button className="os-link" type="button" onClick={() => show('账号集成帮助')}>
+      {detail ? '帮助手册' : '了解更多'}
+    </button>
+  );
+  return (
+    <div className="org-settings oa-page">
+      {detail ? (
+        <>
+          <h2>
+            <button onClick={() => select(undefined)}>账号集成</button> <ChevronRight size={16} /> {labels[detail]}
+          </h2>
+          <div className="org-hint">
+            <Info size={17} />
+            <span>
+              配置需要启用的集成功能，支持{detail === 'feishu' ? '飞书消息通知和目录同步' : 'Slack 目录同步'}。{help}
+            </span>
+          </div>
+          <section>
+            <b>基础信息</b>
+            <p>
+              1. 请在连接器中配置{detail === 'feishu' ? '飞书应用 ID 和应用密钥' : 'Slack 访问令牌'}，并完成连接检查。
+              <br />
+              2. 同步通讯录，确认外部账号与组织成员的关联。
+            </p>
+            <div className="oa-status">
+              绑定信息<span>{bound.includes(detail) ? '已绑定' : '未绑定'}</span>
+            </div>
+          </section>
+          {detail === 'feishu' && (
+            <section>
+              <SettingSwitch
+                title="消息通知"
+                value={!!providers.feishu}
+                disabled={busy || (!bound.includes(detail) && !providers.feishu)}
+                onChange={(v) => void change(detail, v)}
+              />
+              {status(detail)}
+            </section>
+          )}
+          <section>
+            <b>更多操作 </b>
+            <Button size="sm" variant="danger" disabled={busy} onClick={() => show('移除集成')}>
+              移除集成
+            </Button>
+          </section>
+        </>
+      ) : (
+        <>
+          <h2>账号集成</h2>
+          <div className="org-hint">
+            <Info size={17} />
+            <span>集成第三方企业服务平台，实现用户目录同步、外部账号关联和消息通知。{help}</span>
+          </div>
+          <div className="oa-actions">
+            <Button variant="primary" size="sm" disabled={!available.length} onClick={() => show('添加账号集成')}>
+              添加账号集成
+            </Button>
+          </div>
+          {options
+            .filter((k) => providers[k] !== undefined)
+            .map((k) => (
+              <article key={k}>
+                <header>
+                  <i>{k === 'feishu' ? <ProviderLogo platform="feishu" size={24} /> : 'S'}</i>
+                  <strong>{labels[k]}</strong>
+                  <button onClick={() => select(k)}>
+                    查看详情 <ChevronRight size={16} />
+                  </button>
+                </header>
+                <div>
+                  <b>{k === 'feishu' ? '消息通知' : '目录同步'}</b>
+                  {k === 'feishu' ? (
+                    status(k)
+                  ) : (
+                    <div className="oa-status">
+                      绑定信息<span>{bound.includes(k) ? '已绑定' : '未绑定'}</span>
+                    </div>
+                  )}
+                </div>
+              </article>
+            ))}
+          {!Object.keys(providers).length && <p>暂无账号集成</p>}
+        </>
+      )}
+      <details>
+        <summary>目录同步与关联</summary>
+        {children}
+      </details>
+      {!modal && error && <p role="alert">{error}</p>}
+      {modal === '移除集成' && detail ? (
+        <ConfirmDialog
+          title={modal}
+          confirmLabel="移除"
+          closeDisabled={busy}
+          onClose={() => show('')}
+          onConfirm={() => void change(detail, undefined)}
+        >
+          移除{labels[detail]}后将停用该项集成，已有成员、账号关联和连接器会保留。{error && <p role="alert">{error}</p>}
+        </ConfirmDialog>
+      ) : (
+        modal && (
+          <Dialog title={modal} closeDisabled={busy} onClose={() => show('')}>
+            {modal === '添加账号集成'
+              ? available.map((k) => (
+                  <Button key={k} disabled={busy} onClick={() => void change(k, false)}>
+                    {labels[k]}
+                  </Button>
+                ))
+              : '在此添加飞书或 Slack，配置可用的连接器后，通过目录同步与关联导入成员。开启飞书通知还需配置消息网关并完成个人账号绑定。'}
+            {error && <p role="alert">{error}</p>}
+          </Dialog>
+        )
+      )}
+    </div>
+  );
+}

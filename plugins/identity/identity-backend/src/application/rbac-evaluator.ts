@@ -78,6 +78,13 @@ export function assignmentCoversScope(
     (target.orgId !== PLATFORM_ORG_ID || assignment.scopeType !== 'platform')
   )
     return false;
+  if (
+    assignment.roleCode === 'org_auditor' &&
+    (assignment.scopeType !== 'organization' ||
+      assignment.scopeRefId !== target.orgId ||
+      target.orgId === PLATFORM_ORG_ID)
+  )
+    return false;
   switch (assignment.scopeType) {
     case 'platform':
       return !target.scope?.platformId || assignment.scopeRefId === target.scope.platformId;
@@ -224,6 +231,7 @@ export function evaluateAuthz(input: {
   const { request, assignments, rules } = input;
   const effectiveRoles = new Set<BuiltInRoleCode>();
   for (const assignment of assignments) {
+    if (assignment.roleCode === 'org_auditor' && request.principalKind && request.principalKind !== 'member') continue;
     if (assignmentCoversScope(assignment, request)) {
       effectiveRoles.add(assignment.roleCode);
     }
@@ -302,6 +310,8 @@ export function createAuthzService(options: {
   const clock = options.clock ?? (() => new Date());
   return {
     async assignRole(input) {
+      if (input.roleCode === 'org_auditor' && (input.scopeType !== 'organization' || input.orgId === PLATFORM_ORG_ID))
+        throw new FasrunError(ErrorCodes.FORBIDDEN, '组织审计员仅适用于当前组织');
       const platform =
         input.scopeType === 'platform' || input.roleCode === 'platform_admin' || input.roleCode === 'platform_auditor';
       if (platform || (input.scopeType === 'organization' && input.scopeRefId !== input.orgId)) {

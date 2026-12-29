@@ -329,6 +329,7 @@ it('requires the selected team and current manager rights for reading and moving
     {
       database,
       audit,
+      sealSmsSecret: () => ({ ciphertext: 'test-envelope' }),
       session: () => Promise.resolve(undefined),
       stats: () => Promise.resolve(() => ({ repoCount: 0, nodeCount: 0 })),
       subject: () => Promise.resolve(undefined),
@@ -362,6 +363,39 @@ it('requires the selected team and current manager rights for reading and moving
     credentialKind = 'oidc';
     await grant('viewer', b.id);
     expect((await call(b.id, 'departments', { name: 'Wrong' })).statusCode).toBe(403);
+    expect((await call(b.id, 'user-groups')).statusCode).toBe(403);
+    expect((await call(b.id, 'user-groups', { name: '禁止' })).statusCode).toBe(403);
+    const group = await call(a.id, 'user-groups', { name: '外包' });
+    expect(group.statusCode, group.body).toBe(200);
+    const groupId = group.json<{ id: string }>().id;
+    const changeGroup = (payload: object) =>
+      app.inject({ url: '/identity/teams/' + a.id + '/user-groups/' + groupId, method: 'PATCH', payload });
+    expect((await call(a.id, 'user-groups', { name: '外包' })).statusCode).toBe(409);
+    expect((await changeGroup({ add: [alice.id, newId('mem')] })).statusCode).toBe(409);
+    expect((await call(a.id, 'user-groups')).json()).toMatchObject({ items: [{ memberIds: [] }] });
+    expect((await changeGroup({ add: [alice.id, alice.id] })).statusCode).toBe(200);
+    expect((await changeGroup({ name: '协作组' })).statusCode).toBe(200);
+    expect((await call(a.id, 'user-groups')).json()).toMatchObject({
+      items: [{ name: '协作组', memberIds: [alice.id] }],
+    });
+    expect((await changeGroup({ remove: alice.id })).statusCode).toBe(200);
+    expect((await call(a.id, 'user-groups')).json()).toMatchObject({ items: [{ memberIds: [] }] });
+    expect(
+      (await app.inject({ url: '/identity/teams/' + a.id + '/user-groups/' + groupId, method: 'DELETE' })).statusCode,
+    ).toBe(200);
+    expect((await call(a.id, 'user-groups')).json()).toMatchObject({ items: [] });
+    const saveTeam = (id: string, payload: object) =>
+      app.inject({ url: '/identity/teams/' + id, method: 'PATCH', payload });
+    const logoPng = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+sZ9sAAAAASUVORK5CYII=';
+    expect((await call(b.id, 'info')).statusCode).toBe(403);
+    expect((await saveTeam(b.id, { logoPng })).statusCode).toBe(403);
+    expect((await saveTeam(a.id, { logoPng: 'PHN2Zz4=' })).statusCode).toBe(422);
+    expect((await saveTeam(a.id, { name: '研发一组', logoPng })).statusCode).toBe(200);
+    expect((await call(a.id, 'info')).json()).toEqual({ name: '研发一组', logoPng });
+    expect((await call(a.id)).body).not.toContain(logoPng);
+    expect(JSON.stringify(await audit.list!(orgId))).not.toContain(logoPng);
+    expect((await saveTeam(a.id, { logoPng: null })).statusCode).toBe(200);
+    expect((await call(a.id, 'info')).json()).toEqual({ name: '研发一组', logoPng: null });
     const created = await call(a.id, 'departments', { name: '开发' });
     expect(created.statusCode, created.body).toBe(200);
     const response = await call(a.id);
@@ -417,7 +451,93 @@ it('requires the selected team and current manager rights for reading and moving
     await repository.removeMemberFromTeam(orgId, a.id, bob.id);
     teamId = b.id;
     expect((await call(b.id)).statusCode).toBe(403);
+    await repository.createOrganization({ id: orgId, name: '组织', slug: 'org', createdBy: actorId });
+    const updateOrg = (payload: object) => app.inject({ method: 'PATCH', url: '/identity/organization', payload });
+    expect((await updateOrg({ name: '禁止' })).statusCode).toBe(403);
     await grant('org_admin', orgId);
+    const system = await roles.insertRoleAssignment({
+      orgId,
+      memberId: bob.id,
+      roleCode: 'org_admin',
+      scopeType: 'organization',
+      scopeRefId: orgId,
+      createdBy: 'system:startup',
+    });
+    const revoke = await app.inject({ method: 'POST', url: '/identity/roles/' + system.id + '/revoke', payload: {} });
+    expect(revoke.statusCode, revoke.body).toBe(409);
+    expect(
+      (
+        await app.inject({
+          method: 'PUT',
+          url: '/identity/members/' + bob.id + '/roles',
+          payload: { scopeType: 'organization', scopeRefId: orgId, roleCodes: [] },
+        })
+      ).statusCode,
+    ).toBe(409);
+    const preview = await app.inject({ method: 'GET', url: '/identity/members/' + bob.id + '/offboarding-preview' });
+    expect(preview.json()).toMatchObject({ canOffboard: false, blockedReason: '系统默认组织管理员不可移除' });
+    const directoryResult = await app.inject({ method: 'GET', url: '/identity/members' });
+    expect(
+      directoryResult.json<{ items: { id: string; roles: unknown[] }[] }>().items.find((m) => m.id === bob.id)?.roles,
+    ).toContainEqual(expect.objectContaining({ assignmentId: system.id, systemDefault: true }));
+    const manage = (person: string, manager: string | null) =>
+      app.inject({
+        method: 'PUT',
+        url: '/identity/members/manager',
+        payload: { memberIds: [person], managerMemberId: manager },
+      });
+    expect((await manage(bob.id, alice.id)).statusCode).toBe(200);
+    expect((await manage(alice.id, bob.id)).statusCode).toBe(403);
+    expect((await manage(bob.id, null)).statusCode).toBe(200);
+    expect((await updateOrg({ watermark: { name: false, email: false, custom: '', opacity: 6 } })).statusCode).toBe(
+      422,
+    );
+    expect(
+      (
+        await updateOrg({
+          watermark: { name: true, email: false, custom: '内部', opacity: 12 },
+          mailSubject: '工作',
+          mailSenderName: '测试',
+        })
+      ).statusCode,
+    ).toBe(200);
+    expect((await updateOrg({ mailSenderName: 'a\nb' })).statusCode).toBe(422);
+    const sms = (payload: object) => app.inject({ method: 'PUT', url: '/identity/organization/sms', payload });
+    const channel = { binding: true, notifications: true, endpoint: 'https://example.com/sms' };
+    expect((await sms({ ...channel, token: 'test-secret' })).statusCode).toBe(200);
+    expect((await sms({ ...channel, endpoint: 'https://example.org/sms' })).statusCode).toBe(403);
+    expect((await sms({ binding: false })).statusCode).toBe(200);
+    const safe = await app.inject({ method: 'GET', url: '/identity/organization/info' });
+    expect(safe.json()).toMatchObject({
+      smsTokenConfigured: true,
+      smsBindingEnabled: false,
+      mailSubject: '工作',
+      watermark: { opacity: 12 },
+    });
+    expect(safe.body).not.toMatch(/test-secret|test-envelope/);
+    expect((await updateOrg({ name: '🏠'.repeat(65) })).statusCode).toBe(422);
+    expect((await updateOrg({ name: '🏠'.repeat(64) })).statusCode).toBe(200);
+    expect((await updateOrg({ smsTemplateId: 'invalid template' })).statusCode).toBe(422);
+    expect(
+      (await updateOrg({ notificationMailEnabled: false, smsTemplateId: 'SMS_12', smsSignature: '星河' })).statusCode,
+    ).toBe(200);
+    expect((await repository.getOrganization(orgId))?.notificationMailEnabled).toBe(false);
+    expect((await updateOrg({ memberPatDays: 91 })).statusCode).toBe(422);
+    expect((await updateOrg({ memberPatDays: 7, watermarkEnabled: true })).statusCode).toBe(200);
+    expect((await updateOrg({ timezone: 'bad-zone' })).statusCode).toBe(422);
+    expect((await updateOrg({ name: '新组织', timezone: 'Asia/Taipei', logoPng })).statusCode).toBe(200);
+    const profile = await app.inject({ method: 'GET', url: '/identity/organization/info' });
+    expect(profile.json()).toMatchObject({
+      notificationMailEnabled: false,
+      smsTemplateId: 'SMS_12',
+      smsSignature: '星河',
+      memberPatDays: 7,
+      watermarkEnabled: true,
+      name: '新组织',
+      timezone: 'Asia/Taipei',
+      logoPng,
+    });
+    expect((await repository.getOrganization(orgId))?.timezone).toBe('Asia/Taipei');
     expect((await call(a.id)).statusCode).toBe(200);
     expect((await rename(b.id, '林夏')).statusCode).toBe(409);
     teamId = a.id;

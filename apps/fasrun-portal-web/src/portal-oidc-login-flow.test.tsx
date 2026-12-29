@@ -117,6 +117,8 @@ it('uses the preview member list for an OIDC session without Core', () => {
     );
     expect(el.textContent).not.toContain('正在加载成员与团队');
     const directory = el.querySelector('[data-testid="page-admin-members"]')!;
+    expect(directory.querySelector('.om-list')?.textContent).toContain('陈明远');
+    act(() => directory.querySelector<HTMLButtonElement>('[data-testid=om-advanced]')!.click());
     expect(directory.querySelector('[role=tablist]')).toBeTruthy();
     expect(Array.from(directory.querySelectorAll('[role=tab]'), (tab) => tab.firstChild?.textContent)).toEqual([
       '成员与部门',
@@ -212,7 +214,7 @@ it.each(['/admin/platform/settings', '/about', '/admin/platform/backups', '/admi
   },
 );
 
-it('navigates between three isolated configuration scopes in the same workbench', async () => {
+it('opens organization settings separately and keeps platform and team navigation in the workbench', async () => {
   const { configWindow } = await import('./web/config-window.js');
   const leads = [
     { ...org.teams[0], teamId: 'team-b', roles: ['team_lead'] as const },
@@ -239,18 +241,60 @@ it('navigates between three isolated configuration scopes in the same workbench'
       '组织管理员',
       '团队管理员',
     ]);
-    expect(links.every((link) => link.target === '' && link.href.includes('/admin/'))).toBe(true);
+    expect(links.map((link) => link.target)).toEqual(['', '_blank', '']);
+    expect(links[1]?.pathname).toBe('/admin/organization');
+    expect(links[1]?.rel).toBe('noopener noreferrer');
+    expect(links[1]?.querySelector('.config-external')).toBeTruthy();
     expect(el.querySelector('.config-links > :last-child')?.textContent).toBe('配置中心');
     expect(links[2]?.search).toContain('team=team-a');
-    const shell = el.querySelector('.fr-shell');
+    let shell = el.querySelector('.fr-shell');
     const nav = () => Array.from(el.querySelectorAll('.config-center nav [data-nav-item-id]'), (b) => b.textContent);
     for (const [index, labels] of [
       ['组织与租户管理', '平台基础设置', '遥测', '版本与升级放行', '备份与恢复演练'],
-      ['组织与团队管理', '安全策略', '环境模板', '集成', '开放接入', '插件', '组织预算与成本总览', '审计日志'],
-      ['团队成员与部门', '调度', '执行链路', '节点', '主动工作', '自动合并规则', '团队预算', '团队使用洞察'],
+      [
+        '组织信息',
+        '组织权限',
+        '时区',
+        '团队管理',
+        '凭据管理',
+        '组织成员管理',
+        '账号集成',
+        '成员安全设置',
+        '安全策略',
+        '环境模板',
+        '集成',
+        '开放接入',
+        '组织预算与成本总览',
+        '审计日志',
+        '安全水印',
+        '邮件设置',
+        '短信设置',
+      ],
+      [
+        '团队信息',
+        '成员管理',
+        '用户组',
+        '调度',
+        '执行链路',
+        '节点',
+        '主动工作',
+        '自动合并规则',
+        '团队预算',
+        '团队使用洞察',
+      ],
     ].entries()) {
-      if (index) act(() => trigger.click());
-      act(() => el.querySelectorAll<HTMLAnchorElement>('.config-links a')[index]!.click());
+      if (index) act(() => el.querySelector<HTMLButtonElement>('[data-testid=config-trigger]')!.click());
+      const link = el.querySelectorAll<HTMLAnchorElement>('.config-links a')[index]!;
+      if (index === 1) {
+        const before = el.querySelector('.config-center');
+        link.addEventListener('click', (e) => e.preventDefault(), { once: true });
+        act(() => link.click());
+        expect(el.querySelector('.config-center')).toBe(before);
+        act(() =>
+          root.render(<PortalWorkbenchApp key="organization" initialPath={link.pathname} authSession={user} />),
+        );
+        shell = el.querySelector('.fr-shell');
+      } else act(() => link.click());
       expect(el.querySelector('.fr-shell')).toBe(shell);
       expect(el.querySelector('.sidebar')).toBeTruthy();
       expect(el.querySelector('.config-links')).toBeNull();
@@ -291,7 +335,7 @@ it('navigates between three isolated configuration scopes in the same workbench'
         />,
       ),
     );
-    expect(el.querySelectorAll('.config-center [data-nav-item-id]')).toHaveLength(8);
+    expect(el.querySelectorAll('.config-center [data-nav-item-id]')).toHaveLength(10);
     expect(el.querySelector('.tm-tree')?.textContent).not.toContain('全组织角色');
     expect(user.teamId).toBe('team-a');
     const previousUrl = window.location.href;
@@ -423,4 +467,287 @@ it('keeps the directory when optional tools fail, but never accepts a scope conf
       true,
     ),
   ).rejects.toBeInstanceOf(ScopeChanged);
+});
+
+it('filters team settings, edits the active team and refreshes its scope label', async () => {
+  const team = { ...org.teams[0], roles: ['team_lead'] as const };
+  const managed = { ...org, teams: [team] };
+  const user = {
+    ...session,
+    apiBacked: true,
+    scopes: { ...session.scopes, adminScopes: [managed], workbenchScopes: [managed] },
+  };
+  const el = document.createElement('div');
+  document.body.appendChild(el);
+  const root = createRoot(el);
+  const writes: unknown[] = [];
+  let saved: string = team.name;
+  const calls: Headers[] = [];
+  vi.stubGlobal('fetch', (url: string, init?: RequestInit) => {
+    const reply = (value: unknown) => Promise.resolve(new Response(JSON.stringify(value)));
+    if (url.startsWith('/api/identity/v1/teams/team-a')) {
+      calls.push(new Headers(init?.headers));
+      if (init?.method === 'PATCH') {
+        const data = JSON.parse(init.body as string) as { name: string };
+        writes.push(data);
+        saved = data.name;
+        return reply({ team: { name: saved } });
+      }
+      return reply({ name: saved, logoPng: null });
+    }
+    if (url === '/auth/scopes/refresh') {
+      const updated = { ...managed, teams: [{ ...team, name: saved }] };
+      return reply({ reload: false, scopes: { ...user.scopes, adminScopes: [updated], workbenchScopes: [updated] } });
+    }
+    return reply({ items: [] });
+  });
+  const input = (selector: string, text: string) => {
+    const field = el.querySelector<HTMLInputElement>(selector)!;
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(field, text);
+    field.dispatchEvent(new Event('input', { bubbles: true }));
+  };
+  try {
+    await act(async () => {
+      root.render(<PortalWorkbenchApp initialPath="/admin/team/info" authSession={user} />);
+      await Promise.resolve();
+    });
+    expect(el.querySelector('.config-center h1')?.textContent).toBe('配置中心');
+    expect(el.querySelector('.team-config-tools small')?.textContent).toBe('灵控智能 / 核心研发组');
+    const nav = () => Array.from(el.querySelectorAll('.team-config-nav [data-nav-item-id]'), (n) => n.textContent);
+    expect(nav()).toContain('团队信息');
+    act(() => el.querySelector<HTMLButtonElement>('[aria-label="全部展开"]')!.click());
+    expect(el.querySelectorAll('.team-config-group[aria-expanded=false]')).toHaveLength(0);
+    act(() => input('[aria-label="搜索配置项"]', '调度'));
+    expect(nav()).toEqual(['调度']);
+    act(() => input('[aria-label="搜索配置项"]', ''));
+    const submit = el.querySelector<HTMLButtonElement>('.team-info [type=submit]')!;
+    expect(submit.disabled).toBe(true);
+    act(() => input('#team-name', '研发 A'));
+    expect(submit.disabled).toBe(false);
+    await act(async () => {
+      submit.click();
+      await Promise.resolve();
+    });
+    expect(writes).toEqual([{ name: '研发 A' }]);
+    expect(calls.length).toBeGreaterThanOrEqual(2);
+    expect(
+      calls.every(
+        (headers) =>
+          headers.get('x-fasrun-surface') === 'team-admin' && headers.get('x-fasrun-admin-team-id') === 'team-a',
+      ),
+    ).toBe(true);
+    expect(el.querySelector('.team-config-tools small')?.textContent).toBe('灵控智能 / 研发 A');
+  } finally {
+    act(() => root.unmount());
+    el.remove();
+    vi.unstubAllGlobals();
+  }
+});
+
+it('edits organization details and timezone without the workbench team scope', async () => {
+  const managed = { ...org, orgRoles: ['org_admin'] as const };
+  const user = {
+    ...session,
+    apiBacked: true,
+    scopes: { ...session.scopes, adminScopes: [managed], workbenchScopes: [managed] },
+  };
+  const el = document.createElement('div');
+  document.body.appendChild(el);
+  const root = createRoot(el);
+  const calls: Headers[] = [];
+  const writes: unknown[] = [];
+  let profile = {
+    name: String(org.name),
+    logoPng: null,
+    timezone: 'Asia/Shanghai',
+    notificationMailEnabled: true,
+    smsSignature: null,
+    smsTemplateId: null,
+  };
+  vi.stubGlobal('fetch', (url: string, init?: RequestInit) => {
+    const reply = (data: unknown) => Promise.resolve(new Response(JSON.stringify(data)));
+    if (url.startsWith('/api/identity/v1/organization')) {
+      calls.push(new Headers(init?.headers));
+      if (init?.method === 'PUT') {
+        writes.push(JSON.parse(init.body as string));
+        return reply({ id: org.orgId });
+      }
+      if (init?.method === 'PATCH') {
+        const payload = JSON.parse(init.body as string) as Partial<typeof profile>;
+        writes.push(payload);
+        profile = { ...profile, ...payload };
+        return reply({ id: org.orgId });
+      }
+      return reply(profile);
+    }
+    if (url === '/auth/scopes/refresh') {
+      const refreshed = { ...managed, name: profile.name };
+      return reply({
+        reload: false,
+        scopes: { ...user.scopes, adminScopes: [refreshed], workbenchScopes: [refreshed] },
+      });
+    }
+    return reply({ items: [] });
+  });
+  try {
+    await act(async () => {
+      root.render(<PortalWorkbenchApp initialPath="/admin/organization" authSession={user} />);
+      await Promise.resolve();
+    });
+    const id = el.querySelector<HTMLInputElement>('#org-id')!;
+    expect(id.readOnly).toBe(true);
+    expect(id.value).toBe(org.orgId);
+    const field = el.querySelector<HTMLInputElement>('#org-name')!;
+    act(() => {
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(field, '星河智能');
+      field.dispatchEvent(new Event('input', { bubbles: true }));
+    });
+    await act(async () => {
+      el.querySelector<HTMLButtonElement>('.team-info [type=submit]')!.click();
+      await Promise.resolve();
+    });
+    expect(writes).toEqual([{ name: '星河智能' }]);
+    expect(el.querySelector('.config-context small')?.textContent).toBe('星河智能');
+    await act(async () => {
+      el.querySelector<HTMLButtonElement>('[data-nav-item-id="identity.nav.admin.timezone"]')!.click();
+      await Promise.resolve();
+    });
+    expect(el.querySelector('.config-center select')).toBeNull();
+    const zone = el.querySelector<HTMLInputElement>('#org-timezone')!;
+    expect(zone.value).toBe('Asia/Shanghai');
+    act(() => zone.focus());
+    act(() => {
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(zone, 'taipei');
+      zone.dispatchEvent(new Event('input', { bubbles: true }));
+    });
+    act(() => el.querySelector<HTMLElement>('[role=option]')!.click());
+    await act(async () => {
+      el.querySelector<HTMLButtonElement>('.team-info button')!.click();
+      await Promise.resolve();
+    });
+    expect(writes.at(-1)).toEqual({ timezone: 'Asia/Taipei' });
+    expect(zone.closest('.field-frame')).toBeTruthy();
+    const openSettings = async (page: string) =>
+      act(async () => {
+        el.querySelector<HTMLButtonElement>('[data-nav-item-id="identity.nav.admin.' + page + '"]')!.click();
+        await Promise.resolve();
+      });
+    const saveSettings = async () =>
+      act(async () => {
+        el.querySelector<HTMLButtonElement>('.org-preferences [type=submit]')!.click();
+        await Promise.resolve();
+      });
+    const fill = (selector: string, value: string) =>
+      act(() => {
+        const input = el.querySelector<HTMLInputElement>(selector)!;
+        Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(input, value);
+        input.dispatchEvent(new Event('input', { bubbles: true }));
+      });
+    await openSettings('mail');
+    fill('input[aria-label=主题]', '星河通知');
+    expect(el.querySelector('.os-mail-preview')?.textContent).toContain('[星河通知]');
+    await saveSettings();
+    expect(writes.at(-1)).toMatchObject({ mailSubject: '星河通知' });
+    act(() => el.querySelector<HTMLButtonElement>('.os-form [role=switch]')!.click());
+    await act(async () => {
+      Array.from(document.querySelectorAll<HTMLButtonElement>('[role=dialog] button,[role=alertdialog] button'))
+        .find((b) => b.textContent === '确定')!
+        .click();
+      await Promise.resolve();
+    });
+    expect(writes.at(-1)).toEqual({ notificationMailEnabled: false });
+    await openSettings('sms');
+    expect(el.querySelector('.org-preferences')?.textContent).toContain('不会发送短信');
+    expect(el.querySelector('.os-sms')).toBeNull();
+    act(() => el.querySelector<HTMLInputElement>('.os-choice input')!.click());
+    fill('.os-sms input[type=url]', 'https://example.org/sms');
+    fill('.os-sms input[type=password]', 'test-token');
+    await saveSettings();
+    expect(writes.at(-1)).toEqual({
+      binding: true,
+      notifications: false,
+      endpoint: 'https://example.org/sms',
+      token: 'test-token',
+    });
+    expect(el.querySelector<HTMLInputElement>('.os-sms input[type=password]')!.value).toBe('');
+    await openSettings('mail');
+    expect(el.querySelector('.os-form [role=switch]')!.getAttribute('aria-checked')).toBe('false');
+    await openSettings('watermark');
+    act(() => el.querySelector<HTMLButtonElement>('.os-form [role=switch]')!.click());
+    fill('.os-form input[type=range]', '21');
+    expect(el.querySelector<HTMLElement>('.os-mark-preview span')!.style.opacity).toEqual('0.21');
+    await saveSettings();
+    expect(writes.at(-1)).toMatchObject({ watermarkEnabled: true, watermark: { opacity: 21 } });
+    expect(calls.every((h) => h.get('x-fasrun-surface') === 'org-admin' && !h.has('x-fasrun-admin-team-id'))).toBe(
+      true,
+    );
+  } finally {
+    act(() => root.unmount());
+    el.remove();
+    vi.unstubAllGlobals();
+  }
+});
+
+it('creates team user groups separately from permission roles and adds a member', async () => {
+  const team = { ...org.teams[0], roles: ['team_lead'] as const };
+  const managed = { ...org, teams: [team] };
+  const user = {
+    ...session,
+    apiBacked: true,
+    scopes: { ...session.scopes, adminScopes: [managed], workbenchScopes: [managed] },
+  };
+  const el = document.createElement('div');
+  document.body.appendChild(el);
+  const root = createRoot(el);
+  const groups: { id: string; name: string; memberIds: string[] }[] = [];
+  const requests: unknown[] = [];
+  vi.stubGlobal('fetch', (url: string, init?: RequestInit) => {
+    const reply = (data: unknown) => Promise.resolve(new Response(JSON.stringify(data)));
+    if (!url.startsWith('/api/identity/v1/teams/team-a/user-groups')) return reply({ items: [] });
+    if (init?.body) {
+      const payload = JSON.parse(init.body as string) as { name: string; add: string[] };
+      requests.push([url, init.method, payload]);
+      if (init.method === 'POST') groups.push({ id: 'tug_a', name: payload.name, memberIds: [] });
+      if (init.method === 'PATCH') groups[0]!.memberIds.push(...payload.add);
+      return reply({ id: 'tug_a' });
+    }
+    return reply({
+      teamId: 'team-a',
+      items: groups,
+      people: [{ id: 'mem_1', name: '林夏', email: 'lin@example.org', department: '研发' }],
+    });
+  });
+  const click = async (selector: string, text: string) => {
+    await act(async () => {
+      Array.from(document.querySelectorAll<HTMLButtonElement>(selector))
+        .find((b) => b.textContent === text)!
+        .click();
+      await Promise.resolve();
+    });
+  };
+  try {
+    await act(async () => {
+      root.render(<PortalWorkbenchApp initialPath="/admin/team/user-groups" authSession={user} />);
+      await Promise.resolve();
+    });
+    await click('.team-group-empty button', '创建用户组');
+    const input = document.querySelector<HTMLInputElement>('[role=dialog] input')!;
+    act(() => {
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(input, '外包');
+      input.dispatchEvent(new Event('input', { bubbles: true }));
+    });
+    await click('[role=dialog] button', '确定');
+    await click('.team-user-groups button', '添加成员');
+    act(() => document.querySelector<HTMLInputElement>('.team-group-choices input')!.click());
+    await click('[role=dialog] button', '确定');
+    expect(el.querySelector('.team-user-groups tbody')?.textContent).toContain('lin@example.org');
+    expect(requests).toEqual([
+      ['/api/identity/v1/teams/team-a/user-groups', 'POST', { name: '外包' }],
+      ['/api/identity/v1/teams/team-a/user-groups/tug_a', 'PATCH', { add: ['mem_1'] }],
+    ]);
+  } finally {
+    act(() => root.unmount());
+    el.remove();
+    vi.unstubAllGlobals();
+  }
 });

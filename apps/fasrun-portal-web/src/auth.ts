@@ -287,6 +287,8 @@ a{display:inline-block;border-radius:8px;background:#1d4ed8;color:white;text-dec
 }
 
 interface Session {
+  started: number;
+  lastActivity: number;
   refreshToken?: string;
   refreshing?: Promise<boolean>;
   refreshAfter?: number;
@@ -463,6 +465,16 @@ export function registerOidc(
     const session = id ? sessions.get(id) : undefined;
     if (!session || !id) return;
     const now = Date.now();
+    const settings = session.view.scopes.workbenchScopes.find(
+      (row) => row.orgId === session.view.orgId,
+    )?.memberSecurity;
+    if (
+      (settings?.idleMinutes && now - session.lastActivity >= settings.idleMinutes * 60000) ||
+      (settings?.durationHours && now - session.started >= settings.durationHours * 3600000)
+    ) {
+      sessions.delete(id);
+      return;
+    }
     if (session.deadline > now && session.expires - now <= 120000) {
       const explicit = req.routeOptions.url === '/auth/refresh';
       const refreshed = await renew(session, explicit || session.expires <= now);
@@ -605,6 +617,8 @@ export function registerOidc(
       const old = await read(req, sid);
       if (old?.jti) sessions.delete(old.jti);
       sessions.set(id, {
+        started: Date.now(),
+        lastActivity: Date.now(),
         token,
         idToken,
         view,
@@ -626,6 +640,12 @@ export function registerOidc(
     upstream && ['http:', 'https:'].includes(upstream.protocol)
       ? upstream.origin + upstream.pathname.replace(/\/+$/, '')
       : undefined;
+  server.post('/auth/activity', async (req, reply) => {
+    const session = await current(req);
+    if (!session) return reply.code(401).send();
+    session.lastActivity = Date.now();
+    return reply.code(204).send();
+  });
   server.post('/auth/refresh', async (req, reply) => {
     const session = await current(req);
     if (!session) return reply.code(401).send();

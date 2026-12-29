@@ -234,7 +234,13 @@ export function createPlatformAdminService(options: CreatePlatformAdminServiceOp
 
   return {
     async listOrganizations(): Promise<readonly PlatformOrganizationSummary[]> {
-      return loadOrgRegistry();
+      const registry = await loadOrgRegistry();
+      return Promise.all(
+        registry.map(async (entry) => {
+          const org = await options.directoryRepository.getOrganization(entry.orgId);
+          return org ? { ...entry, name: org.name } : entry;
+        }),
+      );
     },
 
     async updateOrganization(input) {

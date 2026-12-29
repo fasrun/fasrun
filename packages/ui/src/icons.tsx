@@ -154,6 +154,14 @@ export function FasrunBrandMark() {
 
 // App Shell paths shared by navigation, commands and status indicators.
 const shellPaths = {
+  listToggle: (
+    <path
+      d="m2 9 3.5-3.5L9 9M2 15l3.5 3.5L9 15M13 5h9m-9 7h9m-9 7h9"
+      strokeWidth="2.8"
+      strokeLinecap="butt"
+      strokeLinejoin="miter"
+    />
+  ),
   home: (
     <>
       <path d="m3 9 9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z" />

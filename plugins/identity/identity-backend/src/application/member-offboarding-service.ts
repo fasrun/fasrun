@@ -11,7 +11,7 @@ import type {
   OffboardingWorkPauseHook,
 } from '@fasrun/plugin-identity-node';
 import type { IdentityDirectoryRepository } from '../infrastructure/directory-repository.js';
-import type { RbacRepository } from '../infrastructure/rbac-repository.js';
+import { guardDefaultOrgAdmin, type RbacRepository } from '../infrastructure/rbac-repository.js';
 
 import type { OrgScopedDatabaseService } from '@fasrun/backend-defaults';
 import { invitationTransaction } from '../infrastructure/invitation-repository.js';
@@ -22,8 +22,10 @@ export async function guardLastAdmin(
   orgId: string,
   memberId: string,
 ) {
+  const assignments = await roles.listAllActiveRoleAssignments(orgId);
+  for (const role of assignments) if (role.memberId === memberId) guardDefaultOrgAdmin(role);
   const admins = new Set(
-    (await roles.listAllActiveRoleAssignments(orgId))
+    assignments
       .filter(
         (r) =>
           r.roleCode === (orgId === PLATFORM_ORG_ID ? 'platform_admin' : 'org_admin') &&

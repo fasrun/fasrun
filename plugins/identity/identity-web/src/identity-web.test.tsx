@@ -1,4 +1,5 @@
 // @vitest-environment happy-dom
+import { OrganizationPermissions } from './OrganizationPermissions.js';
 // Unit, DOM & accessibility tests for @fasrun/plugin-identity-web (SF-7 T008, D-2, D-8, TC-UI-002).
 import type { DirectoryData } from './MemberManagement.js';
 import { ROLE_LABELS_ZH } from './role-labels.js';
@@ -58,7 +59,7 @@ function checkRoleGroups(select: HTMLSelectElement, admin: boolean) {
       ? [
           ['基础角色', ['团队负责人', '普通成员', '只读成员']],
           ['流程审批（可选叠加）', ['需求评审人', '设计评审人', '合并审批人']],
-          ['组织治理', ['组织管理员', '安全管理员', '预算管理员', '环境管理员', '运维人员']],
+          ['组织治理', ['组织管理员', '安全管理员', '组织审计员', '预算管理员', '环境管理员', '运维人员']],
         ]
       : [['基础角色', ['普通成员', '只读成员']]],
   );
@@ -337,7 +338,7 @@ describe('@fasrun/plugin-identity-web ScopeSwitcher, UserMenu & B20 AboutFasrunP
       });
       expect(tabs[1]?.getAttribute('aria-selected')).toBe('true');
       act(() => tabs[2]!.click());
-      expect(container.querySelectorAll('.mi-tree section button')).toHaveLength(14);
+      expect(container.querySelectorAll('.mi-tree section button')).toHaveLength(15);
       const search = container.querySelector<HTMLInputElement>('input[type=search]')!;
       act(() => {
         Reflect.set(HTMLInputElement.prototype, 'value', '不存在的角色与权限', search);
@@ -655,6 +656,7 @@ it.each([false, true])('shows only permitted invitations and writes team/member 
     expect(container.querySelector('tbody')?.textContent).toContain('node-1节点所有人');
     expect(container.querySelector('[aria-label="撤销角色 节点所有人"]')).toBeNull();
     await click('通讯录');
+    act(() => checks.querySelector<HTMLButtonElement>('[aria-label=目录来源]')!.click());
     expect(container.textContent).toContain('Slack');
     await click('受控链接');
     await click('生成一次性展示链接');
@@ -1377,3 +1379,71 @@ it('keeps two team branches independent and sends department edits to the select
     unmount();
   }
 });
+
+it.each(['org_auditor', 'org_admin'])(
+  'adds %s immediately on selection and protects the system administrator',
+  async (role) => {
+    const write = vi.fn().mockResolvedValue({});
+    const entry = {
+      orgId: 'org_a',
+      actorId: 'me',
+      orgName: '星河',
+      api: {
+        read: async <T,>() =>
+          Promise.resolve({
+            canAdmin: true,
+            items: [
+              {
+                id: 'me',
+                name: '小林',
+                email: 'me@org.test',
+                status: 'active',
+                roles: [
+                  {
+                    systemDefault: true,
+                    scopeType: 'organization',
+                    scopeRefId: 'org_a',
+                    roleCode: 'org_admin',
+                    assignmentId: 'ra1',
+                  },
+                ],
+              },
+              { id: 'other', name: '王明', email: 'wm@org.test', status: 'active', roles: [] },
+              { id: 'left', name: '已停用', email: 'left@org.test', status: 'deactivated', roles: [] },
+            ],
+          } as T),
+        write,
+      },
+    };
+    const { container, unmount } = renderElement(<OrganizationPermissions {...entry} />);
+    try {
+      await act(async () => {
+        await Promise.resolve();
+      });
+      expect(container.textContent).toContain('系统默认');
+      expect(container.querySelector('[aria-label="撤销小林的组织管理员权限"]')).toBeNull();
+      const inputs = container.querySelectorAll<HTMLInputElement>('.org-grant-list [role=combobox]');
+      act(() => inputs[role === 'org_admin' ? 0 : 1]!.click());
+      const options = container.querySelectorAll<HTMLElement>('[role=option]');
+      expect(options).toHaveLength(1);
+      expect(container.querySelector('.fr-select-heading')?.textContent).toBe('成员');
+      expect(options[0]?.querySelector('[data-user-avatar=option]')?.textContent).toBe('王');
+      expect(options[0]?.querySelector('.fr-member-name')?.textContent).toBe('王明');
+      expect(options[0]?.querySelector('.fr-member-email')?.textContent).toBe('(wm@org.test)');
+      await act(async () => {
+        options[0]!.click();
+        await Promise.resolve();
+      });
+      expect(document.querySelector('[role=dialog]')).toBeNull();
+      expect(write).toHaveBeenCalledTimes(1);
+      expect(write).toHaveBeenCalledWith('roles/assign-batch', {
+        memberIds: ['other'],
+        scopeType: 'organization',
+        scopeRefId: 'org_a',
+        roleCodes: [role],
+      });
+    } finally {
+      unmount();
+    }
+  },
+);
