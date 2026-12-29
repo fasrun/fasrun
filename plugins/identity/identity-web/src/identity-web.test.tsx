@@ -1445,7 +1445,7 @@ it('keeps two team branches independent and sends department edits to the select
   }
 });
 
-it.each(['org_auditor', 'org_admin'])(
+it.each(['org_admin', 'org_auditor', 'security_admin', 'budget_admin', 'env_template_admin', 'operator'] as const)(
   'adds %s immediately on selection and protects the system administrator',
   async (role) => {
     const write = vi.fn().mockResolvedValue({});
@@ -1487,16 +1487,20 @@ it.each(['org_auditor', 'org_admin'])(
       });
       expect(container.textContent).toContain('系统默认');
       expect(container.querySelector('[aria-label="撤销小林的组织管理员权限"]')).toBeNull();
-      const inputs = container.querySelectorAll<HTMLInputElement>('.org-grant-list [role=combobox]');
-      act(() => inputs[role === 'org_admin' ? 0 : 1]!.click());
+      const input = container.querySelector<HTMLInputElement>(
+        '[role=combobox][aria-label="添加' + ROLE_LABELS_ZH[role] + '"]',
+      )!;
+      act(() => input.click());
       const options = container.querySelectorAll<HTMLElement>('[role=option]');
-      expect(options).toHaveLength(1);
+      const names = [...options].map((o) => o.querySelector('.fr-member-name')?.textContent);
+      const excludesAdmin = ['org_admin', 'org_auditor', 'operator'].includes(role);
+      expect(names).toEqual(excludesAdmin ? ['王明'] : ['小林', '王明']);
       expect(container.querySelector('.fr-select-heading')?.textContent).toBe('成员');
-      expect(options[0]?.querySelector('[data-user-avatar=option]')?.textContent).toBe('王');
-      expect(options[0]?.querySelector('.fr-member-name')?.textContent).toBe('王明');
-      expect(options[0]?.querySelector('.fr-member-email')?.textContent).toBe('(wm@org.test)');
+      const other = options[names.indexOf('王明')]!;
+      expect(other.querySelector('[data-user-avatar=option]')?.textContent).toBe('王');
+      expect(other.querySelector('.fr-member-email')?.textContent).toBe('(wm@org.test)');
       await act(async () => {
-        options[0]!.click();
+        other.click();
         await Promise.resolve();
       });
       expect(document.querySelector('[role=dialog]')).toBeNull();
@@ -1671,63 +1675,77 @@ it('renders failed notifications separately and retries only the selected delive
   }
 });
 
-it.each([true, false])('manages the organization matrix with canAdmin=%s', async (canAdmin) => {
-  const write = vi.fn().mockResolvedValue({});
-  const rule = {
-    ruleKey: 'builtin.work.create',
-    permission: 'work.create',
-    enabled: true,
-    grantedRoles: [],
-    allowedRoles: ['member'],
-    requiredRoles: [],
-    dynamicDomains: [],
-    isCustomized: true,
-  };
+it('shows six organization groups directly and excludes default special roles from their pickers', async () => {
+  const person = (name: string, ...roles: string[]) => ({
+    id: name,
+    name,
+    email: name + '@example.test',
+    status: 'active',
+    roles: roles.map((roleCode) => ({
+      scopeType: 'organization',
+      scopeRefId: 'org',
+      roleCode,
+      assignmentId: name + '-' + roleCode,
+    })),
+  });
   const read = vi.fn().mockResolvedValue({
-    canAdmin,
+    canAdmin: true,
     items: [
-      rule,
-      {
-        ...rule,
-        ruleKey: 'builtin.org.provision',
-        permission: 'org.provision',
-        locked: true,
-        lockReason: '平台权限',
-      },
+      person('林', 'org_admin'),
+      person('陈', 'security_admin'),
+      person('张', 'operator', 'org_admin'),
+      person('王', 'org_auditor', 'security_admin'),
+      person('周'),
     ],
   });
+  const write = vi.fn().mockResolvedValue({});
   const { container, unmount } = renderElement(
-    <OrganizationPermissions api={{ read, write }} actorId="m" orgName="test" orgId="o" matrixOnly />,
+    <OrganizationPermissions orgId="org" actorId="me" orgName="组织" api={{ read, write }} />,
   );
   try {
     await act(async () => {
       await Promise.resolve();
     });
-    const headings = container.querySelectorAll('.permission-matrix table:first-of-type thead tr')[0]!;
-    expect(headings.children).toHaveLength(12 + (canAdmin ? 3 : 2));
-    expect(headings.textContent).not.toMatch(/平台管理员|平台审计员|节点所有者/);
-    expect(container.querySelector('[aria-label="系统锁定"]')?.getAttribute('title')).toBe('平台权限');
-    const check = container.querySelectorAll<HTMLInputElement>('tbody tr:first-child input:not(:disabled)');
-    if (!canAdmin) {
-      expect(check).toHaveLength(0);
-      expect(container.querySelector('tbody button')).toBeNull();
-      return;
+    expect(read).toHaveBeenCalledTimes(1);
+    expect(read).toHaveBeenCalledWith('members', expect.any(AbortSignal));
+    expect(container.textContent).not.toMatch(/权限矩阵|治理角色/);
+    expect(container.querySelector('nav, [role=tablist], table')).toBeNull();
+    const groups = [...container.querySelectorAll('.org-grant')];
+    expect(groups.map((g) => g.querySelector('h3')?.textContent)).toEqual([
+      '组织管理员',
+      '「系统日志」审计员',
+      '安全管理员',
+      '预算管理员',
+      '环境模板管理员',
+      '运维人员',
+    ]);
+    expect(
+      groups.map((g) =>
+        [...g.querySelectorAll('small')]
+          .filter((b) => b.textContent === '特殊角色')
+          .map((b) => b.parentElement?.textContent),
+      ),
+    ).toEqual([[], ['组织管理员特殊角色', '安全管理员特殊角色'], [], [], [], ['组织管理员特殊角色']]);
+    for (const [group, expected] of [
+      [groups[1], ['周']],
+      [groups[5], ['陈', '王', '周']],
+    ] as const) {
+      const input = group!.querySelector<HTMLInputElement>('[role=combobox]')!;
+      act(() => input.click());
+      expect([...container.querySelectorAll('.fr-member-name')].map((el) => el.textContent)).toEqual(expected);
+      act(() => {
+        input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+      });
     }
-    act(() => check[1]!.click());
+    act(() => container.querySelector<HTMLButtonElement>('[aria-label="撤销张的运维人员权限"]')!.click());
+    const dialog = document.querySelector('[role=dialog]')!;
+    expect(dialog.textContent).toContain('仍通过组织管理员拥有运维权限');
+    expect(write).not.toHaveBeenCalled();
     await act(async () => {
-      container.querySelector<HTMLButtonElement>('tbody button')!.click();
+      [...dialog.querySelectorAll('button')].find((b) => b.textContent === '确认撤销')!.click();
       await Promise.resolve();
     });
-    expect(write).toHaveBeenCalledWith(
-      'permission-rules/builtin.work.create',
-      { enabled: true, grantedRoles: ['member'] },
-      'PUT',
-    );
-    await act(async () => {
-      container.querySelectorAll<HTMLButtonElement>('tbody button')[1]!.click();
-      await Promise.resolve();
-    });
-    expect(write).toHaveBeenLastCalledWith('permission-rules/builtin.work.create/reset', {});
+    expect(write).toHaveBeenCalledWith('roles/' + encodeURIComponent('张-operator') + '/revoke', {});
   } finally {
     unmount();
   }

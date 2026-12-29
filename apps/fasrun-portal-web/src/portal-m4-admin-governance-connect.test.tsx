@@ -192,7 +192,7 @@ describe('TC-UI-006: Admin Console M4 Governance & Connect Frontend (C1/C4/C6/C7
       {
         role: 'security_admin',
         initialPath: '/admin/security-policies',
-        expectedNavIds: ['governance.nav.admin.audit', 'governance.nav.admin.security', 'identity.nav.admin.roles'],
+        expectedNavIds: ['governance.nav.admin.audit', 'governance.nav.admin.security'],
       },
       {
         role: 'budget_admin',

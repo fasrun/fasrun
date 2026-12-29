@@ -1,4 +1,3 @@
-import { PermissionMatrix } from './PermissionMatrix.js';
 import { useState, useEffect } from 'react';
 import { Button, ConfirmDialog, MemberSelect, X } from '@fasrun/ui';
 import { ROLE_LABELS_ZH } from './role-labels.js';
@@ -7,21 +6,21 @@ import { XINGHE_ORG_MEMBERS } from './AdminMembersRolesPage.js';
 import type { OrganizationInfoProps } from './ScopeInfoPage.js';
 
 const sections = [
-  { code: 'org_admin', title: '管理成员', description: '组织管理员可邀请成员、管理成员和团队，并修改组织的全部配置。' },
+  { code: 'org_admin', title: '组织管理员', description: '邀请成员、管理成员和团队，并维护组织配置。' },
   {
     code: 'org_auditor',
     title: '「系统日志」审计员',
-    description: '允许成员查看和导出本组织的审计日志。组织管理员和安全管理员已拥有此权限。',
+    description: '查看和导出本组织的审计日志。',
   },
   {
     code: 'security_admin',
     title: '安全管理员',
-    description: '管理本组织安全策略并查看审计日志。安全审批遵循职责分离，不能审批自己的提案。',
+    description: '管理组织安全策略并查看审计日志，不能审批自己的提案。',
   },
   {
     code: 'budget_admin',
     title: '预算管理员',
-    description: '管理本组织及团队预算和成本。预算权限不授予团队工作访问权。',
+    description: '管理组织及团队预算和成本，不授予团队工作访问权。',
   },
   {
     code: 'env_template_admin',
@@ -31,15 +30,18 @@ const sections = [
   {
     code: 'operator',
     title: '运维人员',
-    description: '负责本组织调度与执行运维。平台管理与平台审计须在平台单独授权，二者互斥。',
+    description: '管理组织任务调度，查看执行状态和运行监控。',
   },
 ] as const;
 type Code = (typeof sections)[number]['code'];
+const specialRoles: Partial<Record<Code, readonly Code[]>> = {
+  org_auditor: ['org_admin', 'security_admin'],
+  operator: ['org_admin'],
+};
 type Member = Pick<Person, 'id' | 'name' | 'email'> & { defaultAdmin: boolean; assignments: Map<string, string> };
 type Change = { member: Member; role: Code; assignment?: string };
 
-export function OrganizationPermissions({ api, orgId, actorId, matrixOnly }: OrganizationInfoProps) {
-  const [matrix, toggle] = useState(false);
+export function OrganizationPermissions({ api, orgId, actorId }: OrganizationInfoProps) {
   const [members, setMembers] = useState<Member[] | undefined>(() =>
     api
       ? undefined
@@ -56,7 +58,7 @@ export function OrganizationPermissions({ api, orgId, actorId, matrixOnly }: Org
   const [revision, reload] = useState(0);
   const read = api?.read;
   useEffect(() => {
-    if (!read || matrixOnly) return;
+    if (!read) return;
     const controller = new AbortController();
     void read<{ items: Person[]; canAdmin: boolean }>('members', controller.signal)
       .then((result) => {
@@ -84,7 +86,7 @@ export function OrganizationPermissions({ api, orgId, actorId, matrixOnly }: Org
         if (!controller.signal.aborted) fail('无法读取组织权限，请刷新重试');
       });
     return () => controller.abort();
-  }, [read, orgId, revision, matrixOnly]);
+  }, [read, orgId, revision]);
   function open(change?: Required<Change>) {
     fail('');
     setNotice('');
@@ -122,32 +124,12 @@ export function OrganizationPermissions({ api, orgId, actorId, matrixOnly }: Org
       setBusy(false);
     }
   }
-  const heading = (
-    <>
-      <h2>组织权限</h2>
-      {!matrixOnly && (
-        <nav aria-label="组织权限">
-          <Button aria-pressed={!matrix} onClick={() => toggle(false)}>
-            治理角色
-          </Button>
-          <Button aria-pressed={matrix} onClick={() => toggle(true)}>
-            权限矩阵
-          </Button>
-        </nav>
-      )}
-    </>
-  );
-  if (matrixOnly || matrix)
-    return (
-      <div className="org-settings">
-        {heading}
-        {matrixOnly && <h3>权限矩阵</h3>}
-        <PermissionMatrix key={orgId} api={api} />
-      </div>
-    );
+  const retainedRoles = pending
+    ? (specialRoles[pending.role]?.filter((role) => pending.member.assignments.has(role)) ?? [])
+    : [];
   return (
     <div className="org-settings">
-      {heading}
+      <h2>组织权限</h2>
       {notice && <p role="status">{notice}</p>}
       {error && !pending && (
         <p role="alert">
@@ -168,7 +150,7 @@ export function OrganizationPermissions({ api, orgId, actorId, matrixOnly }: Org
         sections.map(({ code, title, description }) => {
           const label = ROLE_LABELS_ZH[code];
           const holders = members.filter((m) => m.assignments.has(code));
-          const inherited = code === 'org_auditor' ? (['org_admin', 'security_admin'] as const) : ([] as const);
+          const inherited = specialRoles[code] ?? [];
           const available = members.filter(
             (m) => !m.assignments.has(code) && !inherited.some((r) => m.assignments.has(r)),
           );
@@ -238,10 +220,12 @@ export function OrganizationPermissions({ api, orgId, actorId, matrixOnly }: Org
             {pending.member.name}（{pending.member.email}）
           </p>
           撤销后将保留该成员的其他角色和团队关系。
-          {pending.role === 'org_auditor' &&
-            ['security_admin', 'org_admin'].some((r) => pending.member.assignments.has(r)) && (
-              <p>此成员仍通过其他管理角色拥有日志权限。</p>
-            )}
+          {retainedRoles.length > 0 && (
+            <p>
+              此成员仍通过{retainedRoles.map((role) => ROLE_LABELS_ZH[role]).join('、')}拥有
+              {pending.role === 'operator' ? '运维' : '日志'}权限。
+            </p>
+          )}
           {error && <p role="alert">{error}</p>}
         </ConfirmDialog>
       )}

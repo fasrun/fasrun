@@ -33,7 +33,6 @@ async function readLogo(file: File) {
 
 export interface OrganizationInfoProps extends Pick<TeamInfoProps, 'api' | 'markDirty'> {
   orgId: string;
-  matrixOnly?: boolean;
   actorName?: string | undefined;
   actorEmail?: string | undefined;
   actorId: string;
