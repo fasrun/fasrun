@@ -14,6 +14,7 @@ type Sources = Pick<
   CoreHost,
   'orchestrationRepository' | 'environmentRepository' | 'todoNotificationService' | 'governanceBudgetService'
 > & {
+  listProcesses: CoreHost['knowledgeService']['listProcessTemplates'];
   canManageBudget: (teamId?: string) => Promise<boolean>;
   auth: AuthService | undefined;
   identityDirectoryRepo: ReturnType<typeof createIdentityDirectoryRepository>;
@@ -35,7 +36,8 @@ export async function personalDetails(
     activity = page === 'activity';
   const allowed = async (team: string, permission: string) =>
     (await src.auth?.authorize?.({ principal, permission, scopeType: 'team', scopeId: team }))?.allowed === true;
-  const teams = (await src.identityDirectoryRepo.listTeams(orgId))
+  const orgTeams = await src.identityDirectoryRepo.listTeams(orgId);
+  const teams = orgTeams
     .filter((t) => scope.teamIds === null || scope.teamIds.includes(t.id))
     .map(({ id, name }) => ({ id, name }));
   const access = new Map(
@@ -98,21 +100,32 @@ export async function personalDetails(
   );
   if (!works.length) return details;
   const ids = works.map((w) => w.id);
-  const [people, steps, runs, todos, calls] = await Promise.all([
+  const [people, steps, runs, todos, calls, processes] = await Promise.all([
     src.identityDirectoryRepo.listMembers(orgId),
     cost ? [] : src.orchestrationRepository.listStepRunsByWork(orgId, ids),
     src.environmentRepository.listRunsByWork(orgId, ids),
     cost ? [] : src.todoNotificationService.listTodos({ orgId }),
     hasCost ? src.modelCallRepo.listRecords(orgId) : [],
+    page === 'analytics' && works.some((w) => w.processTemplateId) ? src.listProcesses(orgId) : [],
   ]);
   const labels = await src.environmentRepository.runLabels(
     orgId,
     runs.map((r) => r.id),
   );
   const names = new Map(people.map((m) => [m.id, m.name]));
+  const processNames = new Map(processes.map((p) => [p.id, p.name + ' v' + p.templateVersion]));
+  if (cost) {
+    const leads = new Map(orgTeams.map((t) => [t.id, t.leadMemberId]));
+    for (const t of details.teams) {
+      const name = names.get(leads.get(t.id) ?? '');
+      if (name && access.get(t.id)?.spend && access.get(t.id)?.read) t.leadName = name;
+    }
+  }
   const byWork = new Map<string, InsightWork>();
   for (const w of works) {
+    const processName = processNames.get(w.processTemplateId ?? '');
     byWork.set(w.id, {
+      ...(processName ? { processName } : {}),
       workKey: w.workKey,
       id: w.id,
       title: w.title,

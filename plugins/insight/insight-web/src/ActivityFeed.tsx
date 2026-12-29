@@ -8,6 +8,7 @@ import {
   FileText,
   GitPullRequest,
   MessageSquare,
+  overflowTooltip,
   Play,
   ShieldCheck,
   User,
@@ -159,7 +160,7 @@ function ActivityRow({
   open: () => void;
 }) {
   const Icon = icons[e.tone ?? e.type];
-  const label = e.attempt !== undefined ? e.key + ' · 执行 #' + e.attempt : e.key + ' ' + e.title;
+  const label = e.attempt !== undefined ? e.key + ' · 执行 #' + e.attempt : [e.key, e.title].filter(Boolean).join(' ');
   return (
     <button
       type="button"
@@ -195,7 +196,9 @@ function ActivityRow({
           <span className="ip-kind" data-kind={e.type}>
             {e.type}
           </span>
-          <span>{label}</span>
+          <span className="ip-event-work" ref={overflowTooltip}>
+            {label}
+          </span>
           {e.repo && <span className="ip-repo">{e.repo.split('/').pop()}</span>}
         </span>
       </span>

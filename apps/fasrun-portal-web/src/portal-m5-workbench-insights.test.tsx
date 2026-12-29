@@ -8,7 +8,11 @@ import { PortalWorkbenchApp } from './web/PortalWorkbenchApp.js';
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
-function renderApp(node: ReactElement): { container: HTMLDivElement; unmount: () => void } {
+function renderApp(node: ReactElement): {
+  container: HTMLDivElement;
+  unmount: () => void;
+  rerender: (next: ReactElement) => void;
+} {
   const container = document.createElement('div');
   document.body.appendChild(container);
   const root = createRoot(container);
@@ -17,6 +21,9 @@ function renderApp(node: ReactElement): { container: HTMLDivElement; unmount: ()
   });
   return {
     container,
+    rerender: (next) => {
+      act(() => root.render(next));
+    },
     unmount: () => {
       act(() => {
         root.unmount();
@@ -33,6 +40,20 @@ function getInsightsNavIds(container: HTMLElement): string[] {
 }
 
 describe('TC-UI-008: Personal Workbench B13–B15 Insights & Work Detail M5 Risk/Checks/Feedback', () => {
+  it('switches the cost preview from a team lead to a read-only member', () => {
+    const ui = renderApp(<PortalWorkbenchApp initialPath="/insights/costs" rolePreset="team_lead" />);
+    try {
+      expect(ui.container.querySelector('.ip-team-budget')?.textContent).toContain('调整预算');
+      ui.rerender(<PortalWorkbenchApp initialPath="/insights/costs" rolePreset="member" />);
+      expect(ui.container.querySelector('.ip-team-budget')?.textContent).toContain('只读');
+      expect(ui.container.querySelector('[data-testid="toast-stack"]')?.textContent).toContain(
+        '已切换为「普通成员」（团队预算只读）',
+      );
+    } finally {
+      ui.unmount();
+    }
+  });
+
   it('R-entry-010.S1 renders B13 Analytics, B14 Costs (personal subscription never shows currency), and B15 Activity on Xinghe Tech data for ordinary member', () => {
     // B13 Analytics as ordinary member (Gu Xingchen, product team only)
     const b13 = renderApp(<PortalWorkbenchApp initialPath="/insights/analytics" rolePreset="member" />);

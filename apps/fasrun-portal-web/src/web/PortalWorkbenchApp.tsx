@@ -365,10 +365,10 @@ function navigationPermissions(grants: Iterable<string>) {
 const toolbarGroups = { works: '工作', library: '库', insights: '洞察' } as const;
 
 function toolbarFor(path: string) {
-  if (['/', '/todos', '/agent', '/search'].includes(path)) return 'none';
+  if (['/', '/todos', '/agent', '/search', '/insights/analytics'].includes(path)) return 'none';
   if (path === '/works') return 'works';
   if (['/specs', '/knowledge', '/repos', '/machines'].includes(path)) return 'library';
-  if (['/insights/analytics', '/insights/costs', '/insights/activity'].includes(path)) return 'insights';
+  if (['/insights/costs', '/insights/activity'].includes(path)) return 'insights';
   return 'standard';
 }
 
@@ -566,6 +566,14 @@ function Workspace({
     logout,
     setCollapsed,
   } = shell;
+  const previousDemoRole = useRef(demoRole);
+  useEffect(() => {
+    const previous = previousDemoRole.current;
+    previousDemoRole.current = demoRole;
+    if (!authSession && currentPath === '/insights/costs' && previous !== demoRole && demoRole === 'member') {
+      toast({ id: 'budget-readonly', tone: 'info', message: msg('已切换为「普通成员」（团队预算只读）') });
+    }
+  }, [authSession, currentPath, demoRole, msg, toast]);
   const inbox = useTenantNotifications(
     standalone ? undefined : authSession,
     currentPath,
@@ -2448,9 +2456,10 @@ function Workspace({
   const currentGroup = (admin ? configGroups : groups).find((group) =>
     group.links.some((link) => link.item.path === currentPath),
   );
+  const currentLink = currentGroup?.links.find((link) => link.item.path === currentPath);
   const currentPageTitle = agentActive
     ? 'Fasrun Agent'
-    : (currentGroup?.links.find((link) => link.item.path === currentPath)?.label ??
+    : ((toolbar === 'insights' ? currentLink?.sidebarLabel : currentLink?.label) ??
       (resolution.status === 'ok' ? resolution.page.title : msg('个人工作台')));
 
   const draftScope = JSON.stringify([orgId, teamId, persona.memberId]);
@@ -3498,7 +3507,6 @@ function Workspace({
               </div>
             )}
           </header>
-          <TopProgressBar active={shell.busy} />
           {!isMobile
             ? sidebar
             : drawerOpen && (
@@ -3518,6 +3526,7 @@ function Workspace({
             </span>
           )}
           <div className="fr-body">
+            <TopProgressBar active={shell.busy} />
             {live && offline && (
               <SystemBanner tone="offline" title={msg('网络已断开')}>
                 {msg('请检查网络连接，恢复后再试。')}

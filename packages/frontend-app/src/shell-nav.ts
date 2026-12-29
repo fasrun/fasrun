@@ -141,7 +141,7 @@ const sidebarLabels: Readonly<Record<string, string>> = {
   '/works': '工作管理',
   '/specs': '规格管理',
   '/repos': '代码仓库',
-  '/insights/analytics': '绩效分析',
+  '/insights/analytics': '组织效能',
   '/insights/costs': '成本管理',
   '/insights/activity': '活动日志',
 };

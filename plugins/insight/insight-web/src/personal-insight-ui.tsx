@@ -68,16 +68,16 @@ export function useReport<T extends { orgId: string; scope: { memberId: string; 
 }
 export function Surface({
   page,
-  icon,
+  tabs,
   title,
   subtitle,
   controls,
   error,
   children,
 }: {
-  page: string;
-  icon: ReactNode;
-  title: ReactNode;
+  page: 'analytics' | 'costs' | 'activity';
+  tabs?: ReactNode;
+  title: string;
   subtitle: string;
   controls: ReactNode;
   error: string;
@@ -87,14 +87,16 @@ export function Surface({
     <div data-testid={'page-personal-' + page} className={'ins-page ins-' + page}>
       <style>{insightStyles}</style>
       <header className="ip-head">
-        <div className="ip-line">
-          <span className="ip-badge">{icon}</span>
-          <div>
-            <h1>{title}</h1>
-            <div className="ip-sub">{subtitle}</div>
-          </div>
+        <div className={tabs ? 'ip-sr' : 'ip-heading'}>
+          <h1>{title}</h1>
+          <div className="ip-sub">{subtitle}</div>
         </div>
-        <div className="ip-line" data-fasrun-page-actions="">
+        {tabs && (
+          <div className="ip-tabs" role="group" aria-label={title}>
+            {tabs}
+          </div>
+        )}
+        <div className="ip-line ip-actions" data-fasrun-page-actions="">
           {controls}
         </div>
       </header>
@@ -173,7 +175,7 @@ export function Picker({
 }: {
   label: string;
   className?: string;
-  options: { id: string; name: string }[];
+  options: { id: string; name: string; searchText?: string }[];
   selected: string[];
   change: (ids: string[]) => void;
   shortcut?: boolean;
@@ -221,7 +223,7 @@ export function Picker({
           />
           <button onClick={() => change([])}>全部</button>
           {options
-            .filter((x) => x.name.includes(search))
+            .filter((x) => x.name.includes(search) || x.searchText?.includes(search))
             .map((x) => (
               <div className="ip-between" key={x.id}>
                 <label>

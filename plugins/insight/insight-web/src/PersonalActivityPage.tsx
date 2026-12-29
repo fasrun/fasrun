@@ -9,7 +9,7 @@ import {
   type UsageAttributionDailyRecord,
   type WorkFeedbackRecord,
 } from '@fasrun/plugin-insight-common';
-import { Activity, ShieldCheck, Layers, List, Search, Select } from '@fasrun/ui';
+import { ShieldCheck, Layers, List, Search, Select } from '@fasrun/ui';
 import {
   Drawer,
   Empty,
@@ -124,7 +124,7 @@ export function PersonalActivityPage({
       id: i.id,
       work: i.workId,
       title: w?.title ?? '',
-      key: keys.get(i.workId) ?? '—',
+      key: w?.workKey ?? keys.get(i.workId) ?? '—',
       time: i.occurredAt,
       actor:
         i.actorId === memberId
@@ -225,6 +225,10 @@ export function PersonalActivityPage({
   const grouped = layout === '按工作聚合';
   const chosen = events.find((e) => e.id === selected);
   const options = (list: string[]) => [...new Set(list.filter(Boolean))].map((id) => ({ id, name: id }));
+  const workOptions = new Map(
+    events.map((e) => [e.work, { id: e.work, name: e.key, searchText: e.title || e.summary }]),
+  );
+  const selectedWork = works.length === 1 ? workOptions.get(works[0]!) : undefined;
   const days = state.period || 2;
   function reset() {
     filter(ACTIVITY_TYPES);
@@ -235,9 +239,21 @@ export function PersonalActivityPage({
   return (
     <Surface
       page="activity"
-      title="活动"
+      title="活动日志"
       subtitle="我与我团队的工作动态，点击任意一条在抽屉查看详情或直接处理"
-      icon={<Activity size={19} />}
+      tabs={tabs.map((t) => (
+        <button
+          key={t.id}
+          aria-pressed={view === t.label}
+          data-testid={'b15-filter-' + t.id}
+          onClick={() => setView(t.label)}
+        >
+          {t.label}
+          <span className="ip-count" data-pending={t.id === 'pending' && pending.length > 0}>
+            {t.rows.length}
+          </span>
+        </button>
+      ))}
       controls={
         <>
           {loadReport && (
@@ -265,56 +281,8 @@ export function PersonalActivityPage({
       }
       error={state.error}
     >
-      <div className="ip-between ip-tabs">
-        <div className="ip-line">
-          {tabs.map((t) => (
-            <button
-              key={t.id}
-              aria-pressed={view === t.label}
-              data-testid={'b15-filter-' + t.id}
-              onClick={() => setView(t.label)}
-            >
-              {t.label}
-              <span className="ip-count" data-pending={t.id === 'pending' && pending.length > 0}>
-                {t.rows.length}
-              </span>
-            </button>
-          ))}
-        </div>
-        <small className="ip-tabs-meta">
-          最近 {days} 天
-          {pending.length > 0 && (
-            <>
-              <span>·</span>
-              <strong>{pending.length} 项待处理</strong>
-            </>
-          )}
-        </small>
-      </div>
-      <aside className="ip-between ip-audit">
-        <ShieldCheck size={15} aria-hidden="true" />
-        <span>
-          这里只显示与你和你团队相关的工作动态。完整的审计记录（权限、配置、导出等）在配置中心中，由平台审计员查看。
-        </span>
-        <a href="/admin/audit" target="_blank" rel="noopener noreferrer">
-          前往配置中心
-          <svg
-            width="12"
-            height="12"
-            viewBox="0 0 24 24"
-            fill="none"
-            stroke="currentColor"
-            strokeWidth="2"
-            strokeLinecap="round"
-            strokeLinejoin="round"
-            aria-hidden="true"
-          >
-            <path d="M14 3h7v7m0-7L11 13M10 5H5a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-5" />
-          </svg>
-        </a>
-      </aside>
       {message && <div role="status">{message}</div>}
-      <section aria-label={orgName + '工作动态'} className="ip-box ip-feed">
+      <section aria-label={orgName + '工作动态'} className="ip-feed">
         <div className="ip-between ip-tools">
           <div className="ip-line">
             <label className="ip-search field-frame field-search">
@@ -331,12 +299,8 @@ export function PersonalActivityPage({
             </label>
             <Picker
               className="ip-work-picker"
-              label={'工作 · ' + (works.length || '全部')}
-              options={[
-                ...new Map(
-                  events.map((e) => [e.work, { id: e.work, name: e.key + ' ' + (e.title || e.summary) }]),
-                ).values(),
-              ]}
+              label={'工作 · ' + (selectedWork?.name ?? (works.length || '全部'))}
+              options={[...workOptions.values()]}
               selected={works}
               change={pickWork}
             />
@@ -360,6 +324,28 @@ export function PersonalActivityPage({
             change={group}
           />
         </div>
+        <aside className="ip-between ip-audit">
+          <ShieldCheck size={15} aria-hidden="true" />
+          <span>
+            这里只显示与你和你团队相关的工作动态。完整的审计记录（权限、配置、导出等）在配置中心中，由平台审计员查看。
+          </span>
+          <a href="/admin/audit" target="_blank" rel="noopener noreferrer">
+            前往配置中心
+            <svg
+              width="12"
+              height="12"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="2"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+              aria-hidden="true"
+            >
+              <path d="M14 3h7v7m0-7L11 13M10 5H5a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-5" />
+            </svg>
+          </a>
+        </aside>
         <ActivityFeed
           key={JSON.stringify([view, layout, query, works, repos, types, days])}
           rows={filtered}
@@ -381,6 +367,15 @@ export function PersonalActivityPage({
               </button>
             )}
           </div>
+          <small className="ip-tabs-meta">
+            最近 {days} 天
+            {pending.length > 0 && (
+              <>
+                <span>·</span>
+                <strong>{pending.length} 项待处理</strong>
+              </>
+            )}
+          </small>
           <div className="ip-keys">
             <kbd>↑</kbd>
             <kbd>↓</kbd> 选择 <kbd>Enter</kbd> 打开抽屉 <kbd>/</kbd> 搜索

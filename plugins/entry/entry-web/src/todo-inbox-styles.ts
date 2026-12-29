@@ -6,7 +6,7 @@ export const todoInboxStyles = `
  --blue:var(--fasrun-color-accent);--line:var(--fasrun-border-default);
  --pale:color-mix(in srgb,var(--blue) 7%,var(--paper));--soft:color-mix(in srgb,var(--ink) 3%,var(--paper));
  display:grid;grid-template-columns:clamp(max(280px,20%),var(--ib-width,380px),min(55%,100% - 320px)) 0 minmax(0,1fr);grid-template-rows:minmax(0,1fr);
- min-height:0;height:100%;overflow:hidden;border:1px solid var(--line);border-radius:14px;box-shadow:var(--fasrun-shadow-xs);background:var(--paper);font-size:13.5px;color:var(--ink);line-height:1.5;
+ min-height:0;height:100%;overflow:hidden;border:1px solid var(--line);border-radius:var(--fasrun-radius,3px);box-shadow:var(--fasrun-shadow-xs);background:var(--paper);font-size:13.5px;color:var(--ink);line-height:1.5;
  *{box-sizing:border-box;min-width:0}
  :where(.ib-tools,.ib-foot,.ib-list,.ib-scroll,.ib-buttons) button:not(.fr-btn){cursor:pointer;font-family:inherit}
  :where(.ib-tools,.ib-foot,.ib-list,.ib-scroll) :where(button:not(.fr-btn)){border:0;background:transparent;color:inherit}
@@ -63,7 +63,7 @@ export const todoInboxStyles = `
  .ib-history-toggle[aria-expanded=false] svg{transform:rotate(-90deg)}
  .ib-history-toggle b,.ib-history-toggle small,.ib-history-row time{color:var(--hint);font-weight:400;white-space:nowrap;font-variant-numeric:tabular-nums}
  .ib-history-toggle small,.ib-history-row time{font-size:11px}
- .ib-list .ib-history-row{color:var(--fasrun-color-text-muted);border:1px solid transparent;padding:8px 10px;border-radius:8px;text-align:left;line-height:1.5;gap:7px}
+ .ib-list .ib-history-row{color:var(--fasrun-color-text-muted);border:1px solid transparent;padding:8px 10px;border-radius:var(--fasrun-radius,3px);text-align:left;line-height:1.5;gap:7px}
  .ib-history-row:hover{background:var(--fasrun-bg-subtle)}
  .ib-history-row[aria-pressed=true]{background:var(--paper);border-color:var(--line);box-shadow:var(--fasrun-shadow-xs)}
  .ib-history-row svg{flex:none;color:var(--fasrun-color-placeholder)}
@@ -74,7 +74,7 @@ export const todoInboxStyles = `
  .qp-chip:hover{color:var(--blue);background:var(--pale)}
  .ib-foot,.ib-muted,.ib-row .ib-line,.ib-main>header,small,details{font-size:12px;color:var(--muted)}
  .ib-muted{padding:6px 8px}
- .ib-row{display:grid;grid-template-columns:minmax(0,1fr);min-height:110.5px;width:100%;text-align:left;gap:4px;border:1px solid transparent;padding:10px 12px;border-radius:9px;font-size:12px;color:var(--muted)}
+ .ib-row{display:grid;grid-template-columns:minmax(0,1fr);min-height:110.5px;width:100%;text-align:left;gap:4px;border:1px solid transparent;padding:10px 12px;border-radius:var(--fasrun-radius,3px);font-size:12px;color:var(--muted)}
  .ib-row:hover{background:var(--paper)}
  .ib-row[aria-pressed=true]{background:var(--paper);border-color:color-mix(in srgb,var(--blue) 38%,var(--line));box-shadow:inset 3px 0 var(--blue)}
  .ib-row[aria-pressed=true] b,.ib-foot>button,.rec-badge{color:var(--blue)}
@@ -95,7 +95,7 @@ export const todoInboxStyles = `
  .ib-clear-icon{--ok:var(--fasrun-color-success);display:grid;place-items:center;width:58px;height:58px;border-radius:16px;color:var(--ok);background:color-mix(in srgb,var(--ok) 7%,var(--paper));border:1px solid color-mix(in srgb,var(--ok) 32%,var(--paper));flex:none}
  article{display:grid;gap:15px;width:min(780px,calc(100% - 48px));margin:26px auto;overflow-wrap:anywhere}
  .ib-main article h1{font-size:20px;line-height:1.35;margin:0}
- section,.blocker-strip,.ib-time{border:1px solid var(--line);border-radius:12px;padding:18px 20px}
+ section,.blocker-strip,.ib-time{border:1px solid var(--line);border-radius:var(--fasrun-radius,3px);padding:18px 20px}
  .ib-block,.ib-choice,.opt-group,.note-wrap{display:grid;gap:10px}
  .ib-block,.blocker-strip,.qp-chip{background:var(--soft)}
  .ib-time,.ib-tag{padding:2px 6px;color:light-dark(#a34306,#fcd58d);border-color:color-mix(in srgb,#f59e0b 33%,var(--line));background:color-mix(in srgb,#f59e0b 7%,var(--paper))}
@@ -106,7 +106,7 @@ export const todoInboxStyles = `
  .ib-rec>div>div{color:var(--muted);font-size:12px}
  .ib-choice{gap:14px}
  .opt-group{gap:8px}
- .opt-card{display:flex;align-items:center;gap:10px;border:1px solid var(--line);border-radius:9px;min-height:44px;padding:10px 14px;cursor:pointer}
+ .opt-card{display:flex;align-items:center;gap:10px;border:1px solid var(--line);border-radius:var(--fasrun-radius,3px);min-height:44px;padding:10px 14px;cursor:pointer}
  .opt-body{flex:1}
  .opt-card.selected{border-color:var(--blue);background:var(--pale);color:var(--blue)}
  input[type=radio]{accent-color:var(--blue);width:16px;height:16px;margin:0}
@@ -193,7 +193,7 @@ export const todoInboxStyles = `
  .ib-notice button,.ib-evidence :is(a,button),.ib-back{display:inline-flex;align-items:center;gap:4px;cursor:pointer;border:0;color:var(--blue);background:transparent;padding:0;font:inherit;text-decoration:none}
  .ib-notice button{margin-left:auto}
  .ib-notice.ib-conflict{color:var(--warn);border-radius:8px;background:color-mix(in srgb,#f59e0b 9%,var(--paper))}
- .ib-evidence{display:grid;gap:10px;padding:14px 16px;border-radius:11px;font-size:12.5px;background:var(--paper)}
+ .ib-evidence{display:grid;gap:10px;padding:14px 16px;border-radius:var(--fasrun-radius,3px);font-size:12.5px;background:var(--paper)}
  .ev-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(150px,100%),1fr));gap:8px}
  .ev-pills{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
  :is(.ev-grid,.ev-pills):empty{display:none}

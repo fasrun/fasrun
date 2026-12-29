@@ -179,6 +179,9 @@ export const directoryStyles = `
 .member-directory .tm-person-name{display:flex;align-items:center;gap:6px;min-height:22px}
 .member-directory .tm-person strong{font-weight:600;line-height:1.35}
 .member-directory .tm-person-name button.tm-rename{flex:none;width:22px;height:22px;padding:0;color:var(--muted);border-radius:var(--fasrun-radius,3px)}
+@media (hover:hover) and (pointer:fine){
+  .member-directory tr:not(:hover) .tm-rename:not(:focus-visible){opacity:0;pointer-events:none}
+}
 .member-directory .tm-person small{margin-top:0;font-size:12px;color:var(--muted);line-height:18px}
 :is(.member-directory,.mi.tm-editor) .tm-badges{display:flex;align-items:center;flex-wrap:wrap;gap:6px;min-width:146px;max-width:320px;font-size:12px}
 :is(.member-directory,.mi.tm-editor) .tm-badges>span{display:flex;align-items:center;max-width:100%;border:1px solid var(--line);border-radius:var(--fasrun-radius,3px);overflow:hidden}

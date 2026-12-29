@@ -1,8 +1,9 @@
 // B13 Personal Workbench Analytics Page: personal delivery + own-team summary, 8-channel entry habits, work types, and 5-stage conversion funnel (SF-9 T008, D-8, R-entry-010, R-insight-005, TC-UI-008).
-import { Clock, RefreshCw, User, Users, Info, ChartNoAxesCombined, ShieldCheck as Shield } from '@fasrun/ui';
+import { Clock, RefreshCw, User, Users, Info, ShieldCheck as Shield } from '@fasrun/ui';
 import type { InsightWork } from '@fasrun/plugin-insight-common';
 import { Surface, Drawer, Meter, Picker, Empty, spanLabel, useReport, type LoadReport } from './personal-insight-ui.js';
-import { metrics, waitHours, hours, stage, fixes, pct } from './personal-insight-metrics.js';
+import { StageTimes, WeeklyThroughput, DeliveryFunnel, ProcessPassRates } from './DeliveryCharts.js';
+import { metrics, waitHours, checks, fixes, pct } from './personal-insight-metrics.js';
 import { useMemo, useState } from 'react';
 import {
   computePersonalAnalytics,
@@ -13,7 +14,7 @@ import {
   type UsageWorkType,
   type WorkFeedbackRecord,
 } from '@fasrun/plugin-insight-common';
-import { Activity, Card, CheckCircle2, Layers, ShieldCheck, TabularNumber } from '@fasrun/ui';
+import { Activity, Card, CheckCircle2, Layers, TabularNumber } from '@fasrun/ui';
 import {
   XINGHE_M5_ATTRIBUTION_DAILY_RECORDS,
   XINGHE_INITIAL_WORK_FEEDBACKS,
@@ -170,57 +171,12 @@ export function PersonalAnalyticsPage({
       Icon: Layers,
     },
   ];
-  const stages = ['接收', '澄清分级', '规格', '执行', '检查', '评审验收', '合并', '归档'].map((label) => {
-    const values = done.map((w) => ({
-      w,
-      n: w.steps
-        .filter((s) => stage(s.key) === label && s.status === 'completed')
-        .reduce((sum, s) => sum + hours(s.start, s.end), 0),
-    }));
-    return {
-      label,
-      rows: values.filter((v) => v.n > 0).map((v) => v.w),
-      n: values.reduce((sum, v) => sum + v.n, 0) / Math.max(1, done.length),
-    };
-  });
-  const weeks = new Map<string, InsightWork[]>();
-  for (const w of done) {
-    const d = new Date(w.updated);
-    d.setUTCDate(d.getUTCDate() - ((d.getUTCDay() + 6) % 7));
-    const key = d.toISOString().slice(0, 10);
-    weeks.set(key, [...(weeks.get(key) ?? []), w]);
-  }
-  const funnelStages = [
-    { label: '接收工作', count: analytics.teamSummary.funnel.receivedCount, rate: 1 },
-    {
-      label: '需求层确认',
-      count: analytics.teamSummary.funnel.specConfirmedCount,
-      rate: analytics.teamSummary.funnel.specConfirmRate,
-    },
-    {
-      label: '执行完成',
-      count: analytics.teamSummary.funnel.executionCompletedCount,
-      rate: analytics.teamSummary.funnel.executionCompleteRate,
-    },
-    {
-      label: '验收通过',
-      count: analytics.teamSummary.funnel.acceptedCount,
-      rate: analytics.teamSummary.funnel.acceptanceRate,
-    },
-    {
-      label: '合并交付',
-      count: analytics.teamSummary.funnel.mergedCount,
-      rate: analytics.teamSummary.funnel.mergeRate,
-    },
-  ];
-
   const maxEntryCount = Math.max(1, ...M5_USAGE_ENTRY_CHANNELS.map((ch) => analytics.personal.entryDistribution[ch]));
 
   return (
     <Surface
       page="analytics"
-      title="分析"
-      icon={<ChartNoAxesCombined size={19} />}
+      title="组织效能"
       subtitle="交付指标：从接收到归档的周期、等待人的时长、一次通过率与续修次数"
       error={state.error}
       controls={
@@ -283,9 +239,9 @@ export function PersonalAnalyticsPage({
           授权边界内汇总
         </small>
       </div>
-      <div className="ip-trio">
+      <div className="ip-box ip-trio ip-kpis">
         {stats.map(({ title, value, hint, rows, Icon }, i) => (
-          <button key={title} className="ip-box ip-stat" onClick={() => open({ title, rows })}>
+          <button key={title} className="ip-stat" onClick={() => open({ title, rows })}>
             <small className="ip-line">
               <span className="ip-dot">
                 <Icon size={14} />
@@ -367,77 +323,18 @@ export function PersonalAnalyticsPage({
         </div>
       )}
       <div className="ip-pair">
-        <div className="ip-box ip-stack ip-pad">
-          <h3>
-            各阶段耗时分布 <small>每项工作平均，单位小时</small>
-          </h3>
-          {stages.map((x) => (
-            <button key={x.label} className="ip-bare ip-stage" onClick={() => open({ title: x.label, rows: x.rows })}>
-              <span>{x.label}</span>
-              <Meter
-                ratio={x.n / Math.max(...stages.map((t) => t.n), 0.01)}
-                tone={x.label === '评审验收' ? '#ea580c' : undefined}
-              />
-              <b>{x.rows.length ? x.n.toFixed(2) : '—'}</b>
-            </button>
-          ))}
-        </div>
-        <div className="ip-box ip-pad">
-          <h3>
-            每周吞吐量 <small>完成的工作数（按归档周统计）</small>
-          </h3>
-          <div className="ip-bars">
-            {!weeks.size && <Empty />}
-            {[...weeks]
-              .sort(([a], [b]) => a.localeCompare(b))
-              .map(([week, rows]) => (
-                <button className="ip-bare" key={week} onClick={() => open({ title: week + ' 所在周', rows })}>
-                  {rows.length}
-                  <i style={{ height: (rows.length / Math.max(...[...weeks.values()].map((r) => r.length))) * 140 }} />
-                  <small>{week.slice(5)}</small>
-                </button>
-              ))}
-          </div>
-        </div>
+        <StageTimes done={done} open={open} />
+        <WeeklyThroughput works={works} done={done} to={to} open={open} />
       </div>
       <div className="ip-pair">
-        <div className="ip-box ip-pad ip-stack">
-          <h3>交付转化漏斗</h3>
-          {['接收', '规格', '执行', '评审验收', '合并'].map((label) => {
-            const rows = works.filter((w) =>
-              label === '接收'
-                ? w.created.slice(0, 10) >= from
-                : label === '执行'
-                  ? w.runs.some((r) => r.status === 'completed' || r.status === 'succeeded')
-                  : w.steps.some((s) => stage(s.key) === label && s.status === 'completed'),
-            );
-            return (
-              <button key={label} className="ip-bare ip-stage" onClick={() => open({ title: label, rows })}>
-                <span>{label}</span>
-                <Meter ratio={rows.length / (works.length || 1)} />
-                {rows.length}
-              </button>
-            );
-          })}
-        </div>
-        <div className="ip-box ip-pad ip-stack">
-          <h3>工作流</h3>
-          {['已归档', '续修', '等待处理'].map((label, i) => {
-            const rows =
-              i === 0
-                ? done
-                : i === 1
-                  ? stats[4]!.rows
-                  : works.filter((w) => w.tasks.some((t) => t.status === 'pending'));
-            return (
-              <button key={label} className="ip-bare ip-stage" onClick={() => open({ title: label, rows })}>
-                <span>{label}</span>
-                <Meter ratio={rows.length / (works.length || 1)} />
-                {rows.length}
-              </button>
-            );
-          })}
-        </div>
+        <DeliveryFunnel
+          works={works}
+          from={from}
+          to={to}
+          summary={!mine && !ids.length ? analytics.teamSummary.funnel : undefined}
+          open={open}
+        />
+        <ProcessPassRates done={done} open={open} />
       </div>
       <details>
         <summary>
@@ -563,72 +460,6 @@ export function PersonalAnalyticsPage({
               ))}
             </div>
           </Card>
-
-          <Card
-            title="团队交付五阶段转化漏斗"
-            subtitle={`端到端合并转化率 ${fmtPct(analytics.teamSummary.funnel.overallConversionRate)}`}
-            testId="b13-team-funnel-card"
-          >
-            <ol style={{ listStyle: 'none', margin: 0, padding: 0, display: 'grid', gap: '10px' }}>
-              {funnelStages.map((stage, idx) => {
-                const barPct =
-                  analytics.teamSummary.funnel.receivedCount > 0
-                    ? Math.round((stage.count / analytics.teamSummary.funnel.receivedCount) * 100)
-                    : 0;
-                return (
-                  <li key={stage.label} style={{ display: 'grid', gap: '4px' }}>
-                    <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '12px' }}>
-                      <span style={{ display: 'inline-flex', alignItems: 'center', gap: '6px' }}>
-                        <Layers size={13} aria-hidden="true" />
-                        <span>
-                          {idx + 1}. {stage.label}
-                        </span>
-                      </span>
-                      <span>
-                        <strong>
-                          <TabularNumber value={stage.count} />
-                        </strong>{' '}
-                        <span style={{ color: 'var(--fasrun-color-text-muted)' }}>({fmtPct(stage.rate)})</span>
-                      </span>
-                    </div>
-                    <div
-                      style={{
-                        height: '8px',
-                        borderRadius: 'var(--fasrun-radius-full)',
-                        backgroundColor: 'var(--fasrun-color-surface-elevated)',
-                        overflow: 'hidden',
-                      }}
-                    >
-                      <div
-                        style={{
-                          width: `${barPct}%`,
-                          height: '100%',
-                          backgroundColor: idx === 4 ? 'var(--fasrun-color-success)' : 'var(--fasrun-color-info)',
-                        }}
-                      />
-                    </div>
-                  </li>
-                );
-              })}
-            </ol>
-
-            <div
-              style={{
-                marginTop: '14px',
-                padding: '8px 10px',
-                borderRadius: 'var(--fasrun-radius, 3px)',
-                backgroundColor: 'var(--fasrun-color-surface-elevated)',
-                fontSize: '12px',
-                color: 'var(--fasrun-color-text-secondary)',
-                display: 'flex',
-                alignItems: 'center',
-                gap: '6px',
-              }}
-            >
-              <ShieldCheck size={14} aria-hidden="true" />
-              <span>仅展示本人与授权团队汇总数据，不包含其他团队或跨组织指标。</span>
-            </div>
-          </Card>
         </section>
 
         {/* Daily Trend Table */}
@@ -705,6 +536,12 @@ export function PersonalAnalyticsPage({
                 </div>
                 <small>
                   {w.actor} · {w.repo} · 等待 {waitHours(w).toFixed(1)} 小时 · 续修 {fixes(w)} 次
+                  {checks(w).map((s, i) => (
+                    <span key={i}>
+                      {' '}
+                      · 第 {i + 1} 次检查{s.status === 'completed' ? '通过' : '未通过'}
+                    </span>
+                  ))}
                 </small>
               </div>
             ))}

@@ -2294,6 +2294,7 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
     teamScope: (request) => request.fasrunScope?.teamId,
     personalDetails: (request, page, scope) =>
       personalDetails(request, page, scope, {
+        listProcesses: (orgId) => knowledgeRepo.listProcessTemplates(orgId),
         async canManageBudget(teamId) {
           const p = request.fasrunPrincipal!;
           if (

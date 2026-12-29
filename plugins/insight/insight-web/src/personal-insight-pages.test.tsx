@@ -139,7 +139,7 @@ it('filters by model, opens an execution and rejects a refresh outside the activ
     expect(ui.div.querySelector('.ip-model')?.getAttribute('aria-pressed')).toBe('true');
     await act(async () => {
       await Promise.resolve();
-      ui.div.querySelectorAll<HTMLButtonElement>('.ip-head button')[1]!.click();
+      ui.div.querySelectorAll<HTMLButtonElement>('.ip-head .ip-tabs button')[1]!.click();
     });
     expect(ui.div.querySelector('[role=alert]')).toBeTruthy();
     expect(ui.div.textContent).toContain('统一结算');
@@ -156,6 +156,8 @@ it('selects the activity period with the shared combobox and keeps the last repo
   const ui = render(<PersonalActivityPage report={activity} scopeLabel="示例团队" loadReport={loadReport} />);
   try {
     const header = ui.div.querySelector('.ip-head')!;
+    expect(header.querySelector('.ip-tabs [aria-pressed=true]')).not.toBeNull();
+    expect(ui.div.querySelector('.ip-feed > .ip-tools')).not.toBeNull();
     const range = header.querySelector<HTMLButtonElement>('button[role=combobox]')!;
     const status = header.querySelector('[role=status]')!;
     const meta = ui.div.querySelector('.ip-tabs-meta')!;
@@ -173,7 +175,7 @@ it('selects the activity period with the shared combobox and keeps the last repo
     expect(loadReport).toHaveBeenCalledWith(7, expect.anything());
     expect(range.textContent).toBe('最近 7 天');
     expect(meta.textContent).toContain('最近 7 天');
-    const refresh = header.querySelector<HTMLButtonElement>('button:not([role=combobox])')!;
+    const refresh = header.querySelector<HTMLButtonElement>('.ip-actions button:not([role=combobox])')!;
     await act(async () => {
       await Promise.resolve();
       refresh.click();
@@ -260,6 +262,37 @@ for (const theme of ['light', 'dark'] as const)
     30000,
   );
 
+it('keeps work options number-only and shows the full clipped activity title on hover', () => {
+  const ui = render(<PersonalActivityPage report={activity} />);
+  vi.useFakeTimers();
+  try {
+    ui.click('.ip-work-picker > button');
+    const menu = ui.div.querySelector('.ip-work-picker .ip-menu')!;
+    const search = menu.querySelector<HTMLInputElement>('input[aria-label="搜索选项"]')!;
+    for (const term of ['WRK-1001', '统一结算']) {
+      act(() => {
+        Reflect.set(HTMLInputElement.prototype, 'value', term, search);
+        search.dispatchEvent(new Event('input', { bubbles: true }));
+      });
+      expect(menu.querySelector('label')?.textContent).toBe('WRK-1001');
+    }
+    ui.click('.ip-work-picker .ip-bare');
+    expect(ui.div.querySelector('.ip-work-picker > button')?.textContent).toBe('工作 · WRK-1001');
+    const title = [...ui.div.querySelectorAll<HTMLElement>('.ip-event-work')].find(
+      (n) => n.textContent === 'WRK-1001 统一结算',
+    )!;
+    Object.defineProperties(title, { clientWidth: { value: 100 }, scrollWidth: { value: 200 } });
+    title.dispatchEvent(new MouseEvent('mouseenter'));
+    vi.advanceTimersByTime(400);
+    expect(document.querySelector('[role=tooltip]')?.textContent).toBe(title.textContent);
+    title.dispatchEvent(new MouseEvent('mouseleave'));
+    vi.advanceTimersByTime(200);
+    expect(document.querySelector('[role=tooltip]')).toBeNull();
+  } finally {
+    ui.close();
+    vi.useRealTimers();
+  }
+});
 it('counts all five activity categories and keeps at least one selected until reset', () => {
   const ui = render(<PersonalActivityPage report={activity} />);
   try {
@@ -309,6 +342,83 @@ it('groups work with its title, repo, pending state and newest time, and opens t
     expect(document.activeElement).toBe(rows[0]);
     press('Enter');
     expect(ui.div.querySelector('[role=dialog]')).toBeTruthy();
+  } finally {
+    ui.close();
+  }
+});
+
+it('keeps empty executor bars, trend axes, reset and subscription costs separate', () => {
+  const ui = render(<PersonalCostsPage report={computePersonalCosts(input)} />);
+  try {
+    expect([...ui.div.querySelectorAll('.ip-executor')].map((x) => x.textContent)).toEqual([
+      'Claude Code¥0.000%',
+      'Codex¥0.000%',
+    ]);
+    expect(ui.div.querySelector('.ip-subscription')?.textContent).toContain('本时段暂无使用个人订阅的执行');
+    expect(ui.div.querySelectorAll('.ip-chart button')).toHaveLength(7);
+    expect(ui.div.querySelector('.ip-model-list')?.textContent).toContain('当前周期暂无模型 Token 消耗');
+    ui.click('.ip-executor');
+    expect(ui.div.querySelector('.ip-tools [aria-pressed=true]')?.textContent).toContain('Claude Code');
+    ui.click('.ip-work-costs .ip-empty button');
+    expect(ui.div.querySelector('.ip-tools [aria-pressed=true]')?.textContent).toContain('全部计费工作');
+    ui.click('.ip-tools .ip-switch button:last-child');
+    expect(ui.div.querySelector('.ip-work-total')?.textContent).not.toMatch(/[$¥]/);
+  } finally {
+    ui.close();
+  }
+});
+
+it('honors the team budget permission and never submits a personal weekly preview as a monthly limit', async () => {
+  const policy = {
+    scopeType: 'team' as const,
+    scopeRefId: 't',
+    currency: 'USD',
+    monthlyLimit: 2000,
+    mode: 'warn_only' as const,
+    warnThresholdPct: 80,
+    hardThresholdPct: 100,
+    parentPolicyId: null,
+    downgradeModelProfile: null,
+  };
+  for (const editable of [false, true]) {
+    const save = vi.fn(async () => Promise.resolve());
+    const report = {
+      ...computePersonalCosts(input),
+      details: { ...details, budgets: [{ policy, editable, spend: 200 }] },
+    };
+    const ui = render(<PersonalCostsPage report={report} onSaveBudget={save} />);
+    try {
+      expect(ui.div.querySelector('.ip-team-budget')?.textContent).toContain(editable ? '调整预算' : '只读');
+      ui.click('.ip-actions button');
+      const field = ui.div.querySelector<HTMLInputElement>('input[name=limit0]')!;
+      expect(field.disabled).toBe(!editable);
+      field.value = '2500';
+      ui.div.querySelector<HTMLInputElement>('input[name=weekly]')!.value = '350';
+      await act(async () => {
+        ui.div.querySelector('form')!.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
+        await Promise.resolve();
+      });
+      expect(save).toHaveBeenCalledTimes(editable ? 1 : 0);
+      if (editable) expect(save).toHaveBeenCalledWith({ ...policy, monthlyLimit: 2500 });
+      expect(ui.div.querySelector('.ip-amount')?.textContent).toContain('个人周预算 $350');
+    } finally {
+      ui.close();
+    }
+  }
+});
+
+it('shows eight archive weeks, the longest stage, scoped funnel and process checks', () => {
+  const item = { ...details.works[0]!, processName: '标准流程 v2' };
+  const report = { ...computePersonalAnalytics(input), details: { ...details, works: [item] } };
+  const ui = render(<PersonalAnalyticsPage report={report} />);
+  try {
+    expect(ui.div.querySelectorAll('.ip-bars button')).toHaveLength(8);
+    expect(ui.div.querySelector('.ip-stage[data-peak=true]')?.textContent).toContain('检查');
+    expect(ui.div.querySelectorAll('.ip-funnel button')).toHaveLength(5);
+    expect(ui.div.querySelector('.ip-pass-table tbody')?.textContent).toContain('100%');
+    ui.click('.ip-pass-table tbody button');
+    expect(ui.div.querySelector('[role=dialog]')?.textContent).toContain('标准流程 v2');
+    expect(ui.div.querySelector('[role=dialog]')?.textContent).toContain('第 1 次检查通过');
   } finally {
     ui.close();
   }

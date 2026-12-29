@@ -4,7 +4,15 @@ const date = '2026-12-13T12:00:00Z';
 const scope = { mode: 'member' as const, memberId: 'me', teamIds: ['a'], fromDate: '2026-12-13', toDate: '2026-12-15' };
 type Args = Parameters<typeof personalDetails>;
 function fixtures(permissions: string[]) {
-  const work = { id: 'w', teamId: 'a', triggerMemberId: 'me', createdAt: date, updatedAt: date, title: 'Allowed' };
+  const work = {
+    id: 'w',
+    processTemplateId: 'p1',
+    teamId: 'a',
+    triggerMemberId: 'me',
+    createdAt: date,
+    updatedAt: date,
+    title: 'Allowed',
+  };
   const run = {
     id: 'api',
     teamId: 'a',
@@ -41,6 +49,10 @@ function fixtures(permissions: string[]) {
     },
   };
   const repo = {
+    listProcesses: () => [
+      { id: 'p1', name: '标准流程', templateVersion: 2 },
+      { id: 'p2', name: 'hidden', templateVersion: 1 },
+    ],
     canManageBudget: () => Promise.resolve(permissions.includes('budget.manage')),
     auth: {
       authorize: ({ permission }: { permission: string }) => ({ allowed: permissions.includes(permission) }),
@@ -93,6 +105,11 @@ function fixtures(permissions: string[]) {
   return { read, repo };
 }
 describe('permission filtered insight details', () => {
+  it('projects only the process versions of readable works for analytics', async () => {
+    const result = await fixtures(['work.view']).read('analytics');
+    expect(result.works.map((w) => w.processName)).toEqual(['标准流程 v2']);
+    expect(JSON.stringify(result)).not.toContain('hidden');
+  });
   it('keeps team, run, date and budget boundaries, with no subscription charges', async () => {
     const { read, repo } = fixtures(['cost.view', 'work.view']);
     const result = await read('costs');

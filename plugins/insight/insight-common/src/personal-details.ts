@@ -28,6 +28,7 @@ export interface InsightTask {
   };
 }
 export interface InsightWork {
+  processName?: string;
   workKey?: string;
   id: string;
   title: string;
@@ -54,7 +55,7 @@ export interface InsightBudget {
   downgradeModelProfile: string | null;
 }
 export interface PersonalDetails {
-  teams: { id: string; name: string }[];
+  teams: { id: string; name: string; leadName?: string }[];
   works: InsightWork[];
   budgets: { policy: InsightBudget; spend: number; editable: boolean }[];
 }

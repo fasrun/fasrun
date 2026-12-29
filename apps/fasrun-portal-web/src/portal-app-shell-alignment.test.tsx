@@ -400,7 +400,7 @@ describe('TC-UI-010 · R-entry-011.S1/S2', () => {
       expect(find('sidebar-library-nav')?.textContent).toContain('知识与工作流');
       expect(
         [...find('sidebar-insights-nav')!.querySelectorAll('.nav-item-label')].map((el) => el.textContent),
-      ).toEqual(['绩效分析', '成本管理', '活动日志']);
+      ).toEqual(['组织效能', '成本管理', '活动日志']);
       expect(find('user-menu-trigger-sidebar')?.querySelector('[data-user-avatar=sidebar]')).toBeTruthy();
       expect(find('breadcrumb-scope-trigger')).toBeNull();
       click('user-menu-trigger-sidebar');
@@ -470,10 +470,12 @@ describe('TC-UI-010 · R-entry-011.S1/S2', () => {
         expect(find('topbar-create-work')).toBeNull();
         expect(find('topbar-search-trigger')).toBeNull();
       }
+      click('nav-item-insight.nav.workbench.analytics');
+      expect(find('insights-toolbar')).toBeNull();
+      expect(find('page-personal-analytics')?.querySelector('h1')?.textContent).toBe('组织效能');
       for (const [page, title] of [
-        ['analytics', '分析'],
-        ['costs', '成本'],
-        ['activity', '活动'],
+        ['costs', '成本管理'],
+        ['activity', '活动日志'],
       ]) {
         click('nav-item-insight.nav.workbench.' + page);
         const insights = find('insights-toolbar')!;
@@ -538,9 +540,10 @@ describe('TC-UI-010 · R-entry-011.S1/S2', () => {
     try {
       click('health-trigger');
       click('health-check');
-      expect(find('top-progress-bar')).not.toBeNull();
+      expect(find('top-progress-bar')?.parentElement).toBe(container.querySelector('.fr-body'));
       expect(container.querySelector('.fr-toast')?.getAttribute('data-tone')).toBe('loading');
       advance(1200);
+      expect(find('top-progress-bar')).toBeNull();
       const item = container.querySelector('.fr-toast')!;
       expect(item.getAttribute('data-tone')).toBe('success');
       act(() => {

@@ -68,7 +68,7 @@
   --agent-line: color-mix(in srgb, var(--fasrun-color-accent) 7%, var(--fasrun-border-subtle));
   --agent-blue: var(--fasrun-color-accent);
   border: 1px solid var(--agent-line);
-  border-radius: 20px;
+  border-radius: var(--fasrun-radius, 3px);
   min-height: 0;
   overflow: hidden;
   background: var(--bg-surface);
@@ -452,7 +452,7 @@ section.fr-agent .agent-main .agent-welcome h3 {
 .fr-agent .agent-cards button,
 .fr-agent .agent-lists section > div {
   border: 1px solid var(--agent-line);
-  border-radius: 12px;
+  border-radius: var(--fasrun-radius, 3px);
   text-align: left;
   overflow: hidden;
 }
@@ -652,7 +652,7 @@ section.fr-agent .agent-main .agent-welcome :is(.agent-cards, .agent-lists) smal
   flex-direction: column;
   padding: 16px;
   border: 1px solid var(--skill-border);
-  border-radius: 12px;
+  border-radius: var(--fasrun-radius, 3px);
   background: var(--bg-surface);
 }
 .agent-skill-center article:is(:hover, :focus-within) {
