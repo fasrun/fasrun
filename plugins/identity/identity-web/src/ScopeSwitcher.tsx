@@ -344,7 +344,7 @@ export function ScopeSwitcher({
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
             <strong style={{ fontSize: '13px', color: 'var(--fasrun-color-text-primary)' }}>
               {surface === 'admin'
-                ? msg('管理控制台范围（仅列出有管理角色的范围）')
+                ? msg('配置中心范围（仅列出有管理角色的范围）')
                 : msg('工作范围切换（先选组织，再选团队）')}
             </strong>
             <Button variant="ghost" aria-label={msg('关闭范围切换器')} onClick={() => setOpen(false)}>

@@ -491,7 +491,7 @@ function RepositoryContent({
             <p>
               {msg('当前支持接入 ')}
               <strong>{platforms.map((p) => platformName(p, msg)).join(locale === 'en' ? ', ' : '、')}</strong>
-              {msg(' 仓库。请先在管理控制台')}
+              {msg(' 仓库。请先在配置中心')}
               <button
                 type="button"
                 className="repo-guide"
@@ -744,7 +744,7 @@ function RepositoryContent({
               <strong>{msg('创建并接入')}</strong>
               <p>
                 {msg(
-                  '请有连接器管理权限的管理员进入「管理控制台 → 连接器」，填写 owner/repo 和凭据。使用 GitHub App 时填写 App ID、Installation ID 和 PEM 私钥，使用 PAT 时填写访问令牌。',
+                  '请有连接器管理权限的管理员进入「组织管理配置 → 集成」，填写 owner/repo 和凭据。使用 GitHub App 时填写 App ID、Installation ID 和 PEM 私钥，使用 PAT 时填写访问令牌。',
                 )}
               </p>
             </li>

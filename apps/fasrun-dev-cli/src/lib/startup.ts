@@ -59,11 +59,11 @@ export function startupConflict(saved: StartupOptions | undefined, next: Startup
   const prior = startupPlan(saved);
   const current = startupPlan(next);
   if (prior.organization.id !== current.organization.id)
-    return '已有组织使用其他标识，请沿用原标识。新组织请在管理控制台创建。';
+    return '已有组织使用其他标识，请沿用原标识。新组织请在配置中心创建。';
   if (prior.organization.name !== current.organization.name)
-    return '该标识已关联其他组织名称。请沿用原名称，或在管理控制台修改。';
+    return '该标识已关联其他组织名称。请沿用原名称，或在配置中心修改。';
   if (prior.accounts.some((a, index) => a.name !== current.accounts[index]?.name))
-    return '已有系统账号的显示名称不能在初始化时改写，请在管理控制台修改。';
+    return '已有系统账号的显示名称不能在初始化时改写，请在配置中心修改。';
   if (
     prior.identityProvider.issuer !== current.identityProvider.issuer ||
     saved.portalUrl !== (next.portalUrl ?? 'http://127.0.0.1:7013').replace(/\/+$/, '')
@@ -79,7 +79,7 @@ export function startupConflict(saved: StartupOptions | undefined, next: Startup
   )
     return '已有登录配置，不能通过重复初始化更换或停用应用。';
   if (prior.accounts.some((a, index) => a.subject !== a.memberId && current.accounts[index]?.subject !== a.subject))
-    return '已有账号关联不能清空或替换，请保留原关联，或在管理控制台修改。';
+    return '已有账号关联不能清空或替换，请保留原关联，或在配置中心修改。';
 }
 
 // Replace each output without following any pre-existing file symlink or retaining unsafe modes.

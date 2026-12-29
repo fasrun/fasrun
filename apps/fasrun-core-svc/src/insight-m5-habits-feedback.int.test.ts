@@ -375,6 +375,12 @@ describe('SF-9 T007 M5 Usage Habits, Attribution, Feedback & Personal B13-B15 E2
     });
     expect(leadOtherTeamRes.statusCode).toBe(403);
 
+    const ordinaryTeamUsage = await host.backend.server.inject({
+      method: 'GET',
+      url: '/api/insight/v1/usage?teamId=' + teamProduct.id,
+      headers: { authorization: 'Bearer tok-member-lu' },
+    });
+    expect(ordinaryTeamUsage.statusCode).toBe(403);
     // 3. Ordinary member (Lu Mingchuan) sees ONLY personal + own team summary on B13/B14/B15
     const b13Res = await host.backend.server.inject({
       method: 'GET',

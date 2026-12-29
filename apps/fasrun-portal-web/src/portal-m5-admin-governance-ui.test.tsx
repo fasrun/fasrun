@@ -203,11 +203,11 @@ describe('TC-UI-009: Admin Console M5 UI (C5 Plugins, C10 Proactive Work, C12 Me
   });
 
   it('R-entry-010.S2 enforces M5 role visibility matrix and blocks unauthorized roles on C5/C10/C12', () => {
-    // team_lead sees C5, C10, C12
+    // A team lead has no organization plugin controls.
     const lead = renderApp(<PortalWorkbenchApp initialPath="/admin/proactive" rolePreset="team_lead" />);
     try {
       const navIds = getVisibleNavIds(lead.container);
-      expect(navIds).toContain('governance.nav.admin.plugins');
+      expect(navIds).not.toContain('governance.nav.admin.plugins');
       expect(navIds).toContain('orchestration.nav.admin.proactive');
       expect(navIds).toContain('orchestration.nav.admin.merge_rules');
     } finally {

@@ -104,7 +104,11 @@ export function membershipRoutes(
             (principal.orgId === PLATFORM_ORG_ID) !== path.startsWith('/platform/')
           )
             denied();
-          if (access === 'view' && isRestrictedCredential(principal) && !principal.scopes?.includes('work.view'))
+          if (
+            (access === 'view' || (method === 'GET' && path === '/teams')) &&
+            isRestrictedCredential(principal) &&
+            !principal.scopes?.includes('work.view')
+          )
             denied();
           // Authenticated directory endpoints also accept OIDC team leads. PATs still require member.manage.
           const { scopes } = principal;
@@ -140,7 +144,7 @@ export function membershipRoutes(
                 r.roleCode === 'team_lead' &&
                 joined.some((t) => t.id === r.scopeRefId) &&
                 r.scopeType === 'team' &&
-                (!req.fasrunScope?.teamId || req.fasrunScope.teamId === r.scopeRefId),
+                req.fasrunScope?.teamId === r.scopeRefId,
             )
             .map((r) => r.scopeRefId);
           const active = (await dir.listTeams(orgId))
@@ -186,16 +190,9 @@ export function membershipRoutes(
       };
     };
   }
-  route('GET', '/teams', 'view', async ({ m, req }) => {
+  route('GET', '/teams', 'lead', async ({ m }) => {
     const stats = await o.stats(m.orgId);
-    const mine = await dir.listTeamsForMember(m.orgId, m.actorId);
-    const teams = (await dir.listTeams(m.orgId)).filter(
-      (t) =>
-        !t.deactivatedAt &&
-        (m.admin ||
-          m.teams.includes(t.id) ||
-          (mine.some((v) => v.id === t.id) && (!req.fasrunScope?.teamId || t.id === req.fasrunScope.teamId))),
-    );
+    const teams = (await dir.listTeams(m.orgId)).filter((t) => m.teams.includes(t.id));
     const roles = await invitationStore(db, m.orgId).roles.listAllActiveRoleAssignments(m.orgId);
     async function teamInfo(teamId: string, designated?: string | null) {
       const { members, departments } = await teamDepartments(db, m.orgId, teamId).read();
@@ -225,10 +222,9 @@ export function membershipRoutes(
     );
     return { items, count: items.length };
   });
-  function selectedTeam({ m, id, req }: Ctx, allowOrgAssignment = false) {
-    const selected = req.fasrunScope?.teamId;
-    const allTeams = allowOrgAssignment && m.admin && selected === null;
-    if (!id || (!allTeams && selected !== id) || !m.teams.includes(id)) denied();
+  function selectedTeam({ m, id }: Ctx) {
+    // The manager's team list is already restricted to the selected, active lead membership.
+    if (!id || !m.teams.includes(id)) denied();
     return teamDepartments(db, m.orgId, id);
   }
   route('GET', '/teams/:id/directory', 'directory', async (ctx) => {
@@ -325,7 +321,7 @@ export function membershipRoutes(
       return { department: result };
     });
   route('POST', '/teams/:id/departments/assign', 'directory', async (ctx) => {
-    const repo = selectedTeam(ctx, true);
+    const repo = selectedTeam(ctx);
     const input = z
       .union([
         z
@@ -415,6 +411,9 @@ export function membershipRoutes(
             ? [
                 {
                   ...l.team,
+                  membershipId: p.membershipId,
+                  version: p.version,
+                  memberVersion: p.memberVersion,
                   primaryDepartmentId: p.primaryDepartmentId,
                   secondaryDepartmentIds: p.secondaryDepartmentIds,
                 },
@@ -444,7 +443,10 @@ export function membershipRoutes(
       items.map((v) => v.id),
     );
     return {
-      items: items.map((v) => ({ ...v, ...bindings(v.id) })),
+      items: items.map((v) => {
+        const links = bindings(v.id);
+        return { ...v, ...links, externalBindings: { ...links, oidcLinked: v.oidcLinked } };
+      }),
       departments: links.flatMap((l) => l.departments.map((d) => ({ ...d, teamId: l.team.id }))),
       count: items.length,
       canAdmin: m.admin,

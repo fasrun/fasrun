@@ -324,7 +324,7 @@ export async function startWizard(options: StartupOptions, env: NodeJS.ProcessEn
       const provider = data.get('provider') === 'slack' ? 'slack' : 'feishu';
       if (installed && !installed.deferLogin && provider !== installed.provider) {
         res.statusCode = 409;
-        return res.end(render('已配置登录应用，请在管理控制台更换身份源。'));
+        return res.end(render('已配置登录应用，请在配置中心更换身份源。'));
       }
       if (provider !== (draft.provider ?? 'feishu')) {
         connection = undefined;

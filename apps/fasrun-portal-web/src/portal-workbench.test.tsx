@@ -35,16 +35,8 @@ describe('TC-UI-002 Assembled Portal Workbench (B1/B2/B7/B16/B17/B18/B20) on Xin
       expect(container.querySelector('[data-testid="nav-badge-entry.nav.todos"]')?.textContent).toBe('3');
       expect(container.querySelector('[data-testid="kpi-pending-todos-value"]')?.textContent).toBe('3');
       expect(container.querySelector('[data-testid="global-status-bar"]')).toBeNull();
-      act(() => container.querySelector<HTMLButtonElement>('[data-testid="user-menu-trigger-sidebar"]')!.click());
-      act(() => {
-        container.querySelector<HTMLButtonElement>('[data-testid="toggle-surface-btn"]')!.click();
-      });
-      expect(container.querySelector('[data-testid="global-status-bar"]')).not.toBeNull();
-      expect(container.querySelector('[data-testid="status-bar-pending-count"]')?.textContent).toContain('3');
-      act(() => container.querySelector<HTMLButtonElement>('[data-testid="user-menu-trigger-sidebar"]')!.click());
-      act(() => {
-        container.querySelector<HTMLButtonElement>('[data-testid="toggle-surface-btn"]')!.click();
-      });
+      act(() => container.querySelector<HTMLButtonElement>('[data-testid="config-trigger"]')!.click());
+      expect(container.querySelector('.config-links a')?.textContent).toBe('团队配置');
       expect(container.querySelectorAll('[data-testid^="home-adopt-"]').length).toBe(3);
 
       // Adopt recommended option on SF-1051 directly from B2 Home
@@ -59,16 +51,7 @@ describe('TC-UI-002 Assembled Portal Workbench (B1/B2/B7/B16/B17/B18/B20) on Xin
       expect(container.querySelector('[data-testid="nav-badge-entry.nav.todos"]')?.textContent).toBe('2');
       expect(container.querySelector('[data-testid="kpi-pending-todos-value"]')?.textContent).toBe('2');
       expect(container.querySelector('[data-testid="global-status-bar"]')).toBeNull();
-      act(() => container.querySelector<HTMLButtonElement>('[data-testid="user-menu-trigger-sidebar"]')!.click());
-      act(() => {
-        container.querySelector<HTMLButtonElement>('[data-testid="toggle-surface-btn"]')!.click();
-      });
-      expect(container.querySelector('[data-testid="global-status-bar"]')).not.toBeNull();
-      expect(container.querySelector('[data-testid="status-bar-pending-count"]')?.textContent).toContain('2');
-      act(() => container.querySelector<HTMLButtonElement>('[data-testid="user-menu-trigger-sidebar"]')!.click());
-      act(() => {
-        container.querySelector<HTMLButtonElement>('[data-testid="toggle-surface-btn"]')!.click();
-      });
+
       expect(container.querySelectorAll('[data-testid^="home-adopt-"]').length).toBe(2);
 
       // Navigate to B16 Todo Inbox and verify pending tab shows 2 cards while completed tab includes SF-1051

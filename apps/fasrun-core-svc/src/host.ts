@@ -2251,13 +2251,11 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
       if (hasOrgAdmin) {
         return { mode: 'organization', isOrgAdmin: true };
       }
-      const hasTenantUsageRole = assignments.some(
-        (a) => a.roleCode === 'team_lead' || a.roleCode === 'member' || a.roleCode === 'viewer',
+      const led = new Set(
+        assignments.filter((a) => a.scopeType === 'team' && a.roleCode === 'team_lead').map((a) => a.scopeRefId),
       );
-      if (hasTenantUsageRole) {
-        const teamIds = await resolveMemberTeams(orgId, principalId);
-        return { mode: 'team', allowedTeamIds: teamIds, isOrgAdmin: false };
-      }
+      const teamIds = (await resolveMemberTeams(orgId, principalId)).filter((id) => led.has(id));
+      if (teamIds.length) return { mode: 'team', allowedTeamIds: teamIds, isOrgAdmin: false };
       return { mode: 'forbidden', isOrgAdmin: false, isPurePlatformAdmin: true };
     },
     teamScope: (request) => request.fasrunScope?.teamId,
@@ -5969,7 +5967,7 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
           }),
         versionPolicy: (await distribution.release()).nodeVersionPolicy,
         nodes: nodes
-          .filter((n) => n.status !== 'revoked' && (!teamId || n.teamIds.includes(teamId)))
+          .filter((n) => n.status !== 'revoked' && (!teamId || !n.teamIds.length || n.teamIds.includes(teamId)))
           .map((n) => ({
             nodeId: n.id,
             nodeCode: n.nodeCode,

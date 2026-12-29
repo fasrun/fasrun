@@ -398,7 +398,7 @@ function MergeChecklist({ pr, oauth }: { pr: GatePr; oauth?: InspectorContext['g
             <span>
               需 GitHub 独立评审批准
               {pr.autoMergeOnExternalApproval === false
-                ? '（批准后请返回工作台确认合并）'
+                ? '（批准后请在工作台确认合并）'
                 : '（在 GitHub 批准后将自动合入，无需返回再点）'}
             </span>
           )}

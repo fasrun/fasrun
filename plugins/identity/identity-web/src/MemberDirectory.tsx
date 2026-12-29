@@ -1,6 +1,6 @@
 import { BUILT_IN_ROLE_CODES, HUMAN_ONLY_ROLE_SET } from '@fasrun/plugin-identity-common';
 import { Matrix } from './MemberGovernance.js';
-import { createContext, useContext, useId, useState, type ReactNode } from 'react';
+import { useId, useState, type ReactNode } from 'react';
 import {
   UserAvatar,
   Button,
@@ -59,7 +59,6 @@ function roleGroups(members: readonly Member[]) {
   return Array.from(groups, ([code, ids]) => ({ code, name: roleLabelZh(code), ids }));
 }
 
-export const MemberToolbar = createContext<((tabs: ReactNode) => ReactNode) | null>(null);
 interface DirectoryProps<M extends Member, T extends Team> {
   view: DirectoryView;
   onSelect: (view: DirectoryView) => void;
@@ -101,7 +100,6 @@ export function MemberDirectory<M extends Member, T extends Team>({
 }: DirectoryProps<M, T>) {
   const id = useId();
 
-  const toolbar = useContext(MemberToolbar);
   const [query, search] = useState('');
   const [groupQuery, searchGroup] = useState('');
   const [groupKey, chooseGroup] = useState('');
@@ -119,11 +117,7 @@ export function MemberDirectory<M extends Member, T extends Team>({
     invitations: tools.invitations?.count ?? 0,
   };
   const navigation = (
-    <div
-      className={toolbar ? 'knowledge-sections mi-top-tabs' : 'page-tabs-nav'}
-      role="tablist"
-      aria-label="成员与角色"
-    >
+    <div className="page-tabs-nav" role="tablist" aria-label="成员与角色">
       {tabs.map(({ id: key, label }, i) => (
         <button
           key={key}
@@ -151,7 +145,7 @@ export function MemberDirectory<M extends Member, T extends Team>({
           }}
         >
           {label}
-          {!toolbar && <span>{counts[key]}</span>}
+          <span>{counts[key]}</span>
         </button>
       ))}
     </div>
@@ -231,7 +225,7 @@ export function MemberDirectory<M extends Member, T extends Team>({
   return (
     <>
       <style>{directoryStyles}</style>
-      {toolbar ? toolbar(navigation) : navigation}
+      {navigation}
       {message}
       <div
         className="mi-directory-panel"

@@ -190,11 +190,6 @@ export function MemberDetails({
           {badges}
           {active && canManage && api && (
             <>
-              {team && membership && api.data.teamId && api.data.teamId !== scope && (
-                <Button type="button" onClick={() => api.selectTeam?.(scope)}>
-                  切换至{membership.name}管理部门
-                </Button>
-              )}
               {team && membership && (!api.data.teamId || api.data.teamId === scope) && (
                 <form
                   key={JSON.stringify([

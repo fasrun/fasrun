@@ -315,7 +315,7 @@ export function AdminMembersRolesPage(props: AdminMembersRolesPageProps) {
 function PreviewMembers({
   orgName = '星河科技',
   teamName = '平台研发组',
-  previewTeamId = 'tem_platform',
+  previewTeamId = null,
   readOnly = false,
   members: initialMembers,
   syncRuns: initialSyncRuns,
@@ -331,7 +331,7 @@ function PreviewMembers({
   onRotateServiceAccountToken,
   onRevokeServiceAccountToken,
 }: AdminMembersRolesPageProps) {
-  const [organizationView, setOrganizationView] = useState(false);
+  const [initialNode, focusTeam] = useState('root');
   const [activeTab, setActiveTab] = useState<DirectoryView>('members');
   const [localMembers, setLocalMembers] = useState<readonly OrgMemberView[]>(initialMembers ?? XINGHE_ORG_MEMBERS);
   const [localSyncRuns, setLocalSyncRuns] = useState<readonly DirectorySyncRunView[]>(
@@ -993,29 +993,80 @@ function PreviewMembers({
       ) : null}
     </>
   );
+  const renderActions = ({ sourceMember: member }: (typeof directoryMembers)[number]) => {
+    const draftRole = roleDraftByMember[member.id] ?? 'member';
+    return (
+      <>
+        {' '}
+        {member.active ? (
+          <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
+            <select
+              aria-label={`为 ${member.name} 选择追加角色`}
+              data-testid={`c4-role-select-${member.id}`}
+              value={draftRole}
+              disabled={readOnly}
+              onChange={(event) => {
+                const selectedRole = event.currentTarget.value as BuiltInRoleCode;
+                setRoleDraftByMember((prev) => ({ ...prev, [member.id]: selectedRole }));
+              }}
+              style={selectStyle}
+            >
+              <RoleOptions canAdmin={canAdmin} />
+            </select>
+            <Button
+              size="xs"
+              variant="secondary"
+              data-testid={`c4-assign-role-${member.id}`}
+              disabled={readOnly}
+              onClick={() => handleAssignRole(member)}
+            >
+              授予角色
+            </Button>
+            <Button
+              size="xs"
+              variant="danger"
+              data-testid={`c4-offboard-${member.id}`}
+              disabled={readOnly}
+              onClick={() => handleOffboard(member)}
+            >
+              <Ban size={13} aria-hidden="true" />
+              <span>停用并执行五步离职</span>
+            </Button>
+          </div>
+        ) : null}
+      </>
+    );
+  };
   return (
     <div data-testid="page-admin-members" className="fr-list-page member-directory">
       <style>{memberStyles}</style>
       <div className="mi-breadcrumb">
-        {orgName} / {organizationView || !previewTeamId ? '全部团队' : teamName}
+        {orgName} / {!previewTeamId ? '全部团队' : teamName}
       </div>
       <MemberDirectory
         teamPanel={
-          !organizationView && (
+          <>
+            {(roleFeedback || offboardingReport) && toolPanels}
             <TeamMemberTable
-              key={JSON.stringify([orgName, previewTeamId, teamName])}
+              orgName={orgName}
+              initialNode={initialNode}
+              onInvitations={() => setActiveTab('invitations')}
+              rowActions={(id) => {
+                const row = directoryMembers.find((m) => m.id === id);
+                return row && renderActions(row);
+              }}
               data={{
                 teamId: previewTeamId,
                 canAdmin,
-                teams: previewTeamId ? [previewTeam] : [],
+                teams: previewTeamId
+                  ? [previewTeam]
+                  : directoryTeams.map((t) => ({ ...t, slug: t.id, nodeCount: 0, repoCount: 0 })),
                 departments: [],
-                members: previewTeamId
-                  ? sampleMembers.map((m) => ({
-                      ...m,
-                      teams: [previewTeam],
-                      roles: m.roles.map((r) => ({ ...r, scopeName: teamName, assignmentId: m.id + r.roleCode })),
-                    }))
-                  : [],
+                members: (previewTeamId ? sampleMembers : directoryMembers).map((m) => ({
+                  ...m,
+                  teams: previewTeamId ? [previewTeam] : m.teams,
+                  roles: m.roles.map((r) => ({ ...r, assignmentId: m.id + r.roleCode })),
+                })),
                 invitations: [],
                 runs: [],
                 accounts: [],
@@ -1023,7 +1074,6 @@ function PreviewMembers({
               }}
               orgTools={
                 <>
-                  {canAdmin && <button onClick={() => setOrganizationView(true)}>组织成员管理</button>}
                   {canAdmin && <button onClick={() => setActiveTab('sync')}>目录同步与关联</button>}
                   {canManageServiceAccounts && (
                     <button onClick={() => setActiveTab('service-accounts')}>服务账号</button>
@@ -1031,58 +1081,15 @@ function PreviewMembers({
                 </>
               }
             />
-          )
+          </>
         }
-        onViewTeam={() => {
-          setOrganizationView(true);
+        onViewTeam={(id) => {
+          focusTeam('team:' + id);
           setActiveTab('members');
         }}
         view={activeTab}
         orgName={orgName}
-        renderActions={({ sourceMember: member }) => {
-          const draftRole = roleDraftByMember[member.id] ?? 'member';
-          return (
-            <>
-              {' '}
-              {member.active ? (
-                <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
-                  <select
-                    aria-label={`为 ${member.name} 选择追加角色`}
-                    data-testid={`c4-role-select-${member.id}`}
-                    value={draftRole}
-                    disabled={readOnly}
-                    onChange={(event) => {
-                      const selectedRole = event.currentTarget.value as BuiltInRoleCode;
-                      setRoleDraftByMember((prev) => ({ ...prev, [member.id]: selectedRole }));
-                    }}
-                    style={selectStyle}
-                  >
-                    <RoleOptions canAdmin={canAdmin} />
-                  </select>
-                  <Button
-                    size="xs"
-                    variant="secondary"
-                    data-testid={`c4-assign-role-${member.id}`}
-                    disabled={readOnly}
-                    onClick={() => handleAssignRole(member)}
-                  >
-                    授予角色
-                  </Button>
-                  <Button
-                    size="xs"
-                    variant="danger"
-                    data-testid={`c4-offboard-${member.id}`}
-                    disabled={readOnly}
-                    onClick={() => handleOffboard(member)}
-                  >
-                    <Ban size={13} aria-hidden="true" />
-                    <span>停用并执行五步离职</span>
-                  </Button>
-                </div>
-              ) : null}
-            </>
-          );
-        }}
+        renderActions={renderActions}
         onSelect={(tab) => {
           setActiveTab(tab);
         }}

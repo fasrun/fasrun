@@ -200,6 +200,8 @@ export function createPortalHost(options: PortalHostOptions = {}): PortalHost {
   server.all('/api/*', async (request: FastifyRequest, reply: FastifyReply) => {
     const preview = request.method === 'GET' && request.url.split('?')[0] === '/api/identity/v1/invitations/preview';
     const trusted = preview ? undefined : await auth?.proxyHeaders(request);
+    if (trusted === null)
+      return reply.code(403).send({ status: 403, code: 'portal.scope_forbidden', detail: '无权访问该配置范围' });
     const invitation = preview || (request.method === 'POST' && request.url === '/api/identity/v1/invitations/accept');
     if (invitation) reply.header('cache-control', 'no-store').header('referrer-policy', 'no-referrer');
     if (auth && !trusted && !invitation) return reply.code(401).send();

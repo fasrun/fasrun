@@ -4,7 +4,9 @@
 @import './page-skeleton.css';
 @import './getting-started.css';
 
-.fr-shell {
+@import './config-center.css';
+.fr-shell,
+.config-center {
   font-size: 13px;
   line-height: 1.5;
   font-variant-numeric: tabular-nums;
@@ -74,7 +76,8 @@
 .fr-shell[data-theme='light'] {
   color-scheme: light;
 }
-.fr-shell[data-theme='dark'] {
+.fr-shell[data-theme='dark'],
+.config-center[data-theme='dark'] {
   color-scheme: dark;
   --bg-subtle: var(--fasrun-bg-subtle);
   --bg-hover: var(--fasrun-bg-hover);

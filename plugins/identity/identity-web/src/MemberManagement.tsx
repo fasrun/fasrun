@@ -35,7 +35,15 @@ export interface Person {
   name: string;
   email: string;
   status: string;
-  teams: { id: string; name: string; primaryDepartmentId?: string | null; secondaryDepartmentIds?: string[] }[];
+  teams: {
+    id: string;
+    name: string;
+    membershipId?: string;
+    version?: number;
+    memberVersion?: number;
+    primaryDepartmentId?: string | null;
+    secondaryDepartmentIds?: string[];
+  }[];
   roles: { assignmentId: string; scopeName: string; scopeRefId?: string; scopeType?: string; roleCode: string }[];
 }
 interface Team {
@@ -70,11 +78,10 @@ export interface DirectoryData {
   accounts: { id: string; name: string; scopeType?: string }[];
 }
 export interface MemberApi {
+  managedTeamIds?: readonly string[];
   read?: <T>(path: string, signal: AbortSignal) => Promise<T>;
-  selectTeam?: (team: string) => void;
   data: DirectoryData;
   actorId?: string;
-  loadOrganization?: (signal: AbortSignal, accounts: boolean) => Promise<DirectoryData>;
   orgId: string;
   candidates: (provider: string) => Promise<DirectoryCandidate[]>;
   write: (
@@ -153,38 +160,10 @@ function MemberWorkspace({
   const [tab, setTab] = useState<DirectoryView>(
     params.get('tab') === 'teams' ? 'teams' : params.get('tab') === 'groups' ? 'groups' : 'members',
   );
-  const [organizationView, setOrganizationView] = useState(false);
-  const scoped = !!api.data.teamId;
-  const canAccounts = canManageServiceAccounts || (scoped && !api.data.canAdmin);
-  const useOrganization =
-    scoped &&
-    ((tab === 'groups' && api.data.canAdmin) ||
-      tab === 'teams' ||
-      tab === 'sync' ||
-      (tab === 'service-accounts' && api.data.canAdmin) ||
-      organizationView);
-  const [org, setOrg] = useState<{ base: DirectoryData; data?: DirectoryData; error?: string }>();
-  const [retry, reload] = useState(0);
-  const { loadOrganization, data: base } = api;
-  const needsDirectory = useOrganization || (scoped && api.data.canAdmin && tab === 'invitations');
-  useEffect(() => {
-    if (!needsDirectory || !loadOrganization) {
-      setOrg(undefined);
-      return;
-    }
-    const controller = new AbortController();
-    setOrg(undefined);
-    void loadOrganization(controller.signal, !!canManageServiceAccounts)
-      .then((data) => {
-        if (!controller.signal.aborted) setOrg({ base, data });
-      })
-      .catch(() => {
-        if (!controller.signal.aborted) setOrg({ base, error: '组织目录加载失败' });
-      });
-    return () => controller.abort();
-  }, [needsDirectory, loadOrganization, base, retry, canManageServiceAccounts]);
-  const loaded = org?.base === base ? org : undefined;
-  const directory = useOrganization && loaded?.data ? loaded.data : base;
+  const [initialNode, focusTeam] = useState('root');
+  const directory = api.data;
+  const scoped = !!directory.teamId;
+  const canAccounts = canManageServiceAccounts || (scoped && !directory.canAdmin);
   const teams = directory.teams.filter((t) => t.canManage !== false);
   const { members, canAdmin: admin, invitations, runs, links, accounts } = directory;
   const [panel, open] = useState<Panel | null>(null);
@@ -210,7 +189,6 @@ function MemberWorkspace({
   useEffect(() => {
     if (!admin) return;
     const create = () => {
-      setOrganizationView(false);
       setTab('teams');
       setTarget('');
       open('新建团队');
@@ -267,7 +245,7 @@ function MemberWorkspace({
       : '',
     directory,
   );
-  const pending = (organizationView ? invitations : base.invitations).filter((i) => i.status === 'pending').length;
+  const pending = invitations.filter((i) => i.status === 'pending').length;
   const teamOptions = teams.map((t) => (
     <option key={t.id} value={t.id}>
       {t.name}
@@ -516,69 +494,28 @@ function MemberWorkspace({
       )}
     </>
   );
-  const loadingPanel = useOrganization && !loaded?.data && (
-    <section className="tm-empty">
-      <button
-        onClick={() => {
-          setTab('members');
-          open(null);
-          setOrganizationView(false);
-        }}
-      >
-        返回成员管理
-      </button>
-      {loaded?.error ? (
-        <p role="alert">
-          {loaded.error}
-          <Button onClick={() => reload((n) => n + 1)}>重试</Button>
-        </p>
-      ) : (
-        <p role="status">正在加载组织目录…</p>
-      )}
-    </section>
-  );
   return (
     <section className="mi fr-list-page member-directory" data-testid="page-admin-members">
       <style>{memberStyles}</style>
       <div className="mi-breadcrumb">
-        {orgName} /{' '}
-        {!organizationView && base.teamId
-          ? (base.teams.find((t) => t.id === base.teamId)?.name ?? base.teams[0]?.name)
-          : '全部团队'}
+        {orgName} / {directory.teamId ? directory.teams[0]?.name : '全部团队'}
       </div>
       <MemberDirectory
         view={tab}
-        loadingPanel={loadingPanel}
-        onViewTeam={
-          api.selectTeam || scoped
-            ? (id) => {
-                if (id && api.selectTeam && teams.some((t) => t.id === id)) {
-                  setOrganizationView(false);
-                  api.selectTeam(id);
-                  setTab('members');
-                  return;
-                }
-                setOrganizationView(true);
-                setTab('members');
-              }
-            : undefined
-        }
+        onViewTeam={(id) => {
+          focusTeam('team:' + id);
+          setTab('members');
+        }}
         teamPanel={
-          scoped && !organizationView ? (
-            <TeamMemberTable
-              data={directory}
-              api={api}
-              onManage={(action, id) => show(action, id)}
-              onInvitations={() => setTab('invitations')}
-              orgTools={
-                <>
-                  {admin && <button onClick={() => setOrganizationView(true)}>组织成员管理</button>}
-                  {admin && <button onClick={() => setTab('sync')}>目录同步与关联</button>}
-                  {canAccounts && <button onClick={() => setTab('service-accounts')}>服务账号</button>}
-                </>
-              }
-            />
-          ) : undefined
+          <TeamMemberTable
+            orgName={orgName}
+            initialNode={initialNode}
+            data={directory}
+            api={api}
+            onManage={(action, id) => show(action, id)}
+            onInvitations={() => setTab('invitations')}
+            orgTools={null}
+          />
         }
         orgName={orgName}
         renderRole={(r) => (
@@ -644,6 +581,16 @@ function MemberWorkspace({
         teamActions={(t) => (
           <>
             {' '}
+            {!scoped && (!api.managedTeamIds || api.managedTeamIds.includes(t.id)) && (
+              <a
+                className="mi-link"
+                href={'/admin/team/members?team=' + encodeURIComponent(t.id) + '&org=' + encodeURIComponent(api.orgId)}
+                target="_blank"
+                rel="noopener noreferrer"
+              >
+                进入团队配置 ↗
+              </a>
+            )}
             {t.canManage === false ? (
               <small>只读</small>
             ) : (
@@ -673,11 +620,11 @@ function MemberWorkspace({
         }}
         tools={{
           invitations: { label: '待接受邀请', count: pending },
-          ...(admin && { sync: { label: '目录同步与关联', count: loaded?.data?.links.length ?? links.length } }),
+          ...(admin && { sync: { label: '目录同步与关联', count: links.length } }),
           ...(canAccounts && {
             'service-accounts': {
               label: '服务账号',
-              count: serviceList?.data?.items.length ?? loaded?.data?.accounts.length ?? accounts.length,
+              count: serviceList?.data?.items.length ?? accounts.length,
             },
           }),
         }}
@@ -688,22 +635,7 @@ function MemberWorkspace({
               ? { label: '新建团队', onClick: () => show('新建团队') }
               : undefined
         }
-        message={
-          <>
-            {organizationView && (
-              <button
-                className="mi-link"
-                onClick={() => {
-                  setOrganizationView(false);
-                  setTab('members');
-                }}
-              >
-                返回当前团队
-              </button>
-            )}
-            {!panel && messages}
-          </>
-        }
+        message={!panel && messages}
       >
         {toolPanels}
       </MemberDirectory>
@@ -720,7 +652,7 @@ function MemberWorkspace({
           </div>
         </SlideOverDrawer>
       )}
-      {!loadingPanel && panel && panel !== '成员详情' && (
+      {panel && panel !== '成员详情' && (
         <SlideOverDrawer
           title={panel}
           onClose={() => {

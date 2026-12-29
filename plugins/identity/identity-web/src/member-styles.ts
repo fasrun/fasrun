@@ -34,6 +34,7 @@ export const memberStyles = `
 `;
 
 export const directoryStyles = `
+.mi.tm-editor {--line:var(--fasrun-border-default);--brand:var(--fasrun-color-accent);--blue:var(--fasrun-brand-50);--muted:var(--fasrun-color-text-muted);--soft:var(--fasrun-bg-subtle)}
 .fr-shell .fr-content:has(> .member-directory){height:100%;grid-template-rows:minmax(0,1fr)}
 .fr-list-page.member-directory{
   --paper:var(--fasrun-color-surface);--line:var(--fasrun-border-default);--muted:var(--fasrun-color-text-muted);
@@ -134,7 +135,9 @@ export const directoryStyles = `
 .member-directory .tm-root .tm-node{flex:1;min-width:0;padding:0}
 .member-directory .tm-root button:not(.tm-node){padding:0;width:26px}
 .member-directory .tm-branch:not(:has(> button[aria-expanded])){padding-inline-start:26px}
-.member-directory .tm-badges>span:not(:has(>span)){padding:2px 7px;color:var(--brand);background:var(--blue)}
+:is(.member-directory,.mi.tm-editor) .tm-badges>span:not(:has(>span)){padding:2px 7px;color:var(--brand);background:var(--blue)}
+.member-directory .tm-branches .tm-branches{padding-inline-start:var(--fasrun-space-3)}
+.member-directory .tm-scroll td summary{color:var(--brand);cursor:pointer}
 .member-directory .tm-branches svg{color:var(--brand)}
 .member-directory .tm-nodes :is([data-active=true],[aria-pressed=true],[aria-pressed=true]:hover){background:var(--blue);color:var(--brand);font-weight:600}
 .member-directory .tm-node[aria-pressed=true] :is(svg,span){color:inherit}
@@ -170,17 +173,17 @@ export const directoryStyles = `
 .member-directory .tm-scroll input[type=checkbox]{width:16px;height:16px;vertical-align:middle;accent-color:var(--brand)}
 .member-directory .tm-scroll tbody tr{cursor:pointer}
 .member-directory .tm-scroll tbody tr:is(:hover,[aria-selected=true]){background:var(--blue)}
-.member-directory .tm-person{display:flex;gap:10px;align-items:center;min-width:250px;max-width:380px}
+.member-directory .tm-person{display:flex;gap:10px;align-items:center;min-width:190px;max-width:300px}
 .member-directory .tm-person div{min-width:0}
 .member-directory .tm-person :is(strong,small){display:block;overflow:hidden;text-overflow:ellipsis;line-height:1.35}
 .member-directory .tm-person-name{display:flex;align-items:center;gap:6px;min-height:22px}
 .member-directory .tm-person strong{font-weight:600;line-height:1.35}
 .member-directory .tm-person-name button.tm-rename{flex:none;width:22px;height:22px;padding:0;color:var(--muted);border-radius:var(--fasrun-radius,3px)}
 .member-directory .tm-person small{margin-top:0;font-size:12px;color:var(--muted);line-height:18px}
-.member-directory .tm-badges{display:flex;align-items:center;flex-wrap:wrap;gap:6px;min-width:172px;max-width:320px;font-size:12px}
-.member-directory .tm-badges>span{display:flex;align-items:center;max-width:100%;border:1px solid var(--line);border-radius:var(--fasrun-radius,3px);overflow:hidden}
-.member-directory .tm-badges>span>span{padding:2px 7px;color:var(--brand);background:var(--blue);white-space:normal;overflow-wrap:anywhere}
-.member-directory .tm-badges>span>span:first-child{background:var(--soft);color:var(--muted)}
+:is(.member-directory,.mi.tm-editor) .tm-badges{display:flex;align-items:center;flex-wrap:wrap;gap:6px;min-width:146px;max-width:320px;font-size:12px}
+:is(.member-directory,.mi.tm-editor) .tm-badges>span{display:flex;align-items:center;max-width:100%;border:1px solid var(--line);border-radius:var(--fasrun-radius,3px);overflow:hidden}
+:is(.member-directory,.mi.tm-editor) .tm-badges>span>span{padding:2px 7px;color:var(--brand);background:var(--blue);white-space:normal;overflow-wrap:anywhere}
+:is(.member-directory,.mi.tm-editor) .tm-badges>span>span:first-child{background:var(--soft);color:var(--muted)}
 .member-directory .tm-active{color:var(--fasrun-color-success)}
 .member-directory .tm-active:before{content:'';display:inline-block;width:6px;height:6px;border-radius:50%;margin-right:6px;background:currentColor;vertical-align:middle}
 .member-directory .tm-main>footer{color:var(--muted);font-size:12.5px;border:0;border-top:1px solid var(--line)}

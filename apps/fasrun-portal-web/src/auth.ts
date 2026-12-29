@@ -1,3 +1,4 @@
+import { proxyScope } from './config-scope.js';
 import { createHash, randomBytes } from 'node:crypto';
 import {
   BUILT_IN_PERMISSION_MATRIX,
@@ -647,7 +648,9 @@ export function registerOidc(
     if (!session || !core) return reply.code(401).send();
     const previous = session.view;
     const expected = req.body as { orgId?: string; teamId?: string | null } | undefined;
-    if (expected?.orgId !== previous.orgId || expected.teamId !== previous.teamId) return reply.code(409).send();
+    const selected = proxyScope(previous, req.headers);
+    if (!selected) return reply.code(403).send();
+    if (expected?.orgId !== selected.orgId || expected.teamId !== selected.teamId) return reply.code(409).send();
     try {
       const result = await fetch(core + identity + '/me/scopes', {
         headers: headers(session.token, previous.orgId, null),
@@ -656,6 +659,14 @@ export function registerOidc(
       });
       if (!result.ok) return reply.code(502).send();
       const scopes = (await result.json()) as AccessibleScopesResponse;
+      if (req.headers['x-fasrun-surface'] && req.headers['x-fasrun-surface'] !== 'workbench') {
+        if (session.view !== previous) return reply.code(409).send();
+        session.view = {
+          ...previous,
+          scopes: { ...scopes, currentOrgId: previous.orgId, currentTeamId: previous.teamId },
+        };
+        return reply.send({ scopes: session.view.scopes, reload: !proxyScope(session.view, req.headers) });
+      }
       const org = scopes.workbenchScopes.find(
         (o) => o.orgId === previous.orgId && o.memberId === previous.user.memberId,
       );
@@ -771,7 +782,9 @@ export function registerOidc(
     current,
     async proxyHeaders(req: FastifyRequest) {
       const session = await current(req);
-      return session ? headers(session.token, session.view.orgId, session.view.teamId) : undefined;
+      if (!session) return undefined;
+      const scope = proxyScope(session.view, req.headers);
+      return scope ? headers(session.token, scope.orgId, scope.teamId) : null;
     },
   };
 }

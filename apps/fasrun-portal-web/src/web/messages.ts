@@ -51,8 +51,6 @@ export const messages = createMessages({
   正常: [' healthy', '正常'],
   离线: ['Offline', '離線'],
   降级: [' degraded', '降級'],
-  返回工作台: ['Back to workspace', '返回工作台'],
-  进入管理控制台: ['Admin console', '進入管理控制台'],
   '待办 ': ['Pending ', '待辦 '],
   ' 节点': [' nodes', ' 節點'],
   '创建新团队 / 工作空间 · 请联系组织管理员配置团队成员与权限。': [
@@ -103,7 +101,6 @@ export const messages = createMessages({
   团队机器在线: ['Team nodes online', '團隊機器在線'],
   ' 节点在线': [' nodes online', ' 節點在線'],
   打开导航菜单: ['Open navigation', '打開導航菜單'],
-  管理控制台: ['Admin console', '管理控制台'],
   'Fasrun 帆驭': ['Fasrun', 'Fasrun 帆馭'],
   只读: ['Read only', '只讀'],
   未保存草稿: ['Unsaved draft', '未保存草稿'],

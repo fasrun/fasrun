@@ -70,7 +70,6 @@ it('adds an approval duty alongside an existing role and keeps resource ownershi
   const onAssignRole = vi.fn();
   const { container, unmount } = renderElement(<AdminMembersRolesPage canAdmin onAssignRole={onAssignRole} />);
   try {
-    act(() => container.querySelector<HTMLButtonElement>('.tm-tools button')!.click());
     const row = container.querySelector<HTMLElement>(`[data-testid="c4-member-row-${member.id}"]`)!;
     const select = row.querySelector<HTMLSelectElement>('[data-testid^="c4-role-select"]')!;
     checkRoleGroups(select, true);
@@ -353,7 +352,6 @@ describe('@fasrun/plugin-identity-web ScopeSwitcher, UserMenu & B20 AboutFasrunP
       act(() => {
         tabs[0]!.click();
       });
-      act(() => container.querySelector<HTMLButtonElement>('.tm-tools button')!.click());
       // Trigger 5-step offboarding on 顾星辰
       const gu = XINGHE_ORG_MEMBERS.find((m) => m.name === '顾星辰')!;
       act(() => {
@@ -611,22 +609,16 @@ it.each([false, true])('shows only permitted invitations and writes team/member 
       '角色与权限',
       '邀请、同步与服务账号',
     ]);
-    expect(container.querySelector('.mi-people header')?.textContent?.includes('目录同步与关联')).toBe(admin);
-    expect(container.querySelector('.mi-tree h2')?.textContent).toBe('按团队筛选');
+    expect(container.querySelector('.tm-tree h2')?.textContent).toBe('组织架构');
+    await click('邀请、同步与服务账号');
+    expect(container.textContent?.includes('目录同步与关联')).toBe(admin);
+    await click('成员与部门');
     await click('未分配团队');
     expect(container.querySelector('tbody')?.textContent).toContain('Alice');
     expect(container.querySelector('tbody')?.textContent).not.toContain('Old');
-    await click('全部成员');
-    await click('全部状态');
-    const inactive = [...container.querySelectorAll<HTMLElement>('[role=option]')].find((el) =>
-      el.textContent?.includes('已离职 1'),
-    );
-    expect(inactive).toBeDefined();
-    act(() => inactive!.click());
-    expect(container.querySelector('[role=tabpanel]')?.textContent).not.toContain('Alice');
-    expect(container.querySelector('[role=tabpanel]')?.textContent).toContain('Old');
-    await click('已离职 1');
-    act(() => container.querySelector<HTMLElement>('[role=option]')!.click());
+    await click('已停用成员');
+    expect(container.querySelector('tbody')?.textContent).not.toContain('Alice');
+    expect(container.querySelector('tbody')?.textContent).toContain('Old');
     await click('角色与权限');
     await click('普通成员');
     expect(container.querySelector('.mi-tree [aria-pressed=true]')?.textContent).toBe('普通成员1');
@@ -660,7 +652,7 @@ it.each([false, true])('shows only permitted invitations and writes team/member 
     expect(checks.querySelector('input[value=machine_owner]')).toBeNull();
     expect(checks.querySelector<HTMLInputElement>('input[value=member]')!.checked).toBe(true);
     act(() => checks.querySelector<HTMLInputElement>('input[value=merge_approver]')!.click());
-    expect(container.textContent).toContain('节点所有人 · node-1');
+    expect(container.querySelector('tbody')?.textContent).toContain('node-1节点所有人');
     expect(container.querySelector('[aria-label="撤销角色 节点所有人"]')).toBeNull();
     await click('通讯录');
     expect(container.textContent).toContain('Slack');
@@ -689,7 +681,8 @@ it.each([false, true])('shows only permitted invitations and writes team/member 
     await click('确认撤销邀请');
     expect(write).toHaveBeenCalledWith('invitations/inv/revoke', {}, undefined);
     if (admin) {
-      await click('成员与部门');
+      await click('角色与权限');
+      await click('普通成员');
       await click('授角色');
       const grantRole = container.querySelector<HTMLSelectElement>('select[aria-label="追加角色"]')!;
       checkRoleGroups(grantRole, true);
@@ -728,8 +721,12 @@ it.each([false, true])('shows only permitted invitations and writes team/member 
       } finally {
         history.replaceState(null, '', previous);
       }
+      await click('已停用成员');
+      act(() => container.querySelector<HTMLButtonElement>('[aria-label="管理 Old"]')!.click());
       await click('重新激活');
       await click('确认重新激活');
+      await click('角色与权限');
+      await click('普通成员');
       expect(write).toHaveBeenCalledWith('members/old/reactivate', expect.any(Object), undefined);
       await click('×');
       await click('确认撤销角色');
@@ -918,6 +915,7 @@ it('manages real service account actions and falls back to manual one-time copyi
       await Promise.resolve();
     });
   try {
+    await click('邀请、同步与服务账号');
     await click('服务账号');
     container.querySelector<HTMLInputElement>('input[name="name"]')!.value = 'new';
     await click('创建服务账号');
@@ -1047,10 +1045,9 @@ it('scopes the tree, resets checked rows on filtering and submits only versioned
     unmount();
   }
 });
-it('discards a late organization response and drops selection and dialogs when the team changes', async () => {
+it('drops selections and dialogs when switching team and organization directories', () => {
   const container = document.createElement('div'),
     root = createRoot(container);
-  const load = Promise.withResolvers<DirectoryData>();
   const render = (id: string | null) => {
     const team = { id: id ?? '', name: '同名团队', slug: 'one', memberCount: 1, nodeCount: 0, repoCount: 0 };
     const data = {
@@ -1082,20 +1079,15 @@ it('discards a late organization response and drops selection and dialogs when t
       write: vi.fn(),
       refresh: vi.fn(),
       candidates: () => Promise.resolve([]),
-      loadOrganization: () => load.promise,
     };
     act(() => root.render(<AdminMembersRolesPage liveDirectory={api} />));
     return data;
   };
   try {
-    const a = render('A');
-    act(() => container.querySelector<HTMLButtonElement>('.tm-tools button')!.click());
-    expect(container.textContent).toContain('正在加载组织目录');
+    render('A');
+    expect(container.textContent).not.toContain('组织成员管理');
     render('B');
-    await act(async () => {
-      await Promise.resolve();
-      load.resolve(a);
-    });
+
     expect(container.textContent).not.toContain('成员A');
     expect(container.textContent).toContain('成员B');
     act(() => container.querySelector<HTMLInputElement>('tbody input')!.click());
@@ -1105,9 +1097,8 @@ it('discards a late organization response and drops selection and dialogs when t
     expect(document.body.querySelector('[role=dialog]')).toBeNull();
     expect(container.querySelector('.tm-batch')).toBeNull();
     render(null);
-    expect(container.textContent).toContain('按团队筛选');
-    expect(container.querySelector('.tm-tree')).toBeNull();
-    expect(container.querySelector('.mi-tree')).not.toBeNull();
+    expect(container.textContent).toContain('未分配团队');
+    expect(container.querySelector('.tm-tree')).not.toBeNull();
   } finally {
     act(() => root.unmount());
   }
@@ -1313,6 +1304,75 @@ it('shows platform roles on the second tab and protects the last administrator',
     expect(container.textContent).toContain('平台管理员与平台审计员互斥');
     expect(container.textContent).toContain('林夏');
     expect([...container.querySelectorAll('button')].find((b) => b.textContent?.includes('撤销'))?.disabled).toBe(true);
+  } finally {
+    unmount();
+  }
+});
+
+it('keeps two team branches independent and sends department edits to the selected team', async () => {
+  const teams = ['A', 'B'].map((id) => ({
+    id,
+    name: '团队' + id,
+    slug: id,
+    memberCount: 1,
+    repoCount: 0,
+    nodeCount: 0,
+  }));
+  const data: DirectoryData = {
+    teamId: null,
+    canAdmin: true,
+    teams,
+    departments: teams.flatMap((t) => [
+      { teamId: t.id, id: 'parent' + t.id, name: '部门' + t.id },
+      { teamId: t.id, id: 'child' + t.id, name: '小组' + t.id, parentId: 'parent' + t.id },
+    ]),
+    members: [
+      {
+        id: 'u',
+        email: 'member@example.org',
+        name: '测试成员',
+        status: 'active',
+        teams: teams.map((t) => ({
+          ...t,
+          membershipId: 'm' + t.id,
+          version: 1,
+          memberVersion: 1,
+          primaryDepartmentId: 'child' + t.id,
+        })),
+        roles: [{ roleCode: 'member', scopeName: '团队B', scopeType: 'team', scopeRefId: 'B', assignmentId: 'r' }],
+      },
+    ],
+    accounts: [],
+    runs: [],
+    links: [],
+    invitations: [],
+  };
+  const write = vi.fn().mockResolvedValue({});
+  const { container, unmount } = renderElement(
+    <AdminMembersRolesPage
+      orgName="示例组织"
+      liveDirectory={{ orgId: 'org', data, write, refresh: vi.fn(), candidates: () => Promise.resolve([]) }}
+    />,
+  );
+  try {
+    const tree = container.querySelector('.tm-tree')!;
+    expect(tree.textContent).toContain('部门A(1)');
+    expect(tree.textContent).toContain('小组B(1)');
+    act(() => tree.querySelector<HTMLButtonElement>('[aria-label="收起团队A"]')!.click());
+    expect(tree.textContent).not.toContain('小组A');
+    expect(tree.textContent).toContain('小组B');
+    act(() => tree.querySelector<HTMLButtonElement>('[aria-label="添加子部门 部门B"]')!.click());
+    const form = container.querySelector<HTMLFormElement>('.tm-editor form')!;
+    form.querySelector<HTMLInputElement>('input[name=name]')!.value = '新组';
+    await act(async () => {
+      form.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
+      await Promise.resolve();
+    });
+    expect(write.mock.calls[0]?.[0]).toBe('teams/B/departments');
+    expect(write.mock.calls[0]?.[1]).toMatchObject({ parentId: 'parentB' });
+    act(() => container.querySelector<HTMLButtonElement>('button[aria-label="管理 测试成员"]')!.click());
+    expect(container.querySelector('.mi.tm-editor .tm-badges')?.textContent).toContain('普通成员');
+    expect(container.textContent).toContain('.mi.tm-editor) .tm-badges');
   } finally {
     unmount();
   }

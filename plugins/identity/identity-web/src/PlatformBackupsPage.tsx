@@ -68,9 +68,11 @@ export function PlatformBackupsPage({ report: externalReport, onUpdateWalHealth 
             对象存储加密备份与六步恢复演练状态（平台管理员与运维可见）
           </p>
         </div>
-        <Button variant="secondary" data-testid="c18-toggle-wal-btn" onClick={handleToggleWalHealth}>
-          {report.status.walArchiveHealthy ? '模拟 WAL 归档失败' : '标记 WAL 归档恢复健康'}
-        </Button>
+        {(!externalReport || onUpdateWalHealth) && (
+          <Button variant="secondary" data-testid="c18-toggle-wal-btn" onClick={handleToggleWalHealth}>
+            {report.status.walArchiveHealthy ? '模拟 WAL 归档失败' : '标记 WAL 归档恢复健康'}
+          </Button>
+        )}
       </header>
 
       {isCritical ? (

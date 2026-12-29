@@ -13,8 +13,6 @@ export interface UserMenuProps {
   readonly quota?: { readonly percent: number; readonly organization: boolean; readonly example: boolean };
   readonly onQuota?: () => void;
   readonly onShortcuts?: () => void;
-  readonly onSwitchSurface?: () => void;
-  readonly surfaceLabel?: string;
   readonly memberId?: string;
   readonly memberDisplayName: string;
   readonly memberEmail: string;
@@ -36,8 +34,6 @@ export function UserMenu({
   quota,
   onQuota,
   onShortcuts,
-  onSwitchSurface,
-  surfaceLabel,
   memberId,
   memberDisplayName,
   memberEmail,
@@ -175,17 +171,6 @@ export function UserMenu({
               {msg('个人中心')}
             </button>
             {scopeSwitcher}
-            {onSwitchSurface && surfaceLabel && (
-              <button
-                type="button"
-                role="menuitem"
-                className="fr-id-admin"
-                data-testid="toggle-surface-btn"
-                onClick={() => select(onSwitchSurface)}
-              >
-                {surfaceLabel}
-              </button>
-            )}
             {onQuota && (
               <button
                 type="button"
@@ -282,7 +267,6 @@ export function UserMenu({
           {[
             { label: msg('配额 / 订阅'), run: onQuota },
             { label: msg('快捷键一览'), run: onShortcuts },
-            { label: surfaceLabel, run: onSwitchSurface },
           ].map(
             ({ label, run }) =>
               run && (

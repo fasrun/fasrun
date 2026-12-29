@@ -1,0 +1,162 @@
+body:has(.config-center) {
+  margin: 0;
+}
+.config-links small,
+.config-context small,
+.config-center > nav h2 {
+  display: block;
+  color: var(--fasrun-color-text-muted);
+  font: 500 12px/1.5 var(--fasrun-font-sans);
+  margin: 0;
+  padding: 10px 14px 4px;
+}
+.config-links a {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  height: 36px;
+  padding: 0 14px;
+  text-decoration: none;
+  color: var(--fasrun-color-text-primary);
+  border-radius: var(--fasrun-radius);
+}
+.config-links a svg:last-child {
+  margin-left: auto;
+  color: var(--fasrun-color-text-muted);
+}
+.config-center {
+  height: 100dvh;
+  display: grid;
+  grid-template-columns: 236px minmax(0, 1fr);
+  grid-template-rows: 56px minmax(0, 1fr);
+  font: 400 13px/1.5 var(--fasrun-font-sans);
+  background: var(--fasrun-bg-canvas);
+  color: var(--fasrun-color-text-primary);
+}
+.config-center :is(header, nav, main) {
+  box-sizing: border-box;
+}
+.config-center > header,
+.config-center > nav {
+  background: var(--fasrun-bg-surface);
+}
+.config-center > header {
+  grid-column: 1/-1;
+  border-bottom: 1px solid var(--fasrun-border-default);
+  display: flex;
+  gap: 12px;
+  align-items: center;
+  padding: 0 20px;
+}
+.config-center > header > h1 {
+  margin: 0 auto 0 0;
+  font-size: 17px;
+}
+.config-center > nav {
+  border-right: 1px solid var(--fasrun-border-default);
+  overflow: auto;
+  padding-bottom: 20px;
+}
+.config-center > nav h2 {
+  padding: 16px 20px 6px;
+}
+.config-context {
+  display: grid;
+  padding: 16px 20px;
+  gap: 5px;
+  border-bottom: 1px solid var(--fasrun-border-subtle);
+}
+.config-context small {
+  padding: 0;
+  overflow-wrap: anywhere;
+}
+.config-context strong {
+  font-size: 15px;
+}
+.config-center > header select,
+.config-context select {
+  border: 1px solid var(--fasrun-border-default);
+  background: var(--fasrun-bg-surface);
+  color: inherit;
+  max-width: 100%;
+  min-width: 0;
+  border-radius: var(--fasrun-radius);
+  padding: 6px 8px;
+  font: inherit;
+}
+.config-center > header button,
+.config-center > nav button {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  background: none;
+  border: 0;
+  cursor: pointer;
+  color: inherit;
+  font: inherit;
+  height: 32px;
+  border-radius: var(--fasrun-radius);
+}
+.config-center > nav button {
+  width: 100%;
+  height: 38px;
+  padding: 0 20px;
+  border-radius: 0;
+}
+.config-links a:hover,
+.config-center > header button:hover,
+.config-center > nav button:hover {
+  background: var(--fasrun-bg-subtle);
+}
+.config-center > nav button[aria-current='page'] {
+  background: var(--fasrun-brand-50);
+  color: var(--fasrun-brand-600);
+  box-shadow: inset 3px 0 var(--fasrun-brand-600);
+  font-weight: 600;
+}
+.config-center > main {
+  min-width: 0;
+  overflow: auto;
+  margin: 16px;
+  background: var(--fasrun-bg-surface);
+  border: 1px solid var(--fasrun-border-default);
+  border-radius: var(--fasrun-radius);
+  box-shadow: var(--fasrun-shadow-xs);
+}
+.config-center > main > [role='alert'] {
+  padding: 24px;
+}
+@media (max-width: 760px) {
+  .config-center {
+    grid-template-columns: 100%;
+    grid-template-rows: 56px auto minmax(0, 1fr);
+  }
+  .config-center > header {
+    padding: 0 10px;
+    gap: 6px;
+  }
+  .config-center > header select {
+    max-width: 30vw;
+  }
+  .config-center > nav,
+  .config-center > nav section {
+    display: flex;
+    align-items: center;
+    white-space: nowrap;
+    padding: 0;
+  }
+  .config-center > nav h2,
+  .config-context:not(:has(select)),
+  .config-context strong,
+  .config-context small {
+    display: none;
+  }
+  .config-context {
+    padding: 4px;
+    flex: none;
+    max-width: 45vw;
+  }
+  .config-center > main {
+    margin: 8px;
+  }
+}

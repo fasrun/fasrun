@@ -11,6 +11,7 @@
     "test": "vitest run"
   },
   "dependencies": {
+    "@fasrun/contracts-core": "workspace:*",
     "@fasrun/frontend-app": "workspace:*",
     "@fasrun/frontend-plugin-api": "workspace:*",
     "@fasrun/plugin-connect-web": "workspace:*",

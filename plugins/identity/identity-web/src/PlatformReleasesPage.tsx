@@ -6,7 +6,7 @@ import { XINGHE_PLATFORM_RELEASES } from './xinghe-platform-data.js';
 
 export interface PlatformReleasesPageProps {
   readonly releases?: readonly PlatformReleaseRecord[];
-  readonly onApproveRelease?: (releaseId: string) => void;
+  readonly onApproveRelease?: (releaseId: string) => void | Promise<void>;
 }
 
 const RELEASE_TYPE_LABELS: Readonly<Record<ReleaseType, string>> = {
@@ -32,7 +32,8 @@ export function PlatformReleasesPage({ releases: initialReleases, onApproveRelea
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
 
-  const handleApprove = (rel: PlatformReleaseRecord) => {
+  const [busy, setBusy] = useState(false);
+  const handleApprove = async (rel: PlatformReleaseRecord) => {
     const requiresStaging = rel.releaseType === 'minor' || rel.releaseType === 'major';
     if (requiresStaging && rel.stagingAcceptanceStatus !== 'passed') {
       setError(
@@ -52,7 +53,18 @@ export function PlatformReleasesPage({ releases: initialReleases, onApproveRelea
         ),
       );
     }
-    onApproveRelease?.(rel.id);
+    if (onApproveRelease) {
+      setBusy(true);
+      setNotice(null);
+      try {
+        await onApproveRelease(rel.id);
+      } catch {
+        setError('放行失败，请检查验收状态与权限后重试。');
+        return;
+      } finally {
+        setBusy(false);
+      }
+    }
     setNotice(
       `已批准放行版本 ${rel.componentVersion}（验收编号：${rel.stagingAcceptanceRef ?? '补丁直通'}），已写入平台审计链。`,
     );
@@ -175,7 +187,8 @@ export function PlatformReleasesPage({ releases: initialReleases, onApproveRelea
                     <Button
                       variant="primary"
                       data-testid={`c17-approve-${rel.componentVersion}`}
-                      onClick={() => handleApprove(rel)}
+                      disabled={busy}
+                      onClick={() => void handleApprove(rel)}
                     >
                       <ShieldCheck size={14} aria-hidden="true" />
                       <span>批准放行升级</span>

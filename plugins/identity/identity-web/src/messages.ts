@@ -41,7 +41,7 @@ export const messages = createMessages({
     'No other workspaces available.',
     '目前賬號在此視圖暫無可切換的授權範圍。',
   ],
-  '管理控制台范围（仅列出有管理角色的范围）': ['Admin scopes', '管理控制台範圍（僅列出有管理角色的範圍）'],
+  '配置中心范围（仅列出有管理角色的范围）': ['Admin scopes', '配置中心範圍（僅列出有管理角色的範圍）'],
   '工作范围切换（先选组织，再选团队）': ['Choose an organization, then a team', '工作範圍切換（先選組織，再選團隊）'],
   关闭范围切换器: ['Close switcher', '關閉範圍切換器'],
   跨团队视图: ['Across teams', '跨團隊視圖'],

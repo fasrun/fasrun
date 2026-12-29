@@ -163,9 +163,9 @@ export const messages = createMessages({
   移除: ['Remove', '移除'],
   移除卡片: ['Remove card', '移除卡片'],
   查看更多: ['View more', '查看更多'],
-  '选择卡片和宽度，返回工作台后可拖动排序。': [
+  '选择卡片和宽度，保存后可在工作台拖动排序。': [
     'Choose cards and widths. Drag to reorder on the overview.',
-    '選擇卡片和寬度，返回工作台後可拖動排序。',
+    '選擇卡片和寬度，儲存後可在工作台拖動排序。',
   ],
   '「需要你处理」与计数卡': ['Needs you and counters', '「需要你處理」與計數卡'],
   固定显示: ['Pinned', '固定顯示'],

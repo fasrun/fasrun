@@ -228,7 +228,21 @@ export async function adminData(
       )
         throw Error('成员目录与当前团队不一致，请刷新');
       const members = [...new Map(data.members.map((member) => [member.id, member])).values()];
-      return { directory: { ...data, members, runs: [], links: [], accounts: [] } };
+      return {
+        directory: {
+          ...data,
+          canAdmin: false,
+          members: members.map((m) => ({
+            ...m,
+            protectedMember:
+              m.protectedMember || m.roles.some((r) => r.roleCode === 'org_admin' || r.roleCode === 'team_lead'),
+            roles: m.roles.filter((r) => r.scopeType === 'team'),
+          })),
+          runs: [],
+          links: [],
+          accounts: [],
+        },
+      };
     }
     case '/admin/budgets': {
       if (!permissions.has('cost.view')) break;
@@ -241,8 +255,7 @@ export async function adminData(
       return {
         budgets: items
           .filter(
-            ({ policy: p }) =>
-              p.orgId === orgId && (!teamId || p.scopeType === 'organization' || p.scopeRefId === teamId),
+            ({ policy: p }) => p.orgId === orgId && (!teamId || (p.scopeType === 'team' && p.scopeRefId === teamId)),
           )
           .map(({ policy: p, ...usage }) => ({
             ...p,
@@ -272,7 +285,7 @@ export async function adminData(
     }
     case '/admin/proactive': {
       if (!permissions.has('automation.manage')) break;
-      const canCreate = permissions.has('service_account.manage');
+      const canCreate = permissions.has('service_account.manage') || (!!teamId && session.roles.includes('team_lead'));
       const identity = '/api/identity/v1/service-accounts';
       const automation: Automation = {
         teamIds: orgTeams.filter((t) => !teamId || t.teamId === teamId).map((t) => t.teamId),
@@ -281,7 +294,7 @@ export async function adminData(
         teamId,
         label,
         canCreate,
-        admin: session.roles.includes('org_admin'),
+        admin: !teamId && session.roles.includes('org_admin'),
         async load(signal) {
           type Data = Awaited<ReturnType<Automation['load']>>;
           const [schedules, rules, observations, policies, accounts, settings, flows] = await Promise.all([
@@ -289,7 +302,11 @@ export async function adminData(
             list<Data['rules'][number]>(orch + 'proactive/rules' + team),
             list<Data['observations'][number]>(orch + 'proactive/observations' + team),
             list<Data['policies'][number]>(orch + 'proactive/policy'),
-            canCreate ? list<Data['accounts'][number]>(identity) : [],
+            canCreate
+              ? list<Data['accounts'][number]>(
+                  identity + (teamId ? '?scopeType=team&scopeRefId=' + encodeURIComponent(teamId) : ''),
+                )
+              : [],
             get<{ items: Data['repos'] }>('/api/knowledge/v1/repo-settings'),
             get<{ items: Data['flows'] }>('/api/knowledge/v1/processes'),
           ]);
@@ -299,7 +316,9 @@ export async function adminData(
             rules,
             observations,
             policies,
-            accounts: accounts.filter((a) => !a.deactivatedAt),
+            accounts: accounts.filter(
+              (a) => !a.deactivatedAt && (!teamId || (a.scopeType === 'team' && a.scopeRefId === teamId)),
+            ),
             repos: settings.items.filter((r) => !teamId || r.teamId === teamId),
             flows: flows.items,
           };

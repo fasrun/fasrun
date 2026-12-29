@@ -39,7 +39,14 @@ function BrowserApp({
   const initialOrgId = params.get('org');
   const initialTeamId = params.get('team') || null;
   const roleParam = params.get('role') as PortalRolePreset | null;
-  const rolePreset: PortalRolePreset = roleParam && VALID_ROLES.has(roleParam) ? roleParam : 'team_lead';
+  const rolePreset: PortalRolePreset =
+    roleParam && VALID_ROLES.has(roleParam)
+      ? roleParam
+      : !session && initialPath.startsWith('/admin/platform/')
+        ? 'platform_admin'
+        : !session && initialPath.startsWith('/admin/') && !initialPath.startsWith('/admin/team/')
+          ? 'org_admin'
+          : 'team_lead';
   const mobileParam = params.get('mobile');
   const mobileViewport = mobileParam === '1' ? true : mobileParam === '0' ? false : undefined;
   const initialCommandPaletteOpen = params.get('cmdk') === '1';
@@ -50,7 +57,7 @@ function BrowserApp({
   const initialWorkTab: WorkDetailTabKey = tabParam && VALID_TABS.has(tabParam) ? tabParam : 'spec';
   const initialExecutionId = params.get('exec') || null;
   const initialTraceFilter =
-    (window.location.pathname === '/admin/traces' ? params.get('work') : null) ?? params.get('workKey') ?? '';
+    (window.location.pathname.endsWith('/traces') ? params.get('work') : null) ?? params.get('workKey') ?? '';
   const initialTraceId = params.get('trace') || null;
 
   return (
@@ -125,7 +132,24 @@ async function mount(root: HTMLElement) {
       session = (await response.json()) as PortalAuthSession;
       if (session.authMode !== 'oidc') throw new Error();
       const { bindPortalScope } = await import('./api/portal-api.js');
-      bindPortalScope(session);
+      const { configWindow } = await import('./config-window.js');
+      const params = new URLSearchParams(window.location.search);
+      const center = configWindow(
+        session,
+        window.location.pathname,
+        params.get('org') ?? undefined,
+        params.get('team'),
+      );
+      if (center.valid && center.session) {
+        bindPortalScope(center.session, center.surface);
+        if (center.surface !== 'workbench') {
+          if (center.team) params.set('team', center.team.teamId);
+          else params.delete('team');
+          if (center.surface === 'platform-admin') params.delete('org');
+          else params.set('org', center.orgId);
+          window.history.replaceState(null, '', center.route + (params.size ? '?' + params.toString() : ''));
+        }
+      }
       scheduleLogin(Number(response.headers.get('x-fasrun-session-ttl-ms')));
     }
     stage(3, labelFor('正在准备工作台', 'Preparing workspace', '正在準備工作台'));

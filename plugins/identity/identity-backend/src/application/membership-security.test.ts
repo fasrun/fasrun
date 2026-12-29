@@ -97,7 +97,10 @@ function fixture(scopes?: string[]) {
   const manager = { orgId, actorId, requestId: 'test', admin: true, teams: teamIds };
   const app = fastify();
   app.addHook('onRequest', (req, _reply, done) => {
-    Object.assign(req, { fasrunPrincipal: { kind: 'member', principalId: actorId, memberId: actorId, orgId, scopes } });
+    Object.assign(req, {
+      fasrunScope: { teamId: req.headers['x-fasrun-team-id'] },
+      fasrunPrincipal: { kind: 'member', principalId: actorId, memberId: actorId, orgId, scopes },
+    });
     if (['/members', '/invitations'].includes(req.url))
       expect(req.routeOptions.config.fasrunAuth?.permission).toBe('authenticated');
     done();
@@ -297,7 +300,7 @@ describe('Tenant membership boundaries', () => {
     expect((await assign('member', 'team')).statusCode).toBe(409);
     await app.close();
   });
-  it('allows leads without a selected team and filters privileged and mixed-team invites', async () => {
+  it('requires leads to have a selected team and filters privileged and mixed-team invites', async () => {
     const { app, manager, roles, service, directory } = fixture();
     directory.listTeamsForMember.mockResolvedValue([...manager.teams, 'other'].map((id) => ({ id })));
     roles.listActiveRoleAssignments.mockResolvedValue(
@@ -309,8 +312,10 @@ describe('Tenant membership boundaries', () => {
       ['security_admin', ['one']],
     ] as const)
       await service.create(manager, { roleCode, teamIds, emails: ['target@example.org'] });
-    for (const url of ['/members', '/invitations']) {
-      const response = await app.inject({ url });
+    for (const url of ['/members', '/invitations', '/teams']) {
+      expect((await app.inject({ url })).statusCode).toBe(403);
+      expect((await app.inject({ url, headers: { 'x-fasrun-team-id': 'other' } })).statusCode).toBe(403);
+      const response = await app.inject({ url, headers: { 'x-fasrun-team-id': 'one' } });
       expect(response.statusCode).toBe(200);
       if (url === '/invitations') {
         const rows = response.json<{ items: { teamIds: string[]; teamCount: number; canManage: boolean }[] }>().items;
@@ -318,7 +323,7 @@ describe('Tenant membership boundaries', () => {
         expect(rows).toContainEqual(expect.objectContaining({ teamIds: ['one'], teamCount: 2, canManage: false }));
       } else expect(response.json<{ items: unknown[] }>().items).toHaveLength(1);
     }
-    expect((await app.inject({ url: '/teams' })).json<{ items: unknown[] }>().items).toHaveLength(3);
+
     await app.close();
   });
 });

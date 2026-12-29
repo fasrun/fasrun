@@ -280,21 +280,7 @@ describe('TC-PLG-008 frontend plugin boundaries, server-authz visibility, CSP & 
         menuBtn.click();
       });
       expect(renderedMobile.container.querySelector('[data-testid="mobile-nav-drawer"]')).not.toBeNull();
-      expect(renderedMobile.container.querySelector('[data-testid="toggle-surface-btn"]')).not.toBeNull();
-
-      // Switch surface to admin, navigate via nav button, and toggle theme
-      act(() => {
-        (renderedMobile.container.querySelector('[data-testid="toggle-surface-btn"]') as HTMLButtonElement).click();
-      });
-      expect(
-        renderedMobile.container.querySelector('[data-testid="fasrun-portal-shell"]')?.getAttribute('data-surface'),
-      ).toBe('admin');
-      expect(renderedMobile.container.querySelector('[data-testid="global-status-bar"]')).not.toBeNull();
-      act(() => {
-        (
-          renderedMobile.container.querySelector('[data-nav-item-id="core.nav.admin.dispatch"]') as HTMLButtonElement
-        ).click();
-      });
+      expect(renderedMobile.container.querySelector('[data-testid="toggle-surface-btn"]')).toBeNull();
       act(() => {
         (
           renderedMobile.container.querySelector('button[aria-label="切换浅色或深色主题"]') as HTMLButtonElement

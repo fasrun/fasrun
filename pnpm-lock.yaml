@@ -512,6 +512,9 @@ importers:
 
   apps/fasrun-portal-web:
     dependencies:
+      '@fasrun/contracts-core':
+        specifier: workspace:*
+        version: link:../../packages/contracts-core
       '@fasrun/frontend-app':
         specifier: workspace:*
         version: link:../../packages/frontend-app

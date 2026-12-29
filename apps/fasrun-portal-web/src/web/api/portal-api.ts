@@ -1,9 +1,13 @@
+import type { Surface } from '../../config-scope.js';
+import type { PlatformTelemetryPageProps } from '@fasrun/plugin-insight-web';
 import type { NotificationCounts } from '@fasrun/plugin-entry-common';
 import type {
   AboutFasrunResponse,
   MemberOptions,
   MemberPreference,
   PlatformSettingsDocument,
+  PlatformReleaseRecord,
+  PlatformBackupHealthReport,
 } from '@fasrun/plugin-identity-common';
 import type { TicketReference } from '@fasrun/ui';
 import type { TraceDetailResponse } from '@fasrun/plugin-insight-web';
@@ -27,7 +31,7 @@ import {
 } from '@fasrun/plugin-environment-web';
 import type { CatalogSource } from '@fasrun/plugin-spec-web';
 import type { SecurityPolicyView } from '@fasrun/plugin-governance-web';
-import { loadOrganizationDirectory, adminData, adminLists, searchTraces, type Runtime } from './admin.js';
+import { adminData, adminLists, searchTraces, type Runtime } from './admin.js';
 import type {
   PersonalActivityPageProps,
   PersonalAnalyticsPageProps,
@@ -241,9 +245,15 @@ const works = '/api/orchestration/v1/works',
   integrations = '/api/connect/v1/integrations',
   me = '/api/identity/v1/me/';
 // The view is fixed for the lifetime of this browser document. Never re-read scope from the shared cookie.
-let expectedScope: Record<string, string> = {};
-export function bindPortalScope(session: Pick<PortalAuthSession, 'orgId' | 'teamId'>) {
-  expectedScope = { 'x-fasrun-expected-org-id': session.orgId, 'x-fasrun-expected-team-id': session.teamId ?? '' };
+let expectedScope: Record<string, string> = { 'x-fasrun-surface': 'workbench' };
+export function bindPortalScope(session: Pick<PortalAuthSession, 'orgId' | 'teamId'>, surface: Surface = 'workbench') {
+  const teamId = surface === 'team-admin' || surface === 'workbench' ? session.teamId : null;
+  expectedScope = {
+    'x-fasrun-surface': surface,
+    'x-fasrun-expected-org-id': session.orgId,
+    'x-fasrun-expected-team-id': teamId ?? '',
+    ...(surface === 'team-admin' ? { 'x-fasrun-admin-team-id': teamId ?? '' } : {}),
+  };
 }
 export function scopedStreamUrl(path: string, session: Pick<PortalAuthSession, 'orgId' | 'teamId'>) {
   const url = new URL(path, window.location.href);
@@ -671,10 +681,8 @@ import type {
   ServiceAccountToken,
 } from '@fasrun/plugin-identity-common';
 const identityAdmin = '/api/identity/v1/';
-export const memberApi: Pick<MemberApi, 'read' | 'candidates' | 'write' | 'listTokens' | 'loadOrganization'> = {
+export const memberApi: Pick<MemberApi, 'read' | 'candidates' | 'write' | 'listTokens'> = {
   read: <T>(path: string, signal: AbortSignal) => request<T>(identityAdmin + path, signal),
-  loadOrganization: (signal, accounts) =>
-    loadOrganizationDirectory(<T>(url: string) => request<T>(url, signal), accounts),
   listTokens: async (id) =>
     (await request<{ items: ServiceAccountToken[] }>(identityAdmin + 'service-accounts/' + id + '/tokens')).items,
   candidates: async (provider) =>
@@ -711,7 +719,34 @@ export const organizationApi = {
 };
 const platformSettings = '/api/identity/v1/platform/settings';
 type SettingsResponse = { settings: PlatformSettingsDocument };
+type TelemetryConfig = NonNullable<PlatformTelemetryPageProps['initialConfig']>;
+const telemetryUrl = '/api/insight/v1/platform/telemetry';
 export const platformApi = {
+  async configuration(path: string, signal: AbortSignal) {
+    if (path === '/admin/platform/backups') {
+      const report = await request<PlatformBackupHealthReport>(identityAdmin + 'platform/backups', signal);
+      if (!report.status || !Array.isArray(report.alerts)) throw Error('缺少备份状态');
+      return { kind: 'backups', report } as const;
+    }
+    if (path === '/admin/platform/telemetry') {
+      const config = await request<TelemetryConfig>(telemetryUrl, signal);
+      if (![0, 1, 2].includes(config.level)) throw Error('缺少遥测配置');
+      return { kind: 'telemetry', config } as const;
+    }
+    const { items } = await request<{ items: PlatformReleaseRecord[] }>(identityAdmin + 'platform/releases', signal);
+    if (!Array.isArray(items)) throw Error('缺少版本列表');
+    return { kind: 'releases', items } as const;
+  },
+  approve: (id: string) =>
+    request<{ release: PlatformReleaseRecord }>(
+      identityAdmin + 'platform/releases/' + encodeURIComponent(id) + '/approve',
+      undefined,
+      {},
+    ),
+  async saveTelemetry(input: Pick<TelemetryConfig, 'level' | 'dataAgreementRef'>) {
+    await request(telemetryUrl, undefined, input, undefined, 'PUT');
+  },
+
   load: async () => (await request<SettingsResponse>(platformSettings)).settings,
   save: async (input: object) =>
     (await request<SettingsResponse>(platformSettings, undefined, input, undefined, 'PUT')).settings,
@@ -1261,7 +1296,11 @@ export const portalApi = {
       signal,
       cache: 'no-store',
       redirect: 'error',
-      headers: { 'x-fasrun-expected-org-id': session.orgId, 'x-fasrun-expected-team-id': session.teamId ?? '' },
+      headers: {
+        'x-fasrun-surface': 'workbench',
+        'x-fasrun-expected-org-id': session.orgId,
+        'x-fasrun-expected-team-id': session.teamId ?? '',
+      },
     }).catch(() => undefined);
     if (signal.aborted) return false;
     if (!response) return true;

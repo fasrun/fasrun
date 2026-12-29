@@ -162,7 +162,7 @@ export function accounts(options: StartupOptions, deadline: number, message = ''
  ${input(t('组织名称', 'Organization name'), 'orgName', plan.organization.name, 'required maxlength="128"')}
  <div class="section-block">
  <div class="section-block-head"><h2 class="section-block-title">${t('核心研发组', 'Core engineering')}</h2><span class="field-role-tag">${t('4 个预设账号', '4 accounts')}</span></div>
- <p class="section-block-desc">${reopening ? t('已读取上次保存的配置。重复确认不会重置密码或替换已有绑定。若要修改组织或账号名称，请前往管理控制台。', 'Saved settings loaded. Repeating setup keeps existing passwords and links. Rename organizations or accounts in the admin console.') : t('系统会创建以下账号并分配权限。可直接使用默认名称，也可修改显示名称。下一步可以关联飞书或 Slack。', 'Keep the default display names or edit them below. You can link Feishu or Slack accounts in the next step.')}</p>
+ <p class="section-block-desc">${reopening ? t('已读取上次保存的配置。重复确认不会重置密码或替换已有绑定。若要修改组织或账号名称，请前往配置中心。', 'Saved settings loaded. Repeating setup keeps existing passwords and links. Rename organizations or accounts in the configuration center.') : t('系统会创建以下账号并分配权限。可直接使用默认名称，也可修改显示名称。下一步可以关联飞书或 Slack。', 'Keep the default display names or edit them below. You can link Feishu or Slack accounts in the next step.')}</p>
  <div class="form-grid-2">${roleKeys.map((r) => input(t(roles[r][0], roles[r][1]), r, plan.accounts.find((a) => a.role === r)!.name, 'required maxlength="64"', badges[r])).join('')}</div>
  </div>
  ${alertBox(t('平台应急管理员 fasrun-admin 单独创建，不需要关联第三方账号。', 'The emergency administrator fasrun-admin is created separately and needs no external account.'))}

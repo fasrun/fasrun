@@ -278,7 +278,7 @@ export function GatewayHelp() {
             variant="primary"
             onClick={select ? (props.pageMode ? () => props.onNavigate?.('/') : props.onClose) : retry}
           >
-            {select ? '返回工作台选择团队' : '检查接入状态'}
+            {select ? '选择工作团队' : '检查接入状态'}
           </Button>
         )}
       </div>

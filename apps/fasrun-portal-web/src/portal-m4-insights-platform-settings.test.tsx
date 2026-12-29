@@ -89,14 +89,10 @@ describe('TC-UI-007: C13 Usage Insights & C14–C18 Platform Settings Secondary 
     }
 
     // 3. operator sees ONLY C18 in 平台设置 secondary nav + WAL alert strip, and is forbidden on C14/C16/C17
-    const op = renderApp(<PortalWorkbenchApp initialPath="/admin/dispatch" rolePreset="operator" />);
+    const op = renderApp(<PortalWorkbenchApp initialPath="/admin/platform/backups" rolePreset="operator" />);
     try {
       expect(getPlatformNavIds(op.container)).toEqual(['identity.nav.platform.backups']);
       expect(op.container.querySelector('[data-testid="global-backup-alert-banner"]')?.textContent).toContain('WAL');
-      // Click "查看备份状态" on global alert banner -> navigates directly to C18
-      act(() => {
-        (op.container.querySelector('[data-testid="global-backup-alert-goto"]') as HTMLButtonElement).click();
-      });
       expect(op.container.querySelector('[data-testid="page-platform-backups"]')).not.toBeNull();
       // Mark WAL healthy -> global alert banner clears immediately
       act(() => {

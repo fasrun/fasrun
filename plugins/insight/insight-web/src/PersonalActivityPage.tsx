@@ -294,10 +294,10 @@ export function PersonalActivityPage({
       <aside className="ip-between ip-audit">
         <ShieldCheck size={15} aria-hidden="true" />
         <span>
-          这里只显示与你和你团队相关的工作动态。完整的审计记录（权限、配置、导出等）在管理控制台中，由平台审计员查看。
+          这里只显示与你和你团队相关的工作动态。完整的审计记录（权限、配置、导出等）在配置中心中，由平台审计员查看。
         </span>
         <a href="/admin/audit" target="_blank" rel="noopener noreferrer">
-          前往管理控制台
+          前往配置中心
           <svg
             width="12"
             height="12"

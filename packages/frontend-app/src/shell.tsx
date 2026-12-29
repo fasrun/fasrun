@@ -1,6 +1,6 @@
-// Portal application shell hosting workbench/admin surfaces, role-gated navigation, and responsive drawer (SF-7 T001, D-1, R-platform-019).
+// Portal application shell hosting the personal workbench, role-gated navigation, and responsive drawer (SF-7 T001, D-1, R-platform-019).
 import { useState } from 'react';
-import type { FrontendRuntimeContext, FrontendSurface } from '@fasrun/frontend-plugin-api';
+import type { FrontendRuntimeContext } from '@fasrun/frontend-plugin-api';
 import { groupShellNav } from './shell-nav.js';
 import {
   SlideOverDrawer,
@@ -19,7 +19,6 @@ import type { FrontendAppRegistry } from './registry.js';
 
 export interface FasrunPortalShellProps {
   readonly registry: FrontendAppRegistry;
-  readonly surface?: FrontendSurface;
   readonly initialPath?: string;
   readonly initialTheme?: ResolvedTheme;
   readonly mobileViewport?: boolean;
@@ -34,7 +33,6 @@ export interface FasrunPortalShellProps {
 
 export function FasrunPortalShell({
   registry,
-  surface = 'workbench',
   initialPath = '/',
   initialTheme = 'light',
   mobileViewport = false,
@@ -47,7 +45,6 @@ export function FasrunPortalShell({
   onCreateWork,
 }: FasrunPortalShellProps) {
   const [currentPath, setCurrentPath] = useState(initialPath);
-  const [activeSurface, setActiveSurface] = useState<FrontendSurface>(surface);
   const [theme, setTheme] = useState<ResolvedTheme>(initialTheme);
   const [drawerOpen, setDrawerOpen] = useState(false);
 
@@ -67,17 +64,12 @@ export function FasrunPortalShell({
     },
   };
 
-  const visibleNavItems =
-    activeSurface === 'admin' && effectivePermissions.has('platform.manage') && !effectivePermissions.has('work.view')
-      ? registry.getVisiblePlatformNavItems(effectivePermissions)
-      : registry.getVisibleNavItems(activeSurface, effectivePermissions);
+  const visibleNavItems = registry.getVisibleNavItems('workbench', effectivePermissions);
   const [collapsed, setCollapsed] = useState(false);
   const mini = collapsed && !mobileViewport;
   const width = mini ? 'var(--fasrun-sidebar-w-collapsed)' : 'var(--fasrun-sidebar-w)';
   const groups = groupShellNav(visibleNavItems);
-  const showAdminEntry = registry.canAccessAdminConsole(effectivePermissions);
   const showCreateWork = registry.canShowCreateWorkAction(effectivePermissions);
-  const showStatusBar = activeSurface === 'admin' && showAdminEntry;
   const resolution = registry.resolvePage(currentPath, effectivePermissions);
 
   const renderNavItem = ({ item, Icon, sidebarLabel: label }: (typeof groups)[number]['links'][number]) => {
@@ -119,45 +111,12 @@ export function FasrunPortalShell({
   };
 
   const navContent = (
-    <div
-      role={activeSurface === 'workbench' ? 'navigation' : undefined}
-      style={{ display: 'grid', gap: activeSurface === 'admin' ? 'var(--fasrun-space-3)' : 0 }}
-    >
+    <div role="navigation">
       {groups.map(({ group, testId, links }) => (
-        <div
-          key={group}
-          role={activeSurface === 'admin' ? 'navigation' : undefined}
-          aria-label={activeSurface === 'admin' ? group + '导航' : undefined}
-          data-testid={testId}
-        >
-          {activeSurface === 'admin' && !mini && <small>{group}</small>}
+        <div key={group} data-testid={testId}>
           <ul style={{ listStyle: 'none', margin: 0, padding: 0 }}>{links.map(renderNavItem)}</ul>
         </div>
       ))}
-      {showAdminEntry ? (
-        <div
-          style={{
-            marginTop: 'var(--fasrun-space-2)',
-            paddingTop: 'var(--fasrun-space-3)',
-            borderTop: '1px solid var(--fasrun-color-border)',
-          }}
-        >
-          <Button
-            variant="ghost"
-            iconOnly={mini}
-            data-testid="toggle-surface-btn"
-            onClick={() => setActiveSurface((prev) => (prev === 'workbench' ? 'admin' : 'workbench'))}
-          >
-            {mini ? (
-              <PanelLeft aria-label="切换视角" size={16} />
-            ) : activeSurface === 'workbench' ? (
-              '进入管理控制台'
-            ) : (
-              '返回个人工作台'
-            )}
-          </Button>
-        </div>
-      ) : null}
     </div>
   );
 
@@ -165,7 +124,7 @@ export function FasrunPortalShell({
     <FasrunThemeProvider theme={theme}>
       <div
         data-testid="fasrun-portal-shell"
-        data-surface={activeSurface}
+        data-surface="workbench"
         data-mobile={String(mobileViewport)}
         style={{ display: 'flex', flexDirection: 'column', minHeight: '100vh' }}
       >
@@ -289,23 +248,6 @@ export function FasrunPortalShell({
             )}
           </main>
         </div>
-
-        {showStatusBar ? (
-          <footer
-            data-testid="global-status-bar"
-            style={{
-              height: 'var(--fasrun-statusbar-h)',
-              boxSizing: 'border-box',
-              padding: '6px 16px',
-              borderTop: '1px solid var(--fasrun-color-border)',
-              backgroundColor: 'var(--fasrun-color-surface)',
-              fontSize: '12px',
-              color: 'var(--fasrun-color-text-secondary)',
-            }}
-          >
-            组织：{orgId} · 范围：{teamId ?? '全部团队'}
-          </footer>
-        ) : null}
       </div>
     </FasrunThemeProvider>
   );

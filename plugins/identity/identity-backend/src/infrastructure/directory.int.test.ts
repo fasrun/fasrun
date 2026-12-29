@@ -418,7 +418,7 @@ it('requires the selected team and current manager rights for reading and moving
     teamId = b.id;
     expect((await call(b.id)).statusCode).toBe(403);
     await grant('org_admin', orgId);
-    expect((await rename(a.id, '林夏')).statusCode).toBe(403);
+    expect((await call(a.id)).statusCode).toBe(200);
     expect((await rename(b.id, '林夏')).statusCode).toBe(409);
     teamId = a.id;
     credentialKind = 'pat';
@@ -434,7 +434,7 @@ it('requires the selected team and current manager rights for reading and moving
     });
     expect((await audit.list!(orgId)).map((row) => row.action)).toContain('identity.member_renamed');
     teamId = b.id;
-    expect((await call(a.id)).statusCode).toBe(403);
+    expect((await call(a.id)).statusCode).toBe(200);
     expect((await call(b.id)).json()).toMatchObject({
       canAdmin: true,
       departments: [],
@@ -445,9 +445,9 @@ it('requires the selected team and current manager rights for reading and moving
       primaryDepartmentId: created.json<{ id: string }>().id,
       secondaryDepartmentIds: [],
     };
-    expect((await call(a.id, 'departments/assign', assign)).statusCode).toBe(403);
+    expect((await call(a.id, 'departments/assign', assign)).statusCode).toBe(200);
     teamId = null;
-    expect((await call(b.id)).statusCode).toBe(403);
+    expect((await call(b.id)).statusCode).toBe(200);
     expect((await call(a.id, 'departments/assign', assign)).statusCode).toBe(200);
     expect((await call(b.id, 'departments/assign', assign)).statusCode).toBe(409);
   } finally {

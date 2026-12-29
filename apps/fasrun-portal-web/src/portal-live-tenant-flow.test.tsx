@@ -89,7 +89,7 @@ it.each(['light', 'dark'] as const)(
     let failRead = true;
     let rejectConnection = true;
     let failList = false;
-    let readiness = 204;
+    const readiness = 204;
     const notices = ['n1', 'n2', 'n3'].map((id, index) => ({
       id,
       orgId: org.orgId,
@@ -845,7 +845,17 @@ it.each(['light', 'dark'] as const)(
             syncBrowserUrl={['/', '/works', '/knowledge', '/specs', '/machines', '/todos'].includes(path)}
             initialPath={path}
             initialTheme={theme}
-            authSession={active}
+            authSession={
+              path.startsWith('/admin/')
+                ? {
+                    ...active,
+                    scopes: {
+                      ...active.scopes,
+                      adminScopes: [{ ...org, orgRoles: ['org_admin'], memberId: active.user.memberId }],
+                    },
+                  }
+                : active
+            }
           />,
         );
       });
@@ -962,6 +972,7 @@ it.each(['light', 'dark'] as const)(
       active = {
         ...tenant,
         roles: ['org_admin'],
+        teamId: null,
         permissions: [
           ...permissions,
           'member.manage',
@@ -977,59 +988,23 @@ it.each(['light', 'dark'] as const)(
       };
       await render('/admin/dispatch');
       expect(nav()).toEqual(expected);
-      for (const id of [
-        'page-admin-dispatch',
-        'global-status-bar',
-        'health-trigger',
-        'help-trigger',
-        'user-menu-trigger-sidebar',
-      ])
-        expect(get(id)).toBeTruthy();
-      const health = get('health-trigger')!;
-      expect(health.textContent).toMatch(/^集群正常\d+ ms$/);
-      const checkStart = called.length;
-      await press(health);
-      expect(el.querySelector('[data-popup="health"] .shell-pop')?.textContent).toContain('Fasrun 集群正常');
-      readiness = 503;
-      await press(get('health-check'));
-      expect(health.textContent).toMatch(/^集群降级\d+ ms$/);
-      readiness = 0;
-      await press(health);
-      await press(get('health-check'));
-      expect(health.textContent).toBe('集群离线—');
-      readiness = 204;
-      await press(health);
-      await press(get('health-check'));
-      expect(health.textContent).toMatch(/^集群正常\d+ ms$/);
-      expect(called.slice(checkStart)).toEqual(['/portal-ready', '/portal-ready', '/portal-ready']);
-      expect(get('nav-item-connect.nav.admin.integrations')?.textContent).toContain('连接器');
-      expect(get('status-bar-active-works')?.textContent).toContain('1');
-      const navCounts = () =>
-        Array.from(el.querySelectorAll('[data-testid^="nav-badge-"]'), (item) => item.textContent);
-      expect(navCounts()).toEqual(['0', '1', '0', '2', '3']);
-      await render('/admin/integrations');
-      expect(navCounts()).toEqual(['0', '1', '0', '2', '3']);
-      expect(get('nav-badge-governance.nav.admin.plugins')?.classList.contains('fr-alert-count')).toBe(true);
+      expect(get('page-admin-dispatch')).toBeTruthy();
+      for (const id of ['global-status-bar', 'health-trigger', 'help-trigger', 'user-menu-trigger-sidebar'])
+        expect(get(id)).toBeNull();
+      expect(get('nav-item-connect.nav.admin.integrations')?.textContent).toContain('集成');
+
       await render('/admin/members');
       expect(el.querySelector('.mi')?.textContent).toContain('真实成员');
       expect(el.querySelector('.mi')?.textContent).toContain('邀请成员');
       active = { ...active, teamId: 'team-c' };
       await render('/admin/integrations');
-      expect(navCounts()).toEqual(['0', '0', '0', '2', '3']);
+      expect(nav()).toEqual(expected);
       traceFailure = true;
       await render('/admin/integrations');
-      expect(get('nav-badge-insight.nav.admin.traces')).toBeNull();
-      expect(get('health-trigger')?.textContent).toContain('集群正常');
-      expect(navCounts()).toEqual(['0', '0', '2', '3']);
+      expect(get('health-trigger')).toBeNull();
       traceFailure = false;
-      const requestStart = called.length;
-      active = beforeAdmin;
+      active = { ...beforeAdmin, teamId: null };
       await render('/admin/integrations');
-      expect(navCounts()).toEqual([]);
-      expect(called.slice(requestStart).some((url) => /traces|admin-templates|plugins\/requests/.test(url))).toBe(
-        false,
-      );
-      expect(get('c9-tab-integrations')).toBeTruthy();
       expect(get('page-admin-integrations')?.textContent).not.toContain('MCP');
       expect(el.textContent).not.toContain('星河');
       await click('新增连接器');
@@ -1080,6 +1055,7 @@ it.each(['light', 'dark'] as const)(
       await click('确认停用并拒签');
       expect(get('c9-mcp-status-team-ide')?.textContent).toContain('已停用');
       await accessible();
+      active = beforeAdmin;
       await render('/');
       act(() => get('help-trigger')!.click());
       await click('新手入门');
@@ -1087,7 +1063,14 @@ it.each(['light', 'dark'] as const)(
       await click('关闭新手入门');
       await press(get('nav-item-knowledge.nav.repos'));
       expect(el.querySelector('.repo-panel .empty')?.textContent).toContain('暂无已接入的代码仓库');
+      const opened = vi.spyOn(window, 'open').mockReturnValue(null);
       await press(el.querySelector('.repo-guide'));
+      expect(opened).toHaveBeenCalledWith(
+        expect.stringContaining('/admin/integrations'),
+        '_blank',
+        'noopener,noreferrer',
+      );
+      await render('/admin/integrations');
       expect(el.querySelector('.fr-dialog')).toBeNull();
       expect(get('c9-tab-integrations')).toBeTruthy();
       await click('新增连接器');
@@ -1263,8 +1246,9 @@ it.each(['light', 'dark'] as const)(
       todoKind = 'plugin_review';
       await render('/todos');
       await press(el.querySelector('.ib-evidence button'));
-      expect(window.location.pathname).toBe('/admin/adapters');
-      expect(get('page-admin-plugins')).toBeTruthy();
+      expect(opened).toHaveBeenCalledWith('/admin/adapters', '_blank', 'noopener,noreferrer');
+      expect(get('page-admin-plugins')).toBeNull();
+      active = { ...active, teamId: null };
       await render('/admin/adapters');
       expect(get('page-admin-plugins')).toBeTruthy();
       active = beforeReview;
@@ -1828,6 +1812,14 @@ it.each(['light', 'dark'] as const)(
       expect(el.querySelector<HTMLInputElement>('.repo-choice input:checked')?.value).toBe('L1');
       await click('调整上限');
       await click('放弃并前往调整');
+      expect(opened).toHaveBeenCalledWith(
+        expect.stringContaining('/admin/security-policies'),
+        '_blank',
+        'noopener,noreferrer',
+      );
+      opened.mockRestore();
+      active = { ...active, teamId: null };
+      await render('/admin/security-policies');
       expect(get('page-admin-security-policies')?.textContent).toContain('L2');
       await press(el.querySelector('.tenant-page [role=combobox]'));
       await press([...el.querySelectorAll<HTMLElement>('[role=option]')].find((o) => o.textContent === 'L3'));
@@ -1871,12 +1863,10 @@ it.each(['light', 'dark'] as const)(
         expect(get('scope-option-org-a-all')).not.toBeNull();
         expect(get('scope-option-org-a-team-a')?.textContent).toContain('待办');
         expect(get('scope-option-org-a-team-a')?.getAttribute('aria-pressed')).toBe('true');
-        await render('/admin/integrations');
-        await press(get('user-menu-trigger-sidebar'));
-        await press(get('scope-switcher-trigger'));
+
         await press(get('scope-option-org-a-team-b'));
         expect(replaced).toHaveBeenLastCalledWith('/');
-        expect(sessionStorage.getItem('fasrun.switchedScope')).toContain('"fallback":true');
+        expect(sessionStorage.getItem('fasrun.switchedScope')).toContain('"teamId":"team-b"');
       } finally {
         replaced.mockRestore();
         sessionStorage.removeItem('fasrun.switchedScope');
@@ -1903,13 +1893,8 @@ it.each(['light', 'dark'] as const)(
       await click('了解功能');
       expect(el.querySelector('.fr-intro-guide')?.textContent).toContain('已完成 0 / 4');
       await click('关闭新手入门');
-      await press(get('user-menu-trigger-sidebar'));
-      expect(get('user-menu-popover-sidebar')?.contains(get('toggle-surface-btn'))).toBe(true);
-      await act(async () => {
-        get('toggle-surface-btn')!.click();
-        await Promise.resolve();
-      });
-      expect(get('nav-item-identity.nav.admin.members')).toBeTruthy();
+      expect(get('config-trigger')).toBeNull();
+      expect(get('nav-item-identity.nav.admin.members')).toBeNull();
       expect(get('nav-item-connect.nav.admin.integrations')).toBeNull();
       expect(el.textContent).not.toMatch(/灵控智能|runner-orders|修复订单校验|确认订单状态|owner\/orders/);
       const key = JSON.stringify([other.orgId, 'read-only']);

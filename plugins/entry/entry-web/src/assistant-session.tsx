@@ -207,7 +207,7 @@ function buildLocalContextualReply(input: {
   }
 
   // Default read-only contextual answer with source links
-  const surfaceLabel = input.surface === 'admin' ? '管理控制台' : '个人工作台';
+  const surfaceLabel = input.surface === 'admin' ? '配置中心' : '个人工作台';
   return {
     id: input.id,
     role: 'assistant',

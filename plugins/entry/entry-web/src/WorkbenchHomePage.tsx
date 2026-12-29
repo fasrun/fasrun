@@ -1264,7 +1264,7 @@ function HomeLayout(props: WorkbenchHomePageProps & { storageKey: string }) {
                     </button>
                   ))}
                 </div>
-                <p className="hint-muted">{msg('选择卡片和宽度，返回工作台后可拖动排序。')}</p>
+                <p className="hint-muted">{msg('选择卡片和宽度，保存后可在工作台拖动排序。')}</p>
               </section>
               <section className="fr-form-card fr-settings-list">
                 <div className="fr-setting-row">

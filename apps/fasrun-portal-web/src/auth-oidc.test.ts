@@ -1,3 +1,4 @@
+import { PLATFORM_ORG_ID } from '@fasrun/contracts-core';
 import { randomUUID, createHash } from 'node:crypto';
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:http';
@@ -133,6 +134,9 @@ it('TC-PRF-003 / TC-UI-011 authenticates a browser using PKCE, scopes the proxy 
         expect(req.headers.cookie).toBeUndefined();
         return res.end(JSON.stringify({ status: 'pending' }));
       }
+      if (req.url === '/api/surface-probe') {
+        return res.end(JSON.stringify({ org: req.headers['x-fasrun-org-id'], team: req.headers['x-fasrun-team-id'] }));
+      }
       if (teamOnly && req.url?.startsWith('/api/identity/v1/me/')) {
         const org = req.headers['x-fasrun-org-id'],
           team = req.headers['x-fasrun-team-id'];
@@ -147,7 +151,11 @@ it('TC-PRF-003 / TC-UI-011 authenticates a browser using PKCE, scopes the proxy 
             JSON.stringify({
               currentOrgId: org ?? 'org-a',
               currentTeamId: team ?? null,
-              adminScopes: [],
+              adminScopes: [
+                { orgId: 'org-a', memberId: 'member-a', orgRoles: [], teams: leadTeams.slice(0, 2) },
+                { orgId: 'org-managed', memberId: 'member-managed', orgRoles: ['org_admin'], teams: [] },
+                { orgId: PLATFORM_ORG_ID, memberId: 'platform-member', orgRoles: ['platform_admin'], teams: [] },
+              ],
               workbenchScopes: [
                 { orgId: 'empty', memberId: 'empty-member', orgRoles: [], teams: [], allTeamsOption: false },
                 {
@@ -391,6 +399,25 @@ it('TC-PRF-003 / TC-UI-011 authenticates a browser using PKCE, scopes the proxy 
       return session.name + '=' + session.value;
     };
     const leadCookie = await loginTeamUser();
+    const probe = async (surface: string, orgId: string, team?: string) =>
+      host.server.inject({
+        method: 'GET',
+        url: '/api/surface-probe',
+        headers: {
+          cookie: leadCookie,
+          'x-fasrun-surface': surface,
+          'x-fasrun-team-id': 'spoof',
+          'x-fasrun-expected-org-id': orgId,
+          ...(team ? { 'x-fasrun-admin-team-id': team } : {}),
+        },
+      });
+    expect((await probe('org-admin', 'org-managed')).json()).toEqual({ org: 'org-managed' });
+    expect((await probe('platform-admin', PLATFORM_ORG_ID)).json()).toEqual({ org: PLATFORM_ORG_ID });
+    expect((await probe('team-admin', 'org-a', 'team-c')).json()).toEqual({ org: 'org-a', team: 'team-c' });
+    expect((await probe('team-admin', 'org-a', 'team-d')).statusCode).toBe(403);
+    expect((await probe('team-admin', 'org-a')).statusCode).toBe(403);
+    expect((await probe('org-admin', 'org-a')).statusCode).toBe(403);
+    expect((await probe('workbench', 'org-a')).json()).toEqual({ org: 'org-a', team: 'team-a' });
     const changeTeam = (url: string, teamId: string | null) =>
       host.server.inject({
         url,

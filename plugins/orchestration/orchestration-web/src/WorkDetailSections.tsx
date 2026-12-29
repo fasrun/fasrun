@@ -593,7 +593,7 @@ export function ActivityRecords({
               className="wi-right"
               href={'/admin/traces?' + new URLSearchParams({ work: context.workKey ?? context.id, trace }).toString()}
             >
-              在管理控制台查看 Span 瀑布图 <ExternalLinkIcon />
+              在配置中心查看 Span 瀑布图 <ExternalLinkIcon />
             </a>
           </div>
         )}

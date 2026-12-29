@@ -3,7 +3,7 @@ import { personName } from '@fasrun/plugin-identity-common';
 import { UserAvatar, ConfirmDialog, Search, Plus, SlideOverDrawer, PenLine, PanelLeft } from '@fasrun/ui';
 import { MemberDetails, RoleChecks, departmentPath } from './MemberGovernance.js';
 import { ROLE_LABELS_ZH, roleLabelZh } from './role-labels.js';
-import { TeamMemberTree, systemNodes, inNode } from './TeamMemberTree.js';
+import { TeamMemberTree, systemNodes, inNode, teamRoster } from './TeamMemberTree.js';
 import type { DirectoryData, MemberApi, Person } from './MemberManagement.js';
 
 const sources: Record<string, string> = { idp: '身份提供方', invite: '手动邀请', local: '本地账号' };
@@ -11,10 +11,13 @@ const pageSize = 11;
 type Action = '邀请成员' | '授角色' | '5 步离职' | '重新激活' | '撤销角色';
 type Props = {
   data: DirectoryData;
+  orgName?: string;
+  initialNode?: string;
   api?: MemberApi;
   onManage?: (action: Action, id?: string) => void;
   onInvitations?: () => void;
   orgTools: ReactNode;
+  rowActions?: (id: string) => ReactNode;
 };
 type Panel =
   | { kind: 'create'; parent?: string | undefined; edit?: string }
@@ -307,9 +310,9 @@ function Editor({ panel, data, api, close, onManage }: Props & { panel: Panel; c
 }
 export function TeamMemberTable(props: Props) {
   const { data, orgTools, api, onManage, onInvitations } = props;
-  const { members, departments = [], teams } = data;
+  const { orgName = '全部团队' } = props;
   const [treeClosed, setTreeClosed] = useState(false);
-  const [current, choose] = useState('root'),
+  const [current, choose] = useState(props.initialNode ?? 'root'),
     [query, search] = useState(''),
     [role, filterRole] = useState(''),
     [filter, filterBy] = useState('');
@@ -317,22 +320,23 @@ export function TeamMemberTable(props: Props) {
     [ids, select] = useState<string[]>([]),
     [panel, show] = useState<Panel>();
   const table = useRef<HTMLDivElement>(null);
-  const team = teams.find((t) => t.id === data.teamId);
-  if (!team || !data.teamId)
-    return (
-      <section className="tm-empty">
-        <h2>请选择具体团队</h2>
-        <p>暂无可管理的团队。</p>
-        <div className="tm-tools">{orgTools}</div>
-      </section>
-    );
-  const department = departments.find((d) => d.id === current);
-  const node = department || current in systemNodes ? current : 'root';
-  const label = department?.name ?? systemNodes[node as keyof typeof systemNodes] ?? team.name;
+  const department = data.departments?.find((d) => d.id === current);
+  const team = data.teams.find(
+    (t) =>
+      t.id === data.teamId ||
+      t.id === department?.teamId ||
+      current === 'team:' + t.id ||
+      current === 'unassigned:' + t.id,
+  );
+  const scope = team ? teamRoster(data, team.id) : data;
+  const { members, departments = [] } = scope;
+  const node = department || current in systemNodes || team ? current : 'root';
+  const filterNode = node.startsWith('team:') ? 'root' : node.startsWith('unassigned:') ? 'unassigned' : node;
+  const label = department?.name ?? systemNodes[filterNode as keyof typeof systemNodes] ?? team?.name ?? orgName;
   const roles = [...new Set(members.flatMap((m) => m.roles.map((r) => r.roleCode)))];
   const rows = members.filter(
     (m) =>
-      inNode(m, node, departments) &&
+      inNode(m, filterNode, departments) &&
       (!role || m.roles.some((r) => r.roleCode === role)) &&
       (!filter || m.status === filter || m.source === filter) &&
       (memberName(m) + ' ' + m.email).toLowerCase().includes(query.trim().toLowerCase()),
@@ -344,7 +348,9 @@ export function TeamMemberTable(props: Props) {
   const protectedRow = (m: Person) =>
     !data.canAdmin &&
     (m.protectedMember || m.roles.some((r) => r.roleCode === 'org_admin' || r.roleCode === 'team_lead'));
-  const available = visible.filter((m) => !protectedRow(m) && m.status === 'active' && m.membershipId && m.version);
+  const available = team
+    ? visible.filter((m) => !protectedRow(m) && m.status === 'active' && m.membershipId && m.version)
+    : [];
   const selected = available.filter((m) => ids.includes(m.id));
   function reset(next = 1) {
     select([]);
@@ -355,7 +361,7 @@ export function TeamMemberTable(props: Props) {
     <div className="tm-tools">
       {orgTools}
       {onManage && (
-        <button className="tm-primary" onClick={() => onManage('邀请成员', team.id)}>
+        <button className="tm-primary" onClick={() => onManage('邀请成员', team?.id)}>
           <Plus size={14} />
           邀请成员
         </button>
@@ -365,6 +371,7 @@ export function TeamMemberTable(props: Props) {
   return (
     <div className="tm-layout">
       <TeamMemberTree
+        orgName={orgName}
         data={data}
         node={node}
         closed={treeClosed}
@@ -373,8 +380,26 @@ export function TeamMemberTable(props: Props) {
           choose(id);
           reset();
         }}
-        onCreate={api ? (parent) => show({ kind: 'create', parent }) : undefined}
-        onEdit={api ? (edit) => show({ kind: 'create', edit }) : undefined}
+        onCreate={
+          api
+            ? (parent, id) => {
+                if (id || parent) {
+                  choose(parent ?? 'team:' + id);
+                  reset();
+                }
+                show({ kind: 'create', parent });
+              }
+            : undefined
+        }
+        onEdit={
+          api
+            ? (edit) => {
+                choose(edit);
+                reset();
+                show({ kind: 'create', edit });
+              }
+            : undefined
+        }
         onInvitations={onInvitations}
       />
       <section className="tm-main">
@@ -509,7 +534,7 @@ export function TeamMemberTable(props: Props) {
                         <div>
                           <div className="tm-person-name">
                             <strong title={label}>{label}</strong>
-                            {api && data.canAdmin && active && m.membershipId && m.memberVersion && (
+                            {api && team && data.canAdmin && active && m.membershipId && m.memberVersion && (
                               <button
                                 type="button"
                                 className="tm-rename"
@@ -530,10 +555,23 @@ export function TeamMemberTable(props: Props) {
                     </td>
                     <td>
                       <div className="tm-badges">
-                        {m.departmentId && <span>主 · {departmentPath(data, m.departmentId)}</span>}
-                        {m.secondaryDepartmentIds?.map((d) => (
-                          <span key={d}>兼 · {departmentPath(data, d)}</span>
-                        ))}
+                        {!team &&
+                          m.teams.map((t) => (
+                            <span key={t.id}>
+                              <span>{t.name}</span>
+                              <span>
+                                {[
+                                  t.primaryDepartmentId
+                                    ? '主 · ' + departmentPath(data, t.primaryDepartmentId)
+                                    : '未分配部门',
+                                  ...(t.secondaryDepartmentIds ?? []).map((id) => '兼 · ' + departmentPath(data, id)),
+                                ].join('、')}
+                              </span>
+                            </span>
+                          ))}
+                        {team && m.departmentId && <span>主 · {departmentPath(data, m.departmentId)}</span>}
+                        {team &&
+                          m.secondaryDepartmentIds?.map((d) => <span key={d}>兼 · {departmentPath(data, d)}</span>)}
                       </div>
                       <Badges person={m} />
                     </td>
@@ -544,6 +582,12 @@ export function TeamMemberTable(props: Props) {
                     <td className={active ? 'tm-active' : ''}>{active ? '活跃' : '已停用'}</td>
                     <td>{m.lastActiveAt ? new Date(m.lastActiveAt).toLocaleString() : '暂无记录'}</td>
                     <td>
+                      {props.rowActions && (
+                        <details onClick={(e) => e.stopPropagation()}>
+                          <summary>更多</summary>
+                          {props.rowActions(m.id)}
+                        </details>
+                      )}
                       <button aria-label={'管理 ' + label}>{data.canAdmin && api ? '管理' : '查看'}</button>
                     </td>
                   </tr>
@@ -595,6 +639,7 @@ export function TeamMemberTable(props: Props) {
       {panel && (
         <Editor
           {...props}
+          data={panel.kind === 'manage' ? { ...data, teamId: team?.id ?? null } : scope}
           panel={panel}
           close={() => {
             show(undefined);

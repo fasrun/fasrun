@@ -43,5 +43,3 @@ export {
 
 export type { MemberApi, DirectoryData } from './MemberManagement.js';
 export { InviteAcceptPage } from './InviteAcceptPage.js';
-
-export { MemberToolbar } from './MemberDirectory.js';

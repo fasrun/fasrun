@@ -398,7 +398,7 @@ export function RepositoryEditor({
                       <div className="repo-notice">
                         <Info size={16} />
                         <span>
-                          {msg('请先在管理控制台「连接器」中配置该仓库的访问范围和凭据。同步仅从默认分支读取')}{' '}
+                          {msg('请先在组织管理配置「集成」中配置该仓库的访问范围和凭据。同步仅从默认分支读取')}{' '}
                           <code>Fasfile</code> {msg('和现行规格。')}
                         </span>
                       </div>

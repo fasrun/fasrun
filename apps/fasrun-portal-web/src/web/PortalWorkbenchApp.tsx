@@ -1,3 +1,6 @@
+import { configWindow, teamPages, type ConfigWindow } from './config-window.js';
+import { LivePlatformPage } from './LivePlatformPage.js';
+import { ConfigEntry, ConfigCenterLayout } from './shell/ConfigCenterLayout.js';
 import { currentUserName } from './member-display.js';
 import { useAdminRuntime } from './api/use-admin-runtime.js';
 import { AssistantBridge, AgentEntry, AgentPage, type AgentState } from './shell/AgentPage.js';
@@ -29,14 +32,13 @@ import {
 } from './api/portal-api.js';
 import { useShell } from './shell/use-shell.js';
 import { ProfileCenter } from './shell/ProfileCenter.js';
-import { NotificationDrawer, QuotaDrawer, StatusBar } from './shell/details.js';
+import { NotificationDrawer, QuotaDrawer } from './shell/details.js';
 import { createFrontendAppRegistry, groupShellNav } from '@fasrun/frontend-app';
 import {
   createFrontendPlugin,
   createNavItemExtension,
   createPageExtension,
   type FrontendRuntimeContext,
-  type FrontendSurface,
 } from '@fasrun/frontend-plugin-api';
 import { createConnectWebPlugin } from '@fasrun/plugin-connect-web';
 import type { NotificationItem, RecentSearchSummary, SearchEntityType, TodoItem } from '@fasrun/plugin-entry-common';
@@ -80,7 +82,6 @@ import type { PlatformBackupHealthReport } from '@fasrun/plugin-identity-common'
 import {
   AboutFasrunPage,
   createIdentityWebPlugin,
-  MemberToolbar,
   formatRoleListZh,
   ROLE_LABELS_ZH,
   ScopeSwitcher,
@@ -147,8 +148,7 @@ import {
   ChevronRight,
   CircleHelp,
   Plus,
-  ArrowLeft,
-  PanelLeft,
+  Settings,
   Bell,
   FasrunThemeProvider,
   formatCostDisplay,
@@ -340,9 +340,34 @@ export interface PortalWorkbenchAppProps {
 }
 
 export function PortalWorkbenchApp(props: PortalWorkbenchAppProps) {
+  const center = useMemo(
+    () =>
+      configWindow(
+        props.authSession,
+        props.initialPath ?? '/',
+        props.initialPath?.startsWith('/admin/') ? props.initialOrgId : props.authSession?.orgId,
+        props.initialTeamId,
+        props.rolePreset,
+      ),
+    [props.authSession, props.initialPath, props.initialOrgId, props.initialTeamId, props.rolePreset],
+  );
+  if (!center.valid)
+    return (
+      <FasrunThemeProvider theme={props.initialTheme ?? 'light'}>
+        <section role="alert" data-testid="page-forbidden">
+          无权限访问
+        </section>
+      </FasrunThemeProvider>
+    );
   return (
     <PortalLanguage key={preferenceKey(props.authSession)} account={preferenceKey(props.authSession)}>
-      <Workspace {...props} />
+      <Workspace
+        {...props}
+        center={center}
+        {...(center.session ? { authSession: center.session } : {})}
+        initialPath={center.route}
+        initialTeamId={center.surface === 'workbench' ? (props.initialTeamId ?? null) : (center.team?.teamId ?? null)}
+      />
     </PortalLanguage>
   );
 }
@@ -358,11 +383,10 @@ function navigationPermissions(grants: Iterable<string>) {
   return keys;
 }
 // Reuse the registered adapter page and its permission checks for inbox links.
-const toolbarGroups = { members: '组织', works: '工作', library: '库', insights: '洞察' } as const;
+const toolbarGroups = { works: '工作', library: '库', insights: '洞察' } as const;
 
 function toolbarFor(path: string) {
   if (['/', '/todos', '/agent', '/search'].includes(path)) return 'none';
-  if (path === '/admin/members') return 'members';
   if (path === '/works') return 'works';
   if (['/specs', '/knowledge', '/repos', '/machines'].includes(path)) return 'library';
   if (['/insights/analytics', '/insights/costs', '/insights/activity'].includes(path)) return 'insights';
@@ -414,6 +438,7 @@ function SidebarBadge({ count, testId, alert = false }: { count: number; testId:
 }
 
 function Workspace({
+  center,
   initialPath = '/',
   initialDirty = false,
   healthStatus,
@@ -436,17 +461,19 @@ function Workspace({
   subscribeExecutionEvents,
   sseStreamUrl,
   syncBrowserUrl = false,
-}: PortalWorkbenchAppProps) {
+}: PortalWorkbenchAppProps & { center: ConfigWindow }) {
   const locale = useFasrunLocale();
   const msg = messages(locale);
   const rolePreset = authSession
     ? (authSession.roles.find((r): r is PortalRolePreset => Object.hasOwn(ROLE_PERSONAS, r)) ?? 'viewer')
     : demoRole;
   const live = authSession?.apiBacked === true;
+  const admin = center.surface !== 'workbench';
+  const teamAdmin = center.surface === 'team-admin';
+  const platformOnly = center.surface === 'platform-admin';
 
   const [summary, setSummary] = useState<WorkbenchSummary>();
-  const guideEnabled =
-    live && (authSession.permissions.includes('work.view') || authSession.roles.includes('platform_admin'));
+  const guideEnabled = live && !admin && authSession.permissions.includes('work.view');
   const guideScope = guideEnabled
     ? JSON.stringify([authSession.orgId, authSession.teamId, authSession.user.memberId])
     : '';
@@ -485,16 +512,8 @@ function Workspace({
     : ROLE_PERSONAS[rolePreset];
 
   const [pure, setPure] = useState(previewSlot);
-  const landingPath =
-    authSession && rolePreset === 'platform_admin' && initialPath === '/' ? '/admin/platform/orgs' : initialPath;
   const [destinationQuery, setDestinationQuery] = useState('');
-  const [currentPath, setCurrentPath] = useState(workspaceRoute(landingPath || '/'));
-  const [activeSurface, setActiveSurface] = useState<FrontendSurface>(
-    landingPath.startsWith('/admin') ? 'admin' : 'workbench',
-  );
-  const platformOnly = rolePreset === 'platform_admin';
-  const admin = activeSurface === 'admin';
-
+  const [currentPath, setCurrentPath] = useState(workspaceRoute(initialPath.replace('/admin/team/', '/admin/')));
   const tenantAdmin = live && admin && !platformOnly && !currentPath.startsWith('/admin/platform/');
   const runtimeSource = useAdminRuntime(tenantAdmin ? authSession : undefined);
   const runtime = runtimeSource.snapshot?.runtime;
@@ -523,7 +542,13 @@ function Workspace({
     logout,
     setCollapsed,
   } = shell;
-  const inbox = useTenantNotifications(authSession, currentPath, panel === 'notifications', notify, toast);
+  const inbox = useTenantNotifications(
+    admin ? undefined : authSession,
+    currentPath,
+    panel === 'notifications',
+    notify,
+    toast,
+  );
   const [tip, setTip] = useState<{ text: string; x: number; y: number } | null>(null);
   useEffect(() => {
     const clear = () => setTip(null);
@@ -646,7 +671,13 @@ function Workspace({
   }, []);
   useEffect(() => {
     const key = (event: KeyboardEvent) => {
-      if (event.defaultPrevented || event.isComposing || document.querySelector('.wc-dialog')) return;
+      if (
+        (admin && event.key !== 'Escape') ||
+        event.defaultPrevented ||
+        event.isComposing ||
+        document.querySelector('.wc-dialog')
+      )
+        return;
       if (event.key === 'Escape' || event.metaKey || event.ctrlKey || event.key === '?') setTip(null);
       const cmd = event.metaKey || event.ctrlKey;
       if (event.key === 'Escape') {
@@ -660,7 +691,7 @@ function Workspace({
         else if (intro === 'guide') closeGuide();
         return;
       }
-      if (dialog || shortcuts) return;
+      if (admin || dialog || shortcuts) return;
       if (cmd && event.key.toLowerCase() === 'k') {
         event.preventDefault();
         setCommandPaletteOpen((v) => !v);
@@ -690,6 +721,7 @@ function Workspace({
     window.addEventListener('keydown', key);
     return () => window.removeEventListener('keydown', key);
   }, [
+    admin,
     intro,
     helpOpen,
     closeGuide,
@@ -747,7 +779,7 @@ function Workspace({
     const nodes = authSession
       ? []
       : XINGHE_PORTAL_NODES.filter(
-          (node) => node.orgId === orgId && (teamId === null || node.teamIds.includes(teamId)),
+          (node) => node.orgId === orgId && (teamId === null || !node.teamIds.length || node.teamIds.includes(teamId)),
         );
     const repos = authSession ? [] : XINGHE_PORTAL_REPOS.filter((repo) => repo.orgId === orgId);
     const searchCorpus = authSession
@@ -895,7 +927,17 @@ function Workspace({
   const navigate = useCallback(
     (nextPath: string, afterNavigation?: () => void) => {
       const [route = '', query] = (nextPath.startsWith('/') ? nextPath : `/${nextPath}`).split('?');
-      const normalized = workspaceRoute(route);
+      if (!admin && route.startsWith('/admin/')) {
+        setCommandPaletteOpen(false);
+        dismiss();
+        window.open(nextPath, '_blank', 'noopener,noreferrer');
+        return;
+      }
+      if (admin && !route.startsWith('/admin/')) {
+        window.open(nextPath, '_blank', 'noopener,noreferrer');
+        return;
+      }
+      const normalized = workspaceRoute(route.replace('/admin/team/', '/admin/'));
       const incoming = new URLSearchParams(query);
       guard(() => {
         setPure(false);
@@ -919,7 +961,7 @@ function Workspace({
         dismiss();
         setTip(null);
         setCommandPaletteOpen(false);
-        setActiveSurface(normalized.startsWith('/admin') ? 'admin' : 'workbench');
+
         setDrawerOpen(false);
         if (syncBrowserUrl && typeof window !== 'undefined') {
           const params = new URLSearchParams(window.location.search);
@@ -966,7 +1008,11 @@ function Workspace({
           }
           incoming.forEach((value, key) => params.set(key, value));
           const querySuffix = params.toString() ? `?${params.toString()}` : '';
-          window.history.replaceState(null, '', `${route}${querySuffix}`);
+          window.history.replaceState(
+            null,
+            '',
+            (teamAdmin ? normalized.replace('/admin/', '/admin/team/') : route) + querySuffix,
+          );
         }
         if (normalized === '/admin/members' && incoming.get('action') === 'create')
           window.dispatchEvent(new Event('fasrun:create-team'));
@@ -978,7 +1024,7 @@ function Workspace({
         afterNavigation?.();
       });
     },
-    [syncBrowserUrl, guard, progress, dismiss, currentPath],
+    [syncBrowserUrl, guard, progress, dismiss, currentPath, admin, teamAdmin],
   );
 
   const settingsReturn = useRef('/');
@@ -1015,7 +1061,6 @@ function Workspace({
   const onAssistantDirty = useCallback((value: boolean) => {
     assistantDirty.current = value;
   }, []);
-  const canStayInAdmin = useRef<(path: string, permissions: string[]) => boolean>(() => false);
   useEffect(() => {
     if (!authSession) return;
     try {
@@ -1027,7 +1072,7 @@ function Workspace({
         orgId: string;
         teamId: string | null;
         sub: string;
-        fallback: boolean;
+
         until: number;
       };
       if (
@@ -1037,7 +1082,7 @@ function Workspace({
         saved.teamId === authSession.teamId
       ) {
         const name = authSession.teamName ?? authSession.orgName + ' · 全部团队';
-        notify('已切换至「' + name + '」' + (saved.fallback ? '，已返回工作台概览' : ''), 'success');
+        notify('已切换至「' + name + '」', 'success');
       }
     } catch {
       /* Storage may be disabled. */
@@ -1051,30 +1096,25 @@ function Workspace({
       switching.current = true;
       setScopePending(true);
       const target = { orgId, teamId };
-      const fromAdmin = currentPath.startsWith('/admin/');
+
       const destination = currentPath === '/works/detail' ? '/works' : currentPath;
       try {
         const response = await fetch('/auth/scope', {
           method: 'POST',
           headers: { 'content-type': 'application/json' },
-          body: JSON.stringify(fromAdmin ? { ...target, surface: 'admin' } : target),
+          body: JSON.stringify(target),
         });
-        const body = await response.text();
+        await response.text();
         if (response.ok) {
-          let fallback = fromAdmin;
-          if (fromAdmin && body) {
-            const next = JSON.parse(body) as { permissions: string[]; hasAdminAccess: boolean };
-            fallback = !next.hasAdminAccess || !canStayInAdmin.current(workspaceRoute(destination), next.permissions);
-          }
           try {
             sessionStorage.setItem(
               'fasrun.switchedScope',
-              JSON.stringify({ ...target, fallback, sub: authSession.user.sub, until: Date.now() + 60000 }),
+              JSON.stringify({ ...target, sub: authSession.user.sub, until: Date.now() + 60000 }),
             );
           } catch {
             /* Continue switching without a toast. */
           }
-          window.location.replace(fallback ? '/' : destination);
+          window.location.replace(destination);
           return;
         }
         if (response.status === 401) {
@@ -1734,12 +1774,15 @@ function Workspace({
     });
 
     const identityPlugin = createIdentityWebPlugin({
+      teamLead: teamAdmin,
+      ...(!authSession
+        ? { getAdminMembersProps: () => ({ orgName, previewTeamId: teamAdmin ? teamId : null, teamName }) }
+        : {}),
       getAboutData: () => XINGHE_ABOUT_DATA,
       getSettingsMeta: () => settingsMetaRef.current,
       ...(authSession
         ? {
             ...(live ? { getPlatformSettingsProps: () => ({ api: platformApi }) } : {}),
-            teamLead: authSession.roles.includes('team_lead') && !authSession.roles.includes('org_admin'),
             getPlatformOrgsProps: () => ({
               organizations: authSession.organizations ?? [],
               ...(live ? organizationApi : {}),
@@ -1755,7 +1798,7 @@ function Workspace({
                       liveDirectory: data
                         ? {
                             ...memberApi,
-                            selectTeam: (id: string) => handleSelectScope(authSession.orgId, id),
+                            managedTeamIds: center.teams.map((t) => t.teamId),
                             actorId: authSession.user.memberId,
                             data,
                             orgId: authSession.orgId,
@@ -1763,7 +1806,12 @@ function Workspace({
                             refreshScopes: async () => {
                               const res = await fetch('/auth/scopes/refresh', {
                                 method: 'POST',
-                                headers: { 'content-type': 'application/json' },
+                                headers: {
+                                  'content-type': 'application/json',
+                                  'x-fasrun-surface': center.surface,
+                                  'x-fasrun-expected-org-id': authSession.orgId,
+                                  ...(teamAdmin ? { 'x-fasrun-admin-team-id': authSession.teamId ?? '' } : {}),
+                                },
                                 body: JSON.stringify({ orgId: authSession.orgId, teamId: authSession.teamId }),
                               });
                               if (!res.ok) throw Error('已保存，团队列表更新失败，请刷新工作台');
@@ -2150,23 +2198,16 @@ function Workspace({
     () => (live ? createAssistantClient(authSession, 'workbench', true) : undefined),
     [live, authSession],
   );
-  canStayInAdmin.current = (path, permissions) => {
-    const grants = navigationPermissions(permissions);
-    const nav = path.startsWith('/admin/platform/')
-      ? registry.getVisiblePlatformNavItems(grants)
-      : registry.getVisibleNavItems('admin', grants);
-    return nav.some((i) => i.path === path);
-  };
-  const adminNavItems = (
-    platformOnly
-      ? registry.getVisiblePlatformNavItems(navPermissions)
-      : registry.getVisibleNavItems('admin', navPermissions)
-  ).filter(
-    (item) =>
-      !authSession ||
-      item.group !== 'platform' ||
-      (platformOnly && (item.path === '/admin/platform/orgs' || (live && item.path === '/admin/platform/settings'))),
-  );
+  const adminNavItems = platformOnly
+    ? registry.getVisiblePlatformNavItems(navPermissions)
+    : registry
+        .getVisibleNavItems('admin', navPermissions)
+        .filter(
+          (item) =>
+            item.group !== 'platform' &&
+            !item.path.startsWith('/admin/platform/') &&
+            (!teamAdmin || teamPages.includes(item.path.slice(7))),
+        );
   const visibleNavItems = admin
     ? adminNavItems
     : platformOnly
@@ -2176,30 +2217,23 @@ function Workspace({
           .filter((item) => !live || livePaths.includes(item.path));
   const groups = groupShellNav(visibleNavItems).map((section) => ({
     ...section,
-    group: msg(section.group),
+    group: msg(teamAdmin ? (section.group === '组织管理' ? '团队管理' : '团队治理') : section.group),
     links: section.links.map((link) => ({ ...link, label: msg(link.label), sidebarLabel: msg(link.sidebarLabel) })),
   }));
-  const showAdminEntry =
-    adminNavItems.length > 0 &&
-    (!authSession ||
-      portalScopes.adminScopes.some((o) => o.orgId === orgId) ||
-      adminNavItems.some((item) => item.path !== '/admin/usage-insights'));
   const showBackupAlertStrip =
     !authSession &&
-    activeSurface === 'admin' &&
+    platformOnly &&
     persona.permissions.has('platform.backup_view') &&
     (backupReport.alertLevel === 'critical' || !backupReport.status.walArchiveHealthy);
   const showCreateWork = registry.canShowCreateWorkAction(persona.permissions);
-  const showStatusBar = admin && showAdminEntry && !platformOnly;
   const resolution = registry.resolvePage(currentPath, navPermissions);
 
   const unreadNotificationCount = live
     ? inbox.unread
     : scopedState.notifications.filter((n) => !n.readAt && !n.archivedAt).length;
 
-  const counts = tenantAdmin
-    ? runtimeSource.snapshot?.summary
-    : live && summary?.orgId === orgId && summary.memberId === persona.memberId && summary.teamId === teamId
+  const counts =
+    live && summary?.orgId === orgId && summary.memberId === persona.memberId && summary.teamId === teamId
       ? summary
       : undefined;
   const bannerScope = JSON.stringify([orgId, persona.memberId, teamId]);
@@ -2377,17 +2411,12 @@ function Workspace({
   const visibleNodes = platformOnly ? [] : scopedState.nodes;
   const total = live ? (counts?.totalNodes ?? 0) : visibleNodes.length;
   const machineCount = live && !counts ? '—' : onlineNodeCount + '/' + total;
-  const { cluster } = runtimeSource;
   const health = offline
     ? 'offline'
-    : tenantAdmin
-      ? (cluster?.status ?? 'pending')
-      : (healthStatus ??
-        (admin ? 'healthy' : !onlineNodeCount ? 'offline' : onlineNodeCount * 2 < total ? 'degraded' : 'healthy'));
-  const latencyMs = tenantAdmin ? cluster?.latency : admin ? 24 : 18;
-  const latency = health === 'offline' || latencyMs === undefined ? '—' : latencyMs + ' ms';
+    : (healthStatus ?? (!onlineNodeCount ? 'offline' : onlineNodeCount * 2 < total ? 'degraded' : 'healthy'));
+  const latency = health === 'offline' ? '—' : '18 ms';
   const healthText = { healthy: msg('正常'), offline: msg('离线'), degraded: msg('降级'), pending: ' —' };
-  const healthLabel = (admin ? msg('集群') : msg('执行节点')) + healthText[health];
+  const healthLabel = msg('执行节点') + healthText[health];
   const canSeeBudget =
     !platformOnly && persona.permissions.has('cost.view') && persona.permissions.has('insight.usage_view');
   const [usage, setUsage] = useState<{
@@ -2407,7 +2436,7 @@ function Workspace({
       .catch(() => undefined);
     return () => controller.abort();
   }, [live, accountOpen, productVersion]);
-  const menuOpen = accountOpen || tenantAdmin;
+  const menuOpen = accountOpen;
   useEffect(() => {
     if (!live || !canSeeBudget || !menuOpen) return;
     const controller = new AbortController();
@@ -2446,9 +2475,6 @@ function Workspace({
     setTheme(next);
     storePreference(preferenceKey(authSession) + '.theme', next);
   }
-  const switchLabel = admin ? msg('返回工作台') : msg('进入管理控制台');
-  const switchSurface = () => navigate(admin ? '/' : (adminNavItems[0]?.path ?? '/'));
-  const canSwitch = showAdminEntry && !(admin && platformOnly);
   const workspace = {
     teamHint: (id: string | null) => {
       if (live) {
@@ -2469,16 +2495,8 @@ function Workspace({
     ...(!platformOnly && persona.permissions.has('member.manage')
       ? { onCreateTeam: () => navigate('/admin/members?tab=teams&action=create') }
       : {}),
-    scopes: live
-      ? {
-          ...portalScopes,
-          // Selecting a workspace without console access returns to its workbench.
-          adminScopes: portalScopes.workbenchScopes,
-        }
-      : platformOnly
-        ? { ...portalScopes, adminScopes: [], workbenchScopes: [] }
-        : portalScopes,
-    surface: activeSurface,
+    scopes: portalScopes,
+    surface: 'workbench' as const,
     currentOrgId: orgId,
     currentTeamId: teamId,
     onSelectScope: handleSelectScope,
@@ -2508,7 +2526,7 @@ function Workspace({
     ...groups.flatMap(({ group, links }) =>
       links.map(({ item, Icon, label }) => ({
         label,
-        section: admin ? msg('管理台导航') : msg('工作台导航'),
+        section: msg('工作台导航'),
         hint: group,
         icon: <Icon size={16} strokeWidth={1.75} />,
         run: () => navigate(item.path),
@@ -2533,11 +2551,17 @@ function Workspace({
             run: () => handleSelectScope(org.orgId, t.teamId),
           })),
         )),
-    ...(canSwitch
-      ? [{ label: switchLabel, icon: admin ? <ArrowLeft size={16} /> : <PanelLeft size={16} />, run: switchSurface }]
-      : []),
+    ...center.entries.map(({ title, href }) => ({
+      label: title,
+      section: '配置中心',
+      icon: <Settings size={16} />,
+      run: () => {
+        setCommandPaletteOpen(false);
+        window.open(href, '_blank', 'noopener,noreferrer');
+      },
+    })),
     {
-      label: admin ? msg('打开 AI 运维助手') : msg('打开 AI 助手'),
+      label: msg('打开 AI 助手'),
       hint: '⌘J',
       icon: <ShellIcon name="sparkle" />,
       run: () => shell.open('assistant'),
@@ -2546,48 +2570,20 @@ function Workspace({
       .filter((item) => !groups.some((g) => g.links.some((l) => l.item === item)))
       .map((item) => ({ label: item.label, section: msg('其他页面'), run: () => navigate(item.path) })),
   ];
-  const quick = admin
-    ? ([
-        [msg('发起高优工作'), msg('投递至当前团队执行队列'), '/works/new', <Plus key="plus" size={16} />],
-        [msg('下发节点巡检'), msg('查看机器与执行节点'), '/admin/nodes', <ShellIcon key="server" name="server" />],
-        [
-          msg('新增安全策略提议'),
-          msg('查看组织安全策略'),
-          '/admin/security-policies',
-          <ShellIcon key="shield" name="shieldCheck" />,
-        ],
-        [msg('登记团队预算放行'), msg('查看团队预算与成本'), '/admin/budgets', <ShellIcon key="coin" name="coin" />],
-      ] as const)
-    : ([
-        [
-          live ? '完整新建工作' : msg('新建执行工作'),
-          msg('投递至当前团队执行队列'),
-          '/works/new',
-          <Plus key="plus" size={16} />,
-        ],
-        [msg('从规格模板创建'), msg('复用团队标准规格与验收清单'), '/specs', <ShellIcon key="spec" name="fileText" />],
-        [msg('发起代码评审 (PR)'), msg('触发 AI 预审与端到端验证'), '/repos', <ShellIcon key="pr" name="gitBranch" />],
-        [
-          msg('接入执行节点'),
-          msg('绑定个人开发机或团队 Runner'),
-          '/machines',
-          <ShellIcon key="runner" name="server" />,
-        ],
-      ] as const);
+  const quick = [
+    [
+      live ? '完整新建工作' : msg('新建执行工作'),
+      msg('投递至当前团队执行队列'),
+      '/works/new',
+      <Plus key="plus" size={16} />,
+    ],
+    [msg('从规格模板创建'), msg('复用团队标准规格与验收清单'), '/specs', <ShellIcon key="spec" name="fileText" />],
+    [msg('发起代码评审 (PR)'), msg('触发 AI 预审与端到端验证'), '/repos', <ShellIcon key="pr" name="gitBranch" />],
+    [msg('接入执行节点'), msg('绑定个人开发机或团队 Runner'), '/machines', <ShellIcon key="runner" name="server" />],
+  ] as const;
   const inspect = () => {
     setPopup('');
-    if (tenantAdmin) {
-      void runtimeSource.checkCluster().then((status) => {
-        if (!status) return;
-        toast({
-          id: 'check',
-          tone: status === 'healthy' ? 'success' : status === 'offline' ? 'error' : 'warning',
-          message: msg('自检完成 · ') + 'Fasrun ' + msg('集群') + healthText[status],
-        });
-      });
-      return;
-    }
-    toast({ id: 'check', tone: 'loading', message: msg('正在自检') + (admin ? msg('集群') : msg('执行节点')) });
+    toast({ id: 'check', tone: 'loading', message: msg('正在自检') + msg('执行节点') });
     progress('check', 1200, () =>
       toast({
         id: 'check',
@@ -2596,8 +2592,8 @@ function Workspace({
       }),
     );
   };
-  const assistantLabel = admin ? msg('AI 运维助手 ⌘J') : msg('AI 助手 ⌘J');
-  const helpLabel = admin ? msg('帮助与文档') : msg('帮助中心');
+  const assistantLabel = msg('AI 助手 ⌘J');
+  const helpLabel = msg('帮助中心');
   function showTip(event: React.MouseEvent | React.FocusEvent) {
     if (!(event.target instanceof Element)) return;
     const anchor = event.target.closest<HTMLElement>('[data-shell-tip]');
@@ -2633,6 +2629,110 @@ function Workspace({
     if (!notificationsActive) shell.open('notifications');
   }
   const notificationsLabel = msg('通知中心 · ') + unreadNotificationCount + msg(' 条未读');
+  if (admin) {
+    const allowed = adminNavItems.some((item) => item.path === currentPath);
+    const livePlatformPage =
+      live && platformOnly && !['/admin/platform/orgs', '/admin/platform/settings'].includes(currentPath);
+    return (
+      <FasrunThemeProvider theme={theme}>
+        <ConfigCenterLayout
+          center={center}
+          groups={groups}
+          path={currentPath}
+          orgName={orgName}
+          member={persona.memberId}
+          name={persona.displayName}
+          toggleTheme={toggleTheme}
+          dark={theme === 'dark'}
+          logout={exit}
+          navigate={navigate}
+          switchScope={(url) => guard(() => window.location.assign(url))}
+        >
+          {healthStatus === 'offline' && (
+            <div className="fr-banner" data-tone="offline">
+              {msg('集群离线')}
+            </div>
+          )}
+          {showBackupAlertStrip && (
+            <SystemBanner
+              tone="warning"
+              title={msg('平台备份告警')}
+              testId="global-backup-alert-banner"
+              action={
+                currentPath !== '/admin/platform/backups' ? (
+                  <button
+                    type="button"
+                    data-testid="global-backup-alert-goto"
+                    onClick={() => navigate('/admin/platform/backups')}
+                  >
+                    {msg('查看备份状态')}
+                  </button>
+                ) : null
+              }
+            >
+              {msg('WAL 连续归档失败（累计')} {backupReport.status.walArchiveFailedCount}{' '}
+              {msg('次），请立即排查 Barman Cloud /\n              SeaweedFS SSE-S3。')}
+            </SystemBanner>
+          )}
+          {!allowed || resolution.status !== 'ok' ? (
+            <section role="alert" data-testid="page-forbidden">
+              {msg('无权限访问')}
+            </section>
+          ) : livePlatformPage ? (
+            <LivePlatformPage path={currentPath} />
+          ) : tenantAdmin &&
+            (bindings.loading ||
+              (missingRuntime &&
+                !runtimeSource.snapshot &&
+                !runtimeSource.failed &&
+                persona.permissions.has('work.view'))) ? (
+            <PageSkeleton path={currentPath} />
+          ) : tenantAdmin && (bindings.loadFailed || missingRuntime) ? (
+            <section role="alert">
+              <p>{msg('当前页面暂不可用')}</p>
+              <Button
+                onClick={() => {
+                  bindings.refresh();
+                  void runtimeSource.refresh();
+                }}
+              >
+                重试
+              </Button>
+            </section>
+          ) : (
+            resolution.page.render(ctx)
+          )}
+        </ConfigCenterLayout>
+        {dialog && (
+          <ConfirmDialog
+            title={dialog.title}
+            confirmLabel={dialog.confirmLabel}
+            onClose={() => setDialog(null)}
+            onConfirm={() => {
+              setDialog(null);
+              dialog.run();
+            }}
+          >
+            <p>{dialog.message}</p>
+          </ConfirmDialog>
+        )}
+        {live && expiring && (
+          <SessionWarning
+            saved={false}
+            close={() => {
+              dismissSessionWarning();
+              setExpiring(false);
+            }}
+            login={loginWithDraft}
+          />
+        )}
+        <ToastStack
+          items={shell.toasts}
+          onDismiss={(id) => shell.setToasts((prev) => prev.filter((t) => t.id !== id))}
+        />
+      </FasrunThemeProvider>
+    );
+  }
   const sidebar = (
     <aside className="sidebar" data-testid={isMobile ? 'mobile-nav-drawer' : 'desktop-sidebar'}>
       {!isMobile && (
@@ -2700,27 +2800,18 @@ function Workspace({
       {groups.length > 0 && <hr className="sidebar-shortcuts-divider" />}
       <div
         className="sidebar-nav"
-        role={admin ? undefined : 'navigation'}
-        aria-label={admin ? undefined : msg('个人工作台') + msg('导航')}
+        role="navigation"
+        aria-label={msg('个人工作台') + msg('导航')}
         onScroll={() => setTip(null)}
       >
         {groups.map(({ group, testId, links }) => (
-          <div
-            key={group}
-            role={admin ? 'navigation' : undefined}
-            aria-label={admin ? group + msg('导航') : undefined}
-            data-testid={testId}
-            className="nav-group"
-          >
-            {admin && <div className="nav-group-title">{group}</div>}
+          <div key={group} data-testid={testId} className="nav-group">
             {links
               .slice()
               .sort((a, b) => visibleNavItems.indexOf(a.item) - visibleNavItems.indexOf(b.item))
               .map(({ item, sidebarLabel: label, Icon, order }) => {
-                const badge = live && !admin ? badges[item.path] : item.badgeCount?.(ctx);
-                const available = !tenantAdmin || adminDataReady[item.path] !== false;
-                const showBadge =
-                  available && badge !== undefined && (admin || badge > 0 || Object.hasOwn(badges, item.path));
+                const badge = live ? badges[item.path] : item.badgeCount?.(ctx);
+                const showBadge = badge !== undefined && (badge > 0 || Object.hasOwn(badges, item.path));
                 const navLabel = showBadge ? label + ' (' + badge + ')' : label;
                 const active =
                   currentPath === item.path ||
@@ -2846,6 +2937,13 @@ function Workspace({
             </div>
           )}
         </div>
+        <ConfigEntry
+          entries={center.entries}
+          mini={mini}
+          open={popup === 'config'}
+          toggle={() => shell.toggle('config')}
+          close={closeFooterMenu}
+        />
         <div
           data-popup={popup === 'workspace' ? 'workspace' : 'user'}
           data-tip-on-overflow=""
@@ -2857,8 +2955,7 @@ function Workspace({
             onExpandedChange={(open) => setPopup(open ? 'user' : '')}
             productVersion={live ? productVersion : undefined}
             scopeSwitcher={
-              (workspace.surface === 'admin' ? workspace.scopes.adminScopes : workspace.scopes.workbenchScopes).length >
-                0 && (
+              workspace.scopes.workbenchScopes.length > 0 && (
                 <ScopeSwitcher
                   {...workspace}
                   variant="account"
@@ -2867,7 +2964,7 @@ function Workspace({
                 />
               )
             }
-            organization={platformOnly ? '' : orgName}
+            organization={orgName}
             memberId={persona.memberId}
             memberDisplayName={persona.displayName}
             memberEmail={persona.email}
@@ -2886,7 +2983,6 @@ function Workspace({
               setSettingsTab('profile');
               shell.open('profile');
             }}
-            {...(canSwitch ? { surfaceLabel: switchLabel, onSwitchSurface: switchSurface } : {})}
             onShortcuts={() => {
               closeFooterMenu();
               setShortcuts(true);
@@ -2921,7 +3017,7 @@ function Workspace({
         pageMode={agentActive}
         orgName={scopedState.orgName}
         teamName={scopedState.teamName}
-        surface={activeSurface}
+        surface="workbench"
         currentPath={currentPath}
         currentPageTitle={currentPageTitle}
         workId={currentPath === '/works/detail' ? (selectedWorkId ?? undefined) : undefined}
@@ -2948,14 +3044,14 @@ function Workspace({
         }}
       >
         <div
-          className={'fr-shell' + (mini ? ' sidebar-collapsed' : '') + (showStatusBar ? ' with-status' : '')}
+          className={'fr-shell' + (mini ? ' sidebar-collapsed' : '')}
           data-fasrun-focus=""
           data-testid="fasrun-portal-shell"
           data-guiding={intro === 'guide' || undefined}
           data-guide-create={(currentPath === '/' && guide.target === '/works/new') || undefined}
           data-mobile={String(isMobile)}
           data-theme={theme}
-          data-surface={activeSurface}
+          data-surface="workbench"
           data-toolbar={toolbar}
           data-collapsed={mini}
           onMouseOver={showTip}
@@ -2980,12 +3076,10 @@ function Workspace({
               <button
                 className="brand-lockup"
                 aria-label={`${msg('Fasrun 帆驭')} ${FASRUN_EDITION}`}
-                data-shell-tip={
-                  `${msg('Fasrun 帆驭')} ${FASRUN_EDITION} ` + (admin ? msg('管理控制台') : msg('个人工作台'))
-                }
+                data-shell-tip={`${msg('Fasrun 帆驭')} ${FASRUN_EDITION} ` + msg('个人工作台')}
                 data-testid="brand-home-btn"
                 type="button"
-                onClick={() => navigate(platformOnly ? '/admin/platform/orgs' : '/')}
+                onClick={() => navigate('/')}
               >
                 <FasrunBrandMark />
                 <span className="brand-text-wrap">
@@ -2998,12 +3092,10 @@ function Workspace({
               <div
                 className="works-toolbar"
                 data-testid={toolbar + '-toolbar'}
-                ref={toolbar === 'library' || toolbar === 'members' ? setToolbarTarget : undefined}
+                ref={toolbar === 'library' ? setToolbarTarget : undefined}
               >
-                <strong>
-                  {toolbar !== 'members' && currentGroup ? currentGroup.group : msg(toolbarGroups[toolbar])}
-                </strong>
-                {toolbar === 'members' ? null : section ? (
+                <strong>{currentGroup ? currentGroup.group : msg(toolbarGroups[toolbar])}</strong>
+                {section ? (
                   <nav aria-label="知识与工作流" className="knowledge-sections">
                     {(['workflow', 'library'] as const).map((id) => (
                       <button
@@ -3047,11 +3139,10 @@ function Workspace({
               <div className="topbar-inner">
                 <div className="topbar-breadcrumb">
                   <span className="breadcrumb-parent" data-testid="scope-switcher-label">
-                    {platformOnly ? orgName : orgName + ' / ' + teamName}
+                    {orgName + ' / ' + teamName}
                   </span>
                   <span className="breadcrumb-slash">/</span>
                   <strong className="breadcrumb-current">{currentPageTitle}</strong>
-                  {admin && !showCreateWork && <span className="role-mini-badge">{msg('只读')}</span>}
                   {shell.dirty && (
                     <span className="draft-pill">
                       <span className="draft-dot" />
@@ -3069,14 +3160,12 @@ function Workspace({
                     onClick={openSearch}
                   >
                     <Search size={16} />
-                    <span className="search-trigger-text">
-                      {admin ? msg('搜索工作、节点、策略或命令...') : msg('搜索工作、规格、执行或输入命令...')}
-                    </span>
+                    <span className="search-trigger-text">{msg('搜索工作、规格、执行或输入命令...')}</span>
                     <kbd className="kbd-cap">⌘K</kbd>
                   </button>
                 </div>
                 <div ref={topbarActions} className="topbar-actions">
-                  {(!live || (tenantAdmin && persona.permissions.has('work.view'))) && (
+                  {!live && (
                     <div className="fr-anchor" data-popup="health">
                       <button
                         type="button"
@@ -3094,26 +3183,16 @@ function Workspace({
                       {popup === 'health' && (
                         <div className="shell-pop">
                           <strong>
-                            {admin && 'Fasrun '}
                             {healthLabel} {!live && msg('· 本地巡检')}
                           </strong>
-                          {tenantAdmin && (
-                            <span>
-                              {msg('就绪探测响应时间')} · {latency}
+                          {visibleNodes.map((n, index) => (
+                            <span key={n.id}>
+                              {n.hostname} ·{' '}
+                              {n.status === 'offline' || health === 'offline'
+                                ? msg('离线')
+                                : (n.status === 'busy' ? msg('忙碌') : msg('在线')) + ' · ' + (18 + index * 3) + ' ms'}
                             </span>
-                          )}
-                          {!admin &&
-                            visibleNodes.map((n, index) => (
-                              <span key={n.id}>
-                                {n.hostname} ·{' '}
-                                {n.status === 'offline' || health === 'offline'
-                                  ? msg('离线')
-                                  : (n.status === 'busy' ? msg('忙碌') : msg('在线')) +
-                                    ' · ' +
-                                    (18 + index * 3) +
-                                    ' ms'}
-                              </span>
-                            ))}
+                          ))}
                           <button type="button" data-testid="health-check" onClick={inspect}>
                             {msg('一键自检')}
                           </button>
@@ -3121,7 +3200,7 @@ function Workspace({
                       )}
                     </div>
                   )}
-                  {(showCreateWork || (admin && !live)) && (
+                  {showCreateWork && (
                     <div
                       className="fr-anchor fr-split"
                       data-popup="quick"
@@ -3138,12 +3217,12 @@ function Workspace({
                         type="button"
                         disabled={!showCreateWork}
                         className="primary-action-btn"
-                        aria-label={admin ? msg('快速发起') : msg('发起工作')}
+                        aria-label={msg('发起工作')}
                         data-testid="topbar-create-work"
                         onClick={handleCreateWork}
                       >
                         <Plus size={15} />
-                        <span>{admin ? msg('快速发起') : msg('发起工作')}</span>
+                        <span>{msg('发起工作')}</span>
                       </button>
                       <button
                         type="button"
@@ -3232,27 +3311,6 @@ function Workspace({
                 {msg('节点暂不可用。')}
               </SystemBanner>
             )}
-            {showBackupAlertStrip && (
-              <SystemBanner
-                tone="warning"
-                title={msg('平台备份告警')}
-                testId="global-backup-alert-banner"
-                action={
-                  currentPath !== '/admin/platform/backups' ? (
-                    <button
-                      type="button"
-                      data-testid="global-backup-alert-goto"
-                      onClick={() => navigate('/admin/platform/backups')}
-                    >
-                      {msg('查看备份状态')}
-                    </button>
-                  ) : null
-                }
-              >
-                {msg('WAL 连续归档失败（累计')} {backupReport.status.walArchiveFailedCount}{' '}
-                {msg('次），请立即排查 Barman Cloud /\n              SeaweedFS SSE-S3。')}
-              </SystemBanner>
-            )}
             {!platformOnly && persona.permissions.has('work.view') && (
               <WorkbenchBanner
                 key={bannerScope}
@@ -3280,61 +3338,24 @@ function Workspace({
                   markDirty(true);
               }}
             >
-              {guideEnabled && (currentPath === '/' || (platformOnly && currentPath === '/admin/platform/orgs')) && (
-                <GuideBar guide={guide} />
-              )}
+              {guideEnabled && currentPath === '/' && <GuideBar guide={guide} />}
               {pure && resolution.status === 'ok' ? (
                 <>
-                  {admin && (
-                    <header className="fr-slot-header" data-fasrun-page-actions="">
-                      <h1>{currentPageTitle}</h1>
-                      <span>App Shell Content Slot</span>
-                      <button type="button" onClick={() => setPure(false)}>
-                        {msg('返回业务页面')}
-                      </button>
-                    </header>
-                  )}
                   <section className="fr-blueprint" data-testid="shell-content-slot">
-                    {admin ? (
-                      <>
-                        <div>
-                          {[
-                            'routeId: ' + resolution.page.id,
-                            'mountPath: ' + currentPath,
-                            'scope: ' + orgName + ' / ' + teamName,
-                            'role: ' + activeScopeRoleSummary,
-                            'safePadding: 20px 24px',
-                          ].map((label) => (
-                            <code key={label}>{label}</code>
-                          ))}
-                        </div>
-                        <strong>
-                          {msg('Fasrun 帆驭')} {FASRUN_EDITION} {msg('· 纯空白内容插槽')}
-                        </strong>
-                        <p>
-                          {msg(
-                            '业务模块将挂载于此独立插槽内。可在此检查通栏顶栏、侧栏边缘收缩控件、分组导航与底部 32px 状态栏。',
-                          )}
-                        </p>
-                      </>
-                    ) : (
-                      <>
-                        <strong>
-                          {msg('内容插槽 ·')} {teamName} / {currentPageTitle}
-                        </strong>
-                        <p>{msg('当前框架处于「无内容」纯净模式，可直接体验顶栏与侧栏的全局交互。')}</p>
-                        <button type="button" onClick={() => setPure(false)}>
-                          {msg('返回业务页面')}
-                        </button>
-                      </>
-                    )}
+                    <strong>
+                      {msg('内容插槽 ·')} {teamName} / {currentPageTitle}
+                    </strong>
+                    <p>{msg('当前框架处于「无内容」纯净模式，可直接体验顶栏与侧栏的全局交互。')}</p>
+                    <button type="button" onClick={() => setPure(false)}>
+                      {msg('返回业务页面')}
+                    </button>
                   </section>
                 </>
               ) : (
                 <KnowledgeSection.Provider key={section} value={section}>
                   <PageToolbar.Provider
                     value={
-                      (toolbar === 'library' || toolbar === 'members') && toolbarTarget && !scopePending
+                      toolbar === 'library' && toolbarTarget && !scopePending
                         ? ({ label, onClick, disabled }) =>
                             createPortal(
                               <button
@@ -3378,7 +3399,7 @@ function Workspace({
                           onNavigate={navigate}
                         />
                       ) : live && currentPath === '/about' ? (
-                        <LiveAbout key={orgId} home={() => navigate(platformOnly ? '/admin/platform/orgs' : '/')} />
+                        <LiveAbout key={orgId} home={() => navigate('/')} />
                       ) : live && !platformOnly && livePaths.includes(currentPath) ? (
                         <TenantPage
                           assistantRevision={assistantRevision}
@@ -3414,49 +3435,15 @@ function Workspace({
                             navigate('/works/detail?' + params.toString());
                           }}
                         />
-                      ) : authSession &&
-                        admin &&
-                        (!showAdminEntry || !adminNavItems.some((item) => item.path === currentPath)) ? (
-                        <section role="alert" data-testid="page-forbidden">
-                          {msg('无权限访问')}
-                        </section>
-                      ) : tenantAdmin &&
-                        (bindings.loading ||
-                          (missingRuntime &&
-                            !runtimeSource.snapshot &&
-                            !runtimeSource.failed &&
-                            persona.permissions.has('work.view'))) ? (
-                        <PageSkeleton path={currentPath} />
-                      ) : tenantAdmin && (bindings.loadFailed || missingRuntime) ? (
-                        <section role="alert">
-                          <p>{msg('当前页面暂不可用')}</p>
-                          <button
-                            type="button"
-                            onClick={() => {
-                              if (bindings.loadFailed) bindings.refresh();
-                              if (missingRuntime) void runtimeSource.refresh();
-                            }}
-                          >
-                            {msg('重试')}
-                          </button>
-                        </section>
                       ) : live && !admin && currentPath !== '/settings' ? (
                         <section>
                           <h1>{msg('当前页面暂不可用')}</h1>
-                          <button type="button" onClick={() => navigate(platformOnly ? '/admin/platform/orgs' : '/')}>
-                            {platformOnly ? '返回平台管理台' : msg('返回工作台')}
+                          <button type="button" onClick={() => navigate('/')}>
+                            {msg('前往仪表盘')}
                           </button>
                         </section>
                       ) : resolution.status === 'ok' ? (
-                        toolbar === 'members' ? (
-                          <MemberToolbar.Provider
-                            value={toolbarTarget ? (tabs) => createPortal(tabs, toolbarTarget) : null}
-                          >
-                            {resolution.page.render(ctx)}
-                          </MemberToolbar.Provider>
-                        ) : (
-                          resolution.page.render(ctx)
-                        )
+                        resolution.page.render(ctx)
                       ) : resolution.status === 'forbidden' ? (
                         <section role="alert" data-testid="page-forbidden">
                           <h1>{msg('无权限访问')}</h1>
@@ -3466,8 +3453,6 @@ function Workspace({
                             {msg('」所需的权限。')}
                           </p>
                         </section>
-                      ) : platformOnly ? (
-                        <section role="alert">{msg('无权限访问')}</section>
                       ) : (
                         <WorkbenchHomePage
                           memberId={persona.memberId}
@@ -3493,24 +3478,6 @@ function Workspace({
               )}
             </main>
           </div>
-          {showStatusBar && (
-            <StatusBar
-              key={'status' + orgId + teamId}
-              shell={shell}
-              state={scopedState}
-              orchestration={scopedOrchestration}
-              environment={scopedEnvironment}
-              permissions={navPermissions}
-              budget={budget}
-              {...(tenantAdmin
-                ? { source: { runtime, summary: counts, refresh: runtimeSource.refresh, percent: menuQuota?.percent } }
-                : {})}
-              scope={() => {
-                if (isMobile) setDrawerOpen(true);
-                shell.toggle('workspace');
-              }}
-            />
-          )}
           {panel === 'profile' && (
             <ProfileCenter
               {...profileProps}
@@ -3736,11 +3703,7 @@ function Workspace({
           <CommandPaletteModal
             open={commandPaletteOpen}
             commands={commands}
-            state={
-              platformOnly
-                ? { ...scopedState, searchCorpus: [], todos: [], recentSearch: { recentQueries: [], recentVisits: [] } }
-                : scopedState
-            }
+            state={scopedState}
             actions={actions}
             canCreateWork={showCreateWork && !canQuickCreate}
             onClose={() => setCommandPaletteOpen(false)}

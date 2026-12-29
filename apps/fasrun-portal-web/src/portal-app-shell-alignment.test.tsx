@@ -513,8 +513,14 @@ describe('TC-UI-010 · R-entry-011.S1/S2', () => {
       expect(find('command-palette-modal')).toBeNull();
       expect(find('shell-content-slot')).toBeNull();
       click('user-menu-trigger-sidebar');
-      click('toggle-surface-btn');
-      expect(container.querySelector('.fr-alert-count')?.textContent).toBe('2');
+      expect(find('toggle-surface-btn')).toBeNull();
+      click('config-trigger');
+      expect(find('user-menu-popover-sidebar')).toBeNull();
+      const link = container.querySelector('.config-links a');
+      expect(link?.getAttribute('rel')).toBe('noopener noreferrer');
+      expect(link?.getAttribute('target')).toBe('_blank');
+      key('Escape');
+      expect(container.querySelector('.config-links')).toBeNull();
       click('user-menu-trigger-sidebar');
       click('scope-switcher-trigger');
       expect(find('scope-switcher-popover')?.textContent).toContain('切换所属组织');
@@ -658,62 +664,25 @@ describe('TC-UI-010 · R-entry-011.S1/S2', () => {
       unmount();
     }
   });
-  it('keeps the critical alert filter on the admin notification drawer', () => {
-    const { find, click, text, unmount } = mount({ rolePreset: 'operator', initialPath: '/admin/dispatch' });
+  it('isolates the organization center from workspace utilities', () => {
+    const { find, container, unmount } = mount({ initialPath: '/admin/dispatch', rolePreset: 'operator' });
     try {
-      click('sidebar-notifications-btn');
-      const drawer = find('notifications-drawer')!;
-      expect(drawer.dataset.size).toBe('notifications');
-      expect(drawer.querySelector('nav')).toBeNull();
-      const filters = drawer.querySelector('[role=group][aria-label="通知筛选"]')!;
-      expect(filters.querySelectorAll('button')).toHaveLength(1);
-      expect(filters.textContent).not.toContain('仅看未读');
-      text('严重告警');
-      expect(filters.querySelectorAll('[aria-pressed=true]')).toHaveLength(1);
-      expect(filters.querySelector('[aria-pressed=true]')?.textContent).toBe('严重告警');
-      text('严重告警');
-      expect(filters.querySelector('[aria-pressed=true]')).toBeNull();
+      expect(find('config-center')?.dataset.surface).toBe('org-admin');
+      expect(container.querySelector('h1')?.textContent).toBe('组织管理配置');
+      for (const id of [
+        'desktop-sidebar',
+        'sidebar-notifications-btn',
+        'global-status-bar',
+        'topbar-create-work',
+        'health-trigger',
+        'topbar-assistant-btn',
+        'sidebar-platform-nav',
+      ])
+        expect(find(id)).toBeNull();
+      expect(container.querySelector('[aria-label="切换主题"]')).toBeTruthy();
     } finally {
       unmount();
     }
-  });
-  it('refreshes admin metrics and cleans timers, retaining the read-only and warning boundaries', () => {
-    vi.useFakeTimers();
-    const { find, container, text, unmount } = mount({
-      rolePreset: 'operator',
-      initialPath: '/admin/dispatch',
-      healthStatus: 'degraded',
-    });
-    try {
-      expect(find('brand-home-btn')?.getAttribute('data-shell-tip')).toBe('Fasrun 帆驭 Team 管理控制台');
-      expect(find('sidebar-scope-trigger')).toBeNull();
-      expect(container.querySelectorAll('.sidebar-nav .nav-group-title').length).toBeGreaterThan(0);
-      expect(find('help-trigger')?.textContent).toBe('帮助与文档');
-      expect(find('user-menu-trigger-sidebar')?.closest('.sidebar-footer')).toBeTruthy();
-      expect(find('health-trigger')?.className).toContain('degraded');
-      expect(find('topbar-create-work')?.hasAttribute('disabled')).toBe(true);
-      expect(find('global-backup-alert-banner')).not.toBeNull();
-      act(() => find('topbar-assistant-btn')!.focus());
-      expect(container.querySelector('[role=tooltip]')?.textContent).toBe('AI 运维助手 ⌘J');
-      key('Escape');
-      expect(container.querySelector('[role=tooltip]')).toBeNull();
-      const bar = find('global-status-bar')!;
-      act(() => [...bar.querySelectorAll('button')].find((b) => b.textContent?.includes('排队'))!.click());
-      expect(find('status-detail')).not.toBeNull();
-      key('Escape');
-      advance(29000);
-      expect(bar.textContent).toContain('29 秒前');
-      advance(1000);
-      expect(bar.textContent).toContain('0 秒前');
-      act(() => container.querySelector<HTMLButtonElement>('[aria-label^="刷新运行状态"]')!.click());
-      advance(450);
-      expect(find('toast-stack')?.textContent).toContain('已刷新');
-      text('查看备份状态');
-      expect(find('page-platform-backups')).not.toBeNull();
-    } finally {
-      unmount();
-    }
-    expect(vi.getTimerCount()).toBe(0);
   });
   it('keeps platform-only navigation isolated and displays offline feedback', () => {
     const { container, find, unmount } = mount({
@@ -722,7 +691,7 @@ describe('TC-UI-010 · R-entry-011.S1/S2', () => {
       healthStatus: 'offline',
     });
     try {
-      expect(container.querySelectorAll('.nav-group')).toHaveLength(1);
+      expect(container.querySelectorAll('.config-center>nav section')).toHaveLength(1);
       expect(find('sidebar-platform-nav')).not.toBeNull();
       expect(find('sidebar-notifications-btn')).toBeNull();
       expect(container.querySelector('.fr-banner[data-tone=offline]')).not.toBeNull();

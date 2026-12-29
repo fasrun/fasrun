@@ -10,6 +10,7 @@
     "customConditions": ["@fasrun/source"]
   },
   "references": [
+    { "path": "../../packages/contracts-core" },
     { "path": "../../packages/frontend-app" },
     { "path": "../../packages/frontend-plugin-api" },
     { "path": "../../packages/ui" },

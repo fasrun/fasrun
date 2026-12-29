@@ -1,0 +1,41 @@
+import { PLATFORM_ORG_ID } from '@fasrun/contracts-core';
+import type { BuiltInRoleCode, ScopeOrganizationEntry } from '@fasrun/plugin-identity-common';
+import type { PortalAuthSession } from './auth.js';
+
+export const organizationManagers: readonly BuiltInRoleCode[] = [
+  'org_admin',
+  'budget_admin',
+  'security_admin',
+  'env_template_admin',
+  'operator',
+];
+export const managesOrg = (o: ScopeOrganizationEntry) =>
+  o.orgId !== PLATFORM_ORG_ID && o.orgRoles.some((r) => organizationManagers.includes(r));
+export const leadTeams = (o?: ScopeOrganizationEntry) => o?.teams.filter((t) => t.roles.includes('team_lead')) ?? [];
+export const managesPlatform = (o: ScopeOrganizationEntry) =>
+  o.orgId === PLATFORM_ORG_ID &&
+  o.orgRoles.some((r) => r === 'platform_admin' || r === 'platform_auditor' || r === 'operator');
+export function surfaceFor(path: string) {
+  if (path.startsWith('/admin/platform/')) return 'platform-admin';
+  if (path.startsWith('/admin/team/')) return 'team-admin';
+  return path.startsWith('/admin/') ? 'org-admin' : 'workbench';
+}
+export type Surface = ReturnType<typeof surfaceFor>;
+
+// Only use the authenticated session's management grants. An expected scope is a
+// selector and stale-window guard, never an authority to impersonate another tenant.
+export function proxyScope(view: PortalAuthSession, headers: Record<string, string | string[] | undefined>) {
+  const surface = headers['x-fasrun-surface'] ?? 'workbench';
+  if (surface === 'workbench') return { orgId: view.orgId, teamId: view.teamId };
+  const scopes = view.scopes.adminScopes;
+  if (surface === 'platform-admin')
+    return scopes.some(managesPlatform) ? { orgId: PLATFORM_ORG_ID, teamId: null } : null;
+  const orgId = headers['x-fasrun-expected-org-id'] ?? view.orgId;
+  const org = scopes.find((o) => o.orgId === orgId);
+  if (!org || org.orgId === PLATFORM_ORG_ID) return null;
+  if (surface === 'org-admin' && managesOrg(org)) return { orgId: org.orgId, teamId: null };
+  const teamId = headers['x-fasrun-admin-team-id'];
+  if (surface === 'team-admin' && typeof teamId === 'string' && leadTeams(org).some((t) => t.teamId === teamId))
+    return { orgId: org.orgId, teamId };
+  return null;
+}

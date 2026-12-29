@@ -116,10 +116,10 @@ export const repositoryMessages = createMessages({
       '回到「儲存庫 → 添加儲存庫」，填寫相同的 owner/repo，選擇預設團隊、環境和自主等級。保存後自動同步預設分支的 Fasfile 和現行規格。',
     ],
   添加仓库: ['Add repository', '添加儲存庫'],
-  '请有连接器管理权限的管理员进入「管理控制台 → 连接器」，填写 owner/repo 和凭据。使用 GitHub App 时填写 App ID、Installation ID 和 PEM 私钥，使用 PAT 时填写访问令牌。':
+  '请有连接器管理权限的管理员进入「组织管理配置 → 集成」，填写 owner/repo 和凭据。使用 GitHub App 时填写 App ID、Installation ID 和 PEM 私钥，使用 PAT 时填写访问令牌。':
     [
       'A connector administrator can enter owner/repo and credentials in Admin console → Connectors. For GitHub Apps, enter the app ID, installation ID and PEM private key. For PATs, enter the access token.',
-      '請有連接器管理權限的管理員進入「管理控制台 → 連接器」，填寫 owner/repo 和憑據。使用 GitHub App 時填寫 App ID、Installation ID 和 PEM 私鑰，使用 PAT 時填寫訪問令牌。',
+      '請有連接器管理權限的管理員進入「配置中心 → 連接器」，填寫 owner/repo 和憑據。使用 GitHub App 時填寫 App ID、Installation ID 和 PEM 私鑰，使用 PAT 時填寫訪問令牌。',
     ],
   创建并接入: ['Create and connect', '建立並接入'],
   '在 GitHub 安装 GitHub App 并选中目标仓库，或为该仓库创建 Fine-grained PAT。授予 Contents 读取权限，需要同步 Issue 时再授予 Issues 读取权限。':
@@ -175,7 +175,7 @@ export const repositoryMessages = createMessages({
     '請聯繫儲存庫管理員接入 GitHub 儲存庫。',
   ],
   '当前支持接入 ': ['You can connect a ', '目前支援接入 '],
-  ' 仓库。请先在管理控制台': [' repository. Go to the admin console and open ', ' 儲存庫。請先在管理控制台'],
+  ' 仓库。请先在配置中心': [' repository. Go to the admin console and open ', ' 儲存庫。請先在配置中心'],
   '「连接器」': ['Connectors', '「連接器」'],
   '登记凭据。接入后，Fasrun 将从默认分支同步 ': [
     ' first. Fasrun syncs the ',
@@ -290,7 +290,7 @@ export const repositoryMessages = createMessages({
   'GitHub 凭据': ['GitHub credentials', 'GitHub 憑據'],
   '登记 GitHub 凭据': ['Register GitHub credentials', '登記 GitHub 憑據'],
   '和现行规格。': ['and current specs.', '和現行規格。'],
-  '请先在管理控制台「连接器」中配置该仓库的访问范围和凭据。同步仅从默认分支读取': [
+  '请先在组织管理配置「集成」中配置该仓库的访问范围和凭据。同步仅从默认分支读取': [
     'Ask an administrator to register credentials under Connectors. Sync reads only the default branch’s',
     '請先由管理員在「連接器」登記該儲存庫憑據。同步僅從預設分支讀取',
   ],

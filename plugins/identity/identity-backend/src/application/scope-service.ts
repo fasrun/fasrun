@@ -146,7 +146,11 @@ export function createScopeService(options: CreateScopeServiceOptions): ScopeSer
             roles: combinedTeamRoles,
           });
 
-          const teamAdminRoles = combinedTeamRoles.filter(isAdminConsoleRole);
+          const teamAdminRoles = combinedTeamRoles.filter(
+            (role) =>
+              isAdminConsoleRole(role) &&
+              (role !== 'team_lead' || (memberTeamIds.has(teamRecord.id) && directTeamRoles?.has(role))),
+          );
           if (teamAdminRoles.length > 0) {
             adminTeams.push({
               teamId: teamRecord.id,

@@ -4,6 +4,7 @@ import type { DirectoryData, Person } from './MemberManagement.js';
 
 export const systemNodes = {
   unassigned: '未分配部门',
+  noteam: '未分配团队',
   organization: '全组织角色',
   disabled: '已停用成员',
 };
@@ -11,6 +12,8 @@ export function inNode(person: Person, node: string, departments: DirectoryData[
   switch (node) {
     case 'root':
       return true;
+    case 'noteam':
+      return person.status === 'active' && !person.teams.length;
     case 'disabled':
       return person.status === 'deactivated';
     case 'organization':
@@ -49,7 +52,32 @@ function FolderIcon() {
     </svg>
   );
 }
+export function teamRoster(data: DirectoryData, teamId: string): DirectoryData {
+  if (data.teamId === teamId) return data;
+  return {
+    ...data,
+    teamId,
+    teams: data.teams.filter((t) => t.id === teamId),
+    departments: (data.departments ?? []).filter((d) => d.teamId === teamId),
+    members: data.members.flatMap((m) => {
+      const membership = m.teams.find((t) => t.id === teamId);
+      if (!membership) return [];
+      return [
+        {
+          ...m,
+          ...(membership.membershipId ? { membershipId: membership.membershipId } : {}),
+          ...(membership.version ? { version: membership.version } : {}),
+          ...(membership.memberVersion ? { memberVersion: membership.memberVersion } : {}),
+          primaryDepartmentId: membership.primaryDepartmentId ?? null,
+          departmentId: membership.primaryDepartmentId ?? null,
+          secondaryDepartmentIds: membership.secondaryDepartmentIds ?? [],
+        },
+      ];
+    }),
+  };
+}
 export function TeamMemberTree({
+  orgName,
   data,
   node,
   choose,
@@ -60,27 +88,29 @@ export function TeamMemberTree({
   onInvitations,
 }: {
   data: DirectoryData;
+  orgName: string;
   node: string;
   closed: boolean;
   onCollapse: () => void;
   choose: (node: string) => void;
   onEdit?: ((id: string) => void) | undefined;
-  onCreate?: ((id?: string) => void) | undefined;
+  onCreate?: ((id?: string, team?: string) => void) | undefined;
   onInvitations?: (() => void) | undefined;
 }) {
   const [folded, fold] = useState<string[]>([]);
   const [open, expand] = useState(true);
   if (closed) return null;
-  const { members, departments = [], teams } = data;
-  const count = (id: string) => members.filter((m) => inNode(m, id, departments)).length;
-  const row = (key: string, label: string, icon = <FolderIcon />) => (
+  const { members, teams } = data;
+
+  const row = (key: string, label: string, icon = <FolderIcon />, source = data, filter = key) => (
     <button key={key} className="tm-node" aria-pressed={node === key} onClick={() => choose(key)}>
       {icon}
       <span title={label}>{label}</span>
-      <span>({count(key)})</span>
+      <span>({source.members.filter((m) => inNode(m, filter, source.departments)).length})</span>
     </button>
   );
-  function branches(parent: string | null, depth = 0): React.ReactNode {
+  function branches(source: DirectoryData, parent: string | null, depth = 0): React.ReactNode {
+    const { departments = [], members } = source;
     if (depth >= 6) return null;
     return departments
       .filter((d) => (d.parentId ?? null) === parent)
@@ -99,7 +129,7 @@ export function TeamMemberTree({
                   {closed ? <ChevronRight size={14} /> : <ChevronDown size={14} />}
                 </button>
               )}
-              {row(d.id, d.name)}
+              {row(d.id, d.name, <FolderIcon />, source)}
               {lead && <small title={'部门负责人 · ' + lead.name}>{lead.name}</small>}
               {depth < 5 && onCreate && (
                 <button aria-label={'添加子部门 ' + d.name} onClick={() => onCreate(d.id)}>
@@ -112,7 +142,7 @@ export function TeamMemberTree({
                 </button>
               )}
             </div>
-            {!closed && branches(d.id, depth + 1)}
+            {!closed && branches(source, d.id, depth + 1)}
           </div>
         );
       });
@@ -135,21 +165,57 @@ export function TeamMemberTree({
           <button aria-label={open ? '收起部门' : '展开部门'} aria-expanded={open} onClick={() => expand(!open)}>
             {open ? <ChevronDown size={14} /> : <ChevronRight size={14} />}
           </button>
-          {row('root', teams[0]!.name, <Users size={15} />)}
-          {onCreate && (
+          {row('root', data.teamId ? teams[0]!.name : orgName, <Users size={15} />)}
+          {data.teamId && onCreate && (
             <button title="添加子部门" aria-label="添加子部门" onClick={() => onCreate()}>
-              •••
+              ＋
             </button>
           )}
         </div>
         {open && (
           <div className="tm-branches">
-            {branches(null)}
-            {row('unassigned', systemNodes.unassigned)}
+            {data.teamId ? (
+              <>
+                {branches(data, null)}
+                {row('unassigned', systemNodes.unassigned)}
+              </>
+            ) : (
+              teams.map((team) => {
+                const source = teamRoster(data, team.id),
+                  key = 'team:' + team.id,
+                  collapsed = folded.includes(key);
+                return (
+                  <div key={key}>
+                    <div className="tm-root tm-branch">
+                      <button
+                        aria-label={(collapsed ? '展开' : '收起') + team.name}
+                        aria-expanded={!collapsed}
+                        onClick={() => fold(collapsed ? folded.filter((k) => k !== key) : [...folded, key])}
+                      >
+                        {collapsed ? <ChevronRight size={14} /> : <ChevronDown size={14} />}
+                      </button>
+                      {row(key, team.name, <Users size={15} />, source, 'root')}
+                      {onCreate && (
+                        <button aria-label={'添加一级部门 ' + team.name} onClick={() => onCreate(undefined, team.id)}>
+                          ＋
+                        </button>
+                      )}
+                    </div>
+                    {!collapsed && (
+                      <div className="tm-branches">
+                        {branches(source, null)}
+                        {row('unassigned:' + team.id, systemNodes.unassigned, <FolderIcon />, source, 'unassigned')}
+                      </div>
+                    )}
+                  </div>
+                );
+              })
+            )}
           </div>
         )}
         <hr />
-        {data.canAdmin && row('organization', systemNodes.organization, <Shield size={15} />)}
+        {!data.teamId && row('noteam', systemNodes.noteam, <Users size={15} />)}
+        {!data.teamId && data.canAdmin && row('organization', systemNodes.organization, <Shield size={15} />)}
         {row('disabled', systemNodes.disabled, <Ban size={15} />)}
         {onInvitations && (
           <button className="tm-node" onClick={onInvitations}>

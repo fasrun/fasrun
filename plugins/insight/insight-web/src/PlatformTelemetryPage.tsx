@@ -26,7 +26,7 @@ export interface PlatformTelemetryPageProps {
   readonly onSaveTelemetryConfig?: (next: {
     readonly level: ProductTelemetryLevel;
     readonly dataAgreementRef: string | null;
-  }) => void;
+  }) => void | Promise<void>;
 }
 
 const LEVEL_OPTIONS: ReadonlyArray<{
@@ -62,7 +62,8 @@ export function PlatformTelemetryPage({
   const [savedNotice, setSavedNotice] = useState<string | null>(null);
   const [previewJson, setPreviewJson] = useState<string | null>(null);
 
-  const handleSave = (event: FormEvent) => {
+  const [busy, setBusy] = useState(false);
+  const handleSave = async (event: FormEvent) => {
     event.preventDefault();
     const trimmedRef = agreementRef.trim();
     if (level === 2 && !trimmedRef) {
@@ -71,7 +72,18 @@ export function PlatformTelemetryPage({
       return;
     }
     setError(null);
-    onSaveTelemetryConfig?.({ level, dataAgreementRef: trimmedRef || null });
+    if (onSaveTelemetryConfig) {
+      setBusy(true);
+      setSavedNotice(null);
+      try {
+        await onSaveTelemetryConfig({ level, dataAgreementRef: trimmedRef || null });
+      } catch {
+        setError('保存失败，请检查遥测配置与权限后重试。');
+        return;
+      } finally {
+        setBusy(false);
+      }
+    }
     setSavedNotice(
       level === 0
         ? '已保存遥测级别 0：本部署严格保持零外连，仅本地白名单存储。'
@@ -143,7 +155,7 @@ export function PlatformTelemetryPage({
       </div>
 
       <Card title="配置产品遥测级别" subtitle="仅平台管理员可修改；级别 0 为默认出厂状态且保证零外连">
-        <form onSubmit={handleSave} style={{ display: 'grid', gap: '12px' }}>
+        <form onSubmit={(event) => void handleSave(event)} style={{ display: 'grid', gap: '12px' }}>
           <div style={{ display: 'grid', gap: '8px' }}>
             {LEVEL_OPTIONS.map((opt) => (
               <label
@@ -246,14 +258,16 @@ export function PlatformTelemetryPage({
           ) : null}
 
           <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
-            <Button type="submit" variant="primary" data-testid="c16-save-btn">
+            <Button type="submit" variant="primary" disabled={busy} data-testid="c16-save-btn">
               <ShieldCheck size={14} aria-hidden="true" />
               <span>保存遥测级别</span>
             </Button>
-            <Button variant="secondary" data-testid="c16-preview-btn" onClick={handlePreviewLevel1}>
-              <Eye size={14} aria-hidden="true" />
-              <span>预览 Level 1 脱敏报文</span>
-            </Button>
+            {!!groupSnapshots.length && (
+              <Button variant="secondary" data-testid="c16-preview-btn" onClick={handlePreviewLevel1}>
+                <Eye size={14} aria-hidden="true" />
+                <span>预览 Level 1 脱敏报文</span>
+              </Button>
+            )}
           </div>
         </form>
       </Card>
