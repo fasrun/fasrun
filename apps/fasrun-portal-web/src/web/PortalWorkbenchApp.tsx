@@ -2342,6 +2342,7 @@ function Workspace({
     const auditRequests =
       live && pageSession
         ? {
+            verifyOrganizationAudit: configApi.verifyOrganizationAudit.bind(null, pageSession.orgId),
             queryOrganizationAudit: configApi.queryOrganizationAudit.bind(null, pageSession.orgId),
             downloadOrganizationAudit: configApi.downloadOrganizationAudit.bind(null, pageSession.orgId),
           }

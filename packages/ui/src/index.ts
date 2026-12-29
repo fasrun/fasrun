@@ -1,3 +1,4 @@
+export { Slider } from './Slider.js';
 export {
   DatePicker,
   DateRangePicker,

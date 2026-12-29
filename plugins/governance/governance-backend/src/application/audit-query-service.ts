@@ -113,11 +113,13 @@ export function createGovernanceAuditQueryService(
       });
 
       const fetched = await options.repository.queryAuditEvents(chainOrgId, {
+        ...(parsed.conditions ? { conditions: parsed.conditions } : {}),
         ...(parsed.action ? { action: parsed.action } : {}),
         ...(parsed.actorId ? { actorId: parsed.actorId } : {}),
         ...(parsed.actorDisplayContains ? { actorDisplayContains: parsed.actorDisplayContains } : {}),
         ...(parsed.from ? { from: parsed.from } : {}),
         ...(parsed.to ? { to: parsed.to } : {}),
+        ...(parsed.order ? { order: parsed.order } : {}),
         ...(parsed.cursorSeq !== undefined ? { cursorSeq: parsed.cursorSeq } : {}),
         limit: parsed.limit,
       });
@@ -166,6 +168,7 @@ export function createGovernanceAuditQueryService(
       });
 
       const fetched = await options.repository.queryAuditEvents(chainOrgId, {
+        ...(parsed.conditions ? { conditions: parsed.conditions } : {}),
         ...(parsed.action ? { action: parsed.action } : {}),
         ...(parsed.actorId ? { actorId: parsed.actorId } : {}),
         ...(parsed.from ? { from: parsed.from } : {}),

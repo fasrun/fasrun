@@ -637,16 +637,22 @@ it('edits organization details and timezone without the workbench team scope', a
     });
     expect(el.querySelector('.config-center select')).toBeNull();
     const zone = el.querySelector<HTMLInputElement>('#org-timezone')!;
-    expect(zone.value).toContain('Asia/Shanghai');
-    expect(zone.value).toContain('北京');
+    expect(zone.value).toBe('(UTC+08:00) 北京、上海');
     expect(el.textContent).toContain('当前组织时间实时预览');
+    expect(el.textContent).not.toContain('作为未单独设置个人时区成员的默认时区');
     act(() => zone.focus());
-    for (const text of ['+08', 'UTC+8', '北京', '东京', '纽约']) {
+    const selectedZone = el.querySelector('[role=option][aria-selected=true]');
+    expect(selectedZone?.textContent).toBe(zone.value || zone.placeholder);
+    expect(selectedZone?.querySelector('.fr-select-check')).toBeTruthy();
+    expect(el.querySelectorAll('.fr-select-check')).toHaveLength(1);
+    for (const text of ['+08', 'UTC+8', 'Asia/Shanghai', '北京', '东京', '纽约']) {
       act(() => {
         Reflect.set(HTMLInputElement.prototype, 'value', text, zone);
         zone.dispatchEvent(new Event('input', { bubbles: true }));
       });
-      expect(el.querySelector('[role=option]')?.textContent, text).toBeTruthy();
+      expect(el.querySelector('[role=option]:not([aria-disabled=true])')?.textContent, text).toMatch(
+        /^\(UTC[+-]\d{2}:\d{2}\) [^/]+$/,
+      );
     }
     act(() => {
       Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(zone, 'taipei');
@@ -712,7 +718,12 @@ it('edits organization details and timezone without the workbench team scope', a
     act(() => custom.click());
     expect(el.querySelector('.org-preferences [role=alert]')).toBeNull();
     act(() => custom.click());
-    fill('.os-form input[type=range]', '21');
+    expect(el.querySelector('.os-mark-preview')?.textContent).not.toContain('团队工作概览');
+    expect(el.querySelector('.os-watermark [type=submit]')).toBeTruthy();
+    act(() => el.querySelector<HTMLButtonElement>('.os-mark-content')!.click());
+    expect(el.querySelector('.os-choice')?.textContent).toContain('当前时间');
+    fill('.os-form .fr-slider input[type=range]', '21');
+    expect(el.querySelector('.fr-slider input')?.getAttribute('aria-valuetext')).toBe('21%');
     expect(el.querySelector<HTMLElement>('.os-mark-preview span')!.style.opacity).toEqual('0.21');
     await saveSettings();
     expect(writes.at(-1)).toMatchObject({ watermarkEnabled: true, watermark: { opacity: 21 } });

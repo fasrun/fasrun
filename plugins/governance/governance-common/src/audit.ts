@@ -37,6 +37,15 @@ export function sanitizeAuditExportDetails(
   return redactSecrets(stripped);
 }
 
+const auditCondition = z
+  .object({
+    field: z.enum(['actor', 'action', 'team', 'requestId']),
+    operator: z.enum(['contains', 'excludes', 'equals']),
+    value: z.string().trim().min(1).max(200),
+  })
+  .strict();
+export type AuditCondition = z.infer<typeof auditCondition>;
+const conditions = z.array(auditCondition).max(3);
 export const AuditQueryFilterSchema = z
   .object({
     chain: z.enum(['organization', 'platform']).default('organization'),
@@ -46,6 +55,17 @@ export const AuditQueryFilterSchema = z
     actorDisplayContains: z.string().min(1).max(200).optional(),
     from: z.string().datetime().optional(),
     to: z.string().datetime().optional(),
+    conditions: z
+      .preprocess((input) => {
+        if (typeof input !== 'string') return input;
+        try {
+          return JSON.parse(input) as unknown;
+        } catch {
+          return input;
+        }
+      }, conditions)
+      .optional(),
+    order: z.enum(['asc', 'desc']).optional(),
     cursorSeq: z.coerce.number().int().positive().optional(),
     limit: z.coerce.number().int().min(1).max(500).default(50),
   })
@@ -57,6 +77,7 @@ export const AuditExportInputSchema = z
   .object({
     chain: z.enum(['organization', 'platform']).default('organization'),
     targetOrgId: z.string().min(1).optional(),
+    conditions: conditions.optional(),
     format: z.enum(AUDIT_EXPORT_FORMATS).default('csv'),
     action: z.string().min(1).max(200).optional(),
     actorId: z.string().min(1).max(200).optional(),

@@ -1,3 +1,4 @@
+import { OrganizationMemberDetail } from './OrganizationMemberDetail.js';
 import { OrgDirectorySyncDialog } from './OrgDirectorySyncDialog.js';
 import { useState, type ReactNode } from 'react';
 import { InvitationRecords } from './InvitationRecords.js';
@@ -81,20 +82,20 @@ const disabledStyle = {
   borderColor: 'var(--fasrun-border-default)',
   color: 'var(--fasrun-color-text-muted)',
 };
-type Team = { id: string; name: string };
-type Person = {
+type Team = { id: string; name: string; memberCount?: number };
+export type OrganizationMember = {
   id: string;
   name: string;
   email: string;
   status: string;
   teams: Team[];
-  roles: { roleCode: string; systemDefault?: boolean }[];
+  roles: { roleCode: string; systemDefault?: boolean; scopeName?: string }[];
   managerMemberId?: string | null;
 };
 type Props = {
   syncPanel?: ReactNode;
   api?: MemberApi;
-  members: Person[];
+  members: OrganizationMember[];
   teams: Team[];
   invite?: () => void;
   create: () => void;
@@ -124,7 +125,7 @@ export function OrganizationMembers({
     [busy, setBusy] = useState(false),
     [error, fail] = useState(''),
     [receipt, notify] = useState('');
-  const [demo, update] = useState<Person[]>();
+  const [demo, update] = useState<OrganizationMember[]>();
   const people = demo ?? members;
   const active = people.filter((m) => m.status === 'active');
   const rows = people.filter(
@@ -153,7 +154,7 @@ export function OrganizationMembers({
       } else if (adding) {
         const team = available.find((t) => t.id === target);
         if (!team) return;
-        const join = (m: Person) => ids.includes(m.id) && !m.teams.some((t) => t.id === target);
+        const join = (m: OrganizationMember) => ids.includes(m.id) && !m.teams.some((t) => t.id === target);
         if (api) {
           for (const member of people.filter(join))
             await api.write('teams/' + encodeURIComponent(target) + '/members', { memberId: member.id });
@@ -176,7 +177,33 @@ export function OrganizationMembers({
   }
   const canAdd = ids.length > 0 && available.length > 0;
   const canAssign = ids.length > 0 && ids.length <= 200;
-  const person = people.find((m) => m.id === target);
+  const person = dialog === '成员详情' && people.find((m) => m.id === target);
+  if (person)
+    return (
+      <OrganizationMemberDetail
+        key={person.id}
+        member={person}
+        members={people}
+        teams={teams}
+        canEdit={!api || api.data.canAdmin}
+        back={() => open('')}
+        manage={detail && (() => detail(person.id))}
+        viewTeam={(id) => {
+          search('');
+          select([]);
+          choose(id);
+          open('');
+        }}
+        saveManager={async (managerMemberId) => {
+          if (api) {
+            await api.write('members/manager', { memberIds: [person.id], managerMemberId }, 'PUT');
+            api.refresh();
+          } else {
+            update(people.map((m) => (m.id === person.id ? { ...m, managerMemberId } : m)));
+          }
+        }}
+      />
+    );
   return (
     <div className="om-page">
       <MemberHeader
@@ -286,7 +313,7 @@ export function OrganizationMembers({
                       />
                     </td>
                     <td>
-                      <button className="om-member" onClick={() => (detail ? detail(m.id) : start('成员详情', m.id))}>
+                      <button className="om-member" onClick={() => start('成员详情', m.id)}>
                         <UserAvatar decorative memberId={m.id} name={m.name} />
                         <span>
                           <span>
@@ -318,28 +345,23 @@ export function OrganizationMembers({
           records={api?.data.invitations ?? []}
           busy={!!busyInviting}
           onClose={() => open('')}
-          onDetail={(id) => {
-            open('');
-            if (detail) detail(id);
-            else start('成员详情', id);
-          }}
+          onDetail={(id) => start('成员详情', id)}
           onManage={(id, action) => {
             open('');
             manageInvite?.(id, action);
           }}
         />
       ) : (
-        dialog && (
+        dialog &&
+        dialog !== '成员详情' && (
           <Dialog
             title={dialog}
             closeDisabled={busy}
             onClose={() => open('')}
             footer={
-              dialog === '成员详情' ? undefined : (
-                <Button variant="primary" form="om-submit" type="submit" disabled={busy}>
-                  {dialog === '设置上级' && !target ? '清除上级' : '确定'}
-                </Button>
-              )
+              <Button variant="primary" form="om-submit" type="submit" disabled={busy}>
+                {dialog === '设置上级' && !target ? '清除上级' : '确定'}
+              </Button>
             }
           >
             <form
@@ -368,10 +390,6 @@ export function OrganizationMembers({
                     onValueChange={setTarget}
                   />
                 </>
-              ) : dialog === '成员详情' ? (
-                <p>
-                  {person?.name} · {person?.email}
-                </p>
               ) : (
                 <label>
                   成员邮箱 <Input type="email" required />

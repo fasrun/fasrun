@@ -12,7 +12,7 @@ import {
   type CSSProperties,
 } from 'react';
 import { UserAvatar } from './UserAvatar.js';
-import { ChevronDown } from './icons.js';
+import { Check, ChevronDown } from './icons.js';
 
 interface SelectProps {
   children: ReactNode;
@@ -126,20 +126,24 @@ export function Select({
       const below = window.innerHeight - r.bottom - 14,
         above = r.top - 14;
       const width = Math.min(window.innerWidth - 16, Math.max(r.width, 150));
-      const limit = groupLabel ? 268 : 288;
+      const limit = groupLabel ? 268 : 250;
       const flip = below < Math.min(list.scrollHeight, limit) && above > below;
       Object.assign(list.style, {
         width: width + 'px',
         maxHeight: Math.max(48, Math.min(limit, flip ? above : below)) + 'px',
         left: Math.max(8, Math.min(r.left, window.innerWidth - 8 - width)) + 'px',
-        top: flip ? 'auto' : r.bottom + 6 + 'px',
-        bottom: flip ? window.innerHeight - r.top + 6 + 'px' : 'auto',
+        top: flip ? 'auto' : r.bottom + 3 + 'px',
+        bottom: flip ? window.innerHeight - r.top + 3 + 'px' : 'auto',
       });
     }
     function outside(e: Event) {
       if (e.target instanceof Node && !list?.contains(e.target) && !el?.contains(e.target)) close();
     }
     position();
+    const selectedItem = list.querySelector<HTMLElement>('[aria-selected=true]');
+    if (selectedItem && !groupLabel) {
+      list.scrollTop = selectedItem.offsetTop - (list.clientHeight - selectedItem.offsetHeight) / 2;
+    }
     document.addEventListener('pointerdown', outside, true);
     window.addEventListener('resize', position);
     window.addEventListener('scroll', position, true);
@@ -306,6 +310,9 @@ export function Select({
               onClick={() => choose(i)}
             >
               {renderOption ? renderOption(o.value, o.text) : o.children}
+              {i === current && !groupLabel && (
+                <Check aria-hidden="true" className="fr-select-check" size={16} strokeWidth={2.5} />
+              )}
             </span>
           ))}
         </span>

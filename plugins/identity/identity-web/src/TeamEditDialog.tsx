@@ -6,6 +6,7 @@ export function TeamEditDialog({
   members,
   onClose,
   onSave,
+  onManage,
   busy = false,
   error,
   admin = true,
@@ -15,6 +16,7 @@ export function TeamEditDialog({
   members: readonly { name: string; id: string; email: string }[];
   onSave: (changes: Change) => void;
   onClose: () => void;
+  onManage?: ((action: '增删成员' | '停用团队') => void) | undefined;
   busy?: boolean;
   error?: string;
   admin?: boolean;
@@ -29,6 +31,7 @@ export function TeamEditDialog({
     ...(name.trim() !== team.name ? { name: name.trim() } : {}),
     ...(lead && lead !== team.leadMemberId ? { leadMemberId: lead } : {}),
   };
+  const dirty = name !== team.name || lead !== (team.leadMemberId ?? '');
   const disabled = busy || !name.trim() || !Object.keys(changes).length;
   const avatar = (id: string) => (
     <UserAvatar size="option" name={members.find((m) => m.id === id)?.name ?? ''} memberId={id} decorative />
@@ -105,6 +108,22 @@ export function TeamEditDialog({
               同时撤销原负责人的团队负责人角色
             </label>
           ))}
+        {admin && onManage && (
+          <div className="team-quick-actions" title={dirty ? '请先保存或还原团队信息' : undefined}>
+            <Button type="button" size="sm" disabled={busy || dirty} onClick={() => onManage('增删成员')}>
+              增删成员
+            </Button>
+            <Button
+              type="button"
+              size="sm"
+              variant="danger"
+              disabled={busy || dirty}
+              onClick={() => onManage('停用团队')}
+            >
+              停用团队
+            </Button>
+          </div>
+        )}
         {error && <p role="alert">{error}</p>}
       </form>
     </Dialog>

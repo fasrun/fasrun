@@ -207,7 +207,10 @@ function createInMemoryGovernanceRepo(auditEvents: AuditEventView[] = []): Gover
       if (filter.actorDisplayContains) {
         filtered = filtered.filter((e) => (e.actorDisplay ?? '').includes(filter.actorDisplayContains!));
       }
-      if (filter.cursorSeq !== undefined) filtered = filtered.filter((e) => e.seq > filter.cursorSeq!);
+      const cursor = filter.cursorSeq;
+      if (filter.order === 'desc') filtered.reverse();
+      if (cursor !== undefined)
+        filtered = filtered.filter((e) => (filter.order === 'desc' ? e.seq < cursor : e.seq > cursor));
       return Promise.resolve(filtered.slice(0, filter.limit + 1));
     },
     listAllAuditEventsOrdered: (chainOrgId) =>

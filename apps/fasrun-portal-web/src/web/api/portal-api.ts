@@ -1,4 +1,8 @@
-import type { GovernanceAuditEventView } from '@fasrun/plugin-governance-web';
+import type {
+  AuditChainVerificationSummary,
+  AuditPageFilters,
+  GovernanceAuditEventView,
+} from '@fasrun/plugin-governance-web';
 import { PLATFORM_ORG_ID } from '@fasrun/contracts-core';
 import type { Surface } from '../../config-scope.js';
 import { insightDates, type PlatformTelemetryPageProps } from '@fasrun/plugin-insight-web';
@@ -777,37 +781,42 @@ export const platformApi = {
   },
 };
 const createPortalApi = (request: ReturnType<typeof scopedRequest>) => ({
-  async queryOrganizationAudit(
-    orgId: string,
-    filters: { from: string; to: string; action?: string; actorId?: string },
-    signal: AbortSignal,
-  ) {
-    const result = await (orgId === PLATFORM_ORG_ID ? platformRequest : request)<{
+  async verifyOrganizationAudit(orgId: string, signal: AbortSignal) {
+    const platform = orgId === PLATFORM_ORG_ID;
+    const result = await (platform ? platformRequest : request)<AuditChainVerificationSummary>(
+      '/api/governance/v1/audit/verify',
+      signal,
+      { chain: platform ? 'platform' : 'organization' },
+    );
+    if (result.chainOrgId !== orgId) throw Error('审计校验范围不匹配');
+    return result;
+  },
+  async queryOrganizationAudit(orgId: string, filters: AuditPageFilters, signal: AbortSignal, cursorSeq?: number) {
+    const { conditions, ...range } = filters;
+    const chain = orgId === PLATFORM_ORG_ID ? 'platform' : 'organization';
+    const result = await (chain === 'platform' ? platformRequest : request)<{
       chainOrgId: string;
       items: GovernanceAuditEventView[];
+      nextCursorSeq: number | null;
     }>(
       '/api/governance/v1/audit?' +
         new URLSearchParams({
-          ...filters,
-          chain: orgId === PLATFORM_ORG_ID ? 'platform' : 'organization',
-          limit: '500',
+          ...range,
+          ...(conditions ? { conditions: JSON.stringify(conditions) } : {}),
+          chain,
+          order: 'desc',
+          limit: '100',
+          ...(cursorSeq === undefined ? {} : { cursorSeq: String(cursorSeq) }),
         }).toString(),
       signal,
     );
     if (result.chainOrgId !== orgId) throw Error('审计查询范围不匹配');
-    return result.items
+    const items: GovernanceAuditEventView[] = result.items
       .filter((e) => e.orgId === orgId)
-      .map((e) => ({
-        ...e,
-        chain: orgId === PLATFORM_ORG_ID ? ('platform' as const) : ('organization' as const),
-        summaryText: e.action,
-      }));
+      .map((e) => ({ ...e, chain, summaryText: e.action }));
+    return { items, nextCursorSeq: result.nextCursorSeq ?? null };
   },
-  async downloadOrganizationAudit(
-    orgId: string,
-    format: 'csv' | 'json',
-    filters?: { from: string; to: string; action?: string; actorId?: string },
-  ) {
+  async downloadOrganizationAudit(orgId: string, format: 'csv' | 'json', filters?: AuditPageFilters) {
     const result = await (orgId === PLATFORM_ORG_ID ? platformRequest : request)<{
       chainOrgId: string;
       content: string;

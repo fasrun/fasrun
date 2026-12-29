@@ -7,6 +7,7 @@ import { FasrunThemeProvider } from '@fasrun/ui';
 import { describe, expect, it, vi } from 'vitest';
 import {
   AdminAuditPage,
+  type AdminAuditPageProps,
   AdminBudgetsPage,
   AdminPluginsPage,
   AdminSecurityPoliciesPage,
@@ -187,4 +188,147 @@ describe('@fasrun/plugin-governance-web C5/C6/C7/C8', () => {
       unmount();
     }
   }, 30_000);
+});
+
+it('continues from the oldest visible audit event, retries the same page and stops at the last cursor', async () => {
+  const row = (seq: number) => ({
+    id: 'event-' + seq,
+    seq,
+    actorId: 'u',
+    actorDisplay: '林',
+    orgId: 'org',
+    action: 'update',
+    createdAt: new Date().toISOString(),
+    createdBy: 'u',
+    details: {},
+    prevHash: '',
+    eventHash: '',
+    summaryText: '更新',
+    requestId: 'r',
+    chain: 'organization' as const,
+  });
+  const query = vi
+    .fn()
+    .mockResolvedValueOnce({ items: [row(600), row(599)], nextCursorSeq: 599 })
+    .mockRejectedValueOnce(new Error('offline'))
+    .mockResolvedValueOnce({ items: [row(598)], nextCursorSeq: null });
+  const { container, unmount } = renderElement(
+    <AdminAuditPage events={[]} queryOrganizationAudit={query} orgId="org" />,
+  );
+  try {
+    await act(async () => {
+      await Promise.resolve();
+    });
+    const list = container.querySelector<HTMLElement>('.audit-list')!;
+    Object.defineProperties(list, { clientHeight: { value: 300 }, scrollHeight: { value: 1200 } });
+    const scroll = async (top: number) => {
+      await act(async () => {
+        list.scrollTop = top;
+        list.dispatchEvent(new Event('scroll'));
+        list.dispatchEvent(new Event('scroll'));
+        await Promise.resolve();
+      });
+    };
+    await scroll(50);
+    expect(query).toHaveBeenCalledTimes(1);
+    await scroll(890);
+    expect(query).toHaveBeenCalledTimes(2);
+    expect(query.mock.calls[1]![0]).toEqual(query.mock.calls[0]![0]);
+    expect(query.mock.calls[1]![2]).toBe(599);
+    expect(list.querySelectorAll('tbody tr')).toHaveLength(2);
+    await act(async () => {
+      list.querySelector<HTMLButtonElement>('[role=alert] button')!.click();
+      await Promise.resolve();
+    });
+    expect(query.mock.calls[2]![2]).toBe(599);
+    expect(Array.from(list.querySelectorAll('tbody tr'), (tr) => tr.getAttribute('data-testid'))).toEqual([
+      'c7-audit-row-600',
+      'c7-audit-row-599',
+      'c7-audit-row-598',
+    ]);
+    await scroll(900);
+    expect(query).toHaveBeenCalledTimes(3);
+  } finally {
+    unmount();
+  }
+});
+
+it('combines audit conditions across pages and exports, preserving them on collapse', async () => {
+  vi.useFakeTimers();
+  const query = vi
+    .fn<NonNullable<AdminAuditPageProps['queryOrganizationAudit']>>()
+    .mockResolvedValue({ items: [], nextCursorSeq: 72 });
+  const verify = vi.fn().mockResolvedValue({ chainOrgId: 'org', ok: true, checkedCount: 1024 });
+  const download = vi.fn().mockResolvedValue(3);
+  const { container, unmount } = renderElement(
+    <AdminAuditPage
+      queryOrganizationAudit={query}
+      verifyOrganizationAudit={verify}
+      downloadOrganizationAudit={download}
+      orgId="org"
+    />,
+  );
+  const click = (selector: string) => act(() => container.querySelector<HTMLElement>(selector)!.click());
+  const edit = (name: string, value: string) => {
+    const input = container.querySelector<HTMLInputElement>('input[aria-label="' + name + '"]')!;
+    act(() => {
+      Reflect.set(HTMLInputElement.prototype, 'value', value, input);
+      input.dispatchEvent(new Event('input', { bubbles: true }));
+    });
+  };
+  try {
+    await act(async () => {
+      await Promise.resolve();
+    });
+    click('.audit-toggle');
+    expect(container.querySelectorAll('.audit-condition')).toHaveLength(3);
+    edit('操作人', '小林');
+    edit('操作类型', '更新');
+    edit('所属团队', '研发');
+    click('[aria-label="操作类型匹配方式"]');
+    click('[role=option]:nth-child(2)');
+    click('.audit-toggle');
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(300);
+    });
+    const filters = query.mock.calls.at(-1)![0];
+    expect(filters.conditions).toEqual([
+      { field: 'actor', operator: 'contains', value: '小林' },
+      { field: 'action', operator: 'excludes', value: '更新' },
+      { field: 'team', operator: 'contains', value: '研发' },
+    ]);
+    const list = container.querySelector<HTMLElement>('.audit-list')!;
+    Object.defineProperties(list, { clientHeight: { value: 300 }, scrollHeight: { value: 310 } });
+    query.mockResolvedValue({ items: [], nextCursorSeq: null });
+    await act(async () => {
+      list.dispatchEvent(new Event('scroll'));
+      await Promise.resolve();
+    });
+    expect(query.mock.calls.at(-1)![2]).toBe(72);
+    expect(query.mock.calls.at(-1)![0]).toEqual(filters);
+    await act(async () => {
+      container.querySelector<HTMLButtonElement>('[data-testid=c7-export-json-btn]')!.click();
+      await Promise.resolve();
+    });
+    expect(download).toHaveBeenCalledWith('json', filters);
+    await act(async () => {
+      container.querySelector<HTMLButtonElement>('[data-testid=c7-verify-chain-btn]')!.click();
+      await Promise.resolve();
+    });
+    expect(verify).toHaveBeenCalledOnce();
+    expect(container.querySelector('[data-testid=c7-verification-result]')?.textContent).toContain('1024');
+    click('.audit-toggle');
+    click('[aria-label="移除所属团队条件"]');
+    expect(container.querySelectorAll('.audit-condition')).toHaveLength(2);
+    click('.audit-condition-actions button');
+    expect(container.querySelector<HTMLInputElement>('input[aria-label="所属团队"]')!.value).toBe('');
+    click('.audit-condition-actions button');
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(300);
+    });
+    expect(query.mock.calls.at(-1)![0]).not.toHaveProperty('conditions');
+  } finally {
+    unmount();
+    vi.useRealTimers();
+  }
 });

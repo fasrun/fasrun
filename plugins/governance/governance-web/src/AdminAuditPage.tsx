@@ -1,26 +1,18 @@
 // C7 Audit Logs Page: Org/Platform chain switcher, hash-chain verification, search & audited sanitized CSV/JSON export (SF-8 T011, D-9, R-governance-003, TC-UI-006).
-import { useMemo, useState, useEffect } from 'react';
+import { useMemo, useState, useEffect, useRef } from 'react';
 import {
   sanitizeAuditExportDetails,
   type AuditChainVerificationSummary,
   type AuditExportFormat,
+  type AuditCondition,
 } from '@fasrun/plugin-governance-common';
-import {
-  Input,
-  Button,
-  Card,
-  CheckCircle2,
-  Info,
-  DateRangePicker,
-  ChevronDown,
-  UserAvatar,
-  Select,
-  Dialog,
-} from '@fasrun/ui';
+import { ChevronsDown, Button, Card, CheckCircle2, Info, DateRangePicker, UserAvatar, Dialog } from '@fasrun/ui';
 import type { GovernanceAuditEventView } from './types.js';
 import { XINGHE_AUDIT_EVENTS } from './xinghe-governance-data.js';
 
-type Filters = { from: string; to: string; action?: string; actorId?: string };
+import { AuditConditions, defaultConditions, matchesConditions } from './AuditConditions.js';
+
+export type AuditPageFilters = { from: string; to: string; conditions?: AuditCondition[] };
 function dateText(d: Date) {
   return [d.getFullYear(), String(d.getMonth() + 1).padStart(2, '0'), String(d.getDate()).padStart(2, '0')].join('-');
 }
@@ -45,8 +37,13 @@ export interface AdminAuditPageProps {
   readonly platformOnly?: boolean;
   readonly canViewPlatformChain?: boolean;
   readonly currentActorDisplay?: string;
-  readonly queryOrganizationAudit?: (filters: Filters, signal: AbortSignal) => Promise<GovernanceAuditEventView[]>;
-  readonly downloadOrganizationAudit?: (format: AuditExportFormat, filters: Filters) => Promise<number>;
+  readonly verifyOrganizationAudit?: (signal: AbortSignal) => Promise<AuditChainVerificationSummary>;
+  readonly queryOrganizationAudit?: (
+    filters: AuditPageFilters,
+    signal: AbortSignal,
+    cursorSeq?: number,
+  ) => Promise<{ items: GovernanceAuditEventView[]; nextCursorSeq: number | null }>;
+  readonly downloadOrganizationAudit?: (format: AuditExportFormat, filters: AuditPageFilters) => Promise<number>;
   readonly onExportAudit?: (format: AuditExportFormat, chain: 'organization' | 'platform', count: number) => void;
 }
 
@@ -85,6 +82,7 @@ export function AdminAuditPage({
   onExportAudit,
   downloadOrganizationAudit,
   queryOrganizationAudit,
+  verifyOrganizationAudit,
 }: AdminAuditPageProps) {
   const [localEvents, setLocalEvents] = useState<readonly GovernanceAuditEventView[]>(
     initialEvents ?? XINGHE_AUDIT_EVENTS,
@@ -92,17 +90,30 @@ export function AdminAuditPage({
   const events = initialEvents ?? localEvents;
 
   const [chain, setChain] = useState<'organization' | 'platform'>(platformOnly ? 'platform' : 'organization');
-  const [query, setQuery] = useState('');
+
   const [range, dates] = useState(() =>
-    weekOf(!initialEvents && events[0] ? new Date(events[0].createdAt) : new Date()),
+    weekOf(!queryOrganizationAudit && !initialEvents && events[0] ? new Date(events[0].createdAt) : new Date()),
   );
-  const [actorId, actor] = useState(''),
-    [action, operation] = useState('');
+  const [conditions, change] = useState(defaultConditions);
+  const [applied, apply] = useState(conditions);
+  useEffect(() => {
+    if (conditions === applied) return;
+    const timer = setTimeout(() => apply(conditions), 250);
+    return () => clearTimeout(timer);
+  }, [conditions, applied]);
+  const active = useMemo(
+    () => applied.filter((c) => c.value.trim()).map((c) => ({ ...c, value: c.value.trim() })),
+    [applied],
+  );
   const [filter, expand] = useState(false),
     [selected, inspect] = useState<GovernanceAuditEventView>();
   const [rows, show] = useState<GovernanceAuditEventView[]>(),
     [failure, fail] = useState(false),
-    [retry, reload] = useState(0);
+    [loading, setLoading] = useState(false);
+  const list = useRef<HTMLDivElement>(null);
+  const loadMore = useRef<(() => void) | undefined>(undefined);
+  const remote =
+    queryOrganizationAudit && (platformOnly || chain === 'organization') ? queryOrganizationAudit : undefined;
   const valid = !!range[0] && !!range[1] && range[0] <= range[1] && range[0].length === 10 && range[1].length === 10;
   const filters = useMemo(
     () =>
@@ -110,28 +121,50 @@ export function AdminAuditPage({
         ? {
             from: new Date(range[0] + 'T00:00:00').toISOString(),
             to: new Date(range[1] + 'T23:59:59.999').toISOString(),
-            ...(actorId ? { actorId } : {}),
-            ...(action ? { action } : {}),
+            ...(active.length ? { conditions: active } : {}),
           }
         : undefined,
-    [range, valid, actorId, action],
+    [range, valid, active],
   );
-  useEffect(() => {
-    if (!filters || !queryOrganizationAudit || (!platformOnly && chain !== 'organization')) return;
-    const c = new AbortController();
-    fail(false);
-    show(undefined);
-    void queryOrganizationAudit(filters, c.signal)
-      .then((items) => {
-        if (!c.signal.aborted) show(items);
-      })
-      .catch(() => {
-        if (!c.signal.aborted) fail(true);
-      });
-    return () => c.abort();
-  }, [filters, queryOrganizationAudit, chain, retry, platformOnly]);
-
   const [verification, setVerification] = useState<AuditChainVerificationSummary | null>(null);
+  useEffect(() => {
+    show(undefined);
+    fail(false);
+    setLoading(false);
+    setVerification(null);
+    if (list.current) list.current.scrollTop = 0;
+    if (!filters || !remote) return;
+    const controller = new AbortController();
+    const { signal } = controller;
+    let cursor: number | undefined;
+    let pending = false;
+    async function load() {
+      if (!remote || !filters || pending || signal.aborted) return;
+      pending = true;
+      setLoading(true);
+      fail(false);
+      try {
+        const { items, nextCursorSeq } = await remote(filters, signal, cursor);
+        if (signal.aborted) return;
+        if (nextCursorSeq !== null && cursor !== undefined && nextCursorSeq >= cursor) throw Error('无效的日志游标');
+        show((previous) => (previous ? [...previous, ...items] : items));
+        if (nextCursorSeq === null) loadMore.current = undefined;
+        else cursor = nextCursorSeq;
+      } catch {
+        if (!signal.aborted) fail(true);
+      } finally {
+        pending = false;
+        if (!signal.aborted) setLoading(false);
+      }
+    }
+    loadMore.current = () => void load();
+    loadMore.current();
+    return () => {
+      controller.abort();
+      loadMore.current = undefined;
+    };
+  }, [filters, remote, orgId, chain]);
+
   const [exportPreview, setExportPreview] = useState<{
     readonly format: AuditExportFormat;
     readonly recordCount: number;
@@ -141,29 +174,56 @@ export function AdminAuditPage({
   const chainEvents = useMemo(() => events.filter((e) => e.chain === chain), [events, chain]);
 
   const filteredEvents = useMemo(() => {
-    const q = query.trim().toLowerCase();
     if (!filters) return [];
-    const available = queryOrganizationAudit && (platformOnly || chain === 'organization') ? (rows ?? []) : chainEvents;
-    const within = available.filter(
+    if (remote) return rows ?? [];
+    return chainEvents.filter(
       (e) =>
-        (!action || e.action === action) &&
-        (!actorId || e.actorId === actorId) &&
         Date.parse(e.createdAt) >= Date.parse(filters.from) &&
-        Date.parse(e.createdAt) <= Date.parse(filters.to),
+        Date.parse(e.createdAt) <= Date.parse(filters.to) &&
+        matchesConditions(e, active),
     );
-    if (!q) return within;
-    return within.filter(
-      (e) =>
-        e.businessCodes?.some((code) => code.toLowerCase().includes(q)) ||
-        e.action.toLowerCase().includes(q) ||
-        (e.actorDisplay ?? '').toLowerCase().includes(q) ||
-        e.summaryText.toLowerCase().includes(q) ||
-        e.requestId.toLowerCase().includes(q),
-    );
-  }, [chainEvents, query, filters, action, actorId, queryOrganizationAudit, rows, chain, platformOnly]);
+  }, [chainEvents, filters, active, remote, rows]);
 
+  function checkBottom() {
+    const node = list.current;
+    if (!node || !node.clientHeight || loading || failure) return;
+    if (node.scrollHeight - node.scrollTop - node.clientHeight <= 120) loadMore.current?.();
+  }
+  useEffect(() => {
+    checkBottom();
+    // Also fill a short first page or a sparse result after the table resizes.
+    if (!list.current || typeof ResizeObserver === 'undefined') return;
+    const observer = new ResizeObserver(checkBottom);
+    observer.observe(list.current);
+    return () => observer.disconnect();
+  }, [filteredEvents, loading, failure]);
+
+  const verifying = useRef<AbortController | null>(null);
+  const [verifyStatus, status] = useState<'idle' | 'pending' | 'failed'>('idle');
+  useEffect(() => {
+    status('idle');
+    return () => verifying.current?.abort();
+  }, [orgId, chain]);
   const handleVerifyHashChain = () => {
-    setVerification(verifyChainIntegrity(orgId, rows ?? chainEvents));
+    if (!remote) {
+      setVerification(verifyChainIntegrity(orgId, chainEvents));
+      return;
+    }
+    // Filtered and paginated results can have gaps even when the full chain is intact.
+    if (!verifyOrganizationAudit || verifyStatus === 'pending') return;
+    const controller = new AbortController();
+    verifying.current = controller;
+    setVerification(null);
+    status('pending');
+    void verifyOrganizationAudit(controller.signal)
+      .then((result) => {
+        if (controller.signal.aborted) return;
+        setVerification(result);
+        status('idle');
+      })
+      .catch(() => {
+        if (!controller.signal.aborted) status('failed');
+      });
   };
 
   const [downloading, setDownloading] = useState(false);
@@ -241,15 +301,20 @@ export function AdminAuditPage({
           日志按操作时间倒序展示，建议定期归档。导出时会脱敏并记录导出操作。
           <br />
           {chain === 'organization' ? orgName + ' · 组织审计链' : '平台审计链'}
-          <button data-testid="c7-verify-chain-btn" onClick={handleVerifyHashChain}>
-            校验哈希链
+          <button
+            data-testid="c7-verify-chain-btn"
+            disabled={verifyStatus === 'pending' || (!!remote && !verifyOrganizationAudit)}
+            onClick={handleVerifyHashChain}
+          >
+            {verifyStatus === 'pending' ? '正在校验…' : '校验哈希链'}
           </button>
           {canViewPlatformChain && (
             <button
               onClick={() => {
                 setChain(chain === 'organization' ? 'platform' : 'organization');
-                actor('');
-                operation('');
+                const empty = defaultConditions();
+                change(empty);
+                apply(empty);
                 setVerification(null);
                 setExportPreview(null);
               }}
@@ -261,79 +326,35 @@ export function AdminAuditPage({
       </div>
       <div className="audit-tools">
         <DateRangePicker value={range} onValueChange={dates} />
-        <Button size="sm" aria-expanded={filter} onClick={() => expand(!filter)}>
-          筛选
-          <ChevronDown size={14} />
-        </Button>
+        <button className="audit-toggle" type="button" aria-expanded={filter} onClick={() => expand(!filter)}>
+          筛选{!filter && active.length > 0 ? ' (' + active.length + ')' : ''}
+          <ChevronsDown size={16} strokeWidth={2.5} />
+        </button>
         <details>
           <summary>导出日志</summary>
           <div>
             <button
-              disabled={!valid || downloading}
+              disabled={!valid || downloading || conditions !== applied}
               data-testid="c7-export-csv-btn"
               onClick={() => handleExport('csv')}
             >
               导出脱敏 CSV
             </button>
             <button
-              disabled={!valid || downloading}
+              disabled={!valid || downloading || conditions !== applied}
               data-testid="c7-export-json-btn"
               onClick={() => handleExport('json')}
             >
               导出脱敏 JSON
             </button>
-            {downloadOrganizationAudit && <small>按日期、操作人和类型导出，最多 1000 条，不含页内搜索。</small>}
+            {downloadOrganizationAudit && <small>按当前筛选条件导出，最多 1000 条。</small>}
           </div>
         </details>
       </div>
-      {filter && (
-        <div className="audit-tools">
-          <Select aria-label="操作人" value={actorId} onValueChange={actor}>
-            <option value="">全部操作人</option>
-            {Array.from(
-              new Map([...chainEvents, ...(rows ?? [])].map((e) => [e.actorId, e.actorDisplay || e.actorId])),
-            ).map(([id, label]) => (
-              <option key={id} value={id}>
-                {label}
-              </option>
-            ))}
-          </Select>
-          <Select aria-label="操作类型" value={action} onValueChange={operation}>
-            <option value="">全部操作类型</option>
-            {Array.from(new Set([...chainEvents, ...(rows ?? [])].map((e) => e.action))).map((name) => (
-              <option key={name} value={name}>
-                {name}
-              </option>
-            ))}
-          </Select>
-          <Input
-            type="search"
-            aria-label="按动作、操作人或请求号筛选审计日志"
-            data-testid="c7-search-input"
-            placeholder="在本页搜索操作人、动作或请求号"
-            value={query}
-            onChange={(e) => setQuery(e.target.value)}
-          />
-          <Button
-            size="sm"
-            onClick={() => {
-              actor('');
-              operation('');
-              setQuery('');
-              dates(weekOf(new Date()));
-            }}
-          >
-            重置
-          </Button>
-        </div>
-      )}
+      {filter && <AuditConditions rows={remote ? (rows ?? []) : chainEvents} conditions={conditions} change={change} />}
       {!valid && <p role="alert">请填写有效的起止日期。</p>}
-      {failure && (
-        <p role="alert">
-          日志加载失败 <Button onClick={() => reload((v) => v + 1)}>重试</Button>
-        </p>
-      )}
       {(downloading || receipt) && <p role="status">{downloading ? '正在导出…' : receipt}</p>}
+      {verifyStatus === 'failed' && <p role="alert">校验失败，请稍后重试。</p>}
       {verification ? (
         <div
           role="status"
@@ -381,7 +402,7 @@ export function AdminAuditPage({
         </Card>
       ) : null}
 
-      <div className="audit-list">
+      <div className="audit-list" ref={list} onScroll={checkBottom} aria-busy={loading}>
         <table>
           <thead>
             <tr>
@@ -422,11 +443,18 @@ export function AdminAuditPage({
             })}
           </tbody>
         </table>
+        {failure ? (
+          <p role="alert" className="audit-load">
+            日志加载失败 <Button onClick={() => loadMore.current?.()}>重试</Button>
+          </p>
+        ) : loading ? (
+          <p role="status" className="audit-load">
+            正在加载…
+          </p>
+        ) : (
+          !filteredEvents.length && valid && <p className="audit-load">该范围内暂无系统日志</p>
+        )}
       </div>
-      {!filteredEvents.length && valid && !failure && (
-        <p>{queryOrganizationAudit && !rows ? '正在加载…' : '该范围内暂无系统日志'}</p>
-      )}
-      {rows?.length === 500 && <p>仅显示最近 500 条，请缩小日期范围以查看更多记录。</p>}
       {selected && (
         <Dialog title="操作详情" onClose={() => inspect(undefined)}>
           <p>

@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { readLogo } from './read-logo.js';
-import { Input, Button, Copy, FasrunBrandMark } from '@fasrun/ui';
+import { Input, Button, FasrunBrandMark } from '@fasrun/ui';
 import type { MemberApi } from './MemberManagement.js';
 
 export interface TeamInfoProps {
@@ -11,15 +11,10 @@ export interface TeamInfoProps {
 }
 
 interface TeamInfo {
-  id: string;
   name: string;
-  slug?: string;
   version?: number | undefined;
   logoPng: string | null;
-  createdAt?: string;
   syncSource?: 'manual' | 'idp' | 'scim';
-  lead?: { id: string; name: string; email: string } | null;
-  stats?: { memberCount: number; departmentCount: number; repoCount: number; nodeCount: number };
 }
 export function TeamInfoPage({ teamId, teamName, api, markDirty }: TeamInfoProps) {
   const path = 'teams/' + encodeURIComponent(teamId);
@@ -27,7 +22,7 @@ export function TeamInfoPage({ teamId, teamName, api, markDirty }: TeamInfoProps
   const label = '团队',
     fieldId = 'team-name';
   const [saved, setSaved] = useState<TeamInfo | undefined>(() =>
-    api ? undefined : { id: teamId, name: initialName, logoPng: null },
+    api ? undefined : { name: initialName, logoPng: null },
   );
   const [name, setName] = useState(initialName);
   const [logo, setLogo] = useState<string | null>(null);
@@ -74,15 +69,6 @@ export function TeamInfoPage({ teamId, teamName, api, markDirty }: TeamInfoProps
       setError(err instanceof Error ? err.message : '读取图片失败');
     } finally {
       setBusy(false);
-    }
-  }
-  async function copyId(id: string, field: string) {
-    clear();
-    try {
-      await navigator.clipboard.writeText(id);
-      setNotice(field + ' 已复制');
-    } catch {
-      setError('无法访问剪贴板，请选中标识手动复制');
     }
   }
   async function submit(event: FormEvent) {
@@ -142,37 +128,6 @@ export function TeamInfoPage({ teamId, teamName, api, markDirty }: TeamInfoProps
       />
 
       {saved.syncSource === 'scim' && <p>该团队由 SCIM 2.0 同步托管，手动修改团队名称可能在下次同步时被上游覆盖</p>}
-      {(
-        [
-          ['team-id', '团队 ID', teamId],
-          ['team-slug', '团队标识（Slug）', saved.slug],
-        ] as const
-      ).map(([id, title, value]) => (
-        <div key={id}>
-          <label htmlFor={id}>{title}</label>
-          <div className="scope-info-id">
-            <Input id={id} variant="embedded" readOnly value={value ?? '—'} onFocus={(e) => e.target.select()} />
-            <Button size="sm" disabled={!value} onClick={() => value && void copyId(value, title)}>
-              <Copy size={15} />
-              复制
-            </Button>
-          </div>
-          {id === 'team-slug' && <p>用于接口、自动化与仓库范围标识</p>}
-        </div>
-      ))}
-      <div>团队概览</div>
-      <div className="scope-overview">
-        <span>团队负责人 {saved.lead ? saved.lead.name + ' · ' + saved.lead.email : '未指定'}</span>
-        <span>
-          同步来源{' '}
-          {saved.syncSource ? { manual: '手动创建', idp: 'IdP 同步', scim: 'SCIM 2.0 同步' }[saved.syncSource] : '—'}
-        </span>
-        <span>创建时间 {saved.createdAt ? new Date(saved.createdAt).toLocaleString() : '—'}</span>
-        <span>活跃成员 {saved.stats?.memberCount ?? '—'}</span>
-        <span>部门 {saved.stats?.departmentCount ?? '—'}</span>
-        <span>接入仓库 {saved.stats?.repoCount ?? '—'}</span>
-        <span>执行节点 {saved.stats?.nodeCount ?? '—'}</span>
-      </div>
       <div>{label} Logo</div>
       <div className="team-info-logo">
         {logo ? (

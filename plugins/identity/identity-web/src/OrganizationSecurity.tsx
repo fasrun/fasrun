@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { Button, Dialog, Info, Input, Select, ExternalLink } from '@fasrun/ui';
+import { Button, Dialog, Info, Input, Select, Slider, ExternalLink, ChevronDown } from '@fasrun/ui';
 import {
   defaultMemberSecurity,
   defaultWatermark,
@@ -294,6 +294,7 @@ export function OrganizationSecurity({
   const [resetKey, resetForm] = useState(0);
   const [touched, touch] = useState(false);
   const [custom, setCustom] = useState(false);
+  const [more, expand] = useState(false);
   const [busy, setBusy] = useState(false);
   const [token, setToken] = useState('');
   const [dialog, open] = useState('');
@@ -416,7 +417,13 @@ export function OrganizationSecurity({
     }
   }
   const submit = (
-    <Button type="submit" variant="primary" size="sm" disabled={!dirty || busy || !!invalid}>
+    <Button
+      type="submit"
+      variant="primary"
+      size="sm"
+      style={page === 'watermark' ? { height: 30, minWidth: 60, fontSize: 14, fontWeight: 500 } : undefined}
+      disabled={!dirty || busy || !!invalid}
+    >
       {page === 'sms' ? '保存' : '更新'}
     </Button>
   );
@@ -479,13 +486,21 @@ export function OrganizationSecurity({
               {watermarkEnabled && (
                 <div className="os-watermark">
                   <div>
-                    <b className="os-required">内容设置</b>
+                    <button
+                      type="button"
+                      className="os-required os-mark-content"
+                      aria-expanded={more}
+                      title="更多水印设置"
+                      onClick={() => expand(!more)}
+                    >
+                      内容设置
+                      <ChevronDown size={14} />
+                    </button>
                     <div className="os-choice">
                       {(
                         [
                           ['用户名', 'name'],
                           ['邮箱', 'email'],
-                          ['当前时间（精确到分钟）', 'timestamp'],
                         ] as const
                       ).map(([label, key]) => (
                         <label key={key}>
@@ -497,6 +512,16 @@ export function OrganizationSecurity({
                           {label}
                         </label>
                       ))}
+                      {(more || wm.timestamp) && (
+                        <label>
+                          <input
+                            type="checkbox"
+                            checked={!!wm.timestamp}
+                            onChange={(e) => mark({ timestamp: e.target.checked })}
+                          />
+                          当前时间（精确到分钟）
+                        </label>
+                      )}
                       <label>
                         <input
                           type="checkbox"
@@ -522,33 +547,25 @@ export function OrganizationSecurity({
                     )}
                     <section>
                       <b>不透明度设置</b>
-                      <label className="os-slider">
-                        <input
+                      <div className="os-slider">
+                        <Slider
                           aria-label="不透明度"
-                          type="range"
+                          aria-valuetext={wm.opacity + '%'}
                           min={1}
                           max={50}
                           value={wm.opacity}
-                          onChange={(e) => mark({ opacity: +e.target.value })}
+                          onValueChange={(opacity) => mark({ opacity })}
                         />
-                        {wm.opacity}%
-                      </label>
-                      <small>1% ~ 50%，推荐 6% ~ 15%</small>
+                        <span>{wm.opacity}%</span>
+                      </div>
+                      {more && <small>1% ~ 50%，推荐 6% ~ 15%</small>}
                       {wm.opacity > 25 && <p>过高不透明度可能影响页面阅读体验</p>}
                     </section>
+                    {submit}
                   </div>
                   <div>
-                    <b>效果预览</b>
+                    <b>预览</b>
                     <div className="os-mark-preview">
-                      <div className="os-mark-sample">
-                        <h3>团队工作概览</h3>
-                        <p>本周工作进度与交付计划</p>
-                        {['需求规格 · 评审中', '迭代计划 · 进行中', '交付验收 · 待处理', '版本发布 · 已完成'].map(
-                          (s) => (
-                            <div key={s}>{s}</div>
-                          ),
-                        )}
-                      </div>
                       {Array.from({ length: 4 }, (_, n) => (
                         <span style={{ opacity: wm.opacity / 100 }} key={n}>
                           {preview}
@@ -623,7 +640,9 @@ export function OrganizationSecurity({
               )}
             </>
           )}
-          {page === 'watermark' || (help && dirty) ? (
+          {page === 'watermark' ? (
+            !watermarkEnabled && submit
+          ) : help && dirty ? (
             <div className="os-mark-buttons">
               {submit}
               <Button

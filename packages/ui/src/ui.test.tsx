@@ -150,9 +150,7 @@ describe('TC-UI-001 @fasrun/ui design tokens, 17+6 status badges, specimen page 
     try {
       expect((container.firstElementChild as HTMLElement).style.borderRadius).toContain('--fasrun-radius, 3px');
       expect(container.querySelector('button')?.style.borderRadius).toContain('--fasrun-radius, 3px');
-      expect(FASRUN_TOKENS_CSS).toMatch(
-        /fr-select-list\[role=listbox\][^}]*border-radius:var\(--fasrun-radius-md,8px\)/,
-      );
+      expect(FASRUN_TOKENS_CSS).toMatch(/fr-select-list\[role=listbox\][^}]*border-radius:var\(--fasrun-radius\)/);
     } finally {
       unmount();
     }

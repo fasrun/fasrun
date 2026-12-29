@@ -1,18 +1,28 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Select } from '@fasrun/ui';
+import { cities } from './timezone-cities.js';
 
-const common: Record<string, string> = {
-  'Asia/Shanghai': '北京 / 上海',
-  'Asia/Hong_Kong': '香港',
-  'Asia/Taipei': '台北',
-  'Asia/Tokyo': '东京',
-  'Asia/Singapore': '新加坡',
+const common = [
+  'Australia/Perth',
+  'Asia/Brunei',
+  'Asia/Makassar',
+  'Asia/Shanghai',
+  'Asia/Hong_Kong',
+  'Asia/Macau',
+  'Asia/Taipei',
+  'Asia/Tokyo',
+  'Asia/Singapore',
+  'UTC',
+  'Europe/London',
+  'America/New_York',
+  'America/Los_Angeles',
+  'Europe/Paris',
+  'Australia/Sydney',
+];
+const aliases: Record<string, string> = {
+  'Asia/Shanghai': '北京、上海',
+  'Asia/Brunei': '斯里巴加湾市',
   UTC: '协调世界时',
-  'Europe/London': '伦敦',
-  'America/New_York': '纽约',
-  'America/Los_Angeles': '洛杉矶',
-  'Europe/Paris': '巴黎',
-  'Australia/Sydney': '悉尼',
 };
 function supported() {
   try {
@@ -21,7 +31,7 @@ function supported() {
     return [];
   }
 }
-const zones = new Set([...Object.keys(common), ...supported()]);
+const zones = new Set([...common, ...supported()]);
 function localTime(timeZone: string, date: Date) {
   const parts = new Intl.DateTimeFormat('sv-SE', {
     timeZone,
@@ -65,14 +75,25 @@ export function TimezoneSelect({
   const extra = value && !zones.has(value) ? value : '';
   const options = useMemo(
     () =>
-      [...zones, ...(extra ? [extra] : [])].map((zone) => {
-        const { offset } = localTime(zone, new Date(hour * 3600000));
-        return (
-          <option key={zone} value={zone} data-search={offset.replace(/([+-])0/, '$1')}>
-            {'(' + offset + ') ' + zone + (common[zone] ? ' · ' + common[zone] : '')}
-          </option>
-        );
-      }),
+      [...zones, ...(extra ? [extra] : [])]
+        .map((zone) => {
+          const { offset } = localTime(zone, new Date(hour * 3600000));
+          const city = aliases[zone] ?? cities[zone] ?? zone.split('/').at(-1)?.replaceAll('_', ' ');
+          return {
+            offset: Number(offset.slice(3).replace(':', '')),
+            option: (
+              <option
+                key={zone}
+                value={zone}
+                data-search={[zone, cities[zone], offset.replace(/([+-])0/, '$1')].join(' ')}
+              >
+                {'(' + offset + ') ' + city}
+              </option>
+            ),
+          };
+        })
+        .sort((a, b) => a.offset - b.offset)
+        .map(({ option }) => option),
     [extra, hour],
   );
   const selected = localTime(value || organizationTimezone || 'UTC', now);

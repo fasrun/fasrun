@@ -18,7 +18,7 @@ import type {
   SecurityPolicyScopeType,
   SecurityPolicyStatus,
 } from '@fasrun/plugin-governance-common';
-import { and, asc, desc, eq, gt, gte, ilike, lte } from 'drizzle-orm';
+import { and, asc, desc, eq, gt, gte, ilike, lt, lte, sql } from 'drizzle-orm';
 import { auditEvent, budgetPolicy, budgetRelease, securityPolicy, securityPolicyProposal } from './schema/index.js';
 
 function toBudgetPolicy(row: typeof budgetPolicy.$inferSelect): BudgetPolicyRecord {
@@ -191,7 +191,7 @@ export interface GovernanceRepository {
     chainOrgId: string,
     filter: Pick<
       AuditQueryFilter,
-      'action' | 'actorId' | 'actorDisplayContains' | 'from' | 'to' | 'cursorSeq' | 'limit'
+      'action' | 'actorId' | 'actorDisplayContains' | 'conditions' | 'from' | 'to' | 'order' | 'cursorSeq' | 'limit'
     >,
   ): Promise<readonly AuditEventView[]>;
   listAllAuditEventsOrdered(chainOrgId: string): Promise<readonly AuditEventView[]>;
@@ -543,15 +543,33 @@ export function createGovernanceRepository(database: OrgScopedDatabaseService): 
         if (filter.actorDisplayContains) {
           conditions.push(ilike(auditEvent.actorDisplay, `%${filter.actorDisplayContains}%`));
         }
+        for (const { field, operator, value } of filter.conditions ?? []) {
+          const columns = {
+            actor: [sql`${auditEvent.actorDisplay}`, sql`${auditEvent.actorId}`],
+            action: [sql`${auditEvent.action}`],
+            team: [sql`${auditEvent.details}->>'teamName'`, sql`${auditEvent.details}->>'teamId'`],
+            requestId: [sql`${auditEvent.requestId}`],
+          }[field];
+          // Literal matching keeps underscores in event names and team IDs meaningful.
+          const matches = columns.map((column) =>
+            operator === 'equals'
+              ? sql`lower(coalesce(${column}, '')) = lower(${value})`
+              : sql`strpos(lower(coalesce(${column}, '')), lower(${value})) > 0`,
+          );
+          const any = sql.join(matches, sql` OR `);
+          conditions.push(operator === 'excludes' ? sql`NOT (${any})` : sql`(${any})`);
+        }
         if (filter.from) conditions.push(gte(auditEvent.createdAt, new Date(filter.from)));
         if (filter.to) conditions.push(lte(auditEvent.createdAt, new Date(filter.to)));
-        if (filter.cursorSeq !== undefined) conditions.push(gt(auditEvent.seq, filter.cursorSeq));
+        const descending = filter.order === 'desc';
+        if (filter.cursorSeq !== undefined)
+          conditions.push(descending ? lt(auditEvent.seq, filter.cursorSeq) : gt(auditEvent.seq, filter.cursorSeq));
 
         const rows = await tx
           .select()
           .from(auditEvent)
           .where(and(...conditions))
-          .orderBy(asc(auditEvent.seq))
+          .orderBy(descending ? desc(auditEvent.seq) : asc(auditEvent.seq))
           .limit(filter.limit + 1);
         return rows.map(toAuditEventView);
       });

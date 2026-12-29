@@ -444,7 +444,7 @@ export function OrganizationAccounts({ api, markDirty }: OrganizationInfoProps) 
         </ConfirmDialog>
       ) : (
         modal && (
-          <Dialog title={modal} onClose={() => show('')}>
+          <Dialog className="oa-picker" size="medium" title={modal} onClose={() => show('')}>
             {options
               .filter((k) => !installed.includes(k))
               .map((k) => (
@@ -458,7 +458,18 @@ export function OrganizationAccounts({ api, markDirty }: OrganizationInfoProps) 
                         : '支持 Slack 工作区授权和通讯录同步'}
                     </p>
                   </div>
-                  <Button size="sm" aria-label={'添加' + labels[k]} onClick={() => enter(k, true)}>
+                  <Button
+                    size="sm"
+                    style={{
+                      height: 30,
+                      width: 60,
+                      fontSize: 14,
+                      fontWeight: 400,
+                      color: 'var(--fasrun-color-text-secondary)',
+                    }}
+                    aria-label={'添加' + labels[k]}
+                    onClick={() => enter(k, true)}
+                  >
                     添加
                   </Button>
                 </div>

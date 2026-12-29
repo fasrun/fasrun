@@ -12,7 +12,7 @@ import type { DirectoryCandidate, InvitationSummary } from '@fasrun/plugin-ident
 import { BASE_ROLES, APPROVAL_ROLES, GOVERNANCE_ROLES, RESOURCE_ROLES, roleLabelZh } from './role-labels.js';
 import { RoleOptions } from './RoleOptions.js';
 import { Assets, MemberDetails, RoleChecks, departmentPath, useMemberInfo, type Preview } from './MemberGovernance.js';
-import { Input, Select, Button, OverlayPortal, PenLine, SlideOverDrawer } from '@fasrun/ui';
+import { Input, Select, Button, OverlayPortal, Pencil, SlideOverDrawer } from '@fasrun/ui';
 import { InvitationActions, InvitationRecords } from './InvitationRecords.js';
 import { MemberHeader, OrganizationMembers } from './OrganizationMembers.js';
 import { TeamPermissions } from './TeamPermissions.js';
@@ -728,23 +728,12 @@ function MemberWorkspace({
           editTeam={(t) =>
             t.canManage !== false && (
               <button className="mi-edit" aria-label={'编辑团队 ' + t.name} onClick={() => show('编辑团队', t.id)}>
-                <PenLine size={15} />
+                <Pencil size={16} strokeWidth={2.5} />
               </button>
             )
           }
           teamActions={(t) =>
-            dedicated ? (
-              admin && (
-                <>
-                  <Button size="xs" onClick={() => show('增删成员', t.id)}>
-                    增删成员
-                  </Button>
-                  <button type="button" className="mi-risk" onClick={() => show('停用团队', t.id)}>
-                    停用团队
-                  </button>
-                </>
-              )
-            ) : (
+            !dedicated && (
               <>
                 {' '}
                 {!scoped && (!api.managedTeamIds || api.managedTeamIds.includes(t.id)) && (
@@ -832,6 +821,7 @@ function MemberWorkspace({
       {panel === '编辑团队' && selected && (
         <TeamEditDialog
           team={selected}
+          onManage={dedicated && admin ? (action) => show(action, selected.id) : undefined}
           members={people}
           viaGroup={people.some(
             (m) =>

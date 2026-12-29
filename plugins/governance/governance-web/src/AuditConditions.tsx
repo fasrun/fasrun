@@ -1,0 +1,131 @@
+import { useId, useMemo } from 'react';
+import type { AuditCondition } from '@fasrun/plugin-governance-common';
+import { Input, Select, MinusCircle, Plus } from '@fasrun/ui';
+import type { GovernanceAuditEventView } from './types.js';
+
+const fields = { actor: '操作人', action: '操作类型', team: '所属团队', requestId: '请求号' };
+const operators = { contains: '包含', excludes: '不包含', equals: '等于' };
+type Field = AuditCondition['field'];
+export function defaultConditions(): AuditCondition[] {
+  return (['actor', 'action', 'team'] as const).map((field) => ({ field, operator: 'contains', value: '' }));
+}
+
+function values(e: GovernanceAuditEventView, field: Field) {
+  switch (field) {
+    case 'actor':
+      return [e.actorDisplay || '', e.actorId];
+    case 'action':
+      return [e.action];
+    case 'team':
+      return [e.details.teamName, e.details.teamId].filter((v): v is string => typeof v === 'string');
+    case 'requestId':
+      return [e.requestId];
+  }
+}
+
+export function matchesConditions(e: GovernanceAuditEventView, conditions: AuditCondition[]) {
+  return conditions.every(({ field, operator, value }) => {
+    const key = value.toLowerCase();
+    const match = values(e, field).some((v) =>
+      operator === 'equals' ? v.toLowerCase() === key : v.toLowerCase().includes(key),
+    );
+    return operator === 'excludes' ? !match : match;
+  });
+}
+
+export function AuditConditions({
+  rows,
+  conditions,
+  change,
+}: {
+  rows: readonly GovernanceAuditEventView[];
+  conditions: AuditCondition[];
+  change: (next: AuditCondition[]) => void;
+}) {
+  const id = useId();
+  const options = useMemo(() => {
+    const choices: Record<Field, Set<string>> = {
+      actor: new Set(),
+      action: new Set(),
+      team: new Set(),
+      requestId: new Set(),
+    };
+    for (const row of rows) {
+      for (const field of Object.keys(fields) as Field[]) {
+        const value = values(row, field).find(Boolean);
+        if (value && choices[field].size < 200) choices[field].add(value);
+      }
+    }
+    return choices;
+  }, [rows]);
+  const patch = (index: number, partial: Partial<AuditCondition>) =>
+    change(conditions.map((c, i) => (i === index ? { ...c, ...partial } : c)));
+  const missing = defaultConditions().find((c) => !conditions.some((v) => v.field === c.field));
+  return (
+    <section className="audit-conditions" aria-label="筛选条件">
+      <strong>筛选条件</strong>
+      {conditions.map(({ field, operator, value }, index) => (
+        <div className="audit-condition" key={index}>
+          <button
+            type="button"
+            aria-label={'移除' + fields[field] + '条件'}
+            onClick={() => change(conditions.filter((_, i) => i !== index))}
+          >
+            <MinusCircle size={23} strokeWidth={1.3} />
+          </button>
+          <span>{index > 0 ? '且' : ''}</span>
+          <Select
+            aria-label={'筛选字段 ' + (index + 1)}
+            value={field}
+            onValueChange={(next) => patch(index, { field: next as Field, value: '' })}
+          >
+            {Object.entries(fields).map(([key, label]) => (
+              <option key={key} value={key}>
+                {label}
+              </option>
+            ))}
+          </Select>
+          <Select
+            aria-label={fields[field] + '匹配方式'}
+            value={operator}
+            onValueChange={(next) => patch(index, { operator: next as AuditCondition['operator'] })}
+          >
+            {Object.entries(operators).map(([key, label]) => (
+              <option key={key} value={key}>
+                {label}
+              </option>
+            ))}
+          </Select>
+          <Input
+            aria-label={fields[field]}
+            autoComplete="off"
+            list={id + index}
+            placeholder="请选择..."
+            showCount={false}
+            maxLength={200}
+            value={value}
+            onChange={(e) => patch(index, { value: e.target.value })}
+          />
+          <datalist id={id + index}>
+            {Array.from(options[field], (v) => (
+              <option key={v} value={v} />
+            ))}
+          </datalist>
+        </div>
+      ))}
+      <div className="audit-condition-actions">
+        {conditions.length < 3 && missing && (
+          <button type="button" onClick={() => change([...conditions, missing])}>
+            <Plus size={14} />
+            添加条件
+          </button>
+        )}
+        {conditions.some((c) => c.value) && (
+          <button type="button" onClick={() => change(defaultConditions())}>
+            重置
+          </button>
+        )}
+      </div>
+    </section>
+  );
+}

@@ -299,23 +299,21 @@ export function MemberDirectory<M extends Member, T extends Team>({
               {filteredTeams.map((t) => (
                 <article key={t.id}>
                   <header>
-                    <h3>{t.name}</h3>
+                    <h3 title={t.name}>{t.name}</h3>
                     {editTeam?.(t)}
                   </header>
                   {dedicated && teamHref ? (
                     <>
-                      <p>
-                        {t.slug} · 负责人 {t.leadName ?? '未指定'}
-                      </p>
-                      <p>
-                        {t.memberCount ?? 0} 位团队成员 · {t.departmentCount ?? 0} 个部门 · {t.repoCount ?? 0} 个仓库 ·{' '}
-                        {t.nodeCount ?? 0} 个节点
-                      </p>
-                      <div className="team-quick-actions">{teamActions?.(t)}</div>
+                      <p>{t.memberCount ?? 0}位团队成员</p>
                       {joinFirst?.(t) ? (
-                        <button className="mi-link" type="button" onClick={() => enter?.(t, teamHref(t))}>
+                        <button
+                          className="mi-link"
+                          type="button"
+                          title="点击后将先加入该团队，再进入团队配置"
+                          onClick={() => enter?.(t, teamHref(t))}
+                        >
                           加入并进入团队
-                          <ChevronRight size={16} />
+                          <Info size={16} aria-hidden="true" />
                         </button>
                       ) : (
                         <a

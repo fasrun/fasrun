@@ -20,6 +20,7 @@ export {
   type AuditExportInput,
   type AuditExportResult,
   type AuditQueryFilter,
+  type AuditCondition,
   type AuditQueryResponse,
 } from './audit.js';
 export {

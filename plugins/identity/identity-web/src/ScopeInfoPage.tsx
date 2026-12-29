@@ -11,11 +11,7 @@ export function configError(e: unknown, fallback: string) {
       : fallback;
 }
 interface Profile {
-  slug?: string;
   version?: number | undefined;
-  createdAt?: string;
-  timezone?: string;
-  stats?: { teamCount: number; memberCount: number };
   name: string;
   logoPng: string | null;
 }
@@ -85,11 +81,11 @@ export function ScopeInfoPage(props: OrganizationInfoProps) {
       setBusy(false);
     }
   }
-  async function copyId(id: string, field = '组织 ID') {
+  async function copyId() {
     clear();
     try {
-      await navigator.clipboard.writeText(id);
-      setNotice(field + ' 已复制');
+      await navigator.clipboard.writeText(props.orgId);
+      setNotice('组织 ID 已复制');
     } catch {
       setError('无法访问剪贴板，请选中标识手动复制');
     }
@@ -144,56 +140,21 @@ export function ScopeInfoPage(props: OrganizationInfoProps) {
         }}
       />
 
-      {
-        <>
-          <label htmlFor="org-id">组织ID</label>
-          <div className="scope-info-id">
-            <Input
-              variant="embedded"
-              id="org-id"
-              title={props.orgId}
-              readOnly
-              value={props.orgId}
-              onFocus={(e) => e.target.select()}
-            />
-            <Button size="sm" onClick={() => void copyId(props.orgId)}>
-              <Copy size={15} />
-              复制
-            </Button>
-          </div>
-          {saved.slug && (
-            <>
-              <label htmlFor="org-slug">组织标识（Slug）</label>
-              <div className="scope-info-id">
-                <Input
-                  variant="embedded"
-                  id="org-slug"
-                  readOnly
-                  value={saved.slug}
-                  onFocus={(e) => e.target.select()}
-                />
-                <Button size="sm" onClick={() => void copyId(saved.slug!, '组织标识')}>
-                  <Copy size={15} />
-                  复制
-                </Button>
-              </div>
-              <p>用于 CLI、接口与初始化标识，创建后不可修改。</p>
-            </>
-          )}
-          {saved.stats && (
-            <>
-              <div>组织概览</div>
-              <div className="scope-overview">
-                <span>状态 正常</span>
-                <span>创建时间 {saved.createdAt && new Date(saved.createdAt).toLocaleString()}</span>
-                <span>活跃团队 {saved.stats.teamCount}</span>
-                <span>活跃成员 {saved.stats.memberCount}</span>
-                <a href="/admin/timezone">默认时区 {saved.timezone}</a>
-              </div>
-            </>
-          )}
-        </>
-      }
+      <label htmlFor="org-id">组织ID</label>
+      <div className="scope-info-id">
+        <Input
+          variant="embedded"
+          id="org-id"
+          title={props.orgId}
+          readOnly
+          value={props.orgId}
+          onFocus={(e) => e.target.select()}
+        />
+        <Button size="sm" onClick={() => void copyId()}>
+          <Copy size={15} />
+          复制
+        </Button>
+      </div>
       <div>{label} Logo</div>
       <div className="team-info-logo">
         {logo ? (
@@ -352,9 +313,6 @@ export function OrganizationTimezone({ api, markDirty }: OrganizationInfoProps) 
               setNotice('');
             }}
           />
-          <p>
-            作为未单独设置个人时区成员的默认时区，以及新建定时任务的默认时区；已自定义个人时区的成员与已有定时任务不受影响。
-          </p>
           <div className="team-logo-actions">
             <Button variant="primary" size="sm" disabled={busy || !dirty} onClick={() => void save()}>
               更新信息

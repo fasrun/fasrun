@@ -499,6 +499,63 @@ describe('Governance Budgets, Dual-Control Security Policies & Audit Query/Expor
     expect(orgAudit.items.length).toBeGreaterThanOrEqual(5);
     expect(JSON.stringify(orgAudit)).not.toContain('ORG_B_ISOLATED');
 
+    const loadPage = async (cursor?: number) => {
+      const response = await host.backend.server.inject({
+        method: 'GET',
+        url:
+          '/api/governance/v1/audit?chain=organization&order=desc&limit=2' +
+          (cursor === undefined ? '' : '&cursorSeq=' + cursor),
+        headers: { authorization: 'Bearer tok-sec1' },
+      });
+      expect(response.statusCode).toBe(200);
+      return response.json<AuditQueryResponse>();
+    };
+    const newest = await loadPage();
+    expect(newest.nextCursorSeq).toBe(newest.items[1]!.seq);
+    const older = await loadPage(newest.nextCursorSeq!);
+    expect([...newest.items, ...older.items].map((row) => row.seq)).toEqual(
+      orgAudit.items
+        .slice(-4)
+        .reverse()
+        .map((row) => row.seq),
+    );
+
+    for (const [action, teamName] of [
+      ['team.updated_name', '研发组'],
+      ['team.updatedXname', '研发组'],
+      ['team.updated_name', '支持组'],
+    ]) {
+      await audit.record(
+        { orgId: orgA.id, actorId: orgAdmin.id, actorDisplay: '测试用户', requestId: newId('req') },
+        action!,
+        { teamName },
+      );
+    }
+    const conditions = [
+      { field: 'actor', operator: 'contains', value: '测试' },
+      { field: 'action', operator: 'contains', value: 'UPDATED_' },
+      { field: 'team', operator: 'excludes', value: '支持' },
+    ];
+    const filteredResponse = await host.backend.server.inject({
+      method: 'GET',
+      url: '/api/governance/v1/audit?conditions=' + encodeURIComponent(JSON.stringify(conditions)),
+      headers: { authorization: 'Bearer tok-sec1' },
+    });
+    expect(filteredResponse.statusCode).toBe(200);
+    const matches = filteredResponse.json<AuditQueryResponse>().items;
+    expect(matches).toHaveLength(1);
+    expect(matches[0]).toMatchObject({ action: 'team.updated_name', details: { teamName: '研发组' } });
+    const filteredExport = await host.backend.server.inject({
+      method: 'POST',
+      url: '/api/governance/v1/audit/export',
+      headers: { authorization: 'Bearer tok-sec1' },
+      payload: { conditions, format: 'json' },
+    });
+    expect(filteredExport.statusCode).toBe(200);
+    const result = filteredExport.json<AuditExportResult>();
+    expect(result.recordCount).toBe(1);
+    expect(result.content).toContain(matches[0]!.id);
+
     // Org security admin attempting to read platform chain or Org B -> 403
     expect(
       (
