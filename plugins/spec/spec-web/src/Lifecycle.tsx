@@ -1,3 +1,4 @@
+import { PullRequestLink } from '@fasrun/ui';
 import { Input, WorkDetailLink } from '@fasrun/ui';
 import { Bdd, initialScene, inspectScene } from './Bdd.js';
 import { SpecChangeSchema } from '@fasrun/plugin-spec-common';
@@ -170,9 +171,7 @@ function Pipeline({ item }: { item: SpecChangeView }) {
                   {layer[key]} v{l.layerVersion}{' '}
                   {l.prNumber &&
                     (l.prUrl?.startsWith('https://') ? (
-                      <a href={l.prUrl} target="_blank" rel="noopener noreferrer">
-                        PR #{l.prNumber} ↗
-                      </a>
+                      <PullRequestLink href={l.prUrl}>PR #{l.prNumber} ↗</PullRequestLink>
                     ) : (
                       'PR #' + l.prNumber
                     ))}

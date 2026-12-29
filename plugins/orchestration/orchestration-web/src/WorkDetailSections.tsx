@@ -1,3 +1,4 @@
+import { PullRequestLink } from '@fasrun/ui';
 import { useId, useState, type ReactNode } from 'react';
 import { workExecutorNames } from '@fasrun/plugin-orchestration-common';
 import { ExternalLinkIcon } from './WorkListPanels.js';
@@ -114,9 +115,9 @@ export function SpecContent({
     if (checked) {
       const pr = context.prChain?.find((pr) => pr.kind === 'code' && pr.status === 'merged' && pr.taskId === id);
       return pr?.prUrl.startsWith('https://') ? (
-        <a className="wi-pill" href={pr.prUrl} target="_blank" rel="noreferrer">
+        <PullRequestLink className="wi-pill" href={pr.prUrl}>
           PR #{pr.prNumber}
-        </a>
+        </PullRequestLink>
       ) : null;
     }
     if (

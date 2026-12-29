@@ -1,3 +1,4 @@
+import { PullRequestLink } from '@fasrun/ui';
 import type { StepExecutors } from '@fasrun/plugin-orchestration-common';
 import { stageLabel, sourceLabel } from './run-model.js';
 import {
@@ -226,9 +227,9 @@ export function ControlFlow({
                         );
                       }
                       return item.url?.startsWith('https://') ? (
-                        <a className="wd-pill" key={j} href={item.url} target="_blank" rel="noreferrer">
+                        <PullRequestLink className="wd-pill" key={j} href={item.url}>
                           PR #{item.number} ↗
-                        </a>
+                        </PullRequestLink>
                       ) : null;
                     })}
                   </div>

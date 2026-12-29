@@ -1,3 +1,4 @@
+import { PullRequestLink } from '@fasrun/ui';
 import {
   DecisionEvidence,
   externalLink,
@@ -791,11 +792,7 @@ export function TodoInboxPage({
                   <House size={12} />
                   工作上下文
                 </button>
-                {pr?.url && (
-                  <a href={pr.url} target="_blank" rel="noreferrer">
-                    PR {pr.number ? '#' + pr.number : ''} ↗
-                  </a>
-                )}
+                {pr?.url && <PullRequestLink href={pr.url}>PR {pr.number ? '#' + pr.number : ''} ↗</PullRequestLink>}
                 {feishuUrl ? (
                   <a href={feishuUrl} target="_blank" rel="noreferrer">
                     飞书 ↗

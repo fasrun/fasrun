@@ -3400,6 +3400,7 @@ it('links merged task PRs and only lets pending tasks continue or split', () => 
   try {
     expect(container.textContent).toContain('已完成 1 / 2 项');
     expect(container.querySelector('a[href$="/pull/220"]')?.textContent).toBe('PR #220');
+    expect(container.querySelector('a[href$="/pull/220"] svg[aria-hidden="true"]')).toBeTruthy();
     const actions = container.querySelectorAll<HTMLButtonElement>('.wd-task-actions button');
     expect([...actions].map((b) => b.textContent)).toEqual(['继续执行', '拆为子工作']);
     act(() => actions.forEach((b) => b.click()));

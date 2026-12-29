@@ -73,5 +73,6 @@ export { ProviderLogo } from './ProviderLogo.js';
 export { TablePagination, usePagination, usePagedRows } from './TablePagination.js';
 export { ListPageHeader } from './ListPageHeader.js';
 export { PageCreateAction, PageToolbar } from './PageCreateAction.js';
+export { PullRequestLink } from './PullRequestLink.js';
 export { WorkDetailLink, WorkNavigation } from './WorkDetailLink.js';
 export { isSearchShortcut } from './searchShortcut.js';

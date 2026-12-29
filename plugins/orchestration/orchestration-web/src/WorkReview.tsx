@@ -1,3 +1,4 @@
+import { PullRequestLink } from '@fasrun/ui';
 import {
   eligibleModels,
   type WorkExecutor,
@@ -209,9 +210,9 @@ export function ReviewList({
           specs.map((l) => (
             <section key={l.id} className="wi-card wi-line">
               <GitPullRequest size={15} />
-              <a href={l.prUrl!} target="_blank" rel="noreferrer">
+              <PullRequestLink href={l.prUrl!}>
                 {layerNames[l.layer]}规格 PR {l.prNumber ? '#' + l.prNumber : ''} ↗
-              </a>
+              </PullRequestLink>
               <span className="wi-status" data-state={l.status}>
                 {l.status === 'approved' ? '已确认' : l.status === 'changes_requested' ? '待修改' : '待确认'}
               </span>

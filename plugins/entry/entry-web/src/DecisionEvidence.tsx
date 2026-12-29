@@ -1,3 +1,4 @@
+import { PullRequestLink } from '@fasrun/ui';
 import { ExecutionSpinner } from '@fasrun/ui';
 import type { TodoItem } from '@fasrun/plugin-entry-common';
 import { useEffect, useState, type ReactNode } from 'react';
@@ -201,9 +202,9 @@ export function DecisionEvidence({
       </div>
       {(spec || review) && url && (
         <div className="ev-pills">
-          <a target="_blank" rel="noreferrer" href={url}>
+          <PullRequestLink href={url}>
             {spec ? '规格' : '代码'} PR{number ? ' #' + number : ''} ↗
-          </a>
+          </PullRequestLink>
           {pr?.status && <span data-ok={pr.status === 'merged'}>{states[pr.status] ?? pr.status}</span>}
           {pr?.headBranch && pr.baseBranch && (
             <code>
