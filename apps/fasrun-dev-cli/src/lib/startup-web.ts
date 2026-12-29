@@ -22,6 +22,11 @@ import { tmpdir } from 'node:os';
 import { basename, join } from 'node:path';
 import { describeStartup, runStartup, savedStartup, startupConflict, type StartupOptions } from './startup.js';
 
+// Directory sync also reports departures. Only active contacts are eligible for initial account binding.
+function eligibleContacts(people: Contact[]) {
+  return people.filter((person) => person.active !== false);
+}
+
 export async function startWizard(options: StartupOptions, env: NodeJS.ProcessEnv = process.env) {
   if (!options.confirm || options.planOnly) throw new Error('Web configuration requires --confirm');
   const { outputDir } = describeStartup(options);
@@ -109,7 +114,12 @@ export async function startWizard(options: StartupOptions, env: NodeJS.ProcessEn
         if (!code) throw new Error('Missing authorization code');
         const { slackGrant } = await adapters.slack();
         const result = await slackGrant(current.id, current.secret, redirect, code);
-        connection = { id: current.id, secret: current.secret, external: current.external, people: result.people };
+        connection = {
+          id: current.id,
+          secret: current.secret,
+          external: current.external,
+          people: eligibleContacts(result.people),
+        };
         draft = { ...draft, slackTeamId: result.team };
         return res.end(
           page(
@@ -118,7 +128,7 @@ export async function startWizard(options: StartupOptions, env: NodeJS.ProcessEn
             '<p>' +
               escapeHtml(result.name) +
               ' · 已同步 ' +
-              String(result.people.length) +
+              String(connection.people.length) +
               ' 人</p><a href="' +
               origin +
               '/continue">' +
@@ -414,12 +424,13 @@ export async function startWizard(options: StartupOptions, env: NodeJS.ProcessEn
             }
             const result = await syncSlack(bot);
             draft = { ...draft, slackTeamId: result.team };
-            connection = { id: appId, secret, external: !!external, people: result.people };
+            connection = { id: appId, secret, external: !!external, people: eligibleContacts(result.people) };
             return res.end(render());
           }
-          const { people, warning } = await syncFeishuDirectory(appId, secret, () => {
+          const { people: contacts, warning } = await syncFeishuDirectory(appId, secret, () => {
             retry = { id: appId, secret };
           });
+          const people = eligibleContacts(contacts);
           if (!people.length && warning) return invalid(warning);
           if (!people.length) return invalid('没有找到可用成员，请检查通讯录授权范围是否包含部门或人员。');
           connection = { id: appId, secret, people, external: !!external };

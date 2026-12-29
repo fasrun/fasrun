@@ -321,6 +321,7 @@ it.each(['slack', 'feishu'])(
               { id: 'U01', real_name: '林一', name: 'lin' },
               { id: 'U02', name: 'excluded', is_bot: true },
               { id: 'U03', name: 'excluded', team_id: 'T09' },
+              { id: 'U04', name: 'excluded', deleted: true },
             ],
           });
       }
@@ -444,6 +445,7 @@ it.each(['slack', 'feishu'])(
       expect(people).not.toContain('excluded');
       expect(people).not.toContain(secret);
       expect((await post('/review', { ...data, org_admin: 'unknown' })).status).toBe(400);
+      expect((await post('/review', { ...data, org_admin: slack ? 'T01.U04' : 'ou_old' })).status).toBe(400);
       expect((await post('/review', { ...data, org_admin: subject, member: subject })).status).toBe(400);
       const preview = await (await post('/review', { ...data, org_admin: subject })).text();
       expect(preview).toContain('已关联：林一');
@@ -508,7 +510,9 @@ it('keeps authorized Feishu members when reading department metadata is forbidde
     .mockResolvedValueOnce(Response.json({ code: 0, data: { items: [{ open_id: 'ou_user', name: '林一' }] } }));
   try {
     const result = await syncFeishuDirectory('cli_test', randomUUID());
-    expect(result.people).toEqual([{ subject: 'ou_user', name: '林一', department: '' }]);
+    expect(result.people).toEqual([
+      { subject: 'ou_user', name: '林一', department: '', departmentPath: [], active: true },
+    ]);
     expect(result.warning).toMatch(/读取子部门.*99991672/);
   } finally {
     spy.mockRestore();
