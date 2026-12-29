@@ -1,5 +1,7 @@
 // B15 Personal Workbench Activity Timeline Page: personal & own-team recent work, PR merge, handoff, and feedback activity feed (SF-9 T008, D-8, R-entry-010, R-insight-005, TC-UI-008).
-import { useMemo, useState } from 'react';
+import { sampleInputs } from './insight-dates.js';
+import type { DateRange } from '@fasrun/ui';
+import { useCallback, useState } from 'react';
 import {
   ACTIVITY_TYPES,
   activityTypeForKind,
@@ -76,30 +78,15 @@ export function PersonalActivityPage({
   feedbacks = XINGHE_INITIAL_WORK_FEEDBACKS,
   onOpenWorkDetail,
 }: PersonalActivityPageProps) {
-  const initial = useMemo(() => {
-    if (report) return report;
-    const teamRows = attributionRows.filter(
-      (r) => r.orgId === orgId && (allowedTeamIds === null || allowedTeamIds.includes(r.teamId)),
-    );
-    const teamFeedbacks = feedbacks.filter(
-      (f) => f.orgId === orgId && (allowedTeamIds === null || allowedTeamIds.includes(f.teamId)),
-    );
-    return computePersonalActivity({
-      orgId,
-      scope: {
-        mode: scopeMode,
-        memberId,
-        teamIds: allowedTeamIds ? [...allowedTeamIds] : null,
-        fromDate: '2026-12-13',
-        toDate: '2026-12-15',
-      },
-      teamRows,
-      teamFeedbacks,
-      limit: Number.MAX_SAFE_INTEGER,
-    });
-  }, [report, orgId, memberId, scopeMode, allowedTeamIds, attributionRows, feedbacks]);
-
-  const state = useReport(initial, loadReport, true);
+  const sample = useCallback(
+    (period?: number | DateRange) =>
+      computePersonalActivity({
+        ...sampleInputs('activity', period, { orgId, memberId, scopeMode, allowedTeamIds, attributionRows, feedbacks }),
+        limit: Number.MAX_SAFE_INTEGER,
+      }),
+    [orgId, memberId, scopeMode, allowedTeamIds, attributionRows, feedbacks],
+  );
+  const state = useReport(report, loadReport, sample, true);
   const { items, details, scope } = state.value;
   const [view, setView] = useState('团队'),
     [layout, group] = useState('时间线'),
@@ -229,7 +216,7 @@ export function PersonalActivityPage({
     events.map((e) => [e.work, { id: e.work, name: e.key, searchText: e.title || e.summary }]),
   );
   const selectedWork = works.length === 1 ? workOptions.get(works[0]!) : undefined;
-  const days = state.period || 2;
+  const days = typeof state.period === 'number' ? state.period || 2 : undefined;
   function reset() {
     filter(ACTIVITY_TYPES);
     pickRepo([]);
@@ -263,19 +250,25 @@ export function PersonalActivityPage({
           )}
           <Select
             aria-label="活动时间范围"
-            disabled={!loadReport || state.busy}
-            value={String(days)}
+            disabled={!state.available || state.busy}
+            value={days ? String(days) : ''}
             onValueChange={(value) => {
               reset();
               void state.refresh(Number(value));
             }}
           >
+            {state.custom && (
+              <option disabled value="">
+                自定义
+              </option>
+            )}
             {[2, 7, 30].map((v) => (
               <option key={v} value={String(v)}>
                 最近 {v} 天
               </option>
             ))}
           </Select>
+          {state.calendar('活动日志日期范围', reset)}
           {state.button}
         </>
       }
@@ -347,7 +340,7 @@ export function PersonalActivityPage({
           </a>
         </aside>
         <ActivityFeed
-          key={JSON.stringify([view, layout, query, works, repos, types, days])}
+          key={JSON.stringify([view, layout, query, works, repos, types, state.period])}
           rows={filtered}
           grouped={grouped}
           selected={selected}
@@ -368,7 +361,7 @@ export function PersonalActivityPage({
             )}
           </div>
           <small className="ip-tabs-meta">
-            最近 {days} 天
+            {days ? '最近 ' + days + ' 天' : scope.fromDate + ' 至 ' + scope.toDate}
             {pending.length > 0 && (
               <>
                 <span>·</span>

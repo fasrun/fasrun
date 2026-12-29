@@ -12,6 +12,7 @@ function monday(date: string) {
   return dateKey(d);
 }
 export function WeeklyThroughput({
+  range,
   works,
   done,
   to,
@@ -19,20 +20,24 @@ export function WeeklyThroughput({
 }: {
   works: InsightWork[];
   done: InsightWork[];
+  range?: string | undefined;
   to: string;
   open: Open;
 }) {
   const now = dateKey(new Date());
-  const end = to > now ? now : to;
-  const weeks = Array.from({ length: 8 }, (_, index) => {
-    const d = new Date(monday(end));
-    d.setUTCDate(d.getUTCDate() - 7 * (7 - index));
-    const key = dateKey(d);
-    return { key, active: key === monday(now), rows: [] as InsightWork[] };
-  });
-  for (const w of works)
-    if (w.status === 'completed' && w.updated.slice(0, 10) <= end)
-      weeks.find((x) => x.key === monday(w.updated))?.rows.push(w);
+  const end = range ? to : to > now ? now : to;
+  const count = range ? 1 + (Date.parse(monday(end)) - Date.parse(monday(range))) / 604800000 : 8;
+  const completed = range ? done : works.filter((w) => w.status === 'completed' && w.updated.slice(0, 10) <= end);
+  const byWeek = Map.groupBy(completed, (w) => monday(w.updated));
+  const keys =
+    count > 104
+      ? [...byWeek.keys()].sort()
+      : Array.from({ length: count }, (_, index) => {
+          const d = new Date(monday(end));
+          d.setUTCDate(d.getUTCDate() - 7 * (count - 1 - index));
+          return dateKey(d);
+        });
+  const weeks = keys.map((key) => ({ key, active: key === monday(now), rows: byWeek.get(key) ?? [] }));
   const finished = weeks.filter((w) => w.key < monday(now));
   const mean = finished.reduce((n, w) => n + w.rows.length, 0) / (finished.length || 1);
   const max = Math.max(1, ...weeks.map((w) => w.rows.length));
@@ -56,7 +61,7 @@ export function WeeklyThroughput({
           </small>
         </div>
       </div>
-      <div className="ip-bars">
+      <div className="ip-bars" style={weeks.length > 8 ? { minWidth: weeks.length * 60 } : undefined}>
         {weeks.map(({ key, rows, active }) => (
           <button
             className="ip-bare"
@@ -74,7 +79,8 @@ export function WeeklyThroughput({
         </span>
       </div>
       <div className="ip-note">
-        {Number(end.slice(5, 7))} 月共完成 {done.length} 项
+        {range ? '所选时段' : Number(end.slice(5, 7)) + ' 月'}共完成 {done.length} 项
+        {count > 104 && '（仅展示有完成记录的周）'}
         {month.length > 0 && '，各周完成数 ' + month.map((w) => w.key.slice(5) + ' 周 ' + w.count + ' 项').join('、')}
         {weeks.at(-1)?.active && '，' + monday(now).slice(5) + ' 所在周尚未结束'}
       </div>

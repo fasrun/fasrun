@@ -1,3 +1,4 @@
+import { DATE_PICKER_CSS } from './date-picker-styles.js';
 import { FASRUN_DIALOG_CSS } from './dialog-styles.js';
 import { FASRUN_DRAWER_CSS } from './drawer-styles.js';
 import { FASRUN_FORM_CSS } from './forms.js';
@@ -181,6 +182,7 @@ export const FASRUN_TOKENS_CSS = [
   FASRUN_DIALOG_CSS,
   FASRUN_DRAWER_CSS,
   FASRUN_FORM_CSS,
+  DATE_PICKER_CSS,
   `.fr-progress{position:fixed;top:var(--fasrun-topbar-h);height:2px;left:0;right:0;overflow:hidden;z-index:1500}
 .fr-progress span{display:block;height:100%;width:45%;background:linear-gradient(90deg,transparent,var(--fasrun-brand-500),transparent);animation:fr-flow 1s linear infinite}
 @keyframes fr-flow{from{transform:translateX(-100%)}to{transform:translateX(240%)}}

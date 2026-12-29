@@ -1,7 +1,7 @@
 import type { GovernanceAuditEventView } from '@fasrun/plugin-governance-web';
 import { PLATFORM_ORG_ID } from '@fasrun/contracts-core';
 import type { Surface } from '../../config-scope.js';
-import type { PlatformTelemetryPageProps } from '@fasrun/plugin-insight-web';
+import { insightDates, type PlatformTelemetryPageProps } from '@fasrun/plugin-insight-web';
 import type { NotificationCounts } from '@fasrun/plugin-entry-common';
 import type {
   AboutFasrunResponse,
@@ -11,7 +11,7 @@ import type {
   PlatformReleaseRecord,
   PlatformBackupHealthReport,
 } from '@fasrun/plugin-identity-common';
-import type { TicketReference } from '@fasrun/ui';
+import type { TicketReference, DateRange } from '@fasrun/ui';
 import type { TraceDetailResponse } from '@fasrun/plugin-insight-web';
 import type {
   MemberConnectionsResponse,
@@ -447,28 +447,9 @@ function repositoryFields(settings: Options | undefined, caches: Cache[], teamId
   };
 }
 
-function insightQuery(page: string, offset = 0) {
-  const now = new Date();
-  const end = new Date(now);
-  const start = new Date(now);
-  if (page === 'analytics') {
-    start.setDate(1);
-    start.setMonth(start.getMonth() + offset);
-    if (offset < 0) end.setFullYear(start.getFullYear(), start.getMonth() + 1, 0);
-  } else if (page === 'activity') {
-    start.setDate(start.getDate() - (offset || 2) + 1);
-  } else {
-    start.setDate(start.getDate() - ((start.getDay() + 6) % 7) + offset * 7);
-    if (offset < 0) {
-      end.setTime(start.getTime());
-      end.setDate(end.getDate() + 6);
-    }
-  }
-  const day = (date: Date) =>
-    [date.getFullYear(), String(date.getMonth() + 1).padStart(2, '0'), String(date.getDate()).padStart(2, '0')].join(
-      '-',
-    );
-  return '/api/insight/v1/me/' + page + '?fromDate=' + day(start) + '&toDate=' + day(end) + '&details=1';
+function insightQuery(page: string, offset: number | DateRange = 0) {
+  const [fromDate, toDate] = typeof offset === 'number' ? insightDates(page, offset) : offset;
+  return '/api/insight/v1/me/' + page + '?' + new URLSearchParams({ fromDate, toDate, details: '1' }).toString();
 }
 function weekStart(today: Date) {
   const monday = new Date(today);
@@ -546,7 +527,7 @@ export const specSource: CatalogSource = {
   createDriftFixWork: (id, input) =>
     request(specRoot + 'drifts/' + encodeURIComponent(id) + '/create-work', undefined, { ...input, confirmed: true }),
 };
-async function loadActivity(days: number, signal: AbortSignal) {
+async function loadActivity(days: number | DateRange, signal: AbortSignal) {
   type Report = NonNullable<PersonalActivityPageProps['report']>;
   const url = insightQuery('activity', days) + '&limit=200';
   const first = await request<Report>(url, signal);
@@ -914,10 +895,10 @@ const createPortalApi = (request: ReturnType<typeof scopedRequest>) => ({
     searchTraces(session, <T>(url: string) => request<T>(url, signal), filter),
   loadTrace: (id: string, signal: AbortSignal) =>
     request<TraceDetailResponse>('/api/insight/v1/traces/' + encodeURIComponent(id), signal),
-  analytics: (offset: number, signal: AbortSignal) =>
+  analytics: (offset: number | DateRange, signal: AbortSignal) =>
     request<NonNullable<PersonalAnalyticsPageProps['report']>>(insightQuery('analytics', offset), signal),
   activity: loadActivity,
-  costs: (offset: number, signal: AbortSignal) =>
+  costs: (offset: number | DateRange, signal: AbortSignal) =>
     request<NonNullable<PersonalCostsPageProps['report']>>(insightQuery('costs', offset), signal),
   saveBudget: (policy: Parameters<NonNullable<PersonalCostsPageProps['onSaveBudget']>>[0]) =>
     request<void>('/api/governance/v1/budgets', undefined, policy),

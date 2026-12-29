@@ -14,6 +14,7 @@ function ceiling(value: number) {
 export function CostTrends({
   api,
   scope,
+  custom,
   currency,
   model,
   setModel,
@@ -22,6 +23,7 @@ export function CostTrends({
 }: {
   api: InsightRun[];
   scope: PersonalCostsResponse['scope'];
+  custom: boolean;
   currency: string;
   model: string;
   setModel: (s: string) => void;
@@ -36,11 +38,19 @@ export function CostTrends({
   const cost = metric === '日成本',
     byModel = metric === '模型分布';
   const labels = cost ? ['团队 API 成本'] : byModel ? models : parts;
-  const days = Array.from({ length: 7 }, (_, i) => {
-    const d = new Date(scope.fromDate ?? new Date());
-    d.setUTCDate(d.getUTCDate() + i);
-    const date = d.toISOString().slice(0, 10);
-    const filtered = calls.filter((c) => c.date.startsWith(date));
+  const start = Date.parse(scope.fromDate ?? '');
+  const end = Date.parse(scope.toDate ?? '');
+  const count = custom && Number.isFinite(start) && end >= start ? 1 + (end - start) / 86400000 : 7;
+  const byDay = Map.groupBy(calls, (c) => c.date.slice(0, 10));
+  // Large ranges plot populated dates rather than allocating empty columns for every day.
+  const dates =
+    count > 366
+      ? [...byDay.keys()].sort()
+      : Array.from({ length: count }, (_, i) =>
+          new Date((Number.isFinite(start) ? start : Date.now()) + i * 86400000).toISOString().slice(0, 10),
+        );
+  const days = dates.map((date) => {
+    const filtered = byDay.get(date) ?? [];
     const t = sum(filtered);
     const values = cost
       ? [t.usd]
@@ -121,9 +131,12 @@ export function CostTrends({
                 </span>
               ))}
             </div>
-            <small>悬停柱体查看当日精确拆分</small>
+            <small>{count > 366 ? '仅展示有调用记录的日期' : '悬停柱体查看当日精确拆分'}</small>
           </div>
-          <div className="ip-chart">
+          <div
+            className="ip-chart"
+            style={days.length > 7 ? { minWidth: days.length * (count > 366 ? 88 : 48) } : undefined}
+          >
             {[max, max / 2, 0].map((v) => (
               <div key={v}>
                 <span>{cost ? price(v) : v >= 1000 ? v / 1000 + 'k' : v}</span>
@@ -150,7 +163,7 @@ export function CostTrends({
                         (v, i) => v > 0 && <span key={i} style={{ flex: v, background: tones[i % tones.length] }} />,
                       )}
                     </span>
-                    <small>{d.date.slice(5)}</small>
+                    <small>{count > 366 ? d.date : d.date.slice(5)}</small>
                   </button>
                 );
               })}

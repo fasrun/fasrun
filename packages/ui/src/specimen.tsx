@@ -1,4 +1,5 @@
 // Complete UI Component Specimen Page aligned with Figma Prototype Group A (SF-7 T001, D-1, R-platform-019.S1, TC-UI-001).
+import { DatePicker, DateRangePicker, type DateRange } from './DatePicker.js';
 import { UserAvatar } from './UserAvatar.js';
 import { useState } from 'react';
 import { Button, Card, CostDisplay, FasrunThemeProvider, TabBar, TabularNumber } from './components.js';
@@ -14,6 +15,8 @@ export interface UiSpecimenPageProps {
 export function UiSpecimenPage({ initialTheme = 'light' }: UiSpecimenPageProps) {
   const [theme, setTheme] = useState<ResolvedTheme>(initialTheme);
   const [activeTab, setActiveTab] = useState('statuses');
+  const [day, setDay] = useState('');
+  const [period, setPeriod] = useState<DateRange>(['', '']);
   const activeTokens = theme === 'dark' ? FASRUN_DARK_TOKENS : FASRUN_LIGHT_TOKENS;
 
   return (
@@ -105,6 +108,12 @@ export function UiSpecimenPage({ initialTheme = 'light' }: UiSpecimenPageProps) 
               <UserAvatar name="林夏" />
               <UserAvatar name="Alex" />
               <UserAvatar name="" />
+            </div>
+          </Card>
+          <Card title="日期选择">
+            <div style={{ display: 'flex', flexWrap: 'wrap', gap: 16 }}>
+              <DatePicker value={day} onValueChange={setDay} />
+              <DateRangePicker value={period} onValueChange={setPeriod} />
             </div>
           </Card>
           <Card title="按钮、等宽数字、耗时与调用方式口径" testId="specimen-controls">

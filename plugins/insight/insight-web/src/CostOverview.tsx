@@ -16,6 +16,7 @@ type Budget = {
 interface OverviewProps {
   costs: PersonalCostsResponse;
   period: string;
+  custom: boolean;
   scopeLabel: string;
   works: InsightWork[];
   api: InsightRun[];
@@ -51,6 +52,7 @@ function ReadOnly() {
 export function CostOverview({
   costs,
   period,
+  custom,
   scopeLabel,
   works,
   api,
@@ -71,7 +73,7 @@ export function CostOverview({
   }));
   const total = data.reduce((n, x) => n + x.usd, 0);
   const amount = costs.personal.teamApiCostUsd || total;
-  const usage = amount / weekly;
+  const usage = custom ? Number(total > 0) : amount / weekly;
   const sub = works.filter((w) => w.runs.some((r) => r.subscription));
   const calls = costs.personal.personalSubscriptionCalls;
   const teamCalls = costs.teamSummary.personalSubscriptionCalls;
@@ -121,9 +123,11 @@ export function CostOverview({
             <span className="ip-number" data-testid="b14-personal-api-cost">
               {money(amount, currency, true)}
             </span>
-            <small>
-              / 个人周预算 {money(weekly, currency)} · 已用 {percentage(amount, weekly)}%
-            </small>
+            {!custom && (
+              <small>
+                / 个人周预算 {money(weekly, currency)} · 已用 {percentage(amount, weekly)}%
+              </small>
+            )}
           </div>
           <div className="ip-meter ip-segments">
             {total ? (

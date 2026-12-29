@@ -1,9 +1,11 @@
 // B14 Personal Workbench Costs Page: personal & own-team API costs, per-PR cost, and strictly count-only personal subscription usage (NEVER displays monetary amount for personal subscriptions) (SF-9 T008, D-8, R-entry-010, R-insight-005, TC-UI-008).
-import { useMemo, useState } from 'react';
+import { sampleInputs } from './insight-dates.js';
+import type { DateRange } from '@fasrun/ui';
+import { useCallback, useState } from 'react';
 import { computePersonalCosts, type UsageAttributionDailyRecord } from '@fasrun/plugin-insight-common';
 import type { InsightBudget } from '@fasrun/plugin-insight-common';
 import { Surface, Drawer, spanLabel, useReport, useFindShortcut, type LoadReport } from './personal-insight-ui.js';
-import { Card, Settings, Search, overflowTooltip, TabBar, TabularNumber } from '@fasrun/ui';
+import { DatePicker, Card, Settings, Search, overflowTooltip, TabBar, TabularNumber } from '@fasrun/ui';
 import {
   XINGHE_M5_ATTRIBUTION_DAILY_RECORDS,
   XINGHE_PORTAL_MEMBER_IDS,
@@ -52,27 +54,16 @@ export function PersonalCostsPage({
 }: PersonalCostsPageProps) {
   const [breakdownTab, setBreakdownTab] = useState<CostBreakdownTab>('byProject');
 
-  const initial = useMemo(() => {
-    if (report) return report;
-    const teamRows = attributionRows.filter(
-      (r) => r.orgId === orgId && (allowedTeamIds === null || allowedTeamIds.includes(r.teamId)),
-    );
-    return computePersonalCosts({
-      orgId,
-      scope: {
-        mode: scopeMode,
-        memberId,
-        teamIds: allowedTeamIds ? [...allowedTeamIds] : null,
-        fromDate: '2026-12-13',
-        toDate: '2026-12-15',
-      },
-      teamRows,
-    });
-  }, [report, orgId, memberId, scopeMode, allowedTeamIds, attributionRows]);
-
-  const state = useReport(initial, loadReport);
+  const sample = useCallback(
+    (period?: number | DateRange) =>
+      computePersonalCosts(
+        sampleInputs('costs', period, { orgId, memberId, scopeMode, allowedTeamIds, attributionRows }),
+      ),
+    [orgId, memberId, scopeMode, allowedTeamIds, attributionRows],
+  );
+  const state = useReport(report, loadReport, sample);
   const costs = state.value;
-  const period = state.period ? '上周' : '本周';
+  const period = state.custom ? '所选时段' : state.period ? '上周' : '本周';
   const breakdownRows = breakdownTab === 'byProject' ? costs.byProject : costs.byRepository;
 
   const [model, setModel] = useState(''),
@@ -218,18 +209,19 @@ export function PersonalCostsPage({
       tabs={['本周', '上周'].map((v, i) => (
         <button
           key={v}
-          disabled={!loadReport || state.busy}
+          disabled={!state.available || state.busy}
           aria-pressed={period === v}
           onClick={() => {
             reset();
             void state.refresh(-i);
           }}
         >
-          {v} <small>{period === v ? spanLabel(costs.scope) : adjacentWeek(i ? -1 : 1)}</small>
+          {v} {!state.custom && <small>{period === v ? spanLabel(costs.scope) : adjacentWeek(i ? -1 : 1)}</small>}
         </button>
       ))}
       controls={
         <>
+          {state.calendar('成本日期范围', reset)}
           <span className="ip-tag">{scopeLabel}</span>
           <button onClick={() => open('budget')}>
             <Settings size={14} /> 预算设置
@@ -254,6 +246,7 @@ export function PersonalCostsPage({
       <div className="ip-cost-content">
         <CostOverview
           costs={costs}
+          custom={state.custom}
           period={period}
           scopeLabel={scopeLabel}
           works={works}
@@ -275,6 +268,7 @@ export function PersonalCostsPage({
         />
         <CostTrends
           api={api}
+          custom={state.custom}
           scope={costs.scope}
           currency={currency}
           model={model}
@@ -308,6 +302,19 @@ export function PersonalCostsPage({
               ))}
             </div>
             <div className="ip-line">
+              <DatePicker
+                aria-label="工作明细日期"
+                placeholder="全部日期"
+                value={day}
+                min={costs.scope.fromDate ?? undefined}
+                max={costs.scope.toDate ?? undefined}
+                onValueChange={selectDay}
+              />
+              {day && (
+                <button type="button" onClick={() => setDay('')}>
+                  清除日期
+                </button>
+              )}
               <label className="ip-search">
                 <Search size={13} />
                 <input

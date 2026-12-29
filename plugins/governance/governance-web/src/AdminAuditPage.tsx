@@ -1,11 +1,11 @@
 // C7 Audit Logs Page: Org/Platform chain switcher, hash-chain verification, search & audited sanitized CSV/JSON export (SF-8 T011, D-9, R-governance-003, TC-UI-006).
-import { useMemo, useState, useEffect, useRef } from 'react';
+import { useMemo, useState, useEffect } from 'react';
 import {
   sanitizeAuditExportDetails,
   type AuditChainVerificationSummary,
   type AuditExportFormat,
 } from '@fasrun/plugin-governance-common';
-import { Button, Card, CheckCircle2, Info, Calendar, ChevronDown, UserAvatar, Select, Dialog } from '@fasrun/ui';
+import { Button, Card, CheckCircle2, Info, DateRangePicker, ChevronDown, UserAvatar, Select, Dialog } from '@fasrun/ui';
 import type { GovernanceAuditEventView } from './types.js';
 import { XINGHE_AUDIT_EVENTS } from './xinghe-governance-data.js';
 
@@ -82,7 +82,6 @@ export function AdminAuditPage({
 
   const [chain, setChain] = useState<'organization' | 'platform'>(platformOnly ? 'platform' : 'organization');
   const [query, setQuery] = useState('');
-  const startDate = useRef<HTMLInputElement>(null);
   const [range, dates] = useState(() =>
     weekOf(!initialEvents && events[0] ? new Date(events[0].createdAt) : new Date()),
   );
@@ -250,31 +249,7 @@ export function AdminAuditPage({
         </div>
       </div>
       <div className="audit-tools">
-        <div className="audit-range field-frame">
-          {range.map((day, k) => (
-            <label key={k}>
-              {k === 1 && '至'}
-              <input
-                aria-label={k === 0 ? '开始日期' : '结束日期'}
-                ref={k === 0 ? startDate : undefined}
-                type="date"
-                value={day}
-                onChange={(e) => dates(k === 0 ? [e.target.value, range[1]] : [range[0], e.target.value])}
-              />
-            </label>
-          ))}
-          <button
-            type="button"
-            aria-label="选择开始日期"
-            onClick={() => {
-              const field = startDate.current;
-              if (field?.showPicker) field.showPicker();
-              else field?.focus();
-            }}
-          >
-            <Calendar size={15} />
-          </button>
-        </div>
+        <DateRangePicker value={range} onValueChange={dates} />
         <Button size="sm" aria-expanded={filter} onClick={() => expand(!filter)}>
           筛选
           <ChevronDown size={14} />

@@ -1,21 +1,32 @@
-import { isSearchShortcut } from '@fasrun/ui';
-import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { DateRangePicker, type DateRange, isSearchShortcut } from '@fasrun/ui';
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { ChevronDown, RefreshCw, SlideOverDrawer } from '@fasrun/ui';
 import { insightStyles } from './personal-insight-styles.js';
-export type LoadReport<T> = (offset: number, signal: AbortSignal) => Promise<T>;
-export function useReport<T extends { orgId: string; scope: { memberId: string; teamIds: readonly string[] | null } }>(
-  initial: T,
-  load?: LoadReport<T>,
-  poll = false,
-) {
-  const [period, setPeriod] = useState(0);
+type Period = number | DateRange;
+export type LoadReport<T> = (offset: Period, signal: AbortSignal) => Promise<T>;
+export function useReport<
+  T extends {
+    orgId: string;
+    scope: { memberId: string; teamIds: readonly string[] | null; fromDate: string | null; toDate: string | null };
+  },
+>(report: T | undefined, load: LoadReport<T> | undefined, preview: (period?: Period) => T, poll = false) {
+  const [selected, setPeriod] = useState<Period>();
   const [result, setValue] = useState<T | null>(null);
+  const initial = useMemo(() => report ?? preview(selected), [report, preview, selected]);
   const value = result ?? initial;
+  // Demo data spans a fixed interval that need not match a live shortcut.
+  const from = initial.scope?.fromDate;
+  const to = initial.scope?.toDate;
+  const period: Period = selected ?? (!report && !load && from && to ? [from, to] : 0);
+  const available = !!load || !report;
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const request = useRef<AbortController | null>(null);
   async function refresh(next = period) {
-    if (!load) return;
+    if (!load) {
+      if (!report) setPeriod(next);
+      return;
+    }
     request.current?.abort();
     const ctrl = new AbortController();
     request.current = ctrl;
@@ -24,6 +35,8 @@ export function useReport<T extends { orgId: string; scope: { memberId: string; 
       const fresh = await load(next, ctrl.signal);
       if (ctrl.signal.aborted) return;
       if (
+        !initial.scope ||
+        !fresh.scope ||
         fresh.orgId !== initial.orgId ||
         fresh.scope.memberId !== initial.scope.memberId ||
         JSON.stringify(fresh.scope.teamIds?.slice().sort()) !== JSON.stringify(initial.scope.teamIds?.slice().sort())
@@ -40,11 +53,11 @@ export function useReport<T extends { orgId: string; scope: { memberId: string; 
   }
   useEffect(() => {
     setValue(null);
-    setPeriod(0);
+    setPeriod(undefined);
     setBusy(false);
     setError('');
     return () => request.current?.abort();
-  }, [load ? initial : undefined]);
+  }, [report, initial.orgId, initial.scope?.memberId, JSON.stringify(initial.scope?.teamIds)]);
   useEffect(() => {
     if (!poll || !load || busy) return;
     const id = setInterval(() => {
@@ -55,11 +68,26 @@ export function useReport<T extends { orgId: string; scope: { memberId: string; 
   return {
     value,
     period,
+    available,
+    custom: typeof period !== 'number',
+    calendar(label: string, reset?: () => void) {
+      return (
+        <DateRangePicker
+          aria-label={label}
+          disabled={!available}
+          value={[value.scope?.fromDate ?? '', value.scope?.toDate ?? '']}
+          onValueChange={(dates) => {
+            reset?.();
+            void refresh(dates);
+          }}
+        />
+      );
+    },
     refresh,
     error,
     busy,
     button: (
-      <button type="button" disabled={!load || busy} onClick={() => void refresh()}>
+      <button className="ip-refresh" type="button" disabled={!available || busy} onClick={() => void refresh()}>
         <RefreshCw size={13} />
         {busy ? '刷新中' : '刷新'}
       </button>

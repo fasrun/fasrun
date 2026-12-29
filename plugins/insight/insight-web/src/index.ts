@@ -1,3 +1,4 @@
+export { insightDates } from './insight-dates.js';
 // @fasrun/plugin-insight-web: B13-B15 Personal Insights, C2 Observable Execution Traces, C13 Usage Insights & C16 Platform Telemetry (SF-8 T012, SF-9 T008).
 export type { WorkFeedbackRecord } from '@fasrun/plugin-insight-common';
 export { AdminTracesPage, type AdminTracesPageProps } from './AdminTracesPage.js';

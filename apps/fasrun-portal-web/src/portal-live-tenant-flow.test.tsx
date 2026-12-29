@@ -2432,3 +2432,21 @@ it('only requests the selected team directory and rejects mismatched organizatio
   });
   expect(get.mock.calls.every(([url]) => url === '/api/identity/v1/teams/a/directory')).toBe(true);
 });
+
+it('preserves custom calendar dates across the three personal report requests', async () => {
+  const { portalApi } = await import('./web/api/portal-api.js');
+  const request = vi.fn(() => Promise.resolve(Response.json({ items: [], totalCount: 0 })));
+  vi.stubGlobal('fetch', request);
+  try {
+    for (const page of ['activity', 'analytics', 'costs'] as const) {
+      const dates = ['2026-12-29', '2027-01-02'] as const;
+      await portalApi[page](dates, new AbortController().signal);
+      expect(request).toHaveBeenLastCalledWith(
+        expect.stringContaining('/me/' + page + '?fromDate=2026-12-29&toDate=2027-01-02&details=1'),
+        expect.anything(),
+      );
+    }
+  } finally {
+    vi.unstubAllGlobals();
+  }
+});

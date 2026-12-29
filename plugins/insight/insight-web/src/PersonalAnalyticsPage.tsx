@@ -1,10 +1,12 @@
 // B13 Personal Workbench Analytics Page: personal delivery + own-team summary, 8-channel entry habits, work types, and 5-stage conversion funnel (SF-9 T008, D-8, R-entry-010, R-insight-005, TC-UI-008).
 import { Clock, RefreshCw, User, Users, Info, ShieldCheck as Shield } from '@fasrun/ui';
 import type { InsightWork } from '@fasrun/plugin-insight-common';
-import { Surface, Drawer, Meter, Picker, Empty, spanLabel, useReport, type LoadReport } from './personal-insight-ui.js';
+import { Surface, Drawer, Meter, Picker, Empty, useReport, type LoadReport } from './personal-insight-ui.js';
 import { StageTimes, WeeklyThroughput, DeliveryFunnel, ProcessPassRates } from './DeliveryCharts.js';
 import { metrics, waitHours, checks, fixes, pct } from './personal-insight-metrics.js';
-import { useMemo, useState } from 'react';
+import { sampleInputs } from './insight-dates.js';
+import type { DateRange } from '@fasrun/ui';
+import { useCallback, useState } from 'react';
 import {
   computePersonalAnalytics,
   M5_USAGE_ENTRY_CHANNELS,
@@ -14,7 +16,7 @@ import {
   type UsageWorkType,
   type WorkFeedbackRecord,
 } from '@fasrun/plugin-insight-common';
-import { Activity, Card, CheckCircle2, Layers, TabularNumber } from '@fasrun/ui';
+import { Activity, Select, Card, CheckCircle2, Layers, TabularNumber } from '@fasrun/ui';
 import {
   XINGHE_M5_ATTRIBUTION_DAILY_RECORDS,
   XINGHE_INITIAL_WORK_FEEDBACKS,
@@ -73,29 +75,14 @@ export function PersonalAnalyticsPage({
   attributionRows = XINGHE_M5_ATTRIBUTION_DAILY_RECORDS,
   feedbacks = XINGHE_INITIAL_WORK_FEEDBACKS,
 }: PersonalAnalyticsPageProps) {
-  const initial = useMemo(() => {
-    if (report) return report;
-    const teamRows = attributionRows.filter(
-      (r) => r.orgId === orgId && (allowedTeamIds === null || allowedTeamIds.includes(r.teamId)),
-    );
-    const teamFeedbacks = feedbacks.filter(
-      (f) => f.orgId === orgId && (allowedTeamIds === null || allowedTeamIds.includes(f.teamId)),
-    );
-    return computePersonalAnalytics({
-      orgId,
-      scope: {
-        mode: scopeMode,
-        memberId,
-        teamIds: allowedTeamIds ? [...allowedTeamIds] : null,
-        fromDate: '2026-12-13',
-        toDate: '2026-12-15',
-      },
-      teamRows,
-      teamFeedbacks,
-    });
-  }, [report, orgId, memberId, scopeMode, allowedTeamIds, attributionRows, feedbacks]);
-
-  const state = useReport(initial, loadReport);
+  const sample = useCallback(
+    (period?: number | DateRange) =>
+      computePersonalAnalytics(
+        sampleInputs('analytics', period, { orgId, memberId, scopeMode, allowedTeamIds, attributionRows, feedbacks }),
+      ),
+    [orgId, memberId, scopeMode, allowedTeamIds, attributionRows, feedbacks],
+  );
+  const state = useReport(report, loadReport, sample);
   const analytics = state.value;
   const [search, setSearch] = useState('');
   const [view, choose] = useState('团队汇总');
@@ -181,35 +168,26 @@ export function PersonalAnalyticsPage({
       error={state.error}
       controls={
         <>
-          <div className="ip-period">
-            <button
-              aria-label="上一个月"
-              disabled={!loadReport || state.period <= -11}
-              onClick={() => void state.refresh(state.period - 1)}
-            >
-              «
-            </button>
-            <select
-              aria-label="统计月份"
-              value={state.period}
-              disabled={!loadReport}
-              onChange={(e) => void state.refresh(Number(e.target.value))}
-            >
-              {Array.from({ length: 12 }, (_, i) => (
-                <option key={i} value={-i}>
-                  {i === 0 ? '本月' : i === 1 ? '上月' : i + ' 个月前'}{' '}
-                  {state.period === -i && spanLabel(analytics.scope)}
-                </option>
-              ))}
-            </select>
-            <button
-              aria-label="下一个月"
-              disabled={state.period === 0}
-              onClick={() => void state.refresh(state.period + 1)}
-            >
-              »
-            </button>
-          </div>
+          <Select
+            aria-label="统计月份"
+            disabled={!state.available || state.busy}
+            value={state.custom ? '' : String(state.period)}
+            onValueChange={(v) => {
+              if (v) void state.refresh(Number(v));
+            }}
+          >
+            {state.custom && (
+              <option disabled value="">
+                自定义
+              </option>
+            )}
+            {Array.from({ length: 12 }, (_, i) => (
+              <option key={i} value={String(-i)}>
+                {i === 0 ? '本月' : i === 1 ? '上月' : i + ' 个月前'}
+              </option>
+            ))}
+          </Select>
+          {state.calendar('组织效能日期范围')}
           {state.button}
         </>
       }
@@ -324,7 +302,7 @@ export function PersonalAnalyticsPage({
       )}
       <div className="ip-pair">
         <StageTimes done={done} open={open} />
-        <WeeklyThroughput works={works} done={done} to={to} open={open} />
+        <WeeklyThroughput range={state.custom ? from : undefined} works={works} done={done} to={to} open={open} />
       </div>
       <div className="ip-pair">
         <DeliveryFunnel

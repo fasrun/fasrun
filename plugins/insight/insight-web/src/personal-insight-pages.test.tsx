@@ -175,7 +175,7 @@ it('selects the activity period with the shared combobox and keeps the last repo
     expect(loadReport).toHaveBeenCalledWith(7, expect.anything());
     expect(range.textContent).toBe('最近 7 天');
     expect(meta.textContent).toContain('最近 7 天');
-    const refresh = header.querySelector<HTMLButtonElement>('.ip-actions button:not([role=combobox])')!;
+    const refresh = header.querySelector<HTMLButtonElement>('.ip-actions .ip-refresh')!;
     await act(async () => {
       await Promise.resolve();
       refresh.click();
@@ -389,7 +389,7 @@ it('honors the team budget permission and never submits a personal weekly previe
     const ui = render(<PersonalCostsPage report={report} onSaveBudget={save} />);
     try {
       expect(ui.div.querySelector('.ip-team-budget')?.textContent).toContain(editable ? '调整预算' : '只读');
-      ui.click('.ip-actions button');
+      ui.click('.ip-actions > button');
       const field = ui.div.querySelector<HTMLInputElement>('input[name=limit0]')!;
       expect(field.disabled).toBe(!editable);
       field.value = '2500';
@@ -421,5 +421,52 @@ it('shows eight archive weeks, the longest stage, scoped funnel and process chec
     expect(ui.div.querySelector('[role=dialog]')?.textContent).toContain('第 1 次检查通过');
   } finally {
     ui.close();
+  }
+});
+
+it('keeps a custom reporting interval on refresh and links the single-day cost filter to the chart', async () => {
+  const range = ['2026-12-14', '2027-01-03'] as const;
+  const scope = { ...input.scope, fromDate: range[0], toDate: range[1] };
+  const report = { ...computePersonalCosts(input), details };
+  const loadReport = vi.fn().mockResolvedValue({ ...report, scope });
+  const ui = render(<PersonalCostsPage report={report} loadReport={loadReport} />);
+  try {
+    ui.click('[aria-label="开始日期"]');
+    ui.click('[aria-label="2026-12-14"]');
+    expect(loadReport).not.toHaveBeenCalled();
+    await act(async () => {
+      ui.div.querySelector<HTMLButtonElement>('[aria-label="2027-01-03"]')!.click();
+      await Promise.resolve();
+    });
+    expect(loadReport).toHaveBeenCalledWith(range, expect.anything());
+    expect(ui.div.querySelectorAll('.ip-chart button')).toHaveLength(21);
+    ui.click('[aria-label="工作明细日期"]');
+    expect(ui.div.querySelector<HTMLButtonElement>('[aria-label="2026-12-13"]')?.disabled).toBe(true);
+    ui.click('[aria-label="2026-12-15"]');
+    expect(ui.div.querySelector('.ip-chart button[aria-pressed=true]')?.getAttribute('aria-label')).toContain(
+      '2026-12-15',
+    );
+    expect(loadReport).toHaveBeenCalledTimes(1);
+  } finally {
+    ui.close();
+  }
+  const refresh = vi.fn().mockResolvedValue({ ...activity, scope });
+  const feed = render(<PersonalActivityPage report={activity} loadReport={refresh} />);
+  try {
+    feed.click('[aria-label="开始日期"]');
+    feed.click('[aria-label="2026-12-14"]');
+    await act(async () => {
+      feed.div.querySelector<HTMLButtonElement>('[aria-label="2027-01-03"]')!.click();
+      await Promise.resolve();
+    });
+    await act(async () => {
+      feed.div.querySelector<HTMLButtonElement>('.ip-refresh')!.click();
+      await Promise.resolve();
+    });
+    expect(refresh).toHaveBeenCalledTimes(2);
+    expect(refresh).toHaveBeenLastCalledWith(range, expect.anything());
+    expect(feed.div.querySelector('.ip-tabs-meta')?.textContent).toContain('2026-12-14 至 2027-01-03');
+  } finally {
+    feed.close();
   }
 });

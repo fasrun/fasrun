@@ -11,6 +11,8 @@ import {
   animateDrawerExit,
   overflowTooltip,
   Dialog,
+  DatePicker,
+  DateRangePicker,
   SlideOverDrawer,
   Button,
   Card,
@@ -453,4 +455,78 @@ it('locks close, backdrop and Escape together during modal submission', () => {
   } finally {
     unmount();
   }
+});
+
+describe('Calendar pickers', () => {
+  function calendar(element: ReactElement) {
+    const view = renderElement(element);
+    const byLabel = (label: string) => view.container.querySelector<HTMLElement>('[aria-label="' + label + '"]')!;
+    const click = (label: string) => act(() => byLabel(label).click());
+    const press = (label: string, key: string) =>
+      act(() => {
+        byLabel(label).dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true }));
+      });
+    return { ...view, byLabel, click, press };
+  }
+  it('steps from leap day into March with the keyboard and keeps a single panel', () => {
+    const change = vi.fn();
+    const { container, click, press, unmount } = calendar(<DatePicker value="2024-02-29" onValueChange={change} />);
+    try {
+      click('日期');
+      expect(container.querySelectorAll('.fr-date-month')).toHaveLength(1);
+      press('日期', 'ArrowRight');
+      press('日期', 'Enter');
+      expect(change).toHaveBeenCalledWith('2024-03-01');
+      expect(container.querySelector('[role=dialog]')).toBeNull();
+    } finally {
+      unmount();
+    }
+  });
+  it('shows consecutive months and commits one ordered range only after both dates are selected', () => {
+    const change = vi.fn();
+    const { container, byLabel, click, press, unmount } = calendar(
+      <DateRangePicker value={['2026-12-28', '2027-01-03']} onValueChange={change} />,
+    );
+    try {
+      click('结束日期');
+      expect((byLabel('结束日期') as HTMLInputElement).value).toBe('2027-01-03');
+      expect(container.querySelectorAll('.fr-date-month')).toHaveLength(2);
+      expect(container.querySelectorAll('button[data-range=true]')).toHaveLength(7);
+      press('结束日期', 'Escape');
+      click('开始日期');
+      click('2027-01-01');
+      expect(change).not.toHaveBeenCalled();
+      expect(document.activeElement).toBe(byLabel('结束日期'));
+      click('2026-12-31');
+      expect(change.mock.calls).toEqual([[['2026-12-31', '2027-01-01']]]);
+      expect(container.querySelector('[role=dialog]')).toBeNull();
+    } finally {
+      unmount();
+    }
+  });
+  it('cancels a partial range on outside press and supports same-day and end-only changes', () => {
+    const change = vi.fn();
+    const { byLabel, click, unmount } = calendar(
+      <DateRangePicker value={['2026-12-28', '2027-01-03']} onValueChange={change} />,
+    );
+    try {
+      click('选择日期');
+      click('下一年');
+      click('2027-12-10');
+      act(() => {
+        document.body.dispatchEvent(new Event('pointerdown', { bubbles: true }));
+      });
+      expect(change).not.toHaveBeenCalled();
+      expect((byLabel('开始日期') as HTMLInputElement).value).toBe('2026-12-28');
+      click('结束日期');
+      click('2027-01-02');
+      expect(change).toHaveBeenCalledWith(['2026-12-28', '2027-01-02']);
+      click('开始日期');
+      click('2026-12-28');
+      click('2026-12-28');
+      expect(change).toHaveBeenLastCalledWith(['2026-12-28', '2026-12-28']);
+    } finally {
+      unmount();
+    }
+  });
 });
