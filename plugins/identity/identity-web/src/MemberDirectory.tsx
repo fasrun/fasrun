@@ -250,9 +250,6 @@ export function MemberDirectory<M extends Member, T extends Team>({
         ) : active === 'invitations' ? (
           <section className="mi-sheet">
             <header>
-              <button className="mi-link" onClick={() => onSelect('members')}>
-                返回成员列表
-              </button>
               <nav>{memberTools}</nav>
               {createButton}
             </header>
@@ -374,8 +371,8 @@ export function MemberDirectory<M extends Member, T extends Team>({
                 </h2>
                 {inGroup ? (
                   <>
-                    {searchInput('搜索组内成员', '搜索用户名、邮箱', query, search)}
-                    {group && addGroupMember?.(group.code)}
+                    {roleView === '持有成员列表' && searchInput('搜索组内成员', '搜索用户名、邮箱', query, search)}
+                    {roleView === '持有成员列表' && group && addGroupMember?.(group.code)}
                   </>
                 ) : (
                   <>

@@ -13,6 +13,7 @@ export {
   Button,
   Card,
   CostDisplay,
+  OverlayPortal,
   FasrunThemeProvider,
   TabBar,
   TabularNumber,

@@ -11,7 +11,7 @@ import type { DirectoryCandidate, InvitationSummary } from '@fasrun/plugin-ident
 import { BASE_ROLES, APPROVAL_ROLES, GOVERNANCE_ROLES, RESOURCE_ROLES, roleLabelZh } from './role-labels.js';
 import { RoleOptions } from './RoleOptions.js';
 import { Assets, MemberDetails, RoleChecks, departmentPath, useMemberInfo, type Preview } from './MemberGovernance.js';
-import { Button, PenLine, SlideOverDrawer } from '@fasrun/ui';
+import { Button, OverlayPortal, PenLine, SlideOverDrawer } from '@fasrun/ui';
 import { MemberDirectory, type DirectoryView } from './MemberDirectory.js';
 import { TeamMemberTable } from './TeamMemberTable.js';
 import { memberStyles } from './member-styles.js';
@@ -67,7 +67,7 @@ export interface DirectoryData {
   invitations: (InvitationSummary & { canManage: boolean })[];
   runs: { id: string; provider: string; status: string; addedCount: number; createdAt: string }[];
   links: { id: string; externalUserId: string; provider: string }[];
-  accounts: { id: string; name: string }[];
+  accounts: { id: string; name: string; scopeType?: string }[];
 }
 export interface MemberApi {
   read?: <T>(path: string, signal: AbortSignal) => Promise<T>;
@@ -127,13 +127,20 @@ type Panel =
   | '撤销邀请';
 function canRemove(v: Person, team: string) {
   const local = v.roles.filter((r) => r.scopeType === 'team' && r.scopeRefId === team);
-  return local.length > 0 && local.every((r) => ['member', 'viewer'].includes(r.roleCode));
+  return local.length > 0 && local.every((r) => ['member', 'viewer', ...APPROVAL_ROLES].includes(r.roleCode));
 }
 function offboardSummary(r: MemberOffboardingResult) {
   const { step1AccountAndCredentials: a, step2Nodes: b, step3Works: c, step4Todos: d, step5Preservation: e } = r;
   return `5 步离职已完成 · ① 已停用账号，撤销 ${a.revokedSessionCount} 个会话、${a.revokedPatCount} 个 PAT · ② 吊销 ${b.revokedNodeIds.length} 个节点 · ③ 暂停 ${c.pausedWorkIds.length} 项工作 · ④ 转派 ${d.reassignedTodoIds.length} 条待办，升级 ${d.escalatedTodoIds.length} 条 · ⑤ ${e.historyPreserved ? '历史记录已保留' : '请核对历史记录'}`;
 }
-export function MemberManagement({
+export function MemberManagement(props: Parameters<typeof MemberWorkspace>[0]) {
+  return (
+    <OverlayPortal>
+      <MemberWorkspace {...props} />
+    </OverlayPortal>
+  );
+}
+function MemberWorkspace({
   api,
   orgName = '全部成员',
   canManageServiceAccounts = false,
@@ -159,8 +166,9 @@ export function MemberManagement({
   const [org, setOrg] = useState<{ base: DirectoryData; data?: DirectoryData; error?: string }>();
   const [retry, reload] = useState(0);
   const { loadOrganization, data: base } = api;
+  const needsDirectory = useOrganization || (scoped && api.data.canAdmin && tab === 'invitations');
   useEffect(() => {
-    if (!useOrganization || !loadOrganization) {
+    if (!needsDirectory || !loadOrganization) {
       setOrg(undefined);
       return;
     }
@@ -174,7 +182,7 @@ export function MemberManagement({
         if (!controller.signal.aborted) setOrg({ base, error: '组织目录加载失败' });
       });
     return () => controller.abort();
-  }, [useOrganization, loadOrganization, base, retry, canManageServiceAccounts]);
+  }, [needsDirectory, loadOrganization, base, retry, canManageServiceAccounts]);
   const loaded = org?.base === base ? org : undefined;
   const directory = useOrganization && loaded?.data ? loaded.data : base;
   const teams = directory.teams.filter((t) => t.canManage !== false);
@@ -254,12 +262,12 @@ export function MemberManagement({
   }, [panel, source, provider, api.candidates]);
   const serviceList = useMemberInfo<{ items: DirectoryData['accounts'] }>(
     api,
-    tab === 'service-accounts' && !admin && directory.teamId
+    (tab === 'service-accounts' || tab === 'invitations') && !admin && directory.teamId
       ? 'service-accounts?scopeType=team&scopeRefId=' + encodeURIComponent(directory.teamId)
       : '',
     directory,
   );
-  const pending = invitations.filter((i) => i.status === 'pending').length;
+  const pending = (organizationView ? invitations : base.invitations).filter((i) => i.status === 'pending').length;
   const teamOptions = teams.map((t) => (
     <option key={t.id} value={t.id}>
       {t.name}
@@ -373,7 +381,9 @@ export function MemberManagement({
                   leadMemberId: value('lead'),
                   ...(selected ? { revokePreviousLead: value('revokeLead') === 'on' } : {}),
                 }
-              : {}),
+              : selected && admin
+                ? { leadMemberId: null, revokePreviousLead: value('revokeLead') === 'on' }
+                : {}),
           },
           selected ? 'PATCH' : undefined,
         );
@@ -531,7 +541,10 @@ export function MemberManagement({
     <section className="mi fr-list-page member-directory" data-testid="page-admin-members">
       <style>{memberStyles}</style>
       <div className="mi-breadcrumb">
-        {orgName} / {base.teamId ? base.teams[0]?.name : '全部团队'}
+        {orgName} /{' '}
+        {!organizationView && base.teamId
+          ? (base.teams.find((t) => t.id === base.teamId)?.name ?? base.teams[0]?.name)
+          : '全部团队'}
       </div>
       <MemberDirectory
         view={tab}
@@ -653,7 +666,6 @@ export function MemberManagement({
         members={members}
         teams={directory.teams}
         onSelect={(next) => {
-          setOrganizationView(organizationView && next === 'invitations');
           setTab(next);
           fail('');
           setSecrets([]);
@@ -661,8 +673,13 @@ export function MemberManagement({
         }}
         tools={{
           invitations: { label: '待接受邀请', count: pending },
-          ...(admin && { sync: { label: '目录同步与关联', count: links.length } }),
-          ...(canAccounts && { 'service-accounts': { label: '服务账号', count: accounts.length } }),
+          ...(admin && { sync: { label: '目录同步与关联', count: loaded?.data?.links.length ?? links.length } }),
+          ...(canAccounts && {
+            'service-accounts': {
+              label: '服务账号',
+              count: serviceList?.data?.items.length ?? loaded?.data?.accounts.length ?? accounts.length,
+            },
+          }),
         }}
         create={
           (tab === 'members' || tab === 'invitations') && (admin || teams.length > 0)
@@ -711,7 +728,7 @@ export function MemberManagement({
           }}
         >
           <div className="mi mi-panel">
-            <form ref={dialog} onSubmit={(e) => void submit(e)}>
+            <form key={panel + ':' + target} ref={dialog} onSubmit={(e) => void submit(e)}>
               {person && (
                 <strong>
                   {person.name} · {person.email}
@@ -813,7 +830,9 @@ export function MemberManagement({
                             <option value="">未分配部门</option>
                             {directory.departments.map((d) => (
                               <option value={d.id} key={d.id}>
-                                {!directory.teamId && teams.find((t) => t.id === d.teamId)?.name + ' / '}
+                                {!directory.teamId &&
+                                  directory.teams.find((t) => t.id === d.teamId)?.name &&
+                                  directory.teams.find((t) => t.id === d.teamId)?.name + ' / '}
                                 {departmentPath(directory, d.id)}
                               </option>
                             ))}

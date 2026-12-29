@@ -252,7 +252,7 @@ describe('Immutable authorization records, instant revocation & short-lived Agen
                 authorize: (input) => provider.authorize!(input),
               });
               router.use((app) => {
-                registerAuthorizationRevocationRoute(app, authorizationService);
+                registerAuthorizationRevocationRoute(app, authorizationService, (input) => provider.authorize!(input));
                 return Promise.resolve();
               });
             },

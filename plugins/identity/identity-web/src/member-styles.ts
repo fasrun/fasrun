@@ -136,7 +136,8 @@ export const directoryStyles = `
 .member-directory .tm-node span:last-child{margin-left:auto;font-size:12px;color:var(--muted)}
 .member-directory .tm-root .tm-node{flex:1;min-width:0;padding:0}
 .member-directory .tm-root button:not(.tm-node){padding:0;width:26px}
-.member-directory .tm-branches .tm-node{padding-left:26px}
+.member-directory .tm-branch:not(:has(> button[aria-expanded])){padding-inline-start:26px}
+.member-directory .tm-badges>span:not(:has(>span)){padding:2px 7px;color:var(--brand);background:var(--blue)}
 .member-directory .tm-branches svg{color:var(--brand)}
 .member-directory .tm-nodes :is([data-active=true],[aria-pressed=true],[aria-pressed=true]:hover){background:var(--blue);color:var(--brand);font-weight:600}
 .member-directory .tm-node[aria-pressed=true] :is(svg,span){color:inherit}
@@ -190,10 +191,11 @@ export const directoryStyles = `
 .member-directory .tm-main>footer button{min-width:28px;border:1px solid var(--line)}
 .member-directory .tm-main>footer [aria-current]{background:var(--blue);color:var(--brand);border-color:var(--brand)}
 .member-directory .tm-empty{display:grid;justify-items:center;align-content:center;width:100%;padding:32px 12px;color:var(--muted)}
-.member-directory .tm-editor :is(header,footer){display:flex;align-items:center;justify-content:space-between}
-.member-directory .tm-editor{--bg:var(--paper)}
-.member-directory .tm-editor form{display:grid;gap:14px;overflow-wrap:anywhere}
-.member-directory .tm-editor p{margin:0}
+.mi.tm-editor :is(header,footer){display:flex;align-items:center;justify-content:space-between}
+.mi.tm-editor{--bg:var(--fasrun-color-surface)}
+.mi.tm-editor button.tm-primary{color:var(--fasrun-color-accent-contrast);background:var(--fasrun-color-accent);border:0;border-radius:var(--fasrun-radius-sm);padding:var(--fasrun-space-2) var(--fasrun-space-3)}
+.mi.tm-editor form{display:grid;gap:14px;overflow-wrap:anywhere}
+.mi.tm-editor p{margin:0}
 @container (max-width:1140px){
  .member-directory .tm-person{max-width:260px}
  .member-directory .tm-scroll :is(th,td):nth-child(n+3){padding-inline:10px}

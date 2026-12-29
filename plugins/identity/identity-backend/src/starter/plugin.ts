@@ -1,4 +1,5 @@
 // Assembly only (tech plan 2.1): wires the services the plugin needs to its application layer.
+import { isRestrictedCredential } from '../application/credential-policy.js';
 import { authProviderRegistryRef } from '@fasrun/backend-defaults';
 import {
   coreServices,
@@ -8,6 +9,7 @@ import {
 } from '@fasrun/backend-plugin-api';
 import {
   APPROVAL_PERMISSIONS,
+  TEAM_SERVICE_SCOPES,
   PLATFORM_ONLY_PERMISSIONS,
   buildOAuthServerMetadata,
   type OAuthAuthorizationServerMetadata,
@@ -110,6 +112,7 @@ export function registerEffectivePermissionsRoute(server: FastifyInstance, authz
 export function registerAuthorizationRevocationRoute(
   server: FastifyInstance,
   authorizationService: AuthorizationService,
+  authorize: AuthService['authorize'],
   prefix = '',
 ): void {
   server.post(
@@ -130,6 +133,22 @@ export function registerAuthorizationRevocationRoute(
       }
       const params = request.params as { id: string };
       const body = (request.body ?? {}) as { reason?: string };
+      const target = await authorizationService.getRecord(principal.orgId, params.id);
+      if (!target)
+        throw new FasrunError(ErrorCodes.NOT_FOUND, '授权记录不存在', {
+          problemCode: 'identity.authorization_record_not_found',
+        });
+      const { scopeType, scopeRefId } = target;
+      const team = principal.serviceScope?.scopeType === 'team' ? principal.serviceScope.scopeRefId : undefined;
+      if (
+        (team && (scopeType !== 'team' || team !== scopeRefId)) ||
+        scopeType === 'personal' ||
+        (scopeType === 'organization' && scopeRefId !== principal.orgId) ||
+        !(await authorize?.({ principal, permission: 'work.intervene', scopeType, scopeId: scopeRefId }))?.allowed
+      )
+        throw new FasrunError(ErrorCodes.FORBIDDEN, '无权吊销该范围的授权', {
+          problemCode: 'identity.scope_forbidden',
+        });
       const revocation = await authorizationService.revokeRecord({
         orgId: principal.orgId,
         authorizationRecordId: params.id,
@@ -341,6 +360,11 @@ export function createIdentityAuthProvider(options: {
           principalId: verified.serviceAccount.id,
           orgId: verified.serviceAccount.orgId,
           kind: 'service',
+          credentialKind: 'service',
+          serviceScope: {
+            scopeType: verified.serviceAccount.scopeType,
+            scopeRefId: verified.serviceAccount.scopeRefId,
+          },
           scopes: verified.scopes,
         };
       }
@@ -391,6 +415,14 @@ export function createIdentityAuthProvider(options: {
         if (input.permission === 'authenticated') {
           return { allowed: true, matchedRule: 'identity.service_account_authenticated' };
         }
+        const service = input.principal.serviceScope;
+        if (
+          service?.scopeType === 'team' &&
+          (!TEAM_SERVICE_SCOPES.has(input.permission) ||
+            input.scopeType !== 'team' ||
+            input.scopeId !== service.scopeRefId)
+        )
+          return { allowed: false, matchedRule: 'identity.scope_forbidden' };
         if (APPROVAL_PERMISSIONS.has(input.permission) || PLATFORM_ONLY_PERMISSIONS.has(input.permission)) {
           return {
             allowed: false,
@@ -412,10 +444,8 @@ export function createIdentityAuthProvider(options: {
       if (input.permission === 'authenticated') {
         return { allowed: true, matchedRule: 'identity.authenticated' };
       }
-      const { credentialKind, scopes } = input.principal;
-      const restricted =
-        credentialKind === 'pat' ||
-        (credentialKind !== 'oidc' && scopes?.length && !scopes.includes('openid') && !scopes.includes('*'));
+      const { scopes } = input.principal;
+      const restricted = isRestrictedCredential(input.principal);
       if (input.principal.kind === 'member' && restricted && !scopes?.includes(input.permission)) {
         return {
           allowed: false,

@@ -239,7 +239,28 @@ export function createPlatformAdminService(options: CreatePlatformAdminServiceOp
 
     async updateOrganization(input) {
       const registry = await loadOrgRegistry();
-      const existing = registry.find((r) => r.orgId === input.orgId);
+      let existing = registry.find((r) => r.orgId === input.orgId);
+      if (!existing && input.orgId !== PLATFORM_ORG_ID) {
+        const org = await options.directoryRepository.getOrganization(input.orgId);
+        if (org) {
+          existing = {
+            orgId: org.id,
+            name: org.name,
+            slug: org.slug,
+            status: org.archivedAt ? 'archived' : org.deactivatedAt ? 'deactivated' : 'active',
+            firstAdminMemberId: null,
+            firstAdminEmail: null,
+            initialMonthlyBudgetUsd: null,
+            maxPatDays: org.maxPatDays,
+            deactivatedAt: org.deactivatedAt,
+            archivedAt: org.archivedAt,
+            retentionCleanupAfter: org.retentionCleanupAfter,
+            createdAt: org.createdAt,
+            updatedAt: org.updatedAt,
+          };
+          registry.push(existing);
+        }
+      }
       if (
         !existing ||
         existing.status === 'archived' ||

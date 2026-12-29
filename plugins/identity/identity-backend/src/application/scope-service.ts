@@ -3,6 +3,7 @@ import type { AuditService, AuthenticatedPrincipal, AuthService } from '@fasrun/
 import { ErrorCodes, FasrunError, isId, PLATFORM_ORG_ID } from '@fasrun/contracts-core';
 import {
   isAdminConsoleRole,
+  TEAM_SERVICE_SCOPES,
   type AccessibleScopesResponse,
   type BuiltInRoleCode,
   type Member,
@@ -416,6 +417,14 @@ export function installScopeAwareAuthGuard(
     }
 
     request.fasrunPrincipal = principal;
+    if (
+      principal.serviceScope?.scopeType === 'team' &&
+      decl.permission !== 'authenticated' &&
+      !TEAM_SERVICE_SCOPES.has(decl.permission)
+    )
+      throw new FasrunError(ErrorCodes.FORBIDDEN, '团队服务账号不可操作组织资源', {
+        problemCode: 'identity.scope_forbidden',
+      });
     deps.onPrincipalResolved?.(principal);
 
     if (deps.auth.authorize) {

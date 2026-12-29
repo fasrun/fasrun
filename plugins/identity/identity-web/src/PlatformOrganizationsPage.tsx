@@ -64,6 +64,8 @@ export function PlatformOrganizationsPage({
   const [localOrgs, setLocalOrgs] = useState<readonly PlatformOrganizationSummary[]>(
     initialOrgs ?? XINGHE_PLATFORM_ORGANIZATIONS,
   );
+  const [editError, setEditError] = useState<string | null>(null);
+  const [revoking, setRevoking] = useState<PlatformRoles['items'][number]>();
   const [editing, edit] = useState<PlatformOrganizationSummary>();
   const [rolesTab, toggle] = useState(false),
     [roles, setRoles] = useState<PlatformRoles>(),
@@ -91,12 +93,14 @@ export function PlatformOrganizationsPage({
     };
   }, [rolesTab, readRoles]);
   async function change(path: string, body: object) {
-    if (!readRoles || !writeRole) return;
+    if (busy || !readRoles || !writeRole) return;
+    setNotice(null);
     working(true);
     setError(null);
     try {
       await writeRole(path, body);
       setRoles(await readRoles());
+      setNotice(path === 'assign' ? '已授予平台角色' : '已撤销平台角色');
     } catch (e) {
       setError(e instanceof Error ? e.message : '操作失败');
     } finally {
@@ -104,15 +108,18 @@ export function PlatformOrganizationsPage({
     }
   }
   async function save(orgId: string, body: object, restore = false) {
-    if (!updateOrg) return;
+    if (busy || !updateOrg) return;
+    setNotice(null);
+    setEditError(null);
     working(true);
     setError(null);
     try {
       const { organization } = await updateOrg(orgId, body, restore);
       setLocalOrgs((rows) => rows.map((r) => (r.orgId === orgId ? organization : r)));
       edit(undefined);
+      setNotice(restore ? '已重新启用组织' : '已保存组织配额');
     } catch (e) {
-      setError(e instanceof Error ? e.message : '保存失败');
+      (restore ? setError : setEditError)(e instanceof Error ? e.message : '保存失败');
     } finally {
       working(false);
     }
@@ -271,6 +278,8 @@ export function PlatformOrganizationsPage({
             variant={rolesTab === !!i ? 'primary' : 'secondary'}
             onClick={() => {
               toggle(!!i);
+              setNotice(null);
+              setEditError(null);
               setError(null);
             }}
           >
@@ -282,6 +291,21 @@ export function PlatformOrganizationsPage({
         <Card title="平台管理员与审计员">
           <p>平台管理员与平台审计员互斥。至少保留一位活跃平台管理员。</p>
           {error && <p role="alert">{error}</p>}
+          {notice && <p role="status">{notice}</p>}
+          {revoking && (
+            <ConfirmDialog
+              title="撤销平台角色"
+              confirmLabel="确认撤销"
+              onClose={() => setRevoking(undefined)}
+              onConfirm={() => {
+                setRevoking(undefined);
+                void change(revoking.id + '/revoke', {});
+              }}
+            >
+              确认撤销{roles?.members.find((m) => m.id === revoking.memberId)?.name ?? revoking.memberId}的
+              {roleLabelZh(revoking.roleCode)}角色？
+            </ConfirmDialog>
+          )}
           {roles ? (
             <>
               <select
@@ -318,7 +342,7 @@ export function PlatformOrganizationsPage({
                           (r) => r.roleCode === 'platform_admin' && roles.members.some((m) => m.id === r.memberId),
                         ).length <= 1)
                     }
-                    onClick={() => void change(a.id + '/revoke', {})}
+                    onClick={() => setRevoking(a)}
                   >
                     撤销
                   </Button>
@@ -332,7 +356,15 @@ export function PlatformOrganizationsPage({
       ) : (
         <>
           {editing && (
-            <SlideOverDrawer title="编辑组织配额" onClose={() => edit(undefined)}>
+            <SlideOverDrawer
+              title="编辑组织配额"
+              onClose={() => {
+                if (!busy) {
+                  edit(undefined);
+                  setEditError(null);
+                }
+              }}
+            >
               <form
                 style={{ display: 'grid', gap: 'var(--fasrun-space-4)' }}
                 onSubmit={(e) => {
@@ -373,7 +405,7 @@ export function PlatformOrganizationsPage({
                     defaultValue={editing.maxPatDays}
                   />
                 </label>
-                {error && <p role="alert">{error}</p>}
+                {editError && <p role="alert">{editError}</p>}
                 <Button disabled={busy} type="submit">
                   保存
                 </Button>
@@ -610,7 +642,19 @@ export function PlatformOrganizationsPage({
                           : ''}
                       </div>
                     </div>
-                    {updateOrg && org.status !== 'archived' && <Button onClick={() => edit(org)}>编辑配额</Button>}
+                    {updateOrg && org.status !== 'archived' && (
+                      <Button
+                        disabled={busy}
+                        onClick={() => {
+                          setError(null);
+                          setEditError(null);
+                          setNotice(null);
+                          edit(org);
+                        }}
+                      >
+                        编辑配额
+                      </Button>
+                    )}
                     {updateOrg && org.status === 'deactivated' && (
                       <Button disabled={busy} onClick={() => void save(org.orgId, {}, true)}>
                         重新启用

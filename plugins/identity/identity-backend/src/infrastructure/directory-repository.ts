@@ -1,6 +1,6 @@
 // Infrastructure repository for identity directory and local admin tables (SF-5 T003, D-2, D-3).
 // Row types stay strictly inside infrastructure/; methods map to @fasrun/plugin-identity-common contracts.
-import type { OrgScopedDatabaseService } from '@fasrun/backend-defaults';
+import type { DatabaseTransaction, OrgScopedDatabaseService } from '@fasrun/backend-defaults';
 import { newId, PLATFORM_ORG_ID } from '@fasrun/contracts-core';
 import type {
   ExternalAccountLink,
@@ -13,8 +13,33 @@ import type {
 } from '@fasrun/plugin-identity-common';
 import { and, eq, sql } from 'drizzle-orm';
 import type { LocalAdminRecord, LocalAdminRepository } from '../application/local-admin.js';
-import { externalAccountLink, localAdminAccount, member, organization, team, teamMember } from './schema/index.js';
+import {
+  externalAccountLink,
+  localAdminAccount,
+  member,
+  organization,
+  team,
+  teamDepartment,
+  teamMember,
+} from './schema/index.js';
 
+async function clearLeader(tx: DatabaseTransaction, orgId: string, id: string, teamId?: string) {
+  const updatedAt = new Date();
+  await tx
+    .update(teamDepartment)
+    .set({ leadMemberId: null, updatedAt, version: sql`${teamDepartment.version}+1` })
+    .where(
+      and(
+        eq(teamDepartment.orgId, orgId),
+        eq(teamDepartment.leadMemberId, id),
+        teamId ? eq(teamDepartment.teamId, teamId) : undefined,
+      ),
+    );
+  await tx
+    .update(team)
+    .set({ leadMemberId: null, updatedAt, version: sql`${team.version}+1` })
+    .where(and(eq(team.orgId, orgId), eq(team.leadMemberId, id), teamId ? eq(team.id, teamId) : undefined));
+}
 export interface OrganizationRecord {
   readonly id: string;
   readonly orgId: string;
@@ -138,7 +163,7 @@ export interface IdentityDirectoryRepository extends LocalAdminRepository {
   updateTeam(
     orgId: string,
     id: string,
-    fields: { name?: string; slug?: string; leadMemberId?: string },
+    fields: { name?: string; slug?: string; leadMemberId?: string | null },
   ): Promise<Team | undefined>;
   deactivateTeam(orgId: string, id: string): Promise<Team | undefined>;
   removeMemberFromTeam(orgId: string, teamId: string, memberId: string): Promise<void>;
@@ -358,6 +383,7 @@ export function createIdentityDirectoryRepository(database: OrgScopedDatabaseSer
     },
     async removeMemberFromTeam(orgId, teamId, memberId) {
       await database.withOrg(orgId, async (tx) => {
+        await clearLeader(tx, orgId, memberId, teamId);
         await tx
           .delete(teamMember)
           .where(and(eq(teamMember.orgId, orgId), eq(teamMember.teamId, teamId), eq(teamMember.memberId, memberId)));
@@ -383,6 +409,7 @@ export function createIdentityDirectoryRepository(database: OrgScopedDatabaseSer
     async deactivateMember(orgId, memberId) {
       return database.withOrg(orgId, async (tx) => {
         const now = new Date();
+        await clearLeader(tx, orgId, memberId);
         const [updated] = await tx
           .update(member)
           .set({ deactivatedAt: now, updatedAt: now })

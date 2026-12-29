@@ -55,6 +55,7 @@ export {
   createMemberOffboardingService,
   type CreateMemberOffboardingServiceOptions,
 } from './application/member-offboarding-service.js';
+export { isRestrictedCredential } from './application/credential-policy.js';
 export {
   createServiceAccountService,
   generateServiceAccountPlaintextToken,

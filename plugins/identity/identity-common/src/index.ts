@@ -17,6 +17,7 @@ export {
   DYNAMIC_PRINCIPAL_DOMAINS,
   PERMISSION_MATRIX_VERSION,
   PERMISSION_POINTS,
+  TEAM_SERVICE_SCOPES,
   type AuthzCheckRequest,
   type AuthzDecision,
   type AuthzResourceContext,

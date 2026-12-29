@@ -1,4 +1,4 @@
-import { Select } from '@fasrun/ui';
+import { OverlayPortal, Select } from '@fasrun/ui';
 // C4 Members, Roles, Directory Sync, Service Accounts & 5-Step Offboarding Page (SF-8 T011, D-9, R-identity-007, TC-UI-006).
 import { useState, type FormEvent } from 'react';
 import {
@@ -306,7 +306,11 @@ export function AdminMembersRolesPage(props: AdminMembersRolesPageProps) {
     ) : (
       <p>正在加载成员与团队…</p>
     );
-  return <PreviewMembers key={JSON.stringify([props.orgName, props.previewTeamId, props.canAdmin])} {...props} />;
+  return (
+    <OverlayPortal>
+      <PreviewMembers key={JSON.stringify([props.orgName, props.previewTeamId, props.canAdmin])} {...props} />
+    </OverlayPortal>
+  );
 }
 function PreviewMembers({
   orgName = '星河科技',
@@ -571,6 +575,7 @@ function PreviewMembers({
 
   const toolPanels = (
     <>
+      {activeTab === 'invitations' && <p>暂无邀请记录</p>}
       {activeTab === 'members' ? (
         <div data-testid="c4-tab-members">
           {roleFeedback ? (
@@ -991,6 +996,9 @@ function PreviewMembers({
   return (
     <div data-testid="page-admin-members" className="fr-list-page member-directory">
       <style>{memberStyles}</style>
+      <div className="mi-breadcrumb">
+        {orgName} / {organizationView || !previewTeamId ? '全部团队' : teamName}
+      </div>
       <MemberDirectory
         teamPanel={
           !organizationView && (
@@ -1076,12 +1084,12 @@ function PreviewMembers({
           );
         }}
         onSelect={(tab) => {
-          setOrganizationView(false);
           setActiveTab(tab);
         }}
         members={directoryMembers}
         teams={directoryTeams}
         tools={{
+          invitations: { label: '待接受邀请', count: 0 },
           ...(canAdmin && { sync: { label: '目录同步与关联', count: unconfirmedLinksCount } }),
           ...(canManageServiceAccounts && {
             'service-accounts': { label: '服务账号', count: activeServiceAccountsCount },

@@ -531,6 +531,35 @@ describe('Personal Settings, <= 90-Day PAT, Logout & Platform Admin Isolation (T
       true,
     );
 
+    // Bootstrap tenants exist in the directory without a platform registry entry.
+    const platformRoot = '/api/identity/v1/platform/organizations/';
+    const quota = await host.backend.server.inject({
+      method: 'PATCH',
+      url: platformRoot + orgA.id,
+      headers,
+      payload: { maxPatDays: 60, initialMonthlyBudgetUsd: 900 },
+    });
+    expect(quota.statusCode, quota.body).toBe(200);
+    expect(quota.json()).toMatchObject({
+      organization: { orgId: orgA.id, maxPatDays: 60, initialMonthlyBudgetUsd: 900 },
+    });
+    expect(
+      (await host.governanceBudgetService.listBudgetUsageSummaries(orgA.id)).some((b) => b.policy.monthlyLimit === 900),
+    ).toBe(true);
+    const archived = await directoryRepo.createOrganization({
+      name: '初装团队',
+      slug: 'legacy-team',
+      createdBy: 'sys',
+    });
+    await directoryRepo.deactivateOrganization(archived.id);
+    const restored = await host.backend.server.inject({
+      method: 'POST',
+      url: platformRoot + archived.id + '/reactivate',
+      headers,
+      payload: {},
+    });
+    expect(restored.statusCode, restored.body).toBe(200);
+    expect(restored.json()).toMatchObject({ organization: { orgId: archived.id, status: 'active' } });
     const orgUrl = '/api/identity/v1/platform/organizations/' + provBody.organization.orgId;
     const edit = await host.backend.server.inject({
       method: 'PATCH',

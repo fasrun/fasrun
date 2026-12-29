@@ -378,6 +378,8 @@ export type OffboardingTodoReassignHook = (input: {
     readonly teamId: string;
     readonly kind: string;
     readonly currentAssignees: readonly string[];
+    readonly triggerMemberId?: string | undefined;
+    readonly approvalCandidates?: readonly string[] | undefined;
   }) => Promise<{
     readonly assigneeMemberIds: readonly string[];
     readonly escalatedToTeamLead: boolean;

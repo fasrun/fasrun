@@ -382,7 +382,7 @@ describe('TC-UI-010 · R-entry-011.S1/S2', () => {
           new PointerEvent('pointerover', { bubbles: true, pointerType: 'mouse' }),
         );
       });
-      expect(find('scope-switcher-trigger')?.textContent).toContain('选择团队');
+      expect(find('scope-switcher-trigger')?.textContent).toContain('全部团队');
       expect(find('scope-switcher-popover')?.textContent).toContain('全部团队');
       expect(find('scope-switcher-popover')?.textContent).toContain('业务研发组');
       key('Escape');

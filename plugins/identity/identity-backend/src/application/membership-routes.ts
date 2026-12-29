@@ -6,6 +6,7 @@ import {
   serviceAccountToken,
   teamMember,
 } from '../infrastructure/schema/index.js';
+import { isRestrictedCredential } from './credential-policy.js';
 import { roleSet, batch, changeRoles, platformGrant, checkDelegate } from './membership-grants.js';
 import { delegated, authorizeGrant, validateDepartment } from './invitation-service.js';
 import type { FastifyInstance, FastifyRequest, FastifyReply } from 'fastify';
@@ -103,18 +104,11 @@ export function membershipRoutes(
             (principal.orgId === PLATFORM_ORG_ID) !== path.startsWith('/platform/')
           )
             denied();
-          if (
-            access === 'view' &&
-            principal.credentialKind !== 'oidc' &&
-            principal.scopes?.length &&
-            !principal.scopes.includes('work.view')
-          )
+          if (access === 'view' && isRestrictedCredential(principal) && !principal.scopes?.includes('work.view'))
             denied();
           // Authenticated directory endpoints also accept OIDC team leads. PATs still require member.manage.
-          const { credentialKind, scopes } = principal;
-          const restricted =
-            credentialKind === 'pat' ||
-            (credentialKind !== 'oidc' && scopes?.length && !scopes.includes('openid') && !scopes.includes('*'));
+          const { scopes } = principal;
+          const restricted = isRestrictedCredential(principal);
           if (access === 'directory' && restricted && !scopes?.includes('member.manage')) denied();
           const { orgId } = principal,
             actorId = principal.memberId ?? principal.principalId;
@@ -152,12 +146,7 @@ export function membershipRoutes(
           const active = (await dir.listTeams(orgId))
             .filter((t) => !t.deactivatedAt && (admin || teams.includes(t.id)))
             .map((t) => t.id);
-          if (
-            !admin &&
-            access !== 'view' &&
-            (access === 'admin' || !active.length || (restricted && !principal.scopes?.includes('member.manage')))
-          )
-            denied();
+          if (!admin && access !== 'view' && (access === 'admin' || !active.length || restricted)) denied();
           const m = { orgId, actorId, admin, teams: active, requestId: String(req.id) };
           const result = await run({ m, req, store, body: req.body, id: (req.params as { id: string }).id });
           if (method === 'POST' && ['/teams', '/members', '/invitations'].includes(path)) reply.code(201);
@@ -218,7 +207,7 @@ export function membershipRoutes(
               r.scopeType === 'team' && r.scopeRefId === teamId && r.roleCode === 'team_lead' && r.memberId === p.id,
           ),
       );
-      const lead = leads.find((p) => p.id === designated) ?? leads[0];
+      const lead = leads.find((p) => p.id === designated);
       return {
         leadMemberId: lead?.id,
         leadName: lead?.name,
@@ -567,20 +556,26 @@ export function membershipRoutes(
   route('PATCH', '/teams/:id', 'lead', async ({ m, id, body }) =>
     invitationTransaction(db, m.orgId, async (s) => {
       if (!m.teams.includes(id)) denied();
-      const input = teamForm.partial().extend({ revokePreviousLead: z.boolean().optional() }).strict().parse(body);
-      if (input.leadMemberId) {
-        if (!m.admin) denied();
-        const person = await s.directory.getMemberById(m.orgId, input.leadMemberId);
-        if (!person || person.deactivatedAt) denied();
+      const input = teamForm
+        .partial()
+        .extend({ leadMemberId: z.string().min(1).nullish(), revokePreviousLead: z.boolean().optional() })
+        .strict()
+        .parse(body);
+      if ((input.leadMemberId !== undefined || input.revokePreviousLead) && !m.admin) denied();
+      if (input.leadMemberId !== undefined) {
+        if (input.leadMemberId) {
+          const person = await s.directory.getMemberById(m.orgId, input.leadMemberId);
+          if (!person || person.deactivatedAt) denied();
+          await grant(s, m, person.id, 'team_lead', [id]);
+        }
         const leads = (await s.roles.listAllActiveRoleAssignments(m.orgId)).filter(
           (a) => a.roleCode === 'team_lead' && a.scopeType === 'team' && a.scopeRefId === id,
         );
         const designated = (await s.directory.listTeams(m.orgId)).find((t) => t.id === id)?.leadMemberId;
         const roster = await teamDepartments(s.db, m.orgId, id).read();
         const activeLeads = roster.members.filter((p) => !p.deactivatedAt && leads.some((a) => a.memberId === p.id));
-        const previous = activeLeads.find((p) => p.id === designated) ?? activeLeads[0];
-        await grant(s, m, person.id, 'team_lead', [id]);
-        if (input.revokePreviousLead && previous && previous.id !== person.id) {
+        const previous = activeLeads.find((p) => p.id === designated);
+        if (input.revokePreviousLead && previous && previous.id !== input.leadMemberId) {
           const assignment = leads.find((a) => a.memberId === previous.id)!;
           await s.roles.revokeRoleAssignment(m.orgId, assignment.id);
           await service.audit(m, 'role_revoked', {
@@ -596,7 +591,7 @@ export function membershipRoutes(
       const team = await s.directory.updateTeam(m.orgId, id, {
         ...(input.name ? { name: input.name } : {}),
         ...(input.slug ? { slug: input.slug } : {}),
-        ...(input.leadMemberId ? { leadMemberId: input.leadMemberId } : {}),
+        ...(input.leadMemberId !== undefined ? { leadMemberId: input.leadMemberId } : {}),
       });
       await service.audit(m, 'team_updated', { id, ...input });
       return { team };
@@ -658,7 +653,7 @@ export function membershipRoutes(
           const roles = await s.roles.listActiveRoleAssignments(m.orgId, memberId);
           const local = roles.filter((a) => a.scopeType === 'team' && a.scopeRefId === id);
           if (!m.admin && roles.some((a) => a.roleCode === 'team_lead' || a.roleCode === 'org_admin')) denied();
-          if (!m.admin && local.some((a) => !['viewer', 'member'].includes(a.roleCode))) denied();
+          if (!m.admin && local.some((a) => !delegated.has(a.roleCode))) denied();
           if (remove) {
             for (const a of local) await s.roles.revokeRoleAssignment(m.orgId, a.id);
             await s.directory.removeMemberFromTeam(m.orgId, id, memberId);
@@ -738,6 +733,7 @@ export function membershipRoutes(
       })
       .parse(req.query);
     const principalId = q.memberId ?? m.actorId;
+    if (principalId !== m.actorId && (!req.fasrunPrincipal || isRestrictedCredential(req.fasrunPrincipal))) denied();
     const scopeRefId =
       q.scopeRefId ?? (q.scopeType === 'team' ? q.teamId : q.scopeType === 'personal' ? principalId : m.orgId);
     if (
@@ -753,8 +749,7 @@ export function membershipRoutes(
       !m.admin &&
       (q.scopeType !== 'team' ||
         !m.teams.includes(scopeRefId) ||
-        !(await dir.listMembersInTeam(m.orgId, scopeRefId)).some((p) => p.id === principalId) ||
-        req.fasrunPrincipal?.credentialKind === 'pat')
+        !(await dir.listMembersInTeam(m.orgId, scopeRefId)).some((p) => p.id === principalId))
     )
       denied();
     if (!(await dir.getMemberById(m.orgId, principalId))) denied();

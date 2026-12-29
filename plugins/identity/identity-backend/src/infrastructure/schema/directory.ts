@@ -117,6 +117,8 @@ export const teamDepartment = identitySchema.table(
       columns: [t.orgId, t.leadMemberId],
       foreignColumns: [member.orgId, member.id],
     }),
+    // 0016 also sets NULLS NOT DISTINCT for root siblings. Drizzle only
+    // exposes nullsNotDistinct() on constraints, which cannot be partial.
     uniqueIndex('uq_active_department_sibling')
       .on(t.orgId, t.teamId, t.parentId, t.name)
       .where(sql`${t.archivedAt} is null`),

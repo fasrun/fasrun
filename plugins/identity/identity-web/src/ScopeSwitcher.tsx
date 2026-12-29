@@ -63,9 +63,28 @@ export function ScopeSwitcher({
   const cancelClose = () => window.clearTimeout(closeTimer.current);
   useEffect(() => cancelClose, [open]);
   const card = variant === 'workspace-card';
+  const wrapper = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!card || !open) return;
+    const outside = (e: PointerEvent) => {
+      if (e.target instanceof Node && !wrapper.current?.contains(e.target)) setOpen(false);
+    };
+    const escape = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        setOpen(false);
+        trigger.current?.focus();
+      }
+    };
+    document.addEventListener('pointerdown', outside, true);
+    document.addEventListener('keydown', escape);
+    return () => {
+      document.removeEventListener('pointerdown', outside, true);
+      document.removeEventListener('keydown', escape);
+    };
+  }, [card, open]);
   const prefix = card ? 'sidebar-scope' : variant === 'breadcrumb' ? 'breadcrumb-scope' : 'scope-switcher';
   const org = activeOrg?.name ?? msg('选择组织'),
-    team = activeTeam?.name ?? (!account && activeOrg?.allTeamsOption ? msg('全部团队') : msg('选择团队'));
+    team = activeTeam?.name ?? (activeOrg?.allTeamsOption ? msg('全部团队') : msg('选择团队'));
   const label = org + ' / ' + team;
   function choose(id: string | null, orgId = currentOrgId) {
     setOpen(false);
@@ -143,6 +162,7 @@ export function ScopeSwitcher({
   return (
     <div
       style={account ? undefined : { position: 'relative', minWidth: 0 }}
+      ref={wrapper}
       data-testid={prefix}
       className={account ? 'fr-account-scope' : undefined}
       onPointerEnter={account ? cancelClose : undefined}

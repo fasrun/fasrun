@@ -102,11 +102,16 @@ export function MemberDetails({
   badges: ReactNode;
 }) {
   const tabs = ['资料与部门角色', '生效权限', '外部账号与审批授权', '资产与离职交接'];
+  const orgId = api?.orgId ?? data.orgId ?? '';
   const [tab, select] = useState(0),
-    [scope, setScope] = useState(data.teamId || api?.orgId || ''),
+    [selectedScope, setScope] = useState(''),
     [busy, setBusy] = useState(false),
     [notice, setNotice] = useState('');
-  const team = scope !== api?.orgId;
+  const scope =
+    selectedScope && ((data.canAdmin && selectedScope === orgId) || p.teams.some((t) => t.id === selectedScope))
+      ? selectedScope
+      : data.teamId || (data.canAdmin ? orgId : (p.teams[0]?.id ?? ''));
+  const team = scope !== orgId;
   const scopeType = team ? 'team' : 'organization';
   const params = new URLSearchParams({ memberId: p.id, scopeType, scopeRefId: scope });
   const perms = useMemberInfo<EffectivePermissionsResponse>(
@@ -136,6 +141,7 @@ export function MemberDetails({
     setNotice('');
     try {
       await api.write(path, payload, method);
+      setChoice(undefined);
       setNotice('已保存');
       api.refresh();
     } catch (e) {
@@ -149,6 +155,26 @@ export function MemberDetails({
       <h3>
         {p.name} · {p.email}
       </h3>
+      {(tab === 0 || tab === 1) && (
+        <label>
+          授权范围
+          <select
+            value={scope}
+            onChange={(e) => {
+              setScope(e.target.value);
+              setChoice(undefined);
+              setNotice('');
+            }}
+          >
+            {data.canAdmin && <option value={orgId}>全组织</option>}
+            {p.teams.map((t) => (
+              <option key={t.id} value={t.id}>
+                {t.name}
+              </option>
+            ))}
+          </select>
+        </label>
+      )}
       <nav>
         {tabs.map((t, i) => (
           <button type="button" key={t} onClick={() => select(i)} aria-pressed={tab === i}>
@@ -171,7 +197,14 @@ export function MemberDetails({
               )}
               {team && membership && (!api.data.teamId || api.data.teamId === scope) && (
                 <form
-                  key={'dept' + scope}
+                  key={JSON.stringify([
+                    p.id,
+                    scope,
+                    p.version,
+                    membership?.primaryDepartmentId,
+                    p.primaryDepartmentId,
+                    secondary,
+                  ])}
                   onSubmit={(e) => {
                     e.preventDefault();
                     const f = new FormData(e.currentTarget);
@@ -215,7 +248,7 @@ export function MemberDetails({
                 </form>
               )}
               <form
-                key={scope}
+                key={JSON.stringify([p.id, scope, p.memberVersion, p.roles])}
                 onSubmit={(e) => {
                   e.preventDefault();
                   void write(
@@ -225,17 +258,6 @@ export function MemberDetails({
                   );
                 }}
               >
-                <label>
-                  授权范围
-                  <select value={scope} onChange={(e) => setScope(e.target.value)}>
-                    {data.canAdmin && <option value={api.orgId}>全组织</option>}
-                    {p.teams.map((t) => (
-                      <option key={t.id} value={t.id}>
-                        {t.name}
-                      </option>
-                    ))}
-                  </select>
-                </label>
                 <RoleChecks
                   admin={data.canAdmin}
                   scope={scopeType}
@@ -257,13 +279,18 @@ export function MemberDetails({
             <p>生效角色 · {perms.data.roles.map(roleLabelZh).join('、')}</p>
             {perms.data.permissions.map((r) => (
               <div key={r.permission} className="mi-row">
-                {r.permission}
+                {permissionNames[r.permission as keyof typeof permissionNames] ?? r.permission}
                 <span>
                   {r.allowed ? '允许' : '未授权'} · {r.matchedRule ?? '无匹配规则'}
                 </span>
               </div>
             ))}
           </>
+        ) : !api?.read ? (
+          <p>
+            预览模式 · {p.roles.map((r) => roleLabelZh(r.roleCode)).join('、') || '未分配角色'}
+            ，实际权限请连接组织后查看。
+          </p>
         ) : (
           (perms?.error ?? '正在读取权限…')
         ))}
@@ -278,7 +305,13 @@ export function MemberDetails({
       {tab === 3 &&
         (data.canAdmin ? (
           <>
-            {preview?.data ? <Assets preview={preview.data} /> : (preview?.error ?? '正在预检…')}
+            {preview?.data ? (
+              <Assets preview={preview.data} />
+            ) : !api?.read ? (
+              '预览模式，连接组织后可预检交接资产'
+            ) : (
+              (preview?.error ?? '正在预检…')
+            )}
             <Button disabled={!preview?.data?.canOffboard} onClick={() => act('5 步离职', p.id)}>
               5 步离职
             </Button>
@@ -299,6 +332,65 @@ export function departmentPath(data: DirectoryData, id: string) {
   }
   return names.join(' / ');
 }
+const permissionNames: Record<(typeof PERMISSION_POINTS)[number], string> = {
+  'work.view': '查看工作',
+  'work.create': '创建工作',
+  'work.answer': '回答提问',
+  'work.intervene': '干预工作',
+  'work.transfer': '转交工作',
+  'spec.approve_requirements': '批准需求',
+  'spec.approve_design': '批准设计',
+  'pr.review': '评审 PR',
+  'pr.merge': '合并 PR',
+  'ci.release': '批准发布',
+  'budget.release': '释放预算',
+  'machine.own': '节点归属',
+  'knowledge.edit': '编辑知识',
+  'repo.settings': '仓库设置',
+  'automation.manage': '管理自动化',
+  'merge.auto_rule': '自动合并规则',
+  'insight.usage_view': '查看用量',
+  'telemetry.manage': '管理遥测',
+  'platform.upgrade': '平台升级',
+  'platform.backup_view': '查看备份',
+  'schedule.dispatch': '调度执行',
+  'observe.view': '查看观测数据',
+  'member.manage': '管理成员',
+  'budget.manage': '管理预算',
+  'cost.view': '查看成本',
+  'policy.propose': '提出策略',
+  'policy.confirm': '确认策略',
+  'env_template.manage': '管理环境模板',
+  'plugin.request': '申请插件',
+  'plugin.security_review': '插件安全评审',
+  'plugin.approve': '批准插件',
+  'integration.manage': '管理连接器',
+  'org.provision': '开通组织',
+  'service_account.manage': '管理服务账号',
+  'audit.view': '查看审计',
+};
+const checkNames: Record<string, string> = {
+  auditor_not_platform_admin: '审计员与平台管理员互斥',
+  autonomy_within_org_cap: '组织自治上限',
+  child_not_exceed_parent: '下级不得超出上级',
+  content_exclusion: '内容排除',
+  data_scope: '数据范围',
+  data_agreement_for_level_2: '二级数据协议',
+  export_audited: '导出审计',
+  not_agent: '仅限人类',
+  project_trigger_coholding_policy: '项目触发人兼任策略',
+  not_proposer: '不可自提自批',
+  not_requester: '不可自请自批',
+  not_trigger: '触发人不可自批',
+  project_req_reviewer_coholding_policy: '需求评审兼任策略',
+  only_machine_owner: '仅限节点所有人',
+  scope_bounded_view: '限定查看范围',
+  security_review_passed: '已通过安全评审',
+  sod_on_assignment: '授权时校验职责分离',
+  staging_acceptance_required: '需预发布验收',
+  stricter_than_org: '严于组织策略',
+  observation_record_required: '需观测记录',
+};
 const groups = {
   工作执行: ['work', 'schedule'],
   规格与交付: ['spec', 'pr', 'ci', 'merge'],
@@ -316,10 +408,14 @@ export function Matrix({ code }: { code: string }) {
           <h3>{g}</h3>
           {PERMISSION_POINTS.filter((p) => domains.includes(p.split('.')[0]!)).map((permission) => {
             const rules = BUILT_IN_PERMISSION_MATRIX.filter((r) => r.permission === permission);
+            const checks = [...new Set(rules.flatMap((r) => r.pendingObjectChecks ?? []))];
             const yes = rules.some((r) => r.grantedRoles.includes(code as BuiltInRoleCode));
             return (
               <div key={permission}>
-                {permission}
+                <div title={permission}>
+                  {permissionNames[permission]}
+                  {checks.length > 0 && <small>需校验 · {checks.map((c) => checkNames[c] ?? c).join('、')}</small>}
+                </div>
                 <span>{yes ? '已授予' : rules.some((r) => r.dynamicDomains.length) ? '按资源判定' : '未授予'}</span>
               </div>
             );

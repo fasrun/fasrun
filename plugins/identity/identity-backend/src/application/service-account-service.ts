@@ -3,6 +3,7 @@ import { createHash, randomBytes } from 'node:crypto';
 import type { AuditService } from '@fasrun/backend-plugin-api';
 import { ErrorCodes, FasrunError } from '@fasrun/contracts-core';
 import {
+  TEAM_SERVICE_SCOPES,
   PLATFORM_ONLY_PERMISSIONS,
   APPROVAL_PERMISSIONS,
   CreateServiceAccountInputSchema,
@@ -50,7 +51,7 @@ export function parseOrgIdFromServiceAccountToken(plaintextToken: string): strin
   return orgId;
 }
 
-function validateServiceAccountScopes(scopes: readonly string[]): readonly string[] {
+function validateServiceAccountScopes(scopes: readonly string[], account: ServiceAccount): readonly string[] {
   const unique = [...new Set(scopes.map((s) => s.trim()).filter(Boolean))];
   if (unique.some((scope) => scope === '*' || PLATFORM_ONLY_PERMISSIONS.has(scope)))
     throw new FasrunError(
@@ -69,10 +70,15 @@ function validateServiceAccountScopes(scopes: readonly string[]): readonly strin
       },
     );
   }
+  if (account.scopeType === 'team' && unique.some((s) => !TEAM_SERVICE_SCOPES.has(s)))
+    throw new FasrunError(ErrorCodes.FORBIDDEN, '团队服务账号不能持有组织管理权限', {
+      problemCode: 'identity.scope_forbidden',
+    });
   return unique;
 }
 
 export interface CreateServiceAccountServiceOptions {
+  readonly canDelegate?: (actorId: string, account: ServiceAccount, permission: string) => Promise<boolean>;
   readonly isActiveTeam?: (orgId: string, teamId: string) => Promise<boolean>;
   readonly repository: ServiceAccountRepository;
   readonly audit: AuditService;
@@ -81,6 +87,16 @@ export interface CreateServiceAccountServiceOptions {
 
 export function createServiceAccountService(options: CreateServiceAccountServiceOptions): ServiceAccountService {
   const clock = options.clock ?? (() => new Date());
+  async function delegatedScopes(actorId: string, account: ServiceAccount, requested: readonly string[]) {
+    const scopes = validateServiceAccountScopes(requested, account);
+    for (const permission of scopes)
+      if (!(await options.canDelegate?.(actorId, account, permission)))
+        throw new FasrunError(ErrorCodes.FORBIDDEN, '签发人无权授予该权限', {
+          problemCode: 'identity.scope_forbidden',
+          permission,
+        });
+    return scopes;
+  }
 
   return {
     async createServiceAccount(input): Promise<ServiceAccount> {
@@ -184,7 +200,7 @@ export function createServiceAccountService(options: CreateServiceAccountService
       }
 
       const parsed = IssueServiceAccountTokenInputSchema.parse(input.payload);
-      const scopes = validateServiceAccountScopes(parsed.scopes);
+      const scopes = await delegatedScopes(input.actorId, account, parsed.scopes);
       const now = clock();
       const expiresAt = new Date(now.getTime() + parsed.expiresInDays * MS_PER_DAY);
       const generated = generateServiceAccountPlaintextToken(input.orgId);
@@ -246,7 +262,7 @@ export function createServiceAccountService(options: CreateServiceAccountService
       }
 
       const parsed = RotateServiceAccountTokenInputSchema.parse(input.payload ?? {});
-      const scopes = validateServiceAccountScopes(parsed.scopes ?? existing.scopes);
+      const scopes = await delegatedScopes(input.actorId, account, parsed.scopes ?? existing.scopes);
       const now = clock();
       const expiresInDays =
         parsed.expiresInDays ??
@@ -344,6 +360,7 @@ export function createServiceAccountService(options: CreateServiceAccountService
         });
       }
 
+      validateServiceAccountScopes(token.scopes, account);
       if (verifyOptions?.requiredScope) {
         if (verifyOptions.requiredScope === '*' || PLATFORM_ONLY_PERMISSIONS.has(verifyOptions.requiredScope))
           throw new FasrunError(ErrorCodes.FORBIDDEN, 'Invalid service account scope', {

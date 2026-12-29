@@ -233,9 +233,16 @@ describe('Identity Service Accounts, Directory Sync & Five-Step Offboarding (TC-
         if (credential.startsWith('fas_sat_')) {
           return realAuthProvider.authenticate(credential);
         }
-        const entry = tokens.get(credential);
+        const restricted = credential === 'tok-restricted-lead';
+        const entry = tokens.get(restricted ? 'tok-lead' : credential);
         if (!entry) throw new Error('invalid token');
-        return { principalId: entry.memberId, memberId: entry.memberId, orgId: entry.orgId, kind: 'member' };
+        return {
+          principalId: entry.memberId,
+          memberId: entry.memberId,
+          orgId: entry.orgId,
+          kind: 'member',
+          ...(restricted ? { credentialKind: 'device' as const, scopes: ['work.view'] } : {}),
+        };
       },
       authorize: (input) => realAuthProvider.authorize!(input),
     };
@@ -768,9 +775,36 @@ describe('Identity Service Accounts, Directory Sync & Five-Step Offboarding (TC-
       host.backend.server.inject({
         method,
         url: '/api/identity/v1/' + route,
-        headers: as ? { ...authHeaders(as), ...(as === 'tok-lead' ? { 'x-fasrun-team-id': teamAlpha.id } : {}) } : {},
+        headers: as
+          ? { ...authHeaders(as), ...(as.endsWith('-lead') ? { 'x-fasrun-team-id': teamAlpha.id } : {}) }
+          : {},
         ...(payload ? { payload } : {}),
       });
+    // A selected team is not sufficient authority over a record in a different scope.
+    for (const [scopeType, scopeRefId] of [
+      ['team', secondTeam.id],
+      ['organization', orgA.id],
+      ['team', teamAlpha.id],
+    ] as const) {
+      const target = await authorizationService.createRecord({
+        orgId: orgA.id,
+        policyVersion: '2.17.0',
+        scopeType,
+        scopeRefId,
+        requestStrength: 'explicit',
+        matchedRule: 'builtin.work.create',
+        principalId: bob.id,
+        source: 'workbench',
+        grantedPermissions: ['work.create'],
+        receiveScope: [scopeRefId],
+        actorId: bob.id,
+        requestId: 'check-' + scopeRefId,
+      });
+      const result = await api('authorizations/' + target.id + '/revoke', { reason: '重新授权' }, 'tok-lead');
+      const own = scopeRefId === teamAlpha.id;
+      expect(result.statusCode, result.body).toBe(own ? 200 : 403);
+      expect(await authorizationService.isRevoked(orgA.id, target.id)).toBe(own);
+    }
     const impact = await api('members/' + orgAdmin.id + '/offboarding-preview');
     expect(impact.statusCode, impact.body).toBe(200);
     expect(impact.json()).toMatchObject({ canOffboard: false });
@@ -786,6 +820,30 @@ describe('Identity Service Accounts, Directory Sync & Five-Step Offboarding (TC-
     const scopedAccount = { name: 'alpha-bot', scopeType: 'team', scopeRefId: teamAlpha.id };
     const createdBot = await api('service-accounts', scopedAccount, 'tok-lead');
     expect(createdBot.statusCode, createdBot.body).toBe(201);
+    const path =
+      'service-accounts/' + createdBot.json<{ serviceAccount: ServiceAccount }>().serviceAccount.id + '/tokens';
+    for (const permission of [
+      'member.manage',
+      'budget.manage',
+      'service_account.manage',
+      'audit.view',
+      'policy.propose',
+      'integration.manage',
+      'env_template.manage',
+    ]) {
+      const denied = await api(path, { scopes: ['work.view', permission], expiresInDays: 30 }, 'tok-lead');
+      expect(denied.statusCode, permission + denied.body).toBe(403);
+    }
+    const valid = await api(path, { scopes: ['work.view'], expiresInDays: 30 }, 'tok-lead');
+    expect(valid.statusCode, valid.body).toBe(201);
+    const token = valid.json<IssuedServiceAccountToken>();
+    const badRotation = await api(
+      path + '/' + token.token.id + '/rotate',
+      { scopes: ['member.manage'], revokeOldToken: true, expiresInDays: 30 },
+      'tok-lead',
+    );
+    expect(badRotation.statusCode, badRotation.body).toBe(403);
+    expect((await api('members/' + bob.id + '/deactivate', {}, token.plaintextToken)).statusCode).toBe(403);
     expect((await api('service-accounts', { ...scopedAccount, scopeRefId: teamId }, 'tok-lead')).statusCode).toBe(403);
     expect(
       (await api('service-accounts', { ...scopedAccount, scopeType: 'organization', scopeRefId: orgA.id }, 'tok-lead'))
@@ -814,6 +872,24 @@ describe('Identity Service Accounts, Directory Sync & Five-Step Offboarding (TC-
     expect(effective.body).toContain('design_reviewer');
     // The designated contact may change while other team leads retain their own grants.
     const directId = direct.json<{ member: { id: string } }>().member.id;
+    expect(
+      (
+        await api(
+          'roles/assign',
+          { memberId: directId, roleCode: 'merge_approver', scopeType: 'team', scopeRefId: teamAlpha.id },
+          'tok-restricted-lead',
+        )
+      ).statusCode,
+    ).toBe(403);
+    expect(
+      (
+        await api(
+          'effective-permissions?scopeType=team&scopeRefId=' + teamAlpha.id + '&memberId=' + directId,
+          undefined,
+          'tok-restricted-lead',
+        )
+      ).statusCode,
+    ).toBe(403);
     for (const leadMemberId of [orgAdmin.id, teamLead.id, directId]) {
       const changed = await api(
         'teams/' + teamId,
@@ -832,6 +908,9 @@ describe('Identity Service Accounts, Directory Sync & Five-Step Offboarding (TC-
       .items.filter((p) => p.roles.some((r) => r.roleCode === 'team_lead' && r.scopeRefId === teamId))
       .map((p) => p.id);
     expect(leads.sort()).toEqual([orgAdmin.id, directId].sort());
+    const cleared = await api('teams/' + teamId, { leadMemberId: null }, 'tok-admin-a', 'PATCH');
+    expect(cleared.statusCode, cleared.body).toBe(200);
+    expect(cleared.json()).toMatchObject({ team: { leadMemberId: null } });
     const invite = { teamIds: [teamAlpha.id], emails: ['New@identity.test'], roleCode: 'viewer' };
     for (const roleCode of [
       'org_admin',
@@ -845,14 +924,20 @@ describe('Identity Service Accounts, Directory Sync & Five-Step Offboarding (TC-
     }
     expect((await api('invitations', { ...invite, teamIds: [teamId] }, 'tok-lead')).statusCode).toBe(403);
     expect((await api('invitations', { ...invite, roleCode: 'platform_admin' })).statusCode).toBe(403);
+    const deptPath = 'teams/' + teamAlpha.id + '/departments';
+    const dept = await api(deptPath, { name: '即将归档' }, 'tok-lead');
+    expect(dept.statusCode, dept.body).toBe(200);
+    const departmentId = dept.json<{ id: string }>().id;
     const issuedInvitation = await api(
       'invitations',
-      { ...invite, roleCodes: ['viewer', 'design_reviewer'] },
+      { ...invite, departmentId, roleCodes: ['viewer', 'design_reviewer'] },
       'tok-lead',
     );
     expect(issuedInvitation.statusCode, issuedInvitation.body).toBe(201);
     const extract = (r: typeof issuedInvitation) => r.json<{ items: { id: string; acceptUrl: string }[] }>().items[0]!;
     const issuedRow = extract(issuedInvitation);
+    const archive = await api(deptPath + '/' + departmentId, undefined, 'tok-lead', 'DELETE');
+    expect(archive.statusCode, archive.body).toBe(200);
     let code = issuedRow.acceptUrl.split('token=')[1]!;
     const pending = await api('invitations');
     expect(pending.body).not.toContain(code);

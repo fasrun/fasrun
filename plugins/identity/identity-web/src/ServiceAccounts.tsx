@@ -3,6 +3,7 @@ import {
   APPROVAL_PERMISSIONS,
   PLATFORM_ONLY_PERMISSIONS,
   PERMISSION_POINTS,
+  TEAM_SERVICE_SCOPES,
   type ServiceAccountToken,
 } from '@fasrun/plugin-identity-common';
 import { Button, ConfirmDialog } from '@fasrun/ui';
@@ -115,9 +116,11 @@ export function ServiceAccounts({ api }: { api: MemberApi }) {
                   <label>
                     权限范围（可多选）
                     <select name="permission" multiple required defaultValue={['work.view']}>
-                      {allowed.map((p) => (
-                        <option key={p}>{p}</option>
-                      ))}
+                      {allowed
+                        .filter((p) => a.scopeType !== 'team' || TEAM_SERVICE_SCOPES.has(p))
+                        .map((p) => (
+                          <option key={p}>{p}</option>
+                        ))}
                     </select>
                   </label>
                   <label>

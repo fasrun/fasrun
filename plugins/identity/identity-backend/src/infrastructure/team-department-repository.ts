@@ -1,7 +1,14 @@
 import type { DatabaseTransaction, OrgScopedDatabaseService } from '@fasrun/backend-defaults';
 import { ErrorCodes, FasrunError, newId } from '@fasrun/contracts-core';
 import { and, eq, inArray, isNull, sql } from 'drizzle-orm';
-import { member, team, teamMemberDepartment as placements, teamDepartment, teamMember } from './schema/index.js';
+import {
+  invitation,
+  member,
+  team,
+  teamMemberDepartment as placements,
+  teamDepartment,
+  teamMember,
+} from './schema/index.js';
 
 export function teamDepartments(db: OrgScopedDatabaseService, orgId: string, teamId: string) {
   const scope = and(
@@ -31,6 +38,14 @@ export function teamDepartments(db: OrgScopedDatabaseService, orgId: string, tea
     });
   }
   return {
+    isArchived: (id: string) =>
+      db.withOrg(orgId, async (tx) => {
+        const [row] = await tx
+          .select({ archivedAt: teamDepartment.archivedAt })
+          .from(teamDepartment)
+          .where(and(eq(teamDepartment.orgId, orgId), eq(teamDepartment.teamId, teamId), eq(teamDepartment.id, id)));
+        return !!row?.archivedAt;
+      }),
     read: () =>
       db.withOrg(orgId, async (tx) => {
         const [current] = await tx.select({ id: team.id, name: team.name, slug: team.slug }).from(team).where(active);
@@ -127,6 +142,10 @@ export function teamDepartments(db: OrgScopedDatabaseService, orgId: string, tea
           .where(and(scope, eq(teamDepartment.id, id)))
           .returning(fields);
         if (!row) return conflict();
+        await tx
+          .update(invitation)
+          .set({ departmentId: null, updatedAt: now, version: sql`${invitation.version}+1` })
+          .where(and(eq(invitation.orgId, orgId), eq(invitation.departmentId, id), eq(invitation.status, 'pending')));
         const removed = await tx
           .delete(placements)
           .where(and(own, eq(placements.departmentId, id)))
@@ -184,6 +203,7 @@ export function teamDepartments(db: OrgScopedDatabaseService, orgId: string, tea
       }
       if (
         leadMemberId &&
+        leadMemberId !== old?.leadMemberId &&
         !(
           await tx
             .select({ id: member.id })
@@ -284,7 +304,10 @@ export function memberActivityTracker(db: OrgScopedDatabaseService) {
     const key = org + ':' + id,
       now = Date.now();
     if ((touched.get(key) ?? 0) > now) return;
-    if (touched.size >= 10000) for (const [k, expiry] of touched) if (expiry <= now) touched.delete(k);
+    // Refresh insertion order only when the throttle expires. Keep eviction
+    // O(1) even when more than 10,000 members are active within five minutes.
+    touched.delete(key);
+    if (touched.size >= 10000) touched.delete(touched.keys().next().value!);
     touched.set(key, now + 300000);
     void db
       .withOrg(org, (tx) =>

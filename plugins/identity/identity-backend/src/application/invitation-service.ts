@@ -425,7 +425,13 @@ export function createInvitationService(o: MembershipOptions) {
             externalSubject: sub ?? null,
             createdBy: m.actorId,
           });
-        await grant(s, m, id, roleCode, teamIds, roleCodes, row.departmentId);
+        // Invitations archived before cleanup was introduced may still refer
+        // to an archived department. Foreign/missing IDs still fail validation.
+        const archived =
+          row.departmentId &&
+          teamIds.length === 1 &&
+          (await teamDepartments(s.db, orgId, teamIds[0]!).isArchived(row.departmentId));
+        await grant(s, m, id, roleCode, teamIds, roleCodes, archived ? null : row.departmentId);
         if (row.externalProvider && row.externalUserId) {
           const old = await s.directory.findExternalAccountLink(orgId, row.externalProvider, row.externalUserId);
           if (old?.memberId && old.memberId !== id) denied();

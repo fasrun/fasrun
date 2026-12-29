@@ -84,6 +84,14 @@ export const PLATFORM_ONLY_PERMISSIONS: ReadonlySet<string> = new Set<Permission
 ]);
 
 /** Hardcoded list of approval/release permissions strictly forbidden for short-lived Agent identities (R-identity-005, 2.17). */
+export const TEAM_SERVICE_SCOPES: ReadonlySet<string> = new Set<PermissionPoint>([
+  'work.view',
+  'work.create',
+  'work.answer',
+  'work.intervene',
+  'work.transfer',
+]);
+
 export const APPROVAL_PERMISSIONS: ReadonlySet<string> = new Set<PermissionPoint>([
   'spec.approve_requirements',
   'spec.approve_design',

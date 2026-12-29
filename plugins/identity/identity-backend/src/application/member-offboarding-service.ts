@@ -117,7 +117,10 @@ export function createMemberOffboardingService(
       readonly teamId: string;
       readonly kind: string;
       readonly currentAssignees: readonly string[];
+      readonly triggerMemberId?: string | undefined;
+      readonly approvalCandidates?: readonly string[] | undefined;
     },
+    handover?: string,
   ): Promise<{ readonly assigneeMemberIds: readonly string[]; readonly escalatedToTeamLead: boolean }> => {
     const [members, teamMembers, assignments] = await Promise.all([
       options.directoryRepository.listMembers(orgId),
@@ -131,20 +134,35 @@ export function createMemberOffboardingService(
       teamMembers.filter((m) => m.deactivatedAt === null && m.id !== offboardedMemberId).map((m) => m.id),
     );
 
+    const preferredRoles = TODO_KIND_ROLE_MAPPING[todo.kind] ?? [];
+    const eligible = (id: string) =>
+      activeMemberIds.has(id) &&
+      (!preferredRoles.length ||
+        (id !== todo.triggerMemberId &&
+          (todo.approvalCandidates
+            ? todo.approvalCandidates.includes(id)
+            : assignments.some(
+                (a) =>
+                  a.memberId === id &&
+                  preferredRoles.includes(a.roleCode) &&
+                  matchesTeamOrOrgScope(a, orgId, todo.teamId) &&
+                  (a.scopeType !== 'team' || activeTeamMemberIds.has(id)),
+              ))));
     // 1. Keep any remaining active co-assignees already on the todo.
-    const remainingCoAssignees = todo.currentAssignees.filter(
-      (id) => id !== offboardedMemberId && activeMemberIds.has(id),
-    );
+    const remainingCoAssignees = todo.currentAssignees.filter(eligible);
+    if (handover && eligible(handover))
+      return { assigneeMemberIds: [...new Set([...remainingCoAssignees, handover])], escalatedToTeamLead: false };
     if (remainingCoAssignees.length > 0) {
       return { assigneeMemberIds: remainingCoAssignees, escalatedToTeamLead: false };
     }
 
     // 2. Reassign to other active members holding the same principal-domain role in the team/org.
-    const preferredRoles = TODO_KIND_ROLE_MAPPING[todo.kind] ?? [];
     const domainPeers = new Set<string>();
-    if (preferredRoles.length > 0) {
+    if (todo.approvalCandidates) {
+      for (const id of todo.approvalCandidates) if (eligible(id)) domainPeers.add(id);
+    } else if (preferredRoles.length > 0) {
       for (const a of assignments) {
-        if (!activeMemberIds.has(a.memberId)) continue;
+        if (!eligible(a.memberId)) continue;
         if (!preferredRoles.includes(a.roleCode)) continue;
         if (matchesTeamOrOrgScope(a, orgId, todo.teamId)) {
           // Prefer members within the same team when the role is team-scoped or member belongs to the team.
@@ -163,7 +181,9 @@ export function createMemberOffboardingService(
     }
 
     // 3. Reassign to another active member in the same team (non-team_lead peer first, then escalate if none).
-    const teamLeads = await resolveActiveTeamLeads(orgId, offboardedMemberId, todo.teamId);
+    const teamLeads = (await resolveActiveTeamLeads(orgId, offboardedMemberId, todo.teamId)).filter(
+      (id) => !preferredRoles.length || id !== todo.triggerMemberId,
+    );
     const teamLeadSet = new Set(teamLeads);
     const otherTeamPeers = [...activeTeamMemberIds].filter((id) => !teamLeadSet.has(id));
     if (otherTeamPeers.length > 0 && preferredRoles.length === 0) {
@@ -296,14 +316,7 @@ export function createMemberOffboardingService(
             actorId: input.actorId,
             requestId: input.requestId,
             resolveReplacementAssignees: (todo) =>
-              handover
-                ? Promise.resolve({
-                    assigneeMemberIds: [
-                      ...new Set([...todo.currentAssignees.filter((id) => id !== existing.id), handover]),
-                    ],
-                    escalatedToTeamLead: false,
-                  })
-                : resolveReplacementAssigneesForTodo(input.orgId, existing.id, todo),
+              resolveReplacementAssigneesForTodo(input.orgId, existing.id, todo, handover),
           })
         : {
             reassignedTodoIds: [],

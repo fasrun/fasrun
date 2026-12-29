@@ -424,7 +424,9 @@ describe('TC-ID-001 Service Accounts: ownership, token rotation/revocation, inte
     const { audit, events } = createFakeAudit();
     const { serviceAccountRepository, serviceAccountTokens } = createInMemoryRepos();
 
+    let canCreate = true;
     const service = createServiceAccountService({
+      canDelegate: (_actor, _sa, scope) => Promise.resolve(scope !== 'work.create' || canCreate),
       repository: serviceAccountRepository,
       audit,
       clock: () => new Date(nowMs),
@@ -543,6 +545,19 @@ describe('TC-ID-001 Service Accounts: ownership, token rotation/revocation, inte
       code: ErrorCodes.FORBIDDEN,
     });
 
+    canCreate = false;
+    const delegate = { orgId, actorId, serviceAccountId: sa.id, requestId: 'lost-access' };
+    await expect(
+      service.issueToken({ ...delegate, payload: { scopes: ['work.create'], expiresInDays: 15 } }),
+    ).rejects.toMatchObject({ code: ErrorCodes.FORBIDDEN });
+    await expect(
+      service.rotateToken({
+        ...delegate,
+        tokenId: issued.token.id,
+        payload: { revokeOldToken: true, expiresInDays: 15 },
+      }),
+    ).rejects.toMatchObject({ code: ErrorCodes.FORBIDDEN });
+    canCreate = true;
     // Rotate token (old token immediately revoked, new token active)
     const rotated = await service.rotateToken({
       orgId,
@@ -678,7 +693,11 @@ describe('TC-ID-001 Service Accounts: ownership, token rotation/revocation, inte
     const { audit, events } = createFakeAudit();
     const { rbacRepository, serviceAccountRepository } = createInMemoryRepos();
 
-    const saService = createServiceAccountService({ repository: serviceAccountRepository, audit });
+    const saService = createServiceAccountService({
+      canDelegate: () => Promise.resolve(true),
+      repository: serviceAccountRepository,
+      audit,
+    });
     const deviceAuth = createDeviceAuthService({ audit });
     const authz = createAuthzService({ repository: rbacRepository, audit });
 
@@ -904,6 +923,17 @@ describe('TC-ID-002 Five-Step Member Offboarding, Directory Sync & Admin HTTP Ro
         return { pausedWorkIds: ['wrk_1'], createdTransferTodoIds: ['tod_transfer_1'] };
       },
       reassignPendingTodos: async (ctx) => {
+        // A handover cannot make a trigger the approver, even when the member
+        // is still a co-assignee and holds the corresponding reviewer role.
+        expect(
+          await ctx.resolveReplacementAssignees({
+            todoId: 'tod_sod',
+            teamId: team.id,
+            kind: 'spec_review',
+            triggerMemberId: bob.id,
+            currentAssignees: [alice.id, bob.id],
+          }),
+        ).toEqual({ assigneeMemberIds: [lead.id], escalatedToTeamLead: true });
         // Todo A: spec_review -> should go to Bob (same domain peer requirement_reviewer)
         const r1 = await ctx.resolveReplacementAssignees({
           todoId: 'tod_spec',
@@ -979,6 +1009,7 @@ describe('TC-ID-002 Five-Step Member Offboarding, Directory Sync & Admin HTTP Ro
       triggeredBy: 'manual',
       reason: 'employee_resigned',
       actorId: adminId,
+      handoverMemberId: bob.id,
       requestId: 'req-offboard-1',
     });
 
@@ -996,7 +1027,7 @@ describe('TC-ID-002 Five-Step Member Offboarding, Directory Sync & Admin HTTP Ro
       requeuedRunIds: ['run_1'],
     });
     expect(result.step3Works).toEqual({ pausedWorkIds: ['wrk_1'], createdTransferTodoIds: ['tod_transfer_1'] });
-    expect(resolvedTeamLeadsForStep3).toEqual([lead.id]);
+    expect(resolvedTeamLeadsForStep3).toEqual([bob.id]);
     expect(reassignedCalls).toEqual([
       { todoId: 'tod_spec', assignees: [bob.id], escalated: false },
       { todoId: 'tod_merge', assignees: [lead.id], escalated: true },
@@ -1152,7 +1183,11 @@ describe('TC-ID-002 Five-Step Member Offboarding, Directory Sync & Admin HTTP Ro
     });
 
     const authzService = createAuthzService({ repository: rbacRepository, audit });
-    const serviceAccountService = createServiceAccountService({ repository: serviceAccountRepository, audit });
+    const serviceAccountService = createServiceAccountService({
+      canDelegate: () => Promise.resolve(true),
+      repository: serviceAccountRepository,
+      audit,
+    });
     const memberOffboardingService = createMemberOffboardingService({ directoryRepository, rbacRepository, audit });
     const directorySyncService = createDirectorySyncService({
       directoryRepository,

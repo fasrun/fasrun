@@ -2,7 +2,8 @@ import { useFasrunLocale } from './locale.js';
 // Core reusable accessible UI primitives built on --fasrun-* tokens (SF-7 T001, D-1, R-platform-019).
 import { buttonMetrics, type FormSize } from './forms.js';
 import { animateDrawerExit } from './drawer-motion.js';
-import { useState, useEffect, useLayoutEffect, useRef, useId } from 'react';
+import { createPortal } from 'react-dom';
+import { createContext, useContext, useState, useEffect, useLayoutEffect, useRef, useId } from 'react';
 import { X, XCircle, Loader2, CheckCircle2, AlertTriangle, Activity } from './icons.js';
 import type { ButtonHTMLAttributes, ReactNode } from 'react';
 import { formatCostDisplay } from './formatters.js';
@@ -13,9 +14,18 @@ export interface FasrunThemeProviderProps {
   readonly children: ReactNode;
 }
 
+// Opt in for layouts with containment or clipping. Other consumers rely on
+// their overlay remaining under the page's local CSS and event boundary.
+const PortalEnabled = createContext(false);
+export function OverlayPortal({ children }: { children: ReactNode }) {
+  return <PortalEnabled.Provider value>{children}</PortalEnabled.Provider>;
+}
+const OverlayRoot = createContext<HTMLElement | null | undefined>(undefined);
 export function FasrunThemeProvider({ theme, children }: FasrunThemeProviderProps) {
+  const [root, setRoot] = useState<HTMLDivElement | null>(null);
   return (
     <div
+      ref={setRoot}
       data-theme={theme}
       data-fasrun-theme-root="true"
       style={{
@@ -26,7 +36,7 @@ export function FasrunThemeProvider({ theme, children }: FasrunThemeProviderProp
       }}
     >
       <style>{FASRUN_TOKENS_CSS}</style>
-      {children}
+      <OverlayRoot.Provider value={root}>{children}</OverlayRoot.Provider>
     </div>
   );
 }
@@ -387,7 +397,15 @@ export function ToastStack({ items, onDismiss }: { items: readonly ShellToast[];
 }
 
 type OverlayProps = { title: string; subtitle?: string; children: ReactNode; onClose: () => void; testId?: string };
-function Overlay({
+// Keep the overlay outside page containers while inheriting the active theme and tokens.
+function Overlay(props: Parameters<typeof OverlayContent>[0]) {
+  const root = useContext(OverlayRoot);
+  const enabled = useContext(PortalEnabled);
+  if (!enabled || typeof document === 'undefined') return <OverlayContent {...props} />;
+  if (root === null) return null;
+  return createPortal(<OverlayContent {...props} />, root ?? document.body);
+}
+function OverlayContent({
   heading,
   subtitle,
   title,

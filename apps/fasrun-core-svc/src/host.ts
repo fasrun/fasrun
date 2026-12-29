@@ -1,5 +1,9 @@
 import { activeGithubGrants } from '@fasrun/plugin-connect-backend';
-import { registerAuthorizationRevocationRoute, memberActivityTracker } from '@fasrun/plugin-identity-backend';
+import {
+  registerAuthorizationRevocationRoute,
+  memberActivityTracker,
+  isRestrictedCredential,
+} from '@fasrun/plugin-identity-backend';
 import { registerGithubOAuth } from './github-oauth.js';
 import { outgoingMail } from './outgoing-mail.js';
 import { nodeWarnings, type HealthWarning } from './node-warnings.js';
@@ -64,7 +68,7 @@ import {
   RemoveMemberNodeSchema,
   type ExecutionNodeRecord,
 } from '@fasrun/plugin-environment-common';
-import { APPROVAL_PERMISSIONS, PLATFORM_ONLY_PERMISSIONS } from '@fasrun/plugin-identity-common';
+import { APPROVAL_PERMISSIONS, PLATFORM_ONLY_PERMISSIONS, TEAM_SERVICE_SCOPES } from '@fasrun/plugin-identity-common';
 import { ErrorCodes, FasrunError, newId, PLATFORM_ORG_ID } from '@fasrun/contracts-core';
 import {
   coreServices,
@@ -706,7 +710,7 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
             throw new FasrunError(ErrorCodes.FORBIDDEN, 'Organization inactive', {
               problemCode: 'identity.organization_inactive',
             });
-          if (principal.kind === 'member') touchMember(principal.orgId, principal.memberId ?? principal.principalId);
+
           return principal;
         },
         ...(hostAuth.authorize
@@ -717,8 +721,9 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
                 if (input.principal.kind === 'service') {
                   if (
                     input.principal.serviceScope?.scopeType === 'team' &&
-                    input.scopeType &&
-                    (input.scopeType !== 'team' || input.scopeId !== input.principal.serviceScope.scopeRefId)
+                    (input.scopeType !== 'team' ||
+                      input.scopeId !== input.principal.serviceScope.scopeRefId ||
+                      (input.permission !== 'authenticated' && !TEAM_SERVICE_SCOPES.has(input.permission)))
                   )
                     return { allowed: false, matchedRule: 'identity.scope_forbidden' };
                   if (input.permission === 'authenticated') return { allowed: true };
@@ -742,11 +747,8 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
                 if (
                   input.principal.kind === 'member' &&
                   input.permission !== 'authenticated' &&
-                  Array.isArray(input.principal.scopes) &&
-                  input.principal.scopes.length > 0 &&
-                  !input.principal.scopes.includes('openid') &&
-                  !input.principal.scopes.includes('*') &&
-                  !input.principal.scopes.includes(input.permission)
+                  isRestrictedCredential(input.principal) &&
+                  !input.principal.scopes?.includes(input.permission)
                 ) {
                   return {
                     allowed: false,
@@ -1215,6 +1217,7 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
       auth: wrappedHostAuth,
       scopeService,
       onPrincipalResolved: (principal) => {
+        if (principal.kind === 'member') touchMember(principal.orgId, principal.memberId ?? principal.principalId);
         const box = scopedPrincipalStore.getStore();
         if (box) box.principal = principal;
       },
@@ -2678,6 +2681,36 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
   });
   const serviceAccountRepo = createServiceAccountRepository(identityDb);
   const serviceAccountService = createServiceAccountService({
+    canDelegate: async (actorId, account, permission) => {
+      // Direct in-process issuance has no HTTP session. Check the named issuer
+      // through the same scoped authorizer. Never synthesize an HTTP identity.
+      const request = scopedPrincipalStore.getStore();
+      const principal: AuthenticatedPrincipal | undefined = request
+        ? request.principal
+        : {
+            orgId: account.orgId,
+            kind: 'member',
+            principalId: actorId,
+            memberId: actorId,
+          };
+      if (
+        !principal ||
+        principal.kind !== 'member' ||
+        principal.orgId !== account.orgId ||
+        (principal.memberId ?? principal.principalId) !== actorId
+      )
+        return false;
+      return (
+        (
+          await wrappedHostAuth?.authorize?.({
+            principal,
+            permission,
+            scopeType: account.scopeType,
+            scopeId: account.scopeRefId,
+          })
+        )?.allowed === true
+      );
+    },
     isActiveTeam: async (orgId, teamId) =>
       (await identityDirectoryRepo.listTeams(orgId)).some((t) => t.id === teamId && !t.deactivatedAt),
     repository: serviceAccountRepo,
@@ -2820,6 +2853,13 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
       const reassignedTodoIds: string[] = [];
       const escalatedTodoIds: string[] = [];
       let unaffectedTodoCount = 0;
+      const [approvers, workInfo] = await Promise.all([
+        currentApprovers(hookInput.orgId, pending),
+        orchestrationRepository.workLabels(
+          hookInput.orgId,
+          pending.map((t) => t.workId),
+        ),
+      ]);
       for (const todo of pending) {
         if (!todo.assigneeMemberIds.includes(hookInput.memberId)) {
           unaffectedTodoCount += 1;
@@ -2830,6 +2870,8 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
           teamId: todo.teamId,
           kind: todo.kind,
           currentAssignees: todo.assigneeMemberIds,
+          triggerMemberId: workInfo.get(todo.workId)?.triggerMemberId,
+          approvalCandidates: approvers.get(todo.id),
         });
         if (replacement.assigneeMemberIds.length === 0) {
           unaffectedTodoCount += 1;
@@ -2891,7 +2933,12 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
     offboardingService: memberOffboardingService,
     audit,
   });
-  registerAuthorizationRevocationRoute(assembled.server, identityAuthorizationService, '/api/identity/v1');
+  registerAuthorizationRevocationRoute(
+    assembled.server,
+    identityAuthorizationService,
+    wrappedHostAuth?.authorize?.bind(wrappedHostAuth),
+    '/api/identity/v1',
+  );
   registerIdentityAdminRoutes(assembled.server, {
     membership,
     onWelcome,
@@ -7250,6 +7297,14 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
     authorize: async (input) => {
       if (input.permission === 'authenticated') return { allowed: true };
       if (input.principal.kind === 'service') {
+        const service = input.principal.serviceScope;
+        if (
+          service?.scopeType === 'team' &&
+          (!TEAM_SERVICE_SCOPES.has(input.permission) ||
+            input.scopeType !== 'team' ||
+            input.scopeId !== service.scopeRefId)
+        )
+          return { allowed: false, matchedRule: 'identity.scope_forbidden' };
         if (APPROVAL_PERMISSIONS.has(input.permission) || PLATFORM_ONLY_PERMISSIONS.has(input.permission)) {
           return {
             allowed: false,

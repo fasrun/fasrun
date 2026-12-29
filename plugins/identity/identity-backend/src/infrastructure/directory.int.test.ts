@@ -9,6 +9,7 @@ import {
   discoverPluginMigrations,
   runMigrations,
 } from '@fasrun/backend-defaults';
+import { sql } from 'drizzle-orm';
 import { teamMemberDepartment } from './schema/index.js';
 import { newId } from '@fasrun/contracts-core';
 import { createTestDatabase, type TestDatabase } from '@fasrun/test-utils';
@@ -233,6 +234,12 @@ it('isolates departments by organization and team, rejects stale batches and cle
     primaryDepartmentId: dep.id,
     secondaryDepartmentIds: [twin.id],
   });
+  const siblingIndex = await database.withOrg(orgId, (tx) =>
+    tx.execute(
+      sql`SELECT indnullsnotdistinct AS enabled FROM pg_index WHERE indexrelid='identity.uq_active_department_sibling'::regclass`,
+    ),
+  );
+  expect(siblingIndex.rows[0]).toMatchObject({ enabled: true });
   expect(await database.withOrg(other, (tx) => tx.select().from(teamMemberDepartment))).toHaveLength(0);
   await expect(
     database.withOrg(orgId, (tx) =>
@@ -265,12 +272,20 @@ it('isolates departments by organization and team, rejects stale batches and cle
   await first.assign(null, [fresh]);
   expect((await first.read()).members[0]!.departmentId).toBeNull();
   await first.assign(dep.id, (await first.read()).members);
+  await second.update(another.id, { leadMemberId: alice.id }, actorId);
+  await repository.updateTeam(orgId, b.id, { leadMemberId: alice.id });
   await repository.removeMemberFromTeam(orgId, a.id, alice.id);
+  expect((await first.read()).departments.find((d) => d.id === product.id)?.leadMemberId).toBeNull();
+  await first.update(product.id, { name: '产品设计' }, actorId);
+  expect((await second.read()).departments[0]?.leadMemberId).toBe(alice.id);
   await join(a.id);
   expect((await first.read()).members[0]!.departmentId).toBeNull();
   await expect(first.assign(dep.id, [row])).rejects.toThrow();
   expect((await second.read()).members[0]!.departmentId).toBe(another.id);
   expect((await third.read()).members).toHaveLength(0);
+  await repository.deactivateMember(orgId, alice.id);
+  expect((await second.read()).departments[0]?.leadMemberId).toBeNull();
+  expect((await repository.listTeams(orgId)).find((t) => t.id === b.id)?.leadMemberId).toBeNull();
 });
 
 it('requires the selected team and current manager rights for reading and moving members', async () => {

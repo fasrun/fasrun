@@ -1,4 +1,5 @@
 import { invitationStore, invitationTransaction } from '../infrastructure/invitation-repository.js';
+import { isRestrictedCredential } from './credential-policy.js';
 import { checkDelegate, platformGrant } from './membership-grants.js';
 import { denied, delegated } from './invitation-service.js';
 // Permission-annotated HTTP routes for member/role management, directory sync, service accounts, and 5-step offboarding (SF-8 T002, D-2, R-identity-007).
@@ -93,12 +94,17 @@ export function registerIdentityAdminRoutes(
 ): void {
   const prefix = (options.prefix ?? '').replace(/\/+$/, '');
 
+  const organizationOnly = async (request: FastifyRequest, reply: FastifyReply) => {
+    if (request.fasrunPrincipal?.serviceScope?.scopeType === 'team')
+      return reply.code(403).send({ status: 403, code: 'identity.scope_forbidden' });
+  };
   if (options.membership) membershipRoutes(server, prefix, options, options.membership, sendIdentityError);
   else {
     // --- Members & Role Management ---
     server.get(
       `${prefix}/members`,
       {
+        preHandler: organizationOnly,
         config: {
           fasrunAuth: {
             permission: 'member.manage',
@@ -118,6 +124,7 @@ export function registerIdentityAdminRoutes(
     server.post(
       `${prefix}/members`,
       {
+        preHandler: organizationOnly,
         config: {
           fasrunAuth: {
             permission: 'member.manage',
@@ -168,6 +175,7 @@ export function registerIdentityAdminRoutes(
   server.post(
     `${prefix}/members/:id/deactivate`,
     {
+      preHandler: organizationOnly,
       config: {
         fasrunAuth: {
           permission: 'member.manage',
@@ -214,6 +222,7 @@ export function registerIdentityAdminRoutes(
       const principal = request.fasrunPrincipal;
       if (!principal) return reply.status(401).send({ status: 401, code: 'identity.unauthorized' });
       try {
+        if (principal.kind !== 'member' || isRestrictedCredential(principal)) denied();
         const payload = AssignRoleInputSchema.parse(request.body);
         const actorId = principal.memberId ?? principal.principalId;
         const requestId = String(request.headers['x-request-id'] ?? newId('req'));
@@ -250,8 +259,6 @@ export function registerIdentityAdminRoutes(
         ) {
           if (
             !options.membership ||
-            principal.kind !== 'member' ||
-            principal.credentialKind === 'pat' ||
             !delegated.has(payload.roleCode) ||
             payload.scopeType !== 'team' ||
             (request.fasrunScope?.teamId && request.fasrunScope.teamId !== payload.scopeRefId)
@@ -339,6 +346,7 @@ export function registerIdentityAdminRoutes(
   server.post(
     `${prefix}/directory-sync`,
     {
+      preHandler: organizationOnly,
       config: {
         fasrunAuth: {
           permission: 'member.manage',
@@ -390,6 +398,7 @@ export function registerIdentityAdminRoutes(
   server.get(
     `${prefix}/directory-sync/runs`,
     {
+      preHandler: organizationOnly,
       config: {
         fasrunAuth: {
           permission: 'member.manage',
@@ -409,6 +418,7 @@ export function registerIdentityAdminRoutes(
   server.get(
     `${prefix}/external-links/pending`,
     {
+      preHandler: organizationOnly,
       config: {
         fasrunAuth: {
           permission: 'member.manage',
@@ -428,6 +438,7 @@ export function registerIdentityAdminRoutes(
   server.post(
     `${prefix}/external-links/:id/confirm`,
     {
+      preHandler: organizationOnly,
       config: {
         fasrunAuth: {
           permission: 'member.manage',
@@ -460,13 +471,8 @@ export function registerIdentityAdminRoutes(
     try {
       if (!options.membership || !options.authorizeAssignment) return;
       const p = request.fasrunPrincipal;
-      if (!p || p.kind !== 'member') denied();
+      if (!p || p.kind !== 'member' || isRestrictedCredential(p)) denied();
       if (await options.authorizeAssignment(p, 'service_account.manage')) return;
-      if (
-        p.credentialKind === 'pat' ||
-        (p.credentialKind !== 'oidc' && p.scopes?.length && !p.scopes.includes('openid'))
-      )
-        denied();
       const { id } = request.params as { id?: string };
       const account = id
         ? await options.serviceAccountService.getServiceAccount(p.orgId, id)

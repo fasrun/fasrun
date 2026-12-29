@@ -26,15 +26,17 @@ import {
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
-function renderElement(node: ReactElement): { container: HTMLDivElement; unmount: () => void } {
+function renderElement(node: ReactElement) {
   const container = document.createElement('div');
   document.body.appendChild(container);
   const root = createRoot(container);
   act(() => {
-    root.render(node);
+    root.render(<FasrunThemeProvider theme="light">{node}</FasrunThemeProvider>);
   });
   return {
     container,
+    rerender: (next: ReactElement) =>
+      act(() => root.render(<FasrunThemeProvider theme="light">{next}</FasrunThemeProvider>)),
     unmount: () => {
       act(() => {
         root.unmount();
@@ -179,6 +181,18 @@ describe('@fasrun/plugin-identity-web ScopeSwitcher, UserMenu & B20 AboutFasrunP
       act(() => all.click());
       expect(onSelectScope).toHaveBeenCalledWith('org_xinghe', null);
       expect(trigger.getAttribute('aria-expanded')).toBe('false');
+      for (const event of [
+        new Event('pointerdown', { bubbles: true }),
+        new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }),
+      ]) {
+        act(() => trigger.click());
+        expect(trigger.getAttribute('aria-expanded')).toBe('true');
+        act(() => {
+          document.body.dispatchEvent(event);
+        });
+        expect(trigger.getAttribute('aria-expanded')).toBe('false');
+      }
+      expect(onSelectScope).toHaveBeenCalledOnce();
     } finally {
       unmount();
     }
@@ -511,8 +525,16 @@ it('switches an open invitation dialog to reactivation without reopening it and 
       Reflect.set(HTMLTextAreaElement.prototype, 'value', 'old@example.org', email);
       email.dispatchEvent(new Event('input', { bubbles: true }));
     });
+    act(() => {
+      dialog.querySelector<HTMLInputElement>('input[name=teams][value=two]')!.click();
+      dialog.querySelector<HTMLInputElement>('input[name=roleCodes][value=merge_approver]')!.click();
+    });
     await click('发送邀请');
     await click('重新激活该成员');
+    expect(dialog.querySelector('input[name=teams]:checked')).toBeNull();
+    expect([...dialog.querySelectorAll<HTMLInputElement>('input[name=roleCodes]:checked')].map((c) => c.value)).toEqual(
+      ['member'],
+    );
     expect(dialog.textContent).toContain('重新激活');
     expect(showModal).not.toHaveBeenCalled();
     act(() => {
@@ -1078,9 +1100,9 @@ it('discards a late organization response and drops selection and dialogs when t
     expect(container.textContent).toContain('成员B');
     act(() => container.querySelector<HTMLInputElement>('tbody input')!.click());
     act(() => container.querySelector<HTMLButtonElement>('[aria-label="添加子部门"]')!.click());
-    expect(container.querySelector('[role=dialog]')).toBeTruthy();
+    expect(document.body.querySelector('[role=dialog]')).toBeTruthy();
     render('A');
-    expect(container.querySelector('[role=dialog]')).toBeNull();
+    expect(document.body.querySelector('[role=dialog]')).toBeNull();
     expect(container.querySelector('.tm-batch')).toBeNull();
     render(null);
     expect(container.textContent).toContain('按团队筛选');
@@ -1198,7 +1220,7 @@ it('filters nested departments and saves the combined team roles from the member
     data,
     candidates: () => Promise.resolve([]),
   };
-  const { container, unmount } = renderElement(<AdminMembersRolesPage liveDirectory={api} />);
+  const { container, unmount, rerender } = renderElement(<AdminMembersRolesPage liveDirectory={api} />);
   try {
     const btn = (label: string) => container.querySelector<HTMLButtonElement>('[aria-label="' + label + '"]')!;
     act(() => btn('收起研发').click());
@@ -1212,6 +1234,8 @@ it('filters nested departments and saves the combined team roles from the member
     expect(container.querySelector('tbody')?.textContent).toContain('林夏');
     act(() => container.querySelector<HTMLTableRowElement>('tbody tr')!.click());
     const dialog = document.querySelector('[role=dialog]')!;
+    expect(dialog.closest('.member-directory')).toBeNull();
+    expect(dialog.closest('[data-fasrun-theme-root]')).toBeTruthy();
     act(() => dialog.querySelector<HTMLInputElement>('input[name=roleCodes][value=merge_approver]')!.click());
     await act(async () => {
       [...dialog.querySelectorAll('button')].find((b) => b.textContent === '保存角色')!.click();
@@ -1220,6 +1244,33 @@ it('filters nested departments and saves the combined team roles from the member
     expect(api.write).toHaveBeenCalledWith(
       'members/m/roles',
       { scopeType: 'team', scopeRefId: team.id, roleCodes: ['member', 'merge_approver'] },
+      'PUT',
+    );
+    const person = data.members[0]!;
+    // Server refresh brings in an additional grant. Saving again must preserve it.
+    const refreshed = {
+      ...person,
+      version: 2,
+      roles: [
+        ...person.roles,
+        ...['merge_approver', 'design_reviewer'].map((roleCode) => ({
+          ...person.roles[0]!,
+          roleCode,
+          assignmentId: roleCode,
+        })),
+      ],
+    };
+    rerender(<AdminMembersRolesPage liveDirectory={{ ...api, data: { ...data, members: [refreshed] } }} />);
+    const updated = document.querySelector('[role=dialog]')!;
+    expect(updated.querySelector<HTMLInputElement>('input[value=design_reviewer]')!.checked).toBe(true);
+    act(() => updated.querySelector<HTMLInputElement>('input[value=merge_approver]')!.click());
+    await act(async () => {
+      [...updated.querySelectorAll('button')].find((b) => b.textContent === '保存角色')!.click();
+      await Promise.resolve();
+    });
+    expect(api.write).toHaveBeenLastCalledWith(
+      'members/m/roles',
+      { scopeType: 'team', scopeRefId: team.id, roleCodes: ['member', 'design_reviewer'] },
       'PUT',
     );
   } finally {
