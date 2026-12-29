@@ -24,6 +24,7 @@ export const team = identitySchema.table(
     slug: text('slug').notNull(),
     logoPng: text('logo_png'),
     leadMemberId: text('lead_member_id'),
+    externalGroupId: text('external_group_id'),
     syncSource: text('sync_source').notNull().default('manual'),
     deactivatedAt: timestamp('deactivated_at', { withTimezone: true }),
     createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
@@ -42,6 +43,13 @@ export const team = identitySchema.table(
     check('ck_team_sync_source', sql`${t.syncSource} in ('manual', 'idp', 'scim')`),
     check('ck_team_version_positive', sql`${t.version} >= 1`),
     uniqueIndex('uq_team_org_id').on(t.orgId, t.id),
+    check(
+      'ck_team_external_group_id',
+      sql`${t.externalGroupId} is null or char_length(${t.externalGroupId}) between 1 and 256`,
+    ),
+    uniqueIndex('uq_team_org_external_group')
+      .on(t.orgId, t.externalGroupId)
+      .where(sql`${t.externalGroupId} is not null`),
     uniqueIndex('uq_team_org_slug').on(t.orgId, t.slug),
     index('ix_team_org_created_id').on(t.orgId, t.createdAt, t.id),
   ],

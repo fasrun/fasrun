@@ -10,7 +10,10 @@ import { Button, ConfirmDialog } from '@fasrun/ui';
 import type { MemberApi } from './MemberManagement.js';
 import { SecretCopy } from './SecretCopy.js';
 
-const allowed = PERMISSION_POINTS.filter((p) => !APPROVAL_PERMISSIONS.has(p) && !PLATFORM_ONLY_PERMISSIONS.has(p));
+const allowed = [
+  ...PERMISSION_POINTS.filter((p) => !APPROVAL_PERMISSIONS.has(p) && !PLATFORM_ONLY_PERMISSIONS.has(p)),
+  'directory.sync',
+];
 export function ServiceAccounts({ api }: { api: MemberApi }) {
   const [busy, setBusy] = useState(false),
     [error, fail] = useState(''),

@@ -142,6 +142,7 @@ function toTeam(row: Omit<typeof team.$inferSelect, 'logoPng'>): Team {
     slug: row.slug,
     leadMemberId: row.leadMemberId,
     syncSource: row.syncSource as TeamSyncSource,
+    externalGroupId: row.externalGroupId,
     deactivatedAt: row.deactivatedAt ? row.deactivatedAt.toISOString() : null,
     createdAt: row.createdAt.toISOString(),
     updatedAt: row.updatedAt.toISOString(),
@@ -207,6 +208,7 @@ export interface IdentityDirectoryRepository extends LocalAdminRepository {
     name: string;
     slug: string;
     syncSource?: TeamSyncSource;
+    externalGroupId?: string;
     createdBy: string;
   }): Promise<Team>;
   listTeams(orgId: string): Promise<readonly Team[]>;
@@ -354,6 +356,7 @@ export function createIdentityDirectoryRepository(database: OrgScopedDatabaseSer
             name: input.name,
             slug: input.slug,
             syncSource: input.syncSource ?? 'manual',
+            externalGroupId: input.externalGroupId ?? null,
             createdBy: input.createdBy,
           })
           .returning();

@@ -1,15 +1,10 @@
+import { deactivateTeam, finishTeamExit } from './team-exit.js';
 import { TEAM_GROUP_ROLES } from '@fasrun/plugin-identity-common';
 import { isDefaultOrgAdmin, reconcileTeamLead } from '../infrastructure/rbac-repository.js';
 import { and, eq, inArray, isNull, sql } from 'drizzle-orm';
 import {
-  invitation,
-  teamDepartment,
-  teamUserGroup,
   externalAccountLink,
   member as people,
-  serviceAccount,
-  serviceAccountToken,
-  teamMember,
   team as teamsTable,
   organization,
 } from '../infrastructure/schema/index.js';
@@ -947,67 +942,11 @@ export function membershipRoutes(
   );
   route('POST', '/teams/:id/deactivate', 'admin', async ({ m, id }) => {
     const result = await invitationTransaction(db, m.orgId, async (s) => {
-      if (!m.teams.includes(id)) denied();
-      if ((await s.directory.listTeams(m.orgId)).filter((t) => !t.deactivatedAt).length <= 1)
-        throw new FasrunError(ErrorCodes.CONFLICT, '至少保留一个活跃团队');
-      const approvers: string[] = [];
-      for (const r of await s.roles.listAllActiveRoleAssignments(m.orgId))
-        if (r.scopeType === 'team' && r.scopeRefId === id) {
-          if (r.source !== 'group') await s.roles.revokeRoleAssignment(m.orgId, r.id);
-          if (r.roleCode === 'merge_approver') approvers.push(r.memberId);
-        }
-      await s.db.withOrg(m.orgId, async (tx) => {
-        await tx.delete(teamMember).where(and(eq(teamMember.orgId, m.orgId), eq(teamMember.teamId, id)));
-        const now = new Date();
-        await tx
-          .update(teamDepartment)
-          .set({ leadMemberId: null, archivedAt: now, updatedAt: now, version: sql`${teamDepartment.version}+1` })
-          .where(and(eq(teamDepartment.orgId, m.orgId), eq(teamDepartment.teamId, id)));
-        await tx.delete(teamUserGroup).where(and(eq(teamUserGroup.orgId, m.orgId), eq(teamUserGroup.teamId, id)));
-        await tx
-          .update(invitation)
-          .set({
-            status: sql`case when jsonb_array_length(${invitation.teamIds})=1 then 'revoked' else 'pending' end`,
-            teamIds: sql`case when jsonb_array_length(${invitation.teamIds})=1 then ${invitation.teamIds} else ${invitation.teamIds} - ${id}::text end`,
-            departmentId: null,
-            updatedAt: now,
-            version: sql`${invitation.version}+1`,
-          })
-          .where(
-            and(eq(invitation.orgId, m.orgId), eq(invitation.status, 'pending'), sql`${invitation.teamIds} ? ${id}`),
-          );
-        const affected = await tx
-          .update(serviceAccount)
-          .set({ deactivatedAt: now, updatedAt: now })
-          .where(
-            and(
-              eq(serviceAccount.orgId, m.orgId),
-              eq(serviceAccount.scopeType, 'team'),
-              eq(serviceAccount.scopeRefId, id),
-            ),
-          )
-          .returning({ id: serviceAccount.id });
-        if (affected.length)
-          await tx
-            .update(serviceAccountToken)
-            .set({ revokedAt: now })
-            .where(
-              and(
-                eq(serviceAccountToken.orgId, m.orgId),
-                inArray(
-                  serviceAccountToken.serviceAccountId,
-                  affected.map((a) => a.id),
-                ),
-                isNull(serviceAccountToken.revokedAt),
-              ),
-            );
-      });
-      const team = await s.directory.deactivateTeam(m.orgId, id);
+      const { team, approvers } = await deactivateTeam(s, m, id);
       await service.audit(m, 'team_deactivated', { id });
       return { team, approvers };
     });
-    for (const memberId of new Set(result.approvers)) await checkApprover(m.orgId, memberId);
-    await o.onTeamExit?.(m, id);
+    await finishTeamExit(o, m, id, result.approvers);
     return { team: result.team };
   });
   for (const remove of [true, false])
@@ -1028,7 +967,6 @@ export function membershipRoutes(
           if (!m.admin && local.some((a) => !delegated.has(a.roleCode))) denied();
           if (remove) {
             if (!(await s.directory.listTeamsForMember(m.orgId, memberId)).some((t) => t.id === id)) denied();
-            for (const a of local) if (a.source !== 'group') await s.roles.revokeRoleAssignment(m.orgId, a.id);
             await s.directory.removeMemberFromTeam(m.orgId, id, memberId);
           } else if (!(await s.directory.listTeamsForMember(m.orgId, memberId)).some((t) => t.id === id)) {
             if (roles.some((a) => a.scopeType === 'organization') || local.length)
@@ -1039,8 +977,7 @@ export function membershipRoutes(
           return { memberId, approver: local.some((a) => a.roleCode === 'merge_approver') };
         });
         if (remove) {
-          if (result.approver) await checkApprover(m.orgId, result.memberId);
-          await o.onTeamExit?.(m, id, result.memberId);
+          await finishTeamExit(o, m, id, result.approver ? [result.memberId] : [], result.memberId);
         }
         return { ok: true };
       },

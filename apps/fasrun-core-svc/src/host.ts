@@ -248,6 +248,7 @@ import {
   PAT_TOKEN_PREFIX,
   registerAboutRoute,
   registerDeviceAuthRoutes,
+  registerScimRoutes,
   registerIdentityAdminRoutes,
   registerOAuthWellKnownRoute,
   registerPersonalAndPlatformRoutes,
@@ -3092,11 +3093,22 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
         (principal.memberId ?? principal.principalId) !== actorId
       )
         return false;
+      // Directory tokens can deactivate accounts. Only a current organization administrator can issue one.
+      if (permission === 'directory.sync') {
+        if (account.scopeType !== 'organization' || account.scopeRefId !== account.orgId) return false;
+        const grants = await rbacRepo.listActiveRoleAssignments(account.orgId, actorId);
+        if (
+          !grants.some(
+            (g) => g.scopeType === 'organization' && g.scopeRefId === account.orgId && g.roleCode === 'org_admin',
+          )
+        )
+          return false;
+      }
       return (
         (
           await wrappedHostAuth?.authorize?.({
             principal,
-            permission,
+            permission: permission === 'directory.sync' ? 'member.manage' : permission,
             scopeType: account.scopeType,
             scopeId: account.scopeRefId,
           })
@@ -3360,6 +3372,12 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
     wrappedHostAuth?.authorize?.bind(wrappedHostAuth),
     '/api/identity/v1',
   );
+  registerScimRoutes(assembled.server, {
+    membership,
+    serviceAccountService,
+    memberOffboardingService,
+    isOrganizationActive,
+  });
   registerIdentityAdminRoutes(assembled.server, {
     membership,
     onWelcome,

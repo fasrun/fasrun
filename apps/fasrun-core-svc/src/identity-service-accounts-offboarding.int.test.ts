@@ -411,6 +411,12 @@ describe('Identity Service Accounts, Directory Sync & Five-Step Offboarding (TC-
     });
     expect(deviceConfirmRes.statusCode).toBe(403);
 
+    const teamScim = await host.backend.server.inject({
+      url: '/scim/v2/Users',
+      headers: authHeaders(issued.plaintextToken),
+    });
+    expect(teamScim.statusCode, teamScim.body).toBe(403);
+    expect(teamScim.headers['content-type']).toContain('application/scim+json');
     // Rotate token -> new token works, old token immediately invalid
     const rotateRes = await host.backend.server.inject({
       method: 'POST',
@@ -1089,6 +1095,22 @@ describe('Identity Service Accounts, Directory Sync & Five-Step Offboarding (TC-
     expect(acceptedMulti.statusCode, acceptedMulti.body).toBe(200);
     const multi = await directoryRepo.findMemberByEmail(orgA.id, 'multi@identity.test');
     expect((await directoryRepo.listTeamsForMember(orgA.id, multi!.id)).map((t) => t.id)).toEqual([teamAlpha.id]);
+    const issueDirectoryToken = async (org: string, as: string, scope = 'directory.sync') => {
+      const service = await api(
+        'service-accounts',
+        { scopeType: 'organization', scopeRefId: org, name: 'scim-' + scope },
+        as,
+      );
+      expect(service.statusCode, service.body).toBe(201);
+      const issued = await api(
+        'service-accounts/' + service.json<{ serviceAccount: ServiceAccount }>().serviceAccount.id + '/tokens',
+        { scopes: [scope], expiresInDays: 7 },
+        as,
+      );
+      expect(issued.statusCode, issued.body).toBe(201);
+      return issued.json<IssuedServiceAccountToken>().plaintextToken;
+    };
+    const disabledToken = await issueDirectoryToken(orgB.id, 'tok-admin-b');
     await directoryRepo.deactivateOrganization(orgB.id);
     const disabled = await host.backend.server.inject({
       url: '/api/identity/v1/about',
@@ -1118,5 +1140,154 @@ describe('Identity Service Accounts, Directory Sync & Five-Step Offboarding (TC-
     expect(activated.body).toContain('merge_approver');
     expect(manualDeactivateRes.statusCode).toBe(200);
     expect(manualDeactivateRes.json<{ offboarding: MemberOffboardingResult }>().offboarding.triggeredBy).toBe('manual');
+    // SCIM transport, RLS, organization-scope tokens, and the real lifecycle hooks.
+    const scimToken = await issueDirectoryToken(orgA.id, 'tok-admin-a');
+    const callScim = async (
+      path: string,
+      method: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE' = 'GET',
+      payload?: object,
+      token = scimToken,
+    ) => {
+      const res = await host.backend.server.inject({
+        url: '/scim/v2/' + path,
+        method,
+        headers: {
+          ...(token ? authHeaders(token) : {}),
+          ...(payload ? { 'content-type': 'application/scim+json' } : {}),
+        },
+        ...(payload ? { payload } : {}),
+      });
+      if (res.statusCode !== 204) expect(res.headers['content-type'], res.body).toContain('application/scim+json');
+      return res;
+    };
+    for (const [token, status] of [
+      ['', 401],
+      [issued.plaintextToken, 401],
+      [disabledToken, 403],
+      [await issueDirectoryToken(orgA.id, 'tok-admin-a', 'work.view'), 403],
+    ] as const) {
+      const denied = await callScim('Users', 'GET', undefined, token);
+      expect(denied.statusCode, denied.body).toBe(status);
+      expect(denied.json()).toMatchObject({
+        schemas: ['urn:ietf:params:scim:api:messages:2.0:Error'],
+        status: String(status),
+      });
+    }
+    for (const path of ['ServiceProviderConfig', 'Schemas', 'ResourceTypes'])
+      expect((await callScim(path)).statusCode).toBe(200);
+    const newUser = { externalId: 'scim-001', userName: 'new@scim.test', displayName: 'SCIM One' };
+    const created = await callScim('Users', 'POST', newUser);
+    expect(created.statusCode, created.body).toBe(201);
+    const uid = created.json<{ id: string }>().id;
+    const userPath = 'Users/' + uid;
+    expect((await callScim('Users/' + orgBAdmin.id)).statusCode).toBe(404);
+    expect((await callScim('Users?filter=userName%20co%20%22a%22')).json()).toMatchObject({
+      status: '400',
+      scimType: 'invalidFilter',
+    });
+    expect((await callScim('Users?count=0')).json()).toMatchObject({ itemsPerPage: 0, Resources: [] });
+    expect((await callScim(userPath, 'PATCH', { Operations: [{ op: 'replace', path: 'active' }] })).statusCode).toBe(
+      400,
+    );
+    expect((await callScim(userPath)).json()).toMatchObject({ active: true, displayName: 'SCIM One' });
+    expect((await callScim('Users', 'POST', newUser)).json()).toMatchObject({ status: '409', scimType: 'uniqueness' });
+    const filter = (key: string, value: string) =>
+      '?count=1&startIndex=1&filter=' + encodeURIComponent(key + ' eq "' + value + '"');
+    for (const [key, value] of Object.entries(newUser).slice(0, 2))
+      expect((await callScim('Users' + filter(key, value))).json()).toMatchObject({
+        totalResults: 1,
+        Resources: [{ id: uid }],
+      });
+    const patch = (path: string, value: unknown, op = 'replace') => ({ Operations: [{ op, path, value }] });
+    expect(
+      (
+        await callScim(userPath, 'PATCH', {
+          Operations: [{ op: 'replace', value: { displayName: 'SCIM Two', emails: [{ value: 'two@scim.test' }] } }],
+        })
+      ).json(),
+    ).toMatchObject({ id: uid, displayName: 'SCIM Two', emails: [{ value: 'two@scim.test' }] });
+    expect(
+      (await callScim(userPath, 'PUT', { userName: 'three@scim.test', name: { formatted: 'Three' } })).json(),
+    ).toMatchObject({ id: uid, displayName: 'Three' });
+    const members = [{ value: uid }];
+    const scimGroup = await callScim('Groups', 'POST', { externalId: 'team-1', displayName: 'Directory', members });
+    expect(scimGroup.statusCode, scimGroup.body).toBe(201);
+    const gid = scimGroup.json<{ id: string }>().id;
+    const groupPath = 'Groups/' + gid;
+    const invalidPatch = await callScim(groupPath, 'PATCH', {
+      Operations: [
+        { op: 'replace', path: 'displayName', value: 'Discarded' },
+        { op: 'add', path: 'members', value: [{ value: orgBAdmin.id }] },
+      ],
+    });
+    expect(invalidPatch.statusCode, invalidPatch.body).toBe(400);
+    expect((await callScim(groupPath)).json()).toMatchObject({ displayName: 'Directory', members });
+    expect(
+      (await callScim('Groups', 'POST', { displayName: 'Directory', externalId: 'team-1', members })).json(),
+    ).toMatchObject({ id: gid });
+    expect((await callScim('Groups' + filter('externalId', 'team-1'))).json()).toMatchObject({
+      totalResults: 1,
+      Resources: [{ id: gid }],
+    });
+    expect((await callScim('Groups' + filter('displayName', 'Directory'))).json()).toMatchObject({
+      totalResults: 1,
+      Resources: [{ id: gid, members }],
+    });
+    expect(await rbacRepo.listActiveRoleAssignments(orgA.id, uid)).toMatchObject([
+      { roleCode: 'member', scopeType: 'team', scopeRefId: gid },
+    ]);
+    expect((await callScim('Groups/' + teamAlpha.id, 'DELETE')).statusCode).toBe(403);
+    expect(
+      (await callScim(groupPath, 'PATCH', patch('members[value eq "' + uid + '"]', undefined, 'remove'))).json(),
+    ).toMatchObject({ members: [] });
+    expect(await rbacRepo.listActiveRoleAssignments(orgA.id, uid)).toHaveLength(0);
+    expect((await callScim(groupPath, 'PATCH', patch('members', members, 'add'))).json()).toMatchObject({ members });
+    expect((await callScim(groupPath, 'PUT', { displayName: 'New', members })).json()).toMatchObject({
+      displayName: 'New',
+    });
+    const userOauth = memberOAuthStore(connectDb, orgA.id, uid);
+    await userOauth.start('test');
+
+    await userOauth.save({
+      externalId: '142',
+      externalUsername: 'alice',
+      tokenExpiresAt: null,
+      refreshExpiresAt: null,
+      scopes: [],
+      envelope: {
+        secretKind: 'access_token',
+        masterKeyId: 'v1',
+        encryptedDek: 'test',
+        dekIv: 'test',
+        dekAuthTag: 'test',
+        ciphertext: 'test',
+        iv: 'a'.repeat(16),
+        authTag: 'b'.repeat(24),
+        keyFingerprint: 'test',
+      },
+    });
+    expect(await userOauth.read()).toBeDefined();
+
+    const ended = await callScim(userPath, 'PATCH', patch('active', false));
+    expect(ended.statusCode, ended.body).toBe(200);
+    expect(ended.json()).toMatchObject({ active: false });
+    expect(revokedSessionMemberIds).toContain(uid);
+    expect(await directoryRepo.listTeamsForMember(orgA.id, uid)).toHaveLength(0);
+    expect(await rbacRepo.listActiveRoleAssignments(orgA.id, uid)).toHaveLength(0);
+    expect(await userOauth.read()).toBeUndefined();
+    expect((await callScim(userPath, 'PATCH', patch('active', true))).json()).toMatchObject({ active: true });
+    expect((await callScim(groupPath, 'PATCH', patch('members', members))).json()).toMatchObject({ members });
+    expect((await callScim(groupPath, 'DELETE')).statusCode).toBe(204);
+    expect(await directoryRepo.listTeamsForMember(orgA.id, uid)).toHaveLength(0);
+    expect((await callScim(userPath, 'DELETE')).statusCode).toBe(204);
+    expect((await callScim(userPath)).json()).toMatchObject({ active: false });
+    expect((await audit.list!(orgA.id)).map((e) => e.action)).toEqual(
+      expect.arrayContaining([
+        'identity.scim_user_created',
+        'identity.scim_user_updated',
+        'identity.scim_user_deleted',
+        'identity.scim_group_deleted',
+      ]),
+    );
   });
 });

@@ -3,6 +3,7 @@ import { OrganizationPermissions } from './OrganizationPermissions.js';
 // Unit, DOM & accessibility tests for @fasrun/plugin-identity-web (SF-7 T008, D-2, D-8, TC-UI-002).
 import type { DirectoryData } from './MemberManagement.js';
 import { ROLE_LABELS_ZH } from './role-labels.js';
+import { OrganizationCredentials } from './OrganizationCredentials.js';
 import { OrganizationAccounts } from './OrganizationAccounts.js';
 import { XINGHE_PLATFORM_SETTINGS } from './xinghe-platform-data.js';
 import axe from 'axe-core';
@@ -1632,6 +1633,8 @@ it('renders failed notifications separately and retries only the selected delive
     await act(async () => {
       await Promise.resolve();
     });
+    expect(container.querySelector('.oa-card')?.textContent).toContain(window.location.origin + '/scim/v2');
+    expect(container.querySelector('.oa-card')?.textContent).toContain('directory.sync');
     const retry = container.querySelector<HTMLButtonElement>('.oa-failure button')!;
     expect(container.querySelector('.oa-failure')?.textContent).toContain('HTTP 503');
     await act(async () => {
@@ -1703,6 +1706,40 @@ it.each([true, false])('manages the organization matrix with canAdmin=%s', async
       container.querySelectorAll<HTMLButtonElement>('tbody button')[1]!.click();
     });
     expect(write).toHaveBeenLastCalledWith('permission-rules/builtin.work.create/reset', {});
+  } finally {
+    unmount();
+  }
+});
+
+it('issues SCIM credentials only for an organization service account', async () => {
+  const write = vi.fn().mockResolvedValue({ plaintextToken: 'test' });
+  const read = async <T,>(path: string) =>
+    ({
+      items: path.startsWith('service-accounts?')
+        ? [{ id: 's', name: 'Directory', scopeType: 'organization', scopeRefId: 'o', orgId: 'o' }]
+        : [],
+    }) as T;
+  const { container, unmount } = renderElement(
+    <OrganizationCredentials orgName="Org" orgId="o" actorId="a" api={{ read, write }} />,
+  );
+  try {
+    await act(async () => {
+      await Promise.resolve();
+    });
+    act(() => container.querySelector<HTMLButtonElement>('header button')!.click());
+    const form = document.querySelector<HTMLFormElement>('#new-credential')!;
+    expect(form.querySelector('[name=scope]')).toBeNull();
+    act(() => form.querySelector<HTMLElement>('[role=combobox]')!.click());
+    act(() =>
+      Array.from(document.querySelectorAll<HTMLElement>('[role=option]'))
+        .find((e) => e.textContent?.includes('Directory'))!
+        .click(),
+    );
+    form.querySelector<HTMLSelectElement>('[name=scope]')!.value = 'directory.sync';
+    await act(async () => {
+      form.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
+    });
+    expect(write).toHaveBeenCalledWith('service-accounts/s/tokens', { scopes: ['directory.sync'], expiresInDays: 7 });
   } finally {
     unmount();
   }

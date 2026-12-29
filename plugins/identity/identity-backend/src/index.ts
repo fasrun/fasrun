@@ -179,3 +179,4 @@ export { memberActivityTracker } from './infrastructure/team-department-reposito
 
 export { expandTeamGroups } from './infrastructure/rbac-repository.js';
 export { teamUserGroups } from './infrastructure/team-user-groups.js';
+export { registerScimRoutes } from './application/scim-routes.js';

@@ -183,7 +183,7 @@ export const XINGHE_ORG_MEMBERS: readonly OrgMemberView[] = [
 export const XINGHE_DIRECTORY_SYNC_RUNS: readonly DirectorySyncRunView[] = [
   {
     id: 'dsr_01J0XINGHE0000000000000001',
-    provider: '飞书企业目录（OIDC / SCIM 2.0）',
+    provider: '飞书连接器目录同步',
     status: 'partial',
     syncedAt: '2026-12-15 08:30',
     addedCount: 2,
@@ -192,7 +192,7 @@ export const XINGHE_DIRECTORY_SYNC_RUNS: readonly DirectorySyncRunView[] = [
   },
   {
     id: 'dsr_01J0XINGHE0000000000000002',
-    provider: '飞书企业目录（OIDC / SCIM 2.0）',
+    provider: '飞书连接器目录同步',
     status: 'completed',
     syncedAt: '2026-12-14 08:30',
     addedCount: 0,
@@ -278,7 +278,7 @@ export interface AdminMembersRolesPageProps {
 }
 
 const SOURCE_LABELS: Readonly<Record<OrgMemberView['source'], string>> = {
-  idp: 'OIDC / SCIM 同步',
+  idp: '企业目录同步',
   invite: '管理员邀请',
   local: '本地开通',
 };
@@ -515,7 +515,7 @@ function PreviewMembers({
   const handleTriggerSync = () => {
     const nextRun: DirectorySyncRunView = {
       id: `dsr_manual_${Date.now().toString(36)}`,
-      provider: '飞书企业目录（OIDC / SCIM 2.0）',
+      provider: '飞书连接器目录同步',
       status: 'completed',
       syncedAt: '刚刚',
       addedCount: 0,
@@ -674,7 +674,7 @@ function PreviewMembers({
           style={{ display: 'grid', gap: 'var(--fasrun-space-4)' }}
         >
           <Card
-            title="企业身份目录同步（OIDC / SCIM 2.0）"
+            title="飞书 / Slack 连接器目录同步"
             subtitle="目录停用成员将自动联动触发五步离职工作流；歧义外部账号进入待人工关联列表"
             actions={
               <Button

@@ -175,6 +175,7 @@ export interface OAuthAuthorizationServerMetadata {
 export type TeamSyncSource = 'manual' | 'idp' | 'scim';
 
 export interface Team {
+  readonly externalGroupId?: string | null;
   readonly leadMemberId?: string | null;
   readonly id: string;
   readonly orgId: string;

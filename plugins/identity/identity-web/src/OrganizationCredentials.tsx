@@ -76,7 +76,10 @@ export function OrganizationCredentials({ api, orgId, actorId }: OrganizationInf
     fail('');
     try {
       if (panel === 'new' && input) {
-        const body = { scopes: ['work.view'], expiresInDays: Number(input.get('days')) };
+        const body = {
+          scopes: [account && input.get('scope') === 'directory.sync' ? 'directory.sync' : 'work.view'],
+          expiresInDays: Number(input.get('days')),
+        };
         const result = account
           ? await api.write(tokens(account), body)
           : await api.write('me/tokens', { ...body, name: (input.get('name') as string).trim() });
@@ -205,7 +208,17 @@ export function OrganizationCredentials({ api, orgId, actorId }: OrganizationInf
                 有效期（天）
                 <input name="days" required type="number" defaultValue={7} min={1} max={365} />
               </label>
-              <p>仅授予查看工作权限（work.view）。组织凭据需选择已有的组织服务账号。</p>
+              {account ? (
+                <label>
+                  权限范围
+                  <select key={account} name="scope" defaultValue="work.view">
+                    <option value="work.view">查看工作（work.view）</option>
+                    <option value="directory.sync">SCIM 目录同步（directory.sync）</option>
+                  </select>
+                </label>
+              ) : (
+                <p>个人凭据仅授予查看工作权限（work.view）。组织凭据需选择已有的组织服务账号。</p>
+              )}
               {alert}
             </fieldset>
           </form>

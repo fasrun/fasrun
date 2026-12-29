@@ -237,7 +237,7 @@ export function PersonalSettingsPage({
                     ? '飞书'
                     : provider === 'slack'
                       ? 'Slack'
-                      : '企业 OIDC / SCIM（只读）'}
+                      : '企业身份目录（只读）'}
               </dd>
             </div>
             <div>
