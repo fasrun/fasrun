@@ -3,7 +3,15 @@ import { mkdtemp, readFile, rm, stat } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { discoverPluginMigrations, runMigrations } from '@fasrun/backend-defaults';
+import pg from 'pg';
+import { runStartup } from './lib/startup.js';
+import {
+  createConnectStoreRepository,
+  parseMasterKeyring,
+  decryptSecretEnvelope,
+} from '@fasrun/plugin-connect-backend';
+import { createIdentityDirectoryRepository, createPlatformAdminRepository } from '@fasrun/plugin-identity-backend';
+import { createDatabaseService, discoverPluginMigrations, runMigrations } from '@fasrun/backend-defaults';
 import { createTestDatabase } from '@fasrun/test-utils';
 import { expect, inject, it } from 'vitest';
 import { adapters } from './lib/startup-web-preparation.js';
@@ -100,6 +108,73 @@ it('initializes identity in PostgreSQL after Web confirmation and only shows the
       }
     }
   } finally {
+    await db.drop();
+    await rm(outputDir, { recursive: true, force: true });
+  }
+});
+
+it('initializes encrypted Feishu once and respects explicit notification and removal decisions', async () => {
+  const db = await createTestDatabase(inject('fasrunPostgres'));
+  const outputDir = await mkdtemp(join(tmpdir(), 'fasrun-first-app-'));
+  const pool = new pg.Pool({ connectionString: db.appUrl });
+  const key = randomBytes(32).toString('base64');
+  const env = {
+    FASRUN_DATABASE_URL: db.appUrl,
+    FASRUN_STARTUP_MASTER_KEY: key,
+    FASRUN_CONNECT_MASTER_KEY: key,
+    FASRUN_TOTP_MASTER_KEY: key,
+    FASRUN_STARTUP_ADMIN_PASSWORD: randomBytes(24).toString('hex'),
+    FASRUN_FEISHU_APP_SECRET: 'private-demo-value',
+  };
+  const options = { confirm: true, outputDir, provider: 'feishu' as const, feishuAppId: 'cli_boot' };
+  try {
+    await runMigrations({
+      connectionString: db.ownerUrl,
+      plugins: discoverPluginMigrations(fileURLToPath(new URL('../../../', import.meta.url))),
+    });
+    const first = await runStartup(options, env);
+    const org = first.plan.organization.id;
+    const database = createDatabaseService(pool, 'identity');
+    const directory = createIdentityDirectoryRepository(database);
+    const platform = createPlatformAdminRepository(database);
+    const store = createConnectStoreRepository(createDatabaseService(pool, 'connect'));
+    const items = await store.listIntegrations(org);
+    expect(items).toHaveLength(1);
+    const item = items[0]!;
+    expect(item).toMatchObject({
+      provider: 'feishu',
+      healthStatus: 'unknown',
+      scope: [],
+      config: { appId: 'cli_boot', source: 'startup' },
+    });
+    const [app] = await store.listEnvelopes(org, item.id);
+    expect(decryptSecretEnvelope(parseMasterKeyring(key), app!)).toBe(env.FASRUN_FEISHU_APP_SECRET);
+    expect((await directory.getOrganization(org))?.accountProviders).toEqual({ feishu: true });
+    expect((await platform.getPlatformSetting('platform_settings'))?.payload).toMatchObject({
+      notificationChannels: { feishuEnabled: true, feishuAppId: 'cli_boot' },
+    });
+    const template = await readFile(join(outputDir, '.env.example'), 'utf8');
+    expect(template).toContain('FASRUN_CONNECT_MASTER_KEY');
+    expect(JSON.stringify([template, first, app, items])).not.toContain(env.FASRUN_FEISHU_APP_SECRET);
+    const owner = new pg.Client({ connectionString: db.ownerUrl });
+    await owner.connect();
+    try {
+      await owner.query('update identity.organization set account_providers=$1 where id=$2', [{ feishu: false }, org]);
+      await runStartup(options, env);
+      expect((await directory.getOrganization(org))?.accountProviders).toEqual({ feishu: false });
+      await store.disableIntegration(org, item.id, new Date());
+      await runStartup(options, env);
+      expect(await store.listIntegrations(org)).toMatchObject([{ id: item.id, healthStatus: 'disabled' }]);
+      const events = await owner.query(
+        "select details from governance.audit_event where action='connect.startup_feishu_bootstrapped'",
+      );
+      expect(events.rows).toHaveLength(1);
+      expect(JSON.stringify(events.rows)).not.toContain(env.FASRUN_FEISHU_APP_SECRET);
+    } finally {
+      await owner.end();
+    }
+  } finally {
+    await pool.end();
     await db.drop();
     await rm(outputDir, { recursive: true, force: true });
   }

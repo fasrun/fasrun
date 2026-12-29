@@ -429,6 +429,24 @@ describe('@fasrun/plugin-connect-web C9 External Integrations & MCP Clients', ()
     }
   });
 
+  it('excludes collaboration accounts while keeping custom repositories', () => {
+    const first = XINGHE_EXTERNAL_INTEGRATIONS[0]!;
+    const { container, unmount } = renderElement(
+      <AdminIntegrationsPage
+        integrations={[
+          { ...first, provider: 'custom', name: 'repo-keep' },
+          { ...first, provider: 'custom', config: { provider: 'slack' }, name: 'slack-hide', id: 's' },
+          { ...first, provider: 'feishu', name: 'feishu-hide', id: 'f' },
+        ]}
+      />,
+    );
+    try {
+      expect(container.textContent).toContain('repo-keep');
+      expect(container.textContent).not.toMatch(/slack-hide|feishu-hide/);
+    } finally {
+      unmount();
+    }
+  });
   it('uses a single registration form and discards secrets when the provider changes', () => {
     const { container, unmount } = renderElement(
       <AdminIntegrationsPage orgId="tenant" integrations={[]} onRegisterCredential={() => Promise.resolve()} />,
@@ -437,7 +455,7 @@ describe('@fasrun/plugin-connect-web C9 External Integrations & MCP Clients', ()
       const click = (selector: string) => act(() => container.querySelector<HTMLButtonElement>(selector)!.click());
       click('.page-actions .btn-primary');
       const form = container.querySelector('form')!;
-      const providers = ['github', 'gitlab', 'gitee', 'custom', 'jira', 'feishu', 'routeguard'];
+      const providers = ['github', 'gitlab', 'gitee', 'custom', 'jira', 'routeguard'];
       for (const provider of providers) {
         expect(form.querySelector(`[data-provider="${provider}"] [data-logo="${provider}"]`)).not.toBeNull();
       }
@@ -454,12 +472,12 @@ describe('@fasrun/plugin-connect-web C9 External Integrations & MCP Clients', ()
       expect(Array.from(form.querySelectorAll('.platform-option-title'), (el) => el.textContent).slice(0, 4)).toEqual([
         'GitHub App',
         'Jira Cloud',
-        '飞书开放平台',
         'GitLab',
+        'Gitee',
       ]);
       expect(form.querySelector('[data-testid=c9-register-submit]')?.textContent).toBe('创建并接入');
       expect(form.querySelector('.cx-platforms')?.textContent).toContain('自动预填推荐字段与状态映射');
-      expect(form.querySelectorAll('.credential-platforms .platform-option-desc')).toHaveLength(6);
+      expect(form.querySelectorAll('.credential-platforms .platform-option-desc')).toHaveLength(5);
       expect(Array.from(form.querySelectorAll('.cx-base h3'), (el) => el.textContent)).toEqual([
         '基础信息与授权范围',
         '凭据托管与安全策略',
@@ -477,10 +495,7 @@ describe('@fasrun/plugin-connect-web C9 External Integrations & MCP Clients', ()
       expect(form.querySelector<HTMLInputElement>('[name=token]')?.value).toBe('');
       expect(form.querySelector('[name=repo]')).toBeNull();
       expect(form.querySelectorAll('input[type=password]')).toHaveLength(2);
-      click('[data-provider=feishu]');
-      expect(form.querySelector('[name=token]')).toBeNull();
-      expect(form.querySelectorAll('input[type=password]')).toHaveLength(3);
-      expect(form.querySelector<HTMLInputElement>('[name=encryptKey]')?.required).toBe(false);
+      expect(form.querySelector('[data-provider=feishu],[data-provider=slack]')).toBeNull();
       click('[data-provider=gitlab]');
       expect(form.querySelector('[name=privateKey]')).toBeNull();
       expect(form.querySelector('[name=token]')).toBeTruthy();
@@ -611,7 +626,8 @@ describe('@fasrun/plugin-connect-web C9 External Integrations & MCP Clients', ()
       try {
         expect(container.textContent).toContain('GitHub App');
         expect(container.textContent).toContain('Jira Cloud');
-        expect(container.textContent).toContain('飞书开放平台');
+        expect(container.textContent).not.toContain('飞书开放平台');
+        expect(container.querySelector('a[href="/admin/accounts"]')).not.toBeNull();
         expect(container.querySelector('.cx-row.degraded .connector-name')?.textContent).toBe(
           'xinghe/portal-web（GitLab）',
         );

@@ -1630,3 +1630,202 @@ body:has(.config-center) {
 .permission-matrix h3 {
   margin: 18px 0 8px;
 }
+
+/* Enterprise account setup and organization directory sync. */
+.oa-title,
+.oa-option,
+.oa-copy,
+.ods-row,
+.ods-actions {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+.oa-title {
+  padding-bottom: 12px;
+  border-bottom: 1px solid var(--fasrun-border-default);
+}
+.oa-title h2,
+.ods-actions,
+.ods-row > :first-child {
+  margin-right: auto;
+}
+.oa-option {
+  padding: 14px 0;
+  gap: 16px;
+}
+.oa-option + .oa-option {
+  border-top: 1px solid var(--fasrun-border-default);
+}
+.oa-option > div {
+  flex: 1;
+  min-width: 140px;
+}
+.oa-option p,
+.ods p {
+  margin: 4px 0;
+  font-size: 13px;
+  color: var(--fasrun-color-text-secondary);
+  line-height: 1.6;
+}
+.oa-logo {
+  display: grid;
+  place-items: center;
+  background: white;
+  width: 32px;
+  height: 32px;
+  border: 1px solid var(--fasrun-border-strong);
+  border-radius: var(--fasrun-radius);
+}
+.oa-form {
+  max-width: 1000px;
+  border: none;
+  padding: 0;
+  margin: 20px auto;
+  min-width: 0;
+  counter-reset: step;
+}
+.oa-form .org-hint {
+  flex-wrap: wrap;
+}
+.oa-form .org-hint a {
+  color: var(--fasrun-color-accent);
+}
+.oa-form .org-hint .oa-health {
+  margin-left: auto;
+}
+.oa-page .oa-form section {
+  position: relative;
+  margin: 24px 0;
+  padding: 0 0 6px 34px;
+  border-bottom: 0;
+}
+.oa-form section > h3:first-child::before {
+  counter-increment: step;
+  content: counter(step);
+  position: absolute;
+  left: 0;
+  top: 0;
+  background: var(--fasrun-bg-subtle);
+  border: 1px solid var(--fasrun-border-default);
+  border-radius: 50%;
+  width: 24px;
+  height: 24px;
+  display: grid;
+  place-items: center;
+  font-size: 13px;
+}
+.oa-page .oa-form section p {
+  margin: 8px 0 14px;
+  line-height: 1.6;
+}
+.oa-fields {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(300px, 100%), 1fr));
+  gap: 10px;
+  margin: 16px 0;
+}
+.oa-form label,
+.oa-copy label {
+  display: grid;
+  gap: 6px;
+  font-size: 14px;
+  min-width: 0;
+}
+.oa-form label.oa-radio {
+  display: flex;
+  align-items: center;
+  margin: 8px 0;
+}
+.oa-copy {
+  margin: 14px 0;
+  align-items: flex-end;
+}
+.oa-copy label {
+  flex: 1 1 190px;
+}
+.oa-copy input {
+  background: var(--fasrun-bg-subtle);
+}
+.oa-health {
+  display: inline-block;
+  border: 1px solid currentColor;
+  color: var(--fasrun-color-text-secondary);
+  border-radius: 20px;
+  font-size: 12px;
+  font-weight: 400;
+  padding: 2px 8px;
+  white-space: nowrap;
+}
+.oa-health[data-health='healthy'] {
+  color: var(--fasrun-color-success);
+}
+.oa-health[data-health='degraded'] {
+  color: var(--fasrun-color-warning);
+}
+.ods {
+  min-width: 0;
+  min-height: min(540px, 55vh);
+}
+.ods h3 {
+  font-size: 16px;
+  margin: 22px 0 10px;
+  padding-top: 16px;
+  border-top: 1px solid var(--fasrun-border-default);
+}
+.ods-row {
+  margin: 14px 0;
+}
+.ods-row > .ods-brand {
+  background: var(--fasrun-brand-50);
+  color: var(--fasrun-brand-600);
+  font-weight: 600;
+  font-size: 12px;
+  padding: 14px 7px;
+  border-radius: var(--fasrun-radius);
+  margin-right: 0;
+}
+.ods-actions {
+  margin-left: auto;
+  margin-right: 0;
+  flex-wrap: nowrap;
+}
+.ods-actions summary {
+  cursor: pointer;
+  list-style: none;
+  padding: 6px;
+}
+.ods-table {
+  overflow: auto;
+  max-height: 42vh;
+  border: 1px solid var(--fasrun-border-default);
+  border-radius: var(--fasrun-radius);
+}
+.ods-table table {
+  text-align: left;
+  border-spacing: 0;
+  width: 100%;
+  font-size: 13px;
+}
+.ods-table th,
+.ods-table td {
+  white-space: nowrap;
+  padding: 10px;
+}
+.ods-table th {
+  position: sticky;
+  top: 0;
+  background: var(--fasrun-bg-subtle);
+  z-index: 1;
+}
+.ods-table td {
+  border-top: 1px solid var(--fasrun-border-default);
+}
+.ods .mi-row {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+  flex-wrap: wrap;
+  margin: 10px 0;
+}

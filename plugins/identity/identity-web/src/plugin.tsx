@@ -106,7 +106,7 @@ export function createIdentityWebPlugin(options: CreateIdentityWebPluginOptions)
               ['timezone', '时区', null],
               ['teams', '团队管理', 'teams'],
               ['credentials', '凭据管理', null],
-              ['accounts', '账号集成', 'sync'],
+              ['accounts', '账号集成', null],
               ['member-security', '成员安全设置', null],
               ['watermark', '安全水印', null],
               ['mail', '邮件设置', null],
@@ -133,14 +133,8 @@ export function createIdentityWebPlugin(options: CreateIdentityWebPluginOptions)
                 title: label,
                 requiredPermissions: [orgPermission],
                 render: (ctx) =>
-                  view === 'sync' ? (
-                    <OrganizationAccounts {...organizationInfo}>
-                      <AdminMembersRolesPage
-                        {...options.getAdminMembersProps?.()}
-                        initialView="sync"
-                        canAdmin={ctx.effectivePermissions.has('member.manage')}
-                      />
-                    </OrganizationAccounts>
+                  page === 'accounts' ? (
+                    <OrganizationAccounts {...organizationInfo} />
                   ) : view ? (
                     <AdminMembersRolesPage
                       {...options.getAdminMembersProps?.()}

@@ -1028,10 +1028,6 @@ it.each(['light', 'dark'] as const)(
             webhookSecret: 'test-webhook',
           },
         ],
-        [
-          'feishu',
-          { appId: 'cli_test', scope: 'oc_team', appSecret: 'offline-test', verificationToken: 'test-verification' },
-        ],
       ] as const) {
         await press(el.querySelector('[data-provider=' + provider + ']'));
         for (const [field, value] of Object.entries(fields))
@@ -1041,6 +1037,7 @@ it.each(['light', 'dark'] as const)(
         expect(el.querySelector('[data-testid=c9-register-submit]')).toBeNull();
         await click('新增连接器');
       }
+      expect(el.querySelector('[data-provider=feishu]')).toBeNull();
       await press(el.querySelector('[data-auth=pat]'));
       el.querySelector<HTMLInputElement>('input[name="token"]')!.value = 'offline-test';
       el.querySelector<HTMLInputElement>('input[name=name]')!.value = repo;

@@ -7,6 +7,7 @@ export interface ExternalIntegrationView extends Partial<ConnectorDetails> {
   readonly id: string;
   readonly orgId: string;
   readonly provider: IntegrationProvider;
+  readonly config?: Readonly<Record<string, unknown>>;
   readonly providerLabel: string;
   readonly name: string;
   readonly scope: readonly string[];

@@ -32,6 +32,7 @@
     "@fasrun/backend-defaults": "workspace:*",
     "@fasrun/backend-plugin-api": "workspace:*",
     "@fasrun/cli-templates": "workspace:*",
+    "@fasrun/plugin-connect-backend": "workspace:*",
     "@fasrun/create-plugin": "workspace:*",
     "@fasrun/plugin-entry-common": "workspace:*",
     "@fasrun/plugin-environment-backend": "workspace:*",

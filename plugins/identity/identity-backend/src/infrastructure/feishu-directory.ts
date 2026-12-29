@@ -83,8 +83,13 @@ function rejected(step: string, status: number, result: FeishuResult | null) {
   return new FeishuSyncError(step, advice + suffix, denied);
 }
 
-export async function syncFeishuDirectory(appId: string, secret: string, onVerified: () => void = () => {}) {
-  const api = 'https://open.feishu.cn/open-apis/';
+export async function syncFeishuDirectory(
+  appId: string,
+  secret: string,
+  onVerified: () => void = () => {},
+  international = false,
+) {
+  const api = international ? 'https://open.larksuite.com/open-apis/' : 'https://open.feishu.cn/open-apis/';
   const signal = AbortSignal.timeout(90000);
   async function request<T>(step: string, path: string, init: RequestInit) {
     let response: Response;

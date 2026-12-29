@@ -1017,6 +1017,7 @@ it('scopes the tree, resets checked rows on filtering and submits only versioned
     [...container.querySelectorAll('button')].find((b) => b.textContent?.startsWith(text))!;
   try {
     expect(container.querySelector('.member-page-header h2')?.textContent).toBe('团队成员');
+    expect(container.textContent).not.toContain('组织架构数据同步');
     const tree = container.querySelector('.tm-team-tree')!;
     expect([...tree.querySelectorAll('.tm-node')].map((row) => row.textContent)).toEqual([
       '研发一队(12)',
@@ -1644,16 +1645,13 @@ it('renders failed notifications separately and retries only the selected delive
     .mockResolvedValue({ items: [] });
   const write = vi.fn().mockRejectedValueOnce(Error()).mockResolvedValue({});
   const { container, unmount } = renderElement(
-    <OrganizationAccounts orgId="org" orgName="组织" actorId="admin" api={{ read, write, refreshScopes: vi.fn() }}>
-      {null}
-    </OrganizationAccounts>,
+    <OrganizationAccounts orgId="org" orgName="组织" actorId="admin" api={{ read, write, refreshScopes: vi.fn() }} />,
   );
   try {
     await act(async () => {
       await Promise.resolve();
     });
-    expect(container.querySelector('.oa-card')?.textContent).toContain(window.location.origin + '/scim/v2');
-    expect(container.querySelector('.oa-card')?.textContent).toContain('directory.sync');
+    expect(container.textContent).not.toMatch(/SCIM|目录同步与关联/);
     const retry = container.querySelector<HTMLButtonElement>('.oa-failure button')!;
     expect(container.querySelector('.oa-failure')?.textContent).toContain('HTTP 503');
     await act(async () => {
@@ -1765,6 +1763,137 @@ it('issues SCIM credentials only for an organization service account', async () 
       await Promise.resolve();
     });
     expect(write).toHaveBeenCalledWith('service-accounts/s/tokens', { scopes: ['directory.sync'], expiresInDays: 7 });
+  } finally {
+    unmount();
+  }
+});
+
+async function pressSync(label: string) {
+  const btn = Array.from(document.querySelectorAll('button')).find((b) => b.textContent?.trim() === label);
+  expect(btn, label).toBeDefined();
+  await act(async () => {
+    await Promise.resolve();
+    btn!.click();
+  });
+}
+it('manages SCIM exclusively in organization members, copying URLs, rotating and hiding secrets and switching logs', async () => {
+  const empty = { configured: false, enabled: false, defaultTtlDays: 90, tokens: [] };
+  const active = {
+    ...empty,
+    configured: true,
+    enabled: true,
+    serviceAccountId: 'svc1',
+    tokens: [
+      { id: 'token1', tokenPrefix: 'fas_sat_1', status: 'active', createdAt: '2026-01-01', expiresAt: '2027-01-01' },
+    ],
+  };
+  const read = vi
+    .fn()
+    .mockResolvedValueOnce(empty)
+    .mockResolvedValue({
+      items: [
+        {
+          id: 'evt',
+          source: 'scim',
+          action: 'identity.scim_user_created',
+          summary: { id: 'user1' },
+          createdAt: '2026-01-01',
+          status: 'completed',
+        },
+      ],
+      total: 1,
+    });
+  const write = vi
+    .fn()
+    .mockResolvedValueOnce({ ...active, plaintextToken: 'first' })
+    .mockResolvedValueOnce({ ...active, plaintextToken: 'second' })
+    .mockResolvedValueOnce({ ...active, enabled: false })
+    .mockResolvedValueOnce(empty);
+  const api = {
+    orgId: 'org',
+    data: { canAdmin: true, teams: [], members: [], invitations: [], links: [], accounts: [], runs: [] },
+    refresh: vi.fn(),
+    write,
+    read,
+    candidates: vi.fn(),
+  };
+  const copy = vi.spyOn(navigator.clipboard, 'writeText').mockResolvedValue(undefined);
+  const { unmount } = renderElement(<AdminMembersRolesPage organizationDirectory liveDirectory={api} />);
+  const token = () => document.querySelector<HTMLInputElement>('[aria-label="SCIM Token"]')?.value;
+  try {
+    await pressSync('组织架构数据同步');
+    await pressSync('复制 URL');
+    expect(copy).toHaveBeenCalledWith(location.origin + '/scim/v2');
+    await pressSync('立即启用 SCIM 2.0');
+    expect(token()).toBe('first');
+    await pressSync('隐藏');
+    expect(token()).toBeUndefined();
+    await pressSync('刷新令牌');
+    await pressSync('确认');
+    expect(write.mock.calls[1]?.[0]).toBe('organization/scim/tokens/refresh');
+    expect(token()).toBe('second');
+    await pressSync('隐藏');
+    await pressSync('同步日志');
+    expect(document.body.textContent).toContain('user1');
+    await pressSync('同步配置详情');
+    await pressSync('关闭');
+    expect(write).toHaveBeenCalledWith('organization/scim', { enabled: false }, 'PATCH');
+    expect(document.body.textContent).toContain('已关闭');
+    await pressSync('删除');
+    await pressSync('确认');
+    expect(write).toHaveBeenCalledWith('organization/scim', {}, 'DELETE');
+    expect(document.body.textContent).toContain('未配置');
+  } finally {
+    unmount();
+    copy.mockRestore();
+  }
+});
+it('adds a Feishu app from account integrations and verifies saved credentials without retaining them', async () => {
+  const read = vi.fn().mockResolvedValueOnce({ accountProviders: {} }).mockResolvedValue({ items: [] });
+  const write = vi.fn().mockResolvedValue({
+    integrationId: 'int_123',
+    healthStatus: 'healthy',
+    scope: ['oc_test'],
+    appId: 'cli_test',
+    bound: true,
+    hasAppSecret: true,
+    webhookUrl: '/webhooks/feishu/org_123/int_123',
+  });
+  const { container, unmount } = renderElement(
+    <OrganizationAccounts orgId="org" orgName="组织" actorId="admin" api={{ read, write, refreshScopes: vi.fn() }} />,
+  );
+  try {
+    await act(async () => {
+      await Promise.resolve();
+    });
+    await pressSync('添加账号集成');
+    await act(async () => {
+      await Promise.resolve();
+      document.querySelector<HTMLButtonElement>('[aria-label="添加飞书"]')!.click();
+    });
+    const payload = {
+      appId: 'cli_test',
+      appSecret: 'app-test',
+      verificationToken: 'verify-test',
+      encryptKey: 'key-test',
+      scope: 'oc_test',
+    };
+    for (const [key, value] of Object.entries(payload))
+      container.querySelector<HTMLInputElement>('input[name=' + key + ']')!.value = value;
+    await act(async () => {
+      await Promise.resolve();
+      container.querySelector('form')!.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
+    });
+    expect(write).toHaveBeenCalledWith(
+      'organization/account-integrations/feishu',
+      expect.objectContaining({ ...payload, scope: ['oc_test'] }),
+      'PUT',
+    );
+    expect(write).toHaveBeenCalledWith('organization/account-integrations/feishu/verify', {});
+    expect(
+      Array.from(container.querySelectorAll<HTMLInputElement>('input[type=password]')).every((field) => !field.value),
+    ).toBe(true);
+    expect(container.textContent).not.toMatch(/SCIM|目录同步与关联/);
   } finally {
     unmount();
   }

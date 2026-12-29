@@ -362,11 +362,27 @@ async function checkCollaboration(input: CollaborationCheck, request: typeof fet
     request(url, { ...init, redirect: 'error', signal: AbortSignal.timeout(12000) });
   if (input.provider === 'feishu') {
     await createFeishuConnectAdapter({
-      apiBaseUrl: 'https://open.feishu.cn',
+      apiBaseUrl: input.apiBaseUrl ?? 'https://open.feishu.cn',
       appId: input.appId,
       appSecret: input.appSecret,
       fetchFn,
     }).getTenantAccessToken();
+    return;
+  }
+  if (input.provider === 'slack') {
+    const response = await fetchFn('https://slack.com/api/auth.test', {
+      method: 'POST',
+      headers: { authorization: 'Bearer ' + input.token },
+    });
+    if (!response.ok) throw Error('Slack unavailable');
+    const data = (await response.json()) as { ok?: boolean; team_id?: string };
+    if (
+      data.ok !== true ||
+      !data.team_id ||
+      !/^T[A-Z0-9]+$/.test(data.team_id) ||
+      (input.workspaceId && input.workspaceId !== data.team_id)
+    )
+      throw Error('Invalid Slack workspace');
     return;
   }
   const { siteUrl, accountEmail, token, projectKey } = input;

@@ -26,6 +26,8 @@ function failure(error: unknown) {
   if (error instanceof ScimError) return error;
   if (error instanceof ZodError) return new ScimError(400, '属性或操作格式无效', 'invalidValue');
   if (error instanceof FasrunError) {
+    if (error.details?.problemCode === 'identity.service_account_deactivated')
+      return new ScimError(403, '同步服务账号已停用');
     if (error.code === ErrorCodes.UNAUTHORIZED) return new ScimError(401, '服务账号令牌无效或已过期');
     if (error.code === ErrorCodes.FORBIDDEN) return new ScimError(403, '服务账号权限不足');
     if (error.code === ErrorCodes.CONFLICT) return new ScimError(409, error.message);
@@ -39,7 +41,7 @@ function failure(error: unknown) {
 }
 export function registerScimRoutes(server: FastifyInstance, options: Options) {
   server.register(
-    async (app) => {
+    (app, _options, done) => {
       app.addContentTypeParser(mime, { parseAs: 'string' }, app.getDefaultJsonParser('error', 'error'));
       app.setErrorHandler((error, req, reply) => {
         const err = failure(error);
@@ -90,7 +92,7 @@ export function registerScimRoutes(server: FastifyInstance, options: Options) {
         });
       });
       for (const path of ['ServiceProviderConfig', 'Schemas', 'ResourceTypes'])
-        app.get('/' + path, async (req) => discovery(path, req.query));
+        app.get('/' + path, (req) => discovery(path, req.query));
       for (const path of ['Users', 'Groups']) {
         const isUser = path === 'Users';
         const get = async (ctx: ScimContext, id?: string) => (isUser ? users(ctx, id) : groups(ctx, id));
@@ -118,6 +120,7 @@ export function registerScimRoutes(server: FastifyInstance, options: Options) {
           });
         }
       }
+      done();
     },
     { prefix: '/scim/v2' },
   );

@@ -1,3 +1,4 @@
+import { manageScim, directoryLogs } from './scim-admin.js';
 import { approvalRoles } from './rbac-evaluator.js';
 import { checkApprovers, deactivateTeam, finishTeamExit } from './team-exit.js';
 import { TEAM_GROUP_ROLES } from '@fasrun/plugin-identity-common';
@@ -28,6 +29,13 @@ export interface MembershipRoutes extends MembershipOptions {
   revokeGithub?: (org: string, member: string) => Promise<void>;
 
   sealSmsSecret?: (value: string) => unknown;
+  feishuRedirectUrl?: string;
+  accountIntegrations?: {
+    list: (orgId: string) => Promise<unknown>;
+    save: (actor: Manager, provider: 'feishu' | 'slack', body: unknown) => Promise<unknown>;
+    remove: (actor: Manager, provider: 'feishu' | 'slack') => Promise<unknown>;
+    verify: (actor: Manager, provider: 'feishu' | 'slack') => Promise<unknown>;
+  };
   accountBindings?: (org: string) => Promise<string[]>;
   githubGrants?: (org: string, ids: string[]) => Promise<Map<string, string | null>>;
   assets?: (
@@ -258,8 +266,31 @@ export function membershipRoutes(
       tx.select(organizationInfoFields).from(organization).where(currentOrg(m.orgId)),
     );
     if (!info) denied();
-    return { ...info, accountBindings: await o.accountBindings?.(m.orgId) };
+    return {
+      ...info,
+      feishuRedirectUrl: o.feishuRedirectUrl,
+      accountBindings: await o.accountBindings?.(m.orgId),
+      accountIntegrations: await o.accountIntegrations?.list(m.orgId),
+    };
   });
+  const scim = '/organization/scim';
+  route('GET', scim, 'admin', ({ m }) => manageScim(db, o.audit, m, 'get'));
+  route('POST', scim, 'admin', ({ m, body }) => manageScim(db, o.audit, m, 'enable', body));
+  route('PATCH', scim, 'admin', ({ m, body }) => manageScim(db, o.audit, m, 'edit', body));
+  route('DELETE', scim, 'admin', ({ m }) => manageScim(db, o.audit, m, 'delete'));
+  route('POST', scim + '/tokens/refresh', 'admin', ({ m }) => manageScim(db, o.audit, m, 'refresh'));
+  route('POST', scim + '/tokens/:id/revoke', 'admin', ({ m, id }) =>
+    manageScim(db, o.audit, m, 'revoke', undefined, id),
+  );
+  route('GET', '/organization/directory-sync/logs', 'admin', ({ m, req }) => directoryLogs(db, m.orgId, req.query));
+  const accounts = o.accountIntegrations;
+  if (accounts) {
+    const path = '/organization/account-integrations/:id';
+    const provider = z.enum(['feishu', 'slack']);
+    route('PUT', path, 'admin', ({ m, id, body }) => accounts.save(m, provider.parse(id), body));
+    route('POST', path + '/verify', 'admin', ({ m, id }) => accounts.verify(m, provider.parse(id)));
+    route('DELETE', path, 'admin', ({ m, id }) => accounts.remove(m, provider.parse(id)));
+  }
   const mailLabel = z
     .string()
     .trim()

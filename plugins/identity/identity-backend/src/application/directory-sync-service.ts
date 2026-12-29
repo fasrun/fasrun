@@ -87,6 +87,7 @@ export function createDirectorySyncService(options: CreateDirectorySyncServiceOp
       }
 
       const addedMembers: Member[] = [];
+      const updatedMembers = new Set<string>();
       const offboardedMembers: MemberOffboardingResult[] = [];
       const pendingLinks: ExternalAccountLink[] = [];
       const seenSubjects = new Set<string>();
@@ -170,6 +171,7 @@ export function createDirectorySyncService(options: CreateDirectorySyncServiceOp
               if (!updated) throw conflict();
               byEmail.delete(target.email.toLowerCase());
               target = updated;
+              updatedMembers.add(updated.id);
               byEmail.set(email, target);
               byId.set(target.id, target);
               bySubject.set(entry.externalSubject, target);
@@ -318,6 +320,7 @@ export function createDirectorySyncService(options: CreateDirectorySyncServiceOp
         pendingLinkCount: pendingLinks.length,
         status: pendingLinks.length || errors.length ? 'partial' : 'completed',
         summary: {
+          updatedCount: updatedMembers.size,
           errors,
           ...(input.scheduledRunId ? { scheduled: true } : {}),
           addedMemberIds: addedMembers.map((m) => m.id),

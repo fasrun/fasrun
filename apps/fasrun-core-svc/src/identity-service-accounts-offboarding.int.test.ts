@@ -8,7 +8,13 @@ import {
 } from '@fasrun/backend-defaults';
 import type { AuthService } from '@fasrun/backend-plugin-api';
 import { newId } from '@fasrun/contracts-core';
-import { createModelCallRepository, memberOAuthStore } from '@fasrun/plugin-connect-backend';
+import {
+  createConnectStoreRepository,
+  decryptSecretEnvelope,
+  parseMasterKeyring,
+  createModelCallRepository,
+  memberOAuthStore,
+} from '@fasrun/plugin-connect-backend';
 import {
   createAuthorizationRepository,
   createAuthorizationService,
@@ -32,7 +38,7 @@ import type {
 import { createTestDatabase, type TestDatabase } from '@fasrun/test-utils';
 import pg from 'pg';
 import { pino } from 'pino';
-import { afterEach, describe, expect, inject, it } from 'vitest';
+import { afterEach, describe, expect, inject, it, vi } from 'vitest';
 import { createCoreHost, type CoreHost } from './host.js';
 
 const REPO = fileURLToPath(new URL('../../..', import.meta.url));
@@ -255,8 +261,18 @@ describe('Identity Service Accounts, Directory Sync & Five-Step Offboarding (TC-
     };
 
     const revokedSessionMemberIds: string[] = [];
+    const master = Buffer.alloc(32, 19).toString('base64');
     const host = createCoreHost({
-      env: { FASRUN_CORE_DATABASE_URL: db.appUrl, FASRUN_CORE_PORT: '0' },
+      env: {
+        FASRUN_CORE_CONNECT_URL: 'http://127.0.0.1:1',
+        FASRUN_CORE_INTERNAL_TOKEN: 'i'.repeat(48),
+        FASRUN_CONNECT_MASTER_KEY: master,
+        FASRUN_DIRECTORY_ORG_ID: orgB.id,
+        FASRUN_FEISHU_APP_ID: 'cli_heal',
+        FASRUN_FEISHU_APP_SECRET: 'startup-secret',
+        FASRUN_CORE_DATABASE_URL: db.appUrl,
+        FASRUN_CORE_PORT: '0',
+      },
       listCandidateOrgIds: () => [orgA.id, orgB.id],
       logger: silent,
       auth,
@@ -805,7 +821,7 @@ describe('Identity Service Accounts, Directory Sync & Five-Step Offboarding (TC-
       route: string,
       payload?: object,
       as = 'tok-admin-a',
-      method: 'GET' | 'POST' | 'PATCH' | 'DELETE' = payload ? 'POST' : 'GET',
+      method: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE' = payload ? 'POST' : 'GET',
     ) =>
       host.backend.server.inject({
         method,
@@ -1175,6 +1191,35 @@ describe('Identity Service Accounts, Directory Sync & Five-Step Offboarding (TC-
     }
     for (const path of ['ServiceProviderConfig', 'Schemas', 'ResourceTypes'])
       expect((await callScim(path)).statusCode).toBe(200);
+    const scim = 'organization/scim';
+    expect((await api(scim, undefined, 'tok-lead')).statusCode).toBe(403);
+    expect((await api(scim, {}, 'tok-lead')).statusCode).toBe(403);
+    expect((await api(scim)).json()).toMatchObject({ configured: false });
+    const init = await api(scim, { defaultTtlDays: 120 });
+    expect(init.statusCode, init.body).toBe(200);
+    const key = init.json<{ plaintextToken: string }>().plaintextToken;
+    expect(key).toMatch(/^fas_sat_/);
+    const testKey = async (value: string) => (await callScim('Users', 'GET', undefined, value)).statusCode;
+    expect(await testKey(key)).toBe(200);
+    const state = await api(scim);
+    expect(state.body).not.toContain(key);
+    expect(state.json()).toMatchObject({ enabled: true, defaultTtlDays: 120, tokens: [{ status: 'active' }] });
+    expect((await api(scim, {})).body).not.toContain('plaintextToken');
+    expect((await api(scim, { enabled: false }, 'tok-admin-a', 'PATCH')).json()).toMatchObject({ enabled: false });
+    expect(await testKey(key)).toBe(403);
+    await api(scim, { enabled: true }, 'tok-admin-a', 'PATCH');
+    expect(await testKey(key)).toBe(200);
+    const refreshed = (await api(scim + '/tokens/refresh', {})).json<{
+      plaintextToken: string;
+      tokens: { id: string }[];
+    }>();
+    expect(await testKey(key)).toBe(401);
+    expect(await testKey(refreshed.plaintextToken)).toBe(200);
+    await api(scim + '/tokens/' + refreshed.tokens[0]!.id + '/revoke', {});
+    expect(await testKey(refreshed.plaintextToken)).toBe(401);
+    const last = (await api(scim + '/tokens/refresh', {})).json<{ plaintextToken: string }>().plaintextToken;
+    expect((await api(scim, {}, 'tok-admin-a', 'DELETE')).json()).toMatchObject({ configured: false });
+    expect(await testKey(last)).toBe(401);
     const newUser = { externalId: 'scim-001', userName: 'new@scim.test', displayName: 'SCIM One' };
     const created = await callScim('Users', 'POST', newUser);
     expect(created.statusCode, created.body).toBe(201);
@@ -1290,6 +1335,93 @@ describe('Identity Service Accounts, Directory Sync & Five-Step Offboarding (TC-
     expect(await directoryRepo.listTeamsForMember(orgA.id, uid)).toHaveLength(0);
     expect((await callScim(userPath, 'DELETE')).statusCode).toBe(204);
     expect((await callScim(userPath)).json()).toMatchObject({ active: false });
+    await saRepo.insertDirectorySyncRun({
+      orgId: orgA.id,
+      provider: 'slack',
+      addedCount: 2,
+      deactivatedCount: 1,
+      pendingLinkCount: 0,
+      status: 'completed',
+      summary: { updatedCount: 3 },
+      createdBy: orgAdmin.id,
+    });
+    const firstLog = await api('organization/directory-sync/logs?source=all&pageSize=1');
+    expect(firstLog.json()).toMatchObject({
+      items: [{ source: 'slack', summary: { added: 2, deactivated: 1, updated: 3 } }],
+    });
+    expect((await api('organization/directory-sync/logs?source=slack&pageSize=1&page=2')).json()).toMatchObject({
+      total: 1,
+      items: [],
+    });
+    const logs = await api('organization/directory-sync/logs?source=scim&pageSize=2');
+    expect(logs.statusCode, logs.body).toBe(200);
+    expect(logs.json()).toMatchObject({
+      items: [{ action: 'identity.scim_user_deleted' }, { action: 'identity.scim_group_deleted' }],
+    });
+    expect((await api('organization/directory-sync/logs', undefined, 'tok-lead')).statusCode).toBe(403);
+    const store = createConnectStoreRepository(createDatabaseService(appPool, 'connect'));
+    expect(await store.listIntegrations(orgB.id)).toMatchObject([
+      { provider: 'feishu', config: { appId: 'cli_heal', source: 'startup' } },
+    ]);
+    const accountPath = 'organization/account-integrations/feishu';
+    const payload = {
+      appId: 'cli_test',
+      appSecret: 'private-app-secret',
+      verificationToken: 'secret-token',
+      encryptKey: 'encrypt-secret',
+      scope: ['oc_test'],
+    };
+    expect((await api(accountPath, payload, 'tok-lead', 'PUT')).statusCode).toBe(403);
+    const saved = await api(accountPath, payload, 'tok-admin-a', 'PUT');
+    expect(saved.statusCode, saved.body).toBe(200);
+    const integrationId = saved.json<{ integrationId: string }>().integrationId;
+    expect(saved.json()).toMatchObject({
+      hasAppSecret: true,
+      hasVerificationToken: true,
+      hasEncryptKey: true,
+      scope: ['oc_test'],
+    });
+    const before = await store.listEnvelopes(orgA.id, integrationId);
+    expect(before).toHaveLength(3);
+    expect(
+      decryptSecretEnvelope(
+        parseMasterKeyring(master),
+        before.find((e) => e.secretKind === 'app_secret')!,
+      ),
+    ).toBe(payload.appSecret);
+    await api(accountPath, { appId: payload.appId, appSecret: '', scope: [] }, 'tok-admin-a', 'PUT');
+    expect(await store.listEnvelopes(orgA.id, integrationId)).toEqual(before);
+    const info = await api('organization/info');
+    for (const secret of [payload.appSecret, payload.verificationToken, payload.encryptKey])
+      expect(info.body + saved.body).not.toContain(secret);
+    expect(info.json()).toMatchObject({ accountIntegrations: { feishu: { integrationId, scope: [] } } });
+    const slackPath = 'organization/account-integrations/slack';
+    const slackSaved = await api(slackPath, { accessToken: 'slack-private', workspaceId: 'T12' }, 'tok-admin-a', 'PUT');
+    expect(slackSaved.body).not.toContain('slack-private');
+    expect(slackSaved.json()).toMatchObject({ workspaceId: 'T12', hasAccessToken: true });
+    const slackId = slackSaved.json<{ integrationId: string }>().integrationId;
+    const fetchGateway = vi.spyOn(globalThis, 'fetch');
+    try {
+      fetchGateway.mockResolvedValueOnce(Response.json({}, { status: 422 }));
+      expect((await api(accountPath + '/verify', {})).json()).toMatchObject({ healthStatus: 'degraded' });
+      for (const [path, id] of [
+        [accountPath, integrationId],
+        [slackPath, slackId],
+      ] as const) {
+        fetchGateway.mockResolvedValueOnce(Response.json({ id, healthStatus: 'healthy' }));
+        const checked = await api(path + '/verify', {});
+        expect(checked.json()).toMatchObject({ integrationId: id, healthStatus: 'healthy', bound: true });
+        expect((await store.findIntegrationById(orgA.id, id))?.healthStatus).toBe('healthy');
+      }
+    } finally {
+      fetchGateway.mockRestore();
+    }
+    expect((await api(slackPath, {}, 'tok-admin-a', 'DELETE')).statusCode).toBe(200);
+
+    expect((await api(accountPath, {}, 'tok-admin-a', 'DELETE')).statusCode).toBe(200);
+    expect((await store.findIntegrationById(orgA.id, integrationId))?.healthStatus).toBe('disabled');
+    expect((await api('organization/info')).json()).toMatchObject({ accountProviders: {} });
+
     expect((await audit.list!(orgA.id)).map((e) => e.action)).toEqual(
       expect.arrayContaining([
         'identity.scim_user_created',

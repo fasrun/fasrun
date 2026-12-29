@@ -215,6 +215,8 @@ export async function adminData(
   const { orgId, teamId, label, team, teams: orgTeams, governance, orch, list } = adminScope(session, get);
   switch (path) {
     case '/admin/accounts':
+      // Account settings are independent of the directory, invitations and service accounts.
+      return {};
     case '/admin/teams':
     case '/admin/members': {
       const admin = permissions.has('member.manage');

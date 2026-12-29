@@ -34,6 +34,9 @@
       "path": "../../packages/ui"
     },
     {
+      "path": "../../plugins/connect/connect-backend"
+    },
+    {
       "path": "../../plugins/entry/entry-common"
     },
     {

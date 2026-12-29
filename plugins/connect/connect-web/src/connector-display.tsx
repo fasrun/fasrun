@@ -13,6 +13,9 @@ export const platforms = {
   feishu: '飞书',
 } satisfies Record<Integration['provider'], string>;
 
+export function isToolConnector(item: Integration) {
+  return item.provider !== 'feishu' && !(item.provider === 'custom' && item.config?.provider === 'slack');
+}
 export function connectorName(item: Integration, platform: string) {
   // Older auto-generated names already include the platform before the repository.
   const prefix = platform + ' · ';

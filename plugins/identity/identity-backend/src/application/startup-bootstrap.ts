@@ -136,6 +136,7 @@ export async function runStartupBootstrap(
     audit: AuditService;
     password?: string;
     masterKey32?: Buffer;
+    ensureFeishu?: (db: OrgScopedDatabaseService, orgId: string) => Promise<boolean>;
     initializeDefaults?: (db: OrgScopedDatabaseService, orgId: string) => Promise<void>;
   },
 ) {
@@ -338,6 +339,7 @@ export async function runStartupBootstrap(
       });
       changed = true;
     }
+    if (identityProvider.feishu.enabled && (await deps.ensureFeishu?.(database, orgId))) changed = true;
     let totpUri: string | undefined;
     if (!local) {
       const secret = Array.from(randomBytes(32), (byte) => 'ABCDEFGHIJKLMNOPQRSTUVWXYZ234567'[byte & 31]).join('');

@@ -298,3 +298,38 @@ it('proxies public OAuth discovery without forwarding credentials or query param
     await host.stop();
   }
 });
+
+it('forwards only raw Feishu callbacks and their signature headers through Portal with OIDC', async () => {
+  const host = createPortalHost({
+    webRoot: webRoot(true),
+    logger: silent,
+    env: { FASRUN_PORTAL_CONNECT_URL: 'https://connect.test' },
+    oidc: { issuer: 'https://id.test/realms/fasrun', portalUrl: 'https://portal.test', sessionSecret: 's'.repeat(48) },
+  });
+  const fetcher = vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(Response.json({ challenge: 'ok' }));
+  try {
+    const url = '/webhooks/feishu/org_123/int_456',
+      payload = '{ "encrypt": "test" }\n';
+    const headers = {
+      'content-type': 'application/json',
+      'x-lark-request-nonce': 'n',
+      'x-lark-request-timestamp': '123',
+      'x-lark-signature': 'sig',
+    };
+    const res = await host.server.inject({
+      method: 'POST',
+      url,
+      payload,
+      headers: { ...headers, cookie: 'session=test', 'x-fasrun-internal-token': 'fake', authorization: 'Bearer fake' },
+    });
+    expect(res.statusCode, res.body).toBe(200);
+    expect(res.json()).toEqual({ challenge: 'ok' });
+    const [target, init] = fetcher.mock.calls[0]!;
+    expect(target).toEqual(new URL(url, 'https://connect.test'));
+    expect(new TextDecoder().decode(init?.body as Uint8Array)).toBe(payload);
+    expect(Object.fromEntries(new Headers(init?.headers))).toEqual(headers);
+  } finally {
+    fetcher.mockRestore();
+    await host.server.close();
+  }
+});

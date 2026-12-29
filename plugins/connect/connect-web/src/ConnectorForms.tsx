@@ -72,14 +72,14 @@ function Footer({
     </footer>
   );
 }
+type ToolProvider = Exclude<IntegrationProvider, 'feishu'>;
 const platformDescriptions = {
   github: '代码托管、PR 与 Issues 对账',
   jira: '企业研发工单与状态流转',
-  feishu: '卡片通知、事件订阅与只读问答',
   gitlab: '自托管或云端仓库同步',
   gitee: '代码托管与仓库同步',
   custom: '通过 HTTPS 同步自建仓库',
-} satisfies Record<IntegrationProvider, string>;
+} satisfies Record<ToolProvider, string>;
 
 function FieldLabel({ label, required = true }: { label: string; required?: boolean }) {
   return (
@@ -118,7 +118,7 @@ function Secret({
   );
 }
 
-function ScopeFields({ provider }: { provider: IntegrationProvider }) {
+function ScopeFields({ provider }: { provider: ToolProvider }) {
   const msg = repositoryMessages(useFasrunLocale());
   if (provider === 'jira')
     return (
@@ -139,13 +139,6 @@ function ScopeFields({ provider }: { provider: IntegrationProvider }) {
           />
         </label>
       </>
-    );
-  if (provider === 'feishu')
-    return (
-      <label className="form-group">
-        <FieldLabel label={msg('授权范围（租户或群聊 ID）')} />
-        <Input className="mono" required name="scope" maxLength={128} placeholder="oc_…" />
-      </label>
     );
   const example = {
     github: 'github.com/org/repo-name',
@@ -183,9 +176,9 @@ function ScopeFields({ provider }: { provider: IntegrationProvider }) {
   );
 }
 
-function CollaborationCredentials({ provider }: { provider: 'jira' | 'feishu' }) {
+function JiraCredentials() {
   const msg = repositoryMessages(useFasrunLocale());
-  return provider === 'jira' ? (
+  return (
     <>
       <label className="form-group">
         <FieldLabel label={msg('Atlassian 账号邮箱')} />
@@ -193,16 +186,6 @@ function CollaborationCredentials({ provider }: { provider: 'jira' | 'feishu' })
       </label>
       <Secret name="token" label="API Token" />
       <Secret name="webhookSecret" label="Webhook 密钥" />
-    </>
-  ) : (
-    <>
-      <label className="form-group">
-        <FieldLabel label="App ID" />
-        <Input name="appId" required maxLength={128} placeholder="cli_…" autoComplete="off" />
-      </label>
-      <Secret name="appSecret" label="App Secret" />
-      <Secret name="verificationToken" label="Verification Token" />
-      <Secret name="encryptKey" label="Encrypt Key（选填）" required={false} />
     </>
   );
 }
@@ -227,7 +210,7 @@ export function CredentialDrawer({
   ) => void;
 }) {
   const msg = repositoryMessages(useFasrunLocale());
-  const [provider, setProvider] = useState<IntegrationProvider>('github');
+  const [provider, setProvider] = useState<ToolProvider>('github');
   const [tab, setTab] = useState('平台与接入凭据');
   const [policies, setPolicies] = useState(defaultPolicies);
   const [mappings, setMappings] = useState<ConnectorMappings>();
@@ -235,29 +218,23 @@ export function CredentialDrawer({
   const github = provider === 'github';
   const [signed, setSigned] = useState(false);
   const githubLabel = app ? 'GitHub App' : 'GitHub PAT';
-  const platformLabel = (p: IntegrationProvider) =>
-    p === 'github' ? githubLabel : msg(p === 'feishu' ? '飞书开放平台' : platforms[p]);
+  const platformLabel = (p: IntegrationProvider) => (p === 'github' ? githubLabel : msg(platforms[p]));
   const [issue, setIssue] = useState('');
-  const collaboration = provider === 'jira' || provider === 'feishu';
+  const collaboration = provider === 'jira';
   const hints =
     provider === 'jira'
       ? [
           msg('使用有权访问该项目的账号创建 API Token，授权范围限定为一个项目。'),
           msg('登记时验证账号和项目访问权限。Webhook 密钥需与回调设置一致。'),
         ]
-      : provider === 'feishu'
+      : github
         ? [
-            msg('在飞书开放平台获取自建应用凭据，指定一个租户或群聊。'),
-            msg('登记时验证应用凭据。请按事件订阅设置填写 Verification Token 和可选的 Encrypt Key。'),
+            msg('选择目标仓库并授予 Contents 读取权限。同步 Issue 还需要 Issues 读取权限。'),
+            app
+              ? msg('安装 GitHub App 后，填写应用 ID、安装 ID 和 PEM 私钥。')
+              : msg('创建 Fine-grained PAT，授权所需的仓库或组织。'),
           ]
-        : github
-          ? [
-              msg('选择目标仓库并授予 Contents 读取权限。同步 Issue 还需要 Issues 读取权限。'),
-              app
-                ? msg('安装 GitHub App 后，填写应用 ID、安装 ID 和 PEM 私钥。')
-                : msg('创建 Fine-grained PAT，授权所需的仓库或组织。'),
-            ]
-          : [msg('请填写 HTTPS 克隆地址、用户名和只读访问令牌。自建主机须在网关允许列表中。')];
+        : [msg('请填写 HTTPS 克隆地址、用户名和只读访问令牌。自建主机须在网关允许列表中。')];
   const form = (
     <form
       className="c9-form"
@@ -279,12 +256,7 @@ export function CredentialDrawer({
         else submit(provider, values);
       }}
     >
-      <ConnectorTabs
-        numbered
-        tabs={provider === 'feishu' ? ['平台与接入凭据'] : ['平台与接入凭据', '工单映射']}
-        value={tab}
-        change={setTab}
-      />
+      <ConnectorTabs numbered tabs={['平台与接入凭据', '工单映射']} value={tab} change={setTab} />
       <fieldset
         className="c9-body"
         disabled={busy}
@@ -297,10 +269,10 @@ export function CredentialDrawer({
           <section className="cx-section cx-platforms">
             <div className="cx-between">
               <h3>{msg('选择接入平台')}</h3>
-              {provider !== 'feishu' && <p>{msg('自动预填推荐字段与状态映射')}</p>}
+              <p>{msg('自动预填推荐字段与状态映射')}</p>
             </div>
             <div className="platform-grid credential-platforms">
-              {(Object.keys(platformDescriptions) as IntegrationProvider[]).map((p) => (
+              {(Object.keys(platformDescriptions) as ToolProvider[]).map((p) => (
                 <button
                   type="button"
                   key={p}
@@ -356,7 +328,7 @@ export function CredentialDrawer({
             </section>
             <PolicyFields provider={provider} {...(github ? { signed } : {})} value={policies} change={setPolicies}>
               {collaboration ? (
-                <CollaborationCredentials provider={provider} />
+                <JiraCredentials />
               ) : (
                 <>
                   {github ? (
@@ -453,11 +425,9 @@ export function CredentialDrawer({
             </ol>
           </details>
         </div>
-        {provider !== 'feishu' && (
-          <div hidden={tab !== '工单映射'}>
-            <MappingEditor key={provider} item={{ provider }} teams={teams} disabled={busy} change={setMappings} />
-          </div>
-        )}
+        <div hidden={tab !== '工单映射'}>
+          <MappingEditor key={provider} item={{ provider }} teams={teams} disabled={busy} change={setMappings} />
+        </div>
       </fieldset>
       {(issue || error) && (
         <span role="alert" className="form-error">

@@ -149,6 +149,44 @@ export function createPortalHost(options: PortalHostOptions = {}): PortalHost {
     });
   }
 
+  // Forward only signed Feishu callback data, preserving the bytes covered by the signature.
+  server.register((callbacks, _opts, done) => {
+    callbacks.removeAllContentTypeParsers();
+    callbacks.addContentTypeParser('application/json', { parseAs: 'buffer' }, (_req, body, next) => next(null, body));
+    callbacks.post('/webhooks/feishu/:orgId/:integrationId', async (request, reply) => {
+      const gateway = env.FASRUN_PORTAL_CONNECT_URL || env.FASRUN_CORE_CONNECT_URL;
+      if (!gateway) return reply.code(503).send();
+      const { orgId, integrationId } = request.params as { orgId: string; integrationId: string };
+      if (
+        !/^org_[A-Za-z0-9]+$/.test(orgId) ||
+        !/^int_[A-Za-z0-9]+$/.test(integrationId) ||
+        !Buffer.isBuffer(request.body)
+      )
+        return reply.code(400).send();
+      const headers = new Headers({ 'content-type': 'application/json' });
+      for (const key of ['x-lark-request-timestamp', 'x-lark-request-nonce', 'x-lark-signature']) {
+        const value = request.headers[key];
+        if (typeof value === 'string') headers.set(key, value);
+      }
+      try {
+        const result = await fetch(new URL('/webhooks/feishu/' + orgId + '/' + integrationId, gateway), {
+          method: 'POST',
+          headers,
+          body: new Uint8Array(request.body),
+          redirect: 'error',
+          signal: AbortSignal.timeout(12000),
+        });
+        return reply
+          .code(result.status)
+          .type('application/json')
+          .send(Buffer.from(await result.arrayBuffer()));
+      } catch {
+        return reply.code(502).send();
+      }
+    });
+    done();
+  });
+
   // Isolate the raw body parser from the browser API and never derive credentials from a Portal session.
   server.register((scim, _options, done) => {
     scim.removeAllContentTypeParsers();

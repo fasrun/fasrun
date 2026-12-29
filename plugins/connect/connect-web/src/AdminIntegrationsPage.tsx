@@ -1,4 +1,4 @@
-import { ConnectorHeading, connectorName, platforms } from './connector-display.js';
+import { ConnectorHeading, connectorName, platforms, isToolConnector } from './connector-display.js';
 import { ConnectorRow } from './ConnectorRow.js';
 import { ConnectorDetail } from './ConnectorDetail.js';
 import { workspaceStyles } from './connector-workspace-styles.js';
@@ -68,7 +68,8 @@ function ConnectorWorkspace(props: AdminIntegrationsPageProps) {
   const [local, setLocal] = useState<readonly Integration[]>(XINGHE_EXTERNAL_INTEGRATIONS);
 
   const preview = props.integrations === undefined && !props.orgId;
-  const integrations = props.integrations ?? (preview ? local : []);
+  const all = props.integrations ?? (preview ? local : []);
+  const integrations = all.filter(isToolConnector);
 
   const [platform, setPlatform] = useState('');
   const [batch, setBatch] = useState(false);
@@ -206,10 +207,15 @@ function ConnectorWorkspace(props: AdminIntegrationsPageProps) {
   }
   const icons = [Plug, counts.degraded ? AlertTriangle : CheckCircle2, Activity, RefreshCw, ShieldCheck];
   const metrics = props.metrics;
+  const filtered = all.length !== integrations.length;
   const allHealthy = counts.all > 0 && counts.all === counts.healthy;
   const cards = [
-    ['已接入', metrics?.totalCount ?? integrations.length, msg('连接器')],
-    ['连接正常', metrics?.healthyCount ?? counts.healthy, msg(allHealthy ? '全部运行健康' : '健康')],
+    ['已接入', filtered ? counts.all : (metrics?.totalCount ?? integrations.length), msg('连接器')],
+    [
+      '连接正常',
+      filtered ? counts.healthy : (metrics?.healthyCount ?? counts.healthy),
+      msg(allHealthy ? '全部运行健康' : '健康'),
+    ],
     [
       '入站事件 24h',
       metrics?.inboundEvents24h ?? '—',
@@ -361,7 +367,9 @@ function ConnectorWorkspace(props: AdminIntegrationsPageProps) {
           </span>
           <div>
             <h1 className="page-title">{msg('连接器')}</h1>
-            <p className="page-subtitle">{msg('管理代码托管与协作系统的授权范围、凭据和工单映射。')}</p>
+            <p className="page-subtitle">
+              飞书、Slack 等企业账号与消息集成请在<a href="/admin/accounts">「账号集成」</a>中统一管理。
+            </p>
           </div>
         </div>
         <div className="page-actions" data-fasrun-page-actions="">
@@ -470,11 +478,13 @@ function ConnectorWorkspace(props: AdminIntegrationsPageProps) {
           {toolbar}
           <Select className="field-select" aria-label={msg('全部平台')} value={platform} onValueChange={setPlatform}>
             <option value="">{msg('全部平台')}</option>
-            {Object.entries(platforms).map(([key, label]) => (
-              <option key={key} value={key}>
-                {msg(label)}
-              </option>
-            ))}
+            {Object.entries(platforms)
+              .filter(([provider]) => provider !== 'feishu')
+              .map(([key, label]) => (
+                <option key={key} value={key}>
+                  {msg(label)}
+                </option>
+              ))}
           </Select>
         </div>
         {batch && (

@@ -1,0 +1,292 @@
+import type { DatabaseTransaction, OrgScopedDatabaseService } from '@fasrun/backend-defaults';
+import type { AuditService } from '@fasrun/backend-plugin-api';
+import { ErrorCodes, FasrunError, newId } from '@fasrun/contracts-core';
+import type { ExternalIntegration, IntegrationSecretKind } from '@fasrun/plugin-connect-common';
+import { and, eq, isNull, sql } from 'drizzle-orm';
+import { z } from 'zod';
+import { createConnectStoreRepository } from '../infrastructure/connect-store-repository.js';
+import { externalIntegration, integrationSecret } from '../infrastructure/schema/index.js';
+import { encryptSecretEnvelope, parseMasterKeyring } from './envelope-crypto.js';
+
+type Provider = 'feishu' | 'slack';
+type Providers = Partial<Record<Provider, boolean | undefined>>;
+type Actor = { orgId: string; actorId: string; requestId: string };
+interface Options {
+  database: OrgScopedDatabaseService;
+  audit: AuditService;
+  masterKey: string | undefined;
+  lockSettings: (
+    db: OrgScopedDatabaseService,
+    orgId: string,
+  ) => Promise<{
+    providers: Providers | null;
+    update: (next: Providers) => Promise<void>;
+    prefill: (appId: string) => Promise<void>;
+  }>;
+}
+const domestic = 'https://open.feishu.cn';
+const secret = z.string().trim().max(4096).optional();
+const feishu = z.strictObject({
+  appId: z
+    .string()
+    .trim()
+    .regex(/^[A-Za-z0-9_-]{1,128}$/),
+  apiBaseUrl: z.enum([domestic, 'https://open.larksuite.com']).optional(),
+  scope: z
+    .array(z.string().regex(/^oc_[a-zA-Z0-9_-]{1,128}$/))
+    .max(200)
+    .optional(),
+  appSecret: secret,
+  verificationToken: secret,
+  encryptKey: secret,
+  notifications: z.boolean().optional(),
+});
+const slack = z.strictObject({
+  accessToken: secret,
+  workspaceId: z
+    .string()
+    .trim()
+    .regex(/^(T[A-Z0-9]{1,63})?$/)
+    .optional(),
+});
+function matches(item: ExternalIntegration, provider: Provider) {
+  return provider === 'feishu'
+    ? item.provider === 'feishu'
+    : item.provider === 'custom' && item.config.provider === 'slack';
+}
+// In legacy organizations a null preference enables an existing Feishu connection.
+function providerSettings(current: Providers | null, items: readonly ExternalIntegration[]) {
+  return current === null && items.some((item) => !item.disabledAt && item.provider === 'feishu')
+    ? { feishu: true }
+    : { ...current };
+}
+function summary(provider: Provider, item?: ExternalIntegration) {
+  const has = (kind: IntegrationSecretKind) => !!item?.credentials?.some((c) => c.secretKind === kind);
+  const config = item?.config;
+  const common = {
+    integrationId: item?.id ?? null,
+    healthStatus: item?.healthStatus ?? 'unknown',
+    source: config?.source === 'startup' ? 'startup' : 'manual',
+    bound:
+      !!item &&
+      item.healthStatus === 'healthy' &&
+      (provider === 'feishu' ? !!config?.appId && has('app_secret') : has('access_token')),
+  };
+  if (provider === 'slack')
+    return {
+      ...common,
+      workspaceId: typeof config?.workspaceId === 'string' ? config.workspaceId : '',
+      hasAccessToken: has('access_token'),
+    };
+  return {
+    ...common,
+    appId: typeof config?.appId === 'string' ? config.appId : '',
+    apiBaseUrl: typeof config?.apiBaseUrl === 'string' ? config.apiBaseUrl : domestic,
+    scope: item?.scope.filter((id) => id.startsWith('oc_')) ?? [],
+    hasAppSecret: has('app_secret'),
+    hasVerificationToken: has('verification_token'),
+    hasEncryptKey: has('encrypt_key'),
+    webhookUrl: item ? '/webhooks/feishu/' + item.orgId + '/' + item.id : null,
+  };
+}
+function locked<T>(
+  o: Options,
+  orgId: string,
+  run: (
+    repo: ReturnType<typeof createConnectStoreRepository>,
+    settings: Awaited<ReturnType<Options['lockSettings']>>,
+    tx: DatabaseTransaction,
+  ) => Promise<T>,
+) {
+  return o.database.withOrg(orgId, async (tx) => {
+    const db: OrgScopedDatabaseService = {
+      ...o.database,
+      withOrg: (org, fn) => {
+        if (org !== orgId) throw new Error('Invalid account scope');
+        return fn(tx);
+      },
+    };
+    const settings = await o.lockSettings(db, orgId);
+    await tx.execute(sql`select pg_advisory_xact_lock(hashtextextended(${'external_integration:' + orgId},0))`);
+    return run(createConnectStoreRepository(db), settings, tx);
+  });
+}
+export async function ensureStartupFeishuConnector(
+  o: Options & { orgId: string; appId: string | undefined; appSecret: string | undefined },
+) {
+  const { orgId, masterKey } = o;
+  const appId = o.appId?.trim(),
+    appSecret = o.appSecret?.trim();
+  if (!appId || !appSecret || !masterKey?.trim()) return false;
+  return locked(o, orgId, async (repo, settings) => {
+    if ((await repo.listIntegrations(orgId)).some((i) => i.provider === 'feishu')) return false;
+    const actorId = 'system:startup';
+    const item = await repo.createIntegrationWithEnvelopes({
+      orgId,
+      provider: 'feishu',
+      name: '飞书企业应用',
+      scope: [],
+      config: { appId, apiBaseUrl: domestic, source: 'startup' },
+      healthStatus: 'unknown',
+      createdBy: actorId,
+      envelopes: [encryptSecretEnvelope(parseMasterKeyring(masterKey), 'app_secret', appSecret)],
+    });
+    if (settings.providers === null) await settings.update({ feishu: true });
+    await settings.prefill(appId);
+    await o.audit.record({ orgId, actorId, requestId: 'startup-' + orgId }, 'connect.startup_feishu_bootstrapped', {
+      integrationId: item.id,
+    });
+    return true;
+  });
+}
+function invalid(message: string): never {
+  throw new FasrunError(ErrorCodes.VALIDATION_FAILED, message);
+}
+export function createAccountIntegrations(
+  o: Options & { verify: (orgId: string, actorId: string, id: string) => Promise<unknown> },
+) {
+  const store = createConnectStoreRepository(o.database);
+  async function active(orgId: string, provider: Provider) {
+    return (await store.listIntegrations(orgId)).find((i) => !i.disabledAt && matches(i, provider));
+  }
+  return {
+    async list(orgId: string) {
+      const items = await store.listIntegrations(orgId);
+      return Object.fromEntries(
+        (['feishu', 'slack'] as const).flatMap((provider) => {
+          const item = items.find((i) => !i.disabledAt && matches(i, provider));
+          return item ? [[provider, summary(provider, item)]] : [];
+        }),
+      );
+    },
+    async save(actor: Actor, provider: Provider, body: unknown) {
+      const { orgId, actorId } = actor;
+      const input = provider === 'feishu' ? feishu.parse(body) : slack.parse(body);
+      return locked(o, orgId, async (repo, settings, tx) => {
+        const items = await repo.listIntegrations(orgId);
+        const current = items.find((i) => !i.disabledAt && matches(i, provider));
+        const credentials: Partial<Record<IntegrationSecretKind, string | undefined>> =
+          'appId' in input
+            ? {
+                app_secret: input.appSecret,
+                verification_token: input.verificationToken,
+                encrypt_key: input.encryptKey,
+              }
+            : { access_token: input.accessToken };
+        const primary = provider === 'feishu' ? 'app_secret' : 'access_token';
+        if (!credentials[primary] && !current?.credentials?.some((c) => c.secretKind === primary))
+          invalid('首次配置需要填写应用凭据');
+        const envelopes = Object.entries(credentials).flatMap(([kind, value]) => {
+          if (!value) return [];
+          if (!o.masterKey) invalid('请配置连接器主密钥');
+          return [encryptSecretEnvelope(parseMasterKeyring(o.masterKey), kind as IntegrationSecretKind, value)];
+        });
+        const config = { ...current?.config };
+        delete config.probeLeaseUntil;
+        let scope = current?.scope ?? [];
+        if ('appId' in input) {
+          const base = input.apiBaseUrl ?? config.apiBaseUrl ?? domestic;
+          if (current && base !== (config.apiBaseUrl ?? domestic)) invalid('飞书集成版本无法更改');
+          Object.assign(config, { appId: input.appId, apiBaseUrl: base });
+          // Legacy connector scopes can also contain tenant identifiers.
+          if (input.scope) scope = [...new Set([...scope.filter((id) => !id.startsWith('oc_')), ...input.scope])];
+        } else {
+          config.provider = 'slack';
+          if (input.workspaceId !== undefined) config.workspaceId = input.workspaceId;
+        }
+        let id = current?.id;
+        if (current) {
+          const [updated] = await tx
+            .update(externalIntegration)
+            .set({
+              config,
+              scope: [...scope],
+              healthStatus: 'unknown',
+              updatedAt: new Date(),
+              version: sql`${externalIntegration.version}+1`,
+            })
+            .where(
+              and(
+                eq(externalIntegration.orgId, orgId),
+                eq(externalIntegration.id, current.id),
+                eq(externalIntegration.version, current.version),
+                isNull(externalIntegration.disabledAt),
+              ),
+            )
+            .returning({ id: externalIntegration.id });
+          if (!updated) invalid('配置已变更，请刷新后重试');
+          for (const envelope of envelopes) {
+            await tx
+              .insert(integrationSecret)
+              .values({ ...envelope, id: newId('sec'), orgId, integrationId: current.id, createdBy: actorId })
+              .onConflictDoUpdate({
+                target: [integrationSecret.orgId, integrationSecret.integrationId, integrationSecret.secretKind],
+                set: { ...envelope, updatedAt: new Date(), version: sql`${integrationSecret.version}+1` },
+              });
+          }
+        } else {
+          const label = provider === 'feishu' ? '飞书企业应用' : 'Slack 企业应用';
+          let name = label;
+          for (let n = 2; items.some((i) => i.name === name); n++) name = label + ' ' + n;
+          id = (
+            await repo.createIntegrationWithEnvelopes({
+              orgId,
+              provider: provider === 'feishu' ? 'feishu' : 'custom',
+              name,
+              config,
+              scope,
+              healthStatus: 'unknown',
+              envelopes,
+              createdBy: actorId,
+            })
+          ).id;
+        }
+        const providers: Providers = providerSettings(settings.providers, items);
+        providers[provider] =
+          'appId' in input ? (input.notifications ?? providers.feishu ?? !!current) : (providers.slack ?? false);
+        await settings.update(providers);
+        await o.audit.record(actor, 'connect.account_integration_saved', {
+          provider,
+          integrationId: id,
+          secretKinds: envelopes.map((e) => e.secretKind),
+        });
+        return summary(provider, await repo.findIntegrationById(orgId, id!));
+      });
+    },
+    async verify(actor: Actor, provider: Provider) {
+      const { orgId, actorId } = actor;
+      const item = await active(orgId, provider);
+      if (!item) invalid('请先保存账号集成');
+      const start = Date.now();
+      let ok = true;
+      try {
+        await o.verify(orgId, actorId, item.id);
+      } catch {
+        ok = false;
+      }
+      await store.recordIntegrationHealth(orgId, item.id, ok ? 'healthy' : 'degraded', {
+        version: item.version,
+        durationMs: Date.now() - start,
+      });
+      await o.audit.record(actor, 'connect.account_integration_verified', { provider, integrationId: item.id, ok });
+      return summary(provider, await active(orgId, provider));
+    },
+    async remove(actor: Actor, provider: Provider) {
+      const { orgId } = actor;
+      return locked(o, orgId, async (repo, settings) => {
+        const ids = [];
+        const items = await repo.listIntegrations(orgId);
+        for (const item of items) {
+          if (item.disabledAt || !matches(item, provider)) continue;
+          await repo.disableIntegration(orgId, item.id, new Date());
+          ids.push(item.id);
+        }
+        const next: Providers = providerSettings(settings.providers, items);
+        delete next[provider];
+        await settings.update(next);
+        await o.audit.record(actor, 'connect.account_integration_removed', { provider, integrationIds: ids });
+        return { removed: true };
+      });
+    },
+  };
+}

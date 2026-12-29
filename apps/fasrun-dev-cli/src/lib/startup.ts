@@ -6,7 +6,13 @@ import { lstat, open, readFile, mkdir, writeFile, rename, rm } from 'node:fs/pro
 import { randomBytes, randomUUID } from 'node:crypto';
 import { resolve, join } from 'node:path';
 import { createDatabaseService, createPostgresAuditService } from '@fasrun/backend-defaults';
-import { runStartupBootstrap, startupPlan, type StartupInput } from '@fasrun/plugin-identity-backend';
+import { ensureStartupFeishuConnector } from '@fasrun/plugin-connect-backend';
+import {
+  lockAccountSettings,
+  runStartupBootstrap,
+  startupPlan,
+  type StartupInput,
+} from '@fasrun/plugin-identity-backend';
 import pg from 'pg';
 // eslint-disable-next-line fasrun/dependency-direction -- D-6: tsdown bundles the standalone deployment script (not a workspace package).
 export const loadRealmBuilder = () => import('../../../../deploy/keycloak/realm-builder.mjs');
@@ -122,6 +128,7 @@ export async function runStartup(options: StartupOptions, env: NodeJS.ProcessEnv
     ...(slack && plan.identityProvider.slack?.teamId
       ? ['FASRUN_SLACK_TEAM_ID=' + plan.identityProvider.slack.teamId]
       : []),
+    'FASRUN_CONNECT_MASTER_KEY=${FASRUN_CONNECT_MASTER_KEY}',
     'FASRUN_DIRECTORY_ORG_ID=' + plan.organization.id,
     'FASRUN_KEYCLOAK_ADMIN_CLIENT_ID=${FASRUN_KEYCLOAK_ADMIN_CLIENT_ID:-fasrun-admin-sync}',
     'FASRUN_KEYCLOAK_ADMIN_CLIENT_SECRET=${FASRUN_KEYCLOAK_ADMIN_CLIENT_SECRET}',
@@ -215,11 +222,22 @@ export async function runStartup(options: StartupOptions, env: NodeJS.ProcessEnv
   try {
     const result = await pool.query<{ role: string }>('select current_user as role');
     if (result.rows[0]?.role !== 'fasrun_app') throw new Error('FASRUN_DATABASE_URL requires fasrun_app');
+    const audit = createPostgresAuditService(pool);
     const bootstrap = await runStartupBootstrap(options, {
       database: createDatabaseService(pool, 'identity'),
       initializeDefaults: (db, orgId) =>
         bootstrapOrganizationDefaults(db, orgId, { createEnvironmentRepository, createGovernanceRepository }),
-      audit: createPostgresAuditService(pool),
+      audit,
+      ensureFeishu: (database, orgId) =>
+        ensureStartupFeishuConnector({
+          database,
+          orgId,
+          audit,
+          lockSettings: lockAccountSettings,
+          masterKey: env.FASRUN_CONNECT_MASTER_KEY,
+          appId: options.feishuAppId || env.FASRUN_FEISHU_APP_ID,
+          appSecret: env[feishuSecretEnv],
+        }),
       ...(env.FASRUN_STARTUP_ADMIN_PASSWORD ? { password: env.FASRUN_STARTUP_ADMIN_PASSWORD } : {}),
       ...(env.FASRUN_TOTP_MASTER_KEY ? { masterKey32: Buffer.from(env.FASRUN_TOTP_MASTER_KEY, 'base64') } : {}),
     });

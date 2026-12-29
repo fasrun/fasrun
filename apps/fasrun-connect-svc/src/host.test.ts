@@ -391,3 +391,77 @@ describe('fasrun-connect-svc (R-platform-004)', () => {
     }
   });
 });
+
+it('verifies Slack workspace and Lark credentials via Connect without echoing secrets', async () => {
+  const rawMasterKey = 'v1:' + randomBytes(32).toString('base64');
+  const keyring = parseMasterKeyring(rawMasterKey);
+  const internalToken = 'itok_' + randomBytes(24).toString('hex');
+  const core = Fastify();
+  const orgId = 'org_test';
+  const root = '/internal/connect/v1/integrations/:id';
+  core.get(root, (req) => {
+    const { id } = req.params as { id: string };
+    return {
+      id,
+      orgId,
+      provider: id === 'int_lark' ? 'feishu' : 'custom',
+      config:
+        id === 'int_lark'
+          ? { appId: 'cli_lark', apiBaseUrl: 'https://open.larksuite.com' }
+          : { provider: 'slack', workspaceId: 'T123' },
+      scope: [],
+      disabledAt: null,
+    };
+  });
+  core.get(root + '/envelopes', (req) => {
+    const { id } = req.params as { id: string };
+    return {
+      envelopes: [
+        {
+          orgId,
+          integrationId: id,
+          id: 'sec_1',
+          ...encryptSecretEnvelope(keyring, id === 'int_lark' ? 'app_secret' : 'access_token', 'private-test'),
+        },
+      ],
+    };
+  });
+  const coreUrl = await core.listen({ port: 0, host: '127.0.0.1' });
+  const upstream = vi
+    .fn<typeof fetch>()
+    .mockResolvedValueOnce(Response.json({ ok: true, team_id: 'T123' }))
+    .mockResolvedValueOnce(Response.json({ ok: true, team_id: 'T999' }))
+    .mockResolvedValueOnce(Response.json({ code: 0, tenant_access_token: 'test', expire: 7200 }));
+  try {
+    const host = createConnectHost({
+      logger: silent,
+      env: {
+        FASRUN_CONNECT_CORE_URL: coreUrl,
+        FASRUN_CONNECT_INTERNAL_TOKEN: internalToken,
+        FASRUN_CONNECT_MASTER_KEY: rawMasterKey,
+      },
+      collaborationFetch: upstream,
+    });
+    hosts.push(host);
+    await host.backend.start();
+    for (const [id, status] of [
+      ['int_slack', 200],
+      ['int_slack', 422],
+      ['int_lark', 200],
+    ] as const) {
+      const res = await host.backend.server.inject({
+        method: 'POST',
+        url: '/internal/connect/v1/collaboration',
+        headers: { [FEISHU_INTERNAL_TOKEN_HEADER]: internalToken },
+        payload: { orgId, actorId: 'admin', operation: { action: 'verify', id } },
+      });
+      expect(res.statusCode, res.body).toBe(status);
+      expect(res.body).not.toContain('private-test');
+    }
+    expect(upstream.mock.calls[0]?.[0]).toBe('https://slack.com/api/auth.test');
+    expect(new Headers(upstream.mock.calls[0]?.[1]?.headers).get('authorization')).toBe('Bearer private-test');
+    expect(upstream.mock.calls[2]?.[0]).toEqual(expect.stringContaining('https://open.larksuite.com/open-apis/auth/'));
+  } finally {
+    await core.close();
+  }
+});

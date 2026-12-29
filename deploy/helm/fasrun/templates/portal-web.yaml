@@ -35,6 +35,8 @@ spec:
             - name: FASRUN_PORTAL_PORT
               value: {{ .Values.portal.port | quote }}
             {{- if or .Values.portal.proxyEnabled .Values.portal.coreUrl }}
+            - name: FASRUN_PORTAL_CONNECT_URL
+              value: "http://{{ include "fasrun.fullname" . }}-connect-svc:{{ .Values.connect.port }}"
             - name: FASRUN_PORTAL_CORE_URL
               value: {{ default (printf "http://%s-core-svc:%v" (include "fasrun.fullname" .) .Values.core.port) .Values.portal.coreUrl | quote }}
             {{- end }}

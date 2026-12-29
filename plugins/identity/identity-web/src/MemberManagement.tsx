@@ -434,6 +434,59 @@ function MemberWorkspace({
       )}
     </>
   );
+  const syncPanel =
+    admin &&
+    (directory.unavailable?.includes('sync') ? (
+      <p role="alert">
+        目录暂时无法加载。<Button onClick={api.refresh}>重试</Button>
+      </p>
+    ) : (
+      <>
+        <div className="mi-row">
+          {providerField}
+          <label>
+            <input
+              type="checkbox"
+              checked={deactivateMissing}
+              onChange={(e) => setDeactivateMissing(e.target.checked)}
+            />
+            对该目录中缺失的已关联成员执行离职
+          </label>
+          <Button
+            disabled={busy}
+            onClick={() => void send('directory-sync', { provider, fromConnector: true, deactivateMissing })}
+          >
+            立即同步通讯录
+          </Button>
+        </div>
+        {links.map((l) => (
+          <form
+            className="mi-row"
+            key={l.id}
+            onSubmit={(e) => {
+              e.preventDefault();
+              void send('external-links/' + l.id + '/confirm', {
+                memberId: new FormData(e.currentTarget).get('member'),
+              });
+            }}
+          >
+            {l.provider} · {l.externalUserId}
+            <select required name="member" aria-label="关联成员">
+              {memberOptions}
+            </select>
+            <Button type="submit">确认关联</Button>
+            <Button type="button" disabled={busy} onClick={() => void send('external-links/' + l.id, {}, 'DELETE')}>
+              忽略
+            </Button>
+          </form>
+        ))}
+        {runs.map((r) => (
+          <div key={r.id} className="mi-row">
+            {r.provider} · {new Date(r.createdAt).toLocaleString()} · {labels[r.status]} · 新增 {r.addedCount} 人
+          </div>
+        ))}
+      </>
+    ));
   const toolUnavailable = (tab === 'sync' || tab === 'service-accounts') && directory.unavailable?.includes(tab);
   const toolPanels = toolUnavailable ? (
     <p role="alert">
@@ -474,53 +527,7 @@ function MemberWorkspace({
         ) : (
           <ServiceAccounts api={{ ...api, data: { ...directory, accounts: serviceList?.data?.items ?? accounts } }} />
         ))}
-      {tab === 'sync' && admin && (
-        <>
-          <div className="mi-row">
-            {providerField}
-            <label>
-              <input
-                type="checkbox"
-                checked={deactivateMissing}
-                onChange={(e) => setDeactivateMissing(e.target.checked)}
-              />
-              对该目录中缺失的已关联成员执行离职
-            </label>
-            <Button
-              disabled={busy}
-              onClick={() => void send('directory-sync', { provider, fromConnector: true, deactivateMissing })}
-            >
-              立即同步通讯录
-            </Button>
-          </div>
-          {links.map((l) => (
-            <form
-              className="mi-row"
-              key={l.id}
-              onSubmit={(e) => {
-                e.preventDefault();
-                void send('external-links/' + l.id + '/confirm', {
-                  memberId: new FormData(e.currentTarget).get('member'),
-                });
-              }}
-            >
-              {l.provider} · {l.externalUserId}
-              <select required name="member" aria-label="关联成员">
-                {memberOptions}
-              </select>
-              <Button type="submit">确认关联</Button>
-              <Button type="button" disabled={busy} onClick={() => void send('external-links/' + l.id, {}, 'DELETE')}>
-                忽略
-              </Button>
-            </form>
-          ))}
-          {runs.map((r) => (
-            <div key={r.id} className="mi-row">
-              {r.provider} · {new Date(r.createdAt).toLocaleString()} · {labels[r.status]} · 新增 {r.addedCount} 人
-            </div>
-          ))}
-        </>
-      )}
+      {tab === 'sync' && syncPanel}
     </>
   );
   const showOrganizationMembers = organizationDirectory && !advanced && tab === 'members';
@@ -580,6 +587,13 @@ function MemberWorkspace({
         <>
           {!panel && messages}
           <OrganizationMembers
+            syncPanel={
+              <div className="mi">
+                {syncPanel}
+                {error && <p role="alert">{error}</p>}
+                {receipt && <p role="status">{receipt}</p>}
+              </div>
+            }
             members={members}
             teams={directory.teams}
             api={api}

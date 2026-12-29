@@ -97,6 +97,9 @@ export function createMcpClientRegistryService(
           id: integration.id,
           orgId: integration.orgId,
           provider: integration.provider,
+          ...(integration.provider === 'custom' && integration.config.provider === 'slack'
+            ? { config: { provider: 'slack' } }
+            : {}),
           name: integration.name,
           scope: integration.scope,
           healthStatus: effectiveHealth,

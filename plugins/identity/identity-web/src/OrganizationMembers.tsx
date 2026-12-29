@@ -1,4 +1,5 @@
-import { useState } from 'react';
+import { OrgDirectorySyncDialog } from './OrgDirectorySyncDialog.js';
+import { useState, type ReactNode } from 'react';
 import { InvitationRecords } from './InvitationRecords.js';
 import {
   Input,
@@ -24,12 +25,14 @@ export function MemberHeader({
   title,
   count,
   more,
+  sync,
   records,
   invite,
 }: {
   title: '组织成员' | '团队成员';
   count: number;
   more: () => void;
+  sync?: () => void;
   records: () => void;
   invite: () => void;
 }) {
@@ -53,6 +56,11 @@ export function MemberHeader({
           <CircleHelp size={14} />
         </i>
       </span>
+      {title === '组织成员' && sync && (
+        <Button size="sm" style={actionStyle} onClick={sync}>
+          组织架构数据同步
+        </Button>
+      )}
       <Button size="sm" style={actionStyle} onClick={records}>
         邀请记录
       </Button>
@@ -84,6 +92,7 @@ type Person = {
   managerMemberId?: string | null;
 };
 type Props = {
+  syncPanel?: ReactNode;
   api?: MemberApi;
   members: Person[];
   teams: Team[];
@@ -95,6 +104,7 @@ type Props = {
   busyInviting?: boolean;
 };
 export function OrganizationMembers({
+  syncPanel,
   members,
   teams,
   api,
@@ -105,6 +115,7 @@ export function OrganizationMembers({
   manageInvite,
   busyInviting,
 }: Props) {
+  const [syncOpen, sync] = useState(false);
   const [q, search] = useState(''),
     [filter, choose] = useState(''),
     [selected, select] = useState<string[]>([]);
@@ -170,11 +181,17 @@ export function OrganizationMembers({
     <div className="om-page">
       <MemberHeader
         title="组织成员"
+        sync={() => sync(true)}
         count={active.length}
         more={more}
         records={() => start('邀请记录')}
         invite={invite ?? (() => start('邀请成员'))}
       />
+      {syncOpen && (
+        <OrgDirectorySyncDialog api={api} close={() => sync(false)}>
+          {syncPanel}
+        </OrgDirectorySyncDialog>
+      )}
       <div className="om-actions">
         <Button
           size="sm"

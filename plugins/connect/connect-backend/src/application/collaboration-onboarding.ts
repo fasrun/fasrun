@@ -75,7 +75,8 @@ function toIntegration(data: CollaborationRegistration): RegisterExternalIntegra
 
 export type CollaborationCheck =
   | { provider: 'jira'; siteUrl: string; accountEmail: string; projectKey: string; token: string }
-  | { provider: 'feishu'; appId: string; appSecret: string };
+  | { provider: 'slack'; token: string; workspaceId?: string }
+  | { provider: 'feishu'; appId: string; appSecret: string; apiBaseUrl?: string };
 
 export function registerCollaborationOnboarding(
   server: FastifyInstance,
@@ -138,9 +139,25 @@ export function registerCollaborationOnboarding(
         } else if (item.provider === 'feishu') {
           const appSecret =
             operation.replacement?.secret ?? (await gateway.resolveDecryptedSecret(orgId, item.id, 'app_secret'));
-          if (!appSecret || (item.config.apiBaseUrl && item.config.apiBaseUrl !== 'https://open.feishu.cn'))
-            throw Error('Invalid app');
-          await check({ provider: 'feishu', appId: z.string().min(1).parse(item.config.appId), appSecret });
+          if (!appSecret) throw Error('Invalid app');
+          const base = z
+            .enum(['https://open.feishu.cn', 'https://open.larksuite.com'])
+            .optional()
+            .parse(item.config.apiBaseUrl);
+          await check({
+            provider: 'feishu',
+            appId: z.string().min(1).parse(item.config.appId),
+            appSecret,
+            ...(base ? { apiBaseUrl: base } : {}),
+          });
+        } else if (item.provider === 'custom' && item.config.provider === 'slack') {
+          const token = await gateway.resolveDecryptedSecret(orgId, item.id, 'access_token');
+          if (!token) throw Error('Missing token');
+          await check({
+            provider: 'slack',
+            token,
+            ...(typeof item.config.workspaceId === 'string' ? { workspaceId: item.config.workspaceId } : {}),
+          });
         } else return reply.status(422).send({ code: 'connect.invalid_provider' });
         return { id: item.id, healthStatus: 'healthy' };
       } catch {

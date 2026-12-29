@@ -53,6 +53,8 @@ export function parseOrgIdFromServiceAccountToken(plaintextToken: string): strin
 
 function validateServiceAccountScopes(scopes: readonly string[], account: ServiceAccount): readonly string[] {
   const unique = [...new Set(scopes.map((s) => s.trim()).filter(Boolean))];
+  if (account.createdBy === 'system:scim' && (unique.length !== 1 || unique[0] !== 'directory.sync'))
+    throw new FasrunError(ErrorCodes.FORBIDDEN, 'SCIM 专用服务账号仅支持 directory.sync');
   if (unique.some((scope) => scope === '*' || PLATFORM_ONLY_PERMISSIONS.has(scope)))
     throw new FasrunError(
       ErrorCodes.VALIDATION_FAILED,

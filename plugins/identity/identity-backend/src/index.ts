@@ -183,3 +183,4 @@ export { teamUserGroups } from './infrastructure/team-user-groups.js';
 export { registerScimRoutes } from './application/scim-routes.js';
 
 export { checkApprovers } from './application/team-exit.js';
+export { lockAccountSettings } from './infrastructure/account-settings.js';

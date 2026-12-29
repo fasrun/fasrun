@@ -100,6 +100,8 @@ import {
 import {
   createConnectInboxRepository,
   createConnectRepoSearchProvider,
+  createAccountIntegrations,
+  ensureStartupFeishuConnector,
   createConnectStoreRepository,
   connectorProbes,
   createConnectWritebackRepository,
@@ -223,6 +225,7 @@ import {
   connectorDirectory,
   createDirectorySyncService,
   createIdentityAuthProvider,
+  lockAccountSettings,
   createIdentityDirectoryRepository,
   createIdentityMemberSearchProvider,
   createMemberOffboardingService,
@@ -2795,6 +2798,14 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
       });
     },
     sealSmsSecret: mail.sealMailSecret,
+    ...(oidcIssuer ? { feishuRedirectUrl: oidcIssuer.replace(/\/+$/, '') + '/broker/feishu/endpoint' } : {}),
+    accountIntegrations: createAccountIntegrations({
+      database: connectDb,
+      audit,
+      lockSettings: lockAccountSettings,
+      masterKey: env['FASRUN_CONNECT_MASTER_KEY'],
+      verify: (orgId, actorId, id) => collaboration(orgId, actorId, { action: 'verify', id }),
+    }),
     accountBindings: async (org) => {
       const providers: string[] = [];
       for (const integration of await connectRepo.listIntegrations(org)) {
@@ -2882,12 +2893,12 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
       }
     },
     async candidates(org, provider) {
-      const connector = (await connectRepo.listIntegrations(org)).find(
+      const records = (await connectRepo.listIntegrations(org)).filter(
         (c) =>
-          !c.disabledAt &&
-          (c.provider === provider ||
-            (provider === 'slack' && c.provider === 'custom' && c.config['provider'] === 'slack')),
+          c.provider === provider ||
+          (provider === 'slack' && c.provider === 'custom' && c.config['provider'] === 'slack'),
       );
+      const connector = records.find((c) => !c.disabledAt);
       const key = env['FASRUN_CONNECT_MASTER_KEY'] ?? config.get('WEBHOOK_MASTER_KEY');
       const envelope =
         connector &&
@@ -2895,7 +2906,7 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
           (e) => e.secretKind === (provider === 'feishu' ? 'app_secret' : 'access_token'),
         );
       const credential = key && envelope ? decryptSecretEnvelope(parseMasterKeyring(key), envelope) : undefined;
-      const startupOrg = env['FASRUN_DIRECTORY_ORG_ID'] === org;
+      const startupOrg = !records.length && env['FASRUN_DIRECTORY_ORG_ID'] === org;
       const appId = connector?.config['appId'] ?? (startupOrg ? env['FASRUN_FEISHU_APP_ID'] : undefined);
       const value =
         credential ??
@@ -2906,12 +2917,19 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
         const expected = env['FASRUN_SLACK_TEAM_ID'];
         const contacts =
           provider === 'feishu'
-            ? await syncFeishuDirectory(typeof appId === 'string' ? appId : '', value)
-            : await syncSlack(value, expected).catch((error: unknown) => {
-                if (!(error instanceof SlackWorkspaceMismatch)) throw error;
-                // Foreign workspaces can supply local contacts only.
-                return syncSlack(value);
-              });
+            ? await syncFeishuDirectory(
+                typeof appId === 'string' ? appId : '',
+                value,
+                undefined,
+                connector?.config.apiBaseUrl === 'https://open.larksuite.com',
+              )
+            : connector?.config.workspaceId && typeof connector.config.workspaceId === 'string'
+              ? await syncSlack(value, connector.config.workspaceId)
+              : await syncSlack(value, expected).catch((error: unknown) => {
+                  if (!(error instanceof SlackWorkspaceMismatch)) throw error;
+                  // Foreign workspaces can supply local contacts only.
+                  return syncSlack(value);
+                });
         const { people } = contacts;
         for (const person of people) {
           if (person.active !== false || person.email) continue;
@@ -3018,6 +3036,30 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
     },
   });
   hostPlatformAdminRef.current = platformAdminService;
+  assembled.server.addHook('onReady', async () => {
+    const startupOrgId = env['FASRUN_DIRECTORY_ORG_ID'];
+    if (
+      startupOrgId &&
+      env['FASRUN_FEISHU_APP_ID'] &&
+      env['FASRUN_FEISHU_APP_SECRET'] &&
+      env['FASRUN_CONNECT_MASTER_KEY']
+    ) {
+      try {
+        if (await isOrganizationActive(startupOrgId))
+          await ensureStartupFeishuConnector({
+            orgId: startupOrgId,
+            database: connectDb,
+            lockSettings: lockAccountSettings,
+            audit,
+            appId: env['FASRUN_FEISHU_APP_ID'],
+            appSecret: env['FASRUN_FEISHU_APP_SECRET'],
+            masterKey: env['FASRUN_CONNECT_MASTER_KEY'],
+          });
+      } catch {
+        logger.warn('Startup Feishu integration could not be initialized');
+      }
+    }
+  });
   if (connectGatewayUrl && internalToken) {
     const probes = connectorProbes({
       repository: connectRepo,
