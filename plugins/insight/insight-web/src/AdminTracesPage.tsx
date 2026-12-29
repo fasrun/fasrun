@@ -235,7 +235,7 @@ export function AdminTracesPage({
             flex: '1 1 260px',
             maxWidth: '420px',
             padding: '7px 12px',
-            borderRadius: 'var(--fasrun-radius-md)',
+            borderRadius: 'var(--fasrun-radius, 3px)',
             border: '1px solid var(--fasrun-color-border)',
             backgroundColor: 'var(--fasrun-color-surface)',
           }}
@@ -313,7 +313,7 @@ export function AdminTracesPage({
                       width: '100%',
                       textAlign: 'left',
                       padding: '12px',
-                      borderRadius: 'var(--fasrun-radius-md)',
+                      borderRadius: 'var(--fasrun-radius, 3px)',
                       border: selected
                         ? '1px solid var(--fasrun-color-accent)'
                         : '1px solid var(--fasrun-color-border)',
@@ -421,7 +421,7 @@ export function AdminTracesPage({
                       textAlign: 'left',
                       padding: '10px 12px',
                       paddingLeft: `${12 + span.depth * 20}px`,
-                      borderRadius: 'var(--fasrun-radius-md)',
+                      borderRadius: 'var(--fasrun-radius, 3px)',
                       border: isSpanSelected
                         ? '1px solid var(--fasrun-color-accent)'
                         : '1px solid var(--fasrun-color-border)',
@@ -540,7 +540,7 @@ export function AdminTracesPage({
                   display: 'grid',
                   gap: '6px',
                   padding: '10px',
-                  borderRadius: 'var(--fasrun-radius-md)',
+                  borderRadius: 'var(--fasrun-radius, 3px)',
                   backgroundColor: 'var(--fasrun-color-surface-elevated)',
                   fontFamily: 'var(--fasrun-font-mono)',
                   fontSize: '12px',
@@ -592,7 +592,7 @@ export function AdminTracesPage({
                       alignItems: 'center',
                       gap: '6px',
                       padding: '6px 10px',
-                      borderRadius: 'var(--fasrun-radius-md)',
+                      borderRadius: 'var(--fasrun-radius, 3px)',
                       backgroundColor: activeTrace.usageReconciliation.matched
                         ? 'var(--fasrun-color-success-bg)'
                         : 'var(--fasrun-color-danger-bg)',

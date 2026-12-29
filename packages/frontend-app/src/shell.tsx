@@ -79,7 +79,7 @@ export function FasrunPortalShell({
   const showStatusBar = activeSurface === 'admin' && showAdminEntry;
   const resolution = registry.resolvePage(currentPath, effectivePermissions);
 
-  const renderNavItem = ({ item, Icon, label }: (typeof groups)[number]['links'][number]) => {
+  const renderNavItem = ({ item, Icon, sidebarLabel: label }: (typeof groups)[number]['links'][number]) => {
     const badge = item.badgeCount?.(ctx);
     const active = currentPath === item.path;
     return (
@@ -94,22 +94,23 @@ export function FasrunPortalShell({
           style={{
             width: '100%',
             display: 'flex',
-            justifyContent: mini ? 'center' : 'start',
-            gap: 8,
+            height: 40,
+            gap: 14,
             alignItems: 'center',
             boxShadow: active ? 'inset 3px 0 var(--fasrun-brand-600)' : undefined,
-            padding: '8px 10px',
+            padding: '0 15px 0 19px',
+            boxSizing: 'border-box',
             border: 'none',
-            borderRadius: 'var(--fasrun-radius-md)',
+            borderRadius: 0,
             backgroundColor: active ? 'var(--fasrun-brand-50)' : 'transparent',
             color: 'var(--fasrun-color-text-primary)',
-            fontWeight: active ? 600 : 400,
+            fontWeight: active ? 500 : 400,
             cursor: 'pointer',
             textAlign: 'left',
           }}
         >
           <Icon size={16} strokeWidth={1.75} />
-          {!mini && <span>{label}</span>}
+          {!mini && <span style={{ whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{label}</span>}
           {!mini && badge !== undefined ? <span className="fasrun-tabular-nums">{badge}</span> : null}
         </button>
       </li>
@@ -117,12 +118,20 @@ export function FasrunPortalShell({
   };
 
   const navContent = (
-    <div style={{ display: 'grid', gap: 'var(--fasrun-space-3)' }}>
+    <div
+      role={activeSurface === 'workbench' ? 'navigation' : undefined}
+      style={{ display: 'grid', gap: activeSurface === 'admin' ? 'var(--fasrun-space-3)' : 0 }}
+    >
       {groups.map(({ group, testId, links }) => (
-        <nav key={group} aria-label={group + '导航'} data-testid={testId}>
-          {!mini && <small>{group}</small>}
+        <div
+          key={group}
+          role={activeSurface === 'admin' ? 'navigation' : undefined}
+          aria-label={activeSurface === 'admin' ? group + '导航' : undefined}
+          data-testid={testId}
+        >
+          {activeSurface === 'admin' && !mini && <small>{group}</small>}
           <ul style={{ listStyle: 'none', margin: 0, padding: 0 }}>{links.map(renderNavItem)}</ul>
-        </nav>
+        </div>
       ))}
       {showAdminEntry ? (
         <div
@@ -134,6 +143,7 @@ export function FasrunPortalShell({
         >
           <Button
             variant="ghost"
+            iconOnly={mini}
             data-testid="toggle-surface-btn"
             onClick={() => setActiveSurface((prev) => (prev === 'workbench' ? 'admin' : 'workbench'))}
           >
@@ -235,13 +245,15 @@ export function FasrunPortalShell({
                 flexShrink: 0,
                 boxSizing: 'border-box',
                 transition: 'width .22s var(--fasrun-ease)',
-                padding: 'var(--fasrun-space-4)',
+                paddingBlock: 'var(--fasrun-space-4)',
                 borderRight: '1px solid var(--fasrun-color-border)',
                 backgroundColor: 'var(--fasrun-color-surface)',
               }}
             >
               <Button
                 variant="ghost"
+                iconOnly
+                style={{ marginInlineStart: 9 }}
                 aria-label={mini ? '展开侧栏' : '收起侧栏'}
                 onClick={() => setCollapsed(!collapsed)}
               >
@@ -255,8 +267,9 @@ export function FasrunPortalShell({
               role="dialog"
               aria-label="移动端导航抽屉"
               style={{
-                width: '260px',
-                padding: 'var(--fasrun-space-4)',
+                width: 'min(260px, 85vw)',
+                boxSizing: 'border-box',
+                paddingBlock: 'var(--fasrun-space-4)',
                 borderRight: '1px solid var(--fasrun-color-border)',
                 backgroundColor: 'var(--fasrun-color-surface)',
               }}

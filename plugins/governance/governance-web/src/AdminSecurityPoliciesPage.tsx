@@ -207,7 +207,7 @@ export function AdminSecurityPoliciesPage({
             alignItems: 'center',
             gap: '6px',
             padding: '10px 12px',
-            borderRadius: 'var(--fasrun-radius-md)',
+            borderRadius: 'var(--fasrun-radius, 3px)',
             backgroundColor:
               feedback.kind === 'error' ? 'var(--fasrun-color-danger-bg)' : 'var(--fasrun-color-success-bg)',
             color: feedback.kind === 'error' ? 'var(--fasrun-color-danger)' : 'var(--fasrun-color-success)',
@@ -244,7 +244,7 @@ export function AdminSecurityPoliciesPage({
                   flexWrap: 'wrap',
                   gap: '12px',
                   padding: '12px',
-                  borderRadius: 'var(--fasrun-radius-md)',
+                  borderRadius: 'var(--fasrun-radius, 3px)',
                   border: '1px solid var(--fasrun-color-border)',
                   backgroundColor: 'var(--fasrun-color-surface)',
                 }}
@@ -284,7 +284,7 @@ export function AdminSecurityPoliciesPage({
                           alignItems: 'center',
                           gap: '4px',
                           padding: '4px 10px',
-                          borderRadius: 'var(--fasrun-radius-sm)',
+                          borderRadius: 'var(--fasrun-radius, 3px)',
                           backgroundColor: 'var(--fasrun-color-warning-bg)',
                           color: 'var(--fasrun-color-warning)',
                           fontSize: '12px',
@@ -410,7 +410,7 @@ export function AdminSecurityPoliciesPage({
               data-testid={`c8-active-policy-${pol.id}`}
               style={{
                 padding: '12px',
-                borderRadius: 'var(--fasrun-radius-md)',
+                borderRadius: 'var(--fasrun-radius, 3px)',
                 border: '1px solid var(--fasrun-color-border)',
                 display: 'grid',
                 gap: '4px',
@@ -458,7 +458,7 @@ const inputStyle: React.CSSProperties = {
   width: '100%',
   boxSizing: 'border-box',
   padding: '7px 10px',
-  borderRadius: 'var(--fasrun-radius-md)',
+  borderRadius: 'var(--fasrun-radius, 3px)',
   border: '1px solid var(--fasrun-color-border)',
   backgroundColor: 'var(--fasrun-color-surface)',
   color: 'var(--fasrun-color-text-primary)',

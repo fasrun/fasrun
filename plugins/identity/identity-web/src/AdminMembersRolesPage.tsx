@@ -584,7 +584,7 @@ function PreviewMembers({
               data-testid="c4-role-feedback"
               style={{
                 padding: '10px 12px',
-                borderRadius: 'var(--fasrun-radius-md)',
+                borderRadius: 'var(--fasrun-radius, 3px)',
                 backgroundColor:
                   roleFeedback.kind === 'warn' ? 'var(--fasrun-color-warning-bg)' : 'var(--fasrun-color-success-bg)',
                 color: roleFeedback.kind === 'warn' ? 'var(--fasrun-color-warning)' : 'var(--fasrun-color-success)',
@@ -675,7 +675,7 @@ function PreviewMembers({
                   data-testid="c4-sync-banner"
                   style={{
                     padding: '8px 10px',
-                    borderRadius: 'var(--fasrun-radius-sm)',
+                    borderRadius: 'var(--fasrun-radius, 3px)',
                     backgroundColor: 'var(--fasrun-color-success-bg)',
                     color: 'var(--fasrun-color-success)',
                     fontSize: '12px',
@@ -695,7 +695,7 @@ function PreviewMembers({
                     flexWrap: 'wrap',
                     gap: '10px',
                     padding: '10px 12px',
-                    borderRadius: 'var(--fasrun-radius-md)',
+                    borderRadius: 'var(--fasrun-radius, 3px)',
                     border: '1px solid var(--fasrun-color-border)',
                     fontSize: '13px',
                   }}
@@ -727,7 +727,7 @@ function PreviewMembers({
                     flexWrap: 'wrap',
                     gap: '10px',
                     padding: '10px 12px',
-                    borderRadius: 'var(--fasrun-radius-md)',
+                    borderRadius: 'var(--fasrun-radius, 3px)',
                     border: '1px solid var(--fasrun-color-border)',
                   }}
                 >
@@ -799,7 +799,7 @@ function PreviewMembers({
               data-testid="c4-sa-banner"
               style={{
                 padding: '10px 12px',
-                borderRadius: 'var(--fasrun-radius-md)',
+                borderRadius: 'var(--fasrun-radius, 3px)',
                 backgroundColor: 'var(--fasrun-color-success-bg)',
                 color: 'var(--fasrun-color-success)',
                 fontSize: '13px',
@@ -892,7 +892,7 @@ function PreviewMembers({
                       alignItems: 'center',
                       gap: '6px',
                       padding: '8px 10px',
-                      borderRadius: 'var(--fasrun-radius-sm)',
+                      borderRadius: 'var(--fasrun-radius, 3px)',
                       backgroundColor: 'var(--fasrun-color-danger-bg)',
                       color: 'var(--fasrun-color-danger)',
                       fontSize: '12px',
@@ -930,7 +930,7 @@ function PreviewMembers({
                     flexWrap: 'wrap',
                     gap: '12px',
                     padding: '12px',
-                    borderRadius: 'var(--fasrun-radius-md)',
+                    borderRadius: 'var(--fasrun-radius, 3px)',
                     border: '1px solid var(--fasrun-color-border)',
                   }}
                 >
@@ -1113,7 +1113,7 @@ const pillStyle: React.CSSProperties = {
 
 const selectStyle: React.CSSProperties = {
   padding: '6px 8px',
-  borderRadius: 'var(--fasrun-radius-md)',
+  borderRadius: 'var(--fasrun-radius, 3px)',
   border: '1px solid var(--fasrun-color-border)',
   backgroundColor: 'var(--fasrun-color-surface)',
   color: 'var(--fasrun-color-text-primary)',
@@ -1124,7 +1124,7 @@ const inputStyle: React.CSSProperties = {
   width: '100%',
   boxSizing: 'border-box',
   padding: '7px 10px',
-  borderRadius: 'var(--fasrun-radius-md)',
+  borderRadius: 'var(--fasrun-radius, 3px)',
   border: '1px solid var(--fasrun-color-border)',
   backgroundColor: 'var(--fasrun-color-surface)',
   color: 'var(--fasrun-color-text-primary)',

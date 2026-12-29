@@ -251,7 +251,7 @@ export function AdminPluginsPage({
           data-testid="c5-status-banner"
           style={{
             padding: '10px 14px',
-            borderRadius: 'var(--fasrun-radius-md)',
+            borderRadius: 'var(--fasrun-radius, 3px)',
             border: '1px solid var(--fasrun-color-border)',
             backgroundColor: 'var(--fasrun-color-info-bg)',
             color: 'var(--fasrun-color-info)',
@@ -285,7 +285,7 @@ export function AdminPluginsPage({
                     data-testid={`c5-plugin-row-${plugin.id}`}
                     style={{
                       padding: '14px',
-                      borderRadius: 'var(--fasrun-radius-md)',
+                      borderRadius: 'var(--fasrun-radius, 3px)',
                       border: isSelected
                         ? '1px solid var(--fasrun-color-accent)'
                         : '1px solid var(--fasrun-color-border)',
@@ -400,7 +400,7 @@ export function AdminPluginsPage({
                           alignItems: 'center',
                           gap: '8px',
                           padding: '8px 10px',
-                          borderRadius: 'var(--fasrun-radius-sm)',
+                          borderRadius: 'var(--fasrun-radius, 3px)',
                           backgroundColor: 'var(--fasrun-color-warning-bg)',
                           color: 'var(--fasrun-color-warning)',
                           fontSize: '12px',
@@ -489,7 +489,7 @@ export function AdminPluginsPage({
                               }
                               style={{
                                 padding: '7px 10px',
-                                borderRadius: 'var(--fasrun-radius-sm)',
+                                borderRadius: 'var(--fasrun-radius, 3px)',
                                 border: '1px solid var(--fasrun-color-border)',
                                 backgroundColor: 'var(--fasrun-color-surface)',
                                 color: 'var(--fasrun-color-text-primary)',
@@ -581,7 +581,7 @@ export function AdminPluginsPage({
                     placeholder="例如：内部工单集成适配器"
                     style={{
                       padding: '7px 10px',
-                      borderRadius: 'var(--fasrun-radius-sm)',
+                      borderRadius: 'var(--fasrun-radius, 3px)',
                       border: '1px solid var(--fasrun-color-border)',
                       backgroundColor: 'var(--fasrun-color-surface)',
                       color: 'var(--fasrun-color-text-primary)',
@@ -602,7 +602,7 @@ export function AdminPluginsPage({
                     placeholder="例如：xinghe-ticket-1.0.0.fasrun.tgz"
                     style={{
                       padding: '7px 10px',
-                      borderRadius: 'var(--fasrun-radius-sm)',
+                      borderRadius: 'var(--fasrun-radius, 3px)',
                       border: '1px solid var(--fasrun-color-border)',
                       backgroundColor: 'var(--fasrun-color-surface)',
                       color: 'var(--fasrun-color-text-primary)',
@@ -632,7 +632,7 @@ export function AdminPluginsPage({
                     data-testid={`c5-request-row-${req.id}`}
                     style={{
                       padding: '14px',
-                      borderRadius: 'var(--fasrun-radius-md)',
+                      borderRadius: 'var(--fasrun-radius, 3px)',
                       border: '1px solid var(--fasrun-color-border)',
                       backgroundColor: 'var(--fasrun-color-surface-elevated)',
                       display: 'grid',
@@ -681,7 +681,7 @@ export function AdminPluginsPage({
                     <div
                       style={{
                         padding: '10px 12px',
-                        borderRadius: 'var(--fasrun-radius-sm)',
+                        borderRadius: 'var(--fasrun-radius, 3px)',
                         backgroundColor: 'var(--fasrun-color-surface)',
                         border: '1px solid var(--fasrun-color-border)',
                         display: 'grid',

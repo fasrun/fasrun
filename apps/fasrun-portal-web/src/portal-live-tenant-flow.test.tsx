@@ -1895,8 +1895,8 @@ it.each(['light', 'dark'] as const)(
       for (const id of ['knowledge.nav.repos', 'spec.nav.current', 'entry.nav.todos', 'orchestration.nav.works']) {
         expect(get('nav-badge-' + id)?.textContent).toBe('0');
       }
-      expect(get('nav-item-entry.nav.home')?.textContent).toBe('概览');
-      expect(get('nav-item-orchestration.nav.works')?.querySelector('.nav-item-label')?.textContent).toBe('工作');
+      expect(get('nav-item-entry.nav.home')?.textContent).toBe('仪表盘');
+      expect(get('nav-item-orchestration.nav.works')?.querySelector('.nav-item-label')?.textContent).toBe('工作管理');
       expect(get('nav-item-entry.nav.todos')?.querySelector('.nav-item-label')?.textContent).toBe('收件箱');
       await click('了解功能');
       expect(el.querySelector('.fr-intro-guide')?.textContent).toContain('已完成 0 / 4');

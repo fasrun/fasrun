@@ -386,7 +386,7 @@ export function PersonalSettingsPage({
                     data-testid="pat-error"
                     style={{
                       padding: '8px 10px',
-                      borderRadius: 'var(--fasrun-radius-sm)',
+                      borderRadius: 'var(--fasrun-radius, 3px)',
                       backgroundColor: 'var(--fasrun-color-danger-bg)',
                       color: 'var(--fasrun-color-danger)',
                       fontSize: '12px',
@@ -404,7 +404,7 @@ export function PersonalSettingsPage({
                   data-testid="pat-plaintext-once-box"
                   style={{
                     padding: '12px',
-                    borderRadius: 'var(--fasrun-radius-md)',
+                    borderRadius: 'var(--fasrun-radius, 3px)',
                     border: '1px solid var(--fasrun-color-accent)',
                     backgroundColor: 'var(--fasrun-color-warning-bg)',
                     display: 'grid',
@@ -461,7 +461,7 @@ export function PersonalSettingsPage({
                       flexWrap: 'wrap',
                       gap: '8px',
                       padding: '10px 12px',
-                      borderRadius: 'var(--fasrun-radius-md)',
+                      borderRadius: 'var(--fasrun-radius, 3px)',
                       border: '1px solid var(--fasrun-color-border)',
                     }}
                   >
@@ -507,7 +507,7 @@ export function PersonalSettingsPage({
                     flexWrap: 'wrap',
                     gap: '8px',
                     padding: '10px 12px',
-                    borderRadius: 'var(--fasrun-radius-md)',
+                    borderRadius: 'var(--fasrun-radius, 3px)',
                     border: '1px solid var(--fasrun-color-border)',
                   }}
                 >
@@ -553,7 +553,7 @@ const inputStyle: React.CSSProperties = {
   width: '100%',
   boxSizing: 'border-box',
   padding: '7px 10px',
-  borderRadius: 'var(--fasrun-radius-md)',
+  borderRadius: 'var(--fasrun-radius, 3px)',
   border: '1px solid var(--fasrun-color-border)',
   backgroundColor: 'var(--fasrun-color-surface)',
   color: 'var(--fasrun-color-text-primary)',

@@ -414,7 +414,7 @@ export function Preview({
           <div>
             <dt>发起人</dt>
             <dd>
-              <Initiator name={work.triggerMemberName} />
+              <Initiator name={work.triggerMemberName} memberId={work.triggerMemberId} />
             </dd>
           </div>
           {[

@@ -206,7 +206,7 @@ export function AdminEnvTemplatesPage({ orgName, templates, onBumpTemplateVersio
           data-testid="env-template-saved-notice"
           style={{
             padding: '10px 12px',
-            borderRadius: 'var(--fasrun-radius-md)',
+            borderRadius: 'var(--fasrun-radius, 3px)',
             backgroundColor: 'var(--fasrun-color-success-bg)',
             color: 'var(--fasrun-color-success)',
             fontSize: '13px',
@@ -241,7 +241,7 @@ export function AdminEnvTemplatesPage({ orgName, templates, onBumpTemplateVersio
                     style={{
                       width: '100%',
                       padding: '10px 12px',
-                      borderRadius: 'var(--fasrun-radius-md)',
+                      borderRadius: 'var(--fasrun-radius, 3px)',
                       border: `1px solid ${active ? 'var(--fasrun-color-accent)' : 'var(--fasrun-color-border)'}`,
                       backgroundColor: active ? 'var(--fasrun-color-surface-elevated)' : 'transparent',
                       color: 'var(--fasrun-color-text-primary)',
@@ -331,7 +331,7 @@ export function AdminEnvTemplatesPage({ orgName, templates, onBumpTemplateVersio
                   style={{
                     marginTop: '6px',
                     padding: '10px 12px',
-                    borderRadius: 'var(--fasrun-radius-md)',
+                    borderRadius: 'var(--fasrun-radius, 3px)',
                     backgroundColor: 'var(--fasrun-color-surface-elevated)',
                     border: '1px solid var(--fasrun-color-border)',
                     display: 'grid',

@@ -302,7 +302,7 @@ function StandaloneWorkPage({
       <fieldset
         style={{
           border: '1px solid var(--fasrun-color-border)',
-          borderRadius: 'var(--fasrun-radius-md)',
+          borderRadius: 'var(--fasrun-radius, 3px)',
           padding: '12px',
         }}
       >
@@ -363,7 +363,7 @@ function StandaloneWorkPage({
           data-testid="create-work-autonomy-warning"
           style={{
             padding: '10px 12px',
-            borderRadius: 'var(--fasrun-radius-md)',
+            borderRadius: 'var(--fasrun-radius, 3px)',
             backgroundColor: 'var(--fasrun-color-danger-bg)',
             color: 'var(--fasrun-color-danger)',
             fontSize: '13px',
@@ -380,7 +380,7 @@ function StandaloneWorkPage({
           data-testid="create-work-error"
           style={{
             padding: '10px 12px',
-            borderRadius: 'var(--fasrun-radius-md)',
+            borderRadius: 'var(--fasrun-radius, 3px)',
             backgroundColor: 'var(--fasrun-color-danger-bg)',
             color: 'var(--fasrun-color-danger)',
             fontSize: '13px',
@@ -562,7 +562,7 @@ function radioCardStyle(active: boolean): React.CSSProperties {
     alignItems: 'flex-start',
     gap: '10px',
     padding: '10px 12px',
-    borderRadius: 'var(--fasrun-radius-md)',
+    borderRadius: 'var(--fasrun-radius, 3px)',
     border: `1px solid ${active ? 'var(--fasrun-color-accent)' : 'var(--fasrun-color-border)'}`,
     backgroundColor: active ? 'var(--fasrun-color-surface-elevated)' : 'var(--fasrun-color-surface)',
     cursor: 'pointer',

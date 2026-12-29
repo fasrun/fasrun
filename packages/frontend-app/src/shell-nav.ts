@@ -109,6 +109,16 @@ const shellLabels: Readonly<Record<string, string>> = {
   '/admin/traces': '可观测：执行链路',
   '/admin/audit': '审计',
 };
+// Personal sidebar entries stand alone. Keep the shorter tab labels under 库 and 洞察.
+const sidebarLabels: Readonly<Record<string, string>> = {
+  '/': '仪表盘',
+  '/works': '工作管理',
+  '/specs': '规格管理',
+  '/repos': '代码仓库',
+  '/insights/analytics': '绩效分析',
+  '/insights/costs': '成本管理',
+  '/insights/activity': '活动日志',
+};
 const metadata = new Map(items.map(([path, group, icon], order) => [path, { group, icon, order }]));
 const anchors: Record<string, string> = { 库: 'library', 洞察: 'insights', 平台设置: 'platform' };
 /** Presentation only. Call after registry permission filtering. */
@@ -130,7 +140,14 @@ export function groupShellNav(visible: readonly NavItemExtension[]) {
       const Icon =
         typeof key === 'function' ? key : Object.hasOwn(icons, key) ? icons[key as keyof typeof icons] : PanelLeft;
       const label = shellLabels[item.path] ?? item.label;
-      return { item, group, Icon, label, order: spec?.order ?? items.length + (item.order ?? 100) };
+      return {
+        item,
+        group,
+        Icon,
+        label,
+        sidebarLabel: sidebarLabels[item.path] ?? label,
+        order: spec?.order ?? items.length + (item.order ?? 100),
+      };
     })
     .sort((a, b) => a.order - b.order);
   return [...new Set(sorted.map((it) => it.group))].map((group) => ({

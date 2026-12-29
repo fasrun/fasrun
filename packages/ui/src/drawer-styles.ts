@@ -88,7 +88,7 @@ export const FASRUN_DRAWER_CSS = `
       min-width: 0 !important;
     }
     .fr-form-card {
-      border-radius: 12px !important;
+      border-radius: var(--fasrun-radius, 3px) !important;
     }
     .fr-form-card + .fr-form-card { margin-top: 12px !important; }
     .fr-form-card > header { margin-bottom: 12px !important; }

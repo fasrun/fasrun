@@ -1,6 +1,6 @@
 export const homeStyles = `
 .hb-home {
-  --hb-card-radius: var(--fasrun-radius-sm, 4px);
+  --hb-card-radius: var(--fasrun-radius, 3px);
   --hb-surface: var(--fasrun-color-surface);
   --hb-border: var(--fasrun-border-default, var(--fasrun-color-border));
   --hb-muted: var(--fasrun-color-text-muted);
@@ -1190,7 +1190,7 @@ export const homeStyles = `
   color: var(--fasrun-color-danger);
   background: var(--fasrun-color-danger-bg);
   border: 1px solid transparent;
-  border-radius: var(--fasrun-radius-sm, 4px);
+  border-radius: var(--fasrun-radius, 3px);
 }
 .hb-home .hb-repo .hb-drift:hover { border-color: currentColor; }
 .hb-line[data-failed=true] :is(b,small),.hb-machine:has([data-status=incompatible]) .hb-slots small{color:var(--fasrun-color-danger)}

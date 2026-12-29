@@ -96,7 +96,6 @@ export const executionDetailStyles = `
     .tel-label { font-size: 11.5px; color: var(--text-muted); display: flex; align-items: center; gap: 5px; }
     .tel-val { font-size: 13.5px; font-weight: 600; color: var(--text-primary); display: flex; align-items: center; gap: 7px; flex-wrap: wrap; }
     .tel-sub { font-size: 11.5px; color: var(--text-muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-    .mini-avatar { width: 18px; height: 18px; border-radius: 5px; background: #E0E7FF; color: #3730A3; font-size: 10px; font-weight: 700; display: inline-flex; align-items: center; justify-content: center; flex-shrink: 0; }
     .token-bar { height: 4px; border-radius: var(--r-pill); background: var(--bg-muted); overflow: hidden; display: flex; gap: 1px; margin-top: 3px; }
     .token-in { background: #4F46E5; height: 100%; }
     .token-out { background: #0EA5E9; height: 100%; }

@@ -111,7 +111,7 @@ export function AboutFasrunPage({ about }: AboutFasrunPageProps) {
                   key={node.nodeId}
                   style={{
                     padding: '10px',
-                    borderRadius: 'var(--fasrun-radius-md)',
+                    borderRadius: 'var(--fasrun-radius, 3px)',
                     border: '1px solid var(--fasrun-color-border)',
                     backgroundColor: 'var(--fasrun-color-surface-elevated)',
                     display: 'grid',
@@ -186,7 +186,7 @@ export function AboutFasrunPage({ about }: AboutFasrunPageProps) {
               style={{
                 flex: 1,
                 padding: '7px 10px',
-                borderRadius: 'var(--fasrun-radius-md)',
+                borderRadius: 'var(--fasrun-radius, 3px)',
                 border: '1px solid var(--fasrun-color-border)',
                 backgroundColor: 'var(--fasrun-color-surface)',
                 color: 'var(--fasrun-color-text-primary)',

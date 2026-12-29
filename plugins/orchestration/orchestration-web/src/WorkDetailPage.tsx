@@ -450,7 +450,7 @@ export function WorkDetailPage({
                   <div
                     style={{
                       padding: '8px 10px',
-                      borderRadius: 'var(--fasrun-radius-sm)',
+                      borderRadius: 'var(--fasrun-radius, 3px)',
                       backgroundColor: 'var(--fasrun-color-surface)',
                       border: '1px solid var(--fasrun-color-border)',
                       fontSize: '12px',
@@ -469,7 +469,7 @@ export function WorkDetailPage({
                       data-testid={`review-risk-breakdown-${pr.prNumber}`}
                       style={{
                         padding: '10px 12px',
-                        borderRadius: 'var(--fasrun-radius-sm)',
+                        borderRadius: 'var(--fasrun-radius, 3px)',
                         backgroundColor: 'var(--fasrun-color-surface)',
                         border: '1px solid var(--fasrun-color-border)',
                         display: 'grid',
@@ -528,7 +528,7 @@ export function WorkDetailPage({
                         style={{
                           fontSize: '12px',
                           padding: '3px 8px',
-                          borderRadius: 'var(--fasrun-radius-sm)',
+                          borderRadius: 'var(--fasrun-radius, 3px)',
                           backgroundColor:
                             sig.level === 'ok'
                               ? 'var(--fasrun-color-success-bg)'
@@ -577,7 +577,7 @@ export function WorkDetailPage({
                             alignItems: 'center',
                             gap: '6px',
                             padding: '2px 7px',
-                            borderRadius: 'var(--fasrun-radius-sm)',
+                            borderRadius: 'var(--fasrun-radius, 3px)',
                             backgroundColor:
                               chk.status === 'passed'
                                 ? 'var(--fasrun-color-success-bg)'
@@ -664,7 +664,7 @@ export function WorkDetailPage({
                   data-testid="work-feedback-submitted-banner"
                   style={{
                     padding: '10px 12px',
-                    borderRadius: 'var(--fasrun-radius-sm)',
+                    borderRadius: 'var(--fasrun-radius, 3px)',
                     backgroundColor: 'var(--fasrun-color-success-bg)',
                     color: 'var(--fasrun-color-success)',
                     fontSize: '13px',
@@ -727,7 +727,7 @@ export function WorkDetailPage({
                     placeholder="例如：规格评审准确，低风险自动合并节省了等待时间"
                     style={{
                       padding: '8px 10px',
-                      borderRadius: 'var(--fasrun-radius-sm)',
+                      borderRadius: 'var(--fasrun-radius, 3px)',
                       border: '1px solid var(--fasrun-color-border)',
                       backgroundColor: 'var(--fasrun-color-surface)',
                       color: 'var(--fasrun-color-text-primary)',

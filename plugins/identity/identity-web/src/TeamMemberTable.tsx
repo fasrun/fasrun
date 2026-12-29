@@ -1,8 +1,8 @@
 import { useState, useRef, type ReactNode, type FormEvent } from 'react';
 import { personName } from '@fasrun/plugin-identity-common';
-import { ConfirmDialog, Search, Plus, SlideOverDrawer, PenLine, PanelLeft } from '@fasrun/ui';
+import { UserAvatar, ConfirmDialog, Search, Plus, SlideOverDrawer, PenLine, PanelLeft } from '@fasrun/ui';
 import { MemberDetails, RoleChecks, departmentPath } from './MemberGovernance.js';
-import { roleLabelZh } from './role-labels.js';
+import { ROLE_LABELS_ZH, roleLabelZh } from './role-labels.js';
 import { TeamMemberTree, systemNodes, inNode } from './TeamMemberTree.js';
 import type { DirectoryData, MemberApi, Person } from './MemberManagement.js';
 
@@ -23,11 +23,20 @@ type Panel =
   | { kind: 'manage'; personId: string }
   | { kind: 'rename'; personId: string };
 function memberName(person: Person) {
-  return personName(person.name) ?? personName(person.email.split('@')[0]);
+  const account = person.email.split('@')[0] ?? '';
+  const name = personName(person.name);
+  if (name && name !== '未设置姓名' && name !== '—') return name;
+  const alias = personName(account);
+  if (alias) return alias;
+  // Bootstrap names can be role labels, including org roles hidden in a team directory.
+  // Never infer an administrative identity from an email prefix alone.
+  const role = person.roles.find((r) => r.roleCode === account.toLowerCase()) ?? person.roles[0];
+  const initial = Object.values(ROLE_LABELS_ZH).find((label) => label === person.name);
+  return initial ?? (role && roleLabelZh(role.roleCode)) ?? person.email;
 }
-function memberSummary(person: Person) {
+function memberSummary(person: Person, label: string) {
   const roles = [...new Set(person.roles.map((r) => roleLabelZh(r.roleCode)))];
-  return [...roles, person.email].join(' · ');
+  return [...roles.filter((role) => role !== label), person.email].join(' · ');
 }
 
 function Badges({ person, revoke }: { person: Person; revoke?: ((id: string) => void) | undefined }) {
@@ -175,7 +184,7 @@ function Editor({ panel, data, api, close, onManage }: Props & { panel: Panel; c
                       defaultValue={personName(person!.name) ?? ''}
                       required
                       maxLength={200}
-                      placeholder="请输入姓名"
+                      placeholder={memberName(person!)}
                     />
                   </label>
                   <label>
@@ -326,7 +335,7 @@ export function TeamMemberTable(props: Props) {
       inNode(m, node, departments) &&
       (!role || m.roles.some((r) => r.roleCode === role)) &&
       (!filter || m.status === filter || m.source === filter) &&
-      ((memberName(m) ?? '') + ' ' + m.email).toLowerCase().includes(query.trim().toLowerCase()),
+      (memberName(m) + ' ' + m.email).toLowerCase().includes(query.trim().toLowerCase()),
   );
   const pages = Math.max(1, Math.ceil(rows.length / pageSize)),
     number = Math.min(page, pages),
@@ -472,9 +481,8 @@ export function TeamMemberTable(props: Props) {
             </thead>
             <tbody>
               {visible.map((m) => {
-                const display = memberName(m);
-                const label = display ?? m.email;
-                const summary = memberSummary(m);
+                const label = memberName(m);
+                const summary = memberSummary(m, label);
                 const checked = selected.includes(m),
                   active = m.status === 'active';
                 return (
@@ -497,10 +505,10 @@ export function TeamMemberTable(props: Props) {
                     )}
                     <td>
                       <div className="tm-person">
-                        <span aria-hidden="true">{Array.from(label)[0]?.toUpperCase()}</span>
+                        <UserAvatar decorative name={label} memberId={m.id} />
                         <div>
                           <div className="tm-person-name">
-                            <strong title={label}>{display ?? '未设置姓名'}</strong>
+                            <strong title={label}>{label}</strong>
                             {api && data.canAdmin && active && m.membershipId && m.memberVersion && (
                               <button
                                 type="button"

@@ -87,7 +87,7 @@ export function AdminDispatchPage({ state, actions }: AdminDispatchPageProps) {
                   data-testid={`dispatch-queue-item-${item.workKey}`}
                   style={{
                     padding: '12px',
-                    borderRadius: 'var(--fasrun-radius-md)',
+                    borderRadius: 'var(--fasrun-radius, 3px)',
                     border: '1px solid var(--fasrun-color-border)',
                     backgroundColor: 'var(--fasrun-color-surface-elevated)',
                     display: 'flex',
@@ -199,7 +199,7 @@ export function AdminDispatchPage({ state, actions }: AdminDispatchPageProps) {
                 data-testid={`budget-release-item-${rel.id}`}
                 style={{
                   padding: '12px',
-                  borderRadius: 'var(--fasrun-radius-md)',
+                  borderRadius: 'var(--fasrun-radius, 3px)',
                   border: '1px solid var(--fasrun-color-border)',
                   backgroundColor: 'var(--fasrun-color-surface-elevated)',
                   display: 'flex',
@@ -278,7 +278,7 @@ export function AdminDispatchPage({ state, actions }: AdminDispatchPageProps) {
                   data-testid={`escalation-item-${esc.workKey}`}
                   style={{
                     padding: '10px 12px',
-                    borderRadius: 'var(--fasrun-radius-md)',
+                    borderRadius: 'var(--fasrun-radius, 3px)',
                     border: '1px solid var(--fasrun-color-border)',
                     backgroundColor: 'var(--fasrun-color-surface-elevated)',
                     display: 'grid',

@@ -51,7 +51,7 @@ export function overflowTooltip(node: HTMLElement | null) {
       background: '#1e293b',
       color: '#f8fafc',
       border: 'none',
-      borderRadius: '7px',
+      borderRadius: 'var(--fasrun-radius, 3px)',
       padding: '8px 12px',
       boxShadow: '0 4px 16px #0f172a30',
       font: '400 13px/1.55 system-ui, sans-serif',

@@ -1113,8 +1113,8 @@ it('discards a late organization response and drops selection and dialogs when t
   }
 });
 
-it('separates placeholder roles from names and saves a versioned rename from the pencil', async () => {
-  const team = { id: 'a', name: '研发', slug: 'a', memberCount: 3, nodeCount: 0, repoCount: 0 };
+it('shows bootstrap identities until a real name is saved from the pencil', async () => {
+  const team = { id: 'a', name: '研发', slug: 'a', memberCount: 7, nodeCount: 0, repoCount: 0 };
   const data: DirectoryData = {
     orgId: 'org',
     teamId: team.id,
@@ -1129,6 +1129,10 @@ it('separates placeholder roles from names and saves a versioned rename from the
       ['研发负责人', 'team_lead'],
       ['普通成员', 'xia'],
       ['林夏', 'lin'],
+      ['研发成员', 'member'],
+      ['只读成员', 'viewer'],
+      ['组织管理员', 'org_admin'],
+      ['', 'platform_admin'],
     ].map(([name, email], i) => ({
       id: 'user' + i,
       name: name!,
@@ -1138,7 +1142,16 @@ it('separates placeholder roles from names and saves a versioned rename from the
       version: 2,
       status: 'active',
       teams: [team],
-      roles: [{ assignmentId: 'r' + i, roleCode: i === 0 ? 'team_lead' : 'member', scopeName: team.name }],
+      roles:
+        i === 5
+          ? []
+          : [
+              {
+                assignmentId: 'r' + i,
+                roleCode: i === 0 ? 'team_lead' : i === 4 ? 'viewer' : 'member',
+                scopeName: team.name,
+              },
+            ],
     })),
   };
   const api = {
@@ -1151,15 +1164,24 @@ it('separates placeholder roles from names and saves a versioned rename from the
   const { container, unmount } = renderElement(<AdminMembersRolesPage liveDirectory={api} />);
   try {
     expect([...container.querySelectorAll('.tm-person strong')].map((e) => e.textContent)).toEqual([
-      '未设置姓名',
+      '团队负责人',
       'xia',
       '林夏',
+      '普通成员',
+      '只读成员',
+      '组织管理员',
+      '普通成员',
     ]);
-    expect(container.querySelector('.tm-person small')?.textContent).toBe('团队负责人 · team_lead@test.example');
+    const avatars = container.querySelectorAll('.tm-person [data-user-avatar=member]');
+    expect(avatars[0]?.textContent).toBe('责人');
+    expect(avatars[1]?.textContent).toBe('XI');
+    expect(avatars[2]?.textContent).toBe('林夏');
+    expect(container.querySelector('.tm-person small')?.textContent).toBe('team_lead@test.example');
     act(() => container.querySelector<HTMLButtonElement>('.tm-rename')!.click());
     expect(container.querySelector('[role=dialog]')?.textContent).toContain('编辑姓名');
     const field = container.querySelector<HTMLInputElement>('[role=dialog] input[name=name]')!;
     expect(field.value).toBe('');
+    expect(field.placeholder).toBe('团队负责人');
     const submit = async (name: string) => {
       await act(async () => {
         field.value = name;

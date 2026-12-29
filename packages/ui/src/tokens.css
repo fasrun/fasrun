@@ -21,7 +21,7 @@
     0 0 0 1px rgba(15, 23, 42, 0.08), 0 24px 48px -12px rgba(15, 23, 42, 0.22), 0 8px 16px -4px rgba(15, 23, 42, 0.08);
   --fasrun-topbar-h: 56px;
   --fasrun-sidebar-w: 200px;
-  --fasrun-sidebar-w-collapsed: 64px;
+  --fasrun-sidebar-w-collapsed: 54px;
   --fasrun-statusbar-h: 32px;
   --fasrun-ease: cubic-bezier(0.22, 1, 0.36, 1);
   --fasrun-color-bg: #f8fafc;
@@ -59,9 +59,11 @@
   --fasrun-space-6: 24px;
   --fasrun-space-8: 32px;
 
-  --fasrun-radius-sm: 4px;
+  --fasrun-radius: 3px;
+  --fasrun-radius-xs: 4px;
+  --fasrun-radius-sm: 6px;
   --fasrun-radius-md: 8px;
-  --fasrun-radius-lg: 12px;
+  --fasrun-radius-lg: 10px;
   --fasrun-radius-full: 9999px;
 
   --fasrun-font-sans:
@@ -92,7 +94,7 @@
     0 0 0 1px rgba(0, 0, 0, 0.8), 0 24px 48px -12px rgba(0, 0, 0, 0.52), 0 8px 16px -4px rgba(0, 0, 0, 0.8);
   --fasrun-topbar-h: 56px;
   --fasrun-sidebar-w: 200px;
-  --fasrun-sidebar-w-collapsed: 64px;
+  --fasrun-sidebar-w-collapsed: 54px;
   --fasrun-statusbar-h: 32px;
   --fasrun-ease: cubic-bezier(0.22, 1, 0.36, 1);
   --fasrun-color-bg: #101014;

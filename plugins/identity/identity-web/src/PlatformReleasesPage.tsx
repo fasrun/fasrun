@@ -88,7 +88,7 @@ export function PlatformReleasesPage({ releases: initialReleases, onApproveRelea
             alignItems: 'center',
             gap: '6px',
             padding: '10px 12px',
-            borderRadius: 'var(--fasrun-radius-md)',
+            borderRadius: 'var(--fasrun-radius, 3px)',
             backgroundColor: 'var(--fasrun-color-danger-bg)',
             color: 'var(--fasrun-color-danger)',
             fontSize: '13px',
@@ -109,7 +109,7 @@ export function PlatformReleasesPage({ releases: initialReleases, onApproveRelea
             alignItems: 'center',
             gap: '6px',
             padding: '10px 12px',
-            borderRadius: 'var(--fasrun-radius-md)',
+            borderRadius: 'var(--fasrun-radius, 3px)',
             backgroundColor: 'var(--fasrun-color-success-bg)',
             color: 'var(--fasrun-color-success)',
             fontSize: '13px',
@@ -136,7 +136,7 @@ export function PlatformReleasesPage({ releases: initialReleases, onApproveRelea
                   flexWrap: 'wrap',
                   gap: '12px',
                   padding: '12px 14px',
-                  borderRadius: 'var(--fasrun-radius-md)',
+                  borderRadius: 'var(--fasrun-radius, 3px)',
                   border: '1px solid var(--fasrun-color-border)',
                 }}
               >

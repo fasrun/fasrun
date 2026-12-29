@@ -190,7 +190,7 @@ export function AdminUsageInsightsPage({
             style={{
               margin: 0,
               padding: '10px 12px',
-              borderRadius: 'var(--fasrun-radius-sm)',
+              borderRadius: 'var(--fasrun-radius, 3px)',
               backgroundColor: 'var(--fasrun-color-surface-elevated)',
               fontFamily: 'var(--fasrun-font-mono)',
               fontSize: '12px',
@@ -256,7 +256,7 @@ export function AdminUsageInsightsPage({
                   flexWrap: 'wrap',
                   gap: '10px',
                   padding: '8px 12px',
-                  borderRadius: 'var(--fasrun-radius-md)',
+                  borderRadius: 'var(--fasrun-radius, 3px)',
                   border: '1px solid var(--fasrun-color-border)',
                   fontSize: '13px',
                 }}
@@ -345,7 +345,7 @@ export function AdminUsageInsightsPage({
                   flexWrap: 'wrap',
                   gap: '8px',
                   padding: '8px 12px',
-                  borderRadius: 'var(--fasrun-radius-md)',
+                  borderRadius: 'var(--fasrun-radius, 3px)',
                   border: '1px solid var(--fasrun-color-border)',
                   fontSize: '12px',
                 }}
@@ -730,7 +730,7 @@ export function AdminUsageInsightsPage({
 
 const metricBoxStyle: React.CSSProperties = {
   padding: '10px 12px',
-  borderRadius: 'var(--fasrun-radius-md)',
+  borderRadius: 'var(--fasrun-radius, 3px)',
   border: '1px solid var(--fasrun-color-border)',
   backgroundColor: 'var(--fasrun-color-surface-elevated)',
 };

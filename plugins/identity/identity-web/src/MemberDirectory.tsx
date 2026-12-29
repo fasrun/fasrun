@@ -2,6 +2,7 @@ import { BUILT_IN_ROLE_CODES, HUMAN_ONLY_ROLE_SET } from '@fasrun/plugin-identit
 import { Matrix } from './MemberGovernance.js';
 import { createContext, useContext, useId, useState, type ReactNode } from 'react';
 import {
+  UserAvatar,
   Button,
   ChevronDown,
   ChevronRight,
@@ -429,7 +430,7 @@ export function MemberDirectory<M extends Member, T extends Team>({
                         <tr key={person.id} title={person.description} data-testid={'c4-member-row-' + person.id}>
                           <td>
                             <div className="mi-name">
-                              <span>{person.name.slice(0, 1)}</span>
+                              <UserAvatar decorative name={person.name} memberId={person.id} />
                               {person.name}
                               {person.status === 'deactivated' && <small>已离职</small>}
                             </div>

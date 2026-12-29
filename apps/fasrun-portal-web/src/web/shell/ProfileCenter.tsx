@@ -2,6 +2,7 @@ import type { MemberOptions } from '@fasrun/plugin-identity-common';
 import { defaultNotificationChannels, mandatoryNotification } from '@fasrun/plugin-entry-common';
 import { useEffect, useRef, useState } from 'react';
 import {
+  UserAvatar,
   ArrowRight,
   Button,
   ConfirmDialog,
@@ -32,6 +33,7 @@ const tabs = ['profile', 'pat', 'security', 'notifications'] as const;
 type Tab = (typeof tabs)[number];
 type Props = {
   notify: (message: string, tone: 'success' | 'error') => void;
+  memberId?: string;
   name: string;
   email: string;
   summary: string;
@@ -207,7 +209,6 @@ export function ProfileCenter(props: Props) {
         : props.provider === 'local_admin'
           ? t('本地管理员', 'Local administrator', '本機管理員')
           : 'OIDC';
-  const avatar = <span className="pc-avatar">{Array.from(name)[0]}</span>;
   const title = msg('个人信息中心');
   const heading = full ? (
     <div className="pc-heading">
@@ -223,7 +224,7 @@ export function ProfileCenter(props: Props) {
     <div className="pc-heading">
       <strong>{title}</strong>
       <span className="pc-pill">
-        {avatar}
+        <UserAvatar decorative name={name} memberId={props.memberId} size="sidebar" />
         <span>
           {name} · {summary}
         </span>
@@ -334,7 +335,7 @@ export function ProfileCenter(props: Props) {
         <>
           <section className="pc-card" data-testid="settings-tab-profile">
             <div className="pc-item fr-setting-row">
-              {avatar}
+              <UserAvatar decorative name={name} memberId={props.memberId} size="profile" />
               <div>
                 <b>{name}</b> <span className="pc-blue">{summary}</span>
                 <small>{email}</small>

@@ -264,7 +264,7 @@ function ProactiveOverview({
           data-testid="c10-status-banner"
           style={{
             padding: '10px 14px',
-            borderRadius: 'var(--fasrun-radius-md)',
+            borderRadius: 'var(--fasrun-radius, 3px)',
             border: '1px solid var(--fasrun-color-border)',
             backgroundColor: banner.kind === 'error' ? 'var(--fasrun-color-danger-bg)' : 'var(--fasrun-color-info-bg)',
             color: banner.kind === 'error' ? 'var(--fasrun-color-danger)' : 'var(--fasrun-color-info)',
@@ -352,7 +352,7 @@ function ProactiveOverview({
               data-testid="c10-auto-confirm-dialog"
               style={{
                 padding: '12px 14px',
-                borderRadius: 'var(--fasrun-radius-md)',
+                borderRadius: 'var(--fasrun-radius, 3px)',
                 border: '1px solid var(--fasrun-color-warning)',
                 backgroundColor: 'var(--fasrun-color-warning-bg)',
                 color: 'var(--fasrun-color-warning)',
@@ -403,7 +403,7 @@ function ProactiveOverview({
               data-testid={`c10-obs-row-${obs.id}`}
               style={{
                 padding: '12px 14px',
-                borderRadius: 'var(--fasrun-radius-md)',
+                borderRadius: 'var(--fasrun-radius, 3px)',
                 border: '1px solid var(--fasrun-color-border)',
                 backgroundColor: 'var(--fasrun-color-surface-elevated)',
                 display: 'flex',
@@ -486,7 +486,7 @@ function ProactiveOverview({
                 key={r.id}
                 style={{
                   padding: '10px 12px',
-                  borderRadius: 'var(--fasrun-radius-sm)',
+                  borderRadius: 'var(--fasrun-radius, 3px)',
                   border: '1px solid var(--fasrun-color-border)',
                   backgroundColor: 'var(--fasrun-color-surface-elevated)',
                   display: 'flex',
@@ -538,7 +538,7 @@ function ProactiveOverview({
                 placeholder="例如：回归测试失败自动分诊"
                 style={{
                   padding: '7px 10px',
-                  borderRadius: 'var(--fasrun-radius-sm)',
+                  borderRadius: 'var(--fasrun-radius, 3px)',
                   border: '1px solid var(--fasrun-color-border)',
                   backgroundColor: 'var(--fasrun-color-surface)',
                   color: 'var(--fasrun-color-text-primary)',
@@ -558,7 +558,7 @@ function ProactiveOverview({
                 onChange={(e) => setNewRuleSource(e.target.value)}
                 style={{
                   padding: '7px 10px',
-                  borderRadius: 'var(--fasrun-radius-sm)',
+                  borderRadius: 'var(--fasrun-radius, 3px)',
                   border: '1px solid var(--fasrun-color-border)',
                   backgroundColor: 'var(--fasrun-color-surface)',
                   color: 'var(--fasrun-color-text-primary)',
@@ -577,7 +577,7 @@ function ProactiveOverview({
                 onChange={(e) => setNewRuleCondition(e.target.value)}
                 style={{
                   padding: '7px 10px',
-                  borderRadius: 'var(--fasrun-radius-sm)',
+                  borderRadius: 'var(--fasrun-radius, 3px)',
                   border: '1px solid var(--fasrun-color-border)',
                   backgroundColor: 'var(--fasrun-color-surface)',
                   color: 'var(--fasrun-color-text-primary)',

@@ -268,7 +268,7 @@ export function AdminNodesPage({ state }: AdminNodesPageProps) {
                       data-testid={`node-upgrade-hint-${node.hostname}`}
                       style={{
                         padding: '8px 12px',
-                        borderRadius: 'var(--fasrun-radius-md)',
+                        borderRadius: 'var(--fasrun-radius, 3px)',
                         backgroundColor: 'var(--fasrun-color-danger-bg)',
                         color: 'var(--fasrun-color-danger)',
                         fontSize: '12px',

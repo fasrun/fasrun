@@ -433,7 +433,7 @@
   flex-shrink: 0;
 }
 .fr-shell[data-toolbar='none'] .fr-guide-bar {
-  border-radius: var(--fasrun-radius-sm, 4px);
+  border-radius: var(--fasrun-radius, 3px);
 }
 .fr-guide-bar summary {
   cursor: pointer;

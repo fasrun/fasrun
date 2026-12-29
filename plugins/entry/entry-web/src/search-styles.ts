@@ -12,7 +12,7 @@ export const searchStyles = `
   color: var(--fasrun-color-text-primary, #292d32);
   background: var(--fasrun-bg-surface, white);
   border: 1px solid var(--as-border);
-  border-radius: var(--fasrun-radius-sm,4px);
+  border-radius: var(--fasrun-radius, 3px);
   box-shadow: var(--fasrun-shadow-sm);
   font-size: 14px;
 }

@@ -1,3 +1,4 @@
+export { UserAvatar, type UserAvatarProps } from './UserAvatar.js';
 export { overflowTooltip } from './overflowTooltip.js';
 export { TicketBadge, type TicketReference } from './TicketBadge.js';
 export { animateDrawerExit } from './drawer-motion.js';

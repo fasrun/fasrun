@@ -5,7 +5,7 @@
   border: 1px solid var(--fasrun-border-default);
   background: var(--fasrun-bg-canvas);
   padding: 6px;
-  border-radius: 6px;
+  border-radius: var(--fasrun-radius, 3px);
   box-sizing: border-box;
 }
 .fr-shell .fr-drawer[data-testid='profile-drawer'] {
@@ -69,24 +69,6 @@
   overflow: hidden;
   text-overflow: ellipsis;
 }
-.pc-avatar {
-  border-radius: 50%;
-  background: var(--fasrun-brand-600);
-  color: white;
-  display: grid;
-  place-items: center;
-  font-weight: 400;
-  width: 40px;
-  height: 40px;
-  flex: none;
-  font-size: 16px;
-}
-.pc-pill .pc-avatar {
-  background: #3657ee;
-  width: 24px;
-  height: 24px;
-  font-size: 12px;
-}
 .pc-pill code {
   font: 11px var(--fasrun-font-mono);
   margin-left: 4px;
@@ -118,7 +100,7 @@
   width: 32px;
   justify-content: center;
   color: var(--fasrun-color-text-muted);
-  border-radius: 8px;
+  border-radius: var(--fasrun-radius, 3px);
 }
 .pc-nav {
   flex: none;
@@ -134,7 +116,7 @@
   color: var(--fasrun-color-text-secondary);
   height: 33px;
   white-space: nowrap;
-  border-radius: 8px;
+  border-radius: var(--fasrun-radius, 3px);
   padding: 7px 12px;
   font-size: 13.5px;
 }
@@ -204,7 +186,7 @@
 .pc-card,
 .pc-info {
   border: 1px solid var(--fasrun-border-default);
-  border-radius: 12px;
+  border-radius: var(--fasrun-radius, 3px);
   box-shadow: 0 1px 2px #00000009;
 }
 .pc-card {
@@ -235,7 +217,7 @@
   color: var(--fasrun-color-text-secondary);
   padding: 9px;
   box-sizing: content-box;
-  border-radius: 10px;
+  border-radius: var(--fasrun-radius, 3px);
   flex: none;
 }
 .pc-item button:not(.fr-btn) {
@@ -267,7 +249,7 @@
   padding: 0;
 }
 .pc-foot kbd {
-  border-radius: 5px;
+  border-radius: var(--fasrun-radius, 3px);
 }
 .pc-foot [role='status']::before {
   content: '';
@@ -373,7 +355,7 @@
   min-height: 32px;
   padding: 5px 7px;
   border: 1px solid var(--fasrun-border-default);
-  border-radius: 8px;
+  border-radius: var(--fasrun-radius, 3px);
   background: var(--fasrun-bg-surface);
   cursor: pointer;
 }
@@ -423,7 +405,7 @@
 .pc-config input:not([type='checkbox']),
 .pc-config button.fr-select[role='combobox'] {
   width: 100%;
-  border-radius: 8px;
+  border-radius: var(--fasrun-radius, 3px);
   border: 1px solid var(--fasrun-border-default);
   color: var(--fasrun-color-text-primary);
   background: var(--fasrun-bg-surface);
@@ -448,7 +430,7 @@
 .pc-accounts .pc-item > svg {
   background: var(--fasrun-bg-subtle);
   border: 1px solid var(--fasrun-border-subtle);
-  border-radius: 8px;
+  border-radius: var(--fasrun-radius, 3px);
 }
 .pc-accounts .pc-item > .pc-label {
   display: inline-flex;
@@ -526,7 +508,7 @@
 .pc-zero > svg {
   box-sizing: content-box;
   padding: 14px;
-  border-radius: 12px;
+  border-radius: var(--fasrun-radius, 3px);
   background: var(--fasrun-bg-subtle);
   color: var(--fasrun-color-text-muted);
 }
@@ -544,7 +526,7 @@
   cursor: pointer;
   padding: 0 14px;
   height: 34px;
-  border-radius: 8px;
+  border-radius: var(--fasrun-radius, 3px);
 }
 .pc-card button.pc-new-token:hover {
   background: var(--fasrun-bg-subtle);
@@ -602,7 +584,7 @@
   margin: 0;
   vertical-align: middle;
   border: 1.5px solid #cbd5e1;
-  border-radius: 5px;
+  border-radius: var(--fasrun-radius, 3px);
 }
 .pc-card :is(td, .pc-token-options) input:checked {
   background: #2563eb;
@@ -629,7 +611,7 @@
   text-align: left;
   border-top: 1px solid var(--fasrun-border-subtle);
   background: var(--fasrun-bg-canvas);
-  border-radius: 0 0 12px 12px;
+  border-radius: 0 0 var(--fasrun-radius, 3px) var(--fasrun-radius, 3px);
   margin: 0;
 }
 @media (forced-colors: active) {
@@ -678,7 +660,7 @@
   align-items: center;
   gap: 3px;
   padding: 6px 10px;
-  border-radius: 8px;
+  border-radius: var(--fasrun-radius, 3px);
   background: transparent;
   color: #2563eb;
   font-size: 13.5px;

@@ -4,7 +4,7 @@ import {
   StepExecutorSchema,
   type StepExecutor,
 } from '@fasrun/plugin-orchestration-common';
-import { ExecutionSpinner, Select } from '@fasrun/ui';
+import { UserAvatar, ExecutionSpinner, Select } from '@fasrun/ui';
 import { runModel, stageLabel, sourceLabel } from './run-model.js';
 import { useState, useEffect } from 'react';
 import { Check, RefreshCw, Play, Clock, GitPullRequest, ShieldCheck, XCircle } from '@fasrun/ui';
@@ -16,26 +16,26 @@ export const layerNames: Record<string, string> = { requirements: '需求', desi
 type Props = { work: DetailedWorkModel; layers: InspectorContext['layers']; context: InspectorContext | undefined };
 
 export function People({ work, layers, context, review = false }: Props & { review?: boolean }) {
-  const people = new Map<string, { name: string; roles: Set<string>; tone: string }>();
-  function add(name: string, role: string, tone: string, id?: string) {
+  const people = new Map<string, { name: string; roles: Set<string>; memberId?: string | undefined }>();
+  function add(name: string, role: string, id?: string) {
     if (!name || name === '—') return;
     const key = id ?? 'name:' + name;
-    const person = people.get(key) ?? { name, roles: new Set<string>(), tone };
+    const person = people.get(key) ?? { name, roles: new Set<string>(), memberId: id };
     person.roles.add(role);
     people.set(key, person);
   }
   const trigger = () =>
-    add(work.triggerMemberName, review ? '触发人 · 不能单独批准' : '成员 · 触发人', 'member', work.triggerMemberId);
+    add(work.triggerMemberName, review ? '触发人 · 不能单独批准' : '成员 · 触发人', work.triggerMemberId);
   trigger();
   for (const layer of layers)
     for (const person of layer.reviewers ?? []) {
-      add(person.name, (layerNames[layer.layer] ?? layer.layer) + '评审人', layer.layer, person.memberId);
+      add(person.name, (layerNames[layer.layer] ?? layer.layer) + '评审人', person.memberId);
     }
   for (const pr of work.reviewPrs) {
-    for (const name of pr.independentReviewers) add(name, '独立评审人', 'design');
-    add(pr.mergeApprover, '合并审批人', 'merge');
+    for (const name of pr.independentReviewers) add(name, '独立评审人');
+    add(pr.mergeApprover, '合并审批人');
   }
-  for (const person of context?.approvers ?? []) add(person.name, person.role, 'merge', person.memberId);
+  for (const person of context?.approvers ?? []) add(person.name, person.role, person.memberId);
   const approved = new Set(
     layers.flatMap((l) => l.reviewers?.filter((r) => r.approved).map((r) => r.memberId ?? 'name:' + r.name) ?? []),
   );
@@ -45,9 +45,7 @@ export function People({ work, layers, context, review = false }: Props & { revi
       <div>
         {Array.from(people, ([id, person]) => (
           <div className="wi-person" key={id}>
-            <span className="wi-avatar" data-tone={person.tone} aria-hidden="true">
-              {person.name[0]}
-            </span>
+            <UserAvatar decorative size="sidebar" name={person.name} memberId={person.memberId} />
             <div>
               <strong>
                 {person.name}{' '}

@@ -1,4 +1,5 @@
 // Complete UI Component Specimen Page aligned with Figma Prototype Group A (SF-7 T001, D-1, R-platform-019.S1, TC-UI-001).
+import { UserAvatar } from './UserAvatar.js';
 import { useState } from 'react';
 import { Button, Card, CostDisplay, FasrunThemeProvider, TabBar, TabularNumber } from './components.js';
 import { formatDurationChinese } from './formatters.js';
@@ -97,6 +98,15 @@ export function UiSpecimenPage({ initialTheme = 'light' }: UiSpecimenPageProps) 
             </div>
           </Card>
 
+          <Card title="成员头像" testId="specimen-avatars">
+            <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--fasrun-space-4)', flexWrap: 'wrap' }}>
+              <UserAvatar name="林夏" size="sidebar" />
+              <UserAvatar name="林夏" size="account" />
+              <UserAvatar name="林夏" />
+              <UserAvatar name="Alex" />
+              <UserAvatar name="" />
+            </div>
+          </Card>
           <Card title="按钮、等宽数字、耗时与调用方式口径" testId="specimen-controls">
             <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 'var(--fasrun-space-3)' }}>
               <Button variant="primary">主要操作</Button>

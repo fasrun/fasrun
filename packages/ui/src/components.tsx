@@ -117,7 +117,7 @@ export function Card({ title, subtitle, actions, children, testId }: CardProps) 
       style={{
         backgroundColor: 'var(--fasrun-color-surface)',
         border: '1px solid var(--fasrun-color-border)',
-        borderRadius: 'var(--fasrun-radius-lg)',
+        borderRadius: 'var(--fasrun-radius, 3px)',
         padding: 'var(--fasrun-space-4)',
       }}
     >
@@ -183,7 +183,7 @@ export function TabBar({ label, tabs, activeKey, onSelect }: TabBarProps) {
             style={{
               padding: '6px 12px',
               border: 'none',
-              borderRadius: 'var(--fasrun-radius-md)',
+              borderRadius: 'var(--fasrun-radius, 3px)',
               backgroundColor: selected ? 'var(--fasrun-color-surface-elevated)' : 'transparent',
               color: selected ? 'var(--fasrun-color-text-primary)' : 'var(--fasrun-color-text-secondary)',
               fontWeight: selected ? 600 : 500,

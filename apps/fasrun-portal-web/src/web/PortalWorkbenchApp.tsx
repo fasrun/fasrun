@@ -406,7 +406,7 @@ function SidebarBadge({ count, testId, alert = false }: { count: number; testId:
     <span
       className={alert ? 'nav-badge fr-alert-count' : 'nav-badge'}
       data-testid={testId}
-      data-overflow={overflow}
+      data-empty={count === 0}
       title={overflow ? String(count) : undefined}
     >
       {overflow ? '99+' : count}
@@ -2178,7 +2178,7 @@ function Workspace({
   const groups = groupShellNav(visibleNavItems).map((section) => ({
     ...section,
     group: msg(section.group),
-    links: section.links.map((link) => ({ ...link, label: msg(link.label) })),
+    links: section.links.map((link) => ({ ...link, label: msg(link.label), sidebarLabel: msg(link.sidebarLabel) })),
   }));
   const showAdminEntry =
     adminNavItems.length > 0 &&
@@ -2228,6 +2228,7 @@ function Workspace({
   const [assistantRevision, refreshAssistant] = useState(0);
   const [agentState, reportAgent] = useState<AgentState>();
   const profileProps = {
+    memberId: persona.memberId,
     notify,
     name: persona.displayName,
     email: persona.email,
@@ -2605,7 +2606,11 @@ function Workspace({
     if (!anchor || !text || anchor.contains(event.relatedTarget instanceof Node ? event.relatedTarget : null)) return;
     const r = anchor.getBoundingClientRect();
     const side = !!anchor.closest('.sidebar');
-    const x = side ? r.right + 10 : r.left + r.width / 2 - 50;
+    if (side && !mini && anchor.hasAttribute('data-tip-on-overflow')) {
+      const label = anchor.querySelector('.nav-item-label, .fr-footer-label');
+      if (label && label.scrollWidth <= label.clientWidth) return;
+    }
+    const x = side ? r.right + 5 : r.left + r.width / 2 - 50;
     const y = side ? r.top + r.height / 2 - 14 : r.bottom + 8;
     setTip({ text, x: Math.max(8, Math.min(innerWidth - 160, x)), y: y + 28 > innerHeight ? r.top - 36 : y });
   }
@@ -2648,9 +2653,6 @@ function Workspace({
           </button>
           <span className="edge-tooltip">{mini ? msg('展开侧栏') : msg('收起侧栏')} ⌘\</span>
         </div>
-      )}
-      {scopes.length > 0 && !platformOnly && (
-        <ScopeSwitcher {...workspace} variant="workspace-card" collapsed={mini && !isMobile} />
       )}
       <div className="sidebar-shortcuts" data-testid="sidebar-shortcuts">
         <button
@@ -2696,15 +2698,26 @@ function Workspace({
           </button>
         )}
       </div>
-      <hr className="sidebar-shortcuts-divider" />
-      <div className="sidebar-nav" onScroll={() => setTip(null)}>
+      {groups.length > 0 && <hr className="sidebar-shortcuts-divider" />}
+      <div
+        className="sidebar-nav"
+        role={admin ? undefined : 'navigation'}
+        aria-label={admin ? undefined : msg('个人工作台') + msg('导航')}
+        onScroll={() => setTip(null)}
+      >
         {groups.map(({ group, testId, links }) => (
-          <nav key={group} aria-label={group + msg('导航')} data-testid={testId} className="nav-group">
-            <div className="nav-group-title">{group}</div>
+          <div
+            key={group}
+            role={admin ? 'navigation' : undefined}
+            aria-label={admin ? group + msg('导航') : undefined}
+            data-testid={testId}
+            className="nav-group"
+          >
+            {admin && <div className="nav-group-title">{group}</div>}
             {links
               .slice()
               .sort((a, b) => visibleNavItems.indexOf(a.item) - visibleNavItems.indexOf(b.item))
-              .map(({ item, label, Icon, order }) => {
+              .map(({ item, sidebarLabel: label, Icon, order }) => {
                 const badge = live && !admin ? badges[item.path] : item.badgeCount?.(ctx);
                 const available = !tenantAdmin || adminDataReady[item.path] !== false;
                 const showBadge =
@@ -2726,13 +2739,11 @@ function Workspace({
                     aria-current={active ? 'page' : undefined}
                     className={'nav-item' + (active ? ' active' : '')}
                     onClick={() => navigate(item.path)}
-                    data-shell-tip={mini ? navLabel : undefined}
+                    data-shell-tip={navLabel}
+                    data-tip-on-overflow=""
                   >
                     <Icon size={16} strokeWidth={1.75} />
-                    <span className="nav-item-label">
-                      {item.path === '/specs' && <span className="fr-sr">{msg('现行')}</span>}
-                      {label}
-                    </span>
+                    <span className="nav-item-label">{label}</span>
                     {showBadge && (
                       <SidebarBadge
                         count={badge}
@@ -2743,7 +2754,7 @@ function Workspace({
                   </button>
                 );
               })}
-          </nav>
+          </div>
         ))}
       </div>
       <div className="sidebar-footer">
@@ -2838,7 +2849,8 @@ function Workspace({
         </div>
         <div
           data-popup={popup === 'workspace' ? 'workspace' : 'user'}
-          data-shell-tip={mini && !popup ? persona.displayName + msg(' · 个人信息中心') : undefined}
+          data-tip-on-overflow=""
+          data-shell-tip={!popup ? persona.displayName + msg(' · 个人信息中心') : undefined}
         >
           <UserMenu
             placement="sidebar"
@@ -2857,6 +2869,7 @@ function Workspace({
               )
             }
             organization={platformOnly ? '' : orgName}
+            memberId={persona.memberId}
             memberDisplayName={persona.displayName}
             memberEmail={persona.email}
             roleSummary={activeScopeRoleSummary}

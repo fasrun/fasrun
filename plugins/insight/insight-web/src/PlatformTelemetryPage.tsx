@@ -153,7 +153,7 @@ export function PlatformTelemetryPage({
                   alignItems: 'flex-start',
                   gap: '10px',
                   padding: '10px 12px',
-                  borderRadius: 'var(--fasrun-radius-md)',
+                  borderRadius: 'var(--fasrun-radius, 3px)',
                   border:
                     level === opt.level
                       ? '1px solid var(--fasrun-color-accent)'
@@ -194,7 +194,7 @@ export function PlatformTelemetryPage({
               onChange={(e) => setAgreementRef(e.target.value)}
               style={{
                 padding: '7px 10px',
-                borderRadius: 'var(--fasrun-radius-md)',
+                borderRadius: 'var(--fasrun-radius, 3px)',
                 border: '1px solid var(--fasrun-color-border)',
                 backgroundColor: 'var(--fasrun-color-surface)',
                 color: 'var(--fasrun-color-text-primary)',
@@ -212,7 +212,7 @@ export function PlatformTelemetryPage({
                 alignItems: 'center',
                 gap: '6px',
                 padding: '8px 12px',
-                borderRadius: 'var(--fasrun-radius-sm)',
+                borderRadius: 'var(--fasrun-radius, 3px)',
                 backgroundColor: 'var(--fasrun-color-danger-bg)',
                 color: 'var(--fasrun-color-danger)',
                 fontSize: '12px',
@@ -233,7 +233,7 @@ export function PlatformTelemetryPage({
                 alignItems: 'center',
                 gap: '6px',
                 padding: '8px 12px',
-                borderRadius: 'var(--fasrun-radius-sm)',
+                borderRadius: 'var(--fasrun-radius, 3px)',
                 backgroundColor: 'var(--fasrun-color-success-bg)',
                 color: 'var(--fasrun-color-success)',
                 fontSize: '12px',
@@ -268,7 +268,7 @@ export function PlatformTelemetryPage({
             style={{
               margin: 0,
               padding: '10px 12px',
-              borderRadius: 'var(--fasrun-radius-sm)',
+              borderRadius: 'var(--fasrun-radius, 3px)',
               backgroundColor: 'var(--fasrun-color-surface-elevated)',
               fontFamily: 'var(--fasrun-font-mono)',
               fontSize: '12px',

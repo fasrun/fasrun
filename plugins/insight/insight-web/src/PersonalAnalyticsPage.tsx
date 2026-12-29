@@ -616,7 +616,7 @@ export function PersonalAnalyticsPage({
               style={{
                 marginTop: '14px',
                 padding: '8px 10px',
-                borderRadius: 'var(--fasrun-radius-sm)',
+                borderRadius: 'var(--fasrun-radius, 3px)',
                 backgroundColor: 'var(--fasrun-color-surface-elevated)',
                 fontSize: '12px',
                 color: 'var(--fasrun-color-text-secondary)',

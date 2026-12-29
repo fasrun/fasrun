@@ -60,7 +60,7 @@
 .sidebar-collapsed .fr-agent-dot {
   position: absolute;
   top: 7px;
-  right: calc(var(--nav-inset) + 7px);
+  left: calc(var(--nav-axis) + 7px);
 }
 .fr-agent {
   display: flex;

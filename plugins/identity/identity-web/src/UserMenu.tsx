@@ -1,4 +1,4 @@
-import { useFasrunLocale } from '@fasrun/ui';
+import { UserAvatar, useFasrunLocale } from '@fasrun/ui';
 import { messages } from './messages.js';
 // Shared User Menu opened from topbar avatar and sidebar footer card (SF-7 T008, D-8, 1.6 Figma 个人设置).
 import { type ReactNode, useEffect, useState } from 'react';
@@ -15,6 +15,7 @@ export interface UserMenuProps {
   readonly onShortcuts?: () => void;
   readonly onSwitchSurface?: () => void;
   readonly surfaceLabel?: string;
+  readonly memberId?: string;
   readonly memberDisplayName: string;
   readonly memberEmail: string;
   readonly roleSummary: string;
@@ -37,6 +38,7 @@ export function UserMenu({
   onShortcuts,
   onSwitchSurface,
   surfaceLabel,
+  memberId,
   memberDisplayName,
   memberEmail,
   roleSummary,
@@ -55,7 +57,6 @@ export function UserMenu({
     setLocalOpen(value);
     onExpandedChange?.(value);
   };
-  const initials = Array.from(memberDisplayName)[0];
   const [confirming, setConfirming] = useState(false);
   const [copyState, setCopyState] = useState<'idle' | 'copied' | 'failed'>('idle');
   useEffect(() => {
@@ -114,25 +115,7 @@ export function UserMenu({
               }
         }
       >
-        <span
-          style={{
-            position: 'relative',
-            display: 'grid',
-            placeItems: 'center',
-            borderRadius: '50%',
-            flexShrink: 0,
-            width: sideAction ? 24 : 32,
-            height: sideAction ? 24 : 32,
-            fontSize: compact ? 12.5 : 14,
-            fontWeight: 600,
-            background: sideAction
-              ? 'var(--fasrun-color-accent)'
-              : 'linear-gradient(135deg,#1e3a8a,var(--avatar-end,#1b56c6))',
-            color: sideAction ? 'var(--fasrun-color-accent-contrast)' : 'white',
-          }}
-        >
-          {initials}
-        </span>
+        <UserAvatar decorative name={memberDisplayName} memberId={memberId} size={sideAction ? 'sidebar' : 'member'} />
         {placement === 'sidebar' && (
           <span className="fr-footer-label">
             {memberDisplayName}
@@ -157,7 +140,7 @@ export function UserMenu({
           <div className="fr-account-scroll">
             <section>
               <div className="fr-account-info">
-                <span className="fr-id-avatar">{initials}</span>
+                <UserAvatar decorative name={memberDisplayName} memberId={memberId} size="account" />
                 <strong>{memberDisplayName}</strong>
                 <span className="fr-id-role">{roleSummary.split(' / ')[0]}</span>
                 {memberEmail && (
@@ -273,7 +256,7 @@ export function UserMenu({
             width: '256px',
             maxHeight: '80dvh',
             overflowY: 'auto',
-            borderRadius: 'var(--fasrun-radius-lg)',
+            borderRadius: 'var(--fasrun-radius, 3px)',
             border: '1px solid var(--fasrun-color-border)',
             backgroundColor: 'var(--fasrun-color-surface)',
             boxShadow: '0 10px 24px rgba(15, 23, 42, 0.16)',
@@ -385,7 +368,7 @@ const menuItemStyle: React.CSSProperties = {
   width: '100%',
   padding: '7px 10px',
   border: 'none',
-  borderRadius: 'var(--fasrun-radius-sm)',
+  borderRadius: 'var(--fasrun-radius, 3px)',
   backgroundColor: 'transparent',
   color: 'var(--fasrun-color-text-primary)',
   fontSize: '13px',

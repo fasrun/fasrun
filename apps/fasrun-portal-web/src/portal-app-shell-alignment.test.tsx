@@ -177,11 +177,26 @@ describe('TC-UI-010 · R-entry-011.S1/S2', () => {
     }
   });
 
+  it('shows expanded navigation tips only for clipped labels', () => {
+    const { find, container, unmount } = mount();
+    try {
+      const button = find('nav-item-entry.nav.todos')!;
+      act(() => button.focus());
+      expect(container.querySelector('[role=tooltip]')).toBeNull();
+      act(() => button.blur());
+      Object.defineProperty(button.querySelector('.nav-item-label')!, 'scrollWidth', { value: 300 });
+      act(() => button.focus());
+      expect(container.querySelector('[role=tooltip]')?.textContent).toContain('收件箱');
+    } finally {
+      unmount();
+    }
+  });
   it('places search, Agent and notifications above the separated navigation', () => {
     const { find, click, unmount } = mount();
     try {
       const shortcuts = find('sidebar-shortcuts')!;
       expect(shortcuts.parentElement).toBe(find('desktop-sidebar'));
+      expect(find('sidebar-scope-trigger')).toBeNull();
       expect(find('scope-switcher-trigger')).toBeNull();
       expect([...shortcuts.querySelectorAll('.nav-item-label')].map((label) => label.textContent)).toEqual([
         '搜索',
@@ -219,6 +234,8 @@ describe('TC-UI-010 · R-entry-011.S1/S2', () => {
     const { find, click, unmount } = mount({ mobileViewport: true });
     try {
       click('mobile-menu-toggle');
+      expect(find('mobile-nav-drawer')?.querySelector('.nav-group-title')).toBeNull();
+      expect(find('sidebar-scope-trigger')).toBeNull();
       click('sidebar-notifications-btn');
       expect(find('mobile-nav-drawer')).toBeNull();
       expect(find('notifications-drawer')).not.toBeNull();
@@ -348,11 +365,11 @@ describe('TC-UI-010 · R-entry-011.S1/S2', () => {
       member.unmount();
     }
   });
-  it('keeps the two theme contracts, workbench groups and paired collapse state', () => {
+  it('keeps a flat personal sidebar, page groups and paired collapse state in both themes', () => {
     for (const tokens of [FASRUN_LIGHT_TOKENS, FASRUN_DARK_TOKENS]) {
       expect(
         ['topbar-h', 'sidebar-w', 'sidebar-w-collapsed', 'statusbar-h'].map((k) => tokens['--fasrun-' + k]),
-      ).toEqual(['56px', '200px', '64px', '32px']);
+      ).toEqual(['56px', '200px', '54px', '32px']);
     }
     const { container, find, click, unmount } = mount();
     try {
@@ -368,14 +385,22 @@ describe('TC-UI-010 · R-entry-011.S1/S2', () => {
         container.querySelector('.topbar [data-popup="user"], .topbar [data-popup="help"], .quota-card'),
       ).toBeNull();
       expect(find('global-status-bar')).toBeNull();
-      expect([...container.querySelectorAll('.nav-group-title')].map((n) => n.textContent)).toEqual([
-        '工作',
-        '库',
-        '洞察',
-      ]);
+      expect(container.querySelector('.sidebar-nav .nav-group-title')).toBeNull();
+      expect(container.querySelectorAll('.sidebar [role=navigation]')).toHaveLength(1);
+      expect(find('nav-item-spec.nav.current')?.querySelector('.nav-item-label')?.textContent).toBe('规格管理');
+      expect(find('nav-item-entry.nav.home')?.dataset.shellTip).toContain('仪表盘');
+      expect(find('nav-item-orchestration.nav.works')?.dataset.shellTip).toContain('工作管理');
+      expect(find('nav-item-knowledge.nav.repos')?.dataset.shellTip).toContain('代码仓库');
+      expect(find('nav-item-spec.nav.current')?.dataset.shellTip).toContain('规格管理');
+      expect(find('sidebar-library-nav')?.textContent).toContain('知识与工作流');
+      expect(
+        [...find('sidebar-insights-nav')!.querySelectorAll('.nav-item-label')].map((el) => el.textContent),
+      ).toEqual(['绩效分析', '成本管理', '活动日志']);
+      expect(find('user-menu-trigger-sidebar')?.querySelector('[data-user-avatar=sidebar]')).toBeTruthy();
       expect(find('breadcrumb-scope-trigger')).toBeNull();
       click('user-menu-trigger-sidebar');
       expect(find('user-menu-popover-sidebar')?.contains(find('scope-switcher-trigger'))).toBe(true);
+      expect(find('user-menu-popover-sidebar')?.querySelector('[data-user-avatar=account]')).toBeTruthy();
       expect(find('open-profile')?.textContent).toBe('个人中心');
       act(() => {
         find('scope-switcher-trigger')!.dispatchEvent(
@@ -660,6 +685,8 @@ describe('TC-UI-010 · R-entry-011.S1/S2', () => {
     });
     try {
       expect(find('brand-home-btn')?.getAttribute('data-shell-tip')).toBe('Fasrun 帆驭 Team 管理控制台');
+      expect(find('sidebar-scope-trigger')).toBeNull();
+      expect(container.querySelectorAll('.sidebar-nav .nav-group-title').length).toBeGreaterThan(0);
       expect(find('help-trigger')?.textContent).toBe('帮助与文档');
       expect(find('user-menu-trigger-sidebar')?.closest('.sidebar-footer')).toBeTruthy();
       expect(find('health-trigger')?.className).toContain('degraded');
@@ -728,23 +755,23 @@ it('switches the workspace between UTF-8 locales without changing tenant names a
   const view = mount();
   try {
     expect(document.documentElement.lang).toBe('en');
-    expect(view.find('nav-item-entry.nav.home')?.textContent).toContain('Overview');
+    expect(view.find('nav-item-entry.nav.home')?.textContent).toContain('Dashboard');
     expect(view.find('workbench-edit-toggle')?.textContent).toContain('Edit cards');
     view.click('user-menu-trigger-sidebar');
     view.click('open-profile');
     act(() => view.container.querySelector<HTMLButtonElement>('[data-language="zh-TW"]')!.click());
     expect(document.documentElement.lang).toBe('zh-TW');
-    expect(view.find('nav-item-entry.nav.home')?.textContent).toContain('概覽');
+    expect(view.find('nav-item-entry.nav.home')?.textContent).toContain('儀表板');
     expect(view.find('workbench-edit-toggle')?.textContent).toContain('編輯卡片');
     expect(view.find('workbench-count-definition')?.textContent).not.toContain('星河科技');
     const reloaded = mount();
     try {
-      expect(reloaded.find('nav-item-entry.nav.home')?.textContent).toContain('概覽');
+      expect(reloaded.find('nav-item-entry.nav.home')?.textContent).toContain('儀表板');
       reloaded.click('user-menu-trigger-sidebar');
       expect(reloaded.find('scope-switcher-trigger')?.textContent).toContain('星河科技');
       reloaded.click('open-profile');
       act(() => reloaded.container.querySelector<HTMLButtonElement>('[data-language="zh-CN"]')!.click());
-      expect(reloaded.find('nav-item-entry.nav.home')?.textContent).toContain('概览');
+      expect(reloaded.find('nav-item-entry.nav.home')?.textContent).toContain('仪表盘');
     } finally {
       reloaded.unmount();
     }

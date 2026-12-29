@@ -10,7 +10,7 @@ export const FASRUN_DIALOG_CSS = `
     :scope:is(.fr-dialog,dialog) {
       max-height: calc(100dvh - 48px) !important;
       max-width: calc(100vw - 32px) !important;
-      border-radius: 12px !important;
+      border-radius: var(--fasrun-radius, 3px) !important;
     }
     :scope.fr-dialog[data-size=large] { width: 720px !important; max-height: min(86dvh,calc(100dvh - 48px)) !important; }
     :scope > :is(header,.modal-header,.drawer-header), :scope > :is(form,.fr-dialog-panel) > header, :scope > strong:first-child {
@@ -68,7 +68,7 @@ export const FASRUN_DIALOG_CSS = `
     :is(input:not([type=checkbox],[type=radio],[type=hidden],[type=range],[type=color],[type=file],[type=button],[type=submit],[type=reset],[type=image]), textarea, select, button[role=combobox], .field-frame):not(.field-frame *) {
       box-sizing: border-box !important;
       font: 400 14px/1.4 var(--fasrun-font-sans) !important;
-      border-radius: 8px !important;
+      border-radius: var(--fasrun-radius, 3px) !important;
       min-height: 36px !important;
       padding: 0 12px !important;
     }

@@ -240,7 +240,7 @@ export function AdminMergeRulesPage({
           data-testid="c12-status-banner"
           style={{
             padding: '10px 14px',
-            borderRadius: 'var(--fasrun-radius-md)',
+            borderRadius: 'var(--fasrun-radius, 3px)',
             border: '1px solid var(--fasrun-color-border)',
             backgroundColor: banner.kind === 'error' ? 'var(--fasrun-color-danger-bg)' : 'var(--fasrun-color-info-bg)',
             color: banner.kind === 'error' ? 'var(--fasrun-color-danger)' : 'var(--fasrun-color-info)',
@@ -294,7 +294,7 @@ export function AdminMergeRulesPage({
               data-testid={`c12-rule-row-${rule.id}`}
               style={{
                 padding: '14px',
-                borderRadius: 'var(--fasrun-radius-md)',
+                borderRadius: 'var(--fasrun-radius, 3px)',
                 border: '1px solid var(--fasrun-color-border)',
                 backgroundColor: 'var(--fasrun-color-surface-elevated)',
                 display: 'grid',
@@ -374,7 +374,7 @@ export function AdminMergeRulesPage({
                     placeholder="例如：src/billing/tax/**"
                     style={{
                       padding: '6px 10px',
-                      borderRadius: 'var(--fasrun-radius-sm)',
+                      borderRadius: 'var(--fasrun-radius, 3px)',
                       border: '1px solid var(--fasrun-color-border)',
                       backgroundColor: 'var(--fasrun-color-surface)',
                       color: 'var(--fasrun-color-text-primary)',

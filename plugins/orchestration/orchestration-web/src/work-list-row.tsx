@@ -1,5 +1,5 @@
 import { workStages } from './work-stages.js';
-import { ExecutionSpinner, MessageSquare, formatCostDisplay, WORK_STATUS_META } from '@fasrun/ui';
+import { UserAvatar, ExecutionSpinner, MessageSquare, formatCostDisplay, WORK_STATUS_META } from '@fasrun/ui';
 import type { DetailedWorkModel, ExecutionDetailModel } from './types.js';
 
 const colors = ['#2563eb', '#7c3aed', '#ea580c', '#059669', '#0891b2'];
@@ -60,12 +60,10 @@ export function StatusGlyph({ status }: { status: string }) {
     </svg>
   );
 }
-export function Initiator({ name }: { name: string }) {
+export function Initiator({ name, memberId }: { name: string; memberId?: string | undefined }) {
   return (
     <span className="wl-initiator" title={name}>
-      <span aria-hidden="true" className="wl-avatar">
-        {Array.from(name)[0]}
-      </span>
+      <UserAvatar decorative size="sidebar" name={name} memberId={memberId} />
       <span>{name}</span>
     </span>
   );

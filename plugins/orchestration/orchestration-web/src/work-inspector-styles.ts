@@ -108,16 +108,11 @@ ${terminalStyles}
 .wi .wi-review{padding-top:10px;border-top:1px solid var(--fasrun-border-subtle)}
 .wi .wi-review p{margin:0;display:flex;align-items:center;gap:6px;flex-wrap:wrap}
 .wi .wi-review a{text-decoration:none;color:var(--brand)}
-.wi .wi-review .wi-avatar{width:20px;height:20px;font-size:10px;margin-right:2px}
 .wi .wi-people,.wi .wi-conditions{display:grid;gap:12px}
 .wi .wi-people h3,.wi .wi-conditions h3{font-size:13.5px}
 .wi .wi-people>div{display:grid;gap:10px}
 .wi .wi-person{display:flex;align-items:center;gap:9px}
 .wi .wi-person strong{font-size:12.5px;color:var(--ink)}
-.wi .wi-avatar{flex:none}
-.wi .wi-avatar[data-tone=requirements]{background:light-dark(#e0f2fe,#153349);color:light-dark(#0369a1,#7dd3fc);border-color:light-dark(#bae6fd,#075985)}
-.wi .wi-avatar[data-tone=design]{background:light-dark(#ede9fe,#342550);color:light-dark(#6d28d9,#c4b5fd);border-color:light-dark(#ddd6fe,#6d28d9)}
-.wi .wi-avatar[data-tone=merge],.wi .wi-avatar[data-tone=tasks]{background:light-dark(#d1fae5,#102d27);color:light-dark(#047857,#6ee7b7);border-color:light-dark(#a7f3d0,#06694d)}
 .wi .wi-plan{display:grid;gap:12px}
 .wi .wi-plan h3{font-size:13.5px}
 .wi .wi-card.wi-plan>p{margin:0;color:light-dark(#475569,#c5c5cd);font-size:13.5px;line-height:1.65}

@@ -13,6 +13,8 @@ import {
   Dialog,
   SlideOverDrawer,
   Button,
+  Card,
+  UserAvatar,
   Select,
   EXECUTION_STATUS_CODES,
   EXECUTION_STATUS_META,
@@ -47,6 +49,75 @@ function renderElement(node: ReactElement): { container: HTMLDivElement; unmount
 }
 
 describe('TC-UI-001 @fasrun/ui design tokens, 17+6 status badges, specimen page & accessibility (R-platform-019.S1)', () => {
+  it('keeps the shared shape scale and separates controls from menus', () => {
+    for (const theme of [FASRUN_LIGHT_TOKENS, FASRUN_DARK_TOKENS]) {
+      expect(['', '-xs', '-sm', '-md', '-lg'].map((suffix) => theme['--fasrun-radius' + suffix])).toEqual([
+        '3px',
+        '4px',
+        '6px',
+        '8px',
+        '10px',
+      ]);
+    }
+    const { container, unmount } = renderElement(
+      <Card title="卡片">
+        <Button>确认</Button>
+      </Card>,
+    );
+    try {
+      expect((container.firstElementChild as HTMLElement).style.borderRadius).toContain('--fasrun-radius, 3px');
+      expect(container.querySelector('button')?.style.borderRadius).toContain('--fasrun-radius, 3px');
+      expect(FASRUN_TOKENS_CSS).toMatch(
+        /fr-select-list\[role=listbox\][^}]*border-radius:var\(--fasrun-radius-md,8px\)/,
+      );
+    } finally {
+      unmount();
+    }
+  });
+
+  it('uses grapheme-safe names, member-stable colors and the three measured avatar sizes', () => {
+    const { container, unmount } = renderElement(
+      <>
+        <UserAvatar name="陈远洋" size="sidebar" memberId="same" />
+        <UserAvatar name="林夏" size="account" memberId="same" decorative />
+        <UserAvatar name="慕容初夏" />
+        <UserAvatar name="alex" />
+        <UserAvatar name="👩‍💻李三" />
+        <UserAvatar name="—" />
+      </>,
+    );
+    try {
+      const avatars = Array.from(container.querySelectorAll<HTMLElement>('[data-user-avatar]'));
+      expect(avatars.slice(0, 3).map((e) => [e.style.width, e.style.fontSize, e.style.borderRadius])).toEqual([
+        ['24px', '8px', '50%'],
+        ['30px', '11px', '50%'],
+        ['32px', '12px', '50%'],
+      ]);
+      expect(avatars.map((e) => e.textContent)).toEqual(['远洋', '林夏', '初夏', 'AL', '👩‍💻李', '']);
+      expect(avatars[0]!.style.backgroundColor).toBe(avatars[1]!.style.backgroundColor);
+      expect(avatars[0]!.getAttribute('aria-label')).toBe('陈远洋');
+      expect(avatars[1]!.getAttribute('aria-hidden')).toBe('true');
+      expect(avatars[5]!.querySelector('svg')).toBeTruthy();
+    } finally {
+      unmount();
+    }
+  });
+
+  it('crops photos and falls back to the member name on load error', () => {
+    const { container, unmount } = renderElement(<UserAvatar name="林夏" src="/profile.png" />);
+    try {
+      const photo = container.querySelector('img')!;
+      expect(photo.style.objectFit).toBe('cover');
+      act(() => {
+        photo.dispatchEvent(new Event('error'));
+      });
+      expect(container.querySelector('img')).toBeNull();
+      expect(container.textContent).toBe('林夏');
+    } finally {
+      unmount();
+    }
+  });
+
   it('shares control heights across regular, compact and inline actions', () => {
     const { container, unmount } = renderElement(
       <>

@@ -3,7 +3,16 @@ import { workExecutorNames } from '@fasrun/plugin-orchestration-common';
 import { ExternalLinkIcon } from './WorkListPanels.js';
 import { relativeTime } from './work-stages.js';
 import { stageLabel, runModel } from './run-model.js';
-import { ExecutionSpinner, ChevronDown, MessageSquare, Check, Terminal, Shield, GitPullRequest } from '@fasrun/ui';
+import {
+  UserAvatar,
+  ExecutionSpinner,
+  ChevronDown,
+  MessageSquare,
+  Check,
+  Terminal,
+  Shield,
+  GitPullRequest,
+} from '@fasrun/ui';
 import type { InspectorContext } from './WorkInspector.js';
 import { CopyValue } from './WorkQuickPreview.js';
 import { displayRunBranch } from './RunInspector.js';
@@ -238,10 +247,8 @@ export function SpecContent({
               )}
               {l.reviewers?.map((r, i) => (
                 <small key={i} title={layerNames[l.layer] + '评审人 · ' + (r.approved ? '已确认' : '待确认')}>
-                  <span className="wi-avatar" data-tone={l.layer}>
-                    {r.name[0]}
-                  </span>{' '}
-                  {r.name} {r.approved && l.approvedAt && ' · ' + time(l.approvedAt)}
+                  <UserAvatar decorative size="sidebar" name={r.name} memberId={r.memberId} /> {r.name}{' '}
+                  {r.approved && l.approvedAt && ' · ' + time(l.approvedAt)}
                 </small>
               ))}
             </span>
@@ -597,7 +604,11 @@ export function ActivityRecords({
           return (
             <article key={e.category + e.key} className={'wi-card' + (e.layer ? ' wi-layer' : '')}>
               <span aria-hidden="true" className="wd-initial" data-role={role}>
-                {actor[0]}
+                {role === '成员' || role === '评审人' ? (
+                  <UserAvatar decorative size="sidebar" name={actor} />
+                ) : (
+                  actor[0]
+                )}
               </span>
               <div className="wi-line">
                 <b>{actor}</b>

@@ -951,7 +951,7 @@ export function WorkListPage({
                                 <span className={cost === '订阅' ? 'wl-subscription' : undefined}>{cost}</span>
                               </td>
                               <td>
-                                <Initiator name={work.triggerMemberName} />
+                                <Initiator name={work.triggerMemberName} memberId={work.triggerMemberId} />
                               </td>
                               <td title={work.updatedAt}>{relativeTime(work.updatedAt)}</td>
                               <td>

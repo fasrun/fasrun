@@ -75,7 +75,7 @@ export const workListStyles = `
   flex-direction: column;
   background: var(--paper);
   border: 1px solid var(--line);
-  border-radius: var(--fasrun-radius-sm, 4px);
+  border-radius: var(--fasrun-radius, 3px);
   box-shadow: var(--fasrun-shadow-sm);
 }
 .wl .wl-sr {
@@ -280,8 +280,7 @@ export const workListStyles = `
   text-decoration: underline;
 }
 .wl-badge,
-.wl-fail,
-.wl-avatar {
+.wl-fail {
   white-space: nowrap;
   display: inline-flex;
   align-items: center;
@@ -298,13 +297,6 @@ export const workListStyles = `
 }
 .wl-preview .wl-initiator {
   gap: 6px;
-}
-.wl-avatar {
-  flex: none;
-  height: 22px;
-  width: 22px;
-  border-radius: 6px;
-  padding: 0;
 }
 .wl-badge {
   color: var(--muted);
@@ -1049,7 +1041,7 @@ export const workListStyles = `
 .fr-shell .fr-content:has(> :is(.wl-slot,.wl)){height:100%;grid-template-rows:minmax(0,1fr)}
 .wl-slot,.wl,.wl .wl-left{height:100%;min-height:0}
 .wl-header,.wl-left>.wl-chips,.wl-batch{flex:none}
-.wl .wl-grid{flex:1;min-height:0;display:flex;flex-direction:column;border:0;border-radius:0 0 var(--fasrun-radius-sm) var(--fasrun-radius-sm);box-shadow:none}
+.wl .wl-grid{flex:1;min-height:0;display:flex;flex-direction:column;border:0;border-radius:0 0 var(--fasrun-radius, 3px) var(--fasrun-radius, 3px);box-shadow:none}
 .wl .wl-grid>.wl-table{flex:1;min-height:0;overflow:auto;overscroll-behavior:contain}
 .wl .wl-grid footer{flex:none;justify-content:space-between}
 .wl .wl-grid[data-grouped=true]>.wl-table{scroll-padding-top:38px}
@@ -1093,7 +1085,6 @@ export const workListStyles = `
 }
 .wl .wl-work mark{background:#fef3c7;color:#854d0e}
 .wl .wl-grid td:nth-last-child(3) .wl-initiator span+span{position:absolute;clip-path:inset(50%);width:1px}
-.wl .wl-grid .wl-avatar,.wi-avatar{display:inline-grid;place-items:center;border-radius:50%;width:22px;height:22px;background:light-dark(#dbeafe,#172f54);border:1px solid light-dark(#bfdbfe,#375c92);color:light-dark(#1d4ed8,#bfdbfe);font-size:11px;font-weight:600}
 .wl .wl-grid .wl-stage{gap:7px}
 .wl .wl-grid .wl-stage>span{max-width:none;flex-wrap:nowrap;gap:2.5px}
 .wl .wl-grid .wl-stage i{width:5.5px;height:5.5px;background:var(--fasrun-border-default)}

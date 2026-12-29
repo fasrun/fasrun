@@ -217,7 +217,7 @@ export function AdminAuditPage({
             alignItems: 'center',
             gap: '8px',
             padding: '10px 14px',
-            borderRadius: 'var(--fasrun-radius-md)',
+            borderRadius: 'var(--fasrun-radius, 3px)',
             backgroundColor: verification.ok ? 'var(--fasrun-color-success-bg)' : 'var(--fasrun-color-danger-bg)',
             color: verification.ok ? 'var(--fasrun-color-success)' : 'var(--fasrun-color-danger)',
             fontSize: '13px',
@@ -243,7 +243,7 @@ export function AdminAuditPage({
             style={{
               margin: 0,
               padding: '10px 12px',
-              borderRadius: 'var(--fasrun-radius-sm)',
+              borderRadius: 'var(--fasrun-radius, 3px)',
               backgroundColor: 'var(--fasrun-color-surface-elevated)',
               fontFamily: 'var(--fasrun-font-mono)',
               fontSize: '12px',
@@ -270,7 +270,7 @@ export function AdminAuditPage({
               onChange={(e) => setQuery(e.target.value)}
               style={{
                 padding: '6px 10px',
-                borderRadius: 'var(--fasrun-radius-md)',
+                borderRadius: 'var(--fasrun-radius, 3px)',
                 border: '1px solid var(--fasrun-color-border)',
                 backgroundColor: 'var(--fasrun-color-surface)',
                 color: 'var(--fasrun-color-text-primary)',
@@ -288,7 +288,7 @@ export function AdminAuditPage({
               data-testid={`c7-audit-row-${ev.seq}`}
               style={{
                 padding: '10px 12px',
-                borderRadius: 'var(--fasrun-radius-md)',
+                borderRadius: 'var(--fasrun-radius, 3px)',
                 border: '1px solid var(--fasrun-color-border)',
                 display: 'grid',
                 gap: '4px',
