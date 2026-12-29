@@ -235,13 +235,13 @@ it('opens organization settings separately and keeps platform and team navigatio
     ).toBeTruthy();
     act(() => trigger.click());
     const links = Array.from(el.querySelectorAll<HTMLAnchorElement>('.config-links a'));
-    expect(links.map((a) => a.textContent)).toEqual(['平台配置', '组织配置', '团队配置']);
+    expect(links.map((a) => a.textContent)).toEqual(['平台配置', '组织配置', '团队配置', '账号与成员', '团队治理']);
     expect(Array.from(el.querySelectorAll('.config-links small'), (node) => node.textContent)).toEqual([
       '平台管理员',
       '组织管理员',
       '团队管理员',
     ]);
-    expect(links.map((link) => link.target)).toEqual(['', '_blank', '']);
+    expect(links.map((link) => link.target)).toEqual(['', '_blank', '', '', '']);
     expect(links[1]?.pathname).toBe('/admin/organization');
     expect(links[1]?.rel).toBe('noopener noreferrer');
     expect(links[1]?.querySelector('.config-external')).toBeTruthy();
@@ -300,6 +300,19 @@ it('opens organization settings separately and keeps platform and team navigatio
       expect(el.querySelector('.config-links')).toBeNull();
       expect(nav()).toEqual(labels);
     }
+    for (const [title, path, page] of [
+      ['账号与成员', 'members', '成员管理'],
+      ['团队治理', 'proactive', '主动工作'],
+    ] as const) {
+      act(() => el.querySelector<HTMLButtonElement>('[data-testid=config-trigger]')!.click());
+      const shortcut = Array.from(el.querySelectorAll<HTMLAnchorElement>('.config-links a')).find(
+        (a) => a.textContent === title,
+      )!;
+      expect(shortcut.getAttribute('href')).toBe('/admin/team/' + path + '?team=team-a');
+      act(() => shortcut.click());
+      expect(el.querySelector('.config-links')).toBeNull();
+      expect(el.querySelector('.team-config-nav [aria-current=page]')?.textContent).toBe(page);
+    }
     act(() => el.querySelector<HTMLButtonElement>('.sidebar [data-nav-item-id]')!.click());
     expect(el.querySelector('.config-center')).toBeNull();
     const lead = { ...user, scopes: { ...user.scopes, adminScopes: [{ ...managed, orgRoles: [] }] } };
@@ -311,6 +324,11 @@ it('opens organization settings separately and keeps platform and team navigatio
     ] as const) {
       const result = configWindow({ ...user, scopes: { ...user.scopes, adminScopes: [scope] } }, '/');
       expect(result.entries.find((e) => e.kind === 'platform')?.href).toBe(href);
+    }
+    for (const role of ['operator', 'budget_admin'] as const) {
+      const scope = { ...org, orgRoles: [role] };
+      const limited = configWindow({ ...user, scopes: { ...user.scopes, adminScopes: [scope] } }, '/');
+      expect(limited.entries.filter((e) => e.group === '团队管理员').map((e) => e.title)).toEqual(['团队配置']);
     }
     const projected = configWindow(lead, '/admin/members');
     expect(projected.route).toBe('/admin/team/members');

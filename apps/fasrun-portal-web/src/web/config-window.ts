@@ -88,7 +88,10 @@ export function configWindow(
   const desired = teamId ?? (id === session?.orgId ? session.teamId : undefined);
   const team = surface === 'team-admin' ? teams.find((t) => t.teamId === desired) : undefined;
   const chooseTeam =
-    surface === 'team-admin' && (!!session || route === '/admin/team/info') && !team && teams.length > 0;
+    surface === 'team-admin' &&
+    (!!session || route === '/admin/team/info' || path === '/admin/team/members' || path === '/admin/team/proactive') &&
+    !team &&
+    teams.length > 0;
   const valid =
     surface === 'workbench' ||
     (surface === 'platform-admin' ? hasPlatform : surface === 'team-admin' ? teams.length > 0 : !!currentOrg);
@@ -118,6 +121,11 @@ export function configWindow(
   const params = new URLSearchParams();
   if (target) params.set('team', target.teamId);
   if (leadOrg && leadOrg.orgId !== id) params.set('org', leadOrg.orgId);
+  const teamQuery = params.size ? '?' + params.toString() : '';
+  const showTeamShortcuts = session
+    ? leadOrg?.orgRoles.includes('org_admin') ||
+      (target ? target.roles.includes('team_lead') : leadTeams(leadOrg).length > 0)
+    : demo === 'org_admin' || demo === 'team_lead';
   const entries = [
     ...(hasPlatform
       ? [{ kind: 'platform' as const, group: '平台管理员', title: '平台配置', href: platformStart }]
@@ -140,9 +148,23 @@ export function configWindow(
             kind: 'team' as const,
             group: '团队管理员',
             title: '团队配置',
-            href:
-              teamStart(session ? [...leadOrg.orgRoles, ...(target?.roles ?? [])] : [demo]) +
-              (params.size ? '?' + params.toString() : ''),
+            href: teamStart(session ? [...leadOrg.orgRoles, ...(target?.roles ?? [])] : [demo]) + teamQuery,
+          },
+        ]
+      : []),
+    ...(leadOrg && showTeamShortcuts
+      ? [
+          {
+            kind: 'team-members' as const,
+            group: '团队管理员',
+            title: '账号与成员',
+            href: '/admin/team/members' + teamQuery,
+          },
+          {
+            kind: 'team-governance' as const,
+            group: '团队管理员',
+            title: '团队治理',
+            href: '/admin/team/proactive' + teamQuery,
           },
         ]
       : []),

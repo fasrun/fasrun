@@ -3197,7 +3197,7 @@ function Workspace({
           {!standalone && (
             <button
               type="button"
-              className={'nav-item sidebar-notifications' + (notificationsActive ? ' active' : '')}
+              className={'tool-icon-btn sidebar-notifications' + (notificationsActive ? ' active' : '')}
               aria-current={notificationsActive ? 'page' : undefined}
               data-testid="sidebar-notifications-btn"
               aria-label={notificationsLabel}

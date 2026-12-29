@@ -4,6 +4,8 @@ import {
   Select,
   Network,
   UserRoundCog,
+  Users,
+  ShieldCheck,
   Settings,
   UserAvatar,
   Moon,
@@ -16,10 +18,12 @@ import {
 } from '@fasrun/ui';
 import { orgStart, type ConfigWindow } from '../config-window.js';
 
-const menuItems = {
-  platform: { Icon: Settings, label: '平台配置' },
-  organization: { Icon: Network, label: '组织配置' },
-  team: { Icon: UserRoundCog, label: '团队配置' },
+const menuIcons = {
+  platform: Settings,
+  organization: Network,
+  team: UserRoundCog,
+  'team-members': Users,
+  'team-governance': ShieldCheck,
 };
 
 export function ConfigEntry({
@@ -95,11 +99,11 @@ export function ConfigEntry({
       </button>
       {open && (
         <nav className="shell-pop config-links" aria-label="配置中心">
-          {entries.map(({ kind, group, href }) => {
-            const { Icon, label } = menuItems[kind];
+          {entries.map(({ kind, group, href, title }, index) => {
+            const Icon = menuIcons[kind];
             return (
               <div key={kind}>
-                <small>{group}</small>
+                {entries[index - 1]?.group !== group && <small>{group}</small>}
                 <a
                   href={href}
                   {...(kind === 'organization'
@@ -117,7 +121,7 @@ export function ConfigEntry({
                   }}
                 >
                   <Icon size={16} strokeWidth={1.6} aria-hidden="true" />
-                  <span>{label}</span>
+                  <span>{title}</span>
                   {kind === 'organization' && <ExternalLink className="config-external" size={14} aria-hidden="true" />}
                 </a>
               </div>

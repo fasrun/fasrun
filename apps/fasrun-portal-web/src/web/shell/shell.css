@@ -586,7 +586,7 @@
 }
 .fr-shell .notif-badge {
   position: absolute;
-  top: 2px;
+  top: -2px;
   right: calc(50% - 19px);
   min-width: 16px;
   height: 16px;
@@ -2383,30 +2383,33 @@
   height: auto;
 }
 .fr-shell .sidebar-profile {
-  display: flex;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
   align-items: center;
 }
 .fr-shell .sidebar-profile > [data-popup] {
+  grid-area: 1 / 1;
   min-width: 0;
-  flex: 1;
+}
+.fr-shell:not(.sidebar-collapsed) .sidebar-profile:has(.sidebar-notifications) .fr-footer-action {
+  padding-right: calc(var(--nav-inset) + 44px);
 }
 .fr-shell .sidebar-profile .sidebar-notifications {
-  width: calc(16px + 2 * var(--nav-inset));
-  justify-content: center;
+  grid-area: 1 / 1;
+  justify-self: end;
   padding: 0;
-  color: var(--fasrun-color-text-secondary);
+  margin-right: calc(var(--nav-inset) - 8px);
 }
-.fr-shell:not(.sidebar-collapsed) .sidebar-notifications:has(.notif-badge) {
-  width: calc(38px + var(--nav-inset));
-  padding-right: var(--nav-inset);
-}
-.fr-shell:not(.sidebar-collapsed) .sidebar-notifications .notif-badge {
-  right: var(--nav-inset);
+.fr-shell .sidebar-notifications:has(.notif-badge) {
+  width: 38px;
+  margin-right: var(--nav-inset);
 }
 .fr-shell.sidebar-collapsed .sidebar-profile {
+  display: flex;
   flex-direction: column-reverse;
   align-items: stretch;
 }
 .fr-shell.sidebar-collapsed .sidebar-profile .sidebar-notifications {
-  width: 100%;
+  align-self: center;
+  margin: 4px 0;
 }
