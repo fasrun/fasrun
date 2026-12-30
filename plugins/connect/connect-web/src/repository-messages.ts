@@ -7,6 +7,12 @@ export const repositoryMessages = createMessages({
     '飛書、Slack 等企業帳號與訊息通知請前往',
   ],
   '。': ['.', '。'],
+  点击行选择连接器: ['Click a row to select', '點擊列選擇連接器'],
+  点击任意行打开详情抽屉: ['Click a row to view details', '點擊任意列開啟詳細資料'],
+  切换: ['Navigate', '切換'],
+  选中: ['Select', '選取'],
+  快览: ['Preview', '快覽'],
+  新建: ['Create', '新增'],
   选择: ['Select', '選擇'],
   '该连接器名称已使用，请换一个名称。': [
     'Choose a different connector name. This one is in use.',

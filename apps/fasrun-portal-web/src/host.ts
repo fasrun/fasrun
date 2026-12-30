@@ -113,7 +113,7 @@ export function createPortalHost(options: PortalHostOptions = {}): PortalHost {
     const frame =
       html.match(/<section class="boot"[\s\S]*?<\/section>/)?.[0] ??
       '<section class="boot" role="status"><strong>Fasrun</strong><progress></progress><span>正在准备工作空间</span></section>';
-    return `<!doctype html><html lang="${lang}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Fasrun 帆驭</title>${style}<script defer src="/maintenance.js"></script></head><body data-maintenance>${frame.replace('正在准备工作空间', notice)}</body></html>`;
+    return `<!doctype html><html lang="${lang}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><link rel="icon" type="image/svg+xml" href="/favicon.svg"><title>Fasrun 帆驭</title>${style}<script defer src="/maintenance.js"></script></head><body data-maintenance>${frame.replace('正在准备工作空间', notice)}</body></html>`;
   };
   server.get('/portal-ready', async (request, reply) => {
     const login = (request.query as { login?: string }).login === '1';
@@ -462,7 +462,7 @@ export function createPortalHost(options: PortalHostOptions = {}): PortalHost {
           .header('cache-control', 'no-store')
           .type(contentType)
           .send(
-            '<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Fasrun 帆驭</title><main><h1>Fasrun 帆驭</h1><p>请配置门户身份认证后访问工作台。</p></main></html>',
+            '<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><link rel="icon" type="image/svg+xml" href="/favicon.svg"><title>Fasrun 帆驭</title><main><h1>Fasrun 帆驭</h1><p>请配置门户身份认证后访问工作台。</p></main></html>',
           );
       if (auth) {
         reply.header('cache-control', 'no-store');

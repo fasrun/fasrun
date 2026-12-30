@@ -334,6 +334,51 @@ function ConnectorWorkspace(props: AdminIntegrationsPageProps) {
     const other = selected.filter((id) => !visible.some((i) => i.id === id));
     setSelected(pageSelected ? other : [...other, ...visible.map((i) => i.id)]);
   }
+  const canAdd = preview || !!props.onRegisterCredential;
+  useEffect(() => {
+    if (overlay || busy || !count) return;
+    const navigate = (event: KeyboardEvent) => {
+      if (
+        event.defaultPrevented ||
+        event.isComposing ||
+        event.ctrlKey ||
+        event.altKey ||
+        event.metaKey ||
+        event.shiftKey
+      )
+        return;
+      const active = document.activeElement;
+      if (
+        !list.current ||
+        document.querySelector('[role=dialog]') ||
+        (active && active !== document.body && !(active.matches('.connector-name') && list.current.contains(active)))
+      )
+        return;
+      const buttons = Array.from(list.current.querySelectorAll<HTMLButtonElement>('.connector-name'));
+      const index = buttons.findIndex((b) => b === active);
+      const key = event.key.toLowerCase();
+      if (key === 'j' || key === 'k') {
+        buttons[
+          index < 0
+            ? key === 'j'
+              ? 0
+              : buttons.length - 1
+            : (index + (key === 'j' ? 1 : -1) + buttons.length) % buttons.length
+        ]?.focus();
+      } else if (key === 'x' && buttons.length) {
+        const row = buttons[Math.max(0, index)]!;
+        setBatch(true);
+        const id = visible[Math.max(0, index)]!.id;
+        setSelected((prev) => (prev.includes(id) ? prev.filter((v) => v !== id) : [...prev, id]));
+        row.focus();
+      } else if (key === 'c' && canAdd) open('credential');
+      else if (key === 'enter' && index < 0) buttons[0]?.click();
+      else return;
+      event.preventDefault();
+    };
+    document.addEventListener('keydown', navigate);
+    return () => document.removeEventListener('keydown', navigate);
+  }, [busy, canAdd, count, open, overlay, visible]);
   const credentialButton = (
     <Button
       size="sm"
@@ -591,56 +636,76 @@ function ConnectorWorkspace(props: AdminIntegrationsPageProps) {
             </div>
             <div className="cx-between cx-pages" data-fasrun-form="">
               <span>
-                {current} / {pages} {msg('页')} · {msg('显示')} {start + 1}–{Math.min(count, start + limit)} / {count}
+                {msg('显示')} {count} {msg('项')} · {msg(batch ? '点击行选择连接器' : '点击任意行打开详情抽屉')}
               </span>
-              <div className="cx-flex">
-                <Select
-                  className="field-select"
-                  aria-label={msg('每页条数')}
-                  value={String(limit)}
-                  onValueChange={(next) => {
-                    setLimit(Number(next));
-                    setPage(1);
-                  }}
-                >
-                  {[4, 10, 20].map((n) => (
-                    <option key={n} value={String(n)}>
-                      {n} {msg('条/页')}
-                    </option>
-                  ))}
-                </Select>
-                <button
-                  className="btn btn-sm btn-secondary"
-                  disabled={current === 1}
-                  onClick={() => setPage(current - 1)}
-                >
-                  {msg('上一页')}
-                </button>
-                <button
-                  className="btn btn-sm btn-secondary"
-                  disabled={current === pages}
-                  onClick={() => setPage(current + 1)}
-                >
-                  {msg('下一页')}
-                </button>
-                <span className="cx-jump">
-                  {msg('前往')}
-                  <Input
-                    className="field-input"
-                    key={current}
-                    type="number"
-                    min={1}
-                    max={pages}
-                    defaultValue={current}
-                    aria-label={msg('跳至页码')}
-                    onKeyDown={(e) => {
-                      if (e.key === 'Enter' && e.currentTarget.value && e.currentTarget.checkValidity())
-                        setPage(Number(e.currentTarget.value));
+              <span className="cx-shortcuts">
+                <kbd>J</kbd>
+                <kbd>K</kbd>
+                {msg('切换')}
+                <kbd>X</kbd>
+                {msg('选中')}
+                <kbd>Enter</kbd>
+                {msg('快览')}
+                {canAdd && (
+                  <>
+                    <kbd>C</kbd>
+                    {msg('新建')}
+                  </>
+                )}
+              </span>
+              {(count > 4 || limit !== 10) && (
+                <div className="cx-flex">
+                  <span>
+                    {current} / {pages} {msg('页')} · {start + 1}–{Math.min(count, start + limit)} / {count}
+                  </span>
+                  <Select
+                    className="field-select"
+                    aria-label={msg('每页条数')}
+                    value={String(limit)}
+                    onValueChange={(next) => {
+                      setLimit(Number(next));
+                      setPage(1);
                     }}
-                  />
-                  {msg('页')}
-                </span>
-              </div>
+                  >
+                    {[4, 10, 20].map((n) => (
+                      <option key={n} value={String(n)}>
+                        {n} {msg('条/页')}
+                      </option>
+                    ))}
+                  </Select>
+                  <button
+                    className="btn btn-sm btn-secondary"
+                    disabled={current === 1}
+                    onClick={() => setPage(current - 1)}
+                  >
+                    {msg('上一页')}
+                  </button>
+                  <button
+                    className="btn btn-sm btn-secondary"
+                    disabled={current === pages}
+                    onClick={() => setPage(current + 1)}
+                  >
+                    {msg('下一页')}
+                  </button>
+                  <span className="cx-jump">
+                    {msg('前往')}
+                    <Input
+                      className="field-input"
+                      key={current}
+                      type="number"
+                      min={1}
+                      max={pages}
+                      defaultValue={current}
+                      aria-label={msg('跳至页码')}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter' && e.currentTarget.value && e.currentTarget.checkValidity())
+                          setPage(Number(e.currentTarget.value));
+                      }}
+                    />
+                    {msg('页')}
+                  </span>
+                </div>
+              )}
             </div>
           </>
         )}

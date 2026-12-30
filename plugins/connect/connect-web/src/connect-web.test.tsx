@@ -72,6 +72,16 @@ describe('@fasrun/plugin-connect-web C9 External Integrations & MCP Clients', ()
       });
       expect(document.activeElement).toBe(container.querySelector('.cx-toolbar .search-input'));
       expect(container.querySelector('.cx-sha button svg')).toBeTruthy();
+      expect(container.querySelector('.cx-pages')?.textContent).toContain('显示 11 项');
+      act(() => {
+        (document.activeElement as HTMLElement).blur();
+        document.dispatchEvent(new KeyboardEvent('keydown', { key: 'j' }));
+      });
+      expect(document.activeElement).toBe(container.querySelector('.connector-name'));
+      act(() => {
+        document.dispatchEvent(new KeyboardEvent('keydown', { key: 'x' }));
+      });
+      expect(container.querySelectorAll('.cx-row.selected')).toHaveLength(1);
       expect(container.querySelector('.cx-jump')?.textContent).toBe('前往页');
       const jump = container.querySelector<HTMLInputElement>('.cx-jump input')!;
       const go = (value: string) =>

@@ -1,6 +1,6 @@
 import { PLATFORM_ORG_ID } from '@fasrun/contracts-core';
 import { randomUUID, createHash } from 'node:crypto';
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { copyFileSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -11,6 +11,7 @@ import { createPortalHost } from './host.js';
 
 it('TC-PRF-003 / TC-UI-011 authenticates a browser using PKCE, scopes the proxy and revokes only its session', async () => {
   const root = mkdtempSync(join(tmpdir(), 'oidc-test-'));
+  copyFileSync(new URL('../public/favicon.svg', import.meta.url), join(root, 'favicon.svg'));
   writeFileSync(join(root, 'index.html'), '<html><head></head></html>');
   const { publicKey, privateKey } = await generateKeyPair('RS256');
   const invalid = await generateKeyPair('RS256');
@@ -272,6 +273,12 @@ it('TC-PRF-003 / TC-UI-011 authenticates a browser using PKCE, scopes the proxy 
     const unavailable = await get('/repos?team=a');
     expect(unavailable.statusCode).toBe(503);
     expect(unavailable.body).toContain('data-maintenance');
+    expect(unavailable.body).toContain('href="/favicon.svg"');
+    const brand = await get('/favicon.svg');
+    expect(brand.statusCode).toBe(200);
+    expect(brand.headers['content-type']).toContain('image/svg+xml');
+    expect(brand.body).toContain('fill="#2563EB"');
+    expect(brand.body).not.toMatch(/<(rect|image|circle)\b/);
     expect(unavailable.headers['cache-control']).toBe('no-store');
     expect((await get('/portal-ready')).statusCode).toBe(503);
     const fallback = await get('/maintenance.html');

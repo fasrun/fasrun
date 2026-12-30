@@ -31,6 +31,11 @@ export const workspaceStyles = `
 .c9-connectors .btn{height:30px;border-radius:var(--fasrun-radius);font-size:13px;font-weight:400;box-shadow:none}
 .cx-toolbar{padding:16px 0;gap:10px;font-size:13px}
 .cx-pages,.cx-batch{padding:10px 0;border-top:var(--cx-border);font-size:13px;color:var(--cx-caption)}
+.cx-pages{background:var(--cx-pale);border:var(--cx-border);border-radius:0 0 var(--fasrun-radius) var(--fasrun-radius);font-size:12px;line-height:18px;padding:10px 16px}
+.cx-shortcuts{display:inline-flex;align-items:center;gap:5px}
+.cx-shortcuts kbd{background:var(--fasrun-bg-surface);border:var(--cx-border);border-radius:var(--fasrun-radius);padding:0 5px;font:11px/16px monospace}
+.cx-shortcuts kbd:not(:first-child){margin-left:6px}
+.cx-row:has(.connector-name:focus-visible){background:var(--cx-soft)}
 .c9-connectors .cx-toolbar :is(.workspace-header,.workspace-toolbar){display:contents}
 .c9-connectors .cx-toolbar .filter-pills{order:-1;flex-wrap:nowrap;overflow:auto;gap:0;margin-right:auto}
 .c9-connectors .cx-toolbar .filter-pill{display:flex;align-items:center;gap:4px;white-space:nowrap;border-radius:var(--fasrun-radius);border:0;background:none;height:30px;padding:0 9px;font:inherit;color:var(--cx-label)}
