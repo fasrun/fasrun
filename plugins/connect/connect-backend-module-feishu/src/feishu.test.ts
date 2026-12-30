@@ -331,31 +331,211 @@ it('rejects invalid ids, truncated group membership and mixed tenants across pag
   expect(await adapter.listChatMembers!('oc_1')).toEqual(['ou_1', 'ou_2']);
 });
 
-it('separates card headings, body and meaningful actions', () => {
-  const item = {
-    title: '权限变更',
-    summary: '管理员已授予角色',
-    severity: 'info' as const,
-    actionUrl: 'https://portal.test/?profile=roles',
-    actionLabel: '查看我的权限',
-  };
+const item = {
+  title: '权限变更',
+  summary: '管理员已授予角色',
+  severity: 'info' as const,
+  actionUrl: 'https://portal.test/?profile=roles',
+  actionLabel: '查看我的权限',
+};
+const presentation = {
+  subtitle: '灵控智能',
+  meta: [
+    { label: '工作编号', value: 'WRK-123' },
+    { label: '截止时间', value: '2026-12-31 18:00' },
+  ],
+  footerNote: '灵控智能 · 2026-12-30 15:40',
+};
+function expectCardV2(card: ReturnType<typeof serializeFeishuOpenPlatformCard>) {
+  expect(card).toMatchObject({ schema: '2.0', config: { update_multi: true, width_mode: 'fill' } });
+  expect(JSON.stringify(card)).not.toMatch(/"tag":"(action|div)"|"wide_screen_mode"|"url":|"metadata":/);
+}
+it('renders single notifications with severity, metadata, a single meaningful link and a small footer', () => {
   const single = serializeFeishuOpenPlatformCard(
-    buildFeishuNotificationCard({ heading: '你的角色权限已变更', items: [item] }),
-  );
-  expect(single.header.title.content).toBe('你的角色权限已变更');
-  expect(single.body.elements).toMatchObject([
-    { content: item.summary },
-    { tag: 'button', text: { content: '查看我的权限' } },
-  ]);
-  const multi = serializeFeishuOpenPlatformCard(
     buildFeishuNotificationCard({
-      heading: '聚合',
-      items: [
-        { title: '节点离线', summary: '节点已离线', severity: 'warning', actionUrl: 'https://portal.test/nodes' },
-        ...['/', '', 'https://portal.test/'].map((actionUrl) => ({ ...item, actionUrl })),
-      ],
+      ...presentation,
+      heading: '你的角色权限已变更',
+      items: [item],
     }),
   );
-  expect(multi.header.title.content).toBe('Fasrun 通知汇总（4 条）');
-  expect(multi.body.elements.filter((e) => e['tag'] === 'button')).toMatchObject([{ text: { content: '查看详情' } }]);
+  expectCardV2(single);
+  expect(single.header).toMatchObject({
+    title: { content: '你的角色权限已变更' },
+    subtitle: { tag: 'plain_text', content: '灵控智能' },
+    text_tag_list: [{ tag: 'text_tag', color: 'blue', text: { tag: 'plain_text', content: '通知' } }],
+  });
+  expect(single.body.elements).toMatchObject([
+    { tag: 'markdown', content: item.summary },
+    {
+      tag: 'column_set',
+      columns: [
+        {
+          tag: 'column',
+          width: 'weighted',
+          weight: 1,
+          elements: [{ content: "<font color='grey'>工作编号</font>\nWRK-123" }],
+        },
+        {
+          tag: 'column',
+          width: 'weighted',
+          weight: 1,
+          elements: [{ content: "<font color='grey'>截止时间</font>\n2026-12-31 18:00" }],
+        },
+      ],
+    },
+    { tag: 'hr' },
+    {
+      tag: 'button',
+      text: { content: '查看我的权限' },
+      type: 'primary_filled',
+      behaviors: [{ type: 'open_url', default_url: item.actionUrl }],
+    },
+    { tag: 'markdown', text_size: 'notation', content: `<font color='grey'>${presentation.footerNote}</font>` },
+  ]);
+  for (const actionUrl of [
+    '/',
+    '',
+    'https://portal.test/',
+    'javascript:void(0)',
+    'https://user:pass@portal.test/secret',
+  ]) {
+    const noTarget = serializeFeishuOpenPlatformCard(
+      buildFeishuNotificationCard({
+        heading: '故障',
+        items: [{ ...item, actionUrl, severity: 'error' }],
+      }),
+    );
+    expect(noTarget.header.text_tag_list).toMatchObject([{ color: 'red', text: { content: '严重告警' } }]);
+    expect(noTarget.body.elements).toEqual([{ tag: 'markdown', content: item.summary }]);
+  }
+});
+it('keeps mixed digest links beside each item and omits columns without a destination', () => {
+  const card = serializeFeishuOpenPlatformCard(
+    buildFeishuNotificationCard({
+      heading: '聚合',
+      items: [{ ...item, title: '节点离线', severity: 'warning' }, { ...item, actionUrl: '/' }, item],
+    }),
+  );
+  expectCardV2(card);
+  expect(card.header).toMatchObject({
+    title: { content: 'Fasrun 通知汇总' },
+    text_tag_list: [{ text: { content: '3 条' }, color: 'orange' }],
+  });
+  const row = (title: string) => ({
+    tag: 'column_set',
+    columns: [
+      {
+        tag: 'column',
+        width: 'weighted',
+        weight: 4,
+        elements: [{ tag: 'markdown', content: `**${title}**\n<font color='grey'>${item.summary}</font>` }],
+      },
+      {
+        tag: 'column',
+        width: 'auto',
+        vertical_align: 'center',
+        elements: [
+          {
+            tag: 'button',
+            size: 'small',
+            type: 'default',
+            text: { content: '查看' },
+            behaviors: [{ type: 'open_url', default_url: item.actionUrl }],
+          },
+        ],
+      },
+    ],
+  });
+  expect(card.body.elements).toMatchObject([
+    row('节点离线'),
+    { tag: 'hr' },
+    { tag: 'column_set', columns: [{ width: 'weighted' }] },
+    { tag: 'hr' },
+    row(item.title),
+  ]);
+});
+it('groups a common title once, caps the digest and offers one overflow link', () => {
+  const card = serializeFeishuOpenPlatformCard(
+    buildFeishuNotificationCard({
+      heading: '聚合',
+      subtitle: '星河',
+      notificationsUrl: 'https://portal.test/notifications',
+      items: Array.from({ length: 7 }, (_, i) => ({
+        ...item,
+        title: '节点离线提醒',
+        summary: '节点 ' + i + ' 离线',
+        severity: 'warning' as const,
+      })),
+    }),
+  );
+  expectCardV2(card);
+  expect(card.header).toMatchObject({
+    title: { content: '节点离线提醒' },
+    subtitle: { content: '星河' },
+    text_tag_list: [{ text: { content: '7 条' }, color: 'orange' }],
+  });
+  expect(card.body.elements.filter((e) => e['tag'] === 'column_set')).toHaveLength(5);
+  const body = JSON.stringify(card.body);
+  expect(body).toContain('**节点 4 离线**');
+  expect(body).not.toMatch(/节点离线提醒|节点 5 离线/);
+  expect(body).toContain('其余 2 条请前往工作台查看');
+  expect(card.body.elements.filter((e) => e['tag'] === 'button')).toMatchObject([
+    { type: 'primary_filled', behaviors: [{ type: 'open_url', default_url: 'https://portal.test/notifications' }] },
+  ]);
+});
+it('keeps decision actions side by side and removes the form and callbacks after resolution', () => {
+  const pending = buildFeishuDecisionCard({
+    ...presentation,
+    todoId: 'tod_a',
+    workId: 'wrk_a',
+    gateId: 'gate',
+    title: '待确认',
+    blockingReason: '请确认需求',
+    recommendation: '方案 A',
+    allowFreeTextAnswer: true,
+    workbenchUrl: 'https://portal.test/todos',
+    options: [
+      { id: 'a', label: 'A', value: 'a', recommended: true },
+      { id: 'b', label: 'B', value: 'b' },
+    ],
+  });
+  const card = serializeFeishuOpenPlatformCard(pending);
+  expectCardV2(card);
+  expect(card.header).toMatchObject({
+    subtitle: { content: '灵控智能' },
+    text_tag_list: [{ text: { content: '待你决策' }, color: 'orange' }],
+  });
+  expect(JSON.stringify(card.body)).toContain('**推荐说明**');
+  expect(card.body.elements.find((e) => e['tag'] === 'form')).toMatchObject({
+    elements: [
+      { tag: 'input', name: 'answer', required: true },
+      { tag: 'button', form_action_type: 'submit', behaviors: [{ type: 'callback', value: { todoId: 'tod_a' } }] },
+    ],
+  });
+  expect(card.body.elements.at(-2)).toMatchObject({
+    tag: 'column_set',
+    columns: [
+      { elements: [{ type: 'primary_filled', behaviors: [{ type: 'callback', value: { optionId: 'a' } }] }] },
+      { elements: [{ type: 'default', behaviors: [{ type: 'callback', value: { optionId: 'b' } }] }] },
+      { elements: [{ type: 'default', behaviors: [{ type: 'open_url', default_url: 'https://portal.test/todos' }] }] },
+    ],
+  });
+  const resolved = serializeFeishuOpenPlatformCard(
+    buildResolvedFeishuCard(pending, { actorName: '林晓', channel: 'feishu' }).card,
+  );
+  expectCardV2(resolved);
+  expect(resolved.header).toMatchObject({
+    template: 'green',
+    subtitle: { content: '灵控智能' },
+    text_tag_list: [{ text: { content: '已处理' }, color: 'green' }],
+  });
+  expect(JSON.stringify(resolved.body)).not.toMatch(/callback|clarification/);
+  expect(JSON.stringify(resolved.body)).toContain('已由 林晓 在 飞书 处理');
+});
+it('rejects forbidden nested fields and escapes Markdown from untrusted values', () => {
+  const input = { heading: '通知', items: [{ ...item, summary: '<at id=all></at> [跳转](https://bad.invalid)' }] };
+  const meta = [{ label: '编号', value: '123', rawPrompt: 'private' }];
+  expect(() => buildFeishuNotificationCard({ ...input, meta })).toThrow(/untrusted raw field/);
+  const result = serializeFeishuOpenPlatformCard(buildFeishuNotificationCard(input));
+  expect(JSON.stringify(result.body)).not.toMatch(/<at |\[跳转\]/);
 });

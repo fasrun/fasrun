@@ -1,10 +1,12 @@
 // Feishu interactive card builders, callback signature verifier, and HTTP client (SF-7 T003, D-3, R-connect-007).
 // Strictly zero database access and zero Feishu contact/directory API calls; actor names always come from Fasrun member records.
+import { serializeFeishuOpenPlatformCard } from './card-json.js';
 import { createHash, timingSafeEqual } from 'node:crypto';
 import { ErrorCodes, FasrunError } from '@fasrun/contracts-core';
 import {
   formatFeishuResolvedBanner,
   type FeishuCardButtonAction,
+  type FeishuCardPresentation,
   type FeishuDecisionCardInput,
   type FeishuInteractiveCard,
   type FeishuNotificationCardInput,
@@ -24,7 +26,7 @@ const FORBIDDEN_UNTRUSTED_KEYS = new Set([
 
 function assertNoForbiddenUntrustedFields(input: unknown): void {
   if (!input || typeof input !== 'object') return;
-  for (const key of Object.keys(input)) {
+  for (const [key, value] of Object.entries(input)) {
     if (FORBIDDEN_UNTRUSTED_KEYS.has(key)) {
       throw new FasrunError(
         ErrorCodes.VALIDATION_FAILED,
@@ -32,7 +34,16 @@ function assertNoForbiddenUntrustedFields(input: unknown): void {
         { field: key, problemCode: 'connect.feishu_untrusted_content_forbidden' },
       );
     }
+    assertNoForbiddenUntrustedFields(value);
   }
+}
+
+function presentation(input: FeishuCardPresentation): FeishuCardPresentation {
+  return {
+    ...(input.subtitle ? { subtitle: input.subtitle } : {}),
+    ...(input.meta?.length ? { meta: input.meta.slice(0, 4) } : {}),
+    ...(input.footerNote ? { footerNote: input.footerNote } : {}),
+  };
 }
 
 /** Builds a structured Feishu decision card without raw untrusted ticket body text (R-connect-007.S1). */
@@ -67,6 +78,8 @@ export function buildFeishuDecisionCard(input: FeishuDecisionCardInput): FeishuI
 
   return {
     schema: '2.0',
+    ...presentation(input),
+    tags: [{ text: '待你决策', color: 'orange' }, ...(input.tags?.slice(0, 1) ?? [])],
     header: {
       title: input.title,
       template: 'orange',
@@ -91,26 +104,31 @@ export function buildFeishuDecisionCard(input: FeishuDecisionCardInput): FeishuI
 /** Builds a single or coalesced Feishu notification card. */
 export function buildFeishuNotificationCard(input: FeishuNotificationCardInput): FeishuInteractiveCard {
   assertNoForbiddenUntrustedFields(input);
-  for (const item of input.items) assertNoForbiddenUntrustedFields(item);
-  const hasError = input.items.some((item) => item.severity === 'error');
-  const hasWarning = input.items.some((item) => item.severity === 'warning');
+  const { items } = input;
+  const count = items.length;
+  const commonTitle = items[0]?.title;
+  const sameTitle = commonTitle && items.every((item) => item.title === commonTitle);
+  const color = items.some((item) => item.severity === 'error')
+    ? 'red'
+    : items.some((item) => item.severity === 'warning')
+      ? 'orange'
+      : 'blue';
+  const tag = count > 1 ? `${count} 条` : { red: '严重告警', orange: '告警', blue: '通知' }[color];
   return {
     schema: '2.0',
+    ...presentation(input),
+    tags: input.tags?.length ? input.tags.slice(0, 2) : [{ text: tag, color }],
     header: {
-      title: input.items.length > 1 ? `Fasrun 通知汇总（${input.items.length} 条）` : input.heading,
-      template: hasError ? 'red' : hasWarning ? 'orange' : 'blue',
+      title: count > 1 ? (sameTitle ? commonTitle : 'Fasrun 通知汇总') : input.heading,
+      template: color,
     },
     body: {
-      summary:
-        input.items.length === 1
-          ? input.items[0]!.summary
-          : input.items.map((item) => `• ${item.title}: ${item.summary}`).join('\n'),
+      summary: count === 1 ? items[0]!.summary : input.heading,
+      ...(count > 5 && input.notificationsUrl ? { workbenchUrl: input.notificationsUrl } : {}),
       actions: [],
-      items: input.items,
+      items,
     },
-    metadata: {
-      resolved: false,
-    },
+    metadata: { resolved: false },
   };
 }
 
@@ -123,24 +141,25 @@ export function buildResolvedFeishuCard(
     readonly resolutionNote?: string;
   },
 ): { readonly card: FeishuInteractiveCard; readonly resolvedBanner: string } {
+  assertNoForbiddenUntrustedFields(existingCard);
+  assertNoForbiddenUntrustedFields(input);
   const resolvedBanner = formatFeishuResolvedBanner(input.actorName, input.channel);
-  const summary = input.resolutionNote
-    ? `${existingCard.body.summary}\n${resolvedBanner}（${input.resolutionNote}）`
-    : `${existingCard.body.summary}\n${resolvedBanner}`;
   return {
     resolvedBanner,
     card: {
       schema: '2.0',
+      ...presentation(existingCard),
+      tags: [{ text: '已处理', color: 'green' }, ...(existingCard.tags?.slice(1, 2) ?? [])],
       header: {
         title: existingCard.header.title,
         template: 'green',
       },
       body: {
-        summary,
+        summary: existingCard.body.summary,
         ...(existingCard.body.recommendation ? { recommendation: existingCard.body.recommendation } : {}),
         ...(existingCard.body.actionLabel ? { actionLabel: existingCard.body.actionLabel } : {}),
         ...(existingCard.body.workbenchUrl ? { workbenchUrl: existingCard.body.workbenchUrl } : {}),
-        resolvedBanner,
+        resolvedBanner: input.resolutionNote ? `${resolvedBanner}（${input.resolutionNote}）` : resolvedBanner,
         allowFreeTextAnswer: false,
         actions: [],
       },
@@ -152,49 +171,7 @@ export function buildResolvedFeishuCard(
   };
 }
 
-/** Keep internal fields out of the public Card JSON 2.0 payload. */
-export function serializeFeishuOpenPlatformCard(card: FeishuInteractiveCard) {
-  const { body, header } = card;
-  const plain = (content: string) => ({ tag: 'plain_text', content });
-  const escape = (text: string) => text.replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;');
-  const elements: Record<string, unknown>[] = [{ tag: 'markdown', content: escape(body.summary || header.title) }];
-  if (body.recommendation) elements.push({ tag: 'markdown', content: '**推荐说明** ' + escape(body.recommendation) });
-  if (body.resolvedBanner && !body.summary.includes(body.resolvedBanner))
-    elements.push({ tag: 'markdown', content: escape(body.resolvedBanner) });
-  if (!card.metadata.resolved && !body.resolvedBanner)
-    for (const action of body.actions) {
-      const button = {
-        tag: 'button',
-        text: plain(action.label),
-        type: action.primary ? 'primary' : 'default',
-        behaviors: [{ type: 'callback', value: action.value }],
-      };
-      if (action.actionType === 'answer') {
-        elements.push({
-          tag: 'form',
-          name: 'clarification',
-          elements: [
-            { tag: 'input', name: 'answer', required: true, placeholder: plain('请输入澄清回答') },
-            { ...button, name: 'submit_answer', form_action_type: 'submit' },
-          ],
-        });
-      } else elements.push(button);
-    }
-  function link(label: string, url?: string) {
-    if (!url || !/^https?:\/\//i.test(url) || !URL.canParse(url)) return;
-    const { pathname, search, hash } = new URL(url);
-    if (pathname !== '/' || search || hash)
-      elements.push({ tag: 'button', text: plain(label), behaviors: [{ type: 'open_url', default_url: url }] });
-  }
-  for (const item of body.items ?? []) link(item.actionLabel ?? '查看详情', item.actionUrl);
-  link(body.actionLabel ?? '前往工作台', body.workbenchUrl);
-  return {
-    schema: '2.0',
-    config: { update_multi: true, width_mode: 'fill' },
-    header: { title: plain(header.title), template: body.resolvedBanner ? 'green' : header.template },
-    body: { elements },
-  };
-}
+export { serializeFeishuOpenPlatformCard };
 
 function constantTimeStringEqual(a: string, b: string): boolean {
   const bufA = Buffer.from(a, 'utf8');
@@ -355,6 +332,7 @@ export function createFeishuConnectAdapter(options: FeishuConnectAdapterOptions)
     },
 
     async sendCard(input): Promise<FeishuSendCardResult> {
+      assertNoForbiddenUntrustedFields(input.card);
       const token = await getTenantAccessToken();
       const response = await fetchImpl(
         `${apiBaseUrl}/open-apis/im/v1/messages?receive_id_type=${encodeURIComponent(input.receiveIdType)}`,

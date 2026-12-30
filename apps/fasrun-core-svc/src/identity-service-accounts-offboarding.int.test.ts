@@ -1647,11 +1647,17 @@ describe('Identity Service Accounts, Directory Sync & Five-Step Offboarding (TC-
       }
       const [endpoint, options] = fetchGateway.mock.calls.at(-1)!;
       expect((endpoint as URL).pathname).toContain('/feishu/send-card');
-      expect(JSON.parse(options?.body as string)).toMatchObject({
+      const sentMessage = JSON.parse(options?.body as string) as { card: { footerNote: string } };
+      expect(sentMessage.card.footerNote).toContain(orgA.name + ' · ');
+      expect(sentMessage).toMatchObject({
         orgId: orgA.id,
         integrationId,
         receiveIdType: 'open_id',
         receiveId: 'ou_admin_test',
+        card: {
+          subtitle: orgA.name,
+          body: { items: [{ actionUrl: 'https://portal.example.test/admin/accounts' }] },
+        },
       });
       const count = fetchGateway.mock.calls.length;
       expect((await api(messagePath, {})).statusCode).toBe(429);

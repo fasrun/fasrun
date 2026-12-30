@@ -23,7 +23,14 @@ export interface FeishuCardOption {
   readonly recommended?: boolean;
 }
 
-export interface FeishuDecisionCardInput {
+export interface FeishuCardPresentation {
+  readonly subtitle?: string;
+  readonly tags?: readonly { readonly text: string; readonly color: 'blue' | 'orange' | 'red' | 'green' | 'neutral' }[];
+  readonly meta?: readonly { readonly label: string; readonly value: string }[];
+  readonly footerNote?: string;
+}
+
+export interface FeishuDecisionCardInput extends FeishuCardPresentation {
   readonly todoId: string;
   readonly workId: string;
   readonly gateId: string;
@@ -45,7 +52,8 @@ export interface FeishuNotificationCardItem {
   readonly workId?: string;
 }
 
-export interface FeishuNotificationCardInput {
+export interface FeishuNotificationCardInput extends FeishuCardPresentation {
+  readonly notificationsUrl?: string;
   readonly heading: string;
   readonly items: readonly FeishuNotificationCardItem[];
 }
@@ -58,7 +66,7 @@ export interface FeishuCardButtonAction {
   readonly primary?: boolean;
 }
 
-export interface FeishuInteractiveCard {
+export interface FeishuInteractiveCard extends FeishuCardPresentation {
   readonly schema: '2.0';
   readonly header: {
     readonly title: string;

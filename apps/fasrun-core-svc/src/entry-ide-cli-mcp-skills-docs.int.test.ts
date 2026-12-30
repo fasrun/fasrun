@@ -228,12 +228,12 @@ async function setupCoreStack() {
   const host = createCoreHost({
     env: {
       FASRUN_CORE_DATABASE_URL: db.appUrl,
+      FASRUN_PORTAL_BASE_URL: 'https://workbench.xinghe.local///',
       FASRUN_CORE_PORT: '0',
       FASRUN_CORE_HOST: '127.0.0.1',
       FASRUN_CORE_DEVICE_TOKEN_SECRET: 'test-device-secret-for-t008-int-suite',
     },
     auth,
-    workbenchBaseUrl: 'https://workbench.xinghe.local',
     listCandidateOrgIds: () => [org.id],
   });
   hosts.push(host);

@@ -595,6 +595,12 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
   const env = options.env ?? process.env;
   const logger = options.logger ?? pino({ base: { component: 'fasrun-core-svc' } });
   const config = createRootConfig(COMPONENT, env);
+  const workbenchBaseUrl = (
+    options.workbenchBaseUrl ??
+    env['FASRUN_PORTAL_BASE_URL'] ??
+    config.get('WORKBENCH_URL') ??
+    'https://workbench.fasrun.local'
+  ).replace(/\/+$/, '');
   const pool = new pg.Pool({
     connectionString: config.getRequired('DATABASE_URL'),
     connectionTimeoutMillis: 2000,
@@ -1358,9 +1364,12 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
 
   const entryDb = createDatabaseService(pool, 'entry');
   const entryRepository = createEntryTodoNotificationRepository(entryDb, resolveWorkSeq);
+  async function notificationWorkKey(orgId: string, workId: string) {
+    return (await orchestrationRepository.workLabels(orgId, [workId])).get(workId)?.workKey;
+  }
   const mail = outgoingMail({
     organization: (orgId) => readOrganizationMail(identityDb, orgId),
-    workKey: async (org, id) => (await orchestrationRepository.workLabels(org, [id])).get(id)?.workKey,
+    workKey: notificationWorkKey,
     preference: (org, id, topic) => entryRepository.getPreference(org, id, topic),
 
     key: env['FASRUN_MAIL_MASTER_KEY'],
@@ -1403,6 +1412,44 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
     if (link) return { integrationId: integration.id, receiveId: link.externalUserId };
   }
 
+  function feishuPresentation(
+    org: { name: string; timezone?: string } | undefined,
+    item?: Record<string, unknown>,
+    workKey?: string,
+  ) {
+    const now = options.entryClock?.() ?? new Date();
+    const dateFormat = (timeZone: string) =>
+      new Intl.DateTimeFormat('sv-SE', {
+        timeZone,
+        year: 'numeric',
+        month: '2-digit',
+        day: '2-digit',
+        hour: '2-digit',
+        minute: '2-digit',
+        hourCycle: 'h23',
+      });
+    let formatter: Intl.DateTimeFormat;
+    try {
+      formatter = dateFormat(org?.timezone || 'UTC');
+    } catch {
+      // Legacy organizations may have an invalid time zone. Do not block delivery.
+      formatter = dateFormat('UTC');
+    }
+    const sent = formatter.format(now);
+    const meta = [];
+    if (workKey && /^WRK-\d+$/.test(workKey)) meta.push({ label: '工作编号', value: workKey });
+    const node = item?.['nodeCode'];
+    if (typeof node === 'string' && /^NOD-\d+$/.test(node)) meta.push({ label: '节点编号', value: node });
+    const deadline = item?.['deadlineAt'];
+    if (typeof deadline === 'string' && Number.isFinite(Date.parse(deadline)))
+      meta.push({ label: '截止时间', value: formatter.format(new Date(deadline)) });
+    if (meta.length) meta.push({ label: '发送时间', value: sent });
+    return {
+      ...(org?.name ? { subtitle: org.name } : {}),
+      ...(meta.length ? { meta } : {}),
+      footerNote: org?.name ? org.name + ' · ' + sent : sent,
+    };
+  }
   function absoluteAction(path: unknown) {
     const target = new URL(typeof path === 'string' ? path : '/', workbenchBaseUrl);
     if (target.origin !== new URL(workbenchBaseUrl).origin) throw Error('Invalid destination');
@@ -1474,7 +1521,9 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
         return 'skipped';
       const target = await feishuRecipient(orgId, recipientMemberId);
 
-      if (!target || !(await isOrganizationActive(orgId))) return 'skipped';
+      if (!target) return 'skipped';
+      const org = await identityDirectoryRepo.getOrganization(orgId);
+      if (!org || org.deactivatedAt || org.archivedAt) return 'skipped';
       const item = batch.length === 1 ? batch[0] : undefined;
       const todoId = item?.['todoId'];
       const todo = typeof todoId === 'string' ? await entryRepository.getTodoById(orgId, todoId) : undefined;
@@ -1488,8 +1537,13 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
         ['merge_approval', 'spec_review', 'acceptance', 'needs_human', 'waiting_input', 'release_approval'].includes(
           todo.kind,
         );
+      const workId = item?.['workId'];
+      const workKey =
+        todo?.workKey ?? (typeof workId === 'string' ? await notificationWorkKey(orgId, workId) : undefined);
+      const presentation = feishuPresentation(org, item, workKey);
       const card = interactive
         ? buildFeishuDecisionCard({
+            ...presentation,
             todoId: todo.id,
             workId: todo.workId,
             gateId: todo.gateId,
@@ -1505,9 +1559,11 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
               : {}),
             allowFreeTextAnswer:
               (todo.kind === 'needs_human' || todo.kind === 'waiting_input') && !!todo.decisionCard.allowFreeTextAnswer,
-            workbenchUrl: absoluteAction(item?.['actionUrl']),
+            workbenchUrl: absoluteAction(item?.['actionUrl'] || '/todos?todo=' + encodeURIComponent(todo.id)),
           })
         : buildFeishuNotificationCard({
+            ...presentation,
+            notificationsUrl: absoluteAction('/notifications'),
             heading: typeof item?.['title'] === 'string' ? item['title'] : 'Fasrun 通知',
             items: batch.map((row) => ({
               title: typeof row['title'] === 'string' ? row['title'] : '通知',
@@ -2982,6 +3038,7 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
           receiveId: openId,
           idempotencyKey: newId('req'),
           card: buildFeishuNotificationCard({
+            ...feishuPresentation(await identityDirectoryRepo.getOrganization(org)),
             heading: 'Fasrun 飞书消息测试',
             items: [
               {
@@ -3011,6 +3068,7 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
         receiveId: openId,
         idempotencyKey: newId('req'),
         card: buildFeishuNotificationCard({
+          ...feishuPresentation(await identityDirectoryRepo.getOrganization(org)),
           heading: 'Fasrun 邀请',
           items: [
             {
@@ -3150,8 +3208,17 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
         receiveIdType: 'open_id',
         idempotencyKey: newId('req'),
         card: buildFeishuNotificationCard({
+          ...feishuPresentation(await identityDirectoryRepo.getOrganization(PLATFORM_ORG_ID)),
           heading: 'Fasrun 平台通知测试',
-          items: [{ title: '测试通知', summary: '飞书卡片投递成功', severity: 'info', actionUrl: absoluteAction('/') }],
+          items: [
+            {
+              title: '测试通知',
+              summary: '飞书卡片投递成功',
+              severity: 'info',
+              actionLabel: '查看平台设置',
+              actionUrl: absoluteAction('/admin/platform/settings'),
+            },
+          ],
         }),
       });
     },
@@ -5515,7 +5582,6 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
   });
 
   // --- M4 IDE / CLI / MCP Full Entry Contract, Work Status Route & Versioned Docs (SF-8 T008, D-8, R-entry-007) ---
-  const workbenchBaseUrl = options.workbenchBaseUrl ?? config.get('WORKBENCH_URL') ?? 'https://workbench.fasrun.local';
   const specRepo = createSpecRepository(specDb);
   const docsService = createDocsService({
     ...(productVersion ? { version: productVersion } : {}),
@@ -5950,7 +6016,7 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
       return allItems.slice(0, 10);
     },
     executeConfirmedAction: async (actionInput) => {
-      const base = workbenchBaseUrl.replace(/\/$/, '');
+      const base = workbenchBaseUrl;
       if (
         actionInput.toolName === 'orchestration.pause_work' ||
         actionInput.toolName === 'orchestration.cancel_work' ||
@@ -7862,7 +7928,7 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
           pollIntervalMs: taskStatus === 'working' ? 2000 : 5000,
           ...(taskStatus === 'input_required'
             ? {
-                workbenchUrl: `${workbenchBaseUrl.replace(/\/$/, '')}/workbench/works/${encodeURIComponent(summary.id)}`,
+                workbenchUrl: `${workbenchBaseUrl}/workbench/works/${encodeURIComponent(summary.id)}`,
               }
             : {}),
           createdAt: summary.createdAt,

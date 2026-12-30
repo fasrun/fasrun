@@ -51,6 +51,7 @@ export {
   type FeishuCardActionOutcome,
   type FeishuCardButtonAction,
   type FeishuCardOption,
+  type FeishuCardPresentation,
   type FeishuChatType,
   type FeishuDecisionCardInput,
   type FeishuInteractiveCard,

@@ -259,6 +259,8 @@ async function setupAssistantStack(options?: {
       FASRUN_CORE_DATABASE_URL: db.appUrl,
       FASRUN_CORE_HOST: '127.0.0.1',
       FASRUN_CORE_PORT: '0',
+      FASRUN_PORTAL_BASE_URL: 'https://workbench.xinghe.test///',
+      FASRUN_CORE_WORKBENCH_URL: 'https://legacy.invalid',
       ...(options?.connectUrl ? { FASRUN_CORE_CONNECT_URL: options.connectUrl } : {}),
       ...(options?.catalog
         ? {
@@ -291,7 +293,6 @@ async function setupAssistantStack(options?: {
     },
     auth,
     logger: silent,
-    workbenchBaseUrl: 'https://workbench.xinghe.test',
     ...(options?.clock ? { entryClock: options.clock } : {}),
   });
   coreHosts.push(host);
@@ -1119,7 +1120,8 @@ it('delivers compulsory decision cards, rejects unauthorized callbacks and refre
   });
   const connectUrl = await server.listen({ host: '127.0.0.1', port: 0 });
   try {
-    const stack = await setupAssistantStack({ internalToken, connectUrl });
+    const sentAt = new Date('2026-12-30T07:40:00Z');
+    const stack = await setupAssistantStack({ internalToken, connectUrl, clock: () => sentAt });
     const { host, directory, orgA, regularMember, teamAlpha, teamLead, secAdmin1, work, authz, directoryRepo } = stack;
     const orgId = orgA.id,
       teamId = teamAlpha.id,
@@ -1170,13 +1172,15 @@ it('delivers compulsory decision cards, rejects unauthorized callbacks and refre
       });
     const svc = host.todoNotificationService;
     const memberId = regularMember.id;
-    await svc.upsertPreference({
-      orgId,
-      memberId,
-      eventType: 'todo.release_approval',
-      actorId,
-      channels: ['workbench'],
-    });
+    await expect(
+      svc.upsertPreference({
+        orgId,
+        memberId,
+        eventType: 'todo.release_approval',
+        actorId,
+        channels: ['workbench'],
+      }),
+    ).rejects.toMatchObject({ code: 'FASRUN_FORBIDDEN' });
     const repo = createGovernanceRepository(createDatabaseService(stack.appPool, 'governance'));
     const policy = (await repo.listBudgetPolicies(orgId))[0]!;
     const release = () =>
@@ -1218,13 +1222,23 @@ it('delivers compulsory decision cards, rejects unauthorized callbacks and refre
     expect(todo.assigneeMemberIds).toEqual([memberId]);
     expect(
       (await svc.listOutboxEntries(orgId)).filter((e) => e.recipientMemberId === memberId).map((e) => e.channel),
-    ).toEqual(expect.arrayContaining(['feishu', 'email']));
+    ).toEqual(['feishu']); // No organization mail transport configured.
     await svc.dispatchPendingOutbox(orgId);
     const ref = (await svc.getTodo(orgId, todo.id))?.externalCardRefs[0];
     expect(ref).toMatchObject({ integrationId, originalCard: { metadata: { todoId: todo.id } } });
     const messageId = ref!.messageId!;
     const wire = JSON.stringify(sim.getMessage(messageId)?.card);
     expect(wire).toContain('https://workbench.xinghe.test/todos?todo=');
+    expect(wire).not.toMatch(/workbench\.fasrun\.local|legacy\.invalid/);
+    expect(wire).toContain(orgA.name + ' · 2026-12-30 15:40');
+    expect(wire).toContain('工作编号');
+    expect(wire).toContain(work.workKey);
+    expect(sim.getMessage(messageId)?.card).toMatchObject({
+      header: {
+        subtitle: { content: orgA.name },
+        text_tag_list: [{ color: 'orange', text: { content: '待你决策' } }],
+      },
+    });
     expect(wire).toContain('"callback"');
     const headers = { [FEISHU_INTERNAL_TOKEN_HEADER]: internalToken };
     expect(wire).not.toContain('clarification');
@@ -1257,6 +1271,7 @@ it('delivers compulsory decision cards, rejects unauthorized callbacks and refre
       await svc.dispatchPendingOutbox(orgId);
       const jumpWire = JSON.stringify(sim.listMessages().find((m) => JSON.stringify(m.card).includes(jump.id))?.card);
       expect(jumpWire).toContain('open_url');
+      expect(jumpWire).toContain('https://workbench.xinghe.test/todos?todo=' + jump.id);
       expect(jumpWire).not.toContain('callback');
       expect(jumpWire).not.toContain('clarification');
       expect((await click(memberId, jump)).toast.type).toBe('error');
