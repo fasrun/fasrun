@@ -2680,6 +2680,9 @@ body:has(.config-center) {
   min-height: 44px;
   box-sizing: border-box;
 }
+.om-invite .fr-overlay-content > .org-hint {
+  margin: 0 0 var(--fr-dialog-spacing, 10px);
+}
 .om-link {
   display: grid;
   grid-template-columns: minmax(84px, 18%) minmax(0, 1fr);
