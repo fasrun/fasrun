@@ -1482,6 +1482,15 @@ describe('Identity Service Accounts, Directory Sync & Five-Step Offboarding (TC-
       total: 1,
       items: [],
     });
+    const filteredLogs = async (q: string, status = 'completed') =>
+      (
+        await api('organization/directory-sync/logs?pageSize=1&status=' + status + '&q=' + encodeURIComponent(q))
+      ).json<unknown>();
+    expect(await filteredLogs('停用成员')).toMatchObject({ items: [{ action: 'identity.scim_user_deleted' }] });
+    expect(await filteredLogs(slackRun.id)).toMatchObject({ total: 1, items: [{ id: slackRun.id }] });
+    expect(await filteredLogs('更新 3')).toMatchObject({ items: [{ id: slackRun.id }] });
+    expect(await filteredLogs(slackRun.id, 'failed')).toMatchObject({ total: 0, items: [] });
+    expect(await filteredLogs('%')).toMatchObject({ total: 0 });
     const logs = await api('organization/directory-sync/logs?source=scim&pageSize=2');
     expect(logs.statusCode, logs.body).toBe(200);
     expect(logs.json()).toMatchObject({

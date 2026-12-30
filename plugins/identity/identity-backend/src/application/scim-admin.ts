@@ -190,9 +190,11 @@ export async function manageScim(
 }
 
 export async function directoryLogs(db: OrgScopedDatabaseService, orgId: string, query: unknown) {
-  const { source, page, pageSize } = z
+  const { source, status, q, page, pageSize } = z
     .object({
       source: z.enum(['all', 'scim', 'feishu', 'slack']).default('all'),
+      status: z.enum(['all', 'completed', 'partial', 'failed']).default('all'),
+      q: z.string().trim().max(120).default(''),
       page: z.coerce.number().int().min(1).max(100000).default(1),
       pageSize: z.coerce.number().int().min(1).max(100).default(20),
     })
@@ -205,7 +207,18 @@ export async function directoryLogs(db: OrgScopedDatabaseService, orgId: string,
  union all
  select id,created_at,'scim',action,'completed',jsonb_build_object('id',details->>'id','method',details->>'method')
  from governance.audit_event where org_id=${orgId} and action ~ '^identity[.]scim_(user|group)_'
- ), filtered as (select * from events where ${source}='all' or source=${source})
+ ), filtered as (
+   select * from events
+   where (${source}='all' or source=${source})
+     and (${status}='all' or status=${status})
+     and (${q}='' or strpos(lower(concat_ws(' ',id,action,
+       case when action='directory.sync' then '同步通讯录'
+         else concat(case split_part(action,'_',3) when 'created' then '新增' when 'updated' then '更新' when 'deleted' then '停用' end,
+                     case split_part(action,'_',2) when 'user' then '成员' when 'group' then '团队' end) end,
+       case when source='scim' then concat_ws(' ',summary->>'id',summary->>'method')
+         else concat('新增 ',summary->>'added','，更新 ',coalesce(summary->>'updated','—'),'，停用 ',summary->>'deactivated','，待确认 ',summary->>'pending') end
+     )), lower(${q}))>0)
+ )
  select (select count(*)::int from filtered) as total,
  coalesce((select json_agg(r order by r."createdAt" desc,r.id desc) from (select * from filtered order by "createdAt" desc,id desc limit ${pageSize} offset ${(page - 1) * pageSize}) r),'[]'::json) as items`);
     return { ...result.rows[0], page, pageSize };

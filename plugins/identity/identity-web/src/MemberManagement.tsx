@@ -1,3 +1,4 @@
+import { OrgSyncManual } from './OrgSyncManual.js';
 import { InviteMembersDialog } from './InviteMembersDialog.js';
 import { TeamAccessDialog } from './TeamAccessDialog.js';
 import { TeamEditDialog } from './TeamEditDialog.js';
@@ -391,23 +392,32 @@ function MemberWorkspace({
       </p>
     ) : (
       <>
-        <div className="mi-row">
-          {providerField}
-          <label>
-            <input
-              type="checkbox"
-              checked={deactivateMissing}
-              onChange={(e) => setDeactivateMissing(e.target.checked)}
-            />
-            对该目录中缺失的已关联成员执行离职
-          </label>
-          <Button
-            disabled={busy}
-            onClick={() => void send('directory-sync', { provider, fromConnector: true, deactivateMissing })}
-          >
-            立即同步通讯录
-          </Button>
-        </div>
+        {organizationDirectory ? (
+          <OrgSyncManual
+            busy={busy}
+            sync={(provider, deactivateMissing) =>
+              send('directory-sync', { provider, fromConnector: true, deactivateMissing })
+            }
+          />
+        ) : (
+          <div className="mi-row">
+            {providerField}
+            <label>
+              <input
+                type="checkbox"
+                checked={deactivateMissing}
+                onChange={(e) => setDeactivateMissing(e.target.checked)}
+              />
+              对该目录中缺失的已关联成员执行离职
+            </label>
+            <Button
+              disabled={busy}
+              onClick={() => void send('directory-sync', { provider, fromConnector: true, deactivateMissing })}
+            >
+              立即同步通讯录
+            </Button>
+          </div>
+        )}
         {links.map((l) => (
           <form
             className="mi-row"

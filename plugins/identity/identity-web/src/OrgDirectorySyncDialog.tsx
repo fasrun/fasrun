@@ -1,8 +1,21 @@
-import { useEffect, useState, type ReactNode } from 'react';
-import { Button, Dialog, ConfirmDialog, Select, Input } from '@fasrun/ui';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
+import {
+  Button,
+  Dialog,
+  ConfirmDialog,
+  Input,
+  Copy,
+  Check,
+  AlertTriangle,
+  Clock,
+  Shield,
+  KeyRound,
+  Info,
+  RefreshCw,
+  X,
+} from '@fasrun/ui';
 import type { MemberApi } from './MemberManagement.js';
-import { SecretCopy } from './SecretCopy.js';
-import { CopyUrl } from './CopyUrl.js';
+import { OrgSyncLogs, useSyncSummary, formatSyncDate } from './OrgSyncLogs.js';
 interface Token {
   id: string;
   tokenPrefix: string;
@@ -18,134 +31,6 @@ interface Status {
   tokens: Token[];
 }
 const base = 'organization/scim';
-const format = (date: string) => new Date(date).toLocaleString('zh-CN', { hour12: false });
-const sources = { scim: 'SCIM 2.0', feishu: '飞书', slack: 'Slack' };
-type Log = {
-  id: string;
-  createdAt: string;
-  source: keyof typeof sources;
-  action: string;
-  status: string;
-  summary: { id?: string; added?: number; deactivated?: number; pending?: number; updated?: number };
-};
-const actions: Record<string, string> = { 'directory.sync': '同步通讯录' };
-for (const [key, noun] of [
-  ['user', '成员'],
-  ['group', '团队'],
-] as const) {
-  for (const [op, verb] of [
-    ['created', '新增'],
-    ['updated', '更新'],
-    ['deleted', '停用'],
-  ] as const)
-    actions['identity.scim_' + key + '_' + op] = verb + noun;
-}
-function Logs({ read }: { read: MemberApi['read'] }) {
-  const [source, filter] = useState('all'),
-    [page, go] = useState(1),
-    [revision, refresh] = useState(0);
-  const [data, set] = useState<{ items: Log[]; total: number }>(),
-    [error, fail] = useState(false);
-  useEffect(() => {
-    if (!read) {
-      set({ items: [], total: 0 });
-      return;
-    }
-    const controller = new AbortController();
-    set(undefined);
-    fail(false);
-    void read<{ items: Log[]; total: number }>(
-      'organization/directory-sync/logs?source=' + source + '&page=' + page + '&pageSize=20',
-      controller.signal,
-    )
-      .then((rows) => {
-        if (!controller.signal.aborted) set(rows);
-      })
-      .catch(() => {
-        if (!controller.signal.aborted) fail(true);
-      });
-    return () => controller.abort();
-  }, [read, source, page, revision]);
-  return (
-    <>
-      <div className="ods-row">
-        <b>同步日志</b>
-        <Select
-          aria-label="同步来源"
-          value={source}
-          onValueChange={(v) => {
-            filter(v);
-            go(1);
-          }}
-        >
-          <option value="all">全部来源</option>
-          {Object.entries(sources).map(([k, label]) => (
-            <option key={k} value={k}>
-              {label}
-            </option>
-          ))}
-        </Select>
-        <Button onClick={() => refresh((v) => v + 1)}>刷新</Button>
-      </div>
-      {error ? (
-        <p role="alert">无法读取同步日志，请刷新重试。</p>
-      ) : !data ? (
-        <p>正在加载…</p>
-      ) : (
-        <>
-          <div className="ods-table">
-            <table>
-              <thead>
-                <tr>
-                  {['同步时间', '来源', '同步动作', '结果摘要', '状态'].map((k) => (
-                    <th key={k}>{k}</th>
-                  ))}
-                </tr>
-              </thead>
-              <tbody>
-                {data.items.map((r) => (
-                  <tr key={r.id}>
-                    <td>{format(r.createdAt)}</td>
-                    <td>{sources[r.source]}</td>
-                    <td>{actions[r.action] ?? r.action}</td>
-                    <td>
-                      {r.source === 'scim'
-                        ? r.summary.id
-                        : '新增 ' +
-                          r.summary.added +
-                          '，更新 ' +
-                          (r.summary.updated ?? '—') +
-                          '，停用 ' +
-                          r.summary.deactivated +
-                          '，待确认 ' +
-                          r.summary.pending}
-                    </td>
-                    <td>
-                      <span className="oa-health" data-health={r.status === 'completed' ? 'healthy' : 'degraded'}>
-                        {r.status === 'completed' ? '成功' : r.status === 'partial' ? '部分成功' : '失败'}
-                      </span>
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-          {!data.items.length && <p>暂无同步记录</p>}
-          <div className="ods-row">
-            <span>共 {data.total} 条</span>
-            <Button disabled={page === 1} onClick={() => go(page - 1)}>
-              上一页
-            </Button>
-            {page}
-            <Button disabled={page * 20 >= data.total} onClick={() => go(page + 1)}>
-              下一页
-            </Button>
-          </div>
-        </>
-      )}
-    </>
-  );
-}
 export function OrgDirectorySyncDialog({
   api,
   children,
@@ -165,6 +50,7 @@ export function OrgDirectorySyncDialog({
   const [confirm, ask] = useState(''),
     [revision, retry] = useState(0);
   const read = api?.read;
+  const summary = useSyncSummary(api);
   useEffect(() => {
     if (!read) {
       set({ configured: false, enabled: false, defaultTtlDays: 90, serviceAccountId: null, tokens: [] });
@@ -207,183 +93,365 @@ export function OrgDirectorySyncDialog({
     if (status?.configured) void write('', { enabled: !status.enabled }, 'PATCH');
     else void write('', { defaultTtlDays: ttl });
   }
-  const refresh = (
-    <Button size="sm" disabled={busy || !status?.enabled} onClick={() => ask('refresh')}>
-      刷新令牌
+  const active = status?.tokens.filter((t) => t.status === 'active').length ?? 0;
+  const enabled = !!status?.enabled;
+  const tokenAction = (
+    <Button disabled={busy} onClick={() => ask('refresh')}>
+      <RefreshCw size={14} />
+      {active ? '刷新令牌' : '签发令牌'}
     </Button>
   );
   return (
-    <Dialog size="wide" title="组织架构数据同步" onClose={close} closeDisabled={busy}>
+    <Dialog
+      size="wide"
+      className="ods-dialog"
+      layout="panel"
+      title="组织架构数据同步"
+      onClose={close}
+      closeDisabled={busy}
+      footer={
+        <>
+          <span className="ods-latest">
+            <Clock size={14} />
+            {summary.latest}
+          </span>
+          <Button disabled={busy} onClick={close}>
+            关闭
+          </Button>
+        </>
+      }
+    >
       <div className="ods">
-        <div role="tablist" className="os-tabs">
-          {['同步配置详情', '同步日志'].map((label, n) => (
-            <button
-              key={label}
-              type="button"
-              role="tab"
-              aria-selected={logs === !!n}
-              disabled={busy}
-              onClick={() => switchTab(!!n)}
-            >
-              {label}
-            </button>
-          ))}
-        </div>
+        <header className="ods-header">
+          <div className="ods-title">
+            <h2>组织架构数据同步</h2>
+            {enabled && (
+              <span className="ods-pill" data-tone="completed">
+                SCIM 运行中
+              </span>
+            )}
+            <Button aria-label="关闭组织架构数据同步" variant="ghost" iconOnly disabled={busy} onClick={close}>
+              <X size={16} />
+            </Button>
+          </div>
+          <p>统一管理 SCIM 2.0 自动化同步配置、第三方通讯录关联及同步执行审计日志</p>
+          <div role="tablist" aria-label="同步管理" className="os-tabs">
+            {['同步配置详情', '同步日志'].map((label, n) => (
+              <button
+                key={label}
+                type="button"
+                role="tab"
+                aria-label={label}
+                aria-selected={logs === !!n}
+                disabled={busy}
+                onClick={() => {
+                  if (n && !logs) summary.refresh();
+                  switchTab(!!n);
+                }}
+              >
+                {label}
+                {n === 1 && summary.first.data && <span>{summary.first.data.total}</span>}
+              </button>
+            ))}
+          </div>
+        </header>
         {logs ? (
-          <Logs read={read} />
+          <OrgSyncLogs read={read} summary={summary} configure={() => switchTab(false)} />
         ) : (
-          <>
-            {error && (
-              <p role="alert">
-                {error}
-                <Button onClick={() => retry((n) => n + 1)}>刷新</Button>
-              </p>
-            )}
-            {status ? (
-              <>
-                <div className="ods-row">
-                  <div className="ods-brand">SCIM</div>
-                  <div>
-                    <b>SCIM 2.0</b>{' '}
-                    <span className="oa-health" data-health={status.enabled ? 'healthy' : 'unknown'}>
-                      {!status.configured ? '未配置' : status.enabled ? '已启用' : '已关闭'}
-                    </span>
-                    <p>同步方式：自动</p>
-                  </div>
-                  <div className="ods-actions">
-                    {status.configured && (
-                      <>
-                        <details>
-                          <summary aria-label="更多操作">•••</summary>
-                          <Button variant="danger" disabled={busy} onClick={() => ask('delete')}>
-                            删除
-                          </Button>
-                        </details>
-                        <Button
-                          disabled={busy}
-                          onClick={() => {
-                            edit(status.defaultTtlDays);
-                            showEdit(!editing);
-                          }}
-                        >
-                          编辑
-                        </Button>
-                      </>
-                    )}
-                    <Button disabled={!read || busy} variant="primary" onClick={toggle}>
-                      {!status.configured ? '立即启用 SCIM 2.0' : status.enabled ? '关闭' : '开启'}
-                    </Button>
-                  </div>
-                </div>
-                {!read && <p>请在已连接服务的组织管理员会话中配置同步。</p>}
-                {editing && (
-                  <div className="ods-row">
-                    <label>
-                      新令牌有效期（天）
-                      <Input
-                        type="number"
-                        min={1}
-                        max={365}
-                        value={ttl || ''}
-                        onChange={(e) => edit(Number(e.target.value))}
-                      />
-                    </label>
-                    <Button
-                      disabled={busy || !Number.isInteger(ttl) || ttl < 1 || ttl > 365}
-                      onClick={() => void write('', { enabled: status.enabled, defaultTtlDays: ttl }, 'PATCH')}
-                    >
-                      保存
-                    </Button>
-                  </div>
-                )}
-                <h3>访问安全</h3>
-                <div className="ods-row">
-                  <b>令牌详情</b>
-                  {status.configured && !status.tokens.some((t) => t.status === 'active') && refresh}
-                </div>
-                <div className="ods-table">
-                  <table>
-                    <thead>
-                      <tr>
-                        {['令牌', '服务账号 ID', '状态', '创建时间', '失效时间', '操作'].map((k) => (
-                          <th key={k}>{k}</th>
-                        ))}
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {status.tokens.map((t) => (
-                        <tr key={t.id}>
-                          <td>{t.tokenPrefix}***</td>
-                          <td>{status.serviceAccountId}</td>
-                          <td>
-                            {status.enabled && t.status === 'active' ? (
-                              <span className="oa-health" data-health="healthy">
-                                有效
-                              </span>
-                            ) : (
-                              '已失效'
-                            )}
-                          </td>
-                          <td>{format(t.createdAt)}</td>
-                          <td>{format(t.expiresAt)}</td>
-                          <td>
-                            {t.status === 'active' && (
-                              <div className="ods-actions">
-                                {refresh}
-                                <details>
-                                  <summary aria-label="令牌操作">•••</summary>
-                                  <Button disabled={busy} variant="danger" onClick={() => ask(t.id)}>
-                                    吊销
-                                  </Button>
-                                </details>
-                              </div>
-                            )}
-                          </td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                </div>
-                {!status.tokens.length && <p>暂无令牌</p>}
-                <CopyUrl label="Base URL" value={window.location.origin + '/scim/v2'} />
-                <h3>属性与同步规则</h3>
-                <p>
-                  使用仅含 directory.sync 权限的组织服务账号令牌进行 Bearer 认证。Users
-                  同步成员姓名、邮箱和启停状态，停用成员时执行五步离职。
+          <div className="ods-body">
+            <section className="ods-card">
+              {error && (
+                <p role="alert">
+                  {error}{' '}
+                  <Button disabled={busy} onClick={() => retry((n) => n + 1)}>
+                    刷新
+                  </Button>
                 </p>
-                <p>Groups 同步由 SCIM 管理的团队。新入组成员默认获得团队级「普通成员」角色，不影响手动创建的团队。</p>
-              </>
-            ) : (
-              !error && <p>正在加载…</p>
-            )}
-            <h3>飞书 / Slack 通讯录同步与账号关联</h3>
-            {children ?? <p>请先在账号集成中配置企业应用。</p>}
-          </>
+              )}
+              {status ? (
+                <>
+                  <div className="ods-provider">
+                    <div className="ods-brand">SCIM</div>
+                    <div>
+                      <h3>
+                        SCIM 2.0{' '}
+                        <span className="ods-pill" data-tone={enabled ? 'completed' : ''}>
+                          {!status.configured ? '未配置' : enabled ? '已启用' : '已关闭'}
+                        </span>
+                      </h3>
+                      <p>同步方式：自动推送 · 协议标准：RFC 7644 / Bearer Token</p>
+                    </div>
+                    <div className="ods-controls">
+                      {status.configured && (
+                        <>
+                          <Button
+                            disabled={busy}
+                            onClick={() => {
+                              edit(status.defaultTtlDays);
+                              showEdit(!editing);
+                            }}
+                          >
+                            编辑
+                          </Button>
+                          {enabled && tokenAction}
+                        </>
+                      )}
+                      <Button
+                        disabled={!read || busy}
+                        variant={enabled ? 'secondary' : 'primary'}
+                        className={enabled ? 'ods-danger' : ''}
+                        onClick={() => (enabled ? ask('disable') : toggle())}
+                      >
+                        {!status.configured ? '立即启用 SCIM 2.0' : enabled ? '停用 SCIM' : '开启 SCIM'}
+                      </Button>
+                    </div>
+                  </div>
+                  <div className="ods-content">
+                    {!read && <p>请在已连接服务的组织管理员会话中配置同步。</p>}
+                    {editing && (
+                      <div className="ods-edit">
+                        <label>
+                          新令牌有效期（天）
+                          <Input
+                            type="number"
+                            min={1}
+                            max={365}
+                            disabled={busy}
+                            value={ttl || ''}
+                            onChange={(e) => edit(Number(e.target.value))}
+                          />
+                        </label>
+                        <Button
+                          disabled={busy || !Number.isInteger(ttl) || ttl < 1 || ttl > 365}
+                          onClick={() => void write('', { enabled, defaultTtlDays: ttl }, 'PATCH')}
+                        >
+                          保存
+                        </Button>
+                        <Button disabled={busy} variant="ghost" className="ods-danger" onClick={() => ask('delete')}>
+                          删除配置
+                        </Button>
+                      </div>
+                    )}
+                    {enabled && !active && (
+                      <div role="status" className="ods-warning">
+                        <AlertTriangle size={16} />
+                        当前没有生效中的 SCIM 令牌，请签发新令牌并更新身份提供商配置。
+                      </div>
+                    )}
+                    <h4>
+                      <Shield size={15} />
+                      访问安全 <small>将 Base URL 与令牌填入 IdP（如 Okta / Azure AD）的 SCIM 集成配置</small>
+                    </h4>
+                    <CopyField value={window.location.origin + '/scim/v2'} />
+                    <h4>
+                      <KeyRound size={15} />
+                      令牌详情{' '}
+                      <small>
+                        共 {status.tokens.length} 个令牌{enabled && active > 0 ? '（' + active + ' 个生效中）' : ''}
+                      </small>
+                    </h4>
+                    {status.tokens.length ? (
+                      <div className="ods-table">
+                        <table>
+                          <thead>
+                            <tr>
+                              {['令牌', '服务账号 ID', '状态', '创建时间', '失效时间', '操作'].map((k) => (
+                                <th key={k}>{k}</th>
+                              ))}
+                            </tr>
+                          </thead>
+                          <tbody>
+                            {status.tokens.map((t) => {
+                              const valid = t.status === 'active';
+                              const soon = valid && new Date(t.expiresAt).getTime() - Date.now() <= 7 * 86400000;
+                              return (
+                                <tr key={t.id}>
+                                  <td>
+                                    <code>{t.tokenPrefix}***</code>
+                                  </td>
+                                  <td>
+                                    <code>{status.serviceAccountId}</code>
+                                  </td>
+                                  <td>
+                                    <span
+                                      className="ods-pill"
+                                      data-tone={!valid || !enabled ? '' : soon ? 'partial' : 'completed'}
+                                    >
+                                      {t.status === 'revoked'
+                                        ? '已吊销'
+                                        : !valid
+                                          ? '已过期'
+                                          : !enabled
+                                            ? '已暂停'
+                                            : soon
+                                              ? '即将过期'
+                                              : '生效中'}
+                                    </span>
+                                  </td>
+                                  <td>{formatSyncDate(t.createdAt)}</td>
+                                  <td>{formatSyncDate(t.expiresAt)}</td>
+                                  <td>
+                                    {valid ? (
+                                      <Button
+                                        variant="ghost"
+                                        disabled={busy}
+                                        className="ods-danger"
+                                        onClick={() => ask(t.id)}
+                                      >
+                                        吊销
+                                      </Button>
+                                    ) : (
+                                      '—'
+                                    )}
+                                  </td>
+                                </tr>
+                              );
+                            })}
+                          </tbody>
+                        </table>
+                      </div>
+                    ) : (
+                      <div className="ods-empty">
+                        <KeyRound size={22} />
+                        <strong>暂无访问令牌</strong>
+                        {enabled
+                          ? '签发同步令牌后即可配置 Bearer 认证。'
+                          : '启用 SCIM 2.0 后可使用目录同步专用令牌，自动同步成员与团队结构。'}
+                      </div>
+                    )}
+                    <div className="ods-rules">
+                      <h4>
+                        <Info size={15} />
+                        属性与同步规则
+                      </h4>
+                      <dl>
+                        <dt>身份认证</dt>
+                        <dd>
+                          使用仅含 <code>directory.sync</code> 权限的组织服务账号令牌进行 Bearer 认证。
+                        </dd>
+                        <dt>Users</dt>
+                        <dd>同步成员姓名、邮箱和启停状态，停用成员时执行五步离职。</dd>
+                        <dt>Groups</dt>
+                        <dd>仅管理 SCIM 同步团队。新入组成员默认授予团队级「普通成员」角色，不影响手动创建的团队。</dd>
+                      </dl>
+                    </div>
+                  </div>
+                </>
+              ) : (
+                !error && <p>正在加载…</p>
+              )}
+            </section>
+            <section className="ods-card">
+              <div className="ods-provider">
+                <div className="ods-brand ods-manual">
+                  <RefreshCw size={20} />
+                </div>
+                <div>
+                  <h3>
+                    飞书 / Slack 通讯录同步与账号关联{' '}
+                    <span className="ods-pill" data-tone="brand">
+                      按需手动触发
+                    </span>
+                  </h3>
+                  <p>从已授权的第三方平台拉取目录并自动匹配组织成员账号</p>
+                </div>
+              </div>
+              <div className="ods-content">{children ?? <p>请先在账号集成中配置企业应用。</p>}</div>
+            </section>
+          </div>
         )}
         {secret && (
-          <Dialog title="令牌仅展示一次，请立即复制" onClose={() => reveal('')}>
-            <SecretCopy value={secret} label="SCIM Token" hide={() => reveal('')} />
+          <Dialog
+            className="ods-secret"
+            size="medium"
+            title="同步令牌已生成"
+            onClose={() => reveal('')}
+            footer={
+              <Button variant="primary" onClick={() => reveal('')}>
+                我已妥善保存
+              </Button>
+            }
+          >
+            <div className="ods-warning" role="alert">
+              <AlertTriangle size={16} />
+              请立即复制并妥善保管此令牌，关闭弹窗后将无法再次查看完整明文。
+            </div>
+            <CopyField value={secret} token />
           </Dialog>
         )}
         {confirm && (
           <ConfirmDialog
-            title={confirm === 'delete' ? '删除 SCIM 配置' : confirm === 'refresh' ? '刷新令牌' : '吊销令牌'}
+            title={
+              confirm === 'disable'
+                ? '停用 SCIM'
+                : confirm === 'delete'
+                  ? '删除 SCIM 配置'
+                  : confirm === 'refresh'
+                    ? active
+                      ? '刷新令牌'
+                      : '签发令牌'
+                    : '吊销令牌'
+            }
             confirmLabel="确认"
             onClose={() => ask('')}
-            onConfirm={() =>
+            onConfirm={() => {
+              if (confirm === 'disable') {
+                ask('');
+                toggle();
+                return;
+              }
               void (confirm === 'delete'
                 ? write('', {}, 'DELETE')
-                : write(confirm === 'refresh' ? '/tokens/refresh' : '/tokens/' + confirm + '/revoke'))
-            }
+                : write(confirm === 'refresh' ? '/tokens/refresh' : '/tokens/' + confirm + '/revoke'));
+            }}
           >
-            {confirm === 'delete'
-              ? '将停用服务账号并吊销全部令牌，已同步的成员和团队会保留。'
-              : confirm === 'refresh'
-                ? '旧令牌将立即失效。请及时将新令牌更新到身份提供商。'
-                : '该令牌将立即失效，无法恢复。'}
+            {confirm === 'disable'
+              ? '停用后，身份提供商将无法推送成员与团队变更，现有令牌会暂停使用。'
+              : confirm === 'delete'
+                ? '将停用服务账号并吊销全部令牌，已同步的成员和团队会保留。'
+                : confirm === 'refresh'
+                  ? (active ? '旧令牌将立即失效。' : '') +
+                    '新令牌有效期为 ' +
+                    status?.defaultTtlDays +
+                    ' 天，请及时更新到身份提供商。'
+                  : '该令牌将立即失效，无法恢复。'}
           </ConfirmDialog>
         )}
       </div>
     </Dialog>
+  );
+}
+
+function CopyField({ value, token = false }: { value: string; token?: boolean }) {
+  const input = useRef<HTMLInputElement>(null);
+  const [feedback, set] = useState('');
+  async function copy() {
+    try {
+      await navigator.clipboard.writeText(value);
+      set('已复制');
+    } catch {
+      input.current?.focus();
+      input.current?.select();
+      set('已选中，请手动复制');
+    }
+  }
+  return (
+    <div>
+      <div className="ods-copy">
+        <span>{token ? 'Bearer' : 'Base URL'}</span>
+        <input
+          aria-label={token ? 'SCIM Token' : 'Base URL'}
+          ref={input}
+          readOnly
+          value={value}
+          onFocus={(e) => e.target.select()}
+        />
+        <button type="button" onClick={() => void copy()}>
+          {feedback === '已复制' ? <Check size={14} /> : <Copy size={14} />}
+          {token ? '复制令牌' : '复制 URL'}
+        </button>
+      </div>
+      {feedback && <small role="status">{feedback}</small>}
+    </div>
   );
 }

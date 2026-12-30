@@ -1948,22 +1948,25 @@ it('manages SCIM exclusively in organization members, copying URLs, rotating and
       { id: 'token1', tokenPrefix: 'fas_sat_1', status: 'active', createdAt: '2026-01-01', expiresAt: '2027-01-01' },
     ],
   };
-  const read = vi
-    .fn()
-    .mockResolvedValueOnce(empty)
-    .mockResolvedValue({
-      items: [
-        {
-          id: 'evt',
-          source: 'scim',
-          action: 'identity.scim_user_created',
-          summary: { id: 'user1' },
-          createdAt: '2026-01-01',
-          status: 'completed',
-        },
-      ],
-      total: 1,
-    });
+  const read = vi.fn().mockImplementation((path: string) =>
+    Promise.resolve(
+      path === 'organization/scim'
+        ? empty
+        : {
+            items: [
+              {
+                id: 'evt',
+                source: 'scim',
+                action: 'identity.scim_user_created',
+                summary: { id: 'user1' },
+                createdAt: '2026-01-01',
+                status: 'completed',
+              },
+            ],
+            total: 1,
+          },
+    ),
+  );
   const write = vi
     .fn()
     .mockResolvedValueOnce({ ...active, plaintextToken: 'first' })
@@ -1987,26 +1990,79 @@ it('manages SCIM exclusively in organization members, copying URLs, rotating and
     expect(copy).toHaveBeenCalledWith(location.origin + '/scim/v2');
     await pressSync('立即启用 SCIM 2.0');
     expect(token()).toBe('first');
-    await pressSync('隐藏');
+    expect(document.querySelector('.ods-secret')?.textContent).toContain('关闭弹窗后将无法再次查看完整明文');
+    await pressSync('复制令牌');
+    expect(copy).toHaveBeenLastCalledWith('first');
+    await pressSync('我已妥善保存');
     expect(token()).toBeUndefined();
     await pressSync('刷新令牌');
     await pressSync('确认');
     expect(write.mock.calls[1]?.[0]).toBe('organization/scim/tokens/refresh');
     expect(token()).toBe('second');
-    await pressSync('隐藏');
-    await pressSync('同步日志');
+    copy.mockRejectedValueOnce(new Error('blocked'));
+    await pressSync('复制令牌');
+    expect(document.querySelector('.ods-secret')?.textContent).toContain('已选中，请手动复制');
+    await pressSync('我已妥善保存');
+    expect(token()).toBeUndefined();
+    await act(async () => {
+      document.querySelector<HTMLButtonElement>('[role=tab][aria-label=同步日志]')!.click();
+      await Promise.resolve();
+    });
     expect(document.body.textContent).toContain('user1');
+    await pressSync('新增成员');
+    expect(document.querySelector('.ods-log-detail')?.textContent).toContain('evt');
+    changeInput('[aria-label="搜索同步日志"]', '新增');
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 300));
+    });
+    expect(read.mock.calls.at(-1)?.[0]).toContain('q=' + encodeURIComponent('新增'));
     await pressSync('同步配置详情');
-    await pressSync('关闭');
+    await pressSync('停用 SCIM');
+    expect(write).toHaveBeenCalledTimes(2);
+    await pressSync('确认');
     expect(write).toHaveBeenCalledWith('organization/scim', { enabled: false }, 'PATCH');
     expect(document.body.textContent).toContain('已关闭');
-    await pressSync('删除');
+    await pressSync('编辑');
+    await pressSync('删除配置');
     await pressSync('确认');
     expect(write).toHaveBeenCalledWith('organization/scim', {}, 'DELETE');
     expect(document.body.textContent).toContain('未配置');
   } finally {
     unmount();
     copy.mockRestore();
+  }
+});
+it('confirms offboarding on manual directory sync and resets it when switching sources', async () => {
+  const write = vi.fn().mockResolvedValue({});
+  const api = {
+    orgId: 'org',
+    data: { canAdmin: true, teams: [], members: [], invitations: [], links: [], accounts: [], runs: [] },
+    refresh: vi.fn(),
+    write,
+    candidates: vi.fn(),
+  };
+  const { unmount } = renderElement(<AdminMembersRolesPage organizationDirectory liveDirectory={api} />);
+  try {
+    await pressSync('组织架构数据同步');
+    const check = () => document.querySelector<HTMLInputElement>('.ods-offboard input')!;
+    act(() => check().click());
+    await pressSync('立即同步飞书通讯录');
+    expect(write).not.toHaveBeenCalled();
+    await pressSync('取消');
+    await pressSync('Slack 目录');
+    expect(check().checked).toBe(false);
+    act(() => check().click());
+    await pressSync('立即同步Slack通讯录');
+    expect(write).not.toHaveBeenCalled();
+    await pressSync('确认同步并处理离职');
+    expect(write).toHaveBeenCalledWith(
+      'directory-sync',
+      { provider: 'slack', fromConnector: true, deactivateMissing: true },
+      undefined,
+    );
+    expect(check().checked).toBe(false);
+  } finally {
+    unmount();
   }
 });
 it('adds a Feishu app from account integrations and verifies saved credentials without retaining them', async () => {
