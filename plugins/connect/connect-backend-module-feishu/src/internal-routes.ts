@@ -30,6 +30,16 @@ function verifyToken(request: FastifyRequest, expectedToken: string): void {
   }
 }
 
+function cardFailure(error: unknown) {
+  const matches = error instanceof Error ? /HTTP (\d{3})(?: code (-?\d+))?$/.exec(error.message) : null;
+  return {
+    ok: false,
+    error: 'connect.feishu_upstream_failed',
+    upstreamStatus: Number(matches?.[1] ?? 502),
+    feishuCode: matches?.[2] ? Number(matches[2]) : null,
+  };
+}
+
 export interface RegisterFeishuInternalRoutesOptions {
   readonly internalToken: string;
   readonly resolveAdapter: (orgId: string, integrationId: string) => Promise<FeishuConnectAdapter>;
@@ -54,26 +64,27 @@ export function registerFeishuInternalRoutes(
       });
       return reply.send(result);
     } catch (error) {
-      const matches = error instanceof Error ? /HTTP (\d{3})(?: code (-?\d+))?$/.exec(error.message) : null;
-      return reply.code(502).send({
-        upstreamStatus: Number(matches?.[1] ?? 502),
-        ...(matches?.[2] ? { feishuCode: Number(matches[2]) } : {}),
-      });
+      const { upstreamStatus, feishuCode } = cardFailure(error);
+      return reply.code(502).send({ upstreamStatus, ...(feishuCode !== null ? { feishuCode } : {}) });
     }
   });
 
   server.post('/internal/connect/v1/feishu/update-card', async (request, reply) => {
     verifyToken(request, options.internalToken);
     const body = request.body as FeishuUpdateCardRequest;
-    const adapter = await options.resolveAdapter(body.orgId, body.integrationId);
-    const result = await adapter.updateCardInPlace({
-      messageId: body.messageId,
-      actorName: body.actorName,
-      channel: body.channel,
-      existingCard: body.existingCard,
-      ...(body.resolutionNote ? { resolutionNote: body.resolutionNote } : {}),
-    });
-    return reply.status(200).send(result);
+    try {
+      const adapter = await options.resolveAdapter(body.orgId, body.integrationId);
+      const result = await adapter.updateCardInPlace({
+        messageId: body.messageId,
+        actorName: body.actorName,
+        channel: body.channel,
+        existingCard: body.existingCard,
+        ...(body.resolutionNote ? { resolutionNote: body.resolutionNote } : {}),
+      });
+      return reply.status(200).send(result);
+    } catch (error) {
+      return reply.code(502).send(cardFailure(error));
+    }
   });
 
   if (options.handleQaEvent) {

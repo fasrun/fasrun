@@ -1,4 +1,6 @@
 // Unit tests for Feishu provider adapter, interactive cards, signature verification, and resumable long-connection reconnect (SF-7 T003, D-3, R-connect-007, TC-NTF-001, TC-REL-003).
+import Fastify from 'fastify';
+import { registerFeishuInternalRoutes, FEISHU_INTERNAL_TOKEN_HEADER } from './internal-routes.js';
 import { serializeFeishuOpenPlatformCard } from './feishu-client.js';
 import { createHash } from 'node:crypto';
 import type { FeishuCardActionEvent } from '@fasrun/plugin-connect-common';
@@ -538,4 +540,37 @@ it('rejects forbidden nested fields and escapes Markdown from untrusted values',
   expect(() => buildFeishuNotificationCard({ ...input, meta })).toThrow(/untrusted raw field/);
   const result = serializeFeishuOpenPlatformCard(buildFeishuNotificationCard(input));
   expect(JSON.stringify(result.body)).not.toMatch(/<at |\[跳转\]/);
+});
+
+it.each([
+  ['Feishu HTTP 403 code 230001', 403, 230001],
+  ['Feishu HTTP 200 code 230011', 200, 230011],
+  ['connection reset at private-host', 502, null],
+] as const)('sanitizes update-card failure %s', async (message, upstreamStatus, feishuCode) => {
+  const server = Fastify();
+  const adapter = createFeishuConnectAdapter({
+    appId: 'cli_test',
+    appSecret: 'test',
+    apiBaseUrl: 'https://feishu.test',
+  });
+  registerFeishuInternalRoutes(server, {
+    internalToken: 'internal',
+    resolveAdapter: () =>
+      Promise.resolve({
+        ...adapter,
+        updateCardInPlace: () => Promise.reject(new Error(message)),
+      }),
+  });
+  try {
+    const res = await server.inject({
+      method: 'POST',
+      url: '/internal/connect/v1/feishu/update-card',
+      headers: { [FEISHU_INTERNAL_TOKEN_HEADER]: 'internal' },
+      payload: { orgId: 'org_test', integrationId: 'int_1', messageId: 'om_1' },
+    });
+    expect(res.statusCode).toBe(502);
+    expect(res.json()).toEqual({ ok: false, error: 'connect.feishu_upstream_failed', upstreamStatus, feishuCode });
+  } finally {
+    await server.close();
+  }
 });

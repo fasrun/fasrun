@@ -1,7 +1,7 @@
 // Unit tests for Feishu DM and group @Fasrun read-only Q&A handler (SF-8 T009, D-9, R-entry-008.S2, TC-AST-002).
 import { createFeishuSimulator } from '@fasrun/test-utils';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { createFeishuConnectAdapter } from './feishu-client.js';
+import { createFeishuConnectAdapter, serializeFeishuOpenPlatformCard } from './feishu-client.js';
 import { buildFeishuQaReplyCard, createFeishuQaHandler, extractFeishuMentionQuestion } from './feishu-qa.js';
 
 const closers: Array<() => Promise<void>> = [];
@@ -35,7 +35,28 @@ describe('Feishu read-only Q&A module (SF-8 T009, TC-AST-002)', () => {
     expect(card.header.template).toBe('blue');
     expect(card.body.actions).toEqual([]);
     expect(card.body.summary).toContain('群聊权限交集过滤');
-    expect(card.body.summary).toContain('https://workbench.xinghe.local/workbench/works/wrk_1');
+    const wire = serializeFeishuOpenPlatformCard(card);
+    expect(wire).toMatchObject({
+      schema: '2.0',
+      header: { subtitle: { content: 'Fasrun 助手' }, text_tag_list: [{ text: { content: '只读检索' } }] },
+    });
+    expect(JSON.stringify(wire)).toContain('[SF-1051](https://workbench.xinghe.local/workbench/works/wrk_1)');
+    expect(wire.body.elements).toContainEqual(
+      expect.objectContaining({ type: 'primary_filled', text: { tag: 'plain_text', content: '在工作台查看' } }),
+    );
+    expect(wire.body.elements.at(-1)).toMatchObject({ text_size: 'notation' });
+    const unsafe = serializeFeishuOpenPlatformCard({
+      ...card,
+      body: {
+        ...card.body,
+        sources: [
+          { label: 'bad', url: 'javascript:alert(1)' },
+          { label: '[test]<at>', url: 'https://portal.test/a)b' },
+        ],
+      },
+    });
+    expect(JSON.stringify(unsafe)).not.toMatch(/javascript:|<at>/);
+    expect(JSON.stringify(unsafe)).toContain('/a%29b');
 
     const refusedCard = buildFeishuQaReplyCard({
       answer: '请前往工作台执行',
@@ -96,9 +117,11 @@ describe('Feishu read-only Q&A module (SF-8 T009, TC-AST-002)', () => {
     });
     expect(ignored.status).toBe('ignored_not_mentioned');
 
+    const reply = vi.spyOn(adapter, 'replyInThread').mockResolvedValue({ replyId: 'reply_1' });
     // Unlinked sender rejected
     const unlinked = await handler.handleMentionQuestion({
       eventId: 'fev_2',
+      messageId: 'om_sender',
       occurredAt: new Date().toISOString(),
       orgId: 'org_a',
       integrationId: 'int_1',
@@ -109,9 +132,28 @@ describe('Feishu read-only Q&A module (SF-8 T009, TC-AST-002)', () => {
     });
     expect(unlinked.status).toBe('unlinked_sender');
 
-    // Group @Fasrun question passes BOTH mapped participants (and synthetic unlinked participant if any)
-    const groupRes = await handler.handleMentionQuestion({
+    expect(reply.mock.calls[0]?.[0].messageId).toBe('om_sender');
+    expect(reply.mock.calls[0]?.[0].text).toContain('尚未关联 Fasrun');
+    const denied = await handler.handleMentionQuestion({
+      eventId: 'fev_denied',
+      messageId: 'om_group',
+      occurredAt: new Date().toISOString(),
+      orgId: 'org_a',
+      integrationId: 'int_1',
+      chatType: 'group',
+      chatId: 'oc_grp_1',
+      senderOpenId: 'ou_admin',
+      text: '@Fasrun 查进度',
+      participantOpenIds: ['ou_admin', 'ou_unknown'],
+    });
+    expect(denied.status).toBe('unverified_group');
+    expect(reply.mock.calls[1]?.[0].messageId).toBe('om_group');
+    expect(reply.mock.calls[1]?.[0].text).toContain('请私聊机器人');
+    expect(askSpy).not.toHaveBeenCalled();
+    reply.mockClear();
+    const groupQuestion = {
       eventId: 'fev_3',
+      messageId: 'om_question',
       occurredAt: new Date().toISOString(),
       orgId: 'org_a',
       integrationId: 'int_1',
@@ -120,7 +162,12 @@ describe('Feishu read-only Q&A module (SF-8 T009, TC-AST-002)', () => {
       senderOpenId: 'ou_admin',
       text: '@Fasrun 汇总工作进展和洞察',
       participantOpenIds: ['ou_admin', 'ou_member'],
-    });
+    } as const;
+    const [groupRes, concurrent] = await Promise.all([
+      handler.handleMentionQuestion(groupQuestion),
+      handler.handleMentionQuestion(groupQuestion),
+    ]);
+    expect(concurrent.status).toBe('duplicate');
     expect(groupRes.accepted).toBe(true);
     expect(groupRes.status).toBe('answered');
     expect(groupRes.messageId).toBeTruthy();
@@ -148,6 +195,7 @@ describe('Feishu read-only Q&A module (SF-8 T009, TC-AST-002)', () => {
 
     // Verify FeishuSimulator received the reply card and ZERO contact API calls
     expect(sim.listMessages()).toHaveLength(1);
+    expect(reply).not.toHaveBeenCalled();
     expect(sim.listRecordedRequests().some((r) => r.path.startsWith('/open-apis/contact/'))).toBe(false);
   });
 });

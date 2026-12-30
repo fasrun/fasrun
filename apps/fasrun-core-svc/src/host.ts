@@ -1548,8 +1548,14 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
             workId: todo.workId,
             gateId: todo.gateId,
             title: typeof item?.['title'] === 'string' ? item['title'] : todo.title,
-            blockingReason:
-              typeof item?.['summary'] === 'string' ? item['summary'] : todo.decisionCard.blockingReason.slice(0, 3000),
+            blockingReason: redactNodeText(
+              todo.decisionCard.blockingReason.trim() ||
+                (typeof item?.['summary'] === 'string' ? item['summary'].trim() : ''),
+              1500,
+            ),
+            ...(todo.decisionCard.options.some((o) => o.danger || o.requireNote)
+              ? { actionFooterNote: '如需拒绝、取消或填写补充原因，请点击下方按钮前往工作台处理' }
+              : {}),
             ...(typeof item?.['actionLabel'] === 'string' ? { actionLabel: item['actionLabel'] } : {}),
             options: todo.decisionCard.options
               .filter((o) => !o.danger && !o.requireNote)
@@ -6381,7 +6387,7 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
         if (!link?.memberId || link.status !== 'linked') return deny('请先关联飞书账号');
         actorId = link.memberId;
         const member = await identityDirectoryRepo.getMemberById(orgId, actorId);
-        if (!member || member.deactivatedAt) return deny('成员已停用');
+        if (!member || member.deactivatedAt || member.suspended) return deny('成员已停用');
         const todo = value?.todoId ? await entryRepository.getTodoById(orgId, value.todoId) : undefined;
         if (
           !todo ||
@@ -6404,10 +6410,22 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
         const steps = await orchestrationRepository.listStepRunsByWork(orgId, todo.workId);
         const gate = steps.find((s) => s.metadata['gateId'] === todo.gateId);
         const clarification = todo.kind === 'needs_human' || todo.kind === 'waiting_input';
-        if (!clarification && (actorId === work.triggerMemberId || actorId === gate?.metadata['taskTriggerMemberId']))
-          return deny('触发人不能审批自己的工作');
+        const selfApproval =
+          !clarification && (actorId === work.triggerMemberId || actorId === gate?.metadata['taskTriggerMemberId']);
+        // The inbox policy grants a sole active organization admin the human gate.
+        // Budget releases always require an independent approver.
+        const soloApproval =
+          selfApproval &&
+          (await loadApprovalPolicy(orgId))(
+            work,
+            todo.kind === 'release_approval' ? 'budget' : todo.kind === 'spec_review' ? 'spec' : 'merge',
+          ).soloAdmin === actorId;
+        if (selfApproval && !soloApproval) return deny('触发人不能审批自己的工作');
         const permissions: string[] = [];
-        if (todo.kind === 'spec_review') {
+        if (soloApproval && ['merge_approval', 'spec_review', 'acceptance'].includes(todo.kind)) {
+          // Approval comes from the policy above. Still enforce visibility and the live assignment below.
+          permissions.push('work.view');
+        } else if (todo.kind === 'spec_review') {
           const layers = (await specRepo.listSpecLayersByWork(orgId, work.id)).filter((l) => l.status === 'in_review');
           if (layers.some((l) => l.layer === 'requirements')) permissions.push('spec.approve_requirements');
           if (layers.some((l) => l.layer === 'design')) permissions.push('spec.approve_design');

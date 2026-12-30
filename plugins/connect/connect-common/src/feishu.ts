@@ -36,6 +36,7 @@ export interface FeishuDecisionCardInput extends FeishuCardPresentation {
   readonly gateId: string;
   readonly title: string;
   readonly blockingReason: string;
+  readonly actionFooterNote?: string;
   readonly recommendation?: string;
   readonly options: readonly FeishuCardOption[];
   readonly allowFreeTextAnswer?: boolean;
@@ -74,7 +75,9 @@ export interface FeishuInteractiveCard extends FeishuCardPresentation {
   };
   readonly body: {
     readonly summary: string;
+    readonly sources?: readonly FeishuQaSourceLink[];
     readonly recommendation?: string;
+    readonly actionFooterNote?: string;
     readonly resolvedBanner?: string;
     readonly allowFreeTextAnswer?: boolean;
     readonly workbenchUrl?: string;

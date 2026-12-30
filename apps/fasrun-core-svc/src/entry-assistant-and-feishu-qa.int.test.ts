@@ -988,6 +988,7 @@ describe('Context-Aware Assistant (B7) & Feishu Read-Only Q&A Integration (SF-8 
       headers: { [FEISHU_INTERNAL_TOKEN_HEADER]: internalToken },
       payload: {
         eventId: 'ev_feishu_dm_01',
+        messageId: 'om_question_1',
         orgId: stack.orgA.id,
         integrationId: feishuIntegration.id,
         chatType: 'p2p',
@@ -1004,6 +1005,8 @@ describe('Context-Aware Assistant (B7) & Feishu Read-Only Q&A Integration (SF-8 
     expect(dmBody.qa?.visibleItemIds).toContain(stack.work.id);
     expect(dmBody.qa?.visibleItemIds).toContain(stack.activePolicy.id);
 
+    expect(feishuSim.listMessages()).toHaveLength(1);
+    expect(feishuSim.listRecordedRequests().some((r) => r.path.endsWith('/reply'))).toBe(false);
     const dmCard = feishuSim.getMessage(dmBody.messageId!)?.card;
     expect(JSON.stringify(dmCard)).not.toContain('"callback"'); // Strictly read-only card
     expect(JSON.stringify(dmCard)).toContain('订单结算幂等重试优化');
@@ -1063,7 +1066,9 @@ describe('Context-Aware Assistant (B7) & Feishu Read-Only Q&A Integration (SF-8 
     expect(guestGroupRes.statusCode).toBe(200);
     const guestGroupBody = guestGroupRes.json<FeishuQaHandlingResult>();
     expect(guestGroupBody.status).toBe('unverified_group');
-    expect(guestGroupBody.messageId).toBeUndefined();
+    const refusal = JSON.stringify(feishuSim.getMessage(guestGroupBody.messageId!)?.card);
+    expect(refusal).toContain('请私聊机器人');
+    expect(refusal).not.toMatch(/密钥仓库|预算使用|ou_unlinked/);
     // 4. Feishu write operation attempt ("@Fasrun 暂停工作") -> REFUSED with workbench URL, zero work mutation!
     const writeAttemptRes = await connectBackend.server.inject({
       method: 'POST',
@@ -1212,9 +1217,13 @@ it('delivers compulsory decision cards, rejects unauthorized callbacks and refre
         assigneeGroupIds: [groupId],
         assigneeMemberIds: [],
         decisionCard: {
-          blockingReason: '预算上限',
+          blockingReason: '  ' + '预算详情'.repeat(85) + '请核实实际费用  ',
           allowFreeTextAnswer: true,
-          options: [{ id: 'approve_release', value: 'approved', label: '批准' }],
+          options: [
+            { id: 'approve_release', value: 'approved', label: '批准' },
+            { id: 'reject_release', value: 'rejected', label: '拒绝放行', requireNote: true },
+            { id: 'cancel_release', value: 'cancel', label: '取消放行', danger: true },
+          ],
         },
       });
     const budgetRelease = await release();
@@ -1231,6 +1240,9 @@ it('delivers compulsory decision cards, rejects unauthorized callbacks and refre
     expect(wire).toContain('https://workbench.xinghe.test/todos?todo=');
     expect(wire).not.toMatch(/workbench\.fasrun\.local|legacy\.invalid/);
     expect(wire).toContain(orgA.name + ' · 2026-12-30 15:40');
+    expect(ref?.originalCard).toMatchObject({ body: { summary: '预算详情'.repeat(85) + '请核实实际费用' } });
+    expect(wire).toContain('如需拒绝、取消或填写补充原因，请点击下方按钮前往工作台处理');
+    expect(wire).not.toMatch(/reject_release|cancel_release/);
     expect(wire).toContain('工作编号');
     expect(wire).toContain(work.workKey);
     expect(sim.getMessage(messageId)?.card).toMatchObject({
@@ -1242,7 +1254,7 @@ it('delivers compulsory decision cards, rejects unauthorized callbacks and refre
     expect(wire).toContain('"callback"');
     const headers = { [FEISHU_INTERNAL_TOKEN_HEADER]: internalToken };
     expect(wire).not.toContain('clarification');
-    const click = async (id: string, target = todo, mid = messageId) =>
+    const click = async (id: string, target = todo, mid = messageId, optionId = 'approve_release') =>
       (
         await host.backend.server.inject({
           method: 'POST',
@@ -1257,7 +1269,7 @@ it('delivers compulsory decision cards, rejects unauthorized callbacks and refre
               todoId: target.id,
               workId: work.id,
               gateId: target.gateId,
-              optionId: 'approve_release',
+              optionId,
               optionValue: 'approved',
             },
           },
@@ -1370,6 +1382,7 @@ it('delivers compulsory decision cards, rejects unauthorized callbacks and refre
         toast: { type: 'success' },
         card: { type: 'raw', data: { header: { template: 'green' } } },
       });
+      expect(JSON.stringify(result)).not.toContain('如需拒绝、取消');
       expect(JSON.stringify(sim.getMessage(messageId)?.card)).not.toContain('在 飞书 处理');
     } finally {
       allowPatch.resolve();
@@ -1407,13 +1420,58 @@ it('delivers compulsory decision cards, rejects unauthorized callbacks and refre
       selectedOptionId: 'approve_release',
     });
     expect(JSON.stringify(sim.getMessage(secondId)?.card)).toContain('在 工作台 处理');
+    // The same trigger and card must be rejected until the trigger is the sole active administrator.
+    await authz.assignRole({
+      orgId,
+      memberId: teamLead.id,
+      roleCode: 'org_admin',
+      scopeType: 'organization',
+      scopeRefId: orgId,
+      actorId,
+      requestId: newId('req'),
+    });
+    const merge = await svc.createTodo({
+      orgId,
+      teamId,
+      actorId,
+      requestId: newId('req'),
+      workId: work.id,
+      gateId: newId('gat'),
+      kind: 'merge_approval',
+      title: '合并订单修复',
+      assigneeMemberIds: [teamLead.id],
+      decisionCard: {
+        blockingReason: ' ',
+        allowFreeTextAnswer: false,
+        options: [{ id: 'approve', value: 'approved', label: '批准' }],
+      },
+    });
+    await svc.dispatchPendingOutbox(orgId);
+    const mergeCard = (await svc.getTodo(orgId, merge.id))!.externalCardRefs[0]!;
+    expect(JSON.stringify(mergeCard.originalCard)).toContain('合并订单修复');
+    const approveMerge = () => click(teamLead.id, merge, mergeCard.messageId, 'approve');
+    expect((await approveMerge()).toast.content).toContain('触发人');
+    expect((await svc.getTodo(orgId, merge.id))?.status).toBe('pending');
+    for (const other of [regularMember, secAdmin1, stack.secAdmin2, stack.orgAdmin])
+      await directoryRepo.deactivateMember(orgId, other.id);
+    expect((await approveMerge()).toast).toMatchObject({ type: 'success' });
+    expect(await svc.getTodo(orgId, merge.id)).toMatchObject({ resolvedBy: teamLead.id, resolvedChannel: 'feishu' });
+    const auditRows = await stack.audit.list?.(orgId, 100);
+    expect(
+      auditRows?.some(
+        (r) =>
+          r.action === 'entry.todo_resolved' &&
+          r.details['gateId'] === merge.gateId &&
+          r.details['channel'] === 'feishu',
+      ),
+    ).toBe(true);
     await directoryRepo.deactivateOrganization(orgId);
     await expect(storeClient.getIntegration(orgId, integrationId)).rejects.toMatchObject({ details: { status: 403 } });
     expect((await click(memberId)).toast.content).toContain('组织已停用');
     expect((await qa(memberId)).statusCode).toBe(403);
     expect(
       (await stack.audit.list?.(orgId, 100))?.filter((row) => row.action === 'entry.feishu_card_denied'),
-    ).toHaveLength(9);
+    ).toHaveLength(10);
   } finally {
     await server.close();
   }

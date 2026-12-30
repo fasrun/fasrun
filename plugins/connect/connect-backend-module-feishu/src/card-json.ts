@@ -5,16 +5,17 @@ const plain = (content: string) => ({ tag: 'plain_text', content });
 const markdown = (content: string) => ({ tag: 'markdown', content });
 const grey = (content: string) => "<font color='grey'>" + escapeText(content) + '</font>';
 const divider = { tag: 'hr' };
+const footerNote = (text: string) => ({ ...markdown(grey(text)), text_size: 'notation' });
 
 // Escape data before adding the card's own Markdown, including mentions and link syntax.
 function escapeText(text: string) {
   return text.replace(/[&<>*~\x60[\]\\]/g, (ch) => '&#' + ch.charCodeAt(0) + ';');
 }
 
-function destination(url?: string) {
+function destination(url?: string, allowHome = false) {
   if (!url || !/^https?:\/\//i.test(url) || !URL.canParse(url)) return;
   const { pathname, search, hash, username, password } = new URL(url);
-  if (username || password || (pathname === '/' && !search && !hash)) return;
+  if (username || password || (!allowHome && pathname === '/' && !search && !hash)) return;
   return url;
 }
 
@@ -100,7 +101,11 @@ function decision(card: FeishuInteractiveCard, elements: Element[]) {
   }
   const url = destination(body.workbenchUrl);
   if (url) buttons.push(column(link(body.actionLabel ?? '前往工作台', url, 'default')));
-  if (buttons.length) elements.push(divider, columns(buttons));
+  if (buttons.length) {
+    elements.push(divider);
+    if (body.actionFooterNote && url && !card.metadata.resolved) elements.push(footerNote(body.actionFooterNote));
+    elements.push(columns(buttons));
+  }
 }
 
 /** Serialize only public Card JSON 2.0 fields. Read-only Q&A cards have no decision or notification items. */
@@ -113,14 +118,22 @@ export function serializeFeishuOpenPlatformCard(card: FeishuInteractiveCard) {
     const item = body.items?.[0];
     elements.push(markdown(escapeText(body.summary || header.title)));
     metadata(card, elements);
-    const url = destination(item?.actionUrl ?? body.workbenchUrl);
+    if (body.sources?.length) {
+      const links = body.sources.slice(0, 6).flatMap(({ label, url }) => {
+        if (!destination(url, true)) return [];
+        const href = new URL(url).href.replace(/[()<>[\]\\]/g, (c) => '%' + c.charCodeAt(0).toString(16));
+        return ['[' + escapeText(label.replace(/\s+/g, ' ').trim() || '工作台') + '](' + href + ')'];
+      });
+      if (links.length) elements.push(divider, markdown('**参考来源**\n' + links.join('\n')));
+    }
+    const url = destination(item?.actionUrl ?? body.workbenchUrl, !!body.sources);
     if (url)
       elements.push(
         divider,
         link(item?.actionLabel ?? body.actionLabel ?? (item ? '查看详情' : '前往工作台'), url, 'primary_filled'),
       );
   }
-  if (card.footerNote) elements.push({ ...markdown(grey(card.footerNote)), text_size: 'notation' });
+  if (card.footerNote) elements.push(footerNote(card.footerNote));
   const tags = card.tags?.slice(0, 2).map(({ text, color }) => ({ tag: 'text_tag', text: plain(text), color }));
   return {
     schema: '2.0',

@@ -86,6 +86,7 @@ export function buildFeishuDecisionCard(input: FeishuDecisionCardInput): FeishuI
     },
     body: {
       summary: input.blockingReason,
+      ...(input.actionFooterNote ? { actionFooterNote: input.actionFooterNote } : {}),
       ...(input.recommendation ? { recommendation: input.recommendation } : {}),
       ...(input.allowFreeTextAnswer ? { allowFreeTextAnswer: true } : {}),
       ...(input.actionLabel ? { actionLabel: input.actionLabel } : {}),

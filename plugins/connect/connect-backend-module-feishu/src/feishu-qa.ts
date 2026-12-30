@@ -8,7 +8,7 @@ import type {
   FeishuQaHandlingResult,
 } from '@fasrun/plugin-connect-common';
 import { RecentEvents } from './recent-events.js';
-import type { FeishuConnectAdapter } from './feishu-client.js';
+import { buildFeishuNotificationCard, type FeishuConnectAdapter } from './feishu-client.js';
 
 const MENTION_PATTERN = /@(?:fasrun|帆驭)\b/gi;
 const MENTION_TAG_PATTERN = /<at[^>]*>(?:fasrun|帆驭)<\/at>/gi;
@@ -31,27 +31,27 @@ export function extractFeishuMentionQuestion(input: {
 
 /** Builds a strictly read-only Feishu interactive reply card (ZERO write action buttons, always includes source/workbench links). */
 export function buildFeishuQaReplyCard(qa: FeishuQaAnswerPayload): FeishuInteractiveCard {
-  const sourceLines = qa.sources.map((s) => `• ${s.label}：${s.url}`);
   const sections: string[] = [qa.answer];
   if (qa.filteredByGroupIntersection) {
     sections.push(
       `[群聊权限交集过滤] 已按群内 ${String(qa.participantCount)} 位成员有效权限交集过滤${qa.redactedItemCount > 0 ? `（已自动屏蔽 ${String(qa.redactedItemCount)} 条受限内容）` : ''}。`,
     );
   }
-  if (sourceLines.length > 0) {
-    sections.push(`数据来源：\n${sourceLines.join('\n')}`);
-  }
   const workbenchUrl = qa.workbenchUrl ?? qa.sources[0]?.url;
 
   return {
     schema: '2.0',
+    subtitle: 'Fasrun 助手',
+    tags: [{ text: '只读检索', color: 'blue' }],
+    footerNote: '回答基于当前可见的数据，最新状态请以工作台为准。',
     header: {
-      title: qa.writeOperationRefused ? 'Fasrun 帆驭 助手（请前往工作台操作）' : 'Fasrun 帆驭 助手（只读问答）',
+      title: qa.writeOperationRefused ? '请前往工作台操作' : '问答结果',
       template: qa.writeOperationRefused ? 'orange' : 'blue',
     },
     body: {
       summary: sections.join('\n\n'),
-      ...(workbenchUrl ? { workbenchUrl } : {}),
+      sources: qa.sources.map(({ label, url }) => ({ label, url })),
+      ...(workbenchUrl ? { workbenchUrl, actionLabel: '在工作台查看' } : {}),
       // Strictly read-only: NEVER expose mutating action buttons in Feishu Q&A cards.
       actions: [],
     },
@@ -86,11 +86,12 @@ export interface FeishuQaHandler {
 /** Handles Feishu DM and group @Fasrun questions on connect-svc, forwarding read-only queries to core-svc and sending card replies back. */
 export function createFeishuQaHandler(options: FeishuQaHandlerOptions): FeishuQaHandler {
   const seenEventIds = new RecentEvents();
+  const pending = new Set<string>();
 
   return {
     async handleMentionQuestion(event): Promise<FeishuQaHandlingResult> {
       const eventKey = JSON.stringify([event.orgId, event.integrationId, event.eventId]);
-      if (seenEventIds.has(eventKey)) {
+      if (seenEventIds.has(eventKey) || pending.has(eventKey)) {
         return {
           accepted: false,
           status: 'duplicate',
@@ -111,81 +112,99 @@ export function createFeishuQaHandler(options: FeishuQaHandlerOptions): FeishuQa
         };
       }
 
-      const sender = await options.resolveMemberByOpenId(event.orgId, event.senderOpenId);
-      if (!sender) {
-        return {
-          accepted: false,
-          status: 'unlinked_sender',
-          reason: `Feishu open_id "${event.senderOpenId}" is not linked to any Fasrun member`,
-        };
+      pending.add(eventKey);
+      try {
+        const result = await answer(event, parsed.question);
+        seenEventIds.add(eventKey);
+        return result;
+      } finally {
+        pending.delete(eventKey);
       }
-
-      const participantMemberIds: string[] = [sender.memberId];
-      if (event.chatType === 'group') {
-        const unavailable = {
-          accepted: false,
-          status: 'unverified_group' as const,
-          reason: '无法确认全部群成员的访问权限，请改用私聊。',
-        };
-        let ids = event.participantOpenIds;
-        if (!ids?.length) {
-          try {
-            ids = await (
-              await options.resolveAdapter(event.orgId, event.integrationId)
-            ).listChatMembers?.(event.chatId);
-          } catch {
-            return unavailable;
-          }
-        }
-        if (!ids?.length || !ids.includes(event.senderOpenId)) return unavailable;
-        for (const openId of new Set(ids)) {
-          if (openId === event.senderOpenId) continue;
-          const mapped = await options.resolveMemberByOpenId(event.orgId, openId);
-          if (!mapped) return unavailable;
-          participantMemberIds.push(mapped.memberId);
-        }
-      }
-      const qa = await options.askCoreAssistant({
-        integrationId: event.integrationId,
-        orgId: event.orgId,
-        chatType: event.chatType,
-        chatId: event.chatId,
-        ...(event.messageId ? { messageId: event.messageId } : {}),
-        senderMemberId: sender.memberId,
-        participantMemberIds,
-        question: parsed.question,
-      });
-
-      const adapter = await options.resolveAdapter(event.orgId, event.integrationId);
-      const card = buildFeishuQaReplyCard(qa);
-      const sent = await adapter.sendCard({
+    },
+  };
+  async function answer(event: FeishuMentionQuestionEvent, question: string): Promise<FeishuQaHandlingResult> {
+    const adapter = await options.resolveAdapter(event.orgId, event.integrationId);
+    const send = (card: FeishuInteractiveCard) =>
+      adapter.sendCard({
         receiveIdType: event.chatType === 'group' ? 'chat_id' : 'open_id',
         receiveId: event.chatType === 'group' ? event.chatId : event.senderOpenId,
         idempotencyKey: `feishu-qa:${event.eventId}`,
         card,
       });
-
-      seenEventIds.add(eventKey);
-      let replyId: string | undefined;
-      if (event.messageId) {
-        try {
-          const reply = await adapter.replyInThread({
+    async function refuse(
+      status: 'unlinked_sender' | 'unverified_group',
+      reason: string,
+    ): Promise<FeishuQaHandlingResult> {
+      const result = event.messageId
+        ? await adapter.replyInThread({
             messageId: event.messageId,
-            text: card.body.summary,
-          });
-          replyId = reply.replyId;
+            text: reason,
+            uuid: `feishu-qa:${event.eventId}`,
+          })
+        : await send(
+            buildFeishuNotificationCard({
+              heading: 'Fasrun 助手',
+              items: [{ title: 'Fasrun 助手', severity: 'warning', summary: reason }],
+            }),
+          );
+      return {
+        accepted: false,
+        status,
+        reason,
+        ...('replyId' in result ? { replyId: result.replyId } : { messageId: result.messageId }),
+      };
+    }
+    const sender = await options.resolveMemberByOpenId(event.orgId, event.senderOpenId);
+    if (!sender)
+      return refuse(
+        'unlinked_sender',
+        '你的飞书账号尚未关联 Fasrun，请联系管理员在组织成员中同步飞书账号或使用飞书登录一次后再提问。',
+      );
+
+    const participantMemberIds: string[] = [sender.memberId];
+    if (event.chatType === 'group') {
+      const unavailable = () =>
+        refuse(
+          'unverified_group',
+          '无法确认所有群成员均已关联 Fasrun。为保护组织数据安全，请私聊机器人或确保群成员均已关联账号。',
+        );
+      let ids = event.participantOpenIds;
+      if (!ids?.length) {
+        try {
+          ids = await adapter.listChatMembers?.(event.chatId);
         } catch {
-          // Best-effort thread reply if parent message is not in simulator store; card delivery already succeeded.
+          return unavailable();
         }
       }
+      if (!ids?.length || !ids.includes(event.senderOpenId)) return unavailable();
+      for (const openId of new Set(ids)) {
+        if (openId === event.senderOpenId) continue;
+        const mapped = await options.resolveMemberByOpenId(event.orgId, openId);
+        if (!mapped)
+          return refuse(
+            'unverified_group',
+            '当前群聊包含未关联 Fasrun 的成员，为保护组织数据安全，请私聊机器人或确保群成员均已关联账号。',
+          );
+        participantMemberIds.push(mapped.memberId);
+      }
+    }
+    const qa = await options.askCoreAssistant({
+      integrationId: event.integrationId,
+      orgId: event.orgId,
+      chatType: event.chatType,
+      chatId: event.chatId,
+      ...(event.messageId ? { messageId: event.messageId } : {}),
+      senderMemberId: sender.memberId,
+      participantMemberIds,
+      question,
+    });
 
-      return {
-        accepted: true,
-        status: 'answered',
-        messageId: sent.messageId,
-        ...(replyId ? { replyId } : {}),
-        qa,
-      };
-    },
-  };
+    const sent = await send(buildFeishuQaReplyCard(qa));
+    return {
+      accepted: true,
+      status: 'answered',
+      messageId: sent.messageId,
+      qa,
+    };
+  }
 }
