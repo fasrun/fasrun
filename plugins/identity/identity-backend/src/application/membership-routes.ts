@@ -1275,6 +1275,7 @@ export function membershipRoutes(
     ...(await service.list(m)),
     mailReady: await mailReady(m.orgId),
   }));
+  route('GET', '/invitations/:id/link', 'lead', ({ m, id }) => service.readLink(m, id));
   route('POST', '/invitations/:id/reset', 'lead', ({ m, id }) => service.resetLink(m, id));
   route('POST', '/invitations', 'lead', ({ m, body }) => service.create(m, body));
   for (const action of ['resend', 'revoke'])

@@ -2765,7 +2765,21 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
       memberOAuthStore(db('connect'), orgId, memberId).revoke(),
     );
   }
+  function teamInviteKeys() {
+    const derive = (key: Uint8Array) => createHmac('sha256', key).update('fasrun:identity:team-invite:v1').digest();
+    const master =
+      env['FASRUN_CONNECT_MASTER_KEY'] || env['FASRUN_MAIL_MASTER_KEY'] || config.get('WEBHOOK_MASTER_KEY');
+    if (master) {
+      try {
+        return Array.from(parseMasterKeyring(master).keys.values(), derive);
+      } catch {
+        logger.warn('Invalid master key for team invitations, falling back to the device signing key');
+      }
+    }
+    return [derive(deviceTokenKey)];
+  }
   const membership: MembershipRoutes = {
+    teamInviteKeys: teamInviteKeys(),
     revokeGithub,
     async onTeamExit(actor, teamId, memberId) {
       const { orgId, actorId, requestId } = actor;

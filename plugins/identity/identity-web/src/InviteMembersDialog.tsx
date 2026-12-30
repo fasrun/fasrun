@@ -1,11 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
-import {
-  isTeamInviteLink,
-  TEAM_INVITE_LINK,
-  emailAddress,
-  type DirectoryCandidate,
-} from '@fasrun/plugin-identity-common';
-import { Button, CircleAlert, ConfirmDialog, Copy, Dialog, Info, RefreshCw, Select } from '@fasrun/ui';
+import { isTeamInviteLink, TEAM_INVITE_LINK, emailAddress } from '@fasrun/plugin-identity-common';
+import { Button, CircleAlert, ConfirmDialog, Copy, Dialog, Info, RefreshCw, Select, overflowTooltip } from '@fasrun/ui';
+import { useMemberInfo } from './MemberGovernance.js';
 import { InviteFallback } from './InvitationRecords.js';
 import type { MemberApi, InviteReceipt } from './MemberManagement.js';
 
@@ -17,8 +13,6 @@ type Props = {
   busy?: boolean;
   onClose: () => void;
 };
-type EmailBatch =
-  { source: 'email'; emails: string[] } | { source: 'directory'; directoryEntries: DirectoryCandidate[] };
 const memberGrant = (teamId: string) => ({ teamIds: [teamId], roleCode: 'member', roleCodes: ['member'] });
 type Link = {
   status?: string;
@@ -48,9 +42,7 @@ const emailsFrom = (value: string) => [
 ];
 
 export function InviteMembersDialog({ api, teams, initialTeamId, teamOnly, busy, onClose }: Props) {
-  const [teamId, choose] = useState(
-    teams.some((t) => t.id === initialTeamId) || teamOnly ? initialTeamId : (teams[0]?.id ?? ''),
-  );
+  const [teamId, choose] = useState(initialTeamId || (!teamOnly && teams.length === 1 ? teams[0]!.id : ''));
   const team = teams.find((t) => t.id === teamId);
   const [email, tab] = useState(false);
   const [links, setLinks] = useState<Record<string, Link | null>>({});
@@ -62,7 +54,7 @@ export function InviteMembersDialog({ api, teams, initialTeamId, teamOnly, busy,
   const [receipts, received] = useState<InviteReceipt[]>();
   const [former, confirmReactivation] = useState<InviteReceipt>();
   const [addresses, type] = useState('');
-  const linkText = useRef<HTMLInputElement>(null);
+  const linkText = useRef<HTMLDivElement>(null);
   const matches = api?.data.invitations.filter((v) => v.canManage && v.teamIds[0] === teamId && isTeamInviteLink(v));
   const previous =
     matches?.find((v) => v.status === 'pending' && Date.parse(v.expiresAt) > now) ??
@@ -81,7 +73,19 @@ export function InviteMembersDialog({ api, teams, initialTeamId, teamOnly, busy,
   const full = !!link && link.usedCount >= link.maxUses;
   const expired = !!link && !full && (link.status === 'expired' || !Number.isFinite(expiry) || expiry <= now);
   const disabled = !!busy || saving;
-  const copyable = !!link?.url && !expired && link.usedCount < link.maxUses;
+  const current = useMemberInfo<{ acceptUrl: string }>(
+    api,
+    !email && team && link && !link.url && !expired && !full && link.status === 'pending'
+      ? 'invitations/' + encodeURIComponent(link.id) + '/link'
+      : '',
+  );
+  const url =
+    link?.url ?? (current?.data?.acceptUrl ? new URL(current.data.acceptUrl, location.origin).href : undefined);
+  const inviter = api?.data.members.find((member) => member.id === api.actorId)?.name.trim() || api?.actorName?.trim();
+  const invitation =
+    team && url && !expired && !full
+      ? (inviter ? inviter + ' ' : '') + '邀请你加入「' + team.name + '」，点击链接加入团队： ' + url
+      : '';
   useEffect(() => {
     if (!Number.isFinite(expiry) || expiry <= Date.now()) return;
     const timer = setTimeout(() => tick(Date.now()), Math.min(expiry - Date.now() + 10, 2147483647));
@@ -128,7 +132,6 @@ export function InviteMembersDialog({ api, teams, initialTeamId, teamOnly, busy,
       };
       setLinks((prev) => ({ ...prev, [teamId]: fresh }));
       tick(Date.now());
-      notify('邀请链接已生成，请立即复制并发送（关闭弹窗后需重置才可再次查看）');
       api.refresh();
     } catch (e) {
       fail(e instanceof Error ? e.message : '操作失败，请重试');
@@ -136,20 +139,19 @@ export function InviteMembersDialog({ api, teams, initialTeamId, teamOnly, busy,
       save(false);
     }
   }
-  async function sendEmail(batch: EmailBatch) {
+  async function sendEmail(emails: string[]) {
     if (!api || !team || disabled) return;
     save(true);
     clear();
     try {
-      const result = await api.write('invitations', { ...memberGrant(teamId), ...batch });
+      const result = await api.write('invitations', { ...memberGrant(teamId), source: 'email', emails });
       if (!result.items?.length) throw Error('未收到邀请结果，请检查邀请记录');
       received(result.items);
       api.refresh();
     } catch (e) {
       // A single deactivated address still uses the legacy conflict response.
-      const targets = batch.source === 'email' ? batch.emails : batch.directoryEntries.map((entry) => entry.email);
-      if (targets.length === 1 && e instanceof Error && 'memberId' in e && typeof e.memberId === 'string')
-        received([{ email: targets[0]!, memberId: e.memberId, code: 'identity.member_deactivated' }]);
+      if (emails.length === 1 && e instanceof Error && 'memberId' in e && typeof e.memberId === 'string')
+        received([{ email: emails[0]!, memberId: e.memberId, code: 'identity.member_deactivated' }]);
       else fail(e instanceof Error ? e.message : '发送失败，请重试');
     } finally {
       save(false);
@@ -171,13 +173,15 @@ export function InviteMembersDialog({ api, teams, initialTeamId, teamOnly, busy,
     }
   }
   async function copy() {
-    if (!copyable || !link?.url || Date.now() >= expiry) return;
+    if (!invitation || Date.now() >= expiry) return;
     try {
-      await navigator.clipboard.writeText(link.url);
+      await navigator.clipboard.writeText(invitation);
       notify('链接已复制');
     } catch {
-      linkText.current?.focus();
-      linkText.current?.select();
+      const node = linkText.current;
+      if (!node || node.textContent !== invitation) return;
+      node.focus();
+      window.getSelection()?.selectAllChildren(node);
       notify('链接已选中，请手动复制');
     }
   }
@@ -211,7 +215,7 @@ export function InviteMembersDialog({ api, teams, initialTeamId, teamOnly, busy,
               {disabled ? '发送中…' : '发送邀请'}
             </Button>
           ) : (
-            <Button variant="primary" disabled={disabled || !team || !copyable} onClick={() => void copy()}>
+            <Button variant="primary" disabled={disabled || !invitation} onClick={() => void copy()}>
               <Copy size={16} />
               复制链接
             </Button>
@@ -233,13 +237,18 @@ export function InviteMembersDialog({ api, teams, initialTeamId, teamOnly, busy,
             aria-label="目标团队"
             required
             disabled={teamOnly || disabled || !!receipts || !teams.length}
-            value={teamId}
+            value={team?.id ?? ''}
             placeholder="请选择目标团队"
             onValueChange={(v) => {
               choose(v);
               clear();
             }}
           >
+            {!team && (
+              <option value="" disabled>
+                请选择目标团队
+              </option>
+            )}
             {teams.map((t) => (
               <option key={t.id} value={t.id}>
                 {t.name}
@@ -265,7 +274,7 @@ export function InviteMembersDialog({ api, teams, initialTeamId, teamOnly, busy,
           ))}
         </div>
         {!team ? (
-          <p>暂无可邀请的团队，请先创建团队。</p>
+          <p>{teams.length ? '请先选择目标团队。' : '暂无可邀请的团队，请先创建团队。'}</p>
         ) : receipts ? (
           <div role="tabpanel" aria-label="邮箱邀请" className="om-receipts">
             <strong role="status">邀请结果（{receipts.length}）</strong>
@@ -310,14 +319,20 @@ export function InviteMembersDialog({ api, teams, initialTeamId, teamOnly, busy,
             <dl className="om-link">
               <dt>链接</dt>
               <dd>
-                {copyable ? (
-                  <input
-                    ref={linkText}
+                {invitation ? (
+                  <div
+                    className="om-link-text"
+                    role="textbox"
                     aria-label="邀请链接"
-                    value={link?.url}
-                    readOnly
-                    onFocus={(e) => e.target.select()}
-                  />
+                    aria-readonly="true"
+                    tabIndex={0}
+                    ref={(node) => {
+                      linkText.current = node;
+                      return overflowTooltip(node);
+                    }}
+                  >
+                    {invitation}
+                  </div>
                 ) : (
                   <span className={expired ? 'expired' : ''}>
                     {full
@@ -325,7 +340,7 @@ export function InviteMembersDialog({ api, teams, initialTeamId, teamOnly, busy,
                       : expired
                         ? '加入「' + team.name + '」的邀请链接已过期'
                         : link
-                          ? '链接仅在生成时展示，重置后可复制新链接'
+                          ? (current?.error ?? '正在加载邀请链接…')
                           : '尚未生成邀请链接'}
                   </span>
                 )}
@@ -396,34 +411,11 @@ function EmailInvite({
   api: MemberApi | undefined;
   addresses: string;
   type: (value: string) => void;
-  send: (batch: EmailBatch) => Promise<void>;
+  send: (emails: string[]) => Promise<void>;
   fail: (value: string) => void;
   busy: boolean;
 }) {
-  const [directory, toggle] = useState(false);
-  const [provider, choose] = useState('feishu');
-  const [contacts, setContacts] = useState<DirectoryCandidate[]>();
   const emails = emailsFrom(addresses);
-  const [unavailable, setUnavailable] = useState(false);
-  const candidates = api?.candidates;
-  useEffect(() => {
-    if (!directory || !candidates) return;
-    let active = true;
-    setContacts(undefined);
-    setUnavailable(false);
-    fail('');
-    void candidates(provider).then(
-      (list) => {
-        if (active) setContacts(list);
-      },
-      () => {
-        if (active) setUnavailable(true);
-      },
-    );
-    return () => {
-      active = false;
-    };
-  }, [directory, provider, candidates, fail]);
   return (
     <form
       id="invite-by-email"
@@ -432,90 +424,34 @@ function EmailInvite({
       onSubmit={(e) => {
         e.preventDefault();
         if (busy) return;
-        const form = new FormData(e.currentTarget);
-        const selected = new Set(form.getAll('contacts'));
-        const entries = contacts?.filter((c) => selected.has(c.externalUserId)) ?? [];
-        if (directory && !entries.length) return fail('请勾选通讯录成员');
-        if (!directory && !emails.length) return fail('请填写有效的邮箱地址');
-        const invalid = (directory ? entries.map((c) => c.email) : emails).filter(
-          (v) => !emailAddress.safeParse(v).success,
-        );
+        if (!emails.length) return fail('请填写有效的邮箱地址');
+        const invalid = emails.filter((v) => !emailAddress.safeParse(v).success);
         if (invalid.length)
           return fail('邮箱格式错误：' + invalid.slice(0, 3).join('、') + (invalid.length > 3 ? ' 等' : ''));
-        if ((directory ? entries : emails).length > 100) return fail('每次最多邀请 100 人');
-        void send(directory ? { source: 'directory', directoryEntries: entries } : { source: 'email', emails });
+        if (emails.length > 100) return fail('每次最多邀请 100 人');
+        void send(emails);
       }}
     >
-      {directory ? (
-        <>
-          <Select aria-label="目录来源" disabled={busy} value={provider} onValueChange={choose}>
-            <option value="feishu">飞书</option>
-            <option value="slack">Slack</option>
-          </Select>
-          <div className="om-contacts">
-            {unavailable || !candidates ? (
-              <span>
-                通讯录未配置或暂时无法加载，请检查{provider === 'feishu' ? '飞书' : 'Slack'}连接器和邮箱读取权限。
-                {api?.data.canAdmin ? (
-                  <a href="/admin/accounts">前往账号集成</a>
-                ) : (
-                  '请联系组织管理员前往「账号集成」配置。'
-                )}
-              </span>
-            ) : contacts ? (
-              contacts.length ? (
-                contacts.map((c) => (
-                  <label key={c.externalUserId}>
-                    <input type="checkbox" disabled={busy} name="contacts" value={c.externalUserId} />
-                    {c.name} · {c.email}
-                  </label>
-                ))
-              ) : (
-                '暂无可邀请的通讯录成员'
-              )
-            ) : (
-              '正在加载通讯录…'
-            )}
-          </div>
-        </>
-      ) : (
-        <>
-          <div className="om-email-field">
-            <label htmlFor="invite-emails">邮箱</label>
-            <textarea
-              id="invite-emails"
-              placeholder="可以输入多个邮箱，使用空格或回车分隔邮箱"
-              value={addresses}
-              onChange={(e) => type(e.target.value)}
-              rows={5}
-              disabled={busy}
-              autoFocus
-              required
-            />
-          </div>
-          {api?.data.members
-            .filter((m) => emails.includes(m.email.toLowerCase()))
-            .map((v) => (
-              <small key={v.id}>
-                {v.email} {v.status === 'active' ? '已加入组织' : '已离职，请联系组织管理员重新激活'}
-              </small>
-            ))}
-        </>
-      )}
-      <div className="om-invite-options">
-        {api && (
-          <button
-            type="button"
-            disabled={busy}
-            onClick={() => {
-              toggle(!directory);
-              fail('');
-            }}
-          >
-            {directory ? '手动输入' : '从通讯录选择'}
-          </button>
-        )}
+      <div className="om-email-field">
+        <label htmlFor="invite-emails">邮箱</label>
+        <textarea
+          id="invite-emails"
+          placeholder="可以输入多个邮箱，使用空格或回车分隔邮箱"
+          value={addresses}
+          onChange={(e) => type(e.target.value)}
+          rows={5}
+          disabled={busy}
+          autoFocus
+          required
+        />
       </div>
+      {api?.data.members
+        .filter((m) => emails.includes(m.email.toLowerCase()))
+        .map((v) => (
+          <small key={v.id}>
+            {v.email} {v.status === 'active' ? '已加入组织' : '已离职，请联系组织管理员重新激活'}
+          </small>
+        ))}
     </form>
   );
 }

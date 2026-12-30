@@ -693,20 +693,16 @@ import type { MemberApi } from '@fasrun/plugin-identity-web';
 import type {
   PlatformOrganizationSummary,
   ProvisionOrganizationPayload,
-  DirectoryCandidate,
   ServiceAccountToken,
 } from '@fasrun/plugin-identity-common';
 const identityAdmin = '/api/identity/v1/';
-export function memberApi(session: PortalAuthSession): Pick<MemberApi, 'read' | 'candidates' | 'write' | 'listTokens'> {
+export function memberApi(session: PortalAuthSession): Pick<MemberApi, 'read' | 'write' | 'listTokens'> {
   const request = configRequest(session);
   const endpoint = (path: string) => (path.startsWith('notification-outbox') ? entry : identityAdmin) + path;
   return {
     read: <T>(path: string, signal: AbortSignal) => request<T>(endpoint(path), signal),
     listTokens: async (id) =>
       (await request<{ items: ServiceAccountToken[] }>(identityAdmin + 'service-accounts/' + id + '/tokens')).items,
-    candidates: async (provider) =>
-      (await request<{ items: DirectoryCandidate[] }>(identityAdmin + 'directory-candidates?provider=' + provider))
-        .items,
     write: (path, body, method) => request(endpoint(path), undefined, body, undefined, method),
   };
 }

@@ -495,7 +495,6 @@ it('reactivates a former member with the selected team and default role after a 
     orgId: 'org',
     write,
     refresh: vi.fn(),
-    candidates: () => Promise.resolve([]),
     data: {
       canAdmin: true,
       teams: ['one', 'two'].map((id) => ({ id, name: id, slug: id, memberCount: 0, nodeCount: 0, repoCount: 0 })),
@@ -516,8 +515,16 @@ it('reactivates a former member with the selected team and default role after a 
     });
   try {
     await click('邀请成员');
-    await click('邮箱邀请');
     const dialog = container.querySelector('[role=dialog]')!;
+    act(() => {
+      dialog.querySelector<HTMLButtonElement>('[aria-label=目标团队]')!.click();
+    });
+    act(() =>
+      Array.from(document.querySelectorAll<HTMLElement>('[role=option]'))
+        .find((el) => el.textContent?.includes('two'))!
+        .click(),
+    );
+    await click('邮箱邀请');
     expect(dialog.textContent).toContain('邀请成员');
     const email = dialog.querySelector('textarea')!;
     expect(dialog.querySelector('label[for="invite-emails"]')?.textContent).toBe('邮箱');
@@ -529,14 +536,6 @@ it('reactivates a former member with the selected team and default role after a 
       Reflect.set(HTMLTextAreaElement.prototype, 'value', 'old@example.org OLD@example.org\nold@example.org', email);
       email.dispatchEvent(new Event('input', { bubbles: true }));
     });
-    act(() => {
-      dialog.querySelector<HTMLButtonElement>('[aria-label=目标团队]')!.click();
-    });
-    act(() =>
-      Array.from(document.querySelectorAll<HTMLElement>('[role=option]'))
-        .find((el) => el.textContent?.includes('two'))!
-        .click(),
-    );
     expect(dialog.querySelector('details,[name=roleCodes],[name=departmentId]')).toBeNull();
     await click('发送邀请');
     const grant = { teamIds: ['two'], roleCode: 'member', roleCodes: ['member'] };
@@ -557,7 +556,6 @@ it.each([false, true])('shows only permitted invitations and writes team/member 
   const api = {
     orgId: 'org',
     write,
-    candidates: () => Promise.resolve([]),
     refresh: vi.fn(),
     data: {
       canAdmin: admin,
@@ -666,9 +664,8 @@ it.each([false, true])('shows only permitted invitations and writes team/member 
     expect(checks.querySelector('details,[name=roleCodes],[name=departmentId]')).toBeNull();
     expect(container.querySelector('tbody')?.textContent).toContain('node-1节点所有人');
     expect(container.querySelector('[aria-label="撤销角色 节点所有人"]')).toBeNull();
-    await click('通讯录');
-    act(() => checks.querySelector<HTMLButtonElement>('[aria-label=目录来源]')!.click());
-    expect(container.textContent).toContain('Slack');
+    expect(checks.textContent).not.toContain('通讯录');
+    expect(checks.querySelector('[aria-label=目录来源]')).toBeNull();
     await click('链接邀请');
     await click('生成链接');
     expect(write).toHaveBeenCalledWith(
@@ -930,7 +927,6 @@ it('manages real service account actions and falls back to manual one-time copyi
     write,
     orgId: 'org',
     refresh: vi.fn(),
-    candidates: () => Promise.resolve([]),
     listTokens,
     data: {
       canAdmin: true,
@@ -1045,7 +1041,6 @@ it('scopes the tree, resets checked rows on filtering and submits only versioned
     data,
     write: vi.fn().mockResolvedValue({}),
     refresh: vi.fn(),
-    candidates: () => Promise.resolve([]),
   };
   const { container, unmount } = renderElement(<AdminMembersRolesPage liveDirectory={api} />);
   const button = (text: string) =>
@@ -1168,7 +1163,6 @@ it('drops selections and dialogs when switching team and organization directorie
       data,
       write: vi.fn(),
       refresh: vi.fn(),
-      candidates: () => Promise.resolve([]),
     };
     act(() => root.render(<AdminMembersRolesPage liveDirectory={api} />));
     return data;
@@ -1242,7 +1236,6 @@ it('shows bootstrap identities until a real name is saved from the pencil', asyn
     data,
     write: vi.fn().mockResolvedValue({}),
     refresh: vi.fn(),
-    candidates: () => Promise.resolve([]),
   };
   const { container, unmount } = renderElement(<AdminMembersRolesPage liveDirectory={api} />);
   try {
@@ -1336,7 +1329,6 @@ it('filters nested departments and saves the combined team roles from the member
     write: vi.fn().mockResolvedValue({}),
     refresh: vi.fn(),
     data,
-    candidates: () => Promise.resolve([]),
   };
   const { container, unmount, rerender } = renderElement(<AdminMembersRolesPage liveDirectory={api} />);
   try {
@@ -1455,10 +1447,7 @@ it('keeps two team branches independent and sends department edits to the select
   };
   const write = vi.fn().mockResolvedValue({});
   const { container, unmount } = renderElement(
-    <AdminMembersRolesPage
-      orgName="示例组织"
-      liveDirectory={{ orgId: 'org', data, write, refresh: vi.fn(), candidates: () => Promise.resolve([]) }}
-    />,
+    <AdminMembersRolesPage orgName="示例组织" liveDirectory={{ orgId: 'org', data, write, refresh: vi.fn() }} />,
   );
   try {
     const tree = container.querySelector('.tm-tree')!;
@@ -1591,7 +1580,7 @@ it('filters organization invitation records in a dialog and opens the accepted m
       { ...base, id: '4', email: null, source: 'link', maxUses: 10, usedCount: 2 },
     ],
   };
-  const api = { data, orgId: 'org', refresh: vi.fn(), write: vi.fn(), candidates: vi.fn() };
+  const api = { data, orgId: 'org', refresh: vi.fn(), write: vi.fn() };
   const { container, unmount } = renderElement(<AdminMembersRolesPage organizationDirectory liveDirectory={api} />);
   const click = (s: string, name?: string) =>
     act(() => {
@@ -1979,7 +1968,6 @@ it('manages SCIM exclusively in organization members, copying URLs, rotating and
     refresh: vi.fn(),
     write,
     read,
-    candidates: vi.fn(),
   };
   const copy = vi.spyOn(navigator.clipboard, 'writeText').mockResolvedValue(undefined);
   const { unmount } = renderElement(<AdminMembersRolesPage organizationDirectory liveDirectory={api} />);
@@ -2039,7 +2027,6 @@ it('confirms offboarding on manual directory sync and resets it when switching s
     data: { canAdmin: true, teams: [], members: [], invitations: [], links: [], accounts: [], runs: [] },
     refresh: vi.fn(),
     write,
-    candidates: vi.fn(),
   };
   const { unmount } = renderElement(<AdminMembersRolesPage organizationDirectory liveDirectory={api} />);
   try {
@@ -2210,7 +2197,7 @@ it('shows active holders for the selected team and manages direct, department an
     ],
   });
   const write = vi.fn().mockResolvedValue({});
-  const api = { orgId: 'org', data, read, write, refresh: vi.fn(), candidates: vi.fn() };
+  const api = { orgId: 'org', data, read, write, refresh: vi.fn() };
   const { container, unmount } = renderElement(
     <AdminMembersRolesPage liveDirectory={api} initialView="teams" canAdmin />,
   );
@@ -2770,7 +2757,6 @@ it('allows creating the first team and joining before SPA navigation', async () 
     orgId: 'o',
     data,
     write: vi.fn().mockResolvedValue({}),
-    candidates: vi.fn(),
     refresh: vi.fn(),
     navigate: vi.fn(),
     refreshScopes: vi.fn(),
@@ -2883,7 +2869,6 @@ it('restores team permission deep links and navigates existing members without a
     navigate: vi.fn(),
     refresh: vi.fn(),
     write: vi.fn(),
-    candidates: vi.fn(),
   };
   const { container, unmount } = renderElement(
     <AdminMembersRolesPage liveDirectory={api} initialView="teams" canAdmin />,
@@ -2925,7 +2910,7 @@ it('shows a full organization member page, updates the manager and opens the tea
     runs: [],
     invitations: [],
   };
-  const api = { data, orgId: 'org', refresh: vi.fn(), write: vi.fn().mockResolvedValue({}), candidates: vi.fn() };
+  const api = { data, orgId: 'org', refresh: vi.fn(), write: vi.fn().mockResolvedValue({}) };
   const { container, unmount } = renderElement(<AdminMembersRolesPage organizationDirectory liveDirectory={api} />);
   try {
     act(() => container.querySelector<HTMLButtonElement>('.om-member')!.click());
@@ -2980,7 +2965,7 @@ it.each([true, false])('restores access according to suspension status %s', asyn
     runs: [],
     invitations: [],
   };
-  const api = { data, orgId: 'org', refresh: vi.fn(), write: vi.fn().mockResolvedValue({}), candidates: vi.fn() };
+  const api = { data, orgId: 'org', refresh: vi.fn(), write: vi.fn().mockResolvedValue({}) };
   const { container, unmount } = renderElement(<AdminMembersRolesPage organizationDirectory liveDirectory={api} />);
   try {
     act(() => container.querySelector<HTMLButtonElement>('.om-member')!.click());
@@ -3022,7 +3007,6 @@ it('renames the signed-in organization member without a team and refreshes the s
     orgId: 'o',
     actorId: 'me',
     write: vi.fn().mockResolvedValue({ member: { name: '远洋', title: '工程师', version: 4 } }),
-    candidates: vi.fn(),
     refresh: vi.fn(),
     refreshScopes: vi.fn(),
   };
@@ -3053,7 +3037,6 @@ it('shows a dismissible authorization dialog instead of a team creation form wit
     data: { canAdmin: false, teams: [], members: [], invitations: [], links: [], accounts: [], runs: [] },
     orgId: 'o',
     write: vi.fn(),
-    candidates: vi.fn(),
     refresh: vi.fn(),
   };
   const { container, unmount } = renderElement(<AdminMembersRolesPage organizationDirectory liveDirectory={api} />);
@@ -3071,7 +3054,7 @@ it('shows a dismissible authorization dialog instead of a team creation form wit
 it('manages a team link in the invitation dialog and keeps secrets scoped to the chosen team', async () => {
   const data: DirectoryData = {
     canAdmin: true,
-    members: [],
+    members: [{ id: 'me', name: '远洋', email: 'me@example.org', status: 'active', teams: [], roles: [] }],
     teams: ['研发', '测试'].map((id) => ({ id, slug: id, name: id, memberCount: 0, nodeCount: 0, repoCount: 0 })),
     invitations: [
       {
@@ -3111,14 +3094,24 @@ it('manages a team link in the invitation dialog and keeps secrets scoped to the
   const { container, unmount } = renderElement(
     <AdminMembersRolesPage
       organizationDirectory
-      liveDirectory={{ orgId: 'org', data, write, refresh, candidates: () => Promise.resolve([]) }}
+      liveDirectory={{
+        orgId: 'org',
+        actorId: 'me',
+        actorName: '旧姓名',
+        read: vi.fn().mockResolvedValue({ acceptUrl: '/invite/accept?token=temporary' }),
+        data,
+        write,
+        refresh,
+      }}
     />,
   );
   const button = (label: string) =>
     [...container.querySelectorAll<HTMLButtonElement>('[role=dialog] button')].find(
       (b) => b.textContent?.trim() === label,
     )!;
-  const url = () => container.querySelector<HTMLInputElement>('[aria-label=邀请链接]')?.value;
+  const linkText = () => container.querySelector<HTMLElement>('[aria-label=邀请链接]');
+  const invitation =
+    '远洋 邀请你加入「研发」，点击链接加入团队： ' + location.origin + '/invite/accept?token=temporary';
   const changeTeam = (name: string) => {
     act(() => container.querySelector<HTMLButtonElement>('[aria-label=目标团队]')!.click());
     act(() =>
@@ -3129,6 +3122,9 @@ it('manages a team link in the invitation dialog and keeps secrets scoped to the
   };
   try {
     await pressSync('邀请成员');
+    expect(container.textContent).toContain('请先选择目标团队');
+    expect(button('复制链接').disabled).toBe(true);
+    changeTeam('研发');
     expect(container.querySelector('.om-link')?.textContent).toContain('7/50');
     expect(container.querySelector('.om-expired')).toBeTruthy();
     expect(button('复制链接').disabled).toBe(true);
@@ -3137,20 +3133,51 @@ it('manages a team link in the invitation dialog and keeps secrets scoped to the
     await pressSync('确认重置');
     expect(write).toHaveBeenCalledWith('invitations/previous/reset', {});
     expect(refresh).toHaveBeenCalledOnce();
-    expect(container.textContent).toContain('邀请链接已生成，请立即复制并发送');
+    expect(container.textContent).not.toContain('邀请链接已生成');
     expect(button('复制链接').disabled).toBe(false);
-    expect(url()).toBe(location.origin + '/invite/accept?token=temporary');
+    expect(linkText()?.textContent).toBe(invitation);
+    const field = linkText()!;
+    Object.defineProperty(field, 'scrollWidth', { value: 500 });
+    vi.useFakeTimers();
+    try {
+      field.dispatchEvent(new MouseEvent('mouseenter'));
+      vi.advanceTimersByTime(400);
+      expect(document.querySelector('[role=tooltip]')?.textContent).toBe(invitation);
+    } finally {
+      vi.useRealTimers();
+    }
     await pressSync('复制链接');
-    expect(clipboard).toHaveBeenCalledWith(url());
+    expect(clipboard).toHaveBeenCalledWith(invitation);
+    clipboard.mockRejectedValueOnce(new Error('denied'));
+    await pressSync('复制链接');
+    expect(window.getSelection()?.toString()).toBe(invitation);
     changeTeam('测试');
-    expect(url()).toBeUndefined();
+    expect(linkText()).toBeNull();
+    expect(document.querySelector('[role=tooltip]')).toBeNull();
     expect(button('生成链接')).toBeTruthy();
     changeTeam('研发');
-    expect(url()).toContain('temporary');
+    expect(linkText()?.textContent).toBe(invitation);
+    data.invitations[0] = {
+      ...data.invitations[0]!,
+      id: 'new',
+      status: 'pending',
+      expiresAt: '2099-01-01',
+      usedCount: 0,
+    };
+    act(() => container.querySelector<HTMLButtonElement>('[aria-label=关闭邀请成员]')!.click());
+    await pressSync('邀请成员');
+    changeTeam('研发');
+    await act(async () => {
+      await Promise.resolve();
+    });
+    expect(linkText()?.textContent).toBe(invitation);
+    expect(button('复制链接').disabled).toBe(false);
+    expect(write).toHaveBeenCalledOnce();
     await pressSync('停用链接');
     await pressSync('确认停用');
     expect(write).toHaveBeenCalledWith('invitations/new/revoke', {});
-    expect(url()).toBeUndefined();
+    expect(linkText()).toBeNull();
+    expect(document.querySelector('[role=tooltip]')).toBeNull();
     expect(button('复制链接').disabled).toBe(true);
     act(() => container.querySelector<HTMLButtonElement>('[aria-label=关闭邀请成员]')!.click());
     expect(refresh).toHaveBeenCalled();
@@ -3160,7 +3187,7 @@ it('manages a team link in the invitation dialog and keeps secrets scoped to the
   }
 });
 
-it('keeps email receipts and each fallback in the invite dialog, including directory invitations', async () => {
+it('keeps email receipts and each fallback in the invite dialog, with manual email input only', async () => {
   const team = { id: 'one', slug: 'one', name: '研发', memberCount: 0, nodeCount: 0, repoCount: 0 };
   const data: DirectoryData = {
     canAdmin: true,
@@ -3200,10 +3227,6 @@ it('keeps email receipts and each fallback in the invite dialog, including direc
       },
     ],
   };
-  const entries = [
-    { email: 'contact@example.org', name: '张三', externalProvider: 'slack', externalUserId: 'external' },
-  ];
-  const candidates = vi.fn().mockRejectedValueOnce(Error('没有连接器')).mockResolvedValue(entries);
   const items = [
     { email: 'one@example.org', delivery: 'failed', acceptUrl: '/invite/accept?token=one' },
     { email: 'two@example.org', delivery: 'failed', acceptUrl: '/invite/accept?token=two' },
@@ -3214,11 +3237,11 @@ it('keeps email receipts and each fallback in the invite dialog, including direc
   const write = vi
     .fn()
     .mockResolvedValueOnce({ items })
-    .mockResolvedValueOnce({ items: [{ ...entries[0], delivery: 'sent' }] })
+    .mockResolvedValueOnce({ items: [{ email: 'next@example.org', delivery: 'sent' }] })
     .mockResolvedValueOnce({ delivery: 'failed', acceptUrl: '/invite/accept?token=retry' });
   const refresh = vi.fn();
   const { container, unmount } = renderElement(
-    <AdminMembersRolesPage organizationDirectory liveDirectory={{ orgId: 'org', data, candidates, write, refresh }} />,
+    <AdminMembersRolesPage organizationDirectory liveDirectory={{ orgId: 'org', data, write, refresh }} />,
   );
   const enter = (value: string) =>
     act(() => {
@@ -3259,18 +3282,10 @@ it('keeps email receipts and each fallback in the invite dialog, including direc
     expect(rows[4]?.textContent).toContain('已在组织内');
     await pressSync('继续邀请');
     expect(dialog.querySelector('.om-receipt')).toBeNull();
-    await pressSync('从通讯录选择');
-    expect(dialog.querySelector('a[href="/admin/accounts"]')).toBeTruthy();
-    act(() => dialog.querySelector<HTMLButtonElement>('[aria-label=目录来源]')!.click());
-    await act(async () => {
-      Array.from(document.querySelectorAll<HTMLElement>('[role=option]'))
-        .find((o) => o.textContent?.includes('Slack'))!
-        .click();
-      await Promise.resolve();
-    });
-    act(() => dialog.querySelector<HTMLInputElement>('[name=contacts]')!.click());
+    expect(dialog.textContent).not.toContain('从通讯录选择');
+    enter('next@example.org');
     await pressSync('发送邀请');
-    expect(write).toHaveBeenCalledWith('invitations', { ...grant, source: 'directory', directoryEntries: entries });
+    expect(write).toHaveBeenCalledWith('invitations', { ...grant, source: 'email', emails: ['next@example.org'] });
     await pressSync('完成');
     expect(container.querySelector('.om-invite')).toBeNull();
     await pressSync('邀请记录');

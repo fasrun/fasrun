@@ -2047,6 +2047,7 @@ function Workspace({
                             navigate,
                             managedTeamIds: center.teams.map((t) => t.teamId),
                             actorId: pageSession.user.memberId,
+                            actorName: persona.displayName,
                             data,
                             orgId: pageSession.orgId,
                             refresh: adminRef.current.refresh,

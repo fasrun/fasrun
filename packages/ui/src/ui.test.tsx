@@ -498,6 +498,8 @@ it('only shows full text for clipped lines and dismisses it on Escape, scroll or
       vi.advanceTimersByTime(300);
       expect(tip()?.textContent).toBe(text);
       expect(tip()?.querySelector('em')).toBeNull();
+      expect((tip() as HTMLElement).style.background).toContain('0.65');
+      expect(tip()?.querySelector<HTMLElement>('[aria-hidden]')?.style.bottom).toBe('100%');
       if (dimension === 'scrollWidth') window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }));
       else container.dispatchEvent(new Event('scroll'));
       expect(tip()).toBeNull();

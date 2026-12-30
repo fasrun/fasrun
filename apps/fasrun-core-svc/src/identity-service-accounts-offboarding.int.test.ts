@@ -1197,6 +1197,11 @@ describe('Identity Service Accounts, Directory Sync & Five-Step Offboarding (TC-
     expect(attempts.map((r) => r.statusCode).sort()).toEqual([200, 409]);
     const replacement = extract(attempts.find((r) => r.statusCode === 200)!);
     expect(replacement.id).not.toBe(original.id);
+    const readLink = () => api('invitations/' + replacement.id + '/link', undefined, 'tok-lead');
+    const stored = await readLink();
+    expect(stored.statusCode).toBe(200);
+    expect(stored.json()).toEqual({ acceptUrl: replacement.acceptUrl });
+    expect(stored.headers['cache-control']).toContain('no-store');
     expect(replacement).toMatchObject({ maxUses: 50, usedCount: 0, teamIds: [teamAlpha.id], roleCode: 'member' });
     const previewLink = async (url: string) =>
       (await api('invitations/preview?token=' + url.split('token=')[1], undefined, '')).json<{ status: string }>();
@@ -1204,6 +1209,7 @@ describe('Identity Service Accounts, Directory Sync & Five-Step Offboarding (TC-
     expect((await previewLink(replacement.acceptUrl)).status).toBe('pending');
     expect((await api('invitations/' + replacement.id + '/revoke', {}, 'tok-lead')).statusCode).toBe(200);
     expect((await previewLink(replacement.acceptUrl)).status).toBe('revoked');
+    expect((await readLink()).statusCode).toBe(409);
     const linkToken = link.acceptUrl.split('token=')[1]!;
     expect((await api('invitations/accept', { token: linkToken, email: 'a@other.test' }, '')).statusCode).toBe(403);
     expect((await api('invitations/' + link.id + '/revoke', {}, 'tok-lead')).statusCode).toBe(200);

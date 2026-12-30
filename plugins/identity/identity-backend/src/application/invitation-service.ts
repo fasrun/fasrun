@@ -1,5 +1,5 @@
 import { teamDepartments } from '../infrastructure/team-department-repository.js';
-import { randomBytes, createHash, timingSafeEqual } from 'node:crypto';
+import { randomBytes, createHash, createHmac, timingSafeEqual } from 'node:crypto';
 import type { OrgScopedDatabaseService } from '@fasrun/backend-defaults';
 import type { AuditService } from '@fasrun/backend-plugin-api';
 import { ErrorCodes, FasrunError, isId, newId, PLATFORM_ORG_ID } from '@fasrun/contracts-core';
@@ -32,6 +32,7 @@ export interface Manager {
   teams: string[];
 }
 export interface MembershipOptions {
+  teamInviteKeys?: readonly Buffer[];
   onAccepted?: (orgId: string, memberId: string) => Promise<void>;
   sendFeishuInvite?: (orgId: string, openId: string, path: string) => Promise<void>;
 
@@ -152,6 +153,15 @@ export async function validateDepartment(
 }
 export function createInvitationService(o: MembershipOptions) {
   const kc = o.keycloak;
+  // Reset issues a new invitation ID. Reopening one team link never rotates
+  // its token, extends its lifetime or creates another usage counter.
+  const keys = o.teamInviteKeys?.length ? o.teamInviteKeys : [randomBytes(32)];
+  function teamToken(orgId: string, id: string, teamId: string, key = keys[0]!) {
+    const signature = createHmac('sha256', key)
+      .update(JSON.stringify([orgId, id, teamId]))
+      .digest('base64url');
+    return orgId + '.' + id + '.' + signature;
+  }
   const audit = (m: Manager, event: string, fields: Record<string, unknown>) =>
     o.audit.record({ orgId: m.orgId, actorId: m.actorId, requestId: m.requestId }, 'identity.' + event, fields);
   async function validate(store: InvitationStore, m: Manager, teams: string[], role: string) {
@@ -271,8 +281,8 @@ export function createInvitationService(o: MembershipOptions) {
         continue;
       }
       const entry = source === 'directory' ? input.directoryEntries.find((c) => c.email === email) : undefined;
-      const token = secret(m.orgId),
-        id = newId('inv');
+      const id = newId('inv');
+      const token = isTeamInviteLink(input) ? teamToken(m.orgId, id, teamIds[0]!) : secret(m.orgId);
       const inviteeName = entry?.name ?? first?.name ?? input.inviteeName ?? null;
       let setupFailed = false;
       if (first && kc) {
@@ -318,8 +328,32 @@ export function createInvitationService(o: MembershipOptions) {
   async function resolve(store: InvitationStore, token: string, readOnly = false) {
     const find = readOnly ? store.findReadOnly : store.find;
     const hash = digest(token);
-    const row = await find('tokenHash', hash);
-    if (!row || !timingSafeEqual(Buffer.from(row.tokenHash, 'hex'), Buffer.from(hash, 'hex'))) invalid();
+    let row = await find('tokenHash', hash);
+    if (!row) {
+      // Legacy links only stored a digest. Accept a signed URL for that same
+      // row alongside the original URL, with identical revocation semantics.
+      const [orgId, id, signature, extra] = token.split('.');
+      if (!orgId || !id || !isId('inv', id) || signature?.length !== 43 || extra !== undefined) invalid();
+      const candidate = await find('id', id);
+      if (
+        !candidate ||
+        candidate.orgId !== orgId ||
+        candidate.parentId ||
+        candidate.email ||
+        !isTeamInviteLink(candidate)
+      )
+        invalid();
+      if (
+        !keys.some((key) =>
+          timingSafeEqual(
+            Buffer.from(digest(teamToken(orgId, id, candidate.teamIds[0]!, key)), 'hex'),
+            Buffer.from(hash, 'hex'),
+          ),
+        )
+      )
+        invalid();
+      row = candidate;
+    } else if (!timingSafeEqual(Buffer.from(row.tokenHash, 'hex'), Buffer.from(hash, 'hex'))) invalid();
     const parent = row.parentId ? await find('id', row.parentId) : undefined;
     if (row.parentId && !parent) invalid();
     return { row, parent, state: parent && status(parent) !== 'pending' ? status(parent) : status(row) };
@@ -357,6 +391,21 @@ export function createInvitationService(o: MembershipOptions) {
           }))
           .reverse(),
       };
+    },
+    async readLink(m: Manager, id: string) {
+      const store = invitationStore(o.database, m.orgId);
+      const row = await store.findReadOnly('id', id);
+      if (
+        !row ||
+        row.parentId ||
+        row.email ||
+        !isTeamInviteLink(row) ||
+        status(row) !== 'pending' ||
+        row.usedCount >= row.maxUses
+      )
+        invalid();
+      await validate(store, m, row.teamIds, row.roleCode);
+      return { acceptUrl: path(teamToken(m.orgId, row.id, row.teamIds[0]!)) };
     },
     async resetLink(m: Manager, id: string) {
       return invitationTransaction(o.database, m.orgId, async (store) => {

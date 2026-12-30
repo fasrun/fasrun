@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { fastify } from 'fastify';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { newId } from '@fasrun/contracts-core';
@@ -60,7 +61,7 @@ function fixture(scopes?: string[]) {
     directory,
     roles,
     find: vi.fn((field: 'id' | 'tokenHash', value: string) => rows.find((r) => r[field] === value)),
-    findReadOnly: vi.fn(() => rows[0]),
+    findReadOnly: vi.fn((field: 'id' | 'tokenHash', value: string) => rows.find((r) => r[field] === value)),
     insert: vi.fn((input: InviteRow) => {
       const row = { ...input, status: 'pending', usedCount: 0 };
       rows.push(row);
@@ -213,6 +214,31 @@ describe('Tenant membership boundaries', () => {
     if (failure === 'federated') keycloak.needsInitialSetup.mockResolvedValue(false);
     expect(await service.accept({ token })).toMatchObject({ loginReady: true, setupSent: failure !== 'federated' });
     expect(keycloak.sendSetupPasswordEmail).toHaveBeenCalledTimes(failure === 'email' ? 2 : 1);
+    await app.close();
+  });
+  it('reopens only managed active team links and preserves existing links without a reset', async () => {
+    const { service, manager, rows, app } = fixture();
+    const input = { source: 'link', teamIds: ['one'], maxUses: 50, expiresInHours: 24 };
+    const { items } = await service.create(manager, input);
+    const row = rows[0]!;
+    const result = await service.readLink(manager, row.id);
+    expect(items[0]).toMatchObject(result);
+    expect((await service.list(manager)).items[0]).not.toHaveProperty('acceptUrl');
+    await expect(service.readLink({ ...manager, admin: false, teams: ['two'] }, row.id)).rejects.toThrow('无权');
+    const original = manager.orgId + '.old';
+    row.tokenHash = createHash('sha256').update(original).digest('hex');
+    row.usedCount = 7;
+    const alias = (await service.readLink(manager, row.id)).acceptUrl.split('token=')[1]!;
+    expect(await service.preview(original)).toMatchObject({ status: 'pending' });
+    expect(await service.preview(alias)).toMatchObject({ status: 'pending' });
+    expect(row.usedCount).toBe(7);
+    await expect(service.preview(alias.slice(0, -2) + '!!')).rejects.toThrow('邀请已失效');
+    await service.resetLink(manager, row.id);
+    expect(await service.preview(original)).toMatchObject({ status: 'revoked' });
+    expect(await service.preview(alias)).toMatchObject({ status: 'revoked' });
+    await expect(service.readLink(manager, row.id)).rejects.toThrow('邀请已失效');
+    await service.create(manager, { emails: ['member@example.org'] });
+    await expect(service.readLink(manager, rows.at(-1)!.id)).rejects.toThrow('邀请已失效');
     await app.close();
   });
   it('replaces only standard links for the same team and resets a full link', async () => {

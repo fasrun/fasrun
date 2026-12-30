@@ -10,7 +10,7 @@ import {
   type MemberOffboardingResult,
   type ServiceAccountToken,
 } from '@fasrun/plugin-identity-common';
-import type { DirectoryCandidate, InvitationSummary } from '@fasrun/plugin-identity-common';
+import type { InvitationSummary } from '@fasrun/plugin-identity-common';
 import { BASE_ROLES, APPROVAL_ROLES, GOVERNANCE_ROLES, RESOURCE_ROLES, roleLabelZh } from './role-labels.js';
 import { RoleOptions } from './RoleOptions.js';
 import { Assets, MemberDetails, RoleChecks, departmentPath, useMemberInfo, type Preview } from './MemberGovernance.js';
@@ -109,8 +109,8 @@ export interface MemberApi {
   read?: <T>(path: string, signal: AbortSignal) => Promise<T>;
   data: DirectoryData;
   actorId?: string;
+  actorName?: string;
   orgId: string;
-  candidates: (provider: string) => Promise<DirectoryCandidate[]>;
   write: (
     path: string,
     payload: object,
@@ -769,8 +769,8 @@ function MemberWorkspace({
         <InviteMembersDialog
           api={api}
           teams={teams}
-          initialTeamId={directory.teamId || target}
-          teamOnly={scoped}
+          initialTeamId={organizationDirectory ? target : directory.teamId || target}
+          teamOnly={scoped && !organizationDirectory}
           busy={busy}
           onClose={() => open(null)}
         />

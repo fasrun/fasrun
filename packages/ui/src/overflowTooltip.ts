@@ -26,7 +26,7 @@ export function overflowTooltip(node: HTMLElement | null) {
     window.removeEventListener('resize', hide);
   }
   function scroll(event: Event) {
-    if (event.target !== tip) hide();
+    if (!(event.target instanceof Node && tip?.contains(event.target))) hide();
   }
   function escape(event: KeyboardEvent) {
     if (event.key !== 'Escape') return;
@@ -40,7 +40,12 @@ export function overflowTooltip(node: HTMLElement | null) {
     const box = node.getBoundingClientRect();
     tip = document.createElement('div');
     tip.setAttribute('role', 'tooltip');
-    tip.textContent = node.textContent;
+    const content = document.createElement('div');
+    content.textContent = node.textContent;
+    const arrow = document.createElement('div');
+    arrow.setAttribute('aria-hidden', 'true');
+    tip.append(content, arrow);
+    const background = 'rgba(0, 0, 0, 0.65)';
     tip.popover = 'manual';
     Object.assign(tip.style, {
       position: 'fixed',
@@ -48,27 +53,41 @@ export function overflowTooltip(node: HTMLElement | null) {
       margin: '0',
       zIndex: '10000',
       boxSizing: 'border-box',
-      background: '#1e293b',
-      color: '#f8fafc',
+      background,
+      color: '#fff',
       border: 'none',
       borderRadius: 'var(--fasrun-radius, 3px)',
-      padding: '8px 12px',
-      boxShadow: '0 4px 16px #0f172a30',
-      font: '400 13px/1.55 system-ui, sans-serif',
-      maxWidth: 'min(480px, calc(100vw - 24px))',
+      padding: '0',
+      overflow: 'visible',
+      boxShadow: '0 3px 10px rgba(0,0,0,.12)',
+      font: '400 12px/19px var(--fasrun-font-sans, sans-serif)',
+      webkitFontSmoothing: 'antialiased',
+      maxWidth: 'min(400px, calc(100vw - 24px))',
       width: 'max-content',
       overflowWrap: 'anywhere',
       whiteSpace: 'pre-wrap',
+    });
+    Object.assign(content.style, {
+      boxSizing: 'border-box',
+      padding: '5px 10px',
       maxHeight: 'calc(100dvh - 24px)',
       overflow: 'auto',
     });
     document.body.append(tip);
     tip.showPopover?.();
-    const left = box.left + (box.width - tip.offsetWidth) / 2;
-    const top = box.top - tip.offsetHeight - 8;
-    tip.style.left = Math.max(12, Math.min(left, innerWidth - tip.offsetWidth - 12)) + 'px';
-    tip.style.top =
-      Math.max(12, Math.min(top >= 12 ? top : box.bottom + 8, innerHeight - tip.offsetHeight - 12)) + 'px';
+    const center = box.left + box.width / 2;
+    const left = Math.max(12, Math.min(center - tip.offsetWidth / 2, innerWidth - tip.offsetWidth - 12));
+    const above = box.top >= tip.offsetHeight + 21 || box.top > innerHeight - box.bottom;
+    const top = above ? box.top - tip.offsetHeight - 9 : box.bottom + 9;
+    tip.style.left = left + 'px';
+    tip.style.top = Math.max(12, Math.min(top, innerHeight - tip.offsetHeight - 12)) + 'px';
+    Object.assign(arrow.style, {
+      position: 'absolute',
+      left: Math.max(9, Math.min(center - left, tip.offsetWidth - 9)) - 6 + 'px',
+      [above ? 'top' : 'bottom']: '100%',
+      borderInline: '6px solid transparent',
+      [above ? 'borderTop' : 'borderBottom']: '6px solid ' + background,
+    });
     tip.addEventListener('mouseenter', cancelHide);
     tip.addEventListener('mouseleave', hide);
   };
