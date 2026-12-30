@@ -505,6 +505,7 @@ export function createWorkLifecycle(deps: Deps) {
           reason?: string | undefined;
           override?: StepExecutor | undefined;
         }
+      | { proactive: true }
       | { todo: Resolution }
       | { frame: NodeFrameEvent }
       | { action: Action; teamId: string | null; override?: StepExecutor }
@@ -3175,34 +3176,7 @@ export function createWorkLifecycle(deps: Deps) {
         );
         return;
       }
-      const { todo, selectedOptionId, decision, answerText } = event.todo;
-      const isIntake = todo.gateId === 'intake:' + workId;
-      if (!isIntake && !todo.gateId.startsWith(todo.kind + ':' + workId + ':')) return;
-      if (isIntake && work.phase !== 'front') return;
-      const gateStep =
-        activeSteps.find((s) => s.status === 'waiting_gate' && s.metadata['gateId'] === todo.gateId) ??
-        current ??
-        activeSteps.find((s) => s.status === 'waiting_gate');
-      const gateRun = runs.find((r) => r.id === current?.metadata['runId']);
-      const start = Date.parse(todo.createdAt),
-        end = Date.parse(todo.resolvedAt ?? new Date().toISOString());
-      await recorder.recordGateWait({
-        ...chain(gateStep, gateRun),
-        ...(meta ? { parentSpanId: rootSpanId } : { spanId: rootSpanId }),
-        gateId: todo.gateId,
-        gateKind: isIntake ? 'intake' : todo.kind,
-        startTimeMs: start,
-        endTimeMs: end,
-        waitDurationMs: Math.max(0, end - start),
-      });
-      const selected =
-        selectedOptionId ?? (decision === 'adopt_recommendation' ? todo.decisionCard.recommendedOptionId : decision);
-      if (decision === 'reject' || selected === 'reject' || selected === 'cancel') {
-        await stop();
-        await update({ status: 'cancelled' });
-        return;
-      }
-      if (isIntake) {
+      const startFront = async (answerText = '') => {
         if (!front) return;
         const clarify = specLevel === 'clarify';
         const needsSpec =
@@ -3308,7 +3282,40 @@ export function createWorkLifecycle(deps: Deps) {
           front.id,
         );
         return;
+      };
+      if ('proactive' in event) {
+        if (work.source !== 'proactive' || work.status !== 'front_running' || work.phase !== 'front' || steps.length)
+          return;
+        return startFront('');
       }
+      const { todo, selectedOptionId, decision, answerText } = event.todo;
+      const isIntake = todo.gateId === 'intake:' + workId;
+      if (!isIntake && !todo.gateId.startsWith(todo.kind + ':' + workId + ':')) return;
+      if (isIntake && work.phase !== 'front') return;
+      const gateStep =
+        activeSteps.find((s) => s.status === 'waiting_gate' && s.metadata['gateId'] === todo.gateId) ??
+        current ??
+        activeSteps.find((s) => s.status === 'waiting_gate');
+      const gateRun = runs.find((r) => r.id === current?.metadata['runId']);
+      const start = Date.parse(todo.createdAt),
+        end = Date.parse(todo.resolvedAt ?? new Date().toISOString());
+      await recorder.recordGateWait({
+        ...chain(gateStep, gateRun),
+        ...(meta ? { parentSpanId: rootSpanId } : { spanId: rootSpanId }),
+        gateId: todo.gateId,
+        gateKind: isIntake ? 'intake' : todo.kind,
+        startTimeMs: start,
+        endTimeMs: end,
+        waitDurationMs: Math.max(0, end - start),
+      });
+      const selected =
+        selectedOptionId ?? (decision === 'adopt_recommendation' ? todo.decisionCard.recommendedOptionId : decision);
+      if (decision === 'reject' || selected === 'reject' || selected === 'cancel') {
+        await stop();
+        await update({ status: 'cancelled' });
+        return;
+      }
+      if (isIntake) return startFront(answerText);
       if (todo.kind === 'waiting_input') {
         const run = runs.find((r) => r.status === 'waiting_input' && todo.gateId.includes(':' + r.id + ':'));
         if (!current || !run || !run.nodeId) return;
@@ -3478,6 +3485,9 @@ export function createWorkLifecycle(deps: Deps) {
       const item = await orch.findWorkById(orgId, id);
       return deliveryContext((await orch.listStepRunsByWork(orgId, id)).filter((s) => s.cfvId === item?.currentCfvId))
         .reviewPrs;
+    },
+    async startProactive(orgId: string, id: string, actorId: string, requestId: string) {
+      await change(orgId, id, actorId, requestId, { proactive: true });
     },
     async resolved(todo: Resolution) {
       const t = todo.todo;

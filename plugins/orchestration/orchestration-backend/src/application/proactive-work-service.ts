@@ -7,6 +7,7 @@ import type { TeamPendingCapacityResult, WorkTriggerSource } from '@fasrun/plugi
 import { PERMISSION_MATRIX_VERSION } from '@fasrun/plugin-identity-common';
 import type { AuthorizationService } from '@fasrun/plugin-identity-node';
 import {
+  proactiveMetrics,
   computeStructureSignature,
   PROACTIVE_MODE_RANK,
   type EvaluateProactiveEventPayload,
@@ -52,6 +53,17 @@ export function resolveEffectiveProactiveMode(
 }
 
 export interface CreateProactiveWorkServiceOptions {
+  readonly projectFor: (orgId: string, teamId: string, repo: string) => Promise<string | undefined>;
+  readonly authorized: (
+    orgId: string,
+    teamId: string,
+    actorId: string,
+    requestId: string,
+    recordId?: string,
+  ) => Promise<boolean>;
+  readonly teams: (orgId: string) => Promise<readonly { id: string; name: string }[]>;
+  readonly memberName?: (orgId: string, id: string) => Promise<string | undefined>;
+  readonly teamSources?: ProactiveWorkService['teamSources'];
   readonly resolveWorkflow?: (orgId: string, payload: EvaluateProactiveEventPayload) => Promise<string | undefined>;
   readonly onWorkCreated?: (work: WorkRecord, teamId: string, requestId: string) => Promise<void>;
   readonly proactiveRepository: ProactiveWorkRepository;
@@ -59,7 +71,7 @@ export interface CreateProactiveWorkServiceOptions {
   readonly authorizationService: AuthorizationService;
   readonly audit: AuditService;
   readonly resolveIsOrgAdmin?: (orgId: string, actorId: string) => Promise<boolean>;
-  readonly checkTeamPendingCapacity?: (
+  readonly checkTeamPendingCapacity: (
     orgId: string,
     teamId: string,
     triggerSource: WorkTriggerSource,
@@ -69,36 +81,100 @@ export interface CreateProactiveWorkServiceOptions {
 
 export function createProactiveWorkService(options: CreateProactiveWorkServiceOptions): ProactiveWorkService {
   const clock = options.clock ?? (() => new Date());
-  async function admit(work: WorkRecord, ruleId: string, teamId: string, requestId: string) {
+  async function admit(work: WorkRecord, ruleId: string, teamId: string, requestId: string, automatic = false) {
     const { processTemplateId, orgId } = work;
-    if (options.onWorkCreated) {
-      const planDocument = buildDefaultFrontPhasePlan(processTemplateId ?? 'wf-front-1.0.0');
-      const cfv = await options.orchestrationRepository.appendControlFlowVersion({
-        orgId,
-        workId: work.id,
-        phase: 'front',
-        source: 'workflow',
-        planDocument,
-        validationOk: true,
-        validationIssues: [],
-        structureSignature: computeStructureSignature(planDocument),
-        changeReason: 'proactive:' + ruleId,
-        createdBy: work.triggerMemberId,
-      });
-      work =
-        (await options.orchestrationRepository.updateWork({
-          orgId,
-          workId: work.id,
-          status: 'waiting_human_gate',
-          currentCfvId: cfv.id,
-        })) ?? work;
-      await options.onWorkCreated(work, teamId, requestId);
-    }
 
-    return work;
+    const planDocument = buildDefaultFrontPhasePlan(processTemplateId ?? 'wf-front-1.0.0');
+    const cfv = await options.orchestrationRepository.appendControlFlowVersion({
+      orgId,
+      workId: work.id,
+      phase: 'front',
+      source: 'workflow',
+      planDocument,
+      validationOk: true,
+      validationIssues: [],
+      structureSignature: computeStructureSignature(planDocument),
+      changeReason: 'proactive:' + ruleId,
+      createdBy: work.triggerMemberId,
+    });
+    const updated = await options.orchestrationRepository.updateWork({
+      orgId,
+      workId: work.id,
+      status: automatic ? 'front_running' : 'waiting_human_gate',
+      currentCfvId: cfv.id,
+    });
+    if (!updated) throw new FasrunError(ErrorCodes.CONFLICT, '工作状态已变更，请重试');
+    if (!automatic) await options.onWorkCreated?.(updated, teamId, requestId);
+    return updated;
   }
 
+  const repo = options.proactiveRepository;
+  async function requireAdmin(orgId: string, actorId: string) {
+    if (!(await options.resolveIsOrgAdmin?.(orgId, actorId)))
+      throw new FasrunError(ErrorCodes.FORBIDDEN, '仅组织管理员可管理主动工作治理');
+  }
   return {
+    teamSources: options.teamSources ?? (() => Promise.resolve({ github: false, jira: false })),
+    async organizationSummary(orgId, actorId) {
+      await requireAdmin(orgId, actorId);
+      const [policies, teams, rules, observations] = await Promise.all([
+        repo.listPolicies(orgId),
+        options.teams(orgId),
+        repo.listRules(orgId),
+        repo.listObservations(orgId),
+      ]);
+      const org = policies.find((p) => p.scopeType === 'organization' && p.scopeRefId === orgId);
+      const ceiling = org?.mode ?? 'observe';
+      const confirmedBy = org?.orgAdminConfirmedBy ? await options.memberName?.(orgId, org.orgAdminConfirmedBy) : null;
+      return {
+        ceiling,
+        confirmedBy: confirmedBy ?? null,
+        confirmedAt: org?.orgAdminConfirmedAt ?? null,
+        teams: await Promise.all(
+          teams.map(async ({ id: teamId, name }) => {
+            const mode = policies.find((p) => p.scopeType === 'team' && p.scopeRefId === teamId)?.mode ?? ceiling;
+            const { pendingCount, maxPendingDecisions } = await options.checkTeamPendingCapacity(
+              orgId,
+              teamId,
+              'proactive',
+            );
+            return {
+              teamId,
+              name,
+              mode,
+              effectiveMode: resolveEffectiveProactiveMode(ceiling, mode),
+              enabledRules: rules.filter((r) => r.teamId === teamId && r.enabled).length,
+              pendingCount,
+              maxPendingDecisions,
+              ...proactiveMetrics(
+                observations.filter((o) => o.teamId === teamId),
+                clock().getTime(),
+              ),
+            };
+          }),
+        ),
+      };
+    },
+    async emergencyStop(orgId, actorId, requestId) {
+      await requireAdmin(orgId, actorId);
+      const previous = await repo.getPolicy(orgId, 'organization', orgId);
+      const mode = previous?.mode === 'off' ? 'off' : 'observe';
+      const policy = await repo.upsertPolicy({
+        orgId,
+        scopeType: 'organization',
+        scopeRefId: orgId,
+        mode,
+        orgAdminConfirmedAt: previous?.orgAdminConfirmedAt ? new Date(previous.orgAdminConfirmedAt) : null,
+        orgAdminConfirmedBy: previous?.orgAdminConfirmedBy ?? null,
+        auditRequestId: requestId,
+        actorId,
+      });
+      await options.audit.record({ orgId, actorId, requestId }, 'orchestration.proactive.emergency_stop', {
+        previousMode: previous?.mode ?? 'observe',
+        newMode: mode,
+      });
+      return policy;
+    },
     listPolicies: (orgId) => options.proactiveRepository.listPolicies(orgId),
 
     async upsertPolicy({ orgId, payload, actorId, actorRoles, requestId }) {
@@ -144,6 +220,8 @@ export function createProactiveWorkService(options: CreateProactiveWorkServiceOp
         );
       }
 
+      if (switchingToAuto && !payload.confirmReason?.trim())
+        throw new FasrunError(ErrorCodes.VALIDATION_FAILED, '请输入自动接收的确认原因');
       const now = clock();
       const saved = await options.proactiveRepository.upsertPolicy({
         orgId,
@@ -217,6 +295,11 @@ export function createProactiveWorkService(options: CreateProactiveWorkServiceOp
       return created;
     },
 
+    async deleteRule({ orgId, ruleId, actorId, requestId }) {
+      if (!(await options.proactiveRepository.deleteRule(orgId, ruleId)))
+        throw new FasrunError(ErrorCodes.NOT_FOUND, '规则不存在');
+      await options.audit.record({ orgId, actorId, requestId }, 'orchestration.proactive_rule.deleted', { ruleId });
+    },
     async updateRule({ orgId, ruleId, payload, actorId, requestId }) {
       const updated = await options.proactiveRepository.updateRule({
         orgId,
@@ -244,8 +327,32 @@ export function createProactiveWorkService(options: CreateProactiveWorkServiceOp
     },
 
     async evaluateIncomingEvent({ orgId, payload, requestId }) {
-      // Explicit human request (mention/assignment) ALWAYS bypasses proactive mode & team pending-decision limit!
-      if (payload.explicitRequesterId) {
+      const observeOnly = ['feishu', 'feishu_group'].includes(payload.sourceSystem.trim().toLowerCase());
+      if (payload.explicitRequesterId && !observeOnly) {
+        const actor = payload.explicitRequesterId;
+        const projectId = await options.projectFor(orgId, payload.teamId, payload.repo);
+        if (
+          !projectId ||
+          (payload.projectId && payload.projectId !== projectId) ||
+          !(await options.authorized(orgId, payload.teamId, actor, requestId))
+        )
+          throw new FasrunError(ErrorCodes.FORBIDDEN, '发起人无权在目标团队和仓库创建工作');
+        const sourceEventKey = 'explicit:' + payload.sourceSystem + ':' + payload.externalEventId;
+        const previous = await options.orchestrationRepository.findWorkBySourceEventKey(orgId, sourceEventKey);
+        if (previous) {
+          if (
+            previous.triggerMemberId !== actor ||
+            previous.teamId !== payload.teamId ||
+            previous.repo !== payload.repo ||
+            previous.projectId !== projectId
+          )
+            throw new FasrunError(ErrorCodes.CONFLICT, '事件标识已被其他来源使用');
+          return {
+            decision: 'explicit_request_accepted',
+            work: previous,
+            authorizationRecordId: previous.authorizationRecordId,
+          };
+        }
         const auth = await options.authorizationService.createRecord({
           orgId,
           policyVersion: PERMISSION_MATRIX_VERSION,
@@ -256,14 +363,14 @@ export function createProactiveWorkService(options: CreateProactiveWorkServiceOp
           principalId: payload.explicitRequesterId,
           source: `explicit_request:${payload.sourceSystem}`,
           grantedPermissions: ['work.create', 'work.view'],
-          receiveScope: [payload.teamId, payload.projectId ?? `prj_${payload.teamId}`],
+          receiveScope: [payload.teamId, projectId],
           actorId: payload.explicitRequesterId,
           requestId,
         });
         const work = await options.orchestrationRepository.insertWork({
           orgId,
-          projectId: payload.projectId ?? `prj_${payload.teamId}`,
-          sourceEventKey: `explicit:${payload.sourceSystem}:${payload.externalEventId}`,
+          projectId: projectId,
+          sourceEventKey,
           title: payload.title,
           workType: 'feature',
           source: 'external_ticket',
@@ -276,7 +383,11 @@ export function createProactiveWorkService(options: CreateProactiveWorkServiceOp
           authorizationRecordId: auth.id,
           createdBy: payload.explicitRequesterId,
         });
-        return { decision: 'explicit_request_accepted', work, authorizationRecordId: auth.id };
+        return {
+          decision: 'explicit_request_accepted',
+          work: await admit(work, 'explicit', payload.teamId, requestId),
+          authorizationRecordId: auth.id,
+        };
       }
 
       const rules = await options.proactiveRepository.listRules(orgId, { teamId: payload.teamId });
@@ -289,91 +400,99 @@ export function createProactiveWorkService(options: CreateProactiveWorkServiceOp
 
       const orgPolicy = await options.proactiveRepository.getPolicy(orgId, 'organization', orgId);
       const teamPolicy = await options.proactiveRepository.getPolicy(orgId, 'team', payload.teamId);
-      const effectiveMode = resolveEffectiveProactiveMode(orgPolicy?.mode, teamPolicy?.mode);
+      const mode = resolveEffectiveProactiveMode(orgPolicy?.mode, teamPolicy?.mode);
+      const effectiveMode = observeOnly && mode === 'auto' ? 'observe' : mode;
+      if (payload.simulate)
+        return { decision: 'simulated', matchedRuleId: matched.id, ruleName: matched.name, effectiveMode };
 
       if (effectiveMode === 'off') {
         return { decision: 'ignored_mode_off', matchedRuleId: matched.id, effectiveMode: 'off' };
       }
 
       const sourceEventKey = 'proactive:' + payload.sourceSystem + ':' + payload.externalEventId;
-      if (effectiveMode === 'auto') {
-        const previous = await options.orchestrationRepository.findWorkBySourceEventKey(orgId, sourceEventKey);
-        if (previous) {
-          if (
-            previous.teamId !== matched.teamId ||
+      const previous = await options.orchestrationRepository.findWorkBySourceEventKey(orgId, sourceEventKey);
+      const existing = await repo.getObservationByEvent(orgId, payload.sourceSystem, payload.externalEventId);
+      if (
+        (existing &&
+          (existing.teamId !== payload.teamId ||
+            existing.repo !== payload.repo ||
+            existing.payload['projectId'] !== matched.projectId)) ||
+        (previous &&
+          (previous.teamId !== matched.teamId ||
             previous.repo !== payload.repo ||
-            previous.projectId !== matched.projectId ||
-            previous.authorizationRecordId !== matched.preAuthorizationRecordId
-          )
-            throw new FasrunError(ErrorCodes.CONFLICT, '事件标识已被其他来源使用');
-          return {
-            decision: 'auto_work_created',
-            matchedRuleId: matched.id,
-            effectiveMode: 'auto',
-            work: previous,
-            authorizationRecordId: previous.authorizationRecordId,
-          };
-        }
-      }
+            previous.projectId !== matched.projectId))
+      )
+        throw new FasrunError(ErrorCodes.CONFLICT, '事件标识已被其他来源使用');
+      if (previous && effectiveMode === 'auto')
+        return {
+          decision: 'auto_work_created',
+          matchedRuleId: matched.id,
+          effectiveMode,
+          work: previous,
+          authorizationRecordId: previous.authorizationRecordId,
+        };
       const processTemplateId = matched.processTemplateId ?? (await options.resolveWorkflow?.(orgId, payload)) ?? null;
-      if (effectiveMode === 'observe') {
-        const existingObs = await options.proactiveRepository.getObservationByEvent(
-          orgId,
-          payload.sourceSystem,
-          payload.externalEventId,
-        );
-        if (
-          existingObs &&
-          (existingObs.teamId !== payload.teamId ||
-            existingObs.repo !== payload.repo ||
-            existingObs.ruleId !== matched.id)
-        )
-          throw new FasrunError(ErrorCodes.CONFLICT, '事件标识已被其他来源使用');
-        const observation =
-          existingObs ??
-          (await options.proactiveRepository.insertObservation({
-            orgId,
-            teamId: payload.teamId,
-            ruleId: matched.id,
-            ruleName: matched.name,
-            sourceSystem: payload.sourceSystem,
-            externalEventId: payload.externalEventId,
-            repo: payload.repo,
-            title: payload.title,
-            predictedProcessTemplateId: processTemplateId,
-            confidence: payload.confidence,
-            payload: { labels: payload.labels, fields: payload.fields, projectId: matched.projectId },
-            createdBy: 'system:proactive',
-          }));
-        return { decision: 'observed', matchedRuleId: matched.id, effectiveMode: 'observe', observation };
-      }
-
-      // Auto mode: check team pending-decision capacity limit first
-      if (options.checkTeamPendingCapacity) {
-        const cap = await options.checkTeamPendingCapacity(orgId, payload.teamId, 'proactive');
-        if (!cap.allowed) {
-          await options.audit.record(
-            { orgId, actorId: matched.preAuthorizedBy, requestId },
-            'orchestration.proactive.paused_by_pending_limit',
-            {
+      const snapshot = { labels: payload.labels, fields: payload.fields, projectId: matched.projectId };
+      async function observe(reason?: string) {
+        const observation = existing
+          ? reason && existing.status === 'pending'
+            ? await repo.recordFallback(orgId, existing.id, { ...existing.payload, reason })
+            : existing
+          : await repo.insertObservation({
+              orgId,
               teamId: payload.teamId,
-              ruleId: matched.id,
-              pendingCount: cap.pendingCount,
-              maxPendingDecisions: cap.maxPendingDecisions,
+              ruleId: matched!.id,
+              ruleName: matched!.name,
+              sourceSystem: payload.sourceSystem,
               externalEventId: payload.externalEventId,
-            },
-          );
-          return {
-            decision: 'paused_by_pending_limit',
-            matchedRuleId: matched.id,
-            effectiveMode: 'auto',
-            pendingCount: cap.pendingCount,
-            maxPendingDecisions: cap.maxPendingDecisions,
-            reason: cap.reason,
-          };
-        }
+              repo: payload.repo,
+              title: payload.title,
+              predictedProcessTemplateId: processTemplateId,
+              confidence: payload.confidence,
+              payload: { ...snapshot, ...(reason ? { reason } : {}) },
+              createdBy: 'system:proactive',
+            });
+        return { decision: 'observed', matchedRuleId: matched!.id, effectiveMode: 'observe', observation } as const;
       }
-
+      if (effectiveMode === 'observe' || (existing && existing.status !== 'pending'))
+        return observe(observeOnly ? '飞书群事件仅限观察，需人工转为工作' : undefined);
+      const auditContext = { orgId, actorId: matched.preAuthorizedBy, requestId };
+      const details = { teamId: payload.teamId, ruleId: matched.id, externalEventId: payload.externalEventId };
+      const cap = await options.checkTeamPendingCapacity(orgId, payload.teamId, 'proactive');
+      if (!cap.allowed) {
+        await observe('团队待决定数量已达上限');
+        await options.audit.record(auditContext, 'orchestration.proactive.paused_by_pending_limit', {
+          ...details,
+          pendingCount: cap.pendingCount,
+          maxPendingDecisions: cap.maxPendingDecisions,
+        });
+        return {
+          decision: 'paused_by_pending_limit',
+          matchedRuleId: matched.id,
+          effectiveMode: 'auto',
+          pendingCount: cap.pendingCount,
+          maxPendingDecisions: cap.maxPendingDecisions,
+          reason: cap.reason,
+        };
+      }
+      if ((await options.projectFor(orgId, payload.teamId, payload.repo)) !== matched.projectId) {
+        await options.audit.record(auditContext, 'orchestration.proactive.repository_mismatch', details);
+        return observe('仓库与团队或项目不匹配');
+      }
+      if (
+        !matched.preAuthorizationRecordId ||
+        !(await options.authorized(
+          orgId,
+          matched.teamId,
+          matched.preAuthorizedBy,
+          requestId,
+          matched.preAuthorizationRecordId,
+        ))
+      ) {
+        await options.audit.record(auditContext, 'orchestration.proactive.authorization_invalid', details);
+        return observe('预授权已失效，请重新检查规则授权');
+      }
+      const { observation } = await observe();
       let work = await options.orchestrationRepository.insertWork({
         orgId,
         projectId: matched.projectId,
@@ -392,7 +511,19 @@ export function createProactiveWorkService(options: CreateProactiveWorkServiceOp
         createdBy: matched.preAuthorizedBy,
       });
 
-      work = await admit(work, matched.id, matched.teamId, requestId);
+      work = await admit(work, matched.id, matched.teamId, requestId, true);
+      if (
+        !(await repo.updateObservationDecision({
+          orgId,
+          observationId: observation.id,
+          status: 'converted',
+          decidedBy: 'system:proactive',
+          decidedAt: clock(),
+          decisionReason: '规则自动接收',
+          convertedWorkId: work.id,
+        }))
+      )
+        throw new FasrunError(ErrorCodes.CONFLICT, '观察记录已处理');
       await options.audit.record(
         { orgId, actorId: matched.preAuthorizedBy, requestId },
         'orchestration.proactive.work_created',
@@ -442,6 +573,9 @@ export function createProactiveWorkService(options: CreateProactiveWorkServiceOp
         );
       }
 
+      const projectId = await options.projectFor(orgId, obs.teamId, obs.repo);
+      if (!projectId || obs.payload['projectId'] !== projectId)
+        throw new FasrunError(ErrorCodes.VALIDATION_FAILED, '仓库与团队或项目不匹配');
       const auth = await options.authorizationService.createRecord({
         orgId,
         policyVersion: PERMISSION_MATRIX_VERSION,
@@ -452,15 +586,10 @@ export function createProactiveWorkService(options: CreateProactiveWorkServiceOp
         principalId: actorId,
         source: `proactive_observation_convert:${obs.id}`,
         grantedPermissions: ['work.create', 'work.view'],
-        receiveScope: [obs.teamId],
+        receiveScope: [obs.teamId, projectId],
         actorId,
         requestId,
       });
-
-      const projectId =
-        typeof obs.payload['projectId'] === 'string' && obs.payload['projectId'].length > 0
-          ? obs.payload['projectId']
-          : `prj_${obs.teamId}`;
 
       let work = await options.orchestrationRepository.insertWork({
         orgId,
@@ -481,7 +610,7 @@ export function createProactiveWorkService(options: CreateProactiveWorkServiceOp
       });
 
       work = await admit(work, obs.ruleId, obs.teamId, requestId);
-      const updated = (await options.proactiveRepository.updateObservationDecision({
+      const updated = await options.proactiveRepository.updateObservationDecision({
         orgId,
         observationId: obs.id,
         status: 'converted',
@@ -489,8 +618,8 @@ export function createProactiveWorkService(options: CreateProactiveWorkServiceOp
         decidedAt: clock(),
         decisionReason: payload.note ?? null,
         convertedWorkId: work.id,
-      }))!;
-
+      });
+      if (!updated) throw new FasrunError(ErrorCodes.CONFLICT, '观察记录已处理');
       await options.audit.record({ orgId, actorId, requestId }, 'orchestration.proactive_observation.converted', {
         observationId: obs.id,
         workId: work.id,
@@ -516,7 +645,7 @@ export function createProactiveWorkService(options: CreateProactiveWorkServiceOp
         );
       }
 
-      const updated = (await options.proactiveRepository.updateObservationDecision({
+      const updated = await options.proactiveRepository.updateObservationDecision({
         orgId,
         observationId: obs.id,
         status: 'ignored',
@@ -524,8 +653,8 @@ export function createProactiveWorkService(options: CreateProactiveWorkServiceOp
         decidedAt: clock(),
         decisionReason: payload.reason,
         convertedWorkId: null,
-      }))!;
-
+      });
+      if (!updated) throw new FasrunError(ErrorCodes.CONFLICT, '观察记录已处理');
       await options.audit.record({ orgId, actorId, requestId }, 'orchestration.proactive_observation.ignored', {
         observationId: obs.id,
         reason: payload.reason,

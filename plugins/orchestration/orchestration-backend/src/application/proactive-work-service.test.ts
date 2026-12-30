@@ -49,6 +49,12 @@ function createInMemoryProactiveRepo(): ProactiveWorkRepository {
       policies.set(key, rec);
       return Promise.resolve(rec);
     },
+    deleteRule: (_, id) => Promise.resolve(rules.delete(id)),
+    recordFallback: (_, id, payload) => {
+      const updated = { ...observations.get(id)!, payload };
+      observations.set(id, updated);
+      return Promise.resolve(updated);
+    },
     listRules: (orgId, filter) =>
       Promise.resolve(
         [...rules.values()]
@@ -171,6 +177,11 @@ function createInMemoryProactiveRepo(): ProactiveWorkRepository {
 function createFakeOrchRepo(): { repo: OrchestrationRepository; works: WorkRecord[] } {
   const works: WorkRecord[] = [];
   const repo = {
+    appendControlFlowVersion: () => Promise.resolve({ id: 'front-1' }),
+    updateWork: (input: Parameters<OrchestrationRepository['updateWork']>[0]) => {
+      const record = works.find((w) => w.id === input.workId);
+      return Promise.resolve(record && Object.assign(record, input));
+    },
     findWorkBySourceEventKey: (orgId: string, key: string) =>
       Promise.resolve(works.find((w) => w.orgId === orgId && w.sourceEventKey === key)),
     insertWork(input: Parameters<OrchestrationRepository['insertWork']>[0]): Promise<WorkRecord> {
@@ -261,6 +272,9 @@ describe('TC-ORCHESTRATION-011 ProactiveWorkService & HTTP routes (R-orchestrati
     let teamPendingFull = false;
 
     const svc = createProactiveWorkService({
+      projectFor: () => Promise.resolve('prj_pay'),
+      teams: () => Promise.resolve([]),
+      authorized: (_org, _team, actor) => Promise.resolve(actor !== 'mem_invalid'),
       proactiveRepository,
       orchestrationRepository,
       authorizationService: createFakeAuthz(),
@@ -501,7 +515,13 @@ describe('TC-ORCHESTRATION-011 ProactiveWorkService & HTTP routes (R-orchestrati
         actorId: 'mem_lead',
         actorRoles: ['team_lead'],
         requestId: newId('req'),
-        payload: { scopeType: 'organization', scopeRefId: orgId, mode: 'auto', orgAdminConfirmed: true },
+        payload: {
+          scopeType: 'organization',
+          scopeRefId: orgId,
+          mode: 'auto',
+          orgAdminConfirmed: true,
+          confirmReason: '确认自动接收',
+        },
       }),
     ).rejects.toThrow(/organization administrators/i);
 
@@ -511,7 +531,13 @@ describe('TC-ORCHESTRATION-011 ProactiveWorkService & HTTP routes (R-orchestrati
         actorId: 'mem_lead',
         actorRoles: ['team_lead'],
         requestId: newId('req'),
-        payload: { scopeType: 'team', scopeRefId: teamId, mode: 'auto', orgAdminConfirmed: true },
+        payload: {
+          scopeType: 'team',
+          scopeRefId: teamId,
+          mode: 'auto',
+          orgAdminConfirmed: true,
+          confirmReason: '确认自动接收',
+        },
       }),
     ).rejects.toThrow(/cannot be looser than organization ceiling/i);
 
@@ -545,7 +571,13 @@ describe('TC-ORCHESTRATION-011 ProactiveWorkService & HTTP routes (R-orchestrati
       actorId: 'mem_orgadmin',
       actorRoles: ['org_admin'],
       requestId: newId('req'),
-      payload: { scopeType: 'team', scopeRefId: teamId, mode: 'auto', orgAdminConfirmed: true },
+      payload: {
+        scopeType: 'team',
+        scopeRefId: teamId,
+        mode: 'auto',
+        orgAdminConfirmed: true,
+        confirmReason: '确认自动接收',
+      },
     });
     expect(actions).toContain('orchestration.proactive_mode.changed');
 
@@ -586,7 +618,7 @@ describe('TC-ORCHESTRATION-011 ProactiveWorkService & HTTP routes (R-orchestrati
     expect(actions).toContain('orchestration.proactive.paused_by_pending_limit');
 
     // Explicit human request is NEVER blocked by pending limit or mode='off'!
-    const explicit = await svc.evaluateIncomingEvent({
+    const explicitInput = {
       orgId,
       requestId: newId('req'),
       payload: {
@@ -597,11 +629,22 @@ describe('TC-ORCHESTRATION-011 ProactiveWorkService & HTTP routes (R-orchestrati
         title: 'Explicitly assigned by Alice',
         labels: [],
         fields: {},
-        confidence: 'high',
+        confidence: 'high' as const,
         explicitRequesterId: 'mem_alice',
       },
+    };
+    const explicit = await svc.evaluateIncomingEvent(explicitInput);
+    expect(explicit).toMatchObject({
+      decision: 'explicit_request_accepted',
+      work: { status: 'waiting_human_gate', currentCfvId: 'front-1' },
     });
-    expect(explicit.decision).toBe('explicit_request_accepted');
+    expect(await svc.evaluateIncomingEvent(explicitInput)).toEqual(explicit);
+    await expect(
+      svc.evaluateIncomingEvent({
+        ...explicitInput,
+        payload: { ...explicitInput.payload, explicitRequesterId: 'mem_invalid' },
+      }),
+    ).rejects.toThrow('发起人无权');
 
     // Team switches to 'off' -> matching proactive event ignored_mode_off
     await svc.upsertPolicy({
@@ -677,6 +720,17 @@ describe('TC-ORCHESTRATION-011 ProactiveWorkService & HTTP routes (R-orchestrati
     const orgId = newId('org');
     const teamId = newId('tem');
     const svc = createProactiveWorkService({
+      projectFor: () => Promise.resolve('prj_1'),
+      teams: () => Promise.resolve([]),
+      checkTeamPendingCapacity: (_o, teamId, triggerSource) =>
+        Promise.resolve({
+          allowed: true,
+          teamId,
+          triggerSource,
+          pendingCount: 0,
+          maxPendingDecisions: 5,
+        }),
+      authorized: () => Promise.resolve(true),
       proactiveRepository: createInMemoryProactiveRepo(),
       orchestrationRepository: createFakeOrchRepo().repo,
       authorizationService: createFakeAuthz(),

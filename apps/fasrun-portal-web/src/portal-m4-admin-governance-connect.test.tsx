@@ -172,6 +172,7 @@ describe('TC-UI-006: Admin Console M4 Governance & Connect Frontend (C1/C4/C6/C7
           'identity.nav.admin.watermark',
           'identity.nav.admin.mail',
           'identity.nav.admin.sms',
+          'orchestration.nav.admin.proactive_governance',
           'governance.nav.admin.budgets',
           'governance.nav.admin.audit',
           'governance.nav.admin.security',

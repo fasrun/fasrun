@@ -189,14 +189,24 @@ export function createOrchestrationWebPlugin(options: CreateOrchestrationWebPlug
         path: '/admin/proactive',
         title: '主动工作',
         requiredPermissions: ['automation.manage'],
-        render: (ctx) => (
-          <AdminProactiveWorkPage
-            orgName={options.getState().orgName}
-            currentActorName={ctx.memberDisplayName}
-            isOrgAdmin={ctx.effectivePermissions.has('member.manage')}
-            {...(options.getProactiveProps?.() ?? {})}
-          />
-        ),
+        render: () => <AdminProactiveWorkPage {...options.getProactiveProps?.()} />,
+      }),
+      createNavItemExtension({
+        id: 'orchestration.nav.admin.proactive_governance',
+        surface: 'admin',
+        group: 'main',
+        label: '主动工作治理',
+        path: '/admin/proactive-governance',
+        order: 75,
+        requiredPermissions: ['automation.manage', 'member.manage'],
+      }),
+      createPageExtension({
+        id: 'orchestration.page.admin.proactive_governance',
+        surface: 'admin',
+        path: '/admin/proactive-governance',
+        title: '主动工作治理',
+        requiredPermissions: ['automation.manage', 'member.manage'],
+        render: () => <AdminProactiveWorkPage {...options.getProactiveProps?.()} governance />,
       }),
       createNavItemExtension({
         id: 'orchestration.nav.admin.merge_rules',

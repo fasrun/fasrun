@@ -212,6 +212,11 @@ export function createScheduleRuleService(options: CreateScheduleRuleServiceOpti
       return options.repository.listScheduleRules(orgId, filter);
     },
 
+    async deleteRule({ orgId, ruleId, actorId, requestId }) {
+      if (!(await options.repository.deleteScheduleRule(orgId, ruleId)))
+        throw new FasrunError(ErrorCodes.NOT_FOUND, '规则不存在');
+      await options.audit.record({ orgId, actorId, requestId }, 'orchestration.schedule_rule.deleted', { ruleId });
+    },
     async updateRule(input): Promise<ScheduleRuleRecord> {
       const existing = await options.repository.getScheduleRuleById(input.orgId, input.ruleId);
       if (!existing) {

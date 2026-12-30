@@ -1,5 +1,6 @@
 // @vitest-environment happy-dom
 // TC-UI-009: Admin Console M5 Governance & Extensibility UI (C5 Plugins, C10 Proactive Work, C12 Risk-Tiered Merge Rules, C13 M5 Habits/Retention/Funnel/Attribution), role visibility matrix, and light/dark axe-core (SF-9 T009, D-8, R-entry-010, R-platform-023, R-orchestration-011, R-orchestration-012, R-insight-005).
+import { AdminProactiveWorkPage } from '@fasrun/plugin-orchestration-web';
 import axe from 'axe-core';
 import { act, type ReactElement } from 'react';
 import { createRoot } from 'react-dom/client';
@@ -104,57 +105,66 @@ describe('TC-UI-009: Admin Console M5 UI (C5 Plugins, C10 Proactive Work, C12 Me
     }
   });
 
-  it('R-entry-010.S1 C10 enforces org mode cap, shows org_admin auto confirmation dialog with audit, and converts/ignores observations', () => {
-    const app = renderApp(<PortalWorkbenchApp initialPath="/admin/proactive" rolePreset="org_admin" />);
+  it('C10 requires admin, confirmation and reason before automatic reception and confirms emergency stop', async () => {
+    const denied = renderApp(<AdminProactiveWorkPage governance />);
+    expect(denied.container.querySelector('button')).toBeNull();
+    denied.unmount();
+    const changes: unknown[] = [];
+    let ceiling: 'auto' | 'observe' = 'observe';
+    const app = renderApp(
+      <AdminProactiveWorkPage
+        governance
+        organization={{
+          orgId: 'one',
+          summary: () => Promise.resolve({ ceiling, confirmedBy: null, confirmedAt: null, teams: [] }),
+          policy: (payload) => {
+            changes.push(payload);
+            ceiling = 'auto';
+            return Promise.resolve();
+          },
+          stop: () => {
+            ceiling = 'observe';
+            changes.push('stop');
+            return Promise.resolve();
+          },
+        }}
+      />,
+    );
+    const button = (name: string) => [...document.querySelectorAll('button')].find((b) => b.textContent === name)!;
+    const click = (name: string) =>
+      act(async () => {
+        button(name).click();
+        await Promise.resolve();
+      });
     try {
-      expect(app.container.querySelector('[data-testid="page-admin-proactive"]')).not.toBeNull();
-
-      // Team cannot switch to auto while org cap is observe
-      act(() => {
-        (app.container.querySelector('[data-testid="c10-team-mode-auto"]') as HTMLButtonElement).click();
+      await act(async () => {
+        await Promise.resolve();
       });
-      expect(app.container.querySelector('[data-testid="c10-status-banner"]')?.textContent).toContain('422');
-
-      // Org admin switches org cap to auto -> confirmation dialog appears -> confirm writes audit
+      await click('自动');
+      expect(button('确认启用').disabled).toBe(true);
+      const input = document.querySelector<HTMLInputElement>('input[name=confirmReason]')!;
       act(() => {
-        (app.container.querySelector('[data-testid="c10-org-mode-auto"]') as HTMLButtonElement).click();
+        Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(input, '授权日常巡检');
+        input.dispatchEvent(new Event('input', { bubbles: true }));
       });
-      expect(app.container.querySelector('[data-testid="c10-auto-confirm-dialog"]')).not.toBeNull();
-      act(() => {
-        (app.container.querySelector('[data-testid="c10-confirm-auto-btn"]') as HTMLButtonElement).click();
-      });
-      expect(app.container.querySelector('[data-testid="c10-org-mode-label"]')?.textContent).toContain('自动');
-      expect(app.container.querySelector('[data-testid="c10-status-banner"]')?.textContent).toContain(
-        'orchestration.proactive_mode.changed',
-      );
-
-      // Convert first pending observation to work & ignore second
-      act(() => {
-        (
-          app.container.querySelector(
-            '[data-testid="c10-convert-obs-pro_01J0XINGHE0000000000000001"]',
-          ) as HTMLButtonElement
-        ).click();
-      });
-      expect(
-        app.container.querySelector('[data-testid="c10-obs-status-pro_01J0XINGHE0000000000000001"]')?.textContent,
-      ).toContain('已转为工作');
-
-      act(() => {
-        (
-          app.container.querySelector(
-            '[data-testid="c10-ignore-obs-pro_01J0XINGHE0000000000000002"]',
-          ) as HTMLButtonElement
-        ).click();
-      });
-      expect(
-        app.container.querySelector('[data-testid="c10-obs-status-pro_01J0XINGHE0000000000000002"]')?.textContent,
-      ).toContain('已忽略');
+      await click('确认启用');
+      expect(changes).toEqual([
+        {
+          scopeType: 'organization',
+          scopeRefId: 'one',
+          mode: 'auto',
+          orgAdminConfirmed: true,
+          confirmReason: '授权日常巡检',
+        },
+      ]);
+      await click('一键急停');
+      expect(changes).toHaveLength(1);
+      await click('确认急停');
+      expect(changes.at(-1)).toBe('stop');
     } finally {
       app.unmount();
     }
   });
-
   it('R-entry-010.S1 C12 blocks auto switch without observation records, allows with observations, and C13 renders M5 retention/funnel/intensity/attribution', () => {
     const c12 = renderApp(<PortalWorkbenchApp initialPath="/admin/merge-rules" rolePreset="org_admin" />);
     try {

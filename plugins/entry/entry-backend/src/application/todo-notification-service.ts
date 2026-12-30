@@ -70,6 +70,7 @@ export async function canHandleTodo(orgId: string, todo: TodoItem, actorId: stri
 }
 
 export interface CreateTodoNotificationServiceOptions {
+  readonly activeTeamSize?: (orgId: string, teamId: string) => Promise<number>;
   readonly expandAssignees?: (input: CreateTodoInput) => Promise<readonly string[]>;
   readonly canResolveTodo?: CanResolveTodo;
   /** Resolve current gate owners in one batch without rewriting the persisted assignment history. */
@@ -914,7 +915,7 @@ export function createTodoNotificationService(options: CreateTodoNotificationSer
       const saved = await options.repository.upsertTeamPendingLimit({
         orgId: input.orgId,
         teamId: input.teamId,
-        memberCount: input.memberCount,
+        memberCount: Math.max(1, (await options.activeTeamSize?.(input.orgId, input.teamId)) ?? input.memberCount),
         ...(input.maxPendingDecisions !== undefined ? { maxPendingDecisions: input.maxPendingDecisions } : {}),
         createdBy: input.actorId,
       });
@@ -939,7 +940,9 @@ export function createTodoNotificationService(options: CreateTodoNotificationSer
         options.repository.countPendingTodosForTeam(orgId, teamId),
         options.repository.getTeamPendingLimit(orgId, teamId),
       ]);
-      const maxPendingDecisions = limitRecord?.maxPendingDecisions ?? DEFAULT_PENDING_DECISIONS_PER_MEMBER;
+      const maxPendingDecisions =
+        limitRecord?.maxPendingDecisions ??
+        Math.max(1, (await options.activeTeamSize?.(orgId, teamId)) ?? 0) * DEFAULT_PENDING_DECISIONS_PER_MEMBER;
 
       // Human-initiated work is NEVER throttled by the team pending-decision cap (R-entry-004.S2).
       if (triggerSource === 'human') {

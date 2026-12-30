@@ -516,6 +516,39 @@ export function registerOrchestrationRoutes(
   );
 
   // --- Scheduled Task Rules (DBOS + Service Account + Team API) ---
+  server.delete(
+    prefix + '/schedules/:id',
+    {
+      config: {
+        fasrunAuth: {
+          permission: 'automation.manage',
+          risk: { readOnly: false, destructive: true, idempotent: true },
+          summary: 'Delete automation rule',
+        },
+      },
+    },
+    async (request, reply) => {
+      const principal = request.fasrunPrincipal;
+      if (!principal) return reply.code(401).send();
+      try {
+        const { id } = request.params as { id: string };
+        const scope = await managementScope(request, options);
+        const rule = await options.scheduleRuleService.getRule(principal.orgId, id);
+        if (!rule) return reply.code(404).send();
+        if (scope.forbidden || !scope.includes(rule) || !(await scope.write('automation.manage', rule.teamId)))
+          return reply.code(403).send();
+        await options.scheduleRuleService.deleteRule({
+          orgId: principal.orgId,
+          ruleId: id,
+          actorId: principal.memberId ?? principal.principalId,
+          requestId: String(request.id),
+        });
+        return reply.send({ ok: true });
+      } catch (error) {
+        return sendOrchestrationError(reply, error);
+      }
+    },
+  );
   server.get(
     `${prefix}/schedules`,
     {

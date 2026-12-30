@@ -1614,7 +1614,12 @@ function NewWorkForm({
               <SourceActions label={ruleSource ? '规则' : '对话'} reload={reload} back={backToDirect}>
                 {ruleSource
                   ? data.canManageAutomation && (
-                      <a className="wc-source-primary" href="/admin/proactive" target="_blank" rel="noreferrer">
+                      <a
+                        className="wc-source-primary"
+                        href={'/admin/team/proactive?team=' + encodeURIComponent(teamId)}
+                        target="_blank"
+                        rel="noreferrer"
+                      >
                         <Settings size={13} aria-hidden />
                         前往配置定时 / Webhook 规则 ↗
                       </a>

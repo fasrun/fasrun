@@ -17,6 +17,7 @@ import {
   createRbacRepository,
 } from '@fasrun/plugin-identity-backend';
 import { createTestDatabase, type TestDatabase } from '@fasrun/test-utils';
+import { createOrchestrationRepository } from '@fasrun/plugin-orchestration-backend';
 import pg from 'pg';
 import { pino } from 'pino';
 import { afterEach, describe, expect, inject, it } from 'vitest';
@@ -170,6 +171,18 @@ describe('SF-9 T003: Proactive Work Rules, 3-Tier Reception Mode & Observation C
     await host.backend.start();
     const server = host.backend.server;
 
+    for (const memberId of [orgAdmin.id, teamLead.id])
+      await directoryRepo.addMemberToTeam({ orgId: orgA.id, teamId: teamA.id, memberId, createdBy: 'sys' });
+    const setting = await host.knowledgeService.upsertRepoSetting({
+      orgId: orgA.id,
+      actorId: 'sys',
+      requestId: newId('req'),
+      payload: { repo: 'xinghe/payment', teamId: teamA.id, autonomyLevel: 'L1' },
+    });
+    expect(
+      (await host.todoNotificationService.checkTeamPendingDecisionCapacity(orgA.id, teamA.id, 'proactive'))
+        .maxPendingDecisions,
+    ).toBe(10);
     // 1. Team lead creates proactive rule (default mode is 'observe')
     const ruleRes = await server.inject({
       method: 'POST',
@@ -177,7 +190,7 @@ describe('SF-9 T003: Proactive Work Rules, 3-Tier Reception Mode & Observation C
       headers: { authorization: 'Bearer team-lead' },
       payload: {
         teamId: teamA.id,
-        projectId: 'prj_pay',
+        projectId: setting.id,
         name: 'Jira Auto Bug Triage',
         sourceSystem: 'jira',
         repoPattern: 'xinghe/*',
@@ -255,12 +268,61 @@ describe('SF-9 T003: Proactive Work Rules, 3-Tier Reception Mode & Observation C
     expect(ignRes.statusCode).toBe(200);
     expect(ignRes.json<{ observation: { status: string } }>().observation.status).toBe('ignored');
 
+    const root = '/api/orchestration/v1/proactive/';
+    const headers = { authorization: 'Bearer org-admin' };
+    const evaluate = (externalEventId: string, extra: Record<string, unknown> = {}) =>
+      server.inject({
+        method: 'POST',
+        url: root + 'evaluate',
+        headers,
+        payload: {
+          teamId: teamA.id,
+          sourceSystem: 'jira',
+          externalEventId,
+          repo: 'xinghe/payment',
+          title: '缺陷诊断',
+          labels: ['bug-auto'],
+          fields: { severity: 'P1' },
+          ...extra,
+        },
+      });
+    expect((await evaluate('fake', { explicitRequesterId: teamLead.id })).statusCode).toBe(422);
+    const otherTeam = await directoryRepo.createTeam({
+      orgId: orgA.id,
+      name: '结算组',
+      slug: 'settlement',
+      createdBy: 'sys',
+    });
+    await host.knowledgeService.upsertRepoSetting({
+      orgId: orgA.id,
+      actorId: 'sys',
+      requestId: newId('req'),
+      payload: { repo: 'xinghe/other', teamId: otherTeam.id, autonomyLevel: 'L1' },
+    });
+    const invalid = await evaluate('wrong-repo', { repo: 'xinghe/other' });
+    expect(
+      (
+        await server.inject({
+          method: 'POST',
+          url: root + 'observations/' + invalid.json<{ observation: { id: string } }>().observation.id + '/convert',
+          headers,
+          payload: {},
+        })
+      ).statusCode,
+    ).toBe(422);
+    const observed = (await evaluate('XH-503')).json<{ observation: { id: string } }>().observation;
     // 3. R-orchestration-011.S2: Team trying auto under org observe ceiling -> 422
     const loosenRes = await server.inject({
       method: 'PUT',
       url: '/api/orchestration/v1/proactive/policy',
       headers: { authorization: 'Bearer team-lead' },
-      payload: { scopeType: 'team', scopeRefId: teamA.id, mode: 'auto', orgAdminConfirmed: true },
+      payload: {
+        scopeType: 'team',
+        scopeRefId: teamA.id,
+        mode: 'auto',
+        orgAdminConfirmed: true,
+        confirmReason: '确认自动接收',
+      },
     });
     expect(loosenRes.statusCode).toBe(422);
 
@@ -282,7 +344,13 @@ describe('SF-9 T003: Proactive Work Rules, 3-Tier Reception Mode & Observation C
       method: 'PUT',
       url: '/api/orchestration/v1/proactive/policy',
       headers: { authorization: 'Bearer org-admin' },
-      payload: { scopeType: 'team', scopeRefId: teamA.id, mode: 'auto', orgAdminConfirmed: true },
+      payload: {
+        scopeType: 'team',
+        scopeRefId: teamA.id,
+        mode: 'auto',
+        orgAdminConfirmed: true,
+        confirmReason: '确认自动接收',
+      },
     });
     expect(teamAuto.statusCode).toBe(200);
 
@@ -305,6 +373,88 @@ describe('SF-9 T003: Proactive Work Rules, 3-Tier Reception Mode & Observation C
     expect(autoWorkRes.statusCode).toBe(200);
     expect(autoWorkRes.json<{ decision: string }>().decision).toBe('auto_work_created');
 
+    const workId = autoWorkRes.json<{ work: { id: string } }>().work.id;
+    expect((await evaluate('XH-503')).json()).toMatchObject({ decision: 'auto_work_created', work: { id: workId } });
+    expect((await evaluate('simulated-only', { simulate: true })).json()).toMatchObject({
+      decision: 'simulated',
+      effectiveMode: 'auto',
+    });
+    const items = (await server.inject({ method: 'GET', url: root + 'observations', headers })).json<{
+      items: { externalEventId: string }[];
+    }>().items;
+    expect(items.some((o) => o.externalEventId === 'simulated-only')).toBe(false);
+
+    expect(
+      (await host.todoNotificationService.listTodos({ orgId: orgA.id, workId })).some((t) =>
+        t.gateId.startsWith('intake:'),
+      ),
+    ).toBe(false);
+    expect(
+      (await server.inject({ method: 'GET', url: root + 'observations?status=converted', headers })).json<{
+        items: unknown[];
+      }>().items,
+    ).toContainEqual(expect.objectContaining({ id: observed.id, convertedWorkId: workId }));
+    expect(
+      (
+        await createOrchestrationRepository(createDatabaseService(appPool, 'orchestration')).listStepRunsByWork(
+          orgA.id,
+          workId,
+        )
+      ).length,
+    ).toBeGreaterThan(0);
+    const rule = ruleRes.json<{ rule: { id: string; preAuthorizationRecordId: string } }>().rule;
+    for (const sourceSystem of ['feishu', 'feishu_group']) {
+      const res = await server.inject({
+        method: 'POST',
+        url: root + 'rules',
+        headers,
+        payload: { teamId: teamA.id, projectId: setting.id, name: sourceSystem, sourceSystem },
+      });
+      expect(res.statusCode, res.body).toBe(201);
+      expect((await evaluate('only-' + sourceSystem, { sourceSystem })).json()).toMatchObject({
+        decision: 'observed',
+        observation: { status: 'pending' },
+      });
+      expect(
+        (
+          await server.inject({
+            method: 'DELETE',
+            url: root + 'rules/' + res.json<{ rule: { id: string; preAuthorizationRecordId: string } }>().rule.id,
+            headers,
+          })
+        ).statusCode,
+      ).toBe(200);
+    }
+    for (const suspended of [true, false]) {
+      const client = await appPool.connect();
+      try {
+        await client.query('BEGIN');
+        await client.query("select set_config('fasrun.org_id',$1,true)", [orgA.id]);
+        await client.query('UPDATE identity.member SET deactivated_at=now(), suspended=$1 WHERE id=$2', [
+          suspended,
+          teamLead.id,
+        ]);
+        await client.query('COMMIT');
+      } finally {
+        client.release();
+      }
+      expect((await evaluate('inactive-' + suspended)).json()).toMatchObject({
+        decision: 'observed',
+        observation: { status: 'pending', payload: { reason: '预授权已失效，请重新检查规则授权' } },
+      });
+    }
+    await directoryRepo.reactivateMember(orgA.id, teamLead.id, orgAdmin.id);
+    await authRecordRepo.insertAuthorizationRevocation({
+      orgId: orgA.id,
+      authorizationRecordId: rule.preAuthorizationRecordId,
+      revokedBy: orgAdmin.id,
+      createdBy: orgAdmin.id,
+      reason: '权限回收',
+    });
+    expect((await evaluate('revoked')).json()).toMatchObject({
+      decision: 'observed',
+      observation: { payload: { reason: '预授权已失效，请重新检查规则授权' } },
+    });
     // Set team pending decision limit = 1 and create 1 pending todo -> proactive auto pauses, explicit request succeeds!
     await host.todoNotificationService.configureTeamPendingLimit({
       orgId: orgA.id,
@@ -351,7 +501,7 @@ describe('SF-9 T003: Proactive Work Rules, 3-Tier Reception Mode & Observation C
     expect(pausedRes.statusCode).toBe(200);
     expect(pausedRes.json<{ decision: string }>().decision).toBe('paused_by_pending_limit');
 
-    // Explicit human request bypasses pending limit!
+    // Neither public alias can impersonate a human.
     const explicitRes = await server.inject({
       method: 'POST',
       url: '/api/orchestration/v1/proactive/events/evaluate',
@@ -368,7 +518,39 @@ describe('SF-9 T003: Proactive Work Rules, 3-Tier Reception Mode & Observation C
         explicitRequesterId: teamLead.id,
       },
     });
-    expect(explicitRes.statusCode).toBe(200);
-    expect(explicitRes.json<{ decision: string }>().decision).toBe('explicit_request_accepted');
+    expect(explicitRes.statusCode).toBe(422);
+    const pending = await server.inject({ method: 'GET', url: root + 'observations?status=pending', headers });
+    expect(pending.json<{ items: unknown[] }>().items).toContainEqual(
+      expect.objectContaining({
+        externalEventId: 'XH-504',
+        payload: expect.objectContaining({ reason: '团队待决定数量已达上限' }) as unknown,
+      }),
+    );
+    for (const [method, path] of [
+      ['GET', 'organization-summary'],
+      ['POST', 'organization-emergency-stop'],
+    ] as const) {
+      expect(
+        (await server.inject({ method, url: root + path, headers: { authorization: 'Bearer team-lead' } })).statusCode,
+      ).toBe(403);
+    }
+    const stopped = await server.inject({ method: 'POST', url: root + 'organization-emergency-stop', headers });
+    expect(stopped.json()).toMatchObject({ mode: 'observe' });
+    const summary = (await server.inject({ method: 'GET', url: root + 'organization-summary', headers })).json<{
+      teams: { teamId: string }[];
+    }>();
+    expect(summary.teams).toHaveLength(2);
+    expect(summary.teams.find((team) => team.teamId === teamA.id)).toMatchObject({
+      mode: 'auto',
+      effectiveMode: 'observe',
+      enabledRules: 1,
+      maxPendingDecisions: 1,
+    });
+    expect(summary).toMatchObject({
+      ceiling: 'observe',
+      confirmedBy: orgAdmin.name,
+    });
+    expect((await server.inject({ method: 'DELETE', url: root + 'rules/' + rule.id, headers })).statusCode).toBe(200);
+    expect((await evaluate('deleted')).json<{ decision: string }>().decision).toBe('unmatched');
   });
 });

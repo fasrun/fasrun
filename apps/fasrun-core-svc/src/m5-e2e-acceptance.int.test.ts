@@ -713,13 +713,19 @@ describe('SF-9 T010: M5 Full-Chain End-to-End Acceptance across all 8 P3 Use Cas
     // ═════════════════════════════════════════════════════════════════════════
     // UC-10 (R-orchestration-011): Proactive work rules, 3-tier receive mode & observation triage loop
     // ═════════════════════════════════════════════════════════════════════════
+    const billing = await coreHost.knowledgeService.upsertRepoSetting({
+      orgId: orgA.id,
+      actorId: 'sys',
+      requestId: newId('req'),
+      payload: { repo: 'xinghe/billing-api', teamId: teamProduct.id, autonomyLevel: 'L1' },
+    });
     const proRuleRes = await server.inject({
       method: 'POST',
       url: '/api/orchestration/v1/proactive/rules',
       headers: { authorization: 'Bearer tok-team-lead' },
       payload: {
         teamId: teamProduct.id,
-        projectId: 'prj_billing',
+        projectId: billing.id,
         name: 'P1 缺陷主动分诊',
         sourceSystem: 'jira',
         repoPattern: 'xinghe/*',
@@ -780,7 +786,13 @@ describe('SF-9 T010: M5 Full-Chain End-to-End Acceptance across all 8 P3 Use Cas
           method: 'PUT',
           url: '/api/orchestration/v1/proactive/policy',
           headers: { authorization: 'Bearer tok-org-admin' },
-          payload: { scopeType: 'organization', scopeRefId: orgA.id, mode: 'auto', orgAdminConfirmed: true },
+          payload: {
+            scopeType: 'organization',
+            scopeRefId: orgA.id,
+            mode: 'auto',
+            orgAdminConfirmed: true,
+            confirmReason: '确认自动接收',
+          },
         })
       ).statusCode,
     ).toBe(200);

@@ -61,6 +61,54 @@ export function registerProactiveWorkRoutes(
 ): void {
   const prefix = (options.prefix ?? '').replace(/\/+$/, '');
   const svc = options.proactiveWorkService;
+  for (const read of [true, false]) {
+    server.route({
+      method: read ? 'GET' : 'POST',
+      url: prefix + '/proactive/' + (read ? 'organization-summary' : 'organization-emergency-stop'),
+      config: {
+        fasrunAuth: {
+          permission: 'automation.manage',
+          risk: { readOnly: read, destructive: !read, idempotent: true },
+          summary: read ? 'Organization proactive work summary' : 'Stop automatic work across organization',
+        },
+      },
+      async handler(request, reply) {
+        const p = request.fasrunPrincipal;
+        if (!p) return reply.code(401).send();
+        if (p.serviceScope || options.teamScope?.(request)) return reply.code(403).send();
+        try {
+          const actor = p.memberId ?? p.principalId;
+          return reply.send(
+            read
+              ? await svc.organizationSummary(p.orgId, actor)
+              : await svc.emergencyStop(p.orgId, actor, String(request.id)),
+          );
+        } catch (error) {
+          return sendProactiveError(reply, error);
+        }
+      },
+    });
+  }
+  server.get(
+    prefix + '/proactive/sources',
+    {
+      config: {
+        fasrunAuth: {
+          permission: 'automation.manage',
+          risk: { readOnly: true, destructive: false, idempotent: true },
+          summary: 'Check team event sources',
+        },
+      },
+    },
+    async (request, reply) => {
+      const p = request.fasrunPrincipal;
+      if (!p) return reply.code(401).send();
+      const scope = await managementScope(request, options);
+      if (!scope.teamId || scope.forbidden || !(await scope.write('automation.manage', scope.teamId)))
+        return reply.code(403).send();
+      return reply.send(await svc.teamSources(p.orgId, scope.teamId));
+    },
+  );
 
   server.get(
     `${prefix}/proactive/policy`,
@@ -119,6 +167,41 @@ export function registerProactiveWorkRoutes(
     },
   );
 
+  server.delete(
+    prefix + '/proactive/rules/:id',
+    {
+      config: {
+        fasrunAuth: {
+          permission: 'automation.manage',
+          risk: { readOnly: false, destructive: true, idempotent: true },
+          summary: 'Delete automation rule',
+        },
+      },
+    },
+    async (request, reply) => {
+      const principal = request.fasrunPrincipal;
+      if (!principal) return reply.code(401).send();
+      try {
+        const { id } = request.params as { id: string };
+        const scope = await managementScope(request, options);
+        const rule = svc.getRule
+          ? await svc.getRule(principal.orgId, id)
+          : (await svc.listRules(principal.orgId)).find((r) => r.id === id);
+        if (!rule) return reply.code(404).send();
+        if (scope.forbidden || !scope.includes(rule) || !(await scope.write('automation.manage', rule.teamId)))
+          return reply.code(403).send();
+        await svc.deleteRule({
+          orgId: principal.orgId,
+          ruleId: id,
+          actorId: principal.memberId ?? principal.principalId,
+          requestId: String(request.id),
+        });
+        return reply.send({ ok: true });
+      } catch (error) {
+        return sendProactiveError(reply, error);
+      }
+    },
+  );
   server.get(
     `${prefix}/proactive/rules`,
     {

@@ -2162,42 +2162,10 @@ function Workspace({
           defaultAutonomyLevel: r.autonomyLevel,
         })),
       onCreateWorkSubmit: (values) => createWorkSubmitRef.current(values),
-      getProactiveProps: () =>
-        pageSession
-          ? {
-              readOnly: true,
-              teamName: orchStateRef.current.teamName,
-              pendingCount: operationalRef.current.snapshot?.runtime?.waiting ?? 0,
-              initialRules: [],
-              initialObservations: [],
-              ...adminRef.current.data?.admin.proactive,
-              organizationTimezone: activeOrgScope?.timezone ?? 'Asia/Shanghai',
-            }
-          : {
-              onAuditNotice: (msg) => notify(msg),
-              onConvertObservationToWork: (obs, createdKey) => {
-                const target = activeTeamScope ?? activeOrgScope?.teams[0];
-                if (!target) return;
-                const workId = `wrk_pro_${Date.now()}`;
-                setAllPortalWorks((prev) => [
-                  {
-                    id: workId,
-                    key: createdKey,
-                    orgId,
-                    teamId: target.teamId,
-                    teamName: target.name,
-                    title: obs.title,
-                    repository: obs.repository,
-                    triggerMemberName: persona.displayName,
-                    status: 'specifying',
-                    autonomyLevel: 'L2',
-                    lastExecutionFailed: false,
-                    activeDurationMs: 0,
-                  },
-                  ...prev,
-                ]);
-              },
-            },
+      getProactiveProps: () => ({
+        ...adminRef.current.data?.admin.proactive,
+        organizationTimezone: displayScope?.timezone ?? 'Asia/Shanghai',
+      }),
       getMergeRulesProps: () =>
         pageSession
           ? { readOnly: true, initialRules: [], initialAssessments: [], ...adminRef.current.data?.admin.merge }
@@ -2432,7 +2400,7 @@ function Workspace({
     authSession,
     pageSession,
     refreshScopeData,
-    activeOrgScope?.timezone,
+    displayScope?.timezone,
     configApi,
     center,
     teamAdmin,
@@ -2470,6 +2438,7 @@ function Workspace({
           .getVisibleNavItems('admin', navPermissions)
           .filter(
             (item) =>
+              (item.path !== '/admin/proactive-governance' || center.roles.includes('org_admin')) &&
               (teamAdmin ? teamPages : orgPages).includes(item.path.slice(7)) &&
               (!teamAdmin ||
                 item.path !== '/admin/usage-insights' ||

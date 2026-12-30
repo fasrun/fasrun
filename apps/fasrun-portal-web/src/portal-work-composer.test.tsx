@@ -734,7 +734,7 @@ it.each(['light', 'dark'] as const)(
       await check();
       click(sourceTabs[3]);
       expect(container.querySelector('.wc-rule-field')?.textContent).toContain('当前仓库暂无已启用的定时规则');
-      expect(container.querySelector('.wc-rule-field a')?.getAttribute('href')).toBe('/admin/proactive');
+      expect(container.querySelector('.wc-rule-field a')?.getAttribute('href')).toBe('/admin/team/proactive?team=team');
       await check();
       const calls = vi.mocked(base.onSubmit).mock.calls.length;
       click(container.querySelector('[data-testid=create-work-submit]'));
@@ -1195,7 +1195,31 @@ it.each(['light', 'dark'] as const)(
     const base = '/api/orchestration/v1/';
     const accounts = '/api/identity/v1/service-accounts';
     const records: Record<string, object[]> = { '/api/knowledge/v1/repo-settings': [{ teamId, repo, id: 'project' }] };
-    const get = <T,>(url: string) => Promise.resolve({ items: records[url.split('?')[0]!] ?? [] } as T);
+    const reads: string[] = [];
+    records[base + 'proactive/observations'] = [
+      {
+        orgId,
+        teamId,
+        ruleName: '告警',
+        title: '受理的事件',
+        id: 'obs',
+        status: 'pending',
+        sourceSystem: 'GitHub',
+        repo,
+        createdAt: new Date().toISOString(),
+        confidence: 'high',
+        payload: {},
+        observationCode: 'OBS-100',
+      },
+    ];
+    const get = <T,>(url: string) => {
+      reads.push(url);
+      return Promise.resolve({
+        items: records[url.split('?')[0]!] ?? [],
+        capacity: { pendingCount: 1, maxPendingDecisions: 15 },
+        github: true,
+      } as T);
+    };
     const writes: { url: string; body: object; method: string }[] = [];
     const write = <T,>(url: string, body: object, method: string) => {
       writes.push({ url, body, method });
@@ -1205,11 +1229,8 @@ it.each(['light', 'dark'] as const)(
         return Promise.resolve({ serviceAccount: row } as T);
       }
       if (url.endsWith('/trigger')) return Promise.resolve({ status: 'triggered', work: { workKey: 'WRK-123' } } as T);
-      if (url.endsWith('/evaluate')) {
-        const observation = { orgId, teamId, ruleName: '告警', title: '受理的事件', id: 'obs', status: 'pending' };
-        records[base + 'proactive/observations'] = [observation];
-        return Promise.resolve({ decision: 'observed', observation } as T);
-      }
+      if (url.endsWith('/evaluate')) return Promise.resolve({ decision: 'simulated', ruleName: '告警' } as T);
+      if (method === 'DELETE') records[url.slice(0, url.lastIndexOf('/'))] = [];
       if (method === 'POST') records[url] = [row];
       return Promise.resolve({} as T);
     };
@@ -1247,7 +1268,40 @@ it.each(['light', 'dark'] as const)(
           </FasrunThemeProvider>,
         );
       });
-      await click('+ 新建定时规则');
+      expect(props.proactive?.automation?.admin).toBe(true);
+      expect([...el.querySelectorAll('button')].find((b) => b.textContent === '自动')?.disabled).toBe(true);
+      records[base + 'proactive/policy'] = [
+        { orgId, scopeType: 'organization', scopeRefId: orgId, mode: 'auto' },
+        { orgId, scopeType: 'team', scopeRefId: teamId, mode: 'observe' },
+      ];
+      await click('调整上限');
+      el.querySelector<HTMLInputElement>('input[name=limit]')!.value = '18';
+      await click('确认调整');
+      expect(writes.at(-1)).toMatchObject({
+        method: 'PUT',
+        url: '/api/entry/v1/team-pending-limits/' + teamId,
+        body: { maxPendingDecisions: 18 },
+      });
+      await click('自动');
+      const reason = el.querySelector<HTMLInputElement>('input[name=confirmReason]')!;
+      act(() => {
+        Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(reason, '团队日常巡检');
+        reason.dispatchEvent(new Event('input', { bubbles: true }));
+      });
+      await click('确认启用');
+      expect(writes.at(-1)).toMatchObject({
+        method: 'PUT',
+        url: base + 'proactive/policy',
+        body: {
+          scopeType: 'team',
+          scopeRefId: teamId,
+          mode: 'auto',
+          confirmReason: '团队日常巡检',
+          orgAdminConfirmed: true,
+        },
+      });
+      await click('定时任务规则（Cron）');
+      await click('新建定时规则');
       await click('一键生成默认服务账号');
       await check();
       await save('巡检');
@@ -1260,16 +1314,64 @@ it.each(['light', 'dark'] as const)(
       expect(el.textContent).toContain('WRK-123');
       await click('停用');
       expect(writes.at(-1)).toMatchObject({ method: 'PUT', body: { enabled: false } });
-      await click('+ 新建 Webhook 规则');
+      await click('主动工作规则');
+      await click('新建主动工作规则');
+      await click('添加字段');
+      for (const [key, value] of Object.entries({
+        repoPattern: 'team/*',
+        priority: '79',
+        key0: 'severity',
+        value0: 'P1',
+        labels: 'bug，triage',
+      })) {
+        el.querySelector<HTMLInputElement>('input[name=' + key + ']')!.value = value;
+      }
       await save('告警');
       expect(writes.at(-1)).toMatchObject({
         method: 'POST',
         url: base + 'proactive/rules',
-        body: { sourceSystem: 'GitHub', repoPattern: repo },
+        body: {
+          sourceSystem: 'GitHub',
+          repoPattern: 'team/*',
+          priority: 79,
+          matchFields: { severity: 'P1' },
+          matchLabels: ['bug', 'triage'],
+        },
       });
+      await click('编辑');
+      await save('调整规则');
+      expect(writes.at(-1)).toMatchObject({ method: 'PATCH', body: { name: '调整规则' } });
+      await click('模拟事件');
       await click('模拟发送测试事件');
-      expect(writes.at(-1)).toMatchObject({ method: 'POST', url: base + 'proactive/evaluate', body: { repo, teamId } });
+      expect(writes.at(-1)).toMatchObject({
+        method: 'POST',
+        url: base + 'proactive/evaluate',
+        body: { repo, teamId, simulate: true },
+      });
+      expect(el.textContent).toContain('模拟命中');
+      await click('删除');
+      await click('确认删除');
+      expect(writes.at(-1)).toMatchObject({ method: 'DELETE', url: base + 'proactive/rules/created' });
+      await click('本来会接的工作（观察记录）');
       expect(el.textContent).toContain('受理的事件');
+      await click('全部状态');
+      await act(async () => {
+        [...document.querySelectorAll<HTMLElement>('[role=option]')].find((o) => o.textContent === '待研判')!.click();
+        await Promise.resolve();
+      });
+      expect(reads.at(-1)).toContain('status=pending');
+      await click('转为工作');
+      await click('确认转为工作');
+      expect(writes.at(-1)).toMatchObject({
+        url: base + 'proactive/observations/obs/convert',
+        body: { workType: 'feature' },
+      });
+      await click('忽略');
+      await click('确认忽略');
+      expect(writes.at(-1)).toMatchObject({
+        url: base + 'proactive/observations/obs/ignore',
+        body: { reason: '重复事件' },
+      });
       await check();
     } finally {
       act(() => root.unmount());

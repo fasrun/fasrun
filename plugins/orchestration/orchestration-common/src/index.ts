@@ -56,6 +56,8 @@ export {
   type CreateProactiveRulePayload,
   type EvaluateProactiveEventPayload,
   type IgnoreProactiveObservationPayload,
+  proactiveMetrics,
+  type ProactiveOrganizationSummary,
   type ProactiveConfidence,
   type ProactiveEventEvaluationResult,
   type ProactiveMode,

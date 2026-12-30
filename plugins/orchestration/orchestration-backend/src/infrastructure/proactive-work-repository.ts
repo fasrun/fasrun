@@ -103,6 +103,7 @@ export interface ProactiveWorkRepository {
 
   listRules(orgId: string, filter?: { readonly teamId?: string }): Promise<readonly ProactiveRuleRecord[]>;
   getRuleById(orgId: string, ruleId: string): Promise<ProactiveRuleRecord | undefined>;
+  deleteRule(orgId: string, ruleId: string): Promise<boolean>;
   insertRule(input: {
     readonly orgId: string;
     readonly teamId: string;
@@ -155,6 +156,7 @@ export interface ProactiveWorkRepository {
     readonly payload: Readonly<Record<string, unknown>>;
     readonly createdBy: string;
   }): Promise<ProactiveObservationRecord>;
+  recordFallback(orgId: string, id: string, payload: Record<string, unknown>): Promise<ProactiveObservationRecord>;
   updateObservationDecision(input: {
     readonly orgId: string;
     readonly observationId: string;
@@ -266,6 +268,18 @@ export function createProactiveWorkRepository(db: OrgScopedDatabaseService): Pro
       });
     },
 
+    deleteRule(orgId, ruleId) {
+      return db.withOrg(
+        orgId,
+        async (tx) =>
+          (
+            await tx
+              .delete(proactiveRule)
+              .where(and(eq(proactiveRule.orgId, orgId), eq(proactiveRule.id, ruleId)))
+              .returning({ id: proactiveRule.id })
+          ).length > 0,
+      );
+    },
     insertRule(input) {
       return db.withOrg(input.orgId, async (tx) => {
         const [inserted] = await tx
@@ -395,6 +409,23 @@ export function createProactiveWorkRepository(db: OrgScopedDatabaseService): Pro
       });
     },
 
+    recordFallback(orgId, id, payload) {
+      return db.withOrg(orgId, async (tx) => {
+        const [row] = await tx
+          .update(proactiveObservation)
+          .set({ payload, updatedAt: new Date() })
+          .where(
+            and(
+              eq(proactiveObservation.orgId, orgId),
+              eq(proactiveObservation.id, id),
+              eq(proactiveObservation.status, 'pending'),
+            ),
+          )
+          .returning();
+        if (!row) throw new Error('Observation already decided');
+        return toObservation(row);
+      });
+    },
     updateObservationDecision(input) {
       return db.withOrg(input.orgId, async (tx) => {
         const [existing] = await tx
@@ -414,7 +445,13 @@ export function createProactiveWorkRepository(db: OrgScopedDatabaseService): Pro
             updatedAt: new Date(),
             version: existing.version + 1,
           })
-          .where(and(eq(proactiveObservation.orgId, input.orgId), eq(proactiveObservation.id, input.observationId)))
+          .where(
+            and(
+              eq(proactiveObservation.orgId, input.orgId),
+              eq(proactiveObservation.id, input.observationId),
+              eq(proactiveObservation.status, 'pending'),
+            ),
+          )
           .returning();
         return updated ? toObservation(updated) : undefined;
       });

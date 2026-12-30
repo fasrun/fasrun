@@ -10,15 +10,7 @@ export {
   type MergeRiskAssessmentView,
   type MergeRuleModeView,
 } from './AdminMergeRulesPage.js';
-export {
-  AdminProactiveWorkPage,
-  XINGHE_PROACTIVE_OBSERVATIONS,
-  XINGHE_PROACTIVE_RULES,
-  type AdminProactiveWorkPageProps,
-  type ProactiveObservationView,
-  type ProactiveReceiveMode,
-  type ProactiveRuleView,
-} from './AdminProactiveWorkPage.js';
+export { AdminProactiveWorkPage, type AdminProactiveWorkPageProps } from './AdminProactiveWorkPage.js';
 export {
   CreateWorkPage,
   type CreateWorkAutonomyLevel,

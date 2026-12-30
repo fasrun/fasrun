@@ -346,6 +346,7 @@ export interface OrchestrationRepository {
     readonly createdBy: string;
   }): Promise<PlanCacheEntry>;
   recordPlanCacheHit(orgId: string, cacheId: string): Promise<PlanCacheEntry | undefined>;
+  deleteScheduleRule(orgId: string, ruleId: string): Promise<boolean>;
   insertScheduleRule(input: {
     readonly orgId: string;
     readonly teamId: string;
@@ -1103,6 +1104,18 @@ export function createOrchestrationRepository(database: OrgScopedDatabaseService
       });
     },
 
+    deleteScheduleRule(orgId, ruleId) {
+      return database.withOrg(
+        orgId,
+        async (tx) =>
+          (
+            await tx
+              .delete(scheduleRule)
+              .where(and(eq(scheduleRule.orgId, orgId), eq(scheduleRule.id, ruleId)))
+              .returning({ id: scheduleRule.id })
+          ).length > 0,
+      );
+    },
     async insertScheduleRule(input) {
       return database.withOrg(input.orgId, async (tx) => {
         const [inserted] = await tx

@@ -424,7 +424,13 @@ it('validates work edits, admits scheduled and proactive work, and links real ru
     expect(stale.statusCode).toBe(403);
     await post(
       proactive + 'policy',
-      { scopeType: 'organization', scopeRefId: orgId, mode: 'auto', orgAdminConfirmed: true },
+      {
+        scopeType: 'organization',
+        scopeRefId: orgId,
+        mode: 'auto',
+        orgAdminConfirmed: true,
+        confirmReason: '确认自动接收',
+      },
       'PUT',
     );
     await host.todoNotificationService.configureTeamPendingLimit({
@@ -606,13 +612,13 @@ it('validates work edits, admits scheduled and proactive work, and links real ru
     const mode = async (mode: 'observe' | 'off' | 'auto') =>
       post(
         proactive + 'policy',
-        { scopeType: 'organization', scopeRefId: orgId, mode, orgAdminConfirmed: true },
+        { scopeType: 'organization', scopeRefId: orgId, mode, orgAdminConfirmed: true, confirmReason: '确认自动接收' },
         'PUT',
       );
     await mode('off');
-    expect((await incoming('github', 501, 'off')).intake).toBe('unmanaged');
+    expect((await incoming('github', 501, 'off')).intake).toBe('ignored_mode_off');
     await mode('observe');
-    await incoming('github', 502, 'observe');
+    expect((await incoming('github', 502, 'observe')).intake).toBe('observed');
     const observations = await server.inject({ url: '/api/' + proactive + 'observations', method: 'GET', headers });
     expect(observations.body).toContain('入站 502');
     expect(observations.body).not.toMatch(/入站 501|never-show|private body/);
@@ -625,8 +631,8 @@ it('validates work edits, admits scheduled and proactive work, and links real ru
       name: 'Jira 缺陷',
       matchLabels: ['bug'],
     });
-    expect((await incoming('jira', 503, 'jira-auto')).intake).toBe('accepted');
-    expect((await incoming('github', 504, 'gh-auto')).intake).toBe('accepted');
+    expect((await incoming('jira', 503, 'jira-auto')).intake).toBe('auto_work_created');
+    expect((await incoming('github', 504, 'gh-auto')).intake).toBe('auto_work_created');
     await incoming('github', 504, 'gh-again');
     const received = (await repository.listWorks(orgId)).filter((w) => w.title.startsWith('入站 '));
     expect(received).toHaveLength(2);

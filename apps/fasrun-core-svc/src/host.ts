@@ -1231,7 +1231,11 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
               confidence: 'medium',
             },
           });
-          return result.decision === 'auto_work_created' ? 'accepted' : 'unmanaged';
+          return result.decision === 'explicit_request_accepted'
+            ? 'accepted'
+            : result.decision === 'simulated'
+              ? 'unmatched'
+              : result.decision;
         }
         const externalId = assignment ? body.payloadSummary.assignedBy : body.payloadSummary.githubUserId;
         const link =
@@ -1679,6 +1683,10 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
     afterCommit?: (fn: () => void) => void,
   ): TodoNotificationService {
     return createTodoNotificationService({
+      activeTeamSize: async (orgId, teamId) =>
+        (await identityDirectoryRepo.listMembersInTeam(orgId, teamId)).filter(
+          (m) => m.deactivatedAt === null && !m.suspended,
+        ).length,
       repository,
       visibleTeams: entryTeamIds,
       canResolveTodo,
@@ -3880,6 +3888,61 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
   function proactive(db: OrgScopedDatabaseService, entry: OrgScopedDatabaseService) {
     return createProactiveWorkService({
       proactiveRepository: createProactiveWorkRepository(db),
+      async projectFor(orgId, teamId, repo) {
+        const setting = await knowledgeRepo.getRepoSetting(orgId, repo);
+        return setting?.teamId === teamId ? setting.id : undefined;
+      },
+      teams: async (orgId) => (await identityDirectoryRepo.listTeams(orgId)).filter((t) => !t.deactivatedAt),
+      memberName: async (orgId, id) => (await identityDirectoryRepo.getMemberById(orgId, id))?.name,
+      async teamSources(orgId, teamId) {
+        const [settings, integrations] = await Promise.all([
+          knowledgeRepo.listRepoSettings(orgId),
+          connectRepo.listIntegrations(orgId),
+        ]);
+        const ready = (provider: string) =>
+          integrations.some(
+            (i) =>
+              i.provider === provider &&
+              !i.disabledAt &&
+              i.healthStatus === 'healthy' &&
+              settings.some((s) => s.teamId === teamId && ticketIntegration(i, s.repo, teamId)),
+          );
+        return { github: ready('github'), jira: ready('jira') };
+      },
+      async authorized(orgId, teamId, principalId, requestId, recordId) {
+        const member = await identityDirectoryRepo.getMemberById(orgId, principalId);
+        if (!member || member.suspended || member.deactivatedAt !== null) return false;
+        if (recordId !== undefined) {
+          const [auth, revoked] = await Promise.all([
+            identityAuthorizationRepo.findAuthorizationRecordById(orgId, recordId),
+            identityAuthorizationRepo.findRevocationByRecordId(orgId, recordId),
+          ]);
+          if (
+            !auth ||
+            revoked ||
+            auth.principalId !== principalId ||
+            auth.scopeType !== 'team' ||
+            auth.scopeRefId !== teamId ||
+            !auth.grantedPermissions.includes('work.create')
+          )
+            return false;
+        } else if (
+          !(await identityDirectoryRepo.listTeamsForMember(orgId, principalId)).some(
+            (t) => t.id === teamId && !t.deactivatedAt,
+          )
+        )
+          return false;
+        return (
+          await identityAuthzService.check({
+            orgId,
+            principalId,
+            principalKind: 'member',
+            scope: { orgId, teamId },
+            permission: recordId ? 'automation.manage' : 'work.create',
+            requestId,
+          })
+        ).allowed;
+      },
       resolveWorkflow: async (orgId, event) =>
         (await resolveWorkflow(orgId, { ...event, workType: 'feature' }, { source: 'webhook' }))?.id,
       onWorkCreated: (work, teamId, requestId) => notifyIntake(entry, work, teamId, requestId),
@@ -3887,8 +3950,12 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
       authorizationService: identityAuthorizationService,
       audit,
       resolveIsOrgAdmin: async (orgId, actorId) => {
+        const member = await identityDirectoryRepo.getMemberById(orgId, actorId);
+        if (!member || member.deactivatedAt !== null || member.suspended) return false;
         const roles = await rbacRepo.listActiveRoleAssignments(orgId, actorId);
-        return roles.some((r) => r.roleCode === 'org_admin');
+        return roles.some(
+          (r) => r.roleCode === 'org_admin' && r.scopeType === 'organization' && r.scopeRefId === orgId,
+        );
       },
       checkTeamPendingCapacity: (orgId, teamId, triggerSource) =>
         todoNotificationService.checkTeamPendingDecisionCapacity(orgId, teamId, triggerSource),
@@ -3897,21 +3964,37 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
   }
   const proactiveWorkService: ProactiveWorkService = {
     ...proactive(orchestrationDb, entryDb),
-    evaluateIncomingEvent(input) {
+    async evaluateIncomingEvent(input) {
       const { orgId, payload } = input;
       const key = 'proactive:' + payload.sourceSystem + ':' + payload.externalEventId;
-      return withOrganizationLock(orchestrationDb, orgId, key, (db) =>
+      const result = await withOrganizationLock(orchestrationDb, orgId, key, (db) =>
         proactive(db('orchestration'), db('entry')).evaluateIncomingEvent(input),
       );
+      // Dispatch only after commit. A redelivery can resume a committed, not-yet-started front phase.
+      if (result.decision === 'auto_work_created' && result.work.status === 'front_running') {
+        await lifecycle.startProactive(orgId, result.work.id, result.work.triggerMemberId, input.requestId);
+        return { ...result, work: (await orchestrationRepository.findWorkById(orgId, result.work.id)) ?? result.work };
+      }
+      return result;
     },
-    convertObservation(input) {
-      return withOrganizationLock(orchestrationDb, input.orgId, 'observation:' + input.observationId, (db) =>
-        proactive(db('orchestration'), db('entry')).convertObservation(input),
+    async convertObservation(input) {
+      const obs = await proactiveWorkRepository.getObservationById(input.orgId, input.observationId);
+      if (!obs) throw new FasrunError(ErrorCodes.NOT_FOUND, '观察记录不存在');
+      return withOrganizationLock(
+        orchestrationDb,
+        input.orgId,
+        'proactive:' + obs.sourceSystem + ':' + obs.externalEventId,
+        (db) => proactive(db('orchestration'), db('entry')).convertObservation(input),
       );
     },
-    ignoreObservation(input) {
-      return withOrganizationLock(orchestrationDb, input.orgId, 'observation:' + input.observationId, (db) =>
-        proactive(db('orchestration'), db('entry')).ignoreObservation(input),
+    async ignoreObservation(input) {
+      const obs = await proactiveWorkRepository.getObservationById(input.orgId, input.observationId);
+      if (!obs) throw new FasrunError(ErrorCodes.NOT_FOUND, '观察记录不存在');
+      return withOrganizationLock(
+        orchestrationDb,
+        input.orgId,
+        'proactive:' + obs.sourceSystem + ':' + obs.externalEventId,
+        (db) => proactive(db('orchestration'), db('entry')).ignoreObservation(input),
       );
     },
   };

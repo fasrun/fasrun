@@ -75,12 +75,14 @@ export const EvaluateProactiveEventInputSchema = z
     labels: z.array(z.string()).default([]),
     fields: z.record(z.string(), z.string()).default({}),
     confidence: z.enum(PROACTIVE_CONFIDENCE_LEVELS).default('medium'),
-    /** Present ONLY when an authorized human explicitly assigned/mentioned Fasrun (bypasses proactive mode & limit). */
-    explicitRequesterId: z.string().min(1).max(128).optional(),
+    simulate: z.boolean().optional(),
   })
   .strict();
 
-export type EvaluateProactiveEventPayload = z.infer<typeof EvaluateProactiveEventInputSchema>;
+export type EvaluateProactiveEventPayload = z.infer<typeof EvaluateProactiveEventInputSchema> & {
+  /** Trusted internal callers only. Never accepted by the strict HTTP schema. */
+  readonly explicitRequesterId?: string;
+};
 
 export const ConvertProactiveObservationInputSchema = z
   .object({
@@ -162,7 +164,40 @@ export interface ProactiveObservationRecord {
   readonly version: number;
 }
 
+export function proactiveMetrics(items: readonly ProactiveObservationRecord[], now = Date.now()) {
+  const recent = items.filter((o) => Date.parse(o.createdAt) >= now - 7 * 86400000);
+  const converted = recent.filter((o) => o.status === 'converted');
+  const manual = converted.filter((o) => o.decidedBy !== 'system:proactive').length;
+  const ignored = recent.filter((o) => o.status === 'ignored').length;
+  const ruleHits: Record<string, number> = {};
+  for (const o of recent) ruleHits[o.ruleId] = (ruleHits[o.ruleId] ?? 0) + 1;
+  return {
+    hits: recent.length,
+    pending: items.filter((o) => o.status === 'pending').length,
+    converted: converted.length,
+    manual,
+    ignored,
+    adoptionRate: manual + ignored ? Math.round((100 * manual) / (manual + ignored)) : null,
+    ruleHits,
+  };
+}
+export interface ProactiveOrganizationSummary {
+  ceiling: ProactiveMode;
+  confirmedBy: string | null;
+  confirmedAt: string | null;
+  teams: (ReturnType<typeof proactiveMetrics> & {
+    teamId: string;
+    name: string;
+    mode: ProactiveMode;
+    effectiveMode: ProactiveMode;
+    enabledRules: number;
+    pendingCount: number;
+    maxPendingDecisions: number;
+  })[];
+}
+
 export type ProactiveEventEvaluationResult =
+  | { decision: 'simulated'; matchedRuleId: string; effectiveMode: ProactiveMode; ruleName: string }
   | {
       readonly decision: 'explicit_request_accepted';
       readonly work: WorkRecord;

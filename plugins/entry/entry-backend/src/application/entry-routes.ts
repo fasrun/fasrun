@@ -510,7 +510,16 @@ export function registerEntryTodoNotificationRoutes(
       const items = (await svc.listTeamPendingLimits(principal.orgId)).filter(
         (row) => (!scope || scope === row.teamId) && (!teams || teams.includes(row.teamId)),
       );
-      return reply.status(200).send({ items });
+      const teamId = (request.query as { teamId?: string }).teamId || scope;
+      if (!teamId) return reply.status(200).send({ items });
+      if (
+        (scope && teamId !== scope) ||
+        (teams && !teams.includes(teamId)) ||
+        (options.canManageTeam && !(await options.canManageTeam(request, teamId)))
+      )
+        return reply.code(403).send();
+      const capacity = await svc.checkTeamPendingDecisionCapacity(principal.orgId, teamId, 'proactive');
+      return reply.status(200).send({ items: items.filter((row) => row.teamId === teamId), capacity });
     },
   );
 
@@ -538,6 +547,13 @@ export function registerEntryTodoNotificationRoutes(
       )
         return reply.status(403).send({ code: 'entry.team_forbidden' });
       const body = (request.body ?? {}) as { memberCount?: number; maxPendingDecisions?: number };
+      if (
+        body.maxPendingDecisions !== undefined &&
+        (!Number.isSafeInteger(body.maxPendingDecisions) ||
+          body.maxPendingDecisions < 1 ||
+          body.maxPendingDecisions > 2147483647)
+      )
+        return reply.code(422).send({ detail: '待决定上限必须为正整数' });
       const saved = await svc.configureTeamPendingLimit({
         orgId: principal.orgId,
         teamId: params.teamId,

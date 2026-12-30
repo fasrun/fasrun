@@ -20,6 +20,7 @@ export const orgPages = [
   'teams',
   'credentials',
   'members',
+  'proactive-governance',
   'security-policies',
   'env-templates',
   'integrations',
@@ -106,7 +107,13 @@ export function configWindow(
     teams.length > 0;
   const valid =
     surface === 'workbench' ||
-    (surface === 'platform-admin' ? hasPlatform : surface === 'team-admin' ? teams.length > 0 : !!currentOrg);
+    (route === '/admin/proactive-governance'
+      ? !!currentOrg && (session ? currentOrg.orgRoles.includes('org_admin') : demo === 'org_admin')
+      : surface === 'platform-admin'
+        ? hasPlatform
+        : surface === 'team-admin'
+          ? teams.length > 0
+          : !!currentOrg);
   const selected = surface === 'platform-admin' ? platform : org;
   const roles = session ? [...new Set([...(selected?.orgRoles ?? []), ...(team?.roles ?? [])])] : [demo];
   if (

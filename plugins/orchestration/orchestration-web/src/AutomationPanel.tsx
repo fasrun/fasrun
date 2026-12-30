@@ -1,5 +1,8 @@
-import { useEffect, useState, type FormEvent } from 'react';
-import { Input, Button, Card } from '@fasrun/ui';
+import { PROACTIVE_MODE_RANK, proactiveMetrics, WORK_TYPES } from '@fasrun/plugin-orchestration-common';
+import { formatTime, Metrics, ModeSelector, modes, useProactiveData } from './proactive-shared.js';
+import { AutomationEditor, type Editor } from './AutomationEditor.js';
+import { useEffect, useState, type ReactNode } from 'react';
+import { Input, Button, Select, Dialog } from '@fasrun/ui';
 import type {
   ScheduleRuleRecord,
   ScheduleTriggerOutcome,
@@ -7,7 +10,7 @@ import type {
   ProactiveObservationRecord,
   ProactivePolicyRecord,
   ProactiveEventEvaluationResult,
-  ProactiveMode,
+  ProactiveObservationStatus,
   CreateScheduleRulePayload,
   CreateProactiveRulePayload,
   EvaluateProactiveEventPayload,
@@ -22,7 +25,9 @@ type Account = {
   scopeRefId: string;
   deactivatedAt: string | null;
 };
-type Catalog = {
+export type Catalog = {
+  capacity: { pendingCount: number; maxPendingDecisions: number };
+  sources: { github: boolean; jira: boolean };
   schedules: ScheduleRuleRecord[];
   rules: ProactiveRuleRecord[];
   policies: ProactivePolicyRecord[];
@@ -32,10 +37,13 @@ type Catalog = {
   flows: { id: string; name: string }[];
 };
 export interface AutomationApi {
-  teamIds?: readonly string[];
+  update: (kind: Kind, id: string, body: object) => Promise<unknown>;
+  remove: (kind: Kind, id: string) => Promise<unknown>;
+  setLimit: (max: number) => Promise<unknown>;
+  observations: (status: ProactiveObservationStatus | '') => Promise<ProactiveObservationRecord[]>;
   scope: string;
   orgId: string;
-  teamId: string | null;
+  teamId: string;
   label: (id: string) => string;
   admin: boolean;
   canCreate: boolean;
@@ -47,493 +55,480 @@ export interface AutomationApi {
   trigger: (id: string) => Promise<ScheduleTriggerOutcome>;
   evaluate: (payload: EvaluateProactiveEventPayload) => Promise<ProactiveEventEvaluationResult>;
   policy: (payload: UpsertProactivePolicyPayload) => Promise<unknown>;
-  decide: (id: string, action: 'convert' | 'ignore') => Promise<unknown>;
+  decide: (id: string, action: 'convert' | 'ignore', body: object) => Promise<unknown>;
 }
-const modes: ProactiveMode[] = ['off', 'observe', 'auto'];
-const modeNames = { off: '关闭', observe: '观察', auto: '自动' };
-const presets = [
-  ['每小时', '0 * * * *'],
-  ['每天 03:00', '0 3 * * *'],
-  ['工作日 09:00', '0 9 * * 1-5'],
-  ['每周一 09:00', '0 9 * * 1'],
-];
-const failure = (e: unknown) => (e instanceof Error ? e.message : '操作失败，请重试');
-const skipNames: Record<string, string> = {
-  rule_disabled: '规则停用',
-  paused_by_pending_limit: '团队待决定数量已达上限',
-  previous_work_still_active: '上次工作仍在进行中',
-};
-
-export function AutomationPanel({
-  api,
-  organizationTimezone = 'Asia/Shanghai',
-}: {
-  api: AutomationApi;
-  organizationTimezone?: string;
-}) {
-  const [catalog, setCatalog] = useState<Catalog>();
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState('');
-  const [message, setMessage] = useState('');
-  const [team, setTeam] = useState(api.teamId ?? '');
-  const [editor, setEditor] = useState<'cron' | 'hook'>();
-  const [account, setAccount] = useState('');
-  const [cron, setCron] = useState('0 3 * * *');
-  const [confirm, setConfirm] = useState<'team' | 'organization'>();
-  const [signal] = useState(() => new AbortController());
-  useEffect(() => {
-    const initial = new AbortController();
-    void api
-      .load(initial.signal)
-      .then((data) => {
-        if (!initial.signal.aborted) setCatalog(data);
-      })
-      .catch((e: unknown) => {
-        if (!initial.signal.aborted) setError(failure(e));
-      });
-    return () => initial.abort();
-  }, [api]);
-  async function run(task: () => Promise<string>) {
-    if (busy) return;
-    setBusy(true);
-    setError('');
-    setMessage('');
-    try {
-      setMessage(await task());
-      setCatalog(await api.load(signal.signal));
-    } catch (e) {
-      setError(failure(e));
-    } finally {
-      setBusy(false);
-    }
-  }
-  const notice = (
-    <>
-      {message && <p role="status">{message}</p>}
-      {error && <p role="alert">{error}</p>}
-    </>
+export type Kind = 'schedules' | 'proactive/rules';
+const tabs = ['本来会接的工作（观察记录）', '主动工作规则', '定时任务规则（Cron）'];
+const sources: Record<string, string> = { github: 'GitHub', jira: 'Jira', feishu: '飞书', feishu_group: '飞书群' };
+const statusLabels = { pending: '待研判', converted: '已转为工作', ignored: '已忽略' };
+const confidence = { low: '低', medium: '中', high: '高' };
+const workTypes = { feature: '功能', bug: '缺陷', maintenance: '维护', exploration: '探索' };
+type Decision =
+  | { kind: 'convert' | 'ignore'; item: ProactiveObservationRecord }
+  | { kind: 'delete'; item: ScheduleRuleRecord | ProactiveRuleRecord }
+  | { kind: 'limit' };
+function Table({ titles, rows }: { titles: string[]; rows: ReactNode[] }) {
+  return (
+    <div className="pw-scroll">
+      <table>
+        <thead>
+          <tr>
+            {titles.map((t) => (
+              <th key={t}>{t}</th>
+            ))}
+          </tr>
+        </thead>
+        <tbody>{rows}</tbody>
+      </table>
+      {!rows.length && <p>暂无符合条件的记录</p>}
+    </div>
   );
-  if (!catalog)
+}
+function workLink(id: string, key?: string) {
+  return <a href={'/works/detail?work=' + encodeURIComponent(id)}>{key || '查看工作'} ↗</a>;
+}
+export function AutomationPanel({ api, zone }: { api: AutomationApi; zone: string }) {
+  const { data, run, busy, feedback, error, setError, setNotice } = useProactiveData(api.load);
+  const [tab, setTab] = useState(0),
+    [decision, confirm] = useState<Decision>(),
+    [editor, edit] = useState<Editor>();
+  const [status, setStatus] = useState<ProactiveObservationStatus | ''>(''),
+    [source, setSource] = useState(''),
+    [level, setLevel] = useState(''),
+    [q, search] = useState('');
+  const [filtered, update] = useState<ProactiveObservationRecord[]>();
+  const target = typeof window !== 'undefined' ? new URLSearchParams(window.location.search).get('observation') : null;
+  useEffect(() => {
+    let current = true;
+    update(undefined);
+    if (status && data)
+      void api
+        .observations(status)
+        .then((items) => {
+          if (current) update(items);
+        })
+        .catch(() => {
+          if (current) setError('观察记录筛选失败，请刷新重试');
+        });
+    return () => {
+      current = false;
+    };
+  }, [api, status, data, setError]);
+  useEffect(() => {
+    if (data && target) document.getElementById('observation-' + target)?.scrollIntoView?.({ block: 'center' });
+  }, [data, target]);
+  if (!data) return feedback;
+  const { policies, observations, rules, schedules, flows, sources: ready, capacity } = data;
+  const ceiling = policies.find((p) => p.scopeType === 'organization')?.mode ?? 'observe';
+  const mode = policies.find((p) => p.scopeType === 'team' && p.scopeRefId === api.teamId)?.mode ?? ceiling;
+  const actual = PROACTIVE_MODE_RANK[mode] > PROACTIVE_MODE_RANK[ceiling] ? ceiling : mode;
+  const stats = proactiveMetrics(observations);
+  const rows = (status ? (filtered ?? []) : observations).filter(
+    (o) =>
+      (!source || o.sourceSystem.toLowerCase() === source) &&
+      (!level || level === o.confidence) &&
+      [o.title, o.observationCode, o.repo, o.ruleName, o.externalEventId, o.convertedWorkKey]
+        .join(' ')
+        .toLowerCase()
+        .includes(q.trim().toLowerCase()),
+  );
+  const actions = (item: ScheduleRuleRecord | ProactiveRuleRecord) => {
+    const cron = 'cronExpr' in item;
     return (
-      <section>
-        <h1>主动工作</h1>
-        {notice}
-        {error ? (
-          <Button disabled={busy} onClick={() => void run(() => Promise.resolve(''))}>
-            重新加载
+      <div className="pw-line">
+        <Button
+          size="sm"
+          role="switch"
+          aria-checked={item.enabled}
+          disabled={busy}
+          onClick={() => void run(() => api.toggle(cron ? 'schedules' : 'proactive/rules', item.id, !item.enabled))}
+        >
+          {item.enabled ? '停用' : '启用'}
+        </Button>
+        <Button size="sm" onClick={() => edit(cron ? { kind: 'cron', item } : { kind: 'hook', item })}>
+          编辑
+        </Button>
+        {cron ? (
+          <Button
+            size="sm"
+            disabled={!item.enabled || busy}
+            onClick={() =>
+              void run(
+                async () => {
+                  const out = await api.trigger(item.id);
+                  if (out.status !== 'triggered')
+                    throw new Error(
+                      out.status === 'paused_by_pending_limit'
+                        ? '待决定已达上限'
+                        : out.status === 'skipped_previous_active'
+                          ? '上次工作仍在进行中'
+                          : '规则已停用',
+                    );
+                  return out.work.workKey;
+                },
+                (key) => '已触发定时工作 · ' + key,
+              )
+            }
+          >
+            立即触发一次
           </Button>
         ) : (
-          <p>正在读取规则…</p>
+          <Button size="sm" disabled={busy} onClick={() => edit({ kind: 'test', item })}>
+            模拟事件
+          </Button>
         )}
-      </section>
-    );
-  const data = catalog;
-  const teams = api.teamIds ?? [
-    ...new Set(
-      [...data.repos, ...data.schedules, ...data.rules, ...data.observations].map((r) => r.teamId).filter(Boolean),
-    ),
-  ];
-  const teamId = team || teams[0] || '';
-  const repos = data.repos.filter((r) => r.teamId === teamId);
-  const accounts = data.accounts.filter((a) =>
-    a.scopeType === 'organization' ? a.scopeRefId === api.orgId : a.scopeRefId === teamId,
-  );
-  const orgMode =
-    data.policies.find((p) => p.scopeType === 'organization' && p.scopeRefId === api.orgId)?.mode ?? 'observe';
-  const teamMode = data.policies.find((p) => p.scopeType === 'team' && p.scopeRefId === teamId)?.mode ?? orgMode;
-  const effective = modes.indexOf(orgMode) < modes.indexOf(teamMode) ? orgMode : teamMode;
-  const flowName = (id: string | null) => (id ? (data.flows.find((f) => f.id === id)?.name ?? id) : '自动路由');
-  const rules = data.rules.filter((r) => r.teamId === teamId);
-  const schedules = data.schedules.filter((r) => r.teamId === teamId);
-  const observations = data.observations.filter((r) => r.teamId === teamId);
-  function policy(scopeType: 'team' | 'organization', mode: ProactiveMode) {
-    setConfirm(undefined);
-    void run(async () => {
-      await api.policy({
-        scopeType,
-        scopeRefId: scopeType === 'team' ? teamId : api.orgId,
-        mode,
-        orgAdminConfirmed: mode === 'auto',
-      });
-      return '接收模式已更新';
-    });
-  }
-  function save(e: FormEvent<HTMLFormElement>) {
-    e.preventDefault();
-    const form = new FormData(e.currentTarget);
-    const text = (key: string) => {
-      const value = form.get(key);
-      return typeof value === 'string' ? value.trim() : '';
-    };
-    const projectId = text('projectId');
-    const target = repos.find((r) => r.id === projectId);
-    if (!target) return setError('请选择当前团队的仓库');
-    const name = text('name');
-    const processTemplateId = text('flow');
-    const base = { name, projectId, teamId, enabled: true, ...(processTemplateId ? { processTemplateId } : {}) };
-    void run(async () => {
-      if (editor === 'cron') {
-        await api.createSchedule({
-          ...base,
-          repo: target.repo,
-          cronExpr: cron.trim(),
-          timezone: text('zone'),
-          serviceAccountId: text('account'),
-        });
-      } else {
-        await api.createRule({
-          ...base,
-          sourceSystem: text('source'),
-          repoPattern: target.repo,
-          matchLabels: text('labels')
-            .split(/[,，]/)
-            .map((s) => s.trim())
-            .filter(Boolean),
-          matchFields: {},
-          priority: 100,
-        });
-      }
-      setEditor(undefined);
-      return '已创建规则「' + name + '」';
-    });
-  }
-  const fields = (
-    <form onSubmit={save} key={editor}>
-      <label>
-        规则名称
-        <Input name="name" required maxLength={200} />
-      </label>
-      <label>
-        目标仓库
-        <select name="projectId" required>
-          {repos.map((r) => (
-            <option key={r.id} value={r.id}>
-              {r.repo}
-            </option>
-          ))}
-        </select>
-      </label>
-      <label>
-        目标工作流
-        <select name="flow">
-          <option value="">自动路由</option>
-          {data.flows.map((r) => (
-            <option key={r.id} value={r.id}>
-              {r.name}
-            </option>
-          ))}
-        </select>
-      </label>
-      {editor === 'cron' ? (
-        <>
-          <label>
-            Cron 预设
-            <select value={presets.find((p) => p[1] === cron)?.[1] ?? ''} onChange={(e) => setCron(e.target.value)}>
-              <option value="">自定义</option>
-              {presets.map(([label, value]) => (
-                <option key={value} value={value}>
-                  {label}
-                </option>
-              ))}
-            </select>
-          </label>
-          <label>
-            Cron（分 时 日 月 周）
-            <Input required value={cron} onChange={(e) => setCron(e.target.value)} />
-          </label>
-          <label>
-            时区
-            <Input name="zone" required defaultValue={organizationTimezone} />
-          </label>
-          {api.canCreate ? (
-            <>
-              <label>
-                服务账号
-                <select
-                  name="account"
-                  required
-                  value={account || accounts[0]?.id || ''}
-                  onChange={(e) => setAccount(e.target.value)}
-                >
-                  {!accounts.length && <option value="">暂无可用账号</option>}
-                  {accounts.map((r) => (
-                    <option key={r.id} value={r.id}>
-                      {r.name}
-                    </option>
-                  ))}
-                </select>
-              </label>
-              {!accounts.some((r) => r.scopeType === 'team') && (
-                <Button
-                  type="button"
-                  variant="secondary"
-                  onClick={() =>
-                    void run(async () => {
-                      setAccount(await api.createAccount(teamId));
-                      return '已创建团队定时服务账号，仅预授权创建和查看工作';
-                    })
-                  }
-                >
-                  一键生成默认服务账号
-                </Button>
-              )}
-            </>
-          ) : (
-            <label>
-              服务账号 ID
-              <Input name="account" required placeholder="请向组织管理员获取团队服务账号" />
-            </label>
-          )}
-        </>
-      ) : (
-        <>
-          <label>
-            来源系统
-            <Input required name="source" list="hook-systems" defaultValue="GitHub" />
-            <datalist id="hook-systems">
-              <option value="GitHub" />
-              <option value="Sentry" />
-            </datalist>
-          </label>
-          <label>
-            匹配标签
-            <Input name="labels" placeholder="逗号分隔，留空不限" />
-          </label>
-        </>
-      )}
-      <div className="automation-row">
-        <Button type="submit">保存规则</Button>
-        <Button variant="secondary" type="button" onClick={() => setEditor(undefined)}>
-          取消
+        <Button size="sm" variant="ghost" className="pw-danger" onClick={() => confirm({ kind: 'delete', item })}>
+          删除
         </Button>
       </div>
-    </form>
-  );
-  function toggle(kind: 'schedules' | 'proactive/rules', r: ScheduleRuleRecord | ProactiveRuleRecord) {
-    return (
-      <Button
-        type="button"
-        variant={r.enabled ? 'danger' : 'secondary'}
-        size="sm"
-        onClick={() =>
-          void run(async () => {
-            await api.toggle(kind, r.id, !r.enabled);
-            return r.enabled ? '已停用' : '已启用';
-          })
-        }
-      >
-        {r.enabled ? '停用' : '启用'}
-      </Button>
     );
-  }
+  };
+  const modalTitle =
+    decision &&
+    { delete: '删除规则', limit: '调整待决定上限', convert: '转为工作', ignore: '忽略观察记录' }[decision.kind];
   return (
-    <section className="automation-panel">
-      <style>{`
- .automation-panel{display:grid;gap:16px;color:var(--fasrun-color-text-primary);font-size:13px}
- .automation-panel fieldset{display:grid;gap:16px;min-width:0;border:0;margin:0;padding:0}
- .automation-panel .automation-row,.automation-panel article{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
- .automation-panel article{border-top:1px solid var(--fasrun-color-border);padding-block:14px}
- .automation-panel article>div{display:grid;gap:5px;flex:1 1 300px;overflow-wrap:anywhere}
- .automation-panel small{font-size:12px;color:var(--fasrun-color-text-secondary)}
- .automation-panel form{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,210px),1fr));gap:14px;align-items:end;padding:14px;border-radius:10px;background:var(--fasrun-bg-canvas);margin-block:12px}
- .automation-panel label{display:grid;gap:5px;font-size:12px;font-weight:600}
- .automation-panel :is(input,select){font:inherit;color:inherit;min-width:0;max-width:100%;background:var(--fasrun-bg-surface);border:1px solid var(--fasrun-color-border);border-radius:7px;padding:8px}
- .automation-panel :is([role=status],[role=alert]){margin:0;padding:10px;background:var(--fasrun-brand-50);border-radius:8px;overflow-wrap:anywhere}
- .automation-panel [role=alert]{background:var(--fasrun-color-warning-bg)}
- `}</style>
-      <h1>主动工作</h1>
-      {notice}
-      <fieldset disabled={busy} aria-label="自动化管理">
-        <div className="automation-row">
-          <label>
-            团队
-            <select
-              value={teamId}
-              onChange={(e) => {
-                setTeam(e.target.value);
-                setEditor(undefined);
-                setAccount('');
-                setConfirm(undefined);
-                setMessage('');
-                setError('');
-              }}
-            >
-              {!teams.length && <option value="">暂无可用团队</option>}
-              {teams.map((id) => (
-                <option key={id} value={id}>
-                  {api.label(id)}
+    <>
+      {feedback}
+      <div className="pw-box">
+        <ModeSelector value={mode} ceiling={ceiling} api={api} run={run} busy={busy} error={error} />
+        <p>
+          组织上限 {modes[ceiling]} / 团队设置 {modes[mode]} / 实际生效 {modes[actual]}
+          {ceiling !== 'auto' ? ' 超过组织上限的模式不可选。' : !api.admin ? ' 仅组织管理员可确认自动接收。' : ''}
+        </p>
+      </div>
+      <Metrics
+        items={[
+          ['本来会接（近 7 天）', stats.hits],
+          ['待研判', stats.pending],
+          ['已转为工作', stats.converted],
+          ['已忽略', stats.ignored],
+          ['人工采纳率', stats.adoptionRate === null ? '—' : stats.adoptionRate + '%'],
+        ]}
+      />
+      <div className="pw-pair">
+        <div className="pw-box">
+          <div className="pw-line">
+            <strong>待决定上限</strong>
+            <span data-full={capacity && capacity.pendingCount >= capacity.maxPendingDecisions}>
+              {capacity ? capacity.pendingCount + ' / ' + capacity.maxPendingDecisions : '暂不可用'}
+            </span>
+            <Button size="sm" disabled={!capacity} onClick={() => confirm({ kind: 'limit' })}>
+              调整上限
+            </Button>
+          </div>
+          <p>默认值为活跃成员数 × 5，至少 5 项。达到上限后自动接收转为观察。</p>
+        </div>
+        <div className="pw-box">
+          <strong>事件源</strong>
+          <p>
+            {['github', 'jira'].map((k) => (
+              <span key={k}>
+                {sources[k]} {ready?.[k as 'github' | 'jira'] ? '已连接' : '未就绪'}
+              </span>
+            ))}
+            飞书群仅限观察模式
+          </p>
+        </div>
+      </div>
+      <nav className="pw-tabs" aria-label="主动工作分区">
+        {tabs.map((label, index) => (
+          <button key={label} aria-pressed={index === tab} onClick={() => setTab(index)}>
+            {label}
+          </button>
+        ))}
+      </nav>
+      {tab === 0 && (
+        <>
+          <div className="pw-line" data-fasrun-form="">
+            <Select aria-label="状态" value={status} onValueChange={(s) => setStatus(s as typeof status)}>
+              <option value="">全部状态</option>
+              {Object.entries(statusLabels).map(([k, l]) => (
+                <option key={k} value={k}>
+                  {l}
                 </option>
               ))}
-            </select>
-          </label>
-          <Button variant="secondary" onClick={() => void run(() => Promise.resolve(''))}>
-            刷新列表
-          </Button>
-          {!repos.length && <a href="/repos">前往接入仓库</a>}
-        </div>
-        <Card title="定时规则（Cron）">
-          <Button disabled={!repos.length} onClick={() => setEditor('cron')}>
-            + 新建定时规则
-          </Button>
-          {editor === 'cron' && fields}
-          {!schedules.length && <p>暂无定时规则</p>}
-          {schedules.map((r) => (
-            <article key={r.id}>
-              <div>
-                <strong>
-                  {r.name} · {r.enabled ? '启用' : '停用'}
-                </strong>
-                <span>
-                  {r.repo} · {r.cronExpr} · {r.timezone} · {flowName(r.processTemplateId)}
-                </span>
-                <small>
-                  服务账号 {accounts.find((a) => a.id === r.serviceAccountId)?.name ?? r.serviceAccountId} · 上次触发{' '}
-                  {r.lastTriggeredAt ? new Date(r.lastTriggeredAt).toLocaleString() : '尚未触发'}
-                  {r.lastSkipReason && ' · 跳过原因 ' + (skipNames[r.lastSkipReason] ?? r.lastSkipReason)}
-                </small>
-              </div>
-              {toggle('schedules', r)}
-              <Button
-                disabled={!r.enabled}
-                size="sm"
-                onClick={() =>
-                  void run(async () => {
-                    const outcome = await api.trigger(r.id);
-                    return outcome.status === 'triggered' ? '已触发工作 ' + outcome.work.workKey : outcome.reason;
-                  })
-                }
-              >
-                立即触发一次
-              </Button>
-            </article>
-          ))}
-        </Card>
-        <Card title="Webhook / 主动规则">
-          <div className="automation-row">
-            {(['organization', 'team'] as const).map((scope) => (
-              <label key={scope}>
-                {scope === 'organization' ? '组织接收上限' : '团队接收模式'}
-                <select
-                  disabled={scope === 'organization' ? !api.admin : !teamId}
-                  value={scope === 'organization' ? orgMode : teamMode}
-                  onChange={(e) => {
-                    const mode = e.target.value as ProactiveMode;
-                    if (mode === 'auto') setConfirm(scope);
-                    else policy(scope, mode);
-                  }}
-                >
-                  {modes.map((m, i) => (
-                    <option
-                      key={m}
-                      value={m}
-                      disabled={(m === 'auto' && !api.admin) || (scope === 'team' && i > modes.indexOf(orgMode))}
-                    >
-                      {modeNames[m]}（{m}）
-                    </option>
-                  ))}
-                </select>
-              </label>
-            ))}
-            <span>当前生效 · {modeNames[effective]}</span>
+            </Select>
+            <Select aria-label="来源" value={source} onValueChange={setSource}>
+              <option value="">全部来源</option>
+              {[...new Set(observations.map((o) => o.sourceSystem.toLowerCase()))].map((k) => (
+                <option key={k} value={k}>
+                  {sources[k] ?? k}
+                </option>
+              ))}
+            </Select>
+            <Select aria-label="置信度" value={level} onValueChange={setLevel}>
+              <option value="">全部置信度</option>
+              {Object.entries(confidence).map(([k, l]) => (
+                <option key={k} value={k}>
+                  {l}
+                </option>
+              ))}
+            </Select>
+            <Input
+              aria-label="搜索观察记录"
+              placeholder="搜索编号、标题、仓库或规则"
+              value={q}
+              onChange={(e) => search(e.target.value)}
+            />
           </div>
-          {confirm && (
-            <div className="automation-row" role="alert">
-              自动模式将为匹配事件创建真实工作并记录审计。
-              <Button onClick={() => policy(confirm, 'auto')}>确认开启自动模式</Button>
-              <Button variant="secondary" onClick={() => setConfirm(undefined)}>
+          <Table
+            titles={['观察记录', '来源 / 仓库', '命中规则 / 预计流程', '置信度', '研判理由', '状态 / 观察时间', '操作']}
+            rows={rows.map((o) => (
+              <tr key={o.id} id={'observation-' + o.id} data-target={target === o.id}>
+                <td>
+                  {o.title}
+                  <small>{o.observationCode ?? o.externalEventId}</small>
+                </td>
+                <td>
+                  {sources[o.sourceSystem.toLowerCase()] ?? o.sourceSystem}
+                  <small>{o.repo}</small>
+                </td>
+                <td>
+                  {o.ruleName}
+                  <small>{flows.find((f) => f.id === o.predictedProcessTemplateId)?.name ?? '默认流程'}</small>
+                </td>
+                <td>
+                  <span className="pw-badge" data-level={o.confidence}>
+                    {confidence[o.confidence]}
+                  </span>
+                </td>
+                <td>
+                  {o.decisionReason || (typeof o.payload.reason === 'string' ? o.payload.reason : '命中规则条件')}
+                </td>
+                <td>
+                  {statusLabels[o.status]}
+                  <small>{formatTime(o.createdAt, zone)}</small>
+                </td>
+                <td>
+                  {o.status === 'pending' ? (
+                    <div className="pw-line">
+                      <Button size="sm" onClick={() => confirm({ kind: 'convert', item: o })}>
+                        转为工作
+                      </Button>
+                      <Button size="sm" onClick={() => confirm({ kind: 'ignore', item: o })}>
+                        忽略
+                      </Button>
+                    </div>
+                  ) : o.convertedWorkId ? (
+                    workLink(o.convertedWorkId, o.convertedWorkKey)
+                  ) : (
+                    '—'
+                  )}
+                </td>
+              </tr>
+            ))}
+          />
+        </>
+      )}
+      {tab === 1 && (
+        <>
+          <div className="pw-line">
+            <Button size="sm" variant="primary" onClick={() => edit({ kind: 'hook' })}>
+              新建主动工作规则
+            </Button>
+            优先级数值越大越优先。模拟事件仅测试匹配，不会创建工作。
+          </div>
+          <Table
+            titles={['规则 / 来源', '仓库通配符', '优先级', '标签 / 字段', '近 7 天命中', '操作']}
+            rows={rules.map((r) => (
+              <tr key={r.id}>
+                <td>
+                  {r.name}
+                  <small>{sources[r.sourceSystem.toLowerCase()] ?? r.sourceSystem}</small>
+                </td>
+                <td>{r.repoPattern}</td>
+                <td>{r.priority}</td>
+                <td>
+                  {r.matchLabels.join('、') || '不限标签'}
+                  <small>
+                    {Object.entries(r.matchFields)
+                      .map(([k, v]) => k + '=' + v)
+                      .join('、') || '不限字段'}
+                  </small>
+                </td>
+                <td>{stats.ruleHits[r.id] ?? 0}</td>
+                <td>{actions(r)}</td>
+              </tr>
+            ))}
+          />
+        </>
+      )}
+      {tab === 2 && (
+        <>
+          <div>
+            <Button size="sm" variant="primary" onClick={() => edit({ kind: 'cron' })}>
+              新建定时规则
+            </Button>
+          </div>
+          <Table
+            titles={['规则 / 仓库', 'Cron / 时区', '服务账号', '上次触发', '操作']}
+            rows={schedules.map((r) => {
+              const account = data.accounts.find((a) => a.id === r.serviceAccountId);
+              return (
+                <tr key={r.id}>
+                  <td>
+                    {r.name}
+                    <small>{r.repo}</small>
+                  </td>
+                  <td>
+                    {r.cronExpr}
+                    <small>{r.timezone}</small>
+                  </td>
+                  <td>{account ? account.name + ' · ' + (account.deactivatedAt ? '停用' : '正常') : '不可用'}</td>
+                  <td>
+                    {formatTime(r.lastTriggeredAt, zone)}
+                    <small>{r.lastWorkId && workLink(r.lastWorkId)}</small>
+                  </td>
+                  <td>{actions(r)}</td>
+                </tr>
+              );
+            })}
+          />
+        </>
+      )}
+      {editor && (
+        <AutomationEditor
+          editor={editor}
+          api={api}
+          data={data}
+          zone={zone}
+          run={run}
+          busy={busy}
+          error={error}
+          close={() => {
+            edit(undefined);
+            setError('');
+          }}
+          result={setNotice}
+        />
+      )}
+      {decision && (
+        <Dialog
+          title={modalTitle!}
+          onClose={() => {
+            confirm(undefined);
+            setError('');
+          }}
+          closeDisabled={busy}
+          footer={
+            <>
+              <Button size="sm" disabled={busy} onClick={() => confirm(undefined)}>
                 取消
               </Button>
-            </div>
-          )}
-          <details>
-            <summary>入站回调端点说明</summary>
-            <p>
-              POST <code>/api/orchestration/v1/proactive/evaluate</code> 需要具备 automation.manage 权限的身份。提交
-              JSON 字段 teamId、projectId、sourceSystem、externalEventId、repo、title 和 labels。每个事件使用唯一
-              externalEventId。外部事件须先由连接器校验平台签名并防重，再以已授权身份调用此端点。请勿把访问令牌提供给外部平台。
-            </p>
-          </details>
-          <p>测试事件按当前模式真实处理。自动模式会创建工作。</p>
-          <Button disabled={!repos.length} onClick={() => setEditor('hook')}>
-            + 新建 Webhook 规则
-          </Button>
-          {editor === 'hook' && fields}
-          {!rules.length && <p>暂无 Webhook 规则</p>}
-          {rules.map((r) => {
-            const repo = repos.find((item) => item.id === r.projectId)?.repo;
-            return (
-              <article key={r.id}>
-                <div>
-                  <strong>
-                    {r.name} · {r.enabled ? '启用' : '停用'}
-                  </strong>
-                  <span>
-                    {r.sourceSystem} · {r.repoPattern} · {r.matchLabels.join('、') || '不限标签'} ·{' '}
-                    {flowName(r.processTemplateId)}
-                  </span>
-                </div>
-                {toggle('proactive/rules', r)}
-                <Button
-                  size="sm"
-                  disabled={!r.enabled || !repo}
-                  onClick={() =>
-                    void run(async () => {
-                      if (!repo) return '请先接入仓库';
-                      const result = await api.evaluate({
-                        teamId,
-                        projectId: r.projectId,
-                        repo,
-                        sourceSystem: r.sourceSystem,
-                        externalEventId: 'test-' + crypto.randomUUID(),
-                        title: '测试事件 · ' + r.name,
-                        labels: [...r.matchLabels],
-                        fields: { ...r.matchFields },
-                        confidence: 'medium',
-                      });
-                      if ('work' in result) return '已创建工作 ' + result.work.workKey;
-                      if ('reason' in result) return result.reason;
-                      return result.decision === 'observed'
-                        ? '已写入观察记录 · ' + result.observation.ruleName
-                        : '接收模式已关闭，未创建工作';
-                    })
-                  }
-                >
-                  模拟发送测试事件
-                </Button>
-              </article>
-            );
-          })}
-        </Card>
-        <Card title="观察记录">
-          {!observations.length && <p>暂无观察记录</p>}
-          {observations.map((o) => (
-            <article key={o.id}>
-              <div>
-                <strong>{o.title}</strong>
-                <small>
-                  {o.ruleName} · {o.repo} · {o.externalEventId} · {o.convertedWorkKey ?? o.status}
-                </small>
-              </div>
-              {o.status === 'pending' &&
-                (['convert', 'ignore'] as const).map((action) => (
-                  <Button
-                    key={action}
-                    size="sm"
-                    variant="secondary"
-                    onClick={() =>
-                      void run(async () => {
-                        await api.decide(o.id, action);
-                        return action === 'convert' ? '已转为工作' : '已忽略';
-                      })
-                    }
-                  >
-                    {action === 'convert' ? '转为工作' : '忽略'}
-                  </Button>
-                ))}
-            </article>
-          ))}
-        </Card>
-      </fieldset>
-    </section>
+              <Button
+                form="pw-decision"
+                type="submit"
+                size="sm"
+                variant={decision.kind === 'delete' ? 'danger' : 'primary'}
+                disabled={busy}
+              >
+                确认
+                {decision.kind === 'delete'
+                  ? '删除'
+                  : decision.kind === 'ignore'
+                    ? '忽略'
+                    : decision.kind === 'convert'
+                      ? '转为工作'
+                      : '调整'}
+              </Button>
+            </>
+          }
+        >
+          <form
+            id="pw-decision"
+            className="pw-form"
+            data-fasrun-form=""
+            onSubmit={(e) => {
+              e.preventDefault();
+              const form = new FormData(e.currentTarget);
+              const text = (key: string) => {
+                const value = form.get(key);
+                return typeof value === 'string' ? value.trim() : '';
+              };
+              void run(async () => {
+                if (decision.kind === 'delete')
+                  return api.remove('cronExpr' in decision.item ? 'schedules' : 'proactive/rules', decision.item.id);
+                if (decision.kind === 'limit') return api.setLimit(Number(text('limit')));
+                const note = text('note');
+                return api.decide(
+                  decision.item.id,
+                  decision.kind,
+                  decision.kind === 'ignore'
+                    ? { reason: [text('reason'), note].filter(Boolean).join(' · ') }
+                    : {
+                        workType: text('workType'),
+                        ...(text('flow') ? { processTemplateId: text('flow') } : {}),
+                        note,
+                      },
+                );
+              }).then((ok) => {
+                if (ok) confirm(undefined);
+              });
+            }}
+          >
+            {decision.kind === 'delete' ? (
+              <p>确认删除「{decision.item.name}」？历史工作及观察记录将保留。</p>
+            ) : decision.kind === 'limit' ? (
+              <label>
+                待决定上限
+                <Input
+                  name="limit"
+                  type="number"
+                  min={1}
+                  max={2147483647}
+                  defaultValue={capacity.maxPendingDecisions}
+                  required
+                />
+              </label>
+            ) : (
+              <>
+                <strong>{decision.item.title}</strong>
+                {decision.kind === 'convert' ? (
+                  <>
+                    <label>
+                      工作类型
+                      <Select name="workType" defaultValue="feature">
+                        {WORK_TYPES.map((k) => (
+                          <option key={k} value={k}>
+                            {workTypes[k]}
+                          </option>
+                        ))}
+                      </Select>
+                    </label>
+                    <label>
+                      工作流程
+                      <Select name="flow" defaultValue="">
+                        <option value="">沿用预计流程</option>
+                        {flows.map((f) => (
+                          <option key={f.id} value={f.id}>
+                            {f.name}
+                          </option>
+                        ))}
+                      </Select>
+                    </label>
+                  </>
+                ) : (
+                  <label>
+                    忽略原因
+                    <Select name="reason" defaultValue="重复事件">
+                      {['重复事件', '无需处理', '规则误判', '其他'].map((k) => (
+                        <option key={k} value={k}>
+                          {k}
+                        </option>
+                      ))}
+                    </Select>
+                  </label>
+                )}
+                <label>
+                  补充说明
+                  <Input name="note" maxLength={480} />
+                </label>
+              </>
+            )}
+            {error && <span role="alert">{error}</span>}
+          </form>
+        </Dialog>
+      )}
+    </>
   );
 }

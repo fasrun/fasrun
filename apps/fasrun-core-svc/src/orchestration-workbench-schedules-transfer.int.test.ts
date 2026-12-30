@@ -396,6 +396,21 @@ describe('Orchestration Workbench, Scheduled Task Rules, Offboarding Transfer & 
       requestId: 'req-cap-clean',
     });
 
+    const deletion = await server.inject({
+      method: 'DELETE',
+      url: '/api/orchestration/v1/schedules/' + createdRule.id,
+      headers: { authorization: 'Bearer tok-lead' },
+    });
+    expect(deletion.statusCode, deletion.body).toBe(200);
+    expect(
+      (
+        await server.inject({
+          method: 'GET',
+          url: '/api/orchestration/v1/schedules',
+          headers: { authorization: 'Bearer tok-lead' },
+        })
+      ).body,
+    ).not.toContain(createdRule.id);
     // Cross-org RLS isolation: orgB cannot see orgA's schedule rules
     const orgBSchedules = await server.inject({
       method: 'GET',

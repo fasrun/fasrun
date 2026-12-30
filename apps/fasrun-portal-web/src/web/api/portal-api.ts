@@ -635,7 +635,7 @@ function destination(item: SearchItem) {
     case 'review':
       return '/admin/plugins';
     case 'observation':
-      return '/admin/proactive';
+      return '/admin/team/proactive?' + new URLSearchParams({ team: item.teamId ?? '', observation: id }).toString();
     default:
       return '/search';
   }

@@ -260,6 +260,7 @@ it('opens organization settings separately and keeps platform and team navigatio
         '系统集成',
         'API 凭据',
         '开放接入',
+        '主动工作治理',
         '组织预算与成本总览',
         '审计日志',
         '安全水印',
@@ -431,7 +432,7 @@ it('keeps organization lists and runtime independent of the workbench team and l
       adminData(view, path, new Set(view.permissions), get, vi.fn());
     expect((await load(orgView, '/admin/budgets')).budgets).toHaveLength(3);
     await load(orgView, '/admin/members');
-    await (await load(orgView, '/admin/proactive')).proactive!.automation!.load(signal);
+    expect((await load(orgView, '/admin/proactive')).proactive).toBeUndefined();
     expect(calls).toContain('/api/identity/v1/members');
     expect(calls.some((url) => url.includes('teamId='))).toBe(false);
     await adminApi(teamView).runtime(teamView, signal);
