@@ -73,18 +73,8 @@ export const workDetailStyles = `
   white-space:nowrap;
   gap:6px;
   padding:10px 2px 11px;
-  font-size:13.5px;
-  line-height:19px;
-  font-weight:500;
-  color:var(--wd-meta);
   align-items:center;
   outline-offset:-2px;
-}
-.wd-tabs button:hover {color:var(--wd-text)}
-.wd-tabs button[aria-selected="true"] {
-  color:var(--wd-brand);
-  font-weight:600;
-  box-shadow:inset 0 -2px currentColor;
 }
 .wd-tabs span,.wd-pill {
   line-height:16px;

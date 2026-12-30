@@ -629,7 +629,12 @@ export function WorkListPage({
   );
   const views = (
     <div className="wl-flex wl-views">
-      <div className="wl-tabs" role="group" aria-label={mine ? '我的工作状态' : '全部可见工作状态'}>
+      <div
+        className="wl-tabs"
+        data-fasrun-page-tabs=""
+        role="group"
+        aria-label={mine ? '我的工作状态' : '全部可见工作状态'}
+      >
         {(Object.keys(tabs) as Tab[]).map((t) => (
           <button
             key={t}

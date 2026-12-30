@@ -165,7 +165,7 @@ export function InvitationRecords({ records, teams, teamId, teamOnly, members, o
           ))}
         </Select>
       </div>
-      <div role="tablist" aria-label="邀请方式" className="os-tabs">
+      <div role="tablist" aria-label="邀请方式" className="os-tabs" data-fasrun-page-tabs="">
         {['邮箱邀请记录', '链接邀请记录'].map((name, i) => (
           <button
             type="button"

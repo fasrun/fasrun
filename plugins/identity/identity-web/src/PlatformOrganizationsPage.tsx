@@ -19,6 +19,7 @@ import {
   CheckCircle2,
   Layers,
   Plus,
+  TabBar,
   TabularNumber,
 } from '@fasrun/ui';
 import { XINGHE_PLATFORM_ORGANIZATIONS } from './xinghe-platform-data.js';
@@ -270,24 +271,20 @@ export function PlatformOrganizationsPage({
 
   return (
     <div data-testid="page-platform-orgs" style={{ display: 'grid', gap: 'var(--fasrun-space-4)' }}>
-      <nav role="tablist" aria-label="平台治理">
-        {['组织租户台账', '平台管理员与审计员'].map((label, i) => (
-          <Button
-            key={label}
-            role="tab"
-            aria-selected={rolesTab === !!i}
-            variant={rolesTab === !!i ? 'primary' : 'secondary'}
-            onClick={() => {
-              toggle(!!i);
-              setNotice(null);
-              setEditError(null);
-              setError(null);
-            }}
-          >
-            {label}
-          </Button>
-        ))}
-      </nav>
+      <TabBar
+        label="平台治理"
+        tabs={[
+          { key: 'organizations', label: '组织租户台账' },
+          { key: 'roles', label: '平台管理员与审计员' },
+        ]}
+        activeKey={rolesTab ? 'roles' : 'organizations'}
+        onSelect={(key) => {
+          toggle(key === 'roles');
+          setNotice(null);
+          setEditError(null);
+          setError(null);
+        }}
+      />
       {rolesTab ? (
         <Card title="平台管理员与审计员">
           <p>平台管理员与平台审计员互斥。至少保留一位活跃平台管理员。</p>

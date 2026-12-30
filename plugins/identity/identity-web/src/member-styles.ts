@@ -7,8 +7,7 @@ export const memberStyles = `
 .mi small{display:block;color:var(--fasrun-color-text-muted);margin-top:4px;line-height:1.6}
 .mi nav{border-bottom:1px solid var(--line)}
 .mi button:not([class]),.mi-risk,.mi nav button{cursor:pointer;background:transparent;border:0;color:inherit;font:inherit}
-.mi nav button{padding:12px;border-bottom:2px solid transparent;font-weight:600}
-.mi nav button[aria-pressed=true]{color:var(--accent);border-color:currentColor}
+.mi nav button{padding:12px}
 .mi-roles{max-width:42%}.mi b,.mi-roles span,.mi em{background:var(--fill);padding:3px 9px;border-radius:var(--fasrun-radius,3px);font-size:12px;font-style:normal}
 .mi-row > :is(input[data-fr-input=default], .fr-input){flex:1 1 160px}
 .mi textarea,.mi select{box-sizing:border-box;font:inherit;padding:9px 10px;color:inherit;border:1px solid var(--line);border-radius:var(--fasrun-radius,3px);background:var(--bg)}
@@ -47,7 +46,6 @@ export const directoryStyles = `
 .member-directory *{box-sizing:border-box}
 .member-directory .page-tabs-nav{display:flex;gap:6px;background:var(--paper);padding-left:10px;overflow:auto}
 .member-directory .page-tabs-nav button{background:transparent;border:0;color:inherit;cursor:pointer;font:inherit;padding:12px;white-space:nowrap}
-.member-directory .page-tabs-nav [aria-selected=true]{color:var(--brand);box-shadow:inset 0 -3px currentColor}
 .member-directory .page-tabs-nav span{margin-left:6px;font-size:11px}
 .fr-shell .works-toolbar .mi-top-tabs {overflow-x:auto;scrollbar-width:none}
 .fr-shell .mi-top-tabs button{flex:none}

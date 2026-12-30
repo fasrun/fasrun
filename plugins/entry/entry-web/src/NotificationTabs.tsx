@@ -116,7 +116,7 @@ export function useNotificationTabs(items: readonly NotificationItem[], compact 
     return category === 'all' || category === type;
   });
   const tabs = (
-    <div className="notice-types" role="tablist" aria-label={msg('通知分类')}>
+    <div className="notice-types" data-fasrun-page-tabs="" role="tablist" aria-label={msg('通知分类')}>
       <style>{styles}</style>
       {categories.map(([type, label, short], i) => (
         <button
@@ -158,9 +158,7 @@ const styles = `
 :is(.notice-history,.fr-notifications) .notice-body {display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden;min-width:0;white-space:normal}
 
 .notice-types[role=tablist] {display:flex;flex:none;min-width:0;max-width:100%;overflow-x:auto;scrollbar-width:none;align-items:stretch;gap:6px}
-.notice-types[role=tablist] button[role=tab] {flex:none;display:inline-flex;gap:6px;align-items:center;justify-content:center;height:48px;padding:0 8px;border:0;border-radius:0;background:transparent;color:var(--fasrun-color-text-secondary);cursor:pointer;white-space:nowrap;font-size:14px;font-weight:400;outline-offset:-3px}
-.notice-types[role=tablist] button[role=tab]:is(:hover,[aria-selected=true]) {color:var(--fasrun-color-accent);background:transparent}
-.notice-types[role=tablist] button[aria-selected=true] {box-shadow:inset 0 -3px currentColor}
+.notice-types[role=tablist] button[role=tab] {flex:none;display:inline-flex;gap:6px;align-items:center;justify-content:center;height:48px;padding:0 8px;outline-offset:-3px}
 .notice-types button span {background:var(--fasrun-bg-subtle);color:var(--fasrun-color-text-secondary);display:inline-block;font:12px/17px var(--fasrun-font-sans,sans-serif);font-variant-numeric:tabular-nums;min-width:17px;padding:0 4px;border-radius:20px;box-sizing:border-box;text-align:center}
 .notice-types button[aria-selected=true] span {background:var(--fasrun-color-accent);color:var(--fasrun-color-accent-contrast,white)}
 `;

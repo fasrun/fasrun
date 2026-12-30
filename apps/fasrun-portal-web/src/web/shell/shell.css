@@ -185,12 +185,7 @@
 }
 .fr-shell .knowledge-sections button {
   padding: 0 clamp(6px, 2vw, 15px);
-  font-size: 16px;
   white-space: nowrap;
-}
-.fr-shell .knowledge-sections button:not([aria-current]):hover {
-  background: var(--bg-subtle);
-  color: var(--brand-600);
 }
 .fr-shell .works-toolbar > button {
   display: grid;
@@ -1751,7 +1746,6 @@
 }
 .fr-shell .fr-notifications .notice-types button[role='tab'] {
   padding-inline: 6px;
-  font-size: 13px;
   gap: 4px;
 }
 .fr-shell .fr-notifications section {
@@ -2297,7 +2291,6 @@
   }
   .fr-shell .fr-notifications .notice-types button[role='tab'] {
     padding-inline: 3px;
-    font-size: 12px;
     gap: 3px;
   }
 }

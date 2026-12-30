@@ -185,7 +185,7 @@ export function MemberDetails({
           </select>
         </label>
       )}
-      <nav>
+      <nav data-fasrun-page-tabs="">
         {tabs.map((t, i) => (
           <button type="button" key={t} onClick={() => select(i)} aria-pressed={tab === i}>
             {t}

@@ -162,13 +162,13 @@ export interface TabBarProps {
 export function TabBar({ label, tabs, activeKey, onSelect }: TabBarProps) {
   return (
     <div
+      data-fasrun-page-tabs=""
       role="tablist"
       aria-label={label}
       style={{
         display: 'flex',
-        gap: 'var(--fasrun-space-2)',
+        overflowX: 'auto',
         borderBottom: '1px solid var(--fasrun-color-border)',
-        paddingBottom: 'var(--fasrun-space-2)',
       }}
     >
       {tabs.map((tab) => {
@@ -181,15 +181,7 @@ export function TabBar({ label, tabs, activeKey, onSelect }: TabBarProps) {
             id={`tab-${tab.key}`}
             aria-selected={selected}
             onClick={() => onSelect(tab.key)}
-            style={{
-              padding: '6px 12px',
-              border: 'none',
-              borderRadius: 'var(--fasrun-radius, 3px)',
-              backgroundColor: selected ? 'var(--fasrun-color-surface-elevated)' : 'transparent',
-              color: selected ? 'var(--fasrun-color-text-primary)' : 'var(--fasrun-color-text-secondary)',
-              fontWeight: selected ? 500 : 400,
-              cursor: 'pointer',
-            }}
+            style={{ flex: 'none', height: 48, paddingInline: 10, outlineOffset: -3 }}
           >
             <span>{tab.label}</span>
             {tab.badgeCount !== undefined ? (

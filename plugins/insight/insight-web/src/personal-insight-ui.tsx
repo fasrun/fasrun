@@ -120,7 +120,7 @@ export function Surface({
           <div className="ip-sub">{subtitle}</div>
         </div>
         {tabs && (
-          <div className="ip-tabs" role="group" aria-label={title}>
+          <div className="ip-tabs" data-fasrun-page-tabs="" role="group" aria-label={title}>
             {tabs}
           </div>
         )}

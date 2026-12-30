@@ -16,8 +16,7 @@ export const insightStyles = `
 .ins-page:is(.ins-costs,.ins-activity){display:flex;flex-direction:column;height:100%;min-height:0;gap:0;background:var(--surface);border:1px solid var(--line);border-radius:var(--r);box-shadow:var(--fasrun-shadow-sm);overflow:auto}
 .ins-page:is(.ins-costs,.ins-activity)>.ip-head{flex:none;min-height:49px;padding-inline:20px;border-bottom:1px solid var(--line);flex-wrap:wrap;row-gap:0}
 .ins-page .ip-tabs{display:flex;overflow-x:auto;scrollbar-width:none}
-.ins-page .ip-tabs button{flex:none;padding:0 10px;font-size:14px;height:48px;background:none;border:0;border-radius:0;box-shadow:none;white-space:nowrap;color:var(--fasrun-color-text-secondary)}
-.ins-page .ip-tabs button[aria-pressed=true]{color:var(--blue);box-shadow:inset 0 -3px currentColor;opacity:1}
+.ins-page .ip-tabs button{flex:none;padding:0 10px;height:48px}
 .ins-page .ip-tabs button:focus-visible{outline-offset:-2px}
 .ins-page .ip-tabs :is(small,.ip-count){font-size:11px;color:inherit}
 .ins-page .ip-tabs+.ip-actions{gap:10px;max-width:100%;flex-shrink:0;padding-block:8px}

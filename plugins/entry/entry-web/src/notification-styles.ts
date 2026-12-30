@@ -48,7 +48,7 @@ export const notificationStyles = `
 @media(max-width:640px) {
   .notice-history article {grid-template-columns:minmax(0,1fr) fit-content(60%);column-gap:8px}
   .notice-history .notice-types[role=tablist] {width:100%;justify-content:safe space-between;gap:2px}
-  .notice-history .notice-types[role=tablist] button[role=tab] {font-size:clamp(12px,3.4vw,14px);padding-inline:3px}
+  .notice-history .notice-types[role=tablist] button[role=tab] {padding-inline:3px}
   .notice-history > header,.notice-history .notice-days {padding-inline:12px}
 }
 `;

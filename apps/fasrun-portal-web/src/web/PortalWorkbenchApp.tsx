@@ -3458,7 +3458,7 @@ function Workspace({
               >
                 <strong>{currentGroup ? currentGroup.group : msg(toolbarGroups[toolbar])}</strong>
                 {section ? (
-                  <nav aria-label="知识与工作流" className="knowledge-sections">
+                  <nav aria-label="知识与工作流" className="knowledge-sections" data-fasrun-page-tabs="">
                     {(['workflow', 'library'] as const).map((id) => (
                       <button
                         key={id}

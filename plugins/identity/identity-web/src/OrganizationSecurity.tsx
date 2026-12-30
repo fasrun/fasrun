@@ -178,7 +178,7 @@ function SecurityTabs({
   const current = ['session', 'info'].includes(tab) ? tab : 'auth';
   return (
     <>
-      <div className="os-tabs" role="tablist" aria-label="安全设置">
+      <div className="os-tabs" data-fasrun-page-tabs="" role="tablist" aria-label="安全设置">
         {Object.entries({ auth: '登录与认证', session: '会话设置', info: '信息安全' }).map(([id, label]) => (
           <button
             key={id}

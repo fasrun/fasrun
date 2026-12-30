@@ -150,7 +150,7 @@ export function WorkDetailPage({
           <Badge work={work} />
         </div>
       </header>
-      <div role="tablist" aria-label="工作详情" className="wd-tabs">
+      <div role="tablist" aria-label="工作详情" className="wd-tabs" data-fasrun-page-tabs="">
         {tabs.map(([key, label, count], i) => (
           <button
             key={key}

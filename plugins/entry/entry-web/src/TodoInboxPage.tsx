@@ -793,7 +793,7 @@ export function TodoInboxPage({
               </button>
             )}
           </div>
-          <div className="ib-filters">
+          <div className="ib-filters" data-fasrun-page-tabs="">
             {types.map((type) => (
               <button
                 key={type}

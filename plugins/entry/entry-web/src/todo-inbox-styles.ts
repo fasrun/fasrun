@@ -13,7 +13,6 @@ export const todoInboxStyles = `
  .ib-row:not(.fr-btn){background:transparent;border:1px solid transparent;color:var(--muted)}
  .ib-row:not(.fr-btn)[aria-pressed=true]{background:var(--paper);border-color:color-mix(in srgb,var(--blue) 35%,var(--line))}
  .ib-choice button.ib-submit{background:var(--blue);color:var(--paper)}
- .ib-filters button:not(.fr-btn)[aria-pressed=true]{background:var(--ink);color:var(--paper)}
 
  button:disabled{opacity:.48;cursor:default}
  aside,.ib-main{display:flex;flex-direction:column;min-height:0}
@@ -49,8 +48,7 @@ export const todoInboxStyles = `
  kbd,.ib-tag,.ib-buttons button{border:1px solid var(--line);background:var(--soft);border-radius:5px;padding:3px 7px;font-size:11px;white-space:nowrap;flex:none}
  .ib-buttons button{height:26px;display:grid;place-items:center}
  .ib-filters{margin-top:9px;gap:4px;overflow-x:auto;scrollbar-width:none}
- .ib-filters button:not(.fr-btn){display:inline-flex;align-items:center;flex:none;gap:4px;height:25px;padding:0 8px;border-radius:6px;border:1px solid transparent;font-size:12px;font-weight:500;color:var(--muted);white-space:nowrap}
- .ib-filters button[aria-pressed=false]:hover{color:var(--ink);background:var(--soft)}
+ .ib-filters button:not(.fr-btn){display:inline-flex;align-items:center;flex:none;gap:4px;height:36px;padding:0 8px;outline-offset:-3px}
  .ib-filters button small{color:inherit;opacity:.8;font-size:10.5px;font-weight:500;font-variant-numeric:tabular-nums}
  .qp-chip{font-size:12px;border-radius:6px;padding:4px 7px;color:var(--muted)}
  .ib-line.ib-foot{border-top:1px solid var(--fasrun-border-subtle);border-bottom:0;flex-wrap:wrap;padding:9px 14px;font-size:11.5px}

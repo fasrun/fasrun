@@ -17,6 +17,9 @@ import {
   SlideOverDrawer,
   Button,
   Card,
+  TabBar,
+  ListPageHeader,
+  FasrunThemeProvider,
   UserAvatar,
   Select,
   EXECUTION_STATUS_CODES,
@@ -57,6 +60,47 @@ function renderElement(node: ReactElement): { container: HTMLDivElement; unmount
     },
   };
 }
+
+it('shares page tab states across tab bars and list headers without styling toolbar actions', () => {
+  const select = vi.fn();
+  const { container, unmount } = renderElement(
+    <FasrunThemeProvider theme="light">
+      <TabBar
+        label="视图"
+        activeKey="first"
+        tabs={[
+          { key: 'first', label: '全部' },
+          { key: 'second', label: '已完成' },
+        ]}
+        onSelect={select}
+      />
+      <ListPageHeader
+        caption="工作"
+        tabs={
+          <div>
+            <button aria-pressed="true">全部工作</button>
+          </div>
+        }
+        total="0"
+        actions={<button>导出</button>}
+      />
+    </FasrunThemeProvider>,
+  );
+  try {
+    const active = container.querySelector('[role=tab][aria-selected=true]')!;
+    const filter = container.querySelector('[aria-pressed=true]')!;
+    expect(active.parentElement?.hasAttribute('data-fasrun-page-tabs')).toBe(true);
+    for (const tab of [active, filter]) {
+      expect(getComputedStyle(tab).boxShadow).toContain('-3px');
+      expect(tab.getAttribute('style') ?? '').not.toMatch(/background|font-weight/);
+    }
+    expect(getComputedStyle(container.querySelector('.fr-list-tools button')!).boxShadow).not.toContain('-3px');
+    act(() => container.querySelector<HTMLButtonElement>('[aria-selected=false]')!.click());
+    expect(select).toHaveBeenCalledWith('second');
+  } finally {
+    unmount();
+  }
+});
 
 describe('Input', () => {
   it('counts edits and native form resets with the same length units as maxLength', async () => {

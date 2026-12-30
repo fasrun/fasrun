@@ -319,7 +319,7 @@ export function AutomationPanel({
             error={error}
           />
         </ProactiveOverview>
-        <nav className="pw-tabs" aria-label="主动工作分区">
+        <nav className="pw-tabs" data-fasrun-page-tabs="" aria-label="主动工作分区">
           {(Object.keys(tabs) as (keyof typeof tabs)[]).map((key) => (
             <button type="button" key={key} data-tab={key} aria-pressed={tab === key} onClick={() => setTab(key)}>
               {tabs[key]}

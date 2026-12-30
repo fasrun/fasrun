@@ -112,16 +112,6 @@ export const workListStyles = `
   height: 48px;
   flex: none;
   padding-inline: 10px;
-  border-radius: 0;
-  font: var(--fasrun-type-body, 400 14px/22px sans-serif);
-  transition: color 0.15s;
-}
-.wl-tabs button:hover:enabled {
-  background: transparent;
-}
-.wl-tabs button[aria-pressed=true] {
-  color: var(--brand);
-  box-shadow: inset 0 -3px currentColor;
 }
 .wl-tabs button span, .wl-scope small {
   font-size: 11px;

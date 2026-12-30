@@ -37,15 +37,14 @@ ${terminalStyles}
 .wi dd{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-weight:600;margin:2px 0 0}
 .wi-heading[data-full=true] dd{font-size:12.5px}
 .wi dd:nth-child(2){font-variant-numeric:tabular-nums}
-.wi button:not(.fr-btn,.wl-option){font:inherit;display:inline-flex;align-items:center;gap:6px;justify-content:center;font-size:12px;font-weight:500;background:var(--paper);color:var(--ink);border:1px solid var(--line);border-radius:7px;padding:0 10px;min-height:30px;box-shadow:var(--fasrun-shadow-xs);cursor:pointer;white-space:nowrap}
+.wi button:not(.fr-btn,.wl-option,[role=tab]){font:inherit;display:inline-flex;align-items:center;gap:6px;justify-content:center;font-size:12px;font-weight:500;background:var(--paper);color:var(--ink);border:1px solid var(--line);border-radius:7px;padding:0 10px;min-height:30px;box-shadow:var(--fasrun-shadow-xs);cursor:pointer;white-space:nowrap}
 .wi button:disabled{opacity:.57;cursor:not-allowed}
 .wi button:not(:disabled):hover{color:var(--fasrun-brand-600);border-color:var(--fasrun-brand-300)}
 .wi button:is(.wi-brand,.wl-primary):not(.fr-btn){background:var(--brand);color:white;border-color:transparent}
 .wi-heading .wi-actions button.wi-expand:not(:disabled):hover{background:var(--fasrun-bg-canvas,#f8fafc);color:var(--ink);border-color:var(--fasrun-border-strong,#cbd5e1)}
 .wi button.wi-brand:disabled{opacity:.65}
 .wi .wd-tabs{display:flex;gap:4px;overflow-x:auto;margin-bottom:-14px}
-.wi .wd-tabs button[role=tab]{background:transparent;border:0;box-shadow:none;border-radius:0;padding:8px 13px 10px;gap:7px;font-size:13px;color:var(--muted);border-bottom:2px solid transparent}
-.wi .wd-tabs button[aria-selected=true]{color:var(--fasrun-brand-600);font-weight:600;border-color:currentColor}
+.wi .wd-tabs button[role=tab]{display:inline-flex;align-items:center;padding:8px 13px 10px;gap:7px}
 .wi .wd-tabs span,.wi .wi-status{font-size:11px;padding:0 6px;border-radius:10px;background:color-mix(in srgb,currentColor 7%,var(--paper))}
 .wi .wi-status[data-state=approved]{color:light-dark(#047857,#6ee7b7)}
 .wi-content[hidden]{display:none}

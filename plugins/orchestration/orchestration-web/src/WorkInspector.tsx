@@ -1292,7 +1292,7 @@ export function WorkInspector({
               </div>
             )}
           {full && (
-            <div className="wd-tabs" role="tablist" aria-label="工作详情">
+            <div className="wd-tabs" data-fasrun-page-tabs="" role="tablist" aria-label="工作详情">
               {keys.map((key, i) => (
                 <button
                   key={key}

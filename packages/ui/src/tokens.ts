@@ -171,6 +171,39 @@ function renderCssRule(selector: string, tokens: Readonly<Record<string, string>
   return `${selector} {\n${decls}\n}`;
 }
 
+// Page-level navigation only. Toolbar toggles, vertical navigation and drawer tabs
+// keep their own controls. ListPageHeader reserves its first slot for the tab strip.
+const pageTab = (state = '') =>
+  [
+    '[data-fasrun-theme-root] [data-fasrun-page-tabs]',
+    '.fr-list-head .fr-list-top > :first-child',
+    '.fr-list-page .fr-list-filter-tabs',
+  ]
+    .map((strip) => strip + ' > button' + state)
+    .join(',\n');
+const pageTabStyles = `
+${pageTab()} {
+  font: var(--fasrun-type-body);
+  color: var(--fasrun-color-text-secondary);
+  background: transparent;
+  border: 0;
+  border-radius: 0;
+  box-shadow: none;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: color 0.15s;
+}
+${pageTab(':enabled:hover')},
+${pageTab(':focus-visible')} {
+  color: var(--fasrun-color-accent);
+  background: transparent;
+}
+${pageTab(':is([aria-selected=true], [aria-pressed=true], [aria-current=page])')} {
+  color: var(--fasrun-color-accent);
+  box-shadow: inset 0 -3px currentColor;
+}
+`;
+
 /** Complete CSS stylesheet defining light & dark `--fasrun-*` variables and tabular-nums helper. */
 export const FASRUN_TOKENS_CSS = [
   `@layer fasrun-overlays {
@@ -195,6 +228,7 @@ export const FASRUN_TOKENS_CSS = [
   :where(.config-center, .fr-dialog, .fr-drawer, [data-fasrun-form]) :where(h1,h2,h3,h4,h5,h6,th) {
     font-weight: 500;
   }`,
+  pageTabStyles,
   FASRUN_DIALOG_CSS,
   FASRUN_DRAWER_CSS,
   FASRUN_FORM_CSS,

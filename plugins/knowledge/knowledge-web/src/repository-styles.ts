@@ -45,9 +45,6 @@ export const repositoryStyles = `
 .repo-page .repo-subnav .repo-tabs{gap:24px;max-width:100%;overflow-x:auto}
 .repo-page .repo-tabs button{display:flex;align-items:center;gap:7px;padding:2px 2px 12px;position:relative;font-size:14px;line-height:20px;white-space:nowrap;color:var(--tab-text);font-weight:500}
 .repo-page .repo-tabs button:focus-visible{outline-offset:-2px}
-.repo-page .repo-tabs button:enabled:hover{color:var(--rp-ink)}
-.repo-page .repo-tabs button[aria-pressed=true]{font-weight:600;color:var(--tab-color)}
-.repo-page .repo-tabs button[aria-pressed=true]::after{content:"";position:absolute;inset:auto 0 0;height:2px;background:currentColor;border-radius:2px 2px 0 0}
 .repo-page .repo-tabs button span{background:var(--rp-gray);color:var(--tab-count);border-radius:99px;font-size:12px;font-weight:600;min-width:22px;line-height:20px;padding-inline:7px;font-variant-numeric:tabular-nums}
 .repo-page .repo-tabs button[aria-pressed=true] span{color:var(--tab-color);background:var(--rp-pale)}
 .repo-page .repo-tabs button span.has-l3{color:var(--fasrun-color-success);background:var(--fasrun-color-success-bg)}

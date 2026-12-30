@@ -145,7 +145,7 @@ export function MemberDirectory<M extends Member, T extends Team>({
     invitations: tools.invitations?.count ?? 0,
   };
   const navigation = (
-    <div className="page-tabs-nav" role="tablist" aria-label="成员与角色">
+    <div className="page-tabs-nav" data-fasrun-page-tabs="" role="tablist" aria-label="成员与角色">
       {tabs.map(({ id: key, label }, i) => (
         <button
           key={key}
