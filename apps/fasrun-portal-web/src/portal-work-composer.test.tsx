@@ -1302,7 +1302,11 @@ it.each(['light', 'dark'] as const)(
     );
     const click = async (label: string) => {
       await act(async () => {
-        const button = [...el.querySelectorAll('button')].find((n) => n.textContent === label);
+        const button = [...el.querySelectorAll('button')].find(
+          (n) =>
+            n.textContent === label ||
+            [...n.childNodes].some((child) => child.nodeType === 3 && child.textContent?.trim() === label),
+        );
         expect(button, label).toBeTruthy();
         button!.click();
         await Promise.resolve();
@@ -1329,6 +1333,23 @@ it.each(['light', 'dark'] as const)(
       });
       expect(props.proactive?.automation?.admin).toBe(true);
       expect([...el.querySelectorAll('button')].find((b) => b.textContent === '自动')?.disabled).toBe(true);
+      expect(el.querySelector('.pw-tabs [aria-pressed=true]')?.textContent).toBe('总览');
+      expect(el.querySelectorAll('.pw-tabs button')).toHaveLength(4);
+      await click('研判说明');
+      expect(el.textContent).toContain('规则只决定是否接收');
+      await click('我知道了');
+      await click('定时任务 (0)');
+      expect(el.textContent).toContain('暂无定时任务规则');
+      await click('事件规则 (0)');
+      await click('受理的事件');
+      expect(el.textContent).toContain('观察记录详情');
+      expect(el.textContent).toContain('OBS-100');
+      act(() => el.querySelector<HTMLButtonElement>('[role=dialog] button[aria-label=关闭观察记录详情]')!.click());
+      await click('待研判');
+      expect(reads.at(-1)).toContain('status=pending');
+      await click('重置');
+      await click('总览');
+      expect(writes).toHaveLength(0);
       records[base + 'proactive/policy'] = [
         { orgId, scopeType: 'organization', scopeRefId: orgId, mode: 'auto' },
         { orgId, scopeType: 'team', scopeRefId: teamId, mode: 'observe' },
@@ -1392,7 +1413,7 @@ it.each(['light', 'dark'] as const)(
       });
       await click('立即触发一次');
       expect(el.textContent).toContain('WRK-123');
-      await click('停用');
+      await click('已启用');
       expect(writes.at(-1)).toMatchObject({ method: 'PUT', body: { enabled: false } });
       await click('主动工作规则');
       await click('新建主动工作规则');

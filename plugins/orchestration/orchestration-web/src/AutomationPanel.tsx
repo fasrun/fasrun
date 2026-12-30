@@ -1,13 +1,10 @@
-import { groups } from './RuleConditions.js';
-import {
-  PROACTIVE_DEGRADED_REASONS,
-  PROACTIVE_MODE_RANK,
-  proactiveMetrics,
-  WORK_TYPES,
-} from '@fasrun/plugin-orchestration-common';
-import { estimatedUsd, formatTime, Metrics, ModeSelector, modes, useProactiveData } from './proactive-shared.js';
+import { ProactiveOverview, sourceName, type QuickFilter } from './ProactiveOverview.js';
+import { ProactiveDetails, confidence, statusLabels, type Detail } from './ProactiveDetails.js';
+import { RuleTable, ObservationTable } from './ProactiveTables.js';
+import { PROACTIVE_MODE_RANK, proactiveMetrics, WORK_TYPES } from '@fasrun/plugin-orchestration-common';
+import { ModeSelector, useProactiveData } from './proactive-shared.js';
 import { AutomationEditor, type Editor } from './AutomationEditor.js';
-import { useEffect, useState, type ReactNode } from 'react';
+import { useEffect, useState } from 'react';
 import { Input, Button, Select, Dialog } from '@fasrun/ui';
 import type {
   ScheduleRuleRecord,
@@ -68,112 +65,39 @@ export interface AutomationApi {
   decide: (id: string, action: 'convert' | 'ignore', body: object) => Promise<unknown>;
 }
 export type Kind = 'schedules' | 'proactive/rules';
-const tabs = ['本来会接的工作（观察记录）', '主动工作规则', '定时任务规则（Cron）'];
-const sources: Record<string, string> = {
-  github: 'GitHub',
-  alert: '告警 Webhook',
-  jira: 'Jira',
-  feishu: '飞书',
-  feishu_group: '飞书群',
-};
-function observationReason(o: ProactiveObservationRecord) {
-  const reason =
-    o.degradedReason && Object.hasOwn(PROACTIVE_DEGRADED_REASONS, o.degradedReason)
-      ? PROACTIVE_DEGRADED_REASONS[o.degradedReason as keyof typeof PROACTIVE_DEGRADED_REASONS]
-      : undefined;
-  const triage = o.payload?.triage;
-  const candidates = Array.isArray(triage?.duplicateCandidates)
-    ? triage.duplicateCandidates.filter(
-        (w) =>
-          w && typeof w.workId === 'string' && w.workId && typeof w.workKey === 'string' && typeof w.title === 'string',
-      )
-    : [];
-  const evidence = Array.isArray(triage?.evidence) ? triage.evidence.filter((item) => typeof item === 'string') : [];
-  const decision =
-    o.decisionReason || (!reason && typeof o.payload?.reason === 'string' ? o.payload.reason : undefined);
-  return (
-    <>
-      {triage && (
-        <div className="pw-triage">
-          <div>{typeof triage.summary === 'string' ? triage.summary : '暂无研判摘要'}</div>
-          {!!candidates.length && (
-            <div className="pw-duplicates">
-              <strong>疑似重复工作</strong>
-              {candidates.map((w) => (
-                <span key={w.workId} title={w.title}>
-                  {workLink(w.workId, w.workKey)}{' '}
-                  {w.status === 'completed'
-                    ? '已完成'
-                    : w.status === 'cancelled'
-                      ? '已取消'
-                      : w.status === 'failed'
-                        ? '已失败'
-                        : '进行中'}
-                </span>
-              ))}
-            </div>
-          )}
-          <details>
-            <summary>研判依据 · 预计费用 {estimatedUsd(triage.estimatedCostUsd)}</summary>
-            <ul>
-              {evidence.map((item, i) => (
-                <li key={i}>{item}</li>
-              ))}
-            </ul>
-          </details>
-        </div>
-      )}
-      {decision && decision !== reason ? decision : !reason && !triage && '命中规则条件'}
-      {reason && (
-        <small>
-          <span className="pw-badge">{reason}</span>
-        </small>
-      )}
-    </>
-  );
-}
-const statusLabels = { pending: '待研判', converted: '已转为工作', ignored: '已忽略' };
-const confidence = { low: '低', medium: '中', high: '高' };
+const tabs = ['总览', '本来会接的工作（观察记录）', '主动工作规则', '定时任务规则（Cron）'] as const;
 const workTypes = { feature: '功能', bug: '缺陷', maintenance: '维护', exploration: '探索' };
 type Decision =
   | { kind: 'convert' | 'ignore'; item: ProactiveObservationRecord }
   | { kind: 'delete'; item: ScheduleRuleRecord | ProactiveRuleRecord }
   | { kind: 'limit' };
-function adoption(items: ProactiveObservationRecord[], id: string) {
-  const rate = proactiveMetrics(items.filter((o) => o.ruleId === id)).adoptionRate;
-  return rate === null ? '—' : rate + '%';
-}
-function Table({ titles, rows }: { titles: string[]; rows: ReactNode[] }) {
-  return (
-    <div className="pw-scroll">
-      <table>
-        <thead>
-          <tr>
-            {titles.map((t) => (
-              <th key={t}>{t}</th>
-            ))}
-          </tr>
-        </thead>
-        <tbody>{rows}</tbody>
-      </table>
-      {!rows.length && <p>暂无符合条件的记录</p>}
-    </div>
-  );
-}
-function workLink(id: string, key?: string) {
-  return <a href={'/works/detail?work=' + encodeURIComponent(id)}>{key || '查看工作'} ↗</a>;
-}
 export function AutomationPanel({ api, zone }: { api: AutomationApi; zone: string }) {
   const { data, run, busy, feedback, error, setError, setNotice } = useProactiveData(api.load);
-  const [tab, setTab] = useState(0),
+  const target = typeof window !== 'undefined' ? new URLSearchParams(window.location.search).get('observation') : null;
+  const [tab, setTab] = useState(target ? 1 : 0),
+    [cronPreview, setCronPreview] = useState(false),
+    [detail, show] = useState<Detail>(),
+    [period, setPeriod] = useState<'week' | 'adoption'>(),
     [decision, confirm] = useState<Decision>(),
     [editor, edit] = useState<Editor>();
   const [status, setStatus] = useState<ProactiveObservationStatus | ''>(''),
     [source, setSource] = useState(''),
     [level, setLevel] = useState(''),
     [q, search] = useState('');
+  const reset = (next?: QuickFilter) => {
+    setStatus(next === 'pending' || next === 'converted' || next === 'ignored' ? next : '');
+    setPeriod(!next || next === 'pending' ? undefined : next === 'adoption' ? 'adoption' : 'week');
+    setLevel('');
+    setSource('');
+    search('');
+  };
+  useEffect(() => {
+    if (target) {
+      reset();
+      setTab(1);
+    }
+  }, [target]);
   const [filtered, update] = useState<ProactiveObservationRecord[]>();
-  const target = typeof window !== 'undefined' ? new URLSearchParams(window.location.search).get('observation') : null;
   useEffect(() => {
     let current = true;
     update(undefined);
@@ -191,17 +115,61 @@ export function AutomationPanel({ api, zone }: { api: AutomationApi; zone: strin
     };
   }, [api, status, data, setError]);
   useEffect(() => {
-    if (data && target) document.getElementById('observation-' + target)?.scrollIntoView?.({ block: 'center' });
-  }, [data, target]);
+    if (data && target && tab === 1)
+      document.getElementById('observation-' + target)?.scrollIntoView?.({ block: 'center' });
+  }, [data, target, tab]);
   if (!data) return feedback;
-  const { policies, observations, rules, schedules, flows, sources: ready, capacity } = data;
+  const { policies, observations, rules, schedules, flows, capacity } = data;
   const ceiling = policies.find((p) => p.scopeType === 'organization')?.mode ?? 'observe';
   const teamPolicy = policies.find((p) => p.scopeType === 'team' && p.scopeRefId === api.teamId);
   const mode = teamPolicy?.mode ?? ceiling;
   const actual = PROACTIVE_MODE_RANK[mode] > PROACTIVE_MODE_RANK[ceiling] ? ceiling : mode;
-  const stats = proactiveMetrics(observations);
+  const now = Date.now();
+  const stats = proactiveMetrics(observations, now);
+  const overview = tab === 0,
+    cron = tab === 3 || (overview && cronPreview);
+  const hasFilter = !!(period || status || level || source || q);
+  const recent = [...observations].sort((a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt)).slice(0, 6);
+  const counts = [
+    '',
+    stats.pending,
+    rules.filter((r) => r.enabled).length + '/' + rules.length,
+    schedules.filter((r) => r.enabled).length + '/' + schedules.length,
+  ];
+  const list = cron ? schedules : rules;
+  const create = () => edit({ kind: cron ? 'cron' : 'hook' });
+  const decide = (item: ProactiveObservationRecord) => (
+    <div className="pw-line">
+      <Button
+        size="xs"
+        disabled={busy}
+        onClick={() => {
+          show(undefined);
+          confirm({ kind: 'convert', item });
+        }}
+      >
+        转为工作
+      </Button>
+      <Button
+        size="xs"
+        variant="ghost"
+        disabled={busy}
+        onClick={() => {
+          show(undefined);
+          confirm({ kind: 'ignore', item });
+        }}
+      >
+        忽略
+      </Button>
+    </div>
+  );
+
   const rows = (status ? (filtered ?? []) : observations).filter(
     (o) =>
+      (!period || Date.parse(o.createdAt) >= now - 7 * 86400000) &&
+      (period !== 'adoption' ||
+        o.status === 'ignored' ||
+        (o.status === 'converted' && o.decidedBy !== 'system:proactive')) &&
       (!source || o.sourceSystem.toLowerCase() === source) &&
       (!level || level === o.confidence) &&
       [o.title, o.observationCode, o.repo, o.ruleName, o.externalEventId, o.convertedWorkKey]
@@ -212,22 +180,21 @@ export function AutomationPanel({ api, zone }: { api: AutomationApi; zone: strin
   const actions = (item: ScheduleRuleRecord | ProactiveRuleRecord) => {
     const cron = 'cronExpr' in item;
     return (
-      <div className="pw-line">
+      <div className="pw-line pw-actions">
+        {' '}
         <Button
-          size="sm"
-          role="switch"
-          aria-checked={item.enabled}
+          size="xs"
+          variant="ghost"
           disabled={busy}
-          onClick={() => void run(() => api.toggle(cron ? 'schedules' : 'proactive/rules', item.id, !item.enabled))}
+          onClick={() => edit(cron ? { kind: 'cron', item } : { kind: 'hook', item })}
         >
-          {item.enabled ? '停用' : '启用'}
-        </Button>
-        <Button size="sm" onClick={() => edit(cron ? { kind: 'cron', item } : { kind: 'hook', item })}>
           编辑
         </Button>
         {cron ? (
           <Button
-            size="sm"
+            size="xs"
+            variant="ghost"
+            title="立即触发会创建真实工作"
             disabled={!item.enabled || busy}
             onClick={() =>
               void run(
@@ -250,11 +217,17 @@ export function AutomationPanel({ api, zone }: { api: AutomationApi; zone: strin
             立即触发一次
           </Button>
         ) : (
-          <Button size="sm" disabled={busy} onClick={() => edit({ kind: 'test', item })}>
+          <Button size="xs" variant="ghost" disabled={busy} onClick={() => edit({ kind: 'test', item })}>
             模拟事件
           </Button>
         )}
-        <Button size="sm" variant="ghost" className="pw-danger" onClick={() => confirm({ kind: 'delete', item })}>
+        <Button
+          size="xs"
+          variant="ghost"
+          disabled={busy}
+          className="pw-danger"
+          onClick={() => confirm({ kind: 'delete', item })}
+        >
           删除
         </Button>
       </div>
@@ -265,236 +238,198 @@ export function AutomationPanel({ api, zone }: { api: AutomationApi; zone: strin
     { delete: '删除规则', limit: '调整待决定上限', convert: '转为工作', ignore: '忽略观察记录' }[decision.kind];
   return (
     <>
-      {feedback}
-      <div className="pw-box">
-        <ModeSelector
-          calibration={data.calibration}
-          value={mode}
-          ceiling={ceiling}
-          api={api}
-          run={run}
-          busy={busy}
-          error={error}
-        />
-        <p>
-          组织上限 {modes[ceiling]} / 团队设置 {modes[mode]} / 实际生效 {modes[actual]}
-          {teamPolicy?.highConfidenceOnly && ' · 仅高置信度'}
-          {ceiling !== 'auto' ? ' 超过组织上限的模式不可选。' : !api.admin ? ' 仅组织管理员可确认自动接收。' : ''}
-        </p>
-      </div>
-      <Metrics
-        items={[
-          ['本来会接（近 7 天）', stats.hits],
-          ['待研判', stats.pending],
-          ['已转为工作', stats.converted],
-          ['已忽略', stats.ignored],
-          ['人工采纳率', stats.adoptionRate === null ? '—' : stats.adoptionRate + '%'],
-        ]}
-      />
-      <div className="pw-pair">
-        <div className="pw-box">
-          <div className="pw-line">
-            <strong>待决定上限</strong>
-            <span data-full={capacity && capacity.pendingCount >= capacity.maxPendingDecisions}>
-              {capacity ? capacity.pendingCount + ' / ' + capacity.maxPendingDecisions : '暂不可用'}
-            </span>
-            <Button size="sm" disabled={!capacity} onClick={() => confirm({ kind: 'limit' })}>
-              调整上限
-            </Button>
-          </div>
-          <p>默认值为活跃成员数 × 5，至少 5 项。达到上限后自动接收转为观察。</p>
-        </div>
-        <div className="pw-box">
-          <strong>事件源</strong>
-          <p className="pw-line">
-            {(['github', 'jira', 'alert', 'feishu'] as const).map((k) => (
-              <span key={k}>
-                {k === 'github' ? 'GitHub（Issues / 安全告警 / CI）' : k === 'feishu' ? '飞书群' : sources[k]}{' '}
-                {ready?.[k] ? '已连接' : '未就绪'}
-              </span>
-            ))}
-            <span>飞书群仅限观察模式</span>
-          </p>
-        </div>
-      </div>
-      <nav className="pw-tabs" aria-label="主动工作分区">
-        {tabs.map((label, index) => (
-          <button key={label} aria-pressed={index === tab} onClick={() => setTab(index)}>
-            {label}
-          </button>
-        ))}
-      </nav>
-      {tab === 0 && (
-        <>
-          <div className="pw-line" data-fasrun-form="">
-            <Select aria-label="状态" value={status} onValueChange={(s) => setStatus(s as typeof status)}>
-              <option value="">全部状态</option>
-              {Object.entries(statusLabels).map(([k, l]) => (
-                <option key={k} value={k}>
-                  {l}
-                </option>
-              ))}
-            </Select>
-            <Select aria-label="来源" value={source} onValueChange={setSource}>
-              <option value="">全部来源</option>
-              {[...new Set(observations.map((o) => o.sourceSystem.toLowerCase()))].map((k) => (
-                <option key={k} value={k}>
-                  {sources[k] ?? k}
-                </option>
-              ))}
-            </Select>
-            <Select aria-label="置信度" value={level} onValueChange={setLevel}>
-              <option value="">全部置信度</option>
-              {Object.entries(confidence).map(([k, l]) => (
-                <option key={k} value={k}>
-                  {l}
-                </option>
-              ))}
-            </Select>
-            <Input
-              aria-label="搜索观察记录"
-              placeholder="搜索编号、标题、仓库或规则"
-              value={q}
-              onChange={(e) => search(e.target.value)}
-            />
-          </div>
-          <Table
-            titles={['观察记录', '来源 / 仓库', '命中规则 / 预计流程', '置信度', '研判理由', '状态 / 观察时间', '操作']}
-            rows={rows.map((o) => (
-              <tr key={o.id} id={'observation-' + o.id} data-target={target === o.id}>
-                <td>
-                  {o.title}
-                  <small>{o.observationCode ?? o.externalEventId}</small>
-                </td>
-                <td>
-                  {sources[o.sourceSystem.toLowerCase()] ?? o.sourceSystem}
-                  <small>{o.repo}</small>
-                </td>
-                <td>
-                  {o.ruleName}
-                  <small>{flows.find((f) => f.id === o.predictedProcessTemplateId)?.name ?? '默认流程'}</small>
-                </td>
-                <td>
-                  <span className="pw-badge" data-level={o.confidence}>
-                    {confidence[o.confidence]}
-                  </span>
-                </td>
-                <td>{observationReason(o)}</td>
-                <td>
-                  {statusLabels[o.status]}
-                  <small>{formatTime(o.createdAt, zone)}</small>
-                </td>
-                <td>
-                  {o.status === 'pending' ? (
-                    <div className="pw-line">
-                      <Button size="sm" onClick={() => confirm({ kind: 'convert', item: o })}>
-                        转为工作
-                      </Button>
-                      <Button size="sm" onClick={() => confirm({ kind: 'ignore', item: o })}>
-                        忽略
-                      </Button>
-                    </div>
-                  ) : o.convertedWorkId ? (
-                    workLink(o.convertedWorkId, o.convertedWorkKey)
-                  ) : (
-                    '—'
-                  )}
-                </td>
-              </tr>
-            ))}
-          />
-        </>
-      )}
-      {tab === 1 && (
-        <>
-          <div className="pw-line">
-            <Button size="sm" variant="primary" onClick={() => edit({ kind: 'hook' })}>
-              新建主动工作规则
-            </Button>
-            优先级数值越大越优先。模拟事件仅测试匹配，不会创建工作。
-          </div>
-          <Table
-            titles={['规则 / 来源', '仓库通配符', '优先级', '匹配条件', '自动护栏', '近 7 天命中 / 人工采纳率', '操作']}
-            rows={rules.map((r) => (
-              <tr key={r.id}>
-                <td>
-                  {r.name}
-                  <small>{sources[r.sourceSystem.toLowerCase()] ?? r.sourceSystem}</small>
-                </td>
-                <td>{r.repoPattern}</td>
-                <td>{r.priority}</td>
-                <td>
-                  {r.conditionGroup ? (
-                    <div className="pw-labels">
-                      {(['must', 'should', 'mustNot'] as const).map((k) => (
-                        <span key={k} className="pw-badge">
-                          {groups[k]} {r.conditionGroup?.[k].length}
-                        </span>
-                      ))}
-                    </div>
-                  ) : (
-                    <>
-                      {r.matchLabels.join('、') || '不限标签'}
-                      <small>
-                        {Object.entries(r.matchFields)
-                          .map(([k, v]) => k + '=' + v)
-                          .join('、') || '不限字段'}
-                      </small>
-                    </>
-                  )}
-                </td>
-                <td>
-                  <span className="pw-badge" data-level={r.autoMinConfidence ?? 'high'}>
-                    {confidence[r.autoMinConfidence ?? 'high']}置信度
-                  </span>
-                  <small>
-                    冷却 {Number(((r.cooldownMinutes ?? 1440) / 60).toFixed(2))} 小时 · 每日 {r.dailyLimit ?? 20} 项
-                  </small>
-                </td>
-                <td>
-                  {stats.ruleHits[r.id] ?? 0} / {adoption(observations, r.id)}
-                </td>
-                <td>{actions(r)}</td>
-              </tr>
-            ))}
-          />
-        </>
-      )}
-      {tab === 2 && (
-        <>
+      <div className="pw-team">
+        <div className="pw-line pw-head">
           <div>
-            <Button size="sm" variant="primary" onClick={() => edit({ kind: 'cron' })}>
-              新建定时规则
+            <h1>主动工作</h1>
+            <p>按规则研判外部事件，筛选团队可以主动接收的工作。接收后仍按团队的正常流程处理。</p>
+          </div>
+          <div className="pw-line">
+            <Button onClick={() => show({ kind: 'guide' })}>
+              <span aria-hidden="true">ⓘ</span>研判说明
+            </Button>
+            <Button variant="primary" disabled={busy} onClick={create}>
+              <span aria-hidden="true">＋</span>新建规则
             </Button>
           </div>
-          <Table
-            titles={['规则 / 仓库', 'Cron / 时区', '服务账号', '上次触发', '操作']}
-            rows={schedules.map((r) => {
-              const account = data.accounts.find((a) => a.id === r.serviceAccountId);
-              return (
-                <tr key={r.id}>
-                  <td>
-                    {r.name}
-                    <small>{r.repo}</small>
-                  </td>
-                  <td>
-                    {r.cronExpr}
-                    <small>{r.timezone}</small>
-                  </td>
-                  <td>{account ? account.name + ' · ' + (account.deactivatedAt ? '停用' : '正常') : '不可用'}</td>
-                  <td>
-                    {formatTime(r.lastTriggeredAt, zone)}
-                    <small>{r.lastWorkId && workLink(r.lastWorkId)}</small>
-                  </td>
-                  <td>{actions(r)}</td>
-                </tr>
-              );
-            })}
+        </div>
+        {feedback}
+        <ProactiveOverview
+          data={data}
+          stats={stats}
+          ceiling={ceiling}
+          mode={mode}
+          actual={actual}
+          highOnly={!!teamPolicy?.highConfidenceOnly}
+          busy={busy}
+          onLimit={() => confirm({ kind: 'limit' })}
+          onSource={(key) => show({ kind: 'source', key })}
+          onFilter={(id) => {
+            reset(id);
+            setTab(1);
+          }}
+        >
+          <ModeSelector
+            calibration={data.calibration}
+            value={mode}
+            ceiling={ceiling}
+            api={api}
+            run={run}
+            busy={busy}
+            error={error}
           />
-        </>
+        </ProactiveOverview>
+        <nav className="pw-tabs" aria-label="主动工作分区">
+          {tabs.map((label, index) => (
+            <button type="button" key={label} aria-pressed={tab === index} onClick={() => setTab(index)}>
+              {label}
+              {index !== 0 && <span className="pw-count">{counts[index]}</span>}
+            </button>
+          ))}
+        </nav>
+        {tab !== 1 && (
+          <section>
+            <div className="pw-line pw-head">
+              <div className="pw-line">
+                <h2>{cron ? tabs[3] : tabs[2]}</h2>
+                <span>
+                  {list.length} 条 · 启用 {list.filter((r) => r.enabled).length}
+                  {cron
+                    ? ' · 立即触发会创建真实工作'
+                    : ' · 近 7 天共命中 ' + rules.reduce((n, r) => n + (stats.ruleHits[r.id] ?? 0), 0) + ' 次'}
+                </span>
+              </div>
+              {overview ? (
+                <div className="pw-segment" role="group" aria-label="总览规则类型">
+                  <button type="button" aria-pressed={!cron} onClick={() => setCronPreview(false)}>
+                    事件规则 ({rules.length})
+                  </button>
+                  <button type="button" aria-pressed={cron} onClick={() => setCronPreview(true)}>
+                    定时任务 ({schedules.length})
+                  </button>
+                </div>
+              ) : (
+                <Button size="sm" variant="primary" disabled={busy} onClick={create}>
+                  {cron ? '新建定时规则' : '新建主动工作规则'}
+                </Button>
+              )}
+            </div>
+            {!overview && !cron && <p>优先级数值越大越优先。模拟事件仅测试匹配，不会创建工作。</p>}
+            <RuleTable
+              data={data}
+              cron={cron}
+              stats={stats}
+              actions={actions}
+              busy={busy}
+              zone={zone}
+              create={create}
+              toggle={(item) =>
+                void run(() => api.toggle('cronExpr' in item ? 'schedules' : 'proactive/rules', item.id, !item.enabled))
+              }
+            />
+          </section>
+        )}
+        {(overview || tab === 1) && (
+          <section>
+            <div className="pw-line pw-head">
+              <div className="pw-line">
+                <h2>{tabs[1]}</h2>
+                <span>
+                  {overview
+                    ? '共 ' + observations.length + ' 条，显示最近 ' + recent.length + ' 条'
+                    : status && !filtered
+                      ? '筛选中…'
+                      : '共 ' + rows.length + ' 条匹配记录（总计 ' + observations.length + ' 条）'}
+                </span>
+              </div>
+              {overview && observations.length > 6 && (
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  onClick={() => {
+                    reset();
+                    setTab(1);
+                  }}
+                >
+                  查看全部 →
+                </Button>
+              )}
+            </div>
+            {!overview && (
+              <div className="pw-line pw-filters" data-fasrun-form="">
+                <Select
+                  aria-label="状态"
+                  value={status}
+                  onValueChange={(s) => {
+                    setPeriod(undefined);
+                    setStatus(s as typeof status);
+                  }}
+                >
+                  <option value="">全部状态</option>
+                  {Object.entries(statusLabels).map(([k, l]) => (
+                    <option key={k} value={k}>
+                      {l}
+                    </option>
+                  ))}
+                </Select>
+                <Select aria-label="来源" value={source} onValueChange={setSource}>
+                  <option value="">全部来源</option>
+                  {[...new Set(observations.map((o) => o.sourceSystem.toLowerCase()))].map((k) => (
+                    <option key={k} value={k}>
+                      {sourceName(k)}
+                    </option>
+                  ))}
+                </Select>
+                <Select aria-label="置信度" value={level} onValueChange={setLevel}>
+                  <option value="">全部置信度</option>
+                  {Object.entries(confidence).map(([k, l]) => (
+                    <option key={k} value={k}>
+                      {l}
+                    </option>
+                  ))}
+                </Select>
+                <Input
+                  type="search"
+                  aria-label="搜索观察记录"
+                  placeholder="搜索编号、标题、仓库或规则"
+                  value={q}
+                  onChange={(e) => search(e.target.value)}
+                />
+
+                {period && <span className="pw-badge">{period === 'week' ? '近 7 天' : '近 7 天人工决策'}</span>}
+                {hasFilter && (
+                  <Button variant="ghost" size="sm" onClick={() => reset()}>
+                    重置
+                  </Button>
+                )}
+              </div>
+            )}
+            <ObservationTable
+              rows={overview ? recent : rows}
+              zone={zone}
+              target={target}
+              flows={flows}
+              actions={decide}
+              show={(id) => show({ kind: 'observation', id })}
+              empty={
+                !overview && status && !filtered
+                  ? error
+                    ? '筛选失败'
+                    : '筛选中…'
+                  : !overview && hasFilter
+                    ? '暂无符合筛选条件的记录，请调整或重置筛选。'
+                    : '暂无观察记录，命中规则后将在这里显示。'
+              }
+            />
+          </section>
+        )}
+      </div>
+      {detail && (
+        <ProactiveDetails actions={decide} data={data} zone={zone} detail={detail} close={() => show(undefined)} />
       )}
       {editor && (
         <AutomationEditor
+          changeType={(kind) => edit({ kind })}
           editor={editor}
           api={api}
           data={data}
@@ -597,6 +532,7 @@ export function AutomationPanel({ api, zone }: { api: AutomationApi; zone: strin
                   defaultValue={capacity.maxPendingDecisions}
                   required
                 />
+                <small>默认值为活跃成员数 × 5，至少 5 项。达到上限后自动接收转为观察。</small>
               </label>
             ) : (
               <>

@@ -27,6 +27,7 @@ export function AutomationEditor({
   error,
   close,
   result,
+  changeType,
 }: {
   editor: Editor;
   api: AutomationApi;
@@ -36,6 +37,7 @@ export function AutomationEditor({
   busy: boolean;
   error: string;
   close: () => void;
+  changeType: (kind: 'cron' | 'hook') => void;
   result: (s: string) => void;
 }) {
   const { item } = editor;
@@ -173,6 +175,19 @@ export function AutomationEditor({
       >
         <div className="fr-form-body">
           <div className="pw-form fr-form-card">
+            {!item && (
+              <label>
+                规则类型
+                <Select
+                  value={editor.kind}
+                  disabled={busy || testing}
+                  onValueChange={(v) => changeType(v === 'cron' ? 'cron' : 'hook')}
+                >
+                  <option value="hook">事件触发规则</option>
+                  <option value="cron">定时任务（Cron）</option>
+                </Select>
+              </label>
+            )}
             <label>
               {test ? '事件标题' : '规则名称'}
               <Input name="name" required maxLength={200} defaultValue={test ? '模拟事件' : item?.name} />

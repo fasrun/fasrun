@@ -109,7 +109,7 @@ export function AdminProactiveWorkPage({
   return (
     <section className="pw-page" data-testid="page-admin-proactive">
       <style>{proactiveStyles}</style>
-      <h1>{governance ? '主动工作治理' : '主动工作'}</h1>
+      {(governance || !automation?.teamId) && <h1>{governance ? '主动工作治理' : '主动工作'}</h1>}
       {governance ? (
         organization ? (
           <Governance key={organization.orgId} api={organization} zone={organizationTimezone} />

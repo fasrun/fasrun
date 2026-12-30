@@ -6,7 +6,7 @@ import {
 } from '@fasrun/plugin-orchestration-common';
 
 export const groups = { must: '全部满足', should: '任一满足', mustNot: '均不满足' };
-const operators = {
+export const operators = {
   eq: '等于',
   neq: '不等于',
   in: '属于',
