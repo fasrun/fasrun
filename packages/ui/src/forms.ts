@@ -17,7 +17,7 @@ export function buttonMetrics(size: FormSize, iconOnly = false) {
     borderRadius: 'var(--fasrun-radius, 3px)',
     fontFamily: 'inherit',
     fontSize: scale.fontSize,
-    fontWeight: 600,
+    fontWeight: 400,
     lineHeight: 1.2,
     whiteSpace: 'nowrap' as const,
   };
@@ -60,7 +60,7 @@ ${sizes.join('\n')}
   justify-content: center;
   gap: var(--fasrun-button-gap);
   padding: var(--fasrun-button-padding);
-  font-weight: 600;
+  font-weight: 400;
   line-height: 1.2;
   white-space: nowrap;
 }
@@ -76,7 +76,7 @@ ${sizes.join('\n')}
   margin-bottom: var(--fasrun-form-gap);
 }
 [data-fasrun-form] .field-group:last-child { margin-bottom: 0; }
-[data-fasrun-form] .field-label { font-size: 14px; font-weight: 600; line-height: 1.5; }
+[data-fasrun-form] .field-label { font-size: 14px; font-weight: 500; line-height: 1.5; }
 [data-fasrun-form] .hint-muted { font-size: 13px; line-height: 1.5; }
 [data-fasrun-form] :is(.field-input,.field-select) {
   width: 100%;
@@ -85,7 +85,7 @@ ${sizes.join('\n')}
   font-weight: 400;
   line-height: 1.5;
 }
-[data-fasrun-form] .field-select { font-size: 13px; font-weight: 500; }
+[data-fasrun-form] .field-select { font-size: 13px; font-weight: 400; }
 /* Focus is independent of the optional form sizing scope. Page-specific border
    shorthands (including drawer grids) must not reset the active control. */
 /* A compound control owns its focus indicator on the frame. Keep the
@@ -161,7 +161,7 @@ ${focusTargets} {
   background: var(--fasrun-bg-surface);
   border-color: var(--fasrun-border-default);
   box-shadow: 0 1px 2px rgb(15 23 42 / 8%);
-  font-weight: 600;
+  font-weight: 500;
 }
 [data-theme='light'] .fr-segmented > button[aria-pressed='true'] {
   color: #2563eb;
@@ -170,20 +170,20 @@ ${focusTargets} {
 /* Opt-in drawer forms share typography, card spacing and a pinned action row. */
 .fr-form-heading{display:flex;flex-direction:column;align-items:flex-start;gap:6px}
 .fr-form-heading>span{padding:1px 7px;border:1px solid color-mix(in srgb,var(--fasrun-brand-500) 16%,var(--fasrun-brand-100));border-radius: var(--fasrun-radius, 3px);font-size:11.5px;font-weight:500;line-height:1.5;background:var(--fasrun-brand-50);color:var(--fasrun-brand-700)}
-.fr-form-heading>h2{margin:0;font-size:19px;font-weight:700;line-height:1.3;letter-spacing:-.02em;color:var(--fasrun-color-text-primary)}
+.fr-form-heading>h2{margin:0;font-size:19px;font-weight:500;line-height:1.3;letter-spacing:-.02em;color:var(--fasrun-color-text-primary)}
 .fr-drawer>.fr-overlay-content:has(>.fr-drawer-form){padding:0;overflow:hidden}
 .fr-drawer-form[data-fasrun-form]{display:flex;flex-direction:column;height:100%;color:var(--fasrun-color-text-primary);font:400 13.5px/1.5 var(--fasrun-font-sans);--fasrun-field-gap:5px;--fasrun-form-gap:12px}
 .fr-drawer-form .fr-form-body{flex:1;min-height:0;overflow:auto;overscroll-behavior:contain;background:var(--fasrun-bg-canvas);padding:20px 24px}
 .fr-drawer-form .fr-form-card{background:var(--fasrun-bg-surface);border:1px solid var(--fasrun-border-default);border-radius: var(--fasrun-radius, 3px);box-shadow:var(--fasrun-shadow-xs);padding:16px 17px 14px}
 .fr-drawer-form .fr-form-card+.fr-form-card{margin-top:16px}
 .fr-drawer-form .fr-form-card>header{display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:13px}
-.fr-drawer-form .fr-form-card h3{margin:0;font-size:13.5px;line-height:1.5;font-weight:700}
+.fr-drawer-form .fr-form-card h3{margin:0;font-size:13.5px;line-height:1.5;font-weight:500}
 .fr-drawer-form .fr-form-toggle{display:inline-flex;align-items:center;gap:4px;padding:0;background:transparent;border:0;color:var(--fasrun-color-text-secondary);font:500 12px/1.5 var(--fasrun-font-sans);cursor:pointer}
 .fr-drawer-form .fr-form-toggle[aria-expanded=true] svg{transform:rotate(180deg)}
 .fr-drawer-form .fr-form-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:var(--fasrun-form-gap)}
 .fr-drawer-form .fr-form-grid>.field-group{margin:0}
 .fr-drawer-form .fr-form-full{grid-column:1/-1}
-.fr-drawer-form[data-fasrun-form] .field-label{font-size:12px;line-height:1.5;font-weight:600}
+.fr-drawer-form[data-fasrun-form] .field-label{font-size:12px;line-height:1.5;font-weight:500}
 .fr-drawer-form .field-required{margin-left:3px;color:var(--fasrun-color-danger)}
 .fr-drawer-form[data-fasrun-form] :is(.field-input,button.fr-select[role=combobox]){border:1px solid var(--fasrun-border-default);color:var(--fasrun-color-text-primary);background:var(--fasrun-bg-surface);font:400 var(--fasrun-control-font)/1.5 var(--fasrun-font-sans);padding-inline:10px}
 .fr-drawer-form[data-fasrun-form] textarea.field-input{min-height:76px;padding-block:8px;resize:vertical}

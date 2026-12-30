@@ -23,6 +23,7 @@ import {
   EXECUTION_STATUS_META,
   FASRUN_DARK_TOKENS,
   FASRUN_FONT_MONO,
+  FASRUN_FONT_SANS,
   FASRUN_LIGHT_TOKENS,
   FASRUN_TOKENS_CSS,
   formatCostDisplay,
@@ -132,6 +133,27 @@ describe('Input', () => {
 });
 
 describe('TC-UI-001 @fasrun/ui design tokens, 17+6 status badges, specimen page & accessibility (R-platform-019.S1)', () => {
+  it('shares system typography between standalone CSS, theme roots and dialogs', () => {
+    const css = readFileSync(import.meta.dirname + '/tokens.css', 'utf8').replace(/\s+/g, ' ');
+    const scale = {
+      '--fasrun-font-sans': FASRUN_FONT_SANS,
+      '--fasrun-type-body': '400 14px/22px var(--fasrun-font-sans)',
+      '--fasrun-type-label': '500 14px/22px var(--fasrun-font-sans)',
+      '--fasrun-type-title': '500 18px/26px var(--fasrun-font-sans)',
+    };
+    expect(FASRUN_FONT_SANS).toMatch(/^-apple-system, BlinkMacSystemFont, .*PingFang SC/);
+    for (const theme of [FASRUN_LIGHT_TOKENS, FASRUN_DARK_TOKENS]) expect(theme).toMatchObject(scale);
+    for (const [key, value] of Object.entries(scale)) expect(css).toContain(key + ': ' + value + ';');
+    expect(FASRUN_TOKENS_CSS).toContain('font: var(--fasrun-type-title) !important');
+    expect(FASRUN_TOKENS_CSS).toContain('font: var(--fasrun-type-label) !important');
+    const { container, unmount } = renderElement(<Button>复制链接</Button>);
+    try {
+      expect(container.querySelector('button')?.style.fontWeight).toBe('400');
+    } finally {
+      unmount();
+    }
+  });
+
   it('keeps the shared shape scale and separates controls from menus', () => {
     for (const theme of [FASRUN_LIGHT_TOKENS, FASRUN_DARK_TOKENS]) {
       expect(['', '-xs', '-sm', '-md', '-lg'].map((suffix) => theme['--fasrun-radius' + suffix])).toEqual([

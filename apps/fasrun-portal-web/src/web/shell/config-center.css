@@ -18,7 +18,7 @@ body:has(.config-center) {
 .fr-shell .config-links > div {
   padding: 0;
   border-radius: 0;
-  font: 400 14px/1.5 var(--fasrun-font-sans);
+  font: var(--fasrun-type-body);
 }
 .fr-shell .config-links small,
 .fr-shell .config-links a,
@@ -30,7 +30,7 @@ body:has(.config-center) {
 }
 .fr-shell .shell-pop.config-links small {
   color: color-mix(in srgb, var(--fasrun-color-text-muted) 76%, var(--fasrun-bg-surface));
-  font-weight: 600;
+  font-weight: 500;
   font-size: 12px;
 }
 .fr-shell .config-links a {
@@ -59,7 +59,6 @@ body:has(.config-center) {
   display: grid;
   grid-template-columns: 236px minmax(0, 1fr);
   grid-template-rows: 56px minmax(0, 1fr);
-  font: 400 13px/1.5 var(--fasrun-font-sans);
   background: var(--fasrun-bg-canvas);
   color: var(--fasrun-color-text-primary);
 }
@@ -80,7 +79,7 @@ body:has(.config-center) {
 }
 .config-center > header > h1 {
   margin: 0 auto 0 0;
-  font-size: 17px;
+  font: var(--fasrun-type-title);
 }
 .config-center > nav {
   border-right: 1px solid var(--fasrun-border-default);
@@ -131,7 +130,7 @@ body:has(.config-center) {
   background: var(--fasrun-brand-50);
   color: var(--fasrun-brand-600);
   box-shadow: inset 3px 0 var(--fasrun-brand-600);
-  font-weight: 600;
+  font-weight: 500;
 }
 .config-team-picker button {
   margin: 0 10px 10px 0;
@@ -177,7 +176,7 @@ body:has(.config-center) {
   gap: 6px;
 }
 .fr-shell .config-context strong {
-  font-size: 17px;
+  font: var(--fasrun-type-title);
 }
 .fr-shell .config-center > nav h2 {
   padding: 13px 20px 3px;
@@ -277,7 +276,7 @@ body:has(.config-center) {
 .team-config-tools input {
   min-width: 0;
   flex: 1;
-  font: 400 14px/1.5 var(--fasrun-font-sans);
+  font: var(--fasrun-type-body);
   color: var(--fasrun-color-text-primary);
   outline: none;
   background: transparent;
@@ -291,7 +290,7 @@ body:has(.config-center) {
   padding: 0;
 }
 .fr-shell .config-center > .team-config-nav .team-config-group {
-  font-weight: 600;
+  font-weight: 500;
   gap: 6px;
   padding-left: 14px;
   height: 38px;
@@ -324,8 +323,7 @@ body:has(.config-center) {
 }
 .team-info h2 {
   margin: 0 0 22px;
-  font-size: 18px;
-  font-weight: 600;
+  font: var(--fasrun-type-title);
 }
 .team-info > label {
   position: relative;
@@ -351,7 +349,7 @@ body:has(.config-center) {
   width: 116px;
   height: 52px;
   font-size: 18px;
-  font-weight: 600;
+  font-weight: 500;
 }
 .team-info-logo img {
   max-width: 100%;
@@ -448,7 +446,7 @@ body:has(.config-center) {
 }
 .team-user-groups h2 {
   margin: 0;
-  font-size: 18px;
+  font: var(--fasrun-type-title);
   overflow-wrap: anywhere;
 }
 .team-user-groups small,
@@ -544,7 +542,7 @@ body:has(.config-center) {
 .org-settings h3 {
   font-size: 18px;
   line-height: 30px;
-  font-weight: 600;
+  font-weight: 500;
   margin: 0;
 }
 .org-settings > h2 {
@@ -582,7 +580,7 @@ body:has(.config-center) {
 .org-credentials th {
   color: var(--fasrun-color-text-secondary);
   font-size: 12px;
-  font-weight: 600;
+  font-weight: 500;
   height: 35px;
 }
 .org-grant-list > div,
@@ -709,8 +707,7 @@ body:has(.config-center) {
   border: none;
 }
 .mi-team-page :is(h2, h3) {
-  font-size: 18px;
-  line-height: 26px;
+  font: var(--fasrun-type-title);
 }
 .mi-team-page .mi-info {
   margin: 20px 0 0;
@@ -729,9 +726,7 @@ body:has(.config-center) {
   padding: 16px 16px 0;
 }
 .mi-team-page .mi-team-grid h3 {
-  font-size: 18px;
-  font-weight: 500;
-  line-height: 26px;
+  font: var(--fasrun-type-title);
   overflow: hidden;
   white-space: nowrap;
   text-overflow: ellipsis;
@@ -990,7 +985,7 @@ body:has(.config-center) {
   color: inherit;
   cursor: pointer;
   font: inherit;
-  font-weight: 600;
+  font-weight: 500;
 }
 .os-mark-content[aria-expanded='true'] svg {
   transform: rotate(180deg);
@@ -1311,9 +1306,7 @@ body:has(.config-center) {
 .om-detail nav,
 .om-detail nav h2,
 .om-profile h3 {
-  font-size: 18px;
-  line-height: 26px;
-  font-weight: 500;
+  font: var(--fasrun-type-title);
   margin: 0;
 }
 .om-detail nav button {
@@ -1441,9 +1434,8 @@ body:has(.config-center) {
   flex-wrap: wrap;
 }
 .member-directory .member-page-header h2 {
-  font-size: 18px;
+  font: var(--fasrun-type-title);
   margin: 0;
-  font-weight: 500;
 }
 .member-page-header > span {
   margin-left: auto;
@@ -2119,7 +2111,7 @@ body:has(.config-center) {
 .ods-row > .ods-brand {
   background: var(--fasrun-brand-50);
   color: var(--fasrun-brand-600);
-  font-weight: 600;
+  font-weight: 500;
   font-size: 12px;
   padding: 14px 7px;
   border-radius: var(--fasrun-radius);
@@ -2437,8 +2429,7 @@ body:has(.config-center) {
   color: inherit;
 }
 .api-detail nav button {
-  font-size: 18px;
-  font-weight: 600;
+  font: var(--fasrun-type-title);
   color: var(--fasrun-color-text-secondary);
 }
 .api-actions button,
@@ -2497,7 +2488,7 @@ body:has(.config-center) {
   display: grid;
   align-content: start;
   gap: 4px;
-  font-weight: 600;
+  font-weight: 500;
   min-width: 0;
 }
 .credential-fields .fr-input,
@@ -2592,7 +2583,7 @@ body:has(.config-center) {
   accent-color: var(--fasrun-brand-500);
 }
 .credential-scopes button {
-  font-weight: 600;
+  font-weight: 500;
   gap: 5px;
 }
 .credential-scopes button span {
@@ -2665,8 +2656,8 @@ body:has(.config-center) {
 .fr-dialog.om-invite {
   --fasrun-dialog-medium-width: 650px;
 }
-.om-invite strong {
-  font-weight: 500;
+.om-invite .fr-overlay-content strong {
+  font: var(--fasrun-type-label);
 }
 .om-invite .om-records-team .fr-select {
   width: 100%;

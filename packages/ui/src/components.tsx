@@ -133,7 +133,7 @@ export function Card({ title, subtitle, actions, children, testId }: CardProps) 
           }}
         >
           <div>
-            {title ? <h3 style={{ margin: 0, fontSize: '15px', fontWeight: 600 }}>{title}</h3> : null}
+            {title ? <h3 style={{ margin: 0, fontSize: '15px', fontWeight: 500 }}>{title}</h3> : null}
             {subtitle ? (
               <p style={{ margin: '2px 0 0', fontSize: '12px', color: 'var(--fasrun-color-text-muted)' }}>{subtitle}</p>
             ) : null}
@@ -187,7 +187,7 @@ export function TabBar({ label, tabs, activeKey, onSelect }: TabBarProps) {
               borderRadius: 'var(--fasrun-radius, 3px)',
               backgroundColor: selected ? 'var(--fasrun-color-surface-elevated)' : 'transparent',
               color: selected ? 'var(--fasrun-color-text-primary)' : 'var(--fasrun-color-text-secondary)',
-              fontWeight: selected ? 600 : 500,
+              fontWeight: selected ? 500 : 400,
               cursor: 'pointer',
             }}
           >

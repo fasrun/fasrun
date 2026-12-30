@@ -7,8 +7,7 @@
 @import './config-center.css';
 .fr-shell,
 .config-center {
-  font-size: 13px;
-  line-height: 1.5;
+  font: var(--fasrun-type-body);
   font-variant-numeric: tabular-nums;
   --brand-700: var(--fasrun-brand-700);
   --brand-600: var(--fasrun-brand-600);
@@ -26,10 +25,10 @@
   --border-subtle: var(--fasrun-border-subtle);
   --border-default: var(--fasrun-border-default);
   --border-strong: var(--fasrun-border-strong);
-  --text-primary: #0f172a;
-  --text-secondary: #475569;
-  --text-tertiary: #52647a;
-  --text-muted: #596b80;
+  --text-primary: var(--fasrun-color-text-primary);
+  --text-secondary: var(--fasrun-color-text-secondary);
+  --text-tertiary: var(--fasrun-color-text-muted);
+  --text-muted: var(--fasrun-color-text-muted);
   --success: #059669;
   --success-soft: #ecfdf5;
   --success-border: #a7f3d0;
@@ -62,14 +61,9 @@
   --ease: cubic-bezier(0.2, 0, 0, 1);
   --dur-fast: 140ms;
   --dur-shell: 200ms;
-  --font-sans:
-    -apple-system, BlinkMacSystemFont, 'PingFang SC', 'Inter', 'Hiragino Sans GB', 'Microsoft YaHei', sans-serif;
+  --font-sans: var(--fasrun-font-sans);
   --font-mono: ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, monospace;
-  --fasrun-font-sans: var(--font-sans);
   --fasrun-font-mono: var(--font-mono);
-  font-family: var(--font-sans);
-  -webkit-font-smoothing: antialiased;
-  -moz-osx-font-smoothing: grayscale;
   color: var(--text-primary);
 }
 /* Set both schemes so bundled light-dark() values resolve in either theme. */
@@ -167,7 +161,7 @@
   padding-right: 20px;
   border-right: 1px solid var(--border-default);
   font-size: 18px;
-  font-weight: 600;
+  font-weight: 500;
   line-height: 20px;
 }
 .fr-shell .works-toolbar-current {
@@ -283,7 +277,7 @@
 }
 .fr-shell .brand-edition-pill {
   font-size: 10.5px;
-  font-weight: 600;
+  font-weight: 500;
   color: var(--brand-600);
   background: var(--brand-50);
   border: 1px solid var(--brand-100);
@@ -357,7 +351,7 @@
 }
 .fr-shell .role-mini-badge {
   font-size: 10px;
-  font-weight: 600;
+  font-weight: 500;
   padding: 0.5px 5px;
   border-radius: var(--fasrun-radius, 3px);
   background: var(--brand-50);
@@ -373,7 +367,7 @@
 }
 .fr-shell .breadcrumb-current {
   font-size: 14px;
-  font-weight: 600;
+  font-weight: 500;
   color: var(--text-primary);
   letter-spacing: -0.01em;
   overflow: hidden;
@@ -1107,7 +1101,7 @@
   color: var(--text-primary);
 }
 .fr-shell .statusbar strong {
-  font-weight: 600;
+  font-weight: 500;
   color: var(--text-primary);
 }
 .fr-shell .status-left button.warning,
@@ -1363,7 +1357,7 @@
   padding: 5px 10px 3px;
   margin: 0;
   font-size: 10.5px;
-  font-weight: 600;
+  font-weight: 500;
   color: var(--text-muted);
   letter-spacing: 0.04em;
 }
@@ -1572,7 +1566,7 @@
 }
 .fr-shell .fr-team-options > button[aria-pressed='true'] {
   color: var(--brand-600);
-  font-weight: 600;
+  font-weight: 500;
 }
 .fr-shell .fr-team-options svg {
   margin-left: auto;
@@ -1638,7 +1632,7 @@
 .fr-shell .fr-id-usage b {
   font-size: 11px;
   color: var(--fasrun-color-accent);
-  font-weight: 600;
+  font-weight: 500;
   white-space: nowrap;
 }
 .fr-shell .fr-id-usage small {
@@ -1763,7 +1757,7 @@
   background: light-dark(#1b56c6, #1d4ed8);
   border-color: transparent;
   color: white;
-  font-weight: 600;
+  font-weight: 500;
 }
 .fr-shell .fr-notifications > footer .fr-all-notices:hover {
   background: var(--fasrun-brand-600);
@@ -1840,7 +1834,7 @@
 }
 .fr-shell .fr-command-title {
   font-size: 10.5px;
-  font-weight: 600;
+  font-weight: 500;
   padding: 6px 8px 3px;
   color: var(--text-muted);
 }
@@ -1898,9 +1892,7 @@
     .agent-skill-center h1,
     .ib-blank h1
   ) {
-  font-size: 17px !important;
-  letter-spacing: -0.015em;
-  font-weight: 700;
+  font: var(--fasrun-type-title) !important;
 }
 /* Opt in on the right-hand title actions only. Direct children keep menus,
    inline filters, table actions and drawer controls outside this contract.
@@ -2003,7 +1995,7 @@
 }
 .fr-shell .fr-blueprint strong {
   font-size: 13.5px;
-  font-weight: 600;
+  font-weight: 500;
   letter-spacing: -0.01em;
 }
 .fr-shell .fr-blueprint p {
@@ -2081,7 +2073,7 @@
 }
 .tenant-page :is(h2, h3) {
   font-size: 14px;
-  font-weight: 600;
+  font-weight: 500;
 }
 .tenant-page :is(p, span) {
   color: var(--text-secondary);
@@ -2101,7 +2093,7 @@
 }
 .tenant-page summary {
   cursor: pointer;
-  font-weight: 600;
+  font-weight: 500;
 }
 .tenant-page summary,
 .tenant-page a {
@@ -2133,7 +2125,7 @@
 .tenant-page button {
   width: fit-content;
   cursor: pointer;
-  font-weight: 600;
+  font-weight: 500;
 }
 .tenant-page button:hover {
   background: var(--bg-hover);
@@ -2254,7 +2246,7 @@
 }
 .fr-shell .notifications-heading h1 {
   font-size: 18px;
-  font-weight: 600;
+  font-weight: 500;
   margin: 0;
 }
 @media (max-width: 420px) {

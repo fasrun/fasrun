@@ -17,7 +17,7 @@ export const FASRUN_DIALOG_CSS = `
       max-width: calc(100vw - 32px) !important;
       border-radius: var(--fasrun-dialog-radius, var(--fasrun-radius, 3px)) !important;
       box-shadow: var(--fasrun-dialog-shadow, 0 20px 32px -8px rgb(45 45 46 / 15%), 0 0 1px rgb(45 45 46 / 30%)) !important;
-      font: 400 14px/22px var(--fasrun-font-sans) !important;
+      font: var(--fasrun-type-body) !important;
       overflow-wrap: anywhere;
     }
     @media(prefers-reduced-motion:no-preference) { :scope { animation: fr-in .18s; } }
@@ -36,7 +36,7 @@ export const FASRUN_DIALOG_CSS = `
       border-bottom: 1px solid var(--fasrun-border-default) !important;
     }
     :scope > header > strong, :scope > header > .fr-drawer-heading > strong {
-      font: 500 18px/26px var(--fasrun-font-sans) !important;
+      font: var(--fasrun-type-title) !important;
       min-width: 0;
       flex: 1;
     }
@@ -68,7 +68,7 @@ export const FASRUN_DIALOG_CSS = `
       border-top: 1px solid var(--fasrun-border-default) !important;
       justify-content: flex-end !important;
     }
-    form, .fr-form-stack { gap: 16px !important; font: 400 14px/1.5 var(--fasrun-font-sans) !important; }
+    form, .fr-form-stack { gap: 16px !important; font: var(--fasrun-type-body) !important; }
     .form-group, .field-group, .form-field, label:has(> :is(input:not([type=checkbox],[type=radio]),textarea,select,.fr-select)) {
       display: flex !important;
       flex-direction: column !important;
@@ -81,7 +81,7 @@ export const FASRUN_DIALOG_CSS = `
       margin-top: 16px !important;
     }
     label, .field-label, .form-label, legend {
-      font: 600 14px/1.5 var(--fasrun-font-sans) !important;
+      font: var(--fasrun-type-label) !important;
       color: var(--fasrun-color-text-primary) !important;
     }
     .hint, .field-hint, .form-hint, .hint-muted, :is(.form-group,.field-group,.form-field) > small {

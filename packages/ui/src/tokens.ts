@@ -8,7 +8,7 @@ export type ThemePreference = 'light' | 'dark' | 'system';
 export type ResolvedTheme = 'light' | 'dark';
 
 export const FASRUN_FONT_SANS =
-  "'Inter', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', 'Noto Sans CJK SC', system-ui, sans-serif";
+  "-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Helvetica, Arial, 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', 'Noto Sans CJK SC', sans-serif";
 
 /** Monospace font stack with explicit Chinese fallback (1.6 编码阶段须知). */
 export const FASRUN_FONT_MONO =
@@ -21,6 +21,12 @@ const workspaceSizes = {
   '--fasrun-drawer-lg': 'clamp(560px, 50vw, 780px)',
   '--fasrun-dialog-width': 'min(520px, calc(100vw - 48px))',
   '--fasrun-workspace-gap': '20px',
+};
+// Keep page and overlay typography consistent across both themes.
+const typography = {
+  '--fasrun-type-body': '400 14px/22px var(--fasrun-font-sans)',
+  '--fasrun-type-label': '500 14px/22px var(--fasrun-font-sans)',
+  '--fasrun-type-title': '500 18px/26px var(--fasrun-font-sans)',
 };
 const radii = {
   '--fasrun-radius': '3px',
@@ -59,9 +65,9 @@ export const FASRUN_LIGHT_TOKENS: Readonly<Record<string, string>> = {
   '--fasrun-color-surface': '#ffffff',
   '--fasrun-color-surface-elevated': '#f1f5f9',
   '--fasrun-color-border': '#cbd5e1',
-  '--fasrun-color-text-primary': '#0f172a',
-  '--fasrun-color-text-secondary': '#334155',
-  '--fasrun-color-text-muted': '#475569',
+  '--fasrun-color-text-primary': '#2d2d2e',
+  '--fasrun-color-text-secondary': '#575859',
+  '--fasrun-color-text-muted': '#68696b',
   '--fasrun-color-placeholder': '#94A3B8',
   '--fasrun-color-accent': '#1d4ed8',
   '--fasrun-color-accent-contrast': '#ffffff',
@@ -89,6 +95,7 @@ export const FASRUN_LIGHT_TOKENS: Readonly<Record<string, string>> = {
   '--fasrun-space-6': '24px',
   '--fasrun-space-8': '32px',
   ...radii,
+  ...typography,
   '--fasrun-font-sans': FASRUN_FONT_SANS,
   '--fasrun-font-mono': FASRUN_FONT_MONO,
 };
@@ -152,6 +159,7 @@ export const FASRUN_DARK_TOKENS: Readonly<Record<string, string>> = {
   '--fasrun-space-6': '24px',
   '--fasrun-space-8': '32px',
   ...radii,
+  ...typography,
   '--fasrun-font-sans': FASRUN_FONT_SANS,
   '--fasrun-font-mono': FASRUN_FONT_MONO,
 };
@@ -178,6 +186,14 @@ export const FASRUN_TOKENS_CSS = [
       width: 0 !important;
       height: 0 !important;
     }
+  }`,
+  `:where([data-fasrun-theme-root], .fr-backdrop) {
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+    font-variant-numeric: tabular-nums;
+  }
+  :where(.config-center, .fr-dialog, .fr-drawer, [data-fasrun-form]) :where(h1,h2,h3,h4,h5,h6,th) {
+    font-weight: 500;
   }`,
   FASRUN_DIALOG_CSS,
   FASRUN_DRAWER_CSS,
@@ -251,7 +267,7 @@ export const FASRUN_TOKENS_CSS = [
   `.fr-progress{position:fixed;top:var(--fasrun-topbar-h);height:2px;left:0;right:0;overflow:hidden;z-index:1500}
 .fr-progress span{display:block;height:100%;width:45%;background:linear-gradient(90deg,transparent,var(--fasrun-brand-500),transparent);animation:fr-flow 1s linear infinite}
 @keyframes fr-flow{from{transform:translateX(-100%)}to{transform:translateX(240%)}}
-button.fr-select[role=combobox]{box-sizing:border-box;display:inline-flex;align-items:center;justify-content:space-between;gap:10px;min-width:0;max-width:100%;height:var(--fasrun-control-height,36px);padding:0 12px;border-radius:var(--fasrun-control-radius,var(--fasrun-radius,3px));border:1px solid var(--fasrun-border-strong);color:var(--fasrun-color-text-secondary);background:var(--fasrun-bg-surface);font:500 13px/1.5 var(--fasrun-font-sans);cursor:pointer;text-align:left}
+button.fr-select[role=combobox]{box-sizing:border-box;display:inline-flex;align-items:center;justify-content:space-between;gap:10px;min-width:0;max-width:100%;height:var(--fasrun-control-height,36px);padding:0 12px;border-radius:var(--fasrun-control-radius,var(--fasrun-radius,3px));border:1px solid var(--fasrun-border-strong);color:var(--fasrun-color-text-secondary);background:var(--fasrun-bg-surface);font:400 13px/1.5 var(--fasrun-font-sans);cursor:pointer;text-align:left}
 
 nav.fr-table-pagination{display:flex;align-items:center;gap:12px;flex-wrap:wrap;font:400 12px/1.5 var(--fasrun-font-sans);font-variant-numeric:tabular-nums;color:var(--fasrun-color-text-muted);white-space:nowrap}
 nav.fr-table-pagination button.fr-select[role=combobox],nav.fr-table-pagination button.pager-btn{display:inline-flex;align-items:center;box-sizing:border-box;height:26px;border:1px solid var(--fasrun-border-default);border-radius:var(--fasrun-radius,3px);background:var(--fasrun-bg-surface);color:var(--fasrun-color-text-secondary);font:inherit;cursor:pointer}
@@ -335,7 +351,7 @@ span.fr-select-list[role=listbox]{position:fixed;inset:auto;margin:0;box-sizing:
 .fr-provider-name{font-size:11.5px;border:1px solid var(--fasrun-brand-100);background:var(--fasrun-brand-50);color:var(--fasrun-brand-700)}
 [data-theme=light] .fr-provider-mode.edit{background:#fef3c7;color:#b45309}
 [data-theme=light] .fr-provider-name{background:#f0f6ff;border-color:#dbeafe}
-.fr-provider-heading h2{font-size:16.5px;line-height:1.3;margin:0;font-weight:700;overflow-wrap:anywhere;max-height:3.9em;overflow:auto}
+.fr-provider-heading h2{font-size:16.5px;line-height:1.3;margin:0;font-weight:500;overflow-wrap:anywhere;max-height:3.9em;overflow:auto}
 .fr-overlay-content{overflow:auto;padding:16px 18px;flex:1;min-height:0}
 .fr-dialog :where(input:not([data-fr-input], .fr-input input)){background:var(--fasrun-bg-canvas);color:inherit;border:1px solid var(--fasrun-border-strong)}
 `,

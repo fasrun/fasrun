@@ -67,7 +67,7 @@ export const FASRUN_DRAWER_CSS = `
   border-bottom:1px solid var(--fasrun-border-default);
   font-size:var(--fr-drawer-title);
 }
-.fr-drawer > header > strong { flex:1; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; font-weight:600; }
+.fr-drawer > header > strong { flex:1; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; font-weight:500; }
 .fr-drawer-heading { flex:1; min-width:0; overflow-wrap:anywhere; }
 .fr-drawer-heading p { font:400 12px/18px var(--fasrun-font-sans); color:var(--fasrun-color-text-muted); margin:2px 0 0; }
 .fr-drawer > header[data-custom-heading] {
@@ -113,7 +113,7 @@ export const FASRUN_DRAWER_CSS = `
 }
 .fr-drawer .drawer-tabs > .drawer-tab:hover { color:var(--fasrun-color-text-primary); }
 .fr-drawer .drawer-tabs > .drawer-tab:is(.active,[aria-selected=true]) {
-  color:var(--fasrun-color-accent); font-weight:600;
+  color:var(--fasrun-color-accent); font-weight:500;
 }
 .fr-drawer .drawer-tabs > .drawer-tab:is(.active,[aria-selected=true])::after {
   position:absolute; content:''; bottom:0; inset-inline:10px; height:2px; background:var(--fasrun-brand-500);
@@ -122,7 +122,7 @@ export const FASRUN_DRAWER_CSS = `
   @scope (.fr-drawer:not([data-layout=panel])) to (.fr-backdrop, .fr-dialog) {
     :scope > :is(header, .drawer-header, .fr-drawer-header) :is(h2, strong, .drawer-title),
     :scope > h2.drawer-header, .fr-drawer-heading {
-      font: 600 var(--fr-drawer-title)/1.35 var(--fasrun-font-sans) !important;
+      font: 500 var(--fr-drawer-title)/1.35 var(--fasrun-font-sans) !important;
       letter-spacing: normal !important;
       margin: 0 !important;
     }
@@ -172,7 +172,7 @@ export const FASRUN_DRAWER_CSS = `
     .fr-settings-list > .fr-setting-row + .fr-setting-row { border-top:1px solid var(--fasrun-border-subtle); }
     .fr-form-card > header { margin-bottom: 12px !important; }
     .fr-form-card h3, .fr-section-heading > b {
-      font: 700 14px/1.35 var(--fasrun-font-sans) !important;
+      font: 500 14px/1.35 var(--fasrun-font-sans) !important;
     }
     .fr-section-heading > small { font: 400 12px/1.5 var(--fasrun-font-sans) !important; }
     .fr-setting-row {
@@ -182,7 +182,7 @@ export const FASRUN_DRAWER_CSS = `
       padding: 10px 16px !important;
     }
     .fr-setting-row b, .fr-setting-row > .fr-setting-label {
-      font: 600 13px/1.4 var(--fasrun-font-sans) !important;
+      font: 500 13px/1.4 var(--fasrun-font-sans) !important;
     }
     .fr-setting-row small { font: 400 12px/1.45 var(--fasrun-font-sans) !important; margin-top: 2px !important; }
     .fr-form-grid, .two-col-fields {
@@ -206,7 +206,7 @@ export const FASRUN_DRAWER_CSS = `
       margin: 0 !important;
     }
     label, legend, .field-label, .form-label, .field-group > span:first-child {
-      font: 600 12.5px/1.35 var(--fasrun-font-sans) !important;
+      font: 500 12.5px/1.35 var(--fasrun-font-sans) !important;
       color: var(--fasrun-color-text-secondary) !important;
       margin-block: 0 !important;
     }
@@ -239,7 +239,7 @@ export const FASRUN_DRAWER_CSS = `
       border-radius:var(--fasrun-radius, 3px) !important;
     }
     :is(.fr-form-footer, .drawer-footer) button:not([role=switch],[role=combobox],[data-icon-only]) {
-      font:600 13px/1.2 var(--fasrun-font-sans) !important;
+      font:500 13px/1.2 var(--fasrun-font-sans) !important;
       padding:0 12px !important;
       gap:6px !important;
       box-sizing:border-box !important;
@@ -265,7 +265,7 @@ export const FASRUN_DRAWER_CSS = `
       border-bottom:1px solid var(--fasrun-border-default) !important;
     }
     :scope > header:not([data-custom-heading]) :is(h2,.drawer-title) {
-      font:600 var(--fr-drawer-title)/1.35 var(--fasrun-font-sans) !important;
+      font:500 var(--fr-drawer-title)/1.35 var(--fasrun-font-sans) !important;
       margin:0 !important;
       overflow-wrap:anywhere;
     }
@@ -280,7 +280,7 @@ export const FASRUN_DRAWER_CSS = `
     :scope > header > button:not([data-icon-only],.icon-btn,.fr-drawer-close,[role=tab],:has(> svg:only-child)[aria-label]) {
       padding:0 12px !important;
       gap:6px !important;
-      font:600 13px/1.2 var(--fasrun-font-sans) !important;
+      font:500 13px/1.2 var(--fasrun-font-sans) !important;
     }
     :scope > header > :is([data-icon-only],button.icon-btn), .fr-drawer-close {
       width:var(--fr-drawer-action-size) !important;
