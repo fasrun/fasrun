@@ -43,6 +43,7 @@ export interface MembershipRoutes extends MembershipOptions {
     remove: (actor: Manager, provider: 'feishu' | 'slack') => Promise<unknown>;
     verify: (actor: Manager, provider: 'feishu' | 'slack') => Promise<unknown>;
   };
+  sendFeishuTestMessage?: (orgId: string, openId: string) => Promise<void>;
   accountBindings?: (org: string) => Promise<string[]>;
   githubGrants?: (org: string, ids: string[]) => Promise<Map<string, string | null>>;
   assets?: (
@@ -408,6 +409,25 @@ export function membershipRoutes(
     route('PUT', path, 'admin', ({ m, id, body }) => accounts.save(m, provider.parse(id), body));
     route('POST', path + '/verify', 'admin', ({ m, id }) => accounts.verify(m, provider.parse(id)));
     route('DELETE', path, 'admin', ({ m, id }) => accounts.remove(m, provider.parse(id)));
+    const testTimes = new Map<string, number[]>();
+    route('POST', '/organization/account-integrations/feishu/test-message', 'admin', async ({ m, reply, body }) => {
+      z.strictObject({}).parse(body ?? {});
+      const send = o.sendFeishuTestMessage;
+      if (!send) return reply.code(503).send({ detail: '飞书消息服务尚未配置' });
+      const links = await dir.listExternalAccountLinksForMember(m.orgId, m.actorId);
+      const link = links.find((l) => l.provider === 'feishu' && l.status === 'linked');
+      if (!link?.externalUserId)
+        return reply.code(422).send({ detail: '当前账号尚未关联飞书，请先同步飞书通讯录或通过飞书登录关联' });
+      const now = Date.now();
+      for (const [key, times] of testTimes) if (times[times.length - 1]! <= now - 60000) testTimes.delete(key);
+      const key = m.orgId + ':' + m.actorId;
+      const times = (testTimes.get(key) ?? []).filter((t) => t > now - 60000);
+      if (times.length >= 5) return reply.code(429).send({ detail: '每分钟最多发送 5 条测试消息，请稍后重试' });
+      testTimes.set(key, [...times, now]);
+      await send(m.orgId, link.externalUserId);
+      await service.audit(m, 'feishu_test_message_sent', {});
+      return { sent: true };
+    });
   }
   const mailLabel = z
     .string()
@@ -506,7 +526,17 @@ export function membershipRoutes(
       }
       const [updated] = await tx
         .update(organization)
-        .set({ ...input, updatedAt: new Date(), version: sql`${organization.version}+1` })
+        .set({
+          ...input,
+          // A Feishu-only toggle must preserve the Slack setting (including startup bindings).
+          ...(input.accountProviders?.feishu !== undefined && input.accountProviders.slack === undefined
+            ? {
+                accountProviders: sql`coalesce(${organization.accountProviders}, '{}'::jsonb) || ${JSON.stringify(input.accountProviders)}::jsonb`,
+              }
+            : {}),
+          updatedAt: new Date(),
+          version: sql`${organization.version}+1`,
+        })
         .where(
           and(
             currentOrg(m.orgId),

@@ -1544,6 +1544,11 @@ describe('Identity Service Accounts, Directory Sync & Five-Step Offboarding (TC-
       scope: ['oc_test'],
     };
     expect((await api(accountPath, payload, 'tok-lead', 'PUT')).statusCode).toBe(403);
+    for (const key of ['verificationToken', 'encryptKey']) {
+      const incomplete = await api(accountPath, { ...payload, [key]: '' }, 'tok-admin-a', 'PUT');
+      expect(incomplete.statusCode).toBe(422);
+      expect(incomplete.json<{ detail: string }>().detail).toContain('Verification Token 与 Encrypt Key');
+    }
     const saved = await api(accountPath, payload, 'tok-admin-a', 'PUT');
     expect(saved.statusCode, saved.body).toBe(200);
     const integrationId = saved.json<{ integrationId: string }>().integrationId;
@@ -1567,6 +1572,40 @@ describe('Identity Service Accounts, Directory Sync & Five-Step Offboarding (TC-
     for (const secret of [payload.appSecret, payload.verificationToken, payload.encryptKey])
       expect(info.body + saved.body).not.toContain(secret);
     expect(info.json()).toMatchObject({ accountIntegrations: { feishu: { integrationId, scope: [] } } });
+    const clearCallbacks = { appId: payload.appId, clearCallbackSecrets: true };
+    expect(
+      (await api(accountPath, { ...clearCallbacks, encryptKey: 'unexpected' }, 'tok-admin-a', 'PUT')).statusCode,
+    ).toBe(422);
+    const callbacksCleared = await api(accountPath, clearCallbacks, 'tok-admin-a', 'PUT');
+    expect(callbacksCleared.statusCode, callbacksCleared.body).toBe(200);
+    expect(callbacksCleared.json()).toMatchObject({
+      integrationId,
+      hasAppSecret: true,
+      hasVerificationToken: false,
+      hasEncryptKey: false,
+    });
+    expect(await store.listEnvelopes(orgA.id, integrationId)).toEqual(
+      before.filter((e) => e.secretKind === 'app_secret'),
+    );
+    const noGateway = await restarted.backend.server.inject({
+      method: 'POST',
+      url: '/api/identity/v1/' + accountPath + '/verify',
+      headers: authHeaders('tok-admin-a'),
+      payload: {},
+    });
+    expect(noGateway.json<{ verifyError: string }>().verifyError).toContain('接入网关尚未配置');
+    const messagePath = accountPath + '/test-message';
+    expect((await api(messagePath, {}, 'tok-lead')).statusCode).toBe(403);
+    expect((await api(messagePath, {})).json<{ detail: string }>().detail).toContain('当前账号尚未关联飞书');
+    await directoryRepo.upsertExternalAccountLink({
+      orgId: orgA.id,
+      provider: 'feishu',
+      externalUserId: 'ou_admin_test',
+      memberId: orgAdmin.id,
+      status: 'linked',
+      createdBy: orgAdmin.id,
+    });
+    expect((await api(messagePath, { openId: 'ou_other' })).statusCode).toBe(422);
     const slackPath = 'organization/account-integrations/slack';
     const slackSaved = await api(slackPath, { accessToken: 'slack-private', workspaceId: 'T12' }, 'tok-admin-a', 'PUT');
     expect(slackSaved.body).not.toContain('slack-private');
@@ -1574,8 +1613,16 @@ describe('Identity Service Accounts, Directory Sync & Five-Step Offboarding (TC-
     const slackId = slackSaved.json<{ integrationId: string }>().integrationId;
     const fetchGateway = vi.spyOn(globalThis, 'fetch');
     try {
-      fetchGateway.mockResolvedValueOnce(Response.json({}, { status: 422 }));
-      expect((await api(accountPath + '/verify', {})).json()).toMatchObject({ healthStatus: 'degraded' });
+      fetchGateway.mockRejectedValueOnce(Error('private-network-info'));
+      const unreachable = await api(accountPath + '/verify', {});
+      expect(unreachable.json<{ verifyError: string }>().verifyError).toContain('接入网关不可达');
+      expect(unreachable.body).not.toContain('private-network-info');
+      fetchGateway.mockResolvedValueOnce(Response.json({ detail: 'private upstream error' }, { status: 422 }));
+      const rejected = await api(accountPath + '/verify', {});
+      expect(rejected.json()).toMatchObject({ healthStatus: 'degraded' });
+      expect(rejected.json<{ verifyError: string }>().verifyError).toContain('凭据或权限');
+      expect(rejected.body).not.toContain('private upstream error');
+      expect((await api('organization/info')).body).not.toContain('verifyError');
       for (const [path, id] of [
         [accountPath, integrationId],
         [slackPath, slackId],
@@ -1585,6 +1632,30 @@ describe('Identity Service Accounts, Directory Sync & Five-Step Offboarding (TC-
         expect(checked.json()).toMatchObject({ integrationId: id, healthStatus: 'healthy', bound: true });
         expect((await store.findIntegrationById(orgA.id, id))?.healthStatus).toBe('healthy');
       }
+      const toggle = (feishu: boolean) => api('organization', { accountProviders: { feishu } }, 'tok-admin-a', 'PATCH');
+      expect((await toggle(false)).statusCode).toBe(200);
+      expect((await api(messagePath, {})).statusCode).toBe(422);
+      expect((await toggle(true)).statusCode).toBe(200);
+      expect((await api('organization/info')).json()).toMatchObject({
+        accountProviders: { feishu: true, slack: false },
+      });
+      for (let count = 0; count < 4; count++) {
+        fetchGateway.mockResolvedValueOnce(Response.json({ messageId: 'om_test' }));
+        const sent = await api(messagePath, {});
+        expect(sent.statusCode, sent.body).toBe(200);
+        expect(sent.json()).toEqual({ sent: true });
+      }
+      const [endpoint, options] = fetchGateway.mock.calls.at(-1)!;
+      expect((endpoint as URL).pathname).toContain('/feishu/send-card');
+      expect(JSON.parse(options?.body as string)).toMatchObject({
+        orgId: orgA.id,
+        integrationId,
+        receiveIdType: 'open_id',
+        receiveId: 'ou_admin_test',
+      });
+      const count = fetchGateway.mock.calls.length;
+      expect((await api(messagePath, {})).statusCode).toBe(429);
+      expect(fetchGateway).toHaveBeenCalledTimes(count);
     } finally {
       fetchGateway.mockRestore();
     }

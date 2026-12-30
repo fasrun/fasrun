@@ -2885,6 +2885,36 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
     database: identityDb,
     audit: roleAudit,
     onAccepted: onWelcome,
+    async sendFeishuTestMessage(org, openId) {
+      if (!connectGatewayUrl || !internalToken) throw new FasrunError(ErrorCodes.VALIDATION_FAILED, '接入网关尚未配置');
+      const integration = await feishuIntegration(org);
+      if (!integration) throw new FasrunError(ErrorCodes.VALIDATION_FAILED, '请先完成飞书连接测试并开启消息通知');
+      try {
+        await postFeishu('send-card', {
+          orgId: org,
+          integrationId: integration.id,
+          receiveIdType: 'open_id',
+          receiveId: openId,
+          idempotencyKey: newId('req'),
+          card: buildFeishuNotificationCard({
+            heading: 'Fasrun 飞书消息测试',
+            items: [
+              {
+                title: '测试通知',
+                summary: '飞书消息通知已开启',
+                severity: 'info',
+                actionUrl: absoluteAction('/admin/accounts'),
+              },
+            ],
+          }),
+        });
+      } catch {
+        throw new FasrunError(
+          ErrorCodes.VALIDATION_FAILED,
+          '测试消息发送失败，请检查接入网关、飞书机器人权限和应用可用范围',
+        );
+      }
+    },
     async sendFeishuInvite(org, openId, path) {
       const integration = await feishuIntegration(org);
       if (!integration) return;

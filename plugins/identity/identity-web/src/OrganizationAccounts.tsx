@@ -1,7 +1,18 @@
-import { Fragment, useEffect, useRef, useState, type FormEvent } from 'react';
-import { Button, ChevronRight, ConfirmDialog, Dialog, Info, OverlayPortal, ProviderLogo, Input } from '@fasrun/ui';
+import { Fragment, useEffect, useId, useRef, useState, type FormEvent } from 'react';
+import {
+  Button,
+  ExternalLink,
+  Eye,
+  ChevronRight,
+  ConfirmDialog,
+  Dialog,
+  Info,
+  OverlayPortal,
+  ProviderLogo,
+  Input,
+} from '@fasrun/ui';
 import type { AccountProviders } from '@fasrun/plugin-identity-common';
-import type { OrganizationInfoProps } from './ScopeInfoPage.js';
+import { configError, type OrganizationInfoProps } from './ScopeInfoPage.js';
 import { SettingSwitch } from './OrganizationSecurity.js';
 import { CopyUrl } from './CopyUrl.js';
 
@@ -14,6 +25,7 @@ type Connection = {
   bound: boolean;
   healthStatus: 'healthy' | 'degraded' | 'unknown';
   source?: string;
+  verifyError?: string;
   appId?: string;
   apiBaseUrl?: string;
   scope?: string[];
@@ -61,15 +73,82 @@ function Health({ item }: { item: Connection | undefined }) {
     </span>
   );
 }
+const httpsHint = '飞书开放平台回调与主页需公网可访问的 HTTPS 地址，本地调试请使用内网穿透或公网域名。';
+function accountError(error: unknown, fallback: string) {
+  const problem = error as { detail?: unknown; message?: unknown } | null;
+  for (const message of [problem?.detail, configError(error, ''), problem?.message]) {
+    if (
+      typeof message === 'string' &&
+      /[一-鿿]/.test(message) &&
+      message.length <= 200 &&
+      !/https?:\/\/|[\r\n]|(?:\d{1,3}\.){3}\d{1,3}/i.test(message)
+    )
+      return message;
+  }
+  return fallback;
+}
+function Credential({
+  name,
+  label,
+  configured,
+  required,
+  disabled,
+}: {
+  name: string;
+  label: string;
+  configured?: boolean | undefined;
+  required?: boolean;
+  disabled?: boolean;
+}) {
+  const [visible, reveal] = useState(false);
+  const id = useId();
+  const mustFill = !!required && !configured;
+  return (
+    <div className="omail-password oa-credential">
+      <label htmlFor={id}>
+        {mustFill && <span aria-hidden="true">*</span>}
+        {label}
+      </label>
+      <div>
+        <Input
+          id={id}
+          name={name}
+          type={visible && !disabled ? 'text' : 'password'}
+          autoComplete="new-password"
+          required={mustFill}
+          maxLength={4096}
+          showCount={false}
+          disabled={disabled}
+          placeholder={disabled ? '保存后清除' : configured ? '已配置，留空不修改' : required ? '请输入' : '选填'}
+        />
+        <button
+          type="button"
+          className="oa-reveal"
+          disabled={disabled}
+          aria-pressed={visible && !disabled}
+          aria-label={(visible && !disabled ? '隐藏' : '显示') + label}
+          onClick={() => reveal(!visible)}
+        >
+          <Eye size={15} />
+        </button>
+      </div>
+    </div>
+  );
+}
 export function OrganizationAccounts({ api, markDirty }: OrganizationInfoProps) {
   const [profile, load] = useState<Profile | undefined>(api ? undefined : { accountProviders: {} });
   const [detail, select] = useState<Provider>();
-  const [adding, add] = useState(false);
+  const [editorMode, setEditorMode] = useState<'create' | 'edit'>();
+  const adding = editorMode === 'create';
+  const [formVersion, resetForm] = useState(0);
+  const [clearCallbacks, setClearCallbacks] = useState(false);
+  const [invalidField, invalidate] = useState<'appId' | 'callbacks' | 'scope'>();
+  const [sent, setSent] = useState(false);
   const [verified, setVerified] = useState(false);
   const [busy, working] = useState(false),
     [error, fail] = useState(''),
     [modal, show] = useState('');
-  const feedback = useRef<HTMLDivElement>(null);
+  const feedback = useRef<HTMLSpanElement>(null);
   useEffect(() => {
     if (!busy && (error || verified)) feedback.current?.scrollIntoView?.({ block: 'nearest' });
   }, [busy, error, verified]);
@@ -92,6 +171,7 @@ export function OrganizationAccounts({ api, markDirty }: OrganizationInfoProps) 
   const [dirty, dirtyState] = useState(false);
   function edit(value: boolean) {
     if (value) {
+      invalidate(undefined);
       setVerified(false);
       fail('');
     }
@@ -125,16 +205,51 @@ export function OrganizationAccounts({ api, markDirty }: OrganizationInfoProps) 
   const item = detail ? connections[detail] : undefined;
   const isFeishu = detail === 'feishu';
   const path = 'organization/account-integrations/' + detail;
+  const local =
+    window.location.protocol !== 'https:' || ['localhost', '127.0.0.1', '[::1]'].includes(window.location.hostname);
+  const bound = item?.bound ?? !!(detail && profile.accountBindings?.includes(detail));
+  const editorTitle = detail ? (adding && !item?.integrationId ? '添加' : '编辑') + labels[detail] : '';
+  const alert = error && (
+    <span role="alert" ref={feedback} className="oa-feedback">
+      {error}
+    </span>
+  );
   function enter(provider?: Provider, create = false, discard = false) {
     if (dirty && !discard) return show('放弃未保存的修改');
     select(provider);
-    add(create);
+    setEditorMode(create ? 'create' : undefined);
+    setSent(false);
+    setClearCallbacks(false);
+    invalidate(undefined);
     setVerified(false);
     show('');
     fail('');
     edit(false);
-    toggle(notifications);
+    toggle(create && provider === 'feishu' ? true : notifications);
     setBase(provider ? (connections[provider]?.apiBaseUrl ?? bases[0]) : bases[0]);
+  }
+  function closeEditor(discard = false) {
+    enter(adding ? undefined : detail, false, discard);
+  }
+  async function notificationAction(next?: boolean) {
+    if (!api || !profile || busy || !isFeishu) return;
+    working(true);
+    fail('');
+    setSent(false);
+    try {
+      if (next === undefined) {
+        await api.write(path + '/test-message', {});
+        setSent(true);
+      } else {
+        await api.write('organization', { accountProviders: { feishu: next } }, 'PATCH');
+        load({ ...profile, accountProviders: { ...profile.accountProviders, feishu: next } });
+        toggle(next);
+      }
+    } catch (e) {
+      fail(accountError(e, next === undefined ? '测试消息发送失败，请稍后重试' : '更新消息通知失败，请稍后重试'));
+    } finally {
+      working(false);
+    }
   }
   async function remove() {
     if (!detail || !api || busy || !profile) return;
@@ -155,8 +270,8 @@ export function OrganizationAccounts({ api, markDirty }: OrganizationInfoProps) 
       select(undefined);
       edit(false);
       fail('');
-    } catch {
-      fail('移除失败，请重试');
+    } catch (e) {
+      fail(accountError(e, '移除失败，请重试'));
     } finally {
       working(false);
     }
@@ -164,32 +279,48 @@ export function OrganizationAccounts({ api, markDirty }: OrganizationInfoProps) 
   async function save(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
     if (!detail || !api || busy || !profile) return;
-    const finish = adding && (e.nativeEvent as SubmitEvent).submitter?.getAttribute('value') === 'finish';
-    if (finish && verified) return enter();
+    setVerified(false);
+    invalidate(undefined);
     const form = e.currentTarget,
       fields = new FormData(form);
     const value = (name: string) => {
       const field = fields.get(name);
       return typeof field === 'string' ? field.trim() : '';
     };
+    const appId = value('appId');
+    if (isFeishu && !/^[A-Za-z0-9_-]{1,128}$/.test(appId)) {
+      invalidate('appId');
+      return fail('App ID 仅支持 1 至 128 位字母、数字、下划线或短横线，通常以 cli_ 开头。');
+    }
+    const verificationToken = value('verificationToken');
+    const encryptKey = value('encryptKey');
+    if (
+      isFeishu &&
+      !clearCallbacks &&
+      !!(verificationToken || item?.hasVerificationToken) !== !!(encryptKey || item?.hasEncryptKey)
+    ) {
+      invalidate('callbacks');
+      return fail('请同时填写 Verification Token 与 Encrypt Key，或清除两项回调密钥。');
+    }
     const scope = value('scope')
       .split(/[，,\s]+/)
       .filter(Boolean);
-    if (scope.some((id) => !/^oc_[\w-]+$/.test(id))) return fail('群聊 ID 须以 oc_ 开头，请用逗号或换行分隔。');
+    if (scope.length > 200 || scope.some((id) => !/^oc_[\w-]{1,128}$/.test(id))) {
+      invalidate('scope');
+      return fail('群聊 ID 须以 oc_ 开头，请用逗号或换行分隔，最多 200 个。');
+    }
     const payload = isFeishu
       ? {
-          appId: value('appId'),
+          appId,
           appSecret: value('appSecret'),
           apiBaseUrl: base,
           scope,
           notifications: enabled,
-          verificationToken: value('verificationToken'),
-          encryptKey: value('encryptKey'),
+          ...(clearCallbacks ? { clearCallbackSecrets: true } : { verificationToken, encryptKey }),
         }
       : { workspaceId: value('workspaceId'), accessToken: value('accessToken') };
     working(true);
     fail('');
-    setVerified(false);
     // A failed probe can be retried against the saved credentials without another PUT.
     let saved = !dirty && !!item?.integrationId;
     const update = (connection: Connection) =>
@@ -206,76 +337,60 @@ export function OrganizationAccounts({ api, markDirty }: OrganizationInfoProps) 
         const connection = (await api.write(path, payload, 'PUT')) as Connection;
         saved = true;
         update(connection);
-        for (const field of form.querySelectorAll<HTMLInputElement>('input[type=password]')) field.value = '';
+        resetForm((version) => version + 1);
+        setClearCallbacks(false);
         edit(false);
       }
       const checked = (await api.write(path + '/verify', {})) as Connection;
       update(checked);
       if (checked.healthStatus !== 'healthy') {
-        fail('已保存，连接测试未通过。请检查凭据、应用权限和接入网关。');
-      } else if (finish) {
-        enter(undefined, false, true);
+        fail('已保存，连接测试未通过。' + (checked.verifyError ?? '请检查凭据、应用权限和接入网关。'));
       } else {
         setVerified(true);
       }
-    } catch {
-      fail(saved ? '已保存，连接测试失败，请重试。' : '保存失败，请检查填写内容和连接器主密钥。');
+    } catch (e) {
+      fail(
+        saved
+          ? '已保存，连接测试失败。' + accountError(e, '请稍后重试。')
+          : accountError(e, '保存失败，请检查填写内容和连接器主密钥。'),
+      );
     } finally {
       working(false);
     }
   }
-  function credential(name: string, label: string, configured?: boolean, required = false) {
-    return (
-      <label>
-        {label}
-        <Input
-          name={name}
-          type="password"
-          autoComplete="new-password"
-          required={required && !configured}
-          placeholder={configured ? '已配置，留空不修改' : required ? '请输入' : '选填'}
-        />
-      </label>
-    );
-  }
-  const editor = detail && (
+  const editor = detail && editorMode && (
     <form
       data-fasrun-form="settings"
-      className={adding ? 'org-settings oa-page oa-create' : undefined}
+      className="org-settings oa-page oa-create"
       onSubmit={(e) => void save(e)}
       onChange={() => edit(true)}
       key={detail}
     >
       <div className="oa-title">
-        <h2>
-          {adding ? (
-            '添加' + labels[detail]
-          ) : (
-            <>
-              <button type="button" disabled={busy} onClick={() => enter()}>
-                账号集成
-              </button>
-              <ChevronRight size={16} />
-              {labels[detail]}
-            </>
-          )}
-        </h2>
-        <Button type="button" onClick={() => enter()} disabled={busy}>
-          {adding && item?.integrationId ? '关闭' : '取消'}
+        <h2>{editorTitle}</h2>
+        <Button type="button" onClick={() => closeEditor()} disabled={busy}>
+          {item?.integrationId ? '关闭' : '取消'}
         </Button>
-        <Button variant="primary" type="submit" value="finish" disabled={busy || !api}>
-          {busy ? '正在保存并测试…' : adding ? (item?.integrationId ? '完成' : '添加') : '保存并测试连接'}
+        <Button variant="primary" type="submit" disabled={busy || !api}>
+          {busy ? '正在保存并测试…' : adding && !item?.integrationId ? '添加并测试连接' : '保存并测试连接'}
         </Button>
       </div>
-      <fieldset className="oa-form" disabled={busy || !api}>
+      <fieldset key={formVersion} className="oa-form" disabled={busy || !api}>
         <div className="org-hint">
           <Info size={17} />
           请完成「{labels[detail]}」基础信息配置。
           <a href={isFeishu ? base + '/app' : 'https://api.slack.com/apps'} target="_blank" rel="noreferrer">
             前往应用管理
           </a>
-          {!adding && <Health item={item} />}
+          {item?.integrationId && <Health item={item} />}
         </div>
+        {verified && (
+          <span role="status" ref={feedback} className="oa-feedback">
+            {labels[detail]}集成已保存并连接正常。
+            {adding && isFeishu && !item?.hasEncryptKey && '可复制下方 Webhook URL 完成事件回调配置。'}
+          </span>
+        )}
+        {!invalidField && alert}
         {!api && <p>预览模式，请勿填写真实凭据。</p>}
         {item?.source === 'startup' && <p role="status">已自动同步自初始化配置</p>}
         {isFeishu && (
@@ -308,13 +423,20 @@ export function OrganizationAccounts({ api, markDirty }: OrganizationInfoProps) 
               <>
                 <label>
                   App ID
-                  <Input name="appId" required defaultValue={item?.appId ?? ''} placeholder="请输入" />
+                  <Input
+                    name="appId"
+                    aria-invalid={invalidField === 'appId'}
+                    required
+                    defaultValue={item?.appId ?? ''}
+                    placeholder="请输入"
+                  />
+                  {invalidField === 'appId' && alert}
                 </label>
-                {credential('appSecret', 'App Secret', item?.hasAppSecret, true)}
+                <Credential name="appSecret" label="App Secret" configured={item?.hasAppSecret} required />
               </>
             ) : (
               <>
-                {credential('accessToken', 'Bot Token', item?.hasAccessToken, true)}
+                <Credential name="accessToken" label="Bot Token" configured={item?.hasAccessToken} required />
                 <label>
                   工作区 ID
                   <Input name="workspaceId" defaultValue={item?.workspaceId ?? ''} placeholder="T…（选填）" />
@@ -330,26 +452,22 @@ export function OrganizationAccounts({ api, markDirty }: OrganizationInfoProps) 
               ? '按需开通通讯录读取、消息发送及接收权限。连接测试验证应用凭据，各功能仍需在开放平台授权。'
               : '请授予 users:read 和 users:read.email 权限。'}
           </p>
-          <div className="oa-test" ref={feedback}>
-            <Button type="submit" value="test" variant="primary" disabled={busy || !api}>
-              保存并测试连接
-            </Button>
-            {verified && <span role="status">配置已保存，连接测试通过。</span>}
-            {error && <span role="alert">{error}</span>}
-          </div>
         </section>
         {isFeishu && (
           <>
             <section>
               <h3>配置网页</h3>
               <p>添加网页应用能力，将下方地址填入桌面端和移动端主页。</p>
+              {local && <p role="note">{httpsHint}</p>}
               {['桌面端主页', '移动端主页'].map((label) => (
                 <CopyUrl key={label} label={label} value={window.location.origin + '/'} />
               ))}
             </section>
             <section>
               <h3>配置重定向 URL</h3>
-              <p>使用飞书登录时，请在开放平台的安全设置中填写登录回调地址。启用登录还需在身份提供商配置飞书应用。</p>
+              <p>
+                飞书单点登录需同时在身份提供商（Keycloak）中配置此应用凭据；仅在当前页面添加只启用通讯录同步、消息通知与卡片回调。请在飞书开放平台的安全设置中填写登录回调地址。
+              </p>
               {profile.feishuRedirectUrl ? (
                 <CopyUrl label="登录回调地址" value={profile.feishuRedirectUrl} />
               ) : (
@@ -372,6 +490,11 @@ export function OrganizationAccounts({ api, markDirty }: OrganizationInfoProps) 
                   edit(true);
                 }}
               />
+              <p>
+                启用卡片审批回调与群聊 @ 问答时，必须在飞书开放平台开启事件加密并同时填写 Verification Token 与 Encrypt
+                Key（仅填 Verification Token 无法通过真实事件验签）。
+              </p>
+              {local && <p role="note">{httpsHint}</p>}
               {item?.webhookUrl ? (
                 <CopyUrl
                   label="飞书事件/卡片回调地址（Webhook URL）"
@@ -381,9 +504,30 @@ export function OrganizationAccounts({ api, markDirty }: OrganizationInfoProps) 
                 <p>保存后可复制飞书事件与卡片回调地址。</p>
               )}
               <div className="fr-form-grid">
-                {credential('verificationToken', 'Verification Token', item?.hasVerificationToken)}
-                {credential('encryptKey', 'Encrypt Key', item?.hasEncryptKey)}
+                <Credential
+                  name="verificationToken"
+                  label="Verification Token"
+                  configured={item?.hasVerificationToken}
+                  disabled={clearCallbacks}
+                />
+                <Credential
+                  name="encryptKey"
+                  label="Encrypt Key"
+                  configured={item?.hasEncryptKey}
+                  disabled={clearCallbacks}
+                />
               </div>
+              {(item?.hasVerificationToken || item?.hasEncryptKey) && (
+                <label className="oa-clear">
+                  <input
+                    type="checkbox"
+                    checked={clearCallbacks}
+                    onChange={(e) => setClearCallbacks(e.target.checked)}
+                  />
+                  清除回调密钥（Verification Token 与 Encrypt Key）
+                </label>
+              )}
+              {invalidField === 'callbacks' && alert}
               <label>
                 允许问答的群聊 ID
                 <Input
@@ -392,24 +536,10 @@ export function OrganizationAccounts({ api, markDirty }: OrganizationInfoProps) 
                   defaultValue={item?.scope?.join(', ') ?? ''}
                 />
               </label>
+              {invalidField === 'scope' && alert}
               <p>留空表示不限群聊，回答仍受群成员权限交集限制。</p>
             </section>
           </>
-        )}
-        {!adding && (
-          <section>
-            <h3>更多操作</h3>
-            <Button
-              type="button"
-              variant="danger"
-              onClick={() => {
-                fail('');
-                show('移除集成');
-              }}
-            >
-              移除集成
-            </Button>
-          </section>
         )}
       </fieldset>
     </form>
@@ -418,7 +548,95 @@ export function OrganizationAccounts({ api, markDirty }: OrganizationInfoProps) 
     <OverlayPortal>
       <div className="org-settings oa-page">
         {detail && !adding ? (
-          editor
+          <div className="oa-detail" data-fasrun-form="settings">
+            <h2>
+              <button type="button" disabled={busy} onClick={() => enter()}>
+                账号集成
+              </button>
+              <ChevronRight size={16} />
+              {isFeishu ? '飞书（自建应用）' : 'Slack'}
+            </h2>
+            <div className="org-hint">
+              <Info size={17} />
+              <span>
+                配置需要启用的集成功能，支持{isFeishu ? '「飞书」消息通知' : ' Slack 通讯录同步'}，详细配置说明可查看
+                <button type="button" onClick={() => show('帮助手册')}>
+                  帮助手册 <ExternalLink size={14} />
+                </button>
+              </span>
+            </div>
+            <section>
+              <h3>基础信息</h3>
+              <ol>
+                <li>
+                  进入{isFeishu ? '飞书开放平台' : 'Slack 应用管理'}，创建应用并配置权限。
+                  <a href={isFeishu ? base + '/app' : 'https://api.slack.com/apps'} target="_blank" rel="noreferrer">
+                    前往应用管理 <ExternalLink size={14} />
+                  </a>
+                </li>
+                <li>
+                  在 Fasrun 中填写应用凭据，保存并测试连接。
+                  <button
+                    type="button"
+                    disabled={busy}
+                    onClick={() => {
+                      setEditorMode('edit');
+                      fail('');
+                      setSent(false);
+                    }}
+                  >
+                    编辑配置 <ExternalLink size={14} />
+                  </button>
+                </li>
+              </ol>
+              <dl>
+                <dt>绑定信息</dt>
+                <dd>
+                  {bound ? '已绑定' : '未绑定'}
+                  {bound && (item?.appId || item?.workspaceId) && ' · ' + (item?.appId || item?.workspaceId)}
+                </dd>
+              </dl>
+            </section>
+            {isFeishu && (
+              <section>
+                <SettingSwitch
+                  title="消息通知"
+                  hint="开启后，已关联飞书账号的成员可以在飞书中接收通知。"
+                  value={notifications}
+                  disabled={busy || !api || (!bound && !notifications)}
+                  onChange={(value) => void notificationAction(value)}
+                />
+                <dl>
+                  <dt>启用状态</dt>
+                  <dd>
+                    <span className="oa-health" data-health={notifications && bound ? 'healthy' : undefined}>
+                      {!notifications ? '未开启' : bound ? '已开启' : '未就绪'}
+                    </span>
+                    {notifications && bound && item?.healthStatus === 'healthy' && (
+                      <button type="button" disabled={busy} onClick={() => void notificationAction()}>
+                        发送测试消息
+                      </button>
+                    )}
+                    {sent && <span role="status">测试消息已发送，请在飞书中查看。</span>}
+                    {!editorMode && !modal && alert}
+                  </dd>
+                </dl>
+              </section>
+            )}
+            <div className="oa-remove">
+              <h3>更多操作</h3>
+              <Button
+                variant="danger"
+                disabled={busy || !api}
+                onClick={() => {
+                  fail('');
+                  show('移除集成');
+                }}
+              >
+                移除集成
+              </Button>
+            </div>
+          </div>
         ) : (
           <>
             <h2>账号集成</h2>
@@ -458,23 +676,31 @@ export function OrganizationAccounts({ api, markDirty }: OrganizationInfoProps) 
             {api?.read && <DeliveryFailures api={api} channel="feishu" />}
           </>
         )}
-        {adding && detail && (
-          <Dialog
-            fullscreen
-            layout="panel"
-            title={'添加' + labels[detail]}
-            closeDisabled={busy}
-            onClose={() => enter()}
-          >
+        {editorMode && detail && (
+          <Dialog fullscreen layout="panel" title={editorTitle} closeDisabled={busy} onClose={() => closeEditor()}>
             {editor}
           </Dialog>
         )}
-        {modal === '放弃未保存的修改' ? (
+        {modal === '帮助手册' && detail ? (
+          <Dialog title={labels[detail] + '集成帮助手册'} onClose={() => show('')}>
+            <p>
+              {isFeishu
+                ? '在飞书开放平台创建自建应用，开通所需的通讯录与消息权限并发布版本。点击「编辑配置」，填写 App ID 与 App Secret 后保存并测试连接。'
+                : '在 Slack 创建应用并授予 users:read 和 users:read.email 权限，填写 Bot Token 后保存并测试连接。'}
+            </p>
+            {isFeishu && (
+              <p>
+                开启消息通知后，可向当前账号关联的飞书用户发送测试消息。卡片审批和群聊问答还需设置 Webhook
+                URL，开启事件加密并配置 Verification Token 与 Encrypt Key。
+              </p>
+            )}
+          </Dialog>
+        ) : modal === '放弃未保存的修改' ? (
           <ConfirmDialog
             title={modal}
             confirmLabel="放弃修改"
             onClose={() => show('')}
-            onConfirm={() => enter(undefined, false, true)}
+            onConfirm={() => closeEditor(true)}
           >
             离开后，未保存的凭据和配置将丢失。
           </ConfirmDialog>

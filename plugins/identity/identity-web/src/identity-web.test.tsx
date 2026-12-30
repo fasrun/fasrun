@@ -7,7 +7,7 @@ import { ScopeInfoPage, OrganizationTimezone } from './ScopeInfoPage.js';
 import { TeamInfoPage } from './TeamInfoPage.js';
 import { OrganizationPermissions } from './OrganizationPermissions.js';
 // Unit, DOM & accessibility tests for @fasrun/plugin-identity-web (SF-7 T008, D-2, D-8, TC-UI-002).
-import type { DirectoryData } from './MemberManagement.js';
+import type { DirectoryData, MemberApi } from './MemberManagement.js';
 import { ROLE_LABELS_ZH } from './role-labels.js';
 import { OrganizationCredentials } from './OrganizationCredentials.js';
 import { OrganizationAccounts } from './OrganizationAccounts.js';
@@ -2088,155 +2088,196 @@ it('keeps the full-screen Slack form open until dirty changes are discarded', as
     unmount();
   }
 });
-it('adds a Feishu app from account integrations and verifies saved credentials without retaining them', async () => {
-  const read = vi.fn().mockResolvedValueOnce({ accountProviders: {} }).mockResolvedValue({ items: [] });
-  const write = vi.fn().mockResolvedValue({
-    integrationId: 'int_123',
-    healthStatus: 'healthy',
-    scope: ['oc_test'],
-    appId: 'cli_test',
-    bound: true,
-    hasAppSecret: true,
-    webhookUrl: '/webhooks/feishu/org_123/int_123',
-  });
-  const { container, unmount } = renderElement(
+const feishuPath = 'organization/account-integrations/feishu';
+const feishuConnection = {
+  integrationId: 'int_123',
+  appId: 'cli_test',
+  hasAppSecret: true,
+  bound: true,
+  healthStatus: 'healthy',
+  scope: ['oc_test'],
+  webhookUrl: '/webhooks/feishu/org_123/int_123',
+};
+async function feishuEditor(write: MemberApi['write'], existing?: object) {
+  const profile = existing
+    ? { accountProviders: { feishu: false }, accountIntegrations: { feishu: existing } }
+    : { accountProviders: {} };
+  const read = vi.fn().mockResolvedValueOnce(profile).mockResolvedValue({ items: [] });
+  const view = renderElement(
     <OrganizationAccounts orgId="org" orgName="组织" actorId="admin" api={{ read, write, refreshScopes: vi.fn() }} />,
   );
-  try {
-    await act(async () => {
-      await Promise.resolve();
-    });
-    await pressSync('添加账号集成');
-    await act(async () => {
-      await Promise.resolve();
-      document.querySelector<HTMLButtonElement>('[aria-label="添加飞书"]')!.click();
-    });
-    const overlay = container.querySelector('.fr-dialog[data-fullscreen][aria-label="添加飞书"]')!;
-    expect(overlay.querySelector('.oa-title')?.textContent).toBe('添加飞书取消添加');
-    expect(overlay.querySelector('input[name=appId]')).toBeTruthy();
-    expect(container.querySelector('.oa-actions')).toBeTruthy();
-    const payload = {
-      appId: 'cli_test',
-      appSecret: 'app-test',
-      verificationToken: 'verify-test',
-      encryptKey: 'key-test',
-      scope: 'oc_test',
-    };
-    expect(overlay.querySelector('form')?.getAttribute('data-fasrun-form')).toBe('settings');
-    for (const [key, value] of Object.entries(payload)) changeInput('input[name=' + key + ']', value);
-    await pressSync('保存并测试连接');
-    expect(write).toHaveBeenCalledWith(
-      'organization/account-integrations/feishu',
-      expect.objectContaining({ ...payload, scope: ['oc_test'] }),
-      'PUT',
-    );
-    expect(write).toHaveBeenCalledWith('organization/account-integrations/feishu/verify', {});
-    expect(overlay.isConnected).toBe(true);
-    expect(overlay.querySelector('.oa-test [role=status]')?.textContent).toContain('连接测试通过');
-    expect(overlay.querySelector<HTMLInputElement>('input[name=appId]')?.value).toBe('cli_test');
-    expect(overlay.querySelector<HTMLInputElement>('input[name=appSecret]')?.required).toBe(false);
-    expect(overlay.querySelector<HTMLInputElement>('input[name=version]')?.disabled).toBe(true);
-    expect(
-      Array.from(overlay.querySelectorAll<HTMLInputElement>('input[readonly]')).some((input) =>
-        input.value.endsWith('/webhooks/feishu/org_123/int_123'),
-      ),
-    ).toBe(true);
-    expect(
-      Array.from(container.querySelectorAll<HTMLInputElement>('input[type=password]')).every((field) => !field.value),
-    ).toBe(true);
-    expect(container.textContent).not.toMatch(/SCIM|目录同步与关联/);
-    changeInput('input[name=scope]', 'oc_new');
-    expect(overlay.querySelector('.oa-test [role=status]')).toBeNull();
-    await pressSync('保存并测试连接');
-    expect(write).toHaveBeenNthCalledWith(
-      3,
-      'organization/account-integrations/feishu',
-      expect.objectContaining({ scope: ['oc_new'], appSecret: '' }),
-      'PUT',
-    );
-    expect(overlay.isConnected).toBe(true);
-    await pressSync('完成');
-    expect(write).toHaveBeenCalledTimes(4);
-    expect(overlay.isConnected).toBe(false);
-    expect(container.querySelector('.oa-title')).toBeNull();
-    expect(container.textContent).toContain('查看详情');
-  } finally {
-    unmount();
-  }
-});
-
-it('retains unsaved Feishu credentials after a failed save and returns to the list only after successful addition', async () => {
-  const read = vi.fn().mockResolvedValueOnce({ accountProviders: {} }).mockResolvedValue({ items: [] });
-  const write = vi.fn().mockRejectedValueOnce(new Error('save unavailable')).mockResolvedValue({
-    integrationId: 'int_123',
-    appId: 'cli_test',
-    hasAppSecret: true,
-    healthStatus: 'healthy',
-    bound: true,
+  await act(async () => {
+    await Promise.resolve();
   });
-  const { container, unmount } = renderElement(
-    <OrganizationAccounts orgId="org" orgName="组织" actorId="admin" api={{ read, write, refreshScopes: vi.fn() }} />,
-  );
-  try {
-    await act(async () => {
-      await Promise.resolve();
-    });
+  if (existing) {
+    await pressSync('查看详情');
+    await pressSync('编辑配置');
+  } else {
     await pressSync('添加账号集成');
-    act(() => container.querySelector<HTMLButtonElement>('[aria-label="添加飞书"]')!.click());
-    const overlay = container.querySelector('.fr-dialog[data-fullscreen]')!;
+    act(() => view.container.querySelector<HTMLButtonElement>('[aria-label="添加飞书"]')!.click());
     changeInput('input[name=appId]', 'cli_test');
     changeInput('input[name=appSecret]', 'test-secret');
-    await pressSync('保存并测试连接');
-    expect(write).toHaveBeenCalledTimes(1);
+  }
+  const overlay = view.container.querySelector<HTMLElement>('.fr-dialog[data-fullscreen]')!;
+  const input = (name: string) => overlay.querySelector<HTMLInputElement>('input[name=' + name + ']')!;
+  return { ...view, overlay, input };
+}
+
+it('defaults Feishu notifications on, submits only from the top bar and keeps the saved editor open', async () => {
+  const write = vi.fn().mockResolvedValue(feishuConnection);
+  const { container, overlay, input, unmount } = await feishuEditor(write);
+  try {
+    expect(overlay.getAttribute('aria-label')).toBe('添加飞书');
+    expect(overlay.querySelector('form')?.getAttribute('data-fasrun-form')).toBe('settings');
+    expect(overlay.querySelectorAll('button[type=submit]')).toHaveLength(1);
+    expect(overlay.querySelector('.oa-title button[type=submit]')?.textContent).toBe('添加并测试连接');
+    expect(overlay.querySelector('[role=switch]')?.getAttribute('aria-checked')).toBe('true');
+    expect(overlay.textContent).toContain('Keycloak');
+    expect(overlay.textContent).toContain('公网可访问的 HTTPS 地址');
+    act(() => overlay.querySelector<HTMLButtonElement>('[aria-label="显示App Secret"]')!.click());
+    expect(input('appSecret').type).toBe('text');
+    await pressSync('添加并测试连接');
+    expect(write).toHaveBeenCalledWith(
+      feishuPath,
+      expect.objectContaining({ notifications: true, appSecret: 'test-secret' }),
+      'PUT',
+    );
+    expect(write).toHaveBeenLastCalledWith(feishuPath + '/verify', {});
     expect(overlay.isConnected).toBe(true);
-    expect(overlay.querySelector('[role=alert]')?.textContent).toContain('保存失败');
-    expect(overlay.querySelector<HTMLInputElement>('input[name=appSecret]')?.value).toBe('test-secret');
-    await pressSync('添加');
-    expect(write).toHaveBeenCalledTimes(3);
+    expect(overlay.querySelector('[role=status]')?.textContent).toContain('飞书集成已保存并连接正常');
+    expect(overlay.querySelector('[role=status]')?.textContent).toContain('Webhook URL');
+    expect(input('appSecret').type).toBe('password');
+    expect(input('appSecret').value).toBe('');
+    expect(input('appSecret').required).toBe(false);
+    expect(input('version').disabled).toBe(true);
+    expect(
+      Array.from(overlay.querySelectorAll<HTMLInputElement>('input[readonly]')).some((field) =>
+        field.value.endsWith(feishuConnection.webhookUrl),
+      ),
+    ).toBe(true);
+    await pressSync('关闭');
     expect(overlay.isConnected).toBe(false);
     expect(container.textContent).toContain('查看详情');
-    expect(container.querySelector('.oa-title')).toBeNull();
+    expect(write).toHaveBeenCalledTimes(2);
   } finally {
     unmount();
   }
 });
 
-it.each(['degraded', 'unavailable'])(
-  'keeps the full-screen Feishu editor open after %s verification and retries without saving twice',
-  async (failure) => {
-    const read = vi.fn().mockResolvedValueOnce({ accountProviders: {} }).mockResolvedValue({ items: [] });
-    const saved = { integrationId: 'int_123', appId: 'cli_test', hasAppSecret: true, bound: true };
-    const write = vi.fn().mockResolvedValueOnce(saved);
-    if (failure === 'degraded') write.mockResolvedValueOnce({ ...saved, healthStatus: 'degraded' });
-    else write.mockRejectedValueOnce(new Error('test unavailable'));
-    write.mockResolvedValueOnce({ ...saved, healthStatus: 'healthy' });
-    const { container, unmount } = renderElement(
-      <OrganizationAccounts orgId="org" orgName="组织" actorId="admin" api={{ read, write, refreshScopes: vi.fn() }} />,
-    );
+it.each(['verificationToken', 'encryptKey'])(
+  'blocks a single %s and invalid App ID before any request',
+  async (name) => {
+    const write = vi.fn().mockResolvedValue(feishuConnection);
+    const { overlay, unmount } = await feishuEditor(write);
     try {
-      await act(async () => {
-        await Promise.resolve();
-      });
-      await pressSync('添加账号集成');
-      act(() => container.querySelector<HTMLButtonElement>('[aria-label="添加飞书"]')!.click());
-      const overlay = container.querySelector('.fr-dialog[data-fullscreen]')!;
-      changeInput('input[name=appId]', 'cli_test');
-      changeInput('input[name=appSecret]', 'secret');
-      await pressSync(failure === 'degraded' ? '保存并测试连接' : '添加');
-      expect(overlay.isConnected).toBe(true);
-      expect(overlay.querySelector('[role=alert]')?.textContent).toContain('已保存，连接测试');
-      expect(overlay.querySelector<HTMLInputElement>('input[name=appSecret]')?.value).toBe('');
-      await pressSync('保存并测试连接');
-      expect(write).toHaveBeenCalledTimes(3);
-      expect(write).toHaveBeenLastCalledWith('organization/account-integrations/feishu/verify', {});
-      expect(overlay.isConnected).toBe(true);
-      expect(overlay.querySelector('[role=alert]')).toBeNull();
-      expect(overlay.querySelector('[role=status]')?.textContent).toContain('连接测试通过');
+      changeInput('input[name=appId]', 'cli bad');
+      await pressSync('添加并测试连接');
+      expect(overlay.querySelector('[role=alert]')?.textContent).toContain('App ID');
+      changeInput('input[name=appId]', 'cli_ok');
+      changeInput('input[name=' + name + ']', 'secret');
+      await pressSync('添加并测试连接');
+      expect(overlay.querySelector('[role=alert]')?.textContent).toContain(
+        '同时填写 Verification Token 与 Encrypt Key',
+      );
+      expect(write).not.toHaveBeenCalled();
+      changeInput(
+        name === 'verificationToken' ? 'input[name=encryptKey]' : 'input[name=verificationToken]',
+        'paired-secret',
+      );
+      await pressSync('添加并测试连接');
+      expect(write).toHaveBeenCalledTimes(2);
     } finally {
       unmount();
     }
   },
 );
+
+it('keeps the existing notification setting, clears only the callback pair and refreshes saved fields', async () => {
+  const write = vi.fn().mockResolvedValue(feishuConnection);
+  const { overlay, input, unmount } = await feishuEditor(write, {
+    ...feishuConnection,
+    hasVerificationToken: true,
+    hasEncryptKey: true,
+  });
+  try {
+    expect(overlay.querySelector('[role=switch]')?.getAttribute('aria-checked')).toBe('false');
+    changeInput('input[name=appId]', 'cli_new');
+    changeInput('input[name=scope]', 'oc_test,oc_test');
+    act(() => overlay.querySelector<HTMLInputElement>('.oa-clear input')!.click());
+    expect(input('encryptKey').disabled).toBe(true);
+    await pressSync('保存并测试连接');
+    expect(write).toHaveBeenCalledWith(
+      feishuPath,
+      expect.objectContaining({ appId: 'cli_new', notifications: false, clearCallbackSecrets: true }),
+      'PUT',
+    );
+    expect(write.mock.calls[0]![1]).not.toHaveProperty('encryptKey');
+    expect(input('scope').value).toBe('oc_test');
+    expect(input('appId').value).toBe('cli_test');
+    expect(overlay.querySelector('.oa-clear')).toBeNull();
+  } finally {
+    unmount();
+  }
+});
+
+it('shows safe save and verification diagnostics, retaining secrets only until save and retrying only the probe', async () => {
+  const write = vi
+    .fn()
+    .mockRejectedValueOnce({ detail: '请配置连接器主密钥' })
+    .mockResolvedValueOnce(feishuConnection)
+    .mockResolvedValueOnce({ ...feishuConnection, healthStatus: 'degraded', verifyError: '接入网关不可达' })
+    .mockRejectedValueOnce(new Error('应用凭据无效'))
+    .mockResolvedValue(feishuConnection);
+  const { overlay, input, unmount } = await feishuEditor(write);
+  try {
+    await pressSync('添加并测试连接');
+    expect(overlay.querySelector('[role=alert]')?.textContent).toContain('请配置连接器主密钥');
+    expect(input('appSecret').value).toBe('test-secret');
+    await pressSync('添加并测试连接');
+    expect(overlay.querySelector('[role=alert]')?.textContent).toContain('接入网关不可达');
+    expect(input('appSecret').value).toBe('');
+    await pressSync('保存并测试连接');
+    expect(overlay.querySelector('[role=alert]')?.textContent).toContain('应用凭据无效');
+    await pressSync('保存并测试连接');
+    expect(write).toHaveBeenCalledTimes(5);
+    expect(write).toHaveBeenLastCalledWith(feishuPath + '/verify', {});
+    expect(overlay.isConnected).toBe(true);
+    expect(overlay.querySelector('[role=alert]')).toBeNull();
+  } finally {
+    unmount();
+  }
+});
+
+it('shows a separate Feishu detail page, toggles notifications and sends a test only to the current account', async () => {
+  const write = vi.fn().mockResolvedValue({});
+  const { container, unmount } = await feishuEditor(write, feishuConnection);
+  try {
+    await pressSync('关闭');
+    const detail = container.querySelector('.oa-detail')!;
+    expect(detail.textContent).toContain('基础信息');
+    expect(detail.textContent).toContain('已绑定');
+    expect(detail.textContent).toContain('未开启');
+    expect(detail.textContent).not.toContain('发送测试消息');
+    expect(container.querySelector('form')).toBeNull();
+    await act(async () => {
+      detail.querySelector<HTMLButtonElement>('[role=switch]')!.click();
+      await Promise.resolve();
+    });
+    expect(write).toHaveBeenCalledWith('organization', { accountProviders: { feishu: true } }, 'PATCH');
+    write.mockRejectedValueOnce({ message: '当前账号尚未关联飞书，请先同步飞书通讯录或通过飞书登录关联' });
+    await pressSync('发送测试消息');
+    expect(detail.querySelector('[role=alert]')?.textContent).toContain('当前账号尚未关联飞书');
+    await pressSync('发送测试消息');
+    expect(write).toHaveBeenLastCalledWith(feishuPath + '/test-message', {});
+    expect(detail.querySelector('[role=status]')?.textContent).toContain('测试消息已发送');
+    await pressSync('移除集成');
+    await pressSync('移除');
+    expect(write).toHaveBeenLastCalledWith(feishuPath, {}, 'DELETE');
+    expect(container.textContent).toContain('暂无账号集成');
+  } finally {
+    unmount();
+  }
+});
 
 it.each([
   ['startup', false, false, true],
@@ -2274,6 +2315,7 @@ it.each([
         await Promise.resolve();
       });
       await pressSync('查看详情');
+      await pressSync('编辑配置');
       const callback = Array.from(container.querySelectorAll('section')).find(
         (s) => s.querySelector('h3')?.textContent === '消息通知与卡片回调',
       )!;

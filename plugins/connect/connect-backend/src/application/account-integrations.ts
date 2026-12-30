@@ -2,7 +2,7 @@ import type { DatabaseTransaction, OrgScopedDatabaseService } from '@fasrun/back
 import type { AuditService } from '@fasrun/backend-plugin-api';
 import { ErrorCodes, FasrunError, newId } from '@fasrun/contracts-core';
 import type { ExternalIntegration, IntegrationSecretKind } from '@fasrun/plugin-connect-common';
-import { and, eq, isNull, sql } from 'drizzle-orm';
+import { and, eq, inArray, isNull, sql } from 'drizzle-orm';
 import { z } from 'zod';
 import { createConnectStoreRepository } from '../infrastructure/connect-store-repository.js';
 import { externalIntegration, integrationSecret } from '../infrastructure/schema/index.js';
@@ -42,6 +42,7 @@ const feishu = z.strictObject({
   appSecret: secret,
   verificationToken: secret,
   encryptKey: secret,
+  clearCallbackSecrets: z.boolean().optional(),
   notifications: z.boolean().optional(),
 });
 const slack = z.strictObject({
@@ -212,6 +213,15 @@ export function createAccountIntegrations(
                 encrypt_key: input.encryptKey,
               }
             : { access_token: input.accessToken };
+        const clearCallbacks = 'appId' in input && input.clearCallbackSecrets === true;
+        if ('appId' in input) {
+          if (clearCallbacks && (input.verificationToken || input.encryptKey))
+            invalid('清除回调密钥时不能同时填写新密钥');
+          const configured = (kind: 'verification_token' | 'encrypt_key') =>
+            !!credentials[kind] || (!clearCallbacks && !!current?.credentials?.some((c) => c.secretKind === kind));
+          if (configured('verification_token') !== configured('encrypt_key'))
+            invalid('飞书事件回调需同时配置 Verification Token 与 Encrypt Key，请补齐或清除两项密钥');
+        }
         const primary = provider === 'feishu' ? 'app_secret' : 'access_token';
         if (!credentials[primary] && !current?.credentials?.some((c) => c.secretKind === primary))
           invalid('首次配置需要填写应用凭据');
@@ -254,6 +264,17 @@ export function createAccountIntegrations(
             )
             .returning({ id: externalIntegration.id });
           if (!updated) invalid('配置已变更，请刷新后重试');
+          if (clearCallbacks) {
+            await tx
+              .delete(integrationSecret)
+              .where(
+                and(
+                  eq(integrationSecret.orgId, orgId),
+                  eq(integrationSecret.integrationId, current.id),
+                  inArray(integrationSecret.secretKind, ['verification_token', 'encrypt_key']),
+                ),
+              );
+          }
           for (const envelope of envelopes) {
             await tx
               .insert(integrationSecret)
@@ -288,6 +309,7 @@ export function createAccountIntegrations(
           provider,
           integrationId: id,
           secretKinds: envelopes.map((e) => e.secretKind),
+          ...(clearCallbacks ? { clearedCallbackSecrets: true } : {}),
         });
         return summary(provider, await repo.findIntegrationById(orgId, id!));
       });
@@ -297,18 +319,24 @@ export function createAccountIntegrations(
       const item = await active(orgId, provider);
       if (!item) invalid('请先保存账号集成');
       const start = Date.now();
-      let ok = true;
+      let verifyError: string | undefined;
       try {
         await o.verify(orgId, actorId, item.id);
-      } catch {
-        ok = false;
+      } catch (error) {
+        // Never forward gateway bodies, raw network errors or credential values.
+        if (error instanceof FasrunError && error.code === ErrorCodes.CONFIG_INVALID)
+          verifyError = '接入网关尚未配置，请联系管理员配置接入网关。';
+        else if (error instanceof FasrunError && error.details['verificationFailure'] === 'credentials')
+          verifyError = '应用凭据或权限校验失败，请检查应用凭据和已开通的权限。';
+        else verifyError = '接入网关不可达或响应异常，请检查网关配置和网络连接。';
       }
+      const ok = !verifyError;
       await store.recordIntegrationHealth(orgId, item.id, ok ? 'healthy' : 'degraded', {
         version: item.version,
         durationMs: Date.now() - start,
       });
       await o.audit.record(actor, 'connect.account_integration_verified', { provider, integrationId: item.id, ok });
-      return summary(provider, await active(orgId, provider));
+      return { ...summary(provider, await active(orgId, provider)), ...(verifyError ? { verifyError } : {}) };
     },
     async remove(actor: Actor, provider: Provider) {
       const { orgId } = actor;

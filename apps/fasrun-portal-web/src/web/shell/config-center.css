@@ -1209,7 +1209,7 @@ body:has(.config-center) {
   font-size: 14px;
   color: inherit;
 }
-.oa-page h2 button:not([class]) {
+.oa-page .oa-detail h2 button:not([class]) {
   color: var(--fasrun-color-text-secondary);
   padding: 0;
 }
@@ -1988,15 +1988,93 @@ body:has(.config-center) {
   min-height: 44px;
   box-sizing: border-box;
 }
-.oa-test {
-  scroll-margin-block: 60px 16px;
+.oa-feedback {
+  display: block;
+  scroll-margin-block: 64px 20px;
+}
+.oa-feedback[role='status'] {
+  color: var(--fasrun-color-success);
+}
+.oa-credential {
+  position: relative;
+}
+.oa-credential label > span {
+  position: absolute;
+  right: calc(100% + 3px);
+  color: var(--fasrun-color-danger);
+}
+.oa-clear {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-bottom: var(--fasrun-form-gap);
+}
+.oa-detail > h2 {
+  gap: 6px;
+}
+.oa-detail .os-switch > span {
+  display: inline-flex;
+  align-items: center;
+  color: var(--fasrun-color-text-muted);
+  cursor: help;
+  margin-left: -4px;
+}
+.oa-detail .org-hint button {
+  vertical-align: middle;
+}
+.oa-detail section {
+  margin: 0;
+  padding: 24px 0;
+  border-bottom: 1px solid var(--fasrun-border-default);
+}
+.oa-detail .org-hint {
+  margin-bottom: 0;
+}
+.oa-detail h3 {
+  font: var(--fasrun-type-label);
+}
+.oa-detail ol {
+  color: var(--fasrun-color-text-secondary);
+  padding-left: 1.2em;
+  margin: 10px 0 0;
+}
+.oa-detail :is(li, dd) {
+  overflow-wrap: anywhere;
+}
+.oa-detail a {
+  color: var(--fasrun-color-accent);
+  text-decoration: none;
+}
+.oa-detail a svg,
+.oa-detail li button {
+  vertical-align: middle;
+}
+.oa-detail dl {
+  display: grid;
+  grid-template-columns: 110px minmax(0, 1fr);
+  margin: 16px 0 0;
+}
+.oa-detail dt {
+  color: var(--fasrun-color-text-secondary);
+}
+.oa-detail dd,
+.oa-remove {
   display: flex;
   align-items: center;
   flex-wrap: wrap;
-  gap: var(--fr-dialog-spacing, 10px);
+  gap: 10px;
+  margin: 0;
 }
-.oa-test [role='status'] {
-  color: var(--fasrun-color-success);
+.oa-remove {
+  margin-top: var(--fasrun-workspace-gap);
+}
+.oa-remove button[data-fasrun-button-variant='danger'] {
+  color: var(--fasrun-color-danger) !important;
+  border-color: currentColor !important;
+  background-color: transparent !important;
+}
+.oa-remove button[data-fasrun-button-variant='danger']:hover {
+  background-color: var(--fasrun-color-danger-bg) !important;
 }
 .fr-dialog.oa-picker {
   --fasrun-dialog-medium-width: 650px;
@@ -2954,7 +3032,7 @@ body:has(.config-center) {
 }
 .omail-password {
   display: grid;
-  gap: 6px;
+  gap: var(--fasrun-field-gap, 6px);
 }
 .omail-password div {
   position: relative;
@@ -2976,6 +3054,7 @@ body:has(.config-center) {
   color: var(--fasrun-brand-600);
 }
 @layer fasrun-dialog {
+  .oa-credential input[data-fr-input],
   .org-mail-dialog #org-mail-secret {
     padding-right: 32px !important;
   }

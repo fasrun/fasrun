@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { Button, Dialog, Info, Input, Select, Slider, ExternalLink, ChevronDown } from '@fasrun/ui';
+import { Button, CircleHelp, Dialog, Info, Input, Select, Slider, ExternalLink, ChevronDown } from '@fasrun/ui';
 import {
   defaultMemberSecurity,
   defaultWatermark,
@@ -20,11 +20,13 @@ const hints = {
 };
 export function SettingSwitch({
   title,
+  hint,
   value,
   onChange,
   disabled = false,
 }: {
   title: string;
+  hint?: string;
   value: boolean;
   onChange: (v: boolean) => void;
   disabled?: boolean;
@@ -32,6 +34,11 @@ export function SettingSwitch({
   return (
     <h3 className="os-switch">
       {title}
+      {hint && (
+        <span aria-label={hint} title={hint} role="img">
+          <CircleHelp size={15} />
+        </span>
+      )}
       <button
         type="button"
         role="switch"

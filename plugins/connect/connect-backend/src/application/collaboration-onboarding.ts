@@ -38,7 +38,9 @@ export function collaborationClient(url?: string, internalToken?: string) {
       body: JSON.stringify({ orgId, actorId, operation }),
     }).catch(() => undefined);
     if (!response?.ok)
-      throw new FasrunError(ErrorCodes.VALIDATION_FAILED, '请检查连接器配置、访问权限及接入网关状态。');
+      throw new FasrunError(ErrorCodes.VALIDATION_FAILED, '请检查连接器配置、访问权限及接入网关状态。', {
+        verificationFailure: response?.status === 422 ? 'credentials' : 'gateway',
+      });
     const parsed = result.parse(await response.json());
     if (operation.action === 'verify' && (!('id' in parsed) || parsed.id !== operation.id))
       throw Error('Invalid verification response');
