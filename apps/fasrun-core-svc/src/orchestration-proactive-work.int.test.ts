@@ -210,12 +210,35 @@ describe('SF-9 T003: Proactive Work Rules, 3-Tier Reception Mode & Observation C
     expect(ruleRes.statusCode).toBe(201);
 
     // 2. R-orchestration-011.S1: Observe mode produces 2 observations, 0 works; convert #1 & ignore #2
+    // Probe from another PostgreSQL session while the adapter is still running.
+    const lockProbes: { event: boolean; rule: boolean }[] = [];
+    const probeRuleId = ruleRes.json<{ rule: { id: string } }>().rule.id;
     const queries: string[] = [];
     host.contextSourceService.registerAdapter({
       key: 'test-readonly',
       displayName: '测试诊断',
-      queryReadOnly: ({ query }) => {
+      queryReadOnly: async ({ query }) => {
         queries.push(query);
+        if (queries.length === 1) {
+          const connection = await appPool.connect();
+          try {
+            await connection.query('BEGIN');
+            await connection.query("select set_config('fasrun.org_id',$1,true)", [orgA.id]);
+            const key = orgA.id + ':proactive:jira:XH-501';
+            const event = await connection.query<{ free: boolean }>(
+              'select pg_try_advisory_xact_lock(hashtextextended($1,0)) as free',
+              [key],
+            );
+            const rule = await connection.query(
+              'select id from orchestration.proactive_rule where org_id=$1 and id=$2 for update nowait',
+              [orgA.id, probeRuleId],
+            );
+            lockProbes.push({ event: event.rows[0]?.free === true, rule: rule.rowCount === 1 });
+          } finally {
+            await connection.query('ROLLBACK');
+            connection.release();
+          }
+        }
         return Promise.resolve({
           items: [{ kind: 'error', id: 'i', repo: 'xinghe/payment', title: 'private raw finding', data: {} }],
           fetchedAt: new Date().toISOString(),
@@ -233,7 +256,7 @@ describe('SF-9 T003: Proactive Work Rules, 3-Tier Reception Mode & Observation C
         endpointUrl: 'https://example.test',
         cacheTtlSeconds: 120,
         readOnly: true,
-        config: { teamId: teamA.id },
+        config: { teamId: teamA.id, repo: 'XingHe/PAYMENT' },
       },
     });
     const ev1 = await server.inject({
@@ -260,6 +283,7 @@ describe('SF-9 T003: Proactive Work Rules, 3-Tier Reception Mode & Observation C
         payload: { triage: { readOnly: true, codeModified: false, confidence: 'high' } },
       },
     });
+    expect(lockProbes).toEqual([{ event: true, rule: true }]);
     expect(queries).toEqual(['xinghe/payment errors']);
     expect(ev1.body).toContain('正文包含复现步骤');
     expect(ev1.body).toContain('获得 1 条线索');

@@ -4002,6 +4002,14 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
   function proactive(db: OrgScopedDatabaseService, entry: OrgScopedDatabaseService) {
     return createProactiveWorkService({
       proactiveRepository: createProactiveWorkRepository(db),
+      withEventLock: (orgId, key, run) =>
+        withOrganizationLock(orchestrationDb, orgId, key, (tx) =>
+          run({
+            proactiveRepository: createProactiveWorkRepository(tx('orchestration')),
+            orchestrationRepository: createOrchestrationRepository(tx('orchestration')),
+            onWorkCreated: (work, teamId, requestId) => notifyIntake(tx('entry'), work, teamId, requestId),
+          }),
+        ),
       async diagnose(input) {
         const { orgId, teamId, repo, fingerprint, processTemplateId } = input;
         const since = new Date((options.entryClock?.() ?? new Date()).getTime() - 30 * 86400000);
@@ -4129,14 +4137,12 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
       ...(options.entryClock ? { clock: options.entryClock } : {}),
     });
   }
+  const proactiveService = proactive(orchestrationDb, entryDb);
   const proactiveWorkService: ProactiveWorkService = {
-    ...proactive(orchestrationDb, entryDb),
+    ...proactiveService,
     async evaluateIncomingEvent(input) {
-      const { orgId, payload } = input;
-      const key = 'proactive:' + payload.sourceSystem + ':' + payload.externalEventId;
-      const result = await withOrganizationLock(orchestrationDb, orgId, key, (db) =>
-        proactive(db('orchestration'), db('entry')).evaluateIncomingEvent(input),
-      );
+      const { orgId } = input;
+      const result = await proactiveService.evaluateIncomingEvent(input);
       // Dispatch only after commit. A redelivery can resume a committed, not-yet-started front phase.
       if (result.decision === 'auto_work_created' && result.work.status === 'front_running') {
         await lifecycle.startProactive(orgId, result.work.id, result.work.triggerMemberId, input.requestId);

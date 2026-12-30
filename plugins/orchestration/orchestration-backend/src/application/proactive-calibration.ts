@@ -12,10 +12,16 @@ export function calibrate(
   ceiling: ProactiveMode,
   effective: ProactiveMode,
   now: number,
+  orgPolicy?: ProactivePolicyRecord,
 ): ProactiveCalibrationSummary {
-  const start = team
-    ? Date.parse(team.updatedAt)
-    : items.reduce((first, item) => Math.min(first, Date.parse(item.createdAt)), now);
+  const firstObservation = items.reduce((first, item) => Math.min(first, Date.parse(item.createdAt)), now);
+  // A ceiling change starts a new observation window even for a long-running automatic team.
+  const start =
+    effective === 'observe' && team?.mode === 'auto'
+      ? Math.max(firstObservation, orgPolicy ? Date.parse(orgPolicy.updatedAt) : firstObservation)
+      : team
+        ? Date.parse(team.updatedAt)
+        : firstObservation;
   const observingDays = effective === 'observe' ? Math.max(0, Math.floor((now - start) / day)) : 0;
   let pendingCount = 0,
     convertedCount = 0,
@@ -27,7 +33,9 @@ export function calibrate(
     const time = Date.parse(item.createdAt);
     if (time < now - 7 * day || time > now) continue;
     totalMatched++;
-    cents += Math.round((item.payload.triage?.estimatedCostUsd ?? 0) * 100);
+    const cost = item.payload?.triage?.estimatedCostUsd;
+    if (typeof cost === 'number' && Number.isFinite(cost) && cost >= 0 && Number.isSafeInteger(Math.round(cost * 100)))
+      cents += Math.round(cost * 100);
     if (item.status === 'pending') pendingCount++;
     if (item.status === 'converted' && item.decidedBy !== 'system:proactive') convertedCount++;
     if (item.status === 'ignored') {

@@ -318,7 +318,8 @@ export function createProactiveWorkRepository(db: OrgScopedDatabaseService): Pro
               sql`${work.status} not in ('cancelled','failed')`,
             ),
           )
-          .orderBy(desc(work.createdAt));
+          .orderBy(desc(work.createdAt), desc(work.id))
+          .limit(100);
       });
     },
     guardUsage(orgId, ruleId, fingerprint, exclude, daily, cooldown) {

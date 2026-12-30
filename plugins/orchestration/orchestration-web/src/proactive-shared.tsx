@@ -98,15 +98,22 @@ export function useProactiveData<T>(load: (signal: AbortSignal) => Promise<T>) {
   );
   return { data, run, busy, error, feedback, setNotice, setError };
 }
+export function estimatedUsd(value: unknown) {
+  return typeof value === 'number' && Number.isFinite(value) && value >= 0 ? '$' + value.toFixed(2) : '—';
+}
 function Calibration({ value, detail = false }: { value: ProactiveCalibrationSummary; detail?: boolean }) {
-  const reasons = Object.entries(value.ignoreReasonBreakdown)
+  const breakdown = value.ignoreReasonBreakdown;
+  const reasons = Object.entries(
+    breakdown && typeof breakdown === 'object' && !Array.isArray(breakdown) ? breakdown : {},
+  )
+    .filter(([, n]) => Number.isFinite(n) && n > 0)
     .sort((a, b) => b[1] - a[1])
     .slice(0, 3);
   return (
     <div>
       已观察 {value.observingDays} 天 · 人工采纳率{' '}
-      {value.adoptionRate === null ? '暂无' : Math.round(value.adoptionRate * 100) + '%'} · 近 7 天预计费用 $
-      {value.estimatedWeeklyCostUsd.toFixed(2)}
+      {value.adoptionRate === null ? '暂无' : Math.round(value.adoptionRate * 100) + '%'} · 近 7 天预计费用{' '}
+      {estimatedUsd(value.estimatedWeeklyCostUsd)}
       {detail && (
         <>
           <p>主要忽略原因 {reasons.map(([key, n]) => key + '（' + n + '）').join('、') || '暂无'}</p>

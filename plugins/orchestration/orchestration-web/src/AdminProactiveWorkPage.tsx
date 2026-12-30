@@ -5,6 +5,7 @@ import {
   ModeSelector,
   modes,
   formatTime,
+  estimatedUsd,
   useProactiveData,
   type OrganizationApi,
   type AdminProactiveWorkPageProps,
@@ -86,7 +87,7 @@ function Governance({ api, zone }: { api: OrganizationApi; zone: string }) {
                     {t.effectiveMode === 'auto' ? '已自动接收' : t.calibration?.readyForAuto ? '已达标' : '未达标'}
                   </span>
                 </td>
-                <td>{t.calibration ? '$' + t.calibration.estimatedWeeklyCostUsd.toFixed(2) : '—'}</td>
+                <td>{estimatedUsd(t.calibration?.estimatedWeeklyCostUsd)}</td>
                 <td data-full={t.pendingCount >= t.maxPendingDecisions}>
                   {t.pendingCount} / {t.maxPendingDecisions}
                 </td>

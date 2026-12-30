@@ -1221,10 +1221,38 @@ it.each(['light', 'dark'] as const)(
         observationCode: 'OBS-100',
       },
     ];
+    let legacy = false;
     const get = <T,>(url: string) => {
       reads.push(url);
       return Promise.resolve({
-        items: records[url.split('?')[0]!] ?? [],
+        items:
+          legacy && url.startsWith(base + 'proactive/observations')
+            ? [
+                {
+                  ...records[base + 'proactive/observations']![0],
+                  payload: {
+                    triage: {
+                      summary: '历史研判',
+                      duplicateCandidates: null,
+                      evidence: {},
+                      estimatedCostUsd: 'unknown',
+                    },
+                  },
+                },
+                {
+                  ...records[base + 'proactive/observations']![0],
+                  id: 'broken',
+                  payload: {
+                    triage: {
+                      summary: '部分记录',
+                      duplicateCandidates: [null, {}],
+                      evidence: [null, {}],
+                      estimatedCostUsd: Infinity,
+                    },
+                  },
+                },
+              ]
+            : (records[url.split('?')[0]!] ?? []),
         calibration: {
           observingDays: 9,
           windowDays: 7,
@@ -1233,8 +1261,8 @@ it.each(['light', 'dark'] as const)(
           convertedCount: 4,
           ignoredCount: 1,
           adoptionRate: 0.8,
-          ignoreReasonBreakdown: { 重复事件: 1 },
-          estimatedWeeklyCostUsd: 8.5,
+          ignoreReasonBreakdown: legacy ? null : { 重复事件: 1 },
+          estimatedWeeklyCostUsd: legacy ? NaN : 8.5,
           readyForAuto: true,
           recommendation: '已达到推荐标准，建议仅自动接收高置信度事件',
         },
@@ -1328,6 +1356,7 @@ it.each(['light', 'dark'] as const)(
         Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(reason, '团队日常巡检');
         reason.dispatchEvent(new Event('input', { bubbles: true }));
       });
+      legacy = true;
       await click('确认启用');
       expect(writes.at(-1)).toMatchObject({
         method: 'PUT',
@@ -1341,6 +1370,14 @@ it.each(['light', 'dark'] as const)(
           orgAdminConfirmed: true,
         },
       });
+      expect(el.textContent).toContain('历史研判');
+      expect(el.textContent).toContain('近 7 天预计费用 —');
+      expect(el.querySelector('.pw-triage details')?.textContent).toContain('预计费用 —');
+      expect(el.querySelector('.pw-duplicates')).toBeNull();
+      await click('切换自动（仅高置信度）');
+      expect(el.textContent).toContain('主要忽略原因 暂无');
+      await click('取消');
+      legacy = false;
       await click('关闭');
       expect(el.querySelector('[aria-label=自动接收建议]')).toBeNull();
       await click('定时任务规则（Cron）');

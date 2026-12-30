@@ -47,3 +47,12 @@ it('does not collapse distinct issue numbers in similar redacted titles unless f
   expect((await diagnoseProactive(event, [other])).duplicateCandidates).toEqual([]);
   expect((await diagnoseProactive(event, [{ ...other, sameFingerprint: true }])).confidence).toBe('low');
 });
+
+it.each(['cancelled', 'failed'])('does not lower confidence for a %s match', async (status) => {
+  const result = await diagnoseProactive(input, [{ ...completed, sameFingerprint: true, status }]);
+  expect(result.confidence).toBe('high');
+});
+it('rejects an already cancelled diagnosis before any source lookup', async () => {
+  const signal = AbortSignal.abort(new Error('cancelled'));
+  await expect(diagnoseProactive({ ...input, signal }, [])).rejects.toThrow('cancelled');
+});

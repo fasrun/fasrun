@@ -24,6 +24,7 @@ function bigrams(text: string) {
   for (let i = 1; i < text.length; i++) pairs.add(text.slice(i - 1, i + 1));
   return pairs;
 }
+const inactive = (status: string) => ['completed', 'cancelled', 'failed'].includes(status);
 function candidates(title: string, history: Historical[]) {
   const identifiers = numbers(title);
   const target = normalize(title),
@@ -41,7 +42,7 @@ function candidates(title: string, history: Historical[]) {
       }
       return score >= 0.85 ? [{ row, score }] : [];
     })
-    .sort((a, b) => Number(a.row.status === 'completed') - Number(b.row.status === 'completed') || b.score - a.score)
+    .sort((a, b) => Number(inactive(a.row.status)) - Number(inactive(b.row.status)) || b.score - a.score)
     .slice(0, 3);
 }
 
@@ -68,10 +69,11 @@ async function context(input: Input, service: ExternalContextSourceService) {
     .filter((s) => {
       if (!s.enabled || !s.readOnly || s.orgId !== orgId) return false;
       const config = s.config;
+      const matchesRepo = typeof config.repo === 'string' && config.repo.toLowerCase() === repo.toLowerCase();
       return (
         (config.teamId === undefined || config.teamId === teamId) &&
-        (config.repo === undefined || config.repo === repo) &&
-        (config.teamId === teamId || config.repo === repo)
+        (config.repo === undefined || matchesRepo) &&
+        (config.teamId === teamId || matchesRepo)
       );
     })
     .slice(0, 3);
@@ -115,6 +117,7 @@ export async function diagnoseProactive(
   template?: Readonly<Record<string, unknown>>,
   service?: ExternalContextSourceService,
 ): Promise<ProactiveTriageDiagnosis> {
+  input.signal.throwIfAborted();
   const matches = candidates(input.title, history);
   const duplicateCandidates = matches.map(({ row: { workId, workKey, status, title } }) => ({
     workId,
@@ -122,7 +125,7 @@ export async function diagnoseProactive(
     status,
     title,
   }));
-  const active = duplicateCandidates.some((w) => w.status !== 'completed');
+  const active = duplicateCandidates.some((w) => !inactive(w.status));
   const evidence: string[] = [
     matches.length
       ? matches.some((m) => m.row.sameFingerprint)
@@ -146,12 +149,15 @@ export async function diagnoseProactive(
     try {
       // Reserve part of the overall deadline for duplicate warnings and the observation.
       const signal = AbortSignal.any([input.signal, AbortSignal.timeout(2200)]);
-      const result = await Promise.race([
-        context({ ...input, signal }, service),
-        new Promise<never>((_, reject) => {
-          signal.addEventListener('abort', () => reject(new Error('context timeout')), { once: true });
-        }),
-      ]);
+      signal.throwIfAborted();
+      let onAbort: () => void;
+      const timeout = new Promise<never>((_, reject) => {
+        onAbort = () => reject(new Error('context timeout'));
+        signal.addEventListener('abort', onAbort, { once: true });
+      });
+      const result = await Promise.race([context({ ...input, signal }, service), timeout]).finally(() =>
+        signal.removeEventListener('abort', onAbort),
+      );
       contexts = result.contexts;
       if (result.partial) evidence.push('部分只读上下文源不可用');
     } catch {

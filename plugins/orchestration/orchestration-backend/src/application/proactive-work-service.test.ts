@@ -783,7 +783,13 @@ describe('TC-ORCHESTRATION-011 ProactiveWorkService & HTTP routes (R-orchestrati
       }
       done();
     });
-    registerProactiveWorkRoutes(app, { prefix: '/api/orchestration/v1', proactiveWorkService: svc });
+    let selectedTeam: string | undefined;
+    registerProactiveWorkRoutes(app, {
+      prefix: '/api/orchestration/v1',
+      proactiveWorkService: svc,
+      teamScope: () => selectedTeam,
+      visibleTeams: () => Promise.resolve([teamId]),
+    });
     await app.ready();
 
     try {
@@ -795,6 +801,11 @@ describe('TC-ORCHESTRATION-011 ProactiveWorkService & HTTP routes (R-orchestrati
           .statusCode,
       ).toBe(422);
 
+      selectedTeam = 'not-visible';
+      expect(
+        (await app.inject({ method: 'GET', url: '/api/orchestration/v1/proactive/policy' })).json(),
+      ).not.toHaveProperty('calibration');
+      selectedTeam = undefined;
       // Team tries auto under default observe ceiling -> 422
       expect(
         (
@@ -947,6 +958,18 @@ it('calibrates only recent human decisions, excludes automatic conversions and h
     row('ignored'),
     ...Array.from({ length: 4 }, () => row('converted')),
   ];
+  const policy = (age: number, mode: 'auto' | 'observe') =>
+    ({ mode, updatedAt: new Date(now - age * day).toISOString() }) as ProactivePolicyRecord;
+  const automatic = policy(90, 'auto');
+  expect(calibrate(items, automatic, 'observe', 'observe', now, policy(2, 'observe')).observingDays).toBe(2);
+  expect(calibrate(items, automatic, 'observe', 'observe', now, policy(14, 'observe')).observingDays).toBe(8);
+  const malformed = [null, '1.50', Number.NaN, Infinity].map(
+    (estimatedCostUsd) =>
+      ({ ...row('pending'), payload: { triage: { estimatedCostUsd } } }) as unknown as ProactiveObservationRecord,
+  );
+  expect(calibrate([...malformed, row('pending')], undefined, 'observe', 'observe', now).estimatedWeeklyCostUsd).toBe(
+    1.25,
+  );
   expect(calibrate(items, undefined, 'auto', 'observe', now)).toMatchObject({
     observingDays: 8,
     windowDays: 7,
@@ -1039,3 +1062,112 @@ it('skips diagnosis on misses, simulations and cooldown, and safely observes err
   }
   expect(calls).toBe(2);
 });
+
+it.each(['cooldown', 'disabled', 'quota', 'off'])(
+  'rechecks %s after diagnosis under the event and rule locks',
+  async (change) => {
+    const orgId = 'org',
+      teamId = 'team',
+      requestId = 'request',
+      actorId = 'admin';
+    const repository = createInMemoryProactiveRepo(),
+      works = createFakeOrchRepo().repo;
+    const calls: string[] = [];
+    let locked = false;
+    repository.lockRule = (org, id) => {
+      calls.push('row');
+      return repository.getRuleById(org, id);
+    };
+    repository.guardUsage = () =>
+      Promise.resolve({ duplicate: locked && change === 'cooldown', count: locked && change === 'quota' ? 500 : 0 });
+    const svc = createProactiveWorkService({
+      proactiveRepository: repository,
+      orchestrationRepository: works,
+      audit: createFakeAudit().audit,
+      authorizationService: createFakeAuthz(),
+      teams: () => Promise.resolve([]),
+      projectFor: () => Promise.resolve('project'),
+      ownsProject: () => Promise.resolve(true),
+      authorized: () => Promise.resolve(true),
+      checkTeamPendingCapacity: (_o, teamId, triggerSource) =>
+        Promise.resolve({ allowed: true, teamId, triggerSource, pendingCount: 0, maxPendingDecisions: 5 }),
+      diagnose: () => {
+        calls.push('diagnose');
+        return Promise.resolve({
+          confidence: 'high',
+          summary: '已研判',
+          duplicateCandidates: [],
+          evidence: [],
+          estimatedCostUsd: 1,
+        });
+      },
+      withEventLock: async (_, key, run) => {
+        expect(key).toBe('proactive:alert:incoming');
+        if (change === 'disabled') await repository.deleteRule(orgId, rule.id);
+        if (change === 'off')
+          await svc.upsertPolicy({
+            orgId,
+            actorId,
+            requestId,
+            actorRoles: ['org_admin'],
+            payload: { mode: 'off', scopeType: 'organization', scopeRefId: orgId },
+          });
+        locked = true;
+        calls.push('event');
+        return run({ proactiveRepository: repository, orchestrationRepository: works });
+      },
+    });
+    await svc.upsertPolicy({
+      orgId,
+      actorId,
+      requestId,
+      actorRoles: ['org_admin'],
+      payload: {
+        mode: 'auto',
+        scopeType: 'organization',
+        scopeRefId: orgId,
+        orgAdminConfirmed: true,
+        confirmReason: '测试',
+      },
+    });
+    const rule = await svc.createRule({
+      orgId,
+      requestId,
+      actorId,
+      payload: {
+        name: 'test',
+        projectId: 'project',
+        teamId,
+        repoPattern: '*',
+        matchFields: {},
+        matchLabels: [],
+        priority: 1,
+        sourceSystem: 'alert',
+        enabled: true,
+      },
+    });
+    const result = await svc.evaluateIncomingEvent({
+      orgId,
+      requestId,
+      payload: {
+        teamId,
+        sourceSystem: 'alert',
+        title: '事件',
+        externalEventId: 'incoming',
+        repo: 'org/api',
+        labels: [],
+        fields: {},
+        confidence: 'high',
+        simulate: false,
+      },
+    });
+    expect(calls).toEqual(change === 'disabled' ? ['diagnose', 'event'] : ['diagnose', 'event', 'row']);
+    if (change === 'disabled') expect(result.decision).toBe('unmatched');
+    else if (change === 'off') expect(result.decision).toBe('ignored_mode_off');
+    else
+      expect(result).toMatchObject({
+        decision: 'observed',
+        observation: { degradedReason: change === 'cooldown' ? 'cooldown_deduped' : 'daily_limit_reached' },
+      });
+  },
+);

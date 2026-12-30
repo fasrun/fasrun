@@ -5,7 +5,7 @@ import {
   proactiveMetrics,
   WORK_TYPES,
 } from '@fasrun/plugin-orchestration-common';
-import { formatTime, Metrics, ModeSelector, modes, useProactiveData } from './proactive-shared.js';
+import { estimatedUsd, formatTime, Metrics, ModeSelector, modes, useProactiveData } from './proactive-shared.js';
 import { AutomationEditor, type Editor } from './AutomationEditor.js';
 import { useEffect, useState, type ReactNode } from 'react';
 import { Input, Button, Select, Dialog } from '@fasrun/ui';
@@ -81,27 +81,42 @@ function observationReason(o: ProactiveObservationRecord) {
     o.degradedReason && Object.hasOwn(PROACTIVE_DEGRADED_REASONS, o.degradedReason)
       ? PROACTIVE_DEGRADED_REASONS[o.degradedReason as keyof typeof PROACTIVE_DEGRADED_REASONS]
       : undefined;
-  const triage = o.payload.triage;
-  const decision = o.decisionReason || (!reason && typeof o.payload.reason === 'string' ? o.payload.reason : undefined);
+  const triage = o.payload?.triage;
+  const candidates = Array.isArray(triage?.duplicateCandidates)
+    ? triage.duplicateCandidates.filter(
+        (w) =>
+          w && typeof w.workId === 'string' && w.workId && typeof w.workKey === 'string' && typeof w.title === 'string',
+      )
+    : [];
+  const evidence = Array.isArray(triage?.evidence) ? triage.evidence.filter((item) => typeof item === 'string') : [];
+  const decision =
+    o.decisionReason || (!reason && typeof o.payload?.reason === 'string' ? o.payload.reason : undefined);
   return (
     <>
       {triage && (
         <div className="pw-triage">
-          <div>{triage.summary}</div>
-          {!!triage.duplicateCandidates.length && (
+          <div>{typeof triage.summary === 'string' ? triage.summary : '暂无研判摘要'}</div>
+          {!!candidates.length && (
             <div className="pw-duplicates">
               <strong>疑似重复工作</strong>
-              {triage.duplicateCandidates.map((w) => (
+              {candidates.map((w) => (
                 <span key={w.workId} title={w.title}>
-                  {workLink(w.workId, w.workKey)} {w.status === 'completed' ? '已完成' : '进行中'}
+                  {workLink(w.workId, w.workKey)}{' '}
+                  {w.status === 'completed'
+                    ? '已完成'
+                    : w.status === 'cancelled'
+                      ? '已取消'
+                      : w.status === 'failed'
+                        ? '已失败'
+                        : '进行中'}
                 </span>
               ))}
             </div>
           )}
           <details>
-            <summary>研判依据 · 预计费用 ${triage.estimatedCostUsd.toFixed(2)}</summary>
+            <summary>研判依据 · 预计费用 {estimatedUsd(triage.estimatedCostUsd)}</summary>
             <ul>
-              {triage.evidence.map((item, i) => (
+              {evidence.map((item, i) => (
                 <li key={i}>{item}</li>
               ))}
             </ul>
