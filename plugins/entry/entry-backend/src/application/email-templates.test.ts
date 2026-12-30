@@ -1,3 +1,4 @@
+import { lookup } from 'node:dns/promises';
 import { createServer } from 'node:http';
 import { createServer as smtp } from 'node:net';
 import { once } from 'node:events';
@@ -7,6 +8,7 @@ import { normalizeNotificationEventType } from '@fasrun/plugin-entry-common';
 import { resolveMailHost, sendMail } from '../infrastructure/email-transport.js';
 import { renderEmail, mandatoryMail } from './email-templates.js';
 import { deliveryTime } from './todo-notification-service.js';
+vi.mock('node:dns/promises', { spy: true });
 const links = {
   link: 'https://example.org/?a=x&b="><script>',
   unsubscribeUrl: 'https://example.org/opt-out',
@@ -117,6 +119,35 @@ describe('mail', () => {
       vi.unstubAllEnvs();
     }
   });
+  it.each(['ENOTFOUND', 'EAI_AGAIN'])('sanitizes DNS failures (%s)', async (code) => {
+    vi.mocked(lookup).mockRejectedValueOnce(Object.assign(new Error('internal 10.1.2.3'), { code }));
+    await expect(sendMail(base, undefined, 'member@example.com', message)).rejects.toMatchObject({
+      message: 'Mail DNS failed',
+    });
+  });
+  it('diagnoses a TLS client connecting to a plaintext port and a refused connection', async () => {
+    const server = smtp((socket) => {
+      socket.on('error', () => undefined);
+      socket.end('220 local SMTP\r\n');
+    });
+    server.listen(0, '127.0.0.1');
+    await once(server, 'listening');
+    const config = {
+      ...base,
+      emailSmtpPort: (server.address() as { port: number }).port,
+      emailSmtpSecurity: 'tls' as const,
+    };
+    try {
+      await expect(sendMail(config, undefined, 'member@example.com', message)).rejects.toMatchObject({
+        message: 'Mail TLS failed',
+      });
+    } finally {
+      server.close();
+    }
+    await expect(sendMail(config, undefined, 'member@example.com', message)).rejects.toMatchObject({
+      message: 'Mail connection refused',
+    });
+  });
   it('delivers both MIME alternatives and refuses missing STARTTLS', async () => {
     let input = '';
     const server = smtp((socket) => {
@@ -148,7 +179,7 @@ describe('mail', () => {
       expect(input).toContain('text/plain');
       expect(input).toContain('text/html');
       await expect(sendMail(config, 'sensitive', 'member@example.com', message)).rejects.toThrow(
-        'configuration invalid',
+        'Mail STARTTLS unsupported',
       );
       expect(input).not.toContain('sensitive');
     } finally {

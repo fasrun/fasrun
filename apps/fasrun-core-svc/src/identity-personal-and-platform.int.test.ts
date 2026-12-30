@@ -647,6 +647,7 @@ describe('Personal Settings, <= 90-Day PAT, Logout & Platform Admin Isolation (T
       });
     expect((await probe()).statusCode).toBe(422);
     const unsubscribe: string[] = [];
+    const subjects: string[] = [];
     const senders: string[] = [];
     let sent = false;
     const smtp = createServer((socket) => {
@@ -655,6 +656,8 @@ describe('Personal Settings, <= 90-Day PAT, Logout & Platform Admin Isolation (T
       createInterface({ input: socket })
         .on('error', () => undefined)
         .on('line', (line) => {
+          const subject = /^Subject: =\?UTF-8\?B\?(.+)\?=$/.exec(line)?.[1];
+          if (subject) subjects.push(Buffer.from(subject, 'base64').toString());
           if (line.startsWith('MAIL FROM:')) senders.push(line);
           if (line.startsWith('List-Unsubscribe: <')) unsubscribe.push(line.slice('List-Unsubscribe: <'.length, -1));
           if (line === 'QUIT') {
@@ -711,23 +714,48 @@ describe('Personal Settings, <= 90-Day PAT, Logout & Platform Admin Isolation (T
       expect(unavailable.statusCode).toBe(400);
       expect(unavailable.body).toContain('当前组织尚未配置发信服务');
       expect(sent).toBe(false);
-      const orgConfig = await host.backend.server.inject({
-        method: 'PUT',
-        url,
-        headers: authHeaders('sess-org-admin'),
-        payload: {
-          mailConfig: {
-            provider: 'smtp',
-            smtpHost: '127.0.0.1',
-            smtpPort: (smtp.address() as { port: number }).port,
-            smtpSecurity: 'none',
-            fromAddress: 'org@example.com',
+      const saveSmtp = (config: object, credentials: object = {}) =>
+        host.backend.server.inject({
+          method: 'PUT',
+          url,
+          headers: authHeaders('sess-org-admin'),
+          payload: {
+            mailConfig: {
+              provider: 'smtp',
+              smtpHost: '127.0.0.1',
+              smtpPort: (smtp.address() as { port: number }).port,
+              fromAddress: 'org@example.com',
+              ...config,
+            },
+            ...credentials,
           },
-        },
+        });
+      const relay = { smtpSecurity: 'none' };
+      const password = { smtpPassword: 'test-only' };
+      for (const response of [await saveSmtp({ ...relay, smtpUser: 'user' }), await saveSmtp(relay, password)]) {
+        expect(response.statusCode).toBe(400);
+        expect(response.body).toContain('无加密（匿名中继）模式不支持配置用户名或密码');
+      }
+      const noUser = await saveSmtp({ smtpUser: '  ' }, password);
+      expect(noUser.statusCode).toBe(400);
+      expect(noUser.body).toContain('配置 SMTP 密码时请同时填写用户名');
+      expect((await saveSmtp({ smtpUser: 'user' })).statusCode).toBe(400);
+      const authenticated = await saveSmtp({ smtpUser: ' user ', replyTo: '  ' }, password);
+      expect(authenticated.statusCode, authenticated.body).toBe(200);
+      expect(authenticated.json()).toMatchObject({
+        mailConfig: { smtpUser: 'user', replyTo: null },
+        mailSmtpPasswordConfigured: true,
       });
+      expect((await saveSmtp({})).statusCode).toBe(400);
+      expect((await saveSmtp({ smtpUser: 'user', smtpSecurity: 'tls' })).statusCode).toBe(400);
+      expect((await saveSmtp({ smtpUser: 'user' }, { clearSecret: true })).statusCode).toBe(400);
+      const orgConfig = await saveSmtp({ ...relay, smtpUser: '  ' });
       expect(orgConfig.statusCode, orgConfig.body).toBe(200);
+      expect(orgConfig.json()).toMatchObject({ mailSmtpPasswordConfigured: false });
+      expect(orgConfig.json()).not.toHaveProperty('mailConfig.smtpUser');
       expect((await testMail()).json()).toMatchObject({ lastTestStatus: 'ok', lastTestRecipient: 'u***@example.com' });
       expect(sent).toBe(true);
+      expect(subjects.at(-1)).toMatch(/^\[Fasrun通知\] /);
       for (let n = 1; n < 5; n++) expect((await testMail()).statusCode).toBe(200);
       expect((await testMail()).statusCode).toBe(429);
       senders.length = 0;

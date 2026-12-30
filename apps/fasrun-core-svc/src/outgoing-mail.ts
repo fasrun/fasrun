@@ -125,16 +125,16 @@ export function outgoingMail(options: {
       }
       if (request.kind === 'test' && row.version !== request.version) throw Error('Mail configuration invalid');
       if (entry && !row.notificationMailEnabled) return 'skipped' as const;
-      subject = row.mailSubject;
+      subject = row.mailSubject?.trim() || 'Fasrun通知';
       config = {
         emailProvider: cfg.provider,
         emailFromAddress: cfg.fromAddress,
-        emailFromName: row.mailSenderName || 'Fasrun',
+        emailFromName: row.mailSenderName?.trim() || 'Fasrun',
         emailReplyTo: cfg.replyTo ?? null,
         emailSmtpHost: cfg.smtpHost ?? null,
         emailSmtpPort: cfg.smtpPort ?? 587,
         emailSmtpSecurity: cfg.smtpSecurity ?? 'starttls',
-        emailSmtpUser: cfg.smtpUser ?? null,
+        emailSmtpUser: cfg.smtpUser?.trim() || null,
         emailHttpEndpointUrl: cfg.endpointUrl ?? null,
         emailHttpPreset: cfg.httpPreset ?? 'generic_webhook',
         emailHttpAuthHeader: cfg.httpAuthHeader ?? 'Authorization',

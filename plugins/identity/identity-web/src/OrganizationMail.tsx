@@ -14,7 +14,12 @@ import {
   FasrunBrandMark,
   UserAvatar,
 } from '@fasrun/ui';
-import { organizationMailReady, type OrganizationMailConfig } from '@fasrun/plugin-identity-common';
+import {
+  mailCredentialTargetChanged,
+  organizationMailReady,
+  UpdatePlatformSettingsInputSchema,
+  type OrganizationMailConfig,
+} from '@fasrun/plugin-identity-common';
 import { configError, type OrganizationInfoProps } from './ScopeInfoPage.js';
 import { DeliveryFailures } from './OrganizationAccounts.js';
 import { SettingSwitch } from './OrganizationSecurity.js';
@@ -31,8 +36,35 @@ type Info = {
   mailService?: { encryptionConfigured: boolean; portalUrlConfigured: boolean };
 };
 type MailAction = 'toggle' | 'save' | 'config' | 'test';
-const validEmail = (email: string) => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email);
 const initial: OrganizationMailConfig = { provider: 'smtp', fromAddress: '', smtpSecurity: 'starttls', smtpPort: 587 };
+const smtpPorts = { starttls: 587, tls: 465, none: 25 };
+const mailSchemaFields = UpdatePlatformSettingsInputSchema.shape.notificationChannels.unwrap().shape;
+
+const validEmail = (email: string) => mailSchemaFields.emailFromAddress.safeParse(email).success;
+
+// Compare and submit only editable fields, independent of JSON key order and test receipts.
+function mailFields(draft: OrganizationMailConfig): OrganizationMailConfig {
+  const sender = { fromAddress: draft.fromAddress.trim(), replyTo: draft.replyTo?.trim() || null };
+  if (draft.provider === 'http_api')
+    return {
+      ...sender,
+      provider: 'http_api',
+      endpointUrl: draft.endpointUrl?.trim() ?? '',
+      httpPreset: draft.httpPreset ?? 'generic_webhook',
+      httpAuthHeader: draft.httpAuthHeader ?? 'Authorization',
+    };
+  const smtpSecurity = draft.smtpSecurity ?? 'starttls';
+  const smtpUser = draft.smtpUser?.trim();
+  return {
+    ...sender,
+    provider: 'smtp',
+    smtpSecurity,
+    smtpPort: draft.smtpPort ?? smtpPorts[smtpSecurity],
+    smtpHost: draft.smtpHost?.trim() ?? '',
+    ...(smtpSecurity !== 'none' && smtpUser ? { smtpUser } : {}),
+  };
+}
+
 function WorkMailPreview({
   subject,
   sender,
@@ -116,8 +148,8 @@ export function OrganizationMail({ api, orgName, markDirty, actorEmail }: Organi
         name: row?.name ?? orgName,
         notificationMailEnabled: row?.notificationMailEnabled ?? true,
         mailConfig: row?.mailConfig ?? null,
-        mailSubject: row?.mailSubject ?? 'Fasrun通知',
-        mailSenderName: row?.mailSenderName ?? 'Fasrun',
+        mailSubject: row?.mailSubject?.trim() || 'Fasrun通知',
+        mailSenderName: row?.mailSenderName?.trim() || 'Fasrun',
         mailSmtpPasswordConfigured: !!row?.mailSmtpPasswordConfigured,
         mailHttpSecretConfigured: !!row?.mailHttpSecretConfigured,
       };
@@ -134,8 +166,15 @@ export function OrganizationMail({ api, orgName, markDirty, actorEmail }: Organi
     });
     return () => ctrl.abort();
   }, [read, revision, orgName]);
+  const config = mailFields(draft);
+  const previous = mailFields(saved?.mailConfig ?? initial);
+  const anonymous = config.provider === 'smtp' && config.smtpSecurity === 'none';
+  const invalidRelay =
+    anonymous &&
+    saved?.mailConfig?.smtpSecurity === 'none' &&
+    !!(saved.mailConfig.smtpUser?.trim() || saved.mailSmtpPasswordConfigured);
   const changed =
-    !!saved && (JSON.stringify(saved.mailConfig ?? initial) !== JSON.stringify(draft) || !!secret || clear);
+    !!saved && (JSON.stringify(previous) !== JSON.stringify(config) || !!secret || clear || !!invalidRelay);
   const templateChanged = !!saved && (subject !== saved.mailSubject || sender !== saved.mailSenderName);
   const dirty = changed || templateChanged;
   useEffect(() => {
@@ -205,22 +244,13 @@ export function OrganizationMail({ api, orgName, markDirty, actorEmail }: Organi
           dismiss(false);
         }
       } else if (action === 'config') {
-        const config = { ...draft };
-        for (const field of [
-          'lastTestStatus',
-          'lastTestRecipient',
-          'lastTestDurationMs',
-          'lastTestAt',
-          'lastTestError',
-        ] as const)
-          delete config[field];
         const result = await api?.write(
           'organization/mail-service',
           {
             ...guard,
             mailConfig: config,
-            ...(secret ? { [http ? 'httpSecret' : 'smtpPassword']: secret } : {}),
-            ...(clear ? { clearSecret: true } : {}),
+            ...(!anonymous && secret ? { [http ? 'httpSecret' : 'smtpPassword']: secret } : {}),
+            ...(clear || (anonymous && saved.mailSmtpPasswordConfigured) ? { clearSecret: true } : {}),
           },
           'PUT',
         );
@@ -259,24 +289,48 @@ export function OrganizationMail({ api, orgName, markDirty, actorEmail }: Organi
     </p>
   );
 
-  const switching =
-    last &&
-    (last.provider !== draft.provider ||
-      (http
-        ? last.endpointUrl !== draft.endpointUrl
-        : last.smtpHost !== draft.smtpHost ||
-          last.smtpPort !== draft.smtpPort ||
-          last.smtpSecurity !== draft.smtpSecurity));
+  const switching = !!last && mailCredentialTargetChanged(last, config);
+  const retained = configured && !switching && !clear && !anonymous;
+  const hasSecret = secret ? !http || !!secret.trim() : retained;
+  const endpoint = config.endpointUrl ?? '';
+  const endpointError =
+    http &&
+    (!/^https:\/\/[^/?#\s]+/i.test(endpoint) ||
+      /[?#]/.test(endpoint) ||
+      !mailSchemaFields.emailHttpEndpointUrl.safeParse(endpoint).success);
+  const headerError = http && !mailSchemaFields.emailHttpAuthHeader.safeParse(config.httpAuthHeader).success;
+  const credentialError = http
+    ? !hasSecret
+      ? '请填写 API 密钥'
+      : ''
+    : !config.smtpUser && hasSecret
+      ? '使用密码认证时必须填写用户名（通常与发件人邮箱相同）'
+      : config.smtpUser && !hasSecret
+        ? '填写用户名后需同时配置 SMTP 密码'
+        : '';
+  const port = config.smtpPort ?? 0;
+  const portMismatch =
+    !http && Object.values(smtpPorts).includes(port) && port !== smtpPorts[config.smtpSecurity ?? 'starttls'];
   const complete =
-    validEmail(draft.fromAddress) &&
-    (!draft.replyTo || validEmail(draft.replyTo)) &&
-    (http
-      ? /^https:\/\/[^\s/]+/.test(draft.endpointUrl ?? '') && !!(draft.httpAuthHeader ?? 'Authorization').trim()
-      : !!draft.smtpHost?.trim() &&
-        Number.isInteger(draft.smtpPort) &&
-        (draft.smtpPort ?? 0) > 0 &&
-        (draft.smtpPort ?? 0) <= 65535);
+    validEmail(config.fromAddress) &&
+    (!config.replyTo || validEmail(config.replyTo)) &&
+    !credentialError &&
+    (http ? !endpointError && !headerError : !!config.smtpHost && Number.isInteger(port) && port > 0 && port <= 65535);
   const canSave = changed && complete && !busy;
+  function changeSecurity(value: string) {
+    const smtpSecurity = value === 'tls' || value === 'none' ? value : 'starttls';
+    if (smtpSecurity === draft.smtpSecurity) return;
+    if (smtpSecurity === 'none') {
+      key('');
+      reveal(false);
+      erase(false);
+    }
+    update({
+      smtpSecurity,
+      smtpPort: !port || Object.values(smtpPorts).includes(port) ? smtpPorts[smtpSecurity] : port,
+      ...(smtpSecurity === 'none' ? { smtpUser: undefined } : {}),
+    });
+  }
   const canTest = ready && !changed && !templateChanged && validEmail(recipient.trim()) && !busy;
   const reason = !saved.mailService?.encryptionConfigured
     ? '缺少邮件加密主密钥 FASRUN_MAIL_MASTER_KEY'
@@ -319,6 +373,8 @@ export function OrganizationMail({ api, orgName, markDirty, actorEmail }: Organi
           onClick={() => {
             fail('');
             report('');
+            const email = actorEmail?.trim() ?? '';
+            address(validEmail(email) && !email.toLowerCase().endsWith('.invalid') ? email : '');
             countFailures(0);
             dismiss(false);
             open(true);
@@ -441,6 +497,7 @@ export function OrganizationMail({ api, orgName, markDirty, actorEmail }: Organi
                         发信方式<i>*</i>
                       </span>
                       <Select
+                        aria-label="发信方式"
                         value={draft.provider}
                         onValueChange={(v) => {
                           if (v === draft.provider) return;
@@ -498,9 +555,14 @@ export function OrganizationMail({ api, orgName, markDirty, actorEmail }: Organi
                           <Input
                             type="url"
                             required
+                            name="endpointUrl"
+                            aria-invalid={endpointError}
                             value={draft.endpointUrl ?? ''}
                             onChange={(e) => update({ endpointUrl: e.target.value })}
                           />
+                          {endpointError && (
+                            <small role="alert">请输入有效的 HTTPS 端点，不可包含用户名、密码、查询参数或片段</small>
+                          )}
                         </label>
                         <label>
                           <span>
@@ -508,9 +570,16 @@ export function OrganizationMail({ api, orgName, markDirty, actorEmail }: Organi
                           </span>
                           <Input
                             required
+                            name="httpAuthHeader"
+                            aria-invalid={headerError}
                             value={draft.httpAuthHeader ?? 'Authorization'}
                             onChange={(e) => update({ httpAuthHeader: e.target.value })}
                           />
+                          {headerError && (
+                            <small role="alert">
+                              认证头须为 Authorization、api-key 或 X- 开头并跟随 1 至 80 个字母、数字或连字符
+                            </small>
+                          )}
                         </label>
                       </>
                     ) : (
@@ -533,6 +602,7 @@ export function OrganizationMail({ api, orgName, markDirty, actorEmail }: Organi
                           </span>
                           <Input
                             type="number"
+                            name="smtpPort"
                             min={1}
                             max={65535}
                             required
@@ -546,9 +616,8 @@ export function OrganizationMail({ api, orgName, markDirty, actorEmail }: Organi
                           </span>
                           <Select
                             value={draft.smtpSecurity ?? 'starttls'}
-                            onValueChange={(value) =>
-                              update({ smtpSecurity: value === 'tls' ? 'tls' : value === 'none' ? 'none' : 'starttls' })
-                            }
+                            aria-label="安全模式"
+                            onValueChange={changeSecurity}
                           >
                             <option value="starttls">STARTTLS</option>
                             <option value="tls">TLS</option>
@@ -558,28 +627,42 @@ export function OrganizationMail({ api, orgName, markDirty, actorEmail }: Organi
                         <label>
                           用户名
                           <Input
-                            placeholder="发信账号，匿名中继可留空"
-                            value={draft.smtpUser ?? ''}
+                            name="smtpUser"
+                            disabled={anonymous}
+                            placeholder={anonymous ? '匿名中继' : '发信账号，匿名中继可留空'}
+                            value={anonymous ? '' : (draft.smtpUser ?? '')}
                             onChange={(e) => update({ smtpUser: e.target.value })}
                           />
                         </label>
                       </>
                     )}
                     <div className="omail-password">
-                      <label htmlFor="org-mail-secret">{http ? 'API 密钥' : 'SMTP 密码'}</label>
+                      <label htmlFor="org-mail-secret">
+                        {http ? (
+                          <>
+                            API 密钥<i>*</i>
+                          </>
+                        ) : (
+                          'SMTP 密码'
+                        )}
+                      </label>
                       <div>
                         <Input
                           id="org-mail-secret"
                           autoComplete="new-password"
+                          maxLength={4096}
                           type={visible ? 'text' : 'password'}
-                          disabled={clear}
-                          value={secret}
+                          disabled={clear || anonymous}
+                          required={http && !retained}
+                          value={anonymous ? '' : secret}
                           placeholder={
-                            configured && !switching
-                              ? '已配置，留空保留'
-                              : http
-                                ? '请输入 API 密钥'
-                                : '请输入密码或专用授权码'
+                            anonymous
+                              ? '匿名中继'
+                              : retained
+                                ? '已配置，留空保留'
+                                : http
+                                  ? '请输入 API 密钥'
+                                  : '请输入密码或专用授权码'
                           }
                           onChange={(e) => key(e.target.value)}
                         />
@@ -587,7 +670,7 @@ export function OrganizationMail({ api, orgName, markDirty, actorEmail }: Organi
                           type="button"
                           aria-label={visible ? '隐藏密码' : '显示密码'}
                           aria-pressed={visible}
-                          disabled={clear}
+                          disabled={clear || anonymous}
                           onClick={() => reveal(!visible)}
                         >
                           <Eye size={15} />
@@ -611,12 +694,21 @@ export function OrganizationMail({ api, orgName, markDirty, actorEmail }: Organi
                       回复地址
                       <Input
                         type="email"
+                        name="replyTo"
                         value={draft.replyTo ?? ''}
                         onChange={(e) => update({ replyTo: e.target.value || null })}
                       />
                     </label>
                   </div>
-                  {configured && (
+                  {credentialError && <p role="alert">{credentialError}</p>}
+                  {anonymous && <p>匿名中继不使用账号密码认证</p>}
+                  {portMismatch && (
+                    <p className="omail-port-warning">
+                      TLS 通常使用 465 端口，STARTTLS 通常使用 587 端口，匿名中继通常使用 25
+                      端口，请确认邮件服务商要求。
+                    </p>
+                  )}
+                  {configured && !anonymous && (
                     <label>
                       <input
                         type="checkbox"
@@ -630,7 +722,7 @@ export function OrganizationMail({ api, orgName, markDirty, actorEmail }: Organi
                       清除凭据
                     </label>
                   )}
-                  {switching && <p>更换服务器或安全模式会清除旧凭据，请重新填写。</p>}
+                  {switching && !anonymous && <p>更换网关、服务器、端口或安全模式会清除旧凭据，请重新填写。</p>}
                 </fieldset>
               </form>
             </section>

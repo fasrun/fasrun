@@ -264,4 +264,4 @@ export function buildOAuthServerMetadata(options: {
 export * from './invitation.js';
 export * from './org-settings.js';
 
-export { organizationMailReady, type OrganizationMailConfig } from './org-settings.js';
+export { mailCredentialTargetChanged, organizationMailReady, type OrganizationMailConfig } from './org-settings.js';

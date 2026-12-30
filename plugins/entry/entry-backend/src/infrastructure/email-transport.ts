@@ -47,7 +47,7 @@ export async function resolveMailHost(host: string, http: boolean, signal: Abort
       .then(resolve, reject)
       .finally(() => signal.removeEventListener('abort', abort));
   });
-  if (!addresses.length) throw new Error('Mail host forbidden');
+  if (!addresses.length) throw new Error('Mail DNS failed');
   for (const { address, family } of addresses) {
     if (process.env['NODE_ENV'] === 'test' && hostname === '127.0.0.1' && address === hostname) continue;
     const kind = family === 6 ? 'ipv6' : 'ipv4';
@@ -203,7 +203,7 @@ export async function sendMail(
       await expect(220);
       let caps = await expect(250, 'EHLO ' + domain);
       if (mode === 'starttls') {
-        if (!caps.some((v) => /^STARTTLS$/i.test(v))) throw new Error('Mail configuration invalid');
+        if (!caps.some((v) => /^STARTTLS$/i.test(v.trim()))) throw new Error('Mail STARTTLS unsupported');
         await expect(220, 'STARTTLS');
         lines.close();
         socket = secure({ socket, ...pinned });
@@ -234,12 +234,29 @@ export async function sendMail(
       socket.destroy();
     }
   } catch (error) {
-    if (signal.aborted) throw new Error('Mail timeout', { cause: error });
-    if (
-      error instanceof Error &&
-      /^Mail (HTTP \d{3}|SMTP \d{3}|host forbidden|configuration invalid)$/.test(error.message)
-    )
-      throw error;
-    throw new Error('Mail connection failed', { cause: error });
+    throw mailFailure(error, signal.aborted);
   }
+}
+
+function mailFailure(error: unknown, aborted: boolean): Error {
+  // Only propagate fixed diagnostics. Socket errors may include the resolved address or credentials.
+  if (aborted) return new Error('Mail timeout');
+  const code = (error as NodeJS.ErrnoException | null)?.code ?? '';
+  if (code === 'ENOTFOUND' || code === 'EAI_AGAIN') return new Error('Mail DNS failed');
+  if (code === 'ECONNREFUSED' || code === 'ECONNRESET') return new Error('Mail connection refused');
+  if (code === 'ETIMEDOUT') return new Error('Mail timeout');
+  if (
+    /^(ERR_SSL_|ERR_TLS_|CERT_|DEPTH_ZERO_SELF_SIGNED_CERT|SELF_SIGNED_CERT_IN_CHAIN|UNABLE_TO_(GET_ISSUER_CERT|VERIFY_LEAF_SIGNATURE)|INVALID_CA|HOSTNAME_MISMATCH)/.test(
+      code,
+    )
+  )
+    return new Error('Mail TLS failed');
+  if (
+    error instanceof Error &&
+    /^Mail (HTTP \d{3}|SMTP \d{3}|host forbidden|configuration invalid|STARTTLS unsupported|DNS failed)$/.test(
+      error.message,
+    )
+  )
+    return new Error(error.message);
+  return new Error('Mail connection failed');
 }

@@ -46,9 +46,18 @@ export interface OrganizationMailConfig {
   lastTestRecipient?: string;
   lastTestError?: string | null;
 }
+export function mailCredentialTargetChanged(previous: OrganizationMailConfig | null, next: OrganizationMailConfig) {
+  if (previous?.provider !== next.provider) return true;
+  return next.provider === 'smtp'
+    ? previous.smtpHost !== next.smtpHost ||
+        previous.smtpPort !== next.smtpPort ||
+        previous.smtpSecurity !== next.smtpSecurity
+    : previous.endpointUrl !== next.endpointUrl || previous.httpPreset !== next.httpPreset;
+}
+
 export function organizationMailReady(config: OrganizationMailConfig | null, smtp: boolean, http: boolean) {
-  return (
-    !!config?.fromAddress &&
-    (config.provider === 'smtp' ? !!config.smtpHost && (!config.smtpUser || smtp) : !!config.endpointUrl && http)
-  );
+  if (!config?.fromAddress) return false;
+  if (config.provider === 'http_api') return !!config.endpointUrl && http;
+  const user = !!config.smtpUser?.trim();
+  return !!config.smtpHost && (config.smtpSecurity === 'none' ? !user && !smtp : user === smtp);
 }

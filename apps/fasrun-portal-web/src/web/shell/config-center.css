@@ -2903,6 +2903,15 @@ body:has(.config-center) {
 .org-mail-dialog [role='alert'] {
   color: var(--fasrun-color-danger);
 }
+.org-mail-dialog fieldset [role='alert'] {
+  padding: 0;
+}
+.org-mail-dialog fieldset .omail-port-warning {
+  color: var(--fasrun-color-warning);
+  background: var(--fasrun-color-warning-bg);
+  padding: 6px 10px;
+  border-radius: var(--fasrun-radius);
+}
 .org-mail-dialog button.fr-select[role='combobox'] {
   margin: 0;
 }

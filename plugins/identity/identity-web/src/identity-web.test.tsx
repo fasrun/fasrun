@@ -2454,6 +2454,7 @@ it('keeps organization mail drafts, saves credentials once and lists only failed
     expect(document.querySelector<HTMLInputElement>('input[type=password]')?.value).toBe('');
     changeInput('[name=smtpHost]', 'smtp.example.org');
     changeInput('[name=fromAddress]', 'sender@example.org');
+    changeInput('[name=smtpUser]', 'sender@example.org');
     changeInput('input[type=password]', 'my-password');
     await pressSync('保存配置');
     expect(container.querySelector('.os-mail-preview')?.textContent).toContain('sender@example.org');
@@ -2556,6 +2557,196 @@ it('keeps mail tests independent of the notification switch and requires saved p
     expect(document.querySelector('.omail-feedback')?.textContent).toContain('SMTP 认证失败');
     expect(document.querySelector<HTMLInputElement>('[aria-label=测试收件箱]')?.value).toBe('to@example.org');
     expect(document.querySelector('.oa-failures')?.textContent).toContain('暂无失败的投递记录');
+  } finally {
+    unmount();
+  }
+});
+
+const smtpConfig = {
+  provider: 'smtp',
+  smtpHost: 'mx.example.org',
+  smtpSecurity: 'starttls',
+  smtpPort: 587,
+  fromAddress: 'from@example.org',
+  lastTestAt: '2026-12-01T00:00:00Z',
+  lastTestStatus: 'ok',
+};
+async function openMailSettings(overrides: object = {}, actorEmail = 'admin@example.org') {
+  const api = {
+    read: vi.fn().mockImplementation((path: string) =>
+      Promise.resolve(
+        path === 'organization/info'
+          ? {
+              version: 1,
+              mailSubject: '   ',
+              mailSenderName: '',
+              mailService: { encryptionConfigured: true, portalUrlConfigured: true },
+              mailConfig: smtpConfig,
+              ...overrides,
+            }
+          : { items: [] },
+      ),
+    ),
+    write: vi.fn().mockResolvedValue({ version: 2, mailSmtpPasswordConfigured: false }),
+  };
+  const view = renderElement(<OrganizationMail {...orgProps} actorEmail={actorEmail} api={api} />);
+  await act(async () => {});
+  await pressSync('发信服务配置');
+  const field = (selector: string) => document.querySelector<HTMLInputElement>(selector)!;
+  const select = (label: string, value: string) => {
+    act(() => document.querySelector<HTMLElement>('[aria-label="' + label + '"]')!.click());
+    act(() =>
+      Array.from(document.querySelectorAll<HTMLElement>('[role=option]'))
+        .find((el) => el.textContent?.trim() === value)!
+        .click(),
+    );
+  };
+  return { ...view, api, field, select, save: document.querySelector<HTMLButtonElement>('[form=org-mail-form]')! };
+}
+
+it('defaults blank templates, prefills a valid test mailbox and ignores empty optional fields and test receipts', async () => {
+  const { unmount, container, field, save } = await openMailSettings();
+  try {
+    expect(field('[aria-label=主题]').value).toBe('Fasrun通知');
+    expect(field('.org-mail-template-fields label:last-child input').value).toBe('Fasrun');
+    expect(container.querySelector('.os-mail-preview')?.textContent).toContain('[Fasrun通知]');
+    expect(field('[aria-label=测试收件箱]').value).toBe('admin@example.org');
+    const send = document.querySelector<HTMLButtonElement>('.omail-send button')!;
+    for (const selector of ['[name=replyTo]', '[name=smtpUser]']) {
+      changeInput(selector, 'user@example.org');
+      expect(send.disabled).toBe(true);
+      changeInput(selector, '');
+      expect(save.disabled).toBe(true);
+      expect(send.disabled).toBe(false);
+    }
+  } finally {
+    unmount();
+  }
+});
+
+it('switches standard SMTP ports, preserves custom ports, warns on mismatch and strips anonymous credentials', async () => {
+  const { unmount, api, field, select, save } = await openMailSettings(
+    { mailConfig: { ...smtpConfig, smtpUser: 'user' }, mailSmtpPasswordConfigured: true },
+    'demo@example.invalid',
+  );
+  try {
+    expect(field('[aria-label=测试收件箱]').value).toBe('');
+    const security = (value: string) => select('安全模式', value);
+    const port = field('[name=smtpPort]');
+    security('TLS');
+    expect(port.value).toBe('465');
+    expect(save.disabled).toBe(true);
+    expect(document.body.textContent).toContain('填写用户名后需同时配置 SMTP 密码');
+    changeInput('#org-mail-secret', 'new-password');
+    changeInput('[name=smtpPort]', '587');
+    expect(document.querySelector('.omail-port-warning')?.textContent).toContain('TLS 通常使用 465');
+    expect(save.disabled).toBe(false);
+    security('无加密（仅匿名中继）');
+    expect(port.value).toBe('25');
+    expect(document.body.textContent).toContain('匿名中继不使用账号密码认证');
+    expect(document.body.textContent).not.toContain('清除凭据');
+    for (const selector of ['[name=smtpUser]', '#org-mail-secret']) {
+      expect(field(selector).disabled).toBe(true);
+      expect(field(selector).value).toBe('');
+    }
+    expect(field('[aria-label=显示密码]').disabled).toBe(true);
+    security('STARTTLS');
+    expect(port.value).toBe('587');
+    changeInput('[name=smtpPort]', '2525');
+    security('TLS');
+    expect(port.value).toBe('2525');
+    changeInput('[name=smtpPort]', '');
+    security('无加密（仅匿名中继）');
+    expect(port.value).toBe('25');
+    await pressSync('保存配置');
+    const payload: unknown = api.write.mock.calls[0]?.[1];
+    expect(payload).toMatchObject({ clearSecret: true, mailConfig: { smtpSecurity: 'none', smtpPort: 25 } });
+    expect(payload).not.toHaveProperty('smtpPassword');
+    expect(payload).not.toHaveProperty('mailConfig.smtpUser');
+    expect(payload).not.toHaveProperty('mailConfig.lastTestAt');
+  } finally {
+    unmount();
+  }
+});
+
+it('checks both halves of SMTP authentication for retained, invalidated, cleared and new passwords', async () => {
+  const { unmount, save, api } = await openMailSettings({
+    mailConfig: { ...smtpConfig, smtpUser: 'user' },
+    mailSmtpPasswordConfigured: true,
+  });
+  try {
+    changeInput('[name=smtpUser]', '  ');
+    expect(save.disabled).toBe(true);
+    expect(document.body.textContent).toContain('使用密码认证时必须填写用户名');
+    changeInput('[name=smtpUser]', 'user');
+    act(() => document.querySelector<HTMLInputElement>('#org-mail-form input[type=checkbox]')!.click());
+    expect(save.disabled).toBe(true);
+    expect(document.body.textContent).toContain('填写用户名后需同时配置 SMTP 密码');
+    act(() => document.querySelector<HTMLInputElement>('#org-mail-form input[type=checkbox]')!.click());
+    changeInput('[name=smtpHost]', 'other.example.org');
+    expect(save.disabled).toBe(true);
+    changeInput('#org-mail-secret', 'password');
+    changeInput('[name=smtpUser]', '');
+    expect(save.disabled).toBe(true);
+    await pressSync('保存配置');
+    expect(api.write).not.toHaveBeenCalled();
+    changeInput('[name=smtpUser]', ' sender ');
+    expect(save.disabled).toBe(false);
+    await pressSync('保存配置');
+    expect(api.write.mock.calls[0]?.[1]).toMatchObject({ mailConfig: { smtpUser: 'sender' } });
+  } finally {
+    unmount();
+  }
+});
+
+it('validates the HTTPS endpoint, authentication header and API key before saving a gateway', async () => {
+  const { unmount, save, select, field } = await openMailSettings();
+  try {
+    select('发信方式', 'HTTP 邮件网关');
+    expect(field('#org-mail-secret').required).toBe(true);
+    expect(document.body.textContent).toContain('请填写 API 密钥');
+    expect(save.disabled).toBe(true);
+    changeInput('#org-mail-secret', 'test-key');
+    for (const url of [
+      'http://example.org',
+      'https://u:p@example.org',
+      'https://example.org/?q=1',
+      'https://example.org/#id',
+    ]) {
+      changeInput('[name=endpointUrl]', url);
+      expect(save.disabled).toBe(true);
+      expect(document.body.textContent).toContain('请输入有效的 HTTPS 端点');
+    }
+    changeInput('[name=endpointUrl]', 'https://example.org/mail');
+    changeInput('[name=httpAuthHeader]', 'Cookie');
+    expect(save.disabled).toBe(true);
+    expect(document.body.textContent).toContain('认证头须为 Authorization');
+    changeInput('[name=httpAuthHeader]', 'X-Mail-Key');
+    expect(save.disabled).toBe(false);
+  } finally {
+    unmount();
+  }
+});
+
+it('requires a fresh API key after changing a saved gateway URL or clearing its credentials', async () => {
+  const { unmount, save } = await openMailSettings({
+    mailConfig: {
+      provider: 'http_api',
+      endpointUrl: 'https://example.org/mail',
+      httpPreset: 'generic_webhook',
+      fromAddress: 'from@example.org',
+    },
+    mailHttpSecretConfigured: true,
+  });
+  try {
+    changeInput('[name=replyTo]', 'me@example.org');
+    expect(save.disabled).toBe(false);
+    changeInput('[name=endpointUrl]', 'https://example.org/new');
+    expect(save.disabled).toBe(true);
+    changeInput('[name=endpointUrl]', 'https://example.org/mail');
+    act(() => document.querySelector<HTMLInputElement>('#org-mail-form input[type=checkbox]')!.click());
+    expect(save.disabled).toBe(true);
+    expect(document.body.textContent).toContain('请填写 API 密钥');
   } finally {
     unmount();
   }
