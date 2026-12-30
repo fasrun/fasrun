@@ -28,9 +28,9 @@
   --fasrun-color-surface: #ffffff;
   --fasrun-color-surface-elevated: #f1f5f9;
   --fasrun-color-border: #cbd5e1;
-  --fasrun-color-text-primary: #0f172a;
-  --fasrun-color-text-secondary: #334155;
-  --fasrun-color-text-muted: #475569;
+  --fasrun-color-text-primary: #2d2d2e;
+  --fasrun-color-text-secondary: #575859;
+  --fasrun-color-text-muted: #68696b;
   --fasrun-color-placeholder: #94A3B8;
   --fasrun-color-accent: #1d4ed8;
   --fasrun-color-accent-contrast: #ffffff;
@@ -67,7 +67,11 @@
   --fasrun-radius-full: 9999px;
 
   --fasrun-font-sans:
-    'Inter', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', 'Noto Sans CJK SC', system-ui, sans-serif;
+    -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Helvetica, Arial, 'PingFang SC',
+    'Hiragino Sans GB', 'Microsoft YaHei', 'Noto Sans CJK SC', sans-serif;
+  --fasrun-type-body: 400 14px/22px var(--fasrun-font-sans);
+  --fasrun-type-label: 500 14px/22px var(--fasrun-font-sans);
+  --fasrun-type-title: 500 18px/26px var(--fasrun-font-sans);
   --fasrun-font-mono:
     'JetBrains Mono', ui-monospace, 'SFMono-Regular', Menlo, Consolas, 'PingFang SC', 'Hiragino Sans GB',
     'Microsoft YaHei', 'Noto Sans CJK SC', monospace;
