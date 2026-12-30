@@ -129,7 +129,7 @@ function Duration({
             }
           />
           {unit === '天' ? (
-            <span>天</span>
+            <span className="os-duration-unit">天</span>
           ) : (
             <Select
               aria-label={title + '单位'}
@@ -156,7 +156,6 @@ function SecurityTabs({
   change,
   pat,
   maxPat,
-  effectivePat,
   changePat,
   oidc,
   providers,
@@ -167,7 +166,6 @@ function SecurityTabs({
   change: (value: Partial<MemberSecurity>) => void;
   pat: number | null;
   maxPat: number;
-  effectivePat: number;
   changePat: (v: number | null) => void;
 }) {
   const initial = () => new URLSearchParams(location.search).get('tab') ?? 'auth';
@@ -264,10 +262,6 @@ function SecurityTabs({
             description={'适用于新签发的令牌，关闭后沿用平台上限 ' + maxPat + ' 天。'}
             onChange={changePat}
           />
-          <p>
-            平台硬上限 {maxPat} 天，当前生效上限 {effectivePat} 天。 个人 PAT 请在个人设置中管理。
-            <a href="/admin/credentials">管理组织 API 凭据</a>
-          </p>
         </>
       )}
     </>
@@ -473,7 +467,6 @@ export function OrganizationSecurity({
           {help && (
             <SecurityTabs
               key={resetKey}
-              effectivePat={Math.min(saved.maxPatDays, saved.memberPatDays ?? saved.maxPatDays)}
               oidc={draft.oidcConfigured}
               providers={draft.accountBindings}
               data={security}

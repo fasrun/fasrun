@@ -1782,6 +1782,34 @@ it('shows six organization groups directly and excludes default special roles fr
     await pressSync('确认撤销');
     expect(write).toHaveBeenLastCalledWith('roles/grant%2F2/revoke', {});
     expect(groups[5]?.querySelector('[title="周"]')).toBeNull();
+
+    // An organization admin can still be assigned unrelated roles after receiving budget access.
+    write.mockResolvedValueOnce({
+      roles: [
+        { id: '林-org_admin', memberId: '林', roleCode: 'org_admin', scopeType: 'organization', scopeRefId: 'org' },
+        {
+          id: '林-budget_admin',
+          memberId: '林',
+          roleCode: 'budget_admin',
+          scopeType: 'organization',
+          scopeRefId: 'org',
+        },
+      ],
+    });
+    act(() => groups[3]!.querySelector<HTMLInputElement>('[role=combobox]')!.click());
+    await act(async () => {
+      groups[3]!.querySelector<HTMLElement>('.fr-member-name[title="林"]')!.click();
+      await Promise.resolve();
+    });
+    expect(groups[3]?.querySelector('[title="林"]')).not.toBeNull();
+    for (const group of [groups[2], groups[4]]) {
+      const input = group!.querySelector<HTMLInputElement>('[role=combobox]')!;
+      act(() => input.click());
+      expect(group!.querySelector('.fr-member-name[title="林"]')).not.toBeNull();
+      act(() => {
+        input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+      });
+    }
     expect(read).toHaveBeenCalledTimes(1);
   } finally {
     unmount();
@@ -2676,11 +2704,10 @@ it('limits member security to three effective tabs, rejects invalid timeouts and
     await pressSync('会话设置');
     const selector = 'input[aria-label="空闲超时时间数值"]';
     act(() => container.querySelector<HTMLElement>('[aria-label="空闲超时时间单位"]')!.click());
-    act(() =>
-      Array.from(document.querySelectorAll<HTMLElement>('[role=option]'))
-        .find((el) => el.textContent === '小时')!
-        .click(),
-    );
+    const options = [...container.querySelectorAll<HTMLElement>('.os-duration [role=listbox] [role=option]')];
+    expect(options.map((el) => el.textContent)).toEqual(['分钟', '小时', '天']);
+    expect(options[0]?.getAttribute('aria-selected')).toBe('true');
+    act(() => options[1]!.click());
     expect(container.querySelector<HTMLInputElement>(selector)?.value).toBe('1');
     await pressSync('重置');
     expect(container.querySelector<HTMLInputElement>(selector)?.value).toBe('3');
@@ -2695,7 +2722,11 @@ it('limits member security to three effective tabs, rejects invalid timeouts and
     await pressSync('信息安全');
     expect(location.search).toContain('tab=info');
     expect(container.textContent).not.toContain('工作项成员属性');
-    expect(container.textContent).toContain('当前生效上限 14 天');
+    expect(container.textContent).not.toMatch(/平台硬上限|当前生效上限|个人 PAT 请/);
+    expect(container.querySelector('a[href="/admin/credentials"]')).toBeNull();
+    const pat = container.querySelector<HTMLInputElement>('input[aria-label="个人访问令牌最长有效期数值"]');
+    expect(pat?.value).toBe('14');
+    expect(pat?.max).toBe('90');
   } finally {
     unmount();
     history.replaceState(null, '', url);

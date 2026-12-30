@@ -871,11 +871,12 @@ body:has(.config-center) {
   background: var(--fasrun-bg-surface);
 }
 .os-form .os-duration {
+  --unit-width: 94px;
   width: min(240px, 100%);
   padding-right: 0;
   overflow: visible;
 }
-.os-form .os-duration > span,
+.os-form .os-duration-unit,
 .os-form .os-duration .fr-select {
   display: flex;
   align-items: center;
@@ -891,8 +892,23 @@ body:has(.config-center) {
   font-size: 14px;
 }
 .os-form .os-duration .fr-select {
-  width: 94px;
+  width: var(--unit-width);
+  padding-inline-start: 19px;
   flex: none;
+}
+.os-duration .fr-select[aria-expanded='true'] > svg {
+  color: var(--fasrun-brand-500);
+}
+.os-duration .fr-select[aria-expanded='true'] > span {
+  color: var(--fasrun-brand-500);
+  opacity: 0.5;
+}
+.os-duration .fr-select-list[role='listbox'] {
+  max-width: var(--unit-width);
+  padding-block: 4px;
+}
+.os-duration .fr-select-list [role='option'][data-active='true'] {
+  background: var(--fasrun-bg-hover);
 }
 .os-form .os-duration input,
 .om-actions label input {
