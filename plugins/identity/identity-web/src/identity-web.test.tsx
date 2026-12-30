@@ -2137,6 +2137,32 @@ const feishuConnection = {
   scope: ['oc_test'],
   webhookUrl: '/webhooks/feishu/org_123/int_123',
 };
+it('opens Feishu setup directly from an empty account list without hiding the Slack option', async () => {
+  const read = vi.fn().mockResolvedValue({ accountProviders: {} });
+  const write = vi.fn();
+  const { container, unmount } = renderElement(
+    <OrganizationAccounts orgId="org" orgName="组织" actorId="admin" api={{ read, write }} />,
+  );
+  try {
+    await act(async () => {
+      await Promise.resolve();
+    });
+    expect(container.querySelector('.oa-empty h3')?.textContent).toBe('暂未接入企业服务平台');
+    expect(container.querySelector('.oa-discover')?.textContent).toContain('Slack');
+    await pressSync('立即添加飞书集成');
+    expect(
+      container.querySelector('.fr-dialog[data-fullscreen][aria-label="添加飞书"] input[name=appId]'),
+    ).toBeTruthy();
+    expect(container.querySelector('.oa-picker')).toBeNull();
+    await pressSync('取消');
+    expect(container.querySelector('.fr-dialog')).toBeNull();
+    expect(container.querySelector('.oa-empty')).toBeTruthy();
+    expect(write).not.toHaveBeenCalled();
+  } finally {
+    unmount();
+  }
+});
+
 it('offers quick setup only for missing providers and keeps integration cards separate from delivery records', async () => {
   const read = vi
     .fn()
@@ -2149,6 +2175,7 @@ it('offers quick setup only for missing providers and keeps integration cards se
     await act(async () => {
       await Promise.resolve();
     });
+    expect(container.querySelector('.oa-empty')).toBeNull();
     const cards = container.querySelectorAll('.oa-integration');
     expect(cards).toHaveLength(1);
     expect(cards[0]?.textContent).toContain('cli_test');
@@ -2378,7 +2405,7 @@ it('shows a separate Feishu detail page, toggles notifications and sends a test 
     await pressSync('移除集成');
     await pressSync('移除');
     expect(write).toHaveBeenLastCalledWith(feishuPath, {}, 'DELETE');
-    expect(container.textContent).toContain('暂无账号集成');
+    expect(container.querySelector('.oa-empty button')?.textContent).toContain('立即添加飞书集成');
   } finally {
     unmount();
   }

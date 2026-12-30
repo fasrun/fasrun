@@ -1328,6 +1328,26 @@ body:has(.config-center) {
 .oa-platform:is(:hover, :focus-visible) {
   border-color: var(--fasrun-brand-600);
 }
+.oa-empty {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  padding: 48px 24px;
+  text-align: center;
+  background: var(--fasrun-bg-surface);
+  border: 1px solid var(--fasrun-border-default);
+  border-radius: var(--fasrun-radius);
+}
+.oa-empty h3 {
+  margin: 14px 0 6px;
+  font: 500 16px/24px var(--fasrun-font-sans);
+}
+.oa-empty p {
+  max-width: 420px;
+  margin: 0 0 22px;
+  font: var(--fasrun-type-body);
+  color: var(--fasrun-color-text-secondary);
+}
 .oa-discover {
   margin-top: 28px;
 }

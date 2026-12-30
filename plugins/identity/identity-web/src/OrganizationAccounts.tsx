@@ -820,7 +820,34 @@ export function OrganizationAccounts({ api, markDirty }: OrganizationInfoProps) 
                   ))}
                 </div>
               ) : (
-                <p>暂无账号集成</p>
+                <div className="oa-empty">
+                  <svg width="72" height="72" viewBox="0 0 72 72" aria-hidden="true" strokeWidth="2">
+                    <rect
+                      x="8"
+                      y="14"
+                      width="56"
+                      height="44"
+                      rx="10"
+                      fill="var(--fasrun-bg-subtle)"
+                      stroke="var(--fasrun-border-default)"
+                    />
+                    <circle cx="28" cy="36" r="8" fill="var(--fasrun-brand-50)" stroke="var(--fasrun-brand-600)" />
+                    <circle
+                      cx="44"
+                      cy="36"
+                      r="8"
+                      fill="var(--fasrun-color-success-bg)"
+                      stroke="var(--fasrun-color-success)"
+                    />
+                    <circle cx="36" cy="36" r="1.5" fill="currentColor" />
+                  </svg>
+                  <h3>暂未接入企业服务平台</h3>
+                  <p>接入飞书自建应用后，即可在 Fasrun 中开启消息通知、审批卡片与事件回调。</p>
+                  <Button variant="primary" onClick={() => enter('feishu', true)}>
+                    <Plus size={16} aria-hidden="true" />
+                    立即添加飞书集成
+                  </Button>
+                </div>
               )}
               {available.length > 0 && (
                 <div className="oa-discover">
