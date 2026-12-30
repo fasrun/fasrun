@@ -1634,7 +1634,8 @@ it('loads failed deliveries only in Feishu details and retries only the selected
         {
           id: 'mail/1',
           channel: 'feishu',
-          recipientMemberId: 'mem',
+          recipientMemberId: 'mem_123',
+          recipientName: '远洋',
           updatedAt: '2026-01-01',
           attempts: 4,
           lastError: 'HTTP 503',
@@ -1657,6 +1658,8 @@ it('loads failed deliveries only in Feishu details and retries only the selected
     expect(container.querySelector('.oa-detail .oa-failures')?.textContent).toContain('飞书投递失败记录');
     const retry = container.querySelector<HTMLButtonElement>('.oa-failure button')!;
     expect(container.querySelector('.oa-failure')?.textContent).toContain('HTTP 503');
+    expect(container.querySelector('.oa-failure small')?.textContent).toContain('远洋');
+    expect(container.querySelector('.oa-failure')?.textContent).not.toContain('mem_123');
     await act(async () => {
       await Promise.resolve();
       retry.click();
@@ -2711,7 +2714,8 @@ it('keeps organization mail drafts, saves credentials once and lists only failed
                   channel: 'email',
                   id: 'e',
                   lastError: '邮件失败',
-                  recipientMemberId: 'demo',
+                  recipientMemberId: 'mem_456',
+                  recipientName: '陈建辉',
                   attempts: 3,
                   updatedAt: '2026-12-01T00:00:00Z',
                 },
@@ -2790,8 +2794,8 @@ it('keeps organization mail drafts, saves credentials once and lists only failed
     expect(failures?.textContent).not.toContain('飞书失败');
     expect(failures?.querySelector('button[aria-expanded=false]')?.textContent).toBe('邮件失败');
     await pressSync('邮件失败');
-    expect(failures?.textContent).toContain('收件成员 ID demo');
-    expect(failures?.textContent).toContain('已尝试 3 次 · 记录 ID e');
+    expect(failures?.textContent).toContain('收件人 陈建辉 · 已尝试 3 次');
+    expect(failures?.textContent).not.toMatch(/mem_456|记录 ID/);
     changeInput('[aria-label=测试收件箱]', 'to@example.org');
     const reads = api.read.mock.calls.length;
     await pressSync('刷新');

@@ -36,6 +36,7 @@ export interface RegisterEntryTodoNotificationRoutesOptions {
   readonly todoNotificationService: TodoNotificationService;
   readonly eventHub: EntryEventStreamHub;
   readonly teamScope?: (request: FastifyRequest) => string | null | undefined;
+  readonly memberNames?: (orgId: string, ids: readonly string[]) => Promise<ReadonlyMap<string, string>>;
   readonly resolveActorName?: (orgId: string, memberId: string) => Promise<string | undefined>;
 }
 
@@ -105,18 +106,17 @@ export function registerEntryTodoNotificationRoutes(
         })
         .safeParse(request.query);
       if (!q.success) return reply.code(400).send({ code: 'entry.invalid_query' });
-      const rows = await svc.listOutboxEntries(
-        request.fasrunPrincipal.orgId,
-        q.data.status,
-        q.data.limit,
-        q.data.channel,
-      );
+      const { orgId } = request.fasrunPrincipal;
+      const rows = await svc.listOutboxEntries(orgId, q.data.status, q.data.limit, q.data.channel);
+      const recipientIds = [...new Set(rows.map((row) => row.recipientMemberId))];
+      const names = await options.memberNames?.(orgId, recipientIds);
       return {
         items: rows.map(
           ({ id, status, recipientMemberId, channel, attempts, nextAttemptAt, lastError, createdAt, updatedAt }) => ({
             id,
             status,
             recipientMemberId,
+            recipientName: names?.get(recipientMemberId) ?? null,
             channel,
             attempts,
             nextAttemptAt,

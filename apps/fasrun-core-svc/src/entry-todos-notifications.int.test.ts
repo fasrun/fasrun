@@ -744,7 +744,7 @@ describe('Separated todos & notifications, 3-way sync, L1/L2 escalation, coalesc
     const dlq = 'entry/v1/notification-outbox?status=failed&limit=100';
     expect((await sendScoped(dlq, 'tok-member')).statusCode).toBe(403);
     expect((await sendScoped(dlq, 'tok-admin')).json<{ items: unknown[] }>().items).toContainEqual(
-      expect.objectContaining({ id: coalescedEntry!.id }),
+      expect.objectContaining({ id: coalescedEntry!.id, recipientMemberId: member.id, recipientName: member.name }),
     );
     expect((await replay('tok-member')).statusCode).toBe(403);
     expect((await replay('tok-admin')).statusCode).toBe(200);

@@ -915,7 +915,7 @@ type Delivery = {
   id: string;
   channel: string;
   attempts: number;
-  recipientMemberId: string;
+  recipientName?: string | null;
   lastError: string;
   updatedAt: string;
 };
@@ -1001,9 +1001,7 @@ export function DeliveryFailures({
                   </Button>
                   {open && (
                     <div className="omail-failure-details">
-                      收件成员 ID {row.recipientMemberId}
-                      <br />
-                      已尝试 {row.attempts} 次 · 记录 ID {row.id}
+                      收件人 {row.recipientName?.trim() || '—'} · 已尝试 {row.attempts} 次
                     </div>
                   )}
                 </li>
@@ -1028,8 +1026,9 @@ export function DeliveryFailures({
           <div>
             <strong>{row.channel === 'email' ? '邮件' : '飞书'}</strong> · {row.lastError || '投递失败'}
             <small>
-              {row.recipientMemberId} · <time dateTime={row.updatedAt}>{new Date(row.updatedAt).toLocaleString()}</time>{' '}
-              · 已尝试 {row.attempts} 次
+              {row.recipientName?.trim() || '—'} ·{' '}
+              <time dateTime={row.updatedAt}>{new Date(row.updatedAt).toLocaleString()}</time> · 已尝试 {row.attempts}{' '}
+              次
             </small>
           </div>
           <Button size="sm" disabled={!!pending} onClick={() => void retry(row.id)}>

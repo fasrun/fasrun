@@ -1789,6 +1789,7 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
     prefix: '/api/entry/v1',
     todoNotificationService,
     eventHub: entryEventStreamHub,
+    memberNames: (orgId, ids) => identityDirectoryRepo.memberNames(orgId, ids),
     resolveActorName: async (orgId, memberId) => {
       const m = await identityDirectoryRepo.getMemberById(orgId, memberId);
       return m?.name;
