@@ -2113,7 +2113,7 @@ it('keeps the full-screen Slack form open until dirty changes are discarded', as
     await act(async () => {
       await Promise.resolve();
     });
-    await pressSync('添加账号集成');
+    expect(container.textContent).not.toContain('添加账号集成');
     act(() => container.querySelector<HTMLButtonElement>('[aria-label="添加Slack"]')!.click());
     const overlay = container.querySelector('.fr-dialog[data-fullscreen][aria-label="添加Slack"]')!;
     expect(overlay.querySelector('input[name=accessToken]')).toBeTruthy();
@@ -2153,7 +2153,7 @@ it('opens Feishu setup directly from an empty account list without hiding the Sl
     expect(
       container.querySelector('.fr-dialog[data-fullscreen][aria-label="添加飞书"] input[name=appId]'),
     ).toBeTruthy();
-    expect(container.querySelector('.oa-picker')).toBeNull();
+    expect(container.querySelectorAll('[role=dialog]')).toHaveLength(1);
     await pressSync('取消');
     expect(container.querySelector('.fr-dialog')).toBeNull();
     expect(container.querySelector('.oa-empty')).toBeTruthy();
@@ -2175,6 +2175,7 @@ it('offers quick setup only for missing providers and keeps integration cards se
     await act(async () => {
       await Promise.resolve();
     });
+    expect(container.textContent).not.toContain('添加账号集成');
     expect(container.querySelector('.oa-empty')).toBeNull();
     const cards = container.querySelectorAll('.oa-integration');
     expect(cards).toHaveLength(1);
@@ -2211,6 +2212,7 @@ it('hides discovery when all integrations are installed and shows incomplete cal
       await Promise.resolve();
     });
     expect(container.querySelectorAll('.oa-integration')).toHaveLength(2);
+    expect(container.textContent).not.toContain('添加账号集成');
     expect(container.querySelector('.oa-discover')).toBeNull();
     expect(container.textContent).toContain('T123');
     expect(container.textContent).not.toContain('hidden-value');
@@ -2245,7 +2247,6 @@ async function feishuEditor(write: MemberApi['write'], existing?: object) {
     await pressSync('查看详情');
     await pressSync('编辑配置');
   } else {
-    await pressSync('添加账号集成');
     act(() => view.container.querySelector<HTMLButtonElement>('[aria-label="添加飞书"]')!.click());
     changeInput('input[name=appId]', 'cli_test');
     changeInput('input[name=appSecret]', 'test-secret');

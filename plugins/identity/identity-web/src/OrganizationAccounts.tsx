@@ -796,16 +796,6 @@ export function OrganizationAccounts({ api, markDirty }: OrganizationInfoProps) 
               <Info size={17} />
               集成企业服务平台，配置应用凭据、消息通知与卡片回调。
             </div>
-            <div className="oa-actions">
-              <Button
-                variant="primary"
-                size="sm"
-                disabled={installed.length === options.length}
-                onClick={() => show('添加账号集成')}
-              >
-                添加账号集成
-              </Button>
-            </div>
             <div className="oa-integrations">
               {installed.length ? (
                 <div className="oa-installed">
@@ -856,7 +846,13 @@ export function OrganizationAccounts({ api, markDirty }: OrganizationInfoProps) 
                   </h3>
                   <div>
                     {available.map((k) => (
-                      <button type="button" className="oa-platform" key={k} onClick={() => enter(k, true)}>
+                      <button
+                        type="button"
+                        className="oa-platform"
+                        aria-label={'添加' + labels[k]}
+                        key={k}
+                        onClick={() => enter(k, true)}
+                      >
                         <Logo provider={k} />
                         <span>
                           <strong>{labels[k]}</strong> <small>· {appTypes[k]}</small>
@@ -910,28 +906,7 @@ export function OrganizationAccounts({ api, markDirty }: OrganizationInfoProps) 
           >
             移除后将停用该组织的{labels[detail]}集成，保留成员和账号关联。{error && <p role="alert">{error}</p>}
           </ConfirmDialog>
-        ) : (
-          modal && (
-            <Dialog className="oa-picker" size="medium" title={modal} onClose={() => show('')}>
-              {available.map((k) => (
-                <div className="oa-option" data-fasrun-form="settings" key={k}>
-                  <Logo provider={k} />
-                  <div>
-                    <strong>{labels[k]}</strong>
-                    <p>
-                      {k === 'feishu'
-                        ? '支持飞书自建应用、通讯录同步、消息通知和交互卡片'
-                        : '支持 Slack 工作区授权和通讯录同步'}
-                    </p>
-                  </div>
-                  <Button aria-label={'添加' + labels[k]} onClick={() => enter(k, true)}>
-                    添加
-                  </Button>
-                </div>
-              ))}
-            </Dialog>
-          )
-        )}
+        ) : null}
       </div>
     </OverlayPortal>
   );
