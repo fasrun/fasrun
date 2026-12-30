@@ -8,17 +8,16 @@ import {
   Select,
   Activity,
   ArrowLeft,
-  AlertTriangle,
+  Button,
+  Info,
   List,
   LayoutDashboard,
-  CheckCircle2,
   ConfirmDialog,
   Dialog,
   Plus,
   Plug,
   RefreshCw,
   Shield,
-  ShieldCheck,
   SlideOverDrawer,
 } from '@fasrun/ui';
 import {
@@ -105,7 +104,7 @@ function ConnectorWorkspace(props: AdminIntegrationsPageProps) {
     reset,
   } = useManagementPage<Overlay>(
     props,
-    '搜索名称、平台、授权范围或 SHA-256 指纹',
+    '搜索连接器',
     [
       'all',
       'healthy',
@@ -205,7 +204,6 @@ function ConnectorWorkspace(props: AdminIntegrationsPageProps) {
       setOperation('');
     }
   }
-  const icons = [Plug, counts.degraded ? AlertTriangle : CheckCircle2, Activity, RefreshCw, ShieldCheck];
   const metrics = props.metrics;
   const filtered = all.length !== integrations.length;
   const allHealthy = counts.all > 0 && counts.all === counts.healthy;
@@ -337,15 +335,16 @@ function ConnectorWorkspace(props: AdminIntegrationsPageProps) {
     setSelected(pageSelected ? other : [...other, ...visible.map((i) => i.id)]);
   }
   const credentialButton = (
-    <button
-      type="button"
-      className="btn btn-primary"
+    <Button
+      size="sm"
+      variant="primary"
+      data-testid="cx-add"
       disabled={busy || (!preview && !props.onRegisterCredential)}
       onClick={() => open('credential')}
     >
       <Plus size={15} />
       {msg('新增连接器')}
-    </button>
+    </Button>
   );
   return (
     <div
@@ -360,40 +359,36 @@ function ConnectorWorkspace(props: AdminIntegrationsPageProps) {
     >
       {chrome}
       <style>{workspaceStyles}</style>
-      <header className="page-header">
-        <div className="page-title-group">
-          <span className="page-icon-badge">
-            <Activity size={20} />
-          </span>
-          <div>
-            <h1 className="page-title">{msg('连接器')}</h1>
-            <p className="page-subtitle">
-              飞书、Slack 等企业账号与消息集成请在<a href="/admin/accounts">「账号集成」</a>中统一管理。
-            </p>
-          </div>
-        </div>
+      <header className="cx-heading">
+        <h1>{msg('系统集成')}</h1>
         <div className="page-actions" data-fasrun-page-actions="">
-          <button
-            className="btn btn-secondary"
-            type="button"
+          <Button
+            size="sm"
+            data-testid="cx-verify-all"
             disabled={busy || !available.length || (!preview && !props.onVerify)}
             onClick={() => void check(available, 'all')}
           >
             <RefreshCw size={14} className={operation === 'all' ? 'c9-busy' : ''} />
             {msg(operation === 'all' ? '处理中…' : '全部验证')}
-          </button>
+          </Button>
           {credentialButton}
         </div>
       </header>
 
+      <div className="org-hint">
+        <Info size={16} aria-hidden="true" />
+        <span>
+          {msg('管理代码托管与协作系统的授权范围、凭据和工单映射。')} {msg('飞书、Slack 等企业账号与消息通知请前往')}{' '}
+          <a href="/admin/accounts">{msg('账号集成')}</a>
+          {msg('。')}
+        </span>
+      </div>
       <section className="kpi-grid">
         {cards.map(([name, value, description], idx) => {
-          const Icon = icons[idx]!;
           const content = (
             <>
               <span className="kpi-top">
                 <span className="kpi-label">{msg(name)}</span>
-                <Icon size={16} />
               </span>
               <span className="kpi-value-row">
                 {idx >= 2 && value === 0 ? (
@@ -406,14 +401,17 @@ function ConnectorWorkspace(props: AdminIntegrationsPageProps) {
                 )}
                 {idx === 1 && <span className="cx-denominator">/ {counts.all}</span>}
               </span>
-              <span className="cx-between">
+              <span
+                className="cx-metric-note"
+                title={idx === 4 ? msg('网关持有 · 执行器不持有') + ' · ' + msg('AES-256-GCM 信封加密') : undefined}
+              >
                 {idx === 1 && counts.degraded ? counts.degraded + ' ' + msg('项降级待处理') : description}
                 {idx === 0 && counts.disabled > 0 && (
                   <span>
+                    {' · '}
                     {counts.disabled} {msg('项已停用')}
                   </span>
                 )}
-                {idx === 4 && <span>{msg('执行器 0 项')}</span>}
               </span>
             </>
           );
@@ -436,19 +434,21 @@ function ConnectorWorkspace(props: AdminIntegrationsPageProps) {
         })}
       </section>
       <div className="c9-workspace" data-testid="c9-tab-integrations" aria-busy={busy}>
-        <div className="cx-between cx-head">
-          <div>
-            <h2>
-              {msg('共')} {counts.all} {msg('个连接器')}
-            </h2>
-            <div className="cx-flex">
-              <ShieldCheck size={14} />
-              {msg('网关持有 · 执行器不持有')} · {msg('AES-256-GCM 信封加密')}。
-              {msg('选择连接器后可批量验证、启用或停用。')}
-            </div>
-          </div>
-          <div className="cx-flex">
+        <div className="cx-between cx-toolbar" data-fasrun-form="">
+          {toolbar}
+          <Select className="field-select" aria-label={msg('全部平台')} value={platform} onValueChange={setPlatform}>
+            <option value="">{msg('全部平台')}</option>
+            {Object.entries(platforms)
+              .filter(([provider]) => provider !== 'feishu')
+              .map(([key, label]) => (
+                <option key={key} value={key}>
+                  {msg(label)}
+                </option>
+              ))}
+          </Select>
+          <div className="cx-head">
             <button
+              title={msg('选择连接器后可批量验证、启用或停用。')}
               className="btn btn-sm btn-secondary"
               disabled={busy || first}
               aria-pressed={batch}
@@ -473,19 +473,6 @@ function ConnectorWorkspace(props: AdminIntegrationsPageProps) {
               ))}
             </div>
           </div>
-        </div>
-        <div className="cx-between cx-toolbar" data-fasrun-form="">
-          {toolbar}
-          <Select className="field-select" aria-label={msg('全部平台')} value={platform} onValueChange={setPlatform}>
-            <option value="">{msg('全部平台')}</option>
-            {Object.entries(platforms)
-              .filter(([provider]) => provider !== 'feishu')
-              .map(([key, label]) => (
-                <option key={key} value={key}>
-                  {msg(label)}
-                </option>
-              ))}
-          </Select>
         </div>
         {batch && (
           <div className="cx-between cx-batch">
@@ -527,7 +514,7 @@ function ConnectorWorkspace(props: AdminIntegrationsPageProps) {
             <p className="empty-desc">
               {msg(
                 first
-                  ? '点击右上角「新增连接器」接入代码仓库、Jira Cloud 或飞书，所有凭据均以密文信封隔离存储。'
+                  ? '接入代码仓库或 Jira Cloud 后，即可管理授权范围与工单同步。所有凭据均以密文信封隔离存储。'
                   : '请调整搜索关键词或筛选条件。',
               )}
             </p>
@@ -550,15 +537,18 @@ function ConnectorWorkspace(props: AdminIntegrationsPageProps) {
               {view === '表格' && (
                 <div className="cx-columns">
                   {batch && (
-                    <input
-                      type="checkbox"
-                      checked={pageSelected}
-                      disabled={busy}
-                      aria-label={msg('全选本页')}
-                      onChange={selectPage}
-                    />
+                    <label className="cx-select-page">
+                      <input
+                        type="checkbox"
+                        checked={pageSelected}
+                        disabled={busy}
+                        aria-label={msg('全选本页')}
+                        onChange={selectPage}
+                      />
+                      <span>{msg('全选本页')}</span>
+                    </label>
                   )}
-                  {['标识', '授权范围与同步', '映射与策略', '状态', '事件与健康', '操作'].map((label) => (
+                  {['连接器名称', '授权范围与同步', '映射与策略', '状态', '事件与健康', '操作'].map((label) => (
                     <span key={label}>{msg(label)}</span>
                   ))}
                 </div>
@@ -658,6 +648,10 @@ function ConnectorWorkspace(props: AdminIntegrationsPageProps) {
       {item && detail && (
         <SlideOverDrawer
           key={String(detail.editing)}
+          layout="panel"
+          size="lg"
+          className="cx-drawer"
+          closeDisabled={busy}
           title={msg(detail.editing ? '编辑配置' : '连接器详情')}
           actions={
             detail.editing && (

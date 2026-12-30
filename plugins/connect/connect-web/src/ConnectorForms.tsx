@@ -1,4 +1,4 @@
-import { ConnectorTabs, PolicyFields, defaultPolicies, MappingEditor } from './connector-settings.js';
+import { ConnectorTabs, useConnectorTab, PolicyFields, defaultPolicies, MappingEditor } from './connector-settings.js';
 import type { ConnectorMappings, ConnectorPolicies } from '@fasrun/plugin-connect-common';
 import { useState } from 'react';
 import { ConnectorHeading, platforms } from './connector-display.js';
@@ -211,7 +211,7 @@ export function CredentialDrawer({
 }) {
   const msg = repositoryMessages(useFasrunLocale());
   const [provider, setProvider] = useState<ToolProvider>('github');
-  const [tab, setTab] = useState('平台与接入凭据');
+  const { body, tab, setTab } = useConnectorTab('平台与接入凭据');
   const [policies, setPolicies] = useState(defaultPolicies);
   const [mappings, setMappings] = useState<ConnectorMappings>();
   const [app, setApp] = useState(true);
@@ -237,7 +237,7 @@ export function CredentialDrawer({
         : [msg('请填写 HTTPS 克隆地址、用户名和只读访问令牌。自建主机须在网关允许列表中。')];
   const form = (
     <form
-      className="c9-form"
+      className="c9-form fr-drawer-form"
       data-fasrun-form=""
       onSubmit={(e) => {
         e.preventDefault();
@@ -258,7 +258,8 @@ export function CredentialDrawer({
     >
       <ConnectorTabs numbered tabs={['平台与接入凭据', '工单映射']} value={tab} change={setTab} />
       <fieldset
-        className="c9-body"
+        ref={body}
+        className="c9-body fr-form-body"
         disabled={busy}
         onInvalidCapture={(e) =>
           setTab((e.target as HTMLElement).closest('.mapping-settings') ? '工单映射' : '平台与接入凭据')
@@ -383,7 +384,7 @@ export function CredentialDrawer({
                           name="privateKey"
                           className="field-input mono private-key"
                           autoComplete="off"
-                          rows={1}
+                          rows={3}
                           spellCheck={false}
                           placeholder={msg('粘贴新的 PEM 私钥')}
                         />
@@ -439,6 +440,10 @@ export function CredentialDrawer({
   );
   return (
     <SlideOverDrawer
+      layout="panel"
+      size="lg"
+      className="cx-drawer"
+      closeDisabled={busy}
       title={msg('新增连接器')}
       heading={<ConnectorHeading provider={provider} label={platformLabel(provider)} />}
       testId="integration-registration"

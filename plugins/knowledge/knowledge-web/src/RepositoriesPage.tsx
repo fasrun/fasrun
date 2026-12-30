@@ -496,10 +496,10 @@ function RepositoryContent({
               <button
                 type="button"
                 className="repo-guide"
-                aria-label={credentials ? msg('前往连接器') : msg('查看「连接器」凭据说明')}
+                aria-label={credentials ? msg('前往系统集成') : msg('查看「系统集成」凭据说明')}
                 onClick={credentials ?? (() => setExplain(true))}
               >
-                {msg('「连接器」')}
+                {msg('「系统集成」')}
               </button>
               {msg('中配置仓库授权范围和凭据。接入后，Fasrun 将从默认分支同步 ')}
               <code>Fasfile</code>
@@ -745,7 +745,7 @@ function RepositoryContent({
               <strong>{msg('创建并接入')}</strong>
               <p>
                 {msg(
-                  '请有连接器管理权限的管理员进入「组织管理配置 → 集成」，填写 owner/repo 和凭据。使用 GitHub App 时填写 App ID、Installation ID 和 PEM 私钥，使用 PAT 时填写访问令牌。',
+                  '请有连接器管理权限的管理员进入「组织管理 → 系统集成」，填写 owner/repo 和凭据。使用 GitHub App 时填写 App ID、Installation ID 和 PEM 私钥，使用 PAT 时填写访问令牌。',
                 )}
               </p>
             </li>

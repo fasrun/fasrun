@@ -124,7 +124,7 @@ const shellLabels: Readonly<Record<string, string>> = {
   '/admin/traces': '执行链路',
   '/admin/dispatch': '调度',
   '/admin/nodes': '节点',
-  '/admin/integrations': '集成',
+  '/admin/integrations': '系统集成',
   '/admin/proactive': '主动工作',
   '/admin/merge-rules': '自动合并规则',
   '/admin/usage-insights': '使用洞察',

@@ -263,7 +263,7 @@ describe('TC-UI-006: Admin Console M4 Governance & Connect Frontend (C1/C4/C6/C7
       );
       try {
         const title = (
-          { '/admin/plugins': '适配器', '/admin/integrations': '连接器', '/admin/open-access': '开放接入' } as Record<
+          { '/admin/plugins': '适配器', '/admin/integrations': '系统集成', '/admin/open-access': '开放接入' } as Record<
             string,
             string
           >

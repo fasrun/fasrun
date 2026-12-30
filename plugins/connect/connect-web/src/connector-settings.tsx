@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from 'react';
+import { useRef, useState, type ReactNode } from 'react';
 import {
   defaultMappings,
   ticketFields,
@@ -386,6 +386,16 @@ export function PolicyFields({
     </section>
   );
 }
+export function useConnectorTab(initial: string) {
+  const body = useRef<HTMLFieldSetElement>(null);
+  const [tab, select] = useState(initial);
+  function setTab(next: string) {
+    if (next !== tab && body.current) body.current.scrollTop = 0;
+    select(next);
+  }
+  return { body, tab, setTab };
+}
+
 export function ConnectorTabs({
   numbered = false,
   logCount = 0,

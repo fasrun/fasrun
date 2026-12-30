@@ -399,7 +399,7 @@ export function RepositoryEditor({
                       <div className="repo-notice">
                         <Info size={16} />
                         <span>
-                          {msg('请先在组织管理配置「集成」中配置该仓库的访问范围和凭据。同步仅从默认分支读取')}{' '}
+                          {msg('请先在组织管理的「系统集成」中配置该仓库的访问范围和凭据。同步仅从默认分支读取')}{' '}
                           <code>Fasfile</code> {msg('和现行规格。')}
                         </span>
                       </div>
@@ -409,7 +409,7 @@ export function RepositoryEditor({
                             {msg('连接器')} <b aria-hidden="true">*</b>
                           </label>
                           <button type="button" onClick={credentials ? () => requestLeave('connectors') : explain}>
-                            {credentials ? msg('前往「连接器」管理') + ' ↗' : msg('查看凭据说明')}
+                            {credentials ? msg('前往「系统集成」管理') + ' ↗' : msg('查看凭据说明')}
                           </button>
                         </div>
                         <Select
@@ -520,7 +520,7 @@ export function RepositoryEditor({
                               <>
                                 当前连接器授权范围未覆盖此仓库。{' '}
                                 <button type="button" onClick={() => requestLeave('connectors')}>
-                                  前往连接器扩展范围 ↗
+                                  前往系统集成扩展范围 ↗
                                 </button>
                               </>
                             )}
@@ -730,7 +730,7 @@ export function RepositoryEditor({
             discard === 'detail'
               ? msg('放弃并返回')
               : discard === 'connectors'
-                ? msg('放弃并前往连接器')
+                ? msg('放弃并前往系统集成')
                 : discard === 'specs'
                   ? msg('放弃并查看规格')
                   : discard === 'policy'

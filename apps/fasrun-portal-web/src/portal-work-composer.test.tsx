@@ -719,7 +719,7 @@ it.each(['light', 'dark'] as const)(
       click(sourceTabs[1]);
       const platformRow = container.querySelector('[aria-label=工单平台]');
       expect(platformRow?.lastElementChild?.getAttribute('href')).toBe('/admin/integrations');
-      expect(platformRow?.lastElementChild?.textContent).toContain('去连接器配置');
+      expect(platformRow?.lastElementChild?.textContent).toContain('前往系统集成');
       expect(platformRow?.textContent).not.toContain('Linear');
       const ticketEmpty = container.querySelector('.wc-ticket-picker > .wc-source-empty');
       expect(ticketEmpty?.querySelector('strong')?.textContent).toContain('GitHub 暂无可关联工单');

@@ -1484,7 +1484,7 @@ function NewWorkForm({
             )}
             {data?.canManageIntegrations && (
               <a className="wc-ticket-settings" href="/admin/integrations" target="_blank" rel="noreferrer">
-                去连接器配置 ↗
+                前往系统集成 ↗
               </a>
             )}
           </div>

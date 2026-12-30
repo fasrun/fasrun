@@ -1,5 +1,12 @@
 import { createMessages } from '@fasrun/ui';
 export const repositoryMessages = createMessages({
+  系统集成: ['System integrations', '系統整合'],
+  账号集成: ['Account integrations', '帳號整合'],
+  '飞书、Slack 等企业账号与消息通知请前往': [
+    'For Feishu, Slack and messaging, go to',
+    '飛書、Slack 等企業帳號與訊息通知請前往',
+  ],
+  '。': ['.', '。'],
   选择: ['Select', '選擇'],
   '该连接器名称已使用，请换一个名称。': [
     'Choose a different connector name. This one is in use.',
@@ -170,10 +177,7 @@ export const repositoryMessages = createMessages({
   映射与策略: ['Mappings and policies', '對應與策略'],
   '放弃未保存的更改？': ['Discard unsaved changes?', '放棄未儲存的變更？'],
   放弃更改: ['Discard', '放棄變更'],
-  '搜索名称、平台、授权范围或 SHA-256 指纹': [
-    'Search name, provider, scope or SHA-256 fingerprint',
-    '搜尋名稱、平台、授權範圍或 SHA-256 指紋',
-  ],
+  搜索连接器: ['Find connectors', '搜尋連接器'],
   批量验证: ['Verify selected', '批次驗證'],
   批量选择: ['Select multiple', '批次選擇'],
   批量启用: ['Enable selected', '批次啟用'],
@@ -220,9 +224,9 @@ export const repositoryMessages = createMessages({
     'Manage repository and collaboration scopes, credentials and ticket mappings.',
     '管理程式碼託管與協作系統的授權範圍、憑據和工單對應。',
   ],
-  '点击右上角「新增连接器」接入代码仓库、Jira Cloud 或飞书，所有凭据均以密文信封隔离存储。': [
-    'Choose Add connector to connect Git repositories, Jira Cloud or Feishu. The gateway stores each credential in an encrypted envelope.',
-    '按右上角「新增連接器」接入程式碼儲存庫、Jira Cloud 或飛書，所有憑據均以密文信封隔離儲存。',
+  '接入代码仓库或 Jira Cloud 后，即可管理授权范围与工单同步。所有凭据均以密文信封隔离存储。': [
+    'Choose Add connector to connect Git repositories or Jira Cloud. The gateway stores each credential in an encrypted envelope.',
+    '按右上角「新增連接器」接入程式碼儲存庫或 Jira Cloud，所有憑據均以密文信封隔離儲存。',
   ],
   '操作失败，请检查平台配置、权限和凭据后重试。': [
     'Check platform settings, permissions and credentials, then retry.',
@@ -348,7 +352,7 @@ export const repositoryMessages = createMessages({
   未找到匹配的连接器: ['No matching connectors', '未找到匹配的連接器'],
   '点击右上角「登记凭据」接入代码仓库、Jira Cloud 或飞书，所有凭据均以密文信封隔离存储。': [
     'Select “Add credential” at the top right to connect a repository, Jira Cloud or Feishu. Each credential is stored in a separate encrypted envelope.',
-    '點擊右上角「登記憑據」接入程式碼儲存庫、Jira Cloud 或飛書，所有憑據均以密文信封隔離儲存。',
+    '點擊右上角「登記憑據」接入程式碼儲存庫或 Jira Cloud，所有憑據均以密文信封隔離儲存。',
   ],
   '请调整搜索关键词或筛选条件。': ['Try another search term or filter.', '請調整搜索關鍵詞或篩選條件。'],
   登记第一个凭据: ['Add first credential', '登記第一個憑據'],

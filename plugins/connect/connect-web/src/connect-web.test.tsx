@@ -123,6 +123,7 @@ describe('@fasrun/plugin-connect-web C9 External Integrations & MCP Clients', ()
       expect(container.querySelector('.fr-provider-heading .fr-provider-name')?.textContent).toBe('GitHub App');
       expect(container.querySelector('.fr-provider-heading h2')?.textContent).toBe(first.name);
       const overview = container.querySelector('.cx-overview')!;
+      expect(overview.closest('.fr-drawer')?.getAttribute('data-layout')).toBe('panel');
       expect(overview.textContent).toContain('最近同步 · 2026/12/22');
       expect(overview.textContent).not.toContain('最近探测');
       expect(overview.textContent).toContain('142 条 · 184 ms');
@@ -145,6 +146,7 @@ describe('@fasrun/plugin-connect-web C9 External Integrations & MCP Clients', ()
       click('[role=option]:last-child');
       expect(container.querySelector('.cx-state-map div:last-child code')?.textContent).toBe('closed');
       click('.cx-mappings .btn');
+      expect(container.querySelector('.fr-drawer[data-layout=panel] .fr-form-body .map-line')).not.toBeNull();
       expect(container.querySelector('.map-line input')?.hasAttribute('disabled')).toBe(false);
     } finally {
       unmount();
@@ -378,14 +380,14 @@ describe('@fasrun/plugin-connect-web C9 External Integrations & MCP Clients', ()
     );
     try {
       await act(async () => {
-        container.querySelector<HTMLButtonElement>('.page-actions .btn-secondary')!.click();
+        container.querySelector<HTMLButtonElement>('[data-testid="cx-verify-all"]')!.click();
         await Promise.resolve();
       });
       expect(calls).toEqual([first.id, 'second', 'unknown']);
       expect(container.textContent).toContain('验证通过 2 · 验证失败 Beta');
       expect(container.querySelector('[data-testid=c9-health-second]')?.textContent).toBe('降级');
       expect(container.querySelectorAll('.filter-pill')).toHaveLength(5);
-      expect(container.querySelector<HTMLButtonElement>('.page-actions .btn-primary')?.disabled).toBe(true);
+      expect(container.querySelector<HTMLButtonElement>('[data-testid="cx-add"]')?.disabled).toBe(true);
     } finally {
       unmount();
     }
@@ -411,7 +413,7 @@ describe('@fasrun/plugin-connect-web C9 External Integrations & MCP Clients', ()
         await Promise.resolve();
       });
     try {
-      await click('.page-actions .btn-primary');
+      await click('[data-testid="cx-add"]');
       await click('[data-auth=pat]');
       container.querySelector<HTMLInputElement>('[name=token]')!.value = 'test-value';
       container.querySelector<HTMLInputElement>('[name=name]')!.value = 'Team';
@@ -453,8 +455,17 @@ describe('@fasrun/plugin-connect-web C9 External Integrations & MCP Clients', ()
     );
     try {
       const click = (selector: string) => act(() => container.querySelector<HTMLButtonElement>(selector)!.click());
-      click('.page-actions .btn-primary');
+      click('[data-testid="cx-add"]');
       const form = container.querySelector('form')!;
+      const drawer = form.closest('.fr-drawer');
+      expect(drawer?.getAttribute('data-layout')).toBe('panel');
+      expect(drawer?.getAttribute('data-size')).toBe('lg');
+      const body = form.querySelector<HTMLElement>('.fr-form-body')!;
+      expect(body.contains(form.querySelector('.drawer-footer'))).toBe(false);
+      body.scrollTop = 180;
+      click('.cx-tabs button:last-child');
+      expect(body.scrollTop).toBe(0);
+      click('.cx-tabs button:first-child');
       const providers = ['github', 'gitlab', 'gitee', 'custom', 'jira', 'routeguard'];
       for (const provider of providers) {
         expect(form.querySelector(`[data-provider="${provider}"] [data-logo="${provider}"]`)).not.toBeNull();
@@ -571,7 +582,7 @@ describe('@fasrun/plugin-connect-web C9 External Integrations & MCP Clients', ()
           />,
         ),
       );
-      act(() => host.querySelector<HTMLButtonElement>('.page-actions .btn-primary')!.click());
+      act(() => host.querySelector<HTMLButtonElement>('[data-testid="cx-add"]')!.click());
       const form = host.querySelector('form')!;
       const submit = () => {
         form.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
@@ -627,12 +638,15 @@ describe('@fasrun/plugin-connect-web C9 External Integrations & MCP Clients', ()
         expect(container.textContent).toContain('GitHub App');
         expect(container.textContent).toContain('Jira Cloud');
         expect(container.textContent).not.toContain('飞书开放平台');
-        expect(container.querySelector('a[href="/admin/accounts"]')).not.toBeNull();
+        expect(container.querySelector('.cx-heading h1')?.textContent).toBe('系统集成');
+        expect(container.querySelector('.org-hint a[href="/admin/accounts"]')?.textContent).toBe('账号集成');
         expect(container.querySelector('.cx-row.degraded .connector-name')?.textContent).toBe(
           'xinghe/portal-web（GitLab）',
         );
         expect(container.textContent).toContain('GitLab');
-        expect(container.textContent).toContain('AES-256-GCM 信封加密');
+        expect(container.querySelector('.cx-metric-note[title]')?.getAttribute('title')).toContain(
+          'AES-256-GCM 信封加密',
+        );
 
         // Reconcile degraded GitLab integration
         act(() => {

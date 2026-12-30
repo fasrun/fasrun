@@ -202,7 +202,7 @@ body:has(.config-center) {
 .config-center[data-surface='team-admin'] > .config-content table {
   overflow-wrap: normal;
 }
-.config-center > .config-content:has(> :is(.member-directory, .c9-connectors, .team-user-groups)) {
+.config-center > .config-content:has(> :is(.member-directory, .team-user-groups)) {
   padding: 0;
 }
 @media (max-width: 760px) {

@@ -135,7 +135,7 @@ export function ConnectorRow({
         )}
         <span>{msg(policyLabel(i))}</span>
       </div>
-      <div>
+      <div className="cx-status">
         <ConnectionStatus item={i} />
       </div>
       <button

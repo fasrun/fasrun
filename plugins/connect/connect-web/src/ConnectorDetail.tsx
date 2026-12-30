@@ -11,7 +11,14 @@ import {
   ShieldCheck,
 } from '@fasrun/ui';
 import { type ConnectorMappings, type ConnectorSettings } from '@fasrun/plugin-connect-common';
-import { ConnectorTabs, defaultPolicies, MappingEditor, PolicyFields, secretLabels } from './connector-settings.js';
+import {
+  ConnectorTabs,
+  useConnectorTab,
+  defaultPolicies,
+  MappingEditor,
+  PolicyFields,
+  secretLabels,
+} from './connector-settings.js';
 import { repositoryMessages } from './repository-messages.js';
 import { timeline, HealthBars, latestSync } from './connector-display.js';
 import type { ExternalIntegrationView as Integration } from './types.js';
@@ -65,7 +72,7 @@ export function ConnectorDetail({
   const msg = repositoryMessages(locale);
   const overview = editing ? '基础与凭据' : '概览与凭据';
   const [version] = useState(item.version);
-  const [tab, setTab] = useState(initialTab ?? overview);
+  const { body, tab, setTab } = useConnectorTab(initialTab ?? overview);
   const [policies, setPolicies] = useState(item.policies ?? defaultPolicies);
   const [mappings, setMappings] = useState<ConnectorMappings>();
   const [scope, setScope] = useState(item.scope.join('\n'));
@@ -80,7 +87,7 @@ export function ConnectorDetail({
   const repo = item.provider !== 'jira' && item.provider !== 'feishu';
   return (
     <form
-      className="c9-form"
+      className="c9-form fr-drawer-form"
       data-fasrun-form=""
       onSubmit={(e) => {
         e.preventDefault();
@@ -104,7 +111,7 @@ export function ConnectorDetail({
       onInvalidCapture={(e) => setTab((e.target as HTMLElement).closest('.mapping-settings') ? '工单映射' : overview)}
     >
       <ConnectorTabs logCount={logs.length} tabs={tabs} value={tab} change={setTab} />
-      <fieldset className="c9-body" disabled={busy}>
+      <fieldset ref={body} className="c9-body fr-form-body" disabled={busy}>
         <div className="form-section" hidden={tab !== overview}>
           {editing ? (
             <>
@@ -170,7 +177,7 @@ export function ConnectorDetail({
                         name="replacement"
                         autoComplete="off"
                         spellCheck={false}
-                        rows={1}
+                        rows={3}
                         placeholder={msg('粘贴新的 PEM 私钥')}
                       />
                     ) : (

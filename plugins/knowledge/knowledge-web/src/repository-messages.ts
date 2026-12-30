@@ -49,7 +49,7 @@ export const repositoryMessages = createMessages({
   暂未开放: ['Unavailable', '暫未開放'],
   代码托管平台: ['Hosting platform', '程式碼託管平台'],
   连接器: ['Connector', '連接器'],
-  '前往「连接器」管理': ['Manage connectors', '前往「連接器」管理'],
+  '前往「系统集成」管理': ['Manage system integrations', '前往「系統整合」管理'],
   仓库地址: ['Repository address', '儲存庫位址'],
   '支持直接粘贴完整 HTTPS / SSH 地址自动识别': [
     'Paste a full HTTPS or SSH URL',
@@ -116,10 +116,10 @@ export const repositoryMessages = createMessages({
       '回到「儲存庫 → 添加儲存庫」，填寫相同的 owner/repo，選擇預設團隊、環境和自主等級。保存後自動同步預設分支的 Fasfile 和現行規格。',
     ],
   添加仓库: ['Add repository', '添加儲存庫'],
-  '请有连接器管理权限的管理员进入「组织管理配置 → 集成」，填写 owner/repo 和凭据。使用 GitHub App 时填写 App ID、Installation ID 和 PEM 私钥，使用 PAT 时填写访问令牌。':
+  '请有连接器管理权限的管理员进入「组织管理 → 系统集成」，填写 owner/repo 和凭据。使用 GitHub App 时填写 App ID、Installation ID 和 PEM 私钥，使用 PAT 时填写访问令牌。':
     [
-      'A connector administrator can enter owner/repo and credentials in Admin console → Connectors. For GitHub Apps, enter the app ID, installation ID and PEM private key. For PATs, enter the access token.',
-      '請有連接器管理權限的管理員進入「配置中心 → 連接器」，填寫 owner/repo 和憑據。使用 GitHub App 時填寫 App ID、Installation ID 和 PEM 私鑰，使用 PAT 時填寫訪問令牌。',
+      'A connector administrator can enter owner/repo and credentials in Organization → System integrations. For GitHub Apps, enter the app ID, installation ID and PEM private key. For PATs, enter the access token.',
+      '請有連接器管理權限的管理員進入「組織管理 → 系統整合」，填寫 owner/repo 和憑據。使用 GitHub App 時填寫 App ID、Installation ID 和 PEM 私鑰，使用 PAT 時填寫訪問令牌。',
     ],
   创建并接入: ['Create and connect', '建立並接入'],
   '在 GitHub 安装 GitHub App 并选中目标仓库，或为该仓库创建 Fine-grained PAT。授予 Contents 读取权限，需要同步 Issue 时再授予 Issues 读取权限。':
@@ -129,8 +129,8 @@ export const repositoryMessages = createMessages({
     ],
   授权目标仓库: ['Grant repository access', '授權目標儲存庫'],
   知道了: ['Got it', '知道了'],
-  前往连接器: ['Go to connectors', '前往連接器'],
-  '「连接器」凭据说明': ['Connector credentials', '「連接器」憑據說明'],
+  前往系统集成: ['Go to system integrations', '前往系統整合'],
+  '「系统集成」凭据说明': ['Connector credentials', '「系統整合」憑據說明'],
   '仓库详情 ·': ['Repository details ·', '儲存庫詳情 ·'],
   仓库分页: ['Repository pagination', '儲存庫分頁'],
   上一页: ['Previous page', '上一頁'],
@@ -169,14 +169,14 @@ export const repositoryMessages = createMessages({
     '請嘗試調整搜索關鍵詞、自主等級或狀態標籤。',
   ],
   没有符合当前筛选条件的仓库: ['No matching repositories', '沒有符合目前篩選條件的儲存庫'],
-  '查看「连接器」凭据说明': ['How to register credentials', '查看「連接器」憑據說明'],
+  '查看「系统集成」凭据说明': ['How to register credentials', '查看「系統整合」憑據說明'],
   '请联系仓库管理员接入 GitHub 仓库。': [
     'Ask a repository administrator to connect GitHub.',
     '請聯繫儲存庫管理員接入 GitHub 儲存庫。',
   ],
   '当前支持接入 ': ['You can connect a ', '目前支援接入 '],
   ' 仓库。请先在配置中心': [' repository. Go to the admin console and open ', ' 儲存庫。請先在配置中心'],
-  '「连接器」': ['Connectors', '「連接器」'],
+  '「系统集成」': ['System integrations', '「系統整合」'],
   '登记凭据。接入后，Fasrun 将从默认分支同步 ': [
     ' first. Fasrun syncs the ',
     '登記憑據。接入後，Fasrun 將從預設分支同步 ',
@@ -277,7 +277,7 @@ export const repositoryMessages = createMessages({
   仓库与连接器: ['Repository and connector', '儲存庫與連接器'],
   仓库信息: ['Repository information', '儲存庫資訊'],
   放弃并返回: ['Discard and return', '放棄並返回'],
-  放弃并前往连接器: ['Discard and open connectors', '放棄並前往連接器'],
+  放弃并前往系统集成: ['Discard and open system integrations', '放棄並前往系統整合'],
   '正在保存…': ['Saving…', '正在保存…'],
   取消: ['Cancel', '取消'],
   '（超出上限）': [' (above limit)', '（超出上限）'],
@@ -290,9 +290,9 @@ export const repositoryMessages = createMessages({
   'GitHub 凭据': ['GitHub credentials', 'GitHub 憑據'],
   '登记 GitHub 凭据': ['Register GitHub credentials', '登記 GitHub 憑據'],
   '和现行规格。': ['and current specs.', '和現行規格。'],
-  '请先在组织管理配置「集成」中配置该仓库的访问范围和凭据。同步仅从默认分支读取': [
-    'Ask an administrator to register credentials under Connectors. Sync reads only the default branch’s',
-    '請先由管理員在「連接器」登記該儲存庫憑據。同步僅從預設分支讀取',
+  '请先在组织管理的「系统集成」中配置该仓库的访问范围和凭据。同步仅从默认分支读取': [
+    'Ask an administrator to register credentials under System integrations. Sync reads only the default branch’s',
+    '請先由管理員在「系統整合」登記該儲存庫憑據。同步僅從預設分支讀取',
   ],
   '配置仓库的默认团队、工作流与自主执行等级': [
     'Set the default team, workflow and autonomy level',

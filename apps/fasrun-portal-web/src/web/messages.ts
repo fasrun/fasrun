@@ -183,9 +183,9 @@ export const messages = createMessages({
   待确认: ['Pending confirmation', '待確認'],
   接入开发仓库: ['Connect a repository', '接入開發倉庫'],
   基础准备: ['Setup', '基礎準備'],
-  '请管理员在「连接器」登记 GitHub 凭据，再到「仓库」选择团队和执行环境，工作流将自动匹配。': [
-    'Ask your admin to register GitHub credentials in Connectors. Then choose a team and environment in Repositories. Workflow selection is automatic.',
-    '請管理員在「連接器」登記 GitHub 憑據，再到「倉庫」選擇團隊和執行環境，工作流將自動匹配。',
+  '请管理员在「系统集成」登记 GitHub 凭据，再到「仓库」选择团队和执行环境，工作流将自动匹配。': [
+    'Ask your admin to register GitHub credentials in System integrations. Then choose a team and environment in Repositories. Workflow selection is automatic.',
+    '請管理員在「系統整合」登記 GitHub 憑據，再到「倉庫」選擇團隊和執行環境，工作流將自動匹配。',
   ],
   '请联系管理员接入 GitHub 仓库。你可以在「仓库」查看当前团队可用的项目。': [
     'Ask your admin to connect a GitHub repository. Browse projects available to your team in Repositories.',
@@ -350,6 +350,7 @@ export const messages = createMessages({
   运行: ['Operations', '運行'],
   开放接入: ['Open access', '開放接入'],
   适配器: ['Adapters', '適配器'],
+  系统集成: ['System integrations', '系統整合'],
   连接器: ['Connectors', '連接器'],
   成员与权限: ['Members & permissions', '成員與權限'],
   放弃并离开: ['Discard and leave', '放棄並離開'],

@@ -257,7 +257,7 @@ it('opens organization settings separately and keeps platform and team navigatio
         '成员安全设置',
         '安全策略',
         '环境模板',
-        '集成',
+        '系统集成',
         'API 凭据',
         '开放接入',
         '组织预算与成本总览',
