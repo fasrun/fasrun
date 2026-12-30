@@ -124,7 +124,7 @@ export const teamDepartment = identitySchema.table(
     idCheck(t.orgId, 'org'),
     idCheck(t.teamId, 'tem'),
     check('ck_team_department_version_positive', sql`${t.version} >= 1`),
-    check('ck_team_department_name', sql`char_length(trim(${t.name})) between 1 and 80`),
+    check('ck_team_department_name', sql`char_length(trim(${t.name})) between 1 and 255`),
     foreignKey({ name: 'fk_department_team', columns: [t.orgId, t.teamId], foreignColumns: [team.orgId, team.id] }),
     uniqueIndex('uq_department_org_team_id').on(t.orgId, t.teamId, t.id),
     check('ck_department_parent', sql`${t.parentId}<>${t.id}`),
@@ -150,6 +150,8 @@ export const teamDepartment = identitySchema.table(
 export const teamMember = identitySchema.table(
   'team_member',
   {
+    companyName: text('company_name'),
+    employeeNumber: text('employee_number'),
     departmentId: text('department_id'),
     id: text('id').notNull(),
     orgId: text('org_id').notNull(),

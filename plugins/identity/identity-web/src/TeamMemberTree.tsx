@@ -1,3 +1,4 @@
+import { DirectoryMenu } from './DirectoryMenu.js';
 import { useState } from 'react';
 import { Ban, ChevronDown, ChevronRight, PanelLeft, Plus, Shield, Users } from '@fasrun/ui';
 import type { DirectoryData, Person } from './MemberManagement.js';
@@ -54,7 +55,7 @@ function FolderIcon() {
     </svg>
   );
 }
-function TeamFolderIcon() {
+export function TeamFolderIcon() {
   return (
     <svg aria-hidden="true" width="16" height="16" viewBox="0 0 16 16" fill="currentColor">
       <path d="M0 2a1 1 0 0 1 1-1h5l2 4h7a1 1 0 0 1 1 1v8a1 1 0 0 1-1 1H1a1 1 0 0 1-1-1Z" />
@@ -95,6 +96,8 @@ export function TeamMemberTree({
   onCreate,
   onEdit,
   onInvitations,
+  onAddMembers,
+  onDelete,
 }: {
   data: DirectoryData;
   orgName: string;
@@ -102,13 +105,15 @@ export function TeamMemberTree({
   closed: boolean;
   onCollapse: () => void;
   choose: (node: string) => void;
+  onAddMembers: (id: string) => void;
+  onDelete: (id: string) => void;
   onEdit?: ((id: string) => void) | undefined;
   onCreate?: ((id?: string, team?: string) => void) | undefined;
   onInvitations?: (() => void) | undefined;
 }) {
   const [folded, fold] = useState<string[]>([]);
   const [open, expand] = useState(true);
-  const [departmentsOpen, setDepartmentsOpen] = useState(!!data.departments?.length);
+
   if (closed) return null;
   const { members, teams } = data;
   const teamId = data.teamId;
@@ -153,15 +158,31 @@ export function TeamMemberTree({
               )}
               {row(d.id, d.name, folder, source)}
               {lead && <small title={'部门负责人 · ' + lead.name}>{lead.name}</small>}
-              {depth < 5 && onCreate && (
-                <button aria-label={'添加子部门 ' + d.name} onClick={() => onCreate(d.id)}>
-                  ＋
-                </button>
-              )}
-              {onEdit && (
-                <button title="重命名、移动或归档" aria-label={'编辑部门 ' + d.name} onClick={() => onEdit(d.id)}>
-                  ···
-                </button>
+              {teamId && onCreate && onEdit ? (
+                <DirectoryMenu
+                  label={'部门操作 ' + d.name}
+                  actions={[
+                    { label: '添加同级部门', run: () => onCreate(d.parentId ?? undefined) },
+                    ...(depth < 5 ? [{ label: '添加子部门', run: () => onCreate(d.id) }] : []),
+                    { label: '添加成员', run: () => onAddMembers(d.id) },
+                    { label: '设置部门信息', run: () => onEdit(d.id) },
+                    { label: '删除', run: () => onDelete(d.id) },
+                  ]}
+                />
+              ) : (
+                <>
+                  {' '}
+                  {depth < 5 && onCreate && (
+                    <button aria-label={'添加子部门 ' + d.name} onClick={() => onCreate(d.id)}>
+                      ＋
+                    </button>
+                  )}
+                  {onEdit && (
+                    <button title="重命名、移动或归档" aria-label={'编辑部门 ' + d.name} onClick={() => onEdit(d.id)}>
+                      ···
+                    </button>
+                  )}
+                </>
               )}
             </div>
             {!closed && branches(source, d.id, depth + 1)}
@@ -197,30 +218,14 @@ export function TeamMemberTree({
             data.teamId ? folder : <Users size={15} />,
           )}
           {data.teamId && onCreate && (
-            <button title="添加子部门" aria-label="添加子部门" onClick={() => onCreate()}>
-              ＋
-            </button>
+            <DirectoryMenu label="团队操作" actions={[{ label: '添加子部门', run: () => onCreate() }]} />
           )}
         </div>
         {open && (
           <div className="tm-branches">
             {data.teamId ? (
               <>
-                <div className="tm-root">
-                  <button
-                    aria-label={departmentsOpen ? '收起部门' : '展开部门'}
-                    aria-expanded={departmentsOpen}
-                    onClick={() => setDepartmentsOpen(!departmentsOpen)}
-                  >
-                    {departmentsOpen ? <ChevronDown size={14} /> : <ChevronRight size={14} />}
-                  </button>
-                  {row('assigned', systemNodes.assigned)}
-                </div>
-                {departmentsOpen && (
-                  <div className="tm-branches">
-                    {data.departments?.length ? branches(data, null) : <p className="tm-empty-branch">暂无部门</p>}
-                  </div>
-                )}
+                {branches(data, null)}
                 {row('unassigned', systemNodes.unassigned)}
                 {row('disabled', '已禁用')}
                 {invitations}

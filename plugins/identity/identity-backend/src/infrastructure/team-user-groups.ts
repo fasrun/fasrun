@@ -20,7 +20,10 @@ export function teamUserGroups(db: OrgScopedDatabaseService, orgId: string, team
       const { departments, members } = await teamDepartments(db, orgId, teamId).read();
       const people = members
         .filter((m) => !m.deactivatedAt)
-        .map(({ id, name, email, departmentId }) => ({
+        .map(({ id, name, email, departmentId, secondaryDepartmentIds, suspended }) => ({
+          departmentId,
+          secondaryDepartmentIds,
+          suspended,
           id,
           name,
           email,
@@ -45,7 +48,13 @@ export function teamUserGroups(db: OrgScopedDatabaseService, orgId: string, team
           byGroup.get(grant.groupId)?.roleCodes.push(grant.roleCode);
         return [...byGroup.values()];
       });
-      return { orgId, teamId, items, people };
+      return {
+        orgId,
+        teamId,
+        items,
+        people,
+        departments: departments.map(({ id, name, parentId }) => ({ id, name, parentId })),
+      };
     },
     // Called under the same membership transaction as team member removal.
     save: (

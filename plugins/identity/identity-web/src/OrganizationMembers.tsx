@@ -4,17 +4,7 @@ import { OrganizationMemberDetail } from './OrganizationMemberDetail.js';
 import { OrgDirectorySyncDialog } from './OrgDirectorySyncDialog.js';
 import { useState, type ReactNode } from 'react';
 import { InvitationRecords } from './InvitationRecords.js';
-import {
-  Input,
-  EllipsisVertical,
-  Button,
-  Dialog,
-  MemberSelect,
-  Search,
-  Select,
-  UserAvatar,
-  CircleHelp,
-} from '@fasrun/ui';
+import { Input, Button, Dialog, MemberSelect, Search, Select, UserAvatar, CircleHelp } from '@fasrun/ui';
 import type { MemberApi } from './MemberManagement.js';
 const actionStyle = {
   height: 30,
@@ -27,14 +17,12 @@ const actionStyle = {
 export function MemberHeader({
   title,
   count,
-  more,
   sync,
   records,
   invite,
 }: {
   title: '组织成员' | '团队成员';
   count: number;
-  more?: () => void;
   sync?: () => void;
   records: () => void;
   invite: () => void;
@@ -42,11 +30,6 @@ export function MemberHeader({
   return (
     <header className="member-page-header">
       <h2>{title}</h2>
-      {more && (
-        <Button variant="ghost" iconOnly size="sm" aria-label="更多管理" title="更多管理" onClick={more}>
-          <EllipsisVertical size={16} />
-        </Button>
-      )}
       <span>
         已激活/激活上限 {count}/-{' '}
         <i title="当前未提供激活上限">

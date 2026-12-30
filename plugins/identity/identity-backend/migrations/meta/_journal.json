@@ -204,6 +204,27 @@
       "when": 1798590000013,
       "tag": "0028_member_suspension_comment",
       "breakpoints": true
+    },
+    {
+      "idx": 29,
+      "version": "7",
+      "when": 1798590000014,
+      "tag": "0029_team_member_profile",
+      "breakpoints": true
+    },
+    {
+      "idx": 30,
+      "version": "7",
+      "when": 1798590000015,
+      "tag": "0030_team_department_name_length",
+      "breakpoints": true
+    },
+    {
+      "idx": 31,
+      "version": "7",
+      "when": 1798590000016,
+      "tag": "0031_validate_department_name_length",
+      "breakpoints": true
     }
   ]
 }

@@ -373,6 +373,7 @@ it('requires the selected team and current manager rights for reading and moving
       createdBy: actorId,
     });
   const app = Fastify();
+  const sendPasswordResetEmail = vi.fn().mockResolvedValue(undefined);
   const syncProfile = vi.fn().mockRejectedValue(new Error('temporarily offline'));
   const revoked: string[] = [];
   let teamId: string | null = a.id;
@@ -391,7 +392,7 @@ it('requires the selected team and current manager rights for reading and moving
     {
       database,
       audit,
-      keycloak: { syncProfile } as unknown as ReturnType<typeof createKeycloakAdminClient>,
+      keycloak: { syncProfile, sendPasswordResetEmail } as unknown as ReturnType<typeof createKeycloakAdminClient>,
       revokeGithub: (_, id) => {
         revoked.push(id);
         return Promise.resolve();
@@ -440,7 +441,11 @@ it('requires the selected team and current manager rights for reading and moving
     expect((await call(a.id, 'user-groups', { name: '外包' })).statusCode).toBe(409);
     expect((await changeGroup({ add: [alice.id, newId('mem')] })).statusCode).toBe(409);
     expect((await call(a.id, 'user-groups')).json()).toMatchObject({ items: [{ memberIds: [] }] });
+    expect((await call(a.id)).json()).toMatchObject({ userGroups: [{ id: groupId, name: '外包', memberIds: [] }] });
     expect((await changeGroup({ add: [alice.id, alice.id] })).statusCode).toBe(200);
+    expect((await call(a.id)).json()).toMatchObject({
+      userGroups: [{ id: groupId, name: '外包', memberIds: [alice.id] }],
+    });
     expect((await changeGroup({ name: '协作组' })).statusCode).toBe(200);
     expect((await call(a.id, 'user-groups')).json()).toMatchObject({
       items: [{ name: '协作组', memberIds: [alice.id] }],
@@ -567,6 +572,8 @@ it('requires the selected team and current manager rights for reading and moving
     expect(JSON.stringify(await audit.list!(orgId))).not.toContain(logoPng);
     expect((await saveTeam(a.id, { logoPng: null })).statusCode).toBe(200);
     expect((await call(a.id, 'info')).json()).toMatchObject({ name: '研发一组', logoPng: null });
+    const longName = '部'.repeat(255);
+    expect((await call(a.id, 'departments', { name: longName + '门' })).statusCode).toBe(422);
     const created = await call(a.id, 'departments', { name: '开发' });
     expect(created.statusCode, created.body).toBe(200);
     const response = await call(a.id);
@@ -592,14 +599,62 @@ it('requires the selected team and current manager rights for reading and moving
       selection: [{ membershipId, version }],
     });
     expect(assigned.json()).toEqual({ count: 1 });
+    expect((await call(a.id, 'user-groups')).json()).toMatchObject({
+      departments: [{ name: '开发' }],
+      people: [expect.objectContaining({ departmentId: created.json<{ id: string }>().id })],
+    });
+    const second = await call(a.id, 'departments', { name: longName });
+    expect(second.statusCode).toBe(200);
+    const extraId = second.json<{ id: string }>().id;
+    const append = { departmentId: extraId, append: true, selection: [{ membershipId, version: version + 1 }] };
+    expect((await call(a.id, 'departments/assign', append)).statusCode).toBe(200);
+    expect((await call(a.id, 'departments/assign', append)).statusCode).toBe(409);
+    expect((await call(a.id, 'user-groups')).json()).toMatchObject({
+      people: [
+        expect.objectContaining({
+          departmentId: created.json<{ id: string }>().id,
+          secondaryDepartmentIds: [extraId],
+        }),
+      ],
+    });
     const bob = await directory.createMember({
       orgId,
       name: 'Bob',
       email: 'bob@test.example',
-      externalSubject: 'bob',
+      externalSubject: 'be206a9d-9d20-410a-9b0f-1cee04ea7d1a',
+      source: 'local',
       actorId,
     });
     await directory.addMemberToTeam({ orgId, teamId: a.id, memberId: bob.id, actorId });
+    const directoryRow = async (id: string) =>
+      (await call(id))
+        .json<{ members: { id: string; membershipId: string; version: number }[] }>()
+        .members.find((m) => m.id === bob.id)!;
+    const link = await directoryRow(a.id);
+    const details = {
+      membershipId: link.membershipId,
+      version: link.version,
+      companyName: '测试公司',
+      employeeNumber: 'A-01',
+      departments: { primary: created.json<{ id: string }>().id, secondary: [] },
+    };
+    const updateProfile = (payload: object) =>
+      app.inject({ method: 'PATCH', url: '/identity/teams/' + a.id + '/members/' + bob.id + '/profile', payload });
+    expect(
+      (await updateProfile({ ...details, identity: { name: '改名', memberVersion: bob.version } })).statusCode,
+    ).toBe(403);
+    expect((await updateProfile({ ...details, membershipId })).statusCode).toBe(409);
+    expect((await updateProfile(details)).statusCode).toBe(200);
+    expect(await directoryRow(a.id)).toMatchObject({
+      companyName: '测试公司',
+      employeeNumber: 'A-01',
+      primaryDepartmentId: details.departments.primary,
+      version: link.version + 1,
+    });
+    expect((await updateProfile(details)).statusCode).toBe(409);
+    const reset = (id: string) => call(id, 'members/' + bob.id + '/password-reset', {});
+    expect((await reset(a.id)).statusCode).toBe(403);
+    expect(sendPasswordResetEmail).not.toHaveBeenCalled();
     const sync = (roleCodes: string[], scopeRefId = a.id) =>
       app.inject({
         method: 'PUT',
@@ -658,6 +713,11 @@ it('requires the selected team and current manager rights for reading and moving
     const lead = async () => (await repository.listTeams(orgId)).find((t) => t.id === b.id)?.leadMemberId;
     expect(await lead()).toBe(alice.id);
     await repository.addMemberToTeam({ orgId, teamId: b.id, memberId: bob.id, createdBy: actorId });
+    expect(await directoryRow(b.id)).toMatchObject({ employeeNumber: null, companyName: null });
+    expect((await reset(a.id)).statusCode).toBe(403);
+    expect((await reset(b.id)).statusCode).toBe(200);
+    expect((await reset(b.id)).statusCode).toBe(429);
+    expect(sendPasswordResetEmail).toHaveBeenCalledExactlyOnceWith(bob.externalSubject, orgId, bob.email);
     const appointed = await roles.insertRoleAssignment({
       orgId,
       memberId: bob.id,

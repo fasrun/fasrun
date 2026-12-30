@@ -135,8 +135,8 @@ export const directoryStyles = `
 .member-directory .tm-node svg{flex:none;color:var(--muted)}
 .member-directory .tm-node span:last-child{margin-left:auto;font-size:12px;color:var(--muted)}
 .member-directory .tm-root .tm-node{flex:1;min-width:0;padding:0}
-.member-directory .tm-root button:not(.tm-node){padding:0;width:26px}
-.member-directory .tm-branch:not(:has(> button[aria-expanded])){padding-inline-start:26px}
+.member-directory .tm-root>button:not(.tm-node){padding:0;width:26px}
+.member-directory .tm-branch:not(:has(> button[aria-expanded]:not(.directory-more))){padding-inline-start:26px}
 :is(.member-directory,.mi.tm-editor) .tm-badges>span:not(:has(>span)){padding:2px 7px;color:var(--brand);background:var(--blue)}
 .member-directory .tm-branches .tm-branches{padding-inline-start:var(--fasrun-space-3)}
 .member-directory .tm-scroll td summary{color:var(--brand);cursor:pointer}
@@ -147,15 +147,15 @@ export const directoryStyles = `
 .tm-nodes.tm-team-tree{padding:10px 8px;--tree-text:color-mix(in srgb,var(--ink) 69%,var(--paper))}
 .member-directory .tm-team-tree :is(.tm-root,.tm-node){font-size:14px;gap:5px;color:var(--tree-text)}
 .member-directory .tm-team-tree .tm-root{padding-inline:10px 4px}
-.member-directory .tm-team-tree .tm-root button:not(.tm-node){width:18px;flex:none}
-.member-directory .tm-team-tree .tm-root>button[aria-expanded]{color:var(--tree-text)}
-.member-directory .tm-team-tree button[aria-expanded] svg{stroke-width:3}
+.member-directory .tm-team-tree .tm-root>button:not(.tm-node,.directory-more){width:18px;flex:none}
+.member-directory .tm-team-tree .tm-root>button[aria-expanded]:not(.directory-more){color:var(--tree-text)}
+.member-directory .tm-team-tree button[aria-expanded]:not(.directory-more) svg{stroke-width:3}
 .member-directory .tm-team-tree .tm-node svg{color:color-mix(in srgb,var(--brand) 55%,var(--paper))}
 .member-directory .tm-team-tree .tm-node span:last-child{margin:0;font:inherit;color:inherit}
 .member-directory .tm-team-tree .tm-branches{padding-inline-start:21px;display:grid;grid-template-columns:minmax(0,1fr);gap:4px;margin-top:4px}
 .member-directory .tm-team-tree .tm-branches>.tm-node{padding-inline:10px 4px}
 .member-directory .tm-team-tree .tm-branches>.tm-node:before,
-.member-directory .tm-team-tree .tm-branch:not(:has(>button[aria-expanded])):before{
+.member-directory .tm-team-tree .tm-branch:not(:has(>button[aria-expanded]:not(.directory-more))):before{
   content:'';flex:none;width:18px;height:4px;background:radial-gradient(circle,var(--fasrun-border-strong) 2px,transparent 2px)
 }
 .member-directory .tm-team-tree .tm-root .tm-node{background:transparent;color:inherit}

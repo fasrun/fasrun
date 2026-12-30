@@ -1,6 +1,8 @@
-import { useEffect, useRef, useState, type FormEvent } from 'react';
+import { useEffect, useState, type FormEvent } from 'react';
 import { TimezoneSelect } from './TimezoneSelect.js';
-import { Input, Button, Copy, FasrunBrandMark } from '@fasrun/ui';
+import { Input, Button, Copy } from '@fasrun/ui';
+import { ScopeLogoField } from './ScopeLogoField.js';
+import { readLogo } from './read-logo.js';
 import type { MemberApi } from './MemberManagement.js';
 
 export function configError(e: unknown, fallback: string) {
@@ -15,7 +17,6 @@ interface Profile {
   name: string;
   logoPng: string | null;
 }
-import { readLogo } from './read-logo.js';
 export interface OrganizationInfoProps {
   api?: Pick<MemberApi, 'read' | 'write' | 'refreshScopes'>;
   markDirty?: (dirty: boolean) => void;
@@ -40,7 +41,6 @@ export function ScopeInfoPage(props: OrganizationInfoProps) {
   const [notice, setNotice] = useState('');
   const [busy, setBusy] = useState(false);
   const [revision, retry] = useState(0);
-  const picker = useRef<HTMLInputElement>(null);
   const dirty = !!saved && (saved.name !== name.trim() || saved.logoPng !== logo);
   const limit = Math.max(64, Array.from(saved?.name ?? '').length);
   const length = Array.from(name).length;
@@ -70,11 +70,11 @@ export function ScopeInfoPage(props: OrganizationInfoProps) {
     setError('');
     setNotice('');
   }
-  async function changeLogo(file: File) {
+  async function changeLogo(file: File | null) {
     clear();
     setBusy(true);
     try {
-      setLogo(await readLogo(file));
+      setLogo(file ? await readLogo(file) : null);
     } catch (err) {
       setError(err instanceof Error ? err.message : '读取图片失败');
     } finally {
@@ -155,48 +155,7 @@ export function ScopeInfoPage(props: OrganizationInfoProps) {
           复制
         </Button>
       </div>
-      <div>{label} Logo</div>
-      <div className="team-info-logo">
-        {logo ? (
-          <img alt={label + ' Logo'} src={'data:image/png;base64,' + logo} />
-        ) : (
-          <>
-            <FasrunBrandMark />
-            Fasrun
-          </>
-        )}
-      </div>
-      <input
-        hidden
-        ref={picker}
-        type="file"
-        accept="image/png"
-        aria-label={'上传' + label + ' Logo'}
-        onChange={(e) => {
-          const file = e.target.files?.[0];
-          e.target.value = '';
-          if (file) void changeLogo(file);
-        }}
-      />
-      <div className="team-logo-actions">
-        <Button size="sm" disabled={busy} onClick={() => picker.current?.click()}>
-          点击更换
-        </Button>
-        {logo && (
-          <Button
-            size="sm"
-            variant="ghost"
-            disabled={busy}
-            onClick={() => {
-              clear();
-              setLogo(null);
-            }}
-          >
-            恢复默认
-          </Button>
-        )}
-      </div>
-      <p>建议上传 200 × 52 像素、背景透明的 PNG 图片，大小不超过 128 KB。</p>
+      <ScopeLogoField label={label} logo={logo} busy={busy} onChange={changeLogo} />
       <div className="team-logo-actions">
         <Button type="submit" size="sm" variant="primary" disabled={busy || !dirty || !name.trim()}>
           更新信息

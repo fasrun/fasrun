@@ -803,7 +803,8 @@ it('creates team user groups separately from permission roles and adds a member'
     return reply({
       teamId: 'team-a',
       items: groups,
-      people: [{ id: 'mem_1', name: '林夏', email: 'lin@example.org', department: '研发' }],
+      departments: [{ id: 'd', name: '研发' }],
+      people: [{ id: 'mem_1', name: '林夏', email: 'lin@example.org', department: '研发', departmentId: 'd' }],
     });
   });
   const click = async (selector: string, text: string) => {
@@ -827,21 +828,18 @@ it('creates team user groups separately from permission roles and adds a member'
     });
     await click('[role=dialog] button', '确定');
     await click('.team-user-groups button', '添加成员');
-    act(() => document.querySelector<HTMLInputElement>('.team-group-choices input')!.click());
+    act(() => document.querySelector<HTMLInputElement>('.team-picker [aria-label=选择研发]')!.click());
     await click('[role=dialog] button', '确定');
-    await click('.team-user-groups button', '绑定角色');
-    act(() =>
-      Array.from(document.querySelectorAll<HTMLLabelElement>('.team-group-choices label'))
-        .find((l) => l.textContent === '合并审批人')!
-        .click(),
-    );
-    await click('[role=dialog] button', '确定');
-    expect(el.querySelector('.team-role-chip')?.textContent).toBe('合并审批人');
+    expect(el.querySelector('.team-user-groups')?.textContent).not.toMatch(/绑定角色|未绑定|删除用户组/);
+    act(() => el.querySelector<HTMLButtonElement>('.team-group-row .directory-more')!.click());
+    expect([...el.querySelectorAll('.team-group-row [role=menuitem]')].map((b) => b.textContent)).toEqual([
+      '重命名',
+      '删除',
+    ]);
     expect(el.querySelector('.team-user-groups tbody')?.textContent).toContain('lin@example.org');
     expect(requests).toEqual([
       ['/api/identity/v1/teams/team-a/user-groups', 'POST', { name: '外包' }],
       ['/api/identity/v1/teams/team-a/user-groups/tug_a', 'PATCH', { add: ['mem_1'] }],
-      ['/api/identity/v1/teams/team-a/user-groups/tug_a', 'PATCH', { roles: ['merge_approver'] }],
     ]);
   } finally {
     act(() => root.unmount());

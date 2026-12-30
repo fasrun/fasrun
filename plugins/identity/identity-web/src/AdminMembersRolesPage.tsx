@@ -353,7 +353,9 @@ function PreviewMembers({
   const [sampleTeams, updateTeams] =
     useState<{ leadMemberId?: string | undefined; id: string; name: string; memberCount: number }[]>();
   const [editing, edit] = useState<{ leadMemberId?: string | undefined; id: string; name: string }>();
-  const [activeTab, setActiveTab] = useState<DirectoryView>(initialView);
+  const [activeTab, setActiveTab] = useState<DirectoryView>(
+    previewTeamId && initialView === 'groups' ? 'members' : initialView,
+  );
   const canManageServiceAccounts = !!previewTeamId && !organizationDirectory && canManageAccounts;
   const teamMembers = !!previewTeamId && activeTab === 'members';
   const [teamDialog, setTeamDialog] = useState<'records' | 'invite' | null>(null);
@@ -1072,7 +1074,6 @@ function PreviewMembers({
           <MemberHeader
             title="团队成员"
             count={sampleMembers.filter((m) => m.active).length}
-            more={() => setActiveTab('groups')}
             records={() => setTeamDialog('records')}
             invite={() => setTeamDialog('invite')}
           />
@@ -1098,19 +1099,10 @@ function PreviewMembers({
             />
           )}
         </>
-      ) : previewTeamId && !dedicated ? (
-        <div>
-          <Button size="sm" onClick={() => setActiveTab('members')}>
-            返回团队成员
-          </Button>
-        </div>
       ) : (
+        !previewTeamId &&
         !organizationDirectory &&
-        !dedicated && (
-          <div className="mi-breadcrumb">
-            {orgName} / {!previewTeamId ? '全部团队' : teamName}
-          </div>
-        )
+        !dedicated && <div className="mi-breadcrumb">{orgName} / 全部团队</div>
       )}
       {locked && <TeamAccessDialog close={() => setLocked(false)} />}
       {editing?.id && (

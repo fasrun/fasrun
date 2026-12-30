@@ -15,6 +15,8 @@ export const AUDIT_ACTION_LABELS: Readonly<Record<string, string>> = {
   'identity.invitation_verification_sent': '发送邀请验证邮件',
   'identity.invitation_verification_failed': '邀请验证失败',
   'identity.member_created': '创建成员',
+  'identity.team_member_profile_updated': '更新团队成员资料',
+  'identity.member_password_reset_requested': '发送成员密码重置邮件',
   'identity.member_renamed': '更新成员资料',
   'identity.member_name_synced_from_idp': '同步成员姓名',
   'identity.member_manager_updated': '更新直属上级',

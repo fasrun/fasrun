@@ -229,7 +229,7 @@ export function createIdentityWebPlugin(options: CreateIdentityWebPluginOptions)
               path: '/admin/user-groups',
               title: '用户组',
               requiredPermissions: [options.teamLead ? 'work.view' : 'member.manage'],
-              render: () => <TeamUserGroups {...teamInfo} />,
+              render: () => <TeamUserGroups key={JSON.stringify([teamInfo.orgId, teamInfo.teamId])} {...teamInfo} />,
             }),
           ]
         : []),

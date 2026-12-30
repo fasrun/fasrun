@@ -173,6 +173,9 @@ export function teamDepartments(db: OrgScopedDatabaseService, orgId: string, tea
             memberVersion: member.version,
             lastActiveAt: member.lastActiveAt,
             title: member.title,
+            managerMemberId: member.managerMemberId,
+            companyName: teamMember.companyName,
+            employeeNumber: teamMember.employeeNumber,
             email: member.email,
             source: member.source,
             deactivatedAt: member.deactivatedAt,
@@ -198,6 +201,61 @@ export function teamDepartments(db: OrgScopedDatabaseService, orgId: string, tea
             secondaryDepartmentIds: secondary.filter((r) => r.memberId === m.id).map((r) => r.departmentId),
           })),
         };
+      }),
+    updateProfile: (
+      actorId: string,
+      memberId: string,
+      input: {
+        membershipId: string;
+        version: number;
+        companyName: string | null;
+        employeeNumber: string | null;
+        departments?: { primary: string | null; secondary: string[] } | undefined;
+        identity?: { memberVersion: number; name: string; title?: string | null | undefined } | undefined;
+      },
+    ) =>
+      mutate(async (tx) => {
+        const [link] = await tx
+          .select({ id: teamMember.id })
+          .from(teamMember)
+          .innerJoin(member, and(eq(member.orgId, orgId), eq(member.id, teamMember.memberId)))
+          .where(
+            and(
+              roster,
+              eq(teamMember.memberId, memberId),
+              eq(teamMember.id, input.membershipId),
+              eq(teamMember.version, input.version),
+              isNull(member.deactivatedAt),
+              eq(member.suspended, false),
+            ),
+          )
+          .for('update');
+        if (!link) return conflict();
+        if (input.departments) {
+          await assignInTransaction(
+            tx,
+            input.departments.primary,
+            [memberId],
+            actorId,
+            input.departments.secondary,
+            [],
+          );
+        }
+        const [updated] = await tx
+          .update(teamMember)
+          .set({
+            companyName: input.companyName,
+            employeeNumber: input.employeeNumber,
+            updatedAt: new Date(),
+            ...(input.departments ? {} : { version: sql`${teamMember.version}+1` }),
+          })
+          .where(and(roster, eq(teamMember.id, link.id)))
+          .returning({ version: teamMember.version });
+        const profile = input.identity;
+        const person = profile
+          ? await renameOrganizationMember(tx, orgId, memberId, profile.memberVersion, profile.name, profile.title)
+          : null;
+        return { version: updated!.version, person };
       }),
     renameMember: (
       memberId: string,
@@ -315,79 +373,118 @@ export function teamDepartments(db: OrgScopedDatabaseService, orgId: string, tea
     actorId?: string,
     secondary?: string[],
     protectedIds: string[] = [],
+    append = false,
   ) {
-    return mutate(async (tx) => {
-      const others = [...new Set(secondary)].filter((id) => id !== departmentId);
-      const departments = departmentId ? [departmentId, ...others] : others;
-      if (
-        (
-          await tx
-            .select(fields)
-            .from(teamDepartment)
-            .where(and(scope, inArray(teamDepartment.id, departments)))
-        ).length !== departments.length
-      )
-        conflict();
-      const ids = selection.map((s) => (typeof s === 'string' ? s : s.membershipId));
-      const where = and(roster, inArray(typeof selection[0] === 'string' ? teamMember.memberId : teamMember.id, ids));
-      const rows = await tx
-        .select({ id: teamMember.id, memberId: member.id, version: teamMember.version })
-        .from(teamMember)
-        .innerJoin(member, and(eq(member.orgId, teamMember.orgId), eq(member.id, teamMember.memberId)))
-        .where(and(where, isNull(member.deactivatedAt)))
-        .for('update');
-      const versions = new Map(rows.map((r) => [r.id, r.version]));
-      if (
-        rows.length !== selection.length ||
-        selection.some((s) => typeof s !== 'string' && versions.get(s.membershipId) !== s.version)
-      )
-        conflict();
-      const members = rows.map((r) => r.memberId);
-      if (members.some((id) => protectedIds.includes(id)))
-        throw new FasrunError(ErrorCodes.FORBIDDEN, '不可调整管理员或其他团队负责人的部门');
+    return mutate((tx) => assignInTransaction(tx, departmentId, selection, actorId, secondary, protectedIds, append));
+  }
+  async function assignInTransaction(
+    tx: DatabaseTransaction,
+    departmentId: string | null,
+    selection: { membershipId: string; version: number }[] | string[],
+    actorId: string | undefined,
+    secondary: string[] | undefined,
+    protectedIds: string[],
+    append = false,
+  ) {
+    const others = [...new Set(secondary)].filter((id) => id !== departmentId);
+    const departments = departmentId ? [departmentId, ...others] : others;
+    if (
+      (
+        await tx
+          .select(fields)
+          .from(teamDepartment)
+          .where(and(scope, inArray(teamDepartment.id, departments)))
+      ).length !== departments.length
+    )
+      conflict();
+    const ids = selection.map((s) => (typeof s === 'string' ? s : s.membershipId));
+    const where = and(roster, inArray(typeof selection[0] === 'string' ? teamMember.memberId : teamMember.id, ids));
+    const rows = await tx
+      .select({ id: teamMember.id, memberId: member.id, version: teamMember.version, primary: teamMember.departmentId })
+      .from(teamMember)
+      .innerJoin(member, and(eq(member.orgId, teamMember.orgId), eq(member.id, teamMember.memberId)))
+      .where(and(where, isNull(member.deactivatedAt), append ? eq(member.suspended, false) : undefined))
+      .for('update');
+    const versions = new Map(rows.map((r) => [r.id, r.version]));
+    if (
+      rows.length !== selection.length ||
+      selection.some((s) => typeof s !== 'string' && versions.get(s.membershipId) !== s.version)
+    )
+      conflict();
+    const members = rows.map((r) => r.memberId);
+    if (members.some((id) => protectedIds.includes(id)))
+      throw new FasrunError(ErrorCodes.FORBIDDEN, '不可调整管理员或其他团队负责人的部门');
+    // Adding to a department preserves all previous memberships and the existing primary.
+    if (append && departmentId) {
       await tx
         .update(teamMember)
-        .set({ departmentId, updatedAt: new Date(), version: sql`${teamMember.version}+1` })
+        .set({
+          departmentId: sql`coalesce(${teamMember.departmentId},${departmentId})`,
+          updatedAt: new Date(),
+          version: sql`${teamMember.version}+1`,
+        })
         .where(where);
       await tx
-        .delete(placements)
-        .where(
-          and(
-            own,
-            inArray(placements.memberId, members),
-            departmentId && secondary === undefined
-              ? sql`(${placements.isPrimary} or ${placements.departmentId}=${departmentId})`
-              : undefined,
-          ),
-        );
-      if (departments.length)
-        await tx.insert(placements).values(
-          members.flatMap((memberId) =>
-            departments.map((id) => ({
-              id: newId('tmd'),
-              orgId,
-              teamId,
-              memberId,
-              departmentId: id,
-              isPrimary: id === departmentId,
-              createdBy: actorId ?? memberId,
-            })),
-          ),
-        );
-      await tx
-        .update(teamDepartment)
-        .set({ leadMemberId: null, updatedAt: new Date(), version: sql`${teamDepartment.version}+1` })
-        .where(
-          and(
-            scope,
-            inArray(teamDepartment.leadMemberId, members),
-            sql`not exists (select 1 from ${placements}
+        .insert(placements)
+        .values(
+          rows.map((row) => ({
+            id: newId('tmd'),
+            orgId,
+            teamId,
+            memberId: row.memberId,
+            departmentId,
+            isPrimary: !row.primary || row.primary === departmentId,
+            createdBy: actorId ?? row.memberId,
+          })),
+        )
+        .onConflictDoUpdate({
+          target: [placements.orgId, placements.teamId, placements.memberId, placements.departmentId],
+          set: { isPrimary: sql`excluded.is_primary` },
+        });
+      return members;
+    }
+    await tx
+      .update(teamMember)
+      .set({ departmentId, updatedAt: new Date(), version: sql`${teamMember.version}+1` })
+      .where(where);
+    await tx
+      .delete(placements)
+      .where(
+        and(
+          own,
+          inArray(placements.memberId, members),
+          departmentId && secondary === undefined
+            ? sql`(${placements.isPrimary} or ${placements.departmentId}=${departmentId})`
+            : undefined,
+        ),
+      );
+    if (departments.length)
+      await tx.insert(placements).values(
+        members.flatMap((memberId) =>
+          departments.map((id) => ({
+            id: newId('tmd'),
+            orgId,
+            teamId,
+            memberId,
+            departmentId: id,
+            isPrimary: id === departmentId,
+            createdBy: actorId ?? memberId,
+          })),
+        ),
+      );
+    await tx
+      .update(teamDepartment)
+      .set({ leadMemberId: null, updatedAt: new Date(), version: sql`${teamDepartment.version}+1` })
+      .where(
+        and(
+          scope,
+          inArray(teamDepartment.leadMemberId, members),
+          sql`not exists (select 1 from ${placements}
         where ${placements.orgId}=${teamDepartment.orgId} and ${placements.teamId}=${teamDepartment.teamId}
         and ${placements.departmentId}=${teamDepartment.id} and ${placements.memberId}=${teamDepartment.leadMemberId})`,
-          ),
-        );
-      return members;
-    });
+        ),
+      );
+    return members;
   }
 }
 

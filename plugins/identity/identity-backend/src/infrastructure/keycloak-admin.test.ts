@@ -107,3 +107,37 @@ it('limits initial password retries to the unverified original administrator wit
   linked = true;
   expect(await eligible()).toBe(false);
 });
+
+it('only emails password reset links to the verified tenant account with a local password', async () => {
+  const actions: unknown[] = [];
+  const account = {
+    id: 'subject',
+    email: 'member@example.org',
+    enabled: true,
+    emailVerified: false,
+    attributes: { org_id: ['org'] },
+  };
+  let credentials: { type: string }[] = [];
+  const client = createKeycloakAdminClient(
+    'https://login.example/realms/fasrun',
+    'sync',
+    { accessToken: 'fixture' },
+    (url, options) => {
+      const path = typeof url === 'string' ? url : url instanceof URL ? url.href : url.url;
+      if (path.endsWith('/execute-actions-email')) {
+        actions.push(options?.body);
+        return Promise.resolve(new Response(null, { status: 204 }));
+      }
+      return Promise.resolve(Response.json(path.endsWith('/credentials') ? credentials : account));
+    },
+  );
+  const send = (org = 'org', email = account.email) => client.sendPasswordResetEmail(account.id, org, email);
+  await expect(send()).rejects.toThrow();
+  account.emailVerified = true;
+  await expect(send()).rejects.toThrow();
+  credentials = [{ type: 'password' }];
+  await expect(send('other')).rejects.toThrow();
+  await expect(send('org', 'other@example.org')).rejects.toThrow();
+  await send();
+  expect(actions).toEqual(['["UPDATE_PASSWORD"]']);
+});

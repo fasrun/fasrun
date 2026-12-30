@@ -23,6 +23,9 @@ import { MemberDirectory, type DirectoryView } from './MemberDirectory.js';
 import { TeamMemberTable } from './TeamMemberTable.js';
 import { memberStyles } from './member-styles.js';
 export interface Person {
+  companyName?: string | null;
+  employeeNumber?: string | null;
+  canResetPassword?: boolean;
   managerMemberId?: string | null;
   protectedMember?: boolean;
   groupNames?: string[];
@@ -89,6 +92,7 @@ export interface DirectoryData {
   unavailable?: ('sync' | 'service-accounts')[];
   orgId?: string;
   teamId?: string | null;
+  userGroups?: { id: string; name: string; memberIds: string[] }[];
   departments?: {
     id: string;
     name: string;
@@ -187,19 +191,18 @@ function MemberWorkspace({
   orgName?: string | undefined;
   canManageServiceAccounts?: boolean;
 }) {
-  const params = new URLSearchParams(window.location.search);
-  const [tab, setTab] = useState<DirectoryView>(
-    organizationDirectory
-      ? 'members'
-      : (initialView ??
-          (params.get('tab') === 'teams' ? 'teams' : params.get('tab') === 'groups' ? 'groups' : 'members')),
-  );
+  const directory = api.data;
+  const scoped = !!directory.teamId;
+  const [tab, setTab] = useState<DirectoryView>(() => {
+    if (organizationDirectory) return 'members';
+    if (scoped) return initialView && initialView !== 'groups' ? initialView : 'members';
+    const requested = new URLSearchParams(window.location.search).get('tab');
+    return initialView ?? (requested === 'teams' || requested === 'groups' ? requested : 'members');
+  });
   const [initialNode, focusTeam] = useState('root');
   useEffect(() => {
     if (tab === 'members' && initialNode !== 'root') focusTeam('root');
   }, [tab, initialNode]);
-  const directory = api.data;
-  const scoped = !!directory.teamId;
   const teamMembers = scoped && tab === 'members';
   const [recordsOpen, setRecordsOpen] = useState(false);
   const canAccounts =
@@ -221,7 +224,7 @@ function MemberWorkspace({
   const [locked, setLocked] = useState(false);
   const dedicated = initialView === 'teams' || initialView === 'sync';
   useEffect(() => {
-    if (!admin) return;
+    if (!admin || scoped) return;
     const create = () => {
       if (!organizationDirectory) setTab('teams');
       setTarget('');
@@ -238,7 +241,7 @@ function MemberWorkspace({
     if (query.get('tab') === 'teams' && query.get('action') === 'create') create();
     window.addEventListener('fasrun:create-team', create);
     return () => window.removeEventListener('fasrun:create-team', create);
-  }, [admin, organizationDirectory]);
+  }, [admin, organizationDirectory, scoped]);
   const dialog = useRef<HTMLFormElement>(null);
   const preview = useMemberInfo<Preview>(api, panel === '5 步离职' ? 'members/' + target + '/offboarding-preview' : '');
   const joined = (t: Team) =>
@@ -507,7 +510,6 @@ function MemberWorkspace({
           <MemberHeader
             title="团队成员"
             count={people.length}
-            more={() => setTab('groups')}
             records={() => setRecordsOpen(true)}
             invite={() => show('邀请成员', directory.teamId!)}
           />
@@ -529,14 +531,8 @@ function MemberWorkspace({
             />
           )}
         </>
-      ) : scoped ? (
-        <div>
-          <Button size="sm" onClick={() => setTab('members')}>
-            返回团队成员
-          </Button>
-        </div>
       ) : (
-        !organizationDirectory && !dedicated && <div className="mi-breadcrumb">{orgName} / 全部团队</div>
+        !scoped && !organizationDirectory && !dedicated && <div className="mi-breadcrumb">{orgName} / 全部团队</div>
       )}
       {locked && <TeamAccessDialog close={() => setLocked(false)} />}
       {showOrganizationMembers ? (

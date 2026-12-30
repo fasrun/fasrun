@@ -703,7 +703,13 @@ export function membershipRoutes(
   const groupPath = '/teams/:id/user-groups';
   route('GET', groupPath, 'lead', async ({ m, id }) => {
     if (!m.teams.includes(id)) denied();
-    return { ...(await teamUserGroups(db, m.orgId, id).read()), canAdmin: m.admin };
+    const directory = await teamUserGroups(db, m.orgId, id).read();
+    const mask = (await dir.getOrganization(m.orgId))?.memberSecurity?.maskEmail;
+    return {
+      ...directory,
+      people: directory.people.map((p) => ({ ...p, email: visibleMemberEmail(p, m.actorId, !!mask) })),
+      canAdmin: m.admin,
+    };
   });
   const groupName = z.object({ name: z.string().trim().min(1).max(64) }).strict();
   const memberId = z.string().min(1).max(64);
@@ -808,22 +814,28 @@ export function membershipRoutes(
       service.list(m),
       db.withOrg(m.orgId, (tx) =>
         tx
-          .select({ memberId: teamUserGroupMember.memberId, name: teamUserGroup.name })
-          .from(teamUserGroupMember)
-          .innerJoin(
-            teamUserGroup,
+          .select({ id: teamUserGroup.id, memberId: teamUserGroupMember.memberId, name: teamUserGroup.name })
+          .from(teamUserGroup)
+          .leftJoin(
+            teamUserGroupMember,
             and(
-              eq(teamUserGroup.id, teamUserGroupMember.groupId),
-              eq(teamUserGroup.orgId, m.orgId),
-              eq(teamUserGroup.teamId, id),
+              eq(teamUserGroupMember.groupId, teamUserGroup.id),
+              eq(teamUserGroupMember.orgId, teamUserGroup.orgId),
+              eq(teamUserGroupMember.teamId, teamUserGroup.teamId),
             ),
           )
-          .where(and(eq(teamUserGroupMember.orgId, m.orgId), eq(teamUserGroupMember.teamId, id)))
+          .where(and(eq(teamUserGroup.orgId, m.orgId), eq(teamUserGroup.teamId, id)))
           .orderBy(teamUserGroup.name),
       ),
     ]);
+    const rosterIds = new Set(members.map((member) => member.id));
     const groupNames = new Map<string, string[]>();
+    const userGroups = new Map<string, { id: string; name: string; memberIds: string[] }>();
     for (const group of groups) {
+      const item = userGroups.get(group.id) ?? { id: group.id, name: group.name, memberIds: [] as string[] };
+      userGroups.set(group.id, item);
+      if (!group.memberId || !rosterIds.has(group.memberId)) continue;
+      item.memberIds.push(group.memberId);
       const names = groupNames.get(group.memberId) ?? [];
       names.push(group.name);
       groupNames.set(group.memberId, names);
@@ -844,6 +856,7 @@ export function membershipRoutes(
       canAdmin: m.admin,
       mailReady: await mailReady(m.orgId),
       departments,
+      userGroups: [...userGroups.values()],
       teams: [{ ...current, canManage: true, memberCount: members.filter((v) => !v.deactivatedAt).length }],
       members: members.map((v) => ({
         ...bindings(v.id),
@@ -852,6 +865,8 @@ export function membershipRoutes(
           !m.admin &&
           assignments.some((r) => r.memberId === v.id && (r.roleCode === 'org_admin' || r.roleCode === 'team_lead')),
         ...v,
+        managerMemberId: v.managerMemberId && rosterIds.has(v.managerMemberId) ? v.managerMemberId : null,
+        canResetPassword: m.admin && !!o.keycloak && v.oidcLinked && !v.deactivatedAt && v.source !== 'idp',
         email: visibleMemberEmail(v, m.actorId, !!mask),
         status: v.deactivatedAt ? 'deactivated' : 'active',
         teams: [current],
@@ -901,6 +916,12 @@ export function membershipRoutes(
             renameOrganizationMember(tx, m.orgId, memberId, input.memberVersion, input.name, input.title),
           );
     await service.audit(m, 'member_renamed', { ...(team ? { teamId: ctx.id } : {}), memberId });
+    const member = await syncMember(ctx, updated);
+    return { ...member, member };
+  }
+  async function syncMember(ctx: Ctx, updated: Awaited<ReturnType<typeof renameOrganizationMember>>) {
+    const { m } = ctx;
+    const memberId = updated.id;
     const { externalSubject, email, ...member } = updated;
     if (o.keycloak && externalSubject && z.string().uuid().safeParse(externalSubject).success) {
       try {
@@ -909,14 +930,80 @@ export function membershipRoutes(
         ctx.req.log.warn({ orgId: m.orgId, memberId }, 'Keycloak member profile sync failed after rename');
       }
     }
-    return { ...member, member };
+    return member;
   }
   route('PATCH', '/members/:memberId/name', 'admin', (ctx) => rename(ctx, false));
   route('PATCH', '/teams/:id/members/:memberId/name', 'directory', (ctx) => rename(ctx, true));
   const deptId = z.string().min(1).max(64);
+  const teamField = (max: number) =>
+    z
+      .string()
+      .trim()
+      .min(1)
+      .max(max)
+      .regex(/^[^\p{Cc}]+$/u)
+      .nullable();
+  route('PATCH', '/teams/:id/members/:memberId/profile', 'directory', async (ctx) => {
+    const { m, id, store } = ctx;
+    const repo = selectedTeam(ctx);
+    const { memberId } = z.object({ memberId: deptId }).parse(ctx.req.params);
+    const input = z
+      .strictObject({
+        membershipId: deptId,
+        version: z.number().int().positive(),
+        companyName: teamField(120),
+        employeeNumber: teamField(64),
+        departments: z.strictObject({ primary: deptId.nullable(), secondary: z.array(deptId).max(200) }).optional(),
+        identity: profileInput.optional(),
+      })
+      .parse(ctx.body);
+    if (input.identity && !m.admin) denied();
+    await checkDelegate(store, m, id, memberId);
+    const result = await repo.updateProfile(m.actorId, memberId, input);
+    await service.audit(m, 'team_member_profile_updated', {
+      teamId: id,
+      memberId,
+      identityChanged: !!input.identity,
+      departmentsChanged: !!input.departments,
+    });
+    return { version: result.version, ...(result.person ? { member: await syncMember(ctx, result.person) } : {}) };
+  });
+  const resetTimes = new Map<string, number>();
+  route('POST', '/teams/:id/members/:memberId/password-reset', 'admin', async (ctx) => {
+    const { m, id, reply, req } = ctx;
+    selectedTeam(ctx);
+    if (isRestrictedCredential(req.fasrunPrincipal!)) denied();
+    const { memberId } = z.object({ memberId: deptId }).parse(req.params);
+    z.strictObject({}).parse(ctx.body ?? {});
+    if (!o.keycloak) return reply.code(503).send({ detail: '尚未配置系统登录密码服务' });
+    const [person] = await db.withOrg(m.orgId, (tx) =>
+      tx
+        .select({ subject: people.externalSubject, email: people.email, source: people.source })
+        .from(teamMember)
+        .innerJoin(people, and(eq(people.id, teamMember.memberId), eq(people.orgId, m.orgId)))
+        .where(
+          and(
+            eq(teamMember.orgId, m.orgId),
+            eq(teamMember.teamId, id),
+            eq(teamMember.memberId, memberId),
+            isNull(people.deactivatedAt),
+            eq(people.suspended, false),
+          ),
+        ),
+    );
+    if (!person || person.source === 'idp' || !person.subject || !z.string().uuid().safeParse(person.subject).success)
+      denied();
+    const now = Date.now();
+    for (const [key, time] of resetTimes) if (time <= now - 60000) resetTimes.delete(key);
+    if (resetTimes.has(memberId)) return reply.code(429).send({ detail: '请在一分钟后重新发送' });
+    resetTimes.set(memberId, now);
+    await o.keycloak.sendPasswordResetEmail(person.subject, m.orgId, person.email);
+    await service.audit(m, 'member_password_reset_requested', { teamId: id, memberId });
+    return { sent: true };
+  });
   const department = z
     .object({
-      name: z.string().trim().min(1).max(80),
+      name: z.string().trim().min(1).max(255),
       parentId: deptId.nullish(),
       leadMemberId: deptId.nullish(),
       sortOrder: z.number().int().min(0).max(2147483647).optional(),
@@ -950,6 +1037,7 @@ export function membershipRoutes(
         z
           .object({
             departmentId: z.string().min(1).max(64).nullable(),
+            append: z.literal(true).optional(),
             selection: z
               .array(
                 z
@@ -975,6 +1063,8 @@ export function membershipRoutes(
       ])
       .parse(ctx.body);
     const departmentId = 'selection' in input ? input.departmentId : input.primaryDepartmentId;
+    if ('selection' in input && input.append && !departmentId)
+      throw new FasrunError(ErrorCodes.VALIDATION_FAILED, '请选择部门');
     const protectedIds = ctx.m.admin
       ? []
       : (await ctx.store.roles.listAllActiveRoleAssignments(ctx.m.orgId))
@@ -986,8 +1076,10 @@ export function membershipRoutes(
       ctx.m.actorId,
       'selection' in input ? undefined : input.secondaryDepartmentIds,
       protectedIds,
+      'selection' in input && !!input.append,
     );
     await service.audit(ctx.m, 'department_members_assigned', {
+      append: 'selection' in input && !!input.append,
       teamId: ctx.id,
       departmentId,
       memberIds,

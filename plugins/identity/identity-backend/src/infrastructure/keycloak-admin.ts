@@ -260,6 +260,20 @@ export function createKeycloakAdminClient(
       const links: unknown = await (await call(user(id) + '/federated-identity')).json();
       return Array.isArray(links) && links.length === 0;
     },
+    async sendPasswordResetEmail(id: string, orgId: string, email: string) {
+      const account = await tenantUser(id, orgId);
+      if (
+        !account.enabled ||
+        !account.emailVerified ||
+        !account.email ||
+        account.email.toLowerCase() !== email.toLowerCase()
+      )
+        throw fail();
+      const credentials: unknown = await (await call(user(id) + '/credentials')).json();
+      if (!Array.isArray(credentials) || !credentials.some((item: { type?: string }) => item?.type === 'password'))
+        throw new FasrunError(ErrorCodes.CONFLICT, '该账号未设置系统登录密码，请通过身份提供方管理。');
+      await call(user(id) + '/execute-actions-email', 'PUT', ['UPDATE_PASSWORD']);
+    },
     async sendSetupPasswordEmail(id: string) {
       await call(user(id) + '/execute-actions-email', 'PUT', ['UPDATE_PASSWORD', 'VERIFY_EMAIL']);
     },
