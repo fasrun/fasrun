@@ -75,6 +75,7 @@ export function buildFeishuDecisionCard(input: FeishuDecisionCardInput): FeishuI
       summary: input.blockingReason,
       ...(input.recommendation ? { recommendation: input.recommendation } : {}),
       ...(input.allowFreeTextAnswer ? { allowFreeTextAnswer: true } : {}),
+      ...(input.actionLabel ? { actionLabel: input.actionLabel } : {}),
       ...(input.workbenchUrl ? { workbenchUrl: input.workbenchUrl } : {}),
       actions,
     },
@@ -96,11 +97,14 @@ export function buildFeishuNotificationCard(input: FeishuNotificationCardInput):
   return {
     schema: '2.0',
     header: {
-      title: input.heading,
+      title: input.items.length > 1 ? `Fasrun 通知汇总（${input.items.length} 条）` : input.heading,
       template: hasError ? 'red' : hasWarning ? 'orange' : 'blue',
     },
     body: {
-      summary: input.items.map((item) => `• ${item.title}: ${item.summary}`).join('\n'),
+      summary:
+        input.items.length === 1
+          ? input.items[0]!.summary
+          : input.items.map((item) => `• ${item.title}: ${item.summary}`).join('\n'),
       actions: [],
       items: input.items,
     },
@@ -134,6 +138,7 @@ export function buildResolvedFeishuCard(
       body: {
         summary,
         ...(existingCard.body.recommendation ? { recommendation: existingCard.body.recommendation } : {}),
+        ...(existingCard.body.actionLabel ? { actionLabel: existingCard.body.actionLabel } : {}),
         ...(existingCard.body.workbenchUrl ? { workbenchUrl: existingCard.body.workbenchUrl } : {}),
         resolvedBanner,
         allowFreeTextAnswer: false,
@@ -176,11 +181,13 @@ export function serializeFeishuOpenPlatformCard(card: FeishuInteractiveCard) {
       } else elements.push(button);
     }
   function link(label: string, url?: string) {
-    if (url && /^https?:\/\//i.test(url))
+    if (!url || !/^https?:\/\//i.test(url) || !URL.canParse(url)) return;
+    const { pathname, search, hash } = new URL(url);
+    if (pathname !== '/' || search || hash)
       elements.push({ tag: 'button', text: plain(label), behaviors: [{ type: 'open_url', default_url: url }] });
   }
-  for (const item of body.items ?? []) link(item.title, item.actionUrl);
-  link('前往工作台', body.workbenchUrl);
+  for (const item of body.items ?? []) link(item.actionLabel ?? '查看详情', item.actionUrl);
+  link(body.actionLabel ?? '前往工作台', body.workbenchUrl);
   return {
     schema: '2.0',
     config: { update_multi: true, width_mode: 'fill' },

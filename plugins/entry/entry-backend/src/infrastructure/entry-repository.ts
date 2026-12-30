@@ -23,7 +23,7 @@ import {
 } from '@fasrun/plugin-entry-common';
 import type { NotificationQuery, NotificationScope } from '@fasrun/plugin-entry-node';
 import { notificationPatterns, type NotificationCounts } from '@fasrun/plugin-entry-common';
-import { isNotNull, or, and, inArray, desc, eq, isNull, lte, sql } from 'drizzle-orm';
+import { isNotNull, or, and, inArray, desc, eq, isNull, lt, lte, sql } from 'drizzle-orm';
 import {
   notification,
   notificationOutbox,
@@ -75,6 +75,7 @@ function toNotification(row: typeof notification.$inferSelect): NotificationItem
     workId: row.workId,
     teamId: row.teamId,
     actionUrl: row.actionUrl,
+    actionLabel: row.actionLabel,
     archivedAt: row.archivedAt?.toISOString() ?? null,
     readAt: row.readAt ? row.readAt.toISOString() : null,
     savedAt: row.savedAt ? row.savedAt.toISOString() : null,
@@ -188,9 +189,17 @@ export interface EntryTodoNotificationRepository {
     readonly escalationLevel?: 0 | 1 | 2;
     readonly changeSummaryEntry?: TodoChangeSummaryEntry;
     readonly now: Date;
-  }): Promise<TodoItem | undefined>;
+  }): Promise<{ todo: TodoItem; previousAssigneeMemberIds: readonly string[] } | undefined>;
   countPendingTodosForTeam(orgId: string, teamId: string): Promise<number>;
 
+  hasWarningSince(input: {
+    orgId: string;
+    recipientMemberId: string;
+    topic: string;
+    warningKey: string;
+    since: Date;
+    legacy?: { actionUrl: string; title: string };
+  }): Promise<boolean>;
   insertNotification(input: {
     readonly orgId: string;
     readonly recipientMemberId: string;
@@ -201,6 +210,8 @@ export interface EntryTodoNotificationRepository {
     readonly workId: string | null;
     readonly teamId?: string | null;
     readonly actionUrl?: string | null;
+    readonly actionLabel?: string;
+    readonly warningKey?: string;
     readonly channelDeliveryStatus: NotificationChannelDeliveryStatus;
     readonly createdBy: string;
   }): Promise<NotificationItem>;
@@ -464,7 +475,8 @@ export function createEntryTodoNotificationRepository(
         const [existing] = await tx
           .select()
           .from(todoItem)
-          .where(and(eq(todoItem.orgId, input.orgId), eq(todoItem.id, input.todoId), eq(todoItem.status, 'pending')));
+          .where(and(eq(todoItem.orgId, input.orgId), eq(todoItem.id, input.todoId), eq(todoItem.status, 'pending')))
+          .for('update');
         if (!existing || existing.escalationLevel >= input.nextLevel) return undefined;
 
         const nextAssignees = [...new Set([...existing.assigneeMemberIds, ...input.addMemberIds])];
@@ -478,7 +490,14 @@ export function createEntryTodoNotificationRepository(
             updatedAt: input.now,
             version: existing.version + 1,
           })
-          .where(and(eq(todoItem.orgId, input.orgId), eq(todoItem.id, input.todoId), eq(todoItem.status, 'pending')))
+          .where(
+            and(
+              eq(todoItem.orgId, input.orgId),
+              eq(todoItem.id, input.todoId),
+              eq(todoItem.status, 'pending'),
+              lt(todoItem.escalationLevel, input.nextLevel),
+            ),
+          )
           .returning();
         return updated ? toTodo(updated) : undefined;
       });
@@ -489,7 +508,8 @@ export function createEntryTodoNotificationRepository(
         const [existing] = await tx
           .select()
           .from(todoItem)
-          .where(and(eq(todoItem.orgId, input.orgId), eq(todoItem.id, input.todoId), eq(todoItem.status, 'pending')));
+          .where(and(eq(todoItem.orgId, input.orgId), eq(todoItem.id, input.todoId), eq(todoItem.status, 'pending')))
+          .for('update');
         if (!existing) return undefined;
         const nextSummary = input.changeSummaryEntry
           ? [...existing.changeSummarySinceLastView, input.changeSummaryEntry]
@@ -508,7 +528,7 @@ export function createEntryTodoNotificationRepository(
           })
           .where(and(eq(todoItem.orgId, input.orgId), eq(todoItem.id, input.todoId), eq(todoItem.status, 'pending')))
           .returning();
-        return updated ? toTodo(updated) : undefined;
+        return updated ? { todo: toTodo(updated), previousAssigneeMemberIds: existing.assigneeMemberIds } : undefined;
       });
     },
 
@@ -522,6 +542,33 @@ export function createEntryTodoNotificationRepository(
       });
     },
 
+    async hasWarningSince(input) {
+      return database.withOrg(input.orgId, async (tx) => {
+        const { legacy } = input;
+        const rows = await tx
+          .select({ id: notification.id })
+          .from(notification)
+          .where(
+            and(
+              eq(notification.orgId, input.orgId),
+              eq(notification.recipientMemberId, input.recipientMemberId),
+              eq(notification.topic, input.topic),
+              sql`${notification.createdAt} >= ${input.since.toISOString()}::timestamptz`,
+              or(
+                eq(notification.warningKey, input.warningKey),
+                legacy &&
+                  and(
+                    isNull(notification.warningKey),
+                    eq(notification.actionUrl, legacy.actionUrl),
+                    inArray(notification.title, [legacy.title, '节点离线或证书即将过期']),
+                  ),
+              ),
+            ),
+          )
+          .limit(1);
+        return rows.length > 0;
+      });
+    },
     async insertNotification(input) {
       return database.withOrg(input.orgId, async (tx) => {
         const [inserted] = await tx
@@ -532,6 +579,8 @@ export function createEntryTodoNotificationRepository(
             recipientMemberId: input.recipientMemberId,
             teamId: input.teamId,
             actionUrl: input.actionUrl,
+            actionLabel: input.actionLabel,
+            warningKey: input.warningKey,
             topic: input.topic,
             severity: input.severity,
             title: input.title,

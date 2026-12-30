@@ -6,7 +6,8 @@ import {
 } from '@fasrun/plugin-identity-backend';
 import { registerGithubOAuth } from './github-oauth.js';
 import { outgoingMail } from './outgoing-mail.js';
-import { nodeWarnings, type HealthWarning } from './node-warnings.js';
+import { escalationRecipients } from './escalation-recipients.js';
+import { nodeWarnings, patWarning, type HealthWarning } from './node-warnings.js';
 import {
   buildFeishuDecisionCard,
   buildFeishuNotificationCard,
@@ -723,22 +724,37 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
         !context.orgId ||
         context.orgId === PLATFORM_ORG_ID ||
         typeof details?.memberId !== 'string' ||
+        context.actorId === details.memberId ||
         typeof details.roleCode !== 'string'
       )
         return;
-      await todoNotificationService
-        .createNotification({
-          orgId: context.orgId,
-          recipientMemberId: details.memberId,
+      const orgId = context.orgId;
+      const { roleCode, memberId, scopeType, scopeRefId } = details;
+      try {
+        const [actor, scope] = await Promise.all([
+          context.actorId ? identityDirectoryRepo.getMemberById(orgId, context.actorId) : undefined,
+          scopeType === 'team'
+            ? identityDirectoryRepo.listTeams(orgId).then((teams) => teams.find((team) => team.id === scopeRefId))
+            : identityDirectoryRepo.getOrganization(orgId),
+        ]);
+        const scopeName = scope?.name || (scopeType === 'team' ? '团队' : '组织');
+        const verb = action === 'identity.role_assigned' ? '已为你授予' : '已撤销你的';
+        await todoNotificationService.createNotification({
+          orgId,
+          recipientMemberId: memberId,
           actorId: context.actorId ?? 'system',
           topic: action,
           severity: 'info',
-          title: action === 'identity.role_assigned' ? '已授予角色' : '已撤销角色',
-          summary: roleNotificationLabel(details.roleCode),
-          urgent: true,
-          actionUrl: '/',
-        })
-        .catch(() => logger.warn('Role notification failed'));
+          title: '权限变更',
+          summary: `${actor?.name || '系统'} ${verb}「${scopeName} · ${roleNotificationLabel(roleCode)}」角色`,
+          urgent: false,
+          defaultFeishu: ['org_admin', 'security_admin', 'org_auditor', 'budget_admin'].includes(roleCode),
+          actionUrl: '/?profile=roles',
+          actionLabel: '查看我的权限',
+        });
+      } catch {
+        logger.warn('Role notification failed');
+      }
     },
   };
   const identityAuthzService = createAuthzService({
@@ -1476,8 +1492,10 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
             todoId: todo.id,
             workId: todo.workId,
             gateId: todo.gateId,
-            title: todo.title,
-            blockingReason: todo.decisionCard.blockingReason.slice(0, 3000),
+            title: typeof item?.['title'] === 'string' ? item['title'] : todo.title,
+            blockingReason:
+              typeof item?.['summary'] === 'string' ? item['summary'] : todo.decisionCard.blockingReason.slice(0, 3000),
+            ...(typeof item?.['actionLabel'] === 'string' ? { actionLabel: item['actionLabel'] } : {}),
             options: todo.decisionCard.options
               .filter((o) => !o.danger && !o.requireNote)
               .map((o) => ({ ...o, recommended: !!o.recommended || todo.decisionCard.recommendedOptionId === o.id })),
@@ -1489,12 +1507,15 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
             workbenchUrl: absoluteAction(item?.['actionUrl']),
           })
         : buildFeishuNotificationCard({
-            heading: 'Fasrun 通知',
+            heading: typeof item?.['title'] === 'string' ? item['title'] : 'Fasrun 通知',
             items: batch.map((row) => ({
               title: typeof row['title'] === 'string' ? row['title'] : '通知',
               summary: typeof row['summary'] === 'string' ? row['summary'] : '',
               severity: row['severity'] === 'error' ? 'error' : row['severity'] === 'warning' ? 'warning' : 'info',
-              actionUrl: absoluteAction(row['actionUrl']),
+              ...(typeof row['actionUrl'] === 'string' && row['actionUrl'] !== '/'
+                ? { actionUrl: absoluteAction(row['actionUrl']) }
+                : {}),
+              ...(typeof row['actionLabel'] === 'string' ? { actionLabel: row['actionLabel'] } : {}),
             })),
           });
       const messageId = await postFeishu('send-card', {
@@ -1892,6 +1913,7 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
       tokens: rec.promptTokens + rec.completionTokens,
     }));
   };
+  const budgetScopeNames = { organization: '组织', team: '团队', project: '项目', member: '成员' };
   const governanceBudgetService = createGovernanceBudgetService({
     repository: governanceRepo,
     audit,
@@ -1910,7 +1932,7 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
         gateId: event.release.id,
         teamId: event.teamId,
         kind: 'release_approval',
-        title: `超预算放行审批：${event.policy.scopeType} 预算达强制上限`,
+        title: `超预算放行审批：${budgetScopeNames[event.policy.scopeType]}预算达强制上限`,
         assigneeMemberIds: approverIds,
         decisionCard: {
           blockingReason: event.release.reason ?? '执行预计消耗超出强制上限且未启用降级',
@@ -2749,19 +2771,23 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
   });
   hostPersonalSettingsRef.current = personalSettingsService;
   async function onWelcome(orgId: string, memberId: string) {
-    await todoNotificationService
-      .createNotification({
+    try {
+      const name = (await identityDirectoryRepo.getOrganization(orgId))?.name || 'Fasrun';
+      await todoNotificationService.createNotification({
         orgId,
         recipientMemberId: memberId,
-        actionUrl: '/',
+        actionUrl: '/?welcome=' + encodeURIComponent(orgId),
+        actionLabel: '前往个人中心',
         topic: 'member.welcome',
         severity: 'info',
-        title: '欢迎加入 Fasrun',
-        summary: '登录工作台完成启航设置',
+        title: `欢迎加入 ${name}`,
+        summary: `你已加入 ${name}，可前往个人中心完善通知偏好与登录方式。`,
         urgent: true,
         actorId: 'system',
-      })
-      .catch(() => logger.warn('Welcome notification failed'));
+      });
+    } catch {
+      logger.warn('Welcome notification failed');
+    }
   }
   const clientId = env['FASRUN_KEYCLOAK_ADMIN_CLIENT_ID'] || 'fasrun-admin-sync',
     secret = env['FASRUN_KEYCLOAK_ADMIN_CLIENT_SECRET'];
@@ -2908,6 +2934,7 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
             items: [
               {
                 title: '测试通知',
+                actionLabel: '查看账号集成',
                 summary: '飞书消息通知已开启',
                 severity: 'info',
                 actionUrl: absoluteAction('/admin/accounts'),
@@ -2936,6 +2963,7 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
           items: [
             {
               title: '接受邀请',
+              actionLabel: '接受邀请',
               summary: '请前往工作台确认加入组织',
               severity: 'info',
               actionUrl: absoluteAction(path),
@@ -3051,7 +3079,6 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
   };
   const invitations = createInvitationService(membership);
   const platformAdminService = createPlatformAdminService({
-    onWelcome,
     async inviteAdmin(first, actorId, requestId) {
       return invitations.create(
         { orgId: first.orgId, actorId, requestId, teams: [], admin: true },
@@ -3079,7 +3106,12 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
     sendTestMail: (recipient) => mail.sendPlatformTestMail(recipient),
     repository: platformAdminRepo,
     directoryRepository: identityDirectoryRepo,
-    authzService: identityAuthzService,
+    // Provisioning is audited, but the first administrator receives the invitation before any member notices.
+    authzService: createAuthzService({
+      repository: rbacRepo,
+      authorizationRepository: identityAuthorizationRepo,
+      audit,
+    }),
     audit,
     onBudgetUpdated: async ({ orgId, monthlyLimitUsd, actorId, requestId }) => {
       const current = (await governanceRepo.listBudgetPolicies(orgId)).find(
@@ -3353,8 +3385,8 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
         reason: hookInput.teamId
           ? '团队或成员变更，待办已转派'
           : replacement.escalatedToTeamLead
-            ? `原处理成员 ${hookInput.memberId} 已离职，同域无其他成员，已升级给团队负责人`
-            : `原处理成员 ${hookInput.memberId} 已离职，已按权限规则重分配给同域成员`,
+            ? `原处理成员已离职，同域无其他成员，已升级给团队负责人`
+            : `原处理成员已离职，已按权限规则重分配给同域成员`,
         actorId: hookInput.actorId,
         requestId: hookInput.requestId,
       });
@@ -3733,18 +3765,6 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
       },
       actorId,
       requestId,
-    });
-    await entry.createNotification({
-      orgId,
-      workId,
-      recipientMemberId: actorId,
-      teamId,
-      actionUrl: '/works/detail?work=' + encodeURIComponent(workId),
-      topic: 'intake.' + workId,
-      severity: 'info',
-      title: '工作已受理',
-      summary: work.title,
-      actorId,
     });
   }
   async function allowedWorkModels(work: { orgId: string; teamId?: string | null; projectId: string }) {
@@ -5811,7 +5831,7 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
           id: b.policy.id,
           entityType: 'usage',
           ...(b.policy.scopeType === 'team' && teamId ? { teamId } : {}),
-          title: `预算使用：${b.policy.scopeType} (${b.policy.currency})`,
+          title: `预算使用：${budgetScopeNames[b.policy.scopeType]} (${b.policy.currency})`,
           summary: '请前往预算页查看授权范围内的团队 API 用量。',
           url: '/admin/budgets',
           requiredPermission: 'cost.view',
@@ -8597,18 +8617,15 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
         const { title, summary, certExpiresAt } = alert;
         const topic = node ? 'environment.node' : 'security.account';
         const actionUrl = node ? '/machines?node=' + encodeURIComponent(node.nodeCode || node.id) : '/?profile=pat';
-        const previous = await todoNotificationService.listNotifications({
-          orgId,
-          recipientMemberId: memberId,
-          includeArchived: true,
-        });
         if (
-          previous.some(
-            (n) =>
-              n.topic === topic &&
-              (!node || (n.actionUrl === actionUrl && (n.title === title || n.title === '节点离线或证书即将过期'))) &&
-              Date.parse(n.createdAt) > now - 86400000,
-          )
+          await entryRepository.hasWarningSince({
+            orgId,
+            recipientMemberId: memberId,
+            topic,
+            warningKey: alert.warningKey,
+            since: alert.since,
+            ...(node ? { legacy: { actionUrl, title } } : {}),
+          })
         )
           return;
         await todoNotificationService.createNotification({
@@ -8617,6 +8634,8 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
           recipientMemberId: memberId,
           topic,
           title,
+          actionLabel: alert.actionLabel,
+          warningKey: alert.warningKey,
           teamId: node?.teamIds.length === 1 ? node.teamIds[0] : undefined,
           actionUrl,
           ...(node?.nodeCode ? { nodeCode: node.nodeCode } : {}),
@@ -8628,19 +8647,16 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
       };
       for (const node of await environmentRepository.listNodes(orgId)) {
         if (!node.ownerMemberId || node.certRevokedAt) continue;
-        for (const alert of nodeWarnings(node, now)) {
+        for (const alert of nodeWarnings(node, now, nodeGrpcCfg?.heartbeatTimeoutMs)) {
           await warn(node.ownerMemberId, alert, node);
         }
       }
-      const soon = (date: string, days: number) => Date.parse(date) > now && Date.parse(date) - now <= days * 86400000;
       for (const user of await identityDirectoryRepo.listMembers(orgId)) {
-        if (
-          !user.deactivatedAt &&
-          (await personalSettingsRepo.listPersonalAccessTokens(orgId, user.id)).some(
-            (t) => !t.revokedAt && soon(t.expiresAt, 7),
-          )
-        )
-          await warn(user.id, { title: '访问令牌即将到期', summary: '请登录工作台核查' });
+        if (user.deactivatedAt) continue;
+        for (const token of await personalSettingsRepo.listPersonalAccessTokens(orgId, user.id)) {
+          const alert = patWarning(token, now);
+          if (alert) await warn(user.id, alert);
+        }
       }
       scanned.set(orgId, now);
     } finally {
@@ -8672,12 +8688,11 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
         await todoNotificationService.runReminderAndEscalationScan({
           orgId,
           requestId: newId('req'),
-          resolveOrgAdminIds: () =>
-            roles.filter((a) => a.scopeType === 'organization' && a.roleCode === 'org_admin').map((a) => a.memberId),
-          resolveTeamLeadIds: (team) =>
-            roles
-              .filter((a) => a.scopeType === 'team' && a.scopeRefId === team && a.roleCode === 'team_lead')
-              .map((a) => a.memberId),
+          ...escalationRecipients(
+            roles,
+            () => identityDirectoryRepo.listMembers(orgId),
+            async (id) => (await orchestrationRepository.findWorkById(orgId, id))?.triggerMemberId,
+          ),
         });
         await scanAccountWarnings(orgId);
       } catch {

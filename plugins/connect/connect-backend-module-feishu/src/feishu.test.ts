@@ -1,4 +1,5 @@
 // Unit tests for Feishu provider adapter, interactive cards, signature verification, and resumable long-connection reconnect (SF-7 T003, D-3, R-connect-007, TC-NTF-001, TC-REL-003).
+import { serializeFeishuOpenPlatformCard } from './feishu-client.js';
 import { createHash } from 'node:crypto';
 import type { FeishuCardActionEvent } from '@fasrun/plugin-connect-common';
 import { createFeishuSimulator, type FeishuSimulator } from '@fasrun/test-utils';
@@ -328,4 +329,33 @@ it('rejects invalid ids, truncated group membership and mixed tenants across pag
     { items: [{ ...first, member_id: 'ou_2' }], has_more: false },
   );
   expect(await adapter.listChatMembers!('oc_1')).toEqual(['ou_1', 'ou_2']);
+});
+
+it('separates card headings, body and meaningful actions', () => {
+  const item = {
+    title: '权限变更',
+    summary: '管理员已授予角色',
+    severity: 'info' as const,
+    actionUrl: 'https://portal.test/?profile=roles',
+    actionLabel: '查看我的权限',
+  };
+  const single = serializeFeishuOpenPlatformCard(
+    buildFeishuNotificationCard({ heading: '你的角色权限已变更', items: [item] }),
+  );
+  expect(single.header.title.content).toBe('你的角色权限已变更');
+  expect(single.body.elements).toMatchObject([
+    { content: item.summary },
+    { tag: 'button', text: { content: '查看我的权限' } },
+  ]);
+  const multi = serializeFeishuOpenPlatformCard(
+    buildFeishuNotificationCard({
+      heading: '聚合',
+      items: [
+        { title: '节点离线', summary: '节点已离线', severity: 'warning', actionUrl: 'https://portal.test/nodes' },
+        ...['/', '', 'https://portal.test/'].map((actionUrl) => ({ ...item, actionUrl })),
+      ],
+    }),
+  );
+  expect(multi.header.title.content).toBe('Fasrun 通知汇总（4 条）');
+  expect(multi.body.elements.filter((e) => e['tag'] === 'button')).toMatchObject([{ text: { content: '查看详情' } }]);
 });

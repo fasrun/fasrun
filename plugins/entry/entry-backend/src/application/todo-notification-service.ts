@@ -1,10 +1,11 @@
 // Separated todo & notification orchestration service: 3-way atomic sync, reminder & L1/L2 escalation, 5-min coalescing outbox, and team pending limits (SF-7 T004, D-4, R-entry-004).
 import type { AuditService } from '@fasrun/backend-plugin-api';
-import { ErrorCodes, FasrunError } from '@fasrun/contracts-core';
+import { ErrorCodes, FasrunError, formatWorkKey, parseDisplayCode } from '@fasrun/contracts-core';
 import {
   entryTitle,
   defaultNotificationChannels,
   mandatoryNotification,
+  optionalFeishuDelivery,
   mandatoryDelivery,
   NotificationActionUrlSchema,
   normalizeNotificationEventType,
@@ -210,6 +211,20 @@ export async function publishTodoResolution(
   return syncResults;
 }
 
+const todoActions = {
+  spec_review: ['待确认规格', '前往评审规格'],
+  merge_approval: ['待确认合并', '前往确认合并'],
+  code_review: ['待评审代码', '前往评审代码'],
+  acceptance: ['待验收', '前往验收'],
+  waiting_input: ['执行器向你提问', '回复澄清'],
+  needs_human: ['执行异常需介入', '前往处理'],
+  release_approval: ['待审批超预算放行', '前往审批'],
+  ci_release: ['待确认 CI 放行', '前往确认放行'],
+  plugin_review: ['待评审插件', '前往评审'],
+  policy_confirm: ['待确认策略', '前往确认'],
+  work_transfer: ['待转交工作', '前往转交'],
+} as const;
+
 export function createTodoNotificationService(options: CreateTodoNotificationServiceOptions): TodoNotificationService {
   const clock = options.clock ?? (() => new Date());
   const publish = eventPublisher(options);
@@ -218,7 +233,13 @@ export function createTodoNotificationService(options: CreateTodoNotificationSer
   const defaultReminderLeadMs = options.defaultReminderLeadMs ?? DEFAULT_REMINDER_LEAD_MS;
   const defaultL2GraceMs = options.defaultL2GraceMs ?? DEFAULT_L2_GRACE_MS;
 
-  async function deliveryChannels(orgId: string, memberId: string, topic: string, requested?: readonly string[]) {
+  async function deliveryChannels(
+    orgId: string,
+    memberId: string,
+    topic: string,
+    defaultFeishu: boolean,
+    requested?: readonly string[],
+  ) {
     const eventType = normalizeNotificationEventType(topic);
     // Keep existing per-event organization policy ahead of the personal grouping.
     const specific = topic === eventType ? undefined : await options.repository.getPreference(orgId, memberId, topic);
@@ -227,9 +248,12 @@ export function createTodoNotificationService(options: CreateTodoNotificationSer
       : ((await options.repository.getPreference(orgId, memberId, eventType)) ?? specific);
     const feishu = await options.feishuAvailable?.(orgId, memberId);
     const mandatory = mandatoryDelivery(topic);
+    const defaults = defaultNotificationChannels(mandatory ? topic : eventType, feishu && defaultFeishu);
     const chosen = mandatory
-      ? defaultNotificationChannels(topic, feishu)
-      : (pref?.channels ?? requested ?? defaultNotificationChannels(eventType, feishu));
+      ? optionalFeishuDelivery(topic) && pref?.channels.includes('feishu')
+        ? [...defaults, 'feishu']
+        : defaults
+      : (pref?.channels ?? requested ?? defaults);
     return [
       ...new Set(
         chosen.filter(
@@ -249,15 +273,31 @@ export function createTodoNotificationService(options: CreateTodoNotificationSer
     actorId: string,
     kind: string,
     level?: number,
+    transferReason?: string,
   ) {
+    const [subject, actionLabel] =
+      topic === 'todo.work_transfer'
+        ? todoActions.work_transfer
+        : todo.gateId.startsWith('intake:') && todo.kind === 'waiting_input'
+          ? ['待确认受理', '前往确认受理']
+          : todoActions[todo.kind];
     const title =
       topic === 'todo.reminder'
-        ? '待办即将到期'
+        ? subject + ' · 即将到期'
         : topic === 'todo.escalated'
-          ? '待办已升级'
-          : topic === 'todo.work_transfer'
-            ? '工作转交'
-            : '待办提醒';
+          ? subject + ' · 已升级'
+          : subject;
+    const code = todo.todoCode ? parseDisplayCode(todo.todoCode) : undefined;
+    const workKey = todo.workKey ?? (code?.kind === 'todo' && code.workSeq ? formatWorkKey(code.workSeq) : undefined);
+    const reason = todo.decisionCard.blockingReason.trim();
+    const summary = [
+      workKey,
+      todo.title,
+      transferReason?.trim() ? '交接原因：' + Array.from(transferReason.trim()).slice(0, 200).join('') : '',
+      reason && reason !== todo.title ? Array.from(reason).slice(0, 300).join('') : '',
+    ]
+      .filter(Boolean)
+      .join(' · ');
     await createNotification(
       {
         orgId: todo.orgId,
@@ -267,8 +307,9 @@ export function createTodoNotificationService(options: CreateTodoNotificationSer
         topic,
         actorId,
         title: entryTitle(title),
-        summary: todo.title,
-        severity: level ? 'warning' : 'info',
+        summary,
+        actionLabel,
+        severity: level || topic === 'todo.needs_human' || topic === 'todo.release_approval' ? 'warning' : 'info',
         urgent: true,
         actionUrl: '/todos?todo=' + encodeURIComponent(todo.id),
       },
@@ -292,7 +333,13 @@ export function createTodoNotificationService(options: CreateTodoNotificationSer
   }
   async function createNotification(input: CreateNotificationInput, extra?: Record<string, unknown>) {
     const now = clock();
-    const channels = await deliveryChannels(input.orgId, input.recipientMemberId, input.topic, input.externalChannels);
+    const channels = await deliveryChannels(
+      input.orgId,
+      input.recipientMemberId,
+      input.topic,
+      input.defaultFeishu ?? true,
+      input.externalChannels,
+    );
     const deliveryStatus: Record<string, 'delivered' | 'pending' | 'failed'> = { workbench: 'delivered' };
     for (const ch of channels) {
       if (ch !== 'workbench') deliveryStatus[ch] = 'pending';
@@ -314,6 +361,8 @@ export function createTodoNotificationService(options: CreateTodoNotificationSer
     const created = await options.repository.insertNotification({
       teamId,
       actionUrl,
+      ...(input.actionLabel ? { actionLabel: input.actionLabel } : {}),
+      ...(input.warningKey ? { warningKey: input.warningKey } : {}),
       orgId: input.orgId,
       recipientMemberId: input.recipientMemberId,
       topic: input.topic,
@@ -355,6 +404,7 @@ export function createTodoNotificationService(options: CreateTodoNotificationSer
           ...extra,
           teamId,
           actionUrl,
+          ...(input.actionLabel ? { actionLabel: input.actionLabel } : {}),
           ...(input.nodeCode ? { nodeCode: input.nodeCode } : {}),
           ...(input.certExpiresAt ? { certExpiresAt: input.certExpiresAt } : {}),
           notificationId: created.id,
@@ -394,7 +444,7 @@ export function createTodoNotificationService(options: CreateTodoNotificationSer
         teamId: input.teamId,
         kind: input.kind,
         title: entryTitle(input.title),
-        assigneeMemberIds,
+        assigneeMemberIds: [...new Set(assigneeMemberIds)],
         decisionCard: input.decisionCard,
         changeSummarySinceLastView: input.changeSummarySinceLastView ?? [],
         deadlineAt: input.deadlineAt ? new Date(input.deadlineAt) : null,
@@ -403,7 +453,7 @@ export function createTodoNotificationService(options: CreateTodoNotificationSer
       });
 
       // Todos are urgent and NEVER coalesced in external outbox delivery (R-entry-004.S2).
-      for (const assigneeId of created.assigneeMemberIds) {
+      for (const assigneeId of new Set(created.assigneeMemberIds)) {
         await deliverTodo('todo.' + created.kind, created, assigneeId, input.actorId, 'todo_created');
       }
 
@@ -578,7 +628,7 @@ export function createTodoNotificationService(options: CreateTodoNotificationSer
           const reminded = await options.repository.markTodoReminded(input.orgId, todo.id, now);
           if (reminded) {
             remindedTodoIds.push(todo.id);
-            for (const memberId of todo.assigneeMemberIds) {
+            for (const memberId of new Set(todo.assigneeMemberIds)) {
               await deliverTodo('todo.reminder', todo, memberId, 'system:entry-escalation', 'todo_deadline_reminder');
             }
             await options.audit.record(
@@ -592,7 +642,7 @@ export function createTodoNotificationService(options: CreateTodoNotificationSer
 
         // 2. Overdue L1 escalation (team lead) -> added to team lead's pending todos + urgent non-coalesced outbox + audit.
         if (nowMs >= deadlineMs && todo.escalationLevel === 0) {
-          const teamLeads = [...(await input.resolveTeamLeadIds(todo.teamId))];
+          const teamLeads = [...new Set(await input.resolveTeamLeadIds(todo.teamId, todo))];
           const escalated = await options.repository.escalateTodo({
             orgId: input.orgId,
             todoId: todo.id,
@@ -633,7 +683,7 @@ export function createTodoNotificationService(options: CreateTodoNotificationSer
 
         // 3. Overdue L2 escalation (org admin) after l2GraceMs past deadline -> added to org admin's pending todos + audit.
         if (nowMs >= deadlineMs + l2GraceMs && todo.escalationLevel === 1) {
-          const orgAdmins = [...(await input.resolveOrgAdminIds())];
+          const orgAdmins = [...new Set(await input.resolveOrgAdminIds(todo))];
           const escalated = await options.repository.escalateTodo({
             orgId: input.orgId,
             todoId: todo.id,
@@ -730,7 +780,13 @@ export function createTodoNotificationService(options: CreateTodoNotificationSer
     async upsertPreference(input) {
       const existing = await options.repository.getPreference(input.orgId, input.memberId, input.eventType);
       if (
-        (mandatoryNotification(input.eventType) && !input.mandatory) ||
+        (mandatoryNotification(input.eventType) &&
+          !input.mandatory &&
+          !(
+            optionalFeishuDelivery(input.eventType) &&
+            input.channels.includes('workbench') &&
+            input.channels.includes('email')
+          )) ||
         (existing?.mandatory &&
           (input.channels.length === 0 || existing.channels.some((c) => !input.channels.includes(c))))
       ) {
@@ -916,10 +972,10 @@ export function createTodoNotificationService(options: CreateTodoNotificationSer
 
     async reassignTodo(input) {
       const now = clock();
-      const updated = await options.repository.reassignTodo({
+      const result = await options.repository.reassignTodo({
         orgId: input.orgId,
         todoId: input.todoId,
-        assigneeMemberIds: input.assigneeMemberIds,
+        assigneeMemberIds: [...new Set(input.assigneeMemberIds)],
         ...(input.escalatedToMemberIds !== undefined ? { escalatedToMemberIds: input.escalatedToMemberIds } : {}),
         ...(input.escalationLevel !== undefined ? { escalationLevel: input.escalationLevel } : {}),
         changeSummaryEntry: {
@@ -929,36 +985,47 @@ export function createTodoNotificationService(options: CreateTodoNotificationSer
         },
         now,
       });
-      if (updated) {
-        for (const member of updated.assigneeMemberIds)
-          await deliverTodo('todo.work_transfer', updated, member, input.actorId, 'todo_reassigned');
-        publish(input.orgId, 'todo.count_changed', {
-          teamId: updated.teamId,
-          assigneeMemberIds: updated.assigneeMemberIds,
-        });
-        await options.audit.record(
-          { orgId: input.orgId, actorId: input.actorId, requestId: input.requestId },
-          'entry.todo_reassigned',
-          {
-            todoId: updated.id,
-            workId: updated.workId,
-            gateId: updated.gateId,
-            assigneeMemberIds: updated.assigneeMemberIds,
-            escalatedToMemberIds: updated.escalatedToMemberIds,
-            escalationLevel: updated.escalationLevel,
-            reason: input.reason,
-          },
+      if (!result) return undefined;
+      const { todo: updated, previousAssigneeMemberIds } = result;
+      const prior = new Set(previousAssigneeMemberIds);
+      for (const member of new Set(updated.assigneeMemberIds)) {
+        if (prior.has(member) || member === input.actorId) continue;
+        await deliverTodo(
+          'todo.work_transfer',
+          updated,
+          member,
+          input.actorId,
+          'todo_reassigned',
+          input.escalationLevel,
+          input.reason,
         );
-        publish(input.orgId, 'todo.updated', {
-          action: 'reassigned',
-          teamId: updated.teamId,
+      }
+      publish(input.orgId, 'todo.count_changed', {
+        teamId: updated.teamId,
+        assigneeMemberIds: updated.assigneeMemberIds,
+      });
+      await options.audit.record(
+        { orgId: input.orgId, actorId: input.actorId, requestId: input.requestId },
+        'entry.todo_reassigned',
+        {
           todoId: updated.id,
           workId: updated.workId,
           gateId: updated.gateId,
           assigneeMemberIds: updated.assigneeMemberIds,
+          escalatedToMemberIds: updated.escalatedToMemberIds,
           escalationLevel: updated.escalationLevel,
-        });
-      }
+          reason: input.reason,
+        },
+      );
+      publish(input.orgId, 'todo.updated', {
+        action: 'reassigned',
+        teamId: updated.teamId,
+        todoId: updated.id,
+        workId: updated.workId,
+        gateId: updated.gateId,
+        assigneeMemberIds: updated.assigneeMemberIds,
+        escalationLevel: updated.escalationLevel,
+      });
       return updated;
     },
   };

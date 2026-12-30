@@ -24,7 +24,7 @@ export function notificationDestination(item: NotificationItem) {
 }
 
 function formatLegacyAlert(item: NotificationItem, msg: (label: string) => string) {
-  if (item.topic === 'identity.role_assigned' || item.topic === 'identity.role_revoked') {
+  if (!item.actionLabel && (item.topic === 'identity.role_assigned' || item.topic === 'identity.role_revoked')) {
     return { ...item, summary: roleNotificationLabel(item.summary) };
   }
   // Legacy alerts stored the node link but did not distinguish the two triggers.
@@ -81,7 +81,12 @@ export function NotificationContent({
         {children}
       </header>
       {onOpen ? (
-        <button className="fr-notice-link notice-summary" type="button" title={msg('前往关联页面')} onClick={onOpen}>
+        <button
+          className="fr-notice-link notice-summary"
+          type="button"
+          title={item.actionLabel ?? msg('前往关联页面')}
+          onClick={onOpen}
+        >
           <span className="notice-body" ref={overflowTooltip} title="">
             {text}
           </span>

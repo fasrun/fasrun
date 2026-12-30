@@ -440,6 +440,8 @@ export function createAuthzService(options: {
           assignmentId: revoked.id,
           memberId: revoked.memberId,
           roleCode: revoked.roleCode,
+          scopeType: revoked.scopeType,
+          scopeRefId: revoked.scopeRefId,
         },
       );
     },

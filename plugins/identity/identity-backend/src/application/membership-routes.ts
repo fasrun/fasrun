@@ -1165,7 +1165,13 @@ export function membershipRoutes(
       return target;
     });
     await checkApprovers(o, m.orgId, [role.memberId], [role.roleCode]);
-    await service.audit(m, 'role_revoked', { assignmentId: id, memberId: role.memberId, roleCode: role.roleCode });
+    await service.audit(m, 'role_revoked', {
+      assignmentId: id,
+      memberId: role.memberId,
+      roleCode: role.roleCode,
+      scopeType: role.scopeType,
+      scopeRefId: role.scopeRefId,
+    });
     return { ok: true };
   });
   route('POST', '/teams', 'admin', async ({ m, body }) =>
@@ -1189,8 +1195,9 @@ export function membershipRoutes(
       return { team };
     }),
   );
-  route('PATCH', '/teams/:id', 'lead', async ({ m, id, body }) =>
-    invitationTransaction(db, m.orgId, async (s) => {
+  route('PATCH', '/teams/:id', 'lead', async ({ m, id, body }) => {
+    const { team, roleChanges } = await invitationTransaction(db, m.orgId, async (s) => {
+      const roleChanges: { action: 'role_assigned' | 'role_revoked'; memberId: string; assignmentId: string }[] = [];
       if (!m.teams.includes(id)) denied();
       const input = teamForm
         .partial()
@@ -1204,14 +1211,22 @@ export function membershipRoutes(
         .parse(body);
       if ((input.leadMemberId !== undefined || input.revokePreviousLead) && !m.admin) denied();
       if (input.leadMemberId !== undefined) {
+        let added = false;
         if (input.leadMemberId) {
           const person = await s.directory.getMemberById(m.orgId, input.leadMemberId);
           if (!person || person.deactivatedAt) denied();
-          await grant(s, m, person.id, 'team_lead', [id]);
+          const hasRole = (await s.roles.listActiveRoleAssignments(m.orgId, person.id)).some(
+            (a) => a.roleCode === 'team_lead' && a.scopeType === 'team' && a.scopeRefId === id,
+          );
+          if (!hasRole) await grant(s, m, person.id, 'team_lead', [id]);
+          added = !hasRole;
         }
         const leads = (await s.roles.listAllActiveRoleAssignments(m.orgId)).filter(
           (a) => a.roleCode === 'team_lead' && a.scopeType === 'team' && a.scopeRefId === id,
         );
+        const assigned = added && leads.find((a) => a.memberId === input.leadMemberId);
+        if (assigned)
+          roleChanges.push({ action: 'role_assigned', memberId: assigned.memberId, assignmentId: assigned.id });
         const designated = (await s.directory.listTeams(m.orgId)).find((t) => t.id === id)?.leadMemberId;
         const roster = await teamDepartments(s.db, m.orgId, id).read();
         const activeLeads = roster.members.filter((p) => !p.deactivatedAt && leads.some((a) => a.memberId === p.id));
@@ -1220,12 +1235,7 @@ export function membershipRoutes(
           const assignment = leads.find((a) => a.memberId === previous.id)!;
           if (assignment.source === 'group') denied();
           await s.roles.revokeRoleAssignment(m.orgId, assignment.id);
-          await service.audit(m, 'role_revoked', {
-            assignmentId: assignment.id,
-            memberId: previous.id,
-            scopeRefId: id,
-            roleCode: 'team_lead',
-          });
+          roleChanges.push({ action: 'role_revoked', assignmentId: assignment.id, memberId: previous.id });
         }
       }
       if (input.slug && (await s.directory.listTeams(m.orgId)).some((t) => t.id !== id && t.slug === input.slug))
@@ -1255,9 +1265,12 @@ export function membershipRoutes(
         ...changes,
         ...(logoPng !== undefined ? { logoChanged: true } : {}),
       });
-      return { team };
-    }),
-  );
+      return { team, roleChanges };
+    });
+    for (const { action, ...fields } of roleChanges)
+      await service.audit(m, action, { ...fields, scopeType: 'team', scopeRefId: id, roleCode: 'team_lead' });
+    return { team };
+  });
   route('POST', '/teams/:id/deactivate', 'admin', async ({ m, id }) => {
     const result = await invitationTransaction(db, m.orgId, async (s) => {
       const { team, approvers } = await deactivateTeam(s, m, id);

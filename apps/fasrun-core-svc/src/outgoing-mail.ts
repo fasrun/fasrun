@@ -14,10 +14,12 @@ function describe(payload: Record<string, unknown>): [MailScenario, string] {
   const topic = normalizeNotificationEventType(typeof payload['topic'] === 'string' ? payload['topic'] : '');
   if (payload['escalationLevel']) return ['todo_escalation_l1_l2', 'todo.due'];
   if (topic === 'governance.budget') return ['budget_hard_limit_release', topic];
+  if (topic === 'identity.role') return ['identity_role_changed', topic];
   if (topic === 'member.welcome') return ['member_welcome_invite', topic];
   if (topic === 'environment.node') return ['node_health_cert_alert', topic];
   if (topic === 'security.account') return ['security_pat_account_alert', topic];
-  if (topic === 'todo.waiting_input' || topic === 'todo.needs_human') return ['work_clarification_urgent', topic];
+  if (topic === 'todo.needs_human') return ['work_needs_human_urgent', topic];
+  if (topic === 'todo.waiting_input') return ['work_clarification_urgent', topic];
   if (topic.startsWith('todo.')) return ['todo_approval_urgent', topic];
   return ['daily_workbench_digest', topic || 'work.digest'];
 }
@@ -185,19 +187,26 @@ export function outgoingMail(options: {
       ? request.kind === 'platform'
         ? '/admin/platform/settings'
         : '/admin/mail'
-      : scenario.startsWith('todo') || scenario.startsWith('work_') || scenario.startsWith('budget')
-        ? todoId
-          ? '/todos?todo=' + todoId
-          : '/todos'
-        : scenario.startsWith('node')
-          ? nodeCode
-            ? '/machines?node=' + nodeCode
-            : '/machines'
-          : scenario.startsWith('security')
-            ? '/?profile=pat'
-            : '/';
+      : scenario === 'identity_role_changed'
+        ? '/?profile=roles'
+        : scenario === 'member_welcome_invite' && entry
+          ? '/?welcome=' + encodeURIComponent(entry.orgId)
+          : scenario.startsWith('todo') || scenario.startsWith('work_') || scenario.startsWith('budget')
+            ? todoId
+              ? '/todos?todo=' + todoId
+              : '/todos'
+            : scenario.startsWith('node')
+              ? nodeCode
+                ? '/machines?node=' + nodeCode
+                : '/machines'
+              : scenario.startsWith('security')
+                ? '/?profile=pat'
+                : '/';
     const message = renderEmail({
-      scenario: batch.length > 1 && scenario !== 'node_health_cert_alert' ? 'daily_workbench_digest' : scenario,
+      scenario:
+        batch.length > 1 && scenario !== 'node_health_cert_alert' && scenario !== 'identity_role_changed'
+          ? 'daily_workbench_digest'
+          : scenario,
       mandatory: policy?.mandatory,
       reference: reference ?? nodeCode,
       deadline: batch.length === 1 && typeof deadline === 'string' ? deadline : undefined,

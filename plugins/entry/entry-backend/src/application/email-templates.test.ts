@@ -17,8 +17,10 @@ const links = {
 };
 describe('mail', () => {
   for (const scenario of [
+    'identity_role_changed',
     'todo_approval_urgent',
     'work_clarification_urgent',
+    'work_needs_human_urgent',
     'todo_escalation_l1_l2',
     'budget_hard_limit_release',
     'daily_workbench_digest',
@@ -32,6 +34,11 @@ describe('mail', () => {
       for (const locale of ['zh-CN', 'zh-TW', 'en'] as const) {
         const m = renderEmail({ scenario, locale, ...links });
         subjects.add(m.subject);
+        if (scenario === 'work_needs_human_urgent' && locale === 'zh-CN') {
+          expect(m.subject).toContain('工作执行异常，需人工介入');
+          expect(m.text).toContain('前往工作台处理');
+          expect(m.html).not.toContain('回复澄清');
+        }
         expect(m.text).toContain(m.subject.slice('Fasrun · '.length));
         expect(m.html).toContain('prefers-color-scheme: dark');
         expect(m.html).toContain('&amp;');

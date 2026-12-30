@@ -393,7 +393,6 @@ export function createPlatformAdminService(options: CreatePlatformAdminServiceOp
         },
       );
 
-      await options.onWelcome?.(firstAdmin.orgId, firstAdmin.id);
       const invitations = await options.inviteAdmin?.(firstAdmin, input.actorId, input.requestId);
       return { organization: summary, firstAdmin, ...(invitations ? { invitations } : {}) };
     },

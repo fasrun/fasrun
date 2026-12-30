@@ -1,4 +1,5 @@
 // Real PostgreSQL RLS + CoreHost integration tests for workbench work creation, DBOS scheduled task rules, offboarding work transfer, and dispatch queue/budget release (SF-8 T004, D-4, R-orchestration-010, TC-ID-003, TC-TEAM-001).
+import { sendWorkDigest, workReviewer } from './work-lifecycle.js';
 import { fileURLToPath } from 'node:url';
 import {
   createDatabaseService,
@@ -310,6 +311,9 @@ describe('Orchestration Workbench, Scheduled Task Rules, Offboarding Transfer & 
     expect(trig1.work.triggerMemberId).toBe(serviceAccount.id);
     expect(trig1.work.authorizationRecordId).toBe(createdRule.preAuthorizationRecordId);
     expect(trig1.work.scheduleRuleId).toBe(createdRule.id);
+    expect(workReviewer(trig1.work, createdRule)).toBe(teamLead.id);
+    expect(workReviewer(trig1.work)).toBeUndefined();
+    expect(workReviewer({ triggerMemberId: alice.id, scheduleRuleId: null })).toBe(alice.id);
 
     // Trigger #2 while previous scheduled work is still active -> skipped_previous_active
     const trig2Res = await server.inject({
@@ -330,6 +334,23 @@ describe('Orchestration Workbench, Scheduled Task Rules, Offboarding Transfer & 
       workId: trig1.work.id,
       status: 'completed',
     });
+    await sendWorkDigest(
+      host.todoNotificationService,
+      trig1.work,
+      workReviewer(trig1.work, createdRule),
+      serviceAccount.id,
+    );
+    const digests = async (recipientMemberId: string) =>
+      (await host.todoNotificationService.listNotifications({ orgId: orgA.id, recipientMemberId })).filter(
+        (n) => n.topic === 'work.digest' && n.workId === trig1.work.id,
+      );
+    expect(await digests(teamLead.id)).toHaveLength(1);
+    expect(await digests(serviceAccount.id)).toHaveLength(0);
+    expect(
+      (await host.todoNotificationService.listOutboxEntries(orgA.id)).some(
+        (o) => o.recipientMemberId === serviceAccount.id,
+      ),
+    ).toBe(false);
     await host.todoNotificationService.configureTeamPendingLimit({
       orgId: orgA.id,
       teamId: teamCore.id,

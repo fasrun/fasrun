@@ -146,6 +146,7 @@ export {
 
 export function normalizeNotificationEventType(topic: string): string {
   const category = topic.split('.').slice(0, 2).join('.');
+  if (category === 'identity.role_assigned' || category === 'identity.role_revoked') return 'identity.role';
   if (category === 'todo.release_approval') return 'governance.budget';
   if (category.includes('ci_repair')) return 'todo.needs_human';
   if (category.startsWith('intake.')) return 'todo.waiting_input';
@@ -170,7 +171,19 @@ export function normalizeNotificationEventType(topic: string): string {
 /** Default delivery channels when a member has not chosen an override. */
 export function defaultNotificationChannels(eventType: string, feishu = false): string[] {
   const channels = ['workbench'];
-  if (feishu) channels.push('feishu');
+  if (
+    feishu &&
+    [
+      'todo.review',
+      'todo.waiting_input',
+      'todo.needs_human',
+      'todo.due',
+      'governance.budget',
+      'environment.node',
+      'identity.role',
+    ].includes(normalizeNotificationEventType(eventType))
+  )
+    channels.push('feishu');
   if (
     mandatoryDelivery(eventType) ||
     ['todo.needs_human', 'todo.due', 'environment.node', 'governance.budget', 'work.digest'].includes(eventType)
@@ -178,8 +191,12 @@ export function defaultNotificationChannels(eventType: string, feishu = false): 
     channels.push('email');
   return channels;
 }
+// Account notices require workbench and email, but Feishu is opt-in.
+export function optionalFeishuDelivery(topic: string) {
+  return topic === 'security.account' || topic === 'member.welcome';
+}
 export function mandatoryNotification(topic: string) {
-  return ['security.account', 'member.welcome', 'todo.escalated'].includes(topic);
+  return optionalFeishuDelivery(topic) || topic === 'todo.escalated';
 }
 export function mandatoryDelivery(topic: unknown) {
   return typeof topic === 'string' && (mandatoryNotification(topic) || topic === 'todo.release_approval');

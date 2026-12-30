@@ -1,6 +1,10 @@
 import { TimezoneSelect } from '@fasrun/plugin-identity-web';
 import type { MemberOptions } from '@fasrun/plugin-identity-common';
-import { defaultNotificationChannels, mandatoryNotification } from '@fasrun/plugin-entry-common';
+import {
+  defaultNotificationChannels,
+  mandatoryNotification,
+  optionalFeishuDelivery,
+} from '@fasrun/plugin-entry-common';
 import { useEffect, useRef, useState } from 'react';
 import {
   Input,
@@ -60,6 +64,7 @@ const events = [
   ['todo.due', '到期提醒'],
   ['governance.budget', '预算放行'],
   ['environment.node', '节点健康'],
+  ['identity.role', '角色与权限变更'],
   ['work.digest', '工作摘要'],
   ['security.account', '账号安全'],
   ['member.welcome', '欢迎通知'],
@@ -113,7 +118,7 @@ export function ProfileCenter(props: Props) {
   const [confirm, ask] = useState<{ label: string; run: () => Promise<void> }>();
   const [issues, manage] = useState<ExternalAccountLink>();
   const [device, pair] = useState<{ code: string; interval: number; id: string; mode?: 'connector' }>();
-  const [roles, show] = useState(false);
+  const [roles, show] = useState(props.initial === 'roles');
   const [revision, reload] = useState(0);
   const active = useRef(false);
   const writing = useRef(false);
@@ -628,6 +633,7 @@ export function ProfileCenter(props: Props) {
                       'Due soon',
                       'Budget',
                       'Nodes',
+                      'Role and permission changes',
                       'Digest',
                       'Account security',
                       'Welcome',
@@ -640,6 +646,7 @@ export function ProfileCenter(props: Props) {
                       '到期提醒',
                       '預算放行',
                       '節點健康',
+                      '角色與權限變更',
                       '工作摘要',
                       '帳號安全',
                       '歡迎通知',
@@ -664,7 +671,13 @@ export function ProfileCenter(props: Props) {
                             aria-label={event + ' ' + ch}
                             type="checkbox"
                             disabled={
-                              ch === 'workbench' || busy || loading || mandatory || !available[ch] || channelError
+                              ch === 'workbench' ||
+                              busy ||
+                              loading ||
+                              (mandatory &&
+                                !(ch === 'feishu' && optionalFeishuDelivery(id) && !preference?.mandatory)) ||
+                              !available[ch] ||
+                              channelError
                             }
                             checked={ch === 'workbench' || (available[ch] && channels.includes(ch))}
                             onChange={(e) => {

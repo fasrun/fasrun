@@ -364,7 +364,9 @@ describe('Governance Budgets, Dual-Control Security Policies & Audit Query/Expor
 
     // Verify todo created for team_lead/budget_admin & approve via budget.release
     const pendingTodos = await host.todoNotificationService.listTodos({ orgId: orgA.id, status: 'pending' });
-    expect(pendingTodos.some((t) => t.kind === 'release_approval' && t.gateId === blockedEval.releaseId)).toBe(true);
+    expect(pendingTodos.find((t) => t.kind === 'release_approval' && t.gateId === blockedEval.releaseId)?.title).toBe(
+      '超预算放行审批：组织预算达强制上限',
+    );
 
     expect(
       pendingTodos

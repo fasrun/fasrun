@@ -1156,8 +1156,13 @@ function Workspace({
         if (normalized === '/admin/members' && incoming.get('action') === 'create')
           window.dispatchEvent(new Event('fasrun:create-team'));
         const profile = incoming.get('profile');
-        if (profile === 'pat' || profile === 'notifications') {
-          setSettingsTab(profile);
+        if (
+          profile === 'pat' ||
+          profile === 'notifications' ||
+          profile === 'roles' ||
+          incoming.get('welcome') === orgId
+        ) {
+          setSettingsTab(profile ?? 'profile');
           shell.open('profile');
         }
         afterNavigation?.();
@@ -1197,8 +1202,9 @@ function Workspace({
   }, [admin, toast]);
   useEffect(() => {
     if (!live) return;
-    const tab = new URLSearchParams(window.location.search).get('profile');
-    if (tab === 'notifications' || tab === 'pat') {
+    const params = new URLSearchParams(window.location.search);
+    const tab = params.get('profile') ?? (params.get('welcome') === orgId ? 'profile' : null);
+    if (tab === 'notifications' || tab === 'pat' || tab === 'roles' || tab === 'profile') {
       setSettingsTab(tab);
       shell.open('profile');
     }
@@ -1208,6 +1214,7 @@ function Workspace({
     if (profileWasOpen.current && panel !== 'profile' && syncBrowserUrl) {
       const url = new URL(window.location.href);
       url.searchParams.delete('profile');
+      url.searchParams.delete('welcome');
       window.history.replaceState(null, '', url);
     }
     profileWasOpen.current = panel === 'profile';
@@ -3826,7 +3833,7 @@ function Workspace({
           {panel === 'profile' && (
             <ProfileCenter
               {...profileProps}
-              key={JSON.stringify([orgId, persona.memberId])}
+              key={JSON.stringify([orgId, persona.memberId, settingsTab])}
               close={dismiss}
               {...(!live ? { switchView: openSettings } : {})}
             />

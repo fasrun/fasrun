@@ -162,3 +162,40 @@ it('sends direct and aggregated mandatory mail during quiet hours while deferrin
   expect(deliver).toHaveBeenCalledTimes(2);
   expect(deferOutbox).toHaveBeenCalledWith('org', '2', new Date('2026-12-21T08:00:00Z'), 1);
 });
+
+it('sends one actionable notice per unique assignee with the work reference and reason', async () => {
+  const insertNotification = vi.fn((row: object) => Promise.resolve(row));
+  const service = createTodoNotificationService({
+    audit: { record: vi.fn() },
+    repository: {
+      insertTodo: (input: object) => Promise.resolve({ ...input, id: 'tod_1', todoCode: 'TDO-1001-2' }),
+      insertNotification,
+      enqueueOutbox: vi.fn(),
+      getPreference: vi.fn(),
+    },
+  } as unknown as Parameters<typeof createTodoNotificationService>[0]);
+  for (const [kind, title, actionLabel, severity] of [
+    ['merge_approval', '待确认合并', '前往确认合并', 'info'],
+    ['spec_review', '待确认规格', '前往评审规格', 'info'],
+    ['waiting_input', '执行器向你提问', '回复澄清', 'info'],
+    ['needs_human', '执行异常需介入', '前往处理', 'warning'],
+    ['release_approval', '待审批超预算放行', '前往审批', 'warning'],
+  ] as const) {
+    insertNotification.mockClear();
+    await service.createTodo({
+      orgId: 'org',
+      workId: 'work',
+      gateId: 'gate',
+      teamId: 'team',
+      kind,
+      title: '测试工作',
+      assigneeMemberIds: ['one', 'one'],
+      decisionCard: { blockingReason: '阻塞原因', options: [] },
+      actorId: 'actor',
+      requestId: 'request',
+    });
+    expect(insertNotification.mock.calls).toMatchObject([
+      [{ title, actionLabel, severity, recipientMemberId: 'one', summary: 'WRK-1001 · 测试工作 · 阻塞原因' }],
+    ]);
+  }
+});

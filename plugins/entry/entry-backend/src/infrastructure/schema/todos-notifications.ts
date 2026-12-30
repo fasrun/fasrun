@@ -88,6 +88,8 @@ export const notification = entrySchema.table(
     summary: text('summary').notNull(),
     teamId: text('team_id'),
     actionUrl: text('action_url'),
+    actionLabel: text('action_label'),
+    warningKey: text('warning_key'),
     archivedAt: timestamp('archived_at', { withTimezone: true }),
     workId: text('work_id'),
     readAt: timestamp('read_at', { withTimezone: true }),

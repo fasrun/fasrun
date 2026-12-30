@@ -141,6 +141,7 @@ export const NotificationItemSchema = z.object({
   teamId: z.string().nullish(),
   teamName: z.string().optional(),
   actionUrl: NotificationActionUrlSchema.nullish(),
+  actionLabel: z.string().nullish(),
   archivedAt: z.iso.datetime().nullish(),
   readAt: z.string().nullable(),
   savedAt: z.string().nullable(),
@@ -151,6 +152,7 @@ export const NotificationItemSchema = z.object({
   version: z.number(),
 });
 export interface NotificationItem {
+  readonly actionLabel?: string | null;
   readonly actionUrl?: string | null;
   readonly archivedAt?: string | null;
   readonly teamId?: string | null;

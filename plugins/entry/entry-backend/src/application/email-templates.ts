@@ -1,7 +1,13 @@
 // Only controlled metadata, the organization display name and application-issued links belong in mail.
 // Notification summaries, titles, log output and third-party input are never rendered.
 const messages = {
+  identity_role_changed: ['你的角色权限已变更', '你的角色權限已變更', 'Your roles and permissions have changed'],
   todo_approval_urgent: ['请核对评审或合并请求', '請核對評審或合併請求', 'Review or merge approval requested'],
+  work_needs_human_urgent: [
+    '工作执行异常，需人工介入',
+    '工作執行異常，需人工介入',
+    'Work execution failed. Manual intervention required',
+  ],
   work_clarification_urgent: ['工作等待你补充说明', '工作等待你補充說明', 'A work item needs clarification'],
   todo_escalation_l1_l2: ['待办超时升级', '待辦逾時升級', 'Overdue decision escalated'],
   budget_hard_limit_release: [
@@ -29,6 +35,8 @@ const messages = {
 };
 const actions = {
   todo_approval_urgent: ['前往工作台评审', '前往工作台評審', 'Review request'],
+  identity_role_changed: ['查看我的权限', '查看我的權限', 'View my permissions'],
+  work_needs_human_urgent: ['前往工作台处理', '前往工作台處理', 'Resolve in workbench'],
   work_clarification_urgent: ['回复澄清', '回覆澄清', 'Reply to question'],
   todo_escalation_l1_l2: ['接管或重新指派', '接管或重新指派', 'Review escalation'],
   budget_hard_limit_release: ['审批放行请求', '審批放行請求', 'Review budget request'],

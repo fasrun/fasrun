@@ -1854,6 +1854,30 @@ it.each([
   }
 });
 
+it('preserves contextual role notices and opens the permissions view', () => {
+  const item = {
+    ...buildMainOrgState().notifications[0]!,
+    topic: 'identity.role_assigned',
+    title: '权限变更',
+    summary: '林晓 已为你授予「星河科技 · 预算管理员」角色',
+    actionUrl: '/?profile=roles',
+    actionLabel: '查看我的权限',
+  };
+  const onNavigate = vi.fn();
+  const { container, unmount } = renderElement(
+    <NotificationsPage state={{ notifications: [item] }} actions={buildMockActions()} onNavigate={onNavigate} />,
+  );
+  try {
+    expect(container.querySelector('.notice-summary')?.textContent).toBe(item.summary);
+    const action = container.querySelector<HTMLButtonElement>('.notice-actions button')!;
+    expect(action.textContent).toBe(item.actionLabel);
+    act(() => action.click());
+    expect(onNavigate).toHaveBeenCalledWith(item.actionUrl);
+  } finally {
+    unmount();
+  }
+});
+
 it('formats an old node warning without guessing its cause or changing its destination', () => {
   const legacy = {
     ...buildMainOrgState().notifications[0]!,

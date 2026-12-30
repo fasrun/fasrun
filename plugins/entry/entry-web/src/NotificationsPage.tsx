@@ -189,7 +189,7 @@ export function NotificationsPage({
                 <div className="notice-actions">
                   {notificationDestination(item) && (
                     <button type="button" onClick={() => open(item)}>
-                      {msg(item.workId && !item.actionUrl ? '查看工作' : '前往处理')}
+                      {item.actionLabel ?? msg(item.workId && !item.actionUrl ? '查看工作' : '前往处理')}
                     </button>
                   )}
                   {archived ? (

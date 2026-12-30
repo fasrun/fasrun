@@ -33,9 +33,11 @@ export interface FeishuDecisionCardInput {
   readonly options: readonly FeishuCardOption[];
   readonly allowFreeTextAnswer?: boolean;
   readonly workbenchUrl?: string;
+  readonly actionLabel?: string;
 }
 
 export interface FeishuNotificationCardItem {
+  readonly actionLabel?: string;
   readonly actionUrl?: string;
   readonly title: string;
   readonly summary: string;
@@ -68,6 +70,7 @@ export interface FeishuInteractiveCard {
     readonly resolvedBanner?: string;
     readonly allowFreeTextAnswer?: boolean;
     readonly workbenchUrl?: string;
+    readonly actionLabel?: string;
     readonly actions: readonly FeishuCardButtonAction[];
     readonly items?: readonly FeishuNotificationCardItem[];
   };

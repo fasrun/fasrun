@@ -527,7 +527,7 @@ describe('Separated todos & notifications, 3-way sync, L1/L2 escalation, coalesc
       token: string,
       selected?: string,
       payload?: Record<string, unknown>,
-      method: 'GET' | 'POST' | 'PUT' = payload ? 'POST' : 'GET',
+      method: 'GET' | 'POST' | 'PUT' | 'PATCH' = payload ? 'POST' : 'GET',
     ) =>
       host.backend.server.inject({
         method,
@@ -662,6 +662,13 @@ describe('Separated todos & notifications, 3-way sync, L1/L2 escalation, coalesc
 
     // 6. Verify 5-minute coalescing: 3 non-urgent notifications within same window coalesce into 1 outbox row, while todos/escalations never coalesce!
     await host.todoNotificationService.dispatchPendingOutbox(org.id); // drain prior urgent todo/escalation outbox entries
+    await host.todoNotificationService.upsertPreference({
+      orgId: org.id,
+      memberId: member.id,
+      eventType: 'work.step_completed',
+      channels: ['workbench', 'feishu'],
+      actorId: member.id,
+    });
     const beforeNonUrgentOutbox = (await host.todoNotificationService.listOutboxEntries(org.id)).length;
 
     const n1 = await host.todoNotificationService.createNotification({
@@ -932,7 +939,8 @@ describe('Separated todos & notifications, 3-way sync, L1/L2 escalation, coalesc
       orgId: org.id,
       recipientMemberId: member.id,
       teamId: otherTeam.id,
-      topic: 'work.digest',
+      topic: 'environment.node',
+      warningKey: 'offline:node',
       title: 'restricted',
       summary: 'private',
       severity: 'info',
@@ -973,10 +981,112 @@ describe('Separated todos & notifications, 3-way sync, L1/L2 escalation, coalesc
     expect((await update('read-all', { ids: [note.id] })).json<{ updatedCount: unknown }>().updatedCount).toBe(0);
     for (const op of ['read', 'unread', 'archive', 'save'])
       expect((await update(note.id + '/' + op)).statusCode).toBe(404);
+    // Warning deduplication is internal: the old team's notices remain hidden in the inbox.
+    const warning = {
+      orgId: org.id,
+      recipientMemberId: member.id,
+      topic: 'environment.node',
+      warningKey: 'offline:node',
+    };
+    expect(await repo.hasWarningSince({ ...warning, since: new Date(Date.parse(note.createdAt) - 2 * 86400000) })).toBe(
+      true,
+    );
+    expect(await repo.hasWarningSince({ ...warning, since: new Date(Date.parse(note.createdAt) + 1) })).toBe(false);
     // Verify reminder & L1/L2 escalation audit entries and OpenAPI 3.1 contract paths.
     const auditLogs = (await audit.list?.(org.id, 100)) ?? [];
     expect(auditLogs.some((r) => r.action === 'entry.todo_reminded')).toBe(true);
     expect(auditLogs.filter((r) => r.action === 'entry.todo_escalated')).toHaveLength(2);
+
+    const inbox = (recipientMemberId: string) =>
+      host.todoNotificationService.listNotifications({ orgId: org.id, recipientMemberId });
+    const failure = await host.todoNotificationService.createTodo({
+      orgId: org.id,
+      teamId: team.id,
+      workId: newId('wrk'),
+      gateId: newId('gat'),
+      kind: 'needs_human',
+      title: '续修失败',
+      assigneeMemberIds: [member.id, member.id],
+      actorId: 'system',
+      requestId: newId('req'),
+      decisionCard: { blockingReason: '原分支 CI 续修已达上限，请人工处理 PR #21', options: [] },
+    });
+    const related = async (id: string) => (await inbox(id)).filter((n) => n.workId === failure.workId);
+    expect(await related(member.id)).toMatchObject([
+      {
+        title: '执行异常需介入',
+        severity: 'warning',
+        summary: expect.stringContaining('请人工处理 PR #21') as unknown,
+        actionLabel: '前往处理',
+      },
+    ]);
+    await host.todoNotificationService.reassignTodo({
+      orgId: org.id,
+      todoId: failure.id,
+      assigneeMemberIds: [member.id, orgAdmin.id, teamLead.id, teamLead.id],
+      actorId: orgAdmin.id,
+      reason: '原处理成员已离职',
+      requestId: newId('req'),
+      escalationLevel: 1,
+    });
+    expect(await related(orgAdmin.id)).toHaveLength(0);
+    expect(await related(member.id)).toHaveLength(1);
+    expect(await related(teamLead.id)).toMatchObject([
+      {
+        topic: 'todo.work_transfer',
+        severity: 'warning',
+        summary: expect.stringContaining('交接原因：原处理成员已离职') as unknown,
+      },
+    ]);
+    const escalate = () =>
+      repo.escalateTodo({
+        orgId: org.id,
+        todoId: failure.id,
+        nextLevel: 2,
+        addMemberIds: [orgAdmin.id],
+        now: new Date(nowMs),
+      });
+    expect((await Promise.all([escalate(), escalate()])).filter(Boolean)).toHaveLength(1);
+
+    const assign = async (id: string, roleCodes: string[]) => {
+      const res = await sendScoped('identity/v1/roles/assign-batch', 'tok-admin', undefined, {
+        memberIds: [id],
+        scopeRefId: org.id,
+        scopeType: 'organization',
+        roleCodes,
+      });
+      expect(res.statusCode, res.body).toBe(200);
+    };
+    const grants = async (id: string) => (await inbox(id)).filter((n) => n.topic === 'identity.role_assigned');
+    await assign(orgAdmin.id, ['budget_admin']);
+    expect(await grants(orgAdmin.id)).toHaveLength(0);
+    await assign(teamLead.id, ['org_auditor', 'budget_admin']);
+    const received = await grants(teamLead.id);
+    expect(received).toHaveLength(2);
+    expect(received).toContainEqual(
+      expect.objectContaining({
+        title: '权限变更',
+        summary: '陈管理 已为你授予「星河科技 · 预算管理员」角色',
+        actionUrl: '/?profile=roles',
+        actionLabel: '查看我的权限',
+      }),
+    );
+    const roleCards = (await repo.listOutboxEntries(org.id)).filter(
+      (row) => row.channel === 'feishu' && row.notificationIds.some((id) => received.some((n) => n.id === id)),
+    );
+    expect(roleCards).toMatchObject([
+      { urgent: false, notificationIds: expect.arrayContaining(received.map((n) => n.id)) as unknown },
+    ]);
+    const lead = await sendScoped(
+      'identity/v1/teams/' + team.id,
+      'tok-admin',
+      undefined,
+      { leadMemberId: member.id },
+      'PATCH',
+    );
+    expect(lead.statusCode, lead.body).toBe(200);
+    expect(await grants(member.id)).toMatchObject([{ summary: '陈管理 已为你授予「核心平台组 · 团队负责人」角色' }]);
+    expect((await grants(member.id))[0]?.channelDeliveryStatus['feishu']).toBeUndefined();
 
     const openApi = generateOpenApi31Document(ALL_RESOURCE_HTTP_CONTRACTS);
     expect(openApi.paths['/api/entry/v1/todos']).toBeDefined();

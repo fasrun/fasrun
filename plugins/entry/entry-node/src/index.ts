@@ -130,6 +130,8 @@ export interface NotificationQuery extends NotificationScope {
   severeOnly?: boolean | undefined;
 }
 export interface CreateNotificationInput {
+  readonly actionLabel?: string;
+  readonly warningKey?: string;
   readonly teamId?: string | null | undefined;
   readonly actionUrl?: string | null;
 
@@ -144,6 +146,7 @@ export interface CreateNotificationInput {
   readonly nodeCode?: string;
   readonly certExpiresAt?: string;
   readonly externalChannels?: readonly string[];
+  readonly defaultFeishu?: boolean;
   readonly actorId: string;
 }
 
@@ -199,8 +202,8 @@ export interface TodoNotificationService {
     readonly orgId: string;
     readonly reminderLeadMs?: number;
     readonly l2GraceMs?: number;
-    readonly resolveTeamLeadIds: (teamId: string) => Promise<readonly string[]> | readonly string[];
-    readonly resolveOrgAdminIds: () => Promise<readonly string[]> | readonly string[];
+    readonly resolveTeamLeadIds: (teamId: string, todo: TodoItem) => Promise<readonly string[]> | readonly string[];
+    readonly resolveOrgAdminIds: (todo: TodoItem) => Promise<readonly string[]> | readonly string[];
     readonly requestId: string;
   }): Promise<EscalationScanResult>;
 

@@ -136,6 +136,24 @@ it('uses member APIs, enforces token lifetime, forgets plaintext and saves notif
     expect(container.innerHTML).not.toContain(secret);
     expect(container.querySelector<HTMLInputElement>('input[aria-label="到期提醒 email"]')?.checked).toBe(true);
     expect(container.querySelector<HTMLInputElement>('input[aria-label="需人处理 email"]')?.checked).toBe(true);
+    const roleFeishu = 'input[aria-label="角色与权限变更 feishu"]';
+    expect(container.querySelector<HTMLInputElement>(roleFeishu)?.checked).toBe(true);
+    await click(roleFeishu);
+    expect(requests).toContainEqual({
+      url: '/api/entry/v1/notification-preferences',
+      method: 'PUT',
+      body: { eventType: 'identity.role', channels: ['workbench'] },
+    });
+    for (const label of ['欢迎通知', '账号安全']) {
+      expect(container.querySelector<HTMLInputElement>('input[aria-label="' + label + ' feishu"]')).toMatchObject({
+        checked: false,
+        disabled: false,
+      });
+      expect(container.querySelector<HTMLInputElement>('input[aria-label="' + label + ' email"]')).toMatchObject({
+        checked: true,
+        disabled: true,
+      });
+    }
     const email = 'input[aria-label="评审与验收 email"]';
     await click(email);
     expect(requests).toContainEqual({

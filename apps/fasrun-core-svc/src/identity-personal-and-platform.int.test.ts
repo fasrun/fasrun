@@ -858,6 +858,29 @@ describe('Personal Settings, <= 90-Day PAT, Logout & Platform Admin Isolation (T
         (await service.listPreferences(orgA.id, devMember.id)).find((r) => r.eventType === 'environment.node')
           ?.channels,
       ).not.toContain('email');
+      for (const [topic, title, label] of [
+        ['todo.needs_human', '工作執行異常，需人工介入', '前往工作台處理'],
+        ['todo.waiting_input', '工作等待你補充說明', '回覆澄清'],
+        ['identity.role_assigned', '你的角色權限已變更', '查看我的權限'],
+      ] as const) {
+        await service.createNotification({
+          orgId: orgA.id,
+          recipientMemberId: devMember.id,
+          actorId: 'system',
+          topic,
+          severity: 'warning',
+          urgent: true,
+          title: 'private note',
+          summary: 'private log',
+          externalChannels: ['email'],
+        });
+        expect((await service.dispatchPendingOutbox(orgA.id)).failedIds).toEqual([]);
+        expect(subjects.at(-1)).toContain(title);
+        const body = mailBodies.at(-1)!;
+        expect(body).toContain(label);
+        expect(body).not.toMatch(/private note|private log/);
+        await verifyDestination(body, topic === 'identity.role_assigned' ? '/?profile=roles' : '/todos');
+      }
       expect(receipt.body).not.toContain(password);
     } finally {
       smtp.close();

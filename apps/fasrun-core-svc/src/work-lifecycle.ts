@@ -218,6 +218,36 @@ export function availableActions(
   return ['cancel'];
 }
 const missingGateway = '未配置团队模型网关，请在「连接器」配置模型网关或改用个人订阅';
+// A scheduled run executes under a service identity. Only its authorizer receives human messages.
+export function workReviewer(
+  work: Pick<WorkRecord, 'scheduleRuleId' | 'triggerMemberId'>,
+  rule?: { preAuthorizedBy: string },
+) {
+  return work.scheduleRuleId ? rule?.preAuthorizedBy : work.triggerMemberId;
+}
+
+export async function sendWorkDigest(
+  todos: Pick<TodoNotificationService, 'createNotification'>,
+  work: WorkRecord,
+  reviewer: string | undefined,
+  actorId: string,
+) {
+  if (!reviewer) return;
+  await todos.createNotification({
+    orgId: work.orgId,
+    actorId,
+    workId: work.id,
+    recipientMemberId: reviewer,
+    teamId: work.teamId,
+    actionUrl: '/works/detail?work=' + encodeURIComponent(work.id),
+    topic: 'work.digest',
+    severity: 'info',
+    title: `工作已交付 · ${work.workKey}`,
+    summary: `「${work.title}」已完成交付。`,
+    actionLabel: '查看工作',
+  });
+}
+
 export function createWorkLifecycle(deps: Deps) {
   const keyScope = (run: ExecutionRunRecord) => ({
     orgId: run.orgId,
@@ -593,10 +623,10 @@ export function createWorkLifecycle(deps: Deps) {
       const repo = work.repo ?? '';
       const actor = { orgId, actorId, requestId };
       const member = work.triggerMemberId;
-      // Keep the machine identity for dispatch, but route human gates to its authorizer.
-      const reviewer = work.scheduleRuleId
-        ? ((await orch.getScheduleRuleById(orgId, work.scheduleRuleId))?.preAuthorizedBy ?? member)
-        : member;
+      const reviewer = workReviewer(
+        work,
+        work.scheduleRuleId ? await orch.getScheduleRuleById(orgId, work.scheduleRuleId) : undefined,
+      );
       const update = async (patch: Partial<Pick<WorkRecord, 'status' | 'phase'>> & { currentCfvId?: string }) => {
         await orch.updateWork({ orgId, workId, ...patch });
         await deps.audit.record(actor, 'orchestration.work.transitioned', {
@@ -648,7 +678,7 @@ export function createWorkLifecycle(deps: Deps) {
           assigneeMemberIds:
             approvers.length || kind === 'merge_approval' || (kind === 'spec_review' && specPr)
               ? approvers
-              : [reviewer],
+              : [reviewer ?? member],
           decisionCard: {
             blockingReason: redactNodeText(reason),
             allowFreeTextAnswer: question,
@@ -1373,21 +1403,9 @@ export function createWorkLifecycle(deps: Deps) {
       const complete = async () => {
         await stopGates();
         await update({ status: 'completed' });
-        if (work.triggerMemberId)
-          await todos
-            .createNotification({
-              orgId,
-              actorId,
-              workId,
-              recipientMemberId: work.triggerMemberId,
-              teamId: work.teamId,
-              actionUrl: '/works/detail?work=' + encodeURIComponent(workId),
-              topic: 'work.digest',
-              severity: 'info',
-              title: '工作交付完成',
-              summary: work.workKey,
-            })
-            .catch(() => deps.audit.record(actor, 'entry.digest_failed', { workId }));
+        await sendWorkDigest(todos, work, reviewer, actorId).catch(() =>
+          deps.audit.record(actor, 'entry.digest_failed', { workId }),
+        );
         writeback('completed');
         if (work.sourceEventKey.startsWith('github:issue:'))
           after.push(() => {
@@ -1889,20 +1907,7 @@ export function createWorkLifecycle(deps: Deps) {
         if (attempt > policy.maxRepairs) {
           if (work!.status !== 'needs_human') {
             await stopGates();
-            const reason = '原分支续修已达上限，请人工处理 PR #' + pr.prNumber;
-            await needHuman(target, reason);
-            await todos.createNotification({
-              orgId,
-              actorId,
-              workId,
-              recipientMemberId: reviewer,
-              teamId: work?.teamId,
-              actionUrl: '/works/detail?work=' + encodeURIComponent(workId),
-              topic: 'ci_repair.' + workId,
-              severity: 'warning',
-              title: 'CI 续修超限需人工介入',
-              summary: reason,
-            });
+            await needHuman(target, '原分支 CI 续修已达上限，请人工处理 PR #' + pr.prNumber);
           }
           return;
         }
@@ -3075,7 +3080,7 @@ export function createWorkLifecycle(deps: Deps) {
               layer,
               contentDataRef: ref.ref,
               createdBy: actorId,
-              requiredApprovers: [reviewer],
+              requiredApprovers: [reviewer ?? member],
             });
             await specs.updateSpecLayerReviewState({
               orgId,
@@ -3272,7 +3277,7 @@ export function createWorkLifecycle(deps: Deps) {
             layer,
             contentDataRef: data.ref,
             createdBy: actorId,
-            requiredApprovers: [reviewer],
+            requiredApprovers: [reviewer ?? member],
           });
           await specs.updateSpecLayerReviewState({ orgId, specLayerId: draft.id, status: 'in_review' });
         }

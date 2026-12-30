@@ -1075,10 +1075,10 @@ it('TC-ONB-001 bootstraps isolated tenants, pins GitHub specs and admits direct 
     );
     expect(await request('entry/v1/workbench-summary')).toMatchObject({ pendingTodos: 3 });
     const notices = (await request<{ items: { id: string; title: string }[] }>('entry/v1/notifications')).items;
-    expect(notices.filter((n) => n.title === '工作已受理')).toHaveLength(3);
-    expect(notices).toHaveLength(7); // Three intake todos, three intake notifications and the spec gate.
+    expect(notices.filter((n) => n.title === '待确认受理')).toHaveLength(3);
+    expect(notices).toHaveLength(4); // One per intake plus the spec gate.
     await request('entry/v1/notifications/' + notices[0]!.id + '/read', {});
-    expect((await request<{ unreadCount: number }>('entry/v1/notifications')).unreadCount).toBe(6);
+    expect((await request<{ unreadCount: number }>('entry/v1/notifications')).unreadCount).toBe(3);
     await createIdentityDirectoryRepository(database).upsertExternalAccountLink({
       orgId,
       provider: 'github',
@@ -2621,6 +2621,22 @@ it('TC-ONB-001 bootstraps isolated tenants, pins GitHub specs and admits direct 
         await vi.waitFor(async () => expect(await request(path)).toMatchObject({ status: 'waiting_human_gate' }), {
           timeout: 8000,
         });
+        // Exercise the CI cap separately from the work's replan cap.
+        const limits = new pg.Pool({ connectionString: db.ownerUrl });
+        try {
+          await limits.query('update orchestration.work set max_replans=5 where org_id=$1 and id=$2', [orgId, self]);
+          await request(path + '/repair-pr', {});
+          const notices = (
+            await core.todoNotificationService.listNotifications({ orgId, recipientMemberId: memberId })
+          ).filter((n) => n.workId === self);
+          expect(notices.filter((n) => n.summary.includes('原分支 CI 续修已达上限，请人工处理 PR #217'))).toMatchObject(
+            [{ topic: 'todo.needs_human', severity: 'warning' }],
+          );
+          expect(notices.some((n) => n.topic.startsWith('ci_repair.'))).toBe(false);
+          await limits.query('update orchestration.work set max_replans=4 where org_id=$1 and id=$2', [orgId, self]);
+        } finally {
+          await limits.end();
+        }
         await request(path + '/review', {});
         (await stage(13, 'ai_review', 'agy')).complete({ reviewFindings: [{}] });
         await vi.waitFor(async () => expect(await request(path)).toMatchObject({ status: 'needs_human' }), {
@@ -3252,6 +3268,12 @@ it('TC-ONB-001 bootstraps isolated tenants, pins GitHub specs and admits direct 
           row.coalesceKey?.includes('work.digest') &&
           JSON.stringify(row.payload).includes(clarification.work.id),
       );
+      const delivered = (
+        await core.todoNotificationService.listNotifications({ orgId, recipientMemberId: memberId })
+      ).filter((n) => n.topic === 'work.digest' && n.workId === clarification.work.id);
+      expect(delivered).toHaveLength(1);
+      expect(delivered[0]?.title).toMatch(/^工作已交付 · WRK-/);
+      expect(delivered[0]?.summary).toMatch(/^「.+」已完成交付。$/);
       expect(digest?.nextAttemptAt).toContain('T01:00:00.000Z');
       expect((await context(clarification.work.id)).runs).toHaveLength(0);
       const triage = await request<{ work: { id: string } }>(
