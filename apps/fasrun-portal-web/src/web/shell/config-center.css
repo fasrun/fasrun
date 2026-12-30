@@ -706,7 +706,9 @@ body:has(.config-center) {
   min-height: 30px;
   border: none;
 }
-.mi-team-page :is(h2, h3) {
+.config-content .mi-team-page > header h2,
+.config-content .team-permissions > h2,
+.mi-team-page h3 {
   font: var(--fasrun-type-title);
 }
 .mi-team-page .mi-info {
@@ -1284,7 +1286,11 @@ body:has(.config-center) {
 .om-page.om-detail {
   display: block;
   overflow: auto;
-  padding: 14px 20px 24px;
+  padding: 0 20px 24px;
+}
+.om-detail nav {
+  min-height: 68px;
+  border-bottom: 1px solid transparent;
 }
 .om-detail nav,
 .om-manager,
@@ -1304,7 +1310,7 @@ body:has(.config-center) {
   cursor: pointer;
 }
 .om-detail nav,
-.om-detail nav h2,
+.member-directory .om-detail nav h2,
 .om-profile h3 {
   font: var(--fasrun-type-title);
   margin: 0;
@@ -1322,7 +1328,11 @@ body:has(.config-center) {
   margin: 20px auto 0;
 }
 .om-detail .om-manage {
-  display: flex !important;
+  display: grid;
+  gap: 10px;
+}
+.om-detail .om-manage > button {
+  width: 100%;
 }
 .om-profile {
   padding: 40px clamp(16px, 4vw, 40px);
@@ -2765,32 +2775,27 @@ body:has(.config-center) {
   outline: 2px solid color-mix(in srgb, var(--fasrun-brand-500) 14%, transparent);
 }
 .om-invite-options {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
-  align-items: start;
+  display: flex;
+  justify-content: flex-end;
 }
-.om-invite-options details {
-  grid-area: 1 / 1 / 2 / -1;
+.om-receipt {
+  padding: 12px 0;
+  border-bottom: 1px solid var(--fasrun-border-default);
 }
-.om-invite-options summary {
-  width: fit-content;
-  max-width: calc(100% - 7em);
-  cursor: pointer;
-}
-.om-invite-options > button {
-  grid-area: 1 / 2;
-}
-.om-invite .mi-checks fieldset {
+.om-receipt > div:first-child {
   display: flex;
   flex-wrap: wrap;
-  gap: 8px 18px;
-  margin: 8px 0;
-  border: 1px solid var(--fasrun-border-default);
+  gap: 8px;
+  justify-content: space-between;
+  align-items: center;
 }
-.om-invite .mi-checks small {
-  color: var(--fasrun-color-text-muted);
+.om-receipt .mi-row {
+  margin-top: 8px;
 }
-.om-invite :is(.mi-checks, .om-contacts) label {
+.om-invite .om-link dd span {
+  white-space: normal;
+}
+.om-invite .om-contacts label {
   display: flex;
   align-items: center;
   gap: 4px;

@@ -193,6 +193,7 @@ export interface Team {
 export type MemberSource = 'idp' | 'invite' | 'local';
 
 export interface Member {
+  readonly suspended?: boolean;
   readonly id: string;
   readonly orgId: string;
   readonly name: string;

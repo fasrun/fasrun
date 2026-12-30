@@ -3,7 +3,7 @@ import { visibleMemberEmail } from './search-provider.js';
 import { manageScim, directoryLogs } from './scim-admin.js';
 import { approvalRoles } from './rbac-evaluator.js';
 import { checkApprovers, deactivateTeam, finishTeamExit } from './team-exit.js';
-import { TEAM_GROUP_ROLES } from '@fasrun/plugin-identity-common';
+import { organizationMailReady, TEAM_GROUP_ROLES } from '@fasrun/plugin-identity-common';
 import { isDefaultOrgAdmin, reconcileTeamLead } from '../infrastructure/rbac-repository.js';
 import { and, count, eq, inArray, isNull, sql } from 'drizzle-orm';
 import {
@@ -79,6 +79,20 @@ export function membershipRoutes(
   const service = createInvitationService(o);
   const db = o.database;
   const dir = options.directoryRepository;
+  async function mailReady(orgId: string) {
+    if (!o.mail?.configured || !o.mail.portalConfigured) return false;
+    const [row] = await db.withOrg(orgId, (tx) =>
+      tx
+        .select({
+          config: organizationInfoFields.mailConfig,
+          smtp: organizationInfoFields.mailSmtpPasswordConfigured,
+          http: organizationInfoFields.mailHttpSecretConfigured,
+        })
+        .from(organization)
+        .where(currentOrg(orgId)),
+    );
+    return !!row && organizationMailReady(row.config, row.smtp, row.http);
+  }
   const publicRoute = {
     fasrunAuth: {
       permission: 'public',
@@ -745,6 +759,7 @@ export function membershipRoutes(
       orgId: m.orgId,
       teamId: id,
       canAdmin: m.admin,
+      mailReady: await mailReady(m.orgId),
       departments,
       teams: [{ ...current, canManage: true, memberCount: members.filter((v) => !v.deactivatedAt).length }],
       members: members.map((v) => ({
@@ -935,6 +950,7 @@ export function membershipRoutes(
         memberVersion: 'memberVersion' in v ? v.memberVersion : v.version,
         source: v.source,
         deactivatedAt: v.deactivatedAt,
+        suspended: v.suspended,
         status: v.deactivatedAt ? 'deactivated' : 'active',
         teams: links.flatMap((l) => {
           const p = l.members.find((x) => x.id === v.id);
@@ -985,6 +1001,7 @@ export function membershipRoutes(
       departments: links.flatMap((l) => l.departments.map((d) => ({ ...d, teamId: l.team.id }))),
       count: items.length,
       canAdmin: m.admin,
+      mailReady: await mailReady(m.orgId),
     };
   });
   route('POST', '/members', 'admin', async ({ m, body }) => {
@@ -999,6 +1016,7 @@ export function membershipRoutes(
       : await service.ensure(initial, m, id, input.email, input.name, input.teamIds, input.roleCode);
     const created = await invitationTransaction(db, m.orgId, async (s) => {
       const prev = await s.directory.findMemberByEmail(m.orgId, input.email);
+      if (prev?.suspended) throw new FasrunError(ErrorCodes.CONFLICT, '该成员已禁用，请从成员详情重新激活');
       if (prev)
         throw new FasrunError(ErrorCodes.CONFLICT, prev.deactivatedAt ? '成员已离职，请重新激活' : '成员已存在', {
           problemCode: prev.deactivatedAt ? 'identity.member_deactivated' : 'identity.member_exists',
@@ -1033,9 +1051,44 @@ export function membershipRoutes(
     await options.onWelcome?.(m.orgId, created.id);
     return { member: created };
   });
+  // Both states block access via deactivatedAt. Only a temporary suspension retains grants.
+  for (const action of ['disable', 'enable'] as const) {
+    route('POST', '/members/:id/' + action, 'admin', async ({ m, id }) =>
+      invitationTransaction(db, m.orgId, async (s) => {
+        const member = await s.directory.getMemberById(m.orgId, id);
+        const suspend = action === 'disable';
+        if (!member || id === m.actorId || (suspend ? member.deactivatedAt : !member.suspended)) denied();
+        if (suspend) await guardLastAdmin(s.directory, s.roles, m.orgId, id);
+        const now = new Date();
+        const [updated] = await s.db.withOrg(m.orgId, (tx) =>
+          tx
+            .update(people)
+            .set({
+              suspended: suspend,
+              deactivatedAt: suspend ? now : null,
+              sessionsRevokedAt: now,
+              updatedAt: now,
+              version: sql`${people.version}+1`,
+            })
+            .where(
+              and(
+                eq(people.orgId, m.orgId),
+                eq(people.id, id),
+                eq(people.version, member.version),
+                eq(people.suspended, !suspend),
+              ),
+            )
+            .returning({ id: people.id }),
+        );
+        if (!updated) throw new FasrunError(ErrorCodes.CONFLICT, '成员状态已变更，请刷新后重试');
+        await service.audit(m, suspend ? 'member_disabled' : 'member_reactivated', { memberId: id, temporary: true });
+        return { ok: true };
+      }),
+    );
+  }
   route('POST', '/members/:id/reactivate', 'admin', async ({ m, id, body }) => {
     const candidate = await dir.getMemberById(m.orgId, id);
-    if (!candidate?.deactivatedAt) denied();
+    if (!candidate?.deactivatedAt || candidate.suspended) denied();
     const requested = tenantGrant.parse(body ?? {});
     await service.validate(invitationStore(db, m.orgId), m, requested.teamIds, requested.roleCode);
     if (candidate.externalSubject && o.keycloak) {
@@ -1218,7 +1271,10 @@ export function membershipRoutes(
         return { ok: true };
       },
     );
-  route('GET', '/invitations', 'lead', ({ m }) => service.list(m));
+  route('GET', '/invitations', 'lead', async ({ m }) => ({
+    ...(await service.list(m)),
+    mailReady: await mailReady(m.orgId),
+  }));
   route('POST', '/invitations/:id/reset', 'lead', ({ m, id }) => service.resetLink(m, id));
   route('POST', '/invitations', 'lead', ({ m, body }) => service.create(m, body));
   for (const action of ['resend', 'revoke'])
@@ -1257,7 +1313,7 @@ export function membershipRoutes(
   route('GET', '/members/:id/offboarding-preview', 'admin', async ({ m, id, store }) => {
     const member = await dir.getMemberById(m.orgId, id);
     if (!member) denied();
-    let blockedReason = member.deactivatedAt ? '成员已停用' : undefined;
+    let blockedReason = member.deactivatedAt && !member.suspended ? '成员已停用' : undefined;
     try {
       await guardLastAdmin(dir, store.roles, m.orgId, id);
     } catch (e) {

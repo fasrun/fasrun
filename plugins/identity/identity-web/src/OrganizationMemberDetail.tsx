@@ -1,7 +1,8 @@
 import { useState } from 'react';
 import { personName } from '@fasrun/plugin-identity-common';
-import { Input, Button, ChevronRight, MemberSelect, UserAvatar, X } from '@fasrun/ui';
+import { Input, Button, ConfirmDialog, Select, ChevronRight, MemberSelect, UserAvatar, X } from '@fasrun/ui';
 import { memberName, roleLabelZh } from './role-labels.js';
+import type { MemberApi } from './MemberManagement.js';
 import type { OrganizationMember } from './OrganizationMembers.js';
 
 export function OrganizationMemberDetail({
@@ -10,7 +11,8 @@ export function OrganizationMemberDetail({
   teams,
   back,
   viewTeam,
-  manage,
+  offboard,
+  api,
   canEdit,
   rename,
   saveManager,
@@ -20,7 +22,8 @@ export function OrganizationMemberDetail({
   teams: { id: string; name: string; memberCount?: number }[];
   back: () => void;
   viewTeam: (id: string) => void;
-  manage: (() => void) | undefined;
+  offboard: (() => void) | undefined;
+  api: MemberApi | undefined;
   canEdit: boolean;
   rename:
     | ((
@@ -76,9 +79,34 @@ export function OrganizationMemberDetail({
       working(false);
     }
   }
-  const roles = [
-    ...new Set(member.roles.map((role) => [role.scopeName, roleLabelZh(role.roleCode)].filter(Boolean).join(' · '))),
-  ];
+  const actionStyle = { height: 34, fontWeight: 400 };
+  const roles = [...new Set(member.roles.map((role) => roleLabelZh(role.roleCode)))];
+  const canManage =
+    api?.data.canAdmin &&
+    member.id !== api.actorId &&
+    !member.roles.some((r) => r.systemDefault && r.roleCode === 'org_admin');
+  const [confirm, ask] = useState(false);
+  const [teamId, selectTeam] = useState(teams[0]?.id ?? '');
+  const action = editable ? '禁用' : '重新激活';
+  async function changeAccess() {
+    if (!api || !canManage || busy) return;
+    working(true);
+    fail('');
+    notify('');
+    const path = editable ? 'disable' : member.suspended ? 'enable' : 'reactivate';
+    try {
+      await api.write(
+        'members/' + encodeURIComponent(member.id) + '/' + path,
+        path === 'reactivate' ? { teamIds: teamId ? [teamId] : [], roleCode: 'member', roleCodes: ['member'] } : {},
+      );
+      api.refresh();
+    } catch (e) {
+      fail(e instanceof Error ? e.message : action + '失败，请重试');
+    } finally {
+      ask(false);
+      working(false);
+    }
+  }
   return (
     <div className="om-page om-detail">
       <nav aria-label="成员详情导航">
@@ -178,7 +206,7 @@ export function OrganizationMemberDetail({
             <span>{selected?.name ?? '未设置'}</span>
           )}
           <strong>状态</strong>
-          <span>{member.status === 'active' ? '正常' : '已停用'}</span>
+          <span>{member.status === 'active' ? '正常' : member.suspended ? '已禁用' : '已离职'}</span>
           <strong>成员角色</strong>
           <div className="om-member-roles">
             {roles.length ? roles.map((role) => <span key={role}>{role}</span>) : '暂无角色'}
@@ -193,16 +221,63 @@ export function OrganizationMemberDetail({
               >
                 更新信息
               </Button>
-              {error && <p role="alert">{error}</p>}
               {message && <span role="status">{message}</span>}
             </div>
           )}
         </div>
       </section>
-      {manage && (
-        <Button className="om-manage" disabled={busy} onClick={manage}>
-          管理成员权限与账号
-        </Button>
+      {error && <p role="alert">{error}</p>}
+      {canManage && (
+        <div className="om-manage">
+          {(editable || member.suspended) && offboard && (
+            <Button variant="danger" style={actionStyle} disabled={busy} onClick={offboard}>
+              离职
+            </Button>
+          )}
+          <Button
+            variant={editable ? 'secondary' : 'primary'}
+            disabled={busy}
+            onClick={() => ask(true)}
+            style={
+              editable
+                ? { ...actionStyle, color: 'var(--fasrun-color-danger)', borderColor: 'var(--fasrun-color-danger)' }
+                : actionStyle
+            }
+          >
+            {action}
+          </Button>
+          {confirm && (
+            <ConfirmDialog
+              title={action + '成员'}
+              confirmLabel={'确认' + action}
+              closeDisabled={busy}
+              onClose={() => ask(false)}
+              onConfirm={() => void changeAccess()}
+            >
+              {editable ? (
+                '确认禁用「' + profile.name + '」？该成员将无法访问本组织，团队和角色将保留。'
+              ) : member.suspended ? (
+                '确认重新激活「' + profile.name + '」并恢复原有团队和角色权限？'
+              ) : (
+                <>
+                  <p>确认重新激活「{profile.name}」？原有团队和角色权限不会恢复。</p>
+                  {teams.length > 0 && (
+                    <label>
+                      以普通成员身份加入团队
+                      <Select aria-label="目标团队" value={teamId} onValueChange={selectTeam} disabled={busy}>
+                        {teams.map((t) => (
+                          <option key={t.id} value={t.id}>
+                            {t.name}
+                          </option>
+                        ))}
+                      </Select>
+                    </label>
+                  )}
+                </>
+              )}
+            </ConfirmDialog>
+          )}
+        </div>
       )}
     </div>
   );

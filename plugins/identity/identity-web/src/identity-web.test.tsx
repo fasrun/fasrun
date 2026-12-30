@@ -480,14 +480,17 @@ it('isolates provider inputs and permits disabling incomplete outgoing mail', as
   }
 });
 
-it('switches an open invitation dialog to reactivation without reopening it and requires a team for leads', async () => {
+it('reactivates a former member with the selected team and default role after a single-address conflict', async () => {
   const showModal = vi.spyOn(HTMLDialogElement.prototype, 'showModal').mockImplementation(function (
     this: HTMLDialogElement,
   ) {
     if (this.open) throw new DOMException('Already open', 'InvalidStateError');
     this.open = true;
   });
-  const write = vi.fn().mockRejectedValue(Object.assign(new Error('成员已离职'), { memberId: 'old' }));
+  const write = vi
+    .fn()
+    .mockRejectedValueOnce(Object.assign(new Error('成员已离职'), { memberId: 'old' }))
+    .mockResolvedValue({});
   const api = {
     orgId: 'org',
     write,
@@ -514,7 +517,7 @@ it('switches an open invitation dialog to reactivation without reopening it and 
   try {
     await click('邀请成员');
     await click('邮箱邀请');
-    let dialog = container.querySelector('[role=dialog]')!;
+    const dialog = container.querySelector('[role=dialog]')!;
     expect(dialog.textContent).toContain('邀请成员');
     const email = dialog.querySelector('textarea')!;
     expect(dialog.querySelector('label[for="invite-emails"]')?.textContent).toBe('邮箱');
@@ -534,35 +537,15 @@ it('switches an open invitation dialog to reactivation without reopening it and 
         .find((el) => el.textContent?.includes('two'))!
         .click(),
     );
-    act(() => {
-      dialog.querySelector('summary')!.click();
-      dialog.querySelector<HTMLInputElement>('input[name=roleCodes][value=merge_approver]')!.click();
-    });
+    expect(dialog.querySelector('details,[name=roleCodes],[name=departmentId]')).toBeNull();
     await click('发送邀请');
-    expect(write).toHaveBeenCalledWith(
-      'invitations',
-      expect.objectContaining({
-        source: 'email',
-        emails: ['old@example.org'],
-        teamIds: ['two'],
-        roleCodes: ['member', 'merge_approver'],
-      }),
-      undefined,
-    );
-    await click('重新激活该成员');
-    dialog = container.querySelector('[role=dialog]')!;
-    expect(dialog.querySelector('input[name=teams]:checked')).toBeNull();
-    expect([...dialog.querySelectorAll<HTMLInputElement>('input[name=roleCodes]:checked')].map((c) => c.value)).toEqual(
-      ['member'],
-    );
-    expect(dialog.textContent).toContain('重新激活');
-    expect(showModal).not.toHaveBeenCalled();
-    act(() => {
-      dialog.querySelector<HTMLInputElement>('input[value=team_lead]')!.click();
-    });
+    const grant = { teamIds: ['two'], roleCode: 'member', roleCodes: ['member'] };
+    expect(write).toHaveBeenCalledWith('invitations', { source: 'email', emails: ['old@example.org'], ...grant });
+    await click('重新激活');
     await click('确认重新激活');
-    expect(dialog.textContent).toContain('请选择目标团队');
-    expect(write).toHaveBeenCalledOnce();
+    expect(write).toHaveBeenCalledWith('members/old/reactivate', grant);
+    expect(dialog.textContent).toContain('已重新激活');
+    expect(showModal).not.toHaveBeenCalled();
   } finally {
     unmount();
     showModal.mockRestore();
@@ -679,11 +662,8 @@ it.each([false, true])('shows only permitted invitations and writes team/member 
     expect(checks.textContent).toContain('24 小时');
     expect(checks.textContent).toContain('50 人');
     await click('邮箱邀请');
-    act(() => checks.querySelector('summary')!.click());
-    expect(!!checks.querySelector('input[value=org_admin]')).toBe(admin);
-    expect(checks.querySelector('input[value=machine_owner]')).toBeNull();
-    expect(checks.querySelector<HTMLInputElement>('input[value=member]')!.checked).toBe(true);
-    act(() => checks.querySelector<HTMLInputElement>('input[value=merge_approver]')!.click());
+    expect(checks.textContent).not.toContain('角色与部门设置');
+    expect(checks.querySelector('details,[name=roleCodes],[name=departmentId]')).toBeNull();
     expect(container.querySelector('tbody')?.textContent).toContain('node-1节点所有人');
     expect(container.querySelector('[aria-label="撤销角色 节点所有人"]')).toBeNull();
     await click('通讯录');
@@ -814,6 +794,17 @@ it.each(['pending', 'expired', 'revoked'])('previews and redeems a %s invitation
     });
     if (status === 'pending') {
       expect(container.textContent).toContain(ROLE_LABELS_ZH.member);
+      expect(container.textContent).toContain('企业单点登录');
+      const name = container.querySelector<HTMLInputElement>('input[name=name]')!;
+      expect(name.required).toBe(true);
+      expect(name.placeholder).toBe('请输入您的真实姓名');
+      name.value = '   ';
+      act(() => {
+        name.form!.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
+      });
+      expect(container.textContent).toContain('请输入您的真实姓名');
+      expect(request).toHaveBeenCalledOnce();
+      name.value = ' 张三 ';
       request.mockResolvedValueOnce(Response.json({ detail: '当前浏览器已登录其他账号' }, { status: 403 }));
       await act(async () => {
         container.querySelector('form')!.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
@@ -2612,7 +2603,7 @@ it('shows a full organization member page, updates the manager and opens the tea
       email: id + '@example.org',
       status: id === 'old' ? 'deactivated' : 'active',
       teams: id === 'alice' ? [team] : [],
-      roles: [],
+      roles: ['Core', 'Tools'].map((scopeName) => ({ assignmentId: scopeName, scopeName, roleCode: 'member' })),
     })),
     links: [],
     accounts: [],
@@ -2638,11 +2629,54 @@ it('shows a full organization member page, updates the manager and opens the tea
       { memberIds: ['alice'], managerMemberId: null },
       'PUT',
     );
-    await pressSync('管理成员权限与账号');
-    expect(document.querySelector('[role=dialog]')?.textContent).toContain('生效权限');
+    expect(container.querySelector('.om-member-roles')?.textContent).toBe('普通成员');
+    expect(container.textContent).not.toContain('管理成员权限与账号');
+    await pressSync('禁用');
+    expect(api.write).toHaveBeenCalledTimes(2);
+    await pressSync('确认禁用');
+    expect(api.write).toHaveBeenLastCalledWith('members/alice/disable', {});
+    await pressSync('离职');
+    expect(document.querySelector('[role=dialog]')?.textContent).toContain('离职原因');
     act(() => document.querySelector<HTMLButtonElement>('.fr-drawer-close')!.click());
     act(() => container.querySelector<HTMLButtonElement>('.om-joined button')!.click());
     expect(container.querySelectorAll('.om-member')).toHaveLength(1);
+  } finally {
+    unmount();
+  }
+});
+
+it.each([true, false])('restores access according to suspension status %s', async (suspended) => {
+  const data: DirectoryData = {
+    canAdmin: true,
+    teams: [{ id: 'core', name: 'Core', slug: 'core', memberCount: 1, nodeCount: 0, repoCount: 0 }],
+    members: [
+      {
+        id: 'other',
+        name: 'Alice',
+        email: 'alice@example.org',
+        status: 'deactivated',
+        suspended,
+        teams: [],
+        roles: [],
+      },
+    ],
+    links: [],
+    accounts: [],
+    runs: [],
+    invitations: [],
+  };
+  const api = { data, orgId: 'org', refresh: vi.fn(), write: vi.fn().mockResolvedValue({}), candidates: vi.fn() };
+  const { container, unmount } = renderElement(<AdminMembersRolesPage organizationDirectory liveDirectory={api} />);
+  try {
+    act(() => container.querySelector<HTMLButtonElement>('.om-member')!.click());
+    expect(container.querySelector('.om-manage')?.textContent).toBe(suspended ? '离职重新激活' : '重新激活');
+    await pressSync('重新激活');
+    await pressSync('确认重新激活');
+    expect(api.write).toHaveBeenCalledWith(
+      'members/other/' + (suspended ? 'enable' : 'reactivate'),
+      suspended ? {} : { roleCode: 'member', roleCodes: ['member'], teamIds: ['core'] },
+    );
+    expect(api.refresh).toHaveBeenCalledOnce();
   } finally {
     unmount();
   }
@@ -2787,6 +2821,8 @@ it('manages a team link in the invitation dialog and keeps secrets scoped to the
     expect(write).not.toHaveBeenCalled();
     await pressSync('确认重置');
     expect(write).toHaveBeenCalledWith('invitations/previous/reset', {});
+    expect(refresh).toHaveBeenCalledOnce();
+    expect(container.textContent).toContain('邀请链接已生成，请立即复制并发送');
     expect(button('复制链接').disabled).toBe(false);
     expect(url()).toBe(location.origin + '/invite/accept?token=temporary');
     await pressSync('复制链接');
@@ -2808,3 +2844,163 @@ it('manages a team link in the invitation dialog and keeps secrets scoped to the
     unmount();
   }
 });
+
+it('keeps email receipts and each fallback in the invite dialog, including directory invitations', async () => {
+  const team = { id: 'one', slug: 'one', name: '研发', memberCount: 0, nodeCount: 0, repoCount: 0 };
+  const data: DirectoryData = {
+    canAdmin: true,
+    mailReady: false,
+    teams: [team],
+    members: [],
+    departments: [{ id: 'dept', name: '预选部门' }],
+    accounts: [],
+    links: [],
+    runs: [],
+    invitations: [
+      {
+        id: 'full',
+        source: 'link',
+        roleCode: 'member',
+        status: 'accepted',
+        teamIds: ['one'],
+        allowedDomains: [],
+        usedCount: 50,
+        maxUses: 50,
+        email: null,
+        expiresAt: '2099-01-01',
+        canManage: true,
+      },
+      {
+        id: 'mail',
+        source: 'email',
+        roleCode: 'member',
+        status: 'pending',
+        teamIds: ['one'],
+        allowedDomains: [],
+        usedCount: 0,
+        maxUses: 1,
+        email: 'retry@example.org',
+        expiresAt: '2099-01-01',
+        canManage: true,
+      },
+    ],
+  };
+  const entries = [
+    { email: 'contact@example.org', name: '张三', externalProvider: 'slack', externalUserId: 'external' },
+  ];
+  const candidates = vi.fn().mockRejectedValueOnce(Error('没有连接器')).mockResolvedValue(entries);
+  const items = [
+    { email: 'one@example.org', delivery: 'failed', acceptUrl: '/invite/accept?token=one' },
+    { email: 'two@example.org', delivery: 'failed', acceptUrl: '/invite/accept?token=two' },
+    { email: 'three@example.org', delivery: 'sent' },
+    { email: 'old@example.org', code: 'identity.member_deactivated', memberId: 'old' },
+    { email: 'existing@example.org', code: 'identity.member_exists' },
+  ];
+  const write = vi
+    .fn()
+    .mockResolvedValueOnce({ items })
+    .mockResolvedValueOnce({ items: [{ ...entries[0], delivery: 'sent' }] })
+    .mockResolvedValueOnce({ delivery: 'failed', acceptUrl: '/invite/accept?token=retry' });
+  const refresh = vi.fn();
+  const { container, unmount } = renderElement(
+    <AdminMembersRolesPage organizationDirectory liveDirectory={{ orgId: 'org', data, candidates, write, refresh }} />,
+  );
+  const enter = (value: string) =>
+    act(() => {
+      const input = container.querySelector('textarea')!;
+      Reflect.set(HTMLTextAreaElement.prototype, 'value', value, input);
+      input.dispatchEvent(new Event('input', { bubbles: true }));
+    });
+  const grant = { teamIds: ['one'], roleCode: 'member', roleCodes: ['member'] };
+  try {
+    await pressSync('邀请成员');
+    const dialog = container.querySelector('.om-invite')!;
+    expect(dialog.textContent).toContain('邀请人数已达上限（50/50），重置后可继续邀请');
+    expect(dialog.textContent).toContain('当前组织尚未配置发信服务');
+    expect(dialog.querySelector('a[href="/admin/mail"]')).toBeTruthy();
+    await pressSync('邮箱邀请');
+    expect(dialog.textContent).toContain('无法接收邮箱验证邮件');
+    expect(dialog.querySelector('details,[name=roleCodes],[name=departmentId]')).toBeNull();
+    enter('bad1 bad2 bad3 bad4');
+    await pressSync('发送邀请');
+    expect(dialog.querySelector('[role=alert]')?.textContent).toContain('bad1、bad2、bad3');
+    expect(dialog.querySelector('[role=alert]')?.textContent).not.toContain('bad4');
+    expect(write).not.toHaveBeenCalled();
+    const emails = items.map((i) => i.email);
+    enter(emails.join(' '));
+    await pressSync('发送邀请');
+    expect(write).toHaveBeenCalledWith('invitations', { ...grant, source: 'email', emails });
+    expect(refresh).toHaveBeenCalledOnce();
+    const rows = dialog.querySelectorAll('.om-receipt');
+    expect(rows).toHaveLength(5);
+    for (const [index, item] of items.slice(0, 2).entries()) {
+      const row = rows[index]!;
+      expect(row.textContent).toContain(item.email);
+      expect(row.textContent).toContain('发信失败');
+      expect(row.querySelector<HTMLInputElement>('input[readonly]')?.value).toBe(location.origin + item.acceptUrl!);
+    }
+    expect(rows[2]?.textContent).toContain('已发送邮件');
+    expect(rows[3]?.textContent).toContain('重新激活');
+    expect(rows[4]?.textContent).toContain('已在组织内');
+    await pressSync('继续邀请');
+    expect(dialog.querySelector('.om-receipt')).toBeNull();
+    await pressSync('从通讯录选择');
+    expect(dialog.querySelector('a[href="/admin/accounts"]')).toBeTruthy();
+    act(() => dialog.querySelector<HTMLButtonElement>('[aria-label=目录来源]')!.click());
+    await act(async () => {
+      Array.from(document.querySelectorAll<HTMLElement>('[role=option]'))
+        .find((o) => o.textContent?.includes('Slack'))!
+        .click();
+      await Promise.resolve();
+    });
+    act(() => dialog.querySelector<HTMLInputElement>('[name=contacts]')!.click());
+    await pressSync('发送邀请');
+    expect(write).toHaveBeenCalledWith('invitations', { ...grant, source: 'directory', directoryEntries: entries });
+    await pressSync('完成');
+    expect(container.querySelector('.om-invite')).toBeNull();
+    await pressSync('邀请记录');
+    await pressSync('重发邮件');
+    expect(container.querySelector<HTMLInputElement>('[aria-label="retry@example.org 的专属邀请链接"]')?.value).toBe(
+      location.origin + '/invite/accept?token=retry',
+    );
+  } finally {
+    unmount();
+  }
+});
+it.each([true, false])(
+  'does not offer a dead login link when provisioning fails (setup email failed=%s)',
+  async (setupEmailFailed) => {
+    const request = vi
+      .fn<typeof fetch>()
+      .mockResolvedValueOnce(
+        Response.json({
+          organizationName: '研发',
+          teamNames: [],
+          roleCode: 'member',
+          status: 'pending',
+          loginMethods: ['email', 'SSO', 'feishu', 'slack'],
+          allowedDomains: [],
+          maskedEmail: 'a***@example.org',
+        }),
+      )
+      .mockResolvedValueOnce(Response.json({ loginReady: false, setupEmailFailed }));
+    vi.stubGlobal('fetch', request);
+    const { container, unmount } = renderElement(<InviteAcceptPage token="invite" />);
+    try {
+      await act(async () => {
+        await new Promise((r) => setTimeout(r, 5));
+      });
+      expect(container.textContent).toContain('邮箱登录 / 企业单点登录 / 飞书登录 / Slack 登录');
+      container.querySelector<HTMLInputElement>('input[name=name]')!.value = ' 张三 ';
+      await pressSync('接受邀请');
+      expect(JSON.parse(request.mock.calls[1]![1]!.body as string)).toEqual({ token: 'invite', name: '张三' });
+      expect(container.textContent).toContain(
+        setupEmailFailed ? '初始设密邮件发送失败，请使用企业 SSO 或联系管理员重置密码' : '请联系管理员完成 SSO 关联',
+      );
+      expect(container.querySelector('a[href^="/auth/login"]')).toBeNull();
+    } finally {
+      unmount();
+      vi.unstubAllGlobals();
+    }
+  },
+);

@@ -98,7 +98,7 @@ export interface InvitationSummary {
   roleCode: string;
   roleCodes?: string[];
   teamCount?: number;
-  departmentId?: string | null;
+  departmentId?: string | null | undefined;
   status: 'pending' | 'accepted' | 'revoked' | 'expired';
   createdAt?: string;
   invitedBy?: string;

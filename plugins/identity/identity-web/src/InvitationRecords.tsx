@@ -1,11 +1,13 @@
 import { useEffect, useState } from 'react';
 import { Select, Dialog } from '@fasrun/ui';
-import type { DirectoryData } from './MemberManagement.js';
+import { SecretCopy } from './SecretCopy.js';
+import type { DirectoryData, MemberApi } from './MemberManagement.js';
 
 type Invitation = DirectoryData['invitations'][number];
 type Actions = {
   busy: boolean;
-  onManage: (id: string, action: 'resend' | 'revoke') => void;
+  api?: MemberApi | undefined;
+  onRevoke: (id: string) => void;
 };
 type Props = Actions & {
   records: Invitation[];
@@ -29,8 +31,40 @@ function formatTime(value?: string) {
   return value && Number.isFinite(Date.parse(value)) ? time.format(new Date(value)) : '—';
 }
 
-export function InvitationActions({ record, busy, onManage }: Actions & { record: Invitation }) {
+export function InviteFallback({ email, acceptUrl }: { email: string; acceptUrl: string }) {
+  return (
+    <SecretCopy
+      label={email + ' 的专属邀请链接'}
+      value={new URL(acceptUrl, location.origin).href}
+      copyLabel="复制专属邀请链接"
+    />
+  );
+}
+
+export function InvitationActions({ record, busy, api, onRevoke }: Actions & { record: Invitation }) {
   const [now, tick] = useState(Date.now);
+  const [sending, setSending] = useState(false);
+  const [fallback, setFallback] = useState('');
+  const [message, notify] = useState('');
+  async function resend() {
+    if (!api || busy || sending) return;
+    setSending(true);
+    notify('');
+    try {
+      const result = await api.write('invitations/' + encodeURIComponent(record.id) + '/resend', {}, undefined);
+      tick(Date.now());
+      // A refreshed expired row can leave the current filter. Keep the fallback visible until dismissed.
+      if (result.acceptUrl) setFallback(result.acceptUrl);
+      else {
+        notify(result.delivery === 'sent' ? '已发送邮件' : '发信失败，请重试');
+        api.refresh();
+      }
+    } catch (e) {
+      notify(e instanceof Error ? e.message : '重发失败，请重试');
+    } finally {
+      setSending(false);
+    }
+  }
   const until = record.lastSentAt ? Date.parse(record.lastSentAt) + 60000 : 0;
   const remaining = Math.max(0, Math.ceil((until - now) / 1000));
   const canManage = record.canManage && (record.status === 'pending' || record.status === 'expired');
@@ -43,13 +77,26 @@ export function InvitationActions({ record, busy, onManage }: Actions & { record
   return (
     <span className="om-invite-actions">
       {record.email && (
-        <button type="button" disabled={busy || remaining > 0} onClick={() => onManage(record.id, 'resend')}>
+        <button type="button" disabled={busy || sending || !api || remaining > 0} onClick={() => void resend()}>
           {remaining > 0 ? remaining + ' 秒后可重发' : '重发邮件'}
         </button>
       )}
-      <button className="mi-risk" type="button" disabled={busy} onClick={() => onManage(record.id, 'revoke')}>
+      <button className="mi-risk" type="button" disabled={busy || sending} onClick={() => onRevoke(record.id)}>
         撤销邀请
       </button>
+      {message && <small role="status">{message}</small>}
+      {fallback && record.email && (
+        <Dialog
+          title="发信失败"
+          onClose={() => {
+            setFallback('');
+            api?.refresh();
+          }}
+        >
+          <p>{record.email} 未收到邀请邮件，请手动发送专属邀请链接。</p>
+          <InviteFallback email={record.email} acceptUrl={fallback} />
+        </Dialog>
+      )}
     </span>
   );
 }

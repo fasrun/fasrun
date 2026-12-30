@@ -239,6 +239,7 @@ function toMember(row: typeof member.$inferSelect): Member {
     email: row.email,
     source: row.source as MemberSource,
     externalSubject: row.externalSubject,
+    suspended: row.suspended,
     deactivatedAt: row.deactivatedAt ? row.deactivatedAt.toISOString() : null,
     createdAt: row.createdAt.toISOString(),
     updatedAt: row.updatedAt.toISOString(),
@@ -527,7 +528,7 @@ export function createIdentityDirectoryRepository(database: OrgScopedDatabaseSer
         const [row] = await tx
           .update(member)
           .set({ deactivatedAt: null, updatedAt: new Date(), version: sql`${member.version} + 1` })
-          .where(and(eq(member.orgId, orgId), eq(member.id, id)))
+          .where(and(eq(member.orgId, orgId), eq(member.id, id), eq(member.suspended, false)))
           .returning();
         return row ? toMember(row) : undefined;
       });
@@ -631,6 +632,7 @@ export function createIdentityDirectoryRepository(database: OrgScopedDatabaseSer
           .update(member)
           .set({
             deactivatedAt: now,
+            suspended: false,
             sessionsRevokedAt: now,
             updatedAt: now,
             managerMemberId: null,

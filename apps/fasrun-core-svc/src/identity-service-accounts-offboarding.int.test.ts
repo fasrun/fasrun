@@ -1128,21 +1128,11 @@ describe('Identity Service Accounts, Directory Sync & Five-Step Offboarding (TC-
     const pending = await api('invitations');
     expect(pending.body).not.toContain(code);
     expect(pending.body).not.toContain('tokenHash');
-    expect((await api('invitations/' + issuedRow.id + '/resend', {}, 'tok-lead')).statusCode).toBe(409);
-    const conn = await appPool.connect();
-    try {
-      await conn.query('BEGIN');
-      await conn.query("select set_config('fasrun.org_id', $1, true)", [orgA.id]);
-      await conn.query(
-        "update identity.invitation set last_sent_at=now()-interval '61 seconds' where org_id=$1 and id=$2",
-        [orgA.id, issuedRow.id],
-      );
-      await conn.query('COMMIT');
-    } finally {
-      conn.release();
-    }
+    expect(pending.json()).toMatchObject({ mailReady: false });
+    expect(issuedRow).toMatchObject({ delivery: 'failed', lastSentAt: null });
     const resent = await api('invitations/' + issuedRow.id + '/resend', {}, 'tok-lead');
     expect(resent.statusCode, resent.body).toBe(200);
+    expect(resent.json()).toMatchObject({ email: 'new@identity.test', delivery: 'failed', lastSentAt: null });
     expect((await api('invitations/preview?token=' + code, undefined, '')).statusCode).toBe(409);
     code = resent.json<{ acceptUrl: string }>().acceptUrl.split('token=')[1]!;
     const preview = await api('invitations/preview?token=' + code, undefined, '');
@@ -1153,6 +1143,20 @@ describe('Identity Service Accounts, Directory Sync & Five-Step Offboarding (TC-
     expect(responses.map((r) => r.statusCode).sort()).toEqual([200, 409]);
     const added = await directoryRepo.findMemberByEmail(orgA.id, 'NEW@identity.test');
     expect(added?.email).toBe('new@identity.test');
+    const memberAccessPath = 'members/' + added!.id;
+    expect((await api('members/' + orgAdmin.id + '/disable', {})).statusCode).toBe(403);
+    expect((await api(memberAccessPath + '/disable', {}, 'tok-lead')).statusCode).toBe(403);
+    expect((await api(memberAccessPath + '/disable', {})).statusCode).toBe(200);
+    const disabledMember = await directoryRepo.getMemberById(orgA.id, added!.id);
+    expect(disabledMember?.suspended).toBe(true);
+    expect(disabledMember?.deactivatedAt).toEqual(expect.any(String));
+    expect((await api('members?q=new')).json()).toMatchObject({ items: [{ suspended: true, status: 'deactivated' }] });
+    expect((await api(memberAccessPath + '/reactivate', {})).statusCode).toBe(403);
+    expect((await api(memberAccessPath + '/enable', {})).statusCode).toBe(200);
+    expect(await directoryRepo.getMemberById(orgA.id, added!.id)).toMatchObject({
+      suspended: false,
+      deactivatedAt: null,
+    });
     const memberList = await api('members?q=new&teamId=' + teamAlpha.id, undefined, 'tok-lead');
     expect(memberList.statusCode, memberList.body).toBe(200);
     const role = memberList.json<{ items: { roles: { assignmentId: string; roleCode: string }[] }[] }>().items[0]!
@@ -1174,13 +1178,21 @@ describe('Identity Service Accounts, Directory Sync & Five-Step Offboarding (TC-
     );
     const reset = (id: string) => api('invitations/' + id + '/reset', {}, 'tok-lead');
     expect((await reset(link.id)).statusCode).toBe(409);
-    const original = extract(
-      await api(
-        'invitations',
-        { source: 'link', teamIds: [teamAlpha.id], maxUses: 50, expiresInHours: 24 },
-        'tok-lead',
+    const issuedLinks = await Promise.all(
+      [1, 2].map(async () =>
+        extract(
+          await api(
+            'invitations',
+            { source: 'link', teamIds: [teamAlpha.id], maxUses: 50, expiresInHours: 24 },
+            'tok-lead',
+          ),
+        ),
       ),
     );
+    const latest = (await api('invitations')).json<{ items: { id: string; status: string }[] }>();
+    const matching = latest.items.filter((row) => issuedLinks.some((c) => c.id === row.id));
+    expect(matching.map((r) => r.status).sort()).toEqual(['pending', 'revoked']);
+    const original = issuedLinks.find((c) => matching.some((row) => row.id === c.id && row.status === 'pending'))!;
     const attempts = await Promise.all([reset(original.id), reset(original.id)]);
     expect(attempts.map((r) => r.statusCode).sort()).toEqual([200, 409]);
     const replacement = extract(attempts.find((r) => r.statusCode === 200)!);
@@ -1240,13 +1252,16 @@ describe('Identity Service Accounts, Directory Sync & Five-Step Offboarding (TC-
     });
     expect(disabled.statusCode).toBe(403);
     expect(disabled.body).toContain('identity.organization_inactive');
-    // Manual deactivation endpoint also executes 5-step workflow cleanly
+    // A suspension must not bypass offboarding or restore old grants after departure.
+    expect((await api('members/' + bob.id + '/disable', {})).statusCode).toBe(200);
+    expect((await api('members/' + bob.id + '/offboarding-preview')).json()).toMatchObject({ canOffboard: true });
     const manualDeactivateRes = await host.backend.server.inject({
       method: 'POST',
       url: `/api/identity/v1/members/${bob.id}/deactivate`,
       headers: authHeaders('tok-admin-a'),
       payload: { reason: 'manual_admin_offboarding' },
     });
+    expect((await api('members/' + bob.id + '/enable', {})).statusCode).toBe(403);
     expect((await api('members', { email: bob.email, name: '重复' })).statusCode).toBe(409);
     expect((await api('invitations', { emails: [bob.email] })).statusCode).toBe(409);
     expect(

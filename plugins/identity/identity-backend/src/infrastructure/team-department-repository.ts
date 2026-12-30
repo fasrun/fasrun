@@ -176,6 +176,7 @@ export function teamDepartments(db: OrgScopedDatabaseService, orgId: string, tea
             email: member.email,
             source: member.source,
             deactivatedAt: member.deactivatedAt,
+            suspended: member.suspended,
             departmentId: teamMember.departmentId,
             membershipId: teamMember.id,
             version: teamMember.version,

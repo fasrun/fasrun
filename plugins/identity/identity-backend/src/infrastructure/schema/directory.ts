@@ -69,6 +69,7 @@ export const member = identitySchema.table(
       .$type<Record<string, number>>()
       .notNull()
       .default(sql`'{}'::jsonb`),
+    suspended: boolean('suspended').notNull().default(false),
     sessionsRevokedAt: timestamp('sessions_revoked_at', { withTimezone: true }),
     managerMemberId: text('supervisor_member_id'),
     externalSubject: text('external_subject'),
@@ -81,6 +82,7 @@ export const member = identitySchema.table(
   (t) => [
     primaryKey({ name: 'pk_member', columns: [t.id] }),
     idCheck(t.id, 'mem'),
+    check('ck_member_suspended', sql`NOT ${t.suspended} OR ${t.deactivatedAt} IS NOT NULL`),
     foreignKey({ name: 'fk_member_manager', columns: [t.managerMemberId], foreignColumns: [t.id] }).onDelete(
       'restrict',
     ),

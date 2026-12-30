@@ -224,7 +224,7 @@ export function createMemberOffboardingService(
         });
       }
 
-      const alreadyDeactivated = existing.deactivatedAt !== null;
+      const alreadyDeactivated = existing.deactivatedAt !== null && !existing.suspended;
       const reason = input.reason?.trim() || `member_offboarded:${input.triggeredBy}`;
       const handover = input.handoverMemberId;
       if (handover) {

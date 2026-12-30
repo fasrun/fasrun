@@ -1083,7 +1083,7 @@ function PreviewMembers({
               busy={false}
               onClose={() => setTeamDialog(null)}
               onDetail={() => setTeamDialog(null)}
-              onManage={() => setTeamDialog(null)}
+              onRevoke={() => setTeamDialog(null)}
             />
           )}
           {teamDialog === 'invite' && (

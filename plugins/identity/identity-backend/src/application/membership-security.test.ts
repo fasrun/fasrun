@@ -59,14 +59,24 @@ function fixture(scopes?: string[]) {
   const store = {
     directory,
     roles,
-    find: vi.fn(() => rows[0]),
+    find: vi.fn((field: 'id' | 'tokenHash', value: string) => rows.find((r) => r[field] === value)),
     findReadOnly: vi.fn(() => rows[0]),
     insert: vi.fn((input: InviteRow) => {
       const row = { ...input, status: 'pending', usedCount: 0 };
       rows.push(row);
       return row;
     }),
-    update: vi.fn(),
+    update: vi.fn((id: string, values: Partial<InviteRow>) =>
+      Object.assign(
+        rows.find((r) => r.id === id)!,
+        values,
+      ),
+    ),
+    markSent: vi.fn((row: InviteRow, date: Date) => {
+      row.lastSentAt = date;
+    }),
+    pendingLinks: (teamId: string) =>
+      rows.filter((row) => row.teamIds[0] === teamId && row.status === 'pending' && row.source === 'link'),
     list: vi.fn(() => rows),
   };
   const adapter = store as unknown as InvitationStore;
@@ -85,9 +95,12 @@ function fixture(scopes?: string[]) {
     name: 'Person',
   };
   let link = '';
+  const mail = { configured: false, portalConfigured: false };
+  const recordAudit = vi.fn();
   const options = {
+    mail,
     database: { withOrg: () => Promise.resolve([]) },
-    audit: { record: vi.fn() },
+    audit: { record: recordAudit },
     keycloak,
     candidates: vi.fn().mockResolvedValue([{ ...candidate, realmMatched: false }]),
     send: vi.fn((_email: string, path: string) => {
@@ -121,6 +134,9 @@ function fixture(scopes?: string[]) {
   } as unknown as RegisterIdentityAdminRoutesOptions);
   return {
     manager,
+    options,
+    recordAudit,
+    mail,
     rows,
     roles,
     directory,
@@ -199,15 +215,80 @@ describe('Tenant membership boundaries', () => {
     expect(keycloak.sendSetupPasswordEmail).toHaveBeenCalledTimes(failure === 'email' ? 2 : 1);
     await app.close();
   });
-  it('keeps an accepted login ready when only the setup email fails', async () => {
-    const { manager, keycloak, service, token, directory, app } = fixture();
+  it('replaces only standard links for the same team and resets a full link', async () => {
+    const { service, manager, rows, app } = fixture();
+    const link = { source: 'link', teamIds: ['one'], maxUses: 50, expiresInHours: 24 };
+    await service.create(manager, link);
+    await service.create(manager, { ...link, teamIds: ['two'] });
+    await service.create(manager, { ...link, allowedDomains: ['example.org'] });
+    await service.create(manager, link);
+    expect(rows.map((r) => r.status)).toEqual(['revoked', 'pending', 'pending', 'pending']);
+    const full = rows[3]!;
+    Object.assign(full, { status: 'accepted', usedCount: 50 });
+    const reset = await service.resetLink(manager, full.id);
+    expect(full.status).toBe('revoked');
+    expect(reset.items[0]).toMatchObject({ roleCodes: ['member'], status: 'pending', usedCount: 0, maxUses: 50 });
+    await expect(service.resetLink(manager, full.id)).rejects.toThrow('邀请已失效');
+    await app.close();
+  });
+  it('starts cooldown only on successful delivery and identifies departed people in batches', async () => {
+    const { options, directory, service, manager, rows, app } = fixture();
+    directory.findMemberByEmail.mockResolvedValueOnce({ id: 'former', deactivatedAt: new Date() });
+    vi.mocked(options.send).mockRejectedValueOnce(Error('offline')).mockRejectedValueOnce(Error('offline'));
+    const result = await service.create(manager, { emails: ['old@example.org', 'new@example.org'] });
+    expect(result.items[0]).toEqual({
+      email: 'old@example.org',
+      code: 'identity.member_deactivated',
+      memberId: 'former',
+    });
+    expect(result.items[1]).toMatchObject({
+      email: 'new@example.org',
+      delivery: 'failed',
+      lastSentAt: null,
+    });
+    expect(result.items[1]).toHaveProperty('acceptUrl', expect.stringContaining('/invite/accept?token='));
+    const row = rows[0]!;
+    expect(await service.change(manager, row.id, true)).toMatchObject({ delivery: 'failed', lastSentAt: null });
+    expect(row.lastSentAt).toBeNull();
+    expect(await service.change(manager, row.id, true)).toMatchObject({
+      delivery: 'sent',
+    });
+    expect(row.lastSentAt).toBeInstanceOf(Date);
+    await expect(service.change(manager, row.id, true)).rejects.toThrow('60 秒');
+    await app.close();
+  });
+  it('checks invitation mail configuration independently of the notification preference', async () => {
+    const { app, options, mail } = fixture();
+    const check = async () => (await app.inject({ url: '/invitations' })).json<{ mailReady: boolean }>().mailReady;
+    expect(await check()).toBe(false);
+    mail.configured = true;
+    expect(await check()).toBe(false);
+    mail.portalConfigured = true;
+    const record = {
+      config: { provider: 'smtp', smtpHost: 'smtp.example.org', smtpUser: 'test', fromAddress: 'mail@example.org' },
+      smtp: false,
+      http: false,
+      notificationMailEnabled: false,
+    };
+    const query = { select: () => query, from: () => query, where: () => [record] };
+    Object.assign(options.database, { withOrg: (_org: string, fn: (q: typeof query) => unknown) => fn(query) });
+    expect(await check()).toBe(false);
+    record.smtp = true;
+    expect(await check()).toBe(true);
+    await app.close();
+  });
+  it('reports an incomplete login when an unlinked account cannot receive its setup email', async () => {
+    const { manager, keycloak, service, token, directory, app, recordAudit } = fixture();
     keycloak.ensureUser.mockResolvedValue({ id: 'new-sub', created: true });
     keycloak.sendSetupPasswordEmail.mockRejectedValue(new Error('mail unavailable'));
     await service.create(manager, { emails: ['new@example.org'] });
     const result = await service.accept({ token: token() });
     expect(directory.updateMemberExternalSubject).toHaveBeenCalledWith(manager.orgId, result.memberId, 'new-sub');
     expect(keycloak.sendSetupPasswordEmail).toHaveBeenCalledOnce();
-    expect(result).toMatchObject({ loginReady: true, setupSent: false });
+    expect(result).toMatchObject({ loginReady: false, setupSent: false, setupEmailFailed: true });
+    expect(recordAudit).toHaveBeenCalledWith(expect.anything(), 'identity.invitation_provisioning_failed', {
+      memberId: result.memberId,
+    });
     await app.close();
   });
   it.each([

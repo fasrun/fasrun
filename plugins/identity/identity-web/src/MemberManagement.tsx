@@ -3,7 +3,6 @@ import { TeamAccessDialog } from './TeamAccessDialog.js';
 import { TeamEditDialog } from './TeamEditDialog.js';
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { ServiceAccounts } from './ServiceAccounts.js';
-import { SecretCopy } from './SecretCopy.js';
 import {
   organizationOnlyRoles,
   teamOnlyRoles,
@@ -42,6 +41,7 @@ export interface Person {
   name: string;
   email: string;
   status: string;
+  suspended?: boolean;
   teams: {
     id: string;
     name: string;
@@ -75,7 +75,14 @@ interface Team {
   nodeCount: number;
   repoCount: number;
 }
+export type InviteReceipt = Partial<InvitationSummary> & {
+  code?: string;
+  memberId?: string;
+  acceptUrl?: string;
+  delivery?: string;
+};
 export interface DirectoryData {
+  mailReady?: boolean;
   unavailable?: ('sync' | 'service-accounts')[];
   orgId?: string;
   teamId?: string | null;
@@ -111,7 +118,8 @@ export interface MemberApi {
     id?: string;
     version?: number;
     team?: { version: number };
-    items?: (Partial<InvitationSummary> & { code?: string; acceptUrl?: string; delivery?: string })[];
+    items?: InviteReceipt[];
+    delivery?: string;
     acceptUrl?: string;
     offboarding?: MemberOffboardingResult;
     member?: { name: string; title: string | null; version: number };
@@ -204,22 +212,16 @@ function MemberWorkspace({
     [provider, choose] = useState('feishu');
   const [busy, working] = useState(false);
   const [error, fail] = useState(''),
-    [receipt, notice] = useState(''),
-    [secrets, setSecrets] = useState<string[]>([]);
+    [receipt, notice] = useState('');
   const [reactivate, setReactivate] = useState('');
   const [locked, setLocked] = useState(false);
   const dedicated = initialView === 'teams' || initialView === 'sync';
-  function manageInvite(id: string, action: 'resend' | 'revoke') {
-    if (action === 'resend') void send('invitations/' + encodeURIComponent(id) + '/resend');
-    else show('撤销邀请', id);
-  }
   useEffect(() => {
     if (!admin) return;
     const create = () => {
       if (!organizationDirectory) setTab('teams');
       setTarget('');
       open('新建团队');
-      setSecrets([]);
       fail('');
       notice('');
       const url = new URL(window.location.href);
@@ -261,7 +263,6 @@ function MemberWorkspace({
     fail('');
     setReactivate('');
     notice('');
-    setSecrets([]);
     setTarget(id);
     setRole('member');
     open(p);
@@ -298,37 +299,10 @@ function MemberWorkspace({
     fail('');
     setReactivate('');
     notice('');
-    setSecrets([]);
     try {
       const result = await api.write(path, body, method);
-      const items = result.items ?? [result];
-      setSecrets(items.flatMap((r) => (r.acceptUrl ? [new URL(r.acceptUrl, location.origin).href] : [])));
-      const info = result.items
-        ?.map(
-          (r) =>
-            (r.email ?? '受控链接') +
-            ' · ' +
-            (r.code === 'identity.member_exists'
-              ? '已在组织内'
-              : r.code
-                ? '已离职，请重新激活'
-                : r.delivery === 'failed'
-                  ? '发送失败，请复制链接'
-                  : r.delivery === 'sent'
-                    ? '已发邮件'
-                    : '已生成'),
-        )
-        .join('，');
-      notice(
-        info ??
-          (result.acceptUrl
-            ? '邮件未送达，请复制链接'
-            : result.offboarding
-              ? offboardSummary(result.offboarding)
-              : '已更新'),
-      );
+      notice(result.offboarding ? offboardSummary(result.offboarding) : '已更新');
       if (!stay) open(null);
-      if (path === 'invitations' && !scoped && !organizationDirectory) setTab('invitations');
       if (stay && method !== 'DELETE') dialog.current?.reset();
       api.refresh();
       if (
@@ -406,14 +380,6 @@ function MemberWorkspace({
         <Button type="button" onClick={() => show('重新激活', reactivate)}>
           重新激活该成员
         </Button>
-      )}
-      {secrets.map((link) => (
-        <SecretCopy value={link} key={link} label="仅展示一次的邀请链接" />
-      ))}
-      {secrets.length > 0 && (
-        <small>
-          仅本次显示，请妥善保管。<button onClick={() => setSecrets([])}>隐藏链接</button>
-        </small>
       )}
     </>
   );
@@ -498,7 +464,7 @@ function MemberWorkspace({
                 {labels[v.status]}
                 <small>有效至 {new Date(v.expiresAt).toLocaleString()}</small>
               </div>
-              <InvitationActions record={v} busy={busy} onManage={manageInvite} />
+              <InvitationActions record={v} busy={busy} api={api} onRevoke={(id) => show('撤销邀请', id)} />
             </div>
           ))}
         </>
@@ -552,9 +518,10 @@ function MemberWorkspace({
                 setRecordsOpen(false);
                 show('成员详情', id);
               }}
-              onManage={(id, action) => {
+              api={api}
+              onRevoke={(id) => {
                 setRecordsOpen(false);
-                manageInvite(id, action);
+                show('撤销邀请', id);
               }}
             />
           )}
@@ -583,10 +550,10 @@ function MemberWorkspace({
             members={members}
             teams={directory.teams}
             api={api}
-            detail={(id) => show('成员详情', id)}
+            offboard={(id) => show('5 步离职', id)}
             invite={(id) => show('邀请成员', id)}
             create={() => (admin ? show('新建团队') : setLocked(true))}
-            manageInvite={manageInvite}
+            revokeInvite={(id) => show('撤销邀请', id)}
             busyInviting={busy}
           />
         </>
@@ -730,7 +697,6 @@ function MemberWorkspace({
           onSelect={(next) => {
             setTab(next);
             fail('');
-            setSecrets([]);
             notice('');
           }}
           tools={{
@@ -796,9 +762,7 @@ function MemberWorkspace({
           initialTeamId={directory.teamId || target}
           teamOnly={scoped}
           busy={busy}
-          messages={messages}
           onClose={() => open(null)}
-          sendEmail={(payload) => void send('invitations', payload)}
         />
       )}
       {panel && panel !== '邀请成员' && panel !== '编辑团队' && panel !== '成员详情' && (

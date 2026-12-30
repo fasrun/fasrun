@@ -86,6 +86,7 @@ export type OrganizationMember = {
   title?: string | null;
   email: string;
   status: string;
+  suspended?: boolean;
   teams: Team[];
   roles: { roleCode: string; systemDefault?: boolean; scopeName?: string }[];
   managerMemberId?: string | null;
@@ -97,8 +98,8 @@ type Props = {
   teams: Team[];
   invite?: (teamId: string) => void;
   create: () => void;
-  detail?: (id: string) => void;
-  manageInvite?: (id: string, action: 'resend' | 'revoke') => void;
+  offboard?: (id: string) => void;
+  revokeInvite?: (id: string) => void;
   busyInviting?: boolean;
 };
 export function OrganizationMembers({
@@ -108,8 +109,8 @@ export function OrganizationMembers({
   api,
   invite,
   create,
-  detail,
-  manageInvite,
+  offboard,
+  revokeInvite,
   busyInviting,
 }: Props) {
   const [syncOpen, sync] = useState(() => new URLSearchParams(location.search).get('sync') === 'scim');
@@ -175,13 +176,14 @@ export function OrganizationMembers({
   if (person)
     return (
       <OrganizationMemberDetail
-        key={person.id}
+        key={person.id + ':' + person.status + ':' + !!person.suspended}
         member={person}
         members={people}
         teams={teams}
         canEdit={!api || api.data.canAdmin}
         back={() => open('')}
-        manage={detail && (() => detail(person.id))}
+        offboard={offboard && (() => offboard(person.id))}
+        api={api}
         viewTeam={(id) => {
           search('');
           select([]);
@@ -335,7 +337,7 @@ export function OrganizationMembers({
                       </button>
                     </td>
                     <td title={joined}>{joined}</td>
-                    <td>{m.status === 'active' ? '正常' : '已停用'}</td>
+                    <td>{m.status === 'active' ? '正常' : m.suspended ? '已禁用' : '已离职'}</td>
                   </tr>
                 );
               })}
@@ -355,9 +357,10 @@ export function OrganizationMembers({
           busy={!!busyInviting}
           onClose={() => open('')}
           onDetail={(id) => start('成员详情', id)}
-          onManage={(id, action) => {
+          api={api}
+          onRevoke={(id) => {
             open('');
-            manageInvite?.(id, action);
+            revokeInvite?.(id);
           }}
         />
       ) : (

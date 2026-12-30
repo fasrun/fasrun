@@ -136,7 +136,7 @@ export async function writeUser(ctx: ScimContext, method: string, body: unknown,
       ([input.name?.givenName, input.name?.familyName].filter(Boolean).join(' ').trim() || member?.name || username);
     label.parse(name);
     if (!member) member = await dir.createMember({ orgId, name, email: mail, source: 'idp', createdBy: actorId });
-    const reactivating = !!member.deactivatedAt && input.active === true;
+    const reactivating = !!member.deactivatedAt && !member.suspended && input.active === true;
     const subject = reactivating ? member.externalSubject : null;
     if (reactivating) {
       member = (await dir.reactivateMember(orgId, member.id, actorId)) ?? missing();
@@ -163,7 +163,7 @@ export async function writeUser(ctx: ScimContext, method: string, body: unknown,
     return { member, subject };
   });
   if (target.subject) await options.membership.keycloak?.enableUser(target.subject, orgId);
-  if (input.active === false && !target.member.deactivatedAt)
+  if (input.active === false && (!target.member.deactivatedAt || target.member.suspended))
     await options.memberOffboardingService.offboardMember({
       orgId,
       actorId,

@@ -184,11 +184,11 @@ export async function loadOrganizationDirectory(get: Get): Promise<DirectoryData
   const [members, teams, invitations, runs, links] = await Promise.all([
     roster,
     rows<'teams'>('teams'),
-    rows<'invitations'>('invitations'),
+    get<{ items: DirectoryData['invitations']; mailReady?: boolean }>(base + 'invitations'),
     roster.then((r) => (r.canAdmin ? auxiliary<'runs'>('directory-sync/runs') : [])),
     roster.then((r) => (r.canAdmin ? auxiliary<'links'>('external-links/pending') : [])),
   ]);
-  if (!Array.isArray(members.items) || ![teams, invitations, runs, links].every(Array.isArray))
+  if (!Array.isArray(members.items) || ![teams, invitations.items, runs, links].every(Array.isArray))
     throw Error('成员与团队数据未加载，请重试');
   return {
     ...(unavailable.size ? { unavailable: [...unavailable] } : {}),
@@ -196,7 +196,8 @@ export async function loadOrganizationDirectory(get: Get): Promise<DirectoryData
     members: members.items,
     departments: members.departments ?? [],
     teams,
-    invitations,
+    invitations: invitations.items,
+    ...(typeof invitations.mailReady === 'boolean' ? { mailReady: invitations.mailReady } : {}),
     runs,
     links,
     accounts: [],

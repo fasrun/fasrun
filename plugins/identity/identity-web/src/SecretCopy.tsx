@@ -1,7 +1,17 @@
 import { useRef, useState } from 'react';
 import { Input, Button } from '@fasrun/ui';
 
-export function SecretCopy({ value, label, hide }: { value: string; label: string; hide?: () => void }) {
+export function SecretCopy({
+  value,
+  label,
+  hide,
+  copyLabel,
+}: {
+  copyLabel?: string;
+  value: string;
+  label: string;
+  hide?: () => void;
+}) {
   const input = useRef<HTMLInputElement>(null);
   const [message, setMessage] = useState('');
   async function copy() {
@@ -22,7 +32,7 @@ export function SecretCopy({ value, label, hide }: { value: string; label: strin
     <div className="mi-row" style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
       <Input ref={input} aria-label={label} value={value} readOnly onFocus={(e) => e.target.select()} />
       <Button type="button" onClick={() => void copy()}>
-        {label.includes('Token') ? '复制 Token' : '复制链接'}
+        {copyLabel ?? (label.includes('Token') ? '复制 Token' : '复制链接')}
       </Button>
       {hide && (
         <Button type="button" onClick={hide}>

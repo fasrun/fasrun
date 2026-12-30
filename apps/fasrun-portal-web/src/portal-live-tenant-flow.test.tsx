@@ -2391,8 +2391,10 @@ it('only requests the selected team directory and rejects mismatched organizatio
   const get = vi.fn(),
     load = (teamId: string | null) =>
       adminData({ ...session, teamId }, '/admin/members', new Set(['member.manage']), get, vi.fn());
-  get.mockResolvedValue({ items: [] });
-  expect((await load(null)).directory?.members).toEqual([]);
+  get.mockImplementation((url: string) =>
+    Promise.resolve({ items: [], ...(url.endsWith('/invitations') ? { mailReady: false } : {}) }),
+  );
+  expect((await load(null)).directory).toMatchObject({ members: [], mailReady: false });
   expect(get).toHaveBeenCalledWith('/api/identity/v1/teams');
   get.mockClear();
   const teams = [{ id: 'a' }],
@@ -2420,8 +2422,8 @@ it('only requests the selected team directory and rejects mismatched organizatio
     protectedMember: false,
     roles: [{ roleCode: 'org_admin', scopeType: 'organization', scopeRefId: session.orgId }],
   };
-  get.mockResolvedValueOnce({ ...directory, members: [admin] });
-  expect((await load('a')).directory).toMatchObject({ canAdmin: true, members: [admin] });
+  get.mockResolvedValueOnce({ ...directory, mailReady: true, members: [admin] });
+  expect((await load('a')).directory).toMatchObject({ canAdmin: true, mailReady: true, members: [admin] });
   get.mockResolvedValueOnce({
     ...directory,
     canAdmin: false,

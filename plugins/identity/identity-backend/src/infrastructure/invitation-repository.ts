@@ -30,6 +30,28 @@ export function invitationStore(db: OrgScopedDatabaseService, org: string) {
     directory: createIdentityDirectoryRepository(db),
     roles: createRbacRepository(db),
     list: () => db.withOrg(org, (tx) => tx.select().from(invitation).where(inOrg).orderBy(invitation.createdAt)),
+    pendingLinks: (teamId: string) =>
+      db.withOrg(org, (tx) =>
+        tx
+          .select()
+          .from(invitation)
+          .where(
+            and(
+              inOrg,
+              eq(invitation.teamIds, [teamId]),
+              eq(invitation.source, 'link'),
+              eq(invitation.status, 'pending'),
+            ),
+          ),
+      ),
+    // A slower delivery must not start a cooldown on a newer token.
+    markSent: (row: InviteRow, lastSentAt: Date) =>
+      db.withOrg(org, async (tx) => {
+        await tx
+          .update(invitation)
+          .set({ lastSentAt, updatedAt: lastSentAt, version: sql`${invitation.version} + 1` })
+          .where(and(inOrg, eq(invitation.id, row.id), eq(invitation.tokenHash, row.tokenHash)));
+      }),
     hasAcceptedInvitation: (id: string) =>
       db.withOrg(org, async (tx) => {
         const [row] = await tx

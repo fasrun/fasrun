@@ -3,6 +3,12 @@ import type { InvitationPreview } from '@fasrun/plugin-identity-common';
 import { Input, Button } from '@fasrun/ui';
 import { memberStyles } from './member-styles.js';
 import { ROLE_LABELS_ZH } from './role-labels.js';
+const methods: Record<string, string> = {
+  email: '邮箱登录',
+  SSO: '企业单点登录',
+  feishu: '飞书登录',
+  slack: 'Slack 登录',
+};
 async function responseError(response: Response, fallback: string) {
   const error = (await response.json().catch(() => null)) as { detail?: string; message?: string } | null;
   const text = error?.detail ?? error?.message;
@@ -14,6 +20,7 @@ export function InviteAcceptPage({ token }: { token: string }) {
       loginReady?: boolean;
       verificationRequired?: boolean;
       setupSent?: boolean;
+      setupEmailFailed?: boolean;
       orgId?: string;
     }>(),
     [error, fail] = useState(''),
@@ -32,6 +39,9 @@ export function InviteAcceptPage({ token }: { token: string }) {
     return () => controller.abort();
   }, [token]);
   async function accept(form: FormData) {
+    const raw = form.get('name');
+    const name = typeof raw === 'string' ? raw.trim() : '';
+    if (!name) return fail('请输入您的真实姓名');
     working(true);
     fail('');
     try {
@@ -40,7 +50,7 @@ export function InviteAcceptPage({ token }: { token: string }) {
         headers: { 'content-type': 'application/json' },
         body: JSON.stringify({
           token,
-          name: ((form.get('name') as string | null) ?? '').trim() || undefined,
+          name,
           email: form.get('email') || undefined,
         }),
       });
@@ -70,8 +80,10 @@ export function InviteAcceptPage({ token }: { token: string }) {
           <>
             <h1>已加入 {info?.organizationName}</h1>
             {result.setupSent && <p>已发送设密邮件，请先完成验证并设置密码。</p>}
-            {result.loginReady === false ? (
-              <p>成员档案已创建，请联系管理员完成 SSO 账号关联后登录。</p>
+            {result.setupEmailFailed ? (
+              <p>初始设密邮件发送失败，请使用企业 SSO 或联系管理员重置密码。</p>
+            ) : result.loginReady === false ? (
+              <p>成员档案已创建，请联系管理员完成 SSO 关联后登录。</p>
             ) : (
               <a href={'/auth/login?returnTo=' + encodeURIComponent('/?welcome=' + String(result.orgId)) + hint}>
                 进入工作台启航向导 →
@@ -100,7 +112,11 @@ export function InviteAcceptPage({ token }: { token: string }) {
                 .join(' · ')}
             </div>
             <small>
-              {[info.maskedEmail, info.loginMethods.join(' / '), info.allowedDomains.join('、')]
+              {[
+                info.maskedEmail,
+                info.loginMethods.map((m) => methods[m] ?? m).join(' / '),
+                info.allowedDomains.join('、'),
+              ]
                 .filter(Boolean)
                 .join(' · ')}
             </small>
@@ -112,7 +128,7 @@ export function InviteAcceptPage({ token }: { token: string }) {
             >
               <label>
                 姓名
-                <Input name="name" maxLength={200} />
+                <Input name="name" maxLength={200} required placeholder="请输入您的真实姓名" />
               </label>
               {!info.maskedEmail && (
                 <label>

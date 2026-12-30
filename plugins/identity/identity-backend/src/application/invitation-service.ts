@@ -14,6 +14,7 @@ import {
   type BuiltInRoleCode,
   type DirectoryCandidate,
   type InvitationPreview,
+  type InvitationInput,
   type Member,
 } from '@fasrun/plugin-identity-common';
 import {
@@ -216,19 +217,33 @@ export function createInvitationService(o: MembershipOptions) {
     if (row.email) {
       try {
         await o.send(row.email, path(token), row.orgId);
-        return { ...summary(row), delivery: 'sent' };
       } catch {
         return { ...summary(row), delivery: 'failed', acceptUrl: path(token) };
       }
+      const lastSentAt = new Date();
+      await invitationStore(o.database, row.orgId).markSent(row, lastSentAt);
+      return { ...summary(row), lastSentAt, delivery: 'sent' };
     }
     return { ...summary(row), acceptUrl: path(token) };
   }
-  async function create(m: Manager, body: unknown, first?: Member, store = invitationStore(o.database, m.orgId)) {
+  async function create(m: Manager, body: unknown, first?: Member) {
     const input = invitationInput.parse(body);
+    if (isTeamInviteLink(input)) return invitationTransaction(o.database, m.orgId, (store) => issue(store, m, input));
+    return issue(invitationStore(o.database, m.orgId), m, input, first);
+  }
+  async function issue(store: InvitationStore, m: Manager, input: InvitationInput, first?: Member) {
     const { roleCode, roleCodes, teamIds, source } = input;
     for (const role of roleCodes) authorizeGrant(m, teamIds, role);
     await validate(store, m, teamIds, roleCode);
     await validateDepartment(store, m, teamIds, input.departmentId);
+    // Both create and reset hold the same membership lock until the replacement is inserted.
+    if (isTeamInviteLink(input)) {
+      for (const old of await store.pendingLinks(teamIds[0]!)) {
+        if (old.parentId || old.email || !isTeamInviteLink(old)) continue;
+        await store.update(old.id, { status: 'revoked' });
+        await audit(m, 'invitation_revoked', { id: old.id });
+      }
+    }
     if (source === 'directory') {
       for (const provider of new Set(input.directoryEntries.map((d) => d.externalProvider))) {
         const real = await o.candidates(m.orgId, provider);
@@ -245,13 +260,14 @@ export function createInvitationService(o: MembershipOptions) {
     for (const email of new Set(emails)) {
       const existing = email ? await store.directory.findMemberByEmail(m.orgId, email) : undefined;
       if (existing && existing.id !== first?.id) {
-        const code = existing.deactivatedAt ? 'identity.member_deactivated' : 'identity.member_exists';
-        if (existing.deactivatedAt && emails.length === 1)
+        const departed = existing.deactivatedAt && !existing.suspended;
+        const code = departed ? 'identity.member_deactivated' : 'identity.member_exists';
+        if (departed && emails.length === 1)
           throw new FasrunError(ErrorCodes.CONFLICT, '成员已离职，请由组织管理员重新激活', {
             problemCode: code,
             memberId: existing.id,
           });
-        items.push({ email, code });
+        items.push({ email, code, ...(departed ? { memberId: existing.id } : {}) });
         continue;
       }
       const entry = source === 'directory' ? input.directoryEntries.find((c) => c.email === email) : undefined;
@@ -289,7 +305,7 @@ export function createInvitationService(o: MembershipOptions) {
         allowedDomains: source === 'link' ? input.allowedDomains : [],
         invitedBy: m.actorId,
         createdBy: m.actorId,
-        lastSentAt: email ? new Date() : null,
+        lastSentAt: null,
         expiresAt: new Date(Date.now() + 3600000 * input.expiresInHours),
         acceptedMemberId: first?.id ?? null,
       });
@@ -350,13 +366,17 @@ export function createInvitationService(o: MembershipOptions) {
           row.parentId ||
           row.email ||
           !isTeamInviteLink(row) ||
-          !['pending', 'expired'].includes(status(row))
+          !['pending', 'expired', 'accepted'].includes(status(row))
         )
           invalid();
         authorizeGrant(m, row.teamIds, row.roleCode);
         // Revoke the parent as well as invalidating any outstanding email verification links.
         await store.update(id, { status: 'revoked' });
-        const result = await create(m, { source: 'link', teamIds: row.teamIds, ...TEAM_INVITE_LINK }, undefined, store);
+        const result = await issue(
+          store,
+          m,
+          invitationInput.parse({ source: 'link', teamIds: row.teamIds, ...TEAM_INVITE_LINK }),
+        );
         await audit(m, 'invitation_revoked', { id });
         return result;
       });
@@ -380,7 +400,6 @@ export function createInvitationService(o: MembershipOptions) {
                 status: 'pending',
                 tokenHash: digest(token),
                 expiresAt: new Date(Date.now() + 604800000),
-                lastSentAt: new Date(),
               }
             : { status: 'revoked' },
         );
@@ -445,7 +464,7 @@ export function createInvitationService(o: MembershipOptions) {
           const recent = (await s.list()).filter(
             (i) => i.parentId === row.id && Date.now() - i.createdAt.getTime() < 60000,
           );
-          if (recent.length >= 20 || recent.some((i) => i.email === email))
+          if (recent.length >= 20 || recent.some((i) => i.status !== 'revoked' && i.email === email))
             throw new FasrunError(ErrorCodes.CONFLICT, '请稍后再试');
           const proof = secret(orgId);
           const child = await s.insert({
@@ -462,7 +481,7 @@ export function createInvitationService(o: MembershipOptions) {
             tokenHash: digest(proof),
             invitedBy: m.actorId,
             createdBy: m.actorId,
-            lastSentAt: new Date(),
+            lastSentAt: null,
             expiresAt: new Date(Math.min(row.expiresAt.getTime(), Date.now() + 1800000)),
           });
           return { verificationRequired: true as const, proof, email, child, m };
@@ -549,6 +568,7 @@ export function createInvitationService(o: MembershipOptions) {
           await audit(m, 'invitation_verification_failed', { id: child.id });
           throw new FasrunError(ErrorCodes.CONFLICT, '验证邮件无法发送，请联系管理员检查发信配置');
         }
+        await invitationStore(o.database, orgId).markSent(child, new Date());
         await audit(m, 'invitation_verification_sent', { id: child.id, parentId: child.parentId });
         return { verificationRequired: true };
       }
@@ -556,11 +576,17 @@ export function createInvitationService(o: MembershipOptions) {
       await o.onAccepted?.(orgId, memberId);
       let loginReady = !!result.sub,
         setupSent = false;
+      let setupRequired = false;
+      async function sendSetup(sub: string) {
+        if (!kc) return;
+        setupRequired = true;
+        await kc.sendSetupPasswordEmail(sub);
+        setupSent = true;
+      }
       // Only the original single-use administrator invitation can retry initial setup.
       async function retrySetup(sub: string) {
         if (result.retrySetup && kc && (await kc.needsInitialSetup(sub, orgId, memberId, email))) {
-          await kc.sendSetupPasswordEmail(sub);
-          setupSent = true;
+          await sendSetup(sub);
         }
       }
       if (kc && result.sub && session?.externalSubject === result.sub) {
@@ -609,18 +635,18 @@ export function createInvitationService(o: MembershipOptions) {
                 denied();
               await s.directory.updateMemberExternalSubject(orgId, memberId, sub);
             });
-            loginReady = true;
             await audit(m, 'invitation_subject_linked', { memberId });
             if (account.created && !account.linked && kc) {
-              await kc.sendSetupPasswordEmail(sub);
-              setupSent = true;
+              await sendSetup(sub);
             } else if (!account.linked) await retrySetup(sub);
+            loginReady = true;
           }
         } catch {
           await audit(m, 'invitation_provisioning_failed', { memberId });
-          return { orgId, memberId, setupSent, loginReady };
         }
       }
+      if (setupRequired && !setupSent)
+        return { orgId, memberId, loginReady: false, setupSent: false, setupEmailFailed: true };
       return { orgId, memberId, loginReady, setupSent };
     },
   };

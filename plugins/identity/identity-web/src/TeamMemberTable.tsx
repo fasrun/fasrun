@@ -583,7 +583,7 @@ export function TeamMemberTable(props: Props) {
                       {sources[m.source ?? ''] ?? '—'}
                       {m.githubOAuth && <small>GitHub 已授权</small>}
                     </td>
-                    <td className={active ? 'tm-active' : ''}>{active ? '活跃' : '已停用'}</td>
+                    <td className={active ? 'tm-active' : ''}>{active ? '活跃' : m.suspended ? '已禁用' : '已离职'}</td>
                     <td>{m.lastActiveAt ? new Date(m.lastActiveAt).toLocaleString() : '暂无记录'}</td>
                     <td>
                       {props.rowActions && (
