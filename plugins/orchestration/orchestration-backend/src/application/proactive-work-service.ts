@@ -616,7 +616,7 @@ export function createProactiveWorkService(options: CreateProactiveWorkServiceOp
         status: 'converted',
         decidedBy: actorId,
         decidedAt: clock(),
-        decisionReason: payload.note ?? null,
+        decisionReason: payload.note?.trim() || null,
         convertedWorkId: work.id,
       });
       if (!updated) throw new FasrunError(ErrorCodes.CONFLICT, '观察记录已处理');

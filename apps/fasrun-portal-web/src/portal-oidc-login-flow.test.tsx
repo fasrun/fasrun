@@ -370,8 +370,9 @@ it('opens organization settings separately and keeps platform and team navigatio
         execution: 'exe-1',
         trace: 'span-1',
       });
+      window.history.replaceState(null, '', window.location.href + '&observation=obs-1');
       act(() => el.querySelector<HTMLButtonElement>('.sidebar [data-nav-item-id]')!.click());
-      expect(window.location.search).not.toMatch(/work=|trace=|execution=/);
+      expect(window.location.search).not.toMatch(/work=|trace=|execution=|observation=/);
     } finally {
       window.history.replaceState(null, '', previousUrl);
     }

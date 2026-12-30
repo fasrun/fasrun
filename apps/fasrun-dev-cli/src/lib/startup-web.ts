@@ -1,3 +1,4 @@
+import { validStartupPassword } from '@fasrun/plugin-identity-backend';
 import type { Contact } from './feishu-directory.js';
 import { adapters, createPreparation } from './startup-web-preparation.js';
 import {
@@ -307,9 +308,9 @@ export async function startWizard(options: StartupOptions, env: NodeJS.ProcessEn
       }
       if (!installed) {
         const secret = data.get('adminPassword') || '';
-        if (secret && (secret.length < 16 || secret.length > 256 || !secret.trim() || /[\r\n\0]/.test(secret))) {
+        if (secret && !validStartupPassword(secret)) {
           res.statusCode = 400;
-          return res.end(accounts(next, deadline, '初始密码需为 16 至 256 个字符。'));
+          return res.end(accounts(next, deadline, '初始密码需为 16 至 256 个字符，不能包含首尾空白或控制字符。'));
         }
         initialPassword = secret;
       }

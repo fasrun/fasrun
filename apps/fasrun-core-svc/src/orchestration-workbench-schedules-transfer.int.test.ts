@@ -396,12 +396,20 @@ describe('Orchestration Workbench, Scheduled Task Rules, Offboarding Transfer & 
       requestId: 'req-cap-clean',
     });
 
+    const deletionId = newId('req');
     const deletion = await server.inject({
       method: 'DELETE',
       url: '/api/orchestration/v1/schedules/' + createdRule.id,
-      headers: { authorization: 'Bearer tok-lead' },
+      headers: { authorization: 'Bearer tok-lead', 'x-request-id': deletionId },
     });
     expect(deletion.statusCode, deletion.body).toBe(200);
+    expect(await audit.list!(orgA.id)).toContainEqual(
+      expect.objectContaining({
+        action: 'orchestration.schedule_rule.deleted',
+        requestId: deletionId,
+        details: { ruleId: createdRule.id },
+      }),
+    );
     expect(
       (
         await server.inject({

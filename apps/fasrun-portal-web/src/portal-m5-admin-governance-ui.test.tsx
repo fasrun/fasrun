@@ -116,7 +116,30 @@ describe('TC-UI-009: Admin Console M5 UI (C5 Plugins, C10 Proactive Work, C12 Me
         governance
         organization={{
           orgId: 'one',
-          summary: () => Promise.resolve({ ceiling, confirmedBy: null, confirmedAt: null, teams: [] }),
+          summary: () =>
+            Promise.resolve({
+              ceiling,
+              confirmedBy: null,
+              confirmedAt: null,
+              teams: [
+                {
+                  teamId: 'team & 2',
+                  name: '研发团队',
+                  mode: 'observe',
+                  effectiveMode: 'observe',
+                  enabledRules: 0,
+                  pendingCount: 0,
+                  maxPendingDecisions: 5,
+                  hits: 0,
+                  pending: 0,
+                  converted: 0,
+                  manual: 0,
+                  ignored: 0,
+                  adoptionRate: null,
+                  ruleHits: {},
+                },
+              ],
+            }),
           policy: (payload) => {
             changes.push(payload);
             ceiling = 'auto';
@@ -140,6 +163,9 @@ describe('TC-UI-009: Admin Console M5 UI (C5 Plugins, C10 Proactive Work, C12 Me
       await act(async () => {
         await Promise.resolve();
       });
+      expect(app.container.querySelector('tbody a')?.getAttribute('href')).toBe(
+        '/admin/team/proactive?team=team+%26+2&org=one',
+      );
       await click('自动');
       expect(button('确认启用').disabled).toBe(true);
       const input = document.querySelector<HTMLInputElement>('input[name=confirmReason]')!;

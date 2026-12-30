@@ -163,6 +163,7 @@ export {
 export {
   runStartupBootstrap,
   resetStartupAdminPassword,
+  validStartupPassword,
   startupPlan,
   type StartupBootstrapPlan,
   type StartupInput,

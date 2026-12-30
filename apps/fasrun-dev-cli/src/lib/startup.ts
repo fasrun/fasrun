@@ -14,6 +14,7 @@ import {
 import {
   lockAccountSettings,
   runStartupBootstrap,
+  validStartupPassword,
   startupPlan,
   type StartupInput,
 } from '@fasrun/plugin-identity-backend';
@@ -153,17 +154,14 @@ export async function runStartup(options: StartupOptions, env: NodeJS.ProcessEnv
   const conflict = startupConflict(saved, options);
   if (conflict) throw new Error(conflict);
   // eslint-disable-next-line fasrun/dependency-direction -- Share the Keycloak launcher's encrypted store.
-  const { readCredential, saveCredential } = await import('../../../../deploy/keycloak/credentials.mjs');
-  const storedPassword = await readCredential(outputDir, 'keycloak:fasrun-admin', env).catch(
-    (e: NodeJS.ErrnoException) => {
-      if (e.code !== 'ENOENT') throw new Error('无法解密超级管理员凭据，请核对初始化主密钥');
-      return undefined;
-    },
-  );
+  const { readOptionalCredential, saveCredential } = await import('../../../../deploy/keycloak/credentials.mjs');
+  const storedPassword = await readOptionalCredential(outputDir, 'keycloak:fasrun-admin', env).catch(() => {
+    throw new Error('无法读取超级管理员凭据，请核对凭据文件与初始化主密钥');
+  });
   const supplied = env.FASRUN_STARTUP_ADMIN_PASSWORD;
   const password = storedPassword || supplied || (saved ? undefined : randomBytes(24).toString('base64url') + 'aA7!');
-  if (password && (password.length < 16 || password.length > 256 || !password.trim() || /[\r\n\0]/.test(password)))
-    throw new Error('超级管理员密码需为 16 至 256 个字符');
+  if (password !== undefined && !validStartupPassword(password))
+    throw new Error('超级管理员密码需为 16 至 256 个字符，不能包含首尾空白或控制字符');
   async function publishPassword() {
     if (!storedPassword && password) {
       await saveCredential(outputDir, 'keycloak:fasrun-admin', password, env);
@@ -225,13 +223,8 @@ export async function runStartup(options: StartupOptions, env: NodeJS.ProcessEnv
   async function savePlan(resolvedPlan: typeof plan) {
     let syncSecret = env.FASRUN_KEYCLOAK_ADMIN_CLIENT_SECRET;
     if (!syncSecret) {
-      const stored = await lstat(join(outputDir, 'keycloak-admin-sync.enc')).catch((error: NodeJS.ErrnoException) => {
-        if (error.code !== 'ENOENT') throw error;
-        return undefined;
-      });
-      if (stored && !stored.isFile()) throw new Error('Invalid admin sync credential file');
-      if (stored) syncSecret = await readCredential(outputDir, 'keycloak:admin-sync', env);
-      else {
+      syncSecret = await readOptionalCredential(outputDir, 'keycloak:admin-sync', env);
+      if (syncSecret === undefined) {
         syncSecret = randomBytes(32).toString('base64url');
         await saveCredential(outputDir, 'keycloak:admin-sync', syncSecret, env);
       }

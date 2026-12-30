@@ -254,9 +254,10 @@ describe('SF-9 T003: Proactive Work Rules, 3-Tier Reception Mode & Observation C
       method: 'POST',
       url: `/api/orchestration/v1/proactive/observations/${obs1Id}/convert`,
       headers: { authorization: 'Bearer team-lead' },
-      payload: { workType: 'bug', note: 'Verified real P1' },
+      payload: { workType: 'bug', note: '   ' },
     });
     expect(convRes.statusCode).toBe(200);
+    expect(convRes.json()).toMatchObject({ observation: { decisionReason: null } });
     expect(convRes.json<{ work: { source: string } }>().work.source).toBe('proactive');
 
     const ignRes = await server.inject({
@@ -425,20 +426,25 @@ describe('SF-9 T003: Proactive Work Rules, 3-Tier Reception Mode & Observation C
         ).statusCode,
       ).toBe(200);
     }
-    for (const suspended of [true, false]) {
+    // Recheck the live team and principal independently of the existing grant.
+    for (const inactive of ['team', 'suspended', 'departed']) {
       const client = await appPool.connect();
       try {
         await client.query('BEGIN');
         await client.query("select set_config('fasrun.org_id',$1,true)", [orgA.id]);
-        await client.query('UPDATE identity.member SET deactivated_at=now(), suspended=$1 WHERE id=$2', [
-          suspended,
-          teamLead.id,
+        await client.query('UPDATE identity.team SET deactivated_at=CASE WHEN $1 THEN now() END WHERE id=$2', [
+          inactive === 'team',
+          teamA.id,
         ]);
+        await client.query(
+          'UPDATE identity.member SET deactivated_at=CASE WHEN $1 THEN now() END, suspended=$2 WHERE id=$3',
+          [inactive !== 'team', inactive === 'suspended', teamLead.id],
+        );
         await client.query('COMMIT');
       } finally {
         client.release();
       }
-      expect((await evaluate('inactive-' + suspended)).json()).toMatchObject({
+      expect((await evaluate('inactive-' + inactive)).json()).toMatchObject({
         decision: 'observed',
         observation: { status: 'pending', payload: { reason: '预授权已失效，请重新检查规则授权' } },
       });
@@ -550,7 +556,23 @@ describe('SF-9 T003: Proactive Work Rules, 3-Tier Reception Mode & Observation C
       ceiling: 'observe',
       confirmedBy: orgAdmin.name,
     });
-    expect((await server.inject({ method: 'DELETE', url: root + 'rules/' + rule.id, headers })).statusCode).toBe(200);
+    const deletionId = newId('req');
+    expect(
+      (
+        await server.inject({
+          method: 'DELETE',
+          url: root + 'rules/' + rule.id,
+          headers: { ...headers, 'x-request-id': deletionId },
+        })
+      ).statusCode,
+    ).toBe(200);
+    expect(await audit.list!(orgA.id)).toContainEqual(
+      expect.objectContaining({
+        action: 'orchestration.proactive_rule.deleted',
+        requestId: deletionId,
+        details: { ruleId: rule.id },
+      }),
+    );
     expect((await evaluate('deleted')).json<{ decision: string }>().decision).toBe('unmatched');
   });
 });

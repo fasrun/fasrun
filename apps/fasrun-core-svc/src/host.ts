@@ -3913,11 +3913,13 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
         const member = await identityDirectoryRepo.getMemberById(orgId, principalId);
         if (!member || member.suspended || member.deactivatedAt !== null) return false;
         if (recordId !== undefined) {
-          const [auth, revoked] = await Promise.all([
+          const [auth, revoked, teams] = await Promise.all([
             identityAuthorizationRepo.findAuthorizationRecordById(orgId, recordId),
             identityAuthorizationRepo.findRevocationByRecordId(orgId, recordId),
+            identityDirectoryRepo.listTeams(orgId),
           ]);
           if (
+            !teams.some((team) => team.id === teamId && team.deactivatedAt === null) ||
             !auth ||
             revoked ||
             auth.principalId !== principalId ||

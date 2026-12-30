@@ -144,6 +144,7 @@ export function createKeycloakAdminClient(
         value: input.password,
         temporary: input.temporary,
       });
+      await call(target + '/logout', 'POST');
       await call(target, 'DELETE', undefined, false, '/attack-detection/brute-force/users');
     },
     async feishuIdentity(this: void, id: string, orgId: string) {

@@ -541,7 +541,7 @@ export function registerOrchestrationRoutes(
           orgId: principal.orgId,
           ruleId: id,
           actorId: principal.memberId ?? principal.principalId,
-          requestId: String(request.id),
+          requestId: String(request.headers['x-request-id'] ?? request.id),
         });
         return reply.send({ ok: true });
       } catch (error) {

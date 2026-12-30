@@ -22,7 +22,7 @@
 fasrun startup --confirm --admin-username admin --admin-email ops@example.org --admin-password
 ```
 
-- 无人值守安装通过密钥管理系统注入 `FASRUN_STARTUP_ADMIN_PASSWORD`，也可用 `--admin-password-env <变量名>` 指定其他变量。密码长度为 16 至 256 个字符。自动生成的密码仅在交互终端或向导完成页显示，JSON 输出不含密码。
+- 无人值守安装通过密钥管理系统注入 `FASRUN_STARTUP_ADMIN_PASSWORD`，也可用 `--admin-password-env <变量名>` 指定其他变量。密码长度为 16 至 256 个字符，首尾不能有空白，任何位置都不能含控制字符。自动生成的密码仅在交互终端或向导完成页显示，JSON 输出不含密码。
 - 独立部署使用 `--no-first-admin-platform-admin`。兼任时两个成员共享登录主体，平台角色只授予平台组织中的成员。组织权限按成员所在租户单独计算，平台管理员与平台审计员互斥。
 - 升级老安装时，使用原安装目录、组织标识与原参数重跑初始化。系统补建缺失的平台组织，停用可识别的旧租户平台预设并回收其权限，保留用户自行修改的显示名。旧安装不会自动开启兼任。
 
@@ -37,7 +37,7 @@ fasrun admin reset-password
 fasrun admin reset-password --username admin --temporary
 ```
 
-自动化可注入 `FASRUN_ADMIN_NEW_PASSWORD` 或用 `--password-env <变量名>` 指定密钥变量，使用后立即清除。命令校验初始化身份和平台角色，通过 [Keycloak Admin API](https://www.keycloak.org/docs-api/latest/rest-api/index.html) 重置密码并解除该用户的登录锁定，同步现有本地账号的密码哈希与 `keycloak-admin.enc`，写入平台审计事件 `identity.super_admin_password_reset`。TOTP 保持不变。之后用户在 Keycloak 自行改密不会回写独立的本地认证密码。跨系统更新期间如遇中断，请排除故障后用同一新密码重试。
+自动化可注入 `FASRUN_ADMIN_NEW_PASSWORD` 或用 `--password-env <变量名>` 指定密钥变量，使用后立即清除。命令校验初始化身份和平台角色，通过 [Keycloak Admin API](https://www.keycloak.org/docs-api/latest/rest-api/index.html) 重置密码、注销该用户的 Keycloak SSO 会话并解除登录锁定，同步现有本地账号的密码哈希与 `keycloak-admin.enc`，写入平台审计事件 `identity.super_admin_password_reset`。TOTP 保持不变。若加密文件存在但初始化主密钥丢失，操作会中止。请先恢复原密钥。之后用户在 Keycloak 自行改密不会回写独立的本地认证密码。跨系统更新期间如遇中断，请排除故障后用同一新密码重试。
 
 [Keycloak 启动导入](https://www.keycloak.org/server/importExport) 会跳过已有 Realm。请保留原数据卷，通过上述命令恢复访问。若旧管理客户端请求返回 401，按 [Keycloak 升级指南](https://www.keycloak.org/docs/26.8.3/upgrading/) 核对令牌受众。在管理控制台进入 Clients → fasrun-admin-sync → Client scopes → Add client scope，把 `kc-admin-api` 添加为 Default。也可仅为本次重置注入已授权的短期 `FASRUN_KEYCLOAK_ADMIN_ACCESS_TOKEN`，完成后立即清除。
 

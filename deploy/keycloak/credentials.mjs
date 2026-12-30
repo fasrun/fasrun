@@ -1,5 +1,5 @@
 import { createCipheriv, createDecipheriv, randomBytes, randomUUID } from 'node:crypto';
-import { mkdir, readFile, writeFile, rename, rm } from 'node:fs/promises';
+import { lstat, mkdir, readFile, writeFile, rename, rm } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { dirname, join } from 'node:path';
 
@@ -43,6 +43,16 @@ export async function saveCredential(dir, appId, secret, env) {
     await rm(tmp, { force: true });
   }
 }
+// Only a missing ciphertext is optional. A missing master key must abort recovery.
+export async function readOptionalCredential(dir, appId, env) {
+  const file = await lstat(join(dir, credentialFile(appId))).catch((error) => {
+    if (error.code !== 'ENOENT') throw error;
+  });
+  if (!file) return undefined;
+  if (!file.isFile()) throw new Error('Invalid credential file');
+  return readCredential(dir, appId, env);
+}
+
 export async function readCredential(dir, appId, env) {
   const bytes = await readFile(join(dir, credentialFile(appId)));
   const cipher = createDecipheriv('aes-256-gcm', await masterKey(env, false), bytes.subarray(0, 12));

@@ -3,7 +3,12 @@ import { join, resolve } from 'node:path';
 import { createInterface } from 'node:readline/promises';
 import { Writable } from 'node:stream';
 import { createDatabaseService, createPostgresAuditService } from '@fasrun/backend-defaults';
-import { createKeycloakAdminClient, resetStartupAdminPassword, startupPlan } from '@fasrun/plugin-identity-backend';
+import {
+  createKeycloakAdminClient,
+  resetStartupAdminPassword,
+  startupPlan,
+  validStartupPassword,
+} from '@fasrun/plugin-identity-backend';
 import pg from 'pg';
 import { adapters } from './startup-web-preparation.js';
 import { savedStartup } from './startup.js';
@@ -49,26 +54,18 @@ export async function resetAdminPassword(
   const username = options.username?.trim().toLowerCase() ?? 'fasrun-admin';
   if (plan.accounts.find((a) => a.role === 'platform_admin')?.username !== username)
     throw new Error('用户名与已安装的系统超级管理员不匹配');
-  if (
-    options.password.length < 16 ||
-    options.password.length > 256 ||
-    !options.password.trim() ||
-    /[\r\n\0]/.test(options.password)
-  )
-    throw new Error('密码需为 16 至 256 个字符');
+  if (!validStartupPassword(options.password)) throw new Error('密码需为 16 至 256 个字符，不能包含首尾空白或控制字符');
   const pool = new pg.Pool({ connectionString: env.FASRUN_DATABASE_URL, connectionTimeoutMillis: 5000 });
   let stage: string | undefined;
   try {
-    const { readCredential, saveCredential } = await adapters.credentials();
+    const { readCredential, readOptionalCredential, saveCredential } = await adapters.credentials();
     const secret = env.FASRUN_KEYCLOAK_ADMIN_ACCESS_TOKEN
       ? { accessToken: env.FASRUN_KEYCLOAK_ADMIN_ACCESS_TOKEN }
       : env.FASRUN_KEYCLOAK_ADMIN_CLIENT_SECRET || (await readCredential(dir, 'keycloak:admin-sync', env));
     if (!secret || (await pool.query<{ role: string }>('select current_user as role')).rows[0]?.role !== 'fasrun_app')
       throw new Error();
     // Ensure that recovery cannot replace an encrypted store under a different master key.
-    await readCredential(dir, 'keycloak:fasrun-admin', env).catch((error: NodeJS.ErrnoException) => {
-      if (error.code !== 'ENOENT') throw error;
-    });
+    await readOptionalCredential(dir, 'keycloak:fasrun-admin', env);
     // Stage the encrypted replacement before any upstream change. Do not overwrite a working credential on rejection.
     stage = await mkdtemp(join(dir, '.admin-reset-'));
     await saveCredential(stage, 'keycloak:fasrun-admin', options.password, env);

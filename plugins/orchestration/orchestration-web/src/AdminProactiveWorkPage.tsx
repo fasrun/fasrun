@@ -59,7 +59,14 @@ function Governance({ api, zone }: { api: OrganizationApi; zone: string }) {
             {data.teams.map((t) => (
               <tr key={t.teamId}>
                 <td>
-                  <a href={'/admin/team/proactive?team=' + encodeURIComponent(t.teamId)}>{t.name} →</a>
+                  <a
+                    href={
+                      '/admin/team/proactive?' +
+                      new URLSearchParams({ team: t.teamId, ...(api.orgId ? { org: api.orgId } : {}) }).toString()
+                    }
+                  >
+                    {t.name} →
+                  </a>
                 </td>
                 <td>{modes[t.mode]}</td>
                 <td>{modes[t.effectiveMode]}</td>

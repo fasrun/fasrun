@@ -393,6 +393,22 @@ it('binds only the elected first organization, rotates the same secret and audit
       return new Response(null, { status: 204 });
     };
     const request = { outputDir, username: 'admin', password, temporary: true };
+    // Resolve the sync client independently so only the password store sees a missing master key.
+    const missingKey = { ...env, FASRUN_STARTUP_MASTER_KEY: '', FASRUN_KEYCLOAK_ADMIN_CLIENT_SECRET: key() };
+    const original = await readFile(join(outputDir, 'keycloak-admin.enc'));
+    vi.stubEnv('HOME', outputDir);
+    try {
+      await expect(runStartup(options, missingKey)).rejects.toThrow('初始化主密钥');
+      await expect(resetAdminPassword(request, missingKey, send)).rejects.toThrow('重置未完成');
+      await expect(stat(join(outputDir, '.fasrun/secrets/startup.key'))).rejects.toMatchObject({ code: 'ENOENT' });
+      expect(await readFile(join(outputDir, 'keycloak-admin.enc'))).toEqual(original);
+      expect(verifyLocalPassword(initial, (await local())!.passwordHash)).toBe(true);
+    } finally {
+      vi.unstubAllEnvs();
+    }
+    for (const invalid of [' ' + password, password + ' ', password + '\tX', 'x'.repeat(257)]) {
+      await expect(resetAdminPassword({ ...request, password: invalid }, env, send)).rejects.toThrow('密码需为');
+    }
     await expect(resetAdminPassword({ ...request, username: 'member' }, env, send)).rejects.toThrow('不匹配');
     expect(calls).toEqual([]);
     await expect(resetAdminPassword(request, env, () => Promise.reject(new Error(password)))).rejects.toThrow(
@@ -401,8 +417,9 @@ it('binds only the elected first organization, rotates the same secret and audit
     expect(await encrypted()).toBe(initial);
     expect(verifyLocalPassword(initial, (await local())!.passwordHash)).toBe(true);
     expect(await resetAdminPassword(request, env, send)).toEqual({ username: 'admin', temporary: true });
-    expect(calls.slice(-2)).toEqual([
+    expect(calls.slice(-3)).toEqual([
       'PUT /admin/realms/fasrun/users/' + admin.memberId + '/reset-password',
+      'POST /admin/realms/fasrun/users/' + admin.memberId + '/logout',
       'DELETE /admin/realms/fasrun/attack-detection/brute-force/users/' + admin.memberId,
     ]);
     expect(await encrypted()).toBe(password);

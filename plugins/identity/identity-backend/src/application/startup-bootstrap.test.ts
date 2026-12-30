@@ -1,7 +1,7 @@
 import { BUILT_IN_ROLE_CODES, ROLE_LABELS_ZH } from '@fasrun/plugin-identity-common';
 import { XINGHE_BUILT_IN_ROLES } from '@fasrun/test-utils';
 import { expect, it } from 'vitest';
-import { startupPlan } from './startup-bootstrap.js';
+import { startupPlan, validStartupPassword } from './startup-bootstrap.js';
 
 it('keeps the 15 sample roles and startup placeholders aligned with the built-in labels', () => {
   expect(Object.keys(ROLE_LABELS_ZH).sort()).toEqual([...BUILT_IN_ROLE_CODES].sort());
@@ -41,4 +41,19 @@ it('normalizes the platform login and keeps the stable platform subject across c
     expect(() => startupPlan({ adminUsername })).toThrow();
   for (const adminEmail of ['invalid', 'bad@a.invalid', 'a@example.com\nfoo'])
     expect(() => startupPlan({ adminEmail })).toThrow();
+});
+
+it('accepts both administrator password length boundaries and preserves internal spaces only', () => {
+  expect(validStartupPassword('a'.repeat(16))).toBe(true);
+  expect(validStartupPassword('a'.repeat(256))).toBe(true);
+  expect(validStartupPassword('a'.repeat(8) + ' ' + 'b'.repeat(8))).toBe(true);
+  for (const value of [
+    'a'.repeat(15),
+    'a'.repeat(257),
+    '\u3000' + 'a'.repeat(16),
+    'a'.repeat(16) + ' ',
+    'a'.repeat(8) + '\u0085' + 'b'.repeat(8),
+  ]) {
+    expect(validStartupPassword(value)).toBe(false);
+  }
 });

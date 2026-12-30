@@ -1140,6 +1140,7 @@ function Workspace({
             'profile',
             'welcome',
             'drift',
+            'observation',
             'connector',
             'todo',
             'template',

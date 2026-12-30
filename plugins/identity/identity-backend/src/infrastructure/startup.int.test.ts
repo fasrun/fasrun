@@ -35,6 +35,18 @@ it('TC-PRF-003 bootstraps once under fasrun_app RLS and never grants auditor to 
       orgSlug: 'LingKong-AI',
       accountNames: { org_admin: '陈月' },
     };
+    for (const invalid of [
+      'x'.repeat(15),
+      'x'.repeat(257),
+      ' ' + password,
+      password + ' ',
+      password + '\tX',
+      password + '\u007fX',
+    ]) {
+      await expect(runStartupBootstrap(input, { database, audit, password: invalid, masterKey32 })).rejects.toThrow(
+        'FASRUN_STARTUP_ADMIN_PASSWORD',
+      );
+    }
     const result = await runStartupBootstrap(
       { ...input, accountNames: { ...input.accountNames, team_lead: '研发负责人', member: '研发成员' } },
       { database, audit, password, masterKey32 },

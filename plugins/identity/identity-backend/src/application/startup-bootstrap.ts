@@ -53,6 +53,10 @@ function id(prefix: string, seed: string) {
       .toUpperCase()
   );
 }
+export function validStartupPassword(password: string): boolean {
+  return password.length >= 16 && password.length <= 256 && password === password.trim() && !/\p{Cc}/u.test(password);
+}
+
 export function startupPlan(input: StartupInput = {}) {
   const username = (input.adminUsername ?? 'fasrun-admin').trim().toLowerCase();
   const adminEmail = input.adminEmail?.trim().toLowerCase();
@@ -218,9 +222,9 @@ export async function runStartupBootstrap(
       );
       if (seeded.rows.length) throw new Error('已安装的超级管理员用户名不能通过初始化修改');
     }
-    if (!local && (!deps.password || deps.password.length < 16 || deps.masterKey32?.length !== 32))
+    if (!local && (!deps.password || !validStartupPassword(deps.password) || deps.masterKey32?.length !== 32))
       throw new Error(
-        'Set FASRUN_STARTUP_ADMIN_PASSWORD (16+ characters) and FASRUN_TOTP_MASTER_KEY (32 bytes, base64)',
+        'Set FASRUN_STARTUP_ADMIN_PASSWORD (16–256 characters, no surrounding whitespace or control characters) and FASRUN_TOTP_MASTER_KEY (32 bytes, base64)',
       );
     if (local?.deactivatedAt) throw new Error('Emergency administrator disabled');
     const existing = await directory.getOrganization(orgId);
@@ -519,13 +523,7 @@ export async function resetStartupAdminPassword(
   const orgId = PLATFORM_ORG_ID;
   const context = { orgId, actorId: 'system:admin-cli', requestId: randomUUID() };
   const details = { memberId, username, temporary: input.temporary };
-  if (
-    input.password.length < 16 ||
-    input.password.length > 256 ||
-    !input.password.trim() ||
-    /[\r\n\0]/.test(input.password)
-  )
-    throw new Error('密码需为 16 至 256 个字符');
+  if (!validStartupPassword(input.password)) throw new Error('密码需为 16 至 256 个字符，不能包含首尾空白或控制字符');
   return deps.database.withOrg(orgId, async (tx) => {
     await tx.execute(sql`select pg_advisory_xact_lock(hashtext('fasrun.identity.startup'))`);
     const database: OrgScopedDatabaseService = { ...deps.database, withOrg: (scope, fn) => withOrg(tx, scope, fn) };
