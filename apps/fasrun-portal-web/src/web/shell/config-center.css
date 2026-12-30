@@ -3972,3 +3972,97 @@ body:has(.config-center) {
     flex-basis: 100%;
   }
 }
+
+.team-info .team-logo-preview {
+  width: min(100%, 280px);
+  padding-inline: 12px;
+  font-size: 14px;
+  gap: 8px;
+}
+.team-logo-preview img {
+  max-width: 60px;
+  max-height: 20px;
+}
+.team-logo-preview svg {
+  flex: none;
+  color: var(--fasrun-color-text-secondary);
+}
+.team-logo-preview span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.team-profile {
+  width: 100%;
+  margin-top: 22px;
+  border-top: 1px solid var(--fasrun-border-default);
+  padding-top: 18px;
+}
+.team-profile h3 {
+  font: var(--fasrun-type-title);
+  margin: 0 0 14px;
+}
+.team-profile dl {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(350px, 100%), 1fr));
+  gap: 14px 28px;
+  max-width: 920px;
+  margin: 0 0 12px;
+}
+.team-profile dl > div {
+  display: grid;
+  align-items: center;
+  grid-template-columns: 88px minmax(0, 1fr);
+}
+.team-profile dl > div:last-child {
+  grid-column: 1/-1;
+}
+.team-profile dt {
+  color: var(--fasrun-color-text-secondary);
+}
+.team-profile dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+.team-profile .scope-info-id {
+  margin: 0;
+  width: 100%;
+}
+.team-profile .scope-info-id input {
+  font:
+    13px ui-monospace,
+    monospace;
+}
+.team-profile-leads,
+.team-resource-strip {
+  display: flex;
+  align-items: center;
+  gap: 8px 20px;
+  flex-wrap: wrap;
+}
+.team-profile-leads small {
+  display: inline-block;
+  border-radius: var(--fasrun-radius);
+  padding: 0 6px;
+  margin-left: 6px;
+  background: var(--fasrun-bg-subtle);
+  color: var(--fasrun-color-text-secondary);
+}
+.team-resource-strip {
+  background: var(--fasrun-bg-subtle);
+  border: 1px solid var(--fasrun-border-default);
+  border-radius: var(--fasrun-radius);
+  padding: 12px 16px;
+  gap: 12px 28px;
+}
+.team-profile a {
+  color: var(--fasrun-brand-600);
+  text-decoration: none;
+}
+.team-profile a:hover {
+  text-decoration: underline;
+}
+.team-permissions[data-standalone='true'] {
+  padding: 0;
+  overflow: visible;
+}

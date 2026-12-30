@@ -85,6 +85,7 @@ const items: readonly [string, string, keyof typeof icons | ReturnType<typeof sh
   ['/admin/timezone', '组织管理', 'Settings'],
   ['/admin/teams', '组织管理', shellIcon('users')],
   ['/admin/info', '团队配置', 'Settings'],
+  ['/admin/permissions', '团队配置', shellIcon('shieldCheck')],
   ['/admin/members', '账号和成员', shellIcon('users')],
   ['/admin/accounts', '账号和成员', shellIcon('users')],
   ['/admin/member-security', '账号和成员', shellIcon('shieldCheck')],
@@ -158,6 +159,7 @@ export function groupShellNav(visible: readonly NavItemExtension[], team = false
   };
   const teamGroups: Record<string, string> = {
     '/admin/info': '团队配置',
+    '/admin/permissions': '团队配置',
     '/admin/members': '账号与成员',
     '/admin/user-groups': '账号与成员',
     '/admin/dispatch': '执行管理',

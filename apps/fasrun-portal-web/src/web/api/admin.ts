@@ -217,8 +217,10 @@ export async function adminData(
     case '/admin/accounts':
       // Account settings are independent of the directory, invitations and service accounts.
       return {};
+    case '/admin/permissions':
     case '/admin/teams':
     case '/admin/members': {
+      if (path === '/admin/permissions' && !teamId) break;
       const admin = permissions.has('member.manage');
       if (!admin && !session.roles.includes('team_lead')) break;
       if (!teamId)

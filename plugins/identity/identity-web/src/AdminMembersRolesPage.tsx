@@ -260,6 +260,7 @@ export interface AdminMembersRolesPageProps {
 
   readonly orgName?: string;
   readonly teamName?: string;
+  readonly orgId?: string;
   readonly previewTeamId?: string | null;
   readonly readOnly?: boolean;
   readonly members?: readonly OrgMemberView[];
@@ -327,6 +328,7 @@ export function AdminMembersRolesPage(props: AdminMembersRolesPageProps) {
 function PreviewMembers({
   initialView = 'members',
   organizationDirectory,
+  orgId,
   orgName = '星河科技',
   teamName = '平台研发组',
   previewTeamId = null,
@@ -1177,7 +1179,7 @@ function PreviewMembers({
             />
           )}
           teamHref={(team) =>
-            '/admin/team/info?' + new URLSearchParams({ role: 'org_admin', team: team.id }).toString()
+            '/admin/team/info?' + new URLSearchParams({ team: team.id, ...(orgId ? { org: orgId } : {}) }).toString()
           }
           {...(initialView === 'teams' && canAdmin
             ? {

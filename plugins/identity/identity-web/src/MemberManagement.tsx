@@ -25,6 +25,7 @@ import { memberStyles } from './member-styles.js';
 export interface Person {
   managerMemberId?: string | null;
   protectedMember?: boolean;
+  groupNames?: string[];
   title?: string | null;
   primaryDepartmentId?: string | null;
   secondaryDepartmentIds?: string[];

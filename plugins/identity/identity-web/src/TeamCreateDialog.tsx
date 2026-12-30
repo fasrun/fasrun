@@ -20,7 +20,8 @@ export function TeamCreateDialog({
   const [name, setName] = useState('');
   const [slug, setSlug] = useState('');
   const [lead, setLead] = useState('');
-  const disabled = busy || !name.trim() || !slug.trim();
+  const invalidSlug = !!slug.trim() && !/^[a-z0-9][a-z0-9_-]{0,63}$/.test(slug.trim());
+  const disabled = busy || !name.trim() || !slug.trim() || invalidSlug || /\p{Cc}/u.test(name);
   return (
     <Dialog
       title="新建团队"
@@ -51,7 +52,7 @@ export function TeamCreateDialog({
             data-initial-focus
             name="name"
             required
-            maxLength={200}
+            maxLength={64}
             placeholder="请输入团队名称"
             disabled={busy}
             value={name}
@@ -63,9 +64,10 @@ export function TeamCreateDialog({
           <Input
             name="slug"
             required
-            maxLength={100}
+            maxLength={64}
             placeholder="请输入团队标识"
             disabled={busy}
+            aria-invalid={invalidSlug}
             value={slug}
             onChange={(e) => setSlug(e.target.value)}
           />
@@ -89,6 +91,7 @@ export function TeamCreateDialog({
             ))}
           </Select>
         </label>
+        {invalidSlug && <p role="alert">团队标识须以小写字母或数字开头，仅支持小写字母、数字、短横线和下划线。</p>}
         {preview && <p className="hint">预览模式，仅在当前页面生效。</p>}
         {error && <p role="alert">{error}</p>}
       </form>

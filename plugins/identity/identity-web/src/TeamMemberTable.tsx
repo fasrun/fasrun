@@ -323,6 +323,10 @@ export function TeamMemberTable(props: Props) {
   const [page, go] = useState(1),
     [ids, select] = useState<string[]>([]),
     [panel, show] = useState<Panel>();
+  const compact = !!data.teamId;
+  const [removing, setRemoving] = useState<Person[]>();
+  const [busy, setBusy] = useState(false);
+  const [removeError, setRemoveError] = useState('');
   const table = useRef<HTMLDivElement>(null);
   const department = data.departments?.find((d) => d.id === current);
   const team = data.teams.find(
@@ -342,7 +346,7 @@ export function TeamMemberTable(props: Props) {
     (m) =>
       inNode(m, filterNode, departments) &&
       (!role || m.roles.some((r) => r.roleCode === role)) &&
-      (!filter || m.status === filter || m.source === filter) &&
+      (!filter || (m.suspended ? 'deactivated' : m.status) === filter || m.source === filter) &&
       (memberName(m) + ' ' + m.email).toLowerCase().includes(query.trim().toLowerCase()),
   );
   const pages = Math.max(1, Math.ceil(rows.length / pageSize)),
@@ -353,13 +357,36 @@ export function TeamMemberTable(props: Props) {
     !data.canAdmin &&
     (m.protectedMember || m.roles.some((r) => r.roleCode === 'org_admin' || r.roleCode === 'team_lead'));
   const available = team
-    ? visible.filter((m) => !protectedRow(m) && m.status === 'active' && m.membershipId && m.version)
+    ? visible.filter((m) => !protectedRow(m) && !m.suspended && m.status === 'active' && m.membershipId && m.version)
     : [];
   const selected = available.filter((m) => ids.includes(m.id));
   function reset(next = 1) {
     select([]);
     go(next);
     if (table.current) table.current.scrollTop = 0;
+  }
+  async function removeMembers() {
+    if (!api || !data.teamId || !removing || busy) return;
+    setBusy(true);
+    setRemoveError('');
+    const failed: Person[] = [];
+    for (const person of removing) {
+      try {
+        await api.write(
+          'teams/' + encodeURIComponent(data.teamId) + '/members/' + encodeURIComponent(person.id),
+          {},
+          'DELETE',
+        );
+      } catch {
+        failed.push(person);
+      }
+    }
+    setBusy(false);
+    select(failed.map((m) => m.id));
+    setRemoving(failed.length ? failed : undefined);
+    if (failed.length) setRemoveError(failed.length + ' 位成员未能移出，请检查权限或刷新后重试。');
+    if (failed.length < removing.length) api.refresh();
+    if (removing.some((m) => m.id === api.actorId && !failed.includes(m))) await api.refreshScopes?.();
   }
   const actions = (
     <div className="tm-tools">
@@ -406,7 +433,7 @@ export function TeamMemberTable(props: Props) {
         }
         onInvitations={onInvitations}
       />
-      <section className="tm-main">
+      <section className="tm-main" data-compact={compact}>
         <header>
           <div className="tm-heading">
             {treeClosed && (
@@ -425,16 +452,64 @@ export function TeamMemberTable(props: Props) {
           {!data.teamId && actions}
         </header>
         <div className="tm-bar">
-          <strong>
-            成员 <span>{rows.length}</span>
-          </strong>
+          {compact ? (
+            <>
+              <div className="tm-member-actions">
+                <button
+                  type="button"
+                  disabled={!selected.length}
+                  onClick={() => show({ kind: 'assign', people: selected })}
+                >
+                  加入部门
+                </button>
+                <button
+                  type="button"
+                  className="tm-remove"
+                  disabled={!selected.length}
+                  onClick={() => {
+                    setRemoveError('');
+                    setRemoving(selected);
+                  }}
+                >
+                  删除成员
+                </button>
+              </div>
+              <Select
+                aria-label="快捷筛选"
+                value={role ? 'role:' + role : filter}
+                onValueChange={(next) => {
+                  filterRole(next.startsWith('role:') ? next.slice(5) : '');
+                  filterBy(next.startsWith('role:') ? '' : next);
+                  reset();
+                }}
+              >
+                <option value="">快捷筛选</option>
+                <option value="active">活跃成员</option>
+                <option value="deactivated">已停用成员</option>
+                {roles.map((code) => (
+                  <option key={code} value={'role:' + code}>
+                    {roleLabelZh(code)}
+                  </option>
+                ))}
+                {Object.entries(sources).map(([key, text]) => (
+                  <option key={key} value={key}>
+                    {text}
+                  </option>
+                ))}
+              </Select>
+            </>
+          ) : (
+            <strong>
+              成员 <span>{rows.length}</span>
+            </strong>
+          )}
           <label>
             <Search size={15} />
             <Input
               variant="decorated"
               type="search"
               aria-label="搜索成员"
-              placeholder="搜索成员（姓名、邮箱）"
+              placeholder={compact ? '输入用户名、邮箱查找成员' : '搜索成员（姓名、邮箱）'}
               value={query}
               onChange={(e) => {
                 search(e.target.value);
@@ -442,45 +517,51 @@ export function TeamMemberTable(props: Props) {
               }}
             />
           </label>
-          <Select
-            aria-label="筛选角色"
-            value={role}
-            onValueChange={(next) => {
-              filterRole(next);
-              reset();
-            }}
-          >
-            <option value="">全部角色</option>
-            {roles.map((r) => (
-              <option value={r} key={r}>
-                {roleLabelZh(r)}
-              </option>
-            ))}
-          </Select>
-          <Select
-            aria-label="筛选来源或状态"
-            value={filter}
-            onValueChange={(next) => {
-              filterBy(next);
-              reset();
-            }}
-          >
-            <option value="">全部来源 / 状态</option>
-            {Object.entries(sources).map(([key, text]) => (
-              <option key={key} value={key}>
-                来源：{text}
-              </option>
-            ))}
-            <option value="active">状态：活跃</option>
-            <option value="deactivated">状态：已停用</option>
-          </Select>
+          {!compact && (
+            <>
+              <Select
+                aria-label="筛选角色"
+                value={role}
+                onValueChange={(next) => {
+                  filterRole(next);
+                  reset();
+                }}
+              >
+                <option value="">全部角色</option>
+                {roles.map((r) => (
+                  <option value={r} key={r}>
+                    {roleLabelZh(r)}
+                  </option>
+                ))}
+              </Select>
+              <Select
+                aria-label="筛选来源或状态"
+                value={filter}
+                onValueChange={(next) => {
+                  filterBy(next);
+                  reset();
+                }}
+              >
+                <option value="">全部来源 / 状态</option>
+                {Object.entries(sources).map(([key, text]) => (
+                  <option key={key} value={key}>
+                    来源：{text}
+                  </option>
+                ))}
+                <option value="active">状态：活跃</option>
+                <option value="deactivated">状态：已停用</option>
+              </Select>
+            </>
+          )}
         </div>
         {!!selected.length && (
           <div className="tm-batch">
             已选 {selected.length} 人
-            <button className="tm-primary" onClick={() => show({ kind: 'assign', people: selected })}>
-              分配部门
-            </button>
+            {!compact && (
+              <button className="tm-primary" onClick={() => show({ kind: 'assign', people: selected })}>
+                分配部门
+              </button>
+            )}
             <button onClick={() => show({ kind: 'batch', people: selected })}>批量叠加授角色</button>
             <button onClick={() => select([])}>取消选择</button>
           </div>
@@ -501,21 +582,39 @@ export function TeamMemberTable(props: Props) {
                     />
                   </th>
                 )}
-                <th>成员</th>
-                <th>部门与角色</th>
-                <th>来源</th>
-                <th>状态</th>
-                <th>最近活跃</th>
-                <th>操作</th>
+                {compact ? (
+                  <>
+                    <th>用户名 ({rows.length})</th>
+                    <th>邮箱</th>
+                    <th>部门</th>
+                    <th>用户组</th>
+                  </>
+                ) : (
+                  <>
+                    <th>成员</th>
+                    <th>部门与角色</th>
+                    <th>来源</th>
+                    <th>状态</th>
+                    <th>最近活跃</th>
+                    <th>操作</th>
+                  </>
+                )}
               </tr>
             </thead>
             <tbody>
               {visible.map((m) => {
                 const primary = m.primaryDepartmentId ?? m.departmentId;
                 const label = memberName(m);
+                const avatar = compact ? Array.from(label).at(/^\p{Script=Han}+$/u.test(label) ? -1 : 0) : label;
                 const summary = memberSummary(m, label);
+                const lead = m.roles.some(
+                  (r) => r.roleCode === 'team_lead' && (!r.scopeRefId || r.scopeRefId === data.teamId),
+                );
+                const groupNames = m.groupNames ?? [
+                  ...new Set(m.roles.flatMap((r) => (r.groupName ? [r.groupName] : []))),
+                ];
                 const checked = selected.includes(m),
-                  active = m.status === 'active';
+                  active = m.status === 'active' && !m.suspended;
                 return (
                   <tr
                     key={m.id}
@@ -536,10 +635,33 @@ export function TeamMemberTable(props: Props) {
                     )}
                     <td>
                       <div className="tm-person">
-                        <UserAvatar decorative name={label} memberId={m.id} />
+                        <UserAvatar
+                          decorative
+                          size={compact ? 'compact' : 'member'}
+                          name={avatar ?? label}
+                          memberId={m.id}
+                        />
                         <div>
                           <div className="tm-person-name">
-                            <strong title={label}>{label}</strong>
+                            {compact ? (
+                              <>
+                                <button
+                                  type="button"
+                                  className="tm-open-person"
+                                  title={label}
+                                  aria-label={'管理 ' + label}
+                                >
+                                  {label}
+                                </button>
+                                {active ? (
+                                  lead && <small>团队负责人</small>
+                                ) : (
+                                  <small>{m.suspended ? '已禁用' : '已离职'}</small>
+                                )}
+                              </>
+                            ) : (
+                              <strong title={label}>{label}</strong>
+                            )}
                             {api && team && data.canAdmin && active && m.membershipId && m.memberVersion && (
                               <button
                                 type="button"
@@ -555,47 +677,69 @@ export function TeamMemberTable(props: Props) {
                               </button>
                             )}
                           </div>
-                          <small title={summary}>{summary}</small>
+                          {!compact && <small title={summary}>{summary}</small>}
                         </div>
                       </div>
                     </td>
-                    <td>
-                      <div className="tm-badges">
-                        {!team &&
-                          m.teams.map((t) => (
-                            <span key={t.id}>
-                              <span>{t.name}</span>
-                              <span>
-                                {[
-                                  t.primaryDepartmentId
-                                    ? '主 · ' + departmentPath(data, t.primaryDepartmentId)
-                                    : '未分配部门',
-                                  ...(t.secondaryDepartmentIds ?? []).map((id) => '兼 · ' + departmentPath(data, id)),
-                                ].join('、')}
-                              </span>
-                            </span>
-                          ))}
-                        {team && primary && <span>主 · {departmentPath(data, primary)}</span>}
-                        {team &&
-                          m.secondaryDepartmentIds?.map((d) => <span key={d}>兼 · {departmentPath(data, d)}</span>)}
-                      </div>
-                      <Badges person={m} />
-                    </td>
-                    <td data-source={m.source}>
-                      {sources[m.source ?? ''] ?? '—'}
-                      {m.githubOAuth && <small>GitHub 已授权</small>}
-                    </td>
-                    <td className={active ? 'tm-active' : ''}>{active ? '活跃' : m.suspended ? '已禁用' : '已离职'}</td>
-                    <td>{m.lastActiveAt ? new Date(m.lastActiveAt).toLocaleString() : '暂无记录'}</td>
-                    <td>
-                      {props.rowActions && (
-                        <details onClick={(e) => e.stopPropagation()}>
-                          <summary>更多</summary>
-                          {props.rowActions(m.id)}
-                        </details>
-                      )}
-                      <button aria-label={'管理 ' + label}>{data.canAdmin && api ? '管理' : '查看'}</button>
-                    </td>
+                    {compact ? (
+                      <>
+                        <td title={m.email}>{m.email}</td>
+                        <td>
+                          {active
+                            ? [primary, ...(m.secondaryDepartmentIds ?? [])]
+                                .flatMap((id) => (id ? [departmentPath(scope, id)] : []))
+                                .join('、') || '未分配部门'
+                            : m.suspended
+                              ? '已禁用'
+                              : '已离职'}
+                        </td>
+                        <td title={groupNames.join('、')}>{groupNames.join('、') || '－'}</td>
+                      </>
+                    ) : (
+                      <>
+                        <td>
+                          <div className="tm-badges">
+                            {!team &&
+                              m.teams.map((t) => (
+                                <span key={t.id}>
+                                  <span>{t.name}</span>
+                                  <span>
+                                    {[
+                                      t.primaryDepartmentId
+                                        ? '主 · ' + departmentPath(data, t.primaryDepartmentId)
+                                        : '未分配部门',
+                                      ...(t.secondaryDepartmentIds ?? []).map(
+                                        (id) => '兼 · ' + departmentPath(data, id),
+                                      ),
+                                    ].join('、')}
+                                  </span>
+                                </span>
+                              ))}
+                            {team && primary && <span>主 · {departmentPath(data, primary)}</span>}
+                            {team &&
+                              m.secondaryDepartmentIds?.map((d) => <span key={d}>兼 · {departmentPath(data, d)}</span>)}
+                          </div>
+                          <Badges person={m} />
+                        </td>
+                        <td data-source={m.source}>
+                          {sources[m.source ?? ''] ?? '—'}
+                          {m.githubOAuth && <small>GitHub 已授权</small>}
+                        </td>
+                        <td className={active ? 'tm-active' : ''}>
+                          {active ? '活跃' : m.suspended ? '已禁用' : '已离职'}
+                        </td>
+                        <td>{m.lastActiveAt ? new Date(m.lastActiveAt).toLocaleString() : '暂无记录'}</td>
+                        <td>
+                          {props.rowActions && (
+                            <details onClick={(e) => e.stopPropagation()}>
+                              <summary>更多</summary>
+                              {props.rowActions(m.id)}
+                            </details>
+                          )}
+                          <button aria-label={'管理 ' + label}>{data.canAdmin && api ? '管理' : '查看'}</button>
+                        </td>
+                      </>
+                    )}
                   </tr>
                 );
               })}
@@ -618,30 +762,48 @@ export function TeamMemberTable(props: Props) {
             </div>
           )}
         </div>
-        <footer>
-          <span>
-            第 {rows.length ? start + 1 : 0}–{start + visible.length} 位，共 {rows.length} 位 ·{' '}
-            {Object.entries(sources)
-              .map(([key, text]) => text + ' ' + rows.filter((m) => m.source === key).length)
-              .join(' · ')}
-          </span>
-          <div>
-            <button disabled={number === 1} onClick={() => reset(number - 1)}>
-              上一页
-            </button>
-            {Array.from({ length: pages }, (_, i) => i + 1)
-              .filter((n) => Math.abs(n - number) <= 2)
-              .map((n) => (
-                <button key={n} aria-current={n === number ? 'page' : undefined} onClick={() => reset(n)}>
-                  {n}
-                </button>
-              ))}
-            <button disabled={number === pages} onClick={() => reset(number + 1)}>
-              下一页
-            </button>
-          </div>
-        </footer>
+        {(!compact || pages > 1) && (
+          <footer>
+            <span>
+              第 {rows.length ? start + 1 : 0}–{start + visible.length} 位，共 {rows.length} 位 ·{' '}
+              {Object.entries(sources)
+                .map(([key, text]) => text + ' ' + rows.filter((m) => m.source === key).length)
+                .join(' · ')}
+            </span>
+            <div>
+              <button disabled={number === 1} onClick={() => reset(number - 1)}>
+                上一页
+              </button>
+              {Array.from({ length: pages }, (_, i) => i + 1)
+                .filter((n) => Math.abs(n - number) <= 2)
+                .map((n) => (
+                  <button key={n} aria-current={n === number ? 'page' : undefined} onClick={() => reset(n)}>
+                    {n}
+                  </button>
+                ))}
+              <button disabled={number === pages} onClick={() => reset(number + 1)}>
+                下一页
+              </button>
+            </div>
+          </footer>
+        )}
       </section>
+      {removing && (
+        <ConfirmDialog
+          title="删除成员"
+          danger
+          confirmLabel="确认移出团队"
+          closeDisabled={busy}
+          onClose={() => setRemoving(undefined)}
+          onConfirm={() => void removeMembers()}
+        >
+          <p>
+            确认将{removing.map((m) => memberName(m)).join('、')}移出「{team?.name}
+            」？团队权限会被移除，组织账号和其他团队的成员身份会保留。
+          </p>
+          {removeError && <p role="alert">{removeError}</p>}
+        </ConfirmDialog>
+      )}
       {panel && (
         <Editor
           {...props}

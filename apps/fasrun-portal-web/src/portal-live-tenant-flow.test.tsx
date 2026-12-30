@@ -1040,7 +1040,7 @@ it.each(['light', 'dark'] as const)(
         );
       });
       const expected = nav();
-      expect(expected).toHaveLength(10);
+      expect(expected).toHaveLength(11);
       expect(expected).not.toContain('connect.nav.admin.open-access');
       const beforeAdmin = active;
       active = {

@@ -1024,6 +1024,7 @@ it('scopes the tree, resets checked rows on filtering and submits only versioned
       protectedMember: n === 2,
       departmentId: n === 0 ? 'd1' : null,
       name: '同事' + n,
+      groupNames: n === 0 ? ['项目组'] : [],
       email: n + '@test.example',
       status: 'active',
       teams: [team],
@@ -1059,6 +1060,14 @@ it('scopes the tree, resets checked rows on filtering and submits only versioned
     [...container.querySelectorAll('button')].find((b) => b.textContent?.startsWith(text))!;
   try {
     expect(container.querySelector('.member-page-header h2')?.textContent).toBe('团队成员');
+    expect([...container.querySelectorAll('.tm-scroll th')].map((n) => n.textContent).filter(Boolean)).toEqual([
+      '用户名 (12)',
+      '邮箱',
+      '部门',
+      '用户组',
+    ]);
+    expect(button('删除成员').disabled).toBe(true);
+    expect(container.querySelector('[aria-label="快捷筛选"]')).not.toBeNull();
     expect(container.textContent).not.toContain('组织架构数据同步');
     const tree = container.querySelector('.tm-team-tree')!;
     expect([...tree.querySelectorAll('.tm-node')].map((row) => row.textContent)).toEqual([
@@ -1101,21 +1110,21 @@ it('scopes the tree, resets checked rows on filtering and submits only versioned
     act(() => button('下一页').click());
     expect(container.querySelector('tbody')?.textContent).toContain('同事11');
     act(() => container.querySelector<HTMLInputElement>('tbody input')!.click());
-    expect(button('分配部门')).toBeDefined();
+    expect(button('加入部门').disabled).toBe(false);
     act(() => container.querySelector<HTMLButtonElement>('[aria-label="收起组织架构"]')!.click());
     expect(container.querySelector('.tm-tree')).toBeNull();
     const expand = container.querySelector<HTMLButtonElement>('.tm-main header [aria-label="展开组织架构"]')!;
     expect(expand.nextElementSibling?.textContent).toBe('研发一队的成员列表');
-    expect(button('分配部门')).toBeDefined();
+    expect(button('加入部门').disabled).toBe(false);
     act(() => expand.click());
     expect(container.querySelector('.tm-tree h2')?.textContent).toBe('组织架构');
     expect(container.querySelector('.tm-main header [aria-label="展开组织架构"]')).toBeNull();
     expect(container.querySelector('tbody')?.textContent).toContain('同事11');
     act(() => button('产品组').click());
-    expect(button('分配部门')).toBeUndefined();
+    expect(button('加入部门').disabled).toBe(true);
     expect(container.querySelectorAll('tbody tr')).toHaveLength(1);
     act(() => container.querySelector<HTMLInputElement>('thead input')!.click());
-    act(() => button('分配部门').click());
+    act(() => button('加入部门').click());
     await act(async () => {
       await Promise.resolve();
       container.querySelector<HTMLSelectElement>('[role=dialog] select')!.value = 'unassigned';
@@ -1138,6 +1147,12 @@ it('scopes the tree, resets checked rows on filtering and submits only versioned
       sortOrder: 0,
     });
     expect(api.refresh).toHaveBeenCalledTimes(2);
+    expect(container.querySelector('.tm-scroll tbody')?.textContent).toContain('项目组');
+    act(() => container.querySelector<HTMLInputElement>('[aria-label="选择 同事0"]')!.click());
+    await pressSync('删除成员');
+    expect(document.querySelector('[role=dialog]')?.textContent).toContain('组织账号');
+    await pressSync('确认移出团队');
+    expect(api.write).toHaveBeenLastCalledWith('teams/team-a/members/m0', {}, 'DELETE');
   } finally {
     unmount();
   }
@@ -1225,6 +1240,7 @@ it('shows bootstrap identities until a real name is saved from the pencil', asyn
       name: name!,
       email: email + '@test.example',
       membershipId: 'link' + i,
+      suspended: i === 6,
       memberVersion: 7,
       version: 2,
       status: 'active',
@@ -1251,7 +1267,7 @@ it('shows bootstrap identities until a real name is saved from the pencil', asyn
   };
   const { container, unmount } = renderElement(<AdminMembersRolesPage liveDirectory={api} />);
   try {
-    expect([...container.querySelectorAll('.tm-person strong')].map((e) => e.textContent)).toEqual([
+    expect([...container.querySelectorAll('.tm-person .tm-open-person')].map((e) => e.textContent)).toEqual([
       '研发负责人',
       '普通成员',
       '林夏',
@@ -1260,11 +1276,14 @@ it('shows bootstrap identities until a real name is saved from the pencil', asyn
       '组织管理员',
       '待完善姓名',
     ]);
-    const avatars = container.querySelectorAll('.tm-person [data-user-avatar=member]');
-    expect(avatars[0]?.textContent).toBe('责人');
-    expect(avatars[1]?.textContent).toBe('成员');
-    expect(avatars[2]?.textContent).toBe('林夏');
-    expect(container.querySelector('.tm-person small')?.textContent).toBe('团队负责人 · team_lead@test.example');
+    const avatars = container.querySelectorAll('.tm-person [data-user-avatar=compact]');
+    expect(avatars[0]?.textContent).toBe('人');
+    expect(avatars[1]?.textContent).toBe('员');
+    expect(avatars[2]?.textContent).toBe('夏');
+    expect(container.querySelector('.tm-person small')?.textContent).toBe('团队负责人');
+    const disabled = container.querySelector('tbody tr:last-child')!;
+    expect(disabled.querySelector('small')?.textContent).toBe('已禁用');
+    expect(disabled.querySelector<HTMLInputElement>('input[type=checkbox]')?.disabled).toBe(true);
     act(() => container.querySelector<HTMLButtonElement>('.tm-rename')!.click());
     expect(container.querySelector('[role=dialog]')?.textContent).toContain('编辑姓名');
     const field = container.querySelector<HTMLInputElement>('[role=dialog] input[name=name]')!;
@@ -1288,7 +1307,9 @@ it('shows bootstrap identities until a real name is saved from the pencil', asyn
     );
     expect(api.refresh).toHaveBeenCalledTimes(1);
     expect(api.refreshScopes).toHaveBeenCalledOnce();
-    expect(container.querySelectorAll('.tm-person small')[1]?.textContent).toContain('***@test.example');
+    expect(container.querySelectorAll('.tm-scroll tbody td:nth-child(3)')[1]?.textContent).toContain(
+      '***@test.example',
+    );
     expect(container.querySelector('[role=dialog]')).toBeNull();
   } finally {
     unmount();
@@ -1345,7 +1366,7 @@ it('filters nested departments and saves the combined team roles from the member
   const { container, unmount, rerender } = renderElement(<AdminMembersRolesPage liveDirectory={api} />);
   try {
     const btn = (label: string) => container.querySelector<HTMLButtonElement>('[aria-label="' + label + '"]')!;
-    expect(container.querySelector('[title*="前往用户组"]')?.textContent).toContain('组：架构评审组');
+    expect(container.querySelector('tbody tr td:last-child')?.textContent).toBe('架构评审组');
     act(() => btn('收起研发').click());
     expect(container.querySelector('.tm-tree')?.textContent).not.toContain('前端');
     act(() => btn('展开研发').click());
@@ -1358,6 +1379,7 @@ it('filters nested departments and saves the combined team roles from the member
     act(() => container.querySelector<HTMLTableRowElement>('tbody tr')!.click());
     const dialog = document.querySelector('[role=dialog]')!;
     expect(dialog.closest('.member-directory')).toBeNull();
+    expect(dialog.querySelector('[title*="前往用户组"]')?.textContent).toContain('组：架构评审组');
     expect(dialog.closest('[data-fasrun-theme-root]')).toBeTruthy();
     act(() => dialog.querySelector<HTMLInputElement>('input[name=roleCodes][value=merge_approver]')!.click());
     await act(async () => {
@@ -1960,13 +1982,21 @@ function changeInput(selector: string, value: string) {
 }
 
 it('keeps team information independent and reloads version conflicts before updating the logo', async () => {
+  const copy = vi.spyOn(navigator.clipboard, 'writeText').mockResolvedValue(undefined);
+  const onNavigate = vi.fn();
   const info = {
+    id: 'tem_1',
+    createdAt: '2026-01-01T00:00:00Z',
     name: 'Core',
     slug: 'core-team',
     version: 4,
     logoPng: 'logo',
     syncSource: 'scim',
-    lead: { name: 'Lee', email: 'lee@example.org' },
+    lead: null,
+    leads: [
+      { id: 'a', name: 'Lee', email: '***@example.org', primary: false },
+      { id: 'b', name: 'Lin', email: '***@example.org', primary: false },
+    ],
     stats: { memberCount: 5, departmentCount: 2, repoCount: 3, nodeCount: 4 },
   };
   const api = {
@@ -1979,12 +2009,39 @@ it('keeps team information independent and reloads version conflicts before upda
   };
   const markDirty = vi.fn();
   const { container, unmount } = renderElement(
-    <TeamInfoPage teamId="tem_1" teamName="Core" api={api} markDirty={markDirty} />,
+    <TeamInfoPage
+      canManageOrgTeams
+      orgId="org a"
+      onNavigate={onNavigate}
+      teamId="tem_1"
+      teamName="Core"
+      api={api}
+      markDirty={markDirty}
+    />,
   );
   try {
     await act(async () => {});
-    expect(container.querySelector('#team-id, #team-slug')).toBeNull();
-    expect(container.textContent).not.toMatch(/团队 ID|团队标识|用于接口|团队概览|lee@example.org/);
+    for (const [label, value] of [
+      ['团队 ID', 'tem_1'],
+      ['团队标识', 'core-team'],
+    ]) {
+      await act(async () => {
+        container.querySelector<HTMLButtonElement>('[aria-label="复制' + label + '"]')!.click();
+        await Promise.resolve();
+      });
+      expect(copy).toHaveBeenLastCalledWith(value);
+      expect(container.textContent).toContain(label + ' 已复制');
+    }
+    expect(container.textContent).toContain('LeeLin');
+    expect(container.textContent).not.toContain('未指定');
+    for (const metric of ['活跃成员 5', '部门 2', '关联代码仓 3', '执行节点 4'])
+      expect(container.textContent).toContain(metric);
+    for (const link of container.querySelectorAll('a')) act(() => link.click());
+    expect(onNavigate.mock.calls).toEqual([
+      ['/admin/teams?org=org%20a'],
+      ['/admin/team/members?team=tem_1&org=org+a'],
+      ['/admin/team/nodes?team=tem_1&org=org+a'],
+    ]);
     expect(container.textContent).toContain('SCIM 2.0 同步托管');
     changeInput('#team-name', 'New');
     expect(markDirty).toHaveBeenCalledWith(true);
@@ -2002,6 +2059,44 @@ it('keeps team information independent and reloads version conflicts before upda
     changeInput('#team-name', 'Updated');
     await pressSync('更新信息');
     expect(api.write).toHaveBeenCalledWith('teams/tem_1', { name: 'Updated', expectedVersion: 5 }, 'PATCH');
+  } finally {
+    copy.mockRestore();
+    unmount();
+  }
+});
+
+it('keeps a legacy team name and a local draft after an invalid PNG, and guides leads without lifecycle actions', async () => {
+  const name = '旧'.repeat(70);
+  const api = {
+    read: vi
+      .fn()
+      .mockRejectedValueOnce(Error())
+      .mockResolvedValue({ name, slug: 'legacy', logoPng: 'logo', version: 5, leads: [], syncSource: 'idp' }),
+    write: vi.fn().mockResolvedValue({ team: { version: 6 } }),
+  };
+  const { container, unmount } = renderElement(<TeamInfoPage teamId="t" teamName={name} api={api} />);
+  try {
+    await act(async () => {});
+    await pressSync('重新加载');
+    expect(container.textContent).toContain('联系组织管理员');
+    expect(container.textContent).toContain('身份源同步');
+    expect(container.textContent).toContain('未指定');
+    expect(container.querySelector('a[href^="/admin/teams"]')).toBeNull();
+    await pressSync('恢复默认');
+    expect(container.querySelector('.team-info-logo')?.textContent).toBe(name);
+    expect(container.textContent).not.toContain('Fasrun');
+    await pressSync('更新信息');
+    expect(api.write).toHaveBeenCalledWith('teams/t', { expectedVersion: 5, logoPng: null }, 'PATCH');
+    changeInput('#team-name', '草稿');
+    const picker = container.querySelector<HTMLInputElement>('input[type=file]')!;
+    Object.defineProperty(picker, 'files', { value: [new File(['x'], 'wrong.jpg', { type: 'image/jpeg' })] });
+    await act(async () => {
+      picker.dispatchEvent(new Event('change', { bubbles: true }));
+      await Promise.resolve();
+    });
+    expect(container.querySelector('[role=alert]')?.textContent).toContain('PNG');
+    expect(container.textContent).not.toContain('重新加载');
+    expect(container.querySelector<HTMLInputElement>('#team-name')?.value).toBe('草稿');
   } finally {
     unmount();
   }
@@ -3424,13 +3519,16 @@ it('creates teams in a centered dialog from organization members and keeps the f
     await pressSync('新建团队');
     const dialog = container.querySelector('.fr-dialog[role=dialog]')!;
     expect(container.querySelector('.fr-drawer')).toBeNull();
-    expect(dialog.querySelector('input[name=name]')?.getAttribute('maxlength')).toBe('200');
-    expect(dialog.querySelector('input[name=slug]')?.getAttribute('maxlength')).toBe('100');
+    expect(dialog.querySelector('input[name=name]')?.getAttribute('maxlength')).toBe('64');
+    expect(dialog.querySelector('input[name=slug]')?.getAttribute('maxlength')).toBe('64');
     const submit = dialog.querySelector<HTMLButtonElement>('footer button[type=submit]')!;
     expect(submit.disabled).toBe(true);
     changeInput('.fr-dialog input[name=name]', 'Core');
     changeInput('.fr-dialog input[name=slug]', '   ');
     expect(submit.disabled).toBe(true);
+    changeInput('.fr-dialog input[name=slug]', 'Team/Core');
+    expect(submit.disabled).toBe(true);
+    expect(dialog.querySelector('[role=alert]')?.textContent).toContain('小写字母');
     changeInput('.fr-dialog input[name=slug]', 'core');
     await pressSync('确定');
     expect(dialog.querySelector('[role=alert]')?.textContent).toBe('团队标识已存在');

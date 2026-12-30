@@ -13,6 +13,7 @@ import { OrganizationMail } from './OrganizationMail.js';
 import { OrganizationSecurity } from './OrganizationSecurity.js';
 import { TeamUserGroups } from './TeamUserGroups.js';
 import { ScopeInfoPage, OrganizationTimezone, type OrganizationInfoProps } from './ScopeInfoPage.js';
+import { TeamPermissions } from './TeamPermissions.js';
 import { TeamInfoPage, type TeamInfoProps } from './TeamInfoPage.js';
 import { AboutFasrunPage } from './AboutFasrunPage.js';
 import { ROLE_LABELS_ZH } from './role-labels.js';
@@ -133,6 +134,7 @@ export function createIdentityWebPlugin(options: CreateIdentityWebPluginOptions)
                   ) : view ? (
                     <AdminMembersRolesPage
                       {...options.getAdminMembersProps?.()}
+                      orgId={organizationInfo.orgId}
                       initialView={view}
                       canAdmin={ctx.effectivePermissions.has('member.manage')}
                       canManageServiceAccounts={ctx.effectivePermissions.has('service_account.manage')}
@@ -171,7 +173,46 @@ export function createIdentityWebPlugin(options: CreateIdentityWebPluginOptions)
               path: '/admin/info',
               title: '团队信息',
               requiredPermissions: [options.teamLead ? 'work.view' : 'member.manage'],
-              render: () => <TeamInfoPage key={teamInfo.teamId} {...teamInfo} />,
+              render: () => <TeamInfoPage key={JSON.stringify([teamInfo.orgId, teamInfo.teamId])} {...teamInfo} />,
+            }),
+            createNavItemExtension({
+              id: 'identity.nav.admin.team-permissions',
+              surface: 'admin',
+              group: 'main',
+              label: '团队权限',
+              path: '/admin/permissions',
+              order: 40,
+              requiredPermissions: [options.teamLead ? 'work.view' : 'member.manage'],
+            }),
+            createPageExtension({
+              id: 'identity.page.admin.team-permissions',
+              surface: 'admin',
+              path: '/admin/permissions',
+              title: '团队权限',
+              requiredPermissions: [options.teamLead ? 'work.view' : 'member.manage'],
+              render: () => {
+                const memberProps = options.getAdminMembersProps?.();
+                const api = memberProps?.liveDirectory;
+                if (api === null || (teamInfo.api && !api))
+                  return memberProps?.directoryFailed ? (
+                    <div role="alert">
+                      团队权限加载失败。<button onClick={memberProps.retryDirectory}>重试</button>
+                    </div>
+                  ) : (
+                    <p role="status">正在读取团队权限…</p>
+                  );
+                if (api && (api.data.teamId !== teamInfo.teamId || (teamInfo.orgId && api.orgId !== teamInfo.orgId)))
+                  return <p role="alert">成员目录与当前团队不一致，请刷新</p>;
+                const team = { id: teamInfo.teamId, name: teamInfo.teamName };
+                return (
+                  <TeamPermissions
+                    key={JSON.stringify([teamInfo.orgId, team.id])}
+                    team={team}
+                    {...(api ? { api } : {})}
+                    members={api?.data.members ?? []}
+                  />
+                );
+              },
             }),
             createNavItemExtension({
               id: 'identity.nav.admin.user-groups',

@@ -12,7 +12,7 @@ import {
 } from '../config-scope.js';
 
 const teamOnly = ['dispatch', 'traces', 'nodes', 'proactive', 'merge-rules', 'usage-insights'];
-export const teamPages = ['info', 'members', 'user-groups', ...teamOnly, 'budgets'];
+export const teamPages = ['info', 'permissions', 'members', 'user-groups', ...teamOnly, 'budgets'];
 export const orgPages = [
   'organization',
   'roles',
@@ -102,7 +102,11 @@ export function configWindow(
   const team = surface === 'team-admin' ? teams.find((t) => t.teamId === desired) : undefined;
   const chooseTeam =
     surface === 'team-admin' &&
-    (!!session || route === '/admin/team/info' || path === '/admin/team/members' || path === '/admin/team/proactive') &&
+    (!!session ||
+      route === '/admin/team/permissions' ||
+      route === '/admin/team/info' ||
+      path === '/admin/team/members' ||
+      path === '/admin/team/proactive') &&
     !team &&
     teams.length > 0;
   const valid =
@@ -118,7 +122,7 @@ export function configWindow(
   const roles = session ? [...new Set([...(selected?.orgRoles ?? []), ...(team?.roles ?? [])])] : [demo];
   if (
     surface === 'team-admin' &&
-    route === '/admin/team/info' &&
+    (route === '/admin/team/info' || route === '/admin/team/permissions') &&
     team &&
     !roles.includes('team_lead') &&
     !roles.includes('org_admin')

@@ -2,7 +2,18 @@ import { useEffect, useState, type ReactNode } from 'react';
 import { Button, ChevronRight, ConfirmDialog, Select, X } from '@fasrun/ui';
 import type { MemberApi, Person } from './MemberManagement.js';
 
-type Member = Pick<Person, 'id' | 'name' | 'email' | 'status' | 'teams'> & {
+type Member = Pick<
+  Person,
+  | 'id'
+  | 'name'
+  | 'email'
+  | 'status'
+  | 'teams'
+  | 'protectedMember'
+  | 'suspended'
+  | 'primaryDepartmentId'
+  | 'secondaryDepartmentIds'
+> & {
   roles: (Partial<Person['roles'][number]> & { roleCode: string })[];
 };
 type Group = { id: string; name: string; roleCodes: string[]; memberIds: string[] };
@@ -24,7 +35,7 @@ const specialNames = { org_admin: '组织管理员', team_lead: '团队负责人
 type Props = {
   manage?: () => void;
   team: { id: string; name: string };
-  back: () => void;
+  back?: () => void;
   members: Member[];
   api?: MemberApi;
   onPreview?: ((id: string, grant: boolean, role: Definition[0]) => void) | undefined;
@@ -81,13 +92,19 @@ export function TeamPermissions(props: Props) {
   }, [path, read, team.id, orgId, revision]);
 
   return (
-    <div className="org-settings team-permissions">
+    <div className="org-settings team-permissions" data-standalone={!back}>
       <h2>
-        <button type="button" onClick={back}>
-          团队管理
-        </button>
-        <ChevronRight size={16} />
-        {team.name} 团队权限配置
+        {back ? (
+          <>
+            <button type="button" onClick={back}>
+              团队管理
+            </button>
+            <ChevronRight size={16} />
+            {team.name} 团队权限配置
+          </>
+        ) : (
+          '团队权限'
+        )}
         {manage && (
           <Button size="sm" onClick={manage}>
             管理团队成员
@@ -132,7 +149,9 @@ function TeamGrant({
   const [notice, notify] = useState('');
   const read = api?.read;
   const orgId = api?.orgId;
-  const teamMembers = members.filter((m) => m.status === 'active' && m.teams.some((t) => t.id === team.id));
+  const teamMembers = members.filter(
+    (m) => m.status === 'active' && !m.suspended && m.teams.some((t) => t.id === team.id),
+  );
   const matches = (m: Member, code: string) =>
     m.roles.filter(
       (r) =>
@@ -148,8 +167,16 @@ function TeamGrant({
       ? [{ member: m, direct: roles.find((r) => r.source !== 'group'), via: roles.filter((r) => r.source === 'group') }]
       : [];
   });
+  const delegated = api && !api.data.canAdmin && api.data.teamId === team.id;
+  const protectedMember = (m: Member) =>
+    delegated && (m.protectedMember || matches(m, 'team_lead').length > 0 || m.id === api?.actorId);
+  const editableGroup = (group: Group) =>
+    !delegated ||
+    (!group.roleCodes.includes('team_lead') &&
+      group.memberIds.every((id) => teamMembers.some((m) => m.id === id && !protectedMember(m))));
   const eligible = teamMembers.filter(
     (m) =>
+      !protectedMember(m) &&
       ![role, ...special].some(
         (code) =>
           matches(m, code).length || groups.some((g) => g.roleCodes.includes(code) && g.memberIds.includes(m.id)),
@@ -157,7 +184,7 @@ function TeamGrant({
   );
   const options = new Map<string, { label: string; action: Change }>();
   for (const group of groups)
-    if (!group.roleCodes.includes(role)) {
+    if (editableGroup(group) && !group.roleCodes.includes(role)) {
       options.set('group:' + group.id, {
         label: '用户组 · ' + group.name,
         action: { kind: 'group', group, grant: true },
@@ -165,7 +192,7 @@ function TeamGrant({
     }
   const byDepartment = new Map<string, string[]>();
   for (const member of eligible) {
-    const membership = member.teams.find((t) => t.id === team.id)!;
+    const membership = api?.data.teamId === team.id ? member : member.teams.find((t) => t.id === team.id)!;
     const departments = new Set([membership.primaryDepartmentId, ...(membership.secondaryDepartmentIds ?? [])]);
     for (const id of departments) {
       if (!id) continue;
@@ -175,7 +202,7 @@ function TeamGrant({
     }
   }
   for (const dept of api?.data.departments ?? []) {
-    if (dept.teamId !== team.id) continue;
+    if ((dept.teamId ?? api?.data.teamId) !== team.id) continue;
     const ids = byDepartment.get(dept.id) ?? [];
     if (ids.length)
       options.set('department:' + dept.id, {
@@ -188,7 +215,7 @@ function TeamGrant({
       label: m.name + '（' + m.email + '）',
       action: { kind: 'grant', name: m.name + '（' + m.email + '）', ids: [m.id] },
     });
-  const canEdit = api ? api.data.canAdmin : !!onPreview;
+  const canEdit = api ? api.data.canAdmin || (delegated && role !== 'team_lead') : !!onPreview;
   function open(next?: Change) {
     fail('');
     notify('');
@@ -287,7 +314,7 @@ function TeamGrant({
           {group.name}（{group.memberIds.length} 人）
         </span>
         <small>用户组</small>
-        {remove(group.name, { kind: 'group', group, grant: false })}
+        {editableGroup(group) && remove(group.name, { kind: 'group', group, grant: false })}
       </div>
     )),
     ...holders.map(({ member, direct, via }) =>
@@ -295,6 +322,7 @@ function TeamGrant({
         member,
         [...(direct ? ['成员'] : []), ...via.map((r) => '用户组 · ' + (r.groupName ?? r.groupId))],
         direct &&
+          !protectedMember(member) &&
           (!api || direct.assignmentId) &&
           remove(member.name, {
             kind: 'revoke',
@@ -314,22 +342,26 @@ function TeamGrant({
         rows={rows}
         footer={
           <>
-            <Select
-              searchable
-              groupLabel="成员"
-              openOnFocus={false}
-              disabled={busy || !canEdit}
-              value=""
-              aria-label={'添加' + title}
-              placeholder="搜索用户组、部门、成员"
-              onValueChange={(id) => open(options.get(id)?.action)}
-            >
-              {[...options].map(([key, v]) => (
-                <option key={key} value={key}>
-                  {v.label}
-                </option>
-              ))}
-            </Select>
+            {canEdit ? (
+              <Select
+                searchable
+                groupLabel="成员"
+                openOnFocus={false}
+                disabled={busy || !canEdit}
+                value=""
+                aria-label={'添加' + title}
+                placeholder="搜索用户组、部门、成员"
+                onValueChange={(id) => open(options.get(id)?.action)}
+              >
+                {[...options].map(([key, v]) => (
+                  <option key={key} value={key}>
+                    {v.label}
+                  </option>
+                ))}
+              </Select>
+            ) : (
+              <span>{api ? '仅组织管理员可调整团队负责人' : '预览模式'}</span>
+            )}
             {notice && <p role="status">{notice}</p>}
           </>
         }

@@ -10,7 +10,7 @@ import {
   runMigrations,
 } from '@fasrun/backend-defaults';
 import { sql } from 'drizzle-orm';
-import { teamMemberDepartment } from './schema/index.js';
+import { member, teamMemberDepartment } from './schema/index.js';
 import { newId } from '@fasrun/contracts-core';
 import { createTestDatabase, type TestDatabase } from '@fasrun/test-utils';
 import pg from 'pg';
@@ -460,8 +460,18 @@ it('requires the selected team and current manager rights for reading and moving
     const reviewerId = reviewer.id;
     await directory.addMemberToTeam({ orgId, teamId: a.id, memberId: reviewerId, actorId });
     expect((await changeGroup({ roles: ['merge_approver'] })).statusCode).toBe(200);
+    expect(
+      (await call(a.id))
+        .json<{ members: { id: string; groupNames: string[] }[] }>()
+        .members.find((p) => p.id === reviewerId)?.groupNames,
+    ).toEqual([]);
     const attached = await changeGroup({ add: [reviewerId] });
     expect(attached.statusCode, attached.body).toBe(200);
+    expect(
+      (await call(a.id))
+        .json<{ members: { id: string; groupNames: string[] }[] }>()
+        .members.find((p) => p.id === reviewerId)?.groupNames,
+    ).toEqual(['协作组']);
     const evaluator = createAuthzService({ repository: roles, audit });
     const req = {
       orgId,
@@ -520,6 +530,13 @@ it('requires the selected team and current manager rights for reading and moving
     expect((await call(b.id, 'info')).statusCode).toBe(403);
     expect((await saveTeam(b.id, { logoPng })).statusCode).toBe(403);
     expect((await saveTeam(a.id, { logoPng: 'PHN2Zz4=' })).statusCode).toBe(422);
+    expect((await saveTeam(a.id, { slug: 'new_slug' })).statusCode).toBe(403);
+    for (const name of ['   ', '研发\u0000组', '研发\n', '组'.repeat(65)])
+      expect((await saveTeam(a.id, { name })).statusCode).toBe(422);
+    const legacyName = '旧'.repeat(70);
+    await repository.updateTeam(orgId, a.id, { name: legacyName });
+    expect((await saveTeam(a.id, { logoPng })).statusCode).toBe(200);
+    expect((await call(a.id, 'info')).json()).toMatchObject({ name: legacyName, logoPng });
     const initial = (await call(a.id, 'info')).json<{
       version: number;
       createdAt: string;
@@ -630,6 +647,9 @@ it('requires the selected team and current manager rights for reading and moving
     expect(syncProfile).toHaveBeenCalledWith(unassigned.externalSubject, orgId, unassigned.email, '远洋');
     expect((await orgRename('过期')).statusCode).toBe(409);
     expect(syncProfile).toHaveBeenCalledTimes(1);
+    for (const slug of ['Bad slug', '-bad', 'a/b', 'a'.repeat(65)])
+      expect((await saveTeam(b.id, { slug })).statusCode).toBe(422);
+    expect((await saveTeam(b.id, { slug: 'team_b-2' })).statusCode).toBe(200);
     const leadGroup = (await call(b.id, 'user-groups', { name: '团队管理' })).json<{ id: string }>().id;
     const bindLead = (payload: object) =>
       app.inject({ method: 'PATCH', url: '/identity/teams/' + b.id + '/user-groups/' + leadGroup, payload });
@@ -661,7 +681,34 @@ it('requires the selected team and current manager rights for reading and moving
         email: '***@test.example',
       }),
     );
-    expect((await call(b.id, 'info')).json<{ lead: { email: string } }>().lead.email).toBe('***@test.example');
+    const maskedInfo = (await call(b.id, 'info')).json<unknown>();
+    expect(maskedInfo).toMatchObject({
+      lead: { email: '***@test.example' },
+      leads: [
+        { id: alice.id, email: alice.email, primary: false },
+        { id: bob.id, email: '***@test.example', primary: true },
+      ],
+      stats: { memberCount: 2 },
+    });
+    const suspend = (suspended: boolean) =>
+      database.withOrg(orgId, async (tx) => {
+        await tx
+          .update(member)
+          .set({ suspended, deactivatedAt: suspended ? new Date() : null })
+          .where(sql`${member.orgId}=${orgId} and ${member.id}=${bob.id}`);
+      });
+    await suspend(true);
+    expect((await call(b.id, 'info')).json()).toMatchObject({
+      lead: null,
+      leads: [{ id: alice.id, primary: false }],
+      stats: { memberCount: 1 },
+    });
+    const listed = (await app.inject({ url: '/identity/teams' }))
+      .json<{ items: { id: string; leadMemberId?: string; memberCount: number }[] }>()
+      .items.find((t) => t.id === b.id);
+    expect(listed?.memberCount).toBe(1);
+    expect(listed?.leadMemberId).toBeUndefined();
+    await suspend(false);
     expect((await call(b.id)).json<{ members: unknown[] }>().members).toContainEqual(
       expect.objectContaining({ id: bob.id, email: '***@test.example' }),
     );
@@ -670,6 +717,8 @@ it('requires the selected team and current manager rights for reading and moving
     expect(await lead()).toBe(alice.id);
     await bindLead({ roles: [] });
     expect(await lead()).toBeNull();
+    await repository.updateTeam(orgId, b.id, { leadMemberId: bob.id });
+    expect((await call(b.id, 'info')).json()).toMatchObject({ lead: null, leads: [] });
     await repository.removeMemberFromTeam(orgId, b.id, bob.id);
     const system = await roles.insertRoleAssignment({
       orgId,

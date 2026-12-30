@@ -5,7 +5,7 @@ import { approvalRoles } from './rbac-evaluator.js';
 import { checkApprovers, deactivateTeam, finishTeamExit } from './team-exit.js';
 import { organizationMailReady, TEAM_GROUP_ROLES } from '@fasrun/plugin-identity-common';
 import { isDefaultOrgAdmin, reconcileTeamLead } from '../infrastructure/rbac-repository.js';
-import { and, count, eq, inArray, isNull, sql } from 'drizzle-orm';
+import { and, eq, inArray, isNull, sql } from 'drizzle-orm';
 import {
   externalAccountLink,
   member as people,
@@ -13,6 +13,8 @@ import {
   team as teamsTable,
   teamMember,
   teamDepartment,
+  teamUserGroup,
+  teamUserGroupMember,
   organization,
 } from '../infrastructure/schema/index.js';
 import { isRestrictedCredential } from './credential-policy.js';
@@ -54,8 +56,19 @@ export interface MembershipRoutes extends MembershipOptions {
   session: (token: string) => Promise<Member | undefined>;
   stats: (orgId: string) => Promise<(id: string) => { repoCount: number; nodeCount: number }>;
 }
-const name = z.string().trim().min(1).max(200),
-  slug = z.string().trim().min(1).max(100);
+const name = z.string().trim().min(1).max(200);
+const teamName = z
+  .string()
+  .refine((value) => !/\p{Cc}/u.test(value), '团队名称不能包含控制字符')
+  .pipe(z.string().trim().min(1));
+const shortName = (value: string) => Array.from(value).length <= 64;
+const slug = z
+  .string()
+  .trim()
+  .regex(
+    /^[a-z0-9][a-z0-9_-]{0,63}$/,
+    '团队标识须以小写字母或数字开头，仅支持小写字母、数字、短横线和下划线，最多 64 字符',
+  );
 const logoSchema = z
   .string()
   .max(174764)
@@ -70,7 +83,11 @@ const logoSchema = z
       return false;
     return [png.readUInt32BE(16), png.readUInt32BE(20)].every((size) => size > 0 && size <= 2048);
   }, '请上传 128 KB 以内、宽高不超过 2048 像素的 PNG 图片');
-const teamForm = z.object({ name, slug, leadMemberId: z.string().optional() });
+const teamForm = z.object({
+  name: teamName.refine(shortName, '团队名称最多 64 字符'),
+  slug,
+  leadMemberId: z.string().optional(),
+});
 export function membershipRoutes(
   server: FastifyInstance,
   prefix: string,
@@ -269,27 +286,48 @@ export function membershipRoutes(
       };
     };
   }
-  route('GET', '/teams', 'lead', async ({ m }) => {
+  async function teamRoster(
+    orgId: string,
+    teamId: string,
+    designated: string | null | undefined,
+    assignments: readonly { memberId: string; roleCode: string; scopeType: string; scopeRefId: string }[],
+  ) {
+    const ids = new Set(
+      assignments
+        .filter((r) => r.scopeType === 'team' && r.scopeRefId === teamId && r.roleCode === 'team_lead')
+        .map((r) => r.memberId),
+    );
+    const members = await db.withOrg(orgId, (tx) =>
+      tx
+        .select({ id: people.id, name: people.name, email: people.email })
+        .from(teamMember)
+        .innerJoin(people, and(eq(people.id, teamMember.memberId), eq(people.orgId, orgId)))
+        .where(
+          and(
+            eq(teamMember.orgId, orgId),
+            eq(teamMember.teamId, teamId),
+            isNull(people.deactivatedAt),
+            eq(people.suspended, false),
+          ),
+        )
+        .orderBy(people.name, people.id),
+    );
+    const leads = members.filter((p) => ids.has(p.id)).map((p) => ({ ...p, primary: p.id === designated }));
+    return { leads, memberCount: members.length };
+  }
+  const departmentCountFor = (orgId: string, teamId: string) =>
+    and(eq(teamDepartment.orgId, orgId), eq(teamDepartment.teamId, teamId), isNull(teamDepartment.archivedAt));
+  route('GET', '/teams', 'lead', async ({ m, store }) => {
     const stats = await o.stats(m.orgId);
     const teams = (await dir.listTeams(m.orgId)).filter((t) => m.teams.includes(t.id));
-    const roles = await invitationStore(db, m.orgId).roles.listAllActiveRoleAssignments(m.orgId);
+    const roles = await store.roles.listAllActiveRoleAssignments(m.orgId);
     async function teamInfo(teamId: string, designated?: string | null) {
-      const { members, departments } = await teamDepartments(db, m.orgId, teamId).read();
-      const leads = members.filter(
-        (p) =>
-          !p.deactivatedAt &&
-          roles.some(
-            (r) =>
-              r.scopeType === 'team' && r.scopeRefId === teamId && r.roleCode === 'team_lead' && r.memberId === p.id,
-          ),
-      );
-      const lead = leads.find((p) => p.id === designated);
-      return {
-        leadMemberId: lead?.id,
-        leadName: lead?.name,
-        departmentCount: departments.length,
-        memberCount: members.filter((p) => !p.deactivatedAt).length,
-      };
+      const [{ leads, memberCount }, departmentCount] = await Promise.all([
+        teamRoster(m.orgId, teamId, designated, roles),
+        db.withOrg(m.orgId, async (tx) => await tx.$count(teamDepartment, departmentCountFor(m.orgId, teamId))),
+      ]);
+      const lead = leads.find((p) => p.primary);
+      return { leadMemberId: lead?.id, leadName: lead?.name, departmentCount, memberCount };
     }
     const items = await Promise.all(
       teams.map(async (t) => ({
@@ -732,56 +770,64 @@ export function membershipRoutes(
       return { id: result.id };
     });
   }
-  route('GET', '/teams/:id/info', 'lead', async ({ m, id }) => {
+  route('GET', '/teams/:id/info', 'lead', async ({ m, id, store }) => {
     if (!m.teams.includes(id)) denied();
-    const [details, resources] = await Promise.all([
-      db.withOrg(m.orgId, async (tx) => {
-        const [info] = await tx
+    const [[info], resources, roles] = await Promise.all([
+      db.withOrg(m.orgId, async (tx) =>
+        tx
           .select({
             ...teamInfoFields,
-            lead: { id: people.id, name: people.name, email: people.email },
+            designated: teamsTable.leadMemberId,
             security: organization.memberSecurity,
-            departmentCount: tx.$count(
-              teamDepartment,
-              and(eq(teamDepartment.orgId, m.orgId), eq(teamDepartment.teamId, id), isNull(teamDepartment.archivedAt)),
-            ),
+            departmentCount: tx.$count(teamDepartment, departmentCountFor(m.orgId, id)),
           })
           .from(teamsTable)
           .innerJoin(organization, eq(organization.id, teamsTable.orgId))
-          .leftJoin(
-            people,
-            and(eq(people.orgId, m.orgId), eq(people.id, teamsTable.leadMemberId), isNull(people.deactivatedAt)),
-          )
-          .where(and(eq(teamsTable.orgId, m.orgId), eq(teamsTable.id, id), isNull(teamsTable.deactivatedAt)));
-        if (!info) denied();
-        const [roster] = await tx
-          .select({ total: count() })
-          .from(teamMember)
-          .innerJoin(
-            people,
-            and(eq(people.id, teamMember.memberId), eq(people.orgId, m.orgId), isNull(people.deactivatedAt)),
-          )
-          .where(and(eq(teamMember.orgId, m.orgId), eq(teamMember.teamId, id)));
-        const { lead, security, departmentCount, ...team } = info;
-        return {
-          ...team,
-          lead: lead ? { ...lead, email: visibleMemberEmail(lead, m.actorId, !!security?.maskEmail) } : null,
-          memberCount: roster?.total ?? 0,
-          departmentCount,
-        };
-      }),
+          .where(and(eq(teamsTable.orgId, m.orgId), eq(teamsTable.id, id), isNull(teamsTable.deactivatedAt))),
+      ),
       o.stats(m.orgId),
+      store.roles.listAllActiveRoleAssignments(m.orgId),
     ]);
-    const { memberCount, departmentCount, ...team } = details;
-    return { ...team, stats: { memberCount, departmentCount, ...resources(id) } };
+    if (!info) denied();
+    const { designated, security, departmentCount, ...team } = info;
+    const roster = await teamRoster(m.orgId, id, designated, roles);
+    const leads = roster.leads.map((p) => ({ ...p, email: visibleMemberEmail(p, m.actorId, !!security?.maskEmail) }));
+    const primary = leads.find((p) => p.primary);
+    return {
+      ...team,
+      leads,
+      lead: primary ? { id: primary.id, name: primary.name, email: primary.email } : null,
+      stats: { memberCount: roster.memberCount, departmentCount, ...resources(id) },
+    };
   });
   route('GET', '/teams/:id/directory', 'directory', async (ctx) => {
     const { m, id, store } = ctx;
-    const [{ current, departments, members }, assignments, invites] = await Promise.all([
+    const [{ current, departments, members }, assignments, invites, groups] = await Promise.all([
       selectedTeam(ctx).read(),
       store.roles.listAllActiveRoleAssignments(m.orgId),
       service.list(m),
+      db.withOrg(m.orgId, (tx) =>
+        tx
+          .select({ memberId: teamUserGroupMember.memberId, name: teamUserGroup.name })
+          .from(teamUserGroupMember)
+          .innerJoin(
+            teamUserGroup,
+            and(
+              eq(teamUserGroup.id, teamUserGroupMember.groupId),
+              eq(teamUserGroup.orgId, m.orgId),
+              eq(teamUserGroup.teamId, id),
+            ),
+          )
+          .where(and(eq(teamUserGroupMember.orgId, m.orgId), eq(teamUserGroupMember.teamId, id)))
+          .orderBy(teamUserGroup.name),
+      ),
     ]);
+    const groupNames = new Map<string, string[]>();
+    for (const group of groups) {
+      const names = groupNames.get(group.memberId) ?? [];
+      names.push(group.name);
+      groupNames.set(group.memberId, names);
+    }
     const bindings = await external(
       m.orgId,
       members.map((p) => p.id),
@@ -801,6 +847,7 @@ export function membershipRoutes(
       teams: [{ ...current, canManage: true, memberCount: members.filter((v) => !v.deactivatedAt).length }],
       members: members.map((v) => ({
         ...bindings(v.id),
+        groupNames: groupNames.get(v.id) ?? [],
         protectedMember:
           !m.admin &&
           assignments.some((r) => r.memberId === v.id && (r.roleCode === 'org_admin' || r.roleCode === 'team_lead')),
@@ -1206,9 +1253,11 @@ export function membershipRoutes(
     const { team, roleChanges } = await invitationTransaction(db, m.orgId, async (s) => {
       const roleChanges: { action: 'role_assigned' | 'role_revoked'; memberId: string; assignmentId: string }[] = [];
       if (!m.teams.includes(id)) denied();
+      if (!m.admin && body && typeof body === 'object' && Object.hasOwn(body, 'slug')) denied();
       const input = teamForm
         .partial()
         .extend({
+          name: teamName.optional(),
           logoPng: logoSchema.nullish(),
           leadMemberId: z.string().min(1).nullish(),
           revokePreviousLead: z.boolean().optional(),
@@ -1216,12 +1265,16 @@ export function membershipRoutes(
         })
         .strict()
         .parse(body);
+      if (input.name && !shortName(input.name)) {
+        const current = (await s.directory.listTeams(m.orgId)).find((t) => t.id === id);
+        if (current?.name !== input.name) teamForm.shape.name.parse(input.name);
+      }
       if ((input.leadMemberId !== undefined || input.revokePreviousLead) && !m.admin) denied();
       if (input.leadMemberId !== undefined) {
         let added = false;
         if (input.leadMemberId) {
           const person = await s.directory.getMemberById(m.orgId, input.leadMemberId);
-          if (!person || person.deactivatedAt) denied();
+          if (!person || person.deactivatedAt || person.suspended) denied();
           const hasRole = (await s.roles.listActiveRoleAssignments(m.orgId, person.id)).some(
             (a) => a.roleCode === 'team_lead' && a.scopeType === 'team' && a.scopeRefId === id,
           );

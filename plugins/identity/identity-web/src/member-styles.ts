@@ -221,6 +221,28 @@ export const directoryStyles = `
 .mi.tm-editor button.tm-primary{color:var(--fasrun-color-accent-contrast);background:var(--fasrun-color-accent);border:0;border-radius:var(--fasrun-radius, 3px);padding:var(--fasrun-space-2) var(--fasrun-space-3)}
 .mi.tm-editor form{display:grid;gap:14px;overflow-wrap:anywhere}
 .mi.tm-editor p{margin:0}
+
+.member-directory .tm-main[data-compact=true] .tm-bar{border:0;gap:10px;padding:10px 16px}
+.member-directory .tm-main[data-compact=true] .tm-bar label{width:min(280px,100%)}
+.member-directory .tm-main[data-compact=true] .tm-bar button.fr-select{height:30px;width:112px;font-size:14px}
+.member-directory .tm-member-actions{display:flex;gap:10px;margin-right:auto}
+.member-directory .tm-member-actions button{border:1px solid var(--line);border-radius:var(--fasrun-radius);background:var(--paper);height:30px;padding:0 15px;font-size:14px}
+.member-directory .tm-member-actions button:disabled{background:var(--soft);color:var(--muted);cursor:not-allowed}
+.member-directory .tm-member-actions button:not(:disabled):hover{color:var(--brand);border-color:currentColor}
+.member-directory .tm-member-actions .tm-remove:not(:disabled){color:var(--fasrun-color-danger)}
+.member-directory .tm-main[data-compact=true] .tm-scroll{margin:0 16px 12px;border:1px solid var(--line);border-radius:var(--fasrun-radius)}
+.member-directory .tm-main[data-compact=true] table{min-width:710px;table-layout:fixed;font-size:14px}
+.member-directory .tm-main[data-compact=true] :is(th,td){height:35px;padding:0 10px;text-align:left;box-sizing:border-box;overflow:hidden;text-overflow:ellipsis}
+.member-directory .tm-main[data-compact=true] th{font-size:14px;color:inherit;font-weight:500}
+.member-directory .tm-main[data-compact=true] :is(th,td):has(input[type=checkbox]){width:34px;padding:0 0 0 20px}
+.member-directory .tm-main[data-compact=true] th:nth-last-child(4){width:31%}
+.member-directory .tm-main[data-compact=true] th:nth-last-child(3){width:25%}
+.member-directory .tm-main[data-compact=true] th:nth-last-child(2){width:24%}
+.member-directory .tm-main[data-compact=true] input[type=checkbox]{width:14px;height:14px;margin:0}
+.member-directory .tm-main[data-compact=true] .tm-person{min-width:0;gap:6px;max-width:none}
+.member-directory .tm-main[data-compact=true] .tm-person-name .tm-open-person{height:auto;min-width:0;padding:0;font:inherit;color:inherit;text-overflow:ellipsis;overflow:hidden;white-space:nowrap}
+.member-directory .tm-main[data-compact=true] .tm-person-name .tm-open-person:hover{color:var(--brand)}
+.member-directory .tm-main[data-compact=true] .tm-person small{flex:none;border:1px solid var(--line);border-radius:var(--fasrun-radius-full);padding:0 7px}
 @container (max-width:1140px){
  .member-directory .tm-person{max-width:260px}
  .member-directory .tm-scroll :is(th,td):nth-child(n+3){padding-inline:10px}

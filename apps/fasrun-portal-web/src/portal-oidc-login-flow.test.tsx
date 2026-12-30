@@ -270,6 +270,7 @@ it('opens organization settings separately and keeps platform and team navigatio
       ],
       [
         '团队信息',
+        '团队权限',
         '成员管理',
         '用户组',
         '调度',
@@ -354,7 +355,7 @@ it('opens organization settings separately and keeps platform and team navigatio
         />,
       ),
     );
-    expect(el.querySelectorAll('.config-center [data-nav-item-id]')).toHaveLength(10);
+    expect(el.querySelectorAll('.config-center [data-nav-item-id]')).toHaveLength(11);
     expect(el.querySelector('.tm-tree')?.textContent).not.toContain('全组织角色');
     expect(user.teamId).toBe('team-a');
     const previousUrl = window.location.href;
@@ -505,8 +506,36 @@ it('filters team settings, edits the active team and refreshes its scope label',
   const calls: Headers[] = [];
   vi.stubGlobal('fetch', (url: string, init?: RequestInit) => {
     const reply = (value: unknown) => Promise.resolve(new Response(JSON.stringify(value)));
+    if (url.endsWith('/scopes')) return reply(user.scopes);
+    if (url.endsWith('/profile')) return reply({ member: { orgId: org.orgId, name: user.user.name } });
+    if (url.includes('/permissions?'))
+      return reply({
+        orgId: org.orgId,
+        memberId: org.memberId,
+        effective: { permissions: [{ permission: 'work.view', allowed: true }] },
+      });
     if (url.startsWith('/api/identity/v1/teams/team-a')) {
       calls.push(new Headers(init?.headers));
+      if (url.endsWith('/directory'))
+        return reply({
+          orgId: org.orgId,
+          teamId: team.teamId,
+          canAdmin: false,
+          teams: [{ id: team.teamId, name: team.name }],
+          departments: [],
+          invitations: [],
+          members: [
+            {
+              id: 'member-b',
+              name: '周一',
+              email: '***@example.org',
+              status: 'active',
+              teams: [{ id: team.teamId, name: team.name }],
+              roles: [{ scopeType: 'team', scopeRefId: team.teamId, roleCode: 'viewer', assignmentId: 'a' }],
+            },
+          ],
+        });
+      if (url.endsWith('/user-groups')) return reply({ orgId: org.orgId, teamId: team.teamId, items: [] });
       if (init?.method === 'PATCH') {
         const data = JSON.parse(init.body as string) as { name: string };
         writes.push(data);
@@ -557,6 +586,17 @@ it('filters team settings, edits the active team and refreshes its scope label',
       ),
     ).toBe(true);
     expect(el.querySelector('.team-config-tools small')?.textContent).toBe('灵控智能 / 研发 A');
+
+    expect(nav().slice(0, 2)).toEqual(['团队信息', '团队权限']);
+    await act(async () => {
+      el.querySelector<HTMLButtonElement>('[data-nav-item-id="identity.nav.admin.team-permissions"]')!.click();
+      await Promise.resolve();
+    });
+    expect(el.querySelector('.team-permissions h2')?.textContent).toBe('团队权限');
+    expect(el.querySelectorAll('.team-permissions .org-grant')).toHaveLength(6);
+    expect(el.querySelector('.team-permissions')?.textContent).toContain('周一');
+    expect(el.querySelector('[aria-label="添加团队负责人"]')).toBeNull();
+    expect(el.querySelector('[aria-label="添加合并审批人"]')).not.toBeNull();
   } finally {
     act(() => root.unmount());
     el.remove();

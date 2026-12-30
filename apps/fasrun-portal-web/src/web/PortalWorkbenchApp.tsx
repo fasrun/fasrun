@@ -2048,6 +2048,9 @@ function Workspace({
             teamInfo: {
               teamId: dataTeamId ?? '',
               teamName: dataTeamName,
+              orgId: dataOrgId,
+              canManageOrgTeams: center.roles.includes('org_admin'),
+              onNavigate: navigate,
               markDirty,
               ...(directoryApi ? { api: directoryApi } : {}),
             },
