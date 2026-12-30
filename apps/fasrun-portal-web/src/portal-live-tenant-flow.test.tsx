@@ -167,6 +167,7 @@ it.each(['light', 'dark'] as const)(
       teamId: index === 2 ? 'team-b' : 'team-a',
       teamName: index === 2 ? '第二组' : '核心研发组',
       topic: index === 1 ? 'environment.node' : 'work.digest',
+      actionUrl: index === 1 ? '/machines?node=NOD-002' : null,
       title: '订单更新 ' + id,
       summary: '已受理',
       workId: 'wrk_1',
@@ -1373,7 +1374,15 @@ it.each(['light', 'dark'] as const)(
       expect(get('sidebar-unread-badge')?.textContent).toBe('1');
       expect(drawer.querySelectorAll('article')).toHaveLength(1);
       expect(drawer.querySelector('.notice-unread')).toBeNull();
-      await press(drawer.querySelector<HTMLElement>('.fr-read-all'));
+      await press(drawer.querySelector<HTMLElement>('.fr-notice-link .notice-body'));
+      expect(called.filter((url) => url.endsWith('/notifications/n2/read'))).toHaveLength(1);
+      expect(notices[1]?.readAt).toBeTruthy();
+      expect(get('notifications-drawer')).toBeNull();
+      expect(get('page-member-machines')).toBeTruthy();
+      expect(new URLSearchParams(window.location.search).get('node')).toBe('NOD-002');
+      expect(get('sidebar-unread-badge')).toBeNull();
+      await press(get('sidebar-notifications-btn'));
+      expect(get('notifications-drawer')?.querySelectorAll('article')).toHaveLength(0);
       await press(get('view-all-notifications'));
       expect(get('notifications-drawer')).toBeNull();
       expect(el.querySelector('.notifications-heading h1')?.textContent).toBe('通知');
@@ -2333,6 +2342,59 @@ it('distinguishes an expired login and a missing unread page from a genuinely em
   }
 });
 
+it('marks consecutive opens immediately and rolls back only the failed read', async () => {
+  const root = createRoot(document.createElement('div'));
+  const first = Promise.withResolvers<Response>();
+  const second = Promise.withResolvers<Response>();
+  const items = ['one', 'two'].map((id) => ({
+    id,
+    orgId: tenant.orgId,
+    recipientMemberId: tenant.user.memberId,
+    topic: 'environment.node',
+    readAt: null,
+  }));
+  const counts = { all: 2, resource: 2, work: 0, todo: 0, account: 0 };
+  const fetchNotices = vi.fn((url: string) => {
+    if (url.endsWith('/one/read')) return first.promise;
+    if (url.endsWith('/two/read')) return second.promise;
+    return Promise.resolve(Response.json({ items, counts }));
+  });
+  vi.stubGlobal('fetch', fetchNotices);
+  const notify = vi.fn();
+  let inbox!: ReturnType<typeof useTenantNotifications>;
+  function Inbox() {
+    inbox = useTenantNotifications(tenant, '/notifications', false, notify, vi.fn());
+    return null;
+  }
+  try {
+    await act(async () => {
+      root.render(<Inbox />);
+      await Promise.resolve();
+    });
+    act(() => {
+      inbox.actions.markNotificationRead('one');
+      inbox.actions.markNotificationRead('two');
+    });
+    expect(inbox.counts).toMatchObject({ all: 0, resource: 0 });
+    expect(inbox.notifications.every((n) => n.readAt)).toBe(true);
+    await act(async () => {
+      first.resolve(Response.json({ ...items[0], readAt: new Date().toISOString() }));
+      await first.promise;
+    });
+    expect(fetchNotices.mock.calls.filter(([url]) => url.endsWith('/two/read'))).toHaveLength(1);
+    await act(async () => {
+      second.resolve(new Response('', { status: 400 }));
+      await second.promise;
+    });
+    expect(inbox.counts).toMatchObject({ all: 1, resource: 1 });
+    expect(inbox.notifications.filter((n) => !n.readAt).map((n) => n.id)).toEqual(['two']);
+    expect(notify).toHaveBeenCalledWith(expect.any(String), 'error');
+  } finally {
+    act(() => root.unmount());
+    vi.unstubAllGlobals();
+  }
+});
+
 it('retains counts while changing tabs and applies a delayed read after closing a filtered drawer', async () => {
   const root = createRoot(document.createElement('div'));
   const filter = Promise.withResolvers<Response>();
@@ -2382,7 +2444,7 @@ it('retains counts while changing tabs and applies a delayed read after closing 
       root.render(<Inbox open={false} />);
       await Promise.resolve();
     });
-    expect(inbox.unread).toBe(2);
+    expect(inbox.counts).toMatchObject({ all: 1, work: 0, todo: 1 });
     saved = true;
     await act(async () => {
       read.resolve(Response.json(updated));

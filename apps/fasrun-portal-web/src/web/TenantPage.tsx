@@ -157,7 +157,8 @@ export function useTenantNotifications(
   const [filter, setFilter] = useState({ full: false, value: '' });
   const refresh = useCallback(() => setRevision((r) => r + 1), []);
   const [cursor, setCursor] = useState('');
-  const writing = useRef(false);
+  const writing = useRef<Promise<void> | null>(null);
+  const [pendingReads, setPendingReads] = useState(() => new Map<string, string>());
   const active = session?.apiBacked ? session : undefined;
   const teamId = active?.teamId;
   const full = path === '/notifications';
@@ -321,30 +322,59 @@ export function useTenantNotifications(
     return () => ctrl.abort();
   }, [key, scopeKey, revision, more, teamId, applied, !!active]);
   const archivedOnly = new URLSearchParams(applied).get('archivedOnly') === 'true';
+  // Keep a pending read visible across drawer/filter changes until the server confirms it.
+  const counts = scopeKey === page.scopeKey && page.counts ? { ...page.counts } : undefined;
+  const items =
+    pendingReads.size && scopeKey === page.scopeKey
+      ? page.items.map((item) => {
+          const readAt = pendingReads.get(scopeKey + '|' + item.id);
+          if (!readAt || item.readAt) return item;
+          if (counts && !item.archivedAt) {
+            const category = notificationCategory(item);
+            counts.all = Math.max(0, counts.all - 1);
+            counts[category] = Math.max(0, counts[category] - 1);
+          }
+          return { ...item, readAt };
+        })
+      : page.items;
   const notifications =
     key === page.key
-      ? page.items.filter((n) => !!n.archivedAt === archivedOnly && (!teamId || !n.teamId || teamId === n.teamId))
+      ? items.filter((n) => !!n.archivedAt === archivedOnly && (!teamId || !n.teamId || teamId === n.teamId))
       : [];
-  const counts = scopeKey === page.scopeKey ? page.counts : undefined;
   const unread = counts?.all ?? notifications.filter((n) => !n.readAt && !n.archivedAt).length;
-  const mutate = async (task: () => Promise<void>) => {
-    if (writing.current || latestScope.current !== scopeKey) return;
-    writing.current = true;
+  const mutate = (task: () => Promise<void>) => {
+    // Opening another message is possible even while the previous write is in flight.
+    const previous = writing.current;
     setBusy(true);
-    try {
-      await task();
-    } catch (err) {
-      if (!(err instanceof LoginRedirect))
-        notify(err instanceof Error ? err.message : msg('通知加载失败，请重试。'), 'error');
-    } finally {
-      writing.current = false;
+    const run = async () => {
+      if (previous) await previous;
+      if (latestScope.current !== scopeKey) return;
+      try {
+        await task();
+      } catch (err) {
+        if (!(err instanceof LoginRedirect))
+          notify(err instanceof Error ? err.message : msg('通知加载失败，请重试。'), 'error');
+      }
+    };
+    const result = run().finally(() => {
+      if (writing.current !== result) return;
+      writing.current = null;
       setBusy(false);
-    }
+    });
+    writing.current = result;
+    return result;
   };
-  const change = (id: string, action: 'read' | 'unread' | 'save' | 'archive' | 'restore') =>
-    mutate(async () => {
+  const change = async (id: string, action: 'read' | 'unread' | 'save' | 'archive' | 'restore') => {
+    const prior = notifications.find((n) => n.id === id);
+    const readKey = scopeKey + '|' + id;
+    if (action === 'read') {
+      if (prior?.readAt) return;
+      const now = new Date().toISOString();
+      setPendingReads((prev) => new Map(prev).set(readKey, now));
+    }
+    await mutate(async () => {
       const updated = await (action === 'save'
-        ? portalApi.save(id, !notifications.find((n) => n.id === id)?.savedAt)
+        ? portalApi.save(id, !prior?.savedAt)
         : action === 'restore'
           ? portalApi.archive(id, false)
           : portalApi[action](id));
@@ -354,7 +384,6 @@ export function useTenantNotifications(
         latestScope.current !== scopeKey
       )
         return;
-      const prior = notifications.find((n) => n.id === id);
       if (!prior) return;
       // A drawer close may already have started an unfiltered GET before this write committed.
       if (latestKey.current !== key) refreshFirst();
@@ -375,6 +404,13 @@ export function useTenantNotifications(
         };
       });
     });
+    if (action === 'read')
+      setPendingReads((prev) => {
+        const next = new Map(prev);
+        next.delete(readKey);
+        return next;
+      });
+  };
   const markAll = (category: NotificationCategory = 'all') =>
     mutate(async () => {
       const result = await portalApi.readAll({ category, ...(teamId ? { teamId, includeOrgWide: true } : {}) });
