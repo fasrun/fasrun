@@ -358,10 +358,7 @@ export function OrganizationMembers({
           onClose={() => open('')}
           onDetail={(id) => start('成员详情', id)}
           api={api}
-          onRevoke={(id) => {
-            open('');
-            revokeInvite?.(id);
-          }}
+          onRevoke={(id) => revokeInvite?.(id)}
         />
       ) : (
         dialog &&

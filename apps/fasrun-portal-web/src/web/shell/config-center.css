@@ -3404,7 +3404,10 @@ body:has(.config-center) {
 .fr-dialog.om-invite {
   --fasrun-dialog-medium-width: 650px;
 }
-.om-invite .fr-overlay-content strong {
+.fr-dialog.om-receipts {
+  --fasrun-dialog-medium-width: 500px;
+}
+:is(.om-invite, .om-receipts) .fr-overlay-content strong {
   font: var(--fasrun-type-label);
 }
 .om-invite .om-records-team .fr-select {
@@ -3458,7 +3461,7 @@ body:has(.config-center) {
   text-decoration: line-through;
 }
 .om-link .om-expired,
-.om-invite [role='alert'] {
+:is(.om-invite, .om-receipts) [role='alert'] {
   color: var(--fasrun-color-danger);
 }
 .om-invite .om-link button,
@@ -3512,9 +3515,10 @@ body:has(.config-center) {
   border-color: var(--fasrun-brand-500);
   outline: 2px solid color-mix(in srgb, var(--fasrun-brand-500) 14%, transparent);
 }
-.om-receipt {
-  padding: 12px 0;
-  border-bottom: 1px solid var(--fasrun-border-default);
+.om-receipt + .om-receipt {
+  border-top: 1px solid var(--fasrun-border-default);
+  margin-top: 12px;
+  padding-top: 12px;
 }
 .om-receipt > div:first-child {
   display: flex;

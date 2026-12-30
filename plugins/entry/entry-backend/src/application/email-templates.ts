@@ -110,7 +110,7 @@ export function renderEmail(input: {
   const type = test
     ? t('发信通道测试', '發信通道測試', 'Mail delivery test')
     : required
-      ? t('强制通知', '強制通知', 'Required notice')
+      ? t('系统通知', '系統通知', 'System notification')
       : t('工作通知', '工作通知', 'Work notification');
   const rows: [string, string][] = [[t('通知类型', '通知類型', 'Notification type'), type]];
   if (input.reference && /^(WRK|TOD|NOD)-(?=[\d-]{1,20}$)\d+(?:-\d+)*$/.test(input.reference)) {
@@ -203,7 +203,7 @@ export function renderEmail(input: {
   <tr><td class="note muted" bgcolor="#f1f4f8" style="padding:10px 28px;background:#f1f4f8;font-size:13px;line-height:20px;color:#68696b">${escape(help)}</td></tr>
   <tr><td align="center" style="padding:24px">
     <table ${table} align="center"><tr>
-      <td align="center" bgcolor="#1855c8" style="background:#1855c8;border-radius:6px;mso-padding-alt:11px 26px">
+      <td align="center" bgcolor="#1855c8" style="background:#1855c8;border-radius:3px;mso-padding-alt:11px 26px">
         <a href="${escape(link)}" style="display:inline-block;padding:11px 26px;font-size:15px;line-height:22px;font-weight:bold;color:#ffffff;text-decoration:none">${escape(action)}</a>
       </td>
     </tr></table>

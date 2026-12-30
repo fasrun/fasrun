@@ -14,7 +14,7 @@ import type { InvitationSummary } from '@fasrun/plugin-identity-common';
 import { BASE_ROLES, APPROVAL_ROLES, GOVERNANCE_ROLES, RESOURCE_ROLES, roleLabelZh } from './role-labels.js';
 import { RoleOptions } from './RoleOptions.js';
 import { Assets, MemberDetails, RoleChecks, departmentPath, useMemberInfo, type Preview } from './MemberGovernance.js';
-import { Input, Select, Button, OverlayPortal, Pencil, SlideOverDrawer } from '@fasrun/ui';
+import { Input, Select, Button, ConfirmDialog, OverlayPortal, Pencil, SlideOverDrawer } from '@fasrun/ui';
 import { InvitationActions, InvitationRecords } from './InvitationRecords.js';
 import { MemberHeader, OrganizationMembers } from './OrganizationMembers.js';
 import { TeamPermissions } from './TeamPermissions.js';
@@ -275,6 +275,7 @@ function MemberWorkspace({
       : '',
     directory,
   );
+  const revoking = panel === '撤销邀请' ? invitations.find((v) => v.id === target) : undefined;
   const pending = invitations.filter((i) => i.status === 'pending').length;
   const teamOptions = teams.map((t) => (
     <option key={t.id} value={t.id}>
@@ -369,8 +370,6 @@ function MemberWorkspace({
         return send('teams/' + target + '/deactivate');
       case '撤销角色':
         return send('roles/' + target + '/revoke');
-      case '撤销邀请':
-        return send('invitations/' + target + '/revoke');
     }
   }
   const messages = (
@@ -529,10 +528,7 @@ function MemberWorkspace({
                 show('成员详情', id);
               }}
               api={api}
-              onRevoke={(id) => {
-                setRecordsOpen(false);
-                show('撤销邀请', id);
-              }}
+              onRevoke={(id) => show('撤销邀请', id)}
             />
           )}
         </>
@@ -775,7 +771,26 @@ function MemberWorkspace({
           onClose={() => open(null)}
         />
       )}
-      {panel && panel !== '邀请成员' && panel !== '编辑团队' && panel !== '成员详情' && (
+      {panel === '撤销邀请' && (
+        <ConfirmDialog
+          title="撤销邀请"
+          confirmLabel="确认撤销邀请"
+          closeDisabled={busy}
+          onClose={() => {
+            fail('');
+            open(null);
+          }}
+          onConfirm={() => void send('invitations/' + encodeURIComponent(target) + '/revoke')}
+        >
+          {revoking?.email ? (
+            <>确认撤销发给 {revoking.email} 的邀请？邮件中的邀请链接将立即失效。</>
+          ) : (
+            '确认撤销这条邀请链接？链接将立即失效，已加入的成员不受影响。'
+          )}
+          {error && <p role="alert">{error}</p>}
+        </ConfirmDialog>
+      )}
+      {panel && panel !== '撤销邀请' && panel !== '邀请成员' && panel !== '编辑团队' && panel !== '成员详情' && (
         <SlideOverDrawer
           title={panel}
           onClose={() => {
@@ -966,7 +981,7 @@ function MemberWorkspace({
               {panel === '停用团队' && (
                 <p>确认停用团队「{selected?.name}」？将暂停在途工作，交接未完成的待办并解除执行节点绑定。</p>
               )}
-              {['撤销角色', '撤销邀请'].includes(panel) && <p>操作将立即生效，相关权限或访问入口将失效。确认继续？</p>}
+              {panel === '撤销角色' && <p>操作将立即生效，相关权限或访问入口将失效。确认继续？</p>}
               <footer>
                 <Button
                   type="submit"

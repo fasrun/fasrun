@@ -52,6 +52,7 @@ export function InviteMembersDialog({ api, teams, initialTeamId, teamOnly, busy,
   const [confirm, ask] = useState<'重置' | '停用'>();
   const [now, tick] = useState(Date.now);
   const [receipts, received] = useState<InviteReceipt[]>();
+  const sent = receipts?.length === 1 && receipts[0]?.delivery === 'sent' ? receipts[0] : undefined;
   const [former, confirmReactivation] = useState<InviteReceipt>();
   const [addresses, type] = useState('');
   const linkText = useRef<HTMLDivElement>(null);
@@ -140,7 +141,7 @@ export function InviteMembersDialog({ api, teams, initialTeamId, teamOnly, busy,
     }
   }
   async function sendEmail(emails: string[]) {
-    if (!api || !team || disabled) return;
+    if (!api || !team || disabled || receipts) return;
     save(true);
     clear();
     try {
@@ -194,23 +195,7 @@ export function InviteMembersDialog({ api, teams, initialTeamId, teamOnly, busy,
         closeDisabled={disabled}
         onClose={close}
         footer={
-          receipts ? (
-            <>
-              <Button
-                disabled={disabled}
-                onClick={() => {
-                  received(undefined);
-                  type('');
-                  clear();
-                }}
-              >
-                继续邀请
-              </Button>
-              <Button variant="primary" disabled={disabled} onClick={close}>
-                完成
-              </Button>
-            </>
-          ) : email ? (
+          email ? (
             <Button variant="primary" type="submit" form="invite-by-email" disabled={disabled || !team || !api}>
               {disabled ? '发送中…' : '发送邀请'}
             </Button>
@@ -236,7 +221,7 @@ export function InviteMembersDialog({ api, teams, initialTeamId, teamOnly, busy,
           <Select
             aria-label="目标团队"
             required
-            disabled={teamOnly || disabled || !!receipts || !teams.length}
+            disabled={teamOnly || disabled || !teams.length}
             value={team?.id ?? ''}
             placeholder="请选择目标团队"
             onValueChange={(v) => {
@@ -262,7 +247,7 @@ export function InviteMembersDialog({ api, teams, initialTeamId, teamOnly, busy,
               key={label}
               type="button"
               role="tab"
-              disabled={disabled || !!receipts}
+              disabled={disabled}
               aria-selected={email === (j === 1)}
               onClick={() => {
                 tab(j === 1);
@@ -275,38 +260,6 @@ export function InviteMembersDialog({ api, teams, initialTeamId, teamOnly, busy,
         </div>
         {!team ? (
           <p>{teams.length ? '请先选择目标团队。' : '暂无可邀请的团队，请先创建团队。'}</p>
-        ) : receipts ? (
-          <div role="tabpanel" aria-label="邮箱邀请" className="om-receipts">
-            <strong role="status">邀请结果（{receipts.length}）</strong>
-            {receipts.map((r) => (
-              <div key={r.email} className="om-receipt">
-                <div>
-                  <strong>{r.email}</strong>
-                  {r.code === 'identity.member_deactivated' ? (
-                    <span>
-                      已离职{' '}
-                      {api?.data.canAdmin && r.memberId && (
-                        <Button size="sm" disabled={disabled} onClick={() => confirmReactivation(r)}>
-                          重新激活
-                        </Button>
-                      )}
-                    </span>
-                  ) : r.code === 'identity.member_exists' ? (
-                    '已在组织内'
-                  ) : r.code === 'reactivated' ? (
-                    '已重新激活'
-                  ) : r.delivery === 'sent' ? (
-                    '已发送邮件'
-                  ) : (
-                    '发信失败'
-                  )}
-                </div>
-                {r.delivery === 'failed' && r.email && r.acceptUrl && (
-                  <InviteFallback email={r.email} acceptUrl={r.acceptUrl} />
-                )}
-              </div>
-            ))}
-          </div>
         ) : email ? (
           <EmailInvite api={api} addresses={addresses} type={type} send={sendEmail} fail={fail} busy={disabled} />
         ) : (
@@ -374,8 +327,73 @@ export function InviteMembersDialog({ api, teams, initialTeamId, teamOnly, busy,
         )}
         {!api && <small>预览模式下不会生成链接或发送邀请。</small>}
         {notice && <p role="status">{notice}</p>}
-        {error && <p role="alert">{error}</p>}
+        {!receipts && error && <p role="alert">{error}</p>}
       </Dialog>
+      {receipts && (
+        <Dialog
+          title={sent ? '邀请邮件已发送' : '邀请结果（' + receipts.length + '）'}
+          className="om-receipts"
+          size="medium"
+          closeDisabled={disabled}
+          onClose={() => {
+            received(undefined);
+            clear();
+          }}
+          footer={
+            <>
+              <Button
+                disabled={disabled}
+                onClick={() => {
+                  received(undefined);
+                  type('');
+                  clear();
+                }}
+              >
+                继续邀请
+              </Button>
+              <Button variant="primary" disabled={disabled} onClick={close}>
+                完成
+              </Button>
+            </>
+          }
+        >
+          {sent ? (
+            <div role="status">
+              已向 {sent.email} 发送加入「{team?.name}」的邀请。
+            </div>
+          ) : (
+            receipts.map((r) => (
+              <div key={r.email} className="om-receipt">
+                <div>
+                  <strong>{r.email}</strong>
+                  {r.code === 'identity.member_deactivated' ? (
+                    <span>
+                      已离职{' '}
+                      {api?.data.canAdmin && r.memberId && (
+                        <Button size="sm" disabled={disabled} onClick={() => confirmReactivation(r)}>
+                          重新激活
+                        </Button>
+                      )}
+                    </span>
+                  ) : r.code === 'identity.member_exists' ? (
+                    '已在组织内'
+                  ) : r.code === 'reactivated' ? (
+                    '已重新激活'
+                  ) : r.delivery === 'sent' ? (
+                    '已发送邮件'
+                  ) : (
+                    '发信失败'
+                  )}
+                </div>
+                {r.delivery === 'failed' && r.email && r.acceptUrl && (
+                  <InviteFallback email={r.email} acceptUrl={r.acceptUrl} />
+                )}
+              </div>
+            ))
+          )}
+          {error && <p role="alert">{error}</p>}
+        </Dialog>
+      )}
       {former && (
         <ConfirmDialog
           title="重新激活成员"

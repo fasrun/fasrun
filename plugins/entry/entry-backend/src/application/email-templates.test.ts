@@ -66,7 +66,7 @@ describe('mail', () => {
     expect(html).toContain('>F</td>');
     expect(html).toContain('>Fasrun</td>');
     expect(html).toContain('font-size:20px');
-    expect(html).toContain('border-radius:6px');
+    expect(html).toContain('border-radius:3px;mso-padding-alt');
     expect(html).not.toContain('<img');
     expect(html).toContain('云 &amp; &lt;测试&gt; &quot;组织&quot;');
     expect(text).toContain('所属组织：云 & <测试> "组织"');
@@ -97,6 +97,8 @@ describe('mail', () => {
       count: 1,
     });
     for (const body of [html, text]) {
+      expect(body).toContain('系统通知');
+      expect(body).not.toContain('强制通知');
       expect(body).toContain('UTC');
       expect(body).toContain('22:23');
       expect(body).not.toMatch(/共 1|数量|发信通道|HTTP 邮件网关|Invalid/);
@@ -120,7 +122,7 @@ describe('mail', () => {
       expect(body).not.toMatch(/升级级别|发送时间|所属组织|发信通道/);
     }
     for (const body of [escalation.html, escalation.text]) {
-      for (const field of ['强制通知', '工作编号', 'WRK-16728', '截止时间', '升级级别', 'L2'])
+      for (const field of ['系统通知', '工作编号', 'WRK-16728', '截止时间', '升级级别', 'L2'])
         expect(body).toContain(field);
       expect(body).not.toContain(links.settingsUrl);
     }

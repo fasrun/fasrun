@@ -543,7 +543,7 @@ it('reactivates a former member with the selected team and default role after a 
     await click('重新激活');
     await click('确认重新激活');
     expect(write).toHaveBeenCalledWith('members/old/reactivate', grant);
-    expect(dialog.textContent).toContain('已重新激活');
+    expect(container.querySelector('.om-receipts')?.textContent).toContain('已重新激活');
     expect(showModal).not.toHaveBeenCalled();
   } finally {
     unmount();
@@ -694,6 +694,8 @@ it.each([false, true])('shows only permitted invitations and writes team/member 
     await click('重发邮件');
     expect(write).toHaveBeenCalledWith('invitations/inv/resend', {}, undefined);
     await click('撤销邀请');
+    expect(container.querySelector('.fr-dialog[role=dialog]')?.textContent).toContain('x@test.example');
+    expect(container.querySelector('.fr-drawer')).toBeNull();
     await click('确认撤销邀请');
     expect(write).toHaveBeenCalledWith('invitations/inv/revoke', {}, undefined);
     if (admin) {
@@ -1595,6 +1597,13 @@ it('filters organization invitation records in a dialog and opens the accepted m
     expect(modal.querySelector('tbody')?.textContent).toContain('lead');
     click('.om-records button[aria-label=目标团队]');
     click('[role=option]', 'core');
+    expect(modal.querySelectorAll('tbody tr')).toHaveLength(2);
+    click('.om-records button', '撤销邀请');
+    expect(container.querySelectorAll('.fr-dialog[role=dialog]')).toHaveLength(2);
+    expect(container.querySelector('.fr-dialog:not(.om-records)')?.textContent).toContain('pending@example.org');
+    click('.fr-dialog:not(.om-records) button', '取消');
+    expect(api.write).not.toHaveBeenCalled();
+    expect(container.querySelector('.om-records')).toBe(modal);
     expect(modal.querySelectorAll('tbody tr')).toHaveLength(2);
     click('.om-records button[aria-label=状态]');
     click('[role=option]', '已加入');
@@ -3187,7 +3196,7 @@ it('manages a team link in the invitation dialog and keeps secrets scoped to the
   }
 });
 
-it('keeps email receipts and each fallback in the invite dialog, with manual email input only', async () => {
+it('shows email results in a separate dialog without replacing the invitation form', async () => {
   const team = { id: 'one', slug: 'one', name: '研发', memberCount: 0, nodeCount: 0, repoCount: 0 };
   const data: DirectoryData = {
     canAdmin: true,
@@ -3269,7 +3278,11 @@ it('keeps email receipts and each fallback in the invite dialog, with manual ema
     await pressSync('发送邀请');
     expect(write).toHaveBeenCalledWith('invitations', { ...grant, source: 'email', emails });
     expect(refresh).toHaveBeenCalledOnce();
-    const rows = dialog.querySelectorAll('.om-receipt');
+    const results = container.querySelector('.om-receipts[role=dialog]')!;
+    expect(dialog.querySelector('textarea')?.value).toBe(emails.join(' '));
+    expect(dialog.textContent).not.toContain('邀请结果');
+    expect(dialog.contains(results)).toBe(false);
+    const rows = results.querySelectorAll('.om-receipt');
     expect(rows).toHaveLength(5);
     for (const [index, item] of items.slice(0, 2).entries()) {
       const row = rows[index]!;
@@ -3281,13 +3294,21 @@ it('keeps email receipts and each fallback in the invite dialog, with manual ema
     expect(rows[3]?.textContent).toContain('重新激活');
     expect(rows[4]?.textContent).toContain('已在组织内');
     await pressSync('继续邀请');
-    expect(dialog.querySelector('.om-receipt')).toBeNull();
+    expect(container.querySelector('.om-receipts')).toBeNull();
+    expect(dialog.querySelector('textarea')?.value).toBe('');
     expect(dialog.textContent).not.toContain('从通讯录选择');
     enter('next@example.org');
     await pressSync('发送邀请');
     expect(write).toHaveBeenCalledWith('invitations', { ...grant, source: 'email', emails: ['next@example.org'] });
+    const success = container.querySelector('.om-receipts[role=dialog]')!;
+    expect(success.textContent).toContain('邀请邮件已发送');
+    expect(success.textContent).toContain('next@example.org');
+    expect(success.textContent).toContain('研发');
+    expect(success.querySelector('.om-receipt')).toBeNull();
+    expect(dialog.querySelector('textarea')?.value).toBe('next@example.org');
+    expect(dialog.textContent).not.toContain('已发送');
     await pressSync('完成');
-    expect(container.querySelector('.om-invite')).toBeNull();
+    expect(container.querySelector('.om-invite,.om-receipts')).toBeNull();
     await pressSync('邀请记录');
     await pressSync('重发邮件');
     expect(container.querySelector<HTMLInputElement>('[aria-label="retry@example.org 的专属邀请链接"]')?.value).toBe(
