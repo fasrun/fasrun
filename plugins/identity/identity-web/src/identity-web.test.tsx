@@ -735,9 +735,9 @@ it.each([false, true])('shows only permitted invitations and writes team/member 
         act(() => {
           window.dispatchEvent(new Event('fasrun:create-team'));
         });
-        expect(container.querySelector('[role=dialog]')?.textContent?.includes('新建团队')).toBeTruthy();
+        expect(container.querySelector('.fr-dialog > header')?.textContent).toContain('新建团队');
         expect(location.search).toBe('?tab=teams');
-        act(() => container.querySelector<HTMLButtonElement>('.fr-drawer-close')!.click());
+        act(() => container.querySelector<HTMLButtonElement>('.fr-dialog-close')!.click());
         await click('成员与部门');
       } finally {
         history.replaceState(null, '', previous);
@@ -763,9 +763,16 @@ it.each([false, true])('shows only permitted invitations and writes team/member 
       await click('确定');
       expect(write).toHaveBeenCalledWith('teams/tem', { name: 'New Core' }, 'PATCH');
       await click('新建团队');
-      for (const input of container.querySelectorAll<HTMLInputElement>('[role=dialog] input')) input.value = 'new';
-      await click('确认新建团队');
-      expect(write).toHaveBeenCalledWith('teams', expect.objectContaining({ name: 'new' }), undefined);
+      changeInput('.fr-dialog input[name=name]', '  New team  ');
+      changeInput('.fr-dialog input[name=slug]', 'new');
+      act(() => container.querySelector<HTMLInputElement>('.fr-dialog [aria-label=负责人]')!.click());
+      act(() =>
+        [...container.querySelectorAll<HTMLElement>('[role=option]')]
+          .find((el) => el.textContent?.includes('Alice'))!
+          .click(),
+      );
+      await click('确定');
+      expect(write).toHaveBeenCalledWith('teams', { name: 'New team', slug: 'new', leadMemberId: 'mem' }, undefined);
     }
   } finally {
     unmount();
@@ -3124,8 +3131,10 @@ it('allows creating the first team and joining before SPA navigation', async () 
     await pressSync('新建团队');
     changeInput('input[name=name]', 'Core');
     changeInput('input[name=slug]', 'core');
-    await pressSync('确认新建团队');
+    await pressSync('确定');
     expect(api.write).toHaveBeenCalledWith('teams', { name: 'Core', slug: 'core' }, undefined);
+    expect(api.refreshScopes).toHaveBeenCalledOnce();
+    expect(first.container.querySelector('[role=dialog]')).toBeNull();
   } finally {
     first.unmount();
   }
@@ -3393,6 +3402,38 @@ it('renames the signed-in organization member without a team and refreshes the s
     unmount();
   }
 });
+it('creates teams in a centered dialog from organization members and keeps the form on conflicts', async () => {
+  const api = {
+    data: { canAdmin: true, teams: [], members: [], invitations: [], links: [], accounts: [], runs: [] },
+    orgId: 'o',
+    write: vi.fn().mockRejectedValueOnce(new Error('团队标识已存在')),
+    refresh: vi.fn(),
+  };
+  const { container, unmount } = renderElement(<AdminMembersRolesPage organizationDirectory liveDirectory={api} />);
+  try {
+    await pressSync('新建团队');
+    const dialog = container.querySelector('.fr-dialog[role=dialog]')!;
+    expect(container.querySelector('.fr-drawer')).toBeNull();
+    expect(dialog.querySelector('input[name=name]')?.getAttribute('maxlength')).toBe('200');
+    expect(dialog.querySelector('input[name=slug]')?.getAttribute('maxlength')).toBe('100');
+    const submit = dialog.querySelector<HTMLButtonElement>('footer button[type=submit]')!;
+    expect(submit.disabled).toBe(true);
+    changeInput('.fr-dialog input[name=name]', 'Core');
+    changeInput('.fr-dialog input[name=slug]', '   ');
+    expect(submit.disabled).toBe(true);
+    changeInput('.fr-dialog input[name=slug]', 'core');
+    await pressSync('确定');
+    expect(dialog.querySelector('[role=alert]')?.textContent).toBe('团队标识已存在');
+    expect(dialog.querySelector<HTMLInputElement>('input[name=name]')?.value).toBe('Core');
+    await pressSync('取消');
+    expect(container.querySelector('[role=dialog]')).toBeNull();
+    expect(container.textContent).not.toContain('团队标识已存在');
+    expect(api.write).toHaveBeenCalledOnce();
+  } finally {
+    unmount();
+  }
+});
+
 it('shows a dismissible authorization dialog instead of a team creation form without permission', async () => {
   const api = {
     data: { canAdmin: false, teams: [], members: [], invitations: [], links: [], accounts: [], runs: [] },

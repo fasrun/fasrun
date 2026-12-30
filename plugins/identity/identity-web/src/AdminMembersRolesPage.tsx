@@ -1,5 +1,6 @@
+import { TeamCreateDialog } from './TeamCreateDialog.js';
 import { TeamEditDialog } from './TeamEditDialog.js';
-import { Input, Dialog, PenLine } from '@fasrun/ui';
+import { Input, PenLine } from '@fasrun/ui';
 import { OverlayPortal, Select } from '@fasrun/ui';
 // C4 Members, Roles, Directory Sync, Service Accounts & 5-Step Offboarding Page (SF-8 T011, D-9, R-identity-007, TC-UI-006).
 import { useState, type FormEvent } from 'react';
@@ -1132,35 +1133,15 @@ function PreviewMembers({
         />
       )}
       {editing && !editing.id && (
-        <Dialog
-          title="新建团队"
+        <TeamCreateDialog
+          preview
+          members={members.filter((m) => m.active)}
           onClose={() => edit(undefined)}
-          footer={
-            <Button form="sample-team" type="submit" variant="primary">
-              保存
-            </Button>
-          }
-        >
-          <form
-            id="sample-team"
-            className="org-preferences"
-            onSubmit={(e) => {
-              e.preventDefault();
-              const name = (new FormData(e.currentTarget).get('name') as string).trim();
-              if (!name) return;
-              updateTeams([...directoryTeams, { id: name, name, memberCount: 0 }]);
-              edit(undefined);
-            }}
-          >
-            <fieldset>
-              <label>
-                团队名称
-                <Input name="name" required maxLength={64} defaultValue={editing.name} />
-              </label>
-              <p>预览模式，仅在当前页面生效。</p>
-            </fieldset>
-          </form>
-        </Dialog>
+          onSave={({ name, slug, leadMemberId }) => {
+            updateTeams([...directoryTeams, { id: slug, name, leadMemberId, memberCount: leadMemberId ? 1 : 0 }]);
+            edit(undefined);
+          }}
+        />
       )}
       {organizationDirectory ? (
         <>

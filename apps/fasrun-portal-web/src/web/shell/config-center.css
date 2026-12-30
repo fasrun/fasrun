@@ -3124,6 +3124,16 @@ body:has(.config-center) {
   margin-right: 6px;
 }
 
+.team-create-form,
+.team-create-form > .field-group {
+  padding-block: 5px;
+}
+.team-create-form .fr-select-search input[role='combobox'] {
+  padding-inline: 0 16px;
+}
+.team-create-form [role='alert'] {
+  color: var(--fasrun-color-danger);
+}
 [role='dialog']:has(#edit-team) {
   width: min(520px, calc(100vw - 32px));
 }

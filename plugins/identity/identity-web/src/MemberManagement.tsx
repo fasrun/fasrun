@@ -1,6 +1,7 @@
 import { OrgSyncManual } from './OrgSyncManual.js';
 import { InviteMembersDialog } from './InviteMembersDialog.js';
 import { TeamAccessDialog } from './TeamAccessDialog.js';
+import { TeamCreateDialog } from './TeamCreateDialog.js';
 import { TeamEditDialog } from './TeamEditDialog.js';
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { ServiceAccounts } from './ServiceAccounts.js';
@@ -343,12 +344,6 @@ function MemberWorkspace({
       ...(value('departmentId') ? { departmentId: value('departmentId') } : {}),
     };
     switch (panel) {
-      case '新建团队':
-        return send('teams', {
-          name: value('name'),
-          slug: value('slug'),
-          ...(value('lead') ? { leadMemberId: value('lead') } : {}),
-        });
       case '增删成员':
         return send('teams/' + target + '/members', { memberId: value('member') }, undefined, true);
       case '授角色':
@@ -746,6 +741,18 @@ function MemberWorkspace({
           </div>
         </SlideOverDrawer>
       )}
+      {panel === '新建团队' && admin && (
+        <TeamCreateDialog
+          members={people}
+          busy={busy}
+          error={error}
+          onClose={() => {
+            fail('');
+            open(null);
+          }}
+          onSave={(team) => void send('teams', team)}
+        />
+      )}
       {panel === '编辑团队' && selected && (
         <TeamEditDialog
           team={selected}
@@ -793,7 +800,7 @@ function MemberWorkspace({
           {error && <p role="alert">{error}</p>}
         </ConfirmDialog>
       )}
-      {panel && panel !== '撤销邀请' && panel !== '邀请成员' && panel !== '编辑团队' && panel !== '成员详情' && (
+      {panel && !['新建团队', '撤销邀请', '邀请成员', '编辑团队', '成员详情'].includes(panel) && (
         <SlideOverDrawer
           title={panel}
           onClose={() => {
@@ -880,33 +887,6 @@ function MemberWorkspace({
                         </label>
                       ))}
                     </fieldset>
-                  )}
-                </>
-              )}
-              {panel === '新建团队' && (
-                <>
-                  <label>
-                    团队名称
-                    <Input name="name" required defaultValue={selected?.name} />
-                  </label>
-                  <label>
-                    团队标识
-                    <Input name="slug" required defaultValue={selected?.slug} />
-                  </label>
-                  {admin && (
-                    <label>
-                      负责人
-                      <Select
-                        searchable
-                        groupLabel="成员"
-                        aria-label="负责人"
-                        name="lead"
-                        defaultValue={selected?.leadMemberId ?? ''}
-                      >
-                        <option value="">稍后指定</option>
-                        {memberOptions}
-                      </Select>
-                    </label>
                   )}
                 </>
               )}
