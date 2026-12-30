@@ -1319,7 +1319,6 @@ body:has(.config-center) {
   position: relative;
   z-index: 1;
 }
-.oa-integration:is(:hover, :focus-within),
 .oa-platform:is(:hover, :focus-visible) {
   border-color: var(--fasrun-brand-600);
 }
@@ -1385,19 +1384,23 @@ body:has(.config-center) {
 .oa-details-link {
   display: inline-flex;
   align-items: center;
-  gap: 4px;
-  margin-left: auto;
-  padding: 0;
+  gap: 6px;
+  padding: 0 11px;
   height: 30px;
   border: 0;
+  border-radius: var(--fasrun-radius-sm);
   background: transparent;
   color: var(--fasrun-color-accent);
-  font: var(--fasrun-type-body);
+  font: 500 12.5px/20px var(--fasrun-font-sans);
   white-space: nowrap;
   cursor: pointer;
 }
-.oa-details-link:hover {
-  text-decoration: underline;
+.oa-details-link:is(:hover, :focus-visible) {
+  background: var(--fasrun-bg-hover);
+}
+.oa-details-link:focus-visible {
+  outline: 2px solid var(--fasrun-brand-600);
+  outline-offset: 2px;
 }
 .oa-page .oa-detail h2 button:not([class]) {
   color: var(--fasrun-color-text-secondary);
