@@ -2737,57 +2737,330 @@ body:has(.config-center) {
 .org-mail-toolbar .os-switch {
   margin-right: auto;
 }
-.org-mail-dialog .org-hint {
-  margin: 0 0 16px;
+.fr-dialog.org-mail-dialog {
+  --fasrun-dialog-wide-width: 760px;
+  height: min(900px, calc(100dvh - 48px));
 }
-.org-mail-dialog fieldset {
+.org-mail-dialog * {
+  box-sizing: border-box;
+}
+.org-mail-dialog > .fr-overlay-content {
+  display: flex;
+  flex-direction: column;
+}
+.omail-head {
+  position: relative;
+  padding: 16px calc(var(--fr-dialog-inset) + 30px) 16px var(--fr-dialog-inset);
+  border-bottom: 1px solid var(--fasrun-border-default);
+}
+.omail-head > button {
+  position: absolute;
+  right: 14px;
+  top: 16px;
+}
+.omail-head > div,
+.omail-feedback,
+.org-mail-dialog h3,
+.omail-send,
+.omail-banner,
+.org-mail-dialog .oa-failures header {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.omail-head > div {
+  flex-wrap: wrap;
+  row-gap: 4px;
+}
+.omail-head h2 {
+  font: var(--fasrun-type-title);
+  margin: 0;
+}
+.omail-head p,
+.omail-banner p,
+.omail-hint,
+.omail-notice,
+.org-mail-dialog fieldset p,
+.org-mail-dialog h3 small {
+  color: var(--fasrun-color-text-secondary);
+  font: 400 13px/20px var(--fasrun-font-sans);
+  margin: 4px 0 0;
+}
+.omail-tag {
+  white-space: nowrap;
+  font: 400 12px/18px var(--fasrun-font-sans);
+  border-radius: 12px;
+  padding: 1px 8px;
+  background: var(--fasrun-bg-subtle);
+  color: var(--fasrun-color-text-secondary);
+  border: 1px solid color-mix(in srgb, currentColor 22%, transparent);
+}
+.omail-body {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  overscroll-behavior: contain;
+  background: var(--fasrun-bg-canvas, var(--fasrun-bg-subtle));
+  padding: var(--fr-dialog-inset);
+}
+.omail-body section,
+.omail-banner,
+.org-mail-dialog .oa-failures,
+.omail-feedback {
+  border: 1px solid var(--fasrun-border-default);
+  background: var(--fasrun-bg-surface);
+  border-radius: var(--fasrun-radius);
+}
+.org-mail-dialog .omail-banner,
+.org-mail-dialog .omail-notice {
+  margin: 0;
+}
+.org-mail-dialog button[data-fasrun-button-variant] {
+  height: var(--fr-dialog-control) !important;
+  min-height: var(--fr-dialog-control);
+  gap: 6px;
+}
+.org-mail-dialog button[data-fasrun-button-variant]:disabled {
+  opacity: 0.5;
+}
+.org-mail-dialog .omail-head button {
+  width: var(--fr-dialog-control) !important;
+}
+.omail-banner {
+  align-items: flex-start;
+  border-color: var(--fasrun-brand-100);
+  border-left: 3px solid var(--fasrun-brand-600);
+  padding: 10px 14px;
+}
+.omail-banner svg {
+  margin-top: 3px;
+  flex: none;
+  color: var(--fasrun-brand-600);
+}
+.omail-banner[data-tone='ok'] svg {
+  color: inherit;
+}
+.omail-banner p {
+  margin-top: 0;
+}
+.org-mail-dialog [data-tone='ok'] {
+  color: var(--fasrun-color-success);
+  background: var(--fasrun-color-success-bg);
+  border-color: color-mix(in srgb, currentColor 30%, transparent);
+}
+.org-mail-dialog .omail-banner[data-tone='ok'] {
+  border-left-color: currentColor;
+}
+.org-mail-dialog [data-tone='error'] {
+  color: var(--fasrun-color-danger);
+  background: var(--fasrun-color-danger-bg);
+}
+.org-mail-dialog [data-tone='warn'],
+.org-mail-dialog [data-dirty='true'] {
+  color: var(--fasrun-color-warning);
+}
+.omail-body section {
+  margin: 16px 0 0;
+}
+.org-mail-dialog h3 {
+  font: var(--fasrun-type-label);
+  margin: 0;
+  padding: 12px 16px;
+  border-bottom: 1px solid var(--fasrun-border-subtle);
+  flex-wrap: wrap;
+}
+.org-mail-dialog h3 svg {
+  color: var(--fasrun-brand-600);
+  background: var(--fasrun-brand-50);
+  padding: 5px;
+  box-sizing: content-box;
+  border-radius: var(--fasrun-radius);
+}
+.org-mail-dialog h3 small,
+.org-mail-dialog h3 span,
+.org-mail-dialog .oa-failures header button {
+  margin: 0 0 0 auto;
+}
+.org-mail-dialog fieldset,
+.omail-diagnostics {
   border: 0;
-  padding: 0;
+  padding: 12px 16px;
   margin: 0;
   min-width: 0;
 }
-.org-mail-dialog fieldset > label {
-  display: grid;
-  gap: 6px;
-}
 .org-mail-dialog fieldset > label:has(input[type='checkbox']) {
+  margin: 0;
   display: flex;
+  gap: 6px;
   align-items: center;
-  margin-top: 16px;
+  margin-top: 12px;
 }
-.org-mail-dialog fieldset p {
-  margin: 10px 0 0;
-  color: var(--fasrun-color-text-secondary);
+.org-mail-dialog [role='alert'],
+.omail-notice {
+  margin: 0;
+  padding: 8px var(--fr-dialog-inset);
 }
-.org-mail-dialog fieldset [role='alert'] {
+.org-mail-dialog [role='alert'] {
   color: var(--fasrun-color-danger);
 }
 .org-mail-dialog button.fr-select[role='combobox'] {
   margin: 0;
 }
 .org-mail-dialog .fr-input,
-.org-mail-dialog .fr-select {
+.org-mail-dialog .fr-select,
+.org-mail-dialog input:not([type='checkbox']) {
   width: 100%;
   min-width: 0;
 }
-.org-mail-dialog .oa-page .oa-failures {
+.org-mail-fields {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 14px 16px;
+}
+.org-mail-fields label,
+.omail-password {
+  min-width: 0;
+}
+.org-mail-fields i {
+  color: var(--fasrun-color-danger);
+  font-style: normal;
+  margin-left: 3px;
+}
+.omail-password {
+  display: grid;
+  gap: 6px;
+}
+.omail-password div {
+  position: relative;
+}
+.omail-password button {
+  position: absolute;
+  right: 1px;
+  top: 1px;
+  height: 28px;
+  width: 30px;
+  display: grid;
+  place-content: center;
+  cursor: pointer;
+  background: none;
+  border: none;
+  color: var(--fasrun-color-text-secondary);
+}
+.omail-password button[aria-pressed='true'] {
+  color: var(--fasrun-brand-600);
+}
+@layer fasrun-dialog {
+  .org-mail-dialog #org-mail-secret {
+    padding-right: 32px !important;
+  }
+}
+.omail-send {
+  align-items: flex-end;
+}
+.omail-send label {
+  flex: 1;
+  min-width: 0;
+}
+.org-mail-dialog .omail-send button {
+  white-space: nowrap;
+}
+.omail-diagnostics .omail-hint,
+.omail-feedback {
+  margin-top: 10px;
+}
+.omail-feedback {
+  justify-content: space-between;
+  padding: 4px 12px;
+}
+.org-mail-dialog footer .omail-hint {
+  margin: 0 auto 0 0;
+}
+.org-mail-dialog .oa-failures {
   margin: 16px 0 0;
-  max-height: min(32vh, 300px);
-  overflow: auto;
-  overscroll-behavior: contain;
+  font-size: 13px;
 }
 .org-mail-dialog .oa-failures header {
-  position: sticky;
-  top: 0;
-  z-index: 1;
   padding: 8px 12px;
-  font-size: 14px;
+  background: var(--fasrun-bg-canvas, var(--fasrun-bg-subtle));
+  flex-wrap: wrap;
 }
-.org-mail-dialog .oa-failures > div,
-.org-mail-dialog .oa-failures > p {
+.org-mail-dialog .oa-failures p {
   margin: 0;
-  padding: 12px;
-  font-size: 13px;
+  text-align: center;
+  padding: 10px 12px;
+}
+.org-mail-dialog .oa-failures > div {
+  overflow: auto;
+  max-height: 260px;
+}
+.org-mail-dialog table {
+  width: 100%;
+  border-spacing: 0;
+  min-width: 540px;
+  text-align: left;
+}
+.org-mail-dialog :is(td, th) {
+  padding: 8px 12px;
+  border-top: 1px solid var(--fasrun-border-default);
+}
+.org-mail-dialog th {
+  font-weight: 500;
+  color: var(--fasrun-color-text-secondary);
+}
+.org-mail-dialog th:first-child {
+  width: 160px;
+}
+.org-mail-dialog th:nth-child(2) {
+  width: 27%;
+}
+.org-mail-dialog th:last-child {
+  width: 84px;
+}
+.org-mail-dialog tr[aria-expanded] {
+  cursor: pointer;
+}
+.org-mail-dialog tr[aria-expanded='true'],
+.org-mail-dialog tr[aria-expanded]:hover {
+  background: var(--fasrun-bg-subtle);
+}
+.org-mail-dialog td button[aria-expanded] {
+  cursor: pointer;
+  border: none;
+  padding: 0;
+  font: inherit;
+  background: none;
+  color: var(--fasrun-color-danger);
+  display: flex;
+  align-items: center;
+  text-align: left;
+}
+.org-mail-dialog td button svg {
+  flex: none;
+}
+.org-mail-dialog td button[aria-expanded='true'] svg {
+  transform: rotate(90deg);
+}
+@media (max-width: 680px) {
+  .org-mail-fields {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .omail-send {
+    flex-wrap: wrap;
+  }
+  .omail-send label {
+    flex-basis: 100%;
+  }
+  .org-mail-dialog footer .omail-hint {
+    width: 100%;
+  }
+  .org-mail-dialog h3 {
+    padding: 10px 12px;
+    gap: 6px;
+  }
+  .org-mail-dialog fieldset,
+  .omail-diagnostics {
+    padding: 12px;
+  }
 }
 .org-mail form > fieldset > button {
   margin-top: clamp(8px, 6cqh - 15px, 16px);
@@ -2797,11 +3070,6 @@ body:has(.config-center) {
     grid-template-columns: 5em minmax(0, 1fr);
     align-items: center;
   }
-}
-.org-mail-fields {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(100%, 240px), 1fr));
-  gap: 16px;
 }
 .org-mail-fields label,
 .org-mail .os-mail label {

@@ -2410,7 +2410,14 @@ it('keeps organization mail drafts, saves credentials once and lists only failed
           ? { name: 'Core', version: 1, mailService: { encryptionConfigured: true, portalUrlConfigured: true } }
           : {
               items: [
-                { channel: 'email', id: 'e', lastError: '邮件失败' },
+                {
+                  channel: 'email',
+                  id: 'e',
+                  lastError: '邮件失败',
+                  recipientMemberId: 'demo',
+                  attempts: 3,
+                  updatedAt: '2026-12-01T00:00:00Z',
+                },
                 { channel: 'feishu', id: 'f', lastError: '飞书失败' },
               ],
             },
@@ -2437,8 +2444,10 @@ it('keeps organization mail drafts, saves credentials once and lists only failed
     expect(container.querySelector('.os-mail-preview')?.textContent).toContain('编写测试计划');
     changeInput('[aria-label=主题]', '开发通知');
     await pressSync('发信服务配置');
-    expect(document.querySelector('.oa-failures')).toBeNull();
-    expect(document.querySelector('[role=dialog] [role=status]')?.textContent).toBe('未配置发信服务');
+    expect(document.querySelector('.oa-failures')).not.toBeNull();
+    expect(document.querySelector('[role=dialog]')?.textContent).toContain('未配置发信服务');
+    expect(document.querySelector<HTMLInputElement>('[aria-label=测试收件箱]')?.disabled).toBe(true);
+    expect(document.querySelector<HTMLButtonElement>('[form=org-mail-form]')?.disabled).toBe(true);
     changeInput('input[type=password]', 'discard');
     await pressSync('取消');
     await pressSync('发信服务配置');
@@ -2455,11 +2464,8 @@ it('keeps organization mail drafts, saves credentials once and lists only failed
       expect.objectContaining({ expectedVersion: 1, smtpPassword: 'my-password' }),
       'PUT',
     );
-    expect(document.querySelector('input[type=password]')).toBeNull();
-    await pressSync('发信服务配置');
-    expect(document.querySelector('[role=dialog] [role=status]')?.textContent).toBe('已就绪');
-    await pressSync('取消');
-    await pressSync('发送测试');
+    expect(document.querySelector<HTMLInputElement>('input[type=password]')?.value).toBe('');
+    expect(document.querySelector('[role=dialog]')?.textContent).toContain('发信服务已配置');
     expect(document.querySelector('[role=dialog]')?.textContent).toContain('请先保存邮件模板设置');
     await pressSync('取消');
     await pressSync('保存设置');
@@ -2468,11 +2474,13 @@ it('keeps organization mail drafts, saves credentials once and lists only failed
       expect.objectContaining({ expectedVersion: 2, mailSubject: '开发通知' }),
       'PATCH',
     );
-    await pressSync('发送测试');
+    await pressSync('发信服务配置');
     const failures = document.querySelector('[role=dialog] .oa-failures');
     expect(failures?.textContent).toContain('邮件投递失败记录');
     expect(failures?.textContent).toContain('邮件失败');
     expect(failures?.textContent).not.toContain('飞书失败');
+    await pressSync('邮件失败');
+    expect(failures?.textContent).toContain('已尝试 3 次');
     changeInput('[aria-label=测试收件箱]', 'to@example.org');
     const reads = api.read.mock.calls.length;
     await pressSync('刷新');
@@ -2486,10 +2494,68 @@ it('keeps organization mail drafts, saves credentials once and lists only failed
     expect(document.querySelector<HTMLInputElement>('[aria-label=测试收件箱]')?.value).toBe('to@example.org');
     await pressSync('发送测试邮件');
     expect(api.write).toHaveBeenLastCalledWith('organization/mail-service/test', { recipient: 'to@example.org' });
+    expect(document.querySelector('.omail-feedback')?.textContent).toContain('测试成功');
+    await pressSync('取消');
     expect(document.querySelector('[aria-label=测试收件箱]')).toBeNull();
     expect(document.querySelector('.oa-failures')).toBeNull();
     expect(container.textContent).toContain('测试成功');
     expect(container.textContent).toContain('42 ms');
+  } finally {
+    unmount();
+  }
+});
+
+it('keeps mail tests independent of the notification switch and requires saved parameters', async () => {
+  const api = {
+    read: vi.fn().mockImplementation((path: string) =>
+      Promise.resolve(
+        path === 'organization/info'
+          ? {
+              version: 8,
+              notificationMailEnabled: false,
+              mailService: { encryptionConfigured: true, portalUrlConfigured: true },
+              mailConfig: {
+                provider: 'smtp',
+                smtpHost: 'mx.example.org',
+                smtpPort: 587,
+                smtpSecurity: 'starttls',
+                fromAddress: 'from@example.org',
+              },
+            }
+          : { items: [] },
+      ),
+    ),
+    write: vi.fn().mockResolvedValueOnce({ version: 9 }).mockResolvedValueOnce({
+      lastTestStatus: 'failed',
+      lastTestRecipient: 't***@example.org',
+      lastTestAt: '2026-01-06',
+      lastTestError: 'SMTP 认证失败',
+      lastTestDurationMs: 27,
+    }),
+  };
+  const { unmount } = renderElement(<OrganizationMail {...orgProps} api={api} />);
+  try {
+    await act(async () => {});
+    await pressSync('发信服务配置');
+    const send = () => document.querySelector<HTMLButtonElement>('.omail-send button')!;
+    changeInput('[aria-label=测试收件箱]', 'bad');
+    expect(send().disabled).toBe(true);
+    changeInput('[aria-label=测试收件箱]', 'to@example.org');
+    expect(send().disabled).toBe(false);
+    changeInput('[name=smtpHost]', 'mx2.example.org');
+    expect(send().disabled).toBe(true);
+    await pressSync('保存配置');
+    expect(api.write).toHaveBeenCalledWith(
+      'organization/mail-service',
+      expect.objectContaining({ expectedVersion: 8 }),
+      'PUT',
+    );
+    expect(send().disabled).toBe(false);
+    await pressSync('发送测试邮件');
+    expect(api.write).toHaveBeenCalledTimes(2);
+    expect(document.querySelector('.omail-feedback')?.textContent).toContain('SMTP 认证失败');
+    expect(document.querySelector<HTMLInputElement>('[aria-label=测试收件箱]')?.value).toBe('to@example.org');
+    expect(document.querySelector('.oa-failures')?.textContent).toContain('暂无失败的投递记录');
   } finally {
     unmount();
   }

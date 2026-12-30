@@ -1,5 +1,19 @@
-import { useEffect, useState } from 'react';
-import { Button, Input, Select, ConfirmDialog, Dialog, FasrunBrandMark, UserAvatar } from '@fasrun/ui';
+import { useEffect, useState, useRef } from 'react';
+import {
+  Button,
+  Input,
+  Select,
+  Eye,
+  Info,
+  Inbox,
+  Send,
+  CheckCircle2,
+  X,
+  ConfirmDialog,
+  Dialog,
+  FasrunBrandMark,
+  UserAvatar,
+} from '@fasrun/ui';
 import { organizationMailReady, type OrganizationMailConfig } from '@fasrun/plugin-identity-common';
 import { configError, type OrganizationInfoProps } from './ScopeInfoPage.js';
 import { DeliveryFailures } from './OrganizationAccounts.js';
@@ -16,6 +30,8 @@ type Info = {
   mailHttpSecretConfigured: boolean;
   mailService?: { encryptionConfigured: boolean; portalUrlConfigured: boolean };
 };
+type MailAction = 'toggle' | 'save' | 'config' | 'test';
+const validEmail = (email: string) => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email);
 const initial: OrganizationMailConfig = { provider: 'smtp', fromAddress: '', smtpSecurity: 'starttls', smtpPort: 587 };
 function WorkMailPreview({
   subject,
@@ -77,10 +93,15 @@ export function OrganizationMail({ api, orgName, markDirty, actorEmail }: Organi
   const [sender, rename] = useState('');
   const [secret, key] = useState('');
   const [clear, erase] = useState(false);
-  const [modal, open] = useState<'config' | 'test' | null>(null);
+  const [modal, open] = useState(false);
+  const [visible, reveal] = useState(false);
+  const [failures, countFailures] = useState(0);
+  const [dismissed, dismiss] = useState(false);
+  const testInput = useRef<HTMLInputElement>(null);
   const [confirm, ask] = useState(false);
   const [recipient, address] = useState('');
-  const [busy, lock] = useState(false);
+  const [pending, setPending] = useState<MailAction>();
+  const busy = !!pending;
   const [notice, report] = useState('');
   const [error, fail] = useState('');
   const [revision, reload] = useState(0);
@@ -105,6 +126,7 @@ export function OrganizationMail({ api, orgName, markDirty, actorEmail }: Organi
       title(info.mailSubject);
       rename(info.mailSenderName);
       key('');
+      reveal(false);
       erase(false);
     };
     void load().catch(() => {
@@ -125,8 +147,9 @@ export function OrganizationMail({ api, orgName, markDirty, actorEmail }: Organi
   const retry = (
     <Button
       onClick={() => {
-        open(null);
+        open(false);
         key('');
+        reveal(false);
         address('');
         setSaved(undefined);
         reload((n) => n + 1);
@@ -147,31 +170,23 @@ export function OrganizationMail({ api, orgName, markDirty, actorEmail }: Organi
     );
   const http = draft.provider === 'http_api';
   const configured = http ? saved.mailHttpSecretConfigured : saved.mailSmtpPasswordConfigured;
-  const status = !saved.notificationMailEnabled
-    ? '通知已关闭'
-    : !saved.mailService?.encryptionConfigured
-      ? '缺少加密主密钥 FASRUN_MAIL_MASTER_KEY'
-      : !saved.mailService.portalUrlConfigured
-        ? '缺少门户地址 FASRUN_PORTAL_BASE_URL'
-        : organizationMailReady(saved.mailConfig, saved.mailSmtpPasswordConfigured, saved.mailHttpSecretConfigured)
-          ? '已就绪'
-          : '未配置发信服务';
   const guard = saved.version ? { expectedVersion: saved.version } : {};
   function update(patch: Partial<OrganizationMailConfig>) {
     set({ ...draft, ...patch });
     report('');
   }
   function closeModal() {
-    open(null);
+    open(false);
     set(saved?.mailConfig ?? initial);
     key('');
+    reveal(false);
     erase(false);
     address('');
     fail('');
   }
-  async function perform(action: 'toggle' | 'save' | 'config' | 'test') {
-    if (!saved || busy) return;
-    lock(true);
+  async function perform(action: MailAction) {
+    if (!saved || busy || (action === 'test' && !canTest)) return;
+    setPending(action);
     fail('');
     report('');
     ask(false);
@@ -181,13 +196,13 @@ export function OrganizationMail({ api, orgName, markDirty, actorEmail }: Organi
         const result = await api?.write('organization', { notificationMailEnabled, ...guard }, 'PATCH');
         setSaved({ ...saved, notificationMailEnabled, ...(result?.version ? { version: result.version } : {}) });
       } else if (action === 'test') {
-        const receipt = await api?.write('organization/mail-service/test', { recipient });
+        dismiss(true);
+        const receipt = await api?.write('organization/mail-service/test', { recipient: recipient.trim() });
         if (receipt && saved.mailConfig) {
           const mailConfig = { ...saved.mailConfig, ...receipt };
           setSaved({ ...saved, mailConfig });
           set(mailConfig);
-          address('');
-          open(null);
+          dismiss(false);
         }
       } else if (action === 'config') {
         const config = { ...draft };
@@ -213,8 +228,9 @@ export function OrganizationMail({ api, orgName, markDirty, actorEmail }: Organi
         setSaved(next);
         set(next.mailConfig ?? initial);
         key('');
+        reveal(false);
         erase(false);
-        open(null);
+        dismiss(false);
         report(api ? '发信服务配置已保存' : '预览模式，仅在当前页面生效');
       } else {
         const template = { mailSubject: subject.trim(), mailSenderName: sender.trim() };
@@ -228,7 +244,7 @@ export function OrganizationMail({ api, orgName, markDirty, actorEmail }: Organi
     } catch (e) {
       fail(configError(e, '操作失败，请核对邮件配置'));
     } finally {
-      lock(false);
+      setPending(undefined);
     }
   }
   const last = saved.mailConfig;
@@ -242,7 +258,7 @@ export function OrganizationMail({ api, orgName, markDirty, actorEmail }: Organi
       {error} {retry}
     </p>
   );
-  const service = modal === 'config';
+
   const switching =
     last &&
     (last.provider !== draft.provider ||
@@ -251,6 +267,41 @@ export function OrganizationMail({ api, orgName, markDirty, actorEmail }: Organi
         : last.smtpHost !== draft.smtpHost ||
           last.smtpPort !== draft.smtpPort ||
           last.smtpSecurity !== draft.smtpSecurity));
+  const complete =
+    validEmail(draft.fromAddress) &&
+    (!draft.replyTo || validEmail(draft.replyTo)) &&
+    (http
+      ? /^https:\/\/[^\s/]+/.test(draft.endpointUrl ?? '') && !!(draft.httpAuthHeader ?? 'Authorization').trim()
+      : !!draft.smtpHost?.trim() &&
+        Number.isInteger(draft.smtpPort) &&
+        (draft.smtpPort ?? 0) > 0 &&
+        (draft.smtpPort ?? 0) <= 65535);
+  const canSave = changed && complete && !busy;
+  const canTest = ready && !changed && !templateChanged && validEmail(recipient.trim()) && !busy;
+  const reason = !saved.mailService?.encryptionConfigured
+    ? '缺少邮件加密主密钥 FASRUN_MAIL_MASTER_KEY'
+    : !saved.mailService.portalUrlConfigured
+      ? '缺少门户地址 FASRUN_PORTAL_BASE_URL'
+      : '请先完成本组织的发信服务配置，保存后即可发送测试邮件。';
+  const badge = failures ? '存在投递失败' : ready ? '已生效' : '未配置';
+  const testHint = changed
+    ? '发信参数有未保存的修改，请先保存配置。'
+    : !ready
+      ? reason
+      : templateChanged
+        ? '请先保存邮件模板设置，再发送测试邮件。'
+        : '';
+  const channel =
+    last?.provider === 'http_api'
+      ? 'HTTP 邮件网关'
+      : 'SMTP · ' + (last?.smtpSecurity === 'none' ? '匿名中继' : last?.smtpSecurity === 'tls' ? 'TLS' : 'STARTTLS');
+  const receipt = last?.lastTestAt && (
+    <span>
+      {' '}
+      {last.lastTestStatus === 'ok' ? '测试成功' : '测试失败'} · {last.lastTestRecipient} ·{' '}
+      {new Date(last.lastTestAt).toLocaleString()} · {last.lastTestDurationMs} ms {last.lastTestError}
+    </span>
+  );
   return (
     <div className="org-settings org-preferences os-form org-mail">
       <h2>邮件设置</h2>
@@ -268,21 +319,12 @@ export function OrganizationMail({ api, orgName, markDirty, actorEmail }: Organi
           onClick={() => {
             fail('');
             report('');
-            open('config');
+            countFailures(0);
+            dismiss(false);
+            open(true);
           }}
         >
           发信服务配置
-        </Button>
-        <Button
-          size="sm"
-          disabled={busy}
-          onClick={() => {
-            fail('');
-            report('');
-            open('test');
-          }}
-        >
-          发送测试
         </Button>
       </div>
       <div className="os-mail">
@@ -323,58 +365,87 @@ export function OrganizationMail({ api, orgName, markDirty, actorEmail }: Organi
           orgName={saved.name}
         />
       </div>
-      {last?.lastTestAt && (
-        <p role="status">
-          {last.lastTestStatus === 'ok' ? '测试成功' : '测试失败'} · {last.lastTestRecipient} ·{' '}
-          {new Date(last.lastTestAt).toLocaleString()} · {last.lastTestDurationMs} ms {last.lastTestError}
-        </p>
-      )}
-      {notice && <p role="status">{notice}</p>}
+
+      {!modal && receipt && <p role="status">{receipt}</p>}
+      {!modal && notice && <p role="status">{notice}</p>}
       {!modal && warning}
       {modal && (
         <Dialog
           className="org-mail-dialog"
-          title={service ? '发信服务配置' : '发送测试邮件'}
-          {...(service ? { size: 'medium' as const } : {})}
+          title="发信服务配置"
+          size="wide"
+          layout="panel"
           onClose={closeModal}
           closeDisabled={busy}
           footer={
             <>
+              <span className="omail-hint" data-dirty={changed} role="status">
+                {changed ? '存在未保存的配置更改' : ready ? '当前配置已同步生效' : '填写完整必填项后即可保存配置'}
+              </span>
               <Button disabled={busy} onClick={closeModal}>
                 取消
               </Button>
-              <Button
-                type="submit"
-                variant="primary"
-                form="org-mail-form"
-                disabled={busy || (service ? !changed : !ready || templateChanged || !recipient.trim())}
-              >
-                {service ? '保存配置' : busy ? '发送中…' : '发送测试邮件'}
+              <Button variant="primary" type="submit" form="org-mail-form" disabled={!canSave}>
+                {pending === 'config' ? '保存中…' : '保存配置'}
               </Button>
             </>
           }
         >
-          <form
-            id="org-mail-form"
-            onSubmit={(e) => {
-              e.preventDefault();
-              void perform(service ? 'config' : 'test');
-            }}
-          >
-            <fieldset disabled={busy}>
-              {service ? (
-                <>
-                  <div className="org-hint" role="status">
-                    {status}
-                  </div>
+          <header className="omail-head">
+            <div>
+              <h2>发信服务配置</h2>
+              <span className="omail-tag" data-tone={failures ? 'error' : ready ? 'ok' : ''}>
+                {badge}
+              </span>
+              {changed && (
+                <span className="omail-tag" data-tone="warn">
+                  有未保存修改
+                </span>
+              )}
+            </div>
+            <p>配置组织邮件通道，保存后可在当前弹窗内直接发信测试并查看投递失败记录</p>
+            <Button iconOnly variant="ghost" aria-label="关闭弹窗" disabled={busy} onClick={closeModal}>
+              <X size={16} />
+            </Button>
+          </header>
+          <div className="omail-body">
+            <div className="omail-banner" data-tone={ready ? 'ok' : ''} role="status">
+              {ready ? <CheckCircle2 size={16} /> : <Info size={16} />}
+              <div>
+                <strong>{ready ? '发信服务已配置（' + channel + '）' : '未配置发信服务'}</strong>
+                <p>
+                  {ready
+                    ? (last?.provider === 'smtp'
+                        ? '发件服务器 ' + last.smtpHost + ':' + last.smtpPort
+                        : '发件人 ' + last?.fromAddress) + '，可在下方发送测试邮件。'
+                    : reason}
+                </p>
+              </div>
+            </div>
+            <section>
+              <h3>
+                <Inbox size={16} />
+                发信通道参数<small>带 * 为必填项</small>
+              </h3>
+              <form
+                id="org-mail-form"
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  if (canSave) void perform('config');
+                }}
+              >
+                <fieldset disabled={busy}>
                   <div className="org-mail-fields">
                     <label>
-                      发信方式
+                      <span>
+                        发信方式<i>*</i>
+                      </span>
                       <Select
                         value={draft.provider}
                         onValueChange={(v) => {
                           if (v === draft.provider) return;
                           key('');
+                          reveal(false);
                           erase(false);
                           const base = { fromAddress: draft.fromAddress, replyTo: draft.replyTo ?? null };
                           set(
@@ -399,7 +470,9 @@ export function OrganizationMail({ api, orgName, markDirty, actorEmail }: Organi
                     {http ? (
                       <>
                         <label>
-                          网关预设
+                          <span>
+                            网关预设<i>*</i>
+                          </span>
                           <Select
                             value={draft.httpPreset ?? 'generic_webhook'}
                             onValueChange={(v) =>
@@ -419,7 +492,9 @@ export function OrganizationMail({ api, orgName, markDirty, actorEmail }: Organi
                           </Select>
                         </label>
                         <label>
-                          HTTPS 端点
+                          <span>
+                            HTTPS 端点<i>*</i>
+                          </span>
                           <Input
                             type="url"
                             required
@@ -428,7 +503,9 @@ export function OrganizationMail({ api, orgName, markDirty, actorEmail }: Organi
                           />
                         </label>
                         <label>
-                          认证头
+                          <span>
+                            认证头<i>*</i>
+                          </span>
                           <Input
                             required
                             value={draft.httpAuthHeader ?? 'Authorization'}
@@ -439,16 +516,21 @@ export function OrganizationMail({ api, orgName, markDirty, actorEmail }: Organi
                     ) : (
                       <>
                         <label>
-                          SMTP 主机
+                          <span>
+                            SMTP 主机<i>*</i>
+                          </span>
                           <Input
                             name="smtpHost"
-                            required={changed}
+                            placeholder="例如 smtp.feishu.cn"
+                            required
                             value={draft.smtpHost ?? ''}
                             onChange={(e) => update({ smtpHost: e.target.value })}
                           />
                         </label>
                         <label>
-                          端口
+                          <span>
+                            端口<i>*</i>
+                          </span>
                           <Input
                             type="number"
                             min={1}
@@ -459,7 +541,9 @@ export function OrganizationMail({ api, orgName, markDirty, actorEmail }: Organi
                           />
                         </label>
                         <label>
-                          安全模式
+                          <span>
+                            安全模式<i>*</i>
+                          </span>
                           <Select
                             value={draft.smtpSecurity ?? 'starttls'}
                             onValueChange={(value) =>
@@ -473,27 +557,52 @@ export function OrganizationMail({ api, orgName, markDirty, actorEmail }: Organi
                         </label>
                         <label>
                           用户名
-                          <Input value={draft.smtpUser ?? ''} onChange={(e) => update({ smtpUser: e.target.value })} />
+                          <Input
+                            placeholder="发信账号，匿名中继可留空"
+                            value={draft.smtpUser ?? ''}
+                            onChange={(e) => update({ smtpUser: e.target.value })}
+                          />
                         </label>
                       </>
                     )}
+                    <div className="omail-password">
+                      <label htmlFor="org-mail-secret">{http ? 'API 密钥' : 'SMTP 密码'}</label>
+                      <div>
+                        <Input
+                          id="org-mail-secret"
+                          autoComplete="new-password"
+                          type={visible ? 'text' : 'password'}
+                          disabled={clear}
+                          value={secret}
+                          placeholder={
+                            configured && !switching
+                              ? '已配置，留空保留'
+                              : http
+                                ? '请输入 API 密钥'
+                                : '请输入密码或专用授权码'
+                          }
+                          onChange={(e) => key(e.target.value)}
+                        />
+                        <button
+                          type="button"
+                          aria-label={visible ? '隐藏密码' : '显示密码'}
+                          aria-pressed={visible}
+                          disabled={clear}
+                          onClick={() => reveal(!visible)}
+                        >
+                          <Eye size={15} />
+                        </button>
+                      </div>
+                    </div>
                     <label>
-                      {http ? 'API 密钥' : 'SMTP 密码'}
-                      <Input
-                        autoComplete="new-password"
-                        type="password"
-                        disabled={clear}
-                        value={secret}
-                        placeholder={configured && !switching ? '已配置，留空保留' : '请输入'}
-                        onChange={(e) => key(e.target.value)}
-                      />
-                    </label>
-                    <label>
-                      发件人邮箱
+                      <span>
+                        发件人邮箱<i>*</i>
+                      </span>
                       <Input
                         name="fromAddress"
+                        placeholder="例如 noreply@example.com"
                         type="email"
-                        required={changed}
+                        required
                         value={draft.fromAddress}
                         onChange={(e) => update({ fromAddress: e.target.value })}
                       />
@@ -515,43 +624,88 @@ export function OrganizationMail({ api, orgName, markDirty, actorEmail }: Organi
                         onChange={(e) => {
                           erase(e.target.checked);
                           key('');
+                          reveal(false);
                         }}
                       />
                       清除凭据
                     </label>
                   )}
                   {switching && <p>更换服务器或安全模式会清除旧凭据，请重新填写。</p>}
-                </>
-              ) : (
-                <>
+                </fieldset>
+              </form>
+            </section>
+            <section>
+              <h3>
+                <Send size={16} />
+                发信测试与投递诊断
+                <span className="omail-tag" data-tone={testHint ? '' : 'ok'}>
+                  {!testHint ? '可立即测试' : templateChanged && !changed && ready ? '需先保存模板' : '需先保存配置'}
+                </span>
+              </h3>
+              <div className="omail-diagnostics">
+                <form
+                  className="omail-send"
+                  onSubmit={(e) => {
+                    e.preventDefault();
+                    if (canTest) void perform('test');
+                  }}
+                >
                   <label>
                     测试收件箱
                     <Input
                       type="email"
                       required
                       aria-label="测试收件箱"
+                      ref={testInput}
                       placeholder="请输入收件人邮箱"
+                      disabled={busy || !ready}
                       value={recipient}
                       onChange={(e) => address(e.target.value)}
                     />
                   </label>
-                  {!ready ? (
-                    <p>请先完成本组织的发信服务配置，并确认邮件加密主密钥和门户地址已设置。</p>
-                  ) : templateChanged ? (
-                    <p>请先保存邮件模板设置，再发送测试邮件。</p>
-                  ) : (
-                    <p>将使用本组织的发信地址 {last?.fromAddress} 发送一封测试邮件。</p>
-                  )}
-                </>
+                  <Button type="submit" disabled={!canTest}>
+                    <Send size={14} />
+                    {pending === 'test' ? '发送中…' : '发送测试邮件'}
+                  </Button>
+                </form>
+                {testHint && (
+                  <p className="omail-hint" data-dirty={changed}>
+                    {testHint}
+                  </p>
+                )}
+                {receipt && !dismissed && !changed && (
+                  <div
+                    role="status"
+                    className="omail-feedback"
+                    data-tone={last?.lastTestStatus === 'ok' ? 'ok' : 'error'}
+                  >
+                    {receipt}
+                    <Button
+                      iconOnly
+                      variant="ghost"
+                      aria-label="关闭测试结果"
+                      onClick={(event) => {
+                        if (testInput.current && !testInput.current.disabled) testInput.current.focus();
+                        else event.currentTarget.closest<HTMLElement>('[role=dialog]')?.focus();
+                        dismiss(true);
+                      }}
+                    >
+                      <X size={14} />
+                    </Button>
+                  </div>
+                )}
+                {api?.read && <DeliveryFailures api={api} channel="email" onCount={countFailures} />}
+              </div>
+            </section>
+          </div>
+          {error
+            ? warning
+            : !changed &&
+              notice && (
+                <p className="omail-notice" role="status">
+                  {notice}
+                </p>
               )}
-              {warning}
-            </fieldset>
-          </form>
-          {modal === 'test' && api?.read && (
-            <div className="oa-page">
-              <DeliveryFailures api={api} channel="email" />
-            </div>
-          )}
         </Dialog>
       )}
       {confirm && (

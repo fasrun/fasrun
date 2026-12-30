@@ -1,4 +1,4 @@
-import { useEffect, useState, type FormEvent } from 'react';
+import { Fragment, useEffect, useState, type FormEvent } from 'react';
 import { Button, ChevronRight, ConfirmDialog, Dialog, Info, ProviderLogo, Input } from '@fasrun/ui';
 import type { AccountProviders } from '@fasrun/plugin-identity-common';
 import type { OrganizationInfoProps } from './ScopeInfoPage.js';
@@ -490,8 +490,10 @@ type Delivery = {
 };
 export function DeliveryFailures({
   api,
+  onCount,
   channel,
 }: {
+  onCount?: (count: number) => void;
   channel: 'email' | 'feishu';
   api: NonNullable<OrganizationInfoProps['api']>;
 }) {
@@ -525,10 +527,91 @@ export function DeliveryFailures({
       mark('');
     }
   }
+
+  const [expanded, expand] = useState('');
+  useEffect(() => {
+    onCount?.(rows?.length ?? 0);
+  }, [onCount, rows]);
+  const refresh = () => {
+    expand('');
+    reload((n) => n + 1);
+  };
+  if (channel === 'email')
+    return (
+      <article className="oa-failures">
+        <header>
+          <strong>邮件投递失败记录</strong>
+          {rows && (
+            <span className="omail-tag" data-tone={rows.length ? 'error' : ''}>
+              {rows.length === 50 ? '最近 50' : rows.length} 条
+            </span>
+          )}
+          <Button size="sm" disabled={!!pending} onClick={refresh}>
+            刷新
+          </Button>
+        </header>
+        {error && <p role="alert">{error}</p>}
+        {!error && !rows?.length && <p>{rows ? '暂无失败的投递记录' : '正在加载…'}</p>}
+        {!!rows?.length && (
+          <div>
+            <table>
+              <thead>
+                <tr>
+                  <th>失败时间</th>
+                  <th>收件成员 ID</th>
+                  <th>失败原因</th>
+                  <th>操作</th>
+                </tr>
+              </thead>
+              <tbody>
+                {rows.map((row) => {
+                  const open = expanded === row.id;
+                  return (
+                    <Fragment key={row.id}>
+                      <tr aria-expanded={open} onClick={() => expand(open ? '' : row.id)}>
+                        <td>
+                          <time dateTime={row.updatedAt}>{new Date(row.updatedAt).toLocaleString()}</time>
+                        </td>
+                        <td>{row.recipientMemberId}</td>
+                        <td>
+                          <button type="button" aria-expanded={open}>
+                            <ChevronRight size={14} />
+                            {row.lastError || '投递失败'}
+                          </button>
+                        </td>
+                        <td>
+                          <Button
+                            size="sm"
+                            disabled={!!pending}
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              void retry(row.id);
+                            }}
+                          >
+                            {pending === row.id ? '提交中…' : '重试'}
+                          </Button>
+                        </td>
+                      </tr>
+                      {open && (
+                        <tr>
+                          <td colSpan={4}>
+                            已尝试 {row.attempts} 次 · 记录 ID {row.id}
+                          </td>
+                        </tr>
+                      )}
+                    </Fragment>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </article>
+    );
   return (
     <article className="oa-failures">
       <header>
-        <strong>{channel === 'email' ? '邮件' : '飞书'}投递失败记录</strong>
+        <strong>飞书投递失败记录</strong>
         <Button size="sm" disabled={!!pending} onClick={() => reload((n) => n + 1)}>
           刷新
         </Button>
