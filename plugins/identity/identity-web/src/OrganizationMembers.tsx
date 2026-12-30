@@ -1,4 +1,5 @@
 import { memberName } from './role-labels.js';
+import { InviteMembersDialog } from './InviteMembersDialog.js';
 import { OrganizationMemberDetail } from './OrganizationMemberDetail.js';
 import { OrgDirectorySyncDialog } from './OrgDirectorySyncDialog.js';
 import { useState, type ReactNode } from 'react';
@@ -94,7 +95,7 @@ type Props = {
   api?: MemberApi;
   members: OrganizationMember[];
   teams: Team[];
-  invite?: () => void;
+  invite?: (teamId: string) => void;
   create: () => void;
   detail?: (id: string) => void;
   manageInvite?: (id: string, action: 'resend' | 'revoke') => void;
@@ -144,9 +145,7 @@ export function OrganizationMembers({
     setBusy(true);
     fail('');
     try {
-      if (dialog === '邀请成员') {
-        notify('预览模式，未发送邀请');
-      } else if (adding) {
+      if (adding) {
         const team = available.find((t) => t.id === target);
         if (!team) return;
         const join = (m: OrganizationMember) => ids.includes(m.id) && !m.teams.some((t) => t.id === target);
@@ -220,7 +219,7 @@ export function OrganizationMembers({
         sync={() => sync(true)}
         count={active.length}
         records={() => start('邀请记录')}
-        invite={invite ?? (() => start('邀请成员'))}
+        invite={() => (invite ? invite(filter) : start('邀请成员'))}
       />
       {syncOpen && (
         <OrgDirectorySyncDialog api={api} close={() => sync(false)}>
@@ -345,7 +344,9 @@ export function OrganizationMembers({
           {!rows.length && <p>没有符合条件的成员</p>}
         </div>
       </div>
-      {dialog === '邀请记录' ? (
+      {dialog === '邀请成员' ? (
+        <InviteMembersDialog teams={teams} initialTeamId={filter} onClose={() => open('')} />
+      ) : dialog === '邀请记录' ? (
         <InvitationRecords
           teams={teams}
           teamId={filter}
@@ -387,7 +388,7 @@ export function OrganizationMembers({
                     </option>
                   ))}
                 </Select>
-              ) : dialog === '设置上级' ? (
+              ) : (
                 <>
                   <p>为 {ids.length} 位成员设置直属上级，留空将清除已有上级。</p>
                   <MemberSelect
@@ -398,10 +399,6 @@ export function OrganizationMembers({
                     onValueChange={setTarget}
                   />
                 </>
-              ) : (
-                <label>
-                  成员邮箱 <Input type="email" required />
-                </label>
               )}
               {error && <p role="alert">{error}</p>}
             </form>

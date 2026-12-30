@@ -14,6 +14,7 @@ import {
 import { AlertTriangle, Ban, Button, Card, CheckCircle2, KeyRound, Plus, ShieldCheck, TabularNumber } from '@fasrun/ui';
 import { InvitationRecords } from './InvitationRecords.js';
 import { TeamAccessDialog } from './TeamAccessDialog.js';
+import { InviteMembersDialog } from './InviteMembersDialog.js';
 import { MemberHeader, OrganizationMembers } from './OrganizationMembers.js';
 import { TeamPermissions } from './TeamPermissions.js';
 import { MemberDirectory, type DirectoryView } from './MemberDirectory.js';
@@ -1086,29 +1087,12 @@ function PreviewMembers({
             />
           )}
           {teamDialog === 'invite' && (
-            <Dialog
-              title="邀请成员"
+            <InviteMembersDialog
+              teams={[previewTeam]}
+              initialTeamId={previewTeam.id}
+              teamOnly
               onClose={() => setTeamDialog(null)}
-              footer={
-                <Button variant="primary" type="submit" form="preview-team-invite">
-                  确定
-                </Button>
-              }
-            >
-              <form
-                id="preview-team-invite"
-                onSubmit={(e) => {
-                  e.preventDefault();
-                  setTeamDialog(null);
-                }}
-              >
-                <label>
-                  邀请邮箱
-                  <Input type="email" required />
-                </label>
-                <p>目标团队为{teamName}。预览模式下不会发送邀请。</p>
-              </form>
-            </Dialog>
+            />
           )}
         </>
       ) : previewTeamId && !dedicated ? (

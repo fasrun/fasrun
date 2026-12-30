@@ -513,7 +513,8 @@ it('switches an open invitation dialog to reactivation without reopening it and 
     });
   try {
     await click('邀请成员');
-    const dialog = container.querySelector('[role=dialog]')!;
+    await click('邮箱邀请');
+    let dialog = container.querySelector('[role=dialog]')!;
     expect(dialog.textContent).toContain('邀请成员');
     act(() => {
       const email = dialog.querySelector('textarea')!;
@@ -521,11 +522,30 @@ it('switches an open invitation dialog to reactivation without reopening it and 
       email.dispatchEvent(new Event('input', { bubbles: true }));
     });
     act(() => {
-      dialog.querySelector<HTMLInputElement>('input[name=teams][value=two]')!.click();
+      dialog.querySelector<HTMLButtonElement>('[aria-label=目标团队]')!.click();
+    });
+    act(() =>
+      Array.from(document.querySelectorAll<HTMLElement>('[role=option]'))
+        .find((el) => el.textContent?.includes('two'))!
+        .click(),
+    );
+    act(() => {
+      dialog.querySelector('summary')!.click();
       dialog.querySelector<HTMLInputElement>('input[name=roleCodes][value=merge_approver]')!.click();
     });
     await click('发送邀请');
+    expect(write).toHaveBeenCalledWith(
+      'invitations',
+      expect.objectContaining({
+        source: 'email',
+        emails: ['old@example.org'],
+        teamIds: ['two'],
+        roleCodes: ['member', 'merge_approver'],
+      }),
+      undefined,
+    );
     await click('重新激活该成员');
+    dialog = container.querySelector('[role=dialog]')!;
     expect(dialog.querySelector('input[name=teams]:checked')).toBeNull();
     expect([...dialog.querySelectorAll<HTMLInputElement>('input[name=roleCodes]:checked')].map((c) => c.value)).toEqual(
       ['member'],
@@ -649,6 +669,12 @@ it.each([false, true])('shows only permitted invitations and writes team/member 
     await click('成员与部门');
     await click('邀请成员');
     const checks = container.querySelector('[role=dialog]')!;
+    expect(checks.querySelector('[role=tab][aria-selected=true]')?.textContent).toBe('链接邀请');
+    expect(checks.querySelector('fieldset')).toBeNull();
+    expect(checks.textContent).toContain('24 小时');
+    expect(checks.textContent).toContain('50 人');
+    await click('邮箱邀请');
+    act(() => checks.querySelector('summary')!.click());
     expect(!!checks.querySelector('input[value=org_admin]')).toBe(admin);
     expect(checks.querySelector('input[value=machine_owner]')).toBeNull();
     expect(checks.querySelector<HTMLInputElement>('input[value=member]')!.checked).toBe(true);
@@ -658,13 +684,19 @@ it.each([false, true])('shows only permitted invitations and writes team/member 
     await click('通讯录');
     act(() => checks.querySelector<HTMLButtonElement>('[aria-label=目录来源]')!.click());
     expect(container.textContent).toContain('Slack');
-    await click('受控链接');
-    await click('生成一次性展示链接');
+    await click('链接邀请');
+    await click('生成链接');
     expect(write).toHaveBeenCalledWith(
       'invitations',
-      expect.objectContaining({ source: 'link', teamIds: ['tem'], roleCodes: ['member', 'merge_approver'] }),
-      undefined,
+      expect.objectContaining({
+        source: 'link',
+        teamIds: ['tem'],
+        roleCodes: ['member'],
+        maxUses: 50,
+        expiresInHours: 24,
+      }),
     );
+    act(() => checks.querySelector<HTMLButtonElement>('[aria-label=关闭邀请成员]')!.click());
     const clock = vi.spyOn(Date, 'now').mockReturnValue(Date.now() + 120000);
     try {
       Object.assign(api.data.invitations[0]!, { lastSentAt: new Date(Date.now()).toISOString() });
@@ -1055,9 +1087,9 @@ it('scopes the tree, resets checked rows on filtering and submits only versioned
     expect(records.querySelector('[aria-label=目标团队]')?.textContent).toContain(team.name);
     act(() => records.querySelector<HTMLButtonElement>('[aria-label=关闭邀请记录]')!.click());
     act(() => button('邀请成员').click());
-    const locked = container.querySelector<HTMLInputElement>('[name=teams]')!;
-    expect(locked.value).toBe(team.id);
-    expect(locked.checked && locked.disabled).toBe(true);
+    const locked = container.querySelector<HTMLButtonElement>('[role=dialog] [aria-label=目标团队]')!;
+    expect(locked.textContent).toContain(team.name);
+    expect(locked.disabled).toBe(true);
     act(() => container.querySelector<HTMLButtonElement>('[aria-label=关闭邀请成员]')!.click());
     expect(container.querySelector('.tm-tree h2')?.textContent).toBe('组织架构');
     expect(container.querySelector('.tm-rename')).toBeNull();
@@ -2678,6 +2710,96 @@ it('shows a dismissible authorization dialog instead of a team creation form wit
     act(() => container.querySelector<HTMLButtonElement>('[aria-label=关闭授权提示]')!.click());
     expect(container.querySelector('[role=dialog]')).toBeNull();
   } finally {
+    unmount();
+  }
+});
+
+it('manages a team link in the invitation dialog and keeps secrets scoped to the chosen team', async () => {
+  const data: DirectoryData = {
+    canAdmin: true,
+    members: [],
+    teams: ['研发', '测试'].map((id) => ({ id, slug: id, name: id, memberCount: 0, nodeCount: 0, repoCount: 0 })),
+    invitations: [
+      {
+        canManage: true,
+        source: 'link',
+        roleCode: 'member',
+        email: null,
+        id: 'previous',
+        teamIds: ['研发'],
+        usedCount: 7,
+        maxUses: 50,
+        allowedDomains: [],
+        status: 'expired',
+        expiresAt: '2020-01-01T00:00:00Z',
+      },
+    ],
+    runs: [],
+    links: [],
+    accounts: [],
+  };
+  const refresh = vi.fn();
+  const write = vi
+    .fn()
+    .mockResolvedValueOnce({
+      items: [
+        {
+          id: 'new',
+          expiresAt: '2099-01-01T00:00:00Z',
+          acceptUrl: '/invite/accept?token=temporary',
+          maxUses: 50,
+          usedCount: 0,
+        },
+      ],
+    })
+    .mockResolvedValue({});
+  const clipboard = vi.spyOn(navigator.clipboard, 'writeText').mockResolvedValue(undefined);
+  const { container, unmount } = renderElement(
+    <AdminMembersRolesPage
+      organizationDirectory
+      liveDirectory={{ orgId: 'org', data, write, refresh, candidates: () => Promise.resolve([]) }}
+    />,
+  );
+  const button = (label: string) =>
+    [...container.querySelectorAll<HTMLButtonElement>('[role=dialog] button')].find(
+      (b) => b.textContent?.trim() === label,
+    )!;
+  const url = () => container.querySelector<HTMLInputElement>('[aria-label=邀请链接]')?.value;
+  const changeTeam = (name: string) => {
+    act(() => container.querySelector<HTMLButtonElement>('[aria-label=目标团队]')!.click());
+    act(() =>
+      Array.from(document.querySelectorAll<HTMLElement>('[role=option]'))
+        .find((el) => el.textContent?.includes(name))!
+        .click(),
+    );
+  };
+  try {
+    await pressSync('邀请成员');
+    expect(container.querySelector('.om-link')?.textContent).toContain('7/50');
+    expect(container.querySelector('.om-expired')).toBeTruthy();
+    expect(button('复制链接').disabled).toBe(true);
+    await pressSync('重置链接');
+    expect(write).not.toHaveBeenCalled();
+    await pressSync('确认重置');
+    expect(write).toHaveBeenCalledWith('invitations/previous/reset', {});
+    expect(button('复制链接').disabled).toBe(false);
+    expect(url()).toBe(location.origin + '/invite/accept?token=temporary');
+    await pressSync('复制链接');
+    expect(clipboard).toHaveBeenCalledWith(url());
+    changeTeam('测试');
+    expect(url()).toBeUndefined();
+    expect(button('生成链接')).toBeTruthy();
+    changeTeam('研发');
+    expect(url()).toContain('temporary');
+    await pressSync('停用链接');
+    await pressSync('确认停用');
+    expect(write).toHaveBeenCalledWith('invitations/new/revoke', {});
+    expect(url()).toBeUndefined();
+    expect(button('复制链接').disabled).toBe(true);
+    act(() => container.querySelector<HTMLButtonElement>('[aria-label=关闭邀请成员]')!.click());
+    expect(refresh).toHaveBeenCalled();
+  } finally {
+    clipboard.mockRestore();
     unmount();
   }
 });

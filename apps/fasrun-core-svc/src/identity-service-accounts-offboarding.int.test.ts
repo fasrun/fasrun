@@ -1172,6 +1172,26 @@ describe('Identity Service Accounts, Directory Sync & Five-Step Offboarding (TC-
         'tok-lead',
       ),
     );
+    const reset = (id: string) => api('invitations/' + id + '/reset', {}, 'tok-lead');
+    expect((await reset(link.id)).statusCode).toBe(409);
+    const original = extract(
+      await api(
+        'invitations',
+        { source: 'link', teamIds: [teamAlpha.id], maxUses: 50, expiresInHours: 24 },
+        'tok-lead',
+      ),
+    );
+    const attempts = await Promise.all([reset(original.id), reset(original.id)]);
+    expect(attempts.map((r) => r.statusCode).sort()).toEqual([200, 409]);
+    const replacement = extract(attempts.find((r) => r.statusCode === 200)!);
+    expect(replacement.id).not.toBe(original.id);
+    expect(replacement).toMatchObject({ maxUses: 50, usedCount: 0, teamIds: [teamAlpha.id], roleCode: 'member' });
+    const previewLink = async (url: string) =>
+      (await api('invitations/preview?token=' + url.split('token=')[1], undefined, '')).json<{ status: string }>();
+    expect((await previewLink(original.acceptUrl)).status).toBe('revoked');
+    expect((await previewLink(replacement.acceptUrl)).status).toBe('pending');
+    expect((await api('invitations/' + replacement.id + '/revoke', {}, 'tok-lead')).statusCode).toBe(200);
+    expect((await previewLink(replacement.acceptUrl)).status).toBe('revoked');
     const linkToken = link.acceptUrl.split('token=')[1]!;
     expect((await api('invitations/accept', { token: linkToken, email: 'a@other.test' }, '')).statusCode).toBe(403);
     expect((await api('invitations/' + link.id + '/revoke', {}, 'tok-lead')).statusCode).toBe(200);

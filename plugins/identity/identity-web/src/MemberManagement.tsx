@@ -1,3 +1,4 @@
+import { InviteMembersDialog } from './InviteMembersDialog.js';
 import { TeamAccessDialog } from './TeamAccessDialog.js';
 import { TeamEditDialog } from './TeamEditDialog.js';
 import { useEffect, useRef, useState, type FormEvent } from 'react';
@@ -110,7 +111,7 @@ export interface MemberApi {
     id?: string;
     version?: number;
     team?: { version: number };
-    items?: { email?: string; code?: string; acceptUrl?: string; delivery?: string }[];
+    items?: (Partial<InvitationSummary> & { code?: string; acceptUrl?: string; delivery?: string })[];
     acceptUrl?: string;
     offboarding?: MemberOffboardingResult;
     member?: { name: string; title: string | null; version: number };
@@ -134,15 +135,6 @@ const labels: Record<string, string> = {
   partial: '部分完成',
   failed: '失败',
 };
-const split = (s: string) => [
-  ...new Set(
-    s
-      .trim()
-      .toLowerCase()
-      .split(/[\s,;，；]+/)
-      .filter(Boolean),
-  ),
-];
 type Panel =
   | '成员详情'
   | '邀请成员'
@@ -207,13 +199,10 @@ function MemberWorkspace({
   const teams = directory.teams.filter((t) => t.canManage !== false);
   const { members, canAdmin: admin, invitations, runs, links, accounts } = directory;
   const [panel, open] = useState<Panel | null>(null);
-  const [target, setTarget] = useState(''),
-    [source, mode] = useState('email');
+  const [target, setTarget] = useState('');
   const [roles, setRole] = useState('member'),
-    [emails, paste] = useState(''),
     [provider, choose] = useState('feishu');
-  const [contacts, setContacts] = useState<DirectoryCandidate[]>([]),
-    [busy, working] = useState(false);
+  const [busy, working] = useState(false);
   const [error, fail] = useState(''),
     [receipt, notice] = useState(''),
     [secrets, setSecrets] = useState<string[]>([]);
@@ -275,27 +264,8 @@ function MemberWorkspace({
     setSecrets([]);
     setTarget(id);
     setRole('member');
-    mode('email');
-    paste('');
     open(p);
   };
-  useEffect(() => {
-    if (panel !== '邀请成员' || source !== 'directory') return;
-    let active = true;
-    setContacts([]);
-    fail('');
-    void api.candidates(provider).then(
-      (list) => {
-        if (active) setContacts(list);
-      },
-      () => {
-        if (active) fail('无法拉取通讯录，请检查应用授权与邮箱读取范围。');
-      },
-    );
-    return () => {
-      active = false;
-    };
-  }, [panel, source, provider, api.candidates]);
   const serviceList = useMemberInfo<{ items: DirectoryData['accounts'] }>(
     api,
     (tab === 'service-accounts' || tab === 'invitations') && canAccounts && directory.teamId
@@ -385,7 +355,7 @@ function MemberWorkspace({
     const value = (key: string) => ((data.get(key) as string | null) ?? '').trim();
     const teamIds = directory.teamId ? [directory.teamId] : data.getAll('teams').map(String);
     const roleCodes = data.getAll('roleCodes').map(String);
-    if (['邀请成员', '重新激活'].includes(panel ?? '') && !roleCodes.length) return fail('请至少选择一个角色');
+    if (panel === '重新激活' && !roleCodes.length) return fail('请至少选择一个角色');
     const department = directory.departments?.find((d) => d.id === value('departmentId'));
     if (department && (teamIds.length !== 1 || (department.teamId && teamIds[0] !== department.teamId)))
       return fail('预选主部门时请只勾选该部门所属的团队');
@@ -396,25 +366,6 @@ function MemberWorkspace({
       ...(value('departmentId') ? { departmentId: value('departmentId') } : {}),
     };
     switch (panel) {
-      case '邀请成员': {
-        if ((!admin || source === 'link' || roleCodes.includes('team_lead')) && !teamIds.length)
-          return fail('请选择目标团队');
-        const entries = contacts.filter((c) => data.getAll('contacts').includes(c.externalUserId));
-        if (source === 'directory' && !entries.length) return fail('请勾选通讯录成员');
-        return send('invitations', {
-          ...grant,
-          source,
-          ...(source === 'email'
-            ? { emails: split(emails) }
-            : source === 'directory'
-              ? { directoryEntries: entries }
-              : {
-                  maxUses: Number(value('limit')),
-                  expiresInHours: Number(value('hours')),
-                  allowedDomains: split(value('domains')),
-                }),
-        });
-      }
       case '新建团队':
         return send('teams', {
           name: value('name'),
@@ -633,7 +584,7 @@ function MemberWorkspace({
             teams={directory.teams}
             api={api}
             detail={(id) => show('成员详情', id)}
-            invite={() => show('邀请成员')}
+            invite={(id) => show('邀请成员', id)}
             create={() => (admin ? show('新建团队') : setLocked(true))}
             manageInvite={manageInvite}
             busyInviting={busy}
@@ -838,7 +789,19 @@ function MemberWorkspace({
           onSave={(changes) => void send('teams/' + target, changes, 'PATCH')}
         />
       )}
-      {panel && panel !== '编辑团队' && panel !== '成员详情' && (
+      {panel === '邀请成员' && (
+        <InviteMembersDialog
+          api={api}
+          teams={teams}
+          initialTeamId={directory.teamId || target}
+          teamOnly={scoped}
+          busy={busy}
+          messages={messages}
+          onClose={() => open(null)}
+          sendEmail={(payload) => void send('invitations', payload)}
+        />
+      )}
+      {panel && panel !== '邀请成员' && panel !== '编辑团队' && panel !== '成员详情' && (
         <SlideOverDrawer
           title={panel}
           onClose={() => {
@@ -853,72 +816,7 @@ function MemberWorkspace({
                 </strong>
               )}
               {messages}
-              {panel === '邀请成员' && (
-                <>
-                  <nav>
-                    {['email', 'directory', 'link'].map((t) => (
-                      <button
-                        type="button"
-                        key={t}
-                        aria-pressed={source === t}
-                        onClick={() => {
-                          mode(t);
-                          setRole('member');
-                          fail('');
-                        }}
-                      >
-                        {labels[t]}
-                      </button>
-                    ))}
-                  </nav>
-                  {source === 'email' ? (
-                    <>
-                      <label>
-                        邀请邮箱 · 最多 100 人
-                        <textarea
-                          required
-                          rows={5}
-                          placeholder="粘贴多个邮箱，以逗号或换行分隔"
-                          value={emails}
-                          onChange={(e) => paste(e.target.value)}
-                        />
-                      </label>
-                      {members
-                        .filter((m) => split(emails).includes(m.email.toLowerCase()))
-                        .map((v) => (
-                          <small key={v.id}>
-                            {v.email} {v.status === 'active' ? '已加入组织' : '已离职，请联系组织管理员重新激活'}
-                          </small>
-                        ))}
-                    </>
-                  ) : source === 'directory' ? (
-                    <>
-                      {providerField}
-                      {contacts.map((c) => (
-                        <label key={c.externalUserId}>
-                          <input name="contacts" type="checkbox" value={c.externalUserId} /> {c.name} · {c.email}
-                        </label>
-                      ))}
-                    </>
-                  ) : (
-                    <>
-                      <label>
-                        最大使用人数
-                        <Input name="limit" type="number" min={1} max={1000} defaultValue={10} required />
-                      </label>
-                      <label>
-                        有效小时数
-                        <Input name="hours" type="number" min={1} max={720} defaultValue={168} required />
-                      </label>
-                      <label>
-                        限定邮箱域名
-                        <Input name="domains" placeholder="example.com" />
-                      </label>
-                    </>
-                  )}
-                </>
-              )}
-              {['邀请成员', '授角色', '重新激活'].includes(panel) && (
+              {['授角色', '重新激活'].includes(panel) && (
                 <>
                   {panel === '授角色' && !target && (
                     <label>
@@ -1105,15 +1003,7 @@ function MemberWorkspace({
                     (panel === '授角色' && teamOnlyRoles.has(roles) && !teams.length)
                   }
                 >
-                  {busy
-                    ? '提交中…'
-                    : panel === '邀请成员'
-                      ? source === 'link'
-                        ? '生成一次性展示链接'
-                        : '发送邀请'
-                      : panel === '增删成员'
-                        ? '添加成员'
-                        : '确认' + panel}
+                  {busy ? '提交中…' : panel === '增删成员' ? '添加成员' : '确认' + panel}
                 </Button>
               </footer>
             </form>

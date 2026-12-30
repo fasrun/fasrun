@@ -8,6 +8,8 @@ import {
   teamOnlyRoles,
   acceptInvitation,
   invitationInput,
+  isTeamInviteLink,
+  TEAM_INVITE_LINK,
   tenantGrant,
   type BuiltInRoleCode,
   type DirectoryCandidate,
@@ -221,11 +223,10 @@ export function createInvitationService(o: MembershipOptions) {
     }
     return { ...summary(row), acceptUrl: path(token) };
   }
-  async function create(m: Manager, body: unknown, first?: Member) {
+  async function create(m: Manager, body: unknown, first?: Member, store = invitationStore(o.database, m.orgId)) {
     const input = invitationInput.parse(body);
     const { roleCode, roleCodes, teamIds, source } = input;
     for (const role of roleCodes) authorizeGrant(m, teamIds, role);
-    const store = invitationStore(o.database, m.orgId);
     await validate(store, m, teamIds, roleCode);
     await validateDepartment(store, m, teamIds, input.departmentId);
     if (source === 'directory') {
@@ -340,6 +341,25 @@ export function createInvitationService(o: MembershipOptions) {
           }))
           .reverse(),
       };
+    },
+    async resetLink(m: Manager, id: string) {
+      return invitationTransaction(o.database, m.orgId, async (store) => {
+        const row = await store.find('id', id);
+        if (
+          !row ||
+          row.parentId ||
+          row.email ||
+          !isTeamInviteLink(row) ||
+          !['pending', 'expired'].includes(status(row))
+        )
+          invalid();
+        authorizeGrant(m, row.teamIds, row.roleCode);
+        // Revoke the parent as well as invalidating any outstanding email verification links.
+        await store.update(id, { status: 'revoked' });
+        const result = await create(m, { source: 'link', teamIds: row.teamIds, ...TEAM_INVITE_LINK }, undefined, store);
+        await audit(m, 'invitation_revoked', { id });
+        return result;
+      });
     },
     async change(m: Manager, id: string, resend: boolean) {
       const token = secret(m.orgId);

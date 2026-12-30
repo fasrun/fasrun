@@ -1219,6 +1219,7 @@ export function membershipRoutes(
       },
     );
   route('GET', '/invitations', 'lead', ({ m }) => service.list(m));
+  route('POST', '/invitations/:id/reset', 'lead', ({ m, id }) => service.resetLink(m, id));
   route('POST', '/invitations', 'lead', ({ m, body }) => service.create(m, body));
   for (const action of ['resend', 'revoke'])
     route('POST', '/invitations/:id/' + action, 'lead', ({ m, id }) => service.change(m, id, action === 'resend'));

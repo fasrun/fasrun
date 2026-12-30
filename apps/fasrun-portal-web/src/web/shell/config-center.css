@@ -2660,3 +2660,135 @@ body:has(.config-center) {
     padding: 36px 24px;
   }
 }
+
+.fr-dialog.om-invite {
+  --fasrun-dialog-medium-width: 650px;
+}
+.om-invite strong {
+  font-weight: 500;
+}
+.om-invite .om-records-team .fr-select {
+  width: 100%;
+}
+.om-invite .os-tabs {
+  margin-inline: calc(-1 * var(--fr-dialog-inset, 20px));
+  padding-inline: var(--fr-dialog-inset, 20px);
+}
+.om-invite .org-hint {
+  min-height: 44px;
+  box-sizing: border-box;
+}
+.om-link {
+  display: grid;
+  grid-template-columns: minmax(84px, 18%) minmax(0, 1fr);
+  gap: 10px;
+  padding: 10px;
+  margin: 6px 0 10px;
+  background: var(--fasrun-bg-subtle);
+}
+.om-link dt,
+.om-link-note {
+  color: var(--fasrun-color-text-secondary);
+}
+.om-link dd,
+.om-invite-address {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 0;
+  min-width: 0;
+}
+.om-link dd span,
+.om-link input {
+  flex: 1;
+  min-width: 0;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  overflow: hidden;
+  color: var(--fasrun-color-text-muted);
+}
+.om-invite .om-link dd input[readonly] {
+  padding: 0 !important;
+  height: 22px !important;
+  min-height: 0 !important;
+  border: none;
+  background: transparent;
+  color: inherit;
+}
+.om-link .expired {
+  text-decoration: line-through;
+}
+.om-link .om-expired,
+.om-invite [role='alert'] {
+  color: var(--fasrun-color-danger);
+}
+.om-invite :is(.om-link, .om-link-note, .om-invite-address) button {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  border: none;
+  padding: 0;
+  background: none;
+  font: inherit;
+  color: var(--fasrun-brand-600);
+  cursor: pointer;
+}
+.om-invite button:disabled {
+  cursor: not-allowed;
+  opacity: 0.55;
+}
+.om-invite .om-link-note {
+  margin-bottom: 6px;
+}
+.om-invite :is(p, small) {
+  margin: 10px 0 0;
+}
+.om-invite form {
+  display: grid;
+  gap: 12px;
+  margin-top: 20px;
+}
+.om-invite-address {
+  justify-content: space-between;
+}
+.om-invite textarea {
+  width: 100%;
+  resize: vertical;
+  border: 1px solid var(--fasrun-border-strong);
+  background: var(--fasrun-bg-surface);
+  color: inherit;
+}
+.om-invite summary {
+  cursor: pointer;
+}
+.om-invite .mi-checks fieldset {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 18px;
+  margin: 8px 0;
+  border: 1px solid var(--fasrun-border-default);
+}
+.om-invite .mi-checks small {
+  color: var(--fasrun-color-text-muted);
+}
+.om-invite :is(.mi-checks, .om-contacts) label {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+.om-contacts {
+  max-height: 180px;
+  overflow: auto;
+}
+@media (max-width: 500px) {
+  .om-link {
+    grid-template-columns: 76px minmax(0, 1fr);
+    gap: 8px;
+  }
+  .om-link dd:first-of-type {
+    flex-wrap: wrap;
+  }
+  .om-link dd:first-of-type :is(span, input) {
+    flex-basis: 100%;
+  }
+}

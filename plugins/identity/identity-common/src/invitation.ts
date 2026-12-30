@@ -36,6 +36,26 @@ export const candidate = z.object({
   externalUserId: z.string().trim().min(1).max(200),
 });
 export type DirectoryCandidate = z.infer<typeof candidate>;
+export const TEAM_INVITE_LINK = { expiresInHours: 24, maxUses: 50 } as const;
+
+// Only the standard single-team member link can be reset from the quick invite dialog.
+export function isTeamInviteLink(
+  row: Pick<
+    InvitationSummary,
+    'teamIds' | 'teamCount' | 'roleCode' | 'roleCodes' | 'departmentId' | 'allowedDomains' | 'maxUses'
+  > & { source: string },
+) {
+  return (
+    row.source === 'link' &&
+    row.teamIds.length === 1 &&
+    (row.teamCount ?? 1) === 1 &&
+    row.roleCode === 'member' &&
+    !row.roleCodes?.some((role) => role !== 'member') &&
+    !row.departmentId &&
+    !row.allowedDomains.length &&
+    row.maxUses === TEAM_INVITE_LINK.maxUses
+  );
+}
 export const invitationInput = grantFields
   .extend({
     source: z.enum(['email', 'directory', 'link']).default('email'),
