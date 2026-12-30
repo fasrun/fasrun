@@ -1441,8 +1441,17 @@ body:has(.config-center) {
   padding-left: 30px;
 }
 .om-member-roles {
-  display: grid;
-  gap: 4px;
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.om-member-roles > span {
+  padding: 0 8px;
+  border-radius: var(--fasrun-radius);
+  background: var(--fasrun-brand-50);
+  color: var(--fasrun-brand-600);
+  font: 400 12px/22px var(--fasrun-font-sans);
 }
 .om-update {
   grid-column: 2;
