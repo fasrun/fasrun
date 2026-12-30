@@ -1,6 +1,7 @@
 // @vitest-environment happy-dom
 // Unit, DOM & light/dark axe-core tests for @fasrun/plugin-governance-web (C6, C7, C8) (SF-8 T011, D-9, TC-UI-006).
 import axe from 'axe-core';
+import { auditActorLabel } from './AuditConditions.js';
 import { act, type ReactElement } from 'react';
 import { createRoot } from 'react-dom/client';
 import { FasrunThemeProvider } from '@fasrun/ui';
@@ -333,6 +334,17 @@ it('combines audit conditions across pages and exports, preserving them on colla
     unmount();
     vi.useRealTimers();
   }
+});
+
+it.each([
+  ['nod_123', '执行节点'],
+  ['pr-poller', '合并请求同步任务'],
+  ['system:startup', '系统初始化'],
+  ['system:heartbeat-watchdog', '节点心跳检测'],
+  ['system:spec-snapshot', '系统'],
+])('identifies automated audit actors %s', (actorId, label) => {
+  expect(auditActorLabel({ actorId, actorDisplay: null })).toBe(label);
+  expect(auditActorLabel({ actorId, actorDisplay: '研发节点' })).toBe('研发节点');
 });
 
 it('shows directory names and action labels in audit rows and details without exposing raw codes', () => {

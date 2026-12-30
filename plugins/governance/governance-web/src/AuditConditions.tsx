@@ -10,10 +10,14 @@ export function defaultConditions(): AuditCondition[] {
   return (['actor', 'action', 'team'] as const).map((field) => ({ field, operator: 'contains', value: '' }));
 }
 
-export function auditActorLabel(e: GovernanceAuditEventView) {
+export function auditActorLabel(e: Pick<GovernanceAuditEventView, 'actorId' | 'actorName' | 'actorDisplay'>) {
   const name = e.actorName?.trim() || e.actorDisplay?.trim();
   if (name && name !== e.actorId && !/^(mem|mbr|sac)_/i.test(name)) return name;
-  if (/^(sys|system|scheduler|worker)$/i.test(e.actorId)) return '系统';
+  if (e.actorId.startsWith('nod_')) return '执行节点';
+  if (e.actorId === 'pr-poller') return '合并请求同步任务';
+  if (e.actorId === 'system:startup') return '系统初始化';
+  if (e.actorId === 'system:heartbeat-watchdog') return '节点心跳检测';
+  if (/^(sys|system|scheduler|worker)(:|$)/i.test(e.actorId)) return '系统';
   if (e.actorId.startsWith('sac_')) return '服务账号';
   return '未知操作人';
 }
