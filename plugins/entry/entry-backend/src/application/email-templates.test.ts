@@ -125,6 +125,26 @@ describe('mail', () => {
       message: 'Mail DNS failed',
     });
   });
+  it.each(['reset', 'close'])('reports a %s before the TLS handshake as refused', async (disconnect) => {
+    const server = smtp((socket) => {
+      if (disconnect === 'reset') socket.resetAndDestroy();
+      else socket.end();
+    });
+    server.listen(0, '127.0.0.1');
+    await once(server, 'listening');
+    try {
+      const config = {
+        ...base,
+        emailSmtpPort: (server.address() as { port: number }).port,
+        emailSmtpSecurity: 'tls' as const,
+      };
+      await expect(sendMail(config, undefined, 'member@example.com', message)).rejects.toMatchObject({
+        message: 'Mail connection refused',
+      });
+    } finally {
+      server.close();
+    }
+  });
   it('diagnoses a TLS client connecting to a plaintext port and a refused connection', async () => {
     const server = smtp((socket) => {
       socket.on('error', () => undefined);

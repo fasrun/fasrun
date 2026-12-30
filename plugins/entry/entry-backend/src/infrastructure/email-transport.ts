@@ -4,6 +4,7 @@ import { request as httpRequest } from 'node:http';
 import { request as httpsRequest } from 'node:https';
 import { connect as secure } from 'node:tls';
 import { createInterface } from 'node:readline';
+import { setImmediate } from 'node:timers/promises';
 import { randomUUID } from 'node:crypto';
 import type { renderEmail } from '../application/email-templates.js';
 const denied = new BlockList();
@@ -182,7 +183,12 @@ export async function sendMail(
     const failure = new Promise<never>((_, reject) => {
       fail = reject;
     });
-    socket.on('error', (err) => fail(err));
+    let socketError: Error | undefined;
+    function onSocketError(error: Error) {
+      socketError ??= error;
+      fail(error);
+    }
+    socket.on('error', onSocketError);
     const abort = () => socket.destroy(new Error('Mail timeout'));
     signal.addEventListener('abort', abort, { once: true });
     let lines = createInterface({ input: socket, crlfDelay: Infinity });
@@ -192,7 +198,12 @@ export async function sendMail(
       const replies: string[] = [];
       for (;;) {
         const { value, done } = await Promise.race([iterator.next(), failure]);
-        if (done || !value || !/^\d{3}[- ]/.test(value)) throw new Error('Mail connection failed');
+        if (done) {
+          // readline may reach EOF before TLSSocket reports a reset during the handshake.
+          if (!socketError) await setImmediate();
+          throw socketError ?? new Error('Mail connection failed');
+        }
+        if (!value || !/^\d{3}[- ]/.test(value)) throw new Error('Mail connection failed');
         const actual = Number(value.slice(0, 3));
         if (actual !== code && !(code === 250 && actual === 251)) throw new Error('Mail SMTP ' + actual);
         replies.push(value.slice(4));
@@ -207,7 +218,7 @@ export async function sendMail(
         await expect(220, 'STARTTLS');
         lines.close();
         socket = secure({ socket, ...pinned });
-        socket.on('error', (err) => fail(err));
+        socket.on('error', onSocketError);
         lines = createInterface({ input: socket, crlfDelay: Infinity });
         iterator = lines[Symbol.asyncIterator]();
         caps = await expect(250, 'EHLO ' + domain);
