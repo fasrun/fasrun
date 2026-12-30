@@ -166,7 +166,16 @@ export function accounts(options: StartupOptions, deadline: number, message = ''
  <p class="section-block-desc">${reopening ? t('已读取上次保存的配置。重复确认不会重置密码或替换已有绑定。若要修改组织或账号名称，请前往配置中心。', 'Saved settings loaded. Repeating setup keeps existing passwords and links. Rename organizations or accounts in the configuration center.') : t('系统会创建以下账号并分配权限。可直接使用默认名称，也可修改显示名称。下一步可以关联飞书或 Slack。', 'Keep the default display names or edit them below. You can link Feishu or Slack accounts in the next step.')}</p>
  <div class="form-grid-2">${roleKeys.map((r) => input(t(roles[r][0], roles[r][1]), r, plan.accounts.find((a) => a.role === r)!.name, 'required maxlength="64"', badges[r])).join('')}</div>
  </div>
- ${alertBox(t('平台应急管理员 fasrun-admin 单独创建，不需要关联第三方账号。', 'The emergency administrator fasrun-admin is created separately and needs no external account.'))}
+ <div class="section-block">
+ <h2 class="section-block-title">${t('系统超级管理员', 'System administrator')}</h2>
+ <div class="form-grid-2">
+ ${input(t('登录用户名', 'Username'), 'adminUsername', plan.accounts.find((a) => a.role === 'platform_admin')!.username, 'required maxlength="100" autocomplete="username" ' + (reopening ? 'readonly' : ''))}
+ ${input(t('超级管理员邮箱（可选）', 'Administrator email (optional)'), 'adminEmail', options.adminEmail ?? '', 'type="email" maxlength="254" ' + (reopening ? 'readonly' : ''))}
+ </div>
+ ${reopening ? '<p class="hint-muted">' + t('重置密码请在安装机运行', 'To reset the password, run') + ' <code>fasrun admin reset-password</code></p>' : password(t('初始密码（可选）', 'Initial password (optional)'), 'adminPassword', '至少 16 个字符，留空使用环境变量或自动生成', 'At least 16 characters. Leave blank for environment or generation', 'minlength="16"')}
+ <label class="switch-row"><input type="checkbox" name="firstAdminIsPlatformAdmin" ${(options.firstAdminIsPlatformAdmin ?? true) ? 'checked' : ''} ${reopening ? 'disabled' : ''}>${t('同时将首个组织管理员设为平台超级管理员', 'Make the first organization administrator a platform administrator')}</label>
+ <p class="hint-muted">${t('勾选后共用登录身份，首个组织管理员关联的飞书或 Slack 账号也可管理平台。需要职责隔离时请取消勾选。', 'With a shared login, the linked Feishu or Slack account also manages the platform. Clear for separate accounts.')}</p>
+ </div>
  ${fold(
    t('高级设置', 'Advanced settings'),
    `
@@ -174,7 +183,7 @@ export function accounts(options: StartupOptions, deadline: number, message = ''
  <p class="hint-muted" id="slug-help">${t('最多 63 个字符，可用大小写英文字母、数字和分隔用的短横线。仅大小写不同视为同一组织。', 'Up to 63 characters. Use letters, numbers and hyphen separators. Identifiers are case-insensitive.')}</p>
  ${input(t('门户地址', 'Portal URL'), 'portalUrl', portalUrl, 'type="url" required')}
  ${input(t('Keycloak 签发地址', 'Keycloak issuer URL'), 'keycloakUrl', plan.identityProvider.issuer, 'type="url" required')}
- <div class="switch-row">${i.shield}<span class="switch-title">${t('应急管理员使用账号和密码登录', 'Emergency administrator signs in with a username and password')}</span></div>`,
+ <div class="switch-row">${i.shield}<span class="switch-title">${t('超级管理员首次登录需修改密码', 'Change the password at first sign-in')}</span></div>`,
    !!message,
  )}
  <div class="step-actions next-only">${primary(t('下一步 · 选择登录方式', 'Next · Choose sign-in method'))}</div></form>`,
@@ -324,7 +333,7 @@ export function review(options: StartupOptions, deadline: number, pending: strin
  <div class="summary-stack">
  ${card(i.users + t('组织与系统账号', 'Organization and accounts'), row(t('组织名称', 'Organization'), esc(org.name) + ' · ' + esc(org.slug)) + row(t('默认团队', 'Team'), t('核心研发组', 'Core engineering')) + row(t('门户地址', 'Portal'), esc(portalUrl)) + `<div class="account-review-list">${accountRows}</div>`, 'edit-accounts')}
  ${card(i.link + t('登录关联方式', 'Sign-in method'), row(t('身份源', 'Provider'), options.deferLogin ? t('暂未关联', 'Skipped') : slack ? i.slackColor + 'Slack' : i.feishuColor + t('飞书', 'Feishu')) + (options.deferLogin ? '' : row(t('应用凭据', 'Application ID'), esc(appId || '—')) + row(t('密钥状态', 'Secret status'), `<span class="summary-secret">${external ? t('沿用已保存密钥', 'Reuse existing secret') : t('确认后加密保存', 'Encrypt on confirmation')}</span>`)), 'edit-links')}
- ${card(i.shield + t('平台应急与安全', 'Emergency access'), row(t('应急账号', 'Account'), '<code>fasrun-admin</code>') + row(t('登录方式', 'Sign-in method'), t('账号和密码', 'Username and password')))}
+ ${card(i.shield + t('系统超级管理员', 'System administrator'), row(t('登录用户名', 'Account'), '<code>' + esc(plan.accounts.find((a) => a.role === 'platform_admin')!.username) + '</code>') + row(t('邮箱', 'Email'), esc(options.adminEmail || '—')) + row(t('兼任组织管理员', 'Also organization admin'), plan.firstAdminIsPlatformAdmin ? t('是', 'Yes') : t('否', 'No')) + row(t('登录方式', 'Sign-in method'), t('账号和密码', 'Username and password')))}
  </div>
  ${alertBox(t('一次性解锁码已失效。本机安装向导将在保存成功后自动关闭。', 'The single-use unlock code has expired. The local setup wizard will close automatically after saving.'), 'warning')}
  <form action="/apply" method="post" class="step-actions"><input type="hidden" name="confirm" value="${pending}">
@@ -333,26 +342,26 @@ export function review(options: StartupOptions, deadline: number, pending: strin
   );
 }
 
-function emergencyCard(login: string, password?: string) {
+function adminCard(login: string, username: string, password?: string) {
   const iconCopy = (zh: string, en: string) =>
     `<button type="button" class="btn copy-btn copy" data-size="xs" data-icon-only>${i.copy}<span class="visually-hidden" aria-live="polite">${t(zh, en)}</span></button>`;
   return `<section class="vault-card">
-    <div class="vault-header"><h2 class="vault-title">${i.key}${t('平台应急管理员凭据', 'Emergency administrator credentials')}</h2>
+    <div class="vault-header"><h2 class="vault-title">${i.key}${t('系统超级管理员', 'System administrator')}</h2>
     ${password ? `<span class="vault-once-tag">${t('仅显示一次', 'Shown once')}</span>` : ''}</div>
     <div class="vault-grid">
-      <div class="vault-item"><div class="vault-item-label">${t('应急账号', 'Username')}</div>
-      <div class="vault-item-val"><code class="mono">fasrun-admin</code>${iconCopy('复制账号', 'Copy username')}</div></div>
+      <div class="vault-item"><div class="vault-item-label">${t('登录账号', 'Username')}</div>
+      <div class="vault-item-val"><code class="mono">${esc(username)}</code>${iconCopy('复制账号', 'Copy username')}</div></div>
       <div class="vault-item"><div class="vault-item-label" id="password-label">${password ? t('初始临时密码', 'Temporary password') : t('密码', 'Password')}</div>
       <div class="vault-item-val">${
         password
           ? `<input data-fr-input="default" id="initial-password" class="mono" aria-labelledby="password-label" type="password" readonly autocomplete="off" data-private value="${esc(password)}">
       <button type="button" class="btn copy-btn eye-icon" data-size="xs" data-icon-only aria-controls="initial-password" aria-pressed="false" aria-label="显示密码">${i.eye}${i.eyeOff}</button>
       ${iconCopy('复制密码', 'Copy password')}`
-          : t('沿用已有密码', 'Unchanged')
+          : t('使用已设置的密码', 'Use configured password')
       }</div></div>
     </div>
     <div><div class="vault-item-label">${t('工作台登录入口', 'Workbench sign-in')}</div>${copy(login)}</div>
-    ${password ? `<p class="hint-muted">${t('请妥善保存该初始密码，首次使用应急账号登录时需修改密码。', 'Save this temporary password now. You must change it at first sign-in.')}</p>` : ''}
+    <p class="hint-muted">${t('首次登录需修改初始密码。忘记密码时，请在安装机运行', 'Change the initial password at first sign-in. To recover access, run')} <code>fasrun admin reset-password${username === 'fasrun-admin' ? '' : ' --username ' + esc(username)}</code></p>
   </section>`;
 }
 
@@ -372,10 +381,10 @@ export function complete(
     applied ? t('Fasrun 已准备就绪', 'Fasrun is ready') : t('配置文件已生成', 'Configuration generated'),
     `
  <div class="view-header"><p class="view-subtitle"><strong>${esc(plan.organization.name)}</strong> ${applied ? t('的工作空间与系统账号已完成初始化，本机安装向导服务已安全关闭。', 'workspace and system accounts have been initialized. The local setup wizard has shut down securely.') : t('本次仅生成配置文件，尚未创建账号。', 'Only files were generated. Accounts have not been created.')}</p></div>
- <div class="ready-metrics">${metric(t('系统账号', 'Accounts'), applied ? t(plan.accounts.length + ' 个（含应急）', plan.accounts.length + ' incl. emergency') : t('待初始化', 'Pending'))}${metric(t('第三方登录', 'Sign-in'), options.deferLogin ? t('待关联', 'Skipped') : options.provider === 'slack' ? 'Slack' : t('飞书', 'Feishu'))}${metric(t('向导状态', 'Setup'), `<span class="wizard-closed">${t('已锁定关闭', 'Locked and closed')}</span>`)}</div>
+ <div class="ready-metrics">${metric(t('系统账号', 'Accounts'), applied ? t(String(plan.accounts.length - Number(plan.firstAdminIsPlatformAdmin)) + ' 个（含超管）', String(plan.accounts.length - Number(plan.firstAdminIsPlatformAdmin)) + ' incl. admin') : t('待初始化', 'Pending'))}${metric(t('第三方登录', 'Sign-in'), options.deferLogin ? t('待关联', 'Skipped') : options.provider === 'slack' ? 'Slack' : t('飞书', 'Feishu'))}${metric(t('向导状态', 'Setup'), `<span class="wizard-closed">${t('已锁定关闭', 'Locked and closed')}</span>`)}</div>
  ${missingConnectKey && !options.deferLogin ? alertBox(t(missingConnectKeyNotice, 'FASRUN_CONNECT_MASTER_KEY was missing. To provision account integration, start fasrun-core-svc with the same FASRUN_CONNECT_MASTER_KEY as fasrun-connect-svc, FASRUN_DIRECTORY_ORG_ID and app credentials, or configure Account integrations under Organization settings.'), 'warning') : ''}
  ${syncCredential ? '<p>' + t('请将 Keycloak 同步密钥配置给 core-svc', 'Configure the Keycloak sync secret for core-svc') + ' <code>FASRUN_KEYCLOAK_ADMIN_CLIENT_SECRET</code> (' + esc(syncCredential) + ')</p>' : ''}
- ${applied ? emergencyCard(login, password) : ''}
+ ${applied ? adminCard(login, plan.accounts.find((a) => a.role === 'platform_admin')!.username, password) : ''}
  <div class="step-actions"><button class="btn btn-secondary copy" data-summary="true" type="button">${i.copy}${t('复制配置摘要', 'Copy summary')}</button><a class="btn btn-primary" href="${esc(login)}">${t('前往登录工作台', 'Sign in')}${i.arrowRight}</a></div>`,
     0,
   );

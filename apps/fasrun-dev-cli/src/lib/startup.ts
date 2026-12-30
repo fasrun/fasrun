@@ -22,6 +22,8 @@ import pg from 'pg';
 export const loadRealmBuilder = () => import('../../../../deploy/keycloak/realm-builder.mjs');
 
 export interface StartupOptions extends StartupInput {
+  onGeneratedPassword?: (password: string) => void;
+  adminSyncCredential?: 'environment' | 'local';
   feishuAppId?: string;
   slackClientId?: string;
   feishuSecretEnv?: string;
@@ -68,6 +70,12 @@ export function startupConflict(saved: StartupOptions | undefined, next: Startup
   if (!saved) return;
   const prior = startupPlan(saved);
   const current = startupPlan(next);
+  if (
+    prior.accounts[0]?.username !== current.accounts[0]?.username ||
+    prior.accounts[0]?.email !== current.accounts[0]?.email ||
+    prior.firstAdminIsPlatformAdmin !== current.firstAdminIsPlatformAdmin
+  )
+    return '重新初始化不能更改超级管理员身份或兼任关系，请沿用原配置。';
   if (prior.organization.id !== current.organization.id)
     return '已有组织使用其他标识，请沿用原标识。新组织请在配置中心创建。';
   if (prior.organization.name !== current.organization.name)
@@ -128,9 +136,40 @@ export const missingConnectKeyNotice =
   '本次初始化未注入 FASRUN_CONNECT_MASTER_KEY，尚未自动写入账号集成。请在启动 fasrun-core-svc 时注入与 fasrun-connect-svc 相同的 FASRUN_CONNECT_MASTER_KEY、FASRUN_DIRECTORY_ORG_ID 与应用密钥以自动补齐，或登录后在「组织配置 → 账号集成」补填。';
 
 export async function runStartup(options: StartupOptions, env: NodeJS.ProcessEnv = process.env) {
+  const saved =
+    options.confirm && !options.planOnly ? await savedStartup(describeStartup(options).outputDir) : undefined;
+  if (saved)
+    options = {
+      ...options,
+      adminUsername: options.adminUsername ?? saved.adminUsername ?? 'fasrun-admin',
+      adminEmail: options.adminEmail ?? saved.adminEmail ?? '',
+      firstAdminIsPlatformAdmin: options.firstAdminIsPlatformAdmin ?? saved.firstAdminIsPlatformAdmin ?? false,
+    };
+  if (!saved && options.firstAdminIsPlatformAdmin === undefined)
+    options = { ...options, firstAdminIsPlatformAdmin: true };
   const summary = describeStartup(options);
   const { plan, portalUrl, outputDir, callback, feishuSecretEnv } = summary;
   if (!options.confirm || options.planOnly) return { ...summary, mode: 'plan' as const };
+  const conflict = startupConflict(saved, options);
+  if (conflict) throw new Error(conflict);
+  // eslint-disable-next-line fasrun/dependency-direction -- Share the Keycloak launcher's encrypted store.
+  const { readCredential, saveCredential } = await import('../../../../deploy/keycloak/credentials.mjs');
+  const storedPassword = await readCredential(outputDir, 'keycloak:fasrun-admin', env).catch(
+    (e: NodeJS.ErrnoException) => {
+      if (e.code !== 'ENOENT') throw new Error('无法解密超级管理员凭据，请核对初始化主密钥');
+      return undefined;
+    },
+  );
+  const supplied = env.FASRUN_STARTUP_ADMIN_PASSWORD;
+  const password = storedPassword || supplied || (saved ? undefined : randomBytes(24).toString('base64url') + 'aA7!');
+  if (password && (password.length < 16 || password.length > 256 || !password.trim() || /[\r\n\0]/.test(password)))
+    throw new Error('超级管理员密码需为 16 至 256 个字符');
+  async function publishPassword() {
+    if (!storedPassword && password) {
+      await saveCredential(outputDir, 'keycloak:fasrun-admin', password, env);
+      if (!supplied) options.onGeneratedPassword?.(password);
+    }
+  }
   const adminSync = {
     clientId: env.FASRUN_KEYCLOAK_ADMIN_CLIENT_ID || 'fasrun-admin-sync',
     credential: env.FASRUN_KEYCLOAK_ADMIN_CLIENT_SECRET ? 'environment' : 'keycloak-admin-sync.enc',
@@ -186,8 +225,6 @@ export async function runStartup(options: StartupOptions, env: NodeJS.ProcessEnv
   async function savePlan(resolvedPlan: typeof plan) {
     let syncSecret = env.FASRUN_KEYCLOAK_ADMIN_CLIENT_SECRET;
     if (!syncSecret) {
-      // eslint-disable-next-line fasrun/dependency-direction -- Local Keycloak and the CLI share the encrypted credential format.
-      const { readCredential, saveCredential } = await import('../../../../deploy/keycloak/credentials.mjs');
       const stored = await lstat(join(outputDir, 'keycloak-admin-sync.enc')).catch((error: NodeJS.ErrnoException) => {
         if (error.code !== 'ENOENT') throw error;
         return undefined;
@@ -210,6 +247,9 @@ export async function runStartup(options: StartupOptions, env: NodeJS.ProcessEnv
       JSON.stringify(
         {
           adminSyncCredential: env.FASRUN_KEYCLOAK_ADMIN_CLIENT_SECRET ? 'environment' : 'local',
+          adminUsername: resolvedPlan.accounts.find((a) => a.role === 'platform_admin')!.username,
+          adminEmail: options.adminEmail?.trim().toLowerCase() || '',
+          firstAdminIsPlatformAdmin: resolvedPlan.firstAdminIsPlatformAdmin,
           orgName: resolvedPlan.organization.name,
           orgSlug: resolvedPlan.organization.slug,
           keycloakUrl: resolvedPlan.identityProvider.issuer,
@@ -245,11 +285,10 @@ export async function runStartup(options: StartupOptions, env: NodeJS.ProcessEnv
   }
   if (!env.FASRUN_DATABASE_URL) {
     await publish(plan);
+    if (!saved) await publishPassword();
     return { ...summary, adminSync, ...integrationStatus(undefined), mode: 'files' as const };
   }
-  const saved = await savedStartup(outputDir);
-  const conflict = startupConflict(saved, options);
-  if (conflict) throw new Error(conflict);
+
   const pool = new pg.Pool({ connectionString: env.FASRUN_DATABASE_URL, connectionTimeoutMillis: 5000 });
   try {
     const result = await pool.query<{ role: string }>('select current_user as role');
@@ -281,10 +320,11 @@ export async function runStartup(options: StartupOptions, env: NodeJS.ProcessEnv
           botToken,
           workspaceId: options.slackTeamId || env.FASRUN_SLACK_TEAM_ID,
         }),
-      ...(env.FASRUN_STARTUP_ADMIN_PASSWORD ? { password: env.FASRUN_STARTUP_ADMIN_PASSWORD } : {}),
+      ...(password ? { password } : {}),
       ...(env.FASRUN_TOTP_MASTER_KEY ? { masterKey32: Buffer.from(env.FASRUN_TOTP_MASTER_KEY, 'base64') } : {}),
     });
     // Never publish a rejected plan over the last successful installation.
+    if (bootstrap.totpUri) await publishPassword();
     await publish(bootstrap.plan);
     return {
       ...summary,

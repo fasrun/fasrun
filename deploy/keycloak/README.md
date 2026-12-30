@@ -6,13 +6,40 @@
 
 若要在初始化时自动写入「组织配置 → 账号集成」，请在运行 `fasrun startup --web --confirm` 前注入 `FASRUN_CONNECT_MASTER_KEY`。向导、`fasrun-core-svc` 和 `fasrun-connect-svc` 必须使用同一把随机生成的 32 字节主密钥（Base64 编码）。它与保护本机安装文件的 `FASRUN_STARTUP_MASTER_KEY` 用途不同。使用 Lark 国际版时，在向导和 Core 环境中设置 `FASRUN_FEISHU_API_BASE_URL=https://open.larksuite.com`。
 
-1. 首次创建数据库账号前，准备已完成现有迁移的数据库。通过环境变量注入 `FASRUN_DATABASE_URL`（`fasrun_app` 用户）、`FASRUN_STARTUP_ADMIN_PASSWORD`（至少 16 个字符）及 `FASRUN_TOTP_MASTER_KEY`（32 字节随机密钥的 Base64 编码，妥善保管）。Web 向导需要数据库连接。仅导出配置时，使用未设置数据库地址的命令行环境运行 `fasrun startup --confirm`，不加 `--web`。
+1. 首次创建数据库账号前，准备已完成现有迁移的数据库。通过环境变量注入 `FASRUN_DATABASE_URL`（`fasrun_app` 用户）及 `FASRUN_TOTP_MASTER_KEY`（32 字节随机密钥的 Base64 编码，妥善保管）。Web 向导需要数据库连接。仅导出配置时，使用未设置数据库地址的命令行环境运行 `fasrun startup --confirm`，不加 `--web`。
 2. 运行 `fasrun startup --web --confirm`。打开终端提示的 `127.0.0.1` 地址。在安装机上读取终端提示的 `initialAdminPassword` 文件，把一次性解锁码粘贴到解锁页。文件权限为 `0600`，解锁成功后立即删除。向导在 15 分钟后、5 次解锁失败或提交成功后关闭。
-3. 确认组织与系统账号。默认创建「灵控智能」和「核心研发组」，并为组织管理员、团队负责人、成员、只读成员预设显示名称。每个账号有固定的成员 ID，权限归属系统账号。门户地址、组织标识与签发地址在高级设置中。
-4. 选择飞书或 Slack，授权后按姓名选择关联人员。也可点「稍后关联」，直接创建系统账号。未关联的成员没有登录凭据，应急管理员可以独立登录。确认前可逐步返回，修改后再确认。切换身份来源会清除上一个来源的候选人。
-5. 预览并确认。首次创建时请保存完成页仅显示一次的工作台应急账号临时密码。Keycloak 的 `fasrun-admin` 通过账号密码登录，首次需修改密码，无需绑定验证器。重复初始化不会重置密码。独立的后端本地认证服务仍保留原有 TOTP 校验。
+3. 设置系统超级管理员用户名（默认 `fasrun-admin`）、邮箱和初始密码。单租户首装默认勾选「同时将首个组织管理员设为平台超级管理员」。勾选后，首组织管理员的第三方登录也拥有平台管理权限。需要职责隔离时请取消勾选。默认创建「灵控智能」和「核心研发组」，并为组织管理员、团队负责人、成员、只读成员预设显示名称。每个账号有固定的成员 ID，权限归属系统账号。门户地址、组织标识与签发地址在高级设置中。
+4. 选择飞书或 Slack，授权后按姓名选择关联人员。也可点「稍后关联」，直接创建系统账号。未关联的成员没有登录凭据，系统超级管理员可以独立登录。确认前可逐步返回，修改后再确认。切换身份来源会清除上一个来源的候选人。
+5. 预览并确认。未提供密码时，向导自动生成高强度临时密码，仅在完成页显示一次，请立即保存。自填与生成的初始密码均需在首次登录 Keycloak 时修改。重复初始化保留已安装的账号、兼任关系和密码。本地认证继续要求 TOTP。
 
 再次执行同一命令会发放新解锁码，解锁后加载同一输出目录的 `startup.json` 供修改。不要更改已初始化组织的标识或替换已绑定的 Open ID。非交互方式可运行 `fasrun startup --confirm`，分别用 `FASRUN_FEISHU_ORG_ADMIN_SUBJECT`、`FASRUN_FEISHU_TEAM_LEAD_SUBJECT`、`FASRUN_FEISHU_MEMBER_SUBJECT` 与 `FASRUN_FEISHU_VIEWER_SUBJECT` 指定 Open ID。
+
+## 初始化与找回系统超级管理员密码
+
+交互式命令可使用以下写法。`--admin-password` 会在终端隐藏输入并要求确认，请勿把密码写在命令行中。
+
+```sh
+fasrun startup --confirm --admin-username admin --admin-email ops@example.org --admin-password
+```
+
+- 无人值守安装通过密钥管理系统注入 `FASRUN_STARTUP_ADMIN_PASSWORD`，也可用 `--admin-password-env <变量名>` 指定其他变量。密码长度为 16 至 256 个字符。自动生成的密码仅在交互终端或向导完成页显示，JSON 输出不含密码。
+- 独立部署使用 `--no-first-admin-platform-admin`。兼任时两个成员共享登录主体，平台角色只授予平台组织中的成员。组织权限按成员所在租户单独计算，平台管理员与平台审计员互斥。
+- 升级老安装时，使用原安装目录、组织标识与原参数重跑初始化。系统补建缺失的平台组织，停用可识别的旧租户平台预设并回收其权限，保留用户自行修改的显示名。旧安装不会自动开启兼任。
+
+### 重置密码并解除登录锁定
+
+在安装机上使用原 `startup.json`、加密文件和初始化主密钥，配置 `FASRUN_DATABASE_URL`（用户 `fasrun_app`），确认 Keycloak 正在运行。自定义目录用 `--output-dir` 或 `FASRUN_STARTUP_DIR` 指定。默认读取加密的 `keycloak-admin-sync.enc` 或环境变量 `FASRUN_KEYCLOAK_ADMIN_CLIENT_SECRET`。管理客户端需要 `realm-management` 的 `manage-users`、`view-users`、`query-users` 角色。
+
+```sh
+# 默认用户名 fasrun-admin，终端隐藏输入两次新密码
+fasrun admin reset-password
+# 自定义用户名，下次登录时强制修改密码
+fasrun admin reset-password --username admin --temporary
+```
+
+自动化可注入 `FASRUN_ADMIN_NEW_PASSWORD` 或用 `--password-env <变量名>` 指定密钥变量，使用后立即清除。命令校验初始化身份和平台角色，通过 [Keycloak Admin API](https://www.keycloak.org/docs-api/latest/rest-api/index.html) 重置密码并解除该用户的登录锁定，同步现有本地账号的密码哈希与 `keycloak-admin.enc`，写入平台审计事件 `identity.super_admin_password_reset`。TOTP 保持不变。之后用户在 Keycloak 自行改密不会回写独立的本地认证密码。跨系统更新期间如遇中断，请排除故障后用同一新密码重试。
+
+[Keycloak 启动导入](https://www.keycloak.org/server/importExport) 会跳过已有 Realm。请保留原数据卷，通过上述命令恢复访问。若旧管理客户端请求返回 401，按 [Keycloak 升级指南](https://www.keycloak.org/docs/26.8.3/upgrading/) 核对令牌受众。在管理控制台进入 Clients → fasrun-admin-sync → Client scopes → Add client scope，把 `kc-admin-api` 添加为 Default。也可仅为本次重置注入已授权的短期 `FASRUN_KEYCLOAK_ADMIN_ACCESS_TOKEN`，完成后立即清除。
 
 ## 飞书
 
@@ -47,13 +74,13 @@
 
 向导可直接粘贴应用密钥，默认隐藏。确认时使用 AES-256-GCM 加密后写入输出目录的 `feishu.enc` 或 `slack.enc`，主密钥默认单独保存在安装用户的 `~/.fasrun/secrets/startup.key`，限制为本人读写。请分别备份。容器或多机部署可在向导和启动进程注入相同的 `FASRUN_STARTUP_MASTER_KEY`（32 字节随机值的 Base64 编码），由部署系统保管。已有外部 Secret 时优先注入应用凭据，网页留空即可。Slack 使用 `FASRUN_SLACK_CLIENT_ID` 和 `FASRUN_SLACK_CLIENT_SECRET`。
 
-在仓库根目录运行以下命令。Web 初装使用单独加密保存的 `keycloak-admin.enc` 注入 Keycloak 临时密码。仅命令行安装或旧版配置需设置 `FASRUN_STARTUP_ADMIN_PASSWORD`。启动器在本机读取配置、解密并注入 Docker Compose 子进程的环境。默认使用 `deploy/keycloak/generated`，自定义目录时设置 `FASRUN_STARTUP_DIR`。使用自定义飞书变量名时，请将其映射为 `FASRUN_FEISHU_APP_SECRET` 后启动。不要输出含密钥的环境或展开后的 Compose 配置。
+在仓库根目录运行以下命令。Web 与命令行初装均优先使用单独加密保存的 `keycloak-admin.enc` 注入 Keycloak 初始密码。缺少该文件的旧版配置需设置 `FASRUN_STARTUP_ADMIN_PASSWORD`。启动器在本机读取配置、解密并注入 Docker Compose 子进程的环境。默认使用 `deploy/keycloak/generated`，自定义目录时设置 `FASRUN_STARTUP_DIR`。使用自定义飞书变量名时，请将其映射为 `FASRUN_FEISHU_APP_SECRET` 后启动。不要输出含密钥的环境或展开后的 Compose 配置。
 
 ```sh
 node deploy/keycloak/start.mjs
 ```
 
-在已构建的门户进程中设置 `FASRUN_PORTAL_SESSION_SECRET`（至少 32 个字符的高熵随机值）。完整联调还需设置 `FASRUN_PORTAL_CORE_URL`，并在 Core 设置与下文相同的 `FASRUN_CORE_OIDC_ISSUER`。门户无需读取飞书密钥或应急密码。
+在已构建的门户进程中设置 `FASRUN_PORTAL_SESSION_SECRET`（至少 32 个字符的高熵随机值）。完整联调还需设置 `FASRUN_PORTAL_CORE_URL`，并在 Core 设置与下文相同的 `FASRUN_CORE_OIDC_ISSUER`。门户无需读取飞书密钥或超级管理员密码。
 
 ```sh
 export FASRUN_PORTAL_BASE_URL=http://127.0.0.1:7013
@@ -61,12 +88,12 @@ export FASRUN_OIDC_ISSUER=http://127.0.0.1:8080/realms/fasrun
 pnpm --filter @fasrun/fasrun-portal-web start
 ```
 
-打开 `http://127.0.0.1:7013/`，按所选来源登录，也可使用 `/auth/login?idp_hint=slack` 或 `/auth/login?idp_hint=feishu`。成员登录后进入工作台，只有平台管理权限的应急账号进入管理控制台。未配置 Core 时门户从已验证的角色声明计算内置权限，不提供业务 API 代理。会话保存在单个门户进程内，重启后需重新登录。
+打开 `http://127.0.0.1:7013/`，按所选来源登录，也可使用 `/auth/login?idp_hint=slack` 或 `/auth/login?idp_hint=feishu`。成员登录后进入工作台，只有平台管理权限的系统超级管理员账号进入管理控制台。未配置 Core 时门户从已验证的角色声明计算内置权限，不提供业务 API 代理。会话保存在单个门户进程内，重启后需重新登录。
 
 ## 部署注意事项
 
 - Compose 仅用于本机联调。镜像基于 Keycloak 26.8.2，内含与飞书 v1 接口交互的适配器，升级 Keycloak 时需重新构建并验证。适配器处理 `fasrun` Realm 的 `feishu`，通过应用凭据换取授权并按 `open_id` 匹配预先绑定的账号。
-- Helm 默认关闭 Realm 导入。启用 `keycloak.realmImport.enabled` 时，将 `keycloak.image` 指向本目录 Dockerfile 构建的镜像，配置 `keycloak.theme`、`keycloak.realmImport.configMapName`（键 `realm-fasrun.json`）和 `keycloak.realmImport.secretName`（应急密码和所选应用的两个凭据，使用同名键。Slack 需设置 `keycloak.realmImport.provider=slack`）。
+- Helm 默认关闭 Realm 导入。启用 `keycloak.realmImport.enabled` 时，将 `keycloak.image` 指向本目录 Dockerfile 构建的镜像，配置 `keycloak.theme`、`keycloak.realmImport.configMapName`（键 `realm-fasrun.json`）和 `keycloak.realmImport.secretName`（超级管理员密码和所选应用的两个凭据，使用同名键。Slack 需设置 `keycloak.realmImport.provider=slack`）。
 - [Keycloak 启动导入](https://www.keycloak.org/server/importExport)会跳过已有 Realm。向导更新本地文件和已连接的数据库后，需在 Keycloak 中同步修改已有客户端、身份源或用户绑定。请保留已有数据卷。
 
 ## 身份邮件与工作台邮件

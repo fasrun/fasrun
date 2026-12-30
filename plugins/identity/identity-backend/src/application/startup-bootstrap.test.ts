@@ -23,3 +23,22 @@ it('seeds directory names unless an explicit account name takes priority', () =>
     startupPlan({ users, accountNames: { org_admin: '林舟' } }).accounts.find((a) => a.role === 'org_admin')?.name,
   ).toBe('林舟');
 });
+
+it('normalizes the platform login and keeps the stable platform subject across customizations', () => {
+  const preset = startupPlan().accounts[0]!;
+  expect(preset).toMatchObject({ name: '系统超级管理员', username: 'fasrun-admin' });
+  const plan = startupPlan({
+    adminUsername: ' Admin ',
+    adminEmail: 'Admin@Example.org',
+    firstAdminIsPlatformAdmin: true,
+  });
+  expect(plan.accounts[0]).toMatchObject({ username: 'admin', email: 'admin@example.org', memberId: preset.memberId });
+  expect(plan.accounts[1]?.email).toBe('admin@example.org');
+  expect(
+    startupPlan({ adminEmail: 'admin@example.org', firstAdminIsPlatformAdmin: false }).accounts[1]?.email,
+  ).not.toBe('admin@example.org');
+  for (const adminUsername of ['org_admin', 'service-account-sync', ' bad id ', '../admin', ''])
+    expect(() => startupPlan({ adminUsername })).toThrow();
+  for (const adminEmail of ['invalid', 'bad@a.invalid', 'a@example.com\nfoo'])
+    expect(() => startupPlan({ adminEmail })).toThrow();
+});

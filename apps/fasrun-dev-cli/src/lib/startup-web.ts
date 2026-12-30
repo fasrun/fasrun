@@ -44,6 +44,7 @@ export async function startWizard(options: StartupOptions, env: NodeJS.ProcessEn
   const deadline = Date.now() + 15 * 60 * 1000;
   let origin = '';
   const feishuKey = options.feishuSecretEnv ?? 'FASRUN_FEISHU_APP_SECRET';
+  let initialPassword = '';
   let installed: StartupOptions | undefined;
   let draft: StartupOptions = { ...options, feishuAppId: options.feishuAppId || env.FASRUN_FEISHU_APP_ID || '' };
   let retry: { id: string; secret: string } | undefined;
@@ -252,6 +253,9 @@ export async function startWizard(options: StartupOptions, env: NodeJS.ProcessEn
         installed = saved;
         draft = {
           ...options,
+          adminUsername: saved.adminUsername ?? 'fasrun-admin',
+          adminEmail: saved.adminEmail ?? '',
+          firstAdminIsPlatformAdmin: saved.firstAdminIsPlatformAdmin ?? false,
           deferLogin: saved.deferLogin ?? false,
           orgName,
           orgSlug,
@@ -276,6 +280,11 @@ export async function startWizard(options: StartupOptions, env: NodeJS.ProcessEn
       for (const role of roleKeys) if (get(role)) accountNames[role] = get(role);
       const next = {
         ...draft,
+        adminUsername: get('adminUsername') || draft.adminUsername || 'fasrun-admin',
+        adminEmail: data.has('adminEmail') ? get('adminEmail') : (draft.adminEmail ?? ''),
+        firstAdminIsPlatformAdmin: installed
+          ? !!installed.firstAdminIsPlatformAdmin
+          : data.has('firstAdminIsPlatformAdmin'),
         accountNames,
         orgName: get('orgName'),
         orgSlug: get('orgSlug'),
@@ -292,7 +301,17 @@ export async function startWizard(options: StartupOptions, env: NodeJS.ProcessEn
         if (installed?.orgSlug) next.orgSlug = installed.orgSlug;
       } catch {
         res.statusCode = 400;
-        return res.end(accounts(draft, deadline, '请检查账号名称、组织标识和服务地址。'));
+        return res.end(
+          accounts(draft, deadline, '请检查账号名称、超级管理员用户名与邮箱、组织标识和服务地址。', !!installed),
+        );
+      }
+      if (!installed) {
+        const secret = data.get('adminPassword') || '';
+        if (secret && (secret.length < 16 || secret.length > 256 || !secret.trim() || /[\r\n\0]/.test(secret))) {
+          res.statusCode = 400;
+          return res.end(accounts(next, deadline, '初始密码需为 16 至 256 个字符。'));
+        }
+        initialPassword = secret;
       }
       draft = next;
       linking = true;
@@ -347,7 +366,7 @@ export async function startWizard(options: StartupOptions, env: NodeJS.ProcessEn
         grant = undefined;
         pending = '';
         draft = {
-          ...options,
+          ...draft,
           provider,
           accountNames: draft.accountNames ?? {},
           orgName: draft.orgName ?? '灵控智能',
@@ -373,7 +392,8 @@ export async function startWizard(options: StartupOptions, env: NodeJS.ProcessEn
       const oldId = slack ? draft.slackClientId : draft.feishuAppId;
       const users: NonNullable<StartupOptions['users']> = {};
       const next = {
-        ...options,
+        ...draft,
+        firstAdminIsPlatformAdmin: draft.firstAdminIsPlatformAdmin ?? false,
         accountNames: draft.accountNames ?? {},
         orgName: draft.orgName ?? '灵控智能',
         orgSlug: draft.orgSlug ?? 'lingkong-ai',
@@ -497,11 +517,21 @@ export async function startWizard(options: StartupOptions, env: NodeJS.ProcessEn
     busy = true;
     pending = '';
     try {
-      const result = await runStartup(draft, {
-        ...env,
-        ...(connection ? { [secretName]: connection.secret } : {}),
-        ...(slack && connection?.botToken ? { FASRUN_SLACK_BOT_TOKEN: connection.botToken } : {}),
-      });
+      let password: string | undefined;
+      const result = await runStartup(
+        {
+          ...draft,
+          onGeneratedPassword: (value) => {
+            password = value;
+          },
+        },
+        {
+          ...env,
+          ...(initialPassword ? { FASRUN_STARTUP_ADMIN_PASSWORD: initialPassword } : {}),
+          ...(connection ? { [secretName]: connection.secret } : {}),
+          ...(slack && connection?.botToken ? { FASRUN_SLACK_BOT_TOKEN: connection.botToken } : {}),
+        },
+      );
       if (connection && !connection.external) {
         const { saveCredential, readCredential } = await adapters.credentials();
         const key = prefix + connection.id;
@@ -509,19 +539,12 @@ export async function startWizard(options: StartupOptions, env: NodeJS.ProcessEn
         if (prior !== connection.secret) await saveCredential(outputDir, key, connection.secret, env);
       }
 
-      // Only a newly created administrator gets a separate, temporary Keycloak credential.
-      // Never send the local administrator's password or TOTP seed to the browser.
-      let password: string | undefined;
-      if ('totpUri' in result && result.totpUri) {
-        password = randomBytes(18).toString('base64url');
-        const { saveCredential } = await adapters.credentials();
-        await saveCredential(outputDir, 'keycloak:fasrun-admin', password, env);
-      }
+      initialPassword = '';
       finish(res);
       res.setHeader('Set-Cookie', 'fasrun_setup=; HttpOnly; SameSite=Strict; Path=/; Max-Age=0');
       res.end(
         complete(
-          draft,
+          { ...draft, adminUsername: result.plan.accounts.find((a) => a.role === 'platform_admin')!.username },
           result.mode === 'applied',
           password,
           'adminSync' in result ? result.adminSync.credential : undefined,
@@ -537,7 +560,7 @@ export async function startWizard(options: StartupOptions, env: NodeJS.ProcessEn
           t('初始化未完成', 'Setup failed'),
           '<p class="view-subtitle" role="alert">' +
             t(
-              '请确认配置目录可写，数据库和应急账号已配置，已有账号绑定未发生冲突。',
+              '请确认配置目录可写，数据库和 TOTP 主密钥已配置，已有账号绑定未发生冲突。',
               'Check output permissions, database settings, administrator credentials and existing links.',
             ) +
             '</p><a class="btn btn-secondary" href="/">' +

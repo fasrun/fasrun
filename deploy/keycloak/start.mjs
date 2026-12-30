@@ -23,7 +23,7 @@ if (!env.FASRUN_KEYCLOAK_ADMIN_CLIENT_SECRET && config.adminSyncCredential === '
 }
 if (config.adminSyncCredential && !env.FASRUN_KEYCLOAK_ADMIN_CLIENT_SECRET)
   throw new Error('请为 Keycloak 设置 FASRUN_KEYCLOAK_ADMIN_CLIENT_SECRET');
-// The Web wizard provisions a separate temporary password for the Keycloak account.
+// Startup and recovery use the same encrypted credential. Existing realms ignore import on restart.
 try {
   env.FASRUN_STARTUP_ADMIN_PASSWORD = await readCredential(dir, 'keycloak:fasrun-admin', process.env);
 } catch (error) {

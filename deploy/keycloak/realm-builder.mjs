@@ -9,6 +9,8 @@ function mapper(name, protocolMapper, config) {
 }
 export function buildRealm({ plan, portalUrl, env = process.env }) {
   const { organization, accounts, team } = plan;
+  // A dual-role installation has one login and two scoped memberships. Never issue tenant roles in a platform token.
+  const owner = plan.firstAdminIsPlatformAdmin && accounts.find((a) => a.role === 'org_admin');
   const protocolMappers = ['org_id', 'org_name', 'org_slug', 'member_id', 'team_id', 'team_name', 'roles'].map((name) =>
     mapper(name, 'oidc-usermodel-attribute-mapper', {
       'user.attribute': name,
@@ -125,6 +127,7 @@ export function buildRealm({ plan, portalUrl, env = process.env }) {
               directAccessGrantsEnabled: false,
               publicClient: false,
               serviceAccountsEnabled: true,
+              defaultClientScopes: ['basic', 'roles', 'kc-admin-api'],
               secret: '${env.FASRUN_KEYCLOAK_ADMIN_CLIENT_SECRET}',
             },
           ]
@@ -205,39 +208,43 @@ export function buildRealm({ plan, portalUrl, env = process.env }) {
             },
           ]
         : []),
-      ...accounts.map(({ memberId, username, role, name, email, subject }) => {
-        const local = role === 'platform_admin';
-        const userOrg = local ? plan.platformOrganization : organization;
-        const linked = !local && subject !== memberId;
-        return {
-          id: memberId,
-          username,
-          enabled: local || linked,
-          firstName: name,
-          email,
-          attributes: {
-            org_id: [userOrg.id],
-            org_name: [userOrg.name],
-            org_slug: [userOrg.slug],
-            member_id: [memberId],
-            roles: [role],
-            ...(local ? {} : { team_id: [team.id], team_name: [team.name] }),
-          },
-          ...(linked
-            ? {
-                federatedIdentities: [
-                  { identityProvider: plan.identityProvider.provider, userId: subject, userName: username },
-                ],
-              }
-            : {}),
-          ...(local
-            ? {
-                credentials: [{ type: 'password', value: '${env.FASRUN_STARTUP_ADMIN_PASSWORD}', temporary: true }],
-                requiredActions: ['UPDATE_PASSWORD'],
-              }
-            : {}),
-        };
-      }),
+      ...accounts
+        .filter((account) => account !== owner)
+        .map(({ memberId, username, role, name, email, subject }) => {
+          const local = role === 'platform_admin';
+          const userOrg = local ? plan.platformOrganization : organization;
+          const linkSubject = local ? (owner && owner.subject !== owner.memberId ? owner.subject : undefined) : subject;
+          const linked = !!linkSubject && linkSubject !== memberId;
+          return {
+            id: local ? (subject ?? memberId) : memberId,
+            username,
+            enabled: local || linked,
+            firstName: name,
+            email,
+            attributes: {
+              org_id: [userOrg.id],
+              ...(local && owner ? { org_ids: [userOrg.id, organization.id] } : {}),
+              org_name: [userOrg.name],
+              org_slug: [userOrg.slug],
+              member_id: [memberId],
+              roles: [role],
+              ...(local ? {} : { team_id: [team.id], team_name: [team.name] }),
+            },
+            ...(linked
+              ? {
+                  federatedIdentities: [
+                    { identityProvider: plan.identityProvider.provider, userId: linkSubject, userName: username },
+                  ],
+                }
+              : {}),
+            ...(local
+              ? {
+                  credentials: [{ type: 'password', value: '${env.FASRUN_STARTUP_ADMIN_PASSWORD}', temporary: true }],
+                  requiredActions: ['UPDATE_PASSWORD'],
+                }
+              : {}),
+          };
+        }),
     ],
   };
 }

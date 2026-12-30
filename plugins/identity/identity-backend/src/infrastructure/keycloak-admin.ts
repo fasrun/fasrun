@@ -11,6 +11,7 @@ interface Profile {
   roleCode: string;
 }
 interface User {
+  username?: string;
   id: string;
   email: string;
   enabled: boolean;
@@ -19,13 +20,19 @@ interface User {
   attributes?: Record<string, string[]>;
 }
 export type KeycloakAdminClient = ReturnType<typeof createKeycloakAdminClient>;
-export function createKeycloakAdminClient(issuer: string, clientId: string, secret: string, send = fetch) {
+export function createKeycloakAdminClient(
+  issuer: string,
+  clientId: string,
+  secret: string | { accessToken: string },
+  send = fetch,
+) {
   const base = issuer.replace(/\/+$/, '');
-  const users = base.replace(/\/realms\/([^/]+)$/, '/admin/realms/$1') + '/users';
+  const admin = base.replace(/\/realms\/([^/]+)$/, '/admin/realms/$1');
   const fail = () => new FasrunError(ErrorCodes.CONFLICT, 'Keycloak 同步失败，请检查服务账号权限与关联状态');
   let cached: { token: string; until: number } | undefined;
   let inFlight: Promise<string> | undefined;
   async function issue() {
+    if (typeof secret !== 'string') return secret.accessToken;
     const response = await send(base + '/protocol/openid-connect/token', {
       redirect: 'error',
       signal: AbortSignal.timeout(10000),
@@ -41,7 +48,7 @@ export function createKeycloakAdminClient(issuer: string, clientId: string, secr
     cached = { token, until: Date.now() + 1000 * (ttl - 30) };
     return token;
   }
-  async function call(path: string, method = 'GET', body?: unknown, allowMissing = false) {
+  async function call(path: string, method = 'GET', body?: unknown, allowMissing = false, resource = '/users') {
     for (let attempt = 0; attempt < 2; attempt++) {
       const token =
         cached && cached.until > Date.now()
@@ -49,7 +56,7 @@ export function createKeycloakAdminClient(issuer: string, clientId: string, secr
           : await (inFlight ??= issue().finally(() => {
               inFlight = undefined;
             }));
-      const result = await send(users + path, {
+      const result = await send(admin + resource + path, {
         redirect: 'error',
         signal: AbortSignal.timeout(10000),
         method,
@@ -89,6 +96,56 @@ export function createKeycloakAdminClient(issuer: string, clientId: string, secr
     if (!current.enabled) await call(user(id), 'PUT', { ...current, enabled: true });
   }
   return {
+    async resetStartupPassword(input: {
+      subject: string;
+      username: string;
+      password: string;
+      temporary: boolean;
+      memberId: string;
+      platformOrgId: string;
+      legacyOrgId: string;
+    }) {
+      // Address only the database-bound subject. A username or email match alone is insufficient.
+      const current = await representation(input.subject);
+      const attrs = current.attributes;
+      if (
+        !current.enabled ||
+        current.username !== input.username ||
+        attrs?.roles?.length !== 1 ||
+        attrs.roles[0] !== 'platform_admin' ||
+        attrs.org_id?.length !== 1 ||
+        attrs.member_id?.length !== 1
+      )
+        throw fail();
+      const target = user(input.subject);
+      if (attrs.org_id[0] !== input.platformOrgId || attrs.member_id[0] !== input.memberId) {
+        if (
+          input.subject === input.memberId ||
+          attrs.org_id[0] !== input.legacyOrgId ||
+          attrs.member_id[0] !== input.subject
+        )
+          throw fail();
+        await call(target, 'PUT', {
+          ...current,
+          attributes: {
+            ...attrs,
+            org_id: [input.platformOrgId],
+            org_ids: [input.platformOrgId],
+            org_name: ['Fasrun Platform'],
+            org_slug: ['fasrun-platform'],
+            member_id: [input.memberId],
+            team_id: [],
+            team_name: [],
+          },
+        });
+      }
+      await call(target + '/reset-password', 'PUT', {
+        type: 'password',
+        value: input.password,
+        temporary: input.temporary,
+      });
+      await call(target, 'DELETE', undefined, false, '/attack-detection/brute-force/users');
+    },
     async feishuIdentity(this: void, id: string, orgId: string) {
       await tenantUser(id, orgId);
       const links = (await (await call(user(id) + '/federated-identity')).json()) as {

@@ -1,3 +1,6 @@
+import { sql } from 'drizzle-orm';
+import { resetAdminPassword } from './lib/admin-password.js';
+import { verifyLocalPassword } from '@fasrun/plugin-identity-backend';
 import { randomBytes } from 'node:crypto';
 import { mkdtemp, readdir, readFile, rm, stat } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -23,7 +26,6 @@ it('initializes identity in PostgreSQL after Web confirmation and only shows the
   const env = {
     FASRUN_STARTUP_MASTER_KEY: randomBytes(32).toString('base64'),
     FASRUN_DATABASE_URL: db.appUrl,
-    FASRUN_STARTUP_ADMIN_PASSWORD: randomBytes(24).toString('base64url'),
     FASRUN_TOTP_MASTER_KEY: randomBytes(32).toString('base64'),
   };
   try {
@@ -51,6 +53,7 @@ it('initializes identity in PostgreSQL after Web confirmation and only shows the
         const unlocked = await post('/unlock', { key: await readFile(keyFile, 'utf8') });
         cookie = unlocked.headers.get('set-cookie')!.split(';')[0]!;
         const data = {
+          ...(first ? { firstAdminIsPlatformAdmin: 'on' } : {}),
           orgName: '灵控智能',
           orgSlug: 'LIKONE',
           portalUrl: 'http://127.0.0.1:17013',
@@ -82,12 +85,13 @@ it('initializes identity in PostgreSQL after Web confirmation and only shows the
         expect(html.includes('<strong>灵控智能</strong>')).toBe(true);
         expect(html.includes('的工作空间与系统账号已完成初始化，本机安装向导服务已安全关闭。')).toBe(true);
         expect(html.includes('请将以下登录回调地址')).toBe(false);
-        expect(html.includes('5 个（含应急）')).toBe(true);
+        expect(html.includes('4 个（含超管）')).toBe(true);
         expect(html.includes('已锁定关闭')).toBe(true);
         expect(html.includes('初始临时密码')).toBe(first);
         const { readCredential } = await adapters.credentials();
         const temporary = await readCredential(outputDir, 'keycloak:fasrun-admin', env);
         expect(html.includes(temporary)).toBe(first);
+        expect([/[a-z]/, /[A-Z]/, /[0-9]/, /[^a-zA-Z0-9]/].every((pattern) => pattern.test(temporary))).toBe(true);
         const realm = await readFile(join(outputDir, 'realm-fasrun.json'), 'utf8');
         const ino = (await stat(join(outputDir, 'realm-fasrun.json'))).ino;
         if (first) realmInode = ino;
@@ -103,7 +107,7 @@ it('initializes identity in PostgreSQL after Web confirmation and only shows the
         expect(realm).toContain('UPDATE_PASSWORD');
         expect(realm).not.toContain('CONFIGURE_TOTP');
         expect(html.includes('otpauth://totp/')).toBe(false);
-        expect(html.includes(env.FASRUN_STARTUP_ADMIN_PASSWORD)).toBe(false);
+        expect(html).toContain('fasrun admin reset-password');
       } finally {
         wizard.close();
       }
@@ -328,3 +332,96 @@ it.each(['lark-no-key', 'slack-bot', 'slack-oauth'])(
     }
   },
 );
+
+it('binds only the elected first organization, rotates the same secret and audits recovery without plaintext', async () => {
+  const db = await createTestDatabase(inject('fasrunPostgres'));
+  const pool = new pg.Pool({ connectionString: db.appUrl });
+  const outputDir = await mkdtemp(join(tmpdir(), 'fasrun-reset-'));
+  const key = () => randomBytes(32).toString('base64');
+  const initial = key(),
+    password = key();
+  const env = {
+    FASRUN_DATABASE_URL: db.appUrl,
+    FASRUN_STARTUP_MASTER_KEY: key(),
+    FASRUN_TOTP_MASTER_KEY: key(),
+    FASRUN_STARTUP_ADMIN_PASSWORD: initial,
+  };
+  const options = {
+    outputDir,
+    confirm: true,
+    adminUsername: 'admin',
+    adminEmail: 'owner@example.org',
+    firstAdminIsPlatformAdmin: true,
+    deferLogin: true,
+  };
+  try {
+    await runMigrations({
+      connectionString: db.ownerUrl,
+      plugins: discoverPluginMigrations(fileURLToPath(new URL('../../../', import.meta.url))),
+    });
+    const { plan } = await runStartup(options, env);
+    const database = createDatabaseService(pool, 'identity');
+    const directory = createIdentityDirectoryRepository(database);
+    const admin = plan.accounts.find((a) => a.role === 'platform_admin')!;
+    const platform = plan.platformOrganization.id;
+    const org = plan.organization.id;
+    expect((await directory.findMemberBySubject(org, admin.memberId))?.id).toBe(
+      plan.accounts.find((a) => a.role === 'org_admin')!.memberId,
+    );
+    expect((await directory.findMemberBySubject(platform, admin.memberId))?.orgId).toBe(platform);
+    expect((await directory.listMembers(org)).some((m) => m.email.startsWith('platform_admin@'))).toBe(false);
+    const local = () => directory.findByUsername(admin.username);
+    const { readCredential } = await adapters.credentials();
+    const encrypted = () => readCredential(outputDir, 'keycloak:fasrun-admin', env);
+    expect(await encrypted()).toBe(initial);
+    expect(verifyLocalPassword(initial, (await local())!.passwordHash)).toBe(true);
+    const calls: string[] = [];
+    const send: typeof fetch = async (url, init) => {
+      const request = new Request(url, init);
+      const path = new URL(request.url).pathname;
+      calls.push(String(init?.method) + ' ' + path);
+      if (path.endsWith('/token')) return Response.json({ access_token: 'test', expires_in: 100 });
+      if (init?.method === 'GET')
+        return Response.json({
+          id: admin.memberId,
+          username: 'admin',
+          enabled: true,
+          attributes: { member_id: [admin.memberId], org_id: [platform], roles: ['platform_admin'] },
+        });
+      if (init?.method === 'PUT')
+        expect(await request.json()).toEqual({ type: 'password', value: password, temporary: true });
+      return new Response(null, { status: 204 });
+    };
+    const request = { outputDir, username: 'admin', password, temporary: true };
+    await expect(resetAdminPassword({ ...request, username: 'member' }, env, send)).rejects.toThrow('不匹配');
+    expect(calls).toEqual([]);
+    await expect(resetAdminPassword(request, env, () => Promise.reject(new Error(password)))).rejects.toThrow(
+      '重置未完成',
+    );
+    expect(await encrypted()).toBe(initial);
+    expect(verifyLocalPassword(initial, (await local())!.passwordHash)).toBe(true);
+    expect(await resetAdminPassword(request, env, send)).toEqual({ username: 'admin', temporary: true });
+    expect(calls.slice(-2)).toEqual([
+      'PUT /admin/realms/fasrun/users/' + admin.memberId + '/reset-password',
+      'DELETE /admin/realms/fasrun/attack-detection/brute-force/users/' + admin.memberId,
+    ]);
+    expect(await encrypted()).toBe(password);
+    expect(verifyLocalPassword(password, (await local())!.passwordHash)).toBe(true);
+    const logs = await database.withOrg(platform, (tx) =>
+      tx.execute(
+        sql`select action,details from governance.audit_event where org_id=${platform} and action like 'identity.super_admin_password_reset%'`,
+      ),
+    );
+    expect(logs.rows.filter((row) => row['action'] === 'identity.super_admin_password_reset')).toHaveLength(1);
+    expect(JSON.stringify(logs.rows)).not.toContain(password);
+    const rerun = await runStartup(options, env);
+    expect(await encrypted()).toBe(password);
+    expect(JSON.stringify(rerun)).not.toContain(password);
+    expect(await readFile(join(outputDir, 'startup.json'), 'utf8')).not.toContain(password);
+    await expect(runStartup({ ...options, firstAdminIsPlatformAdmin: false }, env)).rejects.toThrow('兼任');
+  } finally {
+    await pool.end();
+    await db.drop();
+    await rm(outputDir, { recursive: true, force: true });
+  }
+});

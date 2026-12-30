@@ -27,7 +27,7 @@ it('TC-PRF-003 plans without disk or DB access and writes deterministic password
     FASRUN_FEISHU_APP_SECRET: randomUUID(),
     FASRUN_STARTUP_ADMIN_PASSWORD: randomUUID(),
   };
-  const options = { outputDir, users: { org_admin: { subject: 'ou_test_admin' } } };
+  const options = { outputDir, firstAdminIsPlatformAdmin: false, users: { org_admin: { subject: 'ou_test_admin' } } };
   const preview = await runStartup(options, env);
   expect(preview.mode).toBe('plan');
   expect(preview.plan.organization).toMatchObject({ name: '灵控智能', slug: 'lingkong-ai' });
@@ -178,7 +178,13 @@ it('requires a single-use local unlock and an explicit reviewed plan before appl
     expect(await (await fetch(origin)).text()).not.toContain('pbcopy');
     expect((await post('/unlock', { key })).status).toBe(403);
     expect((await post('/apply', { confirm: 'true' }, cookie)).status).toBe(403);
+    const password = randomUUID();
+    const form = await (await fetch(origin, { headers: { cookie } })).text();
+    expect(form).toContain('name="firstAdminIsPlatformAdmin" checked');
     const accountData = {
+      adminUsername: 'admin',
+      adminEmail: 'super@example.org',
+      adminPassword: password,
       orgName: '灵控智能',
       orgSlug: 'LingKong-AI',
       org_admin: '李明',
@@ -219,7 +225,9 @@ it('requires a single-use local unlock and an explicit reviewed plan before appl
     expect(html.match(/class="bind-badge is-pending"/g)).toHaveLength(4);
     expect(html).toContain('>暂不关联</span>');
     expect(html).toContain('LingKong-AI');
-    expect(html).toContain('<code>fasrun-admin</code>');
+    expect(html).toContain('<code>admin</code>');
+    expect(html).toContain('super@example.org');
+    expect(html.includes(password)).toBe(false);
     expect(html).toContain('账号和密码');
     expect(html).toContain('一次性解锁码已失效');
     expect(html).toContain('确认并开始初始化</span></button>');
@@ -238,6 +246,10 @@ it('requires a single-use local unlock and an explicit reviewed plan before appl
     };
     expect(JSON.parse(readFileSync(join(outputDir, 'startup.json'), 'utf8'))).toMatchObject({ orgSlug: 'LingKong-AI' });
     expect(localRealm.identityProviders).toEqual([]);
+    expect(finished.includes(password)).toBe(false);
+    const { readCredential } = await adapters.credentials();
+    expect((await readCredential(outputDir, 'keycloak:fasrun-admin', {})) === password).toBe(true);
+    expect(localRealm.users).toContainEqual(expect.objectContaining({ username: 'admin', email: 'super@example.org' }));
     expect(localRealm.users.find((user) => user.username === 'org_admin')).toMatchObject({
       firstName: '李明',
       enabled: false,
@@ -548,7 +560,12 @@ it('generates a confidential directory client without persisting its secret and 
   const realm = JSON.parse(raw) as { registrationAllowed: boolean; clients: object[]; users: object[] };
   expect(realm.registrationAllowed).toBe(false);
   expect(realm.clients).toContainEqual(
-    expect.objectContaining({ clientId: 'fasrun-admin-sync', publicClient: false, serviceAccountsEnabled: true }),
+    expect.objectContaining({
+      clientId: 'fasrun-admin-sync',
+      publicClient: false,
+      serviceAccountsEnabled: true,
+      defaultClientScopes: ['basic', 'roles', 'kc-admin-api'],
+    }),
   );
   expect(realm.users).toContainEqual(
     expect.objectContaining({

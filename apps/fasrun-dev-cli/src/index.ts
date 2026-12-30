@@ -2,6 +2,7 @@
 // for problems found before a command runs.
 import { readFileSync } from 'node:fs';
 import { flush, run } from '@oclif/core';
+import AdminResetPassword from './commands/admin-reset-password.js';
 import Check from './commands/check.js';
 import Init from './commands/init.js';
 import Login from './commands/login.js';
@@ -24,9 +25,10 @@ import TodoAnswer from './commands/todo-answer.js';
 import Todo from './commands/todo.js';
 import WorkStart from './commands/work-start.js';
 import WorkStatus from './commands/work-status.js';
-import { describeFailure, ExitCode, failureEnvelope } from './errors.js';
+import { CliError, describeFailure, ExitCode, failureEnvelope } from './errors.js';
 
 export const COMMANDS = {
+  'admin:reset-password': AdminResetPassword,
   check: Check,
   init: Init,
   login: Login,
@@ -56,7 +58,7 @@ const { version } = JSON.parse(readFileSync(new URL('../package.json', import.me
   version: string;
 };
 
-/** Runs the command line and returns the exit code; writes only to stdout and stderr, never reads stdin. */
+/** Runs the command line and returns the exit code; secret prompts are limited to interactive terminals. */
 export async function main(argv: readonly string[]): Promise<number> {
   const json = argv.includes('--json');
   if (argv.includes('--version') || (argv.length === 1 && argv[0] === '-v')) {
@@ -66,6 +68,16 @@ export async function main(argv: readonly string[]): Promise<number> {
     return ExitCode.OK;
   }
   try {
+    // Reject inline secrets before the argument parser can echo them in diagnostics.
+    if (
+      ['startup', 'admin', 'admin:reset-password'].includes(argv[0] ?? '') &&
+      argv.some(
+        (arg, i) =>
+          /^--(?:admin-password=|(?:new-)?password(?:=|$))/.test(arg) ||
+          (arg === '--admin-password' && argv[i + 1] && !argv[i + 1]?.startsWith('-')),
+      )
+    )
+      throw new CliError('FASRUN_USAGE', '请通过终端隐藏输入或环境变量提供密码');
     await run([...argv], import.meta.url);
     await flush();
     return ExitCode.OK;

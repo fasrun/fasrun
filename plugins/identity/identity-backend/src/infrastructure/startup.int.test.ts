@@ -1,4 +1,4 @@
-import { randomBytes } from 'node:crypto';
+import { createHash, randomBytes } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import {
   createDatabaseService,
@@ -131,6 +131,87 @@ it('TC-PRF-003 bootstraps once under fasrun_app RLS and never grants auditor to 
     ).rejects.toThrow(/conflict/i);
   } finally {
     await pool.end();
+    await db.drop();
+  }
+});
+
+it('moves only the known historical bootstrap identity, keeps manual names, enforces SoD and never promotes on replay', async () => {
+  const db = await createTestDatabase(inject('fasrunPostgres'));
+  const pool = new pg.Pool({ connectionString: db.appUrl });
+  const owner = new pg.Pool({ connectionString: db.ownerUrl });
+  try {
+    await runMigrations({
+      connectionString: db.ownerUrl,
+      plugins: discoverPluginMigrations(fileURLToPath(new URL('../../../../..', import.meta.url))),
+    });
+    const database = createDatabaseService(pool, 'identity');
+    const directory = createIdentityDirectoryRepository(database);
+    const rbac = createRbacRepository(database);
+    const audit = createPostgresAuditService(pool);
+    const { plan } = await runStartupBootstrap(
+      { firstAdminIsPlatformAdmin: false },
+      { database, audit, password: randomBytes(20).toString('hex'), masterKey32: randomBytes(32) },
+    );
+    const org = plan.organization.id;
+    const platform = plan.platformOrganization.id;
+    const admin = plan.accounts.find((a) => a.role === 'platform_admin')!;
+    const first = plan.accounts.find((a) => a.role === 'org_admin')!;
+    expect(await directory.findMemberBySubject(org, admin.memberId)).toBeUndefined();
+    expect(await directory.findMemberBySubject(platform, first.memberId)).toBeUndefined();
+    const legacyId =
+      'mem_' +
+      createHash('sha256').update('fasrun:startup:lingkong-ai:platform_admin').digest('hex').slice(0, 26).toUpperCase();
+    const createdBy = 'system:startup';
+    await owner.query('delete from identity.role_assignment where org_id=$1 and member_id=$2', [
+      platform,
+      admin.memberId,
+    ]);
+    await owner.query('delete from identity.member where org_id=$1 and id=$2', [platform, admin.memberId]);
+    await owner.query('delete from identity.organization where id=$1', [platform]);
+    await directory.createMember({
+      orgId: org,
+      id: legacyId,
+      name: '应急管理员',
+      source: 'local',
+      externalSubject: legacyId,
+      email: 'platform_admin@lingkong-ai.invalid',
+      createdBy,
+    });
+    await rbac.insertRoleAssignment({
+      orgId: org,
+      memberId: legacyId,
+      roleCode: 'platform_admin',
+      scopeType: 'platform',
+      scopeRefId: platform,
+      createdBy,
+    });
+    const repeat = () => runStartupBootstrap({ firstAdminIsPlatformAdmin: true }, { database, audit });
+    const result = await repeat();
+    expect(result.plan.firstAdminIsPlatformAdmin).toBe(false);
+    expect((await directory.getMemberById(org, legacyId))?.deactivatedAt).toBeTruthy();
+    expect(await rbac.listActiveRoleAssignments(org, legacyId)).toHaveLength(0);
+    expect(await directory.findMemberBySubject(platform, legacyId)).toMatchObject({
+      id: admin.memberId,
+      name: '系统超级管理员',
+    });
+    expect((await repeat()).changed).toBe(false);
+    await owner.query('update identity.member set name=$1,version=version+1 where id=$2', [
+      '自定义名称',
+      admin.memberId,
+    ]);
+    expect((await repeat()).plan.accounts[0]?.name).toBe('自定义名称');
+    await rbac.insertRoleAssignment({
+      orgId: platform,
+      memberId: admin.memberId,
+      roleCode: 'platform_auditor',
+      scopeType: 'platform',
+      scopeRefId: platform,
+      createdBy,
+    });
+    await expect(repeat()).rejects.toThrow('Conflicting platform roles');
+  } finally {
+    await pool.end();
+    await owner.end();
     await db.drop();
   }
 });

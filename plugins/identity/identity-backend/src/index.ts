@@ -162,6 +162,7 @@ export {
 } from './starter/plugin.js';
 export {
   runStartupBootstrap,
+  resetStartupAdminPassword,
   startupPlan,
   type StartupBootstrapPlan,
   type StartupInput,
