@@ -412,7 +412,8 @@ it.each(['light', 'dark'] as const)(
           );
         if (path.endsWith('/me/preferences')) {
           const member = active.user.memberId;
-          if (typeof options?.body === 'string') prefs.set(member, JSON.parse(options.body) as object);
+          if (typeof options?.body === 'string')
+            prefs.set(member, { ...prefs.get(member), ...(JSON.parse(options.body) as object) });
           return respond({
             preferences:
               prefs.get(member) ??
@@ -1836,7 +1837,20 @@ it.each(['light', 'dark'] as const)(
       expect(
         get('settings-tab-connections')?.querySelectorAll('select,#personal-timezone').length,
       ).toBeGreaterThanOrEqual(3);
+      expect(get('notification-navigation')?.getAttribute('aria-checked')).toBe('true');
+      await press(get('notification-navigation'));
+      expect(get('notification-navigation')?.getAttribute('aria-checked')).toBe('false');
+      expect(prefs.get(active.user.memberId)).toMatchObject({ navigateOnNotificationClick: false });
+      notices[1]!.readAt = null;
       await render('/');
+      await press(get('sidebar-notifications-btn'));
+      const mutedDrawer = get('notifications-drawer')!;
+      expect(mutedDrawer.querySelector('.fr-notice-link')).toBeNull();
+      await press(mutedDrawer.querySelector<HTMLElement>('.notice-body'));
+      expect(notices[1]?.readAt).toBeTruthy();
+      expect(get('notifications-drawer')).toBeTruthy();
+      expect(get('page-member-machines')).toBeNull();
+      await press(el.querySelector('.fr-drawer-close'));
       expect(el.querySelector('.hb-brand')).toBeNull();
       expect(get('workbench-count-definition')?.textContent).toContain('每 60 秒自动刷新');
       expect(el.querySelector('.hb-greeting .hb-online')).toBeTruthy();

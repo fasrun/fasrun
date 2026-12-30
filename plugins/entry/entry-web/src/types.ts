@@ -56,6 +56,7 @@ export interface WorkbenchStateSnapshot {
   readonly works: readonly WorkbenchWorkSummary[];
   readonly todos: readonly TodoItem[];
   readonly notifications: readonly NotificationItem[];
+  readonly navigateOnNotificationClick?: boolean;
   readonly nodes: readonly WorkbenchNodeSummary[];
   readonly repos: readonly WorkbenchRepoSummary[];
   readonly searchRemote?: (q: string, signal: AbortSignal) => Promise<readonly WorkbenchSearchCorpusItem[]>;

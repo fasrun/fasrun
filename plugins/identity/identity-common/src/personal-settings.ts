@@ -66,6 +66,7 @@ const clockTime = z
   .regex(/^([01]\d|2[0-3]):[0-5]\d$/)
   .nullable();
 const preferenceOptions = z.object({
+  navigateOnNotificationClick: z.boolean().optional(),
   onboarding: z
     .object({
       welcomedAt: z.string().datetime().nullable(),

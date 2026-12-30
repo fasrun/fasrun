@@ -37,7 +37,7 @@ import {
   type WorkbenchSummary,
 } from './api/portal-api.js';
 import { useShell } from './shell/use-shell.js';
-import { ProfileCenter } from './shell/ProfileCenter.js';
+import { ProfileCenter, useNotificationNavigation } from './shell/ProfileCenter.js';
 import { NotificationDrawer, QuotaDrawer } from './shell/details.js';
 import { createFrontendAppRegistry, groupShellNav } from '@fasrun/frontend-app';
 import {
@@ -598,12 +598,15 @@ function Workspace({
       toast({ id: 'budget-readonly', tone: 'info', message: msg('已切换为「普通成员」（团队预算只读）') });
     }
   }, [authSession, currentPath, demoRole, msg, toast]);
+  const notificationNavigation = useNotificationNavigation(JSON.stringify([orgId, persona.memberId]), live, notify);
+  const navigateOnNotificationClick = notificationNavigation.enabled;
   const inbox = useTenantNotifications(
     standalone ? undefined : authSession,
     currentPath,
     panel === 'notifications',
     notify,
     toast,
+    navigateOnNotificationClick,
   );
   const [tip, setTip] = useState<{ text: string; x: number; y: number } | null>(null);
   useEffect(() => {
@@ -925,6 +928,7 @@ function Workspace({
       works,
       todos,
       notifications,
+      navigateOnNotificationClick,
       nodes,
       repos,
       ...(authSession && !standalone
@@ -944,6 +948,7 @@ function Workspace({
     allPortalWorks,
     allTodos,
     allNotifications,
+    navigateOnNotificationClick,
     recentSearch,
     authSession,
     standalone,
@@ -2522,6 +2527,7 @@ function Workspace({
   const [assistantRevision, refreshAssistant] = useState(0);
   const [agentState, reportAgent] = useState<AgentState>();
   const profileProps = {
+    notificationNavigation,
     memberId: persona.memberId,
     notify,
     name: persona.displayName,

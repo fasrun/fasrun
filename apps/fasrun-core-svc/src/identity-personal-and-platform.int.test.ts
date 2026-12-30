@@ -286,6 +286,8 @@ describe('Personal Settings, <= 90-Day PAT, Logout & Platform Admin Isolation (T
           })
         ).statusCode,
       ).toBe(200);
+    expect((await prefs()).navigateOnNotificationClick).toBe(true);
+    expect((await prefs({ navigateOnNotificationClick: false })).navigateOnNotificationClick).toBe(false);
     await prefs({ theme: 'dark' });
     await zone('Asia/Tokyo');
     expect(await prefs()).toMatchObject({ timezone: 'Asia/Tokyo', timezoneSource: 'organization' });
@@ -337,7 +339,15 @@ describe('Personal Settings, <= 90-Day PAT, Logout & Platform Admin Isolation (T
           headers: authHeaders('sess-dev-browser'),
         })
       ).json(),
-    ).toMatchObject({ preferences: { onboarding, mail: { ...mail, timezone: 'Asia/Tokyo' }, theme: 'dark' } });
+    ).toMatchObject({
+      preferences: {
+        onboarding,
+        mail: { ...mail, timezone: 'Asia/Tokyo' },
+        theme: 'dark',
+        navigateOnNotificationClick: false,
+      },
+    });
+    expect((await prefs({ navigateOnNotificationClick: true })).navigateOnNotificationClick).toBe(true);
     // 120-day PAT rejected with 422 identity.pat_ttl_exceeded
     const pat120Res = await host.backend.server.inject({
       method: 'POST',

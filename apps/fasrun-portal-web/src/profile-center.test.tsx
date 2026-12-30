@@ -46,6 +46,7 @@ it('uses member APIs, enforces token lifetime, forgets plaintext and saves notif
       await Promise.resolve();
     });
   const props = {
+    notificationNavigation: { enabled: true, disabled: false, failed: false, toggle: vi.fn(), retry: vi.fn() },
     notify: vi.fn(),
     name: '陈月',
     provider: 'feishu',
@@ -218,6 +219,13 @@ it('localizes mail controls in dark mode and saves the selected IANA zone at bot
           <FasrunLocaleContext.Provider value="en">
             <ProfileCenter
               initial="notifications"
+              notificationNavigation={{
+                enabled: true,
+                disabled: false,
+                failed: false,
+                toggle: vi.fn(),
+                retry: vi.fn(),
+              }}
               live
               name="Test"
               email="test@example.com"

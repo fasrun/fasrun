@@ -193,6 +193,7 @@ export function createPersonalSettingsService(options: CreatePersonalSettingsSer
         organizationTimezone,
         timezoneSource: 'organization',
         timezoneExplicit: false,
+        navigateOnNotificationClick: true,
         theme: 'system',
         defaultOrgId: orgId,
         defaultTeamId: null,
@@ -215,7 +216,12 @@ export function createPersonalSettingsService(options: CreatePersonalSettingsSer
       const saved = await options.repository.upsertMemberPreference({
         orgId: input.orgId,
         memberId: input.memberId,
-        options: { mail: parsed.mail, onboarding: parsed.onboarding, timezoneExplicit },
+        options: {
+          mail: parsed.mail,
+          onboarding: parsed.onboarding,
+          navigateOnNotificationClick: parsed.navigateOnNotificationClick,
+          timezoneExplicit,
+        },
         timezone: timezoneExplicit
           ? (parsed.timezone ?? existing?.timezone ?? organizationTimezone)
           : organizationTimezone,
@@ -532,6 +538,7 @@ function effectivePreference(pref: MemberPreference, organizationTimezone: strin
   const timezone = timezoneExplicit ? pref.timezone : organizationTimezone;
   return {
     ...pref,
+    navigateOnNotificationClick: pref.navigateOnNotificationClick ?? true,
     timezoneExplicit,
     timezone,
     organizationTimezone,

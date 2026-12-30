@@ -141,6 +141,7 @@ export function useTenantNotifications(
   open: boolean,
   notify: Notify,
   toast: (item: ShellToast) => void,
+  navigateOnNotificationClick = true,
 ) {
   const msg = repositoryMessages(useFasrunLocale());
   const [page, setPage] = useState<{
@@ -455,6 +456,7 @@ export function useTenantNotifications(
   );
   return {
     notifications,
+    navigateOnNotificationClick,
     counts,
     unread,
     loading: loading || (!!active && page.key !== key && !error),

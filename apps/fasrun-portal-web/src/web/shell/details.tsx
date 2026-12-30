@@ -237,7 +237,8 @@ export function NotificationDrawer({
   readAll?: (category: NotificationCategory) => void;
   change?: (id: string, action: 'archive') => void;
   filterList?: (value: string) => void;
-  state: Pick<WorkbenchStateSnapshot, 'notifications'> & Partial<Pick<WorkbenchStateSnapshot, 'works'>>;
+  state: Pick<WorkbenchStateSnapshot, 'notifications' | 'navigateOnNotificationClick'> &
+    Partial<Pick<WorkbenchStateSnapshot, 'works'>>;
   busy?: boolean;
   retry?: (() => void) | undefined;
   login?: (() => void) | undefined;
@@ -254,6 +255,7 @@ export function NotificationDrawer({
   );
   const { tabs, selected: visible, category, panelProps } = useNotificationTabs(items, true, counts);
   function destinationFor(n: (typeof visible)[number]) {
+    if (state.navigateOnNotificationClick === false) return undefined;
     if (!n.actionUrl && n.workId && !(canVisit ?? state.works?.some((w) => w.id === n.workId))) return undefined;
     return notificationDestination(n);
   }

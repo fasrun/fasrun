@@ -38,6 +38,7 @@ import { repositoryMessages } from '../repository-messages.js';
 const tabs = ['profile', 'pat', 'security', 'notifications'] as const;
 type Tab = (typeof tabs)[number];
 type Props = {
+  notificationNavigation: ReturnType<typeof useNotificationNavigation>;
   notify: (message: string, tone: 'success' | 'error') => void;
   memberId?: string;
   name: string;
@@ -79,7 +80,61 @@ function useText() {
   const locale = useFasrunLocale();
   return (zh: string, en: string, tw: string) => (locale === 'en' ? en : locale === 'zh-TW' ? tw : zh);
 }
+export function useNotificationNavigation(scope: string, live: boolean, notify: Props['notify']) {
+  const t = useText();
+  const [preference, set] = useState<{ scope: string; enabled: boolean; saving?: boolean }>();
+  const [retry, reload] = useState(0);
+  const [failed, fail] = useState(false);
+  useEffect(() => {
+    let active = true;
+    fail(false);
+    if (!live) {
+      set({ scope, enabled: true });
+      return;
+    }
+    set(undefined);
+    void api
+      .preferences()
+      .then((pref) => {
+        if (active) set({ scope, enabled: pref.navigateOnNotificationClick ?? true });
+      })
+      .catch(() => {
+        if (active) fail(true);
+      });
+    return () => {
+      active = false;
+    };
+  }, [scope, live, retry]);
+  const enabled = preference?.scope === scope && preference.enabled;
+  const toggle = async () => {
+    if (preference?.scope !== scope || preference.saving) return;
+    set({ scope, enabled, saving: true });
+    try {
+      if (live) await api.savePreferences({ navigateOnNotificationClick: !enabled });
+      set((prev) => (prev?.scope === scope ? { scope, enabled: !enabled } : prev));
+    } catch {
+      set((prev) => (prev?.scope === scope ? { scope, enabled } : prev));
+      notify(
+        t(
+          '无法保存通知跳转设置，请重试。',
+          'Could not save the notification setting. Please retry.',
+          '無法儲存通知跳轉設定，請重試。',
+        ),
+        'error',
+      );
+    }
+  };
+  return {
+    enabled,
+    disabled: preference?.scope !== scope || !!preference.saving,
+    toggle,
+    failed,
+    retry: () => reload((n) => n + 1),
+  };
+}
+
 export function ProfileCenter(props: Props) {
+  const navigation = props.notificationNavigation;
   const { name, email, summary, theme, toggle, logout, close, live, permissions, notify } = props;
   const [full, setFull] = useState(!!props.full);
   const locale = useFasrunLocale();
@@ -604,6 +659,38 @@ export function ProfileCenter(props: Props) {
           <div className="pc-item fr-section-heading">
             <b>{t('通知', 'Notifications', '通知')}</b>
             <small>{t('按事项类型选择渠道', 'Choose channels by event', '依事項類型選擇管道')}</small>
+          </div>
+          <div className="pc-item">
+            <div>
+              <b id="pc-notification-navigation">
+                {t('点击通知时跳转', 'Open linked pages on notification click', '點擊通知時跳轉')}
+              </b>
+              <small id="pc-notification-navigation-help">
+                {t(
+                  '关闭后，点击通知只标为已读，停留在当前页面。',
+                  'When off, clicking a notification only marks it as read.',
+                  '關閉後，點擊通知只標為已讀，停留在目前頁面。',
+                )}
+              </small>
+            </div>
+            {navigation.failed ? (
+              <button type="button" onClick={navigation.retry}>
+                {t('重新加载', 'Retry', '重新載入')}
+              </button>
+            ) : (
+              <button
+                type="button"
+                role="switch"
+                aria-labelledby="pc-notification-navigation"
+                aria-describedby="pc-notification-navigation-help"
+                data-testid="notification-navigation"
+                aria-checked={navigation.enabled}
+                disabled={navigation.disabled}
+                onClick={() => void navigation.toggle()}
+              >
+                <span aria-hidden="true" className="pc-track" />
+              </button>
+            )}
           </div>
           {data && (
             <table>

@@ -35,7 +35,7 @@ export interface NotificationsPageProps {
   onChange?: (id: string, action: 'unread' | 'archive' | 'restore') => void;
   readonly onReadTeam?: (ids: string[]) => void;
   readonly currentTeamId?: string | null;
-  readonly state: Pick<WorkbenchStateSnapshot, 'notifications'>;
+  readonly state: Pick<WorkbenchStateSnapshot, 'notifications' | 'navigateOnNotificationClick'>;
   readonly busy?: boolean;
   readonly onRefresh?: () => void;
   readonly onOpenWork?: ((id: string) => void) | undefined;
@@ -84,8 +84,10 @@ export function NotificationsPage({
     if (filter === 'archived') params.set('includeArchived', 'true');
     onFilter?.(params.toString());
   }, [category, filter, alertsOnly, onFilter]);
+  const navigateOnClick = state.navigateOnNotificationClick !== false;
   function open(item: NotificationItem) {
     if (!item.readAt) actions.markNotificationRead(item.id);
+    if (!navigateOnClick) return;
     const target = notificationDestination(item);
     if (!item.actionUrl && item.workId && onOpenWork) onOpenWork(item.workId);
     else if (target) onNavigate(target);
@@ -183,7 +185,7 @@ export function NotificationsPage({
                 <NotificationContent item={item} />
                 <DeliveryFailures item={item} />
                 <div className="notice-actions">
-                  {notificationDestination(item) && (
+                  {navigateOnClick && notificationDestination(item) && (
                     <button type="button" onClick={() => open(item)}>
                       {item.actionLabel ?? msg(item.workId && !item.actionUrl ? '查看工作' : '查看详情')}
                     </button>

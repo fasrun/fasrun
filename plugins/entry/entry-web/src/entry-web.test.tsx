@@ -467,6 +467,36 @@ describe('@fasrun/plugin-entry-web B2/B7/B16/B17/B18 components', () => {
       }
     },
   );
+  it('only reads notifications when click navigation is off, including work shortcuts', () => {
+    const markNotificationRead = vi.fn(),
+      onNavigate = vi.fn(),
+      onOpenWork = vi.fn();
+    const notifications = ['/machines?node=NOD-002', null].map((actionUrl, i) => ({
+      ...buildMainOrgState().notifications[0]!,
+      id: String(i),
+      workId: 'wrk_1',
+      actionUrl,
+      readAt: null,
+    }));
+    const { container, unmount } = renderElement(
+      <FasrunThemeProvider theme="dark">
+        <NotificationsPage
+          state={{ notifications, navigateOnNotificationClick: false }}
+          actions={{ ...buildMockActions(), markNotificationRead }}
+          onNavigate={onNavigate}
+          onOpenWork={onOpenWork}
+        />
+      </FasrunThemeProvider>,
+    );
+    try {
+      act(() => container.querySelectorAll<HTMLElement>('.notice-body').forEach((node) => node.click()));
+      expect(markNotificationRead).toHaveBeenCalledTimes(2);
+      expect(onNavigate).not.toHaveBeenCalled();
+      expect(onOpenWork).not.toHaveBeenCalled();
+    } finally {
+      unmount();
+    }
+  });
   it('follows the selected team including account notices without a second scope switch', () => {
     const sample = buildMainOrgState().notifications[0]!;
     const notifications = ['A', 'B', null].map((teamId) => ({
