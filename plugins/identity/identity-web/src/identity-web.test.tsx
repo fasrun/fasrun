@@ -1625,10 +1625,10 @@ it('filters organization invitation records in a dialog and opens the accepted m
   }
 });
 
-it('renders failed notifications separately and retries only the selected delivery', async () => {
+it('loads failed deliveries only in Feishu details and retries only the selected delivery', async () => {
   const read = vi
     .fn()
-    .mockResolvedValueOnce({ accountProviders: {} })
+    .mockResolvedValueOnce({ accountProviders: { feishu: true } })
     .mockResolvedValueOnce({
       items: [
         {
@@ -1651,6 +1651,10 @@ it('renders failed notifications separately and retries only the selected delive
       await Promise.resolve();
     });
     expect(container.textContent).not.toMatch(/SCIM|目录同步与关联/);
+    expect(container.querySelector('.oa-failures')).toBeNull();
+    expect(read).toHaveBeenCalledTimes(1);
+    await pressSync('查看详情');
+    expect(container.querySelector('.oa-detail .oa-failures')?.textContent).toContain('飞书投递失败记录');
     const retry = container.querySelector<HTMLButtonElement>('.oa-failure button')!;
     expect(container.querySelector('.oa-failure')?.textContent).toContain('HTTP 503');
     await act(async () => {
@@ -1665,6 +1669,8 @@ it('renders failed notifications separately and retries only the selected delive
     expect(write).toHaveBeenCalledWith('notification-outbox/mail%2F1/retry', {});
     expect(container.querySelector('.oa-failure')).toBeNull();
     expect(container.textContent).toContain('暂无失败');
+    await pressSync('账号集成');
+    expect(container.querySelector('.oa-failures')).toBeNull();
   } finally {
     unmount();
   }
@@ -2606,8 +2612,14 @@ it('keeps organization mail drafts, saves credentials once and lists only failed
     expect(api.read).toHaveBeenCalledTimes(1);
     expect(container.querySelector('[name=smtpHost]')).toBeNull();
     expect(container.querySelector('.os-mail-preview')?.textContent).toContain('编写测试计划');
+    const actions = container.querySelectorAll<HTMLButtonElement>('.os-mail form .org-mail-actions button');
+    expect(Array.from(actions, (button) => [button.textContent, button.type])).toEqual([
+      ['保存设置', 'submit'],
+      ['发信服务配置', 'button'],
+    ]);
     changeInput('[aria-label=主题]', '开发通知');
     await pressSync('发信服务配置');
+    expect(api.write).not.toHaveBeenCalled();
     expect(document.querySelector('.oa-failures')).not.toBeNull();
     expect(document.querySelector('[role=dialog]')?.textContent).toContain('未配置发信服务');
     expect(document.querySelector<HTMLInputElement>('[aria-label=测试收件箱]')?.disabled).toBe(true);

@@ -621,6 +621,7 @@ export function OrganizationAccounts({ api, markDirty }: OrganizationInfoProps) 
                     {!editorMode && !modal && alert}
                   </dd>
                 </dl>
+                {api?.read && <DeliveryFailures api={api} channel="feishu" />}
               </section>
             )}
             <div className="oa-remove">
@@ -655,13 +656,13 @@ export function OrganizationAccounts({ api, markDirty }: OrganizationInfoProps) 
               </Button>
             </div>
             {installed.map((k) => (
-              <article key={k}>
+              <article key={k} className="oa-integration">
                 <header>
                   <Logo provider={k} />
                   <strong>{labels[k]}</strong>
                   <Health item={connections[k]} />
-                  <button onClick={() => enter(k)}>
-                    查看详情 <ChevronRight size={16} />
+                  <button type="button" className="oa-details-link" onClick={() => enter(k)}>
+                    查看详情 <ChevronRight size={14} />
                   </button>
                 </header>
                 <div className="oa-status">
@@ -673,7 +674,6 @@ export function OrganizationAccounts({ api, markDirty }: OrganizationInfoProps) 
               </article>
             ))}
             {!installed.length && <p>暂无账号集成</p>}
-            {api?.read && <DeliveryFailures api={api} channel="feishu" />}
           </>
         )}
         {editorMode && detail && (

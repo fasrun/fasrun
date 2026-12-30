@@ -360,29 +360,12 @@ export function OrganizationMail({ api, orgName, markDirty, actorEmail }: Organi
     <div className="org-settings org-preferences os-form org-mail">
       <h2>邮件设置</h2>
       <div className="org-hint">开启邮件通知服务后，可通过邮件发送工作项、页面动态等通知。</div>
-      <div className="org-mail-toolbar">
-        <SettingSwitch
-          title="邮件通知服务"
-          value={saved.notificationMailEnabled}
-          disabled={busy}
-          onChange={(v) => (v ? void perform('toggle') : ask(true))}
-        />
-        <Button
-          size="sm"
-          disabled={busy}
-          onClick={() => {
-            fail('');
-            report('');
-            const email = actorEmail?.trim() ?? '';
-            address(validEmail(email) && !email.toLowerCase().endsWith('.invalid') ? email : '');
-            countFailures(0);
-            dismiss(false);
-            open(true);
-          }}
-        >
-          发信服务配置
-        </Button>
-      </div>
+      <SettingSwitch
+        title="邮件通知服务"
+        value={saved.notificationMailEnabled}
+        disabled={busy}
+        onChange={(v) => (v ? void perform('toggle') : ask(true))}
+      />
       <div className="os-mail">
         <form
           onSubmit={(e) => {
@@ -408,9 +391,26 @@ export function OrganizationMail({ api, orgName, markDirty, actorEmail }: Organi
                 <Input required maxLength={32} value={sender} onChange={(e) => rename(e.target.value)} />
               </label>
             </div>
-            <Button type="submit" variant="primary" disabled={!templateChanged}>
-              保存设置
-            </Button>
+            <div className="org-mail-actions" data-fasrun-form="settings">
+              <Button type="submit" variant="primary" disabled={!templateChanged}>
+                保存设置
+              </Button>
+              <Button
+                type="button"
+                disabled={busy}
+                onClick={() => {
+                  fail('');
+                  report('');
+                  const email = actorEmail?.trim() ?? '';
+                  address(validEmail(email) && !email.toLowerCase().endsWith('.invalid') ? email : '');
+                  countFailures(0);
+                  dismiss(false);
+                  open(true);
+                }}
+              >
+                发信服务配置
+              </Button>
+            </div>
           </fieldset>
         </form>
         <WorkMailPreview
