@@ -44,6 +44,87 @@ describe('mail', () => {
       expect(subjects.size).toBe(3);
     });
   }
+  it('renders a branded test card with safe organization metadata and local delivery time', () => {
+    const payload = {
+      ...links,
+      scenario: 'platform_smtp_test',
+      locale: 'zh-CN',
+      count: 1,
+      channel: 'SMTP · TLS',
+      at: '2026-01-01T22:23:00Z',
+      timeZone: 'Asia/Shanghai',
+      organizationName: '云 & <测试> "组织" ' + '甲'.repeat(100) + '尾部',
+      title: 'private-title',
+      summary: 'private-summary',
+      log: 'private-log',
+      thirdParty: 'private-response',
+      smtpHost: '10.0.0.9',
+      smtpPassword: 'private-key',
+    } as const;
+    const { html, text, headers } = renderEmail(payload);
+    expect(html).toContain('bgcolor="#1855c8"');
+    expect(html).toContain('>F</td>');
+    expect(html).toContain('>Fasrun</td>');
+    expect(html).toContain('font-size:20px');
+    expect(html).toContain('border-radius:6px');
+    expect(html).not.toContain('<img');
+    expect(html).toContain('云 &amp; &lt;测试&gt; &quot;组织&quot;');
+    expect(text).toContain('所属组织：云 & <测试> "组织"');
+    for (const body of [html, text]) {
+      for (const field of [
+        '通知类型',
+        '发信通道测试',
+        '所属组织',
+        'SMTP · TLS',
+        '发送时间',
+        '2026/01/02',
+        '06:23',
+        '查看发信设置',
+      ])
+        expect(body).toContain(field);
+      expect(body).not.toMatch(/共 1|数量|管理通知偏好|尾部|private-|10\.0\.0\.9|secret/);
+    }
+    expect(headers).toEqual({});
+  });
+  it('falls back to UTC and excludes counts and transport metadata on invitations', () => {
+    const { html, text } = renderEmail({
+      ...links,
+      locale: 'zh-CN',
+      scenario: 'member_welcome_invite',
+      at: '2026-01-01T22:23:00Z',
+      timeZone: 'Invalid/Zone',
+      channel: 'HTTP 邮件网关',
+      count: 1,
+    });
+    for (const body of [html, text]) {
+      expect(body).toContain('UTC');
+      expect(body).toContain('22:23');
+      expect(body).not.toMatch(/共 1|数量|发信通道|HTTP 邮件网关|Invalid/);
+    }
+  });
+  it('shows only applicable controlled details in both mail formats', () => {
+    const meta = {
+      ...links,
+      locale: 'zh-CN',
+      count: 3,
+      level: 2,
+      deadline: '2026-12-01T11:40:00Z',
+      timeZone: 'Asia/Tokyo',
+    } as const;
+    const notice = renderEmail({ ...meta, scenario: 'node_health_cert_alert', reference: 'NOD-001' });
+    const escalation = renderEmail({ ...meta, scenario: 'todo_escalation_l1_l2', reference: 'WRK-16728' });
+    expect(notice.text).toContain('数量：3');
+    for (const body of [notice.html, notice.text]) {
+      for (const field of ['工作通知', '节点编号', 'NOD-001', '证书到期', '20:40', '管理通知偏好', links.settingsUrl])
+        expect(body).toContain(field);
+      expect(body).not.toMatch(/升级级别|发送时间|所属组织|发信通道/);
+    }
+    for (const body of [escalation.html, escalation.text]) {
+      for (const field of ['强制通知', '工作编号', 'WRK-16728', '截止时间', '升级级别', 'L2'])
+        expect(body).toContain(field);
+      expect(body).not.toContain(links.settingsUrl);
+    }
+  });
   it('holds batches for the window end, respects local overnight quiet hours and urgent bypass', () => {
     const now = new Date('2026-01-01T15:01:10Z');
     const pref = {

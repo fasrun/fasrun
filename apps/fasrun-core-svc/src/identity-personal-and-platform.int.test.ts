@@ -648,11 +648,20 @@ describe('Personal Settings, <= 90-Day PAT, Logout & Platform Admin Isolation (T
     expect((await probe()).statusCode).toBe(422);
     const unsubscribe: string[] = [];
     const subjects: string[] = [];
+    const mailBodies: string[] = [];
+    const verifyDestination = async (html: string, path: string) => {
+      const target = new URL(/href="([^"]+)"/.exec(html)![1]!);
+      expect(target.pathname).toBe('/api/entry/v1/mail/open');
+      const response = await host.backend.server.inject({ method: 'GET', url: target.pathname + target.search });
+      expect(response.statusCode).toBe(200);
+      expect(response.json()).toEqual({ path });
+    };
     const senders: string[] = [];
     let sent = false;
     const smtp = createServer((socket) => {
       socket.write('220 ready\r\n');
       let data = false;
+      let encodedHtml: string | undefined;
       createInterface({ input: socket })
         .on('error', () => undefined)
         .on('line', (line) => {
@@ -664,7 +673,14 @@ describe('Personal Settings, <= 90-Day PAT, Logout & Platform Admin Isolation (T
             socket.end('221 bye\r\n');
             return;
           }
-          if (data && line !== '.') return;
+          if (data && line !== '.') {
+            if (line.startsWith('Content-Type: text/html')) encodedHtml = '';
+            else if (encodedHtml !== undefined && line.startsWith('--')) {
+              mailBodies.push(Buffer.from(encodedHtml, 'base64').toString());
+              encodedHtml = undefined;
+            } else if (encodedHtml !== undefined && !line.startsWith('Content-Transfer-Encoding:')) encodedHtml += line;
+            return;
+          }
           if (data) sent = true;
           data = line === 'DATA';
           socket.write(data ? '354 data\r\n' : '250 ok\r\n');
@@ -690,6 +706,10 @@ describe('Personal Settings, <= 90-Day PAT, Logout & Platform Admin Isolation (T
       expect(configured.statusCode).toBe(200);
       expect((await probe()).statusCode).toBe(200);
       expect(sent).toBe(true);
+      const platformMail = mailBodies.at(-1)!;
+      expect(platformMail).toContain('SMTP · 匿名中继');
+      expect(platformMail).not.toMatch(/所属组织|共 1|数量/);
+      await verifyDestination(platformMail, '/admin/platform/settings');
       const receipt = await host.backend.server.inject({ url: settingsUrl, headers: platformHeaders });
       expect(receipt.json()).toMatchObject({
         settings: {
@@ -756,6 +776,10 @@ describe('Personal Settings, <= 90-Day PAT, Logout & Platform Admin Isolation (T
       expect((await testMail()).json()).toMatchObject({ lastTestStatus: 'ok', lastTestRecipient: 'u***@example.com' });
       expect(sent).toBe(true);
       expect(subjects.at(-1)).toMatch(/^\[Fasrun通知\] /);
+      const orgMail = mailBodies.at(-1)!;
+      for (const field of [orgA.name, 'SMTP · 匿名中继', '发送时间', 'GMT+8']) expect(orgMail).toContain(field);
+      expect(orgMail).not.toMatch(/共 1|数量|127\.0\.0\.1/);
+      await verifyDestination(orgMail, '/admin/mail');
       for (let n = 1; n < 5; n++) expect((await testMail()).statusCode).toBe(200);
       expect((await testMail()).statusCode).toBe(429);
       senders.length = 0;
@@ -767,6 +791,8 @@ describe('Personal Settings, <= 90-Day PAT, Logout & Platform Admin Isolation (T
       });
       expect(invite.statusCode, invite.body).toBeLessThan(300);
       expect(senders).toEqual(['MAIL FROM:<org@example.com>']);
+      expect(mailBodies.at(-1)).toContain(orgA.name);
+      expect(mailBodies.at(-1)).not.toMatch(/共 1|数量|发信通道/);
       const service = host.todoNotificationService;
       await service.createNotification({
         orgId: orgA.id,
@@ -781,6 +807,8 @@ describe('Personal Settings, <= 90-Day PAT, Logout & Platform Admin Isolation (T
       const result = await service.dispatchPendingOutbox(orgA.id);
       expect(result.failedIds).toEqual([]);
       expect(unsubscribe.length).toBeGreaterThan(0);
+      expect(mailBodies.at(-1)).toContain(orgA.name);
+      expect(mailBodies.at(-1)).not.toMatch(/private note|private log|SMTP ·/);
       const grant = new URL(unsubscribe.at(-1)!).searchParams.get('token')!;
       const rotated = outgoingMail({
         organization: () => Promise.resolve(undefined),

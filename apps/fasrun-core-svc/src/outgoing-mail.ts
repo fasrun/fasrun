@@ -22,6 +22,13 @@ function describe(payload: Record<string, unknown>): [MailScenario, string] {
   return ['daily_workbench_digest', topic || 'work.digest'];
 }
 
+function testMailChannel(config: Parameters<typeof sendMail>[0]) {
+  if (config.emailProvider === 'http_api') return 'HTTP 邮件网关';
+  if (config.emailSmtpSecurity === 'none') return 'SMTP · 匿名中继';
+  if (config.emailSmtpSecurity === 'tls') return 'SMTP · TLS';
+  return 'SMTP · STARTTLS';
+}
+
 export function outgoingMail(options: {
   key: string | undefined;
   portal: string | undefined;
@@ -105,6 +112,10 @@ export function outgoingMail(options: {
     const recipient = request.kind === 'notification' ? undefined : request.recipient;
     const invitePath = request.kind === 'invite' ? request.path : undefined;
     if (entry && entry.channel !== 'email') return 'skipped' as const;
+    const row =
+      request.kind === 'platform'
+        ? undefined
+        : await options.organization(request.kind === 'notification' ? request.entry.orgId : request.org);
     let config: Parameters<typeof sendMail>[0];
     let envelope: unknown;
     let subject: string | null = null;
@@ -117,7 +128,6 @@ export function outgoingMail(options: {
         config.emailProvider === 'http_api' ? 'http' : 'smtp'
       ];
     } else {
-      const row = await options.organization(request.kind === 'notification' ? request.entry.orgId : request.org);
       const cfg = row?.mailConfig;
       if (!row || !cfg || !ready(row) || !options.key || !portalConfigured) {
         if (entry) return 'skipped' as const;
@@ -191,9 +201,12 @@ export function outgoingMail(options: {
       mandatory: policy?.mandatory,
       reference: reference ?? nodeCode,
       deadline: batch.length === 1 && typeof deadline === 'string' ? deadline : undefined,
-      at: entry?.createdAt,
+      organizationName: row?.name,
+      timeZone: row?.timezone,
+      channel: request.kind === 'test' || request.kind === 'platform' ? testMailChannel(config) : undefined,
+      at: entry?.createdAt ?? new Date().toISOString(),
       locale: person?.mail?.locale ?? 'zh-CN',
-      count: batch.length,
+      ...(entry ? { count: batch.length } : {}),
       level: Number(first['escalationLevel']),
       link: invitePath ? new URL(invitePath, options.portal).href : signed('open', { action: 'open', path }),
       settingsUrl: signed('open', { action: 'open', path: '/?profile=notifications' }),

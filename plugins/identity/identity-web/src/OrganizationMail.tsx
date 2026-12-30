@@ -422,7 +422,6 @@ export function OrganizationMail({ api, orgName, markDirty, actorEmail }: Organi
         />
       </div>
 
-      {!modal && receipt && <p role="status">{receipt}</p>}
       {!modal && notice && <p role="status">{notice}</p>}
       {!modal && warning}
       {modal && (

@@ -2499,8 +2499,10 @@ it('keeps organization mail drafts, saves credentials once and lists only failed
     await pressSync('取消');
     expect(document.querySelector('[aria-label=测试收件箱]')).toBeNull();
     expect(document.querySelector('.oa-failures')).toBeNull();
-    expect(container.textContent).toContain('测试成功');
-    expect(container.textContent).toContain('42 ms');
+    expect(container.textContent).not.toContain('测试成功');
+    expect(container.textContent).not.toContain('42 ms');
+    await pressSync('发信服务配置');
+    expect(document.querySelector('.omail-feedback')?.textContent).toContain('42 ms');
   } finally {
     unmount();
   }

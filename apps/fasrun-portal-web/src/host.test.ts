@@ -180,7 +180,7 @@ describe('fasrun-portal-web', () => {
       await host.stop();
     }
   });
-  it('preserves the verified gate or node in mail links and rejects external destinations', async () => {
+  it('redirects verified mail links only to allowed Portal destinations', async () => {
     const host = createPortalHost({
       env: {},
       webRoot: webRoot(true),
@@ -189,17 +189,22 @@ describe('fasrun-portal-web', () => {
     });
     const verify = vi.spyOn(globalThis, 'fetch');
     try {
-      for (const path of [
-        '/todos?todo=tod_01JABC',
-        '/machines?node=NOD-001',
-        '/?profile=notifications',
-        '//other.example',
-        '/todos?todo=wrong',
-      ]) {
+      for (const [path, status] of [
+        ['/admin/mail', 302],
+        ['/admin/platform/settings', 302],
+        ['/todos?todo=tod_01JABC', 302],
+        ['/machines?node=NOD-001', 302],
+        ['/?profile=notifications', 302],
+        ['//other.example', 400],
+        ['/todos?todo=wrong', 400],
+        ['/admin/mail?redirect=//other.example', 400],
+        ['/admin/mail/other', 400],
+      ] as const) {
         verify.mockResolvedValueOnce(Response.json({ path }));
         const res = await host.server.inject({ method: 'GET', url: '/api/entry/v1/mail/open?token=signed' });
-        if (path.includes('other.example') || path.includes('wrong')) expect(res.statusCode).toBe(400);
-        else expect(res.headers.location).toBe(path);
+        expect(res.statusCode, path).toBe(status);
+        expect(res.headers.location).toBe(status === 302 ? path : undefined);
+        if (status === 302) expect(res.headers['referrer-policy']).toBe('no-referrer');
       }
     } finally {
       verify.mockRestore();

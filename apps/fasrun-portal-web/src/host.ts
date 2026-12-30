@@ -251,7 +251,7 @@ export function createPortalHost(options: PortalHostOptions = {}): PortalHost {
       }
       const { path } = (await response.json()) as { path: string };
       const destination =
-        /^\/(?:admin\/platform\/settings|todos(?:\?todo=tod_[a-zA-Z0-9_-]+)?|machines(?:\?node=NOD-\d+)?|\?profile=(?:pat|notifications))?$/;
+        /^\/(?:admin\/(?:mail|platform\/settings)|todos(?:\?todo=tod_[a-zA-Z0-9_-]+)?|machines(?:\?node=NOD-\d+)?|\?profile=(?:pat|notifications))?$/;
       if (!destination.test(path)) return reply.code(400).send();
       return reply.header('referrer-policy', 'no-referrer').redirect(path);
     } catch {

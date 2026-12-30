@@ -129,6 +129,8 @@ export async function readOrganizationMail(database: OrgScopedDatabaseService, o
   return database.withOrg(orgId, async (tx) => {
     const [row] = await tx
       .select({
+        name: organization.name,
+        timezone: organization.timezone,
         mailConfig,
         mailSecretEnvelope,
         notificationMailEnabled: organization.notificationMailEnabled,

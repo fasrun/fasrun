@@ -1,4 +1,4 @@
-// Deliberately allow only typed counts, a public identifier and application-issued links.
+// Only controlled metadata, the organization display name and application-issued links belong in mail.
 // Notification summaries, titles, log output and third-party input are never rendered.
 const messages = {
   todo_approval_urgent: ['请核对评审或合并请求', '請核對評審或合併請求', 'Review or merge approval requested'],
@@ -57,12 +57,42 @@ function url(value: string) {
     throw new Error('Mail configuration invalid');
   return u.href;
 }
+const channels = {
+  'SMTP · TLS': ['SMTP · TLS', 'SMTP · TLS', 'SMTP · TLS'],
+  'SMTP · STARTTLS': ['SMTP · STARTTLS', 'SMTP · STARTTLS', 'SMTP · STARTTLS'],
+  'SMTP · 匿名中继': ['SMTP · 匿名中继', 'SMTP · 匿名中繼', 'SMTP · Anonymous relay'],
+  'HTTP 邮件网关': ['HTTP 邮件网关', 'HTTP 郵件閘道', 'HTTP mail gateway'],
+};
+
+function mailDateFormat(locale: string, timeZone?: string) {
+  const options: Intl.DateTimeFormatOptions = {
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+    hour: '2-digit',
+    minute: '2-digit',
+    hourCycle: 'h23',
+    timeZoneName: 'short',
+  };
+  if (timeZone && /^[a-z]/i.test(timeZone)) {
+    try {
+      return new Intl.DateTimeFormat(locale, { ...options, timeZone });
+    } catch (error) {
+      if (!(error instanceof RangeError)) throw error;
+    }
+  }
+  return new Intl.DateTimeFormat(locale, { ...options, timeZone: 'UTC' });
+}
+
 export function renderEmail(input: {
   scenario: MailScenario;
   locale: 'zh-CN' | 'zh-TW' | 'en';
   link: string;
   settingsUrl: string;
   unsubscribeUrl: string;
+  organizationName?: string | undefined;
+  timeZone?: string | undefined;
+  channel?: keyof typeof channels | undefined;
   count?: number;
   mandatory?: boolean | undefined;
   deadline?: string | undefined;
@@ -74,40 +104,116 @@ export function renderEmail(input: {
   const title = messages[input.scenario][i]!;
   const link = url(input.link);
   const required = input.mandatory || mandatoryMail(input.scenario);
-  const detail = [
-    required ? ['强制通知', '強制通知', 'Required notice'][i] : null,
-    input.scenario === 'todo_escalation_l1_l2' ? (input.level === 2 ? 'L2' : 'L1') : null,
-    input.reference && /^(WRK|TOD|NOD)-[\d-]{1,20}$/.test(input.reference) ? input.reference : null,
-    input.at && Number.isFinite(Date.parse(input.at))
-      ? new Date(input.at).toISOString().slice(0, 16).replace('T', ' ') + ' UTC'
-      : null,
-    input.deadline && Number.isFinite(Date.parse(input.deadline))
-      ? (input.scenario === 'node_health_cert_alert'
-          ? ['证书到期', '憑證到期', 'Certificate expiry'][i]
-          : ['截止', '截止', 'Due'][i]) +
-        ' ' +
-        new Date(input.deadline).toISOString().slice(0, 16).replace('T', ' ') +
-        ' UTC'
-      : null,
-    Number.isInteger(input.count) ? ['共', '共', 'Items'][i] + ' ' + String(input.count) : null,
-  ]
-    .filter(Boolean)
-    .join(' · ');
+  const t = (cn: string, tw: string, en: string) => (i === 0 ? cn : i === 1 ? tw : en);
+  const test = input.scenario === 'platform_smtp_test';
+  const business = !test && input.scenario !== 'member_welcome_invite';
+  const type = test
+    ? t('发信通道测试', '發信通道測試', 'Mail delivery test')
+    : required
+      ? t('强制通知', '強制通知', 'Required notice')
+      : t('工作通知', '工作通知', 'Work notification');
+  const rows: [string, string][] = [[t('通知类型', '通知類型', 'Notification type'), type]];
+  if (input.reference && /^(WRK|TOD|NOD)-(?=[\d-]{1,20}$)\d+(?:-\d+)*$/.test(input.reference)) {
+    const label = input.reference.startsWith('NOD-')
+      ? t('节点编号', '節點編號', 'Node ID')
+      : t('工作编号', '工作編號', 'Work ID');
+    rows.push([label, input.reference]);
+  }
+  const org = input.organizationName?.replace(/\s+/g, ' ').trim();
+  if (org) rows.push([t('所属组织', '所屬組織', 'Organization'), Array.from(org).slice(0, 80).join('')]);
+  if (test && input.channel && Object.hasOwn(channels, input.channel)) {
+    rows.push([t('发信通道', '發信通道', 'Mail channel'), channels[input.channel][i]!]);
+  }
+  if (business && input.count !== undefined && Number.isSafeInteger(input.count) && input.count > 0)
+    rows.push([t('数量', '數量', 'Items'), String(input.count)]);
+  if (input.scenario === 'todo_escalation_l1_l2' && (input.level === 1 || input.level === 2))
+    rows.push([t('升级级别', '升級等級', 'Escalation level'), 'L' + input.level]);
+  const format = mailDateFormat(input.locale, input.timeZone);
+  const deadline = Date.parse(input.deadline ?? '');
+  if (business && Number.isFinite(deadline)) {
+    const label =
+      input.scenario === 'node_health_cert_alert'
+        ? t('证书到期', '憑證到期', 'Certificate expiry')
+        : t('截止时间', '截止時間', 'Due');
+    rows.push([label, format.format(deadline)]);
+  }
+  const at = Date.parse(input.at ?? '');
+  if (Number.isFinite(at)) rows.push([t('发送时间', '傳送時間', 'Sent'), format.format(at)]);
   const action = actions[input.scenario][i]!;
-  const preference = ['通知偏好', '通知偏好', 'Notification preferences'][i]!;
-  const help = ['为保护隐私，请登录后查看详情。', '為保護隱私，請登入後查看詳情。', 'Sign in to view private details.'][
-    i
-  ]!;
+  const preference = t('管理通知偏好', '管理通知偏好', 'Manage notification preferences');
+  const help = t(
+    '为保护隐私，请登录后查看详情。',
+    '為保護隱私，請登入後查看詳情。',
+    'Sign in to view private details.',
+  );
   const headers: Record<string, string> = {};
   if (!required) {
     headers['List-Unsubscribe'] = `<${url(input.unsubscribeUrl)}>`;
     headers['List-Unsubscribe-Post'] = 'List-Unsubscribe=One-Click';
   }
   const settings = url(input.settingsUrl);
+  const detail = rows.map(([label, value]) => label + (i === 2 ? ': ' : '：') + value).join('\n');
   const text = [title, detail, help, action + ' ' + link, required ? '' : preference + ' ' + settings]
     .filter(Boolean)
     .join('\n\n');
-  const html = `<!doctype html><html lang="${escape(input.locale)}"><head><meta charset="utf-8"><meta name="color-scheme" content="light dark"><style>@media (prefers-color-scheme: dark){.canvas{background:#101827!important}.card{background:#1e293b!important;color:#f1f5f9!important}.secondary{color:#b6ccfa!important}}</style></head>
-<body style="margin:0"><div style="display:none;max-height:0;overflow:hidden">${escape(title)} · ${escape(detail)}</div><table role="presentation" width="100%" class="canvas" style="background:#f1f5f9"><tr><td align="center" style="padding:32px 12px"><table role="presentation" width="100%" class="card" style="max-width:560px;background:white;color:#172033;border-radius:16px;font:16px/1.6 Arial,sans-serif"><tr><td style="padding:32px"><b class="secondary" style="color:#235ac5">Fasrun</b><h1 style="font-size:22px">${escape(title)}</h1>${escape(detail)}<p>${escape(help)}</p><table role="presentation"><tr><td bgcolor="#1855c8" style="border-radius:8px;mso-padding-alt:12px 20px"><a href="${escape(link)}" style="display:inline-block;padding:12px 20px;color:#fff;text-decoration:none">${escape(action)}</a></td></tr></table>${required ? '' : `<p><a class="secondary" style="color:#235ac5" href="${escape(settings)}">${escape(preference)}</a></p>`}</td></tr></table></td></tr></table></body></html>`;
+  const table = 'role="presentation" border="0" cellpadding="0" cellspacing="0"';
+  const detailsHtml = rows
+    .map(
+      ([label, value]) => `
+    <tr>
+      <td class="muted" valign="top" width="32%" style="padding:4px 10px 4px 0;color:#68696b">${escape(label)}</td>
+      <td class="ink" valign="top" style="padding:4px 0;color:#2d2d2e;word-break:break-word;overflow-wrap:anywhere">${escape(value)}</td>
+    </tr>`,
+    )
+    .join('');
+  const html = `<!doctype html>
+<html lang="${escape(input.locale)}">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<style>
+@media (prefers-color-scheme: dark) {
+  .canvas{background:#101827!important}
+  .card{background:#1e293b!important}
+  .ink{color:#f1f5f9!important;border-color:#475569!important}
+  .note{background:#293649!important}
+  .muted{color:#cbd5e1!important}
+  .preference{color:#9dc1ff!important}
+}
+</style>
+</head>
+<body style="margin:0;padding:0">
+<div style="display:none;max-height:0;overflow:hidden;mso-hide:all">${escape(title)}</div>
+<table ${table} class="canvas" width="100%" bgcolor="#f6f7f9" style="background:#f6f7f9">
+<tr><td align="center" style="padding:28px 12px">
+<!--[if mso]><table role="presentation" width="410" align="center"><tr><td><![endif]-->
+<table ${table} class="card" width="100%" bgcolor="#ffffff" style="max-width:410px;background:#ffffff;box-shadow:0 1px 5px rgba(15,23,42,0.10);font-family:Arial,'PingFang SC','Microsoft YaHei',sans-serif">
+  <tr><td align="center" bgcolor="#1855c8" style="background:#1855c8;padding:21px 0">
+    <table ${table} align="center"><tr>
+      <td width="36" height="36" align="center" bgcolor="#205bd5" style="background:#205bd5;color:#fff;border:1px solid #749dec;border-radius:9px;font:italic bold 28px/36px Arial,sans-serif">F</td>
+      <td style="padding-left:8px;font:bold 32px/38px Arial,sans-serif;color:#ffffff">Fasrun</td>
+    </tr></table>
+  </td></tr>
+  <tr><td style="padding:22px 28px 18px">
+    <h1 class="ink" style="margin:0 0 16px;padding-bottom:18px;border-bottom:1px solid #e1e4ea;font-size:20px;line-height:28px;color:#2d2d2e">${escape(title)}</h1>
+    <table ${table} width="100%" style="table-layout:fixed;font-size:14px;line-height:22px">${detailsHtml}
+    </table>
+  </td></tr>
+  <tr><td class="note muted" bgcolor="#f1f4f8" style="padding:10px 28px;background:#f1f4f8;font-size:13px;line-height:20px;color:#68696b">${escape(help)}</td></tr>
+  <tr><td align="center" style="padding:24px">
+    <table ${table} align="center"><tr>
+      <td align="center" bgcolor="#1855c8" style="background:#1855c8;border-radius:6px;mso-padding-alt:11px 26px">
+        <a href="${escape(link)}" style="display:inline-block;padding:11px 26px;font-size:15px;line-height:22px;font-weight:bold;color:#ffffff;text-decoration:none">${escape(action)}</a>
+      </td>
+    </tr></table>
+  </td></tr>
+  ${required ? '' : `<tr><td align="center" style="padding:0 24px 22px"><a class="preference" href="${escape(settings)}" style="color:#1855c8;font-size:13px;line-height:20px">${escape(preference)}</a></td></tr>`}
+</table>
+<!--[if mso]></td></tr></table><![endif]-->
+</td></tr>
+</table>
+</body>
+</html>`;
   return { html, text, subject: 'Fasrun · ' + title, headers };
 }
