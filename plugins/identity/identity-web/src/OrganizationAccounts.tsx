@@ -1,6 +1,8 @@
 import { useEffect, useId, useRef, useState, type FormEvent } from 'react';
 import {
+  ArrowLeft,
   Button,
+  Plus,
   ExternalLink,
   Eye,
   ChevronRight,
@@ -73,6 +75,61 @@ function Health({ item }: { item: Connection | undefined }) {
     </span>
   );
 }
+const appTypes = { feishu: '自建应用', slack: 'Slack App' };
+function callbackStatus(item?: Connection) {
+  if (item?.hasVerificationToken && item.hasEncryptKey) return '已配置';
+  return item?.hasVerificationToken || item?.hasEncryptKey ? '配置不完整' : '未配置';
+}
+
+function IntegrationCard({
+  provider,
+  item,
+  notifications,
+  onOpen,
+}: {
+  provider: Provider;
+  item: Connection | undefined;
+  notifications: boolean;
+  onOpen: () => void;
+}) {
+  const feishu = provider === 'feishu';
+  const id = feishu ? item?.appId : item?.workspaceId;
+  const enabled = feishu ? notifications : item?.bound;
+  return (
+    <article className="oa-integration" aria-label={labels[provider]}>
+      <div className="oa-identity">
+        <Logo provider={provider} />
+        <div>
+          <div className="oa-name">
+            <strong>{labels[provider]}</strong>
+            <small>{appTypes[provider]}</small>
+            <Health item={item} />
+          </div>
+          {id && <code title={id}>{id}</code>}
+        </div>
+      </div>
+      <div className="oa-capabilities">
+        <span>
+          {feishu ? '消息通知' : '应用连接'}{' '}
+          <b data-on={enabled && item?.bound}>
+            {feishu && !notifications ? '未开启' : item?.bound ? '已开启' : '未就绪'}
+          </b>
+        </span>
+        {feishu && (
+          <span>
+            卡片回调 <b data-on={!!item?.hasVerificationToken && !!item.hasEncryptKey}>{callbackStatus(item)}</b>
+          </span>
+        )}
+      </div>
+      <footer>
+        <button type="button" className="oa-details-link" onClick={onOpen}>
+          查看详情 <ChevronRight size={14} />
+        </button>
+      </footer>
+    </article>
+  );
+}
+
 const httpsHint = '飞书开放平台回调与主页需公网可访问的 HTTPS 地址，本地调试请使用内网穿透或公网域名。';
 function accountError(error: unknown, fallback: string) {
   const problem = error as { detail?: unknown; message?: unknown } | null;
@@ -544,88 +601,182 @@ export function OrganizationAccounts({ api, markDirty }: OrganizationInfoProps) 
       </fieldset>
     </form>
   );
+  function editConnection() {
+    setEditorMode('edit');
+    fail('');
+    setSent(false);
+  }
+  const available = options.filter((provider) => !installed.includes(provider));
+  const help = (
+    <button type="button" onClick={() => show('帮助手册')}>
+      帮助手册 <ExternalLink size={14} />
+    </button>
+  );
   return (
     <OverlayPortal>
       <div className="org-settings oa-page">
         {detail && !adding ? (
-          <div className="oa-detail" data-fasrun-form="settings">
-            <h2>
-              <button type="button" disabled={busy} onClick={() => enter()}>
-                账号集成
-              </button>
-              <ChevronRight size={16} />
-              {isFeishu ? '飞书（自建应用）' : 'Slack'}
-            </h2>
+          <div className={isFeishu ? 'oa-detail oa-feishu' : 'oa-detail'} data-fasrun-form="settings">
+            {isFeishu ? (
+              <>
+                <button className="oa-back" type="button" disabled={busy} onClick={() => enter()}>
+                  <ArrowLeft size={15} /> 返回账号集成列表
+                </button>
+                <div className="oa-overview">
+                  <div className="oa-identity">
+                    <Logo provider="feishu" />
+                    <div>
+                      <div className="oa-name">
+                        <h2>飞书（自建应用）</h2>
+                        <Health item={item} />
+                      </div>
+                      {item?.appId && <code title={item.appId}>{item.appId}</code>}
+                    </div>
+                  </div>
+                  <div className="oa-overview-actions">
+                    <Button type="button" disabled={busy} onClick={editConnection}>
+                      编辑配置
+                    </Button>
+                    {help}
+                  </div>
+                </div>
+              </>
+            ) : (
+              <h2>
+                <button type="button" disabled={busy} onClick={() => enter()}>
+                  账号集成
+                </button>
+                <ChevronRight size={16} /> Slack
+              </h2>
+            )}
             <div className="org-hint">
               <Info size={17} />
               <span>
-                配置需要启用的集成功能，支持{isFeishu ? '「飞书」消息通知' : ' Slack 通讯录同步'}，详细配置说明可查看
-                <button type="button" onClick={() => show('帮助手册')}>
-                  帮助手册 <ExternalLink size={14} />
-                </button>
+                配置需要启用的集成功能，支持{isFeishu ? '「飞书」消息通知与卡片回调' : ' Slack 通讯录同步'}
+                ，详细配置说明可查看
+                {help}
               </span>
             </div>
             <section>
-              <h3>基础信息</h3>
+              <h3>
+                基础信息
+                {isFeishu && (
+                  <span className="oa-health" data-health={bound ? 'healthy' : undefined}>
+                    {bound ? '已绑定' : '未绑定'}
+                  </span>
+                )}
+              </h3>
               <ol>
                 <li>
-                  进入{isFeishu ? '飞书开放平台' : 'Slack 应用管理'}，创建应用并配置权限。
+                  <span>进入{isFeishu ? '飞书开放平台' : 'Slack 应用管理'}，创建应用并配置权限。</span>
                   <a href={isFeishu ? base + '/app' : 'https://api.slack.com/apps'} target="_blank" rel="noreferrer">
                     前往应用管理 <ExternalLink size={14} />
                   </a>
                 </li>
                 <li>
-                  在 Fasrun 中填写应用凭据，保存并测试连接。
-                  <button
-                    type="button"
-                    disabled={busy}
-                    onClick={() => {
-                      setEditorMode('edit');
-                      fail('');
-                      setSent(false);
-                    }}
-                  >
+                  <span>在 Fasrun 中填写应用凭据，保存并测试连接。</span>
+                  <button type="button" disabled={busy} onClick={editConnection}>
                     编辑配置 <ExternalLink size={14} />
                   </button>
                 </li>
               </ol>
-              <dl>
-                <dt>绑定信息</dt>
-                <dd>
-                  {bound ? '已绑定' : '未绑定'}
-                  {bound && (item?.appId || item?.workspaceId) && ' · ' + (item?.appId || item?.workspaceId)}
-                </dd>
-              </dl>
+              {isFeishu ? (
+                <dl className="oa-properties">
+                  <div>
+                    <dt>绑定状态</dt>
+                    <dd>{bound ? '已绑定' : '未绑定'} · 飞书（自建应用）</dd>
+                  </div>
+                  <div>
+                    <dt>App ID</dt>
+                    <dd>{item?.appId || '未配置'}</dd>
+                  </div>
+                  <div>
+                    <dt>App Secret</dt>
+                    <dd>{item?.hasAppSecret ? '已配置' : '未配置'}</dd>
+                  </div>
+                  <div>
+                    <dt>连接检测</dt>
+                    <dd>
+                      <Health item={item} />
+                    </dd>
+                  </div>
+                </dl>
+              ) : (
+                <dl>
+                  <dt>绑定信息</dt>
+                  <dd>
+                    {bound ? '已绑定' : '未绑定'}
+                    {bound && (item?.appId || item?.workspaceId) && ' · ' + (item?.appId || item?.workspaceId)}
+                  </dd>
+                </dl>
+              )}
             </section>
             {isFeishu && (
               <section>
-                <SettingSwitch
-                  title="消息通知"
-                  hint="开启后，已关联飞书账号的成员可以在飞书中接收通知。"
-                  value={notifications}
-                  disabled={busy || !api || (!bound && !notifications)}
-                  onChange={(value) => void notificationAction(value)}
-                />
-                <dl>
-                  <dt>启用状态</dt>
-                  <dd>
-                    <span className="oa-health" data-health={notifications && bound ? 'healthy' : undefined}>
-                      {!notifications ? '未开启' : bound ? '已开启' : '未就绪'}
+                <h3>功能配置</h3>
+                <div className="oa-feature">
+                  <SettingSwitch
+                    title="消息通知"
+                    hint="开启后，已关联飞书账号的成员可以在飞书中接收通知。"
+                    value={notifications}
+                    disabled={busy || !api || (!bound && !notifications)}
+                    onChange={(value) => void notificationAction(value)}
+                  />
+                  <p>向已关联飞书账号的成员发送工作通知与审批提醒。</p>
+                  <dl className="oa-notification-state">
+                    <dt>启用状态</dt>
+                    <dd>
+                      <span className="oa-health" data-health={notifications && bound ? 'healthy' : undefined}>
+                        {!notifications ? '未开启' : bound ? '已开启' : '未就绪'}
+                      </span>
+                      {notifications && bound && item?.healthStatus === 'healthy' && (
+                        <Button type="button" disabled={busy} onClick={() => void notificationAction()}>
+                          发送测试消息
+                        </Button>
+                      )}
+                      {sent && <span role="status">测试消息已发送，请在飞书中查看。</span>}
+                      {!editorMode && !modal && alert}
+                    </dd>
+                  </dl>
+                  {api?.read && <DeliveryFailures api={api} channel="feishu" />}
+                </div>
+                <div className="oa-feature">
+                  <h3>
+                    卡片回调{' '}
+                    <span
+                      className="oa-health"
+                      data-health={item?.hasVerificationToken && item.hasEncryptKey ? 'healthy' : undefined}
+                    >
+                      {callbackStatus(item)}
                     </span>
-                    {notifications && bound && item?.healthStatus === 'healthy' && (
-                      <button type="button" disabled={busy} onClick={() => void notificationAction()}>
-                        发送测试消息
-                      </button>
+                  </h3>
+                  <p>接收飞书互动卡片的审批操作。请在飞书开放平台开启事件加密。</p>
+                  <div className="oa-callback">
+                    {item?.webhookUrl ? (
+                      <CopyUrl label="回调地址" value={window.location.origin + item.webhookUrl} />
+                    ) : (
+                      <p>保存应用凭据后可查看回调地址。</p>
                     )}
-                    {sent && <span role="status">测试消息已发送，请在飞书中查看。</span>}
-                    {!editorMode && !modal && alert}
-                  </dd>
-                </dl>
-                {api?.read && <DeliveryFailures api={api} channel="feishu" />}
+                    <div>
+                      <span>Verification Token · {item?.hasVerificationToken ? '已配置' : '未配置'}</span>
+                      <span>Encrypt Key · {item?.hasEncryptKey ? '已配置' : '未配置'}</span>
+                      <button type="button" disabled={busy} onClick={editConnection}>
+                        编辑回调配置 <ChevronRight size={14} />
+                      </button>
+                    </div>
+                  </div>
+                </div>
               </section>
             )}
             <div className="oa-remove">
-              <h3>更多操作</h3>
+              {isFeishu ? (
+                <div>
+                  <h3>更多操作 · 移除集成</h3>
+                  <p>移除后将停用飞书集成，保留成员和账号关联。</p>
+                </div>
+              ) : (
+                <h3>更多操作</h3>
+              )}
               <Button
                 variant="danger"
                 disabled={busy || !api}
@@ -655,25 +806,42 @@ export function OrganizationAccounts({ api, markDirty }: OrganizationInfoProps) 
                 添加账号集成
               </Button>
             </div>
-            {installed.map((k) => (
-              <article key={k} className="oa-integration">
-                <header>
-                  <Logo provider={k} />
-                  <strong>{labels[k]}</strong>
-                  <Health item={connections[k]} />
-                  <button type="button" className="oa-details-link" onClick={() => enter(k)}>
-                    查看详情 <ChevronRight size={14} />
-                  </button>
-                </header>
-                <div className="oa-status">
-                  {k === 'feishu' ? '消息通知' : '应用连接'}
-                  <span>
-                    {k === 'feishu' && !notifications ? '未开启' : connections[k]?.bound ? '已开启' : '未就绪'}
-                  </span>
+            <div className="oa-integrations">
+              {installed.length ? (
+                <div className="oa-installed">
+                  {installed.map((k) => (
+                    <IntegrationCard
+                      key={k}
+                      provider={k}
+                      item={connections[k]}
+                      notifications={notifications}
+                      onOpen={() => enter(k)}
+                    />
+                  ))}
                 </div>
-              </article>
-            ))}
-            {!installed.length && <p>暂无账号集成</p>}
+              ) : (
+                <p>暂无账号集成</p>
+              )}
+              {available.length > 0 && (
+                <div className="oa-discover">
+                  <h3>
+                    更多可接入平台 <small>点击快速配置应用凭据</small>
+                  </h3>
+                  <div>
+                    {available.map((k) => (
+                      <button type="button" className="oa-platform" key={k} onClick={() => enter(k, true)}>
+                        <Logo provider={k} />
+                        <span>
+                          <strong>{labels[k]}</strong> <small>· {appTypes[k]}</small>
+                          <span>{k === 'feishu' ? '通讯录同步、消息通知与卡片回调' : '工作区授权与通讯录同步'}</span>
+                        </span>
+                        <Plus size={16} />
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              )}
+            </div>
           </>
         )}
         {editorMode && detail && (
@@ -718,24 +886,22 @@ export function OrganizationAccounts({ api, markDirty }: OrganizationInfoProps) 
         ) : (
           modal && (
             <Dialog className="oa-picker" size="medium" title={modal} onClose={() => show('')}>
-              {options
-                .filter((k) => !installed.includes(k))
-                .map((k) => (
-                  <div className="oa-option" data-fasrun-form="settings" key={k}>
-                    <Logo provider={k} />
-                    <div>
-                      <strong>{labels[k]}</strong>
-                      <p>
-                        {k === 'feishu'
-                          ? '支持飞书自建应用、通讯录同步、消息通知和交互卡片'
-                          : '支持 Slack 工作区授权和通讯录同步'}
-                      </p>
-                    </div>
-                    <Button aria-label={'添加' + labels[k]} onClick={() => enter(k, true)}>
-                      添加
-                    </Button>
+              {available.map((k) => (
+                <div className="oa-option" data-fasrun-form="settings" key={k}>
+                  <Logo provider={k} />
+                  <div>
+                    <strong>{labels[k]}</strong>
+                    <p>
+                      {k === 'feishu'
+                        ? '支持飞书自建应用、通讯录同步、消息通知和交互卡片'
+                        : '支持 Slack 工作区授权和通讯录同步'}
+                    </p>
                   </div>
-                ))}
+                  <Button aria-label={'添加' + labels[k]} onClick={() => enter(k, true)}>
+                    添加
+                  </Button>
+                </div>
+              ))}
             </Dialog>
           )
         )}

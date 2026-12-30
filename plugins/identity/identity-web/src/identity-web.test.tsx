@@ -1669,7 +1669,7 @@ it('loads failed deliveries only in Feishu details and retries only the selected
     expect(write).toHaveBeenCalledWith('notification-outbox/mail%2F1/retry', {});
     expect(container.querySelector('.oa-failure')).toBeNull();
     expect(container.textContent).toContain('暂无失败');
-    await pressSync('账号集成');
+    await pressSync('返回账号集成列表');
     expect(container.querySelector('.oa-failures')).toBeNull();
   } finally {
     unmount();
@@ -2137,6 +2137,72 @@ const feishuConnection = {
   scope: ['oc_test'],
   webhookUrl: '/webhooks/feishu/org_123/int_123',
 };
+it('offers quick setup only for missing providers and keeps integration cards separate from delivery records', async () => {
+  const read = vi
+    .fn()
+    .mockResolvedValue({ accountProviders: { feishu: true }, accountIntegrations: { feishu: feishuConnection } });
+  const write = vi.fn();
+  const { container, unmount } = renderElement(
+    <OrganizationAccounts orgId="org" orgName="组织" actorId="admin" api={{ read, write }} />,
+  );
+  try {
+    await act(async () => {
+      await Promise.resolve();
+    });
+    const cards = container.querySelectorAll('.oa-integration');
+    expect(cards).toHaveLength(1);
+    expect(cards[0]?.textContent).toContain('cli_test');
+    expect(cards[0]?.textContent).toContain('连接正常');
+    expect(cards[0]?.textContent).toContain('卡片回调');
+    const platforms = container.querySelectorAll<HTMLButtonElement>('.oa-platform');
+    expect(platforms).toHaveLength(1);
+    expect(platforms[0]?.textContent).toContain('Slack');
+    act(() => platforms[0]!.click());
+    expect(container.querySelector('.fr-dialog[data-fullscreen] input[name=accessToken]')).toBeTruthy();
+    expect(read).toHaveBeenCalledTimes(1);
+    expect(write).not.toHaveBeenCalled();
+  } finally {
+    unmount();
+  }
+});
+it('hides discovery when all integrations are installed and shows incomplete callback credentials without exposing secrets', async () => {
+  const read = vi
+    .fn()
+    .mockResolvedValueOnce({
+      accountProviders: { feishu: true, slack: false },
+      accountIntegrations: {
+        feishu: { ...feishuConnection, hasVerificationToken: true, appSecret: 'hidden-value' },
+        slack: { workspaceId: 'T123', healthStatus: 'degraded', integrationId: 'slack' },
+      },
+    })
+    .mockResolvedValue({ items: [] });
+  const { container, unmount } = renderElement(
+    <OrganizationAccounts orgId="org" orgName="组织" actorId="admin" api={{ read, write: vi.fn() }} />,
+  );
+  try {
+    await act(async () => {
+      await Promise.resolve();
+    });
+    expect(container.querySelectorAll('.oa-integration')).toHaveLength(2);
+    expect(container.querySelector('.oa-discover')).toBeNull();
+    expect(container.textContent).toContain('T123');
+    expect(container.textContent).not.toContain('hidden-value');
+    await pressSync('查看详情');
+    expect(container.querySelector('.oa-overview')?.textContent).toContain('飞书（自建应用）');
+    expect(container.querySelector('.oa-properties')?.textContent).toContain('App Secret已配置');
+    expect(container.querySelector('.oa-feature + .oa-feature')?.textContent).toContain('配置不完整');
+    expect(container.querySelector<HTMLInputElement>('.oa-callback input')?.value).toBe(
+      window.location.origin + feishuConnection.webhookUrl,
+    );
+    expect(container.textContent).not.toContain('hidden-value');
+    expect(container.querySelectorAll('.oa-detail [role=switch]')).toHaveLength(1);
+    await pressSync('编辑回调配置');
+    expect(container.querySelector('.fr-dialog[data-fullscreen] input[name=verificationToken]')).toBeTruthy();
+  } finally {
+    unmount();
+  }
+});
+
 async function feishuEditor(write: MemberApi['write'], existing?: object) {
   const profile = existing
     ? { accountProviders: { feishu: false }, accountIntegrations: { feishu: existing } }
