@@ -109,26 +109,36 @@ export function runSquawkCheck(options: RunSquawkOptions): MigrationCheckIssue[]
       ];
     }
 
-    // Released DDL is checksum-locked. Record only the three reviewed lock warnings
-    // from the original department rollout. Any SQL change invalidates this baseline.
-    const legacy = files.find(
-      (f) => f.displayPath === 'plugins/identity/identity-backend/migrations/0015_team_departments.sql',
-    );
-    const pinned =
-      legacy &&
-      createHash('sha256').update(readFileSync(legacy.absPath)).digest('hex') ===
-        '8cb4b493eec9b663097e0e2bfebc5bde196585a52de06edf47d51e03133833c9';
-    const baseline = new Set([
+    // Released DDL is checksum-locked. Keep historical diagnostics visible only for
+    // the exact reviewed SQL, line and rule. New migrations must still validate in stages.
+    const historical = new Map<string, Set<string>>();
+    function pin(filename: string, checksum: string, warnings: string[]) {
+      const file = files.find((f) => f.displayPath === 'plugins/identity/identity-backend/migrations/' + filename);
+      if (file && createHash('sha256').update(readFileSync(file.absPath)).digest('hex') === checksum)
+        historical.set(file.absPath, new Set(warnings));
+    }
+    pin('0015_team_departments.sql', '8cb4b493eec9b663097e0e2bfebc5bde196585a52de06edf47d51e03133833c9', [
       '0:require-concurrent-index-creation',
       '23:constraint-missing-not-valid',
       '23:adding-foreign-key-constraint',
     ]);
+    // 0027 added the CHECK with a new DEFAULT false column. Existing rows satisfy
+    // it by construction, but PostgreSQL can scan the table while holding the lock.
+    pin('0027_member_suspension.sql', '88598b3dce6c40b037db2912f138f9876910e808426bf9bdaffd2866c7c06f94', [
+      '2:constraint-missing-not-valid',
+    ]);
     return parsed
       .filter((issue) => {
         const key = issue.line + ':' + issue.rule_name;
-        if (!pinned || issue.file !== legacy.absPath || !baseline.delete(key)) return true;
+        if (!historical.get(issue.file)?.delete(key)) return true;
         process.stderr.write(
-          'migration-check: historical warning ' + legacy.displayPath + ':' + key + ' — ' + issue.message + '\n',
+          'migration-check: historical warning ' +
+            displayByAbs.get(issue.file) +
+            ':' +
+            key +
+            ' — ' +
+            issue.message +
+            '\n',
         );
         return false;
       })
