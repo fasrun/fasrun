@@ -100,6 +100,7 @@ export interface CreateTodoNotificationServiceOptions {
   readonly coalesceWindowMs?: number;
   readonly maxOutboxAttempts?: number;
   readonly backoffMs?: readonly number[];
+  readonly emailAvailable?: (orgId: string, topic: string) => Promise<boolean>;
   readonly feishuAvailable?: (org: string, member: string) => Promise<boolean>;
   readonly visibleTeams?: (org: string, member: string) => Promise<readonly string[] | undefined>;
   readonly defaultReminderLeadMs?: number;
@@ -254,11 +255,13 @@ export function createTodoNotificationService(options: CreateTodoNotificationSer
         ? [...defaults, 'feishu']
         : defaults
       : (pref?.channels ?? requested ?? defaults);
+    const email = chosen.includes('email') && (await options.emailAvailable?.(orgId, topic));
     return [
       ...new Set(
         chosen.filter(
           (c) =>
             c !== 'workbench' &&
+            (c !== 'email' || email !== false) &&
             (c !== 'feishu' || feishu !== false) &&
             (mandatory || !requested || requested.includes(c)),
         ),
@@ -355,8 +358,8 @@ export function createTodoNotificationService(options: CreateTodoNotificationSer
           ? '/machines?node=' + encodeURIComponent(input.nodeCode)
           : input.topic === 'security.account'
             ? '/?profile=pat'
-            : '/');
-    if (!NotificationActionUrlSchema.safeParse(actionUrl).success)
+            : null);
+    if (actionUrl !== null && !NotificationActionUrlSchema.safeParse(actionUrl).success)
       throw new FasrunError(ErrorCodes.VALIDATION_FAILED, '无效通知链接');
     const created = await options.repository.insertNotification({
       teamId,

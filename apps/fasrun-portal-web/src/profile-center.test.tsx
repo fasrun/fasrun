@@ -15,7 +15,7 @@ it('uses member APIs, enforces token lifetime, forgets plaintext and saves notif
   const requests: { url: string; method: string; body: unknown }[] = [];
   const secret = 'temporary-example';
   const me = '/api/identity/v1/me/';
-  let preferences: unknown[] = [];
+  let preferences: unknown[] = [{ eventType: 'governance.budget', channels: ['workbench'], mandatory: false }];
   let externalLinks: unknown[] = [];
   let offline = true;
   vi.stubGlobal('fetch', (url: string, init: RequestInit) => {
@@ -136,6 +136,11 @@ it('uses member APIs, enforces token lifetime, forgets plaintext and saves notif
     expect(container.innerHTML).not.toContain(secret);
     expect(container.querySelector<HTMLInputElement>('input[aria-label="到期提醒 email"]')?.checked).toBe(true);
     expect(container.querySelector<HTMLInputElement>('input[aria-label="需人处理 email"]')?.checked).toBe(true);
+    for (const channel of ['workbench', 'feishu', 'email']) {
+      const control = container.querySelector<HTMLInputElement>('input[aria-label="预算预警与放行 ' + channel + '"]');
+      expect(control).toMatchObject({ checked: true, disabled: true });
+      expect(control?.closest('tr')?.textContent).toContain('必达 / 强制');
+    }
     const roleFeishu = 'input[aria-label="角色与权限变更 feishu"]';
     expect(container.querySelector<HTMLInputElement>(roleFeishu)?.checked).toBe(true);
     await click(roleFeishu);

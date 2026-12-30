@@ -233,7 +233,9 @@ describe('Governance Budgets, Dual-Control Security Policies & Audit Query/Expor
       ...(baseAuth.authorize ? { authorize: (i) => baseAuth.authorize!(i) } : {}),
     };
 
+    let warningDate = new Date('2026-12-31T15:59:59Z');
     const host = createCoreHost({
+      entryClock: () => warningDate,
       env: { FASRUN_CORE_DATABASE_URL: db.appUrl },
       logger: silent,
       auth: testAuth,
@@ -309,6 +311,44 @@ describe('Governance Budgets, Dual-Control Security Policies & Audit Query/Expor
     expect(orgSummary.teamApiSpendUsd).toBe(250);
     expect(orgSummary.personalSubscriptionCallCount).toBe(1);
     expect(orgSummary.personalSubscriptionTokens).toBe(600000);
+
+    const evaluateWarning = () =>
+      host.backend.server.inject({
+        method: 'POST',
+        url: '/api/governance/v1/budgets/evaluate',
+        headers: { authorization: 'Bearer tok-lead' },
+        payload: {
+          teamId: teamA.id,
+          workId,
+          executionId: newId('exe'),
+          callMode: 'team_api',
+          estimatedCostUsd: 246,
+          allowDowngrade: false,
+        },
+      });
+    const warnings = async (recipientMemberId: string) =>
+      (await host.todoNotificationService.listNotifications({ orgId: orgA.id, recipientMemberId })).filter(
+        (n) => n.topic === 'governance.budget',
+      );
+    for (const res of await Promise.all([evaluateWarning(), evaluateWarning()])) {
+      expect(res.statusCode, res.body).toBe(200);
+      expect(res.json<BudgetEvaluationResult>().action).toBe('warn');
+    }
+    expect(await warnings(budgetAdmin.id)).toMatchObject([
+      {
+        severity: 'warning',
+        title: '预算使用预警 · 团队',
+        summary: '团队预算已使用 82%（达到 80% 预警线），请关注消耗趋势。',
+        actionLabel: '查看预算使用',
+        actionUrl: '/admin/budgets',
+        channelDeliveryStatus: { workbench: 'delivered' },
+      },
+    ]);
+    expect(await warnings(teamLead.id)).toMatchObject([{ teamId: teamA.id, actionUrl: '/admin/team/budgets' }]);
+    expect(await warnings(otherLead.id)).toHaveLength(0);
+    warningDate = new Date('2026-12-31T16:00:00Z'); // New month in Asia/Shanghai, still December in UTC.
+    expect((await evaluateWarning()).statusCode).toBe(200);
+    expect(await warnings(budgetAdmin.id)).toHaveLength(2);
 
     // Org hard_limit overrun: allowDowngrade=true -> auto downgrade; allowDowngrade=false -> require_release + todo created!
     await host.backend.server.inject({

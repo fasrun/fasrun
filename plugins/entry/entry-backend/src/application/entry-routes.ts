@@ -64,6 +64,7 @@ export function registerEntryTodoNotificationRoutes(
     savedOnly: flag,
     unreadOnly: flag,
     severeOnly: flag,
+    alertsOnly: flag,
     cursor: z
       .string()
       .max(180)

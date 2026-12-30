@@ -219,7 +219,6 @@ export function NotificationDrawer({
   change,
   readAll,
   filterList,
-  admin,
   busy,
   retry,
   login,
@@ -249,25 +248,28 @@ export function NotificationDrawer({
   navigate: (path: string) => void;
 }) {
   const msg = messages(useFasrunLocale());
-  const [critical, setCritical] = useState(false);
-  const criticalOnly = admin && critical;
+  const [alertsOnly, setAlertsOnly] = useState(false);
   const items = state.notifications.filter(
-    (n) => !n.readAt && !n.archivedAt && (!criticalOnly || n.severity === 'error'),
+    (n) => !n.readAt && !n.archivedAt && (!alertsOnly || n.severity === 'warning' || n.severity === 'error'),
   );
   const { tabs, selected: visible, category, panelProps } = useNotificationTabs(items, true, counts);
+  function destinationFor(n: (typeof visible)[number]) {
+    if (!n.actionUrl && n.workId && !(canVisit ?? state.works?.some((w) => w.id === n.workId))) return undefined;
+    return notificationDestination(n);
+  }
   function openNotification(n: (typeof visible)[number]) {
     if (!n.readAt) read([n.id]);
-    const destination = notificationDestination(n);
-    if (n.actionUrl && destination) navigate(destination);
-    else if (n.workId && (canVisit ?? state.works?.some((w) => w.id === n.workId))) visit(n.workId);
-    else navigate('/notifications');
+    const destination = destinationFor(n);
+    if (!destination) return;
+    if (!n.actionUrl && n.workId) visit(n.workId);
+    else navigate(destination);
   }
   useEffect(() => {
     const params = new URLSearchParams();
     if (category !== 'all') params.set('category', category);
-    if (criticalOnly) params.set('severeOnly', 'true');
+    if (alertsOnly) params.set('alertsOnly', 'true');
     filterList?.(params.toString());
-  }, [filterList, category, criticalOnly]);
+  }, [filterList, category, alertsOnly]);
   return (
     <SlideOverDrawer
       title={msg('通知中心')}
@@ -276,18 +278,16 @@ export function NotificationDrawer({
       testId="notifications-drawer"
       onClose={close}
       actions={
-        admin && (
-          <div className="fr-notice-filters" role="group" aria-label={msg('通知筛选')}>
-            <button type="button" aria-pressed={criticalOnly} onClick={() => setCritical(!critical)}>
-              {msg('严重告警')}
-            </button>
-          </div>
-        )
+        <div className="fr-notice-filters" role="group" aria-label={msg('通知筛选')}>
+          <button type="button" aria-pressed={alertsOnly} onClick={() => setAlertsOnly(!alertsOnly)}>
+            {msg('仅看告警')}
+          </button>
+        </div>
       }
     >
       <div className="fr-list fr-notifications" aria-busy={!!loading}>
         {tabs}
-        <section {...panelProps} key={category + criticalOnly}>
+        <section {...panelProps} key={category + alertsOnly}>
           {loading && !visible.length && (
             <div className="fr-notice-skeleton" aria-label={msg('加载中')}>
               {[1, 2, 3].map((i) => (
@@ -308,7 +308,7 @@ export function NotificationDrawer({
           )}
           {!error && !retry && !loading && !visible.length && !more && (
             <p className="fr-notice-empty" role="status">
-              {criticalOnly ? msg('暂无未读严重告警') : msg('暂无未读通知')}
+              {alertsOnly ? msg('暂无未读告警') : msg('暂无未读通知')}
             </p>
           )}
           {visible.map((n) => (
@@ -319,7 +319,11 @@ export function NotificationDrawer({
                 if (!(e.target as Element).closest('button')) openNotification(n);
               }}
             >
-              <NotificationContent item={n} showUnreadDot={false} onOpen={() => openNotification(n)}>
+              <NotificationContent
+                item={n}
+                showUnreadDot={false}
+                {...(destinationFor(n) ? { onOpen: () => openNotification(n) } : {})}
+              >
                 <div className="fr-notice-actions">
                   <button type="button" disabled={busy} onClick={() => read([n.id])}>
                     {msg('标为已读')}

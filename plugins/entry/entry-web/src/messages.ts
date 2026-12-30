@@ -13,6 +13,9 @@ export const messages = createMessages({
   标为未读: ['Mark as unread', '標為未讀'],
   未读已清空: ['All caught up', '未讀已清空'],
   警告: ['Warning', '警告'],
+  仅看告警: ['Alerts only', '僅看警報'],
+  飞书未送达: ['Feishu delivery failed', '飛書未送達'],
+  邮件未送达: ['Email delivery failed', '郵件未送達'],
   严重告警: ['Critical alerts', '嚴重告警'],
   前往处理: ['View details', '前往處理'],
   '新的工作动态和待办提醒会显示在这里。': [

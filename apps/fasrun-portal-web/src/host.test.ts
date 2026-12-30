@@ -191,6 +191,8 @@ describe('fasrun-portal-web', () => {
     try {
       for (const [path, status] of [
         ['/admin/mail', 302],
+        ['/admin/budgets', 302],
+        ['/admin/team/budgets', 302],
         ['/admin/platform/settings', 302],
         ['/todos?todo=tod_01JABC', 302],
         ['/machines?node=NOD-001', 302],

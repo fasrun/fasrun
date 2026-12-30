@@ -31,6 +31,10 @@ export const notificationStyles = `
 .notice-history article {display:grid;grid-template-columns:minmax(0,1fr) auto;column-gap:16px;align-items:start}
 .notice-history article > :is(.notice-heading,.notice-summary) {grid-column:1/-1}
 .notice-history article > .notice-actions {grid-column:2;grid-row:3;align-self:baseline;justify-self:end;justify-content:flex-end;margin-right:-4px}
+@media (min-width:641px) and (hover:hover) and (pointer:fine) {
+  .notice-history article:not(:has(.notice-delivery)) > .notice-summary {grid-column:1}
+  .notice-history article:not(:has(.notice-delivery)) > .notice-actions {grid-row:2}
+}
 @media (hover:hover) and (pointer:fine) {
   .notice-history article:not(:hover):not(:has(:focus-visible)) > .notice-actions {opacity:0;pointer-events:none}
 }

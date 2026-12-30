@@ -186,7 +186,7 @@ export function defaultNotificationChannels(eventType: string, feishu = false): 
     channels.push('feishu');
   if (
     mandatoryDelivery(eventType) ||
-    ['todo.needs_human', 'todo.due', 'environment.node', 'governance.budget', 'work.digest'].includes(eventType)
+    ['todo.needs_human', 'todo.due', 'environment.node', 'work.digest'].includes(eventType)
   )
     channels.push('email');
   return channels;
@@ -196,10 +196,14 @@ export function optionalFeishuDelivery(topic: string) {
   return topic === 'security.account' || topic === 'member.welcome';
 }
 export function mandatoryNotification(topic: string) {
-  return optionalFeishuDelivery(topic) || topic === 'todo.escalated';
+  return (
+    optionalFeishuDelivery(topic) ||
+    topic === 'todo.escalated' ||
+    normalizeNotificationEventType(topic) === 'governance.budget'
+  );
 }
 export function mandatoryDelivery(topic: unknown) {
-  return typeof topic === 'string' && (mandatoryNotification(topic) || topic === 'todo.release_approval');
+  return typeof topic === 'string' && mandatoryNotification(topic);
 }
 export const notificationCategories = ['all', 'work', 'todo', 'resource', 'account'] as const;
 export type NotificationCategory = (typeof notificationCategories)[number];

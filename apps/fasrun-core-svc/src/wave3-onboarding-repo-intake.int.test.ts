@@ -3274,7 +3274,7 @@ it('TC-ONB-001 bootstraps isolated tenants, pins GitHub specs and admits direct 
       expect(delivered).toHaveLength(1);
       expect(delivered[0]?.title).toMatch(/^工作已交付 · WRK-/);
       expect(delivered[0]?.summary).toMatch(/^「.+」已完成交付。$/);
-      expect(digest?.nextAttemptAt).toContain('T01:00:00.000Z');
+      expect(digest).toBeUndefined(); // Daily preference alone does not configure an email transport.
       expect((await context(clarification.work.id)).runs).toHaveLength(0);
       const triage = await request<{ work: { id: string } }>(
         works,

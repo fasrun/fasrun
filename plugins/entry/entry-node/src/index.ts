@@ -128,6 +128,7 @@ export interface NotificationQuery extends NotificationScope {
   cursor?: string | undefined;
   category?: string | undefined;
   severeOnly?: boolean | undefined;
+  alertsOnly?: boolean | undefined;
 }
 export interface CreateNotificationInput {
   readonly actionLabel?: string;

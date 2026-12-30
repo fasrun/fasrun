@@ -2205,7 +2205,7 @@ it('distinguishes an expired login and a missing unread page from a genuinely em
     inbox = useTenantNotifications(tenant, '/', open, vi.fn(), vi.fn());
     return open ? (
       <NotificationDrawer
-        admin
+        admin={false}
         state={inbox}
         counts={inbox.counts}
         filterList={inbox.filterList}
@@ -2251,9 +2251,9 @@ it('distinguishes an expired login and a missing unread page from a genuinely em
     await press('重新加载通知');
     expect(inbox.unread).toBe(8);
     expect(el.querySelectorAll('article')).toHaveLength(8);
-    await press('严重告警');
+    await press('仅看告警');
     expect(fetchNotices).toHaveBeenCalledTimes(7);
-    expect(el.textContent).toContain('暂无未读严重告警');
+    expect(el.textContent).toContain('暂无未读告警');
   } finally {
     act(() => root.unmount());
     el.remove();

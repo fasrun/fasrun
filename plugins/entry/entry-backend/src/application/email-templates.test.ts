@@ -23,6 +23,7 @@ describe('mail', () => {
     'work_needs_human_urgent',
     'todo_escalation_l1_l2',
     'budget_hard_limit_release',
+    'budget_usage_warning',
     'daily_workbench_digest',
     'member_welcome_invite',
     'node_health_cert_alert',
@@ -34,6 +35,10 @@ describe('mail', () => {
       for (const locale of ['zh-CN', 'zh-TW', 'en'] as const) {
         const m = renderEmail({ scenario, locale, ...links });
         subjects.add(m.subject);
+        if (scenario.startsWith('budget_')) {
+          expect(mandatoryMail(scenario)).toBe(true);
+          expect(m.headers['List-Unsubscribe']).toBeUndefined();
+        }
         if (scenario === 'work_needs_human_urgent' && locale === 'zh-CN') {
           expect(m.subject).toContain('工作执行异常，需人工介入');
           expect(m.text).toContain('前往工作台处理');

@@ -62,7 +62,7 @@ const events = [
   ['todo.waiting_input', '等待输入'],
   ['todo.needs_human', '需人处理'],
   ['todo.due', '到期提醒'],
-  ['governance.budget', '预算放行'],
+  ['governance.budget', '预算预警与放行'],
   ['environment.node', '节点健康'],
   ['identity.role', '角色与权限变更'],
   ['work.digest', '工作摘要'],
@@ -623,7 +623,11 @@ export function ProfileCenter(props: Props) {
                 {events.map(([id, label], i) => {
                   const preference = data.notificationPreferences?.find((p) => p.eventType === id);
                   const mandatory = preference?.mandatory || mandatoryNotification(id);
-                  const channels = preference?.channels ?? defaultNotificationChannels(id, available.feishu);
+                  // Ignore old opt-outs for required channels.
+                  const defaults = defaultNotificationChannels(id, available.feishu);
+                  const channels = mandatory
+                    ? [...new Set([...defaults, ...(preference?.channels ?? [])])]
+                    : (preference?.channels ?? defaults);
                   const event = t(
                     label,
                     [
@@ -631,7 +635,7 @@ export function ProfileCenter(props: Props) {
                       'Input',
                       'Intervention',
                       'Due soon',
-                      'Budget',
+                      'Budget alerts and approvals',
                       'Nodes',
                       'Role and permission changes',
                       'Digest',
@@ -644,7 +648,7 @@ export function ProfileCenter(props: Props) {
                       '等待輸入',
                       '需人處理',
                       '到期提醒',
-                      '預算放行',
+                      '預算預警與放行',
                       '節點健康',
                       '角色與權限變更',
                       '工作摘要',

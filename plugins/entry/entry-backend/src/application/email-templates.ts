@@ -10,6 +10,11 @@ const messages = {
   ],
   work_clarification_urgent: ['工作等待你补充说明', '工作等待你補充說明', 'A work item needs clarification'],
   todo_escalation_l1_l2: ['待办超时升级', '待辦逾時升級', 'Overdue decision escalated'],
+  budget_usage_warning: [
+    '预算使用预警，请关注消耗趋势',
+    '預算使用預警，請關注消耗趨勢',
+    'Budget warning. Review spending trends',
+  ],
   budget_hard_limit_release: [
     '已达预算硬上限，请核查放行申请',
     '已達預算硬上限，請核查放行申請',
@@ -39,6 +44,7 @@ const actions = {
   work_needs_human_urgent: ['前往工作台处理', '前往工作台處理', 'Resolve in workbench'],
   work_clarification_urgent: ['回复澄清', '回覆澄清', 'Reply to question'],
   todo_escalation_l1_l2: ['接管或重新指派', '接管或重新指派', 'Review escalation'],
+  budget_usage_warning: ['查看预算使用', '查看預算使用', 'View budget usage'],
   budget_hard_limit_release: ['审批放行请求', '審批放行請求', 'Review budget request'],
   daily_workbench_digest: ['打开工作台总览', '開啟工作台總覽', 'View workbench'],
   member_welcome_invite: ['进入 Fasrun 工作空间', '進入 Fasrun 工作空間', 'Enter your workspace'],
@@ -48,9 +54,14 @@ const actions = {
 };
 export type MailScenario = keyof typeof messages;
 export const mandatoryMail = (scenario: MailScenario) =>
-  ['security_pat_account_alert', 'todo_escalation_l1_l2', 'platform_smtp_test', 'member_welcome_invite'].includes(
-    scenario,
-  );
+  [
+    'budget_usage_warning',
+    'budget_hard_limit_release',
+    'security_pat_account_alert',
+    'todo_escalation_l1_l2',
+    'platform_smtp_test',
+    'member_welcome_invite',
+  ].includes(scenario);
 function escape(value: string) {
   return value
     .replaceAll('&', '&amp;')

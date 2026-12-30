@@ -576,7 +576,7 @@ describe('@fasrun/plugin-entry-web B2/B7/B16/B17/B18 components', () => {
       </FasrunThemeProvider>,
     );
     try {
-      expect(container.textContent).toContain('飞书 · 未送达');
+      expect(container.textContent).toContain('飞书未送达');
       expect(container.querySelector('[data-testid="context-assistant-drawer"]')?.getAttribute('data-layout')).toBe(
         'panel',
       );
@@ -1981,6 +1981,61 @@ it('groups only unique recent queries as tags and supports keyboard replay witho
     expect(input.value).toBe('代码仓库');
     expect(container.querySelector('.fr-recent-tags')).toBeNull();
     expect(onClose).not.toHaveBeenCalled();
+  } finally {
+    unmount();
+  }
+});
+
+it('shows only external failures and lets members filter warnings and errors without adding inert actions', () => {
+  const base = {
+    ...buildMainOrgState().notifications[0]!,
+    archivedAt: null,
+    workId: null,
+    actionUrl: null,
+    actionLabel: null,
+    channelDeliveryStatus: { workbench: 'delivered', email: 'skipped', feishu: 'pending' },
+  } as const;
+  const notifications = [
+    { ...base, id: 'plain', severity: 'info' as const },
+    {
+      ...base,
+      id: 'root',
+      severity: 'warning' as const,
+      actionUrl: '/',
+      channelDeliveryStatus: { workbench: 'failed' as const, feishu: 'delivered' as const, email: 'failed' as const },
+    },
+    { ...base, id: 'detail', severity: 'error' as const, actionUrl: '/?profile=roles' },
+    { ...base, id: 'work', severity: 'info' as const, workId: 'wrk_1' },
+  ];
+  const onFilter = vi.fn(),
+    onNavigate = vi.fn();
+  const { container, unmount } = renderElement(
+    <NotificationsPage
+      admin={false}
+      state={{ notifications }}
+      actions={buildMockActions()}
+      onFilter={onFilter}
+      onNavigate={onNavigate}
+    />,
+  );
+  const row = (id: string) => container.querySelector<HTMLElement>('[data-testid="notification-item-' + id + '"]');
+  try {
+    expect(container.querySelectorAll('.notice-delivery')).toHaveLength(1);
+    expect(container.querySelectorAll('[data-failed=true]')).toHaveLength(1);
+    expect(container.querySelector('[data-testid="notif-channel-root-email"]')?.textContent).toBe('邮件未送达');
+    for (const id of ['plain', 'root']) {
+      expect(row(id)?.querySelector('.notice-actions')?.textContent).not.toMatch(/查看详情|查看工作|前往处理/);
+      act(() => row(id)!.click());
+    }
+    expect(onNavigate).not.toHaveBeenCalled();
+    expect(row('detail')?.textContent).toContain('查看详情');
+    expect(row('work')?.textContent).toContain('查看工作');
+    expect(row('plain')?.textContent).not.toMatch(/投递中|已跳过|已送达/);
+    act(() => container.querySelector<HTMLButtonElement>('.notice-tools button[aria-pressed]')!.click());
+    expect(onFilter).toHaveBeenLastCalledWith('alertsOnly=true');
+    expect(container.querySelectorAll('article')).toHaveLength(2);
+    expect(row('root')).toBeTruthy();
+    expect(row('detail')).toBeTruthy();
   } finally {
     unmount();
   }

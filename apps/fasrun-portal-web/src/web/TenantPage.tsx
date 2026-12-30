@@ -276,6 +276,7 @@ export function useTenantNotifications(
         !more &&
         params.get('unreadOnly') === 'true' &&
         !params.has('severeOnly') &&
+        !params.has('alertsOnly') &&
         (result.counts?.[category] ?? 0) > 0 &&
         !result.items.some(
           (item) =>

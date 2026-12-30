@@ -80,6 +80,7 @@ import {
   APPROVAL_PERMISSIONS,
   PLATFORM_ONLY_PERMISSIONS,
   roleNotificationLabel,
+  type RoleAssignment,
   TEAM_SERVICE_SCOPES,
 } from '@fasrun/plugin-identity-common';
 import { ErrorCodes, FasrunError, newId, PLATFORM_ORG_ID } from '@fasrun/contracts-core';
@@ -1562,6 +1563,7 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
         return [...new Set([...input.assigneeMemberIds, ...ids])].filter((id) => id !== work.triggerMemberId);
       },
       currentApprovers,
+      emailAvailable: (orgId) => mail.available(orgId),
       feishuAvailable: async (org, member) => !!options.entryOutboxDelivery || !!(await feishuRecipient(org, member)),
       ...(afterCommit ? { afterCommit } : {}),
       audit,
@@ -1918,6 +1920,57 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
     repository: governanceRepo,
     audit,
     costSource: options.governanceCostSource ?? defaultGovernanceCostSource,
+    async onBudgetWarning({ orgId, policy, projectedSpendUsd, teamId }) {
+      const [{ roles, rules }, org] = await Promise.all([
+        loadApprovalGrants(orgId),
+        identityDirectoryRepo.getOrganization(orgId),
+      ]);
+      const now = options.entryClock?.() ?? new Date();
+      const periodKey = now.toLocaleDateString('sv-SE', { timeZone: org?.timezone || 'UTC' }).slice(0, 7);
+      const warningKey = `budget-warn:${policy.id}:${periodKey}`;
+      const scope = budgetScopeNames[policy.scopeType];
+      const pct = Number(((100 * projectedSpendUsd) / policy.monthlyLimit).toFixed(2));
+      const team =
+        policy.scopeType === 'organization' ? undefined : policy.scopeType === 'team' ? policy.scopeRefId : teamId;
+      const grants = approvalRoles(rules, 'budget.release');
+      // An organization-wide team lead still sees only their teams in the budget console.
+      const organizationViewers = new Set(
+        roles.filter((r) => isOrganizationBudgetRole(orgId, r)).map((r) => r.memberId),
+      );
+      const recipients = new Set(
+        roles
+          .filter(
+            (r) =>
+              grants.has(r.roleCode) &&
+              (isOrganizationBudgetRole(orgId, r) ||
+                (r.scopeType === 'team' && r.scopeRefId === team) ||
+                (r.scopeType === 'project' && policy.scopeType === 'project' && r.scopeRefId === policy.scopeRefId)),
+          )
+          .map((r) => r.memberId),
+      );
+      if (!recipients.size) return;
+      // Serialize concurrent evaluations and commit the notices and Outbox together.
+      await withOrganizationLock(entryDb, orgId, warningKey, async (db) => {
+        const scoped = db('entry');
+        const repository = createEntryTodoNotificationRepository(scoped);
+        const service = notificationsFor(repository, scoped.afterCommit);
+        for (const recipientMemberId of recipients) {
+          const warning = { orgId, recipientMemberId, topic: 'governance.budget', warningKey };
+          if (await repository.hasWarningSince({ ...warning, since: new Date(0) })) continue;
+          const teamScoped = team && !organizationViewers.has(recipientMemberId);
+          await service.createNotification({
+            ...warning,
+            actorId: 'system:governance',
+            severity: 'warning',
+            ...(teamScoped ? { teamId: team } : {}),
+            title: `预算使用预警 · ${scope}`,
+            summary: `${scope}预算已使用 ${pct}%（达到 ${policy.warnThresholdPct}% 预警线），请关注消耗趋势。`,
+            actionUrl: teamScoped ? '/admin/team/budgets' : '/admin/budgets',
+            actionLabel: '查看预算使用',
+          });
+        }
+      });
+    },
     onBudgetReleaseRequested: async (event) => {
       if (!event.teamId) return;
       const [policy, work] = await Promise.all([
@@ -1961,19 +2014,18 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
     repository: pluginGovernanceRepo,
     audit,
   });
+  function isOrganizationBudgetRole(orgId: string, r: RoleAssignment) {
+    return (
+      r.scopeType === 'organization' &&
+      r.scopeRefId === orgId &&
+      (r.roleCode === 'budget_admin' || r.roleCode === 'org_admin')
+    );
+  }
   async function budgetTeams(request: FastifyRequest) {
     const p = request.fasrunPrincipal!;
     if (p.serviceScope) return entryTeams(request);
     const roles = await rbacRepo.listActiveRoleAssignments(p.orgId, p.memberId ?? p.principalId);
-    if (
-      roles.some(
-        (r) =>
-          r.scopeType === 'organization' &&
-          r.scopeRefId === p.orgId &&
-          (r.roleCode === 'budget_admin' || r.roleCode === 'org_admin'),
-      )
-    )
-      return undefined;
+    if (roles.some((r) => isOrganizationBudgetRole(p.orgId, r))) return undefined;
     return (await machineTeams(p.orgId, p.memberId ?? p.principalId)).teams.map((t) => t.id);
   }
   async function releaseTeams(orgId: string, releases: readonly { id: string; workId: string }[]) {
@@ -5475,14 +5527,18 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
 
   // --- Context-Aware Assistant (B7) & Feishu Read-Only Q&A (SF-8 T009, D-9, R-entry-008) ---
   type ApprovalWork = { teamId?: string | null; projectId?: string; triggerMemberId: string | undefined };
-  async function loadApprovalPolicy(orgId: string) {
+  async function loadApprovalGrants(orgId: string) {
     const [members, assignments, rules] = await Promise.all([
       identityDirectoryRepo.listMembers(orgId),
       rbacRepo.listAllActiveRoleAssignments(orgId),
       rbacRepo.listOrgPermissionRules(orgId),
     ]);
-    const active = new Set(members.filter((m) => !m.deactivatedAt).map((m) => m.id));
+    const active = new Set(members.filter((m) => !m.deactivatedAt && !m.suspended).map((m) => m.id));
     const roles = assignments.filter((r) => active.has(r.memberId));
+    return { roles, rules, active };
+  }
+  async function loadApprovalPolicy(orgId: string) {
+    const { roles, rules, active } = await loadApprovalGrants(orgId);
     const merge = approvalRoles(rules, 'pr.merge');
     const budget = approvalRoles(rules, 'budget.release');
     const defaultMerge = merge.size === 1 && merge.has('merge_approver');

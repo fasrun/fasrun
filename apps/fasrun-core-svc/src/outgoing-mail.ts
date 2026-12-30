@@ -13,6 +13,7 @@ import { FasrunError, ErrorCodes } from '@fasrun/contracts-core';
 function describe(payload: Record<string, unknown>): [MailScenario, string] {
   const topic = normalizeNotificationEventType(typeof payload['topic'] === 'string' ? payload['topic'] : '');
   if (payload['escalationLevel']) return ['todo_escalation_l1_l2', 'todo.due'];
+  if (payload['topic'] === 'governance.budget') return ['budget_usage_warning', topic];
   if (topic === 'governance.budget') return ['budget_hard_limit_release', topic];
   if (topic === 'identity.role') return ['identity_role_changed', topic];
   if (topic === 'member.welcome') return ['member_welcome_invite', topic];
@@ -191,17 +192,21 @@ export function outgoingMail(options: {
         ? '/?profile=roles'
         : scenario === 'member_welcome_invite' && entry
           ? '/?welcome=' + encodeURIComponent(entry.orgId)
-          : scenario.startsWith('todo') || scenario.startsWith('work_') || scenario.startsWith('budget')
-            ? todoId
-              ? '/todos?todo=' + todoId
-              : '/todos'
-            : scenario.startsWith('node')
-              ? nodeCode
-                ? '/machines?node=' + nodeCode
-                : '/machines'
-              : scenario.startsWith('security')
-                ? '/?profile=pat'
-                : '/';
+          : scenario === 'budget_usage_warning'
+            ? first['actionUrl'] === '/admin/team/budgets'
+              ? '/admin/team/budgets'
+              : '/admin/budgets'
+            : scenario.startsWith('todo') || scenario.startsWith('work_') || scenario.startsWith('budget')
+              ? todoId
+                ? '/todos?todo=' + todoId
+                : '/todos'
+              : scenario.startsWith('node')
+                ? nodeCode
+                  ? '/machines?node=' + nodeCode
+                  : '/machines'
+                : scenario.startsWith('security')
+                  ? '/?profile=pat'
+                  : '/';
     const message = renderEmail({
       scenario:
         batch.length > 1 && scenario !== 'node_health_cert_alert' && scenario !== 'identity_role_changed'

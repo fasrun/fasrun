@@ -709,7 +709,7 @@ describe('Separated todos & notifications, 3-way sync, L1/L2 escalation, coalesc
     // All urgent todo/escalation outbox entries MUST have coalesceKey === null.
     const urgentEntries = allOutbox.filter((e) => e.urgent);
     expect(urgentEntries.length).toBeGreaterThanOrEqual(4);
-    expect(urgentEntries.some((e) => e.channel === 'email' && e.payload['kind'] === 'todo_deadline_reminder')).toBe(
+    expect(urgentEntries.some((e) => e.channel === 'feishu' && e.payload['kind'] === 'todo_deadline_reminder')).toBe(
       true,
     );
     expect(urgentEntries.every((e) => e.coalesceKey === null)).toBe(true);
@@ -809,7 +809,11 @@ describe('Separated todos & notifications, 3-way sync, L1/L2 escalation, coalesc
       summary: '检查渠道',
       actorId: member.id,
     });
-    expect(reviewNotice.channelDeliveryStatus).toEqual({ workbench: 'delivered', email: 'pending' });
+    expect(reviewNotice.channelDeliveryStatus).toEqual({ workbench: 'delivered' });
+    expect(reviewNotice.actionUrl).toBeNull();
+    expect((await host.todoNotificationService.listOutboxEntries(org.id)).some((row) => row.channel === 'email')).toBe(
+      false,
+    );
     // Delivery is verified with a positive marker after all negative cases.
     // 9. SSE real-time stream receives newly published notification event immediately (< 1s).
     const sseAbort = new AbortController();
@@ -921,11 +925,15 @@ describe('Separated todos & notifications, 3-way sync, L1/L2 escalation, coalesc
     expect(mcpNotifs.unreadCount).toBe(httpNotifs.unreadCount);
     expect(mcpNotifs.items.map((i) => i.id)).toEqual(httpNotifs.items.map((i) => i.id));
 
-    type NoticePage = { items: { id: string }[]; unreadCount: number; nextCursor: string };
+    type NoticePage = { items: { id: string; severity: string }[]; unreadCount: number; nextCursor: string };
     const notices = 'entry/v1/notifications';
     const list = async (query = '') => (await sendScoped(notices + query, 'tok-member')).json<NoticePage>();
     const update = (suffix: string, payload: Record<string, unknown> = {}) =>
       sendScoped(notices + '/' + suffix, 'tok-member', undefined, payload);
+    const alerts = await list('?alertsOnly=true');
+    expect(alerts.items.length).toBeGreaterThan(0);
+    expect(alerts.items.every((n) => ['warning', 'error'].includes(n.severity))).toBe(true);
+    expect(alerts.items.some((n) => n.severity === 'warning')).toBe(true);
     const first = await list('?limit=1');
     expect(first.items).toHaveLength(1);
     expect((await list('?limit=1&cursor=' + encodeURIComponent(first.nextCursor))).items[0]!.id).not.toBe(

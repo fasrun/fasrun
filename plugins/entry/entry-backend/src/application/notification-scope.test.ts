@@ -199,3 +199,43 @@ it('sends one actionable notice per unique assignee with the work reference and 
     ]);
   }
 });
+
+it('checks organization email readiness before recording any delivery, even for required mail', async () => {
+  const enqueueOutbox = vi.fn();
+  const emailAvailable = vi.fn().mockResolvedValue(false);
+  const service = createTodoNotificationService({
+    emailAvailable,
+    feishuAvailable: () => Promise.resolve(false),
+    repository: {
+      insertNotification: (row: object) => Promise.resolve(row),
+      enqueueOutbox,
+      getPreference: vi.fn().mockResolvedValue({ channels: ['workbench', 'email'] }),
+    },
+  } as unknown as Parameters<typeof createTodoNotificationService>[0]);
+  for (const topic of ['work.digest', 'governance.budget', 'todo.release_approval']) {
+    const notice = await service.createNotification({
+      orgId: 'org',
+      recipientMemberId: 'member',
+      actorId: 'system',
+      topic,
+      title: '通知',
+      summary: '通知内容',
+      severity: 'info',
+    });
+    expect(emailAvailable).toHaveBeenCalledWith('org', topic);
+    expect(notice.actionUrl).toBeNull();
+    expect(notice.channelDeliveryStatus).toEqual({ workbench: 'delivered' });
+  }
+  expect(enqueueOutbox).not.toHaveBeenCalled();
+  for (const eventType of ['governance.budget', 'todo.release_approval']) {
+    await expect(
+      service.upsertPreference({
+        orgId: 'org',
+        memberId: 'member',
+        actorId: 'member',
+        eventType,
+        channels: ['workbench'],
+      }),
+    ).rejects.toMatchObject({ code: 'FASRUN_FORBIDDEN' });
+  }
+});

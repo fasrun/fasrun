@@ -19,6 +19,7 @@ const categories = [
 type Category = (typeof categories)[number][0];
 
 export function notificationDestination(item: NotificationItem) {
+  if (item.actionUrl === '/') return undefined;
   if (NotificationActionUrlSchema.safeParse(item.actionUrl).success) return item.actionUrl!;
   return item.workId ? '/works/detail?work=' + encodeURIComponent(item.workId) : undefined;
 }

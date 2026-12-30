@@ -317,6 +317,7 @@ function filterWhere(q: NotificationQuery) {
     q.unreadOnly ? isNull(notification.readAt) : undefined,
     q.savedOnly ? isNotNull(notification.savedAt) : undefined,
     q.severeOnly ? eq(notification.severity, 'error') : undefined,
+    q.alertsOnly ? inArray(notification.severity, ['warning', 'error']) : undefined,
     q.category && q.category !== 'all' ? eq(category, q.category) : undefined,
   );
 }

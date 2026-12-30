@@ -28,6 +28,7 @@ export interface CreateGovernanceBudgetServiceOptions {
   readonly audit: AuditService;
   readonly costSource?: GovernanceCostSourceFn;
   readonly onBudgetWarning?: (input: {
+    readonly teamId?: string;
     readonly orgId: string;
     readonly policy: BudgetPolicyRecord;
     readonly projectedSpendUsd: number;
@@ -325,6 +326,7 @@ export function createGovernanceBudgetService(options: CreateGovernanceBudgetSer
           },
         );
         await options.onBudgetWarning?.({
+          ...(input.teamId ? { teamId: input.teamId } : {}),
           orgId: input.orgId,
           policy: warnMatch.policy,
           projectedSpendUsd: warnMatch.projectedSpendUsd,

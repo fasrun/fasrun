@@ -783,6 +783,33 @@ describe('Personal Settings, <= 90-Day PAT, Logout & Platform Admin Isolation (T
       for (let n = 1; n < 5; n++) expect((await testMail()).statusCode).toBe(200);
       expect((await testMail()).statusCode).toBe(429);
       senders.length = 0;
+      const service = host.todoNotificationService;
+      const toggleNotificationMail = async (notificationMailEnabled: boolean) => {
+        const response = await host.backend.server.inject({
+          method: 'PATCH',
+          url: '/api/identity/v1/organization',
+          headers: authHeaders('sess-org-admin'),
+          payload: { notificationMailEnabled },
+        });
+        expect(response.statusCode, response.body).toBe(200);
+      };
+      // The organization switch gates even required notifications, but not invitation mail.
+      await toggleNotificationMail(false);
+      const muted = await service.createNotification({
+        orgId: orgA.id,
+        recipientMemberId: devMember.id,
+        actorId: 'system',
+        topic: 'governance.budget',
+        severity: 'warning',
+        title: '预算使用预警',
+        summary: '预算已达到预警线',
+      });
+      expect(muted.channelDeliveryStatus).not.toHaveProperty('email');
+      expect(
+        (await service.listOutboxEntries(orgA.id)).some(
+          (row) => row.channel === 'email' && row.notificationIds.includes(muted.id),
+        ),
+      ).toBe(false);
       const invite = await host.backend.server.inject({
         method: 'POST',
         url: '/api/identity/v1/invitations',
@@ -793,7 +820,7 @@ describe('Personal Settings, <= 90-Day PAT, Logout & Platform Admin Isolation (T
       expect(senders).toEqual(['MAIL FROM:<org@example.com>']);
       expect(mailBodies.at(-1)).toContain(orgA.name);
       expect(mailBodies.at(-1)).not.toMatch(/共 1|数量|发信通道/);
-      const service = host.todoNotificationService;
+      await toggleNotificationMail(true);
       await service.createNotification({
         orgId: orgA.id,
         recipientMemberId: devMember.id,
@@ -837,7 +864,13 @@ describe('Personal Settings, <= 90-Day PAT, Logout & Platform Admin Isolation (T
             .digest('base64url')
         );
       };
-      for (const topic of ['security.account', 'member.welcome', 'todo.escalated']) {
+      for (const topic of [
+        'security.account',
+        'member.welcome',
+        'todo.escalated',
+        'governance.budget',
+        'todo.release_approval',
+      ]) {
         const token = signedGrant(devMember.id, topic);
         expect(rotated.verify(token, 'unsubscribe')?.topic).toBe(topic);
         expect((await click(token)).statusCode).toBe(403);
@@ -862,6 +895,8 @@ describe('Personal Settings, <= 90-Day PAT, Logout & Platform Admin Isolation (T
         ['todo.needs_human', '工作執行異常，需人工介入', '前往工作台處理'],
         ['todo.waiting_input', '工作等待你補充說明', '回覆澄清'],
         ['identity.role_assigned', '你的角色權限已變更', '查看我的權限'],
+        ['todo.release_approval', '已達預算硬上限', '審批放行請求'],
+        ['governance.budget', '預算使用預警', '查看預算使用'],
       ] as const) {
         await service.createNotification({
           orgId: orgA.id,
@@ -879,8 +914,28 @@ describe('Personal Settings, <= 90-Day PAT, Logout & Platform Admin Isolation (T
         const body = mailBodies.at(-1)!;
         expect(body).toContain(label);
         expect(body).not.toMatch(/private note|private log/);
-        await verifyDestination(body, topic === 'identity.role_assigned' ? '/?profile=roles' : '/todos');
+        await verifyDestination(
+          body,
+          topic === 'identity.role_assigned'
+            ? '/?profile=roles'
+            : topic === 'governance.budget'
+              ? '/admin/budgets'
+              : '/todos',
+        );
       }
+      const digest = await service.createNotification({
+        orgId: orgA.id,
+        recipientMemberId: devMember.id,
+        actorId: 'system',
+        topic: 'work.digest',
+        title: '工作已交付',
+        summary: '工作已交付',
+        severity: 'info',
+      });
+      const queued = (await service.listOutboxEntries(orgA.id)).find(
+        (row) => row.channel === 'email' && row.notificationIds.includes(digest.id),
+      );
+      expect(queued?.nextAttemptAt).toContain('T00:00:00.000Z'); // 09:00 Asia/Tokyo
       expect(receipt.body).not.toContain(password);
     } finally {
       smtp.close();

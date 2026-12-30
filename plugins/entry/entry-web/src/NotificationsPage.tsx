@@ -9,12 +9,20 @@ import type { WorkbenchActions, WorkbenchStateSnapshot } from './types.js';
 
 type NotificationFilter = 'all' | 'unread' | 'saved' | 'archived';
 
-const CHANNEL_LABELS: Readonly<Record<string, string>> = {
-  workbench: '工作台',
-  feishu: '飞书',
-  email: '邮件',
-  github: '工单/PR',
-};
+function DeliveryFailures({ item }: { item: NotificationItem }) {
+  const msg = messages(useFasrunLocale());
+  const failures = (['feishu', 'email'] as const).filter((channel) => item.channelDeliveryStatus[channel] === 'failed');
+  if (!failures.length) return null;
+  return (
+    <div className="notice-delivery">
+      {failures.map((channel) => (
+        <span key={channel} data-testid={`notif-channel-${item.id}-${channel}`} data-failed="true">
+          {msg(channel === 'feishu' ? '飞书未送达' : '邮件未送达')}
+        </span>
+      ))}
+    </div>
+  );
+}
 
 export interface NotificationsPageProps {
   counts?: NotificationCounts | undefined;
@@ -41,7 +49,6 @@ export interface NotificationsPageProps {
 export function NotificationsPage({
   state,
   counts,
-  admin,
   loading,
   error,
   onMore,
@@ -60,21 +67,23 @@ export function NotificationsPage({
   const msg = messages(locale);
   const [filter, setFilter] = useState<NotificationFilter>('all');
 
-  const [severe, setSevere] = useState(false);
+  const [alertsOnly, setAlertsOnly] = useState(false);
   const archived = filter === 'archived';
   const items = state.notifications.filter(
-    (n) => (!currentTeamId || !n.teamId || n.teamId === currentTeamId) && (!severe || n.severity === 'error'),
+    (n) =>
+      (!currentTeamId || !n.teamId || n.teamId === currentTeamId) &&
+      (!alertsOnly || n.severity === 'warning' || n.severity === 'error'),
   );
   const { tabs, selected, category, panelProps } = useNotificationTabs(items, false, counts);
   useEffect(() => {
     const params = new URLSearchParams();
     if (category !== 'all') params.set('category', category);
-    if (severe) params.set('severeOnly', 'true');
+    if (alertsOnly) params.set('alertsOnly', 'true');
     if (filter !== 'all') params.set(filter + 'Only', 'true');
     // Earlier Core versions support includeArchived but ignore archivedOnly.
     if (filter === 'archived') params.set('includeArchived', 'true');
     onFilter?.(params.toString());
-  }, [category, filter, severe, onFilter]);
+  }, [category, filter, alertsOnly, onFilter]);
   function open(item: NotificationItem) {
     if (!item.readAt) actions.markNotificationRead(item.id);
     const target = notificationDestination(item);
@@ -105,11 +114,9 @@ export function NotificationsPage({
       <header>
         {tabs}
         <div className="notice-tools">
-          {admin && (
-            <button type="button" aria-pressed={severe} onClick={() => setSevere(!severe)}>
-              {msg('严重告警')}
-            </button>
-          )}
+          <button type="button" aria-pressed={alertsOnly} onClick={() => setAlertsOnly(!alertsOnly)}>
+            {msg('仅看告警')}
+          </button>
           <Select
             aria-label={msg('通知筛选')}
             value={filter}
@@ -143,7 +150,7 @@ export function NotificationsPage({
         </div>
       </header>
       <div
-        key={JSON.stringify([currentTeamId, category, filter, severe])}
+        key={JSON.stringify([currentTeamId, category, filter, alertsOnly])}
         {...panelProps}
         tabIndex={0}
         className="notice-days"
@@ -174,22 +181,11 @@ export function NotificationsPage({
                 data-testid={`notification-item-${item.id}`}
               >
                 <NotificationContent item={item} />
-                <div className="notice-delivery">
-                  {Object.entries(item.channelDeliveryStatus).map(([channel, delivery]) => (
-                    <span
-                      key={channel}
-                      data-testid={`notif-channel-${item.id}-${channel}`}
-                      data-failed={delivery === 'failed'}
-                    >
-                      {msg(CHANNEL_LABELS[channel] ?? channel)} ·{' '}
-                      {msg({ delivered: '已送达', failed: '未送达', pending: '投递中', skipped: '已跳过' }[delivery])}
-                    </span>
-                  ))}
-                </div>
+                <DeliveryFailures item={item} />
                 <div className="notice-actions">
                   {notificationDestination(item) && (
                     <button type="button" onClick={() => open(item)}>
-                      {item.actionLabel ?? msg(item.workId && !item.actionUrl ? '查看工作' : '前往处理')}
+                      {item.actionLabel ?? msg(item.workId && !item.actionUrl ? '查看工作' : '查看详情')}
                     </button>
                   )}
                   {archived ? (
