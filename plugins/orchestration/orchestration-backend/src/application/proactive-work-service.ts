@@ -11,6 +11,7 @@ import {
   PROACTIVE_DEGRADED_REASONS as reasons,
   ConditionGroupSchema,
   EvaluateProactiveEventInputSchema,
+  type ProactiveTriageDiagnosis,
   type ProactiveDryRun,
   computeStructureSignature,
   PROACTIVE_MODE_RANK,
@@ -23,6 +24,7 @@ import type { ProactiveWorkService } from '@fasrun/plugin-orchestration-node';
 import type { OrchestrationRepository } from '../infrastructure/orchestration-repository.js';
 import type { ProactiveWorkRepository } from '../infrastructure/proactive-work-repository.js';
 
+import { calibrate } from './proactive-calibration.js';
 import { matchesProactiveRule, proactiveContext, guardReason } from './proactive-evaluation.js';
 export { matchesRepoPattern, matchesProactiveRule } from './proactive-evaluation.js';
 
@@ -37,6 +39,21 @@ export function resolveEffectiveProactiveMode(
 }
 
 export interface CreateProactiveWorkServiceOptions {
+  readonly diagnose?: (input: {
+    orgId: string;
+    teamId: string;
+    repo: string;
+    title: string;
+    bodyText?: string;
+    sourceSystem: string;
+    fields?: Record<string, unknown>;
+    requestId: string;
+    fingerprint: string;
+    confidence: EvaluateProactiveEventPayload['confidence'];
+    processTemplateId: string | null;
+    signal: AbortSignal;
+  }) => Promise<ProactiveTriageDiagnosis>;
+  readonly diagnosisTimeoutMs?: number;
   readonly budgetBlocked?: (orgId: string, teamId: string, projectId: string) => Promise<boolean>;
   readonly history?: (orgId: string, teamId: string, since: Date) => Promise<{ event: unknown; at: string }[]>;
   readonly ownsProject: (orgId: string, teamId: string, projectId: string) => Promise<boolean>;
@@ -95,6 +112,60 @@ export function createProactiveWorkService(options: CreateProactiveWorkServiceOp
     return updated;
   }
 
+  async function diagnose(
+    orgId: string,
+    requestId: string,
+    event: EvaluateProactiveEventPayload,
+    fingerprint: string,
+    processTemplateId: string | null,
+  ) {
+    if (!options.diagnose) return;
+    const controller = new AbortController();
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    try {
+      const timeout = new Promise<never>((_, reject) => {
+        timer = setTimeout(() => {
+          controller.abort();
+          reject(new Error('triage timeout'));
+        }, options.diagnosisTimeoutMs ?? 3000);
+      });
+      const diagnosis = await Promise.race([
+        timeout,
+        options.diagnose({
+          orgId,
+          requestId,
+          teamId: event.teamId,
+          repo: event.repo,
+          title: event.title,
+          sourceSystem: event.sourceSystem,
+          fields: event.fields,
+          confidence: event.confidence,
+          fingerprint,
+          processTemplateId,
+          signal: controller.signal,
+          ...(event.bodyText ? { bodyText: event.bodyText } : {}),
+        }),
+      ]);
+      const active = diagnosis.duplicateCandidates.some(
+        (c) => !['completed', 'cancelled', 'failed'].includes(c.status),
+      );
+      return {
+        ...diagnosis,
+        confidence: active ? ('low' as const) : diagnosis.confidence,
+        duplicateCandidates: diagnosis.duplicateCandidates.slice(0, 3),
+      };
+    } catch {
+      return {
+        confidence: 'low' as const,
+        summary: '只读分诊暂不可用，请人工核实后处理',
+        evidence: [],
+        duplicateCandidates: [],
+        estimatedCostUsd: 0,
+      };
+    } finally {
+      clearTimeout(timer);
+    }
+  }
   const repo = options.proactiveRepository;
   async function requireAdmin(orgId: string, actorId: string) {
     if (!(await options.resolveIsOrgAdmin?.(orgId, actorId)))
@@ -102,6 +173,20 @@ export function createProactiveWorkService(options: CreateProactiveWorkServiceOp
   }
   return {
     teamSources: options.teamSources ?? (() => Promise.resolve({ github: false, jira: false })),
+    async calibration(orgId, teamId) {
+      const [org, team, items] = await Promise.all([
+        repo.getPolicy(orgId, 'organization', orgId),
+        repo.getPolicy(orgId, 'team', teamId),
+        repo.listObservations(orgId, { teamId }),
+      ]);
+      return calibrate(
+        items,
+        team,
+        org?.mode ?? 'observe',
+        resolveEffectiveProactiveMode(org?.mode, team?.mode),
+        clock().getTime(),
+      );
+    },
     async organizationSummary(orgId, actorId) {
       await requireAdmin(orgId, actorId);
       const [policies, teams, rules, observations] = await Promise.all([
@@ -119,7 +204,11 @@ export function createProactiveWorkService(options: CreateProactiveWorkServiceOp
         confirmedAt: org?.orgAdminConfirmedAt ?? null,
         teams: await Promise.all(
           teams.map(async ({ id: teamId, name }) => {
-            const mode = policies.find((p) => p.scopeType === 'team' && p.scopeRefId === teamId)?.mode ?? ceiling;
+            const team = policies.find((p) => p.scopeType === 'team' && p.scopeRefId === teamId);
+            const mode = team?.mode ?? ceiling;
+            const effectiveMode = resolveEffectiveProactiveMode(ceiling, mode);
+            const items = observations.filter((o) => o.teamId === teamId);
+            const now = clock().getTime();
             const { pendingCount, maxPendingDecisions } = await options.checkTeamPendingCapacity(
               orgId,
               teamId,
@@ -129,14 +218,12 @@ export function createProactiveWorkService(options: CreateProactiveWorkServiceOp
               teamId,
               name,
               mode,
-              effectiveMode: resolveEffectiveProactiveMode(ceiling, mode),
+              effectiveMode,
+              calibration: calibrate(items, team, ceiling, effectiveMode, now),
               enabledRules: rules.filter((r) => r.teamId === teamId && r.enabled).length,
               pendingCount,
               maxPendingDecisions,
-              ...proactiveMetrics(
-                observations.filter((o) => o.teamId === teamId),
-                clock().getTime(),
-              ),
+              ...proactiveMetrics(items, now),
             };
           }),
         ),
@@ -193,7 +280,13 @@ export function createProactiveWorkService(options: CreateProactiveWorkServiceOp
 
       const existing = await options.proactiveRepository.getPolicy(orgId, payload.scopeType, payload.scopeRefId);
       const previousMode: ProactiveMode = existing?.mode ?? 'observe';
-      const switchingToAuto = payload.mode === 'auto' && previousMode !== 'auto';
+      const highConfidenceOnly =
+        payload.scopeType === 'team' &&
+        payload.mode === 'auto' &&
+        (payload.highConfidenceOnly ?? existing?.highConfidenceOnly ?? false);
+      const switchingToAuto =
+        payload.mode === 'auto' &&
+        (previousMode !== 'auto' || highConfidenceOnly !== (existing?.highConfidenceOnly ?? false));
 
       if (switchingToAuto && (!isOrgAdmin || payload.orgAdminConfirmed !== true)) {
         throw new FasrunError(
@@ -215,6 +308,7 @@ export function createProactiveWorkService(options: CreateProactiveWorkServiceOp
         scopeType: payload.scopeType,
         scopeRefId: payload.scopeRefId,
         mode: payload.mode,
+        highConfidenceOnly,
         orgAdminConfirmedBy: switchingToAuto ? actorId : (existing?.orgAdminConfirmedBy ?? null),
         orgAdminConfirmedAt: switchingToAuto
           ? now
@@ -230,6 +324,7 @@ export function createProactiveWorkService(options: CreateProactiveWorkServiceOp
         scopeRefId: payload.scopeRefId,
         previousMode,
         newMode: payload.mode,
+        highConfidenceOnly,
         orgAdminConfirmed: switchingToAuto,
         confirmReason: payload.confirmReason ?? null,
       });
@@ -244,10 +339,11 @@ export function createProactiveWorkService(options: CreateProactiveWorkServiceOp
         throw new FasrunError(ErrorCodes.FORBIDDEN, '试跑项目不属于当前团队');
       const now = clock().getTime(),
         since = new Date(now - 7 * 86400000);
-      const [obs, incoming, blocked] = await Promise.all([
+      const [obs, incoming, blocked, policy] = await Promise.all([
         repo.listObservations(orgId, { teamId: draft.teamId, since, limit: 200 }),
         options.history?.(orgId, draft.teamId, since) ?? [],
         options.budgetBlocked?.(orgId, draft.teamId, draft.projectId) ?? false,
+        repo.getPolicy(orgId, 'team', draft.teamId),
       ]);
       const samples = new Map<string, { at: string; event: EvaluateProactiveEventPayload }>();
       for (const item of [
@@ -293,7 +389,7 @@ export function createProactiveWorkService(options: CreateProactiveWorkServiceOp
         const time = Date.parse(at),
           key = event.fingerprint ?? event.externalEventId;
         const reason = guardReason(
-          draft,
+          policy?.highConfidenceOnly ? { ...draft, autoMinConfidence: 'high' } : draft,
           event,
           {
             count: created.filter((t) => time - t < 86400000).length,
@@ -513,8 +609,35 @@ export function createProactiveWorkService(options: CreateProactiveWorkServiceOp
           authorizationRecordId: previous.authorizationRecordId,
         };
       const processTemplateId = matched.processTemplateId ?? (await options.resolveWorkflow?.(orgId, payload)) ?? null;
-      const snapshot = { labels: payload.labels, fields: payload.fields, projectId: matched.projectId };
       const fingerprint = payload.fingerprint?.trim() || payload.externalEventId;
+      const now = clock().getTime();
+      const minutes = matched.cooldownMinutes ?? 1440;
+      const usage = (await repo.guardUsage?.(
+        orgId,
+        matched.id,
+        fingerprint,
+        existing?.id ?? '',
+        new Date(now - 86400000),
+        new Date(now - minutes * 60000),
+      )) ?? { count: 0, duplicate: false };
+      const duplicate = minutes > 0 && usage.duplicate;
+      const validRepo =
+        !duplicate &&
+        (!existing || existing.status === 'pending') &&
+        (await options.projectFor(orgId, payload.teamId, payload.repo)) === matched.projectId;
+      const diagnosis = validRepo
+        ? await diagnose(orgId, requestId, payload, fingerprint, processTemplateId)
+        : undefined;
+      const triage = diagnosis
+        ? { ...diagnosis, evidence: ['命中规则「' + matched.name + '」', ...diagnosis.evidence] }
+        : undefined;
+      const confidence = triage?.confidence ?? payload.confidence;
+      const snapshot = {
+        labels: payload.labels,
+        fields: payload.fields,
+        projectId: matched.projectId,
+        ...(triage ? { triage } : {}),
+      };
       async function observe(degradedReason: keyof typeof reasons | null = null) {
         const reason = degradedReason ? reasons[degradedReason] : undefined;
         const observation = existing
@@ -525,6 +648,7 @@ export function createProactiveWorkService(options: CreateProactiveWorkServiceOp
                 { ...snapshot, ...(reason ? { reason } : {}) },
                 degradedReason,
                 fingerprint,
+                confidence,
               )
             : existing
           : await repo.insertObservation({
@@ -539,16 +663,23 @@ export function createProactiveWorkService(options: CreateProactiveWorkServiceOp
               repo: payload.repo,
               title: payload.title,
               predictedProcessTemplateId: processTemplateId,
-              confidence: payload.confidence,
+              confidence,
               payload: { ...snapshot, ...(reason ? { reason } : {}) },
               createdBy: 'system:proactive',
             });
         return { decision: 'observed', matchedRuleId: matched!.id, effectiveMode: 'observe', observation } as const;
       }
       if (effectiveMode === 'observe' || (existing && existing.status !== 'pending'))
-        return observe(observeOnly ? 'feishu_observe_only' : undefined);
+        return observe(duplicate ? 'cooldown_deduped' : observeOnly ? 'feishu_observe_only' : undefined);
       const auditContext = { orgId, actorId: matched.preAuthorizedBy, requestId };
       const details = { teamId: payload.teamId, ruleId: matched.id, externalEventId: payload.externalEventId };
+      if (duplicate) {
+        await options.audit.record(auditContext, 'orchestration.proactive.cooldown_deduped', {
+          ...details,
+          autoCount: usage.count,
+        });
+        return observe('cooldown_deduped');
+      }
       const cap = await options.checkTeamPendingCapacity(orgId, payload.teamId, 'proactive');
       if (!cap.allowed) {
         await observe('pending_limit_reached');
@@ -566,7 +697,7 @@ export function createProactiveWorkService(options: CreateProactiveWorkServiceOp
           reason: cap.reason,
         };
       }
-      if ((await options.projectFor(orgId, payload.teamId, payload.repo)) !== matched.projectId) {
+      if (!validRepo) {
         await options.audit.record(auditContext, 'orchestration.proactive.repository_mismatch', details);
         return observe('repository_mismatch');
       }
@@ -583,18 +714,16 @@ export function createProactiveWorkService(options: CreateProactiveWorkServiceOp
         await options.audit.record(auditContext, 'orchestration.proactive.authorization_invalid', details);
         return observe('pre_auth_invalid');
       }
-      const now = clock().getTime();
-      const minutes = matched.cooldownMinutes ?? 1440;
-      const usage = (await repo.guardUsage?.(
-        orgId,
-        matched.id,
-        fingerprint,
-        existing?.id ?? '',
-        new Date(now - 86400000),
-        new Date(now - minutes * 60000),
-      )) ?? { count: 0, duplicate: false };
       const reason =
-        guardReason(matched, payload, { ...usage, duplicate: minutes > 0 && usage.duplicate }, false) ??
+        (triage?.duplicateCandidates.some((c) => !['completed', 'cancelled', 'failed'].includes(c.status))
+          ? 'active_duplicate'
+          : undefined) ??
+        guardReason(
+          teamPolicy?.highConfidenceOnly ? { ...matched, autoMinConfidence: 'high' } : matched,
+          { ...payload, confidence },
+          { ...usage, duplicate: false },
+          false,
+        ) ??
         ((await options.budgetBlocked?.(orgId, payload.teamId, matched.projectId)) ? 'budget_blocked' : undefined);
       if (reason) {
         await options.audit.record(auditContext, 'orchestration.proactive.' + reason, {
@@ -607,6 +736,8 @@ export function createProactiveWorkService(options: CreateProactiveWorkServiceOp
       const { observation } = await observe();
       let work = await options.orchestrationRepository.insertWork({
         orgId,
+        triageConfidence: confidence,
+        triageConfidenceReason: triage?.summary ?? '命中主动工作规则',
         projectId: matched.projectId,
         sourceEventKey,
         title: payload.title,
@@ -706,6 +837,8 @@ export function createProactiveWorkService(options: CreateProactiveWorkServiceOp
       let work = await options.orchestrationRepository.insertWork({
         orgId,
         projectId,
+        triageConfidence: obs.confidence,
+        triageConfidenceReason: obs.payload.triage?.summary ?? '人工确认转为工作',
         sourceEventKey: `proactive-obs:${obs.id}`,
         title: obs.title,
         workType: payload.workType,

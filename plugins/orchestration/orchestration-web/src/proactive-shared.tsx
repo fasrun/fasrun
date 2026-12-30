@@ -2,6 +2,7 @@ import { useEffect, useState, type ReactNode } from 'react';
 import { Button, Dialog, Input } from '@fasrun/ui';
 import {
   PROACTIVE_MODE_RANK,
+  type ProactiveCalibrationSummary,
   type ProactiveMode,
   type ProactiveOrganizationSummary,
   type UpsertProactivePolicyPayload,
@@ -97,12 +98,31 @@ export function useProactiveData<T>(load: (signal: AbortSignal) => Promise<T>) {
   );
   return { data, run, busy, error, feedback, setNotice, setError };
 }
+function Calibration({ value, detail = false }: { value: ProactiveCalibrationSummary; detail?: boolean }) {
+  const reasons = Object.entries(value.ignoreReasonBreakdown)
+    .sort((a, b) => b[1] - a[1])
+    .slice(0, 3);
+  return (
+    <div>
+      已观察 {value.observingDays} 天 · 人工采纳率{' '}
+      {value.adoptionRate === null ? '暂无' : Math.round(value.adoptionRate * 100) + '%'} · 近 7 天预计费用 $
+      {value.estimatedWeeklyCostUsd.toFixed(2)}
+      {detail && (
+        <>
+          <p>主要忽略原因 {reasons.map(([key, n]) => key + '（' + n + '）').join('、') || '暂无'}</p>
+          <p>{value.recommendation}</p>
+        </>
+      )}
+    </div>
+  );
+}
 export function ModeSelector({
   value,
   api,
   run,
   busy,
   error,
+  calibration,
   ceiling = 'auto',
 }: {
   value: ProactiveMode;
@@ -110,9 +130,11 @@ export function ModeSelector({
   run: Run;
   busy: boolean;
   error: string;
+  calibration?: ProactiveCalibrationSummary | undefined;
   ceiling?: ProactiveMode;
 }) {
-  const [dialog, open] = useState<'auto' | 'stop'>(),
+  const [dialog, open] = useState<'auto' | 'guided' | 'stop'>(),
+    [dismissed, dismiss] = useState(false),
     [reason, setReason] = useState('');
   const team = 'teamId' in api;
   const save = async (mode: ProactiveMode) => {
@@ -123,6 +145,7 @@ export function ModeSelector({
             scopeType: team ? 'team' : 'organization',
             scopeRefId: team ? api.teamId : api.orgId,
             mode,
+            ...(dialog === 'guided' ? { highConfidenceOnly: true } : {}),
             ...(mode === 'auto' ? { confirmReason: reason.trim(), orgAdminConfirmed: true } : {}),
           }),
         '接收模式已更新',
@@ -132,6 +155,30 @@ export function ModeSelector({
   };
   return (
     <div className="pw-line">
+      {team && calibration?.readyForAuto && ceiling === 'auto' && value === 'observe' && !dismissed && (
+        <section className="pw-recommend" aria-label="自动接收建议">
+          <div>
+            <strong>{calibration.recommendation}</strong>
+            <Calibration value={calibration} />
+          </div>
+          {api.admin && (
+            <Button
+              size="sm"
+              variant="primary"
+              disabled={busy}
+              onClick={() => {
+                setReason('');
+                open('guided');
+              }}
+            >
+              切换自动（仅高置信度）
+            </Button>
+          )}
+          <Button size="sm" variant="ghost" aria-label="关闭放权建议" onClick={() => dismiss(true)}>
+            关闭
+          </Button>
+        </section>
+      )}
       <strong>{team ? '团队接收模式' : '组织接收上限'}</strong>
       <div className="pw-segment">
         {(['off', 'observe', 'auto'] as const).map((mode) => {
@@ -168,7 +215,9 @@ export function ModeSelector({
       )}
       {dialog && (
         <Dialog
-          title={dialog === 'stop' ? '全组织降级为观察' : '确认自动接收'}
+          title={
+            dialog === 'stop' ? '全组织降级为观察' : dialog === 'guided' ? '确认自动接收（仅高置信度）' : '确认自动接收'
+          }
           onClose={() => open(undefined)}
           closeDisabled={busy}
           footer={
@@ -179,7 +228,7 @@ export function ModeSelector({
               <Button
                 size="sm"
                 variant={dialog === 'stop' ? 'danger' : 'primary'}
-                disabled={busy || (dialog === 'auto' && !reason.trim())}
+                disabled={busy || (dialog !== 'stop' && !reason.trim())}
                 onClick={() => {
                   if (dialog === 'stop' && !team)
                     void run(api.stop, '已停止全组织自动接收').then((ok) => {
@@ -198,6 +247,8 @@ export function ModeSelector({
               <p>所有自动接收的团队将改为仅观察，已关闭的团队保持关闭。已创建的工作不受影响。</p>
             ) : (
               <>
+                {calibration && <Calibration value={calibration} detail />}
+                {dialog === 'guided' && <strong>仅自动接收高置信度事件，中、低置信度事件保留在观察队列。</strong>}
                 <p>命中已授权规则的事件将直接启动工作。飞书群事件仍需人工转为工作。</p>
                 <label>
                   确认原因

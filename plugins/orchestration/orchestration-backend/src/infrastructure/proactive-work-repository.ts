@@ -14,7 +14,7 @@ import type {
   ProactiveScopeType,
 } from '@fasrun/plugin-orchestration-common';
 import { and, desc, eq, gte, sql } from 'drizzle-orm';
-import { proactiveObservation, proactivePolicy, proactiveRule } from './schema/index.js';
+import { proactiveObservation, proactivePolicy, proactiveRule, work } from './schema/index.js';
 
 function toPolicy(row: typeof proactivePolicy.$inferSelect): ProactivePolicyRecord {
   return {
@@ -23,6 +23,7 @@ function toPolicy(row: typeof proactivePolicy.$inferSelect): ProactivePolicyReco
     scopeType: row.scopeType as ProactiveScopeType,
     scopeRefId: row.scopeRefId,
     mode: row.mode as ProactiveMode,
+    highConfidenceOnly: row.highConfidenceOnly,
     orgAdminConfirmedBy: row.orgAdminConfirmedBy,
     orgAdminConfirmedAt: row.orgAdminConfirmedAt ? row.orgAdminConfirmedAt.toISOString() : null,
     auditRequestId: row.auditRequestId,
@@ -101,6 +102,7 @@ export interface ProactiveWorkRepository {
     readonly scopeType: ProactiveScopeType;
     readonly scopeRefId: string;
     readonly mode: ProactiveMode;
+    readonly highConfidenceOnly?: boolean;
     readonly orgAdminConfirmedBy: string | null;
     readonly orgAdminConfirmedAt: Date | null;
     readonly auditRequestId: string | null;
@@ -108,6 +110,13 @@ export interface ProactiveWorkRepository {
   }): Promise<ProactivePolicyRecord>;
 
   lockRule?(orgId: string, id: string): Promise<ProactiveRuleRecord | undefined>;
+  recentWork?(
+    orgId: string,
+    teamId: string,
+    repo: string,
+    since: Date,
+    fingerprint: string,
+  ): Promise<Array<{ workId: string; workKey: string; title: string; status: string; sameFingerprint: boolean }>>;
   guardUsage?(
     orgId: string,
     ruleId: string,
@@ -187,6 +196,7 @@ export interface ProactiveWorkRepository {
     payload: Record<string, unknown>,
     degradedReason?: string | null,
     fingerprint?: string,
+    confidence?: ProactiveConfidence,
   ): Promise<ProactiveObservationRecord>;
   updateObservationDecision(input: {
     readonly orgId: string;
@@ -247,6 +257,7 @@ export function createProactiveWorkRepository(db: OrgScopedDatabaseService): Pro
             .update(proactivePolicy)
             .set({
               mode: input.mode,
+              highConfidenceOnly: input.highConfidenceOnly ?? false,
               orgAdminConfirmedBy: input.orgAdminConfirmedBy,
               orgAdminConfirmedAt: input.orgAdminConfirmedAt,
               auditRequestId: input.auditRequestId,
@@ -265,6 +276,7 @@ export function createProactiveWorkRepository(db: OrgScopedDatabaseService): Pro
             scopeType: input.scopeType,
             scopeRefId: input.scopeRefId,
             mode: input.mode,
+            highConfidenceOnly: input.highConfidenceOnly ?? false,
             orgAdminConfirmedBy: input.orgAdminConfirmedBy,
             orgAdminConfirmedAt: input.orgAdminConfirmedAt,
             auditRequestId: input.auditRequestId,
@@ -283,6 +295,30 @@ export function createProactiveWorkRepository(db: OrgScopedDatabaseService): Pro
           .where(and(eq(proactiveRule.orgId, orgId), eq(proactiveRule.id, id)))
           .for('update');
         return row ? toRule(row) : undefined;
+      });
+    },
+    recentWork(orgId: string, teamId: string, repo: string, since: Date, fingerprint: string) {
+      return db.withOrg(orgId, async (tx) => {
+        const o = proactiveObservation;
+        return tx
+          .select({
+            workId: work.id,
+            workKey: work.workKey,
+            title: work.title,
+            status: work.status,
+            sameFingerprint: sql<boolean>`${work.id} in (select ${o.convertedWorkId} from ${o} where ${o.orgId} = ${orgId} and ${o.teamId} = ${teamId} and ${o.fingerprint} = ${fingerprint} and ${o.convertedWorkId} is not null)`,
+          })
+          .from(work)
+          .where(
+            and(
+              eq(work.orgId, orgId),
+              eq(work.teamId, teamId),
+              eq(work.repo, repo),
+              gte(work.createdAt, since),
+              sql`${work.status} not in ('cancelled','failed')`,
+            ),
+          )
+          .orderBy(desc(work.createdAt));
       });
     },
     guardUsage(orgId, ruleId, fingerprint, exclude, daily, cooldown) {
@@ -488,11 +524,11 @@ export function createProactiveWorkRepository(db: OrgScopedDatabaseService): Pro
       });
     },
 
-    recordFallback(orgId, id, payload, degradedReason, fingerprint) {
+    recordFallback(orgId, id, payload, degradedReason, fingerprint, confidence) {
       return db.withOrg(orgId, async (tx) => {
         const [row] = await tx
           .update(proactiveObservation)
-          .set({ payload, degradedReason, fingerprint, updatedAt: new Date() })
+          .set({ payload, degradedReason, fingerprint, confidence, updatedAt: new Date() })
           .where(
             and(
               eq(proactiveObservation.orgId, orgId),

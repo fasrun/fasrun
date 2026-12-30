@@ -25,6 +25,7 @@ import type {
   ProactiveEventEvaluationResult,
   ProactiveObservationRecord,
   ProactiveObservationStatus,
+  ProactiveCalibrationSummary,
   ProactiveOrganizationSummary,
   ProactiveDryRun,
   ProactivePolicyRecord,
@@ -221,6 +222,7 @@ export const scheduleRuleServiceRef = createServiceRef<ScheduleRuleService>({
 
 /** Proactive work rules, three-tier reception mode (off/observe/auto), and observation triage service (SF-9 T003, D-3, R-orchestration-011). */
 export interface ProactiveWorkService {
+  calibration(orgId: string, teamId: string): Promise<ProactiveCalibrationSummary>;
   dryRun(orgId: string, draft: CreateProactiveRulePayload): Promise<ProactiveDryRun>;
   organizationSummary(orgId: string, actorId: string): Promise<ProactiveOrganizationSummary>;
   emergencyStop(orgId: string, actorId: string, requestId: string): Promise<ProactivePolicyRecord>;

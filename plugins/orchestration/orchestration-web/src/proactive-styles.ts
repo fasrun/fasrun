@@ -37,6 +37,14 @@ export const proactiveStyles = `
 .pw-badge[data-level=medium]{color:var(--fasrun-brand-600);background:var(--fasrun-brand-50)}
 .pw-form label{display:grid;gap:6px}
 .pw-form :is(.field-input,.fr-select){width:100%}
+.pw-recommend{display:flex;align-items:center;flex-wrap:wrap;gap:10px;background:var(--fasrun-brand-50);border-left:3px solid var(--fasrun-brand-500);padding:12px 16px;border-radius:var(--fasrun-radius);width:100%;box-sizing:border-box;line-height:22px}
+.pw-recommend>div{flex:1 1 280px}
+.pw-recommend strong{color:var(--fasrun-brand-600)}
+.pw-triage{min-width:210px;max-width:380px;line-height:20px}
+.pw-triage summary{cursor:pointer;color:var(--fasrun-brand-600);margin-top:4px}
+.pw-triage ul{margin:4px 0;padding-left:18px}
+.pw-duplicates{display:flex;flex-wrap:wrap;gap:6px;padding:6px 8px;margin-top:6px;border-left:3px solid var(--fasrun-color-danger);background:var(--fasrun-bg-canvas)}
+.pw-duplicates strong{color:var(--fasrun-color-danger)}
 .pw-labels{display:flex;flex-wrap:wrap;gap:4px}
 .pw-guards,.pw-clause{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
 .pw-clause{grid-template-columns:minmax(0,1fr) 112px minmax(0,1fr) auto}

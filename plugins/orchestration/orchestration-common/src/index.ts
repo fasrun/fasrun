@@ -64,6 +64,8 @@ export {
   type ProactiveConditionGroup,
   type ProactiveDryRun,
   type ProactiveOrganizationSummary,
+  type ProactiveCalibrationSummary,
+  type ProactiveTriageDiagnosis,
   type ProactiveConfidence,
   type ProactiveEventEvaluationResult,
   type ProactiveMode,

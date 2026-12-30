@@ -1,5 +1,6 @@
 // Unit & HTTP route tests for ProactiveWorkService (SF-9 T003, D-3, R-orchestration-011, TC-ORCHESTRATION-011).
 import type { AuditService } from '@fasrun/backend-plugin-api';
+import { calibrate } from './proactive-calibration.js';
 import { newId } from '@fasrun/contracts-core';
 import type { TeamPendingCapacityResult } from '@fasrun/plugin-entry-common';
 import type { AuthorizationService } from '@fasrun/plugin-identity-node';
@@ -38,6 +39,7 @@ function createInMemoryProactiveRepo(): ProactiveWorkRepository {
         scopeType: input.scopeType,
         scopeRefId: input.scopeRefId,
         mode: input.mode,
+        highConfidenceOnly: input.highConfidenceOnly ?? false,
         orgAdminConfirmedBy: input.orgAdminConfirmedBy,
         orgAdminConfirmedAt: input.orgAdminConfirmedAt ? input.orgAdminConfirmedAt.toISOString() : null,
         auditRequestId: input.auditRequestId,
@@ -50,8 +52,15 @@ function createInMemoryProactiveRepo(): ProactiveWorkRepository {
       return Promise.resolve(rec);
     },
     deleteRule: (_, id) => Promise.resolve(rules.delete(id)),
-    recordFallback: (_, id, payload) => {
-      const updated = { ...observations.get(id)!, payload };
+    recordFallback: (_, id, payload, degradedReason, fingerprint, confidence) => {
+      const original = observations.get(id)!;
+      const updated = {
+        ...original,
+        payload,
+        confidence: confidence ?? original.confidence,
+        fingerprint: fingerprint ?? null,
+        degradedReason: degradedReason ?? null,
+      };
       observations.set(id, updated);
       return Promise.resolve(updated);
     },
@@ -141,6 +150,7 @@ function createInMemoryProactiveRepo(): ProactiveWorkRepository {
         title: input.title,
         predictedProcessTemplateId: input.predictedProcessTemplateId,
         confidence: input.confidence,
+        degradedReason: input.degradedReason ?? null,
         status: 'pending',
         decidedBy: null,
         decidedAt: null,
@@ -916,4 +926,116 @@ it('does not restart the dry-run cooldown when a repeated signal is deduplicated
     cooldownMinutes: 60,
   });
   expect(result).toMatchObject({ autoCount: 2, dedupedCount: 1 });
+});
+
+it('calibrates only recent human decisions, excludes automatic conversions and honors the ceiling', () => {
+  const now = Date.now(),
+    day = 86400000;
+  const row = (status: ProactiveObservationRecord['status'], age = 1, decidedBy = 'admin') =>
+    ({
+      status,
+      decidedBy,
+      createdAt: new Date(now - age * day).toISOString(),
+      decisionReason: '重复事件 · 测试',
+      payload: { triage: { estimatedCostUsd: 1.25 } },
+    }) as ProactiveObservationRecord;
+  const items = [
+    row('pending', 8),
+    row('ignored', 8),
+    row('pending'),
+    row('converted', 1, 'system:proactive'),
+    row('ignored'),
+    ...Array.from({ length: 4 }, () => row('converted')),
+  ];
+  expect(calibrate(items, undefined, 'auto', 'observe', now)).toMatchObject({
+    observingDays: 8,
+    windowDays: 7,
+    totalMatched: 7,
+    pendingCount: 1,
+    convertedCount: 4,
+    ignoredCount: 1,
+    adoptionRate: 0.8,
+    ignoreReasonBreakdown: { 重复事件: 1 },
+    estimatedWeeklyCostUsd: 8.75,
+    readyForAuto: true,
+  });
+  expect(calibrate(items, undefined, 'observe', 'observe', now).readyForAuto).toBe(false);
+  expect(calibrate(items, undefined, 'auto', 'auto', now).readyForAuto).toBe(false);
+  expect(calibrate(items.slice(0, -1), undefined, 'auto', 'observe', now).readyForAuto).toBe(false);
+  expect(calibrate([...items, row('ignored')], undefined, 'auto', 'observe', now).readyForAuto).toBe(false);
+  expect(calibrate(items.slice(2), undefined, 'auto', 'observe', now).readyForAuto).toBe(false);
+  expect(calibrate([], undefined, 'auto', 'observe', now).adoptionRate).toBeNull();
+});
+it('skips diagnosis on misses, simulations and cooldown, and safely observes errors or timeouts', async () => {
+  const repository = createInMemoryProactiveRepo();
+  let duplicate = false;
+  repository.guardUsage = () => Promise.resolve({ duplicate, count: 0 });
+  let calls = 0;
+  const svc = createProactiveWorkService({
+    proactiveRepository: repository,
+    orchestrationRepository: createFakeOrchRepo().repo,
+    audit: createFakeAudit().audit,
+    authorizationService: createFakeAuthz(),
+    teams: () => Promise.resolve([]),
+    projectFor: () => Promise.resolve('project'),
+    ownsProject: () => Promise.resolve(true),
+    authorized: () => Promise.resolve(true),
+    checkTeamPendingCapacity: (_o, teamId, triggerSource) =>
+      Promise.resolve({ allowed: true, teamId, triggerSource, pendingCount: 0, maxPendingDecisions: 5 }),
+    diagnosisTimeoutMs: 15,
+    diagnose: ({ title }) => {
+      calls++;
+      return title === 'exception' ? Promise.reject(new Error('private diagnostics')) : new Promise(() => {});
+    },
+  });
+  const orgId = 'org',
+    teamId = 'team',
+    requestId = 'req',
+    actorId = 'admin';
+  const evaluate = (title: string, simulate = false) =>
+    svc.evaluateIncomingEvent({
+      orgId,
+      requestId,
+      payload: {
+        teamId,
+        sourceSystem: 'alert',
+        title,
+        externalEventId: title,
+        repo: 'org/api',
+        labels: [],
+        fields: {},
+        confidence: 'high',
+        simulate,
+      },
+    });
+  const rule = await svc.createRule({
+    orgId,
+    requestId,
+    actorId,
+    payload: {
+      name: 'test',
+      projectId: 'project',
+      teamId,
+      repoPattern: '*',
+      matchFields: {},
+      matchLabels: [],
+      priority: 1,
+      sourceSystem: 'alert',
+      enabled: false,
+    },
+  });
+  expect((await evaluate('miss')).decision).toBe('unmatched');
+  await svc.updateRule({ orgId, requestId, actorId, ruleId: rule.id, payload: { enabled: true } });
+  await evaluate('simulation', true);
+  duplicate = true;
+  expect(await evaluate('repeat')).toMatchObject({ observation: { degradedReason: 'cooldown_deduped' } });
+  expect(calls).toBe(0);
+  duplicate = false;
+  for (const title of ['timeout', 'exception']) {
+    expect(await evaluate(title)).toMatchObject({
+      decision: 'observed',
+      observation: { confidence: 'low', payload: { triage: { summary: '只读分诊暂不可用，请人工核实后处理' } } },
+    });
+  }
+  expect(calls).toBe(2);
 });

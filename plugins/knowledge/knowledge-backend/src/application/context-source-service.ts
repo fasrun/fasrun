@@ -19,6 +19,7 @@ import { matchesCodeMapExcludedPath } from './code-map-engine.js';
 
 export interface ExternalContextAdapterQueryInput {
   readonly orgId: string;
+  readonly signal?: AbortSignal | undefined;
   readonly source: ContextSourceRecord;
   readonly query: string;
   readonly serviceName?: string | undefined;
@@ -66,7 +67,9 @@ export function createHttpReadOnlyContextAdapter(key = 'http-readonly'): Externa
           'x-fasrun-readonly': 'true',
           ...(safeBearer ? { authorization: `Bearer ${safeBearer}` } : {}),
         },
-        signal: AbortSignal.timeout(10_000),
+        signal: input.signal
+          ? AbortSignal.any([input.signal, AbortSignal.timeout(10_000)])
+          : AbortSignal.timeout(10_000),
       });
 
       if (!response.ok) {
@@ -101,6 +104,7 @@ export interface ExternalContextSourceService {
   listSources(orgId: string, kind?: ContextSourceKind): Promise<readonly ContextSourceRecord[]>;
   queryContext(input: {
     readonly orgId: string;
+    readonly signal?: AbortSignal;
     readonly payload: QueryExternalContextInput;
     readonly actorId: string;
     readonly requestId: string;
@@ -288,15 +292,18 @@ export function createExternalContextSourceService(
           ? await options.resolveGatewayCredential(input.orgId, source.integrationId)
           : undefined;
 
+      input.signal?.throwIfAborted();
       const raw = await adapter.queryReadOnly({
         orgId: input.orgId,
         source,
+        signal: input.signal,
         query: parsed.query,
         serviceName: parsed.serviceName,
         credential,
         fetchFn: options.fetchFn,
       });
 
+      input.signal?.throwIfAborted();
       // Apply organization content-exclusion policy to strip excluded repos/paths (TC-EXT-003).
       const exclusions = options.resolveOrgExclusions
         ? await options.resolveOrgExclusions(input.orgId)

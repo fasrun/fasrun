@@ -15,6 +15,7 @@ export const proactivePolicy = orchestrationSchema.table(
     scopeType: text('scope_type').notNull(),
     scopeRefId: text('scope_ref_id').notNull(),
     mode: text('mode').notNull().default('observe'),
+    highConfidenceOnly: boolean('high_confidence_only').notNull().default(false),
     orgAdminConfirmedBy: text('org_admin_confirmed_by'),
     orgAdminConfirmedAt: timestamp('org_admin_confirmed_at', { withTimezone: true }),
     auditRequestId: text('audit_request_id'),

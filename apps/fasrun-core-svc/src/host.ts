@@ -1,3 +1,4 @@
+import { diagnoseProactive } from './proactive-triage.js';
 import type { EvaluateProactiveEventPayload } from '@fasrun/plugin-orchestration-common';
 import { activeGithubGrants } from '@fasrun/plugin-connect-backend';
 import {
@@ -1298,7 +1299,12 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
           const result = await proactiveWorkService.evaluateIncomingEvent({
             orgId,
             requestId: body.deliveryId,
-            payload: explicitRequesterId ? { ...payload, explicitRequesterId } : payload,
+            payload: explicitRequesterId
+              ? { ...payload, explicitRequesterId }
+              : {
+                  ...payload,
+                  ...(workItem?.bodyText ? { bodyText: workItem.bodyText.slice(0, 16000) } : {}),
+                },
           });
           return result.decision === 'explicit_request_accepted'
             ? ('accepted' as const)
@@ -3996,6 +4002,22 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
   function proactive(db: OrgScopedDatabaseService, entry: OrgScopedDatabaseService) {
     return createProactiveWorkService({
       proactiveRepository: createProactiveWorkRepository(db),
+      async diagnose(input) {
+        const { orgId, teamId, repo, fingerprint, processTemplateId } = input;
+        const since = new Date((options.entryClock?.() ?? new Date()).getTime() - 30 * 86400000);
+        const [history, template, exclusions] = await Promise.all([
+          proactiveWorkRepository.recentWork!(orgId, teamId, repo, since, fingerprint),
+          processTemplateId ? knowledgeRepo.getProcessTemplateById(orgId, processTemplateId) : undefined,
+          resolveOrgContentExclusions(orgId),
+        ]);
+        const excluded = exclusions.excludedRepos.some((r) => r.toLowerCase() === repo.toLowerCase());
+        return diagnoseProactive(
+          input,
+          history,
+          template?.frontPhaseDefinition,
+          excluded ? undefined : contextSourceService,
+        );
+      },
       async ownsProject(orgId, teamId, projectId) {
         return (await knowledgeRepo.listRepoSettings(orgId)).some((r) => r.teamId === teamId && r.id === projectId);
       },

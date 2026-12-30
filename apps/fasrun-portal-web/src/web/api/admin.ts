@@ -342,12 +342,12 @@ export async function adminData(
         admin: session.roles.includes('org_admin'),
         async load(signal) {
           type Data = Awaited<ReturnType<Automation['load']>>;
-          const [schedules, rules, observations, policies, accounts, settings, flows, limits, sources] =
+          const [schedules, rules, observations, policy, accounts, settings, flows, limits, sources] =
             await Promise.all([
               list<Data['schedules'][number]>(orch + 'schedules' + team),
               list<Data['rules'][number]>(orch + 'proactive/rules' + team),
               list<Data['observations'][number]>(orch + 'proactive/observations' + team),
-              list<Data['policies'][number]>(orch + 'proactive/policy' + team),
+              get<{ items: Data['policies']; calibration?: Data['calibration'] }>(orch + 'proactive/policy' + team),
               canCreate
                 ? list<Data['accounts'][number]>(
                     identity + (teamId ? '?scopeType=team&scopeRefId=' + encodeURIComponent(teamId) : ''),
@@ -365,7 +365,8 @@ export async function adminData(
             schedules,
             rules,
             observations,
-            policies,
+            policies: policy.items,
+            calibration: policy.calibration,
             accounts: accounts.filter((a) => a.scopeType === 'team' && a.scopeRefId === teamId),
             repos: settings.items.filter((r) => !teamId || r.teamId === teamId),
             flows: flows.items,

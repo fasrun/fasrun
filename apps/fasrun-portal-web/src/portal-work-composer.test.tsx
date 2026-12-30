@@ -1209,7 +1209,15 @@ it.each(['light', 'dark'] as const)(
         repo,
         createdAt: new Date().toISOString(),
         confidence: 'high',
-        payload: {},
+        payload: {
+          triage: {
+            confidence: 'high',
+            summary: '历史工作存在相似标题',
+            evidence: ['正文包含复现步骤'],
+            estimatedCostUsd: 1.25,
+            duplicateCandidates: [{ workId: 'wrk_1', workKey: 'WRK-203', status: 'completed', title: '相似工作' }],
+          },
+        },
         observationCode: 'OBS-100',
       },
     ];
@@ -1217,6 +1225,19 @@ it.each(['light', 'dark'] as const)(
       reads.push(url);
       return Promise.resolve({
         items: records[url.split('?')[0]!] ?? [],
+        calibration: {
+          observingDays: 9,
+          windowDays: 7,
+          totalMatched: 6,
+          pendingCount: 1,
+          convertedCount: 4,
+          ignoredCount: 1,
+          adoptionRate: 0.8,
+          ignoreReasonBreakdown: { 重复事件: 1 },
+          estimatedWeeklyCostUsd: 8.5,
+          readyForAuto: true,
+          recommendation: '已达到推荐标准，建议仅自动接收高置信度事件',
+        },
         capacity: { pendingCount: 1, maxPendingDecisions: 15 },
         github: true,
       } as T);
@@ -1292,7 +1313,16 @@ it.each(['light', 'dark'] as const)(
         url: '/api/entry/v1/team-pending-limits/' + teamId,
         body: { maxPendingDecisions: 18 },
       });
-      await click('自动');
+      expect(el.textContent).toContain('已观察 9 天');
+      expect(el.textContent).toContain('人工采纳率 80%');
+      expect(el.textContent).toContain('$8.50');
+      expect(el.textContent).toContain('疑似重复工作');
+      expect(el.querySelector('a[href="/works/detail?work=wrk_1"]')?.textContent).toContain('WRK-203');
+      expect(el.querySelector('.pw-triage details')?.textContent).toContain('正文包含复现步骤');
+      expect(el.textContent).toContain('$1.25');
+      await click('切换自动（仅高置信度）');
+      expect(el.textContent).toContain('主要忽略原因 重复事件（1）');
+      expect([...el.querySelectorAll('button')].find((b) => b.textContent === '确认启用')?.disabled).toBe(true);
       const reason = el.querySelector<HTMLInputElement>('input[name=confirmReason]')!;
       act(() => {
         Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(reason, '团队日常巡检');
@@ -1306,10 +1336,13 @@ it.each(['light', 'dark'] as const)(
           scopeType: 'team',
           scopeRefId: teamId,
           mode: 'auto',
+          highConfidenceOnly: true,
           confirmReason: '团队日常巡检',
           orgAdminConfirmed: true,
         },
       });
+      await click('关闭');
+      expect(el.querySelector('[aria-label=自动接收建议]')).toBeNull();
       await click('定时任务规则（Cron）');
       await click('新建定时规则');
       await click('一键生成默认服务账号');

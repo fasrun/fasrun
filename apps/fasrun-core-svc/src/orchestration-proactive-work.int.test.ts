@@ -210,6 +210,32 @@ describe('SF-9 T003: Proactive Work Rules, 3-Tier Reception Mode & Observation C
     expect(ruleRes.statusCode).toBe(201);
 
     // 2. R-orchestration-011.S1: Observe mode produces 2 observations, 0 works; convert #1 & ignore #2
+    const queries: string[] = [];
+    host.contextSourceService.registerAdapter({
+      key: 'test-readonly',
+      displayName: '测试诊断',
+      queryReadOnly: ({ query }) => {
+        queries.push(query);
+        return Promise.resolve({
+          items: [{ kind: 'error', id: 'i', repo: 'xinghe/payment', title: 'private raw finding', data: {} }],
+          fetchedAt: new Date().toISOString(),
+        });
+      },
+    });
+    await host.contextSourceService.registerSource({
+      orgId: orgA.id,
+      actorId: orgAdmin.id,
+      requestId: newId('req'),
+      payload: {
+        name: 'diagnostic',
+        sourceKind: 'diagnostic_errors',
+        adapterKey: 'test-readonly',
+        endpointUrl: 'https://example.test',
+        cacheTtlSeconds: 120,
+        readOnly: true,
+        config: { teamId: teamA.id },
+      },
+    });
     const ev1 = await server.inject({
       method: 'POST',
       url: '/api/orchestration/v1/proactive/events/evaluate',
@@ -219,6 +245,7 @@ describe('SF-9 T003: Proactive Work Rules, 3-Tier Reception Mode & Observation C
         sourceSystem: 'jira',
         externalEventId: 'XH-501',
         repo: 'xinghe/payment',
+        bodyText: '复现步骤 private stack',
         title: 'Checkout 502 error',
         labels: ['bug-auto'],
         fields: { severity: 'P1' },
@@ -227,6 +254,19 @@ describe('SF-9 T003: Proactive Work Rules, 3-Tier Reception Mode & Observation C
     });
     expect(ev1.statusCode).toBe(200);
     expect(ev1.json<{ decision: string }>().decision).toBe('observed');
+    expect(ev1.json()).toMatchObject({
+      observation: {
+        confidence: 'high',
+        payload: { triage: { readOnly: true, codeModified: false, confidence: 'high' } },
+      },
+    });
+    expect(queries).toEqual(['xinghe/payment errors']);
+    expect(ev1.body).toContain('正文包含复现步骤');
+    expect(ev1.body).toContain('获得 1 条线索');
+    expect(ev1.body).not.toContain('private');
+    expect(await audit.list!(orgA.id)).toContainEqual(
+      expect.objectContaining({ action: 'knowledge.triage_report.generated' }),
+    );
     const obs1Id = ev1.json<{ observation: { id: string } }>().observation.id;
 
     const ev2 = await server.inject({
@@ -278,6 +318,18 @@ describe('SF-9 T003: Proactive Work Rules, 3-Tier Reception Mode & Observation C
 
     const root = '/api/orchestration/v1/proactive/';
     const headers = { authorization: 'Bearer org-admin' };
+    const calibration = await server.inject({ method: 'GET', url: root + 'policy?teamId=' + teamA.id, headers });
+    expect(calibration.json()).toMatchObject({
+      calibration: {
+        windowDays: 7,
+        totalMatched: 2,
+        convertedCount: 1,
+        ignoredCount: 1,
+        adoptionRate: 0.5,
+        readyForAuto: false,
+        ignoreReasonBreakdown: { 其他: 1 },
+      },
+    });
     const evaluate = (externalEventId: string, extra: Record<string, unknown> = {}) =>
       server.inject({
         method: 'POST',
@@ -341,6 +393,7 @@ describe('SF-9 T003: Proactive Work Rules, 3-Tier Reception Mode & Observation C
         scopeRefId: teamA.id,
         mode: 'auto',
         orgAdminConfirmed: true,
+        highConfidenceOnly: true,
         confirmReason: '确认自动接收',
       },
     });
@@ -369,11 +422,13 @@ describe('SF-9 T003: Proactive Work Rules, 3-Tier Reception Mode & Observation C
         scopeRefId: teamA.id,
         mode: 'auto',
         orgAdminConfirmed: true,
+        highConfidenceOnly: true,
         confirmReason: '确认自动接收',
       },
     });
     expect(teamAuto.statusCode).toBe(200);
 
+    expect(teamAuto.json()).toMatchObject({ policy: { highConfidenceOnly: true } });
     // Auto mode with available pending capacity -> creates work automatically
     const autoWorkRes = await server.inject({
       method: 'POST',
@@ -394,6 +449,14 @@ describe('SF-9 T003: Proactive Work Rules, 3-Tier Reception Mode & Observation C
     expect(autoWorkRes.json<{ decision: string }>().decision).toBe('auto_work_created');
 
     const workId = autoWorkRes.json<{ work: { id: string } }>().work.id;
+    const works = createOrchestrationRepository(createDatabaseService(appPool, 'orchestration'));
+    const manualId = convRes.json<{ work: { id: string } }>().work.id;
+    for (const id of [manualId, workId]) {
+      expect(await works.findWorkById(orgA.id, id)).toMatchObject({
+        triageConfidence: 'high',
+        triageConfidenceReason: '事件置信度高，未发现进行中的重复工作',
+      });
+    }
     expect((await evaluate('XH-503')).json()).toMatchObject({ decision: 'auto_work_created', work: { id: workId } });
     expect((await evaluate('simulated-only', { simulate: true })).json()).toMatchObject({
       decision: 'simulated',
@@ -450,6 +513,32 @@ describe('SF-9 T003: Proactive Work Rules, 3-Tier Reception Mode & Observation C
       const res = await server.inject({ method: 'PATCH', url: root + 'rules/' + rule.id, headers, payload });
       expect(res.statusCode, res.body).toBe(200);
     };
+    const history = await createProactiveWorkRepository(createDatabaseService(appPool, 'orchestration')).recentWork!(
+      orgA.id,
+      teamA.id,
+      'xinghe/payment',
+      new Date(0),
+      'XH-501',
+    );
+    expect(history.find((item) => item.workId === manualId)).toMatchObject({ sameFingerprint: true });
+    expect(history.find((item) => item.workId === workId)).toMatchObject({ sameFingerprint: false });
+    await patchRule({ autoMinConfidence: 'medium', cooldownMinutes: 0 });
+    expect((await evaluate('medium-only', { confidence: 'medium', title: '中等信号' })).json()).toMatchObject({
+      decision: 'observed',
+      observation: { degradedReason: 'below_confidence_threshold' },
+    });
+    for (const extra of [{ fingerprint: 'XH-501', title: '不同的标题' }, { title: 'Checkout 502 error' }]) {
+      const result = await evaluate('dup-' + (extra.fingerprint ?? 'title'), { confidence: 'high', ...extra });
+      expect(result.json()).toMatchObject({
+        decision: 'observed',
+        observation: {
+          confidence: 'low',
+          degradedReason: 'active_duplicate',
+          payload: { triage: { duplicateCandidates: [{ workId: manualId }] } },
+        },
+      });
+    }
+    await patchRule({ autoMinConfidence: 'high', cooldownMinutes: 1440 });
     const low = (await evaluate('low-confidence', { confidence: 'low' })).json<{ observation: { id: string } }>();
     expect(low).toMatchObject({ decision: 'observed', observation: { degradedReason: 'below_confidence_threshold' } });
     for (const fingerprint of ['XH-501', 'XH-502']) {
@@ -743,12 +832,15 @@ describe('SF-9 T003: Proactive Work Rules, 3-Tier Reception Mode & Observation C
     const stopped = await server.inject({ method: 'POST', url: root + 'organization-emergency-stop', headers });
     expect(stopped.json()).toMatchObject({ mode: 'observe' });
     const summary = (await server.inject({ method: 'GET', url: root + 'organization-summary', headers })).json<{
-      teams: { teamId: string }[];
+      teams: { teamId: string; calibration: { estimatedWeeklyCostUsd: number } }[];
     }>();
     expect(summary.teams).toHaveLength(2);
-    expect(summary.teams.find((team) => team.teamId === teamA.id)).toMatchObject({
+    const teamSummary = summary.teams.find((team) => team.teamId === teamA.id);
+    expect(teamSummary?.calibration.estimatedWeeklyCostUsd).toBeGreaterThan(0);
+    expect(teamSummary).toMatchObject({
       mode: 'auto',
       effectiveMode: 'observe',
+      calibration: { windowDays: 7, readyForAuto: false },
       enabledRules: 1,
       maxPendingDecisions: 1,
     });

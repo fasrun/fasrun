@@ -123,6 +123,19 @@ describe('TC-UI-009: Admin Console M5 UI (C5 Plugins, C10 Proactive Work, C12 Me
               confirmedAt: null,
               teams: [
                 {
+                  calibration: {
+                    observingDays: 9,
+                    windowDays: 7,
+                    totalMatched: 6,
+                    pendingCount: 1,
+                    convertedCount: 4,
+                    ignoredCount: 1,
+                    adoptionRate: 0.8,
+                    ignoreReasonBreakdown: { 重复事件: 1 },
+                    estimatedWeeklyCostUsd: 8.5,
+                    readyForAuto: ceiling === 'auto',
+                    recommendation: '已达到推荐标准，建议仅自动接收高置信度事件',
+                  },
                   teamId: 'team & 2',
                   name: '研发团队',
                   mode: 'observe',
@@ -174,6 +187,8 @@ describe('TC-UI-009: Admin Console M5 UI (C5 Plugins, C10 Proactive Work, C12 Me
         input.dispatchEvent(new Event('input', { bubbles: true }));
       });
       await click('确认启用');
+      expect(app.container.textContent).toContain('已达标');
+      expect(app.container.textContent).toContain('$8.50');
       expect(changes).toEqual([
         {
           scopeType: 'organization',

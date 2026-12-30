@@ -26,6 +26,7 @@ export const UpsertProactivePolicyInputSchema = z
     scopeType: z.enum(PROACTIVE_SCOPE_TYPES),
     scopeRefId: z.string().min(1).max(128),
     mode: z.enum(PROACTIVE_MODES),
+    highConfidenceOnly: z.boolean().optional(),
     orgAdminConfirmed: z.boolean().optional(),
     confirmReason: z.string().max(500).optional(),
   })
@@ -35,6 +36,7 @@ export type UpsertProactivePolicyPayload = z.infer<typeof UpsertProactivePolicyI
 
 export const PROACTIVE_DEGRADED_REASONS = {
   feishu_observe_only: '飞书群事件仅限观察，需人工转为工作',
+  active_duplicate: '发现疑似重复的进行中工作，需人工确认',
   below_confidence_threshold: '事件置信度低于自动放行门槛',
   cooldown_deduped: '相同事件指纹仍在冷却期',
   daily_limit_reached: '规则近 24 小时自动建单已达上限',
@@ -139,6 +141,7 @@ export const EvaluateProactiveEventInputSchema = z
     externalEventId: z.string().min(1).max(200),
     repo: z.string().min(1).max(256),
     title: z.string().min(1).max(500),
+    bodyText: z.string().max(16000).optional(),
     labels: z.array(z.string()).default([]),
     fingerprint: z.string().trim().min(1).max(512).optional(),
     fields: z.record(z.string(), z.string()).default({}),
@@ -180,6 +183,7 @@ export interface ProactivePolicyRecord {
   readonly scopeType: ProactiveScopeType;
   readonly scopeRefId: string;
   readonly mode: ProactiveMode;
+  readonly highConfidenceOnly?: boolean;
   readonly orgAdminConfirmedBy: string | null;
   readonly orgAdminConfirmedAt: string | null;
   readonly auditRequestId: string | null;
@@ -214,6 +218,29 @@ export interface ProactiveRuleRecord {
   readonly version: number;
 }
 
+export interface ProactiveTriageDiagnosis {
+  confidence: ProactiveConfidence;
+  summary: string;
+  evidence: string[];
+  duplicateCandidates: { workId: string; workKey: string; title: string; status: string }[];
+  estimatedCostUsd: number;
+  readOnly?: true;
+  codeModified?: false;
+}
+export interface ProactiveCalibrationSummary {
+  observingDays: number;
+  windowDays: 7;
+  totalMatched: number;
+  pendingCount: number;
+  convertedCount: number;
+  ignoredCount: number;
+  adoptionRate: number | null;
+  ignoreReasonBreakdown: Record<string, number>;
+  estimatedWeeklyCostUsd: number;
+  readyForAuto: boolean;
+  recommendation: string;
+}
+
 export interface ProactiveObservationRecord {
   readonly fingerprint?: string | null;
   readonly degradedReason?: string | null;
@@ -235,7 +262,7 @@ export interface ProactiveObservationRecord {
   readonly decisionReason: string | null;
   readonly convertedWorkKey?: string;
   readonly convertedWorkId: string | null;
-  readonly payload: Readonly<Record<string, unknown>>;
+  readonly payload: Readonly<Record<string, unknown>> & { readonly triage?: ProactiveTriageDiagnosis };
   readonly createdAt: string;
   readonly updatedAt: string;
   readonly createdBy: string;
@@ -268,6 +295,7 @@ export interface ProactiveOrganizationSummary {
     name: string;
     mode: ProactiveMode;
     effectiveMode: ProactiveMode;
+    calibration: ProactiveCalibrationSummary;
     enabledRules: number;
     pendingCount: number;
     maxPendingDecisions: number;

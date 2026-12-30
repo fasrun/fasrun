@@ -49,6 +49,8 @@ function Governance({ api, zone }: { api: OrganizationApi; zone: string }) {
                 '已转工作',
                 '已忽略',
                 '人工采纳率',
+                '放权建议',
+                '预计周费用',
                 '待决定 / 上限',
               ].map((label) => (
                 <th key={label}>{label}</th>
@@ -75,6 +77,16 @@ function Governance({ api, zone }: { api: OrganizationApi; zone: string }) {
                 <td>{t.converted}</td>
                 <td>{t.ignored}</td>
                 <td>{t.adoptionRate === null ? '—' : t.adoptionRate + '%'}</td>
+                <td>
+                  <span
+                    className="pw-badge"
+                    data-level={t.calibration?.readyForAuto ? 'high' : undefined}
+                    title={t.calibration?.recommendation}
+                  >
+                    {t.effectiveMode === 'auto' ? '已自动接收' : t.calibration?.readyForAuto ? '已达标' : '未达标'}
+                  </span>
+                </td>
+                <td>{t.calibration ? '$' + t.calibration.estimatedWeeklyCostUsd.toFixed(2) : '—'}</td>
                 <td data-full={t.pendingCount >= t.maxPendingDecisions}>
                   {t.pendingCount} / {t.maxPendingDecisions}
                 </td>

@@ -127,7 +127,8 @@ export function registerProactiveWorkRoutes(
       const scope = await managementScope(request, options);
       if (scope.forbidden) return reply.status(403).send();
       const items = (await svc.listPolicies(principal.orgId)).filter(scope.policy);
-      return reply.status(200).send({ items, count: items.length });
+      const calibration = scope.teamId ? await svc.calibration(principal.orgId, scope.teamId) : undefined;
+      return reply.status(200).send({ items, count: items.length, calibration });
     },
   );
 

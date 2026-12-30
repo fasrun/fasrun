@@ -13,6 +13,7 @@ import type {
   ScheduleRuleRecord,
   ScheduleTriggerOutcome,
   ProactiveRuleRecord,
+  ProactiveCalibrationSummary,
   ProactiveDryRun,
   ProactiveObservationRecord,
   ProactivePolicyRecord,
@@ -33,6 +34,7 @@ type Account = {
   deactivatedAt: string | null;
 };
 export type Catalog = {
+  calibration?: ProactiveCalibrationSummary | undefined;
   capacity: { pendingCount: number; maxPendingDecisions: number };
   sources: { github: boolean; jira: boolean; alert?: boolean; feishu?: boolean };
   schedules: ScheduleRuleRecord[];
@@ -79,10 +81,34 @@ function observationReason(o: ProactiveObservationRecord) {
     o.degradedReason && Object.hasOwn(PROACTIVE_DEGRADED_REASONS, o.degradedReason)
       ? PROACTIVE_DEGRADED_REASONS[o.degradedReason as keyof typeof PROACTIVE_DEGRADED_REASONS]
       : undefined;
-  const decision = o.decisionReason || (typeof o.payload.reason === 'string' ? o.payload.reason : undefined);
+  const triage = o.payload.triage;
+  const decision = o.decisionReason || (!reason && typeof o.payload.reason === 'string' ? o.payload.reason : undefined);
   return (
     <>
-      {decision && decision !== reason ? decision : !reason && '命中规则条件'}
+      {triage && (
+        <div className="pw-triage">
+          <div>{triage.summary}</div>
+          {!!triage.duplicateCandidates.length && (
+            <div className="pw-duplicates">
+              <strong>疑似重复工作</strong>
+              {triage.duplicateCandidates.map((w) => (
+                <span key={w.workId} title={w.title}>
+                  {workLink(w.workId, w.workKey)} {w.status === 'completed' ? '已完成' : '进行中'}
+                </span>
+              ))}
+            </div>
+          )}
+          <details>
+            <summary>研判依据 · 预计费用 ${triage.estimatedCostUsd.toFixed(2)}</summary>
+            <ul>
+              {triage.evidence.map((item, i) => (
+                <li key={i}>{item}</li>
+              ))}
+            </ul>
+          </details>
+        </div>
+      )}
+      {decision && decision !== reason ? decision : !reason && !triage && '命中规则条件'}
       {reason && (
         <small>
           <span className="pw-badge">{reason}</span>
@@ -155,7 +181,8 @@ export function AutomationPanel({ api, zone }: { api: AutomationApi; zone: strin
   if (!data) return feedback;
   const { policies, observations, rules, schedules, flows, sources: ready, capacity } = data;
   const ceiling = policies.find((p) => p.scopeType === 'organization')?.mode ?? 'observe';
-  const mode = policies.find((p) => p.scopeType === 'team' && p.scopeRefId === api.teamId)?.mode ?? ceiling;
+  const teamPolicy = policies.find((p) => p.scopeType === 'team' && p.scopeRefId === api.teamId);
+  const mode = teamPolicy?.mode ?? ceiling;
   const actual = PROACTIVE_MODE_RANK[mode] > PROACTIVE_MODE_RANK[ceiling] ? ceiling : mode;
   const stats = proactiveMetrics(observations);
   const rows = (status ? (filtered ?? []) : observations).filter(
@@ -225,9 +252,18 @@ export function AutomationPanel({ api, zone }: { api: AutomationApi; zone: strin
     <>
       {feedback}
       <div className="pw-box">
-        <ModeSelector value={mode} ceiling={ceiling} api={api} run={run} busy={busy} error={error} />
+        <ModeSelector
+          calibration={data.calibration}
+          value={mode}
+          ceiling={ceiling}
+          api={api}
+          run={run}
+          busy={busy}
+          error={error}
+        />
         <p>
           组织上限 {modes[ceiling]} / 团队设置 {modes[mode]} / 实际生效 {modes[actual]}
+          {teamPolicy?.highConfidenceOnly && ' · 仅高置信度'}
           {ceiling !== 'auto' ? ' 超过组织上限的模式不可选。' : !api.admin ? ' 仅组织管理员可确认自动接收。' : ''}
         </p>
       </div>
