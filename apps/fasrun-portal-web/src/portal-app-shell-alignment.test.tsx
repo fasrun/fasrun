@@ -41,6 +41,29 @@ afterEach(() => {
 });
 
 describe('TC-UI-010 · R-entry-011.S1/S2', () => {
+  it('groups shortcut names with separate keycaps and hides unavailable quick actions', () => {
+    const { text, unmount } = mount();
+    try {
+      key('?');
+      const list = document.querySelector('.fr-shortcut-list')!;
+      expect([...list.querySelectorAll('dt')].map((t) => t.textContent)).toEqual([
+        '全局命令面板',
+        '展开或收起侧栏',
+        '打开 AI 助手',
+        '快捷键一览',
+        '关闭当前浮层',
+      ]);
+      expect([...list.querySelectorAll('dd')[0]!.querySelectorAll('kbd')].map((k) => k.textContent)).toEqual([
+        '⌘',
+        'Ctrl',
+        'K',
+      ]);
+      text('知道了');
+      expect(document.querySelector('.fr-shortcut-list')).toBeNull();
+    } finally {
+      unmount();
+    }
+  });
   it('shows a personal late-night reminder in Agent and switches at 5am', () => {
     vi.useFakeTimers();
     vi.setSystemTime(new Date(2026, 11, 28, 4, 59, 59));

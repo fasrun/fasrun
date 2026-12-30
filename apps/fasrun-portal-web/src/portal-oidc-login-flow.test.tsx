@@ -86,7 +86,7 @@ it('TC-UI-011 shows the admin console for a server-authorized organization admin
         <PortalWorkbenchApp
           authSession={{
             ...session,
-            roles: ['org_admin'],
+            roles: ['budget_admin', 'security_admin', 'org_admin', 'env_template_admin'],
             permissions: ['work.view', 'member.manage'],
             scopes: { ...session.scopes, adminScopes: [{ ...org, orgRoles: ['org_admin'] }] },
           }}
@@ -95,6 +95,7 @@ it('TC-UI-011 shows the admin console for a server-authorized organization admin
     );
     act(() => el.querySelector<HTMLButtonElement>('[data-testid="user-menu-trigger-sidebar"]')!.click());
     expect(el.querySelector('[data-testid="toggle-surface-btn"]')).toBeNull();
+    expect(el.querySelector('.fr-id-role')?.textContent).toBe('组织管理员');
     expect(el.querySelector('[data-testid="config-trigger"]')).not.toBeNull();
   } finally {
     act(() => root.unmount());

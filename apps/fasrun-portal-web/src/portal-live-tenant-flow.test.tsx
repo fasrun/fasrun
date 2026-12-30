@@ -1518,8 +1518,12 @@ it.each(['light', 'dark'] as const)(
         });
       };
       await keyDown('?');
-      expect(el.textContent).toContain('C 快捷发起工作');
-      expect(el.textContent).toContain('⌘↵ 快捷弹窗直接提交');
+      const shortcutKeys = (label: string) => {
+        const row = [...document.querySelectorAll('.fr-shortcut-list dt')].find((dt) => dt.textContent === label);
+        return [...row!.nextElementSibling!.querySelectorAll('kbd')].map((key) => key.textContent);
+      };
+      expect(shortcutKeys('快捷发起工作')).toEqual(['C']);
+      expect(shortcutKeys('在快捷弹窗中提交')).toEqual(['⌘', 'Ctrl', 'Enter']);
       await keyDown('Escape');
       const wouldWarnOnLeave = () => !window.dispatchEvent(new Event('beforeunload', { cancelable: true }));
       await press(get('topbar-create-work'));

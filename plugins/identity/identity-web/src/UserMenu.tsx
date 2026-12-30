@@ -138,7 +138,7 @@ export function UserMenu({
               <div className="fr-account-info">
                 <UserAvatar decorative name={memberDisplayName} memberId={memberId} size="account" />
                 <strong>{memberDisplayName}</strong>
-                <span className="fr-id-role">{roleSummary.split(' / ')[0]}</span>
+                <span className="fr-id-role">{roleSummary}</span>
                 {memberEmail && (
                   <button
                     type="button"

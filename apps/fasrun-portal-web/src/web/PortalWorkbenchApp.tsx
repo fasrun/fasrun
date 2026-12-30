@@ -177,6 +177,25 @@ export type PortalRolePreset =
   | 'member'
   | 'viewer';
 
+// Display priority only. Permissions and the profile's full role list stay scope-based.
+const accountRolePriority = [
+  'platform_admin',
+  'org_admin',
+  'security_admin',
+  'budget_admin',
+  'env_template_admin',
+  'team_lead',
+  'operator',
+  'platform_auditor',
+  'org_auditor',
+  'merge_approver',
+  'requirement_reviewer',
+  'design_reviewer',
+  'machine_owner',
+  'member',
+  'viewer',
+] as const satisfies readonly (keyof typeof ROLE_LABELS_ZH)[];
+
 interface RolePersonaConfig {
   readonly memberId: string;
   readonly displayName: string;
@@ -810,6 +829,12 @@ function Workspace({
     return persona.roleSummary;
   }, [rolePreset, persona.roleSummary, activeOrgScope, activeTeamScope]);
 
+  const accountRoles: readonly (keyof typeof ROLE_LABELS_ZH)[] = authSession
+    ? admin
+      ? center.roles
+      : authSession.roles
+    : [rolePreset];
+  const accountRole = accountRolePriority.find((code) => accountRoles.includes(code));
   const activeScopeRoleSummary = roleSummary
     .split(' · ')
     .map((part) => part.split(' / ').map(msg).join(' / '))
@@ -3263,7 +3288,7 @@ function Workspace({
               memberId={persona.memberId}
               memberDisplayName={persona.displayName}
               memberEmail={persona.email}
-              roleSummary={activeScopeRoleSummary}
+              roleSummary={msg(accountRole ? ROLE_LABELS_ZH[accountRole] : '未分配角色')}
               theme={theme}
               onToggleTheme={toggleTheme}
               onOpenAbout={() => navigate('/about')}
@@ -3924,24 +3949,46 @@ function Workspace({
             />
           )}
           {shortcuts && (
-            <ConfirmDialog
+            <Dialog
               title={msg('快捷键一览')}
-              confirmLabel={msg('知道了')}
               onClose={() => setShortcuts(false)}
-              onConfirm={() => setShortcuts(false)}
+              footer={
+                <Button size="sm" variant="primary" onClick={() => setShortcuts(false)}>
+                  {msg('知道了')}
+                </Button>
+              }
             >
-              <p>{msg('⌘ / Ctrl + K 全局命令面板')}</p>
-              <p>{msg('⌘ / Ctrl + \\ 折展侧栏')}</p>
-              <p>{msg('⌘ / Ctrl + J AI 助手')}</p>
-              {canQuickCreate && (
-                <>
-                  <p>C 快捷发起工作</p>
-                  <p>⌘↵ 快捷弹窗直接提交</p>
-                </>
-              )}
-              <p>{msg('? 快捷键一览')}</p>
-              <p>{msg('Esc 关闭当前浮层')}</p>
-            </ConfirmDialog>
+              <dl className="fr-shortcut-list">
+                {[
+                  { label: '全局命令面板', key: 'K', modifier: true },
+                  { label: '展开或收起侧栏', key: '\\', modifier: true },
+                  { label: '打开 AI 助手', key: 'J', modifier: true },
+                  ...(canQuickCreate
+                    ? [
+                        { label: '快捷发起工作', key: 'C', modifier: false },
+                        { label: '在快捷弹窗中提交', key: 'Enter', modifier: true },
+                      ]
+                    : []),
+                  { label: '快捷键一览', key: '?', modifier: false },
+                  { label: '关闭当前浮层', key: 'Esc', modifier: false },
+                ].map(({ label, key, modifier }) => (
+                  <div key={key}>
+                    <dt>{msg(label)}</dt>
+                    <dd>
+                      {modifier && (
+                        <>
+                          <kbd>⌘</kbd>
+                          <span>/</span>
+                          <kbd>Ctrl</kbd>
+                          <span>+</span>
+                        </>
+                      )}
+                      <kbd>{key}</kbd>
+                    </dd>
+                  </div>
+                ))}
+              </dl>
+            </Dialog>
           )}
           {dialog && live && currentPath === '/works/new' && dialog.title === msg('未保存草稿') ? (
             <WizardLeaveDialog
