@@ -1,4 +1,4 @@
-import { Fragment, useEffect, useId, useRef, useState, type FormEvent } from 'react';
+import { useEffect, useId, useRef, useState, type FormEvent } from 'react';
 import {
   Button,
   ExternalLink,
@@ -816,58 +816,32 @@ export function DeliveryFailures({
         {error && <p role="alert">{error}</p>}
         {!error && !rows?.length && <p>{rows ? '暂无失败的投递记录' : '正在加载…'}</p>}
         {!!rows?.length && (
-          <div>
-            <table>
-              <thead>
-                <tr>
-                  <th>失败时间</th>
-                  <th>收件成员 ID</th>
-                  <th>失败原因</th>
-                  <th>操作</th>
-                </tr>
-              </thead>
-              <tbody>
-                {rows.map((row) => {
-                  const open = expanded === row.id;
-                  return (
-                    <Fragment key={row.id}>
-                      <tr aria-expanded={open} onClick={() => expand(open ? '' : row.id)}>
-                        <td>
-                          <time dateTime={row.updatedAt}>{new Date(row.updatedAt).toLocaleString()}</time>
-                        </td>
-                        <td>{row.recipientMemberId}</td>
-                        <td>
-                          <button type="button" aria-expanded={open}>
-                            <ChevronRight size={14} />
-                            {row.lastError || '投递失败'}
-                          </button>
-                        </td>
-                        <td>
-                          <Button
-                            size="sm"
-                            disabled={!!pending}
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              void retry(row.id);
-                            }}
-                          >
-                            {pending === row.id ? '提交中…' : '重试'}
-                          </Button>
-                        </td>
-                      </tr>
-                      {open && (
-                        <tr>
-                          <td colSpan={4}>
-                            已尝试 {row.attempts} 次 · 记录 ID {row.id}
-                          </td>
-                        </tr>
-                      )}
-                    </Fragment>
-                  );
-                })}
-              </tbody>
-            </table>
-          </div>
+          <ul className="omail-failure-list">
+            {rows.map((row) => {
+              const open = expanded === row.id;
+              return (
+                <li key={row.id}>
+                  <div>
+                    <button type="button" aria-expanded={open} onClick={() => expand(open ? '' : row.id)}>
+                      <ChevronRight size={14} />
+                      {row.lastError || '投递失败'}
+                    </button>
+                    <time dateTime={row.updatedAt}>{new Date(row.updatedAt).toLocaleString()}</time>
+                  </div>
+                  <Button size="sm" disabled={!!pending} onClick={() => void retry(row.id)}>
+                    {pending === row.id ? '提交中…' : '重试'}
+                  </Button>
+                  {open && (
+                    <div className="omail-failure-details">
+                      收件成员 ID {row.recipientMemberId}
+                      <br />
+                      已尝试 {row.attempts} 次 · 记录 ID {row.id}
+                    </div>
+                  )}
+                </li>
+              );
+            })}
+          </ul>
         )}
       </article>
     );

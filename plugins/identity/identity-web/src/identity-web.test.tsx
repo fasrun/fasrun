@@ -1747,6 +1747,39 @@ it('shows six organization groups directly and excludes default special roles fr
       await Promise.resolve();
     });
     expect(write).toHaveBeenCalledWith('roles/' + encodeURIComponent('张-operator') + '/revoke', {});
+    expect(groups[5]?.querySelector('[title="张"]')).toBeNull();
+    const picker = groups[5]!.querySelector<HTMLInputElement>('[role=combobox]')!;
+    write.mockResolvedValueOnce({
+      roles: [
+        { id: 'other', memberId: '周', roleCode: 'org_auditor', scopeType: 'organization', scopeRefId: 'org' },
+        { id: 'grant/2', memberId: '周', roleCode: 'operator', scopeType: 'organization', scopeRefId: 'org' },
+      ],
+    });
+    act(() => picker.click());
+    await act(async () => {
+      Array.from(container.querySelectorAll<HTMLElement>('.fr-member-name'))
+        .find((el) => el.textContent === '周')!
+        .click();
+      await Promise.resolve();
+    });
+    expect(write).toHaveBeenLastCalledWith('roles/assign-batch', {
+      memberIds: ['周'],
+      roleCodes: ['operator'],
+      scopeType: 'organization',
+      scopeRefId: 'org',
+    });
+    expect(groups[5]?.querySelector('[title="周"]')).not.toBeNull();
+    expect(container.querySelectorAll('.org-grant')[5]?.querySelector('[role=combobox]')).toBe(picker);
+    act(() => picker.click());
+    expect([...container.querySelectorAll('.fr-member-name')].map((el) => el.textContent)).not.toContain('周');
+    act(() => {
+      picker.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+    });
+    act(() => container.querySelector<HTMLButtonElement>('[aria-label="撤销周的运维人员权限"]')!.click());
+    await pressSync('确认撤销');
+    expect(write).toHaveBeenLastCalledWith('roles/grant%2F2/revoke', {});
+    expect(groups[5]?.querySelector('[title="周"]')).toBeNull();
+    expect(read).toHaveBeenCalledTimes(1);
   } finally {
     unmount();
   }
@@ -2652,12 +2685,19 @@ it('keeps organization mail drafts, saves credentials once and lists only failed
       'PATCH',
     );
     await pressSync('发信服务配置');
-    const failures = document.querySelector('[role=dialog] .oa-failures');
+    expect(document.querySelector('.org-mail-dialog .fr-dialog-close')?.getAttribute('aria-label')).toBe('关闭弹窗');
+    const panels = document.querySelectorAll('.omail-body > section');
+    expect(panels).toHaveLength(2);
+    expect(panels[0]?.querySelector('#org-mail-form')).not.toBeNull();
+    expect(panels[1]?.querySelector('.omail-send')).not.toBeNull();
+    const failures = panels[1]?.querySelector('.oa-failures');
     expect(failures?.textContent).toContain('邮件投递失败记录');
     expect(failures?.textContent).toContain('邮件失败');
     expect(failures?.textContent).not.toContain('飞书失败');
+    expect(failures?.querySelector('button[aria-expanded=false]')?.textContent).toBe('邮件失败');
     await pressSync('邮件失败');
-    expect(failures?.textContent).toContain('已尝试 3 次');
+    expect(failures?.textContent).toContain('收件成员 ID demo');
+    expect(failures?.textContent).toContain('已尝试 3 次 · 记录 ID e');
     changeInput('[aria-label=测试收件箱]', 'to@example.org');
     const reads = api.read.mock.calls.length;
     await pressSync('刷新');

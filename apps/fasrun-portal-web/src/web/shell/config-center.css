@@ -576,6 +576,10 @@ body:has(.config-center) {
   align-items: center;
   gap: 6px;
 }
+.org-grant-list > strong [role='status'] {
+  margin-left: auto;
+  color: var(--fasrun-color-success);
+}
 .org-grant-list > strong,
 .org-credentials th {
   color: var(--fasrun-color-text-secondary);
@@ -2851,13 +2855,13 @@ body:has(.config-center) {
 }
 
 .fr-dialog.org-mail-dialog {
-  --fasrun-dialog-wide-width: 760px;
-  height: min(900px, calc(100dvh - 48px));
+  --fasrun-dialog-wide-width: 1040px;
 }
 .org-mail-dialog * {
   box-sizing: border-box;
 }
 .org-mail-dialog > .fr-overlay-content {
+  container-type: inline-size;
   display: flex;
   flex-direction: column;
 }
@@ -2874,7 +2878,6 @@ body:has(.config-center) {
 .omail-head > div,
 .omail-feedback,
 .org-mail-dialog h3,
-.omail-send,
 .omail-banner,
 .org-mail-dialog .oa-failures header {
   display: flex;
@@ -2909,14 +2912,27 @@ body:has(.config-center) {
   border: 1px solid color-mix(in srgb, currentColor 22%, transparent);
 }
 .omail-body {
-  flex: 1;
-  min-height: 0;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(340px, 34%);
+  gap: 16px var(--fr-dialog-spacing);
+  padding: var(--fr-dialog-inset);
   overflow: auto;
   overscroll-behavior: contain;
-  background: var(--fasrun-bg-canvas, var(--fasrun-bg-subtle));
-  padding: var(--fr-dialog-inset);
 }
-.omail-body section,
+.omail-body > section {
+  margin: 0;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  gap: var(--fr-dialog-spacing);
+}
+#org-mail-form,
+.omail-diagnostics {
+  flex: 1;
+  min-width: 0;
+}
+#org-mail-form,
+.omail-diagnostics,
 .omail-banner,
 .org-mail-dialog .oa-failures,
 .omail-feedback {
@@ -2940,6 +2956,7 @@ body:has(.config-center) {
   width: var(--fr-dialog-control) !important;
 }
 .omail-banner {
+  grid-column: 1 / -1;
   align-items: flex-start;
   border-color: var(--fasrun-brand-100);
   border-left: 3px solid var(--fasrun-brand-600);
@@ -2972,34 +2989,25 @@ body:has(.config-center) {
 .org-mail-dialog [data-dirty='true'] {
   color: var(--fasrun-color-warning);
 }
-.omail-body section {
-  margin: 16px 0 0;
-}
 .org-mail-dialog h3 {
   font: var(--fasrun-type-label);
   margin: 0;
-  padding: 12px 16px;
-  border-bottom: 1px solid var(--fasrun-border-subtle);
+  min-height: 22px;
   flex-wrap: wrap;
-}
-.org-mail-dialog h3 svg {
-  color: var(--fasrun-brand-600);
-  background: var(--fasrun-brand-50);
-  padding: 5px;
-  box-sizing: content-box;
-  border-radius: var(--fasrun-radius);
 }
 .org-mail-dialog h3 small,
 .org-mail-dialog h3 span,
 .org-mail-dialog .oa-failures header button {
   margin: 0 0 0 auto;
 }
-.org-mail-dialog fieldset,
-.omail-diagnostics {
+.org-mail-dialog fieldset {
   border: 0;
-  padding: 12px 16px;
   margin: 0;
   min-width: 0;
+}
+.org-mail-dialog fieldset,
+.omail-diagnostics {
+  padding: 15px;
 }
 .org-mail-dialog fieldset > label:has(input[type='checkbox']) {
   margin: 0;
@@ -3078,14 +3086,11 @@ body:has(.config-center) {
   }
 }
 .omail-send {
-  align-items: flex-end;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
 }
-.omail-send label {
-  flex: 1;
-  min-width: 0;
-}
-.org-mail-dialog .omail-send button {
-  white-space: nowrap;
+.omail-send button {
+  justify-self: end;
 }
 .omail-diagnostics .omail-hint,
 .omail-feedback {
@@ -3112,77 +3117,66 @@ body:has(.config-center) {
   text-align: center;
   padding: 10px 12px;
 }
-.org-mail-dialog .oa-failures > div {
+.omail-failure-list {
+  list-style: none;
+  padding: 0;
+  margin: 0;
   overflow: auto;
-  max-height: 260px;
+  max-height: 180px;
 }
-.org-mail-dialog table {
-  width: 100%;
-  border-spacing: 0;
-  min-width: 540px;
-  text-align: left;
-}
-.org-mail-dialog :is(td, th) {
+.omail-failure-list li {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 6px;
   padding: 8px 12px;
   border-top: 1px solid var(--fasrun-border-default);
 }
-.org-mail-dialog th {
-  font-weight: 500;
+.omail-failure-list time,
+.omail-failure-details {
   color: var(--fasrun-color-text-secondary);
+  font-size: 12px;
 }
-.org-mail-dialog th:first-child {
-  width: 160px;
+.omail-failure-details {
+  grid-column: 1 / -1;
 }
-.org-mail-dialog th:nth-child(2) {
-  width: 27%;
-}
-.org-mail-dialog th:last-child {
-  width: 84px;
-}
-.org-mail-dialog tr[aria-expanded] {
-  cursor: pointer;
-}
-.org-mail-dialog tr[aria-expanded='true'],
-.org-mail-dialog tr[aria-expanded]:hover {
-  background: var(--fasrun-bg-subtle);
-}
-.org-mail-dialog td button[aria-expanded] {
-  cursor: pointer;
-  border: none;
-  padding: 0;
-  font: inherit;
-  background: none;
-  color: var(--fasrun-color-danger);
+.omail-failure-list button[aria-expanded] {
   display: flex;
   align-items: center;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--fasrun-color-danger);
+  font: inherit;
   text-align: left;
+  cursor: pointer;
 }
-.org-mail-dialog td button svg {
+.omail-failure-list svg {
   flex: none;
 }
-.org-mail-dialog td button[aria-expanded='true'] svg {
+.omail-failure-list button[aria-expanded='true'] svg {
   transform: rotate(90deg);
 }
-@media (max-width: 680px) {
+@container (max-width: 859px) {
+  .omail-body {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+@container (max-width: 560px) {
   .org-mail-fields {
     grid-template-columns: minmax(0, 1fr);
   }
-  .omail-send {
-    flex-wrap: wrap;
-  }
-  .omail-send label {
-    flex-basis: 100%;
-  }
-  .org-mail-dialog footer .omail-hint {
-    width: 100%;
-  }
   .org-mail-dialog h3 {
-    padding: 10px 12px;
     gap: 6px;
   }
   .org-mail-dialog fieldset,
   .omail-diagnostics {
     padding: 12px;
+  }
+}
+@media (max-width: 680px) {
+  .org-mail-dialog footer .omail-hint {
+    width: 100%;
   }
 }
 .org-mail-actions {

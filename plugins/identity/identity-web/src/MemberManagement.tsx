@@ -119,6 +119,7 @@ export interface MemberApi {
     id?: string;
     version?: number;
     team?: { version: number };
+    roles?: { id: string; memberId: string; scopeType: string; scopeRefId: string; roleCode: string }[];
     items?: InviteReceipt[];
     delivery?: string;
     acceptUrl?: string;

@@ -474,6 +474,7 @@ it('keeps nested modal actions outside scrolling content and scopes both shared 
     expect(FASRUN_TOKENS_CSS).toContain('@layer fasrun-drawer');
     expect(FASRUN_TOKENS_CSS).toContain('@scope (.fr-drawer)');
     expect(FASRUN_TOKENS_CSS).toContain('@scope (.fr-dialog)');
+    expect(FASRUN_TOKENS_CSS).toContain('.fr-dialog-close:enabled:is(:hover, :focus-visible)');
   } finally {
     unmount();
   }

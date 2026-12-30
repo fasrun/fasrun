@@ -48,7 +48,7 @@ export const FASRUN_DIALOG_CSS = `
       min-width: 0;
       flex: 1;
     }
-    :scope > header > .fr-dialog-close, :scope > footer button {
+    .fr-dialog-close, :scope > footer button {
       box-sizing: border-box !important;
       height: var(--fr-dialog-control) !important;
       min-height: var(--fr-dialog-control) !important;
@@ -56,10 +56,20 @@ export const FASRUN_DIALOG_CSS = `
       font: 400 14px/20px var(--fasrun-font-sans) !important;
       border-radius: var(--fasrun-radius, 3px) !important;
     }
-    :scope > header > .fr-dialog-close {
+    .fr-dialog-close {
       width: var(--fr-dialog-control) !important;
       flex: none !important;
       padding: 0 !important;
+    }
+    .fr-dialog-close > svg {
+      width: 18px;
+      height: 18px;
+      stroke-width: 2.5;
+    }
+    .fr-dialog-close:enabled:is(:hover, :focus-visible) {
+      color: var(--fasrun-color-accent) !important;
+      background: transparent !important;
+      border-color: transparent !important;
     }
     :scope > .fr-overlay-content {
       padding: var(--fr-dialog-inset) !important;

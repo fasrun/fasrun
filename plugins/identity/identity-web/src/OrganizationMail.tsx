@@ -5,7 +5,6 @@ import {
   Select,
   Eye,
   Info,
-  Inbox,
   Send,
   CheckCircle2,
   X,
@@ -459,7 +458,14 @@ export function OrganizationMail({ api, orgName, markDirty, actorEmail }: Organi
               )}
             </div>
             <p>配置组织邮件通道，保存后可在当前弹窗内直接发信测试并查看投递失败记录</p>
-            <Button iconOnly variant="ghost" aria-label="关闭弹窗" disabled={busy} onClick={closeModal}>
+            <Button
+              iconOnly
+              variant="ghost"
+              className="fr-dialog-close"
+              aria-label="关闭弹窗"
+              disabled={busy}
+              onClick={closeModal}
+            >
               <X size={16} />
             </Button>
           </header>
@@ -472,14 +478,13 @@ export function OrganizationMail({ api, orgName, markDirty, actorEmail }: Organi
                   {ready
                     ? (last?.provider === 'smtp'
                         ? '发件服务器 ' + last.smtpHost + ':' + last.smtpPort
-                        : '发件人 ' + last?.fromAddress) + '，可在下方发送测试邮件。'
+                        : '发件人 ' + last?.fromAddress) + '，可发送测试邮件。'
                     : reason}
                 </p>
               </div>
             </div>
-            <section>
-              <h3>
-                <Inbox size={16} />
+            <section aria-labelledby="omail-config-title">
+              <h3 id="omail-config-title">
                 发信通道参数<small>带 * 为必填项</small>
               </h3>
               <form
@@ -725,9 +730,8 @@ export function OrganizationMail({ api, orgName, markDirty, actorEmail }: Organi
                 </fieldset>
               </form>
             </section>
-            <section>
-              <h3>
-                <Send size={16} />
+            <section aria-labelledby="omail-diagnostics-title">
+              <h3 id="omail-diagnostics-title">
                 发信测试与投递诊断
                 <span className="omail-tag" data-tone={testHint ? '' : 'ok'}>
                   {!testHint ? '可立即测试' : templateChanged && !changed && ready ? '需先保存模板' : '需先保存配置'}

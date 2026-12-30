@@ -130,7 +130,14 @@ export function OrgDirectorySyncDialog({
                 SCIM 运行中
               </span>
             )}
-            <Button aria-label="关闭组织架构数据同步" variant="ghost" iconOnly disabled={busy} onClick={close}>
+            <Button
+              className="fr-dialog-close"
+              aria-label="关闭组织架构数据同步"
+              variant="ghost"
+              iconOnly
+              disabled={busy}
+              onClick={close}
+            >
               <X size={16} />
             </Button>
           </div>

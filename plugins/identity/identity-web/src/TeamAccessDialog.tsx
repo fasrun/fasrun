@@ -4,7 +4,7 @@ export function TeamAccessDialog({ close }: { close: () => void }) {
   return (
     <Dialog title="解锁更多高级功能" size="large" layout="panel" onClose={close}>
       <div className="team-access">
-        <Button variant="ghost" iconOnly aria-label="关闭授权提示" onClick={close}>
+        <Button variant="ghost" iconOnly className="fr-dialog-close" aria-label="关闭授权提示" onClick={close}>
           <X size={20} />
         </Button>
         <svg aria-hidden="true" viewBox="0 0 270 350" fill="none">

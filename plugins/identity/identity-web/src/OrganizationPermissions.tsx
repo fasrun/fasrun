@@ -53,7 +53,7 @@ export function OrganizationPermissions({ api, orgId, actorId }: OrganizationInf
   );
   const [pending, setPending] = useState<Required<Change>>();
   const [busy, setBusy] = useState(false);
-  const [notice, setNotice] = useState('');
+  const [notice, setNotice] = useState<Code>();
   const [error, fail] = useState('');
   const [revision, reload] = useState(0);
   const read = api?.read;
@@ -89,34 +89,38 @@ export function OrganizationPermissions({ api, orgId, actorId }: OrganizationInf
   }, [read, orgId, revision]);
   function open(change?: Required<Change>) {
     fail('');
-    setNotice('');
+    setNotice(undefined);
     setPending(change);
   }
   async function save({ member, role, assignment }: Change) {
     if (busy || !members) return;
-    setNotice('');
+    setNotice(undefined);
     setBusy(true);
     fail('');
     try {
-      if (api) {
-        if (assignment) await api.write('roles/' + encodeURIComponent(assignment) + '/revoke', {});
-        else
-          await api.write('roles/assign-batch', {
-            memberIds: [member.id],
-            roleCodes: [role],
-            scopeType: 'organization',
-            scopeRefId: orgId,
-          });
-        setMembers(undefined);
-        reload((v) => v + 1);
+      const assignments = new Map(member.assignments);
+      if (assignment) {
+        await api?.write('roles/' + encodeURIComponent(assignment) + '/revoke', {});
+        assignments.delete(role);
+      } else if (api) {
+        const result = await api.write('roles/assign-batch', {
+          memberIds: [member.id],
+          roleCodes: [role],
+          scopeType: 'organization',
+          scopeRefId: orgId,
+        });
+        const grant = result.roles?.find(
+          (r) =>
+            r.memberId === member.id && r.scopeType === 'organization' && r.scopeRefId === orgId && r.roleCode === role,
+        );
+        if (grant) assignments.set(role, grant.id);
+        else reload((v) => v + 1);
       } else {
-        const assignments = new Map(member.assignments);
-        if (assignment) assignments.delete(role);
-        else assignments.set(role, member.id + role);
-        setMembers(members.map((m) => (m.id === member.id ? { ...m, assignments } : m)));
+        assignments.set(role, member.id + role);
       }
+      setMembers((current) => current?.map((m) => (m.id === member.id ? { ...m, assignments } : m)));
       setPending(undefined);
-      setNotice(api ? '组织权限已更新' : '预览模式，仅在当前页面生效');
+      setNotice(role);
       if (member.id === actorId) await api?.refreshScopes?.();
     } catch (e) {
       fail(e instanceof Error ? e.message : '权限更新失败，请重试');
@@ -130,7 +134,6 @@ export function OrganizationPermissions({ api, orgId, actorId }: OrganizationInf
   return (
     <div className="org-settings">
       <h2>组织权限</h2>
-      {notice && <p role="status">{notice}</p>}
       {error && !pending && (
         <p role="alert">
           {error}{' '}
@@ -160,7 +163,12 @@ export function OrganizationPermissions({ api, orgId, actorId }: OrganizationInf
               <h3>{title}</h3>
               <p>{description}</p>
               <div className="org-grant-list">
-                <strong>以下成员拥有此操作权限</strong>
+                <strong>
+                  以下成员拥有此操作权限
+                  {notice === code && (
+                    <span role="status">{api ? '组织权限已更新' : '预览模式，仅在当前页面生效'}</span>
+                  )}
+                </strong>
                 {inherited.map((r) => (
                   <div key={r}>
                     {ROLE_LABELS_ZH[r]}
