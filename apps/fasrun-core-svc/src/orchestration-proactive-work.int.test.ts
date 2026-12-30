@@ -1,3 +1,9 @@
+import {
+  createConnectStoreRepository,
+  encryptSecretEnvelope,
+  parseMasterKeyring,
+  createModelCallRepository,
+} from '@fasrun/plugin-connect-backend';
 // Full-stack PostgreSQL RLS + CoreHost HTTP integration test for SF-9 T003 proactive work rules,
 // three-tier reception mode (off/observe/auto), pending-decision limit pause, and observation triage closure
 // (SF-9 T003, D-3, R-orchestration-011.S1, R-orchestration-011.S2, TC-ORCHESTRATION-011).
@@ -160,6 +166,7 @@ describe('SF-9 T003: Proactive Work Rules, 3-Tier Reception Mode & Observation C
 
     const host = createCoreHost({
       env: {
+        FASRUN_CORE_INTERNAL_TOKEN: 'test-inbox-token'.repeat(3),
         FASRUN_CORE_DATABASE_URL: db.appUrl,
         FASRUN_CORE_HOST: '127.0.0.1',
         FASRUN_CORE_PORT: '0',
@@ -427,6 +434,93 @@ describe('SF-9 T003: Proactive Work Rules, 3-Tier Reception Mode & Observation C
       ).toBe(200);
     }
     // Recheck the live team and principal independently of the existing grant.
+    const patchRule = async (payload: object) => {
+      const res = await server.inject({ method: 'PATCH', url: root + 'rules/' + rule.id, headers, payload });
+      expect(res.statusCode, res.body).toBe(200);
+    };
+    const low = (await evaluate('low-confidence', { confidence: 'low' })).json<{ observation: { id: string } }>();
+    expect(low).toMatchObject({ decision: 'observed', observation: { degradedReason: 'below_confidence_threshold' } });
+    expect((await evaluate('repeat', { confidence: 'high', fingerprint: 'XH-503' })).json()).toMatchObject({
+      observation: { degradedReason: 'cooldown_deduped' },
+    });
+    await patchRule({ dailyLimit: 1 });
+    expect((await evaluate('over-quota', { confidence: 'high' })).json()).toMatchObject({
+      observation: { degradedReason: 'daily_limit_reached' },
+    });
+    const list = async () =>
+      (await server.inject({ method: 'GET', url: root + 'observations', headers })).json<unknown>();
+    const before = await list();
+    const dry = await server.inject({
+      method: 'POST',
+      url: root + 'rules/dry-run',
+      headers,
+      payload: {
+        name: '试跑',
+        teamId: teamA.id,
+        projectId: setting.id,
+        sourceSystem: 'jira',
+        autoMinConfidence: 'medium',
+        conditionGroup: { must: [{ field: 'severity', operator: 'eq', value: 'P1' }] },
+      },
+    });
+    expect(dry.statusCode, dry.body).toBe(200);
+    expect(dry.json<{ autoCount: number }>().autoCount).toBeGreaterThan(0);
+    expect(await list()).toEqual(before);
+    const ignored = await server.inject({
+      method: 'POST',
+      url: root + 'observations/' + low.observation.id + '/ignore',
+      headers,
+      payload: { reason: '重复', appendExclusion: { field: 'fingerprint', operator: 'eq', value: 'low-confidence' } },
+    });
+    expect(ignored.statusCode, ignored.body).toBe(200);
+    expect((await evaluate('excluded', { fingerprint: 'low-confidence' })).json()).toMatchObject({
+      decision: 'unmatched',
+    });
+    expect((await evaluate('legacy', { labels: [] })).json()).toMatchObject({ decision: 'unmatched' });
+    expect(await audit.list!(orgA.id)).toContainEqual(
+      expect.objectContaining({ action: 'orchestration.proactive_rule.exclusion_appended' }),
+    );
+    await patchRule({ dailyLimit: 20 });
+    const modelCallRepo = createModelCallRepository(createDatabaseService(appPool, 'connect'));
+    const runTeamApi = await modelCallRepo.createRecord({
+      orgId: orgA.id,
+      workId,
+      executionRunId: newId('run'),
+      callMode: 'team_api',
+      provider: 'openrouter',
+      model: 'claude-sonnet-4-5',
+      scopedKeyId: 'th_key_1',
+      status: 'active',
+      createdBy: teamLead.id,
+    });
+    await modelCallRepo.finalizeRecord({
+      orgId: orgA.id,
+      recordId: runTeamApi.id,
+      status: 'completed',
+      revokedAt: new Date(),
+      promptTokens: 80000,
+      completionTokens: 20000,
+      estimatedCostCents: 25000, // $250.00
+    });
+
+    await host.governanceBudgetService.upsertBudgetPolicy({
+      orgId: orgA.id,
+      payload: {
+        scopeType: 'team',
+        scopeRefId: teamA.id,
+        currency: 'USD',
+        monthlyLimit: 100,
+        mode: 'hard_limit',
+        warnThresholdPct: 80,
+        hardThresholdPct: 100,
+      },
+      actorId: orgAdmin.id,
+      requestId: newId('req'),
+    });
+    expect((await evaluate('hard-cap', { confidence: 'high' })).json()).toMatchObject({
+      decision: 'observed',
+      observation: { degradedReason: 'budget_blocked' },
+    });
     for (const inactive of ['team', 'suspended', 'departed']) {
       const client = await appPool.connect();
       try {
@@ -556,6 +650,65 @@ describe('SF-9 T003: Proactive Work Rules, 3-Tier Reception Mode & Observation C
       ceiling: 'observe',
       confirmedBy: orgAdmin.name,
     });
+    // An explicit assignee event can target a component even with two repositories in the organization.
+    const jira = await createConnectStoreRepository(
+      createDatabaseService(appPool, 'connect'),
+    ).createIntegrationWithEnvelopes({
+      orgId: orgA.id,
+      createdBy: orgAdmin.id,
+      name: 'Jira',
+      provider: 'jira',
+      scope: ['XH'],
+      healthStatus: 'healthy',
+      config: { projectKey: 'XH', botAccountId: 'bot' },
+      envelopes: [
+        encryptSecretEnvelope(
+          parseMasterKeyring('v1:' + Buffer.alloc(32, 3).toString('base64')),
+          'access_token',
+          'test-value',
+        ),
+      ],
+    });
+    await directoryRepo.upsertExternalAccountLink({
+      orgId: orgA.id,
+      provider: 'jira',
+      externalUserId: 'operator',
+      memberId: orgAdmin.id,
+      status: 'linked',
+      createdBy: 'sys',
+    });
+    const assignment = await server.inject({
+      method: 'POST',
+      url: '/internal/connect/v1/inbox',
+      headers: { 'x-fasrun-internal-token': 'test-inbox-token'.repeat(3) },
+      payload: {
+        orgId: orgA.id,
+        integrationId: jira.id,
+        provider: 'jira',
+        deliveryId: 'assigned',
+        eventType: 'jira:issue_updated',
+        action: 'updated',
+        payloadSummary: { components: ['payment'], assignedBy: 'operator', assignedTo: 'bot', issueType: 'Bug' },
+        workItem: {
+          repo: 'XH',
+          externalNumber: 700,
+          externalId: 'XH-700',
+          title: 'Jira 指派',
+          kind: 'issue',
+          state: 'open',
+          bodyText: '',
+          assignees: ['bot'],
+          authorExternalId: 'reporter',
+          labels: [],
+        },
+      },
+    });
+    expect(assignment.json(), assignment.body).toMatchObject({ intake: 'accepted' });
+    expect(
+      (await createOrchestrationRepository(createDatabaseService(appPool, 'orchestration')).listWorks(orgA.id)).find(
+        (w) => w.title === 'Jira 指派',
+      ),
+    ).toMatchObject({ teamId: teamA.id, repo: 'xinghe/payment', workType: 'bug', triggerMemberId: orgAdmin.id });
     const deletionId = newId('req');
     expect(
       (

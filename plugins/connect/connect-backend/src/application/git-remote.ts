@@ -66,7 +66,19 @@ export const gitRegistration = z
 export function gitAdapter(provider: Platform): ConnectProviderAdapter {
   return {
     provider,
-    validateConfig({ scope, providedSecretKinds }) {
+    validateConfig({ scope, providedSecretKinds, config }) {
+      if (provider === 'custom' && config.provider === 'alert') {
+        return typeof config.teamId === 'string' &&
+          !!config.teamId &&
+          typeof config.repo === 'string' &&
+          /^[\w.-]+\/[\w.-]+$/.test(config.repo) &&
+          scope.length === 1 &&
+          scope[0] === config.repo &&
+          providedSecretKinds.length === 1 &&
+          providedSecretKinds[0] === 'webhook_secret'
+          ? { valid: true }
+          : { valid: false, errors: ['告警接入需要团队、唯一仓库及 Webhook 签名密钥'] };
+      }
       return gitScope.safeParse(scope).success &&
         providedSecretKinds.length === 1 &&
         providedSecretKinds[0] === 'access_token'

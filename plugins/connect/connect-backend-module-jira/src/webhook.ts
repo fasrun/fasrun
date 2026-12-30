@@ -171,6 +171,22 @@ export function normalizeJiraWebhookPayload(
   payloadSummary['unifiedStatus'] = unifiedStatus;
   payloadSummary['issueType'] = issueType;
   payloadSummary['priority'] = priority;
+  if (Array.isArray(fields.components))
+    payloadSummary.components = fields.components
+      .slice(0, 40)
+      .map((c) => asRecord(c)?.name)
+      .filter((x) => typeof x === 'string');
+  const changes = asRecord(payload.changelog)?.items;
+  if (
+    assigneeId &&
+    assigneeRec?.accountId === assigneeId &&
+    Array.isArray(changes) &&
+    changes.some((c) => asRecord(c)?.field === 'assignee' && asRecord(c)?.to === assigneeId)
+  ) {
+    payloadSummary.assignedTo = assigneeId;
+    payloadSummary.assignedBy = asRecord(payload.user)?.accountId;
+  }
+  payloadSummary.senderType = asRecord(payload.user)?.accountType;
   if (assigneeId) payloadSummary['assignee'] = assigneeId;
 
   const workItem: NormalizedWebhookWorkItemInput = {

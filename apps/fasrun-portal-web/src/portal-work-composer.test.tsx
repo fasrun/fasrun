@@ -1229,6 +1229,15 @@ it.each(['light', 'dark'] as const)(
         return Promise.resolve({ serviceAccount: row } as T);
       }
       if (url.endsWith('/trigger')) return Promise.resolve({ status: 'triggered', work: { workKey: 'WRK-123' } } as T);
+      if (url.endsWith('/dry-run'))
+        return Promise.resolve({
+          sampleCount: 3,
+          matchCount: 1,
+          autoCount: 1,
+          observationCount: 0,
+          dedupedCount: 0,
+          details: [],
+        } as T);
       if (url.endsWith('/evaluate')) return Promise.resolve({ decision: 'simulated', ruleName: '告警' } as T);
       if (method === 'DELETE') records[url.slice(0, url.lastIndexOf('/'))] = [];
       if (method === 'POST') records[url] = [row];
@@ -1339,6 +1348,29 @@ it.each(['light', 'dark'] as const)(
         },
       });
       await click('编辑');
+      await click('添加任一满足条件');
+      for (const [key, value] of [
+        ['字段', 'severity'],
+        ['值', 'P1'],
+      ] as const) {
+        const control = el.querySelector<HTMLInputElement>('[aria-label=任一满足1' + key + ']')!;
+        act(() => {
+          Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(control, value);
+          control.dispatchEvent(new Event('input', { bubbles: true }));
+        });
+      }
+      await click('Dry-Run 回放试跑');
+      expect(writes.at(-1)).toMatchObject({
+        url: base + 'proactive/rules/dry-run',
+        body: {
+          autoMinConfidence: 'high',
+          dailyLimit: 20,
+          cooldownMinutes: 1440,
+          conditionGroup: { should: [{ field: 'severity', operator: 'eq', value: 'P1' }] },
+        },
+      });
+      expect(el.textContent).toContain('样本 3');
+      await click('返回编辑');
       await save('调整规则');
       expect(writes.at(-1)).toMatchObject({ method: 'PATCH', body: { name: '调整规则' } });
       await click('模拟事件');
@@ -1367,10 +1399,11 @@ it.each(['light', 'dark'] as const)(
         body: { workType: 'feature' },
       });
       await click('忽略');
+      el.querySelector<HTMLInputElement>('input[name=exclude]')!.click();
       await click('确认忽略');
       expect(writes.at(-1)).toMatchObject({
         url: base + 'proactive/observations/obs/ignore',
-        body: { reason: '重复事件' },
+        body: { reason: '重复事件', appendExclusion: { field: 'title', operator: 'eq', value: '受理的事件' } },
       });
       await check();
     } finally {

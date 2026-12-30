@@ -61,6 +61,12 @@ export function registerRotationGateway(
       if (!item || item.disabledAt || item.orgId !== orgId) return reply.code(404).send({ code: 'connect.not_found' });
       const previous = (await store.listEnvelopes(orgId, id)).find((e) => e.secretKind === input.secretKind);
       if (!previous) return reply.code(422).send({ code: 'connect.missing_secret' });
+      if (
+        item.provider === 'custom' &&
+        item.config.provider === 'alert' &&
+        (input.secretKind !== 'webhook_secret' || input.secret.length < 16)
+      )
+        return reply.code(422).send({ code: 'connect.invalid_rotation' });
       let value = input.secret;
       if (['gitlab', 'gitee', 'custom'].includes(item.provider) && input.secretKind === 'access_token') {
         const old = Buffer.from(decryptSecretEnvelope(keyring, previous), 'base64').toString();
@@ -136,8 +142,13 @@ export function registerConnectorManagement(server: FastifyInstance, prefix: str
             return reply.code(422).send({ code: 'connect.version_required' });
           if (settings.version !== undefined && settings.version !== item.version)
             return reply.code(409).send({ code: 'connect.conflict', detail: '连接器已更新，请重新打开后再编辑。' });
-          const scopeSchema =
-            item.provider === 'jira'
+          const alert = item.provider === 'custom' && item.config.provider === 'alert';
+          const scopeSchema = alert
+            ? z
+                .array(z.string())
+                .length(1)
+                .refine(([repo]) => repo === item.config.repo)
+            : item.provider === 'jira'
               ? z.array(jiraProjectKey).length(1)
               : item.provider === 'feishu'
                 ? z
@@ -177,7 +188,7 @@ export function registerConnectorManagement(server: FastifyInstance, prefix: str
               ...(replacement ? { replacement } : {}),
             };
             try {
-              if (item.provider === 'jira' || item.provider === 'feishu')
+              if (alert || item.provider === 'jira' || item.provider === 'feishu')
                 await collaborationClient(options.url, options.internalToken)(orgId, ctx.actorId, operation);
               else await githubClient(options.url, options.internalToken)(orgId, ctx.actorId, operation);
             } catch (error) {

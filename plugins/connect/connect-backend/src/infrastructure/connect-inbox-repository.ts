@@ -11,7 +11,7 @@ import type {
   WorkItemKind,
   WorkItemState,
 } from '@fasrun/plugin-connect-common';
-import { and, asc, eq, sql } from 'drizzle-orm';
+import { and, asc, desc, gte, eq, sql } from 'drizzle-orm';
 import { discussion, discussionMessage, webhookInbox, workItem } from './schema/index.js';
 
 import { externalTicketFields } from '@fasrun/contracts-core';
@@ -74,6 +74,8 @@ function toDiscussionMessage(row: typeof discussionMessage.$inferSelect): Unifie
 }
 
 export interface ConnectInboxRepository {
+  recordProactiveSample?(orgId: string, integrationId: string, deliveryId: string, event: object): Promise<void>;
+  proactiveSamples?(orgId: string, teamId: string, since: Date): Promise<{ at: string; event: unknown }[]>;
   /** Atomically inserts a delivery into webhook_inbox (`ON CONFLICT DO NOTHING`); returns `{ inserted: false }` on duplicate. */
   tryInsertInboxDelivery(input: {
     readonly orgId: string;
@@ -141,6 +143,39 @@ export interface ConnectInboxRepository {
 
 export function createConnectInboxRepository(database: OrgScopedDatabaseService): ConnectInboxRepository {
   return {
+    async recordProactiveSample(orgId, integrationId, deliveryId, event) {
+      await database.withOrg(orgId, async (tx) => {
+        await tx
+          .update(webhookInbox)
+          .set({
+            payloadSummary: sql`${webhookInbox.payloadSummary} || ${JSON.stringify({ proactive: event })}::jsonb`,
+          })
+          .where(
+            and(
+              eq(webhookInbox.orgId, orgId),
+              eq(webhookInbox.integrationId, integrationId),
+              eq(webhookInbox.deliveryId, deliveryId),
+            ),
+          );
+      });
+    },
+    proactiveSamples(orgId, teamId, since) {
+      return database.withOrg(orgId, async (tx) => {
+        const rows = await tx
+          .select({ at: webhookInbox.receivedAt, event: sql<unknown>`${webhookInbox.payloadSummary}->'proactive'` })
+          .from(webhookInbox)
+          .where(
+            and(
+              eq(webhookInbox.orgId, orgId),
+              gte(webhookInbox.receivedAt, since),
+              sql`${webhookInbox.payloadSummary}->'proactive'->>'teamId' = ${teamId}`,
+            ),
+          )
+          .orderBy(desc(webhookInbox.receivedAt))
+          .limit(200);
+        return rows.map(({ at, event }) => ({ at: at.toISOString(), event }));
+      });
+    },
     async tryInsertInboxDelivery(input) {
       return database.withOrg(input.orgId, async (tx) => {
         const inboxId = newId('ibx');
@@ -164,7 +199,11 @@ export function createConnectInboxRepository(database: OrgScopedDatabaseService)
 
         if (inserted.length === 0) {
           // Only resume a pending issue for the original immutable GitHub author and repository.
-          if (input.provider === 'github' && input.eventType === 'issues') {
+          if (
+            (input.provider === 'github' && input.eventType === 'issues') ||
+            input.payloadSummary.proactiveSignal === true ||
+            input.provider === 'jira'
+          ) {
             const [prior] = await tx
               .select()
               .from(webhookInbox)
@@ -180,6 +219,11 @@ export function createConnectInboxRepository(database: OrgScopedDatabaseService)
               prior &&
               original?.intake === 'pending' &&
               typeof original.discussionId === 'string' &&
+              prior.provider === input.provider &&
+              prior.eventType === input.eventType &&
+              original.fingerprint === input.payloadSummary.fingerprint &&
+              original.issueKey === input.payloadSummary.issueKey &&
+              original.assignedBy === input.payloadSummary.assignedBy &&
               original.githubUserId === input.payloadSummary.githubUserId &&
               original.number === input.payloadSummary.number &&
               original.repo === input.payloadSummary.repo

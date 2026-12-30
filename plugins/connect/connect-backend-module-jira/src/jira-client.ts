@@ -24,6 +24,7 @@ interface JiraIssueDto {
 }
 
 interface JiraSearchResponseDto {
+  readonly nextPageToken?: string;
   readonly total: number;
   readonly issues: readonly JiraIssueDto[];
 }
@@ -273,48 +274,60 @@ export async function fetchJiraReconciliationItems(input: {
   const authHeader = createJiraAuthHeader(email, input.credential);
 
   const projectKey = input.repo.trim();
-  const jql = `project = "${projectKey}" AND updated >= "${input.sinceIso}" ORDER BY updated ASC`;
-  const searchRes = await jiraFetchJson<JiraSearchResponseDto>(
-    fetchImpl,
-    `${siteUrl}/rest/api/3/search/jql`,
-    {
-      method: 'POST',
-      body: JSON.stringify({ jql }),
-    },
-    authHeader,
-  );
-
   const sinceMs = Date.parse(input.sinceIso);
+  if (!/^[a-z0-9_]+$/i.test(projectKey) || !Number.isFinite(sinceMs)) throw new Error('Invalid reconciliation scope');
+  const minutes = Math.max(1, Math.ceil((Date.now() - sinceMs) / 60000) + 1);
+  const jql = 'project = "' + projectKey + '" AND updated >= "-' + minutes + 'm" ORDER BY updated ASC';
   const items: ProviderReconcileItem[] = [];
-
-  for (const issue of searchRes.issues) {
-    const updatedAt = typeof issue.fields['updated'] === 'string' ? issue.fields['updated'] : new Date().toISOString();
-    const normalizedIssue = normalizeJiraWebhookPayload('jira:issue_updated', { issue }, input.config);
-    items.push({
-      deliveryId: buildReconcileDeliveryId('issue', projectKey, issue.key, updatedAt),
-      eventType: normalizedIssue.eventType,
-      ...(normalizedIssue.action ? { action: normalizedIssue.action } : {}),
-      updatedAt,
-      payloadSummary: { ...normalizedIssue.payloadSummary, reconciled: true },
-      ...(normalizedIssue.workItem ? { workItem: normalizedIssue.workItem } : {}),
-    });
-
-    const commentContainer = issue.fields['comment'] as { comments?: readonly JiraCommentDto[] } | undefined;
-    for (const c of commentContainer?.comments ?? []) {
-      const cUpdated = c.updated ?? c.created ?? updatedAt;
-      if (Number.isFinite(sinceMs) && Date.parse(cUpdated) < sinceMs) continue;
-      const normalizedComment = normalizeJiraWebhookPayload('comment_created', { issue, comment: c }, input.config);
-      items.push({
-        deliveryId: buildReconcileDeliveryId('comment', projectKey, `${issue.key}:${c.id}`, cUpdated),
-        eventType: normalizedComment.eventType,
-        ...(normalizedComment.action ? { action: normalizedComment.action } : {}),
-        updatedAt: cUpdated,
-        payloadSummary: { ...normalizedComment.payloadSummary, reconciled: true },
-        ...(normalizedComment.workItem ? { workItem: normalizedComment.workItem } : {}),
-        ...(normalizedComment.message ? { message: normalizedComment.message } : {}),
-      });
+  const tokens = new Set<string>();
+  let nextPageToken: string | undefined;
+  do {
+    const searchRes: JiraSearchResponseDto = await jiraFetchJson<JiraSearchResponseDto>(
+      fetchImpl,
+      siteUrl + '/rest/api/3/search/jql',
+      {
+        method: 'POST',
+        redirect: 'error',
+        signal: AbortSignal.timeout(15000),
+        body: JSON.stringify({ jql, fields: ['*all'], maxResults: 100, nextPageToken }),
+      },
+      authHeader,
+    );
+    nextPageToken = searchRes.nextPageToken;
+    if (nextPageToken) {
+      if (tokens.has(nextPageToken)) throw Error('Repeated Jira cursor');
+      tokens.add(nextPageToken);
     }
-  }
+    for (const issue of searchRes.issues) {
+      const updatedAt =
+        typeof issue.fields['updated'] === 'string' ? issue.fields['updated'] : new Date().toISOString();
+      if (Date.parse(updatedAt) < sinceMs) continue;
+      const normalizedIssue = normalizeJiraWebhookPayload('jira:issue_updated', { issue }, input.config);
+      items.push({
+        deliveryId: buildReconcileDeliveryId('issue', projectKey, issue.key, updatedAt),
+        eventType: normalizedIssue.eventType,
+        ...(normalizedIssue.action ? { action: normalizedIssue.action } : {}),
+        updatedAt,
+        payloadSummary: { ...normalizedIssue.payloadSummary, reconciled: true },
+        ...(normalizedIssue.workItem ? { workItem: normalizedIssue.workItem } : {}),
+      });
 
+      const commentContainer = issue.fields['comment'] as { comments?: readonly JiraCommentDto[] } | undefined;
+      for (const c of commentContainer?.comments ?? []) {
+        const cUpdated = c.updated ?? c.created ?? updatedAt;
+        if (Number.isFinite(sinceMs) && Date.parse(cUpdated) < sinceMs) continue;
+        const normalizedComment = normalizeJiraWebhookPayload('comment_created', { issue, comment: c }, input.config);
+        items.push({
+          deliveryId: buildReconcileDeliveryId('comment', projectKey, `${issue.key}:${c.id}`, cUpdated),
+          eventType: normalizedComment.eventType,
+          ...(normalizedComment.action ? { action: normalizedComment.action } : {}),
+          updatedAt: cUpdated,
+          payloadSummary: { ...normalizedComment.payloadSummary, reconciled: true },
+          ...(normalizedComment.workItem ? { workItem: normalizedComment.workItem } : {}),
+          ...(normalizedComment.message ? { message: normalizedComment.message } : {}),
+        });
+      }
+    }
+  } while (nextPageToken);
   return items;
 }

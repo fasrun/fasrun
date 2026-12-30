@@ -385,6 +385,7 @@ export async function adminData(
           return serviceAccount.id;
         },
         createSchedule: (body) => write(orch + 'schedules', body, 'POST'),
+        dryRun: (body) => write(orch + 'proactive/rules/dry-run', body, 'POST'),
         createRule: (body) => write(orch + 'proactive/rules', body, 'POST'),
         toggle: (kind, id, enabled) =>
           write(orch + kind + '/' + encodeURIComponent(id), { enabled }, kind === 'schedules' ? 'PUT' : 'PATCH'),

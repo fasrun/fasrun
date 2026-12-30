@@ -227,6 +227,30 @@ export function registerProactiveWorkRoutes(
   );
 
   server.post(
+    `${prefix}/proactive/rules/dry-run`,
+    {
+      config: {
+        fasrunAuth: {
+          permission: 'automation.manage',
+          risk: { readOnly: true, destructive: false, idempotent: true },
+          summary: 'Replay up to 200 team events without creating work',
+        },
+      },
+    },
+    async (request, reply) => {
+      const principal = request.fasrunPrincipal;
+      if (!principal) return reply.code(401).send();
+      try {
+        const draft = CreateProactiveRuleInputSchema.parse(request.body);
+        const scope = await managementScope(request, options);
+        if (scope.forbidden || !(await scope.write('automation.manage', draft.teamId))) return reply.code(403).send();
+        return reply.send(await svc.dryRun(principal.orgId, draft));
+      } catch (error) {
+        return sendProactiveError(reply, error);
+      }
+    },
+  );
+  server.post(
     `${prefix}/proactive/rules`,
     {
       config: {

@@ -1,3 +1,4 @@
+import type { ProactiveConditionGroup } from '@fasrun/plugin-orchestration-common';
 import { unique } from 'drizzle-orm/pg-core';
 // Drizzle schema for orchestration.proactive_policy, orchestration.proactive_rule, and orchestration.proactive_observation
 // (SF-9 T003, D-3, R-orchestration-011).
@@ -47,6 +48,10 @@ export const proactiveRule = orchestrationSchema.table(
     name: text('name').notNull(),
     sourceSystem: text('source_system').notNull(),
     repoPattern: text('repo_pattern').notNull().default('*'),
+    conditionGroup: jsonb('condition_group').$type<ProactiveConditionGroup>(),
+    autoMinConfidence: text('auto_min_confidence').notNull().default('high'),
+    cooldownMinutes: integer('cooldown_minutes').notNull().default(1440),
+    dailyLimit: integer('daily_limit').notNull().default(20),
     matchLabels: jsonb('match_labels')
       .$type<string[]>()
       .notNull()
@@ -87,6 +92,9 @@ export const proactiveRule = orchestrationSchema.table(
     check('ck_proactive_rule_priority_range', sql`${t.priority} >= 0 and ${t.priority} <= 1000`),
     check('ck_proactive_rule_version_positive', sql`${t.version} >= 1`),
     uniqueIndex('uq_proactive_rule_org_team_name').on(t.orgId, t.teamId, t.name),
+    check('ck_proactive_rule_confidence', sql`${t.autoMinConfidence} IN ('high', 'medium')`),
+    check('ck_proactive_rule_cooldown', sql`${t.cooldownMinutes} BETWEEN 0 AND 43200`),
+    check('ck_proactive_rule_limit', sql`${t.dailyLimit} BETWEEN 1 AND 500`),
     index('ix_proactive_rule_org_team_enabled').on(t.orgId, t.teamId, t.enabled),
   ],
 );
@@ -106,6 +114,8 @@ export const proactiveObservation = orchestrationSchema.table(
     repo: text('repo').notNull(),
     title: text('title').notNull(),
     predictedProcessTemplateId: text('predicted_process_template_id'),
+    fingerprint: text('fingerprint'),
+    degradedReason: text('degraded_reason'),
     confidence: text('confidence').notNull().default('medium'),
     status: text('status').notNull().default('pending'),
     decidedBy: text('decided_by'),
@@ -152,6 +162,8 @@ export const proactiveObservation = orchestrationSchema.table(
     check('ck_proactive_observation_status', sql`${t.status} in ('pending', 'converted', 'ignored')`),
     check('ck_proactive_observation_version_positive', sql`${t.version} >= 1`),
     uniqueIndex('uq_proactive_observation_org_event').on(t.orgId, t.sourceSystem, t.externalEventId),
+    index('ix_proactive_observation_daily').on(t.orgId, t.ruleId, t.decidedAt),
+    index('ix_proactive_observation_fingerprint').on(t.orgId, t.ruleId, t.fingerprint, t.createdAt),
     index('ix_proactive_observation_org_team_status').on(t.orgId, t.teamId, t.status),
   ],
 );

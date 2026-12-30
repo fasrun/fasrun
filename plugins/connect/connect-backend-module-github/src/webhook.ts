@@ -129,6 +129,7 @@ export function normalizeGitHubWebhookPayload(
       payloadSummary: {
         repo,
         number,
+        senderType: asString(asRecord(rawPayload.sender).type),
         githubUserId: asIdString(asRecord(issue.user).id, ''),
         ...(action === 'assigned'
           ? {
@@ -195,6 +196,73 @@ export function normalizeGitHubWebhookPayload(
         return { ...normalized, eventType };
       }
     }
+  }
+  const senderType = asString(asRecord(rawPayload.sender).type);
+  if (
+    action &&
+    ((eventType === 'dependabot_alert' && ['created', 'reintroduced'].includes(action)) ||
+      (eventType === 'code_scanning_alert' && ['created', 'reopened', 'reopened_by_user'].includes(action)))
+  ) {
+    const alert = asRecord(rawPayload.alert),
+      rule = asRecord(alert.rule),
+      advisory = asRecord(alert.security_advisory);
+    const number = asNumber(alert.number, 0),
+      dep = eventType === 'dependabot_alert';
+    const pkg = asRecord(asRecord(alert.dependency).package);
+    if (number > 0 && repo)
+      return {
+        eventType,
+        action,
+        payloadSummary: {
+          proactiveSignal: true,
+          repo,
+          senderType,
+          action,
+          number,
+          state: asString(alert.state, 'open'),
+          branch: asString(asRecord(alert.most_recent_instance).ref).replace(/^refs\/heads\//, ''),
+          title: asString(dep ? advisory.summary : rule.description, dep ? '依赖安全告警' : '代码扫描告警').slice(
+            0,
+            200,
+          ),
+          severity: asString(dep ? advisory.severity : (rule.security_severity_level ?? rule.severity)).toLowerCase(),
+          packageEcosystem: asString(pkg.ecosystem),
+          packageName: asString(pkg.name),
+          fingerprint: (dep ? 'dependabot:' : 'code_scanning:') + repo + ':' + number,
+        },
+      };
+  }
+  if ((eventType === 'workflow_run' || eventType === 'check_run') && action === 'completed') {
+    const run = asRecord(rawPayload[eventType]),
+      repository = asRecord(rawPayload.repository);
+    const branch = asString(run.head_branch ?? asRecord(run.check_suite).head_branch);
+    const conclusion = asString(run.conclusion),
+      workflowName = asString(run.name, eventType).slice(0, 150);
+    const fork = asString(asRecord(run.head_repository).full_name);
+    if (
+      repo &&
+      branch &&
+      branch === repository.default_branch &&
+      !branch.startsWith('fasrun/WRK-') &&
+      (!fork || fork === repo) &&
+      ['failure', 'timed_out', 'startup_failure'].includes(conclusion)
+    )
+      return {
+        eventType,
+        action,
+        payloadSummary: {
+          proactiveSignal: true,
+          repo,
+          senderType,
+          action,
+          branch,
+          workflowName,
+          conclusion,
+          title: '主干 CI 失败 · ' + workflowName,
+          severity: 'high',
+          fingerprint: ['ci', repo, branch, workflowName].join(':'),
+        },
+      };
   }
   if (eventType === 'pull_request') {
     const pr = asRecord(rawPayload.pull_request);

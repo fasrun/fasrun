@@ -1,3 +1,10 @@
+import { RuleConditions } from './RuleConditions.js';
+import { Dialog } from '@fasrun/ui';
+import type {
+  ProactiveConditionGroup,
+  ProactiveDryRun,
+  CreateProactiveRulePayload,
+} from '@fasrun/plugin-orchestration-common';
 import { useState } from 'react';
 import { Button, Input, Select, SlideOverDrawer } from '@fasrun/ui';
 import type { ProactiveRuleRecord, ScheduleRuleRecord } from '@fasrun/plugin-orchestration-common';
@@ -33,14 +40,22 @@ export function AutomationEditor({
   const test = editor.kind === 'test';
   const rule = editor.kind === 'cron' ? undefined : editor.item;
   const cron = editor.kind === 'cron' ? editor.item : undefined;
+  const [group, setGroup] = useState<ProactiveConditionGroup>(
+    rule?.conditionGroup ?? { must: [], should: [], mustNot: [] },
+  );
+  const [preview, setPreview] = useState<ProactiveDryRun>();
+  const [testing, setTesting] = useState(false);
+  const [problem, setProblem] = useState('');
   const [project, setProject] = useState(item?.projectId ?? data.repos[0]?.id ?? '');
   const repo = data.repos.find((r) => r.id === project)?.repo;
   const accounts = data.accounts.filter((a) => !a.deactivatedAt);
   const [account, setAccount] = useState(cron?.serviceAccountId ?? accounts[0]?.id ?? '');
-  const [keys, setKeys] = useState(() => Object.keys(rule?.matchFields ?? {}).map((_, i) => i));
+  const [keys, setKeys] = useState(() =>
+    !test && rule?.conditionGroup ? [] : Object.keys(rule?.matchFields ?? {}).map((_, i) => i),
+  );
   const entries = Object.entries(rule?.matchFields ?? {});
   const title = test ? '模拟事件' : (item ? '编辑' : '新建') + (editor.kind === 'cron' ? '定时规则' : '主动工作规则');
-  const submit = async (form: FormData) => {
+  const submit = async (form: FormData, dry = false) => {
     const text = (key: string) => {
       const value = form.get(key);
       return typeof value === 'string' ? value.trim() : '';
@@ -48,7 +63,8 @@ export function AutomationEditor({
     const name = text('name'),
       processTemplateId = text('flow');
     let notice = '规则已保存';
-    const ok = await run(async () => {
+    setProblem('');
+    const execute = async () => {
       if (editor.kind === 'cron') {
         const values = {
           name,
@@ -84,24 +100,58 @@ export function AutomationEditor({
         notice = out.decision === 'simulated' ? '模拟命中「' + out.ruleName + '」' : '模拟事件未命中启用的规则';
         return;
       }
+      const grouped = rule?.conditionGroup || group.must.length + group.should.length + group.mustNot.length > 0;
+      const conditionGroup = grouped
+        ? {
+            ...group,
+            must: [
+              ...group.must,
+              ...labels.map((value) => ({ field: 'labels', operator: 'contains' as const, value })),
+              ...Object.entries(fields).map(([field, value]) => ({ field, operator: 'eq' as const, value })),
+            ],
+          }
+        : null;
+      if (conditionGroup && conditionGroup.must.length + group.should.length + group.mustNot.length > 32)
+        throw Error('标签、字段及条件总数不能超过 32');
       const values = {
         name,
+        conditionGroup,
+        autoMinConfidence: text('confidence') === 'medium' ? ('medium' as const) : ('high' as const),
+        cooldownMinutes: Math.round(Number(text('hours')) * 60),
+        dailyLimit: Number(text('dailyLimit')),
         repoPattern: text('repoPattern'),
         priority: Number(text('priority')),
-        matchLabels: labels,
-        matchFields: fields,
+        matchLabels: grouped ? [] : labels,
+        matchFields: grouped ? {} : fields,
       };
-      if (rule)
-        return api.update('proactive/rules', rule.id, { ...values, processTemplateId: processTemplateId || null });
-      return api.createRule({
+      const draft: CreateProactiveRulePayload = {
         ...values,
         teamId: api.teamId,
         projectId: project,
-        sourceSystem: text('source'),
+        sourceSystem: rule?.sourceSystem ?? text('source'),
         enabled: true,
         ...(processTemplateId ? { processTemplateId } : {}),
-      });
-    });
+      };
+      if (dry && api.dryRun) {
+        setPreview(await api.dryRun(draft));
+        return;
+      }
+      if (rule)
+        return api.update('proactive/rules', rule.id, { ...values, processTemplateId: processTemplateId || null });
+      return api.createRule(draft);
+    };
+    if (dry) {
+      setTesting(true);
+      try {
+        await execute();
+      } catch {
+        setProblem('回放失败，请检查规则条件与团队权限后重试。');
+      } finally {
+        setTesting(false);
+      }
+      return;
+    }
+    const ok = await run(execute);
     if (ok) {
       result(notice);
       close();
@@ -114,7 +164,7 @@ export function AutomationEditor({
         className="fr-drawer-form"
         onSubmit={(e) => {
           e.preventDefault();
-          void submit(new FormData(e.currentTarget));
+          void submit(new FormData(e.currentTarget), e.nativeEvent.submitter?.hasAttribute('data-preview'));
         }}
       >
         <div className="fr-form-body">
@@ -193,13 +243,13 @@ export function AutomationEditor({
                 <label>
                   事件来源
                   <Select name="source" defaultValue={rule?.sourceSystem ?? 'GitHub'} disabled={!!rule}>
-                    {[...new Set([rule?.sourceSystem ?? 'GitHub', 'GitHub', 'Jira', 'feishu', 'feishu_group'])].map(
-                      (s) => (
-                        <option key={s} value={s}>
-                          {s === 'feishu' ? '飞书' : s === 'feishu_group' ? '飞书群' : s}
-                        </option>
-                      ),
-                    )}
+                    {[
+                      ...new Set([rule?.sourceSystem ?? 'GitHub', 'GitHub', 'Jira', 'alert', 'feishu', 'feishu_group']),
+                    ].map((s) => (
+                      <option key={s} value={s}>
+                        {s === 'alert' ? '告警 Webhook' : s === 'feishu' ? '飞书' : s === 'feishu_group' ? '飞书群' : s}
+                      </option>
+                    ))}
                   </Select>
                 </label>
                 {!test && (
@@ -228,39 +278,87 @@ export function AutomationEditor({
                     </label>
                   </>
                 )}
-                <label>
-                  匹配标签
-                  <Input name="labels" placeholder="多个标签以逗号分隔" defaultValue={rule?.matchLabels.join(', ')} />
-                </label>
-                <div className="pw-line">
-                  匹配字段
-                  <Button size="sm" onClick={() => setKeys([...keys, Math.max(entries.length - 1, ...keys) + 1])}>
-                    添加字段
-                  </Button>
-                </div>
-                {keys.map((k) => (
-                  <div key={k} className="pw-fields">
-                    <Input
-                      aria-label="字段名"
-                      placeholder="字段名"
-                      name={'key' + k}
-                      defaultValue={entries[k]?.[0]}
-                      required
-                    />
-                    <Input
-                      aria-label="字段值"
-                      placeholder="字段值"
-                      name={'value' + k}
-                      defaultValue={entries[k]?.[1]}
-                      required
-                    />
-                    <Button size="sm" onClick={() => setKeys(keys.filter((i) => i !== k))}>
-                      移除
-                    </Button>
-                  </div>
-                ))}
+                {(test || !rule?.conditionGroup) && (
+                  <>
+                    <label>
+                      匹配标签
+                      <Input
+                        name="labels"
+                        placeholder="多个标签以逗号分隔"
+                        defaultValue={rule?.matchLabels.join(', ')}
+                      />
+                    </label>
+                    <div className="pw-line">
+                      匹配字段
+                      <Button size="sm" onClick={() => setKeys([...keys, Math.max(entries.length - 1, ...keys) + 1])}>
+                        添加字段
+                      </Button>
+                    </div>
+                    {keys.map((k) => (
+                      <div key={k} className="pw-fields">
+                        <Input
+                          aria-label="字段名"
+                          placeholder="字段名"
+                          name={'key' + k}
+                          defaultValue={entries[k]?.[0]}
+                          required
+                        />
+                        <Input
+                          aria-label="字段值"
+                          placeholder="字段值"
+                          name={'value' + k}
+                          defaultValue={entries[k]?.[1]}
+                          required
+                        />
+                        <Button size="sm" onClick={() => setKeys(keys.filter((i) => i !== k))}>
+                          移除
+                        </Button>
+                      </div>
+                    ))}
+                  </>
+                )}
+                {!test && (
+                  <>
+                    <RuleConditions group={group} change={setGroup} />
+                    <strong>自动接收护栏</strong>
+                    <div className="pw-guards">
+                      <label>
+                        最低置信度
+                        <Select name="confidence" defaultValue={rule?.autoMinConfidence ?? 'high'}>
+                          <option value="high">高</option>
+                          <option value="medium">中</option>
+                        </Select>
+                      </label>
+                      <label>
+                        冷却时间（小时）
+                        <Input
+                          name="hours"
+                          type="number"
+                          min={0}
+                          max={720}
+                          step="any"
+                          defaultValue={(rule?.cooldownMinutes ?? 1440) / 60}
+                          required
+                        />
+                      </label>
+                      <label>
+                        24 小时自动上限
+                        <Input
+                          name="dailyLimit"
+                          type="number"
+                          min={1}
+                          max={500}
+                          defaultValue={rule?.dailyLimit ?? 20}
+                          required
+                        />
+                      </label>
+                    </div>
+                    <small>冷却时间为 0 时关闭指纹去重。预算达到硬上限时，事件进入观察队列。</small>
+                  </>
+                )}
               </>
             )}
+            {problem && <span role="alert">{problem}</span>}
             {error && <span role="alert">{error}</span>}
           </div>
         </div>
@@ -268,16 +366,50 @@ export function AutomationEditor({
           <Button size="sm" disabled={busy} onClick={close}>
             取消
           </Button>
+          {editor.kind === 'hook' && api.dryRun && (
+            <Button size="sm" type="submit" data-preview="" disabled={busy || testing || !repo}>
+              {testing ? '回放中…' : 'Dry-Run 回放试跑'}
+            </Button>
+          )}
           <Button
             size="sm"
             variant="primary"
             type="submit"
-            disabled={busy || (!test && !repo) || (editor.kind === 'cron' && !accounts.some((a) => a.id === account))}
+            disabled={
+              busy || testing || (!test && !repo) || (editor.kind === 'cron' && !accounts.some((a) => a.id === account))
+            }
           >
             {test ? '模拟发送测试事件' : '保存规则'}
           </Button>
         </footer>
       </form>
+      {preview && (
+        <Dialog
+          title="近 7 天回放试跑"
+          onClose={() => setPreview(undefined)}
+          footer={
+            <Button size="sm" onClick={() => setPreview(undefined)}>
+              返回编辑
+            </Button>
+          }
+        >
+          <div className="pw-form">
+            <p>按自动模式和当前预算估算，最多取 200 条样本。试跑不会创建工作。</p>
+            <strong>
+              样本 {preview.sampleCount} · 命中 {preview.matchCount} · 自动建单 {preview.autoCount} · 观察{' '}
+              {preview.observationCount} · 去重 {preview.dedupedCount}
+            </strong>
+            {preview.details.map((item, index) => (
+              <div key={index}>
+                {item.title}
+                <small>
+                  {item.repo} · {item.reason ?? '自动建单'}
+                </small>
+              </div>
+            ))}
+          </div>
+        </Dialog>
+      )}
     </SlideOverDrawer>
   );
 }

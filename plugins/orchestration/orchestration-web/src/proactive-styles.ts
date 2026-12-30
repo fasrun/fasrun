@@ -37,6 +37,12 @@ export const proactiveStyles = `
 .pw-badge[data-level=medium]{color:var(--fasrun-brand-600);background:var(--fasrun-brand-50)}
 .pw-form label{display:grid;gap:6px}
 .pw-form :is(.field-input,.fr-select){width:100%}
+.pw-labels{display:flex;flex-wrap:wrap;gap:4px}
+.pw-guards,.pw-clause{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
+.pw-clause{grid-template-columns:minmax(0,1fr) 112px minmax(0,1fr) auto}
+.pw-form label.pw-exclude{grid-template-columns:auto 1fr;align-items:start;overflow-wrap:anywhere}
+.pw-form small{display:block;color:var(--fasrun-color-text-secondary);overflow-wrap:anywhere}
+@media(max-width:600px){.pw-guards,.pw-clause{grid-template-columns:1fr 1fr}}
 .pw-fields{display:grid;grid-template-columns:1fr 1fr auto;gap:8px}
 .pw-page>.pw-line .fr-select{width:128px}
 .pw-page>.pw-line .field-input{width:min(100%,300px)}

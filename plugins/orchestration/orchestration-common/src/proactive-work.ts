@@ -33,12 +33,66 @@ export const UpsertProactivePolicyInputSchema = z
 
 export type UpsertProactivePolicyPayload = z.infer<typeof UpsertProactivePolicyInputSchema>;
 
+export const CONDITION_OPERATORS = [
+  'eq',
+  'neq',
+  'in',
+  'not_in',
+  'contains',
+  'not_contains',
+  'gte',
+  'lte',
+  'exists',
+] as const;
+const field = z.string().trim().min(1).max(100);
+const scalar = z.union([z.string().min(1).max(500), z.number().finite(), z.boolean()]);
+const clause = z
+  .object({
+    field,
+    operator: z.enum(CONDITION_OPERATORS),
+    value: z.union([scalar, z.array(scalar).min(1).max(50)]).optional(),
+  })
+  .strict()
+  .refine(
+    (c) =>
+      c.operator === 'exists' ||
+      (c.value !== undefined && (['in', 'not_in'].includes(c.operator) || !Array.isArray(c.value))),
+    '请填写匹配值，只有集合操作符支持数组',
+  );
+const clauses = z.array(clause).max(32).default([]);
+export const ConditionGroupSchema = z
+  .object({ must: clauses, should: clauses, mustNot: clauses })
+  .strict()
+  .refine((g) => g.must.length + g.should.length + g.mustNot.length <= 32, '条件总数不能超过 32');
+export type ProactiveConditionGroup = z.infer<typeof ConditionGroupSchema>;
+export type ConditionClause = ProactiveConditionGroup['must'][number];
+const guardFields = {
+  conditionGroup: ConditionGroupSchema.nullable().optional(),
+  autoMinConfidence: z.enum(['high', 'medium']).optional(),
+  cooldownMinutes: z.number().int().min(0).max(43200).optional(),
+  dailyLimit: z.number().int().min(1).max(500).optional(),
+};
+export type ProactiveDryRun = {
+  sampleCount: number;
+  matchCount: number;
+  autoCount: number;
+  observationCount: number;
+  dedupedCount: number;
+  details: {
+    title: string;
+    repo: string;
+    at: string;
+    decision: 'auto' | 'observe' | 'deduped';
+    reason: string | null;
+  }[];
+};
 export const CreateProactiveRuleInputSchema = z
   .object({
     teamId: z.string().min(1).max(128),
     projectId: z.string().min(1).max(128),
     name: z.string().min(1).max(200),
     sourceSystem: z.string().min(1).max(80),
+    ...guardFields,
     repoPattern: z.string().min(1).max(256).default('*'),
     matchLabels: z.array(z.string().min(1).max(100)).default([]),
     matchFields: z.record(z.string().min(1), z.string().min(1)).default({}),
@@ -53,6 +107,7 @@ export type CreateProactiveRulePayload = z.infer<typeof CreateProactiveRuleInput
 export const UpdateProactiveRuleInputSchema = z
   .object({
     name: z.string().min(1).max(200).optional(),
+    ...guardFields,
     repoPattern: z.string().min(1).max(256).optional(),
     matchLabels: z.array(z.string().min(1).max(100)).optional(),
     matchFields: z.record(z.string().min(1), z.string().min(1)).optional(),
@@ -73,6 +128,7 @@ export const EvaluateProactiveEventInputSchema = z
     repo: z.string().min(1).max(256),
     title: z.string().min(1).max(500),
     labels: z.array(z.string()).default([]),
+    fingerprint: z.string().trim().min(1).max(512).optional(),
     fields: z.record(z.string(), z.string()).default({}),
     confidence: z.enum(PROACTIVE_CONFIDENCE_LEVELS).default('medium'),
     simulate: z.boolean().optional(),
@@ -96,7 +152,11 @@ export type ConvertProactiveObservationPayload = z.infer<typeof ConvertProactive
 
 export const IgnoreProactiveObservationInputSchema = z
   .object({
-    reason: z.string().min(1).max(500),
+    reason: z.string().trim().min(1).max(500),
+    appendExclusion: z
+      .object({ field, operator: z.enum(['eq', 'in', 'contains']), value: z.string().trim().min(1).max(512) })
+      .strict()
+      .optional(),
   })
   .strict();
 
@@ -125,6 +185,10 @@ export interface ProactiveRuleRecord {
   readonly name: string;
   readonly sourceSystem: string;
   readonly repoPattern: string;
+  readonly conditionGroup?: ProactiveConditionGroup | null | undefined;
+  readonly autoMinConfidence?: 'high' | 'medium';
+  readonly cooldownMinutes?: number;
+  readonly dailyLimit?: number;
   readonly matchLabels: readonly string[];
   readonly matchFields: Readonly<Record<string, string>>;
   readonly processTemplateId: string | null;
@@ -139,6 +203,8 @@ export interface ProactiveRuleRecord {
 }
 
 export interface ProactiveObservationRecord {
+  readonly fingerprint?: string | null;
+  readonly degradedReason?: string | null;
   readonly observationCode?: string;
   readonly id: string;
   readonly orgId: string;

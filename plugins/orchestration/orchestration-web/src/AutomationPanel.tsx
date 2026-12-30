@@ -1,3 +1,4 @@
+import { groups } from './RuleConditions.js';
 import { PROACTIVE_MODE_RANK, proactiveMetrics, WORK_TYPES } from '@fasrun/plugin-orchestration-common';
 import { formatTime, Metrics, ModeSelector, modes, useProactiveData } from './proactive-shared.js';
 import { AutomationEditor, type Editor } from './AutomationEditor.js';
@@ -7,6 +8,7 @@ import type {
   ScheduleRuleRecord,
   ScheduleTriggerOutcome,
   ProactiveRuleRecord,
+  ProactiveDryRun,
   ProactiveObservationRecord,
   ProactivePolicyRecord,
   ProactiveEventEvaluationResult,
@@ -27,7 +29,7 @@ type Account = {
 };
 export type Catalog = {
   capacity: { pendingCount: number; maxPendingDecisions: number };
-  sources: { github: boolean; jira: boolean };
+  sources: { github: boolean; jira: boolean; alert?: boolean; feishu?: boolean };
   schedules: ScheduleRuleRecord[];
   rules: ProactiveRuleRecord[];
   policies: ProactivePolicyRecord[];
@@ -50,6 +52,7 @@ export interface AutomationApi {
   load: (signal: AbortSignal) => Promise<Catalog>;
   createAccount: (team: string) => Promise<string>;
   createSchedule: (payload: CreateScheduleRulePayload) => Promise<unknown>;
+  dryRun?: (payload: CreateProactiveRulePayload) => Promise<ProactiveDryRun>;
   createRule: (payload: CreateProactiveRulePayload) => Promise<unknown>;
   toggle: (kind: 'schedules' | 'proactive/rules', id: string, enabled: boolean) => Promise<unknown>;
   trigger: (id: string) => Promise<ScheduleTriggerOutcome>;
@@ -59,7 +62,13 @@ export interface AutomationApi {
 }
 export type Kind = 'schedules' | 'proactive/rules';
 const tabs = ['本来会接的工作（观察记录）', '主动工作规则', '定时任务规则（Cron）'];
-const sources: Record<string, string> = { github: 'GitHub', jira: 'Jira', feishu: '飞书', feishu_group: '飞书群' };
+const sources: Record<string, string> = {
+  github: 'GitHub',
+  alert: '告警 Webhook',
+  jira: 'Jira',
+  feishu: '飞书',
+  feishu_group: '飞书群',
+};
 const statusLabels = { pending: '待研判', converted: '已转为工作', ignored: '已忽略' };
 const confidence = { low: '低', medium: '中', high: '高' };
 const workTypes = { feature: '功能', bug: '缺陷', maintenance: '维护', exploration: '探索' };
@@ -67,6 +76,10 @@ type Decision =
   | { kind: 'convert' | 'ignore'; item: ProactiveObservationRecord }
   | { kind: 'delete'; item: ScheduleRuleRecord | ProactiveRuleRecord }
   | { kind: 'limit' };
+function adoption(items: ProactiveObservationRecord[], id: string) {
+  const rate = proactiveMetrics(items.filter((o) => o.ruleId === id)).adoptionRate;
+  return rate === null ? '—' : rate + '%';
+}
 function Table({ titles, rows }: { titles: string[]; rows: ReactNode[] }) {
   return (
     <div className="pw-scroll">
@@ -221,9 +234,10 @@ export function AutomationPanel({ api, zone }: { api: AutomationApi; zone: strin
         <div className="pw-box">
           <strong>事件源</strong>
           <p>
-            {['github', 'jira'].map((k) => (
+            {(['github', 'jira', 'alert', 'feishu'] as const).map((k) => (
               <span key={k}>
-                {sources[k]} {ready?.[k as 'github' | 'jira'] ? '已连接' : '未就绪'}
+                {k === 'github' ? 'GitHub（Issues / 安全告警 / CI）' : k === 'feishu' ? '飞书群' : sources[k]}{' '}
+                {ready?.[k] ? '已连接' : '未就绪'}
               </span>
             ))}
             飞书群仅限观察模式
@@ -329,7 +343,7 @@ export function AutomationPanel({ api, zone }: { api: AutomationApi; zone: strin
             优先级数值越大越优先。模拟事件仅测试匹配，不会创建工作。
           </div>
           <Table
-            titles={['规则 / 来源', '仓库通配符', '优先级', '标签 / 字段', '近 7 天命中', '操作']}
+            titles={['规则 / 来源', '仓库通配符', '优先级', '匹配条件', '自动护栏', '近 7 天命中 / 人工采纳率', '操作']}
             rows={rules.map((r) => (
               <tr key={r.id}>
                 <td>
@@ -339,14 +353,36 @@ export function AutomationPanel({ api, zone }: { api: AutomationApi; zone: strin
                 <td>{r.repoPattern}</td>
                 <td>{r.priority}</td>
                 <td>
-                  {r.matchLabels.join('、') || '不限标签'}
+                  {r.conditionGroup ? (
+                    <div className="pw-labels">
+                      {(['must', 'should', 'mustNot'] as const).map((k) => (
+                        <span key={k} className="pw-badge">
+                          {groups[k]} {r.conditionGroup?.[k].length}
+                        </span>
+                      ))}
+                    </div>
+                  ) : (
+                    <>
+                      {r.matchLabels.join('、') || '不限标签'}
+                      <small>
+                        {Object.entries(r.matchFields)
+                          .map(([k, v]) => k + '=' + v)
+                          .join('、') || '不限字段'}
+                      </small>
+                    </>
+                  )}
+                </td>
+                <td>
+                  <span className="pw-badge" data-level={r.autoMinConfidence ?? 'high'}>
+                    {confidence[r.autoMinConfidence ?? 'high']}置信度
+                  </span>
                   <small>
-                    {Object.entries(r.matchFields)
-                      .map(([k, v]) => k + '=' + v)
-                      .join('、') || '不限字段'}
+                    冷却 {Number(((r.cooldownMinutes ?? 1440) / 60).toFixed(2))} 小时 · 每日 {r.dailyLimit ?? 20} 项
                   </small>
                 </td>
-                <td>{stats.ruleHits[r.id] ?? 0}</td>
+                <td>
+                  {stats.ruleHits[r.id] ?? 0} / {adoption(observations, r.id)}
+                </td>
                 <td>{actions(r)}</td>
               </tr>
             ))}
@@ -454,7 +490,18 @@ export function AutomationPanel({ api, zone }: { api: AutomationApi; zone: strin
                   decision.item.id,
                   decision.kind,
                   decision.kind === 'ignore'
-                    ? { reason: [text('reason'), note].filter(Boolean).join(' · ') }
+                    ? {
+                        ...(text('exclude')
+                          ? {
+                              appendExclusion: {
+                                field: decision.item.fingerprint ? 'fingerprint' : 'title',
+                                operator: 'eq',
+                                value: decision.item.fingerprint || decision.item.title,
+                              },
+                            }
+                          : {}),
+                        reason: [text('reason'), note].filter(Boolean).join(' · '),
+                      }
                     : {
                         workType: text('workType'),
                         ...(text('flow') ? { processTemplateId: text('flow') } : {}),
@@ -517,6 +564,18 @@ export function AutomationPanel({ api, zone }: { api: AutomationApi; zone: strin
                         </option>
                       ))}
                     </Select>
+                  </label>
+                )}
+                {decision.kind === 'ignore' && (
+                  <label className="pw-exclude">
+                    <input type="checkbox" name="exclude" />
+                    <span>
+                      反哺规则去噪（追加到规则「均不满足」排除条件）
+                      <small>
+                        {decision.item.fingerprint ? '相同指纹' : '相同标题'} ·{' '}
+                        {decision.item.fingerprint || decision.item.title}
+                      </small>
+                    </span>
                   </label>
                 )}
                 <label>

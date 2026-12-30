@@ -269,6 +269,7 @@ describe('TC-ORCHESTRATION-011 ProactiveWorkService & HTTP routes (R-orchestrati
     const proactiveRepository = createInMemoryProactiveRepo();
     const { repo: orchestrationRepository, works } = createFakeOrchRepo();
     const { audit, actions } = createFakeAudit();
+    let blocked = false;
     let teamPendingFull = false;
 
     const svc = createProactiveWorkService({
@@ -279,6 +280,7 @@ describe('TC-ORCHESTRATION-011 ProactiveWorkService & HTTP routes (R-orchestrati
       orchestrationRepository,
       authorizationService: createFakeAuthz(),
       audit,
+      budgetBlocked: () => Promise.resolve(blocked),
       checkTeamPendingCapacity: (_o, tId, source): Promise<TeamPendingCapacityResult> =>
         teamPendingFull && source === 'proactive'
           ? Promise.resolve({
@@ -598,6 +600,24 @@ describe('TC-ORCHESTRATION-011 ProactiveWorkService & HTTP routes (R-orchestrati
     });
     expect(autoCreated.decision).toBe('auto_work_created');
 
+    blocked = true;
+    expect(
+      await svc.evaluateIncomingEvent({
+        orgId,
+        requestId: newId('req'),
+        payload: {
+          teamId,
+          sourceSystem: 'jira',
+          externalEventId: 'hard-block',
+          repo: 'xinghe/payment',
+          title: '预算不足',
+          labels: ['auto-triage'],
+          fields: { severity: 'P1' },
+          confidence: 'high',
+        },
+      }),
+    ).toMatchObject({ decision: 'observed', observation: { payload: { reason: '团队 API 预算已达硬上限' } } });
+    blocked = false;
     // Auto mode when team pending limit is FULL -> paused_by_pending_limit!
     teamPendingFull = true;
     const paused = await svc.evaluateIncomingEvent({

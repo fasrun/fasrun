@@ -372,6 +372,7 @@ it('validates work edits, admits scheduled and proactive work, and links real ru
       sourceSystem: 'github',
       name: '缺陷分诊',
       matchLabels: ['bug'],
+      autoMinConfidence: 'medium',
     });
     const event = {
       teamId,
@@ -622,6 +623,81 @@ it('validates work edits, admits scheduled and proactive work, and links real ru
     const observations = await server.inject({ url: '/api/' + proactive + 'observations', method: 'GET', headers });
     expect(observations.body).toContain('入站 502');
     expect(observations.body).not.toMatch(/入站 501|never-show|private body/);
+    const scanRule = {
+      teamId,
+      projectId,
+      repoPattern: repo,
+      sourceSystem: 'github',
+      name: '主干与安全告警',
+      priority: 500,
+      conditionGroup: {
+        must: [
+          { field: 'eventType', operator: 'in', value: ['dependabot_alert', 'code_scanning_alert', 'workflow_run'] },
+          { field: 'severity', operator: 'eq', value: 'high' },
+        ],
+      },
+    };
+    await post(proactive + 'rules', scanRule);
+    for (const eventType of ['dependabot_alert', 'code_scanning_alert', 'workflow_run']) {
+      const input = {
+        orgId,
+        provider: 'github',
+        deliveryId: 'test-' + eventType,
+        integrationId: items[0]!.integrationId,
+        eventType,
+        action: eventType === 'workflow_run' ? 'completed' : 'created',
+        payloadSummary: {
+          repo,
+          proactiveSignal: true,
+          branch: 'main',
+          severity: 'high',
+          title: eventType,
+          fingerprint: eventType + '-1',
+        },
+      };
+      const emit = () =>
+        server.inject({
+          url: '/internal/connect/v1/inbox',
+          method: 'POST',
+          headers: { 'x-fasrun-internal-token': 'test-inbox-token'.repeat(3) },
+          payload: input,
+        });
+      expect((await emit()).json()).toMatchObject({ intake: 'observed' });
+      expect((await emit()).json()).toMatchObject({ duplicate: true });
+    }
+    expect(await post(proactive + 'rules/dry-run', scanRule)).toMatchObject({ matchCount: 3, autoCount: 3 });
+    const alert = await store.createIntegrationWithEnvelopes({
+      orgId,
+      createdBy: memberId,
+      name: '告警',
+      provider: 'custom',
+      scope: [repo],
+      healthStatus: 'healthy',
+      config: { provider: 'alert', teamId, repo },
+      envelopes: [encryptSecretEnvelope(keyring, 'webhook_secret', 'test-alert-secret')],
+    });
+    await post(proactive + 'rules', {
+      teamId,
+      projectId,
+      repoPattern: repo,
+      sourceSystem: 'alert',
+      name: '异常',
+      matchFields: { project: 'web' },
+    });
+    const inbound = await server.inject({
+      url: '/internal/connect/v1/inbox',
+      method: 'POST',
+      headers: { 'x-fasrun-internal-token': 'test-inbox-token'.repeat(3) },
+      payload: {
+        orgId,
+        provider: 'custom',
+        integrationId: alert.id,
+        deliveryId: 'sentry-alert',
+        eventType: 'alert',
+        payloadSummary: { proactiveSignal: true, project: 'web', repo, title: '服务异常', fingerprint: 'same-alert' },
+      },
+    });
+    expect(inbound.json()).toMatchObject({ intake: 'observed' });
     await mode('auto');
     await post(proactive + 'rules', {
       teamId,
@@ -629,6 +705,7 @@ it('validates work edits, admits scheduled and proactive work, and links real ru
       repoPattern: repo,
       sourceSystem: 'jira',
       name: 'Jira 缺陷',
+      autoMinConfidence: 'medium',
       matchLabels: ['bug'],
     });
     expect((await incoming('jira', 503, 'jira-auto')).intake).toBe('auto_work_created');

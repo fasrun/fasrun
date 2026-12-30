@@ -452,6 +452,7 @@ export function createConnectStoreRepository(database: OrgScopedDatabaseService)
             and(
               eq(externalIntegration.orgId, orgId),
               isNull(externalIntegration.disabledAt),
+              sql`${externalIntegration.config}->>'provider' is distinct from 'alert'`,
               sql`(${externalIntegration.provider} in ('github','jira','feishu') or ${externalIntegration.config} ? 'sampleRepo' or exists (select 1 from jsonb_array_elements_text(to_jsonb(${externalIntegration.scope})) s where s not like '%/*'))`,
             ),
           ),

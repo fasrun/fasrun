@@ -13,7 +13,18 @@ import type { ConnectGatewayService } from './connect-gateway-service.js';
 import { CONNECT_INTERNAL_TOKEN_HEADER, verifyInternalToken } from './internal-auth.js';
 
 const endpoint = '/internal/connect/v1/collaboration';
+export const alertRegistration = z.strictObject({
+  name: z.string().trim().min(1).max(120),
+  teamId: z.string().min(1).max(128),
+  repo: z
+    .string()
+    .regex(/^[\w.-]+\/[\w.-]+$/)
+    .max(256),
+  project: z.string().trim().min(1).max(240).optional(),
+  webhookSecret: z.string().trim().min(16).max(4096),
+});
 const command = z.discriminatedUnion('action', [
+  z.strictObject({ action: z.literal('alert'), payload: alertRegistration }),
   z.strictObject({ action: z.literal('register'), payload: collaborationRegistration }),
   z.strictObject({
     action: z.literal('verify'),
@@ -59,6 +70,8 @@ function toIntegration(data: CollaborationRegistration): RegisterExternalIntegra
         siteUrl: data.siteUrl,
         accountEmail: data.accountEmail,
         projectKey: data.projectKey,
+        ...(data.botAccountId ? { botAccountId: data.botAccountId } : {}),
+        ...(data.teamId ? { teamId: data.teamId } : {}),
       },
       secrets: { access_token: data.token, webhook_secret: data.webhookSecret },
     };
@@ -106,6 +119,22 @@ export function registerCollaborationOnboarding(
       if (!parsed.success) return reply.status(422).send({ code: 'connect.invalid_registration' });
       const { orgId, actorId, operation } = parsed.data;
       try {
+        if (operation.action === 'alert') {
+          const { webhookSecret, name, ...config } = operation.payload;
+          const item = await gateway.registerIntegration({
+            orgId,
+            actorId,
+            verified: true,
+            payload: {
+              name,
+              provider: 'custom',
+              scope: [config.repo],
+              config: { ...config, provider: 'alert' },
+              secrets: { webhook_secret: webhookSecret },
+            },
+          });
+          return reply.status(201).send({ id: item.id, healthStatus: item.healthStatus });
+        }
         if (operation.action === 'register') {
           await check(operation.payload);
           if (operation.payload.testOnly) return { verified: true };
@@ -120,6 +149,18 @@ export function registerCollaborationOnboarding(
         const item = await gateway.getIntegration(orgId, operation.id);
         if (!item || (item.disabledAt && !operation.candidate) || item.orgId !== orgId)
           return reply.status(404).send({ code: 'connect.not_found' });
+        if (item.provider === 'custom' && item.config.provider === 'alert') {
+          if (
+            (operation.candidate ?? item.scope)[0] !== item.config.repo ||
+            !item.config.teamId ||
+            (operation.replacement && operation.replacement.secretKind !== 'webhook_secret')
+          )
+            throw Error('Invalid alert scope');
+          const secret =
+            operation.replacement?.secret ?? (await gateway.resolveDecryptedSecret(orgId, item.id, 'webhook_secret'));
+          if (!secret || secret.length < 16) throw Error('Invalid alert credential');
+          return { id: item.id, healthStatus: 'healthy' };
+        }
         if (
           operation.replacement &&
           operation.replacement.secretKind !== (item.provider === 'jira' ? 'access_token' : 'app_secret')

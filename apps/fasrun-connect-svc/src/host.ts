@@ -1,14 +1,17 @@
+import { registerAlertWebhook } from './alert-webhook.js';
 // FASRUN-CONNECT-SVC host (SF-1 D-5): no database; /readyz checks that fasrun-core-svc answers /healthz.
 import type { BackendFeature } from '@fasrun/backend-plugin-api';
 import { createBackend, createRootConfig, type Backend } from '@fasrun/backend-defaults';
 import { ErrorCodes, FasrunError } from '@fasrun/contracts-core';
 import {
   createConnectGatewayService,
+  startPeriodicReconciliation,
   createHttpModelCallStoreClient,
   createTokenHubAdapter,
   encryptSecretEnvelope,
   registerExecutionKeyRoutes,
   registerGithubOnboarding,
+  githubIssueReconciler,
   gitPlatforms,
   registerRotationGateway,
   registerCollaborationOnboarding,
@@ -376,9 +379,59 @@ export function createConnectHost(options: ConnectHostOptions = {}): ConnectHost
         ...gitPlatforms.map((p) => [p, gitAdapter(p)] as const),
         ['jira', JIRA_PROVIDER_ADAPTER],
         ['feishu', FEISHU_PROVIDER_ADAPTER],
-        ['github', GITHUB_PROVIDER_ADAPTER],
+        [
+          'github',
+          { ...GITHUB_PROVIDER_ADAPTER, fetchReconciliationItems: githubIssueReconciler(GITHUB_PROVIDER_ADAPTER) },
+        ],
       ]),
     });
+    registerAlertWebhook(backend.server, coreStore, (org, id) =>
+      providerGateway.resolveDecryptedSecret(org, id, 'webhook_secret'),
+    );
+    if (env['FASRUN_RECONCILIATION_ENABLED'] !== 'false') {
+      const interval = Number(env['FASRUN_RECONCILIATION_INTERVAL_MS']);
+      const controller = new AbortController();
+      let running: Promise<void> | undefined, timer: ReturnType<typeof startPeriodicReconciliation> | undefined;
+      const warn = () => logger.warn('外部事件对账失败，将于下个周期重试');
+      async function reconcile() {
+        const res = await fetch(new URL('/internal/connect/v1/reconciliation/targets', coreUrl), {
+          headers: { [FEISHU_INTERNAL_TOKEN_HEADER]: internalToken! },
+          redirect: 'error',
+          signal: AbortSignal.any([controller.signal, AbortSignal.timeout(10000)]),
+        });
+        if (!res.ok) throw Error('Discovery unavailable');
+        const { items } = (await res.json()) as { items: { orgId: string; integrationId: string; repo: string }[] };
+        for (const ref of items) {
+          if (controller.signal.aborted) return;
+          try {
+            await providerGateway.reconcileRepository(ref, 'scheduled');
+          } catch {
+            warn();
+          }
+        }
+      }
+      const runOnce = () =>
+        (running ??= reconcile()
+          .catch(() => {
+            if (!controller.signal.aborted) warn();
+          })
+          .finally(() => {
+            running = undefined;
+          }));
+      backend.server.addHook('onReady', (done) => {
+        timer = startPeriodicReconciliation({
+          intervalMs: Number.isInteger(interval) && interval >= 1000 && interval <= 2147483647 ? interval : 900000,
+          runOnce,
+        });
+        void runOnce();
+        done();
+      });
+      backend.server.addHook('onClose', async () => {
+        timer?.stop();
+        controller.abort();
+        await running;
+      });
+    }
     registerCollaborationOnboarding(backend.server, {
       gateway: providerGateway,
       internalToken,

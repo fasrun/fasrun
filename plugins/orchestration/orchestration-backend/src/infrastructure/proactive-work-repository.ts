@@ -13,7 +13,7 @@ import type {
   ProactiveRuleRecord,
   ProactiveScopeType,
 } from '@fasrun/plugin-orchestration-common';
-import { and, desc, eq } from 'drizzle-orm';
+import { and, desc, eq, gte, sql } from 'drizzle-orm';
 import { proactiveObservation, proactivePolicy, proactiveRule } from './schema/index.js';
 
 function toPolicy(row: typeof proactivePolicy.$inferSelect): ProactivePolicyRecord {
@@ -42,6 +42,10 @@ function toRule(row: typeof proactiveRule.$inferSelect): ProactiveRuleRecord {
     name: row.name,
     sourceSystem: row.sourceSystem,
     repoPattern: row.repoPattern,
+    conditionGroup: row.conditionGroup,
+    autoMinConfidence: row.autoMinConfidence as 'medium' | 'high',
+    cooldownMinutes: row.cooldownMinutes,
+    dailyLimit: row.dailyLimit,
     matchLabels: [...row.matchLabels],
     matchFields: { ...row.matchFields },
     processTemplateId: row.processTemplateId,
@@ -70,6 +74,8 @@ function toObservation(row: typeof proactiveObservation.$inferSelect): Proactive
     title: row.title,
     predictedProcessTemplateId: row.predictedProcessTemplateId,
     confidence: row.confidence as ProactiveConfidence,
+    fingerprint: row.fingerprint,
+    degradedReason: row.degradedReason,
     status: row.status as ProactiveObservationStatus,
     decidedBy: row.decidedBy,
     decidedAt: row.decidedAt ? row.decidedAt.toISOString() : null,
@@ -101,6 +107,15 @@ export interface ProactiveWorkRepository {
     readonly actorId: string;
   }): Promise<ProactivePolicyRecord>;
 
+  lockRule?(orgId: string, id: string): Promise<ProactiveRuleRecord | undefined>;
+  guardUsage?(
+    orgId: string,
+    ruleId: string,
+    fingerprint: string,
+    exclude: string,
+    daily: Date,
+    cooldown: Date,
+  ): Promise<{ count: number; duplicate: boolean }>;
   listRules(orgId: string, filter?: { readonly teamId?: string }): Promise<readonly ProactiveRuleRecord[]>;
   getRuleById(orgId: string, ruleId: string): Promise<ProactiveRuleRecord | undefined>;
   deleteRule(orgId: string, ruleId: string): Promise<boolean>;
@@ -111,6 +126,10 @@ export interface ProactiveWorkRepository {
     readonly name: string;
     readonly sourceSystem: string;
     readonly repoPattern: string;
+    readonly conditionGroup?: ProactiveRuleRecord['conditionGroup'];
+    readonly autoMinConfidence?: ProactiveRuleRecord['autoMinConfidence'];
+    readonly cooldownMinutes?: ProactiveRuleRecord['cooldownMinutes'];
+    readonly dailyLimit?: ProactiveRuleRecord['dailyLimit'];
     readonly matchLabels: readonly string[];
     readonly matchFields: Readonly<Record<string, string>>;
     readonly processTemplateId: string | null;
@@ -125,6 +144,10 @@ export interface ProactiveWorkRepository {
     readonly ruleId: string;
     readonly name?: string;
     readonly repoPattern?: string;
+    readonly conditionGroup?: ProactiveRuleRecord['conditionGroup'];
+    readonly autoMinConfidence?: ProactiveRuleRecord['autoMinConfidence'];
+    readonly cooldownMinutes?: ProactiveRuleRecord['cooldownMinutes'];
+    readonly dailyLimit?: ProactiveRuleRecord['dailyLimit'];
     readonly matchLabels?: readonly string[];
     readonly matchFields?: Readonly<Record<string, string>>;
     readonly processTemplateId?: string | null;
@@ -134,7 +157,7 @@ export interface ProactiveWorkRepository {
 
   listObservations(
     orgId: string,
-    filter?: { readonly teamId?: string; readonly status?: ProactiveObservationStatus },
+    filter?: { readonly teamId?: string; readonly status?: ProactiveObservationStatus; since?: Date; limit?: number },
   ): Promise<readonly ProactiveObservationRecord[]>;
   getObservationById(orgId: string, observationId: string): Promise<ProactiveObservationRecord | undefined>;
   getObservationByEvent(
@@ -151,12 +174,20 @@ export interface ProactiveWorkRepository {
     readonly externalEventId: string;
     readonly repo: string;
     readonly title: string;
+    readonly fingerprint?: string | null;
+    readonly degradedReason?: string | null;
     readonly predictedProcessTemplateId: string | null;
     readonly confidence: ProactiveConfidence;
     readonly payload: Readonly<Record<string, unknown>>;
     readonly createdBy: string;
   }): Promise<ProactiveObservationRecord>;
-  recordFallback(orgId: string, id: string, payload: Record<string, unknown>): Promise<ProactiveObservationRecord>;
+  recordFallback(
+    orgId: string,
+    id: string,
+    payload: Record<string, unknown>,
+    degradedReason?: string | null,
+    fingerprint?: string,
+  ): Promise<ProactiveObservationRecord>;
   updateObservationDecision(input: {
     readonly orgId: string;
     readonly observationId: string;
@@ -244,6 +275,39 @@ export function createProactiveWorkRepository(db: OrgScopedDatabaseService): Pro
       });
     },
 
+    lockRule(orgId, id) {
+      return db.withOrg(orgId, async (tx) => {
+        const [row] = await tx
+          .select()
+          .from(proactiveRule)
+          .where(and(eq(proactiveRule.orgId, orgId), eq(proactiveRule.id, id)))
+          .for('update');
+        return row ? toRule(row) : undefined;
+      });
+    },
+    guardUsage(orgId, ruleId, fingerprint, exclude, daily, cooldown) {
+      return db.withOrg(orgId, async (tx) => {
+        const o = proactiveObservation;
+        const base = and(eq(o.orgId, orgId), eq(o.ruleId, ruleId));
+        const auto = and(eq(o.status, 'converted'), eq(o.decidedBy, 'system:proactive'));
+        const [row] = await tx
+          .select({ count: sql<number>`count(*)::int` })
+          .from(o)
+          .where(and(base, auto, gte(o.decidedAt, daily)));
+        const duplicate = await tx
+          .select({ id: o.id })
+          .from(o)
+          .where(
+            and(
+              base,
+              eq(o.fingerprint, fingerprint),
+              sql`${o.id} <> ${exclude} and ((${auto} and ${o.decidedAt} >= ${cooldown}) or (${o.status}='pending' and ${o.createdAt} >= ${cooldown}))`,
+            ),
+          )
+          .limit(1);
+        return { count: row?.count ?? 0, duplicate: duplicate.length > 0 };
+      });
+    },
     listRules(orgId, filter) {
       return db.withOrg(orgId, async (tx) => {
         const conds = [eq(proactiveRule.orgId, orgId)];
@@ -292,6 +356,10 @@ export function createProactiveWorkRepository(db: OrgScopedDatabaseService): Pro
             name: input.name,
             sourceSystem: input.sourceSystem,
             repoPattern: input.repoPattern,
+            conditionGroup: input.conditionGroup,
+            autoMinConfidence: input.autoMinConfidence,
+            cooldownMinutes: input.cooldownMinutes,
+            dailyLimit: input.dailyLimit,
             matchLabels: [...input.matchLabels],
             matchFields: { ...input.matchFields },
             processTemplateId: input.processTemplateId,
@@ -319,6 +387,10 @@ export function createProactiveWorkRepository(db: OrgScopedDatabaseService): Pro
           .set({
             ...(input.name !== undefined ? { name: input.name } : {}),
             ...(input.repoPattern !== undefined ? { repoPattern: input.repoPattern } : {}),
+            ...(input.conditionGroup !== undefined ? { conditionGroup: input.conditionGroup } : {}),
+            ...(input.autoMinConfidence !== undefined ? { autoMinConfidence: input.autoMinConfidence } : {}),
+            ...(input.cooldownMinutes !== undefined ? { cooldownMinutes: input.cooldownMinutes } : {}),
+            ...(input.dailyLimit !== undefined ? { dailyLimit: input.dailyLimit } : {}),
             ...(input.matchLabels !== undefined ? { matchLabels: [...input.matchLabels] } : {}),
             ...(input.matchFields !== undefined ? { matchFields: { ...input.matchFields } } : {}),
             ...(input.processTemplateId !== undefined ? { processTemplateId: input.processTemplateId } : {}),
@@ -337,12 +409,14 @@ export function createProactiveWorkRepository(db: OrgScopedDatabaseService): Pro
       return db.withOrg(orgId, async (tx) => {
         const conds = [eq(proactiveObservation.orgId, orgId)];
         if (filter?.teamId) conds.push(eq(proactiveObservation.teamId, filter.teamId));
+        if (filter?.since) conds.push(gte(proactiveObservation.createdAt, filter.since));
         if (filter?.status) conds.push(eq(proactiveObservation.status, filter.status));
         const rows = await tx
           .select()
           .from(proactiveObservation)
           .where(and(...conds))
-          .orderBy(desc(proactiveObservation.createdAt));
+          .orderBy(desc(proactiveObservation.createdAt))
+          .limit(filter?.limit ?? 2147483647);
         return rows.map(toObservation);
       });
     },
@@ -400,6 +474,8 @@ export function createProactiveWorkRepository(db: OrgScopedDatabaseService): Pro
             title: input.title,
             predictedProcessTemplateId: input.predictedProcessTemplateId,
             confidence: input.confidence,
+            fingerprint: input.fingerprint,
+            degradedReason: input.degradedReason,
             status: 'pending',
             payload: { ...input.payload },
             createdBy: input.createdBy,
@@ -409,11 +485,11 @@ export function createProactiveWorkRepository(db: OrgScopedDatabaseService): Pro
       });
     },
 
-    recordFallback(orgId, id, payload) {
+    recordFallback(orgId, id, payload, degradedReason, fingerprint) {
       return db.withOrg(orgId, async (tx) => {
         const [row] = await tx
           .update(proactiveObservation)
-          .set({ payload, updatedAt: new Date() })
+          .set({ payload, degradedReason, fingerprint, updatedAt: new Date() })
           .where(
             and(
               eq(proactiveObservation.orgId, orgId),

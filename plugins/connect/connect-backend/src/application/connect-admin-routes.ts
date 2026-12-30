@@ -3,7 +3,7 @@ import type { ConnectorMappings } from '@fasrun/plugin-connect-common';
 import { registerConnectorManagement, type ManagementOptions } from './connector-management.js';
 // Control-plane C9 HTTP routes for external integration health overview and MCP pre-registered client management (SF-8 T005, D-5, R-connect-008, TC-MCP-001).
 import { ErrorCodes, FasrunError, newId } from '@fasrun/contracts-core';
-import type { collaborationClient } from './collaboration-onboarding.js';
+import { alertRegistration, type collaborationClient } from './collaboration-onboarding.js';
 import {
   collaborationRegistration,
   CreateMcpClientInputSchema,
@@ -17,6 +17,7 @@ import { z, ZodError } from 'zod';
 
 export interface RegisterConnectAdminRoutesOptions {
   management?: ManagementOptions;
+  ownsAlertRepo?: (orgId: string, teamId: string, repo: string) => Promise<boolean>;
   collaboration?: ReturnType<typeof collaborationClient>;
   findProvider?: (orgId: string, id: string) => Promise<string | undefined>;
   github?: ReturnType<typeof githubClient>;
@@ -84,6 +85,33 @@ export function registerConnectAdminRoutes(server: FastifyInstance, options: Reg
   }
   if (options.management) registerConnectorManagement(server, prefix, options.management);
   const collaboration = options.collaboration;
+  if (collaboration && options.ownsAlertRepo)
+    server.post(
+      prefix + '/integrations/alert',
+      {
+        config: {
+          fasrunAuth: {
+            permission: 'integration.manage',
+            risk: { readOnly: false, destructive: false, idempotent: false },
+            summary: '注册团队签名告警 Webhook',
+          },
+        },
+      },
+      async (request, reply) => {
+        const p = request.fasrunPrincipal;
+        if (!p) return reply.code(401).send();
+        const input = alertRegistration.safeParse(request.body);
+        if (!input.success || !(await options.ownsAlertRepo?.(p.orgId, input.data.teamId, input.data.repo)))
+          return reply.code(422).send({ detail: '请检查团队、仓库及签名密钥' });
+        try {
+          return reply
+            .code(201)
+            .send(await collaboration(p.orgId, p.memberId ?? p.principalId, { action: 'alert', payload: input.data }));
+        } catch (err) {
+          return sendConnectAdminError(reply, err);
+        }
+      },
+    );
   if (collaboration)
     for (const provider of ['jira', 'feishu'] as const) {
       server.post(
@@ -103,6 +131,12 @@ export function registerConnectAdminRoutes(server: FastifyInstance, options: Reg
           try {
             const parsed = collaborationRegistration.safeParse({ ...(request.body as object), provider });
             if (!parsed.success) throw new FasrunError(ErrorCodes.VALIDATION_FAILED, '请检查连接器配置和凭据。');
+            if (
+              parsed.data.provider === 'jira' &&
+              parsed.data.teamId &&
+              !(await options.management?.teamIds(principal.orgId))?.includes(parsed.data.teamId)
+            )
+              throw new FasrunError(ErrorCodes.VALIDATION_FAILED, '请检查团队归属');
             await validateTeams(principal.orgId, parsed.data);
             return reply.status(parsed.data.testOnly ? 200 : 201).send(
               await collaboration(principal.orgId, principal.memberId ?? principal.principalId, {

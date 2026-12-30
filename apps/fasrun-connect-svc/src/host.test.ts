@@ -1,6 +1,6 @@
 // FASRUN-CONNECT-SVC host (SF-1 T007, D-5).
 // TC-PLATFORM-014 — R-platform-004.S5: readiness depends on fasrun-core-svc; no database is configured.
-import { createCipheriv, createHash, randomBytes } from 'node:crypto';
+import { createHmac, createCipheriv, createHash, randomBytes } from 'node:crypto';
 import type { AddressInfo } from 'node:net';
 import { encryptSecretEnvelope, parseMasterKeyring } from '@fasrun/plugin-connect-backend';
 import { FEISHU_INTERNAL_TOKEN_HEADER, type FeishuSocketFactory } from '@fasrun/plugin-connect-backend-module-feishu';
@@ -540,4 +540,71 @@ it('discovers WebSocket integrations at boot, opens encrypted credentials only o
     await mockCore.close();
   }
   expect(close).toHaveBeenCalledOnce();
+});
+
+it('discovers reconciliation targets on startup and accepts only signed alerts for the bound repository', async () => {
+  const core = Fastify(),
+    token = 'i'.repeat(48),
+    master = Buffer.alloc(32, 19).toString('base64'),
+    secret = 'test-alert-secret';
+  const discover = vi.fn(),
+    submit = vi.fn();
+  core.get('/internal/entry/v1/feishu/connections', () => ({ items: [] }));
+  core.get('/internal/connect/v1/reconciliation/targets', (req) => {
+    discover(req.headers['x-fasrun-internal-token']);
+    return { items: [] };
+  });
+  core.get('/internal/connect/v1/integrations/int_a', () => ({
+    id: 'int_a',
+    orgId: 'org_a',
+    provider: 'custom',
+    scope: ['team/api'],
+    config: { provider: 'alert', teamId: 'team', repo: 'team/api' },
+    healthStatus: 'healthy',
+  }));
+  core.get('/internal/connect/v1/integrations/int_a/envelopes', () => ({
+    envelopes: [encryptSecretEnvelope(parseMasterKeyring(master), 'webhook_secret', secret)],
+  }));
+  core.post('/internal/connect/v1/inbox', (req) => {
+    submit(req.body);
+    return { inserted: true, inboxId: 'ibx_a' };
+  });
+  const url = await core.listen({ host: '127.0.0.1', port: 0 });
+  const host = createConnectHost({
+    env: { FASRUN_CONNECT_CORE_URL: url, FASRUN_CONNECT_INTERNAL_TOKEN: token, FASRUN_CONNECT_MASTER_KEY: master },
+    logger: silent,
+  });
+  try {
+    await host.backend.start();
+    await host.backend.server.ready();
+    await vi.waitFor(() => expect(discover).toHaveBeenCalledWith(token));
+    const payload = JSON.stringify({
+      title: 'error',
+      repo: 'other/repo',
+      severity: 'high',
+      project: 'api',
+      culprit: 'gateway',
+      fingerprint: 'f1',
+    });
+    const send = (key: string) =>
+      host.backend.server.inject({
+        url: '/webhooks/alert/org_a/int_a',
+        method: 'POST',
+        headers: {
+          'content-type': 'application/json',
+          'x-hub-signature-256': 'sha256=' + createHmac('sha256', key).update(payload).digest('hex'),
+        },
+        payload,
+      });
+    expect((await send('wrong')).statusCode).toBe(403);
+    expect((await send(secret)).statusCode).toBe(200);
+    expect(submit).toHaveBeenCalledOnce();
+    expect(submit.mock.calls[0]?.[0]).toMatchObject({
+      eventType: 'alert',
+      payloadSummary: { repo: 'team/api', severity: 'high', fingerprint: 'f1' },
+    });
+  } finally {
+    await host.stop();
+    await core.close();
+  }
 });

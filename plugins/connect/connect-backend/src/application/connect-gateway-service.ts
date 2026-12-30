@@ -75,6 +75,8 @@ export function createHttpConnectStoreClient(options: {
 
   async function requestJson<T>(path: string, init: RequestInit = {}): Promise<T> {
     const response = await fetchImpl(`${baseUrl}${path}`, {
+      redirect: 'error',
+      signal: AbortSignal.timeout(35000),
       ...init,
       headers: {
         'content-type': 'application/json',
@@ -230,7 +232,10 @@ export interface ConnectGatewayService {
   /** Executes an idempotent outbound writeback with receipt lookup + query-before-write fallback (D-9, R-connect-003). */
   executeWriteback(request: ExecuteWritebackRequest): Promise<ExecuteWritebackResult>;
   /** Runs reconciliation for a repository since cursor, feeding missed objects through the inbox dedup pipeline (D-9, R-connect-004). */
-  reconcileRepository(request: ReconcileRepositoryRequest): Promise<ReconcileRepositoryResult>;
+  reconcileRepository(
+    request: ReconcileRepositoryRequest,
+    mode?: 'manual' | 'scheduled',
+  ): Promise<ReconcileRepositoryResult>;
 }
 
 const DEFAULT_ENVELOPE_CACHE_TTL_MS = 60_000;
@@ -425,6 +430,8 @@ export function createConnectGatewayService(options: {
         !binding ||
         binding.disabledAt ||
         binding.provider !== 'github' ||
+        (normalized.payloadSummary.proactiveSignal === true &&
+          !matchesIntegrationScope(binding.scope, String(normalized.payloadSummary.repo))) ||
         (binding.config.credentialType &&
           normalized.workItem &&
           !matchesIntegrationScope(binding.scope, normalized.workItem.repo.toLowerCase()))
@@ -622,7 +629,7 @@ export function createConnectGatewayService(options: {
       };
     },
 
-    async reconcileRepository(request) {
+    async reconcileRepository(request, mode = 'manual') {
       const integration = await options.storeClient.getIntegration(request.orgId, request.integrationId);
       if (!integration) {
         throw new FasrunError(ErrorCodes.NOT_FOUND, `External integration "${request.integrationId}" not found`, {
@@ -650,13 +657,16 @@ export function createConnectGatewayService(options: {
         request.integrationId,
         request.repo,
       );
-      const cursorBefore = request.sinceIso ?? existingCursor?.lastSyncedAt ?? new Date(0).toISOString();
+      // Manual first sync backfills history. Scheduled sync should not auto-admit issues predating onboarding.
+      const initialCursor = mode === 'scheduled' ? integration.createdAt : undefined;
+      const cursorBefore =
+        request.sinceIso ?? existingCursor?.lastSyncedAt ?? initialCursor ?? new Date(0).toISOString();
 
       const envelopes = await getCachedEnvelopes(request.orgId, request.integrationId);
       const tokenEnvelope =
         envelopes.find((e) => e.secretKind === 'access_token') ?? envelopes.find((e) => e.secretKind === 'private_key');
       const credential = tokenEnvelope ? decryptSecretEnvelope(options.keyring, tokenEnvelope) : undefined;
-
+      const startedAt = Date.now();
       const items = await adapter.fetchReconciliationItems({
         config: integration.config,
         repo: request.repo,
@@ -691,7 +701,7 @@ export function createConnectGatewayService(options: {
         }
       }
 
-      const cursorAfter = new Date(Math.max(maxUpdatedMs, Date.now())).toISOString();
+      const cursorAfter = new Date(Math.max(maxUpdatedMs, startedAt)).toISOString();
       await options.storeClient.upsertReconciliationCursor({
         orgId: request.orgId,
         integrationId: request.integrationId,

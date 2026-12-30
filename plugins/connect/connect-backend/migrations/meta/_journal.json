@@ -148,6 +148,13 @@
       "when": 1798600000000,
       "tag": "0020_feishu_webhook",
       "breakpoints": true
+    },
+    {
+      "idx": 21,
+      "version": "7",
+      "when": 1798600000001,
+      "tag": "0021_alert_inbox",
+      "breakpoints": true
     }
   ]
 }

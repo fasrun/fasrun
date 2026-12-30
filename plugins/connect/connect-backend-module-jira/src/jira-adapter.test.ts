@@ -422,3 +422,18 @@ it('applies saved connector fields and team overrides without reading write-only
   );
   expect(normalized.workItem).toMatchObject({ title: 'Mapped', bodyText: '', state: 'closed' });
 });
+
+it('uses only a signed assignee change and Jira account IDs to identify the assigning user', () => {
+  const payload = {
+    issue: { key: 'PAY-3', fields: { assignee: { accountId: 'bot' }, components: [{ name: 'billing' }] } },
+    user: { accountId: 'member' },
+  };
+  const normalize = (extra: object) =>
+    normalizeJiraWebhookPayload('jira:issue_updated', { ...payload, ...extra }).payloadSummary;
+  expect(normalize({}).assignedBy).toBeUndefined();
+  expect(normalize({ changelog: { items: [{ field: 'assignee', to: 'bot' }] } })).toMatchObject({
+    components: ['billing'],
+    assignedBy: 'member',
+    assignedTo: 'bot',
+  });
+});

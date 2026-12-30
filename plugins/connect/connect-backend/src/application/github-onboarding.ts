@@ -217,6 +217,54 @@ function transportError(error: unknown) {
   return new GithubUnavailable('GitHub fetch failed');
 }
 
+// Scheduled sync uses GitHub REST and never forwards a private key as a bearer token.
+export function githubIssueReconciler(
+  adapter: ConnectProviderAdapter,
+): NonNullable<ConnectProviderAdapter['fetchReconciliationItems']> {
+  return async ({ repo, config, credential: secret, sinceIso }) => {
+    const api = githubApi();
+    let token = credential.parse(secret);
+    if (config.credentialType === 'app' || token.includes('PRIVATE KEY')) {
+      const installationId = z.string().regex(/^\d+$/).parse(config.installationId);
+      token = credential.parse(
+        (
+          await api<{ token: string }>(
+            '/app/installations/' + installationId + '/access_tokens',
+            appJwt(String(config.appId), secret!),
+            'POST',
+          )
+        ).token,
+      );
+    }
+    const items = [];
+    for (let page = 1; ; page++) {
+      const params = new URLSearchParams({
+        state: 'open',
+        since: sinceIso,
+        per_page: '100',
+        page: String(page),
+        sort: 'updated',
+        direction: 'asc',
+      });
+      const issues = await api<Record<string, unknown>[]>(
+        '/repos/' + githubRepo.parse(repo) + '/issues?' + params.toString(),
+        token,
+      );
+      for (const issue of issues) {
+        if (issue.pull_request || issue.state !== 'open') continue;
+        const number = z.number().int().positive().parse(issue.number);
+        const updatedAt = z.string().parse(issue.updated_at);
+        const normalized = adapter.normalizeWebhook!(
+          'issues',
+          { action: 'opened', repository: { full_name: repo }, issue },
+          config,
+        );
+        items.push({ ...normalized, deliveryId: 'reconcile:' + repo + '#' + number + ':' + updatedAt, updatedAt });
+      }
+      if (issues.length < 100) return items;
+    }
+  };
+}
 export function githubApi(fetchFn: typeof fetch = fetch) {
   return async function api<T>(
     path: string,

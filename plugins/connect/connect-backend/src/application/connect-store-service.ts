@@ -247,6 +247,11 @@ export function registerConnectStoreInternalRoutes(
       createdBy: 'connect-gateway',
     });
 
+    const signal =
+      body.payloadSummary.proactiveSignal === true &&
+      ((body.provider === 'github' &&
+        ['workflow_run', 'check_run', 'dependabot_alert', 'code_scanning_alert'].includes(body.eventType)) ||
+        (body.provider === 'custom' && body.eventType === 'alert'));
     const issue =
       body.workItem?.kind === 'issue' &&
       body.workItem.state === 'open' &&
@@ -258,7 +263,7 @@ export function registerConnectStoreInternalRoutes(
         (body.provider === 'jira' && ['jira:issue_created', 'jira:issue_updated'].includes(body.eventType)));
     if (!inboxRes.inserted) {
       const pending = inboxRes.pending;
-      if (pending && issue && options.onIssue) {
+      if (pending && (issue || signal) && options.onIssue) {
         const intake = await options.onIssue(body, pending.discussionId);
         if (intake !== 'pending')
           await options.inboxRepository.markInboxProcessed(body.orgId, pending.inboxId, clock(), {
@@ -436,6 +441,13 @@ export function registerConnectStoreInternalRoutes(
 
     if (body.provider === 'github' && body.workItem?.kind === 'pull_request') await options.onPullRequest?.(body);
     let intake: InternalInboxSubmitResult['intake'];
+    if (signal && options.onIssue) {
+      await options.inboxRepository.markInboxProcessed(body.orgId, inboxRes.inboxId, clock(), {
+        intake: 'pending',
+        discussionId: '',
+      });
+      intake = await options.onIssue(body, '');
+    }
     if (issue && body.workItem && workItemId && options.onIssue) {
       discussionId = (
         await options.inboxRepository.upsertDiscussion({
@@ -459,7 +471,7 @@ export function registerConnectStoreInternalRoutes(
         body.orgId,
         inboxRes.inboxId,
         clock(),
-        discussionId && intake ? { discussionId, intake } : undefined,
+        intake ? { discussionId: discussionId ?? '', intake } : undefined,
       );
 
     const result: InternalInboxSubmitResult = {

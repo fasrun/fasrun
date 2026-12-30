@@ -1,3 +1,4 @@
+export { proactiveContext } from './application/proactive-evaluation.js';
 export type {
   ProactiveWorkService,
   RiskGradedMergeService,

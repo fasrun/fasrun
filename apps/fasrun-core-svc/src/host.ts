@@ -1,3 +1,4 @@
+import type { EvaluateProactiveEventPayload } from '@fasrun/plugin-orchestration-common';
 import { activeGithubGrants } from '@fasrun/plugin-connect-backend';
 import {
   registerAuthorizationRevocationRoute,
@@ -353,6 +354,8 @@ import {
   matchesCronAt,
   scheduleDue,
   matchesRepoPattern,
+  proactiveContext,
+  matchesProactiveRule,
   resolveEffectiveProactiveMode,
   createTeamOrchestrationService,
   githubIssueUrl,
@@ -1013,6 +1016,7 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
   const inbox = createConnectInboxRepository(connectDb);
   const collaboration = collaborationClient(config.get('CONNECT_URL'), internalToken);
   registerConnectAdminRoutes(assembled.server, {
+    ownsAlertRepo: async (org, team, repo) => (await knowledgeRepo.getRepoSetting(org, repo))?.teamId === team,
     github,
     management: {
       repository: connectRepo,
@@ -1153,8 +1157,7 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
         await lifecycle.syncPr(orgId, work.id, 'github-webhook');
       },
       async onIssue(body, discussionId) {
-        const { orgId, workItem } = body;
-        if (!workItem || workItem.kind !== 'issue' || workItem.state !== 'open') return 'unmanaged';
+        const { orgId, workItem, payloadSummary: m } = body;
         const integration = await connectRepo.findIntegrationById(orgId, body.integrationId);
         if (
           !integration ||
@@ -1164,79 +1167,163 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
           integration.healthStatus !== 'healthy'
         )
           return 'unmanaged';
-        const jira = body.provider === 'jira';
-        if (!jira && body.provider !== 'github') return 'unmanaged';
-        // A Jira project key is not a git repository. Never fan an ambiguous event out across teams.
-        let targetRepo = workItem.repo;
+        const jira = body.provider === 'jira',
+          alert = body.provider === 'custom' && integration.config.provider === 'alert',
+          signal = m.proactiveSignal === true;
+        if (!jira && !alert && body.provider !== 'github') return 'unmanaged';
+        const fields: Record<string, string> = { eventType: body.eventType, action: body.action ?? '' };
+        for (const k of [
+          'severity',
+          'branch',
+          'state',
+          'conclusion',
+          'workflowName',
+          'packageName',
+          'packageEcosystem',
+          'issueType',
+          'priority',
+          'assignee',
+          'senderType',
+          'unifiedStatus',
+          'jiraStatus',
+          'projectKey',
+          'project',
+          'culprit',
+          'number',
+        ]) {
+          const value = m[k];
+          if (typeof value === 'string' || typeof value === 'number') fields[k] = sourceText(String(value), 250);
+        }
+        const components = Array.isArray(m.components)
+          ? m.components
+              .filter((c): c is string => typeof c === 'string')
+              .slice(0, 40)
+              .map((c) => sourceText(c, 80))
+          : [];
+        if (components.length) fields.components = components.join(',');
+        const labels = (workItem?.labels ?? []).slice(0, 100).map((l) => sourceText(l, 100));
+        if (workItem) {
+          fields.state = workItem.state;
+          fields.assignee ??= sourceText(workItem.assignees[0] ?? '', 150);
+          fields.hasAssignee = String(!!fields.assignee);
+        }
+        const sourceSystem = alert ? 'alert' : body.provider;
+        const title = sourceText(workItem?.title ?? (typeof m.title === 'string' ? m.title : '')) || '外部工单';
+        const external =
+          body.integrationId +
+          ':' +
+          (signal ? body.deliveryId : jira ? workItem?.externalId : workItem?.repo + '#' + workItem?.externalNumber);
+        const hash = (v: string) => createHash('sha256').update(v).digest('hex');
+        const fp = signal ? (typeof m.fingerprint === 'string' ? m.fingerprint : external) : external;
+        const common = {
+          sourceSystem,
+          title,
+          labels,
+          fields,
+          externalEventId: external.length > 200 ? hash(external) : external,
+          fingerprint: fp.length > 500 ? hash(fp) : fp,
+          confidence:
+            signal || ['critical', 'high', 'highest'].includes((fields.severity || fields.priority || '').toLowerCase())
+              ? ('high' as const)
+              : ('medium' as const),
+        };
+        let targetRepo = workItem?.repo ?? (typeof m.repo === 'string' ? m.repo : '');
         if (jira) {
           if (
+            !workItem ||
             !integration.scope.includes(workItem.repo) ||
             integration.config.projectKey !== workItem.repo ||
             workItem.externalId !== workItem.repo + '-' + workItem.externalNumber
           )
             return 'unmanaged';
           const rules = await proactiveWorkRepository.listRules(orgId);
-          const targets = (await knowledgeRepo.listRepoSettings(orgId)).filter(
-            (s) =>
-              s.teamId &&
-              ticketIntegration(integration, s.repo, s.teamId) &&
-              rules.some(
-                (r) =>
-                  r.enabled &&
-                  r.sourceSystem.toLowerCase() === 'jira' &&
-                  r.teamId === s.teamId &&
-                  r.projectId === s.id &&
-                  matchesRepoPattern(r.repoPattern, s.repo),
-              ),
-          );
-          if (targets.length !== 1) return 'unmanaged';
-          targetRepo = targets[0]!.repo;
+          const hints = [...components, ...labels].map((v) => v.toLowerCase().replace(/^repo[:=]/, ''));
+          const targets = (await knowledgeRepo.listRepoSettings(orgId))
+            .flatMap((s) => {
+              if (
+                !s.teamId ||
+                !ticketIntegration(integration, s.repo, s.teamId) ||
+                (integration.config.teamId && integration.config.teamId !== s.teamId)
+              )
+                return [];
+              const hint = hints.some((k) => k === s.repo.toLowerCase() || k === s.repo.toLowerCase().split('/').pop());
+              const priorities = rules
+                .filter(
+                  (r) =>
+                    r.teamId === s.teamId &&
+                    r.projectId === s.id &&
+                    matchesProactiveRule(r, { ...common, teamId: s.teamId, repo: s.repo }),
+                )
+                .map((r) => r.priority);
+              return [{ repo: s.repo, hint, priority: Math.max(-Infinity, ...priorities) }];
+            })
+            .sort((a, b) => Number(b.hint) - Number(a.hint) || b.priority - a.priority);
+          const [first, next] = targets;
+          if (!first || (next && first.hint === next.hint && first.priority === next.priority)) return 'unmatched';
+          targetRepo = first.repo;
         }
         const repo = githubRepo.safeParse(targetRepo);
         if (!repo.success) return 'unmanaged';
         const setting = await knowledgeRepo.getRepoSetting(orgId, repo.data);
-        if (!setting?.teamId || !ticketIntegration(integration, repo.data, setting.teamId)) return 'unmanaged';
-        if (
-          !jira &&
-          (await knowledgeRepo.getLatestFasfileCache(orgId, repo.data))?.parsedSummary.integrationId !==
-            body.integrationId
+        if (!setting?.teamId) return 'unmanaged';
+        if (alert) {
+          if (
+            !signal ||
+            integration.config.teamId !== setting.teamId ||
+            integration.config.repo !== repo.data ||
+            !integration.scope.includes(repo.data)
+          )
+            return 'unmanaged';
+        } else if (
+          !ticketIntegration(integration, repo.data, setting.teamId) ||
+          (!jira &&
+            (await knowledgeRepo.getLatestFasfileCache(orgId, repo.data))?.parsedSummary.integrationId !==
+              body.integrationId)
         )
           return 'unmanaged';
-        const sourceEventKey = 'github:issue:' + repo.data + '#' + workItem.externalNumber;
-        const manualPull = body.payloadSummary.manualPull === true && body.deliveryId === sourceEventKey;
-        const assignment =
-          body.action === 'assigned' &&
-          typeof body.payloadSummary.assignedTo === 'string' &&
-          /^(?:fasrun|fasrun-bot)(?:\[bot\])?$/i.test(body.payloadSummary.assignedTo);
-        const mention = /(?:^|\s)@fasrun(?:-bot)?\b/i.test(
-          body.eventType === 'issue_comment' ? (body.message?.bodyText ?? '') : workItem.bodyText,
-        );
-        const explicit =
-          !jira &&
-          (manualPull || assignment || (mention && (body.eventType === 'issue_comment' || body.action === 'opened')));
-        if (!explicit) {
+        const payload: EvaluateProactiveEventPayload = {
+          ...common,
+          teamId: setting.teamId,
+          projectId: setting.id,
+          repo: repo.data,
+        };
+        const evaluate = async (explicitRequesterId?: string) => {
+          await inboxRepo.recordProactiveSample!(orgId, body.integrationId, body.deliveryId, payload);
           const result = await proactiveWorkService.evaluateIncomingEvent({
             orgId,
             requestId: body.deliveryId,
-            payload: {
-              teamId: setting.teamId,
-              projectId: setting.id,
-              repo: repo.data,
-              sourceSystem: body.provider,
-              externalEventId:
-                body.integrationId + ':' + (jira ? workItem.externalId : repo.data + '#' + workItem.externalNumber),
-              title: sourceText(workItem.title) || '外部工单',
-              labels: workItem.labels.slice(0, 100).map((label) => sourceText(label, 100)),
-              fields: { eventType: body.eventType, action: body.action ?? '', state: workItem.state },
-              confidence: 'medium',
-            },
+            payload: explicitRequesterId ? { ...payload, explicitRequesterId } : payload,
           });
           return result.decision === 'explicit_request_accepted'
-            ? 'accepted'
+            ? ('accepted' as const)
             : result.decision === 'simulated'
-              ? 'unmatched'
+              ? ('unmatched' as const)
               : result.decision;
+        };
+        if (signal) return evaluate();
+        if (!workItem || workItem.kind !== 'issue' || workItem.state !== 'open') return 'unmanaged';
+        const sourceEventKey = 'github:issue:' + repo.data + '#' + workItem.externalNumber;
+        const manualPull = m.manualPull === true && body.deliveryId === sourceEventKey;
+        const assignment =
+          typeof m.assignedTo === 'string' &&
+          (jira
+            ? m.assignedTo === (integration.config.botAccountId ?? 'fasrun')
+            : body.action === 'assigned' && /^(?:fasrun|fasrun-bot)(?:\[bot\])?$/i.test(m.assignedTo));
+        if (jira && assignment) {
+          const actor =
+            typeof m.assignedBy === 'string'
+              ? await identityDirectoryRepo.findExternalAccountLink(orgId, 'jira', m.assignedBy)
+              : undefined;
+          return actor?.status === 'linked' && actor.memberId ? evaluate(actor.memberId) : 'pending';
         }
+        const mention = /(?:^|\s)@fasrun(?:-bot)?\b/i.test(
+          body.eventType === 'issue_comment' ? (body.message?.bodyText ?? '') : workItem.bodyText,
+        );
+        if (
+          jira ||
+          !(manualPull || assignment || (mention && (body.eventType === 'issue_comment' || body.action === 'opened')))
+        )
+          return evaluate();
         const externalId = assignment ? body.payloadSummary.assignedBy : body.payloadSummary.githubUserId;
         const link =
           typeof externalId === 'string' && /^\d+$/.test(externalId)
@@ -2043,7 +2130,16 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
   const governanceRepo = createGovernanceRepository(governanceDb);
   const defaultGovernanceCostSource: GovernanceCostSourceFn = async (orgId) => {
     const records = await modelCallRepo.listRecords(orgId);
+    // Cost records reference work IDs. Resolve their scopes in batches for team/project policies.
+    const ids = [...new Set(records.map((r) => r.workId))];
+    const scopes = new Map<string, { teamId?: string; projectId: string }>();
+    for (let offset = 0; offset < ids.length; offset += 1000) {
+      const batch = await orchestrationRepository.workLabels(orgId, ids.slice(offset, offset + 1000));
+      for (const [id, work] of batch)
+        scopes.set(id, { ...(work.teamId ? { teamId: work.teamId } : {}), projectId: work.projectId });
+    }
     return records.map((rec) => ({
+      ...scopes.get(rec.workId),
       workId: rec.workId,
       executionId: rec.executionRunId,
       callMode: rec.callMode,
@@ -3905,9 +4001,29 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
               i.provider === provider &&
               !i.disabledAt &&
               i.healthStatus === 'healthy' &&
+              i.secretConfigured &&
+              (provider !== 'jira' ||
+                ((!i.config.teamId || i.config.teamId === teamId) &&
+                  typeof i.config.projectKey === 'string' &&
+                  i.scope.includes(i.config.projectKey))) &&
               settings.some((s) => s.teamId === teamId && ticketIntegration(i, s.repo, teamId)),
           );
-        return { github: ready('github'), jira: ready('jira') };
+        const feishu = await feishuIntegration(orgId);
+        return {
+          github: ready('github'),
+          jira: ready('jira'),
+          feishu: !!feishu && !feishu.disabledAt && feishu.healthStatus === 'healthy',
+          alert: integrations.some(
+            (i) =>
+              i.provider === 'custom' &&
+              i.config.provider === 'alert' &&
+              !i.disabledAt &&
+              i.healthStatus === 'healthy' &&
+              i.secretConfigured &&
+              i.config.teamId === teamId &&
+              settings.some((s) => s.teamId === teamId && s.repo === i.config.repo && i.scope.includes(s.repo)),
+          ),
+        };
       },
       async authorized(orgId, teamId, principalId, requestId, recordId) {
         const member = await identityDirectoryRepo.getMemberById(orgId, principalId);
@@ -3945,8 +4061,16 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
           })
         ).allowed;
       },
-      resolveWorkflow: async (orgId, event) =>
-        (await resolveWorkflow(orgId, { ...event, workType: 'feature' }, { source: 'webhook' }))?.id,
+      history: (orgId, teamId, since) =>
+        createConnectInboxRepository(connectDb).proactiveSamples!(orgId, teamId, since),
+      budgetBlocked: async (orgId, teamId, projectId) =>
+        (await governanceBudgetService.listBudgetUsageSummaries(orgId)).some(
+          (b) => b.hardLimitTriggered && [orgId, teamId, projectId].includes(b.policy.scopeRefId),
+        ),
+      resolveWorkflow: async (orgId, event) => {
+        const { workType, ...context } = proactiveContext(event);
+        return (await resolveWorkflow(orgId, { ...event, workType }, context))?.id;
+      },
       onWorkCreated: (work, teamId, requestId) => notifyIntake(entry, work, teamId, requestId),
       orchestrationRepository: createOrchestrationRepository(db),
       authorizationService: identityAuthorizationService,
@@ -6519,6 +6643,47 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
       },
     } as const;
 
+    assembled.server.get(
+      '/internal/connect/v1/reconciliation/targets',
+      { config: internalAssistantRouteConfig },
+      async (request) => {
+        verifyInternalHeader(request.headers['x-fasrun-internal-token']);
+        const items = [];
+        const ids = new Set([
+          ...(await platformAdminService.listOrganizations()).filter((o) => o.status === 'active').map((o) => o.orgId),
+          ...((await options.listCandidateOrgIds?.()) ?? []),
+        ]);
+        if (env['FASRUN_DIRECTORY_ORG_ID']) ids.add(env['FASRUN_DIRECTORY_ORG_ID']);
+        for (const orgId of ids) {
+          if (!(await isOrganizationActive(orgId))) continue;
+          const settings = await knowledgeRepo.listRepoSettings(orgId);
+          for (const i of await connectRepo.listIntegrations(orgId)) {
+            if (
+              i.disabledAt ||
+              i.healthStatus !== 'healthy' ||
+              (i.config.policies as { reconciliation?: boolean } | undefined)?.reconciliation === false
+            )
+              continue;
+            if (
+              i.provider === 'jira' &&
+              typeof i.config.projectKey === 'string' &&
+              i.scope.includes(i.config.projectKey)
+            )
+              items.push({ orgId, integrationId: i.id, repo: i.config.projectKey });
+            if (i.provider === 'github')
+              for (const s of settings) {
+                if (
+                  s.teamId &&
+                  ticketIntegration(i, s.repo, s.teamId) &&
+                  (await knowledgeRepo.getLatestFasfileCache(orgId, s.repo))?.parsedSummary.integrationId === i.id
+                )
+                  items.push({ orgId, integrationId: i.id, repo: s.repo });
+              }
+          }
+        }
+        return { items };
+      },
+    );
     assembled.server.get(
       '/internal/entry/v1/feishu/connections',
       { config: internalAssistantRouteConfig },

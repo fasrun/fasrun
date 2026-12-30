@@ -46,7 +46,7 @@ export const webhookInbox = connectSchema.table(
       columns: [t.integrationId],
       foreignColumns: [externalIntegration.id],
     }),
-    check('ck_webhook_inbox_provider', sql`${t.provider} in ('github', 'gitlab', 'jira', 'feishu')`),
+    check('ck_webhook_inbox_provider', sql`${t.provider} in ('github', 'gitlab', 'jira', 'feishu', 'custom')`),
     check(
       'ck_webhook_inbox_delivery_id_length',
       sql`char_length(${t.deliveryId}) >= 1 and char_length(${t.deliveryId}) <= 256`,

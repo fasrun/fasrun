@@ -119,6 +119,7 @@ export {
   githubClient,
   githubRepo,
   registerGithubOnboarding,
+  githubIssueReconciler,
   type GithubSnapshot,
 } from './application/github-onboarding.js';
 export { gitAdapter, gitPlatforms, gitRepo, readGitRemote, type GitReader } from './application/git-remote.js';

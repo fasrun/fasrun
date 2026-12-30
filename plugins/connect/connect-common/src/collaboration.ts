@@ -23,6 +23,8 @@ export const collaborationRegistration = z.discriminatedUnion('provider', [
     siteUrl: jiraCloudSite,
     accountEmail: z.email().max(254),
     projectKey: jiraProjectKey,
+    botAccountId: z.string().trim().min(1).max(200).optional(),
+    teamId: z.string().trim().min(1).max(128).optional(),
     token: secret.regex(/^\S+$/),
     webhookSecret: secret,
   }),
