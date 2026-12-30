@@ -93,6 +93,7 @@ export interface MemberMachineItem {
 }
 
 export interface MemberMachinesPageProps {
+  readonly onOpenNodeGovernance?: () => void;
   readonly nodeTarget?: string | null;
   readonly onOpenWork?: (workId: string, tab?: 'executions', runId?: string) => void;
   concurrencyLimits?: MachineList['concurrencyLimits'];
@@ -375,6 +376,11 @@ function MachinePool(props: MemberMachinesPageProps) {
         }
         actions={
           <>
+            {props.onOpenNodeGovernance && (
+              <button type="button" className="btn btn-secondary" onClick={props.onOpenNodeGovernance}>
+                节点准入与版本策略 ↗
+              </button>
+            )}
             <button className="btn btn-secondary" onClick={() => setSimulate(true)}>
               调度匹配预检
             </button>

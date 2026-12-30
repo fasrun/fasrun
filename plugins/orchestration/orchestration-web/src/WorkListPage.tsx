@@ -1,3 +1,4 @@
+import { ProactiveDiscovery, type ProactiveDiscoveryProps } from './ProactiveDiscovery.js';
 import type { WorkDetailTabKey } from './WorkDetailPage.js';
 import { Input, ConfirmDialog, TicketBadge } from '@fasrun/ui';
 import { archivedWorkMessage, isArchivedWork, WorkInspector, ExpandIcon, type LoadInspector } from './WorkInspector.js';
@@ -30,6 +31,8 @@ function listAction(work: DetailedWorkModel): ListAction | undefined {
 export interface WorkListPageProps {
   readonly intervene?: ((id: string, action: ListAction) => Promise<void>) | undefined;
   readonly onSearch?: (query: string) => void;
+  readonly proactive?: ProactiveDiscoveryProps | undefined;
+  readonly destinationQuery?: string | undefined;
   readonly syncListUrl?: boolean | undefined;
   readonly onRefresh?: (() => void) | undefined;
   readonly refreshing?: boolean | undefined;
@@ -39,6 +42,8 @@ export interface WorkListPageProps {
   readonly state: OrchestrationStateSnapshot;
   readonly actions: Pick<OrchestrationActions, 'onOpenWorkDetail'> &
     Partial<Pick<OrchestrationActions, 'onOpenExecutionDetail'>>;
+  readonly traceActionForTeam?: (teamId: string) => ((workId: string) => void) | undefined;
+  readonly onOpenMergeRules?: (() => void) | undefined;
   readonly onInspectDetail?: ((id: string, tab: WorkDetailTabKey, runId?: string) => () => void) | undefined;
   readonly editRevision?: number | undefined;
   readonly loadContext?: LoadInspector;
@@ -164,6 +169,8 @@ export function WorkListPage({
   headerAction,
   shellShortcuts,
   intervene,
+  proactive,
+  destinationQuery,
   syncListUrl,
   onSearch,
   onRefresh,
@@ -176,6 +183,8 @@ export function WorkListPage({
   notify,
   loadContext,
   editRevision,
+  traceActionForTeam,
+  onOpenMergeRules,
   onInspectDetail,
   renderContext,
   pendingIds = [],
@@ -185,7 +194,7 @@ export function WorkListPage({
   openTodos,
 }: WorkListPageProps) {
   const [initial] = useState(
-    () => new URLSearchParams(syncListUrl && typeof window !== 'undefined' ? window.location.search : ''),
+    () => new URLSearchParams(syncListUrl && typeof window !== 'undefined' ? window.location.search : destinationQuery),
   );
   const initialScope = initial.get('scope');
   const status = initial.get('status');
@@ -196,6 +205,14 @@ export function WorkListPage({
     onSearch?.(query.trim());
   }, [query, onSearch]);
   const [tab, setTab] = useState<Tab>(Object.hasOwn(tabs, selectedTab) ? (selectedTab as Tab) : 'all');
+  const [discovery, setDiscovery] = useState<{ target: string | null } | null>(() =>
+    selectedTab === 'proactive' ? { target: initial.get('observation') } : null,
+  );
+  const discovering = !!proactive && !!discovery;
+  useEffect(() => {
+    const next = new URLSearchParams(destinationQuery);
+    if (next.get('tab') === 'proactive') setDiscovery({ target: next.get('observation') });
+  }, [destinationQuery]);
   const defaultMine = Boolean(memberId || memberName);
   const defaultGrouped = Boolean(memberId);
   const [mine, setMine] = useState((initialScope ?? (status ? 'all' : 'mine')) !== 'all' && defaultMine);
@@ -226,7 +243,8 @@ export function WorkListPage({
     url.searchParams.delete('status');
     const values = {
       scope: mine === defaultMine ? '' : 'all',
-      tab: tab === 'all' ? '' : tab,
+      tab: discovering ? 'proactive' : tab === 'all' ? '' : tab,
+      ...(proactive ? { observation: discovery?.target ?? '' } : {}),
       q: query,
       repo,
       source,
@@ -245,6 +263,8 @@ export function WorkListPage({
     if (url.href !== window.location.href) window.history.replaceState(window.history.state, '', url);
   }, [
     syncListUrl,
+    discovering,
+    discovery,
     defaultMine,
     defaultGrouped,
     mine,
@@ -526,6 +546,7 @@ export function WorkListPage({
   }, [notice]);
 
   useEffect(() => {
+    if (discovering) return;
     function key(e: KeyboardEvent) {
       if (
         e.defaultPrevented ||
@@ -589,6 +610,68 @@ export function WorkListPage({
       ))}
     </div>
   );
+  const views = (
+    <div className="wl-flex wl-views">
+      <div className="wl-tabs" role="group" aria-label={mine ? '我的工作状态' : '全部可见工作状态'}>
+        {(Object.keys(tabs) as Tab[]).map((t) => (
+          <button
+            key={t}
+            data-testid={'work-filter-' + t}
+            aria-pressed={!discovering && tab === t}
+            onClick={() => {
+              setDiscovery(null);
+              setTab(t);
+              reset();
+            }}
+          >
+            {t === 'all' ? (mine ? '我的工作' : '全部工作') : tabs[t]}
+            <span>{scoped.filter((w) => matches(w, t)).length}</span>
+          </button>
+        ))}
+        {proactive && (
+          <button
+            type="button"
+            data-testid="work-filter-proactive"
+            aria-pressed={discovering}
+            onClick={() => {
+              setDiscovery({ target: null });
+              reset();
+            }}
+          >
+            主动发现<span>{proactive.observations.filter((o) => o.status === 'pending').length}</span>
+          </button>
+        )}
+      </div>
+      <div className="wl-flex wl-tools">
+        {!discovering && scope}
+        {onRefresh && (
+          <button disabled={refreshing || acting} onClick={onRefresh}>
+            <RefreshCw size={15} aria-hidden="true" />
+            刷新
+          </button>
+        )}
+        {!discovering && (
+          <button className="wl-export-trigger" disabled={!filtered.length} onClick={() => setShowExport(true)}>
+            <DownloadIcon />
+            导出
+          </button>
+        )}
+      </div>
+    </div>
+  );
+  if (discovering)
+    return (
+      <div className="wl" data-testid="page-work-list" ref={root}>
+        <style>{workListStyles}</style>
+        <div className="wl-left" data-testid="work-list-left-pane">
+          <header className="wl-header">
+            <h1 className="wl-heading wl-sr">主动发现</h1>
+            {views}
+          </header>
+          <ProactiveDiscovery key={discovery.target} {...proactive} target={discovery.target} />
+        </div>
+      </div>
+    );
   return (
     <div
       className="wl"
@@ -650,37 +733,7 @@ export function WorkListPage({
       <div className="wl-left" data-testid="work-list-left-pane">
         <header className="wl-header">
           <h1 className="wl-heading wl-sr">我的工作</h1>
-          <div className="wl-flex wl-views">
-            <div className="wl-tabs" role="group" aria-label={mine ? '我的工作状态' : '全部可见工作状态'}>
-              {(Object.keys(tabs) as Tab[]).map((t) => (
-                <button
-                  key={t}
-                  data-testid={'work-filter-' + t}
-                  aria-pressed={tab === t}
-                  onClick={() => {
-                    setTab(t);
-                    reset();
-                  }}
-                >
-                  {t === 'all' ? (mine ? '我的工作' : '全部工作') : tabs[t]}
-                  <span>{scoped.filter((w) => matches(w, t)).length}</span>
-                </button>
-              ))}
-            </div>
-            <div className="wl-flex wl-tools">
-              {scope}
-              {onRefresh && (
-                <button disabled={refreshing || acting} onClick={onRefresh}>
-                  <RefreshCw size={15} aria-hidden="true" />
-                  刷新
-                </button>
-              )}
-              <button className="wl-export-trigger" disabled={!filtered.length} onClick={() => setShowExport(true)}>
-                <DownloadIcon />
-                导出
-              </button>
-            </div>
-          </div>
+          {views}
           <div className="wl-flex wl-controls">
             <span className="wl-create" data-fasrun-page-actions="">
               {onCreateWork ? (
@@ -1059,6 +1112,8 @@ export function WorkListPage({
             }
             startFull={startFull}
             initialTab={startFull && startRun ? 'executions' : 'spec'}
+            onOpenTraces={traceActionForTeam?.(quick.work.teamId)}
+            onOpenMergeRules={onOpenMergeRules}
             onInspectDetail={onInspectDetail}
             close={closePreview}
             loadContext={loadContext}

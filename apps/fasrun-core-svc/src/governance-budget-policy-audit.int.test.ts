@@ -487,6 +487,16 @@ describe('Governance Budgets, Dual-Control Security Policies & Audit Query/Expor
     expect(proposeRes.statusCode).toBe(201);
     const proposal = proposeRes.json<{ proposal: SecurityPolicyProposalRecord }>().proposal;
 
+    const inbox = await host.backend.server.inject({
+      method: 'GET',
+      url: '/api/governance/v1/security-policies/proposals',
+      headers: { authorization: 'Bearer tok-sec2' },
+    });
+    expect(inbox.statusCode).toBe(200);
+    expect(inbox.json<{ items: unknown[] }>().items).toContainEqual(
+      expect.objectContaining({ id: proposal.id, proposedByName: '安审甲', status: 'proposed' }),
+    );
+
     // Self-confirmation by secAdmin1 MUST return 403 SoD violation
     const selfConfirmRes = await host.backend.server.inject({
       method: 'POST',

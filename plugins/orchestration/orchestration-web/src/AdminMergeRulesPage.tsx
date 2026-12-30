@@ -26,6 +26,7 @@ export interface MergeAutoRuleView {
 }
 
 export interface MergeRiskAssessmentView {
+  readonly workId?: string;
   readonly id: string;
   readonly prNumber: number;
   readonly repository: string;
@@ -43,6 +44,7 @@ export interface MergeRiskAssessmentView {
 }
 
 export interface AdminMergeRulesPageProps {
+  readonly onNavigate?: (path: string) => void;
   readonly readOnly?: boolean;
   readonly orgName?: string;
   readonly currentActorName?: string;
@@ -181,10 +183,11 @@ export function AdminMergeRulesPage({
   currentActorName = '陈明远',
   initialRules = XINGHE_MERGE_AUTO_RULES,
   initialAssessments = XINGHE_MERGE_ASSESSMENTS,
+  onNavigate,
   onAuditNotice,
 }: AdminMergeRulesPageProps) {
   const [rules, setRules] = useState<readonly MergeAutoRuleView[]>(() => [...initialRules]);
-  const [assessments] = useState<readonly MergeRiskAssessmentView[]>(() => [...initialAssessments]);
+  const assessments = initialAssessments;
   const [extraPathInput, setExtraPathInput] = useState('');
   const [banner, setBanner] = useState<{ kind: 'info' | 'error'; text: string } | null>(null);
 
@@ -425,7 +428,21 @@ export function AdminMergeRulesPage({
                     style={{ borderBottom: '1px solid var(--fasrun-color-border)' }}
                   >
                     <td style={{ padding: '8px 10px' }}>
-                      <TabularNumber value={`#${a.prNumber}`} />
+                      {a.workId && onNavigate ? (
+                        <Button
+                          size="sm"
+                          variant="ghost"
+                          onClick={() =>
+                            onNavigate(
+                              '/works/detail?' + new URLSearchParams({ work: a.workId!, tab: 'review' }).toString(),
+                            )
+                          }
+                        >
+                          #{a.prNumber} ↗
+                        </Button>
+                      ) : (
+                        <TabularNumber value={`#${a.prNumber}`} />
+                      )}
                       <div style={{ fontSize: '12px', color: 'var(--fasrun-color-text-muted)' }}>{a.title}</div>
                     </td>
                     <td style={{ padding: '8px 10px' }}>

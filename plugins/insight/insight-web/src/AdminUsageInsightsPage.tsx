@@ -36,6 +36,7 @@ import {
 import { XINGHE_USAGE_DAILY_ROLLUPS, XINGHE_USAGE_ORG_ID } from './xinghe-usage-data.js';
 
 export interface AdminUsageInsightsPageProps {
+  readonly onOpenAnalytics?: () => void;
   readonly report?: ReturnType<typeof computeUsageInsightReport> | undefined;
   readonly orgId?: string;
   readonly orgName?: string;
@@ -90,6 +91,7 @@ function formatPct(rate: number): string {
 }
 
 export function AdminUsageInsightsPage({
+  onOpenAnalytics,
   orgId = XINGHE_USAGE_ORG_ID,
   orgName = '星河科技',
   teamId = null,
@@ -170,10 +172,17 @@ export function AdminUsageInsightsPage({
             <span>使用洞察</span>
           </h1>
           <p style={{ margin: '4px 0 0', fontSize: '13px', color: 'var(--fasrun-color-text-secondary)' }}>
+            治理视角：跨维归因核算与带审计事件的合规 CSV 导出；日常交付漏斗与团队效能请查看工作台组织效能
+            <br />
             统计范围：{orgName} / {teamName}（{report.scope.fromDate ?? '—'} 至 {report.scope.toDate ?? '—'} · 每日 RLS
             汇总，与 OpenTelemetry 运维链路严格分离）
           </p>
         </div>
+        {onOpenAnalytics && (
+          <Button variant="ghost" onClick={onOpenAnalytics}>
+            前往工作台组织效能 →
+          </Button>
+        )}
         <Button variant="primary" data-testid="c13-export-csv-btn" onClick={handleExportCsv}>
           <FileText size={14} aria-hidden="true" />
           <span>导出洞察 CSV（记审计）</span>

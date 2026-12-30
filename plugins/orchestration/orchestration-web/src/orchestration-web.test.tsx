@@ -1,3 +1,4 @@
+import { AdminMergeRulesPage, XINGHE_MERGE_ASSESSMENTS } from './AdminMergeRulesPage.js';
 import { RunInstructions, RunProgress } from './RunInspector.js';
 import { TemplateAssignments } from './StepAssignments.js';
 import { SpecContent } from './WorkDetailSections.js';
@@ -2164,6 +2165,8 @@ it('renders the planner, actual model, local acceptance and synchronized PR gate
       findings: [{ file: 'README.md', line: 1, severity: 'warning', message: '增加示例' }],
     },
     riskAssessment: {
+      decision: 'observed_candidate',
+      reasons: ['high_risk_path_touched', 'ci_config_modified'],
       riskScore: 24,
       riskLevel: 'low',
       threshold: 25,
@@ -2190,17 +2193,24 @@ it('renders the planner, actual model, local acceptance and synchronized PR gate
       ],
     },
   };
+  const openRules = vi.fn();
+  const viewer = renderElement(<ReviewList {...remote} context={expanded} />);
+  expect(viewer.container.textContent).not.toContain('配置自动合并规则');
+  viewer.unmount();
   const full = renderElement(
     <>
       <WorkPlan {...props} context={expanded} openRun={openRun} />
       <PlanSide flow={expanded.controlFlow!} />
-      <ReviewList {...remote} context={expanded} openRun={openRun} />
+      <ReviewList {...remote} context={expanded} onOpenMergeRules={openRules} openRun={openRun} />
       <MergeConditions {...remote} context={expanded} />
       <ExecutionChecks context={expanded} />
     </>,
   );
   try {
     for (const text of [
+      '观察期命中：切为自动后将自动合入',
+      '修改高风险路径',
+      '修改 CI 配置',
       '本工作的控制流 v2',
       '5 / 5 通过',
       '未复用缓存',
@@ -2218,6 +2228,10 @@ it('renders the planner, actual model, local acceptance and synchronized PR gate
       '执行检查与 E2E 验收证据',
     ])
       expect(full.container.textContent).toContain(text);
+    act(() =>
+      [...full.container.querySelectorAll('button')].find((b) => b.textContent === '配置自动合并规则 ↗')!.click(),
+    );
+    expect(openRules).toHaveBeenCalledOnce();
     expect(full.container.querySelector('.wd-check')?.textContent).toContain('2s');
     expect(full.container.querySelector('.wd-evidence a')?.getAttribute('href')).toContain(
       '/evidence/' + 'b'.repeat(64),
@@ -3584,5 +3598,182 @@ it.each([
     }
   } finally {
     unmount();
+  }
+});
+
+describe('工作管理 · 主动发现', () => {
+  const record = {
+    id: 'obs1',
+    title: '修复主干构建',
+    orgId: MAIN_ORG,
+    teamId: 'team',
+    ruleId: 'rule',
+    ruleName: '构建失败',
+    sourceSystem: 'github',
+    externalEventId: 'event',
+    repo: 'demo/api',
+    predictedProcessTemplateId: null,
+    confidence: 'high',
+    status: 'pending',
+    decidedBy: null,
+    decidedAt: null,
+    decisionReason: null,
+    convertedWorkId: null,
+    payload: {},
+    createdAt: '2026-12-31T00:00:00Z',
+    updatedAt: '2026-12-31T00:00:00Z',
+    createdBy: 'bot',
+    version: 1,
+  } as const;
+  const observations = [
+    record,
+    { ...record, id: 'obs2', title: '已处理的工单', sourceSystem: 'jira', status: 'ignored' as const },
+  ];
+  it('counts pending only, filters by status and source, and handles row and drawer actions', () => {
+    const old = location.href;
+    history.replaceState(null, '', '/works');
+    const onConvertObservation = vi.fn(),
+      onIgnoreObservation = vi.fn(),
+      onOpenProactiveRules = vi.fn();
+    const { container, unmount } = renderElement(
+      <WorkListPage
+        syncListUrl
+        state={buildState()}
+        actions={buildActions()}
+        proactive={{
+          observations,
+          canManageProactive: true,
+          onConvertObservation,
+          onIgnoreObservation,
+          onOpenProactiveRules,
+        }}
+      />,
+    );
+    try {
+      const button = (text: string) => [...document.querySelectorAll('button')].find((b) => b.textContent === text)!;
+      const tab = container.querySelector<HTMLButtonElement>('[data-testid=work-filter-proactive]')!;
+      expect(tab.textContent).toBe('主动发现1');
+      act(() => tab.click());
+      expect(location.search).toContain('tab=proactive');
+      expect(container.querySelectorAll('.pw-scroll tbody tr')).toHaveLength(1);
+      act(() => button('配置主动规则 ↗').click());
+      expect(onOpenProactiveRules).toHaveBeenCalledOnce();
+      act(() => button('转为工作').click());
+      expect(onConvertObservation).toHaveBeenCalledWith('obs1');
+      act(() => button(record.title).click());
+      const ignore = [...document.querySelectorAll<HTMLButtonElement>('[role=dialog] button')].find(
+        (b) => b.textContent === '忽略',
+      )!;
+      act(() => ignore.click());
+      expect(onIgnoreObservation).toHaveBeenCalledWith('obs1');
+      const choose = (label: string, option: string) => {
+        act(() => button(label).click());
+        act(() =>
+          [...document.querySelectorAll<HTMLElement>('[role=option]')].find((o) => o.textContent === option)!.click(),
+        );
+      };
+      choose('待研判', '全部');
+      expect(container.querySelectorAll('.pw-scroll tbody tr')).toHaveLength(2);
+      choose('全部来源', 'Jira');
+      expect(container.querySelectorAll('.pw-scroll tbody tr')).toHaveLength(1);
+      expect(container.querySelector('.pw-scroll')?.textContent).toContain('已处理的工单');
+    } finally {
+      unmount();
+      history.replaceState(null, '', old);
+    }
+  });
+  it('locates an already decided record and keeps viewers read only', () => {
+    const old = location.href;
+    history.replaceState(null, '', '/works?tab=proactive&observation=obs2');
+    const { container, unmount } = renderElement(
+      <WorkListPage
+        syncListUrl
+        state={buildState()}
+        actions={buildActions()}
+        proactive={{
+          observations,
+          canManageProactive: false,
+          onConvertObservation: vi.fn(),
+          onIgnoreObservation: vi.fn(),
+          onOpenProactiveRules: vi.fn(),
+        }}
+      />,
+    );
+    try {
+      expect(container.querySelector('tr[data-target=true]')?.textContent).toContain('已处理的工单');
+      expect(container.textContent).toContain('仅团队负责人或组织管理员可转工作或忽略');
+      expect([...container.querySelectorAll('button')].map((b) => b.textContent)).not.toContain('忽略');
+      expect(container.textContent).not.toContain('配置主动规则');
+      expect(container.querySelector('.pw-actions')).toBeNull();
+      act(() => container.querySelector<HTMLButtonElement>('[data-testid=work-filter-all]')!.click());
+      expect(location.search).not.toMatch(/observation|proactive/);
+    } finally {
+      unmount();
+      history.replaceState(null, '', old);
+    }
+  });
+});
+
+it('opens review from a real assessment and resolves queue and escalation work IDs', () => {
+  const state = buildState(),
+    actions = buildActions(),
+    navigate = vi.fn();
+  const assessment = { ...XINGHE_MERGE_ASSESSMENTS[0]!, workId: 'w/a' };
+  const queue = state.dispatchQueue[0]!,
+    alert = { ...state.escalations[0]!, workId: 'wrk_alert' };
+  const { container, unmount } = renderElement(
+    <>
+      <AdminMergeRulesPage initialRules={[]} initialAssessments={[assessment]} readOnly onNavigate={navigate} />
+      <AdminDispatchPage state={{ ...state, dispatchQueue: [queue], escalations: [alert] }} actions={actions} />
+    </>,
+  );
+  try {
+    act(() => container.querySelector<HTMLButtonElement>('[data-testid^=c12-assessment-row-] button')!.click());
+    expect(navigate).toHaveBeenCalledWith('/works/detail?work=w%2Fa&tab=review');
+    for (const [row, key] of [
+      ['dispatch-queue-item-', queue.workKey],
+      ['escalation-item-', alert.workKey],
+    ] as const) {
+      act(() =>
+        [...container.querySelectorAll<HTMLButtonElement>('[data-testid="' + row + key + '"] button')]
+          .find((b) => b.textContent === key)!
+          .click(),
+      );
+    }
+    expect(actions.onOpenWorkDetail).toHaveBeenNthCalledWith(1, queue.workId);
+    expect(actions.onOpenWorkDetail).toHaveBeenNthCalledWith(2, alert.workId);
+  } finally {
+    unmount();
+  }
+});
+
+it('only offers the complete trace from execution records when an action is available', async () => {
+  const work = buildState().works[0]!;
+  for (const allowed of [false, true]) {
+    const open = vi.fn();
+    const { container, unmount } = renderElement(
+      <WorkInspector
+        work={work}
+        initialTab="executions"
+        onOpenTraces={allowed ? open : undefined}
+        close={vi.fn()}
+        todos={undefined}
+        decision={undefined}
+        loadContext={(id) => Promise.resolve({ id, steps: [], layers: [], runs: [] })}
+      />,
+    );
+    try {
+      await act(async () => {
+        await Promise.resolve();
+      });
+      const button = [...container.querySelectorAll('button')].find((b) => b.textContent?.includes('查看完整执行链路'));
+      expect(!!button).toBe(allowed);
+      if (allowed) {
+        act(() => button!.click());
+        expect(open).toHaveBeenCalledWith(work.id);
+      }
+    } finally {
+      unmount();
+    }
   }
 });

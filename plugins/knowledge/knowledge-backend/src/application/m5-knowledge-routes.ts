@@ -465,9 +465,12 @@ export function registerM5KnowledgeRoutes(server: FastifyInstance, options: Regi
         const principal = request.fasrunPrincipal;
         if (!principal) return reply.status(401).send({ status: 401, code: 'identity.unauthorized' });
         const q = request.query as { status?: string };
-        const status = CHANGE_PROPOSAL_STATUSES.includes(q.status as KnowledgeChangeProposalStatus)
-          ? (q.status as KnowledgeChangeProposalStatus)
-          : undefined;
+        const status =
+          q.status === 'pending'
+            ? 'proposed'
+            : CHANGE_PROPOSAL_STATUSES.includes(q.status as KnowledgeChangeProposalStatus)
+              ? (q.status as KnowledgeChangeProposalStatus)
+              : undefined;
         const rows = await svc.listChangeProposals(principal.orgId, status);
         const items = options.filterProposals ? await options.filterProposals(request, rows) : rows;
         return reply.status(200).send({ items, count: items.length });

@@ -1,3 +1,4 @@
+import { governanceShortcuts } from './config-window.js';
 import {
   quickPreferences,
   saveWorkPreference,
@@ -9,8 +10,9 @@ import {
 import { repositoryAddress } from '@fasrun/plugin-knowledge-web';
 import { personName } from './member-display.js';
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { TodoInboxPage } from '@fasrun/plugin-entry-web';
+import { TodoInboxPage, ownSecurityProposal, type DecideGovernanceProposal } from '@fasrun/plugin-entry-web';
 import {
+  inboxObservation,
   CreateWorkPage,
   type CreateWorkPageProps,
   isArchivedWork,
@@ -19,6 +21,7 @@ import {
   type WorkDetailTabKey,
   type DetailedWorkModel,
   type OrchestrationActions,
+  type ProactiveObservationRecord,
 } from '@fasrun/plugin-orchestration-web';
 import { Button, Dialog, ConfirmDialog, SlideOverDrawer } from '@fasrun/ui';
 import type { PortalAuthSession } from '../auth.js';
@@ -45,7 +48,7 @@ function WorkWizard({
 }
 
 interface Props {
-  notify?: (message: string, tone: 'success' | 'error') => void;
+  notify?: (message: string, tone: 'success' | 'error', action?: { label: string; run: () => void }) => void;
   wizard?: Draft;
   openAssistant?: () => void;
   rememberWizard?: (value: Draft | undefined) => void;
@@ -178,6 +181,117 @@ function useWorkSearch(
   };
 }
 
+function useProactiveTriage({
+  data,
+  session,
+  notify,
+  refresh,
+  openWork,
+  navigate,
+  busy,
+}: Pick<Props, 'data' | 'session' | 'notify' | 'refresh' | 'openWork' | 'navigate' | 'busy'>) {
+  // Apply the server receipt immediately while refreshing both lists.
+  const [receipt, setReceipt] = useState<ProactiveObservationRecord>();
+  const observations = (data.proactiveObservations ?? []).map((o) =>
+    o.id === receipt?.id && o.status === 'pending' ? receipt : o,
+  );
+  const canManageProactive = data.permissions.has('automation.manage');
+  const pending = observations.filter((o) => o.status === 'pending');
+  const [ignoring, setIgnoring] = useState<string>();
+  const [reason, setReason] = useState('');
+  const [saving, setSaving] = useState(false);
+  const team = session.teamId;
+  const actions = {
+    onOpenProactiveRules: () => {
+      const params = new URLSearchParams({ ...(team ? { team } : {}), org: session.orgId });
+      navigate('/admin/team/proactive?' + params.toString());
+    },
+    onConvertObservation: (id: string) => {
+      void decide(id);
+    },
+    onIgnoreObservation: (id: string) => {
+      setReason('');
+      setIgnoring(id);
+    },
+  };
+  async function decide(id: string, note?: string) {
+    if (!canManageProactive || saving || busy || !pending.some((o) => o.id === id)) return;
+    setSaving(true);
+    try {
+      if (note !== undefined) {
+        if (!note.trim()) return;
+        const { observation } = await portalApi.ignoreProactiveObservation(id, { reason: note.trim() });
+        setReceipt(observation);
+        setIgnoring(undefined);
+        notify?.('已忽略线索', 'success');
+      } else {
+        const { work, observation } = await portalApi.convertProactiveObservation(id, { workType: 'feature' });
+        setReceipt({ ...observation, convertedWorkKey: work.workKey });
+        notify?.('已转为工作 · ' + work.workKey, 'success', { label: '打开工作', run: () => openWork(work.id) });
+      }
+      refresh();
+    } catch {
+      notify?.('线索处理失败，请刷新后重试。', 'error');
+    } finally {
+      setSaving(false);
+    }
+  }
+  const target = pending.find((o) => o.id === ignoring);
+  const close = () => {
+    if (!saving) setIgnoring(undefined);
+  };
+  return {
+    list: data.permissions.has('work.view')
+      ? {
+          observations,
+          flows: data.processes,
+          canManageProactive,
+          busy: saving || busy,
+          ...(canManageProactive ? actions : {}),
+        }
+      : undefined,
+    inbox: canManageProactive
+      ? { ...actions, proactiveObservations: pending.map(inboxObservation), observationBusy: saving || busy }
+      : {},
+    dialog: canManageProactive && target && (
+      <Dialog
+        title="忽略线索"
+        onClose={close}
+        footer={
+          <>
+            <Button disabled={saving} onClick={close}>
+              取消
+            </Button>
+            <Button
+              variant="primary"
+              disabled={saving || busy || !reason.trim()}
+              onClick={() => void decide(target.id, reason)}
+            >
+              确认忽略
+            </Button>
+          </>
+        }
+      >
+        <div className="fr-form-stack" data-fasrun-form="">
+          <p>{target.title}</p>
+          <label>
+            忽略原因
+            <textarea
+              className="field-input"
+              required
+              maxLength={500}
+              rows={3}
+              value={reason}
+              placeholder="请填写忽略原因"
+              onChange={(e) => setReason(e.target.value)}
+            />
+          </label>
+        </div>
+      </Dialog>
+    ),
+  };
+}
+
 export function TenantWorks({
   notify,
   wizard,
@@ -209,7 +323,42 @@ export function TenantWorks({
   const detailId = path === '/works/detail' ? workId : null;
   const listed = detailId ? data.workList.find((w) => w.id === detailId || w.workKey === detailId) : undefined;
   const [lookup, setLookup] = useState<{ id: string; item?: Work }>();
+  const onOpenMergeRules = data.permissions.has('merge.auto_rule')
+    ? () => {
+        const params = new URLSearchParams({ ...(session.teamId ? { team: session.teamId } : {}), org: session.orgId });
+        navigate('/admin/team/merge-rules?' + params.toString());
+      }
+    : undefined;
+  const [decided, markDecided] = useState<Set<string>>(() => new Set());
+  const governanceProposals = (data.governanceProposals ?? []).filter(
+    (item) => !decided.has(item.kind + '/' + item.id),
+  );
+  const decideGovernance: DecideGovernanceProposal = async (item, decision, reason) => {
+    const policy = item.kind === 'security_policy';
+    if (
+      !governanceProposals.includes(item) ||
+      !data.permissions.has(policy ? 'policy.confirm' : 'knowledge.edit') ||
+      (decision === 'approve' && ownSecurityProposal(item, session.user.memberId, data.member))
+    )
+      throw Object.assign(Error('无权审批该提议'), { status: 403 });
+    if (policy) {
+      if (decision === 'approve') await portalApi.confirmSecurityPolicyProposal(item.id, reason);
+      else await portalApi.rejectSecurityPolicyProposal(item.id, reason);
+    } else await portalApi.reviewProposal(item.id, decision, reason ?? '');
+    markDecided((old) => new Set(old).add(item.kind + '/' + item.id));
+    notify?.(decision === 'reject' ? '已驳回提议' : policy ? '安全策略已生效' : '已采纳知识变更', 'success');
+    refresh();
+  };
   const canView = data.permissions.has('work.view');
+  const triage = useProactiveTriage({
+    data,
+    session,
+    ...(notify ? { notify } : {}),
+    refresh,
+    openWork,
+    navigate,
+    busy,
+  });
   useEffect(() => {
     if (!detailId || listed || !canView) {
       setLookup(undefined);
@@ -229,6 +378,7 @@ export function TenantWorks({
     return () => controller.abort();
   }, [detailId, listed, session, data.member, canView]);
   const detail = listed ?? (canView && lookup?.id === detailId ? lookup.item : undefined);
+  const { onOpenTraces } = governanceShortcuts(session, data.permissions, navigate, detail?.teamId ?? session.teamId);
   const query = new URLSearchParams(!syncBrowserUrl && destinationQuery ? destinationQuery : window.location.search);
   const [editRevision, refreshInspector] = useState(0);
   const loadContext = useCallback(
@@ -776,43 +926,51 @@ export function TenantWorks({
   };
   if (path === '/todos')
     return (
-      <TodoInboxPage
-        todoTarget={query.get('todo')}
-        onDirtyChange={onDirtyChange}
-        onNavigate={navigate}
-        key={JSON.stringify([session.orgId, session.teamId, session.user.memberId])}
-        state={state}
-        memberId={session.user.memberId}
-        canDecide={canAnswer}
-        onOpenWork={openWork}
-        teamPendingCapacity={data.teamPendingCapacity}
-        loadWorkContext={canView ? portalApi.workContext : undefined}
-        onNotifications={openConnections}
-        onReload={refresh}
-        actions={{
-          async resolveTodo(input) {
-            const todo = pending.find((item) => item.id === input.todoId);
-            if (!todo || !canAnswer) throw Error('当前待办不可操作');
-            const option = todo.decisionCard.options.find((o) => o.id === input.selectedOptionId);
-            try {
-              const result = await portalApi.resolve(
-                todo.id,
-                option?.id,
-                option?.value ?? 'answer',
-                input.freeTextAnswer,
-                input.confirmedRisk,
-              );
-              notify?.('待办已处理', 'success');
-              refresh();
-              return result ?? {};
-            } catch (error) {
-              if (!(error instanceof TodoConflict)) throw error;
-              refresh();
-              return { conflict: { resolvedByName: error.resolvedByName, resolvedChannel: error.resolvedChannel } };
-            }
-          },
-        }}
-      />
+      <>
+        <TodoInboxPage
+          governanceProposals={governanceProposals}
+          actorName={data.member}
+          onDecideGovernanceProposal={decideGovernance}
+          onOpenMergeRules={onOpenMergeRules}
+          {...triage.inbox}
+          todoTarget={query.get('todo')}
+          onDirtyChange={onDirtyChange}
+          onNavigate={navigate}
+          key={JSON.stringify([session.orgId, session.teamId, session.user.memberId])}
+          state={state}
+          memberId={session.user.memberId}
+          canDecide={canAnswer}
+          onOpenWork={openWork}
+          teamPendingCapacity={data.teamPendingCapacity}
+          loadWorkContext={canView ? portalApi.workContext : undefined}
+          onNotifications={openConnections}
+          onReload={refresh}
+          actions={{
+            async resolveTodo(input) {
+              const todo = pending.find((item) => item.id === input.todoId);
+              if (!todo || !canAnswer) throw Error('当前待办不可操作');
+              const option = todo.decisionCard.options.find((o) => o.id === input.selectedOptionId);
+              try {
+                const result = await portalApi.resolve(
+                  todo.id,
+                  option?.id,
+                  option?.value ?? 'answer',
+                  input.freeTextAnswer,
+                  input.confirmedRisk,
+                );
+                notify?.('待办已处理', 'success');
+                refresh();
+                return result ?? {};
+              } catch (error) {
+                if (!(error instanceof TodoConflict)) throw error;
+                refresh();
+                return { conflict: { resolvedByName: error.resolvedByName, resolvedChannel: error.resolvedChannel } };
+              }
+            },
+          }}
+        />
+        {triage.dialog}
+      </>
     );
   const openTodos = () => navigate('/todos');
   const getDecision = (id: string) => {
@@ -844,6 +1002,12 @@ export function TenantWorks({
         data-editing={!!draft?.edit}
       >
         <WorkListPage
+          onOpenMergeRules={onOpenMergeRules}
+          traceActionForTeam={(teamId) =>
+            governanceShortcuts(session, data.permissions, navigate, teamId || session.teamId).onOpenTraces
+          }
+          proactive={triage.list}
+          destinationQuery={destinationQuery}
           notify={notify}
           editRevision={editRevision + assistantRevision}
           shellShortcuts
@@ -876,6 +1040,7 @@ export function TenantWorks({
           actions={{ onOpenWorkDetail: openWork }}
         />
       </div>
+      {triage.dialog}
       {path === '/works/detail' && !work && (
         <SlideOverDrawer title="工作详情" onClose={() => navigate('/works')}>
           {!detailId || !canView || lookup?.id === detailId ? (
@@ -888,6 +1053,8 @@ export function TenantWorks({
       {work && (
         <div hidden={!!draft?.edit}>
           <WorkInspector
+            onOpenMergeRules={onOpenMergeRules}
+            onOpenTraces={onOpenTraces}
             notify={notify}
             key={work.id}
             onEditWork={onEditWork}

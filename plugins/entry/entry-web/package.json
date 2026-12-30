@@ -22,6 +22,7 @@
     "@fasrun/frontend-plugin-api": "workspace:*",
     "@fasrun/plugin-entry-common": "workspace:*",
     "@fasrun/plugin-identity-common": "workspace:*",
+    "@fasrun/plugin-orchestration-common": "workspace:*",
     "@fasrun/ui": "workspace:*",
     "react": "19.3.1"
   },

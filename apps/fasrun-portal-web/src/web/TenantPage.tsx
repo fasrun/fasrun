@@ -1,3 +1,4 @@
+import { governanceShortcuts } from './config-window.js';
 import type { ShellToast } from '@fasrun/ui';
 import {
   notificationCategories,
@@ -46,7 +47,11 @@ import { LoginRedirect } from './api/login.js';
 import { PageSkeleton } from './shell/PageSkeleton.js';
 import { TenantHome } from './TenantHome.js';
 import { quickPreferences, type Draft } from './WorkComposer.js';
-type Notify = (message: string, tone?: 'success' | 'info' | 'error') => void;
+type Notify = (
+  message: string,
+  tone?: 'success' | 'info' | 'error',
+  action?: { label: string; run: () => void },
+) => void;
 interface Props {
   wizard?: Draft;
   openAssistant?: () => void;
@@ -80,8 +85,8 @@ const titles: Record<string, string> = {
   '/todos': '待我处理',
   '/notifications': '通知中心',
   '/machines': '执行节点',
-  '/insights/analytics': '个人分析',
-  '/insights/costs': '个人成本',
+  '/insights/analytics': '组织效能',
+  '/insights/costs': '成本管理',
   '/insights/activity': '近期活动',
 };
 type Run = (task: () => Promise<string | void>) => void;
@@ -935,10 +940,12 @@ export function TenantPage(props: Props) {
     );
 
   if (data && path === '/machines') {
+    const { onOpenNodeGovernance } = governanceShortcuts(session, data.permissions, navigate);
     const machines = data.machines;
     if (!machines) return <p>{msg('当前账号无权查看执行节点。')}</p>;
     return (
       <MemberMachinesPage
+        {...(onOpenNodeGovernance ? { onOpenNodeGovernance } : {})}
         onOpenWork={openWork}
         nodeTarget={new URLSearchParams(props.destinationQuery || window.location.search).get('node')}
         key={JSON.stringify([session.orgId, session.teamId])}
@@ -983,6 +990,7 @@ export function TenantPage(props: Props) {
     );
   }
   if (data && path.startsWith('/insights/')) {
+    const { onOpenUsageInsights, onOpenBudgetConfig } = governanceShortcuts(session, data.permissions, navigate);
     if (!data.permissions.has('insight.usage_view')) return <p>{msg('当前账号无权查看用量洞察。')}</p>;
     const common = {
       orgName: session.orgName,
@@ -997,6 +1005,7 @@ export function TenantPage(props: Props) {
     if (data.analytics?.teamSummary)
       return (
         <PersonalAnalyticsPage
+          {...(onOpenUsageInsights ? { onOpenUsageInsights } : {})}
           {...common}
           key={[session.orgId, session.teamId, session.user.memberId].join('/')}
           report={data.analytics}
@@ -1007,6 +1016,7 @@ export function TenantPage(props: Props) {
     if (data.costReport?.teamSummary)
       return (
         <PersonalCostsPage
+          {...(onOpenBudgetConfig ? { onOpenBudgetConfig } : {})}
           {...common}
           key={[session.orgId, session.teamId, session.user.memberId].join('/')}
           report={data.costReport}

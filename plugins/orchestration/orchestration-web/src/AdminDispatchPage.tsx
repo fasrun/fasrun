@@ -14,6 +14,16 @@ const PRIORITY_META = {
 } as const;
 
 export function AdminDispatchPage({ state, actions }: AdminDispatchPageProps) {
+  function workLink(key: string, id?: string) {
+    const target = id ?? state.works.find((w) => w.key === key)?.id;
+    return target ? (
+      <Button size="sm" variant="ghost" onClick={() => actions.onOpenWorkDetail(target)}>
+        <TabularNumber value={key} />
+      </Button>
+    ) : (
+      <TabularNumber value={key} />
+    );
+  }
   const pausedTeamsCount = state.teamBacklogs.filter((t) => t.proactivePaused).length;
 
   return (
@@ -117,7 +127,7 @@ export function AdminDispatchPage({ state, actions }: AdminDispatchPageProps) {
                       >
                         {prio.label}
                       </span>
-                      <TabularNumber value={item.workKey} /> <code>{item.executionCode}</code>
+                      {workLink(item.workKey, item.workId)} <code>{item.executionCode}</code>
                       <strong style={{ fontSize: '14px' }}>{item.workTitle}</strong>
                     </div>
                     <div style={{ fontSize: '12px', color: 'var(--fasrun-color-text-secondary)' }}>
@@ -302,7 +312,7 @@ export function AdminDispatchPage({ state, actions }: AdminDispatchPageProps) {
                       <AlertTriangle size={11} aria-hidden="true" />
                       <span>L{esc.escalationLevel} 升级</span>
                     </span>
-                    <TabularNumber value={esc.workKey} />{' '}
+                    {workLink(esc.workKey, esc.workId)}{' '}
                     <code>
                       {esc.todoCode} {esc.executionCode}
                     </code>

@@ -1334,6 +1334,11 @@ it.each(['light', 'dark'] as const)(
       expect(props.proactive?.automation?.admin).toBe(true);
       expect([...el.querySelectorAll('button')].find((b) => b.textContent === '自动')?.disabled).toBe(true);
       expect(el.querySelector('.pw-tabs [aria-pressed=true]')?.textContent).toBe('总览');
+      expect(el.querySelector('.pw-tabs button:last-child')?.textContent).toContain('观察记录');
+      expect(el.querySelector('a[href="/works?tab=proactive"]')?.textContent).toContain(
+        '前往工作台处理待研判线索（1）',
+      );
+      expect(el.querySelector('a[href="/works?tab=proactive&observation=obs"]')).toBeTruthy();
       expect(el.querySelectorAll('.pw-tabs button')).toHaveLength(4);
       await click('研判说明');
       expect(el.textContent).toContain('规则只决定是否接收');

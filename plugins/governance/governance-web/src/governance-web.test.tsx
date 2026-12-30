@@ -426,3 +426,20 @@ it('reports broken chains and request failures through the global toast and allo
     unmount();
   }
 });
+
+it('allows a budget reader to open live costs independently of editing', () => {
+  const open = vi.fn();
+  const { container, unmount } = renderElement(
+    <AdminBudgetsPage canManageBudgets={false} policies={[]} onOpenCostDetails={open} />,
+  );
+  try {
+    act(() =>
+      [...container.querySelectorAll('button')]
+        .find((b) => b.textContent?.includes('前往工作台查看实时消耗明细'))!
+        .click(),
+    );
+    expect(open).toHaveBeenCalledOnce();
+  } finally {
+    unmount();
+  }
+});

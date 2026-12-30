@@ -65,7 +65,12 @@ export interface AutomationApi {
   decide: (id: string, action: 'convert' | 'ignore', body: object) => Promise<unknown>;
 }
 export type Kind = 'schedules' | 'proactive/rules';
-const tabs = ['总览', '本来会接的工作（观察记录）', '主动工作规则', '定时任务规则（Cron）'] as const;
+const tabs = {
+  overview: '总览',
+  rules: '主动工作规则',
+  schedules: '定时任务规则（Cron）',
+  observations: '本来会接的工作（观察记录）',
+} as const;
 const workTypes = { feature: '功能', bug: '缺陷', maintenance: '维护', exploration: '探索' };
 type Decision =
   | { kind: 'convert' | 'ignore'; item: ProactiveObservationRecord }
@@ -74,7 +79,7 @@ type Decision =
 export function AutomationPanel({ api, zone }: { api: AutomationApi; zone: string }) {
   const { data, run, busy, feedback, error, setError, setNotice } = useProactiveData(api.load);
   const target = typeof window !== 'undefined' ? new URLSearchParams(window.location.search).get('observation') : null;
-  const [tab, setTab] = useState(target ? 1 : 0),
+  const [tab, setTab] = useState<keyof typeof tabs>(target ? 'observations' : 'overview'),
     [cronPreview, setCronPreview] = useState(false),
     [detail, show] = useState<Detail>(),
     [period, setPeriod] = useState<'week' | 'adoption'>(),
@@ -94,7 +99,7 @@ export function AutomationPanel({ api, zone }: { api: AutomationApi; zone: strin
   useEffect(() => {
     if (target) {
       reset();
-      setTab(1);
+      setTab('observations');
     }
   }, [target]);
   const [filtered, update] = useState<ProactiveObservationRecord[]>();
@@ -115,7 +120,7 @@ export function AutomationPanel({ api, zone }: { api: AutomationApi; zone: strin
     };
   }, [api, status, data, setError]);
   useEffect(() => {
-    if (data && target && tab === 1)
+    if (data && target && tab === 'observations')
       document.getElementById('observation-' + target)?.scrollIntoView?.({ block: 'center' });
   }, [data, target, tab]);
   if (!data) return feedback;
@@ -126,16 +131,16 @@ export function AutomationPanel({ api, zone }: { api: AutomationApi; zone: strin
   const actual = PROACTIVE_MODE_RANK[mode] > PROACTIVE_MODE_RANK[ceiling] ? ceiling : mode;
   const now = Date.now();
   const stats = proactiveMetrics(observations, now);
-  const overview = tab === 0,
-    cron = tab === 3 || (overview && cronPreview);
+  const overview = tab === 'overview',
+    cron = tab === 'schedules' || (overview && cronPreview);
   const hasFilter = !!(period || status || level || source || q);
   const recent = [...observations].sort((a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt)).slice(0, 6);
-  const counts = [
-    '',
-    stats.pending,
-    rules.filter((r) => r.enabled).length + '/' + rules.length,
-    schedules.filter((r) => r.enabled).length + '/' + schedules.length,
-  ];
+  const counts = {
+    overview: null,
+    observations: stats.pending,
+    rules: rules.filter((r) => r.enabled).length + '/' + rules.length,
+    schedules: schedules.filter((r) => r.enabled).length + '/' + schedules.length,
+  };
   const list = cron ? schedules : rules;
   const create = () => edit({ kind: cron ? 'cron' : 'hook' });
   const decide = (item: ProactiveObservationRecord) => (
@@ -242,7 +247,10 @@ export function AutomationPanel({ api, zone }: { api: AutomationApi; zone: strin
         <div className="pw-line pw-head">
           <div>
             <h1>主动工作</h1>
-            <p>按规则研判外部事件，筛选团队可以主动接收的工作。接收后仍按团队的正常流程处理。</p>
+            <p>
+              在此管理接收模式、主动规则与定时任务，回看观察记录以校准放权范围。{' '}
+              <a href="/works?tab=proactive">前往工作台处理待研判线索（{stats.pending}）→</a>
+            </p>
           </div>
           <div className="pw-line">
             <Button onClick={() => show({ kind: 'guide' })}>
@@ -266,7 +274,7 @@ export function AutomationPanel({ api, zone }: { api: AutomationApi; zone: strin
           onSource={(key) => show({ kind: 'source', key })}
           onFilter={(id) => {
             reset(id);
-            setTab(1);
+            setTab('observations');
           }}
         >
           <ModeSelector
@@ -280,18 +288,18 @@ export function AutomationPanel({ api, zone }: { api: AutomationApi; zone: strin
           />
         </ProactiveOverview>
         <nav className="pw-tabs" aria-label="主动工作分区">
-          {tabs.map((label, index) => (
-            <button type="button" key={label} aria-pressed={tab === index} onClick={() => setTab(index)}>
-              {label}
-              {index !== 0 && <span className="pw-count">{counts[index]}</span>}
+          {(Object.keys(tabs) as (keyof typeof tabs)[]).map((key) => (
+            <button type="button" key={key} data-tab={key} aria-pressed={tab === key} onClick={() => setTab(key)}>
+              {tabs[key]}
+              {counts[key] !== null && <span className="pw-count">{counts[key]}</span>}
             </button>
           ))}
         </nav>
-        {tab !== 1 && (
+        {tab !== 'observations' && (
           <section>
             <div className="pw-line pw-head">
               <div className="pw-line">
-                <h2>{cron ? tabs[3] : tabs[2]}</h2>
+                <h2>{cron ? tabs.schedules : tabs.rules}</h2>
                 <span>
                   {list.length} 条 · 启用 {list.filter((r) => r.enabled).length}
                   {cron
@@ -329,11 +337,11 @@ export function AutomationPanel({ api, zone }: { api: AutomationApi; zone: strin
             />
           </section>
         )}
-        {(overview || tab === 1) && (
+        {(overview || tab === 'observations') && (
           <section>
             <div className="pw-line pw-head">
               <div className="pw-line">
-                <h2>{tabs[1]}</h2>
+                <h2>{tabs.observations}</h2>
                 <span>
                   {overview
                     ? '共 ' + observations.length + ' 条，显示最近 ' + recent.length + ' 条'
@@ -348,7 +356,7 @@ export function AutomationPanel({ api, zone }: { api: AutomationApi; zone: strin
                   size="sm"
                   onClick={() => {
                     reset();
-                    setTab(1);
+                    setTab('observations');
                   }}
                 >
                   查看全部 →
@@ -409,7 +417,11 @@ export function AutomationPanel({ api, zone }: { api: AutomationApi; zone: strin
               zone={zone}
               target={target}
               flows={flows}
-              actions={decide}
+              actions={
+                overview
+                  ? (item) => <a href={'/works?tab=proactive&observation=' + encodeURIComponent(item.id)}>前往研判 →</a>
+                  : decide
+              }
               show={(id) => show({ kind: 'observation', id })}
               empty={
                 !overview && status && !filtered

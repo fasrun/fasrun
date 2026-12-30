@@ -81,6 +81,8 @@ export {
   DEFAULT_CI_CONFIG_PATH_PATTERNS,
   EvaluateMergeRiskInputSchema,
   MANDATORY_MANUAL_REASONS,
+  mergeDecisionLabel,
+  mergeGuardLabel,
   MERGE_ASSESSMENT_DECISIONS,
   MERGE_RULE_MODES,
   MERGE_RULE_SCOPE_TYPES,

@@ -36,6 +36,7 @@ export interface RegisterGovernanceRoutesOptions {
 
   readonly prefix?: string;
   readonly budgetService: BudgetEvaluator;
+  readonly memberNames?: (orgId: string, ids: readonly string[]) => Promise<Map<string, string>>;
   readonly securityPolicyService: SecurityPolicyEvaluator;
   readonly businessCodes?: (orgId: string, ids: string[], request: FastifyRequest) => Promise<Map<string, string>>;
   readonly auditQueryService: GovernanceAuditQueryService;
@@ -301,7 +302,9 @@ export function registerGovernanceRoutes(server: FastifyInstance, options: Regis
     async (request, reply) => {
       const principal = request.fasrunPrincipal;
       if (!principal) return reply.status(401).send({ status: 401, code: 'identity.unauthorized' });
-      const items = await options.securityPolicyService.listProposals(principal.orgId);
+      const proposals = await options.securityPolicyService.listProposals(principal.orgId);
+      const names = await options.memberNames?.(principal.orgId, [...new Set(proposals.map((p) => p.proposedBy))]);
+      const items = proposals.map((p) => ({ ...p, proposedByName: names?.get(p.proposedBy) }));
       return reply.status(200).send({ items, count: items.length });
     },
   );

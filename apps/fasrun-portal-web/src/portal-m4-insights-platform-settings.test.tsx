@@ -233,3 +233,30 @@ describe('TC-UI-007: C13 Usage Insights & C14–C18 Platform Settings Secondary 
     }
   }, 60_000);
 });
+
+it.each([
+  ['/admin/team/nodes', '前往工作台执行节点', '/machines'],
+  ['/admin/team/budgets', '前往工作台查看实时消耗明细', '/insights/costs'],
+  ['/admin/team/usage-insights', '前往工作台组织效能', '/insights/analytics'],
+  ['/admin/team/traces', '查看工作详情', '/works/detail'],
+  ['/admin/team/dispatch', 'SF-1051', '/works/detail'],
+])('returns from %s to the matching workbench destination', (path, label, destination) => {
+  const before = window.location.href;
+  const { container, unmount } = renderApp(
+    <PortalWorkbenchApp initialPath={path} rolePreset="org_admin" syncBrowserUrl />,
+  );
+  try {
+    const button = [...container.querySelectorAll('button')].find((b) => b.textContent?.includes(label));
+    expect(button).toBeDefined();
+    act(() => button!.click());
+    expect(window.location.pathname).toBe(destination);
+    if (destination === '/works/detail') {
+      const query = new URLSearchParams(window.location.search);
+      expect(query.get('work')).toBe('wrk_01J0XINGHE0000000000001051');
+      if (path.endsWith('/traces')) expect(query.get('tab')).toBe('executions');
+    }
+  } finally {
+    unmount();
+    window.history.replaceState(null, '', before);
+  }
+});

@@ -104,7 +104,7 @@ export function Button({
 }
 
 export interface CardProps {
-  readonly title?: string;
+  readonly title?: ReactNode;
   readonly subtitle?: string;
   readonly actions?: ReactNode;
   readonly children: ReactNode;

@@ -5,7 +5,7 @@ import { useCallback, useState } from 'react';
 import { computePersonalCosts, type UsageAttributionDailyRecord } from '@fasrun/plugin-insight-common';
 import type { InsightBudget } from '@fasrun/plugin-insight-common';
 import { Surface, Drawer, spanLabel, useReport, useFindShortcut, type LoadReport } from './personal-insight-ui.js';
-import { Input, DatePicker, Card, Settings, Search, overflowTooltip, TabBar, TabularNumber } from '@fasrun/ui';
+import { Button, Input, DatePicker, Card, Settings, Search, overflowTooltip, TabBar, TabularNumber } from '@fasrun/ui';
 import {
   XINGHE_M5_ATTRIBUTION_DAILY_RECORDS,
   XINGHE_PORTAL_MEMBER_IDS,
@@ -18,6 +18,7 @@ import { CostTrends } from './CostTrends.js';
 import { executorName, money, sum } from './cost-metrics.js';
 
 export interface PersonalCostsPageProps {
+  readonly onOpenBudgetConfig?: () => void;
   loadReport?: LoadReport<ReturnType<typeof computePersonalCosts>>;
   onOpenWorkDetail?: (id: string) => void;
   onSaveBudget?: (policy: InsightBudget) => Promise<void>;
@@ -39,6 +40,7 @@ function fmtUsd(amount: number): string {
 }
 
 export function PersonalCostsPage({
+  onOpenBudgetConfig,
   loadReport,
   onOpenWorkDetail,
   onSaveBudget,
@@ -221,6 +223,11 @@ export function PersonalCostsPage({
       ))}
       controls={
         <>
+          {onOpenBudgetConfig && (
+            <Button variant="ghost" onClick={onOpenBudgetConfig}>
+              配置预算红线 ↗
+            </Button>
+          )}
           {state.calendar('成本日期范围', reset)}
           <span className="ip-tag">{scopeLabel}</span>
           <button onClick={() => open('budget')}>

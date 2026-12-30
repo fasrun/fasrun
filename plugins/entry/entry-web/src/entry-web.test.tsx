@@ -1384,7 +1384,7 @@ describe('decision inbox', () => {
   const data = { ...state, works: [], todos: [first, second] };
   it.each([
     ['policy_confirm', '/admin/security-policies'],
-    ['plugin_review', '/admin/adapters'],
+    ['plugin_review', '/admin/plugins'],
     ['work_transfer', '/admin/members'],
   ] as const)('opens the governance page for %s without resolving', (kind, path) => {
     const onNavigate = vi.fn();
@@ -1424,7 +1424,16 @@ describe('decision inbox', () => {
         },
       ],
       deliverySummary: { changedFiles: ['index.ts'], diffStat: '1 file changed, 5 insertions(+), 2 deletions(-)' },
-      riskAssessment: { riskScore: 15, riskLevel: 'low', threshold: 30 },
+      riskAssessment: {
+        riskScore: 15,
+        riskLevel: 'low',
+        threshold: 30,
+        deterministicFloor: 10,
+        aiReviewDelta: 5,
+        decision: 'observed_candidate' as const,
+        reasons: ['ci_config_modified'],
+        autoMergeRule: { name: '低风险合入', version: '2' },
+      },
       aiReview: { counts: { blocking: 1, warning: 2, info: 3 } },
       e2eEvidence: { steps: [{ screenshotRef: 'ref://private' }] },
     });
@@ -1435,6 +1444,7 @@ describe('decision inbox', () => {
   it.each(['light', 'dark'] as const)(
     'shows actual spec, delivery and SLA data and blocks trigger approval (%s)',
     async (theme) => {
+      const openRules = vi.fn();
       const { container, unmount } = renderElement(
         <FasrunThemeProvider theme={theme}>
           <main>
@@ -1443,6 +1453,7 @@ describe('decision inbox', () => {
               actions={buildMockActions()}
               canDecide
               memberId="me"
+              onOpenMergeRules={openRules}
               teamPendingCapacity={{ pendingCount: 10, maxPendingDecisions: 10, pausedByLimit: true }}
               loadWorkContext={loadWorkContext}
             />
@@ -1470,12 +1481,18 @@ describe('decision inbox', () => {
           '1 文件 · +5 / -2',
           '1/4 失败',
           '风险分 15 · 低风险',
+          '确定性下限 10 + AI 补充 5',
+          '命中规则 低风险合入 v2',
+          '观察期命中：切为自动后将自动合入',
+          '修改 CI 配置',
           '1 阻塞 · 2 警告',
           'AI 评审不计为批准',
           '1 张截图',
           '工作触发人不能单独批准',
         ])
           expect(container.textContent).toContain(text);
+        act(() => [...container.querySelectorAll('button')].find((b) => b.textContent === '自动合并规则 ↗')!.click());
+        expect(openRules).toHaveBeenCalledOnce();
         expect(container.textContent).not.toContain('ref://private');
         expect(container.querySelector('input[value=yes]:disabled')).toBeTruthy();
         press('1');
@@ -2069,4 +2086,149 @@ it('shows only external failures and lets members filter warnings and errors wit
   } finally {
     unmount();
   }
+});
+
+it('separates proactive discoveries from the inbox SLA and routes actions to the selected observation', () => {
+  const state = buildMainOrgState();
+  const o = {
+    id: 'one',
+    title: '主干异常',
+    source: 'GitHub',
+    code: 'OBS-1',
+    ruleName: '检查构建',
+    summary: '主干连续失败',
+    repo: 'app/api',
+    confidence: '高',
+    estimatedCost: '$3.00',
+  };
+  const onNavigate = vi.fn(),
+    onOpenProactiveRules = vi.fn(),
+    onConvertObservation = vi.fn(),
+    onIgnoreObservation = vi.fn();
+  const { container, unmount } = renderElement(
+    <TodoInboxPage
+      state={state}
+      actions={buildMockActions()}
+      teamPendingCapacity={{ pendingCount: 3, maxPendingDecisions: 5, pausedByLimit: false }}
+      proactiveObservations={[o, { ...o, id: 'two', title: '安全告警' }]}
+      {...{ onNavigate, onOpenProactiveRules, onConvertObservation, onIgnoreObservation }}
+    />,
+  );
+  try {
+    const click = (text: string) =>
+      act(() => [...container.querySelectorAll('button')].find((b) => b.textContent?.includes(text))!.click());
+    const count = container.querySelector('.ib-filters small')?.textContent;
+    expect(count).toBe(String(state.todos.filter((t) => t.status === 'pending').length));
+    expect(container.querySelector('.ib-filters')?.textContent).toMatch(/主动发现\s*2/);
+    click('主动发现');
+    click('安全告警');
+    const panel = container.querySelector('.ib-main')!;
+    for (const value of ['安全告警', '主干连续失败', '检查构建', 'GitHub', '高', '$3.00'])
+      expect(panel.textContent).toContain(value);
+    expect(container.querySelector('.ib-capacity')?.textContent).toContain('3 / 5');
+    expect(container.querySelector('.sla-pill')).toBeNull();
+    click('转为工作');
+    click('忽略');
+    click('查看全部主动发现');
+    click('配置主动规则');
+    expect(onConvertObservation).toHaveBeenCalledWith('two');
+    expect(onIgnoreObservation).toHaveBeenCalledWith('two');
+    expect(onNavigate).toHaveBeenCalledWith('/works?tab=proactive');
+    expect(onOpenProactiveRules).toHaveBeenCalledOnce();
+  } finally {
+    unmount();
+  }
+});
+
+describe('治理提议', () => {
+  const item = {
+    kind: 'security_policy' as const,
+    id: 'p',
+    title: '限制外部访问',
+    code: 'SP-1',
+    scopeLabel: '研发',
+    proposedBy: '陈月',
+    proposedById: 'me',
+    summary: '只允许内部服务',
+    createdAt: '2026-12-01',
+    targetPath: '/admin/security-policies',
+  };
+  const change = {
+    ...item,
+    kind: 'knowledge_change' as const,
+    code: 'KP-1',
+    title: '调整测试流程',
+    targetPath: '/knowledge',
+  };
+  function setup(memberId: string, decide = vi.fn()) {
+    const navigate = vi.fn();
+    const { container, unmount } = renderElement(
+      <TodoInboxPage
+        state={buildMainOrgState()}
+        actions={buildMockActions()}
+        memberId={memberId}
+        actorName="陈月"
+        governanceProposals={[item, change]}
+        onDecideGovernanceProposal={decide}
+        onNavigate={navigate}
+      />,
+    );
+    const button = (label: string) =>
+      [...container.querySelectorAll('button')].find((b) => b.textContent?.includes(label))!;
+    act(() => button('治理提议').click());
+    return { container, unmount, button, navigate, decide };
+  }
+  it('blocks the proposer, preserves the pending count and keeps governance out of SLA', () => {
+    const { container, unmount, button, navigate, decide } = setup('me');
+    try {
+      expect(button('治理提议').textContent).toMatch(/治理提议\s*2/);
+      expect(container.querySelector('.sla-pill')).toBeNull();
+      expect(container.textContent).toContain('提出人不能确认自己的策略提议');
+      expect(button('批准生效').disabled).toBe(true);
+      act(() => button('批准生效').click());
+      expect(decide).not.toHaveBeenCalled();
+      act(() => button('前往安全策略').click());
+      expect(navigate).toHaveBeenCalledWith('/admin/security-policies');
+    } finally {
+      unmount();
+    }
+  });
+  it.each([item, change])('approves and rejects $kind with a note and authoritative member IDs', async (p) => {
+    const { container, unmount, button, navigate, decide } = setup('other');
+    try {
+      act(() => button(p.title).click());
+      for (const action of ['approve', 'reject']) {
+        const note = container.querySelector('textarea')!;
+        act(() => {
+          Reflect.set(HTMLTextAreaElement.prototype, 'value', '  已复核  ', note);
+          note.dispatchEvent(new Event('input', { bubbles: true }));
+        });
+        await act(async () => {
+          button(action === 'approve' ? '批准' : '驳回').click();
+          await Promise.resolve();
+        });
+        expect(decide).toHaveBeenLastCalledWith(p, action, '已复核');
+      }
+      act(() => button('前往').click());
+      expect(navigate).toHaveBeenCalledWith(p.targetPath);
+    } finally {
+      unmount();
+    }
+  });
+  it('gives a safe actionable message for backend denial', async () => {
+    const { container, unmount, button } = setup(
+      'other',
+      vi.fn().mockRejectedValue({ status: 403, message: 'private' }),
+    );
+    try {
+      await act(async () => {
+        button('批准生效').click();
+        await Promise.resolve();
+      });
+      expect(container.querySelector('[role=alert]')?.textContent).toContain('另一位安全管理员');
+      expect(container.textContent).not.toContain('private');
+    } finally {
+      unmount();
+    }
+  });
 });

@@ -12,6 +12,7 @@ import type { EnvironmentNodesStateSnapshot } from './types.js';
 
 export interface CreateEnvironmentWebPluginOptions {
   readonly getState: () => EnvironmentNodesStateSnapshot;
+  readonly onOpenNodeGovernance?: () => void;
   readonly getMemberMachines?: () => readonly MemberMachineItem[];
   readonly getEnvTemplates?: () => readonly EnvTemplateAdminItem[];
   readonly onBumpEnvTemplateVersion?: (templateId: string) => void;
@@ -70,6 +71,7 @@ export function createEnvironmentWebPlugin(options: CreateEnvironmentWebPluginOp
         requiredPermissions: ['work.view'],
         render: (ctx) => (
           <MemberMachinesPage
+            {...(options.onOpenNodeGovernance ? { onOpenNodeGovernance: options.onOpenNodeGovernance } : {})}
             orgName={options.getState().orgName}
             memberDisplayName={ctx.memberDisplayName}
             availableTeams={options.availableTeams ?? ['平台研发组', '业务研发组', '基础设施与运维组']}
@@ -84,7 +86,7 @@ export function createEnvironmentWebPlugin(options: CreateEnvironmentWebPluginOp
         path: '/admin/nodes',
         title: '机器与执行节点',
         requiredPermissions: ['node.view'],
-        render: () => <AdminNodesPage state={options.getState()} />,
+        render: (ctx) => <AdminNodesPage state={options.getState()} onNavigate={(path) => ctx.navigate(path)} />,
       }),
       createPageExtension({
         id: 'environment.page.admin.templates',

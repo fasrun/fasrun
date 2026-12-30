@@ -2,12 +2,23 @@
 import { belowRecommended } from '@fasrun/plugin-environment-common';
 import { UpgradeGuide } from './UpgradeGuide.js';
 import { useMemo, useState } from 'react';
-import { Input, AlertTriangle, Card, CheckCircle2, Server, ShieldCheck, TabBar, TabularNumber } from '@fasrun/ui';
+import {
+  Button,
+  Input,
+  AlertTriangle,
+  Card,
+  CheckCircle2,
+  Server,
+  ShieldCheck,
+  TabBar,
+  TabularNumber,
+} from '@fasrun/ui';
 import type { EnvironmentNodesStateSnapshot, ManagedNodeStatus } from './types.js';
 
 type NodeTabFilter = 'all' | 'active' | 'attention' | 'revoked';
 
 export interface AdminNodesPageProps {
+  readonly onNavigate?: (path: string) => void;
   readonly state: EnvironmentNodesStateSnapshot;
 }
 
@@ -21,7 +32,7 @@ const NODE_STATUS_META: Readonly<
   revoked: { label: '证书已吊销', bg: 'var(--fasrun-color-cancelled-bg)', color: 'var(--fasrun-color-cancelled)' },
 };
 
-export function AdminNodesPage({ state }: AdminNodesPageProps) {
+export function AdminNodesPage({ onNavigate, state }: AdminNodesPageProps) {
   const [activeTab, setActiveTab] = useState<NodeTabFilter>('all');
 
   const activeNodes = useMemo(
@@ -60,9 +71,27 @@ export function AdminNodesPage({ state }: AdminNodesPageProps) {
       style={{ display: 'grid', gridTemplateColumns: 'minmax(0, 1fr)', gap: 'var(--fasrun-space-4)', minWidth: 0 }}
     >
       <header style={{ display: 'grid', gap: '4px' }}>
-        <h1 style={{ margin: 0, fontSize: '22px', fontWeight: 700, color: 'var(--fasrun-color-text-primary)' }}>
-          机器与执行节点
-        </h1>
+        <div
+          style={{
+            display: 'flex',
+            justifyContent: 'space-between',
+            alignItems: 'center',
+            flexWrap: 'wrap',
+            gap: 'var(--fasrun-space-2)',
+          }}
+        >
+          <h1 style={{ margin: 0, fontSize: '22px', fontWeight: 700, color: 'var(--fasrun-color-text-primary)' }}>
+            机器与执行节点
+          </h1>
+          {onNavigate && (
+            <Button variant="ghost" onClick={() => onNavigate('/machines')}>
+              前往工作台执行节点 →
+            </Button>
+          )}
+        </div>
+        <p style={{ margin: 0, fontSize: '13px', color: 'var(--fasrun-color-text-secondary)' }}>
+          治理视角：版本准入基线、离线/不兼容告警与证书吊销核查；日常接入机器与实时运行请前往工作台执行节点
+        </p>
         <p style={{ margin: 0, fontSize: '13px', color: 'var(--fasrun-color-text-muted)' }}>
           统计口径：当前范围（{state.orgName} · {state.teamName}）内已接入的成员机器与共享节点；支持版本范围{' '}
           <TabularNumber
@@ -141,12 +170,26 @@ export function AdminNodesPage({ state }: AdminNodesPageProps) {
         ) : (
           visibleNodes.map((node) => {
             const statusMeta = NODE_STATUS_META[node.status];
+            const code = node.nodeCode;
+            const name = [code, node.hostname].filter(Boolean).join(' · ');
             const slotPct = Math.min(100, Math.round((node.activeSlots / Math.max(1, node.maxSlots)) * 100));
             return (
               <Card
                 key={node.nodeId}
                 testId={`admin-node-card-${node.hostname}`}
-                title={[node.nodeCode, node.hostname].filter(Boolean).join(' · ')}
+                title={
+                  code && onNavigate ? (
+                    <Button
+                      variant="ghost"
+                      size="sm"
+                      onClick={() => onNavigate('/machines?node=' + encodeURIComponent(code))}
+                    >
+                      {name} ↗
+                    </Button>
+                  ) : (
+                    name
+                  )
+                }
                 subtitle={`机器签发：${node.ownerName} · 绑定团队：${node.teamNames.join('、')} · 架构：${node.osArch}`}
                 actions={
                   <div style={{ display: 'flex', flexWrap: 'wrap', gap: '6px', alignItems: 'center' }}>

@@ -69,6 +69,7 @@ export function createGovernanceWebPlugin(options: CreateGovernanceWebPluginOpti
         requiredPermissions: ['cost.view'],
         render: (ctx) => (
           <AdminBudgetsPage
+            onOpenCostDetails={() => ctx.navigate('/insights/costs')}
             canManageBudgets={ctx.effectivePermissions.has('budget.manage')}
             {...(options.getBudgetsProps?.() ?? {})}
           />

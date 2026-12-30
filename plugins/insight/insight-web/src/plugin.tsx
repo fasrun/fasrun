@@ -16,6 +16,7 @@ import type { InsightTracesActions, InsightTracesStateSnapshot } from './types.j
 export interface CreateInsightWebPluginOptions {
   readonly getState: () => InsightTracesStateSnapshot;
   readonly actions?: InsightTracesActions;
+  readonly onOpenWork?: (workId: string) => void;
   readonly getInitialWorkFilter?: () => string;
   readonly getInitialTraceId?: () => string | null;
   readonly getUsageInsightsProps?: () => AdminUsageInsightsPageProps;
@@ -46,7 +47,7 @@ export function createInsightWebPlugin(options: CreateInsightWebPluginOptions): 
         id: 'insight.page.workbench.analytics',
         surface: 'workbench',
         path: '/insights/analytics',
-        title: '个人分析',
+        title: '组织效能',
         requiredPermissions: ['work.view'],
         render: (ctx) => (
           <PersonalAnalyticsPage
@@ -70,7 +71,7 @@ export function createInsightWebPlugin(options: CreateInsightWebPluginOptions): 
         id: 'insight.page.workbench.costs',
         surface: 'workbench',
         path: '/insights/costs',
-        title: '个人成本',
+        title: '成本管理',
         requiredPermissions: ['work.view'],
         render: (ctx) => (
           <PersonalCostsPage
@@ -124,6 +125,7 @@ export function createInsightWebPlugin(options: CreateInsightWebPluginOptions): 
         requiredPermissions: ['observe.view'],
         render: () => (
           <AdminTracesPage
+            {...(options.onOpenWork ? { onOpenWork: options.onOpenWork } : {})}
             state={options.getState()}
             {...(options.actions ? { actions: options.actions } : {})}
             initialWorkFilter={options.getInitialWorkFilter?.() ?? ''}
@@ -146,10 +148,11 @@ export function createInsightWebPlugin(options: CreateInsightWebPluginOptions): 
         path: '/admin/usage-insights',
         title: '使用洞察',
         requiredPermissions: ['insight.usage_view'],
-        render: () => {
+        render: (ctx) => {
           const state = options.getState();
           return (
             <AdminUsageInsightsPage
+              onOpenAnalytics={() => ctx.navigate('/insights/analytics')}
               orgId={state.orgId}
               orgName={state.orgName}
               teamId={state.teamId}

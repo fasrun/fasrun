@@ -2301,6 +2301,7 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
     return allowedInScope(request, 'budget.release', teamId);
   }
   registerGovernanceRoutes(assembled.server, {
+    memberNames: (orgId, ids) => identityDirectoryRepo.memberNames(orgId, ids),
     teamScope: (request) => request.fasrunScope?.teamId,
     visibleTeams: budgetTeams,
     canViewTeam: async (request, id) => (await machineScope(request)).visibleIds.includes(id),
@@ -5904,7 +5905,13 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
         };
       });
     },
-    filterProposals,
+    async filterProposals(request, rows) {
+      const visible = await filterProposals(request, rows);
+      const names = await identityDirectoryRepo.memberNames(request.fasrunPrincipal!.orgId, [
+        ...new Set(visible.map((p) => p.createdBy)),
+      ]);
+      return visible.map((p) => ({ ...p, proposedByName: names.get(p.createdBy) }));
+    },
     async reviewProposal(request, action, input) {
       const item = await m5KnowledgeRepo.getChangeProposalById(input.orgId, input.proposalId);
       if (!item || !(await filterProposals(request, [item])).length)

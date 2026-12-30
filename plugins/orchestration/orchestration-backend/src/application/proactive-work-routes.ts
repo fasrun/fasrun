@@ -361,7 +361,7 @@ export function registerProactiveWorkRoutes(
     {
       config: {
         fasrunAuth: {
-          permission: 'automation.manage',
+          permission: 'work.view',
           risk: { readOnly: true, destructive: false, idempotent: true },
           summary: 'List proactive work observation records for C10 review',
         },

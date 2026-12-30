@@ -1,3 +1,11 @@
+import {
+  ProposalDetail,
+  ownSecurityProposal,
+  proposalKey,
+  proposalLabel,
+  type GovernanceProposal,
+  type DecideGovernanceProposal,
+} from './GovernanceInbox.js';
 import { PullRequestLink } from '@fasrun/ui';
 import {
   DecisionEvidence,
@@ -48,7 +56,27 @@ type Capacity = { pendingCount: number; maxPendingDecisions: number; pausedByLim
 type Conflict = Pick<TodoItem, 'resolvedByName' | 'resolvedChannel'>;
 type Receipt = { channel: string; synced: boolean };
 type Outcome = { conflict?: Conflict; syncResults?: readonly Receipt[]; resolvedTodos?: readonly TodoItem[] };
+interface InboxObservation {
+  id: string;
+  code: string;
+  title: string;
+  source: string;
+  repo: string;
+  ruleName: string;
+  summary: string;
+  confidence: string;
+  estimatedCost: string;
+}
 export interface TodoInboxPageProps {
+  readonly onOpenMergeRules?: (() => void) | undefined;
+  readonly governanceProposals?: readonly GovernanceProposal[];
+  readonly actorName?: string;
+  readonly onDecideGovernanceProposal?: DecideGovernanceProposal;
+  readonly proactiveObservations?: readonly InboxObservation[];
+  readonly onConvertObservation?: (id: string) => void;
+  readonly onIgnoreObservation?: (id: string) => void;
+  readonly onOpenProactiveRules?: () => void;
+  readonly observationBusy?: boolean;
   readonly todoTarget?: string | null;
   readonly onDirtyChange?: (dirty: boolean) => void;
   readonly state: Pick<WorkbenchStateSnapshot, 'orgName' | 'teamName' | 'todos'> & { works: readonly TodoWork[] };
@@ -200,6 +228,15 @@ function sourceName(t: TodoItem, w?: TodoWork) {
   return t.title.includes(' · ') ? t.title.split(' · ')[0] : t.title && t.title !== w?.title ? t.title : labels[t.kind];
 }
 export function TodoInboxPage({
+  onOpenMergeRules,
+  governanceProposals = [],
+  actorName,
+  onDecideGovernanceProposal,
+  proactiveObservations = [],
+  onConvertObservation,
+  onIgnoreObservation,
+  onOpenProactiveRules,
+  observationBusy,
   todoTarget,
   state,
   actions,
@@ -220,6 +257,18 @@ export function TodoInboxPage({
   const [olderOpen, setOlderOpen] = useState(false);
   const [historyId, setHistoryId] = useState('');
   const [filter, setFilter] = useState('全部');
+  const [observationId, selectObservation] = useState('');
+  const discovering = filter === '主动发现';
+  const governing = filter === '治理提议';
+  const separate = governing || discovering;
+  const [proposalId, selectProposal] = useState('');
+  useEffect(() => {
+    if ((discovering && !proactiveObservations.length) || (governing && !governanceProposals.length)) {
+      setQuery('');
+      setFilter('全部');
+      setDetail(false);
+    }
+  }, [discovering, proactiveObservations.length, governing, governanceProposals.length]);
   const [query, setQuery] = useState('');
   const [sort, setSort] = useState<keyof typeof sorts>('urgency');
 
@@ -263,7 +312,16 @@ export function TodoInboxPage({
   const filtered = urgentOnly || filter !== '全部' || Boolean(query.trim());
   const cleared = pending.length === 0 && !filtered;
   const types = [
-    ...new Set(['全部', '待评审', '待验收', '等待输入', '需人处理', ...pending.map((t) => labels[t.kind])]),
+    ...new Set([
+      '全部',
+      ...(proactiveObservations.length ? ['主动发现'] : []),
+      ...(governanceProposals.length ? ['治理提议'] : []),
+      '待评审',
+      '待验收',
+      '等待输入',
+      '需人处理',
+      ...pending.map((t) => labels[t.kind]),
+    ]),
   ];
   const works = new Map(state.works.map((w) => [w.id, w]));
   const inExecutor = (item: TodoItem) =>
@@ -277,6 +335,20 @@ export function TodoInboxPage({
     .trim()
     .toLowerCase()
     .replace(/^run-(?=\d)/, 'exe-');
+  const discoveries = discovering
+    ? proactiveObservations.filter((o) =>
+        [o.code, o.title, o.source, o.repo, o.ruleName].some((value) => value.toLowerCase().includes(keyword)),
+      )
+    : [];
+  const proposals = governing
+    ? governanceProposals.filter((item) =>
+        [item.code, item.title, item.scopeLabel, item.proposedBy, proposalLabel(item)].some((v) =>
+          v.toLowerCase().includes(keyword),
+        ),
+      )
+    : [];
+  const proposal = proposals.find((item) => proposalKey(item) === proposalId) ?? proposals[0];
+  const selected = discoveries.find((o) => o.id === observationId) ?? discoveries[0];
   const matches = todos.filter((t) => {
     if (filter !== '全部' && labels[t.kind] !== filter) return false;
     const work = works.get(t.workId);
@@ -320,6 +392,8 @@ export function TodoInboxPage({
       return Date.parse(b.updatedAt) - Date.parse(a.updatedAt);
     });
   function resetSelection() {
+    selectObservation('');
+    selectProposal('');
     setConflict(undefined);
     setHistoryId('');
     setCurrent('');
@@ -373,7 +447,7 @@ export function TodoInboxPage({
   const pendingIndex = position >= 0 ? position : Math.max(0, Math.min(visible.length - 1, lastPosition.current));
   const index = isPending ? pendingIndex : historyIndex;
   const activeList = isPending ? visible : visibleHistory;
-  const todo = conflict ?? activeList[index];
+  const todo = separate ? undefined : (conflict ?? activeList[index]);
   const { data: evidence, notice } = useInboxContext(todo, loadWorkContext);
   const work = todo && works.get(todo.workId);
   const workTitle = work?.title || todo?.title;
@@ -487,6 +561,7 @@ export function TodoInboxPage({
     setHistoryId(target.status === 'pending' ? '' : target.id);
   }, [target]);
   useEffect(() => {
+    if (separate) return;
     function keys(e: KeyboardEvent) {
       if (e.defaultPrevented || e.isComposing || e.altKey || document.querySelector('[role=dialog],[role=listbox]'))
         return;
@@ -677,8 +752,8 @@ export function TodoInboxPage({
                 variant="embedded"
                 ref={search}
                 type="search"
-                aria-label="搜索待办"
-                placeholder="搜索编号、标题或仓库…"
+                aria-label={governing ? '搜索治理提议' : discovering ? '搜索主动发现' : '搜索待办'}
+                placeholder={governing ? '搜索编号、标题或提出人…' : '搜索编号、标题或仓库…'}
                 value={query}
                 onChange={(e) => {
                   setQuery(e.target.value);
@@ -699,15 +774,17 @@ export function TodoInboxPage({
                 <kbd>/</kbd>
               )}
             </label>
-            <button
-              className="ib-sort"
-              type="button"
-              aria-label={'待办排序，' + sorts[sort]}
-              onClick={() => setSort(sort === 'urgency' ? 'updated' : sort === 'updated' ? 'wait' : 'urgency')}
-            >
-              <ArrowDownUp size={12} />
-              {sorts[sort]}
-            </button>
+            {!separate && (
+              <button
+                className="ib-sort"
+                type="button"
+                aria-label={'待办排序，' + sorts[sort]}
+                onClick={() => setSort(sort === 'urgency' ? 'updated' : sort === 'updated' ? 'wait' : 'urgency')}
+              >
+                <ArrowDownUp size={12} />
+                {sorts[sort]}
+              </button>
+            )}
           </div>
           <div className="ib-filters">
             {types.map((type) => (
@@ -715,30 +792,100 @@ export function TodoInboxPage({
                 key={type}
                 aria-pressed={type === filter}
                 onClick={() => {
+                  if (type !== filter && (separate || type === '主动发现' || type === '治理提议')) setQuery('');
                   setFilter(type);
                   resetSelection();
                 }}
               >
                 <span>{type}</span>{' '}
-                <small>{pending.filter((t) => type === '全部' || labels[t.kind] === type).length}</small>
+                <small>
+                  {type === '治理提议'
+                    ? governanceProposals.length
+                    : type === '主动发现'
+                      ? proactiveObservations.length
+                      : pending.filter((t) => type === '全部' || labels[t.kind] === type).length}
+                </small>
               </button>
             ))}
           </div>
-          <button
-            className="ib-urgent"
-            aria-pressed={urgentOnly}
-            onClick={() => {
-              setUrgentOnly(!urgentOnly);
-              resetSelection();
-            }}
-          >
-            仅看超时 / 升级 <b>{urgentCount}</b>
-          </button>
+          {!separate && (
+            <button
+              className="ib-urgent"
+              aria-pressed={urgentOnly}
+              onClick={() => {
+                setUrgentOnly(!urgentOnly);
+                resetSelection();
+              }}
+            >
+              仅看超时 / 升级 <b>{urgentCount}</b>
+            </button>
+          )}
         </div>
-        {queue}
+        {governing ? (
+          <div className="ib-list">
+            <div className="ib-pending">
+              {proposals.map((item) => (
+                <button
+                  type="button"
+                  key={proposalKey(item)}
+                  className="ib-row"
+                  aria-pressed={proposal === item}
+                  onClick={() => {
+                    selectProposal(proposalKey(item));
+                    setDetail(true);
+                  }}
+                >
+                  <span className="ib-line">
+                    <span className="ib-tag">{proposalLabel(item)}</span>
+                    <b>{item.code}</b>
+                  </span>
+                  <strong className="ib-clip">{item.title}</strong>
+                  <span className="ib-clip">
+                    {item.scopeLabel} · {item.proposedBy}
+                  </span>
+                </button>
+              ))}
+              {!proposals.length && <p>暂无匹配提议</p>}
+            </div>
+          </div>
+        ) : discovering ? (
+          <div className="ib-list">
+            <div className="ib-pending">
+              {discoveries.map((o) => (
+                <button
+                  type="button"
+                  key={o.id}
+                  className="ib-row"
+                  aria-pressed={o.id === selected?.id}
+                  onClick={() => {
+                    selectObservation(o.id);
+                    setDetail(true);
+                  }}
+                >
+                  <span className="ib-line">
+                    <b>{o.code}</b> {o.source}
+                  </span>
+                  <strong className="ib-clip">{o.title}</strong>
+                  <span className="ib-clip">
+                    {o.ruleName} · {o.confidence}置信度
+                  </span>
+                </button>
+              ))}
+              {!discoveries.length && <p>暂无匹配线索</p>}
+            </div>
+          </div>
+        ) : (
+          queue
+        )}
         <div className="ib-line ib-foot">
           {teamPendingCapacity && <CapacityBar capacity={teamPendingCapacity} />}
-          <span>待办在对应事项处理后自动完成</span>
+          <span>
+            {governing
+              ? '治理提议不计入待决定水位'
+              : discovering
+                ? '主动发现不计入待决定水位'
+                : '待办在对应事项处理后自动完成'}
+          </span>
           {onNotifications && (
             <button type="button" onClick={onNotifications}>
               {msg('通知偏好设置')} ↗
@@ -751,7 +898,7 @@ export function TodoInboxPage({
         <button className="ib-back" onClick={() => setDetail(false)}>
           ← 返回
         </button>
-        {lastReceipt && (
+        {!separate && lastReceipt && (
           <div className="ib-notice" role="status">
             <strong>{lastReceipt.label} 已处理</strong>
             <SyncReceipts items={lastReceipt.items} />
@@ -760,12 +907,71 @@ export function TodoInboxPage({
             </button>
           </div>
         )}
-        {feedback && (
+        {!separate && feedback && (
           <div role="status" className="ib-notice" data-testid="todo-feedback-banner">
             {feedback}
           </div>
         )}
-        {todo ? (
+        {governing ? (
+          proposal && (
+            <ProposalDetail
+              key={proposalKey(proposal)}
+              item={proposal}
+              own={ownSecurityProposal(proposal, memberId, actorName)}
+              decide={onDecideGovernanceProposal}
+              navigate={onNavigate}
+            />
+          )
+        ) : discovering ? (
+          <div className="ib-scroll">
+            <article>
+              {selected && (
+                <>
+                  <small>
+                    {selected.code} · {selected.source} · {selected.repo}
+                  </small>
+                  <h1>{selected.title}</h1>
+                  <span>命中规则 · {selected.ruleName}</span>
+                  <div className="ib-block">
+                    <strong>AI 研判理由</strong>
+                    <p className="ib-block-reason">{selected.summary}</p>
+                    <small>
+                      置信度 · {selected.confidence} · 预计费用 · {selected.estimatedCost}
+                    </small>
+                  </div>
+                  <div className="ib-line">
+                    {onConvertObservation && (
+                      <Button
+                        variant="primary"
+                        disabled={observationBusy}
+                        onClick={() => onConvertObservation(selected.id)}
+                      >
+                        转为工作
+                      </Button>
+                    )}
+                    {onIgnoreObservation && (
+                      <Button disabled={observationBusy} onClick={() => onIgnoreObservation(selected.id)}>
+                        忽略
+                      </Button>
+                    )}
+                  </div>
+                </>
+              )}
+              <div className="ib-line">
+                {onNavigate && (
+                  <Button size="sm" onClick={() => onNavigate('/works?tab=proactive')}>
+                    查看全部主动发现 →
+                  </Button>
+                )}
+                {onOpenProactiveRules && (
+                  <Button size="sm" onClick={onOpenProactiveRules}>
+                    配置主动规则 ↗
+                  </Button>
+                )}
+              </div>
+            </article>
+          </div>
+        ) : todo ? (
           <>
             <header className="ib-line">
               <span className="ib-crumb">
@@ -898,7 +1104,13 @@ export function TodoInboxPage({
                   )}
                 </section>
                 {notice}
-                <DecisionEvidence onNavigate={onNavigate} todo={todo} data={evidence} open={onOpenWork} />
+                <DecisionEvidence
+                  onOpenMergeRules={onOpenMergeRules}
+                  onNavigate={onNavigate}
+                  todo={todo}
+                  data={evidence}
+                  open={onOpenWork}
+                />
                 {isPending && selfMerge && (
                   <div className="ib-notice ib-danger" role="alert">
                     职责分离红线：工作触发人不能单独批准自己的合并请求，请由独立审批人处理。
@@ -988,7 +1200,12 @@ export function TodoInboxPage({
                     {leads && ' · 升级负责人 ' + leads}
                   </span>
                   {notice}
-                  <DecisionEvidence onNavigate={onNavigate} todo={todo} data={evidence} />
+                  <DecisionEvidence
+                    onOpenMergeRules={onOpenMergeRules}
+                    onNavigate={onNavigate}
+                    todo={todo}
+                    data={evidence}
+                  />
                   {evidence && <WorkActivity data={evidence} />}
                   {getExecution?.(todo.workId)}
                   {renderContext?.(todo.workId)}

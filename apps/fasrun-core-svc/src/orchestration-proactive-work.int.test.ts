@@ -311,6 +311,55 @@ describe('SF-9 T003: Proactive Work Rules, 3-Tier Reception Mode & Observation C
     expect(ev2.statusCode).toBe(200);
     const obs2Id = ev2.json<{ observation: { id: string } }>().observation.id;
 
+    const viewer = await directoryRepo.createMember({
+      orgId: orgA.id,
+      name: '观察成员',
+      email: 'viewer@proactive.test',
+      source: 'local',
+      createdBy: 'sys',
+    });
+    await directoryRepo.addMemberToTeam({ orgId: orgA.id, teamId: teamA.id, memberId: viewer.id, createdBy: 'sys' });
+    await authz.assignRole({
+      orgId: orgA.id,
+      memberId: viewer.id,
+      roleCode: 'viewer',
+      scopeType: 'team',
+      scopeRefId: teamA.id,
+      actorId: 'sys',
+      requestId: newId('req'),
+    });
+    tokens.set('viewer', { orgId: orgA.id, memberId: viewer.id, roles: ['viewer'] });
+    const observationsUrl = '/api/orchestration/v1/proactive/observations';
+    const viewerHeaders = { authorization: 'Bearer viewer', 'x-fasrun-team-id': teamA.id };
+    for (const auth of [viewerHeaders, { authorization: 'Bearer team-lead' }]) {
+      const visible = await server.inject({
+        method: 'GET',
+        url: observationsUrl + '?teamId=' + teamA.id,
+        headers: auth,
+      });
+      expect(visible.statusCode, visible.body).toBe(200);
+      expect(visible.json()).toMatchObject({ count: 2, items: [{ teamId: teamA.id }, { teamId: teamA.id }] });
+    }
+    const otherTeam = await directoryRepo.createTeam({
+      orgId: orgA.id,
+      name: '结算组',
+      slug: 'settlement',
+      createdBy: 'sys',
+    });
+    expect(
+      (await server.inject({ method: 'GET', url: observationsUrl + '?teamId=' + otherTeam.id, headers: viewerHeaders }))
+        .statusCode,
+    ).toBe(403);
+    for (const action of ['convert', 'ignore']) {
+      const denied = await server.inject({
+        method: 'POST',
+        url: observationsUrl + '/' + obs1Id + '/' + action,
+        headers: viewerHeaders,
+        payload: action === 'convert' ? { workType: 'bug' } : { reason: '重复事件' },
+      });
+      expect(denied.statusCode, denied.body).toBe(403);
+    }
+
     // Cross-org RLS check: Org B sees 0 rules and 0 observations from Org A
     const orgBObs = await server.inject({
       method: 'GET',
@@ -371,12 +420,6 @@ describe('SF-9 T003: Proactive Work Rules, 3-Tier Reception Mode & Observation C
         },
       });
     expect((await evaluate('fake', { explicitRequesterId: teamLead.id })).statusCode).toBe(422);
-    const otherTeam = await directoryRepo.createTeam({
-      orgId: orgA.id,
-      name: '结算组',
-      slug: 'settlement',
-      createdBy: 'sys',
-    });
     const otherSetting = await host.knowledgeService.upsertRepoSetting({
       orgId: orgA.id,
       actorId: 'sys',

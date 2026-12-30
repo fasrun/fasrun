@@ -226,7 +226,11 @@ export function AdminSecurityPoliciesPage({
 
       <Card
         title={`待双人确认的安全策略提议（待确认 ${pendingCount} 项）`}
-        subtitle="严格执行职责分离（SoD）：提出人不可确认自己提出的变更，须由另一位安全管理员独立批准"
+        subtitle={
+          pendingCount
+            ? '提出人不可确认自己的变更。待确认提议也已同步至工作台收件箱，可由另一位安全管理员快捷处理'
+            : '严格执行职责分离（SoD）：提出人不可确认自己提出的变更，须由另一位安全管理员独立批准'
+        }
         testId="c8-proposals-card"
       >
         <div style={{ display: 'grid', gap: '10px' }}>

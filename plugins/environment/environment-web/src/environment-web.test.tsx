@@ -986,3 +986,37 @@ it('opens the next linked node by code or id on the same machines page', () => {
     container.remove();
   }
 });
+
+it('offers node governance only when enabled and links node codes to the live machine', () => {
+  const open = vi.fn(),
+    navigate = vi.fn();
+  const props = { orgName: '团队', memberDisplayName: '成员', availableTeams: [], machines: [] };
+  const plain = renderElement(<MemberMachinesPage {...props} />);
+  expect(plain.container.textContent).not.toContain('节点准入与版本策略');
+  plain.unmount();
+  const node = { ...XINGHE_MANAGED_NODES[0]!, nodeCode: 'NOD/01' };
+  const { container, unmount } = renderElement(
+    <>
+      <MemberMachinesPage {...props} onOpenNodeGovernance={open} />
+      <AdminNodesPage
+        state={{
+          orgId: MAIN_ORG,
+          orgName: '组织',
+          teamId: null,
+          teamName: '全部团队',
+          nodes: [node],
+          versionPolicy: XINGHE_NODE_VERSION_POLICY,
+        }}
+        onNavigate={navigate}
+      />
+    </>,
+  );
+  try {
+    for (const label of ['节点准入与版本策略', '前往工作台执行节点', 'NOD/01'])
+      act(() => [...container.querySelectorAll('button')].find((b) => b.textContent?.includes(label))!.click());
+    expect(open).toHaveBeenCalledOnce();
+    expect(navigate.mock.calls).toEqual([['/machines'], ['/machines?node=NOD%2F01']]);
+  } finally {
+    unmount();
+  }
+});

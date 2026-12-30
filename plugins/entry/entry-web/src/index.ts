@@ -69,3 +69,5 @@ export {
   XINGHE_TEAM_PRODUCT_ID,
   XINGHE_TEAM_SECURITY_ID,
 } from './xinghe-workbench-data.js';
+
+export { ownSecurityProposal, type GovernanceProposal, type DecideGovernanceProposal } from './GovernanceInbox.js';

@@ -257,3 +257,27 @@ it('loads a trace outside the first page and correlates the execution step, log 
     unmount();
   }
 });
+
+it('returns to analytics and uses the selected trace work ID for execution details', () => {
+  const analytics = vi.fn(),
+    open = vi.fn();
+  const trace = XINGHE_OBSERVABLE_TRACES[0]!;
+  const { container, unmount } = renderElement(
+    <>
+      <AdminUsageInsightsPage onOpenAnalytics={analytics} />
+      <AdminTracesPage
+        state={{ orgId: MAIN_ORG, orgName: '团队', teamId: null, teamName: '全部团队', traces: [trace] }}
+        initialWorkFilter={trace.workId}
+        onOpenWork={open}
+      />
+    </>,
+  );
+  try {
+    for (const label of ['前往工作台组织效能', '查看工作详情'])
+      act(() => [...container.querySelectorAll('button')].find((b) => b.textContent?.includes(label))!.click());
+    expect(analytics).toHaveBeenCalledOnce();
+    expect(open).toHaveBeenCalledWith(trace.workId);
+  } finally {
+    unmount();
+  }
+});

@@ -231,6 +231,7 @@ export interface DispatchQueueItem {
 }
 
 export interface EscalatedTodoAlert {
+  readonly workId?: string;
   readonly todoCode?: string;
   readonly executionCode?: string | null;
   readonly todoId: string;

@@ -3,7 +3,7 @@ import { ScreenWatermark } from './shell/ScreenWatermark.js';
 import { broadcastScopes, useScopeSync } from './shell/scope-sync.js';
 import { defaultWatermark } from '@fasrun/plugin-identity-common';
 import { managedTeams } from '../config-scope.js';
-import { configWindow, orgPages, teamPages } from './config-window.js';
+import { configWindow, navigationPermissions, orgPages, teamPages } from './config-window.js';
 import { LivePlatformPage } from './LivePlatformPage.js';
 import { ScopeLogo, ConfigEntry, ConfigCenterLayout } from './shell/ConfigCenterLayout.js';
 import { currentUserName } from './member-display.js';
@@ -382,17 +382,6 @@ export function PortalWorkbenchApp(props: PortalWorkbenchAppProps) {
       <Workspace {...props} />
     </PortalLanguage>
   );
-}
-// Translate effective API capabilities into navigation keys only. Writes still require the original grants.
-function navigationPermissions(grants: Iterable<string>) {
-  const keys = new Set(grants);
-  if (keys.has('schedule.dispatch') && keys.has('observe.view')) {
-    keys.add('dispatch.view');
-    keys.add('node.view');
-  }
-  if (keys.has('plugin.approve') || keys.has('plugin.security_review')) keys.add('plugin.view');
-  if (keys.has('env_template.manage') || keys.has('member.manage')) keys.add('env_template.view');
-  return keys;
 }
 // Reuse the registered adapter page and its permission checks for inbox links.
 const toolbarGroups = { works: '工作', library: '库', insights: '洞察' } as const;
@@ -2195,7 +2184,13 @@ function Workspace({
       }),
       getMergeRulesProps: () =>
         pageSession
-          ? { readOnly: true, initialRules: [], initialAssessments: [], ...adminRef.current.data?.admin.merge }
+          ? {
+              readOnly: true,
+              initialRules: [],
+              initialAssessments: [],
+              onNavigate: navigate,
+              ...adminRef.current.data?.admin.merge,
+            }
           : {
               onAuditNotice: (msg) => notify(msg),
             },
@@ -2216,6 +2211,7 @@ function Workspace({
         onOpenWorkDetail: (workId) => orchActionsRef.current.onOpenWorkDetail(workId, 'review'),
         onOpenExecutionDetail: (executionId) => orchActionsRef.current.onOpenExecutionDetail(executionId),
       },
+      onOpenWork: (workId) => orchActionsRef.current.onOpenWorkDetail(workId, 'executions'),
       getInitialWorkFilter: () => traceWorkFilterRef.current,
       getInitialTraceId: () => selectedTraceIdRef.current,
       getUsageInsightsProps: () =>
@@ -2225,6 +2221,9 @@ function Workspace({
               feedbacks: workFeedbacksRef.current,
             },
       getPersonalAnalyticsProps: () => ({
+        ...(!live && (rolePreset === 'org_admin' || rolePreset === 'team_lead')
+          ? { onOpenUsageInsights: () => navigate('/admin/team/usage-insights') }
+          : {}),
         orgName: orgNameRef.current,
         scopeMode: personalInsightScopeRef.current.scopeMode,
         allowedTeamIds: personalInsightScopeRef.current.allowedTeamIds,
@@ -2233,6 +2232,9 @@ function Workspace({
         feedbacks: workFeedbacksRef.current,
       }),
       getPersonalCostsProps: () => ({
+        ...(!live && persona.permissions.has('budget.manage')
+          ? { onOpenBudgetConfig: () => navigate(dataTeamId ? '/admin/team/budgets' : '/admin/budgets') }
+          : {}),
         orgName: orgNameRef.current,
         scopeMode: personalInsightScopeRef.current.scopeMode,
         allowedTeamIds: personalInsightScopeRef.current.allowedTeamIds,
@@ -2251,6 +2253,9 @@ function Workspace({
 
     const environmentPlugin = createEnvironmentWebPlugin({
       getState: () => envStateRef.current,
+      ...(!live && persona.permissions.has('node.view')
+        ? { onOpenNodeGovernance: () => navigate('/admin/team/nodes') }
+        : {}),
       getMemberMachines: () => memberMachinesRef.current,
       getEnvTemplates: () =>
         pageSession

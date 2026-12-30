@@ -1,5 +1,5 @@
 // B13 Personal Workbench Analytics Page: personal delivery + own-team summary, 8-channel entry habits, work types, and 5-stage conversion funnel (SF-9 T008, D-8, R-entry-010, R-insight-005, TC-UI-008).
-import { Input, Clock, RefreshCw, User, Users, Info, ShieldCheck as Shield } from '@fasrun/ui';
+import { Button, Input, Clock, RefreshCw, User, Users, Info, ShieldCheck as Shield } from '@fasrun/ui';
 import type { InsightWork } from '@fasrun/plugin-insight-common';
 import { Surface, Drawer, Meter, Picker, Empty, useReport, type LoadReport } from './personal-insight-ui.js';
 import { StageTimes, WeeklyThroughput, DeliveryFunnel, ProcessPassRates } from './DeliveryCharts.js';
@@ -25,6 +25,7 @@ import {
 import { XINGHE_USAGE_ORG_ID, XINGHE_USAGE_TEAM_IDS } from './xinghe-usage-data.js';
 
 export interface PersonalAnalyticsPageProps {
+  readonly onOpenUsageInsights?: () => void;
   loadReport?: LoadReport<ReturnType<typeof computePersonalAnalytics>>;
   onOpenWorkDetail?: (id: string) => void;
   readonly report?: ReturnType<typeof computePersonalAnalytics>;
@@ -62,6 +63,7 @@ function fmtPct(rate: number): string {
 }
 
 export function PersonalAnalyticsPage({
+  onOpenUsageInsights,
   loadReport,
   onOpenWorkDetail,
   report,
@@ -168,6 +170,11 @@ export function PersonalAnalyticsPage({
       error={state.error}
       controls={
         <>
+          {onOpenUsageInsights && (
+            <Button variant="ghost" onClick={onOpenUsageInsights}>
+              合规归因与 CSV 导出 ↗
+            </Button>
+          )}
           <Select
             aria-label="统计月份"
             disabled={!state.available || state.busy}

@@ -1,3 +1,4 @@
+import { mergeGuardLabel, mergeDecisionLabel, type MergeAssessmentDecision } from '@fasrun/plugin-orchestration-common';
 import { PullRequestLink } from '@fasrun/ui';
 import { ExecutionSpinner } from '@fasrun/ui';
 import type { TodoItem } from '@fasrun/plugin-entry-common';
@@ -31,7 +32,19 @@ export interface InboxWorkContext {
     aiReviewSummary?: string;
     aiBlockingIssuesCount?: number;
   };
-  riskAssessment?: { riskScore: number; riskLevel: string; threshold?: number } | null;
+  riskAssessment?: {
+    riskScore: number;
+    riskLevel: string;
+    threshold?: number;
+    deterministicFloor?: number;
+    aiReviewDelta?: number;
+    decision?: MergeAssessmentDecision;
+    reasons?: readonly string[];
+    autoMerged?: boolean;
+    ruleReleased?: boolean;
+    autoMergeRule?: { name: string; version: string } | null;
+    signals?: readonly { name: string; value: string; delta: number; level: string }[];
+  } | null;
   aiReview?: { counts: { blocking: number; warning: number; info: number } } | null;
   e2eEvidence?: { steps: { screenshotRef?: string }[] } | null;
   latestExecutionCode?: string | null;
@@ -138,7 +151,7 @@ const states: Record<string, string> = {
 const levels: Record<string, string> = { low: '低风险', medium: '中风险', high: '高风险', critical: '极高风险' };
 const governancePages: Record<string, { path: string; label: string }> = {
   policy_confirm: { path: '/admin/security-policies', label: '核对安全策略' },
-  plugin_review: { path: '/admin/adapters', label: '核对适配器' },
+  plugin_review: { path: '/admin/plugins', label: '核对插件' },
   ci_release: { path: '/works', label: 'CI 放行' },
   work_transfer: { path: '/admin/members', label: '核对成员' },
 };
@@ -150,11 +163,13 @@ const policyTitles: Record<string, string> = {
   release_approval: '发布审批',
 };
 export function DecisionEvidence({
+  onOpenMergeRules,
   todo,
   data,
   open,
   onNavigate,
 }: {
+  onOpenMergeRules?: (() => void) | undefined;
   onNavigate?: ((path: string) => void) | undefined;
   todo: TodoItem;
   data: InboxWorkContext | undefined;
@@ -192,6 +207,11 @@ export function DecisionEvidence({
         {page && onNavigate && (
           <button type="button" onClick={() => onNavigate(page.path)}>
             {page.label} ↗
+          </button>
+        )}
+        {review && onOpenMergeRules && (
+          <button type="button" onClick={onOpenMergeRules}>
+            自动合并规则 ↗
           </button>
         )}
         {open && (spec || review) && (
@@ -258,6 +278,46 @@ export function DecisionEvidence({
             )}
             {!!shots && <Stat label="E2E 验收">{shots} 张截图</Stat>}
           </div>
+          {risk && (
+            <>
+              <div className="ev-pills">
+                {risk.deterministicFloor != null && (
+                  <span>
+                    确定性下限 {risk.deterministicFloor}
+                    {risk.aiReviewDelta != null && ' + AI 补充 ' + risk.aiReviewDelta}
+                  </span>
+                )}
+                {risk.autoMergeRule && (
+                  <span>
+                    命中规则 {risk.autoMergeRule.name} v{risk.autoMergeRule.version}
+                  </span>
+                )}
+                {risk.decision && (
+                  <strong className={risk.decision === 'blocked_by_ai' ? 'ib-danger' : undefined}>
+                    {mergeDecisionLabel(risk)}
+                  </strong>
+                )}
+              </div>
+              {!!risk.reasons?.length && (
+                <ul className="ib-danger" aria-label="强制人工审批原因">
+                  {risk.reasons.map((reason, i) => (
+                    <li key={i}>{mergeGuardLabel(reason)}</li>
+                  ))}
+                </ul>
+              )}
+              {!!risk.signals?.length && (
+                <details>
+                  <summary>风险信号（{risk.signals.length}）</summary>
+                  {risk.signals.map((s, i) => (
+                    <div key={i}>
+                      {s.name} · {s.value}（{s.delta > 0 ? '+' : ''}
+                      {s.delta}）
+                    </div>
+                  ))}
+                </details>
+              )}
+            </>
+          )}
           <div className="ev-pills">
             {counts ? (
               <strong>

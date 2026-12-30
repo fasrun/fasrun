@@ -125,7 +125,7 @@ export function ProactiveDetails({
 }: {
   detail: Detail;
   close: () => void;
-  data: Catalog;
+  data: Pick<Catalog, 'observations' | 'flows'> & Partial<Pick<Catalog, 'sources' | 'rules'>>;
   zone: string;
   actions: (item: ProactiveObservationRecord) => ReactNode;
 }) {
@@ -172,7 +172,7 @@ export function ProactiveDetails({
     );
   }
   const o = data.observations.find((o) => o.id === detail.id);
-  const rule = data.rules.find((r) => r.id === o?.ruleId);
+  const rule = data.rules?.find((r) => r.id === o?.ruleId);
   return (
     <SlideOverDrawer title="观察记录详情" size="md" onClose={close}>
       {o ? (

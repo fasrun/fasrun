@@ -57,3 +57,10 @@ export { StepAssignments, TemplateAssignments } from './StepAssignments.js';
 export { ReviewList } from './WorkReview.js';
 
 export { gateWorkStatus } from './work-stages.js';
+export type {
+  ProactiveObservationRecord,
+  ConvertProactiveObservationPayload,
+  IgnoreProactiveObservationPayload,
+  ConvertProactiveObservationResult,
+} from '@fasrun/plugin-orchestration-common';
+export { inboxObservation } from './ProactiveDiscovery.js';

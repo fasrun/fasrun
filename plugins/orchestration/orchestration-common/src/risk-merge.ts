@@ -205,3 +205,42 @@ export interface MergeRiskEvaluationResult {
   readonly matchedFasfileRules: readonly AiReviewRuleInput[];
   readonly aiFindings: readonly AiReviewFinding[];
 }
+
+const manualReasonLabels: Record<MandatoryManualReason, string> = {
+  spec_pr: '规格 PR 需人工审批',
+  ci_config_modified: '修改 CI 配置',
+  upstream_fork_pr: '来自外部派生仓库的 PR',
+  high_risk_path_touched: '修改高风险路径',
+  multi_repo_group_ineligible: '多仓库 PR 组存在未达标项',
+  autonomy_not_l3: '自主级别未达到 L3',
+  task_spec_unconfirmed: '任务规格尚未确认',
+  checks_not_passed: '合并检查未通过',
+  score_exceeds_threshold: '风险评分超过阈值',
+  rule_disabled: '自动合并规则未启用',
+};
+export function mergeGuardLabel(reason: string) {
+  return Object.hasOwn(manualReasonLabels, reason)
+    ? manualReasonLabels[reason as MandatoryManualReason]
+    : /[\u4e00-\u9fff]/u.test(reason)
+      ? reason
+      : '其他强制人工审批条件';
+}
+
+export function mergeDecisionLabel(risk: {
+  decision?: MergeAssessmentDecision;
+  autoMerged?: boolean;
+  ruleReleased?: boolean;
+}) {
+  switch (risk.decision) {
+    case 'observed_candidate':
+      return '观察期命中：切为自动后将自动合入';
+    case 'blocked_by_ai':
+      return 'AI 评审存在阻塞项，已拦截自动合并';
+    case 'manual_required':
+      return '命中强制人工审批护栏';
+    case 'auto_approved':
+      return risk.autoMerged ? '已自动合并' : '规则已放行，等待合并';
+    default:
+      return risk.autoMerged ? '已自动合并' : risk.ruleReleased ? '规则已放行，等待合并' : '未自动放行';
+  }
+}

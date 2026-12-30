@@ -1,3 +1,10 @@
+import type { GovernanceProposal } from '@fasrun/plugin-entry-web';
+import type {
+  ProactiveObservationRecord,
+  ConvertProactiveObservationPayload,
+  IgnoreProactiveObservationPayload,
+  ConvertProactiveObservationResult,
+} from '@fasrun/plugin-orchestration-web';
 import type {
   AuditChainVerificationSummary,
   AuditPageFilters,
@@ -245,6 +252,7 @@ interface Integration extends Partial<ConnectorDetails> {
   disabledAt: string | null;
 }
 
+const observationsUrl = '/api/orchestration/v1/proactive/observations';
 const works = '/api/orchestration/v1/works',
   knowledge = '/api/knowledge/v1/',
   entry = '/api/entry/v1/',
@@ -380,7 +388,7 @@ async function request<T>(
           TODO_CHANNELS.find((channel) => channel === problem.resolvedChannel) ?? null,
         );
     }
-    if (response.status === 403) throw Error('当前账号无此操作权限。');
+    if (response.status === 403) throw Object.assign(Error('当前账号无此操作权限。'), { status: 403 });
     const problem = response.headers.get('content-type')?.includes('json')
       ? (JSON.parse(text) as { detail?: string; code?: string; problemCode?: string })
       : undefined;
@@ -491,12 +499,100 @@ interface Policy extends Pick<
   rulePayload: { maxAutonomyLevel?: 'L1' | 'L2' | 'L3'; excludedPaths?: string[] };
 }
 interface Proposal extends Omit<Policy, 'status'> {
+  orgId?: string;
+  proposedByName?: string;
   proposalCode?: string;
   decisionReason?: string | null;
   targetPolicyId: string | null;
   proposedBy: string;
   status: 'proposed' | 'confirmed' | 'rejected';
   createdAt: string;
+}
+type ChangeProposal = NonNullable<KnowledgeWebStateSnapshot['changeProposals']>[number] & { proposedByName?: string };
+function proposalInbox(
+  session: PortalAuthSession,
+  member: string,
+  security: Proposal[],
+  changes: ChangeProposal[],
+): GovernanceProposal[] {
+  const org = session.scopes.workbenchScopes.find((o) => o.orgId === session.orgId);
+  const author = (id: string, name?: string) =>
+    !id
+      ? (personName(name) ?? '组织成员')
+      : id === session.user.memberId
+        ? member
+        : (personName(name) ?? (id.startsWith('mem_') ? '组织成员' : id.startsWith('system:') ? '系统' : id));
+  const fields: Record<string, string> = {
+    maxAutonomyLevel: '自主级别上限',
+    excludedPaths: '排除路径',
+    excludedRepos: '排除仓库',
+    excludedEntityIds: '排除对象',
+    allowedProviders: '允许的提供商',
+    deniedProviders: '禁用的提供商',
+    allowedModels: '允许的模型',
+    deniedTools: '禁用的工具',
+    deniedGroups: '禁用的工具组',
+    allowedHosts: '允许的主机',
+    deniedHosts: '禁用的主机',
+    name: '名称',
+    gateTimeoutHours: '审批超时（小时）',
+    maxReplans: '最大重新规划次数',
+    applicableWorkTypes: '适用工作类型',
+    frontPhaseDefinition: '规划阶段定义',
+    fasfilePatch: '仓库配置变更',
+  };
+  const describeChanges = (payload: object) =>
+    Object.entries(payload)
+      .map(
+        ([key, value]) =>
+          (fields[key] ?? key) +
+          ' · ' +
+          (Array.isArray(value) ? value.join('、') || '无' : typeof value === 'string' ? value : JSON.stringify(value)),
+      )
+      .join('\n');
+  const rows: GovernanceProposal[] = [];
+  for (const p of security) {
+    if (
+      p.status !== 'proposed' ||
+      (p.orgId && p.orgId !== session.orgId) ||
+      (p.scopeType === 'organization' && p.scopeRefId !== session.orgId) ||
+      (p.scopeType === 'team' && session.teamId && session.teamId !== p.scopeRefId)
+    )
+      continue;
+    rows.push({
+      kind: 'security_policy',
+      id: p.id,
+      code: p.proposalCode || '安全策略提议',
+      title: p.name,
+      summary: describeChanges(p.rulePayload ?? {}) || p.name,
+      scopeLabel:
+        p.scopeType === 'organization'
+          ? session.orgName
+          : p.scopeType === 'team'
+            ? (org?.teams.find((t) => t.teamId === p.scopeRefId)?.name ?? '团队')
+            : '项目 · ' + p.scopeRefId,
+      proposedById: p.proposedBy,
+      proposedBy: author(p.proposedBy, p.proposedByName),
+      createdAt: p.createdAt,
+      targetPath: '/admin/security-policies',
+    });
+  }
+  for (const p of changes) {
+    if (!['pending', 'proposed'].includes(p.status) || (p.orgId && p.orgId !== session.orgId)) continue;
+    rows.push({
+      kind: 'knowledge_change',
+      id: p.id,
+      code: p.proposalCode || '知识变更提议',
+      title: p.title,
+      summary: [p.rationale, describeChanges(p.proposedPayload ?? {})].filter(Boolean).join('\n'),
+      scopeLabel: (p.targetKind === 'fasfile' ? '仓库 · ' : '流程模板 · ') + p.targetRef,
+      proposedById: p.createdBy,
+      proposedBy: author(p.createdBy, p.proposedByName),
+      createdAt: p.createdAt,
+      targetPath: '/knowledge',
+    });
+  }
+  return rows.sort((a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt));
 }
 interface BudgetUsage {
   warnTriggered?: boolean;
@@ -635,7 +731,7 @@ function destination(item: SearchItem) {
     case 'review':
       return '/admin/plugins';
     case 'observation':
-      return '/admin/team/proactive?' + new URLSearchParams({ team: item.teamId ?? '', observation: id }).toString();
+      return '/works?' + new URLSearchParams({ tab: 'proactive', observation: id }).toString();
     default:
       return '/search';
   }
@@ -950,6 +1046,30 @@ const createPortalApi = (request: ReturnType<typeof scopedRequest>) => ({
   decideLevel: (id: string, decision: 'confirm' | 'reject') =>
     request(policyUrl + '/proposals/' + encodeURIComponent(id) + '/' + decision, undefined, {}),
 
+  confirmSecurityPolicyProposal: (id: string, reason?: string) =>
+    request(
+      policyUrl + '/proposals/' + encodeURIComponent(id) + '/confirm',
+      undefined,
+      reason?.trim() ? { reason: reason.trim() } : {},
+    ),
+  rejectSecurityPolicyProposal: (id: string, reason?: string) =>
+    request(
+      policyUrl + '/proposals/' + encodeURIComponent(id) + '/reject',
+      undefined,
+      reason?.trim() ? { reason: reason.trim() } : {},
+    ),
+  convertProactiveObservation: (id: string, body: ConvertProactiveObservationPayload) =>
+    request<ConvertProactiveObservationResult>(
+      observationsUrl + '/' + encodeURIComponent(id) + '/convert',
+      undefined,
+      body,
+    ),
+  ignoreProactiveObservation: (id: string, body: IgnoreProactiveObservationPayload) =>
+    request<{ observation: ProactiveObservationRecord }>(
+      observationsUrl + '/' + encodeURIComponent(id) + '/ignore',
+      undefined,
+      body,
+    ),
   async load(session: PortalAuthSession, path: string, id: string | null, signal: AbortSignal) {
     const get = <T>(url: string) => request<T>(url, signal);
     const list = async <T>(url: string, enabled: boolean) => (enabled ? (await get<{ items: T[] }>(url)).items : []);
@@ -979,6 +1099,7 @@ const createPortalApi = (request: ReturnType<typeof scopedRequest>) => ({
       workPage,
       work,
       todos,
+      proactiveObservations,
       processes,
       knowledgeProposals,
       templates,
@@ -1020,14 +1141,22 @@ const createPortalApi = (request: ReturnType<typeof scopedRequest>) => ({
       view && ['/', '/works', '/works/detail', '/todos'].includes(path)
         ? get<TodoPage>(entry + 'todos' + team)
         : undefined,
+      view && (path === '/works' || path === '/todos')
+        ? list<ProactiveObservationRecord>(observationsUrl + team, true)
+            .then((items) =>
+              items.filter((o) => o.orgId === session.orgId && (!session.teamId || o.teamId === session.teamId)),
+            )
+            .catch(() => [])
+        : undefined,
       list<KnowledgeWebStateSnapshot['processTemplates'][number]>(
         knowledge + 'processes' + (path === '/knowledge' ? '?usage=30d' : ''),
         view && catalog,
       ),
-      list<NonNullable<KnowledgeWebStateSnapshot['changeProposals']>[number]>(
-        knowledge + 'change-proposals',
-        view && path === '/knowledge',
-      ),
+      path === '/todos'
+        ? list<ChangeProposal>(knowledge + 'change-proposals?status=pending', permissions.has('knowledge.edit')).catch(
+            () => [],
+          )
+        : list<ChangeProposal>(knowledge + 'change-proposals', view && path === '/knowledge'),
       list<KnowledgeWebStateSnapshot['specTemplates'][number]>(
         knowledge + 'spec-templates',
         view && path === '/knowledge',
@@ -1068,7 +1197,9 @@ const createPortalApi = (request: ReturnType<typeof scopedRequest>) => ({
           ? loadActivity(0, signal)
           : undefined,
       list<Policy>(policyUrl, governance),
-      list<Proposal>(policyUrl + '/proposals', governance),
+      path === '/todos'
+        ? list<Proposal>(policyUrl + '/proposals', permissions.has('policy.confirm')).catch(() => [])
+        : list<Proposal>(policyUrl + '/proposals', governance),
     ]);
     validateSummary(session, summary);
     const workList = workPage?.items ?? [];
@@ -1081,6 +1212,10 @@ const createPortalApi = (request: ReturnType<typeof scopedRequest>) => ({
         : [];
     return {
       permissions,
+      ...(proactiveObservations ? { proactiveObservations } : {}),
+      ...(path === '/todos'
+        ? { governanceProposals: proposalInbox(session, member, proposals, knowledgeProposals) }
+        : {}),
       canEditSharedKnowledge: effectivePermissions(session, orgAccess ?? access).has('knowledge.edit'),
       admin: await adminData(session, path, permissions, get, (url, body, method) =>
         request(url, undefined, body, undefined, method),
@@ -1091,7 +1226,7 @@ const createPortalApi = (request: ReturnType<typeof scopedRequest>) => ({
           ...r,
           orgId: session.orgId,
           scopeLabel: r.scopeRefId === session.orgId ? session.orgName : r.scopeRefId,
-          ruleSummary: r.rulePayload.maxAutonomyLevel ?? r.name,
+          ruleSummary: r.rulePayload?.maxAutonomyLevel ?? r.name,
           proposedAt: r.createdAt,
           decisionReason: r.decisionReason ?? null,
         })),

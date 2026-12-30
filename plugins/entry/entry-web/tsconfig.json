@@ -13,7 +13,8 @@
     { "path": "../../../packages/frontend-plugin-api" },
     { "path": "../../../packages/ui" },
     { "path": "../entry-common" },
-    { "path": "../../identity/identity-common" }
+    { "path": "../../identity/identity-common" },
+    { "path": "../../orchestration/orchestration-common" }
   ],
   "include": ["src/**/*.ts", "src/**/*.tsx"]
 }

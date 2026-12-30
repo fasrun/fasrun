@@ -18,6 +18,7 @@ import type { BudgetPolicyView } from './types.js';
 import { XINGHE_BUDGET_POLICIES } from './xinghe-governance-data.js';
 
 export interface AdminBudgetsPageProps {
+  readonly onOpenCostDetails?: () => void;
   readonly policies?: readonly BudgetPolicyView[];
   readonly readOnlyReason?: string;
   readonly canManageBudgets?: boolean;
@@ -44,6 +45,7 @@ function formatUsd(amount: number): string {
 }
 
 export function AdminBudgetsPage({
+  onOpenCostDetails,
   policies: initialPolicies,
   readOnlyReason,
   canManageBudgets = true,
@@ -141,9 +143,14 @@ export function AdminBudgetsPage({
             <span>预算与成本</span>
           </h1>
           <p style={{ margin: '4px 0 0', fontSize: '13px', color: 'var(--fasrun-color-text-secondary)' }}>
-            分层团队 API 预算限额（组织 → 团队 → 项目）、自动降级与超限放行；个人订阅独立统计且永不计入金额
+            治理视角：配置组织、团队与项目的分层预算红线、自动降级与超限放行策略。个人订阅独立统计，不计入金额。
           </p>
         </div>
+        {onOpenCostDetails && (
+          <Button variant="ghost" onClick={onOpenCostDetails}>
+            前往工作台查看实时消耗明细 →
+          </Button>
+        )}
         {!canManageBudgets ? (
           <span
             data-testid="c6-readonly-badge"

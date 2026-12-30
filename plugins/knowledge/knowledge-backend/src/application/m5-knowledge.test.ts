@@ -864,6 +864,11 @@ describe('SF-9 T006 M5 knowledge unit suite', () => {
           })
         ).statusCode,
       ).toBe(200);
+      const waiting = await server.inject({ method: 'GET', url: '/api/knowledge/v1/change-proposals?status=pending' });
+      expect(waiting.statusCode).toBe(200);
+      expect(waiting.json<{ items: { status: string }[] }>().items.every((row) => row.status === 'proposed')).toBe(
+        true,
+      );
       expect(
         (
           await server.inject({

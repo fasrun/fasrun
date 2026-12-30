@@ -2604,3 +2604,256 @@ it('preserves custom calendar dates across the three personal report requests', 
     vi.unstubAllGlobals();
   }
 });
+
+it('scopes proactive links and actions to the workbench without coupling discovery failures to works or todos', async () => {
+  const { portalApi } = await import('./web/api/portal-api.js');
+  const { TenantWorks } = await import('./web/TenantWorks.js');
+  const base = '/api/orchestration/v1/proactive/observations';
+  const item = {
+    id: 'obs/1',
+    orgId: session.orgId,
+    teamId: session.teamId,
+    status: 'pending',
+    title: '主干异常',
+    sourceSystem: 'github',
+    externalEventId: 'GH-1',
+    repo: 'org/app',
+    ruleName: '检查主干',
+    confidence: 'high',
+    payload: {},
+    createdAt: '2026-12-31T08:00:00Z',
+  };
+  let manage = false,
+    offline = false;
+  const calls: string[] = [];
+  const writes: unknown[] = [];
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async (url: string, options: RequestInit) => {
+      calls.push(url);
+      const path = url.split('?')[0]!;
+      if (path.endsWith('/me/scopes')) return Response.json(session.scopes);
+      if (path.endsWith('/me/profile')) return Response.json({ member: { orgId: org.orgId, name: 'test' } });
+      if (path.endsWith('/me/permissions'))
+        return Response.json({
+          orgId: org.orgId,
+          memberId: org.memberId,
+          effective: {
+            permissions: (manage ? ['work.view', 'automation.manage'] : ['work.view']).map((permission) => ({
+              permission,
+              allowed: true,
+            })),
+          },
+        });
+      if (path.endsWith('/search'))
+        return Response.json({
+          groups: [{ items: [{ entityType: 'observation', entityId: item.id, teamId: item.teamId }] }],
+        });
+      if (path === base)
+        return offline
+          ? new Response(null, { status: 503 })
+          : Response.json({
+              items: [item, { ...item, id: 'other', teamId: 'team-b' }, { ...item, id: 'done', status: 'ignored' }],
+            });
+      if (path.startsWith(base + '/')) {
+        writes.push([path, options.method, await new Response(options.body).json()]);
+        return Response.json({
+          observation: { ...item, status: path.endsWith('/ignore') ? 'ignored' : 'converted' },
+          work: { id: 'wrk_1', workKey: 'WRK-111' },
+        });
+      }
+      if (path.endsWith('/workbench-summary')) return new Response(null, { status: 503 });
+      return Response.json({ items: [] });
+    }),
+  );
+  const el = document.createElement('div');
+  document.body.appendChild(el);
+  const root = createRoot(el);
+  const signal = new AbortController().signal;
+  const load = (path: string) => portalApi.load(session, path, null, signal);
+  const refresh = vi.fn(),
+    notify = vi.fn<(message: string, tone: string, action?: { label: string; run: () => void }) => void>(),
+    openWork = vi.fn(),
+    navigate = vi.fn();
+  const render = async (path: string) => {
+    const data = await load(path);
+    act(() => {
+      root.render(
+        <TenantWorks
+          key={path}
+          data={data}
+          session={session}
+          busy={false}
+          workId={null}
+          workTab="spec"
+          path={path}
+          onDirtyChange={vi.fn()}
+          openConnections={vi.fn()}
+          run={vi.fn()}
+          {...{ refresh, notify, openWork, navigate }}
+        />,
+      );
+    });
+  };
+  const click = async (text: string) =>
+    act(async () => {
+      [...document.querySelectorAll('button')].find((b) => b.textContent?.includes(text))!.click();
+      await Promise.resolve();
+    });
+  try {
+    expect((await portalApi.search(org.orgId, session.teamId, '主干', signal))[0]?.path).toBe(
+      '/works?tab=proactive&observation=obs%2F1',
+    );
+    await render('/todos');
+    expect(el.querySelector('.ib-filters')?.textContent).not.toContain('主动发现');
+    manage = true;
+    await render('/todos');
+    expect(el.querySelector('.ib-filters')?.textContent).toMatch(/主动发现\s*1/);
+    await click('主动发现');
+    await click('忽略');
+    const reason = document.querySelector<HTMLTextAreaElement>('[role=dialog] textarea')!;
+    act(() => {
+      Reflect.set(HTMLTextAreaElement.prototype, 'value', '  误报  ', reason);
+      reason.dispatchEvent(new Event('input', { bubbles: true }));
+    });
+    await click('确认忽略');
+    expect(el.querySelector('.ib-filters')?.textContent).not.toContain('主动发现');
+    expect(writes).toEqual([[base + '/obs%2F1/ignore', 'POST', { reason: '误报' }]]);
+    await render('/works');
+    await click('主动发现');
+    await click('配置主动规则');
+    expect(navigate).toHaveBeenCalledWith('/admin/team/proactive?team=team-a&org=org-a');
+    await click('转为工作');
+    expect(el.querySelector('[data-testid=work-filter-proactive]')?.textContent).toBe('主动发现0');
+    expect(writes[1]).toEqual([base + '/obs%2F1/convert', 'POST', { workType: 'feature' }]);
+    expect(refresh).toHaveBeenCalledTimes(2);
+    expect(notify).toHaveBeenCalledWith(
+      '已转为工作 · WRK-111',
+      'success',
+      expect.objectContaining({ label: '打开工作' }),
+    );
+    notify.mock.lastCall?.[2]?.run();
+    expect(openWork).toHaveBeenCalledWith('wrk_1');
+    expect(calls.filter((url) => url === base + '?teamId=team-a')).toHaveLength(3);
+    offline = true;
+    for (const path of ['/works', '/todos']) expect((await load(path)).proactiveObservations).toEqual([]);
+  } finally {
+    act(() => root.unmount());
+    el.remove();
+    vi.unstubAllGlobals();
+  }
+});
+
+it('bounds governance shortcuts to the managed team and carries scope through the selected destination', async () => {
+  const { governanceShortcuts } = await import('./web/config-window.js');
+  const navigate = vi.fn();
+  const grants = new Set(['observe.view', 'insight.usage_view', 'budget.manage', 'schedule.dispatch']);
+  const owner: PortalAuthSession = {
+    ...session,
+    scopes: { ...session.scopes, adminScopes: [{ ...org, orgRoles: ['org_admin'] }] },
+  };
+  const links = governanceShortcuts(owner, grants, navigate);
+  links.onOpenNodeGovernance!();
+  links.onOpenBudgetConfig!();
+  links.onOpenUsageInsights!();
+  links.onOpenTraces!('wrk/a');
+  const all = governanceShortcuts({ ...owner, teamId: null }, grants, navigate);
+  all.onOpenBudgetConfig!();
+  all.onOpenUsageInsights!();
+  expect(navigate.mock.calls).toEqual([
+    ['/admin/team/nodes?team=team-a&org=org-a'],
+    ['/admin/team/budgets?team=team-a&org=org-a'],
+    ['/admin/team/usage-insights?team=team-a&org=org-a'],
+    ['/admin/team/traces?team=team-a&work=wrk%2Fa&org=org-a'],
+    ['/admin/budgets?org=org-a'],
+    ['/admin/usage-insights?org=org-a'],
+  ]);
+  expect(governanceShortcuts(session, new Set(['insight.usage_view', 'observe.view']), navigate)).toEqual({});
+  expect(governanceShortcuts(owner, new Set(), navigate)).toEqual({});
+  expect(governanceShortcuts(owner, grants, navigate, 'team-b').onOpenTraces).toBeUndefined();
+});
+
+it('loads only reviewable proposals with independent failure handling and sends the correct approval payload', async () => {
+  const { portalApi } = await import('./web/api/portal-api.js');
+  const policies = '/api/governance/v1/security-policies/proposals',
+    changes = '/api/knowledge/v1/change-proposals';
+  const calls: string[] = [],
+    writes: unknown[] = [];
+  let allow = false,
+    unavailable = '';
+  const base = { orgId: org.orgId, status: 'proposed', createdAt: '2026-12-31T00:00:00Z' };
+  const policy = {
+    ...base,
+    id: 'p/a',
+    scopeType: 'organization',
+    scopeRefId: org.orgId,
+    proposedBy: org.memberId,
+    name: '组织基线',
+    proposalCode: 'SP-1',
+    rulePayload: { excludedPaths: ['.env'] },
+  };
+  const change = {
+    ...base,
+    id: 'k/a',
+    title: '调整超时',
+    createdBy: 'mem_other',
+    proposedByName: '刘新',
+    rationale: '降低误报',
+    targetKind: 'process_template',
+    targetRef: '验收',
+    proposedPayload: { gateTimeoutHours: 48 },
+  };
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async (url: string, options: RequestInit) => {
+      calls.push(url);
+      const path = url.split('?')[0]!;
+      if (options.method === 'POST') {
+        writes.push([url, await new Response(options.body).json()]);
+        return Response.json({});
+      }
+      if (path.endsWith('/me/scopes')) return Response.json(session.scopes);
+      if (path.endsWith('/me/profile')) return Response.json({ member: { orgId: org.orgId, name: '陈月' } });
+      if (path.endsWith('/me/permissions'))
+        return Response.json({
+          orgId: org.orgId,
+          memberId: org.memberId,
+          effective: {
+            permissions: (allow ? ['work.view', 'policy.confirm', 'knowledge.edit'] : ['work.view']).map(
+              (permission) => ({ permission, allowed: true }),
+            ),
+          },
+        });
+      if (path === unavailable || path.endsWith('/workbench-summary')) return new Response(null, { status: 503 });
+      if (path === policies) return Response.json({ items: [policy, { ...policy, status: 'confirmed' }] });
+      if (path === changes) return Response.json({ items: [change, { ...change, status: 'approved' }] });
+      return Response.json({ items: [] });
+    }),
+  );
+  try {
+    const load = async () =>
+      (await portalApi.load(session, '/todos', null, new AbortController().signal)).governanceProposals;
+    expect(await load()).toEqual([]);
+    expect(calls.some((c) => c.startsWith(policies) || c.startsWith(changes))).toBe(false);
+    allow = true;
+    expect(await load()).toMatchObject([
+      { kind: 'security_policy', proposedById: org.memberId, summary: '排除路径 · .env' },
+      { kind: 'knowledge_change', proposedBy: '刘新' },
+    ]);
+    expect(calls).toContain(changes + '?status=pending');
+    unavailable = policies;
+    expect(await load()).toMatchObject([{ kind: 'knowledge_change' }]);
+    unavailable = changes;
+    expect(await load()).toMatchObject([{ kind: 'security_policy' }]);
+    await portalApi.confirmSecurityPolicyProposal(policy.id, ' 批准 ');
+    await portalApi.rejectSecurityPolicyProposal(policy.id);
+    await portalApi.reviewProposal(change.id, 'approve', '同意');
+    expect(writes).toEqual([
+      [policies + '/p%2Fa/confirm', { reason: '批准' }],
+      [policies + '/p%2Fa/reject', {}],
+      [changes + '/k%2Fa/approve', { reviewNote: '同意' }],
+    ]);
+  } finally {
+    vi.unstubAllGlobals();
+  }
+});

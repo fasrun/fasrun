@@ -1,5 +1,7 @@
 import { PullRequestLink } from '@fasrun/ui';
 import {
+  mergeDecisionLabel,
+  mergeGuardLabel,
   eligibleModels,
   type WorkExecutor,
   StepExecutorSchema,
@@ -139,12 +141,14 @@ export function diffTotals(diffStat?: string) {
   return { inserted, deleted };
 }
 export function ReviewList({
+  onOpenMergeRules,
   work,
   layers,
   context,
   onRefresh,
   openRun,
 }: Omit<Props, 'work'> & {
+  onOpenMergeRules?: (() => void) | undefined;
   openRun?: (id: string) => void;
   work: Pick<DetailedWorkModel, 'reviewPrs'>;
   onRefresh?: () => void;
@@ -400,7 +404,7 @@ export function ReviewList({
             return (
               <div className="wi-line" key={file}>
                 <code>{file}</code>
-                {context?.riskAssessment?.signals.some(
+                {context?.riskAssessment?.signals?.some(
                   (signal) => signal.value === file && signal.name.includes('高风险路径'),
                 ) && <small className="wd-warning">高风险路径</small>}
                 {stat && (
@@ -422,7 +426,7 @@ export function ReviewList({
           {delivery.prSkippedReason && <p>{delivery.prSkippedReason}</p>}
         </section>
       )}
-      {context && <ReviewDetails context={context} refresh={() => onRefresh?.()} />}
+      {context && <ReviewDetails onOpenMergeRules={onOpenMergeRules} context={context} refresh={() => onRefresh?.()} />}
       {context?.runs?.some((r) => r.stageRole) && (
         <details className="wi-card">
           <summary>各阶段执行器与模型</summary>
@@ -544,7 +548,15 @@ export function ExecutionChecks({ context }: { context: InspectorContext }) {
   );
 }
 
-function ReviewDetails({ context, refresh }: { context: InspectorContext; refresh: () => void }) {
+function ReviewDetails({
+  context,
+  refresh,
+  onOpenMergeRules,
+}: {
+  context: InspectorContext;
+  refresh: () => void;
+  onOpenMergeRules?: (() => void) | undefined;
+}) {
   const { riskAssessment: r, aiReview: ai } = context;
   const [reason, setReason] = useState('');
   const [state, setState] = useState<'idle' | 'sending' | 'error'>('idle');
@@ -567,15 +579,32 @@ function ReviewDetails({ context, refresh }: { context: InspectorContext; refres
         <section className="wi-card">
           <h3>
             风险分级合并评分
-            <span className="wi-right wd-pill" data-ok={r.autoMerged || r.ruleReleased}>
+            {onOpenMergeRules && (
+              <button type="button" className="wi-right" onClick={onOpenMergeRules}>
+                配置自动合并规则 ↗
+              </button>
+            )}
+          </h3>
+          <div className="wi-line">
+            <span
+              className="wd-pill"
+              data-ok={r.decision ? r.decision === 'auto_approved' : r.autoMerged || r.ruleReleased}
+            >
               风险分 {r.riskScore} ·{' '}
               {({ high: '高风险', medium: '中风险', low: '低风险' } as Record<string, string>)[r.riskLevel] ??
                 r.riskLevel}{' '}
               · 阈值 {r.threshold}
               {r.autoMergeRule && ' · ' + r.autoMergeRule.name + ' v' + r.autoMergeRule.version} ·{' '}
-              {r.autoMerged ? '已自动合并' : r.ruleReleased ? '规则已放行，等待合并' : '未自动放行'}
+              {mergeDecisionLabel(r)}
             </span>
-          </h3>
+          </div>
+          {!!r.reasons?.length && (
+            <ul aria-label="强制人工审批原因" style={{ color: 'var(--fasrun-color-warning)' }}>
+              {r.reasons.map((reason, i) => (
+                <li key={i}>{mergeGuardLabel(reason)}</li>
+              ))}
+            </ul>
+          )}
           <div className="wi-line wd-risk">
             <span>
               确定性下限 <b>{r.deterministicFloor}</b>
@@ -587,7 +616,7 @@ function ReviewDetails({ context, refresh }: { context: InspectorContext; refres
                 {r.aiReviewDelta}
               </b>
             </span>
-            {r.signals.map((signal, i) => (
+            {r.signals?.map((signal, i) => (
               <span key={i} data-level={signal.level}>
                 {signal.name}{' '}
                 <b>

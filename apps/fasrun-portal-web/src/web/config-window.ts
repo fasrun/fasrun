@@ -217,3 +217,49 @@ export function configWindow(
   } as const;
 }
 export type ConfigWindow = ReturnType<typeof configWindow>;
+
+// Translate effective API capabilities into navigation keys only. Writes still require the original grants.
+export function navigationPermissions(grants: Iterable<string>) {
+  const keys = new Set(grants);
+  if (keys.has('schedule.dispatch') && keys.has('observe.view')) {
+    keys.add('dispatch.view');
+    keys.add('node.view');
+  }
+  if (keys.has('plugin.approve') || keys.has('plugin.security_review')) keys.add('plugin.view');
+  if (keys.has('env_template.manage') || keys.has('member.manage')) keys.add('env_template.view');
+  return keys;
+}
+
+// A workbench permission alone does not grant access to a team's configuration surface.
+export function governanceShortcuts(
+  session: PortalAuthSession,
+  permissions: ReadonlySet<string>,
+  navigate: (path: string) => void,
+  teamId = session.teamId,
+) {
+  const { orgId } = session;
+  const org = session.scopes.adminScopes.find((o) => o.orgId === orgId);
+  const teams = managedTeams(org);
+  const available = teamId ? teams.filter((t) => t.teamId === teamId) : teams;
+  const canManageTeam = available.length > 0;
+  const usage =
+    canManageTeam && (org?.orgRoles.includes('org_admin') || available.some((t) => t.roles.includes('team_lead')));
+  const nav = navigationPermissions(permissions);
+  function open(page: string, work?: string) {
+    const params = new URLSearchParams();
+    if (teamId) params.set('team', teamId);
+    if (work) params.set('work', work);
+    if (orgId) params.set('org', orgId);
+    navigate(
+      (teamId || page === 'nodes' || page === 'traces' ? '/admin/team/' : '/admin/') +
+        page +
+        (params.size ? '?' + params.toString() : ''),
+    );
+  }
+  return {
+    ...(canManageTeam && nav.has('node.view') ? { onOpenNodeGovernance: () => open('nodes') } : {}),
+    ...(permissions.has('budget.manage') ? { onOpenBudgetConfig: () => open('budgets') } : {}),
+    ...(usage && permissions.has('insight.usage_view') ? { onOpenUsageInsights: () => open('usage-insights') } : {}),
+    ...(canManageTeam && permissions.has('observe.view') ? { onOpenTraces: (id: string) => open('traces', id) } : {}),
+  };
+}

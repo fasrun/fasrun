@@ -57,8 +57,8 @@ export function useShell(initialAssistant: boolean, initialDirty: boolean) {
   // Transient feedback belongs to the toast stack. SystemBanner is reserved for ongoing conditions.
   const sequence = useRef(0);
   const notify = useCallback(
-    (message: string, tone: ShellToast['tone'] = 'success') => {
-      toast({ id: 'notice-' + ++sequence.current, tone, message });
+    (message: string, tone: ShellToast['tone'] = 'success', action?: ShellToast['action']) => {
+      toast({ id: 'notice-' + ++sequence.current, tone, message, ...(action ? { action } : {}) });
     },
     [toast],
   );

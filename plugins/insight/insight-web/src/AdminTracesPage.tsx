@@ -19,6 +19,7 @@ const textAttribute = (value: unknown) => (typeof value === 'string' ? value : '
 type TraceStatusFilter = 'all' | 'error' | 'running' | 'ok';
 
 export interface AdminTracesPageProps {
+  readonly onOpenWork?: (workId: string) => void;
   readonly state: InsightTracesStateSnapshot;
   readonly actions?: InsightTracesActions;
   readonly initialWorkFilter?: string;
@@ -32,11 +33,13 @@ const TRACE_STATUS_META = {
 } as const;
 
 export function AdminTracesPage({
+  onOpenWork,
   state,
   actions,
   initialWorkFilter = '',
   initialTraceId = null,
 }: AdminTracesPageProps) {
+  const openWork = onOpenWork ?? actions?.onOpenWorkDetail;
   const [query, setQuery] = useState(initialWorkFilter);
   const [statusFilter, setStatusFilter] = useState<TraceStatusFilter>('all');
   const [selectedTraceId, setSelectedTraceId] = useState<string | null>(initialTraceId);
@@ -379,12 +382,12 @@ export function AdminTracesPage({
                     data-testid="trace-jump-execution-btn"
                     onClick={() => actions.onOpenExecutionDetail?.(activeTrace.executionId)}
                   >
-                    打开执行详情（B5）
+                    打开执行详情
                   </Button>
                 ) : null}
-                {actions?.onOpenWorkDetail ? (
-                  <Button variant="ghost" onClick={() => actions.onOpenWorkDetail?.(activeTrace.workId)}>
-                    返回工作详情（B4）
+                {activeTrace.workId && openWork ? (
+                  <Button variant="ghost" onClick={() => openWork(activeTrace.workId)}>
+                    查看工作详情 →
                   </Button>
                 ) : null}
               </div>

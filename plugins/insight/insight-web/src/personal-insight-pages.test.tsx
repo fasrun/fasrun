@@ -470,3 +470,27 @@ it('keeps a custom reporting interval on refresh and links the single-day cost f
     feed.close();
   }
 });
+
+it('only shows permitted governance links in delivery and cost controls', () => {
+  const budget = vi.fn(),
+    usage = vi.fn();
+  const ui = render(
+    <>
+      <PersonalCostsPage report={computePersonalCosts(input)} />
+      <PersonalAnalyticsPage report={computePersonalAnalytics(input)} />
+      <PersonalCostsPage report={computePersonalCosts(input)} onOpenBudgetConfig={budget} />
+      <PersonalAnalyticsPage report={computePersonalAnalytics(input)} onOpenUsageInsights={usage} />
+    </>,
+  );
+  try {
+    for (const label of ['配置预算红线', '合规归因与 CSV 导出']) {
+      const matching = [...ui.div.querySelectorAll('button')].filter((b) => b.textContent?.includes(label));
+      expect(matching).toHaveLength(1);
+      act(() => matching[0]!.click());
+    }
+    expect(budget).toHaveBeenCalledOnce();
+    expect(usage).toHaveBeenCalledOnce();
+  } finally {
+    ui.close();
+  }
+});

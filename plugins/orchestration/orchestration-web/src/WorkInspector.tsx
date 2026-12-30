@@ -1,3 +1,4 @@
+import type { MergeAssessmentDecision } from '@fasrun/plugin-orchestration-common';
 import type { WorkCreateOptions, StepExecutor, WorkExecutor } from '@fasrun/plugin-orchestration-common';
 import { ControlFlow, PlanSide, workflowTitle, type Flow } from './WorkControlFlow.js';
 import { activityLabel, runModel } from './run-model.js';
@@ -117,6 +118,8 @@ export interface InspectorContext {
     reviewers: { name: string; role: string; status: string }[];
   }[];
   riskAssessment?: {
+    decision?: MergeAssessmentDecision;
+    reasons?: readonly string[];
     riskScore: number;
     riskLevel: string;
     autoMerged: boolean;
@@ -124,7 +127,7 @@ export interface InspectorContext {
     threshold: number;
     deterministicFloor: number;
     aiReviewDelta: number;
-    autoMergeRule?: { name: string; version: string };
+    autoMergeRule?: { name: string; version: string } | null;
     signals: { name: string; value: string; delta: number; level: string }[];
   } | null;
   aiReview?: {
@@ -765,6 +768,8 @@ export function WorkInspector({
   initialRunId,
   startFull = true,
   editRevision,
+  onOpenTraces,
+  onOpenMergeRules,
   onInspectDetail,
   onEditWork,
   onCopyWork,
@@ -781,6 +786,8 @@ export function WorkInspector({
   startFull?: boolean;
   onCopyWork?: ((id: string) => void) | undefined;
   onEditWork?: ((id: string) => void) | undefined;
+  onOpenTraces?: ((workId: string) => void) | undefined;
+  onOpenMergeRules?: (() => void) | undefined;
   onInspectDetail?: ((id: string, tab: WorkDetailTabKey, runId?: string) => () => void) | undefined;
   editRevision?: number | undefined;
   close: () => void;
@@ -1048,6 +1055,11 @@ export function WorkInspector({
   };
   const workAction = (
     <>
+      {runList && onOpenTraces && (
+        <button type="button" onClick={() => onOpenTraces(work.id)}>
+          查看完整执行链路（Trace）↗
+        </button>
+      )}
       {archived && onCopyWork && (
         <button
           className={full ? 'wi-brand' : undefined}
@@ -1483,6 +1495,7 @@ export function WorkInspector({
                     <WorkPlan openRun={openRun} work={work} context={context} />
                   ) : tab === 'review' ? (
                     <ReviewList
+                      onOpenMergeRules={onOpenMergeRules}
                       openRun={openRun}
                       onRefresh={() => retry((n) => n + 1)}
                       context={context}
