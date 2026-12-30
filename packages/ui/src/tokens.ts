@@ -323,7 +323,7 @@ span.fr-select-list[role=listbox]{position:fixed;inset:auto;margin:0;box-sizing:
 @media(max-width:720px){.fr-banner{flex-wrap:wrap;padding:8px 12px;gap:6px}.fr-banner-copy{flex-wrap:wrap;gap:4px 9px;flex:1 1 200px}.fr-banner-copy>strong+span{flex-basis:100%}.fr-banner-actions{margin-left:auto}}
 @media(prefers-reduced-motion:reduce){.fr-banner{animation:none}}
 .fr-toast span{flex:1}
-.fr-toasts{position:fixed;top:max(16px,env(safe-area-inset-top));right:max(16px,env(safe-area-inset-right));display:grid;justify-items:end;gap:8px;z-index:1600;pointer-events:none}
+.fr-toasts{position:fixed;top:calc(var(--fasrun-topbar-h) + 16px + env(safe-area-inset-top, 0px));right:max(16px,env(safe-area-inset-right));display:grid;justify-items:end;gap:8px;z-index:1600;pointer-events:none}
 .fr-toast{pointer-events:auto;overflow-wrap:anywhere}
 .fr-toast,.fr-drawer,.fr-dialog{box-sizing:border-box;background:var(--fasrun-bg-surface);color:var(--fasrun-color-text-primary);box-shadow:var(--fasrun-shadow-lg);border-radius:var(--fasrun-radius,3px);overflow:hidden}
 .fr-toast{position:relative;width:min(360px,calc(100vw - 32px - env(safe-area-inset-right) - env(safe-area-inset-left)));animation:fr-in .2s;transition:color .2s}

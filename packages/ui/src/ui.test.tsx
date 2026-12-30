@@ -34,6 +34,12 @@ import {
   WORK_STATUS_META,
 } from './index.js';
 
+it('anchors global toasts below the toolbar and respects the safe area', () => {
+  expect(FASRUN_TOKENS_CSS).toMatch(
+    /\.fr-toasts\{[^}]*top:calc\(var\(--fasrun-topbar-h\) \+ 16px \+ env\(safe-area-inset-top, 0px\)\)/,
+  );
+});
+
 function renderElement(node: ReactElement): { container: HTMLDivElement; unmount: () => void } {
   const container = document.createElement('div');
   document.body.appendChild(container);
