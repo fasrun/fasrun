@@ -12,7 +12,8 @@ const credentials = { appId: 'cli_test', appSecret: 'secret', international: fal
 function setup() {
   const seen = new Set<string>();
   const list = vi.fn().mockResolvedValue([ref]);
-  const warn = vi.fn(),
+  const onEvent = vi.fn(),
+    warn = vi.fn(),
     action = vi.fn().mockResolvedValue(answer),
     question = vi.fn();
   const start = vi.fn(),
@@ -24,6 +25,7 @@ function setup() {
     credentials: () => Promise.resolve(credentials),
     active: () => Promise.resolve(true),
     warn,
+    onEvent,
     factory,
     hooks: {
       claim(org, id, event) {
@@ -41,7 +43,7 @@ function setup() {
     },
   });
   manager.start();
-  return { list, manager, warn, start, close, factory, action, question, state };
+  return { list, manager, warn, start, close, factory, action, question, state, onEvent };
 }
 afterEach(() => vi.useRealTimers());
 
@@ -85,13 +87,14 @@ it('starts once, hot swaps versions, rejects obsolete listeners, retries termina
 });
 
 it('uses the SDK dispatcher for v2 callbacks, returns the updated card, and deduplicates both event types through the inbox', async () => {
-  const { manager, factory, question, action, warn } = setup();
+  const { manager, factory, question, action, warn, onEvent } = setup();
   try {
     await manager.refresh();
     const dispatcher = await createEventDispatcher(factory.mock.calls[0]![1]);
     const invoke = (event_type: string, event_id: string, event: object, app_id = 'cli_test') =>
       dispatcher.invoke({ schema: '2.0', header: { app_id, event_type, event_id }, event }, { needCheck: false });
     expect(await invoke('card.action.trigger', 'evt', card, 'cli_wrong')).toMatchObject({ toast: { type: 'error' } });
+    expect(onEvent).not.toHaveBeenCalled();
     action.mockRejectedValueOnce(Error('secret'));
     expect(await invoke('card.action.trigger', 'evt', card)).toMatchObject({ toast: { type: 'error' } });
     expect(JSON.stringify(warn.mock.calls)).not.toContain('secret');
@@ -121,6 +124,8 @@ it('uses the SDK dispatcher for v2 callbacks, returns the updated card, and dedu
       });
     await expect(message('oc_denied')).rejects.toThrow('dispatch failed');
     await Promise.all([message('oc_allowed'), message('oc_allowed')]);
+    expect(onEvent).toHaveBeenCalledWith('card.action.trigger', ref);
+    expect(onEvent).toHaveBeenCalledWith('im.message.receive_v1', ref);
     expect(question).toHaveBeenCalledExactlyOnceWith(
       expect.objectContaining({ text: '@Fasrun 问题', chatId: 'oc_allowed', senderOpenId: 'ou_a' }),
     );

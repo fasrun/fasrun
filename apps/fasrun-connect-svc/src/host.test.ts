@@ -498,9 +498,11 @@ it('discovers WebSocket integrations at boot, opens encrypted credentials only o
     return resolved;
   });
   const core = await mockCore.listen({ port: 0, host: '127.0.0.1' });
+  const logger = pino({ level: 'silent' });
+  const info = vi.spyOn(logger, 'info');
   const host = createConnectHost({
     env: { FASRUN_CONNECT_CORE_URL: core, FASRUN_CONNECT_INTERNAL_TOKEN: token, FASRUN_CONNECT_MASTER_KEY: master },
-    logger: silent,
+    logger,
     feishuSocketFactory: factory,
   });
   try {
@@ -527,6 +529,9 @@ it('discovers WebSocket integrations at boot, opens encrypted credentials only o
         action: { value: { todoId: 'todo_a' } },
       }),
     ).toEqual(resolved);
+    expect(info.mock.calls.filter(([, message]) => message === '收到飞书长连接事件')).toEqual([
+      [{ eventType: 'card.action.trigger', orgId: ref.orgId, integrationId: ref.integrationId }, '收到飞书长连接事件'],
+    ]);
     expect(action).toHaveBeenCalledWith(
       expect.objectContaining({ orgId: 'org_a', integrationId: 'int_a', openId: 'ou_a', messageId: 'om_a' }),
     );

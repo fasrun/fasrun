@@ -1514,7 +1514,7 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
       if (entry.channel === 'email') return mail.deliver(entry);
       if (entry.channel !== 'feishu') return 'skipped';
       const member = await identityDirectoryRepo.getMemberById(orgId, recipientMemberId);
-      if (!member || member.deactivatedAt) return 'skipped';
+      if (!member || member.deactivatedAt || member.suspended) return 'skipped';
       if (
         !(await canDeliverFeishuBatch(batch, (topic) => entryRepository.getPreference(orgId, recipientMemberId, topic)))
       )
@@ -6449,18 +6449,15 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
         const clarification = todo.kind === 'needs_human' || todo.kind === 'waiting_input';
         const selfApproval =
           !clarification && (actorId === work.triggerMemberId || actorId === gate?.metadata['taskTriggerMemberId']);
-        // The inbox policy grants a sole active organization admin the human gate.
-        // Budget releases always require an independent approver.
-        const soloApproval =
-          selfApproval &&
-          (await loadApprovalPolicy(orgId))(
-            work,
-            todo.kind === 'release_approval' ? 'budget' : todo.kind === 'spec_review' ? 'spec' : 'merge',
-          ).soloAdmin === actorId;
-        if (selfApproval && !soloApproval) return deny('触发人不能审批自己的工作');
+        // Match inbox ownership, including spec PR gates and fallback approvers.
+        // A budget release never inherits a human gate's solo-admin exception.
+        const gateKind = todo.kind === 'spec_review' && !requiresPrApproval(todo, steps) ? 'spec' : 'merge';
+        const policy = ['merge_approval', 'spec_review', 'acceptance'].includes(todo.kind)
+          ? (await loadApprovalPolicy(orgId))(work, gateKind)
+          : undefined;
+        if (selfApproval && policy?.soloAdmin !== actorId) return deny('触发人不能审批自己的工作');
         const permissions: string[] = [];
-        if (soloApproval && ['merge_approval', 'spec_review', 'acceptance'].includes(todo.kind)) {
-          // Approval comes from the policy above. Still enforce visibility and the live assignment below.
+        if (policy?.soloAdmin === actorId || policy?.approvers.includes(actorId)) {
           permissions.push('work.view');
         } else if (todo.kind === 'spec_review') {
           const layers = (await specRepo.listSpecLayersByWork(orgId, work.id)).filter((l) => l.status === 'in_review');
@@ -6568,7 +6565,7 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
           return reply.status(404).send({ error: 'Feishu account not linked' });
         }
         const memberRecord = await identityDirectoryRepo.getMemberById(query.orgId, link.memberId);
-        if (!memberRecord || memberRecord.deactivatedAt !== null) {
+        if (!memberRecord || memberRecord.deactivatedAt !== null || memberRecord.suspended) {
           return reply.status(404).send({ error: 'Linked member not active' });
         }
         return reply.status(200).send({
@@ -6598,7 +6595,7 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
           return reply.code(403).send({ error: '缺少群成员' });
         for (const id of new Set([payload.senderMemberId, ...payload.participantMemberIds])) {
           const member = await identityDirectoryRepo.getMemberById(orgId, id);
-          if (!member || member.deactivatedAt) return reply.code(403).send({ error: '成员不可用' });
+          if (!member || member.deactivatedAt || member.suspended) return reply.code(403).send({ error: '成员不可用' });
         }
 
         const answer = await assistantService.answerFeishuQuestion({

@@ -1105,7 +1105,7 @@ describe('Context-Aware Assistant (B7) & Feishu Read-Only Q&A Integration (SF-8 
   });
 });
 
-it('delivers compulsory decision cards, rejects unauthorized callbacks and refreshes both resolution paths', async () => {
+async function setupFeishuCards(blockUpdates?: Promise<void>) {
   const internalToken = randomBytes(24).toString('hex');
   const sim = await createFeishuSimulator({
     expectedAppId: 'cli_test',
@@ -1114,9 +1114,8 @@ it('delivers compulsory decision cards, rejects unauthorized callbacks and refre
   });
   simulators.push(sim);
   const server = Fastify();
-  const allowPatch = Promise.withResolvers<void>();
   server.addHook('onRequest', async (request) => {
-    if (request.url.endsWith('/update-card')) await allowPatch.promise;
+    if (request.url.endsWith('/update-card')) await blockUpdates;
   });
   registerFeishuInternalRoutes(server, {
     internalToken,
@@ -1127,7 +1126,7 @@ it('delivers compulsory decision cards, rejects unauthorized callbacks and refre
   try {
     const sentAt = new Date('2026-12-30T07:40:00Z');
     const stack = await setupAssistantStack({ internalToken, connectUrl, clock: () => sentAt });
-    const { host, directory, orgA, regularMember, teamAlpha, teamLead, secAdmin1, work, authz, directoryRepo } = stack;
+    const { host, orgA, teamAlpha, work } = stack;
     const orgId = orgA.id,
       teamId = teamAlpha.id,
       actorId = stack.orgAdmin.id;
@@ -1151,6 +1150,161 @@ it('delivers compulsory decision cards, rejects unauthorized callbacks and refre
       },
     });
     const integrationId = integration.id;
+    const link = (memberId: string) =>
+      stack.directory.linkExternalAccount({
+        orgId,
+        actorId,
+        memberId,
+        provider: 'feishu',
+        externalUserId: 'ou_' + memberId,
+        requestId: newId('req'),
+      });
+    const createMerge = (memberId: string) =>
+      host.todoNotificationService.createTodo({
+        orgId,
+        teamId,
+        actorId,
+        requestId: newId('req'),
+        workId: work.id,
+        gateId: newId('gat'),
+        kind: 'merge_approval',
+        title: '合并订单修复',
+        assigneeMemberIds: [memberId],
+        decisionCard: {
+          blockingReason: ' ',
+          allowFreeTextAnswer: false,
+          options: [{ id: 'approve', value: 'approved', label: '批准' }],
+        },
+      });
+    const headers = { [FEISHU_INTERNAL_TOKEN_HEADER]: internalToken };
+    return {
+      stack,
+      server,
+      sim,
+      storeClient,
+      integrationId,
+      orgId,
+      actorId,
+      teamId,
+      headers,
+      link,
+      createMerge,
+      svc: host.todoNotificationService,
+    };
+  } catch (error) {
+    await server.close();
+    throw error;
+  }
+}
+
+it('lets a non-triggering org admin approve and refresh a Feishu merge card when no merge approver is assigned', async () => {
+  const { stack, server, sim, integrationId, orgId, teamId, headers, link, createMerge, svc } =
+    await setupFeishuCards();
+  try {
+    const admin = stack.orgAdmin.id;
+    expect(stack.work.triggerMemberId).not.toBe(admin);
+    const grant = await stack.authz.check({
+      orgId,
+      principalId: admin,
+      principalKind: 'member',
+      permission: 'pr.merge',
+      scope: { orgId, teamId, projectId: stack.work.projectId },
+      resource: { triggerMemberId: stack.work.triggerMemberId, workId: stack.work.id },
+      requestId: newId('req'),
+    });
+    expect(grant.allowed).toBe(false);
+    await link(admin);
+    const todo = await createMerge(admin);
+    await svc.dispatchPendingOutbox(orgId);
+    const messageId = (await svc.getTodo(orgId, todo.id))!.externalCardRefs[0]!.messageId!;
+    const result = await stack.host.backend.server.inject({
+      method: 'POST',
+      url: '/internal/entry/v1/feishu/card-action',
+      headers,
+      payload: {
+        orgId,
+        integrationId,
+        openId: 'ou_' + admin,
+        messageId,
+        value: {
+          todoId: todo.id,
+          workId: todo.workId,
+          gateId: todo.gateId,
+          optionId: 'approve',
+          optionValue: 'approved',
+        },
+      },
+    });
+    expect(result.json()).toMatchObject({
+      toast: { type: 'success' },
+      card: { type: 'raw', data: { header: { template: 'green' } } },
+    });
+    expect(await svc.getTodo(orgId, todo.id)).toMatchObject({ resolvedBy: admin, resolvedChannel: 'feishu' });
+    await vi.waitFor(() => expect(sim.getMessage(messageId)?.card).toMatchObject({ header: { template: 'green' } }));
+  } finally {
+    await server.close();
+  }
+});
+
+it('skips queued Feishu cards and refuses assistant lookups after member suspension', async () => {
+  const { stack, server, sim, orgId, headers, link, createMerge, svc } = await setupFeishuCards();
+  try {
+    const memberId = stack.regularMember.id;
+    const app = stack.host.backend.server;
+    await link(memberId);
+    const lookup = () =>
+      app.inject({
+        method: 'GET',
+        url: '/internal/entry/v1/assistant/feishu-member',
+        headers,
+        query: { orgId, openId: 'ou_' + memberId },
+      });
+    expect((await lookup()).json()).toMatchObject({ memberId });
+    const todo = await createMerge(memberId);
+    const queued = (await svc.listOutboxEntries(orgId)).filter(
+      (e) => e.recipientMemberId === memberId && e.channel === 'feishu',
+    );
+    expect(queued).toHaveLength(1);
+    const disabled = await app.inject({
+      method: 'POST',
+      url: '/api/identity/v1/members/' + memberId + '/disable',
+      headers: { authorization: 'Bearer tok-orgadmin', 'x-fasrun-org-id': orgId },
+      payload: {},
+    });
+    expect(disabled.statusCode, disabled.body).toBe(200);
+    expect((await stack.directoryRepo.getMemberById(orgId, memberId))?.suspended).toBe(true);
+    expect((await lookup()).statusCode).toBe(404);
+    const staleRequest = await app.inject({
+      method: 'POST',
+      url: '/internal/entry/v1/assistant/feishu-qa',
+      headers,
+      payload: {
+        orgId,
+        chatType: 'p2p',
+        chatId: 'oc_1',
+        senderMemberId: memberId,
+        participantMemberIds: [memberId],
+        question: '待办概览',
+      },
+    });
+    expect(staleRequest.statusCode).toBe(403);
+    const result = await svc.dispatchPendingOutbox(orgId);
+    expect(result.dispatchedCount).toBeGreaterThan(0);
+    expect(result.sentIds).not.toContain(queued[0]!.id);
+    expect(result.failedIds).not.toContain(queued[0]!.id);
+    expect((await svc.getTodo(orgId, todo.id))?.externalCardRefs).toEqual([]);
+    expect(sim.listMessages()).toHaveLength(0);
+  } finally {
+    await server.close();
+  }
+});
+
+it('delivers compulsory decision cards, rejects unauthorized callbacks and refreshes both resolution paths', async () => {
+  const allowPatch = Promise.withResolvers<void>();
+  const { stack, server, sim, storeClient, integrationId, orgId, actorId, teamId, headers, link, createMerge, svc } =
+    await setupFeishuCards(allowPatch.promise);
+  try {
+    const { host, orgA, regularMember, teamLead, secAdmin1, work, authz, directoryRepo } = stack;
     const receipt = {
       orgId,
       integrationId,
@@ -1166,16 +1320,7 @@ it('delivers compulsory decision cards, rejects unauthorized callbacks and refre
     expect((await storeClient.submitInbox(receipt)).inserted).toBe(true);
     await storeClient.releaseFeishuClaim(orgId, integrationId, firstClaim.inboxId!);
     expect((await storeClient.submitInbox(receipt)).duplicate).toBe(true);
-    for (const m of [teamLead, regularMember, secAdmin1])
-      await directory.linkExternalAccount({
-        orgId,
-        actorId,
-        memberId: m.id,
-        provider: 'feishu',
-        externalUserId: 'ou_' + m.id,
-        requestId: newId('req'),
-      });
-    const svc = host.todoNotificationService;
+    for (const m of [teamLead, regularMember, secAdmin1]) await link(m.id);
     const memberId = regularMember.id;
     await expect(
       svc.upsertPreference({
@@ -1252,7 +1397,6 @@ it('delivers compulsory decision cards, rejects unauthorized callbacks and refre
       },
     });
     expect(wire).toContain('"callback"');
-    const headers = { [FEISHU_INTERNAL_TOKEN_HEADER]: internalToken };
     expect(wire).not.toContain('clarification');
     const click = async (id: string, target = todo, mid = messageId, optionId = 'approve_release') =>
       (
@@ -1430,22 +1574,7 @@ it('delivers compulsory decision cards, rejects unauthorized callbacks and refre
       actorId,
       requestId: newId('req'),
     });
-    const merge = await svc.createTodo({
-      orgId,
-      teamId,
-      actorId,
-      requestId: newId('req'),
-      workId: work.id,
-      gateId: newId('gat'),
-      kind: 'merge_approval',
-      title: '合并订单修复',
-      assigneeMemberIds: [teamLead.id],
-      decisionCard: {
-        blockingReason: ' ',
-        allowFreeTextAnswer: false,
-        options: [{ id: 'approve', value: 'approved', label: '批准' }],
-      },
-    });
+    const merge = await createMerge(teamLead.id);
     await svc.dispatchPendingOutbox(orgId);
     const mergeCard = (await svc.getTodo(orgId, merge.id))!.externalCardRefs[0]!;
     expect(JSON.stringify(mergeCard.originalCard)).toContain('合并订单修复');

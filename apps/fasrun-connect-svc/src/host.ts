@@ -291,6 +291,8 @@ export function createConnectHost(options: ConnectHostOptions = {}): ConnectHost
     const connections = createFeishuConnectionManager({
       hooks,
       ...(options.feishuSocketFactory ? { factory: options.feishuSocketFactory } : {}),
+      onEvent: (eventType, { orgId, integrationId }) =>
+        logger.info({ eventType, orgId, integrationId }, '收到飞书长连接事件'),
       warn: (reason, ref) =>
         logger.warn({ reason, orgId: ref?.orgId, integrationId: ref?.integrationId }, '飞书长连接异常'),
       async list() {

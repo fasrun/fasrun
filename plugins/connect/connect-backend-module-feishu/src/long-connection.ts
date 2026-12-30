@@ -66,6 +66,7 @@ interface ManagerOptions {
   credentials(ref: FeishuConnectionRef): Promise<Credentials>;
   active(ref: FeishuConnectionRef): Promise<boolean>;
   hooks: FeishuEventHooks;
+  onEvent?: (eventType: EventType, ref: FeishuConnectionRef) => void;
   warn: (reason: string, ref?: FeishuConnectionRef) => void;
   factory?: FeishuSocketFactory;
 }
@@ -130,6 +131,7 @@ export function createFeishuConnectionManager(options: ManagerOptions) {
     async function handle(type: EventType, data: Record<string, unknown>) {
       if (data.app_id !== appId || !current(slot) || slot.failure || !(await options.active(ref)) || !current(slot))
         throw Error('Inactive Feishu binding');
+      options.onEvent?.(type, ref);
       return dispatchFeishuEvent(options.hooks, ref.orgId, ref.integrationId, scope, {
         header: { event_type: type, event_id: data.event_id },
         event: data,
