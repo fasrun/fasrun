@@ -1980,36 +1980,23 @@ body:has(.config-center) {
   padding: 8px 12px;
   background: var(--fasrun-bg-surface);
 }
-.oa-create .oa-title > button,
-.oa-create .oa-form [data-fasrun-button-variant] {
-  height: 30px !important;
-  min-height: 30px !important;
-  min-width: 60px;
-  font: var(--fasrun-type-body) !important;
-}
 .oa-create .oa-form {
-  width: calc(100% - 40px);
+  width: calc(100% - 2 * var(--fr-dialog-inset));
 }
-.oa-create .oa-form > .org-hint {
+.oa-page .oa-form > .org-hint {
   margin-top: 0;
   min-height: 44px;
   box-sizing: border-box;
 }
-.oa-create .oa-fields {
-  gap: 20px;
+.oa-test {
+  scroll-margin-block: 60px 16px;
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--fr-dialog-spacing, 10px);
 }
-.oa-fields label:has(input:required) {
-  position: relative;
-}
-.oa-fields label:has(input:required)::before {
-  content: '*';
-  color: var(--fasrun-color-danger);
-  position: absolute;
-  right: calc(100% + 3px);
-}
-.oa-create .oa-form h3 {
-  font-size: 16px;
-  line-height: 24px;
+.oa-test [role='status'] {
+  color: var(--fasrun-color-success);
 }
 .fr-dialog.oa-picker {
   --fasrun-dialog-medium-width: 650px;
@@ -2063,7 +2050,7 @@ body:has(.config-center) {
   max-width: 1000px;
   border: none;
   padding: 0;
-  margin: 20px auto;
+  margin: var(--fasrun-workspace-gap) auto;
   min-width: 0;
   counter-reset: step;
 }
@@ -2078,8 +2065,8 @@ body:has(.config-center) {
 }
 .oa-page .oa-form section {
   position: relative;
-  margin: 24px 0;
-  padding: 0 0 6px 34px;
+  margin: var(--fasrun-workspace-gap) 0;
+  padding: 0 0 10px 34px;
   border-bottom: 0;
 }
 .oa-form section > h3:first-child::before {
@@ -2098,32 +2085,18 @@ body:has(.config-center) {
   font-size: 13px;
 }
 .oa-page .oa-form section p {
-  margin: 8px 0 14px;
-  line-height: 1.6;
-}
-.oa-fields {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(300px, 100%), 1fr));
-  gap: 10px;
-  margin: 16px 0;
-}
-.oa-form label,
-.oa-copy label {
-  display: grid;
-  gap: 6px;
-  font-size: 14px;
-  min-width: 0;
-}
-.oa-form label.oa-radio {
-  display: flex;
-  align-items: center;
-  margin: 8px 0;
+  margin: 8px 0 var(--fasrun-form-gap);
+  font: var(--fasrun-type-body);
+  color: var(--fasrun-color-text-secondary);
 }
 .oa-copy {
-  margin: 14px 0;
+  margin: var(--fasrun-form-gap, 16px) 0;
   align-items: flex-end;
 }
 .oa-copy label {
+  display: grid;
+  gap: var(--fasrun-field-gap, 4px);
+  min-width: 0;
   flex: 1 1 190px;
 }
 .oa-copy input {

@@ -88,7 +88,7 @@ export const FASRUN_DIALOG_CSS = `
     :is(.form-group,.field-group,.form-field) + :is(.form-group,.field-group,.form-field) {
       margin-top: 16px !important;
     }
-    label, .field-label, .form-label, legend {
+    label:not(.fr-form-radio), .field-label, .form-label, legend {
       font: var(--fasrun-type-label) !important;
       color: var(--fasrun-color-text-primary) !important;
     }

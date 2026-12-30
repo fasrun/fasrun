@@ -1,4 +1,4 @@
-import { Fragment, useEffect, useState, type FormEvent } from 'react';
+import { Fragment, useEffect, useRef, useState, type FormEvent } from 'react';
 import { Button, ChevronRight, ConfirmDialog, Dialog, Info, OverlayPortal, ProviderLogo, Input } from '@fasrun/ui';
 import type { AccountProviders } from '@fasrun/plugin-identity-common';
 import type { OrganizationInfoProps } from './ScopeInfoPage.js';
@@ -65,9 +65,14 @@ export function OrganizationAccounts({ api, markDirty }: OrganizationInfoProps) 
   const [profile, load] = useState<Profile | undefined>(api ? undefined : { accountProviders: {} });
   const [detail, select] = useState<Provider>();
   const [adding, add] = useState(false);
+  const [verified, setVerified] = useState(false);
   const [busy, working] = useState(false),
     [error, fail] = useState(''),
     [modal, show] = useState('');
+  const feedback = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!busy && (error || verified)) feedback.current?.scrollIntoView?.({ block: 'nearest' });
+  }, [busy, error, verified]);
   const [revision, retry] = useState(0);
   const read = api?.read;
   useEffect(() => {
@@ -86,6 +91,10 @@ export function OrganizationAccounts({ api, markDirty }: OrganizationInfoProps) 
   const [base, setBase] = useState<string>(bases[0]);
   const [dirty, dirtyState] = useState(false);
   function edit(value: boolean) {
+    if (value) {
+      setVerified(false);
+      fail('');
+    }
     dirtyState(value);
     markDirty?.(value);
   }
@@ -120,6 +129,7 @@ export function OrganizationAccounts({ api, markDirty }: OrganizationInfoProps) 
     if (dirty && !discard) return show('放弃未保存的修改');
     select(provider);
     add(create);
+    setVerified(false);
     show('');
     fail('');
     edit(false);
@@ -154,6 +164,8 @@ export function OrganizationAccounts({ api, markDirty }: OrganizationInfoProps) 
   async function save(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
     if (!detail || !api || busy || !profile) return;
+    const finish = adding && (e.nativeEvent as SubmitEvent).submitter?.getAttribute('value') === 'finish';
+    if (finish && verified) return enter();
     const form = e.currentTarget,
       fields = new FormData(form);
     const value = (name: string) => {
@@ -177,25 +189,35 @@ export function OrganizationAccounts({ api, markDirty }: OrganizationInfoProps) 
       : { workspaceId: value('workspaceId'), accessToken: value('accessToken') };
     working(true);
     fail('');
-    let saved: Connection | undefined;
+    setVerified(false);
+    // A failed probe can be retried against the saved credentials without another PUT.
+    let saved = !dirty && !!item?.integrationId;
+    const update = (connection: Connection) =>
+      load({
+        ...profile,
+        accountIntegrations: { ...connections, [detail]: connection },
+        accountProviders: {
+          ...profile.accountProviders,
+          [detail]: isFeishu ? enabled : (profile.accountProviders?.slack ?? false),
+        },
+      });
     try {
-      saved = (await api.write(path, payload, 'PUT')) as Connection;
-      for (const field of form.querySelectorAll<HTMLInputElement>('input[type=password]')) field.value = '';
-      edit(false);
-      add(false);
-      const update = (connection: Connection) =>
-        load({
-          ...profile,
-          accountIntegrations: { ...connections, [detail]: connection },
-          accountProviders: {
-            ...profile.accountProviders,
-            [detail]: isFeishu ? enabled : (profile.accountProviders?.slack ?? false),
-          },
-        });
-      update(saved);
+      if (!saved) {
+        const connection = (await api.write(path, payload, 'PUT')) as Connection;
+        saved = true;
+        update(connection);
+        for (const field of form.querySelectorAll<HTMLInputElement>('input[type=password]')) field.value = '';
+        edit(false);
+      }
       const checked = (await api.write(path + '/verify', {})) as Connection;
       update(checked);
-      if (checked.healthStatus !== 'healthy') fail('已保存，连接测试未通过。请检查凭据、应用权限和接入网关。');
+      if (checked.healthStatus !== 'healthy') {
+        fail('已保存，连接测试未通过。请检查凭据、应用权限和接入网关。');
+      } else if (finish) {
+        enter(undefined, false, true);
+      } else {
+        setVerified(true);
+      }
     } catch {
       fail(saved ? '已保存，连接测试失败，请重试。' : '保存失败，请检查填写内容和连接器主密钥。');
     } finally {
@@ -218,6 +240,7 @@ export function OrganizationAccounts({ api, markDirty }: OrganizationInfoProps) 
   }
   const editor = detail && (
     <form
+      data-fasrun-form="settings"
       className={adding ? 'org-settings oa-page oa-create' : undefined}
       onSubmit={(e) => void save(e)}
       onChange={() => edit(true)}
@@ -238,10 +261,10 @@ export function OrganizationAccounts({ api, markDirty }: OrganizationInfoProps) 
           )}
         </h2>
         <Button type="button" onClick={() => enter()} disabled={busy}>
-          取消
+          {adding && item?.integrationId ? '关闭' : '取消'}
         </Button>
-        <Button variant="primary" type="submit" disabled={busy || !api}>
-          {busy ? '正在保存并测试…' : adding ? '添加' : '保存并测试连接'}
+        <Button variant="primary" type="submit" value="finish" disabled={busy || !api}>
+          {busy ? '正在保存并测试…' : adding ? (item?.integrationId ? '完成' : '添加') : '保存并测试连接'}
         </Button>
       </div>
       <fieldset className="oa-form" disabled={busy || !api}>
@@ -255,13 +278,12 @@ export function OrganizationAccounts({ api, markDirty }: OrganizationInfoProps) 
         </div>
         {!api && <p>预览模式，请勿填写真实凭据。</p>}
         {item?.source === 'startup' && <p role="status">已自动同步自初始化配置</p>}
-        {error && <p role="alert">{error}</p>}
         {isFeishu && (
           <section>
             <h3>选择集成的版本</h3>
             <p>提交后无法更改版本。</p>
             {bases.map((url, n) => (
-              <label key={url} className="oa-radio">
+              <label key={url} className="fr-form-radio">
                 <input
                   type="radio"
                   name="version"
@@ -281,7 +303,7 @@ export function OrganizationAccounts({ api, markDirty }: OrganizationInfoProps) 
               ? '进入开放平台，在「应用详情」的「凭证与基础信息」中获取应用凭据。'
               : '填写 Slack 应用的 Bot Token，可指定工作区 ID 校验归属。'}
           </p>
-          <div className="oa-fields">
+          <div className="fr-form-grid">
             {isFeishu ? (
               <>
                 <label>
@@ -308,9 +330,13 @@ export function OrganizationAccounts({ api, markDirty }: OrganizationInfoProps) 
               ? '按需开通通讯录读取、消息发送及接收权限。连接测试验证应用凭据，各功能仍需在开放平台授权。'
               : '请授予 users:read 和 users:read.email 权限。'}
           </p>
-          <Button type="submit" variant="primary" disabled={busy || !api}>
-            保存并测试连接
-          </Button>
+          <div className="oa-test" ref={feedback}>
+            <Button type="submit" value="test" variant="primary" disabled={busy || !api}>
+              保存并测试连接
+            </Button>
+            {verified && <span role="status">配置已保存，连接测试通过。</span>}
+            {error && <span role="alert">{error}</span>}
+          </div>
         </section>
         {isFeishu && (
           <>
@@ -354,7 +380,7 @@ export function OrganizationAccounts({ api, markDirty }: OrganizationInfoProps) 
               ) : (
                 <p>保存后可复制飞书事件与卡片回调地址。</p>
               )}
-              <div className="oa-fields">
+              <div className="fr-form-grid">
                 {credential('verificationToken', 'Verification Token', item?.hasVerificationToken)}
                 {credential('encryptKey', 'Encrypt Key', item?.hasEncryptKey)}
               </div>
@@ -469,7 +495,7 @@ export function OrganizationAccounts({ api, markDirty }: OrganizationInfoProps) 
               {options
                 .filter((k) => !installed.includes(k))
                 .map((k) => (
-                  <div className="oa-option" key={k}>
+                  <div className="oa-option" data-fasrun-form="settings" key={k}>
                     <Logo provider={k} />
                     <div>
                       <strong>{labels[k]}</strong>
@@ -479,18 +505,7 @@ export function OrganizationAccounts({ api, markDirty }: OrganizationInfoProps) 
                           : '支持 Slack 工作区授权和通讯录同步'}
                       </p>
                     </div>
-                    <Button
-                      size="sm"
-                      style={{
-                        height: 30,
-                        width: 60,
-                        fontSize: 14,
-                        fontWeight: 400,
-                        color: 'var(--fasrun-color-text-secondary)',
-                      }}
-                      aria-label={'添加' + labels[k]}
-                      onClick={() => enter(k, true)}
-                    >
+                    <Button aria-label={'添加' + labels[k]} onClick={() => enter(k, true)}>
                       添加
                     </Button>
                   </div>

@@ -86,6 +86,57 @@ ${sizes.join('\n')}
   line-height: 1.5;
 }
 [data-fasrun-form] .field-select { font-size: 13px; font-weight: 400; }
+/* Settings editors use the same compact controls inside and outside a dialog. */
+[data-fasrun-form=settings] {
+  --fasrun-control-height: var(--fr-dialog-control, var(--fasrun-dialog-control, 30px));
+  font: var(--fasrun-type-body);
+}
+form[data-fasrun-form=settings] h2 { font: var(--fasrun-type-title); }
+form[data-fasrun-form=settings] h3 { font: 500 16px/24px var(--fasrun-font-sans); }
+[data-fasrun-form=settings] .fr-form-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(300px, 100%), 1fr));
+  gap: var(--fasrun-form-gap) var(--fasrun-workspace-gap);
+  margin-block: var(--fasrun-form-gap);
+}
+[data-fasrun-form=settings] label:has(> input[data-fr-input]) {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: var(--fasrun-field-gap);
+  min-width: 0;
+  font: var(--fasrun-type-label);
+}
+[data-fasrun-form=settings] label:has(> input[data-fr-input]:required)::before {
+  content: '*';
+  color: var(--fasrun-color-danger);
+  position: absolute;
+  right: calc(100% + 3px);
+}
+[data-fasrun-form=settings] input[data-fr-input=default] {
+  height: var(--fasrun-control-height);
+  padding-inline: 12px;
+}
+[data-fasrun-form=settings] .fr-form-radio {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-block: 8px;
+  font: var(--fasrun-type-body);
+}
+[data-fasrun-form=settings] .fr-form-radio input {
+  width: 16px;
+  height: 16px;
+  margin: 0;
+  accent-color: var(--fasrun-color-accent);
+}
+[data-fasrun-form=settings] button[data-fasrun-button-variant]:not([data-icon-only]) {
+  height: var(--fasrun-control-height) !important;
+  min-height: var(--fasrun-control-height) !important;
+  min-width: 60px;
+  padding: 0 15px !important;
+  font: var(--fasrun-type-body) !important;
+}
 /* Focus is independent of the optional form sizing scope. Page-specific border
    shorthands (including drawer grids) must not reset the active control. */
 /* A compound control owns its focus indicator on the frame. Keep the
