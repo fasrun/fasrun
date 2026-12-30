@@ -72,6 +72,47 @@ describe('Feishu read-only Q&A module (SF-8 T009, TC-AST-002)', () => {
     expect(refusedCard.body.workbenchUrl).toBe('https://workbench.xinghe.local/workbench/works/wrk_1');
   });
 
+  it('shows each authorized result once with a linked title, grey summary and read-only overflow guidance', () => {
+    const qa = {
+      answer: '订单1 · 已完成',
+      sources: Array.from({ length: 7 }, (_, i) => ({
+        label: '订单' + String(i + 1),
+        url: 'https://portal.test/works/' + String(i + 1),
+        summary: '已完成 · 执行阶段',
+      })),
+      visibleItemIds: Array.from({ length: 7 }, (_, i) => String(i)),
+      workbenchUrl: 'https://portal.test/',
+      writeOperationRefused: false,
+      filteredByGroupIntersection: false,
+      participantCount: 1,
+      redactedItemCount: 0,
+    };
+    const wire = serializeFeishuOpenPlatformCard(buildFeishuQaReplyCard(qa));
+    const json = JSON.stringify(wire);
+    expect(json.match(/订单1/g)).toHaveLength(1);
+    expect(json.match(/已完成 · 执行阶段/g)).toHaveLength(5);
+    expect(wire.body.elements).toContainEqual({
+      tag: 'markdown',
+      content: "[订单1](https://portal.test/works/1)\n<font color='grey'>已完成 · 执行阶段</font>",
+    });
+    expect(json).toContain('其余 2 条请前往工作台查看');
+    expect(json).toContain('在工作台查看');
+    expect(json).not.toMatch(/参考来源|订单6|订单7|callback/);
+    const empty = JSON.stringify(
+      serializeFeishuOpenPlatformCard(
+        buildFeishuQaReplyCard({
+          ...qa,
+          answer: '未找到匹配内容',
+          visibleItemIds: [],
+          sources: [{ label: '工作台首页', url: qa.workbenchUrl }],
+        }),
+      ),
+    );
+    expect(empty).toContain('未找到匹配内容');
+    expect(empty).toContain('在工作台查看');
+    expect(empty).not.toMatch(/工作台首页|callback/);
+  });
+
   it('delivers DM and group @Fasrun read-only replies to FeishuSimulator, deduplicates events, and never calls contact APIs', async () => {
     const sim = await createFeishuSimulator({ expectedAppId: 'cli_app_qa', expectedAppSecret: 'sec_qa' });
     closers.push(() => sim.close());

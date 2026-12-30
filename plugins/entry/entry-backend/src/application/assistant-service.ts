@@ -1000,7 +1000,7 @@ export function createContextAssistantService(options: CreateContextAssistantSer
         return {
           chatType: payload.chatType,
           chatId: payload.chatId,
-          answer: `飞书渠道仅支持只读问答，严禁直接执行「${intent.actionLabel ?? '写操作'}」。请前往工作台由本人确认执行：${workbenchUrl}`,
+          answer: `飞书渠道仅支持只读问答，严禁直接执行「${intent.actionLabel ?? '写操作'}」。请前往工作台由本人确认执行。`,
           sources: [{ label: '前往工作台执行操作', url: workbenchUrl }],
           writeOperationRefused: true,
           workbenchUrl,
@@ -1071,7 +1071,8 @@ export function createContextAssistantService(options: CreateContextAssistantSer
         }
       }
 
-      const sources: AssistantSourceLink[] = visibleItems.slice(0, 6).map((item) => ({
+      const sources: FeishuQaResponse['sources'][number][] = visibleItems.slice(0, 5).map((item) => ({
+        summary: item.summary,
         label: item.title,
         url: item.url.startsWith('http')
           ? item.url
@@ -1086,10 +1087,7 @@ export function createContextAssistantService(options: CreateContextAssistantSer
       const answer =
         visibleItems.length > 0
           ? `仅展示当前${isGroup ? '群内所有成员均有权查看' : '您有权查看'}的只读结果（共 ${String(visibleItems.length)} 条）：\n` +
-            visibleItems
-              .slice(0, 5)
-              .map((item) => `- ${item.title}：${item.summary}`)
-              .join('\n')
+            sources.map((item) => `- ${item.label}：${item.summary ?? ''}`).join('\n')
           : isGroup
             ? '基于群成员有效权限交集过滤，当前没有群内全部成员均可查看的匹配内容。请登录工作台按个人权限查看。'
             : '当前未找到您有权查看的匹配内容，请登录工作台查看更多详情。';
@@ -1134,6 +1132,7 @@ export function createContextAssistantService(options: CreateContextAssistantSer
         filteredByGroupIntersection: isGroup,
         participantCount: participants.length,
         redactedItemCount,
+        workbenchUrl: visibleItems.length === 1 ? sources[0]!.url : workbenchBaseUrl + '/',
         visibleItemIds: visibleItems.map((i) => i.id),
       };
     },

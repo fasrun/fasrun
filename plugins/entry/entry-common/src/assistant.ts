@@ -228,7 +228,7 @@ export interface FeishuQaResponse {
   readonly chatType: FeishuAssistantChatType;
   readonly chatId: string;
   readonly answer: string;
-  readonly sources: readonly AssistantSourceLink[];
+  readonly sources: readonly (AssistantSourceLink & { readonly summary?: string })[];
   readonly writeOperationRefused: boolean;
   readonly workbenchUrl?: string;
   readonly filteredByGroupIntersection: boolean;

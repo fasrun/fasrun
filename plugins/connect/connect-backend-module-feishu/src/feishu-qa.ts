@@ -31,7 +31,13 @@ export function extractFeishuMentionQuestion(input: {
 
 /** Builds a strictly read-only Feishu interactive reply card (ZERO write action buttons, always includes source/workbench links). */
 export function buildFeishuQaReplyCard(qa: FeishuQaAnswerPayload): FeishuInteractiveCard {
-  const sections: string[] = [qa.answer];
+  // The plain answer includes the same rows for conversation history.
+  const total = qa.visibleItemIds?.length ?? qa.sources.length;
+  const sources =
+    qa.writeOperationRefused || !total
+      ? []
+      : qa.sources.slice(0, 5).map(({ label, url, summary }) => ({ label, url, ...(summary ? { summary } : {}) }));
+  const sections = [sources.length ? '共 ' + String(total) + ' 条匹配结果' : qa.answer];
   if (qa.filteredByGroupIntersection) {
     sections.push(
       `[群聊权限交集过滤] 已按群内 ${String(qa.participantCount)} 位成员有效权限交集过滤${qa.redactedItemCount > 0 ? `（已自动屏蔽 ${String(qa.redactedItemCount)} 条受限内容）` : ''}。`,
@@ -50,7 +56,8 @@ export function buildFeishuQaReplyCard(qa: FeishuQaAnswerPayload): FeishuInterac
     },
     body: {
       summary: sections.join('\n\n'),
-      sources: qa.sources.map(({ label, url }) => ({ label, url })),
+      sources,
+      ...(sources.length && total > sources.length ? { remainingCount: total - sources.length } : {}),
       ...(workbenchUrl ? { workbenchUrl, actionLabel: '在工作台查看' } : {}),
       // Strictly read-only: NEVER expose mutating action buttons in Feishu Q&A cards.
       actions: [],

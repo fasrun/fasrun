@@ -703,6 +703,8 @@ describe('SF-8 T009 ContextAssistantService unit tests (R-entry-008, TC-AST-001,
     expect(dmAdmin.filteredByGroupIntersection).toBe(false);
     expect(dmAdmin.visibleItemIds).toEqual(['wrk_public_team', 'ins_org_admin_only']);
     expect(dmAdmin.sources).toHaveLength(2);
+    expect(dmAdmin.sources[0]?.summary).toBe('团队公开工作');
+    expect(dmAdmin.answer).toContain('团队公开工作');
 
     // 2) Group chat containing org_admin + regular member -> admin asks, intersection STRIPS admin-only item!
     const groupRes = await service.answerFeishuQuestion({

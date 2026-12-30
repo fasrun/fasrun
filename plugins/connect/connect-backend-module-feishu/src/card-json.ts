@@ -119,12 +119,14 @@ export function serializeFeishuOpenPlatformCard(card: FeishuInteractiveCard) {
     elements.push(markdown(escapeText(body.summary || header.title)));
     metadata(card, elements);
     if (body.sources?.length) {
-      const links = body.sources.slice(0, 6).flatMap(({ label, url }) => {
-        if (!destination(url, true)) return [];
+      for (const { label, url, summary } of body.sources.slice(0, 5)) {
+        if (!destination(url, true)) continue;
         const href = new URL(url).href.replace(/[()<>[\]\\]/g, (c) => '%' + c.charCodeAt(0).toString(16));
-        return ['[' + escapeText(label.replace(/\s+/g, ' ').trim() || '工作台') + '](' + href + ')'];
-      });
-      if (links.length) elements.push(divider, markdown('**参考来源**\n' + links.join('\n')));
+        const title = escapeText(label.replace(/\s+/g, ' ').trim() || '工作台');
+        elements.push(markdown('[' + title + '](' + href + ')' + (summary ? '\n' + grey(summary) : '')));
+      }
+      if (body.remainingCount)
+        elements.push(markdown(grey('其余 ' + String(body.remainingCount) + ' 条请前往工作台查看')));
     }
     const url = destination(item?.actionUrl ?? body.workbenchUrl, !!body.sources);
     if (url)

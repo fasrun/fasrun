@@ -1009,7 +1009,11 @@ describe('Context-Aware Assistant (B7) & Feishu Read-Only Q&A Integration (SF-8 
     expect(feishuSim.listRecordedRequests().some((r) => r.path.endsWith('/reply'))).toBe(false);
     const dmCard = feishuSim.getMessage(dmBody.messageId!)?.card;
     expect(JSON.stringify(dmCard)).not.toContain('"callback"'); // Strictly read-only card
-    expect(JSON.stringify(dmCard)).toContain('订单结算幂等重试优化');
+    const wire = JSON.stringify(dmCard);
+    expect(wire.match(/订单结算幂等重试优化/g)).toHaveLength(1);
+    expect(wire).toContain(stack.work.workKey + ' 订单结算幂等重试优化');
+    expect(wire).toMatch(/(待开始|规划中|等待确认|执行中) · (规划阶段|执行阶段)/);
+    expect(wire).not.toMatch(/参考来源|content_exclusion|front_running|waiting_human_gate/);
     expect(JSON.stringify(dmCard)).toContain('核心密钥仓库机密排除策略');
     expect(JSON.stringify(dmCard)).toContain('https://workbench.xinghe.test/works/detail?work=');
 
@@ -1217,30 +1221,68 @@ it('lets a non-triggering org admin approve and refresh a Feishu merge card when
     const todo = await createMerge(admin);
     await svc.dispatchPendingOutbox(orgId);
     const messageId = (await svc.getTodo(orgId, todo.id))!.externalCardRefs[0]!.messageId!;
-    const result = await stack.host.backend.server.inject({
-      method: 'POST',
-      url: '/internal/entry/v1/feishu/card-action',
-      headers,
-      payload: {
-        orgId,
-        integrationId,
-        openId: 'ou_' + admin,
-        messageId,
-        value: {
-          todoId: todo.id,
-          workId: todo.workId,
-          gateId: todo.gateId,
-          optionId: 'approve',
-          optionValue: 'approved',
+    const approve = (target = todo, ref = messageId) =>
+      stack.host.backend.server.inject({
+        method: 'POST',
+        url: '/internal/entry/v1/feishu/card-action',
+        headers,
+        payload: {
+          orgId,
+          integrationId,
+          openId: 'ou_' + admin,
+          messageId: ref,
+          value: {
+            todoId: target.id,
+            workId: target.workId,
+            gateId: target.gateId,
+            optionId: 'approve',
+            optionValue: 'approved',
+          },
         },
-      },
-    });
+      });
+    const resolve = vi.spyOn(svc, 'resolveTodo');
+    const business = 'PR 存在冲突，CI 未通过，请同步后重试。';
+    const fallback = '处理失败或待办状态已变更，请前往工作台确认';
+    const errors: [Error, string][] = [
+      [new FasrunError(ErrorCodes.CONFLICT, business), business],
+      [new FasrunError(ErrorCodes.VALIDATION_FAILED, '请检查'.repeat(30)), '请检查'.repeat(30).slice(0, 80)],
+      [new FasrunError(ErrorCodes.CONFLICT, 'upstream failure'), fallback],
+      [new FasrunError(ErrorCodes.CONFLICT, '请求失败 SELECT * FROM todo 10.0.0.1 token=abc'), fallback],
+      [new Error('内部错误，请勿展示'), fallback],
+      [
+        new FasrunError(ErrorCodes.CONFLICT, 'resolved', { problemCode: 'entry.todo_already_resolved' }),
+        '该待办已由他人处理',
+      ],
+    ];
+    for (const [error, content] of errors) {
+      resolve.mockRejectedValueOnce(error);
+      expect((await approve()).json()).toEqual({ toast: { type: 'error', content } });
+    }
+    resolve.mockRestore();
+    const result = await approve();
     expect(result.json()).toMatchObject({
       toast: { type: 'success' },
       card: { type: 'raw', data: { header: { template: 'green' } } },
     });
     expect(await svc.getTodo(orgId, todo.id)).toMatchObject({ resolvedBy: admin, resolvedChannel: 'feishu' });
     await vi.waitFor(() => expect(sim.getMessage(messageId)?.card).toMatchObject({ header: { template: 'green' } }));
+
+    // Let the workbench win between the callback's ownership check and atomic claim.
+    const other = await createMerge(admin);
+    await svc.dispatchPendingOutbox(orgId);
+    const otherMessage = (await svc.getTodo(orgId, other.id))!.externalCardRefs[0]!.messageId!;
+    const claim = svc.resolveTodo.bind(svc);
+    const race = vi.spyOn(svc, 'resolveTodo').mockImplementationOnce(async (input) => {
+      await claim({ ...input, channel: 'workbench' });
+      return claim(input);
+    });
+    const lost = await approve(other, otherMessage);
+    race.mockRestore();
+    expect(lost.json()).toMatchObject({
+      toast: { type: 'error', content: '该待办已由他人处理' },
+      card: { type: 'raw', data: { header: { template: 'green' } } },
+    });
+    expect((await svc.getTodo(orgId, other.id))?.resolvedChannel).toBe('workbench');
   } finally {
     await server.close();
   }
@@ -1473,6 +1515,25 @@ it('delivers compulsory decision cards, rejects unauthorized callbacks and refre
           ...(team ? { teamId: team } : {}),
         },
       });
+    const search = async (question: string, sender = stack.orgAdmin.id) => {
+      const result = await qa(sender, teamId, question);
+      expect(result.statusCode).toBe(200);
+      return result.json<FeishuQaAnswerPayload>();
+    };
+    expect((await search('当前有哪些工作？')).visibleItemIds).toEqual([work.id]);
+    expect((await search('policy')).visibleItemIds).toEqual([stack.activePolicy.id]);
+    expect([...((await search('work 与策略')).visibleItemIds ?? [])].sort()).toEqual(
+      [work.id, stack.activePolicy.id].sort(),
+    );
+    const budgetResults = (await search('budget')).sources;
+    expect(budgetResults).toHaveLength(1);
+    expect(budgetResults[0]?.label).toContain('预算使用');
+    const pending = await search('我的待办', memberId);
+    expect(pending.sources.find((source) => source.url.endsWith('/todos?todo=' + review.id))?.summary).toBe(
+      '规格确认 · 待处理',
+    );
+    expect(pending.sources.every((source) => source.url.includes('/todos?todo='))).toBe(true);
+    expect((await search('所有工作')).visibleItemIds).toContain(stack.activePolicy.id);
     expect((await qa(teamLead.id)).body).not.toContain('受限放行请求');
     expect((await qa(memberId, newId('tem'))).statusCode).toBe(403);
     const beta = await directoryRepo.createTeam({ orgId, name: '第二团队', slug: 'team-beta', createdBy: actorId });

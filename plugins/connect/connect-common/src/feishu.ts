@@ -76,6 +76,7 @@ export interface FeishuInteractiveCard extends FeishuCardPresentation {
   readonly body: {
     readonly summary: string;
     readonly sources?: readonly FeishuQaSourceLink[];
+    readonly remainingCount?: number;
     readonly recommendation?: string;
     readonly actionFooterNote?: string;
     readonly resolvedBanner?: string;
@@ -151,6 +152,7 @@ export interface FeishuCardActionOutcome {
 export type FeishuChatType = 'p2p' | 'group';
 
 export interface FeishuQaSourceLink {
+  readonly summary?: string;
   readonly label: string;
   readonly url: string;
 }

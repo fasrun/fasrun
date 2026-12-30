@@ -586,6 +586,72 @@ function resolveNodeGrpcFromEnv(config: ReturnType<typeof createRootConfig>): Co
   };
 }
 
+const workStatusNames: Record<WorkRecord['status'], string> = {
+  pending: '待开始',
+  front_running: '规划中',
+  waiting_human_gate: '等待确认',
+  executing: '执行中',
+  needs_human: '需人处理',
+  completed: '已完成',
+  failed: '失败',
+  cancelled: '已取消',
+};
+const workPhaseNames: Record<WorkRecord['phase'], string> = { front: '规划阶段', execution: '执行阶段' };
+const todoKindNames: Record<TodoItem['kind'], string> = {
+  spec_review: '规格确认',
+  code_review: '代码评审',
+  acceptance: '验收',
+  merge_approval: '合并确认',
+  waiting_input: '等待补充说明',
+  needs_human: '需人处理',
+  release_approval: '预算放行审批',
+  ci_release: '持续集成放行',
+  plugin_review: '插件评审',
+  policy_confirm: '策略确认',
+  work_transfer: '工作转交',
+};
+const todoStatusNames: Record<TodoItem['status'], string> = {
+  pending: '待处理',
+  completed: '已完成',
+  invalidated: '已失效',
+};
+const policyCategoryNames = {
+  content_exclusion: '内容排除',
+  model_provider: '模型提供商',
+  mcp_tool: 'MCP 工具',
+  network_egress: '网络出站',
+};
+
+const assistantTopics: Partial<Record<AssistantReadableItem['entityType'], RegExp>> = {
+  usage: /预算|\b(?:budgets?|usage)\b/,
+  policy: /策略|\bpolic(?:y|ies)\b/,
+  knowledge: /规范|知识|\bguidelines?\b/,
+  work: /工作(?!台)|\bworks?\b/,
+  todo: /待办|\btodos?\b/,
+};
+
+function feishuApprovalError(error: unknown) {
+  const fallback = '处理失败或待办状态已变更，请前往工作台确认';
+  if (
+    !(error instanceof FasrunError) ||
+    ![ErrorCodes.CONFLICT, ErrorCodes.VALIDATION_FAILED, ErrorCodes.FORBIDDEN, ErrorCodes.NOT_FOUND].some(
+      (code) => code === error.platformCode,
+    )
+  )
+    return fallback;
+  const message = error.message.trim();
+  // A business error may still wrap a database or upstream exception. Only allow
+  // plain Chinese prose, familiar review terms and short PR numbers on the card.
+  const prose = message.replace(/\b(?:PR|CI|GitHub|GitLab|Git|SHA|URL|API)\b/gi, '').replace(/#\d{1,9}\b/g, '');
+  if (
+    !/\p{Script=Han}/u.test(prose) ||
+    /[^\p{Script=Han} ，。！？、：；（）「」“”《》…!?,]/u.test(prose) ||
+    /数据库|堆栈|密钥|密码|令牌|内部地址/.test(prose)
+  )
+    return fallback;
+  return redactNodeText(message, 80);
+}
+
 export function assertNonBypassRls(role: { rolsuper: boolean; rolbypassrls: boolean } | undefined) {
   if (role?.rolsuper !== false || role.rolbypassrls !== false)
     throw new Error('Core requires a NOSUPERUSER NOBYPASSRLS database role');
@@ -5942,8 +6008,8 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
         allItems.push({
           id: w.id,
           entityType: 'work',
-          title: w.title,
-          summary: `状态：${w.status}，阶段：${w.phase}`,
+          title: w.workKey + ' ' + Array.from(w.title).slice(0, 60).join(''),
+          summary: workStatusNames[w.status] + ' · ' + workPhaseNames[w.phase],
           url: `/works/detail?work=${encodeURIComponent(w.id)}`,
           requiredPermission: 'work.view',
           ...(w.teamId ? { teamId: w.teamId } : {}),
@@ -5954,8 +6020,8 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
           id: t.id,
           entityType: 'todo',
           title: t.title,
-          summary: `待办类型：${t.kind}，状态：${t.status}`,
-          url: '/todos',
+          summary: todoKindNames[t.kind] + ' · ' + todoStatusNames[t.status],
+          url: '/todos?todo=' + encodeURIComponent(t.id),
           requiredPermission: 'work.view',
           teamId: t.teamId,
         });
@@ -5965,7 +6031,7 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
           id: p.id,
           entityType: 'policy',
           title: `安全策略：${p.name}`,
-          summary: `类别：${p.category}，范围：${p.scopeType}`,
+          summary: policyCategoryNames[p.category] + ' · ' + budgetScopeNames[p.scopeType] + '范围',
           url: '/admin/security-policies',
           requiredPermission: 'policy.propose',
         });
@@ -5999,23 +6065,14 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
       if (contextRef?.workId) {
         allItems.sort((a, b) => (a.id === contextRef.workId ? -1 : b.id === contextRef.workId ? 1 : 0));
       }
-
       const normQuery = query.trim().toLowerCase();
-      const isOverviewQuery =
-        normQuery.length === 0 ||
-        /(进度|状态|概览|汇总|所有|列表|情况|工作|待办|策略|规范|预算|洞察|status|summary|overview|work|policy|budget|usage)/i.test(
-          normQuery,
-        );
-      if (isOverviewQuery) {
-        const topics: Partial<Record<AssistantReadableItem['entityType'], RegExp>> = {
-          usage: /预算|budget|usage/,
-          policy: /策略|policy/,
-          knowledge: /规范|知识|guideline/,
-          work: /工作|work/,
-          todo: /待办|todo/,
-        };
+      const globalQuery = /概览|汇总|所有|全部|\b(?:overview|summary|all)\b/.test(normQuery);
+      const specific = Object.values(assistantTopics).some((pattern) => pattern.test(normQuery));
+      const requested = (item: AssistantReadableItem) => assistantTopics[item.entityType]?.test(normQuery) ?? false;
+      if (specific && !globalQuery) return allItems.filter(requested).slice(0, 12);
+      if (!normQuery || globalQuery || /进度|状态|列表|情况|洞察|status/.test(normQuery)) {
         const priority = (item: AssistantReadableItem) =>
-          item.id === contextRef?.workId ? 2 : Number(topics[item.entityType]?.test(normQuery) ?? false);
+          item.id === contextRef?.workId ? 2 : Number(requested(item));
         return allItems.sort((a, b) => priority(b) - priority(a)).slice(0, 12);
       }
       const matched = allItems.filter(
@@ -6540,8 +6597,18 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
                     : 'answer',
             ...(choice ? { selectedOptionId: choice.id } : { answerText: note }),
           });
-        } catch {
-          return deny('处理失败或待办状态已变更，请前往工作台确认');
+        } catch (error) {
+          if (error instanceof FasrunError && error.details['problemCode'] === 'entry.todo_already_resolved') {
+            const denied = await deny('该待办已由他人处理');
+            const current = await entryRepository.getTodoById(orgId, todo.id);
+            if (!current?.resolvedChannel) return denied;
+            const updated = buildResolvedFeishuCard(card, {
+              actorName: current.resolvedByName || '他人',
+              channel: current.resolvedChannel,
+            });
+            return { ...denied, card: { type: 'raw', data: serializeFeishuOpenPlatformCard(updated.card) } };
+          }
+          return deny(feishuApprovalError(error));
         }
         const updated = buildResolvedFeishuCard(card, { actorName: member.name, channel: 'feishu' });
         return {
