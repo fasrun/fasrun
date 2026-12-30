@@ -32,6 +32,7 @@ export interface WorkListPageProps {
   readonly intervene?: ((id: string, action: ListAction) => Promise<void>) | undefined;
   readonly onSearch?: (query: string) => void;
   readonly proactive?: ProactiveDiscoveryProps | undefined;
+  readonly destinationRevision?: number | undefined;
   readonly destinationQuery?: string | undefined;
   readonly syncListUrl?: boolean | undefined;
   readonly onRefresh?: (() => void) | undefined;
@@ -43,6 +44,11 @@ export interface WorkListPageProps {
   readonly actions: Pick<OrchestrationActions, 'onOpenWorkDetail'> &
     Partial<Pick<OrchestrationActions, 'onOpenExecutionDetail'>>;
   readonly traceActionForTeam?: (teamId: string) => ((workId: string) => void) | undefined;
+  readonly governanceForTeam?: (teamId: string) => {
+    onOpenTraces?: (id: string) => void;
+    onOpenMergeRules?: () => void;
+    onOpenProactiveRules?: () => void;
+  };
   readonly onOpenMergeRules?: (() => void) | undefined;
   readonly onInspectDetail?: ((id: string, tab: WorkDetailTabKey, runId?: string) => () => void) | undefined;
   readonly editRevision?: number | undefined;
@@ -171,6 +177,7 @@ export function WorkListPage({
   intervene,
   proactive,
   destinationQuery,
+  destinationRevision,
   syncListUrl,
   onSearch,
   onRefresh,
@@ -184,6 +191,7 @@ export function WorkListPage({
   loadContext,
   editRevision,
   traceActionForTeam,
+  governanceForTeam,
   onOpenMergeRules,
   onInspectDetail,
   renderContext,
@@ -210,9 +218,16 @@ export function WorkListPage({
   );
   const discovering = !!proactive && !!discovery;
   useEffect(() => {
+    if (destinationQuery === undefined) return;
     const next = new URLSearchParams(destinationQuery);
-    if (next.get('tab') === 'proactive') setDiscovery({ target: next.get('observation') });
-  }, [destinationQuery]);
+    const requested = next.get('tab');
+    if (requested === 'proactive') {
+      setDiscovery({ target: next.get('observation') });
+    } else {
+      setDiscovery(null);
+      if (requested && Object.hasOwn(tabs, requested)) setTab(requested as Tab);
+    }
+  }, [destinationQuery, destinationRevision]);
   const defaultMine = Boolean(memberId || memberName);
   const defaultGrouped = Boolean(memberId);
   const [mine, setMine] = useState((initialScope ?? (status ? 'all' : 'mine')) !== 'all' && defaultMine);
@@ -244,7 +259,7 @@ export function WorkListPage({
     const values = {
       scope: mine === defaultMine ? '' : 'all',
       tab: discovering ? 'proactive' : tab === 'all' ? '' : tab,
-      ...(proactive ? { observation: discovery?.target ?? '' } : {}),
+      observation: discovering ? (discovery.target ?? '') : '',
       q: query,
       repo,
       source,
@@ -263,6 +278,7 @@ export function WorkListPage({
     if (url.href !== window.location.href) window.history.replaceState(window.history.state, '', url);
   }, [
     syncListUrl,
+    destinationRevision,
     discovering,
     discovery,
     defaultMine,
@@ -369,6 +385,7 @@ export function WorkListPage({
     .filter((b) => b.items.length);
   const rows = grouped ? buckets.flatMap((b) => (folded.includes(b.label) ? [] : b.items)) : filtered;
   const quick = rows.find((r) => r.work.id === peek);
+  const quickLinks = quick && governanceForTeam?.(quick.work.teamId);
   const failedRun = quick?.work.lastExecutionFailed
     ? state.executions
         .filter((e) => e.workId === quick.work.id && e.status === 'failed')
@@ -659,7 +676,9 @@ export function WorkListPage({
       </div>
     </div>
   );
-  if (discovering)
+  if (discovering) {
+    const targetTeam = discovery.target && proactive.observations.find((o) => o.id === discovery.target)?.teamId;
+    const targetLinks = targetTeam && governanceForTeam?.(targetTeam);
     return (
       <div className="wl" data-testid="page-work-list" ref={root}>
         <style>{workListStyles}</style>
@@ -668,10 +687,16 @@ export function WorkListPage({
             <h1 className="wl-heading wl-sr">主动发现</h1>
             {views}
           </header>
-          <ProactiveDiscovery key={discovery.target} {...proactive} target={discovery.target} />
+          <ProactiveDiscovery
+            key={JSON.stringify([discovery.target, destinationRevision])}
+            {...proactive}
+            onOpenProactiveRules={targetLinks ? targetLinks.onOpenProactiveRules : proactive.onOpenProactiveRules}
+            target={discovery.target}
+          />
         </div>
       </div>
     );
+  }
   return (
     <div
       className="wl"
@@ -1112,8 +1137,8 @@ export function WorkListPage({
             }
             startFull={startFull}
             initialTab={startFull && startRun ? 'executions' : 'spec'}
-            onOpenTraces={traceActionForTeam?.(quick.work.teamId)}
-            onOpenMergeRules={onOpenMergeRules}
+            onOpenTraces={quickLinks ? quickLinks.onOpenTraces : traceActionForTeam?.(quick.work.teamId)}
+            onOpenMergeRules={quickLinks ? quickLinks.onOpenMergeRules : onOpenMergeRules}
             onInspectDetail={onInspectDetail}
             close={closePreview}
             loadContext={loadContext}

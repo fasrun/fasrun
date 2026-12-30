@@ -2088,6 +2088,26 @@ it('shows only external failures and lets members filter warnings and errors wit
   }
 });
 
+function checkInboxSearch(container: HTMLElement, label: string) {
+  const field = container.querySelector<HTMLInputElement>('.ib-search input')!;
+  act(() => {
+    document.dispatchEvent(new KeyboardEvent('keydown', { key: '/', bubbles: true, cancelable: true }));
+  });
+  expect(document.activeElement).toBe(field);
+  act(() => {
+    Reflect.set(HTMLInputElement.prototype, 'value', 'missing-000', field);
+    field.dispatchEvent(new Event('input', { bubbles: true }));
+  });
+  expect(container.querySelector('.ib-empty-list[role=status]')).toBeTruthy();
+  expect(container.querySelector('.ib-main')?.textContent).toContain('没有匹配的' + label);
+  act(() =>
+    [...container.querySelectorAll<HTMLButtonElement>('.ib-main button')]
+      .find((b) => b.textContent === '清除搜索')!
+      .click(),
+  );
+  expect(field.value).toBe('');
+  expect(container.querySelector('.ib-main h1')?.textContent).toBeTruthy();
+}
 it('separates proactive discoveries from the inbox SLA and routes actions to the selected observation', () => {
   const state = buildMainOrgState();
   const o = {
@@ -2121,6 +2141,7 @@ it('separates proactive discoveries from the inbox SLA and routes actions to the
     expect(count).toBe(String(state.todos.filter((t) => t.status === 'pending').length));
     expect(container.querySelector('.ib-filters')?.textContent).toMatch(/主动发现\s*2/);
     click('主动发现');
+    checkInboxSearch(container, '主动发现线索');
     click('安全告警');
     const panel = container.querySelector('.ib-main')!;
     for (const value of ['安全告警', '主干连续失败', '检查构建', 'GitHub', '高', '$3.00'])
@@ -2181,6 +2202,7 @@ describe('治理提议', () => {
   it('blocks the proposer, preserves the pending count and keeps governance out of SLA', () => {
     const { container, unmount, button, navigate, decide } = setup('me');
     try {
+      checkInboxSearch(container, '治理提议');
       expect(button('治理提议').textContent).toMatch(/治理提议\s*2/);
       expect(container.querySelector('.sla-pill')).toBeNull();
       expect(container.textContent).toContain('提出人不能确认自己的策略提议');

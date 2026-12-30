@@ -49,12 +49,15 @@ export function ProposalDetail({
       await decide(item, decision, reason.trim() || undefined);
       edit('');
     } catch (err) {
+      const status = err && typeof err === 'object' && 'status' in err ? err.status : undefined;
       setError(
-        err && typeof err === 'object' && 'status' in err && err.status === 403
-          ? policy && decision === 'approve'
-            ? '无权确认此提议。提出人不能自审，请由另一位安全管理员审批。'
-            : '当前账号没有该提议的审批权限。'
-          : '审批失败，提议状态或权限可能已变化，请刷新后重试。',
+        status === 409
+          ? '该提议状态已变更，请查看最新的收件箱列表。'
+          : status === 403
+            ? policy && decision === 'approve'
+              ? '无权确认此提议。提出人不能自审，请由另一位安全管理员审批。'
+              : '当前账号没有该提议的审批权限。'
+            : '审批失败，提议状态或权限可能已变化，请刷新后重试。',
       );
     } finally {
       setBusy(false);

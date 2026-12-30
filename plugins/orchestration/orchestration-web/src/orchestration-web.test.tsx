@@ -3682,6 +3682,67 @@ describe('工作管理 · 主动发现', () => {
       history.replaceState(null, '', old);
     }
   });
+  it('checks the linked observation team before offering its rule settings', () => {
+    const governanceForTeam = vi.fn(() => ({}));
+    const { container, unmount } = renderElement(
+      <WorkListPage
+        state={buildState()}
+        actions={buildActions()}
+        destinationQuery="tab=proactive&observation=obs1"
+        governanceForTeam={governanceForTeam}
+        proactive={{ observations, canManageProactive: true, onOpenProactiveRules: vi.fn() }}
+      />,
+    );
+    try {
+      expect(governanceForTeam).toHaveBeenCalledWith(record.teamId);
+      expect(container.textContent).not.toContain('配置主动规则');
+    } finally {
+      unmount();
+    }
+  });
+  it('exits discovery on normal navigation and reopens the same target after a local tab change', () => {
+    const previous = location.href;
+    const host = document.createElement('div');
+    document.body.appendChild(host);
+    const root = createRoot(host),
+      scroll = vi.spyOn(HTMLElement.prototype, 'scrollIntoView').mockImplementation(() => {});
+    const link = 'tab=proactive&observation=obs2';
+    const render = (query: string, revision: number, enabled = true) =>
+      act(() =>
+        root.render(
+          <WorkListPage
+            state={buildState()}
+            actions={buildActions()}
+            syncListUrl
+            destinationQuery={query}
+            destinationRevision={revision}
+            proactive={enabled ? { observations, canManageProactive: false } : undefined}
+          />,
+        ),
+      );
+    try {
+      history.replaceState(null, '', '/works?' + link);
+      render(link, 1);
+      expect(host.querySelector('tr[data-target=true]')).toBeTruthy();
+      render('tab=executing', 2);
+      expect(host.querySelector('[data-testid=work-filter-executing]')?.getAttribute('aria-pressed')).toBe('true');
+      expect(location.search).not.toContain('observation');
+      render(link, 3);
+      act(() => host.querySelector<HTMLButtonElement>('[data-testid=work-filter-all]')!.click());
+      expect(host.querySelector('tr[data-target=true]')).toBeNull();
+      scroll.mockClear();
+      render(link, 4);
+      expect(host.querySelector('tr[data-target=true]')?.textContent).toContain('已处理的工单');
+      expect(scroll).toHaveBeenCalledWith({ block: 'center' });
+      render(link, 5, false);
+      expect(location.search).not.toMatch(/proactive|observation/);
+    } finally {
+      act(() => root.unmount());
+      host.remove();
+      scroll.mockRestore();
+      history.replaceState(null, '', previous);
+    }
+  });
   it('locates an already decided record and keeps viewers read only', () => {
     const old = location.href;
     history.replaceState(null, '', '/works?tab=proactive&observation=obs2');

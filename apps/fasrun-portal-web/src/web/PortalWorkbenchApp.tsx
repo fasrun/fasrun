@@ -576,6 +576,7 @@ function Workspace({
 
   const [pure, setPure] = useState(previewSlot);
   const [destinationQuery, setDestinationQuery] = useState('');
+  const [destinationRevision, setDestinationRevision] = useState(0);
   const [theme, setTheme] = useState<ResolvedTheme>(() => readTheme(preferenceKey(authSession), initialTheme));
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [commandPaletteOpen, setCommandPaletteOpen] = useState(initialCommandPaletteOpen);
@@ -1089,6 +1090,7 @@ function Workspace({
           searchReturn.current = syncBrowserUrl ? window.location.pathname + window.location.search : currentPath;
         }
         setDestinationQuery(query ?? '');
+        if (normalized === '/works') setDestinationRevision((n) => n + 1);
         const adminRoute = route.startsWith('/admin/');
         const withinTeam = route.startsWith('/admin/team/');
         const destinationOrg = incoming.get('org') ?? (adminRoute && admin && !platformAdmin ? center.orgId : orgId);
@@ -1141,7 +1143,7 @@ function Workspace({
             'filter',
           ])
             params.delete(key);
-          if (live || adminRoute) {
+          if (live || adminRoute || admin) {
             params.delete('org');
             params.delete('team');
             if (adminRoute && destinationOrg !== orgId) params.set('org', destinationOrg);
@@ -2188,7 +2190,6 @@ function Workspace({
               readOnly: true,
               initialRules: [],
               initialAssessments: [],
-              onNavigate: navigate,
               ...adminRef.current.data?.admin.merge,
             }
           : {
@@ -2220,9 +2221,9 @@ function Workspace({
           : {
               feedbacks: workFeedbacksRef.current,
             },
-      getPersonalAnalyticsProps: () => ({
+      getPersonalAnalyticsProps: (ctx) => ({
         ...(!live && (rolePreset === 'org_admin' || rolePreset === 'team_lead')
-          ? { onOpenUsageInsights: () => navigate('/admin/team/usage-insights') }
+          ? { onOpenUsageInsights: () => ctx.navigate('/admin/team/usage-insights') }
           : {}),
         orgName: orgNameRef.current,
         scopeMode: personalInsightScopeRef.current.scopeMode,
@@ -2231,9 +2232,14 @@ function Workspace({
         attributionRows: XINGHE_M5_ATTRIBUTION_DAILY_RECORDS,
         feedbacks: workFeedbacksRef.current,
       }),
-      getPersonalCostsProps: () => ({
-        ...(!live && persona.permissions.has('budget.manage')
-          ? { onOpenBudgetConfig: () => navigate(dataTeamId ? '/admin/team/budgets' : '/admin/budgets') }
+      getPersonalCostsProps: (ctx) => ({
+        ...(!live &&
+        ctx.hasPermission('budget.manage') &&
+        ctx.hasPermission('cost.view') &&
+        (ctx.teamId
+          ? center.teams.some((t) => t.teamId === ctx.teamId)
+          : center.orgs.some((o) => o.orgId === ctx.orgId))
+          ? { onOpenBudgetConfig: () => ctx.navigate(ctx.teamId ? '/admin/team/budgets' : '/admin/budgets') }
           : {}),
         orgName: orgNameRef.current,
         scopeMode: personalInsightScopeRef.current.scopeMode,
@@ -2253,9 +2259,6 @@ function Workspace({
 
     const environmentPlugin = createEnvironmentWebPlugin({
       getState: () => envStateRef.current,
-      ...(!live && persona.permissions.has('node.view')
-        ? { onOpenNodeGovernance: () => navigate('/admin/team/nodes') }
-        : {}),
       getMemberMachines: () => memberMachinesRef.current,
       getEnvTemplates: () =>
         pageSession
@@ -2424,6 +2427,7 @@ function Workspace({
       portalCorePlugin,
     ]);
   }, [
+    navigate,
     subscribeExecutionEvents,
     sseStreamUrl,
     exit,
@@ -3780,6 +3784,7 @@ function Workspace({
                             syncBrowserUrl={syncBrowserUrl}
                             workTab={selectedWorkTab}
                             destinationQuery={destinationQuery}
+                            destinationRevision={destinationRevision}
                             navigate={navigate}
                             openConnections={() => openSettings('connections')}
                             inbox={inbox}

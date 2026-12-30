@@ -16,6 +16,7 @@ export interface OrganizationApi {
   policy: (payload: UpsertProactivePolicyPayload) => Promise<unknown>;
 }
 export interface AdminProactiveWorkPageProps {
+  onNavigate?: (path: string) => void;
   automation?: AutomationApi;
   organization?: OrganizationApi;
   governance?: boolean;

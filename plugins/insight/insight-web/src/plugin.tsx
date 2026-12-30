@@ -4,6 +4,7 @@ import {
   createNavItemExtension,
   createPageExtension,
   type FrontendPluginManifest,
+  type FrontendRuntimeContext,
 } from '@fasrun/frontend-plugin-api';
 import { AdminTracesPage } from './AdminTracesPage.js';
 import { AdminUsageInsightsPage, type AdminUsageInsightsPageProps } from './AdminUsageInsightsPage.js';
@@ -21,8 +22,8 @@ export interface CreateInsightWebPluginOptions {
   readonly getInitialTraceId?: () => string | null;
   readonly getUsageInsightsProps?: () => AdminUsageInsightsPageProps;
   readonly getPlatformTelemetryProps?: () => PlatformTelemetryPageProps;
-  readonly getPersonalAnalyticsProps?: () => PersonalAnalyticsPageProps;
-  readonly getPersonalCostsProps?: () => PersonalCostsPageProps;
+  readonly getPersonalAnalyticsProps?: (ctx: FrontendRuntimeContext) => PersonalAnalyticsPageProps;
+  readonly getPersonalCostsProps?: (ctx: FrontendRuntimeContext) => PersonalCostsPageProps;
   readonly getPersonalActivityProps?: () => PersonalActivityPageProps;
 }
 
@@ -54,7 +55,7 @@ export function createInsightWebPlugin(options: CreateInsightWebPluginOptions): 
             orgId={ctx.orgId}
             memberId={ctx.memberId}
             memberDisplayName={ctx.memberDisplayName}
-            {...(options.getPersonalAnalyticsProps?.() ?? {})}
+            {...(options.getPersonalAnalyticsProps?.(ctx) ?? {})}
           />
         ),
       }),
@@ -78,7 +79,7 @@ export function createInsightWebPlugin(options: CreateInsightWebPluginOptions): 
             orgId={ctx.orgId}
             memberId={ctx.memberId}
             memberDisplayName={ctx.memberDisplayName}
-            {...(options.getPersonalCostsProps?.() ?? {})}
+            {...(options.getPersonalCostsProps?.(ctx) ?? {})}
           />
         ),
       }),

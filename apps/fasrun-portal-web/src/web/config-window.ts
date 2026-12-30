@@ -251,14 +251,20 @@ export function governanceShortcuts(
     if (work) params.set('work', work);
     if (orgId) params.set('org', orgId);
     navigate(
-      (teamId || page === 'nodes' || page === 'traces' ? '/admin/team/' : '/admin/') +
+      (teamId || (page !== 'budgets' && page !== 'usage-insights') ? '/admin/team/' : '/admin/') +
         page +
         (params.size ? '?' + params.toString() : ''),
     );
   }
   return {
     ...(canManageTeam && nav.has('node.view') ? { onOpenNodeGovernance: () => open('nodes') } : {}),
-    ...(permissions.has('budget.manage') ? { onOpenBudgetConfig: () => open('budgets') } : {}),
+    ...(permissions.has('budget.manage') &&
+    permissions.has('cost.view') &&
+    (teamId ? canManageTeam : org && managesOrg(org))
+      ? { onOpenBudgetConfig: () => open('budgets') }
+      : {}),
+    ...(canManageTeam && permissions.has('merge.auto_rule') ? { onOpenMergeRules: () => open('merge-rules') } : {}),
+    ...(canManageTeam && permissions.has('automation.manage') ? { onOpenProactiveRules: () => open('proactive') } : {}),
     ...(usage && permissions.has('insight.usage_view') ? { onOpenUsageInsights: () => open('usage-insights') } : {}),
     ...(canManageTeam && permissions.has('observe.view') ? { onOpenTraces: (id: string) => open('traces', id) } : {}),
   };

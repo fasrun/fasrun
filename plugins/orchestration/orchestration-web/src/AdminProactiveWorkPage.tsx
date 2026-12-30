@@ -102,6 +102,7 @@ function Governance({ api, zone }: { api: OrganizationApi; zone: string }) {
 }
 export function AdminProactiveWorkPage({
   automation,
+  onNavigate,
   organization,
   governance,
   organizationTimezone = 'Asia/Shanghai',
@@ -117,7 +118,7 @@ export function AdminProactiveWorkPage({
           <p>仅组织管理员可管理主动工作治理。</p>
         )
       ) : automation?.teamId ? (
-        <AutomationPanel key={automation.scope} api={automation} zone={organizationTimezone} />
+        <AutomationPanel onNavigate={onNavigate} key={automation.scope} api={automation} zone={organizationTimezone} />
       ) : (
         <p>请在配置中心选择有管理权限的团队。</p>
       )}

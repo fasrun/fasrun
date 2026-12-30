@@ -242,6 +242,7 @@ it.each([
   ['/admin/team/dispatch', 'SF-1051', '/works/detail'],
 ])('returns from %s to the matching workbench destination', (path, label, destination) => {
   const before = window.location.href;
+  window.history.replaceState(null, '', path + '?org=prior&team=prior');
   const { container, unmount } = renderApp(
     <PortalWorkbenchApp initialPath={path} rolePreset="org_admin" syncBrowserUrl />,
   );
@@ -250,6 +251,8 @@ it.each([
     expect(button).toBeDefined();
     act(() => button!.click());
     expect(window.location.pathname).toBe(destination);
+    expect(new URLSearchParams(window.location.search).has('org')).toBe(false);
+    expect(new URLSearchParams(window.location.search).has('team')).toBe(false);
     if (destination === '/works/detail') {
       const query = new URLSearchParams(window.location.search);
       expect(query.get('work')).toBe('wrk_01J0XINGHE0000000000001051');
@@ -258,5 +261,17 @@ it.each([
   } finally {
     unmount();
     window.history.replaceState(null, '', before);
+  }
+});
+
+it('hides personal consumption for the budget-only role', () => {
+  const { container, unmount } = renderApp(
+    <PortalWorkbenchApp initialPath="/admin/budgets" rolePreset="budget_admin" />,
+  );
+  try {
+    expect(container.querySelector('[data-testid=page-admin-budgets]')).toBeTruthy();
+    expect(container.textContent).not.toContain('前往工作台查看实时消耗明细');
+  } finally {
+    unmount();
   }
 });

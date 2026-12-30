@@ -57,6 +57,7 @@ type Conflict = Pick<TodoItem, 'resolvedByName' | 'resolvedChannel'>;
 type Receipt = { channel: string; synced: boolean };
 type Outcome = { conflict?: Conflict; syncResults?: readonly Receipt[]; resolvedTodos?: readonly TodoItem[] };
 interface InboxObservation {
+  teamId?: string;
   id: string;
   code: string;
   title: string;
@@ -68,6 +69,7 @@ interface InboxObservation {
   estimatedCost: string;
 }
 export interface TodoInboxPageProps {
+  readonly governanceForTeam?: (teamId: string) => { onOpenMergeRules?: () => void; onOpenProactiveRules?: () => void };
   readonly onOpenMergeRules?: (() => void) | undefined;
   readonly governanceProposals?: readonly GovernanceProposal[];
   readonly actorName?: string;
@@ -228,14 +230,15 @@ function sourceName(t: TodoItem, w?: TodoWork) {
   return t.title.includes(' · ') ? t.title.split(' · ')[0] : t.title && t.title !== w?.title ? t.title : labels[t.kind];
 }
 export function TodoInboxPage({
-  onOpenMergeRules,
+  governanceForTeam,
+  onOpenMergeRules: defaultMergeRules,
   governanceProposals = [],
   actorName,
   onDecideGovernanceProposal,
   proactiveObservations = [],
   onConvertObservation,
   onIgnoreObservation,
-  onOpenProactiveRules,
+  onOpenProactiveRules: defaultProactiveRules,
   observationBusy,
   todoTarget,
   state,
@@ -450,6 +453,10 @@ export function TodoInboxPage({
   const todo = separate ? undefined : (conflict ?? activeList[index]);
   const { data: evidence, notice } = useInboxContext(todo, loadWorkContext);
   const work = todo && works.get(todo.workId);
+  const teamId = todo?.teamId ?? selected?.teamId;
+  const links = teamId && governanceForTeam?.(teamId);
+  const onOpenMergeRules = links ? links.onOpenMergeRules : defaultMergeRules;
+  const onOpenProactiveRules = links ? links.onOpenProactiveRules : defaultProactiveRules;
   const workTitle = work?.title || todo?.title;
   const routeToChat =
     todo &&
@@ -561,8 +568,8 @@ export function TodoInboxPage({
     setHistoryId(target.status === 'pending' ? '' : target.id);
   }, [target]);
   useEffect(() => {
-    if (separate) return;
     function keys(e: KeyboardEvent) {
+      if (separate && (e.key !== '/' || e.metaKey || e.ctrlKey)) return;
       if (e.defaultPrevented || e.isComposing || e.altKey || document.querySelector('[role=dialog],[role=listbox]'))
         return;
       const narrow = window.matchMedia('(max-width:1023px)').matches;
@@ -845,7 +852,11 @@ export function TodoInboxPage({
                   </span>
                 </button>
               ))}
-              {!proposals.length && <p>暂无匹配提议</p>}
+              {!proposals.length && (
+                <p role="status" className="ib-empty-list">
+                  暂无匹配提议
+                </p>
+              )}
             </div>
           </div>
         ) : discovering ? (
@@ -871,7 +882,11 @@ export function TodoInboxPage({
                   </span>
                 </button>
               ))}
-              {!discoveries.length && <p>暂无匹配线索</p>}
+              {!discoveries.length && (
+                <p role="status" className="ib-empty-list">
+                  暂无匹配线索
+                </p>
+              )}
             </div>
           </div>
         ) : (
@@ -912,7 +927,26 @@ export function TodoInboxPage({
             {feedback}
           </div>
         )}
-        {governing ? (
+        {separate && !proposal && !selected ? (
+          <div className="ib-blank">
+            <h1>没有匹配的{governing ? '治理提议' : '主动发现线索'}</h1>
+            {keyword && (
+              <div className="ib-blank-actions">
+                <Button
+                  size="sm"
+                  style={emptyActionStyle}
+                  onClick={() => {
+                    setQuery('');
+                    resetSelection();
+                    search.current?.focus();
+                  }}
+                >
+                  清除搜索
+                </Button>
+              </div>
+            )}
+          </div>
+        ) : governing ? (
           proposal && (
             <ProposalDetail
               key={proposalKey(proposal)}

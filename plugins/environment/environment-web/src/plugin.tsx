@@ -71,7 +71,9 @@ export function createEnvironmentWebPlugin(options: CreateEnvironmentWebPluginOp
         requiredPermissions: ['work.view'],
         render: (ctx) => (
           <MemberMachinesPage
-            {...(options.onOpenNodeGovernance ? { onOpenNodeGovernance: options.onOpenNodeGovernance } : {})}
+            {...(ctx.hasPermission('node.view')
+              ? { onOpenNodeGovernance: options.onOpenNodeGovernance ?? (() => ctx.navigate('/admin/team/nodes')) }
+              : {})}
             orgName={options.getState().orgName}
             memberDisplayName={ctx.memberDisplayName}
             availableTeams={options.availableTeams ?? ['平台研发组', '业务研发组', '基础设施与运维组']}

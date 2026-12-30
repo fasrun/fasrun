@@ -1322,12 +1322,13 @@ it.each(['light', 'dark'] as const)(
           .filter((r) => r.impact === 'critical' || r.impact === 'serious')
           .map((r) => r.id),
       ).toEqual([]);
+    const openDiscovery = vi.fn();
     try {
       await act(async () => {
         await Promise.resolve();
         root.render(
           <FasrunThemeProvider theme={theme}>
-            <AdminProactiveWorkPage {...props.proactive} />
+            <AdminProactiveWorkPage {...props.proactive} onNavigate={openDiscovery} />
           </FasrunThemeProvider>,
         );
       });
@@ -1339,6 +1340,15 @@ it.each(['light', 'dark'] as const)(
         '前往工作台处理待研判线索（1）',
       );
       expect(el.querySelector('a[href="/works?tab=proactive&observation=obs"]')).toBeTruthy();
+      for (const path of ['/works?tab=proactive', '/works?tab=proactive&observation=obs']) {
+        const anchor = el.querySelector<HTMLAnchorElement>('a[href="' + path + '"]')!;
+        const event = new MouseEvent('click', { bubbles: true, cancelable: true });
+        act(() => {
+          anchor.dispatchEvent(event);
+        });
+        expect(event.defaultPrevented).toBe(true);
+        expect(openDiscovery).toHaveBeenCalledWith(path);
+      }
       expect(el.querySelectorAll('.pw-tabs button')).toHaveLength(4);
       await click('研判说明');
       expect(el.textContent).toContain('规则只决定是否接收');

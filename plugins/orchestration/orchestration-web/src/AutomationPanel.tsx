@@ -76,7 +76,39 @@ type Decision =
   | { kind: 'convert' | 'ignore'; item: ProactiveObservationRecord }
   | { kind: 'delete'; item: ScheduleRuleRecord | ProactiveRuleRecord }
   | { kind: 'limit' };
-export function AutomationPanel({ api, zone }: { api: AutomationApi; zone: string }) {
+export function AutomationPanel({
+  api,
+  zone,
+  onNavigate,
+}: {
+  api: AutomationApi;
+  zone: string;
+  onNavigate?: ((path: string) => void) | undefined;
+}) {
+  function discoveryLink(label: string, id?: string) {
+    const path = '/works?tab=proactive' + (id ? '&observation=' + encodeURIComponent(id) : '');
+    return (
+      <a
+        href={path}
+        onClick={(event) => {
+          if (
+            !onNavigate ||
+            event.defaultPrevented ||
+            event.button !== 0 ||
+            event.metaKey ||
+            event.ctrlKey ||
+            event.altKey ||
+            event.shiftKey
+          )
+            return;
+          event.preventDefault();
+          onNavigate(path);
+        }}
+      >
+        {label}
+      </a>
+    );
+  }
   const { data, run, busy, feedback, error, setError, setNotice } = useProactiveData(api.load);
   const target = typeof window !== 'undefined' ? new URLSearchParams(window.location.search).get('observation') : null;
   const [tab, setTab] = useState<keyof typeof tabs>(target ? 'observations' : 'overview'),
@@ -249,7 +281,7 @@ export function AutomationPanel({ api, zone }: { api: AutomationApi; zone: strin
             <h1>主动工作</h1>
             <p>
               在此管理接收模式、主动规则与定时任务，回看观察记录以校准放权范围。{' '}
-              <a href="/works?tab=proactive">前往工作台处理待研判线索（{stats.pending}）→</a>
+              {discoveryLink('前往工作台处理待研判线索（' + stats.pending + '）→')}
             </p>
           </div>
           <div className="pw-line">
@@ -417,11 +449,7 @@ export function AutomationPanel({ api, zone }: { api: AutomationApi; zone: strin
               zone={zone}
               target={target}
               flows={flows}
-              actions={
-                overview
-                  ? (item) => <a href={'/works?tab=proactive&observation=' + encodeURIComponent(item.id)}>前往研判 →</a>
-                  : decide
-              }
+              actions={overview ? (item) => discoveryLink('前往研判 →', item.id) : decide}
               show={(id) => show({ kind: 'observation', id })}
               empty={
                 !overview && status && !filtered

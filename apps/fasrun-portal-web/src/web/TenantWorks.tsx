@@ -62,6 +62,7 @@ interface Props {
   syncBrowserUrl?: boolean;
   assistantRevision?: number;
   destinationQuery?: string;
+  destinationRevision?: number;
   workTab: WorkDetailTabKey;
   openWork: OrchestrationActions['onOpenWorkDetail'];
   navigate: (path: string) => void;
@@ -191,21 +192,21 @@ function useProactiveTriage({
   busy,
 }: Pick<Props, 'data' | 'session' | 'notify' | 'refresh' | 'openWork' | 'navigate' | 'busy'>) {
   // Apply the server receipt immediately while refreshing both lists.
-  const [receipt, setReceipt] = useState<ProactiveObservationRecord>();
+  const [receipts, setReceipts] = useState<ReadonlyMap<string, ProactiveObservationRecord>>(() => new Map());
+  function remember(row: ProactiveObservationRecord) {
+    setReceipts((prev) => new Map(prev).set(row.id, row));
+  }
   const observations = (data.proactiveObservations ?? []).map((o) =>
-    o.id === receipt?.id && o.status === 'pending' ? receipt : o,
+    o.status === 'pending' ? (receipts.get(o.id) ?? o) : o,
   );
   const canManageProactive = data.permissions.has('automation.manage');
   const pending = observations.filter((o) => o.status === 'pending');
   const [ignoring, setIgnoring] = useState<string>();
   const [reason, setReason] = useState('');
   const [saving, setSaving] = useState(false);
-  const team = session.teamId;
+  const { onOpenProactiveRules } = governanceShortcuts(session, data.permissions, navigate);
   const actions = {
-    onOpenProactiveRules: () => {
-      const params = new URLSearchParams({ ...(team ? { team } : {}), org: session.orgId });
-      navigate('/admin/team/proactive?' + params.toString());
-    },
+    ...(onOpenProactiveRules ? { onOpenProactiveRules } : {}),
     onConvertObservation: (id: string) => {
       void decide(id);
     },
@@ -221,12 +222,12 @@ function useProactiveTriage({
       if (note !== undefined) {
         if (!note.trim()) return;
         const { observation } = await portalApi.ignoreProactiveObservation(id, { reason: note.trim() });
-        setReceipt(observation);
+        remember(observation);
         setIgnoring(undefined);
         notify?.('已忽略线索', 'success');
       } else {
         const { work, observation } = await portalApi.convertProactiveObservation(id, { workType: 'feature' });
-        setReceipt({ ...observation, convertedWorkKey: work.workKey });
+        remember({ ...observation, convertedWorkKey: work.workKey });
         notify?.('已转为工作 · ' + work.workKey, 'success', { label: '打开工作', run: () => openWork(work.id) });
       }
       refresh();
@@ -305,6 +306,7 @@ export function TenantWorks({
   workId,
   assistantRevision = 0,
   destinationQuery,
+  destinationRevision,
   workTab,
   syncBrowserUrl,
   openWork,
@@ -323,12 +325,8 @@ export function TenantWorks({
   const detailId = path === '/works/detail' ? workId : null;
   const listed = detailId ? data.workList.find((w) => w.id === detailId || w.workKey === detailId) : undefined;
   const [lookup, setLookup] = useState<{ id: string; item?: Work }>();
-  const onOpenMergeRules = data.permissions.has('merge.auto_rule')
-    ? () => {
-        const params = new URLSearchParams({ ...(session.teamId ? { team: session.teamId } : {}), org: session.orgId });
-        navigate('/admin/team/merge-rules?' + params.toString());
-      }
-    : undefined;
+  const governanceForTeam = (teamId?: string | null) =>
+    governanceShortcuts(session, data.permissions, navigate, teamId || session.teamId);
   const [decided, markDecided] = useState<Set<string>>(() => new Set());
   const governanceProposals = (data.governanceProposals ?? []).filter(
     (item) => !decided.has(item.kind + '/' + item.id),
@@ -341,10 +339,18 @@ export function TenantWorks({
       (decision === 'approve' && ownSecurityProposal(item, session.user.memberId, data.member))
     )
       throw Object.assign(Error('无权审批该提议'), { status: 403 });
-    if (policy) {
-      if (decision === 'approve') await portalApi.confirmSecurityPolicyProposal(item.id, reason);
-      else await portalApi.rejectSecurityPolicyProposal(item.id, reason);
-    } else await portalApi.reviewProposal(item.id, decision, reason ?? '');
+    try {
+      if (policy) {
+        if (decision === 'approve') await portalApi.confirmSecurityPolicyProposal(item.id, reason);
+        else await portalApi.rejectSecurityPolicyProposal(item.id, reason);
+      } else await portalApi.reviewProposal(item.id, decision, reason ?? '');
+    } catch (error) {
+      if (error && typeof error === 'object' && 'status' in error && error.status === 409) {
+        notify?.('提议状态已变更，正在刷新收件箱。', 'error');
+        refresh();
+      }
+      throw error;
+    }
     markDecided((old) => new Set(old).add(item.kind + '/' + item.id));
     notify?.(decision === 'reject' ? '已驳回提议' : policy ? '安全策略已生效' : '已采纳知识变更', 'success');
     refresh();
@@ -378,7 +384,7 @@ export function TenantWorks({
     return () => controller.abort();
   }, [detailId, listed, session, data.member, canView]);
   const detail = listed ?? (canView && lookup?.id === detailId ? lookup.item : undefined);
-  const { onOpenTraces } = governanceShortcuts(session, data.permissions, navigate, detail?.teamId ?? session.teamId);
+  const { onOpenTraces, onOpenMergeRules } = governanceForTeam(detail?.teamId ?? session.teamId);
   const query = new URLSearchParams(!syncBrowserUrl && destinationQuery ? destinationQuery : window.location.search);
   const [editRevision, refreshInspector] = useState(0);
   const loadContext = useCallback(
@@ -931,7 +937,7 @@ export function TenantWorks({
           governanceProposals={governanceProposals}
           actorName={data.member}
           onDecideGovernanceProposal={decideGovernance}
-          onOpenMergeRules={onOpenMergeRules}
+          governanceForTeam={governanceForTeam}
           {...triage.inbox}
           todoTarget={query.get('todo')}
           onDirtyChange={onDirtyChange}
@@ -992,6 +998,9 @@ export function TenantWorks({
   };
   const work = detail ? workModel(detail) : undefined;
   const creating = path === '/works/new';
+  // The initial list reads the browser URL itself. Detail tabs belong to the inspector.
+  const listDestination =
+    path === '/works' && !(syncBrowserUrl && destinationRevision === 0) ? destinationQuery : undefined;
   return (
     <>
       <div
@@ -1002,12 +1011,10 @@ export function TenantWorks({
         data-editing={!!draft?.edit}
       >
         <WorkListPage
-          onOpenMergeRules={onOpenMergeRules}
-          traceActionForTeam={(teamId) =>
-            governanceShortcuts(session, data.permissions, navigate, teamId || session.teamId).onOpenTraces
-          }
+          governanceForTeam={governanceForTeam}
+          destinationRevision={destinationRevision}
           proactive={triage.list}
-          destinationQuery={destinationQuery}
+          destinationQuery={listDestination}
           notify={notify}
           editRevision={editRevision + assistantRevision}
           shellShortcuts

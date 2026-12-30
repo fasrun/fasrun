@@ -11,6 +11,7 @@ export function inboxObservation(o: ProactiveObservationRecord) {
   const triage = o.payload?.triage;
   return {
     id: o.id,
+    teamId: o.teamId,
     title: o.title,
     code: o.observationCode ?? o.externalEventId,
     repo: o.repo,
@@ -34,7 +35,7 @@ export interface ProactiveDiscoveryProps {
   busy?: boolean;
   onConvertObservation?: (id: string) => void;
   onIgnoreObservation?: (id: string) => void;
-  onOpenProactiveRules?: () => void;
+  onOpenProactiveRules?: (() => void) | undefined;
 }
 
 export function ProactiveDiscovery({

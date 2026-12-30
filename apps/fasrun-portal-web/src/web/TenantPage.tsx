@@ -68,6 +68,7 @@ interface Props {
   syncBrowserUrl?: boolean;
   assistantRevision?: number;
   destinationQuery?: string;
+  destinationRevision?: number;
   workTab: WorkDetailTabKey;
   openWork: (id: string, tab?: Parameters<OrchestrationActions['onOpenWorkDetail']>[1], runId?: string) => void;
   onSummary: (summary: WorkbenchSummary | undefined) => void;
@@ -578,6 +579,7 @@ function useTenantData({
             summary === data.summary &&
             data.firstCursor === next.workCursor &&
             JSON.stringify(workList) === JSON.stringify(data.workList) &&
+            JSON.stringify(next.proactiveObservations) === JSON.stringify(data.proactiveObservations) &&
             JSON.stringify(next.todos) === JSON.stringify(data.todos)
           )
             return;
@@ -589,6 +591,7 @@ function useTenantData({
                     ...data,
                     work: next.work,
                     todos: next.todos,
+                    ...(next.proactiveObservations ? { proactiveObservations: next.proactiveObservations } : {}),
                     summary,
                     workList,
                     firstPageSize: next.workList.length,

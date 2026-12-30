@@ -113,12 +113,15 @@ export const workListStyles = `
   flex: none;
   padding-inline: 10px;
   border-radius: 0;
-  font-size: 14px;
+  font: var(--fasrun-type-body, 400 14px/22px sans-serif);
+  transition: color 0.15s;
+}
+.wl-tabs button:hover:enabled {
+  background: transparent;
 }
 .wl-tabs button[aria-pressed=true] {
   color: var(--brand);
   box-shadow: inset 0 -3px currentColor;
-  font-weight: 500;
 }
 .wl-tabs button span, .wl-scope small {
   font-size: 11px;
@@ -1017,7 +1020,7 @@ export const workListStyles = `
     grid-template-columns: 1fr 1fr;
   }
   .wl-views, .wl-controls { padding-inline: 12px; }
-  .wl-tabs button { padding-inline: 7px; font-size: 13px; }
+  .wl-tabs button { padding-inline: 7px; }
   .wl-tools, .wl-options { gap: 8px; }
   .wl .wl-search { width: 210px; }
   .wl .wl-sort button.fr-select[role=combobox] { width: 110px; }

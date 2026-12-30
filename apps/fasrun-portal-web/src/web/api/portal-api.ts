@@ -253,6 +253,15 @@ interface Integration extends Partial<ConnectorDetails> {
 }
 
 const observationsUrl = '/api/orchestration/v1/proactive/observations';
+async function loadObservations(
+  request: ReturnType<typeof scopedRequest>,
+  session: PortalAuthSession,
+  signal: AbortSignal,
+) {
+  const team = session.teamId ? '?teamId=' + encodeURIComponent(session.teamId) : '';
+  const { items } = await request<{ items: ProactiveObservationRecord[] }>(observationsUrl + team, signal);
+  return items.filter((o) => o.orgId === session.orgId && (!session.teamId || o.teamId === session.teamId));
+}
 const works = '/api/orchestration/v1/works',
   knowledge = '/api/knowledge/v1/',
   entry = '/api/entry/v1/',
@@ -366,6 +375,11 @@ async function request<T>(
         code: typeof code === 'string' ? code : undefined,
       });
     }
+    if (
+      response.status === 409 &&
+      (url.startsWith(policyUrl + '/proposals/') || url.startsWith(knowledge + 'change-proposals/'))
+    )
+      throw Object.assign(Error('提议状态已变更，请刷新收件箱。'), { status: 409 });
     if (response.status === 409 && url.startsWith('/api/environment/v1/machines/'))
       throw Object.assign(Error('节点配置或执行状态已变更，请刷新后重试。'), { status: 409 });
     if (response.status === 409 && url.startsWith(works + '/') && url.endsWith('/details')) {
@@ -408,7 +422,7 @@ async function request<T>(
       text.includes('knowledge.code_map_not_found')
     )
       return null as T;
-    throw Error(detail || '请求失败，请检查接入配置后重试。');
+    throw Object.assign(Error(detail || '请求失败，请检查接入配置后重试。'), { status: response.status });
   }
   return (text ? JSON.parse(text) : undefined) as T;
 }
@@ -954,20 +968,24 @@ const createPortalApi = (request: ReturnType<typeof scopedRequest>) => ({
   },
   async refreshWorks(
     session: PortalAuthSession,
-    current: { member: string; permissions: ReadonlySet<string> },
+    current: { member: string; permissions: ReadonlySet<string>; proactiveObservations?: ProactiveObservationRecord[] },
     signal: AbortSignal,
   ) {
     const team = session.teamId ? '?teamId=' + encodeURIComponent(session.teamId) : '';
-    const [access, rows, todos] = await Promise.all([
+    const [access, rows, todos, proactiveObservations] = await Promise.all([
       request<MemberPermissionsResponse>(me + 'permissions' + team, signal),
       request<WorkPage>(works + '?summary=1', signal),
       request<{ items: TodoItem[] }>(entry + 'todos' + team, signal),
+      current.permissions.has('work.view')
+        ? loadObservations(request, session, signal).catch(() => current.proactiveObservations)
+        : undefined,
     ]);
     const permissions = effectivePermissions(session, access);
     if (permissions.size !== current.permissions.size || [...permissions].some((p) => !current.permissions.has(p)))
       throw Error('权限已更改，请刷新页面。');
     return {
       ...workRows(session, current.member, rows.items, todos.items),
+      proactiveObservations,
       workCursor: rows.nextCursor ?? null,
       workScopeVersion: rows.scopeVersion,
       activeWorks: rows.activeWorks,
@@ -1086,11 +1104,7 @@ const createPortalApi = (request: ReturnType<typeof scopedRequest>) => ({
     const view = permissions.has('work.view');
     const repoPage = ['/repos', '/knowledge'].includes(path);
     const catalog =
-      path === '/agent' ||
-      path === '/knowledge' ||
-      path === '/repos' ||
-      path === '/works/new' ||
-      (path === '/works' && permissions.has('work.create'));
+      path === '/agent' || path === '/knowledge' || path === '/repos' || path === '/works/new' || path === '/works';
     const home = path === '/';
     const insights = permissions.has('insight.usage_view');
     const insightUrl = (page: string) => (home ? '/api/insight/v1/me/' + page + weeklyQuery() : insightQuery(page));
@@ -1141,17 +1155,16 @@ const createPortalApi = (request: ReturnType<typeof scopedRequest>) => ({
       view && ['/', '/works', '/works/detail', '/todos'].includes(path)
         ? get<TodoPage>(entry + 'todos' + team)
         : undefined,
-      view && (path === '/works' || path === '/todos')
-        ? list<ProactiveObservationRecord>(observationsUrl + team, true)
-            .then((items) =>
-              items.filter((o) => o.orgId === session.orgId && (!session.teamId || o.teamId === session.teamId)),
-            )
-            .catch(() => [])
+      view && (path === '/works' || (path === '/todos' && permissions.has('automation.manage')))
+        ? loadObservations(request, session, signal).catch(() => [])
         : undefined,
       list<KnowledgeWebStateSnapshot['processTemplates'][number]>(
         knowledge + 'processes' + (path === '/knowledge' ? '?usage=30d' : ''),
         view && catalog,
-      ),
+      ).catch((error: unknown) => {
+        if (path === '/works') return [];
+        throw error;
+      }),
       path === '/todos'
         ? list<ChangeProposal>(knowledge + 'change-proposals?status=pending', permissions.has('knowledge.edit')).catch(
             () => [],
@@ -1198,7 +1211,10 @@ const createPortalApi = (request: ReturnType<typeof scopedRequest>) => ({
           : undefined,
       list<Policy>(policyUrl, governance),
       path === '/todos'
-        ? list<Proposal>(policyUrl + '/proposals', permissions.has('policy.confirm')).catch(() => [])
+        ? list<Proposal>(
+            policyUrl + '/proposals',
+            permissions.has('policy.confirm') && permissions.has('policy.propose'),
+          ).catch(() => [])
         : list<Proposal>(policyUrl + '/proposals', governance),
     ]);
     validateSummary(session, summary);
