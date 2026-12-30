@@ -3,6 +3,8 @@ import axe from 'axe-core';
 import { act } from 'react';
 import { createRoot } from 'react-dom/client';
 import { expect, it, vi } from 'vitest';
+import { FasrunLocaleContext, type FasrunLocale } from '@fasrun/ui';
+import { WorkbenchBanner } from './web/shell/WorkbenchBanner.js';
 import type { PortalAuthSession } from './auth.js';
 import { adminData } from './web/api/admin.js';
 import { preferenceKey } from './web/shell/language.js';
@@ -12,6 +14,72 @@ import { specTaskText, useTenantNotifications } from './web/TenantPage.js';
 import { PortalWorkbenchApp } from './web/PortalWorkbenchApp.js';
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+it('only shows urgent workbench alerts and routes each localized action to its handling page', () => {
+  const el = document.createElement('div');
+  const root = createRoot(el);
+  const navigate = vi.fn();
+  const render = (locale: FasrunLocale, urgent: boolean) => {
+    const summary = {
+      orgId: 'org',
+      memberId: 'member',
+      teamId: null,
+      activeWorks: 0,
+      pendingTodos: 0,
+      openDrifts: 37,
+      currentSpecs: 0,
+      repositories: 1,
+      onlineNodes: 0,
+      totalNodes: 3,
+      attention: {
+        incompatibleNodes: urgent ? 3 : 0,
+        failed24h: urgent ? 7 : 0,
+        backlog: {
+          pending: 90,
+          limit: 200,
+          highestTeam: { teamId: 't', teamName: '平台', pending: urgent ? 80 : 79, limit: 100 },
+        },
+      },
+    };
+    act(() =>
+      root.render(
+        <FasrunLocaleContext.Provider value={locale}>
+          <WorkbenchBanner scopeKey="banner-test" summary={summary} escalated={urgent ? 2 : 0} navigate={navigate} />
+        </FasrunLocaleContext.Provider>,
+      ),
+    );
+  };
+  try {
+    render('zh-CN', false);
+    expect(el.querySelector('[role=alert]')).toBeNull();
+    render('zh-CN', true);
+    expect(el.querySelector('strong')?.textContent).toBe('需关注');
+    const actions = [...el.querySelectorAll<HTMLButtonElement>('.fr-workbench-alerts button')];
+    expect(actions.map((button) => button.textContent?.trim())).toEqual([
+      '2 项待办已超时升级',
+      '3 个执行节点版本不兼容',
+      '近 24 小时有 7 项执行失败',
+      '团队待办队列已达上限 80%',
+    ]);
+    for (const button of actions) {
+      expect(button.querySelector('svg[aria-hidden="true"]')).toBeTruthy();
+      act(() => button.click());
+    }
+    expect(navigate.mock.calls).toEqual([
+      ['/todos'],
+      ['/machines?filter=abnormal'],
+      ['/works?status=failed'],
+      ['/todos'],
+    ]);
+    render('zh-TW', true);
+    expect(el.textContent).toContain('3 個執行節點版本不相容');
+    render('en', true);
+    expect(el.textContent).toContain('Team task queue at 80% of capacity');
+    expect(el.textContent).not.toMatch(/[{]|漂移|drift/i);
+  } finally {
+    act(() => root.unmount());
+  }
+});
+
 it('keeps full spec task instructions and chooses only available subscription modes', () => {
   const text = '长'.repeat(193) + '🚀'.repeat(210);
   const result = specTaskText('SF-10', 'T001', text);
@@ -1639,7 +1707,9 @@ it.each(['light', 'dark'] as const)(
           },
         });
         await render('/works');
-        expect(get('global-workbench-alert-banner')?.textContent).toContain('开放漂移 37');
+        const alerts = get('global-workbench-alert-banner')?.textContent;
+        expect(alerts).toContain('近 24 小时有 7 项执行失败');
+        expect(alerts).not.toContain('漂移');
         const row = get('work-row-WRK-1002')!;
         await press(row.querySelector('.wl-dots'));
         const archivedEdit = el.querySelector<HTMLButtonElement>('button[title="已结束的工作已封存，不可编辑"]');
@@ -1666,8 +1736,9 @@ it.each(['light', 'dark'] as const)(
       expect(get('kpi-running-value')?.textContent).toBe('1');
       const banner = get('global-workbench-alert-banner');
       expect(banner?.parentElement?.classList.contains('fr-body')).toBe(true);
-      expect(banner?.textContent).toContain('近 24h 执行失败 7');
-      expect(banner?.textContent).toContain('待决定水位 80%');
+      expect(banner?.textContent).toContain('近 24 小时有 7 项执行失败');
+      expect(banner?.textContent).not.toContain('漂移');
+      expect(banner?.textContent).toContain('团队待办队列已达上限 80%');
       expect(el.querySelector('.fr-intro')).toBeNull();
       expect(localStorage.getItem(welcomeKey)).toBeNull();
       expect(get('workbench-card-running')?.textContent).toContain('修复订单校验');

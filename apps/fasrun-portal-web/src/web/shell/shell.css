@@ -962,12 +962,18 @@
   gap: 4px 16px;
 }
 .fr-workbench-alerts button {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
   background: transparent;
   border: 0;
   padding: 0;
   color: inherit;
   font: inherit;
   cursor: pointer;
+}
+.fr-workbench-alerts button > svg {
+  flex: none;
 }
 .fr-workbench-alerts button:hover,
 .fr-workbench-alerts button:focus-visible {

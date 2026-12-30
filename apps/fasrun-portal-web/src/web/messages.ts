@@ -2,12 +2,11 @@ import { createMessages } from '@fasrun/ui';
 
 export const messages = createMessages({
   加载中: ['Loading', '載入中'],
-  系统提示: ['System notice', '系統提示'],
-  升级待办: ['Escalated to-dos', '升級待辦'],
-  版本不兼容: ['Incompatible nodes', '版本不相容'],
-  '近 24h 执行失败': ['Failed runs in the last 24h', '近 24h 執行失敗'],
-  开放漂移: ['Open spec drifts', '開放漂移'],
-  待决定水位: ['Pending decision capacity', '待決定水位'],
+  需关注: ['Needs attention', '需關注'],
+  '{n} 项待办已超时升级': ['Escalated overdue tasks ({n})', '{n} 項待辦已逾時升級'],
+  '{n} 个执行节点版本不兼容': ['Execution nodes with incompatible versions ({n})', '{n} 個執行節點版本不相容'],
+  '近 24 小时有 {n} 项执行失败': ['Failed runs in the last 24 hours ({n})', '近 24 小時有 {n} 項執行失敗'],
+  '团队待办队列已达上限 {pct}%': ['Team task queue at {pct}% of capacity', '團隊待辦佇列已達上限 {pct}%'],
   加载更多: ['Load more', '載入更多'],
   重试: ['Retry', '重試'],
   标为未读: ['Mark as unread', '標為未讀'],
