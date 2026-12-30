@@ -5,6 +5,7 @@ import {
   type NotificationCounts,
   type NotificationItem,
 } from '@fasrun/plugin-entry-common';
+import { roleNotificationLabel } from '@fasrun/plugin-identity-common';
 import { ExternalLink, overflowTooltip, useFasrunLocale } from '@fasrun/ui';
 import { messages } from './messages.js';
 
@@ -22,8 +23,11 @@ export function notificationDestination(item: NotificationItem) {
   return item.workId ? '/works/detail?work=' + encodeURIComponent(item.workId) : undefined;
 }
 
-// Legacy alerts stored the node link but did not distinguish the two triggers.
 function formatLegacyAlert(item: NotificationItem, msg: (label: string) => string) {
+  if (item.topic === 'identity.role_assigned' || item.topic === 'identity.role_revoked') {
+    return { ...item, summary: roleNotificationLabel(item.summary) };
+  }
+  // Legacy alerts stored the node link but did not distinguish the two triggers.
   if (
     item.topic !== 'environment.node' ||
     item.title !== '节点离线或证书即将过期' ||

@@ -1836,6 +1836,24 @@ it('follows a new todo link without remounting the inbox', () => {
   }
 });
 
+it.each([
+  ['identity.role_assigned', 'env_template_admin', '环境管理员'],
+  ['identity.role_revoked', 'budget_admin', '预算管理员'],
+  ['identity.role_assigned', '组织管理员', '组织管理员'],
+  ['identity.role_revoked', 'unknown_role', '自定义角色'],
+  ['environment.node', 'budget_admin', 'budget_admin'],
+])('formats %s notification summary %s for users', (topic, summary, expected) => {
+  const item = { ...buildMainOrgState().notifications[0]!, topic, summary, title: '角色变更' };
+  const { container, unmount } = renderElement(
+    <NotificationsPage state={{ notifications: [item] }} actions={buildMockActions()} onNavigate={vi.fn()} />,
+  );
+  try {
+    expect(container.querySelector('.notice-summary')?.textContent).toBe(expected);
+  } finally {
+    unmount();
+  }
+});
+
 it('formats an old node warning without guessing its cause or changing its destination', () => {
   const legacy = {
     ...buildMainOrgState().notifications[0]!,

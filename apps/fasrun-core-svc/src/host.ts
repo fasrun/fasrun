@@ -75,7 +75,12 @@ import {
   RemoveMemberNodeSchema,
   type ExecutionNodeRecord,
 } from '@fasrun/plugin-environment-common';
-import { APPROVAL_PERMISSIONS, PLATFORM_ONLY_PERMISSIONS, TEAM_SERVICE_SCOPES } from '@fasrun/plugin-identity-common';
+import {
+  APPROVAL_PERMISSIONS,
+  PLATFORM_ONLY_PERMISSIONS,
+  roleNotificationLabel,
+  TEAM_SERVICE_SCOPES,
+} from '@fasrun/plugin-identity-common';
 import { ErrorCodes, FasrunError, newId, PLATFORM_ORG_ID } from '@fasrun/contracts-core';
 import {
   coreServices,
@@ -729,7 +734,7 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
           topic: action,
           severity: 'info',
           title: action === 'identity.role_assigned' ? '已授予角色' : '已撤销角色',
-          summary: details.roleCode,
+          summary: roleNotificationLabel(details.roleCode),
           urgent: true,
           actionUrl: '/',
         })

@@ -23,6 +23,12 @@ export function roleLabelZh(code: string): string {
   return Object.hasOwn(ROLE_LABELS_ZH, code) ? ROLE_LABELS_ZH[code as BuiltInRoleCode] : code;
 }
 
+// Stored role notifications may contain a legacy code or an already localized label.
+export function roleNotificationLabel(value: string): string {
+  const label = roleLabelZh(value.trim());
+  return Object.values(ROLE_LABELS_ZH).includes(label) ? label : '自定义角色';
+}
+
 // Bootstrap accounts may be provisioned with the role label as their initial name.
 const roleNames = new Set([
   ...Object.keys(ROLE_LABELS_ZH),
