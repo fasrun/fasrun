@@ -59,6 +59,7 @@ export {
   proactiveMetrics,
   ConditionGroupSchema,
   CONDITION_OPERATORS,
+  PROACTIVE_DEGRADED_REASONS,
   type ConditionClause,
   type ProactiveConditionGroup,
   type ProactiveDryRun,

@@ -19,9 +19,39 @@ it.each([
 });
 it.each(['workflow_run', 'check_run'])('accepts only failed default branch %s', (type) => {
   const run = (branch: string, conclusion = 'failure') =>
-    parse(type, { action: 'completed', repository, [type]: { head_branch: branch, name: 'build', conclusion } })
-      .payloadSummary;
+    parse(type, {
+      action: 'completed',
+      repository,
+      [type]: {
+        head_branch: branch,
+        name: 'build',
+        conclusion,
+        event: 'push',
+        head_repository: repository,
+        pull_requests: [],
+        check_suite: { pull_requests: [] },
+      },
+    }).payloadSummary;
   expect(run('main')).toMatchObject({ fingerprint: 'ci:org/api:main:build', proactiveSignal: true });
   expect(run('fasrun/WRK-12').proactiveSignal).toBeUndefined();
   expect(run('main', 'success').proactiveSignal).toBeUndefined();
+});
+
+it.each([
+  ['check_run', { pull_requests: [{ number: 1 }] }],
+  ['check_run', { check_suite: { pull_requests: [{ number: 1 }] } }],
+  ['workflow_run', { event: 'pull_request' }],
+  ['workflow_run', { event: 'push', pull_requests: [{ number: 1 }] }],
+  ['workflow_run', { head_repository: { full_name: 'fork/api' } }],
+  ['workflow_run', { head_repository: undefined }],
+])('rejects PR or unverified default branch %s', (type, patch) => {
+  const run = {
+    head_branch: 'main',
+    conclusion: 'failure',
+    event: 'push',
+    head_repository: repository,
+    pull_requests: [],
+    ...patch,
+  };
+  expect(parse(type, { action: 'completed', repository, [type]: run }).payloadSummary.proactiveSignal).toBeUndefined();
 });

@@ -2,7 +2,7 @@ import { platformMember } from './platform-fixture.js';
 // Dual-host integration tests for external system integration, AES-256-GCM envelope crypto, and RBAC (SF-5 T007, D-7).
 // TC-CONNECT-001 — R-connect-001.S1: org_admin registers GitHub App via fasrun-connect-svc (no DB); credentials stored as AES-256-GCM envelopes in fasrun-core-svc; zero plaintext in DB/API/audit/logs.
 // TC-CONNECT-002 — R-connect-001.S2: ordinary member and platform_admin are rejected with 403 (missing integration.manage) and written to audit.
-import { generateKeyPairSync, randomBytes } from 'node:crypto';
+import { createHmac, generateKeyPairSync, randomBytes } from 'node:crypto';
 import type { AddressInfo } from 'node:net';
 import { fileURLToPath } from 'node:url';
 import {
@@ -248,6 +248,22 @@ describe('Dual-host connect gateway & core store integration (R-connect-001, D-7
     });
     expect(await gateway.resolveDecryptedSecret(orgId, created.id, 'private_key')).toBe(privateKey);
     expect(await gateway.resolveDecryptedSecret(orgId, created.id, 'webhook_secret')).toBe(webhookSecret);
+
+    const receiveAlert = (repo: string) => {
+      const rawBody = Buffer.from(
+        JSON.stringify({ action: 'created', repository: { full_name: repo }, alert: { number: 19 } }),
+      );
+      return gateway.receiveGitHubWebhook({
+        orgId,
+        integrationId: created.id,
+        eventType: 'dependabot_alert',
+        deliveryId: 'mixed-case',
+        rawBody,
+        signatureHeader: 'sha256=' + createHmac('sha256', webhookSecret).update(rawBody).digest('hex'),
+      });
+    };
+    await expect(receiveAlert('Acme/Web')).resolves.toMatchObject({ inserted: true });
+    await expect(receiveAlert('Acme/Other')).rejects.toThrow('Invalid GitHub repository binding');
 
     // Disable integration works and updates healthStatus to 'disabled'.
     const disableRes = await connectBackend.server.inject({

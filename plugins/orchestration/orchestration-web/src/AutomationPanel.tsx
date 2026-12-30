@@ -1,5 +1,10 @@
 import { groups } from './RuleConditions.js';
-import { PROACTIVE_MODE_RANK, proactiveMetrics, WORK_TYPES } from '@fasrun/plugin-orchestration-common';
+import {
+  PROACTIVE_DEGRADED_REASONS,
+  PROACTIVE_MODE_RANK,
+  proactiveMetrics,
+  WORK_TYPES,
+} from '@fasrun/plugin-orchestration-common';
 import { formatTime, Metrics, ModeSelector, modes, useProactiveData } from './proactive-shared.js';
 import { AutomationEditor, type Editor } from './AutomationEditor.js';
 import { useEffect, useState, type ReactNode } from 'react';
@@ -69,6 +74,23 @@ const sources: Record<string, string> = {
   feishu: '飞书',
   feishu_group: '飞书群',
 };
+function observationReason(o: ProactiveObservationRecord) {
+  const reason =
+    o.degradedReason && Object.hasOwn(PROACTIVE_DEGRADED_REASONS, o.degradedReason)
+      ? PROACTIVE_DEGRADED_REASONS[o.degradedReason as keyof typeof PROACTIVE_DEGRADED_REASONS]
+      : undefined;
+  const decision = o.decisionReason || (typeof o.payload.reason === 'string' ? o.payload.reason : undefined);
+  return (
+    <>
+      {decision && decision !== reason ? decision : !reason && '命中规则条件'}
+      {reason && (
+        <small>
+          <span className="pw-badge">{reason}</span>
+        </small>
+      )}
+    </>
+  );
+}
 const statusLabels = { pending: '待研判', converted: '已转为工作', ignored: '已忽略' };
 const confidence = { low: '低', medium: '中', high: '高' };
 const workTypes = { feature: '功能', bug: '缺陷', maintenance: '维护', exploration: '探索' };
@@ -233,14 +255,14 @@ export function AutomationPanel({ api, zone }: { api: AutomationApi; zone: strin
         </div>
         <div className="pw-box">
           <strong>事件源</strong>
-          <p>
+          <p className="pw-line">
             {(['github', 'jira', 'alert', 'feishu'] as const).map((k) => (
               <span key={k}>
                 {k === 'github' ? 'GitHub（Issues / 安全告警 / CI）' : k === 'feishu' ? '飞书群' : sources[k]}{' '}
                 {ready?.[k] ? '已连接' : '未就绪'}
               </span>
             ))}
-            飞书群仅限观察模式
+            <span>飞书群仅限观察模式</span>
           </p>
         </div>
       </div>
@@ -306,9 +328,7 @@ export function AutomationPanel({ api, zone }: { api: AutomationApi; zone: strin
                     {confidence[o.confidence]}
                   </span>
                 </td>
-                <td>
-                  {o.decisionReason || (typeof o.payload.reason === 'string' ? o.payload.reason : '命中规则条件')}
-                </td>
+                <td>{observationReason(o)}</td>
                 <td>
                   {statusLabels[o.status]}
                   <small>{formatTime(o.createdAt, zone)}</small>

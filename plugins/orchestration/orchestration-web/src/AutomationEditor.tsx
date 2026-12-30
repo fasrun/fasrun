@@ -1,15 +1,17 @@
 import { RuleConditions } from './RuleConditions.js';
-import { Dialog } from '@fasrun/ui';
+import { ConditionGroupSchema } from '@fasrun/plugin-orchestration-common';
 import type {
   ProactiveConditionGroup,
   ProactiveDryRun,
   CreateProactiveRulePayload,
 } from '@fasrun/plugin-orchestration-common';
 import { useState } from 'react';
-import { Button, Input, Select, SlideOverDrawer } from '@fasrun/ui';
+import { Button, Dialog, Input, Select, SlideOverDrawer } from '@fasrun/ui';
 import type { ProactiveRuleRecord, ScheduleRuleRecord } from '@fasrun/plugin-orchestration-common';
 import type { AutomationApi, Catalog } from './AutomationPanel.js';
 import type { Run } from './proactive-shared.js';
+
+class RuleValidationError extends Error {}
 
 export type Editor =
   | { kind: 'hook'; item?: ProactiveRuleRecord }
@@ -83,7 +85,7 @@ export function AutomationEditor({
         .filter(Boolean);
       const fields = Object.fromEntries(keys.map((k) => [text('key' + k), text('value' + k)]));
       if (Object.keys(fields).length !== keys.length || Object.entries(fields).some(([k, v]) => !k || !v))
-        throw new Error('请填写完整的字段名和值，字段名不能重复');
+        throw new RuleValidationError('请填写完整的字段名和值，字段名不能重复');
       if (editor.kind === 'test') {
         const out = await api.evaluate({
           teamId: api.teamId,
@@ -112,7 +114,9 @@ export function AutomationEditor({
           }
         : null;
       if (conditionGroup && conditionGroup.must.length + group.should.length + group.mustNot.length > 32)
-        throw Error('标签、字段及条件总数不能超过 32');
+        throw new RuleValidationError('标签、字段及条件总数不能超过 32');
+      if (conditionGroup && !ConditionGroupSchema.safeParse(conditionGroup).success)
+        throw new RuleValidationError('请填写有效的条件字段和匹配值，匹配值不能为纯空格或超过 500 个字符');
       const values = {
         name,
         conditionGroup,
@@ -144,8 +148,8 @@ export function AutomationEditor({
       setTesting(true);
       try {
         await execute();
-      } catch {
-        setProblem('回放失败，请检查规则条件与团队权限后重试。');
+      } catch (error) {
+        setProblem(error instanceof RuleValidationError ? error.message : '回放失败，请检查规则条件与团队权限后重试。');
       } finally {
         setTesting(false);
       }
@@ -164,7 +168,7 @@ export function AutomationEditor({
         className="fr-drawer-form"
         onSubmit={(e) => {
           e.preventDefault();
-          void submit(new FormData(e.currentTarget), e.nativeEvent.submitter?.hasAttribute('data-preview'));
+          if (!testing) void submit(new FormData(e.currentTarget));
         }}
       >
         <div className="fr-form-body">
@@ -367,7 +371,15 @@ export function AutomationEditor({
             取消
           </Button>
           {editor.kind === 'hook' && api.dryRun && (
-            <Button size="sm" type="submit" data-preview="" disabled={busy || testing || !repo}>
+            <Button
+              size="sm"
+              type="button"
+              disabled={busy || testing || !repo}
+              onClick={(e) => {
+                const form = e.currentTarget.form;
+                if (form?.reportValidity()) void submit(new FormData(form), true);
+              }}
+            >
               {testing ? '回放中…' : 'Dry-Run 回放试跑'}
             </Button>
           )}

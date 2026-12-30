@@ -554,6 +554,9 @@ it('discovers reconciliation targets on startup and accepts only signed alerts f
     discover(req.headers['x-fasrun-internal-token']);
     return { items: [] };
   });
+  core.get('/internal/connect/v1/integrations/int_disabled', (_req, reply) =>
+    reply.code(403).send({ detail: 'inactive' }),
+  );
   core.get('/internal/connect/v1/integrations/int_a', () => ({
     id: 'int_a',
     orgId: 'org_a',
@@ -586,9 +589,9 @@ it('discovers reconciliation targets on startup and accepts only signed alerts f
       culprit: 'gateway',
       fingerprint: 'f1',
     });
-    const send = (key: string) =>
+    const send = (key: string, id = 'int_a') =>
       host.backend.server.inject({
-        url: '/webhooks/alert/org_a/int_a',
+        url: '/webhooks/alert/org_a/' + id,
         method: 'POST',
         headers: {
           'content-type': 'application/json',
@@ -596,6 +599,7 @@ it('discovers reconciliation targets on startup and accepts only signed alerts f
         },
         payload,
       });
+    expect((await send(secret, 'int_disabled')).statusCode).toBe(403);
     expect((await send('wrong')).statusCode).toBe(403);
     expect((await send(secret)).statusCode).toBe(200);
     expect(submit).toHaveBeenCalledOnce();

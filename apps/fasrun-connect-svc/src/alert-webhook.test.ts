@@ -8,6 +8,7 @@ it('authenticates the exact Sentry bytes and projects only allowed fields', () =
         event: {
           title: 'failed',
           level: 'error',
+          priority: 'Highest',
           project: 'web',
           culprit: 'route',
           fingerprint: 'f1',
@@ -23,6 +24,7 @@ it('authenticates the exact Sentry bytes and projects only allowed fields', () =
     proactiveSignal: true,
     title: 'failed',
     severity: 'error',
+    priority: 'Highest',
     project: 'web',
     culprit: 'route',
     fingerprint: 'f1',

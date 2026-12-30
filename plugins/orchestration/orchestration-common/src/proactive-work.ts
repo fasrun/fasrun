@@ -33,6 +33,17 @@ export const UpsertProactivePolicyInputSchema = z
 
 export type UpsertProactivePolicyPayload = z.infer<typeof UpsertProactivePolicyInputSchema>;
 
+export const PROACTIVE_DEGRADED_REASONS = {
+  feishu_observe_only: '飞书群事件仅限观察，需人工转为工作',
+  below_confidence_threshold: '事件置信度低于自动放行门槛',
+  cooldown_deduped: '相同事件指纹仍在冷却期',
+  daily_limit_reached: '规则近 24 小时自动建单已达上限',
+  budget_blocked: '团队 API 预算已达硬上限',
+  pending_limit_reached: '团队待决定数量已达上限',
+  pre_auth_invalid: '预授权已失效，请重新检查规则授权',
+  repository_mismatch: '仓库与团队或项目不匹配',
+};
+
 export const CONDITION_OPERATORS = [
   'eq',
   'neq',
@@ -45,7 +56,8 @@ export const CONDITION_OPERATORS = [
   'exists',
 ] as const;
 const field = z.string().trim().min(1).max(100);
-const scalar = z.union([z.string().min(1).max(500), z.number().finite(), z.boolean()]);
+const conditionText = z.string().trim().min(1).max(500);
+const scalar = z.union([conditionText, z.number().finite(), z.boolean()]);
 const clause = z
   .object({
     field,
@@ -154,7 +166,7 @@ export const IgnoreProactiveObservationInputSchema = z
   .object({
     reason: z.string().trim().min(1).max(500),
     appendExclusion: z
-      .object({ field, operator: z.enum(['eq', 'in', 'contains']), value: z.string().trim().min(1).max(512) })
+      .object({ field, operator: z.enum(['eq', 'in', 'contains']), value: conditionText })
       .strict()
       .optional(),
   })

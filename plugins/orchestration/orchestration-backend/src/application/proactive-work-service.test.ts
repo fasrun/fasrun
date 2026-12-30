@@ -273,6 +273,7 @@ describe('TC-ORCHESTRATION-011 ProactiveWorkService & HTTP routes (R-orchestrati
     let teamPendingFull = false;
 
     const svc = createProactiveWorkService({
+      ownsProject: () => Promise.resolve(true),
       projectFor: () => Promise.resolve('prj_pay'),
       teams: () => Promise.resolve([]),
       authorized: (_org, _team, actor) => Promise.resolve(actor !== 'mem_invalid'),
@@ -740,6 +741,7 @@ describe('TC-ORCHESTRATION-011 ProactiveWorkService & HTTP routes (R-orchestrati
     const orgId = newId('org');
     const teamId = newId('tem');
     const svc = createProactiveWorkService({
+      ownsProject: () => Promise.resolve(true),
       projectFor: () => Promise.resolve('prj_1'),
       teams: () => Promise.resolve([]),
       checkTeamPendingCapacity: (_o, teamId, triggerSource) =>
@@ -870,4 +872,48 @@ describe('TC-ORCHESTRATION-011 ProactiveWorkService & HTTP routes (R-orchestrati
       await app.close();
     }
   });
+});
+
+it('does not restart the dry-run cooldown when a repeated signal is deduplicated', async () => {
+  const now = Date.now();
+  const service = createProactiveWorkService({
+    ownsProject: () => Promise.resolve(true),
+    projectFor: () => Promise.resolve('project'),
+    teams: () => Promise.resolve([]),
+    authorized: () => Promise.resolve(true),
+    checkTeamPendingCapacity: () => Promise.reject(new Error('dry run must not admit work')),
+    proactiveRepository: createInMemoryProactiveRepo(),
+    orchestrationRepository: createFakeOrchRepo().repo,
+    authorizationService: createFakeAuthz(),
+    audit: createFakeAudit().audit,
+    history: () =>
+      Promise.resolve(
+        [70, 20, 0].map((minutes) => ({
+          at: new Date(now - minutes * 60000).toISOString(),
+          event: {
+            teamId: 'team',
+            projectId: 'project',
+            sourceSystem: 'alert',
+            repo: 'team/api',
+            externalEventId: 'e' + minutes,
+            title: 'test',
+            fingerprint: 'same',
+            confidence: 'high',
+          },
+        })),
+      ),
+  });
+  const result = await service.dryRun('org', {
+    teamId: 'team',
+    projectId: 'project',
+    name: 'test',
+    sourceSystem: 'alert',
+    repoPattern: '*',
+    enabled: true,
+    priority: 100,
+    matchLabels: [],
+    matchFields: {},
+    cooldownMinutes: 60,
+  });
+  expect(result).toMatchObject({ autoCount: 2, dedupedCount: 1 });
 });

@@ -1,6 +1,7 @@
 import { it, expect } from 'vitest';
 import {
   ConditionGroupSchema,
+  IgnoreProactiveObservationInputSchema,
   CreateProactiveRuleInputSchema,
   EvaluateProactiveEventInputSchema,
 } from '@fasrun/plugin-orchestration-common';
@@ -62,4 +63,32 @@ it('routes scan and bug signals and enforces confidence before budget', () => {
   const usage = { count: 0, duplicate: false };
   expect(guardReason(rule, event, usage, true)).toBe('below_confidence_threshold');
   expect(guardReason({ ...rule, autoMinConfidence: 'medium' }, event, usage, true)).toBe('budget_blocked');
+});
+
+it('checks existence of nonempty collections and supports negative existence', () => {
+  const matches = (labels: string[], value?: boolean) =>
+    matchesProactiveRule(
+      {
+        ...rule,
+        conditionGroup: ConditionGroupSchema.parse({ must: [{ field: 'labels', operator: 'exists', value }] }),
+      },
+      { ...event, labels },
+    );
+  expect(matches([])).toBe(false);
+  expect(matches([], false)).toBe(true);
+  expect(matches(['bug'], false)).toBe(false);
+  expect(matches(['bug'], true)).toBe(true);
+});
+it('uses the same trimmed 500 character limit for conditions and feedback', () => {
+  for (const value of ['  ', 'x'.repeat(501), ' ' + 'x'.repeat(500) + ' ']) {
+    const clause = { field: 'title', operator: 'eq', value };
+    const group = ConditionGroupSchema.safeParse({ mustNot: [clause] });
+    const feedback = IgnoreProactiveObservationInputSchema.safeParse({ reason: '重复', appendExclusion: clause });
+    expect(group.success).toBe(value.trim().length === 500);
+    expect(feedback.success).toBe(group.success);
+    if (group.success && feedback.success) {
+      expect(group.data.mustNot[0]?.value).toBe(value.trim());
+      expect(feedback.data.appendExclusion?.value).toBe(value.trim());
+    }
+  }
 });

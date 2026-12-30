@@ -8,6 +8,7 @@ import { PERMISSION_MATRIX_VERSION } from '@fasrun/plugin-identity-common';
 import type { AuthorizationService } from '@fasrun/plugin-identity-node';
 import {
   proactiveMetrics,
+  PROACTIVE_DEGRADED_REASONS as reasons,
   ConditionGroupSchema,
   EvaluateProactiveEventInputSchema,
   type ProactiveDryRun,
@@ -22,7 +23,7 @@ import type { ProactiveWorkService } from '@fasrun/plugin-orchestration-node';
 import type { OrchestrationRepository } from '../infrastructure/orchestration-repository.js';
 import type { ProactiveWorkRepository } from '../infrastructure/proactive-work-repository.js';
 
-import { matchesProactiveRule, proactiveContext, guardReason, reasons } from './proactive-evaluation.js';
+import { matchesProactiveRule, proactiveContext, guardReason } from './proactive-evaluation.js';
 export { matchesRepoPattern, matchesProactiveRule } from './proactive-evaluation.js';
 
 /** Computes the effective reception mode as the stricter of org ceiling and team mode (default: observe). */
@@ -38,6 +39,7 @@ export function resolveEffectiveProactiveMode(
 export interface CreateProactiveWorkServiceOptions {
   readonly budgetBlocked?: (orgId: string, teamId: string, projectId: string) => Promise<boolean>;
   readonly history?: (orgId: string, teamId: string, since: Date) => Promise<{ event: unknown; at: string }[]>;
+  readonly ownsProject: (orgId: string, teamId: string, projectId: string) => Promise<boolean>;
   readonly projectFor: (orgId: string, teamId: string, repo: string) => Promise<string | undefined>;
   readonly authorized: (
     orgId: string,
@@ -238,6 +240,8 @@ export function createProactiveWorkService(options: CreateProactiveWorkServiceOp
     listRules: (orgId, filter) => options.proactiveRepository.listRules(orgId, filter),
 
     async dryRun(orgId, draft) {
+      if (!(await options.ownsProject(orgId, draft.teamId, draft.projectId)))
+        throw new FasrunError(ErrorCodes.FORBIDDEN, '试跑项目不属于当前团队');
       const now = clock().getTime(),
         since = new Date(now - 7 * 86400000);
       const [obs, incoming, blocked] = await Promise.all([
@@ -303,7 +307,7 @@ export function createProactiveWorkService(options: CreateProactiveWorkServiceOp
           result.autoCount++;
         } else if (decision === 'deduped') result.dedupedCount++;
         else result.observationCount++;
-        seen.set(key, time);
+        if (decision !== 'deduped') seen.set(key, time);
         result.details.unshift({
           repo: event.repo,
           title: event.title,

@@ -43,7 +43,10 @@ function test(c: ConditionClause, e: Event) {
           : Object.hasOwn(e.fields, key)
             ? e.fields[key]
             : undefined;
-  if (c.operator === 'exists') return value !== undefined && value !== '';
+  if (c.operator === 'exists') {
+    const present = Array.isArray(value) ? value.length > 0 : Boolean(value?.trim());
+    return c.value === false ? !present : present;
+  }
   if (value === undefined) return false;
   const normalize = (x: string) => (key === 'labels' ? x.toLowerCase() : x);
   const values = (Array.isArray(value) ? value : [value]).map(normalize);
@@ -127,16 +130,6 @@ export function proactiveContext(event: Event) {
   } as const;
 }
 
-export const reasons = {
-  feishu_observe_only: '飞书群事件仅限观察，需人工转为工作',
-  below_confidence_threshold: '事件置信度低于自动放行门槛',
-  cooldown_deduped: '相同事件指纹仍在冷却期',
-  daily_limit_reached: '规则近 24 小时自动建单已达上限',
-  budget_blocked: '团队 API 预算已达硬上限',
-  pending_limit_reached: '团队待决定数量已达上限',
-  pre_auth_invalid: '预授权已失效，请重新检查规则授权',
-  repository_mismatch: '仓库与团队或项目不匹配',
-};
 export function guardReason(
   rule: Pick<CreateProactiveRulePayload, 'dailyLimit' | 'autoMinConfidence'>,
   event: Event,

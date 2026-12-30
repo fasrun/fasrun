@@ -23,7 +23,7 @@ import {
   createRbacRepository,
 } from '@fasrun/plugin-identity-backend';
 import { createTestDatabase, type TestDatabase } from '@fasrun/test-utils';
-import { createOrchestrationRepository } from '@fasrun/plugin-orchestration-backend';
+import { createOrchestrationRepository, createProactiveWorkRepository } from '@fasrun/plugin-orchestration-backend';
 import pg from 'pg';
 import { pino } from 'pino';
 import { afterEach, describe, expect, inject, it } from 'vitest';
@@ -301,12 +301,24 @@ describe('SF-9 T003: Proactive Work Rules, 3-Tier Reception Mode & Observation C
       slug: 'settlement',
       createdBy: 'sys',
     });
-    await host.knowledgeService.upsertRepoSetting({
+    const otherSetting = await host.knowledgeService.upsertRepoSetting({
       orgId: orgA.id,
       actorId: 'sys',
       requestId: newId('req'),
       payload: { repo: 'xinghe/other', teamId: otherTeam.id, autonomyLevel: 'L1' },
     });
+    const foreignDraft = await server.inject({
+      method: 'POST',
+      url: root + 'rules/dry-run',
+      headers,
+      payload: {
+        teamId: teamA.id,
+        projectId: otherSetting.id,
+        name: '跨团队试跑',
+        sourceSystem: 'jira',
+      },
+    });
+    expect(foreignDraft.statusCode, foreignDraft.body).toBe(403);
     const invalid = await evaluate('wrong-repo', { repo: 'xinghe/other' });
     expect(
       (
@@ -440,8 +452,20 @@ describe('SF-9 T003: Proactive Work Rules, 3-Tier Reception Mode & Observation C
     };
     const low = (await evaluate('low-confidence', { confidence: 'low' })).json<{ observation: { id: string } }>();
     expect(low).toMatchObject({ decision: 'observed', observation: { degradedReason: 'below_confidence_threshold' } });
+    for (const fingerprint of ['XH-501', 'XH-502']) {
+      expect((await evaluate('repeat-' + fingerprint, { confidence: 'high', fingerprint })).json()).toMatchObject({
+        observation: { degradedReason: 'cooldown_deduped' },
+      });
+    }
+    // The original conversion precedes this cutoff. The new duplicate must not extend its window.
+    const cutoff = new Date();
     expect((await evaluate('repeat', { confidence: 'high', fingerprint: 'XH-503' })).json()).toMatchObject({
       observation: { degradedReason: 'cooldown_deduped' },
+    });
+    const repo = createProactiveWorkRepository(createDatabaseService(appPool, 'orchestration'));
+    expect(await repo.guardUsage!(orgA.id, rule.id, 'XH-503', '', new Date(0), cutoff)).toEqual({
+      count: 1,
+      duplicate: false,
     });
     await patchRule({ dailyLimit: 1 });
     expect((await evaluate('over-quota', { confidence: 'high' })).json()).toMatchObject({
@@ -481,6 +505,88 @@ describe('SF-9 T003: Proactive Work Rules, 3-Tier Reception Mode & Observation C
       expect.objectContaining({ action: 'orchestration.proactive_rule.exclusion_appended' }),
     );
     await patchRule({ dailyLimit: 20 });
+    const alertIntegration = await createConnectStoreRepository(
+      createDatabaseService(appPool, 'connect'),
+    ).createIntegrationWithEnvelopes({
+      orgId: orgA.id,
+      createdBy: orgAdmin.id,
+      name: '监控',
+      provider: 'custom',
+      scope: ['xinghe/payment'],
+      healthStatus: 'healthy',
+      config: { provider: 'alert', teamId: teamA.id, repo: 'xinghe/payment' },
+      envelopes: [
+        encryptSecretEnvelope(
+          parseMasterKeyring('v1:' + Buffer.alloc(32, 4).toString('base64')),
+          'webhook_secret',
+          'test-alert-secret',
+        ),
+      ],
+    });
+    const alertRule = await server.inject({
+      method: 'POST',
+      url: root + 'rules',
+      headers,
+      payload: {
+        name: '告警',
+        dailyLimit: 1,
+        teamId: teamA.id,
+        projectId: setting.id,
+        sourceSystem: 'alert',
+      },
+    });
+    expect(alertRule.statusCode, alertRule.body).toBe(201);
+    for (const [severity, priority, confidence] of [
+      ['low', '', 'low'],
+      ['INFO', '', 'low'],
+      ['note', '', 'low'],
+      ['warning', '', 'medium'],
+      ['unknown', 'Highest', 'high'],
+      ['error', '', 'high'],
+      ['fatal', '', 'high'],
+    ] as const) {
+      const alert = await server.inject({
+        method: 'POST',
+        url: '/internal/connect/v1/inbox',
+        headers: { 'x-fasrun-internal-token': 'test-inbox-token'.repeat(3) },
+        payload: {
+          orgId: orgA.id,
+          integrationId: alertIntegration.id,
+          provider: 'custom',
+          eventType: 'alert',
+          deliveryId: 'signal-' + severity,
+          payloadSummary: {
+            repo: 'xinghe/payment',
+            title: '告警 ' + severity,
+            severity,
+            priority,
+            proactiveSignal: true,
+          },
+        },
+      });
+      expect(alert.json(), alert.body).toMatchObject({
+        intake: priority === 'Highest' ? 'auto_work_created' : 'observed',
+      });
+      if (priority !== 'Highest')
+        expect(await list()).toMatchObject({
+          items: expect.arrayContaining([
+            expect.objectContaining({
+              title: '告警 ' + severity,
+              confidence,
+              degradedReason: confidence === 'high' ? 'daily_limit_reached' : 'below_confidence_threshold',
+            }),
+          ]) as unknown,
+        });
+    }
+    expect(
+      (
+        await server.inject({
+          method: 'DELETE',
+          url: root + 'rules/' + alertRule.json<{ rule: { id: string } }>().rule.id,
+          headers,
+        })
+      ).statusCode,
+    ).toBe(200);
     const modelCallRepo = createModelCallRepository(createDatabaseService(appPool, 'connect'));
     const runTeamApi = await modelCallRepo.createRecord({
       orgId: orgA.id,
@@ -677,32 +783,51 @@ describe('SF-9 T003: Proactive Work Rules, 3-Tier Reception Mode & Observation C
       status: 'linked',
       createdBy: 'sys',
     });
-    const assignment = await server.inject({
-      method: 'POST',
-      url: '/internal/connect/v1/inbox',
-      headers: { 'x-fasrun-internal-token': 'test-inbox-token'.repeat(3) },
-      payload: {
-        orgId: orgA.id,
-        integrationId: jira.id,
-        provider: 'jira',
-        deliveryId: 'assigned',
-        eventType: 'jira:issue_updated',
-        action: 'updated',
-        payloadSummary: { components: ['payment'], assignedBy: 'operator', assignedTo: 'bot', issueType: 'Bug' },
-        workItem: {
-          repo: 'XH',
-          externalNumber: 700,
-          externalId: 'XH-700',
-          title: 'Jira 指派',
-          kind: 'issue',
-          state: 'open',
-          bodyText: '',
-          assignees: ['bot'],
-          authorExternalId: 'reporter',
-          labels: [],
+    const assign = (assignedBy: string, num: number) =>
+      server.inject({
+        method: 'POST',
+        url: '/internal/connect/v1/inbox',
+        headers: { 'x-fasrun-internal-token': 'test-inbox-token'.repeat(3) },
+        payload: {
+          orgId: orgA.id,
+          integrationId: jira.id,
+          provider: 'jira',
+          deliveryId: 'assigned-' + num,
+          eventType: 'jira:issue_updated',
+          action: 'updated',
+          payloadSummary: { components: ['payment'], assignedBy, assignedTo: 'bot', issueType: 'Bug' },
+          workItem: {
+            repo: 'XH',
+            externalNumber: num,
+            externalId: 'XH-' + num,
+            title: 'Jira 指派',
+            kind: 'issue',
+            state: 'open',
+            bodyText: '',
+            assignees: ['bot'],
+            authorExternalId: 'reporter',
+            labels: [],
+          },
         },
-      },
+      });
+    const outsider = await directoryRepo.createMember({
+      orgId: orgA.id,
+      name: '未授权',
+      email: 'outsider@proactive.test',
+      source: 'local',
+      createdBy: 'sys',
     });
+    await directoryRepo.upsertExternalAccountLink({
+      orgId: orgA.id,
+      provider: 'jira',
+      externalUserId: 'outsider',
+      memberId: outsider.id,
+      status: 'linked',
+      createdBy: 'sys',
+    });
+    const denied = await assign('outsider', 701);
+    expect(denied.json(), denied.body).toMatchObject({ intake: 'unmanaged' });
+    const assignment = await assign('operator', 700);
     expect(assignment.json(), assignment.body).toMatchObject({ intake: 'accepted' });
     expect(
       (await createOrchestrationRepository(createDatabaseService(appPool, 'orchestration')).listWorks(orgA.id)).find(

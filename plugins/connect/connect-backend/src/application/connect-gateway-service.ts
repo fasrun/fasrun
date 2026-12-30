@@ -431,7 +431,7 @@ export function createConnectGatewayService(options: {
         binding.disabledAt ||
         binding.provider !== 'github' ||
         (normalized.payloadSummary.proactiveSignal === true &&
-          !matchesIntegrationScope(binding.scope, String(normalized.payloadSummary.repo))) ||
+          !matchesIntegrationScope(binding.scope, String(normalized.payloadSummary.repo).toLowerCase())) ||
         (binding.config.credentialType &&
           normalized.workItem &&
           !matchesIntegrationScope(binding.scope, normalized.workItem.repo.toLowerCase()))

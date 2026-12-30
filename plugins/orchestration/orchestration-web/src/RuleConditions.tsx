@@ -64,7 +64,17 @@ export function RuleConditions({
                     aria-label={name + '操作符'}
                     value={c.operator}
                     onValueChange={(v) =>
-                      patch({ operator: v as ConditionClause['operator'], value: v === 'exists' ? undefined : '' })
+                      patch({
+                        operator: v as ConditionClause['operator'],
+                        value:
+                          v === 'exists'
+                            ? undefined
+                            : c.operator === 'exists'
+                              ? ''
+                              : Array.isArray(c.value) && !['in', 'not_in'].includes(v)
+                                ? c.value.join(',')
+                                : c.value,
+                      })
                     }
                   >
                     {CONDITION_OPERATORS.map((op) => (

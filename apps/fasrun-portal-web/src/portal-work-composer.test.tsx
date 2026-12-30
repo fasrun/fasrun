@@ -1202,6 +1202,7 @@ it.each(['light', 'dark'] as const)(
         teamId,
         ruleName: '告警',
         title: '受理的事件',
+        degradedReason: 'cooldown_deduped',
         id: 'obs',
         status: 'pending',
         sourceSystem: 'GitHub',
@@ -1359,6 +1360,28 @@ it.each(['light', 'dark'] as const)(
           control.dispatchEvent(new Event('input', { bubbles: true }));
         });
       }
+      const previewButton = [...el.querySelectorAll('button')].find((b) => b.textContent === 'Dry-Run 回放试跑')!;
+      expect(previewButton.type).toBe('button');
+      expect(previewButton.form?.querySelector('button[type=submit]')?.textContent).toBe('保存规则');
+      const operator = el.querySelector<HTMLElement>('[aria-label=任一满足1操作符]')!;
+      act(() => {
+        operator.click();
+      });
+      act(() => {
+        [...document.querySelectorAll<HTMLElement>('[role=option]')].find((o) => o.textContent === '包含')!.click();
+      });
+      const input = el.querySelector<HTMLInputElement>('[aria-label=任一满足1值]')!;
+      expect(input.value).toBe('P1');
+      function setValue(value: string) {
+        act(() => {
+          Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(input, value);
+          input.dispatchEvent(new Event('input', { bubbles: true }));
+        });
+      }
+      setValue('   ');
+      await click('Dry-Run 回放试跑');
+      expect(el.textContent).toContain('请填写有效的条件字段和匹配值');
+      setValue('P1');
       await click('Dry-Run 回放试跑');
       expect(writes.at(-1)).toMatchObject({
         url: base + 'proactive/rules/dry-run',
@@ -1366,7 +1389,7 @@ it.each(['light', 'dark'] as const)(
           autoMinConfidence: 'high',
           dailyLimit: 20,
           cooldownMinutes: 1440,
-          conditionGroup: { should: [{ field: 'severity', operator: 'eq', value: 'P1' }] },
+          conditionGroup: { should: [{ field: 'severity', operator: 'contains', value: 'P1' }] },
         },
       });
       expect(el.textContent).toContain('样本 3');
@@ -1386,6 +1409,7 @@ it.each(['light', 'dark'] as const)(
       expect(writes.at(-1)).toMatchObject({ method: 'DELETE', url: base + 'proactive/rules/created' });
       await click('本来会接的工作（观察记录）');
       expect(el.textContent).toContain('受理的事件');
+      expect(el.textContent).toContain('相同事件指纹仍在冷却期');
       await click('全部状态');
       await act(async () => {
         [...document.querySelectorAll<HTMLElement>('[role=option]')].find((o) => o.textContent === '待研判')!.click();

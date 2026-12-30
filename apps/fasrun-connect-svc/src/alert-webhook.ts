@@ -1,3 +1,4 @@
+import { ErrorCodes, FasrunError } from '@fasrun/contracts-core';
 import type { FastifyInstance } from 'fastify';
 import { createHash, createHmac, timingSafeEqual } from 'node:crypto';
 import type { ConnectStoreClient } from '@fasrun/plugin-connect-backend';
@@ -25,6 +26,7 @@ export function signedAlert(raw: Buffer, signature: unknown, secret: string) {
   if (!title) return;
   const culprit = text(event.culprit),
     severity = text(event.severity ?? event.level).toLowerCase() || 'unknown';
+  const priority = text(event.priority);
   const fp = event.fingerprint;
   const hash = (v: string) => createHash('sha256').update(v).digest('hex');
   const fingerprint = Array.isArray(fp)
@@ -32,7 +34,15 @@ export function signedAlert(raw: Buffer, signature: unknown, secret: string) {
     : text(fp) || text(event.groupID) || hash(JSON.stringify([project, culprit, title]));
   return {
     deliveryId: 'alert:' + hash(raw.toString('utf8')),
-    payloadSummary: { proactiveSignal: true, title, project, culprit, severity, fingerprint },
+    payloadSummary: {
+      proactiveSignal: true,
+      title,
+      project,
+      culprit,
+      severity,
+      ...(priority ? { priority } : {}),
+      fingerprint,
+    },
   };
 }
 
@@ -60,36 +70,42 @@ export function registerAlertWebhook(
         const { orgId, integrationId } = req.params as { orgId: string; integrationId: string };
         if (!/^[a-zA-Z0-9_-]{1,128}$/.test(orgId) || !/^[a-zA-Z0-9_-]{1,128}$/.test(integrationId))
           return reply.code(400).send();
-        const i = await store.getIntegration(orgId, integrationId);
-        if (
-          !i ||
-          i.id !== integrationId ||
-          i.orgId !== orgId ||
-          i.provider !== 'custom' ||
-          i.config.provider !== 'alert' ||
-          !i.config.teamId ||
-          typeof i.config.repo !== 'string' ||
-          !i.scope.includes(i.config.repo) ||
-          i.disabledAt ||
-          i.healthStatus !== 'healthy'
-        )
-          return reply.code(403).send();
-        const alert = signedAlert(
-          req.body as Buffer,
-          req.headers['x-hub-signature-256'] ?? req.headers['sentry-hook-signature'],
-          (await resolve(orgId, integrationId)) ?? '',
-        );
-        if (!alert || (i.config.project && i.config.project !== alert.payloadSummary.project))
-          return reply.code(403).send();
-        await store.submitInbox({
-          orgId,
-          integrationId,
-          provider: 'custom',
-          eventType: 'alert',
-          deliveryId: alert.deliveryId,
-          payloadSummary: { ...alert.payloadSummary, repo: i.config.repo },
-        });
-        return { ok: true };
+        try {
+          const i = await store.getIntegration(orgId, integrationId);
+          if (
+            !i ||
+            i.id !== integrationId ||
+            i.orgId !== orgId ||
+            i.provider !== 'custom' ||
+            i.config.provider !== 'alert' ||
+            !i.config.teamId ||
+            typeof i.config.repo !== 'string' ||
+            !i.scope.includes(i.config.repo) ||
+            i.disabledAt ||
+            i.healthStatus !== 'healthy'
+          )
+            return reply.code(403).send();
+          const alert = signedAlert(
+            req.body as Buffer,
+            req.headers['x-hub-signature-256'] ?? req.headers['sentry-hook-signature'],
+            (await resolve(orgId, integrationId)) ?? '',
+          );
+          if (!alert || (i.config.project && i.config.project !== alert.payloadSummary.project))
+            return reply.code(403).send();
+          await store.submitInbox({
+            orgId,
+            integrationId,
+            provider: 'custom',
+            eventType: 'alert',
+            deliveryId: alert.deliveryId,
+            payloadSummary: { ...alert.payloadSummary, repo: i.config.repo },
+          });
+          return { ok: true };
+        } catch (error) {
+          if (error instanceof FasrunError && (error.code === ErrorCodes.FORBIDDEN || error.details['status'] === 403))
+            return reply.code(403).send();
+          throw error;
+        }
       },
     );
     done();

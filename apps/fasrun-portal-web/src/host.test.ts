@@ -343,3 +343,47 @@ it('forwards only raw Feishu callbacks and their signature headers through Porta
     await host.server.close();
   }
 });
+
+it.each(['x-hub-signature-256', 'sentry-hook-signature'])(
+  'forwards raw alert bytes and %s without portal credentials',
+  async (header) => {
+    const host = createPortalHost({
+      webRoot: webRoot(true),
+      logger: silent,
+      env: { FASRUN_PORTAL_CONNECT_URL: 'https://connect.test' },
+      oidc: {
+        issuer: 'https://id.test/realms/fasrun',
+        portalUrl: 'https://portal.test',
+        sessionSecret: 's'.repeat(48),
+      },
+    });
+    const fetcher = vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(Response.json({ ok: false }, { status: 403 }));
+    try {
+      const url = '/webhooks/alert/org_123/int_456',
+        payload = '{ "title": "告警" }\n';
+      const headers = { 'content-type': 'application/json', [header]: 'signature' };
+      const result = await host.server.inject({
+        method: 'POST',
+        url,
+        payload,
+        headers: {
+          ...headers,
+          cookie: 'session=test',
+          authorization: 'Bearer fake',
+          'x-fasrun-internal-token': 'fake',
+          'x-lark-signature': 'other',
+        },
+      });
+      expect(result.statusCode).toBe(403);
+      expect(result.json()).toEqual({ ok: false });
+      const [target, init] = fetcher.mock.calls[0]!;
+      expect(target).toEqual(new URL(url, 'https://connect.test'));
+      expect(init?.method).toBe('POST');
+      expect(new TextDecoder().decode(init?.body as Uint8Array)).toBe(payload);
+      expect(Object.fromEntries(new Headers(init?.headers))).toEqual(headers);
+    } finally {
+      fetcher.mockRestore();
+      await host.server.close();
+    }
+  },
+);

@@ -238,13 +238,19 @@ export function normalizeGitHubWebhookPayload(
     const branch = asString(run.head_branch ?? asRecord(run.check_suite).head_branch);
     const conclusion = asString(run.conclusion),
       workflowName = asString(run.name, eventType).slice(0, 150);
-    const fork = asString(asRecord(run.head_repository).full_name);
+    const headRepo = asString(asRecord(run.head_repository).full_name);
+    const noPullRequests = (prs: unknown) => prs === undefined || (Array.isArray(prs) && prs.length === 0);
+    const trunkRun =
+      noPullRequests(run.pull_requests) &&
+      (eventType === 'workflow_run'
+        ? run.event === 'push' && headRepo === repo
+        : noPullRequests(asRecord(run.check_suite).pull_requests) && (!headRepo || headRepo === repo));
     if (
       repo &&
       branch &&
       branch === repository.default_branch &&
       !branch.startsWith('fasrun/WRK-') &&
-      (!fork || fork === repo) &&
+      trunkRun &&
       ['failure', 'timed_out', 'startup_failure'].includes(conclusion)
     )
       return {

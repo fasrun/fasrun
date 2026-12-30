@@ -301,7 +301,10 @@ export function createProactiveWorkRepository(db: OrgScopedDatabaseService): Pro
             and(
               base,
               eq(o.fingerprint, fingerprint),
-              sql`${o.id} <> ${exclude} and ((${auto} and ${o.decidedAt} >= ${cooldown}) or (${o.status}='pending' and ${o.createdAt} >= ${cooldown}))`,
+              sql`${o.id} <> ${exclude}`,
+              sql`${o.degradedReason} is distinct from 'cooldown_deduped'`,
+              sql`((${o.status} in ('converted','ignored') and ${o.decidedAt} >= ${cooldown})
+                or (${o.status}='pending' and ${o.createdAt} >= ${cooldown}))`,
             ),
           )
           .limit(1);

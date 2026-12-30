@@ -1215,6 +1215,15 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
           (signal ? body.deliveryId : jira ? workItem?.externalId : workItem?.repo + '#' + workItem?.externalNumber);
         const hash = (v: string) => createHash('sha256').update(v).digest('hex');
         const fp = signal ? (typeof m.fingerprint === 'string' ? m.fingerprint : external) : external;
+        const levels = [fields.severity, fields.priority].map((level) => level?.trim().toLowerCase() ?? '');
+        const trunkFailure =
+          signal && body.provider === 'github' && ['workflow_run', 'check_run'].includes(body.eventType);
+        const confidence: EvaluateProactiveEventPayload['confidence'] =
+          trunkFailure || levels.some((level) => ['critical', 'high', 'highest', 'error', 'fatal'].includes(level))
+            ? 'high'
+            : levels.some((level) => ['low', 'info', 'note'].includes(level))
+              ? 'low'
+              : 'medium';
         const common = {
           sourceSystem,
           title,
@@ -1222,10 +1231,7 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
           fields,
           externalEventId: external.length > 200 ? hash(external) : external,
           fingerprint: fp.length > 500 ? hash(fp) : fp,
-          confidence:
-            signal || ['critical', 'high', 'highest'].includes((fields.severity || fields.priority || '').toLowerCase())
-              ? ('high' as const)
-              : ('medium' as const),
+          confidence,
         };
         let targetRepo = workItem?.repo ?? (typeof m.repo === 'string' ? m.repo : '');
         if (jira) {
@@ -1314,7 +1320,13 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
             typeof m.assignedBy === 'string'
               ? await identityDirectoryRepo.findExternalAccountLink(orgId, 'jira', m.assignedBy)
               : undefined;
-          return actor?.status === 'linked' && actor.memberId ? evaluate(actor.memberId) : 'pending';
+          if (actor?.status !== 'linked' || !actor.memberId) return 'pending';
+          try {
+            return await evaluate(actor.memberId);
+          } catch (error) {
+            if (error instanceof FasrunError && error.code === ErrorCodes.FORBIDDEN) return 'unmanaged';
+            throw error;
+          }
         }
         const mention = /(?:^|\s)@fasrun(?:-bot)?\b/i.test(
           body.eventType === 'issue_comment' ? (body.message?.bodyText ?? '') : workItem.bodyText,
@@ -3984,6 +3996,9 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
   function proactive(db: OrgScopedDatabaseService, entry: OrgScopedDatabaseService) {
     return createProactiveWorkService({
       proactiveRepository: createProactiveWorkRepository(db),
+      async ownsProject(orgId, teamId, projectId) {
+        return (await knowledgeRepo.listRepoSettings(orgId)).some((r) => r.teamId === teamId && r.id === projectId);
+      },
       async projectFor(orgId, teamId, repo) {
         const setting = await knowledgeRepo.getRepoSetting(orgId, repo);
         return setting?.teamId === teamId ? setting.id : undefined;
@@ -4065,7 +4080,11 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
         createConnectInboxRepository(connectDb).proactiveSamples!(orgId, teamId, since),
       budgetBlocked: async (orgId, teamId, projectId) =>
         (await governanceBudgetService.listBudgetUsageSummaries(orgId)).some(
-          (b) => b.hardLimitTriggered && [orgId, teamId, projectId].includes(b.policy.scopeRefId),
+          ({ hardLimitTriggered, policy }) =>
+            hardLimitTriggered &&
+            ((policy.scopeType === 'organization' && policy.scopeRefId === orgId) ||
+              (policy.scopeType === 'team' && policy.scopeRefId === teamId) ||
+              (policy.scopeType === 'project' && policy.scopeRefId === projectId)),
         ),
       resolveWorkflow: async (orgId, event) => {
         const { workType, ...context } = proactiveContext(event);
