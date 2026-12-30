@@ -1929,6 +1929,7 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
     audit,
   });
   const governanceAuditQueryService = createGovernanceAuditQueryService({
+    memberNames: (orgId, ids) => identityDirectoryRepo.memberNames(orgId, ids),
     repository: governanceRepo,
     audit,
   });

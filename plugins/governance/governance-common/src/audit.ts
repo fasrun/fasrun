@@ -96,6 +96,8 @@ export interface AuditEventView {
   readonly action: string;
   readonly actorId: string;
   readonly actorDisplay: string | null;
+  /** Current directory name, returned only in the query projection. */
+  readonly actorName?: string;
   readonly requestId: string;
   readonly details: Readonly<Record<string, unknown>>;
   readonly prevHash: string;

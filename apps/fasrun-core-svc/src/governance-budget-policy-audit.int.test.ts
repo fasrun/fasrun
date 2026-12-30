@@ -556,6 +556,33 @@ describe('Governance Budgets, Dual-Control Security Policies & Audit Query/Expor
     expect(result.recordCount).toBe(1);
     expect(result.content).toContain(matches[0]!.id);
 
+    await audit.record(
+      { orgId: orgA.id, actorId: budgetAdmin.id, requestId: newId('req') },
+      'connect.account_integration_verified',
+      {},
+    );
+    const localized = [
+      { field: 'actor', operator: 'equals', value: budgetAdmin.name },
+      { field: 'action', operator: 'contains', value: '验证账号集成' },
+    ];
+    const byLabel = await host.backend.server.inject({
+      method: 'GET',
+      url: '/api/governance/v1/audit?conditions=' + encodeURIComponent(JSON.stringify(localized)),
+      headers: { authorization: 'Bearer tok-sec1' },
+    });
+    expect(byLabel.statusCode, byLabel.body).toBe(200);
+    expect(byLabel.json<AuditQueryResponse>().items).toMatchObject([
+      { actorName: budgetAdmin.name, actorId: budgetAdmin.id, action: 'connect.account_integration_verified' },
+    ]);
+    const byLabelExport = await host.backend.server.inject({
+      method: 'POST',
+      url: '/api/governance/v1/audit/export',
+      headers: { authorization: 'Bearer tok-sec1' },
+      payload: { conditions: localized, format: 'json' },
+    });
+    expect(byLabelExport.json<AuditExportResult>().recordCount).toBe(1);
+    expect(byLabelExport.json<AuditExportResult>().content).toContain('connect.account_integration_verified');
+
     // Org security admin attempting to read platform chain or Org B -> 403
     expect(
       (

@@ -14,7 +14,7 @@ import type {
   TeamMembership,
   TeamSyncSource,
 } from '@fasrun/plugin-identity-common';
-import { and, eq, getTableColumns, sql, isNull } from 'drizzle-orm';
+import { and, eq, getTableColumns, sql, isNull, inArray } from 'drizzle-orm';
 import type { LocalAdminRecord, LocalAdminRepository } from '../application/local-admin.js';
 import {
   roleAssignment,
@@ -320,6 +320,7 @@ export interface IdentityDirectoryRepository extends LocalAdminRepository {
   deleteExternalAccountLink?(orgId: string, id: string): Promise<ExternalAccountLink | undefined>;
   updateMemberExternalSubject(orgId: string, memberId: string, externalSubject: string): Promise<Member | undefined>;
   findMemberByEmail(orgId: string, email: string): Promise<Member | undefined>;
+  memberNames(orgId: string, ids?: readonly string[]): Promise<Map<string, string>>;
   listMembers(orgId: string): Promise<readonly Member[]>;
   deactivateMember(orgId: string, memberId: string): Promise<Member | undefined>;
 
@@ -592,6 +593,17 @@ export function createIdentityDirectoryRepository(database: OrgScopedDatabaseSer
           .from(member)
           .where(and(eq(member.orgId, orgId), sql`lower(trim(${member.email})) = ${email.trim().toLowerCase()}`));
         return row ? toMember(row) : undefined;
+      });
+    },
+
+    async memberNames(orgId, ids) {
+      if (ids && !ids.length) return new Map();
+      return database.withOrg(orgId, async (tx) => {
+        const rows = await tx
+          .select({ id: member.id, name: member.name })
+          .from(member)
+          .where(and(eq(member.orgId, orgId), ids ? inArray(member.id, [...ids]) : undefined));
+        return new Map(rows.map((row) => [row.id, row.name]));
       });
     },
 

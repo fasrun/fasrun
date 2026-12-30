@@ -18,6 +18,7 @@ import type {
   SecurityPolicyScopeType,
   SecurityPolicyStatus,
 } from '@fasrun/plugin-governance-common';
+import { AUDIT_ACTION_LABELS } from '@fasrun/plugin-governance-common';
 import { and, asc, desc, eq, gt, gte, ilike, lt, lte, sql } from 'drizzle-orm';
 import { auditEvent, budgetPolicy, budgetRelease, securityPolicy, securityPolicyProposal } from './schema/index.js';
 
@@ -192,7 +193,7 @@ export interface GovernanceRepository {
     filter: Pick<
       AuditQueryFilter,
       'action' | 'actorId' | 'actorDisplayContains' | 'conditions' | 'from' | 'to' | 'order' | 'cursorSeq' | 'limit'
-    >,
+    > & { actorNames?: ReadonlyMap<string, string> },
   ): Promise<readonly AuditEventView[]>;
   listAllAuditEventsOrdered(chainOrgId: string): Promise<readonly AuditEventView[]>;
 }
@@ -556,6 +557,25 @@ export function createGovernanceRepository(database: OrgScopedDatabaseService): 
               ? sql`lower(coalesce(${column}, '')) = lower(${value})`
               : sql`strpos(lower(coalesce(${column}, '')), lower(${value})) > 0`,
           );
+          // Resolve friendly filters before pagination, including for exports. Keep literal ID/code searches.
+          const labels =
+            field === 'actor'
+              ? filter.actorNames
+              : field === 'action'
+                ? Object.entries(AUDIT_ACTION_LABELS)
+                : undefined;
+          if (labels) {
+            const needle = value.toLowerCase();
+            const ids = [...labels]
+              .filter(([, label]) =>
+                operator === 'equals' ? label.toLowerCase() === needle : label.toLowerCase().includes(needle),
+              )
+              .map(([id]) => id);
+            if (ids.length) {
+              const column = field === 'actor' ? auditEvent.actorId : auditEvent.action;
+              matches.push(sql`${column} IN (SELECT jsonb_array_elements_text(${JSON.stringify(ids)}::jsonb))`);
+            }
+          }
           const any = sql.join(matches, sql` OR `);
           conditions.push(operator === 'excludes' ? sql`NOT (${any})` : sql`(${any})`);
         }

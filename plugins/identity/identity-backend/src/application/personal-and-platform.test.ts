@@ -88,6 +88,7 @@ function createInMemoryStores() {
   });
 
   const directoryRepository: IdentityDirectoryRepository = {
+    memberNames: vi.fn(),
     updateTeam: vi.fn(),
     deactivateTeam: vi.fn(),
     removeMemberFromTeam: vi.fn(),

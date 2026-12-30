@@ -14,6 +14,7 @@ import type { GovernanceRepository } from '../infrastructure/governance-reposito
 
 export interface CreateGovernanceAuditQueryServiceOptions {
   readonly repository: GovernanceRepository;
+  readonly memberNames?: (orgId: string, ids?: readonly string[]) => Promise<ReadonlyMap<string, string>>;
   readonly audit: AuditService;
   readonly clock?: () => Date;
 }
@@ -112,7 +113,12 @@ export function createGovernanceAuditQueryService(
         ...(parsed.targetOrgId ? { targetOrgId: parsed.targetOrgId } : {}),
       });
 
+      const actorNames =
+        chainOrgId === input.callerOrgId && parsed.conditions?.some((c) => c.field === 'actor')
+          ? await options.memberNames?.(chainOrgId)
+          : undefined;
       const fetched = await options.repository.queryAuditEvents(chainOrgId, {
+        ...(actorNames ? { actorNames } : {}),
         ...(parsed.conditions ? { conditions: parsed.conditions } : {}),
         ...(parsed.action ? { action: parsed.action } : {}),
         ...(parsed.actorId ? { actorId: parsed.actorId } : {}),
@@ -125,8 +131,14 @@ export function createGovernanceAuditQueryService(
       });
 
       const hasMore = fetched.length > parsed.limit;
-      const items = (hasMore ? fetched.slice(0, parsed.limit) : fetched).map((item) => ({
+      const page = hasMore ? fetched.slice(0, parsed.limit) : fetched;
+      const ids = [...new Set(page.map((item) => item.actorId))];
+      const names =
+        actorNames ??
+        (chainOrgId === input.callerOrgId && ids.length ? await options.memberNames?.(chainOrgId, ids) : undefined);
+      const items = page.map((item) => ({
         ...item,
+        ...(names?.has(item.actorId) ? { actorName: names.get(item.actorId)! } : {}),
         details: sanitizeAuditExportDetails(item.details),
       }));
       const lastItem = items[items.length - 1];
@@ -167,7 +179,12 @@ export function createGovernanceAuditQueryService(
         ...(parsed.targetOrgId ? { targetOrgId: parsed.targetOrgId } : {}),
       });
 
+      const actorNames =
+        chainOrgId === input.callerOrgId && parsed.conditions?.some((c) => c.field === 'actor')
+          ? await options.memberNames?.(chainOrgId)
+          : undefined;
       const fetched = await options.repository.queryAuditEvents(chainOrgId, {
+        ...(actorNames ? { actorNames } : {}),
         ...(parsed.conditions ? { conditions: parsed.conditions } : {}),
         ...(parsed.action ? { action: parsed.action } : {}),
         ...(parsed.actorId ? { actorId: parsed.actorId } : {}),

@@ -1,5 +1,5 @@
 import { useId, useMemo } from 'react';
-import type { AuditCondition } from '@fasrun/plugin-governance-common';
+import { auditActionLabel, type AuditCondition } from '@fasrun/plugin-governance-common';
 import { Input, Select, MinusCircle, Plus } from '@fasrun/ui';
 import type { GovernanceAuditEventView } from './types.js';
 
@@ -10,12 +10,20 @@ export function defaultConditions(): AuditCondition[] {
   return (['actor', 'action', 'team'] as const).map((field) => ({ field, operator: 'contains', value: '' }));
 }
 
+export function auditActorLabel(e: GovernanceAuditEventView) {
+  const name = e.actorName?.trim() || e.actorDisplay?.trim();
+  if (name && name !== e.actorId && !/^(mem|mbr|sac)_/i.test(name)) return name;
+  if (/^(sys|system|scheduler|worker)$/i.test(e.actorId)) return '系统';
+  if (e.actorId.startsWith('sac_')) return '服务账号';
+  return '未知操作人';
+}
+
 function values(e: GovernanceAuditEventView, field: Field) {
   switch (field) {
     case 'actor':
-      return [e.actorDisplay || '', e.actorId];
+      return [auditActorLabel(e), e.actorDisplay || '', e.actorId];
     case 'action':
-      return [e.action];
+      return [auditActionLabel(e.action), e.action];
     case 'team':
       return [e.details.teamName, e.details.teamId].filter((v): v is string => typeof v === 'string');
     case 'requestId':

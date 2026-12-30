@@ -1,5 +1,6 @@
 /** Plugin identifier of governance; also its database schema and route prefix (tech plan 2.1). */
 export const GOVERNANCE_PLUGIN_ID = 'governance';
+export { auditActionLabel, AUDIT_ACTION_LABELS } from './audit-labels.js';
 
 /** Status reported by the governance plugin at /api/governance/v1/status. */
 export interface GovernanceStatus {

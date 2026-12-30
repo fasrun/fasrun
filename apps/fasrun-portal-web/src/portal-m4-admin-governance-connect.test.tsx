@@ -100,9 +100,8 @@ describe('TC-UI-006: Admin Console M4 Governance & Connect Frontend (C1/C4/C6/C7
       act(() => {
         (c7.container.querySelector('[data-testid="c7-verify-chain-btn"]') as HTMLButtonElement).click();
       });
-      expect(c7.container.querySelector('[data-testid="c7-verification-result"]')?.textContent).toContain(
-        '哈希链校验通过',
-      );
+      expect(c7.container.querySelector('[data-testid="c7-verification-result"]')).toBeNull();
+      expect(c7.container.querySelector('[data-testid="toast-stack"]')?.textContent).toContain('哈希链校验通过');
       act(() => {
         (c7.container.querySelector('[data-testid="c7-export-json-btn"]') as HTMLButtonElement).click();
       });

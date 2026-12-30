@@ -1,16 +1,17 @@
 // C7 Audit Logs Page: Org/Platform chain switcher, hash-chain verification, search & audited sanitized CSV/JSON export (SF-8 T011, D-9, R-governance-003, TC-UI-006).
 import { useMemo, useState, useEffect, useRef } from 'react';
 import {
+  auditActionLabel,
   sanitizeAuditExportDetails,
   type AuditChainVerificationSummary,
   type AuditExportFormat,
   type AuditCondition,
 } from '@fasrun/plugin-governance-common';
-import { ChevronsDown, Button, Card, CheckCircle2, Info, DateRangePicker, UserAvatar, Dialog } from '@fasrun/ui';
+import { ChevronsDown, Button, Card, Info, DateRangePicker, UserAvatar, Dialog } from '@fasrun/ui';
 import type { GovernanceAuditEventView } from './types.js';
 import { XINGHE_AUDIT_EVENTS } from './xinghe-governance-data.js';
 
-import { AuditConditions, defaultConditions, matchesConditions } from './AuditConditions.js';
+import { auditActorLabel, AuditConditions, defaultConditions, matchesConditions } from './AuditConditions.js';
 
 export type AuditPageFilters = { from: string; to: string; conditions?: AuditCondition[] };
 function dateText(d: Date) {
@@ -44,6 +45,7 @@ export interface AdminAuditPageProps {
     cursorSeq?: number,
   ) => Promise<{ items: GovernanceAuditEventView[]; nextCursorSeq: number | null }>;
   readonly downloadOrganizationAudit?: (format: AuditExportFormat, filters: AuditPageFilters) => Promise<number>;
+  readonly notify?: (message: string, tone: 'success' | 'error') => void;
   readonly onExportAudit?: (format: AuditExportFormat, chain: 'organization' | 'platform', count: number) => void;
 }
 
@@ -79,6 +81,7 @@ export function AdminAuditPage({
   platformOnly = false,
   canViewPlatformChain = true,
   currentActorDisplay = '审计查看人',
+  notify,
   onExportAudit,
   downloadOrganizationAudit,
   queryOrganizationAudit,
@@ -126,12 +129,10 @@ export function AdminAuditPage({
         : undefined,
     [range, valid, active],
   );
-  const [verification, setVerification] = useState<AuditChainVerificationSummary | null>(null);
   useEffect(() => {
     show(undefined);
     fail(false);
     setLoading(false);
-    setVerification(null);
     if (list.current) list.current.scrollTop = 0;
     if (!filters || !remote) return;
     const controller = new AbortController();
@@ -199,30 +200,41 @@ export function AdminAuditPage({
   }, [filteredEvents, loading, failure]);
 
   const verifying = useRef<AbortController | null>(null);
-  const [verifyStatus, status] = useState<'idle' | 'pending' | 'failed'>('idle');
+  const [verifyStatus, status] = useState<'idle' | 'pending'>('idle');
   useEffect(() => {
     status('idle');
     return () => verifying.current?.abort();
   }, [orgId, chain]);
+  const reportVerification = (result: AuditChainVerificationSummary) => {
+    if (result.ok) notify?.(`哈希链校验通过，共核验 ${result.checkedCount} 条记录。`, 'success');
+    else
+      notify?.(
+        result.brokenAtSeq == null
+          ? '哈希链校验异常，请检查审计日志。'
+          : `哈希链校验异常，第 ${result.brokenAtSeq} 条记录不连续。`,
+        'error',
+      );
+  };
   const handleVerifyHashChain = () => {
     if (!remote) {
-      setVerification(verifyChainIntegrity(orgId, chainEvents));
+      reportVerification(verifyChainIntegrity(orgId, chainEvents));
       return;
     }
     // Filtered and paginated results can have gaps even when the full chain is intact.
     if (!verifyOrganizationAudit || verifyStatus === 'pending') return;
     const controller = new AbortController();
     verifying.current = controller;
-    setVerification(null);
     status('pending');
     void verifyOrganizationAudit(controller.signal)
       .then((result) => {
         if (controller.signal.aborted) return;
-        setVerification(result);
+        reportVerification(result);
         status('idle');
       })
       .catch(() => {
-        if (!controller.signal.aborted) status('failed');
+        if (controller.signal.aborted) return;
+        status('idle');
+        notify?.('哈希链校验失败，请稍后重试。', 'error');
       });
   };
 
@@ -315,7 +327,6 @@ export function AdminAuditPage({
                 const empty = defaultConditions();
                 change(empty);
                 apply(empty);
-                setVerification(null);
                 setExportPreview(null);
               }}
             >
@@ -354,32 +365,6 @@ export function AdminAuditPage({
       {filter && <AuditConditions rows={remote ? (rows ?? []) : chainEvents} conditions={conditions} change={change} />}
       {!valid && <p role="alert">请填写有效的起止日期。</p>}
       {(downloading || receipt) && <p role="status">{downloading ? '正在导出…' : receipt}</p>}
-      {verifyStatus === 'failed' && <p role="alert">校验失败，请稍后重试。</p>}
-      {verification ? (
-        <div
-          role="status"
-          data-testid="c7-verification-result"
-          style={{
-            display: 'flex',
-            alignItems: 'center',
-            gap: '8px',
-            padding: '10px 14px',
-            borderRadius: 'var(--fasrun-radius, 3px)',
-            backgroundColor: verification.ok ? 'var(--fasrun-color-success-bg)' : 'var(--fasrun-color-danger-bg)',
-            color: verification.ok ? 'var(--fasrun-color-success)' : 'var(--fasrun-color-danger)',
-            fontSize: '13px',
-            fontWeight: 600,
-          }}
-        >
-          <CheckCircle2 size={16} aria-hidden="true" />
-          <span>
-            {verification.ok
-              ? `哈希链校验通过：共核验 ${verification.checkedCount} 条连续记录，prevHash → eventHash 零篡改。`
-              : `哈希链校验异常：第 #${verification.brokenAtSeq} 条记录断裂（${verification.reason}）。`}
-          </span>
-        </div>
-      ) : null}
-
       {exportPreview ? (
         <Card
           title={`合规脱敏导出已生成（${exportPreview.format.toUpperCase()} · ${exportPreview.recordCount} 条记录）`}
@@ -413,7 +398,8 @@ export function AdminAuditPage({
           </thead>
           <tbody>
             {filteredEvents.map((row) => {
-              const user = row.actorDisplay || row.actorId;
+              const user = auditActorLabel(row);
+              const action = auditActionLabel(row.action);
               const when = new Date(row.createdAt);
               const summary =
                 [
@@ -423,7 +409,10 @@ export function AdminAuditPage({
                   .filter(Boolean)
                   .join(' · ') || '—';
               const ip = detail(row, 'ip', 'clientIp', 'ipAddress') || '—';
-              const team = detail(row, 'teamName', 'teamId') || (chain === 'organization' ? '组织' : '平台');
+              const team =
+                detail(row, 'teamName') ||
+                (detail(row, 'teamId') ? '未知团队' : '') ||
+                (chain === 'organization' ? '组织' : '平台');
               return (
                 <tr key={row.id} data-testid={'c7-audit-row-' + row.seq}>
                   <td>
@@ -432,8 +421,8 @@ export function AdminAuditPage({
                   <td title={user}>
                     <UserAvatar name={user} memberId={row.actorId} size="option" decorative /> {user}
                   </td>
-                  <td title={row.action}>
-                    <button onClick={() => inspect(row)}>{row.action}</button>
+                  <td title={action}>
+                    <button onClick={() => inspect(row)}>{action}</button>
                   </td>
                   <td title={summary}>{summary}</td>
                   <td title={ip}>{ip}</td>
@@ -458,7 +447,7 @@ export function AdminAuditPage({
       {selected && (
         <Dialog title="操作详情" onClose={() => inspect(undefined)}>
           <p>
-            {selected.action} · #{selected.seq}
+            {auditActionLabel(selected.action)} · #{selected.seq}
           </p>
           <p>请求号 {selected.requestId}</p>
           <p style={{ overflowWrap: 'anywhere' }}>

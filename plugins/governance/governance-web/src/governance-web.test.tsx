@@ -111,10 +111,11 @@ describe('@fasrun/plugin-governance-web C5/C6/C7/C8', () => {
   }, 30_000);
 
   it('C7 verifies hash-chain integrity, exports sanitized CSV with audit append, and passes dark axe-core', async () => {
+    const notify = vi.fn();
     const { container, unmount } = renderElement(
       <FasrunThemeProvider theme="dark">
         <main>
-          <AdminAuditPage currentActorDisplay="赵明轩（平台审计员）" />
+          <AdminAuditPage notify={notify} currentActorDisplay="赵明轩（平台审计员）" />
         </main>
       </FasrunThemeProvider>,
     );
@@ -122,15 +123,14 @@ describe('@fasrun/plugin-governance-web C5/C6/C7/C8', () => {
       act(() => {
         (container.querySelector('[data-testid="c7-verify-chain-btn"]') as HTMLButtonElement).click();
       });
-      expect(container.querySelector('[data-testid="c7-verification-result"]')?.textContent).toContain(
-        '哈希链校验通过',
-      );
+      expect(container.querySelector('[data-testid="c7-verification-result"]')).toBeNull();
+      expect(notify).toHaveBeenCalledWith(expect.stringContaining('哈希链校验通过'), 'success');
 
       act(() => {
         (container.querySelector('[data-testid="c7-export-csv-btn"]') as HTMLButtonElement).click();
       });
       expect(container.querySelector('[data-testid="c7-export-preview"]')).not.toBeNull();
-      expect(container.textContent).toContain('governance.audit.exported');
+      expect(container.textContent).toContain('导出审计日志');
 
       const results = await axe.run(container);
       const seriousOrCritical = results.violations.filter((v) => v.impact === 'serious' || v.impact === 'critical');
@@ -259,10 +259,12 @@ it('combines audit conditions across pages and exports, preserving them on colla
     .fn<NonNullable<AdminAuditPageProps['queryOrganizationAudit']>>()
     .mockResolvedValue({ items: [], nextCursorSeq: 72 });
   const verify = vi.fn().mockResolvedValue({ chainOrgId: 'org', ok: true, checkedCount: 1024 });
+  const notify = vi.fn();
   const download = vi.fn().mockResolvedValue(3);
   const { container, unmount } = renderElement(
     <AdminAuditPage
       queryOrganizationAudit={query}
+      notify={notify}
       verifyOrganizationAudit={verify}
       downloadOrganizationAudit={download}
       orgId="org"
@@ -316,7 +318,7 @@ it('combines audit conditions across pages and exports, preserving them on colla
       await Promise.resolve();
     });
     expect(verify).toHaveBeenCalledOnce();
-    expect(container.querySelector('[data-testid=c7-verification-result]')?.textContent).toContain('1024');
+    expect(notify).toHaveBeenCalledWith(expect.stringContaining('1024'), 'success');
     click('.audit-toggle');
     click('[aria-label="移除所属团队条件"]');
     expect(container.querySelectorAll('.audit-condition')).toHaveLength(2);
@@ -330,5 +332,85 @@ it('combines audit conditions across pages and exports, preserving them on colla
   } finally {
     unmount();
     vi.useRealTimers();
+  }
+});
+
+it('shows directory names and action labels in audit rows and details without exposing raw codes', () => {
+  const events = [
+    'identity.role_assigned',
+    'connect.account_integration_removed',
+    'identity.feishu_test_message_sent',
+    'environment.node.registered',
+    'identity.invitation_resent',
+    'future.new_action',
+  ].map((action, i) => ({
+    id: 'evt' + i,
+    seq: i + 1,
+    action,
+    summaryText: action,
+    actorId: 'mem_123',
+    actorDisplay: 'mem_123',
+    ...(i === 5 ? {} : { actorName: '远洋' }),
+    orgId: 'org',
+    chain: 'organization' as const,
+    createdAt: new Date().toISOString(),
+    createdBy: 'sys',
+    details: {},
+    prevHash: '',
+    eventHash: '',
+    requestId: 'r',
+  }));
+  const { container, unmount } = renderElement(<AdminAuditPage orgId="org" events={events} />);
+  try {
+    for (const label of [
+      '远洋',
+      '授予角色',
+      '移除账号集成',
+      '发送飞书测试消息',
+      '注册执行节点',
+      '重新发送邀请',
+      '其他操作',
+      '未知操作人',
+    ])
+      expect(container.textContent).toContain(label);
+    expect(container.textContent).not.toContain('mem_123');
+    for (const { action } of events) expect(container.textContent).not.toContain(action);
+    act(() => container.querySelector<HTMLButtonElement>('[data-testid=c7-audit-row-1] button')!.click());
+    expect(document.body.querySelector('[role=dialog]')?.textContent).toContain('授予角色');
+  } finally {
+    unmount();
+  }
+});
+
+it('reports broken chains and request failures through the global toast and allows a retry', async () => {
+  const notify = vi.fn();
+  const verify = vi
+    .fn()
+    .mockResolvedValueOnce({ ok: false, brokenAtSeq: 8, reason: 'hash_mismatch' })
+    .mockRejectedValueOnce(new Error('offline'));
+  const { container, unmount } = renderElement(
+    <AdminAuditPage
+      notify={notify}
+      events={[]}
+      queryOrganizationAudit={() => Promise.resolve({ items: [], nextCursorSeq: null })}
+      verifyOrganizationAudit={verify}
+    />,
+  );
+  try {
+    const button = container.querySelector<HTMLButtonElement>('[data-testid=c7-verify-chain-btn]')!;
+    await act(async () => {
+      button.click();
+      await Promise.resolve();
+    });
+    expect(notify).toHaveBeenCalledWith(expect.stringContaining('第 8 条记录'), 'error');
+    await act(async () => {
+      button.click();
+      await Promise.resolve();
+    });
+    expect(notify).toHaveBeenLastCalledWith('哈希链校验失败，请稍后重试。', 'error');
+    expect(button.disabled).toBe(false);
+    expect(container.textContent).not.toMatch(/校验失败|校验异常|hash_mismatch/);
+  } finally {
+    unmount();
   }
 });

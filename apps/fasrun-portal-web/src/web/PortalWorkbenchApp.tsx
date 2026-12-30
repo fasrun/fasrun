@@ -2356,6 +2356,7 @@ function Workspace({
       ...(pageSession
         ? {
             getAuditProps: () => ({
+              notify,
               ...auditRequests,
               orgId: pageSession.orgId,
               events: adminRef.current.data?.admin.events ?? [],
@@ -2376,7 +2377,7 @@ function Workspace({
               autonomy: adminRef.current.autonomy,
             }),
           }
-        : {}),
+        : { getAuditProps: () => ({ notify }) }),
       getPluginsProps: () =>
         pageSession
           ? {
