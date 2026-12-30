@@ -381,6 +381,7 @@ export function OrgDirectorySyncDialog({
         )}
         {confirm && (
           <ConfirmDialog
+            danger={confirm !== 'refresh'}
             title={
               confirm === 'disable'
                 ? '停用 SCIM'

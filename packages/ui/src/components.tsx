@@ -613,6 +613,7 @@ export function SlideOverDrawer(
 }
 export function Dialog(
   props: OverlayProps & {
+    fullscreen?: boolean;
     layout?: OverlayLayout;
     icon?: ReactNode;
     actions?: ReactNode;
@@ -626,9 +627,10 @@ export function Dialog(
 export function ConfirmDialog({
   onConfirm,
   word,
+  danger,
   confirmLabel,
   ...props
-}: OverlayProps & { onConfirm: () => void; word?: string; confirmLabel?: string }) {
+}: OverlayProps & { onConfirm: () => void; word?: string; danger?: boolean; confirmLabel?: string }) {
   const locale = useFasrunLocale();
   const [value, setValue] = useState('');
   return (
@@ -640,7 +642,7 @@ export function ConfirmDialog({
             {locale === 'en' ? 'Cancel' : '取消'}
           </Button>
           <Button
-            variant={word ? 'danger' : 'primary'}
+            variant={danger || word ? 'danger' : 'primary'}
             disabled={props.closeDisabled || (!!word && word !== value)}
             onClick={onConfirm}
           >

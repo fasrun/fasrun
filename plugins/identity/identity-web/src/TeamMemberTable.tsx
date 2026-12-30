@@ -53,6 +53,7 @@ function Badges({ person, revoke }: { person: Person; revoke?: ((id: string) => 
           {revoke && r.source !== 'group' && r.scopeType === 'team' && r.roleCode !== 'machine_owner' && (
             <button
               type="button"
+              style={{ color: 'var(--fasrun-color-danger)' }}
               aria-label={'撤销角色 ' + roleLabelZh(r.roleCode)}
               onClick={() => revoke(r.assignmentId)}
             >
@@ -286,6 +287,7 @@ function Editor({ panel, data, api, close, onManage }: Props & { panel: Panel; c
       </SlideOverDrawer>
       {archive && dept && api && (
         <ConfirmDialog
+          danger
           title="归档部门"
           confirmLabel="确认归档"
           onClose={() => confirmArchive(false)}

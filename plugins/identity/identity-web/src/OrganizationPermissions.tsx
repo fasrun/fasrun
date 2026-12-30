@@ -181,6 +181,7 @@ export function OrganizationPermissions({ api, orgId, actorId }: OrganizationInf
                         iconOnly
                         size="xs"
                         variant="ghost"
+                        style={{ color: 'var(--fasrun-color-danger)' }}
                         aria-label={'撤销' + m.name + '的' + label + '权限'}
                         title={'撤销' + label}
                         disabled={busy}
@@ -210,6 +211,7 @@ export function OrganizationPermissions({ api, orgId, actorId }: OrganizationInf
         })}
       {pending && (
         <ConfirmDialog
+          danger
           title={'撤销' + ROLE_LABELS_ZH[pending.role]}
           confirmLabel="确认撤销"
           closeDisabled={busy}

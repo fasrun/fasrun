@@ -24,6 +24,14 @@ export const FASRUN_DIALOG_CSS = `
     :scope[data-size=medium] { width: var(--fasrun-dialog-medium-width, 600px); }
     :scope[data-size=wide] { width: var(--fasrun-dialog-wide-width, min(960px, 92vw)); }
     :scope[data-size=large] { width: var(--fasrun-dialog-large-width, 780px); }
+    :scope[data-fullscreen] {
+      width: 100%;
+      height: 100dvh;
+      max-width: 100% !important;
+      max-height: 100dvh !important;
+      border-radius: 0 !important;
+      box-shadow: none !important;
+    }
     :scope > header, :scope > footer {
       display: flex !important;
       flex: none !important;

@@ -515,7 +515,7 @@ function ProactiveOverview({
                   </span>
                 </div>
                 <Button
-                  variant="secondary"
+                  variant={r.enabled ? 'danger' : 'secondary'}
                   disabled={readOnly}
                   onClick={() =>
                     setRules((prev) => prev.map((x) => (x.id === r.id ? { ...x, enabled: !x.enabled } : x)))

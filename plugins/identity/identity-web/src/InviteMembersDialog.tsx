@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { isTeamInviteLink, TEAM_INVITE_LINK, emailAddress } from '@fasrun/plugin-identity-common';
 import { Button, CircleAlert, ConfirmDialog, Copy, Dialog, Info, RefreshCw, Select, overflowTooltip } from '@fasrun/ui';
 import { useMemberInfo } from './MemberGovernance.js';
-import { InviteFallback } from './InvitationRecords.js';
+import { InviteFallback, InvitationFailureDialog } from './InvitationRecords.js';
 import type { MemberApi, InviteReceipt } from './MemberManagement.js';
 
 type Props = {
@@ -52,7 +52,8 @@ export function InviteMembersDialog({ api, teams, initialTeamId, teamOnly, busy,
   const [confirm, ask] = useState<'重置' | '停用'>();
   const [now, tick] = useState(Date.now);
   const [receipts, received] = useState<InviteReceipt[]>();
-  const sent = receipts?.length === 1 && receipts[0]?.delivery === 'sent' ? receipts[0] : undefined;
+  const single = receipts?.length === 1 ? receipts[0] : undefined;
+  const sent = single?.delivery === 'sent' ? single : undefined;
   const [former, confirmReactivation] = useState<InviteReceipt>();
   const [addresses, type] = useState('');
   const linkText = useRef<HTMLDivElement>(null);
@@ -95,6 +96,10 @@ export function InviteMembersDialog({ api, teams, initialTeamId, teamOnly, busy,
   function clear() {
     fail('');
     notify('');
+  }
+  function dismissResults() {
+    received(undefined);
+    clear();
   }
   function close() {
     if (disabled) return;
@@ -318,7 +323,12 @@ export function InviteMembersDialog({ api, teams, initialTeamId, teamOnly, busy,
             </dl>
             <div className="om-link-note">
               成员加入后，为避免链接泄漏，你可以{' '}
-              <button type="button" disabled={!link || full || disabled} onClick={() => ask('停用')}>
+              <button
+                type="button"
+                className="mi-risk"
+                disabled={!link || full || disabled}
+                onClick={() => ask('停用')}
+              >
                 停用链接
               </button>
               。
@@ -329,70 +339,70 @@ export function InviteMembersDialog({ api, teams, initialTeamId, teamOnly, busy,
         {notice && <p role="status">{notice}</p>}
         {!receipts && error && <p role="alert">{error}</p>}
       </Dialog>
-      {receipts && (
-        <Dialog
-          title={sent ? '邀请邮件已发送' : '邀请结果（' + receipts.length + '）'}
-          className="om-receipts"
-          size="medium"
-          closeDisabled={disabled}
-          onClose={() => {
-            received(undefined);
-            clear();
-          }}
-          footer={
-            <>
-              <Button
-                disabled={disabled}
-                onClick={() => {
-                  received(undefined);
-                  type('');
-                  clear();
-                }}
-              >
-                继续邀请
-              </Button>
-              <Button variant="primary" disabled={disabled} onClick={close}>
-                完成
-              </Button>
-            </>
-          }
-        >
-          {sent ? (
-            <div role="status">
-              已向 {sent.email} 发送加入「{team?.name}」的邀请。
-            </div>
-          ) : (
-            receipts.map((r) => (
-              <div key={r.email} className="om-receipt">
-                <div>
-                  <strong>{r.email}</strong>
-                  {r.code === 'identity.member_deactivated' ? (
-                    <span>
-                      已离职{' '}
-                      {api?.data.canAdmin && r.memberId && (
-                        <Button size="sm" disabled={disabled} onClick={() => confirmReactivation(r)}>
-                          重新激活
-                        </Button>
-                      )}
-                    </span>
-                  ) : r.code === 'identity.member_exists' ? (
-                    '已在组织内'
-                  ) : r.code === 'reactivated' ? (
-                    '已重新激活'
-                  ) : r.delivery === 'sent' ? (
-                    '已发送邮件'
-                  ) : (
-                    '发信失败'
+      {single?.delivery === 'failed' && single.email && single.acceptUrl ? (
+        <InvitationFailureDialog email={single.email} acceptUrl={single.acceptUrl} onClose={dismissResults} />
+      ) : (
+        receipts && (
+          <Dialog
+            title={sent ? '邀请邮件已发送' : '邀请结果（' + receipts.length + '）'}
+            className="om-receipts"
+            size="medium"
+            closeDisabled={disabled}
+            onClose={dismissResults}
+            footer={
+              <>
+                <Button
+                  disabled={disabled}
+                  onClick={() => {
+                    dismissResults();
+                    type('');
+                  }}
+                >
+                  继续邀请
+                </Button>
+                <Button variant="primary" disabled={disabled} onClick={close}>
+                  完成
+                </Button>
+              </>
+            }
+          >
+            {sent ? (
+              <div role="status">
+                已向 {sent.email} 发送加入「{team?.name}」的邀请。
+              </div>
+            ) : (
+              receipts.map((r) => (
+                <div key={r.email} className="om-receipt">
+                  <div>
+                    <strong>{r.email}</strong>
+                    {r.code === 'identity.member_deactivated' ? (
+                      <span>
+                        已离职{' '}
+                        {api?.data.canAdmin && r.memberId && (
+                          <Button size="sm" disabled={disabled} onClick={() => confirmReactivation(r)}>
+                            重新激活
+                          </Button>
+                        )}
+                      </span>
+                    ) : r.code === 'identity.member_exists' ? (
+                      '已在组织内'
+                    ) : r.code === 'reactivated' ? (
+                      '已重新激活'
+                    ) : r.delivery === 'sent' ? (
+                      '已发送邮件'
+                    ) : (
+                      '发信失败'
+                    )}
+                  </div>
+                  {r.delivery === 'failed' && r.email && r.acceptUrl && (
+                    <InviteFallback email={r.email} acceptUrl={r.acceptUrl} />
                   )}
                 </div>
-                {r.delivery === 'failed' && r.email && r.acceptUrl && (
-                  <InviteFallback email={r.email} acceptUrl={r.acceptUrl} />
-                )}
-              </div>
-            ))
-          )}
-          {error && <p role="alert">{error}</p>}
-        </Dialog>
+              ))
+            )}
+            {error && <p role="alert">{error}</p>}
+          </Dialog>
+        )
       )}
       {former && (
         <ConfirmDialog
@@ -407,6 +417,7 @@ export function InviteMembersDialog({ api, teams, initialTeamId, teamOnly, busy,
       {confirm && (
         <ConfirmDialog
           title={confirm + '邀请链接'}
+          danger={confirm === '停用'}
           confirmLabel={'确认' + confirm}
           onClose={() => ask(undefined)}
           onConfirm={() => void update(confirm)}

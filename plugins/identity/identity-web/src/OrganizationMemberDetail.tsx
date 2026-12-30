@@ -248,6 +248,7 @@ export function OrganizationMemberDetail({
           </Button>
           {confirm && (
             <ConfirmDialog
+              danger={editable}
               title={action + '成员'}
               confirmLabel={'确认' + action}
               closeDisabled={busy}

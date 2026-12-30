@@ -630,6 +630,7 @@ export function WorkListPage({
       <style>{workListStyles}</style>
       {pauseRequest && (
         <ConfirmDialog
+          danger
           title={
             pauseRequest.batch
               ? '确认暂停 ' + pauseRequest.targets.length + ' 项工作'

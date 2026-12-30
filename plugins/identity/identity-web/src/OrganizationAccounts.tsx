@@ -1,5 +1,5 @@
 import { Fragment, useEffect, useState, type FormEvent } from 'react';
-import { Button, ChevronRight, ConfirmDialog, Dialog, Info, ProviderLogo, Input } from '@fasrun/ui';
+import { Button, ChevronRight, ConfirmDialog, Dialog, Info, OverlayPortal, ProviderLogo, Input } from '@fasrun/ui';
 import type { AccountProviders } from '@fasrun/plugin-identity-common';
 import type { OrganizationInfoProps } from './ScopeInfoPage.js';
 import { SettingSwitch } from './OrganizationSecurity.js';
@@ -206,7 +206,6 @@ export function OrganizationAccounts({ api, markDirty }: OrganizationInfoProps) 
     return (
       <label>
         {label}
-        {required && !configured && ' *'}
         <Input
           name={name}
           type="password"
@@ -217,267 +216,290 @@ export function OrganizationAccounts({ api, markDirty }: OrganizationInfoProps) 
       </label>
     );
   }
-  return (
-    <div className="org-settings oa-page">
-      {detail ? (
-        <form onSubmit={(e) => void save(e)} onChange={() => edit(true)} key={detail}>
-          <div className="oa-title">
-            <h2>
-              {adding ? (
-                '添加' + labels[detail]
-              ) : (
-                <>
-                  <button type="button" disabled={busy} onClick={() => enter()}>
-                    账号集成
-                  </button>
-                  <ChevronRight size={16} />
-                  {labels[detail]}
-                </>
-              )}
-            </h2>
-            <Button type="button" onClick={() => enter()} disabled={busy}>
-              取消
-            </Button>
-            <Button variant="primary" type="submit" disabled={busy || !api}>
-              {busy ? '正在保存并测试…' : adding ? '添加' : '保存并测试连接'}
-            </Button>
-          </div>
-          <fieldset className="oa-form" disabled={busy || !api}>
-            <div className="org-hint">
-              <Info size={17} />
-              请完成「{labels[detail]}」基础信息配置。
-              <a href={isFeishu ? base + '/app' : 'https://api.slack.com/apps'} target="_blank" rel="noreferrer">
-                前往应用管理
-              </a>
-              <Health item={item} />
-            </div>
-            {!api && <p>预览模式，请勿填写真实凭据。</p>}
-            {item?.source === 'startup' && <p role="status">已自动同步自初始化配置</p>}
-            {error && <p role="alert">{error}</p>}
-            {isFeishu && (
-              <section>
-                <h3>选择集成的版本</h3>
-                <p>提交后无法更改版本。</p>
-                {bases.map((url, n) => (
-                  <label key={url} className="oa-radio">
-                    <input
-                      type="radio"
-                      name="version"
-                      checked={base === url}
-                      disabled={!!item?.integrationId}
-                      onChange={() => setBase(url)}
-                    />
-                    {n ? 'Lark（国际版）' : '飞书（国内版）'}
-                  </label>
-                ))}
-              </section>
-            )}
-            <section>
-              <h3>{isFeishu ? '创建自建应用，填写 App ID 和 App Secret' : '应用连接配置'}</h3>
-              <p>
-                {isFeishu
-                  ? '进入开放平台，在「应用详情」的「凭证与基础信息」中获取应用凭据。'
-                  : '填写 Slack 应用的 Bot Token，可指定工作区 ID 校验归属。'}
-              </p>
-              <div className="oa-fields">
-                {isFeishu ? (
-                  <>
-                    <label>
-                      App ID *<Input name="appId" required defaultValue={item?.appId ?? ''} placeholder="请输入" />
-                    </label>
-                    {credential('appSecret', 'App Secret', item?.hasAppSecret, true)}
-                  </>
-                ) : (
-                  <>
-                    {credential('accessToken', 'Bot Token', item?.hasAccessToken, true)}
-                    <label>
-                      工作区 ID
-                      <Input name="workspaceId" defaultValue={item?.workspaceId ?? ''} placeholder="T…（选填）" />
-                    </label>
-                  </>
-                )}
-              </div>
-            </section>
-            <section>
-              <h3>配置应用权限</h3>
-              <p>
-                {isFeishu
-                  ? '按需开通通讯录读取、消息发送及接收权限。连接测试验证应用凭据，各功能仍需在开放平台授权。'
-                  : '请授予 users:read 和 users:read.email 权限。'}
-              </p>
-              <Button type="submit" variant="primary" disabled={busy || !api}>
-                保存并测试连接
-              </Button>
-            </section>
-            {isFeishu && (
+  const editor = detail && (
+    <form
+      className={adding ? 'org-settings oa-page oa-create' : undefined}
+      onSubmit={(e) => void save(e)}
+      onChange={() => edit(true)}
+      key={detail}
+    >
+      <div className="oa-title">
+        <h2>
+          {adding ? (
+            '添加' + labels[detail]
+          ) : (
+            <>
+              <button type="button" disabled={busy} onClick={() => enter()}>
+                账号集成
+              </button>
+              <ChevronRight size={16} />
+              {labels[detail]}
+            </>
+          )}
+        </h2>
+        <Button type="button" onClick={() => enter()} disabled={busy}>
+          取消
+        </Button>
+        <Button variant="primary" type="submit" disabled={busy || !api}>
+          {busy ? '正在保存并测试…' : adding ? '添加' : '保存并测试连接'}
+        </Button>
+      </div>
+      <fieldset className="oa-form" disabled={busy || !api}>
+        <div className="org-hint">
+          <Info size={17} />
+          请完成「{labels[detail]}」基础信息配置。
+          <a href={isFeishu ? base + '/app' : 'https://api.slack.com/apps'} target="_blank" rel="noreferrer">
+            前往应用管理
+          </a>
+          {!adding && <Health item={item} />}
+        </div>
+        {!api && <p>预览模式，请勿填写真实凭据。</p>}
+        {item?.source === 'startup' && <p role="status">已自动同步自初始化配置</p>}
+        {error && <p role="alert">{error}</p>}
+        {isFeishu && (
+          <section>
+            <h3>选择集成的版本</h3>
+            <p>提交后无法更改版本。</p>
+            {bases.map((url, n) => (
+              <label key={url} className="oa-radio">
+                <input
+                  type="radio"
+                  name="version"
+                  checked={base === url}
+                  disabled={!!item?.integrationId}
+                  onChange={() => setBase(url)}
+                />
+                {n ? 'Lark（国际版）' : '飞书（国内版）'}
+              </label>
+            ))}
+          </section>
+        )}
+        <section>
+          <h3>{isFeishu ? '创建自建应用，填写 App ID 和 App Secret' : '应用连接配置'}</h3>
+          <p>
+            {isFeishu
+              ? '进入开放平台，在「应用详情」的「凭证与基础信息」中获取应用凭据。'
+              : '填写 Slack 应用的 Bot Token，可指定工作区 ID 校验归属。'}
+          </p>
+          <div className="oa-fields">
+            {isFeishu ? (
               <>
-                <section>
-                  <h3>配置网页</h3>
-                  <p>添加网页应用能力，将下方地址填入桌面端和移动端主页。</p>
-                  {['桌面端主页', '移动端主页'].map((label) => (
-                    <CopyUrl key={label} label={label} value={window.location.origin + '/'} />
-                  ))}
-                </section>
-                <section>
-                  <h3>配置重定向 URL</h3>
-                  <p>
-                    使用飞书登录时，请在开放平台的安全设置中填写登录回调地址。启用登录还需在身份提供商配置飞书应用。
-                  </p>
-                  {profile.feishuRedirectUrl ? (
-                    <CopyUrl label="登录回调地址" value={profile.feishuRedirectUrl} />
-                  ) : (
-                    <p>请使用初始化配置中提供的飞书登录回调地址。</p>
-                  )}
-                </section>
-                <section>
-                  <h3>消息通知与卡片回调</h3>
-                  {item?.source === 'startup' && !item.hasVerificationToken && !item.hasEncryptKey && (
-                    <p role="note">
-                      已自动带入初始化应用凭据（可直接发送飞书通知与同步通讯录）。如需启用卡片按钮审批回调与群聊 @
-                      问答，请复制下方回调地址到飞书开放平台并补填 Verification Token / Encrypt Key。
-                    </p>
-                  )}
-                  <SettingSwitch
-                    title="消息通知"
-                    value={enabled}
-                    onChange={(v) => {
-                      toggle(v);
-                      edit(true);
-                    }}
-                  />
-                  {item?.webhookUrl ? (
-                    <CopyUrl
-                      label="飞书事件/卡片回调地址（Webhook URL）"
-                      value={window.location.origin + item.webhookUrl}
-                    />
-                  ) : (
-                    <p>保存后可复制飞书事件与卡片回调地址。</p>
-                  )}
-                  <div className="oa-fields">
-                    {credential('verificationToken', 'Verification Token', item?.hasVerificationToken)}
-                    {credential('encryptKey', 'Encrypt Key', item?.hasEncryptKey)}
-                  </div>
-                  <label>
-                    允许问答的群聊 ID
-                    <Input
-                      name="scope"
-                      placeholder="oc_…，多个 ID 用逗号分隔"
-                      defaultValue={item?.scope?.join(', ') ?? ''}
-                    />
-                  </label>
-                  <p>留空表示不限群聊，回答仍受群成员权限交集限制。</p>
-                </section>
+                <label>
+                  App ID
+                  <Input name="appId" required defaultValue={item?.appId ?? ''} placeholder="请输入" />
+                </label>
+                {credential('appSecret', 'App Secret', item?.hasAppSecret, true)}
+              </>
+            ) : (
+              <>
+                {credential('accessToken', 'Bot Token', item?.hasAccessToken, true)}
+                <label>
+                  工作区 ID
+                  <Input name="workspaceId" defaultValue={item?.workspaceId ?? ''} placeholder="T…（选填）" />
+                </label>
               </>
             )}
-            {!adding && (
-              <section>
-                <h3>更多操作</h3>
-                <Button
-                  type="button"
-                  variant="danger"
-                  onClick={() => {
-                    fail('');
-                    show('移除集成');
-                  }}
-                >
-                  移除集成
-                </Button>
-              </section>
-            )}
-          </fieldset>
-        </form>
-      ) : (
-        <>
-          <h2>账号集成</h2>
-          <div className="org-hint">
-            <Info size={17} />
-            集成企业服务平台，配置应用凭据、消息通知与卡片回调。
           </div>
-          <div className="oa-actions">
-            <Button
-              variant="primary"
-              size="sm"
-              disabled={installed.length === options.length}
-              onClick={() => show('添加账号集成')}
-            >
-              添加账号集成
-            </Button>
-          </div>
-          {installed.map((k) => (
-            <article key={k}>
-              <header>
-                <Logo provider={k} />
-                <strong>{labels[k]}</strong>
-                <Health item={connections[k]} />
-                <button onClick={() => enter(k)}>
-                  查看详情 <ChevronRight size={16} />
-                </button>
-              </header>
-              <div className="oa-status">
-                {k === 'feishu' ? '消息通知' : '应用连接'}
-                <span>{k === 'feishu' && !notifications ? '未开启' : connections[k]?.bound ? '已开启' : '未就绪'}</span>
-              </div>
-            </article>
-          ))}
-          {!installed.length && <p>暂无账号集成</p>}
-          {api?.read && <DeliveryFailures api={api} channel="feishu" />}
-        </>
-      )}
-      {modal === '放弃未保存的修改' ? (
-        <ConfirmDialog
-          title={modal}
-          confirmLabel="放弃修改"
-          onClose={() => show('')}
-          onConfirm={() => enter(undefined, false, true)}
-        >
-          离开后，未保存的凭据和配置将丢失。
-        </ConfirmDialog>
-      ) : modal === '移除集成' && detail ? (
-        <ConfirmDialog
-          title={modal}
-          confirmLabel="移除"
-          closeDisabled={busy}
-          onClose={() => show('')}
-          onConfirm={() => void remove()}
-        >
-          移除后将停用该组织的{labels[detail]}集成，保留成员和账号关联。{error && <p role="alert">{error}</p>}
-        </ConfirmDialog>
-      ) : (
-        modal && (
-          <Dialog className="oa-picker" size="medium" title={modal} onClose={() => show('')}>
-            {options
-              .filter((k) => !installed.includes(k))
-              .map((k) => (
-                <div className="oa-option" key={k}>
-                  <Logo provider={k} />
-                  <div>
-                    <strong>{labels[k]}</strong>
-                    <p>
-                      {k === 'feishu'
-                        ? '支持飞书自建应用、通讯录同步、消息通知和交互卡片'
-                        : '支持 Slack 工作区授权和通讯录同步'}
-                    </p>
-                  </div>
-                  <Button
-                    size="sm"
-                    style={{
-                      height: 30,
-                      width: 60,
-                      fontSize: 14,
-                      fontWeight: 400,
-                      color: 'var(--fasrun-color-text-secondary)',
-                    }}
-                    aria-label={'添加' + labels[k]}
-                    onClick={() => enter(k, true)}
-                  >
-                    添加
-                  </Button>
-                </div>
+        </section>
+        <section>
+          <h3>配置应用权限</h3>
+          <p>
+            {isFeishu
+              ? '按需开通通讯录读取、消息发送及接收权限。连接测试验证应用凭据，各功能仍需在开放平台授权。'
+              : '请授予 users:read 和 users:read.email 权限。'}
+          </p>
+          <Button type="submit" variant="primary" disabled={busy || !api}>
+            保存并测试连接
+          </Button>
+        </section>
+        {isFeishu && (
+          <>
+            <section>
+              <h3>配置网页</h3>
+              <p>添加网页应用能力，将下方地址填入桌面端和移动端主页。</p>
+              {['桌面端主页', '移动端主页'].map((label) => (
+                <CopyUrl key={label} label={label} value={window.location.origin + '/'} />
               ))}
+            </section>
+            <section>
+              <h3>配置重定向 URL</h3>
+              <p>使用飞书登录时，请在开放平台的安全设置中填写登录回调地址。启用登录还需在身份提供商配置飞书应用。</p>
+              {profile.feishuRedirectUrl ? (
+                <CopyUrl label="登录回调地址" value={profile.feishuRedirectUrl} />
+              ) : (
+                <p>请使用初始化配置中提供的飞书登录回调地址。</p>
+              )}
+            </section>
+            <section>
+              <h3>消息通知与卡片回调</h3>
+              {item?.source === 'startup' && !item.hasVerificationToken && !item.hasEncryptKey && (
+                <p role="note">
+                  已自动带入初始化应用凭据（可直接发送飞书通知与同步通讯录）。如需启用卡片按钮审批回调与群聊 @
+                  问答，请复制下方回调地址到飞书开放平台并补填 Verification Token / Encrypt Key。
+                </p>
+              )}
+              <SettingSwitch
+                title="消息通知"
+                value={enabled}
+                onChange={(v) => {
+                  toggle(v);
+                  edit(true);
+                }}
+              />
+              {item?.webhookUrl ? (
+                <CopyUrl
+                  label="飞书事件/卡片回调地址（Webhook URL）"
+                  value={window.location.origin + item.webhookUrl}
+                />
+              ) : (
+                <p>保存后可复制飞书事件与卡片回调地址。</p>
+              )}
+              <div className="oa-fields">
+                {credential('verificationToken', 'Verification Token', item?.hasVerificationToken)}
+                {credential('encryptKey', 'Encrypt Key', item?.hasEncryptKey)}
+              </div>
+              <label>
+                允许问答的群聊 ID
+                <Input
+                  name="scope"
+                  placeholder="oc_…，多个 ID 用逗号分隔"
+                  defaultValue={item?.scope?.join(', ') ?? ''}
+                />
+              </label>
+              <p>留空表示不限群聊，回答仍受群成员权限交集限制。</p>
+            </section>
+          </>
+        )}
+        {!adding && (
+          <section>
+            <h3>更多操作</h3>
+            <Button
+              type="button"
+              variant="danger"
+              onClick={() => {
+                fail('');
+                show('移除集成');
+              }}
+            >
+              移除集成
+            </Button>
+          </section>
+        )}
+      </fieldset>
+    </form>
+  );
+  return (
+    <OverlayPortal>
+      <div className="org-settings oa-page">
+        {detail && !adding ? (
+          editor
+        ) : (
+          <>
+            <h2>账号集成</h2>
+            <div className="org-hint">
+              <Info size={17} />
+              集成企业服务平台，配置应用凭据、消息通知与卡片回调。
+            </div>
+            <div className="oa-actions">
+              <Button
+                variant="primary"
+                size="sm"
+                disabled={installed.length === options.length}
+                onClick={() => show('添加账号集成')}
+              >
+                添加账号集成
+              </Button>
+            </div>
+            {installed.map((k) => (
+              <article key={k}>
+                <header>
+                  <Logo provider={k} />
+                  <strong>{labels[k]}</strong>
+                  <Health item={connections[k]} />
+                  <button onClick={() => enter(k)}>
+                    查看详情 <ChevronRight size={16} />
+                  </button>
+                </header>
+                <div className="oa-status">
+                  {k === 'feishu' ? '消息通知' : '应用连接'}
+                  <span>
+                    {k === 'feishu' && !notifications ? '未开启' : connections[k]?.bound ? '已开启' : '未就绪'}
+                  </span>
+                </div>
+              </article>
+            ))}
+            {!installed.length && <p>暂无账号集成</p>}
+            {api?.read && <DeliveryFailures api={api} channel="feishu" />}
+          </>
+        )}
+        {adding && detail && (
+          <Dialog
+            fullscreen
+            layout="panel"
+            title={'添加' + labels[detail]}
+            closeDisabled={busy}
+            onClose={() => enter()}
+          >
+            {editor}
           </Dialog>
-        )
-      )}
-    </div>
+        )}
+        {modal === '放弃未保存的修改' ? (
+          <ConfirmDialog
+            title={modal}
+            confirmLabel="放弃修改"
+            onClose={() => show('')}
+            onConfirm={() => enter(undefined, false, true)}
+          >
+            离开后，未保存的凭据和配置将丢失。
+          </ConfirmDialog>
+        ) : modal === '移除集成' && detail ? (
+          <ConfirmDialog
+            title={modal}
+            danger
+            confirmLabel="移除"
+            closeDisabled={busy}
+            onClose={() => show('')}
+            onConfirm={() => void remove()}
+          >
+            移除后将停用该组织的{labels[detail]}集成，保留成员和账号关联。{error && <p role="alert">{error}</p>}
+          </ConfirmDialog>
+        ) : (
+          modal && (
+            <Dialog className="oa-picker" size="medium" title={modal} onClose={() => show('')}>
+              {options
+                .filter((k) => !installed.includes(k))
+                .map((k) => (
+                  <div className="oa-option" key={k}>
+                    <Logo provider={k} />
+                    <div>
+                      <strong>{labels[k]}</strong>
+                      <p>
+                        {k === 'feishu'
+                          ? '支持飞书自建应用、通讯录同步、消息通知和交互卡片'
+                          : '支持 Slack 工作区授权和通讯录同步'}
+                      </p>
+                    </div>
+                    <Button
+                      size="sm"
+                      style={{
+                        height: 30,
+                        width: 60,
+                        fontSize: 14,
+                        fontWeight: 400,
+                        color: 'var(--fasrun-color-text-secondary)',
+                      }}
+                      aria-label={'添加' + labels[k]}
+                      onClick={() => enter(k, true)}
+                    >
+                      添加
+                    </Button>
+                  </div>
+                ))}
+            </Dialog>
+          )
+        )}
+      </div>
+    </OverlayPortal>
   );
 }
 type Delivery = {

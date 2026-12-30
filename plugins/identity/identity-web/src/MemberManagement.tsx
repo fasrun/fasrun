@@ -604,6 +604,7 @@ function MemberWorkspace({
                 !r.systemDefault &&
                 !RESOURCE_ROLES.some((code) => code === r.roleCode) && (
                   <button
+                    style={{ color: 'var(--fasrun-color-danger)' }}
                     aria-label={'撤销角色 ' + roleLabelZh(r.roleCode)}
                     onClick={() => show('撤销角色', r.assignmentId)}
                   >
@@ -773,6 +774,7 @@ function MemberWorkspace({
       )}
       {panel === '撤销邀请' && (
         <ConfirmDialog
+          danger
           title="撤销邀请"
           confirmLabel="确认撤销邀请"
           closeDisabled={busy}
@@ -985,7 +987,7 @@ function MemberWorkspace({
               <footer>
                 <Button
                   type="submit"
-                  variant="primary"
+                  variant={panel === '撤销角色' || panel === '停用团队' || panel === '5 步离职' ? 'danger' : 'primary'}
                   disabled={
                     busy ||
                     (!!api.read && panel === '5 步离职' && !preview?.data?.canOffboard) ||

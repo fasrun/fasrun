@@ -696,6 +696,9 @@ it.each([false, true])('shows only permitted invitations and writes team/member 
     await click('撤销邀请');
     expect(container.querySelector('.fr-dialog[role=dialog]')?.textContent).toContain('x@test.example');
     expect(container.querySelector('.fr-drawer')).toBeNull();
+    expect(
+      container.querySelector('.fr-dialog footer button:last-child')?.getAttribute('data-fasrun-button-variant'),
+    ).toBe('danger');
     await click('确认撤销邀请');
     expect(write).toHaveBeenCalledWith('invitations/inv/revoke', {}, undefined);
     if (admin) {
@@ -2061,6 +2064,30 @@ it('confirms offboarding on manual directory sync and resets it when switching s
     unmount();
   }
 });
+it('keeps the full-screen Slack form open until dirty changes are discarded', async () => {
+  const read = vi.fn().mockResolvedValueOnce({ accountProviders: {} }).mockResolvedValue({ items: [] });
+  const write = vi.fn();
+  const { container, unmount } = renderElement(
+    <OrganizationAccounts orgId="org" orgName="组织" actorId="admin" api={{ read, write, refreshScopes: vi.fn() }} />,
+  );
+  try {
+    await act(async () => {
+      await Promise.resolve();
+    });
+    await pressSync('添加账号集成');
+    act(() => container.querySelector<HTMLButtonElement>('[aria-label="添加Slack"]')!.click());
+    const overlay = container.querySelector('.fr-dialog[data-fullscreen][aria-label="添加Slack"]')!;
+    expect(overlay.querySelector('input[name=accessToken]')).toBeTruthy();
+    changeInput('input[name=workspaceId]', 'T123');
+    await pressSync('取消');
+    expect(overlay.isConnected).toBe(true);
+    await pressSync('放弃修改');
+    expect(overlay.isConnected).toBe(false);
+    expect(write).not.toHaveBeenCalled();
+  } finally {
+    unmount();
+  }
+});
 it('adds a Feishu app from account integrations and verifies saved credentials without retaining them', async () => {
   const read = vi.fn().mockResolvedValueOnce({ accountProviders: {} }).mockResolvedValue({ items: [] });
   const write = vi.fn().mockResolvedValue({
@@ -2084,6 +2111,10 @@ it('adds a Feishu app from account integrations and verifies saved credentials w
       await Promise.resolve();
       document.querySelector<HTMLButtonElement>('[aria-label="添加飞书"]')!.click();
     });
+    const overlay = container.querySelector('.fr-dialog[data-fullscreen][aria-label="添加飞书"]')!;
+    expect(overlay.querySelector('.oa-title')?.textContent).toBe('添加飞书取消添加');
+    expect(overlay.querySelector('input[name=appId]')).toBeTruthy();
+    expect(container.querySelector('.oa-actions')).toBeTruthy();
     const payload = {
       appId: 'cli_test',
       appSecret: 'app-test',
@@ -2103,6 +2134,7 @@ it('adds a Feishu app from account integrations and verifies saved credentials w
       'PUT',
     );
     expect(write).toHaveBeenCalledWith('organization/account-integrations/feishu/verify', {});
+    expect(overlay.isConnected).toBe(false);
     expect(
       Array.from(container.querySelectorAll<HTMLInputElement>('input[type=password]')).every((field) => !field.value),
     ).toBe(true);
@@ -2942,6 +2974,9 @@ it('shows a full organization member page, updates the manager and opens the tea
     expect(container.textContent).not.toContain('管理成员权限与账号');
     await pressSync('禁用');
     expect(api.write).toHaveBeenCalledTimes(2);
+    expect(
+      document.querySelector('.fr-dialog footer button:last-child')?.getAttribute('data-fasrun-button-variant'),
+    ).toBe('danger');
     await pressSync('确认禁用');
     expect(api.write).toHaveBeenLastCalledWith('members/alice/disable', {});
     await pressSync('离职');
@@ -3311,9 +3346,22 @@ it('shows email results in a separate dialog without replacing the invitation fo
     expect(container.querySelector('.om-invite,.om-receipts')).toBeNull();
     await pressSync('邀请记录');
     await pressSync('重发邮件');
-    expect(container.querySelector<HTMLInputElement>('[aria-label="retry@example.org 的专属邀请链接"]')?.value).toBe(
-      location.origin + '/invite/accept?token=retry',
-    );
+    const link = container.querySelector<HTMLInputElement>('[aria-label="retry@example.org 的专属邀请链接"]')!;
+    expect(link.value).toBe(location.origin + '/invite/accept?token=retry');
+    const failed = link.closest('.fr-dialog')!;
+    expect(failed.querySelector('header')?.textContent).toContain('发信失败');
+    expect(failed.querySelector('.mi-row')).toBeNull();
+    expect(failed.querySelector('footer')?.textContent).toBe('关闭复制专属邀请链接');
+    const copy = vi.spyOn(navigator.clipboard, 'writeText').mockResolvedValue(undefined);
+    try {
+      await pressSync('复制专属邀请链接');
+      expect(copy).toHaveBeenCalledWith(link.value);
+      expect(failed.querySelector('[role=status]')?.textContent).toContain('已复制');
+      await pressSync('关闭');
+      expect(failed.isConnected).toBe(false);
+    } finally {
+      copy.mockRestore();
+    }
   } finally {
     unmount();
   }

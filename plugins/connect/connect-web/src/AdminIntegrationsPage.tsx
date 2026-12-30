@@ -802,6 +802,7 @@ function ConnectorWorkspace(props: AdminIntegrationsPageProps) {
 
       {change && (
         <ConfirmDialog
+          danger={!change.enable}
           title={msg(change.enable ? '启用连接器' : '停用连接器')}
           confirmLabel={msg(busy ? '处理中…' : change.enable ? '确认启用' : '确认停用')}
           onClose={() => open()}

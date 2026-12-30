@@ -801,6 +801,7 @@ export function OrganizationMail({ api, orgName, markDirty, actorEmail }: Organi
       )}
       {confirm && (
         <ConfirmDialog
+          danger
           title="关闭邮件通知服务"
           confirmLabel="确定"
           onClose={() => ask(false)}

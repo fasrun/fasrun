@@ -67,6 +67,7 @@ export function OrgSyncManual({
       </div>
       {confirm && (
         <ConfirmDialog
+          danger
           title="确认执行含离职处理的通讯录同步？"
           confirmLabel="确认同步并处理离职"
           closeDisabled={busy}

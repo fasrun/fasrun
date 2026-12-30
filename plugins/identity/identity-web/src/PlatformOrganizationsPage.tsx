@@ -296,6 +296,7 @@ export function PlatformOrganizationsPage({
           {revoking && (
             <ConfirmDialog
               title="撤销平台角色"
+              danger
               confirmLabel="确认撤销"
               onClose={() => setRevoking(undefined)}
               onConfirm={() => {
@@ -343,6 +344,7 @@ export function PlatformOrganizationsPage({
                           (r) => r.roleCode === 'platform_admin' && roles.members.some((m) => m.id === r.memberId),
                         ).length <= 1)
                     }
+                    variant="danger"
                     onClick={() => setRevoking(a)}
                   >
                     撤销
@@ -435,6 +437,7 @@ export function PlatformOrganizationsPage({
           {decision && (
             <ConfirmDialog
               title={decision.archive ? '归档组织' : '停用组织'}
+              danger
               confirmLabel={decision.archive ? '确认归档' : '确认停用'}
               onClose={() => confirm(undefined)}
               onConfirm={() => {
@@ -657,7 +660,7 @@ export function PlatformOrganizationsPage({
                     )}
                     {org.status === 'active' ? (
                       <Button
-                        variant="secondary"
+                        variant="danger"
                         data-testid={`c14-deactivate-${org.slug}`}
                         disabled={busy}
                         onClick={() => confirm({ org, archive: false })}

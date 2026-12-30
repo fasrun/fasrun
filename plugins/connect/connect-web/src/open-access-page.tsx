@@ -167,6 +167,7 @@ function AccessWorkspace(props: OpenAccessProps) {
       )}
       {client && (
         <ConfirmDialog
+          danger={client.enabled}
           testId={client.enabled ? 'c9-disable' : 'c9-enable'}
           title={msg(client.enabled ? '停用客户端' : '重新启用')}
           confirmLabel={msg(busy ? '处理中…' : client.enabled ? '确认停用并拒签' : '确认启用')}

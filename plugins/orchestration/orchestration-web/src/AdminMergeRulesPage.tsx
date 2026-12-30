@@ -330,7 +330,8 @@ export function AdminMergeRulesPage({
                   {(['observe', 'auto', 'disabled'] as const).map((m) => (
                     <Button
                       key={m}
-                      variant={rule.mode === m ? 'primary' : 'secondary'}
+                      variant={rule.mode === m ? (m === 'disabled' ? 'danger' : 'primary') : 'secondary'}
+                      style={m === 'disabled' && rule.mode !== m ? { color: 'var(--fasrun-color-danger)' } : undefined}
                       data-testid={`c12-rule-${rule.id}-mode-${m}`}
                       disabled={readOnly}
                       onClick={() => handleModeSwitch(rule, m)}

@@ -246,7 +246,7 @@ export function TeamUserGroups({ teamId, teamName, api }: TeamInfoProps) {
         )}
       </section>
       {editor === '删除用户组' ? (
-        <ConfirmDialog title={editor} confirmLabel="删除" onClose={() => open()} onConfirm={() => void apply()}>
+        <ConfirmDialog danger title={editor} confirmLabel="删除" onClose={() => open()} onConfirm={() => void apply()}>
           删除「{group?.name}」后，成员将失去通过此组获得的角色，仍保留在团队中。{message}
         </ConfirmDialog>
       ) : (

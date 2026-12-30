@@ -44,6 +44,7 @@ export function useInterventions({ context, refresh }: { context: InspectorConte
       {failed && <span role="alert">操作失败，请刷新后重试</span>}
       {confirm && (
         <ConfirmDialog
+          danger
           title={'确认' + titles[confirm] + '工作'}
           confirmLabel={'确认' + titles[confirm]}
           onConfirm={() => void perform(confirm)}

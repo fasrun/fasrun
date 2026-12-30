@@ -313,7 +313,7 @@ export function AutomationPanel({
     return (
       <Button
         type="button"
-        variant="secondary"
+        variant={r.enabled ? 'danger' : 'secondary'}
         size="sm"
         onClick={() =>
           void run(async () => {

@@ -337,7 +337,7 @@ export const inspectorDetailStyles = `
  & .wr-heading .wr-branch{font-weight:400;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:100%;color:var(--muted);font-size:12px}
  & .wr-heading .wi-actions{max-width:100%;flex-wrap:wrap;gap:8px}
  & .wr-heading .wi-actions button:not(.fr-btn){padding:0 9px;height:26px;min-height:26px;background:var(--paper);border:1px solid var(--line);border-radius:6px;font-size:12px;font-weight:500}
- & .wr-heading .wi-actions button[data-action=cancel]{order:1;background:light-dark(#fef2f2,#351c28);color:var(--wd-danger);border-color:light-dark(#fecaca,#893445)}
+ & .wr-heading .wi-actions button:is([data-action=cancel],[data-action=pause]){order:1;background:light-dark(#fef2f2,#351c28);color:var(--wd-danger);border-color:light-dark(#fecaca,#893445)}
  & .wr-stats dl{display:grid;grid-template-columns:max-content minmax(0,1fr);gap:8px 10px;font-size:12px;line-height:1.5;margin:16px 0 0}
  & .wr-stats dt,& .wr-counts{color:light-dark(#64748b,#afbed4)}
  & .wr-stats dd{font-weight:400;white-space:normal;margin:0;text-align:right;overflow-wrap:anywhere}

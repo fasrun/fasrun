@@ -10,7 +10,7 @@ export function ServiceAccounts({ api }: { api: MemberApi }) {
     [secret, setSecret] = useState(''),
     [selected, select] = useState('');
   const [tokens, setTokens] = useState<readonly ServiceAccountToken[]>([]);
-  const [confirm, setConfirm] = useState<{ title: string; path: string } | null>(null);
+  const [confirm, setConfirm] = useState<{ title: string; path: string; danger: boolean } | null>(null);
   async function run(fn: () => Promise<void>) {
     if (busy) return;
     setBusy(true);
@@ -83,7 +83,11 @@ export function ServiceAccounts({ api }: { api: MemberApi }) {
               <Button disabled={busy} onClick={() => void run(() => load(selected === a.id ? '' : a.id))}>
                 {selected === a.id ? '收起' : '管理 Token'}
               </Button>
-              <Button disabled={busy} onClick={() => setConfirm({ title: '停用服务账号', path: root + '/deactivate' })}>
+              <Button
+                variant="danger"
+                disabled={busy}
+                onClick={() => setConfirm({ danger: true, title: '停用服务账号', path: root + '/deactivate' })}
+              >
                 停用服务账号
               </Button>
             </div>
@@ -129,8 +133,15 @@ export function ServiceAccounts({ api }: { api: MemberApi }) {
                           return (
                             <Button
                               key={op}
+                              variant={op === 'revoke' ? 'danger' : 'secondary'}
                               disabled={busy}
-                              onClick={() => setConfirm({ title, path: root + '/tokens/' + t.id + '/' + op })}
+                              onClick={() =>
+                                setConfirm({
+                                  danger: op === 'revoke',
+                                  title,
+                                  path: root + '/tokens/' + t.id + '/' + op,
+                                })
+                              }
                             >
                               {title}
                             </Button>
@@ -145,6 +156,7 @@ export function ServiceAccounts({ api }: { api: MemberApi }) {
       })}
       {confirm && (
         <ConfirmDialog
+          danger={confirm.danger}
           title={confirm.title}
           onClose={() => setConfirm(null)}
           onConfirm={() => {

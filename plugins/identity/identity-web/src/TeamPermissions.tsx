@@ -256,6 +256,7 @@ function TeamGrant({
         iconOnly
         variant="ghost"
         disabled={busy}
+        style={{ color: 'var(--fasrun-color-danger)' }}
         aria-label={'撤销' + label + '的' + title + '权限'}
         onClick={() => open(action)}
       >
@@ -335,6 +336,7 @@ function TeamGrant({
       />
       {change && (
         <ConfirmDialog
+          danger={revoking}
           title={(revoking ? '撤销' : '授予') + title}
           confirmLabel={revoking ? '确认撤销' : '确认授权'}
           onConfirm={() => void save()}

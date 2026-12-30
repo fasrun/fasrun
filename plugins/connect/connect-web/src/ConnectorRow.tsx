@@ -206,7 +206,11 @@ export function ConnectorRow({
               <button disabled={!rotate || busy} onClick={rotate}>
                 {msg('轮换凭据')}
               </button>
-              <button disabled={!toggle || busy} onClick={toggle}>
+              <button
+                style={disabled ? undefined : { color: 'var(--fasrun-color-danger)' }}
+                disabled={!toggle || busy}
+                onClick={toggle}
+              >
                 {msg(disabled ? '启用' : '停用')}
               </button>
             </div>

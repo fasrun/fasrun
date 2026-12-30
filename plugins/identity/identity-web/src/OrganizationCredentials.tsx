@@ -150,6 +150,7 @@ export function OrganizationCredentials({ api, orgId }: OrganizationInfoProps) {
             <button
               type="button"
               key={kind}
+              className={kind === '吊销' ? 'mi-risk' : undefined}
               onClick={() => {
                 target(valid.length === 1 ? valid[0]!.id : '');
                 show({ kind, account: a, tokens: valid });
@@ -160,7 +161,7 @@ export function OrganizationCredentials({ api, orgId }: OrganizationInfoProps) {
           ))
         )}
         {!detail && (
-          <button type="button" onClick={() => show({ kind: '停用', account: a })}>
+          <button type="button" className="mi-risk" onClick={() => show({ kind: '停用', account: a })}>
             停用
           </button>
         )}
@@ -389,6 +390,7 @@ export function OrganizationCredentials({ api, orgId }: OrganizationInfoProps) {
       )}
       {panel && 'account' in panel && panel.kind !== 'issue' && (
         <ConfirmDialog
+          danger={panel.kind !== '轮换'}
           title={panel.kind === '停用' ? '停用账号' : panel.kind + '令牌'}
           confirmLabel={'确认' + panel.kind}
           closeDisabled={busy}

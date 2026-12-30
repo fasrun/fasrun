@@ -373,7 +373,7 @@ export function AdminPluginsPage({
                         </Button>
                         {canApprove ? (
                           <Button
-                            variant="secondary"
+                            variant={plugin.lifecycleState === 'started' ? 'danger' : 'secondary'}
                             data-testid={`c5-toggle-lifecycle-${plugin.id}`}
                             disabled={readOnly}
                             onClick={() => handleToggleLifecycle(plugin.id)}

@@ -719,6 +719,7 @@ export function ProfileCenter(props: Props) {
       )}
       {confirm && (
         <ConfirmDialog
+          danger
           title={confirm.label}
           onClose={() => ask(undefined)}
           onConfirm={() => {

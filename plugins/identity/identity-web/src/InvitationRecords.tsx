@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
-import { Select, Dialog } from '@fasrun/ui';
-import { SecretCopy } from './SecretCopy.js';
+import { Button, Input, Select, Dialog } from '@fasrun/ui';
+import { SecretCopy, useSecretCopy } from './SecretCopy.js';
 import type { DirectoryData, MemberApi } from './MemberManagement.js';
 
 type Invitation = DirectoryData['invitations'][number];
@@ -38,6 +38,48 @@ export function InviteFallback({ email, acceptUrl }: { email: string; acceptUrl:
       value={new URL(acceptUrl, location.origin).href}
       copyLabel="复制专属邀请链接"
     />
+  );
+}
+
+export function InvitationFailureDialog({
+  email,
+  acceptUrl,
+  onClose,
+}: {
+  email: string;
+  acceptUrl: string;
+  onClose: () => void;
+}) {
+  const url = new URL(acceptUrl, location.origin).href;
+  const { input, message, copy } = useSecretCopy(url);
+  return (
+    <Dialog
+      title="发信失败"
+      onClose={onClose}
+      footer={
+        <>
+          <Button onClick={onClose}>关闭</Button>
+          <Button variant="primary" onClick={() => void copy()}>
+            复制专属邀请链接
+          </Button>
+        </>
+      }
+    >
+      <div className="fr-form-stack" style={{ display: 'grid' }}>
+        <div>请将专属邀请链接手动发送给 {email}。</div>
+        <label>
+          专属邀请链接
+          <Input
+            ref={input}
+            aria-label={email + ' 的专属邀请链接'}
+            value={url}
+            readOnly
+            onFocus={(event) => event.target.select()}
+          />
+        </label>
+        {message && <small role="status">{message}</small>}
+      </div>
+    </Dialog>
   );
 }
 
@@ -86,16 +128,14 @@ export function InvitationActions({ record, busy, api, onRevoke }: Actions & { r
       </button>
       {message && <small role="status">{message}</small>}
       {fallback && record.email && (
-        <Dialog
-          title="发信失败"
+        <InvitationFailureDialog
+          email={record.email}
+          acceptUrl={fallback}
           onClose={() => {
             setFallback('');
             api?.refresh();
           }}
-        >
-          <p>{record.email} 未收到邀请邮件，请手动发送专属邀请链接。</p>
-          <InviteFallback email={record.email} acceptUrl={fallback} />
-        </Dialog>
+        />
       )}
     </span>
   );
