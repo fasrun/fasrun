@@ -516,9 +516,14 @@ it('switches an open invitation dialog to reactivation without reopening it and 
     await click('邮箱邀请');
     let dialog = container.querySelector('[role=dialog]')!;
     expect(dialog.textContent).toContain('邀请成员');
+    const email = dialog.querySelector('textarea')!;
+    expect(dialog.querySelector('label[for="invite-emails"]')?.textContent).toBe('邮箱');
+    expect(email.required).toBe(true);
+    expect(document.activeElement).toBe(email);
+    expect(email.placeholder).toBe('可以输入多个邮箱，使用空格或回车分隔邮箱');
+    expect(dialog.textContent).not.toContain('邀请邮箱 · 最多 100 人');
     act(() => {
-      const email = dialog.querySelector('textarea')!;
-      Reflect.set(HTMLTextAreaElement.prototype, 'value', 'old@example.org', email);
+      Reflect.set(HTMLTextAreaElement.prototype, 'value', 'old@example.org OLD@example.org\nold@example.org', email);
       email.dispatchEvent(new Event('input', { bubbles: true }));
     });
     act(() => {

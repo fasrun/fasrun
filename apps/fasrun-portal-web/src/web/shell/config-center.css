@@ -1611,7 +1611,8 @@ body:has(.config-center) {
 .om-records strong {
   font-weight: 500;
 }
-.om-records-team strong:before {
+.om-records-team strong:before,
+.om-email-field label::before {
   content: '*';
   color: var(--fasrun-color-danger);
   margin-left: -9px;
@@ -2690,8 +2691,7 @@ body:has(.config-center) {
 .om-link-note {
   color: var(--fasrun-color-text-secondary);
 }
-.om-link dd,
-.om-invite-address {
+.om-link dd {
   display: flex;
   align-items: center;
   gap: 6px;
@@ -2722,7 +2722,8 @@ body:has(.config-center) {
 .om-invite [role='alert'] {
   color: var(--fasrun-color-danger);
 }
-.om-invite :is(.om-link, .om-link-note, .om-invite-address) button {
+.om-invite .om-link button,
+.om-invite :is(.om-link-note, .om-invite-options) > button {
   display: inline-flex;
   align-items: center;
   gap: 6px;
@@ -2748,18 +2749,45 @@ body:has(.config-center) {
   gap: 12px;
   margin-top: 20px;
 }
-.om-invite-address {
-  justify-content: space-between;
+.om-email-field {
+  display: grid;
+  gap: 6px;
 }
-.om-invite textarea {
+@layer fasrun-dialog {
+  .fr-dialog.om-invite .om-email-field textarea {
+    padding: 2px 8px !important;
+  }
+}
+.om-email-field textarea {
   width: 100%;
-  resize: vertical;
+  height: 100px;
+  resize: none;
   border: 1px solid var(--fasrun-border-strong);
   background: var(--fasrun-bg-surface);
   color: inherit;
 }
-.om-invite summary {
+.om-email-field textarea::placeholder {
+  color: color-mix(in srgb, var(--fasrun-color-text-primary) 50%, var(--fasrun-bg-surface));
+}
+.om-email-field textarea:focus {
+  border-color: var(--fasrun-brand-500);
+  outline: 2px solid color-mix(in srgb, var(--fasrun-brand-500) 14%, transparent);
+}
+.om-invite-options {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: start;
+}
+.om-invite-options details {
+  grid-area: 1 / 1 / 2 / -1;
+}
+.om-invite-options summary {
+  width: fit-content;
+  max-width: calc(100% - 7em);
   cursor: pointer;
+}
+.om-invite-options > button {
+  grid-area: 1 / 2;
 }
 .om-invite .mi-checks fieldset {
   display: flex;

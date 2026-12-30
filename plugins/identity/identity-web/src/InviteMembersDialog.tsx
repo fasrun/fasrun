@@ -354,21 +354,6 @@ function EmailInvite({
         });
       }}
     >
-      <div className="om-invite-address">
-        <strong>邀请邮箱 · 最多 100 人</strong>
-        {api && (
-          <button
-            type="button"
-            disabled={busy}
-            onClick={() => {
-              toggle(!directory);
-              fail('');
-            }}
-          >
-            {directory ? '手动输入' : '从通讯录选择'}
-          </button>
-        )}
-      </div>
       {directory ? (
         <>
           <Select aria-label="目录来源" value={provider} onValueChange={choose}>
@@ -390,15 +375,19 @@ function EmailInvite({
         </>
       ) : (
         <>
-          <textarea
-            aria-label="邀请邮箱"
-            placeholder="粘贴多个邮箱，以逗号或换行分隔"
-            value={addresses}
-            onChange={(e) => type(e.target.value)}
-            rows={5}
-            disabled={busy}
-            required
-          />
+          <div className="om-email-field">
+            <label htmlFor="invite-emails">邮箱</label>
+            <textarea
+              id="invite-emails"
+              placeholder="可以输入多个邮箱，使用空格或回车分隔邮箱"
+              value={addresses}
+              onChange={(e) => type(e.target.value)}
+              rows={5}
+              disabled={busy}
+              autoFocus
+              required
+            />
+          </div>
           {api?.data.members
             .filter((m) => emails.includes(m.email.toLowerCase()))
             .map((v) => (
@@ -408,20 +397,34 @@ function EmailInvite({
             ))}
         </>
       )}
-      <details key={teamId}>
-        <summary>角色与部门设置</summary>
-        <RoleChecks admin={!!api?.data.canAdmin} initial={['member']} />
-        {api && !!departments.length && (
-          <Select aria-label="预选主部门" name="departmentId" defaultValue="">
-            <option value="">未分配部门</option>
-            {departments.map((d) => (
-              <option value={d.id} key={d.id}>
-                {departmentPath(api.data, d.id)}
-              </option>
-            ))}
-          </Select>
+      <div className="om-invite-options">
+        <details key={teamId}>
+          <summary>角色与部门设置</summary>
+          <RoleChecks admin={!!api?.data.canAdmin} initial={['member']} />
+          {api && !!departments.length && (
+            <Select aria-label="预选主部门" name="departmentId" defaultValue="">
+              <option value="">未分配部门</option>
+              {departments.map((d) => (
+                <option value={d.id} key={d.id}>
+                  {departmentPath(api.data, d.id)}
+                </option>
+              ))}
+            </Select>
+          )}
+        </details>
+        {api && (
+          <button
+            type="button"
+            disabled={busy}
+            onClick={() => {
+              toggle(!directory);
+              fail('');
+            }}
+          >
+            {directory ? '手动输入' : '从通讯录选择'}
+          </button>
         )}
-      </details>
+      </div>
     </form>
   );
 }
