@@ -2998,6 +2998,24 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
       masterKey: env['FASRUN_CONNECT_MASTER_KEY'],
       verify: (orgId, actorId, id) => collaboration(orgId, actorId, { action: 'verify', id }),
     }),
+    async feishuConnectionStatus(orgId) {
+      if (!internalToken || !connectGatewayUrl) return { state: 'unavailable' };
+      const [ref] = await connectRepo.feishuConnections(orgId);
+      if (!ref) return { state: 'inactive' };
+      try {
+        const response = await fetch(new URL('/internal/connect/v1/feishu/connection-status', connectGatewayUrl), {
+          method: 'POST',
+          redirect: 'error',
+          signal: AbortSignal.timeout(3000),
+          headers: { 'content-type': 'application/json', 'x-fasrun-internal-token': internalToken },
+          body: JSON.stringify(ref),
+        });
+        if (response.ok) return await response.json();
+      } catch {
+        /* The gateway may be restarting. */
+      }
+      return { state: 'unavailable' };
+    },
     accountBindings: async (org) => {
       const providers: string[] = [];
       for (const integration of await connectRepo.listIntegrations(org)) {
@@ -6359,6 +6377,25 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
       },
     } as const;
 
+    assembled.server.get(
+      '/internal/entry/v1/feishu/connections',
+      { config: internalAssistantRouteConfig },
+      async (request) => {
+        verifyInternalHeader(request.headers['x-fasrun-internal-token']);
+        const orgs = await platformAdminService.listOrganizations();
+        const active = new Map(orgs.map((org) => [org.orgId, org.status === 'active']));
+        const ids = new Set([...active.keys(), ...((await options.listCandidateOrgIds?.()) ?? []), PLATFORM_ORG_ID]);
+        const startupOrg = env['FASRUN_DIRECTORY_ORG_ID'];
+        if (startupOrg) ids.add(startupOrg);
+        const items = [];
+        for (const orgId of ids) {
+          if (active.get(orgId) === false) continue;
+          const refs = await connectRepo.feishuConnections(orgId);
+          if (refs.length && (await isOrganizationActive(orgId))) items.push(...refs);
+        }
+        return { items };
+      },
+    );
     assembled.server.post(
       '/internal/entry/v1/feishu/card-action',
       { config: internalAssistantRouteConfig },

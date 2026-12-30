@@ -1587,6 +1587,33 @@ describe('Identity Service Accounts, Directory Sync & Five-Step Offboarding (TC-
     expect(await store.listEnvelopes(orgA.id, integrationId)).toEqual(
       before.filter((e) => e.secretKind === 'app_secret'),
     );
+    const catalog = (token: string) =>
+      host.backend.server.inject({
+        method: 'GET',
+        url: '/internal/entry/v1/feishu/connections',
+        headers: { 'x-fasrun-internal-token': token },
+      });
+    const discovery = () => catalog('i'.repeat(48));
+    expect((await catalog('wrong')).statusCode).not.toBe(200);
+    const mode = (connectionMode: string, extras = {}) =>
+      api(accountPath, { appId: payload.appId, connectionMode, ...extras }, 'tok-admin-a', 'PUT');
+    expect((await mode('webhook')).statusCode).toBe(422);
+    expect((await mode('websocket', { verificationToken: 'unexpected' })).statusCode).toBe(422);
+    expect((await mode('websocket')).json()).toMatchObject({ connectionMode: 'websocket', hasAppSecret: true });
+    const discovered = await discovery();
+    expect(discovered.json()).toEqual({
+      items: [
+        { orgId: orgA.id, integrationId, version: (await store.findIntegrationById(orgA.id, integrationId))!.version },
+      ],
+    });
+    expect(discovered.body).not.toContain(payload.appSecret);
+    expect((await api(accountPath + '/connection-status', undefined, 'tok-lead')).statusCode).toBe(403);
+    expect((await api(accountPath + '/connection-status')).json()).toEqual({ state: 'unavailable' });
+    expect((await mode('webhook', { verificationToken: 'paired', encryptKey: 'key' })).json()).toMatchObject({
+      connectionMode: 'webhook',
+    });
+    expect((await discovery()).json()).toEqual({ items: [] });
+    expect((await mode('websocket', { clearCallbackSecrets: true })).statusCode).toBe(200);
     const noGateway = await restarted.backend.server.inject({
       method: 'POST',
       url: '/api/identity/v1/' + accountPath + '/verify',

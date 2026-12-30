@@ -23,6 +23,7 @@
     "@fasrun/contracts-core": "workspace:*",
     "@fasrun/plugin-connect-common": "workspace:*",
     "@fasrun/plugin-connect-node": "workspace:*",
+    "@larksuiteoapi/node-sdk": "1.78.0",
     "fastify": "5.12.8"
   },
   "devDependencies": {

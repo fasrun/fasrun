@@ -3,7 +3,7 @@
 import { createCipheriv, createHash, randomBytes } from 'node:crypto';
 import type { AddressInfo } from 'node:net';
 import { encryptSecretEnvelope, parseMasterKeyring } from '@fasrun/plugin-connect-backend';
-import { FEISHU_INTERNAL_TOKEN_HEADER } from '@fasrun/plugin-connect-backend-module-feishu';
+import { FEISHU_INTERNAL_TOKEN_HEADER, type FeishuSocketFactory } from '@fasrun/plugin-connect-backend-module-feishu';
 import Fastify from 'fastify';
 import { pino } from 'pino';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -464,4 +464,75 @@ it('verifies Slack workspace and Lark credentials via Connect without echoing se
   } finally {
     await core.close();
   }
+});
+
+it('discovers WebSocket integrations at boot, opens encrypted credentials only on connect and relays v2 card replies', async () => {
+  const mockCore = Fastify();
+  const token = 'i'.repeat(48);
+  const master = Buffer.alloc(32, 18).toString('base64');
+  const ref = { orgId: 'org_a', integrationId: 'int_a', version: 3 };
+  const resolved = { toast: { type: 'success', content: '已处理' }, card: { type: 'raw', data: { schema: '2.0' } } };
+  const factory = vi.fn<FeishuSocketFactory>();
+  const start = vi.fn(),
+    close = vi.fn(),
+    action = vi.fn();
+  factory.mockResolvedValue({ start, close, state: () => 'connected' });
+  mockCore.get('/internal/entry/v1/feishu/connections', (req) => {
+    expect(req.headers[FEISHU_INTERNAL_TOKEN_HEADER]).toBe(token);
+    return { items: [ref] };
+  });
+  mockCore.get('/internal/connect/v1/integrations/int_a', () => ({
+    ...ref,
+    id: 'int_a',
+    provider: 'feishu',
+    disabledAt: null,
+    config: { appId: 'cli_a', connectionMode: 'websocket' },
+    scope: [],
+  }));
+  mockCore.get('/internal/connect/v1/integrations/int_a/envelopes', () => ({
+    envelopes: [encryptSecretEnvelope(parseMasterKeyring(master), 'app_secret', 'test-credential')],
+  }));
+  mockCore.post('/internal/connect/v1/inbox', () => ({ inserted: true, inboxId: 'in_a' }));
+  mockCore.post('/internal/entry/v1/feishu/card-action', (req) => {
+    action(req.body);
+    return resolved;
+  });
+  const core = await mockCore.listen({ port: 0, host: '127.0.0.1' });
+  const host = createConnectHost({
+    env: { FASRUN_CONNECT_CORE_URL: core, FASRUN_CONNECT_INTERNAL_TOKEN: token, FASRUN_CONNECT_MASTER_KEY: master },
+    logger: silent,
+    feishuSocketFactory: factory,
+  });
+  try {
+    await host.backend.start();
+    await host.backend.server.ready();
+    await vi.waitFor(() => expect(start).toHaveBeenCalledOnce());
+    const [credentials, dispatch] = factory.mock.calls[0]!;
+    expect(credentials.appSecret).toBe('test-credential');
+    const status = (value: string) =>
+      host.backend.server.inject({
+        method: 'POST',
+        url: '/internal/connect/v1/feishu/connection-status',
+        headers: { [FEISHU_INTERNAL_TOKEN_HEADER]: value },
+        payload: ref,
+      });
+    expect((await status('wrong')).statusCode).toBe(401);
+    expect((await status(token)).json()).toEqual({ state: 'connected' });
+    expect(
+      await dispatch('card.action.trigger', {
+        app_id: 'cli_a',
+        event_id: 'evt',
+        operator: { open_id: 'ou_a' },
+        context: { open_message_id: 'om_a' },
+        action: { value: { todoId: 'todo_a' } },
+      }),
+    ).toEqual(resolved);
+    expect(action).toHaveBeenCalledWith(
+      expect.objectContaining({ orgId: 'org_a', integrationId: 'int_a', openId: 'ou_a', messageId: 'om_a' }),
+    );
+  } finally {
+    await host.stop();
+    await mockCore.close();
+  }
+  expect(close).toHaveBeenCalledOnce();
 });

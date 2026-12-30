@@ -32,6 +32,7 @@ export {
   registerFeishuInternalRoutes,
   type RegisterFeishuInternalRoutesOptions,
 } from './internal-routes.js';
+// Legacy simulator API used by replay tests. Production uses WSClient below.
 export {
   createFeishuLongConnectionClient,
   DEFAULT_FEISHU_CALLBACK_MAX_AGE_MS,
@@ -40,14 +41,20 @@ export {
   type FeishuLongConnectionClient,
   type FeishuLongConnectionClientOptions,
   type FeishuLongConnectionState,
+} from './simulated-connection.js';
+export {
+  createFeishuConnectionManager,
+  type FeishuSocketFactory,
+  type FeishuConnectionRef,
 } from './long-connection.js';
+export type { FeishuEventHooks } from './webhook.js';
 
 export const FEISHU_PROVIDER_ADAPTER: ConnectProviderAdapter = {
   provider: 'feishu',
 
   validateConfig({ scope, config, providedSecretKinds }) {
     const errors: string[] = [];
-    if (scope.length === 0) {
+    if (config.connectionMode !== 'websocket' && config.connectionMode !== 'webhook' && scope.length === 0) {
       errors.push('Feishu integration scope must include at least one tenant or chat target');
     }
     const appId = config.appId;
@@ -62,7 +69,9 @@ export const FEISHU_PROVIDER_ADAPTER: ConnectProviderAdapter = {
     if (!providedSecretKinds.includes('app_secret')) {
       errors.push('Feishu integration requires an app_secret secret');
     }
-    if (!providedSecretKinds.includes('verification_token')) {
+    if (config.connectionMode === 'webhook' && !providedSecretKinds.includes('encrypt_key'))
+      errors.push('Webhook requires an encrypt_key secret');
+    if (config.connectionMode !== 'websocket' && !providedSecretKinds.includes('verification_token')) {
       errors.push('Feishu integration requires a verification_token secret');
     }
     return errors.length === 0 ? { valid: true } : { valid: false, errors };

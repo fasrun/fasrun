@@ -43,6 +43,7 @@ export interface MembershipRoutes extends MembershipOptions {
     remove: (actor: Manager, provider: 'feishu' | 'slack') => Promise<unknown>;
     verify: (actor: Manager, provider: 'feishu' | 'slack') => Promise<unknown>;
   };
+  feishuConnectionStatus?: (orgId: string) => Promise<unknown>;
   sendFeishuTestMessage?: (orgId: string, openId: string) => Promise<void>;
   accountBindings?: (org: string) => Promise<string[]>;
   githubGrants?: (org: string, ids: string[]) => Promise<Map<string, string | null>>;
@@ -409,6 +410,12 @@ export function membershipRoutes(
     route('PUT', path, 'admin', ({ m, id, body }) => accounts.save(m, provider.parse(id), body));
     route('POST', path + '/verify', 'admin', ({ m, id }) => accounts.verify(m, provider.parse(id)));
     route('DELETE', path, 'admin', ({ m, id }) => accounts.remove(m, provider.parse(id)));
+    route(
+      'GET',
+      '/organization/account-integrations/feishu/connection-status',
+      'admin',
+      ({ m }) => o.feishuConnectionStatus?.(m.orgId) ?? Promise.resolve({ state: 'unavailable' }),
+    );
     const testTimes = new Map<string, number[]>();
     route('POST', '/organization/account-integrations/feishu/test-message', 'admin', async ({ m, reply, body }) => {
       z.strictObject({}).parse(body ?? {});

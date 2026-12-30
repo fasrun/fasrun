@@ -36,7 +36,14 @@
 
 如果初始化时缺少 `FASRUN_CONNECT_MASTER_KEY`，可在启动 `fasrun-core-svc` 时补齐共享主密钥、`FASRUN_DIRECTORY_ORG_ID`（见生成的 `.env.example`）和应用凭据。飞书使用 `FASRUN_FEISHU_APP_ID`、`FASRUN_FEISHU_APP_SECRET`，Slack 使用 `FASRUN_SLACK_BOT_TOKEN`，可选填 `FASRUN_SLACK_TEAM_ID`。启动时只补建尚未配置的集成，已移除或停用的集成不会自动恢复。
 
-启动 `fasrun-portal-web` 时须将 `FASRUN_PORTAL_CONNECT_URL` 指向门户可访问的 `fasrun-connect-svc`（例如 `http://fasrun-connect-svc:7011`）。门户通过该地址转发账号集成页提供的 `/webhooks/feishu/:orgId/:integrationId` 回调。请将完整的公网回调地址复制到飞书开放平台，再在账号集成详情页填写 Verification Token 和 Encrypt Key。
+### 飞书事件与卡片回调
+
+在「组织管理 → 账号集成 → 飞书」中选择接入模式。新增集成默认选长连接，已有集成继续使用 Webhook，切换后需保存。两种模式都需要启用应用机器人、授予收发消息所需权限，并将成员关联到飞书账号。单点登录仍需单独配置 Keycloak。
+
+- **长连接**适合本地和内网部署。确保 `fasrun-connect-svc` 能向飞书发起 HTTPS 和 WSS 连接。将 `FASRUN_CONNECT_CORE_URL` 和 `FASRUN_CORE_CONNECT_URL` 分别指向对方的服务地址，确保两端的内部令牌和连接器主密钥一致。填写 App ID 与 App Secret 后保存，等页面显示「已连接」。在飞书开放平台「事件与回调」中分别选择使用长连接接收事件和[接收回调](https://open.feishu.cn/document/event-subscription-guide/callback-subscription/receive-and-handle-callbacks)，订阅 `im.message.receive_v1` 和 `card.action.trigger`，发布应用版本。无需开放公网入站端口。配置变更通常在 10 秒内生效。
+- **Webhook** 适合有公网 HTTPS 地址的部署。将门户的 `FASRUN_PORTAL_CONNECT_URL` 指向门户可访问的 `fasrun-connect-svc`（例如 `http://fasrun-connect-svc:7011`），开启飞书事件加密，成对填写 Verification Token 和 Encrypt Key。将保存后显示的完整 `/webhooks/feishu/:orgId/:integrationId` 地址配置到飞书开放平台的事件与回调订阅中。
+
+可用已关联的成员账号在群里提及 `@Fasrun` 验证问答，再从分配给自己的待办卡片验证审批结果。卡片中的工作台链接仍要求点击者能访问门户。
 
 向导可直接粘贴应用密钥，默认隐藏。确认时使用 AES-256-GCM 加密后写入输出目录的 `feishu.enc` 或 `slack.enc`，主密钥默认单独保存在安装用户的 `~/.fasrun/secrets/startup.key`，限制为本人读写。请分别备份。容器或多机部署可在向导和启动进程注入相同的 `FASRUN_STARTUP_MASTER_KEY`（32 字节随机值的 Base64 编码），由部署系统保管。已有外部 Secret 时优先注入应用凭据，网页留空即可。Slack 使用 `FASRUN_SLACK_CLIENT_ID` 和 `FASRUN_SLACK_CLIENT_SECRET`。
 

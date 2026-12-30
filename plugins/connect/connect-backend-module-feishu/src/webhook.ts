@@ -16,8 +16,10 @@ interface Credentials {
   encryptKey: string;
   scope: readonly string[];
 }
-interface Hooks {
+interface Hooks extends FeishuEventHooks {
   credentials(orgId: string, integrationId: string): Promise<Credentials | undefined>;
+}
+export interface FeishuEventHooks {
   claim(orgId: string, integrationId: string, id: string, type: string): Promise<string | undefined>;
   release(orgId: string, integrationId: string, inboxId: string): Promise<void>;
   action(input: Obj): Promise<unknown>;
@@ -82,83 +84,106 @@ export function registerFeishuWebhook(server: FastifyInstance, hooks: Hooks) {
       }
       if (!credentials || !body) return reply.code(401).send();
       if (body.type === 'url_verification' && typeof body.challenge === 'string') return { challenge: body.challenge };
-      const header = object(body.header),
-        event = object(body.event);
-      const type = str(header.event_type),
-        eventId = str(header.event_id);
-      if (!eventId || eventId.length > 200) return reply.code(400).send();
-      const allowed = (chat: string) =>
-        !credentials.scope.some((id) => id.startsWith('oc_')) || credentials.scope.includes(chat);
-      if (type === 'card.action.trigger') {
-        const action = object(event.action),
-          context = object(event.context);
-        const openId = str(object(event.operator).open_id),
-          messageId = str(context.open_message_id);
-        if (!openId || !messageId) return reply.code(400).send();
-        const claim = await hooks.claim(orgId, integrationId, eventId, type);
-        if (!claim) return { toast: { type: 'info', content: '此操作已接收' } };
-        try {
-          return await hooks.action({
-            orgId,
-            integrationId,
-            eventId,
-            openId,
-            messageId,
-            value: object(action.value),
-            answer: str(object(action.form_value).answer),
-          });
-        } catch {
-          // Release only this attempt. A delayed failure must not remove a newer receipt.
-          await hooks.release(orgId, integrationId, claim);
-          return reply.code(503).send({ error: '审批服务暂不可用' });
-        }
+      try {
+        return await dispatchFeishuEvent(hooks, orgId, integrationId, credentials.scope, body);
+      } catch (error) {
+        if (!(error instanceof EventError)) throw error;
+        return reply.code(error.status).send(error.message ? { error: error.message } : undefined);
       }
-      if (type === 'im.message.receive_v1') {
-        const msg = object(event.message),
-          sender = object(event.sender),
-          chatType = msg.chat_type,
-          chatId = str(msg.chat_id);
-        const senderOpenId = str(object(sender.sender_id).open_id);
-        if (
-          msg.message_type !== 'text' ||
-          sender.sender_type === 'app' ||
-          !chatId ||
-          !senderOpenId ||
-          (chatType !== 'p2p' && chatType !== 'group')
-        )
-          return {};
-        if (chatType === 'group' && (!chatId.startsWith('oc_') || !allowed(chatId))) return reply.code(403).send();
-        let text: string;
-        try {
-          text = str(object(JSON.parse(str(msg.content))).text);
-        } catch {
-          return reply.code(400).send();
-        }
-        const mentions = Array.isArray(msg.mentions) ? msg.mentions.map(object) : [];
-        for (const mention of mentions)
-          if (mention.key) text = text.replaceAll(str(mention.key), '@' + str(mention.name));
-        const claim = await hooks.claim(orgId, integrationId, eventId, type);
-        if (!claim) return {};
-        try {
-          await hooks.question({
-            occurredAt: new Date().toISOString(),
-            orgId,
-            integrationId,
-            eventId,
-            chatId,
-            chatType,
-            senderOpenId,
-            messageId: str(msg.message_id),
-            text,
-            mentions: mentions.map((m) => str(m.name)),
-          });
-        } catch {
-          await hooks.release(orgId, integrationId, claim);
-          return reply.code(503).send({ error: '问答服务暂不可用' });
-        }
-      }
-      return {};
     });
     done();
   });
+}
+
+class EventError extends Error {
+  constructor(
+    readonly status: number,
+    message?: string,
+  ) {
+    super(message);
+  }
+}
+
+// Both transports authenticate before entering this shared, durable inbox.
+export async function dispatchFeishuEvent(
+  hooks: FeishuEventHooks,
+  orgId: string,
+  integrationId: string,
+  scope: readonly string[],
+  body: Obj,
+) {
+  const header = object(body.header),
+    event = object(body.event);
+  const type = str(header.event_type),
+    eventId = str(header.event_id);
+  if (!eventId || eventId.length > 200) throw new EventError(400);
+  const allowed = (chat: string) => !scope.some((id) => id.startsWith('oc_')) || scope.includes(chat);
+  if (type === 'card.action.trigger') {
+    const action = object(event.action),
+      context = object(event.context);
+    const openId = str(object(event.operator).open_id),
+      messageId = str(context.open_message_id);
+    if (!openId || !messageId) throw new EventError(400);
+    const claim = await hooks.claim(orgId, integrationId, eventId, type);
+    if (!claim) return { toast: { type: 'info', content: '此操作已接收' } };
+    try {
+      return await hooks.action({
+        orgId,
+        integrationId,
+        eventId,
+        openId,
+        messageId,
+        value: object(action.value),
+        answer: str(object(action.form_value).answer),
+      });
+    } catch {
+      // Release only this attempt. A delayed failure must not remove a newer receipt.
+      await hooks.release(orgId, integrationId, claim);
+      throw new EventError(503, '审批服务暂不可用');
+    }
+  }
+  if (type === 'im.message.receive_v1') {
+    const msg = object(event.message),
+      sender = object(event.sender),
+      chatType = msg.chat_type,
+      chatId = str(msg.chat_id);
+    const senderOpenId = str(object(sender.sender_id).open_id);
+    if (
+      msg.message_type !== 'text' ||
+      sender.sender_type === 'app' ||
+      !chatId ||
+      !senderOpenId ||
+      (chatType !== 'p2p' && chatType !== 'group')
+    )
+      return {};
+    if (chatType === 'group' && (!chatId.startsWith('oc_') || !allowed(chatId))) throw new EventError(403);
+    let text: string;
+    try {
+      text = str(object(JSON.parse(str(msg.content))).text);
+    } catch {
+      throw new EventError(400);
+    }
+    const mentions = Array.isArray(msg.mentions) ? msg.mentions.map(object) : [];
+    for (const mention of mentions) if (mention.key) text = text.replaceAll(str(mention.key), '@' + str(mention.name));
+    const claim = await hooks.claim(orgId, integrationId, eventId, type);
+    if (!claim) return {};
+    try {
+      await hooks.question({
+        occurredAt: new Date().toISOString(),
+        orgId,
+        integrationId,
+        eventId,
+        chatId,
+        chatType,
+        senderOpenId,
+        messageId: str(msg.message_id),
+        text,
+        mentions: mentions.map((m) => str(m.name)),
+      });
+    } catch {
+      await hooks.release(orgId, integrationId, claim);
+      throw new EventError(503, '问答服务暂不可用');
+    }
+  }
+  return {};
 }

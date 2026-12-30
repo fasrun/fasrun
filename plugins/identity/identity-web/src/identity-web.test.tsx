@@ -2274,7 +2274,12 @@ async function feishuEditor(write: MemberApi['write'], existing?: object) {
   const profile = existing
     ? { accountProviders: { feishu: false }, accountIntegrations: { feishu: existing } }
     : { accountProviders: {} };
-  const read = vi.fn().mockResolvedValueOnce(profile).mockResolvedValue({ items: [] });
+  const read = vi
+    .fn()
+    .mockResolvedValueOnce(profile)
+    .mockImplementation((path: string) =>
+      Promise.resolve(path.endsWith('connection-status') ? { state: 'connected' } : { items: [] }),
+    );
   const view = renderElement(
     <OrganizationAccounts orgId="org" orgName="组织" actorId="admin" api={{ read, write, refreshScopes: vi.fn() }} />,
   );
@@ -2295,7 +2300,7 @@ async function feishuEditor(write: MemberApi['write'], existing?: object) {
 }
 
 it('defaults Feishu notifications on, submits only from the top bar and keeps the saved editor open', async () => {
-  const write = vi.fn().mockResolvedValue(feishuConnection);
+  const write = vi.fn().mockResolvedValue({ ...feishuConnection, connectionMode: 'websocket' });
   const { container, overlay, input, unmount } = await feishuEditor(write);
   try {
     expect(overlay.getAttribute('aria-label')).toBe('添加飞书');
@@ -2310,13 +2315,16 @@ it('defaults Feishu notifications on, submits only from the top bar and keeps th
     await pressSync('添加并测试连接');
     expect(write).toHaveBeenCalledWith(
       feishuPath,
-      expect.objectContaining({ notifications: true, appSecret: 'test-secret' }),
+      expect.objectContaining({ notifications: true, appSecret: 'test-secret', connectionMode: 'websocket' }),
       'PUT',
     );
     expect(write).toHaveBeenLastCalledWith(feishuPath + '/verify', {});
     expect(overlay.isConnected).toBe(true);
     expect(overlay.querySelector('[role=status]')?.textContent).toContain('飞书集成已保存并连接正常');
-    expect(overlay.querySelector('[role=status]')?.textContent).toContain('Webhook URL');
+    expect(overlay.querySelector('[role=status]')?.textContent).toContain('长连接状态');
+    expect(overlay.querySelector('input[name=verificationToken]')).toBeNull();
+    expect(overlay.textContent).toContain('已连接');
+    expect(write.mock.calls[0]![1]).not.toHaveProperty('encryptKey');
     expect(input('appSecret').type).toBe('password');
     expect(input('appSecret').value).toBe('');
     expect(input('appSecret').required).toBe(false);
@@ -2325,7 +2333,7 @@ it('defaults Feishu notifications on, submits only from the top bar and keeps th
       Array.from(overlay.querySelectorAll<HTMLInputElement>('input[readonly]')).some((field) =>
         field.value.endsWith(feishuConnection.webhookUrl),
       ),
-    ).toBe(true);
+    ).toBe(false);
     await pressSync('关闭');
     expect(overlay.isConnected).toBe(false);
     expect(container.textContent).toContain('查看详情');
@@ -2345,6 +2353,7 @@ it.each(['verificationToken', 'encryptKey'])(
       await pressSync('添加并测试连接');
       expect(overlay.querySelector('[role=alert]')?.textContent).toContain('App ID');
       changeInput('input[name=appId]', 'cli_ok');
+      act(() => overlay.querySelector<HTMLInputElement>('input[value=webhook]')!.click());
       changeInput('input[name=' + name + ']', 'secret');
       await pressSync('添加并测试连接');
       expect(overlay.querySelector('[role=alert]')?.textContent).toContain(
@@ -2374,8 +2383,9 @@ it('keeps the existing notification setting, clears only the callback pair and r
     expect(overlay.querySelector('[role=switch]')?.getAttribute('aria-checked')).toBe('false');
     changeInput('input[name=appId]', 'cli_new');
     changeInput('input[name=scope]', 'oc_test,oc_test');
+    act(() => overlay.querySelector<HTMLInputElement>('input[value=websocket]')!.click());
     act(() => overlay.querySelector<HTMLInputElement>('.oa-clear input')!.click());
-    expect(input('encryptKey').disabled).toBe(true);
+    expect(input('encryptKey')).toBeNull();
     await pressSync('保存并测试连接');
     expect(write).toHaveBeenCalledWith(
       feishuPath,

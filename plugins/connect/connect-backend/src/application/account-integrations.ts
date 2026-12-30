@@ -39,6 +39,7 @@ const feishu = z.strictObject({
     .array(z.string().regex(/^oc_[a-zA-Z0-9_-]{1,128}$/))
     .max(200)
     .optional(),
+  connectionMode: z.enum(['websocket', 'webhook']).optional(),
   appSecret: secret,
   verificationToken: secret,
   encryptKey: secret,
@@ -87,6 +88,7 @@ function summary(provider: Provider, item?: ExternalIntegration) {
     appId: typeof config?.appId === 'string' ? config.appId : '',
     apiBaseUrl: typeof config?.apiBaseUrl === 'string' ? config.apiBaseUrl : domestic,
     scope: item?.scope.filter((id) => id.startsWith('oc_')) ?? [],
+    connectionMode: config?.connectionMode === 'websocket' ? 'websocket' : 'webhook',
     hasAppSecret: has('app_secret'),
     hasVerificationToken: has('verification_token'),
     hasEncryptKey: has('encrypt_key'),
@@ -219,7 +221,12 @@ export function createAccountIntegrations(
             invalid('清除回调密钥时不能同时填写新密钥');
           const configured = (kind: 'verification_token' | 'encrypt_key') =>
             !!credentials[kind] || (!clearCallbacks && !!current?.credentials?.some((c) => c.secretKind === kind));
-          if (configured('verification_token') !== configured('encrypt_key'))
+          const mode = input.connectionMode ?? current?.config.connectionMode;
+          if (mode === 'websocket' && (input.verificationToken || input.encryptKey))
+            invalid('长连接模式无需填写回调密钥');
+          if (mode === 'webhook' && (!configured('verification_token') || !configured('encrypt_key')))
+            invalid('Webhook 模式请同时填写 Verification Token 与 Encrypt Key');
+          if (mode !== 'websocket' && configured('verification_token') !== configured('encrypt_key'))
             invalid('飞书事件回调需同时配置 Verification Token 与 Encrypt Key，请补齐或清除两项密钥');
         }
         const primary = provider === 'feishu' ? 'app_secret' : 'access_token';
@@ -237,6 +244,7 @@ export function createAccountIntegrations(
           const base = input.apiBaseUrl ?? config.apiBaseUrl ?? domestic;
           if (current && base !== (config.apiBaseUrl ?? domestic)) invalid('飞书集成版本无法更改');
           Object.assign(config, { appId: input.appId, apiBaseUrl: base });
+          if (input.connectionMode) config.connectionMode = input.connectionMode;
           // Legacy connector scopes can also contain tenant identifiers.
           if (input.scope) scope = [...new Set([...scope.filter((id) => !id.startsWith('oc_')), ...input.scope])];
         } else {

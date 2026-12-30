@@ -9,6 +9,7 @@ import type {
   FeishuUpdateCardRequest,
 } from '@fasrun/plugin-connect-common';
 import type { FastifyInstance, FastifyRequest } from 'fastify';
+import type { FeishuConnectionRef } from './long-connection.js';
 import type { FeishuConnectAdapter } from './feishu-client.js';
 
 export const FEISHU_INTERNAL_TOKEN_HEADER = 'x-fasrun-internal-token';
@@ -42,6 +43,7 @@ function cardFailure(error: unknown) {
 
 export interface RegisterFeishuInternalRoutesOptions {
   readonly internalToken: string;
+  readonly connectionStatus?: (ref: FeishuConnectionRef) => { state: string; reason?: string };
   readonly resolveAdapter: (orgId: string, integrationId: string) => Promise<FeishuConnectAdapter>;
   readonly handleQaEvent?: (event: FeishuMentionQuestionEvent) => Promise<FeishuQaHandlingResult>;
 }
@@ -51,6 +53,13 @@ export function registerFeishuInternalRoutes(
   server: FastifyInstance,
   options: RegisterFeishuInternalRoutesOptions,
 ): void {
+  server.post('/internal/connect/v1/feishu/connection-status', (request) => {
+    verifyToken(request, options.internalToken);
+    const ref = request.body as FeishuConnectionRef;
+    if (!ref?.orgId || !ref.integrationId || !Number.isInteger(ref.version))
+      throw new FasrunError(ErrorCodes.VALIDATION_FAILED, 'Invalid Feishu binding');
+    return options.connectionStatus?.(ref) ?? { state: 'unavailable' };
+  });
   server.post('/internal/connect/v1/feishu/send-card', async (request, reply) => {
     verifyToken(request, options.internalToken);
     const body = request.body as FeishuSendCardRequest;

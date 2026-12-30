@@ -83,6 +83,7 @@ export interface ConnectStoreRepository {
     readonly createdBy: string;
   }): Promise<ExternalIntegration>;
   findIntegrationById(orgId: string, integrationId: string): Promise<ExternalIntegration | undefined>;
+  feishuConnections(orgId: string): Promise<{ orgId: string; integrationId: string; version: number }[]>;
   listIntegrations(orgId: string): Promise<readonly ExternalIntegration[]>;
   metrics(orgId: string): Promise<{
     inboundEvents24h: number;
@@ -183,6 +184,22 @@ export function createConnectStoreRepository(database: OrgScopedDatabaseService)
       });
     },
 
+    async feishuConnections(orgId) {
+      const i = externalIntegration;
+      return database.withOrg(orgId, async (tx) =>
+        tx
+          .select({ orgId: i.orgId, integrationId: i.id, version: i.version })
+          .from(i)
+          .where(
+            and(
+              eq(i.orgId, orgId),
+              eq(i.provider, 'feishu'),
+              isNull(i.disabledAt),
+              sql`${i.config}->>'connectionMode' = 'websocket' and (${i.config} #>> '{policies,readOnly}') is distinct from 'true'`,
+            ),
+          ),
+      );
+    },
     async listIntegrations(orgId) {
       return database.withOrg(orgId, async (tx) => {
         const rows = await tx

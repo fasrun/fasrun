@@ -33,6 +33,10 @@ import {
   createFeishuQaHandler,
   FEISHU_INTERNAL_TOKEN_HEADER,
   registerFeishuWebhook,
+  createFeishuConnectionManager,
+  type FeishuConnectionRef,
+  type FeishuEventHooks,
+  type FeishuSocketFactory,
   registerFeishuInternalRoutes,
   type FeishuQaAnswerPayload,
 } from '@fasrun/plugin-connect-backend-module-feishu';
@@ -53,6 +57,7 @@ export const DEFAULT_HOST = '127.0.0.1';
 export const DEFAULT_PORT = 7011;
 
 export interface ConnectHostOptions {
+  feishuSocketFactory?: FeishuSocketFactory;
   collaborationFetch?: typeof fetch;
   githubFetch?: typeof fetch;
   gitReader?: GitReader;
@@ -243,35 +248,7 @@ export function createConnectHost(options: ConnectHostOptions = {}): ConnectHost
       },
     });
 
-    registerFeishuWebhook(backend.server, {
-      async credentials(orgId, integrationId) {
-        try {
-          const integration = await coreStore.getIntegration(orgId, integrationId);
-          if (
-            !integration ||
-            integration.provider !== 'feishu' ||
-            integration.disabledAt !== null ||
-            typeof integration.config.appId !== 'string' ||
-            !integration.config.appId ||
-            (integration.config.policies as { readOnly?: boolean } | undefined)?.readOnly
-          )
-            return;
-          const envelopes = await coreStore.listEnvelopes(orgId, integrationId);
-          const secret = (kind: string) => {
-            const item = envelopes.find((e) => e.secretKind === kind);
-            return item ? decryptSecretEnvelope(keyring, item) : '';
-          };
-          return {
-            appId: integration.config.appId,
-            scope: integration.scope,
-            verificationToken: secret('verification_token'),
-            encryptKey: secret('encrypt_key'),
-          };
-        } catch (error) {
-          if (error instanceof FasrunError && error.details['status'] === 403) return;
-          throw error;
-        }
-      },
+    const hooks: FeishuEventHooks = {
       release: (orgId, integrationId, inboxId) => coreStore.releaseFeishuClaim(orgId, integrationId, inboxId),
       async claim(orgId, integrationId, deliveryId, eventType) {
         const result = await coreStore.submitInbox({
@@ -297,9 +274,93 @@ export function createConnectHost(options: ConnectHostOptions = {}): ConnectHost
         return response.json();
       },
       question: (event) => feishuQaHandler.handleMentionQuestion(event),
+    };
+    async function binding(ref: FeishuConnectionRef) {
+      const integration = await coreStore.getIntegration(ref.orgId, ref.integrationId);
+      if (
+        !integration ||
+        integration.disabledAt ||
+        integration.provider !== 'feishu' ||
+        integration.version !== ref.version ||
+        integration.config.connectionMode !== 'websocket' ||
+        (integration.config.policies as { readOnly?: boolean } | undefined)?.readOnly
+      )
+        return;
+      return integration;
+    }
+    const connections = createFeishuConnectionManager({
+      hooks,
+      ...(options.feishuSocketFactory ? { factory: options.feishuSocketFactory } : {}),
+      warn: (reason, ref) =>
+        logger.warn({ reason, orgId: ref?.orgId, integrationId: ref?.integrationId }, '飞书长连接异常'),
+      async list() {
+        const response = await fetch(new URL('/internal/entry/v1/feishu/connections', coreUrl), {
+          headers: { [FEISHU_INTERNAL_TOKEN_HEADER]: internalToken },
+          redirect: 'error',
+          signal: AbortSignal.timeout(8000),
+        });
+        if (!response.ok) throw Error('Feishu discovery unavailable');
+        return ((await response.json()) as { items: FeishuConnectionRef[] }).items;
+      },
+      active: async (ref) => !!(await binding(ref)),
+      async credentials(ref) {
+        const integration = await binding(ref);
+        if (!integration || typeof integration.config.appId !== 'string' || !integration.config.appId)
+          throw Error('Missing Feishu application');
+        const envelopes = await coreStore.listEnvelopes(ref.orgId, ref.integrationId);
+        const secret = envelopes.find((e) => e.secretKind === 'app_secret');
+        if (!secret) throw Error('Missing Feishu credential');
+        return {
+          appId: integration.config.appId,
+          appSecret: decryptSecretEnvelope(keyring, secret),
+          international: integration.config.apiBaseUrl === 'https://open.larksuite.com',
+          scope: integration.scope,
+        };
+      },
+    });
+    backend.server.addHook('onReady', () => {
+      connections.start();
+      return Promise.resolve();
+    });
+    backend.server.addHook('onClose', () => {
+      connections.stop();
+      return Promise.resolve();
+    });
+    registerFeishuWebhook(backend.server, {
+      ...hooks,
+      async credentials(orgId, integrationId) {
+        try {
+          const integration = await coreStore.getIntegration(orgId, integrationId);
+          if (
+            !integration ||
+            integration.config.connectionMode === 'websocket' ||
+            integration.provider !== 'feishu' ||
+            integration.disabledAt !== null ||
+            typeof integration.config.appId !== 'string' ||
+            !integration.config.appId ||
+            (integration.config.policies as { readOnly?: boolean } | undefined)?.readOnly
+          )
+            return;
+          const envelopes = await coreStore.listEnvelopes(orgId, integrationId);
+          const secret = (kind: string) => {
+            const item = envelopes.find((e) => e.secretKind === kind);
+            return item ? decryptSecretEnvelope(keyring, item) : '';
+          };
+          return {
+            appId: integration.config.appId,
+            scope: integration.scope,
+            verificationToken: secret('verification_token'),
+            encryptKey: secret('encrypt_key'),
+          };
+        } catch (error) {
+          if (error instanceof FasrunError && error.details['status'] === 403) return;
+          throw error;
+        }
+      },
     });
     registerFeishuInternalRoutes(backend.server, {
       internalToken,
+      connectionStatus: (ref) => connections.status(ref),
       resolveAdapter: resolveFeishuAdapter,
       handleQaEvent: (event) => feishuQaHandler.handleMentionQuestion(event),
     });

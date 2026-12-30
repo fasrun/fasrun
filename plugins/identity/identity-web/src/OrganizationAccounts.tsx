@@ -32,6 +32,7 @@ type Connection = {
   apiBaseUrl?: string;
   scope?: string[];
   webhookUrl?: string;
+  connectionMode?: 'websocket' | 'webhook';
   workspaceId?: string;
   hasAppSecret?: boolean;
   hasAccessToken?: boolean;
@@ -77,6 +78,7 @@ function Health({ item }: { item: Connection | undefined }) {
 }
 const appTypes = { feishu: '自建应用', slack: 'Slack App' };
 function callbackStatus(item?: Connection) {
+  if (item?.connectionMode === 'websocket') return '长连接';
   if (item?.hasVerificationToken && item.hasEncryptKey) return '已配置';
   return item?.hasVerificationToken || item?.hasEncryptKey ? '配置不完整' : '未配置';
 }
@@ -117,7 +119,10 @@ function IntegrationCard({
         </span>
         {feishu && (
           <span>
-            卡片回调 <b data-on={!!item?.hasVerificationToken && !!item.hasEncryptKey}>{callbackStatus(item)}</b>
+            卡片回调{' '}
+            <b data-on={item?.connectionMode === 'websocket' || (!!item?.hasVerificationToken && !!item.hasEncryptKey)}>
+              {callbackStatus(item)}
+            </b>
           </span>
         )}
       </div>
@@ -130,7 +135,7 @@ function IntegrationCard({
   );
 }
 
-const httpsHint = '飞书开放平台回调与主页需公网可访问的 HTTPS 地址，本地调试请使用内网穿透或公网域名。';
+const httpsHint = 'Webhook 回调需公网可访问的 HTTPS 地址，本地部署建议使用长连接。';
 function accountError(error: unknown, fallback: string) {
   const problem = error as { detail?: unknown; message?: unknown } | null;
   for (const message of [problem?.detail, configError(error, ''), problem?.message]) {
@@ -149,13 +154,13 @@ function Credential({
   label,
   configured,
   required,
-  disabled,
+  paired,
 }: {
   name: string;
   label: string;
   configured?: boolean | undefined;
   required?: boolean;
-  disabled?: boolean;
+  paired?: boolean;
 }) {
   const [visible, reveal] = useState(false);
   const id = useId();
@@ -170,20 +175,21 @@ function Credential({
         <Input
           id={id}
           name={name}
-          type={visible && !disabled ? 'text' : 'password'}
+          type={visible ? 'text' : 'password'}
           autoComplete="new-password"
-          required={mustFill}
+          aria-required={mustFill}
+          required={mustFill && !paired}
           maxLength={4096}
           showCount={false}
-          disabled={disabled}
-          placeholder={disabled ? '保存后清除' : configured ? '已配置，留空不修改' : required ? '请输入' : '选填'}
+
+          placeholder={configured ? '已配置，留空不修改' : required ? '请输入' : '选填'}
         />
         <button
           type="button"
           className="oa-reveal"
-          disabled={disabled}
-          aria-pressed={visible && !disabled}
-          aria-label={(visible && !disabled ? '隐藏' : '显示') + label}
+
+          aria-pressed={visible}
+          aria-label={(visible ? '隐藏' : '显示') + label}
           onClick={() => reveal(!visible)}
         >
           <Eye size={15} />
@@ -192,12 +198,60 @@ function Credential({
     </div>
   );
 }
+const socketStates = {
+  connected: '已连接',
+  connecting: '连接中',
+  reconnecting: '重连中，请检查网络和飞书应用凭据',
+  failed: '连接异常，请检查应用凭据和外网访问权限',
+  unavailable: '连接异常，无法访问接入网关',
+  inactive: '长连接未启用',
+};
+function SocketStatus({ read }: { read: NonNullable<OrganizationInfoProps['api']>['read'] }) {
+  const [status, setStatus] = useState<{ state: keyof typeof socketStates; reason?: string }>({ state: 'connecting' });
+  useEffect(() => {
+    if (!read) return;
+    const request = read;
+    const controller = new AbortController();
+    let timer: ReturnType<typeof setTimeout>;
+    async function poll() {
+      try {
+        const result = await request<typeof status>(
+          'organization/account-integrations/feishu/connection-status',
+          controller.signal,
+        );
+        if (!controller.signal.aborted) setStatus(result);
+      } catch {
+        if (!controller.signal.aborted) setStatus({ state: 'unavailable' });
+      }
+      if (!controller.signal.aborted) timer = setTimeout(() => void poll(), 5000);
+    }
+    void poll();
+    return () => {
+      controller.abort();
+      clearTimeout(timer);
+    };
+  }, [read]);
+  return (
+    <span
+      aria-live="polite"
+      className="oa-health"
+      data-health={status.state === 'connected' ? 'healthy' : status.state === 'connecting' ? undefined : 'degraded'}
+    >
+      {status.reason === 'credentials'
+        ? '连接异常，无法读取应用凭据'
+        : (socketStates[status.state] ?? socketStates.unavailable)}
+    </span>
+  );
+}
+const socketHint =
+  '在飞书开放平台「事件与回调」中，分别选择「使用长连接接收事件」和「使用长连接接收回调」，订阅接收消息（im.message.receive_v1）和卡片回传交互（card.action.trigger），并发布应用版本。';
 export function OrganizationAccounts({ api, markDirty }: OrganizationInfoProps) {
   const [profile, load] = useState<Profile | undefined>(api ? undefined : { accountProviders: {} });
   const [detail, select] = useState<Provider>();
   const [editorMode, setEditorMode] = useState<'create' | 'edit'>();
   const adding = editorMode === 'create';
   const [formVersion, resetForm] = useState(0);
+  const [mode, setMode] = useState<'websocket' | 'webhook'>('websocket');
   const [clearCallbacks, setClearCallbacks] = useState(false);
   const [invalidField, invalidate] = useState<'appId' | 'callbacks' | 'scope'>();
   const [sent, setSent] = useState(false);
@@ -274,6 +328,7 @@ export function OrganizationAccounts({ api, markDirty }: OrganizationInfoProps) 
   function enter(provider?: Provider, create = false, discard = false) {
     if (dirty && !discard) return show('放弃未保存的修改');
     select(provider);
+    setMode(create ? 'websocket' : (connections.feishu?.connectionMode ?? 'webhook'));
     setEditorMode(create ? 'create' : undefined);
     setSent(false);
     setClearCallbacks(false);
@@ -353,11 +408,11 @@ export function OrganizationAccounts({ api, markDirty }: OrganizationInfoProps) 
     const encryptKey = value('encryptKey');
     if (
       isFeishu &&
-      !clearCallbacks &&
-      !!(verificationToken || item?.hasVerificationToken) !== !!(encryptKey || item?.hasEncryptKey)
+      mode === 'webhook' &&
+      (!(verificationToken || item?.hasVerificationToken) || !(encryptKey || item?.hasEncryptKey))
     ) {
       invalidate('callbacks');
-      return fail('请同时填写 Verification Token 与 Encrypt Key，或清除两项回调密钥。');
+      return fail('Webhook 模式请同时填写 Verification Token 与 Encrypt Key。');
     }
     const scope = value('scope')
       .split(/[，,\s]+/)
@@ -373,7 +428,12 @@ export function OrganizationAccounts({ api, markDirty }: OrganizationInfoProps) 
           apiBaseUrl: base,
           scope,
           notifications: enabled,
-          ...(clearCallbacks ? { clearCallbackSecrets: true } : { verificationToken, encryptKey }),
+          connectionMode: mode,
+          ...(mode === 'webhook'
+            ? { verificationToken, encryptKey }
+            : clearCallbacks
+              ? { clearCallbackSecrets: true }
+              : {}),
         }
       : { workspaceId: value('workspaceId'), accessToken: value('accessToken') };
     working(true);
@@ -444,7 +504,8 @@ export function OrganizationAccounts({ api, markDirty }: OrganizationInfoProps) 
         {verified && (
           <span role="status" ref={feedback} className="oa-feedback">
             {labels[detail]}集成已保存并连接正常。
-            {adding && isFeishu && !item?.hasEncryptKey && '可复制下方 Webhook URL 完成事件回调配置。'}
+            {isFeishu &&
+              (mode === 'websocket' ? '请在下方确认长连接状态。' : '可复制下方 Webhook URL 完成事件回调配置。')}
           </span>
         )}
         {!invalidField && alert}
@@ -515,7 +576,9 @@ export function OrganizationAccounts({ api, markDirty }: OrganizationInfoProps) 
             <section>
               <h3>配置网页</h3>
               <p>添加网页应用能力，将下方地址填入桌面端和移动端主页。</p>
-              {local && <p role="note">{httpsHint}</p>}
+              {local && (
+                <p role="note">网页主页需公网可访问的 HTTPS 地址，使用长连接接收事件与回调无需配置公网主页。</p>
+              )}
               {['桌面端主页', '移动端主页'].map((label) => (
                 <CopyUrl key={label} label={label} value={window.location.origin + '/'} />
               ))}
@@ -533,12 +596,15 @@ export function OrganizationAccounts({ api, markDirty }: OrganizationInfoProps) 
             </section>
             <section>
               <h3>消息通知与卡片回调</h3>
-              {item?.source === 'startup' && !item.hasVerificationToken && !item.hasEncryptKey && (
-                <p role="note">
-                  已自动带入初始化应用凭据（可直接发送飞书通知与同步通讯录）。如需启用卡片按钮审批回调与群聊 @
-                  问答，请复制下方回调地址到飞书开放平台并补填 Verification Token / Encrypt Key。
-                </p>
-              )}
+              {mode === 'webhook' &&
+                item?.source === 'startup' &&
+                !item.hasVerificationToken &&
+                !item.hasEncryptKey && (
+                  <p role="note">
+                    已自动带入初始化应用凭据（可直接发送飞书通知与同步通讯录）。如需启用卡片按钮审批回调与群聊 @
+                    问答，请复制下方回调地址到飞书开放平台并补填 Verification Token / Encrypt Key。
+                  </p>
+                )}
               <SettingSwitch
                 title="消息通知"
                 value={enabled}
@@ -547,42 +613,75 @@ export function OrganizationAccounts({ api, markDirty }: OrganizationInfoProps) 
                   edit(true);
                 }}
               />
-              <p>
-                启用卡片审批回调与群聊 @ 问答时，必须在飞书开放平台开启事件加密并同时填写 Verification Token 与 Encrypt
-                Key（仅填 Verification Token 无法通过真实事件验签）。
-              </p>
-              {local && <p role="note">{httpsHint}</p>}
-              {item?.webhookUrl ? (
-                <CopyUrl
-                  label="飞书事件/卡片回调地址（Webhook URL）"
-                  value={window.location.origin + item.webhookUrl}
-                />
-              ) : (
-                <p>保存后可复制飞书事件与卡片回调地址。</p>
-              )}
-              <div className="fr-form-grid">
-                <Credential
-                  name="verificationToken"
-                  label="Verification Token"
-                  configured={item?.hasVerificationToken}
-                  disabled={clearCallbacks}
-                />
-                <Credential
-                  name="encryptKey"
-                  label="Encrypt Key"
-                  configured={item?.hasEncryptKey}
-                  disabled={clearCallbacks}
-                />
-              </div>
-              {(item?.hasVerificationToken || item?.hasEncryptKey) && (
-                <label className="oa-clear">
+              <h4>事件与卡片回调</h4>
+              {(['websocket', 'webhook'] as const).map((value) => (
+                <label className="fr-form-radio" key={value}>
                   <input
-                    type="checkbox"
-                    checked={clearCallbacks}
-                    onChange={(e) => setClearCallbacks(e.target.checked)}
+                    type="radio"
+                    name="connectionMode"
+                    value={value}
+                    checked={mode === value}
+                    onChange={() => {
+                      setMode(value);
+                      setClearCallbacks(false);
+                    }}
                   />
-                  清除回调密钥（Verification Token 与 Encrypt Key）
+                  {value === 'websocket'
+                    ? '长连接模式（推荐，无需公网 HTTPS 与回调密钥）'
+                    : 'Webhook 回调模式（公网部署）'}
                 </label>
+              ))}
+              {mode === 'websocket' ? (
+                <>
+                  <p>仅需 App ID 和 App Secret。{socketHint}</p>
+                  {item?.connectionMode === 'websocket' && (
+                    <p>
+                      长连接状态 <SocketStatus key={formVersion} read={read} />
+                    </p>
+                  )}
+                  {(item?.hasVerificationToken || item?.hasEncryptKey) && (
+                    <label className="oa-clear">
+                      <input
+                        type="checkbox"
+                        checked={clearCallbacks}
+                        onChange={(e) => setClearCallbacks(e.target.checked)}
+                      />
+                      清除回调密钥（Verification Token 与 Encrypt Key）
+                    </label>
+                  )}
+                </>
+              ) : (
+                <>
+                  <p>
+                    启用卡片审批回调与群聊 @ 问答时，必须在飞书开放平台开启事件加密并同时填写 Verification Token 与
+                    Encrypt Key（仅填 Verification Token 无法通过真实事件验签）。
+                  </p>
+                  {local && <p role="note">{httpsHint}</p>}
+                  {item?.webhookUrl ? (
+                    <CopyUrl
+                      label="飞书事件/卡片回调地址（Webhook URL）"
+                      value={window.location.origin + item.webhookUrl}
+                    />
+                  ) : (
+                    <p>保存后可复制飞书事件与卡片回调地址。</p>
+                  )}
+                  <div className="fr-form-grid">
+                    <Credential
+                      name="verificationToken"
+                      label="Verification Token"
+                      configured={item?.hasVerificationToken}
+                      paired
+                      required
+                    />
+                    <Credential
+                      name="encryptKey"
+                      label="Encrypt Key"
+                      configured={item?.hasEncryptKey}
+                      paired
+                      required
+                    />
+                  </div>
+                </>
               )}
               {invalidField === 'callbacks' && alert}
               <label>
@@ -743,23 +842,33 @@ export function OrganizationAccounts({ api, markDirty }: OrganizationInfoProps) 
                 <div className="oa-feature">
                   <h3>
                     卡片回调{' '}
-                    <span
-                      className="oa-health"
-                      data-health={item?.hasVerificationToken && item.hasEncryptKey ? 'healthy' : undefined}
-                    >
-                      {callbackStatus(item)}
-                    </span>
-                  </h3>
-                  <p>接收飞书互动卡片的审批操作。请在飞书开放平台开启事件加密。</p>
-                  <div className="oa-callback">
-                    {item?.webhookUrl ? (
-                      <CopyUrl label="回调地址" value={window.location.origin + item.webhookUrl} />
+                    {item?.connectionMode === 'websocket' ? (
+                      !editorMode && <SocketStatus read={read} />
                     ) : (
-                      <p>保存应用凭据后可查看回调地址。</p>
+                      <span
+                        className="oa-health"
+                        data-health={item?.hasVerificationToken && item.hasEncryptKey ? 'healthy' : undefined}
+                      >
+                        {callbackStatus(item)}
+                      </span>
+                    )}
+                  </h3>
+                  {item?.connectionMode === 'websocket' ? (
+                    <p>长连接模式。{socketHint}</p>
+                  ) : (
+                    <p>Webhook 回调模式。请在飞书开放平台开启事件加密。</p>
+                  )}
+                  <div className="oa-callback">
+                    {item?.connectionMode !== 'websocket' && item?.webhookUrl && (
+                      <CopyUrl label="回调地址" value={window.location.origin + item.webhookUrl} />
                     )}
                     <div>
-                      <span>Verification Token · {item?.hasVerificationToken ? '已配置' : '未配置'}</span>
-                      <span>Encrypt Key · {item?.hasEncryptKey ? '已配置' : '未配置'}</span>
+                      {item?.connectionMode !== 'websocket' && (
+                        <>
+                          <span>Verification Token · {item?.hasVerificationToken ? '已配置' : '未配置'}</span>
+                          <span>Encrypt Key · {item?.hasEncryptKey ? '已配置' : '未配置'}</span>
+                        </>
+                      )}
                       <button type="button" disabled={busy} onClick={editConnection}>
                         编辑回调配置 <ChevronRight size={14} />
                       </button>
@@ -881,8 +990,8 @@ export function OrganizationAccounts({ api, markDirty }: OrganizationInfoProps) 
             </p>
             {isFeishu && (
               <p>
-                开启消息通知后，可向当前账号关联的飞书用户发送测试消息。卡片审批和群聊问答还需设置 Webhook
-                URL，开启事件加密并配置 Verification Token 与 Encrypt Key。
+                开启消息通知后，可向当前账号关联的飞书用户发送测试消息。卡片审批和群聊问答可使用长连接，或配置 Webhook
+                URL 并开启事件加密。
               </p>
             )}
           </Dialog>
