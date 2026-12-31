@@ -154,6 +154,8 @@ const anchors: Record<string, string> = { 库: 'library', 洞察: 'insights', �
 export function groupShellNav(visible: readonly NavItemExtension[], team = false) {
   const teamLabels: Record<string, string> = {
     '/admin/members': '成员管理',
+    '/admin/dispatch': '任务调度',
+    '/admin/nodes': '机器节点',
     '/admin/budgets': '团队预算',
     '/admin/usage-insights': '团队使用洞察',
   };

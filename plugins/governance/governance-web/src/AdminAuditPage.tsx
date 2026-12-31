@@ -387,7 +387,7 @@ export function AdminAuditPage({
         </Card>
       ) : null}
 
-      <div className="audit-list" ref={list} onScroll={checkBottom} aria-busy={loading}>
+      <div className="audit-list config-data-list" ref={list} onScroll={checkBottom} aria-busy={loading}>
         <table>
           <thead>
             <tr>

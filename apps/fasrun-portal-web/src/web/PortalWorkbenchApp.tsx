@@ -2192,6 +2192,7 @@ function Workspace({
       onCreateWorkSubmit: (values) => createWorkSubmitRef.current(values),
       getProactiveProps: () => ({
         ...adminRef.current.data?.admin.proactive,
+        notify,
         organizationTimezone: displayScope?.timezone ?? 'Asia/Shanghai',
       }),
       getMergeRulesProps: () =>
@@ -2438,6 +2439,7 @@ function Workspace({
     ]);
   }, [
     navigate,
+    notify,
     subscribeExecutionEvents,
     sseStreamUrl,
     exit,

@@ -6,13 +6,21 @@ import type {
   ProactiveDryRun,
   CreateProactiveRulePayload,
 } from '@fasrun/plugin-orchestration-common';
-import { useId, useState } from 'react';
+import { type ReactNode, useId, useState } from 'react';
 import { Button, Dialog, Input, Select, SlideOverDrawer } from '@fasrun/ui';
 import type { ProactiveRuleRecord, ScheduleRuleRecord } from '@fasrun/plugin-orchestration-common';
 import type { AutomationApi, Catalog } from './AutomationPanel.js';
-import { degradationLabel, type Run } from './proactive-shared.js';
+import { degradationLabel, RuleValidationError, type ActionNotice, type Run } from './proactive-shared.js';
 
-class RuleValidationError extends Error {}
+function EditorGroup({ title, children }: { title: string | null; children: ReactNode }) {
+  if (!title) return <div className="pw-form fr-form-card">{children}</div>;
+  return (
+    <fieldset className="pw-event-group">
+      <legend>{title}</legend>
+      <div className="pw-form">{children}</div>
+    </fieldset>
+  );
+}
 
 export type Editor =
   | { kind: 'hook'; item?: ProactiveRuleRecord }
@@ -27,7 +35,6 @@ export function AutomationEditor({
   busy,
   error,
   close,
-  result,
 }: {
   editor: Editor;
   api: AutomationApi;
@@ -37,7 +44,6 @@ export function AutomationEditor({
   busy: boolean;
   error: string;
   close: () => void;
-  result: (s: string) => void;
 }) {
   const { item } = editor;
   const test = editor.kind === 'test';
@@ -50,6 +56,7 @@ export function AutomationEditor({
   const [testing, setTesting] = useState(false);
   const [problem, setProblem] = useState('');
   const eventRule = editor.kind === 'hook';
+  const eventDialog = editor.kind !== 'cron';
   const formId = useId();
   const [template, setTemplate] = useState(editor.kind === 'cron' ? editor.template : undefined);
   const recommendedFlow = template && data.flows.find((f) => f.templateKey === template.templateKey);
@@ -79,7 +86,7 @@ export function AutomationEditor({
     };
     const name = text('name'),
       processTemplateId = text('flow');
-    let notice = '规则已保存';
+    let notice: ActionNotice = '规则已保存';
     setProblem('');
     const execute = async () => {
       if (editor.kind === 'cron') {
@@ -114,7 +121,10 @@ export function AutomationEditor({
           confidence: 'medium',
           simulate: true,
         });
-        notice = out.decision === 'simulated' ? '模拟命中「' + out.ruleName + '」' : '模拟事件未命中启用的规则';
+        notice =
+          out.decision === 'simulated'
+            ? '模拟命中「' + out.ruleName + '」'
+            : { message: '模拟事件未命中启用的规则', tone: 'info' };
         return;
       }
       const grouped = rule?.conditionGroup || group.must.length + group.should.length + group.mustNot.length > 0;
@@ -175,11 +185,7 @@ export function AutomationEditor({
       }
       return;
     }
-    const ok = await run(execute);
-    if (ok) {
-      result(notice);
-      close();
-    }
+    if (await run(execute, () => notice)) close();
   };
   const buttons = (
     <>
@@ -216,23 +222,22 @@ export function AutomationEditor({
       <form
         id={formId}
         data-fasrun-form=""
-        className={eventRule ? 'pw-event-editor' : 'fr-drawer-form'}
+        className={eventDialog ? 'pw-event-editor' : 'fr-drawer-form'}
         onSubmit={(e) => {
           e.preventDefault();
           if (!pending && (all || repo)) void submit(new FormData(e.currentTarget));
         }}
       >
-        <div className={eventRule ? 'pw-event-columns' : 'fr-form-body'}>
-          <div className="pw-form fr-form-card">
+        <div className={eventDialog ? 'pw-event-columns' : 'fr-form-body'}>
+          <EditorGroup title={test ? '事件信息' : eventRule ? '基本设置' : null}>
             {editor.kind === 'cron' && !item && (
               <ScheduleTemplates disabled={busy} choose={setTemplate} selected={template} />
             )}
-            {eventRule && <strong>基本设置</strong>}
             <label>
               {test ? '事件标题' : '规则名称'}
               <Input
                 key={'name-' + template?.templateKey}
-                data-initial-focus={eventRule || undefined}
+                data-initial-focus={eventDialog || undefined}
                 name="name"
                 required
                 maxLength={200}
@@ -401,10 +406,9 @@ export function AutomationEditor({
                 )}
               </>
             )}
-          </div>
-          {editor.kind !== 'cron' && (
-            <div className="pw-form pw-match">
-              {eventRule && <strong>匹配条件</strong>}
+          </EditorGroup>
+          {eventDialog && (
+            <EditorGroup title="匹配条件">
               {(test || !rule?.conditionGroup) && (
                 <>
                   <label>
@@ -442,13 +446,13 @@ export function AutomationEditor({
               )}
 
               {eventRule && <RuleConditions group={group} change={setGroup} />}
-            </div>
+            </EditorGroup>
           )}
           {problem && <span role="alert">{problem}</span>}
           {error && <span role="alert">{error}</span>}
         </div>
 
-        {!eventRule && <footer className="fr-form-footer">{buttons}</footer>}
+        {!eventDialog && <footer className="fr-form-footer">{buttons}</footer>}
       </form>
       {preview && (
         <Dialog
@@ -482,7 +486,7 @@ export function AutomationEditor({
       )}
     </>
   );
-  return eventRule ? (
+  return eventDialog ? (
     <Dialog title={title} size="wide" className="pw-editor" closeDisabled={pending} onClose={close} footer={buttons}>
       {fields}
     </Dialog>

@@ -283,9 +283,9 @@ it('opens organization settings separately and keeps platform and team navigatio
         '团队权限',
         '成员管理',
         '用户组',
-        '调度',
+        '任务调度',
         '执行链路',
-        '节点',
+        '机器节点',
         '主动工作',
         '自动合并规则',
         '团队预算',
@@ -587,7 +587,9 @@ it('filters team settings, edits the active team and refreshes its scope label',
     act(() => el.querySelector<HTMLButtonElement>('[aria-label="全部展开"]')!.click());
     expect(el.querySelectorAll('.team-config-group[aria-expanded=false]')).toHaveLength(0);
     act(() => input('[aria-label="搜索配置项"]', '调度'));
-    expect(nav()).toEqual(['调度']);
+    expect(nav()).toEqual(['任务调度']);
+    act(() => input('[aria-label="搜索配置项"]', '节点'));
+    expect(nav()).toEqual(['机器节点']);
     act(() => input('[aria-label="搜索配置项"]', ''));
     const submit = el.querySelector<HTMLButtonElement>('.team-info [type=submit]')!;
     expect(submit.disabled).toBe(true);

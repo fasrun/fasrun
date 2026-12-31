@@ -2371,7 +2371,7 @@ body:has(.config-center) {
   font-size: 12px;
 }
 .audit-tools details button:hover,
-.audit-list tr:hover {
+.config-data-list tr:hover {
   background: var(--fasrun-bg-hover);
 }
 .config-center > .config-content:has(> .audit-page) {
@@ -2397,19 +2397,18 @@ body:has(.config-center) {
 .audit-page > :not(.audit-list) {
   flex-shrink: 0;
 }
-.audit-list {
+.config-data-list {
   min-height: 0;
   overflow: auto;
   overscroll-behavior: contain;
   margin: 0 -20px;
 }
-.audit-list table {
+.config-data-list table {
   width: 100%;
   min-width: 860px;
   border-collapse: collapse;
-  table-layout: fixed;
 }
-.audit-list :is(th, td) {
+.config-data-list :is(th, td) {
   box-sizing: border-box;
   text-align: left;
   padding: 7px 10px;
@@ -2420,15 +2419,20 @@ body:has(.config-center) {
   overflow: hidden;
   font-size: 14px;
 }
-.audit-list th {
+.config-data-list th {
   position: sticky;
   top: 0;
   z-index: 1;
   font-weight: 500;
   background: var(--fasrun-bg-canvas);
 }
-.audit-list :is(th, td):first-child {
+.config-data-list :is(th, td):first-child {
   padding-left: 20px;
+}
+.audit-list table {
+  table-layout: fixed;
+}
+.audit-list :is(th, td):first-child {
   width: 190px;
 }
 .audit-list th:nth-child(2) {

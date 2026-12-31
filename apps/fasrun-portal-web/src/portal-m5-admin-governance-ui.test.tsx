@@ -4,7 +4,7 @@ import { AdminProactiveWorkPage } from '@fasrun/plugin-orchestration-web';
 import axe from 'axe-core';
 import { act, type ReactElement } from 'react';
 import { createRoot } from 'react-dom/client';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { PortalWorkbenchApp, type PortalRolePreset } from './web/PortalWorkbenchApp.js';
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -110,9 +110,11 @@ describe('TC-UI-009: Admin Console M5 UI (C5 Plugins, C10 Proactive Work, C12 Me
     expect(denied.container.querySelector('button')).toBeNull();
     denied.unmount();
     const changes: unknown[] = [];
+    const notify = vi.fn();
     let ceiling: 'auto' | 'observe' = 'observe';
     const app = renderApp(
       <AdminProactiveWorkPage
+        notify={notify}
         governance
         organization={{
           orgId: 'one',
@@ -176,9 +178,14 @@ describe('TC-UI-009: Admin Console M5 UI (C5 Plugins, C10 Proactive Work, C12 Me
       await act(async () => {
         await Promise.resolve();
       });
-      expect(app.container.querySelector('tbody a')?.getAttribute('href')).toBe(
-        '/admin/team/proactive?team=team+%26+2&org=one',
+      expect(app.container.querySelector('.pw-org-policy > .pw-line + small')?.textContent).toContain(
+        '最近自动接收确认',
       );
+      expect(app.container.querySelectorAll('.config-data-list th[scope=col]')).toHaveLength(11);
+      const team = app.container.querySelector('.pw-team-summary tbody td:first-child')!;
+      expect(team.textContent).toBe('研发团队');
+      expect(team.querySelector('a, button, [role="link"]')).toBeNull();
+      expect(app.container.querySelector('.pw-team-summary .pw-badge[data-tone=neutral]')?.textContent).toBe('未达标');
       await click('自动');
       expect(button('确认启用').disabled).toBe(true);
       const input = document.querySelector<HTMLInputElement>('input[name=confirmReason]')!;
@@ -187,7 +194,7 @@ describe('TC-UI-009: Admin Console M5 UI (C5 Plugins, C10 Proactive Work, C12 Me
         input.dispatchEvent(new Event('input', { bubbles: true }));
       });
       await click('确认启用');
-      expect(app.container.textContent).toContain('已达标');
+      expect(app.container.querySelector('.pw-team-summary .pw-badge[data-tone=success]')?.textContent).toBe('已达标');
       expect(app.container.textContent).toContain('$8.50');
       expect(changes).toEqual([
         {
@@ -202,6 +209,11 @@ describe('TC-UI-009: Admin Console M5 UI (C5 Plugins, C10 Proactive Work, C12 Me
       expect(changes).toHaveLength(1);
       await click('确认急停');
       expect(changes.at(-1)).toBe('stop');
+      expect(notify.mock.calls).toEqual([
+        ['接收模式已更新', 'success'],
+        ['已停止全组织自动接收', 'success'],
+      ]);
+      expect(app.container.textContent).not.toContain('已停止全组织自动接收');
     } finally {
       app.unmount();
     }

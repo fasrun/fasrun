@@ -16,7 +16,9 @@ export interface OrganizationApi {
   stop: () => Promise<unknown>;
   policy: (payload: UpsertProactivePolicyPayload) => Promise<unknown>;
 }
+export type ProactiveNotify = (message: string, tone: 'success' | 'info' | 'error') => void;
 export interface AdminProactiveWorkPageProps {
+  notify?: ProactiveNotify;
   onNavigate?: (path: string) => void;
   automation?: AutomationApi;
   organization?: OrganizationApi;
@@ -44,8 +46,10 @@ export function Metrics({ items }: { items: [string, ReactNode][] }) {
     </div>
   );
 }
-export type Run = <T>(task: () => Promise<T>, message?: string | ((output: T) => string)) => Promise<boolean>;
-export function useProactiveData<T>(load: (signal: AbortSignal) => Promise<T>) {
+export class RuleValidationError extends Error {}
+export type ActionNotice = string | { message: string; tone: 'info' | 'success' };
+export type Run = <T>(task: () => Promise<T>, message?: string | ((output: T) => ActionNotice)) => Promise<boolean>;
+export function useProactiveData<T>(load: (signal: AbortSignal) => Promise<T>, notify?: ProactiveNotify) {
   const [data, setData] = useState<T>(),
     [revision, refresh] = useState(0),
     [busy, setBusy] = useState(false),
@@ -72,13 +76,17 @@ export function useProactiveData<T>(load: (signal: AbortSignal) => Promise<T>) {
     setNotice('');
     try {
       const output = await task();
-      setNotice(typeof message === 'function' ? message(output) : (message ?? '已保存'));
+      const result = typeof message === 'function' ? message(output) : (message ?? '已保存');
+      const text = typeof result === 'string' ? result : result.message;
+      if (notify) notify(text, typeof result === 'string' ? 'success' : result.tone);
+      else setNotice(text);
       refresh((x) => x + 1);
       return true;
     } catch (e) {
-      setError(
-        e instanceof Error && /[\u4e00-\u9fff]/.test(e.message) ? e.message : '操作失败，请检查填写内容和权限后重试',
-      );
+      const detail =
+        e instanceof Error && /[\u4e00-\u9fff]/.test(e.message) ? e.message : '操作失败，请检查填写内容和权限后重试';
+      if (notify && !(e instanceof RuleValidationError)) notify(detail, 'error');
+      else setError(detail);
       return false;
     } finally {
       setBusy(false);
@@ -98,7 +106,7 @@ export function useProactiveData<T>(load: (signal: AbortSignal) => Promise<T>) {
       {!data && !error && <ConfigSkeleton />}
     </>
   );
-  return { data, run, busy, error, feedback, setNotice, setError };
+  return { data, run, busy, error, feedback, setError };
 }
 export function degradationLabel(reason: string | null | undefined) {
   return reason && Object.hasOwn(PROACTIVE_DEGRADED_REASONS, reason)

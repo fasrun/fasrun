@@ -666,7 +666,7 @@ export function WorkListPage({
       <div className="wl" data-testid="page-work-list" ref={root}>
         {workTabs}
         <style>{workListStyles}</style>
-        <div className="wl-left" data-testid="work-list-left-pane">
+        <div className="pw-discovery-page">
           <h1 className="wl-heading wl-sr">主动发现</h1>
           {!renderWorkTabs && <header className="wl-header">{views}</header>}
           <ProactiveDiscovery

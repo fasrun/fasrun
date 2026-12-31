@@ -70,7 +70,8 @@ export const workListStyles = `
 .wl .wl-end {
   margin-left: auto;
 }
-.wl .wl-left {
+.wl .wl-left,
+.wl .wl-panel {
   display: flex;
   flex-direction: column;
   background: var(--paper);

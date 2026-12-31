@@ -1457,7 +1457,9 @@ it.each(['light', 'dark'] as const)(
       expect(new URLSearchParams(location.search).get('tab')).toBe('proactive');
       expect(el.querySelector('.pw-discovery')).toBeTruthy();
       expect(el.querySelector('.pw-discovery .wl-tabs')?.textContent).toBe('观察记录0');
-      expect(el.querySelectorAll('.pw-discovery thead th')).toHaveLength(6);
+      expect(el.querySelectorAll('.pw-discovery > .wl-left thead th')).toHaveLength(6);
+      expect(el.querySelectorAll('.pw-discovery > .pw-stats thead th')).toHaveLength(2);
+      expect(el.querySelectorAll('.pw-discovery > .pw-stats tbody tr')).toHaveLength(5);
       expect(el.querySelector('.pw-discovery .wl-empty .wl-emblem svg')).toBeTruthy();
       expect(el.querySelector('.pw-discovery .wl-empty p')?.textContent).toContain('外部事件命中主动规则');
       expect(el.querySelector('.pw-discovery footer')?.textContent).toContain('显示 0 项');

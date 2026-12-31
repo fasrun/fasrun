@@ -3663,6 +3663,11 @@ describe('工作管理 · 主动发现', () => {
       expect(header.querySelector('.wl-tools button svg')).toBeTruthy();
       expect(header.querySelector('.wl-tools button')?.textContent).toBe('主动规则配置');
       expect(container.querySelector('.pw-discovery footer')?.textContent).toContain('显示 1 项');
+      act(() => container.querySelector<HTMLButtonElement>('.pw-stats h2 button')!.click());
+      const expand = header.querySelector<HTMLButtonElement>('.wl-tools button:last-child')!;
+      expect(expand.getAttribute('aria-label')).toBe('展开近 7 天统计');
+      expect(expand.previousElementSibling?.textContent).toBe('主动规则配置');
+      act(() => expand.click());
       act(() => button('主动规则配置').click());
       expect(onOpenProactiveRules).toHaveBeenCalledOnce();
       act(() => button('转为工作').click());
@@ -3712,6 +3717,70 @@ describe('工作管理 · 主动发现', () => {
     } finally {
       unmount();
       history.replaceState(null, '', old);
+    }
+  });
+  it('filters by team statistics, counting old pending records but excluding automatic conversions from adoption', () => {
+    const createdAt = new Date().toISOString();
+    const current = { ...record, createdAt };
+    const { container, unmount } = renderElement(
+      <WorkListPage
+        state={buildState()}
+        actions={buildActions()}
+        destinationQuery="tab=proactive"
+        renderWorkTabs={() => null}
+        proactive={{
+          canManageProactive: false,
+          observations: [
+            { ...record, createdAt: '2000-01-01T00:00:00Z' },
+            { ...current, id: 'manual', status: 'converted', decidedBy: 'user' },
+            { ...current, id: 'automatic', status: 'converted', decidedBy: 'system:proactive' },
+            { ...current, id: 'ignored', status: 'ignored' },
+          ],
+        }}
+      />,
+    );
+    try {
+      const stats = container.querySelector('.pw-discovery > .pw-stats')!;
+      expect(stats.previousElementSibling?.matches('.wl-left')).toBe(true);
+      expect(stats.previousElementSibling?.querySelector('.wl-records footer')).toBeTruthy();
+      expect(stats.querySelector('h2')?.textContent).toBe('近 7 天统计');
+      expect(Array.from(stats.querySelectorAll('thead th'), (el) => el.textContent)).toEqual(['统计项', '数值']);
+      const ids = () => Array.from(container.querySelectorAll('.wl-observation-table tbody tr[id]'), (r) => r.id);
+      const choose = (name: string) =>
+        act(() => stats.querySelector<HTMLButtonElement>('[data-metric=' + name + ']')!.click());
+      expect(Array.from(stats.querySelectorAll('tbody tr'), (r) => r.textContent)).toEqual([
+        '本来会接3',
+        '待研判1',
+        '已转为工作2',
+        '已忽略1',
+        '人工采纳率50%',
+      ]);
+      choose('hits');
+      expect(ids()).toHaveLength(3);
+      choose('converted');
+      expect(ids()).toEqual(['observation-manual', 'observation-automatic']);
+      const toggle = stats.querySelector<HTMLButtonElement>('h2 button')!;
+      expect(toggle.querySelector('.pw-stats-toggle svg')?.getAttribute('width')).toBe('15');
+      const contents = document.getElementById(toggle.getAttribute('aria-controls')!)!;
+      expect(toggle.getAttribute('aria-expanded')).toBe('true');
+      act(() => toggle.click());
+      const expand = container.querySelector<HTMLButtonElement>('.pw-discovery .wl-tools button[aria-expanded=false]')!;
+      expect(stats.hasAttribute('hidden')).toBe(true);
+      expect(expand.getAttribute('aria-controls')).toBe(contents.id);
+      expect(document.activeElement).toBe(expand);
+      expect(ids()).toEqual(['observation-manual', 'observation-automatic']);
+      act(() => expand.click());
+      expect(stats.hasAttribute('hidden')).toBe(false);
+      expect(document.activeElement).toBe(stats.querySelector('h2 button'));
+      expect(stats.querySelector('[data-metric=converted]')?.getAttribute('aria-pressed')).toBe('true');
+      choose('adoption');
+      expect(ids()).toEqual(['observation-manual', 'observation-ignored']);
+      choose('ignored');
+      expect(ids()).toEqual(['observation-ignored']);
+      choose('pending');
+      expect(ids()).toEqual(['observation-obs1']);
+    } finally {
+      unmount();
     }
   });
   it('sorts discoveries and searches by observation code, title and repo with the shared toolbar', () => {

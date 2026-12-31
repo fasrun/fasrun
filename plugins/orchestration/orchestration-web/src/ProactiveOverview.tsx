@@ -1,5 +1,5 @@
 import { Button } from '@fasrun/ui';
-import type { ProactiveMode, ProactiveObservationStatus, proactiveMetrics } from '@fasrun/plugin-orchestration-common';
+import type { ProactiveMode } from '@fasrun/plugin-orchestration-common';
 import type { ReactNode } from 'react';
 import type { Catalog } from './AutomationPanel.js';
 import { modes } from './proactive-shared.js';
@@ -19,7 +19,6 @@ export const sourceName = (key: string) => {
       ? sourceInfo[source as Source][0]
       : key;
 };
-export type QuickFilter = ProactiveObservationStatus | 'hits' | 'adoption';
 const descriptions = {
   off: '关闭主动接收',
   observe: '仅记录命中事件，由团队决定是否转为工作',
@@ -28,36 +27,25 @@ const descriptions = {
 
 export function ProactiveOverview({
   data,
-  stats,
   ceiling,
   actual,
   highOnly,
   children,
-  onFilter,
   onSource,
   onLimit,
   busy,
 }: {
   data: Catalog;
-  stats: ReturnType<typeof proactiveMetrics>;
   ceiling: ProactiveMode;
   actual: ProactiveMode;
   highOnly: boolean;
   children: ReactNode;
-  onFilter: (id: QuickFilter) => void;
   onSource: (key: Source) => void;
   onLimit: () => void;
   busy: boolean;
 }) {
   const { capacity, sources, calibration } = data;
   const pct = capacity?.maxPendingDecisions > 0 ? (capacity.pendingCount * 100) / capacity.maxPendingDecisions : 0;
-  const metrics: [QuickFilter, string, string | number][] = [
-    ['hits', '本来会接', stats.hits],
-    ['pending', '待研判', stats.pending],
-    ['converted', '已转为工作', stats.converted],
-    ['ignored', '已忽略', stats.ignored],
-    ['adoption', '人工采纳率', stats.adoptionRate === null ? '—' : stats.adoptionRate + '%'],
-  ];
   return (
     <section className="pw-overview" aria-label="主动工作接收设置">
       <div className="pw-line pw-ceiling">
@@ -74,63 +62,38 @@ export function ProactiveOverview({
           <span>已观察 {calibration.observingDays} 天</span>
         )}
       </div>
-      <div className="pw-overview-body">
-        <div>
-          <div className="pw-kpis">
-            {metrics.map(([id, label, value]) => (
-              <button
-                key={id}
-                type="button"
-                data-metric={id}
-                onClick={() => onFilter(id)}
-                title={
-                  id === 'adoption'
-                    ? '人工转为工作数 ÷（人工转为工作数 + 忽略数）'
-                    : id === 'pending'
-                      ? '全部待研判记录'
-                      : '查看近 7 天记录'
-                }
-              >
-                <strong>{value}</strong>
-                {label}
-              </button>
-            ))}
-          </div>
-          <small>近 7 天统计 · 待研判含全部未处理记录</small>
-        </div>
-        <div className="pw-capacity">
-          <div className="pw-line">
-            <b>待决定上限</b>
-            {capacity ? (
-              <>
-                <span>
-                  {capacity.pendingCount} / {capacity.maxPendingDecisions}
-                </span>
-                <progress
-                  aria-label="待决定水位"
-                  max="100"
-                  value={Math.min(100, pct)}
-                  data-risk={pct >= 100 ? 'full' : pct >= 80 ? 'warn' : 'normal'}
-                />
-                {pct >= 80 && <span data-full={pct >= 100}>{pct >= 100 ? '已达上限' : '接近上限'}</span>}
-              </>
-            ) : (
-              '暂不可用'
-            )}
-            <Button size="xs" disabled={!capacity || busy} onClick={onLimit}>
-              调整上限
-            </Button>
-          </div>
-          <div className="pw-line pw-sources">
-            <b>事件源</b>
-            {(Object.keys(sourceInfo) as Source[]).map((key) => (
-              <button type="button" key={key} onClick={() => onSource(key)} data-ready={!!sources?.[key]}>
-                {sourceInfo[key][0]}
-                {key === 'github' && '（Issues / 安全告警 / CI）'} <span>{sources?.[key] ? '已连接' : '未就绪'}</span>
-                {key === 'feishu' && <em>仅观察</em>}
-              </button>
-            ))}
-          </div>
+      <div className="pw-line pw-capacity">
+        <strong>待决定上限</strong>
+        {capacity ? (
+          <>
+            <span>
+              {capacity.pendingCount} / {capacity.maxPendingDecisions}
+            </span>
+            <progress
+              aria-label="待决定水位"
+              max="100"
+              value={Math.min(100, pct)}
+              data-risk={pct >= 100 ? 'full' : pct >= 80 ? 'warn' : 'normal'}
+            />
+            {pct >= 80 && <span data-full={pct >= 100}>{pct >= 100 ? '已达上限' : '接近上限'}</span>}
+          </>
+        ) : (
+          '暂不可用'
+        )}
+        <Button size="xs" disabled={!capacity || busy} onClick={onLimit}>
+          调整上限
+        </Button>
+      </div>
+      <div className="pw-line">
+        <strong>事件源</strong>
+        <div className="pw-line pw-sources">
+          {(Object.keys(sourceInfo) as Source[]).map((key) => (
+            <button type="button" key={key} onClick={() => onSource(key)} data-ready={!!sources?.[key]}>
+              {sourceInfo[key][0]}
+              {key === 'github' && '（Issues / 安全告警 / CI）'} <span>{sources?.[key] ? '已连接' : '未就绪'}</span>
+              {key === 'feishu' && <em>仅观察</em>}
+            </button>
+          ))}
         </div>
       </div>
     </section>

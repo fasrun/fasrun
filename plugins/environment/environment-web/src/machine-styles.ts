@@ -375,7 +375,9 @@ export const machineStyles = `
 .machines-page .machine-slots progress::-webkit-progress-bar{background:var(--bg-hover)}
 .machines-page .machine-slots progress::-webkit-progress-value{background:var(--brand);border-radius:6px}
 .machines-page .machine-executor{background:var(--bg-subtle);margin-top:10px;padding:8px 12px}
-.machines-page .pool-result{background:var(--info-bg);border-color:var(--info-bd);color:var(--info-tx);font-size:13px}
+.machines-page .dispatch-preview{background:transparent}
+.machines-page .dispatch-preview > :is(.pool-result,.d-card){background:transparent;border-radius:var(--fasrun-radius,3px);box-shadow:none}
+.machines-page .pool-result{border-color:var(--info-bd);color:var(--info-tx);font-size:13px}
 .machines-page .k-modal .kv-grid label{font-size:12px;display:flex;gap:6px;flex-wrap:wrap;align-items:center}
 .machines-page .k-modal .drawer-footer{flex-wrap:wrap;gap:8px}
 @media(max-width:540px){.machines-page .pool-kpis article{padding:10px}.machines-page .pool-line{flex-wrap:wrap}.machines-page .k-modal .kv-grid{grid-template-columns:1fr}}

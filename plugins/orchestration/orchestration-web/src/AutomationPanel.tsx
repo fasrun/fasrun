@@ -1,8 +1,8 @@
-import { ProactiveOverview, sourceName, type QuickFilter } from './ProactiveOverview.js';
+import { ProactiveOverview, sourceName } from './ProactiveOverview.js';
 import { ProactiveDetails, confidence, statusLabels, type Detail } from './ProactiveDetails.js';
 import { RuleTable, ObservationTable } from './ProactiveTables.js';
 import { PROACTIVE_MODE_RANK, proactiveMetrics, WORK_TYPES } from '@fasrun/plugin-orchestration-common';
-import { ModeSelector, useProactiveData } from './proactive-shared.js';
+import { ModeSelector, useProactiveData, type ProactiveNotify } from './proactive-shared.js';
 import { AutomationEditor, type Editor } from './AutomationEditor.js';
 import { WorkListSearch } from './WorkListPanels.js';
 import { useEffect, useRef, useState } from 'react';
@@ -76,10 +76,12 @@ type Decision =
 export function AutomationPanel({
   api,
   zone,
+  notify,
   onNavigate,
 }: {
   api: AutomationApi;
   zone: string;
+  notify?: ProactiveNotify | undefined;
   onNavigate?: ((path: string) => void) | undefined;
 }) {
   function discoveryLink(label: string, id?: string) {
@@ -106,12 +108,11 @@ export function AutomationPanel({
       </a>
     );
   }
-  const { data, run, busy, feedback, error, setError, setNotice } = useProactiveData(api.load);
+  const { data, run, busy, feedback, error, setError } = useProactiveData(api.load, notify);
   const target = typeof window !== 'undefined' ? new URLSearchParams(window.location.search).get('observation') : null;
   const [tab, setTab] = useState<keyof typeof tabs>('rules'),
     [reviewing, setReviewing] = useState(!!target),
     [detail, show] = useState<Detail>(),
-    [period, setPeriod] = useState<'week' | 'adoption'>(),
     [decision, confirm] = useState<Decision>(),
     [editor, edit] = useState<Editor>();
   const [status, setStatus] = useState<ProactiveObservationStatus | ''>(''),
@@ -129,10 +130,9 @@ export function AutomationPanel({
     window.addEventListener('keydown', focusSearch);
     return () => window.removeEventListener('keydown', focusSearch);
   }, []);
-  const reset = (next?: QuickFilter) => {
+  const reset = () => {
     update(undefined);
-    setStatus(next === 'pending' || next === 'converted' || next === 'ignored' ? next : '');
-    setPeriod(!next || next === 'pending' ? undefined : next === 'adoption' ? 'adoption' : 'week');
+    setStatus('');
     setLevel('');
     setSource('');
     search('');
@@ -169,10 +169,9 @@ export function AutomationPanel({
   const teamPolicy = policies.find((p) => p.scopeType === 'team' && p.scopeRefId === api.teamId);
   const mode = teamPolicy?.mode ?? ceiling;
   const actual = PROACTIVE_MODE_RANK[mode] > PROACTIVE_MODE_RANK[ceiling] ? ceiling : mode;
-  const now = Date.now();
-  const stats = proactiveMetrics(observations, now);
+  const stats = proactiveMetrics(observations);
   const cron = tab === 'schedules';
-  const hasFilter = !!(period || status || level || source || q);
+  const hasFilter = !!(status || level || source || q);
   const counts = { rules: rules.length, schedules: schedules.length };
   const term = ruleSearch.trim().toLowerCase();
   const matches = (...values: (string | undefined | null)[]) => values.join(' ').toLowerCase().includes(term);
@@ -229,10 +228,6 @@ export function AutomationPanel({
   const rows = (status && filtered ? filtered : observations).filter(
     (o) =>
       (!status || o.status === status) &&
-      (!period || Date.parse(o.createdAt) >= now - 7 * 86400000) &&
-      (period !== 'adoption' ||
-        o.status === 'ignored' ||
-        (o.status === 'converted' && o.decidedBy !== 'system:proactive')) &&
       (!source || o.sourceSystem.toLowerCase() === source) &&
       (!level || level === o.confidence) &&
       [o.title, o.observationCode, o.repo, o.ruleName, o.externalEventId, o.convertedWorkKey]
@@ -315,17 +310,12 @@ export function AutomationPanel({
         {feedback}
         <ProactiveOverview
           data={data}
-          stats={stats}
           ceiling={ceiling}
           actual={actual}
           highOnly={!!teamPolicy?.highConfidenceOnly}
           busy={busy}
           onLimit={() => confirm({ kind: 'limit' })}
           onSource={(key) => show({ kind: 'source', key })}
-          onFilter={(id) => {
-            reset(id);
-            setReviewing(true);
-          }}
         >
           <ModeSelector
             calibration={data.calibration}
@@ -418,7 +408,6 @@ export function AutomationPanel({
                 aria-label="状态"
                 value={status}
                 onValueChange={(s) => {
-                  setPeriod(undefined);
                   update(undefined);
                   setStatus(s as typeof status);
                 }}
@@ -454,7 +443,6 @@ export function AutomationPanel({
                 onChange={(e) => search(e.target.value)}
               />
 
-              {period && <span className="pw-badge">{period === 'week' ? '近 7 天' : '近 7 天人工决策'}</span>}
               {hasFilter && (
                 <Button variant="ghost" size="sm" onClick={() => reset()}>
                   重置
@@ -497,7 +485,6 @@ export function AutomationPanel({
             edit(undefined);
             setError('');
           }}
-          result={setNotice}
         />
       )}
       {decision && (

@@ -8,11 +8,20 @@ import {
   estimatedUsd,
   useProactiveData,
   type OrganizationApi,
+  type ProactiveNotify,
   type AdminProactiveWorkPageProps,
 } from './proactive-shared.js';
 export type { AdminProactiveWorkPageProps } from './proactive-shared.js';
-function Governance({ api, zone }: { api: OrganizationApi; zone: string }) {
-  const { data, feedback, ...actions } = useProactiveData(api.summary);
+function Governance({
+  api,
+  zone,
+  notify,
+}: {
+  api: OrganizationApi;
+  zone: string;
+  notify: ProactiveNotify | undefined;
+}) {
+  const { data, feedback, ...actions } = useProactiveData(api.summary, notify);
   if (!data) return feedback;
   const count = (key: 'hits' | 'manual' | 'converted' | 'ignored' | 'pending') =>
     data.teams.reduce((n, t) => n + t[key], 0);
@@ -20,11 +29,11 @@ function Governance({ api, zone }: { api: OrganizationApi; zone: string }) {
   return (
     <>
       {feedback}
-      <div className="pw-box">
+      <div className="pw-line pw-org-policy">
         <ModeSelector value={data.ceiling} api={api} {...actions} />
-        <p>
+        <small>
           最近自动接收确认 {data.confirmedBy ?? '暂无'} {formatTime(data.confirmedAt, zone)}
-        </p>
+        </small>
       </div>
       <h2>近 7 天运行概况</h2>
       <Metrics
@@ -37,8 +46,8 @@ function Governance({ api, zone }: { api: OrganizationApi; zone: string }) {
         ]}
       />
       <h2>团队运行情况</h2>
-      <div className="pw-scroll">
-        <table>
+      <div className="config-data-list pw-team-summary">
+        <table aria-label="团队运行情况">
           <thead>
             <tr>
               {[
@@ -54,23 +63,16 @@ function Governance({ api, zone }: { api: OrganizationApi; zone: string }) {
                 '预计周费用',
                 '待决定 / 上限',
               ].map((label) => (
-                <th key={label}>{label}</th>
+                <th scope="col" key={label}>
+                  {label}
+                </th>
               ))}
             </tr>
           </thead>
           <tbody>
             {data.teams.map((t) => (
               <tr key={t.teamId}>
-                <td>
-                  <a
-                    href={
-                      '/admin/team/proactive?' +
-                      new URLSearchParams({ team: t.teamId, ...(api.orgId ? { org: api.orgId } : {}) }).toString()
-                    }
-                  >
-                    {t.name} →
-                  </a>
-                </td>
+                <td title={t.name}>{t.name}</td>
                 <td>{modes[t.mode]}</td>
                 <td>{modes[t.effectiveMode]}</td>
                 <td>{t.enabledRules}</td>
@@ -81,7 +83,9 @@ function Governance({ api, zone }: { api: OrganizationApi; zone: string }) {
                 <td>
                   <span
                     className="pw-badge"
-                    data-level={t.calibration?.readyForAuto ? 'high' : undefined}
+                    data-tone={
+                      t.effectiveMode === 'auto' ? 'info' : t.calibration?.readyForAuto ? 'success' : 'neutral'
+                    }
                     title={t.calibration?.recommendation}
                   >
                     {t.effectiveMode === 'auto' ? '已自动接收' : t.calibration?.readyForAuto ? '已达标' : '未达标'}
@@ -102,6 +106,7 @@ function Governance({ api, zone }: { api: OrganizationApi; zone: string }) {
 }
 export function AdminProactiveWorkPage({
   automation,
+  notify,
   onNavigate,
   organization,
   governance,
@@ -113,12 +118,18 @@ export function AdminProactiveWorkPage({
       {(governance || !automation?.teamId) && <h1>{governance ? '主动工作治理' : '主动工作'}</h1>}
       {governance ? (
         organization ? (
-          <Governance key={organization.orgId} api={organization} zone={organizationTimezone} />
+          <Governance notify={notify} key={organization.orgId} api={organization} zone={organizationTimezone} />
         ) : (
           <p>仅组织管理员可管理主动工作治理。</p>
         )
       ) : automation?.teamId ? (
-        <AutomationPanel onNavigate={onNavigate} key={automation.scope} api={automation} zone={organizationTimezone} />
+        <AutomationPanel
+          notify={notify}
+          onNavigate={onNavigate}
+          key={automation.scope}
+          api={automation}
+          zone={organizationTimezone}
+        />
       ) : (
         <p>请在配置中心选择有管理权限的团队。</p>
       )}

@@ -1227,6 +1227,8 @@ it.each(['light', 'dark'] as const)(
       },
     ];
     let legacy = false;
+    let simulationResult: 'simulated' | 'unmatched' | 'error' = 'simulated';
+    const notify = vi.fn();
     const get = <T,>(url: string) => {
       reads.push(url);
       return Promise.resolve({
@@ -1294,7 +1296,10 @@ it.each(['light', 'dark'] as const)(
           dedupedCount: 0,
           details: [{ title: '超预算的告警', repo, decision: 'observe', reason: 'budget_blocked' }],
         } as T);
-      if (url.endsWith('/evaluate')) return Promise.resolve({ decision: 'simulated', ruleName: '告警' } as T);
+      if (url.endsWith('/evaluate')) {
+        if (simulationResult === 'error') return Promise.reject(new Error('模拟请求失败'));
+        return Promise.resolve({ decision: simulationResult, ruleName: '告警' } as T);
+      }
       if (method === 'DELETE') records[url.slice(0, url.lastIndexOf('/'))] = [];
       if (method === 'POST') records[url] = [row];
       return Promise.resolve({} as T);
@@ -1329,15 +1334,28 @@ it.each(['light', 'dark'] as const)(
           .map((r) => r.id),
       ).toEqual([]);
     const openDiscovery = vi.fn();
-    try {
-      await act(async () => {
+    const renderAdmin = () =>
+      act(async () => {
         await Promise.resolve();
         root.render(
           <FasrunThemeProvider theme={theme}>
-            <AdminProactiveWorkPage {...props.proactive} onNavigate={openDiscovery} />
+            <AdminProactiveWorkPage {...props.proactive} onNavigate={openDiscovery} notify={notify} />
           </FasrunThemeProvider>,
         );
       });
+    const openObservation = async () => {
+      const previous = location.href;
+      try {
+        history.replaceState(null, '', '/admin/team/proactive?observation=obs');
+        await renderAdmin();
+      } finally {
+        history.replaceState(null, '', previous);
+      }
+      await renderAdmin();
+    };
+    try {
+      await renderAdmin();
+      expect(el.querySelector('.pw-overview [data-metric]')).toBeNull();
       expect(props.proactive?.automation?.admin).toBe(true);
       expect([...el.querySelectorAll('button')].find((b) => b.textContent === '自动')?.disabled).toBe(true);
       expect(el.querySelector('.pw-tabs [aria-pressed=true]')?.textContent).toBe('事件规则0');
@@ -1347,10 +1365,14 @@ it.each(['light', 'dark'] as const)(
       expect(el.querySelector('.pw-rule-toolbar button')?.textContent).toBe('新建事件规则');
       expect(el.querySelector('.pw-empty button')?.textContent).toBe('导入推荐预设');
       expect(el.querySelector('.pw-team h1 + .pw-info button')?.textContent).toBe('研判说明');
-      expect(el.querySelector('.pw-ceiling + .pw-mode')).toBeTruthy();
+      expect(
+        Array.from(el.querySelectorAll('.pw-overview > .pw-line'), (row) => row.querySelector('strong')?.textContent),
+      ).toEqual(['组织上限', '团队接收模式', '待决定上限', '事件源']);
       await click('新建事件规则');
       const editor = el.querySelector('.fr-dialog.pw-editor[data-size=wide]')!;
-      expect(editor.querySelectorAll('.pw-event-columns > .pw-form')).toHaveLength(2);
+      expect(
+        Array.from(editor.querySelectorAll('.pw-event-columns > fieldset > legend'), (l) => l.textContent),
+      ).toEqual(['基本设置', '匹配条件']);
       expect(document.activeElement).toBe(editor.querySelector('input[name=name]'));
       expect(editor.textContent).toContain('全部团队仓库（按通配符匹配）');
       expect(editor.querySelector<HTMLInputElement>('input[name=repoPattern]')?.value).toBe('*');
@@ -1361,7 +1383,7 @@ it.each(['light', 'dark'] as const)(
       expect(columnLabels()).toEqual(['规则名', '范围', '匹配条件', '启用状态', '近 7 天命中', '操作']);
       expect(el.querySelector('.pw-info[role=note]')?.textContent).toContain('组织上限');
       expect(el.querySelector('.pw-rule-toolbar kbd')?.textContent).toBe('/');
-      await click('待研判');
+      await openObservation();
       expect(el.querySelector('a[href="/works?tab=proactive"]')?.textContent).toContain(
         '前往工作台处理待研判线索（1）',
       );
@@ -1384,12 +1406,16 @@ it.each(['light', 'dark'] as const)(
       expect(el.textContent).toContain('暂无定时任务规则');
       expect(columnLabels()).toEqual(['规则名', '范围', '执行计划', '服务账号', '启用状态', '上次触发', '操作']);
       await click('事件规则');
-      await click('待研判');
+      await openObservation();
       await click('受理的事件');
       expect(el.textContent).toContain('观察记录详情');
       expect(el.textContent).toContain('OBS-100');
       act(() => el.querySelector<HTMLButtonElement>('[role=dialog] button[aria-label=关闭观察记录详情]')!.click());
-      await click('待研判');
+      await click('全部状态');
+      await act(async () => {
+        [...document.querySelectorAll<HTMLElement>('[role=option]')].find((o) => o.textContent === '待研判')!.click();
+        await Promise.resolve();
+      });
       expect(reads.at(-1)).toContain('status=pending');
       await click('重置');
       await click('返回规则列表');
@@ -1397,7 +1423,8 @@ it.each(['light', 'dark'] as const)(
       records['/api/knowledge/v1/repo-settings'] = [{ teamId, repo, id: 'project' }];
       await click('导入推荐预设');
       expect(writes.at(-1)).toEqual({ url: base + 'proactive/rules/presets', body: { teamId }, method: 'POST' });
-      expect(el.textContent).toContain('已新增 5 条事件规则');
+      expect(notify).toHaveBeenLastCalledWith('已新增 5 条事件规则，跳过 0 条已有规则', 'success');
+      expect(el.textContent).not.toContain('已新增 5 条事件规则');
       records[base + 'proactive/policy'] = [
         { orgId, scopeType: 'organization', scopeRefId: orgId, mode: 'auto' },
         { orgId, scopeType: 'team', scopeRefId: teamId, mode: 'observe' },
@@ -1413,8 +1440,7 @@ it.each(['light', 'dark'] as const)(
       expect(el.textContent).toContain('已观察 9 天');
       expect(el.textContent).toContain('人工采纳率 80%');
       expect(el.textContent).toContain('$8.50');
-      await click('待研判');
-      await click('重置');
+      await openObservation();
       expect(el.textContent).toContain('疑似重复工作');
       expect(el.querySelector('a[href="/works/detail?work=wrk_1"]')?.textContent).toContain('WRK-203');
       expect(el.querySelector('.pw-triage details')?.textContent).toContain('正文包含复现步骤');
@@ -1490,7 +1516,7 @@ it.each(['light', 'dark'] as const)(
       expect(el.textContent).toContain('没有匹配的定时任务');
       filterRules('0 3 * * *');
       await click('立即触发一次');
-      expect(el.textContent).toContain('WRK-123');
+      expect(notify).toHaveBeenLastCalledWith('已触发定时工作 · WRK-123', 'success');
       await click('已启用');
       expect(writes.at(-1)).toMatchObject({ method: 'PUT', body: { enabled: false } });
       await click('事件规则');
@@ -1596,19 +1622,44 @@ it.each(['light', 'dark'] as const)(
         method: 'PATCH',
         body: { name: '调整规则', projectId: '*', repoPattern: 'team/*' },
       });
+      expect(notify).toHaveBeenLastCalledWith('规则已保存', 'success');
+      notify.mockClear();
       await click('模拟事件');
+      const simulation = el.querySelector('.fr-dialog.pw-editor[data-size=wide]')!;
+      expect(
+        Array.from(simulation.querySelectorAll('.pw-event-columns > fieldset > legend'), (l) => l.textContent),
+      ).toEqual(['事件信息', '匹配条件']);
+      expect(document.activeElement).toBe(simulation.querySelector('input[name=name]'));
+      expect(simulation.querySelector('input[name=labels]')).toBeTruthy();
+      await click('添加字段');
+      const field = simulation.querySelector('.pw-fields:last-child')!;
+      field.querySelector<HTMLInputElement>('[aria-label=字段名]')!.value = 'branch';
+      field.querySelector<HTMLInputElement>('[aria-label=字段值]')!.value = 'main';
       await click('模拟发送测试事件');
+      expect(el.contains(simulation)).toBe(false);
       expect(writes.at(-1)).toMatchObject({
         method: 'POST',
         url: base + 'proactive/evaluate',
-        body: { repo, teamId, simulate: true },
+        body: { repo, teamId, simulate: true, fields: { branch: 'main' } },
       });
-      expect(el.textContent).toContain('模拟命中');
+      expect(notify.mock.calls).toEqual([['模拟命中「告警」', 'success']]);
+      expect(el.textContent).not.toContain('模拟命中');
+      await click('模拟事件');
+      simulationResult = 'error';
+      await click('模拟发送测试事件');
+      expect(notify).toHaveBeenLastCalledWith('模拟请求失败', 'error');
+      expect(el.querySelector('.fr-dialog.pw-editor')).toBeTruthy();
+      expect(el.textContent).not.toContain('模拟请求失败');
+      simulationResult = 'unmatched';
+      notify.mockClear();
+      await click('模拟发送测试事件');
+      expect(notify.mock.calls).toEqual([['模拟事件未命中启用的规则', 'info']]);
+      expect(el.textContent).not.toContain('模拟事件未命中启用的规则');
+      expect(el.querySelector('.fr-dialog.pw-editor')).toBeNull();
       await click('删除');
       await click('确认删除');
       expect(writes.at(-1)).toMatchObject({ method: 'DELETE', url: base + 'proactive/rules/created' });
-      await click('待研判');
-      await click('重置');
+      await openObservation();
       expect(el.textContent).toContain('受理的事件');
       expect(el.textContent).toContain('相同事件指纹仍在冷却期');
       await click('全部状态');

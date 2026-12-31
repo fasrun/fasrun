@@ -188,7 +188,7 @@ export function DispatchSimulator({
         </button>
       }
     >
-      <div className="drawer-body">
+      <div className="drawer-body dispatch-preview">
         <div className="kv-grid">
           {field('触发成员', trigger, setTrigger, [
             ['self', '本人'],
