@@ -2,29 +2,29 @@ import { joinStyles } from './join-styles.js';
 export const machineStyles = `
 .machines-page {
 
-      --brand: #1B56C6;
-      --brand-hover: #1646A3;
-      --brand-soft: #EFF4FF;
-      --brand-border: #BFDBFE;
-      --brand-ring: rgba(27, 86, 198, 0.18);
-      --bg-canvas: #F7F8FA;
-      --bg-surface: #FFFFFF;
-      --bg-subtle: #F8FAFC;
-      --bg-hover: #F1F5F9;
-      --bg-dark: #0F172A;
-      --bg-dark-elevated: #1E293B;
-      --border: #E5E7EB;
-      --border-subtle: #EEF0F4;
-      --border-strong: #CBD5E1;
-      --text-primary: #0F172A;
-      --text-secondary: #475569;
-      --text-muted: #5C6D84;
-      --text-disabled: #94A3B8;
-      --strip-bg:#fffdf6; --strip-border:#f6d58e; --drift-button-bg:#FFFDF7;
-      --ok-tx: #15803D;     --ok-bg: #F0FDF4;     --ok-bd: #BBF7D0;     --ok-bar: #16A34A;
-      --warn-tx: #B45309;   --warn-bg: #FFFBEB;   --warn-bd: #FDE68A;   --warn-bar: #D97706;
-      --danger-tx: #DC2626; --danger-bg: #FEF2F2; --danger-bd: #FECACA;
-      --info-tx: #1D4ED8;   --info-bg: #EFF6FF;   --info-bd: #BFDBFE;
+      --brand: var(--fasrun-color-primary);
+      --brand-hover: var(--fasrun-color-primary-hover);
+      --brand-soft: var(--fasrun-color-primary-weak);
+      --brand-border: var(--fasrun-brand-200);
+      --brand-ring: var(--fasrun-color-ring);
+      --bg-canvas: var(--fasrun-bg-canvas);
+      --bg-surface: var(--fasrun-bg-surface);
+      --bg-subtle: var(--fasrun-bg-subtle);
+      --bg-hover: var(--fasrun-bg-hover);
+      --bg-dark: var(--fasrun-bg-dark);
+      --bg-dark-elevated: var(--fasrun-bg-dark-elevated);
+      --border: var(--fasrun-border-default);
+      --border-subtle: var(--fasrun-border-subtle);
+      --border-strong: var(--fasrun-border-strong);
+      --text-primary: var(--fasrun-color-text-primary);
+      --text-secondary: var(--fasrun-color-text-secondary);
+      --text-muted: var(--fasrun-color-text-muted);
+      --text-disabled: var(--fasrun-color-text-muted);
+      --strip-bg:var(--fasrun-color-warning-bg); --strip-border:var(--fasrun-color-warning-border); --drift-button-bg:var(--fasrun-color-warning-bg);
+      --ok-tx: var(--fasrun-color-success-text);     --ok-bg: var(--fasrun-color-success-bg);     --ok-bd: var(--fasrun-color-success-border);     --ok-bar: var(--fasrun-color-success);
+      --warn-tx: var(--fasrun-color-warning-text);   --warn-bg: var(--fasrun-color-warning-bg);   --warn-bd: var(--fasrun-color-warning-border);   --warn-bar: var(--fasrun-color-warning-text);
+      --danger-tx: var(--fasrun-color-danger-text); --danger-bg: var(--fasrun-color-danger-bg); --danger-bd: var(--fasrun-color-danger-border);
+      --info-tx: var(--fasrun-color-primary-hover);   --info-bg: var(--fasrun-color-primary-weak);   --info-bd: var(--fasrun-brand-200);
        --radius-xs: 6px;
       --radius-sm: 8px;
       --radius-md: 12px;
@@ -47,7 +47,7 @@ export const machineStyles = `
  --amber-50:var(--warn-bg);--amber-200:var(--warn-bd);--amber-500:var(--warn-bar);--amber-600:var(--warn-tx);--amber-700:var(--warn-tx);
  --orange-50:var(--warn-bg);--orange-200:var(--warn-bd);--orange-700:var(--warn-tx);
 
- --purple-50:#f5f3ff;--purple-200:#ddd6fe;--purple-600:#7c3aed;--purple-700:#6d28d9;
+ --purple-50:var(--fasrun-color-waiting-bg);--purple-200:color-mix(in srgb,var(--fasrun-color-waiting) 28%,var(--fasrun-bg-surface));--purple-600:var(--fasrun-color-waiting);--purple-700:var(--fasrun-color-waiting);
  width:100%;min-width:0;display:flex;flex-direction:column;color:var(--text-primary);font-size:13.5px;line-height:1.5;overflow-wrap:anywhere;
 }
 .machines-page *, .machines-page *::before, .machines-page *::after { box-sizing: border-box; }
@@ -74,7 +74,7 @@ export const machineStyles = `
 .machines-page .btn { display: inline-flex; align-items: center; justify-content: center; gap: 6px; height: 36px; padding: 0 15px; border-radius: 10px; border: 1px solid transparent; font-size: 13px; font-weight: 500; line-height: 1; white-space: nowrap; user-select: none; transition: background-color 0.15s, border-color 0.15s, color 0.15s; }
 .machines-page .btn-sm { height: 30px; padding: 0 11px; font-size: 12.5px; border-radius: 8px; }
 .machines-page .btn-xs { height: 26px; padding: 0 9px; font-size: 12px; border-radius: 7px; }
-.machines-page .btn-primary { background: var(--brand-600); color: #fff; box-shadow: 0 1px 2px rgba(37, 99, 235, 0.25); }
+.machines-page .btn-primary { background: var(--brand-600); color: var(--fasrun-color-text-inverse); box-shadow: 0 1px 2px var(--fasrun-color-ring); }
 .machines-page .btn-primary:hover:not(:disabled) { background: var(--brand-700); }
 .machines-page .btn-secondary { background: var(--bg-surface); color: var(--text-primary); border-color: var(--border-default); box-shadow: var(--shadow-xs); }
 .machines-page .btn-secondary:hover:not(:disabled) { background: var(--bg-subtle); border-color: var(--border-strong); }
@@ -82,7 +82,7 @@ export const machineStyles = `
 .machines-page .btn-ghost:hover:not(:disabled) { background: var(--bg-muted); color: var(--text-primary); }
 .machines-page .btn-danger-soft { background: var(--bg-surface); color: var(--red-600); border-color: var(--red-200); }
 .machines-page .btn-danger-soft:hover:not(:disabled) { background: var(--red-50); }
-.machines-page .btn-danger { background: var(--red-600); color: #fff; }
+.machines-page .btn-danger { background: var(--red-600); color: var(--fasrun-color-text-inverse); }
 .machines-page .btn-danger:hover:not(:disabled) { background: var(--red-700); }
 .machines-page .pill { display: inline-flex; align-items: center; gap: 4px; padding: 2px 8px; border-radius: 6px; font-size: 11.5px; font-weight: 500; line-height: 1.45; white-space: nowrap; }
 .machines-page .pill-round { border-radius: var(--radius-full); }
@@ -93,7 +93,7 @@ export const machineStyles = `
 .machines-page .pill-orange { background: var(--orange-50); color: var(--orange-700); border: 1px solid var(--orange-200); }
 .machines-page .pill-amber { background: var(--amber-50); color: var(--amber-700); border: 1px solid var(--amber-200); }
 .machines-page .pill-red { background: var(--red-50); color: color-mix(in srgb,var(--red-700) 82%,var(--text-primary)); border: 1px solid var(--red-200); }
-.machines-page .switch { position: relative; display: inline-flex; align-items: center; width: 40px; height: 22px; border-radius: var(--radius-full); border: none; padding: 2px; background: #CBD5E1; transition: background-color 0.18s ease; flex-shrink: 0; }
+.machines-page .switch { position: relative; display: inline-flex; align-items: center; width: 40px; height: 22px; border-radius: var(--radius-full); border: none; padding: 2px; background: var(--fasrun-border-strong); transition: background-color 0.18s ease; flex-shrink: 0; }
 .machines-page .switch.on { background: var(--brand-600); }
 .machines-page .alert-strip { overflow: hidden; border-bottom: 1px solid var(--fasrun-border-default); }
 .machines-page .alert-strip-head { padding: 10px 20px; display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
@@ -195,9 +195,9 @@ export const machineStyles = `
 .machines-page .exec-desc { color: var(--text-secondary); font-size: 13px; }
 .machines-page .exec-row-right { display: flex; align-items: center; gap: 10px; flex-shrink: 0; }
 .machines-page .exec-time { font-size: 12px; color: var(--text-muted); min-width: 58px; text-align: right; }
-.machines-page .cmd-block { background: #111827; color: #F8FAFC; border-radius: 10px; padding: 12px 14px; font-family: var(--font-mono); font-size: 12.5px; line-height: 1.6; display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; word-break: break-all; }
-.machines-page .cmd-copy-btn { flex-shrink: 0; border: 1px solid rgba(255, 255, 255, 0.16); background: rgba(255, 255, 255, 0.08); color: #E2E8F0; border-radius: 7px; height: 28px; padding: 0 9px; font-size: 11.5px; font-family: var(--font-sans); display: inline-flex; align-items: center; gap: 5px; }
-.machines-page .cmd-copy-btn:hover { background: rgba(255, 255, 255, 0.18); color: #fff; }
+.machines-page .cmd-block { background: var(--fasrun-bg-dark); color: var(--fasrun-color-on-dark); border-radius: 10px; padding: 12px 14px; font-family: var(--font-mono); font-size: 12.5px; line-height: 1.6; display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; word-break: break-all; }
+.machines-page .cmd-copy-btn { flex-shrink: 0; border: 1px solid rgba(255, 255, 255, 0.16); background: rgba(255, 255, 255, 0.08); color:var(--fasrun-color-on-dark-muted); border-radius: 7px; height: 28px; padding: 0 9px; font-size: 11.5px; font-family: var(--font-sans); display: inline-flex; align-items: center; gap: 5px; }
+.machines-page .cmd-copy-btn:hover { background: rgba(255, 255, 255, 0.18); color: var(--fasrun-color-on-dark); }
 .machines-page .team-select-grid { display: flex; flex-wrap: wrap; gap: 8px; }
 .machines-page .team-check-chip { display: inline-flex; align-items: center; gap: 6px; padding: 6px 11px; border-radius: 8px; border: 1px solid var(--border-default); background: var(--bg-subtle); font-size: 12.5px; cursor: pointer; user-select: none; }
 .machines-page .team-check-chip.checked { border-color: var(--brand-500); background: var(--brand-50); color: var(--brand-700); font-weight: 600; }
@@ -214,7 +214,7 @@ export const machineStyles = `
 .machines-page .page-tab-btn{flex:none}
 .machines-page .data-table{min-width:930px}
 .machines-page th:last-child{text-align:right}
-.machines-page .k-code{white-space:pre-wrap;overflow-wrap:anywhere;color:#e2e8f0;background:#0f172a;border-radius:10px;padding:14px;font:12px/1.65 var(--font-mono);margin:0}
+.machines-page .k-code{white-space:pre-wrap;overflow-wrap:anywhere;color:var(--fasrun-color-on-dark-muted);background:var(--fasrun-bg-dark);border-radius:10px;padding:14px;font:12px/1.65 var(--font-mono);margin:0}
 .machines-page .k-error{color:var(--danger-tx);padding:10px 20px}
 .machines-page .k-empty{text-align:center;padding:36px;color:var(--text-secondary)}
 .machines-page .k-row,.machines-page .k-between{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
@@ -226,7 +226,7 @@ export const machineStyles = `
 .machines-page .drawer-header{font-size:16px;margin:0}
 .machines-page .form-field{font-size:12.5px;font-weight:600}
 .machines-page :is(input,textarea,select){font-weight:400}
-.machines-page .btn-primary{background:var(--brand);color:#fff}
+.machines-page .btn-primary{background:var(--brand);color: var(--fasrun-color-text-inverse)}
 .machines-page .proposal-title{background:none;border:0;padding:0;text-align:left}
 .machines-page .proposal-strip-note{flex:1}
 .machines-page .proposal-strip-body{max-height:280px;overflow:auto}
@@ -240,17 +240,17 @@ export const machineStyles = `
 @media(max-width:680px){.machines-page .form-grid{grid-template-columns:minmax(0,1fr)}.machines-page .search-wrap{width:100%}.machines-page .page-tabs-meta{flex-wrap:wrap}.machines-page .drawer-body{padding:12px}.machines-page .drawer-header{padding-inline:14px}}
 @media(prefers-reduced-motion:reduce){.machines-page *{animation:none!important;transition:none!important}}
 [data-theme="dark"] .machines-page {
- --brand:var(--fasrun-brand-600);--brand-soft:var(--fasrun-brand-50);--brand-border:var(--fasrun-brand-100);
+ --brand:var(--fasrun-color-primary);--brand-soft:var(--fasrun-brand-50);--brand-border:var(--fasrun-brand-100);
  --bg-canvas:var(--fasrun-bg-canvas);--bg-surface:var(--fasrun-bg-surface);--bg-subtle:var(--fasrun-bg-subtle);--bg-hover:var(--fasrun-bg-hover);
  --border:var(--fasrun-border-default);--border-strong:var(--fasrun-border-strong);--border-subtle:var(--fasrun-border-subtle);
  --text-primary:var(--fasrun-color-text-primary);--text-secondary:var(--fasrun-color-text-secondary);--text-muted:var(--fasrun-color-text-muted);
  --strip-bg:var(--warn-bg);--strip-border:var(--warn-bd);--drift-button-bg:var(--warn-bg);
- --warn-bg:var(--fasrun-color-warning-bg);--warn-bd:#78470e;--warn-tx:var(--fasrun-color-warning);
- --ok-bg:var(--fasrun-color-success-bg);--ok-bd:#145b46;--ok-tx:var(--fasrun-color-success);
- --info-bg:#162d4a;--info-bd:#265380;--info-tx:#93c5fd;
+ --warn-bg:var(--fasrun-color-warning-bg);--warn-bd:var(--fasrun-color-warning-border);--warn-tx:var(--fasrun-color-warning);
+ --ok-bg:var(--fasrun-color-success-bg);--ok-bd:var(--fasrun-color-success-border);--ok-tx:var(--fasrun-color-success);
+ --info-bg:var(--fasrun-color-primary-weak);--info-bd:var(--fasrun-brand-200);--info-tx:var(--fasrun-color-primary-hover);
 
- --purple-50:#2c2142;--purple-200:#594577;--purple-600:#c4b5fd;--purple-700:#d5c8ff;
- --danger-tx:#fca5a5;--danger-bg:#451a23;--danger-bd:#913d44;
+ --purple-50:var(--fasrun-color-waiting-bg);--purple-200:color-mix(in srgb,var(--fasrun-color-waiting) 28%,var(--fasrun-bg-surface));--purple-600:var(--fasrun-color-waiting);--purple-700:var(--fasrun-color-waiting);
+ --danger-tx:var(--fasrun-color-danger-text);--danger-bg:var(--fasrun-color-danger-bg);--danger-bd:var(--fasrun-color-danger-border);
 }
 .machines-page{font-family:var(--font-sans);container-type:inline-size}
 .machines-page :is(button,input,select,textarea){font-family:inherit}
@@ -263,13 +263,13 @@ export const machineStyles = `
 .machines-page .status-inline:has(.online){color:var(--ok-tx)}
 .machines-page .status-inline:has(.paused){color:var(--warn-tx)}
 .machines-page .status-inline:has(.run){color:var(--purple-700)}
-.machines-page .btn-primary{background:#245fde}
-.machines-page .btn-primary:hover:not(:disabled){background:#1646a3}
+.machines-page .btn-primary{background:var(--fasrun-color-primary)}
+.machines-page .btn-primary:hover:not(:disabled){background:var(--fasrun-color-primary-hover)}
 .machines-page .page-tabs-meta{max-width:100%;flex-wrap:wrap}
 .machines-page .search-wrap .input{width:100%;font-size:12px}
 .machines-page .search-wrap input:placeholder-shown::-webkit-search-cancel-button{display:none}
 .machines-page .k-drawer .drawer-header[tabindex="-1"]:focus{outline:none!important;border-color:var(--border-default)!important;box-shadow:none!important}
-.machines-page .node-table .st-dot.online{background:#10b981}
+.machines-page .node-table .st-dot.online{background:var(--fasrun-color-success)}
 .machines-page .node-table .load-cell .pill{white-space:nowrap}
 .machines-page .search-wrap{display:block}
 
@@ -292,8 +292,8 @@ export const machineStyles = `
 .machines-page .node-table th:last-child{text-align:right}
 .machines-page .tree-group,.machines-page .tree-pane,.machines-page .tree-pane-body{min-width:0}
 .machines-page .model-mode-row input[role=switch]{appearance:none;width:40px;height:22px;margin:0;border:none;background:var(--border-strong);border-radius:20px;padding:3px;cursor:pointer;flex:none}
-.machines-page .model-mode-row input[role=switch]:checked{background:#2563eb}
-.machines-page .model-mode-row input[role=switch]::before{content:'';display:block;background:white;border-radius:50%;width:16px;height:16px}
+.machines-page .model-mode-row input[role=switch]:checked{background:var(--fasrun-color-primary)}
+.machines-page .model-mode-row input[role=switch]::before{content:'';display:block;background: var(--fasrun-color-on-dark);border-radius:50%;width:16px;height:16px}
 .machines-page .model-mode-row input[role=switch]:checked::before{transform:translateX(18px)}
 .machines-page .model-mode-row input[role=switch]:disabled{cursor:default}
 @container(max-width:1080px){.machines-page .main-card{grid-template-columns:186px minmax(0,1fr)}.machines-page .tree-pane-foot{display:none}}

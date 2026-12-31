@@ -1,0 +1,752 @@
+/* Team preferences use a filterable outline inside the workbench. */
+.fr-shell .config-center > .team-config-nav {
+  padding: 10px 10px 20px 0;
+}
+.team-config-tools {
+  display: grid;
+  gap: 14px;
+  padding: 14px 10px 0;
+  color: var(--fasrun-color-text-muted);
+  font-size: 12px;
+}
+.team-config-tools small {
+  font: inherit;
+  overflow-wrap: anywhere;
+}
+.team-config-tools label,
+.team-config-tools > div {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+.team-config-tools label {
+  background: var(--fasrun-bg-surface);
+  border: 1px solid var(--fasrun-border-default);
+  border-radius: var(--fasrun-radius);
+  gap: 6px;
+  padding: 0 9px;
+  height: 34px;
+  box-sizing: border-box;
+}
+.team-config-tools input {
+  min-width: 0;
+  flex: 1;
+  font: var(--fasrun-type-body);
+  color: var(--fasrun-color-text-primary);
+  outline: none;
+  background: transparent;
+  border: 0;
+  padding: 0;
+}
+.fr-shell .team-config-nav .team-config-tools button {
+  width: 24px;
+  height: 24px;
+  justify-content: center;
+  padding: 0;
+}
+.fr-shell .config-center > .team-config-nav .team-config-group {
+  font-weight: 500;
+  gap: 6px;
+  padding-left: 14px;
+  height: 38px;
+}
+.team-config-group:disabled {
+  cursor: default;
+  opacity: 1;
+}
+.fr-shell .config-center > .team-config-nav [data-nav-item-id] {
+  padding-inline: 35px 8px;
+  border-radius: 0 6px 6px 0;
+  font-weight: 400;
+  box-shadow: none;
+}
+.fr-shell .team-config-nav button:not([aria-current]):enabled:hover {
+  background: var(--fasrun-border-subtle);
+}
+.team-config-nav p {
+  font-size: 13px;
+  text-align: center;
+  color: var(--fasrun-color-text-muted);
+}
+.team-info,
+.ext-page {
+  font-size: 14px;
+  color: var(--fasrun-color-text-primary);
+  line-height: 1.5;
+}
+.team-info {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+}
+.team-info h2,
+.ext-page > header > h1 {
+  margin: 0;
+  font: var(--fasrun-type-title);
+}
+.team-info h2 {
+  margin-bottom: 22px;
+}
+.team-info > label {
+  position: relative;
+}
+.team-info > label:has(+ .fr-input)::before {
+  content: '*';
+  position: absolute;
+  right: calc(100% + 3px);
+  color: var(--fasrun-color-danger);
+}
+.team-info > .fr-input {
+  max-width: 280px;
+  margin: 6px 0 18px;
+}
+.team-info-logo {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  margin: 6px 0 10px;
+  border: 1px solid var(--fasrun-border-default);
+  box-sizing: border-box;
+  width: 116px;
+  height: 52px;
+  font-size: 18px;
+  font-weight: 500;
+}
+.team-info-logo img {
+  max-width: 100%;
+  max-height: 100%;
+  object-fit: contain;
+}
+.team-logo-actions {
+  display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+.team-info p {
+  color: var(--fasrun-color-text-muted);
+  font-size: 12px;
+  margin: 6px 0 20px;
+}
+.team-info p[role='alert'] {
+  color: var(--fasrun-color-danger);
+}
+.team-info p[role='status'] {
+  color: var(--fasrun-brand-600);
+}
+@media (max-width: 760px) {
+  .fr-shell .config-center > .team-config-nav {
+    display: grid;
+    align-items: stretch;
+    max-height: clamp(150px, 32vh, 240px);
+    padding: 0 8px 8px;
+  }
+  .config-center > .team-config-nav section {
+    display: block;
+  }
+  .team-config-tools {
+    padding-top: 6px;
+    gap: 6px;
+  }
+}
+/* The form button metrics otherwise come from inline sizes on Button. */
+.team-info [data-fasrun-button-variant] {
+  font-size: 14px !important;
+  font-weight: 400 !important;
+  height: 30px !important;
+  min-width: 88px;
+}
+.scope-info-id {
+  display: flex;
+  margin: 6px 0 14px;
+  width: min(280px, 100%);
+}
+.scope-info-id input {
+  text-overflow: ellipsis;
+  min-width: 0;
+  flex: 1;
+  padding: 0 9px;
+  font: inherit;
+  color: var(--fasrun-color-text-secondary);
+  background: var(--fasrun-bg-subtle);
+  border: 1px solid var(--fasrun-border-default);
+  border-right: 0;
+  border-radius: var(--fasrun-radius) 0 0 var(--fasrun-radius);
+}
+.team-info .scope-info-id button[data-fasrun-button-variant] {
+  min-width: 68px;
+  border-radius: 0 var(--fasrun-radius) var(--fasrun-radius) 0 !important;
+}
+.team-info .fr-select-search {
+  padding: 0;
+}
+.team-user-groups {
+  background: var(--fasrun-bg-surface);
+  display: grid;
+  height: 100%;
+  grid-template-columns: minmax(180px, 22%) minmax(0, 1fr);
+  font-size: 14px;
+}
+.team-user-groups > aside,
+.team-user-groups > section {
+  overflow: auto;
+}
+.team-user-groups > aside {
+  border-right: 1px solid var(--fasrun-border-default);
+}
+.team-user-groups > :is(aside, section) > header,
+.team-user-groups td span {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.team-user-groups > :is(aside, section) > header {
+  padding: 14px 18px;
+  flex-wrap: wrap;
+}
+.team-user-groups aside header {
+  justify-content: space-between;
+}
+.team-user-groups h2 {
+  margin: 0;
+  font: var(--fasrun-type-title);
+  overflow-wrap: anywhere;
+}
+.team-user-groups small,
+.team-user-groups p {
+  color: var(--fasrun-color-text-muted);
+  font-weight: 400;
+}
+.directory-search {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  border: 1px solid var(--fasrun-border-strong);
+  border-radius: var(--fasrun-radius);
+  color: var(--fasrun-color-text-muted);
+  background: var(--fasrun-bg-surface);
+  box-sizing: border-box;
+  height: 30px;
+  padding: 0 10px;
+}
+.directory-search:focus-within {
+  border-color: var(--fasrun-brand-500);
+  box-shadow: 0 0 0 3px var(--fasrun-brand-50);
+}
+.directory-search svg {
+  flex: none;
+}
+.directory-search input[data-fr-input] {
+  width: 100%;
+  min-width: 0;
+  height: 100%;
+  padding: 0;
+  border: 0;
+  outline: 0;
+  box-shadow: none;
+  background: transparent;
+  color: var(--fasrun-color-text-primary);
+  font: 400 14px/20px var(--fasrun-font-sans);
+}
+.team-user-groups aside .directory-search {
+  margin: 0 18px 14px;
+}
+.team-user-groups > section > header .directory-search {
+  margin-left: auto;
+  width: min(250px, 100%);
+}
+.team-group-row {
+  display: flex;
+  align-items: center;
+  padding: 0 16px 0 20px;
+  gap: 6px;
+  height: 30px;
+}
+.team-group-row button,
+.team-picker button:not([data-fasrun-button-variant]),
+.directory-actions button {
+  cursor: pointer;
+  color: inherit;
+  font: inherit;
+  border: 0;
+  background: none;
+  padding: 0;
+}
+.team-group-row > button:first-child {
+  flex: 1;
+  min-width: 0;
+  line-height: 30px;
+  text-align: left;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.team-group-row:hover,
+.team-user-groups th {
+  background: var(--fasrun-bg-subtle);
+}
+.team-group-row[data-active='true'] {
+  background: var(--fasrun-brand-50);
+  color: var(--fasrun-brand-600);
+  box-shadow: inset 3px 0 var(--fasrun-brand-600);
+}
+.directory-more {
+  display: inline-grid;
+  place-items: center;
+  flex: none;
+  height: 26px;
+  width: 26px;
+}
+.directory-more svg {
+  transform: rotate(90deg);
+  stroke-width: 2.6;
+}
+@media (hover: hover) {
+  :is(.tm-branch, .team-group-row):not(:hover, :focus-within) > .directory-more:not([aria-expanded='true']) {
+    opacity: 0;
+  }
+}
+.directory-actions {
+  position: fixed;
+  z-index: 100;
+  min-width: 120px;
+  max-height: calc(100dvh - 16px);
+  overflow: auto;
+  padding: 6px 0;
+  border: 1px solid var(--fasrun-border-default);
+  border-radius: var(--fasrun-radius);
+  color: var(--fasrun-color-text-primary);
+  font: var(--fasrun-type-body);
+  background: var(--fasrun-bg-surface);
+  box-shadow: var(--fasrun-dialog-shadow, 0 8px 24px rgb(0 0 0 / 10%));
+}
+.member-directory .tm-team-tree .tm-root .directory-actions button,
+.team-group-row .directory-actions button {
+  display: block;
+  text-align: left;
+  width: 100%;
+  min-height: 32px;
+  padding: 4px 12px;
+  white-space: nowrap;
+}
+.directory-actions button:is(:hover, :focus-visible) {
+  color: var(--fasrun-brand-600);
+  background: var(--fasrun-bg-subtle);
+}
+.member-directory .tm-team-tree .tm-root .directory-actions {
+  min-width: 150px;
+}
+.member-directory .tm-team-tree .tm-root .directory-actions button {
+  height: 40px;
+}
+.fr-dialog.team-picker-dialog {
+  --fasrun-dialog-wide-width: min(1024px, calc(100vw - 32px));
+  height: min(900px, calc(100dvh - 40px));
+}
+.team-picker-dialog > .fr-overlay-content {
+  --fr-dialog-inset: 0px;
+  display: flex;
+}
+.team-picker {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  width: 100%;
+  min-height: 0;
+}
+.team-picker > section {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+}
+.team-picker > section + section {
+  border-left: 1px solid var(--fasrun-border-default);
+}
+.team-picker .directory-search {
+  margin: 15px 20px 8px;
+  flex: none;
+}
+.team-picker header,
+.picker-tabs {
+  display: flex;
+  flex: none;
+  align-items: center;
+  padding: 0 20px;
+  height: 48px;
+  font-weight: 500;
+}
+.team-picker small {
+  font-size: 12px;
+  color: var(--fasrun-color-text-muted);
+  font-weight: 400;
+}
+.team-picker p {
+  margin: 8px 20px;
+  color: var(--fasrun-color-text-muted);
+}
+.team-picker [role='alert'] {
+  color: var(--fasrun-color-danger);
+}
+.picker-tabs {
+  border-bottom: 1px solid var(--fasrun-border-default);
+}
+.team-picker .picker-tabs button {
+  padding: 0 10px;
+  height: 100%;
+  font-weight: 400;
+}
+.team-picker .picker-tabs button[aria-pressed='true'] {
+  box-shadow: inset 0 -3px currentColor;
+  color: var(--fasrun-brand-600);
+}
+.picker-tree,
+.picker-selected {
+  min-height: 0;
+  overflow: auto;
+  padding: 2px 20px 16px;
+}
+.picker-tree {
+  --picker-indent: 21px;
+}
+.picker-tree section,
+.picker-folder label {
+  padding-inline-start: var(--picker-indent);
+}
+.picker-tree .picker-folder > div {
+  column-gap: 7px;
+}
+.picker-leaf {
+  flex: 0 0 14px;
+}
+.picker-folder button:disabled {
+  cursor: default;
+}
+.picker-tree button[aria-expanded] svg:first-child {
+  color: var(--fasrun-color-text-secondary);
+  stroke-width: 3;
+}
+.picker-tree button,
+.picker-folder > div,
+.picker-folder label,
+.picker-selected > div {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 34px;
+  text-align: left;
+  overflow-wrap: anywhere;
+}
+.picker-tree svg {
+  flex: none;
+}
+.picker-tree svg[viewBox='0 0 16 16'] {
+  width: 14px;
+  height: 14px;
+  color: color-mix(in srgb, var(--fasrun-brand-500) 80%, var(--fasrun-bg-surface));
+}
+.picker-tree input[type='checkbox'] {
+  width: 14px;
+  height: 14px;
+  margin: 0;
+  flex: none;
+  accent-color: var(--fasrun-brand-600);
+}
+.picker-tree label {
+  cursor: pointer;
+}
+.team-picker .picker-person-name,
+.team-picker .picker-person-email {
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.team-picker .picker-person-name {
+  flex-shrink: 0;
+  max-width: 55%;
+  font: var(--fasrun-type-body);
+}
+.team-picker .picker-person-email {
+  font: 400 12px/20px var(--fasrun-font-sans);
+  color: color-mix(in srgb, var(--fasrun-color-text-muted) 65%, var(--fasrun-bg-surface));
+}
+.picker-selected button {
+  margin-left: auto;
+}
+.picker-tree label:hover,
+.picker-selected > div:hover {
+  background: var(--fasrun-bg-subtle);
+}
+@media (max-width: 660px) {
+  .team-picker {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: minmax(0, 3fr) minmax(0, 2fr);
+  }
+  .team-picker > section + section {
+    border-top: 1px solid var(--fasrun-border-default);
+    border-left: 0;
+  }
+}
+.team-user-groups table {
+  width: 100%;
+  border-collapse: collapse;
+}
+.team-user-groups :is(th, td) {
+  text-align: left;
+  padding: 10px 18px;
+  border-bottom: 1px solid var(--fasrun-border-default);
+  overflow-wrap: anywhere;
+}
+.team-user-groups :is(th, td:last-child) {
+  white-space: nowrap;
+}
+.team-user-groups > section > p,
+.team-group-empty {
+  text-align: center;
+  margin: 36px 12px;
+}
+.team-group-empty {
+  margin-top: 18vh;
+}
+@media (max-width: 900px) {
+  .team-user-groups {
+    grid-template-columns: 100%;
+    grid-template-rows: minmax(110px, 32%) minmax(0, 1fr);
+  }
+  .team-user-groups > aside {
+    border: 0;
+    border-bottom: 1px solid var(--fasrun-border-default);
+  }
+}
+
+.org-settings {
+  color: var(--fasrun-color-text-primary);
+  font-size: 14px;
+  line-height: 1.5;
+}
+.org-settings h2,
+.org-settings h3 {
+  font-size: 18px;
+  line-height: 30px;
+  font-weight: 500;
+  margin: 0;
+}
+.org-settings > h2 {
+  margin-bottom: 26px;
+}
+.org-settings p {
+  color: var(--fasrun-color-text-muted);
+  margin: 0 0 16px;
+}
+.org-settings [role='alert'] {
+  color: var(--fasrun-color-danger);
+}
+.org-grant + .org-grant {
+  margin-top: 34px;
+}
+.org-grant-list,
+.org-credentials table {
+  border: 1px solid var(--fasrun-border-default);
+  border-radius: var(--fasrun-radius);
+}
+.org-grant-list > strong,
+.org-grant-list > div,
+.org-credentials td,
+.org-credentials th {
+  padding: 0 20px;
+  box-sizing: border-box;
+}
+.org-grant-list > strong,
+.org-grant-list > div {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.org-grant-list > strong [role='status'] {
+  margin-left: auto;
+  color: var(--fasrun-color-success);
+}
+.org-grant-list > strong,
+.org-credentials th {
+  color: var(--fasrun-color-text-secondary);
+  font-size: 12px;
+  font-weight: 500;
+  height: 35px;
+}
+.org-grant-list > div,
+.org-grant-list > footer,
+.org-credentials td {
+  border-top: 1px solid var(--fasrun-border-default);
+}
+.org-grant-list > div {
+  min-height: 47px;
+  flex-wrap: wrap;
+}
+.org-grant-list > div > span {
+  max-width: min(230px, 100%);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.org-grant-list > div > span + span,
+.org-grant-list small,
+.org-grant-list em {
+  color: var(--fasrun-color-text-muted);
+  font-size: 12px;
+  font-style: normal;
+}
+.org-grant-list small {
+  white-space: nowrap;
+  padding: 0 5px;
+  border-radius: 12px;
+  border: 1px solid var(--fasrun-border-strong);
+}
+.org-grant-list > div > button,
+.org-grant-list em {
+  margin-left: auto;
+}
+.org-grant-list > footer {
+  padding: 11px 20px;
+}
+.org-grant-list .fr-select-search {
+  width: min(430px, 100%);
+}
+.org-preferences fieldset {
+  border: none;
+  padding: 0;
+  margin: 0;
+  min-width: 0;
+}
+.org-preferences fieldset > label {
+  display: block;
+  font-size: 14px;
+  margin: 0 0 18px;
+}
+.org-preferences input[type='checkbox'] {
+  margin-right: 8px;
+  accent-color: var(--fasrun-brand-600);
+}
+.org-preferences .os-watermark .fr-input,
+.org-preferences .fr-select {
+  box-sizing: border-box;
+  margin-top: 6px;
+  width: min(100%, 280px);
+  height: 30px;
+}
+@media print {
+  .org-screen-watermark {
+    -webkit-print-color-adjust: exact;
+    print-color-adjust: exact;
+  }
+}
+.org-credentials > header,
+.org-hint,
+.org-credentials td > span {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.org-credentials > header {
+  justify-content: space-between;
+}
+.org-hint {
+  margin: 20px 0;
+  padding: 10px;
+  border: 1px solid var(--fasrun-border-default);
+  border-left: 4px solid var(--fasrun-brand-600);
+  border-radius: var(--fasrun-radius);
+}
+.org-hint svg {
+  flex-shrink: 0;
+  color: var(--fasrun-brand-600);
+}
+.org-credentials table {
+  border-spacing: 0;
+  width: 100%;
+  text-align: left;
+}
+.org-credentials td {
+  height: 35px;
+  overflow-wrap: anywhere;
+}
+.org-credentials th {
+  white-space: nowrap;
+}
+.org-credentials .api-list td button {
+  background: none;
+  border: 0;
+  padding: 0;
+  cursor: pointer;
+  color: var(--fasrun-brand-600);
+  font: inherit;
+}
+.org-hint button {
+  white-space: nowrap;
+}
+.org-credentials .api-list td button:hover {
+  text-decoration: underline;
+}
+.config-content .mi-team-page {
+  border: 0;
+  box-shadow: none;
+  padding: 20px;
+}
+.config-content .team-permissions > h2,
+.config-content .mi-team-page > header {
+  padding: 0;
+  min-height: 30px;
+  border: none;
+}
+.config-content .mi-team-page > header h2,
+.config-content .team-permissions > h2,
+.mi-team-page h3 {
+  font: var(--fasrun-type-title);
+}
+.mi-team-page .mi-info {
+  margin: 20px 0 0;
+  min-height: 44px;
+  font-size: 14px;
+}
+.mi-team-page .mi-team-grid {
+  padding: 20px 0;
+  gap: 20px 24px;
+  grid-template-columns: repeat(auto-fill, minmax(min(270px, 100%), 1fr));
+}
+.mi-team-page .mi-team-grid article {
+  display: flex;
+  flex-direction: column;
+  min-height: 191px;
+  padding: 16px 16px 0;
+}
+.mi-team-page .mi-team-grid h3 {
+  font: var(--fasrun-type-title);
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.mi-team-page .mi-team-grid .mi-edit {
+  padding: 4px 0 4px 4px;
+}
+.mi-team-page .mi-team-grid p {
+  font-size: 14px;
+  line-height: 22px;
+  margin: 0 0 auto;
+}
+.mi-team-page .mi-team-grid .mi-link svg {
+  stroke-width: 2.6;
+}
+.mi-team-page .mi-team-grid .mi-link {
+  display: flex;
+  align-items: center;
+  height: 48px;
+  margin: 0;
+  text-decoration: none;
+  font-size: 14px;
+}
+.mi-team-page .mi-team-grid .mi-link:last-child {
+  border-bottom: none;
+}
+.mi-team-page .mi-team-grid .mi-link:hover {
+  color: var(--fasrun-color-primary);
+  text-decoration: none;
+}

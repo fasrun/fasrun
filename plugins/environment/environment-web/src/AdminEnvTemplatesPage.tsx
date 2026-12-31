@@ -1,6 +1,7 @@
 // C11 Execution Environments & Templates Admin Page (SF-8 T011, D-9, R-entry-009, TC-UI-006).
 import { useState } from 'react';
-import { Input, Button, Card, CostDisplay, Alert, ShieldCheck, TabularNumber, Terminal } from '@fasrun/ui';
+import { PageHeader, Input, Button, Card, CostDisplay, Alert, ShieldCheck, TabularNumber, Terminal } from '@fasrun/ui';
+import { pageStyles } from './env-template-styles.js';
 
 type ModelConfig = {
   executorChain: { executor: string; maxAttempts: number; model?: string; reasoningEffort?: string }[];
@@ -18,7 +19,7 @@ function TemplateModels({
   const [status, setStatus] = useState('');
   return (
     <form
-      style={{ display: 'grid', gap: 10 }}
+      className="env-template-form"
       onSubmit={(e) => {
         e.preventDefault();
         const fields = new FormData(e.currentTarget);
@@ -89,7 +90,7 @@ function TemplateModels({
         </small>
         <textarea
           name="tiers"
-          style={{ width: '100%' }}
+          className="env-template-submit"
           rows={5}
           defaultValue={JSON.stringify(config.modelRouting.tiers ?? {}, null, 2)}
         />
@@ -171,51 +172,29 @@ export function AdminEnvTemplatesPage({ orgName, templates, onBumpTemplateVersio
   const selected = templates.find((t) => t.id === selectedId) ?? templates[0];
 
   return (
-    <div data-testid="page-admin-env-templates" style={{ display: 'grid', gap: 'var(--fasrun-space-4)' }}>
-      <header
-        style={{
-          display: 'flex',
-          justifyContent: 'space-between',
-          alignItems: 'center',
-          flexWrap: 'wrap',
-          gap: '12px',
-        }}
-      >
-        <h1 style={{ margin: 0, fontSize: '20px', fontWeight: 700 }}>执行环境与模板</h1>
-        <span style={{ fontSize: '12px', color: 'var(--fasrun-color-text-muted)' }}>
-          共 <TabularNumber value={templates.length} /> 套环境模板
-        </span>
-      </header>
+    <div data-testid="page-admin-env-templates" className="env-template-page">
+      <style>{pageStyles}</style>
+      <PageHeader
+        title="执行环境与模板"
+        badge={
+          <>
+            共 <TabularNumber value={templates.length} /> 套环境模板
+          </>
+        }
+      />
       <Alert className="ep-note">
         {orgName} · 统一维护 Agent 执行链、模型调用方式、沙箱与出站策略，以及版本引用关系
       </Alert>
 
       {savedNotice ? (
-        <div
-          role="status"
-          data-testid="env-template-saved-notice"
-          style={{
-            padding: '10px 12px',
-            borderRadius: 'var(--fasrun-radius, 3px)',
-            backgroundColor: 'var(--fasrun-color-success-bg)',
-            color: 'var(--fasrun-color-success)',
-            fontSize: '13px',
-            fontWeight: 600,
-          }}
-        >
+        <div role="status" data-testid="env-template-saved-notice" className="env-template-notice">
           {savedNotice}
         </div>
       ) : null}
 
-      <div
-        style={{
-          display: 'grid',
-          gridTemplateColumns: 'minmax(240px, 320px) minmax(0, 1fr)',
-          gap: 'var(--fasrun-space-4)',
-        }}
-      >
+      <div className="env-template-columns">
         <Card title="环境模板列表" testId="env-templates-list">
-          <ul style={{ listStyle: 'none', margin: 0, padding: 0, display: 'grid', gap: '6px' }}>
+          <ul className="env-template-list">
             {templates.map((tpl) => {
               const active = tpl.id === selected?.id;
               return (
@@ -228,36 +207,15 @@ export function AdminEnvTemplatesPage({ orgName, templates, onBumpTemplateVersio
                       setSelectedId(tpl.id);
                       setSavedNotice(null);
                     }}
-                    style={{
-                      width: '100%',
-                      padding: '10px 12px',
-                      borderRadius: 'var(--fasrun-radius, 3px)',
-                      border: `1px solid ${active ? 'var(--fasrun-color-accent)' : 'var(--fasrun-color-border)'}`,
-                      backgroundColor: active ? 'var(--fasrun-color-surface-elevated)' : 'transparent',
-                      color: 'var(--fasrun-color-text-primary)',
-                      textAlign: 'left',
-                      cursor: 'pointer',
-                      display: 'grid',
-                      gap: '3px',
-                    }}
+                    className="env-template-option"
                   >
-                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '6px' }}>
-                      <strong style={{ fontSize: '13px', minWidth: 0, overflowWrap: 'anywhere' }}>{tpl.name}</strong>
-                      <span
-                        style={{
-                          display: 'inline-flex',
-                          gap: 6,
-                          alignItems: 'baseline',
-                          whiteSpace: 'nowrap',
-                          flexShrink: 0,
-                          fontSize: '12px',
-                          fontFamily: 'var(--fasrun-font-mono)',
-                        }}
-                      >
+                    <div className="env-template-summary">
+                      <strong className="env-template-name">{tpl.name}</strong>
+                      <span className="env-template-code">
                         <code title={tpl.id}>{tpl.templateCode}</code>v{tpl.version}
                       </span>
                     </div>
-                    <span style={{ fontSize: '11px', color: 'var(--fasrun-color-text-muted)' }}>
+                    <span className="env-template-refs">
                       引用仓库 {tpl.referencedRepos.length} 个 · {tpl.executorChain.join(' → ')}
                     </span>
                   </button>
@@ -286,12 +244,12 @@ export function AdminEnvTemplatesPage({ orgName, templates, onBumpTemplateVersio
               </Button>
             }
           >
-            <div style={{ display: 'grid', gap: '16px', fontSize: '13px' }}>
+            <div className="env-template-details">
               <div>
-                <div style={labelStyle}>执行链（Agent 执行器优先级）</div>
-                <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap', marginTop: '6px' }}>
+                <div className="env-template-title">执行链（Agent 执行器优先级）</div>
+                <div className="env-template-chain">
                   {selected.executorChain.map((exec, idx) => (
-                    <span key={exec} style={chipStyle}>
+                    <span key={exec} className="env-template-chip">
                       <Terminal size={12} aria-hidden="true" />
                       <span>
                         {idx + 1}. {exec}
@@ -309,10 +267,10 @@ export function AdminEnvTemplatesPage({ orgName, templates, onBumpTemplateVersio
                 />
               )}
               <div>
-                <div style={labelStyle}>允许的模型调用方式</div>
-                <div style={{ display: 'flex', gap: '10px', flexWrap: 'wrap', marginTop: '6px' }}>
+                <div className="env-template-title">允许的模型调用方式</div>
+                <div className="env-template-modes">
                   {selected.allowedCallModes.map((mode) => (
-                    <span key={mode} style={chipStyle}>
+                    <span key={mode} className="env-template-chip">
                       {mode === 'team_api' ? (
                         <span>团队 API（TokenHub 预算计费）</span>
                       ) : (
@@ -327,19 +285,9 @@ export function AdminEnvTemplatesPage({ orgName, templates, onBumpTemplateVersio
               </div>
 
               <div>
-                <div style={labelStyle}>沙箱隔离与网络出站规则</div>
-                <div
-                  style={{
-                    marginTop: '6px',
-                    padding: '10px 12px',
-                    borderRadius: 'var(--fasrun-radius, 3px)',
-                    backgroundColor: 'var(--fasrun-color-surface-elevated)',
-                    border: '1px solid var(--fasrun-color-border)',
-                    display: 'grid',
-                    gap: '4px',
-                  }}
-                >
-                  <span style={{ display: 'inline-flex', alignItems: 'center', gap: '6px', fontWeight: 600 }}>
+                <div className="env-template-title">沙箱隔离与网络出站规则</div>
+                <div className="env-template-isolation">
+                  <span className="env-template-label">
                     <ShieldCheck size={14} aria-hidden="true" />
                     <span>
                       沙箱模式：
@@ -350,20 +298,18 @@ export function AdminEnvTemplatesPage({ orgName, templates, onBumpTemplateVersio
                           : 'OS Seatbelt Worktree 隔离'}
                     </span>
                   </span>
-                  <span style={{ fontSize: '12px', color: 'var(--fasrun-color-text-secondary)' }}>
-                    网络出站：{selected.networkEgressPolicy}
-                  </span>
+                  <span className="env-template-note">网络出站：{selected.networkEgressPolicy}</span>
                 </div>
               </div>
 
               <div>
-                <div style={labelStyle}>
+                <div className="env-template-title">
                   引用此模板的仓库（
                   <TabularNumber value={selected.referencedRepos.length} />）
                 </div>
-                <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap', marginTop: '6px' }}>
+                <div className="env-template-chain">
                   {selected.referencedRepos.map((repo) => (
-                    <code key={repo} style={chipStyle}>
+                    <code key={repo} className="env-template-chip">
                       {repo}
                     </code>
                   ))}
@@ -376,21 +322,3 @@ export function AdminEnvTemplatesPage({ orgName, templates, onBumpTemplateVersio
     </div>
   );
 }
-
-const labelStyle: React.CSSProperties = {
-  fontSize: '12px',
-  fontWeight: 600,
-  color: 'var(--fasrun-color-text-muted)',
-};
-
-const chipStyle: React.CSSProperties = {
-  display: 'inline-flex',
-  alignItems: 'center',
-  gap: '6px',
-  padding: '4px 10px',
-  borderRadius: 'var(--fasrun-radius-full)',
-  backgroundColor: 'var(--fasrun-color-surface-elevated)',
-  border: '1px solid var(--fasrun-color-border)',
-  fontSize: '12px',
-  fontWeight: 500,
-};

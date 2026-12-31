@@ -1,8 +1,8 @@
 .fr-intro {
   --accent: var(--info);
   --tint: var(--info-soft);
-  --ok: #166534;
-  --line: #dbe7fe;
+  --ok: var(--fasrun-color-success-text);
+  --line: var(--fasrun-brand-200);
   box-sizing: border-box;
   padding: 0;
   border: 1px solid var(--border-default);
@@ -14,9 +14,9 @@
   overscroll-behavior: contain;
 }
 .fr-shell[data-theme='dark'] .fr-intro {
-  --accent: #93c5fd;
-  --tint: #172c4c;
-  --line: #345482;
+  --accent: var(--fasrun-color-primary-hover);
+  --tint: var(--fasrun-color-primary-weak);
+  --line: var(--fasrun-brand-200);
   --ok: var(--success);
 }
 .fr-intro :is(h2, h3, h4, p, ol) {
@@ -232,7 +232,7 @@
 }
 .fr-intro-guide [aria-current] b {
   background: var(--info);
-  color: white;
+  color: var(--fasrun-color-text-inverse);
 }
 .fr-intro-guide small {
   font-size: 11px;

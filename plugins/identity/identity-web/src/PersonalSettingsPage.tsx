@@ -1,6 +1,8 @@
 // B19 Personal Settings 4-Tab Page (Profile, Roles & Permissions, Preferences, Connections & Notifications with <= 90d one-time PAT) (SF-8 T010, D-9, R-identity-008, TC-UI-005).
 import { useState, type FormEvent } from 'react';
 import {
+  PageHeader,
+  Descriptions,
   Input,
   Button,
   Card,
@@ -8,7 +10,6 @@ import {
   Copy,
   KeyRound,
   Moon,
-  Settings,
   ShieldCheck,
   Sun,
   TabBar,
@@ -16,6 +17,7 @@ import {
   Terminal,
   type ResolvedTheme,
 } from '@fasrun/ui';
+import { pageStyles } from './personal-settings-styles.js';
 
 export interface PersonalPatView {
   readonly id: string;
@@ -153,39 +155,23 @@ export function PersonalSettingsPage({
   };
 
   return (
-    <div data-testid="page-personal-settings" style={{ display: 'grid', gap: 'var(--fasrun-space-4)' }}>
-      <header
-        data-fasrun-page-actions=""
-        style={{
-          display: 'flex',
-          justifyContent: 'space-between',
-          alignItems: 'center',
-          flexWrap: 'wrap',
-          gap: '12px',
-        }}
-      >
-        <div>
-          <h1
-            style={{
-              margin: 0,
-              fontSize: '20px',
-              fontWeight: 700,
-              display: 'inline-flex',
-              alignItems: 'center',
-              gap: '8px',
-            }}
-          >
-            <Settings size={20} aria-hidden="true" />
-            <span>个人设置</span>
-          </h1>
-          <p style={{ margin: '4px 0 0', fontSize: '13px', color: 'var(--fasrun-color-text-secondary)' }}>
+    <div data-testid="page-personal-settings" className="personal-settings-page">
+      <style>{pageStyles}</style>
+      <PageHeader
+        title="个人设置"
+        subtitle={
+          <>
             {orgName} · {memberDisplayName}（{memberEmail}）
-          </p>
-        </div>
-        <Button variant="danger" data-testid="settings-logout-btn" onClick={onLogout}>
-          退出登录
-        </Button>
-      </header>
+          </>
+        }
+        actions={
+          <div data-fasrun-page-actions="">
+            <Button variant="danger" data-testid="settings-logout-btn" onClick={onLogout}>
+              退出登录
+            </Button>
+          </div>
+        }
+      />
 
       <TabBar
         label="个人设置四页导航"
@@ -208,50 +194,30 @@ export function PersonalSettingsPage({
           subtitle={provider ? '账号信息由登录服务维护' : '由企业 OIDC 身份目录同步维护，页面内不支持自助修改'}
           testId="settings-tab-profile"
         >
-          <dl
-            style={{
-              margin: 0,
-              display: 'grid',
-              gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))',
-              gap: '14px',
-              fontSize: '13px',
-            }}
-          >
-            <div>
-              <dt style={dtStyle}>姓名</dt>
-              <dd style={ddStyle}>{memberDisplayName}</dd>
-            </div>
-            <div>
-              <dt style={dtStyle}>工作邮箱</dt>
-              <dd style={ddStyle}>{memberEmail}</dd>
-            </div>
-            <div>
-              <dt style={dtStyle}>当前组织</dt>
-              <dd style={ddStyle}>{orgName}</dd>
-            </div>
-            <div>
-              <dt style={dtStyle}>身份同步源</dt>
-              <dd style={ddStyle}>
-                {provider === 'local_admin'
-                  ? '本地应急账号'
-                  : provider === 'feishu'
-                    ? '飞书'
-                    : provider === 'slack'
-                      ? 'Slack'
-                      : '企业身份目录（只读）'}
-              </dd>
-            </div>
-            <div>
-              <dt style={dtStyle}>{provider === 'slack' ? 'Slack 账号' : '已绑定飞书账号'}</dt>
-              <dd style={{ ...ddStyle, fontFamily: 'var(--fasrun-font-mono)' }}>
-                {bound(provider === 'slack' ? 'slack' : 'feishu')}
-              </dd>
-            </div>
-            <div>
-              <dt style={dtStyle}>已绑定 GitHub</dt>
-              <dd style={{ ...ddStyle, fontFamily: 'var(--fasrun-font-mono)' }}>{bound('github')}</dd>
-            </div>
-          </dl>
+          <Descriptions
+            columns={3}
+            items={[
+              { label: '姓名', value: memberDisplayName },
+              { label: '工作邮箱', value: memberEmail },
+              { label: '当前组织', value: orgName },
+              {
+                label: '身份同步源',
+                value:
+                  provider === 'local_admin'
+                    ? '本地应急账号'
+                    : provider === 'feishu'
+                      ? '飞书'
+                      : provider === 'slack'
+                        ? 'Slack'
+                        : '企业身份目录（只读）',
+              },
+              {
+                label: provider === 'slack' ? 'Slack 账号' : '已绑定飞书账号',
+                value: <code>{bound(provider === 'slack' ? 'slack' : 'feishu')}</code>,
+              },
+              { label: '已绑定 GitHub', value: <code>{bound('github')}</code> },
+            ]}
+          />
         </Card>
       ) : null}
 
@@ -261,29 +227,19 @@ export function PersonalSettingsPage({
           subtitle="界面可见性与接口授权统一由服务端 RBAC 实时计算"
           testId="settings-tab-roles"
         >
-          <div style={{ display: 'grid', gap: '14px' }}>
+          <div className="personal-settings-sections">
             <div>
-              <div style={dtStyle}>当前角色</div>
-              <div style={{ marginTop: '4px', fontSize: '14px', fontWeight: 600 }}>{roleSummary}</div>
+              <div className="personal-settings-caption">当前角色</div>
+              <div className="personal-settings-role">{roleSummary}</div>
             </div>
             <div>
-              <div style={dtStyle}>
+              <div className="personal-settings-caption">
                 有效权限点（
                 <TabularNumber value={effectivePermissions.size} /> 项）
               </div>
-              <div style={{ display: 'flex', flexWrap: 'wrap', gap: '6px', marginTop: '8px' }}>
+              <div className="personal-settings-permissions">
                 {[...effectivePermissions].map((perm) => (
-                  <span
-                    key={perm}
-                    style={{
-                      padding: '3px 8px',
-                      borderRadius: 'var(--fasrun-radius-full)',
-                      backgroundColor: 'var(--fasrun-color-surface-elevated)',
-                      border: '1px solid var(--fasrun-color-border)',
-                      fontFamily: 'var(--fasrun-font-mono)',
-                      fontSize: '12px',
-                    }}
-                  >
+                  <span key={perm} className="personal-settings-permission">
                     {perm}
                   </span>
                 ))}
@@ -299,21 +255,11 @@ export function PersonalSettingsPage({
           subtitle="主题即时生效；关键人工确认门禁通知为强制送达，不可关闭"
           testId="settings-tab-preferences"
         >
-          <div style={{ display: 'grid', gap: '14px' }}>
-            <div
-              style={{
-                display: 'flex',
-                justifyContent: 'space-between',
-                alignItems: 'center',
-                flexWrap: 'wrap',
-                gap: '12px',
-              }}
-            >
+          <div className="personal-settings-sections">
+            <div className="personal-settings-preference">
               <div>
-                <div style={{ fontWeight: 600, fontSize: '13px' }}>外观主题</div>
-                <div style={{ fontSize: '12px', color: 'var(--fasrun-color-text-muted)' }}>
-                  当前：{theme === 'light' ? '浅色模式' : '深色模式'}
-                </div>
+                <div className="personal-settings-heading">外观主题</div>
+                <div className="personal-settings-hint">当前：{theme === 'light' ? '浅色模式' : '深色模式'}</div>
               </div>
               <Button variant="secondary" data-testid="settings-theme-toggle" onClick={onToggleTheme}>
                 {theme === 'light' ? <Moon size={14} aria-hidden="true" /> : <Sun size={14} aria-hidden="true" />}
@@ -321,24 +267,9 @@ export function PersonalSettingsPage({
               </Button>
             </div>
 
-            <div
-              style={{
-                display: 'grid',
-                gap: '8px',
-                paddingTop: '8px',
-                borderTop: '1px solid var(--fasrun-color-border)',
-              }}
-            >
+            <div className="personal-settings-note">
               <p>请在个人中心的「通知」中管理邮件、飞书与静默时段。</p>
-              <div
-                style={{
-                  fontSize: '12px',
-                  color: 'var(--fasrun-color-text-muted)',
-                  display: 'inline-flex',
-                  alignItems: 'center',
-                  gap: '6px',
-                }}
-              >
+              <div className="personal-settings-details">
                 <ShieldCheck size={14} aria-hidden="true" />
                 <span>审批门禁与安全确认事件强制送达工作台收件箱，确保不遗漏。</span>
               </div>
@@ -348,22 +279,15 @@ export function PersonalSettingsPage({
       ) : null}
 
       {activeTab === 'connections' ? (
-        <div data-testid="settings-tab-connections" style={{ display: 'grid', gap: 'var(--fasrun-space-4)' }}>
+        <div data-testid="settings-tab-connections" className="personal-settings-page">
           <Card
             title="个人访问令牌（PAT · 最长 90 天）"
             subtitle="数据库仅保存令牌哈希，创建成功后明文仅展示一次；退出登录不会撤销有效 PAT"
           >
-            <div style={{ display: 'grid', gap: '14px' }}>
-              <form onSubmit={handleCreatePat} style={{ display: provider ? 'none' : 'grid', gap: '10px' }}>
-                <div
-                  style={{
-                    display: 'grid',
-                    gridTemplateColumns: 'minmax(0, 1fr) 160px auto',
-                    gap: '8px',
-                    alignItems: 'end',
-                  }}
-                >
-                  <label style={{ display: 'grid', gap: '4px', fontSize: '12px' }}>
+            <div className="personal-settings-sections">
+              <form onSubmit={handleCreatePat} className="personal-settings-create" hidden={!!provider}>
+                <div className="personal-settings-fields">
+                  <label className="personal-settings-field">
                     <span>令牌名称</span>
                     <Input
                       type="text"
@@ -374,7 +298,7 @@ export function PersonalSettingsPage({
                       onChange={(e) => setPatName(e.target.value)}
                     />
                   </label>
-                  <label style={{ display: 'grid', gap: '4px', fontSize: '12px' }}>
+                  <label className="personal-settings-field">
                     <span>有效期（1–90 天）</span>
                     <Input
                       type="number"
@@ -382,7 +306,7 @@ export function PersonalSettingsPage({
                       data-testid="pat-days-input"
                       value={patDays}
                       onChange={(e) => setPatDays(Number(e.target.value))}
-                      style={{ fontFamily: 'var(--fasrun-font-mono)' }}
+                      className="personal-settings-mono"
                     />
                   </label>
                   <Button type="submit" variant="primary" data-testid="pat-create-btn">
@@ -392,52 +316,19 @@ export function PersonalSettingsPage({
                 </div>
 
                 {patError ? (
-                  <div
-                    role="alert"
-                    data-testid="pat-error"
-                    style={{
-                      padding: '8px 10px',
-                      borderRadius: 'var(--fasrun-radius, 3px)',
-                      backgroundColor: 'var(--fasrun-color-danger-bg)',
-                      color: 'var(--fasrun-color-danger)',
-                      fontSize: '12px',
-                      fontWeight: 600,
-                    }}
-                  >
+                  <div role="alert" data-testid="pat-error" className="personal-settings-error">
                     {patError}
                   </div>
                 ) : null}
               </form>
 
               {createdPlaintextPat ? (
-                <div
-                  role="status"
-                  data-testid="pat-plaintext-once-box"
-                  style={{
-                    padding: '12px',
-                    borderRadius: 'var(--fasrun-radius, 3px)',
-                    border: '1px solid var(--fasrun-color-accent)',
-                    backgroundColor: 'var(--fasrun-color-warning-bg)',
-                    display: 'grid',
-                    gap: '8px',
-                  }}
-                >
-                  <div style={{ fontSize: '12px', fontWeight: 700, color: 'var(--fasrun-color-warning)' }}>
+                <div role="status" data-testid="pat-plaintext-once-box" className="personal-settings-secret">
+                  <div className="personal-settings-warning">
                     令牌明文仅显示一次，请立即复制保存（离开此页后无法再次查看）：
                   </div>
-                  <div
-                    style={{
-                      display: 'flex',
-                      alignItems: 'center',
-                      justifyContent: 'space-between',
-                      gap: '8px',
-                      flexWrap: 'wrap',
-                    }}
-                  >
-                    <code
-                      data-testid="pat-plaintext-value"
-                      style={{ fontFamily: 'var(--fasrun-font-mono)', fontSize: '12px', wordBreak: 'break-all' }}
-                    >
+                  <div className="personal-settings-reveal">
+                    <code data-testid="pat-plaintext-value" className="personal-settings-value">
                       {createdPlaintextPat}
                     </code>
                     <Button variant="secondary" data-testid="pat-copy-btn" onClick={() => setCopiedPat(true)}>
@@ -445,48 +336,24 @@ export function PersonalSettingsPage({
                       <span>{copiedPat ? '已复制' : '复制令牌'}</span>
                     </Button>
                   </div>
-                  <div
-                    style={{
-                      fontSize: '12px',
-                      display: 'flex',
-                      alignItems: 'center',
-                      gap: '6px',
-                      fontFamily: 'var(--fasrun-font-mono)',
-                    }}
-                  >
+                  <div className="personal-settings-copy">
                     <Terminal size={13} aria-hidden="true" />
                     <span>命令行用法：fasrun auth login --token {createdPlaintextPat}</span>
                   </div>
                 </div>
               ) : null}
 
-              <div style={{ display: 'grid', gap: '8px' }}>
+              <div className="personal-settings-list">
                 {pats.map((p) => (
-                  <div
-                    key={p.id}
-                    data-testid={`pat-row-${p.id}`}
-                    style={{
-                      display: 'flex',
-                      justifyContent: 'space-between',
-                      alignItems: 'center',
-                      flexWrap: 'wrap',
-                      gap: '8px',
-                      padding: '10px 12px',
-                      borderRadius: 'var(--fasrun-radius, 3px)',
-                      border: '1px solid var(--fasrun-color-border)',
-                    }}
-                  >
-                    <div style={{ fontSize: '13px' }}>
-                      <strong>{p.name}</strong>{' '}
-                      <code style={{ fontSize: '12px', color: 'var(--fasrun-color-text-muted)' }}>
-                        {p.tokenPrefix}…
-                      </code>
-                      <div style={{ fontSize: '11px', color: 'var(--fasrun-color-text-muted)' }}>
+                  <div key={p.id} data-testid={`pat-row-${p.id}`} className="personal-settings-row">
+                    <div className="personal-settings-name">
+                      <strong>{p.name}</strong> <code className="personal-settings-hint">{p.tokenPrefix}…</code>
+                      <div className="personal-settings-meta">
                         范围：{p.scopes.join(', ')} · 到期：{p.expiresAt}
                       </div>
                     </div>
                     {p.revoked ? (
-                      <span style={{ fontSize: '12px', color: 'var(--fasrun-color-text-muted)' }}>已吊销</span>
+                      <span className="personal-settings-hint">已吊销</span>
                     ) : (
                       <Button
                         variant="secondary"
@@ -506,33 +373,18 @@ export function PersonalSettingsPage({
             title="已授权客户端（CLI / MCP）与会话说明"
             subtitle="退出登录仅清除浏览器 OIDC 会话，不会撤销下方已授权客户端或已签发 PAT"
           >
-            <div style={{ display: 'grid', gap: '8px' }}>
+            <div className="personal-settings-list">
               {clients.map((c) => (
-                <div
-                  key={c.id}
-                  data-testid={`client-row-${c.id}`}
-                  style={{
-                    display: 'flex',
-                    justifyContent: 'space-between',
-                    alignItems: 'center',
-                    flexWrap: 'wrap',
-                    gap: '8px',
-                    padding: '10px 12px',
-                    borderRadius: 'var(--fasrun-radius, 3px)',
-                    border: '1px solid var(--fasrun-color-border)',
-                  }}
-                >
-                  <div style={{ fontSize: '13px' }}>
+                <div key={c.id} data-testid={`client-row-${c.id}`} className="personal-settings-row">
+                  <div className="personal-settings-name">
                     <strong>{c.clientName}</strong>{' '}
-                    <span style={{ fontSize: '11px', color: 'var(--fasrun-color-text-muted)' }}>
-                      ({c.clientType.toUpperCase()})
-                    </span>
-                    <div style={{ fontSize: '11px', color: 'var(--fasrun-color-text-muted)' }}>
+                    <span className="personal-settings-meta">({c.clientType.toUpperCase()})</span>
+                    <div className="personal-settings-meta">
                       权限：{c.scopes.join(', ')} · 最近使用：{c.lastUsedAt}
                     </div>
                   </div>
                   {c.revoked ? (
-                    <span style={{ fontSize: '12px', color: 'var(--fasrun-color-text-muted)' }}>已撤销</span>
+                    <span className="personal-settings-hint">已撤销</span>
                   ) : (
                     <Button variant="secondary" onClick={() => handleRevokeClient(c.id)}>
                       撤销授权
@@ -547,15 +399,3 @@ export function PersonalSettingsPage({
     </div>
   );
 }
-
-const dtStyle: React.CSSProperties = {
-  fontSize: '11px',
-  fontWeight: 600,
-  color: 'var(--fasrun-color-text-muted)',
-};
-
-const ddStyle: React.CSSProperties = {
-  margin: '4px 0 0',
-  fontWeight: 600,
-  color: 'var(--fasrun-color-text-primary)',
-};

@@ -45,7 +45,7 @@ const darkBrand = {
   700: lightBrand[200],
   800: lightBrand[100],
 };
-export const controlHeights = { xs: 24, sm: 26, md: 30, lg: 36 } as const;
+export const controlHeights = { xs: 24, sm: 24, md: 30, lg: 36 } as const;
 export const fontSizes = { xs: 12, sm: 13, md: 14, lg: 16, xl: 18, '2xl': 20 } as const;
 const lineHeights = { xs: 20, sm: 20, md: 22, lg: 24, xl: 26, '2xl': 28 };
 const weights = { regular: 400, medium: 500, bold: 600 };
@@ -216,6 +216,8 @@ function theme(dark: boolean): Readonly<Record<string, string>> {
     '--fasrun-color-on-dark': '#F8FAFC',
     '--fasrun-color-on-dark-muted': '#E2E8F0',
     '--fasrun-bg-canvas': canvas,
+    '--fasrun-surface-canvas': canvas,
+    '--fasrun-text-primary': 'var(--fasrun-color-text-primary)',
     '--fasrun-color-bg': canvas,
     '--fasrun-bg-surface': surface,
     '--fasrun-color-surface': surface,

@@ -5,17 +5,17 @@
   margin-inline: 1px;
   border-radius: 50%;
   position: relative;
-  color: #94a3b8;
+  color: var(--fasrun-color-text-muted);
   background: currentColor;
 }
 .fr-agent-dot[data-state='在线'] {
-  color: #10b981;
+  color: var(--fasrun-color-success);
 }
 .fr-agent-dot[data-state='运行中'] {
   color: var(--brand-600);
 }
 .fr-agent-dot[data-state='待确认'] {
-  color: #f59e0b;
+  color: var(--fasrun-color-warning);
 }
 .fr-agent-dot:not([data-state='离线']) {
   box-shadow: 0 0 0 1px color-mix(in srgb, currentColor 16%, transparent);

@@ -120,6 +120,14 @@ describe('@fasrun/plugin-governance-web C5/C6/C7/C8', () => {
       expect(container.querySelector('[data-testid="c7-verification-result"]')).toBeNull();
       expect(notify).toHaveBeenCalledWith(expect.stringContaining('哈希链校验通过'), 'success');
 
+      act(() => container.querySelector<HTMLButtonElement>('.audit-tools [aria-haspopup=menu]')!.click());
+      act(() => {
+        container
+          .querySelector('.audit-tools [role=menuitem]')!
+          .dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+      });
+      expect(container.querySelector('.audit-tools [role=menu]')).toBeNull();
+      act(() => container.querySelector<HTMLButtonElement>('.audit-tools [aria-haspopup=menu]')!.click());
       act(() => {
         (container.querySelector('[data-testid="c7-export-csv-btn"]') as HTMLButtonElement).click();
       });
@@ -288,6 +296,7 @@ it('combines audit conditions across pages and exports, preserving them on colla
     });
     expect(query.mock.calls.at(-1)![2]).toBe(72);
     expect(query.mock.calls.at(-1)![0]).toEqual(filters);
+    act(() => container.querySelector<HTMLButtonElement>('.audit-tools [aria-haspopup=menu]')!.click());
     await act(async () => {
       container.querySelector<HTMLButtonElement>('[data-testid=c7-export-json-btn]')!.click();
       await Promise.resolve();
@@ -626,6 +635,7 @@ it('isolates platform controls, categories and export receipt', async () => {
     expect(container.querySelector('[aria-label="请求号"]')).not.toBeNull();
     expect(container.querySelector('.audit-filters')?.textContent).not.toMatch(/机器|工作|评审同步/);
     expect(container.querySelector('.audit-kpis')?.textContent).toContain('哈希链总量');
+    act(() => container.querySelector<HTMLButtonElement>('.audit-tools [aria-haspopup=menu]')!.click());
     await act(async () => {
       container.querySelector<HTMLButtonElement>('[data-testid=c7-export-json-btn]')!.click();
       await Promise.resolve();
@@ -643,6 +653,7 @@ it('clears audit filters and export receipts when changing chains', async () => 
   try {
     act(() => root.render(<AdminAuditPage orgId="org-a" downloadOrganizationAudit={download} />));
     act(() => container.querySelector<HTMLButtonElement>('.audit-kpis [data-kind=execution]')!.click());
+    act(() => container.querySelector<HTMLButtonElement>('.audit-tools [aria-haspopup=menu]')!.click());
     await act(async () => {
       container.querySelector<HTMLButtonElement>('[data-testid=c7-export-csv-btn]')!.click();
       await Promise.resolve();

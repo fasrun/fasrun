@@ -17,10 +17,10 @@ export function TeamAccessDialog({ close }: { close: () => void }) {
           <path d="m88 255 50-26 51 26-51 26z" fill="#79a8ff" />
           <path d="m88 255-17 17 50 26 17-17 18 17 50-26-17-17-51 26z" fill="white" stroke="#d6e7ff" />
           <path d="M132 151q0 72-25 102l31 15 32-15q-25-27-25-102" fill="#95beff" />
-          <path d="m120 117-19 19v35l23-16m33-38 19 19v35l-23-16" fill="#06f" />
+          <path d="m120 117-19 19v35l23-16m33-38 19 19v35l-23-16" fill="var(--fasrun-color-primary)" />
           <path d="M138 54q-46 55-12 107h24q34-52-12-107" fill="white" stroke="#bfdbff" />
           <path d="M138 54q-9 10-17 29h34q-7-18-17-29" fill="#a6cbff" />
-          <circle cx="138" cy="111" r="11" fill="#06f" />
+          <circle cx="138" cy="111" r="11" fill="var(--fasrun-color-primary)" />
           <path d="m134 117 3-12h8l-1 3h-5l-.5 2h4l-1 2.5h-4l-1 4.5" fill="white" />
           <path
             d="M138 147v24M65 206l-9 9m147-74 14-9m-11 76 12 12M79 121l9 8"

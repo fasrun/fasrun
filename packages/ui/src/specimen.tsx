@@ -24,11 +24,13 @@ import { EXECUTION_STATUS_CODES, ExecutionStatusBadge, WORK_STATUS_CODES, WorkSt
 import { FASRUN_DARK_TOKENS, FASRUN_LIGHT_TOKENS, type ResolvedTheme } from './tokens.js';
 
 export interface UiSpecimenPageProps {
+  readonly embedded?: boolean;
   readonly initialTheme?: ResolvedTheme;
 }
 
 /** Renders every --fasrun-* token, all 17 work statuses, all 6 execution statuses, and interactive controls for visual & a11y verification. */
-export function UiSpecimenPage({ initialTheme = 'light' }: UiSpecimenPageProps) {
+export function UiSpecimenPage({ initialTheme = 'light', embedded = false }: UiSpecimenPageProps) {
+  const Container = embedded ? 'section' : 'main';
   const [theme, setTheme] = useState<ResolvedTheme>(initialTheme);
   const [activeTab, setActiveTab] = useState('tokens');
   const [quantity, setQuantity] = useState<number | null>(null);
@@ -38,9 +40,16 @@ export function UiSpecimenPage({ initialTheme = 'light' }: UiSpecimenPageProps) 
 
   return (
     <FasrunConfigProvider theme={theme}>
-      <main
+      <Container
         data-testid="ui-specimen-page"
-        style={{ maxWidth: '1080px', margin: '0 auto', padding: 'var(--fasrun-space-6)' }}
+        style={{
+          background: 'var(--fasrun-surface-canvas)',
+          color: 'var(--fasrun-text-primary)',
+          borderRadius: 'var(--fasrun-radius-md)',
+          maxWidth: '1080px',
+          margin: '0 auto',
+          padding: 'var(--fasrun-space-6)',
+        }}
       >
         <PageHeader
           title="Fasrun 帆驭 · 组件样张"
@@ -194,7 +203,7 @@ export function UiSpecimenPage({ initialTheme = 'light' }: UiSpecimenPageProps) 
             </div>
           </Card>
         </div>
-      </main>
+      </Container>
     </FasrunConfigProvider>
   );
 }

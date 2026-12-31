@@ -1038,6 +1038,61 @@ function platformSession(): PortalAuthSession {
     },
   };
 }
+it.each(['viewer', 'team_lead', 'org_admin', 'platform_admin'] as const)(
+  'renders /specimen with an independent theme for live %s sessions',
+  async (role) => {
+    const el = document.createElement('div');
+    document.body.appendChild(el);
+    const root = createRoot(el);
+    const scope = {
+      ...org,
+      orgRoles: role === 'org_admin' ? [role] : [],
+      teams: [{ ...org.teams[0], roles: role === 'team_lead' ? [role] : org.teams[0].roles }],
+    };
+    const auth: PortalAuthSession =
+      role === 'platform_admin'
+        ? platformSession()
+        : {
+            ...session,
+            apiBacked: true,
+            roles: [role],
+            scopes: {
+              ...session.scopes,
+              currentOrgId: org.orgId,
+              currentTeamId: 'team-a',
+              workbenchScopes: [scope],
+              adminScopes: role === 'viewer' ? [] : [scope],
+            },
+          };
+    vi.stubGlobal('fetch', () =>
+      Promise.resolve(
+        Response.json({
+          items: [],
+          preferences: { onboarding: { dismissed: true, completedStepIds: [], skippedStepIds: [] } },
+        }),
+      ),
+    );
+    try {
+      await act(async () => {
+        root.render(<PortalWorkbenchApp authSession={auth} initialTheme="dark" initialPath="/specimen" />);
+        await Promise.resolve();
+      });
+      const specimen = el.querySelector('[data-testid=ui-specimen-page]');
+      expect(specimen?.tagName).toBe('SECTION');
+      expect(el.querySelector('main main, .config-center')).toBeNull();
+      expect(el.textContent).not.toContain('当前页面暂不可用');
+      const preview = specimen!.closest('[data-theme]');
+      expect(preview?.getAttribute('data-theme')).toBe('dark');
+      act(() => specimen!.querySelector<HTMLButtonElement>('[aria-label="切换主题模式"]')!.click());
+      expect(preview?.getAttribute('data-theme')).toBe('light');
+      expect(preview?.parentElement?.closest('[data-theme]')?.getAttribute('data-theme')).toBe('dark');
+    } finally {
+      act(() => root.unmount());
+      el.remove();
+      vi.unstubAllGlobals();
+    }
+  },
+);
 it('shares one authenticated backup check across the platform console and clears the banner after saving', async () => {
   const { XINGHE_PLATFORM_BACKUP_REPORT: report } = await import('@fasrun/plugin-identity-web');
   const el = document.createElement('div');

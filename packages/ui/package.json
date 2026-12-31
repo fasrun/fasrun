@@ -24,7 +24,7 @@
   "scripts": {
     "build": "tsdown src/index.ts src/forms.ts",
     "test": "vitest run",
-    "sync:tokens": "node --experimental-strip-types --input-type=module -e \"import { writeFileSync } from 'node:fs'; import { FASRUN_VARIABLES_CSS } from './src/token-source.ts'; writeFileSync('src/tokens.css', FASRUN_VARIABLES_CSS)\""
+    "sync:tokens": "node scripts/sync-tokens.mjs"
   },
   "dependencies": {
     "lucide-react": "1.87.0",

@@ -54,9 +54,9 @@
   line-height: 1.5;
 }
 [data-theme='light'] .prm-banner > div span {
-  background: #eff6ff;
-  color: #2563eb;
-  border-color: #bfdbfe;
+  background: var(--fasrun-color-primary-weak);
+  color: var(--fasrun-color-primary);
+  border-color: var(--fasrun-brand-200);
 }
 .prm-toolbar {
   margin: 16px 0;
@@ -140,21 +140,21 @@
   white-space: nowrap;
 }
 [data-theme='light'] .prm-group button[data-granted='false'] {
-  background: #f9fafc;
-  border-color: #ebf0f5;
+  background: var(--fasrun-bg-canvas);
+  border-color: var(--fasrun-border-default);
 }
 [data-theme='light'] .prm-group button[data-granted='false'] code {
-  color: #626878;
+  color: var(--fasrun-color-text-muted);
 }
 [data-theme='light'] .prm-group button[data-granted='false'] :is(small, i) {
-  background: #f6f8fb;
-  border-color: #ebf0f5;
+  background: var(--fasrun-bg-subtle);
+  border-color: var(--fasrun-border-default);
 }
 [data-theme='light'] .prm-group button[data-granted='false'] i {
-  color: #b6c4d6;
+  color: var(--fasrun-color-text-muted);
 }
 [data-theme='light'] .prm-group button[data-granted='false'] :is(small, span > span) {
-  color: #627189;
+  color: var(--fasrun-color-text-muted);
 }
 .prm-group button > span {
   display: flex;
@@ -192,13 +192,13 @@
   color: var(--fasrun-color-text-secondary);
 }
 .prm-group [data-granted='true'] i {
-  background: #ecfdf5;
-  color: #059669;
-  border-color: #a7f3d0;
+  background: var(--fasrun-color-success-bg);
+  color: var(--fasrun-color-success-text);
+  border-color: var(--fasrun-color-success-border);
 }
 .prm-group button:is(:hover, :focus:not(:focus-visible)) {
-  border-color: #bfdbfe;
-  background: #eff6ff;
+  border-color: var(--fasrun-brand-200);
+  background: var(--fasrun-color-primary-weak);
   box-shadow: none;
 }
 [data-theme='dark'] .prm-group button:is(:hover, :focus:not(:focus-visible)) {

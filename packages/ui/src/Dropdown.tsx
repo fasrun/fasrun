@@ -8,6 +8,7 @@ export type DropdownItem =
   | {
       type?: 'item';
       key: string;
+      'data-testid'?: string;
       label: ReactNode;
       icon?: ReactNode;
       disabled?: boolean;
@@ -17,10 +18,11 @@ export type DropdownItem =
 export interface DropdownProps {
   children: ReactNode;
   items: readonly DropdownItem[];
+  description?: ReactNode;
   onSelect?: (key: string) => void;
   disabled?: boolean;
 }
-export function Dropdown({ children, items, onSelect, disabled }: DropdownProps) {
+export function Dropdown({ children, items, onSelect, disabled, description }: DropdownProps) {
   const id = useId();
   const [start, setStart] = useState<'first' | 'last' | null>(null);
   const enabled = !disabled && items.some((item) => item.type !== 'divider' && !item.disabled);
@@ -110,6 +112,7 @@ export function Dropdown({ children, items, onSelect, disabled }: DropdownProps)
                 type="button"
                 role="menuitem"
                 key={item.key}
+                data-testid={item['data-testid']}
                 tabIndex={-1}
                 disabled={item.disabled}
                 data-danger={item.danger}
@@ -124,6 +127,7 @@ export function Dropdown({ children, items, onSelect, disabled }: DropdownProps)
               </button>
             ),
           )}
+          {description && <small role="presentation">{description}</small>}
         </span>
       )}
     </span>

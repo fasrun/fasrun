@@ -15,7 +15,7 @@
   --fasrun-radius-full: 9999px;
   --fasrun-radius-xl: 12px;
   --fasrun-control-height-xs: 24px;
-  --fasrun-control-height-sm: 26px;
+  --fasrun-control-height-sm: 24px;
   --fasrun-control-height-md: 30px;
   --fasrun-control-height-lg: 36px;
   --fasrun-control-height: var(--fasrun-control-height-md);
@@ -132,6 +132,8 @@
   --fasrun-color-on-dark: #F8FAFC;
   --fasrun-color-on-dark-muted: #E2E8F0;
   --fasrun-bg-canvas: #F8FAFC;
+  --fasrun-surface-canvas: #F8FAFC;
+  --fasrun-text-primary: var(--fasrun-color-text-primary);
   --fasrun-color-bg: #F8FAFC;
   --fasrun-bg-surface: #FFFFFF;
   --fasrun-color-surface: #FFFFFF;
@@ -182,7 +184,7 @@
   --fasrun-radius-full: 9999px;
   --fasrun-radius-xl: 12px;
   --fasrun-control-height-xs: 24px;
-  --fasrun-control-height-sm: 26px;
+  --fasrun-control-height-sm: 24px;
   --fasrun-control-height-md: 30px;
   --fasrun-control-height-lg: 36px;
   --fasrun-control-height: var(--fasrun-control-height-md);
@@ -299,6 +301,8 @@
   --fasrun-color-on-dark: #F8FAFC;
   --fasrun-color-on-dark-muted: #E2E8F0;
   --fasrun-bg-canvas: #101014;
+  --fasrun-surface-canvas: #101014;
+  --fasrun-text-primary: var(--fasrun-color-text-primary);
   --fasrun-color-bg: #101014;
   --fasrun-bg-surface: #18181c;
   --fasrun-color-surface: #18181c;

@@ -1420,7 +1420,7 @@ describe('DS-1 design invariants', () => {
         };
         expect(result.failures).toEqual([]);
         expect(result.checks).toBeGreaterThan(10);
-        expect(result.rows).toEqual([24, 26, 30, 36, 24, 26, 30, 36].map((h) => Array<number>(7).fill(h)));
+        expect(result.rows).toEqual([24, 24, 30, 36, 24, 24, 30, 36].map((h) => Array<number>(7).fill(h)));
       } finally {
         rmSync(dir, { recursive: true, force: true, maxRetries: 3 });
       }

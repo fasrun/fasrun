@@ -31,7 +31,7 @@ import {
   RefreshCw,
   Copy,
   ChevronRight,
-  ChevronDown,
+  Dropdown,
   Input,
   Select,
 } from '@fasrun/ui';
@@ -484,7 +484,6 @@ function AuditChainPage({
     : ['user_action', 'execution', 'identity_permission', 'config_plugin'];
   const resources = platformOnly ? platformResources : orgResources;
   const kindLabel = (r: AuditResource) => (platformOnly && r === 'integration' ? '集成' : AUDIT_RESOURCE_LABELS[r]);
-  const menu = useRef<HTMLDetailsElement>(null);
   async function copy(row: Row) {
     try {
       await navigator.clipboard.writeText(
@@ -541,35 +540,18 @@ function AuditChainPage({
           >
             刷新
           </Button>
-          <details
-            ref={menu}
-            onKeyDown={(e) => {
-              if (e.key === 'Escape') e.currentTarget.open = false;
-            }}
-            onBlur={(e) => {
-              if (!e.currentTarget.contains(e.relatedTarget)) e.currentTarget.open = false;
-            }}
+          <Dropdown
+            description="按当前筛选条件导出，最多 1000 条。导出操作会写入审计链。"
+            items={(['csv', 'json'] as const).map((format) => ({
+              key: format,
+              'data-testid': 'c7-export-' + format + '-btn',
+              label: '导出脱敏 ' + format.toUpperCase(),
+              disabled: !valid || downloading || conditions !== applied || search !== keyword,
+              onSelect: () => handleExport(format),
+            }))}
           >
-            <summary>
-              导出 <ChevronDown size={14} />
-            </summary>
-            <div>
-              {(['csv', 'json'] as const).map((format) => (
-                <button
-                  key={format}
-                  data-testid={'c7-export-' + format + '-btn'}
-                  disabled={!valid || downloading || conditions !== applied || search !== keyword}
-                  onClick={() => {
-                    if (menu.current) menu.current.open = false;
-                    handleExport(format);
-                  }}
-                >
-                  导出脱敏 {format.toUpperCase()}
-                </button>
-              ))}
-              <small>按当前筛选条件导出，最多 1000 条。导出操作会写入审计链。</small>
-            </div>
-          </details>
+            导出
+          </Dropdown>
         </div>
       </header>
       <section className="audit-kpis" aria-label="审计统计">

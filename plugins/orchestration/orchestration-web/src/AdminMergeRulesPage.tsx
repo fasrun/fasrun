@@ -1,6 +1,8 @@
 // C12 Risk-Tiered Auto-Merge Rules Page: risk threshold & extra high-risk paths, observe->auto guard requiring observation records, 5 mandatory manual-approval guards, and observation revert/defect tracking + recent auto-approved list (SF-9 T009, D-4, D-8, R-orchestration-012, R-entry-010, TC-UI-009).
 import { useState } from 'react';
 import {
+  PageHeader,
+  Empty,
   Select,
   Textarea,
   Input,
@@ -11,6 +13,7 @@ import {
   ShieldCheck,
   TabularNumber,
 } from '@fasrun/ui';
+import { pageStyles } from './merge-rule-styles.js';
 
 export type MergeRuleModeView = 'observe' | 'auto' | 'disabled';
 
@@ -159,23 +162,19 @@ export const XINGHE_MERGE_ASSESSMENTS: readonly MergeRiskAssessmentView[] = [
 const DECISION_BADGE = {
   auto_approved: {
     text: '已按规则自动放行',
-    bg: 'var(--fasrun-color-success-bg)',
-    color: 'var(--fasrun-color-success)',
+    tone: 'success',
   },
   observed_candidate: {
     text: '观察命中候选（未合并）',
-    bg: 'var(--fasrun-color-info-bg)',
-    color: 'var(--fasrun-color-info)',
+    tone: 'info',
   },
   manual_required: {
     text: '强制人工审批',
-    bg: 'var(--fasrun-color-warning-bg)',
-    color: 'var(--fasrun-color-warning)',
+    tone: 'warning',
   },
   blocked_by_ai: {
     text: 'AI 严重阻断（走续修）',
-    bg: 'var(--fasrun-color-danger-bg)',
-    color: 'var(--fasrun-color-danger)',
+    tone: 'danger',
   },
 } as const;
 
@@ -231,10 +230,9 @@ export function AdminMergeRulesPage({
   };
 
   return (
-    <div data-testid="page-admin-merge-rules" style={{ display: 'grid', gap: 'var(--fasrun-space-4)' }}>
-      <header>
-        <h1 style={{ margin: 0, fontSize: '20px', fontWeight: 700 }}>风险分级合并</h1>
-      </header>
+    <div data-testid="page-admin-merge-rules" className="merge-rule-page">
+      <style>{pageStyles}</style>
+      <PageHeader title="风险分级合并" />
       <Alert className="ep-note">
         管理 {orgName} 的风险分级自动合并规则（确定性下限不可被 AI 调低，AI 评审意见永不计为人工批准）与观察可靠性追踪。
       </Alert>
@@ -243,14 +241,8 @@ export function AdminMergeRulesPage({
         <div
           role={banner.kind === 'error' ? 'alert' : 'status'}
           data-testid="c12-status-banner"
-          style={{
-            padding: '10px 14px',
-            borderRadius: 'var(--fasrun-radius, 3px)',
-            border: '1px solid var(--fasrun-color-border)',
-            backgroundColor: banner.kind === 'error' ? 'var(--fasrun-color-danger-bg)' : 'var(--fasrun-color-info-bg)',
-            color: banner.kind === 'error' ? 'var(--fasrun-color-danger)' : 'var(--fasrun-color-info)',
-            fontSize: '13px',
-          }}
+          className="merge-rule-banner"
+          data-error={banner.kind === 'error'}
         >
           {banner.text}
         </div>
@@ -268,19 +260,7 @@ export function AdminMergeRulesPage({
               '④ 命中 Fasfile 或团队追加的高风险路径',
               '⑤ 多仓库 PR 组任一 PR 未达标时整组拦截',
             ].map((guard) => (
-              <span
-                key={guard}
-                style={{
-                  padding: '4px 10px',
-                  borderRadius: 'var(--fasrun-radius-full)',
-                  backgroundColor: 'var(--fasrun-color-warning-bg)',
-                  color: 'var(--fasrun-color-warning)',
-                  fontWeight: 600,
-                  display: 'inline-flex',
-                  alignItems: 'center',
-                  gap: '4px',
-                }}
-              >
+              <span key={guard} className="merge-rule-guard">
                 <ShieldCheck size={13} aria-hidden="true" />
                 <span>{guard}</span>
               </span>
@@ -293,29 +273,20 @@ export function AdminMergeRulesPage({
           <p>团队阈值不得高于组织上限，切换自动模式前须具备已验证的观察记录。</p>
           {rules.length === 0 ? (
             <div className="ep-fields merge-empty">
-              暂无合并规则{save && <RuleEditor save={save} done={() => notify('info', '已初始化团队合并规则')} />}
+              <Empty compact title="暂无合并规则" />
+              {save && <RuleEditor save={save} done={() => notify('info', '已初始化团队合并规则')} />}
             </div>
           ) : (
             <ul className="ep-fields merge-rules">
               {rules.map((rule) => (
                 <li key={rule.id} data-testid={`c12-rule-row-${rule.id}`}>
-                  <div
-                    style={{
-                      display: 'flex',
-                      justifyContent: 'space-between',
-                      alignItems: 'center',
-                      flexWrap: 'wrap',
-                      gap: '8px',
-                    }}
-                  >
-                    <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
-                      <strong style={{ fontSize: '14px' }}>{rule.scopeLabel}</strong>
+                  <div className="merge-rule-head">
+                    <div className="merge-rule-scope">
+                      <strong className="merge-rule-name">{rule.scopeLabel}</strong>
                       <TabularNumber value={rule.version} />
-                      <span style={{ fontSize: '12px', color: 'var(--fasrun-color-text-secondary)' }}>
-                        仓库：{rule.repositoryPattern}
-                      </span>
+                      <span className="merge-rule-note">仓库：{rule.repositoryPattern}</span>
                     </div>
-                    <div style={{ display: 'flex', gap: '6px', flexWrap: 'wrap' }}>
+                    <div className="merge-rule-modes">
                       {save ? (
                         <strong>{{ observe: '观察模式', auto: '自动模式', disabled: '禁用' }[rule.mode]}</strong>
                       ) : (
@@ -323,9 +294,7 @@ export function AdminMergeRulesPage({
                           <Button
                             key={m}
                             variant={rule.mode === m ? (m === 'disabled' ? 'danger' : 'primary') : 'secondary'}
-                            style={
-                              m === 'disabled' && rule.mode !== m ? { color: 'var(--fasrun-color-danger)' } : undefined
-                            }
+                            className={m === 'disabled' && rule.mode !== m ? 'merge-disable' : undefined}
                             data-testid={`c12-rule-${rule.id}-mode-${m}`}
                             disabled={readOnly}
                             onClick={() => handleModeSwitch(rule, m)}
@@ -337,15 +306,7 @@ export function AdminMergeRulesPage({
                     </div>
                   </div>
 
-                  <div
-                    style={{
-                      display: 'flex',
-                      gap: '16px',
-                      flexWrap: 'wrap',
-                      fontSize: '12px',
-                      color: 'var(--fasrun-color-text-secondary)',
-                    }}
-                  >
+                  <div className="merge-rule-limits">
                     <span>
                       自动放行阈值：
                       <strong>
@@ -373,8 +334,8 @@ export function AdminMergeRulesPage({
                       done={() => notify('info', '已保存团队合并规则')}
                     />
                   ) : rule.id === rules[0]?.id ? (
-                    <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap', alignItems: 'center' }}>
-                      <label htmlFor="c12-extra-path-input" style={{ fontSize: '12px', fontWeight: 600 }}>
+                    <div className="merge-rule-paths">
+                      <label htmlFor="c12-extra-path-input" className="merge-rule-label">
                         追加高风险路径：
                       </label>
                       <Input
@@ -419,7 +380,7 @@ export function AdminMergeRulesPage({
                 {assessments.length === 0 && (
                   <tr>
                     <td className="merge-empty" colSpan={5}>
-                      暂无风险评估记录
+                      <Empty compact title="暂无风险评估记录" />
                     </td>
                   </tr>
                 )}
@@ -443,7 +404,7 @@ export function AdminMergeRulesPage({
                         ) : (
                           <TabularNumber value={`#${a.prNumber}`} />
                         )}
-                        <div style={{ fontSize: '12px', color: 'var(--fasrun-color-text-muted)' }}>{a.title}</div>
+                        <div className="merge-rule-meta">{a.title}</div>
                       </td>
                       <td>
                         {a.repository} · <strong>{a.autonomyLevel}</strong>
@@ -452,26 +413,17 @@ export function AdminMergeRulesPage({
                         <strong>
                           <TabularNumber value={a.finalScore} />
                         </strong>{' '}
-                        <span style={{ fontSize: '12px', color: 'var(--fasrun-color-text-muted)' }}>
+                        <span className="merge-rule-meta">
                           (<TabularNumber value={a.deterministicFloor} /> + <TabularNumber value={a.aiDelta} />)
                         </span>
                       </td>
                       <td>
-                        <span
-                          style={{
-                            fontSize: '11px',
-                            fontWeight: 600,
-                            padding: '2px 8px',
-                            borderRadius: 'var(--fasrun-radius-full)',
-                            backgroundColor: badge.bg,
-                            color: badge.color,
-                          }}
-                        >
+                        <span className="merge-rule-badge" data-tone={badge.tone}>
                           {badge.text}
                         </span>
-                        <div style={{ fontSize: '11px', color: 'var(--fasrun-color-text-muted)', marginTop: '3px' }}>
+                        <div className="merge-rule-reasons">
                           {a.guardTriggered ? (
-                            <span style={{ display: 'inline-flex', alignItems: 'center', gap: '4px' }}>
+                            <span className="merge-rule-reason">
                               <AlertTriangle size={12} aria-hidden="true" />
                               {a.guardTriggered}
                             </span>
@@ -481,19 +433,7 @@ export function AdminMergeRulesPage({
                         </div>
                       </td>
                       <td>
-                        <span
-                          style={{
-                            display: 'inline-flex',
-                            alignItems: 'center',
-                            gap: '4px',
-                            color:
-                              a.reverted || a.defectCount > 0
-                                ? 'var(--fasrun-color-danger)'
-                                : 'var(--fasrun-color-success)',
-                            fontSize: '12px',
-                            fontWeight: 600,
-                          }}
-                        >
+                        <span className="merge-rule-outcome" data-error={a.reverted || a.defectCount > 0}>
                           <CheckCircle2 size={13} aria-hidden="true" />
                           <span>
                             {a.reverted ? '已回退' : '0 回退'} · <TabularNumber value={a.defectCount} /> 缺陷
@@ -552,7 +492,7 @@ function RuleEditor({
   }
   return (
     <form
-      style={{ display: 'flex', gap: 14, flexWrap: 'wrap', alignItems: 'end' }}
+      className="merge-rule-editor"
       onSubmit={(e) => {
         e.preventDefault();
         void submit();
@@ -579,7 +519,7 @@ function RuleEditor({
           onChange={(e) => setThreshold(e.target.value)}
         />
       </label>
-      <label style={{ flex: '1 1 240px' }}>
+      <label className="merge-rule-field">
         额外高风险路径
         <Textarea rows={2} placeholder="每行一条" value={paths} onChange={(e) => setPaths(e.target.value)} />
       </label>
@@ -587,7 +527,7 @@ function RuleEditor({
         {rule ? '保存合并规则' : '初始化团队合并规则'}
       </Button>
       {error && (
-        <div role="alert" style={{ flexBasis: '100%', color: 'var(--fasrun-color-danger)' }}>
+        <div role="alert" className="merge-rule-error">
           {error}
         </div>
       )}

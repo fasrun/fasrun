@@ -2401,7 +2401,7 @@ function Workspace({
           path: '/specimen',
           title: '组件样张',
           requiredPermissions: [],
-          render: (ctx) => <UiSpecimenPage initialTheme={ctx.theme} />,
+          render: (ctx) => <UiSpecimenPage embedded initialTheme={ctx.theme} />,
         }),
       ],
     });
@@ -3944,7 +3944,7 @@ function Workspace({
                               navigate('/works/detail?' + params.toString());
                             }}
                           />
-                        ) : live && !admin && currentPath !== '/settings' ? (
+                        ) : live && !admin && currentPath !== '/settings' && currentPath !== '/specimen' ? (
                           <section>
                             <h1>{msg('当前页面暂不可用')}</h1>
                             <button type="button" onClick={() => navigate('/')}>

@@ -1,7 +1,7 @@
 // Scoped to the three report slots. The portal already supplies the outer gutters.
 export const insightStyles = `
-.ins-page{--ink:var(--fasrun-color-text-primary);--muted:var(--fasrun-color-text-muted);--line:var(--fasrun-border-default,var(--fasrun-color-border));--soft:var(--fasrun-bg-subtle);--surface:var(--fasrun-color-surface);--blue:var(--fasrun-color-accent);--textblue:#1d4ed8;--tint:#eff6ff;--amber:#b45309;--violet:#6d28d9;--green:#047857;--orangebg:#fffaf4;--r:var(--fasrun-radius,3px);width:100%;min-width:0;display:grid;grid-template-columns:minmax(0,1fr);align-content:start;gap:16px;font:400 13px/1.5 var(--fasrun-font-sans,system-ui);color:var(--ink);font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
-[data-theme=dark] .ins-page{--muted:#b1bfd4;--soft:var(--fasrun-color-surface-elevated);--line:var(--fasrun-color-border);--tint:#1a3051;--textblue:#91baff;--amber:#ffd18d;--green:#6ee7b7;--violet:#c4b5fd;--orangebg:#382613}
+.ins-page{--ink:var(--fasrun-color-text-primary);--muted:var(--fasrun-color-text-muted);--line:var(--fasrun-border-default,var(--fasrun-color-border));--soft:var(--fasrun-bg-subtle);--surface:var(--fasrun-color-surface);--blue:var(--fasrun-color-accent);--textblue:var(--fasrun-color-primary-hover);--tint:var(--fasrun-color-primary-weak);--amber:var(--fasrun-color-warning-text);--violet:var(--fasrun-color-waiting);--green:var(--fasrun-color-success-text);--orangebg:var(--fasrun-color-warning-bg);--r:var(--fasrun-radius,3px);width:100%;min-width:0;display:grid;grid-template-columns:minmax(0,1fr);align-content:start;gap:16px;font:400 13px/1.5 var(--fasrun-font-sans,system-ui);color:var(--ink);font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
+[data-theme=dark] .ins-page{--muted:var(--fasrun-color-text-muted);--soft:var(--fasrun-color-surface-elevated);--line:var(--fasrun-color-border);--tint:var(--fasrun-color-primary-weak);--textblue:var(--fasrun-color-primary-hover);--amber:var(--fasrun-color-warning-text);--green:var(--fasrun-color-success-text);--violet:var(--fasrun-color-waiting);--orangebg:var(--fasrun-color-warning-bg)}
 
 .ins-page,.ins-page *{box-sizing:border-box;min-width:0}
 .ins-page :is(.ip-line,.ip-between,.ip-head,.ip-switch){display:flex;align-items:center;gap:8px;flex-wrap:wrap}
@@ -27,14 +27,14 @@ export const insightStyles = `
 .ins-page h2,.ins-page h3{font-size:15px;font-weight:700;color:var(--ink);line-height:1.5;margin:0}
 .ins-page.ins-costs h3{font-size:14px}
 .ins-page :where(input:not([type=checkbox]),select,textarea,button):not(:where(.fr-date-picker *)){border-radius:var(--r);font-family:inherit;font-size:12.5px;font-weight:500;line-height:1.5;max-width:100%;padding:0 11px;color:var(--ink);background:var(--surface);border:1px solid var(--line);height:30px}
-.ins-page button:not(:where(.fr-date-picker *)){display:inline-flex;justify-content:center;align-items:center;gap:6px;cursor:pointer;box-shadow:0 1px 2px #0f172a08}
+.ins-page button:not(:where(.fr-date-picker *)){display:inline-flex;justify-content:center;align-items:center;gap:6px;cursor:pointer;box-shadow:0 1px 2px color-mix(in srgb,var(--fasrun-color-text-primary) 3%,transparent)}
 .ins-page button:disabled{opacity:.62;cursor:not-allowed}
 .ins-page button:not(:disabled):not(:where(.fr-date-picker *)):hover{background:var(--tint);color:var(--textblue)}
 .ins-page button:focus-visible,.ins-page summary:focus-visible{outline:2px solid var(--blue);outline-offset:1px}
 .ins-page button.ip-bare{background:none;border:0;box-shadow:none;padding:0;height:auto;color:inherit;font:inherit;text-align:left}
 .ins-page .ip-switch{background:var(--fasrun-color-surface-elevated);padding:2px;border-radius:var(--r);border:1px solid var(--line);gap:1px}
 .ins-page .ip-switch button{height:24px;padding:0 10px;color:var(--muted);background:transparent;border:0;box-shadow:none;font-size:12px;border-radius:var(--r)}
-.ins-page .ip-switch [aria-pressed=true]{background:var(--surface);color:var(--ink);font-weight:600;box-shadow:0 1px 3px #0f172a0e}
+.ins-page .ip-switch [aria-pressed=true]{background:var(--surface);color:var(--ink);font-weight:600;box-shadow:0 1px 3px color-mix(in srgb,var(--fasrun-color-text-primary) 6%,transparent)}
 .ins-page .ip-tag{display:inline-flex;align-items:center;gap:4px;font:500 11.5px/1.45 system-ui;padding:2px 7px;border-radius:var(--r);color:var(--muted);background:var(--soft);border:1px solid var(--line);vertical-align:middle}
 .ins-page .ip-box{background:var(--surface);border:1px solid var(--line);border-radius:var(--r);box-shadow:0 1px 3px rgb(15 23 42 / 4%)}
 .ins-page .ip-pad{padding:16px}
@@ -54,7 +54,7 @@ export const insightStyles = `
 .ins-page summary{cursor:pointer}
 .ins-page .ip-link{color:var(--textblue);font-weight:600}
 .ins-page .ip-popup{position:relative}
-.ins-page .ip-menu{position:absolute;top:calc(100% + 6px);left:0;width:min(280px,80vw);z-index:5;max-height:330px;overflow:auto;background:var(--surface);border:1px solid var(--line);padding:12px;border-radius:var(--r);box-shadow:0 8px 30px #0f172a20}
+.ins-page .ip-menu{position:absolute;top:calc(100% + 6px);left:0;width:min(280px,80vw);z-index:5;max-height:330px;overflow:auto;background:var(--surface);border:1px solid var(--line);padding:12px;border-radius:var(--r);box-shadow:0 8px 30px color-mix(in srgb,var(--fasrun-color-text-primary) 13%,transparent)}
 .ins-page .ip-menu label{display:flex;align-items:center;gap:7px;padding:6px;cursor:pointer}
 .ins-page .ip-bars{display:flex;align-items:stretch;gap:6px;height:198px;margin-top:15px;border-bottom:1px solid var(--line)}
 .ins-page .ip-bars button{flex:1;display:flex;flex-direction:column;justify-content:flex-end;height:100%;gap:5px}
@@ -87,8 +87,8 @@ export const insightStyles = `
 .ins-analytics .ip-stat .ip-number small{font-size:15px;color:inherit;font-weight:600}
 
 .ins-analytics .ip-legend{gap:14px}
-.ins-analytics .ip-legend i{display:inline-block;width:9px;height:9px;border-radius:3px;background:#2563eb;margin-right:6px}
-.ins-analytics .ip-stage-times .ip-legend small+small i{background:#ea580c}
+.ins-analytics .ip-legend i{display:inline-block;width:9px;height:9px;border-radius:3px;background:var(--fasrun-color-primary);margin-right:6px}
+.ins-analytics .ip-stage-times .ip-legend small+small i{background:var(--fasrun-color-needs-human)}
 .ins-analytics .ip-stage-times{gap:8px;align-content:space-between}
 .ins-analytics .ip-stage-times button.ip-stage{grid-template-columns:74px 1fr 49px 35px;color:var(--muted);font-size:12.5px;font-weight:500}
 .ins-analytics .ip-stage b,.ins-analytics .ip-stage small{text-align:right;white-space:nowrap}
@@ -97,33 +97,33 @@ export const insightStyles = `
 .ins-analytics .ip-meter{border-radius:10px}
 .ins-analytics .ip-stage .ip-meter{height:10px;min-width:0}
 .ins-analytics .ip-stage[data-nonzero=true] .ip-meter i{min-width:9px}
-.ins-analytics .ip-stage[data-peak=true] .ip-meter i{background:linear-gradient(90deg,#ea580c,#f97316)!important}
+.ins-analytics .ip-stage[data-peak=true] .ip-meter i{background:linear-gradient(90deg,var(--fasrun-color-needs-human),var(--fasrun-color-needs-human))!important}
 .ins-analytics .ip-note{display:flex;align-items:center;color:var(--muted);background:var(--soft);padding:9px 12px;border:1px solid var(--line);border-radius:10px;gap:7px;font-size:11.5px;margin-top:6px}
 .ins-analytics .ip-note svg,.ins-analytics .ip-note button{flex:none}
 .ins-analytics .ip-note button{margin-left:auto;height:26px;border-radius:7px;font-size:11px}
-.ins-analytics .ip-note.ip-peak{background:var(--orangebg);color:var(--amber);border-color:color-mix(in srgb,#fb923c 50%,var(--line))}
+.ins-analytics .ip-note.ip-peak{background:var(--orangebg);color:var(--amber);border-color:color-mix(in srgb,var(--fasrun-color-needs-human) 50%,var(--line))}
 .ins-analytics .ip-throughput{display:flex;flex-direction:column;overflow-x:auto}
 .ins-analytics .ip-throughput .ip-bars{position:relative;flex:1;min-height:190px;height:auto;margin-bottom:30px;gap:0}
 .ins-analytics .ip-throughput .ip-bars button{position:relative;height:auto;font-size:12px;color:var(--muted);justify-content:end;gap:6px;padding:0}
 .ins-analytics .ip-throughput .ip-bars button:hover{background:none;color:var(--textblue)}
 .ins-analytics .ip-bars button:hover i{filter:brightness(.9)}
-.ins-analytics .ip-bars i{background:linear-gradient(#2563eb,#3b82f6);width:min(34px,72%);border-radius:7px 7px 2px 2px;z-index:1}
-.ins-analytics i.ip-current{background:repeating-linear-gradient(135deg,#93c5fd 0 4px,#bfdbfe 4px 8px);border:1px dashed #60a5fa}
+.ins-analytics .ip-bars i{background:linear-gradient(var(--fasrun-color-primary),var(--fasrun-color-primary));width:min(34px,72%);border-radius:7px 7px 2px 2px;z-index:1}
+.ins-analytics i.ip-current{background:repeating-linear-gradient(135deg,var(--fasrun-color-primary-hover) 0 4px,var(--fasrun-brand-200) 4px 8px);border:1px dashed var(--fasrun-color-primary)}
 .ins-analytics .ip-bars small{position:absolute;top:calc(100% + 5px);white-space:nowrap;font-size:11px}
 .ins-analytics .ip-bars [data-active=true] small{color:var(--textblue);font-weight:700}
 .ins-analytics .ip-bars b{z-index:2;background:var(--surface);padding-inline:2px}
-.ins-analytics .ip-mean{position:absolute;right:0;left:0;border-bottom:1px dashed #60a5fa;color:var(--textblue);font-size:11px;text-align:right;pointer-events:none;font-weight:600}
+.ins-analytics .ip-mean{position:absolute;right:0;left:0;border-bottom:1px dashed var(--fasrun-color-primary);color:var(--textblue);font-size:11px;text-align:right;pointer-events:none;font-weight:600}
 .ins-analytics .ip-mean span{position:relative;z-index:3;background:var(--surface);padding-inline:4px;border-radius:3px}
 .ins-analytics .ip-funnel .ip-tag,.ins-analytics .ip-funnel>small b{color:var(--green)}
-.ins-analytics .ip-funnel .ip-tag{background:color-mix(in srgb,#10b981 9%,var(--surface));border-color:color-mix(in srgb,#10b981 35%,var(--line));border-radius:6px}
+.ins-analytics .ip-funnel .ip-tag{background:color-mix(in srgb,var(--fasrun-color-success) 9%,var(--surface));border-color:color-mix(in srgb,var(--fasrun-color-success) 35%,var(--line));border-radius:6px}
 .ins-analytics .ip-funnel button.ip-bare{display:grid;grid-template-columns:1fr;width:100%;margin-top:11px;font-size:12.5px;font-weight:500}
 .ins-analytics .ip-funnel button>span:first-child{display:flex;gap:8px;align-items:center}
 .ins-analytics .ip-funnel button svg{color:var(--muted)}
-.ins-analytics .ip-funnel button em{font:500 11px/1.5 var(--fasrun-font-sans);padding:0 6px;background:var(--orangebg);color:var(--amber);border:1px solid #f59e0b66;border-radius:5px;margin-left:auto}
+.ins-analytics .ip-funnel button em{font:500 11px/1.5 var(--fasrun-font-sans);padding:0 6px;background:var(--orangebg);color:var(--amber);border:1px solid color-mix(in srgb,var(--fasrun-color-warning) 40%,transparent);border-radius:5px;margin-left:auto}
 .ins-analytics .ip-funnel button span:not(:has(em)) b{margin-left:auto}
 .ins-analytics .ip-funnel button .ip-meter{height:9px}
-.ins-analytics .ip-funnel button .ip-meter i{background:linear-gradient(90deg,#2563eb,#60a5fa)}
-.ins-analytics .ip-funnel button:last-of-type .ip-meter i{background:linear-gradient(90deg,#059669,#10b981)}
+.ins-analytics .ip-funnel button .ip-meter i{background:linear-gradient(90deg,var(--fasrun-color-primary),var(--fasrun-color-primary))}
+.ins-analytics .ip-funnel button:last-of-type .ip-meter i{background:linear-gradient(90deg,var(--fasrun-color-success),var(--fasrun-color-success))}
 .ins-analytics .ip-funnel .ip-note{margin-top:15px}
 .ins-analytics .ip-pass-table{overflow:hidden}
 .ins-analytics .ip-pass-table>.ip-between{padding:12px}
@@ -134,9 +134,9 @@ export const insightStyles = `
 .ins-analytics .ip-pass{display:grid;grid-template-columns:minmax(64px,140px) 44px;gap:12px;align-items:center}
 .ins-analytics .ip-pass .ip-meter{height:8px;max-width:none!important}
 .ins-analytics .ip-pass[data-level=high]{color:var(--green)}
-.ins-analytics .ip-pass[data-level=high] i{background:#10b981}
+.ins-analytics .ip-pass[data-level=high] i{background:var(--fasrun-color-success)}
 .ins-analytics .ip-pass[data-level=low]{color:var(--amber)}
-.ins-analytics .ip-pass[data-level=low] i{background:#ea580c;min-width:4px}
+.ins-analytics .ip-pass[data-level=low] i{background:var(--fasrun-color-needs-human);min-width:4px}
 @media(max-width:700px){.ins-analytics .ip-stage-times button.ip-stage{grid-template-columns:58px 1fr 38px 33px;gap:6px}.ins-analytics .ip-bars small{font-size:9px}.ins-analytics .ip-note{flex-wrap:wrap}}
 .ins-costs .ip-cost-content{flex:1 1 auto;min-height:0;overflow:auto;overscroll-behavior:contain}
 .ins-costs .ip-cost-content>section,.ins-costs .ip-cost-content>div>section{border:0;border-radius:0;box-shadow:none}
@@ -164,10 +164,10 @@ export const insightStyles = `
 .ins-costs .ip-sub-list{max-height:86px;overflow:auto;display:grid;gap:4px}
 .ins-costs .ip-sub-list>small,.ins-costs .ip-sub-list button{border:1px dashed color-mix(in srgb,var(--violet) 25%,var(--surface));padding:8px 10px;border-radius:8px;height:auto}
 .ins-costs .ip-sub-list>div:empty{display:none}
-.ins-costs .ip-team-budget .ip-cost-icon{color:var(--green);background:color-mix(in srgb,#10b981 9%,var(--surface))}
+.ins-costs .ip-team-budget .ip-cost-icon{color:var(--green);background:color-mix(in srgb,var(--fasrun-color-success) 9%,var(--surface))}
 .ins-costs .ip-team-budget button,.ins-costs .ip-work-costs .ip-empty button{height:25px;font-size:11.5px;padding-inline:9px;border-radius:7px}
 .ins-costs .ip-warning{position:relative;margin:10px 0 26px;color:var(--amber);font:500 11px/1.5 var(--fasrun-font-sans)}
-.ins-costs .ip-warning>i{position:absolute;left:var(--threshold);top:-1px;width:2px;height:22px;background:#f97316}
+.ins-costs .ip-warning>i{position:absolute;left:var(--threshold);top:-1px;width:2px;height:22px;background:var(--fasrun-color-needs-human)}
 .ins-costs .ip-warning>span:last-child{position:absolute;left:clamp(32px,var(--threshold),100% - 32px);top:9px;transform:translateX(-50%);white-space:nowrap}
 .ins-costs .ip-warning+.ip-between{font-size:12px;color:var(--muted)}
 .ins-costs .ip-warning+.ip-between b{color:var(--ink)}
@@ -180,7 +180,7 @@ export const insightStyles = `
 .ins-costs .ip-totals>div+div{border-left:1px solid var(--line)}
 .ins-costs .ip-totals b{font:700 19px/1.5 var(--mono)}
 .ins-costs .ip-totals span,.ip-budget-badges span{background:var(--soft);padding:1px 5px;border-radius:4px;font-size:11px;color:var(--muted);margin-left:6px;white-space:nowrap}
-.ins-costs .ip-totals>div:nth-child(3) span{color:var(--green);background:color-mix(in srgb,#10b981 8%,var(--surface))}
+.ins-costs .ip-totals>div:nth-child(3) span{color:var(--green);background:color-mix(in srgb,var(--fasrun-color-success) 8%,var(--surface))}
 .ins-costs .ip-totals small:last-child,.ins-costs .ip-executor small,.ins-costs .ip-plot small{color:var(--subtle);font-size:11px}
 .ins-costs .ip-plot{overflow-x:auto;padding:16px 12px 35px;font:400 11.5px/1.5 var(--fasrun-font-sans);color:var(--muted)}
 .ins-costs .ip-plot i{border-radius:2px;width:8px;height:8px;margin-right:5px;vertical-align:0}
@@ -223,7 +223,7 @@ export const insightStyles = `
 .ip-budget-fields section{background:var(--surface);border:1px solid var(--line);padding:15px 16px;border-radius:12px;margin-bottom:14px}
 .ip-budget-fields b{display:flex;align-items:center;gap:7px;font-size:13px}
 .ip-budget-fields b span{margin-left:auto}
-.ip-budget-fields b span:not(.ip-tag){color:#047857;background:#ecfdf5;border-color:#a7f3d0}
+.ip-budget-fields b span:not(.ip-tag){color:var(--fasrun-color-success-text);background:var(--fasrun-color-success-bg);border-color:var(--fasrun-color-success-border)}
 .ip-budget-fields label{display:grid;gap:6px;margin:12px 0 6px;font-size:12px;font-weight:600}
 .ip-budget-fields input{border-radius:8px;padding:6px 10px;height:32px;border:1px solid var(--line);background:var(--surface);color:var(--ink);font:13px var(--fasrun-font-mono)}
 .ip-budget-fields input:disabled{color:var(--muted);background:var(--soft)}
@@ -233,7 +233,7 @@ export const insightStyles = `
 @media(max-width:700px){.ins-costs .ip-tools>.ip-line{width:100%}.ins-costs .ip-work-total{grid-template-columns:1fr 1fr}.ins-costs .ip-chart{margin-left:39px}.ins-costs .ip-chart button small{font-size:9px}.ins-costs .ip-efficiency{grid-template-columns:1fr}.ins-costs .ip-model-list{flex-basis:auto}.ins-costs .ip-totals>div{padding:8px}}
 .ins-page .ip-tools{padding:9px 20px;min-height:49px;gap:10px;border-block:1px solid var(--line)}
 .ins-activity .ip-live{display:inline-flex;align-items:center;gap:6px;white-space:nowrap;font-size:12px;color:var(--muted)}
-.ins-activity .ip-live::before{content:"";width:7px;height:7px;border-radius:50%;background:#10b981;box-shadow:0 0 0 3px rgb(16 185 129 / 18%)}
+.ins-activity .ip-live::before{content:"";width:7px;height:7px;border-radius:50%;background:var(--fasrun-color-success);box-shadow:0 0 0 3px rgb(16 185 129 / 18%)}
 .ins-activity .ip-live[data-error=true]{color:var(--fasrun-color-danger)}
 .ins-activity .ip-live[data-error=true]::before{background:currentColor;box-shadow:none}
 .ins-page .ip-head button.fr-select{width:120px;height:30px;justify-content:space-between}
@@ -289,7 +289,7 @@ export const insightStyles = `
 .ins-activity .ip-kind{background:var(--fasrun-bg-subtle);font-family:inherit;font-weight:500;font-size:11px}
 .ins-activity :is(.ip-work-key,.ip-kind[data-kind=部署]){color:var(--textblue);background:var(--tint);border-color:color-mix(in srgb,var(--blue) 18%,var(--surface))}
 .ins-activity .ip-kind:is([data-kind=规格],[data-kind=评审]){background:color-mix(in srgb,var(--green) 8%,var(--surface));color:var(--green)}
-.ins-activity .ip-answer{font-family:inherit;color:var(--amber);background:var(--orangebg);border-color:color-mix(in srgb,#f97316 36%,var(--surface));font-weight:500;white-space:nowrap}
+.ins-activity .ip-answer{font-family:inherit;color:var(--amber);background:var(--orangebg);border-color:color-mix(in srgb,var(--fasrun-color-needs-human) 36%,var(--surface));font-weight:500;white-space:nowrap}
 .ins-activity button.ip-event{--row-inset:18px;--dot-size:30px;--dot-top:13px;position:relative;display:flex;align-items:flex-start;width:100%;padding:var(--dot-top) var(--row-inset) 12px;gap:13px;min-height:71px;border-radius:0;border-bottom:1px solid var(--subline);color:var(--fasrun-color-text-muted,var(--muted));--tone:var(--textblue);--accent:var(--tone)}
 
 .ins-activity [data-grouped=true] .ip-event:last-child{border-bottom:0}
@@ -301,12 +301,12 @@ export const insightStyles = `
 .ins-activity button.ip-event:focus-visible{outline:2px solid var(--blue);outline-offset:-2px}
 .ins-activity .ip-event:is([data-tone=completed],[data-tone=部署]){--tone:var(--green)}
 .ins-activity .ip-event[data-tone=started]{--tone:var(--violet)}
-.ins-activity .ip-event[data-tone=failed]{--tone:var(--fasrun-color-danger,#dc2626)}
+.ins-activity .ip-event[data-tone=failed]{--tone:var(--fasrun-color-danger)}
 .ins-activity .ip-event[data-tone=cancelled]{--tone:var(--muted);--accent:var(--line)}
 .ins-activity .ip-event[data-tone=question]{--tone:var(--amber)}
-.ins-activity .ip-event[data-pending=true]{--accent:#f97316}
+.ins-activity .ip-event[data-pending=true]{--accent:var(--fasrun-color-needs-human)}
 .ins-activity .ip-event .ip-dot{position:relative;border-radius:50%;width:var(--dot-size);height:var(--dot-size);color:var(--tone);background:color-mix(in srgb,var(--tone) 7%,var(--surface));border-color:color-mix(in srgb,var(--tone) 24%,var(--surface))}
-.ins-activity .ip-event[data-pending=true] .ip-dot:after{content:"";position:absolute;right:0;top:0;width:5px;height:5px;background:#f97316;border-radius:50%;box-shadow:0 0 0 1.5px var(--surface)}
+.ins-activity .ip-event[data-pending=true] .ip-dot:after{content:"";position:absolute;right:0;top:0;width:5px;height:5px;background:var(--fasrun-color-needs-human);border-radius:50%;box-shadow:0 0 0 1.5px var(--surface)}
 /* Each row paints its own segments so hover backgrounds never cover a neighbour's connector. */
 .ins-activity .ip-event+.ip-event::before,
 .ins-activity .ip-event[data-last=false]::after{content:"";position:absolute;left:calc(var(--row-inset) + var(--dot-size) / 2 - 1px);width:2px;pointer-events:none;background:var(--line)}

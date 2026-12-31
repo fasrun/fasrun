@@ -21,6 +21,7 @@ export const PRIMITIVE_CSS = `
 .fr-tooltip{max-width:min(300px,calc(100vw - 12px));overflow-wrap:anywhere;background:var(--fasrun-bg-tooltip);color:var(--fasrun-color-text-inverse);border:0;padding:var(--fasrun-space-1) var(--fasrun-space-2);font-size:var(--fasrun-font-size-sm)}
 .fr-dropdown-menu{min-width:min(144px,90vw);max-width:calc(100vw - 12px);padding:var(--fasrun-space-1);background:var(--fasrun-bg-surface);color:var(--fasrun-color-text-primary);border:1px solid var(--fasrun-border-default)}
 .fr-dropdown-menu [role=separator]{display:block;margin-block:var(--fasrun-space-1);border-top:1px solid var(--fasrun-border-default)}
+.fr-dropdown-menu>small{display:block;max-width:220px;white-space:normal;padding:var(--fasrun-space-2);font-size:var(--fasrun-font-size-xs);color:var(--fasrun-color-text-secondary);border-top:1px solid var(--fasrun-border-subtle)}
 .fr-dropdown-menu button{display:flex;align-items:center;gap:var(--fasrun-space-2);width:100%;padding:var(--fasrun-space-1) var(--fasrun-space-2);min-height:var(--fasrun-control-height);font:inherit;cursor:pointer;border:0;border-radius:var(--fasrun-radius);color:inherit;background:transparent}
 .fr-dropdown-menu button:enabled:is(:hover,:focus){background:var(--fasrun-bg-hover)}
 .fr-dropdown-menu button:focus-visible,.fr-tooltip-anchor:focus-visible{outline:2px solid var(--fasrun-border-focus);outline-offset:-2px}
