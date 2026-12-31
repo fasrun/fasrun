@@ -1,3 +1,4 @@
+export { FormLabel, type FormLabelProps } from './FormLabel.js';
 export { Badge, type BadgeProps } from './Badge.js';
 export { Guidance, type GuidanceProps } from './Guidance.js';
 export { Tag, TAG_COLORS, type TagColor, type TagProps } from './Tag.js';
@@ -36,6 +37,8 @@ export {
   SlideOverDrawer,
   ProviderDrawerHeading,
   Dialog,
+  Modal,
+  type ModalProps,
   ConfirmDialog,
   type ShellToast,
   Button,
@@ -95,3 +98,6 @@ export { PageCreateAction, PageToolbar } from './PageCreateAction.js';
 export { PullRequestLink } from './PullRequestLink.js';
 export { WorkDetailLink, WorkNavigation } from './WorkDetailLink.js';
 export { isSearchShortcut } from './searchShortcut.js';
+export * from './Link.js';
+export * from './Popconfirm.js';
+export * from './Filter.js';

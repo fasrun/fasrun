@@ -1,8 +1,11 @@
+import { FormLabel } from './FormLabel.js';
+import { Alert } from './Alert.js';
+import { ChevronDown, ChevronUp } from 'lucide-react';
 import { Badge } from './Badge.js';
 import { Input } from './Input.js';
 import { useFasrunLocale } from './locale.js';
 // Core reusable accessible UI primitives built on --fasrun-* tokens (SF-7 T001, D-1, R-platform-019).
-import { buttonMetrics, type FormSize } from './forms.js';
+import { buttonMetrics, type ButtonSize } from './forms.js';
 import { animateDrawerExit } from './drawer-motion.js';
 import { createPortal } from 'react-dom';
 import { createContext, useContext, useState, useEffect, useLayoutEffect, useRef, useId } from 'react';
@@ -73,62 +76,56 @@ export function FasrunThemeProvider({ theme, children }: FasrunThemeProviderProp
 }
 
 export interface ButtonProps extends ButtonHTMLAttributes<HTMLButtonElement> {
-  readonly size?: FormSize;
+  readonly size?: ButtonSize;
+  readonly startIcon?: ReactNode;
+  readonly endIcon?: ReactNode;
   readonly iconOnly?: boolean;
-  readonly variant?: 'primary' | 'secondary' | 'ghost' | 'danger';
+  readonly variant?:
+    | 'primary'
+    | 'secondary'
+    | 'ghost'
+    | 'danger'
+    | 'danger-outline'
+    | 'default'
+    | 'dashed'
+    | 'rimless'
+    | 'link'
+    | 'shadow';
 }
 
 export function Button({
   size = 'md',
   iconOnly = false,
-  variant = 'secondary',
+  variant = 'default',
   type = 'button',
   style,
+  className,
+  startIcon,
+  endIcon,
   children,
   ...rest
 }: ButtonProps) {
-  const palette = {
-    primary: {
-      bg: 'var(--fasrun-color-accent)',
-      fg: 'var(--fasrun-color-accent-contrast)',
-      border: 'transparent',
-    },
-    secondary: {
-      bg: 'var(--fasrun-color-surface)',
-      fg: 'var(--fasrun-color-text-primary)',
-      border: 'var(--fasrun-color-border)',
-    },
-    ghost: {
-      bg: 'transparent',
-      fg: 'var(--fasrun-color-text-secondary)',
-      border: 'transparent',
-    },
-    danger: {
-      bg: 'var(--fasrun-color-danger)',
-      fg: '#ffffff',
-      border: 'transparent',
-    },
-  }[variant];
-
   return (
     <button
-      type={type}
-      data-fasrun-button-variant={variant}
-      data-icon-only={iconOnly || undefined}
-      style={{
-        display: 'inline-flex',
-        alignItems: 'center',
-        justifyContent: 'center',
-        ...buttonMetrics(size, iconOnly),
-        border: `1px solid ${palette.border}`,
-        backgroundColor: palette.bg,
-        color: palette.fg,
-        cursor: rest.disabled ? 'not-allowed' : 'pointer',
-        ...style,
-      }}
       {...rest}
+      type={type}
+      className={['fr-btn', className].filter(Boolean).join(' ')}
+      data-fasrun-button-variant={variant}
+      data-button-size={size}
+      data-icon-only={iconOnly || undefined}
+      style={{ ...buttonMetrics(size, iconOnly), ...style }}
     >
+      {startIcon && (
+        <span aria-hidden="true" className="fr-btn-icon">
+          {startIcon}
+        </span>
+      )}
       {children}
+      {endIcon && (
+        <span aria-hidden="true" className="fr-btn-icon">
+          {endIcon}
+        </span>
+      )}
     </button>
   );
 }
@@ -579,7 +576,7 @@ function OverlayContent({
               size={drawer || subtitle ? 'sm' : 'xs'}
               className={drawer ? 'fr-drawer-close' : 'fr-dialog-close'}
               iconOnly
-              variant="ghost"
+              variant="rimless"
               disabled={closeDisabled}
               aria-label={closeLabel ?? (locale === 'en' ? 'Close ' : locale === 'zh-TW' ? '關閉' : '关闭') + title}
               onClick={onClose}
@@ -626,7 +623,7 @@ export function ProviderDrawerHeading({
 
 // Panel drawers own their content padding and scroll region, including custom headings.
 type OverlayLayout = 'standard' | 'panel';
-type DialogSize = 'medium' | 'large' | 'wide';
+type DialogSize = 'compact' | 'medium' | 'large' | 'wide';
 type DrawerSize = 'navigation' | 'preview' | 'detail' | 'sm' | 'md' | 'lg' | 'notifications';
 export function SlideOverDrawer(
   props: OverlayProps & {
@@ -640,38 +637,85 @@ export function SlideOverDrawer(
 ) {
   return <Overlay {...props} drawer />;
 }
-export function Dialog(
-  props: OverlayProps & {
-    fullscreen?: boolean;
-    layout?: OverlayLayout;
-    icon?: ReactNode;
-    actions?: ReactNode;
-    footer?: ReactNode;
-    large?: boolean;
-    size?: DialogSize;
-  },
-) {
-  return <Overlay {...props} />;
+export type ModalProps = OverlayProps & {
+  pagination?: { current: number; total: number; onChange: (page: number) => void };
+  fullscreen?: boolean;
+  layout?: OverlayLayout;
+  icon?: ReactNode;
+  actions?: ReactNode;
+  footer?: ReactNode;
+  large?: boolean;
+  size?: DialogSize;
+};
+export function Dialog({ pagination, actions, ...props }: ModalProps) {
+  const en = useFasrunLocale() === 'en';
+  return (
+    <Overlay
+      {...props}
+      actions={
+        <>
+          {actions}
+          {pagination && (
+            <>
+              <Button
+                iconOnly
+                size="sm"
+                aria-label={en ? 'Next' : '下一项'}
+                disabled={pagination.current >= pagination.total}
+                onClick={() => pagination.onChange(pagination.current + 1)}
+              >
+                <ChevronDown size={14} />
+              </Button>
+              <span aria-live="polite">
+                {pagination.current}/{pagination.total}
+              </span>
+              <Button
+                iconOnly
+                size="sm"
+                aria-label={en ? 'Previous' : '上一项'}
+                disabled={pagination.current <= 1}
+                onClick={() => pagination.onChange(pagination.current - 1)}
+              >
+                <ChevronUp size={14} />
+              </Button>
+            </>
+          )}
+        </>
+      }
+    />
+  );
 }
+export const Modal = Dialog;
 export function ConfirmDialog({
   onConfirm,
   word,
   danger,
   confirmLabel,
+  tone,
   ...props
-}: OverlayProps & { onConfirm: () => void; word?: string; danger?: boolean; confirmLabel?: string }) {
+}: OverlayProps & {
+  onConfirm: () => void;
+  word?: string;
+  danger?: boolean;
+  tone?: 'info' | 'warning' | 'danger';
+  confirmLabel?: string;
+}) {
   const locale = useFasrunLocale();
   const [value, setValue] = useState('');
+  const inputId = useId();
+  const Icon = tone === 'info' ? Info : tone === 'warning' ? AlertTriangle : CircleAlert;
+  const simple = tone && !word;
   return (
     <Overlay
       {...props}
+      {...(simple ? { layout: 'panel', className: 'fr-confirm ' + (props.className ?? '') } : {})}
       footer={
         <>
           <Button disabled={props.closeDisabled} onClick={props.onClose}>
             {locale === 'en' ? 'Cancel' : '取消'}
           </Button>
           <Button
-            variant={danger || word ? 'danger' : 'primary'}
+            variant={danger || word || tone === 'danger' ? 'danger' : 'primary'}
             disabled={props.closeDisabled || (!!word && word !== value)}
             onClick={onConfirm}
           >
@@ -680,19 +724,36 @@ export function ConfirmDialog({
         </>
       }
     >
-      {props.children}
+      {simple ? (
+        <div className="fr-confirm-summary" data-tone={tone}>
+          <Icon size={22} />
+          <strong>{props.title}</strong>
+          <div>{props.children}</div>
+        </div>
+      ) : word ? (
+        <Alert tone="warning">{props.children}</Alert>
+      ) : (
+        props.children
+      )}
       {word && (
         <div data-fasrun-form="">
-          <label className="field-group">
-            <span className="field-label">
+          <div className="field-group" style={{ paddingTop: 20 }}>
+            <FormLabel required htmlFor={inputId}>
               {locale === 'en'
                 ? 'Type “' + word + '” to confirm'
                 : locale === 'zh-TW'
                   ? '輸入「' + word + '」以確認'
                   : '输入「' + word + '」以确认'}
-            </span>
-            <Input autoComplete="off" value={value} onChange={(e) => setValue(e.target.value)} />
-          </label>
+            </FormLabel>
+            <Input
+              id={inputId}
+              data-initial-focus=""
+              required
+              autoComplete="off"
+              value={value}
+              onChange={(e) => setValue(e.target.value)}
+            />
+          </div>
         </div>
       )}
     </Overlay>

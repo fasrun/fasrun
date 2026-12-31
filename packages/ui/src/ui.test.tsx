@@ -25,6 +25,12 @@ import {
   animateDrawerExit,
   overflowTooltip,
   Dialog,
+  ConfirmDialog,
+  Link,
+  Filter,
+  FormLabel,
+  Popconfirm,
+  type FilterGroup,
   Input,
   NumberInput,
   DatePicker,
@@ -372,9 +378,9 @@ describe('TC-UI-001 @fasrun/ui design tokens, 17+6 status badges, specimen page 
     );
     try {
       const buttons = Array.from(container.querySelectorAll('button'));
-      expect(buttons.map((b) => b.style.height)).toEqual(['36px', '32px', '28px']);
-      expect(buttons.map((b) => b.style.fontSize)).toEqual(['14px', '13px', '12px']);
-      expect(buttons[2]!.style.width).toBe('28px');
+      expect(buttons.map((b) => b.style.height)).toEqual(['30px', '26px', '24px']);
+      expect(buttons.map((b) => b.style.fontSize)).toEqual(['14px', '12px', '12px']);
+      expect(buttons[2]!.style.width).toBe('24px');
       expect(FASRUN_TOKENS_CSS).toContain('--fasrun-control-height: 36px');
     } finally {
       unmount();
@@ -1055,4 +1061,193 @@ describe('Shared form controls and feedback', () => {
       unmount();
     }
   });
+});
+
+it('labels controls and opens protected external links with both button icon slots', () => {
+  const { container, unmount } = renderElement(
+    <>
+      <FormLabel required htmlFor="topic" help="帮助内容">
+        标题
+      </FormLabel>
+      <Input id="topic" />
+      <Button startIcon="+" endIcon="↓" variant="danger-outline">
+        选项
+      </Button>
+      <Link external inverse href="/todos">
+        查看
+      </Link>
+    </>,
+  );
+  try {
+    expect(container.querySelector('label')?.htmlFor).toBe('topic');
+    expect(container.querySelectorAll('.fr-btn-icon')).toHaveLength(2);
+    expect(container.querySelector('a')?.target).toBe('_blank');
+    expect(container.querySelector('a')?.rel).toContain('noopener');
+    expect(container.querySelector('.fr-form-star')).toBeTruthy();
+  } finally {
+    unmount();
+  }
+});
+
+it('edits AND conditions, removes an OR group by tag and clears filters', () => {
+  function Demo() {
+    const [groups, set] = useState<FilterGroup[]>([]);
+    return (
+      <Filter
+        fields={[{ key: 'name', type: 'text', label: '名称' }]}
+        value={groups}
+        onValueChange={set}
+        resultCount={3}
+      />
+    );
+  }
+  const { container, unmount } = renderElement(<Demo />);
+  const click = (s: string) => act(() => container.querySelector<HTMLButtonElement>(s)!.click());
+  try {
+    click('.fr-filter>.fr-btn');
+    click('.fr-filter-add');
+    click('.fr-filter>.fr-btn');
+    expect(container.querySelectorAll('.fr-filter-row')).toHaveLength(3);
+    expect(container.querySelectorAll('.fr-filter-divider')).toHaveLength(1);
+    click('.fr-tag-remove');
+    click('.fr-tag-remove');
+    expect(container.querySelectorAll('.fr-filter-divider')).toHaveLength(0);
+    expect(container.querySelectorAll('.fr-filter-row')).toHaveLength(1);
+    click('.fr-filter-results>.fr-btn');
+    expect(container.querySelectorAll('.fr-filter-row')).toHaveLength(0);
+  } finally {
+    unmount();
+  }
+});
+
+it('selects ISO weeks and confirms date and seconds as a single local value', () => {
+  const changed = vi.fn();
+  const { container, unmount } = renderElement(
+    <>
+      <DatePicker mode="week" value="2020-W53" onValueChange={changed} />
+      <DatePicker showTime="seconds" value="2024-02-29 00:00:00" onValueChange={changed} />
+    </>,
+  );
+  const click = (s: string) => act(() => container.querySelector<HTMLElement>(s)!.click());
+  try {
+    click('input');
+    click('[aria-label="2020-12-31"]');
+    expect(changed).toHaveBeenCalledWith('2020-W53');
+    changed.mockClear();
+    click('[data-timed=true] input');
+    click('[aria-label="2024-02-28"]');
+    click('[aria-label="秒 09"]');
+    expect(changed).not.toHaveBeenCalled();
+    click('.fr-date-confirm');
+    expect(changed).toHaveBeenCalledWith('2024-02-28 00:00:09');
+    click('[data-timed=true] input');
+    const input = container.querySelector<HTMLInputElement>('[data-timed=true] input')!;
+    const type = (value: string) =>
+      act(() => {
+        Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(input, value);
+        input.dispatchEvent(new Event('input', { bubbles: true }));
+      });
+    type('2024-02-29 24:01:00');
+    expect(container.querySelector<HTMLButtonElement>('.fr-date-confirm')!.disabled).toBe(true);
+    type('2024-03-01 21:30:59');
+    click('.fr-date-confirm');
+    expect(changed).toHaveBeenLastCalledWith('2024-03-01 21:30:59');
+    click('.fr-date-clear');
+    expect(changed).toHaveBeenLastCalledWith('');
+  } finally {
+    unmount();
+  }
+});
+
+it('navigates year and month panels and applies range presets', () => {
+  const changed = vi.fn();
+  const { container, unmount } = renderElement(
+    <>
+      <DatePicker mode="month" value="2023-04" onValueChange={changed} />
+      <DateRangePicker presets value={['', '']} onValueChange={changed} />
+    </>,
+  );
+  const click = (s: string) => act(() => container.querySelector<HTMLElement>(s)!.click());
+  try {
+    click('input');
+    click('.fr-date-heading button:nth-child(2)');
+    click('.fr-date-period button:nth-child(6)');
+    click('.fr-date-period button:nth-child(7)');
+    click('.fr-date-confirm');
+    expect(changed).toHaveBeenCalledWith('2024-07');
+    click('[aria-label="开始日期"]');
+    click('.fr-date-presets button:nth-child(5)');
+    const dates = changed.mock.lastCall?.[0] as string[];
+    expect(dates[0]).toBe(dates[1]);
+  } finally {
+    unmount();
+  }
+});
+
+it('requires the confirmation word and cancels a popconfirm on Escape', () => {
+  const confirm = vi.fn(),
+    cancel = vi.fn();
+  const { container, unmount } = renderElement(
+    <>
+      <ConfirmDialog title="删除" word="确认删除" onClose={cancel} onConfirm={confirm}>
+        此操作无法撤销
+      </ConfirmDialog>
+      <Popconfirm title="确认？" arrow="left" onConfirm={confirm} onCancel={cancel}>
+        <Button>打开</Button>
+      </Popconfirm>
+    </>,
+  );
+  try {
+    const ok = container.querySelector<HTMLButtonElement>('footer button:last-child')!;
+    expect(ok.disabled).toBe(true);
+    const input = container.querySelector('input')!;
+    act(() => {
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(input, '确认删除');
+      input.dispatchEvent(new Event('input', { bubbles: true }));
+    });
+    act(() => ok.click());
+    expect(confirm).toHaveBeenCalledOnce();
+    act(() => [...container.querySelectorAll('button')].find((b) => b.textContent === '打开')!.click());
+    const pop = container.querySelector('.fr-popconfirm')!;
+    expect(pop.getAttribute('data-arrow')).toBe('left');
+    act(() => {
+      pop.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+    });
+    expect(cancel).toHaveBeenCalledOnce();
+    expect(container.querySelector('.fr-popconfirm')).toBeNull();
+  } finally {
+    unmount();
+  }
+});
+
+it('keeps a failed Popconfirm open for retry and returns focus after success', async () => {
+  const confirm = vi
+    .fn<() => Promise<void>>()
+    .mockRejectedValueOnce(new Error('请重试'))
+    .mockResolvedValueOnce(undefined);
+  const { container, unmount } = renderElement(
+    <Popconfirm title="确认提交？" onConfirm={confirm}>
+      <Button>提交</Button>
+    </Popconfirm>,
+  );
+  try {
+    const trigger = container.querySelector('button')!;
+    act(() => trigger.click());
+    const submit = container.querySelector<HTMLButtonElement>('.fr-popconfirm button:last-child')!;
+    await act(async () => {
+      submit.click();
+      await Promise.resolve();
+    });
+    expect(container.querySelector('[role=alert]')?.textContent).toBe('请重试');
+    expect(submit.disabled).toBe(false);
+    await act(async () => {
+      submit.click();
+      await Promise.resolve();
+    });
+    expect(confirm).toHaveBeenCalledTimes(2);
+    expect(container.querySelector('.fr-popconfirm')).toBeNull();
+    expect(document.activeElement).toBe(trigger);
+  } finally {
+    unmount();
+  }
 });

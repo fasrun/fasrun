@@ -1,7 +1,7 @@
 // C6 Budgets & Costs Page: Hierarchical budgets, warn_only/hard_limit, parent>=child validation, personal subscription zero-money display (SF-8 T011, D-9, R-governance-001, TC-UI-006).
-import { Fragment, useState, type FormEvent } from 'react';
+import { Fragment, useId, useState, type FormEvent } from 'react';
 import type { BudgetMode, BudgetScopeType } from '@fasrun/plugin-governance-common';
-import { AlertTriangle, Button, CheckCircle2, Alert, Input, Select, SlideOverDrawer } from '@fasrun/ui';
+import { AlertTriangle, Button, FormLabel, CheckCircle2, Alert, Input, Select, SlideOverDrawer } from '@fasrun/ui';
 import type { BudgetPolicyView } from './types.js';
 import { XINGHE_BUDGET_POLICIES } from './xinghe-governance-data.js';
 
@@ -383,6 +383,7 @@ function BudgetCreateDrawer({
   close,
 }: AdminBudgetsPageProps &
   Required<Pick<AdminBudgetsPageProps, 'policies' | 'onCreatePolicy'>> & { close: () => void }) {
+  const fieldId = useId();
   const teamPolicies = policies.filter((p) => p.scopeType === 'team');
   const current = teamPolicies.find((p) => p.scopeRefId === teamId);
   const available = teams.filter((t) => !teamPolicies.some((p) => p.scopeRefId === t.teamId));
@@ -436,12 +437,13 @@ function BudgetCreateDrawer({
   return (
     <SlideOverDrawer title="新增预算策略" size="detail" onClose={close} closeDisabled={saving}>
       <form className="ext-form" noValidate onSubmit={(e) => void create(e)} onChange={() => setError('')}>
-        <label>
-          范围
+        <div className="form-field">
+          <FormLabel htmlFor={fieldId + '-scope'}>范围</FormLabel>
           {team || !orgBudget ? (
-            <Input readOnly value={SCOPE_LABELS[scope]} />
+            <Input id={fieldId + '-scope'} readOnly value={SCOPE_LABELS[scope]} />
           ) : (
             <Select
+              id={fieldId + '-scope'}
               aria-label="范围"
               value={scope}
               disabled={saving}
@@ -454,20 +456,21 @@ function BudgetCreateDrawer({
               <option value="project">项目级</option>
             </Select>
           )}
-        </label>
+        </div>
         {scope === 'organization' && (
-          <label>
-            配额对象
-            <Input readOnly value={orgName ?? orgId ?? ''} />
-          </label>
+          <div className="form-field">
+            <FormLabel htmlFor={fieldId + '-target'}>配额对象</FormLabel>
+            <Input id={fieldId + '-target'} readOnly value={orgName ?? orgId ?? ''} />
+          </div>
         )}
         {scope === 'team' && !full && (
-          <label>
-            配额对象
+          <div className="form-field">
+            <FormLabel htmlFor={fieldId + '-target'}>配额对象</FormLabel>
             {team ? (
-              <Input readOnly value={teamName ?? teamId ?? ''} />
+              <Input id={fieldId + '-target'} readOnly value={teamName ?? teamId ?? ''} />
             ) : (
               <Select
+                id={fieldId + '-target'}
                 aria-label="配额对象"
                 value={selected}
                 disabled={saving}
@@ -483,16 +486,19 @@ function BudgetCreateDrawer({
                 ))}
               </Select>
             )}
-          </label>
+          </div>
         )}
         {scope === 'project' && (
           <>
-            <label>
-              上级预算
+            <div className="form-field">
+              <FormLabel htmlFor={fieldId + '-parent'} optional={!team}>
+                上级预算
+              </FormLabel>
               {team ? (
-                <Input readOnly value={owner?.scopeLabel ?? ''} />
+                <Input id={fieldId + '-parent'} readOnly value={owner?.scopeLabel ?? ''} />
               ) : (
                 <Select
+                  id={fieldId + '-parent'}
                   aria-label="上级预算"
                   value={parentId}
                   disabled={saving}
@@ -509,10 +515,13 @@ function BudgetCreateDrawer({
                   ))}
                 </Select>
               )}
-            </label>
-            <label>
-              项目 / 仓库标识
+            </div>
+            <div className="form-field">
+              <FormLabel htmlFor={fieldId + '-project'} required>
+                项目 / 仓库标识
+              </FormLabel>
               <Input
+                id={fieldId + '-project'}
                 data-testid="c6-create-project"
                 required
                 maxLength={200}
@@ -521,14 +530,17 @@ function BudgetCreateDrawer({
                 value={project}
                 onChange={(e) => setProject(e.target.value)}
               />
-            </label>
+            </div>
           </>
         )}
         {!full && (
           <>
-            <label>
-              月度上限（USD）
+            <div className="form-field">
+              <FormLabel htmlFor={fieldId + '-amount'} required>
+                月度上限（USD）
+              </FormLabel>
               <Input
+                id={fieldId + '-amount'}
                 data-testid="c6-create-limit"
                 type="number"
                 required
@@ -539,15 +551,18 @@ function BudgetCreateDrawer({
                 value={limit ?? ''}
                 onChange={(e) => setLimit(e.target.value)}
               />
-            </label>
+            </div>
             {parent && (
               <small>
                 不得超过{capLabel}上限 {formatUsd(parent.monthlyLimitUsd)}
               </small>
             )}
-            <label>
-              预警阈值（%）
+            <div className="form-field">
+              <FormLabel htmlFor={fieldId + '-warning'} required help="当月用量达到该比例时，系统发出预算预警。">
+                预警阈值（%）
+              </FormLabel>
               <Input
+                id={fieldId + '-warning'}
                 type="number"
                 required
                 min={1}
@@ -556,10 +571,11 @@ function BudgetCreateDrawer({
                 value={warning}
                 onChange={(e) => setWarning(e.target.value)}
               />
-            </label>
-            <label>
-              超限模式
+            </div>
+            <div className="form-field">
+              <FormLabel htmlFor={fieldId + '-mode'}>超限模式</FormLabel>
               <Select
+                id={fieldId + '-mode'}
                 aria-label="超限模式"
                 value={mode}
                 disabled={saving}
@@ -571,7 +587,7 @@ function BudgetCreateDrawer({
                 <option value="warn_only">{MODE_LABELS.warn_only}</option>
                 <option value="hard_limit">{MODE_LABELS.hard_limit}</option>
               </Select>
-            </label>
+            </div>
           </>
         )}
         {(error ||

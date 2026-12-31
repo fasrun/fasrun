@@ -21,6 +21,13 @@ export const FASRUN_DIALOG_CSS = `
       overflow-wrap: anywhere;
     }
     @media(prefers-reduced-motion:no-preference) { :scope { animation: fr-in .18s; } }
+    :scope[data-size=compact]{width:min(420px,94vw)}
+    :scope.fr-confirm > footer{border-top:0!important;padding:0 20px 20px!important}
+    .fr-confirm-summary{display:grid;grid-template-columns:22px 1fr;gap:8px 12px;padding:20px;color:var(--fasrun-color-accent)}
+    .fr-confirm-summary[data-tone=warning]{color:#f90}
+    .fr-confirm-summary[data-tone=danger]{color:var(--fasrun-color-danger)}
+    .fr-confirm-summary strong{font-size:18px;font-weight:500}
+    .fr-confirm-summary>div{grid-column:2;color:var(--fasrun-color-text-primary)}
     :scope[data-size=medium] { width: var(--fasrun-dialog-medium-width, 600px); }
     :scope[data-size=wide] { width: var(--fasrun-dialog-wide-width, min(960px, 92vw)); }
     :scope[data-size=large] { width: var(--fasrun-dialog-large-width, 780px); }

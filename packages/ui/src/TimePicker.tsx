@@ -1,4 +1,4 @@
-import { useId, useRef, useState, useLayoutEffect } from 'react';
+import { useEffect, useId, useRef, useState, useLayoutEffect } from 'react';
 import { Input } from './Input.js';
 import { Clock, X } from './icons.js';
 import { useFasrunLocale } from './locale.js';
@@ -49,7 +49,7 @@ function Picker(props: (TimePickerProps & { range: false }) | (TimeRangePickerPr
   const canSave = !error && (!props.range || !!values[0] === !!values[1]) && (!props.required || !!values[0]);
   const title = props['aria-label'] ?? (en ? 'Time' : tw ? '時間' : '时间');
   const labels = en ? ['Start time', 'End time'] : tw ? ['開始時間', '結束時間'] : ['开始时间', '结束时间'];
-  const parts = en ? ['Hours', 'Minutes', 'Seconds'] : tw ? ['時', '分', '秒'] : ['时', '分', '秒'];
+
   function begin(i: 0 | 1) {
     if (props.disabled) return;
     activate(i);
@@ -87,14 +87,6 @@ function Picker(props: (TimePickerProps & { range: false }) | (TimeRangePickerPr
     document.addEventListener('pointerdown', outside, true);
     return () => document.removeEventListener('pointerdown', outside, true);
   }, [open]);
-  useLayoutEffect(() => {
-    if (!open) return;
-    root.current?.querySelectorAll<HTMLElement>('[aria-pressed=true]').forEach((item) => {
-      const list = item.parentElement!;
-      if (item.offsetTop < list.scrollTop || item.offsetTop + item.offsetHeight > list.scrollTop + list.clientHeight)
-        list.scrollTop = item.offsetTop;
-    });
-  }, [open, time, active]);
   function input(index: 0 | 1) {
     const placeholder = props.range
       ? (props.placeholder?.[index] ?? labels[index])
@@ -200,36 +192,7 @@ function Picker(props: (TimePickerProps & { range: false }) | (TimeRangePickerPr
           data-above={above}
           onMouseDown={(e) => e.preventDefault()}
         >
-          <span className="fr-time-columns">
-            {parts.slice(0, seconds ? 3 : 2).map((part, i) => (
-              <span key={part} role="group" aria-label={part}>
-                {Array.from({ length: i === 0 ? 24 : 60 }, (_, n) => (
-                  <button
-                    type="button"
-                    key={n}
-                    aria-pressed={selected[i] === two(n)}
-                    aria-label={part + ' ' + two(n)}
-                    tabIndex={Number(selected[i] ?? 0) === n ? 0 : -1}
-                    onKeyDown={(e) => {
-                      if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp') return;
-                      e.preventDefault();
-                      const b =
-                        e.key === 'ArrowDown'
-                          ? e.currentTarget.nextElementSibling
-                          : e.currentTarget.previousElementSibling;
-                      if (b instanceof HTMLButtonElement) {
-                        b.focus();
-                        b.click();
-                      }
-                    }}
-                    onClick={() => choose(i, n)}
-                  >
-                    {two(n)}
-                  </button>
-                ))}
-              </span>
-            ))}
-          </span>
+          <TimeColumns seconds={seconds} selected={selected} choose={choose} />
           <span className="fr-time-actions">
             <button
               type="button"
@@ -255,6 +218,60 @@ function Picker(props: (TimePickerProps & { range: false }) | (TimeRangePickerPr
           </span>
         </span>
       )}
+    </span>
+  );
+}
+
+export function TimeColumns({
+  seconds,
+  selected,
+  choose,
+}: {
+  seconds: boolean;
+  selected: string[];
+  choose: (column: number, n: number) => void;
+}) {
+  const locale = useFasrunLocale(),
+    en = locale === 'en',
+    tw = locale === 'zh-TW';
+  const columns = useRef<HTMLSpanElement>(null);
+  const selection = selected.join(':');
+  useEffect(() => {
+    columns.current?.querySelectorAll<HTMLElement>('[aria-pressed=true]').forEach((item) => {
+      const list = item.parentElement!;
+      if (item.offsetTop < list.scrollTop || item.offsetTop + item.offsetHeight > list.scrollTop + list.clientHeight)
+        list.scrollTop = item.offsetTop;
+    });
+  }, [selection]);
+  const parts = en ? ['Hours', 'Minutes', 'Seconds'] : tw ? ['時', '分', '秒'] : ['时', '分', '秒'];
+  return (
+    <span ref={columns} className="fr-time-columns">
+      {parts.slice(0, seconds ? 3 : 2).map((part, i) => (
+        <span key={part} role="group" aria-label={part}>
+          {Array.from({ length: i === 0 ? 24 : 60 }, (_, n) => (
+            <button
+              type="button"
+              key={n}
+              aria-pressed={selected[i] === two(n)}
+              aria-label={part + ' ' + two(n)}
+              tabIndex={Number(selected[i] ?? 0) === n ? 0 : -1}
+              onKeyDown={(e) => {
+                if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp') return;
+                e.preventDefault();
+                const b =
+                  e.key === 'ArrowDown' ? e.currentTarget.nextElementSibling : e.currentTarget.previousElementSibling;
+                if (b instanceof HTMLButtonElement) {
+                  b.focus();
+                  b.click();
+                }
+              }}
+              onClick={() => choose(i, n)}
+            >
+              {two(n)}
+            </button>
+          ))}
+        </span>
+      ))}
     </span>
   );
 }

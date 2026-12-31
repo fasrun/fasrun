@@ -205,7 +205,7 @@ export const FASRUN_DRAWER_CSS = `
     :is(.fr-form-grid,.two-col-fields,.fr-form-stack) > :is(.field-group,.form-group,.form-field) {
       margin: 0 !important;
     }
-    label, legend, .field-label, .form-label, .field-group > span:first-child {
+    label:not(.fr-form-caption), legend, .field-label, .form-label, .field-group > span:first-child {
       font: 500 12.5px/1.35 var(--fasrun-font-sans) !important;
       color: var(--fasrun-color-text-secondary) !important;
       margin-block: 0 !important;

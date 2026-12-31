@@ -1,3 +1,5 @@
+import { FILTER_CSS } from './filter-styles.js';
+import { ACTION_CSS, LINK_CSS, FORM_LABEL_CSS } from './action-styles.js';
 import { SLIDER_CSS } from './slider-styles.js';
 import { FEEDBACK_CSS } from './feedback-styles.js';
 import { TIME_PICKER_CSS } from './time-picker-styles.js';
@@ -259,6 +261,10 @@ export const FASRUN_TOKENS_CSS = [
   AVATAR_CSS,
   TAG_CSS,
   FASRUN_FORM_CSS,
+  ACTION_CSS,
+  FILTER_CSS,
+  LINK_CSS,
+  FORM_LABEL_CSS,
   DATE_PICKER_CSS,
   SLIDER_CSS,
   FEEDBACK_CSS,

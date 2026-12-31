@@ -6,8 +6,16 @@ export const FORM_SIZES = {
 } as const;
 export type FormSize = keyof typeof FORM_SIZES;
 
-export function buttonMetrics(size: FormSize, iconOnly = false) {
-  const scale = FORM_SIZES[size];
+const BUTTON_SIZES = {
+  lg: FORM_SIZES.md,
+  md: { height: 30, fontSize: 14, padding: 15, gap: 5 },
+  sm: { height: 26, fontSize: 12, padding: 9, gap: 4 },
+  xs: { height: 24, fontSize: 12, padding: 7, gap: 4 },
+};
+export type ButtonSize = keyof typeof BUTTON_SIZES;
+
+export function buttonMetrics(size: ButtonSize, iconOnly = false) {
+  const scale = BUTTON_SIZES[size];
   return {
     boxSizing: 'border-box' as const,
     height: scale.height,
@@ -24,18 +32,18 @@ export function buttonMetrics(size: FormSize, iconOnly = false) {
 }
 
 const sizes = (Object.keys(FORM_SIZES) as FormSize[]).map((size) => {
-  const m = buttonMetrics(size);
+  const m = FORM_SIZES[size];
   const selector = size === 'md' ? '[data-fasrun-form]' : '[data-fasrun-form] [data-size="' + size + '"]';
   return `${selector} {
     --fasrun-control-height: ${m.height}px;
     --fasrun-control-font: ${m.fontSize}px;
-    --fasrun-button-padding: ${m.padding};
+    --fasrun-button-padding: 0 ${m.padding}px;
     --fasrun-button-gap: ${m.gap}px;
   }`;
 });
 
 const focusTargets = `
-[data-fasrun-focus] :focus-visible:not(.field-frame input),
+[data-fasrun-focus] :focus-visible:not(.field-frame input, .fr-btn),
 :is(input[data-fr-input]:not([data-fr-input=embedded]), .field-input, .field-select, button.fr-select[role=combobox]):focus:not(.field-frame input),
 button.fr-select[aria-expanded=true],
 .field-frame:focus-within`;
@@ -165,7 +173,7 @@ ${focusTargets} {
 }
 @media (forced-colors: none) {
   /* Keep a visible edge on borderless keyboard targets without changing layout. */
-  [data-fasrun-focus] :focus-visible:not(input, textarea, select, .field-input, .field-select, .fr-select) {
+  [data-fasrun-focus] :focus-visible:not(input, textarea, select, .field-input, .field-select, .fr-select, .fr-btn) {
     outline: 1px solid var(--fasrun-brand-500, #2563eb) !important;
     outline-offset: -1px;
   }

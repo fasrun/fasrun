@@ -958,6 +958,7 @@ function HomeLayout(props: WorkbenchHomePageProps & { storageKey: string }) {
           {editing && (
             <>
               <Button
+                size="lg"
                 iconOnly
                 data-icon-only=""
                 aria-label={msg('取消')}
@@ -968,6 +969,7 @@ function HomeLayout(props: WorkbenchHomePageProps & { storageKey: string }) {
                 <span hidden>{msg('取消')}</span>
               </Button>
               <Button
+                size="lg"
                 iconOnly
                 data-icon-only=""
                 aria-label={msg('恢复默认')}
@@ -978,6 +980,7 @@ function HomeLayout(props: WorkbenchHomePageProps & { storageKey: string }) {
                 <span hidden>{msg('恢复默认')}</span>
               </Button>
               <Button
+                size="lg"
                 iconOnly
                 data-icon-only=""
                 aria-label={msg('添加卡片')}
@@ -991,6 +994,7 @@ function HomeLayout(props: WorkbenchHomePageProps & { storageKey: string }) {
           )}
           <Button
             type="button"
+            size="lg"
             variant={editing ? 'primary' : 'secondary'}
             data-testid="workbench-edit-toggle"
             aria-keyshortcuts="E"

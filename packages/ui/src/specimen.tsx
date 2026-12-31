@@ -1,3 +1,4 @@
+import { ActionSamples } from './ActionSamples.js';
 import { ControlSamples } from './ControlSamples.js';
 import { Badge } from './Badge.js';
 import { Guidance } from './Guidance.js';
@@ -159,6 +160,7 @@ export function UiSpecimenPage({ initialTheme = 'light' }: UiSpecimenPageProps) 
             </div>
           </Card>
           <ControlSamples />
+          <ActionSamples />
           <GuideSamples />
           <TagSamples />
           <AvatarSamples />
