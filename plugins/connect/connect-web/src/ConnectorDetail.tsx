@@ -20,7 +20,7 @@ import {
   secretLabels,
 } from './connector-settings.js';
 import { repositoryMessages } from './repository-messages.js';
-import { timeline, HealthBars, latestSync, isAlertWebhook } from './connector-display.js';
+import { timeline, HealthBars, latestSync, isAlertWebhook, capabilityLabel } from './connector-display.js';
 import type { ExternalIntegrationView as Integration } from './types.js';
 
 const logSummary = new Map([
@@ -79,6 +79,7 @@ export function ConnectorDetail({
   const [name, setName] = useState(item.name);
   const logs = timeline(item);
   const alert = isAlertWebhook(item);
+  const targetTeam = alert ? teams.find((t) => t.teamId === item.config?.teamId) : undefined;
   const mapping = item.provider !== 'feishu' && !alert;
   const signed = item.credentials?.some((c) => c.secretKind === 'webhook_secret') ?? false;
   const webhook =
@@ -150,19 +151,24 @@ export function ConnectorDetail({
                 </label>
                 <label className="form-group">
                   <strong>
-                    {msg('授权范围（仓库 / 站点 / 群组）')}
+                    {msg(alert ? '目标仓库' : '授权范围（仓库 / 站点 / 群组）')}
                     <span aria-hidden="true"> *</span>
                   </strong>
                   <textarea
                     className="field-input mono"
                     rows={Math.min(5, scope.split('\n').length)}
                     name="scope"
-                    required
+                    readOnly={alert}
+                    required={!alert}
                     value={scope}
                     onChange={(e) => setScope(e.target.value)}
                   />
                   <span className="form-hint">
-                    {msg('严格限制在最小授权边界内，仅拉取声明范围内的代码或工单元数据。')}
+                    {msg(
+                      alert
+                        ? '目标团队和仓库在注册时确定。如需更换，请新建告警 Webhook。'
+                        : '严格限制在最小授权边界内，仅拉取声明范围内的代码或工单元数据。',
+                    )}
                   </span>
                 </label>
               </section>
@@ -260,7 +266,12 @@ export function ConnectorDetail({
           {webhook && (
             <section className="cx-section">
               <h3>{webhook.title}</h3>
-              {alert && <span>{item.scope.join(', ')}</span>}
+              {alert && (
+                <span>
+                  {targetTeam && targetTeam.name + ' · '}
+                  {item.scope.join(', ')}
+                </span>
+              )}
               {copy(webhook.path)}
               <span className="form-hint">
                 {msg('将路径附加到网关公网 HTTPS 地址。')}
@@ -445,7 +456,7 @@ function RuntimeOverview({ item, stamp }: { item: Integration; stamp: (value: st
   const msg = repositoryMessages(useFasrunLocale());
   const policies = item.policies ?? defaultPolicies;
   const sync = latestSync(item);
-  const tags: string[] = [];
+  const tags = [capabilityLabel(item)];
   if (item.credentials?.some((c) => c.secretKind === 'webhook_secret')) tags.push('Webhook 签名校验');
   if (item.provider === 'feishu') tags.push('群聊权限交集过滤');
   if (policies.reconciliation && (item.provider === 'github' || item.provider === 'jira')) tags.push('允许对账同步');

@@ -4059,29 +4059,7 @@ it('shows a bound repo once and lets an unbound rule switch to all team reposito
   };
   const update = vi.fn().mockResolvedValue({});
   const preview = Promise.withResolvers<ProactiveDryRun>();
-  const api: AutomationApi = {
-    teamId: 'team',
-    orgId: 'org',
-    scope: 'org/team',
-    admin: true,
-    canCreate: true,
-    label: (id) => id,
-    load: () => Promise.resolve(data),
-    update,
-    dryRun: () => preview.promise,
-    remove: vi.fn(),
-    setLimit: vi.fn(),
-    observations: vi.fn(),
-    createAccount: vi.fn(),
-    createSchedule: vi.fn(),
-    importPresets: vi.fn(),
-    createRule: vi.fn(),
-    toggle: vi.fn(),
-    trigger: vi.fn(),
-    evaluate: vi.fn(),
-    policy: vi.fn(),
-    decide: vi.fn(),
-  };
+  const api: AutomationApi = { ...automationApi(data), update, dryRun: () => preview.promise };
   const { container, unmount } = renderElement(<AutomationPanel api={api} zone="UTC" />);
   try {
     await act(async () => {
@@ -4137,5 +4115,82 @@ it('shows a bound repo once and lets an unbound rule switch to all team reposito
     );
   } finally {
     unmount();
+  }
+});
+
+function automationApi(data: Catalog) {
+  const api: AutomationApi = {
+    teamId: 'team',
+    orgId: 'org',
+    scope: 'org/team',
+    admin: true,
+    canCreate: true,
+    label: (id) => id,
+    load: () => Promise.resolve(data),
+    update: vi.fn(),
+
+    remove: vi.fn(),
+    setLimit: vi.fn(),
+    observations: vi.fn(),
+    createAccount: vi.fn(),
+    createSchedule: vi.fn(),
+    importPresets: vi.fn(),
+    createRule: vi.fn(),
+    toggle: vi.fn(),
+    trigger: vi.fn(),
+    evaluate: vi.fn(),
+    policy: vi.fn(),
+    decide: vi.fn(),
+  };
+
+  return api;
+}
+
+it('keeps alert registration in organization integrations and Feishu routing in team signals', async () => {
+  const api = automationApi({
+    rules: [],
+    repos: [{ id: 'api', repo: 'acme/api', teamId: 'team' }],
+    sources: {
+      github: false,
+      jira: false,
+      feishu: false,
+      alert: false,
+      details: { feishu: { ready: false, appConnected: true, groups: [] } },
+    },
+    capacity: { pendingCount: 0, maxPendingDecisions: 5 },
+    schedules: [],
+    accounts: [],
+    flows: [],
+    policies: [],
+    observations: [],
+  });
+  api.canManageIntegrations = true;
+  api.updateFeishuGroup = vi.fn();
+  const navigate = vi.fn();
+  for (const label of ['飞书群', '告警 Webhook']) {
+    const { container, unmount } = renderElement(<AutomationPanel api={api} zone="UTC" onNavigate={navigate} />);
+    try {
+      await act(async () => {
+        await Promise.resolve();
+      });
+      expect(container.textContent).toContain('已接入信号');
+      act(() =>
+        [...container.querySelectorAll<HTMLButtonElement>('.pw-sources button')]
+          .find((b) => b.textContent?.includes(label))!
+          .click(),
+      );
+      expect(container.textContent).not.toContain('随机生成密钥');
+      if (label === '飞书群') {
+        expect(container.querySelector('input[name=chatId]')).toBeTruthy();
+        expect(container.textContent).toContain('不会自动建单');
+      } else {
+        expect(container.textContent).not.toContain('新增告警 Webhook');
+        expect(container.querySelector('a[href^="/admin/"]')).toBeNull();
+        expect(container.textContent).toContain('为本团队的仓库注册告警 Webhook');
+        expect(navigate).not.toHaveBeenCalled();
+      }
+    } finally {
+      unmount();
+    }
   }
 });

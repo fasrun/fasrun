@@ -1,4 +1,11 @@
-import { ConnectorHeading, connectorName, platforms, isToolConnector } from './connector-display.js';
+import {
+  ConnectorHeading,
+  connectorName,
+  platforms,
+  isToolConnector,
+  isAlertWebhook,
+  hasSignedEvents,
+} from './connector-display.js';
 import { ConnectorRow } from './ConnectorRow.js';
 import { ConnectorDetail } from './ConnectorDetail.js';
 import { workspaceStyles } from './connector-workspace-styles.js';
@@ -31,7 +38,7 @@ import { connectorError, useManagementPage, type PageProps } from './management-
 import type { ExternalIntegrationView as Integration } from './types.js';
 import { XINGHE_EXTERNAL_INTEGRATIONS, XINGHE_ORG_MAIN_ID } from './xinghe-connect-data.js';
 
-import { CredentialDrawer } from './ConnectorForms.js';
+import { CredentialDrawer, type AlertRepo, type AlertRegistration } from './ConnectorForms.js';
 import { RotationForm } from './connector-settings.js';
 export interface AdminIntegrationsPageProps extends PageProps {
   readonly integrations?: readonly Integration[];
@@ -44,6 +51,8 @@ export interface AdminIntegrationsPageProps extends PageProps {
     options?: { testOnly?: boolean; policies: ConnectorPolicies; mappings?: ConnectorMappings },
   ) => Promise<void>;
 
+  repos?: readonly AlertRepo[];
+  onRegisterAlertWebhook?: (payload: AlertRegistration) => Promise<{ id: string; healthStatus: string }>;
   metrics?: ConnectorMetrics;
   teams?: readonly { teamId: string; name: string }[];
   canTestRegistration?: boolean;
@@ -116,6 +125,21 @@ function ConnectorWorkspace(props: AdminIntegrationsPageProps) {
     counts,
     true,
   );
+  const registerAlert = props.onRegisterAlertWebhook;
+  const [alertTeam, setAlertTeam] = useState<string>();
+  function newCredential() {
+    setAlertTeam(undefined);
+    open('credential');
+  }
+  useEffect(() => {
+    const url = new URL(window.location.href);
+    if (busy || !registerAlert || url.searchParams.get('open') !== 'alert') return;
+    setAlertTeam(url.searchParams.get('team') ?? '');
+    url.searchParams.delete('open');
+    url.searchParams.delete('team');
+    window.history.replaceState(window.history.state, '', url.toString());
+    open('credential');
+  }, [busy, open, registerAlert]);
   const initialConnector = useRef(new URLSearchParams(window.location.search).get('connector'));
   useEffect(() => {
     const id = initialConnector.current;
@@ -300,7 +324,7 @@ function ConnectorWorkspace(props: AdminIntegrationsPageProps) {
 
   const rows = integrations.filter(
     (i) =>
-      (!platform || i.provider === platform) &&
+      (!platform || (isAlertWebhook(i) ? 'alert' : i.provider) === platform) &&
       (status === 'all' || i.healthStatus === status) &&
       matches(
         [
@@ -334,7 +358,7 @@ function ConnectorWorkspace(props: AdminIntegrationsPageProps) {
     const other = selected.filter((id) => !visible.some((i) => i.id === id));
     setSelected(pageSelected ? other : [...other, ...visible.map((i) => i.id)]);
   }
-  const canAdd = preview || !!props.onRegisterCredential;
+  const canAdd = preview || !!props.onRegisterCredential || !!props.onRegisterAlertWebhook;
   useEffect(() => {
     if (overlay || busy || !count) return;
     const navigate = (event: KeyboardEvent) => {
@@ -371,7 +395,7 @@ function ConnectorWorkspace(props: AdminIntegrationsPageProps) {
         const id = visible[Math.max(0, index)]!.id;
         setSelected((prev) => (prev.includes(id) ? prev.filter((v) => v !== id) : [...prev, id]));
         row.focus();
-      } else if (key === 'c' && canAdd) open('credential');
+      } else if (key === 'c' && canAdd) newCredential();
       else if (key === 'enter' && index < 0) buttons[0]?.click();
       else return;
       event.preventDefault();
@@ -380,13 +404,7 @@ function ConnectorWorkspace(props: AdminIntegrationsPageProps) {
     return () => document.removeEventListener('keydown', navigate);
   }, [busy, canAdd, count, open, overlay, visible]);
   const credentialButton = (
-    <Button
-      size="sm"
-      variant="primary"
-      data-testid="cx-add"
-      disabled={busy || (!preview && !props.onRegisterCredential)}
-      onClick={() => open('credential')}
-    >
+    <Button size="sm" variant="primary" data-testid="cx-add" disabled={busy || !canAdd} onClick={newCredential}>
       <Plus size={15} />
       {msg('新增连接器')}
     </Button>
@@ -483,7 +501,7 @@ function ConnectorWorkspace(props: AdminIntegrationsPageProps) {
           {toolbar}
           <Select className="field-select" aria-label={msg('全部平台')} value={platform} onValueChange={setPlatform}>
             <option value="">{msg('全部平台')}</option>
-            {Object.entries(platforms)
+            {Object.entries({ ...platforms, alert: '告警 Webhook' })
               .filter(([provider]) => provider !== 'feishu')
               .map(([key, label]) => (
                 <option key={key} value={key}>
@@ -566,8 +584,8 @@ function ConnectorWorkspace(props: AdminIntegrationsPageProps) {
             <button
               className={first ? 'btn btn-primary btn-sm' : 'btn btn-secondary btn-sm'}
               type="button"
-              disabled={first && (busy || (!preview && !props.onRegisterCredential))}
-              onClick={() => (first ? open('credential') : clear())}
+              disabled={first && (busy || !canAdd)}
+              onClick={() => (first ? newCredential() : clear())}
             >
               {first && <Plus size={15} strokeWidth={2.2} aria-hidden="true" />}
               {msg(first ? '新增第一个连接器' : '重置筛选条件')}
@@ -593,7 +611,7 @@ function ConnectorWorkspace(props: AdminIntegrationsPageProps) {
                       <span>{msg('全选本页')}</span>
                     </label>
                   )}
-                  {['连接器名称', '授权范围与同步', '映射与策略', '状态', '事件与健康', '操作'].map((label) => (
+                  {['连接器名称', '授权范围与同步', '服务能力与映射', '状态', '事件与健康', '操作'].map((label) => (
                     <span key={label}>{msg(label)}</span>
                   ))}
                 </div>
@@ -785,6 +803,18 @@ function ConnectorWorkspace(props: AdminIntegrationsPageProps) {
       )}
       {overlay === 'credential' && (
         <CredentialDrawer
+          alertTeam={alertTeam}
+          copyText={copyText}
+          repos={props.repos ?? []}
+          submitAlert={
+            registerAlert
+              ? (payload) =>
+                  void save(async () => {
+                    await registerAlert(payload);
+                    clear();
+                  }, msg('告警 Webhook 已注册'))
+              : undefined
+          }
           probe={preview || !!props.canTestRegistration}
           teams={props.teams ?? []}
           clearError={() => setError('')}
@@ -868,13 +898,21 @@ function ConnectorWorkspace(props: AdminIntegrationsPageProps) {
           onConfirm={() => void toggle(change.change, change.enable)}
         >
           <strong>{change.change.map((i) => i.name).join('、')}</strong>
-          <p>
-            {msg(
-              change.enable
-                ? '将使用已保存的凭据验证连接，通过后重新启用。'
-                : '停用后将停止该连接器的事件接收和仓库同步。',
-            )}
-          </p>
+          {!change.enable && change.change.some(isAlertWebhook) && (
+            <p>停用后，该告警 Webhook 将立即停止接收监控告警，团队主动工作将不再收到对应线索。</p>
+          )}
+          {!change.enable && change.change.some(hasSignedEvents) && (
+            <p>停用后除代码/工单同步外，依赖此连接器的主动工作事件推送也将一并暂停。</p>
+          )}
+          {(change.enable || change.change.some((i) => !isAlertWebhook(i) && !hasSignedEvents(i))) && (
+            <p>
+              {msg(
+                change.enable
+                  ? '将使用已保存的凭据验证连接，通过后重新启用。'
+                  : '停用后将停止该连接器的事件接收和仓库同步。',
+              )}
+            </p>
+          )}
         </ConfirmDialog>
       )}
       {discard && (

@@ -5,7 +5,7 @@ import axe from 'axe-core';
 import { act, type ReactElement } from 'react';
 import { createRoot } from 'react-dom/client';
 import { FasrunThemeProvider } from '@fasrun/ui';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { OpenAccessPage, AdminIntegrationsPage, createConnectWebPlugin } from './index.js';
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -29,6 +29,123 @@ function renderElement(node: ReactElement): { container: HTMLDivElement; unmount
 }
 
 describe('@fasrun/plugin-connect-web C9 External Integrations & MCP Clients', () => {
+  it('opens alert registration once, scopes repositories by team, and submits only the alert fields', async () => {
+    const previous = location.href;
+    history.replaceState(null, '', '/admin/integrations?org=org_A&open=alert&team=b');
+    const register = vi.fn().mockResolvedValue({ id: 'int_X', healthStatus: 'healthy' });
+    const refresh = vi.fn();
+    const copy = vi.spyOn(navigator.clipboard, 'writeText').mockResolvedValue(undefined);
+    const { container, unmount } = renderElement(
+      <AdminIntegrationsPage
+        orgId="org_A"
+        integrations={[]}
+        onRegisterCredential={vi.fn()}
+        onRegisterAlertWebhook={register}
+        refresh={refresh}
+        teams={[
+          { teamId: 'a', name: '团队甲' },
+          { teamId: 'b', name: '团队乙' },
+          { teamId: 'c', name: '新团队' },
+        ]}
+        repos={[
+          { id: 'a', teamId: 'a', repo: 'org/api' },
+          { id: 'b', teamId: 'b', repo: 'org/web' },
+        ]}
+      />,
+    );
+    const click = (element: HTMLElement) => act(() => element.click());
+    const button = (label: string) => [...container.querySelectorAll('button')].find((b) => b.textContent === label)!;
+    const input = (name: string) => container.querySelector<HTMLInputElement>('form input[name=' + name + ']')!;
+    const choose = (label: string) => {
+      click(container.querySelector<HTMLButtonElement>('form [aria-label="归属团队"]')!);
+      click([...container.querySelectorAll<HTMLElement>('[role=option]')].find((o) => o.textContent === label)!);
+    };
+    try {
+      expect(location.search).toBe('?org=org_A');
+      expect(container.querySelector('form [data-provider=alert]')?.getAttribute('aria-pressed')).toBe('true');
+      expect(container.querySelector('form .cx-tabs')).toBeNull();
+      expect(input('teamId').value).toBe('b');
+      expect(input('repo').value).toBe('org/web');
+      choose('新团队');
+      expect(container.textContent).toContain('绑定团队仓库');
+      expect(button('注册告警 Webhook').disabled).toBe(true);
+      choose('团队甲');
+      expect(input('repo').value).toBe('org/api');
+      expect(input('webhookSecret').type).toBe('password');
+      click(button('随机生成密钥'));
+      click(button('显示密钥'));
+      expect(input('webhookSecret').type).toBe('text');
+      const webhookSecret = input('webhookSecret').value;
+      expect(webhookSecret).toMatch(/^[0-9a-f]{64}$/);
+      await act(async () => {
+        button('复制密钥').click();
+        await Promise.resolve();
+      });
+      expect(copy).toHaveBeenCalledWith(webhookSecret);
+      click(button('隐藏密钥'));
+      input('name').value = '值班告警';
+      input('project').value = ' prod ';
+      await act(async () => {
+        button('注册告警 Webhook').click();
+        await Promise.resolve();
+      });
+      expect(register).toHaveBeenCalledExactlyOnceWith({
+        name: '值班告警',
+        teamId: 'a',
+        repo: 'org/api',
+        project: 'prod',
+        webhookSecret,
+      });
+      expect(refresh).toHaveBeenCalledOnce();
+      expect(container.querySelector('form')).toBeNull();
+      click(container.querySelector<HTMLButtonElement>('[data-testid=cx-add]')!);
+      expect(container.querySelector('[data-provider=github]')?.getAttribute('aria-pressed')).toBe('true');
+      click(container.querySelector<HTMLButtonElement>('[data-provider=alert]')!);
+      expect(input('webhookSecret').value).toBe('');
+    } finally {
+      copy.mockRestore();
+      unmount();
+      history.replaceState(null, '', previous);
+    }
+  });
+
+  it.each([
+    ['custom', true, '主动告警推送 · 团队/仓库', '团队主动工作将不再收到对应线索'],
+    ['github', true, '代码托管与 PR · 主动事件推送', '主动工作事件推送也将一并暂停'],
+    ['github', false, '代码托管与 PR', '停止该连接器的事件接收和仓库同步'],
+    ['jira', true, '工单同步 · 主动事件推送', '主动工作事件推送也将一并暂停'],
+  ] as const)('shows %s capabilities and warns before disabling (signed=%s)', (provider, signed, label, warning) => {
+    const onDisable = vi.fn();
+    const { container, unmount } = renderElement(
+      <AdminIntegrationsPage
+        orgId="org_A"
+        onDisable={onDisable}
+        integrations={[
+          {
+            ...XINGHE_EXTERNAL_INTEGRATIONS[0]!,
+            provider,
+            healthStatus: 'healthy',
+            credentials: signed
+              ? [{ secretKind: 'webhook_secret', keyFingerprint: 'redacted', lastRotatedAt: null }]
+              : [],
+            ...(provider === 'custom' ? { config: { provider: 'alert' } } : {}),
+          },
+        ]}
+      />,
+    );
+    try {
+      const tags = container.querySelector('.cx-row .cx-tags')!;
+      expect(tags.textContent).toContain(label);
+      if (provider === 'custom') expect(tags.textContent).not.toMatch(/工单同步|字段/);
+      if (!signed) expect(tags.textContent).not.toContain('主动事件推送');
+      act(() => container.querySelector<HTMLButtonElement>('.cx-switch')!.click());
+      expect(container.textContent).toContain(warning);
+      expect(onDisable).not.toHaveBeenCalled();
+    } finally {
+      unmount();
+    }
+  });
+
   it('registers built-in connect plugin with C9 route', () => {
     const plugin = createConnectWebPlugin();
     expect(plugin.id).toBe('fasrun.plugin.connect');
@@ -50,13 +167,14 @@ describe('@fasrun/plugin-connect-web C9 External Integrations & MCP Clients', ()
       const { container, unmount } = renderElement(
         <AdminIntegrationsPage
           orgId="org_A"
+          teams={[{ teamId: 'team_A', name: '团队甲' }]}
           integrations={[
             {
               ...XINGHE_EXTERNAL_INTEGRATIONS[0]!,
               id: 'int_X',
               orgId: 'org_A',
               provider,
-              ...(provider === 'custom' ? { config: { provider: 'alert' } } : {}),
+              ...(provider === 'custom' ? { config: { provider: 'alert', teamId: 'team_A' } } : {}),
             },
           ]}
         />,
@@ -67,6 +185,10 @@ describe('@fasrun/plugin-connect-web C9 External Integrations & MCP Clients', ()
         act(() => trigger.click());
         expect(container.querySelector('button[title="' + path + '"]')?.textContent).toBe(path);
         expect(container.textContent).toContain(guide);
+        if (provider === 'custom') {
+          expect(container.textContent).toContain('团队甲 · ');
+          expect(container.textContent).not.toContain('前往团队主动工作');
+        }
       } finally {
         unmount();
       }

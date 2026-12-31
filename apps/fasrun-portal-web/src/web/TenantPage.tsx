@@ -808,6 +808,8 @@ export function useAdminBindings(input: DataInput & Pick<Props, 'navigate'>): {
           busy,
           refresh,
           teams: data.teams,
+          repos: data.repos,
+          onRegisterAlertWebhook: api.registerAlertWebhook,
           ...(data.overview ? { metrics: data.overview } : {}),
           onRotate: api.rotate,
           onDisable: api.disableConnector,

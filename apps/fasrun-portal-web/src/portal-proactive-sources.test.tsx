@@ -25,9 +25,8 @@ const session: PortalAuthSession = {
 };
 const path = '/webhooks/alert/org_A/int_X';
 
-async function setup(canManage: boolean, bound = true, appConnected = false) {
+async function setup(canManage: boolean, bound = true, appConnected = false, registered = false) {
   let groups: { chatId: string; enabled: boolean }[] = [];
-  let registered = false;
   const writes = vi.fn();
   const get = <T,>(url: string) => {
     if (url.includes('/proactive/sources'))
@@ -62,7 +61,7 @@ async function setup(canManage: boolean, bound = true, appConnected = false) {
     if (url.endsWith('feishu-groups')) {
       const change = body as { chatId: string; enabled: boolean; remove?: boolean };
       groups = change.remove ? [] : [change];
-    } else registered = true;
+    }
     return Promise.resolve({ id: 'int_X', healthStatus: 'healthy' } as T);
   };
   const props = await adminData(
@@ -104,10 +103,10 @@ async function setup(canManage: boolean, bound = true, appConnected = false) {
 }
 
 it.each([
-  ['GitHub', '缺少 GitHub 签名密钥', 'integrations'],
-  ['Jira', '未关联当前团队或未绑定团队仓库', 'integrations'],
-  ['飞书群', '尚未连接飞书', 'accounts'],
-  ['告警 Webhook', '尚未为当前团队仓库注册签名告警 Webhook', ''],
+  ['GitHub', '缺少 GitHub 签名密钥', '系统集成'],
+  ['Jira', '未关联当前团队或未绑定团队仓库', '系统集成'],
+  ['飞书群', '尚未连接飞书', '账号集成'],
+  ['告警 Webhook', '尚未为当前团队仓库注册签名告警 Webhook', '系统集成'],
 ])('explains %s and limits integration setup by permission', async (label, reason, target) => {
   for (const canManage of [false, true]) {
     const { el, click, cleanup, api, navigate } = await setup(canManage, false);
@@ -115,44 +114,26 @@ it.each([
       await click(label);
       expect(el.textContent).toContain(reason);
       if (label === '飞书群') expect(el.querySelector('input[name=chatId]')).toBeNull();
-      if (!canManage) {
-        expect(api?.createAlertWebhook).toBeUndefined();
-        expect(el.textContent).toContain('请联系组织管理员');
-        expect(el.querySelector('a[href^="/admin/"]')).toBeNull();
-      } else if (target) {
-        await click(target === 'accounts' ? '前往账号集成' : '前往系统集成');
-        expect(navigate).toHaveBeenCalledWith('/admin/' + target + '?org=org_A');
-      } else {
-        expect(el.textContent).toContain('绑定团队仓库');
-        expect(el.textContent).not.toContain('随机生成密钥');
-      }
+      expect(api).not.toHaveProperty('createAlertWebhook');
+      expect(el.querySelector('a[href^="/admin/"]')).toBeNull();
+      expect(navigate).not.toHaveBeenCalled();
+      expect(el.textContent).toContain(canManage ? '请在组织' : '请联系组织管理员');
+      expect(el.textContent).toContain('「' + target + '」中');
+      expect(el.textContent).not.toContain('随机生成密钥');
     } finally {
       cleanup();
     }
   }
 });
-it('registers a signed alert for the current team, reloads the open drawer and copies the returned path', async () => {
-  const { el, click, cleanup, writes, notify } = await setup(true);
+it('copies a team alert callback without exposing credentials or registration', async () => {
+  const { el, click, cleanup, writes } = await setup(true, true, false, true);
   const copy = vi.spyOn(navigator.clipboard, 'writeText').mockResolvedValue(undefined);
   try {
+    expect(el.textContent).toContain('已接入信号');
     await click('告警 Webhook');
-    expect(el.textContent).not.toContain('other/api');
-    el.querySelector<HTMLInputElement>('input[name=name]')!.value = '监控';
-    el.querySelector<HTMLInputElement>('input[name=project]')!.value = ' prod ';
-    expect(el.querySelector<HTMLButtonElement>('form button[type=submit]')!.disabled).toBe(true);
-    await click('随机生成密钥');
-    await click('复制密钥');
-    const webhookSecret = copy.mock.calls[0]?.[0];
-    expect(webhookSecret).toMatch(/^[a-f0-9]{64}$/);
-    await click('注册告警 Webhook');
-    expect(writes).toHaveBeenCalledWith(
-      '/api/connect/v1/integrations/alert',
-      { teamId, name: '监控', repo, project: 'prod', webhookSecret },
-      'POST',
-    );
-    expect(notify).toHaveBeenCalledWith('告警 Webhook 已注册', 'success');
-    expect(el.querySelector<HTMLInputElement>('input[type=password]')!.value).toBe('');
-    expect(el.querySelector('.pw-sources [data-ready=true]')?.textContent).toContain('告警 Webhook');
+    expect(el.textContent).not.toContain('随机生成密钥');
+    expect(el.querySelector('input[type=password]')).toBeNull();
+    expect(writes).not.toHaveBeenCalled();
     expect(el.textContent).toContain(path);
     await click('复制回调路径');
     expect(copy).toHaveBeenLastCalledWith(path);

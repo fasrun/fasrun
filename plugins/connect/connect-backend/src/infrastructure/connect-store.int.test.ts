@@ -1,3 +1,4 @@
+import { createAccountIntegrations } from '../application/account-integrations.js';
 import { GithubUnavailable } from '../application/github-transport.js';
 import { connectorProbes } from '../application/connector-probes.js';
 // PostgreSQL integration tests for connect store migrations, RLS isolation, and internal token auth (SF-5 T007, D-7).
@@ -30,6 +31,50 @@ afterEach(async () => {
 });
 
 describe('Connect store PostgreSQL repository & internal API (D-7, R-connect-001)', () => {
+  it('exposes only enabled team routes in the Feishu account summary and preserves them in read-only mode', async () => {
+    const db = await createTestDatabase(inject('fasrunPostgres'));
+    dbs.push(db);
+    await runMigrations({ connectionString: db.ownerUrl, plugins: discoverPluginMigrations(REPO) });
+    const pool = new pg.Pool({ connectionString: db.appUrl });
+    pools.push(pool);
+    const database = createDatabaseService(pool, 'connect');
+    const masterKey = randomBytes(32).toString('base64');
+    const orgId = newId('org'),
+      actorId = newId('mem');
+    const route = { chatId: 'oc_engineering', chatName: '研发群', teamId: 'team_a', repo: 'org/repo' };
+    await createConnectStoreRepository(database).createIntegrationWithEnvelopes({
+      orgId,
+      provider: 'feishu',
+      name: '组织应用',
+      scope: [],
+      healthStatus: 'healthy',
+      createdBy: actorId,
+      config: {
+        appId: 'cli_test',
+        connectionMode: 'websocket',
+        proactiveGroups: [
+          { ...route, enabled: true, privateData: 'hidden' },
+          { ...route, chatId: 'oc_disabled', enabled: false },
+        ],
+      },
+      envelopes: [encryptSecretEnvelope(parseMasterKeyring(masterKey), 'app_secret', 'test-secret')],
+    });
+    const accounts = createAccountIntegrations({
+      database,
+      masterKey,
+      audit: { record: vi.fn() },
+      verify: vi.fn(),
+      lockSettings: () => Promise.resolve({ providers: { feishu: true }, update: vi.fn(), prefill: vi.fn() }),
+    });
+    const profile = await accounts.list(orgId);
+    expect(profile.feishu).toHaveProperty('proactiveGroups', [route]);
+    const result = await accounts.save({ orgId, actorId, requestId: 'save' }, 'feishu', {
+      appId: 'cli_test',
+      readOnly: true,
+    });
+    expect(result).toMatchObject({ proactiveGroups: [route], readOnly: true });
+    expect(await accounts.list(orgId)).toMatchObject({ feishu: { readOnly: true, proactiveGroups: [route] } });
+  });
   it('enforces RLS isolation across organizations and stores only opaque AES-256-GCM envelopes', async () => {
     const db = await createTestDatabase(inject('fasrunPostgres'));
     dbs.push(db);

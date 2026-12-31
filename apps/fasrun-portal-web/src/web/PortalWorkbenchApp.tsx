@@ -527,7 +527,7 @@ function Workspace({
     if (!syncBrowserUrl || !admin) return;
     const params = new URLSearchParams(window.location.search);
     if (center.team) params.set('team', center.team.teamId);
-    else if (live) params.delete('team');
+    else if (live && !(center.route === '/admin/integrations' && params.get('open') === 'alert')) params.delete('team');
     if (platformAdmin) params.delete('org');
     else if (center.orgId !== orgId) params.set('org', center.orgId);
     const next = center.route + (params.size ? '?' + params.toString() : '');
@@ -1134,6 +1134,7 @@ function Workspace({
             'drift',
             'observation',
             'connector',
+            'open',
             'todo',
             'template',
             'capability',

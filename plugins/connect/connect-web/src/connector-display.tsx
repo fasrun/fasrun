@@ -19,6 +19,18 @@ export function isToolConnector(item: Integration) {
 export function isAlertWebhook(item: Integration) {
   return item.provider === 'custom' && item.config?.provider === 'alert';
 }
+export function hasSignedEvents(item: Integration) {
+  return (
+    (item.provider === 'github' || item.provider === 'jira') &&
+    !!item.credentials?.some((c) => c.secretKind === 'webhook_secret')
+  );
+}
+export function capabilityLabel(item: Integration) {
+  if (isAlertWebhook(item)) return '主动告警推送 · 团队/仓库';
+  if (item.provider === 'jira') return '工单同步 · 主动事件推送';
+  if (item.provider === 'github') return hasSignedEvents(item) ? '代码托管与 PR · 主动事件推送' : '代码托管与 PR';
+  return '代码托管与仓库同步';
+}
 export function connectorName(item: Integration, platform: string) {
   if (isAlertWebhook(item)) platform = '告警 Webhook';
   // Older auto-generated names already include the platform before the repository.
@@ -56,7 +68,8 @@ export function ConnectionStatus({ item: i }: { item: Integration }) {
   );
 }
 
-type HeadingProps = { item: Integration; editing: boolean } | { provider: Integration['provider']; label: string };
+type HeadingProps =
+  { item: Integration; editing: boolean } | { provider: Integration['provider'] | 'alert'; label: string };
 
 export function ConnectorHeading(props: HeadingProps) {
   const msg = repositoryMessages(useFasrunLocale());
@@ -66,7 +79,9 @@ export function ConnectorHeading(props: HeadingProps) {
     <ProviderDrawerHeading
       mode={create ? 'create' : props.editing ? 'edit' : 'detail'}
       label={msg(mode)}
-      icon={<PlatformIcon provider={create ? props.provider : props.item.provider} />}
+      icon={
+        <PlatformIcon provider={create ? props.provider : isAlertWebhook(props.item) ? 'alert' : props.item.provider} />
+      }
       provider={create ? props.label : credentialLabel(props.item)}
       title={
         create ? msg('接入新的外部代码或协作系统') : connectorName(props.item, msg(platforms[props.item.provider]))

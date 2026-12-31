@@ -676,6 +676,12 @@ it.each(['light', 'dark'] as const)(
           expect(body.orgId).toBeUndefined();
           return respond({ id: 'collaboration' });
         }
+        if (path.endsWith('/integrations/alert')) {
+          expect(options.method).toBe('POST');
+          expect(body.webhookSecret).toMatch(/^[0-9a-f]{64}$/);
+          expect(body).toEqual({ teamId: 'team-a', repo, name: '组织监控', webhookSecret: body.webhookSecret });
+          return respond({ id: 'alert1', healthStatus: 'healthy' });
+        }
         if (path.endsWith('/integrations/github')) {
           expect(body.repo).toBe(repo);
           expect(body.token).toBe('offline-test');
@@ -914,7 +920,15 @@ it.each(['light', 'dark'] as const)(
         root.render(
           <PortalWorkbenchApp
             key={++revision}
-            syncBrowserUrl={['/', '/works', '/knowledge', '/specs', '/machines', '/todos'].includes(path)}
+            syncBrowserUrl={[
+              '/',
+              '/works',
+              '/knowledge',
+              '/specs',
+              '/machines',
+              '/todos',
+              '/admin/integrations',
+            ].includes(path)}
             initialPath={path}
             initialTheme={theme}
             authSession={
@@ -1421,7 +1435,14 @@ it.each(['light', 'dark'] as const)(
       await press(get('notif-save-n1'));
       expect(get('notif-save-n1')?.textContent).toBe('收藏');
       await accessible();
+      window.history.replaceState(null, '', '/admin/integrations?open=alert&team=team-a&org=org-a');
       await render('/admin/integrations');
+      expect(location.search).toBe('?org=org-a');
+      expect(el.querySelector<HTMLInputElement>('form [name=repo]')?.value).toBe(repo);
+      await click('随机生成密钥');
+      await submit('name', '组织监控');
+      expect(called).toContain('/api/connect/v1/integrations/alert');
+      expect(get('integration-registration')).toBeNull();
       for (const kind of ['spec_review', 'acceptance', 'code_review', 'merge_approval']) {
         todoKind = kind;
         pending = true;

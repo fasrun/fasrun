@@ -1,11 +1,13 @@
-import { ProviderLogo } from '@fasrun/ui';
+import { Bell, ProviderLogo } from '@fasrun/ui';
 import type { IntegrationProvider } from '@fasrun/plugin-connect-common';
 
-type Provider = IntegrationProvider | 'routeguard' | 'mcp' | 'mcp-disabled';
+type Provider = IntegrationProvider | 'alert' | 'routeguard' | 'mcp' | 'mcp-disabled';
 export function PlatformIcon({ provider }: { provider: Provider }) {
   return (
     <span aria-hidden="true" className={'platform-avatar ' + provider}>
-      {provider === 'mcp' || provider === 'mcp-disabled' ? (
+      {provider === 'alert' ? (
+        <Bell size={20} />
+      ) : provider === 'mcp' || provider === 'mcp-disabled' ? (
         <svg
           width="18"
           height="18"

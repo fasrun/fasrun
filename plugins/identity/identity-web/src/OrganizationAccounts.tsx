@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, useState, type FormEvent } from 'react';
+import { useEffect, useId, useRef, useState } from 'react';
 import {
   ConfigSkeleton,
   ArrowLeft,
@@ -35,6 +35,8 @@ type Connection = {
   webhookUrl?: string;
   connectionMode?: 'websocket' | 'webhook';
   workspaceId?: string;
+  readOnly?: boolean;
+  proactiveGroups?: readonly { chatId: string; chatName?: string; teamId: string; repo: string }[];
   hasAppSecret?: boolean;
   hasAccessToken?: boolean;
   hasEncryptKey?: boolean;
@@ -97,7 +99,8 @@ function IntegrationCard({
 }) {
   const feishu = provider === 'feishu';
   const id = feishu ? item?.appId : item?.workspaceId;
-  const enabled = feishu ? notifications : item?.bound;
+  const enabled = feishu ? notifications && !item?.readOnly : item?.bound;
+  const groupCount = item?.proactiveGroups?.length ?? 0;
   return (
     <article className="oa-integration" aria-label={labels[provider]}>
       <div className="oa-identity">
@@ -115,7 +118,13 @@ function IntegrationCard({
         <span>
           {feishu ? '消息通知' : '应用连接'}{' '}
           <b data-on={enabled && item?.bound}>
-            {feishu && !notifications ? '未开启' : item?.bound ? '已开启' : '未就绪'}
+            {feishu && item?.readOnly
+              ? '只读'
+              : feishu && !notifications
+                ? '未开启'
+                : item?.bound
+                  ? '已开启'
+                  : '未就绪'}
           </b>
         </span>
         {feishu && (
@@ -123,6 +132,14 @@ function IntegrationCard({
             卡片回调{' '}
             <b data-on={item?.connectionMode === 'websocket' || (!!item?.hasVerificationToken && !!item.hasEncryptKey)}>
               {callbackStatus(item)}
+            </b>
+          </span>
+        )}
+        {feishu && (
+          <span>
+            群线索监听{' '}
+            <b data-on={!!groupCount && enabled && item?.bound}>
+              {groupCount ? '已绑定 ' + groupCount + ' 个群' : '未绑定'}
             </b>
           </span>
         )}
@@ -279,6 +296,8 @@ export function OrganizationAccounts({ api, markDirty }: OrganizationInfoProps) 
     return () => controller.abort();
   }, [read, revision]);
   const [enabled, toggle] = useState(false);
+  const [readOnly, setReadOnly] = useState(false);
+  const editorForm = useRef<HTMLFormElement>(null);
   const [base, setBase] = useState<string>(bases[0]);
   const [dirty, dirtyState] = useState(false);
   function edit(value: boolean) {
@@ -316,6 +335,10 @@ export function OrganizationAccounts({ api, markDirty }: OrganizationInfoProps) 
       : !!profile.accountProviders?.feishu;
   const item = detail ? connections[detail] : undefined;
   const isFeishu = detail === 'feishu';
+  const groups = isFeishu ? (item?.proactiveGroups ?? []) : [];
+  const dependencyWarning = groups.length > 0 && (
+    <p>当前有 {groups.length} 个团队飞书监听群正在使用此连接接收主动工作线索，停用后将同时暂停群线索接收。</p>
+  );
   const path = 'organization/account-integrations/' + detail;
   const local =
     window.location.protocol !== 'https:' || ['localhost', '127.0.0.1', '[::1]'].includes(window.location.hostname);
@@ -339,6 +362,7 @@ export function OrganizationAccounts({ api, markDirty }: OrganizationInfoProps) 
     fail('');
     edit(false);
     toggle(create && provider === 'feishu' ? true : notifications);
+    setReadOnly(!!connections.feishu?.readOnly);
     setBase(provider ? (connections[provider]?.apiBaseUrl ?? bases[0]) : bases[0]);
   }
   function closeEditor(discard = false) {
@@ -389,13 +413,11 @@ export function OrganizationAccounts({ api, markDirty }: OrganizationInfoProps) 
       working(false);
     }
   }
-  async function save(e: FormEvent<HTMLFormElement>) {
-    e.preventDefault();
+  async function save(form: HTMLFormElement, confirmed = false) {
     if (!detail || !api || busy || !profile) return;
     setVerified(false);
     invalidate(undefined);
-    const form = e.currentTarget,
-      fields = new FormData(form);
+    const fields = new FormData(form);
     const value = (name: string) => {
       const field = fields.get(name);
       return typeof field === 'string' ? field.trim() : '';
@@ -429,6 +451,7 @@ export function OrganizationAccounts({ api, markDirty }: OrganizationInfoProps) 
           apiBaseUrl: base,
           scope,
           notifications: enabled,
+          ...(readOnly !== !!item?.readOnly ? { readOnly } : {}),
           connectionMode: mode,
           ...(mode === 'webhook'
             ? { verificationToken, encryptKey }
@@ -437,6 +460,8 @@ export function OrganizationAccounts({ api, markDirty }: OrganizationInfoProps) 
               : {}),
         }
       : { workspaceId: value('workspaceId'), accessToken: value('accessToken') };
+    if (!confirmed && groups.length && ((notifications && !enabled) || (readOnly && !item?.readOnly)))
+      return show('保存飞书配置');
     working(true);
     fail('');
     // A failed probe can be retried against the saved credentials without another PUT.
@@ -480,7 +505,11 @@ export function OrganizationAccounts({ api, markDirty }: OrganizationInfoProps) 
     <form
       data-fasrun-form="settings"
       className="org-settings oa-page oa-create"
-      onSubmit={(e) => void save(e)}
+      ref={editorForm}
+      onSubmit={(e) => {
+        e.preventDefault();
+        void save(e.currentTarget);
+      }}
       onChange={() => edit(true)}
       key={detail}
     >
@@ -614,6 +643,17 @@ export function OrganizationAccounts({ api, markDirty }: OrganizationInfoProps) 
                   edit(true);
                 }}
               />
+              {item?.integrationId && (
+                <SettingSwitch
+                  title="只读模式"
+                  hint="开启后将暂停飞书消息通知、卡片交互和群线索接收。"
+                  value={readOnly}
+                  onChange={(v) => {
+                    setReadOnly(v);
+                    edit(true);
+                  }}
+                />
+              )}
               <h4>事件与卡片回调</h4>
               {(['websocket', 'webhook'] as const).map((value) => (
                 <label className="fr-form-radio" key={value}>
@@ -694,7 +734,7 @@ export function OrganizationAccounts({ api, markDirty }: OrganizationInfoProps) 
                 />
               </label>
               {invalidField === 'scope' && alert}
-              <p>留空表示不限群聊，回答仍受群成员权限交集限制。</p>
+              <p>留空表示不限群聊，回答仍受群成员权限交集限制。主动工作监听群由团队单独配置。</p>
             </section>
           </>
         )}
@@ -752,7 +792,7 @@ export function OrganizationAccounts({ api, markDirty }: OrganizationInfoProps) 
             <div className="org-hint">
               <Info size={17} />
               <span>
-                配置需要启用的集成功能，支持{isFeishu ? '「飞书」消息通知与卡片回调' : ' Slack 通讯录同步'}
+                配置需要启用的集成功能，支持{isFeishu ? '「飞书」消息通知、卡片回调与群线索监听' : ' Slack 通讯录同步'}
                 ，详细配置说明可查看
                 {help}
               </span>
@@ -819,17 +859,22 @@ export function OrganizationAccounts({ api, markDirty }: OrganizationInfoProps) 
                     title="消息通知"
                     hint="开启后，已关联飞书账号的成员可以在飞书中接收通知。"
                     value={notifications}
-                    disabled={busy || !api || (!bound && !notifications)}
-                    onChange={(value) => void notificationAction(value)}
+                    disabled={busy || !api || !!item?.readOnly || (!bound && !notifications)}
+                    onChange={(value) =>
+                      !value && groups.length ? show('关闭飞书消息通知') : void notificationAction(value)
+                    }
                   />
                   <p>向已关联飞书账号的成员发送工作通知与审批提醒。</p>
                   <dl className="oa-notification-state">
                     <dt>启用状态</dt>
                     <dd>
-                      <span className="oa-health" data-health={notifications && bound ? 'healthy' : undefined}>
-                        {!notifications ? '未开启' : bound ? '已开启' : '未就绪'}
+                      <span
+                        className="oa-health"
+                        data-health={!item?.readOnly && notifications && bound ? 'healthy' : undefined}
+                      >
+                        {item?.readOnly ? '只读' : !notifications ? '未开启' : bound ? '已开启' : '未就绪'}
                       </span>
-                      {notifications && bound && item?.healthStatus === 'healthy' && (
+                      {!item?.readOnly && notifications && bound && item?.healthStatus === 'healthy' && (
                         <Button type="button" disabled={busy} onClick={() => void notificationAction()}>
                           发送测试消息
                         </Button>
@@ -876,6 +921,30 @@ export function OrganizationAccounts({ api, markDirty }: OrganizationInfoProps) 
                     </div>
                   </div>
                 </div>
+              </section>
+            )}
+            {isFeishu && (
+              <section>
+                <h3>群线索监听</h3>
+                <p>监听群路由可在对应团队「团队配置 → 主动工作」维护。</p>
+                {groups.length ? (
+                  <dl className="oa-properties">
+                    {groups.map((g) => (
+                      <div key={g.teamId + ':' + g.chatId}>
+                        <dt>
+                          {g.chatName && g.chatName + ' · '}
+                          {g.chatId}
+                        </dt>
+                        <dd>
+                          {g.teamId} · {g.repo}
+                        </dd>
+                      </div>
+                    ))}
+                  </dl>
+                ) : (
+                  <p>未绑定</p>
+                )}
+                {groups.length > 0 && (!notifications || item?.readOnly || !bound) && <p>当前群线索接收已暂停。</p>}
               </section>
             )}
             <div className="oa-remove">
@@ -1005,6 +1074,20 @@ export function OrganizationAccounts({ api, markDirty }: OrganizationInfoProps) 
           >
             离开后，未保存的凭据和配置将丢失。
           </ConfirmDialog>
+        ) : modal === '关闭飞书消息通知' || modal === '保存飞书配置' ? (
+          <ConfirmDialog
+            title={modal}
+            danger
+            confirmLabel="确认暂停"
+            onClose={() => show('')}
+            onConfirm={() => {
+              show('');
+              if (modal === '关闭飞书消息通知') void notificationAction(false);
+              else if (editorForm.current) void save(editorForm.current, true);
+            }}
+          >
+            {dependencyWarning}
+          </ConfirmDialog>
         ) : modal === '移除集成' && detail ? (
           <ConfirmDialog
             title={modal}
@@ -1014,7 +1097,8 @@ export function OrganizationAccounts({ api, markDirty }: OrganizationInfoProps) 
             onClose={() => show('')}
             onConfirm={() => void remove()}
           >
-            移除后将停用该组织的{labels[detail]}集成，保留成员和账号关联。{error && <p role="alert">{error}</p>}
+            {dependencyWarning}移除后将停用该组织的{labels[detail]}集成，保留成员和账号关联。
+            {error && <p role="alert">{error}</p>}
           </ConfirmDialog>
         ) : null}
       </div>

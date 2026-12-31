@@ -4,6 +4,8 @@ import { defaultMappings } from '@fasrun/plugin-connect-common';
 import { PlatformIcon } from './PlatformIcon.js';
 import {
   connectorName,
+  capabilityLabel,
+  isAlertWebhook,
   platforms,
   ConnectionStatus,
   credentialLabel,
@@ -12,18 +14,6 @@ import {
 } from './connector-display.js';
 import { repositoryMessages } from './repository-messages.js';
 import type { ExternalIntegrationView as Integration } from './types.js';
-
-function policyLabel(i: Integration) {
-  if (i.policies?.readOnly) return '只读';
-  if (i.provider === 'feishu') return '群聊权限交集过滤';
-  if (i.provider === 'github' || i.provider === 'jira') {
-    if (i.policies?.reconciliation === false) return '对账已关闭';
-    if (i.provider === 'jira' || i.credentials?.some((c) => c.secretKind === 'webhook_secret'))
-      return 'Webhook 签名校验';
-    return '允许对账同步';
-  }
-  return '工单同步';
-}
 
 export function ConnectorRow({
   item: i,
@@ -66,7 +56,7 @@ export function ConnectorRow({
     };
   }, [menu]);
   const disabled = i.healthStatus === 'disabled';
-  const mapping = i.provider !== 'feishu';
+  const mapping = i.provider !== 'feishu' && !isAlertWebhook(i);
   const fields = Object.values(i.fieldMapping ?? defaultMappings(i.provider).fieldMapping);
   const writes = fields.filter((f) => f.direction !== 'read').length;
   const sync = latestSync(i);
@@ -101,7 +91,7 @@ export function ConnectorRow({
         />
       )}
       <div className="cx-identity">
-        <PlatformIcon provider={i.provider} />
+        <PlatformIcon provider={isAlertWebhook(i) ? 'alert' : i.provider} />
         <div className="cx-stack">
           <button type="button" className="connector-name" title={name} onClick={() => inspect()}>
             {name}
@@ -133,7 +123,11 @@ export function ConnectorRow({
             {fields.length} {msg('字段')} · {i.policies?.readOnly ? 0 : writes} {msg('回写')}
           </button>
         )}
-        <span>{msg(policyLabel(i))}</span>
+        <span>{msg(capabilityLabel(i))}</span>
+        {i.policies?.readOnly && <span>{msg('只读')}</span>}
+        {i.policies?.reconciliation === false && (i.provider === 'github' || i.provider === 'jira') && (
+          <span>{msg('对账已关闭')}</span>
+        )}
       </div>
       <div className="cx-status">
         <ConnectionStatus item={i} />

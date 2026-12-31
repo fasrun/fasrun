@@ -45,6 +45,7 @@ const feishu = z.strictObject({
   encryptKey: secret,
   clearCallbackSecrets: z.boolean().optional(),
   notifications: z.boolean().optional(),
+  readOnly: z.boolean().optional(),
 });
 const slack = z.strictObject({
   accessToken: secret,
@@ -65,6 +66,14 @@ function providerSettings(current: Providers | null, items: readonly ExternalInt
     ? { feishu: true }
     : { ...current };
 }
+// Return routing metadata only. Never expose the connector's full config to the account page.
+const listener = z.object({
+  enabled: z.literal(true),
+  chatId: z.string().regex(/^oc_[A-Za-z0-9_-]{4,128}$/),
+  chatName: z.string().optional(),
+  teamId: z.string().min(1),
+  repo: z.string().min(1),
+});
 function summary(provider: Provider, item?: ExternalIntegration) {
   const has = (kind: IntegrationSecretKind) => !!item?.credentials?.some((c) => c.secretKind === kind);
   const config = item?.config;
@@ -85,6 +94,15 @@ function summary(provider: Provider, item?: ExternalIntegration) {
     };
   return {
     ...common,
+    readOnly: (config?.policies as { readOnly?: unknown } | undefined)?.readOnly === true,
+    proactiveGroups: Array.isArray(config?.proactiveGroups)
+      ? config.proactiveGroups.flatMap((raw: unknown) => {
+          const result = listener.safeParse(raw);
+          if (!result.success) return [];
+          const { chatId, chatName, teamId, repo } = result.data;
+          return [{ chatId, ...(chatName ? { chatName } : {}), teamId, repo }];
+        })
+      : [],
     appId: typeof config?.appId === 'string' ? config.appId : '',
     apiBaseUrl: typeof config?.apiBaseUrl === 'string' ? config.apiBaseUrl : domestic,
     scope: item?.scope.filter((id) => id.startsWith('oc_')) ?? [],
@@ -245,6 +263,12 @@ export function createAccountIntegrations(
           if (current && base !== (config.apiBaseUrl ?? domestic)) invalid('飞书集成版本无法更改');
           Object.assign(config, { appId: input.appId, apiBaseUrl: base });
           if (input.connectionMode) config.connectionMode = input.connectionMode;
+          if (input.readOnly !== undefined)
+            config.policies = {
+              reconciliation: true,
+              ...(typeof config.policies === 'object' ? config.policies : {}),
+              readOnly: input.readOnly,
+            };
           // Legacy connector scopes can also contain tenant identifiers.
           if (input.scope) scope = [...new Set([...scope.filter((id) => !id.startsWith('oc_')), ...input.scope])];
         } else {
@@ -317,6 +341,7 @@ export function createAccountIntegrations(
           provider,
           integrationId: id,
           secretKinds: envelopes.map((e) => e.secretKind),
+          ...('readOnly' in input ? { readOnly: input.readOnly } : {}),
           ...(clearCallbacks ? { clearedCallbackSecrets: true } : {}),
         });
         return summary(provider, await repo.findIntegrationById(orgId, id!));

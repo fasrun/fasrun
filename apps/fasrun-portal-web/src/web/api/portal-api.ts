@@ -1132,17 +1132,19 @@ const createPortalApi = (request: ReturnType<typeof scopedRequest>) => ({
       policies,
       proposals,
     ] = await Promise.all([
-      view &&
-      (repoPage ||
-        path === '/agent' ||
-        path === '/specs' ||
-        path === '/insights/costs' ||
-        path === '/' ||
-        path === '/works/new' ||
-        path === '/works' ||
-        path === '/works/detail')
-        ? get<Options>(knowledge + 'repo-settings')
-        : undefined,
+      path === '/admin/integrations' && permissions.has('integration.manage')
+        ? get<Options>(knowledge + 'repo-settings').catch(() => undefined)
+        : view &&
+            (repoPage ||
+              path === '/agent' ||
+              path === '/specs' ||
+              path === '/insights/costs' ||
+              path === '/' ||
+              path === '/works/new' ||
+              path === '/works' ||
+              path === '/works/detail')
+          ? get<Options>(knowledge + 'repo-settings')
+          : undefined,
       view && (['/', '/works', '/todos', '/repos', '/agent'].includes(path) || (path === '/works/detail' && id))
         ? get<WorkPage>(
             ['/', '/works', '/works/detail', '/todos', '/agent'].includes(path) ? works + '?summary=1' : works,
@@ -1282,7 +1284,12 @@ const createPortalApi = (request: ReturnType<typeof scopedRequest>) => ({
           ? { ...machines, items: machines.items.filter((n) => machineInScope(n, session.teamId)) }
           : machines,
       costs: costs?.byRepository.filter((row) => !session.teamId || repos.some((repo) => repo.repo === row.key)),
-      teams: scopes.workbenchScopes.find((o) => o.orgId === session.orgId)?.teams ?? [],
+      teams:
+        (path === '/admin/integrations'
+          ? scopes.adminScopes.find((o) => o.orgId === session.orgId)?.teams
+          : undefined) ??
+        scopes.workbenchScopes.find((o) => o.orgId === session.orgId)?.teams ??
+        [],
       member,
       workCursor: workPage?.nextCursor ?? null,
       workScopeVersion: workPage?.scopeVersion,
@@ -1307,6 +1314,8 @@ const createPortalApi = (request: ReturnType<typeof scopedRequest>) => ({
       specs,
     };
   },
+  registerAlertWebhook: (input: object) =>
+    request<{ id: string; healthStatus: string }>(integrations + '/alert', undefined, input),
   register: (input: object, provider: IntegrationProvider = 'github') =>
     request<{ id: string } | { verified: true }>(integrations + '/' + provider, undefined, input),
   registerMcp: ({ clientId, name, description, allowedGroups, allowedScopes }: McpClientView) =>

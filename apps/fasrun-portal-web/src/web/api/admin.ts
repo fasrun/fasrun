@@ -333,16 +333,6 @@ export async function adminData(
       const automation: Automation = {
         updateFeishuGroup: (change) => write(orch + 'proactive/feishu-groups', { ...change, teamId }, 'PUT'),
         canManageIntegrations,
-        ...(canManageIntegrations
-          ? {
-              createAlertWebhook: (payload) =>
-                write<{ id: string; healthStatus: string }>(
-                  '/api/connect/v1/integrations/alert',
-                  { ...payload, teamId },
-                  'POST',
-                ),
-            }
-          : {}),
         setLimit: (maxPendingDecisions) =>
           write('/api/entry/v1/team-pending-limits/' + encodeURIComponent(teamId), { maxPendingDecisions }, 'PUT'),
         update: (kind, id, body) =>

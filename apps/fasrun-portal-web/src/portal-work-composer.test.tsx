@@ -1367,7 +1367,7 @@ it.each(['light', 'dark'] as const)(
       expect(el.querySelector('.pw-team h1 + .pw-info button')?.textContent).toBe('研判说明');
       expect(
         Array.from(el.querySelectorAll('.pw-overview > .pw-line'), (row) => row.querySelector('strong')?.textContent),
-      ).toEqual(['组织上限', '团队接收模式', '待决定上限', '事件源']);
+      ).toEqual(['组织上限', '团队接收模式', '待决定上限', '已接入信号']);
       await click('新建事件规则');
       const editor = el.querySelector('.fr-dialog.pw-editor[data-size=wide]')!;
       expect(

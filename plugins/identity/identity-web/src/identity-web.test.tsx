@@ -2472,6 +2472,48 @@ it('opens Feishu setup directly from an empty account list without hiding the Sl
   }
 });
 
+it('lists Feishu routes and warns before stopping the connection, switching to read-only or removing it', async () => {
+  const feishu = {
+    ...feishuConnection,
+    connectionMode: 'websocket',
+    proactiveGroups: [{ chatId: 'oc_team', chatName: '研发群', teamId: 'team_a', repo: 'acme/api' }],
+  };
+  const read = vi
+    .fn()
+    .mockResolvedValueOnce({ accountProviders: { feishu: true }, accountIntegrations: { feishu } })
+    .mockResolvedValue({ items: [] });
+  const write = vi.fn().mockResolvedValue(feishu);
+  const { container, unmount } = renderElement(
+    <OrganizationAccounts orgId="org" orgName="组织" actorId="admin" api={{ read, write }} />,
+  );
+  try {
+    await act(async () => {
+      await Promise.resolve();
+    });
+    const card = container.querySelector('.oa-capabilities')!;
+    expect(card.textContent).toContain('群线索监听');
+    expect(card.textContent).toContain('已绑定 1 个群');
+    await pressSync('查看详情');
+    for (const value of ['研发群', 'oc_team', 'acme/api', '团队配置 → 主动工作'])
+      expect(container.textContent).toContain(value);
+    const warning = '当前有 1 个团队飞书监听群正在使用此连接接收主动工作线索';
+    act(() => container.querySelector<HTMLButtonElement>('.oa-detail [role=switch]')!.click());
+    expect(container.textContent).toContain(warning);
+    await pressSync('取消');
+    await pressSync('移除集成');
+    expect(container.textContent).toContain(warning);
+    await pressSync('取消');
+    await pressSync('编辑配置');
+    act(() => container.querySelector<HTMLButtonElement>('[role=switch][aria-label="只读模式"]')!.click());
+    await pressSync('保存并测试连接');
+    expect(container.textContent).toContain(warning);
+    expect(write).not.toHaveBeenCalled();
+    await pressSync('确认暂停');
+    expect(write).toHaveBeenCalledWith(feishuPath, expect.objectContaining({ readOnly: true }), 'PUT');
+  } finally {
+    unmount();
+  }
+});
 it('offers quick setup only for missing providers and keeps integration cards separate from delivery records', async () => {
   const read = vi
     .fn()

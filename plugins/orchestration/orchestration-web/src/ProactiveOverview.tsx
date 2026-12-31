@@ -91,7 +91,7 @@ export function ProactiveOverview({
         </Button>
       </div>
       <div className="pw-line">
-        <strong>事件源</strong>
+        <strong>已接入信号</strong>
         <div className="pw-line pw-sources">
           {(Object.keys(sourceInfo) as Source[]).map((key) => (
             <button type="button" key={key} onClick={() => onSource(key)} data-ready={sourceReady(sources, key)}>

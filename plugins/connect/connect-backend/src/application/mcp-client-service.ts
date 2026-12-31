@@ -99,7 +99,14 @@ export function createMcpClientRegistryService(
           provider: integration.provider,
           ...(integration.provider === 'custom' &&
           (integration.config.provider === 'slack' || integration.config.provider === 'alert')
-            ? { config: { provider: integration.config.provider } }
+            ? {
+                config: {
+                  provider: integration.config.provider,
+                  ...(integration.config.provider === 'alert' && typeof integration.config.teamId === 'string'
+                    ? { teamId: integration.config.teamId }
+                    : {}),
+                },
+              }
             : {}),
           name: integration.name,
           scope: integration.scope,

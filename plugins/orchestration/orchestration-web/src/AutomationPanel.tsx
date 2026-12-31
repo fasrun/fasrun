@@ -59,13 +59,6 @@ export interface AutomationApi {
   canCreate: boolean;
   updateFeishuGroup?: (change: UpdateFeishuGroup) => Promise<unknown>;
   canManageIntegrations?: boolean;
-  createAlertWebhook?: (payload: {
-    name: string;
-    teamId: string;
-    repo: string;
-    project?: string;
-    webhookSecret: string;
-  }) => Promise<{ id: string; healthStatus: string }>;
   load: (signal: AbortSignal) => Promise<Catalog>;
   createAccount: (team: string) => Promise<string>;
   createSchedule: (payload: CreateScheduleRulePayload) => Promise<unknown>;
@@ -488,7 +481,6 @@ export function AutomationPanel({
           run={run}
           busy={busy}
           notify={notify}
-          onNavigate={onNavigate}
           close={() => show(undefined)}
         />
       ) : (
