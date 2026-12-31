@@ -416,7 +416,15 @@ it('shows eight archive weeks, the longest stage, scoped funnel and process chec
   }
 });
 
-it('keeps a custom reporting interval on refresh and links the single-day cost filter to the chart', async () => {
+it('keeps a custom reporting interval on refresh and links the single-day cost filter to the chart', async ({
+  onTestFinished,
+}) => {
+  // Open the single-day picker in the fixture's December, regardless of the current month.
+  vi.useFakeTimers({ toFake: ['Date'] });
+  onTestFinished(() => {
+    vi.useRealTimers();
+  });
+  vi.setSystemTime(new Date(2026, 11, 20, 12));
   const range = ['2026-12-14', '2027-01-03'] as const;
   const scope = { ...input.scope, fromDate: range[0], toDate: range[1] };
   const report = { ...computePersonalCosts(input), details };
