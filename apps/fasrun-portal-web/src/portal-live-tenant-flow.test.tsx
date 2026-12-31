@@ -152,6 +152,7 @@ it.each(['light', 'dark'] as const)(
     let answered = false;
     let followUp = '';
     let pending = true;
+    let pendingRelease = true;
     let todoKind = 'waiting_input';
     let conflict = false;
     let traceFailure = false;
@@ -458,6 +459,12 @@ it.each(['light', 'dark'] as const)(
           });
         if (path.endsWith('/admin-templates'))
           return respond({ items: [org.orgId, org.orgId, org.orgId, 'other'].map((orgId) => ({ orgId })) });
+        if (path.endsWith('/dispatch/budget-release')) {
+          expect(options.method).toBe('POST');
+          expect(body).toEqual({ releaseId: 'brel_live', decision: 'approved' });
+          pendingRelease = false;
+          return respond({ dispatched: false });
+        }
         if (path.endsWith('/admin-runtime'))
           return respond({
             orgId: active.orgId,
@@ -465,6 +472,21 @@ it.each(['light', 'dark'] as const)(
             teamId: active.teamId,
             nodes: [],
             dispatchQueue: [],
+            budgetReleases: pendingRelease
+              ? [
+                  {
+                    orgId: active.orgId,
+                    teamId: 'team-a',
+                    teamName: '测试团队',
+                    id: 'brel_live',
+                    status: 'pending',
+                    workTitle: '真实放行申请',
+                    workKey: 'SF-77',
+                    projectedSpendUsd: 101,
+                    monthlyLimitUsd: 100,
+                  },
+                ]
+              : [],
             escalations: [],
             teamBacklogs: [],
             running: 1,
@@ -1077,6 +1099,14 @@ it.each(['light', 'dark'] as const)(
       await render('/admin/dispatch');
       expect(nav()).toEqual(expected);
       expect(get('page-admin-dispatch')).toBeTruthy();
+      expect(get('budget-release-item-brel_live')).toBeTruthy();
+      expect(get('approve-budget-release-brel_live')).toBeNull();
+      expect(get('page-admin-dispatch')?.textContent).not.toContain('SF-1050');
+      active = { ...active, permissions: [...active.permissions, 'budget.release'] };
+      await render('/admin/dispatch');
+      await press(get('approve-budget-release-brel_live'));
+      expect(pendingRelease).toBe(false);
+      expect(get('dispatch-budget-releases-card')).toBeNull();
       expect(get('agent-entry')?.querySelector('.fr-agent-dot')?.getAttribute('data-state')).toBe('在线');
       await press(get('sidebar-notifications-btn'));
       expect(get('sidebar-notifications-btn')?.getAttribute('aria-expanded')).toBe('true');

@@ -1041,6 +1041,11 @@ const createPortalApi = (request: ReturnType<typeof scopedRequest>) => ({
       throw Error('组织范围已更改，请刷新页面。');
     return row;
   },
+  decideBudgetRelease: (releaseId: string, decision: 'approved' | 'rejected') =>
+    request<{ dispatched: boolean }>('/api/orchestration/v1/dispatch/budget-release', undefined, {
+      releaseId,
+      decision,
+    }),
   reorder: (orderedWorkIds: string[]) =>
     request('/api/orchestration/v1/dispatch/reorder', undefined, { orderedWorkIds }),
   summary: (signal: AbortSignal, session?: PortalAuthSession) =>

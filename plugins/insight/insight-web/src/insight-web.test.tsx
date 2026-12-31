@@ -37,6 +37,73 @@ function renderElement(node: ReactElement): { container: HTMLDivElement; unmount
 const MAIN_ORG = 'org_01J0XINGHE0000000000000001';
 
 describe('@fasrun/plugin-insight-web C2 Observable Traces', () => {
+  it('updates an already mounted trace and never renders a personal charge', async () => {
+    const container = document.createElement('div');
+    const root = createRoot(container);
+    const traces = XINGHE_OBSERVABLE_TRACES.slice(0, 2).map((t) => ({ ...t, usageReconciliation: null }));
+    const state = { orgId: MAIN_ORG, orgName: '组织', teamId: null, teamName: '全部', traces };
+    let legacyResponse = false;
+    const loadTrace = vi.fn((traceId: string) => {
+      const trace = traces.find((t) => t.traceId === traceId)!;
+      const result = {
+        traceId,
+        workId: trace.workId,
+        executionId: trace.executionId,
+        orgId: trace.orgId,
+        teamId: trace.teamId,
+        auditEvents: [],
+        rootSpans: [],
+        spans: [],
+        logs: [],
+        source: 'postgres' as const,
+        usage: {
+          inputTokens: 11,
+          outputTokens: 7,
+          totalTokens: 18,
+          personalSubscriptionCalls: 1,
+          teamApiCalls: trace === traces[0] ? 0 : 1,
+          byModel: [],
+        },
+        reconciliation: {
+          otelInputTokens: 11,
+          otelOutputTokens: 7,
+          auditInputTokens: 11,
+          auditOutputTokens: 7,
+          personalSubscriptionCalls: 1,
+          teamApiCalls: trace === traces[0] ? 0 : 1,
+          teamApiCostUsd: trace === traces[0] ? 0 : 0.42,
+          matched: true,
+        },
+      };
+      const { reconciliation, ...legacy } = result;
+      return Promise.resolve(legacyResponse ? legacy : { ...legacy, reconciliation });
+    });
+    try {
+      for (const [index, trace] of [...traces, traces[0]!].entries()) {
+        legacyResponse = index === 2;
+        await act(async () => {
+          root.render(
+            <AdminTracesPage
+              state={state}
+              actions={{ loadTrace }}
+              initialWorkFilter={trace.workId}
+              initialTraceId={trace.traceId}
+            />,
+          );
+          await Promise.resolve();
+        });
+        expect(loadTrace.mock.calls.at(-1)?.[0]).toBe(trace.traceId);
+        const card = container.querySelector('[data-testid="trace-audit-reconciliation-card"]');
+        expect(card?.textContent).toContain('个人订阅 1 次');
+        expect(card?.textContent).toContain('11 / 7');
+        if (legacyResponse) expect(card?.textContent).toContain('暂无治理审计数据');
+        if (trace === traces[0]) expect(card?.textContent).not.toMatch(/[¥$]/);
+        else expect(card?.textContent).toContain('团队 API $0.42');
+      }
+    } finally {
+      act(() => root.unmount());
+    }
+  });
   it('filters traces, drills down into span tree & correlated logs, reconciles usage audit, and passes axe-core', async () => {
     const state: InsightTracesStateSnapshot = {
       orgId: MAIN_ORG,

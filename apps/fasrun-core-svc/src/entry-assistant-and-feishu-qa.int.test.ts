@@ -1601,12 +1601,14 @@ it('delivers compulsory decision cards, rejects unauthorized callbacks and refre
     const failed = await create((await release()).id);
     await svc.dispatchPendingOutbox(orgId);
     const failedId = (await svc.getTodo(orgId, failed.id))!.externalCardRefs[0]!.messageId!;
-    await host.governanceBudgetService.decideBudgetRelease({
+    // Simulate a legacy pending card whose release was decided out of band.
+    // Normal console decisions now close the matching todo in the same transaction.
+    await repo.updateBudgetReleaseDecision({
       orgId,
       releaseId: failed.gateId,
-      actorId,
-      requestId: newId('req'),
-      payload: { decision: 'rejected' },
+      approvedBy: actorId,
+      status: 'rejected',
+      reason: null,
     });
     expect((await click(memberId, failed, failedId)).toast.type).toBe('error');
     expect((await svc.getTodo(orgId, failed.id))?.status).toBe('pending');

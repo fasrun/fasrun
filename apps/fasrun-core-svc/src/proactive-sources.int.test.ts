@@ -425,7 +425,7 @@ it.each(['feishu', 'github-jira-alert'])('receives only verified team-bound even
     expect(accepted.statusCode, accepted.body).toBe(200);
     const catalog = await core.server.inject({ url: '/api/connect/v1/integrations', headers });
     expect(catalog.json<{ items: unknown[] }>().items).toContainEqual(
-      expect.objectContaining({ id, config: { provider: 'alert' } }),
+      expect.objectContaining({ id, config: { provider: 'alert', teamId } }),
     );
   } finally {
     await feishu.close();

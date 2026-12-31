@@ -30,13 +30,14 @@ export interface CorrelatedTraceLog {
 }
 
 export interface TraceAuditReconciliation {
-  readonly matched: boolean;
+  readonly matched: boolean | null;
   readonly callMode: 'personal_subscription' | 'team_api';
   readonly inputTokens: number;
   readonly outputTokens: number;
-  readonly auditInputTokens: number;
-  readonly auditOutputTokens: number;
+  readonly auditInputTokens: number | null;
+  readonly auditOutputTokens: number | null;
   readonly costCents?: number;
+  readonly teamApiCostUsd?: number;
   readonly summary: string;
 }
 

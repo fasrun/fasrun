@@ -8,6 +8,7 @@ import {
   runMigrations,
 } from '@fasrun/backend-defaults';
 import type { AuthService } from '@fasrun/backend-plugin-api';
+import { createEntryTodoNotificationRepository } from '@fasrun/plugin-entry-backend';
 import { newId } from '@fasrun/contracts-core';
 import {
   createAuthorizationRepository,
@@ -582,6 +583,26 @@ describe('Orchestration Workbench, Scheduled Task Rules, Offboarding Transfer & 
     expect(wb3Res.statusCode).toBe(201);
     const wb3 = wb3Res.json<CreateWorkbenchWorkResult>();
 
+    const queueRun = (workId: string, attemptNumber: number) =>
+      host.environmentRepository.createRun({
+        orgId: orgA.id,
+        teamId: teamCore.id,
+        workId,
+        attemptNumber,
+        stepRunId: newId('stp'),
+        createdBy: bob.id,
+        executorKey: 'codex',
+        callMode: 'team_api',
+        queueReason: 'budget_hold',
+        branchName: 'budget-check',
+      });
+    const held = await queueRun(wb1.work.id, 21);
+    const unrelated = await queueRun(wb3.work.id, 22);
+    const runtime = (token: string, teamId?: string) =>
+      server.inject({
+        url: '/api/entry/v1/admin-runtime' + (teamId ? '?teamId=' + teamId : ''),
+        headers: { authorization: 'Bearer ' + token },
+      });
     const reorderRes = await server.inject({
       method: 'POST',
       url: '/api/orchestration/v1/dispatch/reorder',
@@ -597,6 +618,17 @@ describe('Orchestration Workbench, Scheduled Task Rules, Offboarding Transfer & 
       { workId: wb1.work.id, dispatchPriority: 1 },
     ]);
 
+    const snapshot = await runtime('tok-lead');
+    expect(snapshot.statusCode, snapshot.body).toBe(200);
+    expect(
+      snapshot
+        .json<{ dispatchQueue: { id: string }[] }>()
+        .dispatchQueue.filter((r) => [held.id, unrelated.id].includes(r.id)),
+    ).toMatchObject([
+      { id: unrelated.id, dispatchPriority: 2, released: true, priority: 'P1' },
+      { id: held.id, dispatchPriority: 1, released: true, priority: 'P1' },
+    ]);
+    expect((await runtime('tok-bob')).statusCode).toBe(403);
     const orderedWorksRes = await server.inject({
       method: 'GET',
       url: '/api/orchestration/v1/works',
@@ -628,7 +660,7 @@ describe('Orchestration Workbench, Scheduled Task Rules, Offboarding Transfer & 
       teamId: teamCore.id,
       projectId,
       workId: wb1.work.id,
-      executionId: newId('exe'),
+      executionId: held.id,
       callMode: 'team_api',
       estimatedCostUsd: 10,
       allowDowngrade: false,
@@ -637,6 +669,86 @@ describe('Orchestration Workbench, Scheduled Task Rules, Offboarding Transfer & 
     });
     expect(evalRes.action).toBe('require_release');
     expect(evalRes.releaseId).toBeTruthy();
+
+    const reviewer = await directoryRepo.createMember({
+      orgId: orgA.id,
+      name: '预算复核',
+      email: 'review@example.com',
+      createdBy: 'sys',
+    });
+    await authz.assignRole({
+      orgId: orgA.id,
+      memberId: reviewer.id,
+      roleCode: 'budget_admin',
+      scopeType: 'organization',
+      scopeRefId: orgA.id,
+      actorId: 'sys',
+      requestId: 'budget-access',
+    });
+    tokens.set('tok-budget', { memberId: reviewer.id, orgId: orgA.id });
+    const otherTeam = await directoryRepo.createTeam({
+      orgId: orgA.id,
+      name: '独立团队',
+      slug: 'budget-other',
+      createdBy: 'sys',
+    });
+    // tok-lead also holds organization-wide operator and budget roles. Use a team-only lead for isolation.
+    const scopedLead = await directoryRepo.createMember({
+      orgId: orgA.id,
+      name: '团队负责人',
+      email: 'scoped-lead@example.com',
+      createdBy: 'sys',
+    });
+    await authz.assignRole({
+      orgId: orgA.id,
+      memberId: scopedLead.id,
+      roleCode: 'team_lead',
+      scopeType: 'team',
+      scopeRefId: teamCore.id,
+      actorId: 'sys',
+      requestId: 'scope-lead',
+    });
+    tokens.set('tok-scoped-lead', { memberId: scopedLead.id, orgId: orgA.id });
+    expect((await runtime('tok-scoped-lead', teamCore.id)).statusCode).toBe(200);
+    expect((await runtime('tok-scoped-lead', otherTeam.id)).statusCode).toBe(403);
+    expect((await runtime('tok-lead', otherTeam.id)).json()).toMatchObject({
+      teamId: otherTeam.id,
+      dispatchQueue: [],
+      budgetReleases: [],
+    });
+    const filtered = await runtime('tok-budget', otherTeam.id);
+    expect(filtered.statusCode, filtered.body).toBe(200);
+    expect(filtered.json()).toMatchObject({ teamId: otherTeam.id, budgetReleases: [], pendingBudgetReleaseCount: 0 });
+    const budgetOnly = await runtime('tok-budget');
+    expect(budgetOnly.statusCode, budgetOnly.body).toBe(200);
+    expect(budgetOnly.json()).toMatchObject({
+      nodes: [],
+      dispatchQueue: [],
+      escalations: [],
+      teamBacklogs: [],
+      budgetReleases: [
+        {
+          id: evalRes.releaseId,
+          requestedByName: bob.name,
+          workKey: wb1.work.workKey,
+          teamName: teamCore.name,
+          projectedSpendUsd: evalRes.projectedSpendUsd,
+          monthlyLimitUsd: 100,
+        },
+      ],
+    });
+    const todos = await host.todoNotificationService.listTodos({ orgId: orgA.id, status: 'pending' });
+    const todo = todos.find((t) => t.gateId === evalRes.releaseId)!;
+    await createEntryTodoNotificationRepository(createDatabaseService(appPool, 'entry')).escalateTodo({
+      orgId: orgA.id,
+      todoId: todo.id,
+      nextLevel: 1,
+      addMemberIds: [teamLead.id],
+      now: new Date(),
+    });
+    const escalations = (await runtime('tok-lead')).json<{ escalations: { todoId: string; escalatedTo: string }[] }>()
+      .escalations;
+    expect(escalations.find((t) => t.todoId === todo.id)?.escalatedTo).toContain(teamLead.name);
 
     // Team lead / budget admin approves release via C1 dispatch endpoint
     const releaseRes = await server.inject({
@@ -653,7 +765,15 @@ describe('Orchestration Workbench, Scheduled Task Rules, Offboarding Transfer & 
     const released = releaseRes.json<DispatchBudgetReleaseResult>();
     expect(released.releaseId).toBe(evalRes.releaseId);
     expect(released.decision).toBe('approved');
-    expect(released.dispatched).toBe(true);
+    // No node is online. Approval releases only this attempt and must not claim a successful dispatch.
+    expect(released.dispatched).toBe(false);
+    expect((await host.environmentRepository.findRunById(orgA.id, held.id))?.queueReason).toBeNull();
+    expect((await host.environmentRepository.findRunById(orgA.id, unrelated.id))?.queueReason).toBe('budget_hold');
+    expect((await runtime('tok-budget')).json()).toMatchObject({ budgetReleases: [], pendingBudgetReleaseCount: 0 });
+    expect(await host.todoNotificationService.getTodo(orgA.id, todo.id)).toMatchObject({
+      status: 'completed',
+      resolvedBy: teamLead.id,
+    });
 
     // Verify all key audit actions were recorded in PostgreSQL
     const auditLogs = await audit.list!(orgA.id, 100);

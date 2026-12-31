@@ -3,17 +3,21 @@ import { AlertTriangle, Button, Card, Clock, formatDurationChinese, TabularNumbe
 import type { OrchestrationActions, OrchestrationStateSnapshot } from './types.js';
 
 export interface AdminDispatchPageProps {
+  readonly canReleaseBudget?: boolean;
   readonly state: OrchestrationStateSnapshot;
   readonly actions: OrchestrationActions;
 }
 
 const PRIORITY_META = {
+  P1: { label: 'P1', bg: 'var(--fasrun-color-danger-bg)', color: 'var(--fasrun-color-danger)' },
+  P2: { label: 'P2', bg: 'var(--fasrun-color-info-bg)', color: 'var(--fasrun-color-info)' },
+  P3: { label: 'P3', bg: 'var(--fasrun-color-neutral-bg)', color: 'var(--fasrun-color-neutral)' },
   urgent: { label: '紧急', bg: 'var(--fasrun-color-danger-bg)', color: 'var(--fasrun-color-danger)' },
   normal: { label: '常规', bg: 'var(--fasrun-color-info-bg)', color: 'var(--fasrun-color-info)' },
   scheduled: { label: '主动/定时', bg: 'var(--fasrun-color-neutral-bg)', color: 'var(--fasrun-color-neutral)' },
 } as const;
 
-export function AdminDispatchPage({ state, actions }: AdminDispatchPageProps) {
+export function AdminDispatchPage({ state, actions, canReleaseBudget = false }: AdminDispatchPageProps) {
   function workLink(key: string, id?: string) {
     const target = id ?? state.works.find((w) => w.key === key)?.id;
     return target ? (
@@ -228,11 +232,26 @@ export function AdminDispatchPage({ state, actions }: AdminDispatchPageProps) {
                     </span>
                   </div>
                   <div style={{ fontSize: '12px', color: 'var(--fasrun-color-text-secondary)' }}>
-                    {rel.reason} · 预计消耗 $<TabularNumber value={rel.projectedSpendUsd.toFixed(2)} /> / 月上限 $
-                    <TabularNumber value={rel.monthlyLimitUsd.toFixed(2)} />
+                    {rel.requestedByName && <span>申请人 {rel.requestedByName} · </span>}
+                    {rel.reason}
+                    {rel.projectedSpendUsd != null && (
+                      <>
+                        {' '}
+                        · 预计消耗 $<TabularNumber value={rel.projectedSpendUsd.toFixed(2)} />
+                      </>
+                    )}
+                    {rel.monthlyLimitUsd != null && (
+                      <>
+                        {' '}
+                        · 月上限 $<TabularNumber value={rel.monthlyLimitUsd.toFixed(2)} />
+                      </>
+                    )}
                   </div>
                 </div>
-                {rel.status === 'pending' ? (
+                {rel.status === 'pending' &&
+                canReleaseBudget &&
+                rel.canDecide !== false &&
+                actions.onDecideBudgetRelease ? (
                   <div style={{ display: 'flex', gap: '8px' }}>
                     <Button
                       variant="primary"
@@ -255,10 +274,19 @@ export function AdminDispatchPage({ state, actions }: AdminDispatchPageProps) {
                     style={{
                       fontSize: '12px',
                       fontWeight: 600,
-                      color: rel.status === 'approved' ? 'var(--fasrun-color-success)' : 'var(--fasrun-color-danger)',
+                      color:
+                        rel.status === 'pending'
+                          ? 'var(--fasrun-color-warning)'
+                          : rel.status === 'approved'
+                            ? 'var(--fasrun-color-success)'
+                            : 'var(--fasrun-color-danger)',
                     }}
                   >
-                    {rel.status === 'approved' ? '已批准放行（已审计）' : '已拒绝放行'}
+                    {rel.status === 'pending'
+                      ? '待审批'
+                      : rel.status === 'approved'
+                        ? '已批准放行（已审计）'
+                        : '已拒绝放行'}
                   </span>
                 )}
               </li>

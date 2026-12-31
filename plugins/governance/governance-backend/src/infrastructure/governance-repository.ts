@@ -326,11 +326,23 @@ export function createGovernanceRepository(database: OrgScopedDatabaseService): 
         const conditions = [eq(budgetRelease.orgId, orgId)];
         if (status) conditions.push(eq(budgetRelease.status, status));
         const rows = await tx
-          .select()
+          .select({ release: budgetRelease, details: auditEvent.details })
           .from(budgetRelease)
+          .leftJoin(
+            auditEvent,
+            and(
+              eq(auditEvent.orgId, budgetRelease.orgId),
+              eq(auditEvent.action, 'governance.budget.release_requested'),
+              sql`${auditEvent.details}->>'releaseId' = ${budgetRelease.id}`,
+            ),
+          )
           .where(and(...conditions))
           .orderBy(desc(budgetRelease.createdAt), desc(budgetRelease.id));
-        return rows.map(toBudgetRelease);
+        return rows.map(({ release, details }) => ({
+          ...toBudgetRelease(release),
+          ...(typeof details?.projectedSpendUsd === 'number' ? { projectedSpendUsd: details.projectedSpendUsd } : {}),
+          ...(typeof details?.monthlyLimit === 'number' ? { monthlyLimitUsd: details.monthlyLimit } : {}),
+        }));
       });
     },
 

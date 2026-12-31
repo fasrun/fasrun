@@ -8,6 +8,7 @@ import {
   runMigrations,
 } from '@fasrun/backend-defaults';
 import type { AuthService } from '@fasrun/backend-plugin-api';
+import { createModelCallRepository } from '@fasrun/plugin-connect-backend';
 import { newId } from '@fasrun/contracts-core';
 import { ALL_RESOURCE_HTTP_CONTRACTS, generateOpenApi31Document } from '@fasrun/plugin-entry-backend';
 import {
@@ -260,11 +261,36 @@ describe('Insight permission-filtered trace/log query, usage/audit reconciliatio
     // Record a second trace in Org A / Team Risk, and a third trace in Org B.
     const workRisk = newId('wrk');
     const traceRisk = host.telemetryRecorder.generateTraceId();
+    const riskRun = newId('run');
+    const ledger = createModelCallRepository(createDatabaseService(appPool, 'connect'));
+    for (const executionRunId of [riskRun, newId('run')]) {
+      const record = await ledger.createRecord({
+        orgId: orgA.id,
+        workId: workRisk,
+        executionRunId,
+        callMode: 'team_api',
+        provider: 'test',
+        model: 'model',
+        scopedKeyId: null,
+        status: 'active',
+        createdBy: operatorA.id,
+      });
+      await ledger.finalizeRecord({
+        orgId: orgA.id,
+        recordId: record.id,
+        status: 'completed',
+        revokedAt: new Date(),
+        promptTokens: 50,
+        completionTokens: 18,
+        estimatedCostCents: 42,
+      });
+    }
     await host.telemetryRecorder.recordStepRun({
       traceId: traceRisk,
       orgId: orgA.id,
       workId: workRisk,
-      executionId: newId('run'),
+      executionId: riskRun,
+      genAi: { system: 'test', model: 'model', inputTokens: 50, outputTokens: 17, callMode: 'team_api' },
       controlFlowVersion: 'v1.0.0',
       stepId: 'step_risk_eval',
       teamId: teamRisk.id,
@@ -272,6 +298,19 @@ describe('Insight permission-filtered trace/log query, usage/audit reconciliatio
       endTimeMs: 1_700_000_011_000,
     });
 
+    const risk = await host.backend.server.inject({
+      url: '/api/insight/v1/traces/' + traceRisk,
+      headers: { authorization: 'Bearer tok-ops' },
+    });
+    expect(risk.json()).toMatchObject({
+      reconciliation: {
+        teamApiCostUsd: 0.42,
+        teamApiCalls: 1,
+        otelOutputTokens: 17,
+        auditOutputTokens: 18,
+        matched: false,
+      },
+    });
     const traceOrgB = host.telemetryRecorder.generateTraceId();
     await host.telemetryRecorder.recordStepRun({
       traceId: traceOrgB,
@@ -312,6 +351,16 @@ describe('Insight permission-filtered trace/log query, usage/audit reconciliatio
     expect(detail.usage.inputTokens).toBe(1800);
     expect(detail.usage.outputTokens).toBe(600);
     expect(detail.usage.totalTokens).toBe(2400);
+    expect(detail.reconciliation).toEqual({
+      otelInputTokens: 1800,
+      otelOutputTokens: 600,
+      auditInputTokens: 1800,
+      auditOutputTokens: 600,
+      personalSubscriptionCalls: 1,
+      teamApiCalls: 0,
+      teamApiCostUsd: 0,
+      matched: true,
+    });
     expect(detail.usage.personalSubscriptionCalls).toBe(1);
     // Reconcile trace usage against governance audit record!
     const usageAudit = detail.auditEvents.find((e) => e.action === 'execution.model_usage_recorded');

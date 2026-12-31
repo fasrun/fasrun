@@ -703,6 +703,15 @@ describe('Scope switcher, per-request withOrg isolation, and B20 About Fasrun (R
           mtlsCertExpiresAt: new Date(new X509Certificate(record.certificate).validTo).toISOString(),
         }),
       );
+      const snapshot = () => host.backend.server.inject({ url: '/api/entry/v1/admin-runtime', headers });
+      expect((await snapshot()).json<{ nodes: unknown[] }>().nodes).toContainEqual(
+        expect.objectContaining({
+          nodeId: record.nodeId,
+          offlineSpoolPendingCount: 3,
+          enabledCallModes: ['team_api'],
+          paused: false,
+        }),
+      );
       const removed = await host.backend.server.inject({
         method: 'POST',
         url: machines + '/' + record.nodeId + '/remove',
@@ -713,6 +722,13 @@ describe('Scope switcher, per-request withOrg isolation, and B20 About Fasrun (R
       for (let i = 0; i < 40 && client.isConnected(); i++) await delay(25);
       expect(client.isConnected()).toBe(false);
       expect(await readNode()).toMatchObject({ status: 'revoked', teamIds: [] });
+      expect((await snapshot()).json<{ nodes: unknown[] }>().nodes).toContainEqual(
+        expect.objectContaining({ nodeId: record.nodeId, status: 'revoked' }),
+      );
+      const history = await host.backend.server.inject({ url: machines + '?includeRevoked=1', headers });
+      expect(history.json<{ items: unknown[] }>().items).toContainEqual(
+        expect.objectContaining({ nodeId: record.nodeId, status: 'revoked' }),
+      );
     } finally {
       await client.stop();
     }

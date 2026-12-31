@@ -240,6 +240,7 @@ export interface EnvironmentRepository {
   >;
   findRunByExecutionCode(orgId: string, executionCode: string): Promise<ExecutionRunRecord | undefined>;
   findRunById(orgId: string, runId: string): Promise<ExecutionRunRecord | undefined>;
+  clearBudgetHold(orgId: string, workId: string, runId: string): Promise<boolean>;
   listOperationalRuns(orgId: string, teamId: string | undefined, since: Date): Promise<readonly ExecutionRunRecord[]>;
   listRunsByWork(orgId: string, workId: string | readonly string[]): Promise<readonly ExecutionRunRecord[]>;
   listActiveRunsForNode(orgId: string, nodeId: string): Promise<readonly ExecutionRunRecord[]>;
@@ -693,6 +694,24 @@ export function createEnvironmentRepository(
       });
     },
 
+    async clearBudgetHold(orgId, workId, runId) {
+      return database.withOrg(orgId, async (tx) => {
+        const rows = await tx
+          .update(executionRun)
+          .set({ queueReason: null, updatedAt: new Date(), version: sql`${executionRun.version} + 1` })
+          .where(
+            and(
+              eq(executionRun.orgId, orgId),
+              eq(executionRun.workId, workId),
+              eq(executionRun.id, runId),
+              eq(executionRun.status, 'queued'),
+              eq(executionRun.queueReason, 'budget_hold'),
+            ),
+          )
+          .returning({ id: executionRun.id });
+        return rows.length === 1;
+      });
+    },
     async listOperationalRuns(orgId, teamId, since) {
       return database.withOrg(orgId, async (tx) => {
         const rows = await tx

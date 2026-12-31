@@ -658,6 +658,8 @@ describe('TeamOrchestrationService (TC-TEAM-001)', () => {
       }),
     ).rejects.toMatchObject({ code: ErrorCodes.SERVICE_NOT_IMPLEMENTED });
 
+    const wake = vi.fn(() => Promise.resolve());
+    const approvedHook = vi.fn(() => Promise.resolve(true));
     const decideMock = vi.fn((input: { releaseId: string; decision: 'approved' | 'rejected' }) =>
       Promise.resolve({
         id: input.releaseId,
@@ -673,6 +675,8 @@ describe('TeamOrchestrationService (TC-TEAM-001)', () => {
       authorizationService,
       audit,
       decideBudgetRelease: decideMock,
+      onQueueReordered: wake,
+      onBudgetReleaseApproved: approvedHook,
     });
 
     const reordered = await svc.reorderDispatchQueue({
@@ -681,6 +685,7 @@ describe('TeamOrchestrationService (TC-TEAM-001)', () => {
       actorId: 'mbr_lead',
       requestId: 'req_reorder',
     });
+    expect(wake).toHaveBeenCalledWith(orgId);
     expect(reordered.reordered).toEqual([
       { workId: w2.id, dispatchPriority: 2 },
       { workId: w1.id, dispatchPriority: 1 },
@@ -718,6 +723,7 @@ describe('TeamOrchestrationService (TC-TEAM-001)', () => {
       requestId: 'req_bre_rej',
     });
     expect(rejected.dispatched).toBe(false);
+    expect(approvedHook).toHaveBeenCalledTimes(1);
 
     const svcCustom = createTeamOrchestrationService({
       repository: repo,
@@ -725,7 +731,6 @@ describe('TeamOrchestrationService (TC-TEAM-001)', () => {
       authorizationService,
       audit,
       decideBudgetRelease: decideMock,
-      onBudgetReleaseApproved: () => Promise.resolve(false),
     });
     const customRes = await svcCustom.releaseBudgetBlockedExecution({
       orgId,

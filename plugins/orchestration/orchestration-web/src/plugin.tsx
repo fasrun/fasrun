@@ -172,7 +172,13 @@ export function createOrchestrationWebPlugin(options: CreateOrchestrationWebPlug
         path: '/admin/dispatch',
         title: '总控调度',
         requiredPermissions: ['dispatch.view'],
-        render: () => <AdminDispatchPage state={options.getState()} actions={options.actions} />,
+        render: (ctx) => (
+          <AdminDispatchPage
+            state={options.getState()}
+            actions={options.actions}
+            canReleaseBudget={ctx.hasPermission('budget.release')}
+          />
+        ),
       }),
       createNavItemExtension({
         id: 'orchestration.nav.admin.proactive',

@@ -54,6 +54,7 @@ export interface CreateTeamOrchestrationServiceOptions {
     payload: CreateWorkbenchWorkPayload,
   ) => Promise<WorkflowDecision | undefined>;
   readonly validateLaunch?: (payload: CreateWorkbenchWorkPayload) => Promise<string | WorkflowDecision | undefined>;
+  readonly onQueueReordered?: (orgId: string) => Promise<void>;
   readonly decideBudgetRelease?: BudgetReleaseDeciderHook;
   readonly onTriageCompleted?: (work: WorkRecord, actorId: string, requestId: string) => Promise<void>;
   readonly onBudgetReleaseApproved?: (input: {
@@ -621,6 +622,7 @@ export function createTeamOrchestrationService(
         },
       );
 
+      await options.onQueueReordered?.(input.orgId);
       return { reordered };
     },
 
@@ -642,17 +644,15 @@ export function createTeamOrchestrationService(
       });
 
       let dispatched = false;
-      if (parsed.decision === 'approved') {
-        dispatched = options.onBudgetReleaseApproved
-          ? await options.onBudgetReleaseApproved({
-              orgId: input.orgId,
-              releaseId: decided.id,
-              workId: decided.workId,
-              executionId: decided.executionId,
-              actorId: input.actorId,
-              requestId: input.requestId,
-            })
-          : true;
+      if (decided.status === 'approved' && options.onBudgetReleaseApproved) {
+        dispatched = await options.onBudgetReleaseApproved({
+          orgId: input.orgId,
+          releaseId: decided.id,
+          workId: decided.workId,
+          executionId: decided.executionId,
+          actorId: input.actorId,
+          requestId: input.requestId,
+        });
       }
 
       await options.audit.record(

@@ -84,6 +84,16 @@ export interface TraceDetailResponse {
   readonly spans: readonly TelemetrySpanRecord[];
   readonly logs: readonly TelemetryLogRecord[];
   readonly usage: TraceUsageSummary;
+  readonly reconciliation?: {
+    readonly otelInputTokens: number;
+    readonly otelOutputTokens: number;
+    readonly auditInputTokens: number;
+    readonly auditOutputTokens: number;
+    readonly personalSubscriptionCalls: number;
+    readonly teamApiCalls: number;
+    readonly teamApiCostUsd: number;
+    readonly matched: boolean;
+  };
   readonly auditEvents: readonly TraceAuditEventSummary[];
   readonly source: 'jaeger_v3' | 'postgres';
 }

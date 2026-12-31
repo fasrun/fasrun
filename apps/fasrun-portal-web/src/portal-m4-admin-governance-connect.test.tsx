@@ -35,7 +35,7 @@ function getVisibleAdminNavIds(container: HTMLElement): string[] {
 describe('TC-UI-006: Admin Console M4 Governance & Connect Frontend (C1/C4/C6/C7/C8/C9/C11)', () => {
   it('R-entry-009.S1 C1 supports queue reordering and over-budget forced-limit release approval', () => {
     const { container, unmount } = renderApp(
-      <PortalWorkbenchApp initialPath="/admin/dispatch" rolePreset="org_admin" />,
+      <PortalWorkbenchApp initialPath="/admin/dispatch" rolePreset="team_lead" />,
     );
     try {
       expect(container.querySelector('[data-testid="page-admin-dispatch"]')).not.toBeNull();

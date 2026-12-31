@@ -63,7 +63,7 @@ import {
   policyFor,
   requiresPrApproval,
 } from './work-delivery.js';
-import { createWorkLifecycle, availableActions, steerSummary } from './work-lifecycle.js';
+import { createWorkLifecycle, availableActions, steerSummary, dispatchOrder } from './work-lifecycle.js';
 import { matchesIntegrationScope, selectIntegration } from '@fasrun/plugin-connect-common';
 // FASRUN-CORE-SVC host (SF-1 D-5, SF-6 D-2): the only backend host with a database; /readyz checks core migrations; hosts optional mTLS gRPC server for FASRUN-NODE-SVC.
 import { AsyncLocalStorage } from 'node:async_hooks';
@@ -257,6 +257,7 @@ import {
   createPlatformAdminService,
   expandTeamGroups,
   approvalRoles,
+  mergePermissionRules,
   checkApprovers,
   createRbacRepository,
   createScopeService,
@@ -1881,14 +1882,16 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
           if (release?.workId !== todo.workId) throw new FasrunError(ErrorCodes.CONFLICT, '预算放行记录与工作不匹配');
           if (release.requestedBy === actorId)
             throw new FasrunError(ErrorCodes.FORBIDDEN, '不能审批自己的预算放行请求');
-          const budget = createGovernanceBudgetService({ repository, audit });
-          await budget.decideBudgetRelease({
-            orgId,
-            releaseId,
-            actorId,
-            requestId,
-            payload: { decision, ...(input.answerText ? { reason: input.answerText } : {}) },
-          });
+          await decideAndUnblock(
+            {
+              orgId,
+              releaseId,
+              actorId,
+              requestId,
+              payload: { decision, ...(input.answerText ? { reason: input.answerText } : {}) },
+            },
+            db,
+          );
           const outcome = await createEntryTodoNotificationRepository(
             db('entry'),
             resolveWorkSeq,
@@ -1897,7 +1900,10 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
           return outcome;
         });
       },
-      onTodoResolved: (event) => lifecycle.resolved(event),
+      onTodoResolved: async (event) => {
+        if (event.todo.kind === 'release_approval') await wakeQueue(event.orgId);
+        else await lifecycle.resolved(event);
+      },
       channelSync,
       outboxDelivery: options.entryOutboxDelivery ?? delivery,
       mailPreference,
@@ -1973,6 +1979,7 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
       | 'work.create'
       | 'work.transfer'
       | 'schedule.dispatch'
+      | 'observe.view'
       | 'budget.release'
       | 'budget.manage'
       | 'cost.view',
@@ -2191,7 +2198,7 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
     }));
   };
   const budgetScopeNames = { organization: '组织', team: '团队', project: '项目', member: '成员' };
-  const governanceBudgetService = createGovernanceBudgetService({
+  const budgetPolicies = createGovernanceBudgetService({
     repository: governanceRepo,
     audit,
     costSource: options.governanceCostSource ?? defaultGovernanceCostSource,
@@ -2275,6 +2282,57 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
       });
     },
   });
+
+  type Decision = Parameters<BudgetEvaluator['decideBudgetRelease']>[0];
+  async function decideAndUnblock(input: Decision, db: (schema: string) => OrgScopedDatabaseService) {
+    const service = createGovernanceBudgetService({ repository: createGovernanceRepository(db('governance')), audit });
+    const release = await service.decideBudgetRelease(input);
+    if (release.status === 'approved') {
+      await createEnvironmentRepository(db('environment')).clearBudgetHold(
+        input.orgId,
+        release.workId,
+        release.executionId,
+      );
+    }
+    return release;
+  }
+  async function commitRelease(input: Decision) {
+    const { orgId, actorId } = input;
+    const names = await identityDirectoryRepo.memberNames(orgId, [actorId]);
+    return withOrganizationLock(governanceDb, orgId, 'budget-release:' + input.releaseId, async (db) => {
+      const release = await decideAndUnblock(input, db);
+      await createEntryTodoNotificationRepository(db('entry'), resolveWorkSeq).resolveGateTodosAtomically({
+        orgId,
+        gateId: release.id,
+        resolvedBy: actorId,
+        resolvedByName: names.get(actorId) ?? actorId,
+        resolvedChannel: 'workbench',
+        resolutionPayload: { decision: input.payload.decision, reason: input.payload.reason ?? null },
+        now: new Date(),
+      });
+      return release;
+    });
+  }
+  async function wakeQueue(orgId: string) {
+    try {
+      await lifecycle.wake(orgId);
+    } catch (error) {
+      logger.warn({ err: error, orgId }, 'environment.queue_wakeup_failed');
+    }
+  }
+  async function wakeApproved(input: { orgId: string; workId: string; executionId: string }) {
+    await wakeQueue(input.orgId);
+    const run = await environmentRepository.findRunById(input.orgId, input.executionId);
+    return run?.workId === input.workId && (run.status === 'running' || run.status === 'preparing');
+  }
+  const governanceBudgetService: BudgetEvaluator = {
+    ...budgetPolicies,
+    async decideBudgetRelease(input) {
+      const release = await commitRelease(input);
+      if (release.status === 'approved') await wakeApproved(release);
+      return release;
+    },
+  };
   const securityPolicyService = createSecurityPolicyService({
     repository: governanceRepo,
     audit,
@@ -2384,6 +2442,10 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
   const insightQueryService = createInsightQueryService({
     store: insightTelemetryStore,
     ...(jaegerAdapter ? { jaegerAdapter } : {}),
+    listUsageForExecution: async (orgId, workId, executionId) =>
+      (await modelCallRepo.listRecords(orgId, workId)).filter(
+        (r) => r.executionRunId === executionId && (r.status === 'completed' || r.status === 'revoked'),
+      ),
     listAuditEventsForTrace: async ({ orgId, workId, executionId, traceId }) => {
       const records = audit.list ? await audit.list(orgId, 500) : [];
       return records
@@ -2487,6 +2549,72 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
       throw new FasrunError(ErrorCodes.NOT_FOUND, '找不到该工作');
     return work;
   }
+
+  // Membership permits viewing live shared machines, never administrative writes.
+  async function managementScopeFor(request: FastifyRequest, selected = request.fasrunScope?.teamId) {
+    const principal = request.fasrunPrincipal!;
+    const { orgId } = principal;
+    const memberId = principal.memberId ?? principal.principalId;
+    const [assignments, overrides] = await Promise.all([
+      principal.kind === 'member' ? rbacRepo.listActiveRoleAssignments(orgId, memberId) : [],
+      rbacRepo.listOrgPermissionRules(orgId),
+    ]);
+    const rules = mergePermissionRules(overrides);
+    const orgRoles = assignments
+      .filter((r) => r.scopeType === 'organization' && r.scopeRefId === orgId)
+      .map((r) => r.roleCode);
+    const orgAdmin = orgRoles.includes('org_admin') || orgRoles.includes('operator');
+    const platformAuditor =
+      orgId === PLATFORM_ORG_ID &&
+      assignments.some((r) => r.scopeType === 'platform' && r.roleCode === 'platform_auditor');
+    // A team lead assigned at organization level still only manages their own teams.
+    const memberships = orgRoles.length ? await identityDirectoryRepo.listTeamsForMember(orgId, memberId) : [];
+    const teamIds = (roles: ReadonlySet<string>) => {
+      const ids = new Set(
+        assignments.filter((r) => r.scopeType === 'team' && roles.has(r.roleCode)).map((r) => r.scopeRefId),
+      );
+      if (orgRoles.some((r) => roles.has(r))) for (const team of memberships) ids.add(team.id);
+      return [...ids].filter((id) => !selected || selected === id);
+    };
+    const scope = async (permission: 'observe.view' | 'schedule.dispatch' | 'budget.release') => {
+      const grants = new Set<string>(
+        rules.filter((r) => r.enabled && r.permission === permission).flatMap((r) => r.grantedRoles),
+      );
+      const wide =
+        permission === 'budget.release'
+          ? assignments.some((r) => isOrganizationBudgetRole(orgId, r))
+          : orgAdmin || (permission === 'observe.view' && platformAuditor);
+      const all = wide && !!(await allowedInScope(request, permission, selected));
+      const ids = new Set<string>();
+      if (!all) for (const id of teamIds(grants)) if (await allowedInScope(request, permission, id)) ids.add(id);
+      return {
+        any: all || ids.size > 0,
+        all: all && !selected,
+        includes: (id: string | null | undefined) => (all ? !selected || id === selected : !!id && ids.has(id)),
+      };
+    };
+    const [dispatch, observe, release] = await Promise.all([
+      scope('schedule.dispatch'),
+      scope('observe.view'),
+      scope('budget.release'),
+    ]);
+    const managed = new Set(teamIds(new Set(['team_lead', 'operator'])));
+    const nodeManagement = orgAdmin
+      ? dispatch
+      : {
+          all: false,
+          any: [...managed].some(dispatch.includes),
+          includes: (id: string | null | undefined) => !!id && managed.has(id) && dispatch.includes(id),
+        };
+    return { dispatch, observe, release, orgAdmin, nodeManagement };
+  }
+  const orgSharedNode = (n: ExecutionNodeRecord) =>
+    !n.teamIds.length &&
+    n.enabledCallModes.includes('team_api') &&
+    !n.enabledCallModes.includes('personal_subscription');
+  function inNodeScope(n: ExecutionNodeRecord, scope: Awaited<ReturnType<typeof managementScopeFor>>['dispatch']) {
+    return scope.all || (scope.any && (orgSharedNode(n) || n.teamIds.some((id) => scope.includes(id))));
+  }
   async function machineScope(request: FastifyRequest) {
     const principal = request.fasrunPrincipal!;
     const { orgId } = principal,
@@ -2532,7 +2660,15 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
       // After a Core restart the watchdog has no session for nodes that never reconnect.
       const now = nodeGrpcCfg?.clock?.().getTime() ?? Date.now();
       const heartbeatTimeout = nodeGrpcCfg?.heartbeatTimeoutMs ?? DEFAULT_HEARTBEAT_TIMEOUT_MS;
-      const visibleNodes = nodes.filter(visible);
+      const manage =
+        (request.query as { includeRevoked?: string }).includeRevoked === '1'
+          ? await managementScopeFor(request)
+          : undefined;
+      const visibleNodes = nodes.filter(
+        (n) =>
+          visible(n) ||
+          !!(manage && (n.certRevokedAt || n.status === 'revoked') && inNodeScope(n, manage.nodeManagement)),
+      );
       const tasks = new Map<string, string[]>();
       await Promise.all(
         visibleNodes
@@ -2589,13 +2725,16 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
           paused: n.labels['fasrun.paused'] === 'true',
           owned,
           version: n.nodeVersion,
-          status: !policy.compatible
-            ? 'incompatible'
-            : stale
-              ? 'offline'
-              : n.status === 'online' && n.activeRuns > 0
-                ? 'busy'
-                : n.status,
+          status:
+            n.certRevokedAt || n.status === 'revoked'
+              ? 'revoked'
+              : !policy.compatible
+                ? 'incompatible'
+                : stale
+                  ? 'offline'
+                  : n.status === 'online' && n.activeRuns > 0
+                    ? 'busy'
+                    : n.status,
           ...(policy.compatible ? {} : { upgradeHint: policy.upgradeHint }),
           lastSeenAt: n.lastSeenAt,
           enabledCallModes: n.enabledCallModes,
@@ -2667,6 +2806,73 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
       },
     );
   }
+  assembled.server.post(
+    '/api/environment/v1/nodes/:nodeId/admin-action',
+    {
+      config: {
+        fasrunAuth: {
+          permission: 'authenticated',
+          risk: { readOnly: false, destructive: true, idempotent: false },
+          summary: 'Drain, resume or revoke a managed execution node',
+        },
+      },
+    },
+    async (request, reply) => {
+      const principal = request.fasrunPrincipal;
+      if (!principal) return reply.status(401).send();
+      const { orgId } = principal;
+      const actorId = principal.memberId ?? principal.principalId;
+      const { orgAdmin, nodeManagement: dispatch } = await managementScopeFor(request);
+      if (!dispatch.any) return reply.status(403).send();
+      const { nodeId } = request.params as { nodeId: string };
+      const body = request.body as { action?: unknown; reason?: unknown } | null;
+      const action = body?.action;
+      if (
+        (action !== 'pause' && action !== 'resume' && action !== 'revoke') ||
+        (body?.reason !== undefined && (typeof body.reason !== 'string' || body.reason.length > 500))
+      )
+        return reply.status(422).send();
+      const reason =
+        typeof body?.reason === 'string' && body.reason.trim() ? body.reason.trim() : '管理员执行节点操作 ' + action;
+      const node = await environmentRepository.findNodeById(orgId, nodeId);
+      if (!node) return reply.status(404).send();
+      if (
+        !inNodeScope(node, dispatch) ||
+        (!orgAdmin &&
+          (action === 'revoke' ||
+            !node.teamIds.length ||
+            !node.teamIds.every((id) => dispatch.includes(id)) ||
+            !node.enabledCallModes.includes('team_api') ||
+            node.enabledCallModes.includes('personal_subscription')))
+      )
+        return reply.status(403).send();
+      if (node.certRevokedAt || node.status === 'revoked') return reply.status(409).send();
+      const ctx = { orgId, actorId, requestId: request.id };
+      if (action === 'revoke') {
+        const input = { ...ctx, nodeId, reason };
+        // gRPC revokes through the registry before it disconnects sessions and retries runs.
+        const revocation = nodeGrpcServer
+          ? await nodeGrpcServer.revokeNode(input)
+          : await nodeRegistryService.revokeNodeCertificate(input);
+        await audit.record(ctx, 'environment.node.admin_revoked', { nodeId, reason, revocationId: revocation.id });
+        return { nodeId, status: 'revoked' };
+      }
+      const paused = action === 'pause';
+      const updated = await configureMemberNode(envDb, orgId, node.ownerMemberId, nodeId, {
+        teamIds: [...node.teamIds],
+        enabledCallModes: [...node.enabledCallModes],
+        revision: node.settingsRevision ?? 0,
+        paused,
+      });
+      if (!updated) return reply.status(409).send();
+      await audit.record(ctx, paused ? 'environment.node.admin_paused' : 'environment.node.admin_resumed', {
+        nodeId,
+        reason,
+      });
+      if (!paused) await wakeQueue(orgId);
+      return { nodeId, paused, revision: updated.revision };
+    },
+  );
   const memberPatch = MemberNodeSettingsSchema.partial({ teamIds: true, enabledCallModes: true }).refine(
     (input) => Object.keys(input).length > 1,
   );
@@ -3971,7 +4177,7 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
       }
     },
     decideBudgetRelease: async ({ orgId, releaseId, decision, reason, actorId, requestId }) => {
-      const decided = await governanceBudgetService.decideBudgetRelease({
+      const decided = await commitRelease({
         orgId,
         releaseId,
         payload: {
@@ -3988,7 +4194,8 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
         status: decided.status,
       };
     },
-    onBudgetReleaseApproved: () => Promise.resolve(true),
+    onQueueReordered: wakeQueue,
+    onBudgetReleaseApproved: wakeApproved,
   });
 
   function schedules(repository: OrchestrationRepository, entry: OrgScopedDatabaseService, requestId: string) {
@@ -7318,55 +7525,85 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
     {
       config: {
         fasrunAuth: {
-          permission: 'observe.view',
+          permission: 'authenticated',
           risk: { readOnly: true, destructive: false, idempotent: true },
-          summary: 'Current tenant and team operational dashboard',
+          summary: 'Operational snapshot scoped by dispatch, observation and budget grants',
         },
       },
     },
     async (request, reply) => {
       const principal = request.fasrunPrincipal;
-      if (!principal) return reply.status(401).send({ status: 401, code: 'identity.unauthorized' });
+      if (!principal) return reply.status(401).send();
       const { orgId } = principal;
       const memberId = principal.memberId ?? principal.principalId;
-      const teamId = request.fasrunScope?.teamId;
-      const roles = await rbacRepo.listActiveRoleAssignments(orgId, memberId);
-      const orgWide = roles.some(
-        (r) => r.scopeType === 'organization' && ['org_admin', 'operator'].includes(r.roleCode),
-      );
-      if (
-        !orgWide &&
-        (!teamId ||
-          !roles.some(
-            (r) => r.scopeType === 'team' && r.scopeRefId === teamId && ['team_lead', 'operator'].includes(r.roleCode),
-          ))
-      )
-        return reply.status(403).send({ status: 403, code: 'identity.forbidden' });
-      const now = Date.now();
-      const [runs, nodes, teams, limits, pending, members] = await Promise.all([
-        environmentRepository.listOperationalRuns(orgId, teamId ?? undefined, new Date(now - 86400000)),
-        environmentRepository.listNodes(orgId),
-        identityDirectoryRepo.listTeams(orgId),
-        todoNotificationService.listTeamPendingLimits(orgId),
-        todoNotificationService.listTodos({ orgId, status: 'pending', ...(teamId ? { teamId } : {}) }),
-        identityDirectoryRepo.listMembers(orgId),
-      ]);
-      const memberNames = new Map(members.map((m) => [m.id, m.name]));
-      const teamNames = new Map(teams.map((t) => [t.id, t.name]));
-      const queue = runs.filter((r) => r.status === 'queued');
-      const works = new Map(
-        queue.length || pending.length
-          ? (await orchestrationRepository.listWorks(orgId))
-              .filter((w) => !teamId || w.teamId === teamId)
-              .map((w) => [w.id, w])
+      const selected = request.fasrunScope?.teamId;
+      const filter = (request.query as { teamId?: unknown }).teamId;
+      if (filter !== undefined && (typeof filter !== 'string' || !filter.trim())) return reply.status(422).send();
+      if (selected && filter && selected !== filter) return reply.status(403).send();
+      const teamId = filter ?? selected;
+      const { dispatch, observe, release } = await managementScopeFor(request, teamId);
+      const operational = dispatch.any || observe.any;
+      if (!operational && !release.any) return reply.status(403).send({ status: 403, code: 'identity.forbidden' });
+      const sees = (id?: string | null) => dispatch.includes(id) || observe.includes(id);
+      const now = nodeGrpcCfg?.clock?.().getTime() ?? Date.now();
+      const [allRuns, allNodes, teams, limits, allPending, requests, policies] = await Promise.all([
+        operational
+          ? environmentRepository.listOperationalRuns(orgId, teamId ?? undefined, new Date(now - 86400000))
           : [],
+        operational ? environmentRepository.listNodes(orgId) : [],
+        identityDirectoryRepo.listTeams(orgId),
+        operational ? todoNotificationService.listTeamPendingLimits(orgId) : [],
+        operational
+          ? todoNotificationService.listTodos({ orgId, status: 'pending', ...(teamId ? { teamId } : {}) })
+          : [],
+        governanceRepo.listBudgetReleases(orgId, 'pending'),
+        governanceRepo.listBudgetPolicies(orgId),
+      ]);
+      const nodes = allNodes.filter((n) => inNodeScope(n, dispatch) || inNodeScope(n, observe));
+      const runs = allRuns.filter((r) => sees(r.teamId));
+      const pending = allPending.filter((t) => sees(t.teamId));
+      const releaseTeam = await releaseTeams(orgId, requests);
+      const visibleReleases = requests.filter(
+        (r) => sees(releaseTeam.get(r.id)) || release.includes(releaseTeam.get(r.id)),
       );
+      const policyById = new Map(policies.map((p) => [p.id, p]));
+      const teamNames = new Map(teams.map((t) => [t.id, t.name]));
+      const queued = runs.filter((r) => r.status === 'queued');
+      const works = await orchestrationRepository.workLabels(orgId, [
+        ...new Set([
+          ...queued.map((r) => r.workId),
+          ...pending.map((t) => t.workId),
+          ...visibleReleases.map((r) => r.workId),
+        ]),
+      ]);
+      const queue = queued
+        .filter((r) => !works.has(r.workId) || (works.get(r.workId)?.teamId ?? null) === (r.teamId ?? null))
+        .sort(dispatchOrder(works));
       const escalated = pending.filter((t) => t.escalationLevel > 0 && works.get(t.workId)?.teamId === t.teamId);
-      const latest = await latestWorkRuns(
-        envDb,
-        orgId,
-        escalated.map((t) => works.get(t.workId)!),
-      );
+      const traceWorks = [...new Set([...queue.map((r) => r.workId), ...escalated.map((t) => t.workId)])];
+      const [latest, steps, memberNames] = await Promise.all([
+        latestWorkRuns(
+          envDb,
+          orgId,
+          escalated.map((t) => ({ id: t.workId, teamId: t.teamId })),
+        ),
+        traceWorks.length ? orchestrationRepository.listStepRunsByWork(orgId, traceWorks) : [],
+        identityDirectoryRepo.memberNames(orgId, [
+          ...new Set([
+            ...nodes.map((n) => n.ownerMemberId),
+            ...escalated.flatMap((t) => t.escalatedToMemberIds),
+            ...visibleReleases.map((r) => r.requestedBy),
+          ]),
+        ]),
+      ]);
+      const traceByRun = new Map<string, string>();
+      for (const step of steps) {
+        const meta = step.metadata;
+        if (typeof meta.runId === 'string' && typeof meta.traceId === 'string')
+          traceByRun.set(meta.runId, meta.traceId);
+        for (const [key, value] of Object.entries(meta))
+          if (key.startsWith('trace:') && typeof value === 'string') traceByRun.set(key.slice(6), value);
+      }
       const byTeam = new Map<string, number>();
       for (const todo of pending) byTeam.set(todo.teamId, (byTeam.get(todo.teamId) ?? 0) + 1);
       return {
@@ -7376,6 +7613,29 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
         running: runs.filter((r) => r.status === 'running').length,
         failed: runs.filter((r) => r.status === 'failed').length,
         waiting: pending.length,
+        pendingBudgetReleaseCount: visibleReleases.length,
+        budgetReleases: visibleReleases.map((r) => {
+          const work = works.get(r.workId);
+          const id = releaseTeam.get(r.id) ?? '';
+          const policy = policyById.get(r.budgetPolicyId);
+          return {
+            id: r.id,
+            orgId,
+            teamId: id,
+            teamName: teamNames.get(id) ?? id,
+            workId: r.workId,
+            executionId: r.executionId,
+            workKey: work?.workKey ?? r.workId,
+            workTitle: work?.title ?? '—',
+            requestedByName: memberNames.get(r.requestedBy) ?? r.requestedBy,
+            policyScopeLabel: policy ? budgetScopeNames[policy.scopeType] + '预算' : '—',
+            projectedSpendUsd: r.projectedSpendUsd ?? null,
+            monthlyLimitUsd: r.monthlyLimitUsd ?? policy?.monthlyLimit ?? null,
+            reason: r.reason ?? '',
+            status: r.status,
+            canDecide: release.includes(id || null),
+          };
+        }),
         dispatchQueue: queue.map((run) => {
           const work = works.get(run.workId);
           return {
@@ -7388,7 +7648,10 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
             executionCode: run.executionCode,
             workTitle: work?.title ?? '',
             executionId: run.id,
-            priority: work?.scheduleRuleId ? 'scheduled' : (work?.dispatchPriority ?? 0) > 0 ? 'urgent' : 'normal',
+            dispatchPriority: work?.dispatchPriority ?? 0,
+            released: (work?.dispatchPriority ?? 0) > 0,
+            priority: (work?.dispatchPriority ?? 0) > 0 ? 'P1' : work?.scheduleRuleId ? 'P3' : 'P2',
+            traceId: traceByRun.get(run.id) ?? null,
             queueReason: run.queueReason ?? '—',
             queuedDurationMs: Math.max(0, now - Date.parse(run.createdAt)),
             callMode: run.callMode,
@@ -7406,11 +7669,13 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
           executionCode: latest.get(t.workId)?.executionCode ?? null,
           title: t.title,
           escalationLevel: t.escalationLevel,
-          escalatedTo: t.escalatedToMemberIds.join('、'),
+          workStatus: works.get(t.workId)?.status,
+          traceId: traceByRun.get(latest.get(t.workId)?.id ?? '') ?? null,
+          escalatedTo: t.escalatedToMemberIds.map((id) => memberNames.get(id) ?? id).join('、'),
           overdueDurationMs: t.deadlineAt ? Math.max(0, now - Date.parse(t.deadlineAt)) : 0,
         })),
         teamBacklogs: limits
-          .filter((l) => !teamId || l.teamId === teamId)
+          .filter((l) => sees(l.teamId))
           .map((l) => {
             const count = byTeam.get(l.teamId) ?? 0;
             return {
@@ -7423,47 +7688,51 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
               proactivePaused: count >= l.maxPendingDecisions,
             };
           }),
-        versionPolicy: (await distribution.release()).nodeVersionPolicy,
-        nodes: nodes
-          .filter(
-            (n) =>
-              !n.certRevokedAt &&
-              n.status !== 'revoked' &&
-              (!teamId ||
-                n.teamIds.includes(teamId) ||
-                (!n.teamIds.length &&
-                  n.enabledCallModes.includes('team_api') &&
-                  !n.enabledCallModes.includes('personal_subscription'))),
-          )
-          .map((n) => ({
+        ...(operational ? { versionPolicy: (await distribution.release()).nodeVersionPolicy } : {}),
+        nodes: nodes.map((n) => {
+          const teamIds = n.teamIds.filter(sees);
+          const policy = evaluateNodeVersionPolicy(n.nodeVersion, versionPolicy);
+          const stale =
+            n.status === 'online' &&
+            !hasFreshHeartbeat(n.lastSeenAt, now, nodeGrpcCfg?.heartbeatTimeoutMs ?? DEFAULT_HEARTBEAT_TIMEOUT_MS);
+          return {
             nodeId: n.id,
             nodeCode: n.nodeCode,
             orgId,
-            teamIds: n.teamIds.filter((id) => !teamId || id === teamId),
-            teamNames: n.teamIds.filter((id) => !teamId || id === teamId).map((id) => teamNames.get(id) ?? id),
+            teamIds,
+            teamNames: teamIds.map((id) => teamNames.get(id) ?? id),
             hostname: n.name,
             ownerName: memberNames.get(n.ownerMemberId) ?? '—',
             osArch: [n.labels.os, n.labels.arch].filter(Boolean).join('/') || '—',
             status:
-              n.status === 'online' &&
-              !hasFreshHeartbeat(
-                n.lastSeenAt,
-                Date.now(),
-                nodeGrpcCfg?.heartbeatTimeoutMs ?? DEFAULT_HEARTBEAT_TIMEOUT_MS,
-              )
-                ? 'offline'
-                : n.status === 'online' && n.activeRuns
-                  ? 'busy'
-                  : n.status,
+              n.certRevokedAt || n.status === 'revoked'
+                ? 'revoked'
+                : !policy.compatible
+                  ? 'incompatible'
+                  : stale
+                    ? 'offline'
+                    : n.status === 'online' && n.activeRuns
+                      ? 'busy'
+                      : n.status,
             version: n.nodeVersion,
-            compatible: n.status !== 'incompatible',
+            compatible: policy.compatible,
+            ...(policy.compatible ? {} : { upgradeHint: policy.upgradeHint }),
             callMode: n.enabledCallModes[0],
+            enabledCallModes: n.enabledCallModes,
+            paused: n.labels['fasrun.paused'] === 'true',
+            labels: Object.fromEntries(Object.entries(n.labels).filter(([k]) => !k.startsWith('fasrun.'))),
+            executors: n.executors.map(({ executor, version, models }) => ({
+              executor,
+              version,
+              models: models ?? [],
+            })),
             activeSlots: n.activeRuns,
             maxSlots: n.maxConcurrency,
             lastHeartbeatAt: n.lastSeenAt,
             mtlsCertExpiresAt: n.labels['fasrun.certExpiresAt'] ?? '—',
-            offlineSpoolPendingCount: null,
-          })),
+            offlineSpoolPendingCount: nodeGrpcServer?.nodeTelemetry(orgId, n.id)?.offlineSpoolPendingCount ?? null,
+          };
+        }),
       };
     },
   );

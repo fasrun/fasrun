@@ -1350,9 +1350,34 @@ it('TC-ONB-001 bootstraps isolated tenants, pins GitHub specs and admits direct 
           revokedBy: memberId,
         });
       }
+      const managedId = await register('team-managed', 'f', teamId, true);
+      const adminAction = (id: string, actor: string, action: string) =>
+        api.inject({
+          method: 'POST',
+          url: '/api/environment/v1/nodes/' + id + '/admin-action',
+          headers: {
+            authorization: 'Bearer ' + actor,
+            'x-fasrun-org-id': orgId,
+            'x-fasrun-team-id': teamId,
+          },
+          payload: { action, reason: 'maintenance' },
+        });
+      expect((await adminAction(managedId, security, 'pause')).statusCode).toBe(403);
+      expect((await adminAction(managedId, lead, 'pause')).json()).toMatchObject({ paused: true });
+      expect((await adminAction(managedId, lead, 'resume')).json()).toMatchObject({ paused: false });
+      expect((await adminAction(managedId, memberId, 'revoke')).json()).toMatchObject({ status: 'revoked' });
+      const normalMachines = await request<{ items: { nodeId: string }[] }>(
+        'environment/v1/machines?includeRevoked=1',
+        undefined,
+        security,
+      );
+      expect(normalMachines.items.some((n) => n.nodeId === managedId)).toBe(false);
       const otherNode = await register('other-team', 'a', secondTeam.id);
+      expect((await adminAction(otherNode, lead, 'pause')).statusCode).toBe(403);
       const spare = await register('spare', 'b', teamId);
       const chosen = await register('chosen', 'c', teamId);
+      expect((await adminAction(chosen, lead, 'revoke')).statusCode).toBe(403);
+      expect((await adminAction(chosen, lead, 'pause')).statusCode).toBe(403);
       const options = await request<{ nodes: { id: string; name: string }[] }>(catalogPath);
       expect(options).toMatchObject({
         modelsByExecutor: { agy: expect.arrayContaining([{ id: 'gemini-2.5-pro' }]) as unknown },

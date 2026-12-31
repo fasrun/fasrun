@@ -223,7 +223,9 @@ export interface DispatchQueueItem {
   readonly workKey: string;
   readonly workTitle: string;
   readonly executionId: string;
-  readonly priority: 'urgent' | 'normal' | 'scheduled';
+  readonly priority: 'urgent' | 'normal' | 'scheduled' | 'P1' | 'P2' | 'P3';
+  readonly dispatchPriority?: number;
+  readonly traceId?: string | null;
   readonly queueReason: string;
   readonly queuedDurationMs: number;
   readonly callMode: ModelCallMode;
@@ -231,6 +233,8 @@ export interface DispatchQueueItem {
 }
 
 export interface EscalatedTodoAlert {
+  readonly workStatus?: string;
+  readonly traceId?: string | null;
   readonly workId?: string;
   readonly todoCode?: string;
   readonly executionCode?: string | null;
@@ -277,8 +281,12 @@ export interface BudgetReleaseRequestItem {
   readonly workKey: string;
   readonly workTitle: string;
   readonly policyScopeLabel: string;
-  readonly projectedSpendUsd: number;
-  readonly monthlyLimitUsd: number;
+  readonly projectedSpendUsd: number | null;
+  readonly monthlyLimitUsd: number | null;
+  readonly requestedByName?: string;
+  readonly canDecide?: boolean;
+  readonly workId?: string;
+  readonly executionId?: string;
   readonly reason: string;
   readonly status: 'pending' | 'approved' | 'rejected';
 }

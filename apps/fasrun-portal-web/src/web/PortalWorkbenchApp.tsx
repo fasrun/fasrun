@@ -984,9 +984,9 @@ function Workspace({
       dispatchQueue: authSession
         ? (runtime?.dispatchQueue ?? [])
         : allDispatchQueue.filter((q) => q.orgId === dataOrgId && (dataTeamId === null || q.teamId === dataTeamId)),
-      budgetReleases: allBudgetReleases.filter(
-        (b) => b.orgId === dataOrgId && (dataTeamId === null || b.teamId === dataTeamId),
-      ),
+      budgetReleases: authSession
+        ? (runtime?.budgetReleases ?? [])
+        : allBudgetReleases.filter((b) => b.orgId === dataOrgId && (dataTeamId === null || b.teamId === dataTeamId)),
       escalations: authSession
         ? (runtime?.escalations ?? [])
         : XINGHE_ESCALATIONS.filter((e) => e.orgId === dataOrgId && (dataTeamId === null || e.teamId === dataTeamId)),
@@ -2002,7 +2002,31 @@ function Workspace({
       onInterveneExecution: (id, act, note) => orchActionsRef.current.onInterveneExecution(id, act, note),
       onReleaseQueueItem: (id) => (live ? reorder(id, 'first') : orchActionsRef.current.onReleaseQueueItem(id)),
       onReorderQueueItem: (id, dir) => (live ? reorder(id, dir) : orchActionsRef.current.onReorderQueueItem?.(id, dir)),
-      onDecideBudgetRelease: (id, dec) => orchActionsRef.current.onDecideBudgetRelease?.(id, dec),
+      onDecideBudgetRelease: (id, dec) => {
+        if (!pageSession) return orchActionsRef.current.onDecideBudgetRelease?.(id, dec);
+        if (
+          !orchStateRef.current.budgetReleases?.some(
+            (r) => r.id === id && r.status === 'pending' && r.canDecide !== false,
+          )
+        )
+          return;
+        void configApi
+          .decideBudgetRelease(id, dec)
+          .then(async (result) => {
+            const refreshed = await operationalRef.current.refresh();
+            notify(
+              !refreshed
+                ? '审批已提交，请刷新查看最新状态'
+                : dec === 'rejected'
+                  ? '已拒绝超预算放行'
+                  : result.dispatched
+                    ? '已批准放行并派发执行'
+                    : '已批准超预算放行',
+              refreshed ? 'success' : 'error',
+            );
+          })
+          .catch((err: Error) => notify(err.message, 'error'));
+      },
       onAuditDataRefRead: (wId, rId) => orchActionsRef.current.onAuditDataRefRead(wId, rId),
       onSubmitWorkFeedback: (wId, rating, comment) =>
         orchActionsRef.current.onSubmitWorkFeedback?.(wId, rating, comment),

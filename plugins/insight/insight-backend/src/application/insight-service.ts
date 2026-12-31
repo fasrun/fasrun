@@ -30,6 +30,18 @@ export interface CreateInsightQueryServiceOptions {
   readonly store: PostgresInsightTelemetryStore;
   readonly jaegerAdapter?: JaegerV3HttpAdapter;
   readonly listAuditEventsForTrace?: ListTraceAuditEventsFn;
+  readonly listUsageForExecution?: (
+    orgId: string,
+    workId: string,
+    executionId: string,
+  ) => Promise<
+    readonly {
+      callMode: string;
+      promptTokens: number;
+      completionTokens: number;
+      estimatedCostCents: number;
+    }[]
+  >;
 }
 
 function asNumber(value: unknown): number {
@@ -220,7 +232,54 @@ export function createInsightQueryService(options: CreateInsightQueryServiceOpti
           })
         : [];
 
+      // Never add the ledger and its audit mirror together. A work can have many attempts.
+      const calls =
+        workId && executionId && options.listUsageForExecution
+          ? await options.listUsageForExecution(input.orgId, workId, executionId)
+          : [];
+      const ledger = calls.length
+        ? calls
+        : auditEvents
+            .filter((e) => {
+              const row = e.payload;
+              return (
+                e.action === 'execution.model_usage_recorded' &&
+                (row.traceId
+                  ? row.traceId === input.traceId
+                  : !!executionId && (row.executionId ?? row.runId) === executionId) &&
+                (!row.workId || row.workId === workId)
+              );
+            })
+            .map(({ payload: r }) => ({
+              callMode: r.callMode,
+              promptTokens: asNumber(r.inputCount ?? r.inputTokens),
+              completionTokens: asNumber(r.outputCount ?? r.outputTokens),
+              estimatedCostCents: r.callMode === 'team_api' ? asNumber(r.estimatedCostCents ?? r.costCents) : 0,
+            }));
+      let auditInputTokens = 0,
+        auditOutputTokens = 0,
+        teamCents = 0;
+      for (const call of ledger) {
+        auditInputTokens += call.promptTokens;
+        auditOutputTokens += call.completionTokens;
+        if (call.callMode === 'team_api') teamCents += call.estimatedCostCents;
+      }
+      const reconciliation = {
+        otelInputTokens: usage.inputTokens,
+        otelOutputTokens: usage.outputTokens,
+        auditInputTokens,
+        auditOutputTokens,
+        personalSubscriptionCalls: usage.personalSubscriptionCalls,
+        teamApiCalls: usage.teamApiCalls,
+        teamApiCostUsd: teamCents / 100,
+        matched:
+          usage.inputTokens === auditInputTokens &&
+          usage.outputTokens === auditOutputTokens &&
+          usage.teamApiCalls === ledger.filter((c) => c.callMode === 'team_api').length &&
+          usage.personalSubscriptionCalls === ledger.filter((c) => c.callMode === 'personal_subscription').length,
+      };
       return {
+        reconciliation,
         traceId: input.traceId,
         orgId: input.orgId,
         workId,

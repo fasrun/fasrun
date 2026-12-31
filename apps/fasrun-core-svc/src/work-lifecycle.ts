@@ -3429,7 +3429,14 @@ export function createWorkLifecycle(deps: Deps) {
     const queued = (
       await createEnvironmentRepository(deps.db).listOperationalRuns(orgId, undefined, new Date())
     ).filter((r) => r.status === 'queued');
-    for (const r of queued) await change(orgId, r.workId, 'scheduler', newId('evt'), { queued: r.id });
+    if (!queued.length) return;
+    const works = await createOrchestrationRepository(deps.db).workLabels(
+      orgId,
+      queued.map((r) => r.workId),
+    );
+    for (const r of queued.sort(dispatchOrder(works))) {
+      if (r.queueReason !== 'budget_hold') await change(orgId, r.workId, 'scheduler', newId('evt'), { queued: r.id });
+    }
   }
   return {
     wake,
@@ -3555,4 +3562,11 @@ export function createWorkLifecycle(deps: Deps) {
       return { items: await readLogs(orgId, runId) };
     },
   };
+}
+
+export function dispatchOrder(works: ReadonlyMap<string, { dispatchPriority?: number }>) {
+  return (a: ExecutionRunRecord, b: ExecutionRunRecord) =>
+    (works.get(b.workId)?.dispatchPriority ?? 0) - (works.get(a.workId)?.dispatchPriority ?? 0) ||
+    Date.parse(a.createdAt) - Date.parse(b.createdAt) ||
+    a.id.localeCompare(b.id);
 }

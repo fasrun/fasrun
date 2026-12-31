@@ -15,7 +15,10 @@ import type {
 } from '@fasrun/plugin-governance-web';
 import type { AdminUsageInsightsPageProps, InsightTracesStateSnapshot } from '@fasrun/plugin-insight-web';
 
-export interface Runtime extends Pick<OrchestrationStateSnapshot, 'dispatchQueue' | 'escalations' | 'teamBacklogs'> {
+export interface Runtime extends Pick<
+  OrchestrationStateSnapshot,
+  'dispatchQueue' | 'escalations' | 'teamBacklogs' | 'budgetReleases'
+> {
   orgId: string;
   memberId: string;
   teamId: string | null;

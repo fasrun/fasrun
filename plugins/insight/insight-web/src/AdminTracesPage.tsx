@@ -47,6 +47,12 @@ export function AdminTracesPage({
 
   const [matches, setMatches] = useState<InsightTracesStateSnapshot['traces']>([]);
   const [searchFailed, setSearchFailed] = useState(false);
+  useEffect(() => {
+    setQuery(initialWorkFilter);
+    setSelectedTraceId(initialTraceId);
+    setStatusFilter('all');
+    setSelectedSpanId(null);
+  }, [initialWorkFilter, initialTraceId]);
   const search = actions?.searchTraces;
   useEffect(() => {
     setMatches([]);
@@ -170,8 +176,30 @@ export function AdminTracesPage({
           }
         }
         walk(data.rootSpans, 0);
+        const check = data.reconciliation;
+        const personal = check?.personalSubscriptionCalls ?? data.usage?.personalSubscriptionCalls ?? 0;
+        const team = check?.teamApiCalls ?? data.usage?.teamApiCalls ?? 0;
         show({
           ...current,
+          usageReconciliation:
+            check || data.usage
+              ? {
+                  inputTokens: check?.otelInputTokens ?? data.usage.inputTokens,
+                  outputTokens: check?.otelOutputTokens ?? data.usage.outputTokens,
+                  auditInputTokens: check?.auditInputTokens ?? null,
+                  auditOutputTokens: check?.auditOutputTokens ?? null,
+                  callMode: team > 0 ? 'team_api' : 'personal_subscription',
+                  ...(check && team > 0 ? { teamApiCostUsd: check.teamApiCostUsd } : {}),
+                  matched: check?.matched ?? null,
+                  summary:
+                    (!check ? '暂无治理审计数据' : check.matched ? '核对一致' : '用量与审计记录不一致') +
+                    ' · 个人订阅 ' +
+                    String(personal) +
+                    ' 次 · 团队 API ' +
+                    String(team) +
+                    ' 次',
+                }
+              : current.usageReconciliation,
           spans,
           logs: data.logs.map((l, index) => ({
             id: l.timestamp + index,
@@ -588,12 +616,18 @@ export function AdminTracesPage({
                       gap: '6px',
                       padding: '6px 10px',
                       borderRadius: 'var(--fasrun-radius, 3px)',
-                      backgroundColor: activeTrace.usageReconciliation.matched
-                        ? 'var(--fasrun-color-success-bg)'
-                        : 'var(--fasrun-color-danger-bg)',
-                      color: activeTrace.usageReconciliation.matched
-                        ? 'var(--fasrun-color-success)'
-                        : 'var(--fasrun-color-danger)',
+                      backgroundColor:
+                        activeTrace.usageReconciliation.matched === null
+                          ? 'var(--fasrun-color-neutral-bg)'
+                          : activeTrace.usageReconciliation.matched
+                            ? 'var(--fasrun-color-success-bg)'
+                            : 'var(--fasrun-color-danger-bg)',
+                      color:
+                        activeTrace.usageReconciliation.matched === null
+                          ? 'var(--fasrun-color-text-muted)'
+                          : activeTrace.usageReconciliation.matched
+                            ? 'var(--fasrun-color-success)'
+                            : 'var(--fasrun-color-danger)',
                       fontWeight: 600,
                     }}
                   >
@@ -620,18 +654,22 @@ export function AdminTracesPage({
                       <dt style={{ color: 'var(--fasrun-color-text-muted)' }}>治理审计 Token</dt>
                       <dd style={{ margin: '2px 0 0', fontWeight: 600 }}>
                         <TabularNumber
-                          value={`${activeTrace.usageReconciliation.auditInputTokens.toLocaleString()} / ${activeTrace.usageReconciliation.auditOutputTokens.toLocaleString()}`}
+                          value={`${activeTrace.usageReconciliation.auditInputTokens?.toLocaleString() ?? '—'} / ${activeTrace.usageReconciliation.auditOutputTokens?.toLocaleString() ?? '—'}`}
                         />
                       </dd>
                     </div>
                   </dl>
                   <div>
-                    <CostDisplay
-                      callMode={activeTrace.usageReconciliation.callMode}
-                      {...(activeTrace.usageReconciliation.costCents !== undefined
-                        ? { costCents: activeTrace.usageReconciliation.costCents }
-                        : {})}
-                    />
+                    {activeTrace.usageReconciliation.teamApiCostUsd !== undefined ? (
+                      <span>团队 API {'$' + activeTrace.usageReconciliation.teamApiCostUsd.toFixed(2)}</span>
+                    ) : activeTrace.usageReconciliation.matched === null ? null : (
+                      <CostDisplay
+                        callMode={activeTrace.usageReconciliation.callMode}
+                        {...(activeTrace.usageReconciliation.costCents !== undefined
+                          ? { costCents: activeTrace.usageReconciliation.costCents }
+                          : {})}
+                      />
+                    )}
                   </div>
                 </div>
               </Card>

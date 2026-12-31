@@ -15,7 +15,11 @@ export function useAdminRuntime(session: PortalAuthSession | undefined) {
   const [failed, setFailed] = useState(false);
   const pending = useRef<AbortController | undefined>(undefined);
   const refresh = useCallback(async () => {
-    if (!session || !session.permissions.includes('work.view')) return false;
+    if (!session) return false;
+    const canReadRuntime = session.permissions.some((p) =>
+      ['schedule.dispatch', 'observe.view', 'budget.release'].includes(p),
+    );
+    if (!canReadRuntime && !session.permissions.includes('work.view')) return false;
     pending.current?.abort();
     const controller = new AbortController();
     pending.current = controller;
@@ -23,15 +27,13 @@ export function useAdminRuntime(session: PortalAuthSession | undefined) {
     const api = adminApi(session);
     try {
       const [runtime, lists] = await Promise.all([
-        session.permissions.includes('observe.view') && session.permissions.includes('schedule.dispatch')
-          ? api.runtime(session, signal).catch(() => undefined)
-          : undefined,
+        canReadRuntime ? api.runtime(session, signal).catch(() => undefined) : undefined,
         api.adminLists(session, signal),
       ]);
       if (signal.aborted) return false;
       setResult({ session, runtime, lists });
       setFailed(false);
-      return true;
+      return !canReadRuntime || runtime !== undefined;
     } catch {
       if (!signal.aborted) {
         setResult(undefined);
