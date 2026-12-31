@@ -18,7 +18,7 @@ import type {
   SecurityPolicyScopeType,
   SecurityPolicyStatus,
 } from '@fasrun/plugin-governance-common';
-import { AUDIT_ACTION_LABELS } from '@fasrun/plugin-governance-common';
+import { AUDIT_ACTION_LABELS, AUDIT_RULES, AUDIT_DEFAULT } from '@fasrun/plugin-governance-common';
 import { and, asc, desc, eq, gt, gte, ilike, lt, lte, sql } from 'drizzle-orm';
 import { auditEvent, budgetPolicy, budgetRelease, securityPolicy, securityPolicyProposal } from './schema/index.js';
 
@@ -195,10 +195,83 @@ export interface GovernanceRepository {
     chainOrgId: string,
     filter: Pick<
       AuditQueryFilter,
-      'action' | 'actorId' | 'actorDisplayContains' | 'conditions' | 'from' | 'to' | 'order' | 'cursorSeq' | 'limit'
-    > & { actorNames?: ReadonlyMap<string, string> },
+      | 'action'
+      | 'actorId'
+      | 'actorDisplayContains'
+      | 'conditions'
+      | 'from'
+      | 'to'
+      | 'order'
+      | 'cursorSeq'
+      | 'limit'
+      | 'teamId'
+      | 'q'
+      | 'category'
+      | 'resource'
+    > & {
+      actorNames?: ReadonlyMap<string, string>;
+      teamNames?: ReadonlyMap<string, string>;
+      businessIds?: readonly string[];
+    },
   ): Promise<readonly AuditEventView[]>;
+  summarizeAuditEvents(chainOrgId: string, filter: AuditWindow): Promise<readonly { action: string; count: number }[]>;
   listAllAuditEventsOrdered(chainOrgId: string): Promise<readonly AuditEventView[]>;
+}
+
+type AuditWindow = Pick<AuditQueryFilter, 'from' | 'to' | 'teamId'>;
+const teamRef = sql`case when ${auditEvent.details}->>'scopeType'='team' then ${auditEvent.details}->>'scopeRefId' end`;
+function auditWindow(orgId: string, filter: AuditWindow) {
+  const conditions = [eq(auditEvent.orgId, orgId)];
+  if (filter.from) conditions.push(gte(auditEvent.createdAt, new Date(filter.from)));
+  if (filter.to) conditions.push(lte(auditEvent.createdAt, new Date(filter.to)));
+  if (filter.teamId)
+    conditions.push(sql`(${auditEvent.details}->>'teamId'=${filter.teamId} or ${teamRef}=${filter.teamId})`);
+  return conditions;
+}
+function dimension(key: 'category' | 'resource') {
+  const cases = AUDIT_RULES.map(([prefixes, category, resource]) => {
+    const any = sql.join(
+      prefixes.map((p) => sql`starts_with(${auditEvent.action},${p})`),
+      sql` or `,
+    );
+    return sql`when ${any} then ${key === 'category' ? category : resource}`;
+  });
+  return sql`(case ${sql.join(cases, sql` `)} else ${AUDIT_DEFAULT[key]} end)`;
+}
+const searchable = [
+  'workCode',
+  'businessCode',
+  'name',
+  'workName',
+  'policyName',
+  'pluginName',
+  'pluginDisplayName',
+  'teamName',
+  'organizationName',
+  'orgName',
+  'version',
+  'pullNumber',
+  'prNumber',
+  'workId',
+  'executionId',
+  'proposalId',
+  'pluginId',
+  'teamId',
+  'scopeRefId',
+  'specId',
+  'reviewId',
+  'runId',
+  'machineId',
+];
+function literal(column: ReturnType<typeof sql>, value: string) {
+  return sql`strpos(lower(coalesce(${column},'')),lower(${value}))>0`;
+}
+function matchingIds(labels: Iterable<readonly [string, string]> | undefined, keyword: string, exact = false) {
+  const needle = keyword.toLowerCase();
+  const ids = Array.from(labels ?? [])
+    .filter(([, label]) => (exact ? label.toLowerCase() === needle : label.toLowerCase().includes(needle)))
+    .map(([id]) => id);
+  return sql`(select jsonb_array_elements_text(${JSON.stringify(ids)}::jsonb))`;
 }
 
 export function createGovernanceRepository(database: OrgScopedDatabaseService): GovernanceRepository {
@@ -596,9 +669,48 @@ export function createGovernanceRepository(database: OrgScopedDatabaseService): 
       });
     },
 
+    async summarizeAuditEvents(chainOrgId, filter) {
+      return database.withOrg(chainOrgId, (tx) =>
+        tx
+          .select({ action: auditEvent.action, count: sql<number>`count(*)`.mapWith(Number) })
+          .from(auditEvent)
+          .where(and(...auditWindow(chainOrgId, filter)))
+          .groupBy(auditEvent.action),
+      );
+    },
     async queryAuditEvents(chainOrgId, filter) {
       return database.withOrg(chainOrgId, async (tx) => {
-        const conditions = [eq(auditEvent.orgId, chainOrgId)];
+        const conditions = auditWindow(chainOrgId, filter);
+        if (filter.category) conditions.push(sql`${dimension('category')}=${filter.category}`);
+        if (filter.resource) conditions.push(sql`${dimension('resource')}=${filter.resource}`);
+        if (filter.q) {
+          const q = filter.q;
+          const matches = [
+            auditEvent.id,
+            auditEvent.requestId,
+            auditEvent.action,
+            auditEvent.actorDisplay,
+            auditEvent.actorId,
+          ].map((c) => literal(sql`${c}`, q));
+          for (const k of searchable)
+            matches.push(
+              literal(
+                sql`case when jsonb_typeof(${auditEvent.details}->${k}::text) in ('string','number') then ${auditEvent.details}->>${k}::text end`,
+                q,
+              ),
+            );
+          matches.push(sql`${auditEvent.action} in ${matchingIds(Object.entries(AUDIT_ACTION_LABELS), q)}`);
+          if (filter.actorNames) matches.push(sql`${auditEvent.actorId} in ${matchingIds(filter.actorNames, q)}`);
+          if (filter.teamNames)
+            matches.push(
+              sql`coalesce(${auditEvent.details}->>'teamId',${teamRef}) in ${matchingIds(filter.teamNames, q)}`,
+            );
+          if (filter.businessIds?.length)
+            matches.push(
+              sql`exists (select 1 from jsonb_each_text(${auditEvent.details}) ref where ref.key in ('workId','executionId','specId','reviewId','runId','proposalId') and ref.value in (select jsonb_array_elements_text(${JSON.stringify(filter.businessIds)}::jsonb)))`,
+            );
+          conditions.push(sql`(${sql.join(matches, sql` OR `)})`);
+        }
         if (filter.action) conditions.push(eq(auditEvent.action, filter.action));
         if (filter.actorId) conditions.push(eq(auditEvent.actorId, filter.actorId));
         if (filter.actorDisplayContains) {
@@ -608,7 +720,7 @@ export function createGovernanceRepository(database: OrgScopedDatabaseService): 
           const columns = {
             actor: [sql`${auditEvent.actorDisplay}`, sql`${auditEvent.actorId}`],
             action: [sql`${auditEvent.action}`],
-            team: [sql`${auditEvent.details}->>'teamName'`, sql`${auditEvent.details}->>'teamId'`],
+            team: [sql`${auditEvent.details}->>'teamName'`, sql`${auditEvent.details}->>'teamId'`, teamRef],
             requestId: [sql`${auditEvent.requestId}`],
           }[field];
           // Literal matching keeps underscores in event names and team IDs meaningful.
@@ -623,24 +735,22 @@ export function createGovernanceRepository(database: OrgScopedDatabaseService): 
               ? filter.actorNames
               : field === 'action'
                 ? Object.entries(AUDIT_ACTION_LABELS)
-                : undefined;
+                : field === 'team'
+                  ? filter.teamNames
+                  : undefined;
           if (labels) {
-            const needle = value.toLowerCase();
-            const ids = [...labels]
-              .filter(([, label]) =>
-                operator === 'equals' ? label.toLowerCase() === needle : label.toLowerCase().includes(needle),
-              )
-              .map(([id]) => id);
-            if (ids.length) {
-              const column = field === 'actor' ? auditEvent.actorId : auditEvent.action;
-              matches.push(sql`${column} IN (SELECT jsonb_array_elements_text(${JSON.stringify(ids)}::jsonb))`);
-            }
+            const column =
+              field === 'actor'
+                ? auditEvent.actorId
+                : field === 'team'
+                  ? sql`coalesce(${auditEvent.details}->>'teamId',${teamRef})`
+                  : auditEvent.action;
+            matches.push(sql`coalesce(${column} in ${matchingIds(labels, value, operator === 'equals')},false)`);
           }
           const any = sql.join(matches, sql` OR `);
           conditions.push(operator === 'excludes' ? sql`NOT (${any})` : sql`(${any})`);
         }
-        if (filter.from) conditions.push(gte(auditEvent.createdAt, new Date(filter.from)));
-        if (filter.to) conditions.push(lte(auditEvent.createdAt, new Date(filter.to)));
+
         const descending = filter.order === 'desc';
         if (filter.cursorSeq !== undefined)
           conditions.push(descending ? lt(auditEvent.seq, filter.cursorSeq) : gt(auditEvent.seq, filter.cursorSeq));

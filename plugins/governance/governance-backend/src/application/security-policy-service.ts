@@ -285,6 +285,9 @@ export function createSecurityPolicyService(options: CreateSecurityPolicyService
         {
           proposalId: confirmed.proposal.id,
           policyId: confirmed.policy.id,
+          name: confirmed.policy.name,
+          scopeType: confirmed.policy.scopeType,
+          scopeRefId: confirmed.policy.scopeRefId,
           category: confirmed.policy.category,
           proposedBy: confirmed.policy.proposedBy,
           confirmedBy: confirmed.policy.confirmedBy,

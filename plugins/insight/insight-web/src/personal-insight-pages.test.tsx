@@ -323,7 +323,8 @@ it('counts all five activity categories and keeps at least one selected until re
 it('groups work with its title, repo, pending state and newest time, and opens the selected entry with Enter', () => {
   const ui = render(<PersonalActivityPage report={activity} />);
   try {
-    expect(ui.div.querySelector('.ip-audit a')?.getAttribute('href')).toBe('/admin/audit');
+    expect(ui.div.querySelector('.ip-audit a')).toBeNull();
+    expect(ui.div.querySelector('.ip-audit')?.textContent).toContain('组织配置中心');
     expect(ui.div.querySelector('.ip-day')?.textContent).toContain('12 月 14 日 · 周一');
     expect(ui.div.querySelector('.ip-quote')?.textContent).toBe('确认环境');
     expect(ui.div.querySelector('.ip-run')?.textContent).toBe('WRK-1001 · 执行 #2');
@@ -544,6 +545,15 @@ it('includes authorized peer work only in the team cost view', () => {
     expect(ui.div.textContent).not.toContain('WRK-1002');
     act(() => [...ui.div.querySelectorAll('button')].find((b) => b.textContent === '团队汇总')!.click());
     expect(ui.div.textContent).toContain('WRK-1002');
+  } finally {
+    ui.close();
+  }
+});
+
+it.each([false, true])('gates the organization audit link by scope and permission (%s)', (canViewAudit) => {
+  const ui = render(<PersonalActivityPage report={activity} canViewAudit={canViewAudit} />);
+  try {
+    expect(!!ui.div.querySelector('.ip-audit a[href="/admin/audit"]')).toBe(canViewAudit);
   } finally {
     ui.close();
   }

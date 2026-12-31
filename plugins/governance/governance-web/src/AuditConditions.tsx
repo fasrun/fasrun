@@ -6,13 +6,17 @@ import type { GovernanceAuditEventView } from './types.js';
 const fields = { actor: '操作人', action: '操作类型', team: '所属团队', requestId: '请求号' };
 const operators = { contains: '包含', excludes: '不包含', equals: '等于' };
 type Field = AuditCondition['field'];
-export function defaultConditions(): AuditCondition[] {
-  return (['actor', 'action', 'team'] as const).map((field) => ({ field, operator: 'contains', value: '' }));
+export function defaultConditions(platformOnly = false): AuditCondition[] {
+  return (['actor', 'action', platformOnly ? 'requestId' : 'team'] as const).map((field) => ({
+    field,
+    operator: 'contains',
+    value: '',
+  }));
 }
 
 export function auditActorLabel(e: Pick<GovernanceAuditEventView, 'actorId' | 'actorName' | 'actorDisplay'>) {
   const name = e.actorName?.trim() || e.actorDisplay?.trim();
-  if (name && name !== e.actorId && !/^(mem|mbr|sac)_/i.test(name)) return name;
+  if (name && name !== e.actorId && !/(mem|mbr|sac)_/i.test(name)) return name;
   if (e.actorId.startsWith('nod_')) return '执行节点';
   if (e.actorId === 'pr-poller') return '合并请求同步任务';
   if (e.actorId === 'system:startup') return '系统初始化';
@@ -29,7 +33,9 @@ function values(e: GovernanceAuditEventView, field: Field) {
     case 'action':
       return [auditActionLabel(e.action), e.action];
     case 'team':
-      return [e.details.teamName, e.details.teamId].filter((v): v is string => typeof v === 'string');
+      return [e.teamName, e.teamId, e.details.teamName, e.details.teamId].filter(
+        (v): v is string => typeof v === 'string',
+      );
     case 'requestId':
       return [e.requestId];
   }
@@ -46,10 +52,12 @@ export function matchesConditions(e: GovernanceAuditEventView, conditions: Audit
 }
 
 export function AuditConditions({
+  platformOnly = false,
   rows,
   conditions,
   change,
 }: {
+  platformOnly?: boolean;
   rows: readonly GovernanceAuditEventView[];
   conditions: AuditCondition[];
   change: (next: AuditCondition[]) => void;
@@ -72,7 +80,7 @@ export function AuditConditions({
   }, [rows]);
   const patch = (index: number, partial: Partial<AuditCondition>) =>
     change(conditions.map((c, i) => (i === index ? { ...c, ...partial } : c)));
-  const missing = defaultConditions().find((c) => !conditions.some((v) => v.field === c.field));
+  const missing = defaultConditions(platformOnly).find((c) => !conditions.some((v) => v.field === c.field));
   return (
     <section className="audit-conditions" aria-label="筛选条件">
       <strong>筛选条件</strong>
@@ -91,11 +99,13 @@ export function AuditConditions({
             value={field}
             onValueChange={(next) => patch(index, { field: next as Field, value: '' })}
           >
-            {Object.entries(fields).map(([key, label]) => (
-              <option key={key} value={key}>
-                {label}
-              </option>
-            ))}
+            {Object.entries(fields)
+              .filter(([key]) => !platformOnly || key !== 'team')
+              .map(([key, label]) => (
+                <option key={key} value={key}>
+                  {label}
+                </option>
+              ))}
           </Select>
           <Select
             aria-label={fields[field] + '匹配方式'}
@@ -133,7 +143,7 @@ export function AuditConditions({
           </button>
         )}
         {conditions.some((c) => c.value) && (
-          <button type="button" onClick={() => change(defaultConditions())}>
+          <button type="button" onClick={() => change(defaultConditions(platformOnly))}>
             重置
           </button>
         )}

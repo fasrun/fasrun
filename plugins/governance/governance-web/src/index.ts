@@ -3,6 +3,7 @@ export type {
   PluginInstallationRecord,
   PluginReviewRequestRecord,
   AuditChainVerificationSummary,
+  AuditSummary,
 } from '@fasrun/plugin-governance-common';
 export { AdminAuditPage, type AdminAuditPageProps, type AuditPageFilters } from './AdminAuditPage.js';
 export { AdminBudgetsPage, type AdminBudgetsPageProps } from './AdminBudgetsPage.js';

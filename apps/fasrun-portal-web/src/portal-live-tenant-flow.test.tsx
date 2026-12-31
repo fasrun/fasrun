@@ -336,6 +336,20 @@ it.each(['light', 'dark'] as const)(
           return respond({ items: mergeRule ? [mergeRule] : [] });
         }
         if (path.endsWith('/merge-assessments')) return respond({ items: [] });
+        if (path === '/api/governance/v1/audit')
+          return respond({
+            chainOrgId: org.orgId,
+            items: [],
+            nextCursorSeq: null,
+            summary: {
+              total: 511,
+              user_action: 511,
+              execution: 0,
+              identity_permission: 0,
+              config_plugin: 0,
+              review_sync: 0,
+            },
+          });
         if (path.endsWith('/security-policies')) return respond({ items: [baseline] });
         if (path.endsWith('/security-policies/proposals')) {
           if (options.method === 'POST') {
@@ -1221,6 +1235,12 @@ it.each(['light', 'dark'] as const)(
       expect(el.textContent).toContain('关卡等待 P95 3 秒');
       await press(section('工作管理'));
       expect(el.querySelector('.execution-grid')).toBeNull();
+      const auditStart = called.length;
+      await render('/admin/audit');
+      const auditCalls = called.slice(auditStart).filter((url) => url.startsWith('/api/governance/v1/audit'));
+      expect(auditCalls).toHaveLength(1);
+      expect(auditCalls[0]).toContain('includeSummary=true');
+      expect(get('page-admin-audit')?.textContent).toContain('511');
       await render('/admin/dispatch');
       expect(el.querySelector('table[aria-label="排队与调度"]')).toBeTruthy();
       expect(get('approve-budget-release-brel_live')).toBeNull();

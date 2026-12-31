@@ -4,7 +4,7 @@ import { MemberSearchOnly } from '@fasrun/ui';
 import { ScreenWatermark } from './shell/ScreenWatermark.js';
 import { broadcastScopes, useScopeSync } from './shell/scope-sync.js';
 import { defaultWatermark } from '@fasrun/plugin-identity-common';
-import { managedTeams } from '../config-scope.js';
+import { managedTeams, managesOrg } from '../config-scope.js';
 import { configWindow, navigationPermissions, orgPages, teamPages } from './config-window.js';
 import { LivePlatformPage } from './LivePlatformPage.js';
 import { ScopeLogo, ConfigEntry, ConfigCenterLayout } from './shell/ConfigCenterLayout.js';
@@ -1897,6 +1897,12 @@ function Workspace({
     ? (bindings.data?.permissions ?? new Set(center.session?.permissions ?? persona.permissions))
     : persona.permissions;
   const navPermissions = navigationPermissions(effective, center.roles, teamAdmin);
+  if (
+    teamAdmin ||
+    (platformAdmin && (!center.roles.includes('platform_auditor') || center.roles.includes('platform_admin'))) ||
+    (admin && !platformAdmin && center.roles.includes('platform_auditor'))
+  )
+    navPermissions.delete('audit.view');
   const adminRef = useRef(bindings);
   adminRef.current = bindings;
   const operationalRef = useRef(runtimeSource);
@@ -2289,6 +2295,9 @@ function Workspace({
         attributionRows: XINGHE_M5_ATTRIBUTION_DAILY_RECORDS,
       }),
       getPersonalActivityProps: () => ({
+        canViewAudit: pageSession
+          ? pageSession.scopes.adminScopes.some((o) => o.orgId === pageSession.orgId && managesOrg(o))
+          : rolePreset !== 'platform_auditor',
         orgName: orgNameRef.current,
         scopeMode: personalInsightScopeRef.current.scopeMode,
         allowedTeamIds: personalInsightScopeRef.current.allowedTeamIds,
@@ -2415,7 +2424,23 @@ function Workspace({
               notify,
               ...auditRequests,
               orgId: pageSession.orgId,
-              events: adminRef.current.data?.admin.events ?? [],
+              teams: pageSession.scopes.adminScopes.find((o) => o.orgId === pageSession.orgId)?.teams ?? [],
+              onNavigate: navigate,
+              canNavigate: (path) => {
+                const grants = adminRef.current.data?.permissions;
+                if (!grants) return false;
+                if (path.startsWith('/works?'))
+                  return (
+                    authSession?.orgId === pageSession.orgId &&
+                    grants.has('work.view') &&
+                    (!path.includes('tab=traces') || grants.has('observe.view')) &&
+                    pageSession.scopes.workbenchScopes.some((o) => o.orgId === pageSession.orgId)
+                  );
+                if (path === '/admin/plugins') return grants.has('plugin.view');
+                if (path === '/admin/security-policies')
+                  return grants.has('policy.propose') || grants.has('policy.confirm');
+                return path === '/admin/budgets' && grants.has('cost.view');
+              },
               orgName: pageSession.orgName,
               canViewPlatformChain: false,
             }),

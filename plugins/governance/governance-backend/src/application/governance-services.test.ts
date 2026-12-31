@@ -4,6 +4,7 @@ import { newId } from '@fasrun/contracts-core';
 import {
   PLATFORM_AUDIT_ORG_ID,
   sanitizeAuditExportDetails,
+  classifyAuditEvent,
   type AuditEventView,
   type BudgetPolicyRecord,
   type BudgetReleaseRecord,
@@ -213,6 +214,10 @@ function createInMemoryGovernanceRepo(auditEvents: AuditEventView[] = []): Gover
     findSecurityPolicyById: (orgId, id) => Promise.resolve(policies.find((p) => p.orgId === orgId && p.id === id)),
     queryAuditEvents: (chainOrgId, filter) => {
       let filtered = auditEvents.filter((e) => e.orgId === chainOrgId);
+      if (filter.teamId) filtered = filtered.filter((e) => e.details.teamId === filter.teamId);
+      if (filter.category) filtered = filtered.filter((e) => classifyAuditEvent(e.action).category === filter.category);
+      if (filter.resource) filtered = filtered.filter((e) => classifyAuditEvent(e.action).resource === filter.resource);
+      if (filter.q) filtered = filtered.filter((e) => filter.actorNames?.get(e.actorId)?.includes(filter.q!));
       if (filter.action) filtered = filtered.filter((e) => e.action === filter.action);
       if (filter.actorId) filtered = filtered.filter((e) => e.actorId === filter.actorId);
       if (filter.actorDisplayContains) {
@@ -224,6 +229,12 @@ function createInMemoryGovernanceRepo(auditEvents: AuditEventView[] = []): Gover
         filtered = filtered.filter((e) => (filter.order === 'desc' ? e.seq < cursor : e.seq > cursor));
       return Promise.resolve(filtered.slice(0, filter.limit + 1));
     },
+    summarizeAuditEvents: (orgId, filter) =>
+      Promise.resolve(
+        auditEvents
+          .filter((e) => e.orgId === orgId && (!filter.teamId || e.details.teamId === filter.teamId))
+          .map((e) => ({ action: e.action, count: 1 })),
+      ),
     listAllAuditEventsOrdered: (chainOrgId) =>
       Promise.resolve(auditEvents.filter((e) => e.orgId === chainOrgId).sort((a, b) => a.seq - b.seq)),
   };
@@ -1191,4 +1202,54 @@ describe('Governance application services & HTTP routes (TC-SEC-012, TC-SEC-013,
     ).toBe(200);
     await app.close();
   });
+});
+
+it('queries a targeted organization with its own directory, totals and identical export scope', async () => {
+  const org = newId('org'),
+    teamId = newId('tem'),
+    actorId = newId('mem');
+  const audit = createInMemoryAuditService();
+  for (const action of [
+    'orchestration.execution.dispatched',
+    'identity.role_assigned',
+    'orchestration.execution.dispatched',
+  ]) {
+    await audit.record({ orgId: org, requestId: newId('req'), actorId }, action, {
+      teamId,
+      ticketBody: 'private content',
+    });
+  }
+  const repository = createInMemoryGovernanceRepo((await audit.list!(org)).map((e) => ({ ...e, actorDisplay: null })));
+  const service = createGovernanceAuditQueryService({
+    repository,
+    audit,
+    memberNames: (id) => Promise.resolve(new Map(id === org ? [[actorId, '林夏']] : [])),
+    teamNames: (id) => Promise.resolve(new Map(id === org ? [[teamId, '研发组']] : [])),
+  });
+  const caller = { callerOrgId: PLATFORM_AUDIT_ORG_ID, isPlatformAuditor: true };
+  const filter = {
+    chain: 'organization',
+    targetOrgId: org,
+    teamId,
+    category: 'execution',
+    resource: 'execution',
+    q: '林夏',
+    limit: 1,
+  } as const;
+  const res = await service.queryEvents({ ...caller, filter: { ...filter, includeSummary: true } });
+  expect(res.summary).toMatchObject({ total: 3, execution: 2, identity_permission: 1 });
+  expect(res.hasMore).toBe(true);
+  expect(res.items[0]).toMatchObject({ teamName: '研发组', actorName: '林夏' });
+  const exported = await service.exportEvents({
+    ...caller,
+    actorId,
+    requestId: newId('req'),
+    payload: { ...filter, format: 'json' },
+  });
+  expect(exported.content).toContain(res.items[0]!.id);
+  expect(exported.content).not.toContain('private content');
+  expect((await audit.list!(org)).some((r) => r.action === 'governance.audit.exported')).toBe(true);
+  await expect(
+    service.queryEvents({ ...caller, isPlatformAuditor: false, filter: { chain: 'organization', limit: 10 } }),
+  ).rejects.toThrow(/platform_auditor/);
 });

@@ -101,7 +101,7 @@ export function createInsightWebPlugin(options: CreateInsightWebPluginOptions): 
             memberId={ctx.memberId}
             memberDisplayName={ctx.memberDisplayName}
             {...(options.actions?.onOpenWorkDetail ? { onOpenWorkDetail: options.actions.onOpenWorkDetail } : {})}
-            {...(options.getPersonalActivityProps?.() ?? {})}
+            {...activityProps(options.getPersonalActivityProps?.(), ctx.effectivePermissions.has('audit.view'))}
           />
         ),
       }),
@@ -124,4 +124,8 @@ export function createInsightWebPlugin(options: CreateInsightWebPluginOptions): 
       }),
     ],
   });
+}
+
+function activityProps(props: PersonalActivityPageProps | undefined, allowed: boolean) {
+  return { ...props, canViewAudit: allowed && props?.canViewAudit !== false };
 }

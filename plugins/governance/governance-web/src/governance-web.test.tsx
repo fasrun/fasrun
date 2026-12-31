@@ -213,19 +213,18 @@ it('continues from the oldest visible audit event, retries the same page and sto
     expect(query).toHaveBeenCalledTimes(1);
     await scroll(890);
     expect(query).toHaveBeenCalledTimes(2);
-    expect(query.mock.calls[1]![0]).toEqual(query.mock.calls[0]![0]);
+    expect(query.mock.calls[0]![0]).toMatchObject({ includeSummary: true });
+    expect(query.mock.calls[1]![0]).not.toHaveProperty('includeSummary');
     expect(query.mock.calls[1]![2]).toBe(599);
-    expect(list.querySelectorAll('tbody tr')).toHaveLength(2);
+    expect(list.querySelectorAll('[data-testid^=c7-audit-row-]')).toHaveLength(2);
     await act(async () => {
       list.querySelector<HTMLButtonElement>('[role=alert] button')!.click();
       await Promise.resolve();
     });
     expect(query.mock.calls[2]![2]).toBe(599);
-    expect(Array.from(list.querySelectorAll('tbody tr'), (tr) => tr.getAttribute('data-testid'))).toEqual([
-      'c7-audit-row-600',
-      'c7-audit-row-599',
-      'c7-audit-row-598',
-    ]);
+    expect(
+      Array.from(list.querySelectorAll('[data-testid^=c7-audit-row-]'), (tr) => tr.getAttribute('data-testid')),
+    ).toEqual(['c7-audit-row-600', 'c7-audit-row-599', 'c7-audit-row-598']);
     await scroll(900);
     expect(query).toHaveBeenCalledTimes(3);
   } finally {
@@ -273,7 +272,8 @@ it('combines audit conditions across pages and exports, preserving them on colla
     await act(async () => {
       await vi.advanceTimersByTimeAsync(300);
     });
-    const filters = query.mock.calls.at(-1)![0];
+    const { includeSummary, ...filters } = query.mock.calls.at(-1)![0];
+    expect(includeSummary).toBe(true);
     expect(filters.conditions).toEqual([
       { field: 'actor', operator: 'contains', value: '小林' },
       { field: 'action', operator: 'excludes', value: '更新' },
@@ -367,7 +367,7 @@ it('shows directory names and action labels in audit rows and details without ex
     expect(container.textContent).not.toContain('mem_123');
     for (const { action } of events) expect(container.textContent).not.toContain(action);
     act(() => container.querySelector<HTMLButtonElement>('[data-testid=c7-audit-row-1] button')!.click());
-    expect(document.body.querySelector('[role=dialog]')?.textContent).toContain('授予角色');
+    expect(container.querySelector('.audit-detail')?.textContent).toContain('授予角色');
   } finally {
     unmount();
   }
@@ -538,5 +538,124 @@ it.each([
     });
   } finally {
     unmount();
+  }
+});
+
+it('uses server totals, scopes the timeline and copies only sanitized event data', async () => {
+  const row = {
+    id: 'aud_a',
+    seq: 99,
+    actorId: 'mem_test',
+    actorDisplay: null,
+    actorName: '林夏',
+    chain: 'organization',
+    orgId: 'org',
+    summaryText: '',
+    createdAt: new Date().toISOString(),
+    createdBy: 'system',
+    action: 'orchestration.execution.cancelled',
+    details: { workCode: 'PY-1051', sourceCode: 'do not copy', reason: '手动取消' },
+    teamName: '核心研发团队',
+    prevHash: 'previous',
+    eventHash: 'current',
+    requestId: 'request',
+    targetLink: { label: '打开工作详情', path: '/works?work=workA' },
+  };
+  const query = vi.fn().mockResolvedValue({
+    items: [row],
+    nextCursorSeq: null,
+    summary: { total: 99, execution: 55, user_action: 3, identity_permission: 20, config_plugin: 21, review_sync: 0 },
+  });
+  const writeText = vi.fn().mockResolvedValue(undefined),
+    navigate = vi.fn(),
+    notify = vi.fn();
+  vi.stubGlobal('navigator', { clipboard: { writeText } });
+  const { container, unmount } = renderElement(
+    <AdminAuditPage
+      orgId="org"
+      teams={[{ teamId: 'team-a', name: '核心研发团队' }]}
+      queryOrganizationAudit={query}
+      notify={notify}
+      onNavigate={navigate}
+    />,
+  );
+  const click = async (selector: string) =>
+    act(async () => {
+      container.querySelector<HTMLElement>(selector)!.click();
+      await Promise.resolve();
+    });
+  try {
+    await act(async () => {
+      await Promise.resolve();
+    });
+    expect(query).toHaveBeenCalledOnce();
+    expect(container.querySelector('.audit-kpis [data-kind=execution] strong')?.textContent).toBe('55');
+    await click('.audit-kpis [data-kind=execution]');
+    await click('[aria-label="资源筛选"] button:nth-child(3)');
+    await click('[aria-label="所属团队"]');
+    await click('[role=option]:nth-child(2)');
+    expect(query.mock.calls.at(-1)?.[0]).toMatchObject({
+      category: 'execution',
+      resource: 'execution',
+      teamId: 'team-a',
+      includeSummary: true,
+    });
+    expect(container.textContent).toContain('最近 2 天 · 核心研发团队');
+    expect(container.querySelector('.audit-list h3')?.textContent).toContain('1 条');
+    await click('.audit-line');
+    expect(container.querySelector('.audit-detail')?.textContent).toContain('手动取消');
+    await click('.audit-detail footer button');
+    expect(navigate).toHaveBeenCalledWith('/works?work=workA');
+    await click('.audit-detail footer button:last-child');
+    expect(writeText).toHaveBeenCalledWith(expect.stringContaining('PY-1051'));
+    expect(writeText.mock.calls[0]?.[0]).not.toContain('do not copy');
+    expect(notify).toHaveBeenCalledWith('已复制脱敏 JSON', 'success');
+  } finally {
+    unmount();
+    vi.unstubAllGlobals();
+  }
+});
+it('isolates platform controls, categories and export receipt', async () => {
+  const download = vi.fn().mockResolvedValue(7);
+  const { container, unmount } = renderElement(<AdminAuditPage platformOnly downloadOrganizationAudit={download} />);
+  try {
+    expect(container.querySelector('h2')?.textContent).toBe('平台审计日志');
+    expect(container.querySelector('.audit-team')).toBeNull();
+    act(() => container.querySelector<HTMLButtonElement>('.audit-toggle')!.click());
+    expect(container.querySelector('.audit-conditions')?.textContent).not.toContain('所属团队');
+    expect(container.querySelector('[aria-label="请求号"]')).not.toBeNull();
+    expect(container.querySelector('.audit-filters')?.textContent).not.toMatch(/机器|工作|评审同步/);
+    expect(container.querySelector('.audit-kpis')?.textContent).toContain('哈希链总量');
+    await act(async () => {
+      container.querySelector<HTMLButtonElement>('[data-testid=c7-export-json-btn]')!.click();
+      await Promise.resolve();
+    });
+    expect(container.textContent).toContain('已导出 7 条平台审计日志');
+  } finally {
+    unmount();
+  }
+});
+
+it('clears audit filters and export receipts when changing chains', async () => {
+  const container = document.createElement('div');
+  const root = createRoot(container);
+  const download = vi.fn().mockResolvedValue(3);
+  try {
+    act(() => root.render(<AdminAuditPage orgId="org-a" downloadOrganizationAudit={download} />));
+    act(() => container.querySelector<HTMLButtonElement>('.audit-kpis [data-kind=execution]')!.click());
+    await act(async () => {
+      container.querySelector<HTMLButtonElement>('[data-testid=c7-export-csv-btn]')!.click();
+      await Promise.resolve();
+    });
+    expect(container.textContent).toContain('已导出 3 条组织审计日志');
+    const query = vi.fn().mockResolvedValue({ items: [], nextCursorSeq: null });
+    await act(async () => {
+      root.render(<AdminAuditPage platformOnly queryOrganizationAudit={query} />);
+      await Promise.resolve();
+    });
+    expect(container.textContent).not.toContain('已导出');
+    expect(query.mock.calls[0]?.[0]).not.toHaveProperty('category');
+  } finally {
+    act(() => root.unmount());
   }
 });

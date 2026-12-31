@@ -10,7 +10,6 @@ import type {
 import type {
   BudgetPolicyView,
   AdminBudgetsPageProps,
-  GovernanceAuditEventView,
   AdminPluginsPageProps,
   PluginInstallationRecord,
   PluginReviewRequestRecord,
@@ -74,7 +73,6 @@ export interface AdminData {
   directory?: DirectoryData;
   budgetContext?: Pick<AdminBudgetsPageProps, 'orgId' | 'orgName' | 'teamId' | 'teamName' | 'teams' | 'orgBudget'>;
   budgets?: (BudgetPolicyView & { scopeRefId: string; currency?: string })[];
-  events?: GovernanceAuditEventView[];
   proactive?: AdminProactiveWorkPageProps;
   merge?: AdminMergeRulesPageProps;
   plugins?: AdminPluginsPageProps;
@@ -315,18 +313,6 @@ export async function adminData(
             monthlyLimitUsd: p.monthlyLimit,
           }))
           .sort((a, b) => rank[a.scopeType] - rank[b.scopeType] || a.scopeLabel.localeCompare(b.scopeLabel, 'zh-CN')),
-      };
-    }
-    case '/admin/audit': {
-      if (!permissions.has('audit.view')) break;
-      const res = await get<{ chainOrgId: string; items: GovernanceAuditEventView[] }>(governance + 'audit');
-      return {
-        events:
-          res.chainOrgId === orgId
-            ? res.items
-                .filter((row) => row.orgId === orgId)
-                .map((row) => ({ ...row, chain: 'organization', summaryText: row.action }))
-            : [],
       };
     }
     case '/admin/proactive-governance': {

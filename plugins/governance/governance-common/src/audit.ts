@@ -1,5 +1,6 @@
 // Audit query, chain verification, and sanitized compliance export contracts (SF-8 T001, D-1, R-governance-003).
 import { redactSecrets } from '@fasrun/contracts-core';
+import { AUDIT_CATEGORIES, AUDIT_RESOURCES, type AuditCategory, type AuditResource } from './audit-labels.js';
 import { z } from 'zod';
 
 /** Dedicated valid ULID org_id used exclusively for the platform-level append-only audit chain. */
@@ -19,22 +20,18 @@ export const FORBIDDEN_AUDIT_EXPORT_FIELDS: ReadonlySet<string> = new Set([
   'diffContent',
 ]);
 
-export function sanitizeAuditExportDetails(
-  details: Readonly<Record<string, unknown>>,
-  seen = new WeakSet<object>(),
-): Record<string, unknown> {
-  if (seen.has(details)) return {};
-  seen.add(details);
-  const stripped: Record<string, unknown> = {};
-  for (const [key, value] of Object.entries(details)) {
-    if (FORBIDDEN_AUDIT_EXPORT_FIELDS.has(key)) continue;
-    if (value && typeof value === 'object' && !Array.isArray(value) && !(value instanceof Date)) {
-      stripped[key] = sanitizeAuditExportDetails(value as Record<string, unknown>, seen);
-    } else {
-      stripped[key] = value;
+export function sanitizeAuditExportDetails(details: Readonly<Record<string, unknown>>): Record<string, unknown> {
+  // redactSecrets creates an independent copy, including nested arrays, and handles cycles.
+  const sanitized = redactSecrets(details);
+  function removeRawContent(value: unknown): void {
+    if (!value || typeof value !== 'object') return;
+    for (const [key, child] of Object.entries(value)) {
+      if (FORBIDDEN_AUDIT_EXPORT_FIELDS.has(key)) Reflect.deleteProperty(value, key);
+      else removeRawContent(child);
     }
   }
-  return redactSecrets(stripped);
+  removeRawContent(sanitized);
+  return sanitized;
 }
 
 const auditCondition = z
@@ -46,8 +43,16 @@ const auditCondition = z
   .strict();
 export type AuditCondition = z.infer<typeof auditCondition>;
 const conditions = z.array(auditCondition).max(3);
+const dimensions = {
+  category: z.enum(AUDIT_CATEGORIES).optional(),
+  resource: z.enum(AUDIT_RESOURCES).optional(),
+  teamId: z.string().trim().min(1).max(200).optional(),
+  q: z.string().trim().min(1).max(200).optional(),
+  includeSummary: z.preprocess((v) => (v === 'true' ? true : v === 'false' ? false : v), z.boolean()).optional(),
+};
 export const AuditQueryFilterSchema = z
   .object({
+    ...dimensions,
     chain: z.enum(['organization', 'platform']).default('organization'),
     targetOrgId: z.string().min(1).optional(),
     action: z.string().min(1).max(200).optional(),
@@ -75,9 +80,12 @@ export type AuditQueryFilter = z.infer<typeof AuditQueryFilterSchema>;
 
 export const AuditExportInputSchema = z
   .object({
+    ...dimensions,
     chain: z.enum(['organization', 'platform']).default('organization'),
     targetOrgId: z.string().min(1).optional(),
     conditions: conditions.optional(),
+    actorDisplayContains: z.string().min(1).max(200).optional(),
+    order: z.enum(['asc', 'desc']).optional(),
     format: z.enum(AUDIT_EXPORT_FORMATS).default('csv'),
     action: z.string().min(1).max(200).optional(),
     actorId: z.string().min(1).max(200).optional(),
@@ -90,6 +98,14 @@ export const AuditExportInputSchema = z
 export type AuditExportInput = z.infer<typeof AuditExportInputSchema>;
 
 export interface AuditEventView {
+  readonly teamId?: string | null;
+  readonly teamName?: string | null;
+  readonly category?: AuditCategory;
+  readonly resource?: AuditResource;
+  readonly source?: string;
+  readonly clientIp?: string | null;
+  readonly targetLink?: { label: string; path: string } | null;
+  readonly businessCodes?: readonly string[];
   readonly id: string;
   readonly orgId: string;
   readonly seq: number;
@@ -106,7 +122,10 @@ export interface AuditEventView {
   readonly createdBy: string;
 }
 
+export type AuditSummary = Record<AuditCategory, number> & { total: number };
 export interface AuditQueryResponse {
+  readonly summary?: AuditSummary;
+  readonly teams?: readonly { teamId: string; name: string }[];
   readonly chainOrgId: string;
   readonly items: readonly AuditEventView[];
   readonly nextCursorSeq: number | null;

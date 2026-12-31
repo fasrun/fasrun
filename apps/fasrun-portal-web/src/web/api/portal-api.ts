@@ -15,6 +15,7 @@ import type {
 } from '@fasrun/plugin-orchestration-web';
 import type {
   AuditChainVerificationSummary,
+  AuditSummary,
   AuditPageFilters,
   GovernanceAuditEventView,
 } from '@fasrun/plugin-governance-web';
@@ -1079,16 +1080,19 @@ const createPortalApi = (request: ReturnType<typeof scopedRequest>) => ({
     return result;
   },
   async queryOrganizationAudit(orgId: string, filters: AuditPageFilters, signal: AbortSignal, cursorSeq?: number) {
-    const { conditions, ...range } = filters;
+    const { conditions, includeSummary, ...range } = filters;
     const chain = orgId === PLATFORM_ORG_ID ? 'platform' : 'organization';
     const result = await (chain === 'platform' ? platformRequest : request)<{
       chainOrgId: string;
       items: GovernanceAuditEventView[];
+      summary?: AuditSummary;
+      teams?: { teamId: string; name: string }[];
       nextCursorSeq: number | null;
     }>(
       '/api/governance/v1/audit?' +
         new URLSearchParams({
           ...range,
+          ...(includeSummary && cursorSeq === undefined ? { includeSummary: 'true' } : {}),
           ...(conditions ? { conditions: JSON.stringify(conditions) } : {}),
           chain,
           order: 'desc',
@@ -1101,7 +1105,12 @@ const createPortalApi = (request: ReturnType<typeof scopedRequest>) => ({
     const items: GovernanceAuditEventView[] = result.items
       .filter((e) => e.orgId === orgId)
       .map((e) => ({ ...e, chain, summaryText: e.action }));
-    return { items, nextCursorSeq: result.nextCursorSeq ?? null };
+    return {
+      items,
+      nextCursorSeq: result.nextCursorSeq ?? null,
+      ...(result.summary ? { summary: result.summary } : {}),
+      ...(chain === 'organization' && result.teams ? { teams: result.teams } : {}),
+    };
   },
   async downloadOrganizationAudit(orgId: string, format: 'csv' | 'json', filters?: AuditPageFilters) {
     const result = await (orgId === PLATFORM_ORG_ID ? platformRequest : request)<{
@@ -1111,6 +1120,7 @@ const createPortalApi = (request: ReturnType<typeof scopedRequest>) => ({
       format: string;
     }>('/api/governance/v1/audit/export', undefined, {
       ...filters,
+      order: 'desc',
       chain: orgId === PLATFORM_ORG_ID ? 'platform' : 'organization',
       format,
     });

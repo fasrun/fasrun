@@ -3,6 +3,8 @@ import type { FastifyRequest } from 'fastify';
 import { ErrorCodes, FasrunError, newId } from '@fasrun/contracts-core';
 import {
   AuditExportInputSchema,
+  PLATFORM_AUDIT_ORG_ID,
+  type AuditEventView,
   AuditQueryFilterSchema,
   DecideBudgetReleaseInputSchema,
   EvaluateExecutionBudgetInputSchema,
@@ -541,6 +543,30 @@ export function registerGovernanceRoutes(server: FastifyInstance, options: Regis
     },
   );
 
+  function targetLink({ details: d, action, resource }: AuditEventView) {
+    function id(value: unknown) {
+      return typeof value === 'string' && /^[a-zA-Z0-9_-]{1,128}$/.test(value) ? encodeURIComponent(value) : '';
+    }
+    const work = id(d.workId),
+      execution = id(d.executionId) || id(d.runId);
+    if (work || execution)
+      return {
+        label: work ? '打开工作详情' : '查看执行记录',
+        path:
+          '/works?' +
+          (execution || resource === 'execution' ? 'tab=traces&' : '') +
+          (work ? 'work=' + work : 'execution=' + execution),
+      };
+    const path = action.startsWith('governance.budget')
+      ? '/admin/budgets'
+      : action.startsWith('governance.plugin') || d.pluginId
+        ? '/admin/plugins'
+        : action.startsWith('governance.security_policy') || d.policyId || d.proposalId
+          ? '/admin/security-policies'
+          : null;
+    return path ? { label: '查看关联配置', path } : null;
+  }
+
   // --- Audit Query, Hash-Chain Verify & Compliance Export (R-governance-003) ---
   server.get(
     `${prefix}/audit`,
@@ -567,17 +593,20 @@ export function registerGovernanceRoutes(server: FastifyInstance, options: Regis
           isPlatformAuditor,
           filter,
         });
-        if (options.businessCodes && res.chainOrgId === principal.orgId) {
+        if (res.chainOrgId !== PLATFORM_AUDIT_ORG_ID && res.chainOrgId === principal.orgId) {
           const refs = res.items.map((row) =>
             Object.values(row.details).filter(
               (v): v is string => typeof v === 'string' && /^[a-z]+_[A-Z0-9]{26}$/i.test(v),
             ),
           );
-          const codes = await options.businessCodes(res.chainOrgId, [...new Set(refs.flat())], request);
+          const codes =
+            (await options.businessCodes?.(res.chainOrgId, [...new Set(refs.flat())], request)) ??
+            new Map<string, string>();
           return reply.status(200).send({
             ...res,
             items: res.items.map((row, n) => ({
               ...row,
+              targetLink: targetLink(row),
               businessCodes: [...new Set(refs[n]!.map((id) => codes.get(id)).filter(Boolean))],
             })),
           });

@@ -8,11 +8,16 @@ import {
   PLATFORM_AUDIT_ORG_ID,
   sanitizeAuditExportDetails,
   type AuditEventView,
+  type AuditQueryFilter,
+  type AuditSummary,
+  classifyAuditEvent,
 } from '@fasrun/plugin-governance-common';
 import type { GovernanceAuditQueryService } from '@fasrun/plugin-governance-node';
 import type { GovernanceRepository } from '../infrastructure/governance-repository.js';
 
 export interface CreateGovernanceAuditQueryServiceOptions {
+  readonly teamNames?: (orgId: string) => Promise<ReadonlyMap<string, string>>;
+  readonly businessIds?: (orgId: string, keyword: string) => Promise<readonly string[]>;
   readonly repository: GovernanceRepository;
   readonly memberNames?: (orgId: string, ids?: readonly string[]) => Promise<ReadonlyMap<string, string>>;
   readonly audit: AuditService;
@@ -25,6 +30,11 @@ function resolveTargetChainOrgId(input: {
   readonly chain: 'organization' | 'platform';
   readonly targetOrgId?: string;
 }): string {
+  if (
+    !input.isPlatformAuditor &&
+    (input.callerOrgId === PLATFORM_AUDIT_ORG_ID || input.targetOrgId === PLATFORM_AUDIT_ORG_ID)
+  )
+    throw new FasrunError(ErrorCodes.FORBIDDEN, 'Only platform_auditor may access the platform audit chain');
   if (input.chain === 'platform') {
     if (!input.isPlatformAuditor) {
       throw new FasrunError(ErrorCodes.FORBIDDEN, 'Only platform_auditor may access the platform audit chain', {
@@ -103,6 +113,72 @@ export function createGovernanceAuditQueryService(
 ): GovernanceAuditQueryService {
   const clock = options.clock ?? (() => new Date());
 
+  async function fetchPage(chainOrgId: string, filter: Omit<AuditQueryFilter, 'chain'>) {
+    const tenant = chainOrgId !== PLATFORM_AUDIT_ORG_ID;
+    const [actorNames, teamNames, businessIds] = await Promise.all([
+      filter.q || filter.conditions?.some((c) => c.field === 'actor') ? options.memberNames?.(chainOrgId) : undefined,
+      tenant ? options.teamNames?.(chainOrgId) : undefined,
+      tenant && filter.q ? options.businessIds?.(chainOrgId, filter.q) : undefined,
+    ]);
+    const rows = await options.repository.queryAuditEvents(chainOrgId, {
+      ...filter,
+      ...(actorNames ? { actorNames } : {}),
+      ...(teamNames ? { teamNames } : {}),
+      ...(businessIds ? { businessIds } : {}),
+    });
+    const page = rows.slice(0, filter.limit);
+    const ids = [...new Set(page.map((r) => r.actorId))];
+    const names = actorNames ?? (ids.length ? await options.memberNames?.(chainOrgId, ids) : undefined);
+    const items = page.map((row) => {
+      const details = sanitizeAuditExportDetails(row.details);
+      const field = (key: string) => (typeof details[key] === 'string' ? details[key] : null);
+      const teamId = tenant ? (field('teamId') ?? (details.scopeType === 'team' ? field('scopeRefId') : null)) : null;
+      const teamName = tenant ? ((teamId ? teamNames?.get(teamId) : null) ?? field('teamName')) : null;
+      const clientIp = field('clientIp') ?? field('ip') ?? field('ipAddress');
+      const source =
+        field('source') ??
+        (details.viaAssistant
+          ? '助手'
+          : /^(sys|system|worker|scheduler)(:|$)/.test(row.actorId)
+            ? '系统'
+            : clientIp
+              ? 'Web'
+              : '—');
+      return {
+        ...row,
+        ...classifyAuditEvent(row.action),
+        ...(names?.has(row.actorId) ? { actorName: names.get(row.actorId)! } : {}),
+        teamId,
+        teamName,
+        clientIp,
+        source,
+        details,
+      };
+    });
+    return {
+      items,
+      hasMore: rows.length > filter.limit,
+      ...(filter.includeSummary && teamNames
+        ? { teams: [...teamNames].map(([teamId, name]) => ({ teamId, name })) }
+        : {}),
+    };
+  }
+  async function summarize(orgId: string, { from, to, teamId }: AuditQueryFilter) {
+    const totals: AuditSummary = {
+      total: 0,
+      user_action: 0,
+      execution: 0,
+      identity_permission: 0,
+      config_plugin: 0,
+      review_sync: 0,
+    };
+    for (const { action, count } of await options.repository.summarizeAuditEvents(orgId, { from, to, teamId })) {
+      totals[classifyAuditEvent(action).category] += count;
+      totals.total += count;
+    }
+    return totals;
+  }
+
   return {
     async queryEvents(input) {
       const parsed = AuditQueryFilterSchema.parse(input.filter);
@@ -113,39 +189,17 @@ export function createGovernanceAuditQueryService(
         ...(parsed.targetOrgId ? { targetOrgId: parsed.targetOrgId } : {}),
       });
 
-      const actorNames =
-        chainOrgId === input.callerOrgId && parsed.conditions?.some((c) => c.field === 'actor')
-          ? await options.memberNames?.(chainOrgId)
-          : undefined;
-      const fetched = await options.repository.queryAuditEvents(chainOrgId, {
-        ...(actorNames ? { actorNames } : {}),
-        ...(parsed.conditions ? { conditions: parsed.conditions } : {}),
-        ...(parsed.action ? { action: parsed.action } : {}),
-        ...(parsed.actorId ? { actorId: parsed.actorId } : {}),
-        ...(parsed.actorDisplayContains ? { actorDisplayContains: parsed.actorDisplayContains } : {}),
-        ...(parsed.from ? { from: parsed.from } : {}),
-        ...(parsed.to ? { to: parsed.to } : {}),
-        ...(parsed.order ? { order: parsed.order } : {}),
-        ...(parsed.cursorSeq !== undefined ? { cursorSeq: parsed.cursorSeq } : {}),
-        limit: parsed.limit,
-      });
-
-      const hasMore = fetched.length > parsed.limit;
-      const page = hasMore ? fetched.slice(0, parsed.limit) : fetched;
-      const ids = [...new Set(page.map((item) => item.actorId))];
-      const names =
-        actorNames ??
-        (chainOrgId === input.callerOrgId && ids.length ? await options.memberNames?.(chainOrgId, ids) : undefined);
-      const items = page.map((item) => ({
-        ...item,
-        ...(names?.has(item.actorId) ? { actorName: names.get(item.actorId)! } : {}),
-        details: sanitizeAuditExportDetails(item.details),
-      }));
+      const [{ items, hasMore, teams }, summary] = await Promise.all([
+        fetchPage(chainOrgId, parsed),
+        parsed.includeSummary ? summarize(chainOrgId, parsed) : undefined,
+      ]);
       const lastItem = items[items.length - 1];
 
       return {
         chainOrgId,
         items,
+        ...(teams ? { teams } : {}),
+        ...(summary ? { summary } : {}),
         nextCursorSeq: hasMore && lastItem ? lastItem.seq : null,
         hasMore,
       };
@@ -179,24 +233,7 @@ export function createGovernanceAuditQueryService(
         ...(parsed.targetOrgId ? { targetOrgId: parsed.targetOrgId } : {}),
       });
 
-      const actorNames =
-        chainOrgId === input.callerOrgId && parsed.conditions?.some((c) => c.field === 'actor')
-          ? await options.memberNames?.(chainOrgId)
-          : undefined;
-      const fetched = await options.repository.queryAuditEvents(chainOrgId, {
-        ...(actorNames ? { actorNames } : {}),
-        ...(parsed.conditions ? { conditions: parsed.conditions } : {}),
-        ...(parsed.action ? { action: parsed.action } : {}),
-        ...(parsed.actorId ? { actorId: parsed.actorId } : {}),
-        ...(parsed.from ? { from: parsed.from } : {}),
-        ...(parsed.to ? { to: parsed.to } : {}),
-        limit: parsed.limit,
-      });
-      const records = fetched.slice(0, parsed.limit).map((rec) => ({
-        ...rec,
-        details: sanitizeAuditExportDetails(rec.details),
-      }));
-
+      const { items: records } = await fetchPage(chainOrgId, parsed);
       const content =
         parsed.format === 'csv' ? formatAuditCsv(records) : JSON.stringify({ chainOrgId, items: records }, null, 2);
       const exportedAt = clock().toISOString();
@@ -215,6 +252,9 @@ export function createGovernanceAuditQueryService(
           chainOrgId,
           format: parsed.format,
           recordCount: records.length,
+          categoryFilter: parsed.category ?? null,
+          resourceFilter: parsed.resource ?? null,
+          teamFilter: parsed.teamId ?? null,
           actionFilter: parsed.action ?? null,
           actorFilter: parsed.actorId ?? null,
         },

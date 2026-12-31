@@ -1,28 +1,109 @@
-// C7 Audit Logs Page: Org/Platform chain switcher, hash-chain verification, search & audited sanitized CSV/JSON export (SF-8 T011, D-9, R-governance-003, TC-UI-006).
+// C7 Audit Logs Page: Separate organization and platform chains, hash-chain verification, search & audited sanitized CSV/JSON export (SF-8 T011, D-9, R-governance-003, TC-UI-006).
 import { useMemo, useState, useEffect, useRef } from 'react';
 import {
   auditActionLabel,
+  AUDIT_CATEGORY_LABELS,
+  AUDIT_RESOURCE_LABELS,
+  AUDIT_CATEGORIES,
+  classifyAuditEvent,
+  formatAuditHeadline,
+  type AuditCategory,
+  type AuditResource,
+  type AuditSummary,
   sanitizeAuditExportDetails,
   type AuditChainVerificationSummary,
   type AuditExportFormat,
   type AuditCondition,
 } from '@fasrun/plugin-governance-common';
-import { ConfigSkeleton, ChevronsDown, Button, Card, Info, DateRangePicker, UserAvatar, Dialog } from '@fasrun/ui';
+import {
+  ConfigSkeleton,
+  ChevronsDown,
+  Button,
+  Card,
+  Alert,
+  DateRangePicker,
+  UserAvatar,
+  Activity,
+  User,
+  Shield,
+  Settings,
+  GitPullRequest,
+  RefreshCw,
+  Copy,
+  ChevronRight,
+  ChevronDown,
+  Input,
+  Select,
+} from '@fasrun/ui';
 import type { GovernanceAuditEventView } from './types.js';
 import { XINGHE_AUDIT_EVENTS } from './xinghe-governance-data.js';
 
 import { auditActorLabel, AuditConditions, defaultConditions, matchesConditions } from './AuditConditions.js';
 
-export type AuditPageFilters = { from: string; to: string; conditions?: AuditCondition[] };
+export type AuditPageFilters = {
+  from: string;
+  to: string;
+  category?: AuditCategory;
+  resource?: AuditResource;
+  teamId?: string;
+  q?: string;
+  includeSummary?: boolean;
+  conditions?: AuditCondition[];
+};
 function dateText(d: Date) {
   return [d.getFullYear(), String(d.getMonth() + 1).padStart(2, '0'), String(d.getDate()).padStart(2, '0')].join('-');
 }
-function weekOf(date: Date) {
-  const start = new Date(date);
-  start.setDate(start.getDate() - ((start.getDay() + 6) % 7));
-  const end = new Date(start);
-  end.setDate(start.getDate() + 6);
+function recent(days: number, end = new Date()) {
+  const start = new Date(end);
+  start.setDate(start.getDate() - days + 1);
   return [dateText(start), dateText(end)] as const;
+}
+const icons = {
+  user_action: User,
+  execution: Activity,
+  identity_permission: Shield,
+  config_plugin: Settings,
+  review_sync: GitPullRequest,
+};
+const orgResources: AuditResource[] = [
+  'work',
+  'execution',
+  'spec',
+  'review',
+  'machine',
+  'member',
+  'plugin',
+  'budget',
+  'policy',
+];
+const platformResources: AuditResource[] = ['organization', 'platform', 'member', 'plugin', 'integration'];
+const platformCategories: AuditCategory[] = ['config_plugin', 'identity_permission', 'user_action'];
+type Team = { teamId: string; name: string };
+type Row = GovernanceAuditEventView;
+function teamLabel(row: Row, teams: readonly Team[]) {
+  const id = row.teamId ?? row.details.teamId ?? (row.details.scopeType === 'team' ? row.details.scopeRefId : null);
+  return row.teamName || teams.find((t) => t.teamId === id)?.name || detail(row, 'teamName');
+}
+function dayLabel(day: string) {
+  const date = new Date(day + 'T12:00:00');
+  return (
+    (date.getFullYear() === new Date().getFullYear() ? '' : date.getFullYear() + ' 年 ') +
+    (date.getMonth() + 1) +
+    ' 月 ' +
+    date.getDate() +
+    ' 日 周' +
+    '日一二三四五六'[date.getDay()]
+  );
+}
+function groupDays(rows: readonly Row[]) {
+  const days = new Map<string, Row[]>();
+  for (const row of rows) {
+    const day = dateText(new Date(row.createdAt));
+    const group = days.get(day) ?? [];
+    group.push(row);
+    days.set(day, group);
+  }
+  return days;
 }
 function detail(row: GovernanceAuditEventView, ...keys: string[]) {
   for (const k of keys) {
@@ -32,6 +113,9 @@ function detail(row: GovernanceAuditEventView, ...keys: string[]) {
   return '';
 }
 export interface AdminAuditPageProps {
+  readonly teams?: readonly Team[];
+  readonly onNavigate?: (path: string) => void;
+  readonly canNavigate?: (path: string) => boolean;
   readonly orgId?: string;
   readonly orgName?: string;
   readonly events?: readonly GovernanceAuditEventView[];
@@ -43,7 +127,7 @@ export interface AdminAuditPageProps {
     filters: AuditPageFilters,
     signal: AbortSignal,
     cursorSeq?: number,
-  ) => Promise<{ items: GovernanceAuditEventView[]; nextCursorSeq: number | null }>;
+  ) => Promise<{ items: Row[]; nextCursorSeq: number | null; summary?: AuditSummary; teams?: Team[] }>;
   readonly downloadOrganizationAudit?: (format: AuditExportFormat, filters: AuditPageFilters) => Promise<number>;
   readonly notify?: (message: string, tone: 'success' | 'error') => void;
   readonly onExportAudit?: (format: AuditExportFormat, chain: 'organization' | 'platform', count: number) => void;
@@ -74,12 +158,19 @@ function verifyChainIntegrity(
   };
 }
 
-export function AdminAuditPage({
+export function AdminAuditPage(props: AdminAuditPageProps) {
+  // Never render previous-chain data while the next scope is loading.
+  const scope = (props.platformOnly ? 'platform/' : 'organization/') + (props.orgId ?? '');
+  return <AuditChainPage key={scope} {...props} />;
+}
+
+function AuditChainPage({
   orgId = '',
-  orgName = '星河科技',
+  teams = [],
+  onNavigate,
+  canNavigate,
   events: initialEvents,
   platformOnly = false,
-  canViewPlatformChain = true,
   currentActorDisplay = '审计查看人',
   notify,
   onExportAudit,
@@ -92,12 +183,37 @@ export function AdminAuditPage({
   );
   const events = initialEvents ?? localEvents;
 
-  const [chain, setChain] = useState<'organization' | 'platform'>(platformOnly ? 'platform' : 'organization');
-
+  const chain = platformOnly ? 'platform' : 'organization';
+  const [windowSize, windowChange] = useState('2');
   const [range, dates] = useState(() =>
-    weekOf(!queryOrganizationAudit && !initialEvents && events[0] ? new Date(events[0].createdAt) : new Date()),
+    recent(
+      2,
+      !queryOrganizationAudit && !initialEvents && events.find((e) => e.chain === chain)
+        ? new Date(events.find((e) => e.chain === chain)!.createdAt)
+        : new Date(),
+    ),
   );
-  const [conditions, change] = useState(defaultConditions);
+  const [teamId, setTeam] = useState('');
+  const [category, setCategory] = useState<AuditCategory>();
+  const [resource, setResource] = useState<AuditResource>();
+  const [search, setSearch] = useState('');
+  const [keyword, setKeyword] = useState('');
+  const [revision, refresh] = useState(0);
+  const [summary, setSummary] = useState<AuditSummary>();
+  const [directory, setDirectory] = useState<readonly Team[]>();
+  const choices = directory ?? teams;
+  const period = windowSize === 'custom' ? range.join(' 至 ') : '最近 ' + windowSize + ' 天';
+  const scope = platformOnly
+    ? '平台'
+    : teamId
+      ? (choices.find((t) => t.teamId === teamId)?.name ?? '所选团队')
+      : '全组织';
+  useEffect(() => {
+    if (search === keyword) return;
+    const timer = setTimeout(() => setKeyword(search), 250);
+    return () => clearTimeout(timer);
+  }, [search, keyword]);
+  const [conditions, change] = useState(() => defaultConditions(platformOnly));
   const [applied, apply] = useState(conditions);
   useEffect(() => {
     if (conditions === applied) return;
@@ -109,14 +225,13 @@ export function AdminAuditPage({
     [applied],
   );
   const [filter, expand] = useState(false),
-    [selected, inspect] = useState<GovernanceAuditEventView>();
+    [selected, inspect] = useState<string>();
   const [rows, show] = useState<GovernanceAuditEventView[]>(),
     [failure, fail] = useState(false),
     [loading, setLoading] = useState(false);
   const list = useRef<HTMLDivElement>(null);
   const loadMore = useRef<(() => void) | undefined>(undefined);
-  const remote =
-    queryOrganizationAudit && (platformOnly || chain === 'organization') ? queryOrganizationAudit : undefined;
+  const remote = queryOrganizationAudit;
   const valid = !!range[0] && !!range[1] && range[0] <= range[1] && range[0].length === 10 && range[1].length === 10;
   const filters = useMemo(
     () =>
@@ -124,13 +239,19 @@ export function AdminAuditPage({
         ? {
             from: new Date(range[0] + 'T00:00:00').toISOString(),
             to: new Date(range[1] + 'T23:59:59.999').toISOString(),
+            ...(keyword.trim() ? { q: keyword.trim() } : {}),
+            ...(category ? { category } : {}),
+            ...(resource ? { resource } : {}),
+            ...(!platformOnly && teamId ? { teamId } : {}),
             ...(active.length ? { conditions: active } : {}),
           }
         : undefined,
-    [range, valid, active],
+    [range, valid, active, keyword, category, resource, platformOnly, teamId],
   );
   useEffect(() => {
     show(undefined);
+    inspect(undefined);
+    setSummary(undefined);
     fail(false);
     setLoading(false);
     if (list.current) list.current.scrollTop = 0;
@@ -145,8 +266,16 @@ export function AdminAuditPage({
       setLoading(true);
       fail(false);
       try {
-        const { items, nextCursorSeq } = await remote(filters, signal, cursor);
+        const { items, nextCursorSeq, summary, teams } = await remote(
+          cursor === undefined ? { ...filters, includeSummary: true } : filters,
+          signal,
+          cursor,
+        );
         if (signal.aborted) return;
+        if (cursor === undefined) {
+          setSummary(summary);
+          setDirectory(teams);
+        }
         if (nextCursorSeq !== null && cursor !== undefined && nextCursorSeq >= cursor) throw Error('无效的日志游标');
         show((previous) => (previous ? [...previous, ...items] : items));
         if (nextCursorSeq === null) loadMore.current = undefined;
@@ -164,7 +293,7 @@ export function AdminAuditPage({
       controller.abort();
       loadMore.current = undefined;
     };
-  }, [filters, remote, orgId, chain]);
+  }, [filters, remote, orgId, chain, revision]);
 
   const [exportPreview, setExportPreview] = useState<{
     readonly format: AuditExportFormat;
@@ -174,17 +303,63 @@ export function AdminAuditPage({
 
   const chainEvents = useMemo(() => events.filter((e) => e.chain === chain), [events, chain]);
 
+  const scoped = useMemo(
+    () =>
+      !filters || remote
+        ? []
+        : chainEvents.filter(
+            (e) =>
+              Date.parse(e.createdAt) >= Date.parse(filters.from) &&
+              Date.parse(e.createdAt) <= Date.parse(filters.to) &&
+              (!filters.teamId ||
+                (e.teamId ?? e.details.teamId ?? (e.details.scopeType === 'team' ? e.details.scopeRefId : null)) ===
+                  filters.teamId),
+          ),
+    [remote, filters, chainEvents],
+  );
+  const totals = useMemo(() => {
+    if (remote) return summary;
+    const counts: AuditSummary = {
+      user_action: 0,
+      identity_permission: 0,
+      config_plugin: 0,
+      review_sync: 0,
+      execution: 0,
+      total: scoped.length,
+    };
+    for (const e of scoped) counts[e.category ?? classifyAuditEvent(e.action).category]++;
+    return counts;
+  }, [remote, summary, scoped]);
   const filteredEvents = useMemo(() => {
-    if (!filters) return [];
     if (remote) return rows ?? [];
-    return chainEvents.filter(
-      (e) =>
-        Date.parse(e.createdAt) >= Date.parse(filters.from) &&
-        Date.parse(e.createdAt) <= Date.parse(filters.to) &&
-        matchesConditions(e, active),
-    );
-  }, [chainEvents, filters, active, remote, rows]);
-
+    return scoped
+      .filter((e) => {
+        const kind = classifyAuditEvent(e.action);
+        if (
+          (category && category !== (e.category ?? kind.category)) ||
+          (resource && resource !== (e.resource ?? kind.resource))
+        )
+          return false;
+        if (
+          filters?.q &&
+          ![
+            e.id,
+            e.action,
+            auditActorLabel(e),
+            e.actorId,
+            e.requestId,
+            auditActionLabel(e.action),
+            teamLabel(e, choices),
+            ...(e.businessCodes ?? []),
+            ...Object.values(sanitizeAuditExportDetails(e.details)),
+          ].some((v) => typeof v === 'string' && v.toLowerCase().includes(filters.q!.toLowerCase()))
+        )
+          return false;
+        return matchesConditions(e, active);
+      })
+      .sort((a, b) => b.seq - a.seq);
+  }, [scoped, category, resource, filters, choices, active, remote, rows]);
+  const days = useMemo(() => groupDays(filteredEvents), [filteredEvents]);
   function checkBottom() {
     const node = list.current;
     if (!node || !node.clientHeight || loading || failure) return;
@@ -241,12 +416,12 @@ export function AdminAuditPage({
   const [downloading, setDownloading] = useState(false);
   const [receipt, setReceipt] = useState('');
   const handleExport = (format: AuditExportFormat) => {
-    if (downloadOrganizationAudit && (platformOnly || chain === 'organization')) {
+    if (downloadOrganizationAudit) {
       if (downloading || !filters) return;
       setDownloading(true);
       setReceipt('');
       void downloadOrganizationAudit(format, filters)
-        .then((count) => setReceipt('已导出 ' + String(count) + ' 条组织审计日志'))
+        .then((count) => setReceipt('已导出 ' + String(count) + (platformOnly ? ' 条平台审计日志' : ' 条组织审计日志')))
         .catch(() => setReceipt('导出失败，请检查权限后重试'))
         .finally(() => setDownloading(false));
       return;
@@ -299,162 +474,385 @@ export function AdminAuditPage({
         createdBy: 'current_actor',
       };
       setLocalEvents((prev) => [nextEvent, ...prev]);
-      if (dateText(new Date(nextEvent.createdAt)) > range[1]) dates(weekOf(new Date(nextEvent.createdAt)));
+      if (dateText(new Date(nextEvent.createdAt)) > range[1]) dates(recent(2, new Date(nextEvent.createdAt)));
     }
     onExportAudit?.(format, chain, sanitizedRecords.length);
   };
 
+  const cards: (AuditCategory | 'total')[] = platformOnly
+    ? [...platformCategories, 'total']
+    : ['user_action', 'execution', 'identity_permission', 'config_plugin'];
+  const resources = platformOnly ? platformResources : orgResources;
+  const kindLabel = (r: AuditResource) => (platformOnly && r === 'integration' ? '集成' : AUDIT_RESOURCE_LABELS[r]);
+  const menu = useRef<HTMLDetailsElement>(null);
+  async function copy(row: Row) {
+    try {
+      await navigator.clipboard.writeText(
+        JSON.stringify({ ...row, details: sanitizeAuditExportDetails(row.details) }, null, 2),
+      );
+      notify?.('已复制脱敏 JSON', 'success');
+    } catch {
+      notify?.('复制失败，请检查剪贴板权限。', 'error');
+    }
+  }
   return (
     <div data-testid="page-admin-audit" className="org-settings audit-page">
-      <h2>系统日志</h2>
-      <div className="org-hint">
-        <Info size={17} />
+      <header className="audit-head">
         <div>
-          日志按操作时间倒序展示，建议定期归档。导出时会脱敏并记录导出操作。
-          <br />
-          {chain === 'organization' ? orgName + ' · 组织审计链' : '平台审计链'}
-          <button
+          <h2>{platformOnly ? '平台审计日志' : '审计日志'}</h2>
+          <p>
+            {platformOnly
+              ? '平台审计链 · 仅平台审计员只读查看、校验与脱敏导出。不包含租户业务内容。'
+              : '记录组织内用户操作、执行事件、权限身份、配置插件与评审同步的不可篡改哈希链。'}
+          </p>
+        </div>
+        <div className="audit-tools">
+          <div className="audit-period">
+            <Select
+              aria-label="时间范围"
+              value={windowSize}
+              onValueChange={(v) => {
+                windowChange(v);
+                if (v !== 'custom') dates(recent(Number(v)));
+              }}
+            >
+              {['2', '7', '30'].map((n) => (
+                <option key={n} value={n}>
+                  最近 {n} 天
+                </option>
+              ))}
+              <option value="custom">自定义日期</option>
+            </Select>
+          </div>
+          {windowSize === 'custom' && <DateRangePicker value={range} onValueChange={dates} />}
+          <Button
             data-testid="c7-verify-chain-btn"
             disabled={verifyStatus === 'pending' || (!!remote && !verifyOrganizationAudit)}
             onClick={handleVerifyHashChain}
           >
             {verifyStatus === 'pending' ? '正在校验…' : '校验哈希链'}
-          </button>
-          {canViewPlatformChain && (
-            <button
-              onClick={() => {
-                setChain(chain === 'organization' ? 'platform' : 'organization');
-                const empty = defaultConditions();
-                change(empty);
-                apply(empty);
-                setExportPreview(null);
-              }}
-            >
-              {chain === 'organization' ? '查看平台审计链' : '查看组织审计链'}
-            </button>
-          )}
-        </div>
-      </div>
-      <div className="audit-tools">
-        <DateRangePicker value={range} onValueChange={dates} />
-        <button className="audit-toggle" type="button" aria-expanded={filter} onClick={() => expand(!filter)}>
-          筛选{!filter && active.length > 0 ? ' (' + active.length + ')' : ''}
-          <ChevronsDown size={16} strokeWidth={2.5} />
-        </button>
-        <details>
-          <summary>导出日志</summary>
-          <div>
-            <button
-              disabled={!valid || downloading || conditions !== applied}
-              data-testid="c7-export-csv-btn"
-              onClick={() => handleExport('csv')}
-            >
-              导出脱敏 CSV
-            </button>
-            <button
-              disabled={!valid || downloading || conditions !== applied}
-              data-testid="c7-export-json-btn"
-              onClick={() => handleExport('json')}
-            >
-              导出脱敏 JSON
-            </button>
-            {downloadOrganizationAudit && <small>按当前筛选条件导出，最多 1000 条。</small>}
-          </div>
-        </details>
-      </div>
-      {filter && <AuditConditions rows={remote ? (rows ?? []) : chainEvents} conditions={conditions} change={change} />}
-      {!valid && <p role="alert">请填写有效的起止日期。</p>}
-      {(downloading || receipt) && <p role="status">{downloading ? '正在导出…' : receipt}</p>}
-      {exportPreview ? (
-        <Card
-          title={`合规脱敏导出已生成（${exportPreview.format.toUpperCase()} · ${exportPreview.recordCount} 条记录）`}
-          subtitle="已剥离工单原文/源码/密钥敏感字段，并已向审计链追加本次导出事件"
-          testId="c7-export-preview"
-        >
-          <pre
-            style={{
-              margin: 0,
-              padding: '10px 12px',
-              borderRadius: 'var(--fasrun-radius, 3px)',
-              backgroundColor: 'var(--fasrun-color-surface-elevated)',
-              fontFamily: 'var(--fasrun-font-mono)',
-              fontSize: '12px',
-              overflowX: 'auto',
+          </Button>
+          <Button
+            startIcon={<RefreshCw />}
+            onClick={() => {
+              if (windowSize !== 'custom') dates(recent(Number(windowSize)));
+              refresh((n) => n + 1);
             }}
           >
-            {exportPreview.snippet}
-          </pre>
-        </Card>
-      ) : null}
-
-      <div className="audit-list config-data-list" ref={list} onScroll={checkBottom} aria-busy={loading}>
-        <table>
-          <thead>
-            <tr>
-              {['操作时间', '操作人', '操作类型', '具体描述', 'IP', '所属团队'].map((key) => (
-                <th key={key}>{key}</th>
+            刷新
+          </Button>
+          <details
+            ref={menu}
+            onKeyDown={(e) => {
+              if (e.key === 'Escape') e.currentTarget.open = false;
+            }}
+            onBlur={(e) => {
+              if (!e.currentTarget.contains(e.relatedTarget)) e.currentTarget.open = false;
+            }}
+          >
+            <summary>
+              导出 <ChevronDown size={14} />
+            </summary>
+            <div>
+              {(['csv', 'json'] as const).map((format) => (
+                <button
+                  key={format}
+                  data-testid={'c7-export-' + format + '-btn'}
+                  disabled={!valid || downloading || conditions !== applied || search !== keyword}
+                  onClick={() => {
+                    if (menu.current) menu.current.open = false;
+                    handleExport(format);
+                  }}
+                >
+                  导出脱敏 {format.toUpperCase()}
+                </button>
               ))}
-            </tr>
-          </thead>
-          <tbody>
-            {filteredEvents.map((row) => {
-              const user = auditActorLabel(row);
-              const action = auditActionLabel(row.action);
-              const when = new Date(row.createdAt);
-              const summary =
-                [
-                  row.summaryText !== row.action ? row.summaryText : detail(row, 'description', 'summary', 'reason'),
-                  ...(row.businessCodes ?? []),
-                ]
-                  .filter(Boolean)
-                  .join(' · ') || '—';
-              const ip = detail(row, 'ip', 'clientIp', 'ipAddress') || '—';
-              const team =
-                detail(row, 'teamName') ||
-                (detail(row, 'teamId') ? '未知团队' : '') ||
-                (chain === 'organization' ? '组织' : '平台');
+              <small>按当前筛选条件导出，最多 1000 条。导出操作会写入审计链。</small>
+            </div>
+          </details>
+        </div>
+      </header>
+      <section className="audit-kpis" aria-label="审计统计">
+        {cards.map((key) => {
+          const Icon = key === 'total' ? Shield : icons[key];
+          const title =
+            key === 'total'
+              ? '哈希链总量'
+              : platformOnly && key === 'config_plugin'
+                ? '租户管理 / 配置与插件'
+                : AUDIT_CATEGORY_LABELS[key];
+          return (
+            <button
+              key={key}
+              data-kind={key}
+              aria-pressed={key === 'total' ? !category : category === key}
+              onClick={() => setCategory(key === 'total' || category === key ? undefined : key)}
+            >
+              <span>
+                <Icon size={16} />
+                {title}
+              </span>
+              <strong>{totals?.[key].toLocaleString() ?? '—'}</strong>
+              <small>
+                {period} · {scope}
+              </small>
+            </button>
+          );
+        })}
+      </section>
+      <section className="audit-filters" aria-label="快捷筛选">
+        <div>
+          <div className="audit-chips" role="group" aria-label="类型筛选">
+            <button aria-pressed={!category} onClick={() => setCategory(undefined)}>
+              全部类型
+            </button>
+            {(platformOnly ? platformCategories : AUDIT_CATEGORIES).map((k) => (
+              <button key={k} aria-pressed={category === k} onClick={() => setCategory(k)}>
+                {AUDIT_CATEGORY_LABELS[k]}
+              </button>
+            ))}
+          </div>
+          <div className="audit-search">
+            <Input
+              aria-label="搜索操作者、对象、编号"
+              placeholder="搜索操作者、对象、编号"
+              showCount={false}
+              maxLength={200}
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+            />
+            {!platformOnly && (
+              <div className="audit-team">
+                <Select aria-label="所属团队" value={teamId} onValueChange={setTeam}>
+                  <option value="">全部团队</option>
+                  {choices.map((team) => (
+                    <option key={team.teamId} value={team.teamId}>
+                      {team.name}
+                    </option>
+                  ))}
+                </Select>
+              </div>
+            )}
+          </div>
+        </div>
+        <div>
+          <div className="audit-chips" role="group" aria-label="资源筛选">
+            <button aria-pressed={!resource} onClick={() => setResource(undefined)}>
+              全部资源
+            </button>
+            {resources.map((k) => (
+              <button key={k} aria-pressed={resource === k} onClick={() => setResource(k)}>
+                {kindLabel(k)}
+              </button>
+            ))}
+          </div>
+          <button className="audit-toggle" type="button" aria-expanded={filter} onClick={() => expand(!filter)}>
+            高级条件{!filter && active.length > 0 ? ' (' + active.length + ')' : ''}
+            <ChevronsDown size={15} />
+          </button>
+        </div>
+      </section>
+      {filter && (
+        <AuditConditions
+          platformOnly={platformOnly}
+          rows={remote ? (rows ?? []) : chainEvents}
+          conditions={conditions}
+          change={change}
+        />
+      )}
+      {!valid && <Alert>请填写有效的起止日期。</Alert>}
+      {(downloading || receipt) && <p role="status">{downloading ? '正在导出…' : receipt}</p>}
+      {exportPreview && (
+        <Card
+          title={
+            '合规脱敏导出已生成（' +
+            exportPreview.format.toUpperCase() +
+            ' · ' +
+            exportPreview.recordCount +
+            ' 条记录）'
+          }
+          testId="c7-export-preview"
+        >
+          <pre>{exportPreview.snippet}</pre>
+        </Card>
+      )}
+      <div className="audit-list" ref={list} onScroll={checkBottom} aria-busy={loading}>
+        {[...days].map(([day, group]) => (
+          <section key={day}>
+            <h3>
+              {dayLabel(day)} <small>· {group.length} 条</small>
+            </h3>
+            {group.map((row) => {
+              const kind = classifyAuditEvent(row.action);
+              const cat = row.category ?? kind.category;
+              const resourceKey = row.resource ?? kind.resource;
+              const Icon = icons[cat];
+              const actor = auditActorLabel(row);
+              const team = platformOnly ? '' : teamLabel(row, choices);
+              const title = formatAuditHeadline({
+                action: row.action,
+                actorLabel: actor,
+                details: row.details,
+                businessCodes: row.businessCodes ?? [],
+                teamName: team,
+              });
+              const open = selected === row.id;
+              const ip = row.clientIp || detail(row, 'clientIp', 'ip', 'ipAddress');
+              const link = platformOnly ? null : row.targetLink;
+              const object = [
+                ...(row.businessCodes ?? []),
+                detail(row, 'workCode', 'pluginName', 'policyName', 'name', 'organizationName', 'orgName'),
+                kindLabel(resourceKey),
+              ].filter(Boolean);
               return (
-                <tr key={row.id} data-testid={'c7-audit-row-' + row.seq}>
-                  <td>
-                    {dateText(when)} {when.toTimeString().slice(0, 8)}
-                  </td>
-                  <td title={user}>
-                    <UserAvatar name={user} memberId={row.actorId} size="option" decorative /> {user}
-                  </td>
-                  <td title={action}>
-                    <button onClick={() => inspect(row)}>{action}</button>
-                  </td>
-                  <td title={summary}>{summary}</td>
-                  <td title={ip}>{ip}</td>
-                  <td title={team}>{team}</td>
-                </tr>
+                <article key={row.id} data-testid={'c7-audit-row-' + row.seq} data-kind={cat}>
+                  <button
+                    className="audit-line"
+                    aria-expanded={open}
+                    onClick={() => inspect(open ? undefined : row.id)}
+                  >
+                    <span className="audit-badge">
+                      <Icon size={16} />
+                    </span>
+                    <span className="audit-title">{title}</span>
+                    <time dateTime={row.createdAt}>{new Date(row.createdAt).toTimeString().slice(0, 8)}</time>
+                    <span className="audit-tags">
+                      <span>{AUDIT_CATEGORY_LABELS[cat]}</span>
+                      <span>{kindLabel(resourceKey)}</span>
+                      {team && <span>{team}</span>}
+                    </span>
+                    <span className="audit-more">
+                      {open ? '收起' : '详情'}
+                      <ChevronRight size={15} />
+                    </span>
+                  </button>
+                  {open && (
+                    <section className="audit-detail" aria-label="操作详情">
+                      <dl className="audit-meta">
+                        <div>
+                          <dt>操作者</dt>
+                          <dd>
+                            <UserAvatar name={actor} memberId={row.actorId} size="option" decorative /> {actor}
+                          </dd>
+                        </div>
+                        <div>
+                          <dt>来源</dt>
+                          <dd>
+                            {[row.source || detail(row, 'source') || (ip ? 'Web' : '系统'), ip]
+                              .filter(Boolean)
+                              .join(' · ')}
+                          </dd>
+                        </div>
+                        <div>
+                          <dt>对象</dt>
+                          <dd>{[...new Set(object)].join(' · ')}</dd>
+                        </div>
+                        <div>
+                          <dt>审计编号</dt>
+                          <dd>
+                            {row.id} · #{row.seq}
+                          </dd>
+                        </div>
+                      </dl>
+                      <dl className="audit-data">
+                        {describe(row, team).map(([label, value]) => (
+                          <div key={label}>
+                            <dt>{label}</dt>
+                            <dd>{value}</dd>
+                          </div>
+                        ))}
+                        <div>
+                          <dt>请求号</dt>
+                          <dd>{row.requestId}</dd>
+                        </div>
+                        <div>
+                          <dt>前序哈希</dt>
+                          <dd>{row.prevHash || '—'}</dd>
+                        </div>
+                        <div>
+                          <dt>当前哈希</dt>
+                          <dd>{row.eventHash}</dd>
+                        </div>
+                      </dl>
+                      <footer>
+                        {link &&
+                          onNavigate &&
+                          /^\/(works\?|admin\/(plugins|security-policies|budgets)$)/.test(link.path) &&
+                          (canNavigate?.(link.path) ?? true) && (
+                            <Button onClick={() => onNavigate(link.path)}>{link.label}</Button>
+                          )}
+                        <Button startIcon={<Copy />} onClick={() => void copy(row)}>
+                          复制 JSON
+                        </Button>
+                      </footer>
+                    </section>
+                  )}
+                </article>
               );
             })}
-          </tbody>
-        </table>
+          </section>
+        ))}
         {failure ? (
-          <p role="alert" className="audit-load">
+          <div role="alert" className="audit-load">
             日志加载失败 <Button onClick={() => loadMore.current?.()}>重试</Button>
-          </p>
+          </div>
         ) : loading ? (
           <ConfigSkeleton variant={rows?.length ? 'line' : 'list'} heading={false} />
         ) : (
-          !filteredEvents.length && valid && <p className="audit-load">该范围内暂无系统日志</p>
+          !filteredEvents.length && valid && <p className="audit-load">该范围内暂无审计日志</p>
         )}
       </div>
-      {selected && (
-        <Dialog title="操作详情" onClose={() => inspect(undefined)}>
-          <p>
-            {auditActionLabel(selected.action)} · #{selected.seq}
-          </p>
-          <p>请求号 {selected.requestId}</p>
-          <p style={{ overflowWrap: 'anywhere' }}>
-            前序哈希 {selected.prevHash}
-            <br />
-            当前哈希 {selected.eventHash}
-          </p>
-        </Dialog>
-      )}
     </div>
   );
+}
+function describe(row: Row, team: string) {
+  const d = sanitizeAuditExportDetails(row.details);
+  const labels: Record<string, string> = {
+    reason: '原因',
+    decision: '决定',
+    status: '状态',
+    fromStatus: '原状态',
+    toStatus: '新状态',
+    before: '变更前',
+    after: '变更后',
+    pluginName: '插件',
+    version: '版本',
+    pluginVersion: '插件版本',
+    toVersion: '目标版本',
+    scopeType: '策略范围',
+    targetTeamName: '目标团队',
+    roleCode: '角色',
+    format: '导出格式',
+    recordCount: '导出条数',
+    pullNumber: '合并请求',
+    category: '策略类型',
+  };
+  const words = new Map(
+    Object.entries({
+      team: '团队',
+      organization: '组织',
+      project: '项目',
+      approve: '通过',
+      reject: '驳回',
+      approved: '已通过',
+      rejected: '已驳回',
+      pending: '待处理',
+      completed: '已完成',
+      running: '执行中',
+      cancelled: '已取消',
+      content_exclusion: '内容排除',
+      model_provider: '模型供应商',
+      network_egress: '外网出站',
+      mcp_tool: 'MCP 工具',
+    }),
+  );
+  const rows: [string, string][] = [['操作', auditActionLabel(row.action)]];
+  if (team) rows.push(['所属团队', team]);
+  for (const [key, label] of Object.entries(labels)) {
+    const value = d[key];
+    if (value == null || value === '') continue;
+    const text = typeof value === 'string' ? value : JSON.stringify(value);
+    rows.push([label, words.get(text) ?? text.replace(/mem_[\w-]+/gi, '组织成员')]);
+  }
+  return rows;
 }

@@ -223,13 +223,14 @@ describe('Governance Budgets, Dual-Control Security Policies & Audit Query/Expor
           'tok-sec1': secAdmin1.id,
           'tok-sec2': secAdmin2.id,
           'tok-auditor': platAuditor.id,
+          'tok-plat': platAdmin.id,
         };
         const memberId = map[token];
         if (!memberId) return Promise.reject(new Error('invalid token'));
         return Promise.resolve({
           principalId: memberId,
           memberId,
-          orgId: memberId === platAuditor.id ? platAuditor.orgId : orgA.id,
+          orgId: memberId === platAuditor.id || memberId === platAdmin.id ? platAuditor.orgId : orgA.id,
           kind: 'member',
         });
       },
@@ -832,6 +833,63 @@ describe('Governance Budgets, Dual-Control Security Policies & Audit Query/Expor
     expect(byLabelExport.json<AuditExportResult>().recordCount).toBe(1);
     expect(byLabelExport.json<AuditExportResult>().content).toContain('connect.account_integration_verified');
 
+    const auditPath = '/api/governance/v1/audit';
+    const auditPage = async (filters: Record<string, string>, token = 'tok-sec1') => {
+      const response = await host.backend.server.inject({
+        url: auditPath + '?' + new URLSearchParams(filters).toString(),
+        headers: { authorization: 'Bearer ' + token },
+      });
+      expect(response.statusCode, response.body).toBe(200);
+      return response.json<AuditQueryResponse>();
+    };
+    const teamFilter = { teamId: teamA.id, category: 'execution', resource: 'execution', q: 'py-1051', order: 'desc' };
+    for (const scope of [{ teamId: teamA.id }, { scopeType: 'team', scopeRefId: teamA.id }]) {
+      await audit.record(
+        { orgId: orgA.id, actorId: budgetAdmin.id, requestId: newId('req') },
+        'orchestration.execution.dispatched',
+        { ...scope, workId: 'work_hello', workCode: 'PY-1051', ticketBody: 'never_find_this', clientIp: '127.0.0.1' },
+      );
+    }
+    const one = await auditPage({ ...teamFilter, limit: '1', includeSummary: 'true' });
+    expect(one.summary?.total).toBeGreaterThan(2);
+    expect(one.summary?.execution).toBeGreaterThanOrEqual(2);
+    expect(one.items[0]).toMatchObject({
+      teamName: teamA.name,
+      actorName: budgetAdmin.name,
+      source: 'Web',
+      targetLink: { path: '/works?tab=traces&work=work_hello' },
+    });
+    const two = await auditPage({ ...teamFilter, limit: '1', cursorSeq: String(one.nextCursorSeq) });
+    expect(two.summary).toBeUndefined();
+    expect(two.items).toHaveLength(1);
+    expect(two.hasMore).toBe(false);
+    expect((await auditPage({ ...teamFilter, q: 'never_find_this' })).items).toEqual([]);
+    for (const q of [budgetAdmin.name, '分派执行', teamA.name])
+      expect((await auditPage({ ...teamFilter, q })).items).toHaveLength(2);
+    const targeted = await auditPage({ ...teamFilter, targetOrgId: orgA.id }, 'tok-auditor');
+    expect(targeted.items[0]).toMatchObject({ actorName: budgetAdmin.name, teamName: teamA.name });
+    const saved = await host.backend.server.inject({
+      method: 'POST',
+      url: auditPath + '/export',
+      headers: { authorization: 'Bearer tok-sec1' },
+      payload: { ...teamFilter, format: 'json' },
+    });
+    const exportedRows = JSON.parse(saved.json<AuditExportResult>().content) as { items: { id: string }[] };
+    expect(exportedRows.items.map((e) => e.id)).toEqual([one.items[0]!.id, two.items[0]!.id]);
+    expect(saved.body).not.toContain('never_find_this');
+    const platformPage = await auditPage({ chain: 'platform', includeSummary: 'true' }, 'tok-auditor');
+    expect(platformPage.items.length).toBeGreaterThan(0);
+    expect(platformPage.items.every((e) => e.orgId === PLATFORM_AUDIT_ORG_ID && !e.targetLink && !e.teamName)).toBe(
+      true,
+    );
+    expect(
+      (
+        await host.backend.server.inject({
+          url: auditPath + '?chain=platform',
+          headers: { authorization: 'Bearer tok-plat' },
+        })
+      ).statusCode,
+    ).toBe(403);
     // Org security admin attempting to read platform chain or Org B -> 403
     expect(
       (

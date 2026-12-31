@@ -1,3 +1,4 @@
+import { managesOrg } from '../config-scope.js';
 import { useExecutionScope, useExecutionRuntime } from './ExecutionScope.js';
 import { governanceShortcuts, sameAdminAccess } from './config-window.js';
 import type { ShellToast } from '@fasrun/ui';
@@ -1109,6 +1110,10 @@ export function TenantPage(props: Props) {
         <PersonalActivityPage
           {...common}
           key={[session.orgId, session.teamId, session.user.memberId].join('/')}
+          canViewAudit={
+            data.permissions.has('audit.view') &&
+            session.scopes.adminScopes.some((o) => o.orgId === session.orgId && managesOrg(o))
+          }
           report={data.activity}
           loadReport={client.activity}
           onDecide={async (id, opt, note) => {

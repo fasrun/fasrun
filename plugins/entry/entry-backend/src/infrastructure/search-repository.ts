@@ -65,6 +65,7 @@ function ticketFields(links: Record<string, unknown>) {
   });
 }
 export interface EntrySearchRepository {
+  auditBusinessIds?: (orgId: string, keyword: string) => Promise<string[]>;
   businessCodes?: (orgId: string, ids: string[], teamId?: string | null) => Promise<Map<string, string>>;
   matchingTicketWorkIds?: (orgId: string, q: string, teams?: readonly string[]) => Promise<string[]>;
   ticketLabels?: (
@@ -100,6 +101,21 @@ export interface EntrySearchRepository {
 
 export function createEntrySearchRepository(database: OrgScopedDatabaseService): EntrySearchRepository {
   return {
+    async auditBusinessIds(orgId, keyword) {
+      return database.withOrg(orgId, async (tx) => {
+        const rows = await tx
+          .select({ id: searchDocument.entityId })
+          .from(searchDocument)
+          .where(
+            and(
+              eq(searchDocument.orgId, orgId),
+              eq(searchDocument.contentExcluded, false),
+              sql`strpos(lower(${searchDocument.code}),lower(${keyword}))>0`,
+            ),
+          );
+        return rows.map((r) => r.id);
+      });
+    },
     async businessCodes(orgId, ids, teamId) {
       if (!ids.length) return new Map();
       return database.withOrg(orgId, async (tx) => {

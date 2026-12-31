@@ -2457,6 +2457,8 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
     audit,
   });
   const governanceAuditQueryService = createGovernanceAuditQueryService({
+    teamNames: async (orgId) => new Map((await identityDirectoryRepo.listTeams(orgId)).map((t) => [t.id, t.name])),
+    businessIds: (orgId, keyword) => entrySearchRepo.auditBusinessIds!(orgId, keyword),
     memberNames: (orgId, ids) => identityDirectoryRepo.memberNames(orgId, ids),
     repository: governanceRepo,
     audit,
@@ -2620,6 +2622,7 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
       const assignments = await rbacRepo.listActiveRoleAssignments(orgId, principalId);
       return (
         orgId === PLATFORM_ORG_ID &&
+        !assignments.some((a) => a.scopeType === 'platform' && a.roleCode === 'platform_admin' && !a.revokedAt) &&
         assignments.some((a) => a.scopeType === 'platform' && a.roleCode === 'platform_auditor' && a.revokedAt === null)
       );
     },

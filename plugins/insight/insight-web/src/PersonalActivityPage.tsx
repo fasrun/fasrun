@@ -35,6 +35,7 @@ import {
 import { XINGHE_USAGE_ORG_ID, XINGHE_USAGE_TEAM_IDS } from './xinghe-usage-data.js';
 
 export interface PersonalActivityPageProps {
+  readonly canViewAudit?: boolean;
   readonly teamFilter?: React.ReactNode;
   loadReport?: LoadReport<ReturnType<typeof computePersonalActivity>>;
   onDecide?: (
@@ -64,6 +65,7 @@ const labels: Record<PersonalActivityItem['kind'], string> = {
   feedback_submitted: '工作反馈',
 };
 export function PersonalActivityPage({
+  canViewAudit = false,
   teamFilter,
   loadReport,
   onDecide,
@@ -324,24 +326,26 @@ export function PersonalActivityPage({
         <aside className="ip-between ip-audit">
           <ShieldCheck size={15} aria-hidden="true" />
           <span>
-            这里只显示与你和你团队相关的工作动态。完整的审计记录（权限、配置、导出等）在配置中心中，由平台审计员查看。
+            这里只显示与你和所选团队相关的工作动态。完整的合规审计记录（权限、安全策略、配置、导出等）存放在组织配置中心的「审计日志」中。
           </span>
-          <a href="/admin/audit" target="_blank" rel="noopener noreferrer">
-            前往配置中心
-            <svg
-              width="12"
-              height="12"
-              viewBox="0 0 24 24"
-              fill="none"
-              stroke="currentColor"
-              strokeWidth="2"
-              strokeLinecap="round"
-              strokeLinejoin="round"
-              aria-hidden="true"
-            >
-              <path d="M14 3h7v7m0-7L11 13M10 5H5a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-5" />
-            </svg>
-          </a>
+          {canViewAudit && (
+            <a href="/admin/audit" target="_blank" rel="noopener noreferrer">
+              前往审计日志
+              <svg
+                width="12"
+                height="12"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="2"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+                aria-hidden="true"
+              >
+                <path d="M14 3h7v7m0-7L11 13M10 5H5a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-5" />
+              </svg>
+            </a>
+          )}
         </aside>
         <ActivityFeed
           key={JSON.stringify([view, layout, query, works, repos, types, state.period])}
