@@ -40,8 +40,9 @@ describe('TC-UI-009: Admin Console M5 UI (C5 Plugins, C10 Proactive Work, C12 Me
       try {
         const page = view.container.querySelector('[data-testid="page-admin-plugins"]')!;
         expect(page.textContent).toContain('扩展插件');
-        expect(page.textContent).toContain('申请记录');
-        expect(page.textContent?.includes('插件目录')).toBe(rolePreset === 'org_admin');
+        expect(page.textContent).toContain('申请与审批记录');
+        expect(page.querySelector('header')?.textContent).not.toContain('插件目录');
+        expect(page.querySelector('header')?.textContent?.includes('上传插件')).toBe(rolePreset === 'org_admin');
         expect(page.textContent).not.toContain('审批队列');
         expect(page.textContent).not.toContain('批准并安装');
       } finally {

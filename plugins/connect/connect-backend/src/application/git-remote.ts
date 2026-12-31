@@ -107,7 +107,7 @@ export type GitReader = (
   remote: string,
   basic: string,
   snapshot: boolean,
-  trunk?: { sha: string; excluded: string[] },
+  trunk?: { sha: string; excluded: string[]; catalogManifestPath?: string | undefined },
 ) => Promise<GithubSnapshot>;
 const execute = promisify(execFile);
 export const readGitRemote: GitReader = async (remote, basic, snapshot, trunk) => {
@@ -185,6 +185,7 @@ export const readGitRemote: GitReader = async (remote, basic, snapshot, trunk) =
           continue;
         }
         if (
+          path !== trunk.catalogManifestPath &&
           !/\.(?:[cm]?[jt]sx?|java|rs|py|go)$|(?:^|\/)(?:package\.json|Makefile|Cargo\.toml|go\.mod|pyproject\.toml|pom\.xml)$|^\.github\/workflows\/.*\.ya?ml$/i.test(
             path,
           )

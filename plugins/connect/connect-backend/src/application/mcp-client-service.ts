@@ -53,80 +53,82 @@ export function createMcpClientRegistryService(
       let degradedCount = 0;
       let disabledCount = 0;
 
-      const items: IntegrationHealthSummary[] = integrations.map((integration) => {
-        const cursor = latestCursorByIntegration.get(integration.id);
-        const lastRepositorySyncAt = repositorySyncTimes?.get(integration.id);
-        const checks = checkHistory.safeParse(integration.config.checks).data ?? [];
-        const age = clock().getTime() - Date.parse(checks[0]?.at ?? '');
-        const fresh = age >= 0 && age <= 12 * 60_000;
-        const effectiveHealth =
-          integration.disabledAt !== null
-            ? 'disabled'
-            : cursor?.lastRunStatus === 'failed'
-              ? 'degraded'
-              : !fresh || integration.healthStatus === 'unknown'
-                ? 'unknown'
-                : checks[0]!.status;
-        if (effectiveHealth === 'healthy') healthyCount += 1;
-        else if (effectiveHealth === 'degraded') degradedCount += 1;
-        else if (effectiveHealth === 'disabled') disabledCount += 1;
+      const items: IntegrationHealthSummary[] = integrations
+        .filter((i) => i.config.kind !== 'plugin_secret')
+        .map((integration) => {
+          const cursor = latestCursorByIntegration.get(integration.id);
+          const lastRepositorySyncAt = repositorySyncTimes?.get(integration.id);
+          const checks = checkHistory.safeParse(integration.config.checks).data ?? [];
+          const age = clock().getTime() - Date.parse(checks[0]?.at ?? '');
+          const fresh = age >= 0 && age <= 12 * 60_000;
+          const effectiveHealth =
+            integration.disabledAt !== null
+              ? 'disabled'
+              : cursor?.lastRunStatus === 'failed'
+                ? 'degraded'
+                : !fresh || integration.healthStatus === 'unknown'
+                  ? 'unknown'
+                  : checks[0]!.status;
+          if (effectiveHealth === 'healthy') healthyCount += 1;
+          else if (effectiveHealth === 'degraded') degradedCount += 1;
+          else if (effectiveHealth === 'disabled') disabledCount += 1;
 
-        const credentials = integration.credentials ?? [];
-        const mappings = mappingSchema.safeParse({
-          fieldMapping: integration.config.fieldMapping,
-          teamStatusMapping: integration.config.teamStatusMapping,
+          const credentials = integration.credentials ?? [];
+          const mappings = mappingSchema.safeParse({
+            fieldMapping: integration.config.fieldMapping,
+            teamStatusMapping: integration.config.teamStatusMapping,
+          });
+          return {
+            ...(integration.connectorCode ? { connectorCode: integration.connectorCode } : {}),
+            ...(mappings.success ? mappings.data : defaultMappings(integration.provider)),
+            credentials,
+            lastRotatedAt:
+              credentials
+                .flatMap((c) => (c.lastRotatedAt ? [c.lastRotatedAt] : []))
+                .sort()
+                .at(-1) ?? null,
+            version: integration.version,
+            policies: connectorPolicies.safeParse(integration.config.policies).data ?? {
+              readOnly: false,
+              reconciliation: true,
+            },
+            checks,
+            recentEvents: metrics?.recent.get(integration.id) ?? [],
+            lastEvent: metrics?.recent.get(integration.id)?.[0] ?? null,
+            ...(metrics?.stats.get(integration.id) ?? { eventCount24h: 0, eventMedianMs: null }),
+            id: integration.id,
+            orgId: integration.orgId,
+            provider: integration.provider,
+            ...(integration.provider === 'custom' &&
+            (integration.config.provider === 'slack' || integration.config.provider === 'alert')
+              ? {
+                  config: {
+                    provider: integration.config.provider,
+                    ...(integration.config.provider === 'alert' && typeof integration.config.teamId === 'string'
+                      ? { teamId: integration.config.teamId }
+                      : {}),
+                  },
+                }
+              : {}),
+            name: integration.name,
+            scope: integration.scope,
+            healthStatus: effectiveHealth,
+            disabledAt: integration.disabledAt,
+            secretConfigured: integration.secretConfigured,
+            keyFingerprint: integration.keyFingerprint,
+            ...(integration.provider === 'github' &&
+            typeof integration.config.lastIssueSyncAt === 'string' &&
+            Number.isFinite(Date.parse(integration.config.lastIssueSyncAt))
+              ? { lastIssueSyncAt: new Date(integration.config.lastIssueSyncAt).toISOString() }
+              : {}),
+            ...(lastRepositorySyncAt ? { lastRepositorySyncAt } : {}),
+            lastSyncedAt: cursor?.lastSyncedAt ?? null,
+            lastSyncStatus: cursor?.lastRunStatus ?? 'none',
+            lastSyncEventsEmitted: cursor?.lastRunEventsEmitted ?? 0,
+            createdAt: integration.createdAt,
+            updatedAt: integration.updatedAt,
+          };
         });
-        return {
-          ...(integration.connectorCode ? { connectorCode: integration.connectorCode } : {}),
-          ...(mappings.success ? mappings.data : defaultMappings(integration.provider)),
-          credentials,
-          lastRotatedAt:
-            credentials
-              .flatMap((c) => (c.lastRotatedAt ? [c.lastRotatedAt] : []))
-              .sort()
-              .at(-1) ?? null,
-          version: integration.version,
-          policies: connectorPolicies.safeParse(integration.config.policies).data ?? {
-            readOnly: false,
-            reconciliation: true,
-          },
-          checks,
-          recentEvents: metrics?.recent.get(integration.id) ?? [],
-          lastEvent: metrics?.recent.get(integration.id)?.[0] ?? null,
-          ...(metrics?.stats.get(integration.id) ?? { eventCount24h: 0, eventMedianMs: null }),
-          id: integration.id,
-          orgId: integration.orgId,
-          provider: integration.provider,
-          ...(integration.provider === 'custom' &&
-          (integration.config.provider === 'slack' || integration.config.provider === 'alert')
-            ? {
-                config: {
-                  provider: integration.config.provider,
-                  ...(integration.config.provider === 'alert' && typeof integration.config.teamId === 'string'
-                    ? { teamId: integration.config.teamId }
-                    : {}),
-                },
-              }
-            : {}),
-          name: integration.name,
-          scope: integration.scope,
-          healthStatus: effectiveHealth,
-          disabledAt: integration.disabledAt,
-          secretConfigured: integration.secretConfigured,
-          keyFingerprint: integration.keyFingerprint,
-          ...(integration.provider === 'github' &&
-          typeof integration.config.lastIssueSyncAt === 'string' &&
-          Number.isFinite(Date.parse(integration.config.lastIssueSyncAt))
-            ? { lastIssueSyncAt: new Date(integration.config.lastIssueSyncAt).toISOString() }
-            : {}),
-          ...(lastRepositorySyncAt ? { lastRepositorySyncAt } : {}),
-          lastSyncedAt: cursor?.lastSyncedAt ?? null,
-          lastSyncStatus: cursor?.lastRunStatus ?? 'none',
-          lastSyncEventsEmitted: cursor?.lastRunEventsEmitted ?? 0,
-          createdAt: integration.createdAt,
-          updatedAt: integration.updatedAt,
-        };
-      });
 
       return {
         items,

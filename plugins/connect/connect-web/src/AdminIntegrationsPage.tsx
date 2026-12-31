@@ -42,6 +42,7 @@ import { CredentialDrawer, type AlertRepo, type AlertRegistration } from './Conn
 import { RotationForm } from './connector-settings.js';
 export interface AdminIntegrationsPageProps extends PageProps {
   canViewPlugins?: boolean;
+  onNavigate?: (path: string) => void;
   readonly integrations?: readonly Integration[];
   readonly actions?: (item: Integration) => ReactNode;
   readonly onTriggerReconcile?: (id: string) => void;
@@ -445,7 +446,22 @@ function ConnectorWorkspace(props: AdminIntegrationsPageProps) {
           {msg('管理代码托管与协作系统的授权范围、凭据和工单映射。')} {msg('飞书、Slack 等企业账号与消息通知请前往')}{' '}
           <a href="/admin/accounts">{msg('账号集成')}</a>
           {msg('。')}需要接入 Linear、飞书多维表格、外部质量门禁或企业自研能力？请前往{' '}
-          {props.canViewPlugins ? <a href="/admin/plugins">扩展插件</a> : '扩展插件'} 管理。
+          {props.canViewPlugins ? (
+            <a
+              href="/admin/plugins"
+              onClick={(e) => {
+                if (props.onNavigate && !e.metaKey && !e.ctrlKey && !e.shiftKey && !e.altKey && e.button === 0) {
+                  e.preventDefault();
+                  props.onNavigate('/admin/plugins');
+                }
+              }}
+            >
+              扩展插件
+            </a>
+          ) : (
+            '扩展插件'
+          )}{' '}
+          管理。
         </span>
       </div>
       <section className="kpi-grid">

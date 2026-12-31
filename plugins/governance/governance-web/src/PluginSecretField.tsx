@@ -1,0 +1,113 @@
+import { useState } from 'react';
+import { Button } from '@fasrun/ui';
+
+export type GatewayRef = { secretRef: string; label: string; allowedDomains: string[] };
+export type SecretActions = {
+  listSecrets?: () => Promise<GatewayRef[]>;
+  registerSecret?: (body: GatewayRef & { secretValue: string }) => Promise<GatewayRef>;
+};
+export function PluginSecretField({
+  name,
+  value,
+  domains,
+  refs,
+  onSelect,
+  register,
+  onRegistered,
+  disabled,
+}: {
+  name: string;
+  value: string;
+  domains: string[];
+  refs: GatewayRef[];
+  onSelect: (value: string) => void;
+  register: SecretActions['registerSecret'];
+  onRegistered: (value: GatewayRef) => void;
+  disabled: boolean;
+}) {
+  const [open, setOpen] = useState(false);
+  const [error, setError] = useState('');
+  const [saving, setSaving] = useState(false);
+  const priority = (r: GatewayRef) =>
+    r.allowedDomains.some((d) => domains.includes(d)) ? 2 : r.allowedDomains.length ? 0 : 1;
+  return (
+    <>
+      <select
+        aria-label={name + ' 已登记凭据'}
+        disabled={disabled || saving}
+        value={refs.some((r) => r.secretRef === value) ? value : ''}
+        onChange={(e) => onSelect(e.target.value)}
+      >
+        <option value="">手工输入或清空</option>
+        {[...refs]
+          .sort((a, b) => priority(b) - priority(a))
+          .map((r) => (
+            <option key={r.secretRef} value={r.secretRef}>
+              {r.label} · {r.secretRef}
+              {priority(r) === 2 ? '（域名匹配）' : ''}
+            </option>
+          ))}
+      </select>
+      {value && (
+        <button className="ext-link" type="button" disabled={disabled || saving} onClick={() => onSelect('')}>
+          清空
+        </button>
+      )}
+      {register && !open && (
+        <button className="ext-link" type="button" disabled={disabled} onClick={() => setOpen(true)}>
+          + 登记网关凭据
+        </button>
+      )}
+      {register && open && (
+        <form
+          className="ext-form"
+          onSubmit={(e) => {
+            e.preventDefault();
+            if (disabled || saving) return;
+            const form = e.currentTarget;
+            const data = new FormData(form);
+            const input = {
+              secretRef: (data.get('secretRef') as string).trim(),
+              label: (data.get('label') as string).trim(),
+              secretValue: data.get('secretValue') as string,
+              allowedDomains: domains,
+            };
+            form.reset();
+            setSaving(true);
+            setError('');
+            void register(input)
+              .then((r) => {
+                onRegistered(r);
+                setOpen(false);
+              })
+              .catch(() => setError('凭据登记失败，请检查引用名、域名与权限后重试。'))
+              .finally(() => setSaving(false));
+          }}
+        >
+          <small>同名登记会轮换已有凭据。允许域名 {domains.join('、') || '以插件清单为准'}</small>
+          <label>
+            引用名
+            <input required name="secretRef" maxLength={128} autoComplete="off" />
+          </label>
+          <label>
+            备注
+            <input required name="label" maxLength={120} />
+          </label>
+          <label>
+            密钥值
+            <input required name="secretValue" type="password" autoComplete="new-password" maxLength={8192} />
+          </label>
+          {error && <span role="alert">{error}</span>}
+          <div>
+            <button type="submit" disabled={saving || disabled}>
+              保存凭据
+            </button>
+            <Button disabled={saving} type="button" onClick={() => setOpen(false)}>
+              取消
+            </Button>
+          </div>
+        </form>
+      )}
+    </>
+  );
+}

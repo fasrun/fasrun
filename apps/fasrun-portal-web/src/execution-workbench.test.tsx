@@ -908,7 +908,7 @@ it('drives six live built-ins, scoped overrides, lifecycle and catalog applicati
   ].map((displayName, i) => ({
     orgId: 'org',
     id: 'ext' + i,
-    pluginName: 'p' + i,
+    pluginName: i === 3 ? 'fasrun.builtin.external-quality-gate' : i === 5 ? 'fasrun.builtin.feishu-bitable' : 'p' + i,
     version: '1.0.0',
     publisher: 'Fasrun 官方',
     status: i < 3 ? 'running' : 'stopped',
@@ -918,7 +918,11 @@ it('drives six live built-ins, scoped overrides, lifecycle and catalog applicati
       builtIn: true,
       runtimeMode: i < 3 ? 'in_process' : 'wasm_sandbox',
       capabilities: [{ extensionPoint: 'connect.ticket_system' }],
-      configSchema: [{ key: 'apiKeyRef', type: 'secret' }],
+      permissions: { outboundDomains: ['sonar.internal'] },
+      configSchema: [
+        { key: 'apiTokenRef', type: 'secret' },
+        { key: 'timeoutSeconds', type: 'number', defaultValue: 60 },
+      ],
     },
   }));
   const template = {
@@ -942,15 +946,44 @@ it('drives six live built-ins, scoped overrides, lifecycle and catalog applicati
           permissions: ['plugin.request', 'plugin.approve'].map((permission) => ({ permission, allowed: true })),
         },
       });
+    if (url.endsWith('/plugin-secrets'))
+      return response(
+        options.method === 'POST'
+          ? { secretRef: 'new.key', label: '新凭据', allowedDomains: ['sonar.internal'] }
+          : {
+              items: [
+                { secretRef: 'other', label: '其他', allowedDomains: ['else.test'] },
+                { secretRef: 'existing', label: '可用', allowedDomains: ['sonar.internal'] },
+              ],
+            },
+      );
+    if (url.endsWith('/test'))
+      return response(
+        options.body === '{}'
+          ? { ok: true, summary: '真实探测通过', latencyMs: 57 }
+          : { ok: false, summary: '质量评级 C 低于最低要求 B', latencyMs: 31 },
+      );
     if (url === rootUrl) return response({ items });
     if (url.endsWith('/catalog'))
       return response({ items: [{ ...template, description: '值班告警', installed: false }] });
     if (url.endsWith('/requests') && options.method === 'POST')
       return response({
-        request: { ...template, id: 'app', createdAt: new Date().toISOString(), status: 'pending_security_review' },
+        request: {
+          ...template,
+          pluginName: 'pager',
+          targetVersion: '1.0.0',
+          requiresSecurityReview: true,
+          id: 'app',
+          createdAt: new Date().toISOString(),
+          status: 'pending_security_review',
+        },
       });
-    if (url.endsWith('/lifecycle')) return response({ installation: { ...items[4], status: 'running' } });
-    if (url.includes('/config')) return response({ records: [], effectiveValues: { apiKeyRef: '' } });
+    if (url.endsWith('/lifecycle')) return response({ installation: { ...items[3], status: 'running' } });
+    if (url.includes('/config'))
+      return response({
+        records: [],
+        effectiveValues: { apiTokenRef: 'existing', endpointUrl: 'https://sonar.internal/check' },
+      });
     return response({ items: [] });
   });
   root = createRoot(el);
@@ -971,27 +1004,98 @@ it('drives six live built-ins, scoped overrides, lifecycle and catalog applicati
   expect(el.querySelectorAll('.ext-running')).toHaveLength(3);
   expect(el.textContent).not.toContain('卸载');
   expect(el.textContent).not.toContain('undefined');
+  const tabs = () => [...el.querySelectorAll('.ext-tabs button')].map((b) => b.textContent);
+  expect(tabs()).toEqual(['已安装插件6', '插件目录1', '申请与审批记录0']);
+  expect(el.textContent).toContain('缺少必要配置');
+  const filter = (label: string, option: string) => {
+    act(() => el.querySelector<HTMLButtonElement>('[role="combobox"][aria-label="' + label + '"]')!.click());
+    const choice = [...document.querySelectorAll<HTMLElement>('[role="option"]')].find((o) => o.textContent === option);
+    expect(choice, option).toBeTruthy();
+    act(() => choice!.click());
+  };
+  filter('运行环境', 'WASM 沙箱');
+  expect(el.querySelectorAll('.ext-rows article')).toHaveLength(3);
+  filter('插件状态', '待配置');
+  expect(el.querySelectorAll('.ext-rows article')).toHaveLength(1);
+  const search = el.querySelector<HTMLInputElement>('[aria-label="搜索插件"]')!;
+  const keyword = (text: string) =>
+    act(() => {
+      Reflect.set(HTMLInputElement.prototype, 'value', text, search);
+      search.dispatchEvent(new Event('input', { bubbles: true }));
+    });
+  keyword('SONAR.internal');
+  act(() => el.querySelector<HTMLButtonElement>('[aria-label="网格视图"]')!.click());
+  expect(el.querySelector('.ext-grid article')?.textContent).toContain('飞书多维表格同步适配');
+  keyword('no-results');
+  expect(el.textContent).toContain('未找到匹配');
+  await press('重置筛选');
+  expect(el.querySelectorAll('.ext-grid article')).toHaveLength(6);
+  act(() => el.querySelector<HTMLButtonElement>('[aria-label="列表视图"]')!.click());
+  expect(el.querySelector('.ext-grid')).toBeNull();
+  await press('插件目录1');
+  expect(el.querySelector('.ext-catalog article')?.textContent).toContain('PagerDuty');
+  await press('已安装插件6');
+  await press('启动', 2);
+  expect(writes).not.toHaveBeenCalled();
+  const dismiss = document.querySelector<HTMLButtonElement>('button[aria-label="关闭配置与权限点"]')!;
+  await act(async () => {
+    dismiss.click();
+    await Promise.resolve();
+  });
   await press('启动');
   expect(writes).toHaveBeenCalledWith('POST', rootUrl + '/ext3/lifecycle', { action: 'start' });
-  await press('插件目录');
+  await press('插件目录1');
   await press('申请安装');
   expect(writes).toHaveBeenCalledWith('POST', rootUrl + '/requests', template);
   expect(el.textContent).toContain('前往收件箱审批');
-  await press('配置与权限点', 4);
+  expect(tabs()[2]).toBe('申请与审批记录1');
+  expect(el.querySelector('.ext-progress')?.textContent).toContain('独立安全审查');
+  expect(el.querySelector('.ext-progress')?.textContent).toContain('组织批准');
+  await press('已安装插件6');
+  await press('配置与权限点', 3);
   await act(async () => {
     await new Promise((resolve) => setTimeout(resolve, 15));
   });
   expect(document.body.textContent).toContain('前往系统集成管理网关凭据');
-  const input = document.querySelector<HTMLInputElement>('[aria-label="apiKeyRef"]')!;
+  const input = document.querySelector<HTMLInputElement>('[aria-label="apiTokenRef"]')!;
+  const choices = document.querySelector<HTMLSelectElement>('[aria-label="apiTokenRef 已登记凭据"]')!;
+  expect(choices.options[1]?.value).toBe('existing');
   act(() => {
-    Reflect.set(HTMLInputElement.prototype, 'value', 'linear.key', input);
+    choices.value = 'existing';
+    choices.dispatchEvent(new Event('change', { bubbles: true }));
+  });
+  expect(input.value).toBe('existing');
+  await press('+ 登记网关凭据');
+  const fill = (selector: string, value: string) => {
+    const control = document.querySelector<HTMLInputElement>(selector)!;
+    act(() => {
+      Reflect.set(HTMLInputElement.prototype, 'value', value, control);
+      control.dispatchEvent(new Event('input', { bubbles: true }));
+    });
+  };
+  fill('[name="secretRef"]', 'new.key');
+  fill('[name="label"]', '新凭据');
+  fill('[name="secretValue"]', 'test-token');
+  await press('保存凭据');
+  expect(input.value).toBe('new.key');
+  expect(writes).toHaveBeenCalledWith('POST', '/api/connect/v1/plugin-secrets', {
+    secretRef: 'new.key',
+    label: '新凭据',
+    secretValue: 'test-token',
+    allowedDomains: ['sonar.internal'],
+  });
+  expect(document.querySelector('[name="secretValue"]')).toBeNull();
+  await press('测试连通性');
+  expect(document.body.textContent).toContain('真实探测通过 · 57 ms');
+  act(() => {
+    Reflect.set(HTMLInputElement.prototype, 'value', 'gate.key', input);
     input.dispatchEvent(new Event('input', { bubbles: true }));
   });
   await press('保存配置');
-  expect(writes).toHaveBeenCalledWith('PUT', rootUrl + '/ext4/config', {
+  expect(writes).toHaveBeenCalledWith('PUT', rootUrl + '/ext3/config', {
     scopeType: 'organization',
     scopeRefId: 'org',
-    values: { apiKeyRef: 'linear.key' },
+    values: { apiTokenRef: 'gate.key' },
   });
   const select = document.querySelector<HTMLSelectElement>('.ext-form select')!;
   act(() => {
@@ -1001,10 +1105,17 @@ it('drives six live built-ins, scoped overrides, lifecycle and catalog applicati
   await act(async () => {
     await new Promise((resolve) => setTimeout(resolve, 15));
   });
+  await press('测试连通性');
+  expect(document.body.textContent).toContain('质量评级 C 低于最低要求 B · 31 ms');
+  expect(writes).toHaveBeenCalledWith('POST', rootUrl + '/ext3/test', { teamId: 'a' });
+  fill('[aria-label="timeoutSeconds"]', '');
   await press('保存配置');
-  expect(writes).toHaveBeenCalledWith('PUT', rootUrl + '/ext4/config', {
+  expect(document.body.textContent).toContain('请输入有效的正整数');
+  fill('[aria-label="timeoutSeconds"]', '40');
+  await press('保存配置');
+  expect(writes).toHaveBeenCalledWith('PUT', rootUrl + '/ext3/config', {
     scopeType: 'team',
     scopeRefId: 'a',
-    values: {},
+    values: { timeoutSeconds: 40 },
   });
 });

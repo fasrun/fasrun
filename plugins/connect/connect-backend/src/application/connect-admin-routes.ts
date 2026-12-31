@@ -196,6 +196,7 @@ export function registerConnectAdminRoutes(server: FastifyInstance, options: Reg
             const { id } = request.params as { id: string };
             if (action === 'verify') {
               const current = await options.management?.repository.findIntegrationById(principal.orgId, id);
+              if (current?.config.kind === 'plugin_secret') return reply.code(404).send({ code: 'connect.not_found' });
               const provider = current?.provider ?? (await options.findProvider?.(principal.orgId, id));
               const start = Date.now();
               const record = (status: 'healthy' | 'degraded') =>

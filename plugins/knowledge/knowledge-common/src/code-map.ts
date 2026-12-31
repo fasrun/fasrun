@@ -35,6 +35,8 @@ export interface CodeMapModuleEntry {
 }
 
 export interface RepoCodeMapDocument {
+  readonly serviceMetadata?:
+    { path: string; name: string; description: string; owner: string; dependencies: readonly string[] } | undefined;
   readonly repo: string;
   readonly branch: string;
   readonly commitSha: string;

@@ -99,6 +99,7 @@ export function registerConnectStoreInternalRoutes(
   server.post('/internal/connect/v1/integrations', { config: INTERNAL_ROUTE_AUTH_CONFIG }, async (request, reply) => {
     verifyInternalToken(options.internalToken, readInternalHeader(request));
     const body = request.body as InternalCreateIntegrationRequest;
+    if (body.config?.kind === 'plugin_secret') throw new FasrunError(ErrorCodes.FORBIDDEN, '请通过插件凭据接口登记');
     const created = await options.repository.createIntegrationWithEnvelopes({
       orgId: body.orgId,
       provider: body.provider,

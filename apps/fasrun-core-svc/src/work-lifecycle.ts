@@ -105,7 +105,10 @@ import { createSpecRepository, runSpecArchive } from '@fasrun/plugin-spec-backen
 type Dispatch = Parameters<NonNullable<ExecutionSchedulerDeps['onDispatch']>>[0];
 type Resolution = Parameters<NonNullable<CreateTodoNotificationServiceOptions['onTodoResolved']>>[0];
 type Action = 'pause' | 'resume' | 'retry' | 'cancel';
+import type { ExternalCheckService } from '@fasrun/plugin-connect-backend';
+import { qualityGateKey } from './plugin-gate.js';
 type Deps = {
+  externalCheckService: ExternalCheckService;
   warn: (fields: { orgId: string; workId: string; runId: string; err: unknown }) => void;
   approveOnGithub: ReturnType<typeof registerGithubOAuth>;
   github: ReturnType<typeof githubClient>;
@@ -2258,6 +2261,33 @@ export function createWorkLifecycle(deps: Deps) {
         const autoMergeOnExternalApproval =
           setting?.autoMergeOnExternalApproval !== false && (!setting?.teamId || setting.teamId === work.teamId);
         let approvalHint: string | undefined;
+        const evaluated = new WeakSet<GithubPrSnapshot>();
+        async function applyGate(snapshot: GithubPrSnapshot) {
+          if (evaluated.has(snapshot) || snapshot.merged || snapshot.commitSha !== delivery?.commitSha) return;
+          evaluated.add(snapshot);
+          const { results } = await deps.externalCheckService.evaluateChecks({
+            orgId,
+            workId,
+            repo,
+            pullNumber: snapshot.prNumber,
+            headSha: snapshot.commitSha,
+            actorId,
+            requestId: actor.requestId,
+            adapterKeys: [qualityGateKey],
+          });
+          const gate = results[0];
+          if (!gate) return;
+          if (!snapshot.checks.length) snapshot.checks.push({ name: '等待 CI 检查', status: 'running' });
+          snapshot.checks.push({
+            name: '外部质量门禁',
+            title: '外部质量门禁',
+            status: gate.status === 'fail' ? 'failed' : 'passed',
+            summary: gate.summary,
+            taint: 'untrusted',
+            conclusion: gate.status,
+            ...(gate.detailsUrl ? { detailsUrl: gate.detailsUrl } : {}),
+          });
+        }
         const persist = async (
           snapshot: GithubPrSnapshot,
           assessment = review,
@@ -2273,6 +2303,7 @@ export function createWorkLifecycle(deps: Deps) {
             snapshot.commitSha !== delivery.commitSha
           )
             return conflict('PR 分支或提交已改变，必须重新检查');
+          await applyGate(snapshot);
           const view = prView(
             snapshot,
             repo,
@@ -2448,6 +2479,7 @@ export function createWorkLifecycle(deps: Deps) {
             ...(queueApprover ? { checkQueue: true } : {}),
           });
           if (snapshot.prNumber !== previous.prNumber) return conflict('PR 编号不一致');
+          await applyGate(snapshot);
           if (queueApprover) {
             if (snapshot.headBranch !== headBranch || snapshot.baseBranch !== baseBranch)
               return conflict('PR 分支已改变，必须重新检查');

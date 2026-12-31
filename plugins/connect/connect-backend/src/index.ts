@@ -144,3 +144,5 @@ export {
   ensureStartupSlackConnector,
   createAccountIntegrations,
 } from './application/account-integrations.js';
+export { registerPluginSecretRoutes } from './application/plugin-secrets.js';
+export { registerPluginGateway } from './application/plugin-gateway.js';

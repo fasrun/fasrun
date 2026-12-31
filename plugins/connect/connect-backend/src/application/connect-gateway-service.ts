@@ -334,6 +334,7 @@ export function createConnectGatewayService(options: {
 
       // Only trusted onboarding code can attest a successful remote check.
       const config = { ...payload.config };
+      if (config.kind === 'plugin_secret') throw new FasrunError(ErrorCodes.FORBIDDEN, '请通过插件凭据接口登记');
       for (const key of ['checks', 'probeLeaseUntil', 'lastIssueSyncAt']) delete config[key];
       if (verified) config.checks = [{ at: new Date().toISOString(), status: 'healthy', source: 'registration' }];
 

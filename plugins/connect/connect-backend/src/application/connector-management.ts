@@ -118,7 +118,7 @@ export function registerConnectorManagement(server: FastifyInstance, prefix: str
         const ctx = { orgId, actorId: principal.memberId ?? principal.principalId, requestId: req.id };
         const { id } = req.params as { id: string };
         const item = await repository.findIntegrationById(orgId, id);
-        if (!item || (item.disabledAt && action !== 'enable'))
+        if (!item || item.config.kind === 'plugin_secret' || (item.disabledAt && action !== 'enable'))
           return reply.code(404).send({ code: 'connect.not_found' });
         if (action === 'settings' || action === 'enable' || action === 'test') {
           const enable = action === 'enable';

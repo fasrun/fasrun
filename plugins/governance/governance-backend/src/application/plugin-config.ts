@@ -100,6 +100,17 @@ export function validateConfig(
       v.split(/\r?\n/).filter((x) => x.trim()).length > 6
     )
       invalid('快捷链接最多 6 条');
+    if (manifest['builtIn']) {
+      if (k === 'timeoutSeconds' && Number(v) > 120) invalid('超时不能超过 120 秒');
+      if (k === 'minQualityGrade' && !/^[A-E]$/.test(String(v))) invalid('最低评级应为 A 到 E');
+      if (
+        k === 'catalogManifestPath' &&
+        (!/^(?:[\w.-]+\/)*[\w.-]+\.ya?ml$/.test(String(v)) ||
+          String(v).split('/').includes('..') ||
+          String(v).length > 256)
+      )
+        invalid('请输入仓库内的 YAML 相对路径');
+    }
     if (manifest['builtIn'] && k === 'endpointUrl' && typeof v === 'string' && v) {
       let url: URL;
       try {
@@ -108,7 +119,14 @@ export function validateConfig(
         invalid('请输入有效门禁地址');
       }
       const allowed = (manifest['permissions'] as { outboundDomains: string[] }).outboundDomains;
-      if (url.protocol !== 'https:' || url.username || url.password || !allowed.includes(url.hostname))
+      if (
+        url.protocol !== 'https:' ||
+        url.username ||
+        url.password ||
+        url.hash ||
+        [...url.searchParams.keys()].some((key) => /token|pass(word)?|api[_-]?key|secret|authorization/i.test(key)) ||
+        !allowed.includes(url.hostname)
+      )
         invalid('门禁地址须使用 HTTPS 且符合出站白名单');
     }
   }

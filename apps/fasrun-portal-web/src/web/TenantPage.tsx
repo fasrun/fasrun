@@ -806,6 +806,7 @@ export function useAdminBindings(input: DataInput & Pick<Props, 'navigate'>): {
           refresh,
           teams: data.teams,
           repos: data.repos,
+          onNavigate: navigate,
           canViewPlugins: ['plugin.approve', 'plugin.request', 'plugin.security_review', 'plugin.view'].some((k) =>
             data.permissions.has(k),
           ),

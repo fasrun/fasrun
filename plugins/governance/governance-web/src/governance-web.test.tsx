@@ -56,7 +56,7 @@ describe('@fasrun/plugin-governance-web C5/C6/C7/C8', () => {
     );
     try {
       expect(container.textContent).toContain('扩展插件');
-      expect(container.textContent).toContain('申请记录');
+      expect(container.textContent).toContain('申请与审批记录');
       expect(container.textContent).not.toContain('批准并安装');
       expect(container.textContent).not.toContain('审批队列');
       const res = await axe.run(container);

@@ -14,6 +14,7 @@ import {
   registerJiraWebhook,
   githubIssueReconciler,
   gitPlatforms,
+  registerPluginGateway,
   registerRotationGateway,
   registerCollaborationOnboarding,
   type CollaborationCheck,
@@ -63,6 +64,7 @@ export const DEFAULT_PORT = 7011;
 export interface ConnectHostOptions {
   feishuSocketFactory?: FeishuSocketFactory;
   collaborationFetch?: typeof fetch;
+  qualityGateFetch?: typeof fetch;
   githubFetch?: typeof fetch;
   gitReader?: GitReader;
   localPublishRepo?: string;
@@ -124,10 +126,26 @@ export function createConnectHost(options: ConnectHostOptions = {}): ConnectHost
   }
   if (internalToken && keyring) {
     const coreUrl = config.getRequired('CORE_URL').replace(/\/$/, '');
-    const coreStore = createHttpConnectStoreClient({
+    const vaultStore = createHttpConnectStoreClient({
       coreUrl,
       internalToken,
     });
+    // Only the plugin gateway may resolve dedicated vault entries. Standard providers
+    // must not be able to consume these tokens by guessing an integration ID.
+    const coreStore: typeof vaultStore = {
+      ...vaultStore,
+      async listEnvelopes(orgId, id) {
+        if (!(await coreStore.getIntegration(orgId, id))) return [];
+        return vaultStore.listEnvelopes(orgId, id);
+      },
+      async listIntegrations(orgId) {
+        return (await vaultStore.listIntegrations(orgId)).filter((i) => i.config.kind !== 'plugin_secret');
+      },
+      async getIntegration(orgId, id) {
+        const item = await vaultStore.getIntegration(orgId, id);
+        return item?.config.kind === 'plugin_secret' ? undefined : item;
+      },
+    };
     const gatewayBaseUrl = config.get('MODEL_GATEWAY_URL');
     if (gatewayBaseUrl) {
       const url = new URL(gatewayBaseUrl);
@@ -394,6 +412,13 @@ export function createConnectHost(options: ConnectHostOptions = {}): ConnectHost
       handleQaEvent: (event) => feishuQaHandler.handleMentionQuestion(event),
     });
 
+    registerPluginGateway(backend.server, {
+      internalToken,
+      keyring,
+      store: vaultStore,
+      resolveFeishuAdapter,
+      ...(options.qualityGateFetch ? { fetchFn: options.qualityGateFetch } : {}),
+    });
     registerRotationGateway(backend.server, coreStore, keyring, internalToken);
     const providerGateway = createConnectGatewayService({
       envelopeCacheTtlMs: 0,

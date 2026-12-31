@@ -105,6 +105,7 @@ export function createHttpExternalCheckAdapter(options: CreateHttpExternalCheckA
 }
 
 export interface CreateExternalCheckServiceOptions {
+  readonly qualityGate?: (input: ExternalCheckRequest) => Promise<ExternalCheckResult | undefined>;
   readonly adapters?: readonly ExternalCheckAdapter[] | undefined;
   readonly resolveCredential?: ((orgId: string, integrationId: string) => Promise<string | undefined>) | undefined;
   readonly audit?: AuditService | undefined;
@@ -149,7 +150,13 @@ export function createExternalCheckService(options: CreateExternalCheckServiceOp
 
     async evaluateChecks(input): Promise<ExternalCheckEvaluationSummary> {
       const selectedKeys = input.adapterKeys && input.adapterKeys.length > 0 ? input.adapterKeys : [...registry.keys()];
-      if (selectedKeys.length === 0) {
+      const builtin = 'fasrun.builtin.external-quality-gate';
+      const results: ExternalCheckResult[] = [];
+      if (options.qualityGate && (!input.adapterKeys?.length || selectedKeys.includes(builtin))) {
+        const check = await options.qualityGate(input);
+        if (check) results.push(check);
+      }
+      if (!results.length && selectedKeys.length === 0) {
         return {
           passed: true,
           results: [],
@@ -163,8 +170,8 @@ export function createExternalCheckService(options: CreateExternalCheckServiceOp
           ? await options.resolveCredential(input.orgId, input.integrationId)
           : undefined;
 
-      const results: ExternalCheckResult[] = [];
       for (const key of selectedKeys) {
+        if (key === builtin && options.qualityGate) continue;
         const adapter = registry.get(key);
         if (!adapter) {
           throw new FasrunError(ErrorCodes.NOT_FOUND, `External check adapter "${key}" is not registered`, {
@@ -196,7 +203,7 @@ export function createExternalCheckService(options: CreateExternalCheckServiceOp
       const passed = blockingFailures.length === 0;
       const summaryMarkdown = renderExternalCheckSummaryMarkdown(results);
 
-      if (options.audit) {
+      if (options.audit && results.length) {
         await options.audit.record(
           { orgId: input.orgId, actorId: input.actorId, requestId: input.requestId },
           'connect.external_check.evaluated',

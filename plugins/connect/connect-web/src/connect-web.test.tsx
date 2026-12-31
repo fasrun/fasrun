@@ -893,3 +893,15 @@ describe('@fasrun/plugin-connect-web C9 External Integrations & MCP Clients', ()
     30_000,
   );
 });
+
+it('routes plugin management through the SPA when navigation is provided', () => {
+  const onNavigate = vi.fn();
+  const { container, unmount } = renderElement(
+    <AdminIntegrationsPage integrations={[]} canViewPlugins onNavigate={onNavigate} />,
+  );
+  act(() => {
+    container.querySelector<HTMLAnchorElement>('a[href="/admin/plugins"]')!.click();
+  });
+  expect(onNavigate).toHaveBeenCalledWith('/admin/plugins');
+  unmount();
+});

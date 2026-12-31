@@ -511,6 +511,7 @@ it('TC-ONB-001 bootstraps isolated tenants, pins GitHub specs and admits direct 
       join(fixture, 'fasrun/specs/sample/spec.md'),
       '## Requirements\n### Requirement: R-sample-001 同步\n必须同步。\n#### Scenario: R-sample-001.S1 同步成功\n- WHEN 有变更\n- THEN 同步\n',
     );
+    writeFileSync(join(fixture, 'fasrun-service.yaml'), 'name: Orders\nowner: Dev\n');
     writeFileSync(join(fixture, 'example.ts'), 'export function example() {}');
     writeFileSync(join(fixture, '.env.ts'), 'export const omitted=1');
     writeFileSync(join(fixture, 'sample.test.ts'), '// R-sample-001.S1 TC-SAMPLE-001');
@@ -618,6 +619,7 @@ it('TC-ONB-001 bootstraps isolated tenants, pins GitHub specs and admits direct 
       createConnectHost: (options: {
         env: Record<string, string>;
         logger: typeof logger;
+        qualityGateFetch: typeof fetch;
         collaborationFetch: typeof fetch;
         githubFetch: typeof fetch;
         gitReader: GitReader;
@@ -676,7 +678,7 @@ it('TC-ONB-001 bootstraps isolated tenants, pins GitHub specs and admits direct 
                 ? !hideUsage
                 : permission === 'policy.confirm'
                   ? principal.memberId === security
-                  : permission !== 'integration.manage' || principal.memberId === memberId,
+                  : !['integration.manage', 'plugin.approve'].includes(permission) || principal.memberId === memberId,
           });
         },
       },
@@ -684,7 +686,18 @@ it('TC-ONB-001 bootstraps isolated tenants, pins GitHub specs and admits direct 
     await core.backend.start();
     const api = core.backend.server;
     const url = await api.listen({ host: '127.0.0.1', port: 0 });
+    let grade = 'A',
+      observedAuth = '',
+      gateCalls = 0;
     connect = createConnectHost({
+      qualityGateFetch: (url, init) => {
+        if ((url instanceof URL ? url.href : url) !== 'https://sonar.internal/check' || init?.redirect !== 'error')
+          throw Error('unexpected quality endpoint');
+        observedAuth = new Headers(init.headers).get('authorization') ?? '';
+        gateCalls++;
+        if (grade === 'offline') throw Error('Unavailable');
+        return Promise.resolve(Response.json({ grade, status: 'pass', summary: observedAuth }));
+      },
       env: {
         FASRUN_CONNECT_CORE_URL: url,
         FASRUN_GITHUB_OAUTH_CLIENT_ID: 'test-app',
@@ -826,6 +839,7 @@ it('TC-ONB-001 bootstraps isolated tenants, pins GitHub specs and admits direct 
           path.endsWith('/me/preferences') ||
           path.endsWith('/mappings') ||
           path.endsWith('/settings') ||
+          (payload && path.endsWith('/config')) ||
           (payload && path.endsWith('/repo-settings'))
             ? 'PUT'
             : payload
@@ -2020,6 +2034,88 @@ it('TC-ONB-001 bootstraps isolated tenants, pins GitHub specs and admits direct 
               },
             });
             ciReady = true;
+            const vault = 'connect/v1/plugin-secrets';
+            const secretRef = 'sonar:team/ci';
+            const secrets = { secretRef, label: '团队代码质量', allowedDomains: ['sonar.internal'] };
+            await request(vault, undefined, platform, 403);
+            await request(vault, { ...secrets, secretValue: token });
+            await request(vault, { ...secrets, secretValue: replacement });
+            expect(await request(vault)).toMatchObject({ count: 1, items: [secrets] });
+            const storedRefs = (await store.listIntegrations(orgId)).filter((i) => i.config.secretRef === secretRef);
+            expect(storedRefs).toHaveLength(1);
+            const storedKeys = await store.listEnvelopes(orgId, storedRefs[0]!.id);
+            expect(storedKeys).toHaveLength(1);
+            expect(JSON.stringify([storedKeys, storedRefs])).not.toContain(replacement);
+            const pluginRoot = 'governance/v1/plugins';
+            const builtins = (await request<{ items: { id: string; pluginName: string }[] }>(pluginRoot)).items;
+            const gate = pluginRoot + '/' + builtins.find((p) => p.pluginName.endsWith('external-quality-gate'))!.id;
+            for (const endpointUrl of [
+              'http://sonar.internal',
+              'https://127.0.0.1',
+              'https://sonar.internal@evil.test',
+              'https://evil.test',
+            ]) {
+              const denied = await connect.server.inject({
+                method: 'POST',
+                url: '/internal/connect/v1/plugins/quality-gate/evaluate',
+                headers: { 'x-fasrun-internal-token': internal },
+                payload: { orgId, endpointUrl, apiTokenRef: secretRef, dryRun: true },
+              });
+              expect(denied.statusCode).toBe(422);
+            }
+            expect(gateCalls).toBe(0);
+            const gateConfig = (endpointUrl: string, status = 200) =>
+              request(
+                gate + '/config',
+                { scopeType: 'organization', scopeRefId: orgId, values: { endpointUrl, apiTokenRef: secretRef } },
+                memberId,
+                status,
+              );
+            await gateConfig('http://sonar.internal', 422);
+            await gateConfig('https://evil.invalid', 422);
+            await gateConfig('https://sonar.internal/check');
+            expect(await request(gate + '/test', {})).toMatchObject({ status: 'pass', ok: true });
+            expect(observedAuth === 'Bearer ' + replacement).toBe(true);
+            await request(gate + '/lifecycle', { action: 'start' });
+            grade = 'C';
+            expect(await request(gate + '/test', {})).toMatchObject({
+              status: 'fail',
+              summary: '质量评级 C 低于最低要求 B',
+            });
+            const sync = () =>
+              request<{ reviewPrs: { ready: boolean; externalChecks: { status: string; name: string }[] }[] }>(
+                works + '/' + id + '/sync-pr',
+                {},
+              );
+            grade = 'offline';
+            expect((await sync()).reviewPrs[0]?.ready).toBe(false);
+            grade = 'C';
+            const rejected = (await sync()).reviewPrs[0]!;
+            expect(rejected.ready).toBe(false);
+            expect(rejected.externalChecks).toContainEqual(
+              expect.objectContaining({ name: '外部质量门禁', status: 'failed' }),
+            );
+            grade = 'A';
+            const passed = (await sync()).reviewPrs[0]!;
+            expect(passed.ready).toBe(true);
+            expect(passed.externalChecks).toContainEqual(
+              expect.objectContaining({ name: '外部质量门禁', status: 'passed' }),
+            );
+            await request(gate + '/lifecycle', { action: 'stop' });
+            const beforeStop = gateCalls;
+            expect(JSON.stringify(await sync())).not.toContain('外部质量门禁');
+            expect(gateCalls).toBe(beforeStop);
+            expect(
+              (
+                await api.inject({
+                  method: 'DELETE',
+                  url: '/api/' + vault + '/' + encodeURIComponent(secretRef),
+                  headers: { authorization: 'Bearer ' + memberId },
+                })
+              ).statusCode,
+            ).toBe(200);
+            expect(await request(vault)).toMatchObject({ count: 0 });
+            await request(gate + '/test', {}, memberId, 422);
             expect(await request(works + '/' + id + '/sync-pr', {})).toMatchObject({ reviewPrs: [{ ready: true }] });
             // Independent GitHub approval alone does not allow self-approval in a multi-person org.
             await approve(memberId, 403);
@@ -3486,6 +3582,13 @@ it('TC-ONB-001 bootstraps isolated tenants, pins GitHub specs and admits direct 
     expect(await request('knowledge/v1/code-map/update', { repo: trunkRepo })).toMatchObject({
       codeMap: { incremental: false },
     });
+    const catalogPlugin = (
+      await request<{ items: { id: string; pluginName: string }[] }>('governance/v1/plugins')
+    ).items.find((p) => p.pluginName.endsWith('service-catalog'))!;
+    const catalogPath = 'governance/v1/plugins/' + catalogPlugin.id;
+    const preview = () =>
+      request<{ samples: string[]; count: number }>(catalogPath + '/test', { projectId: trunkRepo });
+    expect((await preview()).samples.join(' ')).toContain('fasrun-service.yaml');
     expect(parse.mock.calls[0]?.[0]).toHaveProperty(['example.ts']);
     expect(parse.mock.calls[0]?.[0]).not.toHaveProperty(['.env.ts']);
     expect(await request('knowledge/v1/code-map?repo=' + encodeURIComponent(trunkRepo))).toMatchObject({
@@ -3497,6 +3600,43 @@ it('TC-ONB-001 bootstraps isolated tenants, pins GitHub specs and admits direct 
     expect(await request('knowledge/v1/code-map/update', { repo: trunkRepo })).toMatchObject({
       codeMap: { incremental: true },
     });
+    const lookupService = () =>
+      request<{ items: { title: string; data: { summary: string } }[] }>('knowledge/v1/context-sources/query', {
+        sourceId: 'fasrun.builtin.service-catalog',
+        query: '服务目录',
+        serviceName: trunkRepo,
+      });
+    expect(
+      (await lookupService()).items.find((item) => item.title.includes('fasrun-service.yaml'))?.data.summary,
+    ).toContain('Orders');
+    const exclusion = await core.securityPolicyService.proposeChange({
+      orgId,
+      proposedBy: memberId,
+      requestId: newId('req'),
+      payload: {
+        category: 'content_exclusion',
+        scopeType: 'organization',
+        scopeRefId: orgId,
+        name: '隐藏服务目录文件',
+        rulePayload: { excludedPaths: ['fasrun-service.yaml'] },
+      },
+    });
+    await core.securityPolicyService.confirmProposal({
+      orgId,
+      proposalId: exclusion.id,
+      confirmedBy: security,
+      requestId: newId('req'),
+    });
+    expect(JSON.stringify(await lookupService())).not.toContain('fasrun-service.yaml');
+    await request(catalogPath + '/config', {
+      scopeType: 'project',
+      scopeRefId: trunkRepo,
+      values: { maxContextEntries: 1 },
+    });
+    expect((await preview()).count).toBe(1);
+    await request(catalogPath + '/lifecycle', { action: 'stop' });
+    expect((await preview()).count).toBe(0);
+    expect((await lookupService()).items).toHaveLength(0);
     expect(parse).toHaveBeenCalledTimes(1);
     await request(
       'knowledge/v1/code-map/update',
@@ -3892,6 +4032,13 @@ it('TC-ONB-001 bootstraps isolated tenants, pins GitHub specs and admits direct 
     const auditRows = await createPostgresAuditService(pool).list!(orgId, Number.MAX_SAFE_INTEGER);
     expect(auditRows.map((row) => row.action)).toEqual(
       expect.arrayContaining([
+        'connect.plugin_secret.upserted',
+        'connect.plugin_secret.deleted',
+        'governance.plugin.tested',
+      ]),
+    );
+    expect(auditRows.map((row) => row.action)).toEqual(
+      expect.arrayContaining([
         'connect.integration_rotated',
         'connect.integration_enabled',
         'connect.integration_settings_updated',
@@ -3955,6 +4102,10 @@ it('TC-ONB-001 bootstraps isolated tenants, pins GitHub specs and admits direct 
       const item = await request<{ id: string }>(integrations + provider, fields, memberId, 201);
       const saved = await store.findIntegrationById(orgId, item.id);
       expect(saved).toMatchObject({ provider, scope: [scope], healthStatus: 'healthy' });
+      if (provider === 'feishu')
+        expect(await request('connect/v1/plugin-secrets')).toMatchObject({
+          items: [{ secretRef: 'feishu:' + item.id, kind: 'feishu_integration' }],
+        });
       if (provider === 'jira') expect(saved!.config).toMatchObject({ ...mappings, policies: settings.policies });
       expect(await store.findIntegrationById(other, item.id)).toBeUndefined();
       const encrypted = await store.listEnvelopes(orgId, item.id);

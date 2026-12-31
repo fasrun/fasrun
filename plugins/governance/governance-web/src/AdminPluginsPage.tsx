@@ -1,5 +1,7 @@
-import { useEffect, useState } from 'react';
-import { Button, ConfirmDialog, Info, Package, SlideOverDrawer } from '@fasrun/ui';
+import { PluginTable, PluginMeta, PluginIcon, manifestMeta } from './PluginTable.js';
+import type { SecretActions } from './PluginSecretField.js';
+import { useEffect, useState, useMemo } from 'react';
+import { Button, Check, Inbox, ConfirmDialog, Info, TabBar, SlideOverDrawer } from '@fasrun/ui';
 import type {
   PluginInstallationRecord as Installation,
   PluginReviewRequestRecord as Review,
@@ -23,7 +25,11 @@ export interface AdminPluginsPageProps {
   initialRequests?: readonly Review[];
   notify?: (message: string) => void;
   onNavigate?: (path: string) => void;
-  api?: {
+  api?: SecretActions & {
+    test?: (
+      id: string,
+      scope: { teamId?: string; projectId?: string },
+    ) => Promise<{ ok: boolean; latencyMs: number; summary: string; samples?: string[] }>;
     catalog: () => Promise<Template[]>;
     submit: (input: Submission) => Promise<Review>;
     transition: (id: string, action: Action) => Promise<Installation>;
@@ -31,11 +37,7 @@ export interface AdminPluginsPageProps {
     save: (id: string, body: UpsertPluginConfigInput) => Promise<unknown>;
   };
 }
-const modes: Record<string, string> = {
-  in_process: '进程内受信任',
-  wasm_sandbox: 'WASM 沙箱',
-  container: '独立容器 gRPC',
-};
+const noItems: readonly Installation[] = [];
 const statuses = {
   pending_security_review: '待安全审查',
   security_reviewed: '待组织批准',
@@ -45,29 +47,50 @@ const statuses = {
 const pending = (r: Pick<Review, 'status'>) =>
   r.status === 'pending_security_review' || r.status === 'security_reviewed';
 export const pendingPluginReviews = (rows: readonly Pick<Review, 'status'>[]) => rows.filter(pending).length;
-function describe(m: Submission['manifest']) {
-  const caps = (m['capabilities'] ?? []) as (string | { extensionPoint: string })[];
-  const domains = (m['permissions'] as { outboundDomains?: string[] })?.outboundDomains;
+const kinds = { install: '安装申请', upgrade: '升级申请', disable: '停用申请', uninstall: '卸载申请' };
+function ReviewProgress({ request: r }: { request: Review }) {
+  const rejected = r.status === 'rejected';
+  const approved = r.status === 'approved';
+  const failedReview = rejected && !r.approvedBy && r.requiresSecurityReview;
+  const first = !r.requiresSecurityReview
+    ? 'skipped'
+    : failedReview
+      ? 'failed'
+      : r.status === 'pending_security_review'
+        ? 'current'
+        : 'done';
+  const second = approved
+    ? 'done'
+    : rejected && !failedReview
+      ? 'failed'
+      : r.status === 'security_reviewed'
+        ? 'current'
+        : 'waiting';
   return (
-    <>
-      <div>
-        {modes[String(m['runtimeMode'])]} ·{' '}
-        {caps.map((c) => (typeof c === 'string' ? c : c.extensionPoint)).join('、') || '未声明能力'}
-      </div>
-      <small>出站白名单 · {domains?.join('、') || '无外连'}</small>
-    </>
+    <div className="ext-progress">
+      <span data-step={first}>
+        <i>{first === 'done' ? <Check size={12} /> : '1'}</i>独立安全审查{first === 'skipped' && '（免审）'}
+      </span>
+      <span data-step={second}>
+        <i>{approved ? <Check size={12} /> : '2'}</i>组织批准
+      </span>
+    </div>
   );
 }
-
 export function AdminPluginsPage(props: AdminPluginsPageProps) {
-  const { api, items = [], initialRequests = [], canRequest, canApprove, onNavigate, notify } = props;
+  const { api, items = noItems, initialRequests = [], canRequest, canApprove, onNavigate, notify } = props;
   const [changed, update] = useState<Record<string, Installation>>({});
   const [submitted, add] = useState<Review[]>([]);
   useEffect(() => {
     update({});
     add([]);
   }, [props.items, props.initialRequests]);
-  const [drawer, open] = useState<'catalog' | 'upload' | Installation>();
+  const [drawer, open] = useState<'upload' | Installation>();
+  const [tab, setTab] = useState<'installed' | 'catalog' | 'records'>('installed');
+  const [revision, refresh] = useState(0);
+  const [catalogError, setCatalogError] = useState('');
+  const [catalogRetry, refetch] = useState(0);
+  const current = useMemo(() => items.map((row) => changed[row.id] ?? row), [items, changed]);
   const [catalog, setCatalog] = useState<Template[]>();
   const [remove, confirm] = useState<Installation>();
   const [busy, wait] = useState(false);
@@ -75,21 +98,22 @@ export function AdminPluginsPage(props: AdminPluginsPageProps) {
   const requests = [...submitted, ...initialRequests];
   const count = pendingPluginReviews(requests);
   useEffect(() => {
-    if (drawer !== 'catalog' || !api) return;
-    let active = true;
+    setCatalogError('');
     setCatalog(undefined);
+    if (!api) return;
+    let active = true;
     void api
       .catalog()
       .then((rows) => {
         if (active) setCatalog(rows);
       })
       .catch((e) => {
-        if (active) fail(String(e));
+        if (active) setCatalogError(String(e));
       });
     return () => {
       active = false;
     };
-  }, [api, drawer]);
+  }, [api, catalogRetry]);
   async function perform(change: () => Promise<void>) {
     if (busy) return;
     wait(true);
@@ -107,6 +131,7 @@ export function AdminPluginsPage(props: AdminPluginsPageProps) {
     void perform(async () => {
       const request = await api.submit({ kind, manifest, source, artifactRef });
       add((old) => [request, ...old]);
+      setTab('records');
       open(undefined);
       notify?.(
         request.status === 'pending_security_review'
@@ -125,34 +150,102 @@ export function AdminPluginsPage(props: AdminPluginsPageProps) {
     });
   }
   const close = () => {
+    if (typeof drawer === 'object') refresh((n) => n + 1);
     open(undefined);
     fail('');
   };
+  const catalogList = (
+    <div className="ext-catalog">
+      {!api ? (
+        <p>连接组织后可查看插件目录。</p>
+      ) : catalogError ? (
+        <p role="alert">
+          目录读取失败 · {catalogError}{' '}
+          <button className="ext-link" onClick={() => refetch((n) => n + 1)}>
+            重试
+          </button>
+        </p>
+      ) : !catalog ? (
+        <p>正在读取目录…</p>
+      ) : !catalog.length ? (
+        <p>暂无可安装插件</p>
+      ) : null}
+      {catalog?.map((entry) => {
+        const m = entry.manifest;
+        const installation = current.find((p) => p.pluginName === m['name']);
+        const requested = requests.some((r) => r.pluginName === m['name'] && pending(r));
+        const installed = installation ? installation.status !== 'uninstalled' : entry.installed;
+        const name = String(m['name']);
+        return (
+          <article key={name}>
+            <div className="ext-body">
+              <PluginIcon name={name} />
+              <div className="ext-info">
+                <h3>{typeof m['displayName'] === 'string' ? m['displayName'] : name}</h3>
+                <div className="ext-title">
+                  {typeof m['publisher'] === 'string' && m['publisher']}
+                  <code>v{String(m['version'])}</code>
+                </div>
+              </div>
+            </div>
+            <p>{entry.description}</p>
+            <PluginMeta {...manifestMeta(m)} />
+            <footer>
+              {installed ? (
+                <span className="ext-running">
+                  <Check size={14} /> 已安装
+                </span>
+              ) : m['builtIn'] ? (
+                '已卸载'
+              ) : requested ? (
+                <span className="ext-needs_config">待审批</span>
+              ) : !canRequest ? (
+                '未安装'
+              ) : (
+                <>
+                  <span>需安全审查</span>
+                  <Button variant="primary" size="sm" disabled={busy} onClick={() => submit(entry)}>
+                    申请安装
+                  </Button>
+                </>
+              )}
+            </footer>
+          </article>
+        );
+      })}
+    </div>
+  );
+  const tabs = [
+    {
+      key: 'installed',
+      label: '已安装插件',
+      badgeCount: props.live
+        ? current.filter((i) => i.status !== 'uninstalled').length
+        : XINGHE_INSTALLED_PLUGINS.length,
+    },
+    { key: 'catalog', label: '插件目录', ...(catalog ? { badgeCount: catalog.length } : {}) },
+    {
+      key: 'records',
+      label: '申请与审批记录',
+      badgeCount: props.live ? requests.length : XINGHE_PLUGIN_REVIEW_REQUESTS.length,
+    },
+  ];
   const message = error && <div role="alert">{error}</div>;
   return (
     <div data-testid="page-admin-plugins" className="ext-page">
       <header>
         <h1>扩展插件</h1>
         {canRequest && (
-          <div>
-            <Button
-              onClick={() => {
-                fail('');
-                open('catalog');
-              }}
-            >
-              <Package size={15} /> 插件目录
-            </Button>
-            <Button
-              variant="primary"
-              onClick={() => {
-                fail('');
-                open('upload');
-              }}
-            >
-              ＋ 上传插件
-            </Button>
-          </div>
+          <Button
+            style={{ height: 30, padding: '0 15px', fontWeight: 500 }}
+            variant="primary"
+            onClick={() => {
+              fail('');
+              open('upload');
+            }}
+          >
+            上传插件
+          </Button>
         )}
       </header>
       <p className="ep-note">
@@ -171,155 +264,131 @@ export function AdminPluginsPage(props: AdminPluginsPageProps) {
         </p>
       )}
       {!drawer && !remove && message}
-      <h2>已安装插件</h2>
-      <section className="ext-list">
-        {!props.live &&
-          XINGHE_INSTALLED_PLUGINS.map((p) => (
-            <article key={p.id}>
-              <b>{p.displayName}</b>
-              {modes[p.runtimeMode]} · {p.version}
-              <small>{p.deprecationNotice?.message}</small>
-            </article>
-          ))}
-        {props.live && !items.length && <p>暂无已安装插件</p>}
-        {items.map((row) => {
-          const item = changed[row.id] ?? row;
-          const builtIn = item.manifest['builtIn'] === true;
-          const running = ['running', 'enabled'].includes(item.status);
-          const removed = item.status === 'uninstalled';
-          return (
-            <article key={item.id}>
-              <div>
-                <b>
-                  {typeof item.manifest['displayName'] === 'string' ? item.manifest['displayName'] : item.pluginName}
-                </b>{' '}
-                {builtIn && <span className="ext-tag">官方内置</span>}{' '}
-                <span className={running ? 'ext-running' : ''}>
-                  {removed ? '已卸载' : running ? '运行中' : '已停止'}
-                </span>
-                <div>
-                  {item.publisher} · v{item.version} {item.trustedPublisher && '· 受信任发布者'}
+      <div className="ext-tabs">
+        <TabBar
+          label="扩展插件视图"
+          tabs={tabs}
+          activeKey={tab}
+          onSelect={(key) => {
+            if (key === 'catalog' || key === 'records' || key === 'installed') setTab(key);
+          }}
+        />
+      </div>
+      <div className="ext-installed" hidden={tab !== 'installed'}>
+        <PluginTable
+          live={!!props.live}
+          api={api}
+          items={current}
+          canApprove={!!canApprove}
+          busy={busy}
+          revision={revision}
+          open={open}
+          transition={transition}
+          confirm={confirm}
+        />
+      </div>
+      {tab === 'catalog' && catalogList}
+      {tab === 'records' && (
+        <section className="ext-records">
+          {!props.live &&
+            XINGHE_PLUGIN_REVIEW_REQUESTS.map((r) => (
+              <article key={r.id}>
+                <div className="ext-info">
+                  <div className="ext-title">
+                    <code>{r.id}</code>
+                    <span className="ext-tag">{kinds[r.action]}</span>
+                    <h3>{r.displayName}</h3>
+                    <code>v{r.targetVersion}</code>
+                    <span className="ext-status">{statuses[r.status]}</span>
+                  </div>
+                  <p>
+                    申请人 · {r.requestedBy} · {r.requestedAt}
+                  </p>
                 </div>
-                {describe(item.manifest)}
-                {item.deprecationNotice?.deprecated && (
-                  <small>兼容性提醒 · {item.deprecationNotice.deprecationEndVersion}</small>
-                )}
-              </div>
-              {!removed && (
-                <div className="ext-actions">
-                  <Button onClick={() => open(item)}>配置与权限点</Button>
-                  {canApprove && (
-                    <>
-                      <Button disabled={busy} onClick={() => transition(item, running ? 'stop' : 'start')}>
-                        {running ? '停止' : '启动'}
-                      </Button>
-                      {!builtIn && (
-                        <>
-                          {item.previousVersion && (
-                            <Button disabled={busy} onClick={() => transition(item, 'rollback')}>
-                              回滚至 {item.previousVersion}
-                            </Button>
-                          )}
-                          <Button disabled={busy} onClick={() => confirm(item)}>
-                            卸载
-                          </Button>
-                        </>
-                      )}
-                    </>
-                  )}
-                </div>
-              )}
-            </article>
-          );
-        })}
-      </section>
-      <h2>申请记录</h2>
-      <section className="ext-list">
-        {!props.live &&
-          XINGHE_PLUGIN_REVIEW_REQUESTS.map((r) => (
-            <article key={r.id}>
-              {r.displayName} · {statuses[r.status]}
-            </article>
-          ))}
-        {props.live && !requests.length && <p>暂无申请记录</p>}
-        {requests.map((r) => (
-          <article key={r.id}>
-            <div>
-              <b>
-                {typeof r.manifest['displayName'] === 'string' ? r.manifest['displayName'] : r.pluginName} ·{' '}
-                {r.targetVersion}
-              </b>{' '}
-              {statuses[r.status]}
-              <div>
-                申请人 · {r.requestedByName || (submitted.includes(r) ? '本人' : '未知成员')} ·{' '}
-                {new Date(r.createdAt).toLocaleString()}
-              </div>
-              {r.securityReviewedBy && (
-                <div>
-                  安全审查 · {r.securityReviewedByName || '安全管理员'} {r.securityReviewNotes}
-                </div>
-              )}
-              {r.approvedBy && (
-                <div>
-                  组织审批 · {r.approvedByName || '组织管理员'} {r.decisionReason}
-                </div>
-              )}
-            </div>
-            {pending(r) && (
-              <button
-                className="ext-link"
-                onClick={() => onNavigate?.('/todos?proposal=plugin_review/' + encodeURIComponent(r.id))}
-              >
-                前往收件箱审批 ↗
-              </button>
-            )}
-          </article>
-        ))}
-      </section>
-      {typeof drawer === 'object' && <PluginConfigDrawer {...props} item={drawer} onClose={close} />}
-      {typeof drawer === 'string' && (
-        <SlideOverDrawer
-          title={drawer === 'upload' ? '上传 / 提交插件申请' : '插件目录'}
-          onClose={close}
-          closeDisabled={busy}
-          size="detail"
-        >
-          {message}
-          {!api ? (
-            <p>连接组织后可管理插件。</p>
-          ) : drawer === 'upload' ? (
-            <PluginUpload submit={submit} busy={busy} />
-          ) : (
-            <div className="ext-list">
-              {!catalog && !error && <p>正在读取目录…</p>}
-              {catalog?.map((entry) => {
-                const m = entry.manifest;
-                const requested = requests.some((r) => r.pluginName === m['name'] && pending(r));
-                return (
-                  <article key={String(m['name'])}>
-                    <div>
-                      <b>
-                        {String(m['displayName'])} · {String(m['version'])}
-                      </b>
-                      <p>{entry.description}</p>
-                      {describe(m)}
-                    </div>
-                    {entry.installed ? (
-                      '已安装'
-                    ) : m['builtIn'] ? (
-                      '已卸载'
-                    ) : requested ? (
-                      '待审批'
-                    ) : (
-                      <Button disabled={busy} onClick={() => submit(entry)}>
-                        申请安装
-                      </Button>
-                    )}
-                  </article>
-                );
-              })}
+              </article>
+            ))}
+          {props.live && !requests.length && (
+            <div className="ext-empty">
+              <Inbox size={24} />
+              <strong>暂无申请记录</strong>
+              <span>提交插件安装或升级申请后，可在此查看安全审查与组织批准进度。</span>
             </div>
           )}
+          {requests.map((r) => {
+            const meta = manifestMeta(r.manifest);
+            const permissions = [
+              ...new Set([
+                ...meta.caps,
+                ...(r.permissionDiff?.addedPermissionPoints ?? []),
+                ...(r.permissionDiff?.addedPlatformServices ?? []),
+              ]),
+            ];
+            return (
+              <article key={r.id}>
+                <div className="ext-info">
+                  <div className="ext-title">
+                    <code>{r.reviewCode || r.id}</code>
+                    <span className="ext-tag">{kinds[r.kind]}</span>
+                    <h3>{typeof r.manifest['displayName'] === 'string' ? r.manifest['displayName'] : r.pluginName}</h3>
+                    <code>v{r.targetVersion}</code>
+                    <span className="ext-status" data-review={r.status}>
+                      {statuses[r.status]}
+                    </span>
+                  </div>
+                  <p>申请人 · {r.requestedByName || (submitted.includes(r) ? '本人' : '未知成员')}</p>
+                  {r.securityReviewedBy && (
+                    <p>
+                      安全审查 · {r.securityReviewedByName || '安全管理员'} {r.securityReviewNotes}
+                    </p>
+                  )}
+                  {(r.approvedBy || r.decisionReason) && (
+                    <p>
+                      组织审批 · {r.approvedByName || '组织管理员'} {r.decisionReason}
+                    </p>
+                  )}
+                  <div className="ext-meta">
+                    {permissions.length > 0 && (
+                      <>
+                        涉及权限
+                        {permissions.map((v) => (
+                          <code key={v}>{v}</code>
+                        ))}
+                      </>
+                    )}
+                    {meta.domains.length > 0 && (
+                      <>
+                        出站域名
+                        {meta.domains.map((v) => (
+                          <code key={v}>{v}</code>
+                        ))}
+                      </>
+                    )}
+                  </div>
+                </div>
+                <div className="ext-tracking">
+                  <ReviewProgress request={r} />
+                  <div>
+                    <time dateTime={r.createdAt}>{new Date(r.createdAt).toLocaleString()}</time>
+                    {pending(r) && (
+                      <button
+                        className="ext-link"
+                        onClick={() => onNavigate?.('/todos?proposal=plugin_review/' + encodeURIComponent(r.id))}
+                      >
+                        前往收件箱审批 ↗
+                      </button>
+                    )}
+                  </div>
+                </div>
+              </article>
+            );
+          })}
+        </section>
+      )}
+      {typeof drawer === 'object' && <PluginConfigDrawer {...props} item={drawer} onClose={close} />}
+      {drawer === 'upload' && (
+        <SlideOverDrawer title="上传 / 提交插件申请" onClose={close} closeDisabled={busy} size="detail">
+          {message}
+          {!api ? <p>连接组织后可管理插件。</p> : <PluginUpload submit={submit} busy={busy} />}
         </SlideOverDrawer>
       )}
       {remove && (

@@ -270,7 +270,7 @@ it('groups organization API credentials with system integrations', () => {
   try {
     const link = container.querySelector('[data-nav-item-id="identity.nav.admin.credentials"]');
     expect(link?.textContent).toBe('API 凭据');
-    expect(link?.closest('section')?.textContent).toContain('系统接入');
+    expect(link?.closest('section')?.textContent).toContain('系统扩展');
     expect(container.querySelector('.org-credentials h2')?.textContent).toBe('API 凭据');
   } finally {
     unmount();

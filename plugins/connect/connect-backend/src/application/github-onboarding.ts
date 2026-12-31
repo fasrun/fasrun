@@ -112,7 +112,17 @@ const command = z.discriminatedUnion('action', [
   z.object({
     action: z.literal('snapshot'),
     changeDir: changeName.optional(),
-    trunk: z.object({ sha: z.string().regex(/^[a-f0-9]{40}$/i), excluded: z.array(z.string()) }).optional(),
+    trunk: z
+      .object({
+        sha: z.string().regex(/^[a-f0-9]{40}$/i),
+        excluded: z.array(z.string()),
+        catalogManifestPath: z
+          .string()
+          .max(256)
+          .regex(/^(?:[\w.-]+\/)*[\w.-]+\.ya?ml$/)
+          .optional(),
+      })
+      .optional(),
     id: z.string(),
     repo: z.union([githubRepo, gitRepo]),
   }),

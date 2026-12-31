@@ -326,17 +326,24 @@ body:has(.config-center) {
   text-align: center;
   color: var(--fasrun-color-text-muted);
 }
-.team-info {
+.team-info,
+.ext-page {
   font-size: 14px;
-  display: flex;
-  flex-direction: column;
-  align-items: flex-start;
   color: var(--fasrun-color-text-primary);
   line-height: 1.5;
 }
-.team-info h2 {
-  margin: 0 0 22px;
+.team-info {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+}
+.team-info h2,
+.ext-page > header > h1 {
+  margin: 0;
   font: var(--fasrun-type-title);
+}
+.team-info h2 {
+  margin-bottom: 22px;
 }
 .team-info > label {
   position: relative;

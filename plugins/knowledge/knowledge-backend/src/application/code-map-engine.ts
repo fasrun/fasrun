@@ -1,3 +1,4 @@
+import { serviceMetadata } from './service-metadata.js';
 // Deterministic trunk code map builder, incremental updater, content-exclusion path guard, and `knowledge.update_code_map@1.0.0` system step (SF-9 T006, D-6, R-knowledge-002.S1, TC-KNW-001).
 import type { AuditService } from '@fasrun/backend-plugin-api';
 import { ErrorCodes, FasrunError, formatDataRef, sha256Hex } from '@fasrun/contracts-core';
@@ -479,6 +480,7 @@ export interface CodeMapService {
   updateCodeMap(input: {
     readonly orgId: string;
     readonly payload: UpdateCodeMapInput;
+    readonly catalogManifestPath?: string | undefined;
     readonly trunk?: {
       excludedCount: number;
       parse: (files: Record<string, string>) => Promise<Record<string, CodeMapSymbol[]>>;
@@ -531,7 +533,17 @@ export function createCodeMapService(options: CreateCodeMapServiceOptions): Code
         }
         if (Object.keys(changed).length) Object.assign(symbols, await input.trunk.parse(changed));
       }
+      const path = input.catalogManifestPath ?? 'fasrun-service.yaml';
       const mapDocument: RepoCodeMapDocument = {
+        serviceMetadata: matchesCodeMapExcludedPath(path, mergedExcluded)
+          ? undefined
+          : (serviceMetadata(path, parsed.files[path]) ??
+            (!input.trunk &&
+            !Object.hasOwn(parsed.files, path) &&
+            !parsed.deletedFiles.includes(path) &&
+            previous?.mapDocument.serviceMetadata?.path === path
+              ? previous.mapDocument.serviceMetadata
+              : undefined)),
         ...buildOrUpdateCodeMapDocument({
           repo: parsed.repo,
           branch: parsed.branch,

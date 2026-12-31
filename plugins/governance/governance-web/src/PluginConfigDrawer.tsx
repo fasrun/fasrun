@@ -1,3 +1,4 @@
+import { PluginSecretField, type GatewayRef } from './PluginSecretField.js';
 import { useEffect, useState } from 'react';
 import { Button, SlideOverDrawer } from '@fasrun/ui';
 import type {
@@ -33,13 +34,56 @@ export function PluginConfigDrawer({
   const [team, setTeam] = useState(teams[0]?.teamId ?? '');
   const [project, setProject] = useState('');
   const [draft, setDraft] = useState<Record<string, unknown>>({});
+  const [refs, setRefs] = useState<GatewayRef[]>([]);
+  const [warning, setWarning] = useState('');
+  const [result, setResult] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [config, load] = useState<ConfigResult>();
   const [reload, refresh] = useState(0);
   const ref = scope === 'organization' ? orgId : scope === 'team' ? team : project.trim();
   const fields = (item.manifest['configSchema'] ?? []) as Field[];
+  const hasSecrets = fields.some((f) => f.type === 'secret' || f.secret);
+  const catalog = item.pluginName === 'fasrun.builtin.service-catalog';
+  const domains = (item.manifest['permissions'] as { outboundDomains?: string[] } | undefined)?.outboundDomains ?? [];
   useEffect(() => {
+    let current = true;
+    setWarning('');
+    setRefs([]);
+    if (hasSecrets && api?.listSecrets)
+      void api
+        .listSecrets()
+        .then((rows) => {
+          if (current) setRefs(rows);
+        })
+        .catch(() => {
+          if (current) setWarning('无法加载凭据列表，可手工填写引用名。');
+        });
+    return () => {
+      current = false;
+    };
+  }, [api, hasSecrets, item.id]);
+  async function test() {
+    if (!api?.test || busy) return;
+    setBusy(true);
+    setError('');
+    setResult('');
+    try {
+      const check = await api.test(item.id, {
+        ...(scope !== 'organization' && team ? { teamId: team } : {}),
+        ...(scope === 'project' ? { projectId: ref } : {}),
+      });
+      const message = [check.summary, check.latencyMs + ' ms', ...(check.samples ?? [])].join(' · ');
+      if (check.ok) setResult(message);
+      else setError(message);
+    } catch (e) {
+      setError(String(e));
+    } finally {
+      setBusy(false);
+    }
+  }
+  useEffect(() => {
+    setResult('');
     let current = true;
     setError('');
     load(undefined);
@@ -70,6 +114,17 @@ export function PluginConfigDrawer({
   }, [item.id, api, scope, team, ref, reload]);
   async function save() {
     if (!ref || !api || !canApprove || !config || busy) return;
+    if (
+      fields.some(
+        (f) =>
+          f.type === 'number' &&
+          Object.hasOwn(draft, f.key) &&
+          (!Number.isSafeInteger(draft[f.key]) || Number(draft[f.key]) < 1),
+      )
+    ) {
+      setError('请输入有效的正整数');
+      return;
+    }
     setBusy(true);
     setError('');
     try {
@@ -121,6 +176,7 @@ export function PluginConfigDrawer({
             <input disabled={busy} value={project} onChange={(e) => setProject(e.target.value)} />
           </label>
         )}
+        {warning && <small>{warning}</small>}
         {error && <div role="alert">{error}</div>}
         {!ref ? <p>请先选择团队或输入项目 ID。</p> : !config && api && !error ? <p>正在读取配置…</p> : null}
         {config &&
@@ -172,6 +228,21 @@ export function PluginConfigDrawer({
                     />
                   )}
                 </label>
+                {secret && api?.listSecrets && (
+                  <PluginSecretField
+                    name={f.key}
+                    value={valueText}
+                    domains={domains}
+                    refs={refs}
+                    register={api.registerSecret}
+                    disabled={!editable}
+                    onSelect={update}
+                    onRegistered={(r) => {
+                      setRefs((previous) => [r, ...previous.filter((p) => p.secretRef !== r.secretRef)]);
+                      update(r.secretRef);
+                    }}
+                  />
+                )}
                 {secret && (
                   <small>
                     仅填接入网关凭据引用名（secretRef），插件侧零明文。
@@ -205,6 +276,20 @@ export function PluginConfigDrawer({
               </div>
             );
           })}
+        {config &&
+          canApprove &&
+          api?.test &&
+          (catalog || item.pluginName === 'fasrun.builtin.external-quality-gate') && (
+            <>
+              <div>
+                <Button disabled={busy} onClick={() => void test()}>
+                  {catalog ? '预览命中上下文' : '测试连通性'}
+                </Button>{' '}
+                <small>使用当前层级已保存的配置</small>
+              </div>
+              {result && <div role="status">{result}</div>}
+            </>
+          )}
         {config && canApprove && fields.length > 0 && (
           <Button variant="primary" disabled={busy} onClick={() => void save()}>
             保存配置

@@ -435,6 +435,7 @@ export async function adminData(
     case '/admin/plugins': {
       if (!['plugin.approve', 'plugin.request', 'plugin.security_review'].some((k) => permissions.has(k))) break;
       const root = governance + 'plugins';
+      const vault = '/api/connect/v1/plugin-secrets';
       const [items, initialRequests] = await Promise.all([
         list<PluginInstallationRecord>(root),
         list<PluginReviewRequestRecord>(root + '/requests'),
@@ -446,6 +447,15 @@ export async function adminData(
           items,
           initialRequests,
           api: {
+            ...(permissions.has('plugin.approve') || permissions.has('integration.manage')
+              ? {
+                  listSecrets: async () =>
+                    (await get<{ items: { secretRef: string; label: string; allowedDomains: string[] }[] }>(vault))
+                      .items,
+                  registerSecret: (body) => write(vault, body, 'POST'),
+                }
+              : {}),
+            test: (id, body) => write(root + '/' + encodeURIComponent(id) + '/test', body, 'POST'),
             catalog: async () =>
               (
                 await get<{ items: Awaited<ReturnType<NonNullable<AdminPluginsPageProps['api']>['catalog']>> }>(
