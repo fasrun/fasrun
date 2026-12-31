@@ -1,3 +1,4 @@
+import { executionRedirect } from '../execution-redirect.js';
 import { workTracePath } from '@fasrun/plugin-orchestration-web';
 import { MemberSearchOnly } from '@fasrun/ui';
 import { ScreenWatermark } from './shell/ScreenWatermark.js';
@@ -220,7 +221,7 @@ const ROLE_PERSONAS: Readonly<Record<PortalRolePreset, RolePersonaConfig>> = {
       'repo.settings',
       'observe.view',
       'node.view',
-      'dispatch.view',
+      'schedule.dispatch',
       'cost.view',
       'budget.release',
       'insight.usage_view',
@@ -242,7 +243,7 @@ const ROLE_PERSONAS: Readonly<Record<PortalRolePreset, RolePersonaConfig>> = {
       'knowledge.edit',
       'observe.view',
       'node.view',
-      'dispatch.view',
+      'schedule.dispatch',
       'member.manage',
       'service_account.manage',
       'cost.view',
@@ -264,7 +265,7 @@ const ROLE_PERSONAS: Readonly<Record<PortalRolePreset, RolePersonaConfig>> = {
     displayName: '沈清河',
     email: 'shen.qinghe@xinghe.tech',
     roleSummary: ROLE_LABELS_ZH.operator,
-    permissions: new Set(['work.view', 'observe.view', 'node.view', 'dispatch.view', 'platform.backup_view']),
+    permissions: new Set(['work.view', 'observe.view', 'node.view', 'schedule.dispatch', 'platform.backup_view']),
     hasTeamRole: true,
   },
   security_admin: {
@@ -458,8 +459,6 @@ function Workspace({
   initialWorkId = null,
   initialWorkTab = 'spec',
   initialExecutionId = null,
-  initialTraceFilter = '',
-  initialTraceId = null,
   subscribeExecutionEvents,
   sseStreamUrl,
   syncBrowserUrl = false,
@@ -482,8 +481,14 @@ function Workspace({
   // project a separate, immutable scope from the route and refreshed grants.
   const [orgId, setOrgId] = useState(authSession?.orgId ?? initialOrgId ?? XINGHE_ORG_MAIN_ID);
   const [teamId, setTeamId] = useState<string | null>(authSession ? authSession.teamId : initialTeamId);
+  const [redirect] = useState(() =>
+    executionRedirect(initialPath + (syncBrowserUrl && !initialPath.includes('?') ? window.location.search : '')),
+  );
+  useEffect(() => {
+    if (redirect && syncBrowserUrl) window.history.replaceState(null, '', redirect);
+  }, [redirect, syncBrowserUrl]);
   const [target, setTarget] = useState({
-    path: initialPath,
+    path: redirect?.split('?')[0] ?? initialPath,
     org: initialPath.startsWith('/admin/') ? (initialOrgId ?? orgId) : orgId,
     team: initialTeamId,
   });
@@ -522,7 +527,7 @@ function Workspace({
     ].includes(currentPath)
       ? center.session
       : undefined;
-  const runtimeSource = useAdminRuntime(adminSession);
+  const runtimeSource = useAdminRuntime(currentPath === '/admin/execution-policy' ? undefined : adminSession);
   const runtime = runtimeSource.snapshot?.runtime;
   const lists = runtimeSource.snapshot?.lists;
   useEffect(() => {
@@ -577,7 +582,7 @@ function Workspace({
     : ROLE_PERSONAS[rolePreset];
 
   const [pure, setPure] = useState(previewSlot);
-  const [destinationQuery, setDestinationQuery] = useState('');
+  const [destinationQuery, setDestinationQuery] = useState(redirect?.split('?')[1] ?? '');
   const [destinationRevision, setDestinationRevision] = useState(0);
   const [theme, setTheme] = useState<ResolvedTheme>(() => readTheme(preferenceKey(authSession), initialTheme));
   const [drawerOpen, setDrawerOpen] = useState(false);
@@ -642,8 +647,6 @@ function Workspace({
   const [selectedWorkId, setSelectedWorkId] = useState<string | null>(initialWorkId);
   const [selectedWorkTab, setSelectedWorkTab] = useState<WorkDetailTabKey>(initialWorkTab);
   const [selectedExecutionId, setSelectedExecutionId] = useState<string | null>(initialExecutionId);
-  const [traceWorkFilter, setTraceWorkFilter] = useState(initialTraceFilter);
-  const [selectedTraceId, setSelectedTraceId] = useState<string | null>(initialTraceId);
   const [windowMobile, setWindowMobile] = useState<boolean>(() =>
     typeof window !== 'undefined' ? window.innerWidth < 768 : false,
   );
@@ -1084,7 +1087,8 @@ function Workspace({
 
   const navigate = useCallback(
     (nextPath: string, afterNavigation?: () => void) => {
-      const [route = '', query] = (nextPath.startsWith('/') ? nextPath : `/${nextPath}`).split('?');
+      const absolute = nextPath.startsWith('/') ? nextPath : '/' + nextPath;
+      const [route = '', query] = (executionRedirect(absolute) ?? absolute).split('?');
       const normalized = workspaceRoute(route.replace('/admin/team/', '/admin/'));
       const incoming = new URLSearchParams(query);
       guard(() => {
@@ -1101,8 +1105,6 @@ function Workspace({
         setTarget({ path: route, org: destinationOrg, team: destinationTeam });
         setScopeConflict(false);
         setSelectedExecutionId(incoming.get('execution') ?? incoming.get('exec'));
-        setSelectedTraceId(incoming.get('trace'));
-        setTraceWorkFilter(normalized === '/admin/traces' ? (incoming.get('work') ?? '') : '');
         if (incoming.has('work')) {
           setSelectedWorkId(incoming.get('work'));
           const tab = incoming.get('tab');
@@ -1372,8 +1374,6 @@ function Workspace({
         }
         setSelectedWorkId(null);
         setSelectedExecutionId(null);
-        setSelectedTraceId(null);
-        setTraceWorkFilter('');
         setTarget({ path: center.route, org: nextOrgId, team: nextTeamId });
         setOrgId(nextOrgId);
         setTeamId(nextTeamId);
@@ -1750,10 +1750,6 @@ function Workspace({
   selectedWorkTabRef.current = selectedWorkTab;
   const selectedExecutionIdRef = useRef(selectedExecutionId);
   selectedExecutionIdRef.current = selectedExecutionId;
-  const traceWorkFilterRef = useRef(traceWorkFilter);
-  traceWorkFilterRef.current = traceWorkFilter;
-  const selectedTraceIdRef = useRef(selectedTraceId);
-  selectedTraceIdRef.current = selectedTraceId;
   const personalInsightScope = useMemo<{
     readonly scopeMode: 'member' | 'team' | 'organization';
     readonly allowedTeamIds: readonly string[] | null;
@@ -2211,6 +2207,7 @@ function Workspace({
           defaultAutonomyLevel: r.autonomyLevel,
         })),
       onCreateWorkSubmit: (values) => createWorkSubmitRef.current(values),
+      getExecutionPolicyProps: () => ({ notify, markDirty, ...(pageSession ? { api: configApi } : {}) }),
       getProactiveProps: () => ({
         ...adminRef.current.data?.admin.proactive,
         notify,
@@ -2245,8 +2242,6 @@ function Workspace({
         onOpenExecutionDetail: (executionId) => orchActionsRef.current.onOpenExecutionDetail(executionId),
       },
       onOpenWork: (workId) => orchActionsRef.current.onOpenWorkDetail(workId, 'executions'),
-      getInitialWorkFilter: () => traceWorkFilterRef.current,
-      getInitialTraceId: () => selectedTraceIdRef.current,
       getUsageInsightsProps: () =>
         pageSession
           ? { rollups: [], m5AttributionRows: [], feedbacks: [], report: adminRef.current.data?.admin.report }
@@ -2543,9 +2538,6 @@ function Workspace({
       : undefined;
   const bannerScope = JSON.stringify([orgId, persona.memberId, teamId]);
   const adminDataReady: Partial<Record<string, boolean>> = {
-    '/admin/dispatch': !!runtime,
-    '/admin/nodes': !!runtime,
-    '/admin/traces': !!lists?.traces,
     '/admin/plugins': !!lists?.requests,
     '/admin/env-templates': !!lists?.templates,
   };
@@ -3031,7 +3023,8 @@ function Workspace({
             <Button
               key={t.teamId}
               onClick={() => {
-                if (center.operatorDirectory) navigate('/admin/team/dispatch?team=' + encodeURIComponent(t.teamId));
+                if (center.operatorDirectory)
+                  navigate('/admin/team/execution-policy?team=' + encodeURIComponent(t.teamId));
                 else handleSelectScope(center.orgId, t.teamId);
               }}
             >

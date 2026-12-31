@@ -223,7 +223,7 @@ describe('TC-UI-010 · R-entry-011.S1/S2', () => {
       expect(find('scope-switcher-trigger')).toBeNull();
       expect([...shortcuts.querySelectorAll('.nav-item-label')].map((label) => label.textContent)).toEqual([
         '搜索',
-        'Agent',
+        'AI工作台',
         '收件箱',
       ]);
       const bell = find('sidebar-notifications-btn')!;
@@ -729,7 +729,7 @@ describe('TC-UI-010 · R-entry-011.S1/S2', () => {
       it(
         'axe ' + initialTheme + ' mobile=' + mobileViewport,
         async () => {
-          for (const initialPath of ['/', '/admin/dispatch']) {
+          for (const initialPath of ['/', '/admin/team/execution-policy']) {
             const { container, unmount } = mount({ initialTheme, mobileViewport, initialPath });
             try {
               const results = await axe.run(container);

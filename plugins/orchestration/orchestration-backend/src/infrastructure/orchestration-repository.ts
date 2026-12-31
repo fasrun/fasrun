@@ -1,4 +1,5 @@
 // PostgreSQL repository for work, work_discussion_link, control_flow_version, step_run, and data_object (SF-5 T011, D-12).
+import { createTeamExecutionPolicyRepository } from './team-execution-policy.js';
 import type { OrgScopedDatabaseService } from '@fasrun/backend-defaults';
 import { routedFrontPlan, type WorkflowDecision } from '../application/intake-service.js';
 import { computeStructureSignature, type WorkLaunch } from '@fasrun/plugin-orchestration-common';
@@ -395,51 +396,53 @@ export interface OrchestrationRepository {
   }): Promise<ScheduleRuleRecord | undefined>;
 }
 
-export function createOrchestrationRepository(database: OrgScopedDatabaseService): OrchestrationRepository & {
-  listLaunchTickets(
-    orgId: string,
-    teamId: string,
-  ): Promise<
-    readonly (Pick<WorkRecord, 'id' | 'projectId' | 'repo' | 'sourceEventKey' | 'title' | 'workType'> & {
-      webhook: boolean;
-      specLevel: string | null;
-    })[]
-  >;
-  countCompletedToday(
-    orgId: string,
-    teamIds: string[],
-    timezone: string,
-    scope: { memberId: string; managedTeamIds: string[] },
-  ): Promise<number>;
-  countActiveWorks(orgId: string, options: WorkListOptions): Promise<number>;
-  listProgress(
-    orgId: string,
-    teamId?: string,
-    ids?: string[],
-  ): Promise<
-    ReadonlyMap<
-      string,
-      {
-        workKey: string;
+export function createOrchestrationRepository(database: OrgScopedDatabaseService): OrchestrationRepository &
+  ReturnType<typeof createTeamExecutionPolicyRepository> & {
+    listLaunchTickets(
+      orgId: string,
+      teamId: string,
+    ): Promise<
+      readonly (Pick<WorkRecord, 'id' | 'projectId' | 'repo' | 'sourceEventKey' | 'title' | 'workType'> & {
+        webhook: boolean;
         specLevel: string | null;
-        mergedPr: { prNumber: number; mergedAt: string | null; mergeMethod: string | null } | null;
-        referenceKind: string | null;
-        paused: boolean;
-        retryable: boolean;
-        endMode: string | null;
-        traceId: string | null;
-        activeKey: string | null;
-        total: number;
-        completed: number;
-        failed: number;
-        checks: number;
-        passedChecks: number;
-        failedChecks: number;
-      }
-    >
-  >;
-} {
+      })[]
+    >;
+    countCompletedToday(
+      orgId: string,
+      teamIds: string[],
+      timezone: string,
+      scope: { memberId: string; managedTeamIds: string[] },
+    ): Promise<number>;
+    countActiveWorks(orgId: string, options: WorkListOptions): Promise<number>;
+    listProgress(
+      orgId: string,
+      teamId?: string,
+      ids?: string[],
+    ): Promise<
+      ReadonlyMap<
+        string,
+        {
+          workKey: string;
+          specLevel: string | null;
+          mergedPr: { prNumber: number; mergedAt: string | null; mergeMethod: string | null } | null;
+          referenceKind: string | null;
+          paused: boolean;
+          retryable: boolean;
+          endMode: string | null;
+          traceId: string | null;
+          activeKey: string | null;
+          total: number;
+          completed: number;
+          failed: number;
+          checks: number;
+          passedChecks: number;
+          failedChecks: number;
+        }
+      >
+    >;
+  } {
   return {
+    ...createTeamExecutionPolicyRepository(database),
     async listLaunchTickets(orgId, teamId) {
       return database.withOrg(orgId, async (tx) =>
         tx

@@ -183,6 +183,8 @@ export function hasFreshHeartbeat(lastSeenAt: string, now = Date.now(), timeoutM
 }
 
 export function selectNodeForExecution<T extends SchedulingNode = ExecutionNodeRecord>(input: {
+  readonly teamApiBudgetHold?: boolean;
+  readonly preferredNodeLabels?: readonly string[];
   readonly routeCandidates?: ((nodes: Candidate<T>[]) => Candidate<T>[]) | undefined;
   readonly placement?: { readonly nodeId: string; readonly callMode: CallMode };
   readonly request: ExecutionDispatchRequest | SchedulingRequest;
@@ -319,6 +321,14 @@ export function selectNodeForExecution<T extends SchedulingNode = ExecutionNodeR
     const teamRankB = request.teamId !== null && b.node.teamIds.includes(request.teamId) ? 0 : 1;
     if (teamRankA !== teamRankB) return teamRankA - teamRankB;
 
+    const labels = input.preferredNodeLabels;
+    if (labels?.length) {
+      const score = (node: T) =>
+        labels.filter((label) => Object.hasOwn(node.labels, label) || Object.values(node.labels).includes(label))
+          .length;
+      const preference = score(b.node) - score(a.node);
+      if (preference) return preference;
+    }
     const cacheRankA = request.repoFullName && a.node.cachedRepos.includes(request.repoFullName) ? 0 : 1;
     const cacheRankB = request.repoFullName && b.node.cachedRepos.includes(request.repoFullName) ? 0 : 1;
     if (cacheRankA !== cacheRankB) return cacheRankA - cacheRankB;
@@ -331,6 +341,8 @@ export function selectNodeForExecution<T extends SchedulingNode = ExecutionNodeR
   });
 
   const best = nodesWithCapacity[0]!;
+  if (input.teamApiBudgetHold && best.callMode === 'team_api')
+    return { dispatched: false, queueReason: 'budget_hold', detail: '团队预算达到 95%，P1 等待放行' };
   return {
     dispatched: true,
     node: best.node,

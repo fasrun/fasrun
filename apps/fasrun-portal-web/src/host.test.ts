@@ -111,6 +111,18 @@ describe('fasrun-portal-web', () => {
       'javascript',
     );
     expect((await host.server.inject({ method: 'GET', url: '/work/SF-1051' })).body).toContain('Fasrun 帆驭');
+    for (const prefix of ['/admin/', '/admin/team/']) {
+      for (const [page, destination] of [
+        ['dispatch?team=T1', '/works?tab=queue&team=T1'],
+        ['traces?team=T1&work=W1&trace=TR1', '/works?tab=traces&team=T1&work=W1&trace=TR1'],
+        ['nodes?team=T1', '/machines?team=T1'],
+      ] as const) {
+        const response = await host.server.inject({ url: prefix + page });
+        expect(response.statusCode).toBe(302);
+        expect(response.headers.location).toBe(destination);
+        expect((await host.server.inject({ url: destination })).statusCode).toBe(200);
+      }
+    }
     expect((await host.server.inject({ method: 'GET', url: '/healthz' })).statusCode).toBe(200);
     expect((await host.server.inject({ method: 'GET', url: '/readyz' })).statusCode).toBe(200);
     await host.stop();

@@ -497,3 +497,33 @@ it.each(['auth_required', 'cooldown'] as const)('skips %s only for the affected 
       dispatch([{ ...blocked, executors: blocked.executors.map((e) => ({ ...e, cooldownUntil: PAST })) }]),
     ).toMatchObject({ dispatched: true });
 });
+
+it('prefers matching labels without excluding fallback nodes and holds only team API calls', () => {
+  const opts = {
+    nodes: [
+      makeNode({ id: 'a' }),
+      makeNode({ id: 'b', labels: { os: 'macos', gpu: 'true' } }),
+      makeNode({ id: '0', labels: { os: 'linux', gpu: 'true' } }),
+    ],
+    concurrency: { orgActiveRuns: 0, activeRunsByTeam: {} },
+    now: NOW,
+    preferredNodeLabels: ['gpu'],
+  };
+  const request = makeRequest({ requestedCallMode: 'team_api' });
+  expect(selectNodeForExecution({ ...opts, request })).toMatchObject({ dispatched: true, node: { id: 'b' } });
+  expect(selectNodeForExecution({ ...opts, request, preferredNodeLabels: ['missing'] })).toMatchObject({
+    dispatched: true,
+    node: { id: 'a' },
+  });
+  expect(selectNodeForExecution({ ...opts, request, teamApiBudgetHold: true })).toMatchObject({
+    dispatched: false,
+    queueReason: 'budget_hold',
+  });
+  expect(
+    selectNodeForExecution({
+      ...opts,
+      request: makeRequest({ requestedCallMode: 'personal_subscription' }),
+      teamApiBudgetHold: true,
+    }),
+  ).toMatchObject({ dispatched: true, callMode: 'personal_subscription' });
+});

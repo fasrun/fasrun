@@ -257,68 +257,43 @@ describe('TC-UI-003 B3 Work List, B4 5-Tab Work Detail & B5 Live SSE Execution D
   });
 });
 
-describe('TC-UI-004 Admin Console (C1 Dispatch, C2 Traces, C3 Nodes), Role Visibility & Accessibility', () => {
-  it('TC-UI-004 renders C1/C2/C3 for operator/org_admin and blocks member/viewer with role-based visibility & forbidden guards', () => {
-    // Operator accesses C1 -> C2 -> C3 seamlessly
-    const opRender = renderApp(<PortalWorkbenchApp initialPath="/admin/dispatch" rolePreset="operator" />);
-    try {
-      expect(opRender.container.querySelector('[data-testid="page-admin-dispatch"]')).not.toBeNull();
-      expect(opRender.container.querySelector('[data-testid="dispatch-team-backlog-card"]')?.textContent).toContain(
-        '主动/定时已暂停',
+describe('TC-UI-004 team execution policy visibility & accessibility', () => {
+  it.each(['operator', 'org_admin', 'team_lead'] as const)(
+    'exposes a single static execution policy for %s',
+    (role) => {
+      const { container, unmount } = renderApp(
+        <PortalWorkbenchApp initialPath="/admin/team/execution-policy" rolePreset={role} />,
       );
-
-      // Navigate to C2 Observable Traces
-      act(() => {
-        (
-          opRender.container.querySelector('[data-testid="nav-item-insight.nav.admin.traces"]') as HTMLButtonElement
-        ).click();
-      });
-      expect(opRender.container.querySelector('[data-testid="page-admin-traces"]')).not.toBeNull();
-      expect(
-        opRender.container.querySelector('[data-testid="trace-audit-reconciliation-card"]')?.textContent,
-      ).toContain('100% 核对一致');
-
-      // Navigate to C3 Machine & Execution Nodes
-      act(() => {
-        (
-          opRender.container.querySelector('[data-testid="nav-item-environment.nav.admin.nodes"]') as HTMLButtonElement
-        ).click();
-      });
-      expect(opRender.container.querySelector('[data-testid="page-admin-nodes"]')).not.toBeNull();
-      expect(opRender.container.textContent).toContain('legacy-dev-box.local');
-      expect(opRender.container.textContent).toContain('不兼容需升级');
-    } finally {
-      opRender.unmount();
-    }
-
-    // Ordinary member navigating directly to /admin/traces receives forbidden page and sees NO admin entry
-    const memberRender = renderApp(<PortalWorkbenchApp initialPath="/admin/traces" rolePreset="member" />);
+      try {
+        expect(container.querySelector('[data-testid="page-admin-execution-policy"]')).toBeTruthy();
+        expect(container.querySelector('[data-nav-item-id="orchestration.nav.admin.execution-policy"]')).toBeTruthy();
+        expect(
+          container.querySelectorAll(
+            '[data-nav-item-id$=".admin.dispatch"],[data-nav-item-id$=".admin.traces"],[data-nav-item-id$=".admin.nodes"]',
+          ),
+        ).toHaveLength(0);
+      } finally {
+        unmount();
+      }
+    },
+  );
+  it.each(['member', 'security_admin'] as const)('denies the policy page to %s', (role) => {
+    const { container, unmount } = renderApp(
+      <PortalWorkbenchApp initialPath="/admin/team/execution-policy" rolePreset={role} />,
+    );
     try {
-      expect(memberRender.container.querySelector('[data-testid="page-forbidden"]')).not.toBeNull();
-      expect(memberRender.container.querySelector('.sidebar')).not.toBeNull();
-      expect(memberRender.container.querySelector('[data-testid=config-trigger]')).toBeNull();
-      expect(memberRender.container.querySelector('[data-testid="toggle-surface-btn"]')).toBeNull();
+      expect(container.querySelector('[data-testid="page-forbidden"]')).toBeTruthy();
     } finally {
-      memberRender.unmount();
-    }
-
-    // Security admin does NOT hold dispatch/observe/node permissions -> /admin/nodes forbidden
-    const secRender = renderApp(<PortalWorkbenchApp initialPath="/admin/nodes" rolePreset="security_admin" />);
-    try {
-      expect(secRender.container.querySelector('[data-testid="page-forbidden"]')).not.toBeNull();
-    } finally {
-      secRender.unmount();
+      unmount();
     }
   });
-
   it('TC-UI-003 & TC-UI-004 pass axe-core accessibility audit with 0 serious/critical violations across B3, B4, B5, C1, C2, C3 (Light & Dark)', async () => {
     const scenarios = [
       { initialPath: '/works', initialTheme: 'light' as const },
       { initialPath: '/works/detail', initialTheme: 'light' as const },
       { initialPath: '/executions/detail', initialTheme: 'light' as const },
-      { initialPath: '/admin/dispatch', initialTheme: 'light' as const },
-      { initialPath: '/admin/traces', initialTheme: 'dark' as const },
-      { initialPath: '/admin/nodes', initialTheme: 'light' as const },
+      { initialPath: '/admin/team/execution-policy', initialTheme: 'light' as const },
+      { initialPath: '/admin/team/execution-policy', initialTheme: 'dark' as const },
     ];
 
     for (const scenario of scenarios) {

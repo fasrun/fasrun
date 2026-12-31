@@ -38,7 +38,7 @@ export function sameAdminAccess(previous: PortalAuthSession, current: PortalAuth
   return grants(previous) === grants(current);
 }
 
-const teamOnly = ['dispatch', 'traces', 'nodes', 'proactive', 'merge-rules', 'usage-insights'];
+const teamOnly = ['execution-policy', 'proactive', 'merge-rules', 'usage-insights'];
 export const teamPages = ['info', 'permissions', 'members', 'user-groups', ...teamOnly, 'budgets'];
 export const orgPages = [
   'organization',
@@ -76,7 +76,7 @@ function teamStart(roles: readonly BuiltInRoleCode[]) {
     (!roles.includes('operator') && !roles.includes('budget_admin'))
   )
     return '/admin/team/info';
-  return roles.includes('operator') ? '/admin/team/dispatch' : '/admin/team/budgets';
+  return roles.includes('operator') ? '/admin/team/execution-policy' : '/admin/team/budgets';
 }
 export function configWindow(
   session: PortalAuthSession | undefined,
@@ -248,6 +248,8 @@ export type ConfigWindow = ReturnType<typeof configWindow>;
 // Translate effective API capabilities into navigation keys only. Writes still require the original grants.
 export function navigationPermissions(grants: Iterable<string>) {
   const keys = new Set(grants);
+  if (['schedule.dispatch', 'observe.view', 'automation.manage'].some((key) => keys.has(key)))
+    keys.add('execution-policy.view');
   if (keys.has('schedule.dispatch') && keys.has('observe.view')) {
     keys.add('dispatch.view');
     keys.add('node.view');
@@ -283,7 +285,9 @@ export function governanceShortcuts(
     );
   }
   return {
-    ...(canManageTeam && nav.has('node.view') ? { onOpenNodeGovernance: () => open('nodes') } : {}),
+    ...(canManageTeam && nav.has('node.view')
+      ? { onOpenNodeGovernance: () => navigate('/machines' + (teamId ? '?team=' + encodeURIComponent(teamId) : '')) }
+      : {}),
     ...(permissions.has('budget.manage') &&
     permissions.has('cost.view') &&
     (teamId ? canManageTeam : org && managesOrg(org))

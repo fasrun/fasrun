@@ -90,9 +90,7 @@ const items: readonly [string, string, keyof typeof icons | ReturnType<typeof sh
   ['/admin/accounts', '账号和成员', shellIcon('users')],
   ['/admin/member-security', '账号和成员', shellIcon('shieldCheck')],
   ['/admin/user-groups', '账号与成员', shellIcon('users')],
-  ['/admin/dispatch', '组织管理', shellIcon('grid')],
-  ['/admin/traces', '组织管理', shellIcon('traces')],
-  ['/admin/nodes', '组织管理', shellIcon('server')],
+  ['/admin/execution-policy', '执行管理', shellIcon('grid')],
   ['/admin/security-policies', '治理与安全', shellIcon('shieldCheck')],
   ['/admin/env-templates', '治理与安全', shellIcon('terminal')],
   ['/admin/integrations', '治理与安全', 'Plug'],
@@ -123,9 +121,7 @@ const shellLabels: Readonly<Record<string, string>> = {
   '/admin/budgets': '组织预算与成本总览',
   '/admin/env-templates': '环境模板',
   '/admin/platform/settings': '平台基础设置',
-  '/admin/traces': '执行链路',
-  '/admin/dispatch': '调度',
-  '/admin/nodes': '节点',
+  '/admin/execution-policy': '执行策略',
   '/admin/integrations': '系统集成',
   '/admin/proactive-governance': '主动工作治理',
   '/admin/proactive': '主动工作',
@@ -154,8 +150,6 @@ const anchors: Record<string, string> = { 库: 'library', 洞察: 'insights', �
 export function groupShellNav(visible: readonly NavItemExtension[], team = false) {
   const teamLabels: Record<string, string> = {
     '/admin/members': '成员管理',
-    '/admin/dispatch': '任务调度',
-    '/admin/nodes': '机器节点',
     '/admin/budgets': '团队预算',
     '/admin/usage-insights': '团队使用洞察',
   };
@@ -164,9 +158,7 @@ export function groupShellNav(visible: readonly NavItemExtension[], team = false
     '/admin/permissions': '团队配置',
     '/admin/members': '账号与成员',
     '/admin/user-groups': '账号与成员',
-    '/admin/dispatch': '执行管理',
-    '/admin/traces': '执行管理',
-    '/admin/nodes': '执行管理',
+    '/admin/execution-policy': '执行管理',
   };
   const sorted = visible
     .filter(

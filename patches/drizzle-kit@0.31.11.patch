@@ -1,0 +1,26 @@
+diff --git a/api.js b/api.js
+--- a/api.js
++++ b/api.js
+@@ -75272,6 +75272,9 @@
+   );
+   const db = {
+     query: async (query, params) => {
++      if (params?.length && drizzleInstance.$client?.query) {
++        return (await drizzleInstance.$client.query(query, params)).rows;
++      }
+       const res = await drizzleInstance.execute(sql.raw(query));
+       return res.rows;
+     }
+diff --git a/api.mjs b/api.mjs
+--- a/api.mjs
++++ b/api.mjs
+@@ -75301,6 +75301,9 @@
+   );
+   const db = {
+     query: async (query, params) => {
++      if (params?.length && drizzleInstance.$client?.query) {
++        return (await drizzleInstance.$client.query(query, params)).rows;
++      }
+       const res = await drizzleInstance.execute(sql.raw(query));
+       return res.rows;
+     }

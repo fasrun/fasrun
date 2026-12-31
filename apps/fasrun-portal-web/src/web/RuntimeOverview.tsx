@@ -128,7 +128,7 @@ export function RuntimeOverview({
               </button>
             ))}
             {data.permissions.has('schedule.dispatch') && (
-              <button onClick={() => go('/admin/team/dispatch')}>执行策略设置 ↗</button>
+              <button onClick={() => go('/admin/team/execution-policy')}>执行策略设置 ↗</button>
             )}
           </article>
         )}

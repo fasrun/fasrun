@@ -5,7 +5,7 @@ import {
   createPageExtension,
   type FrontendPluginManifest,
 } from '@fasrun/frontend-plugin-api';
-import { AdminDispatchPage } from './AdminDispatchPage.js';
+import { TeamExecutionPolicyPage, type PolicyProps } from './TeamExecutionPolicyPage.js';
 import { AdminMergeRulesPage, type AdminMergeRulesPageProps } from './AdminMergeRulesPage.js';
 import { AdminProactiveWorkPage, type AdminProactiveWorkPageProps } from './AdminProactiveWorkPage.js';
 import {
@@ -33,6 +33,7 @@ export interface CreateOrchestrationWebPluginOptions {
   readonly getCreateWorkTeams?: () => readonly CreateWorkTeamOption[];
   readonly getCreateWorkRepos?: () => readonly CreateWorkRepoOption[];
   readonly onCreateWorkSubmit?: (values: CreateWorkFormValues) => void;
+  readonly getExecutionPolicyProps?: () => Omit<PolicyProps, 'teamId' | 'navigate'>;
   readonly getProactiveProps?: () => AdminProactiveWorkPageProps;
   readonly getMergeRulesProps?: () => AdminMergeRulesPageProps;
 }
@@ -56,14 +57,13 @@ export function createOrchestrationWebPlugin(options: CreateOrchestrationWebPlug
           options.getState().works.filter((w) => w.status !== 'completed' && w.status !== 'cancelled').length,
       }),
       createNavItemExtension({
-        id: 'orchestration.nav.admin.dispatch',
+        id: 'orchestration.nav.admin.execution-policy',
         surface: 'admin',
         group: 'main',
-        label: '总控调度',
-        path: '/admin/dispatch',
+        label: '执行策略',
+        path: '/admin/execution-policy',
         order: 10,
-        requiredPermissions: ['dispatch.view'],
-        badgeCount: () => options.getState().dispatchQueue.length,
+        requiredPermissions: ['execution-policy.view'],
       }),
       createPageExtension({
         id: 'orchestration.page.works',
@@ -167,16 +167,17 @@ export function createOrchestrationWebPlugin(options: CreateOrchestrationWebPlug
         ),
       }),
       createPageExtension({
-        id: 'orchestration.page.admin.dispatch',
+        id: 'orchestration.page.admin.execution-policy',
         surface: 'admin',
-        path: '/admin/dispatch',
-        title: '总控调度',
-        requiredPermissions: ['dispatch.view'],
+        title: '执行策略',
+        path: '/admin/execution-policy',
+        requiredPermissions: ['execution-policy.view'],
         render: (ctx) => (
-          <AdminDispatchPage
-            state={options.getState()}
-            actions={options.actions}
-            canReleaseBudget={ctx.hasPermission('budget.release')}
+          <TeamExecutionPolicyPage
+            key={JSON.stringify([ctx.orgId, ctx.teamId, ctx.memberId])}
+            teamId={ctx.teamId ?? ''}
+            navigate={(path) => ctx.navigate(path)}
+            {...options.getExecutionPolicyProps?.()}
           />
         ),
       }),

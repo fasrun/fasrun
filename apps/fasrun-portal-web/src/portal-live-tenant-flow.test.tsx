@@ -467,6 +467,24 @@ it.each(['light', 'dark'] as const)(
           pendingRelease = false;
           return respond({ dispatched: false });
         }
+        if (path.endsWith('/execution-policy'))
+          return respond({
+            policy: {
+              teamMaxConcurrency: null,
+              defaultPriority: 'P2',
+              budgetDowngradeExemptP1: true,
+              preferredNodeLabels: [],
+              l1EscalationMinutes: 30,
+              l2EscalationMinutes: 60,
+            },
+            orgBaseline: {
+              defaultTeamMaxConcurrency: 4,
+              orgMaxConcurrency: 16,
+              nodeVersionPolicy: { minSupportedVersion: '1.0.0' },
+            },
+            pendingDecisionLimit: { memberCount: 3, defaultMaxPendingDecisions: 15, maxPendingDecisions: 15 },
+            canEdit: true,
+          });
         if (path.endsWith('/admin-runtime'))
           return respond({
             orgId: active.orgId,
@@ -481,6 +499,7 @@ it.each(['light', 'dark'] as const)(
                     teamId: 'team-a',
                     teamName: '测试团队',
                     id: 'brel_live',
+                    canDecide: active.permissions.includes('budget.release'),
                     status: 'pending',
                     workTitle: '真实放行申请',
                     workKey: 'SF-77',
@@ -1073,14 +1092,14 @@ it.each(['light', 'dark'] as const)(
         root.render(
           <PortalWorkbenchApp
             key={++revision}
-            initialPath="/admin/dispatch"
+            initialPath="/admin/team/execution-policy"
             rolePreset="org_admin"
             initialTheme={theme}
           />,
         );
       });
       const expected = nav();
-      expect(expected).toHaveLength(11);
+      expect(expected).toHaveLength(9);
       expect(expected).not.toContain('connect.nav.admin.open-access');
       const beforeAdmin = active;
       active = {
@@ -1114,16 +1133,20 @@ it.each(['light', 'dark'] as const)(
       await press(section('工作管理'));
       expect(el.querySelector('.execution-grid')).toBeNull();
       await render('/admin/dispatch');
-      expect(nav()).toEqual(expected);
-      expect(get('page-admin-dispatch')).toBeTruthy();
-      expect(get('budget-release-item-brel_live')).toBeTruthy();
+      expect(el.querySelector('table[aria-label="排队与调度"]')).toBeTruthy();
       expect(get('approve-budget-release-brel_live')).toBeNull();
-      expect(get('page-admin-dispatch')?.textContent).not.toContain('SF-1050');
       active = { ...active, permissions: [...active.permissions, 'budget.release'] };
-      await render('/admin/dispatch');
-      await press(get('approve-budget-release-brel_live'));
+      history.replaceState(null, '', '/todos?filter=budget_release');
+      await render('/todos');
+      const approve = [...el.querySelectorAll('button')].find((b) => b.textContent === '批准放行');
+      expect(approve, el.textContent?.slice(-480)).toBeDefined();
+      await press(approve);
       expect(pendingRelease).toBe(false);
-      expect(get('dispatch-budget-releases-card')).toBeNull();
+      history.replaceState(null, '', '/');
+      await render('/admin/team/execution-policy');
+      expect(nav()).toEqual(expected);
+      expect(get('page-admin-execution-policy')?.textContent).toContain('团队最大并发数');
+      expect(get('page-admin-dispatch')).toBeNull();
       expect(get('agent-entry')?.querySelector('.fr-agent-dot')?.getAttribute('data-state')).toBe('在线');
       await press(get('sidebar-notifications-btn'));
       expect(get('sidebar-notifications-btn')?.getAttribute('aria-expanded')).toBe('true');
@@ -1140,7 +1163,7 @@ it.each(['light', 'dark'] as const)(
       active = { ...active, teamId: 'team-c' };
       await render('/admin/integrations');
       expect(nav()).toContain('connect.nav.admin.integrations');
-      expect(nav()).not.toContain('orchestration.nav.admin.dispatch');
+      expect(nav()).not.toContain('orchestration.nav.admin.execution-policy');
       traceFailure = true;
       await render('/admin/integrations');
       expect(get('health-trigger')).toBeNull();
@@ -2914,7 +2937,7 @@ it('bounds governance shortcuts to the managed team and carries scope through th
   all.onOpenBudgetConfig!();
   all.onOpenUsageInsights!();
   expect(navigate.mock.calls).toEqual([
-    ['/admin/team/nodes?team=team-a&org=org-a'],
+    ['/machines?team=team-a'],
     ['/admin/team/budgets?team=team-a&org=org-a'],
     ['/admin/team/usage-insights?team=team-a&org=org-a'],
     ['/admin/budgets?org=org-a'],

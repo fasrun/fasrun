@@ -91,12 +91,16 @@ export function DispatchSimulator({
     },
   };
   const candidates = nodes.map(candidate);
+  const teamLimit =
+    limits?.teamMaxConcurrencyByTeam?.[team] ??
+    limits?.teamMaxConcurrency ??
+    DEFAULT_CONCURRENCY_LIMITS.teamMaxConcurrency;
   const evaluate = (list: SchedulingNode[]) =>
     selectNodeForExecution({
       nodes: list,
       request,
       now: new Date(now),
-      limits: limits ?? DEFAULT_CONCURRENCY_LIMITS,
+      limits: { ...(limits ?? DEFAULT_CONCURRENCY_LIMITS), teamMaxConcurrency: teamLimit },
       concurrency: limits ?? { orgActiveRuns: 0, activeRunsByTeam: {} },
       ...(policy ? { versionPolicy: policy } : {}),
     });
@@ -116,7 +120,7 @@ export function DispatchSimulator({
       return n.ownerMemberId !== trigger ? '非签发人不能使用个人订阅，团队 API 未启用' : '没有可用调用方式';
     if (one.queueReason === 'concurrency_full' && limits) {
       if (limits.orgActiveRuns >= limits.orgMaxConcurrency) return '组织并发已满';
-      if (team && (limits.activeRunsByTeam[team] ?? 0) >= limits.teamMaxConcurrency) return '团队并发已满';
+      if (team && (limits.activeRunsByTeam[team] ?? 0) >= teamLimit) return '团队并发已满';
     }
     return reasons[one.queueReason];
   }

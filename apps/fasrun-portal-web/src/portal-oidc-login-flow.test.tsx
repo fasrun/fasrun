@@ -283,9 +283,7 @@ it('opens organization settings separately and keeps platform and team navigatio
         '团队权限',
         '成员管理',
         '用户组',
-        '任务调度',
-        '执行链路',
-        '机器节点',
+        '执行策略',
         '主动工作',
         '自动合并规则',
         '团队预算',
@@ -365,7 +363,7 @@ it('opens organization settings separately and keeps platform and team navigatio
         />,
       ),
     );
-    expect(el.querySelectorAll('.config-center [data-nav-item-id]')).toHaveLength(11);
+    expect(el.querySelectorAll('.config-center [data-nav-item-id]')).toHaveLength(9);
     expect(el.querySelector('.tm-tree')?.textContent).not.toContain('全组织角色');
     expect(user.teamId).toBe('team-a');
     const previousUrl = window.location.href;
@@ -374,9 +372,9 @@ it('opens organization settings separately and keeps platform and team navigatio
       act(() =>
         root.render(<PortalWorkbenchApp key="legacy" syncBrowserUrl initialPath="/admin/traces" authSession={user} />),
       );
-      expect(window.location.pathname).toBe('/admin/team/traces');
+      expect(window.location.pathname).toBe('/works');
       expect(Object.fromEntries(new URLSearchParams(window.location.search))).toEqual({
-        team: 'team-a',
+        tab: 'traces',
         work: 'wrk-1',
         execution: 'exe-1',
         trace: 'span-1',
@@ -586,10 +584,10 @@ it('filters team settings, edits the active team and refreshes its scope label',
     expect(nav()).toContain('团队信息');
     act(() => el.querySelector<HTMLButtonElement>('[aria-label="全部展开"]')!.click());
     expect(el.querySelectorAll('.team-config-group[aria-expanded=false]')).toHaveLength(0);
-    act(() => input('[aria-label="搜索配置项"]', '调度'));
-    expect(nav()).toEqual(['任务调度']);
+    act(() => input('[aria-label="搜索配置项"]', '策略'));
+    expect(nav()).toEqual(['执行策略']);
     act(() => input('[aria-label="搜索配置项"]', '节点'));
-    expect(nav()).toEqual(['机器节点']);
+    expect(nav()).toEqual([]);
     act(() => input('[aria-label="搜索配置项"]', ''));
     const submit = el.querySelector<HTMLButtonElement>('.team-info [type=submit]')!;
     expect(submit.disabled).toBe(true);
@@ -920,7 +918,7 @@ it('restores the timestamped watermark after DOM removal or style tampering', as
 it('redirects operator team information and organization information to authorized pages', () => {
   const entry = { ...org, orgRoles: ['operator'] as const, teams: [{ ...org.teams[0], roles: ['operator'] as const }] };
   const user = { ...session, scopes: { ...session.scopes, adminScopes: [entry] } };
-  expect(resolveConfig(user, '/admin/team/info', org.orgId, 'team-a').route).toBe('/admin/team/dispatch');
+  expect(resolveConfig(user, '/admin/team/info', org.orgId, 'team-a').route).toBe('/admin/team/execution-policy');
   expect(resolveConfig(user, '/admin/organization').route).not.toBe('/admin/organization');
 });
 

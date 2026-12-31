@@ -822,6 +822,7 @@ it('TC-ONB-001 bootstraps isolated tenants, pins GitHub specs and admits direct 
       const response = await api.inject({
         method:
           path.endsWith('/permission-rules/builtin.pr.merge') ||
+          (payload && path.endsWith('/execution-policy')) ||
           path.endsWith('/me/preferences') ||
           path.endsWith('/mappings') ||
           path.endsWith('/settings') ||
@@ -1484,12 +1485,24 @@ it('TC-ONB-001 bootstraps isolated tenants, pins GitHub specs and admits direct 
             timeoutSeconds: 3600,
           },
         });
+      const strategy = 'orchestration/v1/teams/' + teamId + '/execution-policy';
+      await request(strategy, { teamMaxConcurrency: 1 });
+      expect(await request('environment/v1/machines')).toMatchObject({
+        concurrencyLimits: { teamMaxConcurrencyByTeam: { [teamId]: 1 } },
+      });
       expect(await dispatch(1)).toMatchObject({ dispatched: true, node: { id: chosen }, callMode: 'team_api' });
       const assigned = await request<{ runs: { nodeCode: string }[] }>(works + '/' + placed.work.id + '?context=1');
       expect(assigned.runs[0]).toMatchObject({ machine: 'chosen', ownMachine: true });
       expect(assigned.runs[0]?.nodeCode).toMatch(/^NOD-/);
-      // A spare node is idle. A pinned attempt must nevertheless wait for its selected node.
-      expect(await dispatch(2)).toMatchObject({ dispatched: false, run: { nodeId: null } });
+      // Team cap binds before the per-node capacity check.
+      const waiting = await dispatch(2);
+      expect(!waiting.dispatched && waiting.detail).toContain('Team "');
+      expect(waiting).toMatchObject({
+        dispatched: false,
+        queueReason: 'concurrency_full',
+        run: { nodeId: null },
+      });
+      await request(strategy, { teamMaxConcurrency: null });
 
       const liveRun = (await core.environmentRepository.listRunsByWork(orgId, placed.work.id)).find(
         (r) => r.nodeId === chosen,

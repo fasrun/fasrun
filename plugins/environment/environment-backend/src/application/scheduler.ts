@@ -20,6 +20,7 @@ import {
 } from './scheduler-policy.js';
 
 export interface DispatchExecutionInput extends ExecutionDispatchRequest {
+  readonly teamApiBudgetHold?: boolean;
   readonly independentPlacement?: boolean;
   readonly workSeq?: number;
   readonly attemptNumber: number;
@@ -54,6 +55,10 @@ export interface ExecutionSchedulerDeps {
   ) => Promise<{ nodeId: string; callMode: CallMode } | undefined>;
   readonly audit?: AuditService;
   readonly limits?: ConcurrencyLimits;
+  readonly teamPolicy?: (
+    orgId: string,
+    teamId: string,
+  ) => Promise<{ teamMaxConcurrency: number | null; preferredNodeLabels: readonly string[] } | undefined>;
   readonly versionPolicy?: NodeVersionPolicy;
   readonly heartbeatTimeoutMs?: number;
   readonly clock?: () => Date;
@@ -101,17 +106,26 @@ export function createExecutionScheduler(deps: ExecutionSchedulerDeps): Executio
 
     const workSeq = input.workSeq ?? (await deps.resolveWorkSeq?.(input.orgId, input.workId));
     const placement = await deps.resolvePlacement?.(input);
+    const policy = input.teamId ? await deps.teamPolicy?.(input.orgId, input.teamId) : undefined;
     const now = clock();
     const outcome = await deps.repository.withOrgDispatchLock(input.orgId, async (txRepo) => {
       const [nodes, concurrency] = await Promise.all([txRepo.listOrgNodes(), txRepo.getActiveConcurrency()]);
       const selection = selectNodeForExecution({
         request: input,
+        teamApiBudgetHold: input.teamApiBudgetHold ?? false,
         routeCandidates: input.routeCandidates,
         ...(placement ? { placement } : {}),
         nodes: deps.isNodeReady ? nodes.filter((n) => deps.isNodeReady!(n.id)) : nodes,
         heartbeatTimeoutMs: deps.heartbeatTimeoutMs,
         concurrency,
-        limits,
+        limits: {
+          ...limits,
+          teamMaxConcurrency: Math.min(
+            policy?.teamMaxConcurrency ?? limits.teamMaxConcurrency,
+            limits.orgMaxConcurrency,
+          ),
+        },
+        preferredNodeLabels: policy?.preferredNodeLabels ?? [],
         versionPolicy,
         now,
       });

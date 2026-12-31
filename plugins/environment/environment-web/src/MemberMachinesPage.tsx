@@ -47,7 +47,8 @@ export interface MachineRun {
 }
 export interface MachineList {
   canAuditNodes?: boolean;
-  concurrencyLimits?: ConcurrencyLimits & ActiveConcurrencySnapshot;
+  concurrencyLimits?: ConcurrencyLimits &
+    ActiveConcurrencySnapshot & { teamMaxConcurrencyByTeam?: Record<string, number> };
   canEnroll?: boolean;
   lanAddress?: string;
   npm?: CliManifest['channels']['npm'];

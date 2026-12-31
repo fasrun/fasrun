@@ -180,7 +180,8 @@ export function Capacity({
         <Slots used={used} total={total} />
         <small>
           团队 {team && limits ? (limits.activeRunsByTeam[team] ?? 0) + '/' : '上限 '}
-          {caps.teamMaxConcurrency} · 组织 {limits ? limits.orgActiveRuns + '/' : '上限 '}
+          {(team && limits?.teamMaxConcurrencyByTeam?.[team]) || caps.teamMaxConcurrency} · 组织{' '}
+          {limits ? limits.orgActiveRuns + '/' : '上限 '}
           {caps.orgMaxConcurrency}
         </small>
       </article>

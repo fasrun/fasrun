@@ -94,3 +94,15 @@ it('resolves tiers from the assigned node and enforces model and effort restrict
     }),
   ).toThrow(/推理强度/);
 });
+
+it('applies budget downgrade to retries within the allowed catalog', () => {
+  expect(
+    resolve({
+      ...input,
+      attemptNumber: 2,
+      budgetDowngrade: true,
+      chainEntry: { model: 'gpt-fixed' },
+      models: [{ id: 'gpt-5-codex-mini' }],
+    }),
+  ).toMatchObject({ modelTier: 'fast', resolvedModel: 'gpt-5-codex-mini' });
+});

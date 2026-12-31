@@ -125,6 +125,16 @@ type Deps = {
     work: WorkRecord,
     prGate?: boolean,
   ) => Promise<{ approvers: string[]; soloAdmin: string | undefined }>;
+  teamBudget: (
+    work: WorkRecord,
+    runId?: string,
+  ) => Promise<
+    | {
+        hold: boolean;
+        requestRelease: (db: OrgScopedDatabaseService, runId: string, requestId: string) => Promise<void>;
+      }
+    | undefined
+  >;
   planLimits: (work: WorkRecord) => Promise<{ permissions: readonly string[]; remaining: number | undefined }>;
   allowedModels: (work: WorkRecord) => Promise<string[] | undefined>;
   modelAllowed: (work: WorkRecord, provider: string, model: string) => Promise<boolean>;
@@ -1093,9 +1103,11 @@ export function createWorkLifecycle(deps: Deps) {
               gateId: null,
             });
         }
+        const budget = await deps.teamBudget(work!, queued?.id);
         let result;
         try {
           result = await scheduler.dispatchExecutionRun({
+            teamApiBudgetHold: budget?.hold ?? false,
             independentPlacement: !!routeConfig.step && (!launch || launch.placement === 'auto'),
             ...(launch?.placement === 'auto' && launch.poolScope ? { poolScope: launch.poolScope } : {}),
             // Resolve against the same locked node snapshot used to reserve capacity.
@@ -1119,7 +1131,12 @@ export function createWorkLifecycle(deps: Deps) {
               const eligible = pool.flatMap((candidate) => {
                 const models = candidate.node.executors.find((entry) => entry.executor === executor)?.models ?? [];
                 try {
-                  const routing = resolveExecutionModel({ ...route, models, callMode: candidate.callMode });
+                  const routing = resolveExecutionModel({
+                    ...route,
+                    models,
+                    callMode: candidate.callMode,
+                    budgetDowngrade: !!budget && !budget.hold && candidate.callMode === 'team_api',
+                  });
                   if (strict && routing.resolvedModel) {
                     const chosen = models.find((m) => m.id === routing.resolvedModel);
                     if (
@@ -1174,6 +1191,8 @@ export function createWorkLifecycle(deps: Deps) {
           rootSpanId = recorder.generateSpanId();
         }
         const run = result.run;
+        if (!result.dispatched && result.queueReason === 'budget_hold' && budget?.hold)
+          await budget.requestRelease(db('governance'), run.id, requestId);
         if (!result.dispatched && strict && ['no_online_node', 'no_matching_labels'].includes(result.queueReason)) {
           await release(run, 'cancelled');
           return needHuman(s, '没有符合本阶段执行器、登录状态和模型要求的在线节点。');
@@ -3435,9 +3454,15 @@ export function createWorkLifecycle(deps: Deps) {
       orgId,
       queued.map((r) => r.workId),
     );
+    const priorities = new Map(
+      (await createOrchestrationRepository(deps.db).listTeamExecutionPolicies(orgId)).map((p) => [
+        p.teamId,
+        p.defaultPriority,
+      ]),
+    );
     await wakeQueuedRuns(
       orgId,
-      queued.sort(dispatchOrder(works)),
+      queued.sort(dispatchOrder(works, priorities)),
       (r) => change(orgId, r.workId, 'scheduler', newId('evt'), { queued: r.id }),
       deps.warn,
     );
@@ -3568,9 +3593,15 @@ export function createWorkLifecycle(deps: Deps) {
   };
 }
 
-export function dispatchOrder(works: ReadonlyMap<string, { dispatchPriority?: number }>) {
+export function dispatchOrder(
+  works: ReadonlyMap<string, { dispatchPriority?: number; scheduleRuleId?: string | null }>,
+  priorities: ReadonlyMap<string, string> = new Map(),
+) {
+  const priority = (r: ExecutionRunRecord) =>
+    priorities.get(r.teamId ?? '') ?? (works.get(r.workId)?.scheduleRuleId ? 'P3' : 'P2');
   return (a: ExecutionRunRecord, b: ExecutionRunRecord) =>
     (works.get(b.workId)?.dispatchPriority ?? 0) - (works.get(a.workId)?.dispatchPriority ?? 0) ||
+    priority(a).localeCompare(priority(b)) ||
     Date.parse(a.createdAt) - Date.parse(b.createdAt) ||
     a.id.localeCompare(b.id);
 }

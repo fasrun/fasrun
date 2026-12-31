@@ -162,6 +162,9 @@ settings:
   autoInstallPeers: true
   excludeLinksFromLockfile: false
 
+patchedDependencies:
+  drizzle-kit@0.31.11: 77207842d90833a45fa1d0b9c32c1f748c1c816d0304936d6c550060b3691007
+
 importers:
 
   .:
@@ -2320,7 +2323,7 @@ importers:
         version: 12.2.1(supports-color@8.1.1)
       drizzle-kit:
         specifier: 0.31.11
-        version: 0.31.11
+        version: 0.31.11(patch_hash=77207842d90833a45fa1d0b9c32c1f748c1c816d0304936d6c550060b3691007)
       drizzle-orm:
         specifier: 0.45.4
         version: 0.45.4(@opentelemetry/api@1.10.0)(@types/pg@8.23.1)(pg@8.23.1)
@@ -7713,7 +7716,7 @@ snapshots:
     transitivePeerDependencies:
       - supports-color
 
-  drizzle-kit@0.31.11:
+  drizzle-kit@0.31.11(patch_hash=77207842d90833a45fa1d0b9c32c1f748c1c816d0304936d6c550060b3691007):
     dependencies:
       '@drizzle-team/brocli': 0.10.2
       '@esbuild-kit/esm-loader': 2.6.5

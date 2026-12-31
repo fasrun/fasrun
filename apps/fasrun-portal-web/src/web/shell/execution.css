@@ -116,3 +116,89 @@
 .execution-grid button:disabled {
   cursor: not-allowed;
 }
+.ep-policy {
+  display: grid;
+  gap: 18px;
+  font-size: 14px;
+}
+.ep-policy :is(header, nav, footer, label, .ep-note, .ep-tags) {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+.ep-policy header {
+  justify-content: space-between;
+}
+.ep-policy h2 {
+  font-size: 18px;
+  margin: 0;
+}
+.ep-policy .ep-link {
+  color: var(--brand-600, #225ee7);
+  cursor: pointer;
+}
+.ep-policy .ep-note {
+  padding: 11px 14px;
+  border: 1px solid var(--fasrun-border-default);
+  border-left: 3px solid var(--brand-600, #225ee7);
+  margin: 0;
+  border-radius: 3px;
+}
+.ep-policy .ep-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 390px), 1fr));
+  gap: 16px;
+}
+.ep-policy fieldset {
+  display: grid;
+  align-content: start;
+  gap: 12px;
+  min-width: 0;
+  margin: 0;
+  padding: 18px;
+  border: 1px solid var(--fasrun-border-default);
+  border-radius: 4px;
+}
+.ep-policy fieldset h3 {
+  font-size: 15px;
+  margin: 0 0 4px;
+}
+.ep-policy fieldset p,
+.ep-policy small {
+  color: var(--fasrun-text-secondary);
+  font-size: 13px;
+  line-height: 1.65;
+  margin: 0;
+}
+.ep-policy fieldset .ep-link {
+  justify-self: start;
+}
+.ep-policy :is(input:not([type='checkbox']), select, .ep-tags button) {
+  padding: 5px 9px;
+  color: inherit;
+  background: var(--fasrun-bg-surface);
+  border: 1px solid var(--fasrun-border-default);
+  border-radius: 3px;
+  min-width: 90px;
+}
+.ep-policy label input:not([type='checkbox']),
+.ep-policy select {
+  margin-left: auto;
+  max-width: 100%;
+}
+.ep-policy input[type='number'] {
+  width: 105px;
+}
+.ep-policy footer {
+  justify-content: flex-end;
+  margin-top: 16px;
+}
+.ep-policy .ep-skeleton {
+  height: 190px;
+  border-radius: 4px;
+  background: var(--bg-subtle, #f1f4f8);
+}
+.ep-policy [role='alert'] {
+  color: var(--fasrun-text-danger, #c53030);
+}

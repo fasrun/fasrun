@@ -1,3 +1,4 @@
+import { executionRedirect } from './execution-redirect.js';
 // FASRUN-PORTAL-WEB host (SF-1 D-5, SF-7 T001 & T009): serves Rsbuild output with strict plugin-derived CSP and proxies /api/* (including SSE streams) to FASRUN_PORTAL_CORE_URL.
 import { constants } from 'node:fs';
 import { access, readFile, stat } from 'node:fs/promises';
@@ -442,6 +443,8 @@ export function createPortalHost(options: PortalHostOptions = {}): PortalHost {
     } catch {
       return reply.code(400).send();
     }
+    const redirect = executionRedirect(request.url);
+    if (redirect) return reply.redirect(redirect);
     const file = resolve(webRoot, `.${path}`);
     if (file !== webRoot && !file.startsWith(webRoot + sep)) return reply.code(404).send();
     const isFile = await stat(file).then(

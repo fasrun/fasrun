@@ -440,6 +440,15 @@ describe('Separated todos & notifications, 3-way sync, L1/L2 escalation, coalesc
     const baseAuth = createIdentityAuthProvider({ authzService: authz });
     const testAuth: AuthService = {
       authenticate(token) {
+        if (token === 'observer')
+          return Promise.resolve({
+            principalId: orgAdmin.id,
+            memberId: orgAdmin.id,
+            orgId: org.id,
+            kind: 'member',
+            credentialKind: 'pat',
+            scopes: ['observe.view'],
+          });
         if (token === 'readonly-admin')
           return Promise.resolve({
             principalId: orgAdmin.id,
@@ -493,6 +502,62 @@ describe('Separated todos & notifications, 3-way sync, L1/L2 escalation, coalesc
     await host.backend.start();
     await host.backend.server.listen({ host: '127.0.0.1', port: 0 });
     const port = (host.backend.server.server.address() as AddressInfo).port;
+
+    const executionPolicy = (token: string, id: string, body?: object) =>
+      host.backend.server.inject({
+        method: body ? 'PUT' : 'GET',
+        url: '/api/orchestration/v1/teams/' + id + '/execution-policy',
+        headers: { authorization: 'Bearer ' + token },
+        ...(body ? { payload: body } : {}),
+      });
+    const original = await executionPolicy('tok-scoped', team.id);
+    expect(original.statusCode, original.body).toBe(200);
+    expect(original.json()).toMatchObject({
+      canEdit: true,
+      policy: {
+        teamMaxConcurrency: null,
+        inheritsTeamMaxConcurrency: true,
+        defaultPriority: 'P2',
+        l1EscalationMinutes: 30,
+        l2EscalationMinutes: 60,
+      },
+      pendingDecisionLimit: { memberCount: 3, defaultMaxPendingDecisions: 15, maxPendingDecisions: 15 },
+    });
+    for (const payload of [undefined, { teamMaxConcurrency: 2 }]) {
+      expect((await executionPolicy('tok-scoped', otherTeam.id, payload)).statusCode).toBe(403);
+      expect((await executionPolicy('tok-member', team.id, payload)).statusCode).toBe(403);
+    }
+    expect((await executionPolicy('observer', team.id)).json()).toMatchObject({ canEdit: false });
+    expect((await executionPolicy('observer', team.id, { defaultPriority: 'P1' })).statusCode).toBe(403);
+    for (const invalid of [
+      { teamMaxConcurrency: 99999 },
+      { teamMaxConcurrency: 0 },
+      { preferredNodeLabels: ['bad tag'] },
+      { defaultPriority: 'P0' },
+      { l1EscalationMinutes: 2 },
+      { l2EscalationMinutes: 2881 },
+      { maxPendingDecisions: 0 },
+    ])
+      expect((await executionPolicy('tok-scoped', team.id, invalid)).statusCode).toBe(422);
+    const settings = {
+      teamMaxConcurrency: 2,
+      defaultPriority: 'P1',
+      preferredNodeLabels: ['linux', 'gpu'],
+      budgetDowngradeExemptP1: false,
+      l1EscalationMinutes: 5,
+      l2EscalationMinutes: 10,
+    };
+    const saved = await executionPolicy('tok-scoped', team.id, { ...settings, maxPendingDecisions: 7 });
+    expect(saved.statusCode, saved.body).toBe(200);
+    expect((await executionPolicy('tok-scoped', team.id)).json()).toMatchObject({
+      policy: { ...settings, inheritsTeamMaxConcurrency: false },
+      pendingDecisionLimit: { maxPendingDecisions: 7 },
+    });
+    expect(
+      (await audit.list!(org.id, 100)).some(
+        (a) => a.action === 'orchestration.team_execution_policy.updated' && a.actorId === scopedLead.id,
+      ),
+    ).toBe(true);
 
     // 1. Configure team pending limit: member cannot update (403); team_lead with automation.manage sets memberCount=2 -> default 10, then custom 2.
     const forbiddenLimitRes = await host.backend.server.inject({
@@ -637,7 +702,16 @@ describe('Separated todos & notifications, 3-way sync, L1/L2 escalation, coalesc
     expect(scanRemindDup.remindedTodoIds).toEqual([]);
 
     // 4. Advance clock past deadline -> L1 escalates to teamLead (appears in teamLead's pending todos!).
-    nowMs += 20 * 60 * 1000;
+    const scan = () =>
+      host.todoNotificationService.runReminderAndEscalationScan({
+        orgId: org.id,
+        resolveTeamLeadIds: () => [teamLead.id],
+        resolveOrgAdminIds: () => [orgAdmin.id],
+        requestId: newId('req'),
+      });
+    nowMs = Date.parse(deadlineIso) + 5 * 60_000 - 1;
+    expect((await scan()).l1EscalatedTodoIds).toEqual([]);
+    nowMs++;
     const scanL1 = await host.todoNotificationService.runReminderAndEscalationScan({
       orgId: org.id,
       resolveTeamLeadIds: () => [teamLead.id],
@@ -648,8 +722,10 @@ describe('Separated todos & notifications, 3-way sync, L1/L2 escalation, coalesc
     const leadTodos = await host.todoNotificationService.listTodos({ orgId: org.id, memberId: teamLead.id });
     expect(leadTodos.some((t) => t.id === todo1.id && t.escalationLevel === 1)).toBe(true);
 
-    // 5. Advance clock past L2 grace window (+65 min) -> L2 escalates to orgAdmin (appears in orgAdmin's pending todos!).
-    nowMs += 65 * 60 * 1000;
+    // The configured L2 deadline applies before the legacy 60-minute fallback.
+    nowMs = Date.parse(deadlineIso) + 10 * 60_000 - 1;
+    expect((await scan()).l2EscalatedTodoIds).toEqual([]);
+    nowMs++;
     const scanL2 = await host.todoNotificationService.runReminderAndEscalationScan({
       orgId: org.id,
       resolveTeamLeadIds: () => [teamLead.id],

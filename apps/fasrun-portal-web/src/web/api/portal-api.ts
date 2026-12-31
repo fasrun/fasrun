@@ -1,3 +1,4 @@
+import type { TeamExecutionPolicyResponse, TeamExecutionPolicy } from '@fasrun/plugin-orchestration-web';
 import type { GovernanceProposal } from '@fasrun/plugin-entry-web';
 import type {
   ProactiveObservationRecord,
@@ -337,6 +338,10 @@ async function request<T>(
       throw new ScopeChanged(scopeChangedMessage);
     }
     if (response.status === 401 && !signal?.aborted) unauthorized();
+    if (url.endsWith('/execution-policy') && [403, 422].includes(response.status)) {
+      if (response.status === 403) throw Error('无权查看或修改该团队的执行策略');
+      throw Error('执行策略参数无效，请检查并发上限、标签与升级时间');
+    }
     if (url === '/api/identity/v1/teams' && body && (response.status === 402 || response.status === 403))
       throw Object.assign(Error('当前账号未获创建团队授权'), { status: response.status });
     if (url.startsWith('/api/identity/v1/') && response.headers.get('content-type')?.includes('json')) {
@@ -770,7 +775,7 @@ async function workbenchPermissions(
   scopes = session.scopes,
 ) {
   const direct = effectivePermissions(session, access);
-  if (session.teamId !== null || access.effective.roles?.length !== 0) return direct;
+  if (session.teamId !== null) return direct;
   const org = scopes.workbenchScopes.find((o) => o.orgId === session.orgId && o.memberId === session.user.memberId);
   if (!org?.teams.length) return direct;
   const grants = await Promise.all(
@@ -781,7 +786,7 @@ async function workbenchPermissions(
       ),
     ),
   );
-  return new Set(grants.flatMap((p) => [...p]));
+  return new Set([...direct, ...grants.flatMap((p) => [...p])]);
 }
 
 function workRows(
@@ -927,6 +932,19 @@ async function loadQuota(request: ReturnType<typeof scopedRequest>, session: Por
   return row && Number.isFinite(row.usagePct) ? row : undefined;
 }
 const createPortalApi = (request: ReturnType<typeof scopedRequest>) => ({
+  loadExecutionPolicy: (id: string, signal: AbortSignal) =>
+    request<TeamExecutionPolicyResponse>(
+      '/api/orchestration/v1/teams/' + encodeURIComponent(id) + '/execution-policy',
+      signal,
+    ),
+  saveExecutionPolicy: (id: string, value: TeamExecutionPolicy & { maxPendingDecisions?: number }) =>
+    request<TeamExecutionPolicyResponse>(
+      '/api/orchestration/v1/teams/' + encodeURIComponent(id) + '/execution-policy',
+      undefined,
+      value,
+      undefined,
+      'PUT',
+    ),
   async verifyOrganizationAudit(orgId: string, signal: AbortSignal) {
     const platform = orgId === PLATFORM_ORG_ID;
     const result = await (platform ? platformRequest : request)<AuditChainVerificationSummary>(

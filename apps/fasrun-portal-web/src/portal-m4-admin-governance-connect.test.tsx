@@ -33,38 +33,21 @@ function getVisibleAdminNavIds(container: HTMLElement): string[] {
 }
 
 describe('TC-UI-006: Admin Console M4 Governance & Connect Frontend (C1/C4/C6/C7/C8/C9/C11)', () => {
-  it('R-entry-009.S1 C1 supports queue reordering and over-budget forced-limit release approval', () => {
+  it('shows execution strategy without embedding operational panels', () => {
     const { container, unmount } = renderApp(
-      <PortalWorkbenchApp initialPath="/admin/dispatch" rolePreset="team_lead" />,
+      <PortalWorkbenchApp initialPath="/admin/team/execution-policy" rolePreset="team_lead" />,
     );
     try {
-      expect(container.querySelector('[data-testid="page-admin-dispatch"]')).not.toBeNull();
-      expect(container.querySelector('[data-testid="dispatch-budget-releases-card"]')).not.toBeNull();
-
-      // Move SF-1052 up in the queue
-      const moveUpBtn = container.querySelector('[data-testid="queue-move-up-SF-1052"]') as HTMLButtonElement;
-      expect(moveUpBtn).not.toBeNull();
-      act(() => {
-        moveUpBtn.click();
-      });
-      expect(container.textContent).toContain('已调整待调度队列顺序');
-
-      // Approve pending over-budget release for SF-1050
-      const approveBtn = container.querySelector(
-        '[data-testid="approve-budget-release-brel_01J0XINGHE0000000000000001"]',
-      ) as HTMLButtonElement;
-      expect(approveBtn).not.toBeNull();
-      act(() => {
-        approveBtn.click();
-      });
+      expect(container.querySelector('[data-testid=page-admin-execution-policy]')).toBeTruthy();
       expect(
-        container.querySelector('[data-testid="budget-release-status-brel_01J0XINGHE0000000000000001"]')?.textContent,
-      ).toContain('已批准放行');
+        container.querySelector(
+          '[data-testid=page-admin-dispatch],[data-testid=page-admin-nodes],[data-testid=page-admin-traces]',
+        ),
+      ).toBeNull();
     } finally {
       unmount();
     }
   });
-
   it('R-entry-009.S1 C4/C6/C7/C8/C9/C11 render Xinghe Tech dataset with full interactive governance & personal-subscription zero-money guarantee', () => {
     // 1. C4 Members & Roles (org_admin)
     const c4 = renderApp(<PortalWorkbenchApp initialPath="/admin/members" rolePreset="org_admin" />);
@@ -198,8 +181,8 @@ describe('TC-UI-006: Admin Console M4 Governance & Connect Frontend (C1/C4/C6/C7
       },
       {
         role: 'operator',
-        initialPath: '/admin/dispatch',
-        expectedNavIds: ['orchestration.nav.admin.dispatch', 'insight.nav.admin.traces', 'environment.nav.admin.nodes'],
+        initialPath: '/admin/team/execution-policy',
+        expectedNavIds: ['orchestration.nav.admin.execution-policy'],
       },
       {
         role: 'env_template_admin',
@@ -244,7 +227,7 @@ describe('TC-UI-006: Admin Console M4 Governance & Connect Frontend (C1/C4/C6/C7
       readonly role: PortalRolePreset;
       readonly theme: 'light' | 'dark';
     }> = [
-      { path: '/admin/dispatch', role: 'org_admin', theme: 'light' },
+      { path: '/admin/team/execution-policy', role: 'org_admin', theme: 'light' },
       { path: '/admin/members', role: 'org_admin', theme: 'light' },
       { path: '/admin/budgets', role: 'budget_admin', theme: 'dark' },
       { path: '/admin/audit', role: 'security_admin', theme: 'light' },

@@ -6,7 +6,6 @@ import {
   type FrontendPluginManifest,
   type FrontendRuntimeContext,
 } from '@fasrun/frontend-plugin-api';
-import { AdminTracesPage } from './AdminTracesPage.js';
 import { AdminUsageInsightsPage, type AdminUsageInsightsPageProps } from './AdminUsageInsightsPage.js';
 import { PersonalActivityPage, type PersonalActivityPageProps } from './PersonalActivityPage.js';
 import { PersonalAnalyticsPage, type PersonalAnalyticsPageProps } from './PersonalAnalyticsPage.js';
@@ -105,32 +104,6 @@ export function createInsightWebPlugin(options: CreateInsightWebPluginOptions): 
             memberDisplayName={ctx.memberDisplayName}
             {...(options.actions?.onOpenWorkDetail ? { onOpenWorkDetail: options.actions.onOpenWorkDetail } : {})}
             {...(options.getPersonalActivityProps?.() ?? {})}
-          />
-        ),
-      }),
-      createNavItemExtension({
-        id: 'insight.nav.admin.traces',
-        surface: 'admin',
-        group: 'main',
-        label: '可观测链路',
-        path: '/admin/traces',
-        order: 20,
-        requiredPermissions: ['observe.view'],
-        badgeCount: () => options.getState().traces.filter((t) => t.status === 'error').length,
-      }),
-      createPageExtension({
-        id: 'insight.page.admin.traces',
-        surface: 'admin',
-        path: '/admin/traces',
-        title: '可观测执行链路',
-        requiredPermissions: ['observe.view'],
-        render: () => (
-          <AdminTracesPage
-            {...(options.onOpenWork ? { onOpenWork: options.onOpenWork } : {})}
-            state={options.getState()}
-            {...(options.actions ? { actions: options.actions } : {})}
-            initialWorkFilter={options.getInitialWorkFilter?.() ?? ''}
-            initialTraceId={options.getInitialTraceId?.() ?? null}
           />
         ),
       }),

@@ -31,6 +31,7 @@ export const BUILT_IN_RESERVED_PATHS: ReadonlySet<string> = new Set([
   '/about',
   '/specimen',
   '/admin',
+  '/admin/execution-policy',
   '/admin/dispatch',
   '/admin/traces',
   '/admin/nodes',
@@ -76,6 +77,7 @@ export const BUILT_IN_PROTECTED_IDS: ReadonlySet<string> = new Set([
   'core.workbench.settings',
   'core.workbench.about',
   'core.workbench.specimen',
+  'core.admin.execution-policy',
   'core.admin.dispatch',
   'core.admin.traces',
   'core.admin.nodes',
@@ -123,6 +125,7 @@ function normalizeRoutePath(path: string): string {
 const ADMIN_CONSOLE_PERMISSIONS = [
   'observe.view',
   'node.view',
+  'schedule.dispatch',
   'dispatch.view',
   'member.manage',
   'automation.manage',

@@ -68,18 +68,18 @@ describe('TC-PLG-008 frontend plugin boundaries, server-authz visibility, CSP & 
         ),
       }),
       createNavItemExtension({
-        id: 'core.nav.admin.dispatch',
+        id: 'core.nav.admin.execution-policy',
         surface: 'admin',
         group: 'runtime',
         label: '总控调度',
-        path: '/admin/dispatch',
+        path: '/admin/execution-policy',
         order: 1,
         requiredPermissions: ['observe.view'],
       }),
       createPageExtension({
-        id: 'core.admin.dispatch',
+        id: 'core.admin.execution-policy',
         surface: 'admin',
-        path: '/admin/dispatch',
+        path: '/admin/execution-policy',
         title: '总控调度',
         requiredPermissions: ['observe.view'],
         render: () => (
@@ -224,17 +224,17 @@ describe('TC-PLG-008 frontend plugin boundaries, server-authz visibility, CSP & 
     expect(() => normalizeDeclaredOrigin('https://*.wildcard.example')).toThrow();
     expect(() => normalizeDeclaredOrigin('http://insecure.remote.example')).toThrow();
 
-    // Ordinary member (work.view only): NO admin entry, NO create-work button, NO global status bar, direct /admin/dispatch forbidden!
+    // Ordinary member (work.view only): NO admin entry, NO create-work button, NO global status bar, direct /admin/execution-policy forbidden!
     const ordinaryPerms = new Set(['work.view']);
     expect(registry.canAccessAdminConsole(ordinaryPerms)).toBe(false);
     expect(registry.canShowCreateWorkAction(ordinaryPerms)).toBe(false);
     expect(registry.canShowGlobalStatusBar(ordinaryPerms, false)).toBe(false);
-    expect(registry.resolvePage('/admin/dispatch', ordinaryPerms).status).toBe('forbidden');
+    expect(registry.resolvePage('/admin/execution-policy', ordinaryPerms).status).toBe('forbidden');
 
     const renderedOrdinary = renderElement(
       <FasrunPortalShell
         registry={registry}
-        initialPath="/admin/dispatch"
+        initialPath="/admin/execution-policy"
         orgId="org_xinghe"
         memberId="usr_member"
         memberDisplayName="普通成员"

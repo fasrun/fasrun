@@ -11,3 +11,4 @@ export const tableExceptions = {
   control_flow_version: { appendOnly: true },
   data_object: { appendOnly: true },
 } as const;
+export { teamExecutionPolicy } from './team-execution-policy.js';

@@ -70,6 +70,10 @@ export async function canHandleTodo(orgId: string, todo: TodoItem, actorId: stri
 }
 
 export interface CreateTodoNotificationServiceOptions {
+  readonly defaultL1GraceMs?: number;
+  readonly escalationPolicies?: (
+    orgId: string,
+  ) => Promise<readonly { teamId: string; l1EscalationMinutes: number; l2EscalationMinutes: number }[]>;
   readonly activeTeamSize?: (orgId: string, teamId: string) => Promise<number>;
   readonly expandAssignees?: (input: CreateTodoInput) => Promise<readonly string[]>;
   readonly canResolveTodo?: CanResolveTodo;
@@ -616,7 +620,7 @@ export function createTodoNotificationService(options: CreateTodoNotificationSer
       const now = clock();
       const nowMs = now.getTime();
       const reminderLeadMs = input.reminderLeadMs ?? defaultReminderLeadMs;
-      const l2GraceMs = input.l2GraceMs ?? defaultL2GraceMs;
+      const policies = new Map(((await options.escalationPolicies?.(input.orgId)) ?? []).map((p) => [p.teamId, p]));
 
       const pendingTodos = await options.repository.listTodos({ orgId: input.orgId, status: 'pending' });
       const remindedTodoIds: string[] = [];
@@ -645,7 +649,10 @@ export function createTodoNotificationService(options: CreateTodoNotificationSer
         }
 
         // 2. Overdue L1 escalation (team lead) -> added to team lead's pending todos + urgent non-coalesced outbox + audit.
-        if (nowMs >= deadlineMs && todo.escalationLevel === 0) {
+        const policy = policies.get(todo.teamId);
+        const l1GraceMs = policy ? policy.l1EscalationMinutes * 60_000 : (options.defaultL1GraceMs ?? 0);
+        const l2GraceMs = policy ? policy.l2EscalationMinutes * 60_000 : (input.l2GraceMs ?? defaultL2GraceMs);
+        if (nowMs >= deadlineMs + l1GraceMs && todo.escalationLevel === 0) {
           const teamLeads = [...new Set(await input.resolveTeamLeadIds(todo.teamId, todo))];
           const escalated = await options.repository.escalateTodo({
             orgId: input.orgId,

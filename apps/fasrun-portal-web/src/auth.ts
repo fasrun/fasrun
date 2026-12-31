@@ -197,15 +197,16 @@ async function snapshot(
     const current = checked(effective);
     const org = scopes.workbenchScopes.find((o) => o.orgId === orgId && o.memberId === memberId);
     // Combine navigation capabilities only. Core still authorizes each operation in its target scope.
-    const grants =
-      teamId === null && current.roles.length === 0 && org?.allTeamsOption && org.teams.length
+    const teams =
+      teamId === null && org?.teams.length
         ? await Promise.all(
             org.teams.map(async ({ teamId: id }) =>
               checked((await get('/me/permissions?teamId=' + encodeURIComponent(id), id)) as MemberPermissionsResponse),
             ),
           )
-        : [current];
-    roles = rolesFrom(grants.flatMap((g) => g.roles));
+        : [];
+    const grants = [current, ...teams];
+    roles = rolesFrom(grants.flatMap((g, i) => g.roles ?? (i === 0 ? org?.orgRoles : org?.teams[i - 1]?.roles) ?? []));
     permissions = [
       ...new Set(
         grants.flatMap((g) => g.permissions.filter((p) => p.allowed === true).map((p) => claim(p.permission))),

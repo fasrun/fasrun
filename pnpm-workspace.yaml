@@ -10,3 +10,7 @@ minimumReleaseAge: 10080
 strictDepBuilds: true
 # Explicitly denied: optional native add-ons, a notice script pulled in by testcontainers, and esbuild's fallback postinstall (platform binaries are installed as optional deps).
 allowBuilds: { cpu-features: false, esbuild: false, protobufjs: false, ssh2: false }
+
+# drizzle-kit 0.31.11 drops pg_catalog bind arguments for composite primary keys in pushSchema.
+patchedDependencies:
+  drizzle-kit@0.31.11: patches/drizzle-kit@0.31.11.patch

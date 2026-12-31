@@ -107,7 +107,7 @@ export function AgentEntry({ active, status, visit }: { active: boolean; status:
           strokeWidth="3"
         />
       </svg>
-      <span className="nav-item-label">Agent</span>
+      <span className="nav-item-label">AI工作台</span>
       <span className="fr-agent-dot" data-state={status} aria-hidden="true" />
     </button>
   );

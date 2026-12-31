@@ -1,3 +1,4 @@
+import { TeamExecutionPolicyPage, type TeamExecutionPolicyResponse } from '@fasrun/plugin-orchestration-web';
 // @vitest-environment happy-dom
 import { act } from 'react';
 import { createRoot } from 'react-dom/client';
@@ -58,8 +59,27 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 const button = (text: string) => [...el.querySelectorAll('button')].find((b) => b.textContent === text);
-async function render(role: Parameters<typeof session>[0], path: string, query: string) {
-  const base = session(role);
+async function render(
+  role: Parameters<typeof session>[0],
+  path: string,
+  query: string,
+  mixed?: 'operator' | 'org_auditor',
+) {
+  const original = session(role);
+  const base: PortalAuthSession = mixed
+    ? {
+        ...original,
+        roles: [mixed],
+        scopes: {
+          ...original.scopes,
+          workbenchScopes: original.scopes.workbenchScopes.map((o) => ({
+            ...o,
+            orgRoles: [mixed],
+            teams: o.teams.map((t) => ({ ...t, roles: [mixed === 'operator' ? 'team_lead' : 'member'] })),
+          })),
+        },
+      }
+    : original;
   const navigate = vi.fn();
   const calls: string[] = [];
   const post = vi.fn();
@@ -75,6 +95,21 @@ async function render(role: Parameters<typeof session>[0], path: string, query: 
     if (name.endsWith('/me/scopes')) return reply(base.scopes);
     if (name.endsWith('/me/permissions')) {
       const target = new URL(url, 'https://example.org').searchParams.get('teamId');
+      if (mixed) {
+        const grants = target
+          ? mixed === 'operator'
+            ? ['work.view', 'cost.view', 'budget.release']
+            : ['work.view']
+          : [mixed === 'operator' ? 'observe.view' : 'audit.view'];
+        return reply({
+          orgId: 'org',
+          memberId: 'me',
+          effective: {
+            roles: target ? undefined : [mixed],
+            permissions: grants.map((permission) => ({ permission, allowed: true })),
+          },
+        });
+      }
       const scoped = role === 'team_lead' || role === 'member';
       const roles = scoped && !target ? [] : [role];
       const permissions = !roles.length
@@ -327,4 +362,92 @@ it.each(['/', '/todos', '/machines'])('re-reads the URL after sidebar navigation
   } finally {
     window.history.replaceState(null, '', previous);
   }
+});
+
+it.each(['operator', 'org_auditor'] as const)(
+  'merges organization and team permissions for %s on team=all',
+  async (role) => {
+    const { data, client, current } = await render('team_lead', '/works', 'team=all', role);
+    expect(data.permissions).toEqual(
+      new Set(
+        role === 'operator'
+          ? ['observe.view', 'work.view', 'budget.release', 'cost.view']
+          : ['audit.view', 'work.view'],
+      ),
+    );
+    await client.refreshWorks(current, data, new AbortController().signal);
+  },
+);
+
+it.each([true, false])('renders only team strategy and honors canEdit=%s', async (canEdit) => {
+  const result: TeamExecutionPolicyResponse = {
+    policy: {
+      teamMaxConcurrency: null,
+      defaultPriority: 'P2',
+      budgetDowngradeExemptP1: true,
+      l1EscalationMinutes: 30,
+      l2EscalationMinutes: 60,
+      preferredNodeLabels: [],
+      effectiveTeamMaxConcurrency: 4,
+      inheritsTeamMaxConcurrency: true,
+    },
+    orgBaseline: {
+      orgMaxConcurrency: 8,
+      defaultTeamMaxConcurrency: 4,
+      nodeVersionPolicy: { minSupportedVersion: '1.0', recommendedVersion: '2.0', maxSupportedVersion: '3.0' },
+    },
+    pendingDecisionLimit: { memberCount: 3, defaultMaxPendingDecisions: 15, maxPendingDecisions: 13 },
+    canEdit,
+  };
+  const navigate = vi.fn();
+  const save = vi.fn().mockResolvedValue(result);
+  const notify = vi.fn();
+  root = createRoot(el);
+  await act(async () => {
+    root.render(
+      <TeamExecutionPolicyPage
+        teamId="a"
+        api={{ loadExecutionPolicy: () => Promise.resolve(result), saveExecutionPolicy: save }}
+        navigate={navigate}
+        notify={notify}
+      />,
+    );
+    await Promise.resolve();
+  });
+  expect(el.querySelectorAll('fieldset')).toHaveLength(4);
+  expect(el.querySelector('table')).toBeNull();
+  expect(el.textContent).toContain('推荐版本 2.0');
+  for (const name of ['排队与调度 ↗', '执行链路 ↗', '执行节点 ↗']) button(name)!.click();
+  expect(navigate.mock.calls).toEqual([
+    ['/works?tab=queue&team=a'],
+    ['/works?tab=traces&team=a'],
+    ['/machines?team=a'],
+  ]);
+  if (!canEdit) {
+    expect(button('保存')).toBeUndefined();
+    expect(el.querySelector('fieldset')!.disabled).toBe(true);
+    return;
+  }
+  act(() => el.querySelector<HTMLInputElement>('[type=checkbox]')!.click());
+  const number = el.querySelector<HTMLInputElement>('[type=number]')!;
+  function set(value: string) {
+    act(() => {
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(number, value);
+      number.dispatchEvent(new Event('input', { bubbles: true }));
+    });
+  }
+  set('9');
+  act(() => button('保存')!.click());
+  expect(el.textContent).toContain('不得超过组织上限 8');
+  expect(el.querySelector('[role=alert]')).toBeTruthy();
+  expect(save).not.toHaveBeenCalled();
+  set('3');
+  expect(el.textContent).toContain('有未保存的修改');
+  await act(async () => {
+    button('保存')!.click();
+    await Promise.resolve();
+  });
+  expect(save).toHaveBeenCalledWith('a', expect.objectContaining({ teamMaxConcurrency: 3, defaultPriority: 'P2' }));
+  expect(notify).toHaveBeenCalledWith('团队执行策略已保存');
+  expect(el.textContent).not.toContain('有未保存的修改');
 });
