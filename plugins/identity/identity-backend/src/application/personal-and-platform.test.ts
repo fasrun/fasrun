@@ -824,7 +824,14 @@ describe('TC-PLT-001 Platform Admin: org provisioning, retention floors, release
     const budgetHook = vi.fn().mockResolvedValue(undefined);
 
     const sendTestFeishu = vi.fn().mockResolvedValue(undefined);
+    const registeredAtSeed: string[] = [];
     const platformService = createPlatformAdminService({
+      async onTeamCreated(orgId) {
+        const registry = await platformRepo.getPlatformSetting('organization_registry');
+        const items = registry?.payload['items'] as { orgId: string }[] | undefined;
+        if (items?.some((item) => item.orgId === orgId)) registeredAtSeed.push(orgId);
+        throw new Error('preset seeding failed');
+      },
       sendTestFeishu,
       repository: platformRepo,
       directoryRepository,
@@ -851,6 +858,7 @@ describe('TC-PLT-001 Platform Admin: org provisioning, retention floors, release
       actorId: 'mem_platform_admin',
       requestId: 'req-prov-1',
     });
+    expect(registeredAtSeed).toEqual([provisioned.organization.orgId]);
     expect(provisioned.organization.slug).toBe('YunFan');
     expect(welcome).not.toHaveBeenCalled();
     expect(inviteAdmin).toHaveBeenCalledExactlyOnceWith(provisioned.firstAdmin, 'mem_platform_admin', 'req-prov-1');

@@ -27,7 +27,7 @@ import type { ProactiveWorkService } from '@fasrun/plugin-orchestration-node';
 import type { OrchestrationRepository } from '../infrastructure/orchestration-repository.js';
 import type { ProactiveWorkRepository } from '../infrastructure/proactive-work-repository.js';
 
-import { authorizeRule, seedProactiveTeamPresets } from './proactive-presets.js';
+import { authorizeRule, ensureObservePolicy, seedProactiveTeamPresets } from './proactive-presets.js';
 import { calibrate } from './proactive-calibration.js';
 import { matchesProactiveRule, proactiveContext, guardReason } from './proactive-evaluation.js';
 export { matchesRepoPattern, matchesProactiveRule } from './proactive-evaluation.js';
@@ -452,6 +452,17 @@ export function createProactiveWorkService(options: CreateProactiveWorkServiceOp
       if (switchingToAuto && !payload.confirmReason?.trim())
         throw new FasrunError(ErrorCodes.VALIDATION_FAILED, '请输入自动接收的确认原因');
       const now = clock();
+      if (payload.scopeType === 'organization' && switchingToAuto) {
+        // Older installations seeded rules without a team policy. Raising the ceiling is not a team opt-in.
+        const configured = new Set(
+          (await repo.listPolicies(orgId)).filter((p) => p.scopeType === 'team').map((p) => p.scopeRefId),
+        );
+        for (const rule of await repo.listRules(orgId)) {
+          if (configured.has(rule.teamId) || !rule.preAuthorizedBy.startsWith('system:')) continue;
+          await ensureObservePolicy(repo, orgId, actorId, requestId, rule.teamId);
+          configured.add(rule.teamId);
+        }
+      }
       if (payload.scopeType === 'team' && switchingToAuto) {
         for (const rule of await repo.listRules(orgId, { teamId: payload.scopeRefId })) {
           if (rule.preAuthorizedBy.startsWith('system:')) {

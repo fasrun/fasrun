@@ -1,3 +1,5 @@
+import { AutomationPanel, type AutomationApi, type Catalog } from './AutomationPanel.js';
+import type { ProactiveDryRun } from '@fasrun/plugin-orchestration-common';
 import { AdminMergeRulesPage, XINGHE_MERGE_ASSESSMENTS } from './AdminMergeRulesPage.js';
 import { RunInstructions, RunProgress } from './RunInspector.js';
 import { TemplateAssignments } from './StepAssignments.js';
@@ -3947,5 +3949,124 @@ it('only offers the complete trace from execution records when an action is avai
     } finally {
       unmount();
     }
+  }
+});
+
+it('shows a bound repo once and lets an unbound rule switch to all team repositories before saving', async () => {
+  const rule = {
+    id: 'rule1',
+    orgId: 'org',
+    teamId: 'team',
+    projectId: 'api',
+    sourceSystem: 'github',
+    name: '接口告警',
+    repoPattern: 'acme/api',
+    matchLabels: [],
+    matchFields: {},
+    processTemplateId: null,
+    priority: 70,
+    enabled: true,
+    preAuthorizedBy: 'admin',
+    preAuthorizationRecordId: 'auth',
+    createdBy: 'admin',
+    version: 1,
+    createdAt: '2026-12-20T00:00:00Z',
+    updatedAt: '2026-12-20T00:00:00Z',
+  };
+  const data: Catalog = {
+    rules: [
+      rule,
+      { ...rule, id: 'rule2', name: '旧仓库告警', projectId: 'old', repoPattern: 'acme/old' },
+      { ...rule, id: 'rule3', name: '接口事件', repoPattern: 'acme/*' },
+    ],
+    repos: [{ id: 'api', teamId: 'team', repo: 'acme/api' }],
+    sources: { github: true, jira: false },
+    capacity: { pendingCount: 0, maxPendingDecisions: 5 },
+    schedules: [],
+    accounts: [],
+    flows: [],
+    policies: [],
+    observations: [],
+  };
+  const update = vi.fn().mockResolvedValue({});
+  const preview = Promise.withResolvers<ProactiveDryRun>();
+  const api: AutomationApi = {
+    teamId: 'team',
+    orgId: 'org',
+    scope: 'org/team',
+    admin: true,
+    canCreate: true,
+    label: (id) => id,
+    load: () => Promise.resolve(data),
+    update,
+    dryRun: () => preview.promise,
+    remove: vi.fn(),
+    setLimit: vi.fn(),
+    observations: vi.fn(),
+    createAccount: vi.fn(),
+    createSchedule: vi.fn(),
+    importPresets: vi.fn(),
+    createRule: vi.fn(),
+    toggle: vi.fn(),
+    trigger: vi.fn(),
+    evaluate: vi.fn(),
+    policy: vi.fn(),
+    decide: vi.fn(),
+  };
+  const { container, unmount } = renderElement(<AutomationPanel api={api} zone="UTC" />);
+  try {
+    await act(async () => {
+      await Promise.resolve();
+    });
+    const rows = container.querySelectorAll('.pw-rule-list tbody tr');
+    expect(rows[0]?.querySelector('td:nth-child(2) small')?.textContent).toBe('acme/api');
+    expect(rows[2]?.querySelector('td:nth-child(2) small')?.textContent).toBe('acme/api · acme/*');
+    act(() => rows[1]!.querySelector<HTMLButtonElement>('.pw-actions button')!.click());
+    const dialog = container.querySelector<HTMLElement>('.pw-editor')!;
+    const project = dialog.querySelector<HTMLButtonElement>('[aria-label=项目仓库]')!;
+    const save = dialog.querySelector<HTMLButtonElement>('button[type=submit]')!;
+    expect(project.textContent).toContain('已解绑仓库（old）');
+    expect(save.disabled).toBe(true);
+    act(() => project.click());
+    const choices = Array.from(document.querySelectorAll<HTMLElement>('[role=option]'));
+    expect(choices.find((o) => o.textContent?.includes('已解绑仓库'))?.getAttribute('aria-disabled')).toBe('true');
+    act(() => choices.find((o) => o.textContent?.includes('全部团队仓库'))!.click());
+    expect(save.disabled).toBe(false);
+    expect(dialog.querySelector<HTMLInputElement>('input[name=repoPattern]')!.value).toBe('*');
+    const buttons = Array.from(dialog.querySelectorAll<HTMLButtonElement>('footer button'));
+    act(() => buttons.find((b) => b.textContent?.includes('Dry-Run'))!.click());
+    expect(buttons.find((b) => b.textContent === '取消')?.disabled).toBe(true);
+    expect(dialog.querySelector<HTMLButtonElement>('.fr-dialog-close')?.disabled).toBe(true);
+    act(() => {
+      dialog.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+    });
+    expect(dialog.isConnected).toBe(true);
+    await act(async () => {
+      preview.resolve({
+        sampleCount: 0,
+        matchCount: 0,
+        autoCount: 0,
+        observationCount: 0,
+        dedupedCount: 0,
+        details: [],
+      });
+      await preview.promise;
+    });
+    act(() =>
+      Array.from(container.querySelectorAll('button'))
+        .find((b) => b.textContent === '返回编辑')!
+        .click(),
+    );
+    await act(async () => {
+      save.click();
+      await Promise.resolve();
+    });
+    expect(update).toHaveBeenCalledWith(
+      'proactive/rules',
+      'rule2',
+      expect.objectContaining({ projectId: '*', repoPattern: '*' }),
+    );
+  } finally {
+    unmount();
   }
 });

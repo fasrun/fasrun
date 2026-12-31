@@ -565,6 +565,11 @@ describe('TC-ORCHESTRATION-011 ProactiveWorkService & HTTP routes (R-orchestrati
       }),
     ).rejects.toThrow(/explicit confirmation/i);
 
+    // Simulate an installation that seeded system rules before team policies were persisted.
+    const legacyTeamId = newId('tem');
+    await proactiveRepository.insertRule({ ...rule, teamId: legacyTeamId, preAuthorizedBy: 'system:proactive-preset' });
+    expect(await proactiveRepository.getPolicy(orgId, 'team', legacyTeamId)).toBeUndefined();
+
     // Org admin confirms org=auto & team=auto -> audit recorded
     await svc.upsertPolicy({
       orgId,
@@ -579,6 +584,8 @@ describe('TC-ORCHESTRATION-011 ProactiveWorkService & HTTP routes (R-orchestrati
         confirmReason: 'Pilot approved',
       },
     });
+    expect(await proactiveRepository.getPolicy(orgId, 'team', legacyTeamId)).toMatchObject({ mode: 'observe' });
+    expect(await proactiveRepository.getPolicy(orgId, 'team', teamId)).toBeUndefined();
     await svc.upsertPolicy({
       orgId,
       actorId: 'mem_orgadmin',

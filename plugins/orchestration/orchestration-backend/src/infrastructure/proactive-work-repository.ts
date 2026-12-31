@@ -97,7 +97,7 @@ export interface ProactiveWorkRepository {
     scopeType: ProactiveScopeType,
     scopeRefId: string,
   ): Promise<ProactivePolicyRecord | undefined>;
-  ensureObservePolicy?(orgId: string, actorId: string, requestId: string): Promise<void>;
+  ensureObservePolicy?(orgId: string, actorId: string, requestId: string, teamId?: string): Promise<void>;
   upsertPolicy(input: {
     readonly orgId: string;
     readonly scopeType: ProactiveScopeType;
@@ -243,15 +243,15 @@ export function createProactiveWorkRepository(db: OrgScopedDatabaseService): Pro
       });
     },
 
-    async ensureObservePolicy(orgId, actorId, requestId) {
+    async ensureObservePolicy(orgId, actorId, requestId, teamId) {
       await db.withOrg(orgId, async (tx) => {
         await tx
           .insert(proactivePolicy)
           .values({
             id: newId('prp'),
             orgId,
-            scopeType: 'organization',
-            scopeRefId: orgId,
+            scopeType: teamId ? 'team' : 'organization',
+            scopeRefId: teamId ?? orgId,
             mode: 'observe',
             auditRequestId: requestId,
             createdBy: actorId,
@@ -447,9 +447,11 @@ export function createProactiveWorkRepository(db: OrgScopedDatabaseService): Pro
         const [updated] = await tx
           .update(proactiveRule)
           .set({
-            projectId: input.projectId,
-            preAuthorizedBy: input.preAuthorizedBy,
-            preAuthorizationRecordId: input.preAuthorizationRecordId,
+            ...(input.projectId !== undefined ? { projectId: input.projectId } : {}),
+            ...(input.preAuthorizedBy !== undefined ? { preAuthorizedBy: input.preAuthorizedBy } : {}),
+            ...(input.preAuthorizationRecordId !== undefined
+              ? { preAuthorizationRecordId: input.preAuthorizationRecordId }
+              : {}),
             ...(input.name !== undefined ? { name: input.name } : {}),
             ...(input.repoPattern !== undefined ? { repoPattern: input.repoPattern } : {}),
             ...(input.conditionGroup !== undefined ? { conditionGroup: input.conditionGroup } : {}),

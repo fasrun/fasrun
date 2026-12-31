@@ -1040,6 +1040,7 @@ describe('SF-9 T003: Proactive Work Rules, 3-Tier Reception Mode & Observation C
       expect((await importPresets(token)).statusCode).toBe(403);
     expect((await importPresets('org-admin')).json()).toEqual({ created: 0, skipped: 5 });
     expect((await importPresets('org-admin', ['unknown'])).statusCode).toBe(422);
+    expect((await importPresets('org-admin', ['jira-agent-ok', 'jira-agent-ok'])).statusCode).toBe(422);
     const imports = await Promise.all([
       importPresets('org-admin', ['jira-agent-ok']),
       importPresets('org-admin', ['jira-agent-ok']),
@@ -1122,6 +1123,50 @@ describe('SF-9 T003: Proactive Work Rules, 3-Tier Reception Mode & Observation C
     expect((await importPresets('org-admin')).json()).toEqual({ created: 0, skipped: 5 });
     expect((await presetList()).find((r) => r.sourceSystem === 'feishu_group')?.enabled).toBe(true);
     expect((await catalog.getPolicy(orgA.id, 'organization', orgA.id))?.mode).toBe('auto');
+    expect((await catalog.getPolicy(orgA.id, 'team', teamId))?.mode).toBe('auto');
+    const createdUnderAuto = await server.inject({
+      method: 'POST',
+      url: '/api/identity/v1/teams',
+      headers,
+      payload: { name: '新观察团队', slug: 'observe-first' },
+    });
+    const newTeam = createdUnderAuto.json<{ team: { id: string } }>().team.id;
+    const initialPolicy = await catalog.getPolicy(orgA.id, 'team', newTeam);
+    expect(initialPolicy).toMatchObject({ mode: 'observe', orgAdminConfirmedBy: null, version: 1 });
+    const reimport = await server.inject({
+      method: 'POST',
+      url: root + 'rules/presets',
+      headers,
+      payload: { teamId: newTeam },
+    });
+    expect(reimport.json()).toEqual({ created: 0, skipped: 5 });
+    expect(await catalog.getPolicy(orgA.id, 'team', newTeam)).toEqual(initialPolicy);
+    const newRepo = 'xinghe/observe-first';
+    await host.knowledgeService.upsertRepoSetting({
+      orgId: orgA.id,
+      actorId: orgAdmin.id,
+      requestId: newId('req'),
+      payload: { repo: newRepo, teamId: newTeam, autonomyLevel: 'L1' },
+    });
+    const newTeamEvent = await server.inject({
+      method: 'POST',
+      url: root + 'evaluate',
+      headers,
+      payload: {
+        teamId: newTeam,
+        repo: newRepo,
+        fields: { eventType: 'check_run', branch: 'main', conclusion: 'failure' },
+        sourceSystem: 'github',
+        externalEventId: newId('req'),
+        title: '新团队主干构建失败',
+        confidence: 'high',
+      },
+    });
+    expect(newTeamEvent.json(), newTeamEvent.body).toMatchObject({
+      decision: 'observed',
+      effectiveMode: 'observe',
+      observation: { status: 'pending', degradedReason: null },
+    });
     const run = await server.inject({
       method: 'POST',
       url: root + 'evaluate',

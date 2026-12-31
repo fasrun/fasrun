@@ -253,6 +253,7 @@ export function registerProactiveWorkRoutes(
               .array(z.string().refine((k) => BUILTIN_PROACTIVE_RULE_PRESETS.some((p) => p.key === k)))
               .min(1)
               .max(BUILTIN_PROACTIVE_RULE_PRESETS.length)
+              .refine((keys) => new Set(keys).size === keys.length, '预设规则不能重复')
               .optional(),
           })
           .strict()

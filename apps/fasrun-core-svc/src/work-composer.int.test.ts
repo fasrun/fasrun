@@ -374,6 +374,14 @@ it('validates work edits, admits scheduled and proactive work, and links real ru
       matchLabels: ['bug'],
       autoMinConfidence: 'medium',
     });
+    const { rule: wildcard } = await post<{ rule: { id: string } }>(proactive + 'rules', {
+      teamId,
+      projectId: '*',
+      repoPattern: '*',
+      sourceSystem: 'github',
+      name: '全仓告警分诊',
+      matchLabels: ['agent-ok'],
+    });
     const event = {
       teamId,
       projectId,
@@ -385,6 +393,11 @@ it('validates work edits, admits scheduled and proactive work, and links real ru
     };
     expect(await post(proactive + 'evaluate', event)).toMatchObject({ decision: 'observed', matchedRuleId: rule.id });
     const options = await getOptions();
+    expect(options.references.find((r) => r.kind === 'webhook' && r.id === wildcard.id)).toMatchObject({
+      receiveMode: 'observe',
+      matchLabels: ['agent-ok'],
+      repo,
+    });
     expect(options.references.find((r) => r.kind === 'webhook' && r.id === rule.id)).toMatchObject({
       receiveMode: 'observe',
       matchLabels: ['bug'],

@@ -218,6 +218,7 @@ export function RuleTable({
       titles={['规则名', '范围', '匹配条件', '启用状态', '近 7 天命中', '操作']}
       empty={empty}
       rows={data.rules.map((r) => {
+        const boundRepo = data.repos.find((p) => p.id === r.projectId)?.repo;
         const rate = proactiveMetrics(data.observations.filter((o) => o.ruleId === r.id)).adoptionRate;
         return (
           <tr key={r.id}>
@@ -228,10 +229,8 @@ export function RuleTable({
             <td>
               {sourceName(r.sourceSystem)}
               <small>
-                {r.projectId === TEAM_ALL_PROJECTS_ID
-                  ? '团队全部仓库'
-                  : (data.repos.find((p) => p.id === r.projectId)?.repo ?? '指定仓库')}
-                {r.repoPattern !== '*' && ' · ' + r.repoPattern}
+                {r.projectId === TEAM_ALL_PROJECTS_ID ? '团队全部仓库' : (boundRepo ?? '指定仓库')}
+                {r.repoPattern !== '*' && r.repoPattern !== boundRepo && ' · ' + r.repoPattern}
               </small>
               {['feishu', 'feishu_group'].includes(r.sourceSystem.toLowerCase()) && (
                 <span className="pw-badge">仅限观察</span>

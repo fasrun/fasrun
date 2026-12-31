@@ -352,7 +352,6 @@ export function createPlatformAdminService(options: CreatePlatformAdminServiceOp
         requestId: input.requestId,
       });
 
-      await options.onTeamCreated?.(org.id, team.id, input.requestId);
       if (options.onOrganizationProvisioned) {
         await options.onOrganizationProvisioned({
           orgId: org.id,
@@ -379,6 +378,11 @@ export function createPlatformAdminService(options: CreatePlatformAdminServiceOp
         updatedAt: nowIso,
       };
       await saveOrgRegistry([summary, ...registry], input.actorId);
+      try {
+        await options.onTeamCreated?.(org.id, team.id, input.requestId);
+      } catch {
+        // The host logs preset failures. The registered organization remains usable and presets can be imported later.
+      }
 
       await options.audit.record(
         { orgId: PLATFORM_ORG_ID, actorId: input.actorId, requestId: input.requestId },

@@ -4012,8 +4012,13 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
   function proactive(
     db: OrgScopedDatabaseService,
     entry: OrgScopedDatabaseService,
-    authorizationService = identityAuthorizationService,
+    tx?: (schema: string) => OrgScopedDatabaseService,
   ) {
+    const directory = tx ? createIdentityDirectoryRepository(tx('identity')) : identityDirectoryRepo;
+    const rolesRepo = tx ? createRbacRepository(tx('identity')) : rbacRepo;
+    const authorizationService = tx
+      ? createAuthorizationService({ repository: createAuthorizationRepository(tx('identity')), audit })
+      : identityAuthorizationService;
     return createProactiveWorkService({
       proactiveRepository: createProactiveWorkRepository(db),
       withEventLock: (orgId, key, run) =>
@@ -4041,7 +4046,8 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
         );
       },
       async ownsProject(orgId, teamId, projectId) {
-        return (await knowledgeRepo.listRepoSettings(orgId)).some((r) => r.teamId === teamId && r.id === projectId);
+        const knowledge = tx ? createKnowledgeRepository(tx('knowledge')) : knowledgeRepo;
+        return (await knowledge.listRepoSettings(orgId)).some((r) => r.teamId === teamId && r.id === projectId);
       },
       async projectFor(orgId, teamId, repo) {
         const setting = await knowledgeRepo.getRepoSetting(orgId, repo);
@@ -4139,9 +4145,9 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
       authorizationService,
       audit,
       resolveIsOrgAdmin: async (orgId, actorId) => {
-        const member = await identityDirectoryRepo.getMemberById(orgId, actorId);
+        const member = await directory.getMemberById(orgId, actorId);
         if (!member || member.deactivatedAt !== null || member.suspended) return false;
-        const roles = await rbacRepo.listActiveRoleAssignments(orgId, actorId);
+        const roles = await rolesRepo.listActiveRoleAssignments(orgId, actorId);
         return roles.some(
           (r) => r.roleCode === 'org_admin' && r.scopeType === 'organization' && r.scopeRefId === orgId,
         );
@@ -4152,22 +4158,24 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
     });
   }
   const proactiveService = proactive(orchestrationDb, entryDb);
+  function withProactiveConfig<T>(orgId: string, run: (service: ProactiveWorkService) => Promise<T>) {
+    return withOrganizationLock(orchestrationDb, orgId, 'proactive-presets', (db) =>
+      run(proactive(db('orchestration'), db('entry'), db)),
+    );
+  }
   const proactiveWorkService: ProactiveWorkService = {
     ...proactiveService,
     async seedTeamPresets(input) {
       if (!(await identityDirectoryRepo.listTeams(input.orgId)).some((t) => t.id === input.teamId && !t.deactivatedAt))
         throw new FasrunError(ErrorCodes.FORBIDDEN, '团队不可用');
-      return withOrganizationLock(orchestrationDb, input.orgId, 'proactive-presets', (db) =>
-        proactive(
-          db('orchestration'),
-          db('entry'),
-          createAuthorizationService({
-            repository: createAuthorizationRepository(db('identity')),
-            audit,
-          }),
-        ).seedTeamPresets(input),
-      );
+      return withProactiveConfig(input.orgId, (svc) => svc.seedTeamPresets(input));
     },
+    upsertPolicy: (input) => withProactiveConfig(input.orgId, (svc) => svc.upsertPolicy(input)),
+    emergencyStop: (orgId, actorId, requestId) =>
+      withProactiveConfig(orgId, (svc) => svc.emergencyStop(orgId, actorId, requestId)),
+    createRule: (input) => withProactiveConfig(input.orgId, (svc) => svc.createRule(input)),
+    updateRule: (input) => withProactiveConfig(input.orgId, (svc) => svc.updateRule(input)),
+    deleteRule: (input) => withProactiveConfig(input.orgId, (svc) => svc.deleteRule(input)),
     async evaluateIncomingEvent(input) {
       const { orgId } = input;
       const result = await proactiveService.evaluateIncomingEvent(input);
@@ -4548,7 +4556,7 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
       if (
         rule.enabled &&
         rule.teamId === teamId &&
-        rule.projectId === binding.id &&
+        (rule.projectId === TEAM_ALL_PROJECTS_ID || rule.projectId === binding.id) &&
         matchesRepoPattern(rule.repoPattern, repo)
       )
         references.push({

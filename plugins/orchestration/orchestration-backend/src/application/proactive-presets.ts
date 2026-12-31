@@ -2,6 +2,7 @@ import type { AuthorizationService } from '@fasrun/plugin-identity-node';
 import type { ProactiveWorkService } from '@fasrun/plugin-orchestration-node';
 import { PERMISSION_MATRIX_VERSION } from '@fasrun/plugin-identity-common';
 import { BUILTIN_PROACTIVE_RULE_PRESETS } from '@fasrun/plugin-orchestration-common';
+import type { ProactiveWorkRepository } from '../infrastructure/proactive-work-repository.js';
 import type { CreateProactiveWorkServiceOptions } from './proactive-work-service.js';
 
 export function authorizeRule(
@@ -31,6 +32,29 @@ export function authorizeRule(
   });
 }
 
+export async function ensureObservePolicy(
+  repo: ProactiveWorkRepository,
+  orgId: string,
+  actorId: string,
+  requestId: string,
+  teamId?: string,
+) {
+  if (repo.ensureObservePolicy) return repo.ensureObservePolicy(orgId, actorId, requestId, teamId);
+  const scopeType = teamId ? 'team' : 'organization';
+  const scopeRefId = teamId ?? orgId;
+  if (!(await repo.getPolicy(orgId, scopeType, scopeRefId)))
+    await repo.upsertPolicy({
+      orgId,
+      scopeType,
+      scopeRefId,
+      mode: 'observe',
+      actorId,
+      auditRequestId: requestId,
+      orgAdminConfirmedBy: null,
+      orgAdminConfirmedAt: null,
+    });
+}
+
 // The host serializes imports per organization. Existing names, including disabled or customized rules, are untouched.
 export async function seedProactiveTeamPresets(
   {
@@ -40,18 +64,10 @@ export async function seedProactiveTeamPresets(
   }: Pick<CreateProactiveWorkServiceOptions, 'proactiveRepository' | 'authorizationService' | 'audit'>,
   { orgId, teamId, actorId, requestId, onlyKeys }: Parameters<ProactiveWorkService['seedTeamPresets']>[0],
 ) {
-  if (repo.ensureObservePolicy) await repo.ensureObservePolicy(orgId, actorId, requestId);
-  else if (!(await repo.getPolicy(orgId, 'organization', orgId)))
-    await repo.upsertPolicy({
-      orgId,
-      scopeType: 'organization',
-      scopeRefId: orgId,
-      mode: 'observe',
-      actorId,
-      auditRequestId: requestId,
-      orgAdminConfirmedBy: null,
-      orgAdminConfirmedAt: null,
-    });
+  await ensureObservePolicy(repo, orgId, actorId, requestId);
+  // A new team must opt in independently, even if the organization later raises its ceiling.
+  if (actorId.startsWith('system:') || (await repo.getPolicy(orgId, 'organization', orgId))?.mode === 'auto')
+    await ensureObservePolicy(repo, orgId, actorId, requestId, teamId);
   const names = new Set((await repo.listRules(orgId, { teamId })).map((r) => r.name));
   const presets = BUILTIN_PROACTIVE_RULE_PRESETS.filter((p) => (onlyKeys ? onlyKeys.includes(p.key) : p.autoSeed));
   let created = 0;

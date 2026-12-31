@@ -63,6 +63,8 @@ export function AutomationEditor({
   const [patterns, setPatterns] = useState(() => new Map(rule ? [[rule.projectId, rule.repoPattern]] : []));
   const all = eventRule && project === TEAM_ALL_PROJECTS_ID;
   const repo = data.repos.find((r) => r.id === project)?.repo;
+  const unbound = eventRule && !all && !repo;
+  const pending = busy || testing;
   const accounts = data.accounts.filter((a) => !a.deactivatedAt);
   const [account, setAccount] = useState(cron?.serviceAccountId ?? accounts[0]?.id ?? '');
   const [keys, setKeys] = useState(() =>
@@ -181,7 +183,7 @@ export function AutomationEditor({
   };
   const buttons = (
     <>
-      <Button size="sm" disabled={busy} onClick={close}>
+      <Button size="sm" disabled={pending} onClick={close}>
         取消
       </Button>
       {editor.kind === 'hook' && api.dryRun && (
@@ -189,7 +191,7 @@ export function AutomationEditor({
           size="sm"
           form={formId}
           type="button"
-          disabled={busy || testing || (!all && !repo)}
+          disabled={pending || (!all && !repo)}
           onClick={(e) => {
             const form = e.currentTarget.form;
             if (form?.reportValidity()) void submit(new FormData(form), true);
@@ -203,9 +205,7 @@ export function AutomationEditor({
         variant="primary"
         form={formId}
         type="submit"
-        disabled={
-          busy || testing || (!all && !repo) || (editor.kind === 'cron' && !accounts.some((a) => a.id === account))
-        }
+        disabled={pending || (!all && !repo) || (editor.kind === 'cron' && !accounts.some((a) => a.id === account))}
       >
         {test ? '模拟发送测试事件' : '保存规则'}
       </Button>
@@ -219,7 +219,7 @@ export function AutomationEditor({
         className={eventRule ? 'pw-event-editor' : 'fr-drawer-form'}
         onSubmit={(e) => {
           e.preventDefault();
-          if (!testing) void submit(new FormData(e.currentTarget));
+          if (!pending && (all || repo)) void submit(new FormData(e.currentTarget));
         }}
       >
         <div className={eventRule ? 'pw-event-columns' : 'fr-form-body'}>
@@ -248,6 +248,11 @@ export function AutomationEditor({
                 onValueChange={setProject}
               >
                 {eventRule && <option value={TEAM_ALL_PROJECTS_ID}>全部团队仓库（按通配符匹配）</option>}
+                {unbound && (
+                  <option value={project} disabled>
+                    已解绑仓库（{project}）
+                  </option>
+                )}
                 {data.repos.map((r) => (
                   <option key={r.id} value={r.id}>
                     {r.repo}
@@ -255,7 +260,9 @@ export function AutomationEditor({
                 ))}
               </Select>
             </label>
-            {!all && !repo && <p role="alert">请先为当前团队配置仓库</p>}
+            {!all && !repo && (
+              <p role="alert">{unbound ? '原仓库已解绑，请选择其他仓库或全部团队仓库。' : '请先为当前团队配置仓库'}</p>
+            )}
             {!test && (
               <>
                 <label>
@@ -476,11 +483,18 @@ export function AutomationEditor({
     </>
   );
   return eventRule ? (
-    <Dialog title={title} size="wide" className="pw-editor" closeDisabled={busy} onClose={close} footer={buttons}>
+    <Dialog title={title} size="wide" className="pw-editor" closeDisabled={pending} onClose={close} footer={buttons}>
       {fields}
     </Dialog>
   ) : (
-    <SlideOverDrawer title={title} layout="panel" size="lg" className="pw-editor" closeDisabled={busy} onClose={close}>
+    <SlideOverDrawer
+      title={title}
+      layout="panel"
+      size="lg"
+      className="pw-editor"
+      closeDisabled={pending}
+      onClose={close}
+    >
       {fields}
     </SlideOverDrawer>
   );
