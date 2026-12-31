@@ -185,11 +185,13 @@ export function AdminDispatchPage({ state, actions, canReleaseBudget = false }: 
                     </Button>
                     <Button
                       variant={item.released ? 'secondary' : 'primary'}
-                      disabled={Boolean(item.released)}
+                      disabled={
+                        Boolean(item.released) || item.canDispatch === false || item.queueReason === 'budget_hold'
+                      }
                       data-testid={`release-queue-${item.workKey}`}
                       onClick={() => actions.onReleaseQueueItem(item.id)}
                     >
-                      {item.released ? '已放行优先调度' : '放行优先调度'}
+                      {item.released ? '已置顶' : '优先置顶'}
                     </Button>
                   </div>
                 </li>

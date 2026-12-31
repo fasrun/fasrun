@@ -29,7 +29,19 @@ export type Surface = ReturnType<typeof surfaceFor>;
 // selector and stale-window guard, never an authority to impersonate another tenant.
 export function proxyScope(view: PortalAuthSession, headers: Record<string, string | string[] | undefined>) {
   const surface = headers['x-fasrun-surface'] ?? 'workbench';
-  if (surface === 'workbench') return { orgId: view.orgId, teamId: view.teamId };
+  if (surface === 'workbench') {
+    const selector = headers['x-fasrun-workbench-team'];
+    if (selector === undefined) return { orgId: view.orgId, teamId: view.teamId };
+    const org = view.scopes.workbenchScopes.find((o) => o.orgId === view.orgId && o.memberId === view.user.memberId);
+    if (!org || typeof selector !== 'string') return null;
+    const wide = org.orgRoles.some((role) => ['org_admin', 'operator', 'budget_admin'].includes(role));
+    if (selector === 'all') return org.allTeamsOption || wide ? { orgId: view.orgId, teamId: null } : null;
+    const allowed =
+      org.teams.some((t) => t.teamId === selector) ||
+      (wide &&
+        view.scopes.adminScopes.some((o) => o.orgId === view.orgId && o.teams.some((t) => t.teamId === selector)));
+    return allowed ? { orgId: view.orgId, teamId: selector } : null;
+  }
   const scopes = view.scopes.adminScopes;
   if (surface === 'platform-admin')
     return scopes.some(managesPlatform) ? { orgId: PLATFORM_ORG_ID, teamId: null } : null;

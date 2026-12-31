@@ -29,7 +29,6 @@ import type { PortalAuthSession } from '../auth.js';
 import {
   TodoConflict,
   WorkArchived,
-  portalApi,
   profileApi,
   type WorkContext,
   type TenantData,
@@ -48,7 +47,11 @@ function WorkWizard({
   return <CreateWorkPage {...props} requestKey={requestKey} onSubmit={(values) => submit(values, requestKey)} />;
 }
 
+import type { ExecutionScope, ExecutionRuntime } from './ExecutionScope.js';
+import { ExecutionViews, tracePath } from './ExecutionViews.js';
 interface Props {
+  scope: ExecutionScope;
+  exec: ExecutionRuntime;
   notify?: (message: string, tone: 'success' | 'error', action?: { label: string; run: () => void }) => void;
   wizard?: Draft;
   openAssistant?: () => void;
@@ -114,6 +117,7 @@ function useWorkSearch(
   path: string,
   loadMoreWorks: Props['loadMoreWorks'],
   notify: Props['notify'],
+  portalApi: ExecutionScope['api'],
 ) {
   const [query, setQuery] = useState('');
   const [result, setResult] = useState<{
@@ -185,6 +189,7 @@ function useWorkSearch(
 }
 
 function useProactiveTriage({
+  scope,
   data,
   session,
   notify,
@@ -192,7 +197,8 @@ function useProactiveTriage({
   openWork,
   navigate,
   busy,
-}: Pick<Props, 'data' | 'session' | 'notify' | 'refresh' | 'openWork' | 'navigate' | 'busy'>) {
+}: Pick<Props, 'scope' | 'data' | 'session' | 'notify' | 'refresh' | 'openWork' | 'navigate' | 'busy'>) {
+  const portalApi = scope.api;
   // Apply the server receipt immediately while refreshing both lists.
   const [receipts, setReceipts] = useState<ReadonlyMap<string, ProactiveObservationRecord>>(() => new Map());
   function remember(row: ProactiveObservationRecord) {
@@ -296,6 +302,8 @@ function useProactiveTriage({
 }
 
 export function TenantWorks({
+  scope,
+  exec,
   notify,
   wizard,
   openAssistant,
@@ -320,16 +328,25 @@ export function TenantWorks({
   run,
   onDirtyChange,
 }: Props) {
+  const portalApi = scope.api;
+  const canTrace = data.permissions.has('observe.view');
   function intakeGoal(todos: TenantData['todos'], id: string) {
     const text = todos.find((t) => t.workId === id && t.gateId === 'intake:' + id)?.decisionCard.blockingReason?.trim();
     return text === '请确认工作目标与受理信息。' ? undefined : text;
   }
-  const { works, setQuery, loadMore } = useWorkSearch(data, session, path, loadMoreWorks, notify);
+  const { works, setQuery, loadMore } = useWorkSearch(data, session, path, loadMoreWorks, notify, portalApi);
   const detailId = path === '/works/detail' ? workId : null;
   const listed = detailId ? data.workList.find((w) => w.id === detailId || w.workKey === detailId) : undefined;
   const [lookup, setLookup] = useState<{ id: string; item?: Work }>();
-  const governanceForTeam = (teamId?: string | null) =>
-    governanceShortcuts(session, data.permissions, navigate, teamId || session.teamId);
+  const governanceForTeam = (teamId?: string | null) => ({
+    ...governanceShortcuts(session, data.permissions, navigate, teamId || session.teamId),
+    ...(canTrace
+      ? {
+          onOpenTraces: (id: string, trace?: string | null) =>
+            navigate(scope.href(tracePath(id, trace ?? data.workList.find((w) => w.id === id)?.latestTraceId))),
+        }
+      : {}),
+  });
   const [decided, markDecided] = useState<Set<string>>(() => new Set());
   const governanceProposals = (data.governanceProposals ?? []).filter(
     (item) => !decided.has(item.kind + '/' + item.id),
@@ -360,6 +377,7 @@ export function TenantWorks({
   };
   const canView = data.permissions.has('work.view');
   const triage = useProactiveTriage({
+    scope,
     data,
     session,
     ...(notify ? { notify } : {}),
@@ -937,6 +955,29 @@ export function TenantWorks({
     return (
       <>
         <TodoInboxPage
+          teamFilter={
+            <>
+              {scope.filter}
+              {exec.error && (
+                <span role="alert">
+                  {exec.error}
+                  <button onClick={exec.refresh}>重试</button>
+                </span>
+              )}
+            </>
+          }
+          {...(data.permissions.has('budget.release')
+            ? {
+                releases: exec.runtime?.budgetReleases?.filter((r) => r.canDecide) ?? [],
+                initialRelease: query.get('filter') === 'budget_release' ? (query.get('release') ?? '') : null,
+                onRelease: async (id: string, decision: 'approved' | 'rejected', reason: string) => {
+                  await portalApi.decideBudgetRelease(id, decision, reason);
+                  exec.refresh();
+                  refresh();
+                  notify?.(decision === 'approved' ? '已批准放行' : '已拒绝放行', 'success');
+                },
+              }
+            : {})}
           governanceProposals={governanceProposals}
           actorName={data.member}
           onDecideGovernanceProposal={decideGovernance}
@@ -1002,6 +1043,14 @@ export function TenantWorks({
   const work = detail ? workModel(detail) : undefined;
   const creating = path === '/works/new';
   // The initial list reads the browser URL itself. Detail tabs belong to the inspector.
+  const tab = query.get('tab');
+  const special = path === '/works' && (tab === 'queue' || (canTrace && tab === 'traces')) ? tab : '';
+  const extra = {
+    active: special,
+    count: exec.runtime?.dispatchQueue.length,
+    canTrace,
+    open: (tab: string) => navigate(scope.href('/works?tab=' + tab)),
+  };
   const listDestination =
     path === '/works' && !(syncBrowserUrl && destinationRevision === 0) ? destinationQuery : undefined;
   return (
@@ -1013,43 +1062,60 @@ export function TenantWorks({
         inert={!!work || !!editing || !!draft || creating}
         data-editing={!!draft?.edit}
       >
-        <WorkListPage
-          governanceForTeam={governanceForTeam}
-          destinationRevision={destinationRevision}
-          proactive={triage.list}
-          renderWorkTabs={renderWorkTabs}
-          destinationQuery={listDestination}
-          notify={notify}
-          editRevision={editRevision + assistantRevision}
-          shellShortcuts
-          syncListUrl={syncBrowserUrl}
-          onRefresh={refresh}
-          refreshing={busy}
-          activeWorks={data.summary?.activeWorks}
-          onSearch={setQuery}
-          loadMore={loadMore}
-          intervene={data.permissions.has('work.intervene') ? portalApi.intervene : undefined}
-          state={state}
-          memberId={session.user.memberId}
-          memberName={data.member}
-          onEditWork={onEditWork}
-          onCopyWork={onCopyWork}
-          loadContext={loadContext}
-          canViewCost={data.permissions.has('cost.view')}
-          pendingIds={pending.map((t) => t.workId)}
-          onInspectDetail={syncBrowserUrl ? showDetailUrl : undefined}
-          getDecision={getDecision}
-          openTodos={openTodos}
-          {...(canCreate && data.repos.length ? { onCreateWork: startWizard ?? (() => navigate('/works/new')) } : {})}
-          headerAction={
-            !data.repos.length && (
-              <Button size="sm" variant="primary" onClick={openRepos}>
-                前往仓库
-              </Button>
-            )
-          }
-          actions={{ onOpenWorkDetail: openWork }}
-        />
+        {special ? (
+          <>
+            {renderWorkTabs?.(false, (discovery) => extra.open(discovery ? 'proactive' : 'all'), extra)}
+            <ExecutionViews
+              key={special + query.toString()}
+              scope={scope}
+              exec={exec}
+              tab={special}
+              permissions={data.permissions}
+              query={query}
+              navigate={navigate}
+              openWork={openWork}
+            />
+          </>
+        ) : (
+          <WorkListPage
+            teamFilter={scope.filter}
+            governanceForTeam={governanceForTeam}
+            destinationRevision={destinationRevision}
+            proactive={triage.list}
+            renderWorkTabs={renderWorkTabs && ((active, select) => renderWorkTabs(active, select, extra))}
+            destinationQuery={listDestination}
+            notify={notify}
+            editRevision={editRevision + assistantRevision}
+            shellShortcuts
+            syncListUrl={syncBrowserUrl}
+            onRefresh={refresh}
+            refreshing={busy}
+            activeWorks={data.summary?.activeWorks}
+            onSearch={setQuery}
+            loadMore={loadMore}
+            intervene={data.permissions.has('work.intervene') ? portalApi.intervene : undefined}
+            state={state}
+            memberId={session.user.memberId}
+            memberName={data.member}
+            onEditWork={onEditWork}
+            onCopyWork={onCopyWork}
+            loadContext={loadContext}
+            canViewCost={data.permissions.has('cost.view')}
+            pendingIds={pending.map((t) => t.workId)}
+            onInspectDetail={syncBrowserUrl ? showDetailUrl : undefined}
+            getDecision={getDecision}
+            openTodos={openTodos}
+            {...(canCreate && data.repos.length ? { onCreateWork: startWizard ?? (() => navigate('/works/new')) } : {})}
+            headerAction={
+              !data.repos.length && (
+                <Button size="sm" variant="primary" onClick={openRepos}>
+                  前往仓库
+                </Button>
+              )
+            }
+            actions={{ onOpenWorkDetail: openWork }}
+          />
+        )}
       </div>
       {triage.dialog}
       {path === '/works/detail' && !work && (

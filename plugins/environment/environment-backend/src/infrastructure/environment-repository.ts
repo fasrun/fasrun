@@ -577,7 +577,12 @@ export function createEnvironmentRepository(
           .set({
             status: 'revoked',
             certRevokedAt: now,
-            ...(input.clearTeamIds ? { teamIds: [] } : {}),
+            ...(input.clearTeamIds
+              ? {
+                  teamIds: [],
+                  labels: sql`jsonb_set(${executionNode.labels},'{fasrun.revokedTeams}',to_jsonb(${executionNode.teamIds}::text))`,
+                }
+              : {}),
             updatedAt: now,
             version: sql`${executionNode.version} + 1`,
           })

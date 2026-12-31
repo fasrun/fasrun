@@ -185,6 +185,14 @@ export function createInsightQueryService(options: CreateInsightQueryServiceOpti
           executionId: root.executionId ?? traceSpans.find((s) => s.executionId !== null)?.executionId ?? null,
           teamId: root.teamId ?? traceSpans.find((s) => s.teamId !== null)?.teamId ?? null,
           status,
+          timedOut: traceSpans.some((s) =>
+            [
+              s.name,
+              s.attributes['error.type'],
+              s.attributes['fasrun.failure_reason'],
+              ...s.events.map((e) => e.name),
+            ].some((v) => typeof v === 'string' && /timeout|timed.?out|deadline.exceeded|超时/i.test(v)),
+          ),
           startTimeMs,
           endTimeMs,
           durationMs: Math.max(0, endTimeMs - startTimeMs),

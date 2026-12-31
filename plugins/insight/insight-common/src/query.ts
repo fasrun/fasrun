@@ -23,6 +23,7 @@ export interface TraceSearchFilter {
 }
 
 export interface TraceSummary {
+  readonly timedOut?: boolean;
   readonly traceId: string;
   readonly rootSpanName: string;
   readonly orgId: string;

@@ -70,9 +70,9 @@ describe('@fasrun/plugin-insight-web C2 Observable Traces', () => {
           auditInputTokens: 11,
           auditOutputTokens: 7,
           personalSubscriptionCalls: 1,
-          teamApiCalls: trace === traces[0] ? 0 : 1,
+          teamApiCalls: 0,
           teamApiCostUsd: trace === traces[0] ? 0 : 0.42,
-          matched: true,
+          matched: trace === traces[0],
         },
       };
       const { reconciliation, ...legacy } = result;
@@ -98,7 +98,10 @@ describe('@fasrun/plugin-insight-web C2 Observable Traces', () => {
         expect(card?.textContent).toContain('11 / 7');
         if (legacyResponse) expect(card?.textContent).toContain('暂无治理审计数据');
         if (trace === traces[0]) expect(card?.textContent).not.toMatch(/[¥$]/);
-        else expect(card?.textContent).toContain('团队 API $0.42');
+        else {
+          expect(card?.textContent).toContain('团队 API $0.42');
+          expect(card?.textContent).toContain('用量与审计记录不一致');
+        }
       }
     } finally {
       act(() => root.unmount());

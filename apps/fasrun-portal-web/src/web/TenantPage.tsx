@@ -1,3 +1,4 @@
+import { useExecutionScope, useExecutionRuntime } from './ExecutionScope.js';
 import { governanceShortcuts, sameAdminAccess } from './config-window.js';
 import type { ShellToast } from '@fasrun/ui';
 import {
@@ -485,12 +486,16 @@ export function useTenantNotifications(
   };
 }
 
-type DataInput = Pick<Props, 'notify' | 'path' | 'inbox' | 'onSummary' | 'assistantRevision'> & {
-  session: PortalAuthSession | undefined;
-  workId?: string | null;
-  onHomeReady?: Props['onHomeReady'];
-};
+type DataInput = { client?: typeof portalApi } & Pick<
+  Props,
+  'notify' | 'path' | 'inbox' | 'onSummary' | 'assistantRevision'
+> & {
+    session: PortalAuthSession | undefined;
+    workId?: string | null;
+    onHomeReady?: Props['onHomeReady'];
+  };
 function useTenantData({
+  client = portalApi,
   session,
   assistantRevision,
   path,
@@ -524,7 +529,7 @@ function useTenantData({
     if (!data?.workCursor || !session || !signal || signal.aborted || busy) return;
     setBusy(true);
     try {
-      const next = await portalApi.moreWorks(session, data.member, data.workCursor, signal);
+      const next = await client.moreWorks(session, data.member, data.workCursor, signal);
       if (signal.aborted) return;
       if (next.workScopeVersion !== data.workScopeVersion) {
         setResult(undefined);
@@ -548,7 +553,6 @@ function useTenantData({
       !data ||
       busy ||
       (!['/works', '/works/detail', '/todos'].includes(path) &&
-        path !== '/' &&
         (path !== '/admin/integrations' || !data.permissions.has('integration.manage')))
     )
       return;
@@ -563,7 +567,7 @@ function useTenantData({
       }
       // A background tick updates the rows without tearing down the page or drawer.
       pending = true;
-      void portalApi
+      void client
         .refreshWorks(session, data, signal)
         .then((next) => {
           if (signal.aborted) return;
@@ -625,7 +629,7 @@ function useTenantData({
       clearInterval(timer);
       document.removeEventListener('visibilitychange', update);
     };
-  }, [session, path, data, busy, revision, onSummary]);
+  }, [session, path, data, busy, revision, onSummary, client]);
   useEffect(() => {
     if (!session) {
       setResult(undefined);
@@ -638,7 +642,7 @@ function useTenantData({
     const controller = new AbortController();
     pageSignal.current = controller.signal;
     savingRepository.current = false;
-    void (path.startsWith('/admin/') ? adminApi(session) : portalApi)
+    void (path.startsWith('/admin/') ? adminApi(session) : client)
       .load(session, path, workId, controller.signal)
       .then((next) => {
         if (controller.signal.aborted) return;
@@ -680,7 +684,7 @@ function useTenantData({
         if (!controller.signal.aborted) setBusy(false);
       });
     return () => controller.abort();
-  }, [session, path, workId, assistantRevision, revision, onSummary, onHomeReady, notify]);
+  }, [session, path, workId, assistantRevision, revision, onSummary, onHomeReady, notify, client]);
   const runTask: Run = (task) => {
     if (busy) return;
     setBusy(true);
@@ -904,9 +908,32 @@ export function specTaskText(changeDir: string, taskId: string, text: string) {
 export function TenantPage(props: Props) {
   const locale = useFasrunLocale();
   const msg = repositoryMessages(locale);
-  const { session, path, navigate, openWork, inbox } = props;
+  const { path, navigate, openWork, inbox } = props;
+  const scope = useExecutionScope(
+    props.session,
+    path,
+    props.destinationQuery ?? '',
+    props.destinationRevision ?? 0,
+    !!props.syncBrowserUrl,
+  );
+  const { api: client, session } = scope;
+  const input = { ...props, session, client };
   const { data, loadMoreWorks, refreshedAt, loadFailed, busy, run, runRepository, refresh, saveAndRefresh } =
-    useTenantData(isWorkPage(path) ? { ...props, path: '/works', workId: null } : props);
+    useTenantData(isWorkPage(path) ? { ...input, path: '/works', workId: null } : input);
+  const [auto, toggle] = useState(true);
+  const exec = useExecutionRuntime(
+    scope,
+    path,
+    !!data && (path === '/' || path === '/works' || (path === '/todos' && data.permissions.has('budget.release'))),
+    path === '/' ? auto : true,
+  );
+  useEffect(() => {
+    if (!auto || path !== '/') return;
+    const timer = setInterval(() => {
+      if (!document.hidden) refresh();
+    }, 30000);
+    return () => clearInterval(timer);
+  }, [auto, path, refresh]);
   if (!data && !loadFailed) return <PageSkeleton path={path} />;
   if (path === '/notifications' && data)
     return (
@@ -931,8 +958,15 @@ export function TenantPage(props: Props) {
   if (path === '/' && data)
     return (
       <TenantHome
+        scope={scope}
+        exec={exec}
+        auto={auto}
+        toggle={toggle}
         refreshedAt={refreshedAt}
-        onRefresh={refresh}
+        onRefresh={() => {
+          refresh();
+          exec.refresh();
+        }}
         openAssistant={props.openAssistant}
         onOpenQuickCreate={data.permissions.has('work.create') ? props.onOpenQuickCreate : undefined}
         session={session}
@@ -945,7 +979,8 @@ export function TenantPage(props: Props) {
         busy={busy}
         resolve={(todoId, optionId, value, answer, confirmedRisk) =>
           run(async () => {
-            await portalApi.resolve(todoId, optionId, value, answer, confirmedRisk);
+            await client.resolve(todoId, optionId, value, answer, confirmedRisk);
+            exec.refresh();
             return msg('待办已处理');
           })
         }
@@ -956,6 +991,9 @@ export function TenantPage(props: Props) {
       <TenantWorks
         key={JSON.stringify([session.orgId, session.teamId, session.user.memberId, isWorkPage(path) ? '/works' : path])}
         {...props}
+        session={session}
+        scope={scope}
+        exec={exec}
         loadMoreWorks={loadMoreWorks}
         data={data}
         refresh={refresh}
@@ -970,6 +1008,14 @@ export function TenantPage(props: Props) {
     if (!machines) return <p>{msg('当前账号无权查看执行节点。')}</p>;
     return (
       <MemberMachinesPage
+        teamFilter={scope.filter}
+        canSimulate={data.permissions.has('schedule.dispatch') || data.permissions.has('machine.manage')}
+        canAuditNodes={machines.canAuditNodes === true}
+        onAdminAction={async (id, action, reason) => {
+          await client.nodeAction(id, action, reason);
+          refresh();
+          props.notify('节点状态已更新');
+        }}
         {...(onOpenNodeGovernance ? { onOpenNodeGovernance } : {})}
         onOpenWork={openWork}
         nodeTarget={new URLSearchParams(props.destinationQuery || window.location.search).get('node')}
@@ -983,19 +1029,19 @@ export function TenantPage(props: Props) {
         }
         machines={machines.items}
         concurrencyLimits={machines.concurrencyLimits}
-        pollPool={portalApi.machinePool}
+        pollPool={client.machinePool}
         teamOptions={machines.teams}
         availableTeams={machines.teams.map((t) => t.name)}
         policy={machines.versionPolicy}
         npm={machines.npm}
         lanAddress={machines.lanAddress}
-        pollMachines={portalApi.pollMachines}
+        pollMachines={client.pollMachines}
         onRefresh={refresh}
-        onIssueToken={machines.canEnroll ? portalApi.machineJoinToken : undefined}
+        onIssueToken={machines.canEnroll ? client.machineJoinToken : undefined}
         onBudget={
           data.permissions.has('cost.view') && session.teamId
             ? async (signal) => {
-                const row = await portalApi.quota(session, signal);
+                const row = await client.quota(session, signal);
                 if (!row || row.policy.scopeType !== 'team' || row.policy.scopeRefId !== session.teamId) return;
                 const usage =
                   row.teamApiSpendUsd !== undefined && row.policy.currency === 'USD'
@@ -1008,9 +1054,9 @@ export function TenantPage(props: Props) {
               }
             : undefined
         }
-        onRuns={portalApi.machineRuns}
-        onSave={(id, input) => saveAndRefresh(portalApi.machineSave(id, input))}
-        onRemove={(id, rev, reason) => saveAndRefresh(portalApi.machineRemove(id, rev, reason))}
+        onRuns={client.machineRuns}
+        onSave={(id, input) => saveAndRefresh(client.machineSave(id, input))}
+        onRemove={(id, rev, reason) => saveAndRefresh(client.machineRemove(id, rev, reason))}
       />
     );
   }
@@ -1045,8 +1091,8 @@ export function TenantPage(props: Props) {
           {...common}
           key={[session.orgId, session.teamId, session.user.memberId].join('/')}
           report={data.costReport}
-          loadReport={portalApi.costs}
-          {...(data.permissions.has('budget.manage') ? { onSaveBudget: portalApi.saveBudget } : {})}
+          loadReport={client.costs}
+          {...(data.permissions.has('budget.manage') ? { onSaveBudget: client.saveBudget } : {})}
           onOpenWorkDetail={openWork}
         />
       );

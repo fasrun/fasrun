@@ -1,6 +1,6 @@
-import { Input, ExecutionSpinner, ListPageHeader, PageCreateAction, WorkNavigation } from '@fasrun/ui';
+import { ConfirmDialog, Input, ExecutionSpinner, ListPageHeader, PageCreateAction, WorkNavigation } from '@fasrun/ui';
 import { DispatchSimulator } from './DispatchSimulator.js';
-import { Capacity, Executors, Slots, cooling, useMachineTime } from './MachinePresentation.js';
+import { Capacity, Executors, Slots, useMachineTime } from './MachinePresentation.js';
 import type {
   CliManifest,
   InstalledExecutor,
@@ -46,6 +46,7 @@ export interface MachineRun {
   finishedAt: string | null;
 }
 export interface MachineList {
+  canAuditNodes?: boolean;
   concurrencyLimits?: ConcurrencyLimits & ActiveConcurrencySnapshot;
   canEnroll?: boolean;
   lanAddress?: string;
@@ -57,6 +58,11 @@ export interface MachineList {
 import type { ManagedNodeItem } from './types.js';
 
 export interface MemberMachineItem {
+  canDrain?: boolean;
+  canRevoke?: boolean;
+  certRevokedAt?: string | null;
+  originalTeams?: readonly string[];
+  compatible?: boolean;
   readonly nodeId: string;
   executorDetails?: readonly InstalledExecutor[];
   personalQuotaCooldownUntil?: string | null;
@@ -97,7 +103,11 @@ export interface MemberMachinesPageProps {
   readonly nodeTarget?: string | null;
   readonly onOpenWork?: (workId: string, tab?: 'executions', runId?: string) => void;
   concurrencyLimits?: MachineList['concurrencyLimits'];
-  pollPool?: (signal: AbortSignal) => Promise<MachineList>;
+  teamFilter?: React.ReactNode;
+  canSimulate?: boolean;
+  canAuditNodes?: boolean;
+  onAdminAction?: (id: string, action: 'pause' | 'resume' | 'revoke', reason?: string) => Promise<void>;
+  pollPool?: (signal: AbortSignal, includeRevoked?: boolean) => Promise<MachineList>;
   readonly statusSummary?: string;
   readonly teamOptions?: MachineList['teams'];
   readonly policy?: MachineList['versionPolicy'];
@@ -226,6 +236,24 @@ function MachinePool(props: MemberMachinesPageProps) {
   }, []);
   // Legacy consumers pass an unscoped directory. Only show peers explicitly marked as visible by the server.
   const { machines, pollMachines, pollPool } = props;
+  const history = filter === 5 && props.canAuditNodes;
+  const [revoke, confirmRevoke] = useState<MemberMachineItem>();
+  const [pendingAction, acting] = useState(false);
+  const [operationError, fail] = useState('');
+  const [pollError, setError] = useState(false);
+  async function change(n: MemberMachineItem, action: 'pause' | 'resume' | 'revoke') {
+    if (!props.onAdminAction || pendingAction || n.status === 'revoked') return;
+    acting(true);
+    fail('');
+    try {
+      await props.onAdminAction(n.nodeId, action, action === 'revoke' ? '管理员确认强制吊销证书' : undefined);
+      confirmRevoke(undefined);
+    } catch {
+      fail('节点操作失败，请刷新后重试。');
+    } finally {
+      acting(false);
+    }
+  }
   const joining = drawer === 'join';
   const [snapshot, setSnapshot] = useState<{
     source: typeof machines;
@@ -240,8 +268,9 @@ function MachinePool(props: MemberMachinesPageProps) {
       if (document.hidden || pending || (!pollMachines && !pollPool)) return;
       pending = true;
       try {
-        const pool = await pollPool?.(controller.signal);
+        const pool = await pollPool?.(controller.signal, !!history);
         const rows = pool?.items ?? (await pollMachines!(controller.signal));
+        if (!controller.signal.aborted) setError(false);
         if (!controller.signal.aborted)
           setSnapshot({
             source: machines,
@@ -249,12 +278,13 @@ function MachinePool(props: MemberMachinesPageProps) {
             byId: new Map(rows.map((row) => [row.nodeId, row])),
           });
       } catch {
-        // Keep the last actual timestamps on network failures. The clock will keep showing their age.
+        if (!controller.signal.aborted) setError(true);
       } finally {
         pending = false;
       }
     }
     const update = () => void refresh();
+    if (history) update();
     const timer = setInterval(update, 10000);
     document.addEventListener('visibilitychange', update);
     return () => {
@@ -262,10 +292,11 @@ function MachinePool(props: MemberMachinesPageProps) {
       clearInterval(timer);
       document.removeEventListener('visibilitychange', update);
     };
-  }, [machines, pollMachines, pollPool, joining]);
+  }, [machines, pollMachines, pollPool, joining, history]);
   const live = snapshot?.source === machines ? snapshot : undefined;
   const limits = live?.limits ?? props.concurrencyLimits;
-  const nodes = (live && pollPool ? [...live.byId.values()] : machines.map((n) => live?.byId.get(n.nodeId) ?? n))
+  const pool = live && pollPool ? [...live.byId.values()] : machines.map((n) => live?.byId.get(n.nodeId) ?? n);
+  const nodes = pool
     .filter((node) => machineInScope(node, props.currentTeamId))
     .map((m) => (m.owned ? { ...m, ownerName: props.memberDisplayName } : m))
     .filter((m) => m.owned !== undefined || m.ownerName === props.memberDisplayName);
@@ -316,8 +347,18 @@ function MachinePool(props: MemberMachinesPageProps) {
     matches,
     matches.filter(online),
     matches.filter(running),
-    matches.filter((n) => !online(n) || warning(n) || cooling(n, now)),
+    matches.filter((n) => !online(n)),
     matches.filter((n) => n.paused),
+    pool.filter(
+      (n) =>
+        n.status === 'revoked' &&
+        (!group || (group === 1 ? !!n.owned : !n.owned)) &&
+        (!team || inTeam(n, team)) &&
+        [n.nodeCode, n.hostname, n.ownerName, n.certFingerprint]
+          .join(' ')
+          .toLowerCase()
+          .includes(q.trim().toLowerCase()),
+    ),
   ];
   const visible = filters[filter]!.sort((a, b) =>
     sort === 'name'
@@ -381,9 +422,11 @@ function MachinePool(props: MemberMachinesPageProps) {
                 节点准入与版本策略 ↗
               </button>
             )}
-            <button className="btn btn-secondary" onClick={() => setSimulate(true)}>
-              调度匹配预检
-            </button>
+            {props.canSimulate !== false && (
+              <button className="btn btn-secondary" onClick={() => setSimulate(true)}>
+                调度匹配预检
+              </button>
+            )}
             {alertsList.length > 0 && (
               <button className="btn btn-secondary" aria-expanded={alerts} onClick={() => toggle(!alerts)}>
                 <ShieldAlert size={14} />
@@ -442,6 +485,21 @@ function MachinePool(props: MemberMachinesPageProps) {
           )}
         </label>
       </ListPageHeader>
+      {revoke && (
+        <ConfirmDialog
+          title="强制吊销证书"
+          danger
+          confirmLabel="确认吊销"
+          closeDisabled={pendingAction}
+          onClose={() => confirmRevoke(undefined)}
+          onConfirm={() => void change(revoke, 'revoke')}
+        >
+          确认吊销 {revoke.hostname} 的证书？吊销后无法恢复，需重新签发证书并接入。
+          {operationError && <p role="alert">{operationError}</p>}
+        </ConfirmDialog>
+      )}
+      {pollError && <p role="alert">节点列表更新失败，请重试。</p>}
+      {operationError && !revoke && <p role="alert">{operationError}</p>}
       <Capacity nodes={nodes} limits={limits} now={now} team={team ?? props.currentTeamId} />
       {simulate && (
         <DispatchSimulator
@@ -551,169 +609,245 @@ function MachinePool(props: MemberMachinesPageProps) {
               );
             })}
           </div>
-          <div className="tree-pane-foot">机器归属成员，可同时服务多个团队。团队共享节点仅支持只读查看。</div>
+          <div className="tree-pane-foot">机器归属成员，可同时服务多个团队。管理操作按团队授权显示。</div>
         </aside>
         <div className="table-pane">
           <div className="table-toolbar fr-list-filter-row">
+            {props.teamFilter}
+            {props.teamFilter && (
+              <select
+                aria-label="节点归属"
+                value={group}
+                onChange={(e) => {
+                  setGroup(Number(e.target.value));
+                  setTeam(undefined);
+                  reset();
+                }}
+              >
+                <option value={0}>全部</option>
+                <option value={1}>我的</option>
+                <option value={2}>团队共享</option>
+              </select>
+            )}
             <div className="fr-list-filter-tabs" role="group" aria-label="执行节点状态筛选">
-              {['全部', '在线', '执行中', '离线 / 预警', '暂停 / 排空'].map((v, i) => (
-                <button
-                  key={v}
-                  type="button"
-                  aria-pressed={i === filter}
-                  onClick={() => {
-                    setFilter(i);
-                    reset();
-                  }}
-                >
-                  {v}
-                  <span>{filters[i]!.length}</span>
-                </button>
-              ))}
+              {['全部', '在线', '执行中', '离线', '已暂停排空', '已吊销证书'].map((v, i) =>
+                i === 5 && !props.canAuditNodes ? null : (
+                  <button
+                    key={v}
+                    type="button"
+                    aria-pressed={i === filter}
+                    onClick={() => {
+                      setFilter(i);
+                      reset();
+                    }}
+                  >
+                    {v}
+                    {(i !== 5 || history) && <span>{filters[i]!.length}</span>}
+                  </button>
+                ),
+              )}
             </div>
           </div>
           <div className="table-scroll">
-            <table className="node-table">
-              <thead>
-                <tr>
-                  {['节点与归属', '服务的团队', '版本与心跳', '状态', '调用方式与当前负载', '操作'].map((name, i) => (
-                    <th key={name} style={{ width: [27, 17, 18, 10, 17, 11][i] + '%' }}>
-                      {name}
-                    </th>
+            {history ? (
+              <table className="node-table" aria-label="已吊销证书">
+                <thead>
+                  <tr>
+                    <th>节点</th>
+                    <th>原归属</th>
+                    <th>吊销时间</th>
+                    <th>证书指纹</th>
+                    <th>状态</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {rows.map((n) => (
+                    <tr key={n.nodeId}>
+                      <td>
+                        {n.nodeCode} {n.hostname}
+                      </td>
+                      <td>
+                        {n.ownerName} · {(n.originalTeams ?? n.servedTeams).join('、') || '—'}
+                      </td>
+                      <td>{n.certRevokedAt ? new Date(n.certRevokedAt).toLocaleString() : '—'}</td>
+                      <td>{n.certFingerprint ?? '—'}</td>
+                      <td>已吊销</td>
+                    </tr>
                   ))}
-                </tr>
-              </thead>
-              <tbody ref={scroll}>
-                {rows.map((n) => (
-                  <tr key={n.nodeId} className={warning(n) ? 'has-warn' : ''} onClick={() => open({ node: n })}>
-                    <td>
-                      <div className="node-cell">
-                        <span
-                          className={'node-icon-circle ' + (warning(n) ? 'warn' : online(n) ? 'online' : 'offline')}
-                        >
-                          <MachineIcon node={n} />
-                        </span>
-                        <div className="node-main-text">
-                          <div className="node-line-1">
-                            <strong className="node-name mono" title={n.hostname}>
-                              {n.hostname} <code title={n.nodeId}>{n.nodeCode}</code>
-                            </strong>
-                            <span className="node-arch mono">{systemName(n.osArch)}</span>
+                </tbody>
+              </table>
+            ) : (
+              <table className="node-table">
+                <thead>
+                  <tr>
+                    {['节点与归属', '服务的团队', '版本与心跳', '状态', '调用方式与当前负载', '操作'].map((name, i) => (
+                      <th key={name} style={{ width: [27, 17, 18, 10, 17, 11][i] + '%' }}>
+                        {name}
+                      </th>
+                    ))}
+                  </tr>
+                </thead>
+                <tbody ref={scroll}>
+                  {rows.map((n) => (
+                    <tr key={n.nodeId} className={warning(n) ? 'has-warn' : ''} onClick={() => open({ node: n })}>
+                      <td>
+                        <div className="node-cell">
+                          <span
+                            className={'node-icon-circle ' + (warning(n) ? 'warn' : online(n) ? 'online' : 'offline')}
+                          >
+                            <MachineIcon node={n} />
+                          </span>
+                          <div className="node-main-text">
+                            <div className="node-line-1">
+                              <strong className="node-name mono" title={n.hostname}>
+                                {n.hostname} <code title={n.nodeId}>{n.nodeCode}</code>
+                              </strong>
+                              <span className="node-arch mono">{systemName(n.osArch)}</span>
+                            </div>
+                            <div className="node-line-2">
+                              {n.owned === false ? (
+                                <span className="tag-readonly">团队共享 · 只读</span>
+                              ) : (
+                                '机器签发：' + n.ownerName
+                              )}
+                            </div>
+                            <Executors node={n} now={now} />
                           </div>
-                          <div className="node-line-2">
-                            {n.owned === false ? (
-                              <span className="tag-readonly">团队共享 · 只读</span>
-                            ) : (
-                              '机器签发：' + n.ownerName
-                            )}
-                          </div>
-                          <Executors node={n} now={now} />
                         </div>
-                      </div>
-                    </td>
-                    <td>
-                      <div className="team-chips-cell">
-                        {!n.orgShared && (n.teamIds?.length ?? n.servedTeams.length) > 1 && (
-                          <span className="team-badge">共享 {n.teamIds?.length ?? n.servedTeams.length} 个团队</span>
-                        )}
-                        {n.orgShared ? (
-                          <span className="team-badge">组织共享 · 仅团队 API</span>
-                        ) : n.servedTeams.length ? (
-                          n.servedTeams.map((t, i) => (
-                            <span className="team-badge" key={i}>
-                              {t}
-                            </span>
-                          ))
-                        ) : (
-                          '—'
-                        )}
-                      </div>
-                    </td>
-                    <td>
-                      <div className="ver-cell">
-                        <strong className={'ver-main mono' + (warning(n) ? ' warn' : '')}>
-                          节点 {n.version || '—'}
-                        </strong>
-                        <span className={'ver-sub' + (warning(n) ? ' warn' : '')} title={n.lastSeenAt}>
-                          {warning(n) ? (
-                            <>
-                              <AlertTriangle size={10} />
-                              {versionWarning(n, target)}
-                            </>
-                          ) : n.lastSeenAt ? (
-                            <Heartbeat value={n.lastSeenAt} prefix="心跳 " />
-                          ) : (
-                            '未采集心跳'
+                      </td>
+                      <td>
+                        <div className="team-chips-cell">
+                          {!n.orgShared && (n.teamIds?.length ?? n.servedTeams.length) > 1 && (
+                            <span className="team-badge">共享 {n.teamIds?.length ?? n.servedTeams.length} 个团队</span>
                           )}
+                          {n.orgShared ? (
+                            <span className="team-badge">组织共享 · 仅团队 API</span>
+                          ) : n.servedTeams.length ? (
+                            n.servedTeams.map((t, i) => (
+                              <span className="team-badge" key={i}>
+                                {t}
+                              </span>
+                            ))
+                          ) : (
+                            '—'
+                          )}
+                        </div>
+                      </td>
+                      <td>
+                        <div className="ver-cell">
+                          <strong className={'ver-main mono' + (warning(n) ? ' warn' : '')}>
+                            节点 {n.version || '—'} {n.compatible === false ? '需升级' : n.compatible ? '兼容' : ''}{' '}
+                            {n.upgradeHint}
+                          </strong>
+                          <span className={'ver-sub' + (warning(n) ? ' warn' : '')} title={n.lastSeenAt}>
+                            {warning(n) ? (
+                              <>
+                                <AlertTriangle size={10} />
+                                {versionWarning(n, target)}
+                              </>
+                            ) : n.lastSeenAt ? (
+                              <Heartbeat value={n.lastSeenAt} prefix="心跳 " />
+                            ) : (
+                              '未采集心跳'
+                            )}
+                          </span>
+                        </div>
+                      </td>
+                      <td>
+                        <span className="status-inline">
+                          <i
+                            className={
+                              'st-dot ' + (n.paused || warning(n) ? 'paused' : online(n) ? 'online' : 'offline')
+                            }
+                          />
+                          {machineStatus(n).label} {n.paused && ' · 已排空'}
                         </span>
-                      </div>
-                    </td>
-                    <td>
-                      <span className="status-inline">
-                        <i
-                          className={'st-dot ' + (n.paused || warning(n) ? 'paused' : online(n) ? 'online' : 'offline')}
-                        />
-                        {machineStatus(n).label}
-                      </span>
-                    </td>
-                    <td>
-                      <div className="load-cell">
-                        <Slots used={n.activeRuns ?? 0} total={n.maxConcurrency ?? 0} />
-                        <span className={running(n) ? 'load-active' : 'ver-sub'}>
-                          {running(n) && <ExecutionSpinner inline />}
-                          {running(n)
-                            ? '执行中 ' + (n.activeRuns ?? '')
-                            : n.activeRuns === 0 && online(n)
-                              ? '空闲'
-                              : '—'}
-                        </span>
-                        <span
-                          className={
-                            'pill ' +
-                            (n.enabledCallModes.includes('personal_subscription') ? 'pill-purple' : 'pill-neutral')
-                          }
-                        >
-                          {n.enabledCallModes.length === 2
-                            ? '个人订阅 + 团队 API'
-                            : n.enabledCallModes.includes('personal_subscription')
-                              ? '仅个人订阅'
-                              : n.enabledCallModes.length
-                                ? '仅团队 API'
+                      </td>
+                      <td>
+                        <div className="load-cell">
+                          {n.offlineSpoolPendingCount != null && <small>离线待补报 {n.offlineSpoolPendingCount}</small>}
+                          <Slots used={n.activeRuns ?? 0} total={n.maxConcurrency ?? 0} />
+                          <span className={running(n) ? 'load-active' : 'ver-sub'}>
+                            {running(n) && <ExecutionSpinner inline />}
+                            {running(n)
+                              ? '执行中 ' + (n.activeRuns ?? '')
+                              : n.activeRuns === 0 && online(n)
+                                ? '空闲'
                                 : '—'}
-                        </span>
-                      </div>
-                    </td>
-                    <td>
-                      <div className="row-actions-cell">
-                        {canEdit(n) && (
+                          </span>
+                          <span
+                            className={
+                              'pill ' +
+                              (n.enabledCallModes.includes('personal_subscription') ? 'pill-purple' : 'pill-neutral')
+                            }
+                          >
+                            {n.enabledCallModes.length === 2
+                              ? '个人订阅 + 团队 API'
+                              : n.enabledCallModes.includes('personal_subscription')
+                                ? '仅个人订阅'
+                                : n.enabledCallModes.length
+                                  ? '仅团队 API'
+                                  : '—'}
+                          </span>
+                        </div>
+                      </td>
+                      <td>
+                        <div className="row-actions-cell" style={{ flexWrap: 'wrap' }}>
+                          {n.canDrain && props.onAdminAction && (
+                            <button
+                              className="text-action-btn"
+                              disabled={pendingAction}
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                void change(n, n.paused ? 'resume' : 'pause');
+                              }}
+                            >
+                              {n.paused ? '恢复派单' : '排空'}
+                            </button>
+                          )}
+                          {n.canRevoke && props.onAdminAction && (
+                            <button
+                              className="text-action-btn"
+                              disabled={pendingAction}
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                fail('');
+                                confirmRevoke(n);
+                              }}
+                            >
+                              强制吊销证书
+                            </button>
+                          )}
+                          {canEdit(n) && (
+                            <button
+                              className="text-action-btn"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                open({ node: n, edit: true });
+                              }}
+                            >
+                              配置
+                            </button>
+                          )}
                           <button
-                            className="text-action-btn"
+                            className="btn btn-xs btn-secondary"
                             onClick={(e) => {
                               e.stopPropagation();
-                              open({ node: n, edit: true });
+                              open({ node: n });
                             }}
                           >
-                            配置
+                            详情
                           </button>
-                        )}
-                        <button
-                          className="btn btn-xs btn-secondary"
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            open({ node: n });
-                          }}
-                        >
-                          详情
-                        </button>
-                      </div>
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
+                        </div>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            )}
             {!visible.length && (
               <p className="k-empty" data-testid="member-machines-empty">
-                {nodes.length ? '没有匹配的节点' : '暂无可见节点，请接入一台新机器。'}
+                {history ? '暂无已吊销证书' : nodes.length ? '没有匹配的节点' : '暂无可见节点，请接入一台新机器。'}
               </p>
             )}
           </div>

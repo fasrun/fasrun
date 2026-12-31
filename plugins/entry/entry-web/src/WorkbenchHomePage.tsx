@@ -127,6 +127,8 @@ interface HomeCards {
   readonly costs: readonly { repo: string; usd: number }[] | null;
 }
 export interface WorkbenchHomePageProps {
+  executionControls?: React.ReactNode;
+  executionOverview?: React.ReactNode;
   readonly refreshedAt?: number | undefined;
   onRefresh?: (() => void) | undefined;
   openAssistant?: (() => void) | undefined;
@@ -940,7 +942,7 @@ function HomeLayout(props: WorkbenchHomePageProps & { storageKey: string }) {
                 <time dateTime={new Date(props.refreshedAt).toISOString()}>
                   {new Date(props.refreshedAt).toLocaleString(locale, { hour12: false })}
                 </time>{' '}
-                · {msg('每 60 秒自动刷新')}
+                {!props.executionControls && ' · ' + msg('每 60 秒自动刷新')}
               </span>
             )}
             {props.onRefresh && (
@@ -952,6 +954,7 @@ function HomeLayout(props: WorkbenchHomePageProps & { storageKey: string }) {
           </div>
         </div>
         <div className="hb-end hb-row" data-fasrun-page-actions="">
+          {props.executionControls}
           {editing && (
             <>
               <Button
@@ -1029,7 +1032,7 @@ function HomeLayout(props: WorkbenchHomePageProps & { storageKey: string }) {
       )}
       {saveError && <div role="alert">{msg('无法保存卡片布局，请检查浏览器存储权限后重试。')}</div>}
 
-      <Metrics {...props} />
+      {props.executionOverview ?? <Metrics {...props} />}
       <HomeInbox key={state.orgId} {...props} editing={editing} />
       <div className={split ? 'hb-dashboard' : 'hb-grid'}>
         {columns.map((column, i) => (

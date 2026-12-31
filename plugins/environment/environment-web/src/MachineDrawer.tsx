@@ -253,6 +253,16 @@ function Version({ node: n, policy, address }: { node: Node; policy: Options['po
     ],
     ['本机执行器', <InstalledExecutors entries={n.executors} counts={n.executorModelCounts} />],
     ['证书到期', expiryText || '—'],
+    ['版本准入', n.compatible === undefined ? '—' : n.compatible ? '兼容' : '需升级'],
+    [
+      '调用方式',
+      (n.orgShared ? '组织共享 · ' : '') +
+        n.enabledCallModes.map((mode) => (mode === 'team_api' ? '团队 API' : '个人订阅')).join(' · '),
+    ],
+    ['派单状态', n.paused ? '已暂停排空' : '未暂停'],
+    ...(n.canDrain && !n.owned
+      ? ([['离线待补报', n.offlineSpoolPendingCount ?? '未上报']] as [string, ReactNode][])
+      : []),
     ...(n.owned === false
       ? []
       : ([

@@ -214,6 +214,10 @@ export interface DetailedWorkModel extends TicketReference {
 }
 
 export interface DispatchQueueItem {
+  readonly triggerMemberId?: string;
+  readonly executor?: string;
+  readonly canDispatch?: boolean;
+  readonly canObserve?: boolean;
   readonly executionCode?: string;
   readonly id: string;
   readonly orgId: string;
@@ -233,6 +237,8 @@ export interface DispatchQueueItem {
 }
 
 export interface EscalatedTodoAlert {
+  readonly triggerMemberId?: string;
+  readonly canObserve?: boolean;
   readonly workStatus?: string;
   readonly traceId?: string | null;
   readonly workId?: string;
@@ -274,6 +280,10 @@ export interface ExecutionStreamEvent {
 export type ExecutionEventSubscriber = (listener: (event: ExecutionStreamEvent) => void) => () => void;
 
 export interface BudgetReleaseRequestItem {
+  readonly teamSpentUsd?: number;
+  readonly teamLimitUsd?: number;
+  readonly estimatedCostUsd?: number;
+  readonly triggerName?: string;
   readonly id: string;
   readonly orgId: string;
   readonly teamId: string;

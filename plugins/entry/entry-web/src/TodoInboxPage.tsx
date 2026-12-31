@@ -68,7 +68,12 @@ interface InboxObservation {
   confidence: string;
   estimatedCost: string;
 }
+import { BudgetDecision, type InboxRelease } from './BudgetDecision.js';
 export interface TodoInboxPageProps {
+  teamFilter?: React.ReactNode;
+  releases?: readonly InboxRelease[];
+  initialRelease?: string | null;
+  onRelease?: (id: string, decision: 'approved' | 'rejected', reason: string) => Promise<void>;
   readonly governanceForTeam?: (teamId: string) => { onOpenMergeRules?: () => void; onOpenProactiveRules?: () => void };
   readonly onOpenMergeRules?: (() => void) | undefined;
   readonly governanceProposals?: readonly GovernanceProposal[];
@@ -230,6 +235,10 @@ function sourceName(t: TodoItem, w?: TodoWork) {
   return t.title.includes(' · ') ? t.title.split(' · ')[0] : t.title && t.title !== w?.title ? t.title : labels[t.kind];
 }
 export function TodoInboxPage({
+  teamFilter,
+  releases,
+  initialRelease,
+  onRelease,
   governanceForTeam,
   onOpenMergeRules: defaultMergeRules,
   governanceProposals = [],
@@ -263,7 +272,8 @@ export function TodoInboxPage({
   const [observationId, selectObservation] = useState('');
   const discovering = filter === '主动发现';
   const governing = filter === '治理提议';
-  const separate = governing || discovering;
+  const budgeting = filter === '超预算放行' && releases !== undefined;
+  const separate = governing || discovering || budgeting;
   const [proposalId, selectProposal] = useState('');
   useEffect(() => {
     if ((discovering && !proactiveObservations.length) || (governing && !governanceProposals.length)) {
@@ -278,6 +288,22 @@ export function TodoInboxPage({
   const targetId = todoTarget === undefined ? new URLSearchParams(window.location.search).get('todo') : todoTarget;
   const [current, setCurrent] = useState(targetId ?? '');
   const [detail, setDetail] = useState(!!current);
+  const [releaseId, chooseRelease] = useState('');
+  const hasReleases = !!releases;
+  useEffect(() => {
+    if (initialRelease != null && hasReleases) {
+      setFilter('超预算放行');
+      chooseRelease(initialRelease);
+      setDetail(true);
+    }
+  }, [initialRelease, hasReleases]);
+  const approvals = (releases ?? []).filter((b) =>
+    [b.teamName, b.workKey, b.workTitle, b.triggerName, b.requestedByName]
+      .join(' ')
+      .toLowerCase()
+      .includes(query.trim().toLowerCase()),
+  );
+  const approval = releaseId ? approvals.find((b) => b.id === releaseId) : approvals[0];
   const [urgentOnly, setUrgentOnly] = useState(false);
   const [conflict, setConflict] = useState<TodoItem>();
   const [receipts, setReceipts] = useState<Record<string, readonly Receipt[]>>({});
@@ -310,13 +336,16 @@ export function TodoInboxPage({
     return () => clearTimeout(timer);
   }, [feedback]);
   const urgent = (t: TodoItem) => t.escalationLevel > 0 || deadline(t) <= now;
-  const todos = state.todos.filter((t) => t.status !== 'pending' || !receipts[t.id]);
+  const todos = state.todos.filter(
+    (t) => t.status !== 'pending' || (!receipts[t.id] && (!releases || t.kind !== 'release_approval')),
+  );
   const pending = todos.filter((t) => t.status === 'pending');
   const filtered = urgentOnly || filter !== '全部' || Boolean(query.trim());
   const cleared = pending.length === 0 && !filtered;
   const types = [
     ...new Set([
       '全部',
+      ...(releases ? ['超预算放行'] : []),
       ...(proactiveObservations.length ? ['主动发现'] : []),
       ...(governanceProposals.length ? ['治理提议'] : []),
       '待评审',
@@ -752,6 +781,7 @@ export function TodoInboxPage({
       <style>{todoInboxStyles}</style>
       <aside aria-label="收件箱">
         <div className="ib-tools">
+          {teamFilter}
           <div className="ib-line">
             <label className="ib-search field-frame field-search">
               <Search size={14} />
@@ -799,18 +829,24 @@ export function TodoInboxPage({
                 key={type}
                 aria-pressed={type === filter}
                 onClick={() => {
-                  if (type !== filter && (separate || type === '主动发现' || type === '治理提议')) setQuery('');
+                  if (
+                    type !== filter &&
+                    (type === '超预算放行' || separate || type === '主动发现' || type === '治理提议')
+                  )
+                    setQuery('');
                   setFilter(type);
                   resetSelection();
                 }}
               >
                 <span>{type}</span>{' '}
                 <small>
-                  {type === '治理提议'
-                    ? governanceProposals.length
-                    : type === '主动发现'
-                      ? proactiveObservations.length
-                      : pending.filter((t) => type === '全部' || labels[t.kind] === type).length}
+                  {type === '超预算放行'
+                    ? releases?.length
+                    : type === '治理提议'
+                      ? governanceProposals.length
+                      : type === '主动发现'
+                        ? proactiveObservations.length
+                        : pending.filter((t) => type === '全部' || labels[t.kind] === type).length}
                 </small>
               </button>
             ))}
@@ -828,7 +864,33 @@ export function TodoInboxPage({
             </button>
           )}
         </div>
-        {governing ? (
+        {budgeting ? (
+          <div className="ib-list">
+            <div className="ib-pending">
+              {approvals.map((b) => (
+                <button
+                  type="button"
+                  key={b.id}
+                  className="ib-row"
+                  aria-pressed={approval === b}
+                  onClick={() => {
+                    chooseRelease(b.id);
+                    setDetail(true);
+                  }}
+                >
+                  <span className="ib-line">
+                    <span className="ib-tag">超预算放行</span>
+                    {b.workKey}
+                  </span>
+                  <strong className="ib-clip">{b.workTitle}</strong>
+                  <span>
+                    {b.teamName} · {b.triggerName ?? b.requestedByName}
+                  </span>
+                </button>
+              ))}
+            </div>
+          </div>
+        ) : governing ? (
           <div className="ib-list">
             <div className="ib-pending">
               {proposals.map((item) => (
@@ -895,11 +957,13 @@ export function TodoInboxPage({
         <div className="ib-line ib-foot">
           {teamPendingCapacity && <CapacityBar capacity={teamPendingCapacity} />}
           <span>
-            {governing
-              ? '治理提议不计入待决定水位'
-              : discovering
-                ? '主动发现不计入待决定水位'
-                : '待办在对应事项处理后自动完成'}
+            {budgeting
+              ? '超预算放行不计入待决定水位'
+              : governing
+                ? '治理提议不计入待决定水位'
+                : discovering
+                  ? '主动发现不计入待决定水位'
+                  : '待办在对应事项处理后自动完成'}
           </span>
           {onNotifications && (
             <button type="button" onClick={onNotifications}>
@@ -927,7 +991,13 @@ export function TodoInboxPage({
             {feedback}
           </div>
         )}
-        {separate && !proposal && !selected ? (
+        {budgeting ? (
+          approval ? (
+            <BudgetDecision key={approval.id} item={approval} decide={onRelease} />
+          ) : (
+            <p>暂无匹配的超预算放行申请</p>
+          )
+        ) : separate && !proposal && !selected ? (
           <div className="ib-blank">
             <h1>没有匹配的{governing ? '治理提议' : '主动发现线索'}</h1>
             {keyword && (

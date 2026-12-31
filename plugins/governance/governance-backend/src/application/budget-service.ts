@@ -278,6 +278,7 @@ export function createGovernanceBudgetService(options: CreateGovernanceBudgetSer
             'governance.budget.release_requested',
             {
               releaseId: release.id,
+              estimatedCostUsd: input.estimatedCostUsd,
               policyId: policy.id,
               scopeType: policy.scopeType,
               workId: input.workId,

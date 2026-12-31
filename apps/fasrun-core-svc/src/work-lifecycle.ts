@@ -106,6 +106,7 @@ type Dispatch = Parameters<NonNullable<ExecutionSchedulerDeps['onDispatch']>>[0]
 type Resolution = Parameters<NonNullable<CreateTodoNotificationServiceOptions['onTodoResolved']>>[0];
 type Action = 'pause' | 'resume' | 'retry' | 'cancel';
 type Deps = {
+  warn: (fields: { orgId: string; workId: string; runId: string; err: unknown }) => void;
   approveOnGithub: ReturnType<typeof registerGithubOAuth>;
   github: ReturnType<typeof githubClient>;
   archivedDesignIndexService: ArchivedDesignIndexService;
@@ -3434,9 +3435,12 @@ export function createWorkLifecycle(deps: Deps) {
       orgId,
       queued.map((r) => r.workId),
     );
-    for (const r of queued.sort(dispatchOrder(works))) {
-      if (r.queueReason !== 'budget_hold') await change(orgId, r.workId, 'scheduler', newId('evt'), { queued: r.id });
-    }
+    await wakeQueuedRuns(
+      orgId,
+      queued.sort(dispatchOrder(works)),
+      (r) => change(orgId, r.workId, 'scheduler', newId('evt'), { queued: r.id }),
+      deps.warn,
+    );
   }
   return {
     wake,
@@ -3569,4 +3573,20 @@ export function dispatchOrder(works: ReadonlyMap<string, { dispatchPriority?: nu
     (works.get(b.workId)?.dispatchPriority ?? 0) - (works.get(a.workId)?.dispatchPriority ?? 0) ||
     Date.parse(a.createdAt) - Date.parse(b.createdAt) ||
     a.id.localeCompare(b.id);
+}
+
+export async function wakeQueuedRuns<T extends Pick<ExecutionRunRecord, 'id' | 'workId' | 'queueReason'>>(
+  orgId: string,
+  runs: readonly T[],
+  retry: (r: T) => Promise<unknown>,
+  warn: Deps['warn'],
+) {
+  for (const r of runs) {
+    if (r.queueReason === 'budget_hold') continue;
+    try {
+      await retry(r);
+    } catch (err) {
+      warn({ orgId, runId: r.id, workId: r.workId, err });
+    }
+  }
 }

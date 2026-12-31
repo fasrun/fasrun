@@ -786,7 +786,7 @@ export function WorkInspector({
   startFull?: boolean;
   onCopyWork?: ((id: string) => void) | undefined;
   onEditWork?: ((id: string) => void) | undefined;
-  onOpenTraces?: ((workId: string) => void) | undefined;
+  onOpenTraces?: ((workId: string, traceId?: string | null) => void) | undefined;
   onOpenMergeRules?: (() => void) | undefined;
   onInspectDetail?: ((id: string, tab: WorkDetailTabKey, runId?: string) => () => void) | undefined;
   editRevision?: number | undefined;
@@ -1055,8 +1055,8 @@ export function WorkInspector({
   };
   const workAction = (
     <>
-      {runList && onOpenTraces && (
-        <button type="button" onClick={() => onOpenTraces(work.id)}>
+      {onOpenTraces && (
+        <button type="button" onClick={() => onOpenTraces(work.id, ...(trace ? [trace] : []))}>
           查看完整执行链路（Trace）↗
         </button>
       )}

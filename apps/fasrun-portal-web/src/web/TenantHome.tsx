@@ -7,6 +7,8 @@ import { WORK_STATUS_CODES, type WorkStatusCode } from '@fasrun/ui';
 import type { PortalAuthSession } from '../auth.js';
 import { livePaths, type TenantData, type Work } from './api/portal-api.js';
 
+import { RuntimeOverview } from './RuntimeOverview.js';
+import type { ExecutionScope, ExecutionRuntime } from './ExecutionScope.js';
 type HomeState = WorkbenchHomePageProps['state'];
 export function statusOf(status: string): WorkStatusCode {
   return (
@@ -22,6 +24,10 @@ export function gateStatus(work: Work, pendingKind?: string): WorkStatusCode | u
 }
 
 interface TenantHomeProps {
+  scope: ExecutionScope;
+  exec: ExecutionRuntime;
+  auto: boolean;
+  toggle: (on: boolean) => void;
   refreshedAt?: number | undefined;
   onRefresh: () => void;
   openAssistant?: (() => void) | undefined;
@@ -43,6 +49,10 @@ interface TenantHomeProps {
   busy: boolean;
 }
 export function TenantHome({
+  scope,
+  exec,
+  auto,
+  toggle,
   refreshedAt,
   onRefresh,
   openAssistant,
@@ -144,6 +154,15 @@ export function TenantHome({
   const canAnswer = data.permissions.has('work.answer');
   return (
     <WorkbenchHomePage
+      executionControls={
+        <>
+          {scope.filter}
+          <button type="button" className="hb-link" aria-pressed={auto} onClick={() => toggle(!auto)}>
+            {auto ? '每 30 秒刷新 · 暂停' : '恢复自动刷新'}
+          </button>
+        </>
+      }
+      executionOverview={<RuntimeOverview scope={scope} exec={exec} data={data} navigate={navigate} />}
       state={state}
       refreshedAt={refreshedAt}
       onRefresh={onRefresh}

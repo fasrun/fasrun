@@ -137,7 +137,7 @@ it('B11 filters visible machines, paginates, loads bounded history and only edit
     const filters = '[aria-label="执行节点状态筛选"] button';
     expect(container.querySelectorAll(filters)).toHaveLength(5);
     await click(filters + ':last-child');
-    expect(container.querySelector(filters + '[aria-pressed=true]')?.textContent).toBe('暂停 / 排空1');
+    expect(container.querySelector(filters + '[aria-pressed=true]')?.textContent).toBe('已暂停排空1');
     expect(container.querySelectorAll('tbody tr')).toHaveLength(1);
     expect(container.querySelector('tbody')?.textContent).toContain('machine-11');
     await click(filters + ':first-child');
@@ -1020,3 +1020,93 @@ it('offers node governance only when enabled and links node codes to the live ma
     unmount();
   }
 });
+
+it.each(['member', 'team_lead', 'org_admin'])(
+  'uses per-node management grants and read-only revoked history for %s',
+  async (role) => {
+    const admin = role === 'org_admin',
+      managed = role !== 'member';
+    const shared = {
+      ...XINGHE_MEMBER_OWNED_MACHINES[0]!,
+      nodeId: 'shared',
+      owned: false,
+      teamIds: ['team'],
+      enabledCallModes: ['team_api'] as const,
+      canDrain: managed,
+      canRevoke: admin,
+      paused: false,
+      offlineSpoolPendingCount: 7,
+    };
+    const personal = {
+      ...shared,
+      nodeId: 'personal',
+      canDrain: admin,
+      enabledCallModes: ['personal_subscription'] as const,
+    };
+    const op = vi.fn(() => Promise.resolve());
+    const pool = vi.fn(() =>
+      Promise.resolve({
+        items: [
+          shared,
+          personal,
+          {
+            ...shared,
+            nodeId: 'deleted',
+            hostname: 'retired-host',
+            status: 'revoked' as const,
+            certFingerprint: 'fp123',
+            originalTeams: ['原团队'],
+          },
+        ],
+        teams: [],
+        versionPolicy: { minSupportedVersion: '1.0.0' },
+      }),
+    );
+    const { container, unmount } = renderElement(
+      <MemberMachinesPage
+        orgName="研发"
+        memberDisplayName="管理员"
+        availableTeams={[]}
+        machines={[shared, personal]}
+        canSimulate={managed}
+        canAuditNodes={managed}
+        onAdminAction={op}
+        pollPool={pool}
+      />,
+    );
+    const buttons = (label: string) => [...container.querySelectorAll('button')].filter((b) => b.textContent === label);
+    try {
+      expect(buttons('排空')).toHaveLength(admin ? 2 : managed ? 1 : 0);
+      expect(buttons('强制吊销证书')).toHaveLength(admin ? 2 : 0);
+      expect(buttons('调度匹配预检')).toHaveLength(managed ? 1 : 0);
+      if (!managed) {
+        expect(buttons('已吊销证书')).toHaveLength(0);
+        return;
+      }
+      await act(async () => {
+        buttons('排空')[0]!.click();
+        await Promise.resolve();
+      });
+      expect(op).toHaveBeenCalledWith('shared', 'pause', undefined);
+      if (admin) {
+        act(() => buttons('强制吊销证书')[0]!.click());
+        expect(op).toHaveBeenCalledTimes(1);
+        expect(document.body.textContent).toContain('吊销后无法恢复');
+        await act(async () => {
+          [...document.querySelectorAll('button')].find((b) => b.textContent === '确认吊销')!.click();
+          await Promise.resolve();
+        });
+        expect(op).toHaveBeenCalledWith('shared', 'revoke', expect.any(String));
+      }
+      await act(async () => {
+        buttons('已吊销证书')[0]!.click();
+        await Promise.resolve();
+      });
+      expect(pool).toHaveBeenCalledWith(expect.any(AbortSignal), true);
+      expect(container.querySelector('tbody')?.textContent).toContain('fp123');
+      expect(container.querySelector('tbody button')).toBeNull();
+    } finally {
+      unmount();
+    }
+  },
+);

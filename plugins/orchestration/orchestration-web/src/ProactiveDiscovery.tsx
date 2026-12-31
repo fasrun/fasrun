@@ -30,6 +30,7 @@ export function inboxObservation(o: ProactiveObservationRecord) {
 }
 
 export interface ProactiveDiscoveryProps {
+  readonly teamFilter?: React.ReactNode;
   observations: ProactiveObservationRecord[];
   flows?: { id: string; name: string }[];
   canManageProactive: boolean;
@@ -100,6 +101,7 @@ function ObservationStats({
 }
 
 export function ProactiveDiscovery({
+  teamFilter,
   observations,
   flows = [],
   canManageProactive,
@@ -248,6 +250,7 @@ export function ProactiveDiscovery({
           </div>
           <div className="wl-flex wl-controls">
             <span className="wl-total">共 {rows.length} 项</span>
+            {teamFilter}
             {!canManageProactive && <small>仅团队负责人或组织管理员可转工作或忽略</small>}
             <WorkListOptions
               grouped={grouped}

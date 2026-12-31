@@ -41,7 +41,14 @@ export interface WorkListPageProps {
   readonly intervene?: ((id: string, action: ListAction) => Promise<void>) | undefined;
   readonly onSearch?: (query: string) => void;
   readonly proactive?: ProactiveDiscoveryProps | undefined;
-  readonly renderWorkTabs?: ((active: boolean, select: (discovery: boolean) => void) => React.ReactNode) | undefined;
+  readonly teamFilter?: React.ReactNode;
+  readonly renderWorkTabs?:
+    | ((
+        active: boolean,
+        select: (discovery: boolean) => void,
+        extra?: { active: string; count: number | undefined; canTrace: boolean; open: (tab: string) => void },
+      ) => React.ReactNode)
+    | undefined;
   readonly destinationRevision?: number | undefined;
   readonly destinationQuery?: string | undefined;
   readonly syncListUrl?: boolean | undefined;
@@ -184,6 +191,7 @@ export function WorkListPage({
   intervene,
   proactive,
   renderWorkTabs,
+  teamFilter,
   destinationQuery,
   destinationRevision,
   syncListUrl,
@@ -213,7 +221,7 @@ export function WorkListPage({
     () => new URLSearchParams(syncListUrl && typeof window !== 'undefined' ? window.location.search : destinationQuery),
   );
   const initialScope = initial.get('scope');
-  const status = initial.get('status');
+  const status = initial.get('status') === 'running' ? 'executing' : initial.get('status');
   const selectedTab =
     initial.get('listTab') ?? initial.get('tab') ?? (status === 'pending_review' ? 'review' : (status ?? 'all'));
   const [query, setQuery] = useState(initial.get('q') ?? '');
@@ -228,7 +236,7 @@ export function WorkListPage({
   useEffect(() => {
     if (destinationQuery === undefined) return;
     const next = new URLSearchParams(destinationQuery);
-    const requested = next.get('tab');
+    const requested = next.get('tab') ?? (next.get('status') === 'running' ? 'executing' : next.get('status'));
     if (requested === 'proactive') {
       setDiscovery({ target: next.get('observation') });
     } else {
@@ -607,7 +615,7 @@ export function WorkListPage({
     setDiscovery(active ? { target: null } : null);
     reset();
   }
-  const workTabs = proactive && renderWorkTabs?.(discovering, selectDiscovery);
+  const workTabs = renderWorkTabs?.(discovering, selectDiscovery);
   const views = (
     <div className="wl-flex wl-views">
       <div
@@ -670,6 +678,7 @@ export function WorkListPage({
           <h1 className="wl-heading wl-sr">主动发现</h1>
           {!renderWorkTabs && <header className="wl-header">{views}</header>}
           <ProactiveDiscovery
+            teamFilter={teamFilter}
             key={JSON.stringify([discovery.target, destinationRevision])}
             {...proactive}
             grouped={grouped}
@@ -760,6 +769,7 @@ export function WorkListPage({
             <span className="wl-total" title={scopeHelp}>
               共 {filtered.length} 项
             </span>
+            {teamFilter}
             <span className="wl-sub wl-sr">{scopeHelp}</span>
             <WorkListOptions
               grouped={grouped}

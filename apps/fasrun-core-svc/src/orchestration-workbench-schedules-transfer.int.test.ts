@@ -600,7 +600,7 @@ describe('Orchestration Workbench, Scheduled Task Rules, Offboarding Transfer & 
     const unrelated = await queueRun(wb3.work.id, 22);
     const runtime = (token: string, teamId?: string) =>
       server.inject({
-        url: '/api/entry/v1/admin-runtime' + (teamId ? '?teamId=' + teamId : ''),
+        url: '/api/entry/v1/admin-runtime' + (teamId ? '?workbench=1&overview=1&teamId=' + teamId : ''),
         headers: { authorization: 'Bearer ' + token },
       });
     const reorderRes = await server.inject({
@@ -625,8 +625,8 @@ describe('Orchestration Workbench, Scheduled Task Rules, Offboarding Transfer & 
         .json<{ dispatchQueue: { id: string }[] }>()
         .dispatchQueue.filter((r) => [held.id, unrelated.id].includes(r.id)),
     ).toMatchObject([
-      { id: unrelated.id, dispatchPriority: 2, released: true, priority: 'P1' },
-      { id: held.id, dispatchPriority: 1, released: true, priority: 'P1' },
+      { id: unrelated.id, dispatchPriority: 2, released: true, priority: 'P2' },
+      { id: held.id, dispatchPriority: 1, released: false, priority: 'P2' },
     ]);
     expect((await runtime('tok-bob')).statusCode).toBe(403);
     const orderedWorksRes = await server.inject({
@@ -655,6 +655,8 @@ describe('Orchestration Workbench, Scheduled Task Rules, Offboarding Transfer & 
       requestId: 'req-budget-policy',
     });
 
+    const capacity = () => host.todoNotificationService.checkTeamPendingDecisionCapacity(orgA.id, teamCore.id, 'human');
+    const before = (await capacity()).pendingCount;
     const evalRes = await host.governanceBudgetService.evaluateExecutionBudget({
       orgId: orgA.id,
       teamId: teamCore.id,
@@ -669,6 +671,7 @@ describe('Orchestration Workbench, Scheduled Task Rules, Offboarding Transfer & 
     });
     expect(evalRes.action).toBe('require_release');
     expect(evalRes.releaseId).toBeTruthy();
+    expect((await capacity()).pendingCount).toBe(before);
 
     const reviewer = await directoryRepo.createMember({
       orgId: orgA.id,
@@ -711,8 +714,15 @@ describe('Orchestration Workbench, Scheduled Task Rules, Offboarding Transfer & 
     tokens.set('tok-scoped-lead', { memberId: scopedLead.id, orgId: orgA.id });
     expect((await runtime('tok-scoped-lead', teamCore.id)).statusCode).toBe(200);
     expect((await runtime('tok-scoped-lead', otherTeam.id)).statusCode).toBe(403);
-    expect((await runtime('tok-lead', otherTeam.id)).json()).toMatchObject({
+    const scoped = (await runtime('tok-lead', otherTeam.id)).json<{
+      completedToday: number;
+      capacities: { teamId: string; pendingCount: number }[];
+    }>();
+    expect(scoped.completedToday).toBeTypeOf('number');
+    expect(scoped.capacities[0]?.pendingCount).toBeTypeOf('number');
+    expect(scoped).toMatchObject({
       teamId: otherTeam.id,
+      capacities: [{ teamId: otherTeam.id }],
       dispatchQueue: [],
       budgetReleases: [],
     });

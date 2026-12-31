@@ -340,6 +340,7 @@ export function createGovernanceRepository(database: OrgScopedDatabaseService): 
           .orderBy(desc(budgetRelease.createdAt), desc(budgetRelease.id));
         return rows.map(({ release, details }) => ({
           ...toBudgetRelease(release),
+          ...(typeof details?.estimatedCostUsd === 'number' ? { estimatedCostUsd: details.estimatedCostUsd } : {}),
           ...(typeof details?.projectedSpendUsd === 'number' ? { projectedSpendUsd: details.projectedSpendUsd } : {}),
           ...(typeof details?.monthlyLimit === 'number' ? { monthlyLimitUsd: details.monthlyLimit } : {}),
         }));

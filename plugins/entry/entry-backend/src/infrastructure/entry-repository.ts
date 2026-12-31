@@ -23,7 +23,7 @@ import {
 } from '@fasrun/plugin-entry-common';
 import type { NotificationQuery, NotificationScope } from '@fasrun/plugin-entry-node';
 import { notificationPatterns, type NotificationCounts } from '@fasrun/plugin-entry-common';
-import { isNotNull, or, and, inArray, desc, eq, isNull, lt, lte, sql } from 'drizzle-orm';
+import { ne, isNotNull, or, and, inArray, desc, eq, isNull, lt, lte, sql } from 'drizzle-orm';
 import {
   notification,
   notificationOutbox,
@@ -538,7 +538,14 @@ export function createEntryTodoNotificationRepository(
         const rows = await tx
           .select({ id: todoItem.id })
           .from(todoItem)
-          .where(and(eq(todoItem.orgId, orgId), eq(todoItem.teamId, teamId), eq(todoItem.status, 'pending')));
+          .where(
+            and(
+              eq(todoItem.orgId, orgId),
+              eq(todoItem.teamId, teamId),
+              eq(todoItem.status, 'pending'),
+              ne(todoItem.kind, 'release_approval'),
+            ),
+          );
         return rows.length;
       });
     },

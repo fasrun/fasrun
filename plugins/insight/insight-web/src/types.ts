@@ -42,6 +42,8 @@ export interface TraceAuditReconciliation {
 }
 
 export interface ObservableTraceModel extends TicketReference {
+  readonly triggerMemberId?: string | undefined;
+  readonly timedOut?: boolean | undefined;
   nodeCode?: string | null;
   readonly spanCount?: number;
   readonly auditEvents?: readonly {

@@ -437,7 +437,9 @@ it.each(['light', 'dark'] as const)(
             memberId: active.user.memberId,
             effective: { permissions: active.permissions.map((permission) => ({ permission, allowed: true })) },
           });
+        if (path.endsWith('/metrics/gates')) return respond({ sampleCount: 2, p95WaitMs: 3000, avgWaitMs: 2000 });
         if (path.endsWith('/traces')) {
+          if (url.includes('fromMs=')) return respond({ items: [] });
           if (traceFailure) return Promise.resolve(new Response(null, { status: 503 }));
           return respond({
             items: [
@@ -489,9 +491,11 @@ it.each(['light', 'dark'] as const)(
               : [],
             escalations: [],
             teamBacklogs: [],
-            running: 1,
+            running: works.length ? 1 : 0,
+            operational: true,
+            completedToday: 0,
             failed: 0,
-            waiting: 2,
+            waiting: pending ? 1 : 0,
           });
         if (path.endsWith('/workbench-summary')) {
           const matching = active.orgId === org.orgId;
@@ -1096,6 +1100,19 @@ it.each(['light', 'dark'] as const)(
           'observe.view',
         ],
       };
+      await render('/works');
+      const section = (label: string) =>
+        [...el.querySelectorAll<HTMLButtonElement>('.works-toolbar button')].find((b) =>
+          b.textContent?.startsWith(label),
+        );
+      await press(section('排队与调度'));
+      expect(location.search).toContain('tab=queue');
+      expect(el.querySelector('table[aria-label="排队与调度"]')).toBeTruthy();
+      await press(section('执行链路'));
+      expect(location.search).toContain('tab=traces');
+      expect(el.textContent).toContain('关卡等待 P95 3 秒');
+      await press(section('工作管理'));
+      expect(el.querySelector('.execution-grid')).toBeNull();
       await render('/admin/dispatch');
       expect(nav()).toEqual(expected);
       expect(get('page-admin-dispatch')).toBeTruthy();
@@ -1887,7 +1904,8 @@ it.each(['light', 'dark'] as const)(
         await Promise.resolve();
       });
       expect(get('page-member-machines')?.textContent).toContain('runner-orders');
-      for (const label of ['调度匹配预检', '排空中', 'Codex 1', '1/3', '3/23', '共享 2 个团队'])
+      expect(get('page-member-machines')?.textContent).not.toContain('调度匹配预检');
+      for (const label of ['排空中', 'Codex 1', '1/3', '3/23', '共享 2 个团队'])
         expect(get('page-member-machines')?.textContent).toContain(label);
       for (const page of ['analytics', 'costs', 'activity']) {
         await act(async () => {
@@ -1939,9 +1957,9 @@ it.each(['light', 'dark'] as const)(
       expect(get('page-member-machines')).toBeNull();
       await press(el.querySelector('.fr-drawer-close'));
       expect(el.querySelector('.hb-brand')).toBeNull();
-      expect(get('workbench-count-definition')?.textContent).toContain('每 60 秒自动刷新');
+      expect(el.textContent).toContain('每 30 秒刷新');
       expect(el.querySelector('.hb-greeting .hb-online')).toBeTruthy();
-      await press(get('kpi-running')!.querySelector<HTMLButtonElement>('.hb-metric'));
+      await press(get('kpi-running-value')!.closest('button'));
       expect(el.querySelector('.wl-grid')).toBeTruthy();
       expect(new URLSearchParams(location.search).get('tab')).toBe('executing');
       await render('/');
@@ -2777,6 +2795,8 @@ it('scopes proactive links and actions to the workbench without coupling discove
     act(() => {
       root.render(
         <TenantWorks
+          scope={{ session, api: portalApi, teams: [], token: 'all', filter: <></>, href: (path) => path }}
+          exec={{ runtime: undefined, error: undefined, refresh }}
           key={path}
           data={data}
           session={
@@ -3019,6 +3039,8 @@ it('loads only reviewable proposals with independent failure handling and sends 
       act(() =>
         root.render(
           <TenantWorks
+            scope={{ session, api: portalApi, teams: [], token: 'all', filter: <></>, href: (path) => path }}
+            exec={{ runtime: undefined, error: undefined, refresh }}
             data={data}
             session={session}
             busy={false}

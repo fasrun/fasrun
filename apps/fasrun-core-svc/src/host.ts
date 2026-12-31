@@ -2615,6 +2615,19 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
   function inNodeScope(n: ExecutionNodeRecord, scope: Awaited<ReturnType<typeof managementScopeFor>>['dispatch']) {
     return scope.all || (scope.any && (orgSharedNode(n) || n.teamIds.some((id) => scope.includes(id))));
   }
+  type Management = Awaited<ReturnType<typeof managementScopeFor>>;
+  const revokedNode = (n: ExecutionNodeRecord) => !!n.certRevokedAt || n.status === 'revoked';
+  // Removed nodes lose their team IDs. Never infer organization sharing from an empty historical assignment.
+  function managesNode(n: ExecutionNodeRecord, { nodeManagement: scope, orgAdmin }: Management) {
+    if (!scope.any) return false;
+    if (orgAdmin) return inNodeScope(n, scope);
+    return (
+      n.teamIds.length > 0 &&
+      n.teamIds.every((id) => scope.includes(id)) &&
+      n.enabledCallModes.includes('team_api') &&
+      !n.enabledCallModes.includes('personal_subscription')
+    );
+  }
   async function machineScope(request: FastifyRequest) {
     const principal = request.fasrunPrincipal!;
     const { orgId } = principal,
@@ -2650,7 +2663,14 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
   for (const listPath of [machinePath, '/api/environment/v1/nodes'])
     assembled.server.get(listPath, machineAccess('List owned and shared execution nodes'), async (request, reply) => {
       if (!request.fasrunPrincipal) return reply.status(401).send();
-      const { orgId, memberId, visible, teams, visibleIds } = await machineScope(request);
+      const scope = await machineScope(request);
+      const { orgId, memberId, visible } = scope;
+      const manage = await managementScopeFor(request);
+      const teams =
+        manage.orgAdmin && !scope.admin
+          ? (await identityDirectoryRepo.listTeams(orgId)).filter((t) => !t.deactivatedAt)
+          : scope.teams;
+      const visibleIds = teams.filter((t) => !scope.teamId || t.id === scope.teamId).map((t) => t.id);
       const [nodes, members, usage] = await Promise.all([
         environmentRepository.listNodes(orgId),
         identityDirectoryRepo.listMembers(orgId),
@@ -2660,14 +2680,11 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
       // After a Core restart the watchdog has no session for nodes that never reconnect.
       const now = nodeGrpcCfg?.clock?.().getTime() ?? Date.now();
       const heartbeatTimeout = nodeGrpcCfg?.heartbeatTimeoutMs ?? DEFAULT_HEARTBEAT_TIMEOUT_MS;
-      const manage =
-        (request.query as { includeRevoked?: string }).includeRevoked === '1'
-          ? await managementScopeFor(request)
-          : undefined;
-      const visibleNodes = nodes.filter(
-        (n) =>
-          visible(n) ||
-          !!(manage && (n.certRevokedAt || n.status === 'revoked') && inNodeScope(n, manage.nodeManagement)),
+      const history = (request.query as { includeRevoked?: string }).includeRevoked === '1';
+      const visibleNodes = nodes.filter((n) =>
+        revokedNode(n)
+          ? history && managesNode(n, manage)
+          : visible(n) || (manage.orgAdmin && inNodeScope(n, manage.nodeManagement)),
       );
       const tasks = new Map<string, string[]>();
       await Promise.all(
@@ -2687,6 +2704,8 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
           }),
       );
       const items = visibleNodes.map((n) => {
+        const manages = managesNode(n, manage);
+        const revoked = revokedNode(n);
         const owned = n.ownerMemberId === memberId;
         const policy = evaluateNodeVersionPolicy(n.nodeVersion, versionPolicy);
         const stale = n.status === 'online' && !hasFreshHeartbeat(n.lastSeenAt, now, heartbeatTimeout);
@@ -2743,7 +2762,34 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
           osArch: [n.labels['os'], n.labels['arch']].filter(Boolean).join('/'),
           teamIds,
           servedTeams: teamIds.map((id) => teams.find((t) => t.id === id)!.name),
+          compatible: policy.compatible,
+          canDrain: manages && !revoked,
+          canRevoke: manages && manage.orgAdmin && !revoked,
+          ...(manages
+            ? {
+                certRevokedAt: n.certRevokedAt,
+                ...(revoked && manage.orgAdmin
+                  ? {
+                      originalTeams: teams
+                        .filter(
+                          (t) =>
+                            n.teamIds.includes(t.id) || n.labels['fasrun.revokedTeams']?.includes(JSON.stringify(t.id)),
+                        )
+                        .map((t) => t.name),
+                    }
+                  : {}),
+                ...(revoked
+                  ? {
+                      certFingerprint:
+                        'sha256:' + createHash('sha256').update(n.certFingerprint).digest('hex').slice(0, 16),
+                    }
+                  : {}),
+                mtlsCertExpiresAt: n.labels['fasrun.certExpiresAt'],
+                offlineSpoolPendingCount: nodeGrpcServer?.nodeTelemetry(orgId, n.id)?.offlineSpoolPendingCount ?? null,
+              }
+            : {}),
           orgShared:
+            !revoked &&
             !n.teamIds.length &&
             n.enabledCallModes.includes('team_api') &&
             !n.enabledCallModes.includes('personal_subscription'),
@@ -2777,6 +2823,7 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
         versionPolicy: (await distribution.release()).nodeVersionPolicy,
         npm: distribution.npm,
         ...(lanAddress ? { lanAddress } : {}),
+        canAuditNodes: manage.nodeManagement.any,
         canEnroll: !!enrollment,
       };
     });
@@ -2822,7 +2869,8 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
       if (!principal) return reply.status(401).send();
       const { orgId } = principal;
       const actorId = principal.memberId ?? principal.principalId;
-      const { orgAdmin, nodeManagement: dispatch } = await managementScopeFor(request);
+      const management = await managementScopeFor(request);
+      const { orgAdmin, nodeManagement: dispatch } = management;
       if (!dispatch.any) return reply.status(403).send();
       const { nodeId } = request.params as { nodeId: string };
       const body = request.body as { action?: unknown; reason?: unknown } | null;
@@ -2836,16 +2884,7 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
         typeof body?.reason === 'string' && body.reason.trim() ? body.reason.trim() : '管理员执行节点操作 ' + action;
       const node = await environmentRepository.findNodeById(orgId, nodeId);
       if (!node) return reply.status(404).send();
-      if (
-        !inNodeScope(node, dispatch) ||
-        (!orgAdmin &&
-          (action === 'revoke' ||
-            !node.teamIds.length ||
-            !node.teamIds.every((id) => dispatch.includes(id)) ||
-            !node.enabledCallModes.includes('team_api') ||
-            node.enabledCallModes.includes('personal_subscription')))
-      )
-        return reply.status(403).send();
+      if (!managesNode(node, management) || (action === 'revoke' && !orgAdmin)) return reply.status(403).send();
       if (node.certRevokedAt || node.status === 'revoked') return reply.status(409).send();
       const ctx = { orgId, actorId, requestId: request.id };
       if (action === 'revoke') {
@@ -3037,7 +3076,12 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
         const run = t.executionId ? runs.get(t.executionId) : undefined;
         return {
           ...(work && (work.teamId ?? null) === t.teamId
-            ? { workKey: work.workKey, workTitle: work.title, ...workTicket(work.sourceEventKey, refs.get(t.workId!)) }
+            ? {
+                triggerMemberId: work.triggerMemberId,
+                workKey: work.workKey,
+                workTitle: work.title,
+                ...workTicket(work.sourceEventKey, refs.get(t.workId!)),
+              }
             : {}),
           ...(run && (run.teamId ?? null) === t.teamId && (!t.workId || run.workId === t.workId)
             ? { executionCode: run.executionCode, nodeCode: run.nodeCode }
@@ -5153,11 +5197,17 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
       const requested = (request.body as { teamId?: unknown } | undefined)?.teamId;
       if (requested !== undefined && (typeof requested !== 'string' || !scope.visibleIds.includes(requested)))
         return false;
+      const dispatch = permission === 'schedule.dispatch' ? (await managementScopeFor(request)).dispatch : undefined;
       const rows = await orchestrationRepository.workLabels(scope.orgId, ids);
       const teams = new Set<string | null>();
       for (const id of ids) {
         const work = rows.get(id);
-        if (!work || (requested !== undefined && requested !== work.teamId) || !canViewWork(work, scope)) return false;
+        if (
+          !work ||
+          (requested !== undefined && requested !== work.teamId) ||
+          !(dispatch ? dispatch.includes(work.teamId) : canViewWork(work, scope))
+        )
+          return false;
         teams.add(work.teamId ?? null);
       }
       for (const team of teams) if (!(await allowedInScope(request, permission, team))) return false;
@@ -7541,13 +7591,21 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
       if (filter !== undefined && (typeof filter !== 'string' || !filter.trim())) return reply.status(422).send();
       if (selected && filter && selected !== filter) return reply.status(403).send();
       const teamId = filter ?? selected;
-      const { dispatch, observe, release } = await managementScopeFor(request, teamId);
+      const management = await managementScopeFor(request, teamId);
+      const { dispatch, observe, release } = management;
       const operational = dispatch.any || observe.any;
-      if (!operational && !release.any) return reply.status(403).send({ status: 403, code: 'identity.forbidden' });
+      const wb = (request.query as { workbench?: string }).workbench === '1';
+      const memberScope =
+        wb && !release.any && (await allowedInScope(request, 'work.view', teamId))
+          ? await machineScope(request)
+          : undefined;
+      const personal = !!memberScope && (!teamId || memberScope.visibleIds.includes(teamId));
+      if (!operational && !release.any && !personal)
+        return reply.status(403).send({ status: 403, code: 'identity.forbidden' });
       const sees = (id?: string | null) => dispatch.includes(id) || observe.includes(id);
       const now = nodeGrpcCfg?.clock?.().getTime() ?? Date.now();
       const [allRuns, allNodes, teams, limits, allPending, requests, policies] = await Promise.all([
-        operational
+        operational || personal
           ? environmentRepository.listOperationalRuns(orgId, teamId ?? undefined, new Date(now - 86400000))
           : [],
         operational ? environmentRepository.listNodes(orgId) : [],
@@ -7556,17 +7614,73 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
         operational
           ? todoNotificationService.listTodos({ orgId, status: 'pending', ...(teamId ? { teamId } : {}) })
           : [],
-        governanceRepo.listBudgetReleases(orgId, 'pending'),
+        operational || release.any ? governanceRepo.listBudgetReleases(orgId, 'pending') : [],
         governanceRepo.listBudgetPolicies(orgId),
       ]);
-      const nodes = allNodes.filter((n) => inNodeScope(n, dispatch) || inNodeScope(n, observe));
-      const runs = allRuns.filter((r) => sees(r.teamId));
+      const nodes = allNodes.filter((n) =>
+        revokedNode(n) ? managesNode(n, management) : inNodeScope(n, dispatch) || inNodeScope(n, observe),
+      );
+      const mine = personal
+        ? await orchestrationRepository.workLabels(
+            orgId,
+            allRuns.filter((r) => !sees(r.teamId)).map((r) => r.workId),
+          )
+        : new Map<string, never>();
+      const runs = allRuns.filter(
+        (r) =>
+          sees(r.teamId) ||
+          (personal &&
+            mine.get(r.workId)?.triggerMemberId === memberId &&
+            mine.get(r.workId)?.teamId === r.teamId &&
+            (!r.teamId || memberScope?.visibleIds.includes(r.teamId))),
+      );
       const pending = allPending.filter((t) => sees(t.teamId));
       const releaseTeam = await releaseTeams(orgId, requests);
       const visibleReleases = requests.filter(
         (r) => sees(releaseTeam.get(r.id)) || release.includes(releaseTeam.get(r.id)),
       );
       const policyById = new Map(policies.map((p) => [p.id, p]));
+      const usage =
+        wb && (release.any || (operational && (await allowedInScope(request, 'cost.view', teamId))))
+          ? await governanceBudgetService.listBudgetUsageSummaries(orgId)
+          : [];
+      const budgets = usage
+        .filter(
+          ({ policy: p }) =>
+            p.scopeType === 'team' && p.currency === 'USD' && (release.includes(p.scopeRefId) || sees(p.scopeRefId)),
+        )
+        .map(({ policy: p, teamApiSpendUsd }) => ({
+          teamId: p.scopeRefId,
+          limit: p.monthlyLimit,
+          spent: teamApiSpendUsd,
+        }));
+      const dashboard = (request.query as { overview?: string }).overview === '1';
+      const relevantTeams = teams.filter(
+        (t) =>
+          !t.deactivatedAt && (!teamId || teamId === t.id) && (sees(t.id) || memberScope?.visibleIds.includes(t.id)),
+      );
+      const completedToday =
+        dashboard && (operational || personal)
+          ? await orchestrationRepository.countCompletedToday(
+              orgId,
+              relevantTeams.map((t) => t.id),
+              (await identityDirectoryRepo.getOrganization(orgId))?.timezone || 'UTC',
+            )
+          : undefined;
+      const capacities = dashboard
+        ? await Promise.all(
+            relevantTeams.map(async (t) => {
+              const value = await todoNotificationService.checkTeamPendingDecisionCapacity(orgId, t.id, 'human');
+              return {
+                teamId: t.id,
+                teamName: t.name,
+                pendingCount: value.pendingCount,
+                pendingLimit: value.maxPendingDecisions,
+                proactivePaused: value.pendingCount >= value.maxPendingDecisions,
+              };
+            }),
+          )
+        : undefined;
       const teamNames = new Map(teams.map((t) => [t.id, t.name]));
       const queued = runs.filter((r) => r.status === 'queued');
       const works = await orchestrationRepository.workLabels(orgId, [
@@ -7592,7 +7706,7 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
           ...new Set([
             ...nodes.map((n) => n.ownerMemberId),
             ...escalated.flatMap((t) => t.escalatedToMemberIds),
-            ...visibleReleases.map((r) => r.requestedBy),
+            ...visibleReleases.flatMap((r) => [r.requestedBy, works.get(r.workId)?.triggerMemberId ?? r.requestedBy]),
           ]),
         ]),
       ]);
@@ -7605,7 +7719,8 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
           if (key.startsWith('trace:') && typeof value === 'string') traceByRun.set(key.slice(6), value);
       }
       const byTeam = new Map<string, number>();
-      for (const todo of pending) byTeam.set(todo.teamId, (byTeam.get(todo.teamId) ?? 0) + 1);
+      for (const todo of pending)
+        if (todo.kind !== 'release_approval') byTeam.set(todo.teamId, (byTeam.get(todo.teamId) ?? 0) + 1);
       return {
         orgId,
         memberId,
@@ -7613,11 +7728,13 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
         running: runs.filter((r) => r.status === 'running').length,
         failed: runs.filter((r) => r.status === 'failed').length,
         waiting: pending.length,
+        ...(wb ? { budgets, completedToday, capacities, operational } : {}),
         pendingBudgetReleaseCount: visibleReleases.length,
         budgetReleases: visibleReleases.map((r) => {
           const work = works.get(r.workId);
           const id = releaseTeam.get(r.id) ?? '';
           const policy = policyById.get(r.budgetPolicyId);
+          const budget = budgets.find((b) => b.teamId === id);
           return {
             id: r.id,
             orgId,
@@ -7628,6 +7745,10 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
             workKey: work?.workKey ?? r.workId,
             workTitle: work?.title ?? '—',
             requestedByName: memberNames.get(r.requestedBy) ?? r.requestedBy,
+            triggerName: work && memberNames.get(work.triggerMemberId),
+            ...(release.includes(id || null)
+              ? { teamSpentUsd: budget?.spent, teamLimitUsd: budget?.limit, estimatedCostUsd: r.estimatedCostUsd }
+              : {}),
             policyScopeLabel: policy ? budgetScopeNames[policy.scopeType] + '预算' : '—',
             projectedSpendUsd: r.projectedSpendUsd ?? null,
             monthlyLimitUsd: r.monthlyLimitUsd ?? policy?.monthlyLimit ?? null,
@@ -7636,7 +7757,7 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
             canDecide: release.includes(id || null),
           };
         }),
-        dispatchQueue: queue.map((run) => {
+        dispatchQueue: queue.map((run, index) => {
           const work = works.get(run.workId);
           return {
             orgId,
@@ -7649,8 +7770,12 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
             workTitle: work?.title ?? '',
             executionId: run.id,
             dispatchPriority: work?.dispatchPriority ?? 0,
-            released: (work?.dispatchPriority ?? 0) > 0,
-            priority: (work?.dispatchPriority ?? 0) > 0 ? 'P1' : work?.scheduleRuleId ? 'P3' : 'P2',
+            released: index === 0 && (work?.dispatchPriority ?? 0) > 0,
+            priority: work?.scheduleRuleId ? 'P3' : 'P2',
+            triggerMemberId: work?.triggerMemberId,
+            executor: run.executorKey,
+            canDispatch: dispatch.includes(run.teamId),
+            canObserve: observe.includes(run.teamId),
             traceId: traceByRun.get(run.id) ?? null,
             queueReason: run.queueReason ?? '—',
             queuedDurationMs: Math.max(0, now - Date.parse(run.createdAt)),
@@ -7671,6 +7796,8 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
           escalationLevel: t.escalationLevel,
           workStatus: works.get(t.workId)?.status,
           traceId: traceByRun.get(latest.get(t.workId)?.id ?? '') ?? null,
+          triggerMemberId: works.get(t.workId)?.triggerMemberId,
+          canObserve: observe.includes(t.teamId),
           escalatedTo: t.escalatedToMemberIds.map((id) => memberNames.get(id) ?? id).join('、'),
           overdueDurationMs: t.deadlineAt ? Math.max(0, now - Date.parse(t.deadlineAt)) : 0,
         })),
@@ -9277,6 +9404,7 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
     } else if (reference?.kind === 'ticket') return readSource(orchestrationRepository, lifecycleStorage, work);
   }
   const lifecycle = createWorkLifecycle({
+    warn: (fields) => logger.warn(fields, 'environment.queue_item_wakeup_failed'),
     approveOnGithub,
     archivedDesignIndexService,
     notificationsFor,

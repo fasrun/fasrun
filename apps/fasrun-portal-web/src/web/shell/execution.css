@@ -1,0 +1,118 @@
+.execution-grid .ex-tools {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+  padding: 12px 16px;
+}
+.execution-grid .ex-tools :is(select, input, button) {
+  border: 1px solid var(--fasrun-border-default, #d9dee6);
+  border-radius: 3px;
+  background: transparent;
+  color: inherit;
+  height: 30px;
+  padding: 0 9px;
+}
+.execution-grid > table {
+  width: 100%;
+  border-collapse: collapse;
+  text-align: left;
+  font-size: 13px;
+}
+.execution-grid > table th,
+.execution-grid > table td {
+  padding: 10px 16px;
+  border-bottom: 1px solid var(--fasrun-border-default, #e3e7ed);
+}
+.execution-grid > table th {
+  background: var(--bg-subtle, #f7f9fb);
+  white-space: nowrap;
+}
+.execution-grid > table td button,
+.execution-grid p button {
+  color: var(--brand-600, #225ee7);
+  margin-right: 8px;
+}
+.execution-grid button:disabled {
+  opacity: 0.55;
+}
+.execution-grid h3,
+.execution-grid > p {
+  margin: 16px;
+}
+.execution-grid button {
+  cursor: pointer;
+}
+.ex-overview {
+  display: grid;
+  gap: 10px;
+  margin-bottom: 14px;
+}
+.ex-overview > div {
+  display: grid;
+  gap: 10px;
+  grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+}
+.ex-overview article,
+.ex-overview .ex-kpi {
+  background: var(--fasrun-bg-surface, #fff);
+  border: 1px solid var(--fasrun-border-default, #e3e7ed);
+  padding: 14px 16px;
+  border-radius: 4px;
+}
+.ex-overview button {
+  display: block;
+  font: inherit;
+  text-align: left;
+  color: inherit;
+  cursor: pointer;
+}
+.ex-overview button:hover {
+  color: var(--brand-600, #155eef);
+}
+.ex-overview strong {
+  display: block;
+  font-size: 24px;
+  font-weight: 600;
+}
+.ex-overview article button {
+  padding: 5px 0;
+  width: 100%;
+}
+.ex-overview progress {
+  height: 7px;
+  display: block;
+  width: 100%;
+  accent-color: #2464ed;
+}
+.ex-overview aside {
+  padding: 10px;
+  background: #fff6df;
+  color: #914800;
+}
+.ex-overview aside button {
+  display: inline;
+  margin-left: 10px;
+}
+.ex-team {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 13px;
+  white-space: nowrap;
+}
+.ex-team select {
+  color: inherit;
+  background: var(--fasrun-bg-surface);
+  border: 1px solid var(--fasrun-border-default);
+  border-radius: 3px;
+  height: 30px;
+  max-width: 168px;
+  padding: 0 8px;
+}
+.ex-overview article {
+  overflow-wrap: anywhere;
+}
+.execution-grid button:disabled {
+  cursor: not-allowed;
+}

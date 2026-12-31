@@ -445,12 +445,17 @@ const attentionBySession = new WeakMap<
   }
 >();
 
-async function loadWorkbenchSummary(session: PortalAuthSession, signal: AbortSignal, home = false) {
+async function loadWorkbenchSummary(
+  session: PortalAuthSession,
+  signal: AbortSignal,
+  home = false,
+  get: ReturnType<typeof scopedRequest> = request,
+) {
   const scope = JSON.stringify([session.orgId, session.user.memberId, session.teamId]);
   const cached = attentionBySession.get(session);
   const fresh = cached?.scope === scope && cached.expires > Date.now();
   const query = home || !fresh ? '?overview=1&weekStart=' + weekStart(new Date()).getTime() : '';
-  const result = await request<WorkbenchSummary>(entry + 'workbench-summary' + query, signal);
+  const result = await get<WorkbenchSummary>(entry + 'workbench-summary' + query, signal);
   if (!result || !sameScope(session, result)) return result;
   if (result.overview && !signal.aborted) {
     const { failed24h, backlog, incompatibleNodes } = result.overview;
@@ -890,6 +895,14 @@ export const platformApi = {
     });
   },
 };
+async function loadQuota(request: ReturnType<typeof scopedRequest>, session: PortalAuthSession, signal: AbortSignal) {
+  const { items } = await request<{ items: BudgetUsage[] }>('/api/governance/v1/budgets', signal);
+  const visible = items.filter(({ policy }) => policy.orgId === session.orgId && policy.monthlyLimit > 0);
+  const row =
+    visible.find(({ policy }) => policy.scopeType === 'team' && policy.scopeRefId === session.teamId) ??
+    visible.find(({ policy }) => policy.scopeType === 'organization' && policy.scopeRefId === session.orgId);
+  return row && Number.isFinite(row.usagePct) ? row : undefined;
+}
 const createPortalApi = (request: ReturnType<typeof scopedRequest>) => ({
   async verifyOrganizationAudit(orgId: string, signal: AbortSignal) {
     const platform = orgId === PLATFORM_ORG_ID;
@@ -1022,8 +1035,12 @@ const createPortalApi = (request: ReturnType<typeof scopedRequest>) => ({
   },
   visit: (entityType: string, entityId: string, entityTitle: string) =>
     request('/api/entry/v1/search/recent', undefined, { entityType, entityId, entityTitle }),
-  searchTraces: (session: PortalAuthSession, filter: Parameters<typeof searchTraces>[2], signal: AbortSignal) =>
-    searchTraces(session, <T>(url: string) => request<T>(url, signal), filter),
+  searchTraces: (
+    session: PortalAuthSession,
+    filter: Parameters<typeof searchTraces>[2],
+    signal: AbortSignal,
+    fromMs?: number,
+  ) => searchTraces(session, <T>(url: string) => request<T>(url, signal), filter, fromMs),
   loadTrace: (id: string, signal: AbortSignal) =>
     request<TraceDetailResponse>('/api/insight/v1/traces/' + encodeURIComponent(id), signal),
   analytics: (offset: number | DateRange, signal: AbortSignal) =>
@@ -1035,30 +1052,29 @@ const createPortalApi = (request: ReturnType<typeof scopedRequest>) => ({
     request<void>('/api/governance/v1/budgets', undefined, policy),
   adminLists: (session: PortalAuthSession, signal: AbortSignal) =>
     adminLists(session, <T>(url: string) => request<T>(url, signal)),
-  async runtime(session: PortalAuthSession, signal: AbortSignal) {
-    const row = await request<Runtime>(entry + 'admin-runtime', signal);
+  gateMetrics: (signal: AbortSignal) =>
+    request<{ sampleCount: number; p95WaitMs: number; avgWaitMs: number }>('/api/insight/v1/metrics/gates', signal),
+  async runtime(session: PortalAuthSession, signal: AbortSignal, workbench?: 'home' | 'list') {
+    const row = await request<Runtime>(
+      entry + 'admin-runtime' + (workbench ? '?workbench=1' + (workbench === 'home' ? '&overview=1' : '') : ''),
+      signal,
+    );
     if (row.orgId !== session.orgId || row.memberId !== session.user.memberId || row.teamId !== session.teamId)
       throw Error('组织范围已更改，请刷新页面。');
     return row;
   },
-  decideBudgetRelease: (releaseId: string, decision: 'approved' | 'rejected') =>
+  decideBudgetRelease: (releaseId: string, decision: 'approved' | 'rejected', reason?: string) =>
     request<{ dispatched: boolean }>('/api/orchestration/v1/dispatch/budget-release', undefined, {
       releaseId,
       decision,
+      ...(reason?.trim() ? { reason: reason.trim() } : {}),
     }),
   reorder: (orderedWorkIds: string[]) =>
     request('/api/orchestration/v1/dispatch/reorder', undefined, { orderedWorkIds }),
   summary: (signal: AbortSignal, session?: PortalAuthSession) =>
     session ? loadWorkbenchSummary(session, signal) : request<WorkbenchSummary>(entry + 'workbench-summary', signal),
 
-  async quota(session: PortalAuthSession, signal: AbortSignal) {
-    const { items } = await request<{ items: BudgetUsage[] }>('/api/governance/v1/budgets', signal);
-    const visible = items.filter(({ policy }) => policy.orgId === session.orgId && policy.monthlyLimit > 0);
-    const row =
-      visible.find(({ policy }) => policy.scopeType === 'team' && policy.scopeRefId === session.teamId) ??
-      visible.find(({ policy }) => policy.scopeType === 'organization' && policy.scopeRefId === session.orgId);
-    return row && Number.isFinite(row.usagePct) ? row : undefined;
-  },
+  quota: (session: PortalAuthSession, signal: AbortSignal) => loadQuota(request, session, signal),
   proposeLevel: (policy: Policy, level: string) =>
     request(policyUrl + '/proposals', undefined, {
       targetPolicyId: policy.id,
@@ -1193,7 +1209,7 @@ const createPortalApi = (request: ReturnType<typeof scopedRequest>) => ({
         permissions.has('integration.manage') && path === '/admin/open-access',
       ),
       home && insights && permissions.has('cost.view')
-        ? portalApi.quota(session, signal).catch(() => undefined)
+        ? loadQuota(request, session, signal).catch(() => null)
         : undefined,
       view && (path === '/machines' || home)
         ? get<MachineList>('/api/environment/v1/machines').catch((error: unknown) => {
@@ -1208,7 +1224,7 @@ const createPortalApi = (request: ReturnType<typeof scopedRequest>) => ({
           })
         : undefined,
       view && !path.startsWith('/admin/')
-        ? loadWorkbenchSummary(session, signal, home).catch(() => undefined)
+        ? loadWorkbenchSummary(session, signal, home, request).catch(() => undefined)
         : undefined,
       insights && path === '/insights/analytics'
         ? get<PersonalAnalyticsPageProps['report']>(insightUrl('analytics'))
@@ -1283,7 +1299,8 @@ const createPortalApi = (request: ReturnType<typeof scopedRequest>) => ({
       activity,
       costReport: costs,
       ...repositories,
-      budget,
+      budget: budget ?? undefined,
+      ...(budget === null ? { budgetUnavailable: true } : {}),
       machines:
         machines && session.teamId
           ? { ...machines, items: machines.items.filter((n) => machineInScope(n, session.teamId)) }
@@ -1357,7 +1374,10 @@ const createPortalApi = (request: ReturnType<typeof scopedRequest>) => ({
   machineRuns: async (id: string, signal: AbortSignal) =>
     (await request<{ items: MachineRun[] }>('/api/environment/v1/machines/' + encodeURIComponent(id) + '/runs', signal))
       .items,
-  machinePool: (signal: AbortSignal) => request<MachineList>('/api/environment/v1/machines', signal),
+  machinePool: (signal: AbortSignal, includeRevoked = false) =>
+    request<MachineList>('/api/environment/v1/machines' + (includeRevoked ? '?includeRevoked=1' : ''), signal),
+  nodeAction: (id: string, action: 'pause' | 'resume' | 'revoke', reason?: string) =>
+    request('/api/environment/v1/nodes/' + encodeURIComponent(id) + '/admin-action', undefined, { action, reason }),
   pollMachines: async (signal: AbortSignal) =>
     (await request<MachineList>('/api/environment/v1/machines', signal)).items,
   machineJoinToken: (teamId: string | null) =>
@@ -1589,6 +1609,14 @@ const createPortalApi = (request: ReturnType<typeof scopedRequest>) => ({
     request<NotificationItem>(entry + 'notifications/' + encodeURIComponent(id) + '/read', undefined, {}),
 });
 export const portalApi = createPortalApi(request);
+// Bind requests to the page selection. Never mutate the cookie or another tab's workbench scope.
+export const workbenchApi = (session: PortalAuthSession) =>
+  createPortalApi(
+    scopedRequest({
+      ...scopeHeaders(session, 'workbench'),
+      'x-fasrun-workbench-team': session.teamId ?? 'all',
+    }),
+  );
 export const adminApi = (session: PortalAuthSession) => createPortalApi(configRequest(session));
 export type TenantData = Awaited<ReturnType<typeof portalApi.load>>;
 

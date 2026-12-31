@@ -1350,6 +1350,34 @@ it('TC-ONB-001 bootstraps isolated tenants, pins GitHub specs and admits direct 
           revokedBy: memberId,
         });
       }
+      const removedB = await register('removed-b', '1', secondTeam.id, true);
+      const personalA = await register('removed-personal', '2', teamId);
+      for (const [nodeId, digit] of [
+        [removedB, '1'],
+        [personalA, '2'],
+      ] as const) {
+        await core.environmentRepository.revokeNodeCertificate({
+          orgId,
+          nodeId,
+          certFingerprint: 'sha256:' + digit.repeat(64),
+          reason: 'test',
+          revokedBy: memberId,
+          clearTeamIds: nodeId === removedB,
+        });
+      }
+      async function history(actor: string, path: string) {
+        const data = await request<{ items?: { nodeId: string }[]; nodes?: { nodeId: string }[] }>(
+          path,
+          undefined,
+          actor,
+        );
+        return (data.nodes ?? data.items ?? []).map((n) => n.nodeId);
+      }
+      for (const path of ['environment/v1/machines?includeRevoked=1', 'entry/v1/admin-runtime']) {
+        const restricted = await history(lead, path);
+        for (const id of [removedB, personalA, sharedId, privateId]) expect(restricted).not.toContain(id);
+        expect(await history(memberId, path)).toEqual(expect.arrayContaining([removedB, personalA]));
+      }
       const managedId = await register('team-managed', 'f', teamId, true);
       const adminAction = (id: string, actor: string, action: string) =>
         api.inject({

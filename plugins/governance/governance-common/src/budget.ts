@@ -101,6 +101,7 @@ export interface BudgetEvaluationResult {
 }
 
 export interface BudgetReleaseRecord {
+  readonly estimatedCostUsd?: number;
   readonly projectedSpendUsd?: number;
   readonly monthlyLimitUsd?: number;
   readonly id: string;

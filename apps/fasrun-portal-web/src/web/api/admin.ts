@@ -22,6 +22,16 @@ export interface Runtime extends Pick<
   orgId: string;
   memberId: string;
   teamId: string | null;
+  operational?: boolean;
+  completedToday?: number;
+  capacities?: readonly {
+    teamId: string;
+    teamName: string;
+    pendingCount: number;
+    pendingLimit: number;
+    proactivePaused: boolean;
+  }[];
+  budgets?: readonly { teamId: string; spent: number; limit: number }[];
   running: number;
   failed: number;
   waiting: number;
@@ -31,6 +41,8 @@ export interface Runtime extends Pick<
 type Get = <T>(url: string) => Promise<T>;
 type Row<T> = NonNullable<T> extends readonly (infer U)[] ? U : never;
 interface Trace {
+  triggerMemberId?: string;
+  timedOut?: boolean;
   spanCount: number;
   orgId: string;
   teamId: string | null;
@@ -85,10 +97,14 @@ export async function searchTraces(
   session: PortalAuthSession,
   get: Get,
   filter?: { key: 'workId' | 'executionId' | 'traceId' | 'q'; value: string },
+  fromMs?: number,
 ): Promise<InsightTracesStateSnapshot['traces']> {
-  if (!session.permissions.includes('observe.view')) return [];
   const { orgId, label, team, list } = adminScope(session, get);
-  const suffix = filter ? (team ? '&' : '?') + filter.key + '=' + encodeURIComponent(filter.value) : '';
+  const suffix = filter
+    ? (team ? '&' : '?') + filter.key + '=' + encodeURIComponent(filter.value)
+    : fromMs
+      ? (team ? '&' : '?') + 'fromMs=' + fromMs
+      : '';
   const traces = await list<Trace>('/api/insight/v1/traces' + team + suffix);
   return traces.map((t) => ({
     orgId,
@@ -105,6 +121,8 @@ export async function searchTraces(
     workTitle: t.workTitle ?? t.rootSpanName,
     executionId: t.executionId ?? '',
     executionCode: t.executionCode ?? '—',
+    triggerMemberId: t.triggerMemberId,
+    timedOut: t.timedOut,
     rootOperation: t.rootSpanName,
     spanCount: t.spanCount,
     status: t.status === 'unset' ? 'running' : t.status === 'error' ? 'error' : 'ok',

@@ -19,6 +19,7 @@ const textAttribute = (value: unknown) => (typeof value === 'string' ? value : '
 type TraceStatusFilter = 'all' | 'error' | 'running' | 'ok';
 
 export interface AdminTracesPageProps {
+  embedded?: boolean;
   readonly onOpenWork?: (workId: string) => void;
   readonly state: InsightTracesStateSnapshot;
   readonly actions?: InsightTracesActions;
@@ -33,6 +34,7 @@ const TRACE_STATUS_META = {
 } as const;
 
 export function AdminTracesPage({
+  embedded,
   onOpenWork,
   state,
   actions,
@@ -177,6 +179,7 @@ export function AdminTracesPage({
         }
         walk(data.rootSpans, 0);
         const check = data.reconciliation;
+        const hasTeamUsage = (check?.teamApiCalls ?? 0) > 0 || (check?.teamApiCostUsd ?? 0) > 0;
         const personal = check?.personalSubscriptionCalls ?? data.usage?.personalSubscriptionCalls ?? 0;
         const team = check?.teamApiCalls ?? data.usage?.teamApiCalls ?? 0;
         show({
@@ -188,8 +191,8 @@ export function AdminTracesPage({
                   outputTokens: check?.otelOutputTokens ?? data.usage.outputTokens,
                   auditInputTokens: check?.auditInputTokens ?? null,
                   auditOutputTokens: check?.auditOutputTokens ?? null,
-                  callMode: team > 0 ? 'team_api' : 'personal_subscription',
-                  ...(check && team > 0 ? { teamApiCostUsd: check.teamApiCostUsd } : {}),
+                  callMode: hasTeamUsage || team > 0 ? 'team_api' : 'personal_subscription',
+                  ...(check && hasTeamUsage ? { teamApiCostUsd: check.teamApiCostUsd } : {}),
                   matched: check?.matched ?? null,
                   summary:
                     (!check ? '暂无治理审计数据' : check.matched ? '核对一致' : '用量与审计记录不一致') +
@@ -246,15 +249,17 @@ export function AdminTracesPage({
       data-testid="page-admin-traces"
       style={{ display: 'grid', gridTemplateColumns: 'minmax(0, 1fr)', gap: 'var(--fasrun-space-4)', minWidth: 0 }}
     >
-      <header style={{ display: 'grid', gap: '4px' }}>
-        <h1 style={{ margin: 0, fontSize: '22px', fontWeight: 700, color: 'var(--fasrun-color-text-primary)' }}>
-          可观测执行链路
-        </h1>
-        <p style={{ margin: 0, fontSize: '13px', color: 'var(--fasrun-color-text-muted)' }}>
-          统计口径：当前范围（{state.orgName} · {state.teamName}）内的调用链路，严格按 observe.view
-          与组织/团队范围隔离（Jaeger v3 / VictoriaLogs 兼容）
-        </p>
-      </header>
+      {!embedded && (
+        <header style={{ display: 'grid', gap: '4px' }}>
+          <h1 style={{ margin: 0, fontSize: '22px', fontWeight: 700, color: 'var(--fasrun-color-text-primary)' }}>
+            可观测执行链路
+          </h1>
+          <p style={{ margin: 0, fontSize: '13px', color: 'var(--fasrun-color-text-muted)' }}>
+            统计口径：当前范围（{state.orgName} · {state.teamName}）内的调用链路，严格按 observe.view
+            与组织/团队范围隔离（Jaeger v3 / VictoriaLogs 兼容）
+          </p>
+        </header>
+      )}
 
       {/* Filter Bar */}
       <div style={{ display: 'flex', flexWrap: 'wrap', gap: 'var(--fasrun-space-3)', alignItems: 'center' }}>
@@ -283,30 +288,31 @@ export function AdminTracesPage({
         </div>
 
         <div style={{ display: 'flex', flexWrap: 'wrap', gap: '6px' }}>
-          {statusChips.map((chip) => {
-            const active = statusFilter === chip.key;
-            return (
-              <button
-                key={chip.key}
-                type="button"
-                data-testid={`traces-filter-${chip.key}`}
-                aria-pressed={active}
-                onClick={() => setStatusFilter(chip.key)}
-                style={{
-                  padding: '6px 12px',
-                  borderRadius: 'var(--fasrun-radius-full)',
-                  border: active ? '1px solid var(--fasrun-color-accent)' : '1px solid var(--fasrun-color-border)',
-                  backgroundColor: active ? 'var(--fasrun-color-accent)' : 'var(--fasrun-color-surface)',
-                  color: active ? 'var(--fasrun-color-accent-contrast)' : 'var(--fasrun-color-text-secondary)',
-                  fontSize: '12px',
-                  fontWeight: 600,
-                  cursor: 'pointer',
-                }}
-              >
-                {chip.label}
-              </button>
-            );
-          })}
+          {!embedded &&
+            statusChips.map((chip) => {
+              const active = statusFilter === chip.key;
+              return (
+                <button
+                  key={chip.key}
+                  type="button"
+                  data-testid={`traces-filter-${chip.key}`}
+                  aria-pressed={active}
+                  onClick={() => setStatusFilter(chip.key)}
+                  style={{
+                    padding: '6px 12px',
+                    borderRadius: 'var(--fasrun-radius-full)',
+                    border: active ? '1px solid var(--fasrun-color-accent)' : '1px solid var(--fasrun-color-border)',
+                    backgroundColor: active ? 'var(--fasrun-color-accent)' : 'var(--fasrun-color-surface)',
+                    color: active ? 'var(--fasrun-color-accent-contrast)' : 'var(--fasrun-color-text-secondary)',
+                    fontSize: '12px',
+                    fontWeight: 600,
+                    cursor: 'pointer',
+                  }}
+                >
+                  {chip.label}
+                </button>
+              );
+            })}
         </div>
       </div>
 

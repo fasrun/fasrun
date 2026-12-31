@@ -395,6 +395,7 @@ function toolbarFor(path: string) {
 }
 
 function workspaceRoute(path: string) {
+  if (path === '/costs') return '/insights/costs';
   return path === '/admin/adapters' ? '/admin/plugins' : path;
 }
 function LiveAbout({ home }: { home: () => void }) {
@@ -1143,11 +1144,12 @@ function Workspace({
             'tab',
             'status',
             'filter',
+            'release',
           ])
             params.delete(key);
           if (live || adminRoute || admin) {
             params.delete('org');
-            params.delete('team');
+            if (!isWorkPage(currentPath) || !isWorkPage(normalized)) params.delete('team');
             if (adminRoute && destinationOrg !== orgId) params.set('org', destinationOrg);
             if (withinTeam && destinationTeam) params.set('team', destinationTeam);
           }
@@ -1170,7 +1172,7 @@ function Workspace({
             const previous = new URLSearchParams(window.location.search);
             for (const name of ['repo', 'q']) if (previous.has(name)) params.set(name, previous.get(name)!);
             const status = previous.get('listTab') ?? (currentPath === '/works' ? previous.get('tab') : null);
-            if (status) params.set('tab', status);
+            if (status && !['queue', 'traces'].includes(status)) params.set('tab', status);
             params.delete('listTab');
           }
           incoming.forEach((value, key) => params.set(key, value));
@@ -3829,14 +3831,16 @@ function Workspace({
                             destinationRevision={destinationRevision}
                             renderWorkTabs={
                               toolbar === 'works' && workTabsTarget && !scopePending
-                                ? (discovering, select) =>
+                                ? (discovering, select, extra) =>
                                     createPortal(
                                       <>
                                         <button
                                           type="button"
                                           data-testid="work-section-list"
-                                          className={!discovering ? 'works-toolbar-current' : undefined}
-                                          aria-current={!discovering ? 'page' : undefined}
+                                          className={
+                                            !discovering && !extra?.active ? 'works-toolbar-current' : undefined
+                                          }
+                                          aria-current={!discovering && !extra?.active ? 'page' : undefined}
                                           onClick={() => select(false)}
                                         >
                                           {msg('工作管理')}
@@ -3850,6 +3854,24 @@ function Workspace({
                                         >
                                           {msg('主动发现')}
                                         </button>
+                                        {extra &&
+                                          ['queue', ...(extra.canTrace ? ['traces'] : [])].map((tab) => (
+                                            <button
+                                              type="button"
+                                              key={tab}
+                                              className={extra.active === tab ? 'works-toolbar-current' : undefined}
+                                              aria-current={extra.active === tab ? 'page' : undefined}
+                                              onClick={() => extra.open(tab)}
+                                            >
+                                              {tab === 'queue' ? (
+                                                <>
+                                                  排队与调度 {extra.count !== undefined && <small>{extra.count}</small>}
+                                                </>
+                                              ) : (
+                                                '执行链路'
+                                              )}
+                                            </button>
+                                          ))}
                                       </>,
                                       workTabsTarget,
                                     )
