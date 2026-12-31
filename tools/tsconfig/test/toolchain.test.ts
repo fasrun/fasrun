@@ -35,7 +35,9 @@ function repoInstallSettings(): string {
   const lines = yaml.split('\n');
   const start = lines.findIndex((line) => line.startsWith('minimumReleaseAge:'));
   expect(start, 'pnpm-workspace.yaml declares minimumReleaseAge').toBeGreaterThanOrEqual(0);
-  return lines.slice(start).join('\n');
+  // The one-package probe has no workspace dependencies or repository-relative patch files.
+  const end = lines.findIndex((line, index) => index > start && line.startsWith('patchedDependencies:'));
+  return lines.slice(start, end === -1 ? undefined : end).join('\n');
 }
 
 afterAll(() => {
