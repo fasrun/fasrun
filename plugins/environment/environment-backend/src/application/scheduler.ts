@@ -55,6 +55,9 @@ export interface ExecutionSchedulerDeps {
   ) => Promise<{ nodeId: string; callMode: CallMode } | undefined>;
   readonly audit?: AuditService;
   readonly limits?: ConcurrencyLimits;
+  readonly resolveOrgPolicy?: (
+    orgId: string,
+  ) => Promise<{ orgMaxConcurrency: number; defaultTeamMaxConcurrency: number; nodeVersionPolicy: NodeVersionPolicy }>;
   readonly teamPolicy?: (
     orgId: string,
     teamId: string,
@@ -93,8 +96,6 @@ export interface ExecutionSchedulerService {
 }
 
 export function createExecutionScheduler(deps: ExecutionSchedulerDeps): ExecutionSchedulerService {
-  const limits = deps.limits ?? DEFAULT_CONCURRENCY_LIMITS;
-  const versionPolicy = deps.versionPolicy ?? DEFAULT_NODE_VERSION_POLICY;
   const clock = deps.clock ?? (() => new Date());
   const roundRobinCursorByOrg = new Map<string, string | undefined>();
 
@@ -106,7 +107,14 @@ export function createExecutionScheduler(deps: ExecutionSchedulerDeps): Executio
 
     const workSeq = input.workSeq ?? (await deps.resolveWorkSeq?.(input.orgId, input.workId));
     const placement = await deps.resolvePlacement?.(input);
-    const policy = input.teamId ? await deps.teamPolicy?.(input.orgId, input.teamId) : undefined;
+    const [org, policy] = await Promise.all([
+      deps.resolveOrgPolicy?.(input.orgId),
+      input.teamId ? deps.teamPolicy?.(input.orgId, input.teamId) : undefined,
+    ]);
+    const limits = org
+      ? { teamMaxConcurrency: org.defaultTeamMaxConcurrency, orgMaxConcurrency: org.orgMaxConcurrency }
+      : (deps.limits ?? DEFAULT_CONCURRENCY_LIMITS);
+    const versionPolicy = org?.nodeVersionPolicy ?? deps.versionPolicy ?? DEFAULT_NODE_VERSION_POLICY;
     const now = clock();
     const outcome = await deps.repository.withOrgDispatchLock(input.orgId, async (txRepo) => {
       const [nodes, concurrency] = await Promise.all([txRepo.listOrgNodes(), txRepo.getActiveConcurrency()]);

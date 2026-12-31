@@ -258,6 +258,22 @@ describe('TC-UI-003 B3 Work List, B4 5-Tab Work Detail & B5 Live SSE Execution D
 });
 
 describe('TC-UI-004 team execution policy visibility & accessibility', () => {
+  it.each(['operator', 'org_admin', 'budget_admin'] as const)(
+    'shows organization execution governance for %s',
+    (role) => {
+      const { container, unmount } = renderApp(
+        <PortalWorkbenchApp initialPath="/admin/execution-governance" rolePreset={role} />,
+      );
+      try {
+        expect(
+          container.querySelector('[data-nav-item-id="orchestration.nav.admin.execution-governance"]')?.textContent,
+        ).toContain('组织执行策略');
+        expect(container.textContent).toContain('执行管理');
+      } finally {
+        unmount();
+      }
+    },
+  );
   it.each(['operator', 'org_admin', 'team_lead'] as const)(
     'exposes a single static execution policy for %s',
     (role) => {

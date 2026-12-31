@@ -83,7 +83,7 @@ export type AgentState = '在线' | '运行中' | '待确认' | '离线';
 export function AgentEntry({ active, status, visit }: { active: boolean; status: AgentState; visit: () => void }) {
   const msg = labels(useFasrunLocale());
   const gradient = useId();
-  const title = 'Fasrun Agent · ' + msg(status);
+  const title = 'AI工作台 · ' + msg(status);
   return (
     <button
       type="button"

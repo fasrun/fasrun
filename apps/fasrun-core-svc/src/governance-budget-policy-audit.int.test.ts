@@ -383,6 +383,7 @@ describe('Governance Budgets, Dual-Control Security Policies & Audit Query/Expor
     expect(downgradeRes.statusCode).toBe(200);
     expect(downgradeRes.json<BudgetEvaluationResult>().action).toBe('downgrade');
 
+    const hardLimitExecution = newId('exe');
     const blockRes = await host.backend.server.inject({
       method: 'POST',
       url: '/api/governance/v1/budgets/evaluate',
@@ -390,7 +391,7 @@ describe('Governance Budgets, Dual-Control Security Policies & Audit Query/Expor
       payload: {
         teamId: teamA.id,
         workId,
-        executionId: newId('exe'),
+        executionId: hardLimitExecution,
         callMode: 'team_api',
         estimatedCostUsd: 80,
         allowDowngrade: false,
@@ -402,8 +403,29 @@ describe('Governance Budgets, Dual-Control Security Policies & Audit Query/Expor
     expect(blockedEval.action).toBe('require_release');
     expect(blockedEval.releaseId).toMatch(/^brl_/);
 
+    const replay = await host.backend.server.inject({
+      method: 'POST',
+      url: '/api/governance/v1/budgets/evaluate',
+      headers: { authorization: 'Bearer tok-lead' },
+      payload: {
+        teamId: teamA.id,
+        workId,
+        executionId: hardLimitExecution,
+        callMode: 'team_api',
+        estimatedCostUsd: 80,
+        allowDowngrade: false,
+      },
+    });
+    expect(replay.json<BudgetEvaluationResult>().releaseId).toBe(blockedEval.releaseId);
     // Verify todo created for team_lead/budget_admin & approve via budget.release
     const pendingTodos = await host.todoNotificationService.listTodos({ orgId: orgA.id, status: 'pending' });
+    const approvals = pendingTodos.filter((t) => t.kind === 'release_approval' && t.gateId === blockedEval.releaseId);
+    expect(approvals).toHaveLength(1);
+    expect(
+      (
+        await host.todoNotificationService.listNotifications({ orgId: orgA.id, recipientMemberId: budgetAdmin.id })
+      ).filter((n) => n.actionUrl === '/todos?filter=budget_release&release=' + blockedEval.releaseId),
+    ).toHaveLength(1);
     expect(pendingTodos.find((t) => t.kind === 'release_approval' && t.gateId === blockedEval.releaseId)?.title).toBe(
       '超预算放行审批：组织预算达强制上限',
     );

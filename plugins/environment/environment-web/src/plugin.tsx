@@ -63,7 +63,13 @@ export function createEnvironmentWebPlugin(options: CreateEnvironmentWebPluginOp
               ? {
                   onOpenNodeGovernance:
                     options.onOpenNodeGovernance ??
-                    (() => ctx.navigate('/machines' + (ctx.teamId ? '?team=' + encodeURIComponent(ctx.teamId) : ''))),
+                    (() =>
+                      ctx.navigate(
+                        ctx.hasPermission('member.manage')
+                          ? '/admin/execution-governance'
+                          : '/admin/team/execution-policy' +
+                              (ctx.teamId ? '?team=' + encodeURIComponent(ctx.teamId) : ''),
+                      )),
                 }
               : {})}
             orgName={options.getState().orgName}

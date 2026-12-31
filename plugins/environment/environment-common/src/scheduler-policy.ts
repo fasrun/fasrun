@@ -340,9 +340,11 @@ export function selectNodeForExecution<T extends SchedulingNode = ExecutionNodeR
     return a.node.id.localeCompare(b.node.id);
   });
 
-  const best = nodesWithCapacity[0]!;
+  const best =
+    (input.teamApiBudgetHold ? nodesWithCapacity.find((c) => c.callMode === 'personal_subscription') : undefined) ??
+    nodesWithCapacity[0]!;
   if (input.teamApiBudgetHold && best.callMode === 'team_api')
-    return { dispatched: false, queueReason: 'budget_hold', detail: '团队预算达到 95%，P1 等待放行' };
+    return { dispatched: false, queueReason: 'budget_hold', detail: '团队预算达到降级阈值，P1 等待放行' };
   return {
     dispatched: true,
     node: best.node,

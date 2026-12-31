@@ -510,6 +510,16 @@ it('prefers matching labels without excluding fallback nodes and holds only team
     preferredNodeLabels: ['gpu'],
   };
   const request = makeRequest({ requestedCallMode: 'team_api' });
+  const mixed = {
+    ...opts,
+    nodes: [makeNode({ id: 'a', enabledCallModes: ['team_api'] }), makeNode({ id: 'b' })],
+    request: makeRequest(),
+  };
+  expect(selectNodeForExecution(mixed)).toMatchObject({ node: { id: 'a' }, callMode: 'team_api' });
+  expect(selectNodeForExecution({ ...mixed, teamApiBudgetHold: true })).toMatchObject({
+    node: { id: 'b' },
+    callMode: 'personal_subscription',
+  });
   expect(selectNodeForExecution({ ...opts, request })).toMatchObject({ dispatched: true, node: { id: 'b' } });
   expect(selectNodeForExecution({ ...opts, request, preferredNodeLabels: ['missing'] })).toMatchObject({
     dispatched: true,

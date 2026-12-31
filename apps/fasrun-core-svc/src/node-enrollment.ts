@@ -25,6 +25,7 @@ interface JoinOptions {
   repository: EnvironmentRepository;
   audit: AuditService;
   versionPolicy: NodeVersionPolicy;
+  resolveOrgVersionPolicy?: (orgId: string) => Promise<NodeVersionPolicy>;
   caKeyPem: Buffer | string;
   caPem: string;
   serverName?: string;
@@ -93,13 +94,19 @@ export function createNodeEnrollment(server: FastifyInstance, options: JoinOptio
         teamIds: grant.teamIds,
         certFingerprint: 'pending-enrollment',
       });
-      if (!parsed.success || !evaluateNodeVersionPolicy(parsed.data.nodeVersion, options.versionPolicy).compatible)
+      if (
+        !parsed.success ||
+        !evaluateNodeVersionPolicy(
+          parsed.data.nodeVersion,
+          (await options.resolveOrgVersionPolicy?.(grant.orgId)) ?? options.versionPolicy,
+        ).compatible
+      )
         return reply.code(422).send({ detail: '节点声明或版本不符合当前策略。' });
       const team = parsed.data.labels['team'];
       if (team && (grant.teamIds.length !== 1 || grant.teamIds[0] !== team))
         return reply.code(403).send({ detail: '服务团队与令牌不匹配。' });
-      // Consume before the first await so concurrent retries cannot both win.
-      grants.delete(key);
+      // Recheck ownership after the asynchronous policy lookup before consuming the single-use grant.
+      if (grants.get(key) !== grant || !grants.delete(key)) return reply.code(403).send();
       const { orgId, memberId } = grant;
       const allowed = await options.allowedTeams(orgId, memberId);
       if (!grant.teamIds.every((id) => allowed.includes(id))) return reply.code(403).send();

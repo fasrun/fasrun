@@ -131,7 +131,12 @@ type Deps = {
   ) => Promise<
     | {
         hold: boolean;
-        requestRelease: (db: OrgScopedDatabaseService, runId: string, requestId: string) => Promise<void>;
+        requestRelease: (
+          db: OrgScopedDatabaseService,
+          runId: string,
+          requestId: string,
+          todos: TodoNotificationService,
+        ) => Promise<void>;
       }
     | undefined
   >;
@@ -1119,11 +1124,14 @@ export function createWorkLifecycle(deps: Deps) {
               if (strict && !reported.length)
                 throw new ModelRoutingError('没有已上报可用模型的目标执行器，请检查节点登录与模型目录。');
               const fixed = route.workSelection?.mode === 'explicit' ? route.workSelection.model : chainEntry.model;
+              const downgrade = !!budget && !budget.hold;
               const matching = fixed
-                ? reported.filter((c) =>
-                    c.node.executors.some(
-                      (entry) => entry.executor === executor && entry.models?.some((m) => m.id === fixed),
-                    ),
+                ? reported.filter(
+                    (c) =>
+                      (downgrade && c.callMode === 'team_api') ||
+                      c.node.executors.some(
+                        (entry) => entry.executor === executor && entry.models?.some((m) => m.id === fixed),
+                      ),
                   )
                 : [];
               if (strict && fixed && !matching.length) throw new ModelRoutingError('所选步骤模型不在在线节点目录中');
@@ -1135,7 +1143,7 @@ export function createWorkLifecycle(deps: Deps) {
                     ...route,
                     models,
                     callMode: candidate.callMode,
-                    budgetDowngrade: !!budget && !budget.hold && candidate.callMode === 'team_api',
+                    budgetDowngrade: downgrade && candidate.callMode === 'team_api',
                   });
                   if (strict && routing.resolvedModel) {
                     const chosen = models.find((m) => m.id === routing.resolvedModel);
@@ -1192,7 +1200,7 @@ export function createWorkLifecycle(deps: Deps) {
         }
         const run = result.run;
         if (!result.dispatched && result.queueReason === 'budget_hold' && budget?.hold)
-          await budget.requestRelease(db('governance'), run.id, requestId);
+          await budget.requestRelease(db('governance'), run.id, requestId, todos);
         if (!result.dispatched && strict && ['no_online_node', 'no_matching_labels'].includes(result.queueReason)) {
           await release(run, 'cancelled');
           return needHuman(s, '没有符合本阶段执行器、登录状态和模型要求的在线节点。');
@@ -3598,7 +3606,7 @@ export function dispatchOrder(
   priorities: ReadonlyMap<string, string> = new Map(),
 ) {
   const priority = (r: ExecutionRunRecord) =>
-    priorities.get(r.teamId ?? '') ?? (works.get(r.workId)?.scheduleRuleId ? 'P3' : 'P2');
+    works.get(r.workId)?.scheduleRuleId ? 'P3' : (priorities.get(r.teamId ?? '') ?? 'P2');
   return (a: ExecutionRunRecord, b: ExecutionRunRecord) =>
     (works.get(b.workId)?.dispatchPriority ?? 0) - (works.get(a.workId)?.dispatchPriority ?? 0) ||
     priority(a).localeCompare(priority(b)) ||

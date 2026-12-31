@@ -155,6 +155,7 @@ describe('TC-UI-006: Admin Console M4 Governance & Connect Frontend (C1/C4/C6/C7
           'identity.nav.admin.watermark',
           'identity.nav.admin.mail',
           'identity.nav.admin.sms',
+          'orchestration.nav.admin.execution-governance',
           'orchestration.nav.admin.proactive_governance',
           'governance.nav.admin.budgets',
           'governance.nav.admin.audit',
@@ -172,7 +173,7 @@ describe('TC-UI-006: Admin Console M4 Governance & Connect Frontend (C1/C4/C6/C7
       {
         role: 'budget_admin',
         initialPath: '/admin/budgets',
-        expectedNavIds: ['governance.nav.admin.budgets'],
+        expectedNavIds: ['governance.nav.admin.budgets', 'orchestration.nav.admin.execution-governance'],
       },
       {
         role: 'platform_auditor',

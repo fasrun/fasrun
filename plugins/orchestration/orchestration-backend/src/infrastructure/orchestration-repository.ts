@@ -1,4 +1,5 @@
 // PostgreSQL repository for work, work_discussion_link, control_flow_version, step_run, and data_object (SF-5 T011, D-12).
+import { createOrganizationExecutionPolicyRepository } from './organization-execution-policy.js';
 import { createTeamExecutionPolicyRepository } from './team-execution-policy.js';
 import type { OrgScopedDatabaseService } from '@fasrun/backend-defaults';
 import { routedFrontPlan, type WorkflowDecision } from '../application/intake-service.js';
@@ -397,7 +398,8 @@ export interface OrchestrationRepository {
 }
 
 export function createOrchestrationRepository(database: OrgScopedDatabaseService): OrchestrationRepository &
-  ReturnType<typeof createTeamExecutionPolicyRepository> & {
+  ReturnType<typeof createTeamExecutionPolicyRepository> &
+  ReturnType<typeof createOrganizationExecutionPolicyRepository> & {
     listLaunchTickets(
       orgId: string,
       teamId: string,
@@ -443,6 +445,7 @@ export function createOrchestrationRepository(database: OrgScopedDatabaseService
   } {
   return {
     ...createTeamExecutionPolicyRepository(database),
+    ...createOrganizationExecutionPolicyRepository(database),
     async listLaunchTickets(orgId, teamId) {
       return database.withOrg(orgId, async (tx) =>
         tx

@@ -1502,6 +1502,18 @@ it('TC-ONB-001 bootstraps isolated tenants, pins GitHub specs and admits direct 
         queueReason: 'concurrency_full',
         run: { nodeId: null },
       });
+      const orgStrategy = 'orchestration/v1/organization/execution-policy';
+      await request(orgStrategy, { orgMaxConcurrency: 1, defaultTeamMaxConcurrency: 1 });
+      const blocked = await dispatch(3);
+      expect(!blocked.dispatched && blocked.detail).toContain('Organization concurrency limit');
+      await request(orgStrategy, {
+        orgMaxConcurrency: 16,
+        defaultTeamMaxConcurrency: 4,
+        minNodeVersion: '0.6.0',
+        recommendedNodeVersion: '0.6.0',
+      });
+      expect(await dispatch(4)).toMatchObject({ dispatched: false, queueReason: 'no_online_node' });
+      await request(orgStrategy, { minNodeVersion: null, recommendedNodeVersion: null });
       await request(strategy, { teamMaxConcurrency: null });
 
       const liveRun = (await core.environmentRepository.listRunsByWork(orgId, placed.work.id)).find(

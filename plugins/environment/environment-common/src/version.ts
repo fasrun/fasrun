@@ -27,17 +27,25 @@ interface ParsedSemver {
   readonly major: number;
   readonly minor: number;
   readonly patch: number;
+  readonly prerelease?: string;
 }
 
-const SEMVER_RE = /^v?(\d+)\.(\d+)\.(\d+)(?:-[0-9A-Za-z.-]+)?(?:\+[0-9A-Za-z.-]+)?$/;
+const SEMVER_RE =
+  /^v?(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(?:-([\da-zA-Z-]+(?:\.[\da-zA-Z-]+)*))?(?:\+[\da-zA-Z-]+(?:\.[\da-zA-Z-]+)*)?$/;
 
 export function parseSemver(raw: string): ParsedSemver | null {
   const m = SEMVER_RE.exec(raw.trim());
-  if (!m) return null;
+  if (
+    !m ||
+    m.slice(1, 4).some((d) => !Number.isSafeInteger(Number(d))) ||
+    m[4]?.split('.').some((id) => /^0\d+$/.test(id))
+  )
+    return null;
   return {
     major: Number(m[1]),
     minor: Number(m[2]),
     patch: Number(m[3]),
+    ...(m[4] ? { prerelease: m[4] } : {}),
   };
 }
 
@@ -45,7 +53,22 @@ export function compareSemver(a: ParsedSemver, b: ParsedSemver): -1 | 0 | 1 {
   if (a.major !== b.major) return a.major < b.major ? -1 : 1;
   if (a.minor !== b.minor) return a.minor < b.minor ? -1 : 1;
   if (a.patch !== b.patch) return a.patch < b.patch ? -1 : 1;
-  return 0;
+  if (a.prerelease === b.prerelease) return 0;
+  if (!a.prerelease) return 1;
+  if (!b.prerelease) return -1;
+  const left = a.prerelease.split('.');
+  const right = b.prerelease.split('.');
+  for (let i = 0; i < Math.min(left.length, right.length); i++) {
+    const x = left[i]!,
+      y = right[i]!;
+    if (x === y) continue;
+    const nx = /^\d+$/.test(x),
+      ny = /^\d+$/.test(y);
+    if (nx !== ny) return nx ? -1 : 1;
+    if (nx && x.length !== y.length) return x.length < y.length ? -1 : 1;
+    return x < y ? -1 : 1;
+  }
+  return left.length < right.length ? -1 : 1;
 }
 
 /**

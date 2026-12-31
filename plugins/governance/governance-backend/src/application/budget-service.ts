@@ -23,6 +23,62 @@ export interface BudgetReleaseRequestedEvent {
   readonly teamId?: string;
 }
 
+// Dispatch passes its transaction-bound repository and todo writer so retries reuse the approval.
+export async function requestBudgetRelease(
+  options: CreateGovernanceBudgetServiceOptions,
+  input: {
+    orgId: string;
+    teamId?: string | undefined;
+    workId: string;
+    executionId: string;
+    actorId: string;
+    requestId: string;
+    policy: BudgetPolicyRecord;
+    projectedSpendUsd: number;
+    estimatedCostUsd?: number;
+    reason: string;
+  },
+) {
+  const {
+    orgId,
+    teamId,
+    workId,
+    executionId,
+    actorId,
+    requestId,
+    policy,
+    reason,
+    projectedSpendUsd,
+    estimatedCostUsd,
+  } = input;
+  const pending = (await options.repository.listBudgetReleases(orgId, 'pending')).find(
+    (r) => r.executionId === executionId && r.workId === workId,
+  );
+  if (pending) return pending;
+  const release = await options.repository.createBudgetRelease({
+    orgId,
+    workId,
+    executionId,
+    budgetPolicyId: policy.id,
+    requestedBy: actorId,
+    actorId,
+    reason,
+  });
+  await options.audit.record({ orgId, actorId, requestId }, 'governance.budget.release_requested', {
+    releaseId: release.id,
+    policyId: policy.id,
+    scopeType: policy.scopeType,
+    workId,
+    executionId,
+    projectedSpendUsd,
+    monthlyLimit: policy.monthlyLimit,
+    ...(estimatedCostUsd === undefined ? {} : { estimatedCostUsd }),
+    ...(teamId ? { teamId } : {}),
+  });
+  await options.onBudgetReleaseRequested?.({ orgId, release, policy, ...(teamId ? { teamId } : {}) });
+  return release;
+}
+
 export interface CreateGovernanceBudgetServiceOptions {
   readonly repository: GovernanceRepository;
   readonly audit: AuditService;
@@ -264,34 +320,11 @@ export function createGovernanceBudgetService(options: CreateGovernanceBudgetSer
             };
           }
 
-          const release = await options.repository.createBudgetRelease({
-            orgId: input.orgId,
-            workId: input.workId,
-            executionId: input.executionId,
-            budgetPolicyId: policy.id,
-            requestedBy: input.actorId,
-            reason: `Hard limit exceeded on ${policy.scopeType} budget (${String(projectedSpendUsd)} / ${String(policy.monthlyLimit)} ${policy.currency}); downgrade disallowed or unconfigured.`,
-            actorId: input.actorId,
-          });
-          await options.audit.record(
-            { orgId: input.orgId, actorId: input.actorId, requestId: input.requestId },
-            'governance.budget.release_requested',
-            {
-              releaseId: release.id,
-              estimatedCostUsd: input.estimatedCostUsd,
-              policyId: policy.id,
-              scopeType: policy.scopeType,
-              workId: input.workId,
-              executionId: input.executionId,
-              projectedSpendUsd,
-              monthlyLimit: policy.monthlyLimit,
-            },
-          );
-          await options.onBudgetReleaseRequested?.({
-            orgId: input.orgId,
-            release,
+          const release = await requestBudgetRelease(options, {
+            ...input,
             policy,
-            ...(input.teamId ? { teamId: input.teamId } : {}),
+            projectedSpendUsd,
+            reason: `Hard limit exceeded on ${policy.scopeType} budget (${String(projectedSpendUsd)} / ${String(policy.monthlyLimit)} ${policy.currency}); downgrade disallowed or unconfigured.`,
           });
           return {
             allowed: false,

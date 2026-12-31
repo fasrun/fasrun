@@ -1,6 +1,13 @@
+import { budgetScopeNames, createReleaseApproval, evaluateTeamBudget } from './execution-budget.js';
 import {
   DEFAULT_TEAM_EXECUTION_POLICY,
-  teamBudgetAction,
+  DEFAULT_ORGANIZATION_EXECUTION_POLICY,
+  OrganizationExecutionPolicySchema,
+  UpdateOrganizationExecutionPolicySchema,
+  effectiveTeamEscalations,
+  type OrganizationExecutionPolicy,
+  type OrgExecutionBaseline,
+  type VersionBaseline,
   TeamExecutionPolicySchema,
   UpdateTeamExecutionPolicySchema,
   type TeamExecutionPolicy,
@@ -81,6 +88,8 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import {
   evaluateNodeVersionPolicy,
+  parseSemver,
+  compareSemver,
   hasFreshHeartbeat,
   personalExecutorReady,
   MemberNodeSettingsSchema,
@@ -224,6 +233,7 @@ import {
 import {
   createGovernanceAuditQueryService,
   createGovernanceBudgetService,
+  type BudgetReleaseRequestedEvent,
   createGovernanceRepository,
   createPluginGovernanceRepository,
   createPluginGovernanceService,
@@ -1447,6 +1457,7 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
     repository: environmentRepository,
     audit,
     versionPolicy,
+    resolveOrgVersionPolicy,
   });
   const deviceAuthService = createDeviceAuthService({
     audit,
@@ -1822,7 +1833,9 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
     afterCommit?: (fn: () => void) => void,
   ): TodoNotificationService {
     return createTodoNotificationService({
-      defaultL1GraceMs: DEFAULT_TEAM_EXECUTION_POLICY.l1EscalationMinutes * 60_000,
+      organizationPolicy,
+      organizationBudgetApprover: async (orgId, memberId) =>
+        (await rbacRepo.listActiveRoleAssignments(orgId, memberId)).some((r) => isOrganizationBudgetRole(orgId, r)),
       escalationPolicies: orchestrationRepository.listTeamExecutionPolicies,
       activeTeamSize: async (orgId, teamId) =>
         (await identityDirectoryRepo.listMembersInTeam(orgId, teamId)).filter(
@@ -1984,6 +1997,8 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
     permission:
       | 'automation.manage'
       | 'knowledge.edit'
+      | 'member.manage'
+      | 'audit.view'
       | 'merge.auto_rule'
       | 'work.view'
       | 'work.create'
@@ -2207,7 +2222,7 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
       tokens: rec.promptTokens + rec.completionTokens,
     }));
   };
-  const budgetScopeNames = { organization: '组织', team: '团队', project: '项目', member: '成员' };
+
   const budgetPolicies = createGovernanceBudgetService({
     repository: governanceRepo,
     audit,
@@ -2263,35 +2278,17 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
         }
       });
     },
-    onBudgetReleaseRequested: async (event) => {
-      if (!event.teamId) return;
-      const [policy, work] = await Promise.all([
-        loadApprovalPolicy(event.orgId),
-        orchestrationRepository.findWorkById(event.orgId, event.release.workId),
-      ]);
-      const approverIds = policy({ teamId: event.teamId, triggerMemberId: work?.triggerMemberId }, 'budget').approvers;
-      if (approverIds.length === 0) return;
-      await todoNotificationService.createTodo({
-        orgId: event.orgId,
-        workId: event.release.workId,
-        gateId: event.release.id,
-        teamId: event.teamId,
-        kind: 'release_approval',
-        title: `超预算放行审批：${budgetScopeNames[event.policy.scopeType]}预算达强制上限`,
-        assigneeMemberIds: approverIds,
-        decisionCard: {
-          blockingReason: event.release.reason ?? '执行预计消耗超出强制上限且未启用降级',
-          options: [
-            { id: 'approve_release', label: '批准本次超预算放行', value: 'approved', recommended: false },
-            { id: 'reject_release', label: '拒绝放行并终止执行', value: 'rejected', recommended: true },
-          ],
-          recommendedOptionId: 'reject_release',
-        },
-        actorId: 'system:governance',
-        requestId: `budget-release:${event.release.id}`,
-      });
-    },
+    onBudgetReleaseRequested: (event) => notifyBudgetRelease(event, todoNotificationService),
   });
+  async function notifyBudgetRelease(event: BudgetReleaseRequestedEvent, todos: TodoNotificationService) {
+    if (!event.teamId) return;
+    const [policy, work] = await Promise.all([
+      loadApprovalPolicy(event.orgId),
+      orchestrationRepository.findWorkById(event.orgId, event.release.workId),
+    ]);
+    const approverIds = policy({ teamId: event.teamId, triggerMemberId: work?.triggerMemberId }, 'budget').approvers;
+    await createReleaseApproval(event, todos, approverIds);
+  }
 
   type Decision = Parameters<BudgetEvaluator['decideBudgetRelease']>[0];
   async function decideAndUnblock(input: Decision, db: (schema: string) => OrgScopedDatabaseService) {
@@ -2693,6 +2690,8 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
       if (!request.fasrunPrincipal) return reply.status(401).send();
       const scope = await machineScope(request);
       const { orgId, memberId, visible } = scope;
+      const baseline = await orgBaselineFor(orgId);
+      const { nodeVersionPolicy: versionPolicy, orgMaxConcurrency } = baseline;
       const manage = await managementScopeFor(request);
       const teams =
         manage.orgAdmin && !scope.admin
@@ -2838,23 +2837,23 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
       const teamLimits = new Map(
         (await orchestrationRepository.listTeamExecutionPolicies(orgId)).map((p) => [
           p.teamId,
-          effectiveConcurrency(p.teamMaxConcurrency),
+          effectiveConcurrency(baseline, p.teamMaxConcurrency),
         ]),
       );
       const selected = scope.teamId ?? (visibleIds.length === 1 ? visibleIds[0] : undefined);
       return {
         items,
         concurrencyLimits: {
-          teamMaxConcurrency: (selected && teamLimits.get(selected)) || effectiveConcurrency(null),
+          teamMaxConcurrency: (selected && teamLimits.get(selected)) || effectiveConcurrency(baseline, null),
           teamMaxConcurrencyByTeam: Object.fromEntries(
-            visibleIds.map((id) => [id, teamLimits.get(id) ?? effectiveConcurrency(null)]),
+            visibleIds.map((id) => [id, teamLimits.get(id) ?? effectiveConcurrency(baseline, null)]),
           ),
           orgMaxConcurrency,
           orgActiveRuns: usage.orgActiveRuns,
           activeRunsByTeam: Object.fromEntries(visibleIds.map((id) => [id, usage.activeRunsByTeam[id] ?? 0])),
         },
         teams: teams.map((t) => ({ teamId: t.id, name: t.name })),
-        versionPolicy: (await distribution.release()).nodeVersionPolicy,
+        versionPolicy,
         npm: distribution.npm,
         ...(lanAddress ? { lanAddress } : {}),
         canAuditNodes: manage.nodeManagement.any,
@@ -3224,6 +3223,7 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
           caPem: nodeGrpcCfg.tls.caCertPem.toString(),
           repository: environmentRepository,
           versionPolicy,
+          resolveOrgVersionPolicy,
           audit,
           lanAddress: () => lanAddress,
           port: () => nodeGrpcServer?.getBoundPort(),
@@ -3263,6 +3263,7 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
       repository: environmentRepository,
       audit,
       versionPolicy,
+      resolveOrgVersionPolicy,
       ...(nodeGrpcCfg.clock ? { clock: nodeGrpcCfg.clock } : {}),
     });
     nodeGrpcServer = createNodeGrpcServer({
@@ -4687,6 +4688,7 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
       : (await environmentRepository.listEnvTemplates(orgId))[0];
     const orgModels = await allowedWorkModels({ orgId, teamId, projectId });
     const policy = launchModelPolicy(template, orgModels);
+    const versionPolicy = await resolveOrgVersionPolicy(orgId);
     const visibleNodes = nodes
       .filter(
         (n) =>
@@ -7637,6 +7639,8 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
         return reply.status(403).send({ status: 403, code: 'identity.forbidden' });
       const sees = (id?: string | null) => dispatch.includes(id) || observe.includes(id);
       const now = nodeGrpcCfg?.clock?.().getTime() ?? Date.now();
+      const baseline = await orgBaselineFor(orgId);
+      const versionPolicy = baseline.nodeVersionPolicy;
       const [allRuns, allNodes, teams, limits, allPending, requests, policies] = await Promise.all([
         operational || personal || (wb && release.any)
           ? environmentRepository.listOperationalRuns(orgId, teamId ?? undefined, new Date(now - 86400000))
@@ -7734,9 +7738,8 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
           ...visibleReleases.map((r) => r.workId),
         ]),
       ]);
-      const priorities = new Map(
-        (await orchestrationRepository.listTeamExecutionPolicies(orgId)).map((p) => [p.teamId, p.defaultPriority]),
-      );
+      const teamOverrides = await orchestrationRepository.listTeamExecutionPolicies(orgId);
+      const priorities = new Map(teamOverrides.map((p) => [p.teamId, p.defaultPriority]));
       const queue = queued
         .filter((r) => !works.has(r.workId) || (works.get(r.workId)?.teamId ?? null) === (r.teamId ?? null))
         .sort(dispatchOrder(works, priorities));
@@ -7775,7 +7778,15 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
         running: runs.filter((r) => r.status === 'running').length,
         failed: runs.filter((r) => r.status === 'failed').length,
         waiting: pending.length,
-        ...(wb ? { budgets, completedToday, capacities, operational } : {}),
+        ...(wb
+          ? {
+              budgets,
+              completedToday,
+              capacities,
+              operational,
+              budgetDowngradeThresholdPct: baseline.budgetDowngradeThresholdPct,
+            }
+          : {}),
         pendingBudgetReleaseCount: visibleReleases.length,
         budgetReleases: visibleReleases.map((r) => {
           const work = works.get(r.workId);
@@ -7818,7 +7829,7 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
             executionId: run.id,
             dispatchPriority: work?.dispatchPriority ?? 0,
             released: index === 0 && (work?.dispatchPriority ?? 0) > 0,
-            priority: priorities.get(run.teamId ?? '') ?? (work?.scheduleRuleId ? 'P3' : 'P2'),
+            priority: work?.scheduleRuleId ? 'P3' : (priorities.get(run.teamId ?? '') ?? 'P2'),
             triggerMemberId: work?.triggerMemberId,
             executor: run.executorKey,
             canDispatch: dispatch.includes(run.teamId),
@@ -7862,7 +7873,18 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
               proactivePaused: count >= l.maxPendingDecisions,
             };
           }),
-        ...(operational ? { versionPolicy: (await distribution.release()).nodeVersionPolicy } : {}),
+        ...(operational
+          ? {
+              versionPolicy,
+              concurrencyLimits: {
+                orgMaxConcurrency: baseline.orgMaxConcurrency,
+                teamMaxConcurrency: effectiveConcurrency(
+                  baseline,
+                  teamId ? (teamOverrides.find((p) => p.teamId === teamId)?.teamMaxConcurrency ?? null) : null,
+                ),
+              },
+            }
+          : {}),
         nodes: nodes.map((n) => {
           const teamIds = originalTeamIds(n).filter(sees);
           const policy = evaluateNodeVersionPolicy(n.nodeVersion, versionPolicy);
@@ -7945,6 +7967,7 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
       );
       const visibleNodes = nodes.filter(scope.visible);
       const nowMs = nodeGrpcCfg?.clock?.().getTime() ?? Date.now();
+      const versionPolicy = await resolveOrgVersionPolicy(orgId);
       const compatible = visibleNodes.filter((n) => evaluateNodeVersionPolicy(n.nodeVersion, versionPolicy).compatible);
       const workScope = { teamId, memberId, visibleTeamIds: organizationAdmin ? undefined : teams };
       // The shell only needs counts. Load the extra read models on the overview route.
@@ -9322,12 +9345,141 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
     },
   });
 
-  const teamMaxConcurrency = Number(
-    config.get('TEAM_MAX_CONCURRENCY') ?? DEFAULT_CONCURRENCY_LIMITS.teamMaxConcurrency,
+  const platformMaxConcurrency = 500;
+  const orgDefault = Math.max(
+    1,
+    Math.min(
+      platformMaxConcurrency,
+      Number(config.get('ORG_MAX_CONCURRENCY') ?? DEFAULT_CONCURRENCY_LIMITS.orgMaxConcurrency),
+    ),
   );
-  const orgMaxConcurrency = Number(config.get('ORG_MAX_CONCURRENCY') ?? DEFAULT_CONCURRENCY_LIMITS.orgMaxConcurrency);
-  function effectiveConcurrency(value: number | null) {
-    return Math.min(value ?? teamMaxConcurrency, orgMaxConcurrency);
+  const defaults: OrganizationExecutionPolicy = {
+    ...DEFAULT_ORGANIZATION_EXECUTION_POLICY,
+    orgMaxConcurrency: orgDefault,
+    defaultTeamMaxConcurrency: Math.max(
+      1,
+      Math.min(orgDefault, Number(config.get('TEAM_MAX_CONCURRENCY') ?? DEFAULT_CONCURRENCY_LIMITS.teamMaxConcurrency)),
+    ),
+  };
+  async function organizationPolicy(
+    orgId: string,
+    repo = orchestrationRepository,
+  ): Promise<OrganizationExecutionPolicy> {
+    const row = await repo.getOrganizationExecutionPolicy(orgId);
+    return row ? OrganizationExecutionPolicySchema.strip().parse(row) : defaults;
+  }
+  function compareVersions(a: string, b: string) {
+    return compareSemver(parseSemver(a)!, parseSemver(b)!);
+  }
+  function orgVersions(policy: OrganizationExecutionPolicy, platform: VersionBaseline) {
+    const min =
+      policy.minNodeVersion && compareVersions(policy.minNodeVersion, platform.minSupportedVersion) > 0
+        ? policy.minNodeVersion
+        : platform.minSupportedVersion;
+    const max =
+      policy.maxNodeVersion &&
+      (!platform.maxSupportedVersion || compareVersions(policy.maxNodeVersion, platform.maxSupportedVersion) < 0)
+        ? policy.maxNodeVersion
+        : platform.maxSupportedVersion;
+    const preferred = policy.recommendedNodeVersion ?? platform.recommendedVersion ?? min;
+    const recommendedVersion =
+      compareVersions(preferred, min) < 0 ? min : max && compareVersions(preferred, max) > 0 ? max : preferred;
+    return { minSupportedVersion: min, recommendedVersion, ...(max ? { maxSupportedVersion: max } : {}) };
+  }
+  async function orgBaselineFor(orgId: string, repo = orchestrationRepository): Promise<OrgExecutionBaseline> {
+    const [policy, platform] = await Promise.all([organizationPolicy(orgId, repo), distribution.release()]);
+    return {
+      orgMaxConcurrency: policy.orgMaxConcurrency,
+      defaultTeamMaxConcurrency: policy.defaultTeamMaxConcurrency,
+      budgetDowngradeThresholdPct: policy.budgetDowngradeThresholdPct,
+      allowP1BudgetExempt: policy.allowP1BudgetExempt,
+      defaultL1EscalationMinutes: policy.defaultL1EscalationMinutes,
+      maxL1EscalationMinutes: policy.maxL1EscalationMinutes,
+      defaultL2EscalationMinutes: policy.defaultL2EscalationMinutes,
+      maxL2EscalationMinutes: policy.maxL2EscalationMinutes,
+      maxPendingDecisionsCap: policy.maxPendingDecisionsCap,
+      traceRetentionDays: policy.traceRetentionDays,
+      nodeVersionPolicy: orgVersions(policy, platform.nodeVersionPolicy),
+    };
+  }
+  async function resolveOrgVersionPolicy(orgId: string) {
+    return (await orgBaselineFor(orgId)).nodeVersionPolicy;
+  }
+  function effectiveConcurrency(org: OrgExecutionBaseline, value: number | null) {
+    return Math.min(value ?? org.defaultTeamMaxConcurrency, org.orgMaxConcurrency);
+  }
+  for (const method of ['GET', 'PUT'] as const) {
+    assembled.server.route({
+      method,
+      url: '/api/orchestration/v1/organization/execution-policy',
+      config: {
+        fasrunAuth: {
+          permission: 'authenticated',
+          risk: { readOnly: method === 'GET', destructive: false, idempotent: true },
+          summary: 'Organization execution policy',
+        },
+      },
+      async handler(request, reply) {
+        const user = request.fasrunPrincipal;
+        if (!user || user.kind !== 'member') return reply.code(403).send();
+        const { orgId } = user;
+        const actorId = user.memberId ?? user.principalId;
+        const roles = (await rbacRepo.listActiveRoleAssignments(orgId, actorId))
+          .filter((r) => r.scopeType === 'organization' && r.scopeRefId === orgId)
+          .map((r) => r.roleCode);
+        const canEdit = roles.includes('org_admin') && (await allowedInScope(request, 'member.manage'));
+        const canView =
+          roles.some((role) => ['org_admin', 'operator', 'org_auditor', 'budget_admin'].includes(role)) &&
+          (
+            await Promise.all(
+              (['schedule.dispatch', 'observe.view', 'audit.view', 'cost.view', 'member.manage'] as const).map((key) =>
+                allowedInScope(request, key),
+              ),
+            )
+          ).some(Boolean);
+        if (!canEdit && (method === 'PUT' || !canView))
+          return reply.code(403).send({ message: '无权访问或修改组织执行策略' });
+        const platform = (await distribution.release()).nodeVersionPolicy;
+        const platformBaseline = { platformMaxConcurrency, nodeVersionPolicy: platform };
+        if (method === 'GET') return { policy: await organizationPolicy(orgId), platformBaseline, canEdit };
+        const patch = UpdateOrganizationExecutionPolicySchema.safeParse(request.body);
+        if (!patch.success || !Object.keys(patch.data).length)
+          return reply.code(422).send({ message: '请检查组织执行策略的数值范围和节点版本格式' });
+        const result = await withOrganizationLock(orchestrationDb, orgId, 'execution-policy', async (db) => {
+          const repo = createOrchestrationRepository(db('orchestration'));
+          const before = await organizationPolicy(orgId, repo);
+          const parsed = OrganizationExecutionPolicySchema.safeParse({ ...before, ...patch.data });
+          if (!parsed.success) return { error: parsed.error.issues[0]!.message };
+          const policy = parsed.data;
+          const min = policy.minNodeVersion ?? platform.minSupportedVersion;
+          const max = policy.maxNodeVersion ?? platform.maxSupportedVersion;
+          const recommended = policy.recommendedNodeVersion;
+          if (
+            compareVersions(min, platform.minSupportedVersion) < 0 ||
+            (max && platform.maxSupportedVersion && compareVersions(max, platform.maxSupportedVersion) > 0) ||
+            (max && compareVersions(min, max) > 0) ||
+            (recommended && (compareVersions(recommended, min) < 0 || (max && compareVersions(recommended, max) > 0)))
+          )
+            return { error: '节点版本不得超出平台准入范围，且最低版本 ≤ 推荐版本 ≤ 最高版本' };
+          await repo.upsertOrganizationExecutionPolicy(orgId, actorId, policy);
+          await audit.record({ orgId, actorId, requestId: request.id }, 'orchestration.org_execution_policy.updated', {
+            before,
+            after: policy,
+          });
+          return {
+            policy,
+            wake:
+              before.orgMaxConcurrency !== policy.orgMaxConcurrency ||
+              before.defaultTeamMaxConcurrency !== policy.defaultTeamMaxConcurrency ||
+              before.minNodeVersion !== policy.minNodeVersion ||
+              before.maxNodeVersion !== policy.maxNodeVersion,
+          };
+        });
+        if ('error' in result) return reply.code(422).send({ message: result.error });
+        if (result.wake) await wakeQueue(orgId);
+        return { policy: result.policy, canEdit, platformBaseline };
+      },
+    });
   }
   for (const method of ['GET', 'PUT'] as const) {
     assembled.server.route({
@@ -9357,49 +9509,80 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
         const memberCount = (await identityDirectoryRepo.listMembersInTeam(orgId, teamId)).filter(
           (m) => !m.suspended && !m.deactivatedAt,
         ).length;
-        const defaultMaxPendingDecisions = memberCount * 5;
-        const orgBaseline = {
-          orgMaxConcurrency,
-          defaultTeamMaxConcurrency: effectiveConcurrency(null),
-          nodeVersionPolicy: (await distribution.release()).nodeVersionPolicy,
-        };
+        const defaultMaxPendingDecisions = Math.max(1, memberCount) * 5;
+        const canEditPendingLimit = scope.automation.includes(teamId);
         const read = async (
           repo: typeof orchestrationRepository,
           entry: typeof entryRepository,
         ): Promise<TeamExecutionPolicyResponse> => {
-          const [row, limit] = await Promise.all([
+          const [row, limit, orgBaseline] = await Promise.all([
             repo.getTeamExecutionPolicy(orgId, teamId),
             entry.getTeamPendingLimit(orgId, teamId),
+            orgBaselineFor(orgId, repo),
           ]);
-          const policy = policyFields(row ?? DEFAULT_TEAM_EXECUTION_POLICY);
+          const policy = policyFields(
+            row ?? {
+              ...DEFAULT_TEAM_EXECUTION_POLICY,
+              l1EscalationMinutes: orgBaseline.defaultL1EscalationMinutes,
+              l2EscalationMinutes: orgBaseline.defaultL2EscalationMinutes,
+              budgetDowngradeExemptP1: orgBaseline.allowP1BudgetExempt,
+            },
+          );
+          const maxPendingDecisions = limit?.maxPendingDecisions ?? defaultMaxPendingDecisions;
           return {
             policy: {
               ...policy,
               inheritsTeamMaxConcurrency: policy.teamMaxConcurrency === null,
-              effectiveTeamMaxConcurrency: effectiveConcurrency(policy.teamMaxConcurrency),
+              effectiveTeamMaxConcurrency: effectiveConcurrency(orgBaseline, policy.teamMaxConcurrency),
             },
             pendingDecisionLimit: {
               memberCount,
               defaultMaxPendingDecisions,
-              maxPendingDecisions: limit?.maxPendingDecisions ?? Math.max(5, defaultMaxPendingDecisions),
+              maxPendingDecisions,
             },
             orgBaseline,
+            canEditPendingLimit,
+            effective: {
+              ...effectiveTeamEscalations(row, orgBaseline),
+              maxPendingDecisions: Math.min(maxPendingDecisions, orgBaseline.maxPendingDecisionsCap ?? Infinity),
+              budgetDowngradeExemptP1: policy.budgetDowngradeExemptP1 && orgBaseline.allowP1BudgetExempt,
+            },
             canEdit,
           };
         };
         if (method === 'GET') return read(orchestrationRepository, entryRepository);
+        if (
+          !canEditPendingLimit &&
+          (request.body as { maxPendingDecisions?: unknown } | null)?.maxPendingDecisions !== undefined
+        )
+          return reply.code(403).send({ message: '调整待决定事项上限需要主动工作管理权限' });
         const parsed = UpdateTeamExecutionPolicySchema.safeParse(request.body);
         if (!parsed.success || !Object.keys(parsed.data).length)
           return reply.code(422).send({ message: '请检查并发数、默认优先级、升级分钟数、节点标签和待决定上限' });
         const { maxPendingDecisions, ...changes } = parsed.data;
-        if (changes.teamMaxConcurrency != null && changes.teamMaxConcurrency > orgMaxConcurrency)
-          return reply.code(422).send({ message: '团队最大并发数不得超过组织上限 ' + orgMaxConcurrency });
         const context = { orgId, actorId, requestId: request.id };
-        const result = await withOrganizationLock(orchestrationDb, orgId, 'execution-policy:' + teamId, async (db) => {
+        const result = await withOrganizationLock(orchestrationDb, orgId, 'execution-policy', async (db) => {
           const repo = createOrchestrationRepository(db('orchestration'));
           const entry = createEntryTodoNotificationRepository(db('entry'), resolveWorkSeq);
           const before = await read(repo, entry);
-          const values = TeamExecutionPolicySchema.parse({ ...policyFields(before.policy), ...changes });
+          const org = before.orgBaseline;
+          if (changes.teamMaxConcurrency != null && changes.teamMaxConcurrency > org.orgMaxConcurrency)
+            return { error: '团队最大并发数不得超过组织上限 ' + org.orgMaxConcurrency };
+          if (
+            (changes.l1EscalationMinutes ?? 0) > org.maxL1EscalationMinutes ||
+            (changes.l2EscalationMinutes ?? 0) > org.maxL2EscalationMinutes
+          )
+            return { error: '升级宽限时间不得超过组织上限' };
+          if (
+            maxPendingDecisions !== undefined &&
+            org.maxPendingDecisionsCap !== null &&
+            maxPendingDecisions > org.maxPendingDecisionsCap
+          )
+            return { error: '待决定事项上限不得超过组织硬顶' };
+          if (changes.budgetDowngradeExemptP1 && !org.allowP1BudgetExempt) return { error: '组织已禁用 P1 预算豁免' };
+          const merged = TeamExecutionPolicySchema.safeParse({ ...policyFields(before.policy), ...changes });
+          if (!merged.success) return { error: 'L2 升级宽限必须大于 L1' };
+          const values = merged.data;
           await repo.upsertTeamExecutionPolicy({ ...values, orgId, teamId, updatedByMemberId: actorId });
           if (maxPendingDecisions !== undefined)
             await notificationsFor(entry).configureTeamPendingLimit({
@@ -9420,6 +9603,7 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
           });
           return after;
         });
+        if ('error' in result) return reply.code(422).send({ message: result.error });
         if (changes.teamMaxConcurrency !== undefined) await wakeQueue(orgId);
         return result;
       },
@@ -9464,7 +9648,7 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
     },
     audit,
     teamPolicy: orchestrationRepository.getTeamExecutionPolicy,
-    limits: { teamMaxConcurrency, orgMaxConcurrency },
+    resolveOrgPolicy: orgBaselineFor,
     versionPolicy,
     ...(nodeGrpcCfg?.clock ? { clock: nodeGrpcCfg.clock } : {}),
   };
@@ -9685,50 +9869,28 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
     },
     async teamBudget(work, runId) {
       if (!work.teamId || work.callMode === 'personal_subscription') return;
-      const { orgId, teamId, id: workId, triggerMemberId: actorId } = work;
+      const { orgId, teamId, id: workId } = work;
       const usage = (await governanceBudgetService.listBudgetUsageSummaries(orgId)).find(
         ({ policy: p }) => p.scopeType === 'team' && p.scopeRefId === teamId && p.currency === 'USD',
       );
       if (!usage) return;
-      const { policy, teamApiSpendUsd } = usage;
-      const action = teamBudgetAction(
+      const budget = evaluateTeamBudget(
+        work,
+        usage,
+        await organizationPolicy(orgId),
         await orchestrationRepository.getTeamExecutionPolicy(orgId, teamId),
-        teamApiSpendUsd,
-        policy.monthlyLimit,
+        audit,
+        async () => (await loadApprovalPolicy(orgId))(work, 'budget').approvers,
       );
-      if (action === 'normal') return;
-      const hold = action === 'approval';
       if (
-        hold &&
+        budget?.hold &&
         runId &&
         (await governanceRepo.listBudgetReleases(orgId, 'approved')).some(
-          (r) => r.workId === workId && r.executionId === runId && r.budgetPolicyId === policy.id,
+          (r) => r.workId === workId && r.executionId === runId && r.budgetPolicyId === usage.policy.id,
         )
       )
         return;
-      return {
-        hold,
-        async requestRelease(db, executionId, requestId) {
-          const release = await createGovernanceRepository(db).createBudgetRelease({
-            orgId,
-            workId,
-            executionId,
-            budgetPolicyId: policy.id,
-            requestedBy: actorId,
-            actorId,
-            reason: '团队月度预算达到 95%，P1 任务豁免降级，需人工批准放行',
-          });
-          await audit.record({ orgId, actorId, requestId }, 'governance.budget.release_requested', {
-            releaseId: release.id,
-            teamId,
-            policyId: policy.id,
-            workId,
-            executionId,
-            projectedSpendUsd: teamApiSpendUsd,
-            monthlyLimit: policy.monthlyLimit,
-          });
-        },
-      };
+      return budget;
     },
     async planLimits(work) {
       const [auth, revoked, budgets] = await Promise.all([
@@ -9865,12 +10027,22 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
       }
     }
   }
+  const lastPrune = new Map<string, number>();
   async function scanSchedules() {
     const now = options.entryClock?.() ?? new Date();
     for (const org of await platformAdminService.listOrganizations()) {
       if (!scheduleTimer) return;
       if (org.status !== 'active') continue;
       const orgId = org.orgId;
+      if (now.getTime() - (lastPrune.get(orgId) ?? -Infinity) >= 86400000) {
+        try {
+          const orgPolicy = await organizationPolicy(orgId);
+          await insightTelemetryStore.pruneExpiredTelemetry(orgId, orgPolicy.traceRetentionDays, now);
+          lastPrune.set(orgId, now.getTime());
+        } catch (err) {
+          logger.warn({ err, orgId }, 'Telemetry retention scan failed');
+        }
+      }
       const rules = await scheduleRuleService.listRules(orgId).catch(() => {
         logger.warn({ orgId }, 'Schedule lookup failed');
         return [];

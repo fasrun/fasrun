@@ -31,6 +31,7 @@ export interface Runtime extends Pick<
     pendingLimit: number;
     proactivePaused: boolean;
   }[];
+  budgetDowngradeThresholdPct?: number;
   budgets?: readonly { teamId: string; spent: number; limit: number }[];
   running: number;
   failed: number;

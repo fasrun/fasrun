@@ -1,4 +1,9 @@
 // Real PostgreSQL RLS + CoreHost integration tests for workbench work creation, DBOS scheduled task rules, offboarding work transfer, and dispatch queue/budget release (SF-8 T004, D-4, R-orchestration-010, TC-ID-003, TC-TEAM-001).
+import { evaluateTeamBudget } from './execution-budget.js';
+import {
+  DEFAULT_ORGANIZATION_EXECUTION_POLICY,
+  DEFAULT_TEAM_EXECUTION_POLICY,
+} from '@fasrun/plugin-orchestration-common';
 import { sendWorkDigest, workReviewer } from './work-lifecycle.js';
 import { fileURLToPath } from 'node:url';
 import {
@@ -829,6 +834,47 @@ describe('Orchestration Workbench, Scheduled Task Rules, Offboarding Transfer & 
       resolvedBy: teamLead.id,
     });
 
+    // The other queued run hits the P1 threshold before crossing the hard budget limit.
+    const usage = (await host.governanceBudgetService.listBudgetUsageSummaries(orgA.id)).find(
+      (row) => row.policy.scopeRefId === teamCore.id,
+    )!;
+    expect(usage.teamApiSpendUsd).toBe(95);
+    const p1 = { ...DEFAULT_TEAM_EXECUTION_POLICY, defaultPriority: 'P1' as const };
+    const budgetFor = (work: WorkRecord, allowP1BudgetExempt = true) =>
+      evaluateTeamBudget(
+        work,
+        usage,
+        { ...DEFAULT_ORGANIZATION_EXECUTION_POLICY, allowP1BudgetExempt },
+        p1,
+        audit,
+        () => Promise.resolve([teamLead.id, scopedLead.id]),
+      );
+    expect(budgetFor({ ...wb3.work, scheduleRuleId: 'cron' })?.hold).toBe(false);
+    expect(budgetFor(wb3.work, false)?.hold).toBe(false);
+    const budget = budgetFor(wb3.work)!;
+    expect(budget.hold).toBe(true);
+    const govern = createDatabaseService(appPool, 'governance');
+    for (const request of ['first', 'retry'])
+      await budget.requestRelease(govern, unrelated.id, request, host.todoNotificationService);
+    const pending = (await host.governanceBudgetService.listBudgetReleases(orgA.id, 'pending')).filter(
+      (row) => row.executionId === unrelated.id,
+    );
+    expect(pending).toHaveLength(1);
+    expect(pending[0]?.reason).toContain('95%');
+    const approvals = (await host.todoNotificationService.listTodos({ orgId: orgA.id, status: 'pending' })).filter(
+      (todo) => todo.kind === 'release_approval' && todo.gateId === pending[0]?.id,
+    );
+    expect(approvals).toHaveLength(1);
+    expect(
+      (await host.todoNotificationService.listNotifications({ orgId: orgA.id, recipientMemberId: teamLead.id })).filter(
+        (n) => n.actionUrl === '/todos?filter=budget_release&release=' + pending[0]!.id,
+      ),
+    ).toHaveLength(1);
+    expect(
+      (
+        await host.todoNotificationService.listNotifications({ orgId: orgA.id, recipientMemberId: scopedLead.id })
+      ).filter((n) => n.actionUrl === '/todos?todo=' + approvals[0]!.id),
+    ).toHaveLength(1);
     // Verify all key audit actions were recorded in PostgreSQL
     const auditLogs = await audit.list!(orgA.id, 100);
     const actions = new Set(auditLogs.map((a) => a.action));

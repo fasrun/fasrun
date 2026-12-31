@@ -1,4 +1,4 @@
-import { proxyScope } from './config-scope.js';
+import { proxyScope, permissionTeams } from './config-scope.js';
 import { createHash, randomBytes } from 'node:crypto';
 import {
   BUILT_IN_PERMISSION_MATRIX,
@@ -197,16 +197,18 @@ async function snapshot(
     const current = checked(effective);
     const org = scopes.workbenchScopes.find((o) => o.orgId === orgId && o.memberId === memberId);
     // Combine navigation capabilities only. Core still authorizes each operation in its target scope.
-    const teams =
-      teamId === null && org?.teams.length
-        ? await Promise.all(
-            org.teams.map(async ({ teamId: id }) =>
-              checked((await get('/me/permissions?teamId=' + encodeURIComponent(id), id)) as MemberPermissionsResponse),
-            ),
-          )
-        : [];
+    const representatives = teamId === null && org?.allTeamsOption ? permissionTeams(org) : [];
+    const teams = representatives.length
+      ? await Promise.all(
+          representatives.map(async ({ teamId: id }) =>
+            checked((await get('/me/permissions?teamId=' + encodeURIComponent(id), id)) as MemberPermissionsResponse),
+          ),
+        )
+      : [];
     const grants = [current, ...teams];
-    roles = rolesFrom(grants.flatMap((g, i) => g.roles ?? (i === 0 ? org?.orgRoles : org?.teams[i - 1]?.roles) ?? []));
+    roles = rolesFrom(
+      grants.flatMap((g, i) => g.roles ?? (i === 0 ? org?.orgRoles : representatives[i - 1]?.roles) ?? []),
+    );
     permissions = [
       ...new Set(
         grants.flatMap((g) => g.permissions.filter((p) => p.allowed === true).map((p) => claim(p.permission))),

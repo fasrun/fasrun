@@ -1,4 +1,10 @@
-import type { TeamExecutionPolicyResponse, TeamExecutionPolicy } from '@fasrun/plugin-orchestration-web';
+import { permissionTeams } from '../../config-scope.js';
+import type {
+  TeamExecutionPolicyResponse,
+  TeamExecutionPolicy,
+  OrganizationExecutionPolicyResponse,
+  OrganizationExecutionPolicy,
+} from '@fasrun/plugin-orchestration-web';
 import type { GovernanceProposal } from '@fasrun/plugin-entry-web';
 import type {
   ProactiveObservationRecord,
@@ -339,7 +345,21 @@ async function request<T>(
     }
     if (response.status === 401 && !signal?.aborted) unauthorized();
     if (url.endsWith('/execution-policy') && [403, 422].includes(response.status)) {
-      if (response.status === 403) throw Error('无权查看或修改该团队的执行策略');
+      if (response.status === 403) throw Error('当前账号无权查看或修改此执行策略');
+      let body: unknown;
+      try {
+        body = JSON.parse(text);
+      } catch {
+        body = null;
+      }
+      if (
+        body &&
+        typeof body === 'object' &&
+        'message' in body &&
+        typeof body.message === 'string' &&
+        /[\u4e00-\u9fff]/.test(body.message)
+      )
+        throw Error(body.message);
       throw Error('执行策略参数无效，请检查并发上限、标签与升级时间');
     }
     if (url === '/api/identity/v1/teams' && body && (response.status === 402 || response.status === 403))
@@ -779,7 +799,7 @@ async function workbenchPermissions(
   const org = scopes.workbenchScopes.find((o) => o.orgId === session.orgId && o.memberId === session.user.memberId);
   if (!org?.teams.length) return direct;
   const grants = await Promise.all(
-    org.teams.map(async ({ teamId }) =>
+    permissionTeams(org).map(async ({ teamId }) =>
       effectivePermissions(
         session,
         await request<MemberPermissionsResponse>(me + 'permissions?teamId=' + encodeURIComponent(teamId), signal),
@@ -932,12 +952,22 @@ async function loadQuota(request: ReturnType<typeof scopedRequest>, session: Por
   return row && Number.isFinite(row.usagePct) ? row : undefined;
 }
 const createPortalApi = (request: ReturnType<typeof scopedRequest>) => ({
+  loadOrgExecutionPolicy: (signal: AbortSignal) =>
+    request<OrganizationExecutionPolicyResponse>('/api/orchestration/v1/organization/execution-policy', signal),
+  saveOrgExecutionPolicy: (value: OrganizationExecutionPolicy) =>
+    request<OrganizationExecutionPolicyResponse>(
+      '/api/orchestration/v1/organization/execution-policy',
+      undefined,
+      value,
+      undefined,
+      'PUT',
+    ),
   loadExecutionPolicy: (id: string, signal: AbortSignal) =>
     request<TeamExecutionPolicyResponse>(
       '/api/orchestration/v1/teams/' + encodeURIComponent(id) + '/execution-policy',
       signal,
     ),
-  saveExecutionPolicy: (id: string, value: TeamExecutionPolicy & { maxPendingDecisions?: number }) =>
+  saveExecutionPolicy: (id: string, value: Partial<TeamExecutionPolicy> & { maxPendingDecisions?: number }) =>
     request<TeamExecutionPolicyResponse>(
       '/api/orchestration/v1/teams/' + encodeURIComponent(id) + '/execution-policy',
       undefined,

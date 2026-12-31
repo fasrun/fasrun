@@ -4,6 +4,7 @@ export {
 } from './application/audit-query-service.js';
 export {
   createGovernanceBudgetService,
+  requestBudgetRelease,
   type BudgetReleaseRequestedEvent,
   type CreateGovernanceBudgetServiceOptions,
   type GovernanceCostSourceFn,

@@ -2928,6 +2928,16 @@ it('bounds governance shortcuts to the managed team and carries scope through th
     ...session,
     scopes: { ...session.scopes, adminScopes: [{ ...org, orgRoles: ['org_admin'] }] },
   };
+  const lead = {
+    ...session,
+    scopes: {
+      ...session.scopes,
+      adminScopes: [{ ...org, orgRoles: [], teams: org.teams.map((t) => ({ ...t, roles: ['team_lead' as const] })) }],
+    },
+  };
+  governanceShortcuts(lead, grants, navigate).onOpenNodeGovernance!();
+  expect(navigate).toHaveBeenCalledWith('/admin/team/execution-policy?team=team-a');
+  navigate.mockClear();
   const links = governanceShortcuts(owner, grants, navigate);
   links.onOpenNodeGovernance!();
   links.onOpenBudgetConfig!();
@@ -2937,7 +2947,7 @@ it('bounds governance shortcuts to the managed team and carries scope through th
   all.onOpenBudgetConfig!();
   all.onOpenUsageInsights!();
   expect(navigate.mock.calls).toEqual([
-    ['/machines?team=team-a'],
+    ['/admin/execution-governance'],
     ['/admin/team/budgets?team=team-a&org=org-a'],
     ['/admin/team/usage-insights?team=team-a&org=org-a'],
     ['/admin/budgets?org=org-a'],

@@ -54,3 +54,14 @@ export function proxyScope(view: PortalAuthSession, headers: Record<string, stri
     return { orgId: org.orgId, teamId };
   return null;
 }
+
+/** One representative per role set for navigation only. Writes are always scoped to the actual team. */
+export function permissionTeams(org: ScopeOrganizationEntry) {
+  const seen = new Set<string>();
+  return org.teams.filter((team) => {
+    const key = JSON.stringify([...new Set(team.roles ?? [])].sort());
+    if (seen.has(key)) return false;
+    seen.add(key);
+    return true;
+  });
+}

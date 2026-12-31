@@ -16,6 +16,7 @@ export interface NodeRegistryServiceDeps {
   readonly repository: EnvironmentRepository;
   readonly audit?: AuditService;
   readonly versionPolicy?: NodeVersionPolicy;
+  readonly resolveOrgVersionPolicy?: (orgId: string) => Promise<NodeVersionPolicy>;
   readonly clock?: () => Date;
 }
 
@@ -101,7 +102,10 @@ export function createNodeRegistryService(deps: NodeRegistryServiceDeps): NodeRe
         });
       }
 
-      const versionCheck = evaluateNodeVersionPolicy(parsed.data.nodeVersion, versionPolicy);
+      const versionCheck = evaluateNodeVersionPolicy(
+        parsed.data.nodeVersion,
+        (await deps.resolveOrgVersionPolicy?.(input.orgId)) ?? versionPolicy,
+      );
       const status = versionCheck.compatible ? 'online' : 'incompatible';
       const node = await deps.repository.upsertNodeByCertFingerprint({
         orgId: input.orgId,
@@ -151,7 +155,8 @@ export function createNodeRegistryService(deps: NodeRegistryServiceDeps): NodeRe
     async listEligibleOnlineNodes(orgId) {
       const onlineNodes = await deps.repository.listEligibleOnlineNodes(orgId);
       // Re-validate against active version policy in case the control plane upgraded its policy after registration.
-      return onlineNodes.filter((node) => evaluateNodeVersionPolicy(node.nodeVersion, versionPolicy).compatible);
+      const current = (await deps.resolveOrgVersionPolicy?.(orgId)) ?? versionPolicy;
+      return onlineNodes.filter((node) => evaluateNodeVersionPolicy(node.nodeVersion, current).compatible);
     },
 
     async revokeNodeCertificate(input) {

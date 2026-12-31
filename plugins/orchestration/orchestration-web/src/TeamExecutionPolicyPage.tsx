@@ -16,7 +16,7 @@ export interface PolicyProps {
     loadExecutionPolicy: (teamId: string, signal: AbortSignal) => Promise<TeamExecutionPolicyResponse>;
     saveExecutionPolicy: (
       teamId: string,
-      body: TeamExecutionPolicy & { maxPendingDecisions?: number },
+      body: Partial<TeamExecutionPolicy> & { maxPendingDecisions?: number },
     ) => Promise<TeamExecutionPolicyResponse>;
   };
 }
@@ -90,8 +90,27 @@ export function TeamExecutionPolicyPage({ teamId, api, navigate, markDirty, noti
   async function save() {
     if (!api || !data?.canEdit || !draft || saving) return;
     const { maxPendingDecisions, ...policy } = draft;
+    const baseline = data.orgBaseline;
+    const old = fields(data);
     const value = { ...policy, preferredNodeLabels: labels() };
-    if ((policy.teamMaxConcurrency ?? 0) > data.orgBaseline.orgMaxConcurrency)
+    if (value.l2EscalationMinutes <= value.l1EscalationMinutes) return setError('L2 升级宽限必须大于 L1');
+    if (
+      (value.l1EscalationMinutes !== old.l1EscalationMinutes &&
+        value.l1EscalationMinutes > baseline.maxL1EscalationMinutes) ||
+      (value.l2EscalationMinutes !== old.l2EscalationMinutes &&
+        value.l2EscalationMinutes > baseline.maxL2EscalationMinutes)
+    )
+      return setError('升级宽限不得超过组织上限');
+    if (
+      maxPendingDecisions !== old.maxPendingDecisions &&
+      baseline.maxPendingDecisionsCap != null &&
+      maxPendingDecisions > baseline.maxPendingDecisionsCap
+    )
+      return setError('待决定事项上限不得超过组织硬顶');
+    if (
+      policy.teamMaxConcurrency !== old.teamMaxConcurrency &&
+      (policy.teamMaxConcurrency ?? 0) > data.orgBaseline.orgMaxConcurrency
+    )
       return setError('团队最大并发数不得超过组织上限 ' + data.orgBaseline.orgMaxConcurrency);
     if (
       !TeamExecutionPolicySchema.safeParse(value).success ||
@@ -102,8 +121,14 @@ export function TeamExecutionPolicyPage({ teamId, api, navigate, markDirty, noti
     setSaving(true);
     try {
       const saved = await api.saveExecutionPolicy(teamId, {
-        ...value,
-        ...(maxPendingDecisions !== data.pendingDecisionLimit.maxPendingDecisions ? { maxPendingDecisions } : {}),
+        ...Object.fromEntries(
+          Object.entries(value).filter(
+            ([key, v]) => JSON.stringify(old[key as keyof TeamExecutionPolicy]) !== JSON.stringify(v),
+          ),
+        ),
+        ...(data.canEditPendingLimit && maxPendingDecisions !== data.pendingDecisionLimit.maxPendingDecisions
+          ? { maxPendingDecisions }
+          : {}),
       });
       apply(saved);
       notify?.('团队执行策略已保存');
@@ -113,7 +138,8 @@ export function TeamExecutionPolicyPage({ teamId, api, navigate, markDirty, noti
       setSaving(false);
     }
   }
-  const url = (path: string) => path + (path.includes('?') ? '&' : '?') + 'team=' + encodeURIComponent(teamId);
+  const url = (path: string) =>
+    !teamId ? path : path + (path.includes('?') ? '&' : '?') + 'team=' + encodeURIComponent(teamId);
   const link = (path: string, text: string) => (
     <button type="button" className="ep-link" onClick={() => navigate(url(path))}>
       {text} ↗
@@ -121,6 +147,12 @@ export function TeamExecutionPolicyPage({ teamId, api, navigate, markDirty, noti
   );
   const baseline = data?.orgBaseline;
   const version = baseline?.nodeVersionPolicy;
+  const capped = (saved: number | null, effective?: number) =>
+    saved != null && effective != null && saved > effective ? (
+      <small className="ep-cap">
+        当前值超出组织上限，实际运行时已自动按组织上限生效。当前受组织上限钳制为 {effective}
+      </small>
+    ) : null;
   return (
     <section className="ep-policy" data-testid="page-admin-execution-policy">
       <header>
@@ -169,6 +201,7 @@ export function TeamExecutionPolicyPage({ teamId, api, navigate, markDirty, noti
                   onChange={(e) => change({ teamMaxConcurrency: Number(e.target.value) })}
                 />
               </label>
+              {capped(data.policy.teamMaxConcurrency, data.policy.effectiveTeamMaxConcurrency)}
               <small>不得超过组织上限 {baseline.orgMaxConcurrency}</small>
               <label>
                 默认任务优先级
@@ -220,14 +253,19 @@ export function TeamExecutionPolicyPage({ teamId, api, navigate, markDirty, noti
                 <input
                   type="number"
                   min={1}
+                  readOnly={!data.canEditPendingLimit}
+                  max={baseline.maxPendingDecisionsCap ?? undefined}
                   value={draft.maxPendingDecisions || ''}
                   onChange={(e) => change({ maxPendingDecisions: Number(e.target.value) })}
                 />
               </label>
               <small>
-                当前团队 {data.pendingDecisionLimit.memberCount} 人，推荐值为成员数 × 5（
+                组织硬顶 {baseline.maxPendingDecisionsCap ?? '不限'} · 当前团队 {data.pendingDecisionLimit.memberCount}{' '}
+                人，推荐值为成员数 × 5（
                 {data.pendingDecisionLimit.defaultMaxPendingDecisions}）
               </small>
+              {capped(data.pendingDecisionLimit.maxPendingDecisions, data.effective?.maxPendingDecisions)}
+              {!data.canEditPendingLimit && <small>只读 · 调整此项需要主动工作管理权限</small>}
               <p>达到上限后仅暂停主动与定时发起，人工发起的工作不受影响。</p>
             </fieldset>
             <fieldset>
@@ -236,42 +274,53 @@ export function TeamExecutionPolicyPage({ teamId, api, navigate, markDirty, noti
                 <input
                   type="checkbox"
                   role="switch"
-                  disabled={!data.canEdit || saving}
-                  checked={draft.budgetDowngradeExemptP1}
+                  disabled={!data.canEdit || saving || !baseline.allowP1BudgetExempt}
+                  checked={baseline.allowP1BudgetExempt && draft.budgetDowngradeExemptP1}
                   onChange={(e) => change({ budgetDowngradeExemptP1: e.target.checked })}
                 />
-                达到 95% 月度预算阈值时，P1 任务豁免自动降级（转为超预算放行审批）
+                达到 {baseline.budgetDowngradeThresholdPct}% 月度预算阈值时，P1 任务豁免自动降级（转为超预算放行审批）
               </label>
+              <small>组织当前预算降级阈值 {baseline.budgetDowngradeThresholdPct}%</small>
+              {!baseline.allowP1BudgetExempt && (
+                <small className="ep-cap">已由组织执行策略全局禁用，请联系组织管理员</small>
+              )}
               {link('/admin/team/budgets', '配置团队月度预算')}
             </fieldset>
             <fieldset disabled={!data.canEdit || saving}>
               <h3>超时升级规则与节点版本基线</h3>
+              <small>
+                组织默认 L1 {baseline.defaultL1EscalationMinutes} 分钟、L2 {baseline.defaultL2EscalationMinutes}{' '}
+                分钟。组织允许上限 L1 ≤ {baseline.maxL1EscalationMinutes} 分钟，L2 ≤ {baseline.maxL2EscalationMinutes}{' '}
+                分钟。
+              </small>
               <label>
                 L1 升级宽限（分钟）
                 <input
                   type="number"
                   min={5}
-                  max={1440}
+                  max={baseline.maxL1EscalationMinutes}
                   value={draft.l1EscalationMinutes || ''}
                   onChange={(e) => change({ l1EscalationMinutes: Number(e.target.value) })}
                 />
               </label>
-              <small>5–1440 分钟，提醒触发人和团队负责人</small>
+              {capped(data.policy.l1EscalationMinutes, data.effective?.l1EscalationMinutes)}
+              <small>5–{baseline.maxL1EscalationMinutes} 分钟，提醒触发人和团队负责人</small>
               <label>
                 L2 升级宽限（分钟）
                 <input
                   type="number"
                   min={5}
-                  max={2880}
+                  max={baseline.maxL2EscalationMinutes}
                   value={draft.l2EscalationMinutes || ''}
                   onChange={(e) => change({ l2EscalationMinutes: Number(e.target.value) })}
                 />
               </label>
-              <small>5–2880 分钟，升级至组织管理员或运维</small>
+              {capped(data.policy.l2EscalationMinutes, data.effective?.l2EscalationMinutes)}
+              <small>5–{baseline.maxL2EscalationMinutes} 分钟，升级至组织管理员或运维</small>
               <b>当前生效的组织/平台节点准入基线</b>
               <p>
                 最低支持版本 {version?.minSupportedVersion} · 推荐版本 {version?.recommendedVersion ?? '未指定'} ·
-                最高支持版本 {version?.maxSupportedVersion ?? '不限'}
+                最高支持版本 {version?.maxSupportedVersion ?? '不限'} · 链路留存 {baseline.traceRetentionDays} 天
               </p>
             </fieldset>
           </div>

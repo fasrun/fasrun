@@ -266,6 +266,7 @@ it('opens organization settings separately and keeps platform and team navigatio
         '组织成员管理',
         '账号集成',
         '成员安全设置',
+        '组织执行策略',
         '安全策略',
         '环境模板',
         '系统集成',
@@ -336,7 +337,7 @@ it('opens organization settings separately and keeps platform and team navigatio
       const scope = { ...org, orgRoles: [role] };
       expect(
         configWindow({ ...user, scopes: { ...user.scopes, adminScopes: [scope] } }, '/admin/organization').route,
-      ).toBe(role === 'operator' ? '/admin/members' : '/admin/budgets');
+      ).toBe(role === 'operator' ? '/admin/execution-governance' : '/admin/budgets');
       const limited = configWindow({ ...user, scopes: { ...user.scopes, adminScopes: [scope] } }, '/');
       expect(limited.entries.filter((e) => e.group === '团队管理员').map((e) => e.title)).toEqual(['团队配置']);
     }

@@ -126,7 +126,7 @@ export function resolveExecutionModel(input: Input): ExecutionModelFields {
         (high ? 'high' : small ? 'low' : 'medium'),
     ),
     modelRoutingReason: input.budgetDowngrade
-      ? '团队月度预算达到 95%，自动降级至轻量档'
+      ? '团队月度预算达到组织阈值，自动降级至轻量档'
       : attemptNumber >= 2
         ? '失败重试自动升档（第 ' + attemptNumber + ' 次）'
         : high

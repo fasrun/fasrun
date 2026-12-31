@@ -527,7 +527,9 @@ function Workspace({
     ].includes(currentPath)
       ? center.session
       : undefined;
-  const runtimeSource = useAdminRuntime(currentPath === '/admin/execution-policy' ? undefined : adminSession);
+  const runtimeSource = useAdminRuntime(
+    ['/admin/execution-policy', '/admin/execution-governance'].includes(currentPath) ? undefined : adminSession,
+  );
   const runtime = runtimeSource.snapshot?.runtime;
   const lists = runtimeSource.snapshot?.lists;
   useEffect(() => {
@@ -1900,7 +1902,7 @@ function Workspace({
   const effective = admin
     ? (bindings.data?.permissions ?? new Set(center.session?.permissions ?? persona.permissions))
     : persona.permissions;
-  const navPermissions = navigationPermissions(effective);
+  const navPermissions = navigationPermissions(effective, center.roles);
   const adminRef = useRef(bindings);
   adminRef.current = bindings;
   const operationalRef = useRef(runtimeSource);
@@ -2207,6 +2209,7 @@ function Workspace({
           defaultAutonomyLevel: r.autonomyLevel,
         })),
       onCreateWorkSubmit: (values) => createWorkSubmitRef.current(values),
+      getOrgExecutionPolicyProps: () => ({ notify, markDirty, ...(pageSession ? { api: configApi } : {}) }),
       getExecutionPolicyProps: () => ({ notify, markDirty, ...(pageSession ? { api: configApi } : {}) }),
       getProactiveProps: () => ({
         ...adminRef.current.data?.admin.proactive,
@@ -2585,7 +2588,7 @@ function Workspace({
   );
   const currentLink = currentGroup?.links.find((link) => link.item.path === currentPath);
   const currentPageTitle = agentActive
-    ? 'Fasrun Agent'
+    ? 'AI工作台'
     : ((toolbar === 'insights' ? currentLink?.sidebarLabel : currentLink?.label) ??
       (resolution.status === 'ok' ? resolution.page.title : msg('个人工作台')));
 

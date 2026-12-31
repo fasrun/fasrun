@@ -16,7 +16,7 @@ import {
   type TraceSearchFilter,
 } from '@fasrun/plugin-insight-common';
 import type { TelemetrySink } from '@fasrun/plugin-insight-node';
-import { and, asc, desc, eq, gte, inArray, lte } from 'drizzle-orm';
+import { and, asc, desc, eq, gte, inArray, lt, lte } from 'drizzle-orm';
 import { metricSample, telemetryLog, traceSpan } from './schema/index.js';
 
 function toSpanRecord(row: typeof traceSpan.$inferSelect): TelemetrySpanRecord {
@@ -81,6 +81,7 @@ function toMetricRecord(row: typeof metricSample.$inferSelect): TelemetryMetricR
 }
 
 export interface PostgresInsightTelemetryStore extends TelemetrySink {
+  pruneExpiredTelemetry(orgId: string, retentionDays: number, now: Date): Promise<void>;
   upsertSpan(span: TelemetrySpanRecord, actorId?: string): Promise<void>;
   insertLog(log: TelemetryLogRecord, actorId?: string): Promise<void>;
   insertMetric(metric: TelemetryMetricRecord, actorId?: string): Promise<void>;
@@ -195,6 +196,16 @@ export function createPostgresInsightTelemetryStore(database: OrgScopedDatabaseS
   };
 
   return {
+    async pruneExpiredTelemetry(orgId, retentionDays, now) {
+      if (!Number.isInteger(retentionDays) || retentionDays < 7 || retentionDays > 365)
+        throw new RangeError('Invalid trace retention');
+      const cutoff = new Date(now.getTime() - retentionDays * 86400000);
+      await database.withOrg(orgId, async (tx) => {
+        await tx.delete(telemetryLog).where(and(eq(telemetryLog.orgId, orgId), lt(telemetryLog.loggedAt, cutoff)));
+        await tx.delete(metricSample).where(and(eq(metricSample.orgId, orgId), lt(metricSample.recordedAt, cutoff)));
+        await tx.delete(traceSpan).where(and(eq(traceSpan.orgId, orgId), lt(traceSpan.startTimeMs, cutoff.getTime())));
+      });
+    },
     async emit(envelope: TelemetryEnvelope): Promise<void> {
       if (envelope.kind === 'span') await upsertSpan(envelope.data);
       else if (envelope.kind === 'log') await insertLog(envelope.data);

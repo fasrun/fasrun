@@ -1,4 +1,9 @@
-import { TeamExecutionPolicyPage, type TeamExecutionPolicyResponse } from '@fasrun/plugin-orchestration-web';
+import {
+  DEFAULT_ORGANIZATION_EXECUTION_POLICY,
+  OrgExecutionPolicyPage,
+  TeamExecutionPolicyPage,
+  type TeamExecutionPolicyResponse,
+} from '@fasrun/plugin-orchestration-web';
 // @vitest-environment happy-dom
 import { act } from 'react';
 import { createRoot } from 'react-dom/client';
@@ -114,8 +119,8 @@ async function render(
       const roles = scoped && !target ? [] : [role];
       const permissions = !roles.length
         ? []
-        : scoped && target === 'b'
-          ? ['work.view', 'automation.manage']
+        : role === 'team_lead'
+          ? [...base.permissions, 'automation.manage']
           : base.permissions;
       return reply({
         orgId: 'org',
@@ -307,12 +312,12 @@ it.each(['/', '/works', '/todos', '/machines'])('unions team-only grants for all
   const { selector, data, calls, client, current } = await render('team_lead', path, 'team=all&tab=queue');
   expect(selector.value).toBe('all');
   expect(data.permissions).toEqual(new Set(['work.view', 'observe.view', 'schedule.dispatch', 'automation.manage']));
-  for (const suffix of ['', '?teamId=a', '?teamId=b'])
-    expect(calls).toContain('/api/identity/v1/me/permissions' + suffix);
+  for (const suffix of ['', '?teamId=a']) expect(calls).toContain('/api/identity/v1/me/permissions' + suffix);
   if (path === '/works') {
     expect(el.textContent).toContain('优先置顶');
     await client.refreshWorks(current, data, new AbortController().signal);
-    expect(calls.filter((c) => c.endsWith('/me/permissions?teamId=b'))).toHaveLength(2);
+    expect(calls.filter((c) => c.endsWith('/me/permissions?teamId=b'))).toHaveLength(0);
+    expect(calls.filter((c) => c.endsWith('/me/permissions?teamId=a'))).toHaveLength(2);
   }
   if (path === '/machines') expect(data.machines).toBeDefined();
 });
@@ -391,8 +396,18 @@ it.each([true, false])('renders only team strategy and honors canEdit=%s', async
       effectiveTeamMaxConcurrency: 4,
       inheritsTeamMaxConcurrency: true,
     },
+    canEditPendingLimit: false,
+    effective: {
+      maxPendingDecisions: 5,
+      l1EscalationMinutes: 30,
+      l2EscalationMinutes: 60,
+      budgetDowngradeExemptP1: false,
+    },
     orgBaseline: {
+      ...DEFAULT_ORGANIZATION_EXECUTION_POLICY,
       orgMaxConcurrency: 8,
+      allowP1BudgetExempt: false,
+      maxPendingDecisionsCap: 5,
       defaultTeamMaxConcurrency: 4,
       nodeVersionPolicy: { minSupportedVersion: '1.0', recommendedVersion: '2.0', maxSupportedVersion: '3.0' },
     },
@@ -417,6 +432,10 @@ it.each([true, false])('renders only team strategy and honors canEdit=%s', async
   expect(el.querySelectorAll('fieldset')).toHaveLength(4);
   expect(el.querySelector('table')).toBeNull();
   expect(el.textContent).toContain('推荐版本 2.0');
+  expect(el.textContent).toContain('当前受组织上限钳制为 5');
+  expect(el.textContent).toContain('已由组织执行策略全局禁用');
+  expect(el.querySelector<HTMLInputElement>('[role=switch]')!.disabled).toBe(true);
+  expect(el.querySelector<HTMLInputElement>('[type=number][value="13"]')!.readOnly).toBe(true);
   for (const name of ['排队与调度 ↗', '执行链路 ↗', '执行节点 ↗']) button(name)!.click();
   expect(navigate.mock.calls).toEqual([
     ['/works?tab=queue&team=a'],
@@ -447,7 +466,55 @@ it.each([true, false])('renders only team strategy and honors canEdit=%s', async
     button('保存')!.click();
     await Promise.resolve();
   });
-  expect(save).toHaveBeenCalledWith('a', expect.objectContaining({ teamMaxConcurrency: 3, defaultPriority: 'P2' }));
+  expect(save).toHaveBeenCalledWith('a', { teamMaxConcurrency: 3 });
   expect(notify).toHaveBeenCalledWith('团队执行策略已保存');
   expect(el.textContent).not.toContain('有未保存的修改');
+});
+
+it.each([true, false])('validates static organization settings and respects canEdit=%s', async (canEdit) => {
+  const result = {
+    policy: DEFAULT_ORGANIZATION_EXECUTION_POLICY,
+    platformBaseline: {
+      platformMaxConcurrency: 500,
+      nodeVersionPolicy: { minSupportedVersion: '0.1.0', maxSupportedVersion: '2.0.0' },
+    },
+    canEdit,
+  };
+  const save = vi.fn().mockResolvedValue(result);
+  const notify = vi.fn();
+  root = createRoot(el);
+  await act(async () => {
+    root.render(
+      <OrgExecutionPolicyPage
+        navigate={vi.fn()}
+        notify={notify}
+        api={{ loadOrgExecutionPolicy: () => Promise.resolve(result), saveOrgExecutionPolicy: save }}
+      />,
+    );
+    await Promise.resolve();
+  });
+  expect(el.querySelectorAll('fieldset')).toHaveLength(4);
+  expect(el.querySelector('table')).toBeNull();
+  expect(el.querySelector('fieldset')!.disabled).toBe(!canEdit);
+  if (!canEdit) {
+    expect(button('保存')).toBeUndefined();
+    return;
+  }
+  const number = el.querySelector<HTMLInputElement>('[type=number]')!;
+  function set(value: string) {
+    act(() => {
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(number, value);
+      number.dispatchEvent(new Event('input', { bubbles: true }));
+    });
+  }
+  set('2');
+  expect(button('保存')!.disabled).toBe(true);
+  expect(el.querySelector('[role=alert]')).toBeTruthy();
+  set('8');
+  await act(async () => {
+    button('保存')!.click();
+    await Promise.resolve();
+  });
+  expect(save).toHaveBeenCalledWith({ ...result.policy, orgMaxConcurrency: 8 });
+  expect(notify).toHaveBeenCalledWith('组织执行策略已保存');
 });

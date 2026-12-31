@@ -5,6 +5,7 @@ import {
   createPageExtension,
   type FrontendPluginManifest,
 } from '@fasrun/frontend-plugin-api';
+import { OrgExecutionPolicyPage, type OrgPolicyProps } from './OrgExecutionPolicyPage.js';
 import { TeamExecutionPolicyPage, type PolicyProps } from './TeamExecutionPolicyPage.js';
 import { AdminMergeRulesPage, type AdminMergeRulesPageProps } from './AdminMergeRulesPage.js';
 import { AdminProactiveWorkPage, type AdminProactiveWorkPageProps } from './AdminProactiveWorkPage.js';
@@ -33,6 +34,7 @@ export interface CreateOrchestrationWebPluginOptions {
   readonly getCreateWorkTeams?: () => readonly CreateWorkTeamOption[];
   readonly getCreateWorkRepos?: () => readonly CreateWorkRepoOption[];
   readonly onCreateWorkSubmit?: (values: CreateWorkFormValues) => void;
+  readonly getOrgExecutionPolicyProps?: () => Omit<OrgPolicyProps, 'navigate'>;
   readonly getExecutionPolicyProps?: () => Omit<PolicyProps, 'teamId' | 'navigate'>;
   readonly getProactiveProps?: () => AdminProactiveWorkPageProps;
   readonly getMergeRulesProps?: () => AdminMergeRulesPageProps;
@@ -55,6 +57,29 @@ export function createOrchestrationWebPlugin(options: CreateOrchestrationWebPlug
         requiredPermissions: ['work.view'],
         badgeCount: () =>
           options.getState().works.filter((w) => w.status !== 'completed' && w.status !== 'cancelled').length,
+      }),
+      createNavItemExtension({
+        id: 'orchestration.nav.admin.execution-governance',
+        surface: 'admin',
+        group: 'main',
+        label: '组织执行策略',
+        path: '/admin/execution-governance',
+        order: 10,
+        requiredPermissions: ['execution-governance.view'],
+      }),
+      createPageExtension({
+        id: 'orchestration.page.admin.execution-governance',
+        surface: 'admin',
+        title: '组织执行策略',
+        path: '/admin/execution-governance',
+        requiredPermissions: ['execution-governance.view'],
+        render: (ctx) => (
+          <OrgExecutionPolicyPage
+            key={JSON.stringify([ctx.orgId, ctx.memberId])}
+            navigate={(path) => ctx.navigate(path)}
+            {...options.getOrgExecutionPolicyProps?.()}
+          />
+        ),
       }),
       createNavItemExtension({
         id: 'orchestration.nav.admin.execution-policy',

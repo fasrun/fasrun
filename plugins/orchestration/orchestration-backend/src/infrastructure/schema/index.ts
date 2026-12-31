@@ -12,3 +12,4 @@ export const tableExceptions = {
   data_object: { appendOnly: true },
 } as const;
 export { teamExecutionPolicy } from './team-execution-policy.js';
+export * from './organization-execution-policy.js';

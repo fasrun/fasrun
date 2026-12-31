@@ -190,7 +190,7 @@ describe('TC-UI-010 · R-entry-011.S1/S2', () => {
       for (const status of ['在线', '运行中', '待确认', '离线'] as const) {
         act(() => root.render(<AgentEntry active={false} status={status} visit={visit} />));
         const entry = element.querySelector('button')!;
-        expect(entry.getAttribute('aria-label')).toBe('Fasrun Agent · ' + status);
+        expect(entry.getAttribute('aria-label')).toBe('AI工作台 · ' + status);
         expect(entry.querySelector('.fr-agent-dot')?.getAttribute('data-state')).toBe(status);
         act(() => entry.click());
       }

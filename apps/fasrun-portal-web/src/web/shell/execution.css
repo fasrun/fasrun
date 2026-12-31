@@ -147,7 +147,7 @@
 }
 .ep-policy .ep-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(100%, 390px), 1fr));
+  grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 16px;
 }
 .ep-policy fieldset {
@@ -201,4 +201,15 @@
 }
 .ep-policy [role='alert'] {
   color: var(--fasrun-text-danger, #c53030);
+}
+
+.ep-policy .ep-cap {
+  border-left: 3px solid var(--fasrun-text-warning, #b45309);
+  padding: 6px 10px;
+  background: var(--bg-subtle, #f1f4f8);
+}
+@media (max-width: 1100px) {
+  .ep-policy .ep-grid {
+    grid-template-columns: 1fr;
+  }
 }

@@ -416,6 +416,25 @@ describe('Separated todos & notifications, 3-way sync, L1/L2 escalation, coalesc
       createdBy: 'sys',
     });
     await directoryRepo.addMemberToTeam({ orgId: org.id, teamId: team.id, memberId: member.id, createdBy: 'sys' });
+    const readers = new Map<string, string>();
+    for (const roleCode of ['operator', 'org_auditor', 'budget_admin'] as const) {
+      const reader = await directoryRepo.createMember({
+        orgId: org.id,
+        name: roleCode,
+        email: roleCode + '@test.invalid',
+        createdBy: 'sys',
+      });
+      readers.set(roleCode, reader.id);
+      await authz.assignRole({
+        orgId: org.id,
+        memberId: reader.id,
+        roleCode,
+        scopeType: 'organization',
+        scopeRefId: org.id,
+        actorId: 'sys',
+        requestId: newId('req'),
+      });
+    }
     const scopedLead = await directoryRepo.createMember({
       orgId: org.id,
       name: '仅本组负责人',
@@ -440,6 +459,18 @@ describe('Separated todos & notifications, 3-way sync, L1/L2 escalation, coalesc
     const baseAuth = createIdentityAuthProvider({ authzService: authz });
     const testAuth: AuthService = {
       authenticate(token) {
+        const readerId = readers.get(token);
+        if (readerId)
+          return Promise.resolve({ principalId: readerId, memberId: readerId, orgId: org.id, kind: 'member' });
+        if (token === 'dispatch-only')
+          return Promise.resolve({
+            principalId: orgAdmin.id,
+            memberId: orgAdmin.id,
+            orgId: org.id,
+            kind: 'member',
+            credentialKind: 'pat',
+            scopes: ['schedule.dispatch'],
+          });
         if (token === 'observer')
           return Promise.resolve({
             principalId: orgAdmin.id,
@@ -510,6 +541,41 @@ describe('Separated todos & notifications, 3-way sync, L1/L2 escalation, coalesc
         headers: { authorization: 'Bearer ' + token },
         ...(body ? { payload: body } : {}),
       });
+    const organizationPolicy = (token: string, body?: object) =>
+      host.backend.server.inject({
+        method: body ? 'PUT' : 'GET',
+        url: '/api/orchestration/v1/organization/execution-policy',
+        headers: { authorization: 'Bearer ' + token },
+        ...(body ? { payload: body } : {}),
+      });
+    expect((await organizationPolicy('tok-admin')).json()).toMatchObject({
+      canEdit: true,
+      policy: { orgMaxConcurrency: 16, budgetDowngradeThresholdPct: 95, traceRetentionDays: 30 },
+    });
+    for (const token of readers.keys()) {
+      expect((await organizationPolicy(token)).json()).toMatchObject({ canEdit: false });
+      expect((await organizationPolicy(token, { orgMaxConcurrency: 9 })).statusCode).toBe(403);
+    }
+    for (const token of ['tok-member', 'tok-scoped', 'readonly-admin'])
+      expect((await organizationPolicy(token)).statusCode).toBe(403);
+    for (const token of ['dispatch-only', 'operator']) {
+      expect((await executionPolicy(token, team.id)).json()).toMatchObject({
+        canEdit: true,
+        canEditPendingLimit: false,
+      });
+      expect((await executionPolicy(token, team.id, { maxPendingDecisions: 2 })).statusCode).toBe(403);
+    }
+    for (const invalid of [
+      { defaultTeamMaxConcurrency: 17 },
+      { minNodeVersion: '0.0.1' },
+      { maxNodeVersion: '99.0.0' },
+      { recommendedNodeVersion: 'bad' },
+      { defaultL2EscalationMinutes: 30 },
+      { maxL2EscalationMinutes: 240 },
+      { traceRetentionDays: 6 },
+      { budgetDowngradeThresholdPct: 101 },
+    ])
+      expect((await organizationPolicy('tok-admin', invalid)).statusCode).toBe(422);
     const original = await executionPolicy('tok-scoped', team.id);
     expect(original.statusCode, original.body).toBe(200);
     expect(original.json()).toMatchObject({
@@ -535,6 +601,8 @@ describe('Separated todos & notifications, 3-way sync, L1/L2 escalation, coalesc
       { preferredNodeLabels: ['bad tag'] },
       { defaultPriority: 'P0' },
       { l1EscalationMinutes: 2 },
+      { l1EscalationMinutes: 20, l2EscalationMinutes: 20 },
+      { l2EscalationMinutes: 29 },
       { l2EscalationMinutes: 2881 },
       { maxPendingDecisions: 0 },
     ])
@@ -544,8 +612,8 @@ describe('Separated todos & notifications, 3-way sync, L1/L2 escalation, coalesc
       defaultPriority: 'P1',
       preferredNodeLabels: ['linux', 'gpu'],
       budgetDowngradeExemptP1: false,
-      l1EscalationMinutes: 5,
-      l2EscalationMinutes: 10,
+      l1EscalationMinutes: 12,
+      l2EscalationMinutes: 20,
     };
     const saved = await executionPolicy('tok-scoped', team.id, { ...settings, maxPendingDecisions: 7 });
     expect(saved.statusCode, saved.body).toBe(200);
@@ -559,6 +627,98 @@ describe('Separated todos & notifications, 3-way sync, L1/L2 escalation, coalesc
       ),
     ).toBe(true);
 
+    const tightened = {
+      orgMaxConcurrency: 1,
+      defaultTeamMaxConcurrency: 1,
+      budgetDowngradeThresholdPct: 83,
+      allowP1BudgetExempt: false,
+      defaultL1EscalationMinutes: 5,
+      defaultL2EscalationMinutes: 9,
+      maxL1EscalationMinutes: 5,
+      maxL2EscalationMinutes: 10,
+      maxPendingDecisionsCap: 4,
+      traceRetentionDays: 7,
+    };
+    const orgUpdate = await organizationPolicy('tok-admin', tightened);
+    expect(orgUpdate.statusCode, orgUpdate.body).toBe(200);
+    expect((await organizationPolicy('operator')).json()).toMatchObject({ policy: tightened });
+    expect((await executionPolicy('tok-scoped', team.id)).json()).toMatchObject({
+      orgBaseline: tightened,
+      policy: { effectiveTeamMaxConcurrency: 1 },
+      effective: {
+        l1EscalationMinutes: 5,
+        l2EscalationMinutes: 10,
+        budgetDowngradeExemptP1: false,
+        maxPendingDecisions: 4,
+      },
+    });
+    expect((await executionPolicy('tok-admin', otherTeam.id)).json()).toMatchObject({
+      pendingDecisionLimit: { defaultMaxPendingDecisions: 5 },
+      policy: { l1EscalationMinutes: 5, l2EscalationMinutes: 9 },
+    });
+    for (const invalid of [
+      { maxPendingDecisions: 5 },
+      { teamMaxConcurrency: 2 },
+      { budgetDowngradeExemptP1: true },
+      { l1EscalationMinutes: 6 },
+      { l2EscalationMinutes: 11 },
+    ])
+      expect((await executionPolicy('tok-scoped', team.id, invalid)).statusCode).toBe(422);
+    expect(
+      (await host.todoNotificationService.checkTeamPendingDecisionCapacity(org.id, team.id, 'human'))
+        .maxPendingDecisions,
+    ).toBe(4);
+    expect(
+      (await audit.list!(org.id, 100)).some(
+        (a) => a.action === 'orchestration.org_execution_policy.updated' && a.actorId === orgAdmin.id,
+      ),
+    ).toBe(true);
+    await organizationPolicy('tok-admin', { maxPendingDecisionsCap: null });
+    const telemetry = host.insightTelemetryStore;
+    const stale = nowMs - 8 * 86400000;
+    const otherOrg = newId('org');
+    const traceId = '1'.repeat(32);
+    for (const orgId of [org.id, otherOrg]) {
+      for (const time of [stale, nowMs]) {
+        const spanId = (time === stale ? 'a' : 'b').repeat(16);
+        const common = { orgId, teamId: team.id, workId: newId('wrk'), executionId: newId('exe'), attributes: {} };
+        const timestamp = new Date(time).toISOString();
+        await telemetry.upsertSpan({
+          ...common,
+          traceId,
+          spanId,
+          parentSpanId: null,
+          name: 'retention',
+          kind: 'step_run',
+          stepId: 'step',
+          status: 'ok',
+          controlFlowVersion: '1.0.0',
+          startTimeMs: time,
+          endTimeMs: time + 1,
+          durationMs: 1,
+          events: [],
+        });
+        await telemetry.insertLog({
+          ...common,
+          traceId,
+          spanId,
+          timestamp,
+          component: 'core',
+          plugin: 'environment',
+          stepId: 'step',
+          level: 'info',
+          message: 'retention',
+        });
+        await telemetry.insertMetric({ ...common, timestamp, name: 'retention', value: 1, unit: 'ms' });
+      }
+    }
+    await telemetry.pruneExpiredTelemetry(org.id, tightened.traceRetentionDays, new Date(nowMs));
+    for (const orgId of [org.id, otherOrg]) {
+      const expected = orgId === org.id ? 1 : 2;
+      expect(await telemetry.getTraceSpans(orgId, traceId)).toHaveLength(expected);
+      expect(await telemetry.getTraceLogs(orgId, traceId)).toHaveLength(expected);
+      expect(await telemetry.listMetricSamples({ orgId, metricName: 'retention' })).toHaveLength(expected);
+    }
     // 1. Configure team pending limit: member cannot update (403); team_lead with automation.manage sets memberCount=2 -> default 10, then custom 2.
     const forbiddenLimitRes = await host.backend.server.inject({
       method: 'PUT',

@@ -26,6 +26,7 @@ export function RuntimeOverview({
   const alert = (r.capacities ?? r.teamBacklogs).filter((t) => t.proactivePaused);
   const releases = (r.budgetReleases ?? []).filter((b) => b.canDecide);
   const canTrace = data.permissions.has('observe.view');
+  const threshold = r.budgetDowngradeThresholdPct ?? 95;
   const quota = data.budget;
   const budgets = r.budgets?.length
     ? r.budgets
@@ -107,7 +108,8 @@ export function RuntimeOverview({
                 }
               >
                 {teams.find((t) => t.teamId === b.teamId)?.name ?? b.teamId} · ${b.spent.toFixed(2)} / $
-                {b.limit.toFixed(2)} {b.limit > 0 && b.spent >= b.limit * 0.95 && '已达 95% 降级阈值'}
+                {b.limit.toFixed(2)}{' '}
+                {b.limit > 0 && b.spent * 100 >= b.limit * threshold && `已达 ${threshold}% 降级阈值`}
                 <progress max={b.limit || 1} value={b.spent} />
               </button>
             ))}

@@ -11,6 +11,9 @@ describe('Environment contracts and node version policy (SF-6 T001)', () => {
     expect(evaluateNodeVersionPolicy('v1.5.3', policy)).toEqual({ compatible: true, nodeVersion: 'v1.5.3' });
     expect(evaluateNodeVersionPolicy('2.0.0', policy)).toEqual({ compatible: true, nodeVersion: '2.0.0' });
 
+    expect(evaluateNodeVersionPolicy('1.2.0-rc.2', policy)).toMatchObject({ reason: 'below_minimum' });
+    expect(evaluateNodeVersionPolicy('1.2.0-rc.02', policy)).toMatchObject({ reason: 'invalid_version' });
+    expect(evaluateNodeVersionPolicy('1.2.0-rc.10', { minSupportedVersion: '1.2.0-rc.2' }).compatible).toBe(true);
     const outdated = evaluateNodeVersionPolicy('1.1.9', policy);
     expect(outdated.compatible).toBe(false);
     if (!outdated.compatible) {

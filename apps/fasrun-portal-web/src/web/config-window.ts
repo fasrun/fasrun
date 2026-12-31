@@ -41,6 +41,7 @@ export function sameAdminAccess(previous: PortalAuthSession, current: PortalAuth
 const teamOnly = ['execution-policy', 'proactive', 'merge-rules', 'usage-insights'];
 export const teamPages = ['info', 'permissions', 'members', 'user-groups', ...teamOnly, 'budgets'];
 export const orgPages = [
+  'execution-governance',
   'organization',
   'roles',
   'timezone',
@@ -66,7 +67,7 @@ export function orgStart(roles: readonly BuiltInRoleCode[]) {
   if (roles.includes('env_template_admin')) return '/admin/env-templates';
   if (roles.includes('budget_admin')) return '/admin/budgets';
   if (roles.includes('org_auditor') && !roles.includes('operator')) return '/admin/audit';
-  // Operators can list managed teams, but cannot inspect the organization directory.
+  if (roles.includes('operator')) return '/admin/execution-governance';
   return '/admin/members';
 }
 function teamStart(roles: readonly BuiltInRoleCode[]) {
@@ -246,8 +247,13 @@ export function configWindow(
 export type ConfigWindow = ReturnType<typeof configWindow>;
 
 // Translate effective API capabilities into navigation keys only. Writes still require the original grants.
-export function navigationPermissions(grants: Iterable<string>) {
+export function navigationPermissions(grants: Iterable<string>, roles: readonly BuiltInRoleCode[] = []) {
   const keys = new Set(grants);
+  if (
+    roles.some((role) => ['org_admin', 'operator', 'org_auditor', 'budget_admin'].includes(role)) &&
+    ['schedule.dispatch', 'observe.view', 'member.manage', 'audit.view', 'cost.view'].some((k) => keys.has(k))
+  )
+    keys.add('execution-governance.view');
   if (['schedule.dispatch', 'observe.view', 'automation.manage'].some((key) => keys.has(key)))
     keys.add('execution-policy.view');
   if (keys.has('schedule.dispatch') && keys.has('observe.view')) {
@@ -286,7 +292,14 @@ export function governanceShortcuts(
   }
   return {
     ...(canManageTeam && nav.has('node.view')
-      ? { onOpenNodeGovernance: () => navigate('/machines' + (teamId ? '?team=' + encodeURIComponent(teamId) : '')) }
+      ? {
+          onOpenNodeGovernance: () =>
+            navigate(
+              org?.orgRoles.includes('org_admin')
+                ? '/admin/execution-governance'
+                : '/admin/team/execution-policy' + (teamId ? '?team=' + encodeURIComponent(teamId) : ''),
+            ),
+        }
       : {}),
     ...(permissions.has('budget.manage') &&
     permissions.has('cost.view') &&

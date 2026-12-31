@@ -70,6 +70,14 @@ export async function canHandleTodo(orgId: string, todo: TodoItem, actorId: stri
 }
 
 export interface CreateTodoNotificationServiceOptions {
+  readonly organizationBudgetApprover?: (orgId: string, memberId: string) => Promise<boolean>;
+  readonly organizationPolicy?: (orgId: string) => Promise<{
+    defaultL1EscalationMinutes: number;
+    defaultL2EscalationMinutes: number;
+    maxL1EscalationMinutes: number;
+    maxL2EscalationMinutes: number;
+    maxPendingDecisionsCap: number | null;
+  }>;
   readonly defaultL1GraceMs?: number;
   readonly escalationPolicies?: (
     orgId: string,
@@ -306,12 +314,17 @@ export function createTodoNotificationService(options: CreateTodoNotificationSer
     ]
       .filter(Boolean)
       .join(' · ');
+    // Organization budget approvers can review a release without membership in its team.
+    // Keep their notification in organization scope and link directly to the authorized release.
+    const orgRelease =
+      todo.kind === 'release_approval' &&
+      todo.gateId.startsWith('brl_') &&
+      (await options.organizationBudgetApprover?.(todo.orgId, recipientMemberId));
     await createNotification(
       {
         orgId: todo.orgId,
         recipientMemberId,
-        teamId: todo.teamId,
-        workId: todo.workId,
+        ...(orgRelease ? {} : { teamId: todo.teamId, workId: todo.workId }),
         topic,
         actorId,
         title: entryTitle(title),
@@ -319,7 +332,9 @@ export function createTodoNotificationService(options: CreateTodoNotificationSer
         actionLabel,
         severity: level || topic === 'todo.needs_human' || topic === 'todo.release_approval' ? 'warning' : 'info',
         urgent: true,
-        actionUrl: '/todos?todo=' + encodeURIComponent(todo.id),
+        actionUrl: orgRelease
+          ? '/todos?filter=budget_release&release=' + encodeURIComponent(todo.gateId)
+          : '/todos?todo=' + encodeURIComponent(todo.id),
       },
       { kind, todoId: todo.id, gateId: todo.gateId, deadlineAt: todo.deadlineAt, escalationLevel: level },
     );
@@ -620,6 +635,7 @@ export function createTodoNotificationService(options: CreateTodoNotificationSer
       const now = clock();
       const nowMs = now.getTime();
       const reminderLeadMs = input.reminderLeadMs ?? defaultReminderLeadMs;
+      const org = await options.organizationPolicy?.(input.orgId);
       const policies = new Map(((await options.escalationPolicies?.(input.orgId)) ?? []).map((p) => [p.teamId, p]));
 
       const pendingTodos = await options.repository.listTodos({ orgId: input.orgId, status: 'pending' });
@@ -650,8 +666,20 @@ export function createTodoNotificationService(options: CreateTodoNotificationSer
 
         // 2. Overdue L1 escalation (team lead) -> added to team lead's pending todos + urgent non-coalesced outbox + audit.
         const policy = policies.get(todo.teamId);
-        const l1GraceMs = policy ? policy.l1EscalationMinutes * 60_000 : (options.defaultL1GraceMs ?? 0);
-        const l2GraceMs = policy ? policy.l2EscalationMinutes * 60_000 : (input.l2GraceMs ?? defaultL2GraceMs);
+        const l1GraceMs = org
+          ? Math.min(policy?.l1EscalationMinutes ?? org.defaultL1EscalationMinutes, org.maxL1EscalationMinutes) * 60_000
+          : policy
+            ? policy.l1EscalationMinutes * 60_000
+            : (options.defaultL1GraceMs ?? 0);
+        const l2GraceMs = org
+          ? Math.max(
+              l1GraceMs + 60000,
+              Math.min(policy?.l2EscalationMinutes ?? org.defaultL2EscalationMinutes, org.maxL2EscalationMinutes) *
+                60_000,
+            )
+          : policy
+            ? policy.l2EscalationMinutes * 60_000
+            : (input.l2GraceMs ?? defaultL2GraceMs);
         if (nowMs >= deadlineMs + l1GraceMs && todo.escalationLevel === 0) {
           const teamLeads = [...new Set(await input.resolveTeamLeadIds(todo.teamId, todo))];
           const escalated = await options.repository.escalateTodo({
@@ -919,6 +947,9 @@ export function createTodoNotificationService(options: CreateTodoNotificationSer
     },
 
     async configureTeamPendingLimit(input) {
+      const cap = (await options.organizationPolicy?.(input.orgId))?.maxPendingDecisionsCap;
+      if (cap != null && input.maxPendingDecisions !== undefined && input.maxPendingDecisions > cap)
+        throw new FasrunError(ErrorCodes.VALIDATION_FAILED, '待决定事项上限不得超过组织硬顶');
       const saved = await options.repository.upsertTeamPendingLimit({
         orgId: input.orgId,
         teamId: input.teamId,
@@ -938,18 +969,25 @@ export function createTodoNotificationService(options: CreateTodoNotificationSer
       return saved;
     },
 
-    listTeamPendingLimits(orgId) {
-      return options.repository.listTeamPendingLimits(orgId);
+    async listTeamPendingLimits(orgId) {
+      const rows = await options.repository.listTeamPendingLimits(orgId);
+      const cap = (await options.organizationPolicy?.(orgId))?.maxPendingDecisionsCap;
+      return cap == null
+        ? rows
+        : rows.map((row) => ({ ...row, maxPendingDecisions: Math.min(row.maxPendingDecisions, cap) }));
     },
 
     async checkTeamPendingDecisionCapacity(orgId, teamId, triggerSource) {
-      const [pendingCount, limitRecord] = await Promise.all([
+      const [org, pendingCount, limitRecord] = await Promise.all([
+        options.organizationPolicy?.(orgId),
         options.repository.countPendingTodosForTeam(orgId, teamId),
         options.repository.getTeamPendingLimit(orgId, teamId),
       ]);
-      const maxPendingDecisions =
+      const maxPendingDecisions = Math.min(
+        org?.maxPendingDecisionsCap ?? Infinity,
         limitRecord?.maxPendingDecisions ??
-        Math.max(1, (await options.activeTeamSize?.(orgId, teamId)) ?? 0) * DEFAULT_PENDING_DECISIONS_PER_MEMBER;
+          Math.max(1, (await options.activeTeamSize?.(orgId, teamId)) ?? 0) * DEFAULT_PENDING_DECISIONS_PER_MEMBER,
+      );
 
       // Human-initiated work is NEVER throttled by the team pending-decision cap (R-entry-004.S2).
       if (triggerSource === 'human') {
