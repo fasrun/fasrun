@@ -176,10 +176,32 @@
   border: 0;
 }
 .ep-groups legend {
+  width: 100%;
   margin-bottom: 10px;
   padding: 0;
   font-size: 16px;
   font-weight: 600;
+}
+.ep-group-heading {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+.ep-group-heading > span {
+  margin-right: auto;
+}
+.ep-value .ep-budget-link {
+  margin-left: auto;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--brand-600, #225ee7);
+  font: inherit;
+  cursor: pointer;
+  white-space: nowrap;
+}
+.ep-budget-link:hover {
+  text-decoration: underline;
 }
 .ep-fields {
   border: 1px solid var(--fasrun-border-default);

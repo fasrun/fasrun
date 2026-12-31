@@ -62,6 +62,7 @@ document.body.appendChild(el);
 let root: ReturnType<typeof createRoot>;
 afterEach(() => {
   act(() => root.unmount());
+  vi.useRealTimers();
   vi.unstubAllGlobals();
 });
 const button = (text: string) => [...el.querySelectorAll('button')].find((b) => b.textContent === text);
@@ -385,7 +386,7 @@ it.each(['operator', 'org_auditor'] as const)(
   },
 );
 
-it.each([true, false])('renders only team strategy and honors canEdit=%s', async (canEdit) => {
+function teamStrategy(canEdit: boolean) {
   const result: TeamExecutionPolicyResponse = {
     policy: {
       teamMaxConcurrency: null,
@@ -415,7 +416,13 @@ it.each([true, false])('renders only team strategy and honors canEdit=%s', async
     pendingDecisionLimit: { memberCount: 3, defaultMaxPendingDecisions: 15, maxPendingDecisions: 13 },
     canEdit,
   };
+  return result;
+}
+
+async function renderTeamStrategy(result: TeamExecutionPolicyResponse) {
+  vi.useFakeTimers();
   const navigate = vi.fn();
+  const load = vi.fn().mockResolvedValue(result);
   const save = vi.fn().mockResolvedValue(result);
   const notify = vi.fn();
   root = createRoot(el);
@@ -423,16 +430,35 @@ it.each([true, false])('renders only team strategy and honors canEdit=%s', async
     root.render(
       <TeamExecutionPolicyPage
         teamId="a"
-        api={{ loadExecutionPolicy: () => Promise.resolve(result), saveExecutionPolicy: save }}
+        api={{ loadExecutionPolicy: load, saveExecutionPolicy: save }}
         navigate={navigate}
         notify={notify}
       />,
     );
     await Promise.resolve();
   });
+  return { load, save, notify, navigate };
+}
+
+function inputPolicy(id: string, value: string) {
+  const input = el.querySelector<HTMLInputElement>('#ep-' + id)!;
+  act(() => {
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(input, value);
+    input.dispatchEvent(new Event('input', { bubbles: true }));
+  });
+  return input;
+}
+async function advance(ms = 500) {
+  await act(async () => {
+    await vi.advanceTimersByTimeAsync(ms);
+  });
+}
+it.each([true, false])('renders only team strategy and honors canEdit=%s', async (canEdit) => {
+  const result = teamStrategy(canEdit);
+  const { navigate, save, notify, load } = await renderTeamStrategy(result);
   expect(el.querySelectorAll('fieldset')).toHaveLength(4);
   expect(el.querySelector('table')).toBeNull();
-  expect([...el.querySelectorAll('fieldset legend')].map((group) => group.textContent)).toEqual([
+  expect([...el.querySelectorAll('.ep-group-heading > span')].map((group) => group.textContent)).toEqual([
     '并发与队列默认值',
     '待决定积压阈值',
     '预算降级与超预算豁免',
@@ -444,48 +470,100 @@ it.each([true, false])('renders only team strategy and honors canEdit=%s', async
   expect(el.textContent).toContain('已由组织执行策略全局禁用');
   expect(el.querySelector<HTMLInputElement>('[role=switch]')!.disabled).toBe(true);
   expect(el.querySelector<HTMLInputElement>('[type=number][value="13"]')!.disabled).toBe(true);
-  for (const name of ['排队与调度 ↗', '执行链路 ↗', '执行节点 ↗']) button(name)!.click();
-  expect(navigate.mock.calls).toEqual([
-    ['/works?tab=queue&team=a'],
-    ['/works?tab=traces&team=a'],
-    ['/machines?team=a'],
-  ]);
+  expect(el.querySelector('header nav, footer, form')).toBeNull();
+  expect(button('保存')).toBeUndefined();
+  button('配置团队月度预算')!.click();
+  expect(navigate).toHaveBeenCalledWith('/admin/team/budgets?team=a');
+  const resets = el.querySelectorAll<HTMLButtonElement>('legend button');
+  expect(resets).toHaveLength(canEdit ? 4 : 0);
+  resets.forEach((button) => expect(button.dataset.fasrunButtonVariant).toBe('secondary'));
   if (!canEdit) {
-    expect(button('保存')).toBeUndefined();
     expect(el.querySelector('fieldset')!.disabled).toBe(true);
     return;
   }
-  const tag = el.querySelector<HTMLInputElement>('input[placeholder*="pay-runner"]')!;
+  expect(resets[1]!.disabled).toBe(true);
+  expect(resets[2]!.disabled).toBe(true);
+  const tag = inputPolicy('labels', 'linux');
   act(() => {
-    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(tag, 'linux');
-    tag.dispatchEvent(new Event('input', { bubbles: true }));
+    tag.dispatchEvent(new FocusEvent('focusout', { bubbles: true }));
   });
-  act(() => button('保存')!.click());
+  await advance();
   expect(save).not.toHaveBeenCalled();
   expect(tag.value).toBe('');
-  expect(el.textContent).not.toContain('有未保存的修改');
   act(() => el.querySelector<HTMLInputElement>('[type=checkbox]')!.click());
-  const number = el.querySelector<HTMLInputElement>('[type=number]')!;
-  function set(value: string) {
-    act(() => {
-      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(number, value);
-      number.dispatchEvent(new Event('input', { bubbles: true }));
-    });
-  }
-  set('9');
-  act(() => button('保存')!.click());
-  expect(el.textContent).toContain('不得超过组织上限 8');
-  expect(el.querySelector('[role=alert]')).toBeTruthy();
+  inputPolicy('concurrency', '9');
+  await advance();
+  expect(el.querySelector('[role=alert]')?.textContent).toContain('不得超过组织上限 8');
   expect(save).not.toHaveBeenCalled();
-  set('3');
-  expect(el.textContent).toContain('有未保存的修改');
-  await act(async () => {
-    button('保存')!.click();
-    await Promise.resolve();
-  });
-  expect(save).toHaveBeenCalledWith('a', { teamMaxConcurrency: 3 });
+  save.mockResolvedValueOnce({ ...result, policy: { ...result.policy, teamMaxConcurrency: 3 } });
+  inputPolicy('concurrency', '2');
+  const input = inputPolicy('concurrency', '3');
+  await advance(499);
+  expect(save).not.toHaveBeenCalled();
+  await advance(1);
+  expect(save).toHaveBeenCalledExactlyOnceWith('a', { teamMaxConcurrency: 3 });
   expect(notify).toHaveBeenCalledWith('团队执行策略已保存');
-  expect(el.textContent).not.toContain('有未保存的修改');
+  expect(el.querySelector('#ep-concurrency')).toBe(input);
+  expect(input.value).toBe('3');
+  act(() => resets[0]!.click());
+  await advance();
+  expect(save).toHaveBeenLastCalledWith('a', { teamMaxConcurrency: null, preferredNodeLabels: [] });
+  expect(load).toHaveBeenCalledTimes(1);
+});
+
+it('resets just the selected group within organization limits and keeps other invalid inputs', async () => {
+  const result = teamStrategy(true);
+  result.canEditPendingLimit = true;
+  result.orgBaseline.allowP1BudgetExempt = true;
+  result.policy.budgetDowngradeExemptP1 = false;
+  result.policy.l1EscalationMinutes = 10;
+  result.policy.l2EscalationMinutes = 20;
+  const { save, load } = await renderTeamStrategy(result);
+  const resets = el.querySelectorAll<HTMLButtonElement>('legend button');
+  const l1 = inputPolicy('l1', '25');
+  await advance();
+  expect(save).not.toHaveBeenCalled();
+  expect(el.textContent).toContain('L2 升级宽限必须大于 L1');
+  act(() => resets[1]!.click());
+  await advance();
+  expect(save).toHaveBeenLastCalledWith('a', { maxPendingDecisions: 5 });
+  act(() => resets[2]!.click());
+  await advance();
+  expect(save).toHaveBeenLastCalledWith('a', { budgetDowngradeExemptP1: true });
+  expect(l1.value).toBe('25');
+  act(() => resets[3]!.click());
+  await advance();
+  expect(save).toHaveBeenLastCalledWith('a', { l1EscalationMinutes: 30, l2EscalationMinutes: 60 });
+  expect(save).toHaveBeenCalledTimes(3);
+  expect(load).toHaveBeenCalledTimes(1);
+});
+
+it('saves only the latest draft after a slow write and retries failed fields without reloading', async () => {
+  const result = teamStrategy(true);
+  const { save, load } = await renderTeamStrategy(result);
+  const first = Promise.withResolvers<TeamExecutionPolicyResponse>();
+  save.mockReturnValueOnce(first.promise).mockRejectedValueOnce(new Error('保存失败'));
+  const l1 = inputPolicy('l1', '12');
+  await advance();
+  inputPolicy('l1', '13');
+  await advance();
+  expect(save).toHaveBeenCalledExactlyOnceWith('a', { l1EscalationMinutes: 12 });
+  await act(async () => {
+    first.resolve({ ...result, policy: { ...result.policy, l1EscalationMinutes: 12 } });
+    await first.promise;
+  });
+  expect(l1.value).toBe('13');
+  await advance();
+  expect(save).toHaveBeenLastCalledWith('a', { l1EscalationMinutes: 13 });
+  expect(el.querySelector('[role=alert]')?.textContent).toContain('保存失败');
+  expect(l1.value).toBe('13');
+  save.mockResolvedValueOnce({ ...result, policy: { ...result.policy, l1EscalationMinutes: 13 } });
+  act(() => button('重试')!.click());
+  await advance();
+  expect(save).toHaveBeenCalledTimes(3);
+  expect(el.querySelector('[role=alert]')).toBeNull();
+  expect(load).toHaveBeenCalledTimes(1);
+  expect(el.querySelector('#ep-l1')).toBe(l1);
 });
 
 it.each([true, false])('validates static organization settings and respects canEdit=%s', async (canEdit) => {

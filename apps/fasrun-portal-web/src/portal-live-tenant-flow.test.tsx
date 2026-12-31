@@ -493,11 +493,12 @@ it.each(['light', 'dark'] as const)(
           pendingRelease = false;
           return respond({ dispatched: false });
         }
-        if (path.endsWith('/execution-policy'))
+        if (path.endsWith('/execution-policy')) {
+          if (options.method === 'PUT') expect(body).toEqual({ defaultPriority: 'P1' });
           return respond({
             policy: {
               teamMaxConcurrency: null,
-              defaultPriority: 'P2',
+              defaultPriority: options.method === 'PUT' ? 'P1' : 'P2',
               budgetDowngradeExemptP1: true,
               preferredNodeLabels: [],
               l1EscalationMinutes: 30,
@@ -511,6 +512,7 @@ it.each(['light', 'dark'] as const)(
             pendingDecisionLimit: { memberCount: 3, defaultMaxPendingDecisions: 15, maxPendingDecisions: 15 },
             canEdit: true,
           });
+        }
         if (path.endsWith('/admin-runtime'))
           return respond({
             orgId: active.orgId,
@@ -1180,6 +1182,21 @@ it.each(['light', 'dark'] as const)(
       await render('/admin/team/execution-policy');
       expect(nav()).toEqual(expected);
       expect(get('page-admin-execution-policy')?.textContent).toContain('团队最大并发数');
+      const priority = el.querySelector<HTMLSelectElement>('#ep-priority')!;
+      const policyRequests = called.length;
+      act(() => {
+        priority.value = 'P1';
+        priority.dispatchEvent(new Event('change', { bubbles: true }));
+      });
+      await act(async () => {
+        await new Promise((resolve) => setTimeout(resolve, 20));
+      });
+      expect(called.slice(policyRequests).filter((url) => url.endsWith('/execution-policy'))).toEqual([
+        '/api/orchestration/v1/teams/team-a/execution-policy',
+      ]);
+      expect(el.querySelector('#ep-priority')).toBe(priority);
+      expect(priority.value).toBe('P1');
+      expect(get('toast-stack')?.textContent).toContain('团队执行策略已保存');
       expect(get('page-admin-dispatch')).toBeNull();
       expect(get('agent-entry')?.querySelector('.fr-agent-dot')?.getAttribute('data-state')).toBe('在线');
       await press(get('sidebar-notifications-btn'));

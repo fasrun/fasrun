@@ -90,8 +90,8 @@ const items: readonly [string, string, keyof typeof icons | ReturnType<typeof sh
   ['/admin/accounts', '账号和成员', shellIcon('users')],
   ['/admin/member-security', '账号和成员', shellIcon('shieldCheck')],
   ['/admin/user-groups', '账号与成员', shellIcon('users')],
-  ['/admin/security-policies', '自动化', shellIcon('shieldCheck')],
-  ['/admin/env-templates', '自动化', shellIcon('terminal')],
+  ['/admin/security-policies', '自动化管理', shellIcon('shieldCheck')],
+  ['/admin/env-templates', '自动化管理', shellIcon('terminal')],
   ['/admin/integrations', '系统接入', 'Plug'],
   ['/admin/credentials', '系统接入', shellIcon('shieldCheck')],
   ['/admin/open-access', '系统接入', 'Network'],
@@ -100,7 +100,7 @@ const items: readonly [string, string, keyof typeof icons | ReturnType<typeof sh
   ['/admin/proactive-governance', '主动管理', shellIcon('inbox')],
   ['/admin/proactive', '主动管理', shellIcon('inbox')],
   ['/admin/budgets', '预算管理', shellIcon('coin')],
-  ['/admin/merge-rules', '自动化', shellIcon('gitMerge')],
+  ['/admin/merge-rules', '自动化管理', shellIcon('gitMerge')],
   ['/admin/audit', '系统安全', shellIcon('activity')],
   ['/admin/watermark', '系统安全', shellIcon('shieldCheck')],
   ['/admin/mail', '系统设置', 'Settings'],
@@ -150,7 +150,6 @@ const anchors: Record<string, string> = { 库: 'library', 洞察: 'insights', �
 export function groupShellNav(visible: readonly NavItemExtension[], team = false) {
   const teamLabels: Record<string, string> = {
     '/admin/members': '成员管理',
-    '/admin/merge-rules': '自动合并',
   };
   const teamGroups: Record<string, string> = {
     '/admin/info': '团队配置',

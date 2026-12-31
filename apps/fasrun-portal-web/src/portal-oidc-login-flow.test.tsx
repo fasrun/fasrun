@@ -279,7 +279,7 @@ it('opens organization settings separately and keeps platform and team navigatio
         '邮件设置',
         '短信设置',
       ],
-      ['团队信息', '团队权限', '成员管理', '用户组', '执行策略', '主动工作', '预算策略', '自动合并'],
+      ['团队信息', '团队权限', '成员管理', '用户组', '执行策略', '主动工作', '预算策略', '自动合并规则'],
     ].entries()) {
       if (index) act(() => el.querySelector<HTMLButtonElement>('[data-testid=config-trigger]')!.click());
       const link = el.querySelectorAll<HTMLAnchorElement>('.config-links a')[index]!;
@@ -306,7 +306,7 @@ it('opens organization settings separately and keeps platform and team navigatio
       ]);
       if (index === 1) {
         expect(groups.slice(2, 7)).toEqual([
-          ['自动化', '安全策略', '环境模板'],
+          ['自动化管理', '安全策略', '环境模板'],
           ['系统接入', '系统集成', 'API 凭据', '开放接入'],
           ['执行管理', '执行策略'],
           ['主动管理', '主动工作'],
@@ -318,7 +318,7 @@ it('opens organization settings separately and keeps platform and team navigatio
           ['执行管理', '执行策略'],
           ['主动管理', '主动工作'],
           ['预算管理', '预算策略'],
-          ['自动化', '自动合并'],
+          ['自动化管理', '自动合并规则'],
         ]);
       }
     }
