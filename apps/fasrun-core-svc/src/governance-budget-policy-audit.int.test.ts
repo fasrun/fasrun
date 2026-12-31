@@ -9,6 +9,8 @@ import {
 } from '@fasrun/backend-defaults';
 import type { AuthService } from '@fasrun/backend-plugin-api';
 import { newId } from '@fasrun/contracts-core';
+import { createGovernanceRepository, requestBudgetRelease } from '@fasrun/plugin-governance-backend';
+import { withOrganizationLock } from '@fasrun/plugin-knowledge-backend';
 import { createModelCallRepository } from '@fasrun/plugin-connect-backend';
 import {
   PLATFORM_AUDIT_ORG_ID,
@@ -382,6 +384,44 @@ describe('Governance Budgets, Dual-Control Security Policies & Audit Query/Expor
     });
     expect(downgradeRes.statusCode).toBe(200);
     expect(downgradeRes.json<BudgetEvaluationResult>().action).toBe('downgrade');
+
+    // Separate locks let the callers contend on the partial index, even within outer transactions.
+    const governanceDb = createDatabaseService(appPool, 'governance');
+    const executionId = newId('exe');
+    let notified = 0;
+    const contend = (key: string) =>
+      withOrganizationLock(governanceDb, orgA.id, key, async (db) => {
+        const repository = createGovernanceRepository(db('governance'));
+        const release = await requestBudgetRelease(
+          {
+            repository,
+            audit,
+            onBudgetReleaseRequested: () => {
+              notified++;
+            },
+          },
+          {
+            orgId: orgA.id,
+            workId,
+            executionId,
+            teamId: teamA.id,
+            actorId: teamLead.id,
+            requestId: newId('req'),
+            policy: teamPolicy,
+            projectedSpendUsd: 330,
+            reason: 'Concurrent budget hold',
+          },
+        );
+        // A caught 23505 would poison this query with 25P02.
+        expect(await repository.findBudgetReleaseById(orgA.id, release.id)).toMatchObject({
+          status: 'pending',
+          executionId,
+        });
+        return release.id;
+      });
+    const releases = await Promise.all([contend('one'), contend('two')]);
+    expect(releases[0]).toBe(releases[1]);
+    expect(notified).toBe(1);
 
     const hardLimitExecution = newId('exe');
     const evaluateHold = () =>

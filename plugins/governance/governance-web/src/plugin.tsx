@@ -56,7 +56,7 @@ export function createGovernanceWebPlugin(options: CreateGovernanceWebPluginOpti
         id: 'governance.nav.admin.budgets',
         surface: 'admin',
         group: 'main',
-        label: '预算与成本',
+        label: '预算策略',
         path: '/admin/budgets',
         order: 50,
         requiredPermissions: ['cost.view'],
@@ -65,7 +65,7 @@ export function createGovernanceWebPlugin(options: CreateGovernanceWebPluginOpti
         id: 'governance.page.admin.budgets',
         surface: 'admin',
         path: '/admin/budgets',
-        title: '预算与成本',
+        title: '预算策略',
         requiredPermissions: ['cost.view'],
         render: (ctx) => (
           <AdminBudgetsPage

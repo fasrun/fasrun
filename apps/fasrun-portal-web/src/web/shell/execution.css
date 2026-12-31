@@ -165,6 +165,76 @@
   border: 1px solid var(--fasrun-border-default);
   border-radius: 4px;
 }
+.ep-groups {
+  display: grid;
+  gap: 24px;
+  container-type: inline-size;
+}
+.ep-groups fieldset {
+  display: block;
+  padding: 0;
+  border: 0;
+}
+.ep-groups legend {
+  margin-bottom: 10px;
+  padding: 0;
+  font-size: 16px;
+  font-weight: 600;
+}
+.ep-fields {
+  border: 1px solid var(--fasrun-border-default);
+  border-radius: 3px;
+}
+.ep-row {
+  display: grid;
+  grid-template-columns: clamp(160px, 20%, 240px) minmax(0, 1fr);
+  align-items: center;
+  gap: 8px 16px;
+  padding: 12px 20px;
+}
+.ep-row + .ep-row {
+  border-top: 1px solid var(--fasrun-border-default);
+}
+.ep-columns {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--fasrun-text-secondary);
+  padding-block: 8px;
+}
+.ep-value {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px 16px;
+}
+.ep-policy .ep-value label {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: start;
+  gap: 6px;
+}
+.ep-value p,
+.ep-value .ep-cap {
+  flex-basis: 100%;
+}
+.ep-value input[type='text'] {
+  flex: 1 1 260px;
+}
+.ep-value .ep-tags:empty {
+  display: none;
+}
+.ep-policy .ep-value select {
+  margin-left: 0;
+}
+@container (max-width: 620px) {
+  .ep-row {
+    grid-template-columns: minmax(0, 1fr);
+    padding-inline: 12px;
+  }
+  .ep-columns {
+    display: none;
+  }
+}
 .ep-policy fieldset h3 {
   font-size: 15px;
   margin: 0 0 4px;

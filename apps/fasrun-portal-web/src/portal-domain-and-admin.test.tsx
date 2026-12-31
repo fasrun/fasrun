@@ -267,7 +267,7 @@ describe('TC-UI-004 team execution policy visibility & accessibility', () => {
       try {
         expect(
           container.querySelector('[data-nav-item-id="orchestration.nav.admin.execution-governance"]')?.textContent,
-        ).toContain('组织执行策略');
+        ).toBe('执行策略');
         expect(container.textContent).toContain('执行管理');
       } finally {
         unmount();
@@ -286,11 +286,12 @@ describe('TC-UI-004 team execution policy visibility & accessibility', () => {
         const governance = nav
           .querySelector('[data-nav-item-id="orchestration.nav.admin.execution-policy"]')!
           .closest('section')!;
-        expect(governance.querySelector('.team-config-group')?.textContent).toBe('团队治理');
-        const labels = [...governance.querySelectorAll('[data-nav-item-id]')].map((item) => item.textContent);
-        expect(labels[0]).toBe('执行策略');
-        if (role !== 'operator') expect(labels[1]).toBe('主动工作');
-        expect(nav.textContent).not.toContain('执行管理');
+        expect(governance.querySelector('.team-config-group')?.textContent).toBe('执行管理');
+        expect([...governance.querySelectorAll('[data-nav-item-id]')].map((item) => item.textContent)).toEqual([
+          '执行策略',
+        ]);
+        expect(nav.textContent).not.toContain('团队治理');
+        if (role !== 'operator') expect(nav.textContent).toContain('主动管理');
         expect(nav.textContent).not.toContain('团队使用洞察');
         expect(
           container.querySelectorAll(

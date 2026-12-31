@@ -237,7 +237,7 @@ describe('SF-9 T007 M5 Usage Habits, Attribution, Feedback & Personal B13-B15 E2
           permission: input.permission,
           scope: {
             orgId: input.principal.orgId,
-            ...memberTeamScope,
+            ...(input.scopeType === 'team' && input.scopeId ? { teamId: input.scopeId } : memberTeamScope),
           },
           requestId: newId('req'),
         });
@@ -380,7 +380,8 @@ describe('SF-9 T007 M5 Usage Habits, Attribution, Feedback & Personal B13-B15 E2
       url: '/api/insight/v1/usage?teamId=' + teamProduct.id,
       headers: { authorization: 'Bearer tok-member-lu' },
     });
-    expect(ordinaryTeamUsage.statusCode).toBe(403);
+    expect(ordinaryTeamUsage.statusCode).toBe(200);
+    expect(ordinaryTeamUsage.json<UsageInsightReport>().scope.teamIds).toEqual([teamProduct.id]);
     // 3. Ordinary member (Lu Mingchuan) sees ONLY personal + own team summary on B13/B14/B15
     const b13Res = await host.backend.server.inject({
       method: 'GET',
@@ -448,6 +449,69 @@ describe('SF-9 T007 M5 Usage Habits, Attribution, Feedback & Personal B13-B15 E2
       expect(res.statusCode).toBe(403);
     }
 
+    // No organization role or implicit team in the authorizer for these users.
+    for (const roleCode of ['team_lead', 'member', 'budget_admin'] as const) {
+      const user = await directoryRepo.createMember({
+        orgId: orgA.id,
+        name: roleCode,
+        email: roleCode + '@insight.test',
+        source: 'idp',
+        externalSubject: 'sub-' + roleCode,
+        createdBy: 'sys',
+      });
+      tokenMap.set(roleCode, { orgId: orgA.id, memberId: user.id });
+      const headers = { authorization: 'Bearer ' + roleCode };
+      const ids = [teamProduct.id, teamInfra.id];
+      if (roleCode === 'budget_admin') {
+        await authz.assignRole({
+          orgId: orgA.id,
+          memberId: user.id,
+          roleCode,
+          scopeType: 'organization',
+          scopeRefId: orgA.id,
+          actorId: orgAdmin.id,
+          requestId: newId('req'),
+        });
+      } else
+        for (const teamId of ids) {
+          await directoryRepo.addMemberToTeam({ orgId: orgA.id, memberId: user.id, teamId, createdBy: 'sys' });
+          await authz.assignRole({
+            orgId: orgA.id,
+            memberId: user.id,
+            roleCode,
+            scopeType: 'team',
+            scopeRefId: teamId,
+            actorId: orgAdmin.id,
+            requestId: newId('req'),
+          });
+        }
+      for (const path of ['usage', 'usage/export', 'me/analytics', 'me/costs', 'me/activity']) {
+        const send = (team?: string) =>
+          host.backend.server.inject({
+            method: path === 'usage/export' ? 'POST' : 'GET',
+            url: '/api/insight/v1/' + path + '?details=1',
+            headers: { ...headers, ...(team ? { 'x-fasrun-team-id': team } : {}) },
+            ...(path === 'usage/export' ? { payload: {} } : {}),
+          });
+        const result = await send();
+        if (roleCode === 'budget_admin' && path !== 'me/costs') {
+          expect(result.statusCode).toBe(403);
+          continue;
+        }
+        expect(result.statusCode, result.body).toBe(200);
+        if (roleCode === 'budget_admin') {
+          expect(result.json<PersonalCostsResponse>().scope.teamIds).toBeNull();
+          expect(result.json<PersonalCostsResponse>().teamSummary.totalTeamApiCostUsd).toBeGreaterThan(0);
+          expect((await send(teamProduct.id)).json<PersonalCostsResponse>().scope.teamIds).toEqual([teamProduct.id]);
+          continue;
+        }
+        if (path !== 'usage/export')
+          expect(result.json<UsageInsightReport>().scope.teamIds?.slice().sort()).toEqual([...ids].sort());
+        expect(result.body).not.toContain(teamSecurity.id);
+        expect(result.body).not.toContain('xinghe/audit-portal');
+        expect((await send(teamSecurity.id)).statusCode).toBe(403);
+      }
+    }
     // 5. Org B Admin sees ONLY Org B data via PostgreSQL RLS
     const orgBRes = await host.backend.server.inject({
       method: 'GET',

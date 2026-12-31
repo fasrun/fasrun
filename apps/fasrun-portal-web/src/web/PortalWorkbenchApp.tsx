@@ -1867,6 +1867,8 @@ function Workspace({
   ]);
   const cardsRef = useRef(homeCards);
   cardsRef.current = homeCards;
+  const destinationQueryRef = useRef(destinationQuery);
+  destinationQueryRef.current = destinationQuery;
   const personalInsightScopeRef = useRef(personalInsightScope);
   personalInsightScopeRef.current = personalInsightScope;
   const workFeedbacksRef = useRef(allWorkFeedbacks);
@@ -2258,8 +2260,9 @@ function Workspace({
           ? {
               usage: {
                 initial:
-                  new URLSearchParams(syncBrowserUrl ? window.location.search : destinationQuery).get('tab') ===
-                  'attribution',
+                  new URLSearchParams(syncBrowserUrl ? window.location.search : destinationQueryRef.current).get(
+                    'tab',
+                  ) === 'attribution',
                 teamId: ctx.teamId ?? null,
               },
             }
@@ -2487,7 +2490,6 @@ function Workspace({
   }, [
     navigate,
     notify,
-    destinationQuery,
     syncBrowserUrl,
     subscribeExecutionEvents,
     sseStreamUrl,

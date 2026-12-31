@@ -189,6 +189,7 @@ it.each(['light', 'dark'] as const)(
     };
     let proposal: object | undefined;
     const called: string[] = [];
+    const scopedCalls = new Map<string, string | null>();
     const workKeys: (string | null)[] = [];
     const connections: object[] = [];
     const repos: { id: string; repo: string; teamId: string; autonomyLevel: string; updatedAt: string }[] = [],
@@ -215,6 +216,8 @@ it.each(['light', 'dark'] as const)(
       'fetch',
       vi.fn((url: string, options: RequestInit) => {
         called.push(url);
+        const operation = url.match(/\/(sync-issues|work-create-options)(?:\?|$)/)?.[1];
+        if (operation) scopedCalls.set(operation, new Headers(options.headers).get('x-fasrun-workbench-team'));
         if (url === '/auth/scope')
           return respond({
             orgId: org.orgId,
@@ -651,6 +654,12 @@ it.each(['light', 'dark'] as const)(
           });
         if (path.endsWith('/me/costs'))
           return respond({
+            byProject: [],
+            dailySeries: [],
+            personal: { teamApiCostUsd: 0, personalSubscriptionCalls: 0 },
+            teamSummary: { totalTeamApiCostUsd: 3.25, personalSubscriptionCalls: 0 },
+            scope: { teamIds: ['team-a'], fromDate: '2026-01-05', toDate: '2026-01-11' },
+            details: { teams: [], works: [], budgets: [] },
             byRepository: active.orgId === org.orgId && works.length ? [{ key: repo, teamApiCostUsd: 3.25 }] : [],
           });
         if (active.orgId !== org.orgId) return respond({ items: [] });
@@ -1340,6 +1349,7 @@ it.each(['light', 'dark'] as const)(
       expect(el.querySelector('.repo-name')?.textContent).toContain(repo);
       failList = false;
       await click('同步仓库 Issue');
+      expect(scopedCalls.get('sync-issues')).toBe('team-a');
       expect(el.textContent).toContain('新增 1 项工作');
       await accessible();
       noSpecs = true;
@@ -1348,6 +1358,15 @@ it.each(['light', 'dark'] as const)(
       await click('前往仓库同步 / 发起存量接入');
       expect(get('page-repositories')).toBeTruthy();
       noSpecs = false;
+      expect(new URLSearchParams(window.location.search).get('team')).toBe('team-a');
+      const originalSession = active;
+      active = {
+        ...active,
+        scopes: {
+          ...active.scopes,
+          workbenchScopes: [{ ...org, teams: [...org.teams, { ...org.teams[0], teamId: 'team-b', name: '第二团队' }] }],
+        },
+      };
       const beforeSpecs = called.length;
       await render('/specs');
       expect(called.slice(beforeSpecs).filter((path) => path.startsWith('/api/spec/'))).toEqual([
@@ -1356,6 +1375,18 @@ it.each(['light', 'dark'] as const)(
         '/api/spec/v1/drifts?repo=' + encodeURIComponent(repo),
       ]);
       expect(get('page-current-specs')?.textContent).toContain('R-orders-001');
+      const filter = get('page-current-specs')?.querySelector<HTMLSelectElement>('[aria-label="团队筛选"]');
+      expect(filter?.disabled).toBe(false);
+      expect(filter?.value).toBe('team-a');
+      await act(async () => {
+        filter!.value = 'team-b';
+        filter!.dispatchEvent(new Event('change', { bubbles: true }));
+        await Promise.resolve();
+      });
+      expect(new URLSearchParams(window.location.search).get('team')).toBe('team-b');
+      active = originalSession;
+      window.history.replaceState(null, '', '/specs?team=team-a');
+      await render('/specs');
       expect(get('toolbar-create')?.getAttribute('aria-label')).toBe('新增规格');
       await press(get('toolbar-create'));
       expect(el.querySelector('#spec-editor')).toBeTruthy();
@@ -1431,6 +1462,16 @@ it.each(['light', 'dark'] as const)(
       assistantReady = false;
 
       window.history.replaceState(null, '', previousUrl);
+      active = { ...originalSession, roles: ['budget_admin'], permissions: ['work.view', 'cost.view'] };
+      await render('/insights/costs');
+      expect(el.textContent).toContain('团队汇总');
+      expect(el.textContent).not.toContain('当前账号无权查看用量洞察');
+      active = { ...originalSession, permissions: [...permissions, 'knowledge.edit'] };
+      await render('/knowledge');
+      scopedCalls.delete('work-create-options');
+      await press(get('toolbar-create'));
+      expect(scopedCalls.get('work-create-options')).toBe('team-a');
+      active = originalSession;
       await render('/knowledge');
       expect(get('page-knowledge-processes')?.textContent).toContain('需组织级知识编辑权限');
       expect(get('toolbar-create')).toBeNull();

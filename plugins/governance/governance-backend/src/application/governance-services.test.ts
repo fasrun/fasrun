@@ -70,6 +70,17 @@ function createInMemoryGovernanceRepo(auditEvents: AuditEventView[] = []): Gover
       budgets.push(created);
       return Promise.resolve(created);
     },
+    async insertBudgetRelease(input) {
+      const existing = releases.find(
+        (r) =>
+          r.orgId === input.orgId &&
+          r.workId === input.workId &&
+          r.executionId === input.executionId &&
+          r.status === 'pending',
+      );
+      if (existing) return { release: existing, created: false };
+      return { release: await this.createBudgetRelease(input), created: true };
+    },
     createBudgetRelease: (input) => {
       const now = new Date().toISOString();
       const created: BudgetReleaseRecord = {

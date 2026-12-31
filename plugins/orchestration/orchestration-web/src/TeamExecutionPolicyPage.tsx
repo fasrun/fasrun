@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { type ReactNode, useEffect, useState } from 'react';
 import { Button, Info } from '@fasrun/ui';
 import {
   TeamExecutionPolicySchema,
@@ -39,6 +39,30 @@ function fields({ policy, pendingDecisionLimit }: TeamExecutionPolicyResponse): 
     maxPendingDecisions: pendingDecisionLimit.maxPendingDecisions,
   };
 }
+function PolicyGroup({ title, disabled, children }: { title: string; disabled?: boolean; children: ReactNode }) {
+  return (
+    <fieldset disabled={disabled}>
+      <legend>{title}</legend>
+      <div className="ep-fields">
+        <div className="ep-row ep-columns" aria-hidden="true">
+          <span>配置项</span>
+          <span>策略设置</span>
+        </div>
+        {children}
+      </div>
+    </fieldset>
+  );
+}
+
+function PolicyRow({ label, htmlFor, children }: { label: string; htmlFor?: string; children: ReactNode }) {
+  return (
+    <div className="ep-row">
+      {htmlFor ? <label htmlFor={htmlFor}>{label}</label> : <span>{label}</span>}
+      <div className="ep-value">{children}</div>
+    </div>
+  );
+}
+
 export function TeamExecutionPolicyPage({ teamId, api, navigate, markDirty, notify }: PolicyProps) {
   const [data, setData] = useState<TeamExecutionPolicyResponse>();
   const [draft, setDraft] = useState<Form>();
@@ -179,22 +203,11 @@ export function TeamExecutionPolicyPage({ teamId, api, navigate, markDirty, noti
             void save();
           }}
         >
-          <div className="ep-grid">
-            <fieldset disabled={!data.canEdit || saving}>
-              <h3>并发与队列默认值</h3>
-              <label>
+          <div className="ep-groups">
+            <PolicyGroup title="并发与队列默认值" disabled={!data.canEdit || saving}>
+              <PolicyRow label="团队最大并发数" htmlFor="ep-concurrency">
                 <input
-                  type="checkbox"
-                  checked={draft.teamMaxConcurrency === null}
-                  onChange={(e) =>
-                    change({ teamMaxConcurrency: e.target.checked ? null : baseline.defaultTeamMaxConcurrency })
-                  }
-                />
-                继承组织默认（当前 {baseline.defaultTeamMaxConcurrency}）
-              </label>
-              <label>
-                团队最大并发数
-                <input
+                  id="ep-concurrency"
                   type="number"
                   min={1}
                   max={baseline.orgMaxConcurrency}
@@ -202,12 +215,23 @@ export function TeamExecutionPolicyPage({ teamId, api, navigate, markDirty, noti
                   value={(draft.teamMaxConcurrency ?? baseline.defaultTeamMaxConcurrency) || ''}
                   onChange={(e) => change({ teamMaxConcurrency: Number(e.target.value) })}
                 />
-              </label>
-              {capped(data.policy.teamMaxConcurrency, data.policy.effectiveTeamMaxConcurrency)}
-              <small>不得超过组织上限 {baseline.orgMaxConcurrency}</small>
-              <label>
-                默认任务优先级
+                <label>
+                  <input
+                    type="checkbox"
+                    checked={draft.teamMaxConcurrency === null}
+                    onChange={(e) =>
+                      change({ teamMaxConcurrency: e.target.checked ? null : baseline.defaultTeamMaxConcurrency })
+                    }
+                  />
+                  继承组织默认（当前 {baseline.defaultTeamMaxConcurrency}）
+                </label>
+
+                <small>不得超过组织上限 {baseline.orgMaxConcurrency}</small>
+                {capped(data.policy.teamMaxConcurrency, data.policy.effectiveTeamMaxConcurrency)}
+              </PolicyRow>
+              <PolicyRow label="默认任务优先级" htmlFor="ep-priority">
                 <select
+                  id="ep-priority"
                   value={draft.defaultPriority}
                   onChange={(e) => change({ defaultPriority: e.target.value as Form['defaultPriority'] })}
                 >
@@ -215,10 +239,11 @@ export function TeamExecutionPolicyPage({ teamId, api, navigate, markDirty, noti
                     <option key={v}>{v}</option>
                   ))}
                 </select>
-              </label>
-              <label>
-                默认优选节点标签
+              </PolicyRow>
+              <PolicyRow label="默认优选节点标签" htmlFor="ep-labels">
                 <input
+                  id="ep-labels"
+                  type="text"
                   value={tag}
                   placeholder="linux、gpu、pay-runner"
                   onChange={(e) => setTag(e.target.value)}
@@ -229,30 +254,30 @@ export function TeamExecutionPolicyPage({ teamId, api, navigate, markDirty, noti
                     }
                   }}
                 />
-              </label>
-              <div className="ep-tags">
-                {draft.preferredNodeLabels.map((v) => (
-                  <button
-                    key={v}
-                    type="button"
-                    onClick={() => change({ preferredNodeLabels: draft.preferredNodeLabels.filter((x) => x !== v) })}
-                  >
-                    {v}
-                    {data.canEdit ? ' ×' : ''}
-                  </button>
-                ))}
-                {tag.trim() && (
-                  <button type="button" onClick={addTag}>
-                    添加标签
-                  </button>
-                )}
-              </div>
-            </fieldset>
-            <fieldset disabled={!data.canEdit || saving}>
-              <h3>待决定积压阈值</h3>
-              <label>
-                待决定事项上限
+
+                <div className="ep-tags">
+                  {draft.preferredNodeLabels.map((v) => (
+                    <button
+                      key={v}
+                      type="button"
+                      onClick={() => change({ preferredNodeLabels: draft.preferredNodeLabels.filter((x) => x !== v) })}
+                    >
+                      {v}
+                      {data.canEdit ? ' ×' : ''}
+                    </button>
+                  ))}
+                  {tag.trim() && (
+                    <button type="button" onClick={addTag}>
+                      添加标签
+                    </button>
+                  )}
+                </div>
+              </PolicyRow>
+            </PolicyGroup>
+            <PolicyGroup title="待决定积压阈值" disabled={!data.canEdit || saving}>
+              <PolicyRow label="待决定事项上限" htmlFor="ep-pending">
                 <input
+                  id="ep-pending"
                   type="number"
                   min={1}
                   disabled={!data.canEditPendingLimit}
@@ -262,71 +287,74 @@ export function TeamExecutionPolicyPage({ teamId, api, navigate, markDirty, noti
                     if (data.canEditPendingLimit) change({ maxPendingDecisions: Number(e.target.value) });
                   }}
                 />
-              </label>
-              <small>
-                组织硬顶 {baseline.maxPendingDecisionsCap ?? '不限'} · 当前团队 {data.pendingDecisionLimit.memberCount}{' '}
-                人，推荐值为成员数 × 5（
-                {data.pendingDecisionLimit.defaultMaxPendingDecisions}）
-              </small>
-              {capped(data.pendingDecisionLimit.maxPendingDecisions, data.effective?.maxPendingDecisions)}
-              {!data.canEditPendingLimit && <small>只读 · 调整此项需要主动工作管理权限</small>}
-              <p>达到上限后仅暂停主动与定时发起，人工发起的工作不受影响。</p>
-            </fieldset>
-            <fieldset>
-              <h3>预算降级与超预算豁免</h3>
-              <label>
+
+                <small>
+                  组织硬顶 {baseline.maxPendingDecisionsCap ?? '不限'} · 当前团队{' '}
+                  {data.pendingDecisionLimit.memberCount} 人，推荐值为成员数 × 5（
+                  {data.pendingDecisionLimit.defaultMaxPendingDecisions}）
+                </small>
+                {capped(data.pendingDecisionLimit.maxPendingDecisions, data.effective?.maxPendingDecisions)}
+                {!data.canEditPendingLimit && <small>只读 · 调整此项需要主动工作管理权限</small>}
+                <p>达到上限后仅暂停主动与定时发起，人工发起的工作不受影响。</p>
+              </PolicyRow>
+            </PolicyGroup>
+            <PolicyGroup title="预算降级与超预算豁免">
+              <PolicyRow label="P1 任务豁免">
+                <label>
+                  <input
+                    type="checkbox"
+                    role="switch"
+                    disabled={!data.canEdit || saving || !baseline.allowP1BudgetExempt}
+                    checked={baseline.allowP1BudgetExempt && draft.budgetDowngradeExemptP1}
+                    onChange={(e) => change({ budgetDowngradeExemptP1: e.target.checked })}
+                  />
+                  达到 {baseline.budgetDowngradeThresholdPct}% 月度预算阈值时，P1 任务豁免自动降级（转为超预算放行审批）
+                </label>
+                {!baseline.allowP1BudgetExempt && (
+                  <small className="ep-cap">已由组织执行策略全局禁用，请联系组织管理员</small>
+                )}
+                {link('/admin/team/budgets', '配置团队月度预算')}
+              </PolicyRow>
+            </PolicyGroup>
+            <PolicyGroup title="超时升级规则与节点版本基线" disabled={!data.canEdit || saving}>
+              <PolicyRow label="L1 升级宽限（分钟）" htmlFor="ep-l1">
                 <input
-                  type="checkbox"
-                  role="switch"
-                  disabled={!data.canEdit || saving || !baseline.allowP1BudgetExempt}
-                  checked={baseline.allowP1BudgetExempt && draft.budgetDowngradeExemptP1}
-                  onChange={(e) => change({ budgetDowngradeExemptP1: e.target.checked })}
-                />
-                达到 {baseline.budgetDowngradeThresholdPct}% 月度预算阈值时，P1 任务豁免自动降级（转为超预算放行审批）
-              </label>
-              <small>组织当前预算降级阈值 {baseline.budgetDowngradeThresholdPct}%</small>
-              {!baseline.allowP1BudgetExempt && (
-                <small className="ep-cap">已由组织执行策略全局禁用，请联系组织管理员</small>
-              )}
-              {link('/admin/team/budgets', '配置团队月度预算')}
-            </fieldset>
-            <fieldset disabled={!data.canEdit || saving}>
-              <h3>超时升级规则与节点版本基线</h3>
-              <small>
-                组织默认 L1 {baseline.defaultL1EscalationMinutes} 分钟、L2 {baseline.defaultL2EscalationMinutes}{' '}
-                分钟。组织允许上限 L1 ≤ {baseline.maxL1EscalationMinutes} 分钟，L2 ≤ {baseline.maxL2EscalationMinutes}{' '}
-                分钟。
-              </small>
-              <label>
-                L1 升级宽限（分钟）
-                <input
+                  id="ep-l1"
                   type="number"
                   min={5}
                   max={baseline.maxL1EscalationMinutes}
                   value={draft.l1EscalationMinutes || ''}
                   onChange={(e) => change({ l1EscalationMinutes: Number(e.target.value) })}
                 />
-              </label>
-              {capped(data.policy.l1EscalationMinutes, data.effective?.l1EscalationMinutes)}
-              <small>5–{baseline.maxL1EscalationMinutes} 分钟，提醒触发人和团队负责人</small>
-              <label>
-                L2 升级宽限（分钟）
+                <small>
+                  组织默认 {baseline.defaultL1EscalationMinutes} 分钟，允许范围 5–{baseline.maxL1EscalationMinutes}{' '}
+                  分钟。提醒触发人和团队负责人。
+                </small>
+                {capped(data.policy.l1EscalationMinutes, data.effective?.l1EscalationMinutes)}
+              </PolicyRow>
+              <PolicyRow label="L2 升级宽限（分钟）" htmlFor="ep-l2">
                 <input
+                  id="ep-l2"
                   type="number"
                   min={5}
                   max={baseline.maxL2EscalationMinutes}
                   value={draft.l2EscalationMinutes || ''}
                   onChange={(e) => change({ l2EscalationMinutes: Number(e.target.value) })}
                 />
-              </label>
-              {capped(data.policy.l2EscalationMinutes, data.effective?.l2EscalationMinutes)}
-              <small>5–{baseline.maxL2EscalationMinutes} 分钟，升级至组织管理员或运维</small>
-              <b>当前生效的组织/平台节点准入基线</b>
-              <p>
-                最低支持版本 {version?.minSupportedVersion} · 推荐版本 {version?.recommendedVersion ?? '未指定'} ·
-                最高支持版本 {version?.maxSupportedVersion ?? '不限'} · 链路留存 {baseline.traceRetentionDays} 天
-              </p>
-            </fieldset>
+                <small>
+                  组织默认 {baseline.defaultL2EscalationMinutes} 分钟，允许范围 5–{baseline.maxL2EscalationMinutes}{' '}
+                  分钟。升级至组织管理员或运维。
+                </small>
+                {capped(data.policy.l2EscalationMinutes, data.effective?.l2EscalationMinutes)}
+              </PolicyRow>
+              <PolicyRow label="节点准入基线">
+                <span>
+                  最低支持版本 {version?.minSupportedVersion} · 推荐版本 {version?.recommendedVersion ?? '未指定'} ·
+                  最高支持版本 {version?.maxSupportedVersion ?? '不限'}
+                </span>
+              </PolicyRow>
+              <PolicyRow label="链路留存">{baseline.traceRetentionDays} 天</PolicyRow>
+            </PolicyGroup>
           </div>
           <footer>
             {data.canEdit ? (
@@ -346,7 +374,7 @@ export function TeamExecutionPolicyPage({ teamId, api, navigate, markDirty, noti
         </form>
       ) : (
         !error && (
-          <div className="ep-grid" aria-busy="true">
+          <div className="ep-groups" aria-busy="true">
             {[1, 2, 3, 4].map((n) => (
               <div className="ep-skeleton" key={n} />
             ))}

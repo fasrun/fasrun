@@ -35,7 +35,8 @@ export function proxyScope(view: PortalAuthSession, headers: Record<string, stri
     const org = view.scopes.workbenchScopes.find((o) => o.orgId === view.orgId && o.memberId === view.user.memberId);
     if (!org || typeof selector !== 'string') return null;
     const wide = org.orgRoles.some((role) => ['org_admin', 'operator', 'budget_admin'].includes(role));
-    if (selector === 'all') return org.allTeamsOption || wide ? { orgId: view.orgId, teamId: null } : null;
+    if (selector === 'all')
+      return view.teamId === null || org.allTeamsOption || wide ? { orgId: view.orgId, teamId: null } : null;
     const allowed =
       org.teams.some((t) => t.teamId === selector) ||
       (wide &&

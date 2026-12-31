@@ -27,11 +27,14 @@ export type ResolveAllowedObserveTeamsFn = (input: {
 }) => Promise<readonly string[] | undefined> | readonly string[] | undefined;
 
 export type ResolveUsageInsightScopeFn = (input: {
+  readonly request: FastifyRequest;
   readonly orgId: string;
   readonly principalId: string;
 }) => Promise<UsageInsightScopeContext> | UsageInsightScopeContext;
 
 export type ResolvePersonalInsightScopeFn = (input: {
+  readonly request: FastifyRequest;
+  readonly costs: boolean;
   readonly orgId: string;
   readonly principalId: string;
 }) => Promise<PersonalInsightScopeContext> | PersonalInsightScopeContext;
@@ -265,9 +268,13 @@ export function registerInsightRoutes(server: FastifyInstance, options: Register
   if (options.usageInsightService) {
     const usageService = options.usageInsightService;
 
-    const getScope = async (orgId: string, principalId: string): Promise<UsageInsightScopeContext> => {
+    const getScope = async (
+      request: FastifyRequest,
+      orgId: string,
+      principalId: string,
+    ): Promise<UsageInsightScopeContext> => {
       if (options.resolveUsageScope) {
-        return options.resolveUsageScope({ orgId, principalId });
+        return options.resolveUsageScope({ request, orgId, principalId });
       }
       return { mode: 'organization', isOrgAdmin: true };
     };
@@ -277,7 +284,7 @@ export function registerInsightRoutes(server: FastifyInstance, options: Register
       {
         config: {
           fasrunAuth: {
-            permission: 'insight.usage_view',
+            permission: options.resolveUsageScope ? 'authenticated' : 'insight.usage_view',
             risk: { readOnly: true, destructive: false, idempotent: true },
             summary: 'Query customer-side usage insights (value, reliance, adoption, cost) bounded by org/team scope',
           },
@@ -287,7 +294,7 @@ export function registerInsightRoutes(server: FastifyInstance, options: Register
         const principal = request.fasrunPrincipal;
         if (!principal) return reply.status(401).send({ status: 401, code: 'identity.unauthorized' });
         try {
-          const scope = await getScope(principal.orgId, principal.memberId ?? principal.principalId);
+          const scope = await getScope(request, principal.orgId, principal.memberId ?? principal.principalId);
           const requested = request.query as UsageInsightQuery;
           const selected = options.teamScope?.(request);
           if (selected && requested.teamId && selected !== requested.teamId)
@@ -315,7 +322,7 @@ export function registerInsightRoutes(server: FastifyInstance, options: Register
       {
         config: {
           fasrunAuth: {
-            permission: 'insight.usage_view',
+            permission: options.resolveUsageScope ? 'authenticated' : 'insight.usage_view',
             risk: { readOnly: true, destructive: false, idempotent: true },
             summary: 'Export scoped customer-side usage insights as CSV and append an audit record',
           },
@@ -326,7 +333,7 @@ export function registerInsightRoutes(server: FastifyInstance, options: Register
         if (!principal) return reply.status(401).send({ status: 401, code: 'identity.unauthorized' });
         try {
           const actorId = principal.memberId ?? principal.principalId;
-          const scope = await getScope(principal.orgId, actorId);
+          const scope = await getScope(request, principal.orgId, actorId);
           const requested = (request.body ?? {}) as UsageInsightQuery;
           const selected = options.teamScope?.(request);
           if (selected && requested.teamId && selected !== requested.teamId)
@@ -366,7 +373,7 @@ export function registerInsightRoutes(server: FastifyInstance, options: Register
         const principal = request.fasrunPrincipal;
         if (!principal) return reply.status(401).send({ status: 401, code: 'identity.unauthorized' });
         try {
-          const scope = await getScope(principal.orgId, principal.memberId ?? principal.principalId);
+          const scope = await getScope(request, principal.orgId, principal.memberId ?? principal.principalId);
           if (scope.mode === 'forbidden' || scope.isPurePlatformAdmin) {
             return reply.status(403).send({
               type: 'https://fasrun.dev/errors/insight.usage_platform_admin_forbidden',
@@ -400,7 +407,7 @@ export function registerInsightRoutes(server: FastifyInstance, options: Register
         if (!principal) return reply.status(401).send({ status: 401, code: 'identity.unauthorized' });
         try {
           const actorId = principal.memberId ?? principal.principalId;
-          const scope = await getScope(principal.orgId, actorId);
+          const scope = await getScope(request, principal.orgId, actorId);
           if (!scope.isOrgAdmin) {
             return reply.status(403).send({
               type: 'https://fasrun.dev/errors/insight.hours_baseline_org_admin_required',
@@ -606,12 +613,17 @@ export function registerInsightRoutes(server: FastifyInstance, options: Register
   if (options.m5InsightService) {
     const m5Service = options.m5InsightService;
 
-    const getPersonalScope = async (orgId: string, principalId: string): Promise<PersonalInsightScopeContext> => {
+    const getPersonalScope = async (
+      request: FastifyRequest,
+      orgId: string,
+      principalId: string,
+      costs: boolean,
+    ): Promise<PersonalInsightScopeContext> => {
       if (options.resolvePersonalScope) {
-        return options.resolvePersonalScope({ orgId, principalId });
+        return options.resolvePersonalScope({ request, orgId, principalId, costs });
       }
       if (options.resolveUsageScope) {
-        const usageScope = await options.resolveUsageScope({ orgId, principalId });
+        const usageScope = await options.resolveUsageScope({ request, orgId, principalId });
         if (usageScope.mode === 'forbidden' || usageScope.isPurePlatformAdmin) {
           return {
             mode: 'forbidden',
@@ -634,8 +646,9 @@ export function registerInsightRoutes(server: FastifyInstance, options: Register
       request: FastifyRequest,
       orgId: string,
       memberId: string,
+      costs = false,
     ): Promise<PersonalInsightScopeContext> => {
-      const scope = await getPersonalScope(orgId, memberId);
+      const scope = await getPersonalScope(request, orgId, memberId, costs);
       const team = options.teamScope?.(request);
       if (!team || scope.mode === 'forbidden') return scope;
       if (scope.mode !== 'organization' && !scope.allowedTeamIds?.includes(team))
@@ -736,7 +749,7 @@ export function registerInsightRoutes(server: FastifyInstance, options: Register
       {
         config: {
           fasrunAuth: {
-            permission: 'insight.usage_view',
+            permission: options.resolvePersonalScope ? 'authenticated' : 'insight.usage_view',
             risk: { readOnly: true, destructive: false, idempotent: true },
             summary:
               'B13 Personal workbench analytics (personal delivery and own-team summary, strictly scope-bounded)',
@@ -770,7 +783,7 @@ export function registerInsightRoutes(server: FastifyInstance, options: Register
       {
         config: {
           fasrunAuth: {
-            permission: 'insight.usage_view',
+            permission: options.resolvePersonalScope ? 'authenticated' : 'insight.usage_view',
             risk: { readOnly: true, destructive: false, idempotent: true },
             summary:
               'B14 Personal workbench costs (personal and own-team API costs; personal subscriptions count-only with null cost)',
@@ -782,7 +795,7 @@ export function registerInsightRoutes(server: FastifyInstance, options: Register
         if (!principal) return reply.status(401).send({ status: 401, code: 'identity.unauthorized' });
         try {
           const memberId = principal.memberId ?? principal.principalId;
-          const scope = await selectedScope(request, principal.orgId, memberId);
+          const scope = await selectedScope(request, principal.orgId, memberId, true);
           const result = await m5Service.getPersonalCosts({
             orgId: principal.orgId,
             scope,
@@ -804,7 +817,7 @@ export function registerInsightRoutes(server: FastifyInstance, options: Register
       {
         config: {
           fasrunAuth: {
-            permission: 'insight.usage_view',
+            permission: options.resolvePersonalScope ? 'authenticated' : 'insight.usage_view',
             risk: { readOnly: true, destructive: false, idempotent: true },
             summary: 'B15 Personal workbench activity timeline (personal and own-team recent work/PR/feedback events)',
           },

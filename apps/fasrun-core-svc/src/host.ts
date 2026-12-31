@@ -2008,6 +2008,7 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
       | 'observe.view'
       | 'budget.release'
       | 'budget.manage'
+      | 'insight.usage_view'
       | 'cost.view',
     teamId?: string | null,
   ) {
@@ -3066,6 +3067,37 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
     },
   });
 
+  // The all-teams workbench has no team header. Authorize each membership independently,
+  // including token scope restrictions, before passing the allowlist to the report queries.
+  async function insightAccess(request: FastifyRequest, orgId: string, principalId: string, costs = false) {
+    const assignments = await rbacRepo.listActiveRoleAssignments(orgId, principalId);
+    const orgRoles = new Set(
+      assignments.filter((a) => a.scopeType === 'organization' && a.scopeRefId === orgId).map((a) => a.roleCode),
+    );
+    const selected = request.fasrunScope?.teamId;
+    const isOrgAdmin = orgRoles.has('org_admin');
+    if (
+      (isOrgAdmin && (await allowedInScope(request, 'insight.usage_view', selected))) ||
+      (costs && (isOrgAdmin || orgRoles.has('budget_admin')) && (await allowedInScope(request, 'cost.view', selected)))
+    ) {
+      return { mode: 'organization' as const, isOrgAdmin };
+    }
+    const candidates = (await resolveMemberTeams(orgId, principalId)).filter((id) => !selected || selected === id);
+    const granted = await Promise.all(
+      candidates.map(
+        async (id) =>
+          (await allowedInScope(request, 'insight.usage_view', id)) ||
+          (costs && (await allowedInScope(request, 'cost.view', id))),
+      ),
+    );
+    const allowedTeamIds = candidates.filter((_, index) => granted[index]);
+    if (!allowedTeamIds.length) throw new FasrunError(ErrorCodes.FORBIDDEN, '无权查看此范围的洞察数据');
+    const lead = assignments.some(
+      (a) => a.roleCode === 'team_lead' && (a.scopeType === 'organization' || allowedTeamIds.includes(a.scopeRefId)),
+    );
+    return { mode: 'team' as const, isOrgAdmin: false, allowedTeamIds, lead };
+  }
+
   registerInsightRoutes(assembled.server, {
     prefix: '/api/insight/v1',
     insightQueryService,
@@ -3139,19 +3171,7 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
 
       return resolveMemberTeams(orgId, principalId);
     },
-    resolveUsageScope: async ({ orgId, principalId }) => {
-      const assignments = await rbacRepo.listActiveRoleAssignments(orgId, principalId);
-      const hasOrgAdmin = assignments.some((a) => a.scopeType === 'organization' && a.roleCode === 'org_admin');
-      if (hasOrgAdmin) {
-        return { mode: 'organization', isOrgAdmin: true };
-      }
-      const led = new Set(
-        assignments.filter((a) => a.scopeType === 'team' && a.roleCode === 'team_lead').map((a) => a.scopeRefId),
-      );
-      const teamIds = (await resolveMemberTeams(orgId, principalId)).filter((id) => led.has(id));
-      if (teamIds.length) return { mode: 'team', allowedTeamIds: teamIds, isOrgAdmin: false };
-      return { mode: 'forbidden', isOrgAdmin: false, isPurePlatformAdmin: true };
-    },
+    resolveUsageScope: ({ request, orgId, principalId }) => insightAccess(request, orgId, principalId),
     teamScope: (request) => request.fasrunScope?.teamId,
     personalDetails: (request, page, scope) =>
       personalDetails(request, page, scope, {
@@ -3182,23 +3202,15 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
         modelCallRepo,
         governanceBudgetService,
       }),
-    resolvePersonalScope: async ({ orgId, principalId }) => {
-      const assignments = await rbacRepo.listActiveRoleAssignments(orgId, principalId);
-      const hasOrgAdmin = assignments.some((a) => a.scopeType === 'organization' && a.roleCode === 'org_admin');
-      if (hasOrgAdmin) {
-        return { mode: 'organization', memberId: principalId, isOrgAdmin: true };
-      }
-      const hasTeamLead = assignments.some((a) => a.roleCode === 'team_lead');
-      if (hasTeamLead) {
-        const teamIds = await resolveMemberTeams(orgId, principalId);
-        return { mode: 'team', memberId: principalId, allowedTeamIds: teamIds, isOrgAdmin: false };
-      }
-      const hasMemberOrViewer = assignments.some((a) => a.roleCode === 'member' || a.roleCode === 'viewer');
-      if (hasMemberOrViewer) {
-        const teamIds = await resolveMemberTeams(orgId, principalId);
-        return { mode: 'member', memberId: principalId, allowedTeamIds: teamIds, isOrgAdmin: false };
-      }
-      return { mode: 'forbidden', memberId: principalId, isOrgAdmin: false, isPurePlatformAdmin: true };
+    resolvePersonalScope: async ({ request, orgId, principalId, costs }) => {
+      const scope = await insightAccess(request, orgId, principalId, costs);
+      if (scope.mode === 'organization') return { ...scope, memberId: principalId };
+      return {
+        mode: scope.lead ? 'team' : 'member',
+        allowedTeamIds: scope.allowedTeamIds,
+        memberId: principalId,
+        isOrgAdmin: false,
+      };
     },
   });
 

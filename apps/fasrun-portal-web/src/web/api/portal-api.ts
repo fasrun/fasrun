@@ -1304,7 +1304,8 @@ const createPortalApi = (request: ReturnType<typeof scopedRequest>) => ({
             return undefined;
           })
         : undefined,
-      insights && (path === '/insights/costs' || (home && permissions.has('cost.view')))
+      (path === '/insights/costs' && (insights || permissions.has('cost.view'))) ||
+      (home && insights && permissions.has('cost.view'))
         ? get<PersonalCostsPageProps['report']>(insightUrl('costs')).catch((error: unknown) => {
             if (!home) throw error;
             return undefined;

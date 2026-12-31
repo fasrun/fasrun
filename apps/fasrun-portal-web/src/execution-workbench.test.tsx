@@ -44,7 +44,7 @@ function session(role: 'member' | 'org_admin' | 'team_lead' | 'budget_admin'): P
     permissions: [
       'work.view',
       ...(role === 'budget_admin'
-        ? ['budget.release']
+        ? ['budget.release', 'cost.view']
         : role === 'member'
           ? []
           : ['observe.view', 'schedule.dispatch']),
@@ -432,6 +432,13 @@ it.each([true, false])('renders only team strategy and honors canEdit=%s', async
   });
   expect(el.querySelectorAll('fieldset')).toHaveLength(4);
   expect(el.querySelector('table')).toBeNull();
+  expect([...el.querySelectorAll('fieldset legend')].map((group) => group.textContent)).toEqual([
+    '并发与队列默认值',
+    '待决定积压阈值',
+    '预算降级与超预算豁免',
+    '超时升级规则与节点版本基线',
+  ]);
+  expect(el.querySelectorAll('.ep-fields .ep-columns')).toHaveLength(4);
   expect(el.textContent).toContain('推荐版本 2.0');
   expect(el.textContent).toContain('当前受组织上限钳制为 5');
   expect(el.textContent).toContain('已由组织执行策略全局禁用');
@@ -536,11 +543,30 @@ it('keeps the team and selected observation when redirecting an old review link'
   );
   expect(executionRedirect('/admin/team/proactive?team=T1')).toBeUndefined();
 });
+it.each(['security_admin', 'org_auditor', 'env_template_admin', 'platform_admin', 'platform_auditor'] as const)(
+  'keeps the native null team scope for %s without granting other teams',
+  (role) => {
+    root = createRoot(el);
+    const base = session('member');
+    const org = { ...base.scopes.workbenchScopes[0]!, orgRoles: [role], teams: [], allTeamsOption: false };
+    const current = {
+      ...base,
+      roles: [role],
+      teamId: null,
+      teamName: null,
+      scopes: { ...base.scopes, workbenchScopes: [org], currentTeamId: null },
+    };
+    const all = { 'x-fasrun-workbench-team': 'all' };
+    expect(proxyScope(current, all)).toEqual({ orgId: base.orgId, teamId: null });
+    expect(proxyScope(current, { 'x-fasrun-workbench-team': 'foreign' })).toBeNull();
+    expect(proxyScope(base, all)).toBeNull();
+  },
+);
 it.each(['/insights/analytics', '/insights/activity', '/insights/costs', '/repos', '/knowledge', '/specs'])(
   'binds %s requests to the selected team and back to all',
   async (path) => {
     root = createRoot(el);
-    const base = session('org_admin');
+    const base = session(path === '/insights/costs' ? 'budget_admin' : 'org_admin');
     const requests: { url: string; team: string | null; body: unknown; method: string }[] = [];
     vi.stubGlobal('fetch', (url: string, opts: RequestInit) => {
       requests.push({
@@ -552,16 +578,21 @@ it.each(['/insights/analytics', '/insights/activity', '/insights/costs', '/repos
       const team = requests.at(-1)?.team;
       const items = ['a', 'b'].map((teamId) => ({ id: teamId, teamId, repo: 'acme/' + teamId }));
       const identity = { orgId: 'org', memberId: 'me', teamId: team === 'all' ? null : team };
-      const answer = url.endsWith('/me/scopes')
-        ? base.scopes
-        : url.includes('/permissions')
-          ? {
-              ...identity,
-              effective: { roles: ['org_admin'], permissions: [{ permission: 'work.view', allowed: true }] },
-            }
-          : url.includes('/me/profile')
-            ? { member: { orgId: 'org', name: '成员' } }
-            : { ...identity, items: /repo-settings|repos\/summary|guidelines/.test(url) ? items : [], totalCount: 0 };
+      const answer = url.startsWith('/api/insight/v1/me/costs')
+        ? { byRepository: [] }
+        : url.endsWith('/me/scopes')
+          ? base.scopes
+          : url.includes('/permissions')
+            ? {
+                ...identity,
+                effective: {
+                  roles: base.roles,
+                  permissions: base.permissions.map((permission) => ({ permission, allowed: true })),
+                },
+              }
+            : url.includes('/me/profile')
+              ? { member: { orgId: 'org', name: '成员' } }
+              : { ...identity, items: /repo-settings|repos\/summary|guidelines/.test(url) ? items : [], totalCount: 0 };
       return Promise.resolve(Response.json(answer));
     });
     let current!: ReturnType<typeof useExecutionScope>;
@@ -590,8 +621,11 @@ it.each(['/insights/analytics', '/insights/activity', '/insights/costs', '/repos
           body: team ? { teamId: 'b' } : {},
         });
       } else if (path === '/insights/activity') await client.activity(0, signal);
-      else if (path === '/insights/costs') await client.costs(0, signal);
-      else {
+      else if (path === '/insights/costs') {
+        const data = await client.load(current.session, path, null, signal);
+        expect(data.costReport).toBeDefined();
+        expect(requests.some((r) => r.url.startsWith('/api/insight/v1/me/costs'))).toBe(true);
+      } else {
         const data = await client.load(current.session, path, null, signal);
         const expected = team ? ['b'] : ['a', 'b'];
         expect(data.repos.map((r) => r.teamId)).toEqual(expected);

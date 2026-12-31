@@ -147,6 +147,9 @@ export interface GovernanceRepository {
     readonly reason: string | null;
     readonly actorId: string;
   }): Promise<BudgetReleaseRecord>;
+  insertBudgetRelease(
+    input: Parameters<GovernanceRepository['createBudgetRelease']>[0],
+  ): Promise<{ release: BudgetReleaseRecord; created: boolean }>;
   findBudgetReleaseById(orgId: string, releaseId: string): Promise<BudgetReleaseRecord | undefined>;
   listBudgetReleases(orgId: string, status?: BudgetReleaseStatus): Promise<readonly BudgetReleaseRecord[]>;
   updateBudgetReleaseDecision(input: {
@@ -199,6 +202,45 @@ export interface GovernanceRepository {
 }
 
 export function createGovernanceRepository(database: OrgScopedDatabaseService): GovernanceRepository {
+  const insertBudgetRelease: GovernanceRepository['insertBudgetRelease'] = async (input) => {
+    return database.withOrg(input.orgId, async (tx) => {
+      const now = new Date();
+      const [created] = await tx
+        .insert(budgetRelease)
+        .values({
+          id: newId('brl'),
+          orgId: input.orgId,
+          workId: input.workId,
+          executionId: input.executionId,
+          budgetPolicyId: input.budgetPolicyId,
+          requestedBy: input.requestedBy,
+          approvedBy: null,
+          status: 'pending',
+          reason: input.reason,
+          createdAt: now,
+          updatedAt: now,
+          createdBy: input.actorId,
+        })
+        .onConflictDoNothing()
+        .returning();
+      if (created) return { release: toBudgetRelease(created), created: true };
+      // A decision may have committed between the conflict and this fresh READ COMMITTED snapshot.
+      const [existing] = await tx
+        .select()
+        .from(budgetRelease)
+        .where(
+          and(
+            eq(budgetRelease.orgId, input.orgId),
+            eq(budgetRelease.workId, input.workId),
+            eq(budgetRelease.executionId, input.executionId),
+          ),
+        )
+        .orderBy(desc(eq(budgetRelease.status, 'pending')), desc(budgetRelease.createdAt), desc(budgetRelease.id))
+        .limit(1);
+      if (!existing) throw new Error('Missing budget release after conflict');
+      return { release: toBudgetRelease(existing), created: false };
+    });
+  };
   return {
     async listBudgetPolicies(orgId) {
       return database.withOrg(orgId, async (tx) => {
@@ -287,28 +329,9 @@ export function createGovernanceRepository(database: OrgScopedDatabaseService): 
       });
     },
 
+    insertBudgetRelease,
     async createBudgetRelease(input) {
-      return database.withOrg(input.orgId, async (tx) => {
-        const now = new Date();
-        const [created] = await tx
-          .insert(budgetRelease)
-          .values({
-            id: newId('brl'),
-            orgId: input.orgId,
-            workId: input.workId,
-            executionId: input.executionId,
-            budgetPolicyId: input.budgetPolicyId,
-            requestedBy: input.requestedBy,
-            approvedBy: null,
-            status: 'pending',
-            reason: input.reason,
-            createdAt: now,
-            updatedAt: now,
-            createdBy: input.actorId,
-          })
-          .returning();
-        return toBudgetRelease(created!);
-      });
+      return (await insertBudgetRelease(input)).release;
     },
 
     async findBudgetReleaseById(orgId, releaseId) {

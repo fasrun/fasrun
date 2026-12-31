@@ -51,31 +51,16 @@ export async function requestBudgetRelease(
     projectedSpendUsd,
     estimatedCostUsd,
   } = input;
-  const findPending = async () =>
-    (await options.repository.listBudgetReleases(orgId, 'pending')).find(
-      (r) => r.executionId === executionId && r.workId === workId,
-    );
-  const pending = await findPending();
-  if (pending) return pending;
-  let release: BudgetReleaseRecord;
-  try {
-    release = await options.repository.createBudgetRelease({
-      orgId,
-      workId,
-      executionId,
-      budgetPolicyId: policy.id,
-      requestedBy: actorId,
-      actorId,
-      reason,
-    });
-  } catch (error) {
-    const cause = error instanceof Error ? error.cause : undefined;
-    if ([error, cause].some((e) => e && typeof e === 'object' && 'code' in e && e.code === '23505')) {
-      const existing = await findPending();
-      if (existing) return existing;
-    }
-    throw error;
-  }
+  const { release, created } = await options.repository.insertBudgetRelease({
+    orgId,
+    workId,
+    executionId,
+    budgetPolicyId: policy.id,
+    requestedBy: actorId,
+    actorId,
+    reason,
+  });
+  if (!created) return release;
   await options.audit.record({ orgId, actorId, requestId }, 'governance.budget.release_requested', {
     releaseId: release.id,
     policyId: policy.id,

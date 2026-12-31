@@ -134,7 +134,7 @@ const pull = (
   id: string,
   repo: string,
   run: Run,
-  sync = portalApi.pull,
+  sync: typeof portalApi.pull,
 ) => <PullIssues {...{ locale, msg, id, repo, run, sync }} />;
 // One recipient-scoped list drives the bell, drawer, home metrics and B17.
 export function useTenantNotifications(
@@ -1055,7 +1055,11 @@ export function TenantPage(props: Props) {
   }
   if (data && path.startsWith('/insights/')) {
     const { onOpenUsageInsights, onOpenBudgetConfig } = governanceShortcuts(session, data.permissions, navigate);
-    if (!data.permissions.has('insight.usage_view')) return <p>{msg('当前账号无权查看用量洞察。')}</p>;
+    if (
+      !data.permissions.has('insight.usage_view') &&
+      !(path === '/insights/costs' && data.permissions.has('cost.view'))
+    )
+      return <p>{msg('当前账号无权查看用量洞察。')}</p>;
     const common = {
       orgName: session.orgName,
       orgId: session.orgId,
@@ -1100,7 +1104,6 @@ export function TenantPage(props: Props) {
           key={[session.orgId, session.teamId, session.user.memberId].join('/')}
           report={data.costReport}
           loadReport={client.costs}
-
           onOpenWorkDetail={openWork}
         />
       );
@@ -1125,7 +1128,7 @@ export function TenantPage(props: Props) {
         {scope.filter}
         <article>
           <h2>{msg('还没有接入仓库')}</h2>
-          <button className="primary" onClick={() => navigate('/repos')}>
+          <button className="primary" onClick={() => navigate(scope.href('/repos'))}>
             {msg('前往仓库')}
           </button>
         </article>
@@ -1171,7 +1174,7 @@ export function TenantPage(props: Props) {
             {scope.filter}
             <article>
               <h2>{msg('当前仓库尚无现行规格或尚未同步')}</h2>
-              <button className="primary" onClick={() => navigate('/repos')}>
+              <button className="primary" onClick={() => navigate(scope.href('/repos'))}>
                 {msg('前往仓库同步 / 发起存量接入')}
               </button>
             </article>
@@ -1267,6 +1270,7 @@ export function TenantPage(props: Props) {
           actions={{
             editSteps: (value, change) => (
               <TemplateRoles
+                loadOptions={client.workCreateOptions}
                 target={data.repos.find((r) => r.teamId === session.teamId) ?? data.repos[0]}
                 value={value}
                 change={change}
@@ -1390,7 +1394,7 @@ export function TenantPage(props: Props) {
                     {id &&
                       (data.providers[repo] ?? 'github') === 'github' &&
                       (data.permissions.has('integration.manage') || data.permissions.has('work.create')) &&
-                      pull(locale, msg, id, repo, run)}
+                      pull(locale, msg, id, repo, run, client.pull)}
                   </div>
                 </fieldset>
               </div>
@@ -1410,10 +1414,12 @@ export function TenantPage(props: Props) {
   );
 }
 function TemplateRoles({
+  loadOptions,
   target,
   value,
   change,
 }: {
+  loadOptions: typeof portalApi.workCreateOptions;
   target: { repo: string; teamId: string } | undefined;
   value: unknown;
   change: (next: unknown) => void;
@@ -1422,8 +1428,7 @@ function TemplateRoles({
   useEffect(() => {
     if (!target) return;
     const ctrl = new AbortController();
-    void portalApi
-      .workCreateOptions(target.teamId, target.repo, ctrl.signal)
+    void loadOptions(target.teamId, target.repo, ctrl.signal)
       .then((result) => {
         if (!ctrl.signal.aborted) setOptions(result);
       })
@@ -1431,6 +1436,6 @@ function TemplateRoles({
         if (!ctrl.signal.aborted) setOptions(undefined);
       });
     return () => ctrl.abort();
-  }, [target]);
+  }, [target, loadOptions]);
   return <TemplateAssignments personal={true} options={options} value={value} change={change} />;
 }

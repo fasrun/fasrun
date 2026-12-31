@@ -266,20 +266,20 @@ it('opens organization settings separately and keeps platform and team navigatio
         '组织成员管理',
         '账号集成',
         '成员安全设置',
-        '组织执行策略',
         '安全策略',
         '环境模板',
         '系统集成',
         'API 凭据',
         '开放接入',
-        '主动工作治理',
-        '组织预算策略',
+        '执行策略',
+        '主动工作',
+        '预算策略',
         '审计日志',
         '安全水印',
         '邮件设置',
         '短信设置',
       ],
-      ['团队信息', '团队权限', '成员管理', '用户组', '执行策略', '主动工作', '自动合并规则', '预算策略'],
+      ['团队信息', '团队权限', '成员管理', '用户组', '执行策略', '主动工作', '预算策略', '自动合并'],
     ].entries()) {
       if (index) act(() => el.querySelector<HTMLButtonElement>('[data-testid=config-trigger]')!.click());
       const link = el.querySelectorAll<HTMLAnchorElement>('.config-links a')[index]!;
@@ -297,6 +297,27 @@ it('opens organization settings separately and keeps platform and team navigatio
       expect(el.querySelector('.sidebar')).toBeTruthy();
       expect(el.querySelector('.config-links')).toBeNull();
       expect(nav()).toEqual(labels);
+      const groups = Array.from(el.querySelectorAll('.config-center nav section'), (section) => [
+        section.querySelector('.team-config-group, h2')?.textContent,
+        ...Array.from(section.querySelectorAll('[data-nav-item-id]'), (item) => item.textContent),
+      ]);
+      if (index === 1) {
+        expect(groups.slice(2, 7)).toEqual([
+          ['自动化', '安全策略', '环境模板'],
+          ['系统接入', '系统集成', 'API 凭据', '开放接入'],
+          ['执行管理', '执行策略'],
+          ['主动管理', '主动工作'],
+          ['预算管理', '预算策略'],
+        ]);
+      }
+      if (index === 2) {
+        expect(groups.slice(2)).toEqual([
+          ['执行管理', '执行策略'],
+          ['主动管理', '主动工作'],
+          ['预算管理', '预算策略'],
+          ['自动化', '自动合并'],
+        ]);
+      }
     }
     for (const [title, path, page] of [
       ['账号与成员', 'members', '成员管理'],

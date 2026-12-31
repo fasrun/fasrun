@@ -536,6 +536,7 @@ export function RepositoryExplorer({
   }, [term]);
   const controls = (
     <div className="fr-list-fields repo-controls">
+      {repo || (all && term.trim()) ? teamFilter : null}
       {rows.length > 1 && (
         <div className="seg-density">
           {['当前仓库', '全部仓库'].map((label, index) => (
