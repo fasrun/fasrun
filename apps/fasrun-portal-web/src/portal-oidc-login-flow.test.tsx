@@ -297,7 +297,10 @@ it('opens organization settings separately and keeps platform and team navigatio
       expect(el.querySelector('.sidebar')).toBeTruthy();
       expect(el.querySelector('.config-links')).toBeNull();
       expect(nav()).toEqual(labels);
-      const groups = Array.from(el.querySelectorAll('.config-center nav section'), (section) => [
+      const menu = el.querySelector<HTMLElement>('.config-center > nav > .config-menu-list')!;
+      expect(menu.previousElementSibling?.matches(index === 2 ? '.team-config-tools' : '.config-context')).toBe(true);
+      expect(menu.querySelectorAll('[data-nav-item-id]')).toHaveLength(labels.length);
+      const groups = Array.from(menu.querySelectorAll('section'), (section) => [
         section.querySelector('.team-config-group, h2')?.textContent,
         ...Array.from(section.querySelectorAll('[data-nav-item-id]'), (item) => item.textContent),
       ]);

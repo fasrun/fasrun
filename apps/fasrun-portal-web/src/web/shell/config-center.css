@@ -83,8 +83,20 @@ body:has(.config-center) {
 }
 .config-center > nav {
   border-right: 1px solid var(--fasrun-border-default);
-  overflow: auto;
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr);
+  grid-template-columns: minmax(0, 1fr);
+  min-height: 0;
+  overflow: hidden;
   padding-bottom: 20px;
+}
+.config-center > nav > .config-menu-list {
+  overflow: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: none;
+}
+.config-center > nav > .config-menu-list::-webkit-scrollbar {
+  display: none;
 }
 .config-center > nav h2 {
   padding: 16px 20px 6px;
@@ -220,6 +232,7 @@ body:has(.config-center) {
   }
   .fr-shell .config-center > nav,
   .config-center > nav,
+  .config-center > nav:not(.team-config-nav) > .config-menu-list,
   .config-center > nav section {
     display: flex;
     align-items: center;
@@ -374,8 +387,9 @@ body:has(.config-center) {
 }
 @media (max-width: 760px) {
   .fr-shell .config-center > .team-config-nav {
-    display: block;
-    max-height: min(32vh, 240px);
+    display: grid;
+    align-items: stretch;
+    max-height: clamp(150px, 32vh, 240px);
     padding: 0 8px 8px;
   }
   .config-center > .team-config-nav section {

@@ -223,42 +223,44 @@ function TeamConfigNav({
           )}
         </div>
       </div>
-      {!matches.length && <p role="status">没有匹配的配置项</p>}
-      {matches.map(({ group, links }) => {
-        const visible = !!term || open.includes(group);
-        const Icon = visible ? ChevronDown : ChevronRight;
-        return (
-          <section key={group}>
-            <button
-              type="button"
-              className="team-config-group"
-              aria-expanded={visible}
-              disabled={!!term}
-              onClick={() => setOpen((prev) => (visible ? prev.filter((g) => g !== group) : [...prev, group]))}
-            >
-              <Icon size={15} aria-hidden="true" />
-              {group}
-            </button>
-            <div hidden={!visible}>
-              {links.map(({ item, label }) => (
-                <button
-                  key={item.id}
-                  type="button"
-                  data-nav-item-id={item.id}
-                  data-testid={'nav-item-' + item.id}
-                  aria-current={item.path === path ? 'page' : undefined}
-                  onClick={() => {
-                    setQuery('');
-                    navigate(item.path.replace('/admin/', '/admin/team/'));
-                  }}
-                >
-                  {label}
-                </button>
-              ))}
-            </div>
-          </section>
-        );
-      })}
+      <div className="config-menu-list">
+        {!matches.length && <p role="status">没有匹配的配置项</p>}
+        {matches.map(({ group, links }) => {
+          const visible = !!term || open.includes(group);
+          const Icon = visible ? ChevronDown : ChevronRight;
+          return (
+            <section key={group}>
+              <button
+                type="button"
+                className="team-config-group"
+                aria-expanded={visible}
+                disabled={!!term}
+                onClick={() => setOpen((prev) => (visible ? prev.filter((g) => g !== group) : [...prev, group]))}
+              >
+                <Icon size={15} aria-hidden="true" />
+                {group}
+              </button>
+              <div hidden={!visible}>
+                {links.map(({ item, label }) => (
+                  <button
+                    key={item.id}
+                    type="button"
+                    data-nav-item-id={item.id}
+                    data-testid={'nav-item-' + item.id}
+                    aria-current={item.path === path ? 'page' : undefined}
+                    onClick={() => {
+                      setQuery('');
+                      navigate(item.path.replace('/admin/', '/admin/team/'));
+                    }}
+                  >
+                    {label}
+                  </button>
+                ))}
+              </div>
+            </section>
+          );
+        })}
+      </div>
     </nav>
   );
 }
@@ -363,24 +365,26 @@ export function ConfigCenterLayout({
             </small>
             <strong>{title}</strong>
           </div>
-          {groups.map(({ group, links, testId }) => (
-            <section key={group} data-testid={testId}>
-              <h2>{group}</h2>
-              {links.map(({ item, label, Icon }) => (
-                <button
-                  type="button"
-                  data-nav-item-id={item.id}
-                  data-testid={'nav-item-' + item.id}
-                  key={item.id}
-                  aria-current={item.path === path ? 'page' : undefined}
-                  onClick={() => navigate(item.path)}
-                >
-                  {!embedded && <Icon size={16} />}
-                  {label}
-                </button>
-              ))}
-            </section>
-          ))}
+          <div className="config-menu-list">
+            {groups.map(({ group, links, testId }) => (
+              <section key={group} data-testid={testId}>
+                <h2>{group}</h2>
+                {links.map(({ item, label, Icon }) => (
+                  <button
+                    type="button"
+                    data-nav-item-id={item.id}
+                    data-testid={'nav-item-' + item.id}
+                    key={item.id}
+                    aria-current={item.path === path ? 'page' : undefined}
+                    onClick={() => navigate(item.path)}
+                  >
+                    {!embedded && <Icon size={16} />}
+                    {label}
+                  </button>
+                ))}
+              </section>
+            ))}
+          </div>
         </nav>
       )}
       <Content
