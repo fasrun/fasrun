@@ -214,7 +214,7 @@ describe('Personal Settings, <= 90-Day PAT, Logout & Platform Admin Isolation (T
     const authHeaders = (token: string) => ({ authorization: `Bearer ${token}` });
 
     // Seed a machine owned by devMember & an authorized MCP client
-    await host.environmentRepository.upsertNodeByCertFingerprint({
+    const seededNode = await host.environmentRepository.upsertNodeByCertFingerprint({
       orgId: orgA.id,
       declaration: {
         name: 'dev-macbook',
@@ -1081,6 +1081,66 @@ describe('Personal Settings, <= 90-Day PAT, Logout & Platform Admin Isolation (T
     expect(lowRetentionRes.statusCode).toBe(422);
     expect(lowRetentionRes.json<{ code: string }>().code).toBe('identity.retention_below_minimum');
 
+    const releasesUrl = '/api/identity/v1/platform/releases';
+    const baseline = async () =>
+      (
+        await host.backend.server.inject({
+          url: '/api/orchestration/v1/organization/execution-policy',
+          headers: authHeaders('sess-org-admin'),
+        })
+      ).json<{ platformBaseline: { nodeVersionPolicy: { minSupportedVersion: string } } }>().platformBaseline
+        .nodeVersionPolicy;
+    const initialPolicy = await baseline();
+    const candidate = {
+      componentVersion: '0.5.9',
+      releaseType: 'patch',
+      minNodeVersion: '0.6.0',
+      maxNodeVersion: '0.9.0',
+    };
+    expect(
+      (
+        await host.backend.server.inject({
+          method: 'POST',
+          url: releasesUrl,
+          headers,
+          payload: { ...candidate, maxNodeVersion: '0.1.0' },
+        })
+      ).statusCode,
+    ).toBe(422);
+    const created = await host.backend.server.inject({ method: 'POST', url: releasesUrl, headers, payload: candidate });
+    expect(created.statusCode, created.body).toBe(201);
+    const releaseId = created.json<{ release: PlatformReleaseRecord }>().release.id;
+    const impact = await host.backend.server.inject({ url: releasesUrl, headers });
+    expect(impact.json<{ incompatibleMachines: unknown[] }>().incompatibleMachines).toEqual([
+      { orgId: orgA.id, orgName: orgA.name, nodeId: seededNode.id, name: 'dev-macbook', version: '0.5.0' },
+    ]);
+    expect(await baseline()).toEqual(initialPolicy);
+    expect(
+      (
+        await host.backend.server.inject({
+          method: 'POST',
+          url: releasesUrl + '/' + releaseId + '/approve',
+          headers,
+          payload: {},
+        })
+      ).statusCode,
+    ).toBe(200);
+    expect(await baseline()).toMatchObject({ minSupportedVersion: '0.6.0', maxSupportedVersion: '0.9.0' });
+    const opHeaders = authHeaders('operator');
+    expect((await host.backend.server.inject({ url: releasesUrl, headers: opHeaders })).statusCode).toBe(403);
+    const backupUrl = '/api/identity/v1/platform/backups';
+    expect((await host.backend.server.inject({ url: backupUrl, headers: opHeaders })).statusCode).toBe(200);
+    expect(
+      (
+        await host.backend.server.inject({
+          method: 'PUT',
+          url: backupUrl,
+          headers: opHeaders,
+          payload: { walArchiveHealthy: true },
+        })
+      ).statusCode,
+    ).toBe(403);
+
     // Reject approving minor release without passed staging acceptance with 422
     const relCreateRes = await host.backend.server.inject({
       method: 'POST',
@@ -1104,6 +1164,11 @@ describe('Personal Settings, <= 90-Day PAT, Logout & Platform Admin Isolation (T
     expect(relBlockRes.statusCode).toBe(422);
     expect(relBlockRes.json<{ code: string }>().code).toBe('identity.staging_acceptance_required');
 
+    expect(await baseline()).toMatchObject({ minSupportedVersion: '0.6.0', maxSupportedVersion: '0.9.0' });
+    expect(
+      (await host.backend.server.inject({ url: releasesUrl, headers })).json<{ incompatibleMachines: unknown[] }>()
+        .incompatibleMachines,
+    ).toEqual([]);
     // Inject WAL archive failure count > 0 -> GET /platform/backups returns alertLevel: 'critical'
     const bakUpdateRes = await host.backend.server.inject({
       method: 'PUT',

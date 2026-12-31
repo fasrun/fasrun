@@ -1,3 +1,4 @@
+import { parseSemver, compareSemver } from '@fasrun/plugin-environment-common';
 import type { Member } from '@fasrun/plugin-identity-common';
 // Platform-level organization provisioning, 5-category platform settings, release approval gates, and backup health monitoring (SF-8 T003, D-3, R-identity-009, TC-PLT-001).
 import type { AuditService } from '@fasrun/backend-plugin-api';
@@ -15,6 +16,7 @@ import {
   type PlatformDataRetentionSettings,
   type PlatformOrganizationSummary,
   type PlatformReleaseRecord,
+  type PlatformIncompatibleNode,
   type PlatformSettingsDocument,
 } from '@fasrun/plugin-identity-common';
 import type { AuthzService, PlatformAdminService } from '@fasrun/plugin-identity-node';
@@ -56,14 +58,7 @@ export interface CreatePlatformAdminServiceOptions {
   readonly listIncompatibleNodes?: (policy: {
     readonly minNodeVersion: string;
     readonly maxNodeVersion: string | null;
-  }) => Promise<
-    readonly {
-      readonly orgId: string;
-      readonly nodeId: string;
-      readonly name: string;
-      readonly version: string;
-    }[]
-  >;
+  }) => Promise<readonly PlatformIncompatibleNode[]>;
   readonly clock?: () => Date;
 }
 
@@ -195,6 +190,12 @@ export function evaluateBackupHealth(status: PlatformBackupStatus, now: Date): P
   };
 }
 
+function validateNodeVersions(range: { minNodeVersion: string; maxNodeVersion?: string | null | undefined }) {
+  const min = parseSemver(range.minNodeVersion);
+  const max = range.maxNodeVersion == null ? undefined : parseSemver(range.maxNodeVersion);
+  if (!min || max === null || (max && compareSemver(min, max) > 0))
+    throw new FasrunError(ErrorCodes.VALIDATION_FAILED, '请填写有效的节点版本，最高版本不得低于最低版本');
+}
 function resolveDatePatch(incoming: string | null | undefined, existing: string | null | undefined): Date | null {
   if (incoming !== undefined) return incoming ? new Date(incoming) : null;
   return existing ? new Date(existing) : null;
@@ -748,6 +749,7 @@ export function createPlatformAdminService(options: CreatePlatformAdminServiceOp
 
     async createRelease(input): Promise<PlatformReleaseRecord> {
       const parsed = CreatePlatformReleaseInputSchema.parse(input.payload);
+      validateNodeVersions(parsed);
       const now = clock();
       const created = await options.repository.insertPlatformReleaseRecord({
         componentVersion: parsed.componentVersion,
@@ -812,6 +814,7 @@ export function createPlatformAdminService(options: CreatePlatformAdminServiceOp
       }
 
       const now = clock();
+      validateNodeVersions(existing);
       const approved = (await options.repository.approvePlatformReleaseRecord({
         releaseId: existing.id,
         approvedBy: input.actorId,

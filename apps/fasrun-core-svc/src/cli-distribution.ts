@@ -43,7 +43,7 @@ async function artifact(dir: string, name: string) {
 export function registerCliDistribution(
   server: FastifyInstance,
   env: Readonly<Record<string, string | undefined>>,
-  policy: NodeVersionPolicy,
+  baseline: NodeVersionPolicy | (() => Promise<NodeVersionPolicy>),
   version?: string,
   publicUrl?: string,
 ) {
@@ -58,7 +58,8 @@ export function registerCliDistribution(
   const npm = { package: pkg, registry };
   const address = (req: FastifyRequest) => origin(req, publicUrl);
   async function release() {
-    let recommendedVersion = belowRecommended(DEFAULT_NODE_VERSION, policy.minSupportedVersion)
+    const policy = typeof baseline === 'function' ? await baseline() : baseline;
+    let recommendedVersion = !evaluateNodeVersionPolicy(DEFAULT_NODE_VERSION, policy).compatible
       ? policy.minSupportedVersion
       : DEFAULT_NODE_VERSION;
     let filename: string | undefined;

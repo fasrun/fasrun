@@ -577,6 +577,7 @@ export interface ProductTelemetryService {
     readonly requestId: string;
   }): Promise<TelemetryConfigRecord>;
   previewTelemetryReport(input: {
+    readonly previewLevel?: 1;
     readonly request?: TelemetryReportRequest;
     readonly actorId: string;
   }): Promise<TelemetryReportRecord>;

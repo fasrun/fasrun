@@ -1,225 +1,265 @@
-// C17 Platform Settings — Platform Releases & Staging Acceptance Upgrade Gate Page (SF-8 T012, D-9, R-identity-009, TC-UI-007).
-import { useState } from 'react';
-import type { PlatformReleaseRecord, ReleaseType, StagingAcceptanceStatus } from '@fasrun/plugin-identity-common';
-import { AlertTriangle, Button, Card, CheckCircle2, Play, ShieldCheck } from '@fasrun/ui';
+import { useState, type FormEvent } from 'react';
+import {
+  CreatePlatformReleaseInputSchema,
+  type CreatePlatformReleasePayload,
+  type PlatformIncompatibleNode,
+  type PlatformReleaseRecord,
+} from '@fasrun/plugin-identity-common';
+import { Alert, Button, Input, Select, SlideOverDrawer, Textarea, Plus } from '@fasrun/ui';
 import { XINGHE_PLATFORM_RELEASES } from './xinghe-platform-data.js';
 
 export interface PlatformReleasesPageProps {
   readonly releases?: readonly PlatformReleaseRecord[];
+  readonly incompatibleMachines?: readonly PlatformIncompatibleNode[];
+  readonly onCreateRelease?: (input: CreatePlatformReleasePayload) => Promise<void>;
   readonly onApproveRelease?: (releaseId: string) => void | Promise<void>;
 }
-
-const RELEASE_TYPE_LABELS: Readonly<Record<ReleaseType, string>> = {
-  patch: '修订版（patch）',
-  minor: '次版本（minor）',
-  major: '主版本（major）',
-};
-
-const STAGING_LABELS: Readonly<
-  Record<StagingAcceptanceStatus, { readonly label: string; readonly bg: string; readonly color: string }>
-> = {
-  passed: { label: '验证环境验收通过', bg: 'var(--fasrun-color-success-bg)', color: 'var(--fasrun-color-success)' },
-  failed: { label: '验证环境验收失败', bg: 'var(--fasrun-color-danger-bg)', color: 'var(--fasrun-color-danger)' },
-  not_run: { label: '未做验证环境验收', bg: 'var(--fasrun-color-warning-bg)', color: 'var(--fasrun-color-warning)' },
-};
-
-export function PlatformReleasesPage({ releases: initialReleases, onApproveRelease }: PlatformReleasesPageProps) {
-  const [localReleases, setLocalReleases] = useState<readonly PlatformReleaseRecord[]>(
-    initialReleases ?? XINGHE_PLATFORM_RELEASES,
-  );
-  const releases = initialReleases ?? localReleases;
-
-  const [error, setError] = useState<string | null>(null);
-  const [notice, setNotice] = useState<string | null>(null);
-
+const types = { patch: '修订版（patch）', minor: '次版本（minor）', major: '主版本（major）' };
+const staging = { not_run: '未验收', passed: '验收通过', failed: '验收失败' };
+const approval = { draft: '待放行', approved: '已批准放行', rolled_out: '已完成滚动升级', rejected: '已驳回' };
+function range(r: PlatformReleaseRecord) {
+  return r.maxNodeVersion ? r.minNodeVersion + ' 至 ' + r.maxNodeVersion : '≥ ' + r.minNodeVersion;
+}
+export function PlatformReleasesPage({
+  releases: external,
+  incompatibleMachines,
+  onApproveRelease,
+  onCreateRelease,
+}: PlatformReleasesPageProps) {
+  const [local, setLocal] = useState<readonly PlatformReleaseRecord[]>(XINGHE_PLATFORM_RELEASES);
+  const releases = external ?? local;
+  const latest = releases[0];
+  const [open, show] = useState(false);
   const [busy, setBusy] = useState(false);
-  const handleApprove = async (rel: PlatformReleaseRecord) => {
-    const requiresStaging = rel.releaseType === 'minor' || rel.releaseType === 'major';
-    if (requiresStaging && rel.stagingAcceptanceStatus !== 'passed') {
-      setError(
-        `升级放行门禁拦截：${rel.componentVersion}（${RELEASE_TYPE_LABELS[rel.releaseType]}）缺少验证环境验收通过记录，禁止放行升级！`,
-      );
-      setNotice(null);
+  const [error, setError] = useState('');
+  const [notice, setNotice] = useState('');
+  async function approve(r: PlatformReleaseRecord) {
+    setNotice('');
+    if (r.releaseType !== 'patch' && r.stagingAcceptanceStatus !== 'passed') {
+      setError(r.componentVersion + ' 缺少验证环境验收通过记录，禁止放行升级。');
       return;
     }
-
-    setError(null);
-    if (!initialReleases) {
-      setLocalReleases((prev) =>
-        prev.map((r) =>
-          r.id === rel.id
-            ? { ...r, approvalStatus: 'approved', approvedBy: '平台管理员', approvedAt: new Date().toISOString() }
-            : r,
-        ),
-      );
+    setBusy(true);
+    setError('');
+    try {
+      if (onApproveRelease) await onApproveRelease(r.id);
+      else if (!external)
+        setLocal((rows) => rows.map((row) => (row.id === r.id ? { ...row, approvalStatus: 'approved' } : row)));
+      setNotice('已批准放行版本 ' + r.componentVersion);
+    } catch {
+      setError('放行失败，请检查验收状态与权限后重试。');
+    } finally {
+      setBusy(false);
     }
-    if (onApproveRelease) {
-      setBusy(true);
-      setNotice(null);
-      try {
-        await onApproveRelease(rel.id);
-      } catch {
-        setError('放行失败，请检查验收状态与权限后重试。');
-        return;
-      } finally {
-        setBusy(false);
-      }
+  }
+  async function create(e: FormEvent<HTMLFormElement>) {
+    e.preventDefault();
+    if (!onCreateRelease || busy) return;
+    const data = new FormData(e.currentTarget);
+    const result = CreatePlatformReleaseInputSchema.safeParse({
+      ...Object.fromEntries(data),
+      maxNodeVersion: data.get('maxNodeVersion') || null,
+      stagingAcceptanceRef: data.get('stagingAcceptanceRef') || null,
+    });
+    if (!result.success) {
+      setError('请检查版本、验收编号和备注。');
+      return;
     }
-    setNotice(
-      `已批准放行版本 ${rel.componentVersion}（验收编号：${rel.stagingAcceptanceRef ?? '补丁直通'}），已写入平台审计链。`,
-    );
-  };
-
+    setBusy(true);
+    setError('');
+    try {
+      await onCreateRelease(result.data);
+      show(false);
+      setNotice('已登记发布候选 ' + result.data.componentVersion);
+    } catch {
+      setError('登记失败，请检查版本号和节点兼容区间后重试。');
+    } finally {
+      setBusy(false);
+    }
+  }
   return (
-    <div data-testid="page-platform-releases" style={{ display: 'grid', gap: 'var(--fasrun-space-4)' }}>
-      <header>
-        <h1
-          style={{
-            margin: 0,
-            fontSize: '20px',
-            fontWeight: 700,
-            display: 'inline-flex',
-            alignItems: 'center',
-            gap: '8px',
-          }}
-        >
-          <Play size={20} aria-hidden="true" />
-          <span>版本与升级放行（平台设置）</span>
-        </h1>
-        <p style={{ margin: '4px 0 0', fontSize: '13px', color: 'var(--fasrun-color-text-secondary)' }}>
-          管理控制平面组件与执行节点版本兼容区间；次版本 / 主版本升级必须附带验证环境验收通过记录方可放行
-        </p>
+    <div className="pa-page" data-testid="page-platform-releases">
+      <header className="pa-heading">
+        <div>
+          <h1>版本与升级放行</h1>
+          <p>次版本和主版本须通过验证环境验收。批准放行后，新的兼容区间才会生效。</p>
+        </div>
+        {onCreateRelease && (
+          <Button
+            variant="primary"
+            startIcon={<Plus />}
+            disabled={busy}
+            onClick={() => {
+              show(true);
+              setError('');
+              setNotice('');
+            }}
+          >
+            登记发布候选
+          </Button>
+        )}
       </header>
-
-      {error ? (
-        <div
-          role="alert"
-          data-testid="c17-gate-error"
-          style={{
-            display: 'inline-flex',
-            alignItems: 'center',
-            gap: '6px',
-            padding: '10px 12px',
-            borderRadius: 'var(--fasrun-radius, 3px)',
-            backgroundColor: 'var(--fasrun-color-danger-bg)',
-            color: 'var(--fasrun-color-danger)',
-            fontSize: '13px',
-            fontWeight: 600,
+      {error && !open && (
+        <div data-testid="c17-gate-error">
+          <Alert tone="danger">{error}</Alert>
+        </div>
+      )}
+      {notice && (
+        <div role="status" data-testid="c17-gate-notice">
+          {notice}
+        </div>
+      )}
+      <section className="pa-panel">
+        <h2>受影响不兼容执行节点</h2>
+        {!latest ? (
+          <p>尚无发布候选，暂未检测兼容性。</p>
+        ) : !incompatibleMachines ? (
+          <p>暂无检测结果</p>
+        ) : (
+          <>
+            <p>
+              最近登记版本 {latest.componentVersion} · 要求节点版本 {range(latest)}
+            </p>
+            {incompatibleMachines.length ? (
+              <>
+                <Alert tone="warning">有 {incompatibleMachines.length} 个执行节点超出兼容区间，请在升级前核对。</Alert>
+                <div className="pa-scroll">
+                  <table>
+                    <thead>
+                      <tr>
+                        <th>所属组织</th>
+                        <th>节点名称</th>
+                        <th>当前版本</th>
+                        <th>要求区间</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {incompatibleMachines.map((m) => (
+                        <tr key={m.orgId + '/' + m.nodeId}>
+                          <th scope="row">{m.orgName || m.orgId}</th>
+                          <td>{m.name || m.nodeId}</td>
+                          <td>{m.version}</td>
+                          <td>{range(latest)}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              </>
+            ) : (
+              <p role="status" className="pa-healthy">
+                所有活跃执行节点均满足当前兼容版本要求
+              </p>
+            )}
+          </>
+        )}
+      </section>
+      <section className="pa-panel">
+        <h2>发布清单</h2>
+        <div className="pa-scroll pa-releases">
+          <table>
+            <thead>
+              <tr>
+                <th>组件版本</th>
+                <th>发布类型</th>
+                <th>节点兼容区间</th>
+                <th>验证环境验收</th>
+                <th>放行状态</th>
+                <th>操作</th>
+              </tr>
+            </thead>
+            <tbody>
+              {releases.map((r) => (
+                <tr key={r.id} data-testid={'c17-release-row-' + r.componentVersion}>
+                  <th scope="row">
+                    {r.componentVersion}
+                    {r.notes && <small>{r.notes}</small>}
+                  </th>
+                  <td>{types[r.releaseType]}</td>
+                  <td>{range(r)}</td>
+                  <td>
+                    {staging[r.stagingAcceptanceStatus]}
+                    {r.stagingAcceptanceRef && <small>{r.stagingAcceptanceRef}</small>}
+                  </td>
+                  <td data-testid={'c17-status-' + r.componentVersion}>{approval[r.approvalStatus]}</td>
+                  <td>
+                    {r.approvalStatus === 'draft' && (!external || onApproveRelease) ? (
+                      <Button
+                        disabled={busy}
+                        data-testid={'c17-approve-' + r.componentVersion}
+                        onClick={() => void approve(r)}
+                      >
+                        批准放行
+                      </Button>
+                    ) : (
+                      '—'
+                    )}
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+        {!latest && <p>暂无发布记录</p>}
+      </section>
+      {open && (
+        <SlideOverDrawer
+          title="登记发布候选"
+          onClose={() => {
+            if (!busy) {
+              show(false);
+              setError('');
+            }
           }}
         >
-          <AlertTriangle size={15} aria-hidden="true" />
-          <span>{error}</span>
-        </div>
-      ) : null}
-
-      {notice ? (
-        <div
-          role="status"
-          data-testid="c17-gate-notice"
-          style={{
-            display: 'inline-flex',
-            alignItems: 'center',
-            gap: '6px',
-            padding: '10px 12px',
-            borderRadius: 'var(--fasrun-radius, 3px)',
-            backgroundColor: 'var(--fasrun-color-success-bg)',
-            color: 'var(--fasrun-color-success)',
-            fontSize: '13px',
-            fontWeight: 600,
-          }}
-        >
-          <CheckCircle2 size={15} aria-hidden="true" />
-          <span>{notice}</span>
-        </div>
-      ) : null}
-
-      <Card title="平台发布与升级放行清单" subtitle="严禁短时 Agent 身份或无验证环境验收记录的次版本/主版本绕过门禁">
-        <div style={{ display: 'grid', gap: '12px' }}>
-          {releases.map((rel) => {
-            const stg = STAGING_LABELS[rel.stagingAcceptanceStatus];
-            return (
-              <div
-                key={rel.id}
-                data-testid={`c17-release-row-${rel.componentVersion}`}
-                style={{
-                  display: 'flex',
-                  justifyContent: 'space-between',
-                  alignItems: 'center',
-                  flexWrap: 'wrap',
-                  gap: '12px',
-                  padding: '12px 14px',
-                  borderRadius: 'var(--fasrun-radius, 3px)',
-                  border: '1px solid var(--fasrun-color-border)',
-                }}
-              >
-                <div style={{ display: 'grid', gap: '4px', maxWidth: '720px' }}>
-                  <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
-                    <strong style={{ fontSize: '15px', fontFamily: 'var(--fasrun-font-mono)' }}>
-                      v{rel.componentVersion}
-                    </strong>
-                    <span style={pillStyle}>{RELEASE_TYPE_LABELS[rel.releaseType]}</span>
-                    <span
-                      style={{
-                        padding: '2px 8px',
-                        borderRadius: 'var(--fasrun-radius-full)',
-                        backgroundColor: stg.bg,
-                        color: stg.color,
-                        fontSize: '11px',
-                        fontWeight: 600,
-                      }}
-                    >
-                      {stg.label}
-                    </span>
-                    {rel.stagingAcceptanceRef ? (
-                      <code style={{ fontSize: '11px', color: 'var(--fasrun-color-text-muted)' }}>
-                        {rel.stagingAcceptanceRef}
-                      </code>
-                    ) : null}
-                  </div>
-                  <div style={{ fontSize: '12px', color: 'var(--fasrun-color-text-secondary)' }}>{rel.notes}</div>
-                  <div style={{ fontSize: '11px', color: 'var(--fasrun-color-text-muted)' }}>
-                    节点兼容区间：<code>{rel.minNodeVersion}</code> – <code>{rel.maxNodeVersion ?? 'latest'}</code>
-                  </div>
-                </div>
-
-                <div>
-                  {rel.approvalStatus === 'draft' ? (
-                    <Button
-                      variant="primary"
-                      data-testid={`c17-approve-${rel.componentVersion}`}
-                      disabled={busy}
-                      onClick={() => void handleApprove(rel)}
-                    >
-                      <ShieldCheck size={14} aria-hidden="true" />
-                      <span>批准放行升级</span>
-                    </Button>
-                  ) : (
-                    <span
-                      data-testid={`c17-status-${rel.componentVersion}`}
-                      style={{
-                        fontSize: '12px',
-                        fontWeight: 600,
-                        color: 'var(--fasrun-color-success)',
-                      }}
-                    >
-                      {rel.approvalStatus === 'rolled_out' ? '已完成滚动升级' : '已批准放行'}
-                    </span>
-                  )}
-                </div>
-              </div>
-            );
-          })}
-        </div>
-      </Card>
+          <form className="pa-form" onSubmit={(e) => void create(e)}>
+            <label>
+              组件版本
+              <Input required name="componentVersion" placeholder="0.5.0" maxLength={64} />
+            </label>
+            <label>
+              发布类型
+              <Select name="releaseType" defaultValue="patch">
+                {Object.entries(types).map(([v, label]) => (
+                  <option key={v} value={v}>
+                    {label}
+                  </option>
+                ))}
+              </Select>
+            </label>
+            <label>
+              最低节点版本
+              <Input required name="minNodeVersion" placeholder="0.4.0" maxLength={64} />
+            </label>
+            <label>
+              最高节点版本（可选）
+              <Input name="maxNodeVersion" placeholder="留空表示不限" maxLength={64} />
+            </label>
+            <label>
+              验证环境验收状态
+              <Select name="stagingAcceptanceStatus" defaultValue="not_run">
+                {Object.entries(staging).map(([v, label]) => (
+                  <option key={v} value={v}>
+                    {label}
+                  </option>
+                ))}
+              </Select>
+            </label>
+            <label>
+              验证环境验收编号
+              <Input name="stagingAcceptanceRef" maxLength={256} />
+            </label>
+            <label>
+              备注
+              <Textarea name="notes" maxLength={2000} />
+            </label>
+            {error && <Alert tone="danger">{error}</Alert>}
+            <Button variant="primary" type="submit" disabled={busy}>
+              提交发布候选
+            </Button>
+          </form>
+        </SlideOverDrawer>
+      )}
     </div>
   );
 }
-
-const pillStyle: React.CSSProperties = {
-  padding: '2px 8px',
-  borderRadius: 'var(--fasrun-radius-full)',
-  border: '1px solid var(--fasrun-color-border)',
-  backgroundColor: 'var(--fasrun-color-surface-elevated)',
-  fontSize: '11px',
-  color: 'var(--fasrun-color-text-secondary)',
-};

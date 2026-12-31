@@ -432,6 +432,24 @@ describe('Customer Usage Insights & 3-Level Product Telemetry with Real PostgreS
     expect(telCfg0.json as TelemetryConfigRecord).toMatchObject({ level: 0, deploymentMode: 'fasrun_team' });
     expect((telCfg0.json as TelemetryConfigRecord).endpoint).toBe(PRODUCT_TELEMETRY_ENDPOINT);
 
+    const local = await api('tok-platform-admin', 'POST', '/api/insight/v1/platform/telemetry/preview', { level: 1 });
+    expect(local.json).toMatchObject({ level: 1, status: 'preview', payload: { level: 1 } });
+    const preview = local.json as TelemetryReportRecord;
+    expect((preview.payload as TelemetryLevel1Payload).groups.length + preview.suppressedGroupCount).toBe(2);
+    expect((await api('tok-platform-admin', 'GET', '/api/insight/v1/platform/telemetry/reports')).json).toMatchObject({
+      items: [{ id: preview.id }],
+    });
+    expect(
+      (await api('tok-platform-admin', 'POST', '/api/insight/v1/platform/telemetry/send', { level: 1 })).status,
+    ).toBe(422);
+    expect(
+      (
+        await api('tok-platform-admin', 'POST', '/api/insight/v1/platform/telemetry/preview', {
+          level: 1,
+          text: 'forbidden',
+        })
+      ).status,
+    ).toBe(422);
     const lvl0SendRes = await api('tok-platform-admin', 'POST', '/api/insight/v1/platform/telemetry/send', {
       groupSnapshots: [...XINGHE_TELEMETRY_GROUP_SNAPSHOTS],
     });

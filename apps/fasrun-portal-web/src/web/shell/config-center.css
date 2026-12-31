@@ -4709,3 +4709,84 @@ body:has(.config-center) {
     padding: 14px;
   }
 }
+
+.pa-page .pa-healthy {
+  color: var(--fasrun-color-success);
+  font-weight: 500;
+}
+.pa-backup-time,
+.pa-form > label.pa-toggle {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+}
+.pa-backup-time {
+  align-items: end;
+}
+.pa-backup-time > div {
+  display: grid;
+  gap: 6px;
+  flex: 1;
+  min-width: 200px;
+}
+.pa-checklist,
+.pa-drill-steps {
+  display: grid;
+  gap: 12px;
+  padding: 0;
+  margin: 0;
+  border: 0;
+  min-width: 0;
+}
+.pa-drill-steps {
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 260px), 1fr));
+  list-style-position: inside;
+}
+.pa-checklist legend {
+  padding: 0 0 12px;
+  font-weight: 600;
+}
+.pa-checklist label {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  line-height: 1.6;
+  cursor: pointer;
+}
+.pa-checklist input {
+  margin: 0;
+  accent-color: var(--fasrun-color-accent);
+}
+.pa-checklist small {
+  display: block;
+  color: var(--fasrun-color-text-secondary);
+  font-size: 13px;
+}
+.pa-telemetry-preview {
+  padding: 16px;
+  margin: 0;
+  max-height: 380px;
+  background: var(--fasrun-bg-subtle);
+  border: 1px solid var(--fasrun-border-default);
+  overflow: auto;
+  font-size: 13px;
+}
+.pa-notes {
+  white-space: pre-wrap;
+}
+.pa-page code,
+.pa-notes {
+  overflow-wrap: anywhere;
+}
+.pa-releases :is(th[scope='row'], td:nth-child(4)) {
+  min-width: 130px;
+  max-width: 250px;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.pa-releases td small {
+  display: block;
+  margin-top: 4px;
+  color: var(--fasrun-color-text-secondary);
+}

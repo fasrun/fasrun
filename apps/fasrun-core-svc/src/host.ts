@@ -282,6 +282,7 @@ import {
   createPersonalSettingsRepository,
   createPersonalSettingsService,
   createPlatformAdminRepository,
+  latestApprovedNodeRange,
   hasInvitationProgress,
   createInvitationService,
   createKeycloakAdminClient,
@@ -407,7 +408,12 @@ import {
   type ScheduleRuleService,
   type TeamOrchestrationService,
 } from '@fasrun/plugin-orchestration-backend';
-import { TelemetryEnvelopeSchema, type TelemetryEnvelope } from '@fasrun/plugin-insight-common';
+import {
+  computeUsageInsightReport,
+  TelemetryReportRequestSchema,
+  TelemetryEnvelopeSchema,
+  type TelemetryEnvelope,
+} from '@fasrun/plugin-insight-common';
 import {
   attachProductEventSubscriber,
   createInsightQueryService,
@@ -1540,10 +1546,19 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
     listCandidateOrgIds: candidateOrgs,
   });
   const productVersion = config.get('PRODUCT_VERSION');
+  function releasePolicy(range: { minNodeVersion: string; maxNodeVersion: string | null }) {
+    return {
+      minSupportedVersion: range.minNodeVersion,
+      ...(range.maxNodeVersion ? { maxSupportedVersion: range.maxNodeVersion } : {}),
+    };
+  }
   const distribution = registerCliDistribution(
     assembled.server,
     env,
-    versionPolicy,
+    async () => {
+      const approved = await latestApprovedNodeRange(identityDb);
+      return approved ? releasePolicy(approved) : versionPolicy;
+    },
     productVersion,
     config.get('PUBLIC_API_URL'),
   );
@@ -2695,6 +2710,12 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
   const initialLevel = env['FASRUN_TELEMETRY_LEVEL'] ?? config.get('TELEMETRY_LEVEL');
   const resolvedTelemetrySecret = options.productTelemetryHmacSecret ?? envTelemetrySecret;
   const resolvedTelemetryAgreement = options.productTelemetryDefaultAgreementRef ?? envTelemetryAgreement;
+  async function activeTelemetryOrgs() {
+    if (options.listCandidateOrgIds)
+      return (await options.listCandidateOrgIds()).filter((id) => id !== PLATFORM_ORG_ID);
+    const orgs = await hostPlatformAdminRef.current?.listOrganizations({ includeMetrics: false });
+    return orgs?.filter((o) => o.status === 'active' && o.orgId !== PLATFORM_ORG_ID).map((o) => o.orgId) ?? [];
+  }
   const productTelemetryService = createProductTelemetryService({
     repository: productTelemetryRepo,
     audit,
@@ -2705,15 +2726,31 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
     ...(resolvedTelemetrySecret ? { hmacSecret: resolvedTelemetrySecret } : {}),
     ...(resolvedTelemetryAgreement ? { defaultDataAgreementRef: resolvedTelemetryAgreement } : {}),
     ...(options.productTelemetryTransport ? { transport: options.productTelemetryTransport } : {}),
-    listActiveOrgIds: async () => {
-      if (options.listCandidateOrgIds) {
-        return options.listCandidateOrgIds();
+    listActiveOrgIds: activeTelemetryOrgs,
+    ...(productVersion && TelemetryReportRequestSchema.shape.productVersion.safeParse(productVersion).success
+      ? { defaultProductVersion: productVersion }
+      : {}),
+    async resolveGroupSnapshots(start, end) {
+      const fromDate = start.toISOString().slice(0, 10);
+      const toDate = end.toISOString().slice(0, 10);
+      const groups = [];
+      for (const orgId of await activeTelemetryOrgs()) {
+        const { activeMemberCount: memberCount } = await directoryCounts(identityDb, orgId);
+        const rollups = await usageInsightRepo.listDailyRollups({ orgId, fromDate, toDate });
+        const { value, reliance, adoption } = computeUsageInsightReport({
+          orgId,
+          scope: { mode: 'organization', teamIds: null, projectId: null, fromDate, toDate },
+          rollups,
+        });
+        groups.push({
+          memberCount,
+          completedWorkCount: value.completedWorkCount,
+          systemCompletionRate: reliance.systemCompletionRate,
+          humanTakeoverRate: Math.min(1, reliance.humanTakeoverRate),
+          activeMemberCount: adoption.activeMemberCount,
+        });
       }
-      if (hostPlatformAdminRef.current) {
-        const orgs = await hostPlatformAdminRef.current.listOrganizations({ includeMetrics: false });
-        return orgs.map((o) => o.orgId);
-      }
-      return [];
+      return groups;
     },
   });
   if (options.connectEvents) {
@@ -3940,6 +3977,25 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
     onTeamCreated,
     defaultIssuer: oidcIssuer || env['FASRUN_OIDC_ISSUER'] || '',
     findAdminId: (orgId, preferred) => activeAdminId(identityDb, orgId, preferred),
+    async listIncompatibleNodes(range) {
+      const policy = releasePolicy(range);
+      const tenants = await platformAdminService.listOrganizations({ includeMetrics: false });
+      const machines = [];
+      for (const org of tenants) {
+        if (org.status !== 'active' || org.orgId === PLATFORM_ORG_ID) continue;
+        for (const node of await environmentRepository.listNodes(org.orgId)) {
+          if (revokedNode(node) || evaluateNodeVersionPolicy(node.nodeVersion, policy).compatible) continue;
+          machines.push({
+            orgId: org.orgId,
+            orgName: org.name,
+            nodeId: node.id,
+            name: node.name,
+            version: node.nodeVersion,
+          });
+        }
+      }
+      return machines;
+    },
     async getOrganizationMetrics(ids) {
       const since = new Date(Date.now() - (nodeGrpcCfg?.heartbeatTimeoutMs ?? DEFAULT_HEARTBEAT_TIMEOUT_MS));
       return new Map(

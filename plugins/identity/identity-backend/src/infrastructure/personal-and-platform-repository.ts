@@ -14,7 +14,7 @@ import type {
   ReleaseType,
   StagingAcceptanceStatus,
 } from '@fasrun/plugin-identity-common';
-import { and, desc, eq, isNull, sql } from 'drizzle-orm';
+import { and, desc, eq, inArray, isNull, sql } from 'drizzle-orm';
 import {
   authorizedClient,
   member,
@@ -575,6 +575,19 @@ export function createPersonalSettingsRepository(
   };
 }
 
+// This is read on the node registration and dispatch paths. Never scan machines here.
+export function latestApprovedNodeRange(database: OrgScopedDatabaseService) {
+  return database.withOrg(PLATFORM_ORG_ID, async (tx) => {
+    const r = platformReleaseRecord;
+    const [range] = await tx
+      .select({ minNodeVersion: r.minNodeVersion, maxNodeVersion: r.maxNodeVersion })
+      .from(r)
+      .where(inArray(r.approvalStatus, ['approved', 'rolled_out']))
+      .orderBy(desc(sql`coalesce(${r.approvedAt}, ${r.createdAt})`), desc(r.createdAt), desc(r.id))
+      .limit(1);
+    return range;
+  });
+}
 export function createPlatformAdminRepository(database: OrgScopedDatabaseService): PlatformAdminRepository {
   return {
     async getPlatformSetting(settingKey) {

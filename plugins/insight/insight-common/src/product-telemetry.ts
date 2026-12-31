@@ -193,6 +193,8 @@ export const TelemetryGroupSnapshotSchema = z
   })
   .strict();
 
+// Only the local preview endpoint may select Level 1 independently of the saved policy.
+export const Level1PreviewSchema = z.object({ level: z.literal(1) }).strict();
 export const TelemetryReportRequestSchema = z
   .object({
     periodStart: z.string().regex(ISO_TIMESTAMP_REGEX).optional(),

@@ -99,6 +99,7 @@ export {
   TELEMETRY_REPORT_STATUSES,
   TelemetryGroupSnapshotSchema,
   TelemetryLevelSchema,
+  Level1PreviewSchema,
   TelemetryReportRequestSchema,
   UpdateTelemetryConfigInputSchema,
   validateProductEventInput,

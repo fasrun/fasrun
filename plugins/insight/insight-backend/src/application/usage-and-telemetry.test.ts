@@ -590,7 +590,7 @@ describe('TC-INS-002 product event whitelist & 3-level product telemetry (R-insi
     expect(audit.records.filter((r) => r.action === 'insight.telemetry.report_dropped')).toHaveLength(2);
     expect((await service.listTelemetryReports(10)).length).toBeGreaterThanOrEqual(5);
 
-    // 6. Fasrun team's own deployment defaults to Level 2 when agreement is configured.
+    // 6. Fasrun team's own deployment still requires explicit opt-in with a registered agreement.
     const teamDeployRepo = createInMemoryTelemetryRepo();
     const teamDeploySvc = createProductTelemetryService({
       repository: teamDeployRepo,
@@ -599,7 +599,7 @@ describe('TC-INS-002 product event whitelist & 3-level product telemetry (R-insi
       defaultDataAgreementRef: 'FASRUN-INTERNAL-DOGFOOD-2026',
     });
     const teamCfg = await teamDeploySvc.getTelemetryConfig();
-    expect(teamCfg.level).toBe(2);
+    expect(teamCfg.level).toBe(0);
     expect(teamCfg.deploymentMode).toBe('fasrun_team');
 
     // 7. Validation & transport edge cases (defaultFetchTransport, invalid requests, explicit timestamps, missing orgId).

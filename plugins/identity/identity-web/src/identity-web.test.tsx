@@ -12,7 +12,12 @@ import type { DirectoryData, MemberApi } from './MemberManagement.js';
 import { ROLE_LABELS_ZH } from './role-labels.js';
 import { OrganizationCredentials } from './OrganizationCredentials.js';
 import { OrganizationAccounts } from './OrganizationAccounts.js';
-import { XINGHE_PLATFORM_SETTINGS, XINGHE_PLATFORM_ORGANIZATIONS } from './xinghe-platform-data.js';
+import {
+  XINGHE_PLATFORM_BACKUP_REPORT,
+  XINGHE_PLATFORM_RELEASES,
+  XINGHE_PLATFORM_SETTINGS,
+  XINGHE_PLATFORM_ORGANIZATIONS,
+} from './xinghe-platform-data.js';
 import axe from 'axe-core';
 import { act, type ReactElement } from 'react';
 import { createRoot } from 'react-dom/client';
@@ -26,6 +31,7 @@ import {
   createIdentityWebPlugin,
   formatRoleListZh,
   PlatformBackupsPage,
+  type PlatformBackupsPageProps,
   PlatformOrganizationsPage,
   PlatformReleasesPage,
   PlatformSettingsPage,
@@ -4244,6 +4250,112 @@ it('persists each settings section independently and refreshes registered publis
     ).toEqual([]);
     await tab('identityProvider');
     expect(field('sessionTtlMinutes').value).toBe('65');
+  } finally {
+    unmount();
+  }
+});
+
+async function platformClick(text: string) {
+  const button = [...document.querySelectorAll('button')].find((el) => el.textContent?.trim() === text);
+  expect(button, text).toBeTruthy();
+  await act(async () => {
+    button!.click();
+    await Promise.resolve();
+  });
+}
+
+it('registers a candidate and lists incompatible nodes with their organization and required versions', async () => {
+  const create = vi.fn().mockResolvedValue(undefined);
+  const { container, unmount } = renderElement(
+    <main>
+      <PlatformReleasesPage
+        releases={XINGHE_PLATFORM_RELEASES}
+        onCreateRelease={create}
+        incompatibleMachines={[
+          { orgId: 'o1', orgName: '测试组织', nodeId: 'node-1', name: '构建节点', version: '0.1.5' },
+        ]}
+      />
+    </main>,
+  );
+  try {
+    for (const text of ['测试组织', '构建节点', '0.1.5', XINGHE_PLATFORM_RELEASES[0]!.minNodeVersion])
+      expect(container.textContent).toContain(text);
+    expect((await axe.run(container)).violations.map((v) => v.id)).toEqual([]);
+    await platformClick('登记发布候选');
+    const form = document.querySelector<HTMLInputElement>('input[name=componentVersion]')!.form!;
+    for (const [name, value] of Object.entries({
+      componentVersion: '0.6.0',
+      minNodeVersion: '0.3.1',
+      maxNodeVersion: '0.5.0',
+      stagingAcceptanceRef: 'QA-7',
+    })) {
+      form.querySelector<HTMLInputElement>('[name=' + name + ']')!.value = value;
+    }
+    await platformClick('提交发布候选');
+    expect(create).toHaveBeenCalledWith({
+      componentVersion: '0.6.0',
+      minNodeVersion: '0.3.1',
+      maxNodeVersion: '0.5.0',
+      releaseType: 'patch',
+      stagingAcceptanceStatus: 'not_run',
+      stagingAcceptanceRef: 'QA-7',
+      notes: '',
+    });
+  } finally {
+    unmount();
+  }
+});
+it('keeps live operators read-only, saves inspections and requires all six checks for a passed restore', async () => {
+  const report = XINGHE_PLATFORM_BACKUP_REPORT;
+  const save = vi.fn<NonNullable<PlatformBackupsPageProps['onSaveBackupStatus']>>().mockResolvedValue(report);
+  const page = (canEdit: boolean) => (
+    <main>
+      <PlatformBackupsPage report={report} canEdit={canEdit} onSaveBackupStatus={save} />
+    </main>
+  );
+  const { container, unmount, rerender } = renderElement(page(false));
+  try {
+    expect(container.querySelector('button')).toBeNull();
+    rerender(page(true));
+    expect(container.querySelector('[data-testid=c18-toggle-wal-btn]')).toBeNull();
+    expect((await axe.run(container)).violations.map((v) => v.id)).toEqual([]);
+    await platformClick('更新备份巡检状态');
+    act(() => document.querySelector<HTMLInputElement>('[name=walArchiveHealthy]')!.click());
+    document.querySelector<HTMLInputElement>('[name=walArchiveFailedCount]')!.value = '0';
+    document.querySelector<HTMLTextAreaElement>('[name=offlineKeyCustodians]')!.value = '林夏,唐棠\n王立';
+    await platformClick('保存巡检状态');
+    expect(save).toHaveBeenCalledWith(
+      expect.objectContaining({
+        walArchiveHealthy: true,
+        walArchiveFailedCount: 0,
+        offlineKeyCustodians: ['林夏', '唐棠', '王立'],
+        lastFullBackupAt: report.status.lastFullBackupAt,
+      }),
+    );
+    await platformClick('登记六步恢复演练');
+    await platformClick('提交演练记录');
+    expect(save).toHaveBeenCalledTimes(1);
+    const checks = document.querySelectorAll<HTMLInputElement>('input[name=step]');
+    expect(checks.length).toBe(6);
+    act(() => checks.forEach((check) => check.click()));
+    document.querySelector<HTMLInputElement>('input[name=minutes]')!.value = '15';
+    await platformClick('提交演练记录');
+    const drill = save.mock.calls[1]?.[0];
+    expect(drill?.lastDrillStatus).toBe('passed');
+    expect(drill?.lastDrillAt).toBeTruthy();
+    expect(drill?.notes).toMatch(/6\/6.*耗时 15 分钟.*审计哈希链.*离线密钥/);
+    expect(drill?.notes).toContain(report.status.notes);
+    await platformClick('登记六步恢复演练');
+    act(() => document.querySelector<HTMLElement>('.pa-form [role=combobox]')!.click());
+    act(() =>
+      [...document.querySelectorAll<HTMLElement>('[role=option]')]
+        .find((o) => o.textContent?.includes('失败'))!
+        .click(),
+    );
+    await platformClick('提交演练记录');
+    const failed = save.mock.calls[2]?.[0];
+    expect(failed?.lastDrillStatus).toBe('failed');
+    expect(failed?.notes).toContain('未完成 拉取全量与 WAL 快照');
   } finally {
     unmount();
   }

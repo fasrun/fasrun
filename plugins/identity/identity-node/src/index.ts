@@ -41,6 +41,7 @@ import type {
   PlatformBackupHealthReport,
   PlatformOrganizationSummary,
   PlatformReleaseRecord,
+  PlatformIncompatibleNode,
   PlatformSettingsDocument,
   ProvisionOrganizationPayload,
   ResolvedRequestScope,
@@ -568,12 +569,7 @@ export interface PlatformAdminService {
   }): Promise<{ readonly ok: true; readonly channel: 'email' | 'feishu'; readonly testedAt: string }>;
   listReleases(): Promise<{
     readonly items: readonly PlatformReleaseRecord[];
-    readonly incompatibleMachines: readonly {
-      readonly orgId: string;
-      readonly nodeId: string;
-      readonly name: string;
-      readonly version: string;
-    }[];
+    readonly incompatibleMachines: readonly PlatformIncompatibleNode[];
   }>;
   createRelease(input: {
     readonly payload: CreatePlatformReleasePayload;

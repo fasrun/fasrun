@@ -134,29 +134,7 @@ it.each(['/admin/platform/settings', '/about', '/admin/platform/backups', '/admi
   async (path) => {
     const { XINGHE_PLATFORM_SETTINGS } = await import('@fasrun/plugin-identity-web');
     const { XINGHE_ABOUT_DATA } = await import('@fasrun/plugin-entry-web');
-    const platform = {
-      ...org,
-      orgId: PLATFORM_ORG_ID,
-      memberName: '陈月',
-      orgRoles: ['platform_admin'] as const,
-      teams: [],
-      allTeamsOption: true,
-    };
-    const live: PortalAuthSession = {
-      ...session,
-      apiBacked: true,
-      orgId: PLATFORM_ORG_ID,
-      teamId: null,
-      teamName: null,
-      roles: ['platform_admin'],
-      permissions: ['org.provision', 'platform.backup_view', 'platform.upgrade'],
-      scopes: {
-        currentOrgId: PLATFORM_ORG_ID,
-        currentTeamId: null,
-        adminScopes: [platform],
-        workbenchScopes: [platform],
-      },
-    };
+    const live = platformSession();
     const el = document.createElement('div');
     document.body.appendChild(el);
     let release!: () => void;
@@ -1031,6 +1009,173 @@ it('binds tenant invite rotation, platform roles, settings and trusted publisher
       { method: 'GET', url: '/api/governance/v1/platform/trusted-publishers', body: null },
     ]);
   } finally {
+    vi.unstubAllGlobals();
+  }
+});
+
+function platformSession(): PortalAuthSession {
+  const platform = {
+    ...org,
+    orgId: PLATFORM_ORG_ID,
+    memberName: '陈月',
+    orgRoles: ['platform_admin'] as const,
+    teams: [],
+    allTeamsOption: true,
+  };
+  return {
+    ...session,
+    apiBacked: true,
+    orgId: PLATFORM_ORG_ID,
+    teamId: null,
+    teamName: null,
+    roles: ['platform_admin'],
+    permissions: ['org.provision', 'platform.backup_view', 'platform.upgrade', 'telemetry.manage'],
+    scopes: {
+      currentOrgId: PLATFORM_ORG_ID,
+      currentTeamId: null,
+      adminScopes: [platform],
+      workbenchScopes: [platform],
+    },
+  };
+}
+it('shares one authenticated backup check across the platform console and clears the banner after saving', async () => {
+  const { XINGHE_PLATFORM_BACKUP_REPORT: report } = await import('@fasrun/plugin-identity-web');
+  const el = document.createElement('div');
+  document.body.appendChild(el);
+  const root = createRoot(el);
+  const requests: string[] = [];
+  vi.stubGlobal('fetch', (url: string, options: RequestInit) => {
+    if (url === '/api/identity/v1/platform/backups') {
+      expect(new Headers(options.headers).get('x-fasrun-surface')).toBe('platform-admin');
+      requests.push(options.method ?? 'GET');
+      if (options.method === 'PUT') {
+        expect(JSON.parse(options.body as string)).toMatchObject({ walArchiveHealthy: true });
+        return Promise.resolve(
+          Response.json({
+            ...report,
+            alerts: [],
+            alertLevel: 'ok',
+            status: { ...report.status, walArchiveHealthy: true },
+          }),
+        );
+      }
+      return Promise.resolve(Response.json({ ...report, alerts: ['实连 WAL 告警'] }));
+    }
+    if (url === '/api/identity/v1/platform/releases')
+      return Promise.resolve(Response.json({ items: [], incompatibleMachines: [] }));
+    return Promise.resolve(
+      Response.json({ preferences: { onboarding: { dismissed: true, completedStepIds: [], skippedStepIds: [] } } }),
+    );
+  });
+  try {
+    await act(async () => {
+      root.render(<PortalWorkbenchApp authSession={platformSession()} initialPath="/admin/platform/releases" />);
+      await Promise.resolve();
+    });
+    expect(el.querySelector('[data-testid=global-backup-alert-banner]')?.textContent).toContain('实连 WAL 告警');
+    await act(async () => {
+      el.querySelector<HTMLButtonElement>('[data-testid=global-backup-alert-goto]')!.click();
+      await Promise.resolve();
+    });
+    expect(el.querySelector('[data-testid=page-platform-releases]')).toBeNull();
+    expect(el.querySelector('[data-testid=c18-backup-alert-banner]')).toBeTruthy();
+    const click = async (label: string) =>
+      act(async () => {
+        [...document.querySelectorAll('button')].find((b) => b.textContent === label)!.click();
+        await Promise.resolve();
+      });
+    await click('更新备份巡检状态');
+    act(() => document.querySelector<HTMLInputElement>('[name=walArchiveHealthy]')!.click());
+    await click('保存巡检状态');
+    expect(requests).toEqual(['GET', 'PUT']);
+    expect(el.querySelector('[data-testid=c18-backup-ok-banner]')).toBeTruthy();
+    expect(el.querySelector('[data-testid=global-backup-alert-banner]')).toBeNull();
+  } finally {
+    act(() => root.unmount());
+    el.remove();
+    vi.unstubAllGlobals();
+  }
+});
+it('refreshes release impact after registering a candidate, clears the old page while loading telemetry, and calls the live report endpoints', async () => {
+  const { LivePlatformPage } = await import('./web/LivePlatformPage.js');
+  const { XINGHE_PLATFORM_RELEASES } = await import('@fasrun/plugin-identity-web');
+  const el = document.createElement('div');
+  document.body.appendChild(el);
+  const root = createRoot(el);
+  let loaded!: () => void;
+  const pending = new Promise<void>((resolve) => {
+    loaded = resolve;
+  });
+  const history: string[] = [];
+  const urlBase = '/api/insight/v1/platform/telemetry';
+  vi.stubGlobal('fetch', async (url: string, options: RequestInit) => {
+    expect(new Headers(options.headers).get('x-fasrun-expected-org-id')).toBe(PLATFORM_ORG_ID);
+    const call = (options.method ?? 'GET') + ' ' + url;
+    history.push(call);
+    if (url.endsWith('/releases')) {
+      if (options.method === 'POST') {
+        expect(JSON.parse(options.body as string)).toMatchObject({
+          componentVersion: '1.0.0',
+          minNodeVersion: '0.4.1',
+        });
+        return Response.json({ release: XINGHE_PLATFORM_RELEASES[0] });
+      }
+      return Response.json({
+        items: XINGHE_PLATFORM_RELEASES,
+        incompatibleMachines:
+          history.length === 1 ? [] : [{ nodeId: 'n1', orgId: 'o1', name: '新增受影响节点', version: '0.1.0' }],
+      });
+    }
+    if (url === urlBase) {
+      await pending;
+      return Response.json({ level: 1, dataAgreementRef: null });
+    }
+    if (url.endsWith('/preview')) {
+      expect(JSON.parse(options.body as string)).toEqual({ level: 1 });
+      return Response.json({ payload: { productVersion: '1.0.0' }, suppressedGroupCount: 2 });
+    }
+    if (url.endsWith('/send')) return Response.json({ status: 'dropped_unreachable' });
+    return Response.json({ items: [] });
+  });
+  try {
+    const click = async (label: string) =>
+      act(async () => {
+        [...document.querySelectorAll('button')].find((b) => b.textContent === label)!.click();
+        await Promise.resolve();
+      });
+    await act(async () => {
+      root.render(<LivePlatformPage path="/admin/platform/releases" />);
+      await Promise.resolve();
+    });
+    await click('登记发布候选');
+    document.querySelector<HTMLInputElement>('input[name=componentVersion]')!.value = '1.0.0';
+    document.querySelector<HTMLInputElement>('input[name=minNodeVersion]')!.value = '0.4.1';
+    await click('提交发布候选');
+    expect(el.textContent).toContain('新增受影响节点');
+    await act(async () => {
+      root.render(<LivePlatformPage path="/admin/platform/telemetry" />);
+      await Promise.resolve();
+    });
+    expect(el.textContent).not.toContain('新增受影响节点');
+    expect(el.querySelector('[data-testid=config-skeleton]')).toBeTruthy();
+    await act(async () => {
+      loaded();
+      await pending;
+    });
+    await click('预览 Level 1 脱敏报文');
+    await click('立即测试上报');
+    expect(el.textContent).toContain('端点不可达');
+    expect(history.slice(3)).toEqual([
+      'GET ' + urlBase,
+      'GET ' + urlBase + '/reports',
+      'POST ' + urlBase + '/preview',
+      'GET ' + urlBase + '/reports',
+      'POST ' + urlBase + '/send',
+      'GET ' + urlBase + '/reports',
+    ]);
+  } finally {
+    act(() => root.unmount());
+    el.remove();
     vi.unstubAllGlobals();
   }
 });

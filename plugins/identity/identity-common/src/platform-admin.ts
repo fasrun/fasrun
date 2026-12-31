@@ -257,6 +257,14 @@ export const UpdatePlatformSettingsInputSchema = z.object({
 
 export type UpdatePlatformSettingsPayload = z.infer<typeof UpdatePlatformSettingsInputSchema>;
 
+export interface PlatformIncompatibleNode {
+  readonly orgId: string;
+  readonly orgName?: string;
+  readonly nodeId: string;
+  readonly name: string;
+  readonly version: string;
+}
+
 export interface PlatformReleaseRecord {
   readonly id: string;
   readonly componentVersion: string;

@@ -29,6 +29,9 @@ import type {
   MemberPreference,
   PlatformSettingsDocument,
   PlatformReleaseRecord,
+  PlatformIncompatibleNode,
+  CreatePlatformReleasePayload,
+  UpdatePlatformBackupStatusPayload,
   PlatformBackupHealthReport,
 } from '@fasrun/plugin-identity-common';
 import type { TicketReference, DateRange } from '@fasrun/ui';
@@ -1006,6 +1009,7 @@ export const organizationApi = {
 };
 const platformSettings = '/api/identity/v1/platform/settings';
 type SettingsResponse = { settings: PlatformSettingsDocument };
+type TelemetryReport = NonNullable<PlatformTelemetryPageProps['reports']>[number];
 type TelemetryConfig = NonNullable<PlatformTelemetryPageProps['initialConfig']>;
 const telemetryUrl = '/api/insight/v1/platform/telemetry';
 const publishersUrl = '/api/governance/v1/platform/trusted-publishers';
@@ -1029,12 +1033,29 @@ export const platformApi = {
       if (![0, 1, 2].includes(config.level)) throw Error('缺少遥测配置');
       return { kind: 'telemetry', config } as const;
     }
-    const { items } = await platformRequest<{ items: PlatformReleaseRecord[] }>(
-      identityAdmin + 'platform/releases',
-      signal,
-    );
-    if (!Array.isArray(items)) throw Error('缺少版本列表');
-    return { kind: 'releases', items } as const;
+    const { items, incompatibleMachines } = await platformRequest<{
+      items: PlatformReleaseRecord[];
+      incompatibleMachines: PlatformIncompatibleNode[];
+    }>(identityAdmin + 'platform/releases', signal);
+    if (!Array.isArray(items) || !Array.isArray(incompatibleMachines)) throw Error('缺少版本或兼容性检测结果');
+    return { kind: 'releases', items, incompatibleMachines } as const;
+  },
+  createRelease: (payload: CreatePlatformReleasePayload) =>
+    platformRequest<{ release: PlatformReleaseRecord }>(identityAdmin + 'platform/releases', undefined, payload),
+  updateBackupStatus: (payload: UpdatePlatformBackupStatusPayload) =>
+    platformRequest<PlatformBackupHealthReport>(
+      identityAdmin + 'platform/backups',
+      undefined,
+      payload,
+      undefined,
+      'PUT',
+    ),
+  previewTelemetry: () => platformRequest<TelemetryReport>(telemetryUrl + '/preview', undefined, { level: 1 }),
+  sendTelemetry: () => platformRequest<TelemetryReport>(telemetryUrl + '/send', undefined, {}),
+  async listTelemetryReports(signal?: AbortSignal) {
+    const { items } = await platformRequest<{ items: TelemetryReport[] }>(telemetryUrl + '/reports', signal);
+    if (!Array.isArray(items)) throw Error('缺少遥测记录');
+    return items;
   },
   approve: (id: string) =>
     platformRequest<{ release: PlatformReleaseRecord }>(

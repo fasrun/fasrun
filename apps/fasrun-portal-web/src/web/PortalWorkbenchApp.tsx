@@ -6,7 +6,7 @@ import { broadcastScopes, useScopeSync } from './shell/scope-sync.js';
 import { defaultWatermark } from '@fasrun/plugin-identity-common';
 import { managedTeams, managesOrg } from '../config-scope.js';
 import { configWindow, navigationPermissions, orgPages, teamPages } from './config-window.js';
-import { LivePlatformPage } from './LivePlatformPage.js';
+import { LivePlatformPage, usePlatformBackup } from './LivePlatformPage.js';
 import { ScopeLogo, ConfigEntry, ConfigCenterLayout } from './shell/ConfigCenterLayout.js';
 import { currentUserName } from './member-display.js';
 import { useAdminRuntime } from './api/use-admin-runtime.js';
@@ -2589,11 +2589,11 @@ function Workspace({
     }));
   const groups = translatedGroups(visibleNavItems);
   const configGroups = translatedGroups(adminNavItems, teamAdmin);
+  const canViewBackup = platformAdmin && center.valid && !scopeConflict && effective.has('platform.backup_view');
+  const liveBackup = usePlatformBackup(live && canViewBackup ? pageSession?.user.memberId : undefined);
+  const bannerReport = live ? liveBackup.report : backupReport;
   const showBackupAlertStrip =
-    !authSession &&
-    platformAdmin &&
-    persona.permissions.has('platform.backup_view') &&
-    (backupReport.alertLevel === 'critical' || !backupReport.status.walArchiveHealthy);
+    canViewBackup && bannerReport && (bannerReport.alertLevel === 'critical' || !bannerReport.status.walArchiveHealthy);
   const showCreateWork = registry.canShowCreateWorkAction(persona.permissions);
   const resolution = registry.resolvePage(currentPath, navPermissions);
 
@@ -3071,8 +3071,7 @@ function Workspace({
             ) : null
           }
         >
-          {msg('WAL 连续归档失败（累计')} {backupReport.status.walArchiveFailedCount}{' '}
-          {msg('次），请立即排查 Barman Cloud /\n              SeaweedFS SSE-S3。')}
+          {bannerReport.alerts.join(' · ') || msg('备份状态异常，请及时检查 WAL 归档与全量备份。')}
         </SystemBanner>
       )}
       {center.chooseTeam || center.operatorDirectory ? (
@@ -3102,7 +3101,12 @@ function Workspace({
           {msg('无权限访问')}
         </section>
       ) : livePlatformPage ? (
-        <LivePlatformPage path={currentPath} />
+        <LivePlatformPage
+          path={currentPath}
+          canManageBackups={effective.has('platform.upgrade')}
+          backup={liveBackup}
+          onBackupUpdated={liveBackup.update}
+        />
       ) : tenantAdmin &&
         (bindings.loading ||
           (missingRuntime && !runtimeSource.snapshot && !runtimeSource.failed && effective.has('work.view'))) ? (

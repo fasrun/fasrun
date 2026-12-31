@@ -1,6 +1,7 @@
 import { requirePlatformScope } from '@fasrun/backend-defaults';
 // Permission-filtered HTTP routes for insight traces, gate metrics, customer usage insights (C13), and 3-level product telemetry (C14) (SF-7 T007, SF-8 T007, D-7, R-insight-002, R-insight-003, R-insight-004).
 import { parseDisplayCode, ErrorCodes, FasrunError } from '@fasrun/contracts-core';
+import { Level1PreviewSchema } from '@fasrun/plugin-insight-common';
 import type {
   PersonalInsightQuery,
   PersonalDetails,
@@ -542,8 +543,9 @@ export function registerInsightRoutes(server: FastifyInstance, options: Register
         const principal = request.fasrunPrincipal;
         if (!principal) return reply.status(401).send({ status: 401, code: 'identity.unauthorized' });
         try {
+          const levelOne = Level1PreviewSchema.safeParse(request.body).success;
           const report = await telemetryService.previewTelemetryReport({
-            request: request.body ?? {},
+            ...(levelOne ? { previewLevel: 1 as const } : { request: request.body ?? {} }),
             actorId: principal.memberId ?? principal.principalId,
           });
           return reply.status(200).send(report);

@@ -143,6 +143,7 @@ export {
   type PlatformOrganizationSummary,
   type PlatformPluginSourcesSettings,
   type PlatformReleaseRecord,
+  type PlatformIncompatibleNode,
   type PlatformSettingsDocument,
   type ProvisionOrganizationPayload,
   type ReleaseApprovalStatus,

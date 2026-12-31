@@ -1,24 +1,15 @@
-// C16 Platform Settings — 3-Level Product Telemetry Management Page (SF-8 T012, D-9, R-insight-004, TC-UI-007).
 import { useState, type FormEvent } from 'react';
 import {
   buildLevel1TelemetryPayload,
   LEVEL1_MIN_GROUP_MEMBERS,
   PRODUCT_TELEMETRY_ENDPOINT,
+  UpdateTelemetryConfigInputSchema,
   type ProductTelemetryLevel,
   type TelemetryConfigRecord,
   type TelemetryGroupSnapshot,
+  type TelemetryReportRecord,
 } from '@fasrun/plugin-insight-common';
-import {
-  Input,
-  AlertTriangle,
-  Button,
-  Card,
-  CheckCircle2,
-  Eye,
-  ShieldCheck,
-  SlidersHorizontal,
-  TabularNumber,
-} from '@fasrun/ui';
+import { Alert, Button, Input } from '@fasrun/ui';
 import { XINGHE_TELEMETRY_CONFIG, XINGHE_TELEMETRY_GROUP_SNAPSHOTS } from './xinghe-usage-data.js';
 
 export interface PlatformTelemetryPageProps {
@@ -28,264 +19,237 @@ export interface PlatformTelemetryPageProps {
     readonly level: ProductTelemetryLevel;
     readonly dataAgreementRef: string | null;
   }) => void | Promise<void>;
+  readonly onPreviewTelemetry?: () => Promise<unknown>;
+  readonly onSendTelemetry?: () => Promise<{ status: string; report?: unknown }>;
+  readonly reports?: readonly TelemetryReportRecord[];
+  readonly onRefreshReports?: () => Promise<void>;
 }
 
-const LEVEL_OPTIONS: ReadonlyArray<{
-  readonly level: ProductTelemetryLevel;
-  readonly title: string;
-  readonly desc: string;
-}> = [
-  {
-    level: 0,
-    title: '级别 0 — 仅本地采集（默认 · 零外连）',
-    desc: '产品事件仅在本地白名单存储（保留 90 天），严禁向外部遥测端点发起任何网络连接。',
-  },
-  {
-    level: 1,
-    title: '级别 1 — 每周匿名聚合摘要',
-    desc: `仅发送版本、部署规模桶与 >= ${LEVEL1_MIN_GROUP_MEMBERS} 人分组的聚合指标，自动剔除 < ${LEVEL1_MIN_GROUP_MEMBERS} 人小组，零文本字段。`,
-  },
-  {
-    level: 2,
-    title: '级别 2 — 假名化事件流（须登记数据协议）',
-    desc: '须先登记签署的数据协议编号；所有成员/组织标识经部署私钥 HMAC-SHA256 不可逆假名化，端点不可达时直接丢弃不积压。',
-  },
-];
-
+const levels = [
+  ['仅本地采集', '默认关闭上报，不向遥测端点发起网络连接。'],
+  ['匿名聚合周报', '仅发送版本、部署规模与至少 ' + LEVEL1_MIN_GROUP_MEMBERS + ' 人的分组指标，不含自由文本。'],
+  ['假名化事件流', '须先登记数据协议。成员与组织标识经假名化处理，端点不可达时直接丢弃。'],
+] as const;
+const statuses = {
+  preview: '本地预览',
+  sent: '上报成功',
+  dropped_unreachable: '端点不可达，已按零积压策略丢弃',
+  skipped_disabled: '已关闭上报，本次跳过',
+};
+function previewContent(value: unknown) {
+  if (value && typeof value === 'object' && 'payload' in value)
+    return {
+      payload: value.payload,
+      suppressedGroupCount: 'suppressedGroupCount' in value ? value.suppressedGroupCount : undefined,
+    };
+  return value;
+}
 export function PlatformTelemetryPage({
   initialConfig = XINGHE_TELEMETRY_CONFIG,
   groupSnapshots = XINGHE_TELEMETRY_GROUP_SNAPSHOTS,
   onSaveTelemetryConfig,
+  onPreviewTelemetry,
+  onSendTelemetry,
+  reports,
+  onRefreshReports,
 }: PlatformTelemetryPageProps) {
-  const [level, setLevel] = useState<ProductTelemetryLevel>(initialConfig.level);
-  const [agreementRef, setAgreementRef] = useState<string>(initialConfig.dataAgreementRef ?? '');
-  const [error, setError] = useState<string | null>(null);
-  const [savedNotice, setSavedNotice] = useState<string | null>(null);
-  const [previewJson, setPreviewJson] = useState<string | null>(null);
-
+  const [level, select] = useState(initialConfig.level);
+  const [saved, setSaved] = useState(initialConfig.level);
+  const [agreement, edit] = useState(initialConfig.dataAgreementRef ?? '');
   const [busy, setBusy] = useState(false);
-  const handleSave = async (event: FormEvent) => {
-    event.preventDefault();
-    const trimmedRef = agreementRef.trim();
-    if (level === 2 && !trimmedRef) {
-      setError('安全合规拦截：启用级别 2 假名化遥测前，必须填写已签署的数据协议编号（dataAgreementRef）。');
-      setSavedNotice(null);
+  const [notice, notify] = useState('');
+  const [error, setError] = useState('');
+  const [preview, setPreview] = useState<unknown>();
+  async function save(e: FormEvent) {
+    e.preventDefault();
+    notify('');
+    const input = { level, dataAgreementRef: level === 2 ? agreement.trim() : null };
+    if (!UpdateTelemetryConfigInputSchema.safeParse(input).success) {
+      setError('请登记有效的数据协议编号（2 至 64 位字母、数字、点、下划线或连字符）。');
       return;
     }
-    setError(null);
-    if (onSaveTelemetryConfig) {
-      setBusy(true);
-      setSavedNotice(null);
-      try {
-        await onSaveTelemetryConfig({ level, dataAgreementRef: trimmedRef || null });
-      } catch {
-        setError('保存失败，请检查遥测配置与权限后重试。');
-        return;
-      } finally {
-        setBusy(false);
-      }
+    setBusy(true);
+    setError('');
+    try {
+      if (onSaveTelemetryConfig) await onSaveTelemetryConfig(input);
+      setSaved(level);
+      notify('已保存遥测级别 ' + level);
+    } catch {
+      setError('保存失败，请核对数据协议与平台权限。');
+    } finally {
+      setBusy(false);
     }
-    setSavedNotice(
-      level === 0
-        ? '已保存遥测级别 0：本部署严格保持零外连，仅本地白名单存储。'
-        : level === 1
-          ? `已保存遥测级别 1：每周聚合摘要将自动剔除 < ${LEVEL1_MIN_GROUP_MEMBERS} 人分组。`
-          : `已保存遥测级别 2（数据协议：${trimmedRef}），已启用部署私钥 HMAC-SHA256 假名化。`,
-    );
-  };
-
-  const handlePreviewLevel1 = () => {
-    const payload = buildLevel1TelemetryPayload({
-      periodStart: '2026-12-08T00:00:00.000Z',
-      periodEnd: '2026-12-15T00:00:00.000Z',
-      productVersion: '0.4.2',
-      enabledFeatures: ['governance', 'connect.jira', 'entry.assistant', 'insight.usage'],
-      groupSnapshots,
-    });
-    setPreviewJson(JSON.stringify(payload, null, 2));
-  };
-
+  }
+  async function run(action: 'preview' | 'send' | 'refresh') {
+    setBusy(true);
+    setError('');
+    notify('');
+    let refreshing = action === 'refresh';
+    try {
+      if (action === 'preview') {
+        setPreview(undefined);
+        if (onPreviewTelemetry) setPreview(previewContent(await onPreviewTelemetry()));
+        else {
+          const now = new Date();
+          setPreview(
+            buildLevel1TelemetryPayload({
+              periodStart: new Date(now.getTime() - 7 * 86400000).toISOString(),
+              periodEnd: now.toISOString(),
+              productVersion: '0.0.0-local',
+              enabledFeatures: [],
+              groupSnapshots,
+            }),
+          );
+        }
+      } else if (action === 'send' && saved > 0 && onSendTelemetry) {
+        const { status } = await onSendTelemetry();
+        if (status === 'sent' || status === 'dropped_unreachable' || status === 'skipped_disabled')
+          notify(statuses[status]);
+        else setError('未能确认上报结果，请查看下方记录。');
+      }
+      refreshing = true;
+      if (onRefreshReports) await onRefreshReports();
+    } catch {
+      setError(
+        refreshing
+          ? '记录刷新失败，请重试刷新。'
+          : action === 'preview'
+            ? '报文预览失败，请重试。'
+            : '上报请求失败，请核对台账后再试。',
+      );
+    } finally {
+      setBusy(false);
+    }
+  }
   return (
-    <div data-testid="page-platform-telemetry" style={{ display: 'grid', gap: 'var(--fasrun-space-4)' }}>
-      <header>
-        <h1
-          style={{
-            margin: 0,
-            fontSize: '20px',
-            fontWeight: 700,
-            display: 'inline-flex',
-            alignItems: 'center',
-            gap: '8px',
-          }}
-        >
-          <SlidersHorizontal size={20} aria-hidden="true" />
-          <span>产品遥测（平台设置）</span>
-        </h1>
-        <p style={{ margin: '4px 0 0', fontSize: '13px', color: 'var(--fasrun-color-text-secondary)' }}>
-          三级别产品遥测本地采集与自托管上报控制（与 OpenTelemetry 运维遥测严格分离，Zod 白名单拒绝任何自由文本）
-        </p>
+    <div data-testid="page-platform-telemetry" className="pa-page">
+      <header className="pa-heading">
+        <div>
+          <h1>产品遥测</h1>
+          <p>
+            当前生效 · <strong data-testid="c16-current-level">级别 {saved}</strong> ·{' '}
+            {saved === 0 ? '零外连' : levels[saved][0]}
+          </p>
+        </div>
       </header>
-
-      <div
-        style={{
-          display: 'grid',
-          gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))',
-          gap: 'var(--fasrun-space-3)',
-        }}
-      >
-        <Card title="当前遥测级别">
-          <div data-testid="c16-current-level" style={{ fontSize: '22px', fontWeight: 700 }}>
-            级别 <TabularNumber value={level} />
-          </div>
-          <div style={{ fontSize: '12px', color: 'var(--fasrun-color-text-muted)', marginTop: '4px' }}>
-            {level === 0 ? '零外连（仅本地采集）' : level === 1 ? '匿名周报摘要（>=5人分组）' : 'HMAC-SHA256 假名化'}
-          </div>
-        </Card>
-        <Card title="官方遥测端点（只读）">
-          <code style={{ fontSize: '13px', fontWeight: 600 }}>{PRODUCT_TELEMETRY_ENDPOINT}</code>
-          <div style={{ fontSize: '12px', color: 'var(--fasrun-color-text-muted)', marginTop: '4px' }}>
-            端点不可达时直接丢弃，不积压本地队列
-          </div>
-        </Card>
-        <Card title="假名化密钥引用">
-          <code style={{ fontSize: '13px', fontWeight: 600 }}>{initialConfig.hmacKeyRef}</code>
-          <div style={{ fontSize: '12px', color: 'var(--fasrun-color-text-muted)', marginTop: '4px' }}>
-            部署私有密钥，永不外发
-          </div>
-        </Card>
-      </div>
-
-      <Card title="配置产品遥测级别" subtitle="仅平台管理员可修改；级别 0 为默认出厂状态且保证零外连">
-        <form onSubmit={(event) => void handleSave(event)} style={{ display: 'grid', gap: '12px' }}>
-          <div style={{ display: 'grid', gap: '8px' }}>
-            {LEVEL_OPTIONS.map((opt) => (
-              <label
-                key={opt.level}
-                style={{
-                  display: 'flex',
-                  alignItems: 'flex-start',
-                  gap: '10px',
-                  padding: '10px 12px',
-                  borderRadius: 'var(--fasrun-radius, 3px)',
-                  border:
-                    level === opt.level
-                      ? '1px solid var(--fasrun-color-accent)'
-                      : '1px solid var(--fasrun-color-border)',
-                  backgroundColor:
-                    level === opt.level ? 'var(--fasrun-color-accent-soft)' : 'var(--fasrun-color-surface)',
-                  cursor: 'pointer',
-                }}
-              >
+      <section className="pa-panel">
+        <h2>采集与上报</h2>
+        <form className="pa-form" onSubmit={(e) => void save(e)}>
+          <fieldset className="pa-checklist" disabled={busy}>
+            <legend>遥测级别</legend>
+            {levels.map(([title, description], i) => (
+              <label key={i}>
                 <input
                   type="radio"
-                  name="telemetry-level"
-                  data-testid={`c16-level-radio-${opt.level}`}
-                  checked={level === opt.level}
+                  name="level"
+                  data-testid={'c16-level-radio-' + i}
+                  checked={level === i}
                   onChange={() => {
-                    setLevel(opt.level);
-                    setError(null);
+                    select(i as ProductTelemetryLevel);
+                    notify('');
+                    setError('');
                   }}
                 />
-                <div>
-                  <div style={{ fontWeight: 600, fontSize: '13px' }}>{opt.title}</div>
-                  <div style={{ fontSize: '12px', color: 'var(--fasrun-color-text-secondary)', marginTop: '2px' }}>
-                    {opt.desc}
-                  </div>
-                </div>
+                <span>
+                  级别 {i} · {title}
+                  <small>{description}</small>
+                </span>
               </label>
             ))}
-          </div>
-
-          <label style={{ display: 'grid', gap: '4px', fontSize: '12px', maxWidth: '420px' }}>
-            <span>数据协议编号（仅级别 2 必填，例如 DPA-XINGHE-2026-01）</span>
-            <Input
-              type="text"
-              aria-label="数据协议编号"
-              data-testid="c16-agreement-input"
-              placeholder="例如：DPA-XINGHE-2026-01"
-              value={agreementRef}
-              onChange={(e) => setAgreementRef(e.target.value)}
-            />
-          </label>
-
-          {error ? (
-            <div
-              role="alert"
-              data-testid="c16-error"
-              style={{
-                display: 'inline-flex',
-                alignItems: 'center',
-                gap: '6px',
-                padding: '8px 12px',
-                borderRadius: 'var(--fasrun-radius, 3px)',
-                backgroundColor: 'var(--fasrun-color-danger-bg)',
-                color: 'var(--fasrun-color-danger)',
-                fontSize: '12px',
-                fontWeight: 600,
-              }}
-            >
-              <AlertTriangle size={14} aria-hidden="true" />
-              <span>{error}</span>
-            </div>
-          ) : null}
-
-          {savedNotice ? (
-            <div
-              role="status"
-              data-testid="c16-saved"
-              style={{
-                display: 'inline-flex',
-                alignItems: 'center',
-                gap: '6px',
-                padding: '8px 12px',
-                borderRadius: 'var(--fasrun-radius, 3px)',
-                backgroundColor: 'var(--fasrun-color-success-bg)',
-                color: 'var(--fasrun-color-success)',
-                fontSize: '12px',
-                fontWeight: 600,
-              }}
-            >
-              <CheckCircle2 size={14} aria-hidden="true" />
-              <span>{savedNotice}</span>
-            </div>
-          ) : null}
-
-          <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
+          </fieldset>
+          {level === 2 && (
+            <label>
+              数据协议编号
+              <Input
+                aria-required="true"
+                maxLength={64}
+                disabled={busy}
+                data-testid="c16-agreement-input"
+                value={agreement}
+                onChange={(e) => edit(e.target.value)}
+              />
+            </label>
+          )}
+          <p>
+            官方遥测端点（只读） · <code>{PRODUCT_TELEMETRY_ENDPOINT}</code>
+          </p>
+          <div className="pa-actions">
             <Button type="submit" variant="primary" disabled={busy} data-testid="c16-save-btn">
-              <ShieldCheck size={14} aria-hidden="true" />
-              <span>保存遥测级别</span>
+              保存设置
             </Button>
-            {!!groupSnapshots.length && (
-              <Button variant="secondary" data-testid="c16-preview-btn" onClick={handlePreviewLevel1}>
-                <Eye size={14} aria-hidden="true" />
-                <span>预览 Level 1 脱敏报文</span>
+            {(onPreviewTelemetry || groupSnapshots.length > 0) && (
+              <Button disabled={busy} data-testid="c16-preview-btn" onClick={() => void run('preview')}>
+                预览 Level 1 脱敏报文
+              </Button>
+            )}
+            {saved > 0 && onSendTelemetry && (
+              <Button disabled={busy || level !== saved} onClick={() => void run('send')}>
+                立即测试上报
               </Button>
             )}
           </div>
         </form>
-      </Card>
-
-      {previewJson ? (
-        <Card
-          title="Level 1 每周匿名摘要报文预览"
-          subtitle={`已自动剔除人数少于 ${LEVEL1_MIN_GROUP_MEMBERS} 人的小组（suppressedGroupCount > 0），零自由文本`}
-          testId="c16-level1-preview"
-        >
-          <pre
-            style={{
-              margin: 0,
-              padding: '10px 12px',
-              borderRadius: 'var(--fasrun-radius, 3px)',
-              backgroundColor: 'var(--fasrun-color-surface-elevated)',
-              fontFamily: 'var(--fasrun-font-mono)',
-              fontSize: '12px',
-              overflowX: 'auto',
-            }}
-          >
-            {previewJson}
-          </pre>
-        </Card>
-      ) : null}
+        {notice && (
+          <div role="status" data-testid="c16-saved">
+            {notice}
+          </div>
+        )}
+        {error && (
+          <div data-testid="c16-error">
+            <Alert tone="danger">{error}</Alert>
+          </div>
+        )}
+        {preview !== undefined && (
+          <>
+            <h2>Level 1 脱敏报文 · 仅本地预览</h2>
+            <pre className="pa-telemetry-preview" data-testid="c16-level1-preview">
+              {JSON.stringify(preview, null, 2)}
+            </pre>
+          </>
+        )}
+      </section>
+      {(reports || onRefreshReports) && (
+        <section className="pa-panel">
+          <div className="pa-heading">
+            <h2>遥测上报与预览记录</h2>
+            {onRefreshReports && (
+              <Button disabled={busy} onClick={() => void run('refresh')}>
+                刷新记录
+              </Button>
+            )}
+          </div>
+          {reports?.length ? (
+            <div className="pa-scroll">
+              <table>
+                <thead>
+                  <tr>
+                    <th>时间</th>
+                    <th>级别</th>
+                    <th>状态</th>
+                    <th>剔除小分组数</th>
+                    <th>周期</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {reports.map((r) => (
+                    <tr key={r.id}>
+                      <th scope="row">{new Date(r.createdAt).toLocaleString('zh-CN', { hour12: false })}</th>
+                      <td>级别 {r.level}</td>
+                      <td>{statuses[r.status]}</td>
+                      <td>{r.suppressedGroupCount}</td>
+                      <td>
+                        {r.periodStart.slice(0, 10)} 至 {r.periodEnd.slice(0, 10)}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          ) : (
+            <p>{reports ? '暂无记录' : '记录暂不可用，请刷新。'}</p>
+          )}
+        </section>
+      )}
     </div>
   );
 }

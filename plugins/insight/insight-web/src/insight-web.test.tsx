@@ -351,3 +351,74 @@ it('returns to analytics and uses the selected trace work ID for execution detai
     unmount();
   }
 });
+
+it('previews server aggregates even at level zero and reports delivery outcomes and history', async () => {
+  const preview = vi.fn().mockResolvedValue({
+    payload: { level: 1, productVersion: '1.2.3' },
+    suppressedGroupCount: 4,
+    createdBy: 'private',
+  });
+  const send = vi.fn().mockResolvedValue({ status: 'dropped_unreachable' });
+  const refresh = vi.fn().mockResolvedValue(undefined);
+  const save = vi.fn().mockResolvedValue(undefined);
+  const { XINGHE_TELEMETRY_CONFIG } = await import('./xinghe-usage-data.js');
+  const time = new Date().toISOString();
+  const { container, unmount } = renderElement(
+    <main>
+      <PlatformTelemetryPage
+        initialConfig={XINGHE_TELEMETRY_CONFIG}
+        groupSnapshots={[]}
+        onPreviewTelemetry={preview}
+        onSendTelemetry={send}
+        onRefreshReports={refresh}
+        onSaveTelemetryConfig={save}
+        reports={[
+          {
+            id: 'report1',
+            status: 'sent',
+            endpoint: XINGHE_TELEMETRY_CONFIG.endpoint,
+            level: 1,
+            periodStart: time,
+            periodEnd: time,
+            createdAt: time,
+            updatedAt: time,
+            sentAt: time,
+            createdBy: 'private',
+            version: 1,
+            eventCount: 0,
+            errorCode: null,
+            payload: null,
+            suppressedGroupCount: 8,
+          },
+        ]}
+      />
+    </main>,
+  );
+  const click = async (selector: string) =>
+    act(async () => {
+      container.querySelector<HTMLElement>(selector)!.click();
+      await Promise.resolve();
+    });
+  try {
+    expect(container.textContent).not.toContain('立即测试上报');
+    expect(container.querySelector('tbody')?.textContent).toContain('上报成功');
+    await click('[data-testid=c16-preview-btn]');
+    expect(preview).toHaveBeenCalledOnce();
+    expect(container.textContent).toContain('"suppressedGroupCount": 4');
+    expect(container.textContent).toContain('1.2.3');
+    expect(container.textContent).not.toContain('private');
+    await click('[data-testid=c16-level-radio-1]');
+    await click('[data-testid=c16-save-btn]');
+    expect(save).toHaveBeenCalledWith({ level: 1, dataAgreementRef: null });
+    await act(async () => {
+      [...container.querySelectorAll('button')].find((b) => b.textContent === '立即测试上报')!.click();
+      await Promise.resolve();
+    });
+    expect(send).toHaveBeenCalledOnce();
+    expect(refresh).toHaveBeenCalledTimes(2);
+    expect(container.textContent).toContain('端点不可达，已按零积压策略丢弃');
+    expect((await axe.run(container)).violations.map((v) => v.id)).toEqual([]);
+  } finally {
+    unmount();
+  }
+});

@@ -1,214 +1,292 @@
-// C18 Platform Settings — Backup Status, WAL Archive Failure Alert & 6-Step Restore Drill Page (SF-8 T012, D-9, R-identity-009, TC-UI-007).
-import { useState } from 'react';
-import { BACKUP_STALE_THRESHOLD_HOURS, type PlatformBackupHealthReport } from '@fasrun/plugin-identity-common';
-import { AlertTriangle, Button, Card, CheckCircle2, KeyRound, Server, ShieldCheck, TabularNumber } from '@fasrun/ui';
+import { useEffect, useState, type FormEvent } from 'react';
+import {
+  BACKUP_STALE_THRESHOLD_HOURS,
+  UpdatePlatformBackupStatusInputSchema,
+  type UpdatePlatformBackupStatusPayload,
+  type PlatformBackupHealthReport,
+} from '@fasrun/plugin-identity-common';
+import { Alert, Button, DatePicker, Input, Select, SlideOverDrawer, Switch, Textarea } from '@fasrun/ui';
 import { XINGHE_PLATFORM_BACKUP_REPORT } from './xinghe-platform-data.js';
 
 export interface PlatformBackupsPageProps {
   readonly report?: PlatformBackupHealthReport;
   readonly onUpdateWalHealth?: (healthy: boolean) => void;
+  readonly canEdit?: boolean;
+  readonly onSaveBackupStatus?: (payload: UpdatePlatformBackupStatusPayload) => Promise<PlatformBackupHealthReport>;
 }
-
-export function PlatformBackupsPage({ report: externalReport, onUpdateWalHealth }: PlatformBackupsPageProps) {
-  const [localReport, setLocalReport] = useState<PlatformBackupHealthReport>(
-    externalReport ?? XINGHE_PLATFORM_BACKUP_REPORT,
-  );
-  const report = externalReport ?? localReport;
-
-  const isCritical = report.alertLevel === 'critical' || !report.status.walArchiveHealthy;
-
-  const handleToggleWalHealth = () => {
-    const nextHealthy = !report.status.walArchiveHealthy;
-    if (!externalReport) {
-      setLocalReport((prev) => ({
-        ...prev,
-        alertLevel: nextHealthy ? 'ok' : 'critical',
-        alerts: nextHealthy
-          ? []
-          : ['WAL 连续归档失败（已失败 3 次），存在 RPO 漂移风险，请立即核查 Barman Cloud 与 SeaweedFS SSE-S3 连通性'],
-        status: {
-          ...prev.status,
-          walArchiveHealthy: nextHealthy,
-          walArchiveFailedCount: nextHealthy ? 0 : 3,
-          updatedAt: new Date().toISOString(),
-        },
-      }));
-    }
-    onUpdateWalHealth?.(nextHealthy);
-  };
-
+const checks = [
+  '拉取全量与 WAL 快照',
+  '独立实例还原',
+  '校验审计哈希链完整性',
+  '确认零重复写回开关',
+  '核验业务与对象存储完整性',
+  '离线密钥回库封存',
+];
+const drillLabels = { passed: '通过', failed: '失败', not_run: '尚未演练' };
+function display(time: string | null) {
+  return time ? new Date(time).toLocaleString('zh-CN', { hour12: false }) : '尚未登记';
+}
+function localTime(value: string | null) {
+  if (!value) return '';
+  const d = new Date(value);
+  return new Date(d.getTime() - d.getTimezoneOffset() * 60000).toISOString().slice(0, 19);
+}
+function BackupTime({ name, value, label }: { name: string; value: string | null; label: string }) {
+  const [time, set] = useState(localTime(value));
   return (
-    <div data-testid="page-platform-backups" style={{ display: 'grid', gap: 'var(--fasrun-space-4)' }}>
-      <header
-        data-fasrun-page-actions=""
-        style={{
-          display: 'flex',
-          justifyContent: 'space-between',
-          alignItems: 'center',
-          flexWrap: 'wrap',
-          gap: '12px',
-        }}
-      >
+    <div className="pa-backup-time">
+      <div>
+        <span>{label}</span>
+        <DatePicker
+          aria-label={label}
+          showTime="seconds"
+          value={time.replace('T', ' ')}
+          onValueChange={(v) => set(v.replace(' ', 'T'))}
+        />
+        <input type="hidden" name={name} value={time} />
+      </div>
+      <Button onClick={() => set(localTime(new Date().toISOString()))}>设为当前时间</Button>
+    </div>
+  );
+}
+function BackupEditor({
+  drill,
+  report,
+  onSave,
+  onClose,
+  onSaved,
+}: {
+  drill: boolean;
+  report: PlatformBackupHealthReport;
+  onSave: NonNullable<PlatformBackupsPageProps['onSaveBackupStatus']>;
+  onClose: () => void;
+  onSaved: (next: PlatformBackupHealthReport) => void;
+}) {
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  const [start] = useState(Date.now);
+  const s = report.status;
+  async function submit(e: FormEvent<HTMLFormElement>) {
+    e.preventDefault();
+    if (busy) return;
+    const data = new FormData(e.currentTarget);
+    const field = (name: string) => (data.get(name) as string).trim();
+    const date = (key: string, previous: string | null) => {
+      const time = field(key);
+      if (!time) return null;
+      const d = new Date(time);
+      return localTime(previous) === localTime(d.toISOString()) ? previous : d.toISOString();
+    };
+    let payload;
+    if (drill) {
+      const status = field('lastDrillStatus');
+      const done = data.getAll('step');
+      if (status === 'passed' && done.length !== checks.length) {
+        setError('通过演练前请完成全部六步核查。');
+        return;
+      }
+      const summary = checks.map((c, i) => (done.includes(String(i)) ? '✓ ' : '未完成 ') + c).join('；');
+      const duration = field('minutes') ? field('minutes') + ' 分钟' : Math.ceil((Date.now() - start) / 1000) + ' 秒';
+      const notes = '恢复演练 ' + done.length + '/6 · 耗时 ' + duration + ' · ' + summary;
+      // Replace only the generated line, leaving the inspection notes intact.
+      const previous = s.notes.replace(/(?:^|\n)恢复演练 [0-6]\/6 · 耗时 [^\n]* · [^\n]*离线密钥回库封存$/, '');
+      payload = {
+        lastDrillAt: new Date().toISOString(),
+        lastDrillStatus: status,
+        notes: [previous, notes].filter(Boolean).join('\n'),
+      };
+    } else {
+      payload = {
+        lastFullBackupAt: date('lastFullBackupAt', s.lastFullBackupAt),
+        objectStorageLastBackupAt: date('objectStorageLastBackupAt', s.objectStorageLastBackupAt),
+        walArchiveHealthy: data.has('walArchiveHealthy'),
+        walArchiveFailedCount: Number(field('walArchiveFailedCount')),
+        offlineKeyCustodians: field('offlineKeyCustodians')
+          .split(/[,，\n]/)
+          .map((v) => v.trim())
+          .filter(Boolean),
+        notes: field('notes'),
+      };
+    }
+    const parsed = UpdatePlatformBackupStatusInputSchema.safeParse(payload);
+    if (!parsed.success) {
+      setError('请检查巡检数值、托管人（最多 20 位）和备注（含演练记录限 2000 字）。');
+      return;
+    }
+    setBusy(true);
+    setError('');
+    try {
+      onSaved(await onSave(parsed.data));
+    } catch {
+      setBusy(false);
+      setError('保存失败，请检查权限和登记内容后重试。');
+    }
+  }
+  return (
+    <SlideOverDrawer
+      title={drill ? '登记六步恢复演练' : '更新备份巡检状态'}
+      onClose={() => {
+        if (!busy) onClose();
+      }}
+    >
+      <form className="pa-form" onSubmit={(e) => void submit(e)}>
+        {drill ? (
+          <>
+            <fieldset className="pa-checklist">
+              <legend>逐项核查实际演练结果</legend>
+              {checks.map((step, i) => (
+                <label key={step}>
+                  <input type="checkbox" name="step" value={i} />
+                  {i + 1}. {step}
+                </label>
+              ))}
+            </fieldset>
+            <label>
+              演练结果
+              <Select name="lastDrillStatus" defaultValue="passed">
+                <option value="passed">通过</option>
+                <option value="failed">失败</option>
+              </Select>
+            </label>
+            <label>
+              耗时（分钟）
+              <Input type="number" min="1" step="1" name="minutes" placeholder="留空按打开表单至提交的时间计时" />
+            </label>
+          </>
+        ) : (
+          <>
+            <BackupTime name="lastFullBackupAt" label="最近全量备份时间" value={s.lastFullBackupAt} />
+            <label className="pa-toggle">
+              <Switch name="walArchiveHealthy" defaultChecked={s.walArchiveHealthy} />
+              WAL 归档健康
+            </label>
+            <label>
+              WAL 归档失败次数
+              <Input
+                required
+                name="walArchiveFailedCount"
+                type="number"
+                min="0"
+                step="1"
+                defaultValue={s.walArchiveFailedCount}
+              />
+            </label>
+            <BackupTime name="objectStorageLastBackupAt" label="对象存储同步时间" value={s.objectStorageLastBackupAt} />
+            <label>
+              离线主密钥托管人
+              <Textarea
+                name="offlineKeyCustodians"
+                defaultValue={s.offlineKeyCustodians.join('\n')}
+                placeholder="逗号或换行分隔"
+              />
+            </label>
+            <label>
+              运维备注
+              <Textarea name="notes" defaultValue={s.notes} maxLength={2000} />
+            </label>
+          </>
+        )}
+        {error && <Alert tone="danger">{error}</Alert>}
+        <Button type="submit" variant="primary" disabled={busy}>
+          {drill ? '提交演练记录' : '保存巡检状态'}
+        </Button>
+      </form>
+    </SlideOverDrawer>
+  );
+}
+export function PlatformBackupsPage({
+  report: external,
+  onUpdateWalHealth,
+  canEdit,
+  onSaveBackupStatus,
+}: PlatformBackupsPageProps) {
+  const [report, set] = useState(external ?? XINGHE_PLATFORM_BACKUP_REPORT);
+  useEffect(() => {
+    if (external) set(external);
+  }, [external]);
+  const [editor, open] = useState<'inspection' | 'drill'>();
+  const s = report.status;
+  const critical = report.alertLevel === 'critical' || !s.walArchiveHealthy;
+  function simulate() {
+    const healthy = !s.walArchiveHealthy;
+    if (!external)
+      set({
+        ...report,
+        alertLevel: healthy ? 'ok' : 'critical',
+        alerts: healthy ? [] : ['WAL 连续归档失败'],
+        status: { ...s, walArchiveHealthy: healthy, walArchiveFailedCount: healthy ? 0 : 3 },
+      });
+    onUpdateWalHealth?.(healthy);
+  }
+  return (
+    <div className="pa-page" data-testid="page-platform-backups">
+      <header className="pa-heading">
         <div>
-          <h1
-            style={{
-              margin: 0,
-              fontSize: '20px',
-              fontWeight: 700,
-              display: 'inline-flex',
-              alignItems: 'center',
-              gap: '8px',
-            }}
-          >
-            <Server size={20} aria-hidden="true" />
-            <span>备份与恢复演练（平台设置）</span>
-          </h1>
-          <p style={{ margin: '4px 0 0', fontSize: '13px', color: 'var(--fasrun-color-text-secondary)' }}>
-            Barman Cloud 全量 + WAL 连续归档、SeaweedFS SSE-S3
-            对象存储加密备份与六步恢复演练状态（平台管理员与运维可见）
-          </p>
+          <h1>备份与恢复演练</h1>
+          <p>全量备份超过 {BACKUP_STALE_THRESHOLD_HOURS} 小时或 WAL 归档异常时触发告警。</p>
         </div>
-        {(!externalReport || onUpdateWalHealth) && (
-          <Button variant="secondary" data-testid="c18-toggle-wal-btn" onClick={handleToggleWalHealth}>
-            {report.status.walArchiveHealthy ? '模拟 WAL 归档失败' : '标记 WAL 归档恢复健康'}
+        {canEdit && onSaveBackupStatus && (
+          <div className="pa-actions">
+            <Button onClick={() => open('drill')}>登记六步恢复演练</Button>
+            <Button variant="primary" onClick={() => open('inspection')}>
+              更新备份巡检状态
+            </Button>
+          </div>
+        )}
+        {!onSaveBackupStatus && canEdit !== false && (!external || onUpdateWalHealth) && (
+          <Button data-testid="c18-toggle-wal-btn" onClick={simulate}>
+            {s.walArchiveHealthy ? '模拟 WAL 归档失败' : '恢复 WAL 归档健康'}
           </Button>
         )}
       </header>
-
-      {isCritical ? (
-        <div
-          role="alert"
-          data-testid="c18-backup-alert-banner"
-          style={{
-            display: 'flex',
-            alignItems: 'flex-start',
-            gap: '10px',
-            padding: '12px 14px',
-            borderRadius: 'var(--fasrun-radius, 3px)',
-            border: '1px solid var(--fasrun-color-danger)',
-            backgroundColor: 'var(--fasrun-color-danger-bg)',
-            color: 'var(--fasrun-color-danger)',
-            fontSize: '13px',
-            fontWeight: 600,
-          }}
-        >
-          <AlertTriangle size={18} aria-hidden="true" style={{ flexShrink: 0, marginTop: '2px' }} />
-          <div>
-            <div>严重告警：WAL 归档异常（累计失败 {report.status.walArchiveFailedCount} 次）</div>
-            <div style={{ fontWeight: 400, marginTop: '2px' }}>
-              {report.alerts[0] ?? '请立即排查 PostgreSQL WAL 归档至 SeaweedFS SSE-S3 链路。'}
-            </div>
-          </div>
+      {critical ? (
+        <div data-testid="c18-backup-alert-banner" role="alert">
+          <Alert tone="warning">{report.alerts.join(' · ') || 'WAL 归档异常，请检查备份状态。'}</Alert>
         </div>
       ) : (
-        <div
-          role="status"
-          data-testid="c18-backup-ok-banner"
-          style={{
-            display: 'inline-flex',
-            alignItems: 'center',
-            gap: '8px',
-            padding: '10px 14px',
-            borderRadius: 'var(--fasrun-radius, 3px)',
-            backgroundColor: 'var(--fasrun-color-success-bg)',
-            color: 'var(--fasrun-color-success)',
-            fontSize: '13px',
-            fontWeight: 600,
-          }}
-        >
-          <CheckCircle2 size={16} aria-hidden="true" />
-          <span>全量备份、WAL 连续归档与 SeaweedFS SSE-S3 服务端加密均处于健康状态。</span>
-        </div>
+        <p className="pa-healthy" data-testid="c18-backup-ok-banner" role="status">
+          备份与 WAL 归档正常
+        </p>
       )}
-
-      <div
-        style={{
-          display: 'grid',
-          gridTemplateColumns: 'repeat(auto-fit, minmax(210px, 1fr))',
-          gap: 'var(--fasrun-space-3)',
-        }}
-      >
-        <Card title="PostgreSQL 全量备份">
-          <div style={{ fontSize: '18px', fontWeight: 700 }}>
-            距今 <TabularNumber value={report.backupAgeHours ?? 0} /> 小时
-          </div>
-          <div style={{ fontSize: '12px', color: 'var(--fasrun-color-text-muted)', marginTop: '4px' }}>
-            阈值 ≤ {BACKUP_STALE_THRESHOLD_HOURS} 小时 ·{' '}
-            {report.status.lastFullBackupAt?.slice(0, 19).replace('T', ' ') ?? '—'}
-          </div>
-        </Card>
-
-        <Card title="WAL 连续归档状态">
-          <div
-            style={{
-              fontSize: '18px',
-              fontWeight: 700,
-              color: report.status.walArchiveHealthy ? 'var(--fasrun-color-success)' : 'var(--fasrun-color-danger)',
-            }}
-          >
-            {report.status.walArchiveHealthy ? '正常归档' : `失败 ${report.status.walArchiveFailedCount} 次`}
-          </div>
-          <div style={{ fontSize: '12px', color: 'var(--fasrun-color-text-muted)', marginTop: '4px' }}>
-            Barman Cloud → SeaweedFS SSE-S3
-          </div>
-        </Card>
-
-        <Card title="对象存储加密备份">
-          <div style={{ fontSize: '18px', fontWeight: 700, color: 'var(--fasrun-color-success)' }}>SSE-S3 已验证</div>
-          <div style={{ fontSize: '12px', color: 'var(--fasrun-color-text-muted)', marginTop: '4px' }}>
-            最近同步：{report.status.objectStorageLastBackupAt?.slice(0, 19).replace('T', ' ') ?? '—'}
-          </div>
-        </Card>
-
-        <Card title="六步恢复演练结果">
-          <div style={{ fontSize: '18px', fontWeight: 700, color: 'var(--fasrun-color-success)' }}>
-            {report.status.lastDrillStatus === 'passed' ? '演练通过' : '待演练'}
-          </div>
-          <div style={{ fontSize: '12px', color: 'var(--fasrun-color-text-muted)', marginTop: '4px' }}>
-            哈希链完整 · 零重复写回 · {report.status.lastDrillAt?.slice(0, 10) ?? '—'}
-          </div>
-        </Card>
-      </div>
-
-      <Card
-        title="离线主密钥托管人与运维备注"
-        subtitle="数据库主密钥与接入信封主密钥实行分段离线托管，备份与密钥严格分离"
-      >
-        <div style={{ display: 'grid', gap: '10px', fontSize: '13px' }}>
-          <div style={{ display: 'flex', flexWrap: 'wrap', gap: '8px' }}>
-            {report.status.offlineKeyCustodians.map((c) => (
-              <span
-                key={c}
-                style={{
-                  display: 'inline-flex',
-                  alignItems: 'center',
-                  gap: '6px',
-                  padding: '4px 10px',
-                  borderRadius: 'var(--fasrun-radius-full)',
-                  border: '1px solid var(--fasrun-color-border)',
-                  backgroundColor: 'var(--fasrun-color-surface-elevated)',
-                  fontSize: '12px',
-                }}
-              >
-                <KeyRound size={12} aria-hidden="true" />
-                <span>{c}</span>
-              </span>
-            ))}
-          </div>
-          <div
-            style={{
-              display: 'inline-flex',
-              alignItems: 'center',
-              gap: '6px',
-              fontSize: '12px',
-              color: 'var(--fasrun-color-text-secondary)',
-            }}
-          >
-            <ShieldCheck size={14} aria-hidden="true" />
-            <span>{report.status.notes}</span>
-          </div>
+      <div className="pa-overview">
+        <div>
+          最近全量备份<strong>{display(s.lastFullBackupAt)}</strong>
         </div>
-      </Card>
+        <div>
+          WAL 归档
+          <strong>
+            {s.walArchiveHealthy ? '健康' : '异常'} · 失败 {s.walArchiveFailedCount} 次
+          </strong>
+        </div>
+        <div>
+          对象存储同步<strong>{display(s.objectStorageLastBackupAt)}</strong>
+        </div>
+      </div>
+      <section className="pa-panel">
+        <h2>恢复演练</h2>
+        <p>
+          {drillLabels[s.lastDrillStatus]} · {display(s.lastDrillAt)}
+        </p>
+        <ol className="pa-drill-steps">
+          {checks.map((step) => (
+            <li key={step}>{step}</li>
+          ))}
+        </ol>
+        <p>离线主密钥托管人 · {s.offlineKeyCustodians.join('、') || '尚未登记'}</p>
+        {s.notes && <p className="pa-notes">{s.notes}</p>}
+      </section>
+      {editor && canEdit && onSaveBackupStatus && (
+        <BackupEditor
+          drill={editor === 'drill'}
+          report={report}
+          onSave={onSaveBackupStatus}
+          onClose={() => open(undefined)}
+          onSaved={(next) => {
+            set(next);
+            open(undefined);
+          }}
+        />
+      )}
     </div>
   );
 }

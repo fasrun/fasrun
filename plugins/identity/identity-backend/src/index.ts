@@ -139,6 +139,7 @@ export {
 export {
   createPersonalSettingsRepository,
   createPlatformAdminRepository,
+  latestApprovedNodeRange,
   type PersonalSettingsRepository,
   type PlatformAdminRepository,
 } from './infrastructure/personal-and-platform-repository.js';

@@ -56,7 +56,7 @@ export interface CreateProductTelemetryServiceOptions {
   /** Lists active org IDs for Level 2 per-org RLS product_event reads. */
   readonly listActiveOrgIds?: () => Promise<readonly string[]>;
   /** Resolves org/team group snapshots when caller omits groupSnapshots in Level 1 preview/send. */
-  readonly resolveGroupSnapshots?: () => Promise<readonly TelemetryGroupSnapshot[]>;
+  readonly resolveGroupSnapshots?: (start: Date, end: Date) => Promise<readonly TelemetryGroupSnapshot[]>;
   /** Injectable outbound HTTP transport; NEVER called at Level 0. */
   readonly transport?: TelemetryHttpTransport;
   readonly onSafeWriteError?: (error: unknown) => void;
@@ -168,9 +168,8 @@ export function createProductTelemetryService(options: CreateProductTelemetrySer
     const existing = await options.repository.getTelemetryConfig();
     if (existing) return existing;
 
-    // Self-hosted defaults strictly to Level 0 (off, zero outbound connections).
-    // Fasrun team's own deployment may default to Level 2 when a data agreement is registered (R-insight-004).
-    const preferred = options.initialLevel ?? (deploymentMode === 'fasrun_team' ? 2 : 0);
+    // A registered agreement alone is not consent to enable reporting.
+    const preferred = options.initialLevel ?? 0;
     const defaultLevel = preferred === 2 && !options.defaultDataAgreementRef?.trim() ? 0 : preferred;
     const now = clock();
     return options.repository.upsertTelemetryConfig({
@@ -220,7 +219,8 @@ export function createProductTelemetryService(options: CreateProductTelemetrySer
 
     if (config.level === 1) {
       const groupSnapshots =
-        req.groupSnapshots ?? (options.resolveGroupSnapshots ? await options.resolveGroupSnapshots() : []);
+        req.groupSnapshots ??
+        (options.resolveGroupSnapshots ? await options.resolveGroupSnapshots(periodStart, periodEnd) : []);
       const payload = buildLevel1TelemetryPayload({
         periodStart: periodStart.toISOString(),
         periodEnd: periodEnd.toISOString(),
@@ -376,8 +376,9 @@ export function createProductTelemetryService(options: CreateProductTelemetrySer
       return updated;
     },
 
-    async previewTelemetryReport({ request, actorId }) {
-      const config = await ensureConfig();
+    async previewTelemetryReport({ request, actorId, previewLevel }) {
+      const stored = await ensureConfig();
+      const config = previewLevel === 1 ? { ...stored, level: previewLevel } : stored;
       const built = await buildReportData(config, request);
       return options.repository.insertTelemetryReport({
         level: config.level,
