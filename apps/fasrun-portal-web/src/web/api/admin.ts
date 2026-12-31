@@ -329,7 +329,19 @@ export async function adminData(
       if (!teamId || !permissions.has('automation.manage')) break;
       const canCreate = permissions.has('service_account.manage') || (!!teamId && session.roles.includes('team_lead'));
       const identity = '/api/identity/v1/service-accounts';
+      const canManageIntegrations = permissions.has('integration.manage');
       const automation: Automation = {
+        canManageIntegrations,
+        ...(canManageIntegrations
+          ? {
+              createAlertWebhook: (payload) =>
+                write<{ id: string; healthStatus: string }>(
+                  '/api/connect/v1/integrations/alert',
+                  { ...payload, teamId },
+                  'POST',
+                ),
+            }
+          : {}),
         setLimit: (maxPendingDecisions) =>
           write('/api/entry/v1/team-pending-limits/' + encodeURIComponent(teamId), { maxPendingDecisions }, 'PUT'),
         update: (kind, id, body) =>

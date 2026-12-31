@@ -16,7 +16,11 @@ export const platforms = {
 export function isToolConnector(item: Integration) {
   return item.provider !== 'feishu' && !(item.provider === 'custom' && item.config?.provider === 'slack');
 }
+export function isAlertWebhook(item: Integration) {
+  return item.provider === 'custom' && item.config?.provider === 'alert';
+}
 export function connectorName(item: Integration, platform: string) {
+  if (isAlertWebhook(item)) platform = '告警 Webhook';
   // Older auto-generated names already include the platform before the repository.
   const prefix = platform + ' · ';
   const raw = item.name.trim();
@@ -35,6 +39,7 @@ export function connectorName(item: Integration, platform: string) {
 }
 
 export function credentialLabel(i: Integration): string {
+  if (isAlertWebhook(i)) return '告警 Webhook';
   return i.provider === 'github' && i.credentials?.some((c) => c.secretKind === 'private_key')
     ? 'GitHub App'
     : i.provider === 'github' && i.credentials?.some((c) => c.secretKind === 'access_token')

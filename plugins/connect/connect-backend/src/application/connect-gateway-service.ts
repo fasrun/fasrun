@@ -245,6 +245,7 @@ export function createConnectGatewayService(options: {
   readonly storeClient: ConnectStoreClient;
   readonly providers: ReadonlyMap<IntegrationProvider, ConnectProviderAdapter>;
   readonly envelopeCacheTtlMs?: number;
+  readonly resolveJiraOrg?: (integrationId: string) => Promise<string | undefined>;
 }): ConnectGatewayService {
   const cacheTtlMs = options.envelopeCacheTtlMs ?? DEFAULT_ENVELOPE_CACHE_TTL_MS;
   const integrationOrgCache = new Map<string, string>();
@@ -459,7 +460,12 @@ export function createConnectGatewayService(options: {
         });
       }
 
-      const orgId = input.orgId ?? integrationOrgCache.get(input.integrationId);
+      const orgId =
+        input.orgId ??
+        integrationOrgCache.get(input.integrationId) ??
+        (input.signatureHeader && /^(?:sha256=)?[a-fA-F0-9]{64}$/.test(input.signatureHeader.trim())
+          ? await options.resolveJiraOrg?.(input.integrationId)
+          : undefined);
       if (!orgId) {
         throw new FasrunError(ErrorCodes.UNAUTHORIZED, 'Unknown integration or missing organization context', {
           problemCode: 'connect.webhook_unknown_integration',
@@ -509,6 +515,7 @@ export function createConnectGatewayService(options: {
 
       if (!integration || integration.disabledAt || integration.provider !== 'jira')
         throw new FasrunError(ErrorCodes.FORBIDDEN, 'Inactive Jira connector');
+      integrationOrgCache.set(input.integrationId, orgId);
       const normalized = adapter.normalizeWebhook(eventType, parsedPayload, integration.config);
       if (integration.config.projectKey && normalized.workItem && !integration.scope.includes(normalized.workItem.repo))
         throw new FasrunError(ErrorCodes.FORBIDDEN, 'Project outside connector scope');
@@ -920,6 +927,14 @@ export function registerConnectGatewayRoutes(app: FastifyInstance, resolveGatewa
       },
     );
 
+    return Promise.resolve();
+  });
+  registerJiraWebhook(app, resolveGateway);
+}
+
+export function registerJiraWebhook(app: FastifyInstance, resolveGateway: () => ConnectGatewayService) {
+  void app.register((webhookApp) => {
+    webhookApp.addContentTypeParser('application/json', { parseAs: 'buffer' }, (_req, body, done) => done(null, body));
     webhookApp.post(
       '/webhooks/jira/:integrationId',
       {
@@ -935,10 +950,8 @@ export function registerConnectGatewayRoutes(app: FastifyInstance, resolveGatewa
       async (request, reply) => {
         const params = request.params as { integrationId: string };
         const query = request.query as { orgId?: string };
-        const rawBody = Buffer.isBuffer(request.body)
-          ? request.body
-          : Buffer.from(typeof request.body === 'string' ? request.body : JSON.stringify(request.body ?? {}), 'utf8');
-
+        if (!Buffer.isBuffer(request.body)) return reply.code(400).send();
+        const rawBody = request.body;
         const headerStr = (name: string): string | undefined => {
           const val = request.headers[name];
           return Array.isArray(val) ? val[0] : val;

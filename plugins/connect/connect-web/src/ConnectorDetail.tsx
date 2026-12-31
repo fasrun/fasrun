@@ -20,7 +20,7 @@ import {
   secretLabels,
 } from './connector-settings.js';
 import { repositoryMessages } from './repository-messages.js';
-import { timeline, HealthBars, latestSync } from './connector-display.js';
+import { timeline, HealthBars, latestSync, isAlertWebhook } from './connector-display.js';
 import type { ExternalIntegrationView as Integration } from './types.js';
 
 const logSummary = new Map([
@@ -78,13 +78,37 @@ export function ConnectorDetail({
   const [scope, setScope] = useState(item.scope.join('\n'));
   const [name, setName] = useState(item.name);
   const logs = timeline(item);
-  const mapping = item.provider !== 'feishu';
+  const alert = isAlertWebhook(item);
+  const mapping = item.provider !== 'feishu' && !alert;
+  const signed = item.credentials?.some((c) => c.secretKind === 'webhook_secret') ?? false;
+  const webhook =
+    item.provider === 'github'
+      ? {
+          title: msg('GitHub Webhook 回调路径'),
+          path: '/webhooks/github?' + new URLSearchParams({ orgId: item.orgId, integrationId: item.id }).toString(),
+          hint: msg(
+            '在 GitHub 订阅 Issues、Dependabot alerts、Code scanning alerts、Workflow runs 与 Check runs 事件，格式选择 application/json。',
+          ),
+        }
+      : item.provider === 'jira'
+        ? {
+            title: msg('Jira Webhook 回调路径'),
+            path: '/webhooks/jira/' + item.id,
+            hint: msg('在 Jira 配置相同的 Webhook 密钥，通过 X-Hub-Signature-256 校验 HMAC-SHA256 签名。'),
+          }
+        : alert
+          ? {
+              title: msg('告警 Webhook 回调路径'),
+              path: '/webhooks/alert/' + item.orgId + '/' + item.id,
+              hint: msg('使用 X-Hub-Signature-256 或 Sentry-Hook-Signature 传递 HMAC-SHA256 签名。'),
+            }
+          : undefined;
   const tabs = [overview, ...(mapping ? ['工单映射'] : []), ...(editing ? [] : ['事件与验证日志'])];
   const primary = item.credentials?.find(
     (c) => c.secretKind === 'private_key' || c.secretKind === 'access_token' || c.secretKind === 'app_secret',
   );
   const degraded = item.healthStatus === 'degraded';
-  const repo = item.provider !== 'jira' && item.provider !== 'feishu';
+  const repo = mapping && item.provider !== 'jira';
   return (
     <form
       className="c9-form fr-drawer-form"
@@ -142,23 +166,7 @@ export function ConnectorDetail({
                   </span>
                 </label>
               </section>
-              {item.provider === 'github' && item.credentials?.some((c) => c.secretKind === 'webhook_secret') && (
-                <section className="cx-section">
-                  <h3>{msg('GitHub Webhook 回调路径')}</h3>
-                  {copy(
-                    '/webhooks/github?' + new URLSearchParams({ orgId: item.orgId, integrationId: item.id }).toString(),
-                  )}
-                  <span className="form-hint">
-                    {msg('将路径附加到网关公网 HTTPS 地址，在 GitHub 订阅 Issues 事件，格式选择 application/json。')}
-                  </span>
-                </section>
-              )}
-              <PolicyFields
-                value={policies}
-                change={setPolicies}
-                provider={item.provider}
-                signed={item.credentials?.some((c) => c.secretKind === 'webhook_secret') ?? false}
-              >
+              <PolicyFields value={policies} change={setPolicies} provider={item.provider} signed={signed}>
                 <div className="form-group">
                   <strong>{msg('当前托管凭据指纹')}</strong>
                   <div className="cx-between cx-key">
@@ -248,6 +256,18 @@ export function ConnectorDetail({
               )}
               <RuntimeOverview item={item} stamp={stamp} />
             </>
+          )}
+          {webhook && (
+            <section className="cx-section">
+              <h3>{webhook.title}</h3>
+              {alert && <span>{item.scope.join(', ')}</span>}
+              {copy(webhook.path)}
+              <span className="form-hint">
+                {msg('将路径附加到网关公网 HTTPS 地址。')}
+                {webhook.hint}
+              </span>
+              {!signed && <span className="form-hint">{msg('尚未配置 Webhook 签名密钥，无法接收推送。')}</span>}
+            </section>
           )}
           {!editing && (
             <section className="cx-section cx-vault">
@@ -426,8 +446,7 @@ function RuntimeOverview({ item, stamp }: { item: Integration; stamp: (value: st
   const policies = item.policies ?? defaultPolicies;
   const sync = latestSync(item);
   const tags: string[] = [];
-  if (item.provider === 'jira' || item.credentials?.some((c) => c.secretKind === 'webhook_secret'))
-    tags.push('Webhook 签名校验');
+  if (item.credentials?.some((c) => c.secretKind === 'webhook_secret')) tags.push('Webhook 签名校验');
   if (item.provider === 'feishu') tags.push('群聊权限交集过滤');
   if (policies.reconciliation && (item.provider === 'github' || item.provider === 'jira')) tags.push('允许对账同步');
   if (policies.readOnly) tags.push('只读');

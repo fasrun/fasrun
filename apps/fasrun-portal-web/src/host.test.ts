@@ -387,3 +387,80 @@ it.each(['x-hub-signature-256', 'sentry-hook-signature'])(
     }
   },
 );
+
+it.each([
+  {
+    url: '/webhooks/github?orgId=org_123&integrationId=int_456',
+    signed: { 'x-hub-signature-256': 'sha256=sig', 'x-github-event': 'issues', 'x-github-delivery': 'gh' },
+  },
+  {
+    url: '/webhooks/jira/int_456',
+    signed: {
+      'x-hub-signature-256': 'sha256=sig',
+      'x-atlassian-webhook-identifier': 'at',
+      'x-jira-event': 'jira:issue_created',
+      'x-jira-delivery': 'delivery',
+    },
+  },
+])('preserves signed bytes and only provider headers for $url', async ({ url, signed }) => {
+  const host = createPortalHost({
+    webRoot: webRoot(true),
+    logger: silent,
+    env: { FASRUN_PORTAL_CONNECT_URL: 'https://connect.test' },
+    oidc: { issuer: 'https://id.test/realms/fasrun', portalUrl: 'https://portal.test', sessionSecret: 's'.repeat(48) },
+  });
+  const fetcher = vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(Response.json({ ok: false }, { status: 403 }));
+  try {
+    const payload = Buffer.from('{ "delivery": "原始字节", "id": 1234567890123456789 }\r\n');
+    const res = await host.server.inject({
+      method: 'POST',
+      url,
+      payload,
+      headers: {
+        ...signed,
+        'content-type': 'application/json',
+        'sec-fetch-site': 'cross-site',
+        origin: 'https://external.test',
+        cookie: 'secret',
+        'x-fasrun-internal-token': 'secret',
+        authorization: 'Bearer secret',
+        'x-fasrun-org-id': 'org_fake',
+        'sentry-hook-signature': 'invalid',
+      },
+    });
+    expect(res.statusCode).toBe(403);
+    const [target, init] = fetcher.mock.calls[0]!;
+    expect(target).toEqual(new URL(url, 'https://connect.test'));
+    expect(Buffer.from(init?.body as Uint8Array)).toEqual(payload);
+    expect(Object.fromEntries(new Headers(init?.headers))).toEqual({ 'content-type': 'application/json', ...signed });
+    expect(init?.redirect).toBe('error');
+  } finally {
+    fetcher.mockRestore();
+    await host.server.close();
+  }
+});
+
+it('rejects ambiguous and malformed callback identities before proxying', async () => {
+  const host = createPortalHost({
+    webRoot: webRoot(true),
+    logger: silent,
+    env: { FASRUN_PORTAL_CONNECT_URL: 'https://connect.test' },
+  });
+  const fetcher = vi.spyOn(globalThis, 'fetch').mockResolvedValue(Response.json({}));
+  try {
+    for (const url of [
+      '/webhooks/github?orgId=org_a',
+      '/webhooks/github?orgId=org_a&orgId=org_b&integrationId=int_123',
+      '/webhooks/github?orgId=wrong&integrationId=int_123',
+      '/webhooks/jira/int_a%2Fb',
+      '/webhooks/alert/org_a/bad',
+    ]) {
+      const res = await host.server.inject({ method: 'POST', url, payload: {} });
+      expect(res.statusCode, url).toBe(400);
+    }
+    expect(fetcher).not.toHaveBeenCalled();
+  } finally {
+    fetcher.mockRestore();
+    await host.server.close();
+  }
+});

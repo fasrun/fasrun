@@ -75,10 +75,31 @@ export const repositoryMessages = createMessages({
   暂无同步记录: ['No sync recorded', '暫無同步記錄'],
   暂无入站事件: ['No inbound events', '暫無入站事件'],
   'GitHub Webhook 回调路径': ['GitHub webhook path', 'GitHub Webhook 回呼路徑'],
-  '将路径附加到网关公网 HTTPS 地址，在 GitHub 订阅 Issues 事件，格式选择 application/json。': [
-    'Append this path to the public gateway HTTPS URL. In GitHub, subscribe to Issues and select application/json.',
-    '將路徑附加到網關公網 HTTPS 位址，在 GitHub 訂閱 Issues 事件，格式選擇 application/json。',
+  '将路径附加到网关公网 HTTPS 地址。': [
+    'Append the path to the public HTTPS gateway URL. ',
+    '將路徑附加到網關公網 HTTPS 位址。',
   ],
+  '在 GitHub 订阅 Issues、Dependabot alerts、Code scanning alerts、Workflow runs 与 Check runs 事件，格式选择 application/json。':
+    [
+      'Subscribe to Issues, Dependabot alerts, Code scanning alerts, Workflow runs and Check runs in GitHub and select application/json.',
+      '在 GitHub 訂閱 Issues、Dependabot alerts、Code scanning alerts、Workflow runs 與 Check runs 事件，格式選擇 application/json。',
+    ],
+  'Jira Webhook 回调路径': ['Jira webhook path', 'Jira Webhook 回呼路徑'],
+  '告警 Webhook 回调路径': ['Alert webhook path', '告警 Webhook 回呼路徑'],
+  '在 Jira 配置相同的 Webhook 密钥，通过 X-Hub-Signature-256 校验 HMAC-SHA256 签名。': [
+    'Use the same webhook secret in Jira. HMAC-SHA256 signatures are verified with X-Hub-Signature-256.',
+    '在 Jira 設定相同的 Webhook 金鑰，透過 X-Hub-Signature-256 驗證 HMAC-SHA256 簽章。',
+  ],
+  '使用 X-Hub-Signature-256 或 Sentry-Hook-Signature 传递 HMAC-SHA256 签名。': [
+    'Send the HMAC-SHA256 signature in X-Hub-Signature-256 or Sentry-Hook-Signature.',
+    '使用 X-Hub-Signature-256 或 Sentry-Hook-Signature 傳遞 HMAC-SHA256 簽章。',
+  ],
+  '尚未配置 Webhook 签名密钥，无法接收推送。': [
+    'Configure a webhook signing secret to receive events.',
+    '尚未設定 Webhook 簽章金鑰，無法接收推送。',
+  ],
+  '归属团队（选填）': ['Team (optional)', '歸屬團隊（選填）'],
+  '组织内可用（不限定团队）': ['All teams in the organization', '組織內可用（不限定團隊）'],
   'Webhook 签名校验': ['Signed webhooks', 'Webhook 簽章驗證'],
   '群聊问答强制按成员权限交集过滤。': [
     'Group answers are limited to permissions shared by all members.',

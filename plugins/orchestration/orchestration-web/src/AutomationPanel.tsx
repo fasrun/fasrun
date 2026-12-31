@@ -1,3 +1,4 @@
+import { EventSourceDrawer } from './EventSourceDrawer.js';
 import { ProactiveOverview, sourceName } from './ProactiveOverview.js';
 import { ProactiveDetails, confidence, statusLabels, type Detail } from './ProactiveDetails.js';
 import { RuleTable, ObservationTable } from './ProactiveTables.js';
@@ -8,6 +9,7 @@ import { WorkListSearch } from './WorkListPanels.js';
 import { useEffect, useRef, useState } from 'react';
 import { Input, Button, Select, Dialog, Info, Plus, isSearchShortcut } from '@fasrun/ui';
 import type {
+  ProactiveSources,
   ScheduleRuleRecord,
   ScheduleTriggerOutcome,
   ProactiveRuleRecord,
@@ -34,7 +36,7 @@ type Account = {
 export type Catalog = {
   calibration?: ProactiveCalibrationSummary | undefined;
   capacity: { pendingCount: number; maxPendingDecisions: number };
-  sources: { github: boolean; jira: boolean; alert?: boolean; feishu?: boolean };
+  sources: ProactiveSources;
   schedules: ScheduleRuleRecord[];
   rules: ProactiveRuleRecord[];
   policies: ProactivePolicyRecord[];
@@ -54,6 +56,14 @@ export interface AutomationApi {
   label: (id: string) => string;
   admin: boolean;
   canCreate: boolean;
+  canManageIntegrations?: boolean;
+  createAlertWebhook?: (payload: {
+    name: string;
+    teamId: string;
+    repo: string;
+    project?: string;
+    webhookSecret: string;
+  }) => Promise<{ id: string; healthStatus: string }>;
   load: (signal: AbortSignal) => Promise<Catalog>;
   createAccount: (team: string) => Promise<string>;
   createSchedule: (payload: CreateScheduleRulePayload) => Promise<unknown>;
@@ -468,8 +478,21 @@ export function AutomationPanel({
           </section>
         )}
       </div>
-      {detail && (
-        <ProactiveDetails actions={decide} data={data} zone={zone} detail={detail} close={() => show(undefined)} />
+      {detail?.kind === 'source' ? (
+        <EventSourceDrawer
+          source={detail.key}
+          data={data}
+          api={api}
+          run={run}
+          busy={busy}
+          notify={notify}
+          onNavigate={onNavigate}
+          close={() => show(undefined)}
+        />
+      ) : (
+        detail && (
+          <ProactiveDetails actions={decide} data={data} zone={zone} detail={detail} close={() => show(undefined)} />
+        )
       )}
       {editor && (
         <AutomationEditor

@@ -50,6 +50,7 @@ export {
   createHttpConnectStoreClient,
   registerConnectGatewayInternalRoutes,
   registerConnectGatewayRoutes,
+  registerJiraWebhook,
   startPeriodicReconciliation,
   type ConnectGatewayService,
   type ConnectStoreClient,

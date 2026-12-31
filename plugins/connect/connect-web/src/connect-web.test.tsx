@@ -36,6 +36,43 @@ describe('@fasrun/plugin-connect-web C9 External Integrations & MCP Clients', ()
     expect(plugin.extensions.length).toBe(4);
   });
 
+  it.each([
+    [
+      'github',
+      '/webhooks/github?orgId=org_A&integrationId=int_X',
+      'Issues、Dependabot alerts、Code scanning alerts、Workflow runs 与 Check runs 事件，格式选择 application/json',
+    ],
+    ['jira', '/webhooks/jira/int_X', 'X-Hub-Signature-256'],
+    ['custom', '/webhooks/alert/org_A/int_X', 'Sentry-Hook-Signature'],
+  ] as const)(
+    'offers the %s webhook path and signature or subscription instructions in overview',
+    (provider, path, guide) => {
+      const { container, unmount } = renderElement(
+        <AdminIntegrationsPage
+          orgId="org_A"
+          integrations={[
+            {
+              ...XINGHE_EXTERNAL_INTEGRATIONS[0]!,
+              id: 'int_X',
+              orgId: 'org_A',
+              provider,
+              ...(provider === 'custom' ? { config: { provider: 'alert' } } : {}),
+            },
+          ]}
+        />,
+      );
+      try {
+        const trigger = container.querySelector<HTMLButtonElement>('.connector-name')!;
+        if (provider === 'custom') expect(trigger.textContent).toContain('告警 Webhook');
+        act(() => trigger.click());
+        expect(container.querySelector('button[title="' + path + '"]')?.textContent).toBe(path);
+        expect(container.textContent).toContain(guide);
+      } finally {
+        unmount();
+      }
+    },
+  );
+
   it('TC-UI-006 renders real KPI states, scopes the search shortcut and jumps to a valid page', () => {
     const integrations = Array.from({ length: 11 }, (_, i) => ({
       ...XINGHE_EXTERNAL_INTEGRATIONS[0]!,

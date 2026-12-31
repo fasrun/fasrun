@@ -6,11 +6,14 @@ import { modes } from './proactive-shared.js';
 
 export const sourceInfo = {
   github: ['GitHub', 'Issues、安全告警和主干 CI 失败'],
-  feishu: ['飞书群', '群消息仅进入观察队列，需人工确认后转为工作。'],
+  feishu: ['飞书群', '飞书通知、审批与问答不包含群消息主动监听。'],
   jira: ['Jira', '项目工单与指派事件'],
   alert: ['告警 Webhook', 'Sentry 与自定义监控告警'],
 } as const;
 export type Source = keyof typeof sourceInfo;
+export function sourceReady(sources: Catalog['sources'], key: Source) {
+  return sources?.details?.[key]?.ready ?? (key !== 'feishu' && !!sources?.[key]);
+}
 export const sourceName = (key: string) => {
   const source = key.toLowerCase();
   return source === 'feishu_group'
@@ -88,10 +91,10 @@ export function ProactiveOverview({
         <strong>事件源</strong>
         <div className="pw-line pw-sources">
           {(Object.keys(sourceInfo) as Source[]).map((key) => (
-            <button type="button" key={key} onClick={() => onSource(key)} data-ready={!!sources?.[key]}>
+            <button type="button" key={key} onClick={() => onSource(key)} data-ready={sourceReady(sources, key)}>
               {sourceInfo[key][0]}
-              {key === 'github' && '（Issues / 安全告警 / CI）'} <span>{sources?.[key] ? '已连接' : '未就绪'}</span>
-              {key === 'feishu' && <em>仅观察</em>}
+              {key === 'github' && '（Issues / 安全告警 / CI）'}{' '}
+              <span>{sourceReady(sources, key) ? '已连接' : '未就绪'}</span>
             </button>
           ))}
         </div>

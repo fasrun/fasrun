@@ -1,3 +1,4 @@
+import { proactiveSources } from './proactive-sources.js';
 import { diagnoseProactive } from './proactive-triage.js';
 import { TEAM_ALL_PROJECTS_ID, type EvaluateProactiveEventPayload } from '@fasrun/plugin-orchestration-common';
 import { activeGithubGrants } from '@fasrun/plugin-connect-backend';
@@ -4056,39 +4057,20 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
       teams: async (orgId) => (await identityDirectoryRepo.listTeams(orgId)).filter((t) => !t.deactivatedAt),
       memberName: async (orgId, id) => (await identityDirectoryRepo.getMemberById(orgId, id))?.name,
       async teamSources(orgId, teamId) {
-        const [settings, integrations] = await Promise.all([
+        const [settings, integrations, caches, feishu] = await Promise.all([
           knowledgeRepo.listRepoSettings(orgId),
           connectRepo.listIntegrations(orgId),
+          knowledgeRepo.listFasfileCaches(orgId),
+          feishuIntegration(orgId),
         ]);
-        const ready = (provider: string) =>
-          integrations.some(
-            (i) =>
-              i.provider === provider &&
-              !i.disabledAt &&
-              i.healthStatus === 'healthy' &&
-              i.secretConfigured &&
-              (provider !== 'jira' ||
-                ((!i.config.teamId || i.config.teamId === teamId) &&
-                  typeof i.config.projectKey === 'string' &&
-                  i.scope.includes(i.config.projectKey))) &&
-              settings.some((s) => s.teamId === teamId && ticketIntegration(i, s.repo, teamId)),
-          );
-        const feishu = await feishuIntegration(orgId);
-        return {
-          github: ready('github'),
-          jira: ready('jira'),
-          feishu: !!feishu && !feishu.disabledAt && feishu.healthStatus === 'healthy',
-          alert: integrations.some(
-            (i) =>
-              i.provider === 'custom' &&
-              i.config.provider === 'alert' &&
-              !i.disabledAt &&
-              i.healthStatus === 'healthy' &&
-              i.secretConfigured &&
-              i.config.teamId === teamId &&
-              settings.some((s) => s.teamId === teamId && s.repo === i.config.repo && i.scope.includes(s.repo)),
-          ),
-        };
+        return proactiveSources(
+          orgId,
+          teamId,
+          settings.filter((s) => s.teamId === teamId).map((s) => s.repo),
+          new Map(caches.map((c) => [c.repo, c.parsedSummary.integrationId])),
+          integrations,
+          !!feishu,
+        );
       },
       async authorized(orgId, teamId, principalId, requestId, recordId) {
         const member = await identityDirectoryRepo.getMemberById(orgId, principalId);
@@ -6732,6 +6714,31 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
       },
     } as const;
 
+    // The public Jira URL contains only a connector id. Recover its tenant after a gateway restart.
+    assembled.server.get(
+      '/internal/connect/v1/jira/webhook-owner/:integrationId',
+      {
+        config: {
+          fasrunAuth: {
+            ...internalAssistantRouteConfig.fasrunAuth,
+            summary: 'Internal lookup for a Jira webhook connector',
+          },
+        },
+      },
+      async (request, reply) => {
+        verifyInternalHeader(request.headers['x-fasrun-internal-token']);
+        const { integrationId } = request.params as { integrationId: string };
+        if (!/^int_[A-Za-z0-9]{1,128}$/.test(integrationId)) return reply.code(400).send();
+        const ids = new Set(await candidateOrgs());
+        if (env['FASRUN_DIRECTORY_ORG_ID']) ids.add(env['FASRUN_DIRECTORY_ORG_ID']);
+        for (const orgId of ids) {
+          const integration = await connectRepo.findIntegrationById(orgId, integrationId);
+          if (integration?.provider === 'jira' && !integration.disabledAt && (await isOrganizationActive(orgId)))
+            return { orgId };
+        }
+        return reply.code(404).send();
+      },
+    );
     assembled.server.get(
       '/internal/connect/v1/reconciliation/targets',
       { config: internalAssistantRouteConfig },

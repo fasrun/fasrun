@@ -26,6 +26,7 @@ import type {
   ProactiveObservationRecord,
   ProactiveObservationStatus,
   ProactiveCalibrationSummary,
+  ProactiveSources,
   ProactiveOrganizationSummary,
   ProactiveDryRun,
   ProactivePolicyRecord,
@@ -233,10 +234,7 @@ export interface ProactiveWorkService {
   dryRun(orgId: string, draft: CreateProactiveRulePayload): Promise<ProactiveDryRun>;
   organizationSummary(orgId: string, actorId: string): Promise<ProactiveOrganizationSummary>;
   emergencyStop(orgId: string, actorId: string, requestId: string): Promise<ProactivePolicyRecord>;
-  teamSources(
-    orgId: string,
-    teamId: string,
-  ): Promise<{ github: boolean; jira: boolean; alert?: boolean; feishu?: boolean }>;
+  teamSources(orgId: string, teamId: string): Promise<ProactiveSources>;
   deleteRule(input: { orgId: string; ruleId: string; actorId: string; requestId: string }): Promise<void>;
   listPolicies(orgId: string): Promise<readonly ProactivePolicyRecord[]>;
   upsertPolicy(input: {

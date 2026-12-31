@@ -5,6 +5,21 @@ import { WORK_TYPES, type WorkRecord } from './work.js';
 
 export const TEAM_ALL_PROJECTS_ID = '*';
 
+export type ProactiveSource = 'github' | 'jira' | 'feishu' | 'alert';
+export interface ProactiveSourceDetail {
+  ready: boolean;
+  reason?: string;
+  webhookUrls?: { name: string; repo?: string; url: string }[];
+  hasWebhookSecret?: boolean;
+}
+export interface ProactiveSources {
+  github: boolean;
+  jira: boolean;
+  alert?: boolean;
+  feishu?: boolean;
+  details?: Partial<Record<ProactiveSource, ProactiveSourceDetail>>;
+}
+
 export const BUILTIN_SCHEDULE_RULE_TEMPLATES = [
   { name: '每周依赖漏洞与安全巡检', cronExpr: '0 9 * * 1', templateKey: 'dependency-security-fix' },
   { name: '主干构建健康度日报', cronExpr: '30 8 * * 1-5', templateKey: 'standard-bugfix' },

@@ -2,7 +2,17 @@ import { ConnectorTabs, useConnectorTab, PolicyFields, defaultPolicies, MappingE
 import type { ConnectorMappings, ConnectorPolicies } from '@fasrun/plugin-connect-common';
 import { useState } from 'react';
 import { ConnectorHeading, platforms } from './connector-display.js';
-import { Input, SlideOverDrawer, KeyRound, RefreshCw, Check, ShieldCheck, Info, useFasrunLocale } from '@fasrun/ui';
+import {
+  Input,
+  Select,
+  SlideOverDrawer,
+  KeyRound,
+  RefreshCw,
+  Check,
+  ShieldCheck,
+  Info,
+  useFasrunLocale,
+} from '@fasrun/ui';
 import {
   collaborationRegistration,
   type IntegrationProvider,
@@ -326,6 +336,19 @@ export function CredentialDrawer({
                 />
               </label>
               <ScopeFields provider={provider} />
+              {collaboration && (
+                <label className="form-group">
+                  <strong>{msg('归属团队（选填）')}</strong>
+                  <Select name="teamId" defaultValue="">
+                    <option value="">{msg('组织内可用（不限定团队）')}</option>
+                    {teams.map((t) => (
+                      <option key={t.teamId} value={t.teamId}>
+                        {t.name}
+                      </option>
+                    ))}
+                  </Select>
+                </label>
+              )}
             </section>
             <PolicyFields provider={provider} {...(github ? { signed } : {})} value={policies} change={setPolicies}>
               {collaboration ? (

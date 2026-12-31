@@ -11,6 +11,7 @@ import {
   encryptSecretEnvelope,
   registerExecutionKeyRoutes,
   registerGithubOnboarding,
+  registerJiraWebhook,
   githubIssueReconciler,
   gitPlatforms,
   registerRotationGateway,
@@ -373,6 +374,17 @@ export function createConnectHost(options: ConnectHostOptions = {}): ConnectHost
     registerRotationGateway(backend.server, coreStore, keyring, internalToken);
     const providerGateway = createConnectGatewayService({
       envelopeCacheTtlMs: 0,
+      async resolveJiraOrg(id) {
+        if (!/^int_[A-Za-z0-9]{1,128}$/.test(id)) return;
+        const response = await fetch(new URL('/internal/connect/v1/jira/webhook-owner/' + id, coreUrl), {
+          headers: { [FEISHU_INTERNAL_TOKEN_HEADER]: internalToken },
+          redirect: 'error',
+          signal: AbortSignal.timeout(5000),
+        });
+        if (response.status === 404) return;
+        if (!response.ok) throw new FasrunError(ErrorCodes.CONFIG_INVALID, '无法查询 Jira 连接器归属');
+        return ((await response.json()) as { orgId: string }).orgId;
+      },
       keyring,
       storeClient: coreStore,
       providers: new Map([
@@ -385,6 +397,7 @@ export function createConnectHost(options: ConnectHostOptions = {}): ConnectHost
         ],
       ]),
     });
+    registerJiraWebhook(backend.server, () => providerGateway);
     registerAlertWebhook(backend.server, coreStore, (org, id) =>
       providerGateway.resolveDecryptedSecret(org, id, 'webhook_secret'),
     );

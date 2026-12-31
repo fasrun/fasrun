@@ -180,7 +180,7 @@ export const proactiveStyles = `
 .pw-sources button{padding:4px 7px;border:1px solid var(--fasrun-border-default);background:var(--fasrun-bg-canvas);color:var(--fasrun-color-text-secondary)}
 .pw-sources button::before{content:"";width:6px;height:6px;border-radius:50%;background:var(--fasrun-color-text-muted)}
 .pw-sources [data-ready=true]::before{background:var(--fasrun-color-success)}
-.pw-sources em{font-style:normal;color:var(--fasrun-brand-600);background:var(--fasrun-brand-50)}
+.pw-form.pw-box>code{white-space:normal;overflow-wrap:anywhere;font-size:13px;user-select:all}
 .pw-info{display:flex;align-items:center;gap:10px;border:1px solid var(--fasrun-border-default);border-left:3px solid var(--fasrun-brand-600);border-radius:var(--fasrun-radius);padding:10px 14px;color:var(--fasrun-color-text-secondary);font-size:13px;line-height:21px}
 .pw-info svg{flex:none;color:var(--fasrun-brand-600)}
 .pw-team .pw-rule-list{border:1px solid var(--fasrun-border-default);border-radius:var(--fasrun-radius);overflow:hidden}

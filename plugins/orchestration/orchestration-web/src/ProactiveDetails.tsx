@@ -2,7 +2,7 @@ import { Button, SlideOverDrawer, Dialog } from '@fasrun/ui';
 import type { ProactiveRuleRecord, ProactiveObservationRecord } from '@fasrun/plugin-orchestration-common';
 import { groups, operators } from './RuleConditions.js';
 import { degradationLabel, estimatedUsd, formatTime } from './proactive-shared.js';
-import { sourceName, sourceInfo, type Source } from './ProactiveOverview.js';
+import { sourceName, type Source } from './ProactiveOverview.js';
 import type { Catalog } from './AutomationPanel.js';
 import type { ReactNode } from 'react';
 export function observationReason(o: ProactiveObservationRecord) {
@@ -116,9 +116,9 @@ export function ProactiveDetails({
   zone,
   actions,
 }: {
-  detail: Detail;
+  detail: Exclude<Detail, { kind: 'source' }>;
   close: () => void;
-  data: Pick<Catalog, 'observations' | 'flows'> & Partial<Pick<Catalog, 'sources' | 'rules'>>;
+  data: Pick<Catalog, 'observations' | 'flows'> & Partial<Pick<Catalog, 'rules'>>;
   zone: string;
   actions: (item: ProactiveObservationRecord) => ReactNode;
 }) {
@@ -143,27 +143,13 @@ export function ProactiveDetails({
           <p>系统根据来源、仓库和条件匹配事件。转为工作后，代码修改、合并与预算审批仍走团队正常流程。</p>
           <strong>接收模式</strong>
           <p>
-            关闭后不主动接收。观察模式只记录命中事件，由团队决定转为工作或忽略。自动模式需组织管理员确认，且受组织上限约束。飞书群仅限观察。
+            关闭后不主动接收。观察模式只记录命中事件，由团队决定转为工作或忽略。自动模式需组织管理员确认，且受组织上限约束。飞书群消息主动监听暂未开放。
           </p>
           <strong>待决定上限</strong>
           <p>默认值为活跃成员数 × 5，至少 5 项。达到上限后，新的自动接收事件转为观察。待研判记录不计入待决定水位。</p>
         </div>
       </Dialog>
     );
-  if (detail.kind === 'source') {
-    const [name, description] = sourceInfo[detail.key];
-    return (
-      <SlideOverDrawer title={'事件源详情 · ' + name} size="md" onClose={close}>
-        <dl className="pw-detail">
-          <dt>连接状态</dt>
-          <dd>{data.sources?.[detail.key] ? '已连接' : '未就绪'}</dd>
-          <dt>支持事件</dt>
-          <dd>{description}</dd>
-        </dl>
-        {dismiss}
-      </SlideOverDrawer>
-    );
-  }
   const o = data.observations.find((o) => o.id === detail.id);
   const rule = data.rules?.find((r) => r.id === o?.ruleId);
   return (

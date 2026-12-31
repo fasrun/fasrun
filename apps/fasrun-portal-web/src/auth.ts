@@ -14,6 +14,25 @@ import {
 import type { FastifyInstance, FastifyRequest } from 'fastify';
 import { createRemoteJWKSet, jwtVerify, EncryptJWT, jwtDecrypt, type JWTPayload } from 'jose';
 
+export const signedCallbacks = [
+  {
+    kind: 'feishu',
+    path: '/webhooks/feishu/:orgId/:integrationId',
+    headers: ['x-lark-request-timestamp', 'x-lark-request-nonce', 'x-lark-signature'],
+  },
+  {
+    kind: 'alert',
+    path: '/webhooks/alert/:orgId/:integrationId',
+    headers: ['x-hub-signature-256', 'sentry-hook-signature'],
+  },
+  { kind: 'github', path: '/webhooks/github', headers: ['x-hub-signature-256', 'x-github-delivery', 'x-github-event'] },
+  {
+    kind: 'jira',
+    path: '/webhooks/jira/:integrationId',
+    headers: ['x-hub-signature-256', 'x-atlassian-webhook-identifier', 'x-jira-delivery', 'x-jira-event'],
+  },
+] as const;
+
 export interface PortalOidcOptions {
   issuer: string;
   clientId?: string;
@@ -504,7 +523,7 @@ export function registerOidc(
   server.addHook('onRequest', async (req, reply) => {
     // Stateless SCIM clients authenticate at Core, independently of the browser session.
     if (
-      req.routeOptions.url === '/webhooks/feishu/:orgId/:integrationId' ||
+      (req.method === 'POST' && signedCallbacks.some((callback) => req.routeOptions.url === callback.path)) ||
       req.routeOptions.url === '/scim/v2' ||
       req.routeOptions.url === '/scim/v2/*'
     )

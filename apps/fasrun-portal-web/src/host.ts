@@ -8,7 +8,7 @@ import { buildPortalCspHeader } from '@fasrun/frontend-app';
 import type { FrontendPluginManifest } from '@fasrun/frontend-plugin-api';
 import Fastify, { type FastifyInstance, type FastifyReply, type FastifyRequest } from 'fastify';
 import { pino, type Logger } from 'pino';
-import { loginLocale, localRealmReady, registerOidc, type PortalOidcOptions } from './auth.js';
+import { signedCallbacks, loginLocale, localRealmReady, registerOidc, type PortalOidcOptions } from './auth.js';
 import { registerHostRoutes } from './http.js';
 
 /** Loopback by default; container images and the Helm chart set 0.0.0.0 (SF-1 T018, T019). */
@@ -154,26 +154,36 @@ export function createPortalHost(options: PortalHostOptions = {}): PortalHost {
   server.register((callbacks, _opts, done) => {
     callbacks.removeAllContentTypeParsers();
     callbacks.addContentTypeParser('application/json', { parseAs: 'buffer' }, (_req, body, next) => next(null, body));
-    for (const kind of ['feishu', 'alert'])
-      callbacks.post('/webhooks/' + kind + '/:orgId/:integrationId', async (request, reply) => {
+    for (const callback of signedCallbacks) {
+      callbacks.post(callback.path, async (request, reply) => {
         const gateway = env.FASRUN_PORTAL_CONNECT_URL || env.FASRUN_CORE_CONNECT_URL;
         if (!gateway) return reply.code(503).send();
-        const { orgId, integrationId } = request.params as { orgId: string; integrationId: string };
+        const { orgId, integrationId } = (callback.kind === 'github' ? request.query : request.params) as Record<
+          string,
+          unknown
+        >;
         if (
-          !/^org_[A-Za-z0-9]+$/.test(orgId) ||
-          !/^int_[A-Za-z0-9]+$/.test(integrationId) ||
+          typeof integrationId !== 'string' ||
+          !/^int_[A-Za-z0-9]{1,128}$/.test(integrationId) ||
           !Buffer.isBuffer(request.body)
         )
           return reply.code(400).send();
+        let path: string;
+        if (callback.kind === 'jira') path = '/webhooks/jira/' + integrationId;
+        else {
+          if (typeof orgId !== 'string' || !/^org_[A-Za-z0-9]{1,128}$/.test(orgId)) return reply.code(400).send();
+          path =
+            callback.kind === 'github'
+              ? '/webhooks/github?' + new URLSearchParams({ orgId, integrationId }).toString()
+              : '/webhooks/' + callback.kind + '/' + orgId + '/' + integrationId;
+        }
         const headers = new Headers({ 'content-type': 'application/json' });
-        for (const key of kind === 'alert'
-          ? ['x-hub-signature-256', 'sentry-hook-signature']
-          : ['x-lark-request-timestamp', 'x-lark-request-nonce', 'x-lark-signature']) {
+        for (const key of callback.headers) {
           const value = request.headers[key];
           if (typeof value === 'string') headers.set(key, value);
         }
         try {
-          const result = await fetch(new URL('/webhooks/' + kind + '/' + orgId + '/' + integrationId, gateway), {
+          const result = await fetch(new URL(path, gateway), {
             method: 'POST',
             headers,
             body: new Uint8Array(request.body),
@@ -188,6 +198,7 @@ export function createPortalHost(options: PortalHostOptions = {}): PortalHost {
           return reply.code(502).send();
         }
       });
+    }
     done();
   });
 
