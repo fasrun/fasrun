@@ -1,9 +1,15 @@
+import { ControlSamples } from './ControlSamples.js';
+import { Badge } from './Badge.js';
+import { Guidance } from './Guidance.js';
 // Complete UI Component Specimen Page aligned with Figma Prototype Group A (SF-7 T001, D-1, R-platform-019.S1, TC-UI-001).
 import { DatePicker, DateRangePicker, type DateRange } from './DatePicker.js';
 import { Select } from './Select.js';
 import { NumberInput } from './NumberInput.js';
+import { Loading } from './Loading.js';
 import { Input } from './Input.js';
-import { UserAvatar } from './UserAvatar.js';
+import { Tag, TAG_COLORS } from './Tag.js';
+import { AvatarGroup, AvatarIdentity } from './AvatarGroup.js';
+import { AVATAR_COLORS, UserAvatar } from './UserAvatar.js';
 import { useState } from 'react';
 import { Button, Card, CostDisplay, FasrunThemeProvider, TabBar, TabularNumber } from './components.js';
 import { formatDurationChinese } from './formatters.js';
@@ -105,6 +111,19 @@ export function UiSpecimenPage({ initialTheme = 'light' }: UiSpecimenPageProps) 
             </div>
           </Card>
 
+          <Card title="加载" testId="specimen-loading">
+            <div style={{ display: 'grid', gap: 32 }}>
+              <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 48 }}>
+                <Loading />
+                <Loading size={32} />
+              </div>
+              <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'flex-start', gap: 48 }}>
+                {([16, 32, 48] as const).map((size) => (
+                  <Loading key={size} direction="vertical" size={size} />
+                ))}
+              </div>
+            </div>
+          </Card>
           <Card title="输入框" testId="specimen-input">
             <div style={{ maxWidth: 480 }}>
               <Input aria-label="视图名称" placeholder="请输入视图名称" maxLength={32} />
@@ -123,15 +142,26 @@ export function UiSpecimenPage({ initialTheme = 'light' }: UiSpecimenPageProps) 
               ))}
             </Select>
           </Card>
-          <Card title="成员头像" testId="specimen-avatars">
-            <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--fasrun-space-4)', flexWrap: 'wrap' }}>
-              <UserAvatar name="林夏" size="sidebar" />
-              <UserAvatar name="林夏" size="account" />
-              <UserAvatar name="林夏" />
-              <UserAvatar name="Alex" />
-              <UserAvatar name="" />
+          <Card title="数字微标" testId="specimen-badges">
+            <div style={{ display: 'grid', gap: 16 }}>
+              {(['default', 'large'] as const).map((size) => (
+                <div key={size} style={row}>
+                  {(['red', 'blue', 'gray'] as const).map((color) => (
+                    <span key={color} style={{ ...row, gap: 8 }}>
+                      {[2, 99, 10000].map((count) => (
+                        <Badge key={count} size={size} count={count} color={color} />
+                      ))}
+                    </span>
+                  ))}
+                  <Badge size={size} color="gray" count={2} selected />
+                </div>
+              ))}
             </div>
           </Card>
+          <ControlSamples />
+          <GuideSamples />
+          <TagSamples />
+          <AvatarSamples />
           <Card title="日期选择">
             <div style={{ display: 'flex', flexWrap: 'wrap', gap: 16 }}>
               <DatePicker value={day} onValueChange={setDay} />
@@ -161,5 +191,186 @@ export function UiSpecimenPage({ initialTheme = 'light' }: UiSpecimenPageProps) 
         </div>
       </main>
     </FasrunThemeProvider>
+  );
+}
+
+const row = { display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 16 } as const;
+function TagSamples() {
+  const [removed, setRemoved] = useState<string[]>([]);
+  const [expanded, setExpanded] = useState(false);
+  return (
+    <Card title="标签" testId="specimen-tags">
+      <div style={{ display: 'grid', gap: 16 }}>
+        {(['light', 'dark'] as const).map((appearance) => (
+          <div key={appearance} style={row}>
+            {TAG_COLORS.map((color) => (
+              <Tag key={color} color={color} appearance={appearance}>
+                Tag
+              </Tag>
+            ))}
+          </div>
+        ))}
+        <div style={row}>
+          {(['blue', 'yellow', 'green', 'gray', 'red', 'orange', 'purple'] as const).map((color, i) => (
+            <Tag key={color} variant="system" color={color}>
+              {['To do', 'In progress', 'Done', 'System', 'Error', 'Tag', 'Tag'][i]!}
+            </Tag>
+          ))}
+        </div>
+        <div style={row}>
+          <Tag variant="system" color="green" expanded={expanded} onClick={() => setExpanded(!expanded)}>
+            Done
+          </Tag>
+          <Tag variant="system" disabled onClick={() => setExpanded(false)}>
+            To do
+          </Tag>
+          {expanded && <small>已完成</small>}
+        </div>
+        <div style={row}>
+          <Tag variant="selector">只读标签</Tag>
+          <Tag variant="selector" avatar={{ name: 'W' }} disabled>
+            已禁用
+          </Tag>
+          {['Option', '仓库', 'Wendy', '已失效']
+            .filter((name) => !removed.includes(name))
+            .map((name) => (
+              <Tag
+                key={name}
+                variant="selector"
+                invalid={name === '已失效'}
+                {...(name === 'Wendy' ? { avatar: { name } } : {})}
+                icon={
+                  name === '仓库' ? (
+                    <span style={{ background: '#478fff', color: 'white', fontSize: 11, borderRadius: 3 }}>
+                      &lt;&gt;
+                    </span>
+                  ) : null
+                }
+                onRemove={() => setRemoved([...removed, name])}
+              >
+                {name}
+              </Tag>
+            ))}
+          {removed.length > 0 && (
+            <Button variant="ghost" onClick={() => setRemoved([])}>
+              恢复标签
+            </Button>
+          )}
+        </div>
+      </div>
+    </Card>
+  );
+}
+function AvatarSamples() {
+  const people = Object.keys(AVATAR_COLORS).map((key) => ({
+    memberId: key,
+    name: key[0]!.toUpperCase(),
+    color: key as keyof typeof AVATAR_COLORS,
+  }));
+  const [show, setShow] = useState(false);
+  const [count, setCount] = useState(6);
+  const members = people.slice(0, count);
+  return (
+    <Card title="成员头像" testId="specimen-avatars">
+      <div style={{ display: 'grid', gap: 16 }}>
+        <div style={row}>
+          {people.map((m) => (
+            <UserAvatar key={m.memberId} {...m} />
+          ))}
+          <UserAvatar name="" />
+          <AvatarIdentity name="林夏" label="团队负责人" />
+        </div>
+        <div style={row}>
+          {(['option', 'compact', 'sidebar', 'member', 'large'] as const).map((size) => (
+            <div key={size} style={{ display: 'grid', gap: 10, justifyItems: 'center' }}>
+              <UserAvatar size={size} name="" placeholder />
+              <UserAvatar name="简繁" color="blue" size={size} />
+              <UserAvatar name="WW" color="blue" size={size} />
+            </div>
+          ))}
+        </div>
+        <div style={{ ...row, gap: 40 }}>
+          <AvatarGroup members={members} />
+          <AvatarGroup members={members} overflow="more" selected={show} onMore={() => setShow(!show)} />
+          <AvatarGroup members={members} {...(count < people.length ? { onAdd: () => setCount(count + 1) } : {})} />
+          {show && (
+            <span>
+              {members
+                .slice(3)
+                .map((m) => m.name)
+                .join('、')}
+            </span>
+          )}
+        </div>
+      </div>
+    </Card>
+  );
+}
+
+const hints = ['选择一个团队，查看该团队的工作。', '切换列表和网格视图。', '保存筛选条件，下次可直接使用。'];
+function GuideSamples() {
+  const [step, move] = useState(2);
+  const [closed, setClosed] = useState<string[]>([]);
+  return (
+    <Card title="功能引导" testId="specimen-guidance">
+      <div style={{ ...row, alignItems: 'flex-start', gap: 28, padding: 10 }}>
+        {(['top', 'bottom', 'left', 'right'] as const).map((arrow) => {
+          const close = () => setClosed([...closed, arrow]);
+          if (closed.includes(arrow))
+            return (
+              <Button
+                key={arrow}
+                onClick={() => {
+                  move(2);
+                  setClosed(closed.filter((a) => a !== arrow));
+                }}
+              >
+                重新查看引导
+              </Button>
+            );
+          const progress = { current: step, total: hints.length };
+          if (arrow === 'top')
+            return (
+              <Guidance
+                key={arrow}
+                title="保存视图"
+                onClose={close}
+                primary={{ label: '确认', onClick: close }}
+                secondary={{ label: '取消', onClick: close }}
+              >
+                将当前筛选条件保存为视图。
+              </Guidance>
+            );
+          if (arrow === 'bottom')
+            return (
+              <Guidance
+                key={arrow}
+                title="浏览工作"
+                arrow={arrow}
+                onClose={close}
+                progress={progress}
+                secondary={{ label: '上一步', disabled: step === 1, onClick: () => move(step - 1) }}
+                primary={{
+                  label: step === hints.length ? '完成' : '下一步',
+                  onClick: () => (step === hints.length ? close() : move(step + 1)),
+                }}
+              >
+                {hints[step - 1]}
+              </Guidance>
+            );
+          return (
+            <Guidance
+              key={arrow}
+              title="团队筛选"
+              arrow={arrow}
+              onClose={close}
+              {...(arrow === 'right' ? { progress } : {})}
+            >
+              {hints[0]}
+            </Guidance>
+          );
+        })}
+      </div>
+    </Card>
   );
 }

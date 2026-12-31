@@ -1,3 +1,9 @@
+import { SLIDER_CSS } from './slider-styles.js';
+import { FEEDBACK_CSS } from './feedback-styles.js';
+import { TIME_PICKER_CSS } from './time-picker-styles.js';
+import { GUIDANCE_CSS } from './guidance-styles.js';
+import { AVATAR_CSS } from './avatar-styles.js';
+import { TAG_CSS } from './tag-styles.js';
 import { DATE_PICKER_CSS } from './date-picker-styles.js';
 import { FASRUN_DIALOG_CSS } from './dialog-styles.js';
 import { FASRUN_DRAWER_CSS } from './drawer-styles.js';
@@ -249,73 +255,14 @@ export const FASRUN_TOKENS_CSS = [
   `,
   FASRUN_DIALOG_CSS,
   FASRUN_DRAWER_CSS,
+  GUIDANCE_CSS,
+  AVATAR_CSS,
+  TAG_CSS,
   FASRUN_FORM_CSS,
   DATE_PICKER_CSS,
-  `.fr-slider {
-    --slider-color: #1677ff;
-    position: relative;
-    display: inline-flex;
-    align-items: center;
-    width: 100%;
-    min-width: 18px;
-    height: 28px;
-  }
-  .fr-slider > input[type=range] {
-    position: absolute;
-    inset: 0;
-    width: 100%;
-    height: 100%;
-    margin: 0;
-    padding: 0;
-    opacity: 0;
-    cursor: pointer;
-  }
-  .fr-slider-track {
-    pointer-events: none;
-    width: 100%;
-    height: 6px;
-    box-sizing: border-box;
-    padding: 0 8px;
-    background: var(--fasrun-border-default);
-    border-radius: 999px;
-  }
-  .fr-slider-track > span {
-    position: relative;
-    display: block;
-    height: 100%;
-    background: var(--slider-color);
-  }
-  .fr-slider-track > span::before {
-    content: '';
-    position: absolute;
-    left: -8px;
-    width: 9px;
-    height: 100%;
-    border-radius: 3px 0 0 3px;
-    background: inherit;
-  }
-  .fr-slider-track > span::after {
-    content: '';
-    position: absolute;
-    right: -8px;
-    top: -5px;
-    box-sizing: border-box;
-    width: 16px;
-    height: 16px;
-    border-radius: 50%;
-    background: var(--fasrun-bg-surface);
-    border: 2px solid var(--slider-color);
-  }
-  .fr-slider input:focus-visible + .fr-slider-track > span::after {
-    outline: 2px solid var(--slider-color);
-    outline-offset: 3px;
-  }
-  .fr-slider input:disabled {cursor: not-allowed}
-  .fr-slider input:disabled + .fr-slider-track {opacity: .5}
-  @media (forced-colors: active) {
-    .fr-slider > input[type=range] {opacity: 1}
-    .fr-slider-track {visibility: hidden}
-  }`,
+  SLIDER_CSS,
+  FEEDBACK_CSS,
+  TIME_PICKER_CSS,
   `.fr-progress{position:fixed;top:var(--fasrun-topbar-h);height:2px;left:0;right:0;overflow:hidden;z-index:1500}
 .fr-progress span{display:block;height:100%;width:45%;background:linear-gradient(90deg,transparent,var(--fasrun-brand-500),transparent);animation:fr-flow 1s linear infinite}
 @keyframes fr-flow{from{transform:translateX(-100%)}to{transform:translateX(240%)}}
@@ -403,6 +350,17 @@ span.fr-select-list[role=listbox]{position:fixed;inset:auto;margin:0;box-sizing:
 .fr-toast button{display:inline-flex;align-items:center;min-height:20px;padding:0;flex:none;background:none;border:0;font:inherit;color:inherit;cursor:pointer;text-decoration:underline;text-underline-offset:3px}
 .fr-toast button:focus-visible{outline:2px solid currentColor;outline-offset:2px}
 @media(prefers-reduced-motion:no-preference){.fr-toast{animation:fr-in .2s}}
+.fr-badge{display:inline-flex;box-sizing:border-box;align-items:center;justify-content:center;flex:none;min-width:16px;height:16px;padding-inline:4px;border-radius:999px;background:#f23620;color:white;font:400 12px/1 var(--fasrun-font-sans,sans-serif);font-variant-numeric:tabular-nums;vertical-align:middle;white-space:nowrap}
+.fr-badge[data-size=large]{min-width:20px;height:20px;padding-inline:6px}
+.fr-badge[data-color=gray]{background:#edeef0;color:#575859}
+[data-theme=dark] .fr-badge[data-color=gray]{background:#393940;color:#e1e2e4}
+.fr-badge[data-color=gray]:hover,:is(button,a):is(:hover,:focus-visible)>.fr-badge[data-color=gray]{background:#e5efff;color:#06f}
+.fr-badge[data-color=blue],.fr-badge[data-color=gray][data-selected=true],:is(button,a)>.fr-badge[data-color=gray][data-selected=true]{background:#06f;color:#fff}
+[data-fasrun-page-tabs] .fr-badge{margin-inline-start:6px}
+.fr-loading{display:inline-flex;align-items:center;justify-content:center;gap:5px;vertical-align:middle;color:var(--fasrun-color-text-primary);font-size:14px;font-weight:400;line-height:20px}
+.fr-loading[data-direction=vertical]{flex-direction:column;gap:8px;text-align:center}
+.fr-loading:not([data-size="16"]){font-size:16px;font-weight:500;line-height:24px}
+.fr-loading-indicator{flex:none;display:block;color:var(--fasrun-brand-500,#06f)}
 @media(prefers-reduced-motion:no-preference){.fr-execution-spinner{animation:fr-spin .85s linear infinite}}
 @keyframes fr-spin{to{transform:rotate(360deg)}}
 @keyframes fr-deplete{to{transform:scaleX(0)}}

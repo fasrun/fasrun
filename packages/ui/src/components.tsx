@@ -1,3 +1,4 @@
+import { Badge } from './Badge.js';
 import { Input } from './Input.js';
 import { useFasrunLocale } from './locale.js';
 // Core reusable accessible UI primitives built on --fasrun-* tokens (SF-7 T001, D-1, R-platform-019).
@@ -213,11 +214,7 @@ export function TabBar({ label, tabs, activeKey, onSelect }: TabBarProps) {
             style={{ flex: 'none', height: 48, paddingInline: 10, outlineOffset: -3 }}
           >
             <span>{tab.label}</span>
-            {tab.badgeCount !== undefined ? (
-              <span className="fasrun-tabular-nums" style={{ marginLeft: '6px', fontSize: '12px' }}>
-                {tab.badgeCount}
-              </span>
-            ) : null}
+            {tab.badgeCount !== undefined ? <Badge color="gray" count={tab.badgeCount} selected={selected} /> : null}
           </button>
         );
       })}

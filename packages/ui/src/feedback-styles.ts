@@ -1,0 +1,62 @@
+export const FEEDBACK_CSS = `
+.fr-alert{
+ --stripe:#06f;display:grid;grid-template-columns:16px minmax(0,1fr);gap:10px;align-items:start;
+ background:var(--fasrun-color-surface);color:var(--fasrun-color-text-primary);font-size:14px;line-height:22px;
+ padding:8px 10px;border:1px solid var(--fasrun-border-default);border-inline-start:3px solid var(--stripe);border-radius:3px;
+ overflow-wrap:anywhere
+}
+.fr-alert[data-tone=warning]{--stripe:#f79500}
+.fr-alert[data-tone=danger]{--stripe:#f23620}
+.fr-alert>svg{color:var(--stripe);margin-top:3px}
+.fr-meter{
+ --rail:#dfe1e4;color:#06f;display:inline-flex;box-sizing:border-box;align-items:center;vertical-align:middle;gap:10px;
+ width:100%;font-size:14px;line-height:20px;font-variant-numeric:tabular-nums
+}
+[data-theme=dark] .fr-meter{--rail:#44454e}
+.fr-meter:is([data-status=success],[data-color=green]){color:#00ad68}
+.fr-meter[data-status=failed]{color:#f23620}
+.fr-meter-rail,.fr-meter-rail>span{display:block;height:6px;border-radius:999px}
+.fr-meter-rail{flex:1;background:var(--rail)}
+.fr-meter-rail>span{background:currentColor;height:100%}
+.fr-meter[data-size=large] .fr-meter-rail{height:8px}
+.fr-meter-number{color:var(--fasrun-color-text-primary)}
+.fr-meter-mark{width:14px;height:14px}
+.fr-meter[data-shape=circle]{display:inline-grid;place-items:center;width:88px;aspect-ratio:1;gap:0}
+.fr-meter[data-shape=circle][data-size=large]{width:112px;font-size:16px}
+.fr-meter[data-shape=circle]>*{grid-area:1/1}
+.fr-meter-ring{width:100%;height:100%}
+.fr-meter[data-shape=circle] .fr-meter-mark{width:40%;height:40%}
+.fr-switch{position:relative;display:inline-flex;vertical-align:middle;width:28px;height:16px;flex:none}
+.fr-switch>input[type=checkbox]{position:absolute;inset:0;margin:0;opacity:0;width:100%;height:100%;cursor:pointer;z-index:1}
+.fr-switch>input:disabled{cursor:not-allowed}
+.fr-switch>span{display:block;background:#87888a;border-radius:99px;width:100%;padding:2px;box-sizing:border-box}
+.fr-switch>span>span{display:grid;place-items:center;width:12px;height:12px;border-radius:50%;background:#fff}
+.fr-switch>input:checked+span{background:#00ad68}
+.fr-switch>input:checked+span>span{transform:translateX(12px)}
+.fr-switch>input:enabled:hover+span{background:#a6a7a9}
+.fr-switch>input:enabled:checked:hover+span{background:#26bf85}
+.fr-switch>input:disabled+span{opacity:.5}
+.fr-switch>input:focus-visible+span{outline:2px solid var(--fasrun-brand-500);outline-offset:2px}
+.fr-switch .fr-loading-indicator{width:10px;height:10px;color:#87888a}
+.fr-switch>input:checked+span svg{color:#00ad68}
+@media(prefers-reduced-motion:no-preference){
+.fr-switch>span>span{transition:transform .16s}
+.fr-meter-rail>span{transition:width .2s}
+.fr-meter-ring circle{transition:stroke-dashoffset .2s}
+}
+.fr-textarea{display:inline-grid;align-self:start;position:relative;width:100%;min-width:0;vertical-align:top}
+.fr-textarea>textarea{
+ font:inherit;font-size:14px;line-height:22px;box-sizing:border-box;padding:7px 9px;resize:vertical;overflow:auto;
+ min-height:38px;width:100%;border:1px solid var(--fr-input-border,#bfc0c2);border-radius:3px;
+ background:var(--fasrun-color-surface);color:var(--fasrun-color-text-primary);scrollbar-width:thin
+}
+.fr-textarea[data-clearable]>textarea{padding-inline-end:34px}
+.fr-textarea>textarea:enabled:is(:hover,:focus){border-color:#06f}
+.fr-textarea>textarea:focus{outline:none;box-shadow:0 0 0 2px #0066ff33}
+.fr-textarea>textarea[aria-invalid=true]:enabled{border-color:#f23620;caret-color:#f23620}
+.fr-textarea>textarea[aria-invalid=true]:focus{box-shadow:0 0 0 2px #f2362033}
+.fr-textarea>textarea:disabled{background:var(--fasrun-bg-subtle);color:var(--fasrun-color-text-muted);cursor:not-allowed;resize:none}
+.fr-textarea>button{visibility:hidden;position:absolute;right:14px;top:10px;display:grid;place-items:center;border-radius:50%;width:13px;height:13px;background:#87888a;color:white;cursor:pointer;border:0;padding:0}
+.fr-textarea:is(:hover,:focus-within)>textarea:enabled+button{visibility:visible}
+.fr-textarea>small{justify-self:end;font-size:12px;color:var(--fasrun-color-text-muted)}
+`;

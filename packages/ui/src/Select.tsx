@@ -12,7 +12,8 @@ import {
   type CSSProperties,
 } from 'react';
 import { UserAvatar } from './UserAvatar.js';
-import { Check, ChevronDown, Loader2, X } from './icons.js';
+import { LoadingIndicator } from './Loading.js';
+import { Check, ChevronDown, X } from './icons.js';
 
 interface SelectProps {
   children: ReactNode;
@@ -72,11 +73,7 @@ export function Select({
 }: SelectProps) {
   const id = useId();
   const disabled = disabledProp || loading;
-  const indicator = loading ? (
-    <Loader2 className="fr-execution-spinner" size={16} aria-hidden="true" />
-  ) : showArrow ? (
-    <ChevronDown size={14} aria-hidden="true" />
-  ) : null;
+  const indicator = loading ? <LoadingIndicator /> : showArrow ? <ChevronDown size={14} aria-hidden="true" /> : null;
   const button = useRef<HTMLButtonElement>(null);
   const input = useRef<HTMLInputElement>(null);
   const [query, filter] = useState('');

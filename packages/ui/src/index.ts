@@ -1,4 +1,20 @@
-export { Slider } from './Slider.js';
+export { Badge, type BadgeProps } from './Badge.js';
+export { Guidance, type GuidanceProps } from './Guidance.js';
+export { Tag, TAG_COLORS, type TagColor, type TagProps } from './Tag.js';
+export { AvatarGroup, AvatarIdentity, type AvatarGroupProps } from './AvatarGroup.js';
+export { Loading, type LoadingProps } from './Loading.js';
+export { Alert, type AlertProps } from './Alert.js';
+export { Progress, type ProgressProps } from './Progress.js';
+export { Switch, type SwitchProps } from './Switch.js';
+export { Textarea, type TextareaProps } from './Textarea.js';
+export {
+  TimePicker,
+  TimeRangePicker,
+  type TimePickerProps,
+  type TimeRangePickerProps,
+  type TimeRange,
+} from './TimePicker.js';
+export { Slider, type SliderProps, type SliderRange } from './Slider.js';
 export {
   DatePicker,
   DateRangePicker,
@@ -8,7 +24,7 @@ export {
 } from './DatePicker.js';
 export { NumberInput, type NumberInputProps } from './NumberInput.js';
 export { Input, type InputProps } from './Input.js';
-export { UserAvatar, type UserAvatarProps } from './UserAvatar.js';
+export { UserAvatar, AVATAR_COLORS, type UserAvatarProps } from './UserAvatar.js';
 export { overflowTooltip } from './overflowTooltip.js';
 export { TicketBadge, type TicketReference } from './TicketBadge.js';
 export { animateDrawerExit } from './drawer-motion.js';

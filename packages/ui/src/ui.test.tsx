@@ -8,6 +8,19 @@ import { describe, expect, it, vi } from 'vitest';
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 import {
+  Loading,
+  Alert,
+  Progress,
+  Slider,
+  Switch,
+  Textarea,
+  TimePicker,
+  TimeRangePicker,
+  Tag,
+  AvatarIdentity,
+  AvatarGroup,
+  Badge,
+  Guidance,
   ToastStack,
   animateDrawerExit,
   overflowTooltip,
@@ -778,6 +791,266 @@ describe('Calendar pickers', () => {
       click('2026-12-28');
       click('2026-12-28');
       expect(change).toHaveBeenLastCalledWith(['2026-12-28', '2026-12-28']);
+    } finally {
+      unmount();
+    }
+  });
+});
+
+it('renders the five loading sizes with independent gradients and accessible labels', () => {
+  const { container, unmount } = renderElement(
+    <>
+      <Loading />
+      <Loading size={32} />
+      <Loading direction="vertical" />
+      <Loading direction="vertical" size={32} />
+      <Loading direction="vertical" size={48} label="正在加载" />
+    </>,
+  );
+  try {
+    const indicators = [...container.querySelectorAll('[role=status]')];
+    expect(
+      indicators.map((e) => [e.getAttribute('data-direction'), e.querySelector('svg')?.getAttribute('width')]),
+    ).toEqual([
+      ['horizontal', '16'],
+      ['horizontal', '32'],
+      ['vertical', '16'],
+      ['vertical', '32'],
+      ['vertical', '48'],
+    ]);
+    expect(indicators[4]?.textContent).toBe('正在加载');
+    expect(new Set(indicators.map((e) => e.querySelector('path')?.getAttribute('stroke'))).size).toBe(5);
+  } finally {
+    unmount();
+  }
+});
+
+it('distinguishes read-only tags, disabled controls and removable invalid options', () => {
+  const remove = vi.fn(),
+    toggle = vi.fn();
+  const { container, unmount } = renderElement(
+    <>
+      <Tag color="purple" appearance="dark">
+        标签
+      </Tag>
+      <Tag variant="system" onClick={toggle}>
+        状态
+      </Tag>
+      <Tag variant="selector">只读</Tag>
+      <Tag variant="selector" disabled onRemove={remove}>
+        禁用
+      </Tag>
+      <Tag variant="selector" invalid avatar={{ name: 'Wendy' }} onRemove={remove}>
+        失效
+      </Tag>
+    </>,
+  );
+  try {
+    expect(container.querySelector('[data-invalid] [data-user-avatar]')?.textContent).toBe('W');
+    expect(container.querySelectorAll('button')).toHaveLength(3);
+    act(() => container.querySelectorAll('button').forEach((button) => button.click()));
+    expect(remove).toHaveBeenCalledTimes(1);
+    expect(toggle).toHaveBeenCalledTimes(1);
+  } finally {
+    unmount();
+  }
+});
+
+it('uses compact initials, displays avatar details and exposes overflow and add controls', () => {
+  const more = vi.fn(),
+    add = vi.fn();
+  const { container, unmount } = renderElement(
+    <>
+      <AvatarIdentity name="张三" label="负责人" />
+      <UserAvatar size="compact" name="张三" />
+      <UserAvatar size="large" name="WW" />
+      <AvatarGroup
+        members={['甲', '乙', '丙', '丁', '戊', '己'].map((name) => ({ name }))}
+        onMore={more}
+        selected
+        onAdd={add}
+      />
+    </>,
+  );
+  try {
+    expect(container.querySelector('small')?.textContent).toBe('负责人');
+    expect(container.querySelector('[data-user-avatar=compact]')?.textContent).toBe('三');
+    expect(container.querySelector<HTMLElement>('[data-user-avatar=large]')?.style.width).toBe('96px');
+    expect(container.querySelectorAll('[role=group] [data-user-avatar]')).toHaveLength(3);
+    expect(container.querySelector('[aria-pressed=true]')?.textContent).toBe('+3');
+    expect(container.querySelector('[role=tooltip]')?.textContent).toBe('剩余 3 个协作者');
+    act(() => container.querySelectorAll('button').forEach((button) => button.click()));
+    expect(more).toHaveBeenCalledTimes(1);
+    expect(add).toHaveBeenCalledTimes(1);
+  } finally {
+    unmount();
+  }
+});
+
+it('caps badge counts without losing full values or zero', () => {
+  const { container, unmount } = renderElement(
+    <>
+      <Badge count={0} />
+      <Badge count={100} />
+      <Badge color="blue" size="large" count={99} />
+      <Badge color="gray" selected count={10000} />
+    </>,
+  );
+  try {
+    expect([...container.querySelectorAll('.fr-badge')].map((b) => b.textContent)).toEqual(['0', '99+', '99', '9999+']);
+    expect(container.querySelector('[data-selected=true]')?.getAttribute('title')).toBe('10000');
+  } finally {
+    unmount();
+  }
+});
+
+it('supports guidance navigation, close, Escape and a footer-free hint', () => {
+  const close = vi.fn(),
+    next = vi.fn(),
+    prev = vi.fn();
+  const { container, unmount } = renderElement(
+    <>
+      <Guidance
+        title="第一步"
+        arrow="left"
+        onClose={close}
+        progress={{ current: 1, total: 2 }}
+        primary={{ label: '继续', onClick: next }}
+        secondary={{ label: '返回', onClick: prev, disabled: true }}
+      >
+        内容
+      </Guidance>
+      <Guidance title="说明" onClose={close}>
+        提示
+      </Guidance>
+    </>,
+  );
+  try {
+    expect(container.querySelectorAll('footer')).toHaveLength(1);
+    expect(container.querySelector('footer span')?.textContent).toBe('1/2');
+    act(() => {
+      container.querySelectorAll<HTMLButtonElement>('footer button').forEach((button) => button.click());
+      const x = container.querySelector<HTMLButtonElement>('[aria-label="关闭引导"]')!;
+      x.click();
+      x.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+    });
+    expect(next).toHaveBeenCalledOnce();
+    expect(prev).not.toHaveBeenCalled();
+    expect(close).toHaveBeenCalledTimes(2);
+  } finally {
+    unmount();
+  }
+});
+
+describe('Shared form controls and feedback', () => {
+  it('distinguishes informational notes from urgent messages and exposes bounded progress', () => {
+    const { container, unmount } = renderElement(
+      <>
+        <Alert>说明</Alert>
+        <Alert tone="warning">警示</Alert>
+        <Alert tone="danger">危险</Alert>
+        <Progress aria-label="准备" value={-2} />
+        <Progress aria-label="执行" shape="circle" display="percent" value={25} />
+        <Progress aria-label="失败" status="failed" display="icon" value={105} />
+      </>,
+    );
+    try {
+      expect(container.querySelectorAll('[role=note] svg')).toHaveLength(2);
+      expect(container.querySelector('[role=alert]')?.textContent).toBe('危险');
+      const bars = Array.from(container.querySelectorAll('[role=progressbar]'));
+      expect(bars.map((b) => b.getAttribute('aria-valuenow'))).toEqual(['0', '25', '100']);
+      expect(bars[1]?.textContent).toBe('25%');
+      expect(bars[1]?.querySelector('circle:last-child')?.getAttribute('stroke-dashoffset')).toBe('75');
+      expect(bars[2]?.getAttribute('aria-valuetext')).toContain('失败');
+    } finally {
+      unmount();
+    }
+  });
+  it('keeps busy switches locked and clears textarea via a native input event', () => {
+    const changed = vi.fn();
+    const { container, unmount } = renderElement(
+      <>
+        <Switch loading defaultChecked onChange={changed} />
+        <Switch onChange={changed} />
+        <Textarea clearable showCount maxLength={8} defaultValue="测试" />
+      </>,
+    );
+    try {
+      const [busy, free] = container.querySelectorAll<HTMLInputElement>('[role=switch]');
+      expect(busy?.disabled).toBe(true);
+      act(() => {
+        free!.click();
+      });
+      expect(changed).toHaveBeenCalledTimes(1);
+      expect(container.querySelector('small')?.textContent).toBe('2/8');
+      act(() => container.querySelector('button')!.click());
+      expect(container.querySelector('textarea')?.value).toBe('');
+      expect(container.querySelector('small')?.textContent).toBe('0/8');
+    } finally {
+      unmount();
+    }
+  });
+  function enter(el: HTMLInputElement, value: string) {
+    act(() => {
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(el, value);
+      el.dispatchEvent(new Event('input', { bubbles: true }));
+    });
+  }
+  it('clamps each slider handle to its neighbour and snaps number edits to steps', () => {
+    const change = vi.fn();
+    const { container, unmount } = renderElement(
+      <Slider range value={[20, 60]} onValueChange={change} step={5} inputPosition="right" aria-label="范围" />,
+    );
+    try {
+      const [low, high] = container.querySelectorAll<HTMLInputElement>('input[type=range]');
+      enter(low!, '85');
+      expect(change).toHaveBeenLastCalledWith([60, 60]);
+      enter(high!, '5');
+      expect(change).toHaveBeenLastCalledWith([20, 20]);
+      enter(container.querySelector<HTMLInputElement>('input[type=number]')!, '32');
+      expect(change).toHaveBeenLastCalledWith([30, 60]);
+    } finally {
+      unmount();
+    }
+  });
+  it('confirms time column choices and cancels an invalid draft on Escape', () => {
+    const change = vi.fn();
+    const { container, unmount } = renderElement(<TimePicker value="08:42" onValueChange={change} />);
+    try {
+      const field = container.querySelector('input')!;
+      act(() => field.focus());
+      act(() => container.querySelector<HTMLButtonElement>('[aria-label="时 09"]')!.click());
+      expect(change).not.toHaveBeenCalled();
+      act(() => container.querySelector<HTMLButtonElement>('.fr-time-actions button:last-child')!.click());
+      expect(change).toHaveBeenCalledWith('09:42');
+      act(() => field.click());
+      enter(field, '24:81');
+      expect(container.querySelector<HTMLButtonElement>('.fr-time-actions button:last-child')?.disabled).toBe(true);
+      act(() => {
+        field.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+      });
+      expect(field.value).toBe('08:42');
+      expect(container.querySelector('[role=dialog]')).toBeNull();
+      expect(change).toHaveBeenCalledTimes(1);
+    } finally {
+      unmount();
+    }
+  });
+  it('commits both ends of a time range together, including seconds', () => {
+    const change = vi.fn();
+    const { container, unmount } = renderElement(<TimeRangePicker value={['', '']} onValueChange={change} />);
+    try {
+      const [start, end] = container.querySelectorAll('input');
+      const confirm = () =>
+        act(() => container.querySelector<HTMLButtonElement>('.fr-time-actions button:last-child')!.click());
+      act(() => start!.focus());
+      enter(start!, '22:08:23');
+      confirm();
+      expect(document.activeElement).toBe(end);
+      expect(change).not.toHaveBeenCalled();
+      enter(end!, '22:30:00');
+      confirm();
+      expect(change).toHaveBeenCalledWith(['22:08:23', '22:30:00']);
     } finally {
       unmount();
     }
