@@ -121,7 +121,7 @@
   gap: 18px;
   font-size: 14px;
 }
-.ep-policy :is(header, nav, footer, label, .ep-note, .ep-tags) {
+.ep-policy :is(header, nav, footer, label, .ep-tags) {
   display: flex;
   align-items: center;
   gap: 10px;
@@ -138,7 +138,12 @@
   color: var(--brand-600, #225ee7);
   cursor: pointer;
 }
-.ep-policy .ep-note {
+.ep-note {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: center;
+  gap: 10px;
+  font-size: 14px;
   padding: 11px 14px;
   border: 1px solid var(--fasrun-border-default);
   border-left: 3px solid var(--brand-600, #225ee7);

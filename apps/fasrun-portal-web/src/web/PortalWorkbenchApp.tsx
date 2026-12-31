@@ -2420,8 +2420,6 @@ function Workspace({
             getBudgetsProps: () => ({
               team: !!pageSession.teamId,
               canManageBudgets: adminRef.current.data?.permissions.has('budget.manage') ?? false,
-              onOpenCostDetails: () =>
-                navigate('/insights/costs?team=' + encodeURIComponent(pageSession.teamId ?? 'all')),
               onUpdatePolicy: async (id, changes) => {
                 const policy = adminRef.current.data?.admin.budgets?.find((p) => p.id === id);
                 if (!policy) throw new Error('预算策略已变更，请刷新重试。');

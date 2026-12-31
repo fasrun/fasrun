@@ -83,6 +83,7 @@ describe('@fasrun/plugin-governance-web C5/C6/C7/C8', () => {
       </FasrunThemeProvider>,
     );
     try {
+      expect(container.querySelector('[data-testid="c6-readonly-badge"]')).toBeNull();
       expect(container.querySelector('[data-testid="c6-personal-sub-card"]')).toBeNull();
       expect(container.querySelector('table[aria-label="分层预算策略"]')?.textContent).toContain('预警阈值');
       // Attempt setting team limit ($3000) above org parent limit ($2500) -> blocked
@@ -425,16 +426,17 @@ it('reports broken chains and request failures through the global toast and allo
   }
 });
 
-it('allows a budget reader to open live costs independently of editing', () => {
-  const open = vi.fn();
-  const { container, unmount } = renderElement(
-    <AdminBudgetsPage canManageBudgets={false} policies={[]} onOpenCostDetails={open} />,
-  );
+it('shows read-only budget guidance without a cost link', () => {
+  const { container, unmount } = renderElement(<AdminBudgetsPage canManageBudgets={false} policies={[]} />);
   try {
-    act(() =>
-      [...container.querySelectorAll('button')].find((b) => b.textContent?.includes('查看实时成本明细'))!.click(),
-    );
-    expect(open).toHaveBeenCalledOnce();
+    const badge = container.querySelector('h1 + [data-testid="c6-readonly-badge"]');
+    expect(badge?.textContent).toBe('仅查看');
+    expect(badge?.getAttribute('title')).toContain('预算管理员');
+    expect(container.querySelector('h1 svg')).toBeNull();
+    const note = container.querySelector('header + .ep-note');
+    expect(note?.querySelector('svg')).toBeTruthy();
+    expect(note?.textContent).toContain('个人订阅独立统计，不计入金额');
+    expect(container.querySelector('header button, header a')).toBeNull();
   } finally {
     unmount();
   }

@@ -67,18 +67,12 @@ export function createGovernanceWebPlugin(options: CreateGovernanceWebPluginOpti
         path: '/admin/budgets',
         title: '预算与成本',
         requiredPermissions: ['cost.view'],
-        render: (ctx) => {
-          const { onOpenCostDetails, ...props } = options.getBudgetsProps?.() ?? {};
-          return (
-            <AdminBudgetsPage
-              canManageBudgets={ctx.effectivePermissions.has('budget.manage')}
-              {...props}
-              {...(ctx.hasPermission('insight.usage_view')
-                ? { onOpenCostDetails: onOpenCostDetails ?? (() => ctx.navigate('/insights/costs')) }
-                : {})}
-            />
-          );
-        },
+        render: (ctx) => (
+          <AdminBudgetsPage
+            canManageBudgets={ctx.effectivePermissions.has('budget.manage')}
+            {...options.getBudgetsProps?.()}
+          />
+        ),
       }),
       createNavItemExtension({
         id: 'governance.nav.platform.audit',

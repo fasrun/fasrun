@@ -282,7 +282,16 @@ describe('TC-UI-004 team execution policy visibility & accessibility', () => {
       );
       try {
         expect(container.querySelector('[data-testid="page-admin-execution-policy"]')).toBeTruthy();
-        expect(container.querySelector('[data-nav-item-id="orchestration.nav.admin.execution-policy"]')).toBeTruthy();
+        const nav = container.querySelector('.team-config-nav')!;
+        const governance = nav
+          .querySelector('[data-nav-item-id="orchestration.nav.admin.execution-policy"]')!
+          .closest('section')!;
+        expect(governance.querySelector('.team-config-group')?.textContent).toBe('团队治理');
+        const labels = [...governance.querySelectorAll('[data-nav-item-id]')].map((item) => item.textContent);
+        expect(labels[0]).toBe('执行策略');
+        if (role !== 'operator') expect(labels[1]).toBe('主动工作');
+        expect(nav.textContent).not.toContain('执行管理');
+        expect(nav.textContent).not.toContain('团队使用洞察');
         expect(
           container.querySelectorAll(
             '[data-nav-item-id$=".admin.dispatch"],[data-nav-item-id$=".admin.traces"],[data-nav-item-id$=".admin.nodes"]',

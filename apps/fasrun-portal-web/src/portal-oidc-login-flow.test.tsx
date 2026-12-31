@@ -279,7 +279,7 @@ it('opens organization settings separately and keeps platform and team navigatio
         '邮件设置',
         '短信设置',
       ],
-      ['团队信息', '团队权限', '成员管理', '用户组', '执行策略', '主动工作', '自动合并规则', '团队预算'],
+      ['团队信息', '团队权限', '成员管理', '用户组', '执行策略', '主动工作', '自动合并规则', '预算策略'],
     ].entries()) {
       if (index) act(() => el.querySelector<HTMLButtonElement>('[data-testid=config-trigger]')!.click());
       const link = el.querySelectorAll<HTMLAnchorElement>('.config-links a')[index]!;
@@ -577,7 +577,7 @@ it('filters team settings, edits the active team and refreshes its scope label',
     act(() => el.querySelector<HTMLButtonElement>('[aria-label="全部展开"]')!.click());
     expect(el.querySelectorAll('.team-config-group[aria-expanded=false]')).toHaveLength(0);
     act(() => input('[aria-label="搜索配置项"]', '策略'));
-    expect(nav()).toEqual(['执行策略']);
+    expect(nav()).toEqual(['执行策略', '预算策略']);
     act(() => input('[aria-label="搜索配置项"]', '节点'));
     expect(nav()).toEqual([]);
     act(() => input('[aria-label="搜索配置项"]', ''));

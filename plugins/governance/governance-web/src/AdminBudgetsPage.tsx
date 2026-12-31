@@ -1,14 +1,12 @@
-import { Input, Select, ShieldCheck } from '@fasrun/ui';
 // C6 Budgets & Costs Page: Hierarchical budgets, warn_only/hard_limit, parent>=child validation, personal subscription zero-money display (SF-8 T011, D-9, R-governance-001, TC-UI-006).
 import { Fragment, useState, type FormEvent } from 'react';
 import type { BudgetMode, BudgetScopeType } from '@fasrun/plugin-governance-common';
-import { AlertTriangle, Button, CheckCircle2, SlidersHorizontal } from '@fasrun/ui';
+import { AlertTriangle, Button, CheckCircle2, Info, Input, Select } from '@fasrun/ui';
 import type { BudgetPolicyView } from './types.js';
 import { XINGHE_BUDGET_POLICIES } from './xinghe-governance-data.js';
 
 export interface AdminBudgetsPageProps {
   readonly team?: boolean;
-  readonly onOpenCostDetails?: () => void;
   readonly policies?: readonly BudgetPolicyView[];
   readonly readOnlyReason?: string;
   readonly canManageBudgets?: boolean;
@@ -36,7 +34,6 @@ function formatUsd(amount: number): string {
 
 export function AdminBudgetsPage({
   team,
-  onOpenCostDetails,
   policies: initialPolicies,
   readOnlyReason,
   canManageBudgets = true,
@@ -130,58 +127,29 @@ export function AdminBudgetsPage({
 
   return (
     <div data-testid="page-admin-budgets" style={{ display: 'grid', gap: 'var(--fasrun-space-4)' }}>
-      <header
-        style={{
-          display: 'flex',
-          justifyContent: 'space-between',
-          alignItems: 'center',
-          flexWrap: 'wrap',
-          gap: '12px',
-        }}
-      >
-        <div>
-          <h1
-            style={{
-              margin: 0,
-              fontSize: '20px',
-              fontWeight: 700,
-              display: 'inline-flex',
-              alignItems: 'center',
-              gap: '8px',
-            }}
-          >
-            <SlidersHorizontal size={20} aria-hidden="true" />
-            <span>{team ? '团队预算策略' : '组织预算策略'}</span>
-          </h1>
-          <p style={{ margin: '4px 0 0', fontSize: '13px', color: 'var(--fasrun-color-text-secondary)' }}>
-            治理视角：配置组织、团队与项目的分层预算红线、自动降级与超限放行策略。个人订阅独立统计，不计入金额。
-          </p>
-        </div>
-        {onOpenCostDetails && (
-          <Button variant="ghost" onClick={onOpenCostDetails}>
-            查看实时成本明细 ↗
-          </Button>
-        )}
-        {!canManageBudgets ? (
+      <header style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+        <h1 style={{ margin: 0, fontSize: '20px', fontWeight: 700 }}>{team ? '团队预算策略' : '组织预算策略'}</h1>
+        {!canManageBudgets && (
           <span
             data-testid="c6-readonly-badge"
+            title={readOnlyReason ?? '修改限额需预算管理员权限'}
             style={{
-              display: 'inline-flex',
-              alignItems: 'center',
-              gap: '6px',
-              padding: '5px 10px',
-              borderRadius: 'var(--fasrun-radius-full)',
-              border: '1px solid var(--fasrun-color-border)',
-              backgroundColor: 'var(--fasrun-color-surface-elevated)',
+              padding: '2px 6px',
+              borderRadius: 'var(--fasrun-radius, 3px)',
+              backgroundColor: 'var(--fasrun-color-warning-bg)',
+              color: 'var(--fasrun-color-warning)',
               fontSize: '12px',
-              color: 'var(--fasrun-color-text-secondary)',
+              whiteSpace: 'nowrap',
             }}
           >
-            <ShieldCheck size={14} aria-hidden="true" />
-            <span>{readOnlyReason ?? '当前角色仅具成本查看权限（修改限额需预算管理员）'}</span>
+            仅查看
           </span>
-        ) : null}
+        )}
       </header>
+      <p className="ep-note">
+        <Info size={16} aria-hidden="true" />
+        治理视角：配置组织、团队与项目的分层预算红线、自动降级与超限放行策略。个人订阅独立统计，不计入金额。
+      </p>
       {savedMessage ? (
         <div
           role="status"

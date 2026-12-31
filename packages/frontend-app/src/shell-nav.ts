@@ -91,13 +91,13 @@ const items: readonly [string, string, keyof typeof icons | ReturnType<typeof sh
   ['/admin/member-security', '账号和成员', shellIcon('shieldCheck')],
   ['/admin/user-groups', '账号与成员', shellIcon('users')],
   ['/admin/execution-governance', '执行管理', shellIcon('grid')],
-  ['/admin/execution-policy', '执行管理', shellIcon('grid')],
   ['/admin/security-policies', '治理与安全', shellIcon('shieldCheck')],
   ['/admin/env-templates', '治理与安全', shellIcon('terminal')],
   ['/admin/integrations', '治理与安全', 'Plug'],
   ['/admin/credentials', '治理与安全', shellIcon('shieldCheck')],
   ['/admin/open-access', '治理与安全', 'Network'],
   ['/admin/proactive-governance', '治理与安全', shellIcon('inbox')],
+  ['/admin/execution-policy', '团队治理', shellIcon('grid')],
   ['/admin/proactive', '治理与安全', shellIcon('inbox')],
   ['/admin/merge-rules', '治理与安全', shellIcon('gitMerge')],
   ['/admin/budgets', '治理与安全', shellIcon('coin')],
@@ -150,14 +150,13 @@ const anchors: Record<string, string> = { 库: 'library', 洞察: 'insights', �
 export function groupShellNav(visible: readonly NavItemExtension[], team = false) {
   const teamLabels: Record<string, string> = {
     '/admin/members': '成员管理',
-    '/admin/budgets': '团队预算',
+    '/admin/budgets': '预算策略',
   };
   const teamGroups: Record<string, string> = {
     '/admin/info': '团队配置',
     '/admin/permissions': '团队配置',
     '/admin/members': '账号与成员',
     '/admin/user-groups': '账号与成员',
-    '/admin/execution-policy': '执行管理',
   };
   const sorted = visible
     .filter(

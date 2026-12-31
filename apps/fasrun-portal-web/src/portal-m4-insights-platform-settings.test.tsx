@@ -251,32 +251,12 @@ it.each(
     window.history.replaceState(null, '', before);
   }
 });
-it.each([['/admin/team/budgets', '查看实时成本明细', '/insights/costs']])(
-  'returns from %s to the matching workbench destination',
-  (path, label, destination) => {
-    const before = window.location.href;
-    window.history.replaceState(null, '', path + '?org=prior&team=prior');
-    const { container, unmount } = renderApp(
-      <PortalWorkbenchApp initialPath={path} rolePreset="org_admin" syncBrowserUrl />,
-    );
-    try {
-      const button = [...container.querySelectorAll('button')].find((b) => b.textContent?.includes(label));
-      expect(button).toBeDefined();
-      act(() => button!.click());
-      expect(window.location.pathname).toBe(destination);
-      expect(new URLSearchParams(window.location.search).has('org')).toBe(false);
-      expect(new URLSearchParams(window.location.search).has('team')).toBe(false);
-    } finally {
-      unmount();
-      window.history.replaceState(null, '', before);
-    }
-  },
-);
-
-it('hides personal consumption for the budget-only role', () => {
-  const { container, unmount } = renderApp(
-    <PortalWorkbenchApp initialPath="/admin/budgets" rolePreset="budget_admin" />,
-  );
+it.each([
+  ['/admin/team/budgets', 'org_admin'],
+  ['/admin/budgets', 'org_admin'],
+  ['/admin/budgets', 'budget_admin'],
+] as const)('keeps live cost navigation out of %s for %s', (path, role) => {
+  const { container, unmount } = renderApp(<PortalWorkbenchApp initialPath={path} rolePreset={role} />);
   try {
     expect(container.querySelector('[data-testid=page-admin-budgets]')).toBeTruthy();
     expect(container.textContent).not.toContain('查看实时成本明细');
