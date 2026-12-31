@@ -79,7 +79,14 @@ export interface AdminData {
 
 function adminScope(session: PortalAuthSession, get: Get) {
   const { orgId, teamId, orgName } = session;
-  const teams = session.scopes.adminScopes.find((o) => o.orgId === orgId)?.teams ?? [];
+  const teams = [
+    ...new Map(
+      [
+        ...(session.scopes.adminScopes.find((o) => o.orgId === orgId)?.teams ?? []),
+        ...(session.scopes.workbenchScopes.find((o) => o.orgId === orgId)?.teams ?? []),
+      ].map((team) => [team.teamId, team]),
+    ).values(),
+  ];
   const label = (id: string) => (id === orgId ? orgName : (teams.find((t) => t.teamId === id)?.name ?? id));
   const team = teamId ? '?teamId=' + encodeURIComponent(teamId) : '';
   const governance = '/api/governance/v1/',

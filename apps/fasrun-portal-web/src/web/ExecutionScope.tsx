@@ -31,7 +31,7 @@ export function useExecutionScope(
   const key = JSON.stringify([base.orgId, base.teamId, base.user.memberId, path, revision, query]);
   const [selection, setSelection] = useState<{ key: string; id: string }>();
   const params = new URLSearchParams(sync ? window.location.search : query);
-  const requested = selection?.key === key ? selection.id : params.get('team');
+  const requested = !sync && selection?.key === key ? selection.id : params.get('team');
   const selected = teams.find((t) => t.teamId === requested);
   const canChoose = wide || teams.length > 1;
   const teamId = enabled ? (selected?.teamId ?? (requested === 'all' && canChoose ? null : base.teamId)) : base.teamId;

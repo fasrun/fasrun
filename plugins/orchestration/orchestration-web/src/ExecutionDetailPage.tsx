@@ -216,7 +216,7 @@ function Execution({
             <button
               className="btn btn-outline btn-sm"
               data-testid="exec-open-trace-btn"
-              onClick={() => actions.onOpenTraceForWork(e.workKey, e.traceId)}
+              onClick={() => actions.onOpenTraceForWork(e.workId, e.traceId, e.teamId)}
             >
               <Activity size={14} />
               查看调用链路

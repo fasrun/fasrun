@@ -761,6 +761,29 @@ function effectivePermissions(session: PortalAuthSession, access: MemberPermissi
   return new Set(access.effective.permissions.filter((p) => p.allowed).map((p) => p.permission));
 }
 
+// Multiple memberships grant navigation capabilities. A write still needs authorization for its target team.
+async function workbenchPermissions(
+  session: PortalAuthSession,
+  access: MemberPermissionsResponse,
+  request: ReturnType<typeof scopedRequest>,
+  signal: AbortSignal,
+  scopes = session.scopes,
+) {
+  const direct = effectivePermissions(session, access);
+  if (session.teamId !== null || access.effective.roles?.length !== 0) return direct;
+  const org = scopes.workbenchScopes.find((o) => o.orgId === session.orgId && o.memberId === session.user.memberId);
+  if (!org?.teams.length) return direct;
+  const grants = await Promise.all(
+    org.teams.map(async ({ teamId }) =>
+      effectivePermissions(
+        session,
+        await request<MemberPermissionsResponse>(me + 'permissions?teamId=' + encodeURIComponent(teamId), signal),
+      ),
+    ),
+  );
+  return new Set(grants.flatMap((p) => [...p]));
+}
+
 function workRows(
   session: PortalAuthSession,
   member: string,
@@ -995,7 +1018,7 @@ const createPortalApi = (request: ReturnType<typeof scopedRequest>) => ({
         ? loadObservations(request, session, signal).catch(() => current.proactiveObservations)
         : undefined,
     ]);
-    const permissions = effectivePermissions(session, access);
+    const permissions = await workbenchPermissions(session, access, request, signal);
     if (permissions.size !== current.permissions.size || [...permissions].some((p) => !current.permissions.has(p)))
       throw Error('权限已更改，请刷新页面。');
     return {
@@ -1122,7 +1145,9 @@ const createPortalApi = (request: ReturnType<typeof scopedRequest>) => ({
       path === '/knowledge' && team ? get<MemberPermissionsResponse>(me + 'permissions') : undefined,
     ]);
     if (profile.member.orgId !== session.orgId) throw Error('组织范围已更改，请刷新页面。');
-    const permissions = effectivePermissions(session, access);
+    const permissions = path.startsWith('/admin/')
+      ? effectivePermissions(session, access)
+      : await workbenchPermissions(session, access, request, signal, scopes);
     const governance = path === '/admin/security-policies' && permissions.has('policy.propose');
     const view = permissions.has('work.view');
     const repoPage = ['/repos', '/knowledge'].includes(path);

@@ -317,7 +317,7 @@ export interface OrchestrationStateSnapshot {
 export interface OrchestrationActions {
   readonly onOpenWorkDetail: (workId: string, initialTab?: 'spec' | 'plan' | 'executions' | 'review') => void;
   readonly onOpenExecutionDetail: (executionId: string) => void;
-  readonly onOpenTraceForWork: (workKey: string, traceId?: string) => void;
+  readonly onOpenTraceForWork: (workId: string, traceId?: string, teamId?: string) => void;
   readonly onAnswerWaitingInput: (executionId: string, answerText: string) => void;
   readonly onInterveneExecution: (
     executionId: string,

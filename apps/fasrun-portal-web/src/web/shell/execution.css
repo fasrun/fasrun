@@ -87,8 +87,8 @@
 }
 .ex-overview aside {
   padding: 10px;
-  background: #fff6df;
-  color: #914800;
+  background: var(--warning-soft);
+  color: var(--warning);
 }
 .ex-overview aside button {
   display: inline;

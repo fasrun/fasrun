@@ -4,7 +4,7 @@ import { createRoot } from 'react-dom/client';
 import { it, expect, vi, afterEach } from 'vitest';
 import { useExecutionScope, useExecutionRuntime } from './web/ExecutionScope.js';
 import { TenantWorks } from './web/TenantWorks.js';
-import { portalApi, type TenantData } from './web/api/portal-api.js';
+import { portalApi, workbenchApi, type TenantData } from './web/api/portal-api.js';
 import type { PortalAuthSession } from './auth.js';
 import { proxyScope } from './config-scope.js';
 import { RuntimeOverview } from './web/RuntimeOverview.js';
@@ -68,16 +68,26 @@ async function render(role: Parameters<typeof session>[0], path: string, query: 
     calls.push(url);
     if (typeof init?.body === 'string') post(url, JSON.parse(init.body));
     const name = url.split('?')[0]!;
-    const teamId = new Headers(init?.headers).get('x-fasrun-workbench-team') ?? base.teamId;
+    const selected = new Headers(init?.headers).get('x-fasrun-workbench-team') ?? base.teamId;
+    const teamId = selected === 'all' ? null : selected;
     const reply = (value: object) => Promise.resolve(Response.json(value));
     if (name.endsWith('/me/profile')) return reply({ member: { orgId: 'org', name: '成员' } });
     if (name.endsWith('/me/scopes')) return reply(base.scopes);
-    if (name.endsWith('/me/permissions'))
+    if (name.endsWith('/me/permissions')) {
+      const target = new URL(url, 'https://example.org').searchParams.get('teamId');
+      const scoped = role === 'team_lead' || role === 'member';
+      const roles = scoped && !target ? [] : [role];
+      const permissions = !roles.length
+        ? []
+        : scoped && target === 'b'
+          ? ['work.view', 'automation.manage']
+          : base.permissions;
       return reply({
         orgId: 'org',
         memberId: 'me',
-        effective: { permissions: base.permissions.map((permission) => ({ permission, allowed: true })) },
+        effective: { roles, permissions: permissions.map((permission) => ({ permission, allowed: true })) },
       });
+    }
     if (name.endsWith('/workbench-summary')) return reply({ orgId: 'org', memberId: 'me', teamId });
     if (name.endsWith('/metrics/gates')) return reply({ sampleCount: 2, p95WaitMs: 8000, avgWaitMs: 6000 });
     if (name.endsWith('/traces'))
@@ -105,6 +115,7 @@ async function render(role: Parameters<typeof session>[0], path: string, query: 
         memberId: 'me',
         teamId,
         operational: dispatch,
+        budgets: role === 'budget_admin' ? [{ teamId: 'a', spent: 95.2, limit: 100 }] : [],
         completedToday: 3,
         running: 2,
         waiting: 1,
@@ -141,16 +152,21 @@ async function render(role: Parameters<typeof session>[0], path: string, query: 
             triggerName: '陈月',
             reason: 'P1 不可降级',
           },
-        ],
+          { id: 'b2', canDecide: true, workKey: 'w2', workTitle: '第二笔放行', teamName: '团队a', reason: '超出上限' },
+        ].slice(post.mock.calls.length),
       });
     return reply({ items: [] });
   });
   vi.stubGlobal('fetch', fetch);
   root = createRoot(el);
-  const data: TenantData = await portalApi.load(base, path, null, new AbortController().signal);
+  const all = new URLSearchParams(query).get('team') === 'all';
+  const current = all ? { ...base, teamId: null, teamName: null } : base;
+  const client = all ? workbenchApi(current) : portalApi;
+  const data: TenantData = await client.load(current, path, null, new AbortController().signal);
   function Page() {
     const scope = useExecutionScope(base, path, query, 0, false);
     const exec = useExecutionRuntime(scope, path, true, false);
+    if (path === '/machines') return scope.filter;
     if (path === '/')
       return (
         <>
@@ -182,7 +198,15 @@ async function render(role: Parameters<typeof session>[0], path: string, query: 
     root.render(<Page />);
     await Promise.resolve();
   });
-  return { calls, navigate, post, selector: el.querySelector<HTMLSelectElement>('select[aria-label="团队筛选"]')! };
+  return {
+    calls,
+    navigate,
+    post,
+    data,
+    current,
+    client,
+    selector: el.querySelector<HTMLSelectElement>('select[aria-label="团队筛选"]')!,
+  };
 }
 it('locks a single membership and hides scheduling actions', async () => {
   const { selector } = await render('member', '/works', 'tab=queue');
@@ -218,7 +242,7 @@ it('includes all organization teams and routes dashboard KPIs with team selectio
   expect(navigate).toHaveBeenCalledWith('/works?tab=queue&team=b');
 });
 it.each(['approved', 'rejected'])('lets budget_admin submit %s with review notes', async (decision) => {
-  const { post, selector } = await render('budget_admin', '/todos', 'filter=budget_release');
+  const { post, selector } = await render('budget_admin', '/todos', 'filter=budget_release&release=b1');
   expect(selector.options).toHaveLength(3);
   expect(el.textContent).toContain('P1 不可降级');
   expect(el.textContent).toContain('97%');
@@ -236,4 +260,71 @@ it.each(['approved', 'rejected'])('lets budget_admin submit %s with review notes
     decision,
     reason: '审核记录',
   });
+  expect(el.querySelector('article h2')?.textContent).toContain('第二笔放行');
+  await act(async () => {
+    button('拒绝')!.click();
+    await Promise.resolve();
+  });
+  expect(el.querySelector('.ib-list')?.textContent).toContain('暂无待审批的超预算放行');
+});
+
+it.each(['/', '/works', '/todos', '/machines'])('unions team-only grants for all visible teams on %s', async (path) => {
+  const { selector, data, calls, client, current } = await render('team_lead', path, 'team=all&tab=queue');
+  expect(selector.value).toBe('all');
+  expect(data.permissions).toEqual(new Set(['work.view', 'observe.view', 'schedule.dispatch', 'automation.manage']));
+  for (const suffix of ['', '?teamId=a', '?teamId=b'])
+    expect(calls).toContain('/api/identity/v1/me/permissions' + suffix);
+  if (path === '/works') {
+    expect(el.textContent).toContain('优先置顶');
+    await client.refreshWorks(current, data, new AbortController().signal);
+    expect(calls.filter((c) => c.endsWith('/me/permissions?teamId=b'))).toHaveLength(2);
+  }
+  if (path === '/machines') expect(data.machines).toBeDefined();
+});
+it('opens team budgets without usage insight permission and formats currency', async () => {
+  const { navigate } = await render('budget_admin', '/', 'team=all');
+  expect(el.querySelectorAll('.ex-kpi')).toHaveLength(5);
+  const budget = [...el.querySelectorAll('button')].find((b) => b.textContent?.includes('$95.20 / $100.00'));
+  act(() => budget!.click());
+  expect(navigate).toHaveBeenCalledWith('/admin/team/budgets?team=a');
+});
+it('searches outside the default trace time window using the team name from memberships', async () => {
+  const { calls, client, current } = await render('team_lead', '/works', 'tab=traces');
+  const input = el.querySelector<HTMLInputElement>('input[placeholder*="Trace ID"]')!;
+  act(() => {
+    Reflect.set(HTMLInputElement.prototype, 'value', 'WRK-1001', input);
+    input.dispatchEvent(new Event('input', { bubbles: true }));
+  });
+  await act(async () => {
+    await new Promise((resolve) => setTimeout(resolve, 320));
+  });
+  expect(calls).toContain('/api/insight/v1/traces?teamId=a&q=WRK-1001');
+  expect(
+    (await client.searchTraces(current, { key: 'traceId', value: 'tr1' }, new AbortController().signal))[0]?.teamName,
+  ).toBe('团队a');
+});
+
+it.each(['/', '/todos', '/machines'])('re-reads the URL after sidebar navigation to %s', (path) => {
+  const base = session('team_lead');
+  function Selector({ revision }: { revision: number }) {
+    return useExecutionScope(base, path, '', revision, true).filter;
+  }
+  const previous = window.location.href;
+  root = createRoot(el);
+  try {
+    window.history.replaceState(null, '', path);
+    act(() => root.render(<Selector revision={1} />));
+    const select = el.querySelector('select')!;
+    act(() => {
+      select.value = 'all';
+      select.dispatchEvent(new Event('change', { bubbles: true }));
+    });
+    expect(window.location.search).toBe('?team=all');
+    expect(select.value).toBe('all');
+    window.history.replaceState(null, '', path);
+    act(() => root.render(<Selector revision={2} />));
+    expect(select.value).toBe('a');
+  } finally {
+    window.history.replaceState(null, '', previous);
+  }
 });

@@ -180,7 +180,10 @@ export function AdminDispatchPage({ state, actions, canReleaseBudget = false }: 
                         </Button>
                       </>
                     ) : null}
-                    <Button variant="ghost" onClick={() => actions.onOpenTraceForWork(item.workKey)}>
+                    <Button
+                      variant="ghost"
+                      onClick={() => actions.onOpenTraceForWork(item.workId, item.traceId ?? undefined, item.teamId)}
+                    >
                       下钻链路
                     </Button>
                     <Button

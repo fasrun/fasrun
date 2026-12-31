@@ -64,3 +64,5 @@ export type {
   ConvertProactiveObservationResult,
 } from '@fasrun/plugin-orchestration-common';
 export { inboxObservation } from './ProactiveDiscovery.js';
+
+export { workTracePath } from './WorkTraceLink.js';

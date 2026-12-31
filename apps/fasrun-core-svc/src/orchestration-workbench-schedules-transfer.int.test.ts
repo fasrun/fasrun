@@ -193,6 +193,7 @@ describe('Orchestration Workbench, Scheduled Task Rules, Offboarding Transfer & 
       ['tok-orgb', { memberId: orgBLead.id, orgId: orgB.id }],
     ]);
 
+    const releaseDenied = new Set<string>();
     const auth: AuthService = {
       authenticate: (credential) => {
         const entry = tokens.get(credential);
@@ -206,6 +207,8 @@ describe('Orchestration Workbench, Scheduled Task Rules, Offboarding Transfer & 
       },
       authorize: async (input) => {
         if (input.permission === 'authenticated') return { allowed: true };
+        if (input.permission === 'budget.release' && releaseDenied.has(input.principal.principalId))
+          return { allowed: false };
         const decision = await authz.check({
           orgId: input.principal.orgId,
           principalId: input.principal.principalId,
@@ -714,6 +717,47 @@ describe('Orchestration Workbench, Scheduled Task Rules, Offboarding Transfer & 
     tokens.set('tok-scoped-lead', { memberId: scopedLead.id, orgId: orgA.id });
     expect((await runtime('tok-scoped-lead', teamCore.id)).statusCode).toBe(200);
     expect((await runtime('tok-scoped-lead', otherTeam.id)).statusCode).toBe(403);
+    await host.governanceBudgetService.upsertBudgetPolicy({
+      orgId: orgA.id,
+      actorId: teamLead.id,
+      requestId: 'other-policy',
+      payload: {
+        scopeType: 'team',
+        scopeRefId: otherTeam.id,
+        currency: 'USD',
+        monthlyLimit: 200,
+        mode: 'hard_limit',
+        warnThresholdPct: 80,
+        hardThresholdPct: 100,
+      },
+    });
+    const dashboard = (token: string) =>
+      server.inject({
+        url: '/api/entry/v1/admin-runtime?workbench=1&overview=1',
+        headers: { authorization: 'Bearer ' + token },
+      });
+    const personal = await dashboard('tok-budget');
+    expect(personal.statusCode, personal.body).toBe(200);
+    expect(personal.json()).toMatchObject({
+      completedToday: 0,
+      dispatchQueue: [{ id: held.id, queueReason: 'budget_hold', canDispatch: false }],
+      nodes: [],
+    });
+    expect(personal.json<{ budgets: unknown[] }>().budgets).toHaveLength(2);
+    await authz.assignRole({
+      orgId: orgA.id,
+      memberId: scopedLead.id,
+      roleCode: 'operator',
+      scopeType: 'organization',
+      scopeRefId: orgA.id,
+      actorId: 'sys',
+      requestId: 'scope-operator',
+    });
+    releaseDenied.add(scopedLead.id);
+    expect((await dashboard('tok-scoped-lead')).json()).toMatchObject({
+      budgetReleases: [{ canDecide: false }],
+      budgets: [{ teamId: teamCore.id, limit: 100 }],
+    });
     const scoped = (await runtime('tok-lead', otherTeam.id)).json<{
       completedToday: number;
       capacities: { teamId: string; pendingCount: number }[];

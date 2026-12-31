@@ -18,7 +18,7 @@ import {
 import { ActivityRecords, DetailActions, SpecContent } from './WorkDetailSections.js';
 import { useInterventions, type Intervention } from './RunDetails.js';
 import { RunClock, RunHeading, RunBody, displayRunBranch, runElapsed } from './RunInspector.js';
-import { useEffect, useId, useRef, useState } from 'react';
+import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import {
   Input,
   ExecutionSpinner,
@@ -53,6 +53,7 @@ export function isArchivedWork(status: string | undefined): status is 'completed
 }
 export const archivedWorkMessage = '已结束的工作已封存，不可编辑';
 export interface InspectorContext {
+  openTrace?: (workId: string, traceId: string) => void;
   teamId?: string | null;
   githubOAuth?: { authorized: boolean; start: () => Promise<void> };
   workStatus?: string;
@@ -796,7 +797,10 @@ export function WorkInspector({
   canViewCost?: boolean;
 }) {
   const [loaded, setContext] = useState<InspectorContext>();
-  const context = loaded?.id === inputWork.id ? loaded : undefined;
+  const context = useMemo(
+    () => (loaded?.id === inputWork.id ? (onOpenTraces ? { ...loaded, openTrace: onOpenTraces } : loaded) : undefined),
+    [inputWork.id, loaded, onOpenTraces],
+  );
   const ticket =
     context?.externalTicketKey || context?.externalTicketLabel || context?.externalUrl ? context : inputWork;
   const githubKey =

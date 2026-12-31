@@ -62,6 +62,7 @@ export interface MemberMachineItem {
   canRevoke?: boolean;
   certRevokedAt?: string | null;
   originalTeams?: readonly string[];
+  originalTeamIds?: readonly string[];
   compatible?: boolean;
   readonly nodeId: string;
   executorDetails?: readonly InstalledExecutor[];
@@ -313,6 +314,7 @@ function MachinePool(props: MemberMachinesPageProps) {
   const alertsList = nodes.filter(warning);
   const teamList = props.teamOptions ?? props.availableTeams.map((name) => ({ teamId: name, name }));
   function inTeam(n: MemberMachineItem, id: string) {
+    if (n.status === 'revoked') return !!(n.teamIds?.includes(id) || n.originalTeamIds?.includes(id));
     return n.orgShared || (n.teamIds?.includes(id) ?? n.servedTeams.includes(id));
   }
   function select(i: number, id?: string) {
@@ -352,6 +354,7 @@ function MachinePool(props: MemberMachinesPageProps) {
     pool.filter(
       (n) =>
         n.status === 'revoked' &&
+        (!props.currentTeamId || inTeam(n, props.currentTeamId)) &&
         (!group || (group === 1 ? !!n.owned : !n.owned)) &&
         (!team || inTeam(n, team)) &&
         [n.nodeCode, n.hostname, n.ownerName, n.certFingerprint]
@@ -760,7 +763,7 @@ function MachinePool(props: MemberMachinesPageProps) {
                               'st-dot ' + (n.paused || warning(n) ? 'paused' : online(n) ? 'online' : 'offline')
                             }
                           />
-                          {machineStatus(n).label} {n.paused && ' · 已排空'}
+                          {machineStatus(n).label}
                         </span>
                       </td>
                       <td>

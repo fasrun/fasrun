@@ -1350,9 +1350,11 @@ it('TC-ONB-001 bootstraps isolated tenants, pins GitHub specs and admits direct 
           revokedBy: memberId,
         });
       }
+      const removedA = await register('removed-a', '3', teamId, true);
       const removedB = await register('removed-b', '1', secondTeam.id, true);
       const personalA = await register('removed-personal', '2', teamId);
       for (const [nodeId, digit] of [
+        [removedA, '3'],
         [removedB, '1'],
         [personalA, '2'],
       ] as const) {
@@ -1362,7 +1364,7 @@ it('TC-ONB-001 bootstraps isolated tenants, pins GitHub specs and admits direct 
           certFingerprint: 'sha256:' + digit.repeat(64),
           reason: 'test',
           revokedBy: memberId,
-          clearTeamIds: nodeId === removedB,
+          clearTeamIds: nodeId !== personalA,
         });
       }
       async function history(actor: string, path: string) {
@@ -1374,8 +1376,17 @@ it('TC-ONB-001 bootstraps isolated tenants, pins GitHub specs and admits direct 
         return (data.nodes ?? data.items ?? []).map((n) => n.nodeId);
       }
       for (const path of ['environment/v1/machines?includeRevoked=1', 'entry/v1/admin-runtime']) {
+        const response = await scoped(path, teamId);
+        expect(response.statusCode, response.body).toBe(200);
+        type AuditNode = { nodeId: string; originalTeams?: string[]; originalTeamIds?: string[] };
+        const result = response.json<{ nodes?: AuditNode[]; items?: AuditNode[] }>();
+        const visible = result.nodes ?? result.items ?? [];
+        expect(visible.map((n) => n.nodeId)).not.toContain(removedB);
+        const own = visible.find((n) => n.nodeId === removedA);
+        expect(own).toBeDefined();
+        if (result.items) expect(own).toMatchObject({ originalTeams: [plan.team.name], originalTeamIds: [teamId] });
         const restricted = await history(lead, path);
-        for (const id of [removedB, personalA, sharedId, privateId]) expect(restricted).not.toContain(id);
+        for (const id of [removedA, removedB, personalA, sharedId, privateId]) expect(restricted).not.toContain(id);
         expect(await history(memberId, path)).toEqual(expect.arrayContaining([removedB, personalA]));
       }
       const managedId = await register('team-managed', 'f', teamId, true);

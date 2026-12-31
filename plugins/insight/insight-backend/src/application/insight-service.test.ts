@@ -154,7 +154,7 @@ describe('Insight Jaeger v3 adapter, span tree & usage aggregation (TC-OBS-003)'
         traceId: 'trc_1',
         spanId: 's_err',
         parentSpanId: 's_root',
-        name: 'step.check',
+        name: 'step.check.timeout',
         kind: 'step_run',
         workId: null,
         executionId: null,
@@ -177,7 +177,7 @@ describe('Insight Jaeger v3 adapter, span tree & usage aggregation (TC-OBS-003)'
         traceId: 'trc_no_team',
         spanId: 's_nt',
         parentSpanId: 'missing_parent',
-        name: 'orphan.span',
+        name: 'configure_timeout',
         kind: 'internal',
         workId: null,
         executionId: null,
@@ -311,6 +311,8 @@ describe('Insight Jaeger v3 adapter, span tree & usage aggregation (TC-OBS-003)'
     // Search with all filter branches
     const allA = await service.searchTraces({ orgId: 'org_a' });
     expect(allA).toHaveLength(3);
+    expect(allA.find((t) => t.traceId === 'trc_no_team')?.timedOut).toBe(false);
+    expect(allA.find((t) => t.traceId === 'trc_1')?.timedOut).toBe(true);
     const fbDetail = await service.getTraceDetail({ orgId: 'org_a', traceId: 'trc_fallback' });
     expect(fbDetail?.workId).toBe('wrk_fb');
     expect(fbDetail?.executionId).toBe('exe_fb');

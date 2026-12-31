@@ -405,7 +405,12 @@ export function createOrchestrationRepository(database: OrgScopedDatabaseService
       specLevel: string | null;
     })[]
   >;
-  countCompletedToday(orgId: string, teamIds: string[], timezone: string): Promise<number>;
+  countCompletedToday(
+    orgId: string,
+    teamIds: string[],
+    timezone: string,
+    scope: { memberId: string; managedTeamIds: string[] },
+  ): Promise<number>;
   countActiveWorks(orgId: string, options: WorkListOptions): Promise<number>;
   listProgress(
     orgId: string,
@@ -610,7 +615,7 @@ export function createOrchestrationRepository(database: OrgScopedDatabaseService
         );
       });
     },
-    async countCompletedToday(orgId, teamIds, timezone) {
+    async countCompletedToday(orgId, teamIds, timezone, scope) {
       if (!teamIds.length) return 0;
       return database.withOrg(orgId, async (tx) => {
         const [row] = await tx
@@ -620,6 +625,7 @@ export function createOrchestrationRepository(database: OrgScopedDatabaseService
             and(
               eq(work.orgId, orgId),
               inArray(work.teamId, teamIds),
+              or(inArray(work.teamId, scope.managedTeamIds), eq(work.triggerMemberId, scope.memberId)),
               eq(work.status, 'completed'),
               sql`(${work.updatedAt} at time zone ${timezone})::date = (now() at time zone ${timezone})::date`,
             ),

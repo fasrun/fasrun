@@ -96,9 +96,18 @@ export function RuntimeOverview({
           <article>
             <b>本月额度水位 · 团队 API</b>
             {budgets.map((b) => (
-              <button key={b.teamId} onClick={() => navigate('/costs?team=' + encodeURIComponent(b.teamId))}>
-                {teams.find((t) => t.teamId === b.teamId)?.name ?? b.teamId} · ${b.spent} / ${b.limit}{' '}
-                {b.limit > 0 && b.spent >= b.limit * 0.95 && '已达 95% 降级阈值'}
+              <button
+                key={b.teamId}
+                onClick={() =>
+                  navigate(
+                    (data.permissions.has('insight.usage_view') ? '/costs' : '/admin/team/budgets') +
+                      '?team=' +
+                      encodeURIComponent(b.teamId),
+                  )
+                }
+              >
+                {teams.find((t) => t.teamId === b.teamId)?.name ?? b.teamId} · ${b.spent.toFixed(2)} / $
+                {b.limit.toFixed(2)} {b.limit > 0 && b.spent >= b.limit * 0.95 && '已达 95% 降级阈值'}
                 <progress max={b.limit || 1} value={b.spent} />
               </button>
             ))}

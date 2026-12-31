@@ -333,7 +333,7 @@ export function WorkDetailPage({
                   <button
                     className="wd-back"
                     data-testid="work-detail-open-trace-btn"
-                    onClick={() => actions.onOpenTraceForWork?.(work.key, work.latestTraceId)}
+                    onClick={() => actions.onOpenTraceForWork?.(work.id, work.latestTraceId, work.teamId)}
                   >
                     查看调用链
                   </button>

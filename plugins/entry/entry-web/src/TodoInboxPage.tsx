@@ -303,7 +303,7 @@ export function TodoInboxPage({
       .toLowerCase()
       .includes(query.trim().toLowerCase()),
   );
-  const approval = releaseId ? approvals.find((b) => b.id === releaseId) : approvals[0];
+  const approval = (releaseId ? approvals.find((b) => b.id === releaseId) : undefined) ?? approvals[0];
   const [urgentOnly, setUrgentOnly] = useState(false);
   const [conflict, setConflict] = useState<TodoItem>();
   const [receipts, setReceipts] = useState<Record<string, readonly Receipt[]>>({});
@@ -867,6 +867,7 @@ export function TodoInboxPage({
         {budgeting ? (
           <div className="ib-list">
             <div className="ib-pending">
+              {!approvals.length && <p className="ib-empty">暂无待审批的超预算放行</p>}
               {approvals.map((b) => (
                 <button
                   type="button"

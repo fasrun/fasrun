@@ -1009,7 +1009,7 @@ export function TenantPage(props: Props) {
     return (
       <MemberMachinesPage
         teamFilter={scope.filter}
-        canSimulate={data.permissions.has('schedule.dispatch') || data.permissions.has('machine.manage')}
+        canSimulate={data.permissions.has('schedule.dispatch')}
         canAuditNodes={machines.canAuditNodes === true}
         onAdminAction={async (id, action, reason) => {
           await client.nodeAction(id, action, reason);

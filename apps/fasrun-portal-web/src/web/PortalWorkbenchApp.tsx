@@ -1,3 +1,4 @@
+import { workTracePath } from '@fasrun/plugin-orchestration-web';
 import { MemberSearchOnly } from '@fasrun/ui';
 import { ScreenWatermark } from './shell/ScreenWatermark.js';
 import { broadcastScopes, useScopeSync } from './shell/scope-sync.js';
@@ -1092,7 +1093,7 @@ function Workspace({
           searchReturn.current = syncBrowserUrl ? window.location.pathname + window.location.search : currentPath;
         }
         setDestinationQuery(query ?? '');
-        if (normalized === '/works') setDestinationRevision((n) => n + 1);
+        if (['/', '/works', '/todos', '/machines'].includes(normalized)) setDestinationRevision((n) => n + 1);
         const adminRoute = route.startsWith('/admin/');
         const withinTeam = route.startsWith('/admin/team/');
         const destinationOrg = incoming.get('org') ?? (adminRoute && admin && !platformAdmin ? center.orgId : orgId);
@@ -1511,14 +1512,7 @@ function Workspace({
         setSelectedExecutionId(executionId);
         navigate('/executions/detail?execution=' + encodeURIComponent(executionId));
       },
-      onOpenTraceForWork: (workKey, traceId) => {
-        setTraceWorkFilter(workKey);
-        setSelectedTraceId(traceId ?? null);
-        const params = new URLSearchParams({ work: workKey });
-        if (traceId) params.set('trace', traceId);
-        if (dataTeamId) params.set('team', dataTeamId);
-        navigate('/admin/team/traces?' + params.toString());
-      },
+      onOpenTraceForWork: (workId, traceId, teamId) => navigate(workTracePath(workId, traceId, teamId ?? dataTeamId)),
       onAnswerWaitingInput: (executionId, answerText) => {
         setAllExecutions((prev) =>
           prev.map((exec) => {
@@ -1999,7 +1993,7 @@ function Workspace({
     const stableOrchActions: OrchestrationActions = {
       onOpenWorkDetail: (id, tab) => orchActionsRef.current.onOpenWorkDetail(id, tab),
       onOpenExecutionDetail: (id) => orchActionsRef.current.onOpenExecutionDetail(id),
-      onOpenTraceForWork: (workKey, traceId) => orchActionsRef.current.onOpenTraceForWork(workKey, traceId),
+      onOpenTraceForWork: (...args) => orchActionsRef.current.onOpenTraceForWork(...args),
       onAnswerWaitingInput: (id, ans) => orchActionsRef.current.onAnswerWaitingInput(id, ans),
       onInterveneExecution: (id, act, note) => orchActionsRef.current.onInterveneExecution(id, act, note),
       onReleaseQueueItem: (id) => (live ? reorder(id, 'first') : orchActionsRef.current.onReleaseQueueItem(id)),

@@ -2909,7 +2909,7 @@ it('bounds governance shortcuts to the managed team and carries scope through th
   links.onOpenNodeGovernance!();
   links.onOpenBudgetConfig!();
   links.onOpenUsageInsights!();
-  links.onOpenTraces!('wrk/a');
+  expect(links).not.toHaveProperty('onOpenTraces');
   const all = governanceShortcuts({ ...owner, teamId: null }, grants, navigate);
   all.onOpenBudgetConfig!();
   all.onOpenUsageInsights!();
@@ -2917,7 +2917,6 @@ it('bounds governance shortcuts to the managed team and carries scope through th
     ['/admin/team/nodes?team=team-a&org=org-a'],
     ['/admin/team/budgets?team=team-a&org=org-a'],
     ['/admin/team/usage-insights?team=team-a&org=org-a'],
-    ['/admin/team/traces?team=team-a&work=wrk%2Fa&org=org-a'],
     ['/admin/budgets?org=org-a'],
     ['/admin/usage-insights?org=org-a'],
   ]);

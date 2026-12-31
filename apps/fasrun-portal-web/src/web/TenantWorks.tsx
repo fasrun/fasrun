@@ -343,7 +343,9 @@ export function TenantWorks({
     ...(canTrace
       ? {
           onOpenTraces: (id: string, trace?: string | null) =>
-            navigate(scope.href(tracePath(id, trace ?? data.workList.find((w) => w.id === id)?.latestTraceId))),
+            navigate(
+              tracePath(id, trace ?? data.workList.find((w) => w.id === id)?.latestTraceId, teamId || scope.token),
+            ),
         }
       : {}),
   });

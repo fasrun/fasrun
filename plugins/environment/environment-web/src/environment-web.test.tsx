@@ -1055,7 +1055,17 @@ it.each(['member', 'team_lead', 'org_admin'])(
             hostname: 'retired-host',
             status: 'revoked' as const,
             certFingerprint: 'fp123',
+            teamIds: [],
+            originalTeamIds: ['team'],
             originalTeams: ['原团队'],
+          },
+          {
+            ...shared,
+            nodeId: 'removed-b',
+            teamIds: [],
+            originalTeamIds: ['other'],
+            status: 'revoked' as const,
+            certFingerprint: 'fp-other',
           },
         ],
         teams: [],
@@ -1068,6 +1078,7 @@ it.each(['member', 'team_lead', 'org_admin'])(
         memberDisplayName="管理员"
         availableTeams={[]}
         machines={[shared, personal]}
+        currentTeamId="team"
         canSimulate={managed}
         canAuditNodes={managed}
         onAdminAction={op}
@@ -1104,6 +1115,7 @@ it.each(['member', 'team_lead', 'org_admin'])(
       });
       expect(pool).toHaveBeenCalledWith(expect.any(AbortSignal), true);
       expect(container.querySelector('tbody')?.textContent).toContain('fp123');
+      expect(container.querySelector('tbody')?.textContent).not.toContain('fp-other');
       expect(container.querySelector('tbody button')).toBeNull();
     } finally {
       unmount();

@@ -1,11 +1,10 @@
+import { workTracePath as tracePath } from '@fasrun/plugin-orchestration-web';
 import { useEffect, useState } from 'react';
 import { AdminTracesPage } from '@fasrun/plugin-insight-web';
 import type { ExecutionScope, ExecutionRuntime } from './ExecutionScope.js';
 import type { TenantData } from './api/portal-api.js';
 
-export function tracePath(work: string, trace?: string | null) {
-  return '/works?' + new URLSearchParams({ tab: 'traces', work, ...(trace ? { trace } : {}) }).toString();
-}
+export { tracePath };
 interface Props {
   scope: ExecutionScope;
   exec: ExecutionRuntime;
@@ -96,9 +95,11 @@ function Queue({ scope, exec, navigate, openWork, permissions, controls, visible
       setBusy(false);
     }
   }
-  const trace = (x: { workId?: string; traceId?: string | null; canObserve?: boolean }) =>
+  const trace = (x: { teamId: string; workId?: string; traceId?: string | null; canObserve?: boolean }) =>
     x.canObserve &&
-    x.workId && <button onClick={() => navigate(scope.href(tracePath(x.workId!, x.traceId)))}>执行链路</button>;
+    x.workId && (
+      <button onClick={() => navigate(tracePath(x.workId!, x.traceId, x.teamId || scope.token))}>执行链路</button>
+    );
   return (
     <>
       <div className="ex-tools">
@@ -124,7 +125,9 @@ function Queue({ scope, exec, navigate, openWork, permissions, controls, visible
         <tbody>
           {rows.map((x) => {
             const hold = x.queueReason === 'budget_hold';
-            const release = r.budgetReleases?.find((b) => b.canDecide && b.workId === x.workId);
+            const release = r.budgetReleases?.find(
+              (b) => b.canDecide && b.workId === x.workId && (!b.executionId || b.executionId === x.executionId),
+            );
             return (
               <tr key={x.id}>
                 <td>
@@ -241,13 +244,10 @@ function TracesWorkbenchView({ scope, navigate, query, controls, visible, openWo
     return () => c.abort();
   }, [api, session, work, trace, hours, rev]);
   const metrics = result?.metrics;
-  const traces =
-    result?.rows.filter(
-      (t) =>
-        visible(t) &&
-        (status === 'all' ||
-          (status === 'timeout' ? t.timedOut : t.status === (status === 'failed' ? 'error' : status))),
-    ) ?? [];
+  const matches = (t: NonNullable<typeof result>['rows'][number]) =>
+    visible(t) &&
+    (status === 'all' || (status === 'timeout' ? t.timedOut : t.status === (status === 'failed' ? 'error' : status)));
+  const traces = result?.rows.filter(matches) ?? [];
   return (
     <div style={{ padding: 14 }}>
       <div className="ex-tools">
@@ -290,7 +290,10 @@ function TracesWorkbenchView({ scope, navigate, query, controls, visible, openWo
             traces,
           }}
           onOpenWork={openWork}
-          actions={{ loadTrace: api.loadTrace }}
+          actions={{
+            loadTrace: api.loadTrace,
+            searchTraces: async (filter, signal) => (await api.searchTraces(session, filter, signal)).filter(matches),
+          }}
           initialTraceId={trace ?? (work ? (traces[0]?.traceId ?? null) : null)}
           initialWorkFilter={work}
         />

@@ -1,3 +1,4 @@
+import { WorkTraceLink } from './WorkTraceLink.js';
 import { PullRequestLink } from '@fasrun/ui';
 import { useId, useState, type ReactNode } from 'react';
 import { workExecutorNames } from '@fasrun/plugin-orchestration-common';
@@ -592,19 +593,9 @@ export function ActivityRecords({
         {trace && (
           <div className="wd-trace wi-line">
             全链路追踪： <CopyValue text={trace} label="追踪链路 ID" />
-            <a
-              className="wi-right"
-              href={
-                '/admin/team/traces?' +
-                new URLSearchParams({
-                  ...(context.teamId ? { team: context.teamId } : {}),
-                  work: context.id,
-                  trace,
-                }).toString()
-              }
-            >
-              在配置中心查看 Span 瀑布图 <ExternalLinkIcon />
-            </a>
+            <WorkTraceLink context={context} trace={trace}>
+              查看执行链路瀑布图 <ExternalLinkIcon />
+            </WorkTraceLink>
           </div>
         )}
       </div>

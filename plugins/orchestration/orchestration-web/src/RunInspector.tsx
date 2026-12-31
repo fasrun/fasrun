@@ -1,3 +1,4 @@
+import { WorkTraceLink } from './WorkTraceLink.js';
 import { workExecutorNames as executors } from '@fasrun/plugin-orchestration-common';
 import { activityLabel, runModel, sourceLabel, stageLabel } from './run-model.js';
 import { terminalEntries, terminalIdentity } from './terminal-stream.js';
@@ -581,22 +582,9 @@ export function RunBody(
                         </span>
                         <code>· {model || '模型未上报'}</code>
                         {run?.traceId && context.canObserve && (
-                          <a
-                            className="wi-right"
-                            title="查看调用链路"
-                            aria-label={title + ' 查看调用链路'}
-                            href={
-                              '/admin/team/traces?' +
-                              new URLSearchParams({
-                                ...(context.teamId ? { team: context.teamId } : {}),
-                                work: context.id,
-                                ...(run.executionCode ? { execution: run.executionCode } : {}),
-                                trace: run.traceId,
-                              }).toString()
-                            }
-                          >
+                          <WorkTraceLink context={context} trace={run.traceId} label={title + ' 查看调用链路'}>
                             ↗
-                          </a>
+                          </WorkTraceLink>
                         )}
                       </div>
                     </div>

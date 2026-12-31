@@ -1412,6 +1412,7 @@ it.each(['light', 'dark'] as const)(
   'intervenes and shows accessible execution logs and trace links in %s mode',
   async (theme) => {
     const intervene = vi.fn(() => Promise.resolve());
+    const openTrace = vi.fn();
     const loadLogs = vi.fn(() => Promise.resolve([{ seq: 1, stream: 'stdout', text: '测试分片' }]));
     const { container, unmount } = renderElement(
       <FasrunThemeProvider theme={theme}>
@@ -1456,6 +1457,7 @@ it.each(['light', 'dark'] as const)(
                 intervene,
                 loadLogs,
                 canObserve: true,
+                openTrace,
               })
             }
           />
@@ -1520,8 +1522,10 @@ it.each(['light', 'dark'] as const)(
       await click('确认暂停');
       expect(intervene).toHaveBeenCalledWith('pause');
       expect(panel.querySelector('.wr-intro a')?.getAttribute('href')).toBe(
-        '/admin/team/traces?team=team-1&work=' + buildState().works[0]!.id + '&execution=EXE-1001-1&trace=trace1',
+        '/works?tab=traces&work=' + buildState().works[0]!.id + '&trace=trace1&team=team-1',
       );
+      act(() => panel.querySelector<HTMLAnchorElement>('.wr-intro a')!.click());
+      expect(openTrace).toHaveBeenCalledWith(buildState().works[0]!.id, 'trace1');
       await click('执行列表');
       expect(panel.querySelectorAll('.wi-run-table tbody tr')).toHaveLength(1);
       expect(panel.querySelector('.wi-run-table [aria-expanded], .wi-run-table .wr-log')).toBeNull();

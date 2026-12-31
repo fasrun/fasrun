@@ -272,10 +272,9 @@ export function governanceShortcuts(
   const usage =
     canManageTeam && (org?.orgRoles.includes('org_admin') || available.some((t) => t.roles.includes('team_lead')));
   const nav = navigationPermissions(permissions);
-  function open(page: string, work?: string) {
+  function open(page: string) {
     const params = new URLSearchParams();
     if (teamId) params.set('team', teamId);
-    if (work) params.set('work', work);
     if (orgId) params.set('org', orgId);
     navigate(
       (teamId || (page !== 'budgets' && page !== 'usage-insights') ? '/admin/team/' : '/admin/') +
@@ -293,6 +292,5 @@ export function governanceShortcuts(
     ...(canManageTeam && permissions.has('merge.auto_rule') ? { onOpenMergeRules: () => open('merge-rules') } : {}),
     ...(canManageTeam && permissions.has('automation.manage') ? { onOpenProactiveRules: () => open('proactive') } : {}),
     ...(usage && permissions.has('insight.usage_view') ? { onOpenUsageInsights: () => open('usage-insights') } : {}),
-    ...(canManageTeam && permissions.has('observe.view') ? { onOpenTraces: (id: string) => open('traces', id) } : {}),
   };
 }
