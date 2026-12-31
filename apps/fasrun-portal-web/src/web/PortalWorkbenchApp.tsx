@@ -155,7 +155,7 @@ import {
   Plus,
   Settings,
   Bell,
-  FasrunThemeProvider,
+  FasrunConfigProvider,
   formatCostDisplay,
   Menu,
   Search,
@@ -371,7 +371,7 @@ function WorkbenchProviders({
 }: PropsWithChildren<{ theme: ResolvedTheme; searchOnly: boolean }>) {
   return (
     <MemberSearchOnly.Provider value={searchOnly}>
-      <FasrunThemeProvider theme={theme}>{children}</FasrunThemeProvider>
+      <FasrunConfigProvider theme={theme}>{children}</FasrunConfigProvider>
     </MemberSearchOnly.Provider>
   );
 }

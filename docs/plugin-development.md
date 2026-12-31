@@ -12,13 +12,13 @@
 
 ## 2. `fasrun plugin` 开发命令链
 
-| 命令 | 用途 |
-| --- | --- |
-| `fasrun plugin add <extension-point>` | 向 `fasrun-plugin.json` 追加扩展点能力声明与配置项，并生成方法骨架与契约测试 |
-| `fasrun plugin dev [--attach <staging-url>]` | 启动本地最小开发宿主；`--attach` 仅允许连接 `staging` 验证环境并记审计，连接 `production` 直接拒绝（退出码 `3`） |
-| `fasrun plugin test` | 运行清单、能力与安全不变量校验，输出结构化 JSON 契约测试报告（`dist/contract-test-report.json`）供 C5 安全审查使用 |
-| `fasrun plugin build [--offline]` | 按运行方式构建制品并计算 SHA-256 哈希；`--offline` 产出含清单、依赖、制品与签名槽位的离线归档包 |
-| `fasrun plugin publish` | 使用开发者本地私钥对 `contentSha256` 签名并验证完整性（私钥永不离开本地环境） |
+| 命令                                         | 用途                                                                                                               |
+| -------------------------------------------- | ------------------------------------------------------------------------------------------------------------------ |
+| `fasrun plugin add <extension-point>`        | 向 `fasrun-plugin.json` 追加扩展点能力声明与配置项，并生成方法骨架与契约测试                                       |
+| `fasrun plugin dev [--attach <staging-url>]` | 启动本地最小开发宿主；`--attach` 仅允许连接 `staging` 验证环境并记审计，连接 `production` 直接拒绝（退出码 `3`）   |
+| `fasrun plugin test`                         | 运行清单、能力与安全不变量校验，输出结构化 JSON 契约测试报告（`dist/contract-test-report.json`）供 C5 安全审查使用 |
+| `fasrun plugin build [--offline]`            | 按运行方式构建制品并计算 SHA-256 哈希；`--offline` 产出含清单、依赖、制品与签名槽位的离线归档包                    |
+| `fasrun plugin publish`                      | 使用开发者本地私钥对 `contentSha256` 签名并验证完整性（私钥永不离开本地环境）                                      |
 
 ## 3. 契约快照兼容与单主版本过渡期
 
@@ -32,3 +32,21 @@
 1. `example-ticket-wasm`：WASM 沙箱工单系统适配（`connect.ticket_system`），演示经由出站代理代填 `secretRef`。
 2. `example-check-container`：独立容器自定义外部检查（`connect.external_check`）。
 3. `example-card-web`：前端工作台发布就绪度卡片（`entry.workbench_card`）。
+
+## Fasrun 第三方插件统一秩序规范
+
+优先用 L1 声明式卡片 `DeclarativeCardSchema` 和 `DeclarativeSectionSchema`，支持 `metrics`、`status`、`list`、`empty`、`actions`。自定义界面必须使用 `@fasrun/ui` 公开组件与 `--fasrun-*` L2 令牌，通过 `var()` 引用并验证亮暗主题。
+
+| 用途     | 公开令牌示例                                                                                              |
+| -------- | --------------------------------------------------------------------------------------------------------- |
+| 颜色     | `--fasrun-color-primary`、`--fasrun-color-text-primary`、`--fasrun-bg-surface`、`--fasrun-border-default` |
+| 间距     | `--fasrun-space-2`、`--fasrun-space-4`                                                                    |
+| 控件高度 | `--fasrun-control-height`、`--fasrun-control-height-lg`                                                   |
+| 圆角     | `--fasrun-radius`、`--fasrun-radius-sm`                                                                   |
+| 层级     | `--fasrun-z-dropdown`、`--fasrun-z-modal`                                                                 |
+
+- 只为插件自有类名编写样式。禁止硬编码 Hex、RGB、`!important` 和全局选择器 `:root`、`html`、`body`、`[data-theme]`、`.fr-*`。
+- 在 `fasrun-plugin.json` 的 `extensions` 数组声明动态槽位，`kind` 可用值为 page、nav_item、workbench_card、detail_tab。扩展页使用 `surface: "workbench"`，侧栏导航使用 `group: "extensions"`。禁止占用 admin 页面或设置 `replacesBuiltInId`。
+- 静态配置写入 `configSchema`，由 `/admin/plugins` 抽屉管理。密钥必须声明 `type: "secret"`，仅通过 `secretRef` 使用。
+- 所有出站域名必须在 `permissions.outboundDomains` 声明，前端外链、资源与 API 来源还须在 `externalOrigins` 声明完整 HTTPS 来源，如 `["https://assets.example.org"]`。禁止把密钥放在 URL 中。
+- 提交前运行 `fasrun plugin test`，确认 `dist/contract-test-report.json` 全项通过。纯后端项目的 `uiOrderChecks` 为 `not_applicable`。

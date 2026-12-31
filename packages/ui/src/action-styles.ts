@@ -24,7 +24,6 @@ button.fr-btn:is([data-fasrun-button-variant=rimless],[data-fasrun-button-varian
 button.fr-btn:is([data-fasrun-button-variant=primary],[data-fasrun-button-variant=danger]){background:var(--ink);color:var(--fasrun-color-text-inverse);border-color:transparent;font-weight:500!important}
 button.fr-btn:is([data-fasrun-button-variant=primary],[data-fasrun-button-variant=danger]):enabled:is(:hover,:focus-visible){background:var(--hover);color:var(--fasrun-color-text-inverse);border-color:transparent}
 button.fr-btn:is([data-fasrun-button-variant=primary],[data-fasrun-button-variant=danger]):enabled:active{background:var(--pressed);color:var(--fasrun-color-text-inverse)}
-button.fr-btn[data-fasrun-button-variant=danger]:enabled:is(:hover,:focus-visible):not(:active){color:var(--fasrun-color-danger-hover-text)}
 button.fr-btn[data-fasrun-button-variant=danger-outline]:enabled:is(:hover,:focus-visible):not(:active){color:var(--fasrun-color-danger-text)}
 button.fr-btn[data-fasrun-button-variant=shadow]{--elevation:var(--fasrun-shadow-overflow);background:var(--surface);border-color:transparent;box-shadow:var(--elevation)}
 button.fr-btn[data-fasrun-button-variant=shadow]:enabled:is(:hover,:focus-visible,:active){background:var(--surface);border-color:transparent;color:var(--ink)}

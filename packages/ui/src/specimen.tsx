@@ -1,3 +1,8 @@
+import { PageHeader, Empty, Descriptions } from './Primitives.js';
+import { FasrunConfigProvider, useFasrunConfig } from './ConfigProvider.js';
+import { Dropdown } from './Dropdown.js';
+import { Tooltip } from './Tooltip.js';
+import { FolderOpen, RotateCcw } from 'lucide-react';
 import { controlHeights } from './token-source.js';
 import { ActionSamples } from './ActionSamples.js';
 import { ControlSamples } from './ControlSamples.js';
@@ -13,7 +18,7 @@ import { Tag, TAG_COLORS } from './Tag.js';
 import { AvatarGroup, AvatarIdentity } from './AvatarGroup.js';
 import { AVATAR_COLORS, UserAvatar } from './UserAvatar.js';
 import { useState } from 'react';
-import { Button, Card, CostDisplay, FasrunThemeProvider, TabBar, TabularNumber } from './components.js';
+import { Button, Card, CostDisplay, TabBar, TabularNumber } from './components.js';
 import { formatDurationChinese } from './formatters.js';
 import { EXECUTION_STATUS_CODES, ExecutionStatusBadge, WORK_STATUS_CODES, WorkStatusBadge } from './status.js';
 import { FASRUN_DARK_TOKENS, FASRUN_LIGHT_TOKENS, type ResolvedTheme } from './tokens.js';
@@ -32,35 +37,24 @@ export function UiSpecimenPage({ initialTheme = 'light' }: UiSpecimenPageProps) 
   const activeTokens = theme === 'dark' ? FASRUN_DARK_TOKENS : FASRUN_LIGHT_TOKENS;
 
   return (
-    <FasrunThemeProvider theme={theme}>
+    <FasrunConfigProvider theme={theme}>
       <main
         data-testid="ui-specimen-page"
         style={{ maxWidth: '1080px', margin: '0 auto', padding: 'var(--fasrun-space-6)' }}
       >
-        <header
-          style={{
-            display: 'flex',
-            justifyContent: 'space-between',
-            alignItems: 'center',
-            flexWrap: 'wrap',
-            gap: 'var(--fasrun-space-3)',
-            marginBottom: 'var(--fasrun-space-6)',
-          }}
-        >
-          <div>
-            <h1 style={{ margin: 0, fontSize: '22px' }}>Fasrun 帆驭 · 组件样张</h1>
-            <p style={{ margin: '4px 0 0', color: 'var(--fasrun-color-text-secondary)', fontSize: '13px' }}>
-              覆盖浅色 / 深色语义令牌、17 种工作状态徽标、6 种执行状态徽标与核心控件变体
-            </p>
-          </div>
-          <Button
-            variant="secondary"
-            aria-label="切换主题模式"
-            onClick={() => setTheme((prev) => (prev === 'light' ? 'dark' : 'light'))}
-          >
-            当前主题：{theme === 'light' ? '浅色' : '深色'}
-          </Button>
-        </header>
+        <PageHeader
+          title="Fasrun 帆驭 · 组件样张"
+          subtitle="覆盖浅色 / 深色语义令牌、17 种工作状态徽标、6 种执行状态徽标与核心控件变体"
+          actions={
+            <Button
+              variant="secondary"
+              aria-label="切换主题模式"
+              onClick={() => setTheme((prev) => (prev === 'light' ? 'dark' : 'light'))}
+            >
+              当前主题：{theme === 'light' ? '浅色' : '深色'}
+            </Button>
+          }
+        />
 
         <TabBar
           label="样张分类"
@@ -83,6 +77,7 @@ export function UiSpecimenPage({ initialTheme = 'light' }: UiSpecimenPageProps) 
 
         <div style={{ display: 'grid', gap: 'var(--fasrun-space-4)', marginTop: 'var(--fasrun-space-4)' }}>
           <TokenSamples tokens={activeTokens} />
+          <PrimitiveSamples />
           <Card
             title="工作状态徽标（17 种）"
             subtitle="工作级生命周期状态，失败不是工作状态"
@@ -200,7 +195,7 @@ export function UiSpecimenPage({ initialTheme = 'light' }: UiSpecimenPageProps) 
           </Card>
         </div>
       </main>
-    </FasrunThemeProvider>
+    </FasrunConfigProvider>
   );
 }
 
@@ -512,6 +507,52 @@ function GuideSamples() {
           );
         })}
       </div>
+    </Card>
+  );
+}
+
+function PrimitiveSamples() {
+  const { theme, timeZone, locale, density } = useFasrunConfig();
+  const [selected, select] = useState(false);
+  return (
+    <Card
+      testId="specimen-primitives"
+      title="基础组件"
+      actions={
+        <Dropdown
+          items={[
+            { key: 'load', icon: <FolderOpen size={16} />, label: '显示配置', onSelect: () => select(true) },
+            { type: 'divider' },
+            { key: 'reset', label: '清空示例', danger: true, disabled: !selected, onSelect: () => select(false) },
+          ]}
+        >
+          更多操作
+        </Dropdown>
+      }
+    >
+      {selected ? (
+        <Descriptions
+          bordered
+          items={[
+            { label: '主题', value: theme },
+            { label: '界面密度', value: density },
+            { label: '语言', value: locale },
+            { label: '时区', value: timeZone, copyable: true },
+          ]}
+        />
+      ) : (
+        <Empty
+          compact
+          title="尚未展示配置"
+          icon={<RotateCcw size={18} />}
+          description="读取当前样张的主题、密度、语言与时区。"
+          action={
+            <Tooltip content="切换主题后配置值会同步更新">
+              <Button onClick={() => select(true)}>显示配置</Button>
+            </Tooltip>
+          }
+        />
+      )}
     </Card>
   );
 }

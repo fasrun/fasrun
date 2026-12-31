@@ -1,6 +1,7 @@
 // Frontend application registry enforcing non-overridable built-in components and server-authz visibility (SF-7 T001, D-1, R-platform-019.S2, TC-PLG-008).
 import { ErrorCodes, FasrunError } from '@fasrun/contracts-core';
 import {
+  allowedExtensionSlot,
   hasAllPermissions,
   type DetailTabExtension,
   type DetailTargetKind,
@@ -10,6 +11,7 @@ import {
   type PageExtension,
   type WorkbenchCardExtension,
 } from '@fasrun/frontend-plugin-api';
+import { protectExtensions } from './plugin-boundary.js';
 import { buildPortalCspHeader, normalizeDeclaredOrigin } from './csp.js';
 
 /** Reserved built-in portal route paths that third-party plugins may NEVER replace or hijack. */
@@ -168,7 +170,7 @@ export function createFrontendAppRegistry(initialPlugins: readonly FrontendPlugi
 
     // Validate every extension before mutating registry state (atomic plugin registration).
     for (const ext of manifest.extensions) {
-      if (!isBuiltIn && ext.replacesBuiltInId) {
+      if (!isBuiltIn && ext.replacesBuiltInId !== undefined) {
         throw new FasrunError(
           ErrorCodes.FORBIDDEN,
           `Frontend plugin "${manifest.id}" cannot replace built-in component "${ext.replacesBuiltInId}"`,
@@ -221,11 +223,22 @@ export function createFrontendAppRegistry(initialPlugins: readonly FrontendPlugi
           });
         }
       }
+      if (
+        !isBuiltIn &&
+        (!allowedExtensionSlot(ext) || (ext.kind === 'nav_item' && builtInPaths.has(normalizeRoutePath(ext.path))))
+      ) {
+        throw new FasrunError(
+          ErrorCodes.FORBIDDEN,
+          'Third-party plugins must use workbench extension slots and the extensions navigation group. Configure via configSchema.',
+          { problemCode: 'frontend.slot_forbidden', pluginId: manifest.id, extensionId: ext.id },
+        );
+      }
     }
 
-    // Commit plugin & extensions.
-    plugins.set(manifest.id, manifest);
-    for (const ext of manifest.extensions) {
+    // Commit only validated, protected renderers, including those exposed by listPlugins.
+    const registered = isBuiltIn ? manifest : protectExtensions(manifest);
+    plugins.set(registered.id, registered);
+    for (const ext of registered.extensions) {
       allExtensionIds.add(ext.id);
       if (isBuiltIn) {
         builtInExtensionIds.add(ext.id);

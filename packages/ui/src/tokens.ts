@@ -1,3 +1,4 @@
+import { PRIMITIVE_CSS } from './primitive-styles.js';
 import { FASRUN_VARIABLES_CSS } from './token-source.js';
 export { FASRUN_LIGHT_TOKENS, FASRUN_DARK_TOKENS, FASRUN_FONT_SANS, FASRUN_FONT_MONO } from './token-source.js';
 import { FILTER_CSS } from './filter-styles.js';
@@ -219,6 +220,7 @@ span.fr-select-list[role=listbox]{position:fixed;inset:auto;margin:0;box-sizing:
 .fr-dialog :where(input:not([data-fr-input], .fr-input input)){background:var(--fasrun-bg-canvas);color:inherit;border:1px solid var(--fasrun-border-control)}
 `,
   FASRUN_VARIABLES_CSS,
+  PRIMITIVE_CSS,
 ].join('\n\n');
 
 export function resolveThemeMode(preference: ThemePreference, systemPrefersDark = false): ResolvedTheme {

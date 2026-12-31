@@ -101,3 +101,8 @@ export { isSearchShortcut } from './searchShortcut.js';
 export * from './Link.js';
 export * from './Popconfirm.js';
 export * from './Filter.js';
+export { FasrunConfigProvider, useFasrunConfig, type FasrunConfigProviderProps } from './ConfigProvider.js';
+export * from './PluginBoundary.js';
+export * from './Primitives.js';
+export * from './Dropdown.js';
+export * from './Tooltip.js';

@@ -15,6 +15,14 @@ import { describe, expect, it, vi } from 'vitest';
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 import {
+  FasrunConfigProvider,
+  useFasrunConfig,
+  PageHeader,
+  Empty,
+  Descriptions,
+  Tooltip,
+  Dropdown,
+  PluginBoundary,
   Loading,
   MemberSelect,
   TAG_COLORS,
@@ -1342,6 +1350,16 @@ describe('DS-1 design invariants', () => {
                     </Button>
                   </div>
                 ))}
+                <PageHeader
+                  title="设置"
+                  subtitle="测试组件"
+                  actions={<Dropdown items={[{ key: 'a', label: '操作' }]}>更多</Dropdown>}
+                />
+                <Empty title="空状态" description="描述" />
+                <Descriptions items={[{ label: '团队', value: '测试组', copyable: true }]} bordered />
+                <Tooltip content="提示">
+                  <Button>帮助</Button>
+                </Tooltip>
                 <Button variant="danger">删除</Button>
                 <Button variant="secondary">取消</Button>
                 <Link href="#sample">查看文档</Link>
@@ -1409,4 +1427,205 @@ describe('DS-1 design invariants', () => {
     },
     30000,
   );
+});
+
+describe('DS-2 configuration and primitives', () => {
+  it('uses the configured time zone for the calendar instead of the browser date', () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date('2027-01-01T12:01:00Z'));
+    const { container, unmount } = renderElement(
+      <FasrunConfigProvider theme="light" timeZone="Pacific/Kiritimati" locale="en">
+        <DatePicker aria-label="Date" value="" onValueChange={() => {}} />
+      </FasrunConfigProvider>,
+    );
+    try {
+      act(() => {
+        container.querySelector('input')!.click();
+      });
+      expect(container.querySelector('[aria-current=date]')?.textContent).toBe('2');
+    } finally {
+      unmount();
+      vi.useRealTimers();
+    }
+  });
+  it('honors controlled tooltip state on hover', () => {
+    const change = vi.fn();
+    const { container, unmount } = renderElement(
+      <Tooltip content="Help" open={false} delay={0} onOpenChange={change}>
+        <Button>Hint</Button>
+      </Tooltip>,
+    );
+    try {
+      act(() => {
+        container.querySelector('button')!.dispatchEvent(new MouseEvent('mouseover', { bubbles: true }));
+      });
+      expect(change).toHaveBeenCalledWith(true);
+      expect(container.querySelector('[role=tooltip]')).toBeNull();
+    } finally {
+      unmount();
+    }
+  });
+  it('keeps the danger interaction ramp and inverse text', () => {
+    expect(['', '-hover', '-active'].map((s) => FASRUN_LIGHT_TOKENS['--fasrun-color-danger' + s])).toEqual([
+      '#DC2626',
+      '#B91C1C',
+      '#991B1B',
+    ]);
+    expect(FASRUN_LIGHT_TOKENS['--fasrun-color-danger-hover-text']).toBe('#FFFFFF');
+  });
+  it.each(['light', 'dark'] as const)('shares config and accessible primitives in %s', async (theme) => {
+    function Content() {
+      const config = useFasrunConfig();
+      return (
+        <main>
+          <PageHeader
+            title="团队"
+            breadcrumb="组织"
+            subtitle={config.timeZone}
+            badge="Beta"
+            actions={<Dropdown items={[{ key: 'add', label: 'Add' }]}>Menu</Dropdown>}
+          />
+          <Empty context="teams" description="Try again" action={<Button>Retry</Button>} />
+          <Descriptions
+            bordered
+            columns={3}
+            items={[
+              { label: '语言', value: config.locale, copyable: true, span: 2 },
+              { label: '主题', value: config.theme },
+            ]}
+          />
+          <Tooltip content="Hint">
+            <Button>Help</Button>
+          </Tooltip>
+        </main>
+      );
+    }
+    const { container, unmount } = renderElement(
+      <FasrunConfigProvider
+        theme={theme}
+        locale="en"
+        timeZone="Asia/Taipei"
+        density="compact"
+        renderEmpty={(key) => 'Empty ' + key}
+      >
+        <Content />
+      </FasrunConfigProvider>,
+    );
+    try {
+      expect(container.querySelector('h1')?.textContent).toBe('团队');
+      expect(container.textContent).toContain('Asia/Taipei');
+      expect(container.textContent).toContain('Empty teams');
+      expect(container.querySelector('.fr-empty')?.getAttribute('data-compact')).toBe('true');
+      expect(container.querySelector('dl>div')?.getAttribute('style')).toContain('span 2');
+      expect(container.querySelector('dd:last-child')?.textContent).toContain('en');
+      expect(container.querySelector('dl')?.textContent).toContain(theme);
+      expect((await axe.run(container)).violations).toEqual([]);
+      const copy = vi.spyOn(navigator.clipboard, 'writeText').mockResolvedValue(undefined);
+      await act(async () => {
+        container.querySelector<HTMLButtonElement>('[aria-label=Copy]')!.click();
+        await Promise.resolve();
+      });
+      expect(copy).toHaveBeenCalledWith('en');
+      expect(container.textContent).toContain('Copied');
+    } finally {
+      vi.restoreAllMocks();
+      unmount();
+    }
+  });
+  it('navigates enabled menu items, selects, restores focus and dismisses outside', () => {
+    const select = vi.fn();
+    const { container, unmount } = renderElement(
+      <Dropdown
+        onSelect={select}
+        items={[
+          { key: 'a', label: '编辑' },
+          { type: 'divider' },
+          { key: 'b', label: '无权限', disabled: true },
+          { key: 'c', label: '删除', danger: true },
+        ]}
+      >
+        菜单
+      </Dropdown>,
+    );
+    try {
+      const trigger = container.querySelector('button')!;
+      const key = (k: string) =>
+        act(() => {
+          document.activeElement!.dispatchEvent(
+            new KeyboardEvent('keydown', { key: k, bubbles: true, cancelable: true }),
+          );
+        });
+      trigger.focus();
+      key('ArrowDown');
+      expect(document.activeElement?.textContent).toBe('编辑');
+      key('ArrowDown');
+      expect(document.activeElement?.textContent).toBe('删除');
+      key('ArrowUp');
+      expect(document.activeElement?.textContent).toBe('编辑');
+      key('Escape');
+      expect(document.activeElement).toBe(trigger);
+      key('ArrowUp');
+      act(() => {
+        (document.activeElement as HTMLElement).click();
+      });
+      expect(select).toHaveBeenCalledWith('c');
+      act(() => trigger.click());
+      act(() => document.body.click());
+      expect(container.querySelector('[role=menu]')).toBeNull();
+    } finally {
+      unmount();
+    }
+  });
+  it('delays keyboard hints, links the description and closes on Escape', () => {
+    vi.useFakeTimers();
+    const { container, unmount } = renderElement(
+      <Tooltip placement="left" delay={80} content="帮助">
+        <Button>说明</Button>
+      </Tooltip>,
+    );
+    try {
+      const button = container.querySelector('button')!;
+      act(() => button.focus());
+      expect(container.querySelector('[role=tooltip]')).toBeNull();
+      act(() => {
+        vi.advanceTimersByTime(80);
+      });
+      const hint = container.querySelector('[role=tooltip]')!;
+      expect(hint.getAttribute('data-placement')).toBe('left');
+      expect(button.getAttribute('aria-describedby')).toBe(hint.id);
+      act(() => {
+        button.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+      });
+      expect(container.querySelector('[role=tooltip]')).toBeNull();
+    } finally {
+      unmount();
+      vi.useRealTimers();
+    }
+  });
+  it('isolates plugin failures and remounts the child on retry', () => {
+    const log = vi.spyOn(console, 'error').mockImplementation(() => {});
+    let broken = true;
+    function Broken() {
+      if (broken) throw new Error('private failure');
+      return <p>已恢复</p>;
+    }
+    const { container, unmount } = renderElement(
+      <>
+        <p>宿主</p>
+        <PluginBoundary pluginId="test" pluginName="示例">
+          <Broken />
+        </PluginBoundary>
+      </>,
+    );
+    try {
+      expect(container.querySelector('[data-plugin-id=test] [role=alert]')?.textContent).toContain('示例');
+      expect(container.textContent).not.toContain('private failure');
+      broken = false;
+      act(() => container.querySelector('button')!.click());
+      expect(container.textContent).toBe('宿主已恢复');
+    } finally {
+      unmount();
+      log.mockRestore();
+    }
+  });
 });

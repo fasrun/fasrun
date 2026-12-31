@@ -12,7 +12,8 @@ import { createContext, useContext, useState, useEffect, useLayoutEffect, useRef
 import { X, XCircle, Loader2, CheckCircle2, AlertTriangle, Info, CircleAlert } from './icons.js';
 import type { ButtonHTMLAttributes, ReactNode } from 'react';
 import { formatCostDisplay } from './formatters.js';
-import { FASRUN_TOKENS_CSS, type ResolvedTheme } from './tokens.js';
+import { OverlayRoot } from './ConfigProvider.js';
+export { FasrunConfigProvider as FasrunThemeProvider, type FasrunThemeProviderProps } from './ConfigProvider.js';
 
 /** A non-interactive placeholder for the first read of a configuration page or section. */
 export function ConfigSkeleton({
@@ -43,38 +44,12 @@ export function ConfigSkeleton({
   );
 }
 
-export interface FasrunThemeProviderProps {
-  readonly theme: ResolvedTheme;
-  readonly children: ReactNode;
-}
-
 // Opt in for layouts with containment or clipping. Other consumers rely on
 // their overlay remaining under the page's local CSS and event boundary.
 const PortalEnabled = createContext(false);
 export function OverlayPortal({ children }: { children: ReactNode }) {
   return <PortalEnabled.Provider value>{children}</PortalEnabled.Provider>;
 }
-const OverlayRoot = createContext<HTMLElement | null | undefined>(undefined);
-export function FasrunThemeProvider({ theme, children }: FasrunThemeProviderProps) {
-  const [root, setRoot] = useState<HTMLDivElement | null>(null);
-  return (
-    <div
-      ref={setRoot}
-      data-theme={theme}
-      data-fasrun-theme-root="true"
-      style={{
-        backgroundColor: 'var(--fasrun-color-bg)',
-        color: 'var(--fasrun-color-text-primary)',
-        fontFamily: 'var(--fasrun-font-sans)',
-        minHeight: '100%',
-      }}
-    >
-      <style>{FASRUN_TOKENS_CSS}</style>
-      <OverlayRoot.Provider value={root}>{children}</OverlayRoot.Provider>
-    </div>
-  );
-}
-
 export interface ButtonProps extends ButtonHTMLAttributes<HTMLButtonElement> {
   readonly size?: ButtonSize;
   readonly startIcon?: ReactNode;

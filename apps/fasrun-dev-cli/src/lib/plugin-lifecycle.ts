@@ -12,6 +12,7 @@ import {
 import { buildMinimalWasmModule } from '@fasrun/plugin-sdk-wasm';
 import { CliError, CliErrorCodes } from '../errors.js';
 
+import { checkPluginUi } from './plugin-ui-order.js';
 const AUDIT_LOG_FILE = '.fasrun-plugin-audit.jsonl';
 
 function loadPluginManifest(pluginDir: string): { readonly manifestPath: string; readonly manifest: PluginManifest } {
@@ -301,8 +302,17 @@ export interface PluginContractTestReport {
   readonly runtimeMode: PluginManifest['runtimeMode'];
   readonly passed: boolean;
   readonly summary: { readonly total: number; readonly passed: number; readonly failed: number };
+  readonly uiOrderChecks: 'not_applicable' | 'pass' | 'fail';
   readonly checks: readonly PluginContractTestCheck[];
   readonly reportPath: string;
+}
+
+function readEntry(pluginDir: string) {
+  for (const file of ['src/index.ts', 'src/index.tsx']) {
+    const path = join(pluginDir, file);
+    if (existsSync(path)) return { file, source: readFileSync(path, 'utf8') };
+  }
+  return { file: 'src/index.ts or src/index.tsx', source: '' };
 }
 
 /**
@@ -320,12 +330,11 @@ export function runPluginTest(cwd: string, options: { readonly dir?: string } = 
     detail: `Valid strict PluginManifest for ${manifest.name}@${manifest.version} (${manifest.runtimeMode})`,
   });
 
-  const entryPath = join(pluginDir, 'src/index.ts');
-  const entrySource = existsSync(entryPath) ? readFileSync(entryPath, 'utf8') : '';
+  const { source: entrySource, file } = readEntry(pluginDir);
   checks.push({
     id: 'source.entry_exists',
     status: entrySource.length > 0 ? 'pass' : 'fail',
-    detail: entrySource.length > 0 ? 'Found src/index.ts entry module' : 'Missing src/index.ts entry module',
+    detail: (entrySource.length > 0 ? 'Found ' : 'Missing ') + file + ' entry module',
   });
 
   for (const cap of manifest.capabilities) {
@@ -351,6 +360,8 @@ export function runPluginTest(cwd: string, options: { readonly dir?: string } = 
       : 'Verified zero plaintext secret reads in plugin source',
   });
 
+  const uiChecks = checkPluginUi(pluginDir, manifest);
+  checks.push(...uiChecks);
   const failedCount = checks.filter((c) => c.status === 'fail').length;
   const passedCount = checks.length - failedCount;
   const distDir = join(pluginDir, 'dist');
@@ -363,6 +374,7 @@ export function runPluginTest(cwd: string, options: { readonly dir?: string } = 
     pluginName: manifest.name,
     pluginVersion: manifest.version,
     runtimeMode: manifest.runtimeMode,
+    uiOrderChecks: !uiChecks.length ? 'not_applicable' : uiChecks.some((c) => c.status === 'fail') ? 'fail' : 'pass',
     passed: failedCount === 0,
     summary: { total: checks.length, passed: passedCount, failed: failedCount },
     checks,
@@ -424,9 +436,7 @@ export function runPluginBuild(
     writeFileSync(artifactPath, artifactBytes);
   } else {
     artifactPath = join(distDir, `${manifest.name}.bundle.json`);
-    const entry = existsSync(join(pluginDir, 'src/index.ts'))
-      ? readFileSync(join(pluginDir, 'src/index.ts'), 'utf8')
-      : '';
+    const entry = readEntry(pluginDir).source;
     artifactBytes = Buffer.from(
       JSON.stringify({ name: manifest.name, version: manifest.version, source: entry }),
       'utf8',

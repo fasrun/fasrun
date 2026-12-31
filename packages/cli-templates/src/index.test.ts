@@ -68,3 +68,30 @@ describe('cli-templates', () => {
     }
   });
 });
+
+import { renderStandalonePlugin } from './standalone-plugin.js';
+it('ships the UI contract and a declarative web starter', () => {
+  const files = renderStandalonePlugin({
+    name: 'test-card',
+    role: 'web-module',
+    publisher: 'testing',
+    runtimeMode: 'in_process',
+  });
+  const content = (path: string) => files.find((f) => f.path === path)!.content;
+  for (const path of ['AGENTS.md', 'DEVELOP.md']) {
+    for (const term of [
+      '统一秩序规范',
+      '--fasrun-control-height',
+      '@fasrun/ui',
+      'configSchema',
+      'externalOrigins',
+      'fasrun plugin test',
+    ])
+      expect(content(path)).toContain(term);
+  }
+  expect(content('src/index.ts')).toContain('DeclarativeCard');
+  expect(JSON.parse(content('fasrun-plugin.json'))).toMatchObject({
+    extensions: [{ kind: 'workbench_card' }],
+    externalOrigins: [],
+  });
+});

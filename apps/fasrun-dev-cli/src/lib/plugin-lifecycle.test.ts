@@ -1,6 +1,6 @@
 // End-to-end CLI tests for `fasrun plugin add / dev / test / build / publish`
 // (SF-9 T002, D-2, R-platform-024.S1, TC-PLATFORM-057).
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { renameSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -8,7 +8,14 @@ import { createStandalonePluginProject } from '@fasrun/create-plugin';
 import { validateWasmBinaryHeader } from '@fasrun/plugin-sdk-wasm';
 import { afterEach, describe, expect, it } from 'vitest';
 import { CliError, ExitCode } from '../errors.js';
-import { runPluginAdd, runPluginBuild, runPluginDev, runPluginPublish, runPluginTest } from './plugin-lifecycle.js';
+import {
+  type PluginContractTestReport,
+  runPluginAdd,
+  runPluginBuild,
+  runPluginDev,
+  runPluginPublish,
+  runPluginTest,
+} from './plugin-lifecycle.js';
 
 const tempDirs: string[] = [];
 
@@ -117,5 +124,77 @@ describe('TC-PLATFORM-057 fasrun plugin add / dev / test / build / publish workf
       await stagingSrv.close();
       await prodSrv.close();
     }
+  });
+});
+
+describe('plugin test UI order', () => {
+  function scaffold(web = true) {
+    const root = mkdtempSync(join(tmpdir(), 'fasrun-order-'));
+    tempDirs.push(root);
+    const dir = join(root, 'example');
+    createStandalonePluginProject({
+      name: 'example',
+      publisher: 'partner',
+      runtimeMode: web ? 'in_process' : 'wasm_sandbox',
+      role: web ? 'web-module' : 'backend-module',
+      targetDir: dir,
+      json: false,
+    });
+    return dir;
+  }
+  function failures(dir: string) {
+    expect(() => runPluginTest(dir)).toThrow(/contract test failed/);
+    const report = JSON.parse(
+      readFileSync(join(dir, 'dist/contract-test-report.json'), 'utf8'),
+    ) as PluginContractTestReport;
+    expect(report.uiOrderChecks).toBe('fail');
+    return report.checks.filter((c) => c.status === 'fail').map((c) => c.id);
+  }
+  it('keeps backend-only projects compatible and detects frontend files in mixed projects', () => {
+    const dir = scaffold(false);
+    expect(runPluginTest(dir).uiOrderChecks).toBe('not_applicable');
+    writeFileSync(join(dir, 'src/panel.tsx'), 'export const Panel=()=> <div style={{color:"rgb(1,2,3)"}}>test</div>');
+    expect(failures(dir)).toEqual(['no_hardcoded_theme_colors']);
+  });
+  it.each([':root', 'body', 'html', '[data-theme=dark]', '.fr-btn'])('blocks host selector %s', (selector) => {
+    const dir = scaffold();
+    writeFileSync(join(dir, 'src/card.css'), selector + ' { color: var(--fasrun-color-primary); }');
+    expect(failures(dir)).toEqual(['no_global_css_pollution']);
+  });
+  it('checks CSS, inline styles, origins and slots together and clears failures on correction', () => {
+    const dir = scaffold();
+    const manifestPath = join(dir, 'fasrun-plugin.json');
+    const manifest = JSON.parse(readFileSync(manifestPath, 'utf8')) as Record<string, unknown>;
+    writeFileSync(manifestPath, JSON.stringify({ ...manifest, extensions: [{ kind: 'page', surface: 'admin' }] }));
+    writeFileSync(join(dir, 'src/card.css'), '.example {color: #ffabba !important}');
+    writeFileSync(
+      join(dir, 'src/ui.ts'),
+      'export const css = ".fr-menu {display:none}"; export const url="https://cdn.example.org/assets/logo.png"',
+    );
+    expect(failures(dir)).toEqual([
+      'no_global_css_pollution',
+      'no_hardcoded_theme_colors',
+      'no_important_override',
+      'allowed_extension_slots',
+      'declared_external_origins',
+    ]);
+    writeFileSync(join(dir, 'src/card.css'), '.example {color:var(--fasrun-color-primary)}');
+    writeFileSync(
+      join(dir, 'src/ui.ts'),
+      '// https://example.test\nexport const url="https://cdn.example.org/assets/logo.png"',
+    );
+    renameSync(join(dir, 'src/index.ts'), join(dir, 'src/index.tsx'));
+    const allowed = { ...manifest, externalOrigins: ['https://cdn.example.org'] };
+    for (const ext of [
+      { kind: 'workbench_card', replacesBuiltInId: 'core.shell' },
+      { kind: 'nav_item', group: 'main' },
+    ]) {
+      writeFileSync(manifestPath, JSON.stringify({ ...allowed, extensions: [ext] }));
+      expect(failures(dir)).toEqual(['allowed_extension_slots']);
+    }
+    writeFileSync(manifestPath, JSON.stringify(allowed));
+    const result = runPluginTest(dir);
+    expect(result.uiOrderChecks).toBe('pass');
+    expect(JSON.parse(readFileSync(result.reportPath, 'utf8'))).toMatchObject({ passed: true, uiOrderChecks: 'pass' });
   });
 });

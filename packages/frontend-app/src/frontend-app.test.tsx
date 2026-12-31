@@ -11,11 +11,12 @@ import {
 import axe from 'axe-core';
 import { act, type ReactElement } from 'react';
 import { createRoot } from 'react-dom/client';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 import {
   createFrontendAppRegistry,
+  groupShellNav,
   FasrunPortalShell,
   isOriginAllowedByCsp,
   normalizeDeclaredOrigin,
@@ -133,6 +134,90 @@ describe('TC-PLG-008 frontend plugin boundaries, server-authz visibility, CSP & 
         render: (_ctx, workId) => <p>报告 {workId}</p>,
       }),
     ],
+  });
+
+  it('rejects admin and navigation takeovers atomically', () => {
+    const registry = createFrontendAppRegistry([builtInPlugin]);
+    const page = createPageExtension({
+      id: 'third.page',
+      surface: 'admin',
+      path: '/third',
+      title: 'Third',
+      requiredPermissions: [],
+      render: () => null,
+    });
+    const nav = createNavItemExtension({
+      id: 'third.nav',
+      surface: 'workbench',
+      group: 'extensions',
+      path: '/third',
+      label: 'Third',
+      requiredPermissions: [],
+    });
+    for (const ext of [
+      page,
+      { ...page, surface: 'workbench' as const, path: '/admin/new' },
+      { ...nav, surface: 'admin' as const },
+      { ...nav, group: 'main' },
+      { ...nav, semanticGroup: '库' },
+      { ...nav, path: '/works' },
+      { ...page, replacesBuiltInId: 'core.shell' },
+    ]) {
+      expect(() => registry.registerPlugin({ ...validThirdPartyPlugin, extensions: [ext] })).toThrow();
+      expect(registry.listPlugins()).toHaveLength(1);
+    }
+    registry.registerPlugin({ ...validThirdPartyPlugin, extensions: [nav] });
+    const groups = groupShellNav(registry.getVisibleNavItems('workbench', new Set()));
+    expect(groups.map((g) => g.group)).toContain('扩展');
+  });
+  it('contains synchronous page failures and protects each renderable slot', () => {
+    const perms = new Set(['work.view']);
+    const ctx = {
+      orgId: 'org',
+      teamId: null,
+      memberId: 'member',
+      memberDisplayName: 'Member',
+      effectivePermissions: perms,
+      hasTeamRole: false,
+      theme: 'light' as const,
+      currentPath: '/ext/quality',
+      hasPermission: () => true,
+      navigate: () => {},
+    };
+    const registry = createFrontendAppRegistry([
+      {
+        ...validThirdPartyPlugin,
+        extensions: validThirdPartyPlugin.extensions.map((ext) =>
+          ext.kind === 'page'
+            ? {
+                ...ext,
+                render: () => {
+                  throw new Error('failed before JSX');
+                },
+              }
+            : ext,
+        ),
+      },
+    ]);
+    const resolved = registry.resolvePage(ctx.currentPath, perms);
+    if (resolved.status !== 'ok') throw new Error('missing page');
+    const log = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const { container, unmount } = renderElement(
+      <>
+        {resolved.page.render(ctx)}
+        {registry.getVisibleWorkbenchCards(perms)[0]!.render(ctx)}
+        {registry.getVisibleDetailTabs('work', perms)[0]!.render(ctx, '42')}
+      </>,
+    );
+    try {
+      expect(container.querySelectorAll('.fr-plugin-slot[data-plugin-id="partner.quality-board"]')).toHaveLength(3);
+      expect(container.querySelector('[role=alert]')?.textContent).toContain('Quality Board');
+      expect(container.textContent).toContain('质量达标');
+      expect(container.textContent).toContain('报告 42');
+    } finally {
+      log.mockRestore();
+      unmount();
+    }
   });
 
   it('TC-PLG-008 accepts additive third-party extensions and rejects any attempt to replace built-in components or routes', () => {
@@ -307,21 +392,13 @@ describe('TC-PLG-008 frontend plugin boundaries, server-authz visibility, CSP & 
       notFoundRender.unmount();
     }
 
-    // Registry duplicate & edge-branch coverage (including multi-card/tab sort comparators and custom admin nav access)
+    // Exercise additive cards and tabs without granting configuration access.
     registry.registerPlugin(
       createFrontendPlugin({
         id: 'partner.extra',
         displayName: 'Extra Panel',
         version: '1.0.0',
         extensions: [
-          createNavItemExtension({
-            id: 'partner.admin.custom',
-            surface: 'admin',
-            group: 'runtime',
-            label: 'Custom Admin',
-            path: '/ext/admin',
-            requiredPermissions: ['custom.admin'],
-          }),
           createWorkbenchCardExtension({
             id: 'partner.card.two',
             title: 'Card Two',
@@ -342,7 +419,7 @@ describe('TC-PLG-008 frontend plugin boundaries, server-authz visibility, CSP & 
     expect(registry.listPlugins()).toHaveLength(3);
     expect(registry.getVisibleWorkbenchCards(adminPerms)).toHaveLength(2);
     expect(registry.getVisibleDetailTabs('work', adminPerms)).toHaveLength(2);
-    expect(registry.canAccessAdminConsole(new Set(['custom.admin']))).toBe(true);
+    expect(registry.canAccessAdminConsole(new Set(['custom.admin']))).toBe(false);
     expect(registry.resolvePage('ext/quality/', adminPerms).status).toBe('ok');
     expect(registry.resolvePage('   ', adminPerms).status).toBe('ok');
     expect(registry.buildCspHeader(['https://extra.partner.example', '  '])).toContain('https://extra.partner.example');

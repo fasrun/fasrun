@@ -76,6 +76,21 @@ export interface PluginIntegrityDeclaration {
 }
 
 export interface PluginManifest {
+  readonly externalOrigins?: readonly string[];
+  readonly extensions?: readonly {
+    readonly kind: string;
+    readonly id?: string;
+    readonly surface?: string;
+    readonly path?: string;
+    readonly group?: string;
+    readonly semanticGroup?: string;
+    readonly replacesBuiltInId?: string;
+    readonly target?: string;
+    readonly tabKey?: string;
+    readonly label?: string;
+    readonly title?: string;
+    readonly requiredPermissions?: readonly string[];
+  }[];
   readonly builtIn?: boolean;
   readonly name: string;
   readonly version: string;

@@ -1,3 +1,4 @@
+import { useFasrunConfig, wallClock } from './ConfigProvider.js';
 import { TimeColumns } from './TimePicker.js';
 import { DatePeriods, type Period } from './DatePeriods.js';
 import { CircleX } from 'lucide-react';
@@ -107,7 +108,8 @@ function Picker(props: (DatePickerProps & { range: false }) | (DateRangePickerPr
   const id = useId(),
     locale = useFasrunLocale(),
     english = locale === 'en';
-  const today = format(new Date());
+  const { timeZone } = useFasrunConfig();
+  const today = wallClock(timeZone).date;
   const mode = props.range ? 'date' : (props.mode ?? 'date');
   const timed = !props.range && mode === 'date' && props.showTime;
   const seconds = timed === 'seconds';
@@ -624,7 +626,7 @@ function Picker(props: (DatePickerProps & { range: false }) | (DateRangePickerPr
                   type="button"
                   disabled={!selectable(today)}
                   onClick={() => {
-                    if (timed) commit(today + ' ' + new Date().toTimeString().slice(0, midnight.length));
+                    if (timed) commit(today + ' ' + wallClock(timeZone).time.slice(0, midnight.length));
                     else choose(today);
                   }}
                 >

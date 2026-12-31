@@ -36,13 +36,9 @@ export function buttonMetrics(size: ButtonSize, iconOnly = false) {
 
 const sizes = (Object.keys(FORM_SIZES) as FormSize[]).map((size) => {
   const m = FORM_SIZES[size];
-  const selector = [
-    size === 'md' ? '[data-fasrun-form]' : '',
-    '[data-fasrun-form] [data-size="' + size + '"]',
-    '[data-fasrun-control-size="' + size + '"]',
-  ]
-    .filter(Boolean)
-    .join(', ');
+  const selector = ['[data-fasrun-form] [data-size="' + size + '"]', '[data-fasrun-control-size="' + size + '"]'].join(
+    ', ',
+  );
   return `${selector} {
     --fasrun-control-height: var(--fasrun-control-height-${size});
     --fasrun-control-font: ${m.fontSize}px;
@@ -59,6 +55,11 @@ button.fr-select[aria-expanded=true],
 
 export const FORM_RULES = `
 ${sizes.join('\n')}
+:where([data-fasrun-form]) {
+  --fasrun-control-font: ${FORM_SIZES.md.fontSize}px;
+  --fasrun-button-padding: 0 ${FORM_SIZES.md.padding}px;
+  --fasrun-button-gap: ${FORM_SIZES.md.gap}px;
+}
 [data-fasrun-form] {
   --fasrun-control-radius: ${buttonMetrics('md').borderRadius};
   --fasrun-field-gap: 4px;

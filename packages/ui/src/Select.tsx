@@ -1,3 +1,4 @@
+import { useFasrunConfig } from './ConfigProvider.js';
 import { Input } from './Input.js';
 import {
   createContext,
@@ -71,6 +72,7 @@ export function Select({
   className,
   ...props
 }: SelectProps) {
+  const { renderEmpty } = useFasrunConfig();
   const id = useId();
   const disabled = disabledProp || loading;
   const indicator = loading ? <LoadingIndicator /> : showArrow ? <ChevronDown size={14} aria-hidden="true" /> : null;
@@ -325,7 +327,7 @@ export function Select({
           )}
           {!visible.length && (
             <span role="option" aria-disabled="true">
-              {restricted && !query.trim() ? '输入姓名或邮箱搜索成员' : '无匹配项'}
+              {restricted && !query.trim() ? '输入姓名或邮箱搜索成员' : (renderEmpty?.('Select') ?? '无匹配项')}
             </span>
           )}
           {visible.map(({ i, ...o }) => (

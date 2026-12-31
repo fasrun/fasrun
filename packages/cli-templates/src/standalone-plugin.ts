@@ -1,5 +1,6 @@
 // Standalone third-party plugin project templates for `npx @fasrun/create-plugin` (SF-9 T002, D-2, R-platform-024.S1).
 // Deterministic output verified against an independent version-controlled fixture in TC-PLATFORM-057.
+import { PLUGIN_ALLOWED_SLOTS, PLUGIN_PUBLIC_TOKEN_PREFIX } from '@fasrun/frontend-plugin-api';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -61,7 +62,9 @@ export function renderStandalonePlugin(options: StandalonePluginOptions): Render
         ? { '@fasrun/plugin-sdk-container': '^1.0.0' }
         : { '@fasrun/backend-plugin-api': '^1.0.0' };
 
+  const web = options.role === 'web' || options.role === 'web-module';
   const manifest = {
+    ...(web ? { externalOrigins: [], extensions: [{ kind: 'workbench_card', id: options.name + '.card' }] } : {}),
     name: options.name,
     version: '0.1.0',
     publisher: options.publisher,
@@ -130,6 +133,7 @@ export function renderStandalonePlugin(options: StandalonePluginOptions): Render
     },
     dependencies: {
       ...sdkDep,
+      ...(web ? { '@fasrun/frontend-plugin-api': '^1.0.0' } : {}),
     },
     devDependencies: {
       '@fasrun/test-utils': '^1.0.0',
@@ -153,17 +157,12 @@ export function renderStandalonePlugin(options: StandalonePluginOptions): Render
   const sourceCode =
     options.role === 'web' || options.role === 'web-module'
       ? `// Entry point for ${pkgName} (${options.role}, ${options.runtimeMode})
-export interface WorkbenchCardData {
-  readonly title: string;
-  readonly summary: string;
-  readonly items: readonly { readonly label: string; readonly value: string }[];
-}
+import type { DeclarativeCard } from '@fasrun/frontend-plugin-api';
 
-export function ${methodName}(input: { readonly orgId: string }): WorkbenchCardData {
+export function ${methodName}(_input: { readonly orgId: string }): DeclarativeCard {
   return {
     title: '${options.name}',
-    summary: 'Rendered by ${pkgName} for organization ' + input.orgId,
-    items: [{ label: 'Status', value: 'Ready' }],
+    sections: [{ type: 'status', label: '就绪', tone: 'success' }],
   };
 }
 `
@@ -235,6 +234,25 @@ plugin_build:
     - pnpm build
 `;
 
+  const order = `
+## Fasrun 第三方插件统一秩序规范
+
+优先用 L1 声明式卡片 \`DeclarativeCardSchema\` 和 \`DeclarativeSectionSchema\`，支持 \`metrics\`、\`status\`、\`list\`、\`empty\`、\`actions\`。自定义界面必须使用 \`@fasrun/ui\` 公开组件与 \`${PLUGIN_PUBLIC_TOKEN_PREFIX}*\` L2 令牌，通过 \`var()\` 引用并验证亮暗主题。
+
+| 用途     | 公开令牌示例                                                                                              |
+| -------- | --------------------------------------------------------------------------------------------------------- |
+| 颜色     | \`--fasrun-color-primary\`、\`--fasrun-color-text-primary\`、\`--fasrun-bg-surface\`、\`--fasrun-border-default\` |
+| 间距     | \`--fasrun-space-2\`、\`--fasrun-space-4\`                                                                    |
+| 控件高度 | \`--fasrun-control-height\`、\`--fasrun-control-height-lg\`                                                   |
+| 圆角     | \`--fasrun-radius\`、\`--fasrun-radius-sm\`                                                                   |
+| 层级     | \`--fasrun-z-dropdown\`、\`--fasrun-z-modal\`                                                                 |
+
+- 只为插件自有类名编写样式。禁止硬编码 Hex、RGB、\`!important\` 和全局选择器 \`:root\`、\`html\`、\`body\`、\`[data-theme]\`、\`.fr-*\`。
+- 在 \`fasrun-plugin.json\` 的 \`extensions\` 数组声明动态槽位，\`kind\` 可用值为 ${PLUGIN_ALLOWED_SLOTS.join('、')}。扩展页使用 \`surface: "workbench"\`，侧栏导航使用 \`group: "extensions"\`。禁止占用 admin 页面或设置 \`replacesBuiltInId\`。
+- 静态配置写入 \`configSchema\`，由 \`/admin/plugins\` 抽屉管理。密钥必须声明 \`type: "secret"\`，仅通过 \`secretRef\` 使用。
+- 所有出站域名必须在 \`permissions.outboundDomains\` 声明，前端外链、资源与 API 来源还须在 \`externalOrigins\` 声明完整 HTTPS 来源，如 \`["https://assets.example.org"]\`。禁止把密钥放在 URL 中。
+- 提交前运行 \`fasrun plugin test\`，确认 \`dist/contract-test-report.json\` 全项通过。纯后端项目的 \`uiOrderChecks\` 为 \`not_applicable\`。
+`;
   const developMd = `# DEVELOP.md — ${options.name} 插件开发指南（一步一问）
 
 本文件用于指导开发者与编码代理按「一步一问」的方式安全、高效地完成 Fasrun 第三方插件开发：
@@ -245,7 +263,7 @@ plugin_build:
 4. **安全远程联调（仅限验证环境）**：运行 \`fasrun plugin dev --attach <staging-url>\` 联调；严禁指向 \`production\` 正式环境（CLI 将以退出码 3 拦截并写入审计）。
 5. **构建与离线打包**：运行 \`fasrun plugin build\`（或 \`fasrun plugin build --offline\` 生成含内容哈希与签名位的离线归档包）。
 6. **本地私钥签名发布**：由开发者本人持本地私钥执行 \`fasrun plugin publish\`，切勿将私钥交给代理或提交入库。
-`;
+${order}`;
 
   const agentsMd = `# AGENTS.md — ${options.name}
 
@@ -255,7 +273,7 @@ plugin_build:
   - 严禁调用 \`fasrun plugin dev --attach\` 连接正式环境（仅限 \`staging\`）。
   - 严禁代理直接接触发布私钥或自动执行 \`fasrun plugin publish\`；代理仅负责准备构建产物与测试报告。
 - **验证命令**：修改代码后必须执行 \`fasrun plugin test\` 与 \`fasrun plugin build\` 并确认契约测试全绿。
-`;
+${order}`;
 
   const readmeMd = `# ${pkgName}
 

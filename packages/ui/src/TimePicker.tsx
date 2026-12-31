@@ -1,3 +1,4 @@
+import { useFasrunConfig, wallClock } from './ConfigProvider.js';
 import { useEffect, useId, useRef, useState, useLayoutEffect } from 'react';
 import { Input } from './Input.js';
 import { Clock, X } from './icons.js';
@@ -30,7 +31,7 @@ function two(n: number) {
   return String(n).padStart(2, '0');
 }
 function Picker(props: (TimePickerProps & { range: false }) | (TimeRangePickerProps & { range: true })) {
-  const locale = useFasrunLocale();
+  const { locale, timeZone } = useFasrunConfig();
   const en = locale === 'en';
   const tw = locale === 'zh-TW';
   const id = useId();
@@ -197,13 +198,7 @@ function Picker(props: (TimePickerProps & { range: false }) | (TimeRangePickerPr
             <button
               type="button"
               onClick={() => {
-                const now = new Date();
-                update(
-                  [now.getHours(), now.getMinutes(), now.getSeconds()]
-                    .slice(0, seconds ? 3 : 2)
-                    .map(two)
-                    .join(':'),
-                );
+                update(wallClock(timeZone).time.slice(0, seconds ? 8 : 5));
               }}
             >
               {en ? 'Now' : tw ? '現在' : '现在'}

@@ -133,7 +133,7 @@ function tone(name: string, t: Tone) {
 const lightStatus = {
   success: { base: '#10965E', hover: '#16B070', active: '#0B7A4B', bg: '#ECFDF5', border: '#A7F3D0', text: '#096941' },
   warning: { base: '#D97706', hover: '#F59E0B', active: '#B45309', bg: '#FFFBEB', border: '#FDE68A', text: '#92400E' },
-  danger: { base: '#DC2626', hover: '#EF4444', active: '#B91C1C', bg: '#FEF2F2', border: '#FECACA', text: '#B91C1C' },
+  danger: { base: '#DC2626', hover: '#B91C1C', active: '#991B1B', bg: '#FEF2F2', border: '#FECACA', text: '#B91C1C' },
   info: {
     base: lightBrand[500],
     hover: lightBrand[600],
@@ -202,7 +202,7 @@ function theme(dark: boolean): Readonly<Record<string, string>> {
     '--fasrun-color-primary-weak': brand[50],
     '--fasrun-color-primary-weak-hover': brand[100],
     '--fasrun-color-primary-active-text': brand[700],
-    '--fasrun-color-danger-hover-text': '#101014',
+    '--fasrun-color-danger-hover-text': inverse,
     '--fasrun-color-accent': brand[500],
     '--fasrun-color-accent-contrast': inverse,
     '--fasrun-color-link': brand[500],

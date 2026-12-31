@@ -106,3 +106,4 @@ export function hasAllPermissions(
   }
   return true;
 }
+export * from './ui-contract.js';

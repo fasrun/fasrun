@@ -99,8 +99,8 @@
   --fasrun-color-warning-border: #FDE68A;
   --fasrun-color-warning-text: #92400E;
   --fasrun-color-danger: #DC2626;
-  --fasrun-color-danger-hover: #EF4444;
-  --fasrun-color-danger-active: #B91C1C;
+  --fasrun-color-danger-hover: #B91C1C;
+  --fasrun-color-danger-active: #991B1B;
   --fasrun-color-danger-bg: #FEF2F2;
   --fasrun-color-danger-weak: #FEF2F2;
   --fasrun-color-danger-border: #FECACA;
@@ -118,7 +118,7 @@
   --fasrun-color-primary-weak: #EFF4FF;
   --fasrun-color-primary-weak-hover: #DBEAFE;
   --fasrun-color-primary-active-text: #1546A6;
-  --fasrun-color-danger-hover-text: #101014;
+  --fasrun-color-danger-hover-text: #FFFFFF;
   --fasrun-color-accent: #2563EB;
   --fasrun-color-accent-contrast: #FFFFFF;
   --fasrun-color-link: #2563EB;

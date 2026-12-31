@@ -84,6 +84,33 @@ export const PluginIntegrityDeclarationSchema = z
 export const PluginManifestSchema = z
   .object({
     builtIn: z.boolean().optional(),
+    externalOrigins: z
+      .array(
+        z.url({ protocol: /^https$/ }).refine((raw) => {
+          const u = URL.parse(raw);
+          if (!u) return false;
+          return !u.username && !u.password && !u.hostname.includes('*') && u.pathname === '/' && !u.search && !u.hash;
+        }, 'Expected an HTTPS origin'),
+      )
+      .optional(),
+    extensions: z
+      .array(
+        z.strictObject({
+          kind: z.string().min(1),
+          id: z.string().optional(),
+          surface: z.string().optional(),
+          path: z.string().optional(),
+          group: z.string().optional(),
+          semanticGroup: z.string().optional(),
+          replacesBuiltInId: z.string().optional(),
+          target: z.string().optional(),
+          tabKey: z.string().optional(),
+          label: z.string().optional(),
+          title: z.string().optional(),
+          requiredPermissions: z.array(z.string()).optional(),
+        }),
+      )
+      .optional(),
     name: z
       .string()
       .regex(
