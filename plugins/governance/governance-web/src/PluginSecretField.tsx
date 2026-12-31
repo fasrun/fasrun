@@ -29,7 +29,16 @@ export function PluginSecretField({
   const [error, setError] = useState('');
   const [saving, setSaving] = useState(false);
   const priority = (r: GatewayRef) =>
-    r.allowedDomains.some((d) => domains.includes(d)) ? 2 : r.allowedDomains.length ? 0 : 1;
+    name === 'credentialRef' &&
+    r.secretRef.startsWith('feishu:') &&
+    r.allowedDomains.includes('open.feishu.cn') &&
+    domains.includes('open.feishu.cn')
+      ? 3
+      : r.allowedDomains.some((d) => domains.includes(d))
+        ? 2
+        : r.allowedDomains.length
+          ? 0
+          : 1;
   return (
     <>
       <select
@@ -44,7 +53,7 @@ export function PluginSecretField({
           .map((r) => (
             <option key={r.secretRef} value={r.secretRef}>
               {r.label} · {r.secretRef}
-              {priority(r) === 2 ? '（域名匹配）' : ''}
+              {priority(r) === 3 ? '（域名匹配 · 推荐复用）' : priority(r) === 2 ? '（域名匹配）' : ''}
             </option>
           ))}
       </select>

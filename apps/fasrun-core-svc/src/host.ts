@@ -19,7 +19,11 @@ import {
 } from '@fasrun/plugin-orchestration-common';
 import { feishuGroups, proactiveSources } from './proactive-sources.js';
 import { diagnoseProactive } from './proactive-triage.js';
-import { TEAM_ALL_PROJECTS_ID, type EvaluateProactiveEventPayload } from '@fasrun/plugin-orchestration-common';
+import {
+  CreateProactiveRuleInputSchema,
+  TEAM_ALL_PROJECTS_ID,
+  type EvaluateProactiveEventPayload,
+} from '@fasrun/plugin-orchestration-common';
 import { activeGithubGrants } from '@fasrun/plugin-connect-backend';
 import {
   registerAuthorizationRevocationRoute,
@@ -49,6 +53,7 @@ import {
   saveSource,
   ticketIntegration,
   ticketFromItem,
+  linearTicket,
   ticketComment,
   writable,
   type WriteEvent,
@@ -82,7 +87,8 @@ import {
   policyFor,
   requiresPrApproval,
 } from './work-delivery.js';
-import { evaluatePluginGate, qualityGateKey } from './plugin-gate.js';
+import { linearKey, bitableKey, createPluginClient, workRecord, type LinearIssue } from './plugin-sync.js';
+import { evaluatePluginGate, qualityGateKey, type EffectivePlugin } from './plugin-gate.js';
 import { createWorkLifecycle, availableActions, steerSummary, dispatchOrder } from './work-lifecycle.js';
 import { matchesIntegrationScope, selectIntegration } from '@fasrun/plugin-connect-common';
 // FASRUN-CORE-SVC host (SF-1 D-5, SF-6 D-2): the only backend host with a database; /readyz checks core migrations; hosts optional mTLS gRPC server for FASRUN-NODE-SVC.
@@ -4699,6 +4705,11 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
       db.afterCommit,
     );
     const { orgId, id: workId, triggerMemberId: actorId } = work;
+    const sync = () => {
+      void pushTable(orgId, workId, true);
+    };
+    if (db.afterCommit) db.afterCommit(sync);
+    else setImmediate(sync);
     const title = entryTitle('确认受理 · ' + work.title);
     await entry.createTodo({
       orgId,
@@ -4909,7 +4920,7 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
       ]);
     const { autoRepair, maxRepairs, specFirst } = policyFor(snapshot?.rawContent ?? '');
     const links = integrations.filter((i) => i.orgId === orgId && ticketIntegration(i, repo, teamId));
-    const ticketIntegrations = links.map((i) => ({
+    const ticketIntegrations: NonNullable<WorkCreateOptions['ticketIntegrations']> = links.map((i) => ({
       id: i.id,
       provider: i.provider,
       name: sourceText(i.name, 120),
@@ -4923,12 +4934,31 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
               i.provider === 'jira' &&
               (i.config.policies as { reconciliation?: boolean } | undefined)?.reconciliation !== false),
     }));
+    const linear = await builtin(orgId, linearKey, teamId, repo);
+    const linkLinear = linear ? await linearIntegration(orgId, linear) : undefined;
+    if (linkLinear)
+      ticketIntegrations.push({
+        id: linkLinear.id,
+        provider: 'Linear',
+        name: 'Linear',
+        healthStatus: 'healthy',
+        writebackSupported: true,
+        syncSupported: false,
+      });
     const ticketProviders = [...new Set(ticketIntegrations.map((i) => i.provider))];
     const binding = settings.find((r) => r.id === bindings.get(repo))!;
     const references: WorkCreateOptions['references'] = [];
     const seen = new Set<string>();
     const githubItems = new Map<string, WorkCreateOptions['references'][number] | null>();
     for (const item of items) {
+      if (linear && linkLinear && item.orgId === orgId && item.provider === 'custom') {
+        const ref = linearTicket(item, repo, teamId, linear.values, linkLinear.id);
+        if (ref && ref.externalKey && !seen.has(ref.externalKey)) {
+          seen.add(ref.externalKey);
+          references.push(ref);
+        }
+        continue;
+      }
       const link = links.find((i) => i.id === item.integrationId);
       if (!link || item.orgId !== orgId || item.kind !== 'issue' || item.provider !== link.provider) continue;
       const key = JSON.stringify([item.provider, item.externalId]);
@@ -5998,6 +6028,328 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
     resolveOrgExcludedPaths: async (orgId) => (await resolveOrgContentExclusions(orgId)).excludedPaths,
     ...(options.entryClock ? { clock: options.entryClock } : {}),
   });
+  const pluginCall = createPluginClient(connectGatewayUrl, internalToken);
+  async function linearIntegration(orgId: string, plugin: EffectivePlugin) {
+    return (await connectRepo.listIntegrations(orgId)).find(
+      (i) =>
+        i.provider === 'custom' &&
+        i.orgId === orgId &&
+        !i.disabledAt &&
+        i.healthStatus === 'healthy' &&
+        i.config.kind === 'plugin_secret' &&
+        i.config.secretRef === plugin.values['apiKeyRef'],
+    );
+  }
+  const tableQueue = new Map<string, Promise<boolean>>();
+  // Reload after commit so a queued update cannot overwrite a later state with a stale snapshot.
+  function pushTable(orgId: string, workId: string, automatic: boolean, prNumber?: number) {
+    const key = orgId + ':' + workId;
+    const task = (tableQueue.get(key) ?? Promise.resolve())
+      .then(async () => {
+        const work = await orchestrationRepository.findWorkById(orgId, workId);
+        if (!work) return false;
+        const plugin = await builtin(orgId, bitableKey, work.teamId ?? undefined, work.repo ?? undefined);
+        if (!plugin || (automatic && plugin.values['syncOnStatusChange'] !== true)) return false;
+        const [teams, names] = await Promise.all([
+          identityDirectoryRepo.listTeams(orgId),
+          identityDirectoryRepo.memberNames(orgId, [work.triggerMemberId]),
+        ]);
+        const team = teams.find((t) => t.id === work.teamId && !t.deactivatedAt);
+        if (work.teamId && !team) return false;
+        const prUrl = work.repo && prNumber ? 'https://github.com/' + work.repo + '/pull/' + prNumber : undefined;
+        const result = await pluginCall(orgId, bitableKey, plugin, 'sync-record', {
+          record: workRecord(work, team?.name ?? '', names.get(work.triggerMemberId), prUrl),
+        });
+        if (!result.ok) throw Error('Bitable sync failed');
+        return true;
+      })
+      .catch(async () => {
+        logger.warn({ orgId, workId, plugin: bitableKey }, 'Bitable sync failed');
+        await audit
+          .record(
+            { orgId, actorId: 'system:builtin-plugin', requestId: newId('evt') },
+            'governance.plugin.sync_failed',
+            { workId, plugin: bitableKey },
+          )
+          .catch(() => undefined);
+        return false;
+      })
+      .finally(() => {
+        if (tableQueue.get(key) === task) tableQueue.delete(key);
+      });
+    tableQueue.set(key, task);
+    return task;
+  }
+  async function syncBuiltin(
+    orgId: string,
+    pluginName: string,
+    plugin: EffectivePlugin,
+    requestId: string,
+    teamId?: string,
+    projectId?: string,
+  ) {
+    const bindings = (await knowledgeRepo.listRepoSettings(orgId)).filter(
+      (s) => s.teamId && (!teamId || teamId === s.teamId) && (!projectId || projectId === s.repo),
+    );
+    if (pluginName === linearKey) {
+      const result = await pluginCall<LinearIssue>(orgId, linearKey, plugin, 'sync');
+      if (!result.ok || !result.items) return result;
+      const integration = await linearIntegration(orgId, plugin);
+      if (!integration || !connectDataRef?.write)
+        return { ok: false, summary: '未找到 Linear 凭据或工单存储', code: 'connect.plugin_secret_not_found' };
+      const workspaceKey = String(plugin.values['workspaceKey']).toLowerCase();
+      const targets = [];
+      for (const binding of bindings) {
+        const effective = await builtin(orgId, linearKey, binding.teamId!, binding.repo);
+        if (
+          effective &&
+          effective.values['apiKeyRef'] === plugin.values['apiKeyRef'] &&
+          String(effective.values['workspaceKey']).toLowerCase() === workspaceKey
+        )
+          targets.push({
+            binding,
+            filter: typeof effective.values['teamKey'] === 'string' ? effective.values['teamKey'].toUpperCase() : '',
+          });
+      }
+      let syncedCount = 0;
+      for (const issue of result.items) {
+        const title = sourceText(issue.title, 480),
+          bodyText = sourceText(issue.description, 4000);
+        const teamKey = issue.identifier.slice(0, issue.identifier.lastIndexOf('-')).toUpperCase();
+        const metadata = {
+          sourcePlugin: 'linear',
+          linearIssueId: issue.id,
+          linearUrl: issue.url,
+          workspaceKey,
+          teamKey,
+          teamId: teamId ?? null,
+          projectId: projectId ?? null,
+          updatedAt: issue.updatedAt,
+          priority: issue.priority,
+          state: issue.state,
+        };
+        const stored = await connectDataRef.write({
+          orgId,
+          plugin: 'connect',
+          kind: 'issue_body',
+          content: bodyText || title,
+          labels: { trust: 'untrusted', source: 'linear:issue', excluded: false },
+          createdBy: 'connect-gateway',
+        });
+        await inbox.upsertWorkItem({
+          orgId,
+          integrationId: integration.id,
+          provider: 'custom',
+          repo:
+            'linear/' +
+            workspaceKey +
+            '/' +
+            (teamId ?? 'all') +
+            '/' +
+            (projectId ? createHash('sha256').update(projectId).digest('hex') : ''),
+          externalId: 'linear:' + issue.identifier,
+          externalNumber: Number(issue.identifier.split('-').at(-1)),
+          kind: 'issue',
+          title,
+          bodyDataRef: stored.ref,
+          authorExternalId: 'linear',
+          state: 'open',
+          assignees: [],
+          labels: issue.labels,
+          metadata,
+          createdBy: 'connect-gateway',
+        });
+        syncedCount++;
+        for (const { binding, filter } of targets) {
+          if (filter && filter !== teamKey) continue;
+          const eventId =
+            'linear:' +
+            createHash('sha256')
+              .update(JSON.stringify([workspaceKey, issue.id, binding.teamId, binding.repo]))
+              .digest('hex');
+          await proactiveWorkService.evaluateIncomingEvent({
+            orgId,
+            requestId,
+            payload: {
+              teamId: binding.teamId!,
+              projectId: binding.id,
+              repo: binding.repo,
+              sourceSystem: 'linear',
+              externalEventId: eventId,
+              title,
+              bodyText,
+              labels: issue.labels,
+              confidence: 'medium',
+              fields: {
+                eventType: 'linear_issue',
+                state: issue.state.name,
+                priority: String(issue.priority),
+                identifier: issue.identifier,
+              },
+            },
+          });
+        }
+      }
+      return { ok: true, syncedCount, summary: '已同步 ' + syncedCount + ' 条 Linear 工单' };
+    }
+    const probe = await pluginCall(orgId, bitableKey, plugin, 'test');
+    if (!probe.ok) return { ...probe, pushedCount: 0, pulledCount: 0 };
+    const works = (await orchestrationRepository.listWorks(orgId, teamId ? { teamId } : undefined))
+      .filter((w) => !['completed', 'cancelled', 'failed'].includes(w.status) && (!projectId || w.repo === projectId))
+      .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt))
+      .slice(0, 20);
+    let pushedCount = 0,
+      pulledCount = 0;
+    for (const w of works) if (await pushTable(orgId, w.id, false)) pushedCount++;
+    if (plugin.values['syncDirection'] === 'bidirectional') {
+      const result = await pluginCall<{ recordId: string; title: string }>(orgId, bitableKey, plugin, 'pull');
+      if (!result.ok || !result.items) return { ...result, pushedCount, pulledCount };
+      if (result.items.length) {
+        const targets = [];
+        for (const b of bindings) {
+          const effective = await builtin(orgId, bitableKey, b.teamId!, b.repo);
+          if (
+            effective &&
+            ['syncDirection', 'tableId', 'appToken', 'credentialRef'].every(
+              (k) => effective.values[k] === plugin.values[k],
+            )
+          )
+            targets.push(b);
+        }
+        const binding = targets[0];
+        if (!binding?.teamId || targets.length !== 1)
+          return {
+            ok: false,
+            pushedCount,
+            pulledCount,
+            summary: '已写回 ' + pushedCount + ' 条。拉取新行需要选择唯一的团队仓库，请在项目级覆盖中指定仓库。',
+          };
+        const team = binding.teamId,
+          sourceSystem = 'feishu_bitable';
+        // A bidirectional table is an explicit, observation-only signal. Never grant automatic creation.
+        await withOrganizationLock(orchestrationDb, orgId, 'bitable-source:' + team, async () => {
+          if (
+            !(await proactiveWorkRepository.listRules(orgId, { teamId: team })).some(
+              (r) => r.sourceSystem === sourceSystem,
+            )
+          ) {
+            await proactiveWorkService.createRule({
+              orgId,
+              actorId: 'system:builtin-plugin',
+              requestId,
+              payload: CreateProactiveRuleInputSchema.parse({
+                teamId: team,
+                projectId: TEAM_ALL_PROJECTS_ID,
+                name: '飞书多维表格待决定线索',
+                sourceSystem,
+              }),
+            });
+          }
+        });
+        for (const row of result.items) {
+          const externalEventId =
+            'bitable:' +
+            createHash('sha256')
+              .update(JSON.stringify([plugin.values['appToken'], plugin.values['tableId'], row.recordId]))
+              .digest('hex');
+          if (await proactiveWorkRepository.getObservationByEvent(orgId, sourceSystem, externalEventId)) continue;
+          const event = await proactiveWorkService.evaluateIncomingEvent({
+            orgId,
+            requestId,
+            payload: {
+              teamId: team,
+              repo: binding.repo,
+              projectId: binding.id,
+              sourceSystem,
+              externalEventId,
+              title: sourceText(row.title, 450),
+              labels: [],
+              fields: { eventType: 'bitable_record', recordId: row.recordId },
+              confidence: 'medium',
+            },
+          });
+          if (event.decision === 'observed') pulledCount++;
+        }
+      }
+    }
+    return {
+      ok: pushedCount === works.length,
+      pushedCount,
+      pulledCount,
+      summary:
+        '已写回 ' +
+        pushedCount +
+        ' 条，新增线索 ' +
+        pulledCount +
+        ' 条' +
+        (pushedCount === works.length ? '' : '，同步失败 ' + (works.length - pushedCount) + ' 条'),
+    };
+  }
+  assembled.server.post(
+    '/api/governance/v1/plugins/:id/sync',
+    {
+      config: {
+        fasrunAuth: {
+          permission: 'authenticated',
+          risk: { readOnly: false, destructive: false, idempotent: true },
+          summary: '同步内置扩展插件',
+        },
+      },
+    },
+    async (req, reply) => {
+      const { orgId, memberId, principalId } = req.fasrunPrincipal!;
+      const { id } = req.params as { id: string };
+      const body = (req.body ?? {}) as Record<string, unknown>;
+      const teamId = body['teamId'],
+        projectId = body['projectId'];
+      if (
+        (teamId !== undefined && (typeof teamId !== 'string' || !teamId)) ||
+        (projectId !== undefined && (typeof projectId !== 'string' || !projectId))
+      )
+        return reply.code(422).send({ code: 'governance.invalid_scope' });
+      const binding = projectId ? await knowledgeRepo.getRepoSetting(orgId, projectId) : undefined;
+      const target = teamId || binding?.teamId || undefined;
+      if (
+        !(await allowedInScope(req, 'plugin.approve', null)) &&
+        !(
+          target &&
+          memberId &&
+          (await allowedInScope(req, 'automation.manage', target)) &&
+          (await rbacRepo.listActiveRoleAssignments(orgId, memberId)).some(
+            (r) => r.roleCode === 'team_lead' && r.scopeType === 'team' && r.scopeRefId === target,
+          )
+        )
+      )
+        return reply.code(403).send({ code: 'identity.forbidden' });
+      if (
+        (projectId && (!binding || binding.teamId !== target)) ||
+        (target && !(await identityDirectoryRepo.listTeams(orgId)).some((t) => t.id === target && !t.deactivatedAt))
+      )
+        return reply.code(422).send({ code: 'governance.invalid_scope' });
+      const item = await pluginGovernanceRepo.getInstallationById(orgId, id);
+      const active =
+        item && [linearKey, bitableKey].includes(item.pluginName) && item.manifest['builtIn']
+          ? await builtin(orgId, item.pluginName, target, projectId)
+          : undefined;
+      if (!item || !active)
+        return reply.code(422).send({ code: 'governance.plugin_inactive', detail: '请先完成配置并启动插件' });
+      const result = await syncBuiltin(orgId, item.pluginName, active, req.id, target, projectId).catch(() => ({
+        ok: false,
+        summary: '同步失败，请检查配置和目标服务',
+      }));
+      await audit.record({ orgId, actorId: memberId ?? principalId, requestId: req.id }, 'governance.plugin.synced', {
+        installationId: id,
+        teamId: target ?? null,
+        projectId: projectId ?? null,
+        ok: result.ok,
+        ...('syncedCount' in result ? { syncedCount: result.syncedCount } : {}),
+        ...('pushedCount' in result ? { pushedCount: result.pushedCount, pulledCount: result.pulledCount } : {}),
+      });
+      if ('code' in result && result.code) return reply.code(422).send({ ...result, detail: result.summary });
+      return result;
+    },
+  );
+
   const catalogKey = 'fasrun.builtin.service-catalog';
   async function builtin(orgId: string, key: string, teamId?: string, projectId?: string, probe = false) {
     const item = (await pluginGovernanceService.listInstallations(orgId)).find(
@@ -6163,7 +6515,10 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
         return reply.code(403).send({ code: 'identity.forbidden' });
       const { id } = req.params as { id: string };
       const plugin = await pluginGovernanceRepo.getInstallationById(orgId, id);
-      if (!plugin?.manifest['builtIn'] || ![catalogKey, qualityGateKey].includes(plugin.pluginName))
+      if (
+        !plugin?.manifest['builtIn'] ||
+        ![catalogKey, qualityGateKey, linearKey, bitableKey].includes(plugin.pluginName)
+      )
         return reply.code(404).send({ code: 'governance.plugin_not_testable' });
       const body = (req.body ?? {}) as Record<string, unknown>;
       const teamId = body['teamId'],
@@ -6206,7 +6561,9 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
       const result =
         plugin.pluginName === catalogKey
           ? await preview()
-          : await evaluatePluginGate(connectGatewayUrl, internalToken, orgId, effective);
+          : plugin.pluginName === qualityGateKey
+            ? await evaluatePluginGate(connectGatewayUrl, internalToken, orgId, effective)
+            : await pluginCall(orgId, plugin.pluginName, effective, 'test');
       await audit.record({ orgId, actorId: memberId ?? principalId, requestId: req.id }, 'governance.plugin.tested', {
         installationId: id,
         status: result.status,
@@ -7514,6 +7871,19 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
       },
     } as const;
 
+    assembled.server.get(
+      '/internal/connect/v1/plugins/linear/:orgId',
+      { config: internalAssistantRouteConfig },
+      async (req) => {
+        verifyInternalHeader(req.headers['x-fasrun-internal-token']);
+        const { orgId } = req.params as { orgId: string };
+        if (!(await isOrganizationActive(orgId))) return [];
+        const active = await builtin(orgId, linearKey);
+        if (!active) return [];
+        const name = active.values['webhookSecretRef'] || active.values['apiKeyRef'];
+        return typeof name === 'string' ? [name] : [];
+      },
+    );
     // The public Jira URL contains only a connector id. Recover its tenant after a gateway restart.
     assembled.server.get(
       '/internal/connect/v1/jira/webhook-owner/:integrationId',
@@ -10134,6 +10504,40 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
       .then(async () => {
         const source = await readSource(orchestrationRepository, lifecycleStorage, work);
         if (source?.source !== 'ticket' || !source.integrationId || source.writeback === false) return;
+        if (source.provider === 'Linear') {
+          const active = await builtin(orgId, linearKey, teamId, repo);
+          if (!active) return;
+          const { syncComments, autoCloseOnMerge } = active.values;
+          const closeIssue = event === 'merged' && autoCloseOnMerge === true;
+          if (!syncComments && !closeIssue) return;
+          const integration = await linearIntegration(orgId, active);
+          const item = (await inbox.listWorkItems(orgId)).find((i) => i.id === source.id && i.orgId === orgId);
+          if (
+            !integration ||
+            !item ||
+            item.integrationId !== source.integrationId ||
+            linearTicket(item, repo, teamId, active.values, integration.id)?.externalKey !== source.externalKey
+          )
+            throw Error('Linear link unavailable');
+          const text =
+            typeof event === 'number'
+              ? '已打开 PR https://github.com/' + repo + '/pull/' + event
+              : event === 'merged'
+                ? 'PR 已合并'
+                : event === 'completed'
+                  ? '工作已完成'
+                  : '工作已受理';
+          const result = await pluginCall(orgId, linearKey, active, 'writeback', {
+            issueId: item.metadata?.['linearIssueId'],
+            issueIdentifier: item.externalId.slice(7),
+            ...(syncComments ? { commentBody: work.workKey + ' · ' + text } : {}),
+            closeIssue,
+            idempotencyKey: 'work:' + work.id + ':' + event,
+          });
+          if (!result.ok) throw Error('Linear writeback failed');
+          return;
+        }
+        if (event === 'merged') return;
         const link = await connectRepo.findIntegrationById(orgId, source.integrationId);
         const feishu =
           link?.provider === 'feishu'
@@ -10221,6 +10625,9 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
     archivedDesignIndexService,
     notificationsFor,
     queueWriteback,
+    tableChanged: (work, pr) => {
+      void pushTable(work.orgId, work.id, true, pr);
+    },
     async launchContext(work, launch) {
       const { orgId, teamId, repo, triggerMemberId: memberId } = work;
       const goal = work.description ?? '';
@@ -10723,7 +11130,7 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
       scheduleTimer = undefined;
       clearInterval(pollTimer);
       pollTimer = undefined;
-      await Promise.all([scanning, syncingDirectories, polling, ...pendingWrites.values()]);
+      await Promise.all([scanning, syncingDirectories, polling, ...pendingWrites.values(), ...tableQueue.values()]);
       await lan?.stop();
       if (nodeGrpcServer) {
         await nodeGrpcServer.stop();

@@ -15,6 +15,8 @@ import {
   githubIssueReconciler,
   gitPlatforms,
   registerPluginGateway,
+  pluginTransport,
+  CONNECT_INTERNAL_TOKEN_HEADER,
   registerRotationGateway,
   registerCollaborationOnboarding,
   type CollaborationCheck,
@@ -64,6 +66,8 @@ export const DEFAULT_PORT = 7011;
 export interface ConnectHostOptions {
   feishuSocketFactory?: FeishuSocketFactory;
   collaborationFetch?: typeof fetch;
+  linearFetch?: typeof fetch;
+  feishuBitableFetch?: typeof fetch;
   qualityGateFetch?: typeof fetch;
   githubFetch?: typeof fetch;
   gitReader?: GitReader;
@@ -200,7 +204,7 @@ export function createConnectHost(options: ConnectHostOptions = {}): ConnectHost
           : [];
       });
     }
-    const resolveFeishuAdapter = async (orgId: string, integrationId: string, verifyGroup = false) => {
+    const resolveFeishuAdapter = async (orgId: string, integrationId: string, verifyGroup = false, plugin = false) => {
       const [integration, envelopes] = await Promise.all([
         coreStore.getIntegration(orgId, integrationId),
         coreStore.listEnvelopes(orgId, integrationId),
@@ -224,7 +228,12 @@ export function createConnectHost(options: ConnectHostOptions = {}): ConnectHost
       const appId = typeof integration.config.appId === 'string' ? integration.config.appId : '';
       const apiBaseUrl =
         typeof integration.config.apiBaseUrl === 'string' ? integration.config.apiBaseUrl : 'https://open.feishu.cn';
-      const adapter = createFeishuConnectAdapter({ apiBaseUrl, appId, appSecret });
+      const adapter = createFeishuConnectAdapter({
+        apiBaseUrl: plugin ? 'https://open.feishu.cn' : apiBaseUrl,
+        appId,
+        appSecret,
+        ...(plugin ? { fetchFn: pluginTransport('open.feishu.cn', options.feishuBitableFetch) } : {}),
+      });
       const restricted = integration.scope.some((key) => key.startsWith('oc_'));
       return {
         ...adapter,
@@ -416,7 +425,20 @@ export function createConnectHost(options: ConnectHostOptions = {}): ConnectHost
       internalToken,
       keyring,
       store: vaultStore,
-      resolveFeishuAdapter,
+      resolveFeishuAdapter: (org, id) => resolveFeishuAdapter(org, id, false, true),
+      ...(options.linearFetch ? { linearFetch: options.linearFetch } : {}),
+      ...(options.feishuBitableFetch ? { feishuBitableFetch: options.feishuBitableFetch } : {}),
+      linearWebhook: {
+        async lookup(orgId) {
+          const res = await fetch(coreUrl + '/internal/connect/v1/plugins/linear/' + orgId, {
+            headers: { [CONNECT_INTERNAL_TOKEN_HEADER]: internalToken },
+            redirect: 'error',
+            signal: AbortSignal.timeout(5000),
+          });
+          return res.ok ? ((await res.json()) as string[]) : [];
+        },
+        submit: (body) => coreStore.submitInbox(body),
+      },
       ...(options.qualityGateFetch ? { fetchFn: options.qualityGateFetch } : {}),
     });
     registerRotationGateway(backend.server, coreStore, keyring, internalToken);

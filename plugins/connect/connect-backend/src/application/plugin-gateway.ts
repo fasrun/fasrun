@@ -1,3 +1,4 @@
+import { registerPluginSync, type SyncGatewayOptions } from './plugin-sync.js';
 import { lookup } from 'node:dns/promises';
 import { request } from 'node:https';
 import { BlockList } from 'node:net';
@@ -51,14 +52,21 @@ for (const [ip, bits] of [
 ] as const)
   blocked.addSubnet(ip, bits);
 // Pin a validated IPv4 address to the TLS connection. SNI and certificate checks still use the original hostname.
-async function send(url: URL, headers: Record<string, string>, body: string, signal: AbortSignal) {
+async function send(
+  url: URL,
+  headers: Record<string, string>,
+  body: string | undefined,
+  signal: AbortSignal,
+  method = 'POST',
+  limit = 65536,
+) {
   const answers = await lookup(url.hostname, { all: true, family: 4 });
   if (!answers.length || answers.some((a) => blocked.check(a.address))) throw Error('address denied');
   return new Promise<unknown>((resolve, reject) => {
     const client = request(
       url,
       {
-        method: 'POST',
+        method,
         headers,
         signal,
         agent: false,
@@ -66,7 +74,7 @@ async function send(url: URL, headers: Record<string, string>, body: string, sig
         lookup: (_name, _options, done) => done(null, answers[0]!.address, 4),
       },
       (res) => {
-        if (!res.statusCode || res.statusCode < 200 || res.statusCode >= 300) {
+        if (res.statusCode !== 200) {
           res.destroy();
           reject(Error('invalid status'));
           return;
@@ -76,7 +84,7 @@ async function send(url: URL, headers: Record<string, string>, body: string, sig
         res.on('error', reject);
         res.on('data', (chunk: Buffer) => {
           bytes += chunk.length;
-          if (bytes > 65536) res.destroy(Error('oversize'));
+          if (bytes > limit) res.destroy(Error('oversize'));
           else chunks.push(chunk);
         });
         res.on('end', () => {
@@ -91,6 +99,42 @@ async function send(url: URL, headers: Record<string, string>, body: string, sig
     client.on('error', reject);
     client.end(body);
   });
+}
+export function pluginTransport(hostname: string, mock?: typeof fetch): typeof fetch {
+  return async (input, init) => {
+    const url = new URL(typeof input === 'string' || input instanceof URL ? input : input.url);
+    if (url.origin !== 'https://' + hostname || url.username || url.password) throw Error('Invalid destination');
+    const signal = init?.signal ?? AbortSignal.timeout(12000);
+    const limit = 1048576;
+    if (mock) {
+      const response = await mock(url.href, { ...init, signal, redirect: 'error' });
+      if (response.status !== 200 || response.redirected || !response.body) throw Error('Invalid upstream response');
+      const reader = response.body.getReader() as ReadableStreamDefaultReader<Uint8Array>;
+      const chunks: Uint8Array[] = [];
+      let size = 0;
+      for (;;) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        size += value.length;
+        if (size > limit) {
+          await reader.cancel();
+          throw Error('oversize');
+        }
+        chunks.push(value);
+      }
+      return new Response(Buffer.concat(chunks));
+    }
+    return Response.json(
+      await send(
+        url,
+        Object.fromEntries(new Headers(init?.headers)),
+        typeof init?.body === 'string' ? init.body : undefined,
+        signal,
+        init?.method ?? 'GET',
+        limit,
+      ),
+    );
+  };
 }
 type Options = {
   internalToken: string;
@@ -122,10 +166,14 @@ export function createPluginSecretResolver({ store, keyring, resolveFeishuAdapte
       (e) => e.orgId === orgId && e.integrationId === item.id && e.secretKind === 'access_token',
     );
     if (!envelope) return;
-    return { token: decryptSecretEnvelope(keyring, envelope), allowedDomains: item.config.allowedDomains as string[] };
+    return {
+      integrationId: item.id,
+      token: decryptSecretEnvelope(keyring, envelope),
+      allowedDomains: item.config.allowedDomains as string[],
+    };
   };
 }
-export function registerPluginGateway(server: FastifyInstance, options: Options) {
+export function registerPluginGateway(server: FastifyInstance, options: Options & SyncGatewayOptions) {
   const config = {
     fasrunAuth: {
       permission: 'public',
@@ -136,6 +184,7 @@ export function registerPluginGateway(server: FastifyInstance, options: Options)
   const verify = (req: FastifyRequest) =>
     verifyInternalToken(options.internalToken, req.headers[CONNECT_INTERNAL_TOKEN_HEADER] as string | undefined);
   const resolve = createPluginSecretResolver(options);
+  registerPluginSync(server, options, verify, resolve, pluginTransport);
   server.post('/internal/connect/v1/plugins/seal', { config }, async (req, reply) => {
     verify(req);
     const value = z

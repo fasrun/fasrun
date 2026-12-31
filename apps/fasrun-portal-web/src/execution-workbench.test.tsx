@@ -1119,3 +1119,107 @@ it('drives six live built-ins, scoped overrides, lifecycle and catalog applicati
     values: { timeoutSeconds: 40 },
   });
 });
+
+it.each(['linear-ticket', 'feishu-bitable'])(
+  'probes and syncs %s only when running with management permission',
+  async (name) => {
+    const { adminApi } = await import('./web/api/portal-api.js');
+    const { AdminPluginsPage } = await import('@fasrun/plugin-governance-web');
+    const base = { ...session('org_admin'), teamId: null };
+    const feishu = name === 'feishu-bitable';
+    const item = {
+      id: 'plugin',
+      orgId: 'org',
+      pluginName: 'fasrun.builtin.' + name,
+      status: 'running',
+      version: '1.0.0',
+      publisher: 'Fasrun 官方',
+      grantedPermissions: [],
+      manifest: {
+        displayName: name,
+        builtIn: true,
+        runtimeMode: 'wasm_sandbox',
+        permissions: { outboundDomains: [feishu ? 'open.feishu.cn' : 'api.linear.app'] },
+        configSchema: [{ key: feishu ? 'credentialRef' : 'apiKeyRef', type: 'secret' }],
+      },
+    };
+    let fail = false;
+    const sync = vi.fn();
+    vi.stubGlobal('fetch', (url: string, options: RequestInit) => {
+      const json = (value: object) => Promise.resolve(Response.json(value));
+      if (url.endsWith('/me/scopes')) return json(base.scopes);
+      if (url.endsWith('/me/profile')) return json({ member: { orgId: 'org', name: '成员' } });
+      if (url.endsWith('/me/permissions'))
+        return json({
+          orgId: 'org',
+          memberId: 'me',
+          effective: { permissions: [{ permission: 'plugin.approve', allowed: true }] },
+        });
+      if (url.endsWith('/plugins')) return json({ items: [item] });
+      if (url.endsWith('/plugin-secrets'))
+        return json({
+          items: [
+            { secretRef: 'custom', label: '自定义', allowedDomains: ['open.feishu.cn'] },
+            { secretRef: 'feishu:app', label: '复用账号集成 · 飞书', allowedDomains: ['open.feishu.cn'] },
+          ],
+        });
+      if (url.includes('/config')) return json({ records: [], effectiveValues: {} });
+      if (url.endsWith('/test'))
+        return json({
+          ok: true,
+          summary: '连通',
+          latencyMs: 24,
+          ...(feishu ? { fieldNames: ['workKey', 'title'] } : { matchedTeam: { name: '研发', key: 'ENG' } }),
+        });
+      if (url.endsWith('/sync')) {
+        sync(options.method, options.body);
+        return json(
+          fail
+            ? { ok: false, summary: '服务不可用' }
+            : { ok: true, summary: '已完成', ...(feishu ? { pushedCount: 4, pulledCount: 2 } : { syncedCount: 3 }) },
+        );
+      }
+      return json({ items: [] });
+    });
+    const data = await adminApi(base).load(base, '/admin/plugins', null, new AbortController().signal);
+    root = createRoot(el);
+    const renderPage = async (canApprove: boolean) =>
+      act(async () => {
+        root.render(<AdminPluginsPage live canApprove={canApprove} {...data.admin.plugins} />);
+        await Promise.resolve();
+      });
+    const buttons = (text: string) => [...document.querySelectorAll('button')].filter((b) => b.textContent === text);
+    const click = async (text: string) =>
+      act(async () => {
+        buttons(text).at(-1)!.click();
+        await Promise.resolve();
+      });
+    await renderPage(false);
+    expect(buttons('立即同步')).toHaveLength(0);
+    act(() => {
+      root.render(<AdminPluginsPage live {...data.admin.plugins} canApprove={false} syncTeams={[teams[0]!]} />);
+    });
+    await click('立即同步');
+    expect(sync).toHaveBeenCalledWith('POST', JSON.stringify({ teamId: 'a' }));
+    expect(buttons('启动')).toHaveLength(0);
+    expect(buttons('停止')).toHaveLength(0);
+    await renderPage(true);
+    await click('立即同步');
+    expect(sync).toHaveBeenCalledWith('POST', '{}');
+    expect(el.textContent).toContain(feishu ? '已写回 4 条，新增线索 2 条' : '已同步 3 条 Linear 工单');
+    await click('配置与权限点');
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 30));
+    });
+    if (feishu)
+      expect(
+        document.querySelector<HTMLSelectElement>('[aria-label="credentialRef 已登记凭据"]')?.options[1]?.value,
+      ).toBe('feishu:app');
+    await click('测试连通性');
+    expect(document.body.textContent).toContain(feishu ? 'workKey · title' : 'ENG 研发');
+    expect(buttons('立即同步')).toHaveLength(2);
+    fail = true;
+    await click('立即同步');
+    expect(document.body.textContent).toContain('服务不可用');
+  },
+);

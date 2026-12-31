@@ -1491,7 +1491,7 @@ function NewWorkForm({
           {syncStatus && <span role="status">{syncStatus}</span>}
           {platformLinks.length > 0 && !syncable.length && (
             <div>
-              通过已授权入站事件更新工单。
+              {provider === 'Linear' ? '请在扩展插件中同步 Linear 工单。' : '通过已授权入站事件更新工单。'}
               <button type="button" onClick={reload}>
                 ↻ 刷新工单列表
               </button>

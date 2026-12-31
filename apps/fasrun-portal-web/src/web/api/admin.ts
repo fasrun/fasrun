@@ -444,6 +444,7 @@ export async function adminData(
         plugins: {
           orgId,
           teams,
+          syncTeams: teams.filter((t) => t.roles?.includes('team_lead')),
           items,
           initialRequests,
           api: {
@@ -455,6 +456,7 @@ export async function adminData(
                   registerSecret: (body) => write(vault, body, 'POST'),
                 }
               : {}),
+            sync: (id, body) => write(root + '/' + encodeURIComponent(id) + '/sync', body, 'POST'),
             test: (id, body) => write(root + '/' + encodeURIComponent(id) + '/test', body, 'POST'),
             catalog: async () =>
               (

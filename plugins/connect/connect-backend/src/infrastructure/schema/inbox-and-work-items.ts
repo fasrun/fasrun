@@ -74,6 +74,7 @@ export const workItem = connectSchema.table(
     externalNumber: integer('external_number').notNull(),
     kind: text('kind').notNull(),
     title: text('title').notNull(),
+    metadata: jsonb('metadata').$type<Record<string, unknown>>(),
     bodyDataRef: text('body_data_ref').notNull(),
     authorExternalId: text('author_external_id').notNull(),
     state: text('state').notNull().default('open'),
@@ -102,7 +103,7 @@ export const workItem = connectSchema.table(
       columns: [t.integrationId],
       foreignColumns: [externalIntegration.id],
     }),
-    check('ck_work_item_provider', sql`${t.provider} in ('github', 'gitlab', 'jira')`),
+    check('ck_work_item_provider', sql`${t.provider} in ('github', 'gitlab', 'jira', 'custom')`),
     check('ck_work_item_repo_length', sql`char_length(${t.repo}) >= 1 and char_length(${t.repo}) <= 256`),
     check(
       'ck_work_item_external_id_length',

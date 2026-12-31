@@ -17,7 +17,14 @@ import { discussion, discussionMessage, webhookInbox, workItem } from './schema/
 import { externalTicketFields } from '@fasrun/contracts-core';
 function toWorkItem(row: typeof workItem.$inferSelect): UnifiedWorkItem {
   return {
-    ...externalTicketFields(row),
+    ...(row.provider === 'custom' && row.metadata?.['sourcePlugin'] === 'linear'
+      ? {
+          externalTicketKey: row.externalId,
+          externalTicketLabel: row.externalId.slice(7),
+          externalTicketProvider: 'linear' as const,
+        }
+      : externalTicketFields(row)),
+    ...(row.metadata ? { metadata: row.metadata } : {}),
     id: row.id,
     orgId: row.orgId,
     integrationId: row.integrationId,
@@ -105,6 +112,7 @@ export interface ConnectInboxRepository {
   ): Promise<void>;
 
   upsertWorkItem(input: {
+    metadata?: Record<string, unknown>;
     readonly orgId: string;
     readonly integrationId: string;
     readonly provider: IntegrationProvider;
@@ -292,6 +300,7 @@ export function createConnectInboxRepository(database: OrgScopedDatabaseService)
             externalNumber: input.externalNumber,
             kind: input.kind,
             title: input.title,
+            metadata: input.metadata,
             bodyDataRef: input.bodyDataRef,
             authorExternalId: input.authorExternalId,
             state: input.state,
@@ -305,6 +314,7 @@ export function createConnectInboxRepository(database: OrgScopedDatabaseService)
             target: [workItem.orgId, workItem.integrationId, workItem.repo, workItem.kind, workItem.externalId],
             set: {
               title: input.title,
+              metadata: input.metadata,
               bodyDataRef: input.bodyDataRef,
               state: input.state,
               assignees: [...input.assignees],

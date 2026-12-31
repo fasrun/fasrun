@@ -108,7 +108,19 @@ export function registerPluginSecretRoutes(
       if (!input) {
         if (!row) return false;
         await tx.delete(secrets).where(and(eq(secrets.orgId, orgId), eq(secrets.integrationId, row.id)));
-        await tx.delete(integrations).where(target);
+        // Preserve the foreign keys of previous webhook deliveries and tickets. A later
+        // registration of this name must not inherit access to those historical rows.
+        await tx
+          .update(integrations)
+          .set({
+            name: 'retired:' + row.id,
+            config: { kind: 'plugin_secret' },
+            disabledAt: new Date(),
+            healthStatus: 'disabled',
+            updatedAt: new Date(),
+            version: row.version + 1,
+          })
+          .where(target);
         return true;
       }
       const { label, allowedDomains, envelope } = input;

@@ -694,7 +694,9 @@ export function createProactiveWorkService(options: CreateProactiveWorkServiceOp
 
     async evaluateIncomingEvent(input) {
       const { orgId, payload, requestId } = input;
-      const observeOnly = ['feishu', 'feishu_group'].includes(payload.sourceSystem.trim().toLowerCase());
+      const observeOnly = ['feishu', 'feishu_bitable', 'feishu_group'].includes(
+        payload.sourceSystem.trim().toLowerCase(),
+      );
       let prepared:
         | { ruleId: string; version: number; processTemplateId: string | null; diagnosis: ProactiveTriageDiagnosis }
         | undefined;

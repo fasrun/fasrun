@@ -1,3 +1,4 @@
+import { PluginSync, syncPlugin } from './PluginSync.js';
 import { PluginSecretField, type GatewayRef } from './PluginSecretField.js';
 import { useEffect, useState } from 'react';
 import { Button, SlideOverDrawer } from '@fasrun/ui';
@@ -26,12 +27,15 @@ export function PluginConfigDrawer({
   api,
   orgId,
   teams = [],
+  syncTeams = [],
   canApprove,
   onNavigate,
   notify,
 }: AdminPluginsPageProps & { item: PluginInstallationRecord; onClose: () => void }) {
-  const [scope, setScope] = useState<UpsertPluginConfigInput['scopeType']>('organization');
-  const [team, setTeam] = useState(teams[0]?.teamId ?? '');
+  const [scope, setScope] = useState<UpsertPluginConfigInput['scopeType']>(
+    !canApprove && syncTeams.length ? 'team' : 'organization',
+  );
+  const [team, setTeam] = useState(syncTeams[0]?.teamId ?? teams[0]?.teamId ?? '');
   const [project, setProject] = useState('');
   const [draft, setDraft] = useState<Record<string, unknown>>({});
   const [refs, setRefs] = useState<GatewayRef[]>([]);
@@ -73,7 +77,13 @@ export function PluginConfigDrawer({
         ...(scope !== 'organization' && team ? { teamId: team } : {}),
         ...(scope === 'project' ? { projectId: ref } : {}),
       });
-      const message = [check.summary, check.latencyMs + ' ms', ...(check.samples ?? [])].join(' · ');
+      const message = [
+        check.summary,
+        check.latencyMs + ' ms',
+        ...(check.samples ?? []),
+        ...(check.fieldNames ?? []),
+        ...(check.matchedTeam ? [check.matchedTeam.key + ' ' + check.matchedTeam.name] : []),
+      ].join(' · ');
       if (check.ok) setResult(message);
       else setError(message);
     } catch (e) {
@@ -277,14 +287,25 @@ export function PluginConfigDrawer({
             );
           })}
         {config &&
-          canApprove &&
-          api?.test &&
-          (catalog || item.pluginName === 'fasrun.builtin.external-quality-gate') && (
+          (canApprove || (scope !== 'organization' && syncTeams.some((t) => t.teamId === team))) &&
+          (api?.test || api?.sync) &&
+          (catalog || syncPlugin(item.pluginName) || item.pluginName === 'fasrun.builtin.external-quality-gate') && (
             <>
               <div>
-                <Button disabled={busy} onClick={() => void test()}>
-                  {catalog ? '预览命中上下文' : '测试连通性'}
-                </Button>{' '}
+                {canApprove && api?.test && (
+                  <Button disabled={busy} onClick={() => void test()}>
+                    {catalog ? '预览命中上下文' : '测试连通性'}
+                  </Button>
+                )}{' '}
+                <PluginSync
+                  key={[item.id, scope, team, ref, reload].join(':')}
+                  item={item}
+                  api={api}
+                  disabled={busy}
+                  onBusy={setBusy}
+                  {...(scope !== 'organization' && team ? { teamId: team } : {})}
+                  {...(scope === 'project' ? { projectId: ref } : {})}
+                />
                 <small>使用当前层级已保存的配置</small>
               </div>
               {result && <div role="status">{result}</div>}

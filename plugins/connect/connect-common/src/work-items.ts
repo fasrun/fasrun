@@ -55,9 +55,10 @@ export interface WebhookInboxEntry {
 }
 
 export interface UnifiedWorkItem {
+  readonly metadata?: Readonly<Record<string, unknown>>;
   externalTicketKey?: string | null;
   externalTicketLabel?: string | null;
-  externalTicketProvider?: 'github' | 'gitlab' | 'jira' | null;
+  externalTicketProvider?: 'github' | 'gitlab' | 'jira' | 'linear' | null;
   readonly id: string;
   readonly orgId: string;
   readonly integrationId: string;

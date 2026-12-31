@@ -1,3 +1,4 @@
+import type { SyncResult } from './PluginSync.js';
 import { PluginTable, PluginMeta, PluginIcon, manifestMeta } from './PluginTable.js';
 import type { SecretActions } from './PluginSecretField.js';
 import { useEffect, useState, useMemo } from 'react';
@@ -20,16 +21,25 @@ export interface AdminPluginsPageProps {
   teams?: readonly { teamId: string; name: string }[];
   canRequest?: boolean;
   canApprove?: boolean;
+  syncTeams?: readonly { teamId: string; name: string }[];
   canSecurityReview?: boolean;
   items?: readonly Installation[];
   initialRequests?: readonly Review[];
   notify?: (message: string) => void;
   onNavigate?: (path: string) => void;
   api?: SecretActions & {
+    sync?: (id: string, scope: { teamId?: string; projectId?: string }) => Promise<SyncResult>;
     test?: (
       id: string,
       scope: { teamId?: string; projectId?: string },
-    ) => Promise<{ ok: boolean; latencyMs: number; summary: string; samples?: string[] }>;
+    ) => Promise<{
+      ok: boolean;
+      latencyMs: number;
+      summary: string;
+      samples?: string[];
+      fieldNames?: string[];
+      matchedTeam?: { name: string; key: string };
+    }>;
     catalog: () => Promise<Template[]>;
     submit: (input: Submission) => Promise<Review>;
     transition: (id: string, action: Action) => Promise<Installation>;
@@ -280,6 +290,7 @@ export function AdminPluginsPage(props: AdminPluginsPageProps) {
           api={api}
           items={current}
           canApprove={!!canApprove}
+          syncTeams={props.syncTeams}
           busy={busy}
           revision={revision}
           open={open}

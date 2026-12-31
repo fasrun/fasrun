@@ -1,3 +1,4 @@
+import { PluginSync } from './PluginSync.js';
 import { useEffect, useState } from 'react';
 import {
   AlertTriangle,
@@ -200,6 +201,7 @@ const previews = XINGHE_INSTALLED_PLUGINS.map((p) => ({
 type Props = {
   live: boolean;
   canApprove: boolean;
+  syncTeams: AdminPluginsPageProps['syncTeams'];
   api: AdminPluginsPageProps['api'];
   items: readonly Installation[];
   busy: boolean;
@@ -208,7 +210,18 @@ type Props = {
   transition: (item: Installation, action: 'start' | 'stop' | 'rollback') => void;
   confirm: (item: Installation) => void;
 };
-export function PluginTable({ live, items, api, canApprove, revision, busy, open, transition, confirm }: Props) {
+export function PluginTable({
+  live,
+  items,
+  api,
+  canApprove,
+  syncTeams,
+  revision,
+  busy,
+  open,
+  transition,
+  confirm,
+}: Props) {
   const [search, query] = useState('');
   const [mode, filterMode] = useState('');
   const [status, filterStatus] = useState('');
@@ -386,6 +399,14 @@ export function PluginTable({ live, items, api, canApprove, revision, busy, open
                     <Button size="sm" onClick={() => open(item)}>
                       配置与权限点
                     </Button>
+                    {running && (canApprove || !!syncTeams?.length) && (
+                      <PluginSync
+                        item={item}
+                        api={api}
+                        disabled={busy}
+                        {...(!canApprove && syncTeams ? { teams: syncTeams } : {})}
+                      />
+                    )}
                     {canApprove && (
                       <>
                         <Button
@@ -396,6 +417,7 @@ export function PluginTable({ live, items, api, canApprove, revision, busy, open
                         >
                           {running ? '停止' : '启动'}
                         </Button>
+
                         {!builtIn && (
                           <>
                             {item.previousVersion && (

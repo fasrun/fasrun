@@ -101,6 +101,15 @@ export function validateConfig(
     )
       invalid('快捷链接最多 6 条');
     if (manifest['builtIn']) {
+      if (
+        (k === 'apiKeyRef' || k === 'webhookSecretRef') &&
+        typeof v === 'string' &&
+        v.toLowerCase().startsWith('feishu:')
+      )
+        invalid('Linear 不支持飞书应用凭据');
+      if (k === 'webhookSecretRef' && input.scopeType !== 'organization') invalid('Webhook 验签凭据仅支持组织级配置');
+      if ((k === 'appToken' || k === 'tableId') && typeof v === 'string' && v && !/^[a-zA-Z0-9_-]{4,128}$/.test(v))
+        invalid('多维表格标识不合法');
       if (k === 'timeoutSeconds' && Number(v) > 120) invalid('超时不能超过 120 秒');
       if (k === 'minQualityGrade' && !/^[A-E]$/.test(String(v))) invalid('最低评级应为 A 到 E');
       if (

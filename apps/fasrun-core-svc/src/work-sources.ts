@@ -323,7 +323,7 @@ export function clarificationReport(
     '仅澄清，不执行代码，不创建 PR。',
   ].join('\n');
 }
-export type WriteEvent = 'created' | 'completed' | number;
+export type WriteEvent = 'merged' | 'created' | 'completed' | number;
 export function ticketComment(
   work: WorkRecord,
   item: Pick<UnifiedWorkItem, 'provider' | 'repo' | 'externalNumber'>,
@@ -393,4 +393,43 @@ export async function saveFeishuExchange(
       completionTokens: 0,
       estimatedCostUsd: 0,
     });
+}
+
+export function linearTicket(
+  item: UnifiedWorkItem,
+  repo: string,
+  teamId: string,
+  config: Readonly<Record<string, unknown>>,
+  integrationId: string,
+): Reference | undefined {
+  const m = item.metadata;
+  if (
+    item.provider !== 'custom' ||
+    item.kind !== 'issue' ||
+    item.state !== 'open' ||
+    item.integrationId !== integrationId ||
+    m?.['sourcePlugin'] !== 'linear' ||
+    typeof m['linearIssueId'] !== 'string' ||
+    m['workspaceKey'] !== String(config['workspaceKey']).toLowerCase() ||
+    (m['teamId'] && m['teamId'] !== teamId) ||
+    (m['projectId'] && m['projectId'] !== repo) ||
+    (typeof config['teamKey'] === 'string' && config['teamKey'] && m['teamKey'] !== config['teamKey'].toUpperCase())
+  )
+    return;
+  const title = sourceText(item.title);
+  const url = m['linearUrl'];
+  return {
+    kind: 'ticket',
+    id: item.id,
+    repo,
+    title,
+    label: '[Linear] ' + item.externalId.slice(7),
+    summary: title,
+    externalKey: item.externalId,
+    provider: 'Linear',
+    integrationId,
+    state: 'open',
+    writebackSupported: true,
+    ...(typeof url === 'string' && url.startsWith('https://linear.app/') ? { externalUrl: url } : {}),
+  };
 }

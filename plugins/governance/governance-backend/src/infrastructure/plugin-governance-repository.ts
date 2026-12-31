@@ -1,4 +1,4 @@
-import type { builtIns } from '../application/plugin-catalog.js';
+import { builtIns } from '../application/plugin-catalog.js';
 import { formatReviewCode } from '@fasrun/contracts-core';
 import { nextDisplaySequence } from '@fasrun/backend-defaults';
 // RLS-scoped PostgreSQL repository for third-party plugin installations, review requests, hierarchical configs,
@@ -38,7 +38,16 @@ function computeDeprecationNotice(manifest: Readonly<Record<string, unknown>>): 
 }
 
 function toInstallation(row: typeof pluginInstallation.$inferSelect): PluginInstallationRecord {
-  const manifest = row.manifest as Readonly<Record<string, unknown>>;
+  let manifest = row.manifest as Readonly<Record<string, unknown>>;
+  // Expose the optional signing reference for tenants seeded before webhook support without rewriting their settings.
+  if (row.pluginName === 'fasrun.builtin.linear-ticket' && manifest['builtIn'] === true) {
+    const fields = manifest['configSchema'] as { key: string }[] | undefined;
+    const signing = builtIns
+      .find((b) => b.manifest.name === row.pluginName)
+      ?.manifest.configSchema.find((f) => f.key === 'webhookSecretRef');
+    if (signing && Array.isArray(fields) && !fields.some((f) => f.key === signing.key))
+      manifest = { ...manifest, configSchema: [...fields, signing] };
+  }
   return {
     id: row.id,
     orgId: row.orgId,

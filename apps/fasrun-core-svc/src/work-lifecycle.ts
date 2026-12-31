@@ -161,6 +161,7 @@ type Deps = {
     work: WorkRecord,
     launch: ReturnType<typeof WorkLaunchSchema.parse> | undefined,
   ) => Promise<ReturnType<typeof referenceContext> & { source?: SourceSnapshot }>;
+  tableChanged: (work: WorkRecord, prNumber?: number) => void;
   queueWriteback: (work: WorkRecord, event: WriteEvent) => void;
   completed: (work: WorkRecord) => Promise<void>;
 };
@@ -532,6 +533,7 @@ export function createWorkLifecycle(deps: Deps) {
       | { infra: InfraRetryEvent },
   ) {
     const after: Array<() => void> = [];
+    let tableWork: WorkRecord | undefined, tablePr: number | undefined;
     let publishApproval: (() => Promise<void>) | undefined;
     let propagate: (() => Promise<void>) | undefined;
     let invalidated = false;
@@ -649,6 +651,7 @@ export function createWorkLifecycle(deps: Deps) {
       );
       const update = async (patch: Partial<Pick<WorkRecord, 'status' | 'phase'>> & { currentCfvId?: string }) => {
         await orch.updateWork({ orgId, workId, ...patch });
+        if (patch.status) tableWork = work;
         await deps.audit.record(actor, 'orchestration.work.transitioned', {
           workId,
           from: work.status,
@@ -773,6 +776,10 @@ export function createWorkLifecycle(deps: Deps) {
       const front = versions.findLast((v) => v.phase === 'front');
       const launch = WorkLaunchSchema.safeParse(front?.planDocument.metadata?.['launch']).data;
       const writeback = (event: WriteEvent) => {
+        if (typeof event === 'number') {
+          tableWork = work;
+          tablePr = event;
+        }
         if (launch?.reference?.kind === 'ticket' && launch.reference.writeback)
           after.push(() => deps.queueWriteback(work, event));
       };
@@ -1639,6 +1646,11 @@ export function createWorkLifecycle(deps: Deps) {
           scope?.status !== 'completed'
         )
           return conflict('交付证据不完整');
+        if (pr?.merged) {
+          writeback('merged');
+          tableWork = work;
+          tablePr = pr.prNumber;
+        }
         if (merge.status !== 'completed') {
           const approval = await deps.refs.write!({
             orgId,
@@ -3463,6 +3475,7 @@ export function createWorkLifecycle(deps: Deps) {
       throw error;
     });
     for (const send of after) send();
+    if (tableWork) deps.tableChanged(tableWork, tablePr);
     if (publishApproval)
       await publishApproval().catch(() =>
         deps.audit.record({ orgId, actorId, requestId }, 'entry.digest_failed', { workId }),

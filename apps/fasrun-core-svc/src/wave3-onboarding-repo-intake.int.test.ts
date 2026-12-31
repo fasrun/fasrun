@@ -619,6 +619,8 @@ it('TC-ONB-001 bootstraps isolated tenants, pins GitHub specs and admits direct 
       createConnectHost: (options: {
         env: Record<string, string>;
         logger: typeof logger;
+        linearFetch: typeof fetch;
+        feishuBitableFetch: typeof fetch;
         qualityGateFetch: typeof fetch;
         collaborationFetch: typeof fetch;
         githubFetch: typeof fetch;
@@ -689,7 +691,98 @@ it('TC-ONB-001 bootstraps isolated tenants, pins GitHub specs and admits direct 
     let grade = 'A',
       observedAuth = '',
       gateCalls = 0;
+    const linearSecret = randomBytes(24).toString('hex');
+    const linearComments: string[] = [];
+    let linearClosed = false,
+      linearAuth = false,
+      tableAuth = false,
+      tableError = false;
+    const tableRows = new Map<string, string>(),
+      tableWrites: string[] = [];
     connect = createConnectHost({
+      linearFetch: async (url, init) => {
+        if (url !== 'https://api.linear.app/graphql' || init?.redirect !== 'error') throw Error('Wrong target');
+        linearAuth = new Headers(init.headers).get('Authorization') === linearSecret;
+        const { query, variables } = (await new Response(typeof init.body === 'string' ? init.body : '').json()) as {
+          query: string;
+          variables: { input: { body: string; stateId: string } };
+        };
+        if (query.includes('commentCreate')) {
+          linearComments.push(variables.input.body);
+          return Response.json({ data: { commentCreate: { success: true } } });
+        }
+        if (query.includes('issueUpdate')) {
+          linearClosed = variables.input.stateId === 'done';
+          return Response.json({ data: { issueUpdate: { success: linearClosed } } });
+        }
+        if (query.includes('issue(id:'))
+          return Response.json({
+            data: {
+              issue: {
+                identifier: 'ENG-123',
+                state: { type: linearClosed ? 'completed' : 'started' },
+                team: { states: { nodes: [{ id: 'done', type: 'completed' }] } },
+                comments: { nodes: linearComments.map((body) => ({ body })) },
+              },
+            },
+          });
+        if (query.includes('issues('))
+          return Response.json({
+            data: {
+              issues: {
+                nodes: [
+                  {
+                    id: 'lin1',
+                    identifier: 'ENG-123',
+                    title: 'Linear 需求',
+                    description: 'issue ' + linearSecret,
+                    url: 'https://linear.app/acme/issue/ENG-123',
+                    state: { type: 'started', name: 'Doing' },
+                    labels: { nodes: [] },
+                  },
+                ],
+              },
+            },
+          });
+        return Response.json({
+          data: { organization: { urlKey: 'Acme' }, teams: { nodes: [{ key: 'ENG', name: '研发' }] } },
+        });
+      },
+      feishuBitableFetch: async (url, init) => {
+        if (typeof url !== 'string') throw Error('Wrong target');
+        const path = url;
+        if (!path.startsWith('https://open.feishu.cn/open-apis/') || init?.redirect !== 'error')
+          throw Error('Wrong target');
+        if (path.includes('tenant_access_token'))
+          return Response.json({ code: 0, tenant_access_token: 'tenant-access', expire: 7200 });
+        if (tableError) return Response.json({ code: 999 });
+        tableAuth = new Headers(init.headers).get('Authorization') === 'Bearer tenant-access';
+        const success = (data: unknown) => Response.json({ code: 0, data });
+        if (path.includes('/fields?')) return success({ items: [{ field_name: 'workKey' }, { field_name: 'title' }] });
+        if (path.includes('search?'))
+          return success({
+            items: [
+              { record_id: 'recNew', fields: { title: '飞书表格线索' } },
+              { record_id: 'recOld', fields: { title: '关联记录', workKey: 'WRK-123' } },
+            ],
+          });
+        const body = (await new Response(typeof init.body === 'string' ? init.body : '').json()) as {
+          filter: { conditions: [{ value: [string] }] };
+          fields: { workKey: string; status: string };
+        };
+        if (path.endsWith('search')) {
+          const existing = tableRows.get(body.filter.conditions[0].value[0]);
+          return success({ items: existing ? [{ record_id: existing }] : [] });
+        }
+        const { workKey, status } = body.fields;
+        const existing = tableRows.get(workKey);
+        if (existing && (!path.endsWith('/' + existing) || init.method !== 'PUT')) throw Error('duplicate');
+        tableWrites.push(workKey + ':' + init.method + ':' + status);
+        const record_id = existing ?? 'rec' + tableRows.size;
+        tableRows.set(workKey, record_id);
+        return success({ record: { record_id } });
+      },
+
       qualityGateFetch: (url, init) => {
         if ((url instanceof URL ? url.href : url) !== 'https://sonar.internal/check' || init?.redirect !== 'error')
           throw Error('unexpected quality endpoint');
@@ -2894,7 +2987,93 @@ it('TC-ONB-001 bootstraps isolated tenants, pins GitHub specs and admits direct 
 
         git('checkout', '-q', '--detach', draftResult.commitSha);
         let cursor = 15;
+        const root = 'governance/v1/plugins';
+        const extensions = (await request<{ items: { id: string; pluginName: string }[] }>(root)).items;
+        const extension = (suffix: string) => root + '/' + extensions.find((p) => p.pluginName.endsWith(suffix))!.id;
+        const linear = extension('linear-ticket'),
+          table = extension('feishu-bitable');
+        const configure = (path: string, values: object) =>
+          request(path + '/config', { scopeType: 'organization', scopeRefId: orgId, values });
+        const vaultPath = 'connect/v1/plugin-secrets';
+        await request(vaultPath, {
+          secretRef: 'linear.eng',
+          secretValue: linearSecret,
+          label: 'Linear',
+          allowedDomains: ['api.linear.app'],
+        });
+        const linearConfig = {
+          workspaceKey: 'acme',
+          teamKey: 'ENG',
+          apiKeyRef: 'linear.eng',
+          syncComments: true,
+          autoCloseOnMerge: true,
+        };
+        await configure(linear, { ...linearConfig, workspaceKey: 'other' });
+        expect(await request(linear + '/test', {})).toMatchObject({ ok: false });
+        await configure(linear, linearConfig);
+        const probe = await request(linear + '/test', {});
+        expect(probe, JSON.stringify(probe)).toMatchObject({ ok: true, matchedTeam: { key: 'ENG' } });
+        expect(linearAuth).toBe(true);
+        await request(linear + '/sync', { teamId }, memberId, 422);
+        await request(linear + '/lifecycle', { action: 'start' });
+        for (let n = 0; n < 2; n++)
+          expect(await request(linear + '/sync', { teamId })).toMatchObject({ ok: true, syncedCount: 1 });
+        const linked = (
+          await request<{ references: { provider?: string; id: string }[] }>(catalogPath)
+        ).references.filter((i) => i.provider === 'Linear');
+        expect(linked).toHaveLength(1);
+        expect(linked[0]).toMatchObject({ label: '[Linear] ENG-123', writebackSupported: true });
+        const raw = JSON.stringify({
+          type: 'Issue',
+          action: 'update',
+          data: { id: 'lin1', identifier: 'ENG-123', title: 'Update' },
+        });
+        const hook = (key: string) =>
+          connect!.server.inject({
+            method: 'POST',
+            url: '/webhooks/linear/' + orgId,
+            headers: {
+              'content-type': 'application/json',
+              'linear-signature': createHmac('sha256', key).update(raw).digest('hex'),
+            },
+            payload: raw,
+          });
+        expect((await hook('wrong')).statusCode).toBe(403);
+        expect((await hook(linearSecret)).statusCode).toBe(200);
+        expect((await hook(linearSecret)).statusCode).toBe(200);
+        await request(vaultPath, {
+          secretRef: 'table.eng',
+          secretValue: 'tenant-access',
+          label: 'Bitable',
+          allowedDomains: ['open.feishu.cn'],
+        });
+        const tableConfig = {
+          appToken: 'bitable1',
+          tableId: 'table1',
+          credentialRef: 'table.eng',
+          syncDirection: 'bidirectional',
+          syncOnStatusChange: true,
+        };
+        await configure(table, tableConfig);
+        expect(await request(table + '/test', {})).toMatchObject({ ok: true, fieldNames: ['workKey', 'title'] });
+        await request(table + '/lifecycle', { action: 'start' });
+        for (const pulledCount of [1, 0])
+          expect(await request(table + '/sync', { teamId, projectId: repo })).toMatchObject({ ok: true, pulledCount });
+        for (const payload of [
+          { ...tableConfig, tableId: '../table' },
+          { ...tableConfig, appToken: 'a/bc' },
+          { ...tableConfig, credentialRef: 'feishu:foreign' },
+        ]) {
+          const res = await connect.server.inject({
+            method: 'POST',
+            url: '/internal/connect/v1/plugins/feishu-bitable/test',
+            headers: { 'x-fasrun-internal-token': internal },
+            payload: { orgId, ...payload },
+          });
+          expect(res.statusCode).toBe(422);
+        }
         for (const scenario of ['single', 'continue', 'external', 'split']) {
+          tableError = scenario === 'continue';
           const count = scenario === 'single' ? 1 : 2;
           const specChangeDir = 'SF-4' + count + '-delivery-' + scenario;
           const root = 'fasrun/changes/' + specChangeDir + '/';
@@ -2947,7 +3126,14 @@ it('TC-ONB-001 bootstraps isolated tenants, pins GitHub specs and admits direct 
           const input = {
             ...dual,
             ...(scenario === 'single' ? { callMode: undefined, title: '长标题'.repeat(150) } : {}),
-            launch: scenario === 'single' ? undefined : { ...dual.launch, reference: undefined },
+            launch:
+              scenario === 'single'
+                ? undefined
+                : {
+                    ...dual.launch,
+                    reference:
+                      scenario === 'external' ? { kind: 'ticket', id: linked[0]!.id, writeback: true } : undefined,
+                  },
             specChangeDir,
             targetTaskId: 'T001',
           };
@@ -3318,6 +3504,37 @@ it('TC-ONB-001 bootstraps isolated tenants, pins GitHub specs and admits direct 
         }
         for (const other of others) await directory.reactivateMember(orgId, other.id, memberId);
         solo = false;
+        await vi.waitFor(() => expect(linearClosed).toBe(true), { timeout: 5000 });
+        expect(linearComments.some((x) => x.includes('已打开 PR'))).toBe(true);
+        expect(linearComments.some((x) => x.includes('工作已完成'))).toBe(true);
+        expect(new Set(linearComments).size).toBe(linearComments.length);
+        const marker = linearComments[0]!.match(/fasrun-wb:([^ ]+)/)![1]!;
+        const repeat = await connect.server.inject({
+          method: 'POST',
+          url: '/internal/connect/v1/plugins/linear/writeback',
+          headers: { 'x-fasrun-internal-token': internal },
+          payload: { orgId, apiKeyRef: 'linear.eng', issueId: 'lin1', commentBody: 'repeat', idempotencyKey: marker },
+        });
+        expect(repeat.json()).toMatchObject({ commented: false });
+        await request(linear + '/lifecycle', { action: 'stop' });
+        await request(linear + '/sync', { teamId }, memberId, 422);
+        expect((await hook(linearSecret)).statusCode).toBe(403);
+        expect(
+          tableWrites.some(
+            (x) => x.includes(':POST:') && tableWrites.some((y) => y.startsWith(x.split(':')[0] + ':PUT:')),
+          ),
+        ).toBe(true);
+        await request(table + '/lifecycle', { action: 'stop' });
+        for (const name of ['linear.eng', 'table.eng'])
+          expect(
+            (
+              await api.inject({
+                method: 'DELETE',
+                url: '/api/' + vaultPath + '/' + name,
+                headers: { authorization: 'Bearer ' + memberId },
+              })
+            ).statusCode,
+          ).toBe(200);
         wave4 = false;
       } finally {
         await client.stop();
@@ -4106,6 +4323,25 @@ it('TC-ONB-001 bootstraps isolated tenants, pins GitHub specs and admits direct 
         expect(await request('connect/v1/plugin-secrets')).toMatchObject({
           items: [{ secretRef: 'feishu:' + item.id, kind: 'feishu_integration' }],
         });
+      if (provider === 'feishu') {
+        const list = await request<{ items: { id: string; pluginName: string }[] }>('governance/v1/plugins');
+        const table = 'governance/v1/plugins/' + list.items.find((i) => i.pluginName.endsWith('feishu-bitable'))!.id;
+        await request(table + '/config', {
+          scopeType: 'organization',
+          scopeRefId: orgId,
+          values: { appToken: 'bitable1', tableId: 'table1', credentialRef: 'feishu:' + item.id },
+        });
+        tableAuth = false;
+        expect(await request(table + '/test', {})).toMatchObject({ ok: true, fieldNames: ['workKey', 'title'] });
+        expect(tableAuth).toBe(true);
+        const foreign = await connect.server.inject({
+          method: 'POST',
+          url: '/internal/connect/v1/plugins/feishu-bitable/test',
+          headers: { 'x-fasrun-internal-token': internal },
+          payload: { orgId: other, appToken: 'bitable1', tableId: 'table1', credentialRef: 'feishu:' + item.id },
+        });
+        expect(foreign.statusCode).toBe(422);
+      }
       if (provider === 'jira') expect(saved!.config).toMatchObject({ ...mappings, policies: settings.policies });
       expect(await store.findIntegrationById(other, item.id)).toBeUndefined();
       const encrypted = await store.listEnvelopes(orgId, item.id);

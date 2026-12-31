@@ -141,6 +141,12 @@ export const builtIns = [
       field('workspaceKey', 'Linear 工作区标识（如 acme）', ''),
       { ...field('teamKey', 'Linear Team Key（如 ENG）', ''), required: false },
       field('apiKeyRef', '接入网关凭据引用名（secretRef）', '', true),
+      {
+        ...field('webhookSecretRef', 'Webhook 验签凭据引用名（可选）', '', true),
+        required: false,
+        scopes: ['organization'],
+        overridable: false,
+      },
       field('syncComments', '回写进度与评审评论', true),
       field('autoCloseOnMerge', '合并后自动关闭工单', false),
     ],
