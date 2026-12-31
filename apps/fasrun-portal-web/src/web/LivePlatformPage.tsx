@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { PlatformBackupsPage, PlatformReleasesPage } from '@fasrun/plugin-identity-web';
 import { PlatformTelemetryPage } from '@fasrun/plugin-insight-web';
-import { Button } from '@fasrun/ui';
+import { ConfigSkeleton, Button } from '@fasrun/ui';
 import { platformApi } from './api/portal-api.js';
 
 // The configuration layout keys the content slot by route. Never mount a page
@@ -37,7 +37,7 @@ export function LivePlatformPage({ path }: { path: string }) {
         </Button>
       </section>
     );
-  if (!data) return <p role="status">正在加载配置…</p>;
+  if (!data) return <ConfigSkeleton />;
   if (data.kind === 'backups') return <PlatformBackupsPage report={data.report} />;
   if (data.kind === 'telemetry')
     return (

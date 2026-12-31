@@ -229,6 +229,24 @@ export const FASRUN_TOKENS_CSS = [
     font-weight: 500;
   }`,
   pageTabStyles,
+  `
+  .fr-config-skeleton{display:grid;width:100%;min-width:0;gap:16px;align-content:start;pointer-events:none}
+  .fr-config-skeleton .fr-sk-row{display:grid;grid-template-columns:25% 1fr;gap:20px;padding:12px 0;border-bottom:1px solid var(--fasrun-border-subtle)}
+  .fr-config-skeleton .fr-sk-heading,.fr-config-skeleton .fr-sk-row>span{
+    display:block;background:color-mix(in srgb,var(--fasrun-color-text-muted) 15%,var(--fasrun-bg-surface));
+    height:12px;border-radius:var(--fasrun-radius);animation:fr-config-pulse 1.6s ease-in-out infinite
+  }
+  .fr-config-skeleton .fr-sk-heading{width:min(45%,128px);height:20px;margin-block:4px 10px}
+  .fr-config-skeleton .fr-sk-row:nth-child(even)>span:last-child{width:75%}
+  .fr-config-skeleton[data-variant=form]{max-width:280px;gap:20px}
+  .fr-config-skeleton[data-variant=form] .fr-sk-row{grid-template-columns:1fr;gap:10px;padding:0;border:none}
+  .fr-config-skeleton[data-variant=form] .fr-sk-row>span:first-child{width:78px}
+  .fr-config-skeleton[data-variant=form] .fr-sk-row>span:last-child{width:100%;height:30px}
+  .fr-config-skeleton[data-variant=line]{display:inline-grid;width:min(100%,200px);vertical-align:middle}
+  .fr-config-skeleton[data-variant=line] .fr-sk-row{padding:0;border:0;gap:8px}
+  @keyframes fr-config-pulse{50%{opacity:.5}}
+  @media(prefers-reduced-motion:reduce){.fr-config-skeleton .fr-sk-heading,.fr-config-skeleton .fr-sk-row>span{animation:none}}
+  `,
   FASRUN_DIALOG_CSS,
   FASRUN_DRAWER_CSS,
   FASRUN_FORM_CSS,

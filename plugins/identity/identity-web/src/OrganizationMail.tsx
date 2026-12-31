@@ -1,5 +1,6 @@
 import { useEffect, useState, useRef } from 'react';
 import {
+  ConfigSkeleton,
   Button,
   Input,
   Select,
@@ -204,7 +205,7 @@ export function OrganizationMail({ api, orgName, markDirty, actorEmail }: Organi
         {error} {retry}
       </p>
     ) : (
-      <p>正在读取组织邮件配置…</p>
+      <ConfigSkeleton variant="form" />
     );
   const http = draft.provider === 'http_api';
   const configured = http ? saved.mailHttpSecretConfigured : saved.mailSmtpPasswordConfigured;

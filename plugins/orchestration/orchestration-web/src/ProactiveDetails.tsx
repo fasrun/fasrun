@@ -1,19 +1,12 @@
 import { Button, SlideOverDrawer, Dialog } from '@fasrun/ui';
-import {
-  PROACTIVE_DEGRADED_REASONS,
-  type ProactiveRuleRecord,
-  type ProactiveObservationRecord,
-} from '@fasrun/plugin-orchestration-common';
+import type { ProactiveRuleRecord, ProactiveObservationRecord } from '@fasrun/plugin-orchestration-common';
 import { groups, operators } from './RuleConditions.js';
-import { estimatedUsd, formatTime } from './proactive-shared.js';
+import { degradationLabel, estimatedUsd, formatTime } from './proactive-shared.js';
 import { sourceName, sourceInfo, type Source } from './ProactiveOverview.js';
 import type { Catalog } from './AutomationPanel.js';
 import type { ReactNode } from 'react';
 export function observationReason(o: ProactiveObservationRecord) {
-  const reason =
-    o.degradedReason && Object.hasOwn(PROACTIVE_DEGRADED_REASONS, o.degradedReason)
-      ? PROACTIVE_DEGRADED_REASONS[o.degradedReason as keyof typeof PROACTIVE_DEGRADED_REASONS]
-      : undefined;
+  const reason = degradationLabel(o.degradedReason);
   const triage = o.payload?.triage;
   const candidates = Array.isArray(triage?.duplicateCandidates)
     ? triage.duplicateCandidates.filter(

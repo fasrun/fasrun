@@ -1,21 +1,22 @@
 import { RuleConditions } from './RuleConditions.js';
-import { ConditionGroupSchema } from '@fasrun/plugin-orchestration-common';
+import { ScheduleTemplates, type ScheduleTemplate } from './ScheduleTemplates.js';
+import { TEAM_ALL_PROJECTS_ID, ConditionGroupSchema } from '@fasrun/plugin-orchestration-common';
 import type {
   ProactiveConditionGroup,
   ProactiveDryRun,
   CreateProactiveRulePayload,
 } from '@fasrun/plugin-orchestration-common';
-import { useState } from 'react';
+import { useId, useState } from 'react';
 import { Button, Dialog, Input, Select, SlideOverDrawer } from '@fasrun/ui';
 import type { ProactiveRuleRecord, ScheduleRuleRecord } from '@fasrun/plugin-orchestration-common';
 import type { AutomationApi, Catalog } from './AutomationPanel.js';
-import type { Run } from './proactive-shared.js';
+import { degradationLabel, type Run } from './proactive-shared.js';
 
 class RuleValidationError extends Error {}
 
 export type Editor =
   | { kind: 'hook'; item?: ProactiveRuleRecord }
-  | { kind: 'cron'; item?: ScheduleRuleRecord }
+  | { kind: 'cron'; item?: ScheduleRuleRecord; template?: ScheduleTemplate }
   | { kind: 'test'; item: ProactiveRuleRecord };
 export function AutomationEditor({
   editor,
@@ -27,7 +28,6 @@ export function AutomationEditor({
   error,
   close,
   result,
-  changeType,
 }: {
   editor: Editor;
   api: AutomationApi;
@@ -37,7 +37,6 @@ export function AutomationEditor({
   busy: boolean;
   error: string;
   close: () => void;
-  changeType: (kind: 'cron' | 'hook') => void;
   result: (s: string) => void;
 }) {
   const { item } = editor;
@@ -50,7 +49,19 @@ export function AutomationEditor({
   const [preview, setPreview] = useState<ProactiveDryRun>();
   const [testing, setTesting] = useState(false);
   const [problem, setProblem] = useState('');
-  const [project, setProject] = useState(item?.projectId ?? data.repos[0]?.id ?? '');
+  const eventRule = editor.kind === 'hook';
+  const formId = useId();
+  const [template, setTemplate] = useState(editor.kind === 'cron' ? editor.template : undefined);
+  const recommendedFlow = template && data.flows.find((f) => f.templateKey === template.templateKey);
+  const [project, setProject] = useState(
+    eventRule
+      ? (item?.projectId ?? TEAM_ALL_PROJECTS_ID)
+      : item?.projectId && item.projectId !== TEAM_ALL_PROJECTS_ID
+        ? item.projectId
+        : (data.repos[0]?.id ?? ''),
+  );
+  const [patterns, setPatterns] = useState(() => new Map(rule ? [[rule.projectId, rule.repoPattern]] : []));
+  const all = eventRule && project === TEAM_ALL_PROJECTS_ID;
   const repo = data.repos.find((r) => r.id === project)?.repo;
   const accounts = data.accounts.filter((a) => !a.deactivatedAt);
   const [account, setAccount] = useState(cron?.serviceAccountId ?? accounts[0]?.id ?? '');
@@ -58,7 +69,7 @@ export function AutomationEditor({
     !test && rule?.conditionGroup ? [] : Object.keys(rule?.matchFields ?? {}).map((_, i) => i),
   );
   const entries = Object.entries(rule?.matchFields ?? {});
-  const title = test ? '模拟事件' : (item ? '编辑' : '新建') + (editor.kind === 'cron' ? '定时规则' : '主动工作规则');
+  const title = test ? '模拟事件' : (item ? '编辑' : '新建') + (editor.kind === 'cron' ? '定时任务' : '事件规则');
   const submit = async (form: FormData, dry = false) => {
     const text = (key: string) => {
       const value = form.get(key);
@@ -92,7 +103,7 @@ export function AutomationEditor({
         const out = await api.evaluate({
           teamId: api.teamId,
           projectId: project,
-          repo: text('repo'),
+          repo: repo!,
           sourceSystem: editor.item.sourceSystem,
           externalEventId: 'simulation-' + Date.now(),
           title: name,
@@ -138,12 +149,17 @@ export function AutomationEditor({
         enabled: true,
         ...(processTemplateId ? { processTemplateId } : {}),
       };
-      if (dry && api.dryRun) {
+      if (dry) {
+        if (!api.dryRun) throw new RuleValidationError('当前无法回放试跑');
         setPreview(await api.dryRun(draft));
         return;
       }
       if (rule)
-        return api.update('proactive/rules', rule.id, { ...values, processTemplateId: processTemplateId || null });
+        return api.update('proactive/rules', rule.id, {
+          ...values,
+          projectId: project,
+          processTemplateId: processTemplateId || null,
+        });
       return api.createRule(draft);
     };
     if (dry) {
@@ -163,56 +179,92 @@ export function AutomationEditor({
       close();
     }
   };
-  return (
-    <SlideOverDrawer title={title} layout="panel" size="lg" className="pw-editor" closeDisabled={busy} onClose={close}>
+  const buttons = (
+    <>
+      <Button size="sm" disabled={busy} onClick={close}>
+        取消
+      </Button>
+      {editor.kind === 'hook' && api.dryRun && (
+        <Button
+          size="sm"
+          form={formId}
+          type="button"
+          disabled={busy || testing || (!all && !repo)}
+          onClick={(e) => {
+            const form = e.currentTarget.form;
+            if (form?.reportValidity()) void submit(new FormData(form), true);
+          }}
+        >
+          {testing ? '回放中…' : 'Dry-Run 回放试跑'}
+        </Button>
+      )}
+      <Button
+        size="sm"
+        variant="primary"
+        form={formId}
+        type="submit"
+        disabled={
+          busy || testing || (!all && !repo) || (editor.kind === 'cron' && !accounts.some((a) => a.id === account))
+        }
+      >
+        {test ? '模拟发送测试事件' : '保存规则'}
+      </Button>
+    </>
+  );
+  const fields = (
+    <>
       <form
+        id={formId}
         data-fasrun-form=""
-        className="fr-drawer-form"
+        className={eventRule ? 'pw-event-editor' : 'fr-drawer-form'}
         onSubmit={(e) => {
           e.preventDefault();
           if (!testing) void submit(new FormData(e.currentTarget));
         }}
       >
-        <div className="fr-form-body">
+        <div className={eventRule ? 'pw-event-columns' : 'fr-form-body'}>
           <div className="pw-form fr-form-card">
-            {!item && (
-              <label>
-                规则类型
-                <Select
-                  value={editor.kind}
-                  disabled={busy || testing}
-                  onValueChange={(v) => changeType(v === 'cron' ? 'cron' : 'hook')}
-                >
-                  <option value="hook">事件触发规则</option>
-                  <option value="cron">定时任务（Cron）</option>
-                </Select>
-              </label>
+            {editor.kind === 'cron' && !item && (
+              <ScheduleTemplates disabled={busy} choose={setTemplate} selected={template} />
             )}
+            {eventRule && <strong>基本设置</strong>}
             <label>
               {test ? '事件标题' : '规则名称'}
-              <Input name="name" required maxLength={200} defaultValue={test ? '模拟事件' : item?.name} />
+              <Input
+                key={'name-' + template?.templateKey}
+                data-initial-focus={eventRule || undefined}
+                name="name"
+                required
+                maxLength={200}
+                defaultValue={test ? '模拟事件' : (item?.name ?? template?.name)}
+              />
             </label>
-            {test ? (
-              <label>
-                事件仓库
-                <Input required name="repo" defaultValue={repo} maxLength={256} />
-              </label>
-            ) : (
+            <label>
+              {test ? '事件仓库' : '项目仓库'}
+              <Select
+                aria-label={test ? '事件仓库' : '项目仓库'}
+                value={project}
+                disabled={!!cron || (test && rule?.projectId !== TEAM_ALL_PROJECTS_ID)}
+                onValueChange={setProject}
+              >
+                {eventRule && <option value={TEAM_ALL_PROJECTS_ID}>全部团队仓库（按通配符匹配）</option>}
+                {data.repos.map((r) => (
+                  <option key={r.id} value={r.id}>
+                    {r.repo}
+                  </option>
+                ))}
+              </Select>
+            </label>
+            {!all && !repo && <p role="alert">请先为当前团队配置仓库</p>}
+            {!test && (
               <>
                 <label>
-                  项目仓库
-                  <Select value={project} disabled={!!item} onValueChange={setProject}>
-                    {data.repos.map((r) => (
-                      <option key={r.id} value={r.id}>
-                        {r.repo}
-                      </option>
-                    ))}
-                  </Select>
-                </label>
-                {!repo && <p role="alert">请先为当前团队配置仓库</p>}
-                <label>
                   工作流程
-                  <Select name="flow" defaultValue={item?.processTemplateId ?? ''}>
+                  <Select
+                    key={'flow-' + template?.templateKey}
+                    name="flow"
+                    defaultValue={item?.processTemplateId ?? recommendedFlow?.id ?? ''}
+                  >
                     <option value="">默认流程</option>
                     {data.flows.map((f) => (
                       <option key={f.id} value={f.id}>
@@ -227,7 +279,12 @@ export function AutomationEditor({
               <>
                 <label>
                   Cron 表达式
-                  <Input name="cronExpr" required defaultValue={cron?.cronExpr ?? '0 3 * * *'} />
+                  <Input
+                    key={'cron-' + template?.templateKey}
+                    name="cronExpr"
+                    required
+                    defaultValue={cron?.cronExpr ?? template?.cronExpr ?? '0 3 * * *'}
+                  />
                 </label>
                 <label>
                   时区
@@ -276,11 +333,11 @@ export function AutomationEditor({
                     <label>
                       仓库通配符
                       <Input
-                        key={project}
                         required
                         name="repoPattern"
                         maxLength={256}
-                        defaultValue={rule?.repoPattern ?? repo}
+                        value={patterns.get(project) ?? (all ? '*' : (repo ?? ''))}
+                        onChange={(event) => setPatterns(new Map(patterns).set(project, event.currentTarget.value))}
                         placeholder="例如 fasrun/*"
                       />
                     </label>
@@ -297,48 +354,8 @@ export function AutomationEditor({
                     </label>
                   </>
                 )}
-                {(test || !rule?.conditionGroup) && (
-                  <>
-                    <label>
-                      匹配标签
-                      <Input
-                        name="labels"
-                        placeholder="多个标签以逗号分隔"
-                        defaultValue={rule?.matchLabels.join(', ')}
-                      />
-                    </label>
-                    <div className="pw-line">
-                      匹配字段
-                      <Button size="sm" onClick={() => setKeys([...keys, Math.max(entries.length - 1, ...keys) + 1])}>
-                        添加字段
-                      </Button>
-                    </div>
-                    {keys.map((k) => (
-                      <div key={k} className="pw-fields">
-                        <Input
-                          aria-label="字段名"
-                          placeholder="字段名"
-                          name={'key' + k}
-                          defaultValue={entries[k]?.[0]}
-                          required
-                        />
-                        <Input
-                          aria-label="字段值"
-                          placeholder="字段值"
-                          name={'value' + k}
-                          defaultValue={entries[k]?.[1]}
-                          required
-                        />
-                        <Button size="sm" onClick={() => setKeys(keys.filter((i) => i !== k))}>
-                          移除
-                        </Button>
-                      </div>
-                    ))}
-                  </>
-                )}
                 {!test && (
                   <>
-                    <RuleConditions group={group} change={setGroup} />
                     <strong>自动接收护栏</strong>
                     <div className="pw-guards">
                       <label>
@@ -377,38 +394,54 @@ export function AutomationEditor({
                 )}
               </>
             )}
-            {problem && <span role="alert">{problem}</span>}
-            {error && <span role="alert">{error}</span>}
           </div>
-        </div>
-        <footer className="fr-form-footer">
-          <Button size="sm" disabled={busy} onClick={close}>
-            取消
-          </Button>
-          {editor.kind === 'hook' && api.dryRun && (
-            <Button
-              size="sm"
-              type="button"
-              disabled={busy || testing || !repo}
-              onClick={(e) => {
-                const form = e.currentTarget.form;
-                if (form?.reportValidity()) void submit(new FormData(form), true);
-              }}
-            >
-              {testing ? '回放中…' : 'Dry-Run 回放试跑'}
-            </Button>
+          {editor.kind !== 'cron' && (
+            <div className="pw-form pw-match">
+              {eventRule && <strong>匹配条件</strong>}
+              {(test || !rule?.conditionGroup) && (
+                <>
+                  <label>
+                    匹配标签
+                    <Input name="labels" placeholder="多个标签以逗号分隔" defaultValue={rule?.matchLabels.join(', ')} />
+                  </label>
+                  <div className="pw-line">
+                    匹配字段
+                    <Button size="sm" onClick={() => setKeys([...keys, Math.max(entries.length - 1, ...keys) + 1])}>
+                      添加字段
+                    </Button>
+                  </div>
+                  {keys.map((k) => (
+                    <div key={k} className="pw-fields">
+                      <Input
+                        aria-label="字段名"
+                        placeholder="字段名"
+                        name={'key' + k}
+                        defaultValue={entries[k]?.[0]}
+                        required
+                      />
+                      <Input
+                        aria-label="字段值"
+                        placeholder="字段值"
+                        name={'value' + k}
+                        defaultValue={entries[k]?.[1]}
+                        required
+                      />
+                      <Button size="sm" onClick={() => setKeys(keys.filter((i) => i !== k))}>
+                        移除
+                      </Button>
+                    </div>
+                  ))}
+                </>
+              )}
+
+              {eventRule && <RuleConditions group={group} change={setGroup} />}
+            </div>
           )}
-          <Button
-            size="sm"
-            variant="primary"
-            type="submit"
-            disabled={
-              busy || testing || (!test && !repo) || (editor.kind === 'cron' && !accounts.some((a) => a.id === account))
-            }
-          >
-            {test ? '模拟发送测试事件' : '保存规则'}
-          </Button>
-        </footer>
+          {problem && <span role="alert">{problem}</span>}
+          {error && <span role="alert">{error}</span>}
+        </div>
+
+        {!eventRule && <footer className="fr-form-footer">{buttons}</footer>}
       </form>
       {preview && (
         <Dialog
@@ -430,13 +463,25 @@ export function AutomationEditor({
               <div key={index}>
                 {item.title}
                 <small>
-                  {item.repo} · {item.reason ?? '自动建单'}
+                  {item.repo} ·{' '}
+                  {degradationLabel(item.reason) ??
+                    item.reason ??
+                    { auto: '自动建单', observe: '进入观察', deduped: '已去重' }[item.decision]}
                 </small>
               </div>
             ))}
           </div>
         </Dialog>
       )}
+    </>
+  );
+  return eventRule ? (
+    <Dialog title={title} size="wide" className="pw-editor" closeDisabled={busy} onClose={close} footer={buttons}>
+      {fields}
+    </Dialog>
+  ) : (
+    <SlideOverDrawer title={title} layout="panel" size="lg" className="pw-editor" closeDisabled={busy} onClose={close}>
+      {fields}
     </SlideOverDrawer>
   );
 }

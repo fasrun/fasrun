@@ -3629,7 +3629,7 @@ describe('工作管理 · 主动发现', () => {
     record,
     { ...record, id: 'obs2', title: '已处理的工单', sourceSystem: 'jira', status: 'ignored' as const },
   ];
-  it('counts pending only, filters by status and source, and handles row and drawer actions', () => {
+  it('shows an unnumbered discovery tab, filters by status and source, and handles row and drawer actions', () => {
     const old = location.href;
     history.replaceState(null, '', '/works');
     const onConvertObservation = vi.fn(),
@@ -3652,15 +3652,22 @@ describe('工作管理 · 主动发现', () => {
     try {
       const button = (text: string) => [...document.querySelectorAll('button')].find((b) => b.textContent === text)!;
       const tab = container.querySelector<HTMLButtonElement>('[data-testid=work-filter-proactive]')!;
-      expect(tab.textContent).toBe('主动发现1');
+      expect(tab.textContent).toBe('主动发现');
       act(() => tab.click());
       expect(location.search).toContain('tab=proactive');
-      expect(container.querySelectorAll('.pw-scroll tbody tr')).toHaveLength(1);
-      act(() => button('配置主动规则 ↗').click());
+      expect(container.querySelectorAll('.pw-discovery .wl-table tbody tr')).toHaveLength(1);
+      const header = container.querySelector('.pw-discovery .wl-header')!;
+      expect(header.querySelector('.wl-tabs [aria-pressed=true]')?.textContent).toBe('观察记录2');
+      expect(header.querySelector('.wl-tools button svg')).toBeTruthy();
+      expect(header.querySelector('.wl-tools button')?.textContent).toBe('主动规则配置');
+      expect(container.querySelector('.pw-discovery footer')?.textContent).toContain('显示 1 项');
+      act(() => button('主动规则配置').click());
       expect(onOpenProactiveRules).toHaveBeenCalledOnce();
       act(() => button('转为工作').click());
       expect(onConvertObservation).toHaveBeenCalledWith('obs1');
-      act(() => button(record.title).click());
+      expect(document.querySelector('[role=dialog]')).toBeNull();
+      act(() => container.querySelector<HTMLElement>('.wl-observation-table tbody td')!.click());
+      expect(document.querySelector('[role=dialog]')?.textContent).toContain(record.title);
       const ignore = [...document.querySelectorAll<HTMLButtonElement>('[role=dialog] button')].find(
         (b) => b.textContent === '忽略',
       )!;
@@ -3672,14 +3679,118 @@ describe('工作管理 · 主动发现', () => {
           [...document.querySelectorAll<HTMLElement>('[role=option]')].find((o) => o.textContent === option)!.click(),
         );
       };
+      const filterButton = header.querySelector<HTMLButtonElement>('.wl-options > .wl-btn')!;
+      act(() => filterButton.click());
       choose('待研判', '全部');
-      expect(container.querySelectorAll('.pw-scroll tbody tr')).toHaveLength(2);
+      act(() => filterButton.click());
+      expect(container.querySelectorAll('.pw-discovery .wl-table tbody tr')).toHaveLength(2);
+      choose('平铺', '分组');
+      expect(location.search).toContain('view=grouped');
+      expect([...container.querySelectorAll('.pw-discovery .wl-group-title')].map((el) => el.textContent)).toEqual([
+        '待研判',
+        '已忽略',
+      ]);
+      const group = container.querySelector<HTMLButtonElement>('.pw-discovery .wl-group button')!;
+      act(() => group.click());
+      expect(group.getAttribute('aria-expanded')).toBe('false');
+      expect(container.querySelector('#observation-obs1')).toBeNull();
+      expect(container.querySelector('#observation-obs2')).toBeTruthy();
+      act(() => group.click());
+      expect(container.querySelector('#observation-obs1')).toBeTruthy();
+      act(() => filterButton.click());
       choose('全部来源', 'Jira');
-      expect(container.querySelectorAll('.pw-scroll tbody tr')).toHaveLength(1);
-      expect(container.querySelector('.pw-scroll')?.textContent).toContain('已处理的工单');
+      act(() => filterButton.click());
+      expect(container.querySelectorAll('.pw-discovery .wl-group')).toHaveLength(1);
+      expect(container.querySelector('.pw-discovery .wl-group-title')?.textContent).toBe('已忽略');
+      choose('分组', '平铺');
+      expect(location.search).not.toContain('view=grouped');
+      expect(container.querySelector('.pw-discovery .wl-group')).toBeNull();
+      expect(container.querySelectorAll('.pw-discovery .wl-table tbody tr')).toHaveLength(1);
+      expect(container.querySelector('.pw-discovery .wl-table')?.textContent).toContain('已处理的工单');
     } finally {
       unmount();
       history.replaceState(null, '', old);
+    }
+  });
+  it('sorts discoveries and searches by observation code, title and repo with the shared toolbar', () => {
+    const { container, unmount } = renderElement(
+      <WorkListPage
+        state={buildState()}
+        actions={buildActions()}
+        destinationQuery="tab=proactive"
+        renderWorkTabs={() => null}
+        proactive={{
+          canManageProactive: false,
+          observations: [
+            { ...record, confidence: 'low', observationCode: 'OBS-001' },
+            {
+              ...record,
+              id: 'obs3',
+              title: '验证依赖',
+              observationCode: 'OBS-003',
+              repo: 'APP/WEB',
+              createdAt: '2026-12-30T00:00:00Z',
+            },
+          ],
+        }}
+      />,
+    );
+    try {
+      const input = container.querySelector<HTMLInputElement>('[data-testid=observation-list-search]')!;
+      const ids = () => [...container.querySelectorAll('.wl-observation-table tbody tr[id]')].map((r) => r.id);
+      const sort = (label: string) => {
+        act(() => container.querySelector<HTMLButtonElement>('.wl-sort button')!.click());
+        act(() =>
+          [...document.querySelectorAll<HTMLElement>('[role=option]')].find((o) => o.textContent === label)!.click(),
+        );
+      };
+      expect(ids()[0]).toBe('observation-obs1');
+      sort('置信度降序');
+      expect(ids()[0]).toBe('observation-obs3');
+      sort('最新观察');
+      expect(ids()[0]).toBe('observation-obs1');
+      act(() => {
+        document.dispatchEvent(new KeyboardEvent('keydown', { key: '/', bubbles: true }));
+      });
+      expect(document.activeElement).toBe(input);
+      for (const q of ['obs-003', '验证', 'app/web', 'no-results']) {
+        act(() => {
+          Reflect.set(HTMLInputElement.prototype, 'value', q, input);
+          input.dispatchEvent(new Event('input', { bubbles: true }));
+        });
+        expect(ids()).toEqual(q === 'no-results' ? [] : ['observation-obs3']);
+      }
+      act(() => container.querySelector<HTMLButtonElement>('.wl-empty button')!.click());
+      expect(input.value).toBe('');
+      expect(ids()).toHaveLength(2);
+    } finally {
+      unmount();
+    }
+  });
+  it('keeps the observation columns and lets viewers reveal previous records from an empty pending list', () => {
+    const { container, unmount } = renderElement(
+      <WorkListPage
+        state={buildState()}
+        actions={buildActions()}
+        destinationQuery="tab=proactive"
+        renderWorkTabs={() => null}
+        proactive={{ observations: observations.slice(1), canManageProactive: false }}
+      />,
+    );
+    try {
+      const table = container.querySelector('.wl-observation-table')!;
+      expect(table.querySelectorAll('thead th')).toHaveLength(6);
+      expect(table.querySelectorAll('tbody tr')).toHaveLength(0);
+      expect(table.querySelector('.wl-emblem[data-tone=success]')).toBeTruthy();
+      expect(table.querySelector('[role=status] h2')?.textContent).toBe('暂无待研判线索');
+      const viewAll = table.querySelector<HTMLButtonElement>('.wl-empty-actions button')!;
+      expect(viewAll.textContent).toBe('查看全部记录');
+      act(() => viewAll.click());
+      expect(table.querySelector('.wl-empty')).toBeNull();
+      expect(table.querySelector('tbody')?.textContent).toContain('已处理的工单');
+      expect(container.querySelector('.wl-records footer')?.textContent).toContain('显示 1 项');
+    } finally {
+      unmount();
     }
   });
   it('checks the linked observation team before offering its rule settings', () => {
@@ -3695,7 +3806,7 @@ describe('工作管理 · 主动发现', () => {
     );
     try {
       expect(governanceForTeam).toHaveBeenCalledWith(record.teamId);
-      expect(container.textContent).not.toContain('配置主动规则');
+      expect(container.textContent).not.toContain('主动规则配置');
     } finally {
       unmount();
     }
@@ -3764,7 +3875,7 @@ describe('工作管理 · 主动发现', () => {
       expect(container.querySelector('tr[data-target=true]')?.textContent).toContain('已处理的工单');
       expect(container.textContent).toContain('仅团队负责人或组织管理员可转工作或忽略');
       expect([...container.querySelectorAll('button')].map((b) => b.textContent)).not.toContain('忽略');
-      expect(container.textContent).not.toContain('配置主动规则');
+      expect(container.textContent).not.toContain('主动规则配置');
       expect(container.querySelector('.pw-actions')).toBeNull();
       act(() => container.querySelector<HTMLButtonElement>('[data-testid=work-filter-all]')!.click());
       expect(location.search).not.toMatch(/observation|proactive/);

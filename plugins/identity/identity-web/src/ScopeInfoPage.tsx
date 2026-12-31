@@ -1,6 +1,6 @@
 import { useEffect, useState, type FormEvent } from 'react';
 import { TimezoneSelect } from './TimezoneSelect.js';
-import { Input, Button, Copy } from '@fasrun/ui';
+import { ConfigSkeleton, Input, Button, Copy } from '@fasrun/ui';
 import { ScopeLogoField } from './ScopeLogoField.js';
 import { readLogo } from './read-logo.js';
 import type { MemberApi } from './MemberManagement.js';
@@ -122,7 +122,7 @@ export function ScopeInfoPage(props: OrganizationInfoProps) {
         {error} <Button onClick={() => retry((v) => v + 1)}>重试</Button>
       </div>
     ) : (
-      <p role="status">正在读取{label}信息…</p>
+      <ConfigSkeleton variant="form" />
     );
   return (
     <form className="team-info" onSubmit={(event) => void submit(event)} data-testid={'org-info'}>
@@ -256,7 +256,7 @@ export function OrganizationTimezone({ api, markDirty }: OrganizationInfoProps) 
             {error} <Button onClick={() => retry((v) => v + 1)}>重试</Button>
           </p>
         ) : (
-          <p role="status">正在读取组织时区…</p>
+          <ConfigSkeleton variant="form" heading={false} />
         )
       ) : (
         <>

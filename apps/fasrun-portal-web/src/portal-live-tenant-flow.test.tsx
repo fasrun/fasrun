@@ -1307,6 +1307,7 @@ it.each(['light', 'dark'] as const)(
       await press(el.querySelector('.simulate-route'));
       expect(el.querySelector('.route-simulator')).toBeTruthy();
       await press(el.querySelector('.fr-dialog-close'));
+      expect(el.querySelector('.knowledge-sections[data-fasrun-page-tabs]')).toBeNull();
       await press(el.querySelector('.knowledge-sections button:last-child'));
       expect(el.querySelector('#tab-processes')).toBeNull();
       expect(el.querySelector('.simulate-route')).toBeNull();
@@ -1437,7 +1438,36 @@ it.each(['light', 'dark'] as const)(
       todoKind = 'waiting_input';
       pending = true;
       anotherPage = true;
+      const beforeWorkTabs = window.location.href;
+      window.history.replaceState(null, '', '/works');
       await render('/works');
+      const workToolbar = get('works-toolbar')!;
+      expect(workToolbar.contains(get('work-filter-proactive'))).toBe(true);
+      expect(workToolbar.querySelector('[data-fasrun-page-tabs]')).toBeNull();
+      expect(workToolbar.querySelector('button.works-toolbar-current')).toBe(get('work-section-list'));
+      expect(get('work-filter-proactive')?.textContent).toBe('主动发现');
+      expect(get('page-work-list')?.querySelector('[data-testid=work-filter-proactive]')).toBeNull();
+      await press(get('work-filter-executing'));
+      await press(get('work-filter-proactive'));
+      expect(workToolbar.querySelector('button.works-toolbar-current[aria-current=page]')).toBe(
+        get('work-filter-proactive'),
+      );
+      expect(get('work-filter-proactive')?.textContent).toBe('主动发现');
+      expect(el.querySelector('.pw-discovery .wl-tabs[data-fasrun-page-tabs]')).toBeTruthy();
+      expect(new URLSearchParams(location.search).get('tab')).toBe('proactive');
+      expect(el.querySelector('.pw-discovery')).toBeTruthy();
+      expect(el.querySelector('.pw-discovery .wl-tabs')?.textContent).toBe('观察记录0');
+      expect(el.querySelectorAll('.pw-discovery thead th')).toHaveLength(6);
+      expect(el.querySelector('.pw-discovery .wl-empty .wl-emblem svg')).toBeTruthy();
+      expect(el.querySelector('.pw-discovery .wl-empty p')?.textContent).toContain('外部事件命中主动规则');
+      expect(el.querySelector('.pw-discovery footer')?.textContent).toContain('显示 0 项');
+      expect(get('work-filter-executing')).toBeNull();
+      await press(get('work-section-list'));
+      expect(workToolbar.querySelector('[aria-current=page]')?.textContent).toBe('工作管理');
+      expect(get('work-filter-executing')?.getAttribute('aria-pressed')).toBe('true');
+      expect(new URLSearchParams(location.search).get('tab')).toBe('executing');
+      await press(get('work-filter-all'));
+      window.history.replaceState(null, '', beforeWorkTabs);
       const searchWorks = (value: string) =>
         act(() => {
           const input = get('work-list-search')!;
@@ -2754,12 +2784,14 @@ it('scopes proactive links and actions to the workbench without coupling discove
     extra = true;
     await render('/works');
     await click('主动发现');
-    await click('配置主动规则');
+    await click('主动规则配置');
     expect(navigate).toHaveBeenCalledWith('/admin/team/proactive?team=team-a&org=org-a');
     await click('转为工作');
-    expect(el.querySelector('[data-testid=work-filter-proactive]')?.textContent).toBe('主动发现1');
+    expect(el.querySelector('[data-testid=work-filter-proactive]')?.textContent).toBe('主动发现');
+    expect(el.querySelectorAll('.pw-discovery tbody tr[id]')).toHaveLength(1);
     await click('转为工作');
-    expect(el.querySelector('[data-testid=work-filter-proactive]')?.textContent).toBe('主动发现0');
+    expect(el.querySelector('[data-testid=work-filter-proactive]')?.textContent).toBe('主动发现');
+    expect(el.querySelectorAll('.pw-discovery tbody tr[id]')).toHaveLength(0);
     expect(writes[1]).toEqual([base + '/obs%2F1/convert', 'POST', { workType: 'feature' }]);
     expect(writes[2]).toEqual([base + '/second/convert', 'POST', { workType: 'feature' }]);
     expect(refresh).toHaveBeenCalledTimes(3);

@@ -1,4 +1,4 @@
-import { governanceShortcuts } from './config-window.js';
+import { governanceShortcuts, sameAdminAccess } from './config-window.js';
 import type { ShellToast } from '@fasrun/ui';
 import {
   notificationCategories,
@@ -29,6 +29,7 @@ import {
   availableWorkCallMode,
   TemplateAssignments,
   type WorkDetailTabKey,
+  type WorkListPageProps,
   type OrchestrationActions,
 } from '@fasrun/plugin-orchestration-web';
 import { NotificationsPage } from '@fasrun/plugin-entry-web';
@@ -69,6 +70,7 @@ interface Props {
   assistantRevision?: number;
   destinationQuery?: string;
   destinationRevision?: number;
+  renderWorkTabs?: WorkListPageProps['renderWorkTabs'];
   workTab: WorkDetailTabKey;
   openWork: (id: string, tab?: Parameters<OrchestrationActions['onOpenWorkDetail']>[1], runId?: string) => void;
   onSummary: (summary: WorkbenchSummary | undefined) => void;
@@ -505,7 +507,13 @@ function useTenantData({
     data: TenantData;
     refreshedAt: number;
   }>();
-  const data = result && result.session === session && result.path === path ? result.data : undefined;
+  const data =
+    result &&
+    session &&
+    result.path === path &&
+    (result.session === session || (path.startsWith('/admin/') && sameAdminAccess(result.session, session)))
+      ? result.data
+      : undefined;
   const [loadFailed, setLoadFailed] = useState(false);
   const [busy, setBusy] = useState(false);
   const pageSignal = useRef<AbortSignal | null>(null);
@@ -624,6 +632,9 @@ function useTenantData({
       return;
     }
     setLoadFailed(false);
+    if (path.startsWith('/admin/')) {
+      setResult((prev) => (prev?.path === path && sameAdminAccess(prev.session, session) ? prev : undefined));
+    }
     const controller = new AbortController();
     pageSignal.current = controller.signal;
     savingRepository.current = false;
@@ -656,8 +667,9 @@ function useTenantData({
       })
       .catch((err: Error) => {
         if (!controller.signal.aborted && !(err instanceof LoginRedirect)) {
+          const transient = err instanceof TypeError || ('status' in err && Number(err.status) >= 500);
           setLoadFailed(true);
-          if (path !== '/') {
+          if (path !== '/' && !(path.startsWith('/admin/') && transient)) {
             setResult(undefined);
             if (!path.startsWith('/admin/')) onSummary(undefined);
           }
@@ -864,7 +876,15 @@ export function useAdminBindings(input: DataInput & Pick<Props, 'navigate'>): {
     data && session && data.permissions.has('policy.propose') ? (
       <AutonomyControls data={data} session={session} run={run} refresh={refresh} busy={busy} navigate={navigate} />
     ) : null;
-  return { data, loading: !!session && !data && !loadFailed, loadFailed, refresh, integration, access, autonomy };
+  return {
+    data,
+    loading: !!session && !data && !loadFailed,
+    loadFailed: !data && loadFailed,
+    refresh,
+    integration,
+    access,
+    autonomy,
+  };
 }
 export function isWorkPage(path: string) {
   return ['/works', '/works/detail', '/works/new'].includes(path);

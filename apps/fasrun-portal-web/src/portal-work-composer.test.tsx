@@ -1194,7 +1194,12 @@ it.each(['light', 'dark'] as const)(
     };
     const base = '/api/orchestration/v1/';
     const accounts = '/api/identity/v1/service-accounts';
-    const records: Record<string, object[]> = { '/api/knowledge/v1/repo-settings': [{ teamId, repo, id: 'project' }] };
+    const records: Record<string, object[]> = {
+      '/api/knowledge/v1/repo-settings': [],
+      '/api/knowledge/v1/processes': ['dependency-security-fix', 'standard-bugfix', 'small-change'].map(
+        (templateKey) => ({ id: 'flow-' + templateKey, templateKey, name: templateKey }),
+      ),
+    };
     const reads: string[] = [];
     records[base + 'proactive/observations'] = [
       {
@@ -1279,14 +1284,15 @@ it.each(['light', 'dark'] as const)(
         return Promise.resolve({ serviceAccount: row } as T);
       }
       if (url.endsWith('/trigger')) return Promise.resolve({ status: 'triggered', work: { workKey: 'WRK-123' } } as T);
+      if (url.endsWith('/rules/presets')) return Promise.resolve({ created: 5, skipped: 0 } as T);
       if (url.endsWith('/dry-run'))
         return Promise.resolve({
           sampleCount: 3,
           matchCount: 1,
-          autoCount: 1,
-          observationCount: 0,
+          autoCount: 0,
+          observationCount: 1,
           dedupedCount: 0,
-          details: [],
+          details: [{ title: '超预算的告警', repo, decision: 'observe', reason: 'budget_blocked' }],
         } as T);
       if (url.endsWith('/evaluate')) return Promise.resolve({ decision: 'simulated', ruleName: '告警' } as T);
       if (method === 'DELETE') records[url.slice(0, url.lastIndexOf('/'))] = [];
@@ -1334,8 +1340,28 @@ it.each(['light', 'dark'] as const)(
       });
       expect(props.proactive?.automation?.admin).toBe(true);
       expect([...el.querySelectorAll('button')].find((b) => b.textContent === '自动')?.disabled).toBe(true);
-      expect(el.querySelector('.pw-tabs [aria-pressed=true]')?.textContent).toBe('总览');
-      expect(el.querySelector('.pw-tabs button:last-child')?.textContent).toContain('观察记录');
+      expect(el.querySelector('.pw-tabs [aria-pressed=true]')?.textContent).toBe('事件规则0');
+      expect(el.querySelector('.pw-tabs button:last-child')?.textContent).toBe('定时任务0');
+      expect(el.querySelectorAll('.pw-tabs button')).toHaveLength(2);
+      expect(el.querySelectorAll('.pw-team .pw-scroll')).toHaveLength(1);
+      expect(el.querySelector('.pw-rule-toolbar button')?.textContent).toBe('新建事件规则');
+      expect(el.querySelector('.pw-empty button')?.textContent).toBe('导入推荐预设');
+      expect(el.querySelector('.pw-team h1 + .pw-info button')?.textContent).toBe('研判说明');
+      expect(el.querySelector('.pw-ceiling + .pw-mode')).toBeTruthy();
+      await click('新建事件规则');
+      const editor = el.querySelector('.fr-dialog.pw-editor[data-size=wide]')!;
+      expect(editor.querySelectorAll('.pw-event-columns > .pw-form')).toHaveLength(2);
+      expect(document.activeElement).toBe(editor.querySelector('input[name=name]'));
+      expect(editor.textContent).toContain('全部团队仓库（按通配符匹配）');
+      expect(editor.querySelector<HTMLInputElement>('input[name=repoPattern]')?.value).toBe('*');
+      expect(editor.querySelector<HTMLButtonElement>('button[type=submit]')?.disabled).toBe(false);
+      await click('取消');
+      expect(el.textContent).toContain('暂无主动工作规则');
+      const columnLabels = () => Array.from(el.querySelectorAll('.pw-rule-list thead th'), (th) => th.textContent);
+      expect(columnLabels()).toEqual(['规则名', '范围', '匹配条件', '启用状态', '近 7 天命中', '操作']);
+      expect(el.querySelector('.pw-info[role=note]')?.textContent).toContain('组织上限');
+      expect(el.querySelector('.pw-rule-toolbar kbd')?.textContent).toBe('/');
+      await click('待研判');
       expect(el.querySelector('a[href="/works?tab=proactive"]')?.textContent).toContain(
         '前往工作台处理待研判线索（1）',
       );
@@ -1349,13 +1375,16 @@ it.each(['light', 'dark'] as const)(
         expect(event.defaultPrevented).toBe(true);
         expect(openDiscovery).toHaveBeenCalledWith(path);
       }
-      expect(el.querySelectorAll('.pw-tabs button')).toHaveLength(4);
+      await click('返回规则列表');
       await click('研判说明');
       expect(el.textContent).toContain('规则只决定是否接收');
       await click('我知道了');
-      await click('定时任务 (0)');
+      await click('定时任务');
+      expect(el.querySelector('.pw-rule-toolbar button')?.textContent).toBe('新建定时任务');
       expect(el.textContent).toContain('暂无定时任务规则');
-      await click('事件规则 (0)');
+      expect(columnLabels()).toEqual(['规则名', '范围', '执行计划', '服务账号', '启用状态', '上次触发', '操作']);
+      await click('事件规则');
+      await click('待研判');
       await click('受理的事件');
       expect(el.textContent).toContain('观察记录详情');
       expect(el.textContent).toContain('OBS-100');
@@ -1363,8 +1392,12 @@ it.each(['light', 'dark'] as const)(
       await click('待研判');
       expect(reads.at(-1)).toContain('status=pending');
       await click('重置');
-      await click('总览');
+      await click('返回规则列表');
       expect(writes).toHaveLength(0);
+      records['/api/knowledge/v1/repo-settings'] = [{ teamId, repo, id: 'project' }];
+      await click('导入推荐预设');
+      expect(writes.at(-1)).toEqual({ url: base + 'proactive/rules/presets', body: { teamId }, method: 'POST' });
+      expect(el.textContent).toContain('已新增 5 条事件规则');
       records[base + 'proactive/policy'] = [
         { orgId, scopeType: 'organization', scopeRefId: orgId, mode: 'auto' },
         { orgId, scopeType: 'team', scopeRefId: teamId, mode: 'observe' },
@@ -1380,6 +1413,8 @@ it.each(['light', 'dark'] as const)(
       expect(el.textContent).toContain('已观察 9 天');
       expect(el.textContent).toContain('人工采纳率 80%');
       expect(el.textContent).toContain('$8.50');
+      await click('待研判');
+      await click('重置');
       expect(el.textContent).toContain('疑似重复工作');
       expect(el.querySelector('a[href="/works/detail?work=wrk_1"]')?.textContent).toContain('WRK-203');
       expect(el.querySelector('.pw-triage details')?.textContent).toContain('正文包含复现步骤');
@@ -1416,8 +1451,27 @@ it.each(['light', 'dark'] as const)(
       legacy = false;
       await click('关闭');
       expect(el.querySelector('[aria-label=自动接收建议]')).toBeNull();
-      await click('定时任务规则（Cron）');
-      await click('新建定时规则');
+      await click('返回规则列表');
+      await click('定时任务');
+      const templates = [
+        ['每周依赖漏洞与安全巡检', '0 9 * * 1', 'dependency-security-fix'],
+        ['主干构建健康度日报', '30 8 * * 1-5', 'standard-bugfix'],
+        ['过期特性开关与技术债月度清理', '0 10 1 * *', 'small-change'],
+      ] as const;
+      expect(el.querySelectorAll('.pw-empty .pw-templates button')).toHaveLength(3);
+      for (const [idx, [name, expr, key]] of templates.entries()) {
+        const cards = el.querySelectorAll<HTMLButtonElement>(
+          (idx === 0 ? '.pw-empty' : '.pw-editor') + ' .pw-templates button',
+        );
+        act(() => cards[idx]!.click());
+        const form = el.querySelector<HTMLFormElement>('.pw-editor form')!;
+        const values = new FormData(form);
+        expect(values.get('name')).toBe(name);
+        expect(values.get('cronExpr')).toBe(expr);
+        expect(values.get('flow')).toBe('flow-' + key);
+      }
+      await click('取消');
+      await click('新建定时任务');
       await click('一键生成默认服务账号');
       await check();
       await save('巡检');
@@ -1426,15 +1480,23 @@ it.each(['light', 'dark'] as const)(
         url: base + 'schedules',
         body: { repo, teamId, projectId: 'project', serviceAccountId: 'created', cronExpr: '0 3 * * *' },
       });
+      const filterRules = (value: string) =>
+        act(() => {
+          const field = el.querySelector<HTMLInputElement>('[data-testid=automation-search]')!;
+          Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(field, value);
+          field.dispatchEvent(new Event('input', { bubbles: true }));
+        });
+      filterRules('无匹配任务');
+      expect(el.textContent).toContain('没有匹配的定时任务');
+      filterRules('0 3 * * *');
       await click('立即触发一次');
       expect(el.textContent).toContain('WRK-123');
       await click('已启用');
       expect(writes.at(-1)).toMatchObject({ method: 'PUT', body: { enabled: false } });
-      await click('主动工作规则');
-      await click('新建主动工作规则');
+      await click('事件规则');
+      await click('新建事件规则');
       await click('添加字段');
       for (const [key, value] of Object.entries({
-        repoPattern: 'team/*',
         priority: '79',
         key0: 'severity',
         value0: 'P1',
@@ -1442,12 +1504,21 @@ it.each(['light', 'dark'] as const)(
       })) {
         el.querySelector<HTMLInputElement>('input[name=' + key + ']')!.value = value;
       }
+      const pattern = () => el.querySelector<HTMLInputElement>('input[name=repoPattern]')!;
+      const enterPattern = (value: string) =>
+        act(() => {
+          const input = pattern();
+          Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(input, value);
+          input.dispatchEvent(new Event('input', { bubbles: true }));
+        });
+      enterPattern('team/*');
       await save('告警');
       expect(writes.at(-1)).toMatchObject({
         method: 'POST',
         url: base + 'proactive/rules',
         body: {
           sourceSystem: 'GitHub',
+          projectId: '*',
           repoPattern: 'team/*',
           priority: 79,
           matchFields: { severity: 'P1' },
@@ -1455,6 +1526,21 @@ it.each(['light', 'dark'] as const)(
         },
       });
       await click('编辑');
+      const switchProject = (label: string) => {
+        act(() => el.querySelector<HTMLButtonElement>('[aria-label=项目仓库]')!.click());
+        act(() =>
+          [...document.querySelectorAll<HTMLElement>('[role=option]')].find((o) => o.textContent === label)!.click(),
+        );
+      };
+      expect(pattern().value).toBe('team/*');
+      switchProject(repo);
+      expect(pattern().value).toBe(repo);
+      enterPattern('team/r*');
+      switchProject('全部团队仓库（按通配符匹配）');
+      expect(pattern().value).toBe('team/*');
+      switchProject(repo);
+      expect(pattern().value).toBe('team/r*');
+      switchProject('全部团队仓库（按通配符匹配）');
       await click('添加任一满足条件');
       for (const [key, value] of [
         ['字段', 'severity'],
@@ -1468,7 +1554,10 @@ it.each(['light', 'dark'] as const)(
       }
       const previewButton = [...el.querySelectorAll('button')].find((b) => b.textContent === 'Dry-Run 回放试跑')!;
       expect(previewButton.type).toBe('button');
-      expect(previewButton.form?.querySelector('button[type=submit]')?.textContent).toBe('保存规则');
+      const saveRule = el.querySelector<HTMLButtonElement>('.pw-editor footer button[type=submit]')!;
+      expect(saveRule.textContent).toBe('保存规则');
+      expect(previewButton.form).toBe(el.querySelector('.pw-editor form'));
+      expect(saveRule.form).toBe(previewButton.form);
       const operator = el.querySelector<HTMLElement>('[aria-label=任一满足1操作符]')!;
       act(() => {
         operator.click();
@@ -1499,9 +1588,14 @@ it.each(['light', 'dark'] as const)(
         },
       });
       expect(el.textContent).toContain('样本 3');
+      expect(el.textContent).toContain('团队 API 预算已达硬上限');
       await click('返回编辑');
+      expect(pattern().value).toBe('team/*');
       await save('调整规则');
-      expect(writes.at(-1)).toMatchObject({ method: 'PATCH', body: { name: '调整规则' } });
+      expect(writes.at(-1)).toMatchObject({
+        method: 'PATCH',
+        body: { name: '调整规则', projectId: '*', repoPattern: 'team/*' },
+      });
       await click('模拟事件');
       await click('模拟发送测试事件');
       expect(writes.at(-1)).toMatchObject({
@@ -1513,7 +1607,8 @@ it.each(['light', 'dark'] as const)(
       await click('删除');
       await click('确认删除');
       expect(writes.at(-1)).toMatchObject({ method: 'DELETE', url: base + 'proactive/rules/created' });
-      await click('本来会接的工作（观察记录）');
+      await click('待研判');
+      await click('重置');
       expect(el.textContent).toContain('受理的事件');
       expect(el.textContent).toContain('相同事件指纹仍在冷却期');
       await click('全部状态');

@@ -1,3 +1,4 @@
+import { ConfigSkeleton } from '@fasrun/ui';
 // @fasrun/plugin-identity-web frontend plugin manifest (SF-7 T008, D-2, D-8).
 import {
   createFrontendPlugin,
@@ -199,7 +200,7 @@ export function createIdentityWebPlugin(options: CreateIdentityWebPluginOptions)
                       团队权限加载失败。<button onClick={memberProps.retryDirectory}>重试</button>
                     </div>
                   ) : (
-                    <p role="status">正在读取团队权限…</p>
+                    <ConfigSkeleton />
                   );
                 if (api && (api.data.teamId !== teamInfo.teamId || (teamInfo.orgId && api.orgId !== teamInfo.orgId)))
                   return <p role="alert">成员目录与当前团队不一致，请刷新</p>;

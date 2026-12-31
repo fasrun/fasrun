@@ -11,6 +11,33 @@ import {
   surfaceFor,
 } from '../config-scope.js';
 
+// Retain a loaded configuration page across metadata updates, never across changes in access.
+export function sameAdminAccess(previous: PortalAuthSession, current: PortalAuthSession) {
+  if (previous === current) return true;
+  if (
+    previous.provider !== current.provider ||
+    previous.user.sub !== current.user.sub ||
+    previous.user.memberId !== current.user.memberId ||
+    previous.orgId !== current.orgId ||
+    previous.teamId !== current.teamId ||
+    previous.apiBacked !== current.apiBacked ||
+    previous.controlPlane !== current.controlPlane
+  )
+    return false;
+  const grants = (session: PortalAuthSession) => {
+    const org = session.scopes.adminScopes.find((o) => o.orgId === session.orgId);
+    return JSON.stringify([
+      session.roles,
+      session.permissions,
+      org?.memberId,
+      org?.orgRoles,
+      org?.allTeamsOption,
+      org?.teams.filter((t) => !session.teamId || t.teamId === session.teamId).map((t) => [t.teamId, t.roles]),
+    ]);
+  };
+  return grants(previous) === grants(current);
+}
+
 const teamOnly = ['dispatch', 'traces', 'nodes', 'proactive', 'merge-rules', 'usage-insights'];
 export const teamPages = ['info', 'permissions', 'members', 'user-groups', ...teamOnly, 'budgets'];
 export const orgPages = [

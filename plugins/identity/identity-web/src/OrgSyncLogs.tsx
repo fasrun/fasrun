@@ -1,5 +1,5 @@
 import { Fragment, useEffect, useState } from 'react';
-import { Button, Select, Input, Search, RefreshCw, ChevronLeft, ChevronRight } from '@fasrun/ui';
+import { ConfigSkeleton, Button, Select, Input, Search, RefreshCw, ChevronLeft, ChevronRight } from '@fasrun/ui';
 import type { MemberApi } from './MemberManagement.js';
 
 const sources = { scim: 'SCIM 2.0', feishu: '飞书', slack: 'Slack' };
@@ -47,7 +47,6 @@ function useLogs(read: MemberApi['read'], filter: typeof initial, revision: numb
       return;
     }
     const ctrl = new AbortController();
-    set(undefined);
     fail(false);
     const params = new URLSearchParams({ ...filter, page: String(filter.page), pageSize: String(pageSize) });
     void read<Result>('organization/directory-sync/logs?' + params.toString(), ctrl.signal)
@@ -70,19 +69,21 @@ export function useSyncSummary(api: MemberApi | undefined) {
     first,
     revision,
     refresh: () => refresh((n) => n + 1),
-    latest: first.error
-      ? '无法读取最近同步记录'
-      : !first.data
-        ? '正在读取最近同步记录…'
-        : last
-          ? '最近一次同步：' +
-            formatSyncDate(last.createdAt) +
-            '（' +
-            sources[last.source] +
-            ' · ' +
-            (states[last.status] ?? last.status) +
-            '）'
-          : '尚未产生同步记录',
+    latest: first.error ? (
+      '无法读取最近同步记录'
+    ) : !first.data ? (
+      <ConfigSkeleton variant="line" />
+    ) : last ? (
+      '最近一次同步：' +
+      formatSyncDate(last.createdAt) +
+      '（' +
+      sources[last.source] +
+      ' · ' +
+      (states[last.status] ?? last.status) +
+      '）'
+    ) : (
+      '尚未产生同步记录'
+    ),
   };
 }
 
@@ -161,7 +162,7 @@ export function OrgSyncLogs({
       {error ? (
         <p role="alert">无法读取同步日志，请刷新重试。</p>
       ) : !data ? (
-        <p role="status">正在加载…</p>
+        <ConfigSkeleton heading={false} />
       ) : !data.items.length ? (
         <div className="ods-empty">
           <strong>{filtered ? '没有符合筛选条件的日志' : '暂无同步记录'}</strong>

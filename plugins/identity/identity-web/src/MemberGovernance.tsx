@@ -1,5 +1,5 @@
 import { useState, useEffect, type ReactNode } from 'react';
-import { Button } from '@fasrun/ui';
+import { ConfigSkeleton, Button } from '@fasrun/ui';
 import {
   BUILT_IN_PERMISSION_MATRIX,
   PERMISSION_POINTS,
@@ -298,7 +298,7 @@ export function MemberDetails({
             ，实际权限请连接组织后查看。
           </p>
         ) : (
-          (perms?.error ?? '正在读取权限…')
+          (perms?.error ?? <ConfigSkeleton variant="line" />)
         ))}
       {tab === 2 && (
         <>

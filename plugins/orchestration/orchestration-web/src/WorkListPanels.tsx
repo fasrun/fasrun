@@ -1,6 +1,12 @@
 import { downloadWorks } from './work-list-export.js';
 import { useEffect, useRef, useState } from 'react';
 import {
+  CheckCircle2,
+  Input,
+  Select,
+  ChevronDown,
+  Inbox,
+  Search,
   ExecutionSpinner,
   AlertTriangle,
   ChevronRight,
@@ -9,8 +15,218 @@ import {
   WORK_STATUS_META,
   Dialog,
 } from '@fasrun/ui';
-import type { ExecutionDetailModel, OrchestrationActions } from './types.js';
-import { Badge, Initiator, type Row } from './work-list-row.js';
+import type { DetailedWorkModel, ExecutionDetailModel, OrchestrationActions } from './types.js';
+import { Badge, Initiator, StatusGlyph, type Row } from './work-list-row.js';
+
+type Popup = { work?: DetailedWorkModel; trigger: HTMLButtonElement; top: number; left: number };
+export function useWorkListPopup(filterHeight: number) {
+  const [popup, setPopup] = useState<Popup | null>(null);
+  const panel = useRef<HTMLDivElement>(null);
+  function toggle(trigger: HTMLButtonElement, work?: DetailedWorkModel) {
+    if (trigger === popup?.trigger) {
+      setPopup(null);
+      return;
+    }
+    const rect = trigger.getBoundingClientRect();
+    const height = work ? 258 : filterHeight;
+    setPopup({
+      trigger,
+      ...(work ? { work } : {}),
+      left: Math.max(8, rect.right - (work ? 152 : 260)),
+      top: rect.bottom + height > window.innerHeight ? Math.max(4, rect.top - height) : rect.bottom + (work ? 4 : 5),
+    });
+  }
+  useEffect(() => {
+    if (!popup) return;
+    const dismiss = () => setPopup(null);
+    const outside = (e: Event) => {
+      if (e.target instanceof Node && !panel.current?.contains(e.target) && !popup.trigger.contains(e.target))
+        dismiss();
+    };
+    document.addEventListener('pointerdown', outside);
+    document.addEventListener('focusin', outside);
+    window.addEventListener('resize', dismiss);
+    document.addEventListener('scroll', outside, true);
+    panel.current?.querySelector<HTMLElement>('button,select')?.focus();
+    return () => {
+      document.removeEventListener('pointerdown', outside);
+      document.removeEventListener('focusin', outside);
+      window.removeEventListener('resize', dismiss);
+      document.removeEventListener('scroll', outside, true);
+    };
+  }, [popup]);
+  return { popup, setPopup, panel, toggle };
+}
+
+export function WorkListSearch({
+  searchLabel,
+  placeholder,
+  query,
+  onQuery,
+  shortcut,
+  testId,
+  reset,
+  inputRef,
+}: {
+  searchLabel: string;
+  placeholder: string;
+  query: string;
+  onQuery: (value: string) => void;
+  shortcut: string;
+  testId: string;
+  reset?: () => void;
+  inputRef?: React.Ref<HTMLInputElement>;
+}) {
+  return (
+    <label className="wl-search field-frame field-search">
+      <Search size={15} />
+      <Input
+        ref={inputRef}
+        type="search"
+        aria-label={searchLabel}
+        data-testid={testId}
+        placeholder={placeholder}
+        value={query}
+        onChange={(e) => {
+          onQuery(e.target.value);
+          reset?.();
+        }}
+      />
+      <kbd className="kbd-cap">{shortcut}</kbd>
+    </label>
+  );
+}
+
+export function WorkListOptions({
+  grouped,
+  onLayoutChange,
+  sort,
+  onSort,
+  filterCount,
+  filterOpen,
+  toggleFilters,
+  query,
+  onQuery,
+  reset,
+  shortcut,
+  searchLabel,
+  placeholder,
+  testId,
+  children,
+}: {
+  grouped: boolean;
+  onLayoutChange: (value: boolean) => void;
+  sort: string;
+  onSort: (value: string) => void;
+  filterCount: number;
+  filterOpen: boolean;
+  toggleFilters: (trigger: HTMLButtonElement) => void;
+  query: string;
+  onQuery: (value: string) => void;
+  reset: () => void;
+  shortcut: string;
+  searchLabel: string;
+  placeholder: string;
+  testId: string;
+  children: React.ReactNode;
+}) {
+  return (
+    <div className="wl-flex wl-options">
+      <label className="wl-view">
+        <span>布局</span>
+        <Select
+          aria-label="列表布局"
+          value={grouped ? 'grouped' : 'flat'}
+          onValueChange={(value) => {
+            onLayoutChange(value === 'grouped');
+            reset();
+          }}
+        >
+          <option value="grouped">分组</option>
+          <option value="flat">平铺</option>
+        </Select>
+      </label>{' '}
+      <label className="wl-sort">
+        <span>排序</span>
+        <Select
+          aria-label="排序方式"
+          value={sort}
+          onValueChange={(selectedValue) => {
+            onSort(selectedValue);
+            reset();
+          }}
+        >
+          <option value="default">默认顺序</option>
+          {children}
+        </Select>
+      </label>
+      <button className="wl-btn" aria-expanded={filterOpen} onClick={(e) => toggleFilters(e.currentTarget)}>
+        筛选{filterCount > 0 && ` (${filterCount})`} <ChevronDown size={14} aria-hidden="true" />
+      </button>
+      <WorkListSearch {...{ searchLabel, placeholder, query, onQuery, shortcut, testId, reset }} />
+    </div>
+  );
+}
+
+export function WorkGroupHeader({
+  columns,
+  label,
+  count,
+  collapsed,
+  onToggle,
+  status,
+  children,
+}: {
+  columns: number;
+  label: string;
+  count: number;
+  collapsed: boolean;
+  onToggle: () => void;
+  status: string;
+  children?: React.ReactNode;
+}) {
+  return (
+    <tr className="wl-group">
+      <th colSpan={columns}>
+        <div className="wl-flex">
+          <button aria-expanded={!collapsed} onClick={onToggle}>
+            <ChevronDown size={13} style={{ transform: collapsed ? 'rotate(-90deg)' : 'none' }} />{' '}
+            <StatusGlyph status={status} />
+            <span className="wl-group-title">{label}</span> <small>{count}</small>
+          </button>
+          {children}
+        </div>
+      </th>
+    </tr>
+  );
+}
+
+export function WorkListEmpty({
+  variant,
+  title,
+  description,
+  children,
+}: {
+  variant: 'initial' | 'cleared' | 'filtered';
+  title: string;
+  description: string;
+  children?: React.ReactNode;
+}) {
+  const Icon = variant === 'initial' ? Inbox : variant === 'cleared' ? CheckCircle2 : Search;
+  return (
+    <div className="wl-empty" role="status">
+      <span
+        className="wl-emblem"
+        data-tone={variant === 'initial' ? 'brand' : variant === 'cleared' ? 'success' : 'neutral'}
+      >
+        <Icon aria-hidden="true" strokeWidth={1.7} size={variant === 'filtered' ? 24 : 26} />
+      </span>
+      <h2>{title}</h2>
+      <p>{description}</p>
+      {children}
+    </div>
+  );
+}
 
 export interface WorkDecision {
   readonly id: string;

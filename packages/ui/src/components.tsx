@@ -10,6 +10,35 @@ import type { ButtonHTMLAttributes, ReactNode } from 'react';
 import { formatCostDisplay } from './formatters.js';
 import { FASRUN_TOKENS_CSS, type ResolvedTheme } from './tokens.js';
 
+/** A non-interactive placeholder for the first read of a configuration page or section. */
+export function ConfigSkeleton({
+  variant = 'list',
+  heading = true,
+}: {
+  variant?: 'list' | 'form' | 'line';
+  heading?: boolean;
+}) {
+  const locale = useFasrunLocale();
+  const label = { 'zh-CN': '正在加载配置', 'zh-TW': '正在載入設定', en: 'Loading settings' }[locale];
+  return (
+    <span
+      className="fr-config-skeleton"
+      role="status"
+      aria-label={label}
+      data-variant={variant}
+      data-testid="config-skeleton"
+    >
+      {variant !== 'line' && heading && <span className="fr-sk-heading" />}
+      {Array.from({ length: variant === 'line' ? 1 : variant === 'form' ? 3 : 5 }, (_, i) => (
+        <span className="fr-sk-row" key={i}>
+          <span />
+          <span />
+        </span>
+      ))}
+    </span>
+  );
+}
+
 export interface FasrunThemeProviderProps {
   readonly theme: ResolvedTheme;
   readonly children: ReactNode;

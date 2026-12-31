@@ -1,5 +1,15 @@
 import { useEffect, useState } from 'react';
-import { Input, Button, ConfirmDialog, Dialog, Info, Select, ChevronRight, UserAvatar } from '@fasrun/ui';
+import {
+  ConfigSkeleton,
+  Input,
+  Button,
+  ConfirmDialog,
+  Dialog,
+  Info,
+  Select,
+  ChevronRight,
+  UserAvatar,
+} from '@fasrun/ui';
 import type { ServiceAccount, ServiceAccountToken } from '@fasrun/plugin-identity-common';
 import { CredentialScopes } from './CredentialScopes.js';
 import { SecretCopy } from './SecretCopy.js';
@@ -78,7 +88,6 @@ export function OrganizationCredentials({ api, orgId }: OrganizationInfoProps) {
     detail?.tokens[0];
   const actionToken = panel && 'tokens' in panel ? panel.tokens.find((t) => t.id === targetId) : undefined;
   function refresh() {
-    setAccounts(undefined);
     reload((n) => n + 1);
   }
   function close() {
@@ -274,11 +283,13 @@ export function OrganizationCredentials({ api, orgId }: OrganizationInfoProps) {
               </Button>
             </div>
           )}
-          {!accounts?.length && !error && (
-            <p>
-              {!api ? '预览模式不读取或签发真实凭据' : accounts ? '暂无组织服务账号，请先新建服务账号。' : '正在加载…'}
-            </p>
-          )}
+          {!accounts?.length &&
+            !error &&
+            (api && !accounts ? (
+              <ConfigSkeleton heading={false} />
+            ) : (
+              <p>{!api ? '预览模式不读取或签发真实凭据' : '暂无组织服务账号，请先新建服务账号。'}</p>
+            ))}
           {!!accounts?.length && (
             <div className="api-list">
               <table aria-label="服务账号列表">

@@ -19,6 +19,7 @@ import {
   WorkInspector,
   WorkListPage,
   type WorkDetailTabKey,
+  type WorkListPageProps,
   type DetailedWorkModel,
   type OrchestrationActions,
   type ProactiveObservationRecord,
@@ -63,6 +64,7 @@ interface Props {
   assistantRevision?: number;
   destinationQuery?: string;
   destinationRevision?: number;
+  renderWorkTabs?: WorkListPageProps['renderWorkTabs'];
   workTab: WorkDetailTabKey;
   openWork: OrchestrationActions['onOpenWorkDetail'];
   navigate: (path: string) => void;
@@ -307,6 +309,7 @@ export function TenantWorks({
   assistantRevision = 0,
   destinationQuery,
   destinationRevision,
+  renderWorkTabs,
   workTab,
   syncBrowserUrl,
   openWork,
@@ -1014,6 +1017,7 @@ export function TenantWorks({
           governanceForTeam={governanceForTeam}
           destinationRevision={destinationRevision}
           proactive={triage.list}
+          renderWorkTabs={renderWorkTabs}
           destinationQuery={listDestination}
           notify={notify}
           editRevision={editRevision + assistantRevision}

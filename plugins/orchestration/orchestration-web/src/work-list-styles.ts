@@ -813,7 +813,7 @@ export const workListStyles = `
 .wl .wl-empty p{margin:0;max-width:min(420px,100%);font-size:13px;line-height:1.6;color:var(--muted);overflow-wrap:anywhere}
 .wl-empty-actions,.wl-hints{display:flex;align-items:center;justify-content:center;gap:9px;flex-wrap:wrap;margin-top:8px}
 .wl-hints{margin-top:14px;padding-top:14px;gap:14px;border-top:1px dashed var(--line);font-size:12px}
-.wl .wl-grid>footer{padding:10px 16px;gap:12px;border-top:1px solid var(--fasrun-border-subtle);background:var(--fasrun-bg-canvas);font-size:12px;line-height:1.5}
+.wl .wl-records>footer{padding:10px 16px;gap:12px;border-top:1px solid var(--fasrun-border-subtle);background:var(--fasrun-bg-canvas);font-size:12px;line-height:1.5}
 .wl-shortcuts,.wl-shortcuts>span{display:inline-flex;align-items:center;gap:10px;flex-wrap:wrap}
 .wl-shortcuts>span{gap:4px}
 .wl :is(.wl-shortcuts,.wl-hints) kbd{background:var(--paper);border:1px solid var(--line);border-radius:4px;color:var(--fasrun-color-text-secondary);font-family:var(--fasrun-font-mono);font-size:10.5px;padding:0 5px}
@@ -1022,13 +1022,13 @@ export const workListStyles = `
 .fr-shell .fr-content:has(> :is(.wl-slot,.wl)){height:100%;grid-template-rows:minmax(0,1fr)}
 .wl-slot,.wl,.wl .wl-left{height:100%;min-height:0}
 .wl-header,.wl-left>.wl-chips,.wl-batch{flex:none}
-.wl .wl-grid{flex:1;min-height:0;display:flex;flex-direction:column;border:0;border-radius:0 0 var(--fasrun-radius, 3px) var(--fasrun-radius, 3px);box-shadow:none}
-.wl .wl-grid>.wl-table{flex:1;min-height:0;overflow:auto;overscroll-behavior:contain}
-.wl .wl-grid footer{flex:none;justify-content:space-between}
+.wl .wl-records{flex:1;min-height:0;display:flex;flex-direction:column;border:0;border-radius:0 0 var(--fasrun-radius, 3px) var(--fasrun-radius, 3px);box-shadow:none}
+.wl .wl-records>.wl-table{flex:1;min-height:0;overflow:auto;overscroll-behavior:contain}
+.wl .wl-records footer{flex:none;justify-content:space-between}
 .wl .wl-grid[data-grouped=true]>.wl-table{scroll-padding-top:38px}
 .wl .wl-grid .wl-group th{position:sticky;top:0;z-index:2;box-shadow:0 1px var(--fasrun-border-subtle)}
 .wl .wl-grid thead{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
-.wl .wl-grid .wl-group th{height:38px;padding:0 16px;background:var(--fasrun-bg-canvas)}
+.wl .wl-records .wl-group th{height:38px;padding:0 16px;background:var(--fasrun-bg-canvas)}
 .wl .wl-group button{display:inline-flex;align-items:center;gap:8px;color:var(--ink);font-weight:600;height:30px;font-size:12.5px}
 .wl .wl-group button[aria-expanded]>svg:first-child{color:light-dark(#94a3b8,#a3b2c5)}
 .wl .wl-group small{color:light-dark(#64748b,#a3b2c5);font-size:12px;font-weight:500}
@@ -1041,7 +1041,7 @@ export const workListStyles = `
 .wl .wl-grid .wl-no-checks,.wl .wl-grid :is(.wl-spec,td:nth-last-child(2),.wl-dots){color:light-dark(#94a3b8,#a3b2c5)}
 .wl .wl-grid .wl-work .wl-key code{font-size:12px;font-weight:500}
 .wl .wl-grid :is(td:nth-last-child(2),.wl-dots){color:light-dark(#94a3b8,#a3b2c5);font-size:11.5px;text-align:right}
-.wl .wl-grid tr:is([data-picked=true],:focus-within,:hover):not(.wl-group){box-shadow:inset 2px 0 var(--fasrun-brand-500);background:color-mix(in srgb,var(--fasrun-brand-500) 5%,var(--paper))}
+.wl .wl-records tr:is([data-picked=true],:focus-within,:hover):not(.wl-group){box-shadow:inset 2px 0 var(--fasrun-brand-500);background:color-mix(in srgb,var(--fasrun-brand-500) 5%,var(--paper))}
 @media(hover:hover){.wl tbody:not(:has(input:checked)) tr:not(:hover,:focus-within,[data-picked=true]) input{opacity:0}}
 .wl .wl-work,.wl .wl-title-box{display:flex;gap:12px;align-items:center;min-width:0}
 .wl .wl-title-box{flex:1;gap:8px}
@@ -1123,7 +1123,7 @@ export const workListStyles = `
  .wl .wl-grid td{padding-inline:4px}
  .wl .wl-grid .wl-shortcuts{display:none}
  .wl .wl-empty{padding:28px 14px}
- .wl .wl-grid footer{padding:8px;gap:6px}
+ .wl .wl-records footer{padding:8px;gap:6px}
  .wl-views { flex-wrap: wrap; gap: 0; }
  .wl-tabs { width: 100%; }
  .wl-tabs button { height: 40px; }
@@ -1133,7 +1133,7 @@ export const workListStyles = `
  .wl .wl-search { flex: 1 0 200px; height: 32px; }
  .wl .wl-view button.fr-select[role=combobox] { width: 70px; }
  .wl .wl-sort button.fr-select[role=combobox] { width: 98px; }
- .wl .wl-grid footer{justify-content:center}
+ .wl .wl-records footer{justify-content:center}
 }
 @container (max-width:540px) {
   .wl .wl-search { order: 1; flex-basis: 100%; }

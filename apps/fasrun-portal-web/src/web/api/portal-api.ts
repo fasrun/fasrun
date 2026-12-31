@@ -301,7 +301,7 @@ function scopedRequest(headers: Record<string, string>) {
   ) => request<T>(url, signal, body, key, method, headers);
 }
 const platformRequest = scopedRequest(scopeHeaders({ orgId: PLATFORM_ORG_ID, teamId: null }, 'platform-admin'));
-function configRequest(session: PortalAuthSession) {
+function configRequest(session: Pick<PortalAuthSession, 'orgId' | 'teamId'>) {
   return scopedRequest(scopeHeaders(session, session.teamId ? 'team-admin' : 'org-admin'));
 }
 async function request<T>(
@@ -806,7 +806,9 @@ import type {
   ServiceAccountToken,
 } from '@fasrun/plugin-identity-common';
 const identityAdmin = '/api/identity/v1/';
-export function memberApi(session: PortalAuthSession): Pick<MemberApi, 'read' | 'write' | 'listTokens'> {
+export function memberApi(
+  session: Pick<PortalAuthSession, 'orgId' | 'teamId'>,
+): Pick<MemberApi, 'read' | 'write' | 'listTokens'> {
   const request = configRequest(session);
   const endpoint = (path: string) => (path.startsWith('notification-outbox') ? entry : identityAdmin) + path;
   return {

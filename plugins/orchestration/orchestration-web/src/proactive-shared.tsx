@@ -1,7 +1,8 @@
 import { useEffect, useState, type ReactNode } from 'react';
-import { Button, Dialog, Input } from '@fasrun/ui';
+import { ConfigSkeleton, Button, Dialog, Input } from '@fasrun/ui';
 import {
   PROACTIVE_MODE_RANK,
+  PROACTIVE_DEGRADED_REASONS,
   type ProactiveCalibrationSummary,
   type ProactiveMode,
   type ProactiveOrganizationSummary,
@@ -94,10 +95,15 @@ export function useProactiveData<T>(load: (signal: AbortSignal) => Promise<T>) {
           </Button>
         </span>
       )}
-      {!data && !error && <p>加载中…</p>}
+      {!data && !error && <ConfigSkeleton />}
     </>
   );
   return { data, run, busy, error, feedback, setNotice, setError };
+}
+export function degradationLabel(reason: string | null | undefined) {
+  return reason && Object.hasOwn(PROACTIVE_DEGRADED_REASONS, reason)
+    ? PROACTIVE_DEGRADED_REASONS[reason as keyof typeof PROACTIVE_DEGRADED_REASONS]
+    : undefined;
 }
 export function estimatedUsd(value: unknown) {
   return typeof value === 'number' && Number.isFinite(value) && value >= 0 ? '$' + value.toFixed(2) : '—';

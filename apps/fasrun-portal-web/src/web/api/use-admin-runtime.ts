@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { PortalAuthSession } from '../../auth.js';
 import { adminApi, type portalApi } from './portal-api.js';
+import { sameAdminAccess } from '../config-window.js';
 import type { Runtime } from './admin.js';
 
 interface Snapshot {
@@ -40,13 +41,13 @@ export function useAdminRuntime(session: PortalAuthSession | undefined) {
     }
   }, [session]);
   useEffect(() => {
-    setResult(undefined);
+    setResult((prev) => (session && prev && sameAdminAccess(prev.session, session) ? prev : undefined));
     setFailed(false);
     void refresh();
     return () => pending.current?.abort();
-  }, [refresh]);
+  }, [refresh, session]);
   return {
-    snapshot: session && result?.session === session ? result : undefined,
+    snapshot: session && result && sameAdminAccess(result.session, session) ? result : undefined,
     refresh,
     failed,
   };

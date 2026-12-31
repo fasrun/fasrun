@@ -1,5 +1,16 @@
 import { useEffect, useState } from 'react';
-import { Button, CircleHelp, Dialog, Info, Input, Select, Slider, ExternalLink, ChevronDown } from '@fasrun/ui';
+import {
+  ConfigSkeleton,
+  Button,
+  CircleHelp,
+  Dialog,
+  Info,
+  Input,
+  Select,
+  Slider,
+  ExternalLink,
+  ChevronDown,
+} from '@fasrun/ui';
 import {
   defaultMemberSecurity,
   defaultWatermark,
@@ -460,7 +471,7 @@ export function OrganizationSecurity({
             重试
           </Button>
         ) : (
-          <p role="status">正在加载…</p>
+          <ConfigSkeleton variant="form" heading={false} />
         )
       ) : (
         <fieldset disabled={busy}>

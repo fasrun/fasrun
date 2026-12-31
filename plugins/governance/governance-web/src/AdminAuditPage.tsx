@@ -7,7 +7,7 @@ import {
   type AuditExportFormat,
   type AuditCondition,
 } from '@fasrun/plugin-governance-common';
-import { ChevronsDown, Button, Card, Info, DateRangePicker, UserAvatar, Dialog } from '@fasrun/ui';
+import { ConfigSkeleton, ChevronsDown, Button, Card, Info, DateRangePicker, UserAvatar, Dialog } from '@fasrun/ui';
 import type { GovernanceAuditEventView } from './types.js';
 import { XINGHE_AUDIT_EVENTS } from './xinghe-governance-data.js';
 
@@ -437,9 +437,7 @@ export function AdminAuditPage({
             日志加载失败 <Button onClick={() => loadMore.current?.()}>重试</Button>
           </p>
         ) : loading ? (
-          <p role="status" className="audit-load">
-            正在加载…
-          </p>
+          <ConfigSkeleton variant={rows?.length ? 'line' : 'list'} heading={false} />
         ) : (
           !filteredEvents.length && valid && <p className="audit-load">该范围内暂无系统日志</p>
         )}

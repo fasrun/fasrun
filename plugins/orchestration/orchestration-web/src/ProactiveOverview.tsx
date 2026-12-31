@@ -30,7 +30,6 @@ export function ProactiveOverview({
   data,
   stats,
   ceiling,
-  mode,
   actual,
   highOnly,
   children,
@@ -42,7 +41,6 @@ export function ProactiveOverview({
   data: Catalog;
   stats: ReturnType<typeof proactiveMetrics>;
   ceiling: ProactiveMode;
-  mode: ProactiveMode;
   actual: ProactiveMode;
   highOnly: boolean;
   children: ReactNode;
@@ -62,12 +60,15 @@ export function ProactiveOverview({
   ];
   return (
     <section className="pw-overview" aria-label="主动工作接收设置">
+      <div className="pw-line pw-ceiling">
+        <strong>组织上限</strong>
+        <span>{modes[ceiling]}</span>
+      </div>
       <div className="pw-line pw-mode">
         {children}
-        <span>{descriptions[actual]}</span>
-        <span className="pw-policy">
-          组织上限 <b>{modes[ceiling]}</b> · 团队设置 <b>{modes[mode]}</b> · 实际生效 <b>{modes[actual]}</b>
-          {highOnly && ' · 仅高置信度'}
+        <span>
+          实际生效 <b>{modes[actual]}</b>
+          {highOnly && ' · 仅高置信度'}，{descriptions[actual]}
         </span>
         {actual === 'observe' && calibration && Number.isFinite(calibration.observingDays) && (
           <span>已观察 {calibration.observingDays} 天</span>
@@ -132,9 +133,6 @@ export function ProactiveOverview({
           </div>
         </div>
       </div>
-      <p className="pw-hint">
-        切换为「自动」需组织管理员确认并写入审计，团队设置不能超过组织上限。待决定数量达到上限后，自动接收转为观察。自动创建的工作同样受预算和安全策略约束。
-      </p>
     </section>
   );
 }

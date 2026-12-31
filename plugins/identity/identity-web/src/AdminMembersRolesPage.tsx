@@ -1,6 +1,6 @@
 import { TeamCreateDialog } from './TeamCreateDialog.js';
 import { TeamEditDialog } from './TeamEditDialog.js';
-import { Input, PenLine } from '@fasrun/ui';
+import { ConfigSkeleton, Input, PenLine } from '@fasrun/ui';
 import { OverlayPortal, Select } from '@fasrun/ui';
 // C4 Members, Roles, Directory Sync, Service Accounts & 5-Step Offboarding Page (SF-8 T011, D-9, R-identity-007, TC-UI-006).
 import { useState, type FormEvent } from 'react';
@@ -317,7 +317,7 @@ export function AdminMembersRolesPage(props: AdminMembersRolesPageProps) {
         成员与团队加载失败或无权访问。<Button onClick={props.retryDirectory}>重试</Button>
       </div>
     ) : (
-      <p>正在加载成员与团队…</p>
+      <ConfigSkeleton />
     );
   return (
     <OverlayPortal>

@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import {
+  ConfigSkeleton,
   Button,
   Dialog,
   ConfirmDialog,
@@ -345,7 +346,7 @@ export function OrgDirectorySyncDialog({
                   </div>
                 </>
               ) : (
-                !error && <p>正在加载…</p>
+                !error && <ConfigSkeleton heading={false} />
               )}
             </section>
             <section className="ods-card">

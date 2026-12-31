@@ -62,6 +62,7 @@ export const messages = createMessages({
   近期工作项: ['Recent work', '近期工作項'],
   工作: ['Work', '工作'],
   工作管理: ['Work management', '工作管理'],
+  主动发现: ['Proactive discovery', '主動發現'],
   '切换团队：': ['Switch team: ', '切換團隊：'],
   '打开 AI 运维助手': ['Open AI operations assistant', '打開 AI 運維助手'],
   '打开 AI 助手': ['Open AI assistant', '打開 AI 助手'],

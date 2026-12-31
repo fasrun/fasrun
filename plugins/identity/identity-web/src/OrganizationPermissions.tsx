@@ -1,5 +1,5 @@
 import { useState, useEffect } from 'react';
-import { Button, ConfirmDialog, MemberSelect, X } from '@fasrun/ui';
+import { ConfigSkeleton, Button, ConfirmDialog, MemberSelect, X } from '@fasrun/ui';
 import { ROLE_LABELS_ZH } from './role-labels.js';
 import type { Person } from './MemberManagement.js';
 import { XINGHE_ORG_MEMBERS } from './AdminMembersRolesPage.js';
@@ -148,7 +148,7 @@ export function OrganizationPermissions({ api, orgId, actorId }: OrganizationInf
           </Button>
         </p>
       )}
-      {!members && !error && <p role="status">正在读取组织权限…</p>}
+      {!members && !error && <ConfigSkeleton heading={false} />}
       {members &&
         sections.map(({ code, title, description }) => {
           const label = ROLE_LABELS_ZH[code];

@@ -2,6 +2,7 @@
 import { useEffect, useState, type FormEvent } from 'react';
 import { RETENTION_MINIMUM_DAYS, type PlatformSettingsDocument } from '@fasrun/plugin-identity-common';
 import {
+  ConfigSkeleton,
   Select,
   Input,
   AlertTriangle,
@@ -41,7 +42,8 @@ export function PlatformSettingsPage(props: PlatformSettingsPageProps) {
       active = false;
     };
   }, [props.api]);
-  if (props.api && !doc) return <p role="status">{failed ? '平台设置加载失败，请刷新重试' : '正在读取平台设置…'}</p>;
+  if (props.api && !doc)
+    return failed ? <p role="alert">平台设置加载失败，请刷新重试</p> : <ConfigSkeleton variant="form" />;
   return <SettingsForm {...props} {...(doc ? { initialSettings: doc } : {})} />;
 }
 function SettingsForm({ api, initialSettings = XINGHE_PLATFORM_SETTINGS, onSaveSettings }: PlatformSettingsPageProps) {

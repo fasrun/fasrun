@@ -4,8 +4,9 @@ import { RuleTable, ObservationTable } from './ProactiveTables.js';
 import { PROACTIVE_MODE_RANK, proactiveMetrics, WORK_TYPES } from '@fasrun/plugin-orchestration-common';
 import { ModeSelector, useProactiveData } from './proactive-shared.js';
 import { AutomationEditor, type Editor } from './AutomationEditor.js';
-import { useEffect, useState } from 'react';
-import { Input, Button, Select, Dialog } from '@fasrun/ui';
+import { WorkListSearch } from './WorkListPanels.js';
+import { useEffect, useRef, useState } from 'react';
+import { Input, Button, Select, Dialog, Info, Plus, isSearchShortcut } from '@fasrun/ui';
 import type {
   ScheduleRuleRecord,
   ScheduleTriggerOutcome,
@@ -40,7 +41,7 @@ export type Catalog = {
   observations: ProactiveObservationRecord[];
   accounts: Account[];
   repos: { id: string; repo: string; teamId: string }[];
-  flows: { id: string; name: string }[];
+  flows: { id: string; name: string; templateKey?: string }[];
 };
 export interface AutomationApi {
   update: (kind: Kind, id: string, body: object) => Promise<unknown>;
@@ -57,6 +58,7 @@ export interface AutomationApi {
   createAccount: (team: string) => Promise<string>;
   createSchedule: (payload: CreateScheduleRulePayload) => Promise<unknown>;
   dryRun?: (payload: CreateProactiveRulePayload) => Promise<ProactiveDryRun>;
+  importPresets: () => Promise<{ created: number; skipped: number }>;
   createRule: (payload: CreateProactiveRulePayload) => Promise<unknown>;
   toggle: (kind: 'schedules' | 'proactive/rules', id: string, enabled: boolean) => Promise<unknown>;
   trigger: (id: string) => Promise<ScheduleTriggerOutcome>;
@@ -65,12 +67,7 @@ export interface AutomationApi {
   decide: (id: string, action: 'convert' | 'ignore', body: object) => Promise<unknown>;
 }
 export type Kind = 'schedules' | 'proactive/rules';
-const tabs = {
-  overview: '总览',
-  rules: '主动工作规则',
-  schedules: '定时任务规则（Cron）',
-  observations: '本来会接的工作（观察记录）',
-} as const;
+const tabs = { rules: '事件规则', schedules: '定时任务' } as const;
 const workTypes = { feature: '功能', bug: '缺陷', maintenance: '维护', exploration: '探索' };
 type Decision =
   | { kind: 'convert' | 'ignore'; item: ProactiveObservationRecord }
@@ -111,8 +108,8 @@ export function AutomationPanel({
   }
   const { data, run, busy, feedback, error, setError, setNotice } = useProactiveData(api.load);
   const target = typeof window !== 'undefined' ? new URLSearchParams(window.location.search).get('observation') : null;
-  const [tab, setTab] = useState<keyof typeof tabs>(target ? 'observations' : 'overview'),
-    [cronPreview, setCronPreview] = useState(false),
+  const [tab, setTab] = useState<keyof typeof tabs>('rules'),
+    [reviewing, setReviewing] = useState(!!target),
     [detail, show] = useState<Detail>(),
     [period, setPeriod] = useState<'week' | 'adoption'>(),
     [decision, confirm] = useState<Decision>(),
@@ -121,7 +118,19 @@ export function AutomationPanel({
     [source, setSource] = useState(''),
     [level, setLevel] = useState(''),
     [q, search] = useState('');
+  const [ruleSearch, setRuleSearch] = useState('');
+  const searchRef = useRef<HTMLInputElement>(null);
+  useEffect(() => {
+    function focusSearch(event: KeyboardEvent) {
+      if (!searchRef.current || !isSearchShortcut(event)) return;
+      event.preventDefault();
+      searchRef.current.focus();
+    }
+    window.addEventListener('keydown', focusSearch);
+    return () => window.removeEventListener('keydown', focusSearch);
+  }, []);
   const reset = (next?: QuickFilter) => {
+    update(undefined);
     setStatus(next === 'pending' || next === 'converted' || next === 'ignored' ? next : '');
     setPeriod(!next || next === 'pending' ? undefined : next === 'adoption' ? 'adoption' : 'week');
     setLevel('');
@@ -131,13 +140,12 @@ export function AutomationPanel({
   useEffect(() => {
     if (target) {
       reset();
-      setTab('observations');
+      setReviewing(true);
     }
   }, [target]);
   const [filtered, update] = useState<ProactiveObservationRecord[]>();
   useEffect(() => {
     let current = true;
-    update(undefined);
     if (status && data)
       void api
         .observations(status)
@@ -152,9 +160,9 @@ export function AutomationPanel({
     };
   }, [api, status, data, setError]);
   useEffect(() => {
-    if (data && target && tab === 'observations')
+    if (data && target && reviewing)
       document.getElementById('observation-' + target)?.scrollIntoView?.({ block: 'center' });
-  }, [data, target, tab]);
+  }, [data, target, reviewing]);
   if (!data) return feedback;
   const { policies, observations, rules, schedules, flows, capacity } = data;
   const ceiling = policies.find((p) => p.scopeType === 'organization')?.mode ?? 'observe';
@@ -163,18 +171,35 @@ export function AutomationPanel({
   const actual = PROACTIVE_MODE_RANK[mode] > PROACTIVE_MODE_RANK[ceiling] ? ceiling : mode;
   const now = Date.now();
   const stats = proactiveMetrics(observations, now);
-  const overview = tab === 'overview',
-    cron = tab === 'schedules' || (overview && cronPreview);
+  const cron = tab === 'schedules';
   const hasFilter = !!(period || status || level || source || q);
-  const recent = [...observations].sort((a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt)).slice(0, 6);
-  const counts = {
-    overview: null,
-    observations: stats.pending,
-    rules: rules.filter((r) => r.enabled).length + '/' + rules.length,
-    schedules: schedules.filter((r) => r.enabled).length + '/' + schedules.length,
-  };
-  const list = cron ? schedules : rules;
+  const counts = { rules: rules.length, schedules: schedules.length };
+  const term = ruleSearch.trim().toLowerCase();
+  const matches = (...values: (string | undefined | null)[]) => values.join(' ').toLowerCase().includes(term);
+  const visibleRules =
+    !term || cron
+      ? rules
+      : rules.filter((r) => matches(r.name, r.repoPattern, sourceName(r.sourceSystem), r.sourceSystem));
+  const visibleSchedules =
+    !term || !cron ? schedules : schedules.filter((r) => matches(r.name, r.repo, r.cronExpr, r.timezone));
+  const list = cron ? visibleSchedules : visibleRules;
   const create = () => edit({ kind: cron ? 'cron' : 'hook' });
+  const importButton = (
+    <Button
+      size="sm"
+      disabled={busy}
+      onClick={() =>
+        void run(
+          api.importPresets,
+          ({ created, skipped }) => '已新增 ' + created + ' 条事件规则，跳过 ' + skipped + ' 条已有规则',
+        ).then((ok) => {
+          if (ok) setRuleSearch('');
+        })
+      }
+    >
+      导入推荐预设
+    </Button>
+  );
   const decide = (item: ProactiveObservationRecord) => (
     <div className="pw-line">
       <Button
@@ -201,8 +226,9 @@ export function AutomationPanel({
     </div>
   );
 
-  const rows = (status ? (filtered ?? []) : observations).filter(
+  const rows = (status && filtered ? filtered : observations).filter(
     (o) =>
+      (!status || o.status === status) &&
       (!period || Date.parse(o.createdAt) >= now - 7 * 86400000) &&
       (period !== 'adoption' ||
         o.status === 'ignored' ||
@@ -276,29 +302,21 @@ export function AutomationPanel({
   return (
     <>
       <div className="pw-team">
-        <div className="pw-line pw-head">
-          <div>
-            <h1>主动工作</h1>
-            <p>
-              在此管理接收模式、主动规则与定时任务，回看观察记录以校准放权范围。{' '}
-              {discoveryLink('前往工作台处理待研判线索（' + stats.pending + '）→')}
-            </p>
-          </div>
-          <div className="pw-line">
-            <Button onClick={() => show({ kind: 'guide' })}>
-              <span aria-hidden="true">ⓘ</span>研判说明
-            </Button>
-            <Button variant="primary" disabled={busy} onClick={create}>
-              <span aria-hidden="true">＋</span>新建规则
-            </Button>
-          </div>
+        <h1>主动工作</h1>
+        <div className="pw-info" role="note">
+          <Info size={16} aria-hidden="true" />
+          <span>
+            团队接收模式受组织上限约束。启用自动接收需组织管理员确认并记录审计，待决定数量达上限时转为观察。自动建单仍受预算和安全策略约束。{' '}
+            <button type="button" onClick={() => show({ kind: 'guide' })}>
+              研判说明
+            </button>
+          </span>
         </div>
         {feedback}
         <ProactiveOverview
           data={data}
           stats={stats}
           ceiling={ceiling}
-          mode={mode}
           actual={actual}
           highOnly={!!teamPolicy?.highConfidenceOnly}
           busy={busy}
@@ -306,7 +324,7 @@ export function AutomationPanel({
           onSource={(key) => show({ kind: 'source', key })}
           onFilter={(id) => {
             reset(id);
-            setTab('observations');
+            setReviewing(true);
           }}
         >
           <ModeSelector
@@ -319,146 +337,144 @@ export function AutomationPanel({
             error={error}
           />
         </ProactiveOverview>
-        <nav className="pw-tabs" data-fasrun-page-tabs="" aria-label="主动工作分区">
-          {(Object.keys(tabs) as (keyof typeof tabs)[]).map((key) => (
-            <button type="button" key={key} data-tab={key} aria-pressed={tab === key} onClick={() => setTab(key)}>
-              {tabs[key]}
-              {counts[key] !== null && <span className="pw-count">{counts[key]}</span>}
-            </button>
-          ))}
-        </nav>
-        {tab !== 'observations' && (
-          <section>
-            <div className="pw-line pw-head">
-              <div className="pw-line">
-                <h2>{cron ? tabs.schedules : tabs.rules}</h2>
-                <span>
-                  {list.length} 条 · 启用 {list.filter((r) => r.enabled).length}
-                  {cron
-                    ? ' · 立即触发会创建真实工作'
-                    : ' · 近 7 天共命中 ' + rules.reduce((n, r) => n + (stats.ruleHits[r.id] ?? 0), 0) + ' 次'}
-                </span>
-              </div>
-              {overview ? (
-                <div className="pw-segment" role="group" aria-label="总览规则类型">
-                  <button type="button" aria-pressed={!cron} onClick={() => setCronPreview(false)}>
-                    事件规则 ({rules.length})
-                  </button>
-                  <button type="button" aria-pressed={cron} onClick={() => setCronPreview(true)}>
-                    定时任务 ({schedules.length})
-                  </button>
-                </div>
-              ) : (
-                <Button size="sm" variant="primary" disabled={busy} onClick={create}>
-                  {cron ? '新建定时规则' : '新建主动工作规则'}
-                </Button>
-              )}
+        {!reviewing ? (
+          <section className="pw-rule-list" data-kind={tab}>
+            <nav className="pw-tabs" data-fasrun-page-tabs="" aria-label="主动工作分区">
+              {(Object.keys(tabs) as (keyof typeof tabs)[]).map((key) => (
+                <button
+                  type="button"
+                  key={key}
+                  data-tab={key}
+                  aria-pressed={tab === key}
+                  onClick={() => {
+                    if (key !== tab) {
+                      setRuleSearch('');
+                      setTab(key);
+                    }
+                  }}
+                >
+                  {tabs[key]}
+                  <span>{counts[key]}</span>
+                </button>
+              ))}
+            </nav>
+            <div className="pw-line pw-rule-toolbar" data-fasrun-page-actions="">
+              <Button size="sm" variant="primary" disabled={busy} onClick={create}>
+                <Plus size={14} aria-hidden="true" />
+                {cron ? '新建定时任务' : '新建事件规则'}
+              </Button>
+              {!cron && importButton}
+              <span>
+                共 {list.length} 项 · 启用 {list.filter((r) => r.enabled).length} 项
+                {!cron && ' · 近 7 天命中 ' + visibleRules.reduce((n, r) => n + (stats.ruleHits[r.id] ?? 0), 0) + ' 次'}
+              </span>
+              <WorkListSearch
+                inputRef={searchRef}
+                searchLabel={cron ? '搜索定时任务' : '搜索事件规则'}
+                placeholder={cron ? '搜索任务名、仓库、执行计划' : '搜索规则名、来源、仓库'}
+                query={ruleSearch}
+                onQuery={setRuleSearch}
+                shortcut="/"
+                testId="automation-search"
+              />
             </div>
-            {!overview && !cron && <p>优先级数值越大越优先。模拟事件仅测试匹配，不会创建工作。</p>}
             <RuleTable
-              data={data}
+              importButton={importButton}
+              onTemplate={(template) => edit({ kind: 'cron', template })}
+              searching={!!term}
+              data={{ ...data, rules: visibleRules, schedules: visibleSchedules }}
               cron={cron}
               stats={stats}
               actions={actions}
               busy={busy}
               zone={zone}
-              create={create}
               toggle={(item) =>
                 void run(() => api.toggle('cronExpr' in item ? 'schedules' : 'proactive/rules', item.id, !item.enabled))
               }
             />
           </section>
-        )}
-        {(overview || tab === 'observations') && (
+        ) : (
           <section>
             <div className="pw-line pw-head">
               <div className="pw-line">
-                <h2>{tabs.observations}</h2>
+                <h2>观察记录</h2>
+                {discoveryLink('前往工作台处理待研判线索（' + stats.pending + '）→')}
                 <span>
-                  {overview
-                    ? '共 ' + observations.length + ' 条，显示最近 ' + recent.length + ' 条'
-                    : status && !filtered
-                      ? '筛选中…'
-                      : '共 ' + rows.length + ' 条匹配记录（总计 ' + observations.length + ' 条）'}
+                  共 {rows.length} 条匹配记录（总计 {observations.length} 条）
                 </span>
               </div>
-              {overview && observations.length > 6 && (
-                <Button
-                  variant="ghost"
-                  size="sm"
-                  onClick={() => {
-                    reset();
-                    setTab('observations');
-                  }}
-                >
-                  查看全部 →
+              <Button
+                size="sm"
+                onClick={() => {
+                  reset();
+                  setReviewing(false);
+                }}
+              >
+                返回规则列表
+              </Button>
+            </div>
+            <div className="pw-line pw-filters" data-fasrun-form="">
+              <Select
+                aria-label="状态"
+                value={status}
+                onValueChange={(s) => {
+                  setPeriod(undefined);
+                  update(undefined);
+                  setStatus(s as typeof status);
+                }}
+              >
+                <option value="">全部状态</option>
+                {Object.entries(statusLabels).map(([k, l]) => (
+                  <option key={k} value={k}>
+                    {l}
+                  </option>
+                ))}
+              </Select>
+              <Select aria-label="来源" value={source} onValueChange={setSource}>
+                <option value="">全部来源</option>
+                {[...new Set(observations.map((o) => o.sourceSystem.toLowerCase()))].map((k) => (
+                  <option key={k} value={k}>
+                    {sourceName(k)}
+                  </option>
+                ))}
+              </Select>
+              <Select aria-label="置信度" value={level} onValueChange={setLevel}>
+                <option value="">全部置信度</option>
+                {Object.entries(confidence).map(([k, l]) => (
+                  <option key={k} value={k}>
+                    {l}
+                  </option>
+                ))}
+              </Select>
+              <Input
+                type="search"
+                aria-label="搜索观察记录"
+                placeholder="搜索编号、标题、仓库或规则"
+                value={q}
+                onChange={(e) => search(e.target.value)}
+              />
+
+              {period && <span className="pw-badge">{period === 'week' ? '近 7 天' : '近 7 天人工决策'}</span>}
+              {hasFilter && (
+                <Button variant="ghost" size="sm" onClick={() => reset()}>
+                  重置
                 </Button>
               )}
             </div>
-            {!overview && (
-              <div className="pw-line pw-filters" data-fasrun-form="">
-                <Select
-                  aria-label="状态"
-                  value={status}
-                  onValueChange={(s) => {
-                    setPeriod(undefined);
-                    setStatus(s as typeof status);
-                  }}
-                >
-                  <option value="">全部状态</option>
-                  {Object.entries(statusLabels).map(([k, l]) => (
-                    <option key={k} value={k}>
-                      {l}
-                    </option>
-                  ))}
-                </Select>
-                <Select aria-label="来源" value={source} onValueChange={setSource}>
-                  <option value="">全部来源</option>
-                  {[...new Set(observations.map((o) => o.sourceSystem.toLowerCase()))].map((k) => (
-                    <option key={k} value={k}>
-                      {sourceName(k)}
-                    </option>
-                  ))}
-                </Select>
-                <Select aria-label="置信度" value={level} onValueChange={setLevel}>
-                  <option value="">全部置信度</option>
-                  {Object.entries(confidence).map(([k, l]) => (
-                    <option key={k} value={k}>
-                      {l}
-                    </option>
-                  ))}
-                </Select>
-                <Input
-                  type="search"
-                  aria-label="搜索观察记录"
-                  placeholder="搜索编号、标题、仓库或规则"
-                  value={q}
-                  onChange={(e) => search(e.target.value)}
-                />
-
-                {period && <span className="pw-badge">{period === 'week' ? '近 7 天' : '近 7 天人工决策'}</span>}
-                {hasFilter && (
-                  <Button variant="ghost" size="sm" onClick={() => reset()}>
-                    重置
-                  </Button>
-                )}
-              </div>
-            )}
             <ObservationTable
-              rows={overview ? recent : rows}
+              rows={rows}
               zone={zone}
               target={target}
               flows={flows}
-              actions={overview ? (item) => discoveryLink('前往研判 →', item.id) : decide}
+              actions={(item) => (
+                <div className="pw-line">
+                  {decide(item)}
+                  {discoveryLink('前往研判 →', item.id)}
+                </div>
+              )}
               show={(id) => show({ kind: 'observation', id })}
               empty={
-                !overview && status && !filtered
-                  ? error
-                    ? '筛选失败'
-                    : '筛选中…'
-                  : !overview && hasFilter
-                    ? '暂无符合筛选条件的记录，请调整或重置筛选。'
-                    : '暂无观察记录，命中规则后将在这里显示。'
+                hasFilter ? '暂无符合筛选条件的记录，请调整或重置筛选。' : '暂无观察记录，命中规则后将在这里显示。'
               }
             />
           </section>
@@ -469,7 +485,7 @@ export function AutomationPanel({
       )}
       {editor && (
         <AutomationEditor
-          changeType={(kind) => edit({ kind })}
+          key={editor.kind}
           editor={editor}
           api={api}
           data={data}

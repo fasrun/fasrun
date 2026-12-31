@@ -1,5 +1,5 @@
 import { useEffect, useState, type FormEvent } from 'react';
-import { Input, Button } from '@fasrun/ui';
+import { ConfigSkeleton, Input, Button } from '@fasrun/ui';
 import { ScopeLogoField } from './ScopeLogoField.js';
 import { readLogo } from './read-logo.js';
 import type { MemberApi } from './MemberManagement.js';
@@ -114,7 +114,7 @@ export function TeamInfoPage({ teamId, teamName, api, markDirty }: TeamInfoProps
         {error} <Button onClick={() => retry((v) => v + 1)}>重新加载</Button>
       </div>
     ) : (
-      <p role="status">正在读取{label}信息…</p>
+      <ConfigSkeleton variant="form" />
     );
   return (
     <form className="team-info" onSubmit={(event) => void submit(event)} data-testid={'team-info'}>

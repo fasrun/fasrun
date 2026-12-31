@@ -12,6 +12,7 @@ export { overflowTooltip } from './overflowTooltip.js';
 export { TicketBadge, type TicketReference } from './TicketBadge.js';
 export { animateDrawerExit } from './drawer-motion.js';
 export {
+  ConfigSkeleton,
   TopProgressBar,
   SystemBanner,
   ToastStack,

@@ -700,6 +700,7 @@ function Workspace({
         ? 'library'
         : 'workflow'
       : undefined;
+  const [workTabsTarget, setWorkTabsTarget] = useState<HTMLElement | null>(null);
   const [toolbarTarget, setToolbarTarget] = useState<HTMLDivElement | null>(null);
   const topbarActions = useRef<HTMLDivElement>(null);
   useEffect(() => {
@@ -1945,7 +1946,11 @@ function Workspace({
       };
       if (!silent) broadcastScopes(pageSession.orgId);
       if (result.reload) {
-        if (!silent) window.location.reload();
+        if (center.surface !== 'workbench') {
+          setDeferredScopes(undefined);
+          setUpdatedScopes({ session: authSession, scopes: result.scopes });
+          setScopeConflict(true);
+        } else if (!silent) window.location.reload();
         return;
       }
       if (silent && dirtyRef.current) {
@@ -1960,6 +1965,12 @@ function Workspace({
   );
   useScopeSync(dataOrgId, live && !platformAdmin && !!pageSession, () => refreshScopeData(true));
   const configApi = useMemo(() => (adminSession ? adminApi(adminSession) : portalApi), [adminSession]);
+  const directoryOrgId = live ? pageSession?.orgId : undefined;
+  const directoryTeamId = pageSession?.teamId ?? null;
+  const directoryClient = useMemo(
+    () => (directoryOrgId ? memberApi({ orgId: directoryOrgId, teamId: directoryTeamId }) : undefined),
+    [directoryOrgId, directoryTeamId],
+  );
   const registry = useMemo(() => {
     const stableActions: WorkbenchActions = {
       resolveTodo: (input) => actionsRef.current.resolveTodo(input),
@@ -2013,13 +2024,12 @@ function Workspace({
       getSearchReturn: () => searchReturn.current,
     });
 
-    const directoryApi =
-      live && pageSession
-        ? {
-            ...memberApi(pageSession),
-            refreshScopes: () => refreshScopeData(false),
-          }
-        : undefined;
+    const directoryApi = directoryClient
+      ? {
+          ...directoryClient,
+          refreshScopes: () => refreshScopeData(false),
+        }
+      : undefined;
     const identityPlugin = createIdentityWebPlugin({
       ...(center.surface === 'org-admin' && center.roles.includes('org_admin')
         ? {
@@ -2436,6 +2446,7 @@ function Workspace({
     authSession,
     pageSession,
     refreshScopeData,
+    directoryClient,
     displayScope?.timezone,
     configApi,
     center,
@@ -3457,8 +3468,12 @@ function Workspace({
                 ref={toolbar === 'library' ? setToolbarTarget : undefined}
               >
                 <strong>{currentGroup ? currentGroup.group : msg(toolbarGroups[toolbar])}</strong>
-                {section ? (
-                  <nav aria-label="知识与工作流" className="knowledge-sections" data-fasrun-page-tabs="">
+                {toolbar === 'works' && live ? (
+                  <nav className="work-sections" aria-label={msg('工作')} ref={setWorkTabsTarget}>
+                    <span className="works-toolbar-current">{msg('工作管理')}</span>
+                  </nav>
+                ) : section ? (
+                  <nav aria-label="知识与工作流" className="knowledge-sections">
                     {(['workflow', 'library'] as const).map((id) => (
                       <button
                         key={id}
@@ -3785,6 +3800,34 @@ function Workspace({
                             workTab={selectedWorkTab}
                             destinationQuery={destinationQuery}
                             destinationRevision={destinationRevision}
+                            renderWorkTabs={
+                              toolbar === 'works' && workTabsTarget && !scopePending
+                                ? (discovering, select) =>
+                                    createPortal(
+                                      <>
+                                        <button
+                                          type="button"
+                                          data-testid="work-section-list"
+                                          className={!discovering ? 'works-toolbar-current' : undefined}
+                                          aria-current={!discovering ? 'page' : undefined}
+                                          onClick={() => select(false)}
+                                        >
+                                          {msg('工作管理')}
+                                        </button>
+                                        <button
+                                          type="button"
+                                          data-testid="work-filter-proactive"
+                                          className={discovering ? 'works-toolbar-current' : undefined}
+                                          aria-current={discovering ? 'page' : undefined}
+                                          onClick={() => select(true)}
+                                        >
+                                          {msg('主动发现')}
+                                        </button>
+                                      </>,
+                                      workTabsTarget,
+                                    )
+                                : undefined
+                            }
                             navigate={navigate}
                             openConnections={() => openSettings('connections')}
                             inbox={inbox}

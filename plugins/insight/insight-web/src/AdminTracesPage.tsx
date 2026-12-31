@@ -1,4 +1,4 @@
-import { Input, TicketBadge } from '@fasrun/ui';
+import { ConfigSkeleton, Input, TicketBadge } from '@fasrun/ui';
 // C2 Observable Execution Traces Page: Search, Span Tree Waterfall, Correlated Logs & Audit Usage Reconciliation (SF-7 T009, D-7, D-8, 1.6 Figma 可观测执行链路, TC-UI-004).
 import { useEffect, useMemo, useState } from 'react';
 import {
@@ -395,7 +395,7 @@ export function AdminTracesPage({
           >
             <div style={{ display: 'grid', gap: '8px' }}>
               {error && <p role="alert">读取链路详情失败</p>}
-              {fetchDetail && !error && !detail && <p role="status">正在读取跨度和日志…</p>}
+              {fetchDetail && !error && !detail && <ConfigSkeleton heading={false} />}
               {activeTrace.spans.map((span) => {
                 const isSpanSelected = selectedSpanId === span.spanId;
                 const barColor =

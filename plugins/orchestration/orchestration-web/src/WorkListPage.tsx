@@ -1,13 +1,22 @@
 import { ProactiveDiscovery, type ProactiveDiscoveryProps } from './ProactiveDiscovery.js';
 import type { WorkDetailTabKey } from './WorkDetailPage.js';
-import { Input, ConfirmDialog, TicketBadge } from '@fasrun/ui';
+import { ConfirmDialog, TicketBadge } from '@fasrun/ui';
 import { archivedWorkMessage, isArchivedWork, WorkInspector, ExpandIcon, type LoadInspector } from './WorkInspector.js';
-import { Copy, Terminal, PenLine, Select, SlideOverDrawer, ChevronDown, Plus } from '@fasrun/ui';
+import { Copy, Terminal, PenLine, Select, SlideOverDrawer, Plus } from '@fasrun/ui';
 import { repoLabel, specLabel, relativeTime } from './work-stages.js';
 import { StatusGlyph, repoColor, Badge, Initiator, rowData } from './work-list-row.js';
-import { DownloadIcon, Preview, ExportDialog, type WorkDecision } from './WorkListPanels.js';
+import {
+  DownloadIcon,
+  Preview,
+  ExportDialog,
+  WorkListEmpty,
+  WorkListOptions,
+  useWorkListPopup,
+  WorkGroupHeader,
+  type WorkDecision,
+} from './WorkListPanels.js';
 import { Fragment, useEffect, useRef, useState } from 'react';
-import { AlertTriangle, Search, X, RefreshCw, CheckCircle2, Eye, Inbox } from '@fasrun/ui';
+import { AlertTriangle, X, RefreshCw, Eye } from '@fasrun/ui';
 import type { DetailedWorkModel, OrchestrationActions, OrchestrationStateSnapshot } from './types.js';
 import { workListStyles } from './work-list-styles.js';
 import type { CopyNotice } from './WorkQuickPreview.js';
@@ -32,6 +41,7 @@ export interface WorkListPageProps {
   readonly intervene?: ((id: string, action: ListAction) => Promise<void>) | undefined;
   readonly onSearch?: (query: string) => void;
   readonly proactive?: ProactiveDiscoveryProps | undefined;
+  readonly renderWorkTabs?: ((active: boolean, select: (discovery: boolean) => void) => React.ReactNode) | undefined;
   readonly destinationRevision?: number | undefined;
   readonly destinationQuery?: string | undefined;
   readonly syncListUrl?: boolean | undefined;
@@ -95,7 +105,6 @@ function WorkEmpty({
   fallback: React.ReactNode;
 }) {
   const empty = !total;
-  const Icon = empty ? Inbox : personalEmpty ? CheckCircle2 : Search;
   const title = empty ? '还没有任何工作项' : personalEmpty ? '分配给你的工作已全部清零' : '没有匹配的工作项';
   const description = empty
     ? '从工作台新建工作，或通过 GitHub / Jira / 飞书连接器自动同步工单，Fasrun 将按「规格 → 执行 → 检查 → 评审」全链路编排交付。'
@@ -103,12 +112,11 @@ function WorkEmpty({
       ? `当前没有你发起或待你处理的工作项。团队内还有 ${total} 项其他成员的工作。`
       : `当前筛选条件（${reasons.join(' · ')}）下共有 0 条结果。可清除筛选条件${create ? '，或直接新建工作' : ''}。`;
   return (
-    <div className="wl-empty" role="status">
-      <span className="wl-emblem" data-tone={empty ? 'brand' : personalEmpty ? 'success' : 'neutral'}>
-        <Icon aria-hidden="true" strokeWidth={1.7} size={empty || personalEmpty ? 26 : 24} />
-      </span>
-      <h2>{title}</h2>
-      <p>{description}</p>
+    <WorkListEmpty
+      variant={empty ? 'initial' : personalEmpty ? 'cleared' : 'filtered'}
+      title={title}
+      description={description}
+    >
       <div className="wl-empty-actions">
         {!empty &&
           (personalEmpty ? (
@@ -140,7 +148,7 @@ function WorkEmpty({
           <span>支持个人订阅与团队 API 双模式执行</span>
         </div>
       )}
-    </div>
+    </WorkListEmpty>
   );
 }
 
@@ -166,7 +174,6 @@ function Failure({ work }: { work: DetailedWorkModel }) {
     </span>
   ) : null;
 }
-type Popup = { work?: DetailedWorkModel; trigger: HTMLButtonElement; top: number; left: number };
 export function WorkListPage({
   state,
   actions,
@@ -176,6 +183,7 @@ export function WorkListPage({
   shellShortcuts,
   intervene,
   proactive,
+  renderWorkTabs,
   destinationQuery,
   destinationRevision,
   syncListUrl,
@@ -297,10 +305,9 @@ export function WorkListPage({
     onlyFailed,
   ]);
   const [lastOpened, setLastOpened] = useState('');
-  const [popup, setPopup] = useState<Popup | null>(null);
+  const { popup, setPopup, toggle, panel } = useWorkListPopup(518);
   const [notice, setNotice] = useState('');
   const root = useRef<HTMLDivElement>(null);
-  const panel = useRef<HTMLDivElement>(null);
   const table = useRef<HTMLDivElement>(null);
   const pending = new Set(pendingIds);
   const personal = state.works.filter(
@@ -523,39 +530,6 @@ export function WorkListPage({
       root.current?.querySelector<HTMLElement>('[data-return="true"]')?.focus({ preventScroll: true }),
     );
   }
-  function toggle(trigger: HTMLButtonElement, work?: DetailedWorkModel) {
-    if (trigger === popup?.trigger) {
-      setPopup(null);
-      return;
-    }
-    const rect = trigger.getBoundingClientRect();
-    const height = work ? 258 : 518;
-    setPopup({
-      trigger,
-      ...(work ? { work } : {}),
-      left: Math.max(8, rect.right - (work ? 152 : 260)),
-      top: rect.bottom + height > window.innerHeight ? Math.max(4, rect.top - height) : rect.bottom + (work ? 4 : 5),
-    });
-  }
-  useEffect(() => {
-    if (!popup) return;
-    const dismiss = () => setPopup(null);
-    const outside = (e: Event) => {
-      if (e.target instanceof Node && !panel.current?.contains(e.target) && !popup.trigger.contains(e.target))
-        dismiss();
-    };
-    document.addEventListener('pointerdown', outside);
-    document.addEventListener('focusin', outside);
-    window.addEventListener('resize', dismiss);
-    document.addEventListener('scroll', outside, true);
-    panel.current?.querySelector<HTMLElement>('button,select')?.focus();
-    return () => {
-      document.removeEventListener('pointerdown', outside);
-      document.removeEventListener('focusin', outside);
-      window.removeEventListener('resize', dismiss);
-      document.removeEventListener('scroll', outside, true);
-    };
-  }, [popup]);
   useEffect(() => {
     if (!notice) return;
     const timer = setTimeout(() => setNotice(''), 2600);
@@ -563,7 +537,6 @@ export function WorkListPage({
   }, [notice]);
 
   useEffect(() => {
-    if (discovering) return;
     function key(e: KeyboardEvent) {
       if (
         e.defaultPrevented ||
@@ -583,11 +556,12 @@ export function WorkListPage({
         return;
       }
       if (document.activeElement?.closest('input,textarea,select,[contenteditable=true]')) return;
-      if (shellShortcuts && k === '/') {
+      if ((shellShortcuts || discovering) && k === '/') {
         e.preventDefault();
         root.current?.querySelector<HTMLInputElement>('.wl-search input')?.focus();
         return;
       }
+      if (discovering) return;
       if (k === 'c' && onCreateWork) {
         onCreateWork('');
         return;
@@ -627,6 +601,13 @@ export function WorkListPage({
       ))}
     </div>
   );
+  function selectDiscovery(active: boolean) {
+    if (active === discovering) return;
+    setPopup(null);
+    setDiscovery(active ? { target: null } : null);
+    reset();
+  }
+  const workTabs = proactive && renderWorkTabs?.(discovering, selectDiscovery);
   const views = (
     <div className="wl-flex wl-views">
       <div
@@ -650,17 +631,14 @@ export function WorkListPage({
             <span>{scoped.filter((w) => matches(w, t)).length}</span>
           </button>
         ))}
-        {proactive && (
+        {proactive && !renderWorkTabs && (
           <button
             type="button"
             data-testid="work-filter-proactive"
             aria-pressed={discovering}
-            onClick={() => {
-              setDiscovery({ target: null });
-              reset();
-            }}
+            onClick={() => selectDiscovery(true)}
           >
-            主动发现<span>{proactive.observations.filter((o) => o.status === 'pending').length}</span>
+            主动发现
           </button>
         )}
       </div>
@@ -686,17 +664,20 @@ export function WorkListPage({
     const targetLinks = targetTeam && governanceForTeam?.(targetTeam);
     return (
       <div className="wl" data-testid="page-work-list" ref={root}>
+        {workTabs}
         <style>{workListStyles}</style>
         <div className="wl-left" data-testid="work-list-left-pane">
-          <header className="wl-header">
-            <h1 className="wl-heading wl-sr">主动发现</h1>
-            {views}
-          </header>
+          <h1 className="wl-heading wl-sr">主动发现</h1>
+          {!renderWorkTabs && <header className="wl-header">{views}</header>}
           <ProactiveDiscovery
             key={JSON.stringify([discovery.target, destinationRevision])}
             {...proactive}
+            grouped={grouped}
+            onLayoutChange={setGrouped}
             onOpenProactiveRules={targetLinks ? targetLinks.onOpenProactiveRules : proactive.onOpenProactiveRules}
             target={discovery.target}
+            onRefresh={renderWorkTabs ? onRefresh : undefined}
+            refreshing={!!refreshing || acting}
           />
         </div>
       </div>
@@ -740,6 +721,7 @@ export function WorkListPage({
         }
       }}
     >
+      {workTabs}
       <style>{workListStyles}</style>
       {pauseRequest && (
         <ConfirmDialog
@@ -779,59 +761,29 @@ export function WorkListPage({
               共 {filtered.length} 项
             </span>
             <span className="wl-sub wl-sr">{scopeHelp}</span>
-            <div className="wl-flex wl-options">
-              <label className="wl-view">
-                <span>布局</span>
-                <Select
-                  aria-label="列表布局"
-                  value={grouped ? 'grouped' : 'flat'}
-                  onValueChange={(value) => {
-                    setGrouped(value === 'grouped');
-                    reset();
-                  }}
-                >
-                  <option value="grouped">分组</option>
-                  <option value="flat">平铺</option>
-                </Select>
-              </label>
-              <label className="wl-sort">
-                <span>排序</span>
-                <Select
-                  aria-label="排序方式"
-                  value={sort}
-                  onValueChange={(selectedValue) => {
-                    setSort(selectedValue);
-                    reset();
-                  }}
-                >
-                  <option value="default">默认顺序</option>
-                  <option value="priority">优先级</option>
-                  <option value="wait">最久未更新</option>
-                  <option value="recent">最近更新</option>
-                  <option value="cost" disabled={!canViewCost}>
-                    团队 API 成本降序
-                  </option>
-                </Select>
-              </label>
-              <button className="wl-btn" aria-expanded={!!popup && !menuWork} onClick={(e) => toggle(e.currentTarget)}>
-                筛选{filters.length > 0 && ` (${filters.length})`} <ChevronDown size={14} aria-hidden="true" />
-              </button>
-              <label className="wl-search field-frame field-search">
-                <Search size={15} />
-                <Input
-                  type="search"
-                  aria-label="搜索工作"
-                  data-testid="work-list-search"
-                  placeholder="搜索工作/执行编号、标题、仓库"
-                  value={query}
-                  onChange={(e) => {
-                    setQuery(e.target.value);
-                    reset();
-                  }}
-                />
-                <kbd className="kbd-cap">{shellShortcuts ? '/' : '⌘K'}</kbd>
-              </label>
-            </div>
+            <WorkListOptions
+              grouped={grouped}
+              onLayoutChange={setGrouped}
+              sort={sort}
+              onSort={setSort}
+              filterCount={filters.length}
+              filterOpen={!!popup && !menuWork}
+              toggleFilters={toggle}
+              query={query}
+              onQuery={setQuery}
+              reset={reset}
+              shortcut={shellShortcuts ? '/' : '⌘K'}
+              searchLabel="搜索工作"
+              placeholder="搜索工作/执行编号、标题、仓库"
+              testId="work-list-search"
+            >
+              <option value="priority">优先级</option>
+              <option value="wait">最久未更新</option>
+              <option value="recent">最近更新</option>
+              <option value="cost" disabled={!canViewCost}>
+                团队 API 成本降序
+              </option>
+            </WorkListOptions>
           </div>
         </header>
         {filters.length > 0 && (
@@ -890,7 +842,7 @@ export function WorkListPage({
             {acting && <small role="status">正在处理所选工作…</small>}
           </div>
         )}
-        <div className="wl-box wl-grid" data-grouped={grouped}>
+        <div className="wl-box wl-records wl-grid" data-grouped={grouped}>
           <div className="wl-table" ref={table} role="region" aria-label="工作清单" tabIndex={0}>
             {filtered.length > 0 && (
               <table>
@@ -924,34 +876,27 @@ export function WorkListPage({
                     return (
                       <Fragment key={label}>
                         {grouped && (
-                          <tr className="wl-group">
-                            <th colSpan={intervene ? 9 : 8}>
-                              <div className="wl-flex">
-                                <button
-                                  aria-expanded={!collapsed}
-                                  onClick={() => {
-                                    setFolded(collapsed ? folded.filter((x) => x !== label) : [...folded, label]);
-                                    setSelected([]);
-                                  }}
-                                >
-                                  <ChevronDown size={13} style={{ transform: collapsed ? 'rotate(-90deg)' : 'none' }} />{' '}
-                                  <StatusGlyph
-                                    status={
-                                      ['needs_human', 'pending_review', 'executing', 'completed', 'received'][
-                                        groups.indexOf(label)
-                                      ] ?? 'received'
-                                    }
-                                  />
-                                  <span className="wl-group-title">{label}</span> <small>{items.length}</small>
-                                </button>
-                                {onCreateWork && (
-                                  <button className="wl-end" aria-label="新增工作" onClick={() => onCreateWork('')}>
-                                    <Plus size={14} />
-                                  </button>
-                                )}
-                              </div>
-                            </th>
-                          </tr>
+                          <WorkGroupHeader
+                            columns={intervene ? 9 : 8}
+                            label={label}
+                            count={items.length}
+                            collapsed={collapsed}
+                            status={
+                              ['needs_human', 'pending_review', 'executing', 'completed', 'received'][
+                                groups.indexOf(label)
+                              ] ?? 'received'
+                            }
+                            onToggle={() => {
+                              setFolded(collapsed ? folded.filter((x) => x !== label) : [...folded, label]);
+                              setSelected([]);
+                            }}
+                          >
+                            {onCreateWork && (
+                              <button className="wl-end" aria-label="新增工作" onClick={() => onCreateWork('')}>
+                                <Plus size={14} />
+                              </button>
+                            )}
+                          </WorkGroupHeader>
                         )}
                         {shown.map(({ work, stage, shortStage, stages, cost, check, checkTone }) => {
                           const id = work.id;

@@ -1,5 +1,6 @@
 import { useEffect, useId, useRef, useState, type FormEvent } from 'react';
 import {
+  ConfigSkeleton,
   ArrowLeft,
   Button,
   Plus,
@@ -300,7 +301,7 @@ export function OrganizationAccounts({ api, markDirty }: OrganizationInfoProps) 
         重试
       </Button>
     ) : (
-      <p>正在加载…</p>
+      <ConfigSkeleton />
     );
   const connections = profile.accountIntegrations ?? {};
   const installed = options.filter(
@@ -1091,7 +1092,7 @@ export function DeliveryFailures({
           </Button>
         </header>
         {error && <p role="alert">{error}</p>}
-        {!error && !rows?.length && <p>{rows ? '暂无失败的投递记录' : '正在加载…'}</p>}
+        {!error && !rows?.length && <p>{rows ? '暂无失败的投递记录' : <ConfigSkeleton variant="line" />}</p>}
         {!!rows?.length && (
           <ul className="omail-failure-list">
             {rows.map((row) => {
@@ -1129,7 +1130,7 @@ export function DeliveryFailures({
         </Button>
       </header>
       {error && <p role="alert">{error}</p>}
-      {!error && !rows?.length && <div>{rows ? '暂无失败的投递记录' : '正在加载…'}</div>}
+      {!error && !rows?.length && <div>{rows ? '暂无失败的投递记录' : <ConfigSkeleton variant="line" />}</div>}
       {rows?.map((row) => (
         <div className="oa-failure" key={row.id}>
           <div>

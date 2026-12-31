@@ -9,6 +9,7 @@ import {
 import { SecretCopy } from './SecretCopy.js';
 import { roleLabelZh } from './role-labels.js';
 import {
+  ConfigSkeleton,
   Input,
   SlideOverDrawer,
   ConfirmDialog,
@@ -63,8 +64,9 @@ export function PlatformOrganizationsPage({
   writeRole,
   updateOrg,
 }: PlatformOrganizationsPageProps) {
+  const [initialLoad, setInitialLoad] = useState(!!loadOrganizations && !initialOrgs?.length);
   const [localOrgs, setLocalOrgs] = useState<readonly PlatformOrganizationSummary[]>(
-    initialOrgs ?? XINGHE_PLATFORM_ORGANIZATIONS,
+    initialOrgs ?? (loadOrganizations ? [] : XINGHE_PLATFORM_ORGANIZATIONS),
   );
   const [editError, setEditError] = useState<string | null>(null);
   const [revoking, setRevoking] = useState<PlatformRoles['items'][number]>();
@@ -134,10 +136,16 @@ export function PlatformOrganizationsPage({
     let active = true;
     void loadOrganizations().then(
       (rows) => {
-        if (active) setLocalOrgs(rows);
+        if (active) {
+          setLocalOrgs(rows);
+          setInitialLoad(false);
+        }
       },
       (err: unknown) => {
-        if (active) setError(err instanceof Error ? err.message : '组织清单加载失败');
+        if (active) {
+          setError(err instanceof Error ? err.message : '组织清单加载失败');
+          setInitialLoad(false);
+        }
       },
     );
     return () => {
@@ -269,6 +277,7 @@ export function PlatformOrganizationsPage({
     setNotice(`已停用组织 ${orgId}，数据按平台归档保留策略进入保护期。`);
   };
 
+  if (initialLoad) return <ConfigSkeleton />;
   return (
     <div data-testid="page-platform-orgs" style={{ display: 'grid', gap: 'var(--fasrun-space-4)' }}>
       <TabBar
@@ -350,7 +359,7 @@ export function PlatformOrganizationsPage({
               ))}
             </>
           ) : (
-            !error && (readRoles ? '正在加载…' : '仅在已连接的平台可管理角色')
+            !error && (readRoles ? <ConfigSkeleton heading={false} /> : '仅在已连接的平台可管理角色')
           )}
         </Card>
       ) : (

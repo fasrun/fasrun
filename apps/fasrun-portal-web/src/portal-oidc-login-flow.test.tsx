@@ -159,6 +159,10 @@ it.each(['/admin/platform/settings', '/about', '/admin/platform/backups', '/admi
     };
     const el = document.createElement('div');
     document.body.appendChild(el);
+    let release!: () => void;
+    const loading = new Promise<void>((resolve) => {
+      release = resolve;
+    });
     const root = createRoot(el);
     vi.stubGlobal(
       'fetch',
@@ -166,7 +170,7 @@ it.each(['/admin/platform/settings', '/about', '/admin/platform/backups', '/admi
         if (String(url) === '/api/identity/v1/about')
           return Promise.resolve(Response.json({ ...XINGHE_ABOUT_DATA, productVersion: '9.7.5-real' }));
         if (String(url) === '/api/identity/v1/platform/settings')
-          return Promise.resolve(
+          return loading.then(() =>
             Response.json({
               settings: {
                 ...XINGHE_PLATFORM_SETTINGS,
@@ -193,6 +197,12 @@ it.each(['/admin/platform/settings', '/about', '/admin/platform/backups', '/admi
         root.render(<PortalWorkbenchApp authSession={live} initialPath={path} />);
         return Promise.resolve();
       });
+      if (path === '/admin/platform/settings') expect(el.querySelector('[data-testid=config-skeleton]')).toBeTruthy();
+      await act(async () => {
+        release();
+        await loading;
+      });
+      expect(el.querySelector('[data-testid=config-skeleton]')).toBeNull();
       if (path === '/about' || path === '/admin/platform/settings') {
         expect(el.textContent).not.toContain('无权限访问');
         expect(el.textContent).toContain(path === '/about' ? '9.7.5-real' : 'live.example.org');
@@ -502,6 +512,10 @@ it('filters team settings, edits the active team and refreshes its scope label',
   document.body.appendChild(el);
   const root = createRoot(el);
   const writes: unknown[] = [];
+  let release!: () => void;
+  const loading = new Promise<void>((resolve) => {
+    release = resolve;
+  });
   let saved: string = team.name;
   const calls: Headers[] = [];
   vi.stubGlobal('fetch', (url: string, init?: RequestInit) => {
@@ -542,7 +556,7 @@ it('filters team settings, edits the active team and refreshes its scope label',
         saved = data.name;
         return reply({ team: { name: saved } });
       }
-      return reply({ name: saved, logoPng: null, version: 3, slug: 'core', syncSource: 'scim' });
+      return loading.then(() => reply({ name: saved, logoPng: null, version: 3, slug: 'core', syncSource: 'scim' }));
     }
     if (url === '/auth/scopes/refresh') {
       const updated = { ...managed, teams: [{ ...team, name: saved }] };
@@ -561,6 +575,12 @@ it('filters team settings, edits the active team and refreshes its scope label',
       await Promise.resolve();
     });
     expect(el.querySelector('.config-center h1')?.textContent).toBe('配置中心');
+    expect(el.querySelector('[data-testid=config-skeleton]')).toBeTruthy();
+    await act(async () => {
+      release();
+      await loading;
+    });
+    expect(el.querySelector('[data-testid=config-skeleton]')).toBeNull();
     expect(el.querySelector('.team-config-tools small')?.textContent).toBe('灵控智能 / 核心研发组');
     const nav = () => Array.from(el.querySelectorAll('.team-config-nav [data-nav-item-id]'), (n) => n.textContent);
     expect(nav()).toContain('团队信息');
@@ -577,6 +597,8 @@ it('filters team settings, edits the active team and refreshes its scope label',
       submit.click();
       await Promise.resolve();
     });
+    expect(el.querySelector('.team-info [type=submit]')).toBe(submit);
+    expect(el.querySelector('[data-testid=config-skeleton]')).toBeNull();
     expect(writes).toEqual([{ name: '研发 A', expectedVersion: 3 }]);
     expect(calls.length).toBeGreaterThanOrEqual(2);
     expect(
@@ -616,6 +638,10 @@ it('edits organization details and timezone without the workbench team scope', a
   const root = createRoot(el);
   const calls: Headers[] = [];
   const writes: unknown[] = [];
+  let release!: () => void;
+  const loading = new Promise<void>((resolve) => {
+    release = resolve;
+  });
   let profile = {
     name: String(org.name),
     logoPng: null,
@@ -638,7 +664,7 @@ it('edits organization details and timezone without the workbench team scope', a
         profile = { ...profile, ...payload };
         return reply({ id: org.orgId });
       }
-      return reply(profile);
+      return loading.then(() => reply(profile));
     }
     if (url === '/auth/scopes/refresh') {
       const refreshed = { ...managed, name: profile.name };
@@ -654,6 +680,12 @@ it('edits organization details and timezone without the workbench team scope', a
       root.render(<PortalWorkbenchApp initialPath="/admin/organization" authSession={user} />);
       await Promise.resolve();
     });
+    expect(el.querySelector('[data-testid=config-skeleton]')).toBeTruthy();
+    await act(async () => {
+      release();
+      await loading;
+    });
+    expect(el.querySelector('[data-testid=config-skeleton]')).toBeNull();
     const id = el.querySelector<HTMLInputElement>('#org-id')!;
     expect(id.readOnly).toBe(true);
     expect(id.value).toBe(org.orgId);
@@ -666,6 +698,8 @@ it('edits organization details and timezone without the workbench team scope', a
       el.querySelector<HTMLButtonElement>('.team-info [type=submit]')!.click();
       await Promise.resolve();
     });
+    expect(el.querySelector('#org-name')).toBe(field);
+    expect(el.querySelector('[data-testid=config-skeleton]')).toBeNull();
     expect(writes).toEqual([{ name: '星河智能' }]);
     expect(el.querySelector('.config-context small')?.textContent).toBe('星河智能');
     await act(async () => {

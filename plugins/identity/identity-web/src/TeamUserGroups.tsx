@@ -7,7 +7,7 @@ import {
   type PickerGroup,
 } from './TeamMemberPicker.js';
 import { useEffect, useState } from 'react';
-import { Input, Button, ConfirmDialog, Dialog, Plus, UserAvatar } from '@fasrun/ui';
+import { ConfigSkeleton, Input, Button, ConfirmDialog, Dialog, Plus, UserAvatar } from '@fasrun/ui';
 import type { TeamInfoProps } from './TeamInfoPage.js';
 import { XINGHE_ORG_MEMBERS } from './AdminMembersRolesPage.js';
 
@@ -123,7 +123,7 @@ export function TeamUserGroups({ teamId, teamName, api }: TeamInfoProps) {
       </Button>
     </p>
   );
-  if (!data) return message || <p role="status">正在读取用户组…</p>;
+  if (!data) return message || <ConfigSkeleton />;
   const action = (
     <Button variant="primary" size="sm" onClick={() => open('创建用户组')}>
       创建用户组

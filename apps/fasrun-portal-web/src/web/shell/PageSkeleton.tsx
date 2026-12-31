@@ -1,11 +1,12 @@
-import { useFasrunLocale } from '@fasrun/ui';
+import { ConfigSkeleton, useFasrunLocale } from '@fasrun/ui';
 import { messages } from '../messages.js';
 /** Keep the shell interactive while the current route fetches its first snapshot. */
 export function PageSkeleton({ path }: { path: string }) {
   const locale = useFasrunLocale();
   const msg = messages(locale);
+  if (path.startsWith('/admin/')) return <ConfigSkeleton />;
   const home = path === '/';
-  const form = ['/works/new', '/repos', '/admin/integrations', '/admin/open-access'].includes(path);
+  const form = ['/works/new', '/repos'].includes(path);
   const cards = home || path.startsWith('/insights/');
   return (
     <div className="fr-skeleton" data-home={home} role="status" data-testid="page-skeleton">
