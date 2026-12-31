@@ -189,7 +189,14 @@ export async function dispatchFeishuEvent(
     const names = mentions.map((m) => str(m.name));
     const question = extractFeishuMentionQuestion({ text, mentions: names, chatType }).addressed;
     // The listening allowlist grants no permission to answer questions or send cards.
-    if (!question && (!hooks.groupMessage || !proactiveChatIds.includes(chatId) || !msg.message_id || !text.trim()))
+    if (
+      !question &&
+      (chatType !== 'group' ||
+        !hooks.groupMessage ||
+        !proactiveChatIds.includes(chatId) ||
+        !msg.message_id ||
+        !text.trim())
+    )
       return {};
     if (question && chatType === 'group' && (!chatId.startsWith('oc_') || !allowed(chatId))) throw new EventError(403);
     const claim = await hooks.claim(orgId, integrationId, eventId, type);
