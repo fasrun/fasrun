@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import { BUILT_IN_ROLE_CODES, organizationOnlyRoles, teamOnlyRoles } from '@fasrun/plugin-identity-common';
-import { ErrorCodes, FasrunError, PLATFORM_ORG_ID } from '@fasrun/contracts-core';
+
 import type { InvitationStore } from '../infrastructure/invitation-repository.js';
 import { delegated, denied, type Manager } from './invitation-service.js';
 import { guardLastAdmin } from './member-offboarding-service.js';
@@ -79,21 +79,4 @@ export async function changeRoles(
     }
   return changes;
 }
-export async function platformGrant(
-  s: InvitationStore,
-  actorId: string,
-  input: { memberId: string; roleCode: 'platform_admin' | 'platform_auditor' },
-) {
-  const orgId = PLATFORM_ORG_ID;
-  const person = await s.directory.getMemberById(orgId, input.memberId);
-  if (!person || person.deactivatedAt) denied();
-  const current = (await s.roles.listActiveRoleAssignments(orgId, input.memberId)).filter(
-    (r) => r.scopeType === 'platform' && r.roleCode.startsWith('platform_'),
-  );
-  if (current.some((r) => r.roleCode !== input.roleCode))
-    throw new FasrunError(ErrorCodes.CONFLICT, '平台管理员与平台审计员互斥');
-  return (
-    current[0] ??
-    s.roles.insertRoleAssignment({ ...input, orgId, scopeType: 'platform', scopeRefId: orgId, createdBy: actorId })
-  );
-}
+export { platformGrant } from './platform-grants.js';

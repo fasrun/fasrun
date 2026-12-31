@@ -3,6 +3,7 @@ import type { AuditService, AuthenticatedPrincipal, AuthService } from '@fasrun/
 import { ErrorCodes, FasrunError, isId, PLATFORM_ORG_ID } from '@fasrun/contracts-core';
 import {
   isAdminConsoleRole,
+  isPlatformRole,
   TEAM_SERVICE_SCOPES,
   type AccessibleScopesResponse,
   type BuiltInRoleCode,
@@ -73,7 +74,12 @@ export function createScopeService(options: CreateScopeServiceOptions): ScopeSer
   async function scopedAssignments(orgId: string, memberId: string) {
     return (await options.rbacRepository.listActiveRoleAssignments(orgId, memberId)).filter((a) => {
       if (a.scopeType === 'platform' || a.roleCode === 'platform_admin' || a.roleCode === 'platform_auditor')
-        return orgId === PLATFORM_ORG_ID && a.scopeType === 'platform';
+        return (
+          orgId === PLATFORM_ORG_ID &&
+          a.scopeType === 'platform' &&
+          a.scopeRefId === PLATFORM_ORG_ID &&
+          isPlatformRole(a.roleCode)
+        );
       return a.scopeType !== 'organization' || a.scopeRefId === orgId;
     });
   }

@@ -99,6 +99,7 @@ export {
   latestWorkRuns,
   matchingExecutionWorkIds,
   createEnvironmentRepository,
+  countOnlineNodes,
   type CreateExecutionRunInput,
   type EnvironmentRepository,
 } from './infrastructure/environment-repository.js';

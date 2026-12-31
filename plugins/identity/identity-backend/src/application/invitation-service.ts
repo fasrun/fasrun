@@ -1,3 +1,5 @@
+import { isPlatformRole, type PlatformRole } from '@fasrun/plugin-identity-common';
+import { checkPlatformRole, platformGrant, platformAssignment } from './platform-grants.js';
 import { teamDepartments } from '../infrastructure/team-department-repository.js';
 import { randomBytes, createHash, createHmac, timingSafeEqual } from 'node:crypto';
 import type { OrgScopedDatabaseService } from '@fasrun/backend-defaults';
@@ -10,6 +12,7 @@ import {
   invitationInput,
   isTeamInviteLink,
   TEAM_INVITE_LINK,
+  DEFAULT_INVITATION_HOURS,
   tenantGrant,
   type BuiltInRoleCode,
   type DirectoryCandidate,
@@ -165,7 +168,9 @@ export function createInvitationService(o: MembershipOptions) {
   const audit = (m: Manager, event: string, fields: Record<string, unknown>) =>
     o.audit.record({ orgId: m.orgId, actorId: m.actorId, requestId: m.requestId }, 'identity.' + event, fields);
   async function validate(store: InvitationStore, m: Manager, teams: string[], role: string) {
-    authorizeGrant(m, teams, role);
+    if (m.orgId === PLATFORM_ORG_ID) {
+      if (!m.admin || teams.length || !isPlatformRole(role)) denied();
+    } else authorizeGrant(m, teams, role);
     const org = await store.directory.getOrganization(m.orgId);
     if (!org || org.deactivatedAt || org.archivedAt) denied();
     const active = (await store.directory.listTeams(m.orgId)).filter((t) => teams.includes(t.id) && !t.deactivatedAt);
@@ -235,6 +240,79 @@ export function createInvitationService(o: MembershipOptions) {
       return { ...summary(row), lastSentAt, delivery: 'sent' };
     }
     return { ...summary(row), acceptUrl: path(token) };
+  }
+  // An administrator invitation always targets one existing directory entry.
+  // Rotation and acceptance take the same organization membership lock.
+  async function issueBound(s: InvitationStore, m: Manager, member: Member, roleCode: PlatformRole | 'org_admin') {
+    const { orgId, actorId } = m;
+    const token = secret(orgId);
+    for (const old of await s.list()) {
+      if (old.status === 'pending' && old.acceptedMemberId === member.id && old.email === member.email) {
+        await s.update(old.id, { status: 'revoked' });
+      }
+    }
+    const row = await s.insert({
+      id: newId('inv'),
+      orgId,
+      source: 'email',
+      email: member.email,
+      inviteeName: member.name,
+      acceptedMemberId: member.id,
+      roleCode,
+      roleCodes: [roleCode],
+      teamIds: [],
+      tokenHash: digest(token),
+      maxUses: 1,
+      expiresAt: new Date(Date.now() + 3600000 * DEFAULT_INVITATION_HOURS),
+      invitedBy: actorId,
+      createdBy: actorId,
+    });
+    return { row, token };
+  }
+  async function invitePlatformMember(m: Manager, input: { email: string; name: string; roleCode: PlatformRole }) {
+    if (m.orgId !== PLATFORM_ORG_ID || !m.admin) denied();
+    const { row, token, member } = await invitationTransaction(o.database, m.orgId, async (s) => {
+      await validate(s, m, [], input.roleCode);
+      const member =
+        (await s.directory.findMemberByEmail(m.orgId, input.email)) ??
+        (await s.directory.createMember({
+          orgId: m.orgId,
+          name: input.name,
+          email: input.email,
+          source: 'invite',
+          createdBy: m.actorId,
+        }));
+      await checkPlatformRole(s, member.id, input.roleCode);
+      return { member, ...(await issueBound(s, m, member, input.roleCode)) };
+    });
+    await audit(m, 'platform_member_invited', { memberId: member.id, roleCode: input.roleCode, invitationId: row.id });
+    await deliver(row, token);
+    return {
+      member: { id: member.id, name: member.name, email: member.email },
+      invitation: summary(row),
+      acceptUrl: path(token),
+    };
+  }
+  async function resendAdmin(m: Manager, member: Member) {
+    if (!m.admin || m.orgId === PLATFORM_ORG_ID || member.orgId !== m.orgId) denied();
+    const { row, token } = await invitationTransaction(o.database, m.orgId, async (s) => {
+      const org = await s.directory.getOrganization(m.orgId);
+      const current = await s.directory.getMemberById(m.orgId, member.id);
+      if (
+        !org ||
+        org.archivedAt ||
+        !current ||
+        current.deactivatedAt ||
+        current.suspended ||
+        current.email !== member.email ||
+        !(await s.roles.listActiveRoleAssignments(m.orgId, member.id)).some(
+          (r) => r.roleCode === 'org_admin' && r.scopeType === 'organization' && r.scopeRefId === m.orgId,
+        )
+      )
+        denied();
+      return issueBound(s, m, current, 'org_admin');
+    });
+    return { items: [{ ...(await deliver(row, token)), acceptUrl: path(token) }] };
   }
   async function create(m: Manager, body: unknown, first?: Member) {
     const input = invitationInput.parse(body);
@@ -360,11 +438,13 @@ export function createInvitationService(o: MembershipOptions) {
   }
   function target(token: string) {
     const orgId = token.split('.')[0];
-    if (!orgId || !isId('org', orgId) || orgId === PLATFORM_ORG_ID) invalid();
+    if (!orgId || !isId('org', orgId)) invalid();
     return orgId;
   }
   return {
     create,
+    invitePlatformMember,
+    resendAdmin,
     audit,
     validate,
     ensure,
@@ -507,6 +587,31 @@ export function createInvitationService(o: MembershipOptions) {
         const m = { orgId, actorId: row.invitedBy, requestId: newId('req'), admin: true, teams: teamIds };
         await validate(s, m, teamIds, roleCode);
         const existing = await s.directory.findMemberByEmail(orgId, email);
+        if (orgId === PLATFORM_ORG_ID) {
+          if (
+            !existing ||
+            !row.email ||
+            row.source !== 'email' ||
+            row.parentId ||
+            row.externalProvider ||
+            row.departmentId ||
+            row.maxUses !== 1 ||
+            roleCodes.length !== 1 ||
+            !isPlatformRole(roleCode) ||
+            (trusted && existing.externalSubject && trusted !== existing.externalSubject)
+          )
+            invalid();
+          const inviter = await s.directory.getMemberById(orgId, row.invitedBy);
+          if (
+            !inviter ||
+            inviter.deactivatedAt ||
+            inviter.suspended ||
+            !(await s.roles.listActiveRoleAssignments(orgId, row.invitedBy)).some(
+              (r) => platformAssignment(r) && r.roleCode === 'platform_admin',
+            )
+          )
+            invalid();
+        }
         if (existing && (existing.deactivatedAt || existing.id !== row.acceptedMemberId || !row.email)) invalid();
         // A shared URL alone proves no ownership of a corporate mailbox. Send a single-use child grant.
         if (!row.email && !trusted) {
@@ -560,7 +665,16 @@ export function createInvitationService(o: MembershipOptions) {
           row.departmentId &&
           teamIds.length === 1 &&
           (await teamDepartments(s.db, orgId, teamIds[0]!).isArchived(row.departmentId));
-        await grant(s, m, id, roleCode, teamIds, roleCodes, archived ? null : row.departmentId);
+        if (orgId === PLATFORM_ORG_ID) {
+          if (!isPlatformRole(roleCode)) denied();
+          const assignment = await platformGrant(s, m.actorId, { memberId: id, roleCode });
+          await audit(m, 'platform_role_assigned', {
+            assignmentId: assignment.id,
+            memberId: id,
+            roleCode,
+            invitationId: row.id,
+          });
+        } else await grant(s, m, id, roleCode, teamIds, roleCodes, archived ? null : row.departmentId);
         if (row.externalProvider && row.externalUserId) {
           const old = await s.directory.findExternalAccountLink(orgId, row.externalProvider, row.externalUserId);
           if (old?.memberId && old.memberId !== id) denied();
@@ -594,7 +708,8 @@ export function createInvitationService(o: MembershipOptions) {
         return {
           memberId: id,
           sub,
-          retrySetup: !!existing && !trusted && roleCode === 'org_admin' && !row.externalProvider,
+          retrySetup:
+            !!existing && !trusted && (roleCode === 'org_admin' || orgId === PLATFORM_ORG_ID) && !row.externalProvider,
           email,
           display,
           teamIds,
@@ -632,13 +747,13 @@ export function createInvitationService(o: MembershipOptions) {
         await kc.sendSetupPasswordEmail(sub);
         setupSent = true;
       }
-      // Only the original single-use administrator invitation can retry initial setup.
+      // Only a bound, single-use platform or tenant administrator invitation can retry initial setup.
       async function retrySetup(sub: string) {
         if (result.retrySetup && kc && (await kc.needsInitialSetup(sub, orgId, memberId, email))) {
           await sendSetup(sub);
         }
       }
-      if (kc && result.sub && session?.externalSubject === result.sub) {
+      if (orgId !== PLATFORM_ORG_ID && kc && result.sub && session?.externalSubject === result.sub) {
         try {
           await kc.enrollOrganization(result.sub, orgId, email);
           if (row.externalProvider && row.externalUserId)

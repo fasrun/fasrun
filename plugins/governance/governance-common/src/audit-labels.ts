@@ -3,6 +3,8 @@ export const AUDIT_ACTION_LABELS: Readonly<Record<string, string>> = {
   'identity.role_assigned': '授予角色',
   'identity.member.role_assigned': '授予成员角色',
   'identity.role_revoked': '撤销角色',
+  'identity.platform_member_invited': '邀请平台成员',
+  'platform.organization_admin_invite_resent': '重发组织首位管理员邀请',
   'identity.platform_role_assigned': '授予平台角色',
   'identity.platform_role_revoked': '撤销平台角色',
   'identity.feishu_test_message_sent': '发送飞书测试消息',

@@ -4534,3 +4534,178 @@ body:has(.config-center) {
   padding: 0;
   overflow: visible;
 }
+
+/* Platform tenant directory and platform settings */
+.pa-page,
+.pa-form,
+.pa-panel,
+.pa-fields,
+.pa-mail {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  min-width: 0;
+  gap: 16px;
+  color: var(--fasrun-color-text-primary);
+}
+.pa-page {
+  container-type: inline-size;
+}
+.pa-heading,
+.pa-actions,
+.pa-controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+.pa-heading {
+  justify-content: space-between;
+  gap: 16px;
+}
+.pa-heading h1,
+.pa-panel h2 {
+  margin: 0;
+  font-weight: 600;
+  line-height: 1.45;
+}
+.pa-heading h1 {
+  font-size: 22px;
+}
+.pa-panel h2 {
+  font-size: 16px;
+}
+.pa-page p {
+  margin: 0;
+  color: var(--fasrun-color-text-secondary);
+  line-height: 1.6;
+}
+.pa-heading p {
+  margin-top: 4px;
+}
+.pa-overview {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 12px;
+}
+.pa-overview > div,
+.pa-panel {
+  padding: 20px;
+  border: 1px solid var(--fasrun-border-default);
+  background: var(--fasrun-bg-surface);
+  border-radius: var(--fasrun-radius, 3px);
+}
+.pa-overview > div {
+  color: var(--fasrun-color-text-secondary);
+}
+.pa-overview strong {
+  display: block;
+  margin-top: 8px;
+  font-size: 22px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  color: var(--fasrun-color-text-primary);
+}
+.pa-controls > :first-child {
+  width: min(320px, 100%);
+}
+.pa-controls > :last-child {
+  width: 148px;
+}
+.pa-scroll {
+  overflow-x: auto;
+}
+.pa-scroll table {
+  width: 100%;
+  border-collapse: collapse;
+  text-align: left;
+  font: inherit;
+  font-variant-numeric: tabular-nums;
+}
+.pa-scroll :is(td, th) {
+  padding: 13px 12px;
+  border-bottom: 1px solid var(--fasrun-border-default);
+  white-space: nowrap;
+  text-align: start;
+}
+.pa-scroll th {
+  font-weight: 500;
+}
+.pa-scroll thead th {
+  background: var(--fasrun-bg-canvas);
+  color: var(--fasrun-color-text-secondary);
+  font-size: 13px;
+}
+.pa-scroll th small {
+  display: block;
+  font-weight: 400;
+  color: var(--fasrun-color-text-secondary);
+  margin-top: 4px;
+}
+.pa-scroll tr:last-child :is(td, th) {
+  border-bottom: none;
+}
+.pa-scroll [data-status='active'] {
+  color: var(--fasrun-color-success);
+}
+.pa-scroll [data-status='deactivated'] {
+  color: var(--fasrun-color-warning);
+}
+.pa-scroll .pa-actions {
+  min-width: 190px;
+}
+.pa-form > label,
+.pa-fields > label,
+.pa-page .pa-mail > label {
+  display: grid;
+  gap: 6px;
+  min-width: 0;
+  font-weight: 500;
+}
+.pa-form > button,
+.pa-fields > button,
+.pa-mail > button {
+  justify-self: start;
+}
+.pa-fields,
+.pa-mail {
+  margin: 0;
+  padding: 0;
+  border: none;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  align-items: end;
+  max-width: 880px;
+}
+.pa-fields .ep-note {
+  grid-column: 1/-1;
+}
+.pa-page :is(.pa-fields, .pa-mail) label.pa-toggle {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+  min-height: 32px;
+}
+.pa-page .pa-mail label :is(input:not([type='checkbox']), select) {
+  margin-inline-start: 0;
+  width: 100%;
+}
+.pa-page .fr-mail-form {
+  margin: 0;
+}
+.pa-page .fr-mail-form + .fr-mail-form {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+  border-top: 1px solid var(--fasrun-border-default);
+  padding-top: 16px;
+}
+@container (max-width:650px) {
+  .pa-fields,
+  .pa-overview,
+  .pa-mail {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .pa-overview > div,
+  .pa-panel {
+    padding: 14px;
+  }
+}

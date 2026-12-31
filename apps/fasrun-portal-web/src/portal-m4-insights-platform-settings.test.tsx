@@ -134,10 +134,11 @@ describe('TC-UI-007: C13 Usage Insights & C14–C18 Platform Settings Secondary 
     // C14 provision new org
     const c14 = renderApp(<PortalWorkbenchApp initialPath="/admin/platform/orgs" rolePreset="platform_admin" />);
     try {
-      const nameEl = c14.container.querySelector('[data-testid="c14-org-name-input"]') as HTMLInputElement;
-      const slugEl = c14.container.querySelector('[data-testid="c14-org-slug-input"]') as HTMLInputElement;
-      const adminNameEl = c14.container.querySelector('[data-testid="c14-admin-name-input"]') as HTMLInputElement;
-      const adminEmailEl = c14.container.querySelector('[data-testid="c14-admin-email-input"]') as HTMLInputElement;
+      act(() => c14.container.querySelector<HTMLButtonElement>('[data-testid=c14-open]')!.click());
+      const nameEl = document.querySelector('[data-testid="c14-org-name-input"]') as HTMLInputElement;
+      const slugEl = document.querySelector('[data-testid="c14-org-slug-input"]') as HTMLInputElement;
+      const adminNameEl = document.querySelector('[data-testid="c14-admin-name-input"]') as HTMLInputElement;
+      const adminEmailEl = document.querySelector('[data-testid="c14-admin-email-input"]') as HTMLInputElement;
       act(() => {
         Reflect.set(HTMLInputElement.prototype, 'value', '星河智算研究院', nameEl);
         nameEl.dispatchEvent(new Event('input', { bubbles: true }));
@@ -149,7 +150,7 @@ describe('TC-UI-007: C13 Usage Insights & C14–C18 Platform Settings Secondary 
         adminEmailEl.dispatchEvent(new Event('input', { bubbles: true }));
       });
       act(() => {
-        (c14.container.querySelector('[data-testid="c14-provision-btn"]') as HTMLButtonElement).click();
+        (document.querySelector('[data-testid="c14-provision-btn"]') as HTMLButtonElement).click();
       });
       expect(c14.container.querySelector('[data-testid="c14-org-row-XingHe-AI-Lab"]')).not.toBeNull();
     } finally {
@@ -159,6 +160,7 @@ describe('TC-UI-007: C13 Usage Insights & C14–C18 Platform Settings Secondary 
     // C15 retention floor guard
     const c15 = renderApp(<PortalWorkbenchApp initialPath="/admin/platform/settings" rolePreset="platform_admin" />);
     try {
+      act(() => c15.container.querySelector<HTMLButtonElement>('#tab-dataRetention')!.click());
       const tracesEl = c15.container.querySelector('[data-testid="c15-retention-traces"]') as HTMLInputElement;
       act(() => {
         Reflect.set(HTMLInputElement.prototype, 'value', '1', tracesEl);

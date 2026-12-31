@@ -18,7 +18,7 @@ import { evaluateAuthz, mergePermissionRules } from './rbac-evaluator.js';
 const ORG_ID = 'org_01J00000000000000000000001';
 const TEAM_ID = 'tem_01J00000000000000000000001';
 const PROJECT_ID = 'prj_01J00000000000000000000001';
-const PLATFORM_ID = 'plt_01J00000000000000000000001';
+const PLATFORM_ID = PLATFORM_ORG_ID;
 const MEMBER_ID = 'mem_01J00000000000000000000001';
 
 function makeAssignment(roleCode: BuiltInRoleCode, scopeType: RoleScopeType, scopeRefId: string): RoleAssignment {

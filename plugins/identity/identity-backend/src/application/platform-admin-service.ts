@@ -43,7 +43,12 @@ export interface CreatePlatformAdminServiceOptions {
   readonly directoryRepository: IdentityDirectoryRepository;
   readonly authzService: AuthzService;
   readonly audit: AuditService;
-  readonly inviteAdmin?: (member: Member, actor: string, requestId: string) => Promise<unknown>;
+  readonly defaultIssuer?: string;
+  readonly getOrganizationMetrics?: (
+    orgIds: readonly string[],
+  ) => Promise<ReadonlyMap<string, NonNullable<PlatformOrganizationSummary['metrics']>>>;
+  readonly findAdminId?: (orgId: string, preferred?: string | null) => Promise<string | undefined>;
+  readonly inviteAdmin?: (member: Member, actor: string, requestId: string, resend?: boolean) => Promise<unknown>;
   readonly onWelcome?: (orgId: string, memberId: string) => Promise<void>;
   readonly onBudgetUpdated?: ProvisionedOrganizationBudgetHook;
   readonly onTeamCreated?: (orgId: string, teamId: string, requestId: string) => Promise<void>;
@@ -62,10 +67,20 @@ export interface CreatePlatformAdminServiceOptions {
   readonly clock?: () => Date;
 }
 
+const DEFAULT_ISSUER = 'https://auth.fasrun.dev/realms/fasrun';
+// Older documents materialized the sample issuer even on unrelated settings changes.
+function inheritsIssuer(payload?: Record<string, unknown>) {
+  const stored = (payload?.['identityProvider'] as Partial<PlatformSettingsDocument['identityProvider']> | undefined)
+    ?.keycloakIssuer;
+  return (
+    payload?.['usesRuntimeIssuer'] === true ||
+    (payload?.['usesRuntimeIssuer'] === undefined && (!stored || stored === DEFAULT_ISSUER))
+  );
+}
 function buildDefaultSettings(nowIso: string): PlatformSettingsDocument {
   return {
     identityProvider: {
-      keycloakIssuer: 'https://auth.fasrun.dev/realms/fasrun',
+      keycloakIssuer: DEFAULT_ISSUER,
       keycloakStatus: 'connected',
       feishuEnabled: false,
       feishuStatus: 'disabled',
@@ -202,10 +217,18 @@ export function createPlatformAdminService(options: CreatePlatformAdminServiceOp
   const loadSettingsDocument = async (): Promise<PlatformSettingsDocument> => {
     const existing = await options.repository.getPlatformSetting(SETTINGS_KEY_PLATFORM);
     const defaults = buildDefaultSettings(clock().toISOString());
-    if (!existing) return defaults;
+    const runtime = options.defaultIssuer?.trim();
+    if (!existing)
+      return runtime
+        ? { ...defaults, identityProvider: { ...defaults.identityProvider, keycloakIssuer: runtime } }
+        : defaults;
     const p = existing.payload as Partial<PlatformSettingsDocument>;
     return {
-      identityProvider: { ...defaults.identityProvider, ...(p.identityProvider ?? {}) },
+      identityProvider: {
+        ...defaults.identityProvider,
+        ...(p.identityProvider ?? {}),
+        ...(runtime && inheritsIssuer(existing.payload) ? { keycloakIssuer: runtime } : {}),
+      },
       domainTls: { ...defaults.domainTls, ...(p.domainTls ?? {}) },
       dataRetention: {
         ...defaults.dataRetention,
@@ -235,16 +258,54 @@ export function createPlatformAdminService(options: CreatePlatformAdminServiceOp
   };
 
   return {
-    async listOrganizations(): Promise<readonly PlatformOrganizationSummary[]> {
-      const registry = await loadOrgRegistry();
+    async listOrganizations({ includeMetrics = true } = {}): Promise<readonly PlatformOrganizationSummary[]> {
+      const registry = (await loadOrgRegistry()).filter((r) => r.orgId !== PLATFORM_ORG_ID);
+      const metrics = includeMetrics ? await options.getOrganizationMetrics?.(registry.map((r) => r.orgId)) : undefined;
       return Promise.all(
         registry.map(async (entry) => {
           const org = await options.directoryRepository.getOrganization(entry.orgId);
-          return org ? { ...entry, name: org.name } : entry;
+          const counts = metrics?.get(entry.orgId);
+          // Keep the designated administrator private to provisioning and invite rotation.
+          return {
+            ...entry,
+            firstAdminMemberId: null,
+            firstAdminEmail: null,
+            name: org?.name ?? entry.name,
+            ...(counts
+              ? {
+                  metrics: {
+                    teamCount: counts.teamCount,
+                    activeMemberCount: counts.activeMemberCount,
+                    onlineNodeCount: counts.onlineNodeCount,
+                  },
+                }
+              : {}),
+          };
         }),
       );
     },
 
+    async resendFirstAdminInvite({ orgId, actorId, requestId }) {
+      if (orgId === PLATFORM_ORG_ID) throw new FasrunError(ErrorCodes.FORBIDDEN, '平台组织不支持重发首管邀请');
+      const org = await options.directoryRepository.getOrganization(orgId);
+      if (!org) throw new FasrunError(ErrorCodes.NOT_FOUND, '组织不存在');
+      const entry = (await loadOrgRegistry()).find((r) => r.orgId === orgId);
+      if (org.archivedAt || entry?.status === 'archived')
+        throw new FasrunError(ErrorCodes.CONFLICT, '已归档的组织不能重发邀请');
+      const id = options.findAdminId
+        ? await options.findAdminId(orgId, entry?.firstAdminMemberId)
+        : entry?.firstAdminMemberId;
+      const admin = id ? await options.directoryRepository.getMemberById(orgId, id) : undefined;
+      if (!admin || admin.deactivatedAt || admin.suspended || !options.inviteAdmin)
+        throw new FasrunError(ErrorCodes.CONFLICT, '找不到可邀请的活跃组织管理员');
+      const invitations = await options.inviteAdmin(admin, actorId, requestId, true);
+      await options.audit.record(
+        { orgId: PLATFORM_ORG_ID, actorId, requestId },
+        'platform.organization_admin_invite_resent',
+        { targetOrgId: orgId, organizationName: org.name },
+      );
+      return { email: admin.email, invitations };
+    },
     async updateOrganization(input) {
       const registry = await loadOrgRegistry();
       let existing = registry.find((r) => r.orgId === input.orgId);
@@ -535,11 +596,10 @@ export function createPlatformAdminService(options: CreatePlatformAdminServiceOp
 
       const now = clock();
       const { emailSmtpPassword, emailHttpSecret, ...changes } = parsed.notificationChannels ?? {};
+      const saved = await options.repository.getPlatformSetting(SETTINGS_KEY_PLATFORM);
+      const usesRuntimeIssuer = parsed.identityProvider?.keycloakIssuer === undefined && inheritsIssuer(saved?.payload);
       const mailSecrets = {
-        ...((await options.repository.getPlatformSetting(SETTINGS_KEY_PLATFORM))?.payload['mailSecrets'] as Record<
-          string,
-          unknown
-        >),
+        ...(saved?.payload['mailSecrets'] as Record<string, unknown>),
       };
       const channels = mergeDefined(current.notificationChannels, changes);
       for (const [kind, value, changed] of [
@@ -582,7 +642,7 @@ export function createPlatformAdminService(options: CreatePlatformAdminServiceOp
 
       await options.repository.upsertPlatformSetting({
         settingKey: SETTINGS_KEY_PLATFORM,
-        payload: { ...nextDoc, mailSecrets },
+        payload: { ...nextDoc, mailSecrets, usesRuntimeIssuer },
         actorId: input.actorId,
         now,
       });
@@ -653,7 +713,11 @@ export function createPlatformAdminService(options: CreatePlatformAdminServiceOp
       };
       await options.repository.upsertPlatformSetting({
         settingKey: SETTINGS_KEY_PLATFORM,
-        payload: { ...nextDoc, mailSecrets: saved?.payload['mailSecrets'] },
+        payload: {
+          ...nextDoc,
+          mailSecrets: saved?.payload['mailSecrets'],
+          usesRuntimeIssuer: inheritsIssuer(saved?.payload),
+        },
         actorId: input.actorId,
         now,
       });

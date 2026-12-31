@@ -3,6 +3,8 @@ import { auditActionLabel, classifyAuditEvent, formatAuditHeadline, AUDIT_ACTION
 import { AuditQueryFilterSchema, sanitizeAuditExportDetails } from './audit.js';
 it.each([
   ['platform.organization_provisioned', 'config_plugin', 'organization'],
+  ['identity.platform_member_invited', 'identity_permission', 'member'],
+  ['platform.organization_admin_invite_resent', 'config_plugin', 'organization'],
   ['platform.release_created', 'config_plugin', 'platform'],
   ['governance.platform.trusted_publisher_registered', 'config_plugin', 'plugin'],
   ['identity.platform_role_assigned', 'identity_permission', 'member'],

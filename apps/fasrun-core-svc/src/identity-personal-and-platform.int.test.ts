@@ -502,6 +502,92 @@ describe('Personal Settings, <= 90-Day PAT, Logout & Platform Admin Isolation (T
       payload: {},
     });
     expect(last.statusCode, last.body).toBe(409);
+    const platformInvite = '/api/identity/v1/platform/members/invite';
+    const publisherUrl = '/api/governance/v1/platform/trusted-publishers';
+    for (const roleCode of ['operator', 'platform_auditor'] as const) {
+      const email = roleCode + '@invitations.test';
+      const invited = await host.backend.server.inject({
+        method: 'POST',
+        url: platformInvite,
+        headers,
+        payload: { name: '平台人员', email, roleCode },
+      });
+      expect(invited.statusCode, invited.body).toBe(201);
+      const { member, acceptUrl } = invited.json<{ member: { id: string }; acceptUrl: string }>();
+      const pending = await host.backend.server.inject({ url: platformRoles, headers });
+      expect(pending.json<{ invitations: unknown[] }>().invitations).toMatchObject([
+        { roleCode, email, status: 'pending' },
+      ]);
+      expect(pending.body).not.toContain('token');
+      expect(
+        pending
+          .json<{ items: { memberId: string }[] }>()
+          .items.some((r: { memberId: string }) => r.memberId === member.id),
+      ).toBe(false);
+      const accept = () =>
+        host.backend.server.inject({
+          method: 'POST',
+          url: '/api/identity/v1/invitations/accept',
+          payload: { token: acceptUrl.split('token=')[1] },
+        });
+      const accepted = await accept();
+      expect(accepted.statusCode, accepted.body).toBe(200);
+      expect((await accept()).statusCode).toBe(409);
+      const assigned = await host.backend.server.inject({ url: platformRoles, headers });
+      expect(assigned.json<{ items: unknown[] }>().items).toContainEqual(
+        expect.objectContaining({ roleCode, memberId: member.id, scopeType: 'platform', scopeRefId: PLATFORM_ORG_ID }),
+      );
+      sessionTokens.set(roleCode, { orgId: PLATFORM_ORG_ID, memberId: member.id });
+      for (const url of [platformRoles, publisherUrl])
+        expect((await host.backend.server.inject({ url, headers: authHeaders(roleCode) })).statusCode).toBe(403);
+    }
+    const inviteConflict = await host.backend.server.inject({
+      method: 'POST',
+      url: platformInvite,
+      headers,
+      payload: { name: '审计员', email: reviewer.email, roleCode: 'platform_admin' },
+    });
+    expect(inviteConflict.statusCode).toBe(409);
+    const extra = await host.backend.server.inject({
+      method: 'POST',
+      url: platformRoles + '/assign',
+      headers,
+      payload: { memberId: purePlatformAdmin.id, roleCode: 'operator' },
+    });
+    const { assignment: operator } = extra.json<{ assignment: { id: string; roleCode: string } }>();
+    expect(operator.roleCode).toBe('operator');
+    expect(
+      (
+        await host.backend.server.inject({
+          method: 'POST',
+          url: platformRoles + '/' + operator.id + '/revoke',
+          headers,
+          payload: {},
+        })
+      ).statusCode,
+    ).toBe(200);
+    const publisher = { publisher: '@platform-test', signingKeyRef: 'kms://plugin-signing', notes: 'partner' };
+    for (const url of [platformInvite, publisherUrl])
+      expect(
+        (
+          await host.backend.server.inject({
+            method: 'POST',
+            url,
+            headers: authHeaders('sess-org-admin'),
+            payload: publisher,
+          })
+        ).statusCode,
+      ).toBe(403);
+    const registration = await host.backend.server.inject({
+      method: 'POST',
+      url: publisherUrl,
+      headers,
+      payload: publisher,
+    });
+    expect(registration.statusCode, registration.body).toBe(201);
+    expect(
+      (await host.backend.server.inject({ url: publisherUrl, headers })).json<{ items: unknown[] }>().items,
+    ).toContainEqual(expect.objectContaining(publisher));
     const crossOrgPat = await host.backend.server.inject({
       method: 'GET',
       url: '/api/identity/v1/me/connections',
@@ -558,10 +644,46 @@ describe('Personal Settings, <= 90-Day PAT, Logout & Platform Admin Isolation (T
     const provBody = provRes.json<{ organization: PlatformOrganizationSummary; firstAdmin: Member }>();
     const firstInvite = provRes.json<{ invitations: { items: { acceptUrl: string }[] } }>().invitations.items[0]!;
     expect(firstInvite.acceptUrl).toMatch(/^\/invite\/accept\?token=/);
+    const tenants = '/api/identity/v1/platform/organizations';
+    const ledger = await host.backend.server.inject({ url: tenants, headers });
+    expect(ledger.body).not.toContain('admin@aurora.test');
+    expect(ledger.json<{ items: PlatformOrganizationSummary[] }>().items).toContainEqual(
+      expect.objectContaining({
+        orgId: provBody.organization.orgId,
+        metrics: { teamCount: 1, activeMemberCount: 1, onlineNodeCount: 0 },
+      }),
+    );
+    const resend = await host.backend.server.inject({
+      method: 'POST',
+      url: tenants + '/' + provBody.organization.orgId + '/resend-admin-invite',
+      headers,
+      payload: {},
+    });
+    expect(resend.statusCode, resend.body).toBe(200);
+    const newLink = resend.json<{ invitations: { items: { acceptUrl: string }[] } }>().invitations.items[0]!.acceptUrl;
+    expect(
+      (
+        await host.backend.server.inject({
+          method: 'POST',
+          url: '/api/identity/v1/invitations/accept',
+          payload: { token: firstInvite.acceptUrl.split('token=')[1] },
+        })
+      ).statusCode,
+    ).toBe(409);
+    const actions = (await audit.list!(PLATFORM_ORG_ID, 100)).map((e) => e.action);
+    expect(actions).toEqual(
+      expect.arrayContaining([
+        'identity.platform_member_invited',
+        'identity.platform_role_assigned',
+        'identity.platform_role_revoked',
+        'platform.organization_admin_invite_resent',
+        'governance.platform.trusted_publisher_registered',
+      ]),
+    );
     const confirmFirst = await host.backend.server.inject({
       method: 'POST',
       url: '/api/identity/v1/invitations/accept',
-      payload: { token: firstInvite.acceptUrl.split('token=')[1] },
+      payload: { token: newLink.split('token=')[1] },
     });
     expect(confirmFirst.statusCode, confirmFirst.body).toBe(200);
     expect(confirmFirst.json()).toMatchObject({ orgId: provBody.organization.orgId, memberId: provBody.firstAdmin.id });

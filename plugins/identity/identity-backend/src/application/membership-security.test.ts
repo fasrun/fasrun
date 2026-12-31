@@ -1,9 +1,9 @@
 import { createHash } from 'node:crypto';
 import { fastify } from 'fastify';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { newId } from '@fasrun/contracts-core';
+import { newId, PLATFORM_ORG_ID } from '@fasrun/contracts-core';
 import { createInvitationService, type MembershipOptions } from './invitation-service.js';
-import { createMemberOffboardingService } from './member-offboarding-service.js';
+import { guardLastAdmin, createMemberOffboardingService } from './member-offboarding-service.js';
 import { registerIdentityAdminRoutes, type RegisterIdentityAdminRoutesOptions } from './identity-admin-routes.js';
 import {
   invitationStore,
@@ -436,6 +436,62 @@ describe('Tenant membership boundaries', () => {
       } else expect(response.json<{ items: unknown[] }>().items).toHaveLength(1);
     }
 
+    await app.close();
+  });
+});
+
+describe('Platform personnel', () => {
+  it.each(['platform_admin', 'platform_auditor', 'operator'] as const)(
+    'binds a single-use %s invitation without pre-granting access',
+    async (roleCode) => {
+      const { manager, directory, roles, service, recordAudit, rows, app } = fixture();
+      const orgId = PLATFORM_ORG_ID;
+      const person = { id: newId('mem'), name: '林夏', email: 'lin@example.org', orgId };
+      directory.findMemberByEmail.mockResolvedValue(person);
+      directory.getMemberById.mockResolvedValue(person);
+      const input = { name: person.name, email: person.email, roleCode };
+      const grant = {
+        memberId: person.id,
+        roleCode: 'platform_admin',
+        scopeType: 'platform',
+        scopeRefId: orgId,
+        revokedAt: null,
+      };
+      roles.listActiveRoleAssignments.mockResolvedValue([grant]);
+      if (roleCode === 'platform_auditor') {
+        await expect(service.invitePlatformMember({ ...manager, orgId }, input)).rejects.toThrow(
+          '平台管理员与平台审计员互斥',
+        );
+        expect(rows).toHaveLength(0);
+      }
+      if (roleCode !== 'operator') roles.listActiveRoleAssignments.mockResolvedValue([]);
+      const invitation = await service.invitePlatformMember({ ...manager, orgId }, input);
+      expect(invitation.acceptUrl).toContain('/invite/accept?token=');
+      expect(rows[0]).toMatchObject({ acceptedMemberId: person.id, roleCode, maxUses: 1, orgId });
+      expect(roles.insertRoleAssignment).not.toHaveBeenCalled();
+      expect(recordAudit).toHaveBeenCalledWith(
+        expect.objectContaining({ orgId }),
+        'identity.platform_member_invited',
+        expect.objectContaining({ roleCode }),
+      );
+      await app.close();
+    },
+  );
+  it('does not count suspended platform admins toward the last administrator guard', async () => {
+    const { directory, roles, store, app } = fixture();
+    directory.listMembers.mockResolvedValue([{ id: 'only' }, { id: 'inactive', suspended: true }]);
+    roles.listAllActiveRoleAssignments.mockResolvedValue(
+      ['only', 'inactive'].map((memberId) => ({
+        memberId,
+        roleCode: 'platform_admin',
+        scopeType: 'platform',
+        scopeRefId: PLATFORM_ORG_ID,
+      })),
+    );
+    const adapter = store as unknown as InvitationStore;
+    await expect(guardLastAdmin(adapter.directory, adapter.roles, PLATFORM_ORG_ID, 'only')).rejects.toThrow(
+      '至少保留一名活跃平台管理员',
+    );
     await app.close();
   });
 });

@@ -1,3 +1,6 @@
+import { requirePlatformScope } from '@fasrun/backend-defaults';
+import { PLATFORM_ROLES, emailAddress } from '@fasrun/plugin-identity-common';
+import { platformAssignment } from './platform-grants.js';
 import { saveOrganizationMail, testOrganizationMail, type OrgMailTransport } from './organization-mail.js';
 import { visibleMemberEmail } from './search-provider.js';
 import { manageScim, directoryLogs } from './scim-admin.js';
@@ -167,9 +170,14 @@ export function membershipRoutes(
     server.route({
       method,
       url: prefix + path,
+      ...(path.startsWith('/platform/') ? { preHandler: requirePlatformScope } : {}),
       config: {
         fasrunAuth: {
-          permission: access === 'admin' ? 'member.manage' : 'authenticated',
+          permission: path.startsWith('/platform/')
+            ? 'org.provision'
+            : access === 'admin'
+              ? 'member.manage'
+              : 'authenticated',
           risk: { readOnly: method === 'GET', destructive: method === 'DELETE', idempotent: method === 'GET' },
           summary: method + ' ' + path,
         },
@@ -200,6 +208,7 @@ export function membershipRoutes(
           const assignments = await store.roles.listActiveRoleAssignments(orgId, actorId);
           if (path.startsWith('/platform/')) {
             if (
+              restricted ||
               !(await options.isPlatformAdmin?.(actorId)) ||
               (options.authorizeAssignment && !(await options.authorizeAssignment(principal, 'org.provision')))
             )
@@ -1575,17 +1584,27 @@ export function membershipRoutes(
       ...(q.scopeType === 'team' ? { teamId: scopeRefId } : {}),
     });
   });
+  route('POST', '/platform/members/invite', 'lead', async ({ m, body, reply }) => {
+    const input = z
+      .object({ name: z.string().trim().min(1).max(200), email: emailAddress, roleCode: z.enum(PLATFORM_ROLES) })
+      .strict()
+      .parse(body);
+    const result = await service.invitePlatformMember(m, input);
+    reply.code(201);
+    return result;
+  });
   route('GET', '/platform/roles', 'lead', async ({ m, store }) => ({
+    invitations: (await store.list())
+      .filter((i) => i.status === 'pending' && i.expiresAt.getTime() > Date.now())
+      .map(({ id, email, roleCode, status, expiresAt }) => ({ id, email, roleCode, status, expiresAt })),
     members: (await dir.listMembers(m.orgId))
-      .filter((p) => !p.deactivatedAt)
+      .filter((p) => !p.deactivatedAt && !p.suspended)
       .map(({ id, name, email }) => ({ id, name, email })),
-    items: (await store.roles.listAllActiveRoleAssignments(m.orgId)).filter(
-      (a) => a.scopeType === 'platform' && a.roleCode.startsWith('platform_'),
-    ),
+    items: (await store.roles.listAllActiveRoleAssignments(m.orgId)).filter(platformAssignment),
   }));
   route('POST', '/platform/roles/assign', 'lead', async ({ m, body }) => {
     const input = z
-      .object({ memberId: z.string(), roleCode: z.enum(['platform_admin', 'platform_auditor']) })
+      .object({ memberId: z.string(), roleCode: z.enum(PLATFORM_ROLES) })
       .strict()
       .parse(body);
     const assignment = await invitationTransaction(db, m.orgId, (s) => platformGrant(s, m.actorId, input));
@@ -1595,10 +1614,13 @@ export function membershipRoutes(
   route('POST', '/platform/roles/:id/revoke', 'lead', async ({ m, id }) => {
     const target = await invitationTransaction(db, m.orgId, async (s) => {
       const role = (await s.roles.listAllActiveRoleAssignments(m.orgId)).find(
-        (a) => a.id === id && a.scopeType === 'platform' && a.roleCode.startsWith('platform_'),
+        (a) => a.id === id && platformAssignment(a),
       );
       if (!role) denied();
-      await guardLastAdmin(s.directory, s.roles, m.orgId, role.memberId);
+      if (role.roleCode === 'platform_admin') await guardLastAdmin(s.directory, s.roles, m.orgId, role.memberId);
+      for (const i of await s.list())
+        if (i.acceptedMemberId === role.memberId && i.roleCode === role.roleCode && i.status === 'pending')
+          await s.update(i.id, { status: 'revoked' });
       await s.roles.revokeRoleAssignment(m.orgId, id);
       return role;
     });

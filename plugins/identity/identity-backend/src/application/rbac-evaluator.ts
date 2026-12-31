@@ -3,6 +3,7 @@ import type { AuditService } from '@fasrun/backend-plugin-api';
 import { ErrorCodes, FasrunError, PLATFORM_ORG_ID } from '@fasrun/contracts-core';
 import {
   PLATFORM_ONLY_PERMISSIONS,
+  isPlatformRole,
   APPROVAL_PERMISSIONS,
   BUILT_IN_PERMISSION_MATRIX,
   isHumanOnlyRole,
@@ -75,7 +76,10 @@ export function assignmentCoversScope(
     (assignment.scopeType === 'platform' ||
       assignment.roleCode === 'platform_admin' ||
       assignment.roleCode === 'platform_auditor') &&
-    (target.orgId !== PLATFORM_ORG_ID || assignment.scopeType !== 'platform')
+    (target.orgId !== PLATFORM_ORG_ID ||
+      assignment.scopeType !== 'platform' ||
+      assignment.scopeRefId !== PLATFORM_ORG_ID ||
+      !isPlatformRole(assignment.roleCode))
   )
     return false;
   if (
@@ -330,10 +334,14 @@ export function createAuthzService(options: {
           platform &&
           input.orgId === PLATFORM_ORG_ID &&
           input.scopeRefId === PLATFORM_ORG_ID &&
-          ['platform_admin', 'platform_auditor'].includes(input.roleCode) &&
+          isPlatformRole(input.roleCode) &&
           input.scopeType === 'platform' &&
           (await options.repository.listActiveRoleAssignments(PLATFORM_ORG_ID, input.actorId)).some(
-            (a) => a.scopeType === 'platform' && a.roleCode === 'platform_admin' && a.revokedAt === null,
+            (a) =>
+              a.scopeType === 'platform' &&
+              a.scopeRefId === PLATFORM_ORG_ID &&
+              a.roleCode === 'platform_admin' &&
+              a.revokedAt === null,
           );
         if (!allowed) {
           await options.audit.record(

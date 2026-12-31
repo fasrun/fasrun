@@ -40,6 +40,11 @@ export const BACKUP_DRILL_STATUSES = ['not_run', 'passed', 'failed'] as const;
 export type BackupDrillStatus = (typeof BACKUP_DRILL_STATUSES)[number];
 
 export interface PlatformOrganizationSummary {
+  readonly metrics?: {
+    readonly teamCount: number;
+    readonly activeMemberCount: number;
+    readonly onlineNodeCount: number;
+  };
   readonly orgId: string;
   readonly name: string;
   readonly slug: string;

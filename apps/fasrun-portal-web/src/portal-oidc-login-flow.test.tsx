@@ -205,8 +205,13 @@ it.each(['/admin/platform/settings', '/about', '/admin/platform/backups', '/admi
       expect(el.querySelector('[data-testid=config-skeleton]')).toBeNull();
       if (path === '/about' || path === '/admin/platform/settings') {
         expect(el.textContent).not.toContain('无权限访问');
-        expect(el.textContent).toContain(path === '/about' ? '9.7.5-real' : 'live.example.org');
-        if (path === '/admin/platform/settings') expect(el.textContent).toContain('尚无证书到期信息（自动续期未开启）');
+        if (path === '/about') expect(el.textContent).toContain('9.7.5-real');
+        else {
+          act(() => el.querySelector<HTMLButtonElement>('#tab-domainTls')!.click());
+          expect(el.querySelector<HTMLInputElement>('input[name=primaryDomain]')?.value).toBe('live.example.org');
+          expect(el.querySelector<HTMLInputElement>('input[name=tlsAutoRenew]')?.checked).toBe(false);
+          expect(el.textContent).toContain('到期时间 · 暂无');
+        }
       } else {
         expect(el.textContent).toContain('当前页面暂不可用');
         expect(
@@ -989,6 +994,43 @@ it('checks idle sessions without interaction and refreshes workbench watermark o
   } finally {
     act(() => root.unmount());
     timers.mockRestore();
+    vi.unstubAllGlobals();
+  }
+});
+
+it('binds tenant invite rotation, platform roles, settings and trusted publishers to the platform proxy', async () => {
+  const { organizationApi, platformApi, bindPortalScope } = await import('./web/api/portal-api.js');
+  const publisher = { publisher: '@partner', signingKeyRef: 'kms://plugin' };
+  const calls: { method: string; url: string; body: unknown }[] = [];
+  vi.stubGlobal('fetch', (url: string, options: RequestInit) => {
+    const headers = new Headers(options.headers);
+    expect(headers.get('x-fasrun-surface')).toBe('platform-admin');
+    expect(headers.get('x-fasrun-expected-org-id')).toBe(PLATFORM_ORG_ID);
+    expect(headers.get('x-fasrun-expected-team-id')).toBe('');
+    calls.push({
+      url,
+      method: options.method ?? 'GET',
+      body: typeof options.body === 'string' ? (JSON.parse(options.body) as unknown) : null,
+    });
+    return Promise.resolve(Response.json({ settings: {}, items: [publisher] }));
+  });
+  try {
+    bindPortalScope(session);
+    const invitation = { name: '林夏', email: 'lin@example.org', roleCode: 'operator' as const };
+    const settings = { domainTls: { primaryDomain: 'console.example.org' } };
+    await organizationApi.inviteMember(invitation);
+    await organizationApi.resendAdmin('org_a');
+    await platformApi.save(settings);
+    await platformApi.registerPublisher(publisher);
+    expect(await platformApi.listPublishers()).toEqual([publisher]);
+    expect(calls).toEqual([
+      { method: 'POST', url: '/api/identity/v1/platform/members/invite', body: invitation },
+      { method: 'POST', url: '/api/identity/v1/platform/organizations/org_a/resend-admin-invite', body: {} },
+      { method: 'PUT', url: '/api/identity/v1/platform/settings', body: settings },
+      { method: 'POST', url: '/api/governance/v1/platform/trusted-publishers', body: publisher },
+      { method: 'GET', url: '/api/governance/v1/platform/trusted-publishers', body: null },
+    ]);
+  } finally {
     vi.unstubAllGlobals();
   }
 });

@@ -266,6 +266,38 @@ function toLink(row: typeof externalAccountLink.$inferSelect): ExternalAccountLi
   };
 }
 
+export async function directoryCounts(db: OrgScopedDatabaseService, orgId: string) {
+  return db.withOrg(orgId, async (tx) => {
+    const teamCount = await tx.$count(team, and(eq(team.orgId, orgId), isNull(team.deactivatedAt)));
+    const activeMemberCount = await tx.$count(
+      member,
+      and(eq(member.orgId, orgId), isNull(member.deactivatedAt), eq(member.suspended, false)),
+    );
+    return { teamCount, activeMemberCount };
+  });
+}
+export async function activeAdminId(db: OrgScopedDatabaseService, orgId: string, preferred?: string | null) {
+  return db.withOrg(orgId, async (tx) => {
+    const [record] = await tx
+      .select({ id: member.id })
+      .from(member)
+      .innerJoin(roleAssignment, and(eq(member.orgId, roleAssignment.orgId), eq(member.id, roleAssignment.memberId)))
+      .where(
+        and(
+          eq(member.orgId, orgId),
+          isNull(member.deactivatedAt),
+          eq(member.suspended, false),
+          eq(roleAssignment.roleCode, 'org_admin'),
+          eq(roleAssignment.scopeType, 'organization'),
+          eq(roleAssignment.scopeRefId, orgId),
+          isNull(roleAssignment.revokedAt),
+        ),
+      )
+      .orderBy(sql`case when ${member.id}=${preferred ?? null} then 0 else 1 end`, roleAssignment.createdAt, member.id)
+      .limit(1);
+    return record?.id;
+  });
+}
 export interface IdentityDirectoryRepository extends LocalAdminRepository {
   createOrganization(input: {
     id?: string;

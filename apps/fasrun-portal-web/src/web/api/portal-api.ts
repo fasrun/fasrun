@@ -949,6 +949,7 @@ type WorkPage = { items: Work[]; nextCursor?: string | null; activeWorks?: numbe
 import type { MemberApi } from '@fasrun/plugin-identity-web';
 import type {
   PlatformOrganizationSummary,
+  PlatformRole,
   ProvisionOrganizationPayload,
   ServiceAccountToken,
 } from '@fasrun/plugin-identity-common';
@@ -971,10 +972,19 @@ type OrganizationResponse = {
   invitations?: { items: { acceptUrl?: string }[] };
 };
 export const organizationApi = {
+  inviteMember: (body: { name: string; email: string; roleCode: PlatformRole }) =>
+    platformRequest<{ acceptUrl?: string }>(identityAdmin + 'platform/members/invite', undefined, body),
+  resendAdmin: (id: string) =>
+    platformRequest<{ email: string; invitations: { items: { acceptUrl?: string }[] } }>(
+      organizationsUrl + '/' + encodeURIComponent(id) + '/resend-admin-invite',
+      undefined,
+      {},
+    ),
   readRoles: () =>
     platformRequest<{
       members: { id: string; name: string; email: string }[];
-      items: { id: string; memberId: string; roleCode: string }[];
+      items: { id: string; memberId: string; roleCode: PlatformRole }[];
+      invitations: { id: string; email: string; roleCode: PlatformRole; status: string; expiresAt: string }[];
     }>(identityAdmin + 'platform/roles'),
   writeRole: (path: string, body: object) => platformRequest(identityAdmin + 'platform/roles/' + path, undefined, body),
   updateOrg: (id: string, body: object, restore: boolean) =>
@@ -998,7 +1008,16 @@ const platformSettings = '/api/identity/v1/platform/settings';
 type SettingsResponse = { settings: PlatformSettingsDocument };
 type TelemetryConfig = NonNullable<PlatformTelemetryPageProps['initialConfig']>;
 const telemetryUrl = '/api/insight/v1/platform/telemetry';
+const publishersUrl = '/api/governance/v1/platform/trusted-publishers';
 export const platformApi = {
+  listPublishers: async () =>
+    (
+      await platformRequest<{
+        items: { id: string; publisher: string; signingKeyRef: string; notes: string | null; createdAt: string }[];
+      }>(publishersUrl)
+    ).items,
+  registerPublisher: (payload: { publisher: string; signingKeyRef: string; notes?: string }) =>
+    platformRequest<unknown>(publishersUrl, undefined, payload),
   async configuration(path: string, signal: AbortSignal) {
     if (path === '/admin/platform/backups') {
       const report = await platformRequest<PlatformBackupHealthReport>(identityAdmin + 'platform/backups', signal);

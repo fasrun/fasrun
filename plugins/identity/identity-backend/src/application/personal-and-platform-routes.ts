@@ -461,6 +461,33 @@ export function registerPersonalAndPlatformRoutes(
   );
 
   server.post(
+    `${prefix}/platform/organizations/:id/resend-admin-invite`,
+    {
+      preHandler: requirePlatformScope,
+      config: {
+        fasrunAuth: {
+          permission: 'org.provision',
+          risk: { readOnly: false, destructive: false, idempotent: false },
+          summary: 'Rotate the first administrator invitation for a tenant',
+        },
+      },
+    },
+    async (request, reply) => {
+      reply.header('cache-control', 'no-store');
+      const p = request.fasrunPrincipal;
+      if (!p || p.kind !== 'member') return reply.code(403).send({ code: 'identity.forbidden' });
+      try {
+        return await options.platformAdminService.resendFirstAdminInvite({
+          orgId: (request.params as { id: string }).id,
+          actorId: p.memberId ?? p.principalId,
+          requestId: String(request.id),
+        });
+      } catch (e) {
+        return sendRouteError(reply, e);
+      }
+    },
+  );
+  server.post(
     `${prefix}/platform/organizations/:id/deactivate`,
     {
       preHandler: requirePlatformScope,

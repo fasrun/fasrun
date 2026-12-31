@@ -36,7 +36,9 @@ export async function guardLastAdmin(
       .map((r) => r.memberId),
   );
   if (!admins.has(memberId)) return;
-  const active = (await directory.listMembers(orgId)).filter((m) => !m.deactivatedAt && admins.has(m.id));
+  const active = (await directory.listMembers(orgId)).filter(
+    (m) => !m.deactivatedAt && !m.suspended && admins.has(m.id),
+  );
   if (active.length === 1 && active[0]?.id === memberId)
     throw new FasrunError(
       ErrorCodes.CONFLICT,

@@ -259,6 +259,20 @@ export interface EnvironmentRepository {
   }): Promise<{ readonly run: ExecutionRunRecord; readonly exhausted: boolean } | undefined>;
 }
 
+export function countOnlineNodes(db: OrgScopedDatabaseService, orgId: string, since: Date) {
+  return db.withOrg(orgId, async (tx) =>
+    tx.$count(
+      executionNode,
+      and(
+        eq(executionNode.orgId, orgId),
+        eq(executionNode.status, 'online'),
+        isNull(executionNode.certRevokedAt),
+        gte(executionNode.lastSeenAt, since),
+      ),
+    ),
+  );
+}
+
 export function createEnvironmentRepository(
   database: OrgScopedDatabaseService,
   resolveWorkSeq?: (orgId: string, workId: string) => Promise<number | undefined>,

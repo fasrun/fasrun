@@ -415,7 +415,7 @@ export interface DirectorySyncService {
     readonly trustedDirectory?: boolean;
     readonly scheduledRunId?: string;
     readonly orgId: string;
-    readonly payload: Pick<DirectorySyncPayload,'provider'|'deactivateMissing'> & {
+    readonly payload: Pick<DirectorySyncPayload, 'provider' | 'deactivateMissing'> & {
       readonly members: readonly unknown[];
       readonly unmatchedExternalLinks: readonly unknown[];
     };
@@ -528,7 +528,12 @@ export interface PlatformAdminService {
     initialMonthlyBudgetUsd?: number | undefined;
     reactivate?: boolean;
   }): Promise<PlatformOrganizationSummary>;
-  listOrganizations(): Promise<readonly PlatformOrganizationSummary[]>;
+  listOrganizations(options?: { includeMetrics?: boolean }): Promise<readonly PlatformOrganizationSummary[]>;
+  resendFirstAdminInvite(input: {
+    orgId: string;
+    actorId: string;
+    requestId: string;
+  }): Promise<{ email: string; invitations: unknown }>;
   provisionOrganization(input: {
     readonly payload: ProvisionOrganizationPayload;
     readonly actorId: string;

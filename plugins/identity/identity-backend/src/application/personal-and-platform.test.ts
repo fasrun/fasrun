@@ -840,6 +840,9 @@ describe('TC-PLT-001 Platform Admin: org provisioning, retention floors, release
       audit,
       onWelcome: welcome,
       inviteAdmin,
+      defaultIssuer: 'https://sso.example.test/realm',
+      getOrganizationMetrics: (ids) =>
+        Promise.resolve(new Map(ids.map((id) => [id, { teamCount: 3, activeMemberCount: 24, onlineNodeCount: 2 }]))),
       onOrganizationProvisioned: budgetHook,
       listIncompatibleNodes: () =>
         Promise.resolve([{ orgId: 'org_1', nodeId: 'nod_old', name: 'old-runner', version: '0.1.0' }]),
@@ -870,7 +873,18 @@ describe('TC-PLT-001 Platform Admin: org provisioning, retention floors, release
     expect(budgetHook).toHaveBeenCalledWith(
       expect.objectContaining({ orgId: provisioned.organization.orgId, monthlyLimitUsd: 1200 }),
     );
-    expect(await platformService.listOrganizations()).toHaveLength(1);
+    expect(await platformService.listOrganizations()).toMatchObject([
+      { metrics: { teamCount: 3, activeMemberCount: 24, onlineNodeCount: 2 } },
+    ]);
+    const resend = { orgId: provisioned.organization.orgId, actorId: 'mem_platform_admin', requestId: 'resend' };
+    inviteAdmin.mockResolvedValueOnce({ items: [{ acceptUrl: '/invite/test' }] });
+    expect(await platformService.resendFirstAdminInvite(resend)).toEqual({
+      email: provisioned.firstAdmin.email,
+      invitations: { items: [{ acceptUrl: '/invite/test' }] },
+    });
+    await expect(platformService.resendFirstAdminInvite({ ...resend, orgId: PLATFORM_ORG_ID })).rejects.toMatchObject({
+      code: ErrorCodes.FORBIDDEN,
+    });
 
     // Case-only duplicate slug rejected with 409
     await expect(
@@ -906,6 +920,10 @@ describe('TC-PLT-001 Platform Admin: org provisioning, retention floors, release
       requestId: 'req-arch',
     });
     expect(archived.status).toBe('archived');
+    await expect(platformService.resendFirstAdminInvite(resend)).rejects.toMatchObject({ code: ErrorCodes.CONFLICT });
+    expect((await platformService.getSettings()).identityProvider.keycloakIssuer).toBe(
+      'https://sso.example.test/realm',
+    );
     expect(archived.retentionCleanupAfter).not.toBeNull();
     await expect(
       platformService.deactivateOrganization({
@@ -948,12 +966,28 @@ describe('TC-PLT-001 Platform Admin: org provisioning, retention floors, release
     const updatedSettings = await platformService.updateSettings({
       payload: {
         dataRetention: { traces: 14, logs: 14, metrics: 90 },
-        pluginSources: { trustedPublishers: ['@fasrun', '@xinghe'] },
+        identityProvider: {
+          keycloakIssuer: 'https://admin.example.test/realm',
+          sessionTtlMinutes: 5,
+          enforceMfa: false,
+          directorySyncCron: '0 * * * *',
+        },
+        domainTls: { primaryDomain: 'admin.example.test', tlsAutoRenew: false },
+        pluginSources: {
+          npmRegistryUrl: 'https://npm.example.test',
+          ociRegistryUrl: 'registry.example.test',
+          trustedPublishers: ['@fasrun', '@xinghe'],
+        },
       },
       actorId: 'mem_platform_admin',
       requestId: 'req-ret-ok',
     });
     expect(updatedSettings.dataRetention.logs).toBe(14);
+    expect(await platformService.getSettings()).toMatchObject({
+      identityProvider: { keycloakIssuer: 'https://admin.example.test/realm', sessionTtlMinutes: 5, enforceMfa: false },
+      domainTls: { primaryDomain: 'admin.example.test', tlsAutoRenew: false },
+      pluginSources: { ociRegistryUrl: 'registry.example.test' },
+    });
     expect(updatedSettings.pluginSources.trustedPublishers).toEqual(['@fasrun', '@xinghe']);
     await expect(
       platformService.testNotificationChannel({

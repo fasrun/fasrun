@@ -229,6 +229,7 @@ import {
   latestWorkRuns,
   matchingExecutionWorkIds,
   createEnvironmentRepository,
+  countOnlineNodes,
   createExecutionScheduler,
   createNodeGrpcServer,
   createNodeRegistryService,
@@ -273,6 +274,8 @@ import {
   readOrganizationMail,
   backfillStartupMemberName,
   createIdentityDirectoryRepository,
+  directoryCounts,
+  activeAdminId,
   createIdentityMemberSearchProvider,
   createMemberOffboardingService,
   createOidcVerifier,
@@ -1527,7 +1530,7 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
   async function candidateOrgs() {
     const tenants = options.listCandidateOrgIds
       ? await options.listCandidateOrgIds()
-      : ((await hostPlatformAdminRef.current?.listOrganizations()) ?? []).map((o) => o.orgId);
+      : ((await hostPlatformAdminRef.current?.listOrganizations({ includeMetrics: false })) ?? []).map((o) => o.orgId);
     return [...new Set([PLATFORM_ORG_ID, ...tenants])];
   }
   const scopeService = createScopeService({
@@ -2707,7 +2710,7 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
         return options.listCandidateOrgIds();
       }
       if (hostPlatformAdminRef.current) {
-        const orgs = await hostPlatformAdminRef.current.listOrganizations();
+        const orgs = await hostPlatformAdminRef.current.listOrganizations({ includeMetrics: false });
         return orgs.map((o) => o.orgId);
       }
       return [];
@@ -3767,7 +3770,9 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
     },
     database: identityDb,
     audit: roleAudit,
-    onAccepted: onWelcome,
+    onAccepted: async (orgId, memberId) => {
+      if (orgId !== PLATFORM_ORG_ID) await onWelcome(orgId, memberId);
+    },
     async sendFeishuTestMessage(org, openId) {
       if (!connectGatewayUrl || !internalToken) throw new FasrunError(ErrorCodes.VALIDATION_FAILED, '接入网关尚未配置');
       const integration = await feishuIntegration(org);
@@ -3848,6 +3853,7 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
       await mail.sendInvitation(orgId, email, path);
     },
     async subject(org, email) {
+      if (org === PLATFORM_ORG_ID) return;
       for (const id of await candidateOrgs()) {
         if (id === org || id === PLATFORM_ORG_ID || !(await isOrganizationActive(id))) continue;
         const person = await identityDirectoryRepo.findMemberByEmail(id, email);
@@ -3932,7 +3938,25 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
   const invitations = createInvitationService(membership);
   const platformAdminService = createPlatformAdminService({
     onTeamCreated,
-    async inviteAdmin(first, actorId, requestId) {
+    defaultIssuer: oidcIssuer || env['FASRUN_OIDC_ISSUER'] || '',
+    findAdminId: (orgId, preferred) => activeAdminId(identityDb, orgId, preferred),
+    async getOrganizationMetrics(ids) {
+      const since = new Date(Date.now() - (nodeGrpcCfg?.heartbeatTimeoutMs ?? DEFAULT_HEARTBEAT_TIMEOUT_MS));
+      return new Map(
+        await Promise.all(
+          ids.map(async (orgId) => {
+            const [counts, onlineNodeCount] = await Promise.all([
+              directoryCounts(identityDb, orgId),
+              countOnlineNodes(envDb, orgId, since),
+            ]);
+            return [orgId, { ...counts, onlineNodeCount }] as const;
+          }),
+        ),
+      );
+    },
+    async inviteAdmin(first, actorId, requestId, resend) {
+      if (resend)
+        return invitations.resendAdmin({ orgId: first.orgId, actorId, requestId, teams: [], admin: true }, first);
       return invitations.create(
         { orgId: first.orgId, actorId, requestId, teams: [], admin: true },
         { emails: [first.email], roleCode: 'org_admin' },
@@ -4051,7 +4075,9 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
     const probes = connectorProbes({
       repository: connectRepo,
       organizations: async () =>
-        (await platformAdminService.listOrganizations()).filter((o) => o.status === 'active').map((o) => o.orgId),
+        (await platformAdminService.listOrganizations({ includeMetrics: false }))
+          .filter((o) => o.status === 'active')
+          .map((o) => o.orgId),
       verify: (orgId, id, provider, signal) => {
         const verify = { action: 'verify' as const, id };
         return provider === 'jira' || provider === 'feishu'
@@ -4412,7 +4438,11 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
       )?.allowed === true,
     isPlatformAdmin: async (actorId) =>
       (await rbacRepo.listActiveRoleAssignments(PLATFORM_ORG_ID, actorId)).some(
-        (a) => a.roleCode === 'platform_admin' && a.scopeType === 'platform' && a.revokedAt === null,
+        (a) =>
+          a.roleCode === 'platform_admin' &&
+          a.scopeType === 'platform' &&
+          a.scopeRefId === PLATFORM_ORG_ID &&
+          a.revokedAt === null,
       ),
     prefix: '/api/identity/v1',
     directoryRepository: identityDirectoryRepo,
@@ -8010,7 +8040,9 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
         verifyInternalHeader(request.headers['x-fasrun-internal-token']);
         const items = [];
         const ids = new Set([
-          ...(await platformAdminService.listOrganizations()).filter((o) => o.status === 'active').map((o) => o.orgId),
+          ...(await platformAdminService.listOrganizations({ includeMetrics: false }))
+            .filter((o) => o.status === 'active')
+            .map((o) => o.orgId),
           ...((await options.listCandidateOrgIds?.()) ?? []),
         ]);
         if (env['FASRUN_DIRECTORY_ORG_ID']) ids.add(env['FASRUN_DIRECTORY_ORG_ID']);
@@ -8049,7 +8081,7 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
       { config: internalAssistantRouteConfig },
       async (request) => {
         verifyInternalHeader(request.headers['x-fasrun-internal-token']);
-        const orgs = await platformAdminService.listOrganizations();
+        const orgs = await platformAdminService.listOrganizations({ includeMetrics: false });
         const active = new Map(orgs.map((org) => [org.orgId, org.status === 'active']));
         const ids = new Set([...active.keys(), ...((await options.listCandidateOrgIds?.()) ?? []), PLATFORM_ORG_ID]);
         const startupOrg = env['FASRUN_DIRECTORY_ORG_ID'];
@@ -10981,7 +11013,7 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
     const { directorySyncCron } = (await platformAdminService.getSettings()).identityProvider;
     if (!matchesCronAt(directorySyncCron, now, 'UTC')) return;
     const minute = Math.floor(now.getTime() / 60000);
-    for (const org of await platformAdminService.listOrganizations()) {
+    for (const org of await platformAdminService.listOrganizations({ includeMetrics: false })) {
       if (org.status !== 'active' || !scheduleTimer) continue;
       const orgId = org.orgId;
       try {
@@ -11038,7 +11070,7 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
   const lastPrune = new Map<string, number>();
   async function scanSchedules() {
     const now = options.entryClock?.() ?? new Date();
-    for (const org of await platformAdminService.listOrganizations()) {
+    for (const org of await platformAdminService.listOrganizations({ includeMetrics: false })) {
       if (!scheduleTimer) return;
       if (org.status !== 'active') continue;
       const orgId = org.orgId;
@@ -11067,7 +11099,7 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
   let pollTimer: ReturnType<typeof setInterval> | undefined;
   let polling: Promise<void> | undefined;
   const pollOpenPrs = async () => {
-    for (const org of await platformAdminService.listOrganizations()) {
+    for (const org of await platformAdminService.listOrganizations({ includeMetrics: false })) {
       if (org.status !== 'active') continue;
       for (const work of await orchestrationRepository.listWorks(org.orgId)) {
         if (!pollTimer) return;
@@ -11156,7 +11188,7 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
   const scanEnabled = env['FASRUN_NOTIFICATION_SCAN_ENABLED'] !== 'false';
   const outboxEnabled = env['FASRUN_OUTBOX_ENABLED'] !== 'false';
   async function mailTick() {
-    const tenants = await platformAdminService.listOrganizations();
+    const tenants = await platformAdminService.listOrganizations({ includeMetrics: false });
     for (const orgId of new Set([
       PLATFORM_ORG_ID,
       ...tenants.filter((o) => o.status === 'active').map((o) => o.orgId),

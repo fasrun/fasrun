@@ -1,22 +1,17 @@
-// C15 Platform Settings — 5-Category Platform Configuration & Retention Floor Validation Page (SF-8 T012, D-9, R-identity-009, TC-UI-007).
 import { useEffect, useState, type FormEvent } from 'react';
-import { RETENTION_MINIMUM_DAYS, type PlatformSettingsDocument } from '@fasrun/plugin-identity-common';
 import {
-  ConfigSkeleton,
-  Select,
-  Input,
-  AlertTriangle,
-  Button,
-  Card,
-  CheckCircle2,
-  Settings,
-  ShieldCheck,
-  TabularNumber,
-} from '@fasrun/ui';
+  RETENTION_MINIMUM_DAYS,
+  UpdatePlatformSettingsInputSchema,
+  type PlatformSettingsDocument,
+} from '@fasrun/plugin-identity-common';
+import { ConfigSkeleton, Select, Input, Button, TabBar, Alert, Switch } from '@fasrun/ui';
+type Publisher = { id: string; publisher: string; signingKeyRef: string; notes: string | null; createdAt: string };
 import { XINGHE_PLATFORM_SETTINGS } from './xinghe-platform-data.js';
 
 export interface PlatformSettingsPageProps {
   readonly api?: {
+    listPublishers?: () => Promise<readonly Publisher[]>;
+    registerPublisher?: (input: { publisher: string; signingKeyRef: string; notes?: string }) => Promise<unknown>;
     load: () => Promise<PlatformSettingsDocument>;
     save: (input: object) => Promise<PlatformSettingsDocument>;
     test: (address: string, channel?: 'email' | 'feishu') => Promise<void>;
@@ -46,350 +41,362 @@ export function PlatformSettingsPage(props: PlatformSettingsPageProps) {
     return failed ? <p role="alert">平台设置加载失败，请刷新重试</p> : <ConfigSkeleton variant="form" />;
   return <SettingsForm {...props} {...(doc ? { initialSettings: doc } : {})} />;
 }
+const tabs = [
+  { key: 'identityProvider', label: '身份与访问' },
+  { key: 'domainTls', label: '域名与证书' },
+  { key: 'dataRetention', label: '数据保留' },
+  { key: 'notificationChannels', label: '通知通道' },
+  { key: 'pluginSources', label: '插件供应链' },
+] as const;
+const retentionLabels = {
+  traces: '执行轨迹',
+  logs: '运行日志',
+  metrics: '监控指标',
+  productEvents: '产品事件',
+  assistantConversations: '助手会话',
+  archivedOrgData: '归档组织数据',
+};
+const retentionKeys = Object.keys(RETENTION_MINIMUM_DAYS) as (keyof typeof RETENTION_MINIMUM_DAYS)[];
+const syncLabels = { configured: '已配置', connected: '已连接', degraded: '异常', disabled: '已停用' };
+const certLabels = { valid: '有效', expiring_soon: '即将到期', expired: '已过期' };
+
 function SettingsForm({ api, initialSettings = XINGHE_PLATFORM_SETTINGS, onSaveSettings }: PlatformSettingsPageProps) {
-  const [settings, setSettings] = useState<PlatformSettingsDocument>(initialSettings);
-  const [tracesDays, setTracesDays] = useState(String(initialSettings.dataRetention.traces));
-  const [logsDays, setLogsDays] = useState(String(initialSettings.dataRetention.logs));
-  const [metricsDays, setMetricsDays] = useState(String(initialSettings.dataRetention.metrics));
-  const [productEventsDays, setProductEventsDays] = useState(String(initialSettings.dataRetention.productEvents));
-  const [assistantDays, setAssistantDays] = useState(String(initialSettings.dataRetention.assistantConversations));
-  const [archivedOrgDays, setArchivedOrgDays] = useState(String(initialSettings.dataRetention.archivedOrgData));
-  const [error, setError] = useState<string | null>(null);
-  const [savedNotice, setSavedNotice] = useState<string | null>(null);
-
-  const handleSaveRetention = (event: FormEvent) => {
-    event.preventDefault();
-    const values = {
-      traces: Number(tracesDays),
-      logs: Number(logsDays),
-      metrics: Number(metricsDays),
-      productEvents: Number(productEventsDays),
-      assistantConversations: Number(assistantDays),
-      archivedOrgData: Number(archivedOrgDays),
-    };
-
-    const checks: ReadonlyArray<readonly [keyof typeof RETENTION_MINIMUM_DAYS, string]> = [
-      ['traces', '可观测链路（traces）'],
-      ['logs', '运行日志（logs）'],
-      ['metrics', '指标数据（metrics）'],
-      ['productEvents', '产品事件（productEvents）'],
-      ['assistantConversations', '助手对话（assistantConversations）'],
-      ['archivedOrgData', '已归档组织数据（archivedOrgData）'],
-    ];
-
-    for (const [key, label] of checks) {
-      const min = RETENTION_MINIMUM_DAYS[key];
-      const val = values[key];
-      if (!Number.isInteger(val) || val < min) {
-        setError(`数据保留期下限拦截：${label}不可低于平台合规下限 ${min} 天。`);
-        setSavedNotice(null);
-        return;
-      }
-    }
-
-    setError(null);
-    const next: PlatformSettingsDocument = {
-      ...settings,
-      dataRetention: {
-        ...values,
-        auditRetentionImmutable: true,
-      },
-      updatedAt: new Date().toISOString(),
-    };
-    if (api) {
-      void api
-        .save({ dataRetention: values })
-        .then((saved) => {
-          setSettings(saved);
-          setSavedNotice('已保存平台数据保留策略');
-        })
-        .catch(() => setError('未能保存保留策略'));
-      return;
-    }
+  const [settings, setSettings] = useState(initialSettings);
+  const [tab, select] = useState<(typeof tabs)[number]['key']>('identityProvider');
+  const [busy, lock] = useState(false);
+  const [error, fail] = useState('');
+  const [saved, report] = useState(false);
+  const { identityProvider: identity, domainTls: domain, pluginSources: sources } = settings;
+  const retention = tab === 'dataRetention';
+  function update(next: PlatformSettingsDocument) {
     setSettings(next);
     onSaveSettings?.(next);
-    setSavedNotice('已保存平台数据保留策略（审计日志保留期受不可变策略保护，已写入平台级审计）。');
-  };
-
+  }
+  async function save(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (busy) return;
+    const fields = new FormData(event.currentTarget);
+    const value = (key: string) => (fields.get(key) as string).trim();
+    report(false);
+    fail('');
+    let changes: object;
+    switch (tab) {
+      case 'dataRetention': {
+        const days: Partial<Record<keyof typeof retentionLabels, number>> = {};
+        for (const key of retentionKeys) {
+          const n = Number(value(key));
+          if (!Number.isInteger(n) || n < RETENTION_MINIMUM_DAYS[key]) {
+            fail(retentionLabels[key] + '保留天数须为整数，下限为 ' + RETENTION_MINIMUM_DAYS[key] + ' 天');
+            return;
+          }
+          days[key] = n;
+        }
+        changes = { dataRetention: days };
+        break;
+      }
+      case 'identityProvider': {
+        const issuer = value('keycloakIssuer');
+        changes = {
+          identityProvider: {
+            ...(issuer !== identity.keycloakIssuer ? { keycloakIssuer: issuer } : {}),
+            sessionTtlMinutes: Number(value('sessionTtlMinutes')),
+            enforceMfa: fields.has('enforceMfa'),
+            directorySyncCron: value('directorySyncCron'),
+          },
+        };
+        break;
+      }
+      case 'domainTls':
+        changes = { domainTls: { primaryDomain: value('primaryDomain'), tlsAutoRenew: fields.has('tlsAutoRenew') } };
+        break;
+      case 'pluginSources':
+        changes = {
+          pluginSources: { npmRegistryUrl: value('npmRegistryUrl'), ociRegistryUrl: value('ociRegistryUrl') },
+        };
+        break;
+      default:
+        return;
+    }
+    const payload = UpdatePlatformSettingsInputSchema.safeParse(changes);
+    if (!payload.success) {
+      fail('请检查必填项、地址格式与数值范围');
+      return;
+    }
+    lock(true);
+    try {
+      update(api ? await api.save(payload.data) : { ...settings, [tab]: { ...settings[tab], ...payload.data[tab] } });
+      report(true);
+    } catch (e) {
+      fail(e instanceof Error ? e.message : '保存失败，请重试');
+    } finally {
+      lock(false);
+    }
+  }
   return (
-    <div data-testid="page-platform-settings" style={{ display: 'grid', gap: 'var(--fasrun-space-4)' }}>
-      <header>
-        <h1
-          style={{
-            margin: 0,
-            fontSize: '20px',
-            fontWeight: 700,
-            display: 'inline-flex',
-            alignItems: 'center',
-            gap: '8px',
-          }}
-        >
-          <Settings size={20} aria-hidden="true" />
-          <span>平台基础设置（五类配置）</span>
-        </h1>
-        <p style={{ margin: '4px 0 0', fontSize: '13px', color: 'var(--fasrun-color-text-secondary)' }}>
-          身份提供方、域名与 TLS、数据保留下限、平台通知通道与插件可信来源（所有变更强制写入平台审计链）
-        </p>
+    <div className="pa-page" data-testid="page-platform-settings">
+      <header className="pa-heading">
+        <div>
+          <h1>平台基础设置</h1>
+          <p>管理平台访问、数据保留、通知与插件来源。</p>
+        </div>
       </header>
-
-      <div
-        style={{
-          display: 'grid',
-          gridTemplateColumns: 'repeat(auto-fit, minmax(300px, 1fr))',
-          gap: 'var(--fasrun-space-3)',
+      <TabBar
+        label="平台基础设置"
+        tabs={tabs}
+        activeKey={tab}
+        onSelect={(key) => {
+          if (!busy) {
+            select(key as typeof tab);
+            report(false);
+            fail('');
+          }
         }}
-      >
-        <Card title="1. 身份提供方（OIDC / 飞书同步）" subtitle="企业统一认证与会话安全策略">
-          <dl style={dlStyle}>
-            <div>
-              <dt style={dtStyle}>Keycloak OIDC Issuer</dt>
-              <dd style={ddStyle}>
-                <code>{settings.identityProvider.keycloakIssuer}</code>
-              </dd>
-            </div>
-            <div>
-              <dt style={dtStyle}>MFA 与会话时长</dt>
-              <dd style={ddStyle}>
-                强制 MFA：{settings.identityProvider.enforceMfa ? '已开启' : '未开启'} · 会话{' '}
-                <TabularNumber value={settings.identityProvider.sessionTtlMinutes} /> 分钟
-              </dd>
-            </div>
-            <div>
-              <dt style={dtStyle}>目录定时同步</dt>
-              <dd style={ddStyle}>
-                <code>{settings.identityProvider.directorySyncCron}</code>（飞书同步
-                {
-                  { configured: '已配置', connected: '已连接', degraded: '异常', disabled: '未启用' }[
-                    settings.identityProvider.feishuStatus
-                  ]
-                }
-                ）
-              </dd>
-            </div>
-          </dl>
-        </Card>
-
-        <Card title="2. 域名与 TLS 证书" subtitle="入口主域名与自动证书续期状态">
-          <dl style={dlStyle}>
-            <div>
-              <dt style={dtStyle}>主域名</dt>
-              <dd style={ddStyle}>
-                <code>{settings.domainTls.primaryDomain}</code>
-              </dd>
-            </div>
-            <div>
-              <dt style={dtStyle}>TLS 状态</dt>
-              <dd style={ddStyle}>
-                {settings.domainTls.certExpiresAt
-                  ? { valid: '证书有效', expiring_soon: '即将到期', expired: '证书已过期' }[
-                      settings.domainTls.certStatus
-                    ] +
-                    ' · 到期：' +
-                    settings.domainTls.certExpiresAt.slice(0, 10)
-                  : '尚无证书到期信息'}
-                （自动续期{settings.domainTls.tlsAutoRenew ? '已开启' : '未开启'}）
-              </dd>
-            </div>
-          </dl>
-        </Card>
-      </div>
-
-      <Card
-        title="3. 数据保留期策略（合规下限强校验）"
-        subtitle="审计日志只追加哈希链永久不可变，严禁缩短或覆盖；其余 6 项均受法定/合规下限天数约束"
-        testId="c15-retention-card"
-      >
-        <form onSubmit={handleSaveRetention} style={{ display: 'grid', gap: '12px' }}>
-          <div
-            style={{
-              display: 'grid',
-              gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))',
-              gap: '10px',
+      />
+      {tab === 'notificationChannels' ? (
+        <OutgoingSettings api={api} initial={settings.notificationChannels} onUpdated={update} />
+      ) : (
+        <section className="pa-panel">
+          <h2>{tab === 'pluginSources' ? '插件源' : tabs.find((t) => t.key === tab)?.label}</h2>
+          <form
+            key={tab}
+            className="pa-form"
+            noValidate={retention}
+            onSubmit={(e) => void save(e)}
+            onChange={() => {
+              report(false);
+              fail('');
             }}
           >
-            <label style={labelStyle}>
-              <span>链路 traces（≥{RETENTION_MINIMUM_DAYS.traces}天）</span>
-              <Input
-                type="number"
-                aria-label="traces 保留天数"
-                data-testid="c15-retention-traces"
-                value={tracesDays}
-                onChange={(e) => setTracesDays(e.target.value)}
-              />
-            </label>
-            <label style={labelStyle}>
-              <span>日志 logs（≥{RETENTION_MINIMUM_DAYS.logs}天）</span>
-              <Input
-                type="number"
-                aria-label="logs 保留天数"
-                data-testid="c15-retention-logs"
-                value={logsDays}
-                onChange={(e) => setLogsDays(e.target.value)}
-              />
-            </label>
-            <label style={labelStyle}>
-              <span>指标 metrics（≥{RETENTION_MINIMUM_DAYS.metrics}天）</span>
-              <Input
-                type="number"
-                aria-label="metrics 保留天数"
-                value={metricsDays}
-                onChange={(e) => setMetricsDays(e.target.value)}
-              />
-            </label>
-            <label style={labelStyle}>
-              <span>产品事件（≥{RETENTION_MINIMUM_DAYS.productEvents}天）</span>
-              <Input
-                type="number"
-                aria-label="产品事件保留天数"
-                value={productEventsDays}
-                onChange={(e) => setProductEventsDays(e.target.value)}
-              />
-            </label>
-            <label style={labelStyle}>
-              <span>助手对话（≥{RETENTION_MINIMUM_DAYS.assistantConversations}天）</span>
-              <Input
-                type="number"
-                aria-label="助手对话保留天数"
-                value={assistantDays}
-                onChange={(e) => setAssistantDays(e.target.value)}
-              />
-            </label>
-            <label style={labelStyle}>
-              <span>归档组织数据（≥{RETENTION_MINIMUM_DAYS.archivedOrgData}天）</span>
-              <Input
-                type="number"
-                aria-label="归档组织数据保留天数"
-                value={archivedOrgDays}
-                onChange={(e) => setArchivedOrgDays(e.target.value)}
-              />
-            </label>
-          </div>
-
-          <div
-            style={{
-              display: 'inline-flex',
-              alignItems: 'center',
-              gap: '6px',
-              fontSize: '12px',
-              color: 'var(--fasrun-color-text-secondary)',
-            }}
-          >
-            <ShieldCheck size={14} aria-hidden="true" />
-            <span>审计日志保留策略：只追加防篡改不可变（auditRetentionImmutable = true），禁止在界面缩短或清空。</span>
-          </div>
-
-          {error ? (
-            <div
-              role="alert"
-              data-testid="c15-retention-error"
-              style={{
-                display: 'inline-flex',
-                alignItems: 'center',
-                gap: '6px',
-                padding: '8px 12px',
-                borderRadius: 'var(--fasrun-radius, 3px)',
-                backgroundColor: 'var(--fasrun-color-danger-bg)',
-                color: 'var(--fasrun-color-danger)',
-                fontSize: '12px',
-                fontWeight: 600,
-              }}
-            >
-              <AlertTriangle size={14} aria-hidden="true" />
-              <span>{error}</span>
+            <fieldset disabled={busy} className="pa-fields">
+              {tab === 'identityProvider' && (
+                <>
+                  <label>
+                    Keycloak Issuer
+                    <Input type="url" required name="keycloakIssuer" defaultValue={identity.keycloakIssuer} />
+                  </label>
+                  <label>
+                    会话有效期（5–43200 分钟）
+                    <Input
+                      type="number"
+                      name="sessionTtlMinutes"
+                      min={5}
+                      max={43200}
+                      required
+                      defaultValue={identity.sessionTtlMinutes}
+                    />
+                  </label>
+                  <label>
+                    目录同步 Cron 表达式
+                    <Input
+                      required
+                      minLength={5}
+                      maxLength={100}
+                      name="directorySyncCron"
+                      defaultValue={identity.directorySyncCron}
+                    />
+                  </label>
+                  <label className="pa-toggle">
+                    <Switch name="enforceMfa" defaultChecked={identity.enforceMfa} />
+                    强制多因素认证（MFA）
+                  </label>
+                  <p>飞书同步状态 · {syncLabels[identity.feishuStatus]}</p>
+                </>
+              )}
+              {tab === 'domainTls' && (
+                <>
+                  <label>
+                    主域名
+                    <Input required maxLength={255} name="primaryDomain" defaultValue={domain.primaryDomain} />
+                  </label>
+                  <label className="pa-toggle">
+                    <Switch name="tlsAutoRenew" defaultChecked={domain.tlsAutoRenew} />
+                    自动续签 TLS 证书
+                  </label>
+                  <p>证书状态 · {certLabels[domain.certStatus]}</p>
+                  <p>
+                    到期时间 · {domain.certExpiresAt ? new Date(domain.certExpiresAt).toLocaleString('zh-CN') : '暂无'}
+                  </p>
+                </>
+              )}
+              {retention && (
+                <>
+                  <Alert className="ep-note">审计日志只追加哈希链永久不可变，不受以下保留期限影响。</Alert>
+                  {retentionKeys.map((key) => (
+                    <label key={key}>
+                      {retentionLabels[key]}（至少 {RETENTION_MINIMUM_DAYS[key]} 天）
+                      <Input
+                        required
+                        type="number"
+                        min={RETENTION_MINIMUM_DAYS[key]}
+                        name={key}
+                        data-testid={'c15-retention-' + key}
+                        defaultValue={settings.dataRetention[key]}
+                      />
+                    </label>
+                  ))}
+                </>
+              )}
+              {tab === 'pluginSources' && (
+                <>
+                  <label>
+                    npm 仓库地址
+                    <Input required type="url" name="npmRegistryUrl" defaultValue={sources.npmRegistryUrl} />
+                  </label>
+                  <label>
+                    OCI 仓库地址
+                    <Input required maxLength={255} name="ociRegistryUrl" defaultValue={sources.ociRegistryUrl} />
+                  </label>
+                </>
+              )}
+            </fieldset>
+            {error && (
+              <div data-testid={retention ? 'c15-retention-error' : undefined}>
+                <Alert tone="danger">{error}</Alert>
+              </div>
+            )}
+            <div className="pa-actions">
+              <Button
+                variant="primary"
+                type="submit"
+                disabled={busy}
+                data-testid={retention ? 'c15-save-retention-btn' : undefined}
+              >
+                {retention ? '保存保留期限' : '保存设置'}
+              </Button>
+              {saved && (
+                <span role="status" data-testid={retention ? 'c15-retention-saved' : undefined}>
+                  已保存
+                </span>
+              )}
             </div>
-          ) : null}
-
-          {savedNotice ? (
-            <div
-              role="status"
-              data-testid="c15-retention-saved"
-              style={{
-                display: 'inline-flex',
-                alignItems: 'center',
-                gap: '6px',
-                padding: '8px 12px',
-                borderRadius: 'var(--fasrun-radius, 3px)',
-                backgroundColor: 'var(--fasrun-color-success-bg)',
-                color: 'var(--fasrun-color-success)',
-                fontSize: '12px',
-                fontWeight: 600,
-              }}
-            >
-              <CheckCircle2 size={14} aria-hidden="true" />
-              <span>{savedNotice}</span>
-            </div>
-          ) : null}
-
-          <div>
-            <Button type="submit" variant="primary" data-testid="c15-save-retention-btn">
-              保存数据保留策略
-            </Button>
-          </div>
-        </form>
-      </Card>
-
-      <div
-        style={{
-          display: 'grid',
-          gridTemplateColumns: 'repeat(auto-fit, minmax(300px, 1fr))',
-          gap: 'var(--fasrun-space-3)',
-        }}
-      >
-        <OutgoingSettings api={api} initial={settings.notificationChannels} />
-        <Card title="5. 插件来源与可信发布者" subtitle="仅允许从签名白名单仓库拉取经审核插件">
-          <dl style={dlStyle}>
-            <div>
-              <dt style={dtStyle}>私有 npm 源</dt>
-              <dd style={ddStyle}>
-                <code>{settings.pluginSources.npmRegistryUrl}</code>
-              </dd>
-            </div>
-            <div>
-              <dt style={dtStyle}>OCI 镜像源</dt>
-              <dd style={ddStyle}>
-                <code>{settings.pluginSources.ociRegistryUrl}</code>
-              </dd>
-            </div>
-            <div>
-              <dt style={dtStyle}>可信发布者白名单</dt>
-              <dd style={ddStyle}>{settings.pluginSources.trustedPublishers.join(' · ')}</dd>
-            </div>
-          </dl>
-        </Card>
-      </div>
+          </form>
+        </section>
+      )}
+      {tab === 'pluginSources' && <Publishers api={api} />}
     </div>
   );
 }
 
-const dlStyle: React.CSSProperties = {
-  margin: 0,
-  display: 'grid',
-  gap: '10px',
-  fontSize: '13px',
-};
-
-const dtStyle: React.CSSProperties = {
-  fontSize: '11px',
-  fontWeight: 600,
-  color: 'var(--fasrun-color-text-muted)',
-};
-
-const ddStyle: React.CSSProperties = {
-  margin: '2px 0 0',
-  fontWeight: 500,
-};
-
-const labelStyle: React.CSSProperties = {
-  display: 'grid',
-  gap: '4px',
-  fontSize: '12px',
-};
-
+function Publishers({ api }: { api: PlatformSettingsPageProps['api'] }) {
+  const [items, setItems] = useState<readonly Publisher[]>();
+  const [revision, reload] = useState(0);
+  const [failed, fail] = useState(false);
+  const [error, report] = useState('');
+  const [busy, lock] = useState(false);
+  const list = api?.listPublishers;
+  useEffect(() => {
+    let active = true;
+    fail(false);
+    void list?.()
+      .then((rows) => {
+        if (active) setItems(rows);
+      })
+      .catch(() => {
+        if (active) fail(true);
+      });
+    return () => {
+      active = false;
+    };
+  }, [list, revision]);
+  async function register(form: HTMLFormElement) {
+    if (!api?.registerPublisher || busy) return;
+    const fields = new FormData(form);
+    const value = (key: string) => (fields.get(key) as string).trim();
+    const publisher = value('publisher'),
+      signingKeyRef = value('signingKeyRef'),
+      notes = value('notes');
+    if (!publisher || !signingKeyRef) {
+      report('请填写发布者与签名密钥引用');
+      return;
+    }
+    lock(true);
+    report('');
+    try {
+      await api.registerPublisher({ publisher, signingKeyRef, ...(notes ? { notes } : {}) });
+      form.reset();
+      reload((n) => n + 1);
+    } catch (e) {
+      report(e instanceof Error ? e.message : '登记失败，请重试');
+    } finally {
+      lock(false);
+    }
+  }
+  return (
+    <section className="pa-panel">
+      <h2>可信发布者</h2>
+      <Alert className="ep-note">
+        内置官方发布者 @fasrun 不可移除。当前支持查询和登记，仅填写密钥引用，请勿粘贴私钥。
+      </Alert>
+      {failed ? (
+        <Alert tone="danger">
+          发布者列表加载失败 <Button onClick={() => reload((n) => n + 1)}>重试</Button>
+        </Alert>
+      ) : !list ? (
+        <p>请连接平台服务查看发布者。</p>
+      ) : !items ? (
+        <ConfigSkeleton variant="form" />
+      ) : items.length ? (
+        <div className="pa-scroll">
+          <table>
+            <thead>
+              <tr>
+                <th>发布者</th>
+                <th>签名密钥引用</th>
+                <th>备注</th>
+                <th>登记时间</th>
+              </tr>
+            </thead>
+            <tbody>
+              {items.map((item) => (
+                <tr key={item.id}>
+                  <th scope="row">{item.publisher}</th>
+                  <td>{item.signingKeyRef}</td>
+                  <td>{item.notes || '—'}</td>
+                  <td>{new Date(item.createdAt).toLocaleString('zh-CN')}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      ) : (
+        <p>暂无登记记录</p>
+      )}
+      <form
+        className="pa-form"
+        onSubmit={(e) => {
+          e.preventDefault();
+          void register(e.currentTarget);
+        }}
+      >
+        <fieldset className="pa-fields" disabled={busy || !api?.registerPublisher}>
+          <label>
+            发布者
+            <Input required name="publisher" maxLength={120} />
+          </label>
+          <label>
+            签名密钥引用
+            <Input required name="signingKeyRef" maxLength={200} />
+          </label>
+          <label>
+            备注
+            <Input name="notes" maxLength={500} />
+          </label>
+          <Button type="submit" variant="primary">
+            登记可信发布者
+          </Button>
+        </fieldset>
+        {error && <Alert tone="danger">{error}</Alert>}
+      </form>
+    </section>
+  );
+}
 function OutgoingSettings({
   api,
   initial,
+  onUpdated,
 }: {
   api: PlatformSettingsPageProps['api'];
+  onUpdated: (doc: PlatformSettingsDocument) => void;
   initial: PlatformSettingsDocument['notificationChannels'];
 }) {
   const [cfg, set] = useState(initial);
@@ -439,6 +446,7 @@ function OutgoingSettings({
     try {
       const updated = await api.save({ notificationChannels: values });
       set(updated.notificationChannels);
+      onUpdated(updated);
       edit(false);
       report('已保存。请发送测试邮件验证投递。');
     } catch (error) {
@@ -460,7 +468,9 @@ function OutgoingSettings({
       report(error instanceof Error && error.message ? error.message : '投递失败，请核对启用状态、收件人和连接配置');
     } finally {
       try {
-        set((await api.load()).notificationChannels);
+        const doc = await api.load();
+        set(doc.notificationChannels);
+        onUpdated(doc);
       } catch {
         report((prev) => prev + ' · 未能读取测试回执');
       }
@@ -468,7 +478,9 @@ function OutgoingSettings({
     }
   }
   return (
-    <Card title="4. 平台邮件服务" subtitle="仅用于平台级邮件，与各组织的邮件设置数据完全独立。更换端点会清除旧凭据。">
+    <section className="pa-panel">
+      <h2>平台邮件服务</h2>
+      <p>仅用于平台级邮件，与各组织的邮件设置数据完全独立。更换端点会清除旧凭据。</p>
       <form
         className="fr-mail-form"
         noValidate={!enabled}
@@ -478,10 +490,9 @@ function OutgoingSettings({
           void save(e.currentTarget);
         }}
       >
-        <fieldset disabled={busy || !api} style={{ display: 'grid', gap: 12, border: 0, padding: 0 }}>
-          <label>
-            <input name="enabled" type="checkbox" checked={enabled} onChange={(e) => enable(e.target.checked)} />{' '}
-            启用邮件
+        <fieldset disabled={busy || !api} className="pa-mail">
+          <label className="pa-toggle">
+            <Switch name="enabled" checked={enabled} onChange={(e) => enable(e.target.checked)} /> 启用邮件
           </label>
           <label>
             发信方式{' '}
@@ -534,7 +545,7 @@ function OutgoingSettings({
           </label>
           {configured && (
             <label>
-              <input type="checkbox" name="clear" /> 清除凭据
+              <Switch name="clear" /> 清除凭据
             </label>
           )}
           {field('emailFromAddress', '发件地址', 'email')}
@@ -567,6 +578,6 @@ function OutgoingSettings({
         </p>
       )}
       <p>飞书通知统一在各组织的「账号集成」中管理。</p>
-    </Card>
+    </section>
   );
 }

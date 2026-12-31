@@ -1,5 +1,16 @@
 import { z } from 'zod';
 import { BUILT_IN_ROLE_CODES } from './rbac.js';
+export const PLATFORM_ROLES = ['platform_admin', 'platform_auditor', 'operator'] as const;
+export type PlatformRole = (typeof PLATFORM_ROLES)[number];
+export function isPlatformRole(role: string): role is PlatformRole {
+  return PLATFORM_ROLES.some((code) => code === role);
+}
+export function conflictsWithPlatformRole(current: string, next: PlatformRole) {
+  return (
+    (current === 'platform_admin' && next === 'platform_auditor') ||
+    (current === 'platform_auditor' && next === 'platform_admin')
+  );
+}
 export const organizationOnlyRoles: ReadonlySet<string> = new Set([
   'org_admin',
   'security_admin',
@@ -36,6 +47,7 @@ export const candidate = z.object({
   externalUserId: z.string().trim().min(1).max(200),
 });
 export type DirectoryCandidate = z.infer<typeof candidate>;
+export const DEFAULT_INVITATION_HOURS = 168;
 export const TEAM_INVITE_LINK = { expiresInHours: 24, maxUses: 50 } as const;
 
 // Only the standard single-team member link can be reset from the quick invite dialog.
@@ -63,7 +75,7 @@ export const invitationInput = grantFields
     directoryEntries: z.array(candidate).max(100).default([]),
     inviteeName: z.string().trim().min(1).max(200).optional(),
     maxUses: z.number().int().min(1).max(1000).default(1),
-    expiresInHours: z.number().int().min(1).max(720).default(168),
+    expiresInHours: z.number().int().min(1).max(720).default(DEFAULT_INVITATION_HOURS),
     allowedDomains: z
       .array(
         z

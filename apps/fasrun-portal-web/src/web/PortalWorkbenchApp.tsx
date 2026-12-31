@@ -2089,10 +2089,7 @@ function Workspace({
       ...(pageSession
         ? {
             ...(live ? { getPlatformSettingsProps: () => ({ api: platformApi }) } : {}),
-            getPlatformOrgsProps: () => ({
-              organizations: pageSession.organizations ?? [],
-              ...(live ? organizationApi : {}),
-            }),
+            getPlatformOrgsProps: () => (live ? organizationApi : { organizations: pageSession.organizations ?? [] }),
             ...(directoryApi
               ? {
                   getAdminMembersProps: () => {

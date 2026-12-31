@@ -130,6 +130,8 @@ export {
 export {
   backfillStartupMemberName,
   createIdentityDirectoryRepository,
+  directoryCounts,
+  activeAdminId,
   type IdentityDirectoryRepository,
   readOrganizationMail,
   type OrganizationRecord,

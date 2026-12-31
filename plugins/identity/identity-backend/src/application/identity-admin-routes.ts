@@ -7,6 +7,8 @@ import type { AuditService, AuthenticatedPrincipal } from '@fasrun/backend-plugi
 import { ErrorCodes, FasrunError, newId, PLATFORM_ORG_ID } from '@fasrun/contracts-core';
 import {
   organizationOnlyRoles,
+  isPlatformRole,
+  type PlatformRole,
   teamOnlyRoles,
   AssignRoleInputSchema,
   ConfirmExternalLinkInputSchema,
@@ -242,7 +244,7 @@ export function registerIdentityAdminRoutes(
             (principal.orgId !== PLATFORM_ORG_ID ||
               payload.scopeType !== 'platform' ||
               payload.scopeRefId !== PLATFORM_ORG_ID ||
-              !['platform_admin', 'platform_auditor'].includes(payload.roleCode) ||
+              !isPlatformRole(payload.roleCode) ||
               !(await options.isPlatformAdmin?.(actorId)))) ||
           (payload.scopeType === 'organization' && payload.scopeRefId !== principal.orgId)
         ) {
@@ -280,7 +282,8 @@ export function registerIdentityAdminRoutes(
         }
         if (!payload.memberId.startsWith('sac_')) {
           if (
-            (organizationOnlyRoles.has(payload.roleCode) &&
+            (!platform &&
+              organizationOnlyRoles.has(payload.roleCode) &&
               (payload.scopeType !== 'organization' || payload.scopeRefId !== principal.orgId)) ||
             (teamOnlyRoles.has(payload.roleCode) && payload.scopeType !== 'team')
           )
@@ -331,7 +334,7 @@ export function registerIdentityAdminRoutes(
           const assignment = await invitationTransaction(options.membership.database, principal.orgId, (s) =>
             platformGrant(s, actorId, {
               memberId: payload.memberId,
-              roleCode: payload.roleCode as 'platform_admin' | 'platform_auditor',
+              roleCode: payload.roleCode as PlatformRole,
             }),
           );
           await options.audit?.record(

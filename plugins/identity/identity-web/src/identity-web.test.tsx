@@ -12,7 +12,7 @@ import type { DirectoryData, MemberApi } from './MemberManagement.js';
 import { ROLE_LABELS_ZH } from './role-labels.js';
 import { OrganizationCredentials } from './OrganizationCredentials.js';
 import { OrganizationAccounts } from './OrganizationAccounts.js';
-import { XINGHE_PLATFORM_SETTINGS } from './xinghe-platform-data.js';
+import { XINGHE_PLATFORM_SETTINGS, XINGHE_PLATFORM_ORGANIZATIONS } from './xinghe-platform-data.js';
 import axe from 'axe-core';
 import { act, type ReactElement } from 'react';
 import { createRoot } from 'react-dom/client';
@@ -400,6 +400,7 @@ describe('@fasrun/plugin-identity-web ScopeSwitcher, UserMenu & B20 AboutFasrunP
     );
     try {
       // C15 retention floor validation (traces < 3 blocked)
+      act(() => container.querySelector<HTMLButtonElement>('#tab-dataRetention')!.click());
       const tracesInput = container.querySelector('[data-testid="c15-retention-traces"]') as HTMLInputElement;
       act(() => {
         Reflect.set(HTMLInputElement.prototype, 'value', '1', tracesInput);
@@ -454,6 +455,7 @@ it('isolates provider inputs and permits disabling incomplete outgoing mail', as
       await Promise.resolve();
     });
     const input = (name: string) => container.querySelector<HTMLInputElement>('input[name="' + name + '"]')!;
+    act(() => container.querySelector<HTMLButtonElement>('#tab-notificationChannels')!.click());
     const form = input('enabled').form!;
     const mode = form.querySelector<HTMLElement>('[role=combobox]')!;
     expect(container.textContent).toContain('平台邮件服务');
@@ -866,13 +868,14 @@ it('applies organization provisioning, deactivation and archive receipts from th
     />,
   );
   try {
+    act(() => container.querySelector<HTMLButtonElement>('[data-testid=c14-open]')!.click());
     for (const [key, value] of Object.entries({
       'org-name': 'Live',
       'org-slug': 'live',
       'admin-name': 'Admin',
       'admin-email': 'admin@example.org',
     })) {
-      const input = container.querySelector<HTMLInputElement>('[data-testid=c14-' + key + '-input]')!;
+      const input = document.querySelector<HTMLInputElement>('[data-testid=c14-' + key + '-input]')!;
       act(() => {
         Reflect.set(HTMLInputElement.prototype, 'value', value, input);
         input.dispatchEvent(new Event('input', { bubbles: true }));
@@ -4087,3 +4090,161 @@ it.each([true, false])(
     }
   },
 );
+
+it('displays only aggregate tenant size and refreshes pending invitations and protected platform roles', async () => {
+  const org = {
+    ...XINGHE_PLATFORM_ORGANIZATIONS[0]!,
+    metrics: { teamCount: 3, activeMemberCount: 24, onlineNodeCount: 2 },
+  };
+  const resendAdmin = vi.fn().mockResolvedValue({
+    email: 'first@example.org',
+    invitations: { items: [{ acceptUrl: '/invite/accept?token=tenant' }] },
+  });
+  const inviteMember = vi.fn().mockResolvedValue({ acceptUrl: '/invite/accept?token=platform' });
+  const writeRole = vi.fn().mockResolvedValue({});
+  const readRoles = vi.fn(() =>
+    Promise.resolve({
+      members: [{ id: 'a', name: '林夏', email: 'lin@admin.test' }],
+      items: [
+        { id: 'r', memberId: 'a', roleCode: 'platform_admin' as const },
+        ...(writeRole.mock.calls.length ? [{ id: 'o', memberId: 'a', roleCode: 'operator' as const }] : []),
+      ],
+      invitations: inviteMember.mock.calls.length
+        ? [
+            {
+              id: 'i',
+              email: 'review@test.example',
+              roleCode: 'platform_auditor' as const,
+              status: 'pending',
+              expiresAt: '2027-05-02T00:00:00Z',
+            },
+          ]
+        : [],
+    }),
+  );
+  const { container, unmount } = renderElement(
+    <PlatformOrganizationsPage organizations={[org]} {...{ resendAdmin, inviteMember, readRoles, writeRole }} />,
+  );
+  const click = async (node: HTMLElement) =>
+    act(async () => {
+      node.click();
+      await Promise.resolve();
+    });
+  const roleButton = (label: string) => container.querySelector<HTMLButtonElement>('[aria-label="' + label + '"]')!;
+  try {
+    expect(container.textContent).toContain('3 团队 · 24 成员 · 2 在线节点');
+    await click([...container.querySelectorAll('button')].find((b) => b.textContent === '重发首管邀请')!);
+    expect(resendAdmin).toHaveBeenCalledWith(org.orgId);
+    expect(container.querySelector<HTMLInputElement>('input[aria-label^="首位管理员邀请链接"]')?.value).toContain(
+      'token=tenant',
+    );
+    await click(container.querySelector<HTMLElement>('#tab-roles')!);
+    expect(roleButton('撤销林夏的平台管理员').disabled).toBe(true);
+    expect(roleButton('授予林夏的平台审计员').disabled).toBe(true);
+    await click(roleButton('授予林夏的平台运维'));
+    expect(writeRole).toHaveBeenCalledWith('assign', { memberId: 'a', roleCode: 'operator' });
+    expect(roleButton('撤销林夏的平台运维').disabled).toBe(false);
+    await click(container.querySelector<HTMLElement>('[data-testid=c14-open]')!);
+    const form = document.querySelector<HTMLInputElement>('input[name=email]')!.form!;
+    form.querySelector<HTMLInputElement>('[name=name]')!.value = '谢琪';
+    form.querySelector<HTMLInputElement>('[name=email]')!.value = 'review@test.example';
+    await click(form.querySelector<HTMLElement>('[role=combobox]')!);
+    await click(
+      [...document.querySelectorAll<HTMLElement>('[role=option]')].find((o) => o.textContent?.includes('平台审计员'))!,
+    );
+    await click(form.querySelector<HTMLButtonElement>('button[type=submit]')!);
+    expect(inviteMember).toHaveBeenCalledWith({
+      email: 'review@test.example',
+      name: '谢琪',
+      roleCode: 'platform_auditor',
+    });
+    expect(container.textContent).toContain('review@test.example');
+    expect(container.querySelector<HTMLInputElement>('input[aria-label^="平台成员邀请链接"]')?.value).toContain(
+      'token=platform',
+    );
+    expect(
+      (await axe.run(container)).violations.filter((v) => ['serious', 'critical'].includes(v.impact ?? '')),
+    ).toEqual([]);
+  } finally {
+    unmount();
+  }
+});
+
+it('persists each settings section independently and refreshes registered publishers from governance', async () => {
+  const doc = structuredClone(XINGHE_PLATFORM_SETTINGS);
+  const save = vi.fn((changes: object) => {
+    for (const [key, values] of Object.entries(changes)) Object.assign(doc[key as keyof typeof doc], values);
+    return Promise.resolve(doc);
+  });
+  const publisher = { publisher: '@example', signingKeyRef: 'kms://plugin', notes: '内部发布' };
+  const registerPublisher = vi.fn().mockResolvedValue({});
+  const listPublishers = vi.fn(() =>
+    Promise.resolve(
+      registerPublisher.mock.calls.length ? [{ ...publisher, id: 'pub1', createdAt: '2027-01-01T00:00:00Z' }] : [],
+    ),
+  );
+  const { container, unmount } = renderElement(
+    <PlatformSettingsPage
+      api={{ save, load: () => Promise.resolve(doc), test: () => Promise.resolve(), registerPublisher, listPublishers }}
+    />,
+  );
+  const field = (name: string) => container.querySelector<HTMLInputElement>('input[name="' + name + '"]')!;
+  const tab = async (key: string) =>
+    act(async () => {
+      container.querySelector<HTMLButtonElement>('#tab-' + key)!.click();
+      await Promise.resolve();
+    });
+  const submit = async (name: string) =>
+    act(async () => {
+      field(name).form!.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
+      await Promise.resolve();
+    });
+  try {
+    await act(async () => {
+      await Promise.resolve();
+    });
+    expect(container.querySelectorAll('[role=tab]')).toHaveLength(5);
+    field('keycloakIssuer').value = 'https://auth.example.org/realms/main';
+    field('sessionTtlMinutes').value = '65';
+    field('directorySyncCron').value = '15 4 * * *';
+    field('enforceMfa').checked = true;
+    await submit('keycloakIssuer');
+    expect(save).toHaveBeenCalledWith({
+      identityProvider: {
+        keycloakIssuer: 'https://auth.example.org/realms/main',
+        sessionTtlMinutes: 65,
+        enforceMfa: true,
+        directorySyncCron: '15 4 * * *',
+      },
+    });
+    await tab('domainTls');
+    field('primaryDomain').value = 'console.example.org';
+    field('tlsAutoRenew').checked = false;
+    await submit('primaryDomain');
+    expect(save).toHaveBeenCalledWith({ domainTls: { primaryDomain: 'console.example.org', tlsAutoRenew: false } });
+    await tab('dataRetention');
+    field('traces').value = '90';
+    await submit('traces');
+    expect(save.mock.calls.at(-1)?.[0]).toMatchObject({ dataRetention: { traces: 90 } });
+    expect(container.querySelector('[data-testid=c15-retention-saved]')).not.toBeNull();
+    await tab('pluginSources');
+    field('npmRegistryUrl').value = 'https://npm.example.org';
+    field('ociRegistryUrl').value = 'oci.example.org';
+    await submit('npmRegistryUrl');
+    expect(save).toHaveBeenCalledWith({
+      pluginSources: { npmRegistryUrl: 'https://npm.example.org', ociRegistryUrl: 'oci.example.org' },
+    });
+    for (const [key, value] of Object.entries(publisher)) field(key).value = value;
+    await submit('publisher');
+    expect(registerPublisher).toHaveBeenCalledWith(publisher);
+    expect(listPublishers).toHaveBeenCalledTimes(2);
+    expect(container.querySelector('table')?.textContent).toContain('kms://plugin');
+    expect(
+      (await axe.run(container)).violations.filter((v) => ['serious', 'critical'].includes(v.impact ?? '')),
+    ).toEqual([]);
+    await tab('identityProvider');
+    expect(field('sessionTtlMinutes').value).toBe('65');
+  } finally {
+    unmount();
+  }
+});
