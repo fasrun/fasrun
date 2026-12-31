@@ -34,6 +34,8 @@ export interface BudgetEvaluator {
   upsertBudgetPolicy(input: {
     readonly orgId: string;
     readonly payload: UpsertBudgetPolicyInput;
+    /** Check both the existing and the requested parent before upserting a project. */
+    readonly canManageProject?: (parentTeamId: string | null) => Promise<boolean>;
     readonly actorId: string;
     readonly requestId: string;
   }): Promise<BudgetPolicyRecord>;

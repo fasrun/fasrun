@@ -1249,7 +1249,9 @@ export function TenantPage(props: Props) {
           defaultEnvTemplateId: r.defaultEnvTemplateId,
           teamName: data.teams.find((t) => t.teamId === r.teamId)?.name ?? '—',
           defaultProcessTemplateKey: data.processes.find((p) => p.id === r.defaultProcessTemplateId)?.templateKey ?? '',
-          defaultEnvTemplateName: data.envs.find((e) => e.id === r.defaultEnvTemplateId)?.name ?? '—',
+          defaultEnvTemplateName: r.defaultEnvTemplateId
+            ? (data.envs.find((e) => e.id === r.defaultEnvTemplateId)?.name ?? '—')
+            : msg('继承团队默认'),
           autonomyLevel: r.autonomyLevel,
           autoMergeOnExternalApproval: r.autoMergeOnExternalApproval ?? true,
           updatedAt: r.updatedAt,

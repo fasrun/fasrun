@@ -701,6 +701,10 @@ it('shows the persisted template code instead of the primary key', () => {
   const { container, unmount } = renderElement(<AdminEnvTemplatesPage orgName="demo" templates={[item]} />);
   try {
     expect(container.textContent).toContain('模板标识：ENV-001');
+    expect(container.textContent).not.toContain(item.updatedAt);
+    expect(container.textContent).toContain(new Date(item.updatedAt).toLocaleString('zh-CN', { hour12: false }));
+    expect(container.querySelector('h1 svg')).toBeNull();
+    expect(container.querySelector('.ep-note svg')).toBeTruthy();
     expect(container.textContent).not.toContain(item.id);
   } finally {
     unmount();

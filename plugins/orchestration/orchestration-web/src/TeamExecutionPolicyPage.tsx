@@ -1,5 +1,5 @@
 import { type ReactNode, useEffect, useEffectEvent, useRef, useState } from 'react';
-import { Button, Info, Input, NumberInput, Select, type ShellToast, X } from '@fasrun/ui';
+import { Button, Alert, Switch, Input, NumberInput, Select, type ShellToast, Tag, X } from '@fasrun/ui';
 import {
   DEFAULT_TEAM_EXECUTION_POLICY,
   UpdateTeamExecutionPolicySchema,
@@ -10,6 +10,7 @@ import {
 type Form = TeamExecutionPolicy & { maxPendingDecisions: number };
 export interface PolicyProps {
   teamId: string;
+  canViewTemplates?: boolean;
   navigate: (path: string) => void;
   notify?: (message: string) => void;
   toast?: (item: ShellToast) => void;
@@ -26,6 +27,7 @@ function fields({ policy, pendingDecisionLimit }: TeamExecutionPolicyResponse): 
   const {
     teamMaxConcurrency,
     defaultPriority,
+    defaultEnvTemplateId,
     budgetDowngradeExemptP1,
     l1EscalationMinutes,
     l2EscalationMinutes,
@@ -34,6 +36,7 @@ function fields({ policy, pendingDecisionLimit }: TeamExecutionPolicyResponse): 
   return {
     teamMaxConcurrency,
     defaultPriority,
+    defaultEnvTemplateId,
     budgetDowngradeExemptP1,
     l1EscalationMinutes,
     l2EscalationMinutes,
@@ -196,7 +199,7 @@ export function TeamExecutionPolicyPage(props: PolicyProps) {
   return <TeamPolicyEditor key={props.teamId} {...props} />;
 }
 
-function TeamPolicyEditor({ teamId, api, navigate, markDirty, notify, toast }: PolicyProps) {
+function TeamPolicyEditor({ teamId, canViewTemplates, api, navigate, markDirty, notify, toast }: PolicyProps) {
   const [data, setData] = useState<TeamExecutionPolicyResponse>();
   const [tag, setTag] = useState('');
   const [error, setError] = useState('');
@@ -331,10 +334,7 @@ function TeamPolicyEditor({ teamId, api, navigate, markDirty, notify, toast }: P
       <header>
         <h2>执行策略</h2>
       </header>
-      <p className="ep-note">
-        <Info size={16} />
-        更改后自动保存。重置仅恢复当前分组的默认值。
-      </p>
+      <Alert className="ep-note">更改后自动保存。重置仅恢复当前分组的默认值。</Alert>
       {!teamId || !api ? (
         <p>{teamId ? '请连接服务后查看团队执行策略' : '请选择团队'}</p>
       ) : data && draft && baseline ? (
@@ -346,6 +346,7 @@ function TeamPolicyEditor({ teamId, api, navigate, markDirty, notify, toast }: P
               teamMaxConcurrency: null,
               defaultPriority: DEFAULT_TEAM_EXECUTION_POLICY.defaultPriority,
               preferredNodeLabels: [],
+              defaultEnvTemplateId: null,
             })}
           >
             <PolicyRow label="团队最大并发数" htmlFor="ep-concurrency">
@@ -393,20 +394,57 @@ function TeamPolicyEditor({ teamId, api, navigate, markDirty, notify, toast }: P
                 ))}
               </Select>
             </PolicyRow>
+            <PolicyRow label="默认环境模板" htmlFor="ep-template">
+              <Select
+                id="ep-template"
+                aria-label="默认环境模板"
+                value={draft.defaultEnvTemplateId ?? ''}
+                disabled={!data.canEdit}
+                onValueChange={(value) => change('queue', { defaultEnvTemplateId: value || null })}
+              >
+                <option value="">继承组织默认</option>
+                {baseline.envTemplates?.map((t) => (
+                  <option key={t.id} value={t.id}>
+                    {t.name}（{t.templateCode ? t.templateCode + ' · ' : ''}v{t.version}）
+                  </option>
+                ))}
+              </Select>
+              <small>
+                新接入仓库或未单独指定模板的仓库默认使用本模板；环境模板由组织在「组织管理 → 执行管理 →{' '}
+                {canViewTemplates ? (
+                  <a
+                    href="/admin/env-templates"
+                    className="ep-budget-link"
+                    onClick={(e) => {
+                      if (e.ctrlKey || e.metaKey || e.shiftKey || e.altKey) return;
+                      e.preventDefault();
+                      navigate('/admin/env-templates');
+                    }}
+                  >
+                    环境模板
+                  </a>
+                ) : (
+                  '环境模板'
+                )}
+                」统一维护。
+              </small>
+            </PolicyRow>
             <PolicyRow label="默认优选节点标签" htmlFor="ep-labels">
               <NodeLabelInput value={tag} onChange={setTag} onCommit={addTag} />
               <div className="ep-tags">
                 {draft.preferredNodeLabels.map((v) => (
-                  <button
+                  <Tag
                     key={v}
-                    type="button"
-                    onClick={() =>
-                      change('queue', { preferredNodeLabels: draft.preferredNodeLabels.filter((x) => x !== v) })
+                    variant="selector"
+                    onRemove={
+                      data.canEdit
+                        ? () =>
+                            change('queue', { preferredNodeLabels: draft.preferredNodeLabels.filter((x) => x !== v) })
+                        : undefined
                     }
                   >
                     {v}
-                    {data.canEdit ? ' ×' : ''}
-                  </button>
+                  </Tag>
                 ))}
               </div>
             </PolicyRow>
@@ -449,9 +487,7 @@ function TeamPolicyEditor({ teamId, api, navigate, markDirty, notify, toast }: P
           >
             <PolicyRow label="P1 任务豁免">
               <label>
-                <input
-                  type="checkbox"
-                  role="switch"
+                <Switch
                   disabled={!editable('budget')}
                   checked={baseline.allowP1BudgetExempt && draft.budgetDowngradeExemptP1}
                   onChange={(e) => change('budget', { budgetDowngradeExemptP1: e.target.checked })}

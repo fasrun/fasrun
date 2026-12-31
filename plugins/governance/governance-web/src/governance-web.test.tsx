@@ -1,6 +1,7 @@
 // @vitest-environment happy-dom
 // Unit, DOM & light/dark axe-core tests for @fasrun/plugin-governance-web (C6, C7, C8) (SF-8 T011, D-9, TC-UI-006).
 import axe from 'axe-core';
+import { XINGHE_BUDGET_POLICIES } from './xinghe-governance-data.js';
 import { auditActorLabel } from './AuditConditions.js';
 import { act, type ReactElement } from 'react';
 import { createRoot } from 'react-dom/client';
@@ -432,5 +433,91 @@ it('shows read-only budget guidance without a cost link', () => {
     expect(container.querySelector('header button, header a')).toBeNull();
   } finally {
     unmount();
+  }
+});
+
+function enterBudgetAmount(value: string) {
+  const input = document.querySelector<HTMLInputElement>('[data-testid=c6-create-limit]')!;
+  act(() => {
+    Reflect.set(HTMLInputElement.prototype, 'value', value, input);
+    input.dispatchEvent(new Event('input', { bubbles: true }));
+  });
+}
+
+it('creates only missing team quotas, enforcing the organization cap and preserving server errors', async () => {
+  const create = vi.fn().mockRejectedValueOnce(Error('上级预算已变更，请刷新。')).mockResolvedValue(undefined);
+  const org = XINGHE_BUDGET_POLICIES[0]!;
+  const { container, unmount } = renderElement(
+    <AdminBudgetsPage
+      policies={[org, { ...XINGHE_BUDGET_POLICIES[1]!, scopeRefId: 't1' }]}
+      orgId={org.orgId}
+      teams={[
+        { teamId: 't1', name: '已配置组' },
+        { teamId: 't2', name: '开发团队' },
+      ]}
+      onCreatePolicy={create}
+      canManageBudgets
+    />,
+  );
+  try {
+    act(() => container.querySelector<HTMLButtonElement>('[data-testid=c6-create]')!.click());
+    expect(document.body.textContent).toContain('开发团队');
+    const submit = document.querySelector<HTMLButtonElement>('[data-testid=c6-create-submit]')!;
+    enterBudgetAmount('2501');
+    expect(document.body.textContent).toContain('不得超过组织上限 $2500.00');
+    expect(submit.disabled).toBe(true);
+    enterBudgetAmount('2500');
+    await act(async () => {
+      submit.click();
+      await Promise.resolve();
+    });
+    expect(document.body.textContent).toContain('上级预算已变更，请刷新。');
+    await act(async () => {
+      submit.click();
+      await Promise.resolve();
+    });
+    expect(create).toHaveBeenLastCalledWith({
+      scopeType: 'team',
+      scopeRefId: 't2',
+      parentPolicyId: org.id,
+      monthlyLimitUsd: 2500,
+      mode: 'warn_only',
+      warnThresholdPct: 80,
+    });
+  } finally {
+    unmount();
+  }
+});
+it('creates the root budget only when absent and hides creation and adjustment in read-only mode', async () => {
+  const create = vi.fn();
+  const { container, unmount } = renderElement(
+    <AdminBudgetsPage orgId="org1" orgName="组织" policies={[]} canManageBudgets onCreatePolicy={create} />,
+  );
+  try {
+    act(() => container.querySelector<HTMLButtonElement>('[data-testid=c6-create]')!.click());
+    enterBudgetAmount('500');
+    await act(async () => {
+      document.querySelector<HTMLButtonElement>('[data-testid=c6-create-submit]')!.click();
+      await Promise.resolve();
+    });
+    expect(create).toHaveBeenCalledWith(
+      expect.objectContaining({
+        scopeType: 'organization',
+        parentPolicyId: null,
+        scopeRefId: 'org1',
+        monthlyLimitUsd: 500,
+      }),
+    );
+  } finally {
+    unmount();
+  }
+  const view = renderElement(
+    <AdminBudgetsPage policies={XINGHE_BUDGET_POLICIES} canManageBudgets={false} onCreatePolicy={create} />,
+  );
+  try {
+    expect(view.container.textContent).toContain('仅查看');
+    expect(view.container.textContent).not.toMatch(/新增预算策略|调整限额/);
+  } finally {
+    view.unmount();
   }
 });

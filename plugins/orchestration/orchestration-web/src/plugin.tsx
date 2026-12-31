@@ -199,6 +199,7 @@ export function createOrchestrationWebPlugin(options: CreateOrchestrationWebPlug
         requiredPermissions: ['execution-policy.view'],
         render: (ctx) => (
           <TeamExecutionPolicyPage
+            canViewTemplates={ctx.effectivePermissions.has('env_template.view')}
             key={JSON.stringify([ctx.orgId, ctx.teamId, ctx.memberId])}
             teamId={ctx.teamId ?? ''}
             navigate={(path) => ctx.navigate(path)}

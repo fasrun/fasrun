@@ -14,6 +14,7 @@ export const teamExecutionPolicy = orchestrationSchema.table(
     orgId: text('org_id').notNull(),
     teamId: text('team_id').notNull(),
     teamMaxConcurrency: integer('team_max_concurrency'),
+    defaultEnvTemplateId: text('default_env_template_id'),
     defaultPriority: text('default_priority').$type<TeamExecutionPolicy['defaultPriority']>().notNull().default('P2'),
     budgetDowngradeExemptP1: boolean('budget_downgrade_exempt_p1').notNull().default(true),
     l1EscalationMinutes: integer('l1_escalation_minutes').notNull().default(30),
@@ -26,6 +27,10 @@ export const teamExecutionPolicy = orchestrationSchema.table(
     primaryKey({ name: 'pk_team_execution_policy', columns: [t.orgId, t.teamId] }),
     idCheck(t.id, 'tep'),
     check('ck_team_execution_policy_concurrency', sql`${t.teamMaxConcurrency} IS NULL OR ${t.teamMaxConcurrency} >= 1`),
+    check(
+      'ck_team_execution_policy_env_template',
+      sql`${t.defaultEnvTemplateId} IS NULL OR ${t.defaultEnvTemplateId} ~ '^env_[0-9A-HJKMNP-TV-Z]{26}$'`,
+    ),
     check('ck_team_execution_policy_priority', sql`${t.defaultPriority} IN ('P1','P2','P3')`),
     check('ck_team_execution_policy_l1', sql`${t.l1EscalationMinutes} BETWEEN 5 AND 1440`),
     check('ck_team_execution_policy_l2', sql`${t.l2EscalationMinutes} BETWEEN 5 AND 2880`),

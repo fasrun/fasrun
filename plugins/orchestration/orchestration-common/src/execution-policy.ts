@@ -4,6 +4,7 @@ const positive = z.number().int().min(1).max(2147483647);
 const teamFields = z
   .object({
     teamMaxConcurrency: positive.nullable(),
+    defaultEnvTemplateId: z.string().nullable(),
     defaultPriority: z.enum(['P1', 'P2', 'P3']),
     budgetDowngradeExemptP1: z.boolean(),
     l1EscalationMinutes: z.number().int().min(5).max(1440),
@@ -19,10 +20,9 @@ const teamFields = z
       .refine((labels) => new Set(labels).size === labels.length),
   })
   .strict();
-export const TeamExecutionPolicySchema = teamFields.refine(
-  (p) => p.l2EscalationMinutes > p.l1EscalationMinutes,
-  'L2 升级宽限必须大于 L1',
-);
+export const TeamExecutionPolicySchema = teamFields
+  .extend({ defaultEnvTemplateId: teamFields.shape.defaultEnvTemplateId.default(null) })
+  .refine((p) => p.l2EscalationMinutes > p.l1EscalationMinutes, 'L2 升级宽限必须大于 L1');
 export const UpdateTeamExecutionPolicySchema = teamFields
   .partial()
   .extend({ maxPendingDecisions: positive.optional() })
@@ -30,6 +30,7 @@ export const UpdateTeamExecutionPolicySchema = teamFields
 export type TeamExecutionPolicy = z.infer<typeof TeamExecutionPolicySchema>;
 export const DEFAULT_TEAM_EXECUTION_POLICY: TeamExecutionPolicy = {
   teamMaxConcurrency: null,
+  defaultEnvTemplateId: null,
   defaultPriority: 'P2',
   budgetDowngradeExemptP1: true,
   l1EscalationMinutes: 30,
@@ -39,7 +40,9 @@ export const DEFAULT_TEAM_EXECUTION_POLICY: TeamExecutionPolicy = {
 export interface TeamExecutionPolicyResponse {
   policy: TeamExecutionPolicy & { inheritsTeamMaxConcurrency: boolean; effectiveTeamMaxConcurrency: number };
   pendingDecisionLimit: { maxPendingDecisions: number; memberCount: number; defaultMaxPendingDecisions: number };
-  orgBaseline: OrgExecutionBaseline;
+  orgBaseline: OrgExecutionBaseline & {
+    envTemplates: { id: string; templateCode?: string; name: string; version: number; executorChain: string[] }[];
+  };
   canEditPendingLimit: boolean;
   effective?: {
     l1EscalationMinutes: number;

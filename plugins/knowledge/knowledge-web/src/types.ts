@@ -99,7 +99,7 @@ export interface RepoSettingView {
   readonly provider?: RepositoryProvider;
   readonly teamId?: string;
   readonly defaultProcessTemplateId?: string | null;
-  readonly defaultEnvTemplateId?: string;
+  readonly defaultEnvTemplateId?: string | null;
   readonly repo: string;
   readonly teamName: string;
   readonly defaultProcessTemplateKey: string;
@@ -149,7 +149,7 @@ export interface RepositoryConfiguration {
   repo: string;
   teamId: string;
   defaultProcessTemplateId?: string | null;
-  defaultEnvTemplateId?: string;
+  defaultEnvTemplateId?: string | null;
   integrationId?: string;
   autoMergeOnExternalApproval?: boolean;
   autonomyLevel: KnowledgeAutonomyLevel;

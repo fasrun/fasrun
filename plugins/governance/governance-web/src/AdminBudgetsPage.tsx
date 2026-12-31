@@ -1,12 +1,26 @@
 // C6 Budgets & Costs Page: Hierarchical budgets, warn_only/hard_limit, parent>=child validation, personal subscription zero-money display (SF-8 T011, D-9, R-governance-001, TC-UI-006).
 import { Fragment, useState, type FormEvent } from 'react';
 import type { BudgetMode, BudgetScopeType } from '@fasrun/plugin-governance-common';
-import { AlertTriangle, Button, CheckCircle2, Info, Input, Select } from '@fasrun/ui';
+import { AlertTriangle, Button, CheckCircle2, Alert, Input, Select, SlideOverDrawer } from '@fasrun/ui';
 import type { BudgetPolicyView } from './types.js';
 import { XINGHE_BUDGET_POLICIES } from './xinghe-governance-data.js';
 
 export interface AdminBudgetsPageProps {
   readonly team?: boolean;
+  readonly orgId?: string;
+  readonly orgName?: string;
+  readonly teamId?: string | null;
+  readonly teamName?: string | null;
+  readonly teams?: readonly { teamId: string; name: string }[];
+  readonly orgBudget?: Pick<BudgetPolicyView, 'id' | 'scopeLabel' | 'monthlyLimitUsd'>;
+  readonly onCreatePolicy?: (input: {
+    scopeType: Exclude<BudgetScopeType, 'member'>;
+    scopeRefId: string;
+    parentPolicyId: string | null;
+    monthlyLimitUsd: number;
+    warnThresholdPct: number;
+    mode: BudgetMode;
+  }) => void | Promise<void>;
   readonly policies?: readonly BudgetPolicyView[];
   readonly readOnlyReason?: string;
   readonly canManageBudgets?: boolean;
@@ -32,18 +46,46 @@ function formatUsd(amount: number): string {
   return `$${amount.toFixed(2)}`;
 }
 
-export function AdminBudgetsPage({
-  team,
-  policies: initialPolicies,
-  readOnlyReason,
-  canManageBudgets = true,
-  onUpdatePolicy,
-}: AdminBudgetsPageProps) {
+function validateBudget(limit: string, warning: string) {
+  if (!Number.isInteger(Number(warning)) || Number(warning) < 1 || Number(warning) > 100)
+    return '预警阈值必须为 1 到 100 的整数。';
+  if (!Number.isFinite(Number(limit)) || Number(limit) <= 0) return '月度预算上限必须为大于 0 的有效美元数值。';
+  return '';
+}
+
+export function AdminBudgetsPage(props: AdminBudgetsPageProps) {
+  const {
+    team,
+    policies: initialPolicies,
+    readOnlyReason,
+    canManageBudgets = true,
+    onUpdatePolicy,
+    onCreatePolicy,
+  } = props;
+  const [creating, setCreating] = useState(false);
   const [localPolicies, setLocalPolicies] = useState<readonly BudgetPolicyView[]>(
     initialPolicies ?? XINGHE_BUDGET_POLICIES,
   );
   const policies = initialPolicies ?? localPolicies;
 
+  const orgBudget = props.orgBudget ?? policies.find((p) => p.scopeType === 'organization');
+  const createButton = (empty = false) =>
+    canManageBudgets &&
+    onCreatePolicy && (
+      <Button
+        variant="primary"
+        disabled={saving}
+        data-testid={empty ? 'c6-setup-team' : 'c6-create'}
+        onClick={() => {
+          setEditingId(null);
+          setValidationError(null);
+          setSavedMessage(null);
+          setCreating(true);
+        }}
+      >
+        {empty ? '为当前团队设置预算' : '+ 新增预算策略'}
+      </Button>
+    );
   const [editingId, setEditingId] = useState<string | null>(null);
   const [limitDraft, setLimitDraft] = useState<string>('');
   const [modeDraft, setModeDraft] = useState<BudgetMode>('warn_only');
@@ -64,19 +106,17 @@ export function AdminBudgetsPage({
   const handleSaveEdit = async (event: FormEvent, policy: BudgetPolicyView) => {
     event.preventDefault();
     if (saving) return;
-    if (!Number.isInteger(Number(warning)) || Number(warning) < 1 || Number(warning) > 100) {
-      setValidationError('预警阈值必须为 1 到 100 的整数。');
+    const error = validateBudget(limitDraft, warning);
+    if (error) {
+      setValidationError(error);
       return;
     }
     const parsed = Number(limitDraft);
-    if (!Number.isFinite(parsed) || parsed <= 0) {
-      setValidationError('月度预算上限必须为大于 0 的有效美元数值。');
-      return;
-    }
 
     // Strict hierarchical rule: child limit MUST NOT exceed parent limit (R-governance-001.S1)
-    if (policy.parentPolicyId) {
-      const parent = policies.find((p) => p.id === policy.parentPolicyId);
+    if (policy.parentPolicyId || policy.scopeType === 'team') {
+      const parent =
+        policies.find((p) => p.id === policy.parentPolicyId) ?? (policy.scopeType === 'team' ? orgBudget : undefined);
       if (parent && parsed > parent.monthlyLimitUsd) {
         setValidationError(
           `分层预算校验拦截：${policy.scopeLabel} 上限（${formatUsd(parsed)}）不可高于上级「${parent.scopeLabel}」上限（${formatUsd(parent.monthlyLimitUsd)}）。`,
@@ -145,11 +185,26 @@ export function AdminBudgetsPage({
             仅查看
           </span>
         )}
+        <div style={{ marginLeft: 'auto' }}>{createButton()}</div>
       </header>
-      <p className="ep-note">
-        <Info size={16} aria-hidden="true" />
+      {creating && canManageBudgets && onCreatePolicy && (
+        <BudgetCreateDrawer
+          key={props.teamId ?? props.orgId}
+          {...props}
+          policies={policies}
+          {...(orgBudget ? { orgBudget } : {})}
+          onCreatePolicy={onCreatePolicy}
+          close={() => setCreating(false)}
+        />
+      )}
+      <Alert className="ep-note">
         治理视角：配置组织、团队与项目的分层预算红线、自动降级与超限放行策略。个人订阅独立统计，不计入金额。
-      </p>
+      </Alert>
+      {team && orgBudget && (
+        <div>
+          上级组织预算上限：<strong>{formatUsd(orgBudget.monthlyLimitUsd)}</strong>
+        </div>
+      )}
       {savedMessage ? (
         <div
           role="status"
@@ -204,7 +259,7 @@ export function AdminBudgetsPage({
           <tbody>
             {!policies.length && (
               <tr>
-                <td colSpan={6}>当前范围尚无预算策略。</td>
+                <td colSpan={6}>当前范围尚无预算策略。{team && createButton(true)}</td>
               </tr>
             )}
             {policies.map((policy) => (
@@ -314,3 +369,236 @@ const inputStyle: React.CSSProperties = {
   color: 'var(--fasrun-color-text-primary)',
   fontSize: '13px',
 };
+
+function BudgetCreateDrawer({
+  team,
+  teamId,
+  teamName,
+  orgId,
+  orgName,
+  orgBudget,
+  teams = [],
+  policies,
+  onCreatePolicy,
+  close,
+}: AdminBudgetsPageProps &
+  Required<Pick<AdminBudgetsPageProps, 'policies' | 'onCreatePolicy'>> & { close: () => void }) {
+  const teamPolicies = policies.filter((p) => p.scopeType === 'team');
+  const current = teamPolicies.find((p) => p.scopeRefId === teamId);
+  const available = teams.filter((t) => !teamPolicies.some((p) => p.scopeRefId === t.teamId));
+  const [scope, setScope] = useState<'organization' | 'team' | 'project'>(
+    team ? (current ? 'project' : 'team') : orgBudget ? 'team' : 'organization',
+  );
+  const [selected, setSelected] = useState(available[0]?.teamId ?? '');
+  const [parentId, setParentId] = useState('');
+  const [project, setProject] = useState('');
+  const [limit, setLimit] = useState<string>();
+  const [warning, setWarning] = useState('80');
+  const [mode, setMode] = useState<BudgetMode>('warn_only');
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState('');
+  const owner = team ? current : teamPolicies.find((p) => p.id === parentId);
+  const parent = scope === 'organization' ? undefined : scope === 'project' && owner ? owner : orgBudget;
+  const target = scope === 'organization' ? orgId : scope === 'team' ? (team ? teamId : selected) : project.trim();
+  const capLabel = owner && scope === 'project' ? '团队' : '组织';
+  const full = scope === 'team' && !team && available.length === 0;
+  const duplicate = policies.some(
+    (p) => p.scopeType === scope && (p.scopeRefId === target || (scope === 'project' && p.scopeLabel === target)),
+  );
+  const invalid = full
+    ? '所有团队均已配置预算，请在表格中调整限额。'
+    : scope !== 'organization' && !parent
+      ? '请先设置组织预算策略。'
+      : duplicate
+        ? '该对象已配置预算，请在表格中调整限额。'
+        : parent && Number(limit) > parent.monthlyLimitUsd
+          ? '月度预算不得超过' + capLabel + '上限 ' + formatUsd(parent.monthlyLimitUsd) + '。'
+          : validateBudget(limit ?? '', warning);
+  async function create(event: FormEvent) {
+    event.preventDefault();
+    if (!target || invalid || saving) return;
+    setSaving(true);
+    try {
+      await onCreatePolicy({
+        scopeType: scope,
+        scopeRefId: target,
+        parentPolicyId: parent?.id ?? null,
+        monthlyLimitUsd: Number(limit),
+        warnThresholdPct: Number(warning),
+        mode,
+      });
+      close();
+    } catch (e) {
+      setError(e instanceof Error ? e.message : '创建失败，请重试。');
+      setSaving(false);
+    }
+  }
+  return (
+    <SlideOverDrawer title="新增预算策略" size="detail" onClose={close} closeDisabled={saving}>
+      <form className="ext-form" noValidate onSubmit={(e) => void create(e)} onChange={() => setError('')}>
+        <label>
+          范围
+          {team || !orgBudget ? (
+            <Input readOnly value={SCOPE_LABELS[scope]} />
+          ) : (
+            <Select
+              aria-label="范围"
+              value={scope}
+              disabled={saving}
+              onValueChange={(v) => {
+                setScope(v === 'team' ? 'team' : 'project');
+                setError('');
+              }}
+            >
+              <option value="team">团队级</option>
+              <option value="project">项目级</option>
+            </Select>
+          )}
+        </label>
+        {scope === 'organization' && (
+          <label>
+            配额对象
+            <Input readOnly value={orgName ?? orgId ?? ''} />
+          </label>
+        )}
+        {scope === 'team' && !full && (
+          <label>
+            配额对象
+            {team ? (
+              <Input readOnly value={teamName ?? teamId ?? ''} />
+            ) : (
+              <Select
+                aria-label="配额对象"
+                value={selected}
+                disabled={saving}
+                onValueChange={(v) => {
+                  setSelected(v);
+                  setError('');
+                }}
+              >
+                {available.map((t) => (
+                  <option key={t.teamId} value={t.teamId}>
+                    {t.name}
+                  </option>
+                ))}
+              </Select>
+            )}
+          </label>
+        )}
+        {scope === 'project' && (
+          <>
+            <label>
+              上级预算
+              {team ? (
+                <Input readOnly value={owner?.scopeLabel ?? ''} />
+              ) : (
+                <Select
+                  aria-label="上级预算"
+                  value={parentId}
+                  disabled={saving}
+                  onValueChange={(v) => {
+                    setParentId(v);
+                    setError('');
+                  }}
+                >
+                  <option value="">组织预算（{orgName}）</option>
+                  {teamPolicies.map((p) => (
+                    <option key={p.id} value={p.id}>
+                      {p.scopeLabel}
+                    </option>
+                  ))}
+                </Select>
+              )}
+            </label>
+            <label>
+              项目 / 仓库标识
+              <Input
+                data-testid="c6-create-project"
+                required
+                maxLength={200}
+                disabled={saving}
+                placeholder="owner/repo"
+                value={project}
+                onChange={(e) => setProject(e.target.value)}
+              />
+            </label>
+          </>
+        )}
+        {!full && (
+          <>
+            <label>
+              月度上限（USD）
+              <Input
+                data-testid="c6-create-limit"
+                type="number"
+                required
+                min={0.01}
+                step={0.01}
+                max={parent?.monthlyLimitUsd}
+                disabled={saving}
+                value={limit ?? ''}
+                onChange={(e) => setLimit(e.target.value)}
+              />
+            </label>
+            {parent && (
+              <small>
+                不得超过{capLabel}上限 {formatUsd(parent.monthlyLimitUsd)}
+              </small>
+            )}
+            <label>
+              预警阈值（%）
+              <Input
+                type="number"
+                required
+                min={1}
+                max={100}
+                disabled={saving}
+                value={warning}
+                onChange={(e) => setWarning(e.target.value)}
+              />
+            </label>
+            <label>
+              超限模式
+              <Select
+                aria-label="超限模式"
+                value={mode}
+                disabled={saving}
+                onValueChange={(v) => {
+                  setMode(v as BudgetMode);
+                  setError('');
+                }}
+              >
+                <option value="warn_only">{MODE_LABELS.warn_only}</option>
+                <option value="hard_limit">{MODE_LABELS.hard_limit}</option>
+              </Select>
+            </label>
+          </>
+        )}
+        {(error ||
+          (invalid &&
+            (full ||
+              limit !== undefined ||
+              warning !== '80' ||
+              (!parent && scope !== 'organization') ||
+              duplicate))) && (
+          <div role="alert" style={{ color: 'var(--fasrun-color-danger)' }}>
+            {error || invalid}
+          </div>
+        )}
+        <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 10 }}>
+          <Button type="button" disabled={saving} onClick={close}>
+            取消
+          </Button>
+          <Button
+            type="submit"
+            variant="primary"
+            data-testid="c6-create-submit"
+            disabled={saving || !!invalid || !target}
+          >
+            创建预算策略
+          </Button>
+        </div>
+      </form>
+    </SlideOverDrawer>
+  );
+}

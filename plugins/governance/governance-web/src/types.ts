@@ -10,6 +10,7 @@ import type {
 } from '@fasrun/plugin-governance-common';
 
 export interface BudgetPolicyView {
+  readonly scopeRefId?: string;
   readonly id: string;
   readonly orgId: string;
   readonly scopeType: BudgetScopeType;

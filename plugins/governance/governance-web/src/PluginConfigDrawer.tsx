@@ -1,7 +1,7 @@
 import { PluginSync, syncPlugin } from './PluginSync.js';
 import { PluginSecretField, type GatewayRef } from './PluginSecretField.js';
 import { useEffect, useState } from 'react';
-import { Button, SlideOverDrawer } from '@fasrun/ui';
+import { Button, Textarea, Loading, SlideOverDrawer } from '@fasrun/ui';
 import type {
   PluginConfigRecord,
   PluginInstallationRecord,
@@ -188,7 +188,11 @@ export function PluginConfigDrawer({
         )}
         {warning && <small>{warning}</small>}
         {error && <div role="alert">{error}</div>}
-        {!ref ? <p>请先选择团队或输入项目 ID。</p> : !config && api && !error ? <p>正在读取配置…</p> : null}
+        {!ref ? (
+          <p>请先选择团队或输入项目 ID。</p>
+        ) : !config && api && !error ? (
+          <Loading label="正在读取配置…" />
+        ) : null}
         {config &&
           fields.map((f) => {
             const value = draft[f.key] ?? config.effectiveValues[f.key] ?? f.defaultValue ?? '';
@@ -219,7 +223,8 @@ export function PluginConfigDrawer({
                       ))}
                     </select>
                   ) : f.key === 'quickLinks' || f.type === 'string_array' ? (
-                    <textarea
+                    <Textarea
+                      clearable
                       {...props}
                       rows={4}
                       value={Array.isArray(value) ? value.join('\n') : valueText}

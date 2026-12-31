@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { Button, Info, NumberInput } from '@fasrun/ui';
+import { Button, Alert, Switch, NumberInput } from '@fasrun/ui';
 import {
   OrganizationExecutionPolicySchema,
   type OrganizationExecutionPolicy as Policy,
@@ -118,10 +118,9 @@ export function OrgExecutionPolicyPage({ api, navigate, notify, markDirty }: Org
           ))}
         </nav>
       </header>
-      <p className="ep-note">
-        <Info size={16} />
+      <Alert className="ep-note">
         配置全组织执行红线、默认参数与链路留存。各团队可在组织红线内微调，实时运维请前往工作台。
-      </p>
+      </Alert>
       {!api ? (
         <p>请连接服务后查看组织执行策略</p>
       ) : data && draft && versions ? (
@@ -148,9 +147,7 @@ export function OrgExecutionPolicyPage({ api, navigate, notify, markDirty }: Org
               {numberInput('budgetDowngradeThresholdPct', '月度预算降级阈值（%）', 50, 100)}
               <small>允许 50%–100%，仅按团队 API 费用计算。</small>
               <label>
-                <input
-                  type="checkbox"
-                  role="switch"
+                <Switch
                   checked={draft.allowP1BudgetExempt}
                   onChange={(ev) => change({ allowP1BudgetExempt: ev.target.checked })}
                 />

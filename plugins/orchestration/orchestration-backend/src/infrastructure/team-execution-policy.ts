@@ -51,6 +51,7 @@ export function createMemoryTeamExecutionPolicyRepository(): ReturnType<typeof c
       const previous = rows.get(key(input.orgId, input.teamId));
       const row = {
         ...input,
+        defaultEnvTemplateId: input.defaultEnvTemplateId ?? null,
         id: previous?.id ?? newId('tep'),
         createdAt: previous?.createdAt ?? new Date(),
         createdBy: previous?.createdBy ?? input.updatedByMemberId ?? 'system',

@@ -24,7 +24,7 @@ import {
   type OrchestrationActions,
   type ProactiveObservationRecord,
 } from '@fasrun/plugin-orchestration-web';
-import { Button, Dialog, ConfirmDialog, SlideOverDrawer } from '@fasrun/ui';
+import { Button, Dialog, ConfirmDialog, Loading, SlideOverDrawer } from '@fasrun/ui';
 import type { PortalAuthSession } from '../auth.js';
 import {
   TodoConflict,
@@ -1146,7 +1146,7 @@ export function TenantWorks({
           {!detailId || !canView || lookup?.id === detailId ? (
             <p role="alert">找不到该工作或无权查看。</p>
           ) : (
-            <p role="status">正在加载工作详情…</p>
+            <Loading direction="vertical" size={32} label="正在加载工作详情…" />
           )}
         </SlideOverDrawer>
       )}

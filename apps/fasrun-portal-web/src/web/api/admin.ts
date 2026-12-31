@@ -9,6 +9,7 @@ import type {
 } from '@fasrun/plugin-orchestration-web';
 import type {
   BudgetPolicyView,
+  AdminBudgetsPageProps,
   GovernanceAuditEventView,
   AdminPluginsPageProps,
   PluginInstallationRecord,
@@ -71,6 +72,7 @@ type Write = <T>(url: string, body: object, method: 'POST' | 'PATCH' | 'PUT' | '
 
 export interface AdminData {
   directory?: DirectoryData;
+  budgetContext?: Pick<AdminBudgetsPageProps, 'orgId' | 'orgName' | 'teamId' | 'teamName' | 'teams' | 'orgBudget'>;
   budgets?: (BudgetPolicyView & { scopeRefId: string; currency?: string })[];
   events?: GovernanceAuditEventView[];
   proactive?: AdminProactiveWorkPageProps;
@@ -275,23 +277,44 @@ export async function adminData(
     }
     case '/admin/budgets': {
       if (!permissions.has('cost.view')) break;
-      const { items } = await get<{
+      const { items, organizationCap } = await get<{
+        organizationCap?: { id: string; monthlyLimit: number; currency: string };
         items: (Pick<
           BudgetPolicyView,
           'teamApiSpendUsd' | 'teamApiCallCount' | 'personalSubscriptionCallCount' | 'personalSubscriptionTokens'
-        > & { policy: BudgetPolicyView & { monthlyLimit: number; scopeRefId: string } })[];
+        > & { policy: BudgetPolicyView & { monthlyLimit: number; scopeRefId: string }; scopeLabel?: string })[];
       }>(governance + 'budgets');
+      const rows = items.filter(({ policy }) => policy.orgId === orgId);
+      const org =
+        organizationCap ??
+        rows.find(({ policy }) => policy.scopeType === 'organization' && policy.scopeRefId === orgId)?.policy;
+      const currentTeam = rows.find(
+        ({ policy }) => policy.scopeType === 'team' && policy.scopeRefId === teamId,
+      )?.policy;
+      const rank = { organization: 0, team: 1, project: 2, member: 3 };
       return {
-        budgets: items
+        budgetContext: {
+          orgId,
+          orgName: session.orgName,
+          teamId,
+          teamName: session.teamName,
+          teams: teams.map(({ teamId, name }) => ({ teamId, name })),
+          ...(org ? { orgBudget: { id: org.id, scopeLabel: session.orgName, monthlyLimitUsd: org.monthlyLimit } } : {}),
+        },
+        budgets: rows
           .filter(
-            ({ policy: p }) => p.orgId === orgId && (!teamId || (p.scopeType === 'team' && p.scopeRefId === teamId)),
+            ({ policy: p }) =>
+              !teamId ||
+              p === currentTeam ||
+              (p.scopeType === 'project' && !!currentTeam?.id && p.parentPolicyId === currentTeam.id),
           )
-          .map(({ policy: p, ...usage }) => ({
+          .map(({ policy: p, scopeLabel, ...usage }) => ({
             ...p,
             ...usage,
-            scopeLabel: label(p.scopeRefId),
+            scopeLabel: scopeLabel ?? label(p.scopeRefId),
             monthlyLimitUsd: p.monthlyLimit,
-          })),
+          }))
+          .sort((a, b) => rank[a.scopeType] - rank[b.scopeType] || a.scopeLabel.localeCompare(b.scopeLabel, 'zh-CN')),
       };
     }
     case '/admin/audit': {

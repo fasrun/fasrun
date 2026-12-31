@@ -8,6 +8,7 @@ import {
 import { useEffect, useRef, useState } from 'react';
 import {
   Input,
+  Loading,
   UserAvatar,
   ArrowRight,
   Button,
@@ -389,7 +390,7 @@ export function ProfileCenter(props: Props) {
           {t('重新加载个人设置', 'Reload settings', '重新載入個人設定')}
         </Button>
       )}
-      {loading && !data && <div role="status">{t('正在加载…', 'Loading…', '載入中…')}</div>}
+      {loading && !data && <Loading label={t('正在加载…', 'Loading…', '載入中…')} />}
       {tab === 'profile' && (
         <>
           <section className="pc-card" data-testid="settings-tab-profile">

@@ -1,3 +1,4 @@
+import { resolveWorkEnvironment } from './work-environment.js';
 import type { registerGithubOAuth } from './github-oauth.js';
 import { entryTitle, type TodoItem } from '@fasrun/plugin-entry-common';
 import { runDelivery, sandboxLabel, specTasks } from './work-context.js';
@@ -999,9 +1000,7 @@ export function createWorkLifecycle(deps: Deps) {
         }
 
         const setting = await knowledge.getRepoSetting(orgId, repo);
-        const template = setting?.defaultEnvTemplateId
-          ? await env.findEnvTemplateById(orgId, setting.defaultEnvTemplateId)
-          : (await env.listEnvTemplates(orgId))[0];
+        const template = await resolveWorkEnvironment(env, orch, orgId, work!.teamId, setting?.defaultEnvTemplateId);
         const requested = routeConfig.executor;
         const configured = template?.executorChain ?? [];
         // Keep the template's retry limits. An explicit model must never move to another provider.

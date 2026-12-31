@@ -141,16 +141,7 @@
   box-shadow: var(--shadow-modal);
 }
 .fr-intro-guide .intro-track {
-  height: 3.5px;
-  background: var(--tint);
   flex: none;
-}
-.intro-track > div {
-  height: 100%;
-  background: var(--accent);
-}
-.intro-track > div[data-complete='true'] {
-  background: var(--success);
 }
 .fr-intro-guide header {
   padding: 15px 18px 12px;
@@ -293,9 +284,6 @@
 @media (prefers-reduced-motion: no-preference) {
   :is(.fr-shell [data-guide-target], .fr-shell[data-guide-create] [data-testid='home-quick-create']):after {
     animation: fr-intro-pulse 1.8s ease-in-out infinite;
-  }
-  .intro-track > div {
-    transition: width 0.2s ease;
   }
 }
 @keyframes fr-intro-pulse {

@@ -458,6 +458,7 @@ function teamStrategy(canEdit: boolean) {
   const result: TeamExecutionPolicyResponse = {
     policy: {
       teamMaxConcurrency: null,
+      defaultEnvTemplateId: null,
       defaultPriority: 'P2',
       budgetDowngradeExemptP1: true,
       l1EscalationMinutes: 30,
@@ -474,6 +475,9 @@ function teamStrategy(canEdit: boolean) {
       budgetDowngradeExemptP1: false,
     },
     orgBaseline: {
+      envTemplates: [
+        { id: 'env_test', name: '研发模板', templateCode: 'ENV-002', version: 2, executorChain: ['codex'] },
+      ],
       ...DEFAULT_ORGANIZATION_EXECUTION_POLICY,
       orgMaxConcurrency: 8,
       allowP1BudgetExempt: false,
@@ -523,6 +527,26 @@ async function advance(ms = 500) {
     await vi.advanceTimersByTimeAsync(ms);
   });
 }
+it('saves the team template and restores live organization inheritance on group reset', async () => {
+  const data = teamStrategy(true);
+  data.policy.preferredNodeLabels = [];
+  const { save } = await renderTeamStrategy(data);
+  save.mockResolvedValueOnce({ ...data, policy: { ...data.policy, defaultEnvTemplateId: 'env_test' } });
+  const picker = el.querySelector<HTMLButtonElement>('#ep-template')!;
+  expect(picker.textContent).toContain('继承组织默认');
+  act(() => picker.click());
+  const template = [...el.querySelectorAll<HTMLElement>('[role=option]')].find((o) =>
+    o.textContent?.includes('研发模板（ENV-002 · v2）'),
+  );
+  act(() => template!.click());
+  await advance();
+  expect(save).toHaveBeenCalledWith('a', { defaultEnvTemplateId: 'env_test' });
+  act(() => el.querySelector<HTMLButtonElement>('[aria-label="重置并发与队列默认值"]')!.click());
+  await advance();
+  expect(save).toHaveBeenLastCalledWith('a', { defaultEnvTemplateId: null });
+  expect(picker.textContent).toContain('继承组织默认');
+});
+
 it('filters priorities without saving search text and commits only a confirmed choice', async () => {
   const { save } = await renderTeamStrategy(teamStrategy(true));
   const priority = el.querySelector<HTMLInputElement>('#ep-priority')!;

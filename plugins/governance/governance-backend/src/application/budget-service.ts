@@ -164,6 +164,20 @@ export function createGovernanceBudgetService(options: CreateGovernanceBudgetSer
       const parsed = UpsertBudgetPolicyInputSchema.parse(input.payload);
       const existingPolicies = await options.repository.listBudgetPolicies(input.orgId);
 
+      const existingSelf = existingPolicies.find(
+        (p) => p.scopeType === parsed.scopeType && p.scopeRefId === parsed.scopeRefId,
+      );
+      if (parsed.scopeType === 'project' && input.canManageProject) {
+        const parents = new Set([parsed.parentPolicyId]);
+        if (existingSelf) parents.add(existingSelf.parentPolicyId);
+        for (const id of parents) {
+          const parent = existingPolicies.find((p) => p.id === id);
+          if (!(await input.canManageProject(parent?.scopeType === 'team' ? parent.scopeRefId : null))) {
+            throw new FasrunError(ErrorCodes.FORBIDDEN, '无权管理该团队的项目预算');
+          }
+        }
+      }
+
       // 1. Validate explicit parentPolicyId hierarchy and limit bound
       let resolvedParent: BudgetPolicyRecord | undefined;
       if (parsed.parentPolicyId) {
@@ -201,9 +215,6 @@ export function createGovernanceBudgetService(options: CreateGovernanceBudgetSer
       }
 
       // 2. Also ensure reducing a parent budget does not fall below existing child policies linked to it
-      const existingSelf = existingPolicies.find(
-        (p) => p.scopeType === parsed.scopeType && p.scopeRefId === parsed.scopeRefId,
-      );
       if (existingSelf) {
         const exceedingChild = existingPolicies.find(
           (child) => child.parentPolicyId === existingSelf.id && child.monthlyLimit > parsed.monthlyLimit,

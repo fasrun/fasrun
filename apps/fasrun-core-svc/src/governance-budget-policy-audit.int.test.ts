@@ -265,14 +265,28 @@ describe('Governance Budgets, Dual-Control Security Policies & Audit Query/Expor
     expect(orgBudgetRes.statusCode).toBe(200);
     const orgPolicy = orgBudgetRes.json<{ policy: BudgetPolicyRecord }>().policy;
 
+    const budgetPath = '/api/governance/v1/budgets';
+    const scopedBudgetHeaders = { authorization: 'Bearer tok-budget', 'x-fasrun-team-id': teamA.id };
+    const postBudget = (payload: Record<string, unknown>, team: string = teamA.id) =>
+      host.backend.server.inject({
+        method: 'POST',
+        url: budgetPath,
+        headers: { ...scopedBudgetHeaders, 'x-fasrun-team-id': team },
+        payload,
+      });
+    const cap = { id: orgPolicy.id, monthlyLimit: 1000, currency: 'USD' };
+    const empty = await host.backend.server.inject({ url: budgetPath, headers: scopedBudgetHeaders });
+    expect(empty.json()).toEqual({ items: [], count: 0, organizationCap: cap });
+    const excess = await postBudget({ scopeType: 'team', scopeRefId: teamA.id, monthlyLimit: 1001 });
+    expect(excess.statusCode, excess.body).toBe(422);
+    expect(excess.json()).toMatchObject({ detail: expect.stringContaining('上级预算') as unknown });
     const teamBudgetRes = await host.backend.server.inject({
       method: 'POST',
       url: '/api/governance/v1/budgets',
-      headers: { authorization: 'Bearer tok-budget' },
+      headers: scopedBudgetHeaders,
       payload: {
         scopeType: 'team',
         scopeRefId: teamA.id,
-        parentPolicyId: orgPolicy.id,
         currency: 'USD',
         monthlyLimit: 300,
         mode: 'hard_limit',
@@ -284,6 +298,38 @@ describe('Governance Budgets, Dual-Control Security Policies & Audit Query/Expor
     expect(teamBudgetRes.statusCode).toBe(200);
     const teamPolicy = teamBudgetRes.json<{ policy: BudgetPolicyRecord }>().policy;
 
+    expect(teamPolicy.parentPolicyId).toBe(orgPolicy.id);
+    const another = await postBudget({ scopeType: 'team', scopeRefId: otherTeam.id, monthlyLimit: 250 }, otherTeam.id);
+    expect(another.statusCode, another.body).toBe(200);
+    const otherPolicy = another.json<{ policy: BudgetPolicyRecord }>().policy;
+    const project = {
+      scopeType: 'project',
+      scopeRefId: 'owner/repo',
+      parentPolicyId: teamPolicy.id,
+      monthlyLimit: 150,
+    };
+    const created = await postBudget(project);
+    expect(created.statusCode, created.body).toBe(200);
+    const child = created.json<{ policy: BudgetPolicyRecord }>().policy;
+    expect(child).toMatchObject(project);
+    expect((await postBudget({ ...project, monthlyLimit: 301 })).statusCode).toBe(422);
+    expect((await postBudget({ scopeType: 'team', scopeRefId: teamA.id, monthlyLimit: 149 })).statusCode).toBe(422);
+    const otherProject = { ...project, scopeRefId: 'other/repo', parentPolicyId: otherPolicy.id };
+    expect((await postBudget(otherProject, otherTeam.id)).statusCode).toBe(200);
+    expect((await postBudget(otherProject)).statusCode).toBe(403);
+    expect((await postBudget({ ...otherProject, parentPolicyId: teamPolicy.id })).statusCode).toBe(403);
+    expect((await postBudget({ ...project, parentPolicyId: orgPolicy.id })).statusCode).toBe(403);
+    const scoped = await host.backend.server.inject({ url: budgetPath, headers: scopedBudgetHeaders });
+    expect(
+      scoped
+        .json<{ items: BudgetUsageSummary[] }>()
+        .items.map((r) => r.policy.id)
+        .sort(),
+    ).toEqual([child.id, teamPolicy.id].sort());
+    expect(scoped.json()).toMatchObject({ count: 2, organizationCap: cap });
+    expect(scoped.body).not.toContain(otherTeam.id);
+    expect(scoped.body).not.toContain(otherPolicy.id);
+    expect(scoped.body).not.toContain('other/repo');
     // Project exceeding parent team budget ($400 > $300) MUST return 422
     const invalidChildRes = await host.backend.server.inject({
       method: 'POST',

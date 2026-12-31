@@ -221,7 +221,7 @@ export function RepositoryEditor({
           autonomyLevel: level,
           ...approvalSetting,
           defaultProcessTemplateId: process || null,
-          ...(env ? { defaultEnvTemplateId: env } : {}),
+          defaultEnvTemplateId: env || null,
           ...(id && !item ? { integrationId: id } : {}),
         },
         !!item,
@@ -604,9 +604,9 @@ export function RepositoryEditor({
                         onValueChange={remember('env')}
                         name="defaultEnvTemplateId"
                         className="field-select"
-                        value={draft.env ?? item?.defaultEnvTemplateId ?? environments[0]?.id ?? ''}
+                        value={draft.env ?? item?.defaultEnvTemplateId ?? ''}
                       >
-                        {!environments.length && <option value="">{msg('默认环境')}</option>}
+                        <option value="">{msg('继承团队默认')}</option>
                         {item?.defaultEnvTemplateId &&
                           !environments.some((e) => e.id === item.defaultEnvTemplateId) && (
                             <option value={item.defaultEnvTemplateId}>{item.defaultEnvTemplateName}</option>

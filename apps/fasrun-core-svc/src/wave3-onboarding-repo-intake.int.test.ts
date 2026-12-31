@@ -1021,9 +1021,52 @@ it('TC-ONB-001 bootstraps isolated tenants, pins GitHub specs and admits direct 
       memberId,
       422,
     );
+    const strategyPath = 'orchestration/v1/teams/' + teamId + '/execution-policy';
+    const customEnv = await core.environmentRepository.createEnvTemplate({
+      orgId,
+      createdBy: memberId,
+      template: {
+        name: '团队环境',
+        templateVersion: '1.0.0',
+        executorChain: [{ executor: 'agy', maxAttempts: 2 }],
+        callModePreference: 'personal_first',
+        allowApiFallback: false,
+        requiredLabels: { node: '24' },
+        allowedDomains: [],
+        allowedModels: [],
+        allowedTools: [],
+        preHooks: [],
+        postHooks: [],
+        timeoutSeconds: 3270,
+      },
+    });
+    expect(await request(strategyPath)).toMatchObject({
+      policy: { defaultEnvTemplateId: null },
+      orgBaseline: {
+        envTemplates: expect.arrayContaining([
+          expect.objectContaining({ id: customEnv.id, executorChain: ['agy'] }),
+        ]) as unknown,
+      },
+    });
+    await request(strategyPath, { defaultEnvTemplateId: customEnv.id });
+    await request(strategyPath, { teamMaxConcurrency: null });
+    expect(await request(strategyPath)).toMatchObject({ policy: { defaultEnvTemplateId: customEnv.id } });
     expect(await request('knowledge/v1/repos/connect', { repo, integrationId: id, teamId })).toMatchObject({
       specCount: 1,
+      effectiveEnvTemplateId: customEnv.id,
     });
+    expect((await knowledge.getRepoSetting(orgId, repo))?.defaultEnvTemplateId).toBeNull();
+    const workOptions = 'orchestration/v1/work-create-options?' + new URLSearchParams({ teamId, repo }).toString();
+    expect(await request(workOptions)).toMatchObject({ executorKey: 'agy' });
+    const boundRepos = async (id: string) =>
+      (await request<{ items: { id: string; referencedRepos: string[] }[] }>('environment/v1/templates')).items.find(
+        (row) => row.id === id,
+      )?.referencedRepos;
+    expect(await boundRepos(customEnv.id)).toContain(repo);
+    await request(strategyPath, { defaultEnvTemplateId: null });
+    expect(await request(workOptions)).toMatchObject({ executorKey: envs[0]!.executorChain[0]!.executor });
+    expect(await boundRepos(envs[0]!.id)).toContain(repo);
+    expect(await boundRepos(customEnv.id)).not.toContain(repo);
     await request('knowledge/v1/repos/sync', { repo });
     expect((await request<{ readOnly: boolean }>('knowledge/v1/fasfile?repo=' + repo)).readOnly).toBe(true);
     expect(JSON.stringify(await request('spec/v1/current?repo=' + repo))).toContain('R-orders-001');
@@ -1795,7 +1838,7 @@ it('TC-ONB-001 bootstraps isolated tenants, pins GitHub specs and admits direct 
       const failureDispatches: Record<string, unknown>[] = [];
       let attempts = 0;
       const frames: string[] = [];
-      const executorFrames = new Map<string, { executor: unknown; model: unknown }>();
+      const executorFrames = new Map<string, { executor: unknown; model: unknown; timeoutMs: unknown }>();
       const deliver = {
         linesChanged: 1,
         commitSha,
@@ -1898,7 +1941,11 @@ it('TC-ONB-001 bootstraps isolated tenants, pins GitHub specs and admits direct 
           }
           send('log', { text: 'test log token=should-be-hidden' });
           if (frame.payload.executorKey === 'agy') {
-            executorFrames.set(String(workId), { executor: frame.payload.executorKey, model: frame.payload.model });
+            executorFrames.set(String(workId), {
+              executor: frame.payload.executorKey,
+              model: frame.payload.model,
+              timeoutMs: frame.payload.timeoutMs,
+            });
             return;
           }
           if (workId === failedWork) {
@@ -2515,11 +2562,17 @@ it('TC-ONB-001 bootstraps isolated tenants, pins GitHub specs and admits direct 
           expect(await context(created.work.id)).toMatchObject({ planned: { executor } });
           await request(works + '/' + created.work.id + '/cancel', {});
         }
+        await request(strategyPath, { defaultEnvTemplateId: customEnv.id });
         const agy = (await request<{ work: { id: string } }>(works, pinExecutor(nodeId, 'agy'), memberId, 201)).work.id;
         await resolveGate(agy, 'waiting_input', 'confirm');
         await resolveGate(agy, 'spec_review', 'approve');
         await vi.waitFor(
-          () => expect(executorFrames.get(agy)).toEqual({ executor: 'agy', model: 'gemini-4-neon-medium' }),
+          () =>
+            expect(executorFrames.get(agy)).toEqual({
+              executor: 'agy',
+              model: 'gemini-4-neon-medium',
+              timeoutMs: 3270000,
+            }),
           {
             timeout: 5000,
           },
@@ -2532,6 +2585,7 @@ it('TC-ONB-001 bootstraps isolated tenants, pins GitHub specs and admits direct 
           reasoningEffort: null,
         });
         await request(works + '/' + agy + '/cancel', {});
+        await request(strategyPath, { defaultEnvTemplateId: null });
         expect(issued).toBe(7);
         expect(revoked.size).toBe(issued);
         expect(receivedKeys).toEqual(new Set([...revoked].map((id) => 'fixture-' + id)));
@@ -3734,6 +3788,8 @@ it('TC-ONB-001 bootstraps isolated tenants, pins GitHub specs and admits direct 
     const credentials = { username: 'reader', token };
     const otherTemplates = await createEnvironmentRepository(database).listEnvTemplates(other);
     expect(otherTemplates).toHaveLength(4);
+    await request(strategyPath, { defaultEnvTemplateId: otherTemplates[0]!.id }, memberId, 422);
+    await request(strategyPath, { defaultEnvTemplateId: newId('env') }, memberId, 422);
     expect(otherTemplates.some((t) => envs.some((e) => e.id === t.id))).toBe(false);
     await request(integrations + 'custom', { ...credentials, repo: 'untrusted.example.test/org/repo' }, memberId, 422);
     await request(

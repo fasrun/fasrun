@@ -1,3 +1,4 @@
+import { resolveEffectiveEnvTemplateId, resolveWorkEnvironment } from './work-environment.js';
 import type { ExternalContextItem } from '@fasrun/plugin-knowledge-common';
 import { matchesCodeMapExcludedPath } from '@fasrun/plugin-knowledge-backend';
 import { wrapUntrustedAssistantContext } from '@fasrun/plugin-entry-common';
@@ -2382,6 +2383,15 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
   }
   const governanceBudgetService: BudgetEvaluator = {
     ...budgetPolicies,
+    upsertBudgetPolicy(input) {
+      // Keep parent checks and writes in one transaction, including simultaneous team/project changes.
+      return withOrganizationLock(governanceDb, input.orgId, 'budget-policies', (db) =>
+        createGovernanceBudgetService({
+          repository: createGovernanceRepository(db('governance')),
+          audit,
+        }).upsertBudgetPolicy(input),
+      );
+    },
     async decideBudgetRelease(input) {
       const release = await commitRelease(input);
       if (release.status === 'approved') await wakeApproved(release);
@@ -2523,8 +2533,9 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
     },
     releaseTeams,
     canDecideRelease,
-    canManageBudget: async (request, kind, id) => {
-      const team = kind === 'team' ? id : null;
+    budgetProjects: (orgId) => knowledgeRepo.listRepoSettings(orgId),
+    canManageBudget: async (request, kind, id, parentTeamId) => {
+      const team = kind === 'team' ? id : (parentTeamId ?? null);
       if (
         team &&
         !(await identityDirectoryRepo.listTeams(request.fasrunPrincipal!.orgId)).some(
@@ -4825,9 +4836,13 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
     environmentId: string | null,
     nodes: Awaited<ReturnType<typeof environmentRepository.listNodes>>,
   ) {
-    const template = environmentId
-      ? await environmentRepository.findEnvTemplateById(orgId, environmentId)
-      : (await environmentRepository.listEnvTemplates(orgId))[0];
+    const template = await resolveWorkEnvironment(
+      environmentRepository,
+      orchestrationRepository,
+      orgId,
+      teamId,
+      environmentId,
+    );
     const orgModels = await allowedWorkModels({ orgId, teamId, projectId });
     const policy = launchModelPolicy(template, orgModels);
     const versionPolicy = await resolveOrgVersionPolicy(orgId);
@@ -6771,10 +6786,19 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
         (team && (team !== teamId || (previous?.teamId && team !== previous.teamId)))
       )
         throw new FasrunError(ErrorCodes.FORBIDDEN, '团队范围不匹配');
-      const environments = await environmentRepository.listEnvTemplates(orgId);
-      const defaultEnvTemplateId = input.defaultEnvTemplateId ?? previous?.defaultEnvTemplateId ?? environments[0]?.id;
-      if (!defaultEnvTemplateId || !environments.some((e) => e.id === defaultEnvTemplateId))
-        throw new FasrunError(ErrorCodes.VALIDATION_FAILED, '环境模板无效');
+      // Persist only explicit overrides. A null binding follows future team default changes.
+      const defaultEnvTemplateId =
+        input.defaultEnvTemplateId === undefined
+          ? (previous?.defaultEnvTemplateId ?? null)
+          : input.defaultEnvTemplateId;
+      const effective = await resolveWorkEnvironment(
+        environmentRepository,
+        orchestrationRepository,
+        orgId,
+        teamId,
+        defaultEnvTemplateId,
+      );
+      if (!effective) throw new FasrunError(ErrorCodes.VALIDATION_FAILED, '环境模板无效');
       const defaultProcessTemplateId = input.defaultProcessTemplateId ?? null;
       const autonomyLevel = input.autonomyLevel ?? previous?.autonomyLevel ?? 'L1';
       const snapshot = await github<GithubSnapshot>(orgId, actorId, { action: 'snapshot', id: integration.id, repo });
@@ -6850,7 +6874,14 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
           });
         }
         await createConnectStoreRepository(db('connect')).rememberProbeRepository(integration, repo);
-        return { setting, specCount, branch, traceVerified: !!testTraces, commitSha: cached.commitSha };
+        return {
+          setting,
+          effectiveEnvTemplateId: effective.id,
+          specCount,
+          branch,
+          traceVerified: !!testTraces,
+          commitSha: cached.commitSha,
+        };
       });
     },
   });
@@ -8392,10 +8423,12 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
           )
         )
           return reply.status(403).send({ status: 403, code: 'identity.forbidden' });
-        const [templates, repos] = await Promise.all([
+        const [templates, repos, policies] = await Promise.all([
           environmentRepository.listEnvTemplates(orgId),
           knowledgeService.listRepoSettings(orgId),
+          orchestrationRepository.listTeamExecutionPolicies(orgId),
         ]);
+        const defaults = new Map(policies.map((p) => [p.teamId, p.defaultEnvTemplateId]));
         return {
           items: templates.map((t) => ({
             templateCode: t.templateCode,
@@ -8419,7 +8452,15 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
             networkEgressPolicy: t.allowedDomains.join('、') || '—',
             updatedAt: t.updatedAt,
             referencedRepos: repos
-              .filter((r) => (!teamId || r.teamId === teamId) && r.defaultEnvTemplateId === t.id)
+              .filter(
+                (r) =>
+                  (!teamId || r.teamId === teamId) &&
+                  resolveEffectiveEnvTemplateId(
+                    r.defaultEnvTemplateId,
+                    r.teamId && defaults.get(r.teamId),
+                    templates[0]?.id,
+                  ) === t.id,
+              )
               .map((r) => r.repo),
           })),
         };
@@ -10346,10 +10387,11 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
           repo: typeof orchestrationRepository,
           entry: typeof entryRepository,
         ): Promise<TeamExecutionPolicyResponse> => {
-          const [row, limit, orgBaseline] = await Promise.all([
+          const [row, limit, orgBaseline, templates] = await Promise.all([
             repo.getTeamExecutionPolicy(orgId, teamId),
             entry.getTeamPendingLimit(orgId, teamId),
             orgBaselineFor(orgId, repo),
+            environmentRepository.listEnvTemplates(orgId),
           ]);
           const policy = policyFields(
             row ?? {
@@ -10371,7 +10413,16 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
               defaultMaxPendingDecisions,
               maxPendingDecisions,
             },
-            orgBaseline,
+            orgBaseline: {
+              ...orgBaseline,
+              envTemplates: templates.map(({ id, name, version, templateCode, executorChain }) => ({
+                id,
+                name,
+                version,
+                ...(templateCode ? { templateCode } : {}),
+                executorChain: executorChain.map((entry) => entry.executor),
+              })),
+            },
             canEditPendingLimit,
             effective: {
               ...effectiveTeamEscalations(row, orgBaseline),
@@ -10397,6 +10448,11 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
           const entry = createEntryTodoNotificationRepository(db('entry'), resolveWorkSeq);
           const before = await read(repo, entry);
           const org = before.orgBaseline;
+          if (
+            changes.defaultEnvTemplateId != null &&
+            !org.envTemplates.some((t) => t.id === changes.defaultEnvTemplateId)
+          )
+            return { error: '请选择当前组织可用的环境模板' };
           if (changes.teamMaxConcurrency != null && changes.teamMaxConcurrency > org.orgMaxConcurrency)
             return { error: '团队最大并发数不得超过组织上限 ' + org.orgMaxConcurrency };
           if (
@@ -10444,6 +10500,7 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
   }
   function policyFields({
     teamMaxConcurrency,
+    defaultEnvTemplateId,
     defaultPriority,
     budgetDowngradeExemptP1,
     l1EscalationMinutes,
@@ -10452,6 +10509,7 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
   }: TeamExecutionPolicy) {
     return {
       teamMaxConcurrency,
+      defaultEnvTemplateId,
       defaultPriority,
       budgetDowngradeExemptP1,
       l1EscalationMinutes,
@@ -10697,9 +10755,13 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
         knowledgeRepo.getRepoSetting(work.orgId, work.repo),
       ]);
       if (!auth || revoked || !binding || binding.teamId !== work.teamId) return;
-      const template = binding.defaultEnvTemplateId
-        ? await environmentRepository.findEnvTemplateById(work.orgId, binding.defaultEnvTemplateId)
-        : (await environmentRepository.listEnvTemplates(work.orgId))[0];
+      const template = await resolveWorkEnvironment(
+        environmentRepository,
+        orchestrationRepository,
+        work.orgId,
+        work.teamId,
+        binding.defaultEnvTemplateId,
+      );
       if (!template) return;
       return JSON.stringify([
         auth.policyVersion,

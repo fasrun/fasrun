@@ -1,6 +1,6 @@
 import type { MemberOptions } from '@fasrun/plugin-identity-common';
 import { LanguageSwitch } from './PortalLanguage.js';
-import { Dialog, Button, Check, X } from '@fasrun/ui';
+import { Progress as LinearProgress, Dialog, Button, Check, X } from '@fasrun/ui';
 import { useState, useEffect, useRef, useCallback } from 'react';
 import { profileApi, platformApi } from '../api/portal-api.js';
 type Progress = NonNullable<MemberOptions['onboarding']>;
@@ -272,9 +272,7 @@ export function GettingStarted({
   if (!g.mode) return null;
   return (
     <aside className="fr-intro fr-intro-guide" aria-label="工作台启航向导">
-      <div className="intro-track">
-        <div style={{ width: g.done.length * 25 + '%' }} />
-      </div>
+      <LinearProgress aria-label="工作台启航向导进度" value={g.done.length * 25} className="intro-track" />
       <header className="intro-row">
         <h2>工作台启航向导</h2>
         <span className="intro-chip">{g.done.length}/4</span>

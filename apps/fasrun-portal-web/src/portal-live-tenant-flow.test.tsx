@@ -154,6 +154,8 @@ it.each(['light', 'dark'] as const)(
     let pending = true;
     let pendingRelease = true;
     const savedBudgets: object[] = [];
+    let newTeamBudget = false;
+    const createdBudgets = new Map<string, object>();
     let todoKind = 'waiting_input';
     let conflict = false;
     let traceFailure = false;
@@ -260,9 +262,20 @@ it.each(['light', 'dark'] as const)(
         )
           return respond({ items: [] });
         if (path.endsWith('/budgets') && options.method === 'POST') {
+          if (newTeamBudget) {
+            expect(new Headers(options.headers).get('x-fasrun-admin-team-id')).toBe('team-a');
+            createdBudgets.set(body['scopeType']!, {
+              policy: { id: 'created-' + body['scopeType'], orgId: 'org-a', ...body },
+            });
+          }
           savedBudgets.push(body);
           return respond({ policy: body });
         }
+        if (path.endsWith('/budgets') && newTeamBudget)
+          return respond({
+            organizationCap: { id: 'quota-org', monthlyLimit: 500, currency: 'USD' },
+            items: [...createdBudgets.values()].reverse(),
+          });
         if (path.endsWith('/budgets'))
           return respond({
             items: [
@@ -1197,6 +1210,7 @@ it.each(['light', 'dark'] as const)(
       await render('/admin/team/execution-policy');
       expect(nav()).toEqual(expected);
       expect(get('page-admin-execution-policy')?.textContent).toContain('团队最大并发数');
+      expect(get('page-admin-execution-policy')?.querySelector('a[href="/admin/env-templates"]')).toBeTruthy();
       const priority = el.querySelector<HTMLInputElement>('#ep-priority')!;
       const policyRequests = called.length;
       act(() => priority.click());
@@ -1246,6 +1260,59 @@ it.each(['light', 'dark'] as const)(
           warnThresholdPct: 80,
         });
       }
+      newTeamBudget = true;
+      await render('/admin/team/budgets');
+      expect(get('page-admin-budgets')?.textContent).toContain('上级组织预算上限：$500.00');
+      expect(get('c6-setup-team')?.textContent).toBe('为当前团队设置预算');
+      const budgetField = (key: string, value: string) => {
+        const field = document.querySelector<HTMLInputElement>('[data-testid=c6-' + key + ']')!;
+        act(() => {
+          Reflect.set(HTMLInputElement.prototype, 'value', value, field);
+          field.dispatchEvent(new Event('input', { bubbles: true }));
+        });
+      };
+      const createButton = () => document.querySelector<HTMLButtonElement>('[data-testid=c6-create-submit]');
+      await press(get('c6-setup-team'));
+      budgetField('create-limit', '501');
+      expect(createButton()?.disabled).toBe(true);
+      budgetField('create-limit', '200');
+      await press(createButton());
+      expect(savedBudgets.at(-1)).toEqual({
+        scopeType: 'team',
+        scopeRefId: 'team-a',
+        parentPolicyId: 'quota-org',
+        currency: 'USD',
+        monthlyLimit: 200,
+        mode: 'warn_only',
+        warnThresholdPct: 80,
+        hardThresholdPct: 100,
+      });
+      expect(get('toast-stack')?.textContent).toContain('预算策略已创建');
+      expect(get('c6-policy-row-created-team')?.textContent).toContain('$200.00');
+      await press(get('c6-create'));
+      budgetField('create-project', 'owner/orders');
+      budgetField('create-limit', '201');
+      expect(createButton()?.disabled).toBe(true);
+      budgetField('create-limit', '100');
+      await press(createButton());
+      expect(savedBudgets.at(-1)).toMatchObject({
+        scopeType: 'project',
+        scopeRefId: 'owner/orders',
+        parentPolicyId: 'created-team',
+        monthlyLimit: 100,
+      });
+      expect(get('c6-policy-row-created-project')?.textContent).toContain('owner/orders');
+      await press(get('c6-edit-btn-created-team'));
+      budgetField('limit-input-created-team', '90');
+      await press(get('c6-save-btn-created-team'));
+      expect(get('c6-validation-error')?.textContent).toContain('不可低于');
+      budgetField('limit-input-created-team', '550');
+      await press(get('c6-save-btn-created-team'));
+      expect(get('c6-validation-error')?.textContent).toContain('不可高于');
+      budgetField('limit-input-created-team', '220');
+      await press(get('c6-save-btn-created-team'));
+      expect(get('c6-policy-row-created-team')?.textContent).toContain('$220.00');
+      newTeamBudget = false;
       await render('/admin/members');
       expect(el.querySelector('[data-testid=page-admin-members]')?.textContent).toContain('真实成员');
       expect(el.querySelector('[data-testid=page-admin-members]')?.textContent).toContain('邀请成员');

@@ -1,6 +1,6 @@
 // C11 Execution Environments & Templates Admin Page (SF-8 T011, D-9, R-entry-009, TC-UI-006).
 import { useState } from 'react';
-import { Input, Button, Card, CostDisplay, Layers, ShieldCheck, TabularNumber, Terminal } from '@fasrun/ui';
+import { Input, Button, Card, CostDisplay, Alert, ShieldCheck, TabularNumber, Terminal } from '@fasrun/ui';
 
 type ModelConfig = {
   executorChain: { executor: string; maxAttempts: number; model?: string; reasoningEffort?: string }[];
@@ -99,6 +99,10 @@ function TemplateModels({
     </form>
   );
 }
+function localTimestamp(raw: string) {
+  const date = new Date(raw);
+  return Number.isNaN(date.getTime()) ? raw : date.toLocaleString('zh-CN', { hour12: false });
+}
 export interface EnvTemplateAdminItem {
   modelConfig?: ModelConfig;
   saveModels?: (config: ModelConfig) => Promise<void>;
@@ -177,28 +181,14 @@ export function AdminEnvTemplatesPage({ orgName, templates, onBumpTemplateVersio
           gap: '12px',
         }}
       >
-        <div>
-          <h1
-            style={{
-              margin: 0,
-              fontSize: '20px',
-              fontWeight: 700,
-              display: 'inline-flex',
-              alignItems: 'center',
-              gap: '8px',
-            }}
-          >
-            <Layers size={20} aria-hidden="true" />
-            <span>执行环境与模板</span>
-          </h1>
-          <p style={{ margin: '4px 0 0', fontSize: '13px', color: 'var(--fasrun-color-text-secondary)' }}>
-            {orgName} · 统一维护 Agent 执行链、模型调用方式、沙箱与出站策略，以及版本引用关系
-          </p>
-        </div>
+        <h1 style={{ margin: 0, fontSize: '20px', fontWeight: 700 }}>执行环境与模板</h1>
         <span style={{ fontSize: '12px', color: 'var(--fasrun-color-text-muted)' }}>
           共 <TabularNumber value={templates.length} /> 套环境模板
         </span>
       </header>
+      <Alert className="ep-note">
+        {orgName} · 统一维护 Agent 执行链、模型调用方式、沙箱与出站策略，以及版本引用关系
+      </Alert>
 
       {savedNotice ? (
         <div
@@ -252,9 +242,20 @@ export function AdminEnvTemplatesPage({ orgName, templates, onBumpTemplateVersio
                     }}
                   >
                     <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '6px' }}>
-                      <strong style={{ fontSize: '13px' }}>{tpl.name}</strong>{' '}
-                      <code title={tpl.id}>{tpl.templateCode}</code>
-                      <span style={{ fontSize: '11px', fontFamily: 'var(--fasrun-font-mono)' }}>v{tpl.version}</span>
+                      <strong style={{ fontSize: '13px', minWidth: 0, overflowWrap: 'anywhere' }}>{tpl.name}</strong>
+                      <span
+                        style={{
+                          display: 'inline-flex',
+                          gap: 6,
+                          alignItems: 'baseline',
+                          whiteSpace: 'nowrap',
+                          flexShrink: 0,
+                          fontSize: '12px',
+                          fontFamily: 'var(--fasrun-font-mono)',
+                        }}
+                      >
+                        <code title={tpl.id}>{tpl.templateCode}</code>v{tpl.version}
+                      </span>
                     </div>
                     <span style={{ fontSize: '11px', color: 'var(--fasrun-color-text-muted)' }}>
                       引用仓库 {tpl.referencedRepos.length} 个 · {tpl.executorChain.join(' → ')}
@@ -269,7 +270,7 @@ export function AdminEnvTemplatesPage({ orgName, templates, onBumpTemplateVersio
         {selected ? (
           <Card
             title={`${selected.name}（v${selected.version}）`}
-            subtitle={`模板标识：${selected.templateCode ?? '—'} · 最近更新：${selected.updatedAt}`}
+            subtitle={`模板标识：${selected.templateCode ?? '—'} · 最近更新：${localTimestamp(selected.updatedAt)}`}
             testId="env-template-detail"
             actions={
               <Button

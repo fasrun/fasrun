@@ -138,18 +138,6 @@
   color: var(--brand-600, #225ee7);
   cursor: pointer;
 }
-.ep-note {
-  display: grid;
-  grid-template-columns: auto minmax(0, 1fr);
-  align-items: center;
-  gap: 10px;
-  font-size: 14px;
-  padding: 11px 14px;
-  border: 1px solid var(--fasrun-border-default);
-  border-left: 3px solid var(--brand-600, #225ee7);
-  margin: 0;
-  border-radius: 3px;
-}
 .ep-policy .ep-grid {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -346,7 +334,7 @@
 .ep-policy fieldset .ep-link {
   justify-self: start;
 }
-.ep-policy :is(input:not([type='checkbox'], [data-fr-input='embedded']), .ep-tags button) {
+.ep-policy input:not([type='checkbox'], [data-fr-input='embedded']) {
   padding: 5px 9px;
   color: inherit;
   background: var(--fasrun-bg-surface);
@@ -869,4 +857,16 @@
   .ext-catalog article {
     grid-column: 1/-1;
   }
+}
+
+[data-testid='env-template-detail'] > header {
+  flex-wrap: wrap;
+}
+[data-testid='env-template-detail'] > header > div:first-child {
+  min-width: 0;
+  flex: 1 1 260px;
+}
+[data-testid='env-template-detail'] > header p {
+  white-space: normal;
+  overflow-wrap: anywhere;
 }

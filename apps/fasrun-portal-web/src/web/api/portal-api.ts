@@ -219,7 +219,7 @@ export interface Repository {
   repo: string;
   teamId: string;
   defaultProcessTemplateId: string | null;
-  defaultEnvTemplateId: string;
+  defaultEnvTemplateId: string | null;
   updatedAt: string;
   autoMergeOnExternalApproval?: boolean;
   autonomyLevel: KnowledgeWebStateSnapshot['orgMaxAutonomyLevel'];

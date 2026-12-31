@@ -144,6 +144,7 @@ import {
   TopProgressBar,
   ToastStack,
   SystemBanner,
+  Badge,
   Button,
   Clock,
   ConfirmDialog,
@@ -422,20 +423,6 @@ function LiveAbout({ home }: { home: () => void }) {
       </section>
     );
   return about ? <AboutFasrunPage about={about} /> : <PageSkeleton path="/about" />;
-}
-
-function SidebarBadge({ count, testId, className }: { count: number; testId: string; className: string }) {
-  const overflow = count > 99;
-  return (
-    <span
-      className={className}
-      data-testid={testId}
-      data-empty={count === 0}
-      title={overflow ? String(count) : undefined}
-    >
-      {overflow ? '99+' : count}
-    </span>
-  );
 }
 
 function Workspace({
@@ -2217,7 +2204,18 @@ function Workspace({
         })),
       onCreateWorkSubmit: (values) => createWorkSubmitRef.current(values),
       getOrgExecutionPolicyProps: () => ({ notify, markDirty, ...(pageSession ? { api: configApi } : {}) }),
-      getExecutionPolicyProps: () => ({ toast, markDirty, ...(pageSession ? { api: configApi } : {}) }),
+      getExecutionPolicyProps: () => ({
+        toast,
+        markDirty,
+        ...(pageSession
+          ? {
+              api: configApi,
+              canViewTemplates: navigationPermissions(
+                adminRef.current.data?.permissions ?? pageSession.permissions,
+              ).has('env_template.view'),
+            }
+          : {}),
+      }),
       getProactiveProps: () => ({
         ...adminRef.current.data?.admin.proactive,
         notify,
@@ -2418,6 +2416,17 @@ function Workspace({
               canViewPlatformChain: false,
             }),
             getBudgetsProps: () => ({
+              ...adminRef.current.data?.admin.budgetContext,
+              onCreatePolicy: async ({ monthlyLimitUsd, ...policy }) => {
+                await configApi.saveBudget({
+                  ...policy,
+                  currency: 'USD',
+                  monthlyLimit: monthlyLimitUsd,
+                  hardThresholdPct: 100,
+                });
+                adminRef.current.refresh();
+                notify('预算策略已创建', 'success');
+              },
               team: !!pageSession.teamId,
               canManageBudgets: adminRef.current.data?.permissions.has('budget.manage') ?? false,
               onUpdatePolicy: async (id, changes) => {
@@ -3135,8 +3144,11 @@ function Workspace({
         <Icon size={16} strokeWidth={1.75} />
         <span className="nav-item-label">{label}</span>
         {showBadge && (
-          <SidebarBadge
+          <Badge
             count={badge}
+            max={99}
+            color={item.path === '/admin/plugins' && badge > 0 ? 'red' : 'gray'}
+            selected={active}
             className={item.path === '/admin/plugins' && badge > 0 ? 'nav-badge fr-alert-count' : 'nav-badge'}
             testId={'nav-badge-' + item.id}
           />
@@ -3379,7 +3391,7 @@ function Workspace({
             >
               <Bell size={16} />
               {unreadNotificationCount > 0 && (
-                <SidebarBadge className="notif-badge" count={unreadNotificationCount} testId="sidebar-unread-badge" />
+                <Badge className="notif-badge" count={unreadNotificationCount} testId="sidebar-unread-badge" />
               )}
             </button>
           )}

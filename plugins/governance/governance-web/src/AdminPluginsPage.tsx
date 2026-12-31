@@ -2,7 +2,7 @@ import type { SyncResult } from './PluginSync.js';
 import { PluginTable, PluginMeta, PluginIcon, manifestMeta } from './PluginTable.js';
 import type { SecretActions } from './PluginSecretField.js';
 import { useEffect, useState, useMemo } from 'react';
-import { Button, Check, Inbox, ConfirmDialog, Info, TabBar, SlideOverDrawer } from '@fasrun/ui';
+import { Button, Check, Inbox, ConfirmDialog, Alert, TabBar, SlideOverDrawer } from '@fasrun/ui';
 import type {
   PluginInstallationRecord as Installation,
   PluginReviewRequestRecord as Review,
@@ -258,13 +258,12 @@ export function AdminPluginsPage(props: AdminPluginsPageProps) {
           </Button>
         )}
       </header>
-      <p className="ep-note">
-        <Info size={16} />
+      <Alert className="ep-note">
         <span>
           管理 WASM 沙箱、独立容器 gRPC
           和受信任进程内插件。密钥仅保存接入网关引用名。新增权限须在收件箱完成独立安全审查和组织批准。
         </span>
-      </p>
+      </Alert>
       {count > 0 && (
         <p>
           当前有 {count} 项插件申请待审批 ·{' '}

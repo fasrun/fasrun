@@ -25,7 +25,13 @@ import { type PluginReadOptions, registerPluginGovernanceRoutes } from './plugin
 export interface RegisterGovernanceRoutesOptions extends PluginReadOptions {
   teamScope?: (request: FastifyRequest) => string | null | undefined;
   visibleTeams?: (request: FastifyRequest) => Promise<readonly string[] | undefined>;
-  canManageBudget?: (request: FastifyRequest, scopeType: string, scopeRefId: string) => Promise<boolean>;
+  budgetProjects?: (orgId: string) => Promise<readonly { id: string; repo: string; teamId?: string | null }[]>;
+  canManageBudget?: (
+    request: FastifyRequest,
+    scopeType: string,
+    scopeRefId: string,
+    parentTeamId?: string | null,
+  ) => Promise<boolean>;
   canDecideRelease?: (request: FastifyRequest, teamId: string | null) => Promise<boolean>;
   releaseTeams?: (
     orgId: string,
@@ -72,15 +78,22 @@ function sendGovernanceError(reply: FastifyReply, error: unknown): FastifyReply 
               ? 422
               : 500;
     const problemCode = typeof error.details?.['problemCode'] === 'string' ? error.details['problemCode'] : error.code;
+    const budgetErrors: Record<string, string> = {
+      'governance.budget_parent_not_found': '未找到上级预算策略，请刷新后重试。',
+      'governance.budget_invalid_hierarchy': '上级预算的范围必须大于当前预算范围。',
+      'governance.budget_exceeds_parent': '月度预算不得超过上级预算上限。',
+      'governance.budget_below_child': '月度预算不得低于已设置的下级预算上限。',
+    };
+    const detail = budgetErrors[problemCode] ?? error.message;
     return reply
       .status(status)
       .type('application/problem+json')
       .send({
         type: `https://fasrun.dev/errors/${problemCode}`,
-        title: error.message,
+        title: detail,
         status,
         code: problemCode,
-        detail: error.message,
+        detail,
       });
   }
   throw error;
@@ -96,7 +109,13 @@ export function registerGovernanceRoutes(server: FastifyInstance, options: Regis
     const teams = await options.visibleTeams?.(request);
     const includes = (id: string) =>
       !!id && (!selected || id === selected) && (!requested || requested === id) && (!teams || teams.includes(id));
-    return { includes, forbidden: !!requested && !includes(requested), orgWide: !teams && !selected && !requested };
+    const teamId = selected || requested;
+    return {
+      includes,
+      teamId,
+      forbidden: !!teamId && (!includes(teamId) || (!!requested && !includes(requested))),
+      orgWide: !teams && !teamId,
+    };
   }
   const denied = (reply: FastifyReply) => reply.status(403).send({ status: 403, code: 'identity.forbidden' });
   // --- Budgets (R-governance-001) ---
@@ -116,10 +135,35 @@ export function registerGovernanceRoutes(server: FastifyInstance, options: Regis
       if (!principal) return reply.status(401).send({ status: 401, code: 'identity.unauthorized' });
       const access = await budgetScope(request);
       if (access.forbidden) return denied(reply);
-      const items = (await options.budgetService.listBudgetUsageSummaries(principal.orgId)).filter(
-        ({ policy }) => access.orgWide || (policy.scopeType === 'team' && access.includes(policy.scopeRefId)),
+      const summaries = await options.budgetService.listBudgetUsageSummaries(principal.orgId);
+      const visible = new Set(
+        summaries
+          .filter(({ policy }) => policy.scopeType === 'team' && access.includes(policy.scopeRefId))
+          .map(({ policy }) => policy.id),
       );
-      return reply.status(200).send({ items, count: items.length });
+      const visibleItems = summaries.filter(
+        ({ policy }) =>
+          access.orgWide ||
+          visible.has(policy.id) ||
+          (policy.scopeType === 'project' && policy.parentPolicyId && visible.has(policy.parentPolicyId)),
+      );
+      const projects = visibleItems.some(({ policy }) => policy.scopeType === 'project')
+        ? await options.budgetProjects?.(principal.orgId)
+        : undefined;
+      const items = visibleItems.map((row) => {
+        const label = row.policy.scopeType === 'project' && projects?.find((p) => p.id === row.policy.scopeRefId)?.repo;
+        return label ? { ...row, scopeLabel: label } : row;
+      });
+      const org = summaries.find(
+        ({ policy }) => policy.scopeType === 'organization' && policy.scopeRefId === principal.orgId,
+      )?.policy;
+      return reply.status(200).send({
+        items,
+        count: items.length,
+        ...(access.teamId && org
+          ? { organizationCap: { id: org.id, monthlyLimit: org.monthlyLimit, currency: org.currency } }
+          : {}),
+      });
     },
   );
 
@@ -143,12 +187,33 @@ export function registerGovernanceRoutes(server: FastifyInstance, options: Regis
         if (
           access.forbidden ||
           (payload.scopeType === 'organization' && payload.scopeRefId !== principal.orgId) ||
-          (payload.scopeType === 'team' ? !access.includes(payload.scopeRefId) : !access.orgWide) ||
-          (options.canManageBudget && !(await options.canManageBudget(request, payload.scopeType, payload.scopeRefId)))
+          (payload.scopeType === 'team'
+            ? !access.includes(payload.scopeRefId)
+            : payload.scopeType !== 'project' && !access.orgWide) ||
+          (payload.scopeType !== 'project' &&
+            options.canManageBudget &&
+            !(await options.canManageBudget(request, payload.scopeType, payload.scopeRefId)))
         )
           return denied(reply);
+        // Runtime cost attribution uses the bound project ID even when the form accepts owner/repo.
+        payload.scopeRefId = payload.scopeRefId.trim();
+        if (!payload.scopeRefId) return reply.code(422).send({ detail: '请填写配额对象。' });
+        const project =
+          payload.scopeType === 'project'
+            ? (await options.budgetProjects?.(principal.orgId))?.find(
+                (p) => p.id === payload.scopeRefId || p.repo === payload.scopeRefId,
+              )
+            : undefined;
+        if (project) payload.scopeRefId = project.id;
         const policy = await options.budgetService.upsertBudgetPolicy({
           orgId: principal.orgId,
+          canManageProject: async (parentTeamId) => {
+            if (project?.teamId && parentTeamId && project.teamId !== parentTeamId) return false;
+            if (!access.orgWide && (!parentTeamId || !access.includes(parentTeamId))) return false;
+            return options.canManageBudget
+              ? options.canManageBudget(request, 'project', payload.scopeRefId, parentTeamId)
+              : true;
+          },
           payload,
           actorId: principal.memberId ?? principal.principalId,
           requestId: String(request.headers['x-request-id'] ?? newId('req')),
