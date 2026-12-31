@@ -221,7 +221,10 @@ describe('TC-UI-009: Admin Console M5 UI (C5 Plugins, C10 Proactive Work, C12 Me
   it('R-entry-010.S1 C12 blocks auto switch without observation records, allows with observations, and C13 renders M5 retention/funnel/intensity/attribution', () => {
     const c12 = renderApp(<PortalWorkbenchApp initialPath="/admin/merge-rules" rolePreset="org_admin" />);
     try {
-      expect(c12.container.querySelector('[data-testid="page-admin-merge-rules"]')).not.toBeNull();
+      const page = c12.container.querySelector('[data-testid="page-admin-merge-rules"]');
+      expect(page?.querySelector('h1')?.textContent).toBe('风险分级合并');
+      expect(page?.querySelector('h1 svg')).toBeNull();
+      expect(page?.querySelector('.ep-note')?.textContent).toContain('AI 评审意见永不计为人工批准');
       expect(c12.container.querySelector('[data-testid="c12-mandatory-guards-card"]')).not.toBeNull();
       expect(c12.container.querySelector('[data-testid="c12-assessment-row-204"]')?.textContent).toContain('自动放行');
       expect(c12.container.querySelector('[data-testid="c12-assessment-row-219"]')?.textContent).toContain('CI 配置');

@@ -1,15 +1,6 @@
 // C12 Risk-Tiered Auto-Merge Rules Page: risk threshold & extra high-risk paths, observe->auto guard requiring observation records, 5 mandatory manual-approval guards, and observation revert/defect tracking + recent auto-approved list (SF-9 T009, D-4, D-8, R-orchestration-012, R-entry-010, TC-UI-009).
 import { useState } from 'react';
-import {
-  Input,
-  AlertTriangle,
-  Button,
-  Card,
-  CheckCircle2,
-  GitPullRequest,
-  ShieldCheck,
-  TabularNumber,
-} from '@fasrun/ui';
+import { Input, AlertTriangle, Button, Card, CheckCircle2, Info, ShieldCheck, TabularNumber } from '@fasrun/ui';
 
 export type MergeRuleModeView = 'observe' | 'auto' | 'disabled';
 
@@ -227,24 +218,13 @@ export function AdminMergeRulesPage({
 
   return (
     <div data-testid="page-admin-merge-rules" style={{ display: 'grid', gap: 'var(--fasrun-space-4)' }}>
-      <header style={{ display: 'grid', gap: '4px' }}>
-        <h1
-          style={{
-            margin: 0,
-            fontSize: '20px',
-            fontWeight: 700,
-            display: 'inline-flex',
-            alignItems: 'center',
-            gap: '8px',
-          }}
-        >
-          <GitPullRequest size={20} aria-hidden="true" />
-          <span>风险分级合并</span>
-        </h1>
-        <p style={{ margin: 0, fontSize: '13px', color: 'var(--fasrun-color-text-secondary)' }}>
-          管理 {orgName} 的风险分级自动合并规则（确定性下限不可被 AI 调低，AI 评审意见永不计为人工批准）与观察可靠性追踪
-        </p>
+      <header>
+        <h1 style={{ margin: 0, fontSize: '20px', fontWeight: 700 }}>风险分级合并</h1>
       </header>
+      <p className="ep-note">
+        <Info size={16} aria-hidden="true" />
+        管理 {orgName} 的风险分级自动合并规则（确定性下限不可被 AI 调低，AI 评审意见永不计为人工批准）与观察可靠性追踪。
+      </p>
 
       {banner ? (
         <div
