@@ -3975,6 +3975,13 @@ it('opens review from a real assessment and resolves queue and escalation work I
     </>,
   );
   try {
+    const groups = container.querySelectorAll('[data-testid="page-admin-merge-rules"] section');
+    expect([...groups].map((group) => group.querySelector('h2')?.textContent)).toEqual([
+      '强制人工审批',
+      '风险分级合并规则（0）',
+      '风险评估与放行追踪',
+    ]);
+    expect(groups[1]?.textContent).toContain('暂无合并规则');
     act(() => container.querySelector<HTMLButtonElement>('[data-testid^=c12-assessment-row-] button')!.click());
     expect(navigate).toHaveBeenCalledWith('/works/detail?work=w%2Fa&tab=review');
     for (const [row, key] of [

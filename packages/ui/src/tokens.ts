@@ -338,6 +338,20 @@ span.fr-select-search:focus-within{border-color:var(--fasrun-brand-500);box-shad
 span.fr-select-search>input[role=combobox]{width:100%;height:100%;box-sizing:border-box;border:0;outline:none;box-shadow:none;color:inherit;background:transparent;padding:0 30px 0 10px;font:inherit;min-width:0}
 span.fr-select-search>svg{position:absolute;right:9px;pointer-events:none;color:var(--fasrun-color-text-muted)}
 span.fr-select-search>input[aria-expanded=true]+svg{color:var(--fasrun-brand-600);transform:rotate(180deg)}
+span.fr-select-search:hover:has(>input:enabled){border-color:var(--fasrun-brand-500)}
+span.fr-select-search:has(>input:disabled){background:var(--fasrun-bg-subtle);border-color:var(--fasrun-border-default);color:var(--fr-input-hint)}
+span.fr-select-search>input:disabled{cursor:not-allowed}
+span.fr-select-search>input::placeholder{color:var(--fr-input-hint);opacity:1}
+span.fr-select-search>input:disabled::placeholder{opacity:.6}
+span.fr-select-search:has(>input[aria-invalid=true]),button.fr-select[aria-invalid=true]{border-color:var(--fasrun-color-danger) !important}
+span.fr-select-search>svg.fr-execution-spinner,button.fr-select[role=combobox]>svg.fr-execution-spinner{color:var(--fasrun-brand-500)}
+span.fr-select-search:not(:has(>svg))>input[role=combobox]{padding-right:10px}
+span.fr-select-search:has(.fr-select-clear)>input[role=combobox]{padding-right:54px}
+span.fr-select-search:not(:has(>svg)):has(.fr-select-clear)>input[role=combobox]{padding-right:32px}
+.fr-select-clear{display:grid;place-items:center;position:absolute;right:6px;top:50%;transform:translateY(-50%);width:22px;height:24px;border:0;background:transparent;cursor:pointer;padding:0}
+.fr-select-search>svg~.fr-select-clear{right:29px}
+.fr-select-clear svg{padding:1px;border-radius:50%;color:var(--fasrun-bg-surface);background:var(--fr-input-hint)}
+.fr-select-clear:hover svg{background:var(--fasrun-color-text-secondary)}
 span.fr-select-list[role=listbox]{position:fixed;inset:auto;margin:0;box-sizing:border-box;padding:10px 0;border:1px solid var(--fasrun-border-subtle);border-radius:var(--fasrun-radius);z-index:1500;background:var(--fasrun-bg-surface);color:var(--fasrun-color-text-primary);box-shadow:var(--fasrun-shadow-md);font:400 14px/1.5 var(--fasrun-font-sans);overflow:auto;overscroll-behavior:contain;text-align:left}
 .fr-select-list [role=option]{display:flex;box-sizing:border-box;align-items:center;gap:6px;min-height:34px;padding:0 10px;cursor:pointer;overflow-wrap:anywhere}
 .fr-select-list [role=option]:is([data-active=true]:not([aria-selected=true]),:hover){background:var(--fasrun-bg-hover)}

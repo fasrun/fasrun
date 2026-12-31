@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { Button, Info } from '@fasrun/ui';
+import { Button, Info, NumberInput } from '@fasrun/ui';
 import {
   OrganizationExecutionPolicySchema,
   type OrganizationExecutionPolicy as Policy,
@@ -70,19 +70,18 @@ export function OrgExecutionPolicyPage({ api, navigate, notify, markDirty }: Org
   type NumericKey = { [K in keyof Policy]: Policy[K] extends number | null ? K : never }[keyof Policy];
   function numberInput(key: NumericKey, label: string, min: number, max: number) {
     return (
-      <label>
-        {label}
-        <input
-          type="number"
+      <div className="ep-number-row">
+        <label htmlFor={`ep-org-${key}`}>{label}</label>
+        <NumberInput
+          id={`ep-org-${key}`}
           min={min}
           max={max}
+          required={key !== 'maxPendingDecisionsCap'}
           placeholder={key === 'maxPendingDecisionsCap' ? '不限' : undefined}
-          value={draft?.[key] || ''}
-          onChange={(e) =>
-            change({ [key]: !e.target.value && key === 'maxPendingDecisionsCap' ? null : Number(e.target.value) })
-          }
+          value={draft?.[key] || null}
+          onValueChange={(value) => change({ [key]: key === 'maxPendingDecisionsCap' ? value : (value ?? 0) })}
         />
-      </label>
+      </div>
     );
   }
   const versions = data?.platformBaseline.nodeVersionPolicy;

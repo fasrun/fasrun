@@ -1,5 +1,5 @@
-import { type ReactNode, useEffect, useEffectEvent, useState } from 'react';
-import { Button, Info } from '@fasrun/ui';
+import { type ReactNode, useEffect, useEffectEvent, useRef, useState } from 'react';
+import { Button, Info, Input, NumberInput, Select, X } from '@fasrun/ui';
 import {
   DEFAULT_TEAM_EXECUTION_POLICY,
   UpdateTeamExecutionPolicySchema,
@@ -110,6 +110,62 @@ function PolicyRow({ label, htmlFor, children }: { label: string; htmlFor?: stri
     <div className="ep-row">
       {htmlFor ? <label htmlFor={htmlFor}>{label}</label> : <span>{label}</span>}
       <div className="ep-value">{children}</div>
+    </div>
+  );
+}
+
+const labelSeparator = /[\s,，、]+/;
+
+function NodeLabelInput({
+  value,
+  onChange,
+  onCommit,
+}: {
+  value: string;
+  onChange: (value: string) => void;
+  onCommit: () => void;
+}) {
+  const input = useRef<HTMLInputElement>(null);
+  const current = value.split(labelSeparator).at(-1) ?? '';
+  return (
+    <div
+      className="fr-input field-frame ep-label-input"
+      onBlur={(event) => {
+        if (!event.currentTarget.contains(event.relatedTarget)) onCommit();
+      }}
+    >
+      <Input
+        ref={input}
+        id="ep-labels"
+        type="text"
+        variant="embedded"
+        value={value}
+        aria-describedby="ep-label-count"
+        placeholder="linux、gpu、pay-runner"
+        onChange={(event) => onChange(event.target.value)}
+        onKeyDown={(event) => {
+          if (event.key === 'Enter' && !event.nativeEvent.isComposing) {
+            event.preventDefault();
+            onCommit();
+          }
+        }}
+      />
+      {value && (
+        <button
+          type="button"
+          aria-label="清空标签输入"
+          onMouseDown={(event) => event.preventDefault()}
+          onClick={() => {
+            input.current?.focus();
+            onChange('');
+          }}
+        >
+          <X size={11} aria-hidden="true" />
+        </button>
+      )}
+      <span className="fr-input-count" id="ep-label-count" title="每个标签最多 64 个字符，最多 32 个标签">
+        {Array.from(current).length}/64
+      </span>
     </div>
   );
 }
@@ -255,7 +311,7 @@ function TeamPolicyEditor({ teamId, api, navigate, markDirty, notify }: PolicyPr
   }
   function addTag() {
     if (!draft || !tag.trim()) return;
-    const labels = [...new Set([...draft.preferredNodeLabels, ...tag.split(/[\s,，]+/).filter(Boolean)])];
+    const labels = [...new Set([...draft.preferredNodeLabels, ...tag.split(labelSeparator).filter(Boolean)])];
     change('queue', { preferredNodeLabels: labels });
     setTag('');
   }
@@ -290,14 +346,14 @@ function TeamPolicyEditor({ teamId, api, navigate, markDirty, notify }: PolicyPr
             })}
           >
             <PolicyRow label="团队最大并发数" htmlFor="ep-concurrency">
-              <input
+              <NumberInput
                 id="ep-concurrency"
-                type="number"
+                required
                 min={1}
                 max={baseline.orgMaxConcurrency}
                 disabled={draft.teamMaxConcurrency === null}
-                value={(draft.teamMaxConcurrency ?? baseline.defaultTeamMaxConcurrency) || ''}
-                onChange={(e) => change('queue', { teamMaxConcurrency: Number(e.target.value) }, 500)}
+                value={(draft.teamMaxConcurrency ?? baseline.defaultTeamMaxConcurrency) || null}
+                onValueChange={(value) => change('queue', { teamMaxConcurrency: value ?? 0 }, 500)}
               />
               <label>
                 <input
@@ -318,32 +374,24 @@ function TeamPolicyEditor({ teamId, api, navigate, markDirty, notify }: PolicyPr
               {capped(data.policy.teamMaxConcurrency, data.policy.effectiveTeamMaxConcurrency)}
             </PolicyRow>
             <PolicyRow label="默认任务优先级" htmlFor="ep-priority">
-              <select
+              <Select
                 id="ep-priority"
+                className="ep-priority"
+                searchable
+                clearableSearch
+                required
+                placeholder="请选择"
+                disabled={!data.canEdit}
                 value={draft.defaultPriority}
-                onChange={(e) => change('queue', { defaultPriority: e.target.value as Form['defaultPriority'] })}
+                onValueChange={(value) => change('queue', { defaultPriority: value as Form['defaultPriority'] })}
               >
                 {['P1', 'P2', 'P3'].map((v) => (
                   <option key={v}>{v}</option>
                 ))}
-              </select>
+              </Select>
             </PolicyRow>
             <PolicyRow label="默认优选节点标签" htmlFor="ep-labels">
-              <input
-                id="ep-labels"
-                type="text"
-                value={tag}
-                placeholder="linux、gpu、pay-runner"
-                onChange={(e) => setTag(e.target.value)}
-                onBlur={addTag}
-                onKeyDown={(e) => {
-                  if (e.key === 'Enter' && !e.nativeEvent.isComposing) {
-                    e.preventDefault();
-                    addTag();
-                  }
-                }}
-              />
-
+              <NodeLabelInput value={tag} onChange={setTag} onCommit={addTag} />
               <div className="ep-tags">
                 {draft.preferredNodeLabels.map((v) => (
                   <button
@@ -370,15 +418,15 @@ function TeamPolicyEditor({ teamId, api, navigate, markDirty, notify }: PolicyPr
             })}
           >
             <PolicyRow label="待决定事项上限" htmlFor="ep-pending">
-              <input
+              <NumberInput
                 id="ep-pending"
-                type="number"
+                required
                 min={1}
                 disabled={!data.canEditPendingLimit}
                 max={baseline.maxPendingDecisionsCap ?? undefined}
-                value={draft.maxPendingDecisions || ''}
-                onChange={(e) => {
-                  if (data.canEditPendingLimit) change('pending', { maxPendingDecisions: Number(e.target.value) }, 500);
+                value={draft.maxPendingDecisions || null}
+                onValueChange={(value) => {
+                  if (data.canEditPendingLimit) change('pending', { maxPendingDecisions: value ?? 0 }, 500);
                 }}
               />
 
@@ -427,13 +475,13 @@ function TeamPolicyEditor({ teamId, api, navigate, markDirty, notify }: PolicyPr
             })}
           >
             <PolicyRow label="L1 升级宽限（分钟）" htmlFor="ep-l1">
-              <input
+              <NumberInput
                 id="ep-l1"
-                type="number"
+                required
                 min={5}
                 max={baseline.maxL1EscalationMinutes}
-                value={draft.l1EscalationMinutes || ''}
-                onChange={(e) => change('timeouts', { l1EscalationMinutes: Number(e.target.value) }, 500)}
+                value={draft.l1EscalationMinutes || null}
+                onValueChange={(value) => change('timeouts', { l1EscalationMinutes: value ?? 0 }, 500)}
               />
               <small>
                 组织默认 {baseline.defaultL1EscalationMinutes} 分钟，允许范围 5–{baseline.maxL1EscalationMinutes}{' '}
@@ -442,13 +490,14 @@ function TeamPolicyEditor({ teamId, api, navigate, markDirty, notify }: PolicyPr
               {capped(data.policy.l1EscalationMinutes, data.effective?.l1EscalationMinutes)}
             </PolicyRow>
             <PolicyRow label="L2 升级宽限（分钟）" htmlFor="ep-l2">
-              <input
+              <NumberInput
                 id="ep-l2"
-                type="number"
+                aria-invalid={draft.l2EscalationMinutes <= draft.l1EscalationMinutes}
+                required
                 min={5}
                 max={baseline.maxL2EscalationMinutes}
-                value={draft.l2EscalationMinutes || ''}
-                onChange={(e) => change('timeouts', { l2EscalationMinutes: Number(e.target.value) }, 500)}
+                value={draft.l2EscalationMinutes || null}
+                onValueChange={(value) => change('timeouts', { l2EscalationMinutes: value ?? 0 }, 500)}
               />
               <small>
                 组织默认 {baseline.defaultL2EscalationMinutes} 分钟，允许范围 5–{baseline.maxL2EscalationMinutes}{' '}

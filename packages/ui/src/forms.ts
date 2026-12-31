@@ -315,6 +315,41 @@ input[data-fr-input=decorated]:disabled,
   cursor: not-allowed;
 }
 .fr-input > input:disabled { cursor: not-allowed; }
+.fr-input.field-frame.fr-number-input {
+  padding-right: 0;
+  gap: 4px;
+}
+.fr-number-input > input { appearance: textfield; }
+.fr-number-input > input::-webkit-inner-spin-button,
+.fr-number-input > input::-webkit-outer-spin-button { appearance: none; margin: 0; }
+.fr-number-input:hover:not(:has(input:disabled, input:read-only)) {
+  border-color: var(--fasrun-brand-500, #2563eb);
+}
+.fr-number-input:has(input:enabled:invalid) { border-color: var(--fasrun-color-danger, #dc2626) !important; }
+.fr-number-steps {
+  flex: none;
+  display: grid;
+  grid-template-rows: repeat(2, minmax(0, 1fr));
+  width: 22px;
+  height: 100%;
+  border-left: 1px solid var(--fr-input-border);
+}
+.fr-number-steps button {
+  display: grid;
+  place-items: center;
+  margin: 0;
+  border: 0;
+  padding: 0;
+  background: transparent;
+  color: var(--fasrun-color-text-secondary, #575859);
+  cursor: pointer;
+}
+.fr-number-steps button:first-child svg { transform: rotate(180deg); }
+.fr-number-steps button + button { border-top: 1px solid var(--fr-input-border); }
+.fr-number-steps button:hover:enabled { color: var(--fasrun-brand-500, #2563eb); }
+.fr-number-steps button:disabled { color: var(--fr-input-hint); cursor: not-allowed; }
+.fr-number-steps button:disabled svg { opacity: .5; }
+.fr-number-input:has(input:disabled) { --fr-input-border: var(--fasrun-border-default, #dfe1e4); }
 input[data-fr-input=default][aria-invalid=true],
 .fr-input.field-frame:has(input[aria-invalid=true]) { border-color: var(--fasrun-color-danger, #dc2626) !important; }
 `;

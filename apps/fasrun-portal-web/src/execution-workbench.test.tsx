@@ -453,6 +453,67 @@ async function advance(ms = 500) {
     await vi.advanceTimersByTimeAsync(ms);
   });
 }
+it('filters priorities without saving search text and commits only a confirmed choice', async () => {
+  const { save } = await renderTeamStrategy(teamStrategy(true));
+  const priority = el.querySelector<HTMLInputElement>('#ep-priority')!;
+  const press = (key: string) =>
+    act(() => {
+      priority.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true }));
+    });
+  act(() => priority.focus());
+  inputPolicy('priority', 'p3');
+  expect(el.querySelector('[role=listbox]')?.textContent).toBe('P3');
+  act(() => el.querySelector<HTMLButtonElement>('.fr-select-clear')!.click());
+  expect(el.querySelectorAll('[role=option]')).toHaveLength(3);
+  expect(el.querySelector('[aria-selected=true]')?.textContent).toBe('P2');
+  press('Escape');
+  expect(priority.value).toBe('P2');
+  await advance();
+  expect(save).not.toHaveBeenCalled();
+  press('ArrowDown');
+  press('ArrowDown');
+  press('Enter');
+  await advance();
+  expect(save).toHaveBeenCalledExactlyOnceWith('a', { defaultPriority: 'P3' });
+});
+
+it('debounces policy stepper edits and disables inherited and unauthorized controls', async () => {
+  const { save } = await renderTeamStrategy(teamStrategy(true));
+  for (const id of ['ep-concurrency', 'ep-pending']) {
+    expect(el.querySelectorAll('button[aria-controls="' + id + '"]:disabled')).toHaveLength(2);
+  }
+  const up = el.querySelector<HTMLButtonElement>('button[aria-controls="ep-l1"][aria-label="增加"]')!;
+  act(() => up.click());
+  act(() => up.click());
+  await advance(499);
+  expect(save).not.toHaveBeenCalled();
+  await advance(1);
+  expect(save).toHaveBeenCalledExactlyOnceWith('a', { l1EscalationMinutes: 32 });
+});
+
+it('clears only the pending node label and commits separated labels when leaving the control', async () => {
+  const { save } = await renderTeamStrategy(teamStrategy(true));
+  const tag = inputPolicy('labels', 'AI');
+  const count = el.querySelector('#ep-label-count')!;
+  expect(count.textContent).toBe('2/64');
+  const clear = el.querySelector<HTMLButtonElement>('[aria-label="清空标签输入"]')!;
+  act(() => {
+    tag.focus();
+    clear.focus();
+    clear.click();
+  });
+  await advance();
+  expect(document.activeElement).toBe(tag);
+  expect(tag.value).toBe('');
+  expect(count.textContent).toBe('0/64');
+  expect(el.querySelector('.ep-tags')?.textContent).toContain('linux');
+  expect(save).not.toHaveBeenCalled();
+  inputPolicy('labels', 'gpu、pay-runner');
+  act(() => tag.blur());
+  await advance();
+  expect(save).toHaveBeenCalledExactlyOnceWith('a', { preferredNodeLabels: ['linux', 'gpu', 'pay-runner'] });
+});
+
 it.each([true, false])('renders only team strategy and honors canEdit=%s', async (canEdit) => {
   const result = teamStrategy(canEdit);
   const { navigate, save, notify, load } = await renderTeamStrategy(result);
@@ -470,6 +531,7 @@ it.each([true, false])('renders only team strategy and honors canEdit=%s', async
   expect(el.textContent).toContain('已由组织执行策略全局禁用');
   expect(el.querySelector<HTMLInputElement>('[role=switch]')!.disabled).toBe(true);
   expect(el.querySelector<HTMLInputElement>('[type=number][value="13"]')!.disabled).toBe(true);
+  expect(el.querySelector<HTMLInputElement>('#ep-priority')!.disabled).toBe(!canEdit);
   expect(el.querySelector('header nav, footer, form')).toBeNull();
   expect(button('保存')).toBeUndefined();
   button('配置团队月度预算')!.click();

@@ -2,7 +2,7 @@
 // Unit & accessibility tests for @fasrun/ui tokens, 17+6 dual-layer status badges, formatters, and UiSpecimenPage (SF-7 T001, D-1, R-platform-019.S1, TC-UI-001).
 import { readFileSync } from 'node:fs';
 import axe from 'axe-core';
-import { act, createRef, type ReactElement } from 'react';
+import { act, createRef, useState, type ReactElement } from 'react';
 import { createRoot } from 'react-dom/client';
 import { describe, expect, it, vi } from 'vitest';
 
@@ -12,6 +12,7 @@ import {
   overflowTooltip,
   Dialog,
   Input,
+  NumberInput,
   DatePicker,
   DateRangePicker,
   SlideOverDrawer,
@@ -60,6 +61,51 @@ function renderElement(node: ReactElement): { container: HTMLDivElement; unmount
     },
   };
 }
+
+it('steps a numeric field within its limits without submitting or losing input focus', () => {
+  function Example() {
+    const [value, setValue] = useState<number | null>(3);
+    return <NumberInput aria-label="数量" min={1} max={5} step={2} value={value} onValueChange={setValue} />;
+  }
+  const { container, unmount } = renderElement(<Example />);
+  try {
+    const input = container.querySelector('input')!;
+    const up = container.querySelector<HTMLButtonElement>('[aria-label="增加"]')!;
+    const down = container.querySelector<HTMLButtonElement>('[aria-label="减少"]')!;
+    expect(up.type).toBe('button');
+    expect(up.getAttribute('aria-controls')).toBe(input.id);
+    act(() => up.click());
+    expect(document.activeElement).toBe(input);
+    expect(input.value).toBe('5');
+    expect(up.disabled).toBe(true);
+    act(() => down.click());
+    act(() => down.click());
+    expect(input.value).toBe('1');
+    expect(down.disabled).toBe(true);
+  } finally {
+    unmount();
+  }
+});
+
+it('keeps optional numbers empty and prevents stepping read-only and disabled fields', () => {
+  const onChange = vi.fn();
+  const { container, unmount } = renderElement(
+    <>
+      <NumberInput value={null} onValueChange={onChange} placeholder="不限" readOnly />
+      <NumberInput value={5} onValueChange={onChange} disabled />
+    </>,
+  );
+  try {
+    expect(container.querySelector('input')!.value).toBe('');
+    for (const button of container.querySelectorAll('button')) {
+      expect(button.disabled).toBe(true);
+      act(() => button.click());
+    }
+    expect(onChange).not.toHaveBeenCalled();
+  } finally {
+    unmount();
+  }
+});
 
 it('shares page tab states across tab bars and list headers without styling toolbar actions', () => {
   const select = vi.fn();
@@ -396,6 +442,29 @@ describe('TC-UI-001 @fasrun/ui design tokens, 17+6 status badges, specimen page 
       }
     }
   }, 15_000);
+});
+
+it('supports loading, validation and arrow-free searchable selects', () => {
+  const { container, unmount } = renderElement(
+    <>
+      <Select searchable loading aria-label="加载中">
+        <option>P1</option>
+      </Select>
+      <Select searchable showArrow={false} aria-invalid aria-label="优先级">
+        <option>P1</option>
+      </Select>
+    </>,
+  );
+  try {
+    const [loading, invalid] = container.querySelectorAll<HTMLInputElement>('[role=combobox]');
+    expect(loading!.disabled).toBe(true);
+    expect(loading!.getAttribute('aria-busy')).toBe('true');
+    expect(loading!.parentElement!.querySelector('.fr-execution-spinner')).not.toBeNull();
+    expect(invalid!.getAttribute('aria-invalid')).toBe('true');
+    expect(invalid!.parentElement!.querySelector('svg')).toBeNull();
+  } finally {
+    unmount();
+  }
 });
 
 it('uses a keyboard-accessible shared popup, skips disabled options and submits only the chosen value', () => {

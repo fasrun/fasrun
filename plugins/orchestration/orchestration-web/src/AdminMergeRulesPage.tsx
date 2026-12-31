@@ -1,6 +1,6 @@
 // C12 Risk-Tiered Auto-Merge Rules Page: risk threshold & extra high-risk paths, observe->auto guard requiring observation records, 5 mandatory manual-approval guards, and observation revert/defect tracking + recent auto-approved list (SF-9 T009, D-4, D-8, R-orchestration-012, R-entry-010, TC-UI-009).
 import { useState } from 'react';
-import { Input, AlertTriangle, Button, Card, CheckCircle2, Info, ShieldCheck, TabularNumber } from '@fasrun/ui';
+import { Input, AlertTriangle, Button, CheckCircle2, Info, ShieldCheck, TabularNumber } from '@fasrun/ui';
 
 export type MergeRuleModeView = 'observe' | 'auto' | 'disabled';
 
@@ -243,250 +243,245 @@ export function AdminMergeRulesPage({
         </div>
       ) : null}
 
-      {/* Mandatory 5 Human-Approval Guards Notice */}
-      <Card title="五类强制人工审批不变式（不可被规则绕过）" testId="c12-mandatory-guards-card">
-        <div style={{ display: 'flex', flexWrap: 'wrap', gap: '8px', fontSize: '12px' }}>
-          {[
-            '① 所有规格 PR',
-            '② 修改 CI 配置路径 (.github/workflows/*)',
-            '③ 向上游提交的 fork PR',
-            '④ 命中 Fasfile 或团队追加的高风险路径',
-            '⑤ 多仓库 PR 组任一 PR 未达标时整组拦截',
-          ].map((guard) => (
-            <span
-              key={guard}
-              style={{
-                padding: '4px 10px',
-                borderRadius: 'var(--fasrun-radius-full)',
-                backgroundColor: 'var(--fasrun-color-warning-bg)',
-                color: 'var(--fasrun-color-warning)',
-                fontWeight: 600,
-                display: 'inline-flex',
-                alignItems: 'center',
-                gap: '4px',
-              }}
-            >
-              <ShieldCheck size={13} aria-hidden="true" />
-              <span>{guard}</span>
-            </span>
-          ))}
-        </div>
-      </Card>
-
-      {/* Merge Auto Rules Maintenance */}
-      <Card
-        title={`风险分级合并规则（${rules.length}）`}
-        subtitle="团队阈值不得高于组织上限，切换自动模式前须具备已验证观察记录"
-        testId="c12-rules-list"
-      >
-        <ul style={{ listStyle: 'none', margin: 0, padding: 0, display: 'grid', gap: '12px' }}>
-          {rules.map((rule) => (
-            <li
-              key={rule.id}
-              data-testid={`c12-rule-row-${rule.id}`}
-              style={{
-                padding: '14px',
-                borderRadius: 'var(--fasrun-radius, 3px)',
-                border: '1px solid var(--fasrun-color-border)',
-                backgroundColor: 'var(--fasrun-color-surface-elevated)',
-                display: 'grid',
-                gap: '10px',
-              }}
-            >
-              <div
+      <div className="ep-groups merge-groups">
+        <section data-testid="c12-mandatory-guards-card" aria-labelledby="merge-guards-title">
+          <h2 id="merge-guards-title">强制人工审批</h2>
+          <p>以下五类情况必须由人工审批，合并规则无法绕过。</p>
+          <div className="ep-fields merge-guards">
+            {[
+              '① 所有规格 PR',
+              '② 修改 CI 配置路径 (.github/workflows/*)',
+              '③ 向上游提交的 fork PR',
+              '④ 命中 Fasfile 或团队追加的高风险路径',
+              '⑤ 多仓库 PR 组任一 PR 未达标时整组拦截',
+            ].map((guard) => (
+              <span
+                key={guard}
                 style={{
-                  display: 'flex',
-                  justifyContent: 'space-between',
+                  padding: '4px 10px',
+                  borderRadius: 'var(--fasrun-radius-full)',
+                  backgroundColor: 'var(--fasrun-color-warning-bg)',
+                  color: 'var(--fasrun-color-warning)',
+                  fontWeight: 600,
+                  display: 'inline-flex',
                   alignItems: 'center',
-                  flexWrap: 'wrap',
-                  gap: '8px',
+                  gap: '4px',
                 }}
               >
-                <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
-                  <strong style={{ fontSize: '14px' }}>{rule.scopeLabel}</strong>
-                  <TabularNumber value={rule.version} />
-                  <span style={{ fontSize: '12px', color: 'var(--fasrun-color-text-secondary)' }}>
-                    仓库：{rule.repositoryPattern}
-                  </span>
-                </div>
-                <div style={{ display: 'flex', gap: '6px', flexWrap: 'wrap' }}>
-                  {(['observe', 'auto', 'disabled'] as const).map((m) => (
-                    <Button
-                      key={m}
-                      variant={rule.mode === m ? (m === 'disabled' ? 'danger' : 'primary') : 'secondary'}
-                      style={m === 'disabled' && rule.mode !== m ? { color: 'var(--fasrun-color-danger)' } : undefined}
-                      data-testid={`c12-rule-${rule.id}-mode-${m}`}
-                      disabled={readOnly}
-                      onClick={() => handleModeSwitch(rule, m)}
-                    >
-                      {m === 'observe' ? '观察模式' : m === 'auto' ? '自动模式' : '禁用'}
-                    </Button>
-                  ))}
-                </div>
-              </div>
+                <ShieldCheck size={13} aria-hidden="true" />
+                <span>{guard}</span>
+              </span>
+            ))}
+          </div>
+        </section>
 
-              <div
-                style={{
-                  display: 'flex',
-                  gap: '16px',
-                  flexWrap: 'wrap',
-                  fontSize: '12px',
-                  color: 'var(--fasrun-color-text-secondary)',
-                }}
-              >
-                <span>
-                  自动放行阈值：
-                  <strong>
-                    &lt; <TabularNumber value={rule.maxRiskScore} />
-                  </strong>
-                  （组织上限 ≤ <TabularNumber value={rule.orgMaxThreshold} />）
-                </span>
-                <span>
-                  已累计观察记录：
-                  <strong>
-                    <TabularNumber value={rule.observationCount} />
-                  </strong>{' '}
-                  条
-                </span>
-                <span>
-                  追加高风险路径：<code>{rule.extraHighRiskPaths.join(', ')}</code>
-                </span>
-              </div>
-
-              {rule.id === rules[0]?.id ? (
-                <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap', alignItems: 'center' }}>
-                  <label htmlFor="c12-extra-path-input" style={{ fontSize: '12px', fontWeight: 600 }}>
-                    追加高风险路径：
-                  </label>
-                  <Input
-                    id="c12-extra-path-input"
-                    data-testid="c12-extra-path-input"
-                    type="text"
-                    value={extraPathInput}
-                    onChange={(e) => setExtraPathInput(e.target.value)}
-                    placeholder="例如：src/billing/tax/**"
-                  />
-                  <Button
-                    variant="secondary"
-                    data-testid="c12-add-path-btn"
-                    disabled={readOnly}
-                    onClick={() => handleAddHighRiskPath(rule.id)}
+        <section data-testid="c12-rules-list" aria-labelledby="merge-rules-title">
+          <h2 id="merge-rules-title">风险分级合并规则（{rules.length}）</h2>
+          <p>团队阈值不得高于组织上限，切换自动模式前须具备已验证的观察记录。</p>
+          {rules.length === 0 ? (
+            <div className="ep-fields merge-empty">暂无合并规则</div>
+          ) : (
+            <ul className="ep-fields merge-rules">
+              {rules.map((rule) => (
+                <li key={rule.id} data-testid={`c12-rule-row-${rule.id}`}>
+                  <div
+                    style={{
+                      display: 'flex',
+                      justifyContent: 'space-between',
+                      alignItems: 'center',
+                      flexWrap: 'wrap',
+                      gap: '8px',
+                    }}
                   >
-                    追加路径
-                  </Button>
-                </div>
-              ) : null}
-            </li>
-          ))}
-        </ul>
-      </Card>
-
-      {/* Recent Assessments, Auto-Approvals & Observation Revert/Defect Tracking */}
-      <Card
-        title="最近风险评估、自动放行与观察可靠性追踪"
-        subtitle="追踪历史观察命中与自动放行 PR 的后续回退与关联缺陷数，确保放行决策可追溯"
-        testId="c12-assessments-table"
-      >
-        <div style={{ overflowX: 'auto' }}>
-          <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '13px' }}>
-            <thead>
-              <tr style={{ borderBottom: '1px solid var(--fasrun-color-border)', textAlign: 'left' }}>
-                <th style={{ padding: '8px 10px' }}>PR</th>
-                <th style={{ padding: '8px 10px' }}>仓库 / 自主等级</th>
-                <th style={{ padding: '8px 10px' }}>风险分（下限 + AI）</th>
-                <th style={{ padding: '8px 10px' }}>决策与规则</th>
-                <th style={{ padding: '8px 10px' }}>回退 / 关联缺陷</th>
-              </tr>
-            </thead>
-            <tbody>
-              {assessments.map((a) => {
-                const badge = DECISION_BADGE[a.decision];
-                return (
-                  <tr
-                    key={a.id}
-                    data-testid={`c12-assessment-row-${a.prNumber}`}
-                    style={{ borderBottom: '1px solid var(--fasrun-color-border)' }}
-                  >
-                    <td style={{ padding: '8px 10px' }}>
-                      {a.workId && onNavigate ? (
+                    <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
+                      <strong style={{ fontSize: '14px' }}>{rule.scopeLabel}</strong>
+                      <TabularNumber value={rule.version} />
+                      <span style={{ fontSize: '12px', color: 'var(--fasrun-color-text-secondary)' }}>
+                        仓库：{rule.repositoryPattern}
+                      </span>
+                    </div>
+                    <div style={{ display: 'flex', gap: '6px', flexWrap: 'wrap' }}>
+                      {(['observe', 'auto', 'disabled'] as const).map((m) => (
                         <Button
-                          size="sm"
-                          variant="ghost"
-                          onClick={() =>
-                            onNavigate(
-                              '/works/detail?' + new URLSearchParams({ work: a.workId!, tab: 'review' }).toString(),
-                            )
+                          key={m}
+                          variant={rule.mode === m ? (m === 'disabled' ? 'danger' : 'primary') : 'secondary'}
+                          style={
+                            m === 'disabled' && rule.mode !== m ? { color: 'var(--fasrun-color-danger)' } : undefined
                           }
+                          data-testid={`c12-rule-${rule.id}-mode-${m}`}
+                          disabled={readOnly}
+                          onClick={() => handleModeSwitch(rule, m)}
                         >
-                          #{a.prNumber} ↗
+                          {m === 'observe' ? '观察模式' : m === 'auto' ? '自动模式' : '禁用'}
                         </Button>
-                      ) : (
-                        <TabularNumber value={`#${a.prNumber}`} />
-                      )}
-                      <div style={{ fontSize: '12px', color: 'var(--fasrun-color-text-muted)' }}>{a.title}</div>
-                    </td>
-                    <td style={{ padding: '8px 10px' }}>
-                      {a.repository} · <strong>{a.autonomyLevel}</strong>
-                    </td>
-                    <td style={{ padding: '8px 10px' }}>
+                      ))}
+                    </div>
+                  </div>
+
+                  <div
+                    style={{
+                      display: 'flex',
+                      gap: '16px',
+                      flexWrap: 'wrap',
+                      fontSize: '12px',
+                      color: 'var(--fasrun-color-text-secondary)',
+                    }}
+                  >
+                    <span>
+                      自动放行阈值：
                       <strong>
-                        <TabularNumber value={a.finalScore} />
+                        &lt; <TabularNumber value={rule.maxRiskScore} />
+                      </strong>
+                      （组织上限 ≤ <TabularNumber value={rule.orgMaxThreshold} />）
+                    </span>
+                    <span>
+                      已累计观察记录：
+                      <strong>
+                        <TabularNumber value={rule.observationCount} />
                       </strong>{' '}
-                      <span style={{ fontSize: '12px', color: 'var(--fasrun-color-text-muted)' }}>
-                        (<TabularNumber value={a.deterministicFloor} /> + <TabularNumber value={a.aiDelta} />)
-                      </span>
-                    </td>
-                    <td style={{ padding: '8px 10px' }}>
-                      <span
-                        style={{
-                          fontSize: '11px',
-                          fontWeight: 600,
-                          padding: '2px 8px',
-                          borderRadius: 'var(--fasrun-radius-full)',
-                          backgroundColor: badge.bg,
-                          color: badge.color,
-                        }}
+                      条
+                    </span>
+                    <span>
+                      追加高风险路径：<code>{rule.extraHighRiskPaths.join(', ')}</code>
+                    </span>
+                  </div>
+
+                  {rule.id === rules[0]?.id ? (
+                    <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap', alignItems: 'center' }}>
+                      <label htmlFor="c12-extra-path-input" style={{ fontSize: '12px', fontWeight: 600 }}>
+                        追加高风险路径：
+                      </label>
+                      <Input
+                        id="c12-extra-path-input"
+                        data-testid="c12-extra-path-input"
+                        type="text"
+                        value={extraPathInput}
+                        onChange={(e) => setExtraPathInput(e.target.value)}
+                        placeholder="例如：src/billing/tax/**"
+                      />
+                      <Button
+                        variant="secondary"
+                        data-testid="c12-add-path-btn"
+                        disabled={readOnly}
+                        onClick={() => handleAddHighRiskPath(rule.id)}
                       >
-                        {badge.text}
-                      </span>
-                      <div style={{ fontSize: '11px', color: 'var(--fasrun-color-text-muted)', marginTop: '3px' }}>
-                        {a.guardTriggered ? (
-                          <span style={{ display: 'inline-flex', alignItems: 'center', gap: '4px' }}>
-                            <AlertTriangle size={12} aria-hidden="true" />
-                            {a.guardTriggered}
-                          </span>
-                        ) : (
-                          a.ruleLabel
-                        )}
-                      </div>
-                    </td>
-                    <td style={{ padding: '8px 10px' }}>
-                      <span
-                        style={{
-                          display: 'inline-flex',
-                          alignItems: 'center',
-                          gap: '4px',
-                          color:
-                            a.reverted || a.defectCount > 0
-                              ? 'var(--fasrun-color-danger)'
-                              : 'var(--fasrun-color-success)',
-                          fontSize: '12px',
-                          fontWeight: 600,
-                        }}
-                      >
-                        <CheckCircle2 size={13} aria-hidden="true" />
-                        <span>
-                          {a.reverted ? '已回退' : '0 回退'} · <TabularNumber value={a.defectCount} /> 缺陷
-                        </span>
-                      </span>
+                        追加路径
+                      </Button>
+                    </div>
+                  ) : null}
+                </li>
+              ))}
+            </ul>
+          )}
+        </section>
+
+        <section data-testid="c12-assessments-table" aria-labelledby="merge-assessments-title">
+          <h2 id="merge-assessments-title">风险评估与放行追踪</h2>
+          <p>追踪观察命中和自动放行的 PR，查看后续回退与关联缺陷。</p>
+          <div className="ep-fields merge-assessments">
+            <table>
+              <thead>
+                <tr>
+                  <th>PR</th>
+                  <th>仓库 / 自主等级</th>
+                  <th>风险分（下限 + AI）</th>
+                  <th>决策与规则</th>
+                  <th>回退 / 关联缺陷</th>
+                </tr>
+              </thead>
+              <tbody>
+                {assessments.length === 0 && (
+                  <tr>
+                    <td className="merge-empty" colSpan={5}>
+                      暂无风险评估记录
                     </td>
                   </tr>
-                );
-              })}
-            </tbody>
-          </table>
-        </div>
-      </Card>
+                )}
+                {assessments.map((a) => {
+                  const badge = DECISION_BADGE[a.decision];
+                  return (
+                    <tr key={a.id} data-testid={`c12-assessment-row-${a.prNumber}`}>
+                      <td>
+                        {a.workId && onNavigate ? (
+                          <Button
+                            size="sm"
+                            variant="ghost"
+                            onClick={() =>
+                              onNavigate(
+                                '/works/detail?' + new URLSearchParams({ work: a.workId!, tab: 'review' }).toString(),
+                              )
+                            }
+                          >
+                            #{a.prNumber} ↗
+                          </Button>
+                        ) : (
+                          <TabularNumber value={`#${a.prNumber}`} />
+                        )}
+                        <div style={{ fontSize: '12px', color: 'var(--fasrun-color-text-muted)' }}>{a.title}</div>
+                      </td>
+                      <td>
+                        {a.repository} · <strong>{a.autonomyLevel}</strong>
+                      </td>
+                      <td>
+                        <strong>
+                          <TabularNumber value={a.finalScore} />
+                        </strong>{' '}
+                        <span style={{ fontSize: '12px', color: 'var(--fasrun-color-text-muted)' }}>
+                          (<TabularNumber value={a.deterministicFloor} /> + <TabularNumber value={a.aiDelta} />)
+                        </span>
+                      </td>
+                      <td>
+                        <span
+                          style={{
+                            fontSize: '11px',
+                            fontWeight: 600,
+                            padding: '2px 8px',
+                            borderRadius: 'var(--fasrun-radius-full)',
+                            backgroundColor: badge.bg,
+                            color: badge.color,
+                          }}
+                        >
+                          {badge.text}
+                        </span>
+                        <div style={{ fontSize: '11px', color: 'var(--fasrun-color-text-muted)', marginTop: '3px' }}>
+                          {a.guardTriggered ? (
+                            <span style={{ display: 'inline-flex', alignItems: 'center', gap: '4px' }}>
+                              <AlertTriangle size={12} aria-hidden="true" />
+                              {a.guardTriggered}
+                            </span>
+                          ) : (
+                            a.ruleLabel
+                          )}
+                        </div>
+                      </td>
+                      <td>
+                        <span
+                          style={{
+                            display: 'inline-flex',
+                            alignItems: 'center',
+                            gap: '4px',
+                            color:
+                              a.reverted || a.defectCount > 0
+                                ? 'var(--fasrun-color-danger)'
+                                : 'var(--fasrun-color-success)',
+                            fontSize: '12px',
+                            fontWeight: 600,
+                          }}
+                        >
+                          <CheckCircle2 size={13} aria-hidden="true" />
+                          <span>
+                            {a.reverted ? '已回退' : '0 回退'} · <TabularNumber value={a.defectCount} /> 缺陷
+                          </span>
+                        </span>
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+        </section>
+      </div>
     </div>
   );
 }

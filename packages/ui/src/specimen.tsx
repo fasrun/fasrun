@@ -1,5 +1,7 @@
 // Complete UI Component Specimen Page aligned with Figma Prototype Group A (SF-7 T001, D-1, R-platform-019.S1, TC-UI-001).
 import { DatePicker, DateRangePicker, type DateRange } from './DatePicker.js';
+import { Select } from './Select.js';
+import { NumberInput } from './NumberInput.js';
 import { Input } from './Input.js';
 import { UserAvatar } from './UserAvatar.js';
 import { useState } from 'react';
@@ -16,6 +18,7 @@ export interface UiSpecimenPageProps {
 export function UiSpecimenPage({ initialTheme = 'light' }: UiSpecimenPageProps) {
   const [theme, setTheme] = useState<ResolvedTheme>(initialTheme);
   const [activeTab, setActiveTab] = useState('statuses');
+  const [quantity, setQuantity] = useState<number | null>(null);
   const [day, setDay] = useState('');
   const [period, setPeriod] = useState<DateRange>(['', '']);
   const activeTokens = theme === 'dark' ? FASRUN_DARK_TOKENS : FASRUN_LIGHT_TOKENS;
@@ -108,6 +111,18 @@ export function UiSpecimenPage({ initialTheme = 'light' }: UiSpecimenPageProps) 
             </div>
           </Card>
 
+          <Card title="数字输入框" testId="specimen-number-input">
+            <div style={{ maxWidth: 280 }}>
+              <NumberInput aria-label="数量" placeholder="请输入数字" value={quantity} onValueChange={setQuantity} />
+            </div>
+          </Card>
+          <Card title="选择器" testId="specimen-select">
+            <Select searchable clearableSearch placeholder="请选择" aria-label="任务优先级">
+              {['P1', 'P2', 'P3'].map((priority) => (
+                <option key={priority}>{priority}</option>
+              ))}
+            </Select>
+          </Card>
           <Card title="成员头像" testId="specimen-avatars">
             <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--fasrun-space-4)', flexWrap: 'wrap' }}>
               <UserAvatar name="林夏" size="sidebar" />

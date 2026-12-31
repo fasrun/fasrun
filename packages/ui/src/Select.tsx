@@ -12,7 +12,7 @@ import {
   type CSSProperties,
 } from 'react';
 import { UserAvatar } from './UserAvatar.js';
-import { Check, ChevronDown } from './icons.js';
+import { Check, ChevronDown, Loader2, X } from './icons.js';
 
 interface SelectProps {
   children: ReactNode;
@@ -22,6 +22,11 @@ interface SelectProps {
   name?: string;
   required?: boolean;
   searchable?: boolean;
+  /** Clear only the filter, retaining the selected option. */
+  clearableSearch?: boolean;
+  showArrow?: boolean;
+  loading?: boolean;
+  'aria-invalid'?: boolean;
   groupLabel?: string;
   openOnFocus?: boolean;
   placeholder?: string;
@@ -51,7 +56,10 @@ export function Select({
   defaultValue,
   onValueChange,
   name,
-  disabled,
+  disabled: disabledProp,
+  loading,
+  clearableSearch,
+  showArrow = true,
   required,
   hidden,
   searchable,
@@ -63,6 +71,12 @@ export function Select({
   ...props
 }: SelectProps) {
   const id = useId();
+  const disabled = disabledProp || loading;
+  const indicator = loading ? (
+    <Loader2 className="fr-execution-spinner" size={16} aria-hidden="true" />
+  ) : showArrow ? (
+    <ChevronDown size={14} aria-hidden="true" />
+  ) : null;
   const button = useRef<HTMLButtonElement>(null);
   const input = useRef<HTMLInputElement>(null);
   const [query, filter] = useState('');
@@ -120,9 +134,10 @@ export function Select({
     if (!open || !el || !list) return;
     // The top layer keeps the list out of scrolling/overflow containers, including modal dialogs.
     list.showPopover?.();
+    const control = el.closest('.fr-select-search') ?? el;
     function position() {
       if (!el || !list) return;
-      const r = (el.closest('.fr-select-search') ?? el).getBoundingClientRect();
+      const r = control.getBoundingClientRect();
       const below = window.innerHeight - r.bottom - 14,
         above = r.top - 14;
       const width = Math.min(window.innerWidth - 16, Math.max(r.width, 150));
@@ -137,7 +152,7 @@ export function Select({
       });
     }
     function outside(e: Event) {
-      if (e.target instanceof Node && !list?.contains(e.target) && !el?.contains(e.target)) close();
+      if (e.target instanceof Node && !list?.contains(e.target) && !control.contains(e.target)) close();
     }
     position();
     const selectedItem = list.querySelector<HTMLElement>('[aria-selected=true]');
@@ -177,6 +192,7 @@ export function Select({
             autoComplete="off"
             role="combobox"
             aria-autocomplete="list"
+            aria-busy={loading}
             aria-required={required}
             aria-expanded={open}
             aria-controls={open ? id : undefined}
@@ -211,7 +227,23 @@ export function Select({
               }
             }}
           />
-          <ChevronDown size={14} aria-hidden="true" />
+          {indicator}
+          {clearableSearch && open && query && (
+            <button
+              type="button"
+              className="fr-select-clear"
+              aria-label="清空搜索"
+              tabIndex={-1}
+              onMouseDown={(e) => e.preventDefault()}
+              onClick={() => {
+                filter('');
+                setActive(initial);
+                input.current?.focus({ preventScroll: true });
+              }}
+            >
+              <X size={11} aria-hidden="true" />
+            </button>
+          )}
         </span>
       ) : (
         <button
@@ -221,6 +253,7 @@ export function Select({
           hidden={hidden}
           className={'fr-select ' + (className ?? '')}
           role="combobox"
+          aria-busy={loading}
           aria-required={required}
           aria-expanded={open}
           aria-controls={open ? id : undefined}
@@ -268,8 +301,8 @@ export function Select({
             }
           }}
         >
-          <span>{selected?.children ?? '—'}</span>
-          <ChevronDown size={14} aria-hidden="true" />
+          <span>{selected?.children ?? placeholder ?? '—'}</span>
+          {indicator}
         </button>
       )}
       {open && (

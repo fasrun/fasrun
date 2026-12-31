@@ -1182,12 +1182,13 @@ it.each(['light', 'dark'] as const)(
       await render('/admin/team/execution-policy');
       expect(nav()).toEqual(expected);
       expect(get('page-admin-execution-policy')?.textContent).toContain('团队最大并发数');
-      const priority = el.querySelector<HTMLSelectElement>('#ep-priority')!;
+      const priority = el.querySelector<HTMLInputElement>('#ep-priority')!;
       const policyRequests = called.length;
-      act(() => {
-        priority.value = 'P1';
-        priority.dispatchEvent(new Event('change', { bubbles: true }));
-      });
+      act(() => priority.click());
+      const choices = el.querySelectorAll<HTMLElement>('.fr-select-list [role=option]');
+      expect([...choices].map((choice) => choice.textContent)).toEqual(['P1', 'P2', 'P3']);
+      expect(choices[1]!.querySelector('.fr-select-check')).toBeTruthy();
+      act(() => choices[0]!.click());
       await act(async () => {
         await new Promise((resolve) => setTimeout(resolve, 20));
       });
