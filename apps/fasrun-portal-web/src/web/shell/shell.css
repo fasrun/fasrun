@@ -15,14 +15,14 @@
   --brand-500: var(--fasrun-brand-500);
   --brand-100: var(--fasrun-brand-100);
   --brand-50: var(--fasrun-brand-50);
-  --brand-ring: rgba(27, 86, 198, 0.14);
+  --brand-ring: var(--fasrun-color-ring);
   --bg-canvas: var(--fasrun-bg-canvas);
   --bg-surface: var(--fasrun-bg-surface);
-  --bg-subtle: #f8fafc;
-  --bg-hover: rgba(15, 23, 42, 0.04);
-  --bg-active: rgba(15, 23, 42, 0.07);
-  --bg-dark: #0f172a;
-  --bg-dark-elevated: #1e293b;
+  --bg-subtle: var(--fasrun-bg-subtle);
+  --bg-hover: var(--fasrun-bg-hover);
+  --bg-active: var(--fasrun-bg-active);
+  --bg-dark: var(--fasrun-bg-dark);
+  --bg-dark-elevated: var(--fasrun-bg-dark-elevated);
   --border-subtle: var(--fasrun-border-subtle);
   --border-default: var(--fasrun-border-default);
   --border-strong: var(--fasrun-border-strong);
@@ -30,41 +30,40 @@
   --text-secondary: var(--fasrun-color-text-secondary);
   --text-tertiary: var(--fasrun-color-text-muted);
   --text-muted: var(--fasrun-color-text-muted);
-  --success: #059669;
-  --success-soft: #ecfdf5;
-  --success-border: #a7f3d0;
-  --warning: #d97706;
-  --warning-soft: #fffbeb;
-  --warning-border: #fde68a;
-  --danger: #dc2626;
-  --danger-soft: #fef2f2;
-  --danger-border: #fecaca;
-  --info: #1b56c6;
-  --info-soft: #eff4ff;
-  --info-border: #bfdbfe;
+  --success: var(--fasrun-color-success);
+  --success-soft: var(--fasrun-color-success-bg);
+  --success-border: var(--fasrun-color-success-border);
+  --warning: var(--fasrun-color-warning);
+  --warning-soft: var(--fasrun-color-warning-bg);
+  --warning-border: var(--fasrun-color-warning-border);
+  --danger: var(--fasrun-color-danger);
+  --danger-soft: var(--fasrun-color-danger-bg);
+  --danger-border: var(--fasrun-color-danger-border);
+  --info: var(--fasrun-color-info);
+  --info-soft: var(--fasrun-color-info-bg);
+  --info-border: var(--fasrun-color-info-border);
   --topbar-h: var(--fasrun-topbar-h);
   --sidebar-w: var(--fasrun-sidebar-w);
   --nav-axis: calc(var(--fasrun-sidebar-w-collapsed) / 2);
   --nav-slot: 24px;
   --nav-inset: calc(var(--nav-axis) - var(--nav-slot) / 2);
   --sidebar-w-collapsed: var(--fasrun-sidebar-w-collapsed);
-  --radius-xs: 4px;
-  --radius-sm: 6px;
-  --radius-md: 8px;
-  --radius-lg: 10px;
-  --radius-xl: 12px;
-  --radius-pill: 9999px;
+  --radius-xs: var(--fasrun-radius-xs);
+  --radius-sm: var(--fasrun-radius-sm);
+  --radius-md: var(--fasrun-radius-md);
+  --radius-lg: var(--fasrun-radius-lg);
+  --radius-xl: var(--fasrun-radius-xl);
+  --radius-pill: var(--fasrun-radius-full);
   --shadow-xs: var(--fasrun-shadow-xs);
   --shadow-sm: var(--fasrun-shadow-sm);
   --shadow-float: var(--fasrun-shadow-md);
   --shadow-modal: var(--fasrun-shadow-lg);
-  --shadow-dark: 0 0 0 1px rgba(255, 255, 255, 0.09), 0 10px 24px -4px rgba(15, 23, 42, 0.42);
+  --shadow-dark: var(--fasrun-shadow-lg);
   --ease: cubic-bezier(0.2, 0, 0, 1);
   --dur-fast: 140ms;
   --dur-shell: 200ms;
   --font-sans: var(--fasrun-font-sans);
-  --font-mono: ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, monospace;
-  --fasrun-font-mono: var(--font-mono);
+  --font-mono: var(--fasrun-font-mono);
   color: var(--text-primary);
 }
 /* Set both schemes so bundled light-dark() values resolve in either theme. */
@@ -74,25 +73,6 @@
 .fr-shell[data-theme='dark'],
 .config-center[data-theme='dark'] {
   color-scheme: dark;
-  --bg-subtle: var(--fasrun-bg-subtle);
-  --bg-hover: var(--fasrun-bg-hover);
-  --bg-active: var(--fasrun-color-neutral-bg);
-  --bg-dark: var(--fasrun-bg-subtle);
-  --bg-dark-elevated: var(--fasrun-bg-hover);
-  --text-primary: var(--fasrun-color-text-primary);
-  --text-secondary: var(--fasrun-color-text-secondary);
-  --text-tertiary: var(--fasrun-color-text-muted);
-  --text-muted: var(--fasrun-color-text-muted);
-  --success-soft: var(--fasrun-color-success-bg);
-  --success-border: #21644e;
-  --success: var(--fasrun-color-success);
-  --danger: var(--fasrun-color-danger);
-  --warning: var(--fasrun-color-warning);
-  --warning-soft: var(--fasrun-color-warning-bg);
-  --warning-border: #785b25;
-  --info: var(--brand-600);
-  --info-soft: var(--brand-50);
-  --info-border: var(--brand-100);
 }
 .fr-shell :where(.topbar, .sidebar, .statusbar, .shell-pop, .fr-list) :where(button) {
   font-family: inherit;
@@ -110,7 +90,7 @@
 }
 .fr-shell button:disabled {
   cursor: not-allowed;
-  opacity: 0.64;
+  opacity: var(--fasrun-opacity-disabled);
 }
 .fr-shell svg {
   flex-shrink: 0;
@@ -155,7 +135,7 @@
   padding: 0 10px 0 20px;
   gap: 10px;
   color: var(--text-secondary);
-  box-shadow: 0 2px 4px rgb(15 23 42 / 8%);
+  box-shadow: var(--fasrun-shadow-sm);
 }
 .fr-shell .works-toolbar strong {
   flex-shrink: 0;
@@ -205,8 +185,8 @@
   place-items: center;
   flex: none;
   margin-left: auto;
-  width: 26px;
-  height: 26px;
+  width: var(--fasrun-control-height-sm);
+  height: var(--fasrun-control-height-sm);
   border: 1px solid var(--border-strong);
   border-radius: var(--fasrun-radius, 3px);
 }
@@ -267,7 +247,7 @@
   height: 28px;
   flex-shrink: 0;
   display: block;
-  filter: drop-shadow(0 1px 2px rgba(27, 86, 198, 0.24));
+  filter: drop-shadow(var(--fasrun-shadow-brand));
 }
 .fr-shell .brand-text-wrap {
   display: inline-flex;
@@ -387,7 +367,7 @@
   gap: 5px;
   font-size: 11px;
   font-weight: 500;
-  color: #b45309;
+  color: var(--fasrun-color-warning-text);
   background: var(--warning-soft);
   border: 1px solid var(--warning-border);
   padding: 1px 7px;
@@ -524,12 +504,12 @@
 .fr-shell .health-pill.degraded {
   border-color: var(--warning-border);
   background: var(--warning-soft);
-  color: #92400e;
+  color: var(--fasrun-color-warning-text);
 }
 .fr-shell .health-pill.offline {
   border-color: var(--danger-border);
   background: var(--danger-soft);
-  color: var(--danger);
+  color: var(--fasrun-color-danger-text);
 }
 .fr-shell .health-latency {
   font-family: var(--font-mono);
@@ -541,17 +521,17 @@
   border-left: 1px solid var(--border-default);
 }
 .fr-shell .health-pill.healthy .health-latency {
-  color: var(--success);
+  color: var(--fasrun-color-success-text);
 }
 .fr-shell .health-dot.pending {
   background: var(--text-muted);
 }
 .fr-shell .health-pill.degraded .health-latency {
-  color: #b45309;
+  color: var(--fasrun-color-warning-text);
   border-color: var(--warning-border);
 }
 .fr-shell .health-pill.offline .health-latency {
-  color: var(--danger);
+  color: var(--fasrun-color-danger-text);
   border-color: var(--danger-border);
 }
 .fr-shell .health-dot {
@@ -562,32 +542,30 @@
 }
 .fr-shell .health-dot.healthy {
   background: var(--success);
-  box-shadow: 0 0 0 3px rgba(5, 150, 105, 0.16);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--success) 18%, transparent);
   animation: fr-breathe 2.4s ease-in-out infinite;
 }
 .fr-shell .health-dot.degraded {
   background: var(--warning);
-  box-shadow: 0 0 0 3px rgba(217, 119, 6, 0.18);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--warning) 18%, transparent);
   animation: fr-breathe 1s ease-in-out infinite;
 }
 .fr-shell .health-dot.offline {
   background: var(--danger);
-  box-shadow: 0 0 0 3px rgba(220, 38, 38, 0.18);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--danger) 18%, transparent);
 }
 .fr-shell .primary-action-btn {
   height: 32px;
   padding: 0 10px 0 12px;
   border-radius: var(--fasrun-radius, 3px);
-  background: linear-gradient(180deg, var(--brand-500) 0%, var(--brand-600) 100%);
-  color: #ffffff;
+  background: linear-gradient(180deg, var(--fasrun-color-primary) 0%, var(--fasrun-color-primary-hover) 100%);
+  color: var(--fasrun-color-accent-contrast);
   font-size: 12.5px;
   font-weight: 500;
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  box-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.2),
-    0 1px 2px rgba(27, 86, 198, 0.28);
+  box-shadow: var(--fasrun-shadow-inset), var(--fasrun-shadow-brand);
   transition:
     filter var(--dur-fast),
     transform var(--dur-fast);
@@ -683,7 +661,7 @@
   border-color: var(--brand-600);
   color: var(--brand-600);
   background: var(--brand-50);
-  box-shadow: 0 4px 12px rgba(27, 86, 198, 0.16);
+  box-shadow: var(--fasrun-shadow-overflow);
 }
 .fr-shell .edge-tooltip {
   position: absolute;
@@ -691,7 +669,7 @@
   top: 50%;
   transform: translateY(-50%) translateX(-4px);
   background: var(--bg-dark);
-  color: #f8fafc;
+  color: var(--fasrun-color-on-dark);
   border-radius: var(--fasrun-radius, 3px);
   padding: 5px 9px;
   box-shadow: var(--shadow-dark);
@@ -717,9 +695,9 @@
   font-size: 10.5px;
   padding: 1px 5px;
   border-radius: var(--fasrun-radius, 3px);
-  background: rgba(255, 255, 255, 0.14);
-  border: 1px solid rgba(255, 255, 255, 0.16);
-  color: #e2e8f0;
+  background: color-mix(in srgb, var(--fasrun-color-on-dark) 14%, transparent);
+  border: 1px solid color-mix(in srgb, var(--fasrun-color-on-dark) 16%, transparent);
+  color: var(--fasrun-color-on-dark-muted);
 }
 /* Keep the icon axis fixed while the rail and brand resize together. */
 .fr-shell .sidebar-shortcuts {
@@ -1015,7 +993,7 @@
 }
 .fr-shell .fr-tip {
   position: fixed;
-  z-index: 700;
+  z-index: var(--fasrun-z-dropdown);
   pointer-events: none;
   white-space: nowrap;
   overflow: hidden;
@@ -1023,7 +1001,7 @@
   max-width: calc(100vw - 16px);
   box-sizing: border-box;
   background: var(--bg-dark);
-  color: #f8fafc;
+  color: var(--fasrun-color-on-dark);
   font-size: 12px;
   line-height: 18px;
   padding: 5px 9px;
@@ -1121,11 +1099,11 @@
 }
 .fr-shell .status-left button.warning,
 .fr-shell .warning strong {
-  color: #b45309;
+  color: var(--fasrun-color-warning-text);
 }
 .fr-shell[data-theme='dark'] .status-left .warning,
 .fr-shell[data-theme='dark'] .warning strong {
-  color: var(--warning);
+  color: var(--fasrun-color-warning-text);
 }
 .fr-shell .statusbar .refresh-btn {
   font-size: 11.5px;
@@ -1152,9 +1130,6 @@
   background: var(--brand-50);
   color: var(--brand-600);
   border-color: var(--brand-100);
-}
-.fr-shell[data-theme='dark'] .primary-action-btn {
-  background: #1b56c6;
 }
 .fr-shell[data-mobile='true'] {
   grid-template-columns: minmax(0, 1fr);
@@ -1260,7 +1235,7 @@
   order: -1;
 }
 .fr-shell .brand-lockup svg {
-  filter: drop-shadow(0 1px 2px rgba(27, 86, 198, 0.24));
+  filter: drop-shadow(var(--fasrun-shadow-brand));
 }
 .fr-shell .fr-dialog input:focus-visible {
   outline-offset: -2px;
@@ -1288,11 +1263,6 @@
     scrollbar-width: thin;
   }
 }
-.fr-shell[data-theme='dark'] {
-  --brand-ring: rgba(147, 197, 253, 0.54);
-  --danger-soft: var(--fasrun-color-danger-bg);
-  --danger-border: #80323e;
-}
 .fr-shell.sidebar-collapsed .nav-item .fr-alert-count {
   background: var(--danger);
 }
@@ -1302,10 +1272,10 @@
 }
 .fr-shell .fr-split {
   border-radius: var(--fasrun-radius, 3px);
-  box-shadow: 0 1px 2px rgba(27, 86, 198, 0.28);
+  box-shadow: var(--fasrun-shadow-brand);
 }
 .fr-shell .fr-split > .primary-action-btn {
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.2);
+  box-shadow: var(--fasrun-shadow-inset);
 }
 .fr-shell .fr-split:hover > .primary-action-btn:not(:disabled) {
   filter: brightness(1.06);
@@ -1525,7 +1495,7 @@
 }
 .fr-shell .fr-account .fr-logout[data-confirming='true'],
 .fr-shell .fr-logout small {
-  color: var(--danger);
+  color: var(--fasrun-color-danger-text);
 }
 .fr-shell .fr-account .fr-team-trigger {
   display: grid;
@@ -1666,7 +1636,7 @@
   background: var(--border-default);
 }
 .fr-shell .fr-usage-track span {
-  background: linear-gradient(90deg, #3b82f6, #6366f1);
+  background: linear-gradient(90deg, var(--fasrun-color-primary), var(--fasrun-palette-purple));
 }
 
 .fr-shell .fr-notifications button {
@@ -1688,7 +1658,7 @@
   gap: 6px;
 }
 .fr-shell .fr-notice-filters button {
-  min-height: 26px;
+  min-height: var(--fasrun-control-height-sm);
   padding: 0 9px;
   border: 1px solid var(--fasrun-border-default);
   border-radius: var(--fasrun-radius, 3px);
@@ -1703,9 +1673,9 @@
   border-color: var(--fasrun-brand-300);
 }
 .fr-shell .fr-notice-filters button[aria-pressed='true'] {
-  color: white;
-  background: #1b56c6;
-  border-color: #1b56c6;
+  color: var(--fasrun-color-accent-contrast);
+  background: var(--fasrun-color-primary);
+  border-color: var(--fasrun-color-primary);
 }
 .fr-shell .fr-notifications {
   display: flex;
@@ -1753,20 +1723,20 @@
   gap: 5px;
   border: 1px solid var(--fasrun-border-default);
   border-radius: var(--fasrun-radius, 3px);
-  height: 26px;
+  height: var(--fasrun-control-height-sm);
   padding: 0 8px;
   font-size: 11.5px;
   white-space: nowrap;
 }
 .fr-shell .fr-notifications > footer button:disabled {
-  opacity: 0.55;
+  opacity: var(--fasrun-opacity-disabled);
   cursor: default;
   background: transparent;
 }
 .fr-shell .fr-notifications > footer .fr-all-notices {
-  background: light-dark(#1b56c6, #1d4ed8);
+  background: var(--fasrun-color-primary);
   border-color: transparent;
-  color: white;
+  color: var(--fasrun-color-accent-contrast);
   font-weight: 500;
 }
 .fr-shell .fr-notifications > footer .fr-all-notices:hover {
@@ -1889,7 +1859,7 @@
   overflow: hidden;
 }
 [data-theme='light'] .fr-body > main:has(> .fr-content > .c9-connectors) {
-  background: #f5f7fb;
+  background: var(--fasrun-bg-canvas);
 }
 .fr-shell
   .fr-content
@@ -1908,7 +1878,7 @@
    inline filters, table actions and drawer controls outside this contract.
    Button metrics and palettes may also be supplied inline by the UI kit. */
 .fr-shell [data-fasrun-page-actions] {
-  --fasrun-page-action-height: 30px;
+  --fasrun-page-action-height: var(--fasrun-control-height);
 }
 .fr-shell [data-fasrun-page-actions] > :is(button, select, .cap, .wl-scope, .ip-switch, .ip-period) {
   box-sizing: border-box;
@@ -1926,19 +1896,18 @@
   width: var(--fasrun-page-action-height) !important;
   padding: 0 !important;
 }
-/* Keep filled buttons readable in both themes. The dark brand and danger
-   text tokens are too light for white labels on a solid background. */
+/* Pair each solid fill with the foreground of the active theme. */
 .fr-shell [data-fasrun-page-actions] > button:is(.btn-primary, [data-fasrun-button-variant='primary']) {
-  --fasrun-page-action-bg: #2563eb;
-  --fasrun-page-action-hover: #1d4ed8;
-  --fasrun-page-action-fg: white;
+  --fasrun-page-action-bg: var(--fasrun-color-primary);
+  --fasrun-page-action-hover: var(--fasrun-color-primary-hover);
+  --fasrun-page-action-fg: var(--fasrun-color-accent-contrast);
   --fasrun-page-action-weight: 600;
-  --fasrun-page-action-shadow: 0 1px 2px rgb(37 99 235 / 25%);
+  --fasrun-page-action-shadow: var(--fasrun-shadow-brand);
 }
 .fr-shell [data-fasrun-page-actions] > button[data-fasrun-button-variant='danger'] {
-  --fasrun-page-action-bg: #b91c1c;
-  --fasrun-page-action-hover: #991b1b;
-  --fasrun-page-action-fg: white;
+  --fasrun-page-action-bg: var(--fasrun-color-danger);
+  --fasrun-page-action-hover: var(--fasrun-color-danger-text);
+  --fasrun-page-action-fg: var(--fasrun-color-accent-contrast);
   --fasrun-page-action-weight: 600;
 }
 .fr-shell [data-fasrun-page-actions] > button {
@@ -2054,15 +2023,12 @@
   overflow-wrap: anywhere;
 }
 
-/* Tenant pages share the shell palette and standard 36px form controls. */
+/* Tenant pages share the shell palette and shared control scale. */
 .fr-shell .tenant-page {
   width: min(100%, 1080px);
   margin-inline: auto;
   overflow-wrap: anywhere;
-  --action: #1b56c6;
-}
-.fr-shell[data-theme='dark'] .tenant-page {
-  --action: #94bcff;
+  --action: var(--fasrun-color-primary);
 }
 .tenant-page :is(h1, h2, h3, p, fieldset) {
   margin: 0;
@@ -2127,8 +2093,8 @@
   color: var(--text-primary);
   background: var(--bg-surface);
   border-radius: var(--fasrun-radius, 3px);
-  padding: 7px 12px;
-  min-height: 36px;
+  padding: 3px 12px;
+  min-height: var(--fasrun-control-height);
   min-width: 0;
   border: 1px solid var(--border-strong);
 }
@@ -2141,12 +2107,12 @@
   background: var(--bg-hover);
 }
 .tenant-page button.primary {
-  background: #1b56c6;
-  border-color: #1b56c6;
-  color: white;
+  background: var(--fasrun-color-primary);
+  border-color: var(--fasrun-color-primary);
+  color: var(--fasrun-color-accent-contrast);
 }
 .tenant-page button.primary:hover {
-  background: #174597;
+  background: var(--fasrun-color-primary-hover);
 }
 .tenant-page :focus-visible {
   outline: 2px solid var(--action);

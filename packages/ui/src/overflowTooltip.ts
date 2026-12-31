@@ -45,21 +45,23 @@ export function overflowTooltip(node: HTMLElement | null) {
     const arrow = document.createElement('div');
     arrow.setAttribute('aria-hidden', 'true');
     tip.append(content, arrow);
-    const background = 'rgba(0, 0, 0, 0.65)';
+    const background = 'var(--fasrun-bg-tooltip)';
+    const theme = node.closest('[data-theme]')?.getAttribute('data-theme');
+    if (theme) tip.dataset.theme = theme;
     tip.popover = 'manual';
     Object.assign(tip.style, {
       position: 'fixed',
       inset: 'auto',
       margin: '0',
-      zIndex: '10000',
+      zIndex: 'var(--fasrun-z-popconfirm)',
       boxSizing: 'border-box',
       background,
-      color: '#fff',
+      color: 'var(--fasrun-color-text-inverse)',
       border: 'none',
       borderRadius: 'var(--fasrun-radius, 3px)',
       padding: '0',
       overflow: 'visible',
-      boxShadow: '0 3px 10px rgba(0,0,0,.12)',
+      boxShadow: 'var(--fasrun-shadow-overflow)',
       font: '400 12px/19px var(--fasrun-font-sans, sans-serif)',
       webkitFontSmoothing: 'antialiased',
       maxWidth: 'min(400px, calc(100vw - 24px))',

@@ -184,19 +184,19 @@ header.fr-list-head:is(.page-header,.repo-heading) {
   box-shadow: none;
   font-size: 13px;
   padding: 0 2px;
-  height: 28px;
+  height:var(--fasrun-control-height);
 }
 .fr-list-head .fr-list-tools > button.btn-secondary:hover {color:var(--fasrun-color-accent)}
 .fr-list-head .fr-list-bottom { padding-block: 9px; row-gap: 9px; }
 .fr-list-head :is(.fr-list-tools,.fr-list-create):empty { display:none; }
 .fr-list-head .fr-list-options .fr-list-fields {display:flex; flex-wrap:wrap; align-items:center; gap:10px; max-width:100%; min-width:0}
 .fr-list-head .fr-list-options .page-tabs-meta {padding-bottom:0}
-.fr-list-head .fr-list-tools .header-status-pill {height:28px; border-radius:3px; padding:0 8px}
+.fr-list-head .fr-list-tools .header-status-pill {height:var(--fasrun-control-height); border-radius:3px; padding:0 8px}
 .fr-list-sort { display:inline-flex; align-items:center; gap:6px; white-space:nowrap; }
 .fr-list-total { font-size:13px; font-variant-numeric:tabular-nums; white-space:nowrap; }
 .fr-list-head .fr-list-bottom .fr-list-options button.fr-select {
-  height: 28px;
-  min-height: 28px;
+  height:var(--fasrun-control-height);
+  min-height:var(--fasrun-control-height);
   padding-inline: 8px;
   font-size: 12px;
   border: 1px solid var(--fasrun-border-strong);
@@ -211,15 +211,15 @@ header.fr-list-head:is(.page-header,.repo-heading) {
   width: clamp(195px,25cqi,300px);
   max-width: 100%;
   min-width: 0;
-  height: 28px;
+  height:var(--fasrun-control-height);
   padding: 0;
   border: 0;
 }
 .fr-list-head .fr-list-options .field-search input.field-input {
   width:100%;
   min-width:0;
-  height:28px;
-  min-height:28px;
+  height:var(--fasrun-control-height);
+  min-height:var(--fasrun-control-height);
   padding:0 32px 0 29px;
   font-size:12px;
   text-overflow:ellipsis;

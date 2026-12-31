@@ -131,8 +131,8 @@ export function FasrunBrandMark() {
     <svg width="28" height="28" viewBox="0 0 28 28" aria-hidden="true">
       <defs>
         <linearGradient id={id} x2="0" y2="1">
-          <stop stopColor="#2563eb" />
-          <stop offset="1" stopColor="#1B56C6" />
+          <stop stopColor="var(--fasrun-color-primary)" />
+          <stop offset="1" stopColor="var(--fasrun-color-primary-hover)" />
         </linearGradient>
       </defs>
       <rect width="28" height="28" rx="7" fill={`url(#${id})`} />
@@ -143,11 +143,12 @@ export function FasrunBrandMark() {
         height="27"
         rx="6.5"
         fill="none"
-        stroke="rgba(255,255,255,0.22)"
+        stroke="var(--fasrun-color-accent-contrast)"
+        strokeOpacity={0.22}
         strokeWidth="1"
       />
       <path
-        fill="white"
+        fill="var(--fasrun-color-accent-contrast)"
         d="M9.8 6.5H21L19.9 10.6H13.2L12.6 13H16.3V11L20.8 14.9L16.3 18.8V16.8H11.6L10.2 21.7H5.9L9.8 6.5Z"
       />
     </svg>

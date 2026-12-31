@@ -1,3 +1,4 @@
+import { controlHeights } from './token-source.js';
 import { ActionSamples } from './ActionSamples.js';
 import { ControlSamples } from './ControlSamples.js';
 import { Badge } from './Badge.js';
@@ -24,7 +25,7 @@ export interface UiSpecimenPageProps {
 /** Renders every --fasrun-* token, all 17 work statuses, all 6 execution statuses, and interactive controls for visual & a11y verification. */
 export function UiSpecimenPage({ initialTheme = 'light' }: UiSpecimenPageProps) {
   const [theme, setTheme] = useState<ResolvedTheme>(initialTheme);
-  const [activeTab, setActiveTab] = useState('statuses');
+  const [activeTab, setActiveTab] = useState('tokens');
   const [quantity, setQuantity] = useState<number | null>(null);
   const [day, setDay] = useState('');
   const [period, setPeriod] = useState<DateRange>(['', '']);
@@ -41,6 +42,8 @@ export function UiSpecimenPage({ initialTheme = 'light' }: UiSpecimenPageProps) 
             display: 'flex',
             justifyContent: 'space-between',
             alignItems: 'center',
+            flexWrap: 'wrap',
+            gap: 'var(--fasrun-space-3)',
             marginBottom: 'var(--fasrun-space-6)',
           }}
         >
@@ -62,19 +65,24 @@ export function UiSpecimenPage({ initialTheme = 'light' }: UiSpecimenPageProps) 
         <TabBar
           label="样张分类"
           tabs={[
+            { key: 'tokens', label: '设计令牌', badgeCount: Object.keys(activeTokens).length },
             {
               key: 'statuses',
               label: '双层状态徽标',
               badgeCount: WORK_STATUS_CODES.length + EXECUTION_STATUS_CODES.length,
             },
             { key: 'controls', label: '控件与排版', badgeCount: 4 },
-            { key: 'tokens', label: '设计令牌', badgeCount: Object.keys(activeTokens).length },
           ]}
           activeKey={activeTab}
-          onSelect={setActiveTab}
+          onSelect={(key) => {
+            setActiveTab(key);
+            const section = key === 'tokens' ? 'alignment' : key === 'statuses' ? 'work-statuses' : 'input';
+            document.querySelector('[data-testid=specimen-' + section + ']')?.scrollIntoView({ block: 'start' });
+          }}
         />
 
         <div style={{ display: 'grid', gap: 'var(--fasrun-space-4)', marginTop: 'var(--fasrun-space-4)' }}>
+          <TokenSamples tokens={activeTokens} />
           <Card
             title="工作状态徽标（17 种）"
             subtitle="工作级生命周期状态，失败不是工作状态"
@@ -196,6 +204,130 @@ export function UiSpecimenPage({ initialTheme = 'light' }: UiSpecimenPageProps) 
   );
 }
 
+const semanticColors = [
+  ['primary', '品牌'],
+  ['success', '成功'],
+  ['warning', '警告'],
+  ['danger', '危险'],
+  ['info', '信息'],
+] as const;
+const specimenStyles = `
+.ds-row,.ds-scale,.ds-ramp,.ds-tones{display:grid;gap:12px;align-items:center;margin-top:16px}
+.ds-row{grid-template-columns:110px minmax(0,1fr) minmax(0,1fr) minmax(0,1.2fr) auto}
+.ds-row :is(.fr-select,.fr-date-picker){width:100%}
+.ds-scale,.ds-tones{grid-template-columns:repeat(auto-fit,minmax(min(130px,100%),1fr))}
+.ds-ramp{grid-template-columns:repeat(auto-fit,minmax(82px,1fr));gap:6px}
+.ds-ramp i,.ds-chips i{display:block;height:32px;border-radius:var(--fasrun-radius)}
+.ds-tones{border-top:1px solid var(--fasrun-border-default);padding-top:14px}
+.ds-chips{display:grid;grid-template-columns:repeat(4,1fr);gap:3px;margin-block:6px}
+.ds-scale span,.ds-tones small,.ds-ramp small,.ds-row>strong{font:var(--fasrun-font-size-xs)/var(--fasrun-line-height-xs) var(--fasrun-font-mono);color:var(--fasrun-color-text-secondary)}
+.ds-ramp small,.ds-tones small{display:block}
+.ds-scale span{padding:10px;text-align:center;background:var(--fasrun-bg-surface);border:1px solid var(--fasrun-border-default)}
+.ds-scale+.ds-scale{margin-top:20px}
+.ds-scale:last-child{margin-bottom:12px}
+@media(max-width:740px){.ds-row{grid-template-columns:repeat(2,minmax(0,1fr))}.ds-row>strong{grid-column:1/-1}}
+`;
+function AlignmentRow({ size }: { size: 'md' | 'lg' }) {
+  const [date, setDate] = useState('');
+  const [query, setQuery] = useState('');
+  const [status, setStatus] = useState('all');
+  return (
+    <div className="ds-row" data-fasrun-control-size={size}>
+      <strong>
+        {size} · {controlHeights[size]}px
+      </strong>
+      <Input
+        aria-label={size + ' 工作编号'}
+        placeholder="工作编号"
+        value={query}
+        onChange={(e) => setQuery(e.target.value)}
+      />
+      <Select aria-label={size + ' 工作状态'} value={status} onValueChange={setStatus}>
+        <option value="all">全部状态</option>
+        <option value="open">进行中</option>
+        <option value="closed">已完成</option>
+      </Select>
+      <DatePicker aria-label={size + ' 日期'} placeholder="选择日期" value={date} onValueChange={setDate} />
+      <Button
+        variant="primary"
+        size={size}
+        onClick={() => {
+          setDate('');
+          setQuery('');
+          setStatus('all');
+        }}
+      >
+        重置
+      </Button>
+    </div>
+  );
+}
+function TokenSamples({ tokens }: { tokens: Readonly<Record<string, string>> }) {
+  return (
+    <>
+      <style>{specimenStyles}</style>
+      <Card title="同行控件对齐验证区" testId="specimen-alignment">
+        <AlignmentRow size="md" />
+        <AlignmentRow size="lg" />
+      </Card>
+      <Card
+        title="品牌与语义色板对照"
+        subtitle="品牌色阶随主题切换。下方色块从左到右依次为默认、悬浮、按下、弱背景。"
+        testId="specimen-palette"
+      >
+        <div className="ds-ramp">
+          {[50, 100, 200, 300, 400, 500, 600, 700, 800].map((n) => (
+            <div key={n}>
+              <i style={{ background: 'var(--fasrun-brand-' + n + ')' }} />
+              {n}
+              <small>{tokens['--fasrun-brand-' + n]}</small>
+            </div>
+          ))}
+        </div>
+        <div className="ds-tones">
+          {semanticColors.map(([name, label]) => (
+            <div key={name}>
+              {label}
+              <div className="ds-chips">
+                {['', '-hover', '-active', '-weak'].map((suffix) => (
+                  <i
+                    key={suffix}
+                    title={name + suffix}
+                    style={{ background: 'var(--fasrun-color-' + name + suffix + ')' }}
+                  />
+                ))}
+              </div>
+              <small>{tokens['--fasrun-color-' + name]}</small>
+            </div>
+          ))}
+        </div>
+      </Card>
+      <Card title="Z-Index / 圆角 / 阴影标尺" testId="specimen-scales">
+        <div className="ds-scale">
+          {['sticky', 'drawer', 'modal', 'dropdown', 'popconfirm', 'toast'].map((name) => (
+            <span key={name}>
+              {name} · {tokens['--fasrun-z-' + name]}
+            </span>
+          ))}
+        </div>
+        <div className="ds-scale">
+          {['', '-xs', '-sm', '-md', '-lg', '-full'].map((key) => (
+            <span key={key} style={{ borderRadius: 'var(--fasrun-radius' + key + ')' }}>
+              {key.slice(1) || '默认'} · {tokens['--fasrun-radius' + key]}
+            </span>
+          ))}
+        </div>
+        <div className="ds-scale">
+          {['xs', 'sm', 'md', 'lg', 'overflow'].map((key) => (
+            <span key={key} style={{ boxShadow: 'var(--fasrun-shadow-' + key + ')' }}>
+              shadow-{key}
+            </span>
+          ))}
+        </div>
+      </Card>
+    </>
+  );
+}
 const row = { display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 16 } as const;
 function TagSamples() {
   const [removed, setRemoved] = useState<string[]>([]);
@@ -243,7 +375,14 @@ function TagSamples() {
                 {...(name === 'Wendy' ? { avatar: { name } } : {})}
                 icon={
                   name === '仓库' ? (
-                    <span style={{ background: '#478fff', color: 'white', fontSize: 11, borderRadius: 3 }}>
+                    <span
+                      style={{
+                        background: 'var(--fasrun-color-primary)',
+                        color: 'var(--fasrun-color-text-inverse)',
+                        fontSize: 'var(--fasrun-font-size-xs)',
+                        borderRadius: 'var(--fasrun-radius)',
+                      }}
+                    >
                       &lt;&gt;
                     </span>
                   ) : null

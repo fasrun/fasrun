@@ -1,6 +1,13 @@
 // @vitest-environment happy-dom
 // Unit & accessibility tests for @fasrun/ui tokens, 17+6 dual-layer status badges, formatters, and UiSpecimenPage (SF-7 T001, D-1, R-platform-019.S1, TC-UI-001).
-import { readFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { execFileSync } from 'node:child_process';
+import { createRequire } from 'node:module';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { pathToFileURL } from 'node:url';
+import { renderToStaticMarkup } from 'react-dom/server';
+import { FASRUN_VARIABLES_CSS } from './token-source.js';
 import axe from 'axe-core';
 import { act, createRef, useState, type ReactElement } from 'react';
 import { createRoot } from 'react-dom/client';
@@ -9,6 +16,8 @@ import { describe, expect, it, vi } from 'vitest';
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 import {
   Loading,
+  MemberSelect,
+  TAG_COLORS,
   Alert,
   Progress,
   Slider,
@@ -378,10 +387,14 @@ describe('TC-UI-001 @fasrun/ui design tokens, 17+6 status badges, specimen page 
     );
     try {
       const buttons = Array.from(container.querySelectorAll('button'));
-      expect(buttons.map((b) => b.style.height)).toEqual(['30px', '26px', '24px']);
+      expect(buttons.map((b) => b.style.height)).toEqual([
+        'var(--fasrun-control-height)',
+        'var(--fasrun-control-height-sm)',
+        'var(--fasrun-control-height-xs)',
+      ]);
       expect(buttons.map((b) => b.style.fontSize)).toEqual(['14px', '12px', '12px']);
-      expect(buttons[2]!.style.width).toBe('24px');
-      expect(FASRUN_TOKENS_CSS).toContain('--fasrun-control-height: 36px');
+      expect(buttons[2]!.style.width).toBe('var(--fasrun-control-height-xs)');
+      expect(FASRUN_TOKENS_CSS).toContain('--fasrun-control-height-lg: 36px');
     } finally {
       unmount();
     }
@@ -394,7 +407,7 @@ describe('TC-UI-001 @fasrun/ui design tokens, 17+6 status badges, specimen page 
       '--fasrun-bg-surface': '#18181c',
       '--fasrun-bg-subtle': '#1e1e23',
       '--fasrun-brand-600': '#93C5FD',
-      '--fasrun-color-accent': '#60a5fa',
+      '--fasrun-color-accent': '#60A5FA',
     });
     for (const [name, value] of Object.entries(FASRUN_DARK_TOKENS)) {
       if (value.startsWith('#')) expect(css).toContain(`${name}: ${value};`);
@@ -478,12 +491,7 @@ describe('TC-UI-001 @fasrun/ui design tokens, 17+6 status badges, specimen page 
         expect(personalCost?.getAttribute('data-fasrun-shows-money')).toBe('false');
         expect(personalCost?.textContent).not.toContain('¥');
 
-        // Run real axe-core automated accessibility check (disable color-contrast only where happy-dom does not compute CSS var backgrounds)
-        const results = await axe.run(container, {
-          rules: {
-            'color-contrast': { enabled: false },
-          },
-        });
+        const results = await axe.run(container);
         const severe = results.violations.filter((v) => v.impact === 'critical' || v.impact === 'serious');
         expect(severe).toEqual([]);
       } finally {
@@ -667,7 +675,7 @@ it('only shows full text for clipped lines and dismisses it on Escape, scroll or
       vi.advanceTimersByTime(300);
       expect(tip()?.textContent).toBe(text);
       expect(tip()?.querySelector('em')).toBeNull();
-      expect((tip() as HTMLElement).style.background).toContain('0.65');
+      expect((tip() as HTMLElement).style.background).toBe('var(--fasrun-bg-tooltip)');
       expect(tip()?.querySelector<HTMLElement>('[aria-hidden]')?.style.bottom).toBe('100%');
       if (dimension === 'scrollWidth') window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }));
       else container.dispatchEvent(new Event('scroll'));
@@ -1250,4 +1258,155 @@ it('keeps a failed Popconfirm open for retry and returns focus after success', a
   } finally {
     unmount();
   }
+});
+
+describe('DS-1 design invariants', () => {
+  it('publishes exactly the variables used by the theme provider in both modes', () => {
+    const css = readFileSync(join(import.meta.dirname, 'tokens.css'), 'utf8');
+    expect(css).toBe(FASRUN_VARIABLES_CSS);
+    expect(FASRUN_TOKENS_CSS).toContain(css);
+    expect(Object.keys(FASRUN_LIGHT_TOKENS).sort()).toEqual(Object.keys(FASRUN_DARK_TOKENS).sort());
+    for (const [theme, primary] of [
+      [FASRUN_LIGHT_TOKENS, '#2563EB'],
+      [FASRUN_DARK_TOKENS, '#60A5FA'],
+    ] as const) {
+      expect(theme['--fasrun-color-primary']).toBe(primary);
+      expect(theme['--fasrun-color-accent']).toBe(primary);
+      expect(TAG_COLORS.every((c) => theme['--fasrun-palette-' + c])).toBe(true);
+      expect(
+        ['sticky', 'drawer', 'modal', 'dropdown', 'popconfirm', 'toast'].map((z) => theme['--fasrun-z-' + z]),
+      ).toEqual(['100', '900', '1200', '1500', '1550', '1600']);
+      for (const name of ['success', 'warning', 'danger', 'info']) {
+        for (const state of ['', '-hover', '-active', '-bg', '-border', '-text'])
+          expect(theme['--fasrun-color-' + name + state]).toMatch(/^#[0-9A-F]{6}$/i);
+      }
+    }
+  });
+  it('keeps component colors in the theme and rejects legacy blues even in the palette', () => {
+    expect(FASRUN_TOKENS_CSS).not.toMatch(/#(?:06f|0066ff|0064ff)(?:[a-f\d]{2})?\b/i);
+    expect(FASRUN_TOKENS_CSS.replace(FASRUN_VARIABLES_CSS, '')).not.toMatch(/#[a-f\d]{3,8}\b|rgba?\(\s*\d/i);
+    for (const file of [
+      'action',
+      'feedback',
+      'tag',
+      'filter',
+      'date-picker',
+      'time-picker',
+      'slider',
+      'dialog',
+      'drawer',
+      'guidance',
+      'avatar',
+    ]) {
+      expect(readFileSync(join(import.meta.dirname, file + '-styles.ts'), 'utf8'), file).not.toMatch(
+        /#[a-f\d]{3,8}\b|rgba?\(\s*\d/i,
+      );
+    }
+  });
+
+  // happy-dom cannot compute layout or blended backgrounds. Use an isolated browser
+  // with local axe-core and the actual server-rendered components, without a dev server.
+  const chrome = [
+    process.env['CHROME_BIN'],
+    '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',
+    '/usr/bin/chromium',
+    '/usr/bin/google-chrome',
+    '/usr/bin/chromium-browser',
+  ].find((p) => p && existsSync(p));
+  it.runIf(chrome)(
+    'measures the four control rows and runs axe color-contrast on light and dark controls',
+    () => {
+      const dir = mkdtempSync(join(tmpdir(), 'fasrun-ds-'));
+      try {
+        const fixture = renderToStaticMarkup(
+          <main>
+            {(['light', 'dark'] as const).map((theme) => (
+              <FasrunThemeProvider theme={theme} key={theme}>
+                {(['xs', 'sm', 'md', 'lg'] as const).map((size) => (
+                  <div
+                    key={size}
+                    data-control-row=""
+                    data-fasrun-control-size={size === 'md' ? undefined : size}
+                    style={{ display: 'flex', alignItems: 'center', gap: 8, padding: 6 }}
+                  >
+                    <Input aria-label="名称" defaultValue="任务" />
+                    <NumberInput aria-label="数量" value={2} onValueChange={() => {}} />
+                    <Select aria-label="状态">
+                      <option value="done">已完成</option>
+                    </Select>
+                    <MemberSelect aria-label="成员" members={[]} placeholder="选择成员" />
+                    <DatePicker value="2027-01-01" onValueChange={() => {}} aria-label="日期" />
+                    <TimePicker value="12:30" onValueChange={() => {}} aria-label="时间" />
+                    <Button variant="primary" {...(size === 'md' ? {} : { size })}>
+                      保存
+                    </Button>
+                  </div>
+                ))}
+                <Button variant="danger">删除</Button>
+                <Button variant="secondary">取消</Button>
+                <Link href="#sample">查看文档</Link>
+                <Badge count={4} />
+                <Tag variant="selector" disabled>
+                  已禁用
+                </Tag>
+                {TAG_COLORS.map((c) => (
+                  <Tag color={c} key={c}>
+                    {c}
+                  </Tag>
+                ))}
+                <Alert tone="warning">请复核变更</Alert>
+              </FasrunThemeProvider>
+            ))}
+          </main>,
+        );
+        const file = join(dir, 'index.html');
+        const axeFile = pathToFileURL(createRequire(import.meta.url).resolve('axe-core/axe.min.js')).href;
+        writeFileSync(
+          file,
+          '<!doctype html><meta charset="utf-8">' +
+            fixture +
+            '<script src="' +
+            axeFile +
+            '"></script>' +
+            `<script>
+   const rows=Array.from(document.querySelectorAll('[data-control-row]'),row=>
+     Array.from(row.children).filter(el=>el.getBoundingClientRect().width).map(el=>el.getBoundingClientRect().height));
+   axe.run(document,{runOnly:['color-contrast']}).then(result=>{
+     const failures=result.violations.flatMap(v=>v.nodes.map(n=>[n.target,n.failureSummary]));
+     const checks=result.passes.flatMap(v=>v.nodes).length;
+     document.body.textContent='MEASURE'+encodeURIComponent(JSON.stringify({rows,failures,checks}))+'ENDRESULT'
+   })
+   </script>`,
+        );
+        const html = execFileSync(
+          chrome!,
+          [
+            '--headless',
+            '--disable-gpu',
+            '--disable-background-networking',
+            '--no-first-run',
+            '--user-data-dir=' + join(dir, 'profile'),
+            '--window-size=1800,1500',
+            '--virtual-time-budget=15000',
+            '--dump-dom',
+            pathToFileURL(file).href,
+          ],
+          { encoding: 'utf8', timeout: 25000, stdio: ['ignore', 'pipe', 'pipe'] },
+        );
+        const data = html.match(/MEASURE(%7B.*?)ENDRESULT/)?.[1];
+        expect(data, 'browser did not complete axe').toBeTruthy();
+        const result = JSON.parse(decodeURIComponent(data!)) as {
+          rows: number[][];
+          failures: string[];
+          checks: number;
+        };
+        expect(result.failures).toEqual([]);
+        expect(result.checks).toBeGreaterThan(10);
+        expect(result.rows).toEqual([24, 26, 30, 36, 24, 26, 30, 36].map((h) => Array<number>(7).fill(h)));
+      } finally {
+        rmSync(dir, { recursive: true, force: true, maxRetries: 3 });
+      }
+    },
+    30000,
+  );
 });

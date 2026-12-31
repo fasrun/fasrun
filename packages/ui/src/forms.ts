@@ -1,25 +1,28 @@
+import { controlHeights, fontSizes, FASRUN_VARIABLES_CSS } from './token-source.js';
 // Framework-free so the standalone installation wizard can use the same rules as the portal.
 export const FORM_SIZES = {
-  md: { height: 36, fontSize: 14, padding: 14, gap: 8 },
-  sm: { height: 32, fontSize: 13, padding: 12, gap: 6 },
-  xs: { height: 28, fontSize: 12, padding: 10, gap: 6 },
+  lg: { height: controlHeights.lg, fontSize: fontSizes.md, padding: 14, gap: 8 },
+  md: { height: controlHeights.md, fontSize: fontSizes.md, padding: 12, gap: 6 },
+  sm: { height: controlHeights.sm, fontSize: fontSizes.sm, padding: 10, gap: 5 },
+  xs: { height: controlHeights.xs, fontSize: fontSizes.xs, padding: 8, gap: 4 },
 } as const;
 export type FormSize = keyof typeof FORM_SIZES;
 
 const BUTTON_SIZES = {
-  lg: FORM_SIZES.md,
-  md: { height: 30, fontSize: 14, padding: 15, gap: 5 },
-  sm: { height: 26, fontSize: 12, padding: 9, gap: 4 },
-  xs: { height: 24, fontSize: 12, padding: 7, gap: 4 },
+  lg: FORM_SIZES.lg,
+  md: { fontSize: fontSizes.md, padding: 15, gap: 5 },
+  sm: { fontSize: fontSizes.xs, padding: 9, gap: 4 },
+  xs: { fontSize: fontSizes.xs, padding: 7, gap: 4 },
 };
 export type ButtonSize = keyof typeof BUTTON_SIZES;
 
 export function buttonMetrics(size: ButtonSize, iconOnly = false) {
   const scale = BUTTON_SIZES[size];
+  const height = size === 'md' ? 'var(--fasrun-control-height)' : 'var(--fasrun-control-height-' + size + ')';
   return {
     boxSizing: 'border-box' as const,
-    height: scale.height,
-    ...(iconOnly ? { width: scale.height } : {}),
+    height,
+    ...(iconOnly ? { width: height } : {}),
     padding: iconOnly ? 0 : '0 ' + scale.padding + 'px',
     gap: iconOnly ? 0 : scale.gap,
     borderRadius: 'var(--fasrun-radius, 3px)',
@@ -33,9 +36,15 @@ export function buttonMetrics(size: ButtonSize, iconOnly = false) {
 
 const sizes = (Object.keys(FORM_SIZES) as FormSize[]).map((size) => {
   const m = FORM_SIZES[size];
-  const selector = size === 'md' ? '[data-fasrun-form]' : '[data-fasrun-form] [data-size="' + size + '"]';
+  const selector = [
+    size === 'md' ? '[data-fasrun-form]' : '',
+    '[data-fasrun-form] [data-size="' + size + '"]',
+    '[data-fasrun-control-size="' + size + '"]',
+  ]
+    .filter(Boolean)
+    .join(', ');
   return `${selector} {
-    --fasrun-control-height: ${m.height}px;
+    --fasrun-control-height: var(--fasrun-control-height-${size});
     --fasrun-control-font: ${m.fontSize}px;
     --fasrun-button-padding: 0 ${m.padding}px;
     --fasrun-button-gap: ${m.gap}px;
@@ -48,7 +57,7 @@ const focusTargets = `
 button.fr-select[aria-expanded=true],
 .field-frame:focus-within`;
 
-export const FASRUN_FORM_CSS = `
+export const FORM_RULES = `
 ${sizes.join('\n')}
 [data-fasrun-form] {
   --fasrun-control-radius: ${buttonMetrics('md').borderRadius};
@@ -96,7 +105,6 @@ ${sizes.join('\n')}
 [data-fasrun-form] .field-select { font-size: 13px; font-weight: 400; }
 /* Settings editors use the same compact controls inside and outside a dialog. */
 [data-fasrun-form=settings] {
-  --fasrun-control-height: var(--fr-dialog-control, var(--fasrun-dialog-control, 30px));
   font: var(--fasrun-type-body);
 }
 form[data-fasrun-form=settings] h2 { font: var(--fasrun-type-title); }
@@ -139,8 +147,6 @@ form[data-fasrun-form=settings] h3 { font: 500 16px/24px var(--fasrun-font-sans)
   accent-color: var(--fasrun-color-accent);
 }
 [data-fasrun-form=settings] button[data-fasrun-button-variant]:not([data-icon-only]) {
-  height: var(--fasrun-control-height) !important;
-  min-height: var(--fasrun-control-height) !important;
   min-width: 60px;
   padding: 0 15px !important;
   font: var(--fasrun-type-body) !important;
@@ -156,25 +162,26 @@ form[data-fasrun-form=settings] h3 { font: 500 16px/24px var(--fasrun-font-sans)
 .field-input::placeholder,
 .field-search > input::placeholder,
 .field-search > svg {
-  color: var(--fasrun-color-placeholder, #94a3b8);
+  color: var(--fasrun-color-placeholder);
   opacity: 1;
 }
 .field-search > svg { pointer-events: none; }
-.field-search > :is(.kbd, kbd) { color: var(--fasrun-color-text-muted, #475569); }
-.field-search.field-frame:focus-within { background: var(--fasrun-bg-surface, var(--paper, #fff)); }
+.field-search > :is(.kbd, kbd) { color: var(--fasrun-color-text-muted); }
+.field-search.field-frame:focus-within { background: var(--fasrun-bg-surface); }
 ${focusTargets} {
   outline: none !important;
-  border-color: var(--fasrun-brand-500, #2563eb) !important;
-  box-shadow: 0 0 0 3px color-mix(in srgb, var(--fasrun-brand-500, #2563eb) 12%, transparent) !important;
+  border-color: var(--fasrun-color-primary) !important;
+  box-shadow: var(--fasrun-focus-ring) !important;
 }
 /* Preserve validation color without losing the frame's focus halo. */
-.field-frame:focus-within:has([aria-invalid=true]) {
-  border-color: var(--fasrun-color-danger, #dc2626) !important;
+.field-frame:focus-within:has([aria-invalid=true]), input[data-fr-input][aria-invalid=true]:focus, .fr-select[aria-invalid=true]:focus {
+ box-shadow:var(--fasrun-focus-ring-danger) !important;
+  border-color: var(--fasrun-color-danger) !important;
 }
 @media (forced-colors: none) {
   /* Keep a visible edge on borderless keyboard targets without changing layout. */
   [data-fasrun-focus] :focus-visible:not(input, textarea, select, .field-input, .field-select, .fr-select, .fr-btn) {
-    outline: 1px solid var(--fasrun-brand-500, #2563eb) !important;
+    outline: 1px solid var(--fasrun-color-primary) !important;
     outline-offset: -1px;
   }
 }
@@ -212,23 +219,20 @@ ${focusTargets} {
   gap: 6px;
 }
 .fr-segmented > button:hover:not([aria-pressed='true']) {
-  background: rgb(148 163 184 / 12%);
+  background: var(--fasrun-bg-hover);
   color: var(--fasrun-color-text-primary);
 }
 .fr-segmented > button[aria-pressed='true'] {
   color: var(--fasrun-color-accent);
   background: var(--fasrun-bg-surface);
   border-color: var(--fasrun-border-default);
-  box-shadow: 0 1px 2px rgb(15 23 42 / 8%);
+  box-shadow: var(--fasrun-shadow-xs);
   font-weight: 500;
-}
-[data-theme='light'] .fr-segmented > button[aria-pressed='true'] {
-  color: #2563eb;
 }
 
 /* Opt-in drawer forms share typography, card spacing and a pinned action row. */
 .fr-form-heading{display:flex;flex-direction:column;align-items:flex-start;gap:6px}
-.fr-form-heading>span{padding:1px 7px;border:1px solid color-mix(in srgb,var(--fasrun-brand-500) 16%,var(--fasrun-brand-100));border-radius: var(--fasrun-radius, 3px);font-size:11.5px;font-weight:500;line-height:1.5;background:var(--fasrun-brand-50);color:var(--fasrun-brand-700)}
+.fr-form-heading>span{padding:1px 7px;border:1px solid color-mix(in srgb,var(--fasrun-color-primary) 16%,var(--fasrun-color-primary-weak-hover));border-radius: var(--fasrun-radius, 3px);font-size:11.5px;font-weight:500;line-height:1.5;background:var(--fasrun-color-primary-weak);color:var(--fasrun-color-info-text)}
 .fr-form-heading>h2{margin:0;font-size:19px;font-weight:500;line-height:1.3;letter-spacing:-.02em;color:var(--fasrun-color-text-primary)}
 .fr-drawer>.fr-overlay-content:has(>.fr-drawer-form){padding:0;overflow:hidden}
 .fr-drawer-form[data-fasrun-form]{display:flex;flex-direction:column;height:100%;color:var(--fasrun-color-text-primary);font:400 13.5px/1.5 var(--fasrun-font-sans);--fasrun-field-gap:5px;--fasrun-form-gap:12px}
@@ -254,13 +258,9 @@ ${focusTargets} {
 }
 
 /* Keep plain inputs in the layout flow. Only counters and compound searches need a frame. */
-:root, [data-theme=light] {
-  --fr-input-hint: #87888a;
-  --fr-input-border: #bfc1c4;
-}
-[data-theme=dark] {
-  --fr-input-hint: var(--fasrun-color-placeholder, #a1a1ad);
-  --fr-input-border: var(--fasrun-border-strong, #52525b);
+:root, [data-theme] {
+  --fr-input-hint: var(--fasrun-color-placeholder);
+  --fr-input-border: var(--fasrun-border-control);
 }
 .fr-input.field-frame {
   display: flex;
@@ -283,11 +283,11 @@ input[data-fr-input=default],
     .field-frame:has(> input[data-fr-input=embedded][type=search]), .field-frame.field-search) {
   box-sizing: border-box;
   min-width: 0;
-  height: 30px;
+  height: var(--fasrun-control-height);
   border: 1px solid var(--fr-input-border);
   border-radius: var(--fasrun-radius, 3px);
-  background: var(--fr-input-surface, var(--fasrun-bg-surface, #fff));
-  color: var(--fr-input-text, var(--fasrun-color-text-primary, #303133));
+  background: var(--fr-input-surface, var(--fasrun-bg-surface));
+  color: var(--fr-input-text, var(--fasrun-color-text-primary));
   font: 400 14px/1.5 var(--fasrun-font-sans, sans-serif);
 }
 :is(.fr-input.field-frame > input, .field-frame.field-search > input,
@@ -318,7 +318,7 @@ input[data-fr-input]::placeholder,
 input[data-fr-input=default]:disabled,
 input[data-fr-input=decorated]:disabled,
 .fr-input.field-frame:has(input:disabled) {
-  --fr-input-surface: var(--fasrun-bg-subtle, #f1f5f9);
+  --fr-input-surface: var(--fasrun-bg-subtle);
   --fr-input-text: var(--fr-input-hint);
   cursor: not-allowed;
 }
@@ -331,9 +331,9 @@ input[data-fr-input=decorated]:disabled,
 .fr-number-input > input::-webkit-inner-spin-button,
 .fr-number-input > input::-webkit-outer-spin-button { appearance: none; margin: 0; }
 .fr-number-input:hover:not(:has(input:disabled, input:read-only)) {
-  border-color: var(--fasrun-brand-500, #2563eb);
+  border-color: var(--fasrun-color-primary);
 }
-.fr-number-input:has(input:enabled:invalid) { border-color: var(--fasrun-color-danger, #dc2626) !important; }
+.fr-number-input:has(input:enabled:invalid) { border-color: var(--fasrun-color-danger) !important; }
 .fr-number-steps {
   flex: none;
   display: grid;
@@ -349,15 +349,18 @@ input[data-fr-input=decorated]:disabled,
   border: 0;
   padding: 0;
   background: transparent;
-  color: var(--fasrun-color-text-secondary, #575859);
+  color: var(--fasrun-color-text-secondary);
   cursor: pointer;
 }
 .fr-number-steps button:first-child svg { transform: rotate(180deg); }
 .fr-number-steps button + button { border-top: 1px solid var(--fr-input-border); }
-.fr-number-steps button:hover:enabled { color: var(--fasrun-brand-500, #2563eb); }
+.fr-number-steps button:hover:enabled { color: var(--fasrun-color-primary); }
 .fr-number-steps button:disabled { color: var(--fr-input-hint); cursor: not-allowed; }
-.fr-number-steps button:disabled svg { opacity: .5; }
-.fr-number-input:has(input:disabled) { --fr-input-border: var(--fasrun-border-default, #dfe1e4); }
+.fr-number-steps button:disabled svg { opacity:var(--fasrun-opacity-disabled); }
+.fr-number-input:has(input:disabled) { --fr-input-border: var(--fasrun-border-default); }
 input[data-fr-input=default][aria-invalid=true],
-.fr-input.field-frame:has(input[aria-invalid=true]) { border-color: var(--fasrun-color-danger, #dc2626) !important; }
+.fr-input.field-frame:has(input[aria-invalid=true]) { border-color: var(--fasrun-color-danger) !important; }
 `;
+
+// The installation wizard consumes the standalone forms entry without a theme provider.
+export const FASRUN_FORM_CSS = FASRUN_VARIABLES_CSS + '\n' + FORM_RULES;

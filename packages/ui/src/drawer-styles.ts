@@ -7,7 +7,7 @@ export const FASRUN_DRAWER_CSS = `
   --fr-slide-offset:100%;
   --fr-drawer-width: var(--fasrun-drawer-md);
   --fr-drawer-inset: var(--fasrun-drawer-inset, 24px);
-  --fr-drawer-action-size: var(--fasrun-drawer-action-size, 32px);
+  --fr-drawer-action-size: var(--fasrun-drawer-action-size, var(--fasrun-control-height));
   --fr-drawer-action-radius: var(--fasrun-drawer-action-radius, var(--fasrun-radius-sm, 6px));
   --fr-drawer-icon: 16px;
   --fr-drawer-title: 16px;
@@ -35,7 +35,7 @@ export const FASRUN_DRAWER_CSS = `
 .fr-drawer:where([data-size=preview], [data-size=notifications]) {
   --fr-drawer-width: var(--fasrun-drawer-preview-width, 460px);
   --fr-drawer-inset: var(--fasrun-drawer-preview-inset, 16px);
-  --fr-drawer-action-size: var(--fasrun-drawer-preview-action-size, 26px);
+  --fr-drawer-action-size: var(--fasrun-drawer-preview-action-size, var(--fasrun-control-height-sm));
   --fr-drawer-title: 15px;
   --fr-drawer-icon: 14px;
   --fr-drawer-body: 14px var(--fr-drawer-inset) 24px;
@@ -89,7 +89,7 @@ export const FASRUN_DRAWER_CSS = `
 }
 .fr-backdrop[data-drawer=true]{background:transparent}
 .fr-backdrop[data-drawer=true]::before{content:"";position:absolute;inset:0;z-index:-1;pointer-events:none}
-.fr-backdrop[data-drawer=true]::before{background:rgba(15,23,42,.30);backdrop-filter:blur(2px)}
+.fr-backdrop[data-drawer=true]::before{background:var(--fasrun-bg-mask);backdrop-filter:blur(2px)}
 @media(prefers-reduced-motion:no-preference){
  .fr-backdrop[data-drawer=true]{--fr-slide-timing:280ms cubic-bezier(.16,1,.3,1);--fr-fade-timing:220ms ease}
  .fr-drawer{animation:fr-slide var(--fr-slide-timing)}
@@ -116,7 +116,7 @@ export const FASRUN_DRAWER_CSS = `
   color:var(--fasrun-color-accent); font-weight:500;
 }
 .fr-drawer .drawer-tabs > .drawer-tab:is(.active,[aria-selected=true])::after {
-  position:absolute; content:''; bottom:0; inset-inline:10px; height:2px; background:var(--fasrun-brand-500);
+  position:absolute; content:''; bottom:0; inset-inline:10px; height:2px; background:var(--fasrun-color-primary);
 }
 @layer fasrun-drawer {
   @scope (.fr-drawer:not([data-layout=panel])) to (.fr-backdrop, .fr-dialog) {
@@ -212,8 +212,7 @@ export const FASRUN_DRAWER_CSS = `
     }
     :is(input:not([type=checkbox],[type=radio],[type=hidden],[type=range],[type=color],[type=file],[type=button],[type=submit],[type=reset],[type=image]), select, button[role=combobox], .field-frame):not(.field-frame *, .field-search, [type=search]) {
       box-sizing: border-box !important;
-      height: 36px !important;
-      min-height: 36px !important;
+      height: var(--fasrun-control-height);
       padding: 0 11px !important;
       font: 400 13px/1.4 var(--fasrun-font-sans) !important;
     }
@@ -243,8 +242,7 @@ export const FASRUN_DRAWER_CSS = `
       padding:0 12px !important;
       gap:6px !important;
       box-sizing:border-box !important;
-      height:var(--fr-drawer-action-size) !important;
-      min-height:var(--fr-drawer-action-size) !important;
+      height:var(--fr-drawer-action-size);
       border-radius:var(--fasrun-radius, 3px) !important;
     }
     :scope > .fr-overlay-content > .drawer-body {
@@ -273,8 +271,7 @@ export const FASRUN_DRAWER_CSS = `
     :scope > :is(header,.drawer-header,.fr-drawer-header) :is(.fr-drawer-actions > button,.fr-drawer-action,.drawer-back),
     .fr-drawer-close {
       box-sizing:border-box !important;
-      height:var(--fr-drawer-action-size) !important;
-      min-height:var(--fr-drawer-action-size) !important;
+      height:var(--fr-drawer-action-size);
       border-radius:var(--fr-drawer-action-radius) !important;
     }
     :scope > header > button:not([data-icon-only],.icon-btn,.fr-drawer-close,[role=tab],:has(> svg:only-child)[aria-label]) {
@@ -299,13 +296,13 @@ export const FASRUN_DRAWER_CSS = `
       cursor:pointer;
       transition:background-color .15s,border-color .15s;
     }
-    .fr-drawer-close:disabled {opacity:.55;cursor:not-allowed}
+    .fr-drawer-close:disabled {opacity:var(--fasrun-opacity-disabled);cursor:not-allowed}
     .fr-drawer-close svg { width:var(--fr-drawer-icon) !important; height:var(--fr-drawer-icon) !important; }
     .fr-drawer-close:is(:hover,:focus-visible) {
       background:var(--fasrun-bg-subtle) !important;
       border-color:var(--fasrun-border-strong) !important;
     }
-    .fr-drawer-close:focus-visible { outline:2px solid var(--fasrun-brand-500) !important; outline-offset:2px !important; }
+    .fr-drawer-close:focus-visible { outline:2px solid var(--fasrun-color-primary) !important; outline-offset:2px !important; }
     :scope[data-fullscreen] {
       width: 100vw !important;
       height: 100dvh !important;

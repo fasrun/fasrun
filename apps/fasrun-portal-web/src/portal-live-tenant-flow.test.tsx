@@ -1169,7 +1169,10 @@ it.each(['light', 'dark'] as const)(
       for (const label of ['取消', '恢复默认', '添加卡片']) {
         const control = el.querySelector<HTMLButtonElement>('.hb-heading button[aria-label="' + label + '"]')!;
         expect(control.querySelector('svg')).toBeTruthy();
-        expect([control.style.width, control.style.height]).toEqual(['36px', '36px']);
+        expect([control.style.width, control.style.height]).toEqual([
+          'var(--fasrun-control-height-lg)',
+          'var(--fasrun-control-height-lg)',
+        ]);
         expect(control.dataset.shellTip).toBe(label);
       }
       const editor = get('home-card-editor')!;

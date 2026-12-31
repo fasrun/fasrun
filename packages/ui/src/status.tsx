@@ -280,10 +280,10 @@ export const EXECUTION_STATUS_META: Readonly<Record<ExecutionStatusCode, StatusV
 
 const TONE_STYLE: Readonly<Record<StatusSemanticTone, { readonly fg: string; readonly bg: string }>> = {
   neutral: { fg: 'var(--fasrun-color-neutral)', bg: 'var(--fasrun-color-neutral-bg)' },
-  info: { fg: 'var(--fasrun-color-info)', bg: 'var(--fasrun-color-info-bg)' },
-  success: { fg: 'var(--fasrun-color-success)', bg: 'var(--fasrun-color-success-bg)' },
-  warning: { fg: 'var(--fasrun-color-warning)', bg: 'var(--fasrun-color-warning-bg)' },
-  danger: { fg: 'var(--fasrun-color-danger)', bg: 'var(--fasrun-color-danger-bg)' },
+  info: { fg: 'var(--fasrun-color-info-text)', bg: 'var(--fasrun-color-info-bg)' },
+  success: { fg: 'var(--fasrun-color-success-text)', bg: 'var(--fasrun-color-success-bg)' },
+  warning: { fg: 'var(--fasrun-color-warning-text)', bg: 'var(--fasrun-color-warning-bg)' },
+  danger: { fg: 'var(--fasrun-color-danger-text)', bg: 'var(--fasrun-color-danger-bg)' },
   waiting: { fg: 'var(--fasrun-color-waiting)', bg: 'var(--fasrun-color-waiting-bg)' },
   needs_human: { fg: 'var(--fasrun-color-needs-human)', bg: 'var(--fasrun-color-needs-human-bg)' },
   cancelled: { fg: 'var(--fasrun-color-cancelled)', bg: 'var(--fasrun-color-cancelled-bg)' },

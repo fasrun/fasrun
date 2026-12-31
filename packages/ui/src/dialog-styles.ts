@@ -3,20 +3,20 @@
 export const FASRUN_DIALOG_CSS = `
 @layer fasrun-dialog {
   .fr-backdrop[data-drawer=false] {
-    background: var(--fasrun-dialog-mask, rgba(45,45,46,.5));
+    background: var(--fasrun-dialog-mask, var(--fasrun-bg-mask));
     grid-template-columns: minmax(0, 1fr);
     grid-template-rows: minmax(0, 1fr);
   }
   @scope (.fr-dialog) to (.fr-backdrop, .fr-drawer) {
     :scope {
       --fr-dialog-inset: var(--fasrun-dialog-inset, 20px);
-      --fr-dialog-control: var(--fasrun-dialog-control, 30px);
+      --fr-dialog-control: var(--fasrun-dialog-control, var(--fasrun-control-height));
       --fr-dialog-spacing: var(--fasrun-dialog-spacing, 10px);
       width: var(--fasrun-dialog-width);
       max-height: calc(100dvh - 40px) !important;
       max-width: calc(100vw - 32px) !important;
       border-radius: var(--fasrun-dialog-radius, var(--fasrun-radius, 3px)) !important;
-      box-shadow: var(--fasrun-dialog-shadow, 0 20px 32px -8px rgb(45 45 46 / 15%), 0 0 1px rgb(45 45 46 / 30%)) !important;
+      box-shadow: var(--fasrun-dialog-shadow, var(--fasrun-shadow-lg)) !important;
       font: var(--fasrun-type-body) !important;
       overflow-wrap: anywhere;
     }
@@ -24,7 +24,7 @@ export const FASRUN_DIALOG_CSS = `
     :scope[data-size=compact]{width:min(420px,94vw)}
     :scope.fr-confirm > footer{border-top:0!important;padding:0 20px 20px!important}
     .fr-confirm-summary{display:grid;grid-template-columns:22px 1fr;gap:8px 12px;padding:20px;color:var(--fasrun-color-accent)}
-    .fr-confirm-summary[data-tone=warning]{color:#f90}
+    .fr-confirm-summary[data-tone=warning]{color:var(--fasrun-color-warning)}
     .fr-confirm-summary[data-tone=danger]{color:var(--fasrun-color-danger)}
     .fr-confirm-summary strong{font-size:18px;font-weight:500}
     .fr-confirm-summary>div{grid-column:2;color:var(--fasrun-color-text-primary)}
@@ -57,14 +57,13 @@ export const FASRUN_DIALOG_CSS = `
     }
     .fr-dialog-close, :scope > footer button {
       box-sizing: border-box !important;
-      height: var(--fr-dialog-control) !important;
-      min-height: var(--fr-dialog-control) !important;
+      height: var(--fr-dialog-control);
       padding: 0 15px !important;
       font: 400 14px/20px var(--fasrun-font-sans) !important;
       border-radius: var(--fasrun-radius, 3px) !important;
     }
     .fr-dialog-close {
-      width: var(--fr-dialog-control) !important;
+      width: var(--fr-dialog-control);
       flex: none !important;
       padding: 0 !important;
     }
@@ -117,17 +116,16 @@ export const FASRUN_DIALOG_CSS = `
       box-sizing: border-box !important;
       font: 400 14px/1.4 var(--fasrun-font-sans) !important;
       border-radius: var(--fasrun-radius, 3px) !important;
-      min-height: var(--fr-dialog-control) !important;
       padding: 0 12px !important;
     }
     textarea { padding: 10px 12px !important; }
     button[role=combobox],
     :is(input,select,.field-frame):not(.field-frame *,[type=checkbox],[type=radio],[type=range],[type=color],[type=file],[type=image],[type=hidden],[type=submit],[type=button],[type=reset]) {
-      height: var(--fr-dialog-control) !important;
+      height: var(--fasrun-control-height);
     }
     @media(max-width:600px) {
       :scope { --fr-dialog-inset: 16px; max-height: calc(100dvh - 32px) !important; }
-      :scope > footer button { max-width:100%; white-space: normal; height:auto !important; }
+      :scope > footer button { max-width:100%; white-space: normal; height:auto; }
     }
   }
 }

@@ -12,15 +12,15 @@ const sizes = {
   large: 96,
 } as const;
 export const AVATAR_COLORS = {
-  blue: '#0066ff',
-  cyan: '#0696d8',
-  teal: '#009ead',
-  green: '#00ad68',
-  kelly: '#70a308',
-  yellow: '#f79500',
-  orange: '#fa6000',
-  red: '#f23620',
-  purple: '#8552f3',
+  blue: 'var(--fasrun-palette-blue)',
+  cyan: 'var(--fasrun-palette-cyan)',
+  teal: 'var(--fasrun-palette-teal)',
+  green: 'var(--fasrun-palette-green)',
+  kelly: 'var(--fasrun-palette-kelly)',
+  yellow: 'var(--fasrun-palette-yellow)',
+  orange: 'var(--fasrun-palette-orange)',
+  red: 'var(--fasrun-palette-red)',
+  purple: 'var(--fasrun-palette-purple)',
 } as const;
 const palette = Object.values(AVATAR_COLORS);
 const segmenter =
@@ -93,8 +93,8 @@ export function UserAvatar({
         height: diameter,
         borderRadius: '50%',
         overflow: 'hidden',
-        boxShadow: '0 0 1px rgb(45 45 46 / 50%)',
-        color: text ? '#fff' : 'var(--fasrun-color-text-secondary)',
+        boxShadow: 'var(--fasrun-shadow-xs)',
+        color: text ? 'var(--fasrun-color-text-inverse)' : 'var(--fasrun-color-text-secondary)',
         backgroundColor:
           placeholder || showPhoto
             ? 'transparent'

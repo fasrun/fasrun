@@ -131,7 +131,9 @@ export function ActionSamples() {
                 style={{
                   ...line,
                   padding: 10,
-                  ...(variant === 'ghost' ? { background: '#2d2d2e', color: '#fff' } : {}),
+                  ...(variant === 'ghost'
+                    ? { background: 'var(--fasrun-bg-dark)', color: 'var(--fasrun-color-on-dark)' }
+                    : {}),
                 }}
               >
                 <span style={{ width: 90 }}>
@@ -173,7 +175,10 @@ export function ActionSamples() {
             );
           })}
           {[false, true].map((inverse) => (
-            <div key={String(inverse)} style={{ ...line, padding: 12, background: inverse ? '#06f' : undefined }}>
+            <div
+              key={String(inverse)}
+              style={{ ...line, padding: 12, background: inverse ? 'var(--fasrun-color-primary)' : undefined }}
+            >
               <Link inverse={inverse} href="/specimen">
                 组件样张
               </Link>

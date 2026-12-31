@@ -76,7 +76,7 @@ export function Progress({
             <path
               d={success ? 'M4 10l4 4 8-9' : 'M10 2v10m0 2v3'}
               fill="none"
-              stroke={ring ? 'currentColor' : 'white'}
+              stroke={ring ? 'currentColor' : 'var(--fasrun-color-text-inverse)'}
               strokeWidth="3"
             />
           </svg>
