@@ -46,6 +46,7 @@ export interface CreatePlatformAdminServiceOptions {
   readonly inviteAdmin?: (member: Member, actor: string, requestId: string) => Promise<unknown>;
   readonly onWelcome?: (orgId: string, memberId: string) => Promise<void>;
   readonly onBudgetUpdated?: ProvisionedOrganizationBudgetHook;
+  readonly onTeamCreated?: (orgId: string, teamId: string, requestId: string) => Promise<void>;
   readonly onOrganizationProvisioned?: ProvisionedOrganizationBudgetHook;
   readonly listIncompatibleNodes?: (policy: {
     readonly minNodeVersion: string;
@@ -351,6 +352,7 @@ export function createPlatformAdminService(options: CreatePlatformAdminServiceOp
         requestId: input.requestId,
       });
 
+      await options.onTeamCreated?.(org.id, team.id, input.requestId);
       if (options.onOrganizationProvisioned) {
         await options.onOrganizationProvisioned({
           orgId: org.id,

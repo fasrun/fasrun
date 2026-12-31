@@ -1395,6 +1395,12 @@ describe('Identity Service Accounts, Directory Sync & Five-Step Offboarding (TC-
     expect(scimGroup.statusCode, scimGroup.body).toBe(201);
     const gid = scimGroup.json<{ id: string }>().id;
     const groupPath = 'Groups/' + gid;
+    const { createProactiveWorkRepository } = await import('@fasrun/plugin-orchestration-backend');
+    const scimPresets = createProactiveWorkRepository(createDatabaseService(appPool, 'orchestration'));
+    expect((await scimPresets.getPolicy(orgA.id, 'organization', orgA.id))?.mode).toBe('observe');
+    const initialRules = await scimPresets.listRules(orgA.id, { teamId: gid });
+    expect(initialRules).toHaveLength(5);
+    expect(initialRules.filter((rule) => rule.enabled)).toHaveLength(4);
     const invalidPatch = await callScim(groupPath, 'PATCH', {
       Operations: [
         { op: 'replace', path: 'displayName', value: 'Discarded' },
@@ -1406,6 +1412,7 @@ describe('Identity Service Accounts, Directory Sync & Five-Step Offboarding (TC-
     expect(
       (await callScim('Groups', 'POST', { displayName: 'Directory', externalId: 'team-1', members })).json(),
     ).toMatchObject({ id: gid });
+    expect(await scimPresets.listRules(orgA.id, { teamId: gid })).toEqual(initialRules);
     expect((await callScim('Groups' + filter('externalId', 'team-1'))).json()).toMatchObject({
       totalResults: 1,
       Resources: [{ id: gid }],

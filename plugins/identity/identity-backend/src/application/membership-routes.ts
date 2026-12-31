@@ -32,6 +32,7 @@ import { createInvitationService, denied, grant, type Manager, type MembershipOp
 import type { RegisterIdentityAdminRoutesOptions } from './identity-admin-routes.js';
 import { guardLastAdmin } from './member-offboarding-service.js';
 export interface MembershipRoutes extends MembershipOptions {
+  onTeamCreated?: (orgId: string, teamId: string, requestId: string) => Promise<void>;
   onTeamExit?: (m: Manager, teamId: string, memberId?: string) => Promise<void>;
   revokeGithub?: (org: string, member: string) => Promise<void>;
 
@@ -1320,8 +1321,8 @@ export function membershipRoutes(
     });
     return { ok: true };
   });
-  route('POST', '/teams', 'admin', async ({ m, body }) =>
-    invitationTransaction(db, m.orgId, async (s) => {
+  route('POST', '/teams', 'admin', async ({ m, body }) => {
+    const result = await invitationTransaction(db, m.orgId, async (s) => {
       const input = teamForm.parse(body);
       if ((await s.directory.listTeams(m.orgId)).some((t) => t.slug === input.slug))
         throw new FasrunError(ErrorCodes.CONFLICT, '团队标识已存在');
@@ -1339,8 +1340,10 @@ export function membershipRoutes(
       }
       await service.audit(m, 'team_created', { id: team.id, leadMemberId: input.leadMemberId ?? null });
       return { team };
-    }),
-  );
+    });
+    await o.onTeamCreated?.(m.orgId, result.team.id, m.requestId);
+    return result;
+  });
   route('PATCH', '/teams/:id', 'lead', async ({ m, id, body }) => {
     const { team, roleChanges } = await invitationTransaction(db, m.orgId, async (s) => {
       const roleChanges: { action: 'role_assigned' | 'role_revoked'; memberId: string; assignmentId: string }[] = [];

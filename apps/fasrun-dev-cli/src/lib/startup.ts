@@ -1,4 +1,5 @@
-import { bootstrapOrganizationDefaults } from '@fasrun/plugin-knowledge-backend';
+import { createProactiveWorkRepository, seedProactiveTeamPresets } from '@fasrun/plugin-orchestration-backend';
+import { withOrganizationLock, bootstrapOrganizationDefaults } from '@fasrun/plugin-knowledge-backend';
 import { createEnvironmentRepository } from '@fasrun/plugin-environment-backend';
 import { createGovernanceRepository } from '@fasrun/plugin-governance-backend';
 import { constants } from 'node:fs';
@@ -12,6 +13,8 @@ import {
   ensureStartupSlackConnector,
 } from '@fasrun/plugin-connect-backend';
 import {
+  createAuthorizationService,
+  createAuthorizationRepository,
   lockAccountSettings,
   runStartupBootstrap,
   validStartupPassword,
@@ -289,6 +292,25 @@ export async function runStartup(options: StartupOptions, env: NodeJS.ProcessEnv
     const audit = createPostgresAuditService(pool);
     const { accountIntegrationBootstrapped, ...bootstrap } = await runStartupBootstrap(options, {
       database: createDatabaseService(pool, 'identity'),
+      async onTeamCreated(orgId, teamId, requestId) {
+        try {
+          await withOrganizationLock(createDatabaseService(pool, 'orchestration'), orgId, 'proactive-presets', (db) =>
+            seedProactiveTeamPresets(
+              {
+                proactiveRepository: createProactiveWorkRepository(db('orchestration')),
+                authorizationService: createAuthorizationService({
+                  repository: createAuthorizationRepository(db('identity')),
+                  audit,
+                }),
+                audit,
+              },
+              { orgId, teamId, requestId, actorId: 'system:proactive-preset' },
+            ),
+          );
+        } catch {
+          process.stderr.write('团队主动规则预置失败，可在主动工作页重新导入。\n');
+        }
+      },
       initializeDefaults: (db, orgId) =>
         bootstrapOrganizationDefaults(db, orgId, { createEnvironmentRepository, createGovernanceRepository }),
       audit,

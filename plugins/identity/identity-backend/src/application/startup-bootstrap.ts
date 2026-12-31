@@ -177,6 +177,7 @@ export async function runStartupBootstrap(
     masterKey32?: Buffer;
     ensureSlack?: (db: OrgScopedDatabaseService, orgId: string) => Promise<boolean>;
     ensureFeishu?: (db: OrgScopedDatabaseService, orgId: string) => Promise<boolean>;
+    onTeamCreated?: (orgId: string, teamId: string, requestId: string) => Promise<void>;
     initializeDefaults?: (db: OrgScopedDatabaseService, orgId: string) => Promise<void>;
   },
 ) {
@@ -186,7 +187,8 @@ export async function runStartupBootstrap(
   const actorId = 'system:startup';
   const requestId = 'startup-' + orgId;
   const { audit } = deps;
-  return deps.database.withOrg(orgId, async (tx) => {
+  let createdTeam = false;
+  const result = await deps.database.withOrg(orgId, async (tx) => {
     // Serialize installers across tenants (shared registry and emergency account).
     await tx.execute(sql`select pg_advisory_xact_lock(hashtext('fasrun.identity.startup'))`);
     const database: OrgScopedDatabaseService = { ...deps.database, withOrg: (scope, fn) => withOrg(tx, scope, fn) };
@@ -247,6 +249,7 @@ export async function runStartupBootstrap(
     const installed = await ensurePermissionMatrix(database);
     let changed = installed > 0;
     if (!existing) {
+      createdTeam = true;
       await platform.provisionOrganization({
         actorId,
         requestId,
@@ -263,6 +266,7 @@ export async function runStartupBootstrap(
     }
     if (!(await directory.listTeams(orgId)).some((t) => t.id === team.id && !t.deactivatedAt)) {
       if (local) throw new Error('Startup team conflict');
+      createdTeam = true;
       await directory.createTeam({ ...team, orgId, createdBy: actorId });
       changed = true;
     }
@@ -506,6 +510,8 @@ export async function runStartupBootstrap(
       });
     return { plan, changed, accountIntegrationBootstrapped, ...(totpUri ? { totpUri } : {}) };
   });
+  if (createdTeam) await deps.onTeamCreated?.(orgId, team.id, requestId);
+  return result;
 }
 
 // Privileged CLI path only. Serialize recovery with initialization and other resets.

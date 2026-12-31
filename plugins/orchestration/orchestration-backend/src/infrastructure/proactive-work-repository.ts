@@ -97,6 +97,7 @@ export interface ProactiveWorkRepository {
     scopeType: ProactiveScopeType,
     scopeRefId: string,
   ): Promise<ProactivePolicyRecord | undefined>;
+  ensureObservePolicy?(orgId: string, actorId: string, requestId: string): Promise<void>;
   upsertPolicy(input: {
     readonly orgId: string;
     readonly scopeType: ProactiveScopeType;
@@ -151,6 +152,9 @@ export interface ProactiveWorkRepository {
   updateRule(input: {
     readonly orgId: string;
     readonly ruleId: string;
+    readonly projectId?: string;
+    readonly preAuthorizedBy?: string;
+    readonly preAuthorizationRecordId?: string;
     readonly name?: string;
     readonly repoPattern?: string;
     readonly conditionGroup?: ProactiveRuleRecord['conditionGroup'];
@@ -239,6 +243,24 @@ export function createProactiveWorkRepository(db: OrgScopedDatabaseService): Pro
       });
     },
 
+    async ensureObservePolicy(orgId, actorId, requestId) {
+      await db.withOrg(orgId, async (tx) => {
+        await tx
+          .insert(proactivePolicy)
+          .values({
+            id: newId('prp'),
+            orgId,
+            scopeType: 'organization',
+            scopeRefId: orgId,
+            mode: 'observe',
+            auditRequestId: requestId,
+            createdBy: actorId,
+          })
+          .onConflictDoNothing({
+            target: [proactivePolicy.orgId, proactivePolicy.scopeType, proactivePolicy.scopeRefId],
+          });
+      });
+    },
     upsertPolicy(input) {
       return db.withOrg(input.orgId, async (tx) => {
         const [existing] = await tx
@@ -425,6 +447,9 @@ export function createProactiveWorkRepository(db: OrgScopedDatabaseService): Pro
         const [updated] = await tx
           .update(proactiveRule)
           .set({
+            projectId: input.projectId,
+            preAuthorizedBy: input.preAuthorizedBy,
+            preAuthorizationRecordId: input.preAuthorizationRecordId,
             ...(input.name !== undefined ? { name: input.name } : {}),
             ...(input.repoPattern !== undefined ? { repoPattern: input.repoPattern } : {}),
             ...(input.conditionGroup !== undefined ? { conditionGroup: input.conditionGroup } : {}),

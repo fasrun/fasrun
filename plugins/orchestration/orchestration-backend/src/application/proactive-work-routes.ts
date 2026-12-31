@@ -2,6 +2,7 @@
 // and observation triage closure (SF-9 T003, D-3, R-orchestration-011).
 import { ErrorCodes, FasrunError, newId } from '@fasrun/contracts-core';
 import {
+  BUILTIN_PROACTIVE_RULE_PRESETS,
   ConvertProactiveObservationInputSchema,
   CreateProactiveRuleInputSchema,
   EvaluateProactiveEventInputSchema,
@@ -14,7 +15,7 @@ import {
 import type { ProactiveWorkService } from '@fasrun/plugin-orchestration-node';
 import type { FastifyInstance, FastifyReply } from 'fastify';
 import { managementScope, type ManagementScope } from './management-scope.js';
-import { ZodError } from 'zod';
+import { z, ZodError } from 'zod';
 
 function sendProactiveError(reply: FastifyReply, error: unknown): FastifyReply {
   if (error instanceof ZodError) {
@@ -230,6 +231,49 @@ export function registerProactiveWorkRoutes(
     },
   );
 
+  server.post(
+    prefix + '/proactive/rules/presets',
+    {
+      config: {
+        fasrunAuth: {
+          permission: 'automation.manage',
+          risk: { readOnly: false, destructive: false, idempotent: true },
+          summary: 'Import missing team rule presets',
+        },
+      },
+    },
+    async (request, reply) => {
+      const principal = request.fasrunPrincipal;
+      if (!principal) return reply.code(401).send();
+      try {
+        const { teamId, presetKeys } = z
+          .object({
+            teamId: z.string().trim().min(1).max(128),
+            presetKeys: z
+              .array(z.string().refine((k) => BUILTIN_PROACTIVE_RULE_PRESETS.some((p) => p.key === k)))
+              .min(1)
+              .max(BUILTIN_PROACTIVE_RULE_PRESETS.length)
+              .optional(),
+          })
+          .strict()
+          .parse(request.body);
+        const scope = await managementScope(request, options);
+        if (scope.forbidden || !scope.includes({ teamId }) || !(await scope.write('automation.manage', teamId)))
+          return reply.code(403).send();
+        return reply.send(
+          await svc.seedTeamPresets({
+            orgId: principal.orgId,
+            teamId,
+            actorId: principal.memberId ?? principal.principalId,
+            requestId: String(request.headers['x-request-id'] ?? newId('req')),
+            onlyKeys: presetKeys,
+          }),
+        );
+      } catch (error) {
+        return sendProactiveError(reply, error);
+      }
+    },
+  );
   server.post(
     `${prefix}/proactive/rules/dry-run`,
     {

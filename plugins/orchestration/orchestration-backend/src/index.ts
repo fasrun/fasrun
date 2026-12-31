@@ -1,3 +1,4 @@
+export { seedProactiveTeamPresets } from './application/proactive-presets.js';
 export { proactiveContext } from './application/proactive-evaluation.js';
 export type {
   ProactiveWorkService,

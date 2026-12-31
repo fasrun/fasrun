@@ -89,6 +89,7 @@ export async function writeGroup(ctx: ScimContext, method: string, body: unknown
     if (id && (!team || team.deactivatedAt)) missing();
     if (team && team.syncSource !== 'scim') throw new ScimError(403, '禁止修改非 SCIM 团队');
     if (team && (team.deactivatedAt || (data?.externalId && data.externalId !== team.externalGroupId))) conflict();
+    const created = !team;
     if (!team) {
       if (!data) missing();
       team = await s.directory.createTeam({
@@ -137,13 +138,14 @@ export async function writeGroup(ctx: ScimContext, method: string, body: unknown
         approvers.push(memberId);
       await s.directory.removeMemberFromTeam(orgId, teamId, memberId);
     }
-    return { teamId, approvers, removed };
+    return { teamId, approvers, removed, created };
   });
   const { teamId, approvers, removed } = result;
   if (method === 'DELETE') await finishTeamExit(options.membership, actor, teamId, approvers);
   else
     for (const member of removed)
       await finishTeamExit(options.membership, actor, teamId, approvers.includes(member) ? [member] : [], member);
+  if (result.created) await options.membership.onTeamCreated?.(orgId, teamId, requestId);
   await ctx.audit('group', teamId);
   return teamId;
 }

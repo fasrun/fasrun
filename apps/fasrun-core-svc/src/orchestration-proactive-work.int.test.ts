@@ -1011,5 +1011,134 @@ describe('SF-9 T003: Proactive Work Rules, 3-Tier Reception Mode & Observation C
       }),
     );
     expect((await evaluate('deleted')).json<{ decision: string }>().decision).toBe('unmatched');
+
+    // A newly provisioned team has no repositories, and its system presets grant no execution rights.
+    const fresh = await server.inject({
+      method: 'POST',
+      url: '/api/identity/v1/teams',
+      headers,
+      payload: { name: '零仓库团队', slug: 'no-repos' },
+    });
+    expect(fresh.json(), fresh.body).toMatchObject({ team: { name: '零仓库团队' } });
+    const teamId = fresh.json<{ team: { id: string } }>().team.id;
+    const catalog = createProactiveWorkRepository(createDatabaseService(appPool, 'orchestration'));
+    const presetList = () => catalog.listRules(orgA.id, { teamId });
+    const seeded = await presetList();
+    expect(seeded).toHaveLength(5);
+    expect(seeded.map((r) => r.enabled)).toEqual([true, true, true, true, false]);
+    expect(seeded.every((r) => r.projectId === '*' && r.preAuthorizedBy === 'system:proactive-preset')).toBe(true);
+    expect(seeded[4]?.sourceSystem).toBe('feishu_group');
+    expect((await catalog.getPolicy(orgA.id, 'organization', orgA.id))?.mode).toBe('observe');
+    const importPresets = (token: string, presetKeys?: string[]) =>
+      server.inject({
+        method: 'POST',
+        url: root + 'rules/presets',
+        headers: { authorization: 'Bearer ' + token },
+        payload: { teamId, presetKeys },
+      });
+    for (const token of ['viewer', 'team-lead', 'orgb-admin'])
+      expect((await importPresets(token)).statusCode).toBe(403);
+    expect((await importPresets('org-admin')).json()).toEqual({ created: 0, skipped: 5 });
+    expect((await importPresets('org-admin', ['unknown'])).statusCode).toBe(422);
+    const imports = await Promise.all([
+      importPresets('org-admin', ['jira-agent-ok']),
+      importPresets('org-admin', ['jira-agent-ok']),
+    ]);
+    expect(imports.map((r) => r.json<{ created: number }>().created).sort()).toEqual([0, 1]);
+    expect((await presetList()).find((r) => r.sourceSystem === 'jira')?.preAuthorizedBy).toBe(orgAdmin.id);
+    const presetRepo = 'xinghe/presets';
+    const bound = await host.knowledgeService.upsertRepoSetting({
+      orgId: orgA.id,
+      actorId: orgAdmin.id,
+      requestId: newId('req'),
+      payload: { repo: presetRepo, teamId, autonomyLevel: 'L1' },
+    });
+    const eventCases: [string, Record<string, string>][] = [
+      ['github', { eventType: 'dependabot_alert', severity: 'critical' }],
+      ['github', { eventType: 'code_scanning_alert', severity: 'high' }],
+      ['github', { eventType: 'workflow_run', branch: 'main', conclusion: 'failure' }],
+      ['github', { eventType: 'issues', state: 'open', senderType: 'User' }],
+      ['alert', { eventType: 'alert', severity: 'error' }],
+    ];
+    for (const [sourceSystem, fields] of eventCases) {
+      const res = await server.inject({
+        method: 'POST',
+        url: root + 'evaluate',
+        headers,
+        payload: {
+          teamId,
+          projectId: bound.id,
+          repo: presetRepo,
+          fields,
+          labels: ['agent-ok'],
+          sourceSystem,
+          externalEventId: newId('req'),
+          title: '预设 ' + fields.eventType,
+          confidence: 'high',
+        },
+      });
+      expect(res.json(), res.body).toMatchObject({
+        decision: 'observed',
+        observation: { payload: { projectId: bound.id } },
+      });
+    }
+    const presetDry = await server.inject({
+      method: 'POST',
+      url: root + 'rules/dry-run',
+      headers,
+      payload: { teamId, projectId: '*', sourceSystem: 'github', name: '全仓试跑' },
+    });
+    expect(presetDry.json(), presetDry.body).toMatchObject({ matchCount: 4 });
+    const enable = await server.inject({
+      method: 'PATCH',
+      url: root + 'rules/' + seeded[4]!.id,
+      headers,
+      payload: { enabled: true },
+    });
+    expect(enable.json(), enable.body).toMatchObject({ rule: { preAuthorizedBy: orgAdmin.id } });
+    for (const scopeType of ['organization', 'team']) {
+      const auto = await server.inject({
+        method: 'PUT',
+        url: root + 'policy',
+        headers,
+        payload: {
+          scopeType,
+          scopeRefId: scopeType === 'team' ? teamId : orgA.id,
+          mode: 'auto',
+          orgAdminConfirmed: true,
+          confirmReason: '预设接收确认',
+        },
+      });
+      expect(auto.statusCode, auto.body).toBe(200);
+    }
+    for (const row of await presetList()) {
+      expect(row.preAuthorizedBy).toBe(orgAdmin.id);
+      expect(await authRecordRepo.findAuthorizationRecordById(orgA.id, row.preAuthorizationRecordId)).toMatchObject({
+        principalId: orgAdmin.id,
+        scopeRefId: teamId,
+        grantedPermissions: ['work.create', 'work.view'],
+      });
+    }
+    expect((await importPresets('org-admin')).json()).toEqual({ created: 0, skipped: 5 });
+    expect((await presetList()).find((r) => r.sourceSystem === 'feishu_group')?.enabled).toBe(true);
+    expect((await catalog.getPolicy(orgA.id, 'organization', orgA.id))?.mode).toBe('auto');
+    const run = await server.inject({
+      method: 'POST',
+      url: root + 'evaluate',
+      headers,
+      payload: {
+        teamId,
+        repo: presetRepo,
+        fields: { eventType: 'check_run', branch: 'main', conclusion: 'failure' },
+        sourceSystem: 'github',
+        externalEventId: newId('req'),
+        title: '主干构建异常需排查',
+        confidence: 'high',
+      },
+    });
+    expect(run.json(), run.body).toMatchObject({
+      decision: 'auto_work_created',
+      work: { projectId: bound.id, triggerMemberId: orgAdmin.id },
+    });
   });
 });

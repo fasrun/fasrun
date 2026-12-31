@@ -3,6 +3,14 @@
 import { z } from 'zod';
 import { WORK_TYPES, type WorkRecord } from './work.js';
 
+export const TEAM_ALL_PROJECTS_ID = '*';
+
+export const BUILTIN_SCHEDULE_RULE_TEMPLATES = [
+  { name: '每周依赖漏洞与安全巡检', cronExpr: '0 9 * * 1', templateKey: 'dependency-security-fix' },
+  { name: '主干构建健康度日报', cronExpr: '30 8 * * 1-5', templateKey: 'standard-bugfix' },
+  { name: '过期特性开关与技术债月度清理', cronExpr: '0 10 1 * *', templateKey: 'small-change' },
+] as const;
+
 export const PROACTIVE_MODES = ['off', 'observe', 'auto'] as const;
 export type ProactiveMode = (typeof PROACTIVE_MODES)[number];
 
@@ -118,8 +126,74 @@ export const CreateProactiveRuleInputSchema = z
 
 export type CreateProactiveRulePayload = z.infer<typeof CreateProactiveRuleInputSchema>;
 
+// The GitHub adapter accepts only default-branch failures without a linked PR.
+function preset(
+  key: string,
+  name: string,
+  sourceSystem: string,
+  priority: number,
+  must: ConditionClause[],
+  mustNot: ConditionClause[] = [],
+) {
+  return {
+    key,
+    autoSeed: sourceSystem !== 'jira',
+    rule: CreateProactiveRuleInputSchema.omit({ teamId: true }).parse({
+      name,
+      sourceSystem,
+      priority,
+      projectId: TEAM_ALL_PROJECTS_ID,
+      enabled: sourceSystem !== 'feishu_group',
+      conditionGroup: { must, mustNot },
+    }),
+  };
+}
+export const BUILTIN_PROACTIVE_RULE_PRESETS = [
+  preset(
+    'github-security',
+    'GitHub 高危安全告警',
+    'github',
+    90,
+    [
+      { field: 'eventType', operator: 'in', value: ['dependabot_alert', 'code_scanning_alert'] },
+      { field: 'severity', operator: 'in', value: ['critical', 'high', 'error'] },
+    ],
+    [{ field: 'state', operator: 'in', value: ['fixed', 'dismissed', 'closed'] }],
+  ),
+  preset('github-ci', 'GitHub 主干构建失败', 'github', 80, [
+    { field: 'eventType', operator: 'in', value: ['workflow_run', 'check_run'] },
+    { field: 'branch', operator: 'exists' },
+    { field: 'conclusion', operator: 'in', value: ['failure', 'timed_out', 'startup_failure'] },
+  ]),
+  preset(
+    'github-agent-ok',
+    'GitHub 标记 agent-ok 的工单',
+    'github',
+    70,
+    [
+      { field: 'eventType', operator: 'eq', value: 'issues' },
+      { field: 'state', operator: 'eq', value: 'open' },
+      { field: 'labels', operator: 'contains', value: 'agent-ok' },
+    ],
+    [{ field: 'senderType', operator: 'in', value: ['Bot', 'bot'] }],
+  ),
+  preset('production-alert', '生产环境高优先级告警', 'alert', 60, [
+    { field: 'severity', operator: 'in', value: ['critical', 'high', 'error', 'fatal', 'highest'] },
+  ]),
+  preset('feishu-group', '飞书群消息线索', 'feishu_group', 50, []),
+  preset(
+    'jira-agent-ok',
+    'Jira 标记 agent-ok 的工单',
+    'jira',
+    40,
+    [{ field: 'labels', operator: 'contains', value: 'agent-ok' }],
+    [{ field: 'state', operator: 'in', value: ['closed', 'done'] }],
+  ),
+] as const;
+
 export const UpdateProactiveRuleInputSchema = z
   .object({
+    projectId: z.string().min(1).max(128).optional(),
     name: z.string().min(1).max(200).optional(),
     ...guardFields,
     repoPattern: z.string().min(1).max(256).optional(),

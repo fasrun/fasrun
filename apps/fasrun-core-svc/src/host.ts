@@ -1,5 +1,5 @@
 import { diagnoseProactive } from './proactive-triage.js';
-import type { EvaluateProactiveEventPayload } from '@fasrun/plugin-orchestration-common';
+import { TEAM_ALL_PROJECTS_ID, type EvaluateProactiveEventPayload } from '@fasrun/plugin-orchestration-common';
 import { activeGithubGrants } from '@fasrun/plugin-connect-backend';
 import {
   registerAuthorizationRevocationRoute,
@@ -1258,7 +1258,7 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
                 .filter(
                   (r) =>
                     r.teamId === s.teamId &&
-                    r.projectId === s.id &&
+                    (r.projectId === TEAM_ALL_PROJECTS_ID || r.projectId === s.id) &&
                     matchesProactiveRule(r, { ...common, teamId: s.teamId, repo: s.repo }),
                 )
                 .map((r) => r.priority);
@@ -3114,7 +3114,15 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
     }
     return [derive(deviceTokenKey)];
   }
+  async function onTeamCreated(orgId: string, teamId: string, requestId: string) {
+    try {
+      await proactiveWorkService.seedTeamPresets({ orgId, teamId, requestId, actorId: 'system:proactive-preset' });
+    } catch {
+      logger.warn({ orgId, teamId, requestId }, '团队主动规则预置失败，可在主动工作页重新导入');
+    }
+  }
   const membership: MembershipRoutes = {
+    onTeamCreated,
     teamInviteKeys: teamInviteKeys(),
     revokeGithub,
     async onTeamExit(actor, teamId, memberId) {
@@ -3402,6 +3410,7 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
   };
   const invitations = createInvitationService(membership);
   const platformAdminService = createPlatformAdminService({
+    onTeamCreated,
     async inviteAdmin(first, actorId, requestId) {
       return invitations.create(
         { orgId: first.orgId, actorId, requestId, teams: [], admin: true },
@@ -4000,7 +4009,11 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
     },
   };
   const proactiveWorkRepository = createProactiveWorkRepository(orchestrationDb);
-  function proactive(db: OrgScopedDatabaseService, entry: OrgScopedDatabaseService) {
+  function proactive(
+    db: OrgScopedDatabaseService,
+    entry: OrgScopedDatabaseService,
+    authorizationService = identityAuthorizationService,
+  ) {
     return createProactiveWorkService({
       proactiveRepository: createProactiveWorkRepository(db),
       withEventLock: (orgId, key, run) =>
@@ -4123,7 +4136,7 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
       },
       onWorkCreated: (work, teamId, requestId) => notifyIntake(entry, work, teamId, requestId),
       orchestrationRepository: createOrchestrationRepository(db),
-      authorizationService: identityAuthorizationService,
+      authorizationService,
       audit,
       resolveIsOrgAdmin: async (orgId, actorId) => {
         const member = await identityDirectoryRepo.getMemberById(orgId, actorId);
@@ -4141,6 +4154,20 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
   const proactiveService = proactive(orchestrationDb, entryDb);
   const proactiveWorkService: ProactiveWorkService = {
     ...proactiveService,
+    async seedTeamPresets(input) {
+      if (!(await identityDirectoryRepo.listTeams(input.orgId)).some((t) => t.id === input.teamId && !t.deactivatedAt))
+        throw new FasrunError(ErrorCodes.FORBIDDEN, '团队不可用');
+      return withOrganizationLock(orchestrationDb, input.orgId, 'proactive-presets', (db) =>
+        proactive(
+          db('orchestration'),
+          db('entry'),
+          createAuthorizationService({
+            repository: createAuthorizationRepository(db('identity')),
+            audit,
+          }),
+        ).seedTeamPresets(input),
+      );
+    },
     async evaluateIncomingEvent(input) {
       const { orgId } = input;
       const result = await proactiveService.evaluateIncomingEvent(input);

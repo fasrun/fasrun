@@ -8,6 +8,8 @@ import { PERMISSION_MATRIX_VERSION } from '@fasrun/plugin-identity-common';
 import type { AuthorizationService } from '@fasrun/plugin-identity-node';
 import {
   proactiveMetrics,
+  TEAM_ALL_PROJECTS_ID,
+  type ProactiveRuleRecord,
   PROACTIVE_DEGRADED_REASONS as reasons,
   ConditionGroupSchema,
   EvaluateProactiveEventInputSchema,
@@ -25,6 +27,7 @@ import type { ProactiveWorkService } from '@fasrun/plugin-orchestration-node';
 import type { OrchestrationRepository } from '../infrastructure/orchestration-repository.js';
 import type { ProactiveWorkRepository } from '../infrastructure/proactive-work-repository.js';
 
+import { authorizeRule, seedProactiveTeamPresets } from './proactive-presets.js';
 import { calibrate } from './proactive-calibration.js';
 import { matchesProactiveRule, proactiveContext, guardReason } from './proactive-evaluation.js';
 export { matchesRepoPattern, matchesProactiveRule } from './proactive-evaluation.js';
@@ -195,7 +198,9 @@ export function createProactiveWorkService(options: CreateProactiveWorkServiceOp
     const rulesRepo = store.proactiveRepository;
     const rules = await rulesRepo.listRules(orgId, { teamId: payload.teamId });
     let matched = rules.find(
-      (r) => (!payload.projectId || payload.projectId === r.projectId) && matchesProactiveRule(r, payload),
+      (r) =>
+        (r.projectId === TEAM_ALL_PROJECTS_ID || !payload.projectId || payload.projectId === r.projectId) &&
+        matchesProactiveRule(r, payload),
     );
     if (!matched) {
       return {
@@ -209,7 +214,7 @@ export function createProactiveWorkService(options: CreateProactiveWorkServiceOp
       if (
         !matched ||
         matched.teamId !== payload.teamId ||
-        (payload.projectId && matched.projectId !== payload.projectId) ||
+        (matched.projectId !== TEAM_ALL_PROJECTS_ID && payload.projectId && matched.projectId !== payload.projectId) ||
         !matchesProactiveRule(matched, payload)
       )
         return { result: { decision: 'unmatched', reason: '规则已更新' } } as const;
@@ -227,6 +232,8 @@ export function createProactiveWorkService(options: CreateProactiveWorkServiceOp
       return { result: { decision: 'ignored_mode_off', matchedRuleId: matched.id, effectiveMode: 'off' } } as const;
     }
 
+    const boundProject = await options.projectFor(orgId, payload.teamId, payload.repo);
+    const resolvedProjectId = matched.projectId === TEAM_ALL_PROJECTS_ID ? boundProject : matched.projectId;
     const sourceEventKey = 'proactive:' + payload.sourceSystem + ':' + payload.externalEventId;
     const previous = await store.orchestrationRepository.findWorkBySourceEventKey(orgId, sourceEventKey);
     const existing = await rulesRepo.getObservationByEvent(orgId, payload.sourceSystem, payload.externalEventId);
@@ -234,11 +241,11 @@ export function createProactiveWorkService(options: CreateProactiveWorkServiceOp
       (existing &&
         (existing.teamId !== payload.teamId ||
           existing.repo !== payload.repo ||
-          existing.payload['projectId'] !== matched.projectId)) ||
+          existing.payload['projectId'] !== resolvedProjectId)) ||
       (previous &&
         (previous.teamId !== matched.teamId ||
           previous.repo !== payload.repo ||
-          previous.projectId !== matched.projectId))
+          previous.projectId !== resolvedProjectId))
     )
       throw new FasrunError(ErrorCodes.CONFLICT, '事件标识已被其他来源使用');
     if (previous && effectiveMode === 'auto')
@@ -269,7 +276,10 @@ export function createProactiveWorkService(options: CreateProactiveWorkServiceOp
     const validRepo =
       !duplicate &&
       (!existing || existing.status === 'pending') &&
-      (await options.projectFor(orgId, payload.teamId, payload.repo)) === matched.projectId;
+      !!resolvedProjectId &&
+      resolvedProjectId !== TEAM_ALL_PROJECTS_ID &&
+      boundProject === resolvedProjectId &&
+      (!payload.projectId || payload.projectId === resolvedProjectId);
 
     const processTemplateId = matched.processTemplateId ?? (await options.resolveWorkflow?.(orgId, payload)) ?? null;
     return {
@@ -282,15 +292,34 @@ export function createProactiveWorkService(options: CreateProactiveWorkServiceOp
       fingerprint,
       usage,
       duplicate,
+      resolvedProjectId,
       validRepo,
     };
   }
   const repo = options.proactiveRepository;
+  async function refreshedAuthorization(
+    rule: ProactiveRuleRecord,
+    actorId: string,
+    requestId: string,
+    projectId = rule.projectId,
+  ) {
+    if (actorId.startsWith('system:') || (!rule.preAuthorizedBy.startsWith('system:') && projectId === rule.projectId))
+      return {};
+    const auth = await authorizeRule(options.authorizationService, {
+      orgId: rule.orgId,
+      teamId: rule.teamId,
+      projectId,
+      actorId,
+      requestId,
+    });
+    return { preAuthorizedBy: actorId, preAuthorizationRecordId: auth.id };
+  }
   async function requireAdmin(orgId: string, actorId: string) {
     if (!(await options.resolveIsOrgAdmin?.(orgId, actorId)))
       throw new FasrunError(ErrorCodes.FORBIDDEN, '仅组织管理员可管理主动工作治理');
   }
   return {
+    seedTeamPresets: (input) => seedProactiveTeamPresets(options, input),
     teamSources: options.teamSources ?? (() => Promise.resolve({ github: false, jira: false })),
     async calibration(orgId, teamId) {
       const [org, team, items] = await Promise.all([
@@ -423,6 +452,14 @@ export function createProactiveWorkService(options: CreateProactiveWorkServiceOp
       if (switchingToAuto && !payload.confirmReason?.trim())
         throw new FasrunError(ErrorCodes.VALIDATION_FAILED, '请输入自动接收的确认原因');
       const now = clock();
+      if (payload.scopeType === 'team' && switchingToAuto) {
+        for (const rule of await repo.listRules(orgId, { teamId: payload.scopeRefId })) {
+          if (rule.preAuthorizedBy.startsWith('system:')) {
+            const grant = await refreshedAuthorization(rule, actorId, requestId);
+            await repo.updateRule({ orgId, ruleId: rule.id, ...grant });
+          }
+        }
+      }
       const saved = await options.proactiveRepository.upsertPolicy({
         orgId,
         scopeType: payload.scopeType,
@@ -455,14 +492,14 @@ export function createProactiveWorkService(options: CreateProactiveWorkServiceOp
     listRules: (orgId, filter) => options.proactiveRepository.listRules(orgId, filter),
 
     async dryRun(orgId, draft) {
-      if (!(await options.ownsProject(orgId, draft.teamId, draft.projectId)))
+      const all = draft.projectId === TEAM_ALL_PROJECTS_ID;
+      if (!all && !(await options.ownsProject(orgId, draft.teamId, draft.projectId)))
         throw new FasrunError(ErrorCodes.FORBIDDEN, '试跑项目不属于当前团队');
       const now = clock().getTime(),
         since = new Date(now - 7 * 86400000);
-      const [obs, incoming, blocked, policy] = await Promise.all([
+      const [obs, incoming, policy] = await Promise.all([
         repo.listObservations(orgId, { teamId: draft.teamId, since, limit: 200 }),
         options.history?.(orgId, draft.teamId, since) ?? [],
-        options.budgetBlocked?.(orgId, draft.teamId, draft.projectId) ?? false,
         repo.getPolicy(orgId, 'team', draft.teamId),
       ]);
       const samples = new Map<string, { at: string; event: EvaluateProactiveEventPayload }>();
@@ -499,12 +536,21 @@ export function createProactiveWorkService(options: CreateProactiveWorkServiceOp
       };
       const seen = new Map<string, number>(),
         created: number[] = [];
+      const projects = new Map<string, string | undefined>();
+      const budgets = new Map<string, boolean>();
       for (const { event, at } of rows) {
+        if (!projects.has(event.repo))
+          projects.set(event.repo, await options.projectFor(orgId, draft.teamId, event.repo));
+        const project = projects.get(event.repo);
         if (
-          (event.projectId && event.projectId !== draft.projectId) ||
+          !project ||
+          (!all && draft.projectId !== project) ||
+          (event.projectId && event.projectId !== project) ||
           !matchesProactiveRule({ ...draft, enabled: true }, event)
         )
           continue;
+        if (!budgets.has(project))
+          budgets.set(project, (await options.budgetBlocked?.(orgId, draft.teamId, project)) ?? false);
         result.matchCount++;
         const time = Date.parse(at),
           key = event.fingerprint ?? event.externalEventId;
@@ -515,7 +561,7 @@ export function createProactiveWorkService(options: CreateProactiveWorkServiceOp
             count: created.filter((t) => time - t < 86400000).length,
             duplicate: time - (seen.get(key) ?? -Infinity) < (draft.cooldownMinutes ?? 1440) * 60000,
           },
-          blocked,
+          budgets.get(project) ?? false,
         );
         const decision = !reason ? 'auto' : reason === 'cooldown_deduped' ? 'deduped' : 'observe';
         if (!reason) {
@@ -536,21 +582,12 @@ export function createProactiveWorkService(options: CreateProactiveWorkServiceOp
       return result;
     },
     async createRule({ orgId, payload, actorId, requestId }) {
-      const auth = await options.authorizationService.createRecord({
-        orgId,
-        policyVersion: PERMISSION_MATRIX_VERSION,
-        scopeType: 'team',
-        scopeRefId: payload.teamId,
-        requestStrength: 'explicit',
-        matchedRule: 'builtin.automation.manage',
-        principalId: actorId,
-        source: 'proactive_rule_pre_authorization',
-        grantedPermissions: ['work.create', 'work.view'],
-        receiveScope: [payload.teamId, payload.projectId],
-        actorId,
-        requestId,
-      });
-
+      if (
+        payload.projectId !== TEAM_ALL_PROJECTS_ID &&
+        !(await options.ownsProject(orgId, payload.teamId, payload.projectId))
+      )
+        throw new FasrunError(ErrorCodes.FORBIDDEN, '项目不属于当前团队');
+      const auth = await authorizeRule(options.authorizationService, { orgId, actorId, requestId, ...payload });
       const created = await options.proactiveRepository.insertRule({
         orgId,
         teamId: payload.teamId,
@@ -588,7 +625,23 @@ export function createProactiveWorkService(options: CreateProactiveWorkServiceOp
       await options.audit.record({ orgId, actorId, requestId }, 'orchestration.proactive_rule.deleted', { ruleId });
     },
     async updateRule({ orgId, ruleId, payload, actorId, requestId }) {
+      const current = await repo.getRuleById(orgId, ruleId);
+      if (!current)
+        throw new FasrunError(ErrorCodes.NOT_FOUND, 'Proactive rule not found', {
+          ruleId,
+          problemCode: 'orchestration.proactive_rule_not_found',
+        });
+      if (
+        payload.projectId &&
+        payload.projectId !== TEAM_ALL_PROJECTS_ID &&
+        !(await options.ownsProject(orgId, current.teamId, payload.projectId))
+      )
+        throw new FasrunError(ErrorCodes.FORBIDDEN, '项目不属于当前团队');
       const updated = await options.proactiveRepository.updateRule({
+        ...(payload.projectId ? { projectId: payload.projectId } : {}),
+        ...(Object.keys(payload).some((key) => key !== 'enabled' || payload.enabled)
+          ? await refreshedAuthorization(current, actorId, requestId, payload.projectId)
+          : {}),
         orgId,
         ruleId,
         ...(payload.name !== undefined ? { name: payload.name } : {}),
@@ -712,6 +765,7 @@ export function createProactiveWorkService(options: CreateProactiveWorkServiceOp
           fingerprint,
           usage,
           duplicate,
+          resolvedProjectId,
           validRepo,
         } = state;
         // A new match or workflow must never inherit another rule's diagnosis or bypass the confidence guard.
@@ -736,7 +790,7 @@ export function createProactiveWorkService(options: CreateProactiveWorkServiceOp
         const snapshot = {
           labels: payload.labels,
           fields: payload.fields,
-          projectId: matched.projectId,
+          projectId: resolvedProjectId,
           ...(triage ? { triage } : {}),
         };
         async function observe(degradedReason: keyof typeof reasons | null = null) {
@@ -798,11 +852,12 @@ export function createProactiveWorkService(options: CreateProactiveWorkServiceOp
             reason: cap.reason,
           };
         }
-        if (!validRepo) {
+        if (!validRepo || !resolvedProjectId) {
           await options.audit.record(auditContext, 'orchestration.proactive.repository_mismatch', details);
           return observe('repository_mismatch');
         }
         if (
+          matched.preAuthorizedBy.startsWith('system:') ||
           !matched.preAuthorizationRecordId ||
           !(await options.authorized(
             orgId,
@@ -825,7 +880,7 @@ export function createProactiveWorkService(options: CreateProactiveWorkServiceOp
             { ...usage, duplicate: false },
             false,
           ) ??
-          ((await options.budgetBlocked?.(orgId, payload.teamId, matched.projectId)) ? 'budget_blocked' : undefined);
+          ((await options.budgetBlocked?.(orgId, payload.teamId, resolvedProjectId)) ? 'budget_blocked' : undefined);
         if (reason) {
           await options.audit.record(auditContext, 'orchestration.proactive.' + reason, {
             ...details,
@@ -839,7 +894,7 @@ export function createProactiveWorkService(options: CreateProactiveWorkServiceOp
           orgId,
           triageConfidence: confidence,
           triageConfidenceReason: triage?.summary ?? '命中主动工作规则',
-          projectId: matched.projectId,
+          projectId: resolvedProjectId,
           sourceEventKey,
           title: payload.title,
           workType: proactiveContext(payload).workType,
