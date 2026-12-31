@@ -24,6 +24,7 @@ export interface CreateAboutServiceOptions {
   readonly sourceRef?: string;
   readonly sourceRepoUrl?: string;
   readonly nodeVersionPolicy?: NodeVersionPolicy;
+  readonly resolveOrgVersionPolicy?: (orgId: string) => Promise<NodeVersionPolicy>;
   readonly listMemberNodes?: (orgId: string, memberId: string) => Promise<readonly MemberNodeSnapshot[]>;
   readonly thirdPartyLicenses?: readonly ThirdPartyLicenseEntry[];
   readonly thirdPartyLicensesGeneratedAt?: string;
@@ -40,12 +41,14 @@ export function createAboutService(options: CreateAboutServiceOptions = {}): Abo
   const productVersion = options.productVersion?.trim() || DEFAULT_PRODUCT_VERSION;
   const sourceRepoUrl = (options.sourceRepoUrl ?? DEFAULT_SOURCE_REPO_URL).replace(/\/+$/, '');
   const sourceRef = options.sourceRef?.trim() || `v${productVersion}`;
-  const nodeVersionPolicy = options.nodeVersionPolicy ?? DEFAULT_NODE_VERSION_POLICY;
+  const platformPolicy = options.nodeVersionPolicy ?? DEFAULT_NODE_VERSION_POLICY;
   const thirdPartyLicenses = options.thirdPartyLicenses ?? BUNDLED_MANIFEST.packages;
   const thirdPartyLicensesGeneratedAt = options.thirdPartyLicensesGeneratedAt ?? BUNDLED_MANIFEST.generatedAt;
 
   return {
     async getAbout(input): Promise<AboutFasrunResponse> {
+      const nodeVersionPolicy =
+        (input.orgId ? await options.resolveOrgVersionPolicy?.(input.orgId) : undefined) ?? platformPolicy;
       const rawNodes = (await options.listMemberNodes?.(input.orgId, input.memberId)) ?? [];
       const memberNodes: AboutMemberNode[] = rawNodes.map((node) => {
         const evaluated = evaluateNodeVersionPolicy(node.version, nodeVersionPolicy);

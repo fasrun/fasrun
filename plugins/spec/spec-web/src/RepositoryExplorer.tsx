@@ -157,6 +157,7 @@ function Coverage({ covered, total, compact = false }: { covered: number; total:
 }
 const checks = ['全部', '有待处理漂移', '未完成追溯核对', '主干有失败'];
 function Overview({
+  teamFilter,
   heading,
   switcher,
   controls,
@@ -166,6 +167,7 @@ function Overview({
   onOpenRepo,
   pick,
 }: {
+  teamFilter?: ReactNode;
   heading: ReactNode;
   switcher: ReactNode;
   controls: ReactNode;
@@ -277,21 +279,23 @@ function Overview({
         </div>
         <div className="spec-toolbar">
           <h2>全部仓库概览</h2>
-          <Select
-            aria-label="所属团队"
-            value={team}
-            onValueChange={(val) => {
-              setTeam(val);
-              setPage(0);
-            }}
-          >
-            <option value="">全部团队</option>
-            {teamIds.map((t) => (
-              <option key={t} value={t}>
-                {t === '-' ? '未绑定团队' : (teams.get(t) ?? t)}
-              </option>
-            ))}
-          </Select>
+          {teamFilter ?? (
+            <Select
+              aria-label="所属团队"
+              value={team}
+              onValueChange={(val) => {
+                setTeam(val);
+                setPage(0);
+              }}
+            >
+              <option value="">全部团队</option>
+              {teamIds.map((t) => (
+                <option key={t} value={t}>
+                  {t === '-' ? '未绑定团队' : (teams.get(t) ?? t)}
+                </option>
+              ))}
+            </Select>
+          )}
           <div className="spec-search field-frame field-search">
             <Search size={15} />
             <Input
@@ -442,6 +446,7 @@ function SearchResults({ source, q, pick }: { source: CatalogSource; q: string; 
 }
 
 export function RepositoryExplorer({
+  teamFilter,
   orgId,
   orgName,
   source,
@@ -619,6 +624,7 @@ export function RepositoryExplorer({
         <SearchResults key={term} source={source} q={term.trim()} pick={pick} />
       ) : !repo ? (
         <Overview
+          teamFilter={teamFilter}
           heading={heading}
           switcher={switcher}
           controls={controls}

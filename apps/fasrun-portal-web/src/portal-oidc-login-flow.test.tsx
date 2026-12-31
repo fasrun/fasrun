@@ -273,23 +273,13 @@ it('opens organization settings separately and keeps platform and team navigatio
         'API 凭据',
         '开放接入',
         '主动工作治理',
-        '组织预算与成本总览',
+        '组织预算策略',
         '审计日志',
         '安全水印',
         '邮件设置',
         '短信设置',
       ],
-      [
-        '团队信息',
-        '团队权限',
-        '成员管理',
-        '用户组',
-        '执行策略',
-        '主动工作',
-        '自动合并规则',
-        '团队预算',
-        '团队使用洞察',
-      ],
+      ['团队信息', '团队权限', '成员管理', '用户组', '执行策略', '主动工作', '自动合并规则', '团队预算'],
     ].entries()) {
       if (index) act(() => el.querySelector<HTMLButtonElement>('[data-testid=config-trigger]')!.click());
       const link = el.querySelectorAll<HTMLAnchorElement>('.config-links a')[index]!;
@@ -364,7 +354,8 @@ it('opens organization settings separately and keeps platform and team navigatio
         />,
       ),
     );
-    expect(el.querySelectorAll('.config-center [data-nav-item-id]')).toHaveLength(9);
+    expect(el.querySelectorAll('.config-center [data-nav-item-id]')).toHaveLength(8);
+    expect(el.querySelector('.config-center')?.textContent).not.toContain('团队使用洞察');
     expect(el.querySelector('.tm-tree')?.textContent).not.toContain('全组织角色');
     expect(user.teamId).toBe('team-a');
     const previousUrl = window.location.href;

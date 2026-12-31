@@ -10,6 +10,7 @@ import { Chain, FlowDetail, FlowEditor, Processes, processGroups } from './Proce
 import { Find, Sheet, Source } from './KnowledgeControls.js';
 export const KnowledgeSection = createContext<'workflow' | 'library' | undefined>(undefined);
 export interface KnowledgeAndProcessesPageProps {
+  readonly teamFilter?: React.ReactNode;
   readonly onOpenWork?: (workId: string) => void;
   readonly state: KnowledgeWebStateSnapshot;
   readonly actions: KnowledgeWebActions;
@@ -269,6 +270,7 @@ function Proposals({
 }
 
 export function KnowledgeAndProcessesPage({
+  teamFilter,
   state,
   actions,
   canEditKnowledge = false,
@@ -490,6 +492,7 @@ export function KnowledgeAndProcessesPage({
         }
         total={<>共 {active === 'processes' ? group.rows.length : current.count} 项</>}
       >
+        {teamFilter}
         {active === 'processes' && (
           <>
             <span className="fr-list-sort">

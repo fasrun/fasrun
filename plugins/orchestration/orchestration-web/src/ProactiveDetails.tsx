@@ -118,9 +118,11 @@ export function ProactiveDetails({
 }: {
   detail: Exclude<Detail, { kind: 'source' }>;
   close: () => void;
-  data: Pick<Catalog, 'observations' | 'flows'> & Partial<Pick<Catalog, 'rules'>>;
+  data: Pick<Catalog, 'flows'> & { observations?: readonly ProactiveObservationRecord[] } & Partial<
+      Pick<Catalog, 'rules'>
+    >;
   zone: string;
-  actions: (item: ProactiveObservationRecord) => ReactNode;
+  actions?: (item: ProactiveObservationRecord) => ReactNode;
 }) {
   const dismiss = (
     <Button size="sm" onClick={close}>
@@ -150,7 +152,7 @@ export function ProactiveDetails({
         </div>
       </Dialog>
     );
-  const o = data.observations.find((o) => o.id === detail.id);
+  const o = data.observations?.find((o) => o.id === detail.id);
   const rule = data.rules?.find((r) => r.id === o?.ruleId);
   return (
     <SlideOverDrawer title="观察记录详情" size="md" onClose={close}>
@@ -190,7 +192,7 @@ export function ProactiveDetails({
           </dl>
           <div className="pw-line">
             {dismiss}
-            {o.status === 'pending' && actions(o)}
+            {o.status === 'pending' && actions?.(o)}
           </div>
         </>
       ) : (

@@ -35,6 +35,7 @@ import {
 import { XINGHE_USAGE_ORG_ID, XINGHE_USAGE_TEAM_IDS } from './xinghe-usage-data.js';
 
 export interface PersonalActivityPageProps {
+  readonly teamFilter?: React.ReactNode;
   loadReport?: LoadReport<ReturnType<typeof computePersonalActivity>>;
   onDecide?: (
     id: string,
@@ -63,6 +64,7 @@ const labels: Record<PersonalActivityItem['kind'], string> = {
   feedback_submitted: '工作反馈',
 };
 export function PersonalActivityPage({
+  teamFilter,
   loadReport,
   onDecide,
   report,
@@ -88,7 +90,7 @@ export function PersonalActivityPage({
   );
   const state = useReport(report, loadReport, sample, true);
   const { items, details, scope } = state.value;
-  const [view, setView] = useState('团队'),
+  const [view, setView] = useState('团队汇总'),
     [layout, group] = useState('时间线'),
     [query, find] = useState(''),
     [selected, open] = useState('');
@@ -194,7 +196,7 @@ export function PersonalActivityPage({
   events.sort((a, b) => b.time.localeCompare(a.time) || a.id.localeCompare(b.id));
   const pending = events.filter((e) => e.task?.action);
   const tabs = [
-    { label: '团队', id: 'all', rows: events },
+    { label: '团队汇总', id: 'all', rows: events },
     { label: '我的', id: 'personal', rows: events.filter((e) => e.mine) },
     { label: '待我响应', id: 'pending', rows: pending },
   ];
@@ -243,6 +245,7 @@ export function PersonalActivityPage({
       ))}
       controls={
         <>
+          {teamFilter}
           {loadReport && (
             <span className="ip-live" role="status" data-error={!!state.error}>
               {state.error ? '同步失败' : '实时同步'}

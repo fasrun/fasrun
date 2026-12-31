@@ -101,7 +101,6 @@ const items: readonly [string, string, keyof typeof icons | ReturnType<typeof sh
   ['/admin/proactive', '治理与安全', shellIcon('inbox')],
   ['/admin/merge-rules', '治理与安全', shellIcon('gitMerge')],
   ['/admin/budgets', '治理与安全', shellIcon('coin')],
-  ['/admin/usage-insights', '治理与安全', shellIcon('barChart')],
   ['/admin/audit', '系统安全', shellIcon('activity')],
   ['/admin/watermark', '系统安全', shellIcon('shieldCheck')],
   ['/admin/mail', '系统设置', 'Settings'],
@@ -119,7 +118,7 @@ const shellLabels: Readonly<Record<string, string>> = {
   '/todos': '收件箱',
   '/specs': '规格',
   '/admin/members': '组织成员管理',
-  '/admin/budgets': '组织预算与成本总览',
+  '/admin/budgets': '组织预算策略',
   '/admin/env-templates': '环境模板',
   '/admin/platform/settings': '平台基础设置',
   '/admin/execution-governance': '组织执行策略',
@@ -128,7 +127,6 @@ const shellLabels: Readonly<Record<string, string>> = {
   '/admin/proactive-governance': '主动工作治理',
   '/admin/proactive': '主动工作',
   '/admin/merge-rules': '自动合并规则',
-  '/admin/usage-insights': '使用洞察',
   '/admin/platform/orgs': '组织与租户管理',
   '/admin/platform/telemetry': '遥测',
   '/admin/platform/releases': '版本与升级放行',
@@ -153,7 +151,6 @@ export function groupShellNav(visible: readonly NavItemExtension[], team = false
   const teamLabels: Record<string, string> = {
     '/admin/members': '成员管理',
     '/admin/budgets': '团队预算',
-    '/admin/usage-insights': '团队使用洞察',
   };
   const teamGroups: Record<string, string> = {
     '/admin/info': '团队配置',

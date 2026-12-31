@@ -384,38 +384,28 @@ describe('Governance Budgets, Dual-Control Security Policies & Audit Query/Expor
     expect(downgradeRes.json<BudgetEvaluationResult>().action).toBe('downgrade');
 
     const hardLimitExecution = newId('exe');
-    const blockRes = await host.backend.server.inject({
-      method: 'POST',
-      url: '/api/governance/v1/budgets/evaluate',
-      headers: { authorization: 'Bearer tok-lead' },
-      payload: {
-        teamId: teamA.id,
-        workId,
-        executionId: hardLimitExecution,
-        callMode: 'team_api',
-        estimatedCostUsd: 80,
-        allowDowngrade: false,
-      },
-    });
+    const evaluateHold = () =>
+      host.backend.server.inject({
+        method: 'POST',
+        url: '/api/governance/v1/budgets/evaluate',
+        headers: { authorization: 'Bearer tok-lead' },
+        payload: {
+          teamId: teamA.id,
+          workId,
+          executionId: hardLimitExecution,
+          callMode: 'team_api',
+          estimatedCostUsd: 80,
+          allowDowngrade: false,
+        },
+      });
+    const [blockRes, replay] = await Promise.all([evaluateHold(), evaluateHold()]);
     expect(blockRes.statusCode).toBe(200);
+    expect(replay.statusCode).toBe(200);
     const blockedEval = blockRes.json<BudgetEvaluationResult>();
     expect(blockedEval.allowed).toBe(false);
     expect(blockedEval.action).toBe('require_release');
     expect(blockedEval.releaseId).toMatch(/^brl_/);
 
-    const replay = await host.backend.server.inject({
-      method: 'POST',
-      url: '/api/governance/v1/budgets/evaluate',
-      headers: { authorization: 'Bearer tok-lead' },
-      payload: {
-        teamId: teamA.id,
-        workId,
-        executionId: hardLimitExecution,
-        callMode: 'team_api',
-        estimatedCostUsd: 80,
-        allowDowngrade: false,
-      },
-    });
     expect(replay.json<BudgetEvaluationResult>().releaseId).toBe(blockedEval.releaseId);
     // Verify todo created for team_lead/budget_admin & approve via budget.release
     const pendingTodos = await host.todoNotificationService.listTodos({ orgId: orgA.id, status: 'pending' });

@@ -99,6 +99,9 @@ export const budgetRelease = governanceSchema.table(
       'ck_budget_release_created_by_length',
       sql`char_length(${t.createdBy}) >= 1 and char_length(${t.createdBy}) <= 200`,
     ),
+    uniqueIndex('uq_budget_release_pending_execution')
+      .on(t.orgId, t.workId, t.executionId)
+      .where(sql`${t.status} = 'pending' AND ${t.executionId} IS NOT NULL`),
     index('ix_budget_release_org_status').on(t.orgId, t.status),
     index('ix_budget_release_org_created_id').on(t.orgId, t.createdAt, t.id),
   ],

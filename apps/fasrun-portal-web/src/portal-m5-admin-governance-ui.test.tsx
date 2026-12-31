@@ -181,11 +181,11 @@ describe('TC-UI-009: Admin Console M5 UI (C5 Plugins, C10 Proactive Work, C12 Me
       expect(app.container.querySelector('.pw-org-policy > .pw-line + small')?.textContent).toContain(
         '最近自动接收确认',
       );
-      expect(app.container.querySelectorAll('.config-data-list th[scope=col]')).toHaveLength(11);
+      expect(app.container.querySelectorAll('.config-data-list th[scope=col]')).toHaveLength(5);
       const team = app.container.querySelector('.pw-team-summary tbody td:first-child')!;
       expect(team.textContent).toBe('研发团队');
       expect(team.querySelector('a, button, [role="link"]')).toBeNull();
-      expect(app.container.querySelector('.pw-team-summary .pw-badge[data-tone=neutral]')?.textContent).toBe('未达标');
+      expect(app.container.textContent).not.toContain('近 7 天运行概况');
       await click('自动');
       expect(button('确认启用').disabled).toBe(true);
       const input = document.querySelector<HTMLInputElement>('input[name=confirmReason]')!;
@@ -194,8 +194,8 @@ describe('TC-UI-009: Admin Console M5 UI (C5 Plugins, C10 Proactive Work, C12 Me
         input.dispatchEvent(new Event('input', { bubbles: true }));
       });
       await click('确认启用');
-      expect(app.container.querySelector('.pw-team-summary .pw-badge[data-tone=success]')?.textContent).toBe('已达标');
-      expect(app.container.textContent).toContain('$8.50');
+      expect(app.container.querySelector('.pw-team-summary tbody td:last-child')?.textContent).toBe('5');
+      expect(app.container.textContent).not.toContain('$8.50');
       expect(changes).toEqual([
         {
           scopeType: 'organization',

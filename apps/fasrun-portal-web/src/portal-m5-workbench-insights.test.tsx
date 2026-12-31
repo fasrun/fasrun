@@ -43,7 +43,8 @@ describe('TC-UI-008: Personal Workbench B13–B15 Insights & Work Detail M5 Risk
   it('switches the cost preview from a team lead to a read-only member', () => {
     const ui = renderApp(<PortalWorkbenchApp initialPath="/insights/costs" rolePreset="team_lead" />);
     try {
-      expect(ui.container.querySelector('.ip-team-budget')?.textContent).toContain('调整预算');
+      expect(ui.container.textContent).not.toContain('调整预算');
+      expect(ui.container.textContent).not.toContain('预算策略配置');
       ui.rerender(<PortalWorkbenchApp initialPath="/insights/costs" rolePreset="member" />);
       expect(ui.container.querySelector('.ip-team-budget')?.textContent).toContain('只读');
       expect(ui.container.querySelector('[data-testid="toast-stack"]')?.textContent).toContain(

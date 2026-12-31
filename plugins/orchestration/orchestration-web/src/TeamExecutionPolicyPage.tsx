@@ -118,18 +118,20 @@ export function TeamExecutionPolicyPage({ teamId, api, navigate, markDirty, noti
       maxPendingDecisions < 1
     )
       return setError('请检查并发数、待决定上限、节点标签和升级宽限时间');
+    const payload = {
+      ...Object.fromEntries(
+        Object.entries(value).filter(
+          ([key, v]) => JSON.stringify(old[key as keyof TeamExecutionPolicy]) !== JSON.stringify(v),
+        ),
+      ),
+      ...(data.canEditPendingLimit && maxPendingDecisions !== data.pendingDecisionLimit.maxPendingDecisions
+        ? { maxPendingDecisions }
+        : {}),
+    };
+    if (!Object.keys(payload).length) return apply(data);
     setSaving(true);
     try {
-      const saved = await api.saveExecutionPolicy(teamId, {
-        ...Object.fromEntries(
-          Object.entries(value).filter(
-            ([key, v]) => JSON.stringify(old[key as keyof TeamExecutionPolicy]) !== JSON.stringify(v),
-          ),
-        ),
-        ...(data.canEditPendingLimit && maxPendingDecisions !== data.pendingDecisionLimit.maxPendingDecisions
-          ? { maxPendingDecisions }
-          : {}),
-      });
+      const saved = await api.saveExecutionPolicy(teamId, payload);
       apply(saved);
       notify?.('团队执行策略已保存');
     } catch (err) {
@@ -253,10 +255,12 @@ export function TeamExecutionPolicyPage({ teamId, api, navigate, markDirty, noti
                 <input
                   type="number"
                   min={1}
-                  readOnly={!data.canEditPendingLimit}
+                  disabled={!data.canEditPendingLimit}
                   max={baseline.maxPendingDecisionsCap ?? undefined}
                   value={draft.maxPendingDecisions || ''}
-                  onChange={(e) => change({ maxPendingDecisions: Number(e.target.value) })}
+                  onChange={(e) => {
+                    if (data.canEditPendingLimit) change({ maxPendingDecisions: Number(e.target.value) });
+                  }}
                 />
               </label>
               <small>

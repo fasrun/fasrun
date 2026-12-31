@@ -32,6 +32,7 @@ import { RepositoryDialog, connectionLabel, mainline, hasFasfile } from './Repos
 import { RepositoryEditor } from './RepositoryEditor.js';
 import { repositoryStyles } from './repository-styles.js';
 export interface RepositoriesPageProps {
+  readonly teamFilter?: React.ReactNode;
   readonly onOpenWork?: (workId: string) => void;
   readonly operations?: RepositoryTools;
   readonly onSpecs?: (repo: string) => void;
@@ -83,6 +84,7 @@ export function RepositoriesPage(props: RepositoriesPageProps) {
 }
 
 function RepositoryContent({
+  teamFilter,
   operations,
   onSpecs,
   onPolicy,
@@ -318,22 +320,24 @@ function RepositoryContent({
         }
       >
         <div className="repo-search fr-list-fields" data-fasrun-form="">
-          <Select
-            className="field-select"
-            aria-label="按默认团队筛选"
-            value={team}
-            onValueChange={(v) => {
-              resetPage();
-              setTeam(v);
-            }}
-          >
-            <option value="">全部团队</option>
-            {[...new Map(repos.map((r) => [r.teamId ?? r.teamName, r.teamName]))].map(([id, name]) => (
-              <option key={id} value={id}>
-                {name}
-              </option>
-            ))}
-          </Select>
+          {teamFilter ?? (
+            <Select
+              className="field-select"
+              aria-label="按默认团队筛选"
+              value={team}
+              onValueChange={(v) => {
+                resetPage();
+                setTeam(v);
+              }}
+            >
+              <option value="">全部团队</option>
+              {[...new Map(repos.map((r) => [r.teamId ?? r.teamName, r.teamName]))].map(([id, name]) => (
+                <option key={id} value={id}>
+                  {name}
+                </option>
+              ))}
+            </Select>
+          )}
           <Select
             className="field-select"
             aria-label={msg('按自主等级筛选')}

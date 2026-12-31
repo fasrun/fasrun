@@ -5,6 +5,7 @@ import { createRoot } from 'react-dom/client';
 import { FasrunThemeProvider } from '@fasrun/ui';
 import { it, expect, vi } from 'vitest';
 import {
+  computeUsageInsightReport,
   computePersonalAnalytics,
   computePersonalActivity,
   computePersonalCosts,
@@ -368,7 +369,7 @@ it('keeps empty executor bars, trend axes, reset and subscription costs separate
   }
 });
 
-it('honors the team budget permission and never submits a personal weekly preview as a monthly limit', async () => {
+it('keeps budget quotas read-only even when a team budget can be managed', () => {
   const policy = {
     scopeType: 'team' as const,
     scopeRefId: 't',
@@ -386,21 +387,12 @@ it('honors the team budget permission and never submits a personal weekly previe
       ...computePersonalCosts(input),
       details: { ...details, budgets: [{ policy, editable, spend: 200 }] },
     };
-    const ui = render(<PersonalCostsPage report={report} onSaveBudget={save} />);
+    const ui = render(<PersonalCostsPage report={report} onOpenBudgetConfig={editable ? save : () => {}} />);
     try {
-      expect(ui.div.querySelector('.ip-team-budget')?.textContent).toContain(editable ? '调整预算' : '只读');
-      ui.click('.ip-actions > button');
-      const field = ui.div.querySelector<HTMLInputElement>('input[name=limit0]')!;
-      expect(field.disabled).toBe(!editable);
-      field.value = '2500';
-      ui.div.querySelector<HTMLInputElement>('input[name=weekly]')!.value = '350';
-      await act(async () => {
-        ui.div.querySelector('form')!.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
-        await Promise.resolve();
-      });
-      expect(save).toHaveBeenCalledTimes(editable ? 1 : 0);
-      if (editable) expect(save).toHaveBeenCalledWith({ ...policy, monthlyLimit: 2500 });
-      expect(ui.div.querySelector('.ip-amount')?.textContent).toContain('个人周预算 $350');
+      expect(ui.div.querySelector('.ip-team-budget')?.textContent).toContain('只读');
+      expect(ui.div.textContent).not.toContain('调整预算');
+      expect(ui.div.querySelector('input[name=limit0]')).toBeNull();
+      expect(ui.div.textContent).toContain('团队汇总');
     } finally {
       ui.close();
     }
@@ -479,17 +471,71 @@ it('only shows permitted governance links in delivery and cost controls', () => 
       <PersonalCostsPage report={computePersonalCosts(input)} />
       <PersonalAnalyticsPage report={computePersonalAnalytics(input)} />
       <PersonalCostsPage report={computePersonalCosts(input)} onOpenBudgetConfig={budget} />
-      <PersonalAnalyticsPage report={computePersonalAnalytics(input)} onOpenUsageInsights={usage} />
+      <PersonalAnalyticsPage
+        report={computePersonalAnalytics(input)}
+        usage={{ initial: false, teamId: null, onChange: usage }}
+      />
     </>,
   );
   try {
-    for (const label of ['配置预算红线', '合规归因与 CSV 导出']) {
+    for (const label of ['预算策略配置', '使用洞察']) {
       const matching = [...ui.div.querySelectorAll('button')].filter((b) => b.textContent?.includes(label));
       expect(matching).toHaveLength(1);
       act(() => matching[0]!.click());
     }
     expect(budget).toHaveBeenCalledOnce();
     expect(usage).toHaveBeenCalledOnce();
+  } finally {
+    ui.close();
+  }
+});
+
+it('loads scoped usage and exports the server CSV without sample habits', async () => {
+  const load = vi.fn(() =>
+    Promise.resolve(
+      computeUsageInsightReport({
+        orgId: 'org',
+        scope: { mode: 'team', teamIds: ['t'], fromDate: null, toDate: null, projectId: null },
+        rollups: [],
+      }),
+    ),
+  );
+  const exportCsv = vi.fn(() => Promise.resolve({ filename: 'team.csv', csv: 'unique-server-csv', rowCount: 1 }));
+  const ui = render(
+    <PersonalAnalyticsPage
+      orgId="org"
+      report={computePersonalAnalytics(input)}
+      usage={{ initial: false, teamId: 't', load, exportCsv }}
+    />,
+  );
+  try {
+    expect(load).not.toHaveBeenCalled();
+    await act(async () => {
+      [...ui.div.querySelectorAll('button')].find((b) => b.textContent === '使用洞察')!.click();
+      await Promise.resolve();
+    });
+    expect(load).toHaveBeenCalledWith('t', expect.anything());
+    expect(ui.div.querySelector('[data-testid=c13-m5-habits-section]')).toBeNull();
+    await act(async () => {
+      ui.div.querySelector<HTMLButtonElement>('[data-testid=c13-export-csv-btn]')!.click();
+      await Promise.resolve();
+    });
+    expect(exportCsv).toHaveBeenCalledWith('t');
+    expect(ui.div.textContent).toContain('unique-server-csv');
+  } finally {
+    ui.close();
+  }
+});
+it('includes authorized peer work only in the team cost view', () => {
+  const works = [
+    ...details.works,
+    { ...details.works[0]!, mine: false, id: 'w2', workKey: 'WRK-1002', title: '团队用量测试' },
+  ];
+  const ui = render(<PersonalCostsPage report={{ ...computePersonalCosts(input), details: { ...details, works } }} />);
+  try {
+    expect(ui.div.textContent).not.toContain('WRK-1002');
+    act(() => [...ui.div.querySelectorAll('button')].find((b) => b.textContent === '团队汇总')!.click());
+    expect(ui.div.textContent).toContain('WRK-1002');
   } finally {
     ui.close();
   }

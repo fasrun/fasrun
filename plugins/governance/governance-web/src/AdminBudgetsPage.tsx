@@ -1,31 +1,21 @@
-import { Input, Select } from '@fasrun/ui';
+import { Input, Select, ShieldCheck } from '@fasrun/ui';
 // C6 Budgets & Costs Page: Hierarchical budgets, warn_only/hard_limit, parent>=child validation, personal subscription zero-money display (SF-8 T011, D-9, R-governance-001, TC-UI-006).
-import { useState, type FormEvent } from 'react';
+import { Fragment, useState, type FormEvent } from 'react';
 import type { BudgetMode, BudgetScopeType } from '@fasrun/plugin-governance-common';
-import {
-  AlertTriangle,
-  Button,
-  Card,
-  CheckCircle2,
-  CostDisplay,
-  formatCostDisplay,
-  Layers,
-  ShieldCheck,
-  SlidersHorizontal,
-  TabularNumber,
-} from '@fasrun/ui';
+import { AlertTriangle, Button, CheckCircle2, SlidersHorizontal } from '@fasrun/ui';
 import type { BudgetPolicyView } from './types.js';
 import { XINGHE_BUDGET_POLICIES } from './xinghe-governance-data.js';
 
 export interface AdminBudgetsPageProps {
+  readonly team?: boolean;
   readonly onOpenCostDetails?: () => void;
   readonly policies?: readonly BudgetPolicyView[];
   readonly readOnlyReason?: string;
   readonly canManageBudgets?: boolean;
   readonly onUpdatePolicy?: (
     policyId: string,
-    patch: { readonly monthlyLimitUsd: number; readonly mode: BudgetMode },
-  ) => void;
+    patch: { readonly monthlyLimitUsd: number; readonly mode: BudgetMode; readonly warnThresholdPct: number },
+  ) => void | Promise<void>;
 }
 
 const SCOPE_LABELS: Readonly<Record<BudgetScopeType, string>> = {
@@ -45,6 +35,7 @@ function formatUsd(amount: number): string {
 }
 
 export function AdminBudgetsPage({
+  team,
   onOpenCostDetails,
   policies: initialPolicies,
   readOnlyReason,
@@ -62,22 +53,24 @@ export function AdminBudgetsPage({
   const [validationError, setValidationError] = useState<string | null>(null);
   const [savedMessage, setSavedMessage] = useState<string | null>(null);
 
-  const orgPolicy = policies.find((p) => p.scopeType === 'organization') ?? policies[0];
-  const totalTeamApiSpendUsd = orgPolicy?.teamApiSpendUsd ?? 0;
-  const totalTeamApiCalls = orgPolicy?.teamApiCallCount ?? 0;
-  const totalPersonalCalls = orgPolicy?.personalSubscriptionCallCount ?? 0;
-  const totalPersonalTokens = orgPolicy?.personalSubscriptionTokens ?? 0;
-
+  const [saving, setSaving] = useState(false);
+  const [warning, setWarning] = useState('80');
   const beginEdit = (policy: BudgetPolicyView) => {
     setEditingId(policy.id);
     setLimitDraft(String(policy.monthlyLimitUsd));
+    setWarning(String(policy.warnThresholdPct));
     setModeDraft(policy.mode);
     setValidationError(null);
     setSavedMessage(null);
   };
 
-  const handleSaveEdit = (event: FormEvent, policy: BudgetPolicyView) => {
+  const handleSaveEdit = async (event: FormEvent, policy: BudgetPolicyView) => {
     event.preventDefault();
+    if (saving) return;
+    if (!Number.isInteger(Number(warning)) || Number(warning) < 1 || Number(warning) > 100) {
+      setValidationError('预警阈值必须为 1 到 100 的整数。');
+      return;
+    }
     const parsed = Number(limitDraft);
     if (!Number.isFinite(parsed) || parsed <= 0) {
       setValidationError('月度预算上限必须为大于 0 的有效美元数值。');
@@ -109,10 +102,28 @@ export function AdminBudgetsPage({
     setValidationError(null);
     if (!initialPolicies) {
       setLocalPolicies((prev) =>
-        prev.map((p) => (p.id === policy.id ? { ...p, monthlyLimitUsd: parsed, mode: modeDraft } : p)),
+        prev.map((p) =>
+          p.id === policy.id
+            ? { ...p, monthlyLimitUsd: parsed, mode: modeDraft, warnThresholdPct: Number(warning) }
+            : p,
+        ),
       );
     }
-    onUpdatePolicy?.(policy.id, { monthlyLimitUsd: parsed, mode: modeDraft });
+    if (onUpdatePolicy) {
+      setSaving(true);
+      try {
+        await onUpdatePolicy(policy.id, {
+          monthlyLimitUsd: parsed,
+          mode: modeDraft,
+          warnThresholdPct: Number(warning),
+        });
+      } catch (error) {
+        setValidationError(error instanceof Error ? error.message : '保存失败，请重试。');
+        return;
+      } finally {
+        setSaving(false);
+      }
+    }
     setSavedMessage(`已更新「${policy.scopeLabel}」月度预算为 ${formatUsd(parsed)}（${MODE_LABELS[modeDraft]}）。`);
     setEditingId(null);
   };
@@ -140,7 +151,7 @@ export function AdminBudgetsPage({
             }}
           >
             <SlidersHorizontal size={20} aria-hidden="true" />
-            <span>预算与成本</span>
+            <span>{team ? '团队预算策略' : '组织预算策略'}</span>
           </h1>
           <p style={{ margin: '4px 0 0', fontSize: '13px', color: 'var(--fasrun-color-text-secondary)' }}>
             治理视角：配置组织、团队与项目的分层预算红线、自动降级与超限放行策略。个人订阅独立统计，不计入金额。
@@ -148,7 +159,7 @@ export function AdminBudgetsPage({
         </div>
         {onOpenCostDetails && (
           <Button variant="ghost" onClick={onOpenCostDetails}>
-            前往工作台查看实时消耗明细 →
+            查看实时成本明细 ↗
           </Button>
         )}
         {!canManageBudgets ? (
@@ -171,52 +182,6 @@ export function AdminBudgetsPage({
           </span>
         ) : null}
       </header>
-
-      <div
-        style={{
-          display: 'grid',
-          gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))',
-          gap: 'var(--fasrun-space-3)',
-        }}
-      >
-        <Card title="本月团队 API 已消耗" subtitle="来自 TokenHub 真实调用对账">
-          <div data-testid="c6-team-api-spend" style={{ fontSize: '24px', fontWeight: 700 }}>
-            <TabularNumber
-              value={
-                formatCostDisplay({
-                  callMode: 'team_api',
-                  costCents: Math.round(totalTeamApiSpendUsd * 100),
-                  currencySymbol: '$',
-                }).displayText
-              }
-            />
-          </div>
-          <div style={{ fontSize: '12px', color: 'var(--fasrun-color-text-muted)', marginTop: '4px' }}>
-            组织月度上限 {orgPolicy ? formatUsd(orgPolicy.monthlyLimitUsd) : '$0.00'} · 调用{' '}
-            <TabularNumber value={totalTeamApiCalls} /> 次
-          </div>
-        </Card>
-
-        <Card title="个人订阅调用统计" subtitle="独立计量，绝不折算或展示任何金额" testId="c6-personal-sub-card">
-          <div style={{ fontSize: '15px', fontWeight: 700, marginBottom: '4px' }}>
-            <CostDisplay callMode="personal_subscription" />
-          </div>
-          <div style={{ fontSize: '13px', color: 'var(--fasrun-color-text-secondary)' }}>
-            本月调用 <TabularNumber value={totalPersonalCalls} /> 次 · 约{' '}
-            <TabularNumber value={Math.round(totalPersonalTokens / 1000)} />k tokens
-          </div>
-        </Card>
-
-        <Card title="强制上限策略数" subtitle="触达硬阈值自动降级模型或生成放行待办">
-          <div style={{ fontSize: '24px', fontWeight: 700 }}>
-            <TabularNumber value={policies.filter((p) => p.mode === 'hard_limit').length} />
-          </div>
-          <div style={{ fontSize: '12px', color: 'var(--fasrun-color-text-muted)', marginTop: '4px' }}>
-            总策略数 <TabularNumber value={policies.length} /> 条（下级不可超上级）
-          </div>
-        </Card>
-      </div>
-
       {savedMessage ? (
         <div
           role="status"
@@ -259,182 +224,119 @@ export function AdminBudgetsPage({
         </div>
       ) : null}
 
-      <Card
-        title="分层预算策略与实时消耗（团队 API vs 个人订阅分离）"
-        subtitle="下级（团队 / 项目）月度上限严禁超过上级限额；个人订阅调用仅展示次数与 Token 量"
-      >
-        <div style={{ display: 'grid', gap: '12px' }}>
-          {!policies.length && <p>当前范围尚无预算策略，请联系预算管理员配置。</p>}
-          {policies.map((policy) => {
-            const pct = Math.min(100, Math.round((policy.teamApiSpendUsd / policy.monthlyLimitUsd) * 100));
-            const warnReached = pct >= policy.warnThresholdPct;
-            const indentPx = policy.scopeType === 'organization' ? 0 : policy.scopeType === 'team' ? 16 : 32;
-            const isEditing = editingId === policy.id;
-
-            return (
-              <div
-                key={policy.id}
-                data-testid={`c6-policy-row-${policy.id}`}
-                style={{
-                  marginLeft: `${indentPx}px`,
-                  padding: '12px 14px',
-                  borderRadius: 'var(--fasrun-radius, 3px)',
-                  border: '1px solid var(--fasrun-color-border)',
-                  backgroundColor: 'var(--fasrun-color-surface)',
-                  display: 'grid',
-                  gap: '10px',
-                }}
-              >
-                <div
-                  style={{
-                    display: 'flex',
-                    justifyContent: 'space-between',
-                    alignItems: 'flex-start',
-                    flexWrap: 'wrap',
-                    gap: '10px',
-                  }}
-                >
-                  <div style={{ display: 'grid', gap: '4px' }}>
-                    <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
-                      <Layers size={14} aria-hidden="true" />
-                      <strong style={{ fontSize: '14px' }}>{policy.scopeLabel}</strong>
-                      <span style={pillStyle}>{SCOPE_LABELS[policy.scopeType]}</span>
-                      <span
-                        style={{
-                          ...pillStyle,
-                          backgroundColor:
-                            policy.mode === 'hard_limit'
-                              ? 'var(--fasrun-color-warning-bg)'
-                              : 'var(--fasrun-color-surface-elevated)',
-                          color:
-                            policy.mode === 'hard_limit'
-                              ? 'var(--fasrun-color-warning)'
-                              : 'var(--fasrun-color-text-secondary)',
-                          fontWeight: 600,
-                        }}
-                      >
-                        {MODE_LABELS[policy.mode]}
-                      </span>
-                    </div>
-                    <div style={{ fontSize: '12px', color: 'var(--fasrun-color-text-muted)' }}>
-                      告警阈值 {policy.warnThresholdPct}% · 强制阈值 {policy.hardThresholdPct}%
-                      {policy.downgradeModelProfile ? ` · 自动降级配置：${policy.downgradeModelProfile}` : ''}
-                    </div>
-                  </div>
-
-                  <div style={{ display: 'flex', alignItems: 'center', gap: '10px', flexWrap: 'wrap' }}>
-                    <div style={{ textAlign: 'right', fontSize: '13px' }}>
-                      <div>
-                        团队 API：<strong>{formatUsd(policy.teamApiSpendUsd)}</strong> /{' '}
-                        <TabularNumber value={formatUsd(policy.monthlyLimitUsd)} />（<TabularNumber value={pct} />
-                        %）
-                      </div>
-                      <div
-                        data-testid={`c6-policy-personal-${policy.id}`}
-                        style={{ fontSize: '11px', color: 'var(--fasrun-color-text-muted)' }}
-                      >
-                        个人订阅：
-                        <CostDisplay callMode="personal_subscription" /> · 调用{' '}
-                        <TabularNumber value={policy.personalSubscriptionCallCount} /> 次
-                      </div>
-                    </div>
-                    {canManageBudgets && !isEditing ? (
+      <div className="config-data-list">
+        <table aria-label="分层预算策略">
+          <thead>
+            <tr>
+              {['范围', '配额对象', '月度上限', '预警阈值', '超限模式', '操作'].map((label) => (
+                <th key={label}>{label}</th>
+              ))}
+            </tr>
+          </thead>
+          <tbody>
+            {!policies.length && (
+              <tr>
+                <td colSpan={6}>当前范围尚无预算策略。</td>
+              </tr>
+            )}
+            {policies.map((policy) => (
+              <Fragment key={policy.id}>
+                <tr data-testid={`c6-policy-row-${policy.id}`}>
+                  <td>{SCOPE_LABELS[policy.scopeType]}</td>
+                  <td>{policy.scopeLabel}</td>
+                  <td>{formatUsd(policy.monthlyLimitUsd)}</td>
+                  <td>{policy.warnThresholdPct}%</td>
+                  <td>{MODE_LABELS[policy.mode]}</td>
+                  <td>
+                    {canManageBudgets ? (
                       <Button
+                        disabled={saving}
                         variant="secondary"
                         data-testid={`c6-edit-btn-${policy.id}`}
                         onClick={() => beginEdit(policy)}
                       >
                         调整限额
                       </Button>
-                    ) : null}
-                  </div>
-                </div>
-
-                {/* Progress bar */}
-                <div
-                  role="progressbar"
-                  aria-label={`${policy.scopeLabel} 团队 API 预算消耗进度`}
-                  aria-valuenow={pct}
-                  aria-valuemin={0}
-                  aria-valuemax={100}
-                  style={{
-                    height: '8px',
-                    borderRadius: 'var(--fasrun-radius-full)',
-                    backgroundColor: 'var(--fasrun-color-surface-elevated)',
-                    overflow: 'hidden',
-                  }}
-                >
-                  <div
-                    style={{
-                      width: `${pct}%`,
-                      height: '100%',
-                      backgroundColor: warnReached ? 'var(--fasrun-color-warning)' : 'var(--fasrun-color-accent)',
-                    }}
-                  />
-                </div>
-
-                {isEditing ? (
-                  <form
-                    onSubmit={(e) => handleSaveEdit(e, policy)}
-                    data-testid={`c6-edit-form-${policy.id}`}
-                    style={{
-                      display: 'flex',
-                      alignItems: 'end',
-                      flexWrap: 'wrap',
-                      gap: '10px',
-                      paddingTop: '8px',
-                      borderTop: '1px solid var(--fasrun-color-border)',
-                    }}
-                  >
-                    <label style={{ display: 'grid', gap: '4px', fontSize: '12px' }}>
-                      <span>月度上限（USD）</span>
-                      <Input
-                        type="number"
-                        step="10"
-                        aria-label={`${policy.scopeLabel} 月度上限（USD）`}
-                        data-testid={`c6-limit-input-${policy.id}`}
-                        value={limitDraft}
-                        onChange={(e) => setLimitDraft(e.target.value)}
-                      />
-                    </label>
-                    <label style={{ display: 'grid', gap: '4px', fontSize: '12px' }}>
-                      <span>超限模式</span>
-                      <Select
-                        aria-label={`${policy.scopeLabel} 超限模式`}
-                        data-testid={`c6-mode-select-${policy.id}`}
-                        value={modeDraft}
-                        onValueChange={(selectedValue) => setModeDraft(selectedValue as BudgetMode)}
-                        style={inputStyle}
+                    ) : (
+                      '只读'
+                    )}
+                  </td>
+                </tr>
+                {canManageBudgets && editingId === policy.id && (
+                  <tr>
+                    <td colSpan={6}>
+                      <form
+                        noValidate
+                        onSubmit={(e) => void handleSaveEdit(e, policy)}
+                        data-testid={`c6-edit-form-${policy.id}`}
+                        style={{
+                          display: 'flex',
+                          alignItems: 'end',
+                          flexWrap: 'wrap',
+                          gap: '10px',
+                          paddingTop: '8px',
+                          borderTop: '1px solid var(--fasrun-color-border)',
+                        }}
                       >
-                        <option value="warn_only">仅告警（warn_only）</option>
-                        <option value="hard_limit">强制上限（hard_limit）</option>
-                      </Select>
-                    </label>
-                    <Button type="submit" variant="primary" data-testid={`c6-save-btn-${policy.id}`}>
-                      保存预算策略
-                    </Button>
-                    <Button variant="secondary" onClick={() => setEditingId(null)}>
-                      取消
-                    </Button>
-                  </form>
-                ) : null}
-              </div>
-            );
-          })}
-        </div>
-      </Card>
+                        <label style={{ display: 'grid', gap: '4px', fontSize: '12px' }}>
+                          <span>月度上限（USD）</span>
+                          <Input
+                            type="number"
+                            step="0.01"
+                            required
+                            aria-label={`${policy.scopeLabel} 月度上限（USD）`}
+                            data-testid={`c6-limit-input-${policy.id}`}
+                            value={limitDraft}
+                            onChange={(e) => setLimitDraft(e.target.value)}
+                          />
+                        </label>
+                        <label style={{ display: 'grid', gap: '4px', fontSize: '12px' }}>
+                          <span>预警阈值（%）</span>
+                          <Input
+                            type="number"
+                            required
+                            min={1}
+                            max={100}
+                            value={warning}
+                            onChange={(e) => setWarning(e.target.value)}
+                          />
+                        </label>
+                        <label style={{ display: 'grid', gap: 4 }}>
+                          <span>超限模式</span>
+                          <Select
+                            aria-label={`${policy.scopeLabel} 超限模式`}
+                            data-testid={`c6-mode-select-${policy.id}`}
+                            value={modeDraft}
+                            onValueChange={(selectedValue) => setModeDraft(selectedValue as BudgetMode)}
+                            style={inputStyle}
+                          >
+                            <option value="warn_only">仅告警（warn_only）</option>
+                            <option value="hard_limit">强制上限（hard_limit）</option>
+                          </Select>
+                        </label>
+                        <Button
+                          disabled={saving}
+                          type="submit"
+                          variant="primary"
+                          data-testid={`c6-save-btn-${policy.id}`}
+                        >
+                          保存预算策略
+                        </Button>
+                        <Button disabled={saving} variant="secondary" onClick={() => setEditingId(null)}>
+                          取消
+                        </Button>
+                      </form>
+                    </td>
+                  </tr>
+                )}
+              </Fragment>
+            ))}
+          </tbody>
+        </table>
+      </div>
     </div>
   );
 }
-
-const pillStyle: React.CSSProperties = {
-  padding: '2px 8px',
-  borderRadius: 'var(--fasrun-radius-full)',
-  border: '1px solid var(--fasrun-color-border)',
-  backgroundColor: 'var(--fasrun-color-surface-elevated)',
-  fontSize: '11px',
-  color: 'var(--fasrun-color-text-secondary)',
-};
 
 const inputStyle: React.CSSProperties = {
   padding: '6px 10px',

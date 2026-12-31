@@ -639,6 +639,8 @@ describe('Separated todos & notifications, 3-way sync, L1/L2 escalation, coalesc
       maxPendingDecisionsCap: 4,
       traceRetentionDays: 7,
     };
+    expect((await executionPolicy('tok-admin', otherTeam.id, { maxPendingDecisions: 3 })).statusCode).toBe(200);
+    expect(await host.orchestrationRepository.getTeamExecutionPolicy(org.id, otherTeam.id)).toBeUndefined();
     const orgUpdate = await organizationPolicy('tok-admin', tightened);
     expect(orgUpdate.statusCode, orgUpdate.body).toBe(200);
     expect((await organizationPolicy('operator')).json()).toMatchObject({ policy: tightened });
@@ -653,7 +655,7 @@ describe('Separated todos & notifications, 3-way sync, L1/L2 escalation, coalesc
       },
     });
     expect((await executionPolicy('tok-admin', otherTeam.id)).json()).toMatchObject({
-      pendingDecisionLimit: { defaultMaxPendingDecisions: 5 },
+      pendingDecisionLimit: { defaultMaxPendingDecisions: 5, maxPendingDecisions: 3 },
       policy: { l1EscalationMinutes: 5, l2EscalationMinutes: 9 },
     });
     for (const invalid of [
@@ -674,6 +676,22 @@ describe('Separated todos & notifications, 3-way sync, L1/L2 escalation, coalesc
       ),
     ).toBe(true);
     await organizationPolicy('tok-admin', { maxPendingDecisionsCap: null });
+    // A platform minimum raised after this organization set an older ceiling must not lock unrelated edits.
+    await host.orchestrationRepository.upsertOrganizationExecutionPolicy(org.id, orgAdmin.id, {
+      ...(await organizationPolicy('tok-admin')).json<{
+        policy: Parameters<typeof host.orchestrationRepository.upsertOrganizationExecutionPolicy>[2];
+      }>().policy,
+      maxNodeVersion: '0.0.1',
+    });
+    expect((await organizationPolicy('tok-admin', { traceRetentionDays: 7 })).statusCode).toBe(200);
+    const about = await host.aboutService.getAbout({ orgId: org.id, memberId: orgAdmin.id });
+    expect(about.nodeVersionPolicy.maxSupportedVersion).toBe('0.0.1');
+    expect(
+      (await executionPolicy('tok-admin', team.id)).json<{
+        orgBaseline: { nodeVersionPolicy: { recommendedVersion?: string } };
+      }>().orgBaseline.nodeVersionPolicy.recommendedVersion,
+    ).toBeUndefined();
+    expect((await organizationPolicy('tok-admin', { maxNodeVersion: null })).statusCode).toBe(200);
     const telemetry = host.insightTelemetryStore;
     const stale = nowMs - 8 * 86400000;
     const otherOrg = newId('org');

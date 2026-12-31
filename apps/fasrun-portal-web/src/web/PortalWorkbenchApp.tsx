@@ -488,7 +488,7 @@ function Workspace({
     if (redirect && syncBrowserUrl) window.history.replaceState(null, '', redirect);
   }, [redirect, syncBrowserUrl]);
   const [target, setTarget] = useState({
-    path: redirect?.split('?')[0] ?? initialPath,
+    path: redirect?.split('?')[0] ?? initialPath.split('?')[0] ?? '/',
     org: initialPath.startsWith('/admin/') ? (initialOrgId ?? orgId) : orgId,
     team: initialTeamId,
   });
@@ -528,7 +528,15 @@ function Workspace({
       ? center.session
       : undefined;
   const runtimeSource = useAdminRuntime(
-    ['/admin/execution-policy', '/admin/execution-governance'].includes(currentPath) ? undefined : adminSession,
+    [
+      '/admin/execution-policy',
+      '/admin/execution-governance',
+      '/admin/budgets',
+      '/admin/proactive',
+      '/admin/proactive-governance',
+    ].includes(currentPath)
+      ? undefined
+      : adminSession,
   );
   const runtime = runtimeSource.snapshot?.runtime;
   const lists = runtimeSource.snapshot?.lists;
@@ -584,7 +592,7 @@ function Workspace({
     : ROLE_PERSONAS[rolePreset];
 
   const [pure, setPure] = useState(previewSlot);
-  const [destinationQuery, setDestinationQuery] = useState(redirect?.split('?')[1] ?? '');
+  const [destinationQuery, setDestinationQuery] = useState((redirect ?? initialPath).split('?')[1] ?? '');
   const [destinationRevision, setDestinationRevision] = useState(0);
   const [theme, setTheme] = useState<ResolvedTheme>(() => readTheme(preferenceKey(authSession), initialTheme));
   const [drawerOpen, setDrawerOpen] = useState(false);
@@ -2245,15 +2253,16 @@ function Workspace({
         onOpenExecutionDetail: (executionId) => orchActionsRef.current.onOpenExecutionDetail(executionId),
       },
       onOpenWork: (workId) => orchActionsRef.current.onOpenWorkDetail(workId, 'executions'),
-      getUsageInsightsProps: () =>
-        pageSession
-          ? { rollups: [], m5AttributionRows: [], feedbacks: [], report: adminRef.current.data?.admin.report }
-          : {
-              feedbacks: workFeedbacksRef.current,
-            },
       getPersonalAnalyticsProps: (ctx) => ({
         ...(!live && (rolePreset === 'org_admin' || rolePreset === 'team_lead')
-          ? { onOpenUsageInsights: () => ctx.navigate('/admin/team/usage-insights') }
+          ? {
+              usage: {
+                initial:
+                  new URLSearchParams(syncBrowserUrl ? window.location.search : destinationQuery).get('tab') ===
+                  'attribution',
+                teamId: ctx.teamId ?? null,
+              },
+            }
           : {}),
         orgName: orgNameRef.current,
         scopeMode: personalInsightScopeRef.current.scopeMode,
@@ -2409,8 +2418,29 @@ function Workspace({
               canViewPlatformChain: false,
             }),
             getBudgetsProps: () => ({
-              readOnlyReason: '预算保存功能尚未接入，当前仅可查看预算策略与用量。',
-              canManageBudgets: false,
+              team: !!pageSession.teamId,
+              canManageBudgets: adminRef.current.data?.permissions.has('budget.manage') ?? false,
+              onOpenCostDetails: () =>
+                navigate('/insights/costs?team=' + encodeURIComponent(pageSession.teamId ?? 'all')),
+              onUpdatePolicy: async (id, changes) => {
+                const policy = adminRef.current.data?.admin.budgets?.find((p) => p.id === id);
+                if (!policy) throw new Error('预算策略已变更，请刷新重试。');
+                const { scopeType, scopeRefId, parentPolicyId, currency, hardThresholdPct, downgradeModelProfile } =
+                  policy;
+                await configApi.saveBudget({
+                  scopeType,
+                  scopeRefId,
+                  parentPolicyId,
+                  currency,
+                  hardThresholdPct,
+                  downgradeModelProfile,
+                  monthlyLimit: changes.monthlyLimitUsd,
+                  mode: changes.mode,
+                  warnThresholdPct: changes.warnThresholdPct,
+                });
+                adminRef.current.refresh();
+                notify('预算策略已保存', 'success');
+              },
               policies: adminRef.current.data?.admin.budgets ?? [],
             }),
             getSecurityPoliciesProps: () => ({
@@ -2459,6 +2489,8 @@ function Workspace({
   }, [
     navigate,
     notify,
+    destinationQuery,
+    syncBrowserUrl,
     subscribeExecutionEvents,
     sseStreamUrl,
     exit,
@@ -2507,10 +2539,7 @@ function Workspace({
           .filter(
             (item) =>
               (item.path !== '/admin/proactive-governance' || center.roles.includes('org_admin')) &&
-              (teamAdmin ? teamPages : orgPages).includes(item.path.slice(7)) &&
-              (!teamAdmin ||
-                item.path !== '/admin/usage-insights' ||
-                center.roles.some((r) => r === 'org_admin' || r === 'team_lead')),
+              (teamAdmin ? teamPages : orgPages).includes(item.path.slice(7)),
           );
   const visibleNavItems = registry
     .getVisibleNavItems('workbench', navigationPermissions(persona.permissions))

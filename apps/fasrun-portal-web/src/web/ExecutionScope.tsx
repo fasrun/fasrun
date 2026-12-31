@@ -26,7 +26,20 @@ export function useExecutionScope(
   revision: number,
   sync: boolean,
 ): ExecutionScope {
-  const enabled = ['/', '/works', '/works/detail', '/todos', '/machines', '/insights/costs'].includes(path);
+  const enabled = [
+    '/',
+    '/works',
+    '/works/detail',
+    '/works/new',
+    '/todos',
+    '/machines',
+    '/insights/costs',
+    '/insights/analytics',
+    '/insights/activity',
+    '/repos',
+    '/specs',
+    '/knowledge',
+  ].includes(path);
   const { wide, teams } = workbenchTeams(base);
   const key = JSON.stringify([base.orgId, base.teamId, base.user.memberId, path, revision, query]);
   const [selection, setSelection] = useState<{ key: string; id: string }>();
@@ -40,7 +53,7 @@ export function useExecutionScope(
     () => (base.teamId === teamId ? base : { ...base, teamId, teamName: label }),
     [base, teamId, label],
   );
-  const api = useMemo(() => (session === base ? portalApi : workbenchApi(session)), [session, base]);
+  const api = useMemo(() => (enabled ? workbenchApi(session) : portalApi), [session, enabled]);
   const token = teamId ?? (canChoose ? 'all' : (teams[0]?.teamId ?? 'all'));
   const filter = (
     <label className="ex-team">

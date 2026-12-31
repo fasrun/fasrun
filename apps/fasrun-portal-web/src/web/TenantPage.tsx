@@ -36,14 +36,7 @@ import {
 import { NotificationsPage } from '@fasrun/plugin-entry-web';
 import { useEffect, useState, useRef, useCallback, useLayoutEffect } from 'react';
 import type { PortalAuthSession } from '../auth.js';
-import {
-  scopedStreamUrl,
-  specSource,
-  adminApi,
-  portalApi,
-  type TenantData,
-  type WorkbenchSummary,
-} from './api/portal-api.js';
+import { scopedStreamUrl, adminApi, portalApi, type TenantData, type WorkbenchSummary } from './api/portal-api.js';
 
 import { LoginRedirect } from './api/login.js';
 import { PageSkeleton } from './shell/PageSkeleton.js';
@@ -735,7 +728,7 @@ function useTenantData({
         if (signal.aborted) return;
         notify(message ?? msg('已更新'));
         saved = true;
-        const patch = await portalApi.loadRepositories(session, signal);
+        const patch = await client.loadRepositories(session, signal);
         if (signal.aborted) return;
         setResult((prev) =>
           prev?.session === session && prev.path === path ? { ...prev, data: { ...prev.data, ...patch } } : prev,
@@ -1068,6 +1061,7 @@ export function TenantPage(props: Props) {
       orgId: session.orgId,
       memberId: session.user.memberId,
       memberDisplayName: data.member,
+      teamFilter: scope.filter,
       scopeLabel: session.teamName ?? msg('全部团队'),
       allowedTeamIds: session.teamId ? [session.teamId] : null,
       attributionRows: [],
@@ -1076,11 +1070,25 @@ export function TenantPage(props: Props) {
     if (data.analytics?.teamSummary)
       return (
         <PersonalAnalyticsPage
-          {...(onOpenUsageInsights ? { onOpenUsageInsights } : {})}
+          {...(onOpenUsageInsights
+            ? {
+                usage: {
+                  initial:
+                    new URLSearchParams(props.syncBrowserUrl ? window.location.search : props.destinationQuery).get(
+                      'tab',
+                    ) === 'attribution',
+                  teamId: session.teamId,
+                  load: client.usage,
+                  exportCsv: client.exportUsage,
+                  onChange: (active: boolean) =>
+                    navigate(scope.href(active ? '/insights/analytics?tab=attribution' : '/insights/analytics')),
+                },
+              }
+            : {})}
           {...common}
           key={[session.orgId, session.teamId, session.user.memberId].join('/')}
           report={data.analytics}
-          loadReport={portalApi.analytics}
+          loadReport={client.analytics}
           onOpenWorkDetail={openWork}
         />
       );
@@ -1092,7 +1100,7 @@ export function TenantPage(props: Props) {
           key={[session.orgId, session.teamId, session.user.memberId].join('/')}
           report={data.costReport}
           loadReport={client.costs}
-          {...(data.permissions.has('budget.manage') ? { onSaveBudget: client.saveBudget } : {})}
+
           onOpenWorkDetail={openWork}
         />
       );
@@ -1102,9 +1110,9 @@ export function TenantPage(props: Props) {
           {...common}
           key={[session.orgId, session.teamId, session.user.memberId].join('/')}
           report={data.activity}
-          loadReport={portalApi.activity}
+          loadReport={client.activity}
           onDecide={async (id, opt, note) => {
-            await portalApi.resolve(id, opt?.id, opt?.value ?? 'answer', note, opt?.danger);
+            await client.resolve(id, opt?.id, opt?.value ?? 'answer', note, opt?.danger);
           }}
           teamNames={new Map(data.teams.map((t) => [t.teamId, t.name]))}
           onOpenWorkDetail={openWork}
@@ -1114,6 +1122,7 @@ export function TenantPage(props: Props) {
   if (data && ['/knowledge', '/repos', '/specs'].includes(path)) {
     const empty = !data.repos.length && (
       <div className="tenant-page">
+        {scope.filter}
         <article>
           <h2>{msg('还没有接入仓库')}</h2>
           <button className="primary" onClick={() => navigate('/repos')}>
@@ -1125,21 +1134,22 @@ export function TenantPage(props: Props) {
     if (path === '/specs')
       return data.specs.length ? (
         <CurrentSpecsPage
+          teamFilter={scope.filter}
           onOpenWork={openWork}
-          onOpenRepo={(repo) => navigate('/repos?repo=' + encodeURIComponent(repo))}
+          onOpenRepo={(repo) => navigate(scope.href('/repos?repo=' + encodeURIComponent(repo)))}
           key={JSON.stringify([session.orgId, session.teamId])}
           orgId={session.orgId}
           orgName={session.orgName}
           teamNames={new Map(data.teams.map((t) => [t.teamId, t.name]))}
           summaries={data.specs}
-          source={specSource}
+          source={client.specSource}
           onExecuteTask={async (repo, teamId, specChangeDir, task) => {
             const binding = data.repos.find((r) => r.repo === repo && r.teamId === teamId);
             if (!binding) throw Error('请先确认仓库与团队绑定');
             const { taskId, text } = task;
-            const options = await portalApi.workCreateOptions(teamId, repo, new AbortController().signal);
+            const options = await client.workCreateOptions(teamId, repo, new AbortController().signal);
             const callMode = availableWorkCallMode(options, quickPreferences(session, data).callMode);
-            const { work } = await portalApi.create(
+            const { work } = await client.create(
               {
                 repo,
                 teamId,
@@ -1158,6 +1168,7 @@ export function TenantPage(props: Props) {
       ) : (
         empty || (
           <div className="tenant-page">
+            {scope.filter}
             <article>
               <h2>{msg('当前仓库尚无现行规格或尚未同步')}</h2>
               <button className="primary" onClick={() => navigate('/repos')}>
@@ -1242,11 +1253,12 @@ export function TenantPage(props: Props) {
     if (path === '/knowledge')
       return (
         <KnowledgeAndProcessesPage
+          teamFilter={scope.filter}
           onOpenWork={openWork}
-          onOpenRepo={(repo) => navigate('/repos?repo=' + encodeURIComponent(repo))}
+          onOpenRepo={(repo) => navigate(scope.href('/repos?repo=' + encodeURIComponent(repo)))}
           loadWorkKey={async (id, signal) =>
             data.permissions.has('work.view')
-              ? (await portalApi.workSummary(session, data.member, id, signal)).workKey
+              ? (await client.workSummary(session, data.member, id, signal)).workKey
               : undefined
           }
           teamName={session.teamName ?? msg('全部团队')}
@@ -1260,10 +1272,10 @@ export function TenantPage(props: Props) {
                 change={change}
               />
             ),
-            saveProcess: (input) => saveAndRefresh(portalApi.saveProcess(input)),
-            saveGuideline: (input) => saveAndRefresh(portalApi.saveGuideline(input)),
-            saveTemplate: (input) => saveAndRefresh(portalApi.saveTemplate(input)),
-            reviewProposal: (id, decision, note) => saveAndRefresh(portalApi.reviewProposal(id, decision, note)),
+            saveProcess: (input) => saveAndRefresh(client.saveProcess(input)),
+            saveGuideline: (input) => saveAndRefresh(client.saveGuideline(input)),
+            saveTemplate: (input) => saveAndRefresh(client.saveTemplate(input)),
+            reviewProposal: (id, decision, note) => saveAndRefresh(client.reviewProposal(id, decision, note)),
           }}
           canEditKnowledge={data.permissions.has('knowledge.edit')}
           canEditShared={data.canEditSharedKnowledge}
@@ -1274,7 +1286,7 @@ export function TenantPage(props: Props) {
     const syncRepository = (repo: string, done?: () => void) =>
       runRepository(async () => {
         try {
-          const result = await portalApi.sync(repo);
+          const result = await client.sync(repo);
           return (
             msg('已同步 Fasfile 与 ') +
             result.specCount +
@@ -1288,18 +1300,19 @@ export function TenantPage(props: Props) {
     return (
       <>
         <RepositoriesPage
+          teamFilter={scope.filter}
           onOpenWork={openWork}
           key={JSON.stringify([session.orgId, session.teamId])}
-          onSpecs={(repo) => navigate('/specs?repo=' + encodeURIComponent(repo))}
+          onSpecs={(repo) => navigate(scope.href('/specs?repo=' + encodeURIComponent(repo)))}
           operations={{
-            loadMap: portalApi.codeMap,
+            loadMap: client.codeMap,
             ...(data.permissions.has('knowledge.edit')
               ? {
-                  updateMap: portalApi.updateMap,
+                  updateMap: client.updateMap,
                   ...(data.permissions.has('work.create')
                     ? {
                         onboard: async (repo: string, hours: number) => {
-                          const result = await portalApi.onboard(repo, hours);
+                          const result = await client.onboard(repo, hours);
                           runRepository(() => Promise.resolve('已发起存量接入工作 ' + result.workKey));
                           return result;
                         },
@@ -1310,7 +1323,7 @@ export function TenantPage(props: Props) {
             ...(data.permissions.has('repo.settings')
               ? {
                   unbind: async (repo: string) => {
-                    await portalApi.unbind(repo);
+                    await client.unbind(repo);
                     runRepository(() => Promise.resolve('已解绑 ' + repo));
                   },
                 }
@@ -1320,7 +1333,7 @@ export function TenantPage(props: Props) {
                   verify: async (repo: string) => {
                     const id = data.bindings[repo];
                     if (!id) throw Error('未绑定连接器');
-                    await portalApi.verify(id);
+                    await client.verify(id);
                     refresh();
                   },
                 }
@@ -1346,11 +1359,11 @@ export function TenantPage(props: Props) {
                   save: (input, editing, done) =>
                     runRepository(async () => {
                       if (editing) {
-                        await portalApi.configure(input);
+                        await client.configure(input);
                         done();
                         return msg('已更新仓库配置。');
                       }
-                      const result = await portalApi.connect(input);
+                      const result = await client.connect(input);
                       done();
                       return (
                         msg('仓库已接入，已同步 ') +

@@ -116,6 +116,7 @@ export interface SpecNavigation {
   readonly onOpenRepo?: (repo: string) => void;
 }
 export interface RepositorySpecsProps extends SpecNavigation {
+  readonly teamFilter?: React.ReactNode;
   onExecuteTask?: (repo: string, teamId: string, changeDir: string, task: SpecRepoChangeTask) => Promise<void>;
   orgId: string;
   orgName: string;

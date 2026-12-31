@@ -1,12 +1,13 @@
 // B13 Personal Workbench Analytics Page: personal delivery + own-team summary, 8-channel entry habits, work types, and 5-stage conversion funnel (SF-9 T008, D-8, R-entry-010, R-insight-005, TC-UI-008).
-import { Button, Input, Clock, RefreshCw, User, Users, Info, ShieldCheck as Shield } from '@fasrun/ui';
+import { TabBar, Input, Clock, RefreshCw, User, Users, Info, ShieldCheck as Shield } from '@fasrun/ui';
 import type { InsightWork } from '@fasrun/plugin-insight-common';
 import { Surface, Drawer, Meter, Picker, Empty, useReport, type LoadReport } from './personal-insight-ui.js';
 import { StageTimes, WeeklyThroughput, DeliveryFunnel, ProcessPassRates } from './DeliveryCharts.js';
 import { metrics, waitHours, checks, fixes, pct } from './personal-insight-metrics.js';
 import { sampleInputs } from './insight-dates.js';
 import type { DateRange } from '@fasrun/ui';
-import { useCallback, useState } from 'react';
+import { AdminUsageInsightsPage, type AdminUsageInsightsPageProps } from './AdminUsageInsightsPage.js';
+import { useCallback, useState, useEffect } from 'react';
 import {
   computePersonalAnalytics,
   M5_USAGE_ENTRY_CHANNELS,
@@ -25,7 +26,14 @@ import {
 import { XINGHE_USAGE_ORG_ID, XINGHE_USAGE_TEAM_IDS } from './xinghe-usage-data.js';
 
 export interface PersonalAnalyticsPageProps {
-  readonly onOpenUsageInsights?: () => void;
+  readonly teamFilter?: React.ReactNode;
+  readonly usage?: {
+    initial: boolean;
+    teamId: string | null;
+    load?: (team: string | null, signal: AbortSignal) => Promise<NonNullable<AdminUsageInsightsPageProps['report']>>;
+    exportCsv?: (team: string | null) => Promise<{ filename: string; csv: string; rowCount: number }>;
+    onChange?: (active: boolean) => void;
+  };
   loadReport?: LoadReport<ReturnType<typeof computePersonalAnalytics>>;
   onOpenWorkDetail?: (id: string) => void;
   readonly report?: ReturnType<typeof computePersonalAnalytics>;
@@ -62,8 +70,75 @@ function fmtPct(rate: number): string {
   return `${(rate * 100).toFixed(1)}%`;
 }
 
-export function PersonalAnalyticsPage({
-  onOpenUsageInsights,
+export function PersonalAnalyticsPage(props: PersonalAnalyticsPageProps) {
+  const { usage } = props;
+  const [active, setActive] = useState(usage?.initial ?? false);
+  useEffect(() => setActive(usage?.initial ?? false), [usage?.initial]);
+  if (!usage) return <Overview {...props} />;
+  return (
+    <>
+      <div
+        style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12, marginBottom: 12 }}
+      >
+        <TabBar
+          label="组织效能视图"
+          activeKey={active ? 'attribution' : 'overview'}
+          onSelect={(key) => {
+            const selected = key === 'attribution';
+            setActive(selected);
+            usage.onChange?.(selected);
+          }}
+          tabs={[
+            { key: 'overview', label: '效能概览' },
+            { key: 'attribution', label: '使用洞察' },
+          ]}
+        />
+        {active && props.teamFilter}
+      </div>
+      {active ? <UsageReport key={usage.teamId} {...props} usage={usage} /> : <Overview {...props} />}
+    </>
+  );
+}
+function UsageReport({
+  usage: { load, teamId, exportCsv },
+  orgId,
+  orgName,
+  scopeLabel,
+  feedbacks,
+}: PersonalAnalyticsPageProps & { usage: NonNullable<PersonalAnalyticsPageProps['usage']> }) {
+  const [report, setReport] = useState<AdminUsageInsightsPageProps['report']>();
+  const [error, setError] = useState(false);
+  useEffect(() => {
+    if (!load) return;
+    const controller = new AbortController();
+    void load(teamId, controller.signal).then(
+      (result) => {
+        if (controller.signal.aborted) return;
+        if (result.orgId !== orgId) setError(true);
+        else setReport(result);
+      },
+      () => {
+        if (!controller.signal.aborted) setError(true);
+      },
+    );
+    return () => controller.abort();
+  }, [load, teamId, orgId]);
+  if (error) return <p role="alert">使用洞察加载失败，请刷新重试。</p>;
+  if (load && !report) return <p role="status">正在加载使用洞察…</p>;
+  return (
+    <AdminUsageInsightsPage
+      {...(orgId ? { orgId } : {})}
+      {...(orgName ? { orgName } : {})}
+      teamId={teamId}
+      {...(scopeLabel ? { teamName: scopeLabel } : {})}
+      {...(feedbacks ? { feedbacks } : {})}
+      {...(load ? { report, m5AttributionRows: [], rollups: [] } : {})}
+      {...(exportCsv ? { exportCsv: () => exportCsv(teamId) } : {})}
+    />
+  );
+}
+function Overview({
+  teamFilter,
   loadReport,
   onOpenWorkDetail,
   report,
@@ -170,11 +245,7 @@ export function PersonalAnalyticsPage({
       error={state.error}
       controls={
         <>
-          {onOpenUsageInsights && (
-            <Button variant="ghost" onClick={onOpenUsageInsights}>
-              合规归因与 CSV 导出 ↗
-            </Button>
-          )}
+          {teamFilter}
           <Select
             aria-label="统计月份"
             disabled={!state.available || state.busy}
@@ -209,7 +280,7 @@ export function PersonalAnalyticsPage({
               </button>
             ))}
           </div>
-          {teams.length > 0 && (
+          {!teamFilter && teams.length > 0 && (
             <Picker
               shortcut
               label={ids.length ? '已选团队 (' + selected.length + ')' : '全部授权团队 (' + teams.length + ')'}

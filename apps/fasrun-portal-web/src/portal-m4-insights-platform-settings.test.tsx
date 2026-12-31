@@ -251,27 +251,27 @@ it.each(
     window.history.replaceState(null, '', before);
   }
 });
-it.each([
-  ['/admin/team/budgets', '前往工作台查看实时消耗明细', '/insights/costs'],
-  ['/admin/team/usage-insights', '前往工作台组织效能', '/insights/analytics'],
-])('returns from %s to the matching workbench destination', (path, label, destination) => {
-  const before = window.location.href;
-  window.history.replaceState(null, '', path + '?org=prior&team=prior');
-  const { container, unmount } = renderApp(
-    <PortalWorkbenchApp initialPath={path} rolePreset="org_admin" syncBrowserUrl />,
-  );
-  try {
-    const button = [...container.querySelectorAll('button')].find((b) => b.textContent?.includes(label));
-    expect(button).toBeDefined();
-    act(() => button!.click());
-    expect(window.location.pathname).toBe(destination);
-    expect(new URLSearchParams(window.location.search).has('org')).toBe(false);
-    expect(new URLSearchParams(window.location.search).has('team')).toBe(false);
-  } finally {
-    unmount();
-    window.history.replaceState(null, '', before);
-  }
-});
+it.each([['/admin/team/budgets', '查看实时成本明细', '/insights/costs']])(
+  'returns from %s to the matching workbench destination',
+  (path, label, destination) => {
+    const before = window.location.href;
+    window.history.replaceState(null, '', path + '?org=prior&team=prior');
+    const { container, unmount } = renderApp(
+      <PortalWorkbenchApp initialPath={path} rolePreset="org_admin" syncBrowserUrl />,
+    );
+    try {
+      const button = [...container.querySelectorAll('button')].find((b) => b.textContent?.includes(label));
+      expect(button).toBeDefined();
+      act(() => button!.click());
+      expect(window.location.pathname).toBe(destination);
+      expect(new URLSearchParams(window.location.search).has('org')).toBe(false);
+      expect(new URLSearchParams(window.location.search).has('team')).toBe(false);
+    } finally {
+      unmount();
+      window.history.replaceState(null, '', before);
+    }
+  },
+);
 
 it('hides personal consumption for the budget-only role', () => {
   const { container, unmount } = renderApp(
@@ -279,8 +279,21 @@ it('hides personal consumption for the budget-only role', () => {
   );
   try {
     expect(container.querySelector('[data-testid=page-admin-budgets]')).toBeTruthy();
-    expect(container.textContent).not.toContain('前往工作台查看实时消耗明细');
+    expect(container.textContent).not.toContain('查看实时成本明细');
   } finally {
     unmount();
+  }
+});
+
+it.each(['/admin/usage-insights', '/admin/team/usage-insights'])('moves %s to the scoped attribution tab', (path) => {
+  const before = location.href;
+  history.replaceState(null, '', path + '?team=T1');
+  const ui = renderApp(<PortalWorkbenchApp initialPath={path} syncBrowserUrl rolePreset="org_admin" />);
+  try {
+    expect(location.pathname + location.search).toBe('/insights/analytics?tab=attribution&team=T1');
+    expect(ui.container.querySelector('[data-testid=page-admin-usage-insights]')).toBeTruthy();
+  } finally {
+    ui.unmount();
+    history.replaceState(null, '', before);
   }
 });

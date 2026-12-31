@@ -4059,7 +4059,6 @@ it('shows a bound repo once and lets an unbound rule switch to all team reposito
     accounts: [],
     flows: [],
     policies: [],
-    observations: [],
   };
   const update = vi.fn().mockResolvedValue({});
   const preview = Promise.withResolvers<ProactiveDryRun>();
@@ -4135,7 +4134,6 @@ function automationApi(data: Catalog) {
 
     remove: vi.fn(),
     setLimit: vi.fn(),
-    observations: vi.fn(),
     createAccount: vi.fn(),
     createSchedule: vi.fn(),
     importPresets: vi.fn(),
@@ -4144,7 +4142,6 @@ function automationApi(data: Catalog) {
     trigger: vi.fn(),
     evaluate: vi.fn(),
     policy: vi.fn(),
-    decide: vi.fn(),
   };
 
   return api;
@@ -4166,7 +4163,6 @@ it('keeps alert registration in organization integrations and Feishu routing in 
     accounts: [],
     flows: [],
     policies: [],
-    observations: [],
   });
   api.canManageIntegrations = true;
   api.updateFeishuGroup = vi.fn();

@@ -1172,7 +1172,7 @@ it.each(['light', 'dark'] as const)(
 );
 
 it.each(['light', 'dark'] as const)(
-  'admin automation %s lists real scoped options, writes rules, triggers and re-reads observations',
+  'admin automation %s lists real scoped options, writes rules, triggers and leaves observation reviews to the workbench',
   async (theme) => {
     const el = document.createElement('main');
     document.body.appendChild(el);
@@ -1201,65 +1201,13 @@ it.each(['light', 'dark'] as const)(
       ),
     };
     const reads: string[] = [];
-    records[base + 'proactive/observations'] = [
-      {
-        orgId,
-        teamId,
-        ruleName: '告警',
-        title: '受理的事件',
-        degradedReason: 'cooldown_deduped',
-        id: 'obs',
-        status: 'pending',
-        sourceSystem: 'GitHub',
-        repo,
-        createdAt: new Date().toISOString(),
-        confidence: 'high',
-        payload: {
-          triage: {
-            confidence: 'high',
-            summary: '历史工作存在相似标题',
-            evidence: ['正文包含复现步骤'],
-            estimatedCostUsd: 1.25,
-            duplicateCandidates: [{ workId: 'wrk_1', workKey: 'WRK-203', status: 'completed', title: '相似工作' }],
-          },
-        },
-        observationCode: 'OBS-100',
-      },
-    ];
     let legacy = false;
     let simulationResult: 'simulated' | 'unmatched' | 'error' = 'simulated';
     const notify = vi.fn();
     const get = <T,>(url: string) => {
       reads.push(url);
       return Promise.resolve({
-        items:
-          legacy && url.startsWith(base + 'proactive/observations')
-            ? [
-                {
-                  ...records[base + 'proactive/observations']![0],
-                  payload: {
-                    triage: {
-                      summary: '历史研判',
-                      duplicateCandidates: null,
-                      evidence: {},
-                      estimatedCostUsd: 'unknown',
-                    },
-                  },
-                },
-                {
-                  ...records[base + 'proactive/observations']![0],
-                  id: 'broken',
-                  payload: {
-                    triage: {
-                      summary: '部分记录',
-                      duplicateCandidates: [null, {}],
-                      evidence: [null, {}],
-                      estimatedCostUsd: Infinity,
-                    },
-                  },
-                },
-              ]
-            : (records[url.split('?')[0]!] ?? []),
+        items: records[url.split('?')[0]!] ?? [],
         calibration: {
           observingDays: 9,
           windowDays: 7,
@@ -1343,16 +1291,6 @@ it.each(['light', 'dark'] as const)(
           </FasrunThemeProvider>,
         );
       });
-    const openObservation = async () => {
-      const previous = location.href;
-      try {
-        history.replaceState(null, '', '/admin/team/proactive?observation=obs');
-        await renderAdmin();
-      } finally {
-        history.replaceState(null, '', previous);
-      }
-      await renderAdmin();
-    };
     try {
       await renderAdmin();
       expect(el.querySelector('.pw-overview [data-metric]')).toBeNull();
@@ -1364,7 +1302,7 @@ it.each(['light', 'dark'] as const)(
       expect(el.querySelectorAll('.pw-team .pw-scroll')).toHaveLength(1);
       expect(el.querySelector('.pw-rule-toolbar button')?.textContent).toBe('新建事件规则');
       expect(el.querySelector('.pw-empty button')?.textContent).toBe('导入推荐预设');
-      expect(el.querySelector('.pw-team h1 + .pw-info button')?.textContent).toBe('研判说明');
+      expect(el.querySelector('.pw-team .pw-info button')?.textContent).toBe('研判说明');
       expect(
         Array.from(el.querySelectorAll('.pw-overview > .pw-line'), (row) => row.querySelector('strong')?.textContent),
       ).toEqual(['组织上限', '团队接收模式', '待决定上限', '已接入信号']);
@@ -1380,24 +1318,15 @@ it.each(['light', 'dark'] as const)(
       await click('取消');
       expect(el.textContent).toContain('暂无主动工作规则');
       const columnLabels = () => Array.from(el.querySelectorAll('.pw-rule-list thead th'), (th) => th.textContent);
-      expect(columnLabels()).toEqual(['规则名', '范围', '匹配条件', '启用状态', '近 7 天命中', '操作']);
+      expect(columnLabels()).toEqual(['规则名', '范围', '匹配条件', '启用状态', '操作']);
       expect(el.querySelector('.pw-info[role=note]')?.textContent).toContain('组织上限');
       expect(el.querySelector('.pw-rule-toolbar kbd')?.textContent).toBe('/');
-      await openObservation();
-      expect(el.querySelector('a[href="/works?tab=proactive"]')?.textContent).toContain(
-        '前往工作台处理待研判线索（1）',
-      );
-      expect(el.querySelector('a[href="/works?tab=proactive&observation=obs"]')).toBeTruthy();
-      for (const path of ['/works?tab=proactive', '/works?tab=proactive&observation=obs']) {
-        const anchor = el.querySelector<HTMLAnchorElement>('a[href="' + path + '"]')!;
-        const event = new MouseEvent('click', { bubbles: true, cancelable: true });
-        act(() => {
-          anchor.dispatchEvent(event);
-        });
-        expect(event.defaultPrevented).toBe(true);
-        expect(openDiscovery).toHaveBeenCalledWith(path);
-      }
-      await click('返回规则列表');
+      const path = '/works?tab=proactive&team=one';
+      const anchor = el.querySelector<HTMLAnchorElement>('a[href="' + path + '"]')!;
+      expect(anchor.textContent).toContain('前往工作台处理待决定线索');
+      act(() => anchor.click());
+      expect(openDiscovery).toHaveBeenCalledWith(path);
+      expect(el.querySelector('[id^="observation-"]')).toBeNull();
       await click('研判说明');
       expect(el.textContent).toContain('规则只决定是否接收');
       await click('我知道了');
@@ -1406,19 +1335,6 @@ it.each(['light', 'dark'] as const)(
       expect(el.textContent).toContain('暂无定时任务规则');
       expect(columnLabels()).toEqual(['规则名', '范围', '执行计划', '服务账号', '启用状态', '上次触发', '操作']);
       await click('事件规则');
-      await openObservation();
-      await click('受理的事件');
-      expect(el.textContent).toContain('观察记录详情');
-      expect(el.textContent).toContain('OBS-100');
-      act(() => el.querySelector<HTMLButtonElement>('[role=dialog] button[aria-label=关闭观察记录详情]')!.click());
-      await click('全部状态');
-      await act(async () => {
-        [...document.querySelectorAll<HTMLElement>('[role=option]')].find((o) => o.textContent === '待研判')!.click();
-        await Promise.resolve();
-      });
-      expect(reads.at(-1)).toContain('status=pending');
-      await click('重置');
-      await click('返回规则列表');
       expect(writes).toHaveLength(0);
       records['/api/knowledge/v1/repo-settings'] = [{ teamId, repo, id: 'project' }];
       await click('导入推荐预设');
@@ -1440,11 +1356,6 @@ it.each(['light', 'dark'] as const)(
       expect(el.textContent).toContain('已观察 9 天');
       expect(el.textContent).toContain('人工采纳率 80%');
       expect(el.textContent).toContain('$8.50');
-      await openObservation();
-      expect(el.textContent).toContain('疑似重复工作');
-      expect(el.querySelector('a[href="/works/detail?work=wrk_1"]')?.textContent).toContain('WRK-203');
-      expect(el.querySelector('.pw-triage details')?.textContent).toContain('正文包含复现步骤');
-      expect(el.textContent).toContain('$1.25');
       await click('切换自动（仅高置信度）');
       expect(el.textContent).toContain('主要忽略原因 重复事件（1）');
       expect([...el.querySelectorAll('button')].find((b) => b.textContent === '确认启用')?.disabled).toBe(true);
@@ -1467,17 +1378,13 @@ it.each(['light', 'dark'] as const)(
           orgAdminConfirmed: true,
         },
       });
-      expect(el.textContent).toContain('历史研判');
       expect(el.textContent).toContain('近 7 天预计费用 —');
-      expect(el.querySelector('.pw-triage details')?.textContent).toContain('预计费用 —');
-      expect(el.querySelector('.pw-duplicates')).toBeNull();
       await click('切换自动（仅高置信度）');
       expect(el.textContent).toContain('主要忽略原因 暂无');
       await click('取消');
       legacy = false;
       await click('关闭');
       expect(el.querySelector('[aria-label=自动接收建议]')).toBeNull();
-      await click('返回规则列表');
       await click('定时任务');
       const templates = [
         ['每周依赖漏洞与安全巡检', '0 9 * * 1', 'dependency-security-fix'],
@@ -1659,28 +1566,8 @@ it.each(['light', 'dark'] as const)(
       await click('删除');
       await click('确认删除');
       expect(writes.at(-1)).toMatchObject({ method: 'DELETE', url: base + 'proactive/rules/created' });
-      await openObservation();
-      expect(el.textContent).toContain('受理的事件');
-      expect(el.textContent).toContain('相同事件指纹仍在冷却期');
-      await click('全部状态');
-      await act(async () => {
-        [...document.querySelectorAll<HTMLElement>('[role=option]')].find((o) => o.textContent === '待研判')!.click();
-        await Promise.resolve();
-      });
-      expect(reads.at(-1)).toContain('status=pending');
-      await click('转为工作');
-      await click('确认转为工作');
-      expect(writes.at(-1)).toMatchObject({
-        url: base + 'proactive/observations/obs/convert',
-        body: { workType: 'feature' },
-      });
-      await click('忽略');
-      el.querySelector<HTMLInputElement>('input[name=exclude]')!.click();
-      await click('确认忽略');
-      expect(writes.at(-1)).toMatchObject({
-        url: base + 'proactive/observations/obs/ignore',
-        body: { reason: '重复事件', appendExclusion: { field: 'title', operator: 'eq', value: '受理的事件' } },
-      });
+      expect(reads.some((url) => url.includes('proactive/observations'))).toBe(false);
+      expect(writes.some(({ url }) => url.includes('proactive/observations'))).toBe(false);
       await check();
     } finally {
       act(() => root.unmount());

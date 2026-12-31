@@ -197,7 +197,7 @@ async function snapshot(
     const current = checked(effective);
     const org = scopes.workbenchScopes.find((o) => o.orgId === orgId && o.memberId === memberId);
     // Combine navigation capabilities only. Core still authorizes each operation in its target scope.
-    const representatives = teamId === null && org?.allTeamsOption ? permissionTeams(org) : [];
+    const representatives = teamId === null ? permissionTeams(org) : [];
     const teams = representatives.length
       ? await Promise.all(
           representatives.map(async ({ teamId: id }) =>

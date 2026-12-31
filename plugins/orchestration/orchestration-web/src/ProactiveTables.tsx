@@ -1,6 +1,5 @@
 import { useState, type ReactNode } from 'react';
 import {
-  proactiveMetrics,
   TEAM_ALL_PROJECTS_ID,
   type ProactiveObservationRecord,
   type ProactiveRuleRecord,
@@ -147,7 +146,6 @@ export function RuleTable({
   actions,
   toggle,
   busy,
-  stats,
 }: {
   data: Catalog;
   importButton: ReactNode;
@@ -158,7 +156,6 @@ export function RuleTable({
   actions: (item: Rule) => ReactNode;
   toggle: (item: Rule) => void;
   busy: boolean;
-  stats: ReturnType<typeof proactiveMetrics>;
 }) {
   const enabled = (r: Rule) => (
     <button
@@ -215,11 +212,10 @@ export function RuleTable({
     );
   return (
     <Table
-      titles={['规则名', '范围', '匹配条件', '启用状态', '近 7 天命中', '操作']}
+      titles={['规则名', '范围', '匹配条件', '启用状态', '操作']}
       empty={empty}
       rows={data.rules.map((r) => {
         const boundRepo = data.repos.find((p) => p.id === r.projectId)?.repo;
-        const rate = proactiveMetrics(data.observations.filter((o) => o.ruleId === r.id)).adoptionRate;
         return (
           <tr key={r.id}>
             <td>
@@ -246,10 +242,6 @@ export function RuleTable({
               </small>
             </td>
             <td>{enabled(r)}</td>
-            <td>
-              {stats.ruleHits[r.id] ?? 0}
-              <small>采纳率 {rate === null ? '—' : rate + '%'}</small>
-            </td>
             <td>{actions(r)}</td>
           </tr>
         );

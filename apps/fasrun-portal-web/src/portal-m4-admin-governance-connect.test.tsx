@@ -67,11 +67,8 @@ describe('TC-UI-006: Admin Console M4 Governance & Connect Frontend (C1/C4/C6/C7
     const c6 = renderApp(<PortalWorkbenchApp initialPath="/admin/budgets" rolePreset="budget_admin" />);
     try {
       expect(c6.container.querySelector('[data-testid="page-admin-budgets"]')).not.toBeNull();
-      const personalCard = c6.container.querySelector('[data-testid="c6-personal-sub-card"]')!;
-      expect(personalCard.textContent).toContain('个人订阅额度');
-      expect(personalCard.textContent).not.toMatch(/[$¥€£]/);
-      const teamPersonalRow = c6.container.querySelector('[data-testid="c6-policy-personal-bpol_team_platform"]')!;
-      expect(teamPersonalRow.textContent).not.toMatch(/[$¥€£]/);
+      expect(c6.container.querySelector('[data-testid="c6-personal-sub-card"]')).toBeNull();
+      expect(c6.container.querySelector('table[aria-label="分层预算策略"]')?.textContent).toContain('预警阈值');
     } finally {
       c6.unmount();
     }

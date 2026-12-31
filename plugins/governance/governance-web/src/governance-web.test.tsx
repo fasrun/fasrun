@@ -83,10 +83,8 @@ describe('@fasrun/plugin-governance-web C5/C6/C7/C8', () => {
       </FasrunThemeProvider>,
     );
     try {
-      const personalCard = container.querySelector('[data-testid="c6-personal-sub-card"]')!;
-      expect(personalCard.textContent).toContain('个人订阅额度');
-      expect(personalCard.textContent).not.toMatch(/[$¥€£]/);
-
+      expect(container.querySelector('[data-testid="c6-personal-sub-card"]')).toBeNull();
+      expect(container.querySelector('table[aria-label="分层预算策略"]')?.textContent).toContain('预警阈值');
       // Attempt setting team limit ($3000) above org parent limit ($2500) -> blocked
       act(() => {
         (container.querySelector('[data-testid="c6-edit-btn-bpol_team_platform"]') as HTMLButtonElement).click();
@@ -434,9 +432,7 @@ it('allows a budget reader to open live costs independently of editing', () => {
   );
   try {
     act(() =>
-      [...container.querySelectorAll('button')]
-        .find((b) => b.textContent?.includes('前往工作台查看实时消耗明细'))!
-        .click(),
+      [...container.querySelectorAll('button')].find((b) => b.textContent?.includes('查看实时成本明细'))!.click(),
     );
     expect(open).toHaveBeenCalledOnce();
   } finally {

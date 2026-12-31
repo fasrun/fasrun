@@ -1,3 +1,4 @@
+import { executionRedirect } from './execution-redirect.js';
 import {
   DEFAULT_ORGANIZATION_EXECUTION_POLICY,
   OrgExecutionPolicyPage,
@@ -392,7 +393,7 @@ it.each([true, false])('renders only team strategy and honors canEdit=%s', async
       budgetDowngradeExemptP1: true,
       l1EscalationMinutes: 30,
       l2EscalationMinutes: 60,
-      preferredNodeLabels: [],
+      preferredNodeLabels: ['linux'],
       effectiveTeamMaxConcurrency: 4,
       inheritsTeamMaxConcurrency: true,
     },
@@ -435,7 +436,7 @@ it.each([true, false])('renders only team strategy and honors canEdit=%s', async
   expect(el.textContent).toContain('当前受组织上限钳制为 5');
   expect(el.textContent).toContain('已由组织执行策略全局禁用');
   expect(el.querySelector<HTMLInputElement>('[role=switch]')!.disabled).toBe(true);
-  expect(el.querySelector<HTMLInputElement>('[type=number][value="13"]')!.readOnly).toBe(true);
+  expect(el.querySelector<HTMLInputElement>('[type=number][value="13"]')!.disabled).toBe(true);
   for (const name of ['排队与调度 ↗', '执行链路 ↗', '执行节点 ↗']) button(name)!.click();
   expect(navigate.mock.calls).toEqual([
     ['/works?tab=queue&team=a'],
@@ -447,6 +448,15 @@ it.each([true, false])('renders only team strategy and honors canEdit=%s', async
     expect(el.querySelector('fieldset')!.disabled).toBe(true);
     return;
   }
+  const tag = el.querySelector<HTMLInputElement>('input[placeholder*="pay-runner"]')!;
+  act(() => {
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(tag, 'linux');
+    tag.dispatchEvent(new Event('input', { bubbles: true }));
+  });
+  act(() => button('保存')!.click());
+  expect(save).not.toHaveBeenCalled();
+  expect(tag.value).toBe('');
+  expect(el.textContent).not.toContain('有未保存的修改');
   act(() => el.querySelector<HTMLInputElement>('[type=checkbox]')!.click());
   const number = el.querySelector<HTMLInputElement>('[type=number]')!;
   function set(value: string) {
@@ -518,3 +528,79 @@ it.each([true, false])('validates static organization settings and respects canE
   expect(save).toHaveBeenCalledWith({ ...result.policy, orgMaxConcurrency: 8 });
   expect(notify).toHaveBeenCalledWith('组织执行策略已保存');
 });
+
+it('keeps the team and selected observation when redirecting an old review link', () => {
+  root = createRoot(el);
+  expect(executionRedirect('/admin/team/proactive?team=T1&observation=obs_1')).toBe(
+    '/works?tab=proactive&team=T1&observation=obs_1',
+  );
+  expect(executionRedirect('/admin/team/proactive?team=T1')).toBeUndefined();
+});
+it.each(['/insights/analytics', '/insights/activity', '/insights/costs', '/repos', '/knowledge', '/specs'])(
+  'binds %s requests to the selected team and back to all',
+  async (path) => {
+    root = createRoot(el);
+    const base = session('org_admin');
+    const requests: { url: string; team: string | null; body: unknown; method: string }[] = [];
+    vi.stubGlobal('fetch', (url: string, opts: RequestInit) => {
+      requests.push({
+        url,
+        team: new Headers(opts.headers).get('x-fasrun-workbench-team'),
+        method: opts.method ?? 'GET',
+        body: typeof opts.body === 'string' ? (JSON.parse(opts.body) as unknown) : null,
+      });
+      const team = requests.at(-1)?.team;
+      const items = ['a', 'b'].map((teamId) => ({ id: teamId, teamId, repo: 'acme/' + teamId }));
+      const identity = { orgId: 'org', memberId: 'me', teamId: team === 'all' ? null : team };
+      const answer = url.endsWith('/me/scopes')
+        ? base.scopes
+        : url.includes('/permissions')
+          ? {
+              ...identity,
+              effective: { roles: ['org_admin'], permissions: [{ permission: 'work.view', allowed: true }] },
+            }
+          : url.includes('/me/profile')
+            ? { member: { orgId: 'org', name: '成员' } }
+            : { ...identity, items: /repo-settings|repos\/summary|guidelines/.test(url) ? items : [], totalCount: 0 };
+      return Promise.resolve(Response.json(answer));
+    });
+    let current!: ReturnType<typeof useExecutionScope>;
+    function View() {
+      current = useExecutionScope(base, path, 'team=a', 0, false);
+      return current.filter;
+    }
+    act(() => root.render(<View />));
+    const signal = new AbortController().signal;
+    for (const selected of ['b', 'all']) {
+      const select = el.querySelector('select')!;
+      act(() => {
+        select.value = selected;
+        select.dispatchEvent(new Event('change', { bubbles: true }));
+      });
+      const team = selected === 'all' ? null : selected;
+      expect(current.session.teamId).toBe(team);
+      const client = current.api;
+      if (path === '/insights/analytics') {
+        await client.usage(team, signal);
+        expect(requests.at(-1)?.url).toBe('/api/insight/v1/usage' + (team ? '?teamId=b' : ''));
+        await client.exportUsage(team);
+        expect(requests.at(-1)).toMatchObject({
+          url: '/api/insight/v1/usage/export',
+          method: 'POST',
+          body: team ? { teamId: 'b' } : {},
+        });
+      } else if (path === '/insights/activity') await client.activity(0, signal);
+      else if (path === '/insights/costs') await client.costs(0, signal);
+      else {
+        const data = await client.load(current.session, path, null, signal);
+        const expected = team ? ['b'] : ['a', 'b'];
+        expect(data.repos.map((r) => r.teamId)).toEqual(expected);
+        if (path === '/knowledge') expect(data.guidelines.map((r) => r.teamId)).toEqual(expected);
+        else expect(data.specs.map((r) => r.teamId)).toEqual(expected);
+      }
+      expect(requests.length).toBeGreaterThan(0);
+      expect(requests.every((r) => r.team === selected)).toBe(true);
+      requests.length = 0;
+    }
+  },
+);

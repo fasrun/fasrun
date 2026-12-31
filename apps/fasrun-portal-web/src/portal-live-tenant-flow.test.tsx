@@ -153,6 +153,7 @@ it.each(['light', 'dark'] as const)(
     let followUp = '';
     let pending = true;
     let pendingRelease = true;
+    const savedBudgets: object[] = [];
     let todoKind = 'waiting_input';
     let conflict = false;
     let traceFailure = false;
@@ -255,16 +256,38 @@ it.each(['light', 'dark'] as const)(
           )
         )
           return respond({ items: [] });
+        if (path.endsWith('/budgets') && options.method === 'POST') {
+          savedBudgets.push(body);
+          return respond({ policy: body });
+        }
         if (path.endsWith('/budgets'))
           return respond({
             items: [
               { policy: { orgId: 'other', scopeType: 'team', scopeRefId: 'team-a', monthlyLimit: 100 }, usagePct: 99 },
               {
-                policy: { orgId: 'org-a', scopeType: 'organization', scopeRefId: 'org-a', monthlyLimit: 100 },
+                policy: {
+                  id: 'quota-organization',
+                  orgId: 'org-a',
+                  scopeType: 'organization',
+                  scopeRefId: 'org-a',
+                  monthlyLimit: 100,
+                  mode: 'warn_only',
+                  warnThresholdPct: 80,
+                  hardThresholdPct: 100,
+                },
                 usagePct: 34,
               },
               {
-                policy: { orgId: 'org-a', scopeType: 'team', scopeRefId: 'team-a', monthlyLimit: 100 },
+                policy: {
+                  id: 'quota-team',
+                  orgId: 'org-a',
+                  scopeType: 'team',
+                  scopeRefId: 'team-a',
+                  monthlyLimit: 100,
+                  mode: 'warn_only',
+                  warnThresholdPct: 80,
+                  hardThresholdPct: 100,
+                },
                 usagePct: 47,
                 teamApiSpendUsd: 47,
                 teamApiCallCount: 15,
@@ -1099,7 +1122,8 @@ it.each(['light', 'dark'] as const)(
         );
       });
       const expected = nav();
-      expect(expected).toHaveLength(9);
+      expect(expected).toHaveLength(8);
+      expect(expected).not.toContain('insight.nav.admin.usage');
       expect(expected).not.toContain('connect.nav.admin.open-access');
       const beforeAdmin = active;
       active = {
@@ -1109,6 +1133,7 @@ it.each(['light', 'dark'] as const)(
         permissions: [
           ...permissions,
           'member.manage',
+          'budget.manage',
           'plugin.approve',
           'plugin.request',
           'policy.propose',
@@ -1157,6 +1182,28 @@ it.each(['light', 'dark'] as const)(
       expect(el.querySelector('.app-content-slot > .config-center')).toBeTruthy();
       expect(get('nav-item-connect.nav.admin.integrations')).toBeNull();
 
+      for (const [page, level] of [
+        ['/admin/budgets', 'organization'],
+        ['/admin/team/budgets', 'team'],
+      ] as const) {
+        await render(page);
+        const id = 'quota-' + level;
+        await press(get('c6-edit-btn-' + id));
+        const field = get('c6-limit-input-' + id) as HTMLInputElement;
+        const amount = level === 'organization' ? 120 : 90;
+        act(() => {
+          Reflect.set(HTMLInputElement.prototype, 'value', String(amount), field);
+          field.dispatchEvent(new Event('input', { bubbles: true }));
+        });
+        await press(get('c6-save-btn-' + id));
+        expect(savedBudgets.at(-1)).toMatchObject({
+          scopeType: level,
+          scopeRefId: level === 'organization' ? 'org-a' : 'team-a',
+          monthlyLimit: amount,
+          mode: 'warn_only',
+          warnThresholdPct: 80,
+        });
+      }
       await render('/admin/members');
       expect(el.querySelector('[data-testid=page-admin-members]')?.textContent).toContain('真实成员');
       expect(el.querySelector('[data-testid=page-admin-members]')?.textContent).toContain('邀请成员');
@@ -2026,7 +2073,8 @@ it.each(['light', 'dark'] as const)(
       expect(get('repo-editor-new')?.textContent).toContain('Connect repository');
       expect(el.querySelector('.repo-limit button')?.textContent).toBe('Change limit');
       await accessible();
-      expect(el.querySelector('select')).toBeNull();
+      expect(el.querySelector('select[aria-label="团队筛选"]')).toBeTruthy();
+      expect(get('repo-editor-new')?.querySelector('select')).toBeNull();
       const pref = 'fasrun.personal.' + JSON.stringify([active.orgId, active.user.memberId]);
       localStorage.removeItem(pref + '.locale');
       localStorage.removeItem(pref + '.theme');
@@ -2949,9 +2997,9 @@ it('bounds governance shortcuts to the managed team and carries scope through th
   expect(navigate.mock.calls).toEqual([
     ['/admin/execution-governance'],
     ['/admin/team/budgets?team=team-a&org=org-a'],
-    ['/admin/team/usage-insights?team=team-a&org=org-a'],
+    ['/insights/analytics?tab=attribution&team=team-a'],
     ['/admin/budgets?org=org-a'],
-    ['/admin/usage-insights?org=org-a'],
+    ['/insights/analytics?tab=attribution'],
   ]);
   expect(governanceShortcuts(session, new Set(['insight.usage_view', 'observe.view']), navigate)).toEqual({});
   expect(governanceShortcuts(owner, new Set(), navigate)).toEqual({});

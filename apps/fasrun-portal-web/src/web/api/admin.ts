@@ -13,7 +13,7 @@ import type {
   InstalledPluginView,
   PluginReviewRequestView,
 } from '@fasrun/plugin-governance-web';
-import type { AdminUsageInsightsPageProps, InsightTracesStateSnapshot } from '@fasrun/plugin-insight-web';
+import type { InsightTracesStateSnapshot } from '@fasrun/plugin-insight-web';
 
 export interface Runtime extends Pick<
   OrchestrationStateSnapshot,
@@ -70,9 +70,8 @@ type Write = <T>(url: string, body: object, method: 'POST' | 'PATCH' | 'PUT' | '
 
 export interface AdminData {
   directory?: DirectoryData;
-  budgets?: BudgetPolicyView[];
+  budgets?: (BudgetPolicyView & { scopeRefId: string; currency?: string })[];
   events?: GovernanceAuditEventView[];
-  report?: AdminUsageInsightsPageProps['report'];
   proactive?: AdminProactiveWorkPageProps;
   merge?: AdminMergeRulesPageProps;
   plugins?: InstalledPluginView[];
@@ -334,12 +333,6 @@ export async function adminData(
             : [],
       };
     }
-    case '/admin/usage-insights': {
-      if (!permissions.has('insight.usage_view')) break;
-      const report = await get<NonNullable<AdminUsageInsightsPageProps['report']>>('/api/insight/v1/usage' + team);
-      if (report.orgId !== orgId) throw Error('组织范围已更改，请刷新页面。');
-      return { report };
-    }
     case '/admin/proactive-governance': {
       if (teamId || !session.roles.includes('org_admin') || !permissions.has('automation.manage')) break;
       return {
@@ -367,7 +360,6 @@ export async function adminData(
         update: (kind, id, body) =>
           write(orch + kind + '/' + encodeURIComponent(id), body, kind === 'schedules' ? 'PUT' : 'PATCH'),
         remove: (kind, id) => write(orch + kind + '/' + encodeURIComponent(id), {}, 'DELETE'),
-        observations: (status) => list(orch + 'proactive/observations' + team + (status ? '&status=' + status : '')),
         scope: JSON.stringify([orgId, session.user.memberId, teamId]),
         orgId,
         teamId,
@@ -376,29 +368,26 @@ export async function adminData(
         admin: session.roles.includes('org_admin'),
         async load(signal) {
           type Data = Awaited<ReturnType<Automation['load']>>;
-          const [schedules, rules, observations, policy, accounts, settings, flows, limits, sources] =
-            await Promise.all([
-              list<Data['schedules'][number]>(orch + 'schedules' + team),
-              list<Data['rules'][number]>(orch + 'proactive/rules' + team),
-              list<Data['observations'][number]>(orch + 'proactive/observations' + team),
-              get<{ items: Data['policies']; calibration?: Data['calibration'] }>(orch + 'proactive/policy' + team),
-              canCreate
-                ? list<Data['accounts'][number]>(
-                    identity + (teamId ? '?scopeType=team&scopeRefId=' + encodeURIComponent(teamId) : ''),
-                  )
-                : [],
-              get<{ items: Data['repos'] }>('/api/knowledge/v1/repo-settings'),
-              get<{ items: Data['flows'] }>('/api/knowledge/v1/processes'),
-              get<{ capacity: Data['capacity'] }>('/api/entry/v1/team-pending-limits' + team),
-              get<Data['sources']>(orch + 'proactive/sources' + team),
-            ]);
+          const [schedules, rules, policy, accounts, settings, flows, limits, sources] = await Promise.all([
+            list<Data['schedules'][number]>(orch + 'schedules' + team),
+            list<Data['rules'][number]>(orch + 'proactive/rules' + team),
+            get<{ items: Data['policies']; calibration?: Data['calibration'] }>(orch + 'proactive/policy' + team),
+            canCreate
+              ? list<Data['accounts'][number]>(
+                  identity + (teamId ? '?scopeType=team&scopeRefId=' + encodeURIComponent(teamId) : ''),
+                )
+              : [],
+            get<{ items: Data['repos'] }>('/api/knowledge/v1/repo-settings'),
+            get<{ items: Data['flows'] }>('/api/knowledge/v1/processes'),
+            get<{ capacity: Data['capacity'] }>('/api/entry/v1/team-pending-limits' + team),
+            get<Data['sources']>(orch + 'proactive/sources' + team),
+          ]);
           signal.throwIfAborted();
           return {
             capacity: limits.capacity,
             sources,
             schedules,
             rules,
-            observations,
             policies: policy.items,
             calibration: policy.calibration,
             accounts: accounts.filter((a) => a.scopeType === 'team' && a.scopeRefId === teamId),
@@ -429,8 +418,6 @@ export async function adminData(
         trigger: (id) => write(orch + 'schedules/' + encodeURIComponent(id) + '/trigger', {}, 'POST'),
         evaluate: (body) => write(orch + 'proactive/evaluate', { ...body, simulate: true }, 'POST'),
         policy: (body) => write(orch + 'proactive/policy', body, 'PUT'),
-        decide: (id, action, body) =>
-          write(orch + 'proactive/observations/' + encodeURIComponent(id) + '/' + action, body, 'POST'),
       };
       return { proactive: { automation } };
     }

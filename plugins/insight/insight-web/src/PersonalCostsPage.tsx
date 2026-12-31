@@ -3,9 +3,9 @@ import { sampleInputs } from './insight-dates.js';
 import type { DateRange } from '@fasrun/ui';
 import { useCallback, useState } from 'react';
 import { computePersonalCosts, type UsageAttributionDailyRecord } from '@fasrun/plugin-insight-common';
-import type { InsightBudget } from '@fasrun/plugin-insight-common';
+
 import { Surface, Drawer, spanLabel, useReport, useFindShortcut, type LoadReport } from './personal-insight-ui.js';
-import { Button, Input, DatePicker, Card, Settings, Search, overflowTooltip, TabBar, TabularNumber } from '@fasrun/ui';
+import { Button, Input, DatePicker, Card, Search, overflowTooltip, TabBar, TabularNumber } from '@fasrun/ui';
 import {
   XINGHE_M5_ATTRIBUTION_DAILY_RECORDS,
   XINGHE_PORTAL_MEMBER_IDS,
@@ -18,10 +18,11 @@ import { CostTrends } from './CostTrends.js';
 import { executorName, money, sum } from './cost-metrics.js';
 
 export interface PersonalCostsPageProps {
+  readonly teamFilter?: React.ReactNode;
   readonly onOpenBudgetConfig?: () => void;
   loadReport?: LoadReport<ReturnType<typeof computePersonalCosts>>;
   onOpenWorkDetail?: (id: string) => void;
-  onSaveBudget?: (policy: InsightBudget) => Promise<void>;
+
   readonly report?: ReturnType<typeof computePersonalCosts>;
   readonly orgId?: string;
   readonly orgName?: string;
@@ -43,7 +44,7 @@ export function PersonalCostsPage({
   onOpenBudgetConfig,
   loadReport,
   onOpenWorkDetail,
-  onSaveBudget,
+  teamFilter,
   report,
   orgId = XINGHE_USAGE_ORG_ID,
   orgName = '星河科技',
@@ -75,7 +76,8 @@ export function PersonalCostsPage({
     [sort, order] = useState('按金额从高到低');
   const [drawer, open] = useState('');
   const searchRef = useFindShortcut();
-  const works = (costs.details?.works.filter((w) => w.mine) ?? []).map((w) => ({
+  const [mine, setMine] = useState(true);
+  const works = (costs.details?.works.filter((w) => !mine || w.mine) ?? []).map((w) => ({
     ...w,
     runs: w.runs.map((r) => ({ ...r, executor: executorName(r.executor) })),
   }));
@@ -206,7 +208,7 @@ export function PersonalCostsPage({
     <Surface
       page="costs"
       title="成本管理"
-      subtitle="你的执行花了多少：团队 API 按 token 计量金额，个人订阅只记录订阅用量，不计入金额"
+      subtitle="团队 API 按 Token 计费，个人订阅仅统计用量。"
       error={state.error}
       tabs={['本周', '上周'].map((v, i) => (
         <button
@@ -225,14 +227,31 @@ export function PersonalCostsPage({
         <>
           {onOpenBudgetConfig && (
             <Button variant="ghost" onClick={onOpenBudgetConfig}>
-              配置预算红线 ↗
+              预算策略配置 ↗
             </Button>
           )}
           {state.calendar('成本日期范围', reset)}
-          <span className="ip-tag">{scopeLabel}</span>
-          <button onClick={() => open('budget')}>
-            <Settings size={14} /> 预算设置
-          </button>
+          {teamFilter ?? <span className="ip-tag">{scopeLabel}</span>}
+          <div className="ip-switch">
+            <button
+              aria-pressed={mine}
+              onClick={() => {
+                setMine(true);
+                reset();
+              }}
+            >
+              我的
+            </button>
+            <button
+              aria-pressed={!mine}
+              onClick={() => {
+                setMine(false);
+                reset();
+              }}
+            >
+              团队汇总
+            </button>
+          </div>
           <button onClick={exportRows} disabled={!rows.length}>
             <svg
               width="14"
@@ -253,7 +272,7 @@ export function PersonalCostsPage({
       <div className="ip-cost-content">
         <CostOverview
           costs={costs}
-          custom={state.custom}
+          mine={mine}
           period={period}
           scopeLabel={scopeLabel}
           works={works}
@@ -262,16 +281,6 @@ export function PersonalCostsPage({
           currency={currency}
           open={open}
           filter={choose}
-          managePreview={!report && !loadReport && scopeMode !== 'member'}
-          editing={drawer === 'budget'}
-          save={
-            onSaveBudget
-              ? async (p) => {
-                  await onSaveBudget(p);
-                  await state.refresh();
-                }
-              : undefined
-          }
         />
         <CostTrends
           api={api}

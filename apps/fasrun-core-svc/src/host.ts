@@ -507,7 +507,7 @@ export interface CoreHost {
   readonly directorySyncService: DirectorySyncService;
   readonly personalSettingsService: PersonalSettingsService;
   readonly platformAdminService: PlatformAdminService;
-  readonly orchestrationRepository: OrchestrationRepository;
+  readonly orchestrationRepository: ReturnType<typeof createOrchestrationRepository>;
   readonly teamOrchestrationService: TeamOrchestrationService;
   readonly scheduleRuleService: ScheduleRuleService;
   readonly todoNotificationService: TodoNotificationService;
@@ -1506,6 +1506,7 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
     ...(productVersion ? { productVersion } : {}),
     ...(sourceRef ? { sourceRef } : {}),
     nodeVersionPolicy: versionPolicy,
+    resolveOrgVersionPolicy,
     listMemberNodes: async (orgId, memberId) => {
       const nodes = await environmentRepository.listNodes(orgId);
       return nodes
@@ -9381,6 +9382,8 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
       (!platform.maxSupportedVersion || compareVersions(policy.maxNodeVersion, platform.maxSupportedVersion) < 0)
         ? policy.maxNodeVersion
         : platform.maxSupportedVersion;
+    // A platform update can leave no admissible version. Preserve both bounds and fail closed.
+    if (max && compareVersions(min, max) > 0) return { minSupportedVersion: min, maxSupportedVersion: max };
     const preferred = policy.recommendedNodeVersion ?? platform.recommendedVersion ?? min;
     const recommendedVersion =
       compareVersions(preferred, min) < 0 ? min : max && compareVersions(preferred, max) > 0 ? max : preferred;
@@ -9454,11 +9457,17 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
           const min = policy.minNodeVersion ?? platform.minSupportedVersion;
           const max = policy.maxNodeVersion ?? platform.maxSupportedVersion;
           const recommended = policy.recommendedNodeVersion;
+          const versionsChanged =
+            policy.minNodeVersion !== before.minNodeVersion ||
+            policy.maxNodeVersion !== before.maxNodeVersion ||
+            policy.recommendedNodeVersion !== before.recommendedNodeVersion;
           if (
-            compareVersions(min, platform.minSupportedVersion) < 0 ||
-            (max && platform.maxSupportedVersion && compareVersions(max, platform.maxSupportedVersion) > 0) ||
-            (max && compareVersions(min, max) > 0) ||
-            (recommended && (compareVersions(recommended, min) < 0 || (max && compareVersions(recommended, max) > 0)))
+            versionsChanged &&
+            (compareVersions(min, platform.minSupportedVersion) < 0 ||
+              (max && platform.maxSupportedVersion && compareVersions(max, platform.maxSupportedVersion) > 0) ||
+              (max && compareVersions(min, max) > 0) ||
+              (recommended &&
+                (compareVersions(recommended, min) < 0 || (max && compareVersions(recommended, max) > 0))))
           )
             return { error: '节点版本不得超出平台准入范围，且最低版本 ≤ 推荐版本 ≤ 最高版本' };
           await repo.upsertOrganizationExecutionPolicy(orgId, actorId, policy);
@@ -9580,10 +9589,12 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
           )
             return { error: '待决定事项上限不得超过组织硬顶' };
           if (changes.budgetDowngradeExemptP1 && !org.allowP1BudgetExempt) return { error: '组织已禁用 P1 预算豁免' };
-          const merged = TeamExecutionPolicySchema.safeParse({ ...policyFields(before.policy), ...changes });
-          if (!merged.success) return { error: 'L2 升级宽限必须大于 L1' };
-          const values = merged.data;
-          await repo.upsertTeamExecutionPolicy({ ...values, orgId, teamId, updatedByMemberId: actorId });
+          if (Object.keys(changes).length) {
+            const merged = TeamExecutionPolicySchema.safeParse({ ...policyFields(before.policy), ...changes });
+            if (!merged.success) return { error: 'L2 升级宽限必须大于 L1' };
+            const values = merged.data;
+            await repo.upsertTeamExecutionPolicy({ ...values, orgId, teamId, updatedByMemberId: actorId });
+          }
           if (maxPendingDecisions !== undefined)
             await notificationsFor(entry).configureTeamPendingLimit({
               ...context,

@@ -54,6 +54,7 @@ import type { SecurityPolicyView } from '@fasrun/plugin-governance-web';
 import { adminData, adminLists, searchTraces, type Runtime } from './admin.js';
 import type {
   PersonalActivityPageProps,
+  AdminUsageInsightsPageProps,
   PersonalAnalyticsPageProps,
   PersonalCostsPageProps,
 } from '@fasrun/plugin-insight-web';
@@ -649,39 +650,42 @@ interface BudgetUsage {
   personalSubscriptionTokens: number;
 }
 const specRoot = '/api/spec/v1/';
-export const specSource: CatalogSource = {
-  archiveChange: (repo, changeDir) => request(specRoot + 'changes/archive', undefined, { repo, changeDir }),
-  submit: (input) => request(specRoot + 'changes', undefined, input),
-  summary: (signal) => request(specRoot + 'repos/summary', signal),
-  async load(repo, signal) {
-    const query = '?repo=' + encodeURIComponent(repo);
-    type Detail = Awaited<ReturnType<typeof specSource.load>>;
-    const [catalog, result] = await Promise.all([
-      request<Detail['catalog']>(specRoot + 'catalog' + query, signal),
-      request<{ items: Detail['drifts'] }>(specRoot + 'drifts' + query, signal),
-    ]);
-    if (catalog.repo !== repo || result.items.some((row) => row.repo !== repo)) throw Error('仓库范围已改变');
-    return { catalog, drifts: result.items };
-  },
-  search: (q, offset, signal, limit = 10) =>
-    request(
-      specRoot + 'search?' + new URLSearchParams({ q, offset: String(offset), limit: String(limit) }).toString(),
-      signal,
-    ),
-  scan: (repo) => request(specRoot + 'drifts/scan', undefined, { repo }),
-  archivedDesigns: (repo, capability, signal) =>
-    request(
-      specRoot +
-        'archived-designs?' +
-        new URLSearchParams({ repo, ...(capability ? { capability } : {}), limit: '200' }).toString(),
-      signal,
-    ),
-  dismissDrift: (id, input) => request(specRoot + 'drifts/' + encodeURIComponent(id) + '/dismiss', undefined, input),
-  reopenDrift: (id) => request(specRoot + 'drifts/' + encodeURIComponent(id) + '/reopen', undefined, {}),
-  createDriftFixWork: (id, input) =>
-    request(specRoot + 'drifts/' + encodeURIComponent(id) + '/create-work', undefined, { ...input, confirmed: true }),
-};
-async function loadActivity(days: number | DateRange, signal: AbortSignal) {
+function catalogSource(request: ReturnType<typeof scopedRequest>): CatalogSource {
+  return {
+    archiveChange: (repo, changeDir) => request(specRoot + 'changes/archive', undefined, { repo, changeDir }),
+    submit: (input) => request(specRoot + 'changes', undefined, input),
+    summary: (signal) => request(specRoot + 'repos/summary', signal),
+    async load(repo, signal) {
+      const query = '?repo=' + encodeURIComponent(repo);
+      type Detail = Awaited<ReturnType<CatalogSource['load']>>;
+      const [catalog, result] = await Promise.all([
+        request<Detail['catalog']>(specRoot + 'catalog' + query, signal),
+        request<{ items: Detail['drifts'] }>(specRoot + 'drifts' + query, signal),
+      ]);
+      if (catalog.repo !== repo || result.items.some((row) => row.repo !== repo)) throw Error('仓库范围已改变');
+      return { catalog, drifts: result.items };
+    },
+    search: (q, offset, signal, limit = 10) =>
+      request(
+        specRoot + 'search?' + new URLSearchParams({ q, offset: String(offset), limit: String(limit) }).toString(),
+        signal,
+      ),
+    scan: (repo) => request(specRoot + 'drifts/scan', undefined, { repo }),
+    archivedDesigns: (repo, capability, signal) =>
+      request(
+        specRoot +
+          'archived-designs?' +
+          new URLSearchParams({ repo, ...(capability ? { capability } : {}), limit: '200' }).toString(),
+        signal,
+      ),
+    dismissDrift: (id, input) => request(specRoot + 'drifts/' + encodeURIComponent(id) + '/dismiss', undefined, input),
+    reopenDrift: (id) => request(specRoot + 'drifts/' + encodeURIComponent(id) + '/reopen', undefined, {}),
+    createDriftFixWork: (id, input) =>
+      request(specRoot + 'drifts/' + encodeURIComponent(id) + '/create-work', undefined, { ...input, confirmed: true }),
+  };
+}
+export const specSource = catalogSource(request);
+async function loadActivity(days: number | DateRange, signal: AbortSignal, request: ReturnType<typeof scopedRequest>) {
   type Report = NonNullable<PersonalActivityPageProps['report']>;
   const url = insightQuery('activity', days) + '&limit=200';
   const first = await request<Report>(url, signal);
@@ -797,7 +801,6 @@ async function workbenchPermissions(
   const direct = effectivePermissions(session, access);
   if (session.teamId !== null) return direct;
   const org = scopes.workbenchScopes.find((o) => o.orgId === session.orgId && o.memberId === session.user.memberId);
-  if (!org?.teams.length) return direct;
   const grants = await Promise.all(
     permissionTeams(org).map(async ({ teamId }) =>
       effectivePermissions(
@@ -1116,11 +1119,22 @@ const createPortalApi = (request: ReturnType<typeof scopedRequest>) => ({
     request<TraceDetailResponse>('/api/insight/v1/traces/' + encodeURIComponent(id), signal),
   analytics: (offset: number | DateRange, signal: AbortSignal) =>
     request<NonNullable<PersonalAnalyticsPageProps['report']>>(insightQuery('analytics', offset), signal),
-  activity: loadActivity,
+  activity: (days: number | DateRange, signal: AbortSignal) => loadActivity(days, signal, request),
+  specSource: catalogSource(request),
+  usage: (teamId: string | null, signal: AbortSignal) =>
+    request<NonNullable<AdminUsageInsightsPageProps['report']>>(
+      '/api/insight/v1/usage' + (teamId ? '?teamId=' + encodeURIComponent(teamId) : ''),
+      signal,
+    ),
+  exportUsage: (teamId: string | null) =>
+    request<{ filename: string; csv: string; rowCount: number }>(
+      '/api/insight/v1/usage/export',
+      undefined,
+      teamId ? { teamId } : {},
+    ),
   costs: (offset: number | DateRange, signal: AbortSignal) =>
     request<NonNullable<PersonalCostsPageProps['report']>>(insightQuery('costs', offset), signal),
-  saveBudget: (policy: Parameters<NonNullable<PersonalCostsPageProps['onSaveBudget']>>[0]) =>
-    request<void>('/api/governance/v1/budgets', undefined, policy),
+  saveBudget: (policy: object) => request<void>('/api/governance/v1/budgets', undefined, policy),
   adminLists: (session: PortalAuthSession, signal: AbortSignal) =>
     adminLists(session, <T>(url: string) => request<T>(url, signal)),
   gateMetrics: (signal: AbortSignal) =>
@@ -1305,7 +1319,7 @@ const createPortalApi = (request: ReturnType<typeof scopedRequest>) => ({
       home && insights
         ? get<PersonalActivityPageProps['report']>(insightUrl('activity')).catch(() => undefined)
         : insights && path === '/insights/activity'
-          ? loadActivity(0, signal)
+          ? loadActivity(0, signal, request)
           : undefined,
       list<Policy>(policyUrl, governance),
       path === '/todos'
@@ -1322,7 +1336,9 @@ const createPortalApi = (request: ReturnType<typeof scopedRequest>) => ({
     const { repos } = repositories;
     const specs =
       view && (path === '/specs' || path === '/repos')
-        ? (await specSource.summary(signal)).items.filter((r) => !session.teamId || r.teamId === session.teamId)
+        ? (await catalogSource(request).summary(signal)).items.filter(
+            (r) => !session.teamId || r.teamId === session.teamId,
+          )
         : [];
     return {
       permissions,
@@ -1432,8 +1448,8 @@ const createPortalApi = (request: ReturnType<typeof scopedRequest>) => ({
     const [settings, caches, summary, health] = await Promise.all([
       request<Options>(knowledge + 'repo-settings', signal),
       request<{ items: Cache[] }>(knowledge + 'fasfile', signal),
-      loadWorkbenchSummary(session, signal),
-      specSource.summary(signal),
+      loadWorkbenchSummary(session, signal, false, request),
+      catalogSource(request).summary(signal),
     ]);
     validateSummary(session, summary);
     return {

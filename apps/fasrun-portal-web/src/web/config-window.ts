@@ -38,7 +38,7 @@ export function sameAdminAccess(previous: PortalAuthSession, current: PortalAuth
   return grants(previous) === grants(current);
 }
 
-const teamOnly = ['execution-policy', 'proactive', 'merge-rules', 'usage-insights'];
+const teamOnly = ['execution-policy', 'proactive', 'merge-rules'];
 export const teamPages = ['info', 'permissions', 'members', 'user-groups', ...teamOnly, 'budgets'];
 export const orgPages = [
   'execution-governance',
@@ -285,9 +285,7 @@ export function governanceShortcuts(
     if (teamId) params.set('team', teamId);
     if (orgId) params.set('org', orgId);
     navigate(
-      (teamId || (page !== 'budgets' && page !== 'usage-insights') ? '/admin/team/' : '/admin/') +
-        page +
-        (params.size ? '?' + params.toString() : ''),
+      (teamId || page !== 'budgets' ? '/admin/team/' : '/admin/') + page + (params.size ? '?' + params.toString() : ''),
     );
   }
   return {
@@ -308,6 +306,11 @@ export function governanceShortcuts(
       : {}),
     ...(canManageTeam && permissions.has('merge.auto_rule') ? { onOpenMergeRules: () => open('merge-rules') } : {}),
     ...(canManageTeam && permissions.has('automation.manage') ? { onOpenProactiveRules: () => open('proactive') } : {}),
-    ...(usage && permissions.has('insight.usage_view') ? { onOpenUsageInsights: () => open('usage-insights') } : {}),
+    ...(usage && permissions.has('insight.usage_view')
+      ? {
+          onOpenUsageInsights: () =>
+            navigate('/insights/analytics?tab=attribution' + (teamId ? '&team=' + encodeURIComponent(teamId) : '')),
+        }
+      : {}),
   };
 }

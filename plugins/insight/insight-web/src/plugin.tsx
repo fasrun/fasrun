@@ -6,7 +6,6 @@ import {
   type FrontendPluginManifest,
   type FrontendRuntimeContext,
 } from '@fasrun/frontend-plugin-api';
-import { AdminUsageInsightsPage, type AdminUsageInsightsPageProps } from './AdminUsageInsightsPage.js';
 import { PersonalActivityPage, type PersonalActivityPageProps } from './PersonalActivityPage.js';
 import { PersonalAnalyticsPage, type PersonalAnalyticsPageProps } from './PersonalAnalyticsPage.js';
 import { PersonalCostsPage, type PersonalCostsPageProps } from './PersonalCostsPage.js';
@@ -19,7 +18,6 @@ export interface CreateInsightWebPluginOptions {
   readonly onOpenWork?: (workId: string) => void;
   readonly getInitialWorkFilter?: () => string;
   readonly getInitialTraceId?: () => string | null;
-  readonly getUsageInsightsProps?: () => AdminUsageInsightsPageProps;
   readonly getPlatformTelemetryProps?: () => PlatformTelemetryPageProps;
   readonly getPersonalAnalyticsProps?: (ctx: FrontendRuntimeContext) => PersonalAnalyticsPageProps;
   readonly getPersonalCostsProps?: (ctx: FrontendRuntimeContext) => PersonalCostsPageProps;
@@ -106,35 +104,6 @@ export function createInsightWebPlugin(options: CreateInsightWebPluginOptions): 
             {...(options.getPersonalActivityProps?.() ?? {})}
           />
         ),
-      }),
-      createNavItemExtension({
-        id: 'insight.nav.admin.usage',
-        surface: 'admin',
-        group: 'main',
-        label: '使用洞察',
-        path: '/admin/usage-insights',
-        order: 85,
-        requiredPermissions: ['insight.usage_view'],
-      }),
-      createPageExtension({
-        id: 'insight.page.admin.usage',
-        surface: 'admin',
-        path: '/admin/usage-insights',
-        title: '使用洞察',
-        requiredPermissions: ['insight.usage_view'],
-        render: (ctx) => {
-          const state = options.getState();
-          return (
-            <AdminUsageInsightsPage
-              onOpenAnalytics={() => ctx.navigate('/insights/analytics')}
-              orgId={state.orgId}
-              orgName={state.orgName}
-              teamId={state.teamId}
-              teamName={state.teamName}
-              {...(options.getUsageInsightsProps?.() ?? {})}
-            />
-          );
-        },
       }),
       createNavItemExtension({
         id: 'insight.nav.platform.telemetry',
