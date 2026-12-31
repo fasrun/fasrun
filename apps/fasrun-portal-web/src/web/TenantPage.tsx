@@ -12,7 +12,6 @@ import { ScopeChanged } from './api/login.js';
 import { TodoConflict, WorkEditConflict } from './api/portal-api.js';
 import { useFasrunLocale } from '@fasrun/ui';
 import { repositoryMessages } from './repository-messages.js';
-import { AutonomyControls } from './AutonomyControls.js';
 import { CurrentSpecsPage } from '@fasrun/plugin-spec-web';
 import {
   KnowledgeAndProcessesPage,
@@ -776,7 +775,6 @@ export function useAdminBindings(input: DataInput & Pick<Props, 'navigate'>): {
   refresh: () => void;
   access: OpenAccessProps | undefined;
   integration: AdminIntegrationsPageProps | undefined;
-  autonomy: React.ReactNode;
 } {
   const { session, navigate } = input;
   const api = session ? adminApi(session) : portalApi;
@@ -875,10 +873,6 @@ export function useAdminBindings(input: DataInput & Pick<Props, 'navigate'>): {
           }),
         }
       : undefined;
-  const autonomy =
-    data && session && data.permissions.has('policy.propose') ? (
-      <AutonomyControls data={data} session={session} run={run} refresh={refresh} busy={busy} navigate={navigate} />
-    ) : null;
   return {
     data,
     loading: !!session && !data && !loadFailed,
@@ -886,7 +880,6 @@ export function useAdminBindings(input: DataInput & Pick<Props, 'navigate'>): {
     refresh,
     integration,
     access,
-    autonomy,
   };
 }
 export function isWorkPage(path: string) {

@@ -94,12 +94,8 @@ describe('TC-UI-006: Admin Console M4 Governance & Connect Frontend (C1/C4/C6/C7
     const c8 = renderApp(<PortalWorkbenchApp initialPath="/admin/security-policies" rolePreset="security_admin" />);
     try {
       expect(c8.container.querySelector('[data-testid="page-admin-security-policies"]')).not.toBeNull();
-      // sprop_02 proposed by 许知微 -> blocked by SoD
-      expect(c8.container.querySelector('[data-testid="c8-sod-blocked-sprop_02"]')).not.toBeNull();
-      const confirm = c8.container.querySelector<HTMLButtonElement>('[data-testid="c8-confirm-btn-sprop_01"]')!;
-      expect(confirm.disabled).toBe(true);
-      act(() => confirm.click());
-      expect(c8.container.querySelector('[data-testid="c8-proposal-status-sprop_01"]')).toBeNull();
+      expect(c8.container.querySelector('a[href="/todos?proposal=security_policy/sprop_01"]')).not.toBeNull();
+      expect(c8.container.querySelector('[data-testid=page-admin-security-policies] form')).toBeNull();
     } finally {
       c8.unmount();
     }

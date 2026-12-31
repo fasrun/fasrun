@@ -109,6 +109,7 @@ describe('Governance Budgets, Dual-Control Security Policies & Audit Query/Expor
       email: 'lead@gov.test',
       createdBy: 'sys',
     });
+    await directoryRepo.addMemberToTeam({ orgId: orgA.id, teamId: teamA.id, memberId: teamLead.id, createdBy: 'sys' });
     const secAdmin1 = await directoryRepo.createMember({
       orgId: orgA.id,
       name: '安审甲',
@@ -591,10 +592,55 @@ describe('Governance Budgets, Dual-Control Security Policies & Audit Query/Expor
       headers: { authorization: 'Bearer tok-sec2' },
     });
     expect(inbox.statusCode).toBe(200);
+    expect(inbox.json<{ teams: { teamId: string }[] }>().teams.map((t) => t.teamId)).toContain(teamA.id);
     expect(inbox.json<{ items: unknown[] }>().items).toContainEqual(
       expect.objectContaining({ id: proposal.id, proposedByName: '安审甲', status: 'proposed' }),
     );
 
+    const policyPath = '/api/governance/v1/security-policies';
+    const securityMessages = async (recipientMemberId: string) =>
+      (await host.todoNotificationService.listNotifications({ orgId: orgA.id, recipientMemberId })).filter((n) =>
+        n.topic.startsWith('governance.security_policy.'),
+      );
+    expect(await securityMessages(secAdmin1.id)).toHaveLength(0);
+    expect(await securityMessages(secAdmin2.id)).toContainEqual(
+      expect.objectContaining({ actionUrl: '/todos?proposal=security_policy/' + proposal.id }),
+    );
+    const teamHeaders = { authorization: 'Bearer tok-lead', 'x-fasrun-team-id': teamA.id };
+    const submit = (
+      scopeType: string,
+      scopeRefId: string,
+      headers: Record<string, string> = { authorization: 'Bearer tok-sec1' },
+    ) =>
+      host.backend.server.inject({
+        method: 'POST',
+        url: policyPath + '/proposals',
+        headers,
+        payload: {
+          category: 'mcp_tool',
+          scopeType,
+          scopeRefId,
+          name: '限制工具 ' + scopeRefId,
+          rulePayload: { deniedTools: ['internal.test'] },
+        },
+      });
+    expect((await submit('organization', orgB.id)).statusCode).toBe(422);
+    expect((await submit('team', 'invalid')).statusCode).toBe(422);
+    expect((await submit('project', '   ')).statusCode).toBe(422);
+    expect((await submit('team', teamA.id, teamHeaders)).statusCode).toBe(403);
+    expect(
+      (await host.backend.server.inject({ url: policyPath + '/proposals', headers: teamHeaders })).statusCode,
+    ).toBe(403);
+    expect(
+      (
+        await host.backend.server.inject({
+          method: 'POST',
+          url: policyPath + '/proposals/' + proposal.id + '/reject',
+          headers: { authorization: 'Bearer tok-sec1' },
+          payload: {},
+        })
+      ).statusCode,
+    ).toBe(403);
     // Self-confirmation by secAdmin1 MUST return 403 SoD violation
     const selfConfirmRes = await host.backend.server.inject({
       method: 'POST',
@@ -622,6 +668,59 @@ describe('Governance Budgets, Dual-Control Security Policies & Audit Query/Expor
       payload: { reason: 'Verified exclusion list' },
     });
     expect(confirmRes.statusCode).toBe(200);
+    expect(await securityMessages(secAdmin1.id)).toContainEqual(
+      expect.objectContaining({ actionUrl: '/admin/security-policies', topic: 'governance.security_policy.confirmed' }),
+    );
+    for (const [teamId, repo] of [
+      [teamA.id, 'acme/alpha'],
+      [otherTeam.id, 'acme/beta'],
+    ] as const) {
+      await host.knowledgeService.upsertRepoSetting({
+        orgId: orgA.id,
+        actorId: orgAdmin.id,
+        requestId: newId('req'),
+        payload: { repo, teamId, autonomyLevel: 'L1' },
+      });
+      for (const [scope, ref] of [
+        ['team', teamId],
+        ['project', repo],
+      ] as const) {
+        const res = await submit(scope, ref);
+        expect(res.statusCode, res.body).toBe(201);
+        const row = res.json<{ proposal: SecurityPolicyProposalRecord }>().proposal;
+        if (scope === 'project') expect(row.scopeRefId).not.toBe(repo);
+        expect((await submit(scope, ref)).statusCode).toBe(409);
+        const confirm = await host.backend.server.inject({
+          method: 'POST',
+          url: policyPath + '/proposals/' + row.id + '/confirm',
+          headers: { authorization: 'Bearer tok-sec2' },
+          payload: {},
+        });
+        expect(confirm.statusCode, confirm.body).toBe(200);
+      }
+    }
+    const deniedProposal = (await submit('project', 'unbound-project')).json<{ proposal: { id: string } }>().proposal;
+    const decision = await host.backend.server.inject({
+      method: 'POST',
+      url: policyPath + '/proposals/' + deniedProposal.id + '/reject',
+      headers: { authorization: 'Bearer tok-sec2' },
+      payload: { reason: '项目不适用' },
+    });
+    expect(decision.statusCode).toBe(200);
+    expect(await securityMessages(secAdmin1.id)).toContainEqual(
+      expect.objectContaining({ topic: 'governance.security_policy.rejected', actionUrl: '/admin/security-policies' }),
+    );
+    const boundaries = await host.backend.server.inject({ url: policyPath, headers: teamHeaders });
+    expect(boundaries.statusCode, boundaries.body).toBe(200);
+    expect(boundaries.body).toContain('Block payroll');
+    expect(boundaries.body).toContain(teamA.id);
+    expect(boundaries.body).toContain('acme/alpha');
+    expect(boundaries.body).not.toContain('acme/beta');
+    expect(boundaries.body).not.toContain(otherTeam.id);
+    expect(boundaries.json<{ items: unknown[] }>().items).toContainEqual(
+      expect.objectContaining({ proposedByName: '安审甲', confirmedByName: '安审乙' }),
+    );
+
     const activePolicy = confirmRes.json<{ policy: SecurityPolicyRecord }>().policy;
     expect(activePolicy.proposedBy).toBe(secAdmin1.id);
     expect(activePolicy.confirmedBy).toBe(secAdmin2.id);

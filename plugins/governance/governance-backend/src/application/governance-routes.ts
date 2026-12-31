@@ -25,7 +25,9 @@ import { type PluginReadOptions, registerPluginGovernanceRoutes } from './plugin
 export interface RegisterGovernanceRoutesOptions extends PluginReadOptions {
   teamScope?: (request: FastifyRequest) => string | null | undefined;
   visibleTeams?: (request: FastifyRequest) => Promise<readonly string[] | undefined>;
-  budgetProjects?: (orgId: string) => Promise<readonly { id: string; repo: string; teamId?: string | null }[]>;
+  securityTeams?: (orgId: string) => Promise<readonly { teamId: string; name: string }[]>;
+  canReadSecurity?: (request: FastifyRequest, teamId?: string | null) => Promise<boolean>;
+  scopeProjects?: (orgId: string) => Promise<readonly { id: string; repo: string; teamId?: string | null }[]>;
   canManageBudget?: (
     request: FastifyRequest,
     scopeType: string,
@@ -148,7 +150,7 @@ export function registerGovernanceRoutes(server: FastifyInstance, options: Regis
           (policy.scopeType === 'project' && policy.parentPolicyId && visible.has(policy.parentPolicyId)),
       );
       const projects = visibleItems.some(({ policy }) => policy.scopeType === 'project')
-        ? await options.budgetProjects?.(principal.orgId)
+        ? await options.scopeProjects?.(principal.orgId)
         : undefined;
       const items = visibleItems.map((row) => {
         const label = row.policy.scopeType === 'project' && projects?.find((p) => p.id === row.policy.scopeRefId)?.repo;
@@ -200,7 +202,7 @@ export function registerGovernanceRoutes(server: FastifyInstance, options: Regis
         if (!payload.scopeRefId) return reply.code(422).send({ detail: '请填写配额对象。' });
         const project =
           payload.scopeType === 'project'
-            ? (await options.budgetProjects?.(principal.orgId))?.find(
+            ? (await options.scopeProjects?.(principal.orgId))?.find(
                 (p) => p.id === payload.scopeRefId || p.repo === payload.scopeRefId,
               )
             : undefined;
@@ -333,12 +335,33 @@ export function registerGovernanceRoutes(server: FastifyInstance, options: Regis
   );
 
   // --- Security Policies (R-governance-002) ---
+  async function displayPolicies<
+    T extends { scopeType: string; scopeRefId: string; proposedBy: string; confirmedBy: string | null },
+  >(orgId: string, rows: readonly T[], teamId?: string | null) {
+    const projects = rows.some((p) => p.scopeType === 'project') ? await options.scopeProjects?.(orgId) : undefined;
+    const projectById = new Map(projects?.map((p) => [p.id, p]));
+    const visible = rows.filter((p) =>
+      p.scopeType === 'organization'
+        ? p.scopeRefId === orgId
+        : !teamId ||
+          (p.scopeType === 'team' ? p.scopeRefId === teamId : projectById.get(p.scopeRefId)?.teamId === teamId),
+    );
+    const names = await options.memberNames?.(orgId, [
+      ...new Set(visible.flatMap((p) => (p.confirmedBy ? [p.proposedBy, p.confirmedBy] : [p.proposedBy]))),
+    ]);
+    return visible.map((p) => ({
+      ...p,
+      proposedByName: names?.get(p.proposedBy),
+      confirmedByName: p.confirmedBy ? names?.get(p.confirmedBy) : null,
+      ...(p.scopeType === 'project' ? { scopeLabel: projectById.get(p.scopeRefId)?.repo ?? p.scopeRefId } : {}),
+    }));
+  }
   server.get(
     `${prefix}/security-policies`,
     {
       config: {
         fasrunAuth: {
-          permission: 'policy.propose',
+          permission: options.canReadSecurity ? 'authenticated' : 'policy.propose',
           risk: { readOnly: true, destructive: false, idempotent: true },
           summary: 'List active confirmed security policies',
         },
@@ -347,7 +370,13 @@ export function registerGovernanceRoutes(server: FastifyInstance, options: Regis
     async (request, reply) => {
       const principal = request.fasrunPrincipal;
       if (!principal) return reply.status(401).send({ status: 401, code: 'identity.unauthorized' });
-      const items = await options.securityPolicyService.listActivePolicies(principal.orgId);
+      const teamId = options.teamScope?.(request);
+      if (options.canReadSecurity && !(await options.canReadSecurity(request, teamId))) return denied(reply);
+      const items = await displayPolicies(
+        principal.orgId,
+        await options.securityPolicyService.listActivePolicies(principal.orgId),
+        teamId,
+      );
       return reply.status(200).send({ items, count: items.length });
     },
   );
@@ -357,7 +386,7 @@ export function registerGovernanceRoutes(server: FastifyInstance, options: Regis
     {
       config: {
         fasrunAuth: {
-          permission: 'policy.propose',
+          permission: options.canReadSecurity ? 'authenticated' : 'policy.propose',
           risk: { readOnly: true, destructive: false, idempotent: true },
           summary: 'List security policy proposals awaiting or completed dual-control confirmation',
         },
@@ -366,10 +395,17 @@ export function registerGovernanceRoutes(server: FastifyInstance, options: Regis
     async (request, reply) => {
       const principal = request.fasrunPrincipal;
       if (!principal) return reply.status(401).send({ status: 401, code: 'identity.unauthorized' });
-      const proposals = await options.securityPolicyService.listProposals(principal.orgId);
-      const names = await options.memberNames?.(principal.orgId, [...new Set(proposals.map((p) => p.proposedBy))]);
-      const items = proposals.map((p) => ({ ...p, proposedByName: names?.get(p.proposedBy) }));
-      return reply.status(200).send({ items, count: items.length });
+      if (options.canReadSecurity && !(await options.canReadSecurity(request))) return denied(reply);
+      const teams = await options.securityTeams?.(principal.orgId);
+      const byTeam = new Map(teams?.map((t) => [t.teamId, t.name]));
+      const rows = await displayPolicies(
+        principal.orgId,
+        await options.securityPolicyService.listProposals(principal.orgId),
+      );
+      const items = rows.map((row) =>
+        row.scopeType === 'team' ? { ...row, scopeLabel: byTeam.get(row.scopeRefId) } : row,
+      );
+      return reply.status(200).send({ items, count: items.length, teams });
     },
   );
 
@@ -389,6 +425,17 @@ export function registerGovernanceRoutes(server: FastifyInstance, options: Regis
       if (!principal) return reply.status(401).send({ status: 401, code: 'identity.unauthorized' });
       try {
         const payload = ProposeSecurityPolicyInputSchema.parse(request.body);
+        payload.scopeRefId = payload.scopeRefId.trim();
+        if (
+          payload.scopeType === 'team' &&
+          (!options.activePluginTeam || !(await options.activePluginTeam(principal.orgId, payload.scopeRefId)))
+        )
+          return reply.code(422).send({ detail: '请选择当前组织的活跃团队。' });
+        if (payload.scopeType === 'project') {
+          const repos = await options.scopeProjects?.(principal.orgId);
+          const project = repos?.find((p) => p.id === payload.scopeRefId || p.repo === payload.scopeRefId);
+          if (project) payload.scopeRefId = project.id;
+        }
         const proposal = await options.securityPolicyService.proposeChange({
           orgId: principal.orgId,
           payload,

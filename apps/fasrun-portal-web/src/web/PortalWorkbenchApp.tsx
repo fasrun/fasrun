@@ -1896,7 +1896,7 @@ function Workspace({
   const effective = admin
     ? (bindings.data?.permissions ?? new Set(center.session?.permissions ?? persona.permissions))
     : persona.permissions;
-  const navPermissions = navigationPermissions(effective, center.roles);
+  const navPermissions = navigationPermissions(effective, center.roles, teamAdmin);
   const adminRef = useRef(bindings);
   adminRef.current = bindings;
   const operationalRef = useRef(runtimeSource);
@@ -2224,7 +2224,11 @@ function Workspace({
       getMergeRulesProps: () =>
         pageSession
           ? {
-              readOnly: true,
+              readOnly: !adminRef.current.data?.permissions.has('merge.auto_rule'),
+              onAuditNotice: (msg) => {
+                adminRef.current.refresh();
+                notify(msg, 'success');
+              },
               initialRules: [],
               initialAssessments: [],
               ...adminRef.current.data?.admin.merge,
@@ -2455,11 +2459,25 @@ function Workspace({
               orgName: pageSession.orgName,
               policies: adminRef.current.data?.securityPolicies ?? [],
               proposals: adminRef.current.data?.securityProposals ?? [],
-              canConfirm: false,
-              autonomy: adminRef.current.autonomy,
+              team: teamAdmin,
+              currentActorName: pageSession.user.name,
+              canPropose: !teamAdmin && !!adminRef.current.data?.permissions.has('policy.propose'),
+              teams: adminRef.current.data?.securityTeams ?? [],
+              onProposePolicy: async (payload) => {
+                await configApi.proposeSecurityPolicy(payload);
+                adminRef.current.refresh();
+                notify('已提交安全策略提议，等待另一位安全管理员在收件箱确认', 'success');
+              },
+              onProposeLevel: async (level) => {
+                const baseline = adminRef.current.data?.baseline;
+                if (!baseline) throw Error('未找到组织自主等级上限');
+                await configApi.proposeLevel(baseline, level);
+                adminRef.current.refresh();
+                notify('已提交上限变更提案，等待另一位安全管理员在收件箱确认', 'success');
+              },
             }),
           }
-        : { getAuditProps: () => ({ notify }) }),
+        : { getSecurityPoliciesProps: () => ({ team: teamAdmin }), getAuditProps: () => ({ notify }) }),
       getPluginsProps: () => ({ ...adminRef.current.data?.admin.plugins, live: !!pageSession, notify }),
     });
     const connectPlugin = createConnectWebPlugin(
@@ -4251,7 +4269,9 @@ function SessionWarning({ login, close, saved }: { login: () => void; close: () 
       onClose={close}
       footer={
         <>
-          <Button onClick={close}>{defer}</Button>
+          <Button variant="secondary" onClick={close}>
+            {defer}
+          </Button>
           <Button variant="primary" onClick={login}>
             {relogin}
           </Button>

@@ -432,6 +432,25 @@ async function request<T>(
           TODO_CHANNELS.find((channel) => channel === problem.resolvedChannel) ?? null,
         );
     }
+    if (url === policyUrl + '/proposals' && response.status === 409)
+      throw Error('此策略已有待确认的提议，请前往收件箱查看。');
+    if (url.endsWith('/merge-rules') && response.status === 422) {
+      const detail = response.headers.get('content-type')?.includes('json')
+        ? (JSON.parse(text) as { detail?: string; message?: string })
+        : {};
+      const message = detail.detail ?? detail.message ?? text;
+      throw Error(
+        /[一-龥]/.test(message)
+          ? message
+          : text.includes('observation')
+            ? '观察记录尚未达到自动放行门槛，请先使用观察模式。'
+            : text.includes('threshold')
+              ? '低风险自动放行阈值不得超过组织上限。'
+              : text.includes('org_disabled')
+                ? '组织已禁用自动合并。'
+                : '合并规则不符合组织限制，请检查阈值和路径。',
+      );
+    }
     if (response.status === 403) throw Object.assign(Error('当前账号无此操作权限。'), { status: 403 });
     const problem = response.headers.get('content-type')?.includes('json')
       ? (JSON.parse(text) as { detail?: string; code?: string; problemCode?: string })
@@ -543,6 +562,9 @@ interface Policy extends Pick<
   'category' | 'scopeType' | 'status' | 'proposedBy' | 'confirmedBy' | 'confirmedAt' | 'version'
 > {
   id: string;
+  scopeLabel?: string;
+  proposedByName?: string;
+  confirmedByName?: string | null;
   scopeRefId: string;
   name: string;
   rulePayload: { maxAutonomyLevel?: 'L1' | 'L2' | 'L3'; excludedPaths?: string[] };
@@ -669,8 +691,7 @@ function proposalInbox(
     if (
       p.status !== 'proposed' ||
       (p.orgId && p.orgId !== session.orgId) ||
-      (p.scopeType === 'organization' && p.scopeRefId !== session.orgId) ||
-      (p.scopeType === 'team' && session.teamId && session.teamId !== p.scopeRefId)
+      (p.scopeType === 'organization' && p.scopeRefId !== session.orgId)
     )
       continue;
     rows.push({
@@ -683,8 +704,8 @@ function proposalInbox(
         p.scopeType === 'organization'
           ? session.orgName
           : p.scopeType === 'team'
-            ? (org?.teams.find((t) => t.teamId === p.scopeRefId)?.name ?? '团队')
-            : '项目 · ' + p.scopeRefId,
+            ? (p.scopeLabel ?? org?.teams.find((t) => t.teamId === p.scopeRefId)?.name ?? '团队')
+            : '项目 · ' + (p.scopeLabel ?? p.scopeRefId),
       proposedById: p.proposedBy,
       proposedBy: author(p.proposedBy, p.proposedByName),
       createdAt: p.createdAt,
@@ -1238,9 +1259,7 @@ const createPortalApi = (request: ReturnType<typeof scopedRequest>) => ({
       name: policy.name,
       rulePayload: { ...policy.rulePayload, maxAutonomyLevel: level },
     }),
-  decideLevel: (id: string, decision: 'confirm' | 'reject') =>
-    request(policyUrl + '/proposals/' + encodeURIComponent(id) + '/' + decision, undefined, {}),
-
+  proposeSecurityPolicy: (payload: object) => request(policyUrl + '/proposals', undefined, payload),
   decidePlugin: (
     id: string,
     plugin: NonNullable<GovernanceProposal['plugin']>,
@@ -1292,7 +1311,15 @@ const createPortalApi = (request: ReturnType<typeof scopedRequest>) => ({
     const permissions = path.startsWith('/admin/')
       ? effectivePermissions(session, access)
       : await workbenchPermissions(session, access, request, signal, scopes);
-    const governance = path === '/admin/security-policies' && permissions.has('policy.propose');
+    const governance =
+      path === '/admin/security-policies' &&
+      (permissions.has('policy.propose') ||
+        permissions.has('policy.confirm') ||
+        (!!session.teamId && (permissions.has('automation.manage') || permissions.has('merge.auto_rule'))));
+    const scopeLabel = (row: Policy | Proposal) =>
+      row.scopeType === 'organization'
+        ? session.orgName
+        : (row.scopeLabel ?? securityTeams.find((t) => t.teamId === row.scopeRefId)?.name ?? row.scopeRefId);
     const view = permissions.has('work.view');
     const repoPage = ['/repos', '/knowledge'].includes(path);
     const catalog =
@@ -1320,7 +1347,7 @@ const createPortalApi = (request: ReturnType<typeof scopedRequest>) => ({
       analytics,
       activity,
       policies,
-      proposals,
+      policyQueue,
       pluginRequests,
       pluginCards,
     ] = await Promise.all([
@@ -1407,18 +1434,22 @@ const createPortalApi = (request: ReturnType<typeof scopedRequest>) => ({
           ? loadActivity(0, signal, request)
           : undefined,
       list<Policy>(policyUrl, governance),
-      path === '/todos'
-        ? list<Proposal>(
-            policyUrl + '/proposals',
-            permissions.has('policy.confirm') && permissions.has('policy.propose'),
-          ).catch(() => [])
-        : list<Proposal>(policyUrl + '/proposals', governance),
+      (path === '/todos' && permissions.has('policy.confirm')) || (governance && !session.teamId)
+        ? get<{ items: Proposal[]; teams?: { teamId: string; name: string }[] }>(policyUrl + '/proposals').catch(
+            (error: unknown) => {
+              if (path === '/todos') return undefined;
+              throw error;
+            },
+          )
+        : undefined,
       list<PluginReviewRequestRecord>(
         pluginsUrl + '/requests',
         path === '/todos' && (permissions.has('plugin.approve') || permissions.has('plugin.security_review')),
       ),
       list<WorkbenchCard>(pluginsUrl + '/workbench-cards', home && view).catch(() => null),
     ]);
+    const proposals = policyQueue?.items ?? [];
+    const securityTeams = policyQueue?.teams ?? scopes.adminScopes.find((o) => o.orgId === session.orgId)?.teams ?? [];
     validateSummary(session, summary);
     const workList = workPage?.items ?? [];
     const member = currentUserName(session.user, profile.member.name);
@@ -1451,7 +1482,7 @@ const createPortalApi = (request: ReturnType<typeof scopedRequest>) => ({
         .map((r) => ({
           ...r,
           orgId: session.orgId,
-          scopeLabel: r.scopeRefId === session.orgId ? session.orgName : r.scopeRefId,
+          scopeLabel: scopeLabel(r),
           ruleSummary: r.rulePayload?.maxAutonomyLevel ?? r.name,
           proposedAt: r.createdAt,
           decisionReason: r.decisionReason ?? null,
@@ -1461,7 +1492,7 @@ const createPortalApi = (request: ReturnType<typeof scopedRequest>) => ({
         .map((p) => ({
           ...p,
           orgId: session.orgId,
-          scopeLabel: p.scopeRefId === session.orgId ? session.orgName : p.scopeRefId,
+          scopeLabel: scopeLabel(p),
           ruleSummary: p.rulePayload.maxAutonomyLevel ?? p.name,
         })),
       baseline: policies.find(
@@ -1471,14 +1502,7 @@ const createPortalApi = (request: ReturnType<typeof scopedRequest>) => ({
           p.category === 'content_exclusion' &&
           p.rulePayload.maxAutonomyLevel,
       ),
-      proposals: proposals.filter(
-        (p) =>
-          p.targetPolicyId &&
-          p.scopeType === 'organization' &&
-          p.scopeRefId === session.orgId &&
-          p.category === 'content_exclusion' &&
-          p.rulePayload.maxAutonomyLevel,
-      ),
+      securityTeams,
       summary,
       analytics,
       activity,

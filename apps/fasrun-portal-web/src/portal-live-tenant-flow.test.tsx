@@ -183,12 +183,17 @@ it.each(['light', 'dark'] as const)(
     }));
     const baseline = {
       id: 'pol_active',
+      status: 'active',
+      proposedByName: '安全负责人',
+      confirmedByName: '复核人',
+      version: 1,
       category: 'content_exclusion',
       scopeType: 'organization',
       scopeRefId: org.orgId,
       name: '组织安全基线',
       rulePayload: { maxAutonomyLevel: 'L2', excludedPaths: ['.env'] },
     };
+    let mergeRule: object | undefined;
     let proposal: object | undefined;
     const called: string[] = [];
     const scopedCalls = new Map<string, string | null>();
@@ -312,6 +317,25 @@ it.each(['light', 'dark'] as const)(
               },
             ],
           });
+        if (path.endsWith('/merge-rules')) {
+          if (options.method === 'PUT') {
+            if (body.mode === 'auto')
+              return Promise.resolve(
+                Response.json({ code: 'orchestration.merge_rule_observation_required' }, { status: 422 }),
+              );
+            expect(body).toMatchObject({
+              mode: 'observe',
+              maxRiskScore: 25,
+              extraHighRiskPaths: [],
+              scopeType: 'team',
+              scopeRefId: 'team-a',
+            });
+            mergeRule = { ...body, id: 'rule-a', orgId: org.orgId };
+            return respond({ rule: mergeRule });
+          }
+          return respond({ items: mergeRule ? [mergeRule] : [] });
+        }
+        if (path.endsWith('/merge-assessments')) return respond({ items: [] });
         if (path.endsWith('/security-policies')) return respond({ items: [baseline] });
         if (path.endsWith('/security-policies/proposals')) {
           if (options.method === 'POST') {
@@ -1069,7 +1093,7 @@ it.each(['light', 'dark'] as const)(
     const click = async (text: string) => {
       const button = [
         ...el.querySelectorAll<HTMLButtonElement>(
-          '[data-testid=page-admin-open-access] button,[data-testid=page-admin-integrations] button, .wl button, .repo-page button, .tenant-page button, .hb-home button,.fr-intro button,.fr-help button,[data-testid=shell-confirm] footer button',
+          '[data-testid=page-admin-security-policies] button,[data-testid=page-admin-open-access] button,[data-testid=page-admin-integrations] button, .wl button, .repo-page button, .tenant-page button, .hb-home button,.fr-intro button,.fr-help button,[data-testid=shell-confirm] footer button',
         ),
       ].find((b) => b.textContent === text || b.getAttribute('aria-label') === text);
       expect(button, text).toBeDefined();
@@ -1161,7 +1185,8 @@ it.each(['light', 'dark'] as const)(
         );
       });
       const expected = nav();
-      expect(expected).toHaveLength(8);
+      expect(expected).toHaveLength(9);
+      expect(expected).toContain('governance.nav.admin.security');
       expect(expected).not.toContain('insight.nav.admin.usage');
       expect(expected).not.toContain('connect.nav.admin.open-access');
       const beforeAdmin = active;
@@ -1207,6 +1232,20 @@ it.each(['light', 'dark'] as const)(
       await press(approve);
       expect(pendingRelease).toBe(false);
       history.replaceState(null, '', '/');
+      await render('/admin/team/security-policies');
+      const boundaries = get('page-admin-security-policies');
+      expect(boundaries?.textContent).toContain('安全边界');
+      expect(boundaries?.textContent).toContain('L2');
+      expect(boundaries?.textContent).not.toMatch(/新增策略提议|提议修订|变更提议记录|提交变更提案/);
+      await render('/admin/team/merge-rules');
+      const init = [...el.querySelectorAll('button')].find((b) => b.textContent === '初始化团队合并规则');
+      await press(init);
+      expect(mergeRule).toBeTruthy();
+      expect(get('page-admin-merge-rules')?.textContent).toContain('保存合并规则');
+      await press(get('page-admin-merge-rules')?.querySelector<HTMLElement>('[role=combobox]'));
+      await press([...el.querySelectorAll<HTMLElement>('[role=option]')].find((o) => o.textContent === '自动模式'));
+      await press([...el.querySelectorAll('button')].find((b) => b.textContent === '保存合并规则'));
+      expect(get('page-admin-merge-rules')?.textContent).toContain('观察记录尚未达到');
       await render('/admin/team/execution-policy');
       expect(nav()).toEqual(expected);
       expect(get('page-admin-execution-policy')?.textContent).toContain('团队最大并发数');
@@ -2236,9 +2275,9 @@ it.each(['light', 'dark'] as const)(
       active = { ...active, teamId: null };
       await render('/admin/security-policies');
       expect(get('page-admin-security-policies')?.textContent).toContain('L2');
-      await press(el.querySelector('.tenant-page [role=combobox]'));
+      await press(el.querySelector('[data-testid=page-admin-security-policies] [role=combobox]'));
       await press([...el.querySelectorAll<HTMLElement>('[role=option]')].find((o) => o.textContent === 'L3'));
-      await click('提交提案');
+      await click('提交变更提案');
       expect(get('page-admin-security-policies')?.textContent).toContain('不能确认自己的提案');
       active = {
         ...active,
@@ -2248,8 +2287,16 @@ it.each(['light', 'dark'] as const)(
       };
       await render('/admin/security-policies');
       await accessible();
-      await click('确认变更');
-      expect(get('page-admin-security-policies')?.textContent).toContain('组织自主等级上限 · L3');
+      expect(get('page-admin-security-policies')?.textContent).not.toMatch(/确认变更|服务尚未接入|返回仓库|许知微/);
+      const review = el.querySelector<HTMLAnchorElement>('a[href="/todos?proposal=security_policy/proposal"]');
+      expect(review).toBeTruthy();
+      history.replaceState(null, '', review!.getAttribute('href'));
+      await render('/todos');
+      await press([...el.querySelectorAll('button')].find((b) => b.textContent === '批准生效'));
+      expect(baseline.rulePayload.maxAutonomyLevel).toBe('L3');
+      history.replaceState(null, '', '/');
+      await render('/admin/security-policies');
+      expect(get('page-admin-security-policies')?.textContent).toContain('L3');
       const replaced = vi.spyOn(window.location, 'replace').mockImplementation(() => {});
       try {
         const scopes = {
@@ -3218,7 +3265,10 @@ it('loads only reviewable proposals with independent failure handling and sends 
           },
         });
       if (path === unavailable || path.endsWith('/workbench-summary')) return new Response(null, { status: 503 });
-      if (path === policies) return Response.json({ items: [policy, { ...policy, status: 'confirmed' }] });
+      if (path === policies)
+        return Response.json({
+          items: [conflict ? { ...policy, proposedBy: 'mem_other' } : policy, { ...policy, status: 'confirmed' }],
+        });
       if (path === changes) return Response.json({ items: [change, { ...change, status: 'approved' }] });
       return Response.json({ items: [] });
     }),
@@ -3226,8 +3276,8 @@ it('loads only reviewable proposals with independent failure handling and sends 
   try {
     const load = async () =>
       (await portalApi.load(session, '/todos', null, new AbortController().signal)).governanceProposals;
-    expect(await load()).toEqual([]);
-    expect(calls.some((c) => c.startsWith(policies) || c.startsWith(changes))).toBe(false);
+    expect(await load()).toMatchObject([{ kind: 'security_policy' }]);
+    expect(calls.some((c) => c.startsWith(changes))).toBe(false);
     allow = true;
     expect(await load()).toMatchObject([
       { kind: 'security_policy', proposedById: org.memberId, summary: '排除路径 · .env' },
@@ -3247,6 +3297,7 @@ it('loads only reviewable proposals with independent failure handling and sends 
       [changes + '/k%2Fa/approve', { reviewNote: '同意' }],
     ]);
     conflict = true;
+
     unavailable = '';
     await expect(portalApi.confirmSecurityPolicyProposal(policy.id)).rejects.toMatchObject({ status: 409 });
     const { TenantWorks } = await import('./web/TenantWorks.js');

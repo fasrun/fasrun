@@ -34,7 +34,14 @@ export interface GovernanceAuditEventView extends AuditEventView {
   readonly summaryText: string;
 }
 
-export interface SecurityPolicyView {
+interface PolicyDetails {
+  readonly scopeRefId?: string;
+  readonly rulePayload?: Readonly<Record<string, unknown>>;
+  readonly proposedByName?: string;
+  readonly confirmedByName?: string | null;
+  readonly targetPolicyId?: string | null;
+}
+export interface SecurityPolicyView extends PolicyDetails {
   readonly id: string;
   readonly orgId: string;
   readonly category: SecurityPolicyCategory;
@@ -49,7 +56,7 @@ export interface SecurityPolicyView {
   readonly version: number;
 }
 
-export interface SecurityPolicyProposalView {
+export interface SecurityPolicyProposalView extends PolicyDetails {
   readonly proposalCode?: string;
   readonly id: string;
   readonly orgId: string;

@@ -272,3 +272,18 @@ describe('TC-UI-009: Admin Console M5 UI (C5 Plugins, C10 Proactive Work, C12 Me
     }
   }, 45_000);
 });
+it('shows team security boundaries before merge rules with no policy writes', () => {
+  const view = renderApp(<PortalWorkbenchApp initialPath="/admin/team/security-policies" rolePreset="team_lead" />);
+  try {
+    const page = view.container.querySelector('[data-testid=page-admin-security-policies]');
+    expect(page?.textContent).toContain('安全边界');
+    expect(page?.textContent).not.toMatch(/新增策略提议|变更提议记录/);
+    const ids = getVisibleNavIds(view.container);
+    expect(ids).toContain('governance.nav.admin.security');
+    expect(ids.indexOf('governance.nav.admin.security')).toBeLessThan(
+      ids.indexOf('orchestration.nav.admin.merge_rules'),
+    );
+  } finally {
+    view.unmount();
+  }
+});

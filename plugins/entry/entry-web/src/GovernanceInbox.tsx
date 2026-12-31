@@ -59,7 +59,7 @@ export function ProposalDetail({
   const [error, setError] = useState('');
   const policy = item.kind === 'security_policy';
   async function submit(decision: 'approve' | 'reject') {
-    if (busy || !decide || ((decision === 'approve' || item.plugin) && own)) return;
+    if (busy || !decide || own) return;
     setError('');
     setBusy(true);
     try {
@@ -168,7 +168,7 @@ export function ProposalDetail({
                       ? '批准生效'
                       : '批准采纳'}
                 </Button>
-                <Button disabled={busy || (!!item.plugin && own)} onClick={() => void submit('reject')}>
+                <Button disabled={busy || own} onClick={() => void submit('reject')}>
                   驳回
                 </Button>
               </div>

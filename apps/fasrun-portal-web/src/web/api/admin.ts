@@ -420,7 +420,9 @@ export async function adminData(
     case '/admin/merge-rules': {
       if (!permissions.has('merge.auto_rule')) break;
       const [rules, assessments] = await Promise.all([
-        list<Merge & { orgId: string; scopeRefId: string; name: string; ruleVersion: string }>(orch + 'merge-rules'),
+        list<Merge & { scopeType: string; orgId: string; scopeRefId: string; name: string; ruleVersion: string }>(
+          orch + 'merge-rules',
+        ),
         list<
           Assessment & {
             orgId: string;
@@ -433,11 +435,34 @@ export async function adminData(
           }
         >(orch + 'merge-assessments'),
       ]);
+      const orgRule = rules.find((r) => r.scopeType === 'organization');
+      const current = rules.find((r) => r.scopeType === 'team' && r.scopeRefId === teamId);
+      const visible = teamId ? (current ? [current] : []) : rules;
       return {
         merge: {
-          initialRules: rules.map((r) => ({
+          ...(teamId
+            ? {
+                saveRule: async ({ mode, maxRiskScore, extraHighRiskPaths }) => {
+                  await write(
+                    orch + 'merge-rules',
+                    {
+                      scopeType: 'team',
+                      scopeRefId: teamId,
+                      name: current?.name ?? label(teamId) + '合并规则',
+                      ruleVersion: current?.ruleVersion ?? '1.0.0',
+                      mode,
+                      maxRiskScore,
+                      extraHighRiskPaths,
+                    },
+                    'PUT',
+                  );
+                },
+              }
+            : {}),
+          initialRules: visible.map((r) => ({
             ...r,
             scopeLabel: r.name,
+            orgMaxThreshold: orgRule?.orgMaxThreshold ?? orgRule?.maxRiskScore ?? 100,
             repositoryPattern: label(r.scopeRefId),
             observationCount: assessments.filter((a) => a.ruleId === r.id && a.decision === 'observed_candidate')
               .length,

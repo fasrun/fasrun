@@ -1,4 +1,4 @@
-import { formatProposalCode } from '@fasrun/contracts-core';
+import { ErrorCodes, FasrunError, formatProposalCode } from '@fasrun/contracts-core';
 import { nextProposalSequence } from '@fasrun/backend-defaults';
 // RLS-scoped PostgreSQL repository for governance budgets, releases, dual-control security policies, and audit queries (SF-8 T001, D-1).
 import type { OrgScopedDatabaseService } from '@fasrun/backend-defaults';
@@ -402,6 +402,30 @@ export function createGovernanceRepository(database: OrgScopedDatabaseService): 
       return database.withOrg(input.orgId, async (tx) => {
         const now = new Date();
         const proposalSeq = await nextProposalSequence(tx, input.orgId);
+        // nextProposalSequence holds the organization's transaction lock until this insert commits.
+        const p = securityPolicyProposal;
+        const [pending] = await tx
+          .select({ id: p.id })
+          .from(p)
+          .where(
+            and(
+              eq(p.orgId, input.orgId),
+              eq(p.status, 'proposed'),
+              input.targetPolicyId
+                ? eq(p.targetPolicyId, input.targetPolicyId)
+                : and(
+                    eq(p.category, input.category),
+                    eq(p.scopeType, input.scopeType),
+                    eq(p.scopeRefId, input.scopeRefId),
+                    eq(p.name, input.name),
+                  ),
+            ),
+          )
+          .limit(1);
+        if (pending)
+          throw new FasrunError(ErrorCodes.CONFLICT, '该策略已有待确认提议，请先在收件箱处理。', {
+            problemCode: 'governance.policy_proposal_pending',
+          });
         const [created] = await tx
           .insert(securityPolicyProposal)
           .values({

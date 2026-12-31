@@ -2043,6 +2043,8 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
       | 'plugin.approve'
       | 'plugin.security_review'
       | 'plugin.request'
+      | 'policy.propose'
+      | 'policy.confirm'
       | 'automation.manage'
       | 'knowledge.edit'
       | 'member.manage'
@@ -2398,7 +2400,59 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
       return release;
     },
   };
+  async function organizationReviewers(orgId: string, role: string, exclude: string | null) {
+    const [members, roles] = await Promise.all([
+      identityDirectoryRepo.listMembers(orgId),
+      rbacRepo.listAllActiveRoleAssignments(orgId),
+    ]);
+    const active = new Set(members.filter((m) => !m.deactivatedAt).map((m) => m.id));
+    return new Set(
+      roles
+        .filter(
+          (r) =>
+            r.scopeType === 'organization' &&
+            r.scopeRefId === orgId &&
+            r.roleCode === role &&
+            r.memberId !== exclude &&
+            active.has(r.memberId),
+        )
+        .map((r) => r.memberId),
+    );
+  }
+  async function notifySecurity(p: Awaited<ReturnType<SecurityPolicyEvaluator['proposeChange']>>) {
+    const pending = p.status === 'proposed';
+    try {
+      const recipients = pending
+        ? await organizationReviewers(p.orgId, 'security_admin', p.proposedBy)
+        : new Set([p.proposedBy]);
+      await Promise.all(
+        [...recipients].map((recipientMemberId) =>
+          todoNotificationService.createNotification({
+            orgId: p.orgId,
+            recipientMemberId,
+            actorId: p.confirmedBy ?? p.proposedBy,
+            topic: 'governance.security_policy.' + p.status,
+            severity: 'info',
+            title: pending
+              ? '安全策略提议待确认'
+              : p.status === 'confirmed'
+                ? '安全策略提议已生效'
+                : '安全策略提议已驳回',
+            summary: p.name,
+            urgent: false,
+            defaultFeishu: false,
+            actionLabel: pending ? '前往收件箱' : '查看安全策略',
+            actionUrl: pending ? '/todos?proposal=security_policy/' + p.id : '/admin/security-policies',
+          }),
+        ),
+      );
+    } catch {
+      logger.warn({ orgId: p.orgId, proposalId: p.id }, 'Security policy notification failed');
+    }
+  }
   const securityPolicyService = createSecurityPolicyService({
+    onProposalCreated: notifySecurity,
+    onProposalDecided: notifySecurity,
     repository: governanceRepo,
     audit,
   });
@@ -2430,23 +2484,9 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
           ? '扩展插件申请已批准'
           : '扩展插件申请已驳回';
     try {
-      const recipients = new Set<string>();
-      if (pending) {
-        const [members, roles] = await Promise.all([
-          identityDirectoryRepo.listMembers(orgId),
-          rbacRepo.listAllActiveRoleAssignments(orgId),
-        ]);
-        const active = new Set(members.filter((m) => !m.deactivatedAt).map((m) => m.id));
-        for (const a of roles)
-          if (
-            a.scopeType === 'organization' &&
-            a.scopeRefId === orgId &&
-            a.roleCode === role &&
-            active.has(a.memberId) &&
-            a.memberId !== (review ? req.requestedBy : req.securityReviewedBy)
-          )
-            recipients.add(a.memberId);
-      } else recipients.add(req.requestedBy);
+      const recipients = pending
+        ? await organizationReviewers(orgId, role, review ? req.requestedBy : req.securityReviewedBy)
+        : new Set([req.requestedBy]);
       await Promise.all(
         [...recipients].map((recipientMemberId) =>
           todoNotificationService.createNotification({
@@ -2533,7 +2573,27 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
     },
     releaseTeams,
     canDecideRelease,
-    budgetProjects: (orgId) => knowledgeRepo.listRepoSettings(orgId),
+    securityTeams: async (orgId) =>
+      (await identityDirectoryRepo.listTeams(orgId))
+        .filter((t) => !t.deactivatedAt)
+        .map((t) => ({ teamId: t.id, name: t.name })),
+    canReadSecurity: async (request, teamId) => {
+      if (
+        teamId &&
+        !(await identityDirectoryRepo.listTeams(request.fasrunPrincipal!.orgId)).some(
+          (t) => t.id === teamId && !t.deactivatedAt,
+        )
+      )
+        return false;
+      return (
+        (await allowedInScope(request, 'policy.propose', null)) ||
+        (await allowedInScope(request, 'policy.confirm', null)) ||
+        (!!teamId &&
+          ((await allowedInScope(request, 'automation.manage', teamId)) ||
+            (await allowedInScope(request, 'merge.auto_rule', teamId))))
+      );
+    },
+    scopeProjects: (orgId) => knowledgeRepo.listRepoSettings(orgId),
     canManageBudget: async (request, kind, id, parentTeamId) => {
       const team = kind === 'team' ? id : (parentTeamId ?? null);
       if (

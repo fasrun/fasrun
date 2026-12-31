@@ -2207,6 +2207,7 @@ describe('治理提议', () => {
       expect(container.querySelector('.sla-pill')).toBeNull();
       expect(container.textContent).toContain('提出人不能确认自己的策略提议');
       expect(button('批准生效').disabled).toBe(true);
+      expect(button('驳回').disabled).toBe(true);
       act(() => button('批准生效').click());
       expect(decide).not.toHaveBeenCalled();
       act(() => button('前往安全策略').click());

@@ -11,6 +11,7 @@ import {
   type SecurityPolicyCheckInput,
   type SecurityPolicyCheckResult,
   type SecurityPolicyRecord,
+  type SecurityPolicyProposalRecord,
 } from '@fasrun/plugin-governance-common';
 import type { SecurityPolicyEvaluator } from '@fasrun/plugin-governance-node';
 import type { GovernanceRepository } from '../infrastructure/governance-repository.js';
@@ -18,6 +19,8 @@ import type { GovernanceRepository } from '../infrastructure/governance-reposito
 export interface CreateSecurityPolicyServiceOptions {
   readonly repository: GovernanceRepository;
   readonly audit: AuditService;
+  readonly onProposalCreated?: (proposal: SecurityPolicyProposalRecord) => Promise<void>;
+  readonly onProposalDecided?: (proposal: SecurityPolicyProposalRecord) => Promise<void>;
   readonly clock?: () => Date;
 }
 
@@ -136,6 +139,14 @@ export function createSecurityPolicyService(options: CreateSecurityPolicyService
   return {
     async proposeChange(input) {
       const parsed = ProposeSecurityPolicyInputSchema.parse(input.payload);
+      parsed.scopeRefId = parsed.scopeRefId.trim();
+      parsed.name = parsed.name.trim();
+      if (
+        !parsed.scopeRefId ||
+        !parsed.name ||
+        (parsed.scopeType === 'organization' && parsed.scopeRefId !== input.orgId)
+      )
+        throw new FasrunError(ErrorCodes.VALIDATION_FAILED, '请填写有效的策略名称和本组织范围');
       const normalizedRule = validateRulePayload(parsed.category, parsed.rulePayload);
 
       if (parsed.targetPolicyId) {
@@ -146,6 +157,13 @@ export function createSecurityPolicyService(options: CreateSecurityPolicyService
             problemCode: 'governance.policy_not_found',
           });
         }
+        if (
+          existing.status !== 'active' ||
+          existing.category !== parsed.category ||
+          existing.scopeType !== parsed.scopeType ||
+          existing.scopeRefId !== parsed.scopeRefId
+        )
+          throw new FasrunError(ErrorCodes.VALIDATION_FAILED, '修订时不能改变安全策略的类别或范围');
         const before = existing.rulePayload['maxAutonomyLevel'];
         const after = normalizedRule['maxAutonomyLevel'];
         if (before !== undefined || after !== undefined) {
@@ -200,6 +218,7 @@ export function createSecurityPolicyService(options: CreateSecurityPolicyService
           after: proposal.rulePayload,
         },
       );
+      await options.onProposalCreated?.(proposal);
       return proposal;
     },
 
@@ -273,6 +292,7 @@ export function createSecurityPolicyService(options: CreateSecurityPolicyService
           after: confirmed.policy.rulePayload,
         },
       );
+      await options.onProposalDecided?.(confirmed.proposal);
       return confirmed;
     },
 
@@ -292,6 +312,16 @@ export function createSecurityPolicyService(options: CreateSecurityPolicyService
         );
       }
 
+      if (proposal.proposedBy === input.rejectedBy) {
+        await options.audit.record(
+          { orgId: input.orgId, actorId: input.rejectedBy, requestId: input.requestId },
+          'governance.security_policy.sod_violation',
+          { proposalId: proposal.id, attemptedRejecter: input.rejectedBy },
+        );
+        throw new FasrunError(ErrorCodes.FORBIDDEN, '提出人不能复核自己的提议', {
+          problemCode: 'governance.policy_sod_violation',
+        });
+      }
       const rejected = await options.repository.rejectSecurityPolicyProposal({
         orgId: input.orgId,
         proposalId: input.proposalId,
@@ -313,6 +343,7 @@ export function createSecurityPolicyService(options: CreateSecurityPolicyService
           reason: input.reason ?? null,
         },
       );
+      await options.onProposalDecided?.(rejected);
       return rejected;
     },
 

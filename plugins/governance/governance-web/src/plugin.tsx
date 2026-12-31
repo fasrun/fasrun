@@ -125,20 +125,19 @@ export function createGovernanceWebPlugin(options: CreateGovernanceWebPluginOpti
         label: '安全策略',
         path: '/admin/security-policies',
         order: 70,
-        requiredPermissions: ['policy.propose'],
+        requiredPermissions: ['security-policies.view'],
       }),
       createPageExtension({
         id: 'governance.page.admin.security',
         surface: 'admin',
         path: '/admin/security-policies',
         title: '安全策略',
-        requiredPermissions: ['policy.propose'],
+        requiredPermissions: ['security-policies.view'],
         render: (ctx) => (
           <AdminSecurityPoliciesPage
-            {...(options.getSecurityPoliciesProps?.() ?? {})}
             currentActorName={ctx.memberDisplayName}
             canPropose={ctx.effectivePermissions.has('policy.propose')}
-            canConfirm={ctx.effectivePermissions.has('policy.confirm')}
+            {...options.getSecurityPoliciesProps?.()}
           />
         ),
       }),

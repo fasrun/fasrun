@@ -366,7 +366,7 @@ export function TenantWorks({
             ? 'policy.confirm'
             : 'knowledge.edit',
       ) ||
-      (decision === 'approve' && ownSecurityProposal(item, session.user.memberId, data.member))
+      ownSecurityProposal(item, session.user.memberId, data.member)
     )
       throw Object.assign(Error('无权审批该提议'), { status: 403 });
     try {

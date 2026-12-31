@@ -1,6 +1,16 @@
 // C12 Risk-Tiered Auto-Merge Rules Page: risk threshold & extra high-risk paths, observe->auto guard requiring observation records, 5 mandatory manual-approval guards, and observation revert/defect tracking + recent auto-approved list (SF-9 T009, D-4, D-8, R-orchestration-012, R-entry-010, TC-UI-009).
 import { useState } from 'react';
-import { Input, AlertTriangle, Button, CheckCircle2, Alert, ShieldCheck, TabularNumber } from '@fasrun/ui';
+import {
+  Select,
+  Textarea,
+  Input,
+  AlertTriangle,
+  Button,
+  CheckCircle2,
+  Alert,
+  ShieldCheck,
+  TabularNumber,
+} from '@fasrun/ui';
 
 export type MergeRuleModeView = 'observe' | 'auto' | 'disabled';
 
@@ -37,6 +47,7 @@ export interface MergeRiskAssessmentView {
 export interface AdminMergeRulesPageProps {
   readonly onNavigate?: (path: string) => void;
   readonly readOnly?: boolean;
+  readonly saveRule?: (rule: Pick<MergeAutoRuleView, 'mode' | 'maxRiskScore' | 'extraHighRiskPaths'>) => Promise<void>;
   readonly orgName?: string;
   readonly currentActorName?: string;
   readonly initialRules?: readonly MergeAutoRuleView[];
@@ -170,6 +181,7 @@ const DECISION_BADGE = {
 
 export function AdminMergeRulesPage({
   readOnly = false,
+  saveRule,
   orgName = '星河科技',
   currentActorName = '陈明远',
   initialRules = XINGHE_MERGE_AUTO_RULES,
@@ -177,7 +189,9 @@ export function AdminMergeRulesPage({
   onNavigate,
   onAuditNotice,
 }: AdminMergeRulesPageProps) {
-  const [rules, setRules] = useState<readonly MergeAutoRuleView[]>(() => [...initialRules]);
+  const [localRules, setRules] = useState<readonly MergeAutoRuleView[]>(() => [...initialRules]);
+  const rules = saveRule || readOnly ? initialRules : localRules;
+  const save = !readOnly ? saveRule : undefined;
   const assessments = initialAssessments;
   const [extraPathInput, setExtraPathInput] = useState('');
   const [banner, setBanner] = useState<{ kind: 'info' | 'error'; text: string } | null>(null);
@@ -278,7 +292,9 @@ export function AdminMergeRulesPage({
           <h2 id="merge-rules-title">风险分级合并规则（{rules.length}）</h2>
           <p>团队阈值不得高于组织上限，切换自动模式前须具备已验证的观察记录。</p>
           {rules.length === 0 ? (
-            <div className="ep-fields merge-empty">暂无合并规则</div>
+            <div className="ep-fields merge-empty">
+              暂无合并规则{save && <RuleEditor save={save} done={() => notify('info', '已初始化团队合并规则')} />}
+            </div>
           ) : (
             <ul className="ep-fields merge-rules">
               {rules.map((rule) => (
@@ -300,20 +316,24 @@ export function AdminMergeRulesPage({
                       </span>
                     </div>
                     <div style={{ display: 'flex', gap: '6px', flexWrap: 'wrap' }}>
-                      {(['observe', 'auto', 'disabled'] as const).map((m) => (
-                        <Button
-                          key={m}
-                          variant={rule.mode === m ? (m === 'disabled' ? 'danger' : 'primary') : 'secondary'}
-                          style={
-                            m === 'disabled' && rule.mode !== m ? { color: 'var(--fasrun-color-danger)' } : undefined
-                          }
-                          data-testid={`c12-rule-${rule.id}-mode-${m}`}
-                          disabled={readOnly}
-                          onClick={() => handleModeSwitch(rule, m)}
-                        >
-                          {m === 'observe' ? '观察模式' : m === 'auto' ? '自动模式' : '禁用'}
-                        </Button>
-                      ))}
+                      {save ? (
+                        <strong>{{ observe: '观察模式', auto: '自动模式', disabled: '禁用' }[rule.mode]}</strong>
+                      ) : (
+                        (['observe', 'auto', 'disabled'] as const).map((m) => (
+                          <Button
+                            key={m}
+                            variant={rule.mode === m ? (m === 'disabled' ? 'danger' : 'primary') : 'secondary'}
+                            style={
+                              m === 'disabled' && rule.mode !== m ? { color: 'var(--fasrun-color-danger)' } : undefined
+                            }
+                            data-testid={`c12-rule-${rule.id}-mode-${m}`}
+                            disabled={readOnly}
+                            onClick={() => handleModeSwitch(rule, m)}
+                          >
+                            {m === 'observe' ? '观察模式' : m === 'auto' ? '自动模式' : '禁用'}
+                          </Button>
+                        ))
+                      )}
                     </div>
                   </div>
 
@@ -345,7 +365,14 @@ export function AdminMergeRulesPage({
                     </span>
                   </div>
 
-                  {rule.id === rules[0]?.id ? (
+                  {save ? (
+                    <RuleEditor
+                      key={JSON.stringify(rule)}
+                      rule={rule}
+                      save={save}
+                      done={() => notify('info', '已保存团队合并规则')}
+                    />
+                  ) : rule.id === rules[0]?.id ? (
                     <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap', alignItems: 'center' }}>
                       <label htmlFor="c12-extra-path-input" style={{ fontSize: '12px', fontWeight: 600 }}>
                         追加高风险路径：
@@ -482,5 +509,88 @@ export function AdminMergeRulesPage({
         </section>
       </div>
     </div>
+  );
+}
+
+function RuleEditor({
+  rule,
+  save,
+  done,
+}: {
+  rule?: MergeAutoRuleView;
+  save: NonNullable<AdminMergeRulesPageProps['saveRule']>;
+  done: () => void;
+}) {
+  const [mode, setMode] = useState<MergeRuleModeView>(rule?.mode ?? 'observe');
+  const [threshold, setThreshold] = useState(String(rule?.maxRiskScore ?? 25));
+  const [paths, setPaths] = useState(rule?.extraHighRiskPaths.join('\n') ?? '');
+  const [error, setError] = useState('');
+  const [saving, setSaving] = useState(false);
+  async function submit() {
+    if (saving) return;
+    setError('');
+    setSaving(true);
+    try {
+      await save({
+        mode,
+        maxRiskScore: Number(threshold),
+        extraHighRiskPaths: [
+          ...new Set(
+            paths
+              .split('\n')
+              .map((p) => p.trim())
+              .filter(Boolean),
+          ),
+        ],
+      });
+      done();
+    } catch (e) {
+      setError(e instanceof Error ? e.message : '保存失败，请稍后重试');
+    } finally {
+      setSaving(false);
+    }
+  }
+  return (
+    <form
+      style={{ display: 'flex', gap: 14, flexWrap: 'wrap', alignItems: 'end' }}
+      onSubmit={(e) => {
+        e.preventDefault();
+        void submit();
+      }}
+    >
+      {rule && (
+        <div>
+          合并模式
+          <Select aria-label="合并模式" value={mode} onValueChange={(v) => setMode(v as MergeRuleModeView)}>
+            <option value="observe">观察模式</option>
+            <option value="auto">自动模式</option>
+            <option value="disabled">禁用</option>
+          </Select>
+        </div>
+      )}
+      <label>
+        低风险自动放行阈值
+        <Input
+          type="number"
+          required
+          min={0}
+          max={100}
+          value={threshold}
+          onChange={(e) => setThreshold(e.target.value)}
+        />
+      </label>
+      <label style={{ flex: '1 1 240px' }}>
+        额外高风险路径
+        <Textarea rows={2} placeholder="每行一条" value={paths} onChange={(e) => setPaths(e.target.value)} />
+      </label>
+      <Button type="submit" variant="primary" disabled={saving}>
+        {rule ? '保存合并规则' : '初始化团队合并规则'}
+      </Button>
+      {error && (
+        <div role="alert" style={{ flexBasis: '100%', color: 'var(--fasrun-color-danger)' }}>
+          {error}
+        </div>
+      )}
+    </form>
   );
 }

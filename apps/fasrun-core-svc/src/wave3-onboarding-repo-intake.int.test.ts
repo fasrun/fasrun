@@ -3771,13 +3771,31 @@ it('TC-ONB-001 bootstraps isolated tenants, pins GitHub specs and admits direct 
     };
     const limit = async () =>
       (await request<{ orgMaxAutonomyLevel: string }>('knowledge/v1/repo-settings')).orgMaxAutonomyLevel;
-    await request(proposals, { ...proposal, scopeRefId: other }, memberId, 409);
+    await request(proposals, { ...proposal, scopeRefId: other }, memberId, 422);
     await request(proposals, { ...proposal, rulePayload: { maxAutonomyLevel: 'L3' } }, memberId, 409);
     const propose = async (actor: string) =>
       (await request<{ proposal: { id: string } }>(proposals, proposal, actor, 201)).proposal.id;
-    const own = proposals + '/' + (await propose(security));
+    // An independent policy exercises SoD while the baseline has its own pending change.
+    const own =
+      proposals +
+      '/' +
+      (
+        await request<{ proposal: { id: string } }>(
+          proposals,
+          {
+            scopeType: 'organization',
+            scopeRefId: orgId,
+            category: 'network_egress',
+            name: '出站复核',
+            rulePayload: { deniedHosts: ['private.example'] },
+          },
+          security,
+          201,
+        )
+      ).proposal.id;
     await request(own + '/confirm', {}, security, 403);
     const pending = proposals + '/' + (await propose(memberId));
+    await request(proposals, proposal, memberId, 409);
     expect(await limit()).toBe('L2');
     await request(pending + '/confirm', {}, memberId, 403);
     await request(pending + '/confirm', {}, security);

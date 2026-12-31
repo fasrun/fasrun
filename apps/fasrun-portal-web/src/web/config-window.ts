@@ -39,7 +39,7 @@ export function sameAdminAccess(previous: PortalAuthSession, current: PortalAuth
 }
 
 const teamOnly = ['execution-policy', 'proactive', 'merge-rules'];
-export const teamPages = ['info', 'permissions', 'members', 'user-groups', ...teamOnly, 'budgets'];
+export const teamPages = ['info', 'permissions', 'members', 'user-groups', 'security-policies', ...teamOnly, 'budgets'];
 export const orgPages = [
   'execution-governance',
   'organization',
@@ -248,8 +248,14 @@ export function configWindow(
 export type ConfigWindow = ReturnType<typeof configWindow>;
 
 // Translate effective API capabilities into navigation keys only. Writes still require the original grants.
-export function navigationPermissions(grants: Iterable<string>, roles: readonly BuiltInRoleCode[] = []) {
+export function navigationPermissions(grants: Iterable<string>, roles: readonly BuiltInRoleCode[] = [], team = false) {
   const keys = new Set(grants);
+  if (
+    keys.has('policy.propose') ||
+    keys.has('policy.confirm') ||
+    (team && (keys.has('automation.manage') || keys.has('merge.auto_rule')))
+  )
+    keys.add('security-policies.view');
   if (
     roles.some((role) => ['org_admin', 'operator', 'org_auditor', 'budget_admin'].includes(role)) &&
     ['schedule.dispatch', 'observe.view', 'member.manage', 'audit.view', 'cost.view'].some((k) => keys.has(k))

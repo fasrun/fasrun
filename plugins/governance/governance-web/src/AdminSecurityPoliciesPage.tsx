@@ -1,468 +1,389 @@
-import { Input, Select } from '@fasrun/ui';
-// C8 Security Policies Page: 4-category security policies with mandatory dual-control SoD (propose / confirm) (SF-8 T011, D-9, R-governance-002, TC-UI-006).
 import { useState, type FormEvent } from 'react';
-import type { SecurityPolicyCategory } from '@fasrun/plugin-governance-common';
-import { AlertTriangle, Button, Card, CheckCircle2, Plus, ShieldCheck, TabBar, TabularNumber } from '@fasrun/ui';
-import type { SecurityPolicyProposalView, SecurityPolicyView } from './types.js';
+import type { ProposeSecurityPolicyInput, SecurityPolicyCategory as Category } from '@fasrun/plugin-governance-common';
+import { Alert, Button, FormLabel, Input, Link, Plus, Select, SlideOverDrawer, TabBar, Textarea } from '@fasrun/ui';
+import type { SecurityPolicyView as Policy, SecurityPolicyProposalView as Proposal } from './types.js';
 import { XINGHE_SECURITY_POLICIES, XINGHE_SECURITY_PROPOSALS } from './xinghe-governance-data.js';
 
 export interface AdminSecurityPoliciesPageProps {
-  readonly orgId?: string;
-  readonly orgName?: string;
-  readonly autonomy?: React.ReactNode;
-  readonly policies?: readonly SecurityPolicyView[];
-  readonly proposals?: readonly SecurityPolicyProposalView[];
-  readonly currentActorName?: string;
-  readonly canPropose?: boolean;
-  readonly canConfirm?: boolean;
-  readonly onProposePolicy?: (proposal: SecurityPolicyProposalView) => void;
-  readonly onDecideProposal?: (proposalId: string, decision: 'confirmed' | 'rejected') => void;
+  orgId?: string;
+  orgName?: string;
+  team?: boolean;
+  teams?: readonly { teamId: string; name: string }[];
+  policies?: readonly Policy[];
+  proposals?: readonly Proposal[];
+  currentActorName?: string;
+  canPropose?: boolean;
+  onProposePolicy?: (proposal: ProposeSecurityPolicyInput) => Promise<void>;
+  onProposeLevel?: (level: string) => Promise<void>;
 }
-
-const CATEGORY_LABELS: Readonly<Record<SecurityPolicyCategory, string>> = {
+const labels: Record<Category, string> = {
   content_exclusion: '内容排除',
   model_provider: '模型供应商',
   mcp_tool: 'MCP 工具',
   network_egress: '外网出站',
 };
-
-type CategoryFilter = 'all' | SecurityPolicyCategory;
-
-export function AdminSecurityPoliciesPage({
-  orgId,
-  orgName,
-  autonomy,
-  policies: initialPolicies,
-  proposals: initialProposals,
-  currentActorName = '许知微',
-  canPropose = true,
-  canConfirm = true,
-  onProposePolicy,
-  onDecideProposal,
-}: AdminSecurityPoliciesPageProps) {
-  const [localPolicies, setLocalPolicies] = useState<readonly SecurityPolicyView[]>(
-    initialPolicies ?? XINGHE_SECURITY_POLICIES,
-  );
-  const [localProposals, setLocalProposals] = useState<readonly SecurityPolicyProposalView[]>(
-    initialProposals ?? XINGHE_SECURITY_PROPOSALS,
-  );
-  const policies = initialPolicies ?? localPolicies;
-  const proposals = initialProposals ?? localProposals;
-
-  const [categoryFilter, setCategoryFilter] = useState<CategoryFilter>('all');
-  const [draftCategory, setDraftCategory] = useState<SecurityPolicyCategory>('content_exclusion');
-  const [draftName, setDraftName] = useState('');
-  const [draftRuleSummary, setDraftRuleSummary] = useState('');
-  const [feedback, setFeedback] = useState<{ readonly kind: 'ok' | 'error'; readonly text: string } | null>(null);
-
-  const visiblePolicies = categoryFilter === 'all' ? policies : policies.filter((p) => p.category === categoryFilter);
-  const visibleProposals =
-    categoryFilter === 'all' ? proposals : proposals.filter((p) => p.category === categoryFilter);
-  const pendingCount = proposals.filter((p) => p.status === 'proposed').length;
-
-  const handlePropose = (event: FormEvent) => {
-    event.preventDefault();
-    if (!onProposePolicy || !canPropose || !orgId) return;
-    const trimmedName = draftName.trim();
-    const trimmedRule = draftRuleSummary.trim();
-    if (!trimmedName || !trimmedRule) {
-      setFeedback({ kind: 'error', text: '请完整填写安全策略名称与规则摘要。' });
-      return;
-    }
-    const created: SecurityPolicyProposalView = {
-      id: `sprop_${Date.now().toString(36)}`,
-      orgId,
-      category: draftCategory,
-      scopeType: 'organization',
-      scopeLabel: (orgName ?? orgId) + '（组织级）',
-      name: trimmedName,
-      ruleSummary: trimmedRule,
-      status: 'proposed',
-      proposedBy: currentActorName,
-      proposedAt: '刚刚',
-      confirmedBy: null,
-      decisionReason: null,
-    };
-    if (!initialProposals) {
-      setLocalProposals((prev) => [created, ...prev]);
-    }
-    onProposePolicy?.(created);
-    setDraftName('');
-    setDraftRuleSummary('');
-    setFeedback({
-      kind: 'ok',
-      text: `已提交安全策略提议「${created.name}」（提出人：${currentActorName}），按双人确认规则须由另一位安全管理员确认后方可生效。`,
-    });
-  };
-
-  const handleDecision = (proposal: SecurityPolicyProposalView, decision: 'confirmed' | 'rejected') => {
-    if (!canConfirm || !onDecideProposal) return;
-    if (decision === 'confirmed' && proposal.proposedBy === currentActorName) {
-      setFeedback({
-        kind: 'error',
-        text: `职责分离（SoD）403 拦截：提出人「${proposal.proposedBy}」严禁确认自己提出的安全策略变更！`,
-      });
-      return;
-    }
-    if (!initialProposals) {
-      setLocalProposals((prev) =>
-        prev.map((p) =>
-          p.id === proposal.id
-            ? {
-                ...p,
-                status: decision,
-                confirmedBy: currentActorName,
-                decisionReason: decision === 'confirmed' ? '经双人独立复核确认生效' : '复核未通过已拒绝',
-              }
-            : p,
-        ),
-      );
-    }
-    if (decision === 'confirmed' && !initialPolicies) {
-      const nextPolicy: SecurityPolicyView = {
-        id: `spol_${Date.now().toString(36)}`,
-        orgId: proposal.orgId,
-        category: proposal.category,
-        scopeType: proposal.scopeType,
-        scopeLabel: proposal.scopeLabel,
-        name: proposal.name,
-        ruleSummary: proposal.ruleSummary,
-        status: 'active',
-        proposedBy: proposal.proposedBy,
-        confirmedBy: currentActorName,
-        confirmedAt: '刚刚',
-        version: 1,
-      };
-      setLocalPolicies((prev) => [nextPolicy, ...prev]);
-    }
-    onDecideProposal?.(proposal.id, decision);
-    setFeedback({
-      kind: 'ok',
-      text:
-        decision === 'confirmed'
-          ? `安全策略「${proposal.name}」已由 ${currentActorName} 独立确认并生效（提出人：${proposal.proposedBy}）。`
-          : `已拒绝安全策略提议「${proposal.name}」。`,
-    });
-  };
-
+const fields: Record<Category, Record<string, string>> = {
+  content_exclusion: { excludedPaths: '排除路径', excludedRepos: '排除仓库', excludedEntityIds: '排除对象' },
+  model_provider: { allowedProviders: '允许供应商', deniedProviders: '禁用供应商', allowedModels: '允许模型白名单' },
+  mcp_tool: { deniedTools: '禁用工具名', deniedGroups: '禁用工具组' },
+  network_egress: { allowedHosts: '允许出站域名', deniedHosts: '禁用出站域名' },
+};
+const scopes = { organization: '组织级', team: '团队级', project: '项目级' };
+function summary(row: Policy | Proposal) {
+  if (!row.rulePayload) return row.ruleSummary;
+  const parts = Object.entries(fields[row.category])
+    .map(([key, title]) => {
+      const v = row.rulePayload?.[key];
+      return Array.isArray(v) && v.length ? title + ' ' + v.join('、') : '';
+    })
+    .filter(Boolean);
+  if (typeof row.rulePayload.maxAutonomyLevel === 'string')
+    parts.unshift('自主等级上限 ' + String(row.rulePayload.maxAutonomyLevel));
+  return parts.join(' · ') || '无附加限制';
+}
+const name = (value?: string | null) => (value && !value.startsWith('mem_') ? value : '—');
+const inbox = (p: Proposal) => '/todos?proposal=security_policy/' + encodeURIComponent(p.id);
+const rowStyle = { display: 'flex', gap: 12, alignItems: 'center', flexWrap: 'wrap' } as const;
+function Table({
+  rows,
+  history,
+  edit,
+}: {
+  rows: readonly (Policy | Proposal)[];
+  history?: boolean;
+  edit?: ((row: Policy) => void) | undefined;
+}) {
+  const headers = [
+    '类别',
+    '策略名',
+    '范围',
+    '规则摘要',
+    '提出人',
+    ...(history ? ['状态', '复核人', '原因', '处理'] : ['确认人', '版本', ...(edit ? ['操作'] : [])]),
+  ];
+  if (!rows.length) return <p>{history ? '暂无变更提议' : '暂无已生效策略'}</p>;
   return (
-    <div data-testid="page-admin-security-policies" style={{ display: 'grid', gap: 'var(--fasrun-space-4)' }}>
-      {(!onProposePolicy || !orgId || !onDecideProposal) && (
-        <p role="status">
-          安全策略{[(!onProposePolicy || !orgId) && '提案', !onDecideProposal && '审批'].filter(Boolean).join('与')}
-          服务尚未接入，对应操作只读。
-        </p>
-      )}
-      <header
-        style={{
-          display: 'flex',
-          justifyContent: 'space-between',
-          alignItems: 'center',
-          flexWrap: 'wrap',
-          gap: '12px',
-        }}
-      >
-        <div>
-          <h1
-            style={{
-              margin: 0,
-              fontSize: '20px',
-              fontWeight: 700,
-              display: 'inline-flex',
-              alignItems: 'center',
-              gap: '8px',
-            }}
-          >
-            <ShieldCheck size={20} aria-hidden="true" />
-            <span>安全策略</span>
-          </h1>
-          <p style={{ margin: '4px 0 0', fontSize: '13px', color: 'var(--fasrun-color-text-secondary)' }}>
-            四类安全边界策略（内容排除 / 模型供应商 / MCP 工具 / 外网出站）；强制实行「提出 →
-            另一位安全管理员独立确认」双人控制
-          </p>
-        </div>
-        <span style={pillStyle}>当前操作人：{currentActorName}</span>
-      </header>
-
-      {autonomy}
-      <TabBar
-        label="安全策略四分类筛选"
-        activeKey={categoryFilter}
-        onSelect={(key) => setCategoryFilter(key as CategoryFilter)}
-        tabs={[
-          { key: 'all', label: '全部策略', badgeCount: policies.length },
-          { key: 'content_exclusion', label: '内容排除' },
-          { key: 'model_provider', label: '模型供应商' },
-          { key: 'mcp_tool', label: 'MCP 工具' },
-          { key: 'network_egress', label: '外网出站' },
-        ]}
-      />
-
-      {feedback ? (
-        <div
-          role={feedback.kind === 'error' ? 'alert' : 'status'}
-          data-testid="c8-feedback"
-          style={{
-            display: 'inline-flex',
-            alignItems: 'center',
-            gap: '6px',
-            padding: '10px 12px',
-            borderRadius: 'var(--fasrun-radius, 3px)',
-            backgroundColor:
-              feedback.kind === 'error' ? 'var(--fasrun-color-danger-bg)' : 'var(--fasrun-color-success-bg)',
-            color: feedback.kind === 'error' ? 'var(--fasrun-color-danger)' : 'var(--fasrun-color-success)',
-            fontSize: '13px',
-            fontWeight: 600,
-          }}
-        >
-          {feedback.kind === 'error' ? (
-            <AlertTriangle size={15} aria-hidden="true" />
-          ) : (
-            <CheckCircle2 size={15} aria-hidden="true" />
-          )}
-          <span>{feedback.text}</span>
-        </div>
-      ) : null}
-
-      <Card
-        title={`待双人确认的安全策略提议（待确认 ${pendingCount} 项）`}
-        subtitle={
-          pendingCount
-            ? '提出人不可确认自己的变更。待确认提议也已同步至工作台收件箱，可由另一位安全管理员快捷处理'
-            : '严格执行职责分离（SoD）：提出人不可确认自己提出的变更，须由另一位安全管理员独立批准'
-        }
-        testId="c8-proposals-card"
-      >
-        <div style={{ display: 'grid', gap: '10px' }}>
-          {visibleProposals.map((proposal) => {
-            const isSelfProposed = proposal.proposedBy === currentActorName;
-            const isPending = proposal.status === 'proposed';
-            return (
-              <div
-                key={proposal.id}
-                data-testid={`c8-proposal-row-${proposal.id}`}
-                style={{
-                  display: 'flex',
-                  justifyContent: 'space-between',
-                  alignItems: 'center',
-                  flexWrap: 'wrap',
-                  gap: '12px',
-                  padding: '12px',
-                  borderRadius: 'var(--fasrun-radius, 3px)',
-                  border: '1px solid var(--fasrun-color-border)',
-                  backgroundColor: 'var(--fasrun-color-surface)',
-                }}
-              >
-                <div style={{ display: 'grid', gap: '4px', maxWidth: '720px' }}>
-                  <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
-                    <span style={categoryBadgeStyle}>{CATEGORY_LABELS[proposal.category]}</span>
-                    <strong style={{ fontSize: '14px' }}>{proposal.name}</strong>{' '}
-                    <code title={proposal.id}>{proposal.proposalCode}</code>
-                    <span style={pillStyle}>{proposal.scopeLabel}</span>
-                  </div>
-                  <div style={{ fontSize: '12px', color: 'var(--fasrun-color-text-secondary)' }}>
-                    {proposal.ruleSummary}
-                  </div>
-                  <div style={{ fontSize: '11px', color: 'var(--fasrun-color-text-muted)' }}>
-                    提出人：{proposal.proposedBy}（{proposal.proposedAt}）
-                    {proposal.confirmedBy ? ` · 复核人：${proposal.confirmedBy}` : ''}
-                  </div>
-                </div>
-
-                {isPending && autonomy ? (
-                  <span>待确认</span>
-                ) : isPending ? (
-                  <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
-                    {!canConfirm ? (
-                      <span
-                        data-testid={`c8-confirm-role-note-${proposal.id}`}
-                        style={{ fontSize: '12px', color: 'var(--fasrun-color-text-muted)' }}
-                      >
-                        仅安全管理员可确认生效
-                      </span>
-                    ) : isSelfProposed ? (
-                      <span
-                        data-testid={`c8-sod-blocked-${proposal.id}`}
-                        style={{
-                          display: 'inline-flex',
-                          alignItems: 'center',
-                          gap: '4px',
-                          padding: '4px 10px',
-                          borderRadius: 'var(--fasrun-radius, 3px)',
-                          backgroundColor: 'var(--fasrun-color-warning-bg)',
-                          color: 'var(--fasrun-color-warning)',
-                          fontSize: '12px',
-                          fontWeight: 600,
-                        }}
-                      >
-                        <AlertTriangle size={13} aria-hidden="true" />
-                        <span>职责分离限制：本人不可确认自己提交的提议</span>
-                      </span>
+    <div style={{ overflowX: 'auto' }}>
+      <table style={{ width: '100%', borderCollapse: 'collapse', textAlign: 'left', fontSize: 14 }}>
+        <thead>
+          <tr>
+            {headers.map((h) => (
+              <th key={h} style={{ padding: 10, whiteSpace: 'nowrap' }}>
+                {h}
+              </th>
+            ))}
+          </tr>
+        </thead>
+        <tbody>
+          {rows.map((r) => (
+            <tr key={r.id} style={{ borderTop: '1px solid var(--fasrun-color-border)' }}>
+              {[
+                labels[r.category],
+                r.name,
+                scopes[r.scopeType] + ' · ' + r.scopeLabel,
+                summary(r),
+                name(r.proposedByName ?? r.proposedBy),
+              ].map((text, i) => (
+                <td key={headers[i]} style={{ padding: 10, minWidth: i === 3 ? 190 : 76, overflowWrap: 'anywhere' }}>
+                  {text}
+                </td>
+              ))}
+              {'proposedAt' in r ? (
+                <>
+                  <td>{{ proposed: '待双人确认', confirmed: '已生效', rejected: '已驳回' }[r.status]}</td>
+                  <td>{name(r.confirmedByName ?? r.confirmedBy)}</td>
+                  <td>{r.decisionReason || '—'}</td>
+                  <td>
+                    {r.status === 'proposed' ? (
+                      <Link external href={inbox(r)}>
+                        前往收件箱审批
+                      </Link>
                     ) : (
-                      <>
-                        <Button
-                          variant="primary"
-                          disabled={!onDecideProposal}
-                          data-testid={`c8-confirm-btn-${proposal.id}`}
-                          onClick={() => handleDecision(proposal, 'confirmed')}
-                        >
-                          确认并生效
-                        </Button>
-                        <Button
-                          variant="danger"
-                          disabled={!onDecideProposal}
-                          data-testid={`c8-reject-btn-${proposal.id}`}
-                          onClick={() => handleDecision(proposal, 'rejected')}
-                        >
-                          拒绝
-                        </Button>
-                      </>
+                      '—'
                     )}
-                  </div>
-                ) : (
-                  <span
-                    data-testid={`c8-proposal-status-${proposal.id}`}
-                    style={{
-                      fontSize: '12px',
-                      fontWeight: 600,
-                      color:
-                        proposal.status === 'confirmed' ? 'var(--fasrun-color-success)' : 'var(--fasrun-color-danger)',
-                    }}
-                  >
-                    {proposal.status === 'confirmed' ? '已双人确认生效' : '已拒绝'}
-                  </span>
-                )}
-              </div>
-            );
-          })}
-        </div>
-      </Card>
-
-      {canPropose && !autonomy ? (
-        <Card title="草拟新安全策略提议" subtitle="提交后进入待双人确认队列，不会绕过独立复核直接生效">
-          <form onSubmit={handlePropose} style={{ display: 'grid', gap: '10px' }}>
-            <div
-              style={{
-                display: 'grid',
-                gridTemplateColumns: '200px minmax(0, 1fr)',
-                gap: '10px',
-              }}
-            >
-              <label style={{ display: 'grid', gap: '4px', fontSize: '12px' }}>
-                <span>策略类别</span>
-                <Select
-                  aria-label="安全策略类别"
-                  data-testid="c8-propose-category"
-                  value={draftCategory}
-                  onValueChange={(selectedValue) => setDraftCategory(selectedValue as SecurityPolicyCategory)}
-                  style={inputStyle}
-                >
-                  <option value="content_exclusion">内容排除</option>
-                  <option value="model_provider">模型供应商</option>
-                  <option value="mcp_tool">MCP 工具</option>
-                  <option value="network_egress">外网出站</option>
-                </Select>
-              </label>
-              <label style={{ display: 'grid', gap: '4px', fontSize: '12px' }}>
-                <span>策略名称</span>
-                <Input
-                  type="text"
-                  aria-label="安全策略名称"
-                  data-testid="c8-propose-name"
-                  placeholder="例如：禁止访问未审批外部代码托管域名"
-                  value={draftName}
-                  onChange={(e) => setDraftName(e.target.value)}
-                />
-              </label>
-            </div>
-            <label style={{ display: 'grid', gap: '4px', fontSize: '12px' }}>
-              <span>规则详情摘要</span>
-              <Input
-                type="text"
-                aria-label="安全策略规则摘要"
-                data-testid="c8-propose-rule"
-                placeholder="例如：deniedHosts: ['paste.example.com']"
-                value={draftRuleSummary}
-                onChange={(e) => setDraftRuleSummary(e.target.value)}
-              />
-            </label>
-            <div>
-              <Button
-                disabled={!onProposePolicy || !orgId}
-                type="submit"
-                variant="primary"
-                data-testid="c8-propose-submit"
-              >
-                <Plus size={14} aria-hidden="true" />
-                <span>提交策略变更提议</span>
-              </Button>
-            </div>
-          </form>
-        </Card>
-      ) : null}
-
-      <Card
-        title={`已生效安全策略（${visiblePolicies.length} 条）`}
-        subtitle="所有生效策略均附带提出人与独立确认人双人追溯记录"
-      >
-        <div style={{ display: 'grid', gap: '10px' }}>
-          {visiblePolicies.map((pol) => (
-            <div
-              key={pol.id}
-              data-testid={`c8-active-policy-${pol.id}`}
-              style={{
-                padding: '12px',
-                borderRadius: 'var(--fasrun-radius, 3px)',
-                border: '1px solid var(--fasrun-color-border)',
-                display: 'grid',
-                gap: '4px',
-              }}
-            >
-              <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
-                <span style={categoryBadgeStyle}>{CATEGORY_LABELS[pol.category]}</span>
-                <strong style={{ fontSize: '14px' }}>{pol.name}</strong>
-                <span style={pillStyle}>{pol.scopeLabel}</span>
-                <span style={pillStyle}>
-                  v<TabularNumber value={pol.version} />
-                </span>
-              </div>
-              <div style={{ fontSize: '12px', color: 'var(--fasrun-color-text-secondary)' }}>{pol.ruleSummary}</div>
-              <div style={{ fontSize: '11px', color: 'var(--fasrun-color-text-muted)' }}>
-                提出人：{pol.proposedBy} · 独立确认人：{pol.confirmedBy}（{pol.confirmedAt}）
-              </div>
-            </div>
+                  </td>
+                </>
+              ) : (
+                <>
+                  <td>{name(r.confirmedByName ?? r.confirmedBy)}</td>
+                  <td>v{r.version}</td>
+                  {edit && (
+                    <td>
+                      <Button variant="link" onClick={() => edit(r)}>
+                        提议修订
+                      </Button>
+                    </td>
+                  )}
+                </>
+              )}
+            </tr>
           ))}
+        </tbody>
+      </table>
+    </div>
+  );
+}
+export function AdminSecurityPoliciesPage(props: AdminSecurityPoliciesPageProps) {
+  const { team, orgId, canPropose, currentActorName, onProposeLevel } = props;
+  const policies = (props.policies ?? (orgId || team ? [] : XINGHE_SECURITY_POLICIES)).filter(
+    (p) => p.status === 'active',
+  );
+  const proposals = team ? [] : (props.proposals ?? (orgId ? [] : XINGHE_SECURITY_PROPOSALS));
+  const pending = proposals.filter((p) => p.status === 'proposed');
+  const baseline = policies.find(
+    (p) => p.scopeType === 'organization' && p.category === 'content_exclusion' && p.rulePayload?.maxAutonomyLevel,
+  );
+  const levelValue = baseline?.rulePayload?.maxAutonomyLevel;
+  const current = typeof levelValue === 'string' ? levelValue : '—';
+  const waiting = baseline && pending.find((p) => p.targetPolicyId === baseline.id);
+  const [level, setLevel] = useState('');
+  const [filter, setFilter] = useState('all');
+  const [draft, setDraft] = useState<Policy | null>();
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  const writable = !team && canPropose;
+  const edit = writable && props.onProposePolicy ? setDraft : undefined;
+  async function propose() {
+    if (!onProposeLevel || busy) return;
+    setBusy(true);
+    setError('');
+    try {
+      await onProposeLevel(level);
+      setLevel('');
+    } catch (e) {
+      setError(e instanceof Error ? e.message : '提交失败');
+    } finally {
+      setBusy(false);
+    }
+  }
+  return (
+    <div
+      data-testid="page-admin-security-policies"
+      style={{ display: 'grid', gridTemplateColumns: 'minmax(0,1fr)', gap: 16 }}
+    >
+      <header style={{ ...rowStyle, justifyContent: 'space-between' }}>
+        <h1>{team ? '安全边界' : '安全策略'}</h1>
+        {edit && (
+          <Button variant="primary" startIcon={<Plus />} onClick={() => edit(null)}>
+            新增策略提议
+          </Button>
+        )}
+      </header>
+      <Alert className="ep-note">
+        {team
+          ? '当前展示对本团队生效的组织与团队安全边界（只读）。安全策略须由组织安全管理员双人确认修改。'
+          : '内容排除、模型供应商、MCP 工具、外网出站与组织自主等级上限均执行双人控制（SoD）。提出人不能确认自己的提案，须由另一位安全管理员在收件箱确认生效。'}
+      </Alert>
+      {pending.length > 0 && (
+        <Alert className="ep-note">
+          当前有 {pending.length} 项安全策略提议待双人确认 ·{' '}
+          <Link external href="/todos?filter=governance">
+            前往收件箱处理
+          </Link>
+        </Alert>
+      )}
+      <section className="ep-fields">
+        <div style={rowStyle}>
+          <h2>组织自主等级上限</h2>
+          <strong>{current}</strong>
+          {waiting ? (
+            <span>
+              上限策略待确认 ·{' '}
+              <Link external href={inbox(waiting)}>
+                前往收件箱确认
+              </Link>
+            </span>
+          ) : writable && baseline && onProposeLevel ? (
+            <>
+              <div style={{ width: 130 }}>
+                <Select aria-label="新上限" value={level || current} onValueChange={setLevel}>
+                  {['L1', 'L2', 'L3'].map((l) => (
+                    <option key={l}>{l}</option>
+                  ))}
+                </Select>
+              </div>
+              <Button disabled={busy || !level || level === current} onClick={() => void propose()}>
+                提交变更提案
+              </Button>
+            </>
+          ) : null}
         </div>
-      </Card>
+        <p>提高上限后，既有仓库仍保留原有等级。</p>
+        {error && <div role="alert">{error}</div>}
+      </section>
+      {!team && (
+        <section>
+          <h2>变更提议记录</h2>
+          <Table rows={proposals} history />
+        </section>
+      )}
+      <section>
+        <h2>已生效安全策略</h2>
+        <TabBar
+          label="安全策略四分类筛选"
+          activeKey={filter}
+          onSelect={setFilter}
+          tabs={[
+            { key: 'all', label: '全部策略', badgeCount: policies.length },
+            ...Object.entries(labels).map(([key, label]) => ({ key, label })),
+          ]}
+        />
+        <Table rows={policies.filter((p) => filter === 'all' || filter === p.category)} edit={edit} />
+      </section>
+      {edit && draft !== undefined && (
+        <PolicyDrawer {...props} target={draft} close={() => setDraft(undefined)} actor={currentActorName ?? ''} />
+      )}
     </div>
   );
 }
 
-const pillStyle: React.CSSProperties = {
-  padding: '2px 8px',
-  borderRadius: 'var(--fasrun-radius-full)',
-  border: '1px solid var(--fasrun-color-border)',
-  backgroundColor: 'var(--fasrun-color-surface-elevated)',
-  fontSize: '11px',
-  color: 'var(--fasrun-color-text-secondary)',
-};
-
-const categoryBadgeStyle: React.CSSProperties = {
-  padding: '2px 8px',
-  borderRadius: 'var(--fasrun-radius-full)',
-  backgroundColor: 'var(--fasrun-color-accent-soft)',
-  color: 'var(--fasrun-color-accent)',
-  fontSize: '11px',
-  fontWeight: 600,
-};
-
-const inputStyle: React.CSSProperties = {
-  width: '100%',
-  boxSizing: 'border-box',
-  padding: '7px 10px',
-  borderRadius: 'var(--fasrun-radius, 3px)',
-  border: '1px solid var(--fasrun-color-border)',
-  backgroundColor: 'var(--fasrun-color-surface)',
-  color: 'var(--fasrun-color-text-primary)',
-  fontSize: '13px',
-};
+function PolicyDrawer({
+  target,
+  teams = [],
+  orgId,
+  actor,
+  onProposePolicy,
+  close,
+}: AdminSecurityPoliciesPageProps & { target: Policy | null; close: () => void; actor: string }) {
+  const [category, setCategory] = useState<Category>(target?.category ?? 'content_exclusion');
+  const [scope, setScope] = useState<Policy['scopeType']>(target?.scopeType ?? 'organization');
+  const [teamId, setTeam] = useState(target?.scopeRefId ?? teams[0]?.teamId ?? '');
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  async function submit(e: FormEvent<HTMLFormElement>) {
+    e.preventDefault();
+    if (busy || !onProposePolicy) return;
+    const form = new FormData(e.currentTarget);
+    const read = (key: string) => {
+      const v = form.get(key);
+      return typeof v === 'string' ? v.trim() : '';
+    };
+    const scopeRefId =
+      target?.scopeRefId ?? (scope === 'organization' ? orgId : scope === 'team' ? teamId : read('project'));
+    if (!scopeRefId || !read('name')) return setError('请填写策略名并选择有效范围。');
+    const rulePayload: Record<string, unknown> = {};
+    for (const key of Object.keys(fields[category]))
+      rulePayload[key] = [
+        ...new Set(
+          read(key)
+            .split('\n')
+            .map((v) => v.trim())
+            .filter(Boolean),
+        ),
+      ];
+    if (target?.rulePayload?.maxAutonomyLevel) rulePayload.maxAutonomyLevel = target.rulePayload.maxAutonomyLevel;
+    setBusy(true);
+    setError('');
+    try {
+      await onProposePolicy({
+        ...(target ? { targetPolicyId: target.id } : {}),
+        category,
+        scopeType: scope,
+        scopeRefId,
+        name: read('name'),
+        rulePayload,
+      });
+      close();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : '提交失败');
+      setBusy(false);
+    }
+  }
+  return (
+    <SlideOverDrawer title={target ? '提议修订' : '新增策略提议'} size="detail" onClose={close} closeDisabled={busy}>
+      <form className="ext-form" onSubmit={(e) => void submit(e)}>
+        {actor && <div>提出人 · {actor}</div>}
+        <div className="form-field">
+          <FormLabel required htmlFor="policy-name">
+            策略名
+          </FormLabel>
+          <Input
+            required
+            id="policy-name"
+            name="name"
+            defaultValue={target?.name ?? ''}
+            readOnly={!!target?.rulePayload?.maxAutonomyLevel}
+            maxLength={200}
+          />
+        </div>
+        <div className="form-field">
+          <FormLabel htmlFor="policy-category">策略类别</FormLabel>
+          <Select
+            id="policy-category"
+            disabled={!!target}
+            value={category}
+            onValueChange={(v) => setCategory(v as Category)}
+          >
+            {Object.entries(labels).map(([v, l]) => (
+              <option key={v} value={v}>
+                {l}
+              </option>
+            ))}
+          </Select>
+        </div>
+        <div className="form-field">
+          <FormLabel htmlFor="policy-scope">作用范围</FormLabel>
+          <Select
+            id="policy-scope"
+            disabled={!!target}
+            value={scope}
+            onValueChange={(v) => setScope(v as Policy['scopeType'])}
+          >
+            {Object.entries(scopes).map(([v, l]) => (
+              <option key={v} value={v}>
+                {l}
+              </option>
+            ))}
+          </Select>
+        </div>
+        {target ? (
+          <div>{target.scopeLabel}</div>
+        ) : scope === 'team' ? (
+          <div className="form-field">
+            <FormLabel required htmlFor="policy-team">
+              团队
+            </FormLabel>
+            <Select id="policy-team" value={teamId} onValueChange={setTeam}>
+              {teams.map((t) => (
+                <option key={t.teamId} value={t.teamId}>
+                  {t.name}
+                </option>
+              ))}
+            </Select>
+          </div>
+        ) : scope === 'project' ? (
+          <div className="form-field">
+            <FormLabel required htmlFor="policy-project">
+              仓库或项目标识
+            </FormLabel>
+            <Input id="policy-project" name="project" placeholder="owner/repo" maxLength={200} required />
+          </div>
+        ) : null}
+        {Object.entries(fields[category]).map(([key, label]) => {
+          const v = target?.rulePayload?.[key];
+          return (
+            <div key={key} className="form-field">
+              <FormLabel htmlFor={key}>{label}</FormLabel>
+              <Textarea
+                id={key}
+                name={key}
+                rows={3}
+                defaultValue={Array.isArray(v) ? v.join('\n') : ''}
+                placeholder={key === 'excludedPaths' ? '每行一条，如 secrets/**' : '每行一条'}
+              />
+            </div>
+          );
+        })}
+        {error && <div role="alert">{error}</div>}
+        <div style={rowStyle}>
+          <Button disabled={busy} onClick={close}>
+            取消
+          </Button>
+          <Button variant="primary" type="submit" disabled={busy}>
+            提交策略提议
+          </Button>
+        </div>
+      </form>
+    </SlideOverDrawer>
+  );
+}

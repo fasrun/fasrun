@@ -150,6 +150,8 @@ const anchors: Record<string, string> = { 库: 'library', 洞察: 'insights', �
 /** Presentation only. Call after registry permission filtering. */
 export function groupShellNav(visible: readonly NavItemExtension[], team = false) {
   const teamLabels: Record<string, string> = {
+    '/admin/security-policies': '安全边界',
+    '/admin/merge-rules': '风险分级合并',
     '/admin/members': '成员管理',
   };
   const teamGroups: Record<string, string> = {

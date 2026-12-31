@@ -142,13 +142,9 @@ describe('@fasrun/plugin-governance-web C5/C6/C7/C8', () => {
       </>,
     );
     try {
-      expect(container.textContent).toContain('服务尚未接入');
+      expect(container.textContent).not.toContain('服务尚未接入');
       expect(container.textContent).toContain('当前范围尚无预算策略');
-      for (const test of ['c8-propose-submit', 'c8-confirm-btn-sprop_01', 'c8-reject-btn-sprop_01']) {
-        const btn = container.querySelector<HTMLButtonElement>('[data-testid="' + test + '"]')!;
-        expect(btn.disabled).toBe(true);
-        act(() => btn.click());
-      }
+      expect(container.querySelector('[data-testid=page-admin-security-policies] form')).toBeNull();
       expect(container.textContent).not.toContain('已提交安全策略提议');
     } finally {
       unmount();
@@ -158,23 +154,13 @@ describe('@fasrun/plugin-governance-web C5/C6/C7/C8', () => {
     const { container, unmount } = renderElement(
       <FasrunThemeProvider theme="light">
         <main>
-          <AdminSecurityPoliciesPage currentActorName="许知微" canPropose canConfirm onDecideProposal={vi.fn()} />
+          <AdminSecurityPoliciesPage currentActorName="许知微" canPropose />
         </main>
       </FasrunThemeProvider>,
     );
     try {
-      // sprop_02 was proposed by 许知微 -> must be SoD blocked
-      expect(container.querySelector('[data-testid="c8-sod-blocked-sprop_02"]')).not.toBeNull();
-      expect(container.querySelector('[data-testid="c8-confirm-btn-sprop_02"]')).toBeNull();
-
-      // sprop_01 was proposed by 陈明远 -> 许知微 can independently confirm
-      act(() => {
-        (container.querySelector('[data-testid="c8-confirm-btn-sprop_01"]') as HTMLButtonElement).click();
-      });
-      expect(container.querySelector('[data-testid="c8-proposal-status-sprop_01"]')?.textContent).toContain(
-        '已双人确认生效',
-      );
-
+      expect(container.querySelector('a[href="/todos?proposal=security_policy/sprop_01"]')).not.toBeNull();
+      expect(container.querySelector('form')).toBeNull();
       const results = await axe.run(container);
       const seriousOrCritical = results.violations.filter((v) => v.impact === 'serious' || v.impact === 'critical');
       expect(seriousOrCritical).toEqual([]);
@@ -519,5 +505,38 @@ it('creates the root budget only when absent and hides creation and adjustment i
     expect(view.container.textContent).not.toMatch(/新增预算策略|调整限额/);
   } finally {
     view.unmount();
+  }
+});
+it.each([
+  ['content_exclusion', 'excludedPaths', 'secrets/**'],
+  ['model_provider', 'allowedModels', 'model-a'],
+  ['mcp_tool', 'deniedGroups', 'files'],
+  ['network_egress', 'allowedHosts', 'example.com'],
+] as const)('submits a structured %s proposal', async (category, key, value) => {
+  const submit = vi.fn<(input: object) => Promise<void>>(() => Promise.resolve());
+  const { container, unmount } = renderElement(
+    <AdminSecurityPoliciesPage orgId="org_live" currentActorName="测试用户" canPropose onProposePolicy={submit} />,
+  );
+  try {
+    act(() => container.querySelector<HTMLButtonElement>('header button')!.click());
+    if (category !== 'content_exclusion') {
+      act(() => container.querySelector<HTMLButtonElement>('#policy-category')!.click());
+      const index = ['content_exclusion', 'model_provider', 'mcp_tool', 'network_egress'].indexOf(category);
+      act(() => document.querySelectorAll<HTMLElement>('[role=option]')[index]!.click());
+    }
+    container.querySelector<HTMLInputElement>('#policy-name')!.value = '边界';
+    container.querySelector<HTMLTextAreaElement>('#' + key)!.value = value + '\n' + value;
+    await act(async () => {
+      container.querySelector('form')!.requestSubmit();
+      await Promise.resolve();
+    });
+    expect(submit.mock.calls[0]?.[0]).toMatchObject({
+      name: '边界',
+      category,
+      scopeRefId: 'org_live',
+      rulePayload: { [key]: [value] },
+    });
+  } finally {
+    unmount();
   }
 });

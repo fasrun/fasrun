@@ -4201,3 +4201,19 @@ it('keeps alert registration in organization integrations and Feishu routing in 
     }
   }
 });
+it('initializes an observation rule and preserves validation failures for correction', async () => {
+  const save = vi.fn(() => Promise.reject(Error('观察记录尚未达到自动放行门槛')));
+  const { container, unmount } = renderElement(
+    <AdminMergeRulesPage initialRules={[]} initialAssessments={[]} saveRule={save} />,
+  );
+  try {
+    await act(async () => {
+      container.querySelector('form')!.requestSubmit();
+      await Promise.resolve();
+    });
+    expect(save).toHaveBeenCalledWith({ mode: 'observe', maxRiskScore: 25, extraHighRiskPaths: [] });
+    expect(container.querySelector('[role=alert]')?.textContent).toContain('观察记录');
+  } finally {
+    unmount();
+  }
+});

@@ -280,7 +280,7 @@ it('opens organization settings separately and keeps platform and team navigatio
         '邮件设置',
         '短信设置',
       ],
-      ['团队信息', '团队权限', '成员管理', '用户组', '执行策略', '主动工作', '预算策略', '自动合并规则'],
+      ['团队信息', '团队权限', '成员管理', '用户组', '安全边界', '风险分级合并', '执行策略', '主动工作', '预算策略'],
     ].entries()) {
       if (index) act(() => el.querySelector<HTMLButtonElement>('[data-testid=config-trigger]')!.click());
       const link = el.querySelectorAll<HTMLAnchorElement>('.config-links a')[index]!;
@@ -316,10 +316,10 @@ it('opens organization settings separately and keeps platform and team navigatio
       }
       if (index === 2) {
         expect(groups.slice(2)).toEqual([
+          ['自动化管理', '安全边界', '风险分级合并'],
           ['执行管理', '执行策略'],
           ['主动管理', '主动工作'],
           ['预算管理', '预算策略'],
-          ['自动化管理', '自动合并规则'],
         ]);
       }
     }
@@ -379,7 +379,7 @@ it('opens organization settings separately and keeps platform and team navigatio
         />,
       ),
     );
-    expect(el.querySelectorAll('.config-center [data-nav-item-id]')).toHaveLength(8);
+    expect(el.querySelectorAll('.config-center [data-nav-item-id]')).toHaveLength(9);
     expect(el.querySelector('.config-center')?.textContent).not.toContain('团队使用洞察');
     expect(el.querySelector('.tm-tree')?.textContent).not.toContain('全组织角色');
     expect(user.teamId).toBe('team-a');
