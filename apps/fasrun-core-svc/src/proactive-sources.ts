@@ -1,8 +1,18 @@
 import type { ExternalIntegration } from '@fasrun/plugin-connect-common';
+import { ProactiveFeishuGroupSchema, type ProactiveFeishuGroup } from '@fasrun/plugin-orchestration-common';
 import type { ProactiveSourceDetail, ProactiveSources } from '@fasrun/plugin-orchestration-common';
 import { ticketIntegration } from './work-sources.js';
 
 const signed = (i: ExternalIntegration) => !!i.credentials?.some((c) => c.secretKind === 'webhook_secret');
+
+export function feishuGroups(integration: ExternalIntegration): ProactiveFeishuGroup[] {
+  const raw = integration.config.proactiveGroups;
+  if (!Array.isArray(raw)) return [];
+  return raw.flatMap((row) => {
+    const result = ProactiveFeishuGroupSchema.safeParse(row);
+    return result.success ? [result.data] : [];
+  });
+}
 
 export function proactiveSources(
   orgId: string,
@@ -10,7 +20,7 @@ export function proactiveSources(
   repos: readonly string[],
   bindings: ReadonlyMap<string, unknown>,
   integrations: readonly ExternalIntegration[],
-  feishuConnected: boolean,
+  feishu: ExternalIntegration | undefined,
 ): ProactiveSources {
   const healthy = integrations.filter((i) => i.orgId === orgId && !i.disabledAt && i.healthStatus === 'healthy');
   const github = healthy.filter((i) => i.provider === 'github');
@@ -46,6 +56,8 @@ export function proactiveSources(
   ): ProactiveSourceDetail {
     return { ready, hasWebhookSecret: ready, webhookUrls, ...(!ready ? { reason } : {}) };
   }
+  const groups = feishu ? feishuGroups(feishu).filter((g) => g.teamId === teamId) : [];
+  const listening = groups.some((g) => g.enabled && repos.includes(g.repo));
   const details = {
     github: status(
       signedGithub.length > 0,
@@ -73,10 +85,20 @@ export function proactiveSources(
     ),
     alert: status(alerts.length > 0, '尚未为当前团队仓库注册签名告警 Webhook', alerts),
     feishu: {
-      ready: false,
-      reason: feishuConnected
-        ? '当前飞书连接用于通知、审批与问答，群消息主动监听入站将在下一步接入'
-        : '尚未连接飞书，群消息主动监听暂未开放',
+      ready: listening,
+      appConnected: !!feishu,
+      groups,
+      ...(!listening
+        ? {
+            reason: !feishu
+              ? '尚未连接飞书'
+              : !groups.length
+                ? '组织已连接飞书，但当前团队尚未绑定监听群聊'
+                : groups.some((g) => g.enabled)
+                  ? '监听群的默认仓库已解绑，请重新选择仓库'
+                  : '当前团队的监听群均已停用',
+          }
+        : {}),
     },
   };
   return {

@@ -6,7 +6,10 @@ import { modes } from './proactive-shared.js';
 
 export const sourceInfo = {
   github: ['GitHub', 'Issues、安全告警和主干 CI 失败'],
-  feishu: ['飞书群', '飞书通知、审批与问答不包含群消息主动监听。'],
+  feishu: [
+    '飞书群',
+    '飞书群消息受安全护栏约束，仅进入工作台「主动发现」观察队列，不会自动建单。请确保在「主动工作规则」中启用飞书群规则。',
+  ],
   jira: ['Jira', '项目工单与指派事件'],
   alert: ['告警 Webhook', 'Sentry 与自定义监控告警'],
 } as const;
@@ -94,7 +97,7 @@ export function ProactiveOverview({
             <button type="button" key={key} onClick={() => onSource(key)} data-ready={sourceReady(sources, key)}>
               {sourceInfo[key][0]}
               {key === 'github' && '（Issues / 安全告警 / CI）'}{' '}
-              <span>{sourceReady(sources, key) ? '已连接' : '未就绪'}</span>
+              <span>{sourceReady(sources, key) ? (key === 'feishu' ? '已连接 · 仅观察' : '已连接') : '未就绪'}</span>
             </button>
           ))}
         </div>

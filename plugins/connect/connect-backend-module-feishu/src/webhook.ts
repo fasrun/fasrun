@@ -1,5 +1,6 @@
 import { createHash, createDecipheriv } from 'node:crypto';
 import type { FastifyInstance } from 'fastify';
+import { extractFeishuMentionQuestion } from './feishu-qa.js';
 import { verifyFeishuCallbackSignature } from './feishu-client.js';
 import type { FeishuMentionQuestionEvent } from '@fasrun/plugin-connect-common';
 
@@ -15,6 +16,7 @@ interface Credentials {
   verificationToken: string;
   encryptKey: string;
   scope: readonly string[];
+  proactiveChatIds?: readonly string[];
 }
 interface Hooks extends FeishuEventHooks {
   credentials(orgId: string, integrationId: string): Promise<Credentials | undefined>;
@@ -23,6 +25,18 @@ export interface FeishuEventHooks {
   claim(orgId: string, integrationId: string, id: string, type: string): Promise<string | undefined>;
   release(orgId: string, integrationId: string, inboxId: string): Promise<void>;
   action(input: Obj): Promise<unknown>;
+  groupMessage?(input: {
+    orgId: string;
+    integrationId: string;
+    eventId: string;
+    chatId: string;
+    messageId: string;
+    senderOpenId: string;
+    text: string;
+    mentions: readonly string[];
+    mentionedBot: boolean;
+    occurredAt: string;
+  }): Promise<void>;
   question(input: FeishuMentionQuestionEvent): Promise<unknown>;
 }
 
@@ -85,7 +99,14 @@ export function registerFeishuWebhook(server: FastifyInstance, hooks: Hooks) {
       if (!credentials || !body) return reply.code(401).send();
       if (body.type === 'url_verification' && typeof body.challenge === 'string') return { challenge: body.challenge };
       try {
-        return await dispatchFeishuEvent(hooks, orgId, integrationId, credentials.scope, body);
+        return await dispatchFeishuEvent(
+          hooks,
+          orgId,
+          integrationId,
+          credentials.scope,
+          body,
+          credentials.proactiveChatIds,
+        );
       } catch (error) {
         if (!(error instanceof EventError)) throw error;
         return reply.code(error.status).send(error.message ? { error: error.message } : undefined);
@@ -111,6 +132,7 @@ export async function dispatchFeishuEvent(
   integrationId: string,
   scope: readonly string[],
   body: Obj,
+  proactiveChatIds: readonly string[] = [],
 ) {
   const header = object(body.header),
     event = object(body.event);
@@ -156,7 +178,6 @@ export async function dispatchFeishuEvent(
       (chatType !== 'p2p' && chatType !== 'group')
     )
       return {};
-    if (chatType === 'group' && (!chatId.startsWith('oc_') || !allowed(chatId))) throw new EventError(403);
     let text: string;
     try {
       text = str(object(JSON.parse(str(msg.content))).text);
@@ -165,24 +186,35 @@ export async function dispatchFeishuEvent(
     }
     const mentions = Array.isArray(msg.mentions) ? msg.mentions.map(object) : [];
     for (const mention of mentions) if (mention.key) text = text.replaceAll(str(mention.key), '@' + str(mention.name));
+    const names = mentions.map((m) => str(m.name));
+    const question = extractFeishuMentionQuestion({ text, mentions: names, chatType }).addressed;
+    // The listening allowlist grants no permission to answer questions or send cards.
+    if (!question && (!hooks.groupMessage || !proactiveChatIds.includes(chatId) || !msg.message_id || !text.trim()))
+      return {};
+    if (question && chatType === 'group' && (!chatId.startsWith('oc_') || !allowed(chatId))) throw new EventError(403);
     const claim = await hooks.claim(orgId, integrationId, eventId, type);
     if (!claim) return {};
     try {
-      await hooks.question({
-        occurredAt: new Date().toISOString(),
+      const occurred = new Date(Number(msg.create_time));
+      const input = {
+        occurredAt:
+          msg.create_time && Number.isFinite(occurred.getTime()) && !question
+            ? occurred.toISOString()
+            : new Date().toISOString(),
         orgId,
         integrationId,
         eventId,
         chatId,
-        chatType,
         senderOpenId,
         messageId: str(msg.message_id),
         text,
-        mentions: mentions.map((m) => str(m.name)),
-      });
+        mentions: names,
+      };
+      if (question) await hooks.question({ ...input, chatType });
+      else await hooks.groupMessage!({ ...input, mentionedBot: false });
     } catch {
       await hooks.release(orgId, integrationId, claim);
-      throw new EventError(503, '问答服务暂不可用');
+      throw new EventError(503, question ? '问答服务暂不可用' : '群消息接收暂不可用');
     }
   }
   return {};

@@ -74,7 +74,13 @@ function toDiscussionMessage(row: typeof discussionMessage.$inferSelect): Unifie
 }
 
 export interface ConnectInboxRepository {
-  recordProactiveSample?(orgId: string, integrationId: string, deliveryId: string, event: object): Promise<void>;
+  recordProactiveSample?(
+    orgId: string,
+    integrationId: string,
+    deliveryId: string,
+    event: object,
+    teamId?: string,
+  ): Promise<void>;
   proactiveSamples?(orgId: string, teamId: string, since: Date): Promise<{ at: string; event: unknown }[]>;
   /** Atomically inserts a delivery into webhook_inbox (`ON CONFLICT DO NOTHING`); returns `{ inserted: false }` on duplicate. */
   tryInsertInboxDelivery(input: {
@@ -143,12 +149,16 @@ export interface ConnectInboxRepository {
 
 export function createConnectInboxRepository(database: OrgScopedDatabaseService): ConnectInboxRepository {
   return {
-    async recordProactiveSample(orgId, integrationId, deliveryId, event) {
+    async recordProactiveSample(orgId, integrationId, deliveryId, event, teamId) {
       await database.withOrg(orgId, async (tx) => {
         await tx
           .update(webhookInbox)
           .set({
-            payloadSummary: sql`${webhookInbox.payloadSummary} || ${JSON.stringify({ proactive: event })}::jsonb`,
+            // A single Feishu delivery can feed several teams. Keep each replay sample isolated.
+            payloadSummary: teamId
+              ? sql`jsonb_set(${webhookInbox.payloadSummary}, '{proactiveTeams}',
+              coalesce(${webhookInbox.payloadSummary}->'proactiveTeams','{}'::jsonb) || ${JSON.stringify({ [teamId]: event })}::jsonb)`
+              : sql`${webhookInbox.payloadSummary} || ${JSON.stringify({ proactive: event })}::jsonb`,
           })
           .where(
             and(
@@ -160,15 +170,16 @@ export function createConnectInboxRepository(database: OrgScopedDatabaseService)
       });
     },
     proactiveSamples(orgId, teamId, since) {
+      const sample = sql<unknown>`coalesce(${webhookInbox.payloadSummary}->'proactiveTeams'->${teamId}::text, ${webhookInbox.payloadSummary}->'proactive')`;
       return database.withOrg(orgId, async (tx) => {
         const rows = await tx
-          .select({ at: webhookInbox.receivedAt, event: sql<unknown>`${webhookInbox.payloadSummary}->'proactive'` })
+          .select({ at: webhookInbox.receivedAt, event: sample })
           .from(webhookInbox)
           .where(
             and(
               eq(webhookInbox.orgId, orgId),
               gte(webhookInbox.receivedAt, since),
-              sql`${webhookInbox.payloadSummary}->'proactive'->>'teamId' = ${teamId}`,
+              sql`${sample}->>'teamId' = ${teamId}`,
             ),
           )
           .orderBy(desc(webhookInbox.receivedAt))

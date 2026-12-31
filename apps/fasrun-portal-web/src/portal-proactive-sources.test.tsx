@@ -25,7 +25,8 @@ const session: PortalAuthSession = {
 };
 const path = '/webhooks/alert/org_A/int_X';
 
-async function setup(canManage: boolean, bound = true) {
+async function setup(canManage: boolean, bound = true, appConnected = false) {
+  let groups: { chatId: string; enabled: boolean }[] = [];
   let registered = false;
   const writes = vi.fn();
   const get = <T,>(url: string) => {
@@ -33,12 +34,17 @@ async function setup(canManage: boolean, bound = true) {
       return Promise.resolve({
         github: false,
         jira: false,
-        feishu: false,
+        feishu: groups.some((g) => g.enabled),
         alert: registered,
         details: {
           github: { ready: false, reason: '缺少 GitHub 签名密钥' },
           jira: { ready: false, reason: '未关联当前团队或未绑定团队仓库' },
-          feishu: { ready: false, reason: '群消息主动监听入站将在下一步接入' },
+          feishu: {
+            appConnected,
+            groups,
+            ready: groups.some((g) => g.enabled),
+            reason: !appConnected ? '尚未连接飞书' : groups.length ? '' : '组织已连接飞书，但当前团队尚未绑定监听群聊',
+          },
           alert: registered
             ? { ready: true, webhookUrls: [{ name: '监控', repo, url: path }] }
             : { ready: false, reason: '尚未为当前团队仓库注册签名告警 Webhook' },
@@ -53,7 +59,10 @@ async function setup(canManage: boolean, bound = true) {
   };
   const write = <T,>(url: string, body: object, method: string) => {
     writes(url, body, method);
-    registered = true;
+    if (url.endsWith('feishu-groups')) {
+      const change = body as { chatId: string; enabled: boolean; remove?: boolean };
+      groups = change.remove ? [] : [change];
+    } else registered = true;
     return Promise.resolve({ id: 'int_X', healthStatus: 'healthy' } as T);
   };
   const props = await adminData(
@@ -97,7 +106,7 @@ async function setup(canManage: boolean, bound = true) {
 it.each([
   ['GitHub', '缺少 GitHub 签名密钥', 'integrations'],
   ['Jira', '未关联当前团队或未绑定团队仓库', 'integrations'],
-  ['飞书群', '群消息主动监听入站将在下一步接入', 'accounts'],
+  ['飞书群', '尚未连接飞书', 'accounts'],
   ['告警 Webhook', '尚未为当前团队仓库注册签名告警 Webhook', ''],
 ])('explains %s and limits integration setup by permission', async (label, reason, target) => {
   for (const canManage of [false, true]) {
@@ -105,6 +114,7 @@ it.each([
     try {
       await click(label);
       expect(el.textContent).toContain(reason);
+      if (label === '飞书群') expect(el.querySelector('input[name=chatId]')).toBeNull();
       if (!canManage) {
         expect(api?.createAlertWebhook).toBeUndefined();
         expect(el.textContent).toContain('请联系组织管理员');
@@ -148,6 +158,42 @@ it('registers a signed alert for the current team, reloads the open drawer and c
     expect(copy).toHaveBeenLastCalledWith(path);
   } finally {
     copy.mockRestore();
+    cleanup();
+  }
+});
+
+it('lets a team lead add, edit, pause and remove an observation-only Feishu listener', async () => {
+  const { el, click, cleanup, writes, notify } = await setup(false, true, true);
+  const chip = () => [...el.querySelectorAll('.pw-sources button')].find((b) => b.textContent?.includes('飞书群'));
+  const input = (name: string) => el.querySelector<HTMLInputElement>('input[name=' + name + ']')!;
+  try {
+    await click('飞书群');
+    expect(el.textContent).toContain('组织已连接飞书，但当前团队尚未绑定监听群聊');
+    expect(el.textContent).toContain('不会自动建单');
+    expect(el.textContent).not.toContain('other/api');
+    input('chatId').value = 'oc_engineering';
+    input('chatName').value = '研发群';
+    await click('保存监听群');
+    const url = '/api/orchestration/v1/proactive/feishu-groups';
+    const mapping = { teamId, chatId: 'oc_engineering', chatName: '研发群', repo, enabled: true };
+    expect(writes).toHaveBeenCalledWith(url, mapping, 'PUT');
+    expect(notify).toHaveBeenCalledWith('飞书监听群已保存', 'success');
+    expect(chip()?.textContent).toContain('已连接 · 仅观察');
+    expect(el.textContent).toContain('研发群');
+    await click('编辑');
+    expect(input('chatId').readOnly).toBe(true);
+    input('chatName').value = '值班群';
+    await click('保存监听群');
+    expect(el.textContent).toContain('值班群');
+    await click('停用');
+    expect(chip()?.textContent).toContain('未就绪');
+    await click('启用');
+    expect(chip()?.textContent).toContain('已连接 · 仅观察');
+    await click('移除');
+    expect(writes).toHaveBeenLastCalledWith(url, { teamId, chatId: mapping.chatId, remove: true }, 'PUT');
+    expect(chip()?.textContent).toContain('未就绪');
+    expect(el.textContent).not.toContain('值班群');
+  } finally {
     cleanup();
   }
 });

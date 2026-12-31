@@ -1,3 +1,4 @@
+import { FeishuGroupSettings } from './FeishuGroupSettings.js';
 import { useState } from 'react';
 import { Button, Input, Select, SlideOverDrawer } from '@fasrun/ui';
 import type { AutomationApi, Catalog } from './AutomationPanel.js';
@@ -114,7 +115,9 @@ export function EventSourceDrawer({
           </section>
         ))}
         {notice && <small role="status">{notice}</small>}
-        {source !== 'alert' ? (
+        {feishu && detail?.appConnected ? (
+          <FeishuGroupSettings groups={detail.groups ?? []} repos={repos} api={api} busy={busy} run={run} />
+        ) : source !== 'alert' ? (
           canConfigure ? (
             <a
               href={path}

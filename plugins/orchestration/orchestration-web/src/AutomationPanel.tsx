@@ -10,6 +10,7 @@ import { useEffect, useRef, useState } from 'react';
 import { Input, Button, Select, Dialog, Info, Plus, isSearchShortcut } from '@fasrun/ui';
 import type {
   ProactiveSources,
+  UpdateFeishuGroup,
   ScheduleRuleRecord,
   ScheduleTriggerOutcome,
   ProactiveRuleRecord,
@@ -56,6 +57,7 @@ export interface AutomationApi {
   label: (id: string) => string;
   admin: boolean;
   canCreate: boolean;
+  updateFeishuGroup?: (change: UpdateFeishuGroup) => Promise<unknown>;
   canManageIntegrations?: boolean;
   createAlertWebhook?: (payload: {
     name: string;

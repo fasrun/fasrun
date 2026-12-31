@@ -44,7 +44,11 @@ function cardFailure(error: unknown) {
 export interface RegisterFeishuInternalRoutesOptions {
   readonly internalToken: string;
   readonly connectionStatus?: (ref: FeishuConnectionRef) => { state: string; reason?: string };
-  readonly resolveAdapter: (orgId: string, integrationId: string) => Promise<FeishuConnectAdapter>;
+  readonly resolveAdapter: (
+    orgId: string,
+    integrationId: string,
+    verifyGroup?: boolean,
+  ) => Promise<FeishuConnectAdapter>;
   readonly handleQaEvent?: (event: FeishuMentionQuestionEvent) => Promise<FeishuQaHandlingResult>;
 }
 
@@ -59,6 +63,21 @@ export function registerFeishuInternalRoutes(
     if (!ref?.orgId || !ref.integrationId || !Number.isInteger(ref.version))
       throw new FasrunError(ErrorCodes.VALIDATION_FAILED, 'Invalid Feishu binding');
     return options.connectionStatus?.(ref) ?? { state: 'unavailable' };
+  });
+  server.post('/internal/connect/v1/feishu/group-members', async (request, reply) => {
+    verifyToken(request, options.internalToken);
+    const body = request.body as { orgId: string; integrationId: string; chatId: string };
+    if (!body?.orgId || !body.integrationId || !/^oc_[A-Za-z0-9_-]{4,128}$/.test(body.chatId))
+      return reply.code(400).send();
+    const adapter = await options.resolveAdapter(body.orgId, body.integrationId, true);
+    try {
+      const members = await adapter.listChatMembers?.(body.chatId);
+      if (!members?.length) return reply.code(403).send();
+      return { members };
+    } catch (error) {
+      if (error instanceof Error && error.message.includes('跨租户')) return reply.code(403).send();
+      return reply.code(502).send({ error: '无法核实飞书群成员' });
+    }
   });
   server.post('/internal/connect/v1/feishu/send-card', async (request, reply) => {
     verifyToken(request, options.internalToken);

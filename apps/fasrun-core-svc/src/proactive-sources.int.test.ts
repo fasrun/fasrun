@@ -1,4 +1,5 @@
-import { createHmac, randomBytes } from 'node:crypto';
+import Fastify from 'fastify';
+import { createHash, createHmac, randomBytes } from 'node:crypto';
 import { createServer, type AddressInfo } from 'node:net';
 import { fileURLToPath } from 'node:url';
 import {
@@ -10,6 +11,7 @@ import {
 } from '@fasrun/backend-defaults';
 import {
   createConnectStoreRepository,
+  createConnectInboxRepository,
   encryptSecretEnvelope,
   parseMasterKeyring,
 } from '@fasrun/plugin-connect-backend';
@@ -19,6 +21,7 @@ import {
   createRbacRepository,
   createIdentityDirectoryRepository,
 } from '@fasrun/plugin-identity-backend';
+import { createOrchestrationRepository } from '@fasrun/plugin-orchestration-backend';
 import { createKnowledgeRepository } from '@fasrun/plugin-knowledge-backend';
 import type { ProactiveSources } from '@fasrun/plugin-orchestration-common';
 import { createTestDatabase } from '@fasrun/test-utils';
@@ -27,7 +30,8 @@ import { pino } from 'pino';
 import { expect, inject, it } from 'vitest';
 import { createCoreHost } from './host.js';
 
-it('reports only signed, team-bound sources and accepts registered alert and cold-start Jira callbacks', async () => {
+it.each(['feishu', 'github-jira-alert'])('receives only verified team-bound events from %s', async (source) => {
+  const feishu = Fastify();
   const db = await createTestDatabase(inject('fasrunPostgres'));
   const pool = new pg.Pool({ connectionString: db.appUrl });
   let core: Backend | undefined, gateway: Backend | undefined;
@@ -135,6 +139,201 @@ it('reports only signed, team-bound sources and accepts registered alert and col
           ...(signed ? [encryptSecretEnvelope(parseMasterKeyring(master), 'webhook_secret', secret)] : []),
         ],
       });
+    if (source === 'feishu') {
+      const root = '/api/orchestration/v1/proactive/';
+      const server = core.server;
+      const chatId = 'oc_engineering',
+        openId = 'ou_dev',
+        appId = 'cli_org';
+      let members = [{ member_id: openId, tenant_key: 'acme' }];
+      feishu.post('/open-apis/auth/v3/tenant_access_token/internal', () => ({
+        code: 0,
+        tenant_access_token: 'test',
+        expire: 3600,
+      }));
+      feishu.get('/open-apis/im/v1/chats/' + chatId + '/members', () => ({
+        code: 0,
+        data: { items: members, has_more: false },
+      }));
+      const apiBaseUrl = await feishu.listen({ host: '127.0.0.1', port: 0 });
+      const put = (payload: object) =>
+        server.inject({ method: 'PUT', url: root + 'feishu-groups?teamId=' + teamId, headers, payload });
+      const mapping = { chatId, chatName: '研发群', teamId, repo, enabled: true };
+      expect((await sources()).details?.feishu?.appConnected).toBe(false);
+      expect((await put(mapping)).statusCode).toBe(422);
+      const app = await store.createIntegrationWithEnvelopes({
+        name: '组织飞书',
+        orgId,
+        provider: 'feishu',
+        scope: ['oc_questions'],
+        createdBy: memberId,
+        healthStatus: 'healthy',
+        config: { appId, apiBaseUrl, connectionMode: 'webhook' },
+        envelopes: [
+          encryptSecretEnvelope(parseMasterKeyring(master), 'app_secret', secret),
+          encryptSecretEnvelope(parseMasterKeyring(master), 'encrypt_key', secret),
+        ],
+      });
+      expect(await sources()).toMatchObject({ feishu: false, details: { feishu: { appConnected: true, groups: [] } } });
+      const other = await directory.createTeam({ orgId, name: '另一个团队', slug: 'other', createdBy: memberId });
+      const otherRepo = 'acme/other';
+      for (const [team, repository] of [
+        [teamId, repo],
+        [other.id, otherRepo],
+      ] as const)
+        await host.knowledgeService.upsertRepoSetting({
+          orgId,
+          actorId: memberId,
+          requestId: 'repo',
+          payload: { repo: repository, teamId: team, autonomyLevel: 'L1' },
+        });
+      expect((await put({ ...mapping, chatId: 'invalid' })).statusCode).toBe(422);
+      expect((await put({ ...mapping, teamId: other.id })).statusCode).toBe(403);
+      expect((await put({ ...mapping, repo: otherRepo })).statusCode).toBe(422);
+      expect((await put(mapping)).statusCode).toBe(422);
+      await directory.upsertExternalAccountLink({
+        orgId,
+        provider: 'feishu',
+        externalUserId: openId,
+        memberId,
+        status: 'linked',
+        createdBy: memberId,
+      });
+      const save = await put(mapping);
+      expect(save.statusCode, save.body).toBe(200);
+      expect((await put(mapping)).statusCode).toBe(200);
+      expect(await sources()).toMatchObject({ feishu: true, details: { feishu: { groups: [mapping] } } });
+      const second = await server.inject({
+        method: 'PUT',
+        url: root + 'feishu-groups',
+        headers,
+        payload: { ...mapping, teamId: other.id, repo: otherRepo },
+      });
+      expect(second.statusCode, second.body).toBe(200);
+      const draft = {
+        teamId,
+        projectId: '*',
+        name: '飞书群规则',
+        sourceSystem: 'feishu_group',
+        matchFields: { eventType: 'feishu_group_message' },
+      };
+      for (const scopeRefId of [orgId, teamId, other.id]) {
+        const policy = await server.inject({
+          method: 'PUT',
+          url: root + 'policy',
+          headers,
+          payload: {
+            scopeRefId,
+            scopeType: scopeRefId === orgId ? 'organization' : 'team',
+            mode: 'auto',
+            orgAdminConfirmed: true,
+            confirmReason: '测试自动接收',
+            ...(scopeRefId !== orgId ? { highConfidenceOnly: true } : {}),
+          },
+        });
+        expect(policy.statusCode, policy.body).toBe(200);
+        if (scopeRefId !== orgId) {
+          const rule = await server.inject({
+            method: 'POST',
+            url: root + 'rules',
+            headers,
+            payload: { ...draft, teamId: scopeRefId },
+          });
+          expect(rule.statusCode, rule.body).toBe(201);
+        }
+      }
+      const send = (id: string, chat = chatId, sender = 'user') => {
+        const payload = JSON.stringify({
+          header: { app_id: appId, event_id: id, event_type: 'im.message.receive_v1' },
+          event: {
+            sender: { sender_type: sender, sender_id: { open_id: openId } },
+            message: {
+              chat_id: chat,
+              chat_type: 'group',
+              message_type: 'text',
+              message_id: 'om_' + id,
+              content: JSON.stringify({ text: '主干构建失败\n错误日志' }),
+            },
+          },
+        });
+        const timestamp = String(Math.floor(Date.now() / 1000));
+        return connect.server.inject({
+          method: 'POST',
+          url: '/webhooks/feishu/' + orgId + '/' + app.id,
+          payload,
+          headers: {
+            'content-type': 'application/json',
+            'x-lark-request-timestamp': timestamp,
+            'x-lark-request-nonce': 'nonce',
+            'x-lark-signature': createHash('sha256')
+              .update(timestamp + 'nonce' + secret + payload)
+              .digest('hex'),
+          },
+        });
+      };
+      const list = async (team = teamId) =>
+        (await server.inject({ url: root + 'observations?teamId=' + team, headers })).json<{
+          items: { id: string }[];
+        }>().items;
+      expect(
+        (await server.inject({ method: 'POST', url: '/internal/entry/v1/feishu/group-signal', payload: {} }))
+          .statusCode,
+      ).not.toBe(200);
+      expect((await send('unknown', 'oc_other')).statusCode).toBe(200);
+      expect((await send('bot', chatId, 'app')).statusCode).toBe(200);
+      members.push({ member_id: 'ou_external', tenant_key: 'other' });
+      expect((await send('external')).statusCode).toBe(200);
+      expect(await list()).toEqual([]);
+      members = members.slice(0, 1);
+      const received = await send('human');
+      expect(received.statusCode, received.body).toBe(200);
+      expect((await send('human')).statusCode).toBe(200);
+      const rows = await list();
+      expect(rows).toMatchObject([
+        {
+          teamId,
+          status: 'pending',
+          sourceSystem: 'feishu_group',
+          title: '主干构建失败',
+          externalEventId: app.id + ':feishu_group:om_human',
+          degradedReason: 'feishu_observe_only',
+          convertedWorkId: null,
+          payload: { fields: { eventType: 'feishu_group_message', chatId, chatName: '研发群', senderOpenId: openId } },
+        },
+      ]);
+      expect(await list(other.id)).toMatchObject([{ teamId: other.id, status: 'pending', repo: otherRepo }]);
+      for (const team of [teamId, other.id]) {
+        const dry = await server.inject({
+          method: 'POST',
+          url: root + 'rules/dry-run',
+          headers,
+          payload: { ...draft, teamId: team },
+        });
+        expect(dry.json()).toMatchObject({ autoCount: 0, observationCount: 1, matchCount: 1 });
+      }
+      const works = createOrchestrationRepository(createDatabaseService(pool, 'orchestration'));
+      expect(await works.listWorks(orgId)).toHaveLength(0);
+      const samples = createConnectInboxRepository(createDatabaseService(pool, 'connect'));
+      expect(await samples.proactiveSamples!(orgId, other.id, new Date(0))).toMatchObject([
+        { event: { teamId: other.id, repo: otherRepo, sourceSystem: 'feishu_group' } },
+      ]);
+      const convert = await server.inject({
+        method: 'POST',
+        url: root + 'observations/' + rows[0]!.id + '/convert',
+        headers,
+        payload: { workType: 'bug' },
+      });
+      expect(convert.statusCode, convert.body).toBe(200);
+      expect(convert.json()).toMatchObject({ observation: { status: 'converted' }, work: { teamId, repo } });
+      expect((await put({ ...mapping, enabled: false })).statusCode).toBe(200);
+      expect((await sources()).feishu).toBe(false);
+      expect((await put({ teamId, chatId, remove: true })).statusCode).toBe(200);
+      expect((await sources()).details?.feishu?.groups).toEqual([]);
+      expect((await send('removed')).statusCode).toBe(200);
+      expect(await list()).toHaveLength(1);
+      expect(await list(other.id)).toHaveLength(2);
+      return;
+    }
     const unsigned = await create('unsigned', 'github', false);
     const signed = await create('signed', 'github', true);
     await create('jira-token', 'jira', false);
@@ -229,6 +428,7 @@ it('reports only signed, team-bound sources and accepts registered alert and col
       expect.objectContaining({ id, config: { provider: 'alert' } }),
     );
   } finally {
+    await feishu.close();
     await gateway?.stop();
     await core?.stop();
     await pool.end();

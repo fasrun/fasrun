@@ -5,8 +5,38 @@ import { WORK_TYPES, type WorkRecord } from './work.js';
 
 export const TEAM_ALL_PROJECTS_ID = '*';
 
+const chatId = z.string().regex(/^oc_[A-Za-z0-9_-]{4,128}$/);
+const teamId = z.string().min(1).max(128);
+export const ProactiveFeishuGroupSchema = z.strictObject({
+  chatId,
+  teamId,
+  chatName: z.string().trim().max(120).optional(),
+  repo: z.string().trim().min(1).max(256),
+  enabled: z.boolean(),
+});
+export type ProactiveFeishuGroup = z.infer<typeof ProactiveFeishuGroupSchema>;
+export const UpdateFeishuGroupSchema = z.union([
+  ProactiveFeishuGroupSchema,
+  z.strictObject({ chatId, teamId, remove: z.literal(true) }),
+]);
+export type UpdateFeishuGroup = z.infer<typeof UpdateFeishuGroupSchema>;
+export const FeishuGroupSignalSchema = z.strictObject({
+  orgId: z.string().min(1).max(128),
+  integrationId: z.string().min(1).max(128),
+  chatId,
+  eventId: z.string().min(1).max(200),
+  messageId: z.string().regex(/^[a-zA-Z0-9_-]{1,128}$/),
+  senderOpenId: z.string().min(1).max(128),
+  text: z.string(),
+  mentions: z.array(z.string()),
+  mentionedBot: z.literal(false),
+  occurredAt: z.string(),
+});
+
 export type ProactiveSource = 'github' | 'jira' | 'feishu' | 'alert';
 export interface ProactiveSourceDetail {
+  groups?: ProactiveFeishuGroup[];
+  appConnected?: boolean;
   ready: boolean;
   reason?: string;
   webhookUrls?: { name: string; repo?: string; url: string }[];

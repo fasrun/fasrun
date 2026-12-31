@@ -331,6 +331,7 @@ export async function adminData(
       const identity = '/api/identity/v1/service-accounts';
       const canManageIntegrations = permissions.has('integration.manage');
       const automation: Automation = {
+        updateFeishuGroup: (change) => write(orch + 'proactive/feishu-groups', { ...change, teamId }, 'PUT'),
         canManageIntegrations,
         ...(canManageIntegrations
           ? {

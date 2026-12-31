@@ -321,6 +321,7 @@ export interface IdentityDirectoryRepository extends LocalAdminRepository {
   updateMemberExternalSubject(orgId: string, memberId: string, externalSubject: string): Promise<Member | undefined>;
   findMemberByEmail(orgId: string, email: string): Promise<Member | undefined>;
   memberNames(orgId: string, ids?: readonly string[]): Promise<Map<string, string>>;
+  allActiveFeishuMembers(orgId: string, openIds: readonly string[]): Promise<boolean>;
   listMembers(orgId: string): Promise<readonly Member[]>;
   deactivateMember(orgId: string, memberId: string): Promise<Member | undefined>;
 
@@ -607,6 +608,27 @@ export function createIdentityDirectoryRepository(database: OrgScopedDatabaseSer
       });
     },
 
+    async allActiveFeishuMembers(orgId, openIds) {
+      if (!openIds.length) return false;
+      const l = externalAccountLink;
+      return database.withOrg(orgId, async (tx) => {
+        const rows = await tx
+          .select({ id: l.externalUserId })
+          .from(l)
+          .innerJoin(member, and(eq(l.memberId, member.id), eq(l.orgId, member.orgId)))
+          .where(
+            and(
+              eq(l.orgId, orgId),
+              eq(l.provider, 'feishu'),
+              eq(l.status, 'linked'),
+              inArray(l.externalUserId, openIds),
+              isNull(member.deactivatedAt),
+              eq(member.suspended, false),
+            ),
+          );
+        return new Set(rows.map((r) => r.id)).size === new Set(openIds).size;
+      });
+    },
     async listMembers(orgId) {
       return database.withOrg(orgId, async (tx) => {
         const rows = await tx.select().from(member).where(eq(member.orgId, orgId));

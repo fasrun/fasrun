@@ -98,6 +98,7 @@ export interface ConnectStoreRepository {
     enable: boolean,
     replacement?: EncryptedSecretEnvelopePayload & { version: number },
   ): Promise<boolean>;
+  saveFeishuGroups(item: ExternalIntegration, groups: readonly object[]): Promise<boolean>;
   saveMappings(orgId: string, id: string, mappings: ConnectorMappings): Promise<boolean>;
   rotateSecret(orgId: string, id: string, env: EncryptedSecretEnvelopePayload, version: number): Promise<boolean>;
   rememberProbeRepository(item: ExternalIntegration, repo: string): Promise<void>;
@@ -333,6 +334,30 @@ export function createConnectStoreRepository(database: OrgScopedDatabaseService)
           if (!changed.length) throw new FasrunError(ErrorCodes.CONFLICT, 'Credential version changed');
         }
         return true;
+      });
+    },
+    async saveFeishuGroups(item, groups) {
+      return database.withOrg(item.orgId, async (tx) => {
+        const i = externalIntegration;
+        const rows = await tx
+          .update(i)
+          .set({
+            config: sql`${i.config} || ${JSON.stringify({ proactiveGroups: groups })}::jsonb`,
+            updatedAt: new Date(),
+            version: item.version + 1,
+          })
+          .where(
+            and(
+              eq(i.orgId, item.orgId),
+              eq(i.id, item.id),
+              eq(i.provider, 'feishu'),
+              eq(i.version, item.version),
+              isNull(i.disabledAt),
+              eq(i.healthStatus, 'healthy'),
+            ),
+          )
+          .returning({ id: i.id });
+        return rows.length === 1;
       });
     },
     async saveMappings(orgId, id, mappings) {

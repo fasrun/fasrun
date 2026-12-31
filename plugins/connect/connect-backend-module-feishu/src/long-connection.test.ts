@@ -15,6 +15,7 @@ function setup() {
   const onEvent = vi.fn(),
     warn = vi.fn(),
     action = vi.fn().mockResolvedValue(answer),
+    groupMessage = vi.fn(),
     question = vi.fn();
   const start = vi.fn(),
     close = vi.fn();
@@ -22,7 +23,7 @@ function setup() {
   const factory = vi.fn<FeishuSocketFactory>().mockResolvedValue({ start, close, state });
   const manager = createFeishuConnectionManager({
     list,
-    credentials: () => Promise.resolve(credentials),
+    credentials: () => Promise.resolve({ ...credentials, proactiveChatIds: ['oc_watched', 'oc_allowed'] }),
     active: () => Promise.resolve(true),
     warn,
     onEvent,
@@ -39,11 +40,12 @@ function setup() {
         return Promise.resolve();
       },
       action,
+      groupMessage,
       question,
     },
   });
   manager.start();
-  return { list, manager, warn, start, close, factory, action, question, state, onEvent };
+  return { list, manager, warn, start, close, factory, action, groupMessage, question, state, onEvent };
 }
 afterEach(() => vi.useRealTimers());
 
@@ -87,7 +89,7 @@ it('starts once, hot swaps versions, rejects obsolete listeners, retries termina
 });
 
 it('uses the SDK dispatcher for v2 callbacks, returns the updated card, and deduplicates both event types through the inbox', async () => {
-  const { manager, factory, question, action, warn, onEvent } = setup();
+  const { manager, factory, question, groupMessage, action, warn, onEvent } = setup();
   try {
     await manager.refresh();
     const dispatcher = await createEventDispatcher(factory.mock.calls[0]![1]);
@@ -129,6 +131,29 @@ it('uses the SDK dispatcher for v2 callbacks, returns the updated card, and dedu
     expect(question).toHaveBeenCalledExactlyOnceWith(
       expect.objectContaining({ text: '@Fasrun 问题', chatId: 'oc_allowed', senderOpenId: 'ou_a' }),
     );
+    expect(groupMessage).not.toHaveBeenCalled();
+    const signal = (chat_id: string, sender_type = 'user', chat_type = 'group') =>
+      invoke('im.message.receive_v1', chat_type + '-signal', {
+        sender: { sender_type, sender_id: { open_id: 'ou_a' } },
+        message: {
+          chat_id,
+          chat_type,
+          message_id: 'om_2',
+          message_type: 'text',
+          content: '{"text":"构建失败"}',
+        },
+      });
+    await signal('oc_other');
+    await signal('oc_watched', 'app');
+    await signal('oc_watched', 'user', 'p2p');
+    expect(groupMessage).not.toHaveBeenCalled();
+    expect(question).toHaveBeenCalledTimes(2);
+    expect(question).toHaveBeenLastCalledWith(expect.objectContaining({ chatType: 'p2p' }));
+    await Promise.all([signal('oc_watched'), signal('oc_watched')]);
+    expect(groupMessage).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({ chatId: 'oc_watched', text: '构建失败', messageId: 'om_2', mentionedBot: false }),
+    );
+    expect(question).toHaveBeenCalledTimes(2);
   } finally {
     manager.stop();
   }

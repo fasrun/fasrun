@@ -70,7 +70,10 @@ function toObservation(row: typeof proactiveObservation.$inferSelect): Proactive
     ruleId: row.ruleId,
     ruleName: row.ruleName,
     sourceSystem: row.sourceSystem,
-    externalEventId: row.externalEventId,
+    externalEventId:
+      row.sourceSystem === 'feishu_group' && typeof row.payload.providerEventId === 'string'
+        ? row.payload.providerEventId
+        : row.externalEventId,
     repo: row.repo,
     title: row.title,
     predictedProcessTemplateId: row.predictedProcessTemplateId,

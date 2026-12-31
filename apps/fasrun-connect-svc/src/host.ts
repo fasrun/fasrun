@@ -171,7 +171,18 @@ export function createConnectHost(options: ConnectHostOptions = {}): ConnectHost
       internalToken,
       keyring,
     });
-    const resolveFeishuAdapter = async (orgId: string, integrationId: string) => {
+    function listeningChats(config: Readonly<Record<string, unknown>>): string[] {
+      const groups: unknown[] = Array.isArray(config.proactiveGroups) ? config.proactiveGroups : [];
+      return groups.flatMap((row) => {
+        const group = row as { chatId?: unknown; enabled?: unknown } | null;
+        return group?.enabled === true &&
+          typeof group.chatId === 'string' &&
+          /^oc_[A-Za-z0-9_-]{4,128}$/.test(group.chatId)
+          ? [group.chatId]
+          : [];
+      });
+    }
+    const resolveFeishuAdapter = async (orgId: string, integrationId: string, verifyGroup = false) => {
       const [integration, envelopes] = await Promise.all([
         coreStore.getIntegration(orgId, integrationId),
         coreStore.listEnvelopes(orgId, integrationId),
@@ -202,7 +213,7 @@ export function createConnectHost(options: ConnectHostOptions = {}): ConnectHost
         async listChatMembers(chatId: string) {
           if (
             !chatId.startsWith('oc_') ||
-            (restricted && !integration.scope.includes(chatId)) ||
+            (!verifyGroup && restricted && !integration.scope.includes(chatId)) ||
             !adapter.listChatMembers
           )
             throw new FasrunError(ErrorCodes.FORBIDDEN, 'Invalid Feishu chat');
@@ -278,6 +289,16 @@ export function createConnectHost(options: ConnectHostOptions = {}): ConnectHost
         return response.json();
       },
       question: (event) => feishuQaHandler.handleMentionQuestion(event),
+      async groupMessage(input) {
+        const response = await fetch(new URL('/internal/entry/v1/feishu/group-signal', coreUrl), {
+          method: 'POST',
+          redirect: 'error',
+          headers: { 'content-type': 'application/json', [FEISHU_INTERNAL_TOKEN_HEADER]: internalToken },
+          body: JSON.stringify(input),
+          signal: AbortSignal.timeout(30000),
+        });
+        if (!response.ok) throw Error('群消息接收失败');
+      },
     };
     async function binding(ref: FeishuConnectionRef) {
       const integration = await coreStore.getIntegration(ref.orgId, ref.integrationId);
@@ -321,6 +342,7 @@ export function createConnectHost(options: ConnectHostOptions = {}): ConnectHost
           appSecret: decryptSecretEnvelope(keyring, secret),
           international: integration.config.apiBaseUrl === 'https://open.larksuite.com',
           scope: integration.scope,
+          proactiveChatIds: listeningChats(integration.config),
         };
       },
     });
@@ -355,6 +377,7 @@ export function createConnectHost(options: ConnectHostOptions = {}): ConnectHost
           return {
             appId: integration.config.appId,
             scope: integration.scope,
+            proactiveChatIds: listeningChats(integration.config),
             verificationToken: secret('verification_token'),
             encryptKey: secret('encrypt_key'),
           };

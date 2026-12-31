@@ -10,6 +10,7 @@ interface Credentials {
   appId: string;
   appSecret: string;
   scope: readonly string[];
+  proactiveChatIds?: readonly string[];
   international: boolean;
 }
 
@@ -132,10 +133,17 @@ export function createFeishuConnectionManager(options: ManagerOptions) {
       if (data.app_id !== appId || !current(slot) || slot.failure || !(await options.active(ref)) || !current(slot))
         throw Error('Inactive Feishu binding');
       options.onEvent?.(type, ref);
-      return dispatchFeishuEvent(options.hooks, ref.orgId, ref.integrationId, scope, {
-        header: { event_type: type, event_id: data.event_id },
-        event: data,
-      });
+      return dispatchFeishuEvent(
+        options.hooks,
+        ref.orgId,
+        ref.integrationId,
+        scope,
+        {
+          header: { event_type: type, event_id: data.event_id },
+          event: data,
+        },
+        credentials.proactiveChatIds,
+      );
     }
     try {
       const socket = await (options.factory ?? openSocket)(credentials, (type, data) => {

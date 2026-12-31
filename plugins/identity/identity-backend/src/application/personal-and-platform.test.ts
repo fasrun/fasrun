@@ -88,6 +88,7 @@ function createInMemoryStores() {
   });
 
   const directoryRepository: IdentityDirectoryRepository = {
+    allActiveFeishuMembers: vi.fn(),
     memberNames: vi.fn(),
     updateTeam: vi.fn(),
     deactivateTeam: vi.fn(),

@@ -1,6 +1,7 @@
 // Proactive work rules, three-tier reception mode (off/observe/auto), org ceiling enforcement,
 // org-admin auto-mode confirmation + audit, pending-decision limit pause, and observation triage closure
 // (SF-9 T003, D-3, R-orchestration-011, TC-ORCHESTRATION-011).
+import { createHash } from 'node:crypto';
 import type { AuditService } from '@fasrun/backend-plugin-api';
 import { ErrorCodes, FasrunError } from '@fasrun/contracts-core';
 import type { TeamPendingCapacityResult, WorkTriggerSource } from '@fasrun/plugin-entry-common';
@@ -236,7 +237,16 @@ export function createProactiveWorkService(options: CreateProactiveWorkServiceOp
     const resolvedProjectId = matched.projectId === TEAM_ALL_PROJECTS_ID ? boundProject : matched.projectId;
     const sourceEventKey = 'proactive:' + payload.sourceSystem + ':' + payload.externalEventId;
     const previous = await store.orchestrationRepository.findWorkBySourceEventKey(orgId, sourceEventKey);
-    const existing = await rulesRepo.getObservationByEvent(orgId, payload.sourceSystem, payload.externalEventId);
+    // The database key is unique across the organization. Scope it per team,
+    // keeping the provider's event id intact for callers and dry-run deduplication.
+    const observationKey =
+      payload.sourceSystem === 'feishu_group' && payload.fields.eventType === 'feishu_group_message'
+        ? 'feishu:' +
+          createHash('sha256')
+            .update(JSON.stringify([payload.teamId, payload.externalEventId]))
+            .digest('hex')
+        : payload.externalEventId;
+    const existing = await rulesRepo.getObservationByEvent(orgId, payload.sourceSystem, observationKey);
     if (
       (existing &&
         (existing.teamId !== payload.teamId ||
@@ -287,6 +297,7 @@ export function createProactiveWorkService(options: CreateProactiveWorkServiceOp
       teamPolicy,
       effectiveMode,
       sourceEventKey,
+      observationKey,
       existing,
       processTemplateId,
       fingerprint,
@@ -771,6 +782,7 @@ export function createProactiveWorkService(options: CreateProactiveWorkServiceOp
           teamPolicy,
           effectiveMode,
           sourceEventKey,
+          observationKey,
           existing,
           processTemplateId,
           fingerprint,
@@ -799,6 +811,7 @@ export function createProactiveWorkService(options: CreateProactiveWorkServiceOp
           : undefined;
         const confidence = triage?.confidence ?? payload.confidence;
         const snapshot = {
+          ...(observationKey !== payload.externalEventId ? { providerEventId: payload.externalEventId } : {}),
           labels: payload.labels,
           fields: payload.fields,
           projectId: resolvedProjectId,
@@ -825,7 +838,7 @@ export function createProactiveWorkService(options: CreateProactiveWorkServiceOp
                 degradedReason,
                 ruleName: matched.name,
                 sourceSystem: payload.sourceSystem,
-                externalEventId: payload.externalEventId,
+                externalEventId: observationKey,
                 repo: payload.repo,
                 title: payload.title,
                 predictedProcessTemplateId: processTemplateId,

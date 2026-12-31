@@ -27,6 +27,7 @@ import type {
   ProactiveObservationStatus,
   ProactiveCalibrationSummary,
   ProactiveSources,
+  UpdateFeishuGroup,
   ProactiveOrganizationSummary,
   ProactiveDryRun,
   ProactivePolicyRecord,
@@ -234,6 +235,12 @@ export interface ProactiveWorkService {
   dryRun(orgId: string, draft: CreateProactiveRulePayload): Promise<ProactiveDryRun>;
   organizationSummary(orgId: string, actorId: string): Promise<ProactiveOrganizationSummary>;
   emergencyStop(orgId: string, actorId: string, requestId: string): Promise<ProactivePolicyRecord>;
+  updateFeishuGroup?(input: {
+    orgId: string;
+    actorId: string;
+    requestId: string;
+    change: UpdateFeishuGroup;
+  }): Promise<void>;
   teamSources(orgId: string, teamId: string): Promise<ProactiveSources>;
   deleteRule(input: { orgId: string; ruleId: string; actorId: string; requestId: string }): Promise<void>;
   listPolicies(orgId: string): Promise<readonly ProactivePolicyRecord[]>;

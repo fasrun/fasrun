@@ -8,6 +8,7 @@ import {
   EvaluateProactiveEventInputSchema,
   IgnoreProactiveObservationInputSchema,
   PROACTIVE_OBSERVATION_STATUSES,
+  UpdateFeishuGroupSchema,
   UpdateProactiveRuleInputSchema,
   UpsertProactivePolicyInputSchema,
   type ProactiveObservationStatus,
@@ -90,6 +91,38 @@ export function registerProactiveWorkRoutes(
       },
     });
   }
+  server.put(
+    prefix + '/proactive/feishu-groups',
+    {
+      config: {
+        fasrunAuth: {
+          permission: 'automation.manage',
+          risk: { readOnly: false, destructive: false, idempotent: true },
+          summary: 'Manage the team Feishu observation allowlist',
+        },
+      },
+    },
+    async (request, reply) => {
+      const p = request.fasrunPrincipal;
+      if (!p) return reply.code(401).send();
+      if (!svc.updateFeishuGroup) return reply.code(503).send();
+      try {
+        const change = UpdateFeishuGroupSchema.parse(request.body);
+        const scope = await managementScope(request, options);
+        if (scope.forbidden || !scope.includes(change) || !(await scope.write('automation.manage', change.teamId)))
+          return reply.code(403).send();
+        await svc.updateFeishuGroup({
+          orgId: p.orgId,
+          actorId: p.memberId ?? p.principalId,
+          requestId: String(request.id),
+          change,
+        });
+        return reply.send({ ok: true });
+      } catch (error) {
+        return sendProactiveError(reply, error);
+      }
+    },
+  );
   server.get(
     prefix + '/proactive/sources',
     {

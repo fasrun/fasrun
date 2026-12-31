@@ -1,4 +1,5 @@
-import { proactiveSources } from './proactive-sources.js';
+import { FeishuGroupSignalSchema } from '@fasrun/plugin-orchestration-common';
+import { feishuGroups, proactiveSources } from './proactive-sources.js';
 import { diagnoseProactive } from './proactive-triage.js';
 import { TEAM_ALL_PROJECTS_ID, type EvaluateProactiveEventPayload } from '@fasrun/plugin-orchestration-common';
 import { activeGithubGrants } from '@fasrun/plugin-connect-backend';
@@ -1579,6 +1580,29 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
       return;
     return integration;
   }
+  async function verifiedChat(orgId: string, integrationId: string, chatId: string, sender?: string) {
+    if (!connectGatewayUrl || !internalToken) return false;
+    const response = await fetch(new URL('/internal/connect/v1/feishu/group-members', connectGatewayUrl), {
+      method: 'POST',
+      redirect: 'error',
+      signal: AbortSignal.timeout(12000),
+      headers: { 'content-type': 'application/json', 'x-fasrun-internal-token': internalToken },
+      body: JSON.stringify({ orgId, integrationId, chatId }),
+    });
+    if (response.status === 403) return false;
+    if (!response.ok)
+      throw new FasrunError(ErrorCodes.VALIDATION_FAILED, '无法核实群成员，请检查飞书机器人入群状态和群成员读取权限');
+    const { members } = (await response.json()) as { members: string[] };
+    if (
+      !Array.isArray(members) ||
+      !members.length ||
+      members.some((m) => typeof m !== 'string' || !m) ||
+      (sender && !members.includes(sender))
+    )
+      return false;
+    return identityDirectoryRepo.allActiveFeishuMembers(orgId, members);
+  }
+
   async function feishuRecipient(org: string, member: string) {
     const integration = await feishuIntegration(org);
     if (!integration) return;
@@ -4069,7 +4093,7 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
           settings.filter((s) => s.teamId === teamId).map((s) => s.repo),
           new Map(caches.map((c) => [c.repo, c.parsedSummary.integrationId])),
           integrations,
-          !!feishu,
+          feishu,
         );
       },
       async authorized(orgId, teamId, principalId, requestId, recordId) {
@@ -4147,6 +4171,36 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
   }
   const proactiveWorkService: ProactiveWorkService = {
     ...proactiveService,
+    async updateFeishuGroup({ orgId, actorId, requestId, change }) {
+      const { teamId, chatId } = change;
+      const app = await feishuIntegration(orgId);
+      if (!app) throw new FasrunError(ErrorCodes.VALIDATION_FAILED, '尚未连接飞书');
+      if (!(await identityDirectoryRepo.listTeams(orgId)).some((t) => t.id === teamId && !t.deactivatedAt))
+        throw new FasrunError(ErrorCodes.FORBIDDEN, '团队不可用');
+      if (!('remove' in change)) {
+        if ((await knowledgeRepo.getRepoSetting(orgId, change.repo))?.teamId !== teamId)
+          throw new FasrunError(ErrorCodes.VALIDATION_FAILED, '请选择当前团队的仓库');
+        if (change.enabled && !(await verifiedChat(orgId, app.id, chatId)))
+          throw new FasrunError(
+            ErrorCodes.VALIDATION_FAILED,
+            '请确认群成员均已绑定本组织的有效飞书账号，且群内没有外部租户成员',
+          );
+      }
+      const groups = feishuGroups(app).filter((g) => g.teamId !== teamId || g.chatId !== chatId);
+      if (!('remove' in change)) groups.push(change);
+      await withOrganizationLock(connectDb, orgId, 'feishu-groups:' + app.id, async (db) => {
+        if (!(await createConnectStoreRepository(db('connect')).saveFeishuGroups(app, groups)))
+          throw new FasrunError(ErrorCodes.CONFLICT, '飞书监听配置已更新，请刷新后重试');
+        await audit.record({ orgId, actorId, requestId }, 'orchestration.proactive.feishu_groups_updated', {
+          integrationId: app.id,
+          teamId,
+          chatId,
+          ...('remove' in change
+            ? { action: 'remove' }
+            : { action: 'upsert', repo: change.repo, enabled: change.enabled }),
+        });
+      });
+    },
     async seedTeamPresets(input) {
       if (!(await identityDirectoryRepo.listTeams(input.orgId)).some((t) => t.id === input.teamId && !t.deactivatedAt))
         throw new FasrunError(ErrorCodes.FORBIDDEN, '团队不可用');
@@ -6797,6 +6851,63 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
           if (refs.length && (await isOrganizationActive(orgId))) items.push(...refs);
         }
         return { items };
+      },
+    );
+    assembled.server.post(
+      '/internal/entry/v1/feishu/group-signal',
+      { config: internalAssistantRouteConfig },
+      async (request, reply) => {
+        verifyInternalHeader(request.headers['x-fasrun-internal-token']);
+        const parsed = FeishuGroupSignalSchema.safeParse(request.body);
+        if (!parsed.success) return reply.code(400).send();
+        const { orgId, integrationId, chatId, eventId, messageId, senderOpenId, text } = parsed.data;
+        const unmatched = { decision: 'unmatched' };
+        if (!(await isOrganizationActive(orgId))) return unmatched;
+        const app = await feishuIntegration(orgId);
+        if (!app || app.id !== integrationId) return unmatched;
+        const targets = feishuGroups(app).filter((g) => g.enabled && g.chatId === chatId);
+        const bodyText = Array.from(text.trim()).slice(0, 4000).join('');
+        if (!targets.length || !bodyText || !(await verifiedChat(orgId, integrationId, chatId, senderOpenId)))
+          return unmatched;
+        // Membership verification is remote. Recheck the binding before using its result.
+        const current = await feishuIntegration(orgId);
+        if (current?.id !== app.id || current.version !== app.version) return unmatched;
+        const teams = await identityDirectoryRepo.listTeams(orgId);
+        const title = Array.from(
+          bodyText
+            .split(/[\r\n]/, 1)[0]!
+            .replace(/[\p{Cc}\p{Cf}]/gu, ' ')
+            .trim(),
+        )
+          .slice(0, 120)
+          .join('');
+        if (!title) return unmatched;
+        let decision = 'unmatched';
+        for (const { repo, teamId, chatName } of targets) {
+          if (!teams.some((t) => t.id === teamId && !t.deactivatedAt)) continue;
+          const setting = await knowledgeRepo.getRepoSetting(orgId, repo);
+          if (setting?.teamId !== teamId) continue;
+          const payload: EvaluateProactiveEventPayload = {
+            sourceSystem: 'feishu_group',
+            teamId,
+            repo,
+            projectId: setting.id,
+            externalEventId: integrationId + ':feishu_group:' + messageId,
+            title,
+            fields: { eventType: 'feishu_group_message', chatId, chatName: chatName ?? '', messageId, senderOpenId },
+            labels: [],
+            confidence: 'medium',
+          };
+          // Dry-run uses only normalized fields, never the full chat body.
+          await inbox.recordProactiveSample!(orgId, integrationId, eventId, payload, teamId);
+          const result = await proactiveWorkService.evaluateIncomingEvent({
+            orgId,
+            requestId: eventId,
+            payload: { ...payload, bodyText },
+          });
+          if (decision !== 'observed') decision = result.decision;
+        }
+        return { decision };
       },
     );
     assembled.server.post(
