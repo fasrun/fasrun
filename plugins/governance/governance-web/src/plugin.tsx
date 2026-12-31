@@ -28,7 +28,7 @@ export function createGovernanceWebPlugin(options: CreateGovernanceWebPluginOpti
         id: 'governance.nav.admin.plugins',
         surface: 'admin',
         group: 'main',
-        label: '适配器',
+        label: '扩展插件',
         path: '/admin/plugins',
         order: 45,
         requiredPermissions: ['plugin.view'],
@@ -41,12 +41,13 @@ export function createGovernanceWebPlugin(options: CreateGovernanceWebPluginOpti
         id: 'governance.page.admin.plugins',
         surface: 'admin',
         path: '/admin/plugins',
-        title: '适配器',
+        title: '扩展插件',
         requiredPermissions: ['plugin.view'],
         render: (ctx) => (
           <AdminPluginsPage
             {...(options.getPluginsProps?.() ?? {})}
-            currentActorName={ctx.memberDisplayName}
+            onNavigate={(path) => ctx.navigate(path)}
+            canRequest={ctx.effectivePermissions.has('plugin.request')}
             canSecurityReview={ctx.effectivePermissions.has('plugin.security_review')}
             canApprove={ctx.effectivePermissions.has('plugin.approve')}
           />

@@ -541,14 +541,16 @@ describe('SF-9 T010: M5 Full-Chain End-to-End Acceptance across all 8 P3 Use Cas
       ).statusCode,
     ).toBe(200);
 
-    // Cross-org RLS: Org B sees 0 plugins
+    // Cross-org RLS: Org B sees only its own built-ins
     const orgBPlugins = await server.inject({
       method: 'GET',
       url: '/api/governance/v1/plugins',
       headers: { authorization: 'Bearer tok-orgb-admin' },
     });
     expect(orgBPlugins.statusCode).toBe(200);
-    expect(orgBPlugins.json<{ items: unknown[] }>().items).toHaveLength(0);
+    expect(
+      orgBPlugins.json<{ items: { manifest: { builtIn?: boolean } }[] }>().items.every((p) => p.manifest.builtIn),
+    ).toBe(true);
 
     // 11 platform services isolation (zero-plaintext secret ref, egress whitelist block) + upgrade failure auto-rollback
     const rtSha = computeContentSha256(Buffer.from('xinghe-scorecard-v1', 'utf8'));

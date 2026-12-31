@@ -10,8 +10,9 @@ import type {
 import type {
   BudgetPolicyView,
   GovernanceAuditEventView,
-  InstalledPluginView,
-  PluginReviewRequestView,
+  AdminPluginsPageProps,
+  PluginInstallationRecord,
+  PluginReviewRequestRecord,
 } from '@fasrun/plugin-governance-web';
 import type { InsightTracesStateSnapshot } from '@fasrun/plugin-insight-web';
 
@@ -74,7 +75,7 @@ export interface AdminData {
   events?: GovernanceAuditEventView[];
   proactive?: AdminProactiveWorkPageProps;
   merge?: AdminMergeRulesPageProps;
-  plugins?: InstalledPluginView[];
+  plugins?: AdminPluginsPageProps;
 }
 
 function adminScope(session: PortalAuthSession, get: Get) {
@@ -142,43 +143,15 @@ export async function searchTraces(
 }
 // Fetch once per scope refresh. Navigation and the corresponding pages use the same records.
 export async function adminLists(session: PortalAuthSession, get: Get) {
-  const { governance, list } = adminScope(session, get);
+  const { list } = adminScope(session, get);
   const permissions = new Set(session.permissions);
-  async function loadReviews(): Promise<PluginReviewRequestView[]> {
-    const requests = await list<
-      PluginReviewRequestView & {
-        orgId: string;
-        pluginName: string;
-        createdAt: string;
-        artifactRef: string;
-        kind: PluginReviewRequestView['action'];
-        source: PluginReviewRequestView['sourceKind'];
-      }
-    >(governance + 'plugins/requests');
-    return requests.map((r) => ({
-      ...r,
-      pluginId: r.pluginName,
-      displayName: r.pluginName,
-      requestedAt: r.createdAt,
-      sourceRef: r.artifactRef,
-      sourceKind: r.source,
-      action: r.kind,
-      existingPermissions: [],
-      addedPermissions: [],
-      contractTestReport: r.contractTestReport ?? { passed: false, passedCount: 0, totalCount: 0 },
-    }));
-  }
-  const [traces, templates, requests] = await Promise.all([
+  const [traces, templates] = await Promise.all([
     permissions.has('observe.view') ? searchTraces(session, get).catch(() => undefined) : undefined,
     permissions.has('env_template.manage') || permissions.has('member.manage')
       ? list<EnvTemplateAdminItem & { orgId: string }>('/api/entry/v1/admin-templates').catch(() => undefined)
       : undefined,
-    permissions.has('plugin.request') &&
-    (permissions.has('plugin.approve') || permissions.has('plugin.security_review') || permissions.has('plugin.view'))
-      ? loadReviews().catch(() => undefined)
-      : undefined,
   ]);
-  return { traces, templates, requests };
+  return { traces, templates };
 }
 
 const baseDirectory = '/api/identity/v1/';
@@ -240,7 +213,7 @@ export async function adminData(
   get: Get,
   write: Write,
 ): Promise<AdminData> {
-  const { orgId, teamId, label, team, governance, orch, list } = adminScope(session, get);
+  const { orgId, teamId, label, team, teams, governance, orch, list } = adminScope(session, get);
   switch (path) {
     case '/admin/accounts':
       // Account settings are independent of the directory, invitations and service accounts.
@@ -460,34 +433,40 @@ export async function adminData(
       };
     }
     case '/admin/plugins': {
-      if (
-        !permissions.has('work.view') ||
-        (!permissions.has('plugin.approve') &&
-          !permissions.has('plugin.security_review') &&
-          !permissions.has('plugin.view'))
-      )
-        break;
-      const rows = await list<
-        InstalledPluginView & {
-          orgId: string;
-          pluginName: string;
-          status: InstalledPluginView['lifecycleState'];
-          grantedPermissions: InstalledPluginView['permissionGrants'];
-        }
-      >(governance + 'plugins');
+      if (!['plugin.approve', 'plugin.request', 'plugin.security_review'].some((k) => permissions.has(k))) break;
+      const root = governance + 'plugins';
+      const [items, initialRequests] = await Promise.all([
+        list<PluginInstallationRecord>(root),
+        list<PluginReviewRequestRecord>(root + '/requests'),
+      ]);
       return {
-        plugins: rows.map((r) => ({
-          ...r,
-          pluginId: r.pluginName,
-          displayName: r.pluginName,
-          lifecycleState: r.status,
-          permissionGrants: r.grantedPermissions,
-          capabilities: [],
-          outboundDomains: [],
-          customPermissions: [],
-          configSchema: [],
-          configValuesByScope: { organization: {}, team: {}, project: {} },
-        })),
+        plugins: {
+          orgId,
+          teams,
+          items,
+          initialRequests,
+          api: {
+            catalog: async () =>
+              (
+                await get<{ items: Awaited<ReturnType<NonNullable<AdminPluginsPageProps['api']>['catalog']>> }>(
+                  root + '/catalog',
+                )
+              ).items,
+            submit: async (body) =>
+              (await write<{ request: PluginReviewRequestRecord }>(root + '/requests', body, 'POST')).request,
+            transition: async (id, action) =>
+              (
+                await write<{ installation: PluginInstallationRecord }>(
+                  root + '/' + encodeURIComponent(id) + '/lifecycle',
+                  { action },
+                  'POST',
+                )
+              ).installation,
+            config: (id, params) =>
+              get(root + '/' + encodeURIComponent(id) + '/config' + (params.size ? '?' + params.toString() : '')),
+            save: (id, body) => write(root + '/' + encodeURIComponent(id) + '/config', body, 'PUT'),
+          },
+        },
       };
     }
   }

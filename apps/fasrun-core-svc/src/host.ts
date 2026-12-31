@@ -72,6 +72,7 @@ import {
   parseAndValidateFasfile,
 } from '@fasrun/plugin-spec-common';
 import {
+  deliveryContext,
   mayContinueTask,
   approvalAssignees,
   parseSpecTaskChecklist,
@@ -241,6 +242,7 @@ import {
   registerGovernanceRoutes,
   type GovernanceCostSourceFn,
 } from '@fasrun/plugin-governance-backend';
+import type { PluginReviewRequestRecord } from '@fasrun/plugin-governance-common';
 import type {
   BudgetEvaluator,
   GovernanceAuditQueryService,
@@ -1480,7 +1482,7 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
           orgId,
           { createEnvironmentRepository, createGovernanceRepository },
           limit,
-        );
+        ).then(() => pluginGovernanceService.seedBuiltInPlugins(orgId));
   async function candidateOrgs() {
     const tenants = options.listCandidateOrgIds
       ? await options.listCandidateOrgIds()
@@ -1996,6 +1998,9 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
   async function allowedInScope(
     request: FastifyRequest,
     permission:
+      | 'plugin.approve'
+      | 'plugin.security_review'
+      | 'plugin.request'
       | 'automation.manage'
       | 'knowledge.edit'
       | 'member.manage'
@@ -2354,8 +2359,67 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
   const pluginGovernanceRepo = createPluginGovernanceRepository(governanceDb);
   const pluginGovernanceService = createPluginGovernanceService({
     repository: pluginGovernanceRepo,
+    withLock: (orgId, key, run) =>
+      withOrganizationLock(governanceDb, orgId, key, (db) => run(createPluginGovernanceRepository(db('governance')))),
+    onPluginRequestSubmitted: notifyPlugin,
+    onPluginSecurityReviewed: notifyPlugin,
+    onPluginDecisionFinalized: notifyPlugin,
     audit,
   });
+  async function notifyPlugin(req: PluginReviewRequestRecord) {
+    const { orgId, status } = req;
+    const review = status === 'pending_security_review';
+    const pending = review || status === 'security_reviewed';
+    const role = review ? 'security_admin' : 'org_admin';
+    const title = review
+      ? '扩展插件待安全审查'
+      : pending
+        ? '扩展插件待批准'
+        : status === 'approved'
+          ? '扩展插件申请已批准'
+          : '扩展插件申请已驳回';
+    try {
+      const recipients = new Set<string>();
+      if (pending) {
+        const [members, roles] = await Promise.all([
+          identityDirectoryRepo.listMembers(orgId),
+          rbacRepo.listAllActiveRoleAssignments(orgId),
+        ]);
+        const active = new Set(members.filter((m) => !m.deactivatedAt).map((m) => m.id));
+        for (const a of roles)
+          if (
+            a.scopeType === 'organization' &&
+            a.scopeRefId === orgId &&
+            a.roleCode === role &&
+            active.has(a.memberId) &&
+            a.memberId !== (review ? req.requestedBy : req.securityReviewedBy)
+          )
+            recipients.add(a.memberId);
+      } else recipients.add(req.requestedBy);
+      await Promise.all(
+        [...recipients].map((recipientMemberId) =>
+          todoNotificationService.createNotification({
+            orgId,
+            recipientMemberId,
+            actorId: req.approvedBy ?? req.securityReviewedBy ?? req.requestedBy,
+            topic: 'governance.plugin.' + status,
+            severity: 'info',
+            title,
+            summary:
+              (typeof req.manifest['displayName'] === 'string' ? req.manifest['displayName'] : req.pluginName) +
+              ' ' +
+              req.targetVersion,
+            urgent: false,
+            defaultFeishu: false,
+            actionLabel: pending ? '前往收件箱' : '查看扩展插件',
+            actionUrl: pending ? '/todos?proposal=plugin_review/' + req.id : '/admin/plugins',
+          }),
+        ),
+      );
+    } catch {
+      logger.warn({ orgId, reviewId: req.id }, 'Plugin review notification failed');
+    }
+  }
   function isOrganizationBudgetRole(orgId: string, r: RoleAssignment) {
     return (
       r.scopeType === 'organization' &&
@@ -2396,7 +2460,26 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
     memberNames: (orgId, ids) => identityDirectoryRepo.memberNames(orgId, ids),
     teamScope: (request) => request.fasrunScope?.teamId,
     visibleTeams: budgetTeams,
-    canViewTeam: async (request, id) => (await machineScope(request)).visibleIds.includes(id),
+    activePluginTeam: async (orgId, id) =>
+      (await identityDirectoryRepo.listTeams(orgId)).some((t) => t.id === id && !t.deactivatedAt),
+    canReadPlugins: async (request, mode, target) => {
+      const principal = request.fasrunPrincipal!;
+      const team = target ?? request.fasrunScope?.teamId;
+      const check = async (id?: string | null) => {
+        if (mode !== 'requests' && (await allowedInScope(request, 'work.view', id))) return true;
+        return (
+          mode !== 'cards' &&
+          ((await allowedInScope(request, 'plugin.approve', id)) ||
+            (await allowedInScope(request, 'plugin.security_review', id)) ||
+            (await allowedInScope(request, 'plugin.request', id)))
+        );
+      };
+      if (await check(team)) return true;
+      if (team || !principal.memberId) return false;
+      for (const t of (await machineTeams(principal.orgId, principal.memberId)).teams)
+        if (await check(t.id)) return true;
+      return false;
+    },
     releaseTeams,
     canDecideRelease,
     canManageBudget: async (request, kind, id) => {
@@ -5214,6 +5297,17 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
       waitingIds.length ? entryRepository.listTodos({ orgId, workIds: waitingIds, status: 'pending' }) : [],
     ]);
     const stepsByWork = Map.groupBy(gateSteps, (s) => s.workId);
+    function releaseCheck(work: WorkRecord) {
+      const rows = (stepsByWork.get(work.id) ?? []).filter((s) => s.cfvId === work.currentCfvId);
+      const pr = deliveryContext(rows).reviewPrs[0];
+      if (!pr || pr.status === 'merged' || pr.status === 'closed') return undefined;
+      return {
+        highRisk: pr.riskLevel === 'high' || pr.aiBlockingIssuesCount > 0,
+        blocked: !!pr.gateBlocker,
+        changedFiles: pr.executionScopeCheck?.changedFilesCount ?? pr.changedFiles?.length,
+        failed: !!pr.ciSummary?.failed,
+      };
+    }
     const pendingByWork = Map.groupBy(gateTodos, (t) => t.workId);
     const names = new Map(members.map((m) => [m.id, m.name]));
     const costs = new Map<string, number>();
@@ -5232,6 +5326,7 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
           latestTraceId: progress.get(w.id)?.traceId ?? null,
           progress: {
             ...progress.get(w.id),
+            releaseCheck: releaseCheck(w),
             ...gateProgress(w, stepsByWork.get(w.id) ?? [], pendingByWork.get(w.id)?.[0]?.kind),
           },
           triggerMemberName: names.get(w.triggerMemberId),

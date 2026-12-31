@@ -38,8 +38,9 @@ export interface PluginCapabilityDeclaration {
 }
 
 export interface PluginConfigFieldDeclaration {
+  readonly maxLength?: number;
   readonly key: string;
-  readonly type: 'string' | 'number' | 'boolean' | 'enum' | 'string_array';
+  readonly type: 'string' | 'secret' | 'number' | 'boolean' | 'enum' | 'string_array';
   readonly description: string;
   readonly required?: boolean;
   readonly defaultValue?: unknown;
@@ -75,6 +76,7 @@ export interface PluginIntegrityDeclaration {
 }
 
 export interface PluginManifest {
+  readonly builtIn?: boolean;
   readonly name: string;
   readonly version: string;
   readonly publisher: string;

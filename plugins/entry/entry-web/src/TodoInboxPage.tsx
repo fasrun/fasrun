@@ -76,6 +76,7 @@ export interface TodoInboxPageProps {
   onRelease?: (id: string, decision: 'approved' | 'rejected', reason: string) => Promise<void>;
   readonly governanceForTeam?: (teamId: string) => { onOpenMergeRules?: () => void; onOpenProactiveRules?: () => void };
   readonly onOpenMergeRules?: (() => void) | undefined;
+  readonly proposalTarget?: string | null;
   readonly governanceProposals?: readonly GovernanceProposal[];
   readonly actorName?: string;
   readonly onDecideGovernanceProposal?: DecideGovernanceProposal;
@@ -241,6 +242,7 @@ export function TodoInboxPage({
   onRelease,
   governanceForTeam,
   onOpenMergeRules: defaultMergeRules,
+  proposalTarget,
   governanceProposals = [],
   actorName,
   onDecideGovernanceProposal,
@@ -288,6 +290,15 @@ export function TodoInboxPage({
   const targetId = todoTarget === undefined ? new URLSearchParams(window.location.search).get('todo') : todoTarget;
   const [current, setCurrent] = useState(targetId ?? '');
   const [detail, setDetail] = useState(!!current);
+  const hasProposal = !!proposalTarget && governanceProposals.some((p) => proposalKey(p) === proposalTarget);
+  useEffect(() => {
+    if (proposalTarget && hasProposal) {
+      setFilter('治理提议');
+      setQuery('');
+      selectProposal(proposalTarget);
+      setDetail(true);
+    }
+  }, [proposalTarget, hasProposal]);
   const [releaseId, chooseRelease] = useState('');
   const hasReleases = !!releases;
   useEffect(() => {

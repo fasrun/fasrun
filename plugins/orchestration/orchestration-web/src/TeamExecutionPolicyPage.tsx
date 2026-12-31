@@ -1,5 +1,5 @@
 import { type ReactNode, useEffect, useEffectEvent, useRef, useState } from 'react';
-import { Button, Info, Input, NumberInput, Select, X } from '@fasrun/ui';
+import { Button, Info, Input, NumberInput, Select, type ShellToast, X } from '@fasrun/ui';
 import {
   DEFAULT_TEAM_EXECUTION_POLICY,
   UpdateTeamExecutionPolicySchema,
@@ -12,6 +12,7 @@ export interface PolicyProps {
   teamId: string;
   navigate: (path: string) => void;
   notify?: (message: string) => void;
+  toast?: (item: ShellToast) => void;
   markDirty?: (value: boolean) => void;
   api?: {
     loadExecutionPolicy: (teamId: string, signal: AbortSignal) => Promise<TeamExecutionPolicyResponse>;
@@ -49,7 +50,6 @@ type GroupProps = {
   canReset: boolean;
   retry?: () => void;
   error?: string | undefined;
-  saving: boolean;
 };
 
 function PolicyGroup({
@@ -59,7 +59,6 @@ function PolicyGroup({
   canReset,
   retry,
   error,
-  saving,
   children,
 }: GroupProps & { children: ReactNode }) {
   return (
@@ -67,7 +66,6 @@ function PolicyGroup({
       <legend>
         <span className="ep-group-heading">
           <span>{title}</span>
-          {saving && <small role="status">正在保存…</small>}
           {reset && (
             <Button
               size="sm"
@@ -198,7 +196,7 @@ export function TeamExecutionPolicyPage(props: PolicyProps) {
   return <TeamPolicyEditor key={props.teamId} {...props} />;
 }
 
-function TeamPolicyEditor({ teamId, api, navigate, markDirty, notify }: PolicyProps) {
+function TeamPolicyEditor({ teamId, api, navigate, markDirty, notify, toast }: PolicyProps) {
   const [data, setData] = useState<TeamExecutionPolicyResponse>();
   const [tag, setTag] = useState('');
   const [error, setError] = useState('');
@@ -278,14 +276,20 @@ function TeamPolicyEditor({ teamId, api, navigate, markDirty, notify }: PolicyPr
       });
     if (!Object.keys(payload).length) return finish();
     setSaving(group);
+    const id = 'execution-policy-' + teamId;
+    const timer = setTimeout(() => toast?.({ id, tone: 'loading', message: '保存中', closable: false }), 300);
     try {
       const result = await api.saveExecutionPolicy(teamId, payload);
       setData(result);
       finish();
-      notify?.('团队执行策略已保存');
+      if (toast) toast({ id, tone: 'success', message: '团队执行策略已保存' });
+      else notify?.('团队执行策略已保存');
     } catch (err) {
-      finish(err instanceof Error && err.message ? err.message : '执行策略保存失败');
+      const failure = err instanceof Error && err.message ? err.message : '执行策略保存失败';
+      finish(failure);
+      toast?.({ id, tone: 'error', message: failure });
     } finally {
+      clearTimeout(timer);
       setSaving(undefined);
     }
   });
@@ -298,7 +302,6 @@ function TeamPolicyEditor({ teamId, api, navigate, markDirty, notify }: PolicyPr
     return {
       disabled: group !== 'budget' && !editable(group),
       canReset: editable(group),
-      saving: saving === group,
       error: issue(group),
       ...(data?.canEdit && {
         reset: () => {

@@ -113,6 +113,7 @@ export interface PluginDeprecationNotice {
 }
 
 export interface PluginInstallationRecord {
+  readonly trustedPublisher?: boolean;
   readonly id: string;
   readonly orgId: string;
   readonly pluginName: string;
@@ -137,6 +138,9 @@ export interface PluginInstallationRecord {
 }
 
 export interface PluginReviewRequestRecord {
+  readonly requestedByName?: string;
+  readonly securityReviewedByName?: string;
+  readonly approvedByName?: string;
   readonly reviewCode?: string;
   readonly id: string;
   readonly orgId: string;

@@ -271,6 +271,7 @@ it('opens organization settings separately and keeps platform and team navigatio
         '系统集成',
         'API 凭据',
         '开放接入',
+        '扩展插件',
         '执行策略',
         '主动工作',
         '预算策略',
@@ -307,7 +308,7 @@ it('opens organization settings separately and keeps platform and team navigatio
       if (index === 1) {
         expect(groups.slice(2, 7)).toEqual([
           ['自动化管理', '安全策略', '环境模板'],
-          ['系统接入', '系统集成', 'API 凭据', '开放接入'],
+          ['系统接入', '系统集成', 'API 凭据', '开放接入', '扩展插件'],
           ['执行管理', '执行策略'],
           ['主动管理', '主动工作'],
           ['预算管理', '预算策略'],

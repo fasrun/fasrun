@@ -357,12 +357,21 @@ export function TenantWorks({
     const policy = item.kind === 'security_policy';
     if (
       !governanceProposals.includes(item) ||
-      !data.permissions.has(policy ? 'policy.confirm' : 'knowledge.edit') ||
+      !data.permissions.has(
+        item.plugin
+          ? item.plugin.review
+            ? 'plugin.security_review'
+            : 'plugin.approve'
+          : policy
+            ? 'policy.confirm'
+            : 'knowledge.edit',
+      ) ||
       (decision === 'approve' && ownSecurityProposal(item, session.user.memberId, data.member))
     )
       throw Object.assign(Error('无权审批该提议'), { status: 403 });
     try {
-      if (policy) {
+      if (item.plugin) await portalApi.decidePlugin(item.id, item.plugin, decision, reason);
+      else if (policy) {
         if (decision === 'approve') await portalApi.confirmSecurityPolicyProposal(item.id, reason);
         else await portalApi.rejectSecurityPolicyProposal(item.id, reason);
       } else await portalApi.reviewProposal(item.id, decision, reason ?? '');
@@ -374,7 +383,18 @@ export function TenantWorks({
       throw error;
     }
     markDecided((old) => new Set(old).add(item.kind + '/' + item.id));
-    notify?.(decision === 'reject' ? '已驳回提议' : policy ? '安全策略已生效' : '已采纳知识变更', 'success');
+    notify?.(
+      decision === 'reject'
+        ? '已驳回提议'
+        : item.plugin
+          ? item.plugin.review
+            ? '已通过安全审查'
+            : '插件申请已批准'
+          : policy
+            ? '安全策略已生效'
+            : '已采纳知识变更',
+      'success',
+    );
     refresh();
   };
   const canView = data.permissions.has('work.view');
@@ -980,6 +1000,7 @@ export function TenantWorks({
                 },
               }
             : {})}
+          proposalTarget={query.get('proposal')}
           governanceProposals={governanceProposals}
           actorName={data.member}
           onDecideGovernanceProposal={decideGovernance}

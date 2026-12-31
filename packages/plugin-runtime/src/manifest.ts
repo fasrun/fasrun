@@ -13,7 +13,6 @@ import { z } from 'zod';
 
 const SEMVER_RE = /^(\d+)\.(\d+)\.(\d+)(?:-[0-9A-Za-z.-]+)?$/;
 const SHA256_RE = /^[a-f0-9]{64}$/i;
-const PLUGIN_NAME_RE = /^[a-z0-9][a-z0-9-]{1,62}$/;
 
 export const PluginPackageCompositionSchema = z
   .object({
@@ -35,12 +34,13 @@ export const PluginCapabilityDeclarationSchema = z
 export const PluginConfigFieldDeclarationSchema = z
   .object({
     key: z.string().min(1).max(120),
-    type: z.enum(['string', 'number', 'boolean', 'enum', 'string_array']),
+    type: z.enum(['string', 'secret', 'number', 'boolean', 'enum', 'string_array']),
     description: z.string().min(1).max(500),
     required: z.boolean().optional(),
     defaultValue: z.unknown().optional(),
     enumValues: z.array(z.string().min(1)).optional(),
     secret: z.boolean().optional(),
+    maxLength: z.number().int().positive().optional(),
     scopes: z.array(z.enum(PLUGIN_CONFIG_SCOPES)).min(1),
     overridable: z.boolean().optional(),
   })
@@ -83,7 +83,13 @@ export const PluginIntegrityDeclarationSchema = z
 
 export const PluginManifestSchema = z
   .object({
-    name: z.string().regex(PLUGIN_NAME_RE, 'Plugin name must be lowercase alphanumeric with hyphens'),
+    builtIn: z.boolean().optional(),
+    name: z
+      .string()
+      .regex(
+        /^(?:fasrun\.builtin\.)?[a-z0-9][a-z0-9-]{1,62}$/,
+        'Plugin name must be lowercase alphanumeric with hyphens',
+      ),
     version: z.string().regex(SEMVER_RE, 'Plugin version must be valid SemVer'),
     publisher: z.string().min(1).max(120),
     displayName: z.string().min(1).max(160).optional(),

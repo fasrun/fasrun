@@ -95,6 +95,7 @@ const items: readonly [string, string, keyof typeof icons | ReturnType<typeof sh
   ['/admin/integrations', '系统接入', 'Plug'],
   ['/admin/credentials', '系统接入', shellIcon('shieldCheck')],
   ['/admin/open-access', '系统接入', 'Network'],
+  ['/admin/plugins', '系统接入', 'Package'],
   ['/admin/execution-governance', '执行管理', shellIcon('grid')],
   ['/admin/execution-policy', '执行管理', shellIcon('grid')],
   ['/admin/proactive-governance', '主动管理', shellIcon('inbox')],

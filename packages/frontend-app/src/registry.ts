@@ -133,6 +133,14 @@ const ADMIN_CONSOLE_PERMISSIONS = [
   'platform.manage',
 ] as const;
 
+function canVisit(permissions: ReadonlySet<string>, item: { path: string; requiredPermissions: readonly string[] }) {
+  if (
+    item.path === '/todos' &&
+    ['plugin.security_review', 'plugin.approve', 'policy.confirm'].some((p) => permissions.has(p))
+  )
+    return true;
+  return hasAllPermissions(permissions, item.requiredPermissions);
+}
 export function createFrontendAppRegistry(initialPlugins: readonly FrontendPluginManifest[] = []): FrontendAppRegistry {
   const plugins = new Map<string, FrontendPluginManifest>();
   const builtInExtensionIds = new Set<string>(BUILT_IN_PROTECTED_IDS);
@@ -247,7 +255,7 @@ export function createFrontendAppRegistry(initialPlugins: readonly FrontendPlugi
     },
     getVisibleNavItems(surface, effectivePermissions) {
       return navItems
-        .filter((item) => item.surface === surface && hasAllPermissions(effectivePermissions, item.requiredPermissions))
+        .filter((item) => item.surface === surface && canVisit(effectivePermissions, item))
         .sort((a, b) => (a.order ?? 100) - (b.order ?? 100));
     },
     getVisiblePlatformNavItems(effectivePermissions) {
@@ -274,7 +282,7 @@ export function createFrontendAppRegistry(initialPlugins: readonly FrontendPlugi
       const normalized = normalizeRoutePath(path);
       const page = pagesByPath.get(normalized);
       if (!page) return { status: 'not_found' };
-      if (!hasAllPermissions(effectivePermissions, page.requiredPermissions)) {
+      if (!canVisit(effectivePermissions, page)) {
         return { status: 'forbidden', page };
       }
       return { status: 'ok', page };

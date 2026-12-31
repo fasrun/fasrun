@@ -1,6 +1,8 @@
 // Integration test verifying SF-9 T001 plugin governance PostgreSQL migrations (RLS + platform trusted publisher),
 // HTTP APIs with RBAC + SoD, @fasrun/plugin-runtime WASM/container/in-process isolation, and deploy/plugin-runner Helm manifests
 // (SF-9 T001, D-1, R-platform-023.S1, R-platform-023.S2, TC-PLG-003, TC-PLG-004, TC-PLG-005, TC-PLG-007, TC-PLG-009).
+import { createPluginGovernanceRepository, createPluginGovernanceService } from '@fasrun/plugin-governance-backend';
+import { parsePluginManifest } from '@fasrun/plugin-runtime';
 import { randomBytes } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import type { AddressInfo } from 'node:net';
@@ -76,6 +78,13 @@ describe('SF-9 T001: Plugin Governance HTTP + PostgreSQL RLS + Per-Plugin Runner
     const orgA = await dirRepo.createOrganization({ name: '星河插件组织A', slug: 'xinghe-plg-a', createdBy: 'sys' });
     const orgB = await dirRepo.createOrganization({ name: '星河插件组织B', slug: 'xinghe-plg-b', createdBy: 'sys' });
 
+    const team = await dirRepo.createTeam({ orgId: orgA.id, name: '研发', slug: 'dev', createdBy: 'sys' });
+    const member = await dirRepo.createMember({
+      orgId: orgA.id,
+      name: '成员',
+      email: 'member@plg.test',
+      createdBy: 'sys',
+    });
     const teamLead = await dirRepo.createMember({
       orgId: orgA.id,
       name: '团队负责人',
@@ -102,6 +111,8 @@ describe('SF-9 T001: Plugin Governance HTTP + PostgreSQL RLS + Per-Plugin Runner
     });
 
     for (const [orgId, memberId, role] of [
+      [orgA.id, member.id, 'member'],
+      [orgA.id, teamLead.id, 'security_admin'],
       [orgA.id, teamLead.id, 'team_lead'],
       [orgA.id, secAdmin.id, 'security_admin'],
       [orgA.id, orgAdmin.id, 'org_admin'],
@@ -120,6 +131,7 @@ describe('SF-9 T001: Plugin Governance HTTP + PostgreSQL RLS + Per-Plugin Runner
 
     const baseAuth = createIdentityAuthProvider({ authzService: authz });
     const tokens = new Map<string, { memberId: string; orgId: string }>([
+      ['tok-member', { orgId: orgA.id, memberId: member.id }],
       ['tok-lead', { memberId: teamLead.id, orgId: orgA.id }],
       ['tok-sec', { memberId: secAdmin.id, orgId: orgA.id }],
       ['tok-org', { memberId: orgAdmin.id, orgId: orgA.id }],
@@ -152,6 +164,96 @@ describe('SF-9 T001: Plugin Governance HTTP + PostgreSQL RLS + Per-Plugin Runner
     await host.backend.server.listen({ host: '127.0.0.1', port: 0 });
     const baseUrl = `http://127.0.0.1:${String((host.backend.server.server.address() as AddressInfo).port)}`;
 
+    const call = async (path: string, actor = 'org', payload?: Record<string, unknown>, expected = 200) => {
+      const res = await host.backend.server.inject({
+        url: '/api/governance/v1/plugins' + path,
+        method: payload ? (path.endsWith('/config') ? 'PUT' : 'POST') : 'GET',
+        headers: { authorization: 'Bearer tok-' + actor },
+        ...(payload ? { payload } : {}),
+      });
+      expect(res.statusCode, res.body.slice(0, 300)).toBe(expected);
+      return res;
+    };
+    const getPlugins = async () => (await call('', 'sec')).json<{ items: PluginInstallationRecord[] }>().items;
+    const items = await getPlugins();
+    expect(items).toHaveLength(6);
+    expect(items.filter((p) => p.status === 'running')).toHaveLength(3);
+    expect(items.filter((p) => p.status === 'stopped')).toHaveLength(3);
+    expect(
+      items.every((p) => p.manifest['builtIn'] && p.trustedPublisher && p.installedBy === 'system:builtin-plugin'),
+    ).toBe(true);
+    const service = createPluginGovernanceService({
+      repository: createPluginGovernanceRepository(createDatabaseService(pool, 'governance')),
+      audit,
+    });
+    expect(await service.listTrustedPublishers()).toContainEqual(expect.objectContaining({ publisher: 'Fasrun 官方' }));
+    const linear = items.find((p) => p.pluginName.endsWith('linear-ticket'))!;
+    const lc = '/' + linear.id + '/lifecycle',
+      cfg = '/' + linear.id + '/config';
+    await call(lc, 'org', { action: 'start' }, 422);
+    await call(cfg, 'org', {
+      scopeType: 'organization',
+      scopeRefId: orgA.id,
+      values: { workspaceKey: 'acme', apiKeyRef: 'linear.key' },
+    });
+    await call(cfg, 'org', { scopeType: 'team', scopeRefId: team.id, values: { teamKey: 'ENG' } });
+    await call(cfg, 'org', { scopeType: 'project', scopeRefId: 'proj', values: { syncComments: false } });
+    expect((await call(cfg + '?teamId=' + team.id + '&projectId=proj')).json()).toMatchObject({
+      effectiveValues: { workspaceKey: 'acme', apiKeyRef: 'linear.key', teamKey: 'ENG', syncComments: false },
+    });
+    await call(lc, 'org', { action: 'start' });
+    await call(lc, 'org', { action: 'stop' });
+    await call(lc, 'org', { action: 'uninstall' }, 409);
+    const custom = items.find((p) => p.pluginName.endsWith('custom-workbench-card'))!;
+    const config = '/' + custom.id + '/config';
+    await call(config, 'org', { scopeType: 'team', scopeRefId: 'invalid', values: {} }, 403);
+    await call(config, 'org', { scopeType: 'organization', scopeRefId: orgA.id, values: { cardTitle: '全员公告' } });
+    await call(config, 'org', {
+      scopeType: 'team',
+      scopeRefId: team.id,
+      values: { cardTitle: '研发公告', quickLinks: '工作|/works\n恶意|javascript:alert(1)\n外站|//evil.test' },
+    });
+    const cards = async (suffix = '') =>
+      (await call('/workbench-cards' + suffix)).json<{ items: { title: string }[] }>().items;
+    expect(await cards()).toContainEqual(expect.objectContaining({ title: '全员公告' }));
+    expect(await cards('?teamId=' + team.id)).toContainEqual(
+      expect.objectContaining({ title: '研发公告', quickLinks: [{ label: '工作', url: '/works' }] }),
+    );
+    await call('/' + custom.id + '/lifecycle', 'org', { action: 'stop' });
+    await service.seedBuiltInPlugins(orgA.id);
+    expect(await cards()).toHaveLength(1);
+    expect((await call(config, 'sec')).json()).toMatchObject({ effectiveValues: { cardTitle: '全员公告' } });
+    await call('/requests', 'member', undefined, 403);
+    const catalog = (await call('/catalog', 'sec')).json<{
+      items: { installed: boolean; source: string; artifactRef: string; manifest: Record<string, unknown> }[];
+    }>().items;
+    expect(catalog.filter((x) => !x.installed)).toHaveLength(3);
+    for (const x of catalog) parsePluginManifest(x.manifest);
+    const eco = catalog.find((x) => !x.installed)!;
+    const created = (
+      await call(
+        '/requests',
+        'lead',
+        { kind: 'install', source: eco.source, artifactRef: eco.artifactRef, manifest: eco.manifest },
+        201,
+      )
+    ).json<{ request: PluginReviewRequestRecord }>().request;
+    const reqPath = '/requests/' + created.id;
+    const notices = async (recipientMemberId: string) =>
+      (await host.todoNotificationService.listNotifications({ orgId: orgA.id, recipientMemberId })).map(
+        (n) => n.actionUrl,
+      );
+    const dest = '/todos?proposal=plugin_review/' + created.id;
+    expect(await notices(secAdmin.id)).toContain(dest);
+    expect(await notices(teamLead.id)).not.toContain(dest);
+    await call(reqPath + '/security-review', 'lead', { decision: 'approve' }, 403);
+    await call(reqPath + '/security-review', 'sec', { decision: 'approve' });
+    expect(await notices(orgAdmin.id)).toContain(dest);
+    await call(reqPath + '/approve', 'org', { decision: 'approve' });
+    expect(await notices(teamLead.id)).toContain('/admin/plugins');
+    expect((await call('/requests', 'sec')).json()).toMatchObject({
+      items: [{ requestedByName: teamLead.name, securityReviewedByName: secAdmin.name, approvedByName: orgAdmin.name }],
+    });
     const manifest = {
       name: 'acme-sandbox-check',
       version: '1.0.0',
@@ -224,6 +326,23 @@ describe('SF-9 T001: Plugin Governance HTTP + PostgreSQL RLS + Per-Plugin Runner
     const { installation } = (await approveRes.json()) as { installation: PluginInstallationRecord };
     expect(installation.status).toBe('installed');
 
+    const upgrade = (
+      await call(
+        '/requests',
+        'lead',
+        {
+          kind: 'upgrade',
+          source: 'npm',
+          artifactRef: '@acme/sandbox-check@1.1.0',
+          manifest: { ...manifest, version: '1.1.0' },
+        },
+        201,
+      )
+    ).json<{ request: PluginReviewRequestRecord }>().request;
+    await call('/requests/' + upgrade.id + '/approve', 'org', { decision: 'approve' });
+    expect((await call('/' + installation.id + '/lifecycle', 'org', { action: 'rollback' })).json()).toMatchObject({
+      installation: { version: '1.0.0', manifest: { version: '1.0.0' }, artifactRef: '@acme/sandbox-check@1.0.0' },
+    });
     // Enable -> Start -> Uninstall lifecycle transitions via HTTP
     for (const [action, expectedStatus] of [
       ['enable', 'enabled'],
@@ -247,6 +366,7 @@ describe('SF-9 T001: Plugin Governance HTTP + PostgreSQL RLS + Per-Plugin Runner
     });
     expect(orgBListRes.status).toBe(200);
     const orgBList = (await orgBListRes.json()) as { items: PluginInstallationRecord[] };
-    expect(orgBList.items).toHaveLength(0);
+    expect(orgBList.items).toHaveLength(6);
+    expect(orgBList.items.some((p) => ['acme-sandbox-check', created.pluginName].includes(p.pluginName))).toBe(false);
   });
 });

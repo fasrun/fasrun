@@ -351,7 +351,7 @@ export const messages = createMessages({
   治理: ['Governance', '治理'],
   运行: ['Operations', '運行'],
   开放接入: ['Open access', '開放接入'],
-  适配器: ['Adapters', '適配器'],
+  扩展插件: ['Extensions', '擴充外掛'],
   主动工作治理: ['Proactive work governance', '主動工作治理'],
   系统集成: ['System integrations', '系統整合'],
   连接器: ['Connectors', '連接器'],

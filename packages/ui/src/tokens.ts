@@ -367,7 +367,7 @@ span.fr-select-list[role=listbox]{position:fixed;inset:auto;margin:0;box-sizing:
 .fr-select-grouped [role=option][aria-selected=true]{font-weight:600;background:var(--fasrun-brand-50);color:var(--fasrun-brand-600)}
 .fr-select-grouped :is(.fr-member-name,.fr-member-email){min-width:0;overflow:hidden;text-overflow:ellipsis}
 .fr-select-grouped .fr-member-name{flex-shrink:0;max-width:55%}
-.fr-toast{display:flex;align-items:center;gap:10px;padding:8px 18px;font-size:13px}
+
 .fr-banner{box-sizing:border-box;min-height:42px;display:flex;align-items:center;justify-content:space-between;flex:none;gap:12px;padding:8px 20px;font-size:12.5px;line-height:1.5;border-bottom:1px solid var(--info-border,#bfdbfe);background:#eff6ff;color:var(--fasrun-brand-700);animation:fr-in 180ms var(--ease,var(--fasrun-ease))}
 .fr-banner[data-tone=warning]{background:var(--warning-soft,#fffbeb);border-color:var(--warning-border,#fde68a);color:#92400e}
 .fr-banner[data-tone=danger]{background:var(--danger-soft,#fef2f2);border-color:var(--danger-border,#fecaca);color:#991b1b}
@@ -388,18 +388,23 @@ span.fr-select-list[role=listbox]{position:fixed;inset:auto;margin:0;box-sizing:
 .fr-banner-actions button:hover{box-shadow:inset 0 0 0 24px rgba(15,23,42,.07)}
 @media(max-width:720px){.fr-banner{flex-wrap:wrap;padding:8px 12px;gap:6px}.fr-banner-copy{flex-wrap:wrap;gap:4px 9px;flex:1 1 200px}.fr-banner-copy>strong+span{flex-basis:100%}.fr-banner-actions{margin-left:auto}}
 @media(prefers-reduced-motion:reduce){.fr-banner{animation:none}}
-.fr-toast span{flex:1}
-.fr-toasts{position:fixed;top:calc(var(--fasrun-topbar-h) + 16px + env(safe-area-inset-top, 0px));right:max(16px,env(safe-area-inset-right));display:grid;justify-items:end;gap:8px;z-index:1600;pointer-events:none}
+
+.fr-toasts{position:fixed;top:calc(var(--fasrun-topbar-h) + 16px + env(safe-area-inset-top, 0px));left:50%;transform:translateX(-50%);width:max-content;max-width:100%;max-height:calc(100dvh - var(--fasrun-topbar-h) - 16px - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px));overflow:auto;padding:0 16px 20px;box-sizing:border-box;display:grid;justify-items:center;gap:8px;z-index:1600;pointer-events:none}
 .fr-toast{pointer-events:auto;overflow-wrap:anywhere}
-.fr-toast,.fr-drawer,.fr-dialog{box-sizing:border-box;background:var(--fasrun-bg-surface);color:var(--fasrun-color-text-primary);box-shadow:var(--fasrun-shadow-lg);border-radius:var(--fasrun-radius,3px);overflow:hidden}
-.fr-toast{position:relative;width:min(360px,calc(100vw - 32px - env(safe-area-inset-right) - env(safe-area-inset-left)));animation:fr-in .2s;transition:color .2s}
-.fr-toast[data-tone=success]>svg{color:var(--fasrun-color-success)}
-.fr-toast[data-tone=error]>svg{color:var(--fasrun-color-danger)}
-.fr-toast[data-tone=warning]>svg{color:var(--fasrun-color-warning)}
-.fr-toast[data-tone=loading]>svg{animation:fr-spin .8s linear infinite}
+.fr-drawer,.fr-dialog{box-sizing:border-box;background:var(--fasrun-bg-surface);color:var(--fasrun-color-text-primary);box-shadow:var(--fasrun-shadow-lg);border-radius:var(--fasrun-radius,3px);overflow:hidden}
+.fr-toast{--toast:#2175ff;box-sizing:border-box;display:flex;align-items:flex-start;gap:10px;padding:10px 12px;max-width:min(540px,calc(100vw - 32px - env(safe-area-inset-right) - env(safe-area-inset-left)));color:white;background:var(--toast);border-radius:3px;box-shadow:0 8px 20px color-mix(in srgb,var(--toast) 24%,transparent);font-size:14px;line-height:20px}
+.fr-toast[data-tone=success]{--toast:#1ab37a}
+.fr-toast[data-tone=error]{--toast:#f14b38}
+.fr-toast[data-tone=warning]{--toast:#f59e14}
+.fr-toast>svg{flex:none;fill:white;stroke:var(--toast)}
+.fr-toast[data-tone=loading]>svg{animation:fr-spin .8s linear infinite;fill:none;stroke:currentColor}
+.fr-toast-copy{min-width:0;white-space:pre-wrap;font-weight:500}
+.fr-toast-copy small{display:block;font-size:12px;font-weight:400;margin-top:3px;line-height:18px}
+.fr-toast button{display:inline-flex;align-items:center;min-height:20px;padding:0;flex:none;background:none;border:0;font:inherit;color:inherit;cursor:pointer;text-decoration:underline;text-underline-offset:3px}
+.fr-toast button:focus-visible{outline:2px solid currentColor;outline-offset:2px}
+@media(prefers-reduced-motion:no-preference){.fr-toast{animation:fr-in .2s}}
 @media(prefers-reduced-motion:no-preference){.fr-execution-spinner{animation:fr-spin .85s linear infinite}}
 @keyframes fr-spin{to{transform:rotate(360deg)}}
-.fr-toast i{position:absolute;bottom:0;left:0;right:0;height:2px;background:var(--fasrun-brand-500);transform-origin:left;animation:fr-deplete linear forwards}
 @keyframes fr-deplete{to{transform:scaleX(0)}}
 @keyframes fr-in{from{opacity:0;transform:translateY(-6px)}}
 .fr-backdrop{position:fixed;inset:0;z-index:1200;display:grid;place-items:center}

@@ -388,3 +388,114 @@
     grid-template-columns: 1fr;
   }
 }
+
+.ext-page {
+  padding: 16px;
+  overflow: auto;
+  min-height: 0;
+}
+.ext-page header,
+.ext-list article,
+.ext-actions,
+.ext-page header > div {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+.ext-page header,
+.ext-list article {
+  justify-content: space-between;
+}
+.ext-page h1 {
+  font-size: 18px;
+}
+.ext-page h2 {
+  font-size: 15px;
+  margin: 22px 0 10px;
+}
+.ext-page .ep-note {
+  margin-top: 12px;
+}
+.ext-list {
+  border: 1px solid var(--fasrun-border-default);
+  border-radius: 4px;
+}
+.ext-list article,
+.ext-list > p {
+  padding: 14px 18px;
+  line-height: 1.8;
+  overflow-wrap: anywhere;
+}
+.ext-list article + article {
+  border-top: 1px solid var(--fasrun-border-default);
+}
+.ext-tag {
+  background: var(--fasrun-color-info-bg);
+  color: var(--fasrun-color-info);
+  padding: 3px 7px;
+  font-size: 12px;
+  border-radius: 3px;
+  margin: 0 6px;
+}
+.ext-running {
+  color: var(--fasrun-color-success);
+}
+.ext-link {
+  border: none;
+  color: var(--brand-600, #225ee7);
+  background: none;
+  cursor: pointer;
+}
+.ext-form {
+  display: grid;
+  gap: 16px;
+  overflow-wrap: anywhere;
+}
+.ext-form label {
+  display: grid;
+  gap: 6px;
+}
+.ext-form :is(input:not([type='checkbox']), select, textarea) {
+  width: 100%;
+  padding: 7px;
+  border: 1px solid var(--fasrun-border-default);
+  border-radius: 3px;
+  color: inherit;
+  background: transparent;
+}
+.ext-form input[type='checkbox'] {
+  justify-self: start;
+}
+.ext-cards {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 320px), 1fr));
+  gap: 12px;
+  margin: 12px 0;
+}
+.ext-cards article {
+  padding: 16px;
+  border: 1px solid var(--fasrun-border-default);
+  background: var(--fasrun-bg-surface);
+  border-radius: 4px;
+  overflow-wrap: anywhere;
+}
+.ext-cards article[data-tone='info'] {
+  border-left: 3px solid var(--fasrun-brand-600);
+}
+.ext-cards article[data-tone='warning'] {
+  border-left: 3px solid var(--fasrun-color-warning);
+}
+.ext-cards header {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 10px;
+  flex-wrap: wrap;
+}
+.ext-cards header button {
+  margin-left: auto;
+}
+.ext-cards p {
+  white-space: pre-wrap;
+}

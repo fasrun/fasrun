@@ -159,13 +159,14 @@ describe('TC-UI-006: Admin Console M4 Governance & Connect Frontend (C1/C4/C6/C7
           'governance.nav.admin.security',
           'connect.nav.admin.integrations',
           'connect.nav.admin.open-access',
+          'governance.nav.admin.plugins',
           'environment.nav.admin.templates',
         ],
       },
       {
         role: 'security_admin',
         initialPath: '/admin/security-policies',
-        expectedNavIds: ['governance.nav.admin.audit', 'governance.nav.admin.security'],
+        expectedNavIds: ['governance.nav.admin.audit', 'governance.nav.admin.security', 'governance.nav.admin.plugins'],
       },
       {
         role: 'budget_admin',
@@ -245,10 +246,11 @@ describe('TC-UI-006: Admin Console M4 Governance & Connect Frontend (C1/C4/C6/C7
       );
       try {
         const title = (
-          { '/admin/plugins': '适配器', '/admin/integrations': '系统集成', '/admin/open-access': '开放接入' } as Record<
-            string,
-            string
-          >
+          {
+            '/admin/plugins': '扩展插件',
+            '/admin/integrations': '系统集成',
+            '/admin/open-access': '开放接入',
+          } as Record<string, string>
         )[sc.path];
         if (title) expect(rendered.container.querySelector('.config-content h1')?.textContent).toContain(title);
         const results = await axe.run(rendered.container);

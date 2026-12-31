@@ -478,13 +478,28 @@ it.each(['light', 'dark'] as const)(
         }
         if (path.endsWith('/plugins/requests'))
           return respond({
-            items: [
-              { orgId: org.orgId, status: 'pending_security_review' },
-              { orgId: org.orgId, status: 'security_reviewed' },
-              { orgId: org.orgId, status: 'approved' },
-              { orgId: 'other', status: 'security_reviewed' },
-            ],
+            items: ['pending_security_review', 'security_reviewed', 'approved'].map((status, id) => ({
+              orgId: org.orgId,
+              status,
+              id: String(id),
+              pluginName: 'test',
+              manifest: { displayName: '审批插件' },
+              targetVersion: '1.0.0',
+              runtimeMode: 'container',
+              publisher: 'acme',
+              requestedBy: 'other',
+              requestedByName: '林雪',
+              permissionDiff: {
+                addedOutboundDomains: ['approval.internal'],
+                addedPermissionPoints: [],
+                addedPlatformServices: [],
+                addedDataCategories: [],
+              },
+              createdAt: new Date().toISOString(),
+            })),
           });
+        if (path.endsWith('/plugins')) return respond({ items: [] });
+        if (path.endsWith('/plugins/workbench-cards')) return respond({ items: [] });
         if (path.endsWith('/admin-templates'))
           return respond({ items: [org.orgId, org.orgId, org.orgId, 'other'].map((orgId) => ({ orgId })) });
         if (path.endsWith('/dispatch/budget-release')) {

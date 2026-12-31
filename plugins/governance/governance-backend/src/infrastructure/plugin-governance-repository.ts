@@ -1,3 +1,4 @@
+import type { builtIns } from '../application/plugin-catalog.js';
 import { formatReviewCode } from '@fasrun/contracts-core';
 import { nextDisplaySequence } from '@fasrun/backend-defaults';
 // RLS-scoped PostgreSQL repository for third-party plugin installations, review requests, hierarchical configs,
@@ -117,6 +118,8 @@ function toTrustedPublisher(row: typeof pluginTrustedPublisher.$inferSelect): Tr
 }
 
 export interface PluginGovernanceRepository {
+  seedPublisher(publisher: string, signingKeyRef: string, actor: string): Promise<void>;
+  seedInstallations(orgId: string, entries: typeof builtIns, actor: string): Promise<void>;
   listInstallations(orgId: string): Promise<readonly PluginInstallationRecord[]>;
   getInstallationById(orgId: string, id: string): Promise<PluginInstallationRecord | undefined>;
   getInstallationByName(orgId: string, pluginName: string): Promise<PluginInstallationRecord | undefined>;
@@ -210,6 +213,64 @@ export interface PluginGovernanceRepository {
 
 export function createPluginGovernanceRepository(dbService: OrgScopedDatabaseService): PluginGovernanceRepository {
   return {
+    async seedPublisher(publisher, signingKeyRef, createdBy) {
+      await dbService.db
+        .insert(pluginTrustedPublisher)
+        .values({ id: newId('ptp'), publisher, signingKeyRef, createdBy })
+        .onConflictDoNothing();
+    },
+    async seedInstallations(orgId, entries, createdBy) {
+      await dbService.withOrg(orgId, async (tx) => {
+        for (const { manifest, source, artifactRef } of entries) {
+          const [added] = await tx
+            .insert(pluginInstallation)
+            .values({
+              id: newId('pli'),
+              orgId,
+              pluginName: manifest.name,
+              pluginVersion: manifest.version,
+              publisher: manifest.publisher,
+              runtimeMode: manifest.runtimeMode,
+              source,
+              artifactRef,
+              contentSha256: manifest.integrity.contentSha256,
+              status: manifest.runtimeMode === 'in_process' ? 'running' : 'stopped',
+              manifest,
+              createdBy,
+              grantedPermissions: manifest.permissionPoints.map((p) => ({
+                permissionCode: p.code,
+                roles: p.suggestedRoles,
+              })),
+              targetTeamIds: [],
+              targetProjectIds: [],
+              businessDataPreserved: true,
+            })
+            .onConflictDoNothing({ target: [pluginInstallation.orgId, pluginInstallation.pluginName] })
+            .returning();
+          const row =
+            added ??
+            (
+              await tx
+                .select()
+                .from(pluginInstallation)
+                .where(and(eq(pluginInstallation.orgId, orgId), eq(pluginInstallation.pluginName, manifest.name)))
+            )[0];
+          if (!row || row.createdBy !== createdBy || row.status === 'uninstalled') continue;
+          await tx
+            .insert(pluginConfig)
+            .values({
+              id: newId('plc'),
+              orgId,
+              installationId: row.id,
+              scopeType: 'organization',
+              scopeRefId: orgId,
+              values: Object.fromEntries(manifest.configSchema.map((f) => [f.key, f.defaultValue])),
+              createdBy,
+            })
+            .onConflictDoNothing();
+        }
+      });
+    },
     async listInstallations(orgId) {
       return dbService.withOrg(orgId, async (tx) => {
         const rows = await tx
@@ -399,7 +460,13 @@ export function createPluginGovernanceRepository(dbService: OrgScopedDatabaseSer
             updatedAt: new Date(),
             version: existing.version + 1,
           })
-          .where(and(eq(pluginReviewRequest.orgId, input.orgId), eq(pluginReviewRequest.id, input.id)))
+          .where(
+            and(
+              eq(pluginReviewRequest.orgId, input.orgId),
+              eq(pluginReviewRequest.id, input.id),
+              eq(pluginReviewRequest.status, 'pending_security_review'),
+            ),
+          )
           .returning();
         return updated ? toReviewRequest(updated) : undefined;
       });
@@ -422,7 +489,13 @@ export function createPluginGovernanceRepository(dbService: OrgScopedDatabaseSer
             updatedAt: new Date(),
             version: existing.version + 1,
           })
-          .where(and(eq(pluginReviewRequest.orgId, input.orgId), eq(pluginReviewRequest.id, input.id)))
+          .where(
+            and(
+              eq(pluginReviewRequest.orgId, input.orgId),
+              eq(pluginReviewRequest.id, input.id),
+              eq(pluginReviewRequest.status, 'security_reviewed'),
+            ),
+          )
           .returning();
         return updated ? toReviewRequest(updated) : undefined;
       });

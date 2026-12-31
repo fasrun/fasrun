@@ -2,7 +2,17 @@ import { Button } from '@fasrun/ui';
 import { useState } from 'react';
 
 export interface GovernanceProposal {
-  kind: 'security_policy' | 'knowledge_change';
+  kind: 'security_policy' | 'knowledge_change' | 'plugin_review';
+  plugin?: {
+    review: boolean;
+    reviewerId: string | null;
+    reviewerName: string;
+    reviewedAt: string | null;
+    notes: string | null;
+    domains: string[];
+    changes: Record<string, readonly string[]>;
+    grants: { permissionCode: string; roles: string[] }[];
+  };
   id: string;
   code: string;
   title: string;
@@ -20,8 +30,15 @@ export type DecideGovernanceProposal = (
 ) => void | Promise<void>;
 export const proposalKey = (item: GovernanceProposal) => item.kind + '/' + item.id;
 export const proposalLabel = (item: GovernanceProposal) =>
-  item.kind === 'security_policy' ? '安全策略确认' : '知识变更';
+  item.plugin
+    ? item.plugin.review
+      ? '插件安全审查'
+      : '插件批准生效'
+    : item.kind === 'security_policy'
+      ? '安全策略确认'
+      : '知识变更';
 export function ownSecurityProposal(item: GovernanceProposal, memberId?: string, actorName?: string) {
+  if (item.plugin) return !!memberId && memberId === (item.plugin.review ? item.proposedById : item.plugin.reviewerId);
   if (item.kind !== 'security_policy') return false;
   if (memberId && item.proposedById) return item.proposedById === memberId;
   return !!item.proposedBy && (item.proposedBy === memberId || item.proposedBy === actorName);
@@ -42,7 +59,7 @@ export function ProposalDetail({
   const [error, setError] = useState('');
   const policy = item.kind === 'security_policy';
   async function submit(decision: 'approve' | 'reject') {
-    if (busy || !decide || (decision === 'approve' && own)) return;
+    if (busy || !decide || ((decision === 'approve' || item.plugin) && own)) return;
     setError('');
     setBusy(true);
     try {
@@ -73,7 +90,7 @@ export function ProposalDetail({
         {navigate && (
           <div className="ib-buttons">
             <button type="button" onClick={() => navigate(item.targetPath)}>
-              {policy ? '前往安全策略 ↗' : '前往知识与工作流 ↗'}
+              {item.plugin ? '前往扩展插件 ↗' : policy ? '前往安全策略 ↗' : '前往知识与工作流 ↗'}
             </button>
           </div>
         )}
@@ -86,12 +103,41 @@ export function ProposalDetail({
             提出人 · {item.proposedBy} {Number.isFinite(date.getTime()) && <small> · {date.toLocaleString()}</small>}
           </div>
           <div className="ib-block">
-            <strong>{policy ? '规则内容' : '变更摘要'}</strong>
+            <strong>{item.plugin ? '插件清单' : policy ? '规则内容' : '变更摘要'}</strong>
             <p className="ib-block-reason" style={{ whiteSpace: 'pre-wrap' }}>
               {item.summary}
             </p>
           </div>
-          {own && (
+          {item.plugin && (
+            <section className="ib-block">
+              <strong>权限变更</strong>
+              <p>出站白名单 · {item.plugin.domains.join('、') || '无外连'}</p>
+              {Object.entries(item.plugin.changes).map(([label, values]) => (
+                <p key={label}>
+                  {label} · {values.join('、') || '无'}
+                </p>
+              ))}
+              {item.plugin.grants.map((g) => (
+                <p key={g.permissionCode}>
+                  {g.permissionCode} → {g.roles.join('、')}
+                </p>
+              ))}
+              {item.plugin.reviewedAt && (
+                <p>
+                  安全审查 · {item.plugin.reviewerName} · {new Date(item.plugin.reviewedAt).toLocaleString()} ·{' '}
+                  {item.plugin.notes || '已通过'}
+                </p>
+              )}
+              {own && (
+                <div className="ib-notice">
+                  {item.plugin.review
+                    ? '职责分离（SoD）：申请人不能自审，需另一位安全管理员完成独立安全审查'
+                    : '职责分离（SoD）：安全审查人不能同时批准安装'}
+                </div>
+              )}
+            </section>
+          )}
+          {own && !item.plugin && (
             <div className="ib-notice">职责分离（SoD）：提出人不能确认自己的策略提议，需另一位安全管理员审批</div>
           )}
           {decide && (
@@ -114,9 +160,15 @@ export function ProposalDetail({
               )}
               <div className="ib-line">
                 <Button variant="primary" disabled={own || busy} onClick={() => void submit('approve')}>
-                  {policy ? '批准生效' : '批准采纳'}
+                  {item.plugin
+                    ? item.plugin.review
+                      ? '通过安全审查'
+                      : '批准并安装'
+                    : policy
+                      ? '批准生效'
+                      : '批准采纳'}
                 </Button>
-                <Button disabled={busy} onClick={() => void submit('reject')}>
+                <Button disabled={busy || (!!item.plugin && own)} onClick={() => void submit('reject')}>
                   驳回
                 </Button>
               </div>

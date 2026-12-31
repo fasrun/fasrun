@@ -5,6 +5,7 @@ import type {
   OrganizationExecutionPolicyResponse,
   OrganizationExecutionPolicy,
 } from '@fasrun/plugin-orchestration-web';
+import type { PluginReviewRequestRecord } from '@fasrun/plugin-governance-web';
 import type { GovernanceProposal } from '@fasrun/plugin-entry-web';
 import type {
   ProactiveObservationRecord,
@@ -185,6 +186,7 @@ export interface Work extends TicketReference {
   triggerMemberName?: string;
   dispatchPriority?: number;
   progress?: GateProgress & {
+    releaseCheck?: { highRisk: boolean; blocked: boolean; changedFiles?: number; failed: boolean };
     mergedPr?: { prNumber: number; mergedAt: string | null; mergeMethod: string | null } | null;
     paused?: boolean;
     retryable?: boolean;
@@ -403,7 +405,9 @@ async function request<T>(
     }
     if (
       response.status === 409 &&
-      (url.startsWith(policyUrl + '/proposals/') || url.startsWith(knowledge + 'change-proposals/'))
+      (url.startsWith(pluginsUrl + '/requests/') ||
+        url.startsWith(policyUrl + '/proposals/') ||
+        url.startsWith(knowledge + 'change-proposals/'))
     )
       throw Object.assign(Error('提议状态已变更，请刷新收件箱。'), { status: 409 });
     if (response.status === 409 && url.startsWith('/api/environment/v1/machines/'))
@@ -554,6 +558,71 @@ interface Proposal extends Omit<Policy, 'status'> {
   createdAt: string;
 }
 type ChangeProposal = NonNullable<KnowledgeWebStateSnapshot['changeProposals']>[number] & { proposedByName?: string };
+const pluginsUrl = '/api/governance/v1/plugins';
+export interface WorkbenchCard {
+  id: string;
+  pluginName: string;
+  title: string;
+  summary: string;
+  badgeText: string;
+  highlightTone: string;
+  quickLinks: { label: string; url: string }[];
+  requireZeroHighRiskFindings: boolean;
+  requireSpecFreshness: boolean;
+  warnChangedFiles: number;
+}
+function pluginInbox(
+  rows: PluginReviewRequestRecord[],
+  permissions: ReadonlySet<string>,
+  orgId: string,
+): GovernanceProposal[] {
+  return rows.flatMap((r) => {
+    const review = r.status === 'pending_security_review';
+    if (
+      r.orgId !== orgId ||
+      (!review && r.status !== 'security_reviewed') ||
+      !permissions.has(review ? 'plugin.security_review' : 'plugin.approve')
+    )
+      return [];
+    const d = r.permissionDiff;
+    const mode = { in_process: '进程内受信任', container: '独立容器 gRPC', wasm_sandbox: 'WASM 沙箱' }[r.runtimeMode];
+    const points = (r.manifest['permissionPoints'] ?? []) as { code: string; suggestedRoles?: string[] }[];
+    return [
+      {
+        kind: 'plugin_review',
+        id: r.id,
+        code: r.reviewCode || r.pluginName,
+        title:
+          (typeof r.manifest['displayName'] === 'string' ? r.manifest['displayName'] : r.pluginName) +
+          ' · ' +
+          r.targetVersion,
+        summary: [r.publisher, mode, r.source, r.artifactRef].join(' · '),
+        scopeLabel: '组织',
+        proposedBy: r.requestedByName || '未知成员',
+        proposedById: r.requestedBy,
+        createdAt: r.createdAt,
+        targetPath: '/admin/plugins',
+        plugin: {
+          review,
+          reviewerId: r.securityReviewedBy,
+          reviewerName: r.securityReviewedByName || '安全管理员',
+          reviewedAt: r.securityReviewedAt,
+          notes: r.securityReviewNotes,
+          domains: (r.manifest['permissions'] as { outboundDomains?: string[] })?.outboundDomains ?? [],
+          changes: {
+            新增平台服务: d.addedPlatformServices,
+            新增出站域名: d.addedOutboundDomains,
+            新增数据类别: d.addedDataCategories,
+            新增权限点: d.addedPermissionPoints,
+          },
+          grants: points.flatMap((p) =>
+            p.suggestedRoles?.length ? [{ permissionCode: p.code, roles: p.suggestedRoles }] : [],
+          ),
+        },
+      },
+    ];
+  });
+}
 function proposalInbox(
   session: PortalAuthSession,
   member: string,
@@ -1172,6 +1241,19 @@ const createPortalApi = (request: ReturnType<typeof scopedRequest>) => ({
   decideLevel: (id: string, decision: 'confirm' | 'reject') =>
     request(policyUrl + '/proposals/' + encodeURIComponent(id) + '/' + decision, undefined, {}),
 
+  decidePlugin: (
+    id: string,
+    plugin: NonNullable<GovernanceProposal['plugin']>,
+    decision: 'approve' | 'reject',
+    reason?: string,
+  ) =>
+    request(
+      pluginsUrl + '/requests/' + encodeURIComponent(id) + (plugin.review ? '/security-review' : '/approve'),
+      undefined,
+      plugin.review
+        ? { decision, notes: reason }
+        : { decision, reason, ...(decision === 'approve' ? { permissionGrants: plugin.grants } : {}) },
+    ),
   confirmSecurityPolicyProposal: (id: string, reason?: string) =>
     request(
       policyUrl + '/proposals/' + encodeURIComponent(id) + '/confirm',
@@ -1239,6 +1321,8 @@ const createPortalApi = (request: ReturnType<typeof scopedRequest>) => ({
       activity,
       policies,
       proposals,
+      pluginRequests,
+      pluginCards,
     ] = await Promise.all([
       path === '/admin/integrations' && permissions.has('integration.manage')
         ? get<Options>(knowledge + 'repo-settings').catch(() => undefined)
@@ -1329,6 +1413,11 @@ const createPortalApi = (request: ReturnType<typeof scopedRequest>) => ({
             permissions.has('policy.confirm') && permissions.has('policy.propose'),
           ).catch(() => [])
         : list<Proposal>(policyUrl + '/proposals', governance),
+      list<PluginReviewRequestRecord>(
+        pluginsUrl + '/requests',
+        path === '/todos' && (permissions.has('plugin.approve') || permissions.has('plugin.security_review')),
+      ),
+      list<WorkbenchCard>(pluginsUrl + '/workbench-cards', home && view).catch(() => null),
     ]);
     validateSummary(session, summary);
     const workList = workPage?.items ?? [];
@@ -1345,8 +1434,14 @@ const createPortalApi = (request: ReturnType<typeof scopedRequest>) => ({
       permissions,
       ...(proactiveObservations ? { proactiveObservations } : {}),
       ...(path === '/todos'
-        ? { governanceProposals: proposalInbox(session, member, proposals, knowledgeProposals) }
+        ? {
+            governanceProposals: [
+              ...pluginInbox(pluginRequests, permissions, session.orgId),
+              ...proposalInbox(session, member, proposals, knowledgeProposals),
+            ],
+          }
         : {}),
+      pluginCards,
       canEditSharedKnowledge: effectivePermissions(session, orgAccess ?? access).has('knowledge.edit'),
       admin: await adminData(session, path, permissions, get, (url, body, method) =>
         request(url, undefined, body, undefined, method),

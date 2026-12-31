@@ -5,7 +5,7 @@ import { buttonMetrics, type FormSize } from './forms.js';
 import { animateDrawerExit } from './drawer-motion.js';
 import { createPortal } from 'react-dom';
 import { createContext, useContext, useState, useEffect, useLayoutEffect, useRef, useId } from 'react';
-import { X, XCircle, Loader2, CheckCircle2, AlertTriangle, Activity } from './icons.js';
+import { X, XCircle, Loader2, CheckCircle2, AlertTriangle, Info, CircleAlert } from './icons.js';
 import type { ButtonHTMLAttributes, ReactNode } from 'react';
 import { formatCostDisplay } from './formatters.js';
 import { FASRUN_TOKENS_CSS, type ResolvedTheme } from './tokens.js';
@@ -335,11 +335,15 @@ export interface ShellToast {
   message: string;
   tone: 'success' | 'info' | 'warning' | 'error' | 'loading';
   duration?: number;
+  description?: string;
+  closable?: boolean;
   undo?: () => void;
   action?: { label: string; run: () => void };
 }
 function Toast({ item, dismiss }: { item: ShellToast; dismiss: (id: string) => void }) {
-  const [paused, setPaused] = useState(false);
+  const [hover, setHover] = useState(false);
+  const [focus, setFocus] = useState(false);
+  const paused = hover || focus;
   const callback = useRef(dismiss);
   useEffect(() => {
     callback.current = dismiss;
@@ -347,62 +351,65 @@ function Toast({ item, dismiss }: { item: ShellToast; dismiss: (id: string) => v
   const duration = item.duration ?? 4500;
   const remaining = useRef(duration);
   useEffect(() => {
-    if (paused || item.tone === 'loading') return;
+    if (paused || item.tone === 'loading' || duration === 0) return;
     const start = Date.now();
     const timer = setTimeout(() => callback.current(item.id), remaining.current);
     return () => {
       clearTimeout(timer);
       remaining.current -= Date.now() - start;
     };
-  }, [item.id, item.tone, paused]);
+  }, [item.id, item.tone, paused, duration]);
   const Icon =
     item.tone === 'loading'
       ? Loader2
       : item.tone === 'success'
         ? CheckCircle2
         : item.tone === 'info'
-          ? Activity
-          : AlertTriangle;
+          ? Info
+          : item.tone === 'error'
+            ? CircleAlert
+            : AlertTriangle;
   return (
     <div
       className="fr-toast"
       data-tone={item.tone}
-      onMouseEnter={() => setPaused(true)}
-      onMouseLeave={() => setPaused(false)}
-      onFocus={() => setPaused(true)}
-      onBlur={() => setPaused(false)}
+      role={item.tone === 'error' ? 'alert' : 'status'}
+      onMouseEnter={() => setHover(true)}
+      onMouseLeave={() => setHover(false)}
+      onFocus={() => setFocus(true)}
+      onBlur={() => setFocus(false)}
     >
-      <Icon size={17} />
-      <span>{item.message}</span>
+      <Icon size={20} aria-hidden="true" />
+      <div className="fr-toast-copy">
+        <div>{item.message}</div>
+        {item.description && <small>{item.description}</small>}
+      </div>
       {item.action && (
-        <Button
-          size="xs"
-          variant="ghost"
+        <button
+          type="button"
           onClick={() => {
             dismiss(item.id);
             item.action?.run();
           }}
         >
           {item.action.label}
-        </Button>
+        </button>
       )}
       {item.undo && (
-        <Button
-          size="xs"
-          variant="ghost"
+        <button
+          type="button"
           onClick={() => {
             dismiss(item.id);
             item.undo?.();
           }}
         >
           撤销
-        </Button>
+        </button>
       )}
-      <Button size="xs" iconOnly variant="ghost" aria-label="关闭提示" onClick={() => dismiss(item.id)}>
-        <X size={14} />
-      </Button>
-      {item.tone !== 'loading' && (
-        <i style={{ animationDuration: duration + 'ms', animationPlayState: paused ? 'paused' : 'running' }} />
+      {item.closable !== false && (
+        <button type="button" aria-label="关闭提示" onClick={() => dismiss(item.id)}>
+          <X size={16} aria-hidden="true" />
+        </button>
       )}
     </div>
   );
@@ -412,7 +419,11 @@ export function ToastStack({ items, onDismiss }: { items: readonly ShellToast[];
   return (
     <div className="fr-toasts" aria-live="polite" data-testid="toast-stack">
       {[...entries.values()].slice(-4).map((item) => (
-        <Toast key={item.id} item={item} dismiss={onDismiss} />
+        <Toast
+          key={JSON.stringify([item.id, item.tone, item.message, item.description, item.duration])}
+          item={item}
+          dismiss={onDismiss}
+        />
       ))}
     </div>
   );

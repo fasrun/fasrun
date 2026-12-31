@@ -101,6 +101,10 @@ export interface GovernanceAuditQueryService {
 
 /** Third-party plugin distribution, security-review SoD, approval, lifecycle, config hierarchy, and trusted publisher governance service (SF-9 T001, D-1, R-platform-023). */
 export interface PluginGovernanceService {
+  seedBuiltInPlugins(orgId: string): Promise<void>;
+  listCatalog(
+    orgId: string,
+  ): Promise<readonly (RequestPluginGovernanceInput & { description: string; installed: boolean })[]>;
   listInstallations(orgId: string): Promise<readonly PluginInstallationRecord[]>;
   listReviewRequests(orgId: string): Promise<readonly PluginReviewRequestRecord[]>;
   submitRequest(input: {

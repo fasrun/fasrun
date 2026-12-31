@@ -7,6 +7,7 @@ import { WORK_STATUS_CODES, type WorkStatusCode } from '@fasrun/ui';
 import type { PortalAuthSession } from '../auth.js';
 import { livePaths, type TenantData, type Work } from './api/portal-api.js';
 
+import { WorkbenchPluginCards } from './WorkbenchPluginCards.js';
 import { RuntimeOverview } from './RuntimeOverview.js';
 import type { ExecutionScope, ExecutionRuntime } from './ExecutionScope.js';
 type HomeState = WorkbenchHomePageProps['state'];
@@ -162,7 +163,12 @@ export function TenantHome({
           </button>
         </>
       }
-      executionOverview={<RuntimeOverview scope={scope} exec={exec} data={data} navigate={navigate} />}
+      executionOverview={
+        <>
+          <RuntimeOverview scope={scope} exec={exec} data={data} navigate={navigate} />
+          <WorkbenchPluginCards data={data} navigate={navigate} scope={scope} />
+        </>
+      }
       state={state}
       refreshedAt={refreshedAt}
       onRefresh={onRefresh}

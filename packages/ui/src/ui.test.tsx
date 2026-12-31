@@ -8,6 +8,7 @@ import { describe, expect, it, vi } from 'vitest';
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 import {
+  ToastStack,
   animateDrawerExit,
   overflowTooltip,
   Dialog,
@@ -38,10 +39,39 @@ import {
   WORK_STATUS_META,
 } from './index.js';
 
-it('anchors global toasts below the toolbar and respects the safe area', () => {
-  expect(FASRUN_TOKENS_CSS).toMatch(
-    /\.fr-toasts\{[^}]*top:calc\(var\(--fasrun-topbar-h\) \+ 16px \+ env\(safe-area-inset-top, 0px\)\)/,
+it('renders solid toast variants with optional descriptions, actions and dismiss controls', () => {
+  const run = vi.fn(),
+    dismiss = vi.fn();
+  const { container, unmount } = renderElement(
+    <ToastStack
+      items={[
+        { id: 'a', message: '正在处理', tone: 'loading', closable: false },
+        { id: 'b', message: '完成', tone: 'success', description: '保存成功', action: { label: '查看', run } },
+        { id: 'c', message: '警告', tone: 'warning' },
+        { id: 'd', message: '失败', tone: 'error' },
+      ]}
+      onDismiss={dismiss}
+    />,
   );
+  try {
+    expect(container.querySelectorAll('.fr-toast')).toHaveLength(4);
+    expect(container.querySelectorAll('[aria-label="关闭提示"]')).toHaveLength(3);
+    expect(container.querySelector('small')?.textContent).toBe('保存成功');
+    expect(container.querySelector('[role=alert]')?.textContent).toContain('失败');
+    act(() => container.querySelector<HTMLButtonElement>('[data-tone=success] button')!.click());
+    expect(run).toHaveBeenCalledOnce();
+    expect(dismiss).toHaveBeenCalledWith('b');
+  } finally {
+    unmount();
+  }
+});
+
+it('centers each toast horizontally at the original offset below the top bar', () => {
+  const stack = FASRUN_TOKENS_CSS.match(/\.fr-toasts\{([^}]*)\}/)?.[1];
+  expect(stack).toContain('top:calc(var(--fasrun-topbar-h) + 16px + env(safe-area-inset-top, 0px))');
+  expect(stack).toContain('left:50%;transform:translateX(-50%)');
+  expect(stack).toContain('justify-items:center');
+  expect(stack).not.toContain('translateY');
 });
 
 function renderElement(node: ReactElement): { container: HTMLDivElement; unmount: () => void } {

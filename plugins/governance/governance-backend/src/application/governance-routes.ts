@@ -20,11 +20,10 @@ import type {
 } from '@fasrun/plugin-governance-node';
 import type { FastifyInstance, FastifyReply } from 'fastify';
 import { ZodError } from 'zod';
-import { registerPluginGovernanceRoutes } from './plugin-governance-routes.js';
+import { type PluginReadOptions, registerPluginGovernanceRoutes } from './plugin-governance-routes.js';
 
-export interface RegisterGovernanceRoutesOptions {
+export interface RegisterGovernanceRoutesOptions extends PluginReadOptions {
   teamScope?: (request: FastifyRequest) => string | null | undefined;
-  canViewTeam?: (request: FastifyRequest, id: string) => Promise<boolean>;
   visibleTeams?: (request: FastifyRequest) => Promise<readonly string[] | undefined>;
   canManageBudget?: (request: FastifyRequest, scopeType: string, scopeRefId: string) => Promise<boolean>;
   canDecideRelease?: (request: FastifyRequest, teamId: string | null) => Promise<boolean>;
@@ -550,8 +549,10 @@ export function registerGovernanceRoutes(server: FastifyInstance, options: Regis
     registerPluginGovernanceRoutes(server, {
       prefix,
       pluginGovernanceService: options.pluginGovernanceService,
-      canViewTeam: options.canViewTeam ?? (async (request, id) => (await budgetScope(request)).includes(id)),
       teamScope: options.teamScope,
+      canReadPlugins: options.canReadPlugins,
+      activePluginTeam: options.activePluginTeam,
+      memberNames: options.memberNames,
     });
   }
 }

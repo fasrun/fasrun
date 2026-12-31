@@ -34,74 +34,19 @@ function getVisibleNavIds(container: HTMLElement): string[] {
 }
 
 describe('TC-UI-009: Admin Console M5 UI (C5 Plugins, C10 Proactive Work, C12 Merge Rules, C13 M5 Insights)', () => {
-  it('R-entry-010.S1 C5 renders installed plugins with deprecation notice, schema auto-config form, security-admin SoD review, and blocks org-admin approval until reviewed', () => {
-    // 1. org_admin view: deprecation notice, schema auto-config form, approval blocked before security review
-    const orgView = renderApp(<PortalWorkbenchApp initialPath="/admin/plugins" rolePreset="org_admin" />);
-    try {
-      expect(orgView.container.querySelector('[data-testid="page-admin-plugins"]')).not.toBeNull();
-      expect(
-        orgView.container.querySelector('[data-testid="c5-deprecation-notice-pli_01J0XINGHE0000000000000002"]')
-          ?.textContent,
-      ).toContain('v2.0.0');
-      expect(orgView.container.querySelector('[data-testid="c5-auto-config-form-card"]')).not.toBeNull();
-
-      act(() => {
-        (orgView.container.querySelector('[data-testid="c5-save-config-btn"]') as HTMLButtonElement).click();
-      });
-      expect(orgView.container.querySelector('[data-testid="c5-status-banner"]')?.textContent).toContain('零明文');
-
-      // Switch to requests tab
-      const reqTab = Array.from(orgView.container.querySelectorAll<HTMLButtonElement>('[role="tab"]')).find((b) =>
-        b.textContent?.includes('审批队列'),
-      )!;
-      act(() => {
-        reqTab.click();
-      });
-
-      // plr_...0001 has new permissions & is NOT security_reviewed -> org_admin approve button MUST be disabled
-      const blockedApproveBtn = orgView.container.querySelector(
-        '[data-testid="c5-approve-btn-plr_01J0XINGHE0000000000000001"]',
-      ) as HTMLButtonElement;
-      expect(blockedApproveBtn.disabled).toBe(true);
-
-      // plr_...0002 IS already security_reviewed -> org_admin CAN approve
-      const readyApproveBtn = orgView.container.querySelector(
-        '[data-testid="c5-approve-btn-plr_01J0XINGHE0000000000000002"]',
-      ) as HTMLButtonElement;
-      expect(readyApproveBtn.disabled).toBe(false);
-      act(() => {
-        readyApproveBtn.click();
-      });
-      expect(
-        orgView.container.querySelector('[data-testid="c5-request-status-plr_01J0XINGHE0000000000000002"]')
-          ?.textContent,
-      ).toContain('已批准生效');
-    } finally {
-      orgView.unmount();
-    }
-
-    // 2. security_admin view: completes independent security review for plr_...0001
-    const secView = renderApp(<PortalWorkbenchApp initialPath="/admin/plugins" rolePreset="security_admin" />);
-    try {
-      const reqTab = Array.from(secView.container.querySelectorAll<HTMLButtonElement>('[role="tab"]')).find((b) =>
-        b.textContent?.includes('审批队列'),
-      )!;
-      act(() => {
-        reqTab.click();
-      });
-      const reviewBtn = secView.container.querySelector(
-        '[data-testid="c5-security-review-btn-plr_01J0XINGHE0000000000000001"]',
-      ) as HTMLButtonElement;
-      expect(reviewBtn.disabled).toBe(false);
-      act(() => {
-        reviewBtn.click();
-      });
-      expect(
-        secView.container.querySelector('[data-testid="c5-request-status-plr_01J0XINGHE0000000000000001"]')
-          ?.textContent,
-      ).toContain('已通过安全审查');
-    } finally {
-      secView.unmount();
+  it('C5 keeps plugin administration under system access and decisions in the inbox', () => {
+    for (const rolePreset of ['org_admin', 'security_admin'] as const) {
+      const view = renderApp(<PortalWorkbenchApp initialPath="/admin/plugins" rolePreset={rolePreset} />);
+      try {
+        const page = view.container.querySelector('[data-testid="page-admin-plugins"]')!;
+        expect(page.textContent).toContain('扩展插件');
+        expect(page.textContent).toContain('申请记录');
+        expect(page.textContent?.includes('插件目录')).toBe(rolePreset === 'org_admin');
+        expect(page.textContent).not.toContain('审批队列');
+        expect(page.textContent).not.toContain('批准并安装');
+      } finally {
+        view.unmount();
+      }
     }
   });
 

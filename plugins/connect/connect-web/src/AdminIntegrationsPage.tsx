@@ -41,6 +41,7 @@ import { XINGHE_EXTERNAL_INTEGRATIONS, XINGHE_ORG_MAIN_ID } from './xinghe-conne
 import { CredentialDrawer, type AlertRepo, type AlertRegistration } from './ConnectorForms.js';
 import { RotationForm } from './connector-settings.js';
 export interface AdminIntegrationsPageProps extends PageProps {
+  canViewPlugins?: boolean;
   readonly integrations?: readonly Integration[];
   readonly actions?: (item: Integration) => ReactNode;
   readonly onTriggerReconcile?: (id: string) => void;
@@ -443,7 +444,8 @@ function ConnectorWorkspace(props: AdminIntegrationsPageProps) {
         <span>
           {msg('管理代码托管与协作系统的授权范围、凭据和工单映射。')} {msg('飞书、Slack 等企业账号与消息通知请前往')}{' '}
           <a href="/admin/accounts">{msg('账号集成')}</a>
-          {msg('。')}
+          {msg('。')}需要接入 Linear、飞书多维表格、外部质量门禁或企业自研能力？请前往{' '}
+          {props.canViewPlugins ? <a href="/admin/plugins">扩展插件</a> : '扩展插件'} 管理。
         </span>
       </div>
       <section className="kpi-grid">

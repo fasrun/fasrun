@@ -55,17 +55,10 @@ describe('@fasrun/plugin-governance-web C5/C6/C7/C8', () => {
       </FasrunThemeProvider>,
     );
     try {
-      expect(container.querySelector('[data-testid="page-admin-plugins"]')?.textContent).toContain('适配器');
-      const reqTab = Array.from(container.querySelectorAll<HTMLButtonElement>('[role="tab"]')).find((b) =>
-        b.textContent?.includes('审批队列'),
-      )!;
-      act(() => {
-        reqTab.click();
-      });
-      const approveBtn = container.querySelector(
-        '[data-testid="c5-approve-btn-plr_01J0XINGHE0000000000000001"]',
-      ) as HTMLButtonElement;
-      expect(approveBtn.disabled).toBe(true);
+      expect(container.textContent).toContain('扩展插件');
+      expect(container.textContent).toContain('申请记录');
+      expect(container.textContent).not.toContain('批准并安装');
+      expect(container.textContent).not.toContain('审批队列');
       const res = await axe.run(container);
       const bad = res.violations.filter((v) => v.impact === 'serious' || v.impact === 'critical');
       expect(bad).toEqual([]);

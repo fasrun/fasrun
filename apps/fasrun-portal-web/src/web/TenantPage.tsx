@@ -806,6 +806,9 @@ export function useAdminBindings(input: DataInput & Pick<Props, 'navigate'>): {
           refresh,
           teams: data.teams,
           repos: data.repos,
+          canViewPlugins: ['plugin.approve', 'plugin.request', 'plugin.security_review', 'plugin.view'].some((k) =>
+            data.permissions.has(k),
+          ),
           onRegisterAlertWebhook: api.registerAlertWebhook,
           ...(data.overview ? { metrics: data.overview } : {}),
           onRotate: api.rotate,

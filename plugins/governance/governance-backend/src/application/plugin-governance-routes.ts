@@ -12,6 +12,7 @@ import {
 } from '@fasrun/plugin-governance-common';
 import type { PluginGovernanceService } from '@fasrun/plugin-governance-node';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
+import { safeLinks } from './plugin-config.js';
 import { ZodError } from 'zod';
 
 function sendPluginError(reply: FastifyReply, error: unknown): FastifyReply {
@@ -53,10 +54,15 @@ function sendPluginError(reply: FastifyReply, error: unknown): FastifyReply {
   throw error;
 }
 
+export interface PluginReadOptions {
+  canReadPlugins?:
+    ((request: FastifyRequest, mode: 'read' | 'requests' | 'cards', teamId?: string) => Promise<boolean>) | undefined;
+  activePluginTeam?: ((orgId: string, id: string) => Promise<boolean>) | undefined;
+  memberNames?: ((orgId: string, ids: readonly string[]) => Promise<Map<string, string>>) | undefined;
+}
 export function registerPluginGovernanceRoutes(
   server: FastifyInstance,
-  options: {
-    canViewTeam?: (request: FastifyRequest, id: string) => Promise<boolean>;
+  options: PluginReadOptions & {
     teamScope?: ((request: FastifyRequest) => string | null | undefined) | undefined;
     readonly prefix?: string;
     readonly pluginGovernanceService: PluginGovernanceService;
@@ -64,13 +70,76 @@ export function registerPluginGovernanceRoutes(
 ): void {
   const prefix = (options.prefix ?? '').replace(/\/+$/, '');
   const svc = options.pluginGovernanceService;
+  const forbidden = (reply: FastifyReply) => reply.status(403).send({ status: 403, code: 'identity.forbidden' });
+  const readAuth = {
+    permission: 'authenticated',
+    risk: { readOnly: true, destructive: false, idempotent: true },
+  } as const;
+  server.get(
+    `${prefix}/plugins/catalog`,
+    { config: { fasrunAuth: { ...readAuth, summary: 'List available plugin templates' } } },
+    async (request, reply) => {
+      if (!(await options.canReadPlugins?.(request, 'requests'))) return forbidden(reply);
+      return { items: await svc.listCatalog(request.fasrunPrincipal!.orgId) };
+    },
+  );
+  server.get(
+    `${prefix}/plugins/workbench-cards`,
+    { config: { fasrunAuth: { ...readAuth, summary: 'Read enabled workbench cards' } } },
+    async (request, reply) => {
+      const selected = options.teamScope?.(request);
+      const target = (request.query as { teamId?: string }).teamId;
+      if (selected && target && selected !== target) return forbidden(reply);
+      const teamId = selected ?? target;
+      if (teamId && !(await options.activePluginTeam?.(request.fasrunPrincipal!.orgId, teamId)))
+        return forbidden(reply);
+      if (!(await options.canReadPlugins?.(request, 'cards', teamId ?? undefined))) return forbidden(reply);
+      const orgId = request.fasrunPrincipal!.orgId;
+      const cards = (await svc.listInstallations(orgId)).filter(
+        (p) =>
+          ['running', 'enabled'].includes(p.status) &&
+          (!p.targetTeamIds.length || (teamId && p.targetTeamIds.includes(teamId))) &&
+          !p.targetProjectIds.length &&
+          Array.isArray(p.manifest['capabilities']) &&
+          p.manifest['capabilities'].some(
+            (c: string | { extensionPoint?: string }) =>
+              (typeof c === 'string' ? c : c?.extensionPoint) === 'entry.workbench_card',
+          ),
+      );
+      const items = await Promise.all(
+        cards.map(async (p) => {
+          const { effectiveValues: v } = await svc.resolveEffectiveConfig({
+            orgId,
+            installationId: p.id,
+            ...(teamId ? { teamId } : {}),
+          });
+          const text = (key: string, n: number) => (typeof v[key] === 'string' ? v[key].slice(0, n) : '');
+          return {
+            id: p.id,
+            pluginName: p.pluginName,
+            title:
+              text('cardTitle', 60) ||
+              (typeof p.manifest['displayName'] === 'string' ? p.manifest['displayName'] : p.pluginName),
+            summary: text('summary', 400),
+            badgeText: text('badgeText', 24),
+            highlightTone: text('highlightTone', 10),
+            quickLinks: safeLinks(v['quickLinks']),
+            requireZeroHighRiskFindings: v['requireZeroHighRiskFindings'] === true,
+            requireSpecFreshness: v['requireSpecFreshness'] === true,
+            warnChangedFiles: typeof v['warnChangedFiles'] === 'number' ? v['warnChangedFiles'] : 30,
+          };
+        }),
+      );
+      return { items };
+    },
+  );
 
   server.get(
     `${prefix}/plugins`,
     {
       config: {
         fasrunAuth: {
-          permission: 'work.view',
+          permission: 'authenticated',
           risk: { readOnly: true, destructive: false, idempotent: true },
           summary: 'List installed third-party plugins for the organization',
         },
@@ -79,6 +148,7 @@ export function registerPluginGovernanceRoutes(
     async (request, reply) => {
       const principal = request.fasrunPrincipal;
       if (!principal) return reply.status(401).send({ status: 401, code: 'identity.unauthorized' });
+      if (!(await options.canReadPlugins?.(request, 'read'))) return forbidden(reply);
       const items = await svc.listInstallations(principal.orgId);
       return reply.status(200).send({ items, count: items.length });
     },
@@ -89,7 +159,7 @@ export function registerPluginGovernanceRoutes(
     {
       config: {
         fasrunAuth: {
-          permission: 'plugin.request',
+          permission: 'authenticated',
           risk: { readOnly: true, destructive: false, idempotent: true },
           summary: 'List plugin install/upgrade/uninstall review requests',
         },
@@ -98,7 +168,19 @@ export function registerPluginGovernanceRoutes(
     async (request, reply) => {
       const principal = request.fasrunPrincipal;
       if (!principal) return reply.status(401).send({ status: 401, code: 'identity.unauthorized' });
-      const items = await svc.listReviewRequests(principal.orgId);
+      if (!(await options.canReadPlugins?.(request, 'requests'))) return forbidden(reply);
+      const rows = await svc.listReviewRequests(principal.orgId);
+      const names = await options.memberNames?.(principal.orgId, [
+        ...new Set(
+          rows.flatMap((r) => [r.requestedBy, r.securityReviewedBy, r.approvedBy].filter((v): v is string => !!v)),
+        ),
+      ]);
+      const items = rows.map((r) => ({
+        ...r,
+        requestedByName: names?.get(r.requestedBy),
+        securityReviewedByName: r.securityReviewedBy && names?.get(r.securityReviewedBy),
+        approvedByName: r.approvedBy && names?.get(r.approvedBy),
+      }));
       return reply.status(200).send({ items, count: items.length });
     },
   );
@@ -230,7 +312,7 @@ export function registerPluginGovernanceRoutes(
     {
       config: {
         fasrunAuth: {
-          permission: 'work.view',
+          permission: 'authenticated',
           risk: { readOnly: true, destructive: false, idempotent: true },
           summary: 'Resolve hierarchical effective configuration for an installed plugin',
         },
@@ -246,7 +328,10 @@ export function registerPluginGovernanceRoutes(
         if (selected && query.teamId && selected !== query.teamId)
           return reply.status(403).send({ status: 403, code: 'identity.forbidden' });
         const teamId = selected ?? query.teamId;
-        if (teamId && options.canViewTeam && !(await options.canViewTeam(request, teamId)))
+        if (
+          !(await options.canReadPlugins?.(request, 'read', teamId)) ||
+          (teamId && !(await options.activePluginTeam?.(principal.orgId, teamId)))
+        )
           return reply.status(403).send({ status: 403, code: 'identity.forbidden' });
         const resolved = await svc.resolveEffectiveConfig({
           orgId: principal.orgId,
@@ -278,6 +363,13 @@ export function registerPluginGovernanceRoutes(
       try {
         const params = request.params as { id: string };
         const payload = UpsertPluginConfigInputSchema.parse(request.body);
+        const selected = options.teamScope?.(request);
+        if (
+          payload.scopeType === 'team' &&
+          ((selected && selected !== payload.scopeRefId) ||
+            !(await options.activePluginTeam?.(principal.orgId, payload.scopeRefId)))
+        )
+          return forbidden(reply);
         const config = await svc.upsertConfig({
           orgId: principal.orgId,
           installationId: params.id,

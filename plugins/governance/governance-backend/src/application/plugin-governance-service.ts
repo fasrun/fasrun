@@ -1,5 +1,9 @@
 // Application service for third-party plugin distribution, compatibility check, permission diff,
 // security-review SoD, approval, lifecycle transitions, config hierarchy, and trusted publishers (SF-9 T001, D-1, R-platform-023).
+import { configFields, validateConfig } from './plugin-config.js';
+import { isDeepStrictEqual } from 'node:util';
+import { builtIns, catalog, OFFICIAL_PUBLISHER, SYSTEM_ACTOR, PUBLIC_KEY_REF } from './plugin-catalog.js';
+import type { PluginReviewRequestRecord } from '@fasrun/plugin-governance-common';
 import type { AuditService } from '@fasrun/backend-plugin-api';
 import { ErrorCodes, FasrunError } from '@fasrun/contracts-core';
 import type {
@@ -194,19 +198,171 @@ export interface CreatePluginGovernanceServiceOptions {
   readonly repository: PluginGovernanceRepository;
   readonly audit: AuditService;
   readonly currentFasrunVersion?: string;
+  readonly withLock?: <T>(
+    orgId: string,
+    key: string,
+    run: (repo: PluginGovernanceRepository) => Promise<T>,
+  ) => Promise<T>;
+  readonly onPluginRequestSubmitted?: (request: PluginReviewRequestRecord) => Promise<void>;
+  readonly onPluginSecurityReviewed?: (request: PluginReviewRequestRecord) => Promise<void>;
+  readonly onPluginDecisionFinalized?: (request: PluginReviewRequestRecord) => Promise<void>;
 }
 
 export function createPluginGovernanceService(options: CreatePluginGovernanceServiceOptions): PluginGovernanceService {
   const { repository, audit } = options;
   const currentFasrunVersion = options.currentFasrunVersion ?? '1.0.0';
 
+  async function decide(
+    repository: PluginGovernanceRepository,
+    input: Parameters<PluginGovernanceService['approveRequest']>[0],
+  ) {
+    const found = await repository.getReviewRequestById(input.orgId, input.reviewRequestId);
+    if (!found) {
+      throw new FasrunError(ErrorCodes.NOT_FOUND, `Plugin review request "${input.reviewRequestId}" not found`, {
+        problemCode: 'governance.plugin_request_not_found',
+      });
+    }
+    const req = found.record;
+    if (req.status === 'approved' || req.status === 'rejected') {
+      throw new FasrunError(ErrorCodes.CONFLICT, `Plugin request is already finalized (${req.status})`, {
+        problemCode: 'governance.plugin_request_finalized',
+      });
+    }
+    if (req.securityReviewedBy === input.approverId)
+      throw new FasrunError(ErrorCodes.FORBIDDEN, '安全审查人与批准人必须不同');
+    if (req.status !== 'security_reviewed') {
+      await audit.record(
+        { orgId: input.orgId, actorId: input.approverId, requestId: input.requestId },
+        'governance.plugin.approve_blocked_unreviewed',
+        { reviewRequestId: req.id, pluginName: req.pluginName },
+      );
+      throw new FasrunError(
+        ErrorCodes.FORBIDDEN,
+        'Plugin request adds permissions or runs in_process and MUST pass security review before approval',
+        { problemCode: 'governance.plugin_security_review_required' },
+      );
+    }
+
+    const codes = new Set(extractPermissionCodes(req.manifest));
+    if (input.payload.permissionGrants?.some((g) => !codes.has(g.permissionCode)))
+      throw new FasrunError(ErrorCodes.VALIDATION_FAILED, '授权点必须来自申请清单');
+    const decided = await repository.recordApprovalDecision({
+      orgId: input.orgId,
+      id: req.id,
+      approverId: input.approverId,
+      status: input.payload.decision === 'approve' ? 'approved' : 'rejected',
+      reason: input.payload.reason ?? null,
+    });
+    if (!decided) throw new FasrunError(ErrorCodes.CONFLICT, '申请已处理');
+    if (input.payload.decision === 'reject') {
+      await audit.record(
+        { orgId: input.orgId, actorId: input.approverId, requestId: input.requestId },
+        'governance.plugin.rejected',
+        { reviewRequestId: req.id, pluginName: req.pluginName, reason: input.payload.reason ?? null },
+      );
+
+      return { request: decided };
+    }
+
+    const header = extractManifestHeader(req.manifest);
+    const existing = await repository.getInstallationByName(input.orgId, req.pluginName);
+    const mergedGrants = mergePermissionGrantsAdditively(
+      existing?.grantedPermissions ?? [],
+      input.payload.permissionGrants ?? [],
+    );
+    const nextStatus: PluginInstallationStatus =
+      req.kind === 'uninstall' ? 'uninstalled' : req.kind === 'disable' ? 'disabled' : 'installed';
+
+    const installation = await repository.upsertInstallation({
+      orgId: input.orgId,
+      pluginName: req.pluginName,
+      pluginVersion: req.targetVersion,
+      previousVersion:
+        existing && existing.version !== req.targetVersion ? existing.version : (existing?.previousVersion ?? null),
+      publisher: req.publisher,
+      runtimeMode: req.runtimeMode,
+      source: req.source,
+      artifactRef: req.artifactRef,
+      contentSha256: header.contentSha256,
+      status: nextStatus,
+      manifest: { ...req.manifest },
+      grantedPermissions: mergedGrants,
+      targetTeamIds: found.targetTeamIds.length > 0 ? found.targetTeamIds : (existing?.targetTeamIds ?? []),
+      targetProjectIds: found.targetProjectIds.length > 0 ? found.targetProjectIds : (existing?.targetProjectIds ?? []),
+      businessDataPreserved: true,
+      actorId: input.approverId,
+    });
+
+    await audit.record(
+      { orgId: input.orgId, actorId: input.approverId, requestId: input.requestId },
+      'governance.plugin.approved',
+      {
+        reviewRequestId: req.id,
+        installationId: installation.id,
+        pluginName: installation.pluginName,
+        version: installation.version,
+        kind: req.kind,
+        grantedPermissions: mergedGrants.map((g) => g.permissionCode),
+      },
+    );
+
+    return { request: decided, installation };
+  }
+  const seeded = new Map<string, Promise<void>>();
+  async function seedBuiltInPlugins(orgId: string) {
+    await repository.seedPublisher(OFFICIAL_PUBLISHER, PUBLIC_KEY_REF, SYSTEM_ACTOR);
+    const insert = (repo: PluginGovernanceRepository) => repo.seedInstallations(orgId, builtIns, SYSTEM_ACTOR);
+    if (options.withLock) await options.withLock(orgId, 'builtin-plugins', insert);
+    else await insert(repository);
+  }
+  function ensureDefaults(orgId: string) {
+    let job = seeded.get(orgId);
+    if (!job) {
+      job = seedBuiltInPlugins(orgId).catch((error) => {
+        seeded.delete(orgId);
+        throw error;
+      });
+      seeded.set(orgId, job);
+    }
+    return job;
+  }
   return {
-    listInstallations: (orgId) => repository.listInstallations(orgId),
+    seedBuiltInPlugins,
+    async listCatalog(orgId) {
+      await ensureDefaults(orgId);
+      const installed = new Set(
+        (await repository.listInstallations(orgId)).filter((p) => p.status !== 'uninstalled').map((p) => p.pluginName),
+      );
+      return [...catalog, ...builtIns].map((item) => ({ ...item, installed: installed.has(item.manifest.name) }));
+    },
+    async listInstallations(orgId) {
+      await ensureDefaults(orgId);
+      const [rows, publishers] = await Promise.all([
+        repository.listInstallations(orgId),
+        repository.listTrustedPublishers(),
+      ]);
+      const trusted = new Set(publishers.map((p) => p.publisher));
+      return rows.map((row) => ({ ...row, trustedPublisher: trusted.has(row.publisher) }));
+    },
     listReviewRequests: (orgId) => repository.listReviewRequests(orgId),
     listTrustedPublishers: () => repository.listTrustedPublishers(),
 
     async submitRequest(input) {
       const header = extractManifestHeader(input.payload.manifest);
+      if (
+        header.pluginName.startsWith('fasrun.builtin.') ||
+        input.payload.manifest['builtIn'] ||
+        (header.publisher === OFFICIAL_PUBLISHER &&
+          !catalog.some(
+            (item) =>
+              item.source === input.payload.source &&
+              item.artifactRef === input.payload.artifactRef &&
+              isDeepStrictEqual(item.manifest, input.payload.manifest),
+          ))
+      ) {
+        throw new FasrunError(ErrorCodes.FORBIDDEN, '内置插件和官方发布者标识仅限系统目录使用');
+      }
+      configFields(input.payload.manifest);
       if (!isCompatibleRange(currentFasrunVersion, header.fasrunVersionRange)) {
         throw new FasrunError(
           ErrorCodes.VALIDATION_FAILED,
@@ -216,6 +372,13 @@ export function createPluginGovernanceService(options: CreatePluginGovernanceSer
       }
 
       const existing = await repository.getInstallationByName(input.orgId, header.pluginName);
+      if (input.payload.kind === 'install' && existing && existing.status !== 'uninstalled')
+        throw new FasrunError(ErrorCodes.CONFLICT, '插件已安装，请改用升级申请');
+      if (
+        input.payload.kind !== 'install' &&
+        (!existing || existing.status === 'uninstalled' || existing.publisher !== header.publisher)
+      )
+        throw new FasrunError(ErrorCodes.CONFLICT, '找不到与发布者匹配的已安装插件');
       if (header.runtimeMode === 'in_process') {
         const trusted = await repository.isTrustedPublisher(header.publisher);
         if (!trusted) {
@@ -262,6 +425,7 @@ export function createPluginGovernanceService(options: CreatePluginGovernanceSer
           requiresSecurityReview,
         },
       );
+      await options.onPluginRequestSubmitted?.(created);
       return created;
     },
 
@@ -301,6 +465,7 @@ export function createPluginGovernanceService(options: CreatePluginGovernanceSer
         notes: input.payload.notes ?? null,
       });
 
+      if (!updated) throw new FasrunError(ErrorCodes.CONFLICT, '申请已审查');
       await audit.record(
         { orgId: input.orgId, actorId: input.reviewerId, requestId: input.requestId },
         nextStatus === 'security_reviewed'
@@ -308,95 +473,17 @@ export function createPluginGovernanceService(options: CreatePluginGovernanceSer
           : 'governance.plugin.security_rejected',
         { reviewRequestId: req.id, pluginName: req.pluginName, decision: input.payload.decision },
       );
-      return updated!;
+      await options.onPluginSecurityReviewed?.(updated);
+      return updated;
     },
 
     async approveRequest(input) {
-      const found = await repository.getReviewRequestById(input.orgId, input.reviewRequestId);
-      if (!found) {
-        throw new FasrunError(ErrorCodes.NOT_FOUND, `Plugin review request "${input.reviewRequestId}" not found`, {
-          problemCode: 'governance.plugin_request_not_found',
-        });
-      }
-      const req = found.record;
-      if (req.status === 'approved' || req.status === 'rejected') {
-        throw new FasrunError(ErrorCodes.CONFLICT, `Plugin request is already finalized (${req.status})`, {
-          problemCode: 'governance.plugin_request_finalized',
-        });
-      }
-      if (input.payload.decision === 'approve' && req.requiresSecurityReview && req.status !== 'security_reviewed') {
-        await audit.record(
-          { orgId: input.orgId, actorId: input.approverId, requestId: input.requestId },
-          'governance.plugin.approve_blocked_unreviewed',
-          { reviewRequestId: req.id, pluginName: req.pluginName },
-        );
-        throw new FasrunError(
-          ErrorCodes.FORBIDDEN,
-          'Plugin request adds permissions or runs in_process and MUST pass security review before approval',
-          { problemCode: 'governance.plugin_security_review_required' },
-        );
-      }
-
-      const decided = (await repository.recordApprovalDecision({
-        orgId: input.orgId,
-        id: req.id,
-        approverId: input.approverId,
-        status: input.payload.decision === 'approve' ? 'approved' : 'rejected',
-        reason: input.payload.reason ?? null,
-      }))!;
-
-      if (input.payload.decision === 'reject') {
-        await audit.record(
-          { orgId: input.orgId, actorId: input.approverId, requestId: input.requestId },
-          'governance.plugin.rejected',
-          { reviewRequestId: req.id, pluginName: req.pluginName, reason: input.payload.reason ?? null },
-        );
-        return { request: decided };
-      }
-
-      const header = extractManifestHeader(req.manifest);
-      const existing = await repository.getInstallationByName(input.orgId, req.pluginName);
-      const mergedGrants = mergePermissionGrantsAdditively(
-        existing?.grantedPermissions ?? [],
-        input.payload.permissionGrants ?? [],
-      );
-      const nextStatus: PluginInstallationStatus =
-        req.kind === 'uninstall' ? 'uninstalled' : req.kind === 'disable' ? 'disabled' : 'installed';
-
-      const installation = await repository.upsertInstallation({
-        orgId: input.orgId,
-        pluginName: req.pluginName,
-        pluginVersion: req.targetVersion,
-        previousVersion:
-          existing && existing.version !== req.targetVersion ? existing.version : (existing?.previousVersion ?? null),
-        publisher: req.publisher,
-        runtimeMode: req.runtimeMode,
-        source: req.source,
-        artifactRef: req.artifactRef,
-        contentSha256: header.contentSha256,
-        status: nextStatus,
-        manifest: { ...req.manifest },
-        grantedPermissions: mergedGrants,
-        targetTeamIds: found.targetTeamIds.length > 0 ? found.targetTeamIds : (existing?.targetTeamIds ?? []),
-        targetProjectIds:
-          found.targetProjectIds.length > 0 ? found.targetProjectIds : (existing?.targetProjectIds ?? []),
-        businessDataPreserved: true,
-        actorId: input.approverId,
-      });
-
-      await audit.record(
-        { orgId: input.orgId, actorId: input.approverId, requestId: input.requestId },
-        'governance.plugin.approved',
-        {
-          reviewRequestId: req.id,
-          installationId: installation.id,
-          pluginName: installation.pluginName,
-          version: installation.version,
-          kind: req.kind,
-          grantedPermissions: mergedGrants.map((g) => g.permissionCode),
-        },
-      );
-      return { request: decided, installation };
+      // Commit the decision and corresponding installation together before notifying the applicant.
+      const result = options.withLock
+        ? await options.withLock(input.orgId, 'plugin-approval', (repo) => decide(repo, input))
+        : await decide(repository, input);
+      await options.onPluginDecisionFinalized?.(result.request);
+      return result;
     },
 
     async transitionLifecycle(input) {
@@ -406,19 +493,67 @@ export function createPluginGovernanceService(options: CreatePluginGovernanceSer
           problemCode: 'governance.plugin_installation_not_found',
         });
       }
+      if (existing.status === 'uninstalled' || (existing.manifest['builtIn'] && input.payload.action === 'uninstall'))
+        throw new FasrunError(ErrorCodes.CONFLICT, '已卸载插件不可操作，内置插件仅可停用');
+      if (
+        existing.pluginName === 'fasrun.builtin.feishu-bitable' &&
+        ['start', 'enable'].includes(input.payload.action)
+      ) {
+        const { effectiveValues: v } = await this.resolveEffectiveConfig(input);
+        if (!v['appToken'] || !v['tableId'] || !v['credentialRef'])
+          throw new FasrunError(ErrorCodes.VALIDATION_FAILED, '请先配置多维表格、数据表 ID 和凭据引用名');
+      }
+      if (
+        existing.pluginName === 'fasrun.builtin.linear-ticket' &&
+        ['start', 'enable'].includes(input.payload.action)
+      ) {
+        const { effectiveValues: v } = await this.resolveEffectiveConfig(input);
+        if (!v['workspaceKey'] || !v['apiKeyRef'])
+          throw new FasrunError(ErrorCodes.VALIDATION_FAILED, '请先配置 Linear 工作区和凭据引用名');
+      }
+      if (
+        existing.pluginName === 'fasrun.builtin.external-quality-gate' &&
+        ['start', 'enable'].includes(input.payload.action)
+      ) {
+        const { effectiveValues: v } = await this.resolveEffectiveConfig(input);
+        if (!v['endpointUrl'] || !v['apiTokenRef'])
+          throw new FasrunError(ErrorCodes.VALIDATION_FAILED, '请先配置门禁服务地址和凭据引用名');
+      }
       if (input.payload.action === 'rollback') {
         if (!existing.previousVersion) {
           throw new FasrunError(ErrorCodes.CONFLICT, 'No previous plugin version available to roll back to', {
             problemCode: 'governance.plugin_no_previous_version',
           });
         }
-        const rolled = (await repository.updateInstallationStatus({
+        const prior = (await repository.listReviewRequests(input.orgId))
+          .filter(
+            (r) =>
+              r.status === 'approved' &&
+              r.pluginName === existing.pluginName &&
+              r.targetVersion === existing.previousVersion &&
+              (r.kind === 'upgrade' || r.kind === 'install'),
+          )
+          .sort((a, b) => Date.parse(b.approvedAt!) - Date.parse(a.approvedAt!))[0];
+        if (!prior) throw new FasrunError(ErrorCodes.CONFLICT, '找不到上一版本的已批准清单');
+        const grants = new Set(extractPermissionCodes(prior.manifest));
+        const rolled = await repository.upsertInstallation({
           orgId: input.orgId,
-          id: existing.id,
+          pluginName: existing.pluginName,
           status: 'running',
-          pluginVersion: existing.previousVersion,
+          pluginVersion: prior.targetVersion,
           previousVersion: existing.version,
-        }))!;
+          manifest: { ...prior.manifest },
+          publisher: prior.publisher,
+          runtimeMode: prior.runtimeMode,
+          source: prior.source,
+          artifactRef: prior.artifactRef,
+          contentSha256: extractManifestHeader(prior.manifest).contentSha256,
+          actorId: input.actorId,
+          grantedPermissions: existing.grantedPermissions.filter((g) => grants.has(g.permissionCode)),
+          targetTeamIds: existing.targetTeamIds,
+          targetProjectIds: existing.targetProjectIds,
+          businessDataPreserved: true,
+        });
         await audit.record(
           { orgId: input.orgId, actorId: input.actorId, requestId: input.requestId },
           'governance.plugin.rolled_back',
@@ -457,6 +592,7 @@ export function createPluginGovernanceService(options: CreatePluginGovernanceSer
           problemCode: 'governance.plugin_installation_not_found',
         });
       }
+      validateConfig(existing.manifest, input.orgId, input.payload);
       const saved = await repository.upsertConfig({
         orgId: input.orgId,
         installationId: input.installationId,
@@ -517,7 +653,14 @@ export function createPluginGovernanceService(options: CreatePluginGovernanceSer
           }
         }
       }
-      return { effectiveValues: effective, records };
+      return {
+        effectiveValues: effective,
+        records: records.filter(
+          (r) =>
+            r.scopeRefId ===
+            (r.scopeType === 'organization' ? input.orgId : r.scopeType === 'team' ? input.teamId : input.projectId),
+        ),
+      };
     },
 
     async registerTrustedPublisher(input) {

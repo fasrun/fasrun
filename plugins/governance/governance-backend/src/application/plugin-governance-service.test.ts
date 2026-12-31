@@ -25,6 +25,8 @@ function createInMemoryRepo(): PluginGovernanceRepository {
   const trusted = new Map<string, TrustedPublisherRecord>();
 
   return {
+    seedPublisher: async () => {},
+    seedInstallations: async () => {},
     listInstallations: (orgId) => Promise.resolve([...installations.values()].filter((i) => i.orgId === orgId)),
     getInstallationById: (orgId, id) => {
       const f = installations.get(id);
@@ -397,6 +399,7 @@ describe('TC-PLG-007 PluginGovernanceService SoD, trusted publishers, config hie
       payload: { action: 'rollback', reason: 'Post-upgrade health check failed' },
     });
     expect(rolled.version).toBe('1.0.0');
+    expect(rolled.manifest['version']).toBe('1.0.0');
     expect(events).toContain('governance.plugin.rolled_back');
 
     // Also test reject branches for securityReview and approveRequest
@@ -440,7 +443,12 @@ describe('TC-PLG-007 PluginGovernanceService SoD, trusted publishers, config hie
       }
       done();
     });
-    registerPluginGovernanceRoutes(app, { prefix: '/api/v1/governance', pluginGovernanceService: svc });
+    registerPluginGovernanceRoutes(app, {
+      prefix: '/api/v1/governance',
+      pluginGovernanceService: svc,
+      canReadPlugins: () => Promise.resolve(true),
+      activePluginTeam: () => Promise.resolve(true),
+    });
     await app.ready();
 
     try {

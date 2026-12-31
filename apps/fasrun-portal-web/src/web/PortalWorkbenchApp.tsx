@@ -81,11 +81,7 @@ import {
   type EnvTemplateAdminItem,
   type MemberMachineItem,
 } from '@fasrun/plugin-environment-web';
-import {
-  createGovernanceWebPlugin,
-  XINGHE_BUDGET_POLICIES,
-  XINGHE_PLUGIN_REVIEW_REQUESTS,
-} from '@fasrun/plugin-governance-web';
+import { createGovernanceWebPlugin, XINGHE_BUDGET_POLICIES } from '@fasrun/plugin-governance-web';
 import type { PlatformBackupHealthReport } from '@fasrun/plugin-identity-common';
 import {
   AboutFasrunPage,
@@ -255,6 +251,7 @@ const ROLE_PERSONAS: Readonly<Record<PortalRolePreset, RolePersonaConfig>> = {
       'insight.usage_view',
       'plugin.view',
       'plugin.approve',
+      'plugin.request',
       'automation.manage',
       'merge.auto_rule',
     ]),
@@ -2220,7 +2217,7 @@ function Workspace({
         })),
       onCreateWorkSubmit: (values) => createWorkSubmitRef.current(values),
       getOrgExecutionPolicyProps: () => ({ notify, markDirty, ...(pageSession ? { api: configApi } : {}) }),
-      getExecutionPolicyProps: () => ({ notify, markDirty, ...(pageSession ? { api: configApi } : {}) }),
+      getExecutionPolicyProps: () => ({ toast, markDirty, ...(pageSession ? { api: configApi } : {}) }),
       getProactiveProps: () => ({
         ...adminRef.current.data?.admin.proactive,
         notify,
@@ -2454,17 +2451,7 @@ function Workspace({
             }),
           }
         : { getAuditProps: () => ({ notify }) }),
-      getPluginsProps: () =>
-        pageSession
-          ? {
-              readOnly: true,
-              initialInstalled: adminRef.current.data?.admin.plugins ?? [],
-              initialRequests: operationalRef.current.snapshot?.lists.requests ?? [],
-            }
-          : {
-              initialRequests: envStateRef.current.orgId === XINGHE_ORG_MAIN_ID ? XINGHE_PLUGIN_REVIEW_REQUESTS : [],
-              onAuditNotice: (msg) => notify(msg),
-            },
+      getPluginsProps: () => ({ ...adminRef.current.data?.admin.plugins, live: !!pageSession, notify }),
     });
     const connectPlugin = createConnectWebPlugin(
       pageSession
@@ -2490,6 +2477,7 @@ function Workspace({
   }, [
     navigate,
     notify,
+    toast,
     syncBrowserUrl,
     subscribeExecutionEvents,
     sseStreamUrl,
@@ -2570,13 +2558,9 @@ function Workspace({
       : undefined;
   const bannerScope = JSON.stringify([orgId, persona.memberId, teamId]);
   const adminDataReady: Partial<Record<string, boolean>> = {
-    '/admin/plugins': !!lists?.requests,
     '/admin/env-templates': !!lists?.templates,
   };
-  const missingRuntime =
-    tenantAdmin &&
-    adminDataReady[currentPath] === false &&
-    (currentPath !== '/admin/plugins' || effective.has('plugin.request'));
+  const missingRuntime = tenantAdmin && adminDataReady[currentPath] === false;
   const badges: Record<string, number | undefined> = {
     '/works': counts?.activeWorks,
     '/todos': counts?.pendingTodos,
@@ -2971,13 +2955,7 @@ function Workspace({
     if (!notificationsActive) shell.open('notifications');
   }
   const notificationsLabel = msg('通知中心 · ') + unreadNotificationCount + msg(' 条未读');
-  // Plugin requests still have permission-checked deep links from the inbox.
-  const allowed =
-    adminNavItems.some((item) => item.path === currentPath) ||
-    (center.valid &&
-      center.surface === 'org-admin' &&
-      currentPath === '/admin/plugins' &&
-      registry.getVisibleNavItems('admin', navPermissions).some((item) => item.path === currentPath));
+  const allowed = adminNavItems.some((item) => item.path === currentPath);
   const livePlatformPage =
     live &&
     platformAdmin &&

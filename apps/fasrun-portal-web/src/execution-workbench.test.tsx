@@ -14,6 +14,7 @@ import { TenantWorks } from './web/TenantWorks.js';
 import { portalApi, workbenchApi, type TenantData } from './web/api/portal-api.js';
 import type { PortalAuthSession } from './auth.js';
 import { proxyScope } from './config-scope.js';
+import { WorkbenchPluginCards } from './web/WorkbenchPluginCards.js';
 import { RuntimeOverview } from './web/RuntimeOverview.js';
 import { tracePath } from './web/ExecutionViews.js';
 
@@ -71,8 +72,21 @@ async function render(
   path: string,
   query: string,
   mixed?: 'operator' | 'org_auditor',
+  pluginMode?: 'review' | 'approve' | 'self' | 'cards',
 ) {
-  const original = session(role);
+  const original = {
+    ...session(role),
+    ...(pluginMode
+      ? {
+          permissions:
+            pluginMode === 'cards'
+              ? ['work.view', 'plugin.approve']
+              : pluginMode === 'approve'
+                ? ['plugin.approve']
+                : ['plugin.security_review'],
+        }
+      : {}),
+  };
   const base: PortalAuthSession = mixed
     ? {
         ...original,
@@ -98,6 +112,58 @@ async function render(
     const selected = new Headers(init?.headers).get('x-fasrun-workbench-team') ?? base.teamId;
     const teamId = selected === 'all' ? null : selected;
     const reply = (value: object) => Promise.resolve(Response.json(value));
+    if (name.endsWith('/plugins/requests'))
+      return reply({
+        items: [
+          {
+            id: 'r1',
+            pluginName: 'pager',
+            orgId: 'org',
+            publisher: 'Fasrun 官方',
+            targetVersion: '1.0.0',
+            source: 'offline_bundle',
+            artifactRef: 'pager.json',
+            runtimeMode: 'wasm_sandbox',
+            createdAt: new Date().toISOString(),
+            manifest: {
+              displayName: '值班联动',
+              permissionPoints: [{ code: 'pager.sync', suggestedRoles: ['team_lead'] }],
+            },
+            permissionDiff: {
+              addedPlatformServices: ['gateway'],
+              addedOutboundDomains: ['api.pagerduty.com'],
+              addedDataCategories: ['work'],
+              addedPermissionPoints: ['pager.sync'],
+            },
+            status: pluginMode === 'approve' ? 'security_reviewed' : 'pending_security_review',
+            requestedBy: pluginMode === 'self' ? 'me' : 'other',
+            requestedByName: '陈星',
+          },
+        ],
+      });
+    if (name.endsWith('/workbench-cards'))
+      return reply({
+        items:
+          pluginMode === 'cards'
+            ? [
+                {
+                  id: 'c',
+                  pluginName: 'fasrun.builtin.custom-workbench-card',
+                  title: teamId + '公告',
+                  quickLinks: [
+                    { label: '值班', url: 'https://example.org' },
+                    { label: '队列', url: '/works?tab=queue' },
+                  ],
+                },
+                {
+                  id: 'r',
+                  pluginName: 'fasrun.builtin.release-readiness',
+                  title: '发布就绪度评估卡片',
+                  warnChangedFiles: 30,
+                },
+              ]
+            : [],
+      });
     if (name.endsWith('/me/profile')) return reply({ member: { orgId: 'org', name: '成员' } });
     if (name.endsWith('/me/scopes')) return reply(base.scopes);
     if (name.endsWith('/me/permissions')) {
@@ -205,7 +271,7 @@ async function render(
   const current = all ? { ...base, teamId: null, teamName: null } : base;
   const client = all ? workbenchApi(current) : portalApi;
   const data: TenantData = await client.load(current, path, null, new AbortController().signal);
-  function Page() {
+  function Page({ snapshot = data }: { snapshot?: TenantData }) {
     const scope = useExecutionScope(base, path, query, 0, false);
     const exec = useExecutionRuntime(scope, path, true, false);
     if (path === '/machines') return scope.filter;
@@ -213,7 +279,8 @@ async function render(
       return (
         <>
           {scope.filter}
-          <RuntimeOverview scope={scope} exec={exec} data={data} navigate={navigate} />
+          <WorkbenchPluginCards scope={scope} data={snapshot} navigate={navigate} />
+          <RuntimeOverview scope={scope} exec={exec} data={snapshot} navigate={navigate} />
         </>
       );
     return (
@@ -247,6 +314,7 @@ async function render(
     data,
     current,
     client,
+    showSnapshot: (snapshot: TenantData) => act(() => root.render(<Page snapshot={snapshot} />)),
     selector: el.querySelector<HTMLSelectElement>('select[aria-label="团队筛选"]')!,
   };
 }
@@ -425,19 +493,21 @@ async function renderTeamStrategy(result: TeamExecutionPolicyResponse) {
   const load = vi.fn().mockResolvedValue(result);
   const save = vi.fn().mockResolvedValue(result);
   const notify = vi.fn();
+  const toast = vi.fn();
   root = createRoot(el);
   await act(async () => {
     root.render(
       <TeamExecutionPolicyPage
         teamId="a"
         api={{ loadExecutionPolicy: load, saveExecutionPolicy: save }}
+        toast={toast}
         navigate={navigate}
         notify={notify}
       />,
     );
     await Promise.resolve();
   });
-  return { load, save, notify, navigate };
+  return { load, save, notify, navigate, toast };
 }
 
 function inputPolicy(id: string, value: string) {
@@ -516,7 +586,7 @@ it('clears only the pending node label and commits separated labels when leaving
 
 it.each([true, false])('renders only team strategy and honors canEdit=%s', async (canEdit) => {
   const result = teamStrategy(canEdit);
-  const { navigate, save, notify, load } = await renderTeamStrategy(result);
+  const { navigate, save, toast, load } = await renderTeamStrategy(result);
   expect(el.querySelectorAll('fieldset')).toHaveLength(4);
   expect(el.querySelector('table')).toBeNull();
   expect([...el.querySelectorAll('.ep-group-heading > span')].map((group) => group.textContent)).toEqual([
@@ -564,7 +634,7 @@ it.each([true, false])('renders only team strategy and honors canEdit=%s', async
   expect(save).not.toHaveBeenCalled();
   await advance(1);
   expect(save).toHaveBeenCalledExactlyOnceWith('a', { teamMaxConcurrency: 3 });
-  expect(notify).toHaveBeenCalledWith('团队执行策略已保存');
+  expect(toast).toHaveBeenCalledWith({ id: 'execution-policy-a', tone: 'success', message: '团队执行策略已保存' });
   expect(el.querySelector('#ep-concurrency')).toBe(input);
   expect(input.value).toBe('3');
   act(() => resets[0]!.click());
@@ -602,13 +672,16 @@ it('resets just the selected group within organization limits and keeps other in
 
 it('saves only the latest draft after a slow write and retries failed fields without reloading', async () => {
   const result = teamStrategy(true);
-  const { save, load } = await renderTeamStrategy(result);
+  const { save, load, toast } = await renderTeamStrategy(result);
   const first = Promise.withResolvers<TeamExecutionPolicyResponse>();
   save.mockReturnValueOnce(first.promise).mockRejectedValueOnce(new Error('保存失败'));
   const l1 = inputPolicy('l1', '12');
   await advance();
+  expect(toast).not.toHaveBeenCalled();
   inputPolicy('l1', '13');
   await advance();
+  expect(el.textContent).not.toContain('正在保存');
+  expect(toast).toHaveBeenCalledWith({ id: 'execution-policy-a', tone: 'loading', message: '保存中', closable: false });
   expect(save).toHaveBeenCalledExactlyOnceWith('a', { l1EscalationMinutes: 12 });
   await act(async () => {
     first.resolve({ ...result, policy: { ...result.policy, l1EscalationMinutes: 12 } });
@@ -623,6 +696,7 @@ it('saves only the latest draft after a slow write and retries failed fields wit
   act(() => button('重试')!.click());
   await advance();
   expect(save).toHaveBeenCalledTimes(3);
+  expect(toast).toHaveBeenLastCalledWith({ id: 'execution-policy-a', tone: 'success', message: '团队执行策略已保存' });
   expect(el.querySelector('[role=alert]')).toBeNull();
   expect(load).toHaveBeenCalledTimes(1);
   expect(el.querySelector('#ep-l1')).toBe(l1);
@@ -778,3 +852,159 @@ it.each(['/insights/analytics', '/insights/activity', '/insights/costs', '/repos
     }
   },
 );
+
+it.each(['self', 'review', 'approve'] as const)(
+  'routes plugin inbox decisions without work.view (%s)',
+  async (mode) => {
+    const { calls, post } = await render('org_admin', '/todos', 'proposal=plugin_review/r1', undefined, mode);
+    expect(calls.some((c) => c.startsWith('/api/entry/v1/todos'))).toBe(false);
+    expect(el.textContent).toContain('api.pagerduty.com');
+    const approve = button(mode === 'approve' ? '批准并安装' : '通过安全审查')!;
+    expect(approve.disabled).toBe(mode === 'self');
+    await act(async () => {
+      approve.click();
+      await Promise.resolve();
+    });
+    if (mode === 'self') {
+      expect(post).not.toHaveBeenCalled();
+      expect(el.textContent).toContain('申请人不能自审');
+    } else
+      expect(post).toHaveBeenCalledWith(
+        '/api/governance/v1/plugins/requests/r1/' + (mode === 'review' ? 'security-review' : 'approve'),
+        mode === 'approve'
+          ? { decision: 'approve', permissionGrants: [{ permissionCode: 'pager.sync', roles: ['team_lead'] }] }
+          : { decision: 'approve' },
+      );
+  },
+);
+it('loads scoped dashboard cards and navigates using the selected team', async () => {
+  const { current, navigate, showSnapshot } = await render('org_admin', '/', 'team=a', undefined, 'cards');
+  expect(el.textContent).toContain('a公告');
+  expect(el.textContent).toContain('发布就绪度');
+  expect(el.querySelector('a[href="https://example.org"]')?.getAttribute('rel')).toBe('noopener noreferrer');
+  act(() => button('队列')!.click());
+  expect(navigate).toHaveBeenCalledWith('/works?tab=queue&team=a');
+  const other = { ...current, teamId: 'b' };
+  const data = await workbenchApi(other).load(other, '/', null, new AbortController().signal);
+  showSnapshot(data);
+  expect(el.textContent).toContain('b公告');
+  expect(el.textContent).not.toContain('a公告');
+  showSnapshot({ ...data, pluginCards: data.pluginCards!.filter((c) => c.id !== 'c') });
+  expect(el.textContent).not.toContain('b公告');
+  expect(el.textContent).toContain('发布就绪度');
+});
+
+it('drives six live built-ins, scoped overrides, lifecycle and catalog applications from organization settings', async () => {
+  const { adminApi } = await import('./web/api/portal-api.js');
+  const { AdminPluginsPage } = await import('@fasrun/plugin-governance-web');
+  const base = { ...session('org_admin'), teamId: null };
+  const items = [
+    '服务目录与仓库上下文源',
+    '发布就绪度评估卡片',
+    '自定义工作台卡片',
+    '外部质量门禁检查器',
+    'Linear 工单系统适配',
+    '飞书多维表格同步适配',
+  ].map((displayName, i) => ({
+    orgId: 'org',
+    id: 'ext' + i,
+    pluginName: 'p' + i,
+    version: '1.0.0',
+    publisher: 'Fasrun 官方',
+    status: i < 3 ? 'running' : 'stopped',
+    grantedPermissions: [{ permissionCode: 'linear.ticket.sync', roles: ['team_lead'] }],
+    manifest: {
+      displayName,
+      builtIn: true,
+      runtimeMode: i < 3 ? 'in_process' : 'wasm_sandbox',
+      capabilities: [{ extensionPoint: 'connect.ticket_system' }],
+      configSchema: [{ key: 'apiKeyRef', type: 'secret' }],
+    },
+  }));
+  const template = {
+    kind: 'install',
+    source: 'offline_bundle',
+    artifactRef: 'pager.json',
+    manifest: { name: 'pager', displayName: 'PagerDuty', version: '1.0.0', runtimeMode: 'wasm_sandbox' },
+  };
+  const writes = vi.fn();
+  const rootUrl = '/api/governance/v1/plugins';
+  vi.stubGlobal('fetch', (url: string, options: RequestInit) => {
+    const response = (body: object) => Promise.resolve(Response.json(body));
+    if (typeof options.body === 'string') writes(options.method, url, JSON.parse(options.body));
+    if (url.endsWith('/me/scopes')) return response(base.scopes);
+    if (url.endsWith('/me/profile')) return response({ member: { orgId: 'org', name: '成员' } });
+    if (url.endsWith('/me/permissions'))
+      return response({
+        orgId: 'org',
+        memberId: 'me',
+        effective: {
+          permissions: ['plugin.request', 'plugin.approve'].map((permission) => ({ permission, allowed: true })),
+        },
+      });
+    if (url === rootUrl) return response({ items });
+    if (url.endsWith('/catalog'))
+      return response({ items: [{ ...template, description: '值班告警', installed: false }] });
+    if (url.endsWith('/requests') && options.method === 'POST')
+      return response({
+        request: { ...template, id: 'app', createdAt: new Date().toISOString(), status: 'pending_security_review' },
+      });
+    if (url.endsWith('/lifecycle')) return response({ installation: { ...items[4], status: 'running' } });
+    if (url.includes('/config')) return response({ records: [], effectiveValues: { apiKeyRef: '' } });
+    return response({ items: [] });
+  });
+  root = createRoot(el);
+  const data = await adminApi(base).load(base, '/admin/plugins', null, new AbortController().signal);
+  await act(async () => {
+    root.render(<AdminPluginsPage live canRequest canApprove {...data.admin.plugins} />);
+    await Promise.resolve();
+  });
+  const press = async (name: string, index = 0) => {
+    const btn = [...document.querySelectorAll('button')].filter((b) => b.textContent?.trim() === name)[index];
+    expect(btn, name).toBeTruthy();
+    await act(async () => {
+      btn!.click();
+      await Promise.resolve();
+    });
+  };
+  expect(el.querySelectorAll('.ext-tag')).toHaveLength(6);
+  expect(el.querySelectorAll('.ext-running')).toHaveLength(3);
+  expect(el.textContent).not.toContain('卸载');
+  expect(el.textContent).not.toContain('undefined');
+  await press('启动');
+  expect(writes).toHaveBeenCalledWith('POST', rootUrl + '/ext3/lifecycle', { action: 'start' });
+  await press('插件目录');
+  await press('申请安装');
+  expect(writes).toHaveBeenCalledWith('POST', rootUrl + '/requests', template);
+  expect(el.textContent).toContain('前往收件箱审批');
+  await press('配置与权限点', 4);
+  await act(async () => {
+    await new Promise((resolve) => setTimeout(resolve, 15));
+  });
+  expect(document.body.textContent).toContain('前往系统集成管理网关凭据');
+  const input = document.querySelector<HTMLInputElement>('[aria-label="apiKeyRef"]')!;
+  act(() => {
+    Reflect.set(HTMLInputElement.prototype, 'value', 'linear.key', input);
+    input.dispatchEvent(new Event('input', { bubbles: true }));
+  });
+  await press('保存配置');
+  expect(writes).toHaveBeenCalledWith('PUT', rootUrl + '/ext4/config', {
+    scopeType: 'organization',
+    scopeRefId: 'org',
+    values: { apiKeyRef: 'linear.key' },
+  });
+  const select = document.querySelector<HTMLSelectElement>('.ext-form select')!;
+  act(() => {
+    select.value = 'team';
+    select.dispatchEvent(new Event('change', { bubbles: true }));
+  });
+  await act(async () => {
+    await new Promise((resolve) => setTimeout(resolve, 15));
+  });
+  await press('保存配置');
+  expect(writes).toHaveBeenCalledWith('PUT', rootUrl + '/ext4/config', {
+    scopeType: 'team',
+    scopeRefId: 'a',
+    values: {},
+  });
+});
