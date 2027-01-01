@@ -98,6 +98,7 @@ const items: readonly [string, string, keyof typeof icons | ReturnType<typeof sh
   ['/admin/execution-governance', '执行管理', shellIcon('grid')],
   ['/admin/env-templates', '执行管理', shellIcon('terminal')],
   ['/admin/execution-policy', '执行管理', shellIcon('grid')],
+  ['/admin/workflows', '执行管理', shellIcon('grid')],
   ['/admin/proactive-governance', '主动管理', shellIcon('inbox')],
   ['/admin/proactive', '主动管理', shellIcon('inbox')],
   ['/admin/budgets', '预算管理', shellIcon('coin')],
@@ -154,6 +155,7 @@ const anchors: Record<string, string> = { 库: 'library', 洞察: 'insights', �
 /** Presentation only. Call after registry permission filtering. */
 export function groupShellNav(visible: readonly NavItemExtension[], team = false) {
   const teamLabels: Record<string, string> = {
+    '/admin/workflows': '团队工作流中心',
     '/admin/variables': '团队变量覆写',
     '/admin/notifications': '团队通知值班路由',
     '/admin/ai-employees': '团队 AI 助手知识绑定',

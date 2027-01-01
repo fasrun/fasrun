@@ -1,4 +1,6 @@
 // @vitest-environment happy-dom
+import { createAssistantClient, workflowStudioApi } from './web/api/portal-api.js';
+import { workflowStreamHeaders, proxyScope } from './config-scope.js';
 import { ScreenWatermark } from './web/shell/ScreenWatermark.js';
 import { configWindow as resolveConfig } from './web/config-window.js';
 import { PLATFORM_ORG_ID } from '@fasrun/contracts-core';
@@ -256,6 +258,7 @@ it('opens organization settings separately and keeps platform and team navigatio
         '扩展插件',
         '执行策略',
         '环境模板',
+        '工作流中心',
         '主动工作',
         '预算策略',
         '变量与密钥库',
@@ -276,6 +279,7 @@ it('opens organization settings separately and keeps platform and team navigatio
         '风险分级合并',
         '扩展插件',
         '执行策略',
+        '团队工作流中心',
         '主动工作',
         '预算策略',
         '团队变量覆写',
@@ -311,7 +315,7 @@ it('opens organization settings separately and keeps platform and team navigatio
         expect(groups.slice(2, 7)).toEqual([
           ['自动化管理', '安全策略'],
           ['系统扩展', '系统集成', 'API 凭据', '开放接入', '扩展插件'],
-          ['执行管理', '执行策略', '环境模板'],
+          ['执行管理', '执行策略', '环境模板', '工作流中心'],
           ['主动管理', '主动工作'],
           ['预算管理', '预算策略'],
         ]);
@@ -320,7 +324,7 @@ it('opens organization settings separately and keeps platform and team navigatio
         expect(groups.slice(2)).toEqual([
           ['自动化管理', '安全边界', '风险分级合并'],
           ['系统扩展', '扩展插件'],
-          ['执行管理', '执行策略'],
+          ['执行管理', '执行策略', '团队工作流中心'],
           ['主动管理', '主动工作'],
           ['预算管理', '预算策略'],
           ['系统安全', '团队变量覆写', '团队通知值班路由', '团队 AI 助手知识绑定', '团队审计日志'],
@@ -383,7 +387,7 @@ it('opens organization settings separately and keeps platform and team navigatio
         />,
       ),
     );
-    expect(el.querySelectorAll('.config-center [data-nav-item-id]')).toHaveLength(14);
+    expect(el.querySelectorAll('.config-center [data-nav-item-id]')).toHaveLength(15);
     expect(el.querySelector('[data-nav-item-id="governance.nav.admin.plugins"]')).toBeTruthy();
     expect(el.querySelector('.config-center')?.textContent).not.toContain('团队使用洞察');
     expect(el.querySelector('.tm-tree')?.textContent).not.toContain('全组织角色');
@@ -1269,6 +1273,8 @@ it.each([
   'team/variables',
   'team/notifications',
   'team/ai-employees',
+  'workflows',
+  'team/workflows',
   'team/audit',
   'audit',
   'auditor',
@@ -1306,7 +1312,13 @@ it.each([
         orgId: org.orgId,
         memberId: org.memberId,
         effective: {
-          permissions: ['audit.view', 'integration.manage', 'member.manage', 'work.view'].map((permission) => ({
+          permissions: [
+            'audit.view',
+            'integration.manage',
+            'member.manage',
+            'work.view',
+            ...(page.endsWith('workflows') ? ['automation.manage'] : []),
+          ].map((permission) => ({
             permission,
             allowed: true,
           })),
@@ -1325,6 +1337,12 @@ it.each([
     });
     const content = el.querySelector('[data-testid="page-admin-' + page.split('/').at(-1) + '"]');
     expect(content, el.querySelector('.config-content')?.textContent ?? '').toBeTruthy();
+    if (page.endsWith('workflows')) {
+      expect(content?.textContent).toContain('定义与编排');
+      const defs = calls.find((c) => c.url.endsWith('/workflow/v1/definitions'));
+      expect(defs?.headers.get('x-fasrun-surface')).toBe(team ? 'team-admin' : 'org-admin');
+      expect(defs?.headers.get('x-fasrun-admin-team-id')).toBe(team ? 'team-a' : null);
+    }
     if (!page.endsWith('audit'))
       expect(calls.filter((c) => /\/(admin-runtime|admin-templates|traces)\b/.test(c.url))).toEqual([]);
     if (page.endsWith('audit')) {
@@ -1369,6 +1387,99 @@ it.each([
   } finally {
     act(() => root.unmount());
     el.remove();
+    vi.unstubAllGlobals();
+  }
+});
+
+it('limits workflow event streams to the approved configuration scope', () => {
+  const team = { ...org.teams[0], roles: ['team_lead'] as const };
+  const scoped = {
+    ...session,
+    scopes: { ...session.scopes, adminScopes: [{ ...org, orgRoles: [] as const, teams: [team] }] },
+  };
+  const close = vi.fn();
+  let url = '';
+  vi.stubGlobal(
+    'EventSource',
+    class {
+      close = close;
+      constructor(path: string) {
+        url = path;
+      }
+    },
+  );
+  try {
+    const unsubscribe = workflowStudioApi(scoped).subscribe('wfr_' + '1'.repeat(26), vi.fn());
+    const target = new URL(url);
+    expect(proxyScope(scoped, workflowStreamHeaders(target)!)).toEqual({ orgId: org.orgId, teamId: 'team-a' });
+    target.searchParams.set('_expectedTeam', 'other');
+    expect(proxyScope(scoped, workflowStreamHeaders(target)!)).toBeNull();
+    target.searchParams.set('_expectedTeam', '');
+    expect(proxyScope(scoped, workflowStreamHeaders(target)!)).toBeNull();
+    unsubscribe();
+    expect(close).toHaveBeenCalledOnce();
+  } finally {
+    vi.unstubAllGlobals();
+  }
+});
+it('sends an employee without a conflicting persona and never overrides external tool cards', async () => {
+  const requests: unknown[] = [];
+  vi.stubGlobal('fetch', (_url: string, opts: RequestInit) => {
+    requests.push(JSON.parse(opts.body as string));
+    const common = { orgId: session.orgId, ownerMemberId: session.user.memberId };
+    const msg = { ...common, conversationId: 'chat' };
+    return Promise.resolve(
+      new Response(
+        JSON.stringify(
+          _url.endsWith('/messages')
+            ? {
+                conversation: { ...common, id: 'chat', surface: 'workbench', contextRef: { teamId: session.teamId } },
+                assistantMessage: msg,
+                userMessage: msg,
+              }
+            : { actionId: 'action', kind: 'confirm_action', status: 'confirmed' },
+        ),
+      ),
+    );
+  });
+  try {
+    const client = createAssistantClient(session, 'workbench');
+    const employeeId = 'aem_' + '1'.repeat(26);
+    await client.send(
+      '分析',
+      '/works',
+      undefined,
+      'wrk_a',
+      { provider: 'custom', modelId: 'alpha' },
+      undefined,
+      undefined,
+      'workbench',
+      'spec_reviewer',
+      employeeId,
+    );
+    expect(requests[0]).toMatchObject({ employeeId, contextRef: { teamId: 'team-a', workId: 'wrk_a' } });
+    expect(requests[0]).not.toHaveProperty('personaId');
+    for (const source of ['plugin', 'workflow', 'mcp'] as const) {
+      await client.decide(
+        {
+          id: 'action',
+          source,
+          kind: 'confirm_action',
+          toolName: 'submit',
+          actionLabel: '提交',
+          targetObject: 'wrk_current',
+          parameters: {},
+          estimatedCostUsd: 0,
+          confirmationToken: 'confirm',
+          requiresSecondApprover: false,
+          status: 'pending',
+        },
+        'confirm',
+        { workId: 'wrk_b' },
+      );
+      expect(requests.at(-1)).toEqual({ decision: 'confirm', confirmationToken: 'confirm' });
+    }
+  } finally {
     vi.unstubAllGlobals();
   }
 });

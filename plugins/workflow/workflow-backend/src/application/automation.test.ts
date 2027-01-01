@@ -8,6 +8,7 @@ import { registerWorkflowRoutes } from './routes.js';
 import { createWorkflowCatalogs } from '../starter/plugin.js';
 import { createGraphRunner } from './graph-runner.js';
 import { vault } from './sealed.js';
+import { createMemoryWorkflowRepository } from '../infrastructure/repository.js';
 import { createMemoryTriggerStore } from '../infrastructure/triggers.js';
 import { ErrorCodes } from '@fasrun/contracts-core';
 import { createAutomation } from './triggers.js';
@@ -364,4 +365,28 @@ it('signals receipt capacity instead of silently dropping new events', async () 
   expect(warnWorkflow).toHaveBeenCalledWith('receipt_limit', id);
   expect(await runner.repository.runs(orgId)).toEqual([]);
   await app.close();
+});
+
+it.each(['timer', 'human'])('returns 503 rather than sealing %s under a volatile PG key', async (kind) => {
+  const { catalogs, app } = setup();
+  const repository = { ...createMemoryWorkflowRepository(), persistent: true };
+  const server = Fastify();
+  server.addHook('onRequest', (req, _res, next) => {
+    req.fasrunPrincipal = { principalId: actorId, orgId };
+    next();
+  });
+  registerWorkflowRoutes(server, catalogs, {
+    repository,
+    canAccess: () => Promise.resolve(true),
+    audit: { record: vi.fn() },
+  });
+  const d = definition([
+    { ...step, inputs: {}, catalogKey: kind, waitKind: kind, ...(kind === 'timer' ? { delaySec: 2 } : {}) },
+  ]);
+  await repository.saveDefinition({ ...d, published: d, createdBy: actorId, orgId, revision: 0 });
+  const res = await server.inject({ url: '/runs', method: 'POST', payload: { definitionId: d.id } });
+  expect(res.statusCode, res.body).toBe(503);
+  expect((await repository.runs(orgId))[0]?.status).toBe('failed');
+  await app.close();
+  await server.close();
 });

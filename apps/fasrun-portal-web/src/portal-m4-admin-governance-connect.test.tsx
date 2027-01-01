@@ -140,6 +140,7 @@ describe('TC-UI-006: Admin Console M4 Governance & Connect Frontend (C1/C4/C6/C7
         expectedNavIds: [
           'portal.nav.variables',
           'portal.nav.notifications',
+          'portal.nav.workflows',
           'portal.nav.ai-employees',
           'portal.nav.config-migration',
           'identity.nav.admin.organization',

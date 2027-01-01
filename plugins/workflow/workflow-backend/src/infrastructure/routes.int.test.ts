@@ -42,6 +42,7 @@ it('persists isolated snapshots, enforces RLS and atomically resumes a graph aft
     });
     registerWorkflowRoutes(app, catalogs, {
       audit: { record },
+      masterKey: 'test-key',
       repository: createPostgresWorkflowRepository(createDatabaseService(pool, 'workflow')),
     });
     return app;

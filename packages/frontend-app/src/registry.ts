@@ -41,6 +41,8 @@ export const BUILT_IN_RESERVED_PATHS: ReadonlySet<string> = new Set([
   '/admin/members',
   '/admin/plugins',
   '/admin/budgets',
+  '/admin/workflows',
+  '/admin/team/workflows',
   '/admin/variables',
   '/admin/notifications',
   '/admin/ai-employees',

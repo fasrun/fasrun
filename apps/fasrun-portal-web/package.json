@@ -26,6 +26,7 @@
     "@fasrun/plugin-orchestration-web": "workspace:*",
     "@fasrun/plugin-spec-web": "workspace:*",
     "@fasrun/plugin-workflow-common": "workspace:*",
+    "@fasrun/plugin-workflow-react": "workspace:*",
     "@fasrun/ui": "workspace:*",
     "fastify": "5.12.8",
     "jose": "6.2.18",

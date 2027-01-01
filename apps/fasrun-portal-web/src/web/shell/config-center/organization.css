@@ -1740,3 +1740,34 @@
   color: var(--fasrun-color-text-secondary);
   gap: var(--fasrun-space-2);
 }
+
+.ai-grid,
+.ai-line {
+  display: flex;
+  gap: var(--fasrun-space-3);
+  min-width: 0;
+  flex-wrap: wrap;
+  align-items: center;
+}
+.ai-grid {
+  flex-flow: column nowrap;
+  align-items: stretch;
+}
+fieldset.ai-grid,
+fieldset.ai-line {
+  margin: 0;
+  padding: var(--fasrun-space-3);
+  border: 1px solid var(--fasrun-border-default);
+  border-radius: var(--fasrun-radius);
+}
+.ai-grid > label {
+  display: grid;
+  gap: var(--fasrun-space-1);
+  font: var(--fasrun-type-label);
+}
+.ai-line > strong {
+  margin-inline-end: auto;
+}
+.ai-line code {
+  overflow-wrap: anywhere;
+}

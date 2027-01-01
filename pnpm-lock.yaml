@@ -584,6 +584,9 @@ importers:
       '@fasrun/plugin-workflow-common':
         specifier: workspace:*
         version: link:../../plugins/workflow/workflow-common
+      '@fasrun/plugin-workflow-react':
+        specifier: workspace:*
+        version: link:../../plugins/workflow/workflow-react
       '@fasrun/ui':
         specifier: workspace:*
         version: link:../../packages/ui

@@ -402,6 +402,13 @@ it.each(['light', 'dark'] as const)(
             });
           if (path.endsWith('/assistant/conversations/admin-thread'))
             return respond({ conversation: admin, messages: [] });
+          if (path.endsWith('/assistant/employees'))
+            return respond({
+              items: [
+                { id: 'general', name: '通用助手', recommendedPages: [], shortcutTasks: [] },
+                { id: 'run_debugger', name: '执行排障助手', recommendedPages: ['/works/detail'], shortcutTasks: [] },
+              ],
+            });
           if (path.endsWith('/assistant/personas')) return respond({ enabled: ['general', 'run_debugger'] });
           if (path.endsWith('/assistant/gateway'))
             return respond({
@@ -1208,11 +1215,12 @@ it.each(['light', 'dark'] as const)(
         );
       });
       const expected = nav();
-      expect(expected).toHaveLength(14);
+      expect(expected).toHaveLength(15);
       expect(expected).toEqual(
         expect.arrayContaining([
           'portal.nav.variables',
           'portal.nav.notifications',
+          'portal.nav.workflows',
           'portal.nav.ai-employees',
           'governance.nav.admin.audit',
         ]),

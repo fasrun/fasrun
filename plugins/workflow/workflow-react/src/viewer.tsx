@@ -7,11 +7,11 @@ import {
   type WorkflowNodeExecution,
   type SingleNodeDebugResult,
 } from '@fasrun/plugin-workflow-common';
-import { Tag, Empty, Alert, type TagColor } from '@fasrun/ui';
+import { Button, Tag, Empty, Alert, type TagColor } from '@fasrun/ui';
 import { ArrowRight, Box, GitBranch, GitFork, Repeat, RotateCw } from 'lucide-react';
 import { viewerStyles } from './viewer-styles.js';
 
-const types = {
+export const nodeTypes = {
   sub_workflow: '子流程',
   step: '步骤',
   branch: '条件分支',
@@ -50,10 +50,12 @@ function StatusBadge({ status }: { status: Status }) {
   return <Tag color={colors[status]}>{labels[status]}</Tag>;
 }
 export interface WorkflowGraphViewerProps {
+  selectedId?: string | undefined;
+  onSelect?: (id: string) => void;
   graph: ExecutableGraph;
   statuses?: Readonly<Record<string, Status>>;
 }
-export function WorkflowGraphViewer({ graph, statuses = {} }: WorkflowGraphViewerProps) {
+export function WorkflowGraphViewer({ graph, statuses = {}, selectedId, onSelect }: WorkflowGraphViewerProps) {
   let layers: WorkflowNode[][];
   try {
     layers = graphLayers(graph.nodes);
@@ -77,10 +79,19 @@ export function WorkflowGraphViewer({ graph, statuses = {} }: WorkflowGraphViewe
                 const Icon = icons[n.kind],
                   status = statuses[n.id] ?? 'pending';
                 return (
-                  <li key={n.id} data-status={status} className="wf-node">
+                  <li key={n.id} data-selected={selectedId === n.id} data-status={status} className="wf-node">
                     <div className="wf-line">
                       <Icon size={16} aria-hidden />
-                      <strong>{types[n.kind]}</strong>
+                      <strong>{nodeTypes[n.kind]}</strong>
+                      {onSelect && (
+                        <Button
+                          className="wf-pick"
+                          type="button"
+                          aria-pressed={selectedId === n.id}
+                          aria-label={'选择节点 ' + n.id}
+                          onClick={() => onSelect(n.id)}
+                        />
+                      )}
                       <StatusBadge status={status} />
                     </div>
                     <code>{n.id}</code>
@@ -93,6 +104,12 @@ export function WorkflowGraphViewer({ graph, statuses = {} }: WorkflowGraphViewe
                     )}
                     {n.kind === 'step' && n.errorStrategy?.mode === 'fail_branch' && (
                       <small className="wf-failure">失败 → {n.errorStrategy.targetStepId}</small>
+                    )}
+                    {n.kind === 'sub_workflow' && (
+                      <small>
+                        {n.definitionId}
+                        {n.next && ' → ' + n.next}
+                      </small>
                     )}
                     {n.kind === 'branch' && (
                       <small>
@@ -124,9 +141,9 @@ function Result({ node }: { node: WorkflowNodeExecution | SingleNodeDebugResult 
     <>
       <div className="wf-line">
         <code>{node.nodeId}</code>
-        {'nodeKind' in node && types[node.nodeKind]}
+        {'nodeKind' in node && nodeTypes[node.nodeKind]}
         <StatusBadge status={node.status} />
-        {node.tainted && <Tag color="yellow">含污点</Tag>}
+        {node.tainted ? <Tag color="yellow">含污点</Tag> : <Tag>无污点</Tag>}
         {'durationMs' in node && <code>{node.durationMs} ms</code>}
       </div>
       <small>
@@ -153,7 +170,7 @@ export function WorkflowRunInspector({ nodes, debugResult }: WorkflowRunInspecto
             </li>
           ))}
         </ol>
-      ) : (
+      ) : debugResult ? null : (
         <Empty title="暂无执行记录" compact />
       )}
       {debugResult && (

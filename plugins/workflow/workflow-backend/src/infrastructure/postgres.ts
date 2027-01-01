@@ -64,6 +64,7 @@ export function createPostgresWorkflowRepository(
     if (expired.some((row) => row.kind === 'human')) await invalidate?.(tx, org, id);
   }
   return {
+    persistent: true,
     definitions: (org) =>
       db.withOrg(org, async (tx) =>
         (await tx.select().from(d).where(eq(d.orgId, org)).orderBy(desc(d.createdAt))).map(definition),

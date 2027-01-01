@@ -58,7 +58,7 @@ interface Runtime extends Catalogs {
   resolveVariables?: RuntimeVariableResolver | undefined;
   run: Run;
   state: Session;
-  masterKey: WorkflowKey;
+  waitKey: () => WorkflowKey;
   resume?: Resume;
   debug?: boolean;
   now: () => number;
@@ -309,7 +309,7 @@ export async function traverse(
                   ...(resumeAt !== undefined ? { resumeAt: new Date(resumeAt).toISOString() } : {}),
                   ...(form ? { formSchema: ApprovalFormSchema.parse(form) } : {}),
                   ...(resumeAt !== undefined || w.kind === 'human'
-                    ? { sealedToken: vault(rt.masterKey, run.orgId + ':' + id, 'wait').seal(w.waitToken) }
+                    ? { sealedToken: vault(rt.waitKey(), run.orgId + ':' + id, 'wait').seal(w.waitToken) }
                     : {}),
                 },
               };

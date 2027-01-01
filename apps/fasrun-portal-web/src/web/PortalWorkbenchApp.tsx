@@ -1,6 +1,8 @@
 import { VariableLibrary } from '@fasrun/plugin-connect-web';
 import { ConfigBundlePanel } from '@fasrun/plugin-governance-web';
 import { DeliveryFailures, NotificationRoutingPanel } from '@fasrun/plugin-identity-web';
+import { WorkflowStudio } from '@fasrun/plugin-workflow-react';
+import { workflowStudioApi } from './api/portal-api.js';
 import { AssistantPersonaSettings } from './AssistantPersonaSettings.js';
 import { executionRedirect } from '../execution-redirect.js';
 import { workTracePath } from '@fasrun/plugin-orchestration-web';
@@ -566,6 +568,7 @@ function Workspace({
       : undefined;
   const runtimeSource = useAdminRuntime(
     [
+      '/admin/workflows',
       '/admin/variables',
       '/admin/notifications',
       '/admin/ai-employees',
@@ -2044,6 +2047,7 @@ function Workspace({
   );
   useScopeSync(dataOrgId, live && !platformAdmin && !!pageSession, () => refreshScopeData(true));
   // Scope-only pages deliberately skip the wider admin data loader.
+  const studio = useMemo(() => (center.session ? workflowStudioApi(center.session) : undefined), [center.session]);
   const settingsApi = useMemo(() => (center.session ? adminApi(center.session) : portalApi), [center.session]);
   const configApi = useMemo(
     () =>
@@ -2484,6 +2488,12 @@ function Workspace({
         : configApi.operations;
     const independent = [
       [
+        'workflows',
+        team ? '团队工作流中心' : '工作流中心',
+        'automation.manage',
+        studio && <WorkflowStudio api={studio} teams={center.teams} teamId={team} />,
+      ],
+      [
         'variables',
         team ? '团队变量覆写' : '变量与密钥库',
         'variables.view',
@@ -2493,7 +2503,7 @@ function Workspace({
         'ai-employees',
         team ? '团队 AI 助手知识绑定' : 'AI 专职助手',
         'personas.view',
-        <AssistantPersonaSettings scope={team ?? 'organization'} api={settingsApi} />,
+        <AssistantPersonaSettings teams={center.teams} scope={team ?? 'organization'} api={settingsApi} />,
       ],
       ['config-migration', '配置迁移包', 'migration.view', <ConfigBundlePanel api={settingsApi} />],
       [
@@ -2719,6 +2729,7 @@ function Workspace({
     authSession,
     pageSession,
     refreshScopeData,
+    studio,
     settingsApi,
     directoryClient,
     allowEventRetry,

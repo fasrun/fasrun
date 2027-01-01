@@ -2479,3 +2479,67 @@ it('collects typed workflow approval fields before resolving an assigned todo', 
     unmount();
   }
 });
+
+it('switches employees, sends a matching shortcut and renders tool provenance and section links', async () => {
+  const id = 'aem_' + '1'.repeat(26);
+  const item = {
+    id,
+    name: '质量分析员',
+    recommendedPages: ['/specs'],
+    shortcutTasks: [
+      { id: 'a', label: '检查遗漏', prompt: '列出遗漏的验收条件', pages: ['/specs'] },
+      { id: 'b', label: '其他页', prompt: '不应出现', pages: ['/todos'] },
+    ],
+  };
+  const visit = vi.fn();
+  const send = vi.fn().mockResolvedValue({
+    conversation: { id: 'chat' },
+    userMessage: { id: 'q', role: 'user', content: '提问' },
+    assistantMessage: { id: 'a', role: 'assistant', content: '回答' },
+    sources: [
+      { entityType: 'tool', url: '/', label: '检查规范' },
+      { entityType: 'knowledge', entityId: 'guide1', label: '开发指南 › 测试', url: '/knowledge' },
+    ],
+  });
+  const client = {
+    employees: vi.fn().mockResolvedValue({ items: [item] }),
+    send,
+    history: vi.fn().mockResolvedValue([]),
+    gateway: vi.fn().mockResolvedValue({ status: 'ready', models: [{ provider: 'one', modelId: 'foo' }] }),
+    conversation: vi.fn(),
+    decide: vi.fn(),
+  };
+  const { container, unmount } = renderElement(
+    <ContextAssistantDrawer
+      client={client}
+      open
+      onVisit={visit}
+      currentPageTitle="规格"
+      currentPath="/specs"
+      onClose={vi.fn()}
+    />,
+  );
+  try {
+    await act(async () => {
+      await Promise.resolve();
+    });
+    const click = async (name: string) =>
+      act(async () => {
+        [...container.querySelectorAll('button')].find((b) => b.textContent?.includes(name))!.click();
+        await Promise.resolve();
+      });
+    expect(container.querySelector('.as-personas [aria-pressed=true]')?.textContent).toBe(item.name);
+    expect(container.textContent).not.toContain('其他页');
+    await click('通用助手');
+    expect(container.textContent).not.toContain('检查遗漏');
+    await click(item.name);
+    await click('检查遗漏');
+    expect(send.mock.calls[0]?.[0]).toBe('列出遗漏的验收条件');
+    expect(send.mock.calls[0]?.slice(8)).toEqual([undefined, id]);
+    expect(container.textContent).toContain('工具调用 · 检查规范');
+    await click('开发指南 › 测试');
+    expect(visit).toHaveBeenCalledWith('/knowledge?tab=guidelines&document=guide1');
+  } finally {
+    unmount();
+  }
+});

@@ -75,3 +75,17 @@ export function permissionTeams(org?: ScopeOrganizationEntry) {
     return true;
   });
 }
+
+// EventSource cannot send custom headers. Treat URL values as selectors only,
+// subject to the same management grant checks as ordinary configuration requests.
+export function workflowStreamHeaders(url: URL) {
+  if (!/^\/api\/workflow\/v1\/runs\/wfr_[0-9A-HJKMNP-TV-Z]{26}\/events$/.test(url.pathname)) return;
+  const org = url.searchParams.get('_expectedOrg'),
+    team = url.searchParams.get('_expectedTeam');
+  if (!org || team === null) return;
+  return {
+    'x-fasrun-surface': team ? 'team-admin' : 'org-admin',
+    'x-fasrun-expected-org-id': org,
+    'x-fasrun-admin-team-id': team,
+  };
+}

@@ -289,6 +289,7 @@ describe('TC-UI-004 team execution policy visibility & accessibility', () => {
         expect(governance.querySelector('.team-config-group')?.textContent).toBe('执行管理');
         expect([...governance.querySelectorAll('[data-nav-item-id]')].map((item) => item.textContent)).toEqual([
           '执行策略',
+          ...(role === 'operator' ? [] : ['团队工作流中心']),
         ]);
         expect(nav.textContent).not.toContain('团队治理');
         if (role !== 'operator') expect(nav.textContent).toContain('主动管理');

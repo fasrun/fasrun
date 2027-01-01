@@ -74,7 +74,8 @@ export function createGraphRunner(
 ) {
   const repository = options.repository ?? createMemoryWorkflowRepository(),
     now = options.now ?? Date.now;
-  const masterKey = options.masterKey ?? randomBytes(32).toString('hex');
+  const masterKey = options.masterKey ?? (repository.persistent ? undefined : randomBytes(32).toString('hex'));
+  const missingKey = () => new FasrunError(ErrorCodes.UPSTREAM_UNAVAILABLE, '未配置工作流密钥');
   async function inspect(org: string, definition: WorkflowDefinition) {
     const children: Record<string, WorkflowDefinition> = {};
     const permissions = new Set<string>();
@@ -162,11 +163,18 @@ export function createGraphRunner(
     }
     try {
       if (!resume) emit({ type: 'run_started' });
+      let keyUnavailable = false;
       let result: Awaited<ReturnType<typeof traverse>> | undefined;
       try {
         result = await traverse({
           ...options,
-          masterKey,
+          waitKey: () => {
+            if (!masterKey) {
+              keyUnavailable = true;
+              throw new Stop();
+            }
+            return masterKey;
+          },
           run,
           state,
           now,
@@ -224,6 +232,7 @@ export function createGraphRunner(
         }
       }
       if (run.status !== 'waiting') emit({ type: 'run_finished', status: run.status });
+      if (keyUnavailable) throw missingKey();
       return { run, waitTokens: run.status === 'waiting' ? result!.issued : [], pool: result?.pool };
     } finally {
       clearTimeout(timer);
@@ -298,6 +307,7 @@ export function createGraphRunner(
     return drive(run, state, resume);
   }
   function openWait(org: string, wait: Wait) {
+    if (!masterKey) throw missingKey();
     if (!wait.sealedToken) throw invalid();
     const token = vault(masterKey, org + ':' + wait.id, 'wait').open(wait.sealedToken);
     if (digest(org, token) !== wait.tokenDigest) throw invalid();

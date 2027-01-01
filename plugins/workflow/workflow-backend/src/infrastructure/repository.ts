@@ -98,6 +98,7 @@ export function checkpointState(state: Session): Session {
   return saved;
 }
 export interface WorkflowRepository {
+  readonly persistent?: boolean;
   definitions(org: string): Promise<Definition[]>;
   definition(org: string, id: string): Promise<Definition | undefined>;
   saveDefinition(def: Definition): Promise<Definition>;

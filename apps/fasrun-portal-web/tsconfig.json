@@ -25,7 +25,8 @@
     { "path": "../../plugins/knowledge/knowledge-web" },
     { "path": "../../plugins/orchestration/orchestration-web" },
     { "path": "../../plugins/spec/spec-web" },
-    { "path": "../../plugins/workflow/workflow-common" }
+    { "path": "../../plugins/workflow/workflow-common" },
+    { "path": "../../plugins/workflow/workflow-react" }
   ],
   "include": ["src/**/*.ts", "src/**/*.tsx", "rsbuild.config.ts", "vitest.config.ts"]
 }

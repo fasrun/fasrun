@@ -288,6 +288,8 @@ export function GatewayHelp() {
 
 function sourcePath(source: AssistantSourceLink) {
   const { entityType, entityId } = source;
+  if (entityType === 'knowledge' && entityId)
+    return '/knowledge?tab=guidelines&document=' + encodeURIComponent(entityId);
   if (entityType === 'work' && entityId) return '/works/detail?work=' + encodeURIComponent(entityId);
   if (entityType === 'todo' && entityId) return '/todos?todo=' + encodeURIComponent(entityId);
   if (!URL.canParse(source.url, 'https://portal.invalid')) return '/';
@@ -342,20 +344,23 @@ export function AssistantActionCard({ card }: { card: AssistantPendingActionCard
   const update = (value: AssistantOverrides) => setEdits((prev) => ({ ...prev, [card.id]: value }));
   const { workId } = edit;
   const proposal = card.kind === 'draft_proposal';
-  const externalReview = proposal && !!card.source && card.source !== 'builtin';
+  const externalTool = !!card.source && card.source !== 'builtin';
+  const externalReview = proposal && externalTool;
   const prior = card.parameters.conflict as { resolvedByName?: unknown; resolvedChannel?: unknown } | undefined;
   const conflict =
     conflicts[card.id] ?? (prior ? conflictLabel(prior.resolvedByName, prior.resolvedChannel) : undefined);
-  const synced = card.parameters.syncResults as { channel: string; synced: boolean }[] | undefined;
+  const synced = externalTool
+    ? undefined
+    : (card.parameters.syncResults as { channel: string; synced: boolean }[] | undefined);
   const pending = card.status === 'pending' && !conflict;
-  const start = card.toolName === 'orchestration.start_work';
-  const answer = card.toolName === 'entry.answer_todo';
+  const start = !externalTool && card.toolName === 'orchestration.start_work';
+  const answer = !externalTool && card.toolName === 'entry.answer_todo';
   const repos =
-    (card.parameters.repos as string[] | undefined) ??
+    (externalTool ? [] : (card.parameters.repos as string[] | undefined)) ??
     catalog?.items.filter((i) => i.ref.entityType === 'repo').map((i) => i.label) ??
     [];
   const repo = edit.repo ?? (repos.includes(card.targetObject) ? card.targetObject : '');
-  const todos = (card.parameters.todos as AssistantTodoTarget[] | undefined) ?? [];
+  const todos = externalTool ? [] : ((card.parameters.todos as AssistantTodoTarget[] | undefined) ?? []);
   const todo = todos.find((t) => t.id === (edit.todoId ?? card.parameters.todoId));
   const options = todo?.decisionCard.options ?? [];
   const recommended = todo?.decisionCard.recommendedOptionId ?? options.find((o) => o.recommended)?.id;
@@ -393,7 +398,7 @@ export function AssistantActionCard({ card }: { card: AssistantPendingActionCard
         ? { workId }
         : undefined;
   const works = catalog?.items.filter((i) => i.ref.workId) ?? [];
-  const needsTarget = card.targetObject === 'wrk_current';
+  const needsTarget = !externalTool && card.targetObject === 'wrk_current';
   const target = works.find((w) => w.ref.workId === card.targetObject);
   const selected = works.find((w) => w.ref.workId === workId);
   const params = Object.entries(card.parameters).filter(
@@ -593,7 +598,7 @@ export function AssistantActionCard({ card }: { card: AssistantPendingActionCard
                 : (impacts[card.toolName] ?? card.actionLabel)}
           </span>
         </div>
-        {canCost && (
+        {canCost && typeof card.estimatedCostUsd === 'number' && (
           <div className="confirm-kv">
             <span className="confirm-k">预计费用</span>
             <span>团队 API · ${card.estimatedCostUsd.toFixed(4)}</span>
@@ -630,7 +635,7 @@ export function AssistantActionCard({ card }: { card: AssistantPendingActionCard
                 (start && !repo) ||
                 (answer && !validAnswer)
               }
-              onClick={() => void decide(card, 'confirm', payload)}
+              onClick={() => void decide(card, 'confirm', externalTool ? undefined : payload)}
             >
               {externalReview ? '需双人复核' : proposal ? '确认草拟' : '确认执行'}
             </Button>
@@ -744,18 +749,24 @@ function Message({ message: m }: { message: AssistantDrawerMessageItem }) {
         })}
         {!!sources.length && (
           <div className="source-list">
-            {sources.map((s, i) => (
-              <button
-                key={i}
-                type="button"
-                className="source-pill"
-                data-testid="assistant-source-link"
-                onClick={() => visit(sourcePath(s))}
-              >
-                来源 · {s.label}
-                <ArrowRight size={12} />
-              </button>
-            ))}
+            {sources.map((s, i) =>
+              s.entityType === 'tool' ? (
+                <span key={i} className="source-pill">
+                  工具调用 · {s.label.replace(/^工具 · /, '')}
+                </span>
+              ) : (
+                <button
+                  key={i}
+                  type="button"
+                  className="source-pill"
+                  data-testid="assistant-source-link"
+                  onClick={() => visit(sourcePath(s))}
+                >
+                  {s.entityType === 'knowledge' ? '知识引用' : '来源'} · {s.label}
+                  <ArrowRight size={12} />
+                </button>
+              ),
+            )}
           </div>
         )}
       </div>
@@ -864,6 +875,7 @@ export function AssistantComposer({ landing = false }: { landing?: boolean } = {
     surface,
     canManage,
     canSend,
+    shortcutTasks,
     busy,
     draft,
     setDraft,
@@ -953,20 +965,27 @@ export function AssistantComposer({ landing = false }: { landing?: boolean } = {
         }
       }}
     >
-      {!landing && ready && !draft && (
+      {(!landing || shortcutTasks.length > 0) && ready && !draft && (
         <div className="quick-prompts">
-          {prompts.map((text) => (
-            <button
-              key={text}
-              type="button"
-              className="prompt-chip"
-              data-testid="assistant-quick-prompt"
-              disabled={!canSend || !!busy}
-              onClick={() => void send(text)}
-            >
-              {text}
-            </button>
-          ))}
+          {[
+            ...shortcutTasks,
+            ...(!client || !shortcutTasks.length
+              ? prompts.map((prompt) => ({ id: prompt, label: prompt, prompt }))
+              : []),
+          ]
+            .slice(0, 4)
+            .map(({ id, label, prompt }) => (
+              <button
+                key={id}
+                type="button"
+                className="prompt-chip"
+                data-testid="assistant-quick-prompt"
+                disabled={!canSend || !!busy}
+                onClick={() => void send(prompt)}
+              >
+                {label}
+              </button>
+            ))}
         </div>
       )}
       {popup === 'match' && (

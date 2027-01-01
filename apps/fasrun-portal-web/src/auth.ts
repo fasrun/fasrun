@@ -1,4 +1,4 @@
-import { proxyScope, permissionTeams } from './config-scope.js';
+import { workflowStreamHeaders, proxyScope, permissionTeams } from './config-scope.js';
 import { createHash, randomBytes } from 'node:crypto';
 import {
   BUILT_IN_PERMISSION_MATRIX,
@@ -870,6 +870,7 @@ export function registerOidc(
       if (!session) return undefined;
       // Image requests cannot attach the configuration window's custom scope headers.
       const url = new URL(req.url, 'http://portal.invalid');
+      const stream = req.method === 'GET' ? workflowStreamHeaders(url) : undefined;
       const logo =
         req.method === 'GET' && /^\/api\/identity\/v1\/(?:organization|teams\/([^/]+))\/logo$/.exec(url.pathname);
       const expectedOrg = url.searchParams.get('_expectedOrg') ?? session.view.orgId;
@@ -880,14 +881,11 @@ export function registerOidc(
               'x-fasrun-expected-org-id': expectedOrg,
               'x-fasrun-admin-team-id': logo[1],
             })
-          : proxyScope(session.view, req.headers);
+          : proxyScope(session.view, stream ?? req.headers);
       if (!scope) return null;
       const trusted = headers(session.token, scope.orgId, scope.teamId);
-      const surface = req.headers['x-fasrun-surface'] ?? 'workbench';
-      if (
-        typeof surface === 'string' &&
-        /^\/api\/(?:workflow\/v1\/experiments(?:\/|$)|orchestration\/v1\/)/.test(url.pathname)
-      ) {
+      const surface = stream?.['x-fasrun-surface'] ?? req.headers['x-fasrun-surface'] ?? 'workbench';
+      if (typeof surface === 'string' && /^\/api\/(?:workflow\/v1\/|orchestration\/v1\/)/.test(url.pathname)) {
         trusted['x-fasrun-surface'] = surface;
         if (surface === 'workbench') trusted['x-fasrun-workbench-team'] = scope.teamId ?? 'all';
       }

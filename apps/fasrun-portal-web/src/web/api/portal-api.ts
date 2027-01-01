@@ -1,3 +1,6 @@
+import type { WorkflowStudioApi, StudioRun, StudioDefinition, CatalogStep } from '@fasrun/plugin-workflow-react';
+import type { WorkflowTrigger } from '@fasrun/plugin-workflow-common';
+import type { CustomAssistantEmployee, AssistantShortcutTask } from '@fasrun/plugin-entry-common';
 import type { ExperimentAttemptDetail } from '@fasrun/plugin-orchestration-web';
 import type {
   AutopilotWorkSummary,
@@ -375,6 +378,20 @@ async function request<T>(
       throw new ScopeChanged(scopeChangedMessage);
     }
     if (response.status === 401 && !signal?.aborted) unauthorized();
+    if (url.startsWith('/api/entry/v1/assistant/employees')) {
+      if (response.status === 409) throw Error('员工标识已存在或记录已变更，请刷新后重试。');
+      if (response.status === 422 && text.includes('entry.invalid_skill_policy'))
+        throw Error('技能策略无效，请检查写操作权限及团队可用工具。');
+      throw Error('员工配置请求失败，请检查权限及填写内容。');
+    }
+    if (url.startsWith('/api/workflow/v1/') && !url.startsWith(experiments))
+      throw Error(
+        response.status === 403
+          ? '没有目标团队的工作流管理权限。'
+          : response.status === 503
+            ? '工作流服务不可用，请检查服务及密钥配置。'
+            : '请求失败，请检查工作流配置、版本及运行状态。',
+      );
     if (url.startsWith('/api/connect/v1/webhook-') || url.startsWith('/api/governance/v1/domain-events/'))
       throw Object.assign(Error('投递操作失败'), { status: response.status });
     if (url.endsWith('/execution-policy') && [403, 422].includes(response.status)) {
@@ -1747,6 +1764,25 @@ const createPortalApi = (request: ReturnType<typeof scopedRequest>, auditTeam?: 
       undefined,
       body,
     ),
+  employees: async (signal: AbortSignal) =>
+    (await request<{ items: CustomAssistantEmployee[] }>(entry + 'assistant/employees', signal)).items.filter((x) =>
+      /^aem_/.test(x.id),
+    ),
+  employeeTools: async (signal: AbortSignal) =>
+    (await request<{ items: EmployeeTool[] }>(entry + 'assistant/tools/catalog', signal)).items,
+  saveEmployee: (input: Omit<CustomAssistantEmployee, 'id' | 'version'>, id?: string) =>
+    request(
+      entry + 'assistant/employees' + (id ? '/' + encodeURIComponent(id) : ''),
+      undefined,
+      input,
+      undefined,
+      id ? 'PATCH' : 'POST',
+    ),
+  deleteEmployee: (id: string) =>
+    request(entry + 'assistant/employees/' + encodeURIComponent(id), undefined, undefined, undefined, 'DELETE'),
+  personaGuidelines: async (signal: AbortSignal) =>
+    (await request<{ items: { id: string; title: string; teamId?: string }[] }>(knowledge + 'guidelines', signal))
+      .items,
   personaSettings: (scope: string, settings?: OrganizationPersonas | TeamPersonas) =>
     request<OrganizationPersonas | TeamPersonas>(
       entry + 'assistant/personas/settings/' + encodeURIComponent(scope),
@@ -2072,6 +2108,21 @@ export function createAssistantClient(session: PortalAuthSession, surface: Assis
       throw Error('会话范围已更改。');
   };
   return {
+    employees: (page: string, signal: AbortSignal) =>
+      request<{
+        items: {
+          id: string;
+          name: string;
+          enabled?: boolean;
+          recommendedPages: string[];
+          shortcutTasks: AssistantShortcutTask[];
+        }[];
+      }>(
+        prefix +
+          'employees?' +
+          new URLSearchParams({ page, ...(session.teamId ? { teamId: session.teamId } : {}) }).toString(),
+        signal,
+      ),
     personas: (signal: AbortSignal) => request<{ enabled: AssistantPersonaId[] }>(prefix + 'personas', signal),
     async gateway(signal: AbortSignal) {
       const result = await request<{
@@ -2107,13 +2158,14 @@ export function createAssistantClient(session: PortalAuthSession, surface: Assis
       untrustedContext?: readonly AssistantUntrustedContext[],
       targetSurface?: AssistantSurface,
       personaId?: AssistantPersonaId,
+      employeeId?: string,
     ) {
       if (!session.teamId || !model) throw Error('请先选择团队模型。');
       const origin = targetSurface ?? surface;
       if (!allSurfaces && origin !== surface) throw Error('会话范围已更改。');
       const cmd = /^\/tool\s+(\S+)(?:\s+([\s\S]+))?$/.exec(message);
       const result = await request<SendAssistantMessageResult>(prefix + 'messages', undefined, {
-        personaId,
+        ...(employeeId ? { employeeId } : { personaId }),
         ...(cmd
           ? { message: '/tool ' + cmd[1], tool: { name: cmd[1], args: JSON.parse(cmd[2] ?? '{}') as unknown } }
           : { message }),
@@ -2137,7 +2189,11 @@ export function createAssistantClient(session: PortalAuthSession, surface: Assis
       const result = await request<ConfirmAssistantActionResult>(
         prefix + 'actions/' + encodeURIComponent(card.id) + '/confirm',
         undefined,
-        { decision, confirmationToken: card.confirmationToken, overrideParameters },
+        {
+          decision,
+          confirmationToken: card.confirmationToken,
+          ...(!card.source || card.source === 'builtin' ? { overrideParameters } : {}),
+        },
       );
       if (
         result.actionId !== card.id ||
@@ -2147,6 +2203,48 @@ export function createAssistantClient(session: PortalAuthSession, surface: Assis
       )
         throw Error('请重新查看会话以确认操作结果。');
       return result;
+    },
+  };
+}
+
+export type EmployeeTool = {
+  name: string;
+  title: string;
+  description?: string;
+  source: 'builtin' | 'workflow' | 'mcp' | 'plugin';
+  readOnly: boolean;
+  requiresSecondApprover?: boolean;
+};
+export function workflowStudioApi(session: PortalAuthSession): WorkflowStudioApi {
+  const call = configRequest(session),
+    root = '/api/workflow/v1/';
+  const path = (kind: string, id: string) => root + kind + '/' + encodeURIComponent(id);
+  const list = async <T>(name: string, signal: AbortSignal) => (await call<{ items: T[] }>(root + name, signal)).items;
+  return {
+    definitions: (s) => list<StudioDefinition>('definitions', s),
+    steps: (s) => list<CatalogStep>('catalog/steps', s),
+    create: (body) => call(root + 'definitions', undefined, body),
+    save: (id, graph) => call(path('definitions', id), undefined, { graph }, undefined, 'PATCH'),
+    publish: (id) => call(path('definitions', id) + '/publish', undefined, {}),
+    debug: (id, nodeId, mockVariables) =>
+      call(path('definitions', id) + '/debug-node', undefined, { nodeId, mockVariables, dryRun: true }),
+    start: (definitionId, inputs) => call(root + 'runs', undefined, { definitionId, inputs }),
+    triggers: (s) => list<WorkflowTrigger>('triggers', s),
+    createTrigger: (body) => call(root + 'triggers', undefined, body),
+    toggle: (id, enabled) => call(path('triggers', id), undefined, { enabled }, undefined, 'PATCH'),
+    removeTrigger: (id) => call(path('triggers', id), undefined, undefined, undefined, 'DELETE'),
+    runs: (s) => list<StudioRun>('runs', s),
+    detail: (id, s) => call(path('runs', id), s),
+    command: (id, type) => call(path('runs', id) + '/command', undefined, { type }),
+    subscribe(id, refresh) {
+      if (typeof EventSource === 'undefined') {
+        const timer = setInterval(refresh, 5000);
+        return () => clearInterval(timer);
+      }
+      const events = new EventSource(scopedStreamUrl(path('runs', id) + '/events', session));
+      events.onmessage = refresh;
+      events.onopen = refresh;
+      return () => events.close();
     },
   };
 }

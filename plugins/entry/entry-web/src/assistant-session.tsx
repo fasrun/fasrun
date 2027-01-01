@@ -3,6 +3,7 @@ import {
   ASSISTANT_PERSONAS,
   recommendAssistantPersona,
   type AssistantPersonaId,
+  type AssistantShortcutTask,
   detectUntrustedInjectionAttempt,
   formatAssistantActorDisplay,
   type AssistantOverrides,
@@ -34,6 +35,13 @@ export type AssistantCatalog = {
   budget?: { usagePct: number; monthlyLimit: number } | undefined;
 };
 export type AssistantState = '在线' | '运行中' | '待确认' | '离线';
+interface EmployeeChoice {
+  id: string;
+  name: string;
+  enabled?: boolean;
+  recommendedPages: readonly string[];
+  shortcutTasks: readonly AssistantShortcutTask[];
+}
 export interface AssistantDrawerMessageItem {
   readonly id: string;
   readonly role: 'user' | 'assistant';
@@ -52,6 +60,7 @@ export interface AssistantDrawerMessageItem {
 
 type Gateway = 'ready' | 'unconfigured' | 'unavailable' | 'select-team';
 export interface AssistantClient {
+  employees?(page: string, signal: AbortSignal): Promise<{ items: EmployeeChoice[] }>;
   personas?(signal: AbortSignal): Promise<{ enabled: AssistantPersonaId[] }>;
   gateway(
     signal: AbortSignal,
@@ -68,6 +77,7 @@ export interface AssistantClient {
     untrustedContext?: readonly AssistantUntrustedContext[],
     targetSurface?: AssistantSurface,
     personaId?: AssistantPersonaId,
+    employeeId?: string,
   ): Promise<SendAssistantMessageResult>;
   decide(
     card: AssistantPendingActionCard,
@@ -300,28 +310,51 @@ function useSession(props: ContextAssistantDrawerProps) {
   const hostKey = JSON.stringify([host.path, host.attachment?.ref]);
   const context = attached ?? (removed === hostKey ? undefined : host.attachment);
   const catalog = props.catalog;
-  const [enabled, enable] = useState<AssistantPersonaId[]>(['general']);
-  const [manual, pickPersona] = useState<AssistantPersonaId>();
+  const [available, update] = useState<{ client: typeof client; path: string; items: EmployeeChoice[] }>();
+  const [manual, pickPersona] = useState<string>();
+  const page = host.path.split(/[?#]/)[0]!;
   useEffect(() => {
-    if (!open || !client?.personas) return;
+    if (!open || !client) return;
     const controller = new AbortController();
-    void client
-      .personas(controller.signal)
-      .then((data) => {
-        if (!controller.signal.aborted) enable(Array.isArray(data?.enabled) ? data.enabled : ['general']);
-      })
-      .catch(() => {
-        if (!controller.signal.aborted) enable(['general']);
-      });
+    const store = (items: EmployeeChoice[]) => {
+      if (!controller.signal.aborted) update({ client, path: page, items });
+    };
+    async function load() {
+      if (client?.employees) {
+        try {
+          const result = await client.employees(page, controller.signal);
+          if (Array.isArray(result?.items) && result.items.length) {
+            store(result.items);
+            return;
+          }
+        } catch {
+          if (controller.signal.aborted) return;
+        }
+      }
+      if (client?.personas) {
+        const data = await client.personas(controller.signal);
+        store(ASSISTANT_PERSONAS.filter((p) => data?.enabled?.includes(p.id)));
+      }
+    }
+    void load().catch(() => store([]));
     return () => controller.abort();
-  }, [client, open]);
-  const personas = ASSISTANT_PERSONAS.filter(
+  }, [client, open, page]);
+  const remote = available && available.client === client && available.path === page ? available.items : [];
+  const personas: EmployeeChoice[] = ASSISTANT_PERSONAS.filter(
     (p) =>
-      (p.id === 'general' || !client?.personas || enabled.includes(p.id)) &&
+      (p.id === 'general' || (!client?.employees && !client?.personas) || remote.some((x) => x.id === p.id)) &&
       (!p.requiredPermission || effectivePermissions.has(p.requiredPermission)),
-  );
-  const recommended = recommendAssistantPersona(host.path, [...effectivePermissions]);
-  const personaId = personas.find((p) => p.id === (manual ?? recommended))?.id ?? 'general';
+  ).map((p) => remote.find((x) => x.id === p.id) ?? p);
+  const custom = remote.filter((x) => x.id.startsWith('aem_') && x.enabled !== false);
+  personas.push(...custom);
+  const matches = (route: string) => page === route || page.startsWith(route + '/');
+  const recommended =
+    custom.find((x) => x.recommendedPages.some(matches))?.id ??
+    recommendAssistantPersona(page, [...effectivePermissions]);
+  const role = personas.find((p) => p.id === manual) ?? personas.find((p) => p.id === recommended) ?? personas[0]!;
+  const employeeId = role.id.startsWith('aem_') ? role.id : undefined;
+  const personaId = ASSISTANT_PERSONAS.find((p) => p.id === role.id)?.id ?? 'general';
+  const shortcutTasks = role.shortcutTasks.filter((t) => !t.pages.length || t.pages.some(matches)).slice(0, 4);
   const canRead = effectivePermissions.has('work.view');
   const canManage = effectivePermissions.has('integration.manage');
   const canCost = effectivePermissions.has('cost.view') && effectivePermissions.has('insight.usage_view');
@@ -456,9 +489,15 @@ function useSession(props: ContextAssistantDrawerProps) {
           context?.ref,
           external.length ? external : undefined,
           origin,
-          personaId,
+          employeeId ? undefined : personaId,
+          ...(employeeId ? [employeeId] : []),
         );
-        const reply = { ...result.assistantMessage, budgetOutcome: result.billing?.budgetOutcome };
+        const reply = {
+          ...result.assistantMessage,
+          sources: result.sources?.length ? result.sources : result.assistantMessage.sources,
+          pendingActionCard: result.pendingActionCard ?? result.assistantMessage.pendingActionCard,
+          budgetOutcome: result.billing?.budgetOutcome,
+        };
         setThread(result.conversation);
         setHistory((old) => [result.conversation, ...old.filter((c) => c.id !== result.conversation.id)]);
         setMessages((old) => [...old, { ...result.userMessage, sources }, reply]);
@@ -517,7 +556,9 @@ function useSession(props: ContextAssistantDrawerProps) {
     const workId = overrideParameters?.workId;
     if (
       card.status !== 'pending' ||
-      (decision === 'confirm' && (gateway !== 'ready' || (card.targetObject === 'wrk_current' && !workId))) ||
+      (decision === 'confirm' &&
+        (gateway !== 'ready' ||
+          ((!card.source || card.source === 'builtin') && card.targetObject === 'wrk_current' && !workId))) ||
       !start('decision')
     )
       return;
@@ -590,7 +631,8 @@ function useSession(props: ContextAssistantDrawerProps) {
   }
   return {
     personas,
-    personaId,
+    personaId: role.id,
+    shortcutTasks,
     pickPersona,
     edits,
     setEdits,
