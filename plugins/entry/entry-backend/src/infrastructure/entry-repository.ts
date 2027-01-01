@@ -1,3 +1,4 @@
+import type { OutboxSummary } from '@fasrun/plugin-entry-common';
 import { formatTodoCode } from '@fasrun/contracts-core';
 // PostgreSQL repository for entry separated todos, notifications, preferences, coalescing outbox, and team pending limits (SF-7 T004, D-4, R-entry-004).
 // Every query runs inside `database.withOrg(orgId, ...)` so RLS is strictly enforced; Drizzle row types never escape infrastructure/.
@@ -254,6 +255,8 @@ export interface EntryTodoNotificationRepository {
     readonly nextAttemptAt: Date;
     readonly createdBy: string;
   }): Promise<NotificationOutboxEntry>;
+  summarizeOutbox(orgId: string, channel?: 'email' | 'feishu'): Promise<OutboxSummary>;
+  retryFailedBatch(orgId: string, channel: 'email' | 'feishu' | undefined, limit: number, now: Date): Promise<number>;
   listOutboxEntries(
     orgId: string,
     status?: string,
@@ -326,6 +329,57 @@ export function createEntryTodoNotificationRepository(
   database: OrgScopedDatabaseService,
   resolveWorkSeq?: (orgId: string, workId: string) => Promise<number | undefined>,
 ): EntryTodoNotificationRepository {
+  async function resetFailed(orgId: string, now: Date, limit: number, channel?: 'email' | 'feishu', id?: string) {
+    const out = notificationOutbox;
+    return database.withOrg(orgId, async (tx) => {
+      const selected = await tx
+        .select({ id: out.id })
+        .from(out)
+        .where(
+          and(
+            eq(out.orgId, orgId),
+            eq(out.status, 'failed'),
+            channel ? eq(out.channel, channel) : undefined,
+            id !== undefined ? eq(out.id, id) : undefined,
+          ),
+        )
+        .orderBy(out.updatedAt, out.id)
+        .limit(limit)
+        .for('update', { skipLocked: true });
+      if (!selected.length) return [];
+      const rows = await tx
+        .update(notificationOutbox)
+        .set({
+          status: 'pending',
+          attempts: 0,
+          lastError: null,
+          nextAttemptAt: now,
+          updatedAt: now,
+          version: sql`${notificationOutbox.version}+1`,
+        })
+        .where(
+          and(
+            eq(notificationOutbox.orgId, orgId),
+            inArray(
+              out.id,
+              selected.map((r) => r.id),
+            ),
+            eq(notificationOutbox.status, 'failed'),
+          ),
+        )
+        .returning();
+      for (const row of rows)
+        if (row.notificationIds.length)
+          await tx
+            .update(notification)
+            .set({
+              channelDeliveryStatus: sql`${notification.channelDeliveryStatus} || jsonb_build_object(${row.channel}::text,'pending')`,
+              updatedAt: now,
+            })
+            .where(and(eq(notification.orgId, orgId), inArray(notification.id, row.notificationIds)));
+      return rows.map(toOutbox);
+    });
+  }
   return {
     async insertTodo(input) {
       return database.withOrg(input.orgId, async (tx) => {
@@ -867,37 +921,28 @@ export function createEntryTodoNotificationRepository(
           );
       });
     },
-    async retryFailed(orgId, id, now) {
+    async summarizeOutbox(orgId, channel) {
       return database.withOrg(orgId, async (tx) => {
-        const [row] = await tx
-          .update(notificationOutbox)
-          .set({
-            status: 'pending',
-            attempts: 0,
-            lastError: null,
-            nextAttemptAt: now,
-            updatedAt: now,
-            version: sql`${notificationOutbox.version}+1`,
-          })
-          .where(
-            and(
-              eq(notificationOutbox.orgId, orgId),
-              eq(notificationOutbox.id, id),
-              eq(notificationOutbox.status, 'failed'),
-            ),
-          )
-          .returning();
-        if (!row) return;
-        if (row.notificationIds.length)
-          await tx
-            .update(notification)
-            .set({
-              channelDeliveryStatus: sql`${notification.channelDeliveryStatus} || jsonb_build_object(${row.channel}::text,'pending')`,
-              updatedAt: now,
-            })
-            .where(and(eq(notification.orgId, orgId), inArray(notification.id, row.notificationIds)));
-        return toOutbox(row);
+        const out = notificationOutbox;
+        const rows = await tx
+          .select({ status: out.status, n: sql<number>`count(*)::int` })
+          .from(out)
+          .where(and(eq(out.orgId, orgId), channel ? eq(out.channel, channel) : undefined))
+          .groupBy(out.status);
+        const result = { total: 0, failed: 0, pending: 0, sent: 0 };
+        for (const { status, n } of rows)
+          if (status === 'failed' || status === 'sent' || status === 'pending') {
+            result[status] = n;
+            result.total += n;
+          }
+        return result;
       });
+    },
+    async retryFailedBatch(orgId, channel, limit, now) {
+      return (await resetFailed(orgId, now, limit, channel)).length;
+    },
+    async retryFailed(orgId, id, now) {
+      return (await resetFailed(orgId, now, 1, undefined, id))[0];
     },
     async listDueOutboxEntries(orgId, now) {
       return database.withOrg(orgId, async (tx) => {

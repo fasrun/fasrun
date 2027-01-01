@@ -1,3 +1,4 @@
+import type { OutboxSummary } from '@fasrun/plugin-entry-common';
 import type { NotificationCounts } from '@fasrun/plugin-entry-common';
 // Cross-plugin HTTP contract & MCP tool extension points exported by entry-node (SF-5 T016, D-15, R-entry-001, R-entry-002).
 import { createExtensionPoint, createServiceRef } from '@fasrun/backend-plugin-api';
@@ -237,6 +238,14 @@ export interface TodoNotificationService {
     readonly actorId: string;
   }): Promise<NotificationPreference>;
 
+  summarizeOutbox(orgId: string, channel?: 'email' | 'feishu'): Promise<OutboxSummary>;
+  retryFailedBatch(
+    orgId: string,
+    channel: 'email' | 'feishu' | undefined,
+    limit: number,
+    actorId: string,
+    requestId: string,
+  ): Promise<number>;
   listOutboxEntries(
     orgId: string,
     status?: string,

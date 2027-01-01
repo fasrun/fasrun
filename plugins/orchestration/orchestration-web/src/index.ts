@@ -1,5 +1,5 @@
 // @fasrun/plugin-orchestration-web: B3 Work List, B4 Work Detail, B5 Execution Detail, C1 Dispatch, C10 Proactive Work & C12 Merge Rules (SF-7 T009, SF-9 T009).
-export { availableWorkCallMode } from '@fasrun/plugin-orchestration-common';
+export { type ProactiveRuleRun, availableWorkCallMode } from '@fasrun/plugin-orchestration-common';
 export { AdminDispatchPage, type AdminDispatchPageProps } from './AdminDispatchPage.js';
 export {
   AdminMergeRulesPage,

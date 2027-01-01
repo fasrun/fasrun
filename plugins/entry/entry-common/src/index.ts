@@ -127,6 +127,7 @@ export {
   NotificationItemSchema,
   NotificationActionUrlSchema,
   type NotificationItem,
+  type OutboxSummary,
   type NotificationOutboxEntry,
   type NotificationPreference,
   type NotificationSeverity,

@@ -1007,9 +1007,30 @@ describe('Separated todos & notifications, 3-way sync, L1/L2 escalation, coalesc
     expect((await sendScoped(dlq, 'tok-admin')).json<{ items: unknown[] }>().items).toContainEqual(
       expect.objectContaining({ id: coalescedEntry!.id, recipientMemberId: member.id, recipientName: member.name }),
     );
+    const failedPage = (await sendScoped(dlq + '&channel=feishu', 'tok-admin')).json<{
+      summary: { failed: number };
+      items: unknown[];
+    }>();
+    expect(failedPage.summary.failed).toBeGreaterThan(0);
+    expect(failedPage.items).toContainEqual(
+      expect.objectContaining({ id: coalescedEntry!.id, notificationCount: 3, errorKind: 'transient' }),
+    );
     expect((await replay('tok-member')).statusCode).toBe(403);
     expect((await replay('tok-admin')).statusCode).toBe(200);
     expect((await replay('tok-admin')).statusCode).toBe(409);
+    for (const delay of [0, 30000, 120000, 600000]) {
+      nowMs += delay;
+      await host.todoNotificationService.dispatchPendingOutbox(org.id);
+    }
+    const retried = await host.backend.server.inject({
+      method: 'POST',
+      url: '/api/entry/v1/notification-outbox/retry-failed',
+      headers: { authorization: 'Bearer tok-admin' },
+      payload: { channel: 'feishu', limit: 50 },
+    });
+    expect(retried.statusCode, retried.body).toBe(200);
+    expect(retried.json<{ count: number }>().count).toBeGreaterThan(0);
+    expect((await audit.list?.(org.id, 100))?.some((r) => r.action === 'entry.outbox_batch_retried')).toBe(true);
     failExternalDelivery = false;
     const consumers = await Promise.all([
       host.todoNotificationService.dispatchPendingOutbox(org.id),

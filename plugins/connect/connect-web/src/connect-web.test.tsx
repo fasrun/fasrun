@@ -1,5 +1,6 @@
 // @vitest-environment happy-dom
 // Unit, DOM & light/dark axe-core tests for @fasrun/plugin-connect-web (C9) (SF-8 T011, D-9, TC-UI-006).
+import { MappingEditor } from './connector-settings.js';
 import { XINGHE_EXTERNAL_INTEGRATIONS, XINGHE_MCP_CLIENTS } from './xinghe-connect-data.js';
 import axe from 'axe-core';
 import { act, type ReactElement } from 'react';
@@ -982,4 +983,59 @@ it('routes plugin management through the SPA when navigation is provided', () =>
   });
   expect(onNavigate).toHaveBeenCalledWith('/admin/plugins');
   unmount();
+});
+
+it.each([true, false])('previews current mappings without saving (readOnly %s)', async (readOnly) => {
+  const preview = vi.fn().mockResolvedValue({
+    sourceKind: 'builtin_sample',
+    sourceSample: { title: '源标题' },
+    mappedWork: {
+      title: '映射标题',
+      labels: [],
+      workType: 'bug',
+      priority: 'P1',
+      fasrunStatus: 'todo',
+      mappedTeamId: null,
+    },
+    warnings: ['状态映射冲突，将采用首条匹配规则'],
+  });
+  const { container, unmount } = renderElement(
+    <MappingEditor preview={preview} readOnly={readOnly} disabled={false} item={{ provider: 'jira' }} teams={[]} />,
+  );
+  try {
+    if (!readOnly) {
+      const input = container.querySelector<HTMLInputElement>('.map-line input')!;
+      act(() => {
+        Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(input, 'custom_key');
+        input.dispatchEvent(new Event('input', { bubbles: true }));
+      });
+    }
+    await act(async () => {
+      await Promise.resolve();
+      [...container.querySelectorAll('button')].find((b) => b.textContent === '样例试跑预览')!.click();
+    });
+    expect(preview).toHaveBeenCalledTimes(1);
+    if (!readOnly) expect(JSON.stringify(preview.mock.calls[0])).toContain('custom_key');
+    expect(container.textContent).toContain('源标题');
+    expect(container.textContent).toContain('映射标题');
+    expect(container.textContent).toContain('状态映射冲突');
+    act(() => container.querySelector<HTMLButtonElement>('[aria-label=试跑样例]')!.click());
+    act(() =>
+      Array.from(document.querySelectorAll<HTMLElement>('[role=option]'))
+        .find((o) => o.textContent?.includes('自定义模拟样例'))!
+        .click(),
+    );
+    const statusField = container.querySelectorAll<HTMLInputElement>('.cx-preview-grid input')[1]!;
+    const enter = new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true });
+    await act(async () => {
+      statusField.dispatchEvent(enter);
+      await Promise.resolve();
+    });
+    expect(enter.defaultPrevented).toBe(true);
+    expect(preview).toHaveBeenLastCalledWith(
+      expect.objectContaining({ sample: expect.objectContaining({ status: 'In QA', priority: 'High' }) }),
+    );
+  } finally {
+    unmount();
+  }
 });

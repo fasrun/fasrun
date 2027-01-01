@@ -1,3 +1,4 @@
+import { RuleRuns } from './RuleRuns.js';
 import { AutomationPanel, type AutomationApi, type Catalog } from './AutomationPanel.js';
 import type { ProactiveDryRun } from '@fasrun/plugin-orchestration-common';
 import { AdminMergeRulesPage, XINGHE_MERGE_ASSESSMENTS } from './AdminMergeRulesPage.js';
@@ -4029,6 +4030,44 @@ it('only offers the complete trace from execution records when an action is avai
     } finally {
       unmount();
     }
+  }
+});
+
+it('shows a rule trace, escapes the work link and filters blocked outcomes', async () => {
+  const load = vi.fn().mockResolvedValue([
+    {
+      id: 'prr_1',
+      title: '依赖更新',
+      decision: 'converted',
+      createdAt: '2026-12-20T00:00:00Z',
+      workId: 'work&id=other',
+      steps: [{ kind: 'action', label: '最终动作', outcome: 'executed', summary: '转为工作', durationMs: 9 }],
+    },
+  ]);
+  const { unmount } = renderElement(<RuleRuns ruleId="rule1" load={load} close={vi.fn()} zone="UTC" />);
+  try {
+    await act(async () => {
+      await Promise.resolve();
+    });
+    expect(load).toHaveBeenCalledWith('rule1', undefined);
+    const dialog = document.querySelector<HTMLElement>('[role=dialog]')!;
+    act(() => dialog.querySelector('summary')!.click());
+    expect(dialog.textContent).toContain('规则触发溯源链');
+    expect(dialog.textContent).toContain('9 ms');
+    expect(dialog.querySelector('a')?.getAttribute('href')).toBe('/works?work=work%26id%3Dother');
+    load.mockResolvedValue([]);
+    act(() => dialog.querySelector<HTMLButtonElement>('[aria-label=决策结果]')!.click());
+    await act(async () => {
+      Array.from(document.querySelectorAll<HTMLElement>('[role=option]'))
+        .find((o) => o.textContent?.includes('被拦截或未命中'))!
+        .click();
+      await Promise.resolve();
+    });
+    for (const decision of ['paused_by_pending_limit', 'ignored_disabled', 'ignored_unmatched'])
+      expect(load).toHaveBeenCalledWith('rule1', decision);
+    expect(dialog.textContent).toContain('暂无触发记录');
+  } finally {
+    unmount();
   }
 });
 

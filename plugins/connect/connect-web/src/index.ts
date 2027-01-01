@@ -10,5 +10,7 @@ export type {
   ConnectorDetails,
   ConnectorSettings,
   ConnectorMappings,
+  MappingPreviewInput,
+  MappingPreviewResult,
   RotationInput,
 } from '@fasrun/plugin-connect-common';

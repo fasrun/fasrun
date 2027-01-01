@@ -1,3 +1,4 @@
+import type { PreviewMapping } from './connector-settings.js';
 import { useState, useEffect, type ReactNode } from 'react';
 import {
   Input,
@@ -56,7 +57,9 @@ export function ConnectorDetail({
   verify,
   checkNow,
   probe,
+  previewMapping,
 }: {
+  previewMapping?: PreviewMapping | undefined;
   item: Integration;
   teams: readonly { teamId: string; name: string }[];
   editing: boolean;
@@ -341,6 +344,8 @@ export function ConnectorDetail({
         {mapping && (
           <div hidden={tab !== '工单映射'}>
             <MappingEditor
+              key={item.id}
+              preview={previewMapping}
               item={item}
               teams={teams}
               disabled={busy}

@@ -1,3 +1,4 @@
+import type { ProactiveRuleRunStep } from '@fasrun/plugin-orchestration-common';
 import type { ProactiveConditionGroup } from '@fasrun/plugin-orchestration-common';
 import { unique } from 'drizzle-orm/pg-core';
 // Drizzle schema for orchestration.proactive_policy, orchestration.proactive_rule, and orchestration.proactive_observation
@@ -166,5 +167,37 @@ export const proactiveObservation = orchestrationSchema.table(
     index('ix_proactive_observation_daily').on(t.orgId, t.ruleId, t.decidedAt),
     index('ix_proactive_observation_fingerprint').on(t.orgId, t.ruleId, t.fingerprint, t.createdAt),
     index('ix_proactive_observation_org_team_status').on(t.orgId, t.teamId, t.status),
+  ],
+);
+
+export const proactiveRuleRun = orchestrationSchema.table(
+  'proactive_rule_run',
+  {
+    createdBy: text('created_by').notNull().default('system:proactive'),
+    updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+    version: integer('version').notNull().default(1),
+    id: text('id').notNull(),
+    orgId: text('org_id').notNull(),
+    teamId: text('team_id').notNull(),
+    ruleId: text('rule_id'),
+    ruleName: text('rule_name'),
+    observationId: text('observation_id'),
+    workId: text('work_id'),
+    sourceSystem: text('source_system').notNull(),
+    externalEventId: text('external_event_id').notNull(),
+    repo: text('repo').notNull(),
+    title: text('title').notNull(),
+    effectiveMode: text('effective_mode').notNull(),
+    decision: text('decision').notNull(),
+    degradedReason: text('degraded_reason'),
+    steps: jsonb('steps').$type<ProactiveRuleRunStep[]>().notNull(),
+    durationMs: integer('duration_ms').notNull(),
+    createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
+  },
+  (t) => [
+    primaryKey({ name: 'pk_proactive_rule_run', columns: [t.id] }),
+    idCheck(t.id, 'prr'),
+    index('ix_proactive_run_team').on(t.orgId, t.teamId, t.createdAt.desc()),
+    index('ix_proactive_run_rule').on(t.orgId, t.ruleId, t.createdAt.desc()),
   ],
 );

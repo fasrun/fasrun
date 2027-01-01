@@ -139,6 +139,56 @@ const guardFields = {
   cooldownMinutes: z.number().int().min(0).max(43200).optional(),
   dailyLimit: z.number().int().min(1).max(500).optional(),
 };
+export const ProactiveRuleRunStepSchema = z.strictObject({
+  kind: z.enum([
+    'policy_mode',
+    'rule_match',
+    'dedupe_cooldown',
+    'pending_capacity',
+    'repo_binding',
+    'pre_authorization',
+    'confidence_budget_guard',
+    'action',
+  ]),
+  label: z.string(),
+  outcome: z.enum(['passed', 'blocked', 'skipped', 'degraded', 'executed']),
+  summary: z.string(),
+  durationMs: z.number().int().nonnegative(),
+});
+export type ProactiveRuleRunStep = z.infer<typeof ProactiveRuleRunStepSchema>;
+export const ProactiveRunDecisionSchema = z.enum([
+  'converted',
+  'observed',
+  'paused_by_pending_limit',
+  'ignored_unmatched',
+  'ignored_disabled',
+]);
+export const ProactiveRuleRunSchema = z.strictObject({
+  id: z.string(),
+  orgId: z.string(),
+  teamId: z.string(),
+  ruleId: z.string().nullable(),
+  ruleName: z.string().nullable(),
+  observationId: z.string().nullable(),
+  workId: z.string().nullable(),
+  sourceSystem: z.string(),
+  externalEventId: z.string(),
+  repo: z.string(),
+  title: z.string(),
+  effectiveMode: z.enum(['off', 'observe', 'auto']),
+  decision: ProactiveRunDecisionSchema,
+  degradedReason: z.string().nullable(),
+  steps: z.array(ProactiveRuleRunStepSchema),
+  durationMs: z.number().int().nonnegative(),
+  createdAt: z.string(),
+});
+export type ProactiveRuleRun = z.infer<typeof ProactiveRuleRunSchema>;
+export type ProactiveRunFilter = {
+  teamId?: string | undefined;
+  ruleId?: string | undefined;
+  decision?: ProactiveRuleRun['decision'] | undefined;
+  limit?: number | undefined;
+};
 export type ProactiveDryRun = {
   sampleCount: number;
   matchCount: number;
@@ -149,7 +199,10 @@ export type ProactiveDryRun = {
     title: string;
     repo: string;
     at: string;
-    decision: 'auto' | 'observe' | 'deduped';
+    decision: 'auto' | 'observe' | 'deduped' | 'unmatched';
+    steps: ProactiveRuleRunStep[];
+    failedClauses: string[];
+    predictedDecision: ProactiveRuleRun['decision'];
     reason: string | null;
   }[];
 };

@@ -2,6 +2,7 @@
 // and observation triage closure (SF-9 T003, D-3, R-orchestration-011).
 import { ErrorCodes, FasrunError, newId } from '@fasrun/contracts-core';
 import {
+  ProactiveRunDecisionSchema,
   BUILTIN_PROACTIVE_RULE_PRESETS,
   ConvertProactiveObservationInputSchema,
   CreateProactiveRuleInputSchema,
@@ -238,6 +239,41 @@ export function registerProactiveWorkRoutes(
       } catch (error) {
         return sendProactiveError(reply, error);
       }
+    },
+  );
+  server.get(
+    prefix + '/proactive/runs',
+    {
+      config: {
+        fasrunAuth: {
+          permission: 'automation.manage',
+          risk: { readOnly: true, destructive: false, idempotent: true },
+          summary: 'List proactive rule runs',
+        },
+      },
+    },
+    async (request, reply) => {
+      const p = request.fasrunPrincipal;
+      if (!p) return reply.code(401).send();
+      const q = z
+        .strictObject({
+          teamId: z.string().min(1).optional(),
+          ruleId: z.string().min(1).optional(),
+          decision: ProactiveRunDecisionSchema.optional(),
+          limit: z.coerce.number().int().min(1).max(100).default(50),
+        })
+        .safeParse(request.query);
+      if (!q.success) return reply.code(400).send();
+      const scope = await managementScope(request, options);
+      if (scope.forbidden) return reply.code(403).send();
+      const rule = q.data.ruleId ? await svc.getRule?.(p.orgId, q.data.ruleId) : undefined;
+      const teamId = scope.teamId ?? rule?.teamId;
+      if (
+        (q.data.ruleId && (!rule || !scope.includes(rule))) ||
+        !(await scope.write('automation.manage', teamId ?? null))
+      )
+        return reply.code(403).send();
+      return { items: (await svc.listRuleRuns(p.orgId, { ...q.data, teamId })).filter(scope.includes) };
     },
   );
   server.get(

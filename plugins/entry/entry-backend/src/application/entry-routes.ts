@@ -1,6 +1,6 @@
 // HTTP & SSE routes for separated todos, notifications, preferences, team pending limits, versioned docs, and real-time event stream (SF-7 T004, SF-8 T008, D-4, D-8, R-entry-004, R-entry-007).
 import { z } from 'zod';
-import { canHandleTodo, type CanResolveTodo } from './todo-notification-service.js';
+import { deliveryFailure, canHandleTodo, type CanResolveTodo } from './todo-notification-service.js';
 import { notificationCategories } from '@fasrun/plugin-entry-common';
 import { isFasrunError, toProblemDetails, redactSecrets, redactSecretString } from '@fasrun/contracts-core';
 import {
@@ -108,12 +108,28 @@ export function registerEntryTodoNotificationRoutes(
         .safeParse(request.query);
       if (!q.success) return reply.code(400).send({ code: 'entry.invalid_query' });
       const { orgId } = request.fasrunPrincipal;
-      const rows = await svc.listOutboxEntries(orgId, q.data.status, q.data.limit, q.data.channel);
+      const [rows, summary] = await Promise.all([
+        svc.listOutboxEntries(orgId, q.data.status, q.data.limit, q.data.channel),
+        svc.summarizeOutbox(orgId, q.data.channel),
+      ]);
       const recipientIds = [...new Set(rows.map((row) => row.recipientMemberId))];
       const names = await options.memberNames?.(orgId, recipientIds);
       return {
+        summary,
         items: rows.map(
-          ({ id, status, recipientMemberId, channel, attempts, nextAttemptAt, lastError, createdAt, updatedAt }) => ({
+          ({
+            urgent,
+            notificationIds,
+            id,
+            status,
+            recipientMemberId,
+            channel,
+            attempts,
+            nextAttemptAt,
+            lastError,
+            createdAt,
+            updatedAt,
+          }) => ({
             id,
             status,
             recipientMemberId,
@@ -121,7 +137,9 @@ export function registerEntryTodoNotificationRoutes(
             channel,
             attempts,
             nextAttemptAt,
-            lastError,
+            urgent,
+            notificationCount: notificationIds.length,
+            ...deliveryFailure(lastError),
             createdAt,
             updatedAt,
           }),
@@ -130,6 +148,37 @@ export function registerEntryTodoNotificationRoutes(
     },
   );
 
+  server.post(
+    `${prefix}/notification-outbox/retry-failed`,
+    {
+      config: {
+        fasrunAuth: {
+          permission: 'member.manage',
+          risk: { readOnly: false, destructive: false, idempotent: false },
+          summary: 'Retry failed organization deliveries',
+        },
+      },
+    },
+    async (request, reply) => {
+      const principal = request.fasrunPrincipal;
+      if (!principal || !(await options.isOrgAdmin?.(request)))
+        return reply.code(403).send({ code: 'entry.forbidden' });
+      const q = z
+        .object({ channel: z.enum(['email', 'feishu']).optional(), limit: z.number().int().min(1).max(50).default(50) })
+        .strict()
+        .safeParse(request.body ?? {});
+      if (!q.success) return reply.code(400).send({ code: 'entry.invalid_query' });
+      return {
+        count: await svc.retryFailedBatch(
+          principal.orgId,
+          q.data.channel,
+          q.data.limit,
+          principal.memberId ?? principal.principalId,
+          request.id,
+        ),
+      };
+    },
+  );
   server.post(
     `${prefix}/notification-outbox/:id/retry`,
     {

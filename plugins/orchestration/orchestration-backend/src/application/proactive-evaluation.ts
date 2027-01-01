@@ -1,3 +1,4 @@
+import { safeText } from './proactive-trace.js';
 import type {
   ConditionClause,
   CreateProactiveRulePayload,
@@ -82,25 +83,40 @@ function test(c: ConditionClause, e: Event) {
     }
   }
 }
-export function matchesProactiveRule(rule: Predicate, event: Event) {
-  if (
-    !rule.enabled ||
-    rule.sourceSystem.toLowerCase() !== event.sourceSystem.toLowerCase() ||
-    !matchesRepoPattern(rule.repoPattern, event.repo)
-  )
-    return false;
+export function explainProactiveRuleMatch(rule: Predicate, event: Event) {
+  const failedClauses: string[] = [];
+  if (!rule.enabled) failedClauses.push('规则已停用');
+  if (rule.sourceSystem.toLowerCase() !== event.sourceSystem.toLowerCase()) failedClauses.push('来源系统不匹配');
+  if (!matchesRepoPattern(rule.repoPattern, event.repo))
+    failedClauses.push('仓库模式不匹配（' + safeText(rule.repoPattern) + '）');
   const group = rule.conditionGroup;
-  if (group)
-    return (
-      group.must.every((c) => test(c, event)) &&
-      (!group.should.length || group.should.some((c) => test(c, event))) &&
-      !group.mustNot.some((c) => test(c, event))
-    );
-  const labels = new Set(event.labels.map((x) => x.toLowerCase()));
-  return (
-    rule.matchLabels.every((x) => labels.has(x.toLowerCase())) &&
-    Object.entries(rule.matchFields).every(([k, v]) => Object.hasOwn(event.fields, k) && event.fields[k] === v)
-  );
+  if (group) {
+    const identify = (c: ConditionClause, i: number) => '第 ' + (i + 1) + ' 条（' + safeText(c.field) + '）';
+    group.must.forEach((c, i) => {
+      if (!test(c, event)) failedClauses.push('必选条件' + identify(c, i) + '未命中');
+    });
+    if (group.should.length && !group.should.some((c) => test(c, event)))
+      failedClauses.push('任选条件均未命中：' + group.should.map(identify).join('、'));
+    group.mustNot.forEach((c, i) => {
+      if (test(c, event)) failedClauses.push('命中排除条件' + identify(c, i));
+    });
+  } else {
+    const labels = new Set(event.labels.map((x) => x.toLowerCase()));
+    rule.matchLabels.forEach((x, i) => {
+      if (!labels.has(x.toLowerCase())) failedClauses.push('第 ' + (i + 1) + ' 个标签未命中');
+    });
+    for (const [k, v] of Object.entries(rule.matchFields))
+      if (!Object.hasOwn(event.fields, k) || event.fields[k] !== v)
+        failedClauses.push('字段「' + safeText(k) + '」不匹配');
+  }
+  return {
+    matched: failedClauses.length === 0,
+    failedClauses,
+    summary: failedClauses.join('；') || '来源、仓库与条件均匹配',
+  };
+}
+export function matchesProactiveRule(rule: Predicate, event: Event) {
+  return explainProactiveRuleMatch(rule, event).matched;
 }
 
 export function proactiveContext(event: Event) {
@@ -130,16 +146,20 @@ export function proactiveContext(event: Event) {
   } as const;
 }
 
+export function observeOnlySource(sourceSystem: string) {
+  return ['feishu', 'feishu_bitable', 'feishu_group'].includes(sourceSystem.trim().toLowerCase());
+}
+
 export function guardReason(
   rule: Pick<CreateProactiveRulePayload, 'dailyLimit' | 'autoMinConfidence'>,
   event: Event,
   usage: { count: number; duplicate: boolean },
   blocked: boolean,
 ) {
-  if (['feishu', 'feishu_group'].includes(event.sourceSystem.toLowerCase())) return 'feishu_observe_only';
+  if (usage.duplicate) return 'cooldown_deduped';
+  if (observeOnlySource(event.sourceSystem)) return 'feishu_observe_only';
   if (event.confidence === 'low' || (event.confidence === 'medium' && rule.autoMinConfidence !== 'medium'))
     return 'below_confidence_threshold';
-  if (usage.duplicate) return 'cooldown_deduped';
   if (usage.count >= (rule.dailyLimit ?? 20)) return 'daily_limit_reached';
   if (blocked) return 'budget_blocked';
   return undefined;

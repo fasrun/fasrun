@@ -54,6 +54,27 @@ export interface ExternalChannelSyncAdapter {
   }): Promise<void>;
 }
 
+export function deliveryFailure(message: string | null) {
+  if (!message) return { errorKind: null, lastError: null };
+  const kind = /\b(401|403|535)\b|未配置|权限|绑定不可用|configuration|forbidden|unauthorized/i.test(message)
+    ? ('config' as const)
+    : /\b(408|429|50[0234])\b|timeout|timed out|etimedout|econnrefused|econnreset|connection failed|超时|网络/i.test(
+          message,
+        )
+      ? ('transient' as const)
+      : ('unknown' as const);
+  const code = message.match(/^(?:Mail |Feishu )?(?:HTTP|SMTP) (\d{3})(?: code -?\d+)?$/)?.[1];
+  return {
+    errorKind: kind,
+    lastError: code
+      ? '投递失败（' + code + '）'
+      : kind === 'config'
+        ? '渠道配置或权限异常'
+        : kind === 'transient'
+          ? '临时网络或网关异常'
+          : '投递失败，请检查渠道状态',
+  };
+}
 export interface OutboxChannelDeliveryAdapter {
   deliver(entry: NotificationOutboxEntry): Promise<void | 'skipped'>;
 }
@@ -849,6 +870,20 @@ export function createTodoNotificationService(options: CreateTodoNotificationSer
       return options.repository.listOutboxEntries(orgId, status, limit, channel);
     },
 
+    summarizeOutbox: (orgId, channel) => options.repository.summarizeOutbox(orgId, channel),
+    async retryFailedBatch(orgId, channel, limit, actorId, requestId) {
+      const count = await options.repository.retryFailedBatch(
+        orgId,
+        channel,
+        Math.max(0, Math.min(50, limit)),
+        clock(),
+      );
+      await options.audit.record({ orgId, actorId, requestId }, 'entry.outbox_batch_retried', {
+        count,
+        channel: channel ?? 'all',
+      });
+      return count;
+    },
     async retryOutbox(orgId, id, actorId, requestId) {
       const entry = await options.repository.retryFailed(orgId, id, clock());
       if (!entry) return false;
@@ -899,7 +934,8 @@ export function createTodoNotificationService(options: CreateTodoNotificationSer
               ? error.message
               : error instanceof Error && error.message === 'Feishu unavailable'
                 ? '飞书连接器或成员绑定不可用'
-                : 'Delivery failed';
+                : (deliveryFailure(error instanceof Error ? error.message : String(error)).lastError ??
+                  'Delivery failed');
           const marked = await options.repository.markOutboxFailed({
             version: entry.version,
             orgId,

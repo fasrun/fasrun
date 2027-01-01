@@ -3,6 +3,8 @@ import {
   defaultMappings,
   ticketFields,
   workStatuses,
+  type MappingPreviewInput,
+  type MappingPreviewResult,
   type ConnectorMappings,
   type ConnectorPolicies,
   type IntegrationProvider,
@@ -10,6 +12,9 @@ import {
 } from '@fasrun/plugin-connect-common';
 import {
   Input,
+  Button,
+  Alert,
+  Descriptions,
   ArrowRight,
   Layers,
   ShieldCheck,
@@ -41,7 +46,164 @@ const labels = {
   linkedWork: '关联工作',
 };
 const statuses = { todo: '待处理', in_progress: '进行中', in_review: '评审中', done: '已完成' };
+export type PreviewMapping = (input: MappingPreviewInput) => Promise<MappingPreviewResult>;
+function MappingPreview({
+  preview,
+  mappings,
+  team,
+  teamLabel,
+  disabled,
+}: {
+  preview: PreviewMapping;
+  mappings: ConnectorMappings;
+  team: string;
+  teamLabel: string;
+  disabled: boolean;
+}) {
+  const msg = repositoryMessages(useFasrunLocale());
+  const [mode, setMode] = useState('recent'),
+    [status, setStatus] = useState('In QA'),
+    [priority, setPriority] = useState('High'),
+    [title, setTitle] = useState(msg('示例工单'));
+  const [busy, mark] = useState(false),
+    [response, show] = useState<{ draft: string; result: MappingPreviewResult }>(),
+    [error, fail] = useState(false);
+  const draft = JSON.stringify([team, mappings]);
+  const result = response?.draft === draft ? response.result : undefined;
+  async function run() {
+    mark(true);
+    fail(false);
+    show(undefined);
+    try {
+      const result = await preview({
+        mappings,
+        ...(mode === 'custom'
+          ? {
+              sample: {
+                title,
+                ...(status ? { status } : {}),
+                ...(priority ? { priority } : {}),
+                ...(team === 'default' ? {} : { teamId: team }),
+              },
+            }
+          : {}),
+      });
+      show({ draft, result });
+    } catch {
+      fail(true);
+    } finally {
+      mark(false);
+    }
+  }
+  const fields = (data: string[]) =>
+    ['标题', '类型', '优先级', '标签', '状态', '团队'].map((key, i) => ({ label: msg(key), value: data[i] || '—' }));
+  const source = result?.sourceSample,
+    work = result?.mappedWork;
+  const clear = () => {
+    show(undefined);
+    fail(false);
+  };
+  return (
+    <section className="cx-section" onInput={clear}>
+      <div className="cx-between">
+        <Select
+          aria-label={msg('试跑样例')}
+          value={mode}
+          disabled={busy}
+          onValueChange={(v) => {
+            clear();
+            setMode(v);
+          }}
+        >
+          <option value="recent">{msg('使用最近入站样例')}</option>
+          <option value="custom">{msg('自定义模拟样例')}</option>
+        </Select>
+        <Button disabled={busy || disabled || (mode === 'custom' && !title.trim())} onClick={() => void run()}>
+          {msg('样例试跑预览')}
+        </Button>
+      </div>
+      {mode === 'custom' && (
+        <div className="cx-preview-grid">
+          {(
+            [
+              [title, setTitle, '标题'],
+              [status, setStatus, '状态'],
+              [priority, setPriority, '优先级'],
+            ] as const
+          ).map(([v, update, key]) => (
+            <label key={key}>
+              {msg(key)}
+              <Input
+                disabled={busy}
+                maxLength={100}
+                value={v}
+                onKeyDown={(e) => {
+                  if (e.key !== 'Enter' || e.nativeEvent.isComposing) return;
+                  e.preventDefault();
+                  if (!busy && !disabled && title.trim()) void run();
+                }}
+                onChange={(e) => update(e.currentTarget.value)}
+              />
+            </label>
+          ))}
+        </div>
+      )}
+      {error && <Alert tone="danger">{msg('试跑失败，请检查映射与样例字段')}</Alert>}
+      {result && source && work && (
+        <>
+          <p>
+            {msg(
+              {
+                custom_sample: '自定义模拟样例',
+                builtin_sample: '暂无入站事件，使用内置样例',
+                recent_inbox_event: '使用最近入站样例',
+              }[result.sourceKind],
+            )}{' '}
+            · {source.externalKey}
+          </p>
+          <div className="cx-preview-grid">
+            <section className="cx-section">
+              <h3>{msg('外部原始字段')}</h3>
+              <Descriptions
+                columns={1}
+                items={fields([
+                  source.title,
+                  source.issueType ?? '',
+                  source.priority ?? '',
+                  source.labels?.join('、') ?? '',
+                  source.status ?? '',
+                  source.teamId === team ? teamLabel : (source.teamId ?? ''),
+                ])}
+              />
+            </section>
+            <section className="cx-section">
+              <h3>{msg('映射后 Fasrun 工作字段')}</h3>
+              <Descriptions
+                columns={1}
+                items={fields([
+                  work.title,
+                  work.workType,
+                  work.priority,
+                  work.labels.join('、'),
+                  msg(statuses[work.fasrunStatus]),
+                  work.mappedTeamId === team ? teamLabel : (work.mappedTeamId ?? ''),
+                ])}
+              />
+            </section>
+          </div>
+          {result.warnings.map((w) => (
+            <Alert key={w} tone="warning">
+              {w.startsWith('外部状态「') ? msg('外部状态未配置映射，将回退默认状态') + ' · ' + source.status : msg(w)}
+            </Alert>
+          ))}
+        </>
+      )}
+    </section>
+  );
+}
+
 export function MappingEditor({
+  preview,
   readOnly = false,
   edit,
   item,
@@ -50,6 +212,7 @@ export function MappingEditor({
   change,
 }: {
   readOnly?: boolean;
+  preview?: PreviewMapping | undefined;
   edit?: (() => void) | undefined;
   item: Pick<Integration, 'provider' | 'fieldMapping' | 'teamStatusMapping'>;
   teams: readonly { teamId: string; name: string }[];
@@ -86,9 +249,19 @@ export function MappingEditor({
       initial.teamStatusMapping.find((r) => r.workStatus === workStatus)!;
     return { fallback, override: rows.find((r) => r.teamId === team && r.workStatus === workStatus) };
   }
+  const previewSection = preview && (
+    <MappingPreview
+      preview={preview}
+      mappings={{ teamStatusMapping: rows, fieldMapping: fields }}
+      team={team}
+      teamLabel={choices.get(team) ?? team}
+      disabled={disabled}
+    />
+  );
   if (readOnly)
     return (
       <div className="cx-mappings" data-fasrun-form="">
+        {previewSection}
         <section className="cx-section">
           <div className="cx-between">
             <div>
@@ -162,6 +335,7 @@ export function MappingEditor({
   return (
     <div data-fasrun-form="">
       <div className="mapping-settings cx-mappings">
+        {previewSection}
         <section className="cx-section">
           <div>
             <h3>

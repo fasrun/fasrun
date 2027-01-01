@@ -11,7 +11,7 @@ import { OrganizationPermissions } from './OrganizationPermissions.js';
 import type { DirectoryData, MemberApi } from './MemberManagement.js';
 import { ROLE_LABELS_ZH } from './role-labels.js';
 import { OrganizationCredentials } from './OrganizationCredentials.js';
-import { OrganizationAccounts } from './OrganizationAccounts.js';
+import { DeliveryFailures, OrganizationAccounts } from './OrganizationAccounts.js';
 import {
   XINGHE_PLATFORM_BACKUP_REPORT,
   XINGHE_PLATFORM_RELEASES,
@@ -4356,6 +4356,46 @@ it('keeps live operators read-only, saves inspections and requires all six check
     const failed = save.mock.calls[2]?.[0];
     expect(failed?.lastDrillStatus).toBe('failed');
     expect(failed?.notes).toContain('未完成 拉取全量与 WAL 快照');
+  } finally {
+    unmount();
+  }
+});
+
+it('filters deliveries and retries failed items only for the open channel', async () => {
+  const read = vi.fn().mockResolvedValue({
+    summary: { failed: 12, pending: 3, sent: 2, total: 17 },
+    items: [
+      {
+        id: 'a',
+        status: 'failed',
+        channel: 'email',
+        urgent: true,
+        attempts: 2,
+        notificationCount: 3,
+        recipientName: '林夏',
+        updatedAt: '2026-01-01',
+        errorKind: 'config',
+      },
+    ],
+  });
+  const write = vi.fn().mockResolvedValue({});
+  const { container, unmount } = renderElement(<DeliveryFailures channel="email" api={{ read, write }} />);
+  try {
+    await act(async () => {
+      await Promise.resolve();
+    });
+    expect(container.textContent).toContain('渠道配置或权限异常');
+    expect(container.textContent).toContain('紧急');
+    await pressSync('批量重试失败项');
+    expect(write).toHaveBeenCalledWith('notification-outbox/retry-failed', { channel: 'email', limit: 50 });
+    await act(async () => {
+      await Promise.resolve();
+      [...container.querySelectorAll('button')].find((b) => b.textContent?.startsWith('待发送'))!.click();
+    });
+    expect(read).toHaveBeenLastCalledWith(
+      'notification-outbox?status=pending&limit=50&channel=email',
+      expect.anything(),
+    );
   } finally {
     unmount();
   }

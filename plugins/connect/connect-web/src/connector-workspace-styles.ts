@@ -178,6 +178,8 @@ export const workspaceStyles = `
 .cx-tabs button[aria-pressed=true]{color:var(--cx-accent);font-weight:500}
 .cx-tabs button[aria-pressed=true]:after{content:'';position:absolute;inset:auto 10px 0;height:2px;border-radius:2px 2px 0 0;background:currentColor}
 .c9-connectors .c9-body{padding:20px 22px 28px;background:var(--cx-pale);gap:16px}
+.cx-preview-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(210px,100%),1fr));gap:var(--fasrun-space-3)}
+.cx-preview-grid label{display:grid;gap:var(--fasrun-space-1)}
 .cx-section{display:grid;grid-template-columns:minmax(0,1fr);gap:12px;padding:16px;border:1px solid var(--cx-outline);border-radius:var(--fasrun-radius);background:var(--fasrun-bg-surface);font-size:13px;line-height:1.5;overflow-wrap:anywhere}
 .cx-section h3{display:flex;align-items:center;gap:7px;color:var(--fasrun-color-text-primary);font-weight:500;font-size:14px;margin:0}
 .cx-section h3 svg{flex:none}

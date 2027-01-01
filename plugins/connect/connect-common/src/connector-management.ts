@@ -23,6 +23,33 @@ export const mappingSchema = z.strictObject({
     .max(500)
     .refine((rows) => new Set(rows.map((r) => r.teamId + '@' + r.workStatus)).size === rows.length),
 });
+const mappingSampleSchema = z.strictObject({
+  title: z.string().trim().min(1).max(500),
+  externalKey: text.optional(),
+  status: text.optional(),
+  priority: text.optional(),
+  issueType: text.optional(),
+  labels: z.array(text).max(100).optional(),
+  teamId: text.optional(),
+});
+export const mappingPreviewInputSchema = z.strictObject({
+  mappings: mappingSchema,
+  sample: mappingSampleSchema.optional(),
+});
+export type MappingPreviewInput = z.infer<typeof mappingPreviewInputSchema>;
+export interface MappingPreviewResult {
+  sourceKind: 'recent_inbox_event' | 'custom_sample' | 'builtin_sample';
+  sourceSample: z.infer<typeof mappingSampleSchema>;
+  mappedWork: {
+    title: string;
+    workType: string;
+    priority: string;
+    labels: string[];
+    fasrunStatus: (typeof workStatuses)[number];
+    mappedTeamId: string | null;
+  };
+  warnings: string[];
+}
 export type ConnectorMappings = z.infer<typeof mappingSchema>;
 export function defaultMappings(provider: IntegrationProvider): ConnectorMappings {
   const jira = provider === 'jira';

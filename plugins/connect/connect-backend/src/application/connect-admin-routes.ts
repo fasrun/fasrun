@@ -1,6 +1,7 @@
 import { isTransientProbeFailure } from './probe-failure.js';
 import { GithubUnavailable, unavailableProblem } from './github-transport.js';
-import type { ConnectorMappings } from '@fasrun/plugin-connect-common';
+import { previewMapping } from './mapping-preview.js';
+import { mappingPreviewInputSchema, type ConnectorMappings } from '@fasrun/plugin-connect-common';
 import { registerConnectorManagement, type ManagementOptions } from './connector-management.js';
 // Control-plane C9 HTTP routes for external integration health overview and MCP pre-registered client management (SF-8 T005, D-5, R-connect-008, TC-MCP-001).
 import { ErrorCodes, FasrunError, newId } from '@fasrun/contracts-core';
@@ -87,6 +88,43 @@ export function registerConnectAdminRoutes(server: FastifyInstance, options: Reg
       throw new FasrunError(ErrorCodes.VALIDATION_FAILED, '请检查团队映射。');
   }
   if (options.management) registerConnectorManagement(server, prefix, options.management);
+  const management = options.management;
+  if (management)
+    server.post(
+      prefix + '/integrations/:id/mappings/preview',
+      {
+        config: {
+          fasrunAuth: {
+            permission: 'integration.manage',
+            risk: { readOnly: true, destructive: false, idempotent: true },
+            summary: 'Preview inbound mapping without saving',
+          },
+        },
+      },
+      async (request, reply) => {
+        const principal = request.fasrunPrincipal;
+        if (!principal) return reply.code(401).send();
+        const parsed = mappingPreviewInputSchema.safeParse(request.body);
+        if (!parsed.success) return reply.code(422).send({ code: 'connect.invalid_mapping' });
+        const { orgId } = principal,
+          { id } = request.params as { id: string };
+        const item = await management.repository.findIntegrationById(orgId, id);
+        if (!item) return reply.code(404).send();
+        try {
+          await validateTeams(orgId, { provider: item.provider, mappings: parsed.data.mappings });
+        } catch (error) {
+          return sendConnectAdminError(reply, error);
+        }
+        const recent = parsed.data.sample ? undefined : await management.repository.recentMappingSample(orgId, id);
+        const signal = recent?.proactive;
+        const eventTeam = signal && typeof signal === 'object' && 'teamId' in signal ? signal.teamId : undefined;
+        const target = parsed.data.sample?.teamId ?? recent?.teamId ?? eventTeam ?? item.config.teamId;
+        const teamId =
+          typeof target === 'string' && (await management.teamIds(orgId)).includes(target) ? target : undefined;
+        if (parsed.data.sample?.teamId && !teamId) return reply.code(422).send({ code: 'connect.invalid_team' });
+        return previewMapping(item.provider, parsed.data, recent, teamId);
+      },
+    );
   const collaboration = options.collaboration;
   if (collaboration && options.ownsAlertRepo)
     server.post(

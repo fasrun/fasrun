@@ -5,6 +5,7 @@ import { newId } from '@fasrun/contracts-core';
 import type { TeamPendingCapacityResult } from '@fasrun/plugin-entry-common';
 import type { AuthorizationService } from '@fasrun/plugin-identity-node';
 import type {
+  ProactiveRuleRun,
   ProactiveObservationRecord,
   ProactivePolicyRecord,
   ProactiveRuleRecord,
@@ -26,7 +27,24 @@ function createInMemoryProactiveRepo(): ProactiveWorkRepository {
   const rules = new Map<string, ProactiveRuleRecord>();
   const observations = new Map<string, ProactiveObservationRecord>();
 
+  const runs: ProactiveRuleRun[] = [];
   return {
+    insertRuleRun: (run) => {
+      runs.unshift({ ...run, id: newId('prr') });
+      return Promise.resolve();
+    },
+    listRuleRuns: (orgId, f) =>
+      Promise.resolve(
+        runs
+          .filter(
+            (r) =>
+              r.orgId === orgId &&
+              (!f.teamId || r.teamId === f.teamId) &&
+              (!f.ruleId || r.ruleId === f.ruleId) &&
+              (!f.decision || r.decision === f.decision),
+          )
+          .slice(0, f.limit ?? 50),
+      ),
     listPolicies: (orgId) => Promise.resolve([...policies.values()].filter((p) => p.orgId === orgId)),
     getPolicy: (orgId, scopeType, scopeRefId) => Promise.resolve(policies.get(`${orgId}:${scopeType}:${scopeRefId}`)),
     upsertPolicy: (input) => {
@@ -617,6 +635,11 @@ describe('TC-ORCHESTRATION-011 ProactiveWorkService & HTTP routes (R-orchestrati
       },
     });
     expect(autoCreated.decision).toBe('auto_work_created');
+    const [convertedRun] = await svc.listRuleRuns(orgId, { teamId, decision: 'converted' });
+    expect(convertedRun?.steps).toHaveLength(8);
+    expect(convertedRun?.steps.at(-1)?.outcome).toBe('executed');
+    expect(convertedRun?.workId).toBeTruthy();
+    expect(await svc.listRuleRuns('other', { teamId })).toEqual([]);
 
     blocked = true;
     expect(
@@ -653,6 +676,11 @@ describe('TC-ORCHESTRATION-011 ProactiveWorkService & HTTP routes (R-orchestrati
       },
     });
     expect(paused.decision).toBe('paused_by_pending_limit');
+    const log = await svc.listRuleRuns(orgId, { teamId });
+    expect(log[0]).toMatchObject({ decision: 'paused_by_pending_limit', degradedReason: 'pending_limit_reached' });
+    expect(log[0]?.steps[3]?.outcome).toBe('blocked');
+    expect(log[1]?.steps[6]).toMatchObject({ outcome: 'degraded', summary: '团队 API 预算已达硬上限' });
+    expect(log.some((r) => r.decision === 'ignored_unmatched')).toBe(true);
     expect(actions).toContain('orchestration.proactive.paused_by_pending_limit');
 
     // Explicit human request is NEVER blocked by pending limit or mode='off'!
@@ -831,6 +859,12 @@ describe('TC-ORCHESTRATION-011 ProactiveWorkService & HTTP routes (R-orchestrati
       });
       expect(ruleRes.statusCode).toBe(201);
       const ruleId = ruleRes.json<{ rule: { id: string } }>().rule.id;
+      const runsUrl = '/api/orchestration/v1/proactive/runs?ruleId=' + ruleId;
+      expect((await app.inject({ method: 'GET', url: runsUrl + '&teamId=other' })).statusCode).toBe(403);
+      actor.orgId = 'another-org';
+      expect((await app.inject({ method: 'GET', url: runsUrl })).statusCode).toBe(403);
+      actor.orgId = orgId;
+      expect((await app.inject({ method: 'GET', url: runsUrl })).statusCode).toBe(200);
 
       expect(
         (await app.inject({ method: 'GET', url: `/api/orchestration/v1/proactive/rules?teamId=${teamId}` })).statusCode,
@@ -944,6 +978,22 @@ it('does not restart the dry-run cooldown when a repeated signal is deduplicated
     cooldownMinutes: 60,
   });
   expect(result).toMatchObject({ autoCount: 2, dedupedCount: 1 });
+  expect(result.details[1]?.steps[2]?.outcome).toBe('degraded');
+  expect(result.details[0]?.predictedDecision).toBe('converted');
+  const miss = await service.dryRun('org', {
+    teamId: 'team',
+    projectId: 'project',
+    name: 'test',
+    sourceSystem: 'alert',
+    repoPattern: 'other/*',
+    enabled: true,
+    priority: 100,
+    matchLabels: [],
+    matchFields: { secret: 'hidden' },
+  });
+  expect(miss.details[0]?.failedClauses).toContain('仓库模式不匹配（other/*）');
+  expect(JSON.stringify(miss)).not.toContain('hidden');
+  expect(await service.listRuleRuns('org', {})).toEqual([]);
 });
 
 it('calibrates only recent human decisions, excludes automatic conversions and honors the ceiling', () => {
@@ -1058,7 +1108,12 @@ it('skips diagnosis on misses, simulations and cooldown, and safely observes err
   await svc.updateRule({ orgId, requestId, actorId, ruleId: rule.id, payload: { enabled: true } });
   await evaluate('simulation', true);
   duplicate = true;
-  expect(await evaluate('repeat')).toMatchObject({ observation: { degradedReason: 'cooldown_deduped' } });
+  expect(await evaluate('repeat')).toMatchObject({
+    observation: { degradedReason: 'cooldown_deduped', payload: { traceSteps: expect.any(Array) as unknown } },
+  });
+  const runs = await svc.listRuleRuns(orgId, { teamId });
+  expect(runs).toHaveLength(2);
+  expect(runs[0]?.steps[2]?.outcome).toBe('degraded');
   expect(calls).toBe(0);
   duplicate = false;
   for (const title of ['timeout', 'exception']) {

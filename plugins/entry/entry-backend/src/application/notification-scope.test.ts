@@ -239,3 +239,65 @@ it('checks organization email readiness before recording any delivery, even for 
     ).rejects.toMatchObject({ code: 'FASRUN_FORBIDDEN' });
   }
 });
+
+it('scopes outbox totals by channel, masks raw errors and audits one bounded batch', async () => {
+  const app = Fastify();
+  let admin = false;
+  const summary = { total: 67, failed: 62, pending: 2, sent: 3 };
+  const summarizeOutbox = vi.fn().mockResolvedValue(summary),
+    record = vi.fn(),
+    retryFailedBatch = vi.fn().mockResolvedValue(50);
+  const service = createTodoNotificationService({
+    repository: {
+      summarizeOutbox,
+      retryFailedBatch,
+      listOutboxEntries: () =>
+        Promise.resolve(
+          ['ECONNREFUSED', 'HTTP 403', 'stacktrace'].map((reason, id) => ({
+            id,
+            notificationIds: ['n', 'n2'],
+            urgent: true,
+            status: 'failed',
+            lastError: reason + ' key=never-expose',
+          })),
+        ),
+    },
+    audit: { record },
+  } as unknown as Parameters<typeof createTodoNotificationService>[0]);
+  app.addHook('onRequest', (req, _res, done) => {
+    Object.assign(req, { fasrunPrincipal: { orgId: 'o', memberId: 'admin' } });
+    done();
+  });
+  registerEntryTodoNotificationRoutes(app, {
+    eventHub: createEntryEventStreamHub(),
+    todoNotificationService: service,
+    isOrgAdmin: () => Promise.resolve(admin),
+  });
+  const retry = (limit = 50) =>
+    app.inject({ method: 'POST', url: '/notification-outbox/retry-failed', payload: { channel: 'email', limit } });
+  try {
+    expect((await retry()).statusCode).toBe(403);
+    admin = true;
+    const result = await app.inject({ url: '/notification-outbox?channel=email&status=failed' });
+    expect(result.json()).toMatchObject({
+      summary,
+      items: [
+        { errorKind: 'transient', urgent: true, notificationCount: 2 },
+        { errorKind: 'config' },
+        { errorKind: 'unknown' },
+      ],
+    });
+    expect(result.body).not.toMatch(/never-expose|stacktrace/);
+    expect(summarizeOutbox).toHaveBeenCalledWith('o', 'email');
+    expect((await retry(51)).statusCode).toBe(400);
+    expect((await retry()).json()).toEqual({ count: 50 });
+    expect(retryFailedBatch).toHaveBeenCalledExactlyOnceWith('o', 'email', 50, expect.any(Date));
+    expect(record).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({ orgId: 'o', actorId: 'admin' }),
+      'entry.outbox_batch_retried',
+      { count: 50, channel: 'email' },
+    );
+  } finally {
+    await app.close();
+  }
+});

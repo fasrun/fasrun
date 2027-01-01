@@ -1,6 +1,8 @@
 import { useEffect, useId, useRef, useState } from 'react';
 import {
   ConfigSkeleton,
+  TabBar,
+  Tag,
   ArrowLeft,
   Button,
   Plus,
@@ -1105,14 +1107,23 @@ export function OrganizationAccounts({ api, markDirty }: OrganizationInfoProps) 
     </OverlayPortal>
   );
 }
+
+type DeliveryStatus = 'failed' | 'pending' | 'sent';
 type Delivery = {
   id: string;
   channel: string;
   attempts: number;
   recipientName?: string | null;
-  lastError: string;
+  lastError: string | null;
   updatedAt: string;
+  urgent: boolean;
+  notificationCount: number;
+  nextAttemptAt: string;
+  status: DeliveryStatus;
+  errorKind: 'config' | 'transient' | 'unknown' | null;
 };
+type Counts = Record<DeliveryStatus | 'total', number>;
+const deliveryLabels = { failed: '失败', pending: '待发送', sent: '已送达' };
 export function DeliveryFailures({
   api,
   onCount,
@@ -1122,29 +1133,42 @@ export function DeliveryFailures({
   channel: 'email' | 'feishu';
   api: NonNullable<OrganizationInfoProps['api']>;
 }) {
+  const [status, filter] = useState('failed');
+  const [counts, summary] = useState<Counts>();
   const [rows, setRows] = useState<Delivery[]>();
   const [error, fail] = useState('');
   const [pending, mark] = useState('');
   const [revision, reload] = useState(0);
+  const [expanded, expand] = useState('');
   const read = api.read;
   useEffect(() => {
     if (!read) return;
     const controller = new AbortController();
     fail('');
-    void read<{ items: Delivery[] }>('notification-outbox?status=failed&limit=50&channel=' + channel, controller.signal)
-      .then(({ items }) => {
-        if (!controller.signal.aborted) setRows(items.filter((r) => r.channel === channel));
+    setRows(undefined);
+    expand('');
+    const query = (status === 'total' ? '' : 'status=' + status + '&') + 'limit=50&channel=' + channel;
+    void read<{ items: Delivery[]; summary?: Counts }>('notification-outbox?' + query, controller.signal)
+      .then((data) => {
+        if (controller.signal.aborted) return;
+        const items = data.items.filter((r) => r.channel === channel);
+        setRows(items);
+        summary(data.summary ?? { failed: items.length, pending: 0, sent: 0, total: items.length });
       })
       .catch(() => {
         if (!controller.signal.aborted) fail('加载失败，请确认组织管理员权限后重试');
       });
     return () => controller.abort();
-  }, [read, revision, channel]);
-  async function retry(id: string) {
-    mark(id);
+  }, [read, revision, channel, status]);
+  useEffect(() => {
+    onCount?.(counts?.failed ?? 0);
+  }, [counts, onCount]);
+  async function retry(id?: string) {
+    if (pending) return;
+    mark(id ?? 'batch');
     try {
-      await api.write('notification-outbox/' + encodeURIComponent(id) + '/retry', {});
-      setRows((current) => current?.filter((row) => row.id !== id));
+      if (id) await api.write('notification-outbox/' + encodeURIComponent(id) + '/retry', {});
+      else await api.write('notification-outbox/retry-failed', { channel, limit: 50 });
       reload((n) => n + 1);
     } catch {
       fail('重新投递失败，请刷新后重试');
@@ -1152,84 +1176,78 @@ export function DeliveryFailures({
       mark('');
     }
   }
-
-  const [expanded, expand] = useState('');
-  useEffect(() => {
-    onCount?.(rows?.length ?? 0);
-  }, [onCount, rows]);
-  const refresh = () => {
-    expand('');
-    reload((n) => n + 1);
-  };
-  if (channel === 'email')
-    return (
-      <article className="oa-failures">
-        <header>
-          <strong>邮件投递失败记录</strong>
-          {rows && (
-            <span className="omail-tag" data-tone={rows.length ? 'error' : ''}>
-              {rows.length === 50 ? '最近 50' : rows.length} 条
-            </span>
-          )}
-          <Button size="sm" disabled={!!pending} onClick={refresh}>
-            刷新
-          </Button>
-        </header>
-        {error && <p role="alert">{error}</p>}
-        {!error && !rows?.length && <p>{rows ? '暂无失败的投递记录' : <ConfigSkeleton variant="line" />}</p>}
-        {!!rows?.length && (
-          <ul className="omail-failure-list">
-            {rows.map((row) => {
-              const open = expanded === row.id;
-              return (
-                <li key={row.id}>
-                  <div>
-                    <button type="button" aria-expanded={open} onClick={() => expand(open ? '' : row.id)}>
-                      <ChevronRight size={14} />
-                      {row.lastError || '投递失败'}
-                    </button>
-                    <time dateTime={row.updatedAt}>{new Date(row.updatedAt).toLocaleString()}</time>
-                  </div>
-                  <Button size="sm" disabled={!!pending} onClick={() => void retry(row.id)}>
-                    {pending === row.id ? '提交中…' : '重试'}
-                  </Button>
-                  {open && (
-                    <div className="omail-failure-details">
-                      收件人 {row.recipientName?.trim() || '—'} · 已尝试 {row.attempts} 次
-                    </div>
-                  )}
-                </li>
-              );
-            })}
-          </ul>
-        )}
-      </article>
-    );
+  const media = channel === 'email' ? '邮件' : '飞书';
   return (
     <article className="oa-failures">
       <header>
-        <strong>飞书投递失败记录</strong>
+        <strong>通知外发投递日志</strong>
+        <Button size="sm" disabled={!counts?.failed || !rows || !!pending} onClick={() => void retry()}>
+          {pending === 'batch' ? '提交中…' : '批量重试失败项'}
+        </Button>
         <Button size="sm" disabled={!!pending} onClick={() => reload((n) => n + 1)}>
           刷新
         </Button>
       </header>
+      <TabBar
+        label="投递状态"
+        activeKey={status}
+        onSelect={filter}
+        tabs={(['total', 'failed', 'pending', 'sent'] as const).map((key) => ({
+          key,
+          label: key === 'total' ? '全部' : deliveryLabels[key],
+          badgeCount: counts?.[key] ?? 0,
+        }))}
+      />
+      {status === 'failed' && <small>{media}投递失败记录 · 每批最多重试 50 条</small>}
       {error && <p role="alert">{error}</p>}
-      {!error && !rows?.length && <div>{rows ? '暂无失败的投递记录' : <ConfigSkeleton variant="line" />}</div>}
-      {rows?.map((row) => (
-        <div className="oa-failure" key={row.id}>
-          <div>
-            <strong>{row.channel === 'email' ? '邮件' : '飞书'}</strong> · {row.lastError || '投递失败'}
-            <small>
-              {row.recipientName?.trim() || '—'} ·{' '}
-              <time dateTime={row.updatedAt}>{new Date(row.updatedAt).toLocaleString()}</time> · 已尝试 {row.attempts}{' '}
-              次
-            </small>
+      {!rows && !error && <ConfigSkeleton variant="line" />}
+      {rows && !rows.length && <p>{status === 'failed' ? '暂无失败的投递记录' : '暂无投递记录'}</p>}
+      {rows?.map((row) => {
+        const state = row.status ?? 'failed',
+          open = expanded === row.id;
+        const details = (
+          <small>
+            收件人 {row.recipientName?.trim() || '—'} · 已尝试 {row.attempts} 次
+          </small>
+        );
+        return (
+          <div className="oa-failure" key={row.id}>
+            <div>
+              <strong>
+                {media} · {deliveryLabels[state]}
+              </strong>{' '}
+              · {row.urgent ? '紧急' : '普通'} · {row.notificationCount ?? 1} 条
+              {row.errorKind && (
+                <Tag>
+                  {row.errorKind === 'transient'
+                    ? '临时网络或网关异常'
+                    : row.errorKind === 'config'
+                      ? '渠道配置或权限异常'
+                      : '其他异常'}
+                </Tag>
+              )}
+              {state === 'failed' && channel === 'email' ? (
+                <Button variant="rimless" size="sm" aria-expanded={open} onClick={() => expand(open ? '' : row.id)}>
+                  {row.lastError || '投递失败'}
+                </Button>
+              ) : (
+                row.lastError && <span> · {row.lastError}</span>
+              )}
+              {details}
+              <small>
+                {state === 'pending' ? '下次重试' : '更新时间'}{' '}
+                {new Date(state === 'pending' ? row.nextAttemptAt : row.updatedAt).toLocaleString()}
+              </small>
+              {open && <small>失败后需重新投递，系统将从第一次尝试开始计算。</small>}
+            </div>
+            {state === 'failed' && (
+              <Button size="sm" aria-label="重新投递" disabled={!!pending} onClick={() => void retry(row.id)}>
+                {pending === row.id ? '提交中…' : row.status ? '重新投递' : '重试'}
+              </Button>
+            )}
           </div>
-          <Button size="sm" disabled={!!pending} onClick={() => void retry(row.id)}>
-            {pending === row.id ? '提交中…' : '重试'}
-          </Button>
-        </div>
-      ))}
+        );
+      })}
     </article>
   );
 }

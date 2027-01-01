@@ -141,6 +141,13 @@
       "when": 1798767800000,
       "tag": "0019_team_default_env_template",
       "breakpoints": true
+    },
+    {
+      "idx": 20,
+      "version": "7",
+      "when": 1798767900000,
+      "tag": "0020_proactive_rule_run",
+      "breakpoints": true
     }
   ]
 }

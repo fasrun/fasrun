@@ -1,3 +1,4 @@
+import type { ProactiveRuleRun } from '@fasrun/plugin-orchestration-web';
 import { LoginRedirect, ScopeChanged } from './login.js';
 import type { DirectoryData } from '@fasrun/plugin-identity-web';
 import type { PortalAuthSession } from '../../auth.js';
@@ -391,6 +392,12 @@ export async function adminData(
           return serviceAccount.id;
         },
         createSchedule: (body) => write(orch + 'schedules', body, 'POST'),
+        runs: (ruleId, decision) =>
+          list<ProactiveRuleRun>(
+            orch +
+              'proactive/runs?' +
+              new URLSearchParams({ teamId, ruleId, limit: '50', ...(decision ? { decision } : {}) }).toString(),
+          ),
         dryRun: (body) => write(orch + 'proactive/rules/dry-run', body, 'POST'),
         importPresets: () =>
           write<{ created: number; skipped: number }>(orch + 'proactive/rules/presets', { teamId }, 'POST'),

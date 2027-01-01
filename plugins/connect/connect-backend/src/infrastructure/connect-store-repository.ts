@@ -14,7 +14,7 @@ import type {
   IntegrationProvider,
   IntegrationSecretKind,
 } from '@fasrun/plugin-connect-common';
-import { and, asc, eq, inArray, isNull, sql } from 'drizzle-orm';
+import { desc, and, asc, eq, inArray, isNull, sql } from 'drizzle-orm';
 import { webhookInbox, webhookDelivery, externalIntegration, integrationSecret } from './schema/index.js';
 
 function toExternalIntegration(
@@ -82,6 +82,7 @@ export interface ConnectStoreRepository {
     readonly envelopes: readonly EncryptedSecretEnvelopePayload[];
     readonly createdBy: string;
   }): Promise<ExternalIntegration>;
+  recentMappingSample(orgId: string, integrationId: string): Promise<Record<string, unknown> | undefined>;
   findIntegrationById(orgId: string, integrationId: string): Promise<ExternalIntegration | undefined>;
   feishuConnections(orgId: string): Promise<{ orgId: string; integrationId: string; version: number }[]>;
   listIntegrations(orgId: string): Promise<readonly ExternalIntegration[]>;
@@ -170,6 +171,17 @@ export function createConnectStoreRepository(database: OrgScopedDatabaseService)
       });
     },
 
+    async recentMappingSample(orgId, integrationId) {
+      return database.withOrg(orgId, async (tx) => {
+        const [row] = await tx
+          .select({ sample: webhookInbox.payloadSummary })
+          .from(webhookInbox)
+          .where(and(eq(webhookInbox.orgId, orgId), eq(webhookInbox.integrationId, integrationId)))
+          .orderBy(desc(webhookInbox.receivedAt), desc(webhookInbox.id))
+          .limit(1);
+        return row?.sample;
+      });
+    },
     async findIntegrationById(orgId, integrationId) {
       return database.withOrg(orgId, async (tx) => {
         const [row] = await tx

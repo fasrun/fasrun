@@ -1,3 +1,5 @@
+import { RuleRuns } from './RuleRuns.js';
+import type { ProactiveRuleRun } from '@fasrun/plugin-orchestration-common';
 import { EventSourceDrawer } from './EventSourceDrawer.js';
 import { ProactiveOverview, sourceName } from './ProactiveOverview.js';
 import { ProactiveDetails, type Detail } from './ProactiveDetails.js';
@@ -58,6 +60,7 @@ export interface AutomationApi {
   load: (signal: AbortSignal) => Promise<Catalog>;
   createAccount: (team: string) => Promise<string>;
   createSchedule: (payload: CreateScheduleRulePayload) => Promise<unknown>;
+  runs?: (id: string, decision?: ProactiveRuleRun['decision']) => Promise<ProactiveRuleRun[]>;
   dryRun?: (payload: CreateProactiveRulePayload) => Promise<ProactiveDryRun>;
   importPresets: () => Promise<{ created: number; skipped: number }>;
   createRule: (payload: CreateProactiveRulePayload) => Promise<unknown>;
@@ -80,6 +83,7 @@ export function AutomationPanel({
   notify?: ProactiveNotify | undefined;
   onNavigate?: ((path: string) => void) | undefined;
 }) {
+  const [runRule, viewRuns] = useState<string>();
   function discoveryLink(label: string) {
     const path = '/works?tab=proactive&team=' + encodeURIComponent(api.teamId);
     return (
@@ -167,6 +171,11 @@ export function AutomationPanel({
         >
           编辑
         </Button>
+        {!cron && api.runs && (
+          <Button size="xs" variant="ghost" onClick={() => viewRuns(item.id)}>
+            触发记录
+          </Button>
+        )}
         {cron ? (
           <Button
             size="xs"
@@ -313,6 +322,9 @@ export function AutomationPanel({
         />
       ) : (
         detail && <ProactiveDetails data={data} zone={zone} detail={detail} close={() => show(undefined)} />
+      )}
+      {runRule && api.runs && (
+        <RuleRuns key={api.teamId} ruleId={runRule} load={api.runs} close={() => viewRuns(undefined)} zone={zone} />
       )}
       {editor && (
         <AutomationEditor

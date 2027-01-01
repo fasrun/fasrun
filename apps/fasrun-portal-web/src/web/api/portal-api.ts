@@ -68,6 +68,8 @@ import type {
   ConnectorDetails,
   ConnectorMetrics,
   ConnectorSettings,
+  MappingPreviewInput,
+  MappingPreviewResult,
   ConnectorMappings,
   RotationInput,
   IntegrationProvider,
@@ -1611,6 +1613,8 @@ const createPortalApi = (request: ReturnType<typeof scopedRequest>) => ({
   configureConnector: (id: string, input: ConnectorSettings) =>
     request(integrations + '/' + encodeURIComponent(id) + '/settings', undefined, input, undefined, 'PUT'),
   disableConnector: (id: string) => request(integrations + '/' + encodeURIComponent(id) + '/disable', undefined, {}),
+  previewMapping: (id: string, input: MappingPreviewInput) =>
+    request<MappingPreviewResult>(integrations + '/' + encodeURIComponent(id) + '/mappings/preview', undefined, input),
   saveMappings: (id: string, input: ConnectorMappings) =>
     request(integrations + '/' + encodeURIComponent(id) + '/mappings', undefined, input, undefined, 'PUT'),
   verify: (id: string) => request(integrations + '/' + encodeURIComponent(id) + '/verify', undefined, {}),

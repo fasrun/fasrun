@@ -31,6 +31,8 @@ import {
   type ConnectorPolicies,
   type ConnectorSettings,
   type ConnectorMetrics,
+  type MappingPreviewInput,
+  type MappingPreviewResult,
   type ConnectorMappings,
   type RotationInput,
 } from '@fasrun/plugin-connect-common';
@@ -58,6 +60,7 @@ export interface AdminIntegrationsPageProps extends PageProps {
   metrics?: ConnectorMetrics;
   teams?: readonly { teamId: string; name: string }[];
   canTestRegistration?: boolean;
+  onPreviewMapping?: (id: string, input: MappingPreviewInput) => Promise<MappingPreviewResult>;
   onTestSettings?: (id: string, settings: ConnectorSettings) => Promise<unknown>;
   onSettings?: (id: string, settings: ConnectorSettings) => Promise<unknown>;
   onEnable?: (id: string) => Promise<unknown>;
@@ -766,6 +769,7 @@ function ConnectorWorkspace(props: AdminIntegrationsPageProps) {
           onClose={close}
         >
           <ConnectorDetail
+            previewMapping={props.onPreviewMapping ? (input) => props.onPreviewMapping!(item.id, input) : undefined}
             item={item}
             editing={detail.editing}
             initialTab={detail.tab}

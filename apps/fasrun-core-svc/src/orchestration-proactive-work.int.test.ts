@@ -37,7 +37,7 @@ const pools: pg.Pool[] = [];
 const hosts: CoreHost[] = [];
 
 afterEach(async () => {
-  await Promise.all(hosts.splice(0).map((h) => h.backend.stop().catch(() => undefined)));
+  await Promise.all(hosts.splice(0).map((h) => h.stop()));
   await Promise.all(pools.splice(0).map((p) => p.end().catch(() => undefined)));
   for (const db of dbs.splice(0)) await db.drop();
 });
@@ -360,6 +360,26 @@ describe('SF-9 T003: Proactive Work Rules, 3-Tier Reception Mode & Observation C
       expect(denied.statusCode, denied.body).toBe(403);
     }
 
+    const runs = (token: string, teamId?: string) =>
+      server.inject({
+        method: 'GET',
+        url:
+          '/api/orchestration/v1/proactive/runs?decision=observed&ruleId=' +
+          probeRuleId +
+          (teamId ? '&teamId=' + teamId : ''),
+        headers: { authorization: 'Bearer ' + token },
+      });
+    const replayResponse = await runs('team-lead', teamA.id);
+    expect(replayResponse.statusCode, replayResponse.body).toBe(200);
+    const traces = replayResponse.json<{ items: { id: string; steps: unknown[] }[] }>().items;
+    expect(traces).toHaveLength(2);
+    expect(traces[0]?.id).toMatch(/^prr_/);
+    expect(traces[0]?.steps).toHaveLength(8);
+    expect(replayResponse.body).not.toContain('private');
+    expect((await runs('viewer', teamA.id)).statusCode).toBe(403);
+    expect((await runs('team-lead', otherTeam.id)).statusCode).toBe(403);
+    expect((await runs('orgb-admin')).statusCode).toBe(403);
+    expect((await appPool.query('select id from orchestration.proactive_rule_run')).rowCount).toBe(0);
     // Cross-org RLS check: Org B sees 0 rules and 0 observations from Org A
     const orgBObs = await server.inject({
       method: 'GET',

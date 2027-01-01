@@ -1,3 +1,4 @@
+import { TraceSteps } from './RuleRuns.js';
 import { RuleConditions } from './RuleConditions.js';
 import { ScheduleTemplates, type ScheduleTemplate } from './ScheduleTemplates.js';
 import { TEAM_ALL_PROJECTS_ID, ConditionGroupSchema } from '@fasrun/plugin-orchestration-common';
@@ -471,15 +472,26 @@ export function AutomationEditor({
               {preview.observationCount} · 去重 {preview.dedupedCount}
             </strong>
             {preview.details.map((item, index) => (
-              <div key={index}>
-                {item.title}
-                <small>
-                  {item.repo} ·{' '}
-                  {degradationLabel(item.reason) ??
-                    item.reason ??
-                    { auto: '自动建单', observe: '进入观察', deduped: '已去重' }[item.decision]}
-                </small>
-              </div>
+              <details key={index}>
+                <summary>
+                  {item.title}
+                  <small>
+                    {item.repo} ·{' '}
+                    {degradationLabel(item.reason) ??
+                      item.reason ??
+                      { auto: '自动建单', observe: '进入观察', deduped: '已去重', unmatched: '未命中' }[item.decision]}
+                  </small>
+                </summary>
+                <p>
+                  {item.at} ·{' '}
+                  {item.predictedDecision === 'converted'
+                    ? '预计转为工作'
+                    : item.predictedDecision === 'observed'
+                      ? '预计仅观察'
+                      : '未命中'}
+                </p>
+                <TraceSteps value={item.steps} />
+              </details>
             ))}
           </div>
         </Dialog>

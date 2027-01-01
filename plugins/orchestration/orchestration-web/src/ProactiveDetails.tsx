@@ -1,3 +1,4 @@
+import { TraceSteps } from './RuleRuns.js';
 import { Button, SlideOverDrawer, Dialog } from '@fasrun/ui';
 import type { ProactiveRuleRecord, ProactiveObservationRecord } from '@fasrun/plugin-orchestration-common';
 import { groups, operators } from './RuleConditions.js';
@@ -158,6 +159,7 @@ export function ProactiveDetails({
     <SlideOverDrawer title="观察记录详情" size="md" onClose={close}>
       {o ? (
         <>
+          <TraceSteps value={o.payload?.traceSteps} />
           <dl className="pw-detail">
             <dt>{o.observationCode ?? o.externalEventId}</dt>
             <dd>

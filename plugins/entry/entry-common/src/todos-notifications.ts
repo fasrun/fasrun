@@ -44,6 +44,7 @@ export type NotificationSeverity = (typeof NOTIFICATION_SEVERITIES)[number];
 export type NotificationDeliveryState = 'skipped' | 'delivered' | 'pending' | 'failed';
 export type NotificationChannelDeliveryStatus = Readonly<Record<string, NotificationDeliveryState>>;
 
+export type OutboxSummary = { total: number; failed: number; pending: number; sent: number };
 export type OutboxDeliveryStatus = 'pending' | 'sent' | 'failed';
 
 export type WorkTriggerSource = 'human' | 'proactive' | 'scheduled';

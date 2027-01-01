@@ -815,6 +815,7 @@ export function useAdminBindings(input: DataInput & Pick<Props, 'navigate'>): {
           onDisable: api.disableConnector,
           onEnable: api.enableConnector,
           onSettings: api.configureConnector,
+          onPreviewMapping: api.previewMapping,
           onTestSettings: api.testConnector,
           canTestRegistration: true,
           onMappings: api.saveMappings,

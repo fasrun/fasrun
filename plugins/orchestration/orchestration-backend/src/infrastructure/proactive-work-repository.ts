@@ -14,7 +14,12 @@ import type {
   ProactiveScopeType,
 } from '@fasrun/plugin-orchestration-common';
 import { and, desc, eq, gte, sql } from 'drizzle-orm';
-import { proactiveObservation, proactivePolicy, proactiveRule, work } from './schema/index.js';
+import {
+  ProactiveRuleRunSchema,
+  type ProactiveRuleRun,
+  type ProactiveRunFilter,
+} from '@fasrun/plugin-orchestration-common';
+import { proactiveRuleRun, proactiveObservation, proactivePolicy, proactiveRule, work } from './schema/index.js';
 
 function toPolicy(row: typeof proactivePolicy.$inferSelect): ProactivePolicyRecord {
   return {
@@ -94,6 +99,8 @@ function toObservation(row: typeof proactiveObservation.$inferSelect): Proactive
 }
 
 export interface ProactiveWorkRepository {
+  listRuleRuns(orgId: string, filter: ProactiveRunFilter): Promise<ProactiveRuleRun[]>;
+  insertRuleRun(run: Omit<ProactiveRuleRun, 'id'>): Promise<void>;
   listPolicies(orgId: string): Promise<readonly ProactivePolicyRecord[]>;
   getPolicy(
     orgId: string,
@@ -246,6 +253,32 @@ export function createProactiveWorkRepository(db: OrgScopedDatabaseService): Pro
       });
     },
 
+    async insertRuleRun(run) {
+      await db.withOrg(run.orgId, async (tx) => {
+        await tx.insert(proactiveRuleRun).values({ ...run, id: newId('prr'), createdAt: new Date(run.createdAt) });
+      });
+    },
+    async listRuleRuns(orgId, filter) {
+      return db.withOrg(orgId, async (tx) => {
+        const t = proactiveRuleRun;
+        const rows = await tx
+          .select()
+          .from(t)
+          .where(
+            and(
+              eq(t.orgId, orgId),
+              filter.teamId ? eq(t.teamId, filter.teamId) : undefined,
+              filter.ruleId ? eq(t.ruleId, filter.ruleId) : undefined,
+              filter.decision ? eq(t.decision, filter.decision) : undefined,
+            ),
+          )
+          .orderBy(desc(t.createdAt), desc(t.id))
+          .limit(Math.min(filter.limit ?? 50, 100));
+        return rows.map((row) =>
+          ProactiveRuleRunSchema.strip().parse({ ...row, createdAt: row.createdAt.toISOString() }),
+        );
+      });
+    },
     async ensureObservePolicy(orgId, actorId, requestId, teamId) {
       await db.withOrg(orgId, async (tx) => {
         await tx

@@ -1,5 +1,28 @@
 import { createMessages } from '@fasrun/ui';
 export const repositoryMessages = createMessages({
+  样例试跑预览: ['Preview mapping', '樣例試跑預覽'],
+  试跑样例: ['Preview sample', '試跑樣例'],
+  使用最近入站样例: ['Latest inbound sample', '使用最近入站樣例'],
+  自定义模拟样例: ['Custom sample', '自訂模擬樣例'],
+  示例工单: ['Sample ticket', '範例工單'],
+  标签: ['Labels', '標籤'],
+  '试跑失败，请检查映射与样例字段': [
+    'Preview failed. Check mapping and sample fields.',
+    '試跑失敗，請檢查映射與樣例欄位',
+  ],
+  '暂无入站事件，使用内置样例': ['No inbound event. Using the built-in sample.', '暫無入站事件，使用內建樣例'],
+  外部原始字段: ['Source fields', '外部原始欄位'],
+  '映射后 Fasrun 工作字段': ['Mapped Fasrun work fields', '映射後 Fasrun 工作欄位'],
+  '外部状态未配置映射，将回退默认状态': [
+    'Unmapped external status. Using the default.',
+    '外部狀態未設定映射，將回退預設狀態',
+  ],
+  '缺少可读取的状态，将回退默认状态': ['No readable status. Using the default.', '缺少可讀取的狀態，將回退預設狀態'],
+  '状态映射冲突，将采用首条匹配规则': [
+    'Ambiguous status. Using the first match.',
+    '狀態映射衝突，將採用第一條符合規則',
+  ],
+  '缺少可读取的标题，将使用默认标题': ['No readable title. Using the default.', '缺少可讀取的標題，將使用預設標題'],
   系统集成: ['System integrations', '系統整合'],
   账号集成: ['Account integrations', '帳號整合'],
   '飞书、Slack 等企业账号与消息通知请前往': [
