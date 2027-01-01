@@ -162,6 +162,21 @@ export const PluginManifestSchema = z
     name: pluginName,
     pluginDependencies: dependencies.optional(),
     settingsSections: sections.optional(),
+    assistantTools: z
+      .array(
+        z.strictObject({
+          name: z.string().regex(/^[a-z][a-z0-9_.-]{0,99}$/),
+          title: z.string().trim().min(1).max(120),
+          description: z.string().trim().min(1).max(500),
+          readOnly: z.boolean(),
+          requiredPermission: z.string().trim().min(1).optional(),
+          capabilityId: z.string().min(1).max(160),
+          method: z.string().regex(/^[a-zA-Z][\w.-]{0,99}$/),
+          categories: z.array(z.string().trim().min(1)).optional(),
+        }),
+      )
+      .max(100)
+      .optional(),
     version: z.string().regex(SEMVER_RE, 'Plugin version must be valid SemVer'),
     publisher: z.string().min(1).max(120),
     displayName: z.string().min(1).max(160).optional(),
@@ -182,6 +197,12 @@ export const PluginManifestSchema = z
     integrity: PluginIntegrityDeclarationSchema,
   })
   .strict()
+  .refine(
+    (m) =>
+      new Set(m.assistantTools?.map((t) => t.name)).size === (m.assistantTools?.length ?? 0) &&
+      m.assistantTools?.every((t) => m.capabilities.some((c) => c.capabilityId === t.capabilityId)) !== false,
+    'Duplicate assistant tool or undeclared capabilityId',
+  )
   .refine(validSettings, 'Invalid settings scope, permission or field');
 
 /** Parses and validates a raw plugin manifest object against the strict Zod contract. */

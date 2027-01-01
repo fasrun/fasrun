@@ -1,4 +1,4 @@
-import type { PreviewMapping } from './connector-settings.js';
+import type { BindingClient, PreviewMapping } from './connector-settings.js';
 import { useState, useEffect, type ReactNode } from 'react';
 import {
   Input,
@@ -57,8 +57,10 @@ export function ConnectorDetail({
   verify,
   checkNow,
   probe,
+  binding,
   previewMapping,
 }: {
+  binding?: BindingClient | undefined;
   previewMapping?: PreviewMapping | undefined;
   item: Integration;
   teams: readonly { teamId: string; name: string }[];
@@ -346,6 +348,9 @@ export function ConnectorDetail({
             <MappingEditor
               key={item.id}
               preview={previewMapping}
+              binding={binding}
+              connectorId={item.id}
+              scope={item.scope}
               item={item}
               teams={teams}
               disabled={busy}

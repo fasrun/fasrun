@@ -10,6 +10,7 @@ export type {
   ConnectorDetails,
   ConnectorSettings,
   ConnectorMappings,
+  ExternalSourceTeamBinding,
   MappingPreviewInput,
   MappingPreviewResult,
   RotationInput,

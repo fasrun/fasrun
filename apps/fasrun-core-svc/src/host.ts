@@ -1,3 +1,6 @@
+import { hostAssistantTools } from './assistant-tools.js';
+import { registerAssistantPersonas } from '@fasrun/plugin-entry-backend';
+import { AuditQueryFilterSchema, auditActionLabel } from '@fasrun/plugin-governance-common';
 import type { PluginInstallationRecord } from '@fasrun/plugin-governance-common';
 import { createCapabilityRegistry, type ExtendedCapabilityRegistry } from '@fasrun/plugin-runtime';
 import { registerCardGateway, checkDependencies, validateManifest } from './plugin-cards.js';
@@ -28,7 +31,7 @@ import {
   TEAM_ALL_PROJECTS_ID,
   type EvaluateProactiveEventPayload,
 } from '@fasrun/plugin-orchestration-common';
-import { activeGithubGrants } from '@fasrun/plugin-connect-backend';
+import { activeGithubGrants, externalSource } from '@fasrun/plugin-connect-backend';
 import {
   registerAuthorizationRevocationRoute,
   memberActivityTracker,
@@ -56,6 +59,7 @@ import {
   readSource,
   saveSource,
   ticketIntegration,
+  teamView,
   ticketFromItem,
   linearTicket,
   ticketComment,
@@ -1008,8 +1012,13 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
       ]
     : undefined;
   const workflowTeams = new WeakMap<FastifyRequest, Promise<Set<string>>>();
-  const { features, workflow } = assemblePlugins(options.plugins, {
-    repository: createPostgresWorkflowRepository(createDatabaseService(pool, 'workflow')),
+  const workflowRepository = createPostgresWorkflowRepository(createDatabaseService(pool, 'workflow'));
+  const {
+    features,
+    workflow,
+    catalogs: assistantCatalogs,
+  } = assemblePlugins(options.plugins, {
+    repository: workflowRepository,
     audit,
     async canAccess(request, team, permission) {
       const p = request.fasrunPrincipal!;
@@ -1091,6 +1100,8 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
       (await allowedInScope(req, 'plugin.approve', null)) || (await allowedInScope(req, 'integration.manage', null)),
   });
   registerConnectAdminRoutes(assembled.server, {
+    manageTeam: async (req, team) =>
+      (!req.fasrunScope?.teamId || req.fasrunScope.teamId === team) && (await canManageAssistant(req, team)),
     ownsAlertRepo: async (org, team, repo) => (await knowledgeRepo.getRepoSetting(org, repo))?.teamId === team,
     github,
     management: {
@@ -1329,6 +1340,18 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
           fingerprint: fp.length > 500 ? hash(fp) : fp,
           confidence,
         };
+        function scopedEvent(team: string) {
+          const view = teamView(integration!, team);
+          if (!view) return common;
+          if ((view.filterLabel && !labels.includes(view.filterLabel)) || (view.viewId && m.viewId !== view.viewId))
+            return;
+          const status = Object.entries(view.statusOverrides ?? {}).find(
+            ([, value]) => value?.toLowerCase() === (fields.jiraStatus ?? fields.state)?.toLowerCase(),
+          )?.[0];
+          return status
+            ? { ...common, fields: { ...fields, unifiedStatus: status, state: status === 'done' ? 'closed' : 'open' } }
+            : common;
+        }
         let targetRepo = workItem?.repo ?? (typeof m.repo === 'string' ? m.repo : '');
         if (jira) {
           if (
@@ -1348,13 +1371,15 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
                 (integration.config.teamId && integration.config.teamId !== s.teamId)
               )
                 return [];
+              const scoped = scopedEvent(s.teamId);
+              if (!scoped) return [];
               const hint = hints.some((k) => k === s.repo.toLowerCase() || k === s.repo.toLowerCase().split('/').pop());
               const priorities = rules
                 .filter(
                   (r) =>
                     r.teamId === s.teamId &&
                     (r.projectId === TEAM_ALL_PROJECTS_ID || r.projectId === s.id) &&
-                    matchesProactiveRule(r, { ...common, teamId: s.teamId, repo: s.repo }),
+                    matchesProactiveRule(r, { ...scoped, teamId: s.teamId, repo: s.repo }),
                 )
                 .map((r) => r.priority);
               return [{ repo: s.repo, hint, priority: Math.max(-Infinity, ...priorities) }];
@@ -1383,8 +1408,10 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
               body.integrationId)
         )
           return 'unmanaged';
+        const scoped = scopedEvent(setting.teamId);
+        if (!scoped) return 'unmanaged';
         const payload: EvaluateProactiveEventPayload = {
-          ...common,
+          ...scoped,
           teamId: setting.teamId,
           projectId: setting.id,
           repo: repo.data,
@@ -5206,7 +5233,7 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
       const link = links.find((i) => i.id === item.integrationId);
       if (!link || item.orgId !== orgId || item.kind !== 'issue' || item.provider !== link.provider) continue;
       const key = JSON.stringify([item.provider, item.externalId]);
-      const ticket = ticketFromItem(link, item, repo);
+      const ticket = ticketFromItem(link, item, repo, teamId);
       if (item.provider === 'github' && item.repo === repo)
         githubItems.set(repo + '#' + item.externalNumber, ticket ?? null);
       if (!ticket || seen.has(key)) continue;
@@ -6336,11 +6363,18 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
       (s) => s.teamId && (!teamId || teamId === s.teamId) && (!projectId || projectId === s.repo),
     );
     if (pluginName === linearKey) {
-      const result = await pluginCall<LinearIssue>(orgId, linearKey, plugin, 'sync');
-      if (!result.ok || !result.items) return result;
       const integration = await linearIntegration(orgId, plugin);
       if (!integration || !connectDataRef?.write)
         return { ok: false, summary: '未找到 Linear 凭据或工单存储', code: 'connect.plugin_secret_not_found' };
+      const result = await externalSource('linear').pullDelta({
+        orgId,
+        integrationId: integration.id,
+        async pull() {
+          const reply = await pluginCall<LinearIssue>(orgId, linearKey, plugin, 'sync');
+          return { ...reply, ok: reply.ok && !!reply.items, items: reply.items ?? [] };
+        },
+      });
+      if (!result.ok) return result;
       const workspaceKey = String(plugin.values['workspaceKey']).toLowerCase();
       const targets = [];
       for (const binding of bindings) {
@@ -7446,7 +7480,41 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
     return (await currentApprovers(orgId, [todo])).get(todo.id)?.includes(actorId);
   }
   const assistantRepo = createEntryAssistantRepository(entryDb);
+  async function canManageAssistant(req: FastifyRequest, team?: string) {
+    const p = req.fasrunPrincipal!;
+    if (
+      p.orgId === PLATFORM_ORG_ID ||
+      p.kind !== 'member' ||
+      (team &&
+        (!(await activePluginTeam(p.orgId, team)) || (req.fasrunScope?.teamId && req.fasrunScope.teamId !== team)))
+    )
+      return false;
+    const roles = await rbacRepo.listActiveRoleAssignments(p.orgId, p.memberId ?? p.principalId);
+    if (roles.some((r) => r.scopeType === 'organization' && r.scopeRefId === p.orgId && r.roleCode === 'org_admin'))
+      return true;
+    return (
+      !!team &&
+      roles.some(
+        (r) =>
+          r.roleCode === 'team_lead' &&
+          ((r.scopeType === 'team' && r.scopeRefId === team) ||
+            (r.scopeType === 'organization' && r.scopeRefId === p.orgId)),
+      ) &&
+      (await canViewTeam(req, team)) &&
+      (await allowedInScope(req, 'automation.manage', team))
+    );
+  }
+  const personas = registerAssistantPersonas(assembled.server, entryDb, audit, canManageAssistant);
+  const mcpToolRegistry = createMcpToolRegistry();
   const assistantService = createContextAssistantService({
+    personas,
+    tools: hostAssistantTools({
+      registry: registryFor,
+      installations: (org) => pluginGovernanceRepo.listInstallations(org),
+      mcp: mcpToolRegistry,
+      catalogs: assistantCatalogs,
+      repository: workflowRepository,
+    }),
     async assertTeamAccess(orgId, memberId, teamId) {
       const { teams } = await machineTeams(orgId, memberId);
       if (!teams.some((team) => team.id === teamId))
@@ -7646,7 +7714,65 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
         now,
       });
     },
-    listReadableItems: async ({ orgId, query, contextRef, memberId, teamId }) => {
+    listReadableItems: async ({ orgId, query, contextRef, memberId, teamId, knowledgePrefix, personaId }) => {
+      if (personaId === 'audit_analyst') {
+        const platform = orgId === PLATFORM_ORG_ID;
+        if (platform) {
+          const roles = memberId ? await rbacRepo.listActiveRoleAssignments(orgId, memberId) : [];
+          if (
+            !roles.some((r) => r.scopeType === 'platform' && r.roleCode === 'platform_auditor') ||
+            roles.some((r) => r.scopeType === 'platform' && r.roleCode === 'platform_admin')
+          )
+            throw new FasrunError(ErrorCodes.FORBIDDEN, '仅限专职平台审计员');
+        }
+        const page = await governanceAuditQueryService.queryEvents({
+          callerOrgId: orgId,
+          isPlatformAuditor: platform,
+          filter: AuditQueryFilterSchema.parse({
+            chain: platform ? 'platform' : 'organization',
+            limit: 10,
+            ...(/提议|双人/.test(query) ? { q: 'proposal' } : {}),
+          }),
+        });
+        return page.items.map((x) => ({
+          id: x.id,
+          entityType: 'policy' as const,
+          title: auditActionLabel(x.action),
+          summary: '#' + x.seq,
+          url: platform ? '/admin/platform/audit' : '/admin/audit',
+          requiredPermission: 'audit.view',
+        }));
+      }
+      if (personaId === 'finops_analyst') {
+        if (!teamId || teamId === orgId) return [];
+        const [works, budgets] = await Promise.all([
+          orchestrationRepository.listWorks(orgId, { teamId }),
+          governanceBudgetService.listBudgetUsageSummaries(orgId),
+        ]);
+        const calls = await modelCallRepo.listRecords(
+          orgId,
+          works.filter((w) => w.teamId === teamId).map((w) => w.id),
+        );
+        const api = calls.filter((c) => c.callMode === 'team_api');
+        const tokens = api.reduce((sum, c) => sum + c.promptTokens + c.completionTokens, 0);
+        const alerts = budgets.filter(
+          (b) =>
+            b.policy.scopeType === 'team' &&
+            b.policy.scopeRefId === teamId &&
+            (b.warnTriggered || b.hardLimitTriggered),
+        );
+        return [
+          {
+            id: teamId,
+            teamId,
+            entityType: 'usage',
+            title: '团队 API 用量',
+            summary: api.length + ' 次调用 · ' + tokens + ' Token · ' + alerts.length + ' 项预算预警',
+            url: '/insights/costs',
+            requiredPermission: 'cost.view',
+          },
+        ];
+      }
       const [works, todos, activePolicies, budgets, guidelines] = await Promise.all([
         orchestrationRepository.listWorks(orgId, teamId ? { teamId } : undefined),
         todoNotificationService.listTodos({
@@ -7661,6 +7787,31 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
       ]);
 
       const allItems: AssistantReadableItem[] = [];
+      const targetWork = works.find((w) => w.id === contextRef?.workId && w.teamId === teamId);
+      if (
+        targetWork?.teamId &&
+        memberId &&
+        (personaId === 'spec_reviewer' || personaId === 'run_debugger') &&
+        canViewWork(targetWork, { ...(await machineTeams(orgId, memberId)), memberId, teamId: targetWork.teamId })
+      ) {
+        const spec = personaId === 'spec_reviewer';
+        const nodes = spec
+          ? (await specRepo.listSpecLayersByWork(orgId, targetWork.id)).map(
+              (l) => l.layer + ' v' + l.layerVersion + ' · ' + l.status,
+            )
+          : (await orchestrationRepository.listStepRunsByWork(orgId, targetWork.id))
+              .slice(-10)
+              .map((t) => t.stepId + ' · ' + t.status);
+        allItems.push({
+          id: targetWork.id,
+          teamId: targetWork.teamId,
+          entityType: spec ? 'spec' : 'work',
+          title: spec ? '规格分层与验收检查' : '执行节点与 Trace',
+          summary: nodes.join('，') || '暂无记录',
+          url: '/works/detail?work=' + encodeURIComponent(targetWork.id),
+          requiredPermission: spec ? 'work.view' : 'observe.view',
+        });
+      }
       for (const w of works) {
         if (teamId && w.teamId !== teamId) continue;
         allItems.push({
@@ -7709,6 +7860,7 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
       }
       for (const g of guidelines) {
         if (g.teamId && g.teamId !== teamId) continue;
+        if (knowledgePrefix && (g.teamId !== teamId || !g.title.startsWith(knowledgePrefix))) continue;
         allItems.push({
           id: g.id,
           entityType: 'knowledge',
@@ -7762,6 +7914,10 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
           return catalog.slice(0, 12);
         allItems.unshift(...catalog);
       }
+      if (personaId === 'run_debugger' || personaId === 'spec_reviewer')
+        return allItems
+          .sort((a, b) => Number(b.entityType === 'knowledge') - Number(a.entityType === 'knowledge'))
+          .slice(0, 12);
       const normQuery = query.trim().toLowerCase();
       const globalQuery = /概览|汇总|所有|全部|\b(?:overview|summary|all)\b/.test(normQuery);
       const specific = Object.values(assistantTopics).some((pattern) => pattern.test(normQuery));
@@ -8092,6 +8248,7 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
   registerEntryAssistantRoutes(assembled.server, {
     prefix: '/api/entry/v1',
     assistantService,
+    personas,
     selectedTeam: (request) => request.fasrunScope?.teamId,
     actionInTeam: async (orgId, teamId, id) => {
       const msg = await assistantRepo.findMessageByActionCardId(orgId, id);
@@ -10108,7 +10265,7 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
         .map((r) => r.repo),
     );
   }
-  const mcpToolRegistry = createMcpToolRegistry();
+
   for (const tool of createM1McpTools({
     workbenchBaseUrl,
     startWork: async (input, ctx) => {
@@ -10816,14 +10973,24 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
                 : event === 'completed'
                   ? '工作已完成'
                   : '工作已受理';
-          const result = await pluginCall(orgId, linearKey, active, 'writeback', {
-            issueId: item.metadata?.['linearIssueId'],
-            issueIdentifier: item.externalId.slice(7),
-            ...(syncComments ? { commentBody: work.workKey + ' · ' + text } : {}),
-            closeIssue,
-            idempotencyKey: 'work:' + work.id + ':' + event,
-          });
-          if (!result.ok) throw Error('Linear writeback failed');
+          await externalSource('linear').pushBack(
+            {
+              orgId,
+              teamId,
+              integrationId: integration.id,
+              async push(update) {
+                const result = await pluginCall(orgId, linearKey, active, 'writeback', update);
+                if (!result.ok) throw Error('Linear writeback failed');
+              },
+            },
+            {
+              issueId: item.metadata?.['linearIssueId'],
+              issueIdentifier: item.externalId.slice(7),
+              ...(syncComments ? { commentBody: work.workKey + ' · ' + text } : {}),
+              closeIssue,
+              idempotencyKey: 'work:' + work.id + ':' + event,
+            },
+          );
           return;
         }
         if (event === 'merged') return;
@@ -10838,7 +11005,7 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
           ? undefined
           : (await inbox.listWorkItems(orgId)).find((i) => i.id === source.id && i.orgId === orgId);
         const fresh =
-          feishu ?? (link && row && ticketIntegration(link, repo, teamId) && ticketFromItem(link, row, repo));
+          feishu ?? (link && row && ticketIntegration(link, repo, teamId) && ticketFromItem(link, row, repo, teamId));
         const item = feishu ? { provider: 'feishu' as const, repo, externalNumber: 0 } : row;
         if (
           !connectStoreClient ||

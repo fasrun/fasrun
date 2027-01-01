@@ -47,6 +47,7 @@ export interface AssistantRepository {
   }): Promise<AssistantMessageRecord>;
   listMessagesByConversation(orgId: string, conversationId: string): Promise<readonly AssistantMessageRecord[]>;
   findMessageByActionCardId(orgId: string, actionId: string): Promise<AssistantMessageRecord | undefined>;
+  claimAction?(orgId: string, actionId: string, token: string): Promise<boolean>;
   updateMessageActionCard(
     orgId: string,
     messageId: string,
@@ -207,6 +208,27 @@ export function createEntryAssistantRepository(db: OrgScopedDatabaseService): As
       });
     },
 
+    async claimAction(orgId, actionId, token) {
+      return db.withOrg(orgId, async (tx) => {
+        const t = assistantMessage;
+        // Fail closed on an interrupted execution: a consumed card cannot be submitted again.
+        const rows = await tx
+          .update(t)
+          .set({
+            pendingActionCard: sql`jsonb_set(${t.pendingActionCard},'{status}','"rejected"'::jsonb)`,
+            updatedAt: new Date(),
+            version: sql`${t.version}+1`,
+          })
+          .where(
+            and(
+              eq(t.orgId, orgId),
+              sql`${t.pendingActionCard}->>'id'=${actionId} and ${t.pendingActionCard}->>'status'='pending' and ${t.pendingActionCard}->>'confirmationToken'=${token}`,
+            ),
+          )
+          .returning({ id: t.id });
+        return rows.length === 1;
+      });
+    },
     async updateMessageActionCard(orgId, messageId, card): Promise<AssistantMessageRecord | undefined> {
       return db.withOrg(orgId, async (tx) => {
         const [updated] = await tx

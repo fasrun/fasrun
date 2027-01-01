@@ -1,4 +1,4 @@
-import { CONNECT_INTERNAL_TOKEN_HEADER } from '@fasrun/plugin-connect-backend';
+import { CONNECT_INTERNAL_TOKEN_HEADER, externalSource } from '@fasrun/plugin-connect-backend';
 import type { WorkRecord } from '@fasrun/plugin-orchestration-common';
 import type { EffectivePlugin } from './plugin-gate.js';
 import { sourceText } from './work-sources.js';
@@ -24,6 +24,7 @@ type Reply<T> = {
   action?: string;
   recordId?: string;
   code?: string;
+  transient?: boolean;
 };
 export function createPluginClient(gateway: string | undefined, token: string | undefined) {
   return async function call<T = never>(
@@ -34,12 +35,14 @@ export function createPluginClient(gateway: string | undefined, token: string | 
     payload?: Record<string, unknown>,
   ): Promise<Reply<T>> {
     const started = Date.now();
-    const fail = (summary: string, code?: string): Reply<T> => ({
+    const source = externalSource(key === linearKey ? 'linear' : 'feishu');
+    const fail = (summary: string, code?: string, error?: unknown): Reply<T> => ({
       ok: false,
       status: 'fail',
       summary,
       latencyMs: Date.now() - started,
       ...(code ? { code } : {}),
+      ...(source.isTransient(error) ? { transient: true } : {}),
     });
     if (!gateway || !token) return fail('接入网关不可用');
     const linear = key === linearKey;
@@ -63,12 +66,13 @@ export function createPluginClient(gateway: string | undefined, token: string | 
           body: JSON.stringify({ orgId, ...config, ...payload }),
         },
       );
+      if (!res.ok && res.status !== 422) return fail('网关请求失败', undefined, res);
       const body = (await res.json()) as Reply<T>;
       if (res.status === 422) return fail(body.summary, 'connect.plugin_configuration_invalid');
       if (!res.ok || typeof body.ok !== 'boolean') return fail('网关请求失败');
       return body;
-    } catch {
-      return fail('接入网关连接失败或超时');
+    } catch (error) {
+      return fail('接入网关连接失败或超时', undefined, error);
     }
   };
 }

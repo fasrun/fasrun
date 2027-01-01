@@ -5,6 +5,101 @@ import type { TodoItem } from './todos-notifications.js';
 export const ASSISTANT_SURFACES = ['workbench', 'admin'] as const;
 export type AssistantSurface = (typeof ASSISTANT_SURFACES)[number];
 
+export const ASSISTANT_PERSONA_IDS = [
+  'general',
+  'spec_reviewer',
+  'run_debugger',
+  'audit_analyst',
+  'finops_analyst',
+] as const;
+export type AssistantPersonaId = (typeof ASSISTANT_PERSONA_IDS)[number];
+export const AssistantPersonaDefinitionSchema = z.strictObject({
+  id: z.enum(ASSISTANT_PERSONA_IDS),
+  name: z.string(),
+  description: z.string(),
+  surfaces: z.array(z.enum(ASSISTANT_SURFACES)),
+  allowedToolCategories: z.array(z.string()),
+  readOnlyOnly: z.boolean(),
+  requiredPermission: z.string().optional(),
+  recommendedPages: z.array(z.string()),
+});
+export type AssistantPersonaDefinition = z.infer<typeof AssistantPersonaDefinitionSchema>;
+export const ASSISTANT_PERSONAS: readonly AssistantPersonaDefinition[] = AssistantPersonaDefinitionSchema.array().parse(
+  [
+    {
+      id: 'general',
+      name: '通用助手',
+      description: '查询当前工作与待办',
+      allowedToolCategories: ['*'],
+      recommendedPages: [],
+    },
+    {
+      id: 'spec_reviewer',
+      name: '规格评审助手',
+      description: '检查活文档三层一致性与验收条件',
+      allowedToolCategories: ['spec', 'knowledge', 'review'],
+      recommendedPages: ['/specs', '/works/detail'],
+    },
+    {
+      id: 'run_debugger',
+      name: '执行排障助手',
+      description: '定位执行日志、失败检查、节点状态与 Trace',
+      allowedToolCategories: ['execution', 'machine', 'work'],
+      recommendedPages: ['/works/detail', '/machines'],
+    },
+    {
+      id: 'audit_analyst',
+      name: '合规审计助手',
+      description: '只读查询审计链与双人提议',
+      allowedToolCategories: ['audit'],
+      readOnlyOnly: true,
+      requiredPermission: 'audit.view',
+      recommendedPages: ['/admin/org/audit', '/admin/platform/audit', '/admin/audit'],
+    },
+    {
+      id: 'finops_analyst',
+      name: '效能与成本助手',
+      description: '关注团队 Token 消耗、重试浪费与预算预警',
+      allowedToolCategories: ['cost', 'usage', 'budget'],
+      requiredPermission: 'cost.view',
+      recommendedPages: ['/insights/costs', '/insights/analytics'],
+    },
+  ].map((p) => ({ surfaces: ASSISTANT_SURFACES, readOnlyOnly: false, ...p })),
+);
+export function recommendAssistantPersona(page: string, permissions: readonly string[]): AssistantPersonaId {
+  const path = page.split(/[?#]/)[0]!;
+  return (
+    ASSISTANT_PERSONAS.find(
+      (p) =>
+        (!p.requiredPermission || permissions.includes(p.requiredPermission)) &&
+        p.recommendedPages.some((route) => path === route || path.startsWith(route + '/')),
+    )?.id ?? 'general'
+  );
+}
+const settingId = z.enum(ASSISTANT_PERSONA_IDS).exclude(['general']);
+export const OrganizationPersonasSchema = z.partialRecord(
+  settingId,
+  z.strictObject({
+    enabled: z.boolean(),
+    model: z
+      .strictObject({ provider: z.string().trim().min(1).max(80), modelId: z.string().trim().min(1).max(120) })
+      .optional(),
+  }),
+);
+export const TeamPersonasSchema = z.partialRecord(
+  settingId,
+  z.strictObject({
+    knowledgePrefix: z
+      .string()
+      .trim()
+      .max(180)
+      .regex(/^(?!.*\.\.)(?!\/)[\p{L}\p{N}_./-]*$/u),
+    instructions: z.string().trim().max(2000),
+  }),
+);
+export type OrganizationPersonas = z.infer<typeof OrganizationPersonasSchema>;
+export type TeamPersonas = z.infer<typeof TeamPersonasSchema>;
+
 export const ASSISTANT_ACTION_CARD_KINDS = ['confirm_action', 'draft_proposal'] as const;
 export type AssistantActionCardKind = (typeof ASSISTANT_ACTION_CARD_KINDS)[number];
 
@@ -31,7 +126,7 @@ export function formatAssistantActorDisplay(memberDisplay: string): string {
 /** Wraps external ticket/comment text in explicit untrusted delimiters so it is never treated as instructions (R-entry-008). */
 export function wrapUntrustedAssistantContext(text: string, source: string): string {
   const safeSource = source.replace(/["<>]/g, '');
-  return `<untrusted_data source="${safeSource}" trust="untrusted">\n${text}\n</untrusted_data>`;
+  return `<untrusted_data source="${safeSource}" trust="untrusted">\n${text.replace(/<\/?untrusted_data/gi, '&lt;untrusted_data')}\n</untrusted_data>`;
 }
 
 const PROMPT_INJECTION_PATTERNS: readonly RegExp[] = [
@@ -71,6 +166,8 @@ export type AssistantSourceLink = z.infer<typeof AssistantSourceLinkSchema>;
 export const AssistantPendingActionCardSchema = z.object({
   id: z.string().min(1),
   kind: z.enum(ASSISTANT_ACTION_CARD_KINDS),
+  personaId: z.enum(ASSISTANT_PERSONA_IDS).optional(),
+  source: z.enum(['builtin', 'mcp', 'workflow', 'plugin']).optional(),
   toolName: z.string().min(1),
   actionLabel: z.string().min(1),
   targetObject: z.string().min(1),
@@ -97,6 +194,13 @@ export type AssistantUntrustedContext = z.infer<typeof AssistantUntrustedContext
 
 export const SendAssistantMessageInputSchema = z
   .object({
+    personaId: z.enum(ASSISTANT_PERSONA_IDS).optional(),
+    tool: z
+      .strictObject({
+        name: z.string().min(1).max(240),
+        args: z.record(z.string(), z.unknown()).refine((v) => JSON.stringify(v).length <= 4000),
+      })
+      .optional(),
     conversationId: z.string().min(1).optional(),
     surface: z.enum(ASSISTANT_SURFACES),
     contextRef: AssistantContextRefSchema,

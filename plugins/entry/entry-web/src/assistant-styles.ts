@@ -1,5 +1,9 @@
 // Shared by the workbench and B7. Keep the shared drawer's focus management and form controls.
 export const assistantStyles = /* CSS */ `
+.as-personas{display:flex;flex-wrap:wrap;gap:var(--fasrun-space-1);padding:var(--fasrun-space-2);background:var(--fasrun-bg-surface)}
+.as-personas button{cursor:pointer;font:var(--fasrun-type-label);border:1px solid var(--fasrun-border-default);border-radius:var(--fasrun-radius-full);padding:var(--fasrun-space-1) var(--fasrun-space-2);color:var(--fasrun-color-text-secondary);background:var(--fasrun-bg-surface)}
+.as-personas button:is(:hover,[aria-pressed=true]){border-color:var(--fasrun-color-primary);color:var(--fasrun-color-primary);background:var(--fasrun-color-primary-weak)}
+
 :is(.fr-drawer[data-testid='context-assistant-drawer'],.agent-main) {
   --surface-canvas: var(--fasrun-color-surface);
   --surface-muted: var(--fasrun-bg-subtle);

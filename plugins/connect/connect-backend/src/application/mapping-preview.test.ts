@@ -58,3 +58,43 @@ it('previews only the authorized connector summary without persistence or untrus
     await server.close();
   }
 });
+
+it('checks team management and rejects scope escalation before saving or auditing', async () => {
+  const app = Fastify(),
+    save = vi.fn().mockResolvedValue(true),
+    record = vi.fn();
+  app.addHook('onRequest', (req, _reply, done) => {
+    Object.assign(req, { fasrunPrincipal: { orgId: 'org-a', memberId: 'mem-a' } });
+    done();
+  });
+  registerConnectAdminRoutes(app, {
+    manageTeam: (_req: unknown, team: string) => Promise.resolve(team === 'T'),
+    management: {
+      repository: {
+        findIntegrationById: () => Promise.resolve({ orgId: 'org-a', scope: ['PAY'], config: {}, provider: 'jira' }),
+        saveTeamBinding: save,
+      },
+      teamIds: () => Promise.resolve(['T', 'B']),
+      audit: { record },
+    },
+    mcpClientRegistryService: {},
+  } as unknown as RegisterConnectAdminRoutesOptions);
+  const put = (teamId: string, projectOrBoardKey: string) =>
+    app.inject({
+      method: 'PUT',
+      url: '/integrations/int-a/team-bindings/' + teamId,
+      payload: { teamId, projectOrBoardKey },
+    });
+  try {
+    expect((await put('T', 'OTHER')).statusCode).toBe(422);
+    expect((await put('B', 'PAY')).statusCode).toBe(403);
+    expect(save).not.toHaveBeenCalled();
+    expect((await put('T', 'PAY')).statusCode).toBe(200);
+    expect(record).toHaveBeenCalledWith(expect.anything(), 'connect.team_binding_updated', {
+      integrationId: 'int-a',
+      teamId: 'T',
+    });
+  } finally {
+    await app.close();
+  }
+});

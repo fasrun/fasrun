@@ -1,5 +1,8 @@
 import { createContext, useContext, useEffect, useState, useRef, type ReactNode } from 'react';
 import {
+  ASSISTANT_PERSONAS,
+  recommendAssistantPersona,
+  type AssistantPersonaId,
   detectUntrustedInjectionAttempt,
   formatAssistantActorDisplay,
   type AssistantOverrides,
@@ -49,6 +52,7 @@ export interface AssistantDrawerMessageItem {
 
 type Gateway = 'ready' | 'unconfigured' | 'unavailable' | 'select-team';
 export interface AssistantClient {
+  personas?(signal: AbortSignal): Promise<{ enabled: AssistantPersonaId[] }>;
   gateway(
     signal: AbortSignal,
   ): Promise<{ status: 'ready'; models: readonly TeamModel[] } | { status: Exclude<Gateway, 'ready'> }>;
@@ -63,6 +67,7 @@ export interface AssistantClient {
     context?: AssistantAttachment['ref'],
     untrustedContext?: readonly AssistantUntrustedContext[],
     targetSurface?: AssistantSurface,
+    personaId?: AssistantPersonaId,
   ): Promise<SendAssistantMessageResult>;
   decide(
     card: AssistantPendingActionCard,
@@ -101,6 +106,7 @@ export interface ContextAssistantDrawerProps {
     readonly message: string;
     readonly currentPath: string;
     readonly currentPageTitle: string;
+    readonly personaId?: AssistantPersonaId;
   }) => Promise<AssistantDrawerMessageItem> | AssistantDrawerMessageItem;
 }
 
@@ -294,6 +300,28 @@ function useSession(props: ContextAssistantDrawerProps) {
   const hostKey = JSON.stringify([host.path, host.attachment?.ref]);
   const context = attached ?? (removed === hostKey ? undefined : host.attachment);
   const catalog = props.catalog;
+  const [enabled, enable] = useState<AssistantPersonaId[]>(['general']);
+  const [manual, pickPersona] = useState<AssistantPersonaId>();
+  useEffect(() => {
+    if (!open || !client?.personas) return;
+    const controller = new AbortController();
+    void client
+      .personas(controller.signal)
+      .then((data) => {
+        if (!controller.signal.aborted) enable(Array.isArray(data?.enabled) ? data.enabled : ['general']);
+      })
+      .catch(() => {
+        if (!controller.signal.aborted) enable(['general']);
+      });
+    return () => controller.abort();
+  }, [client, open]);
+  const personas = ASSISTANT_PERSONAS.filter(
+    (p) =>
+      (p.id === 'general' || !client?.personas || enabled.includes(p.id)) &&
+      (!p.requiredPermission || effectivePermissions.has(p.requiredPermission)),
+  );
+  const recommended = recommendAssistantPersona(host.path, [...effectivePermissions]);
+  const personaId = personas.find((p) => p.id === (manual ?? recommended))?.id ?? 'general';
   const canRead = effectivePermissions.has('work.view');
   const canManage = effectivePermissions.has('integration.manage');
   const canCost = effectivePermissions.has('cost.view') && effectivePermissions.has('insight.usage_view');
@@ -377,6 +405,7 @@ function useSession(props: ContextAssistantDrawerProps) {
     setFailed(false);
     setMessages([]);
     setThread(undefined);
+    pickPersona(undefined);
     setDraft('');
     setExternal([]);
     setClip('');
@@ -389,6 +418,7 @@ function useSession(props: ContextAssistantDrawerProps) {
       const items = await client.conversation(c.id);
       setMessages(items);
       setThread(c);
+      pickPersona(undefined);
       setDraft('');
       setExternal([]);
       setClip('');
@@ -426,6 +456,7 @@ function useSession(props: ContextAssistantDrawerProps) {
           context?.ref,
           external.length ? external : undefined,
           origin,
+          personaId,
         );
         const reply = { ...result.assistantMessage, budgetOutcome: result.billing?.budgetOutcome };
         setThread(result.conversation);
@@ -450,6 +481,7 @@ function useSession(props: ContextAssistantDrawerProps) {
             }
           : props.onSendMessage
             ? await props.onSendMessage({
+                personaId,
                 surface: origin,
                 message,
                 currentPath: host.path,
@@ -557,6 +589,9 @@ function useSession(props: ContextAssistantDrawerProps) {
     else props.onNavigate?.(path);
   }
   return {
+    personas,
+    personaId,
+    pickPersona,
     edits,
     setEdits,
     conflicts,

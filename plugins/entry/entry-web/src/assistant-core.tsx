@@ -313,6 +313,8 @@ function sourcePath(source: AssistantSourceLink) {
     '/insights/costs',
     '/insights/activity',
     '/admin/security-policies',
+    '/admin/audit',
+    '/admin/platform/audit',
     '/admin/budgets',
     '/admin/integrations',
     '/admin/adapters',
@@ -340,6 +342,7 @@ export function AssistantActionCard({ card }: { card: AssistantPendingActionCard
   const update = (value: AssistantOverrides) => setEdits((prev) => ({ ...prev, [card.id]: value }));
   const { workId } = edit;
   const proposal = card.kind === 'draft_proposal';
+  const externalReview = proposal && !!card.source && card.source !== 'builtin';
   const prior = card.parameters.conflict as { resolvedByName?: unknown; resolvedChannel?: unknown } | undefined;
   const conflict =
     conflicts[card.id] ?? (prior ? conflictLabel(prior.resolvedByName, prior.resolvedChannel) : undefined);
@@ -410,14 +413,21 @@ export function AssistantActionCard({ card }: { card: AssistantPendingActionCard
         <small>
           {conflict
             ? '已由其他渠道处理'
-            : { pending: proposal ? '待草拟' : '待确认', confirmed: '已执行', drafted: '已草拟', rejected: '已取消' }[
-                card.status
-              ]}
+            : {
+                pending: externalReview ? '需双人复核' : proposal ? '待草拟' : '待确认',
+                confirmed: '已执行',
+                drafted: '已草拟',
+                rejected: '已取消',
+              }[card.status]}
         </small>
       </div>
       <div className="confirm-body">
         <div className="confirm-kv">
-          <span className="confirm-k">MCP 工具</span>
+          <span className="confirm-k">
+            {card.source
+              ? { builtin: '内置工具', plugin: '插件工具', mcp: 'MCP 工具', workflow: '工作流工具' }[card.source]
+              : 'MCP 工具'}
+          </span>
           <code>{card.toolName}</code>
         </div>
         <div className="confirm-kv">
@@ -576,7 +586,11 @@ export function AssistantActionCard({ card }: { card: AssistantPendingActionCard
         <div className="confirm-kv">
           <span className="confirm-k">变更影响</span>
           <span>
-            {proposal ? '仅草拟提案，需第二位管理员确认后生效。' : (impacts[card.toolName] ?? card.actionLabel)}
+            {externalReview
+              ? '请在原审批流程完成双人复核，助手无法直接执行。'
+              : proposal
+                ? '仅草拟提案，需第二位管理员确认后生效。'
+                : (impacts[card.toolName] ?? card.actionLabel)}
           </span>
         </div>
         {canCost && (
@@ -610,6 +624,7 @@ export function AssistantActionCard({ card }: { card: AssistantPendingActionCard
               data-testid="assistant-card-confirm-btn"
               disabled={
                 !!busy ||
+                externalReview ||
                 gateway !== 'ready' ||
                 (needsTarget && !selected) ||
                 (start && !repo) ||
@@ -617,7 +632,7 @@ export function AssistantActionCard({ card }: { card: AssistantPendingActionCard
               }
               onClick={() => void decide(card, 'confirm', payload)}
             >
-              {proposal ? '确认草拟' : '确认执行'}
+              {externalReview ? '需双人复核' : proposal ? '确认草拟' : '确认执行'}
             </Button>
           </>
         ) : (
@@ -1117,9 +1132,18 @@ export function AssistantComposer({ landing = false }: { landing?: boolean } = {
   );
 }
 export function AssistantCore({ welcome }: { welcome?: ReactNode }) {
-  const { gateway, client, selected } = useAssistant();
+  const { gateway, client, selected, personas, personaId, pickPersona } = useAssistant();
   return (
     <>
+      {personas.length > 1 && (
+        <div role="group" aria-label="助手分身" className="as-personas">
+          {personas.map((p) => (
+            <button key={p.id} type="button" aria-pressed={personaId === p.id} onClick={() => pickPersona(p.id)}>
+              {p.name}
+            </button>
+          ))}
+        </div>
+      )}
       {gateway === 'ready' && client && !selected && <div role="status">原模型已不可用，请重新选择模型。</div>}
       <AssistantMessageStream welcome={welcome} />
       <AssistantComposer />

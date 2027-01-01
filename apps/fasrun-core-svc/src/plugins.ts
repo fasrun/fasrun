@@ -43,6 +43,7 @@ export const plugins: readonly BackendFeature[] = [
 export function assemblePlugins(features: readonly BackendFeature[] = plugins, options: WorkflowRouteOptions = {}) {
   const catalogs = createWorkflowCatalogs();
   return {
+    catalogs,
     features: features.map((feature) => {
       if (feature === orchestrationPlugin) return createOrchestrationPlugin(catalogs);
       if (feature === workflowPlugin) return createWorkflowPlugin(catalogs, options);

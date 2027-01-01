@@ -402,6 +402,7 @@ it.each(['light', 'dark'] as const)(
             });
           if (path.endsWith('/assistant/conversations/admin-thread'))
             return respond({ conversation: admin, messages: [] });
+          if (path.endsWith('/assistant/personas')) return respond({ enabled: ['general', 'run_debugger'] });
           if (path.endsWith('/assistant/gateway'))
             return respond({
               orgId: active.orgId,
@@ -1586,6 +1587,8 @@ it.each(['light', 'dark'] as const)(
       expect(initialRequests).toBeGreaterThan(0);
       assistantReady = true;
       await press(get('topbar-assistant-btn'));
+      expect(document.querySelector('.as-personas')?.textContent).toContain('执行排障助手');
+      expect(document.querySelector('.as-personas')?.textContent).not.toContain('规格评审助手');
       expect(called.filter((path) => path.includes('wrk_2?context=1'))).toHaveLength(initialRequests);
       const draft = (message: string) =>
         act(() => {

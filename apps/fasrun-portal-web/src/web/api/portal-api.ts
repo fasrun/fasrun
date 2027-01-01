@@ -70,6 +70,7 @@ import type {
   ConnectorDetails,
   ConnectorMetrics,
   ConnectorSettings,
+  ExternalSourceTeamBinding,
   MappingPreviewInput,
   MappingPreviewResult,
   ConnectorMappings,
@@ -83,6 +84,9 @@ import type {
   NotificationItem,
   TodoItem,
   AssistantConversationRecord,
+  OrganizationPersonas,
+  TeamPersonas,
+  AssistantPersonaId,
   AssistantContextRef,
   AssistantUntrustedContext,
   AssistantMessageRecord,
@@ -1675,6 +1679,22 @@ const createPortalApi = (request: ReturnType<typeof scopedRequest>) => ({
   configureConnector: (id: string, input: ConnectorSettings) =>
     request(integrations + '/' + encodeURIComponent(id) + '/settings', undefined, input, undefined, 'PUT'),
   disableConnector: (id: string) => request(integrations + '/' + encodeURIComponent(id) + '/disable', undefined, {}),
+  personaSettings: (scope: string, settings?: OrganizationPersonas | TeamPersonas) =>
+    request<OrganizationPersonas | TeamPersonas>(
+      entry + 'assistant/personas/settings/' + encodeURIComponent(scope),
+      undefined,
+      settings,
+      undefined,
+      settings ? 'PUT' : undefined,
+    ),
+  teamBinding: (id: string, teamId: string, binding?: ExternalSourceTeamBinding) =>
+    request<{ binding: ExternalSourceTeamBinding | null }>(
+      integrations + '/' + encodeURIComponent(id) + '/team-bindings/' + encodeURIComponent(teamId),
+      undefined,
+      binding,
+      undefined,
+      binding ? 'PUT' : undefined,
+    ),
   previewMapping: (id: string, input: MappingPreviewInput) =>
     request<MappingPreviewResult>(integrations + '/' + encodeURIComponent(id) + '/mappings/preview', undefined, input),
   saveMappings: (id: string, input: ConnectorMappings) =>
@@ -1966,6 +1986,7 @@ export function createAssistantClient(session: PortalAuthSession, surface: Assis
       throw Error('会话范围已更改。');
   };
   return {
+    personas: (signal: AbortSignal) => request<{ enabled: AssistantPersonaId[] }>(prefix + 'personas', signal),
     async gateway(signal: AbortSignal) {
       const result = await request<{
         orgId: string;
@@ -1999,12 +2020,17 @@ export function createAssistantClient(session: PortalAuthSession, surface: Assis
       context?: Omit<AssistantContextRef, 'page' | 'teamId'>,
       untrustedContext?: readonly AssistantUntrustedContext[],
       targetSurface?: AssistantSurface,
+      personaId?: AssistantPersonaId,
     ) {
       if (!session.teamId || !model) throw Error('请先选择团队模型。');
       const origin = targetSurface ?? surface;
       if (!allSurfaces && origin !== surface) throw Error('会话范围已更改。');
+      const cmd = /^\/tool\s+(\S+)(?:\s+([\s\S]+))?$/.exec(message);
       const result = await request<SendAssistantMessageResult>(prefix + 'messages', undefined, {
-        message,
+        personaId,
+        ...(cmd
+          ? { message: '/tool ' + cmd[1], tool: { name: cmd[1], args: JSON.parse(cmd[2] ?? '{}') as unknown } }
+          : { message }),
         conversationId,
         modelId: model.modelId,
         modelProvider: model.provider,

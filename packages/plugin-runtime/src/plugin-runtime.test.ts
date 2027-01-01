@@ -728,3 +728,23 @@ it('counts timed out calls without affecting a different plugin', async () => {
   expect(registry.getPluginHealth('stuck').state).toBe('open');
   await expect(invoke('fast')).resolves.toBe('ok');
 });
+
+it('binds assistant tools to declared capabilities', () => {
+  const base = makeManifest('in_process');
+  const tool = {
+    name: 'demo.lookup',
+    title: '查询',
+    description: '只读查询',
+    readOnly: true,
+    capabilityId: 'lookup',
+    method: 'read',
+  };
+  expect(() => parsePluginManifest({ ...base, capabilities: [], assistantTools: [tool] })).toThrow();
+  expect(
+    parsePluginManifest({
+      ...base,
+      capabilities: [{ capabilityId: 'lookup', extensionPoint: 'lookup', methodMap: { read: 'read' } }],
+      assistantTools: [tool],
+    }).assistantTools,
+  ).toEqual([tool]);
+});

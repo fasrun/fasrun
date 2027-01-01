@@ -1,7 +1,12 @@
 import { formatConnectorCode } from '@fasrun/contracts-core';
 import { nextDisplaySequence } from '@fasrun/backend-defaults';
 import { checkHistory, matchesIntegrationScope } from '@fasrun/plugin-connect-common';
-import type { ConnectorSettings, ConnectorMappings, ConnectorDetails } from '@fasrun/plugin-connect-common';
+import type {
+  ExternalSourceTeamBinding,
+  ConnectorSettings,
+  ConnectorMappings,
+  ConnectorDetails,
+} from '@fasrun/plugin-connect-common';
 // PostgreSQL repository for connect.external_integration and connect.integration_secret (SF-5 T007, D-7).
 // Runs ONLY on fasrun-core-svc (connectStorePlugin); stores opaque AES-256-GCM envelopes and never sees plaintext or master keys.
 import type { OrgScopedDatabaseService } from '@fasrun/backend-defaults';
@@ -100,6 +105,7 @@ export interface ConnectStoreRepository {
     replacement?: EncryptedSecretEnvelopePayload & { version: number },
   ): Promise<boolean>;
   saveFeishuGroups(item: ExternalIntegration, groups: readonly object[]): Promise<boolean>;
+  saveTeamBinding?(item: ExternalIntegration, binding: ExternalSourceTeamBinding): Promise<boolean>;
   saveMappings(orgId: string, id: string, mappings: ConnectorMappings): Promise<boolean>;
   rotateSecret(orgId: string, id: string, env: EncryptedSecretEnvelopePayload, version: number): Promise<boolean>;
   rememberProbeRepository(item: ExternalIntegration, repo: string): Promise<void>;
@@ -301,7 +307,10 @@ export function createConnectStoreRepository(database: OrgScopedDatabaseService)
         const config: Record<string, unknown> = { ...item.config, policies: settings.policies, ...settings.mappings };
         if (item.provider === 'jira') config.projectKey = settings.scope[0];
         const scopeChanged = JSON.stringify(item.scope) !== JSON.stringify(settings.scope);
-        if (scopeChanged) delete config.sampleRepo;
+        if (scopeChanged) {
+          delete config.sampleRepo;
+          delete config.teamBindings;
+        }
         if (replacement || enable || scopeChanged)
           config.checks = [
             { at: new Date().toISOString(), status: 'healthy' },
@@ -369,6 +378,21 @@ export function createConnectStoreRepository(database: OrgScopedDatabaseService)
             ),
           )
           .returning({ id: i.id });
+        return rows.length === 1;
+      });
+    },
+    async saveTeamBinding(item, binding) {
+      return database.withOrg(item.orgId, async (tx) => {
+        const t = externalIntegration;
+        const rows = await tx
+          .update(t)
+          .set({
+            config: sql`jsonb_set(${t.config},'{teamBindings}',coalesce(${t.config}->'teamBindings','{}'::jsonb) || ${JSON.stringify({ [binding.teamId]: binding })}::jsonb)`,
+            updatedAt: new Date(),
+            version: item.version + 1,
+          })
+          .where(and(eq(t.orgId, item.orgId), eq(t.id, item.id), eq(t.version, item.version), isNull(t.disabledAt)))
+          .returning({ id: t.id });
         return rows.length === 1;
       });
     },

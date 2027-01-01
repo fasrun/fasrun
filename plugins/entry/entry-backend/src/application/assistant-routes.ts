@@ -1,4 +1,5 @@
 // HTTP routes for context-aware assistant (B7) and Feishu read-only Q&A (SF-8 T009, D-9, R-entry-008).
+import type { registerAssistantPersonas } from './assistant-personas.js';
 import { ErrorCodes, FasrunError, newId } from '@fasrun/contracts-core';
 import {
   ConfirmAssistantActionInputSchema,
@@ -11,6 +12,7 @@ import { ZodError } from 'zod';
 
 export interface RegisterEntryAssistantRoutesOptions {
   readonly prefix?: string;
+  readonly personas?: ReturnType<typeof registerAssistantPersonas>;
   readonly selectedTeam?: (request: FastifyRequest) => string | null | undefined;
   readonly actionInTeam?: (orgId: string, teamId: string, actionId: string) => Promise<boolean>;
   readonly assistantGateway?: (
@@ -152,6 +154,14 @@ export function registerEntryAssistantRoutes(
         if (teamId && payload.contextRef.teamId && teamId !== payload.contextRef.teamId)
           return reply.status(403).send({ status: 403 });
         if (teamId) payload.contextRef.teamId = teamId;
+        if (payload.personaId && payload.personaId !== 'general') {
+          const policy = (await options.personas?.organization(principal.orgId))?.[payload.personaId];
+          if (policy?.enabled === false) return reply.code(403).send();
+          if (policy?.model) {
+            payload.modelProvider = policy.model.provider;
+            payload.modelId = policy.model.modelId;
+          }
+        }
         // Unconfigured legacy hosts may use their built-in default, never a client-supplied binding.
         if (options.selectedTeam && !options.assistantGateway && (payload.modelProvider || payload.modelId))
           return reply.status(503).send({ status: 503, detail: '该团队尚未接入模型。' });

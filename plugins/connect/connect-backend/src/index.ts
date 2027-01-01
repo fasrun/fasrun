@@ -1,3 +1,4 @@
+export { externalSource } from './application/external-sources.js';
 export { connectorProbes } from './application/connector-probes.js';
 export {
   registerConnectAdminRoutes,

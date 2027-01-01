@@ -1,8 +1,11 @@
 // Context-aware assistant (B7) and Feishu private/group read-only Q&A service (SF-8 T009, D-9, R-entry-008, TC-AST-001, TC-AST-002).
+import { createAssistantToolBus, type AssistantTools } from './assistant-tool-bus.js';
+import type { registerAssistantPersonas } from './assistant-personas.js';
 import { randomBytes, timingSafeEqual } from 'node:crypto';
 import type { AuditService } from '@fasrun/backend-plugin-api';
 import { ErrorCodes, FasrunError, newId } from '@fasrun/contracts-core';
 import {
+  type AssistantPersonaId,
   ConfirmAssistantActionInputSchema,
   DEFAULT_ASSISTANT_RETENTION_DAYS,
   detectUntrustedInjectionAttempt,
@@ -101,12 +104,16 @@ export interface AssistantActionExecutionResult {
 }
 
 export interface CreateContextAssistantServiceOptions {
+  readonly tools?: AssistantTools;
+  readonly personas?: ReturnType<typeof registerAssistantPersonas>;
   readonly repository: AssistantRepository;
   readonly audit: AuditService;
   readonly authorize: (input: AssistantAuthzInput) => Promise<{ readonly allowed: boolean; readonly reason?: string }>;
   readonly listReadableItems: (input: {
     readonly orgId: string;
     readonly query: string;
+    readonly personaId?: AssistantPersonaId;
+    readonly knowledgePrefix?: string;
     readonly memberId?: string;
     readonly surface?: AssistantSurface;
     readonly contextRef?: AssistantContextRef;
@@ -307,6 +314,15 @@ function buildContextSourceLink(contextRef: AssistantContextRef, workbenchBaseUr
 }
 
 export function createContextAssistantService(options: CreateContextAssistantServiceOptions): ContextAssistantService {
+  const bus = createAssistantToolBus(options);
+  async function setting(org: string, id: AssistantPersonaId) {
+    if (id === 'general') return;
+    const policy = (await options.personas?.organization(org))?.[id];
+    if (policy?.enabled === false) throw new FasrunError(ErrorCodes.FORBIDDEN, '该分身已停用');
+  }
+  function builtin(name: string) {
+    return { readOnly: false, categories: [name === 'entry.answer_todo' ? 'review' : 'work'], permissions: [] };
+  }
   const clock = options.clock ?? (() => new Date());
   const workbenchBaseUrl = (options.workbenchBaseUrl ?? 'https://workbench.fasrun.local').replace(/\/+$/, '');
   const defaultProvider = options.defaultModelProvider ?? DEFAULT_PROVIDER;
@@ -435,7 +451,6 @@ export function createContextAssistantService(options: CreateContextAssistantSer
         wrapped: wrapUntrustedAssistantContext(u.text, u.source),
         hasInjection: detectUntrustedInjectionAttempt(u.text),
       }));
-      const untrustedInjectionDetected = untrustedBlocks.some((b) => b.hasInjection);
 
       // 2) Enforce model security policies (model_provider + content_exclusion) and team_api budget BEFORE creating any conversation!
       // Pin the resolved team for legacy clients too, so confirmation uses the same scope as discovery.
@@ -445,6 +460,38 @@ export function createContextAssistantService(options: CreateContextAssistantSer
         payload.contextRef.teamId = scopedTeam;
       }
       const teamId = scopedTeam ?? input.orgId;
+      const personaId = payload.personaId ?? 'general';
+      const scope = {
+        orgId: input.orgId,
+        actorId: input.actorId,
+        actorDisplay: input.actorDisplay,
+        teamId,
+        requestId: input.requestId,
+        personaId,
+      };
+      await setting(input.orgId, personaId);
+      await bus.guard(scope);
+      const binding =
+        scopedTeam && personaId !== 'general'
+          ? (await options.personas?.team(input.orgId, scopedTeam))?.[personaId]
+          : undefined;
+      if (binding?.instructions)
+        untrustedBlocks.push({
+          source: 'team',
+          text: binding.instructions,
+          wrapped: wrapUntrustedAssistantContext(binding.instructions, 'team'),
+          hasInjection: detectUntrustedInjectionAttempt(binding.instructions),
+        });
+      if (payload.tool) {
+        const text = JSON.stringify(payload.tool.args);
+        untrustedBlocks.push({
+          source: 'tool_arguments',
+          text,
+          wrapped: wrapUntrustedAssistantContext(text, 'tool_arguments'),
+          hasInjection: detectUntrustedInjectionAttempt(text),
+        });
+      }
+      let untrustedInjectionDetected = untrustedBlocks.some((b) => b.hasInjection);
       const requestedProvider = payload.modelProvider ?? defaultProvider;
       const requestedModel = payload.modelId ?? defaultModel;
       const governance = await enforceModelGovernanceAndBudget({
@@ -542,16 +589,25 @@ export function createContextAssistantService(options: CreateContextAssistantSer
       });
 
       // 5) Query readable data strictly with the caller's own permissions (ZERO privilege escalation!).
-      const rawCandidates = await options.listReadableItems({
-        orgId: input.orgId,
-        query: payload.message,
-        memberId: input.actorId,
-        surface: payload.surface,
-        contextRef: payload.contextRef,
-        teamId,
-      });
+      const rawCandidates =
+        payload.tool || payload.message.trim() === '/tools'
+          ? []
+          : await options.listReadableItems({
+              personaId,
+              ...(binding?.knowledgePrefix ? { knowledgePrefix: binding.knowledgePrefix } : {}),
+              orgId: input.orgId,
+              query: payload.message,
+              memberId: input.actorId,
+              surface: payload.surface,
+              contextRef: payload.contextRef,
+              teamId,
+            });
       const authorizedItems: AssistantReadableItem[] = [];
       for (const item of rawCandidates) {
+        if (personaId === 'audit_analyst' && item.requiredPermission !== 'audit.view') continue;
+        if (personaId === 'finops_analyst' && item.entityType !== 'usage') continue;
+        if (personaId === 'spec_reviewer' && !['spec', 'knowledge', 'work', 'doc'].includes(item.entityType)) continue;
+        if (personaId === 'run_debugger' && !['work', 'todo', 'doc', 'knowledge'].includes(item.entityType)) continue;
         const decision = await options.authorize({
           orgId: input.orgId,
           memberId: input.actorId,
@@ -560,7 +616,16 @@ export function createContextAssistantService(options: CreateContextAssistantSer
           resource: { entityType: item.entityType, entityId: item.id },
         });
         if (decision.allowed) {
-          authorizedItems.push(item);
+          const untrusted = [item.title, item.summary].join(' ');
+          if (detectUntrustedInjectionAttempt(untrusted)) {
+            untrustedInjectionDetected = true;
+            continue;
+          }
+          authorizedItems.push(
+            item.entityType === 'knowledge'
+              ? { ...item, summary: wrapUntrustedAssistantContext(item.summary, 'knowledge') }
+              : item,
+          );
         }
       }
 
@@ -579,9 +644,22 @@ export function createContextAssistantService(options: CreateContextAssistantSer
       // 6) Classify intent strictly from the user's message (NEVER from untrustedContext!).
       const intent = classifyUserIntent(payload.message, payload.contextRef);
       let pendingActionCard: AssistantPendingActionCard | null = null;
+      let invokedSource: AssistantPendingActionCard['source'];
       let replyContent: string;
 
-      if (!untrustedInjectionDetected && (intent.kind === 'confirm_action' || intent.kind === 'draft_proposal')) {
+      if (!untrustedInjectionDetected && payload.message.trim() === '/tools') {
+        const items = await bus.list(scope);
+        replyContent = items.join('\n') || '当前分身没有可用的扩展工具。';
+      } else if (!untrustedInjectionDetected && payload.tool) {
+        const result = await bus.invoke(scope, payload.tool.name, payload.tool.args);
+        invokedSource = result.source;
+        pendingActionCard = result.card;
+        replyContent = result.content;
+      } else if (
+        !untrustedInjectionDetected &&
+        (intent.kind === 'confirm_action' || intent.kind === 'draft_proposal')
+      ) {
+        await bus.guard(scope, builtin(intent.toolName!));
         const indicatedWork =
           payload.contextRef.workId ??
           (payload.contextRef.entityType === 'work' ? payload.contextRef.entityId : undefined);
@@ -635,6 +713,8 @@ export function createContextAssistantService(options: CreateContextAssistantSer
           const confirmationToken = `cnf_${randomBytes(16).toString('hex')}`;
           pendingActionCard = {
             id: actionId,
+            personaId,
+            source: 'builtin',
             kind: intent.kind,
             toolName: intent.toolName!,
             actionLabel: intent.actionLabel!,
@@ -676,6 +756,8 @@ export function createContextAssistantService(options: CreateContextAssistantSer
         } else {
           parts.push('已按您当前页面情境与个人权限完成只读查询，暂未发现您有权查看的更多匹配记录。');
         }
+        if (binding?.instructions && !untrustedInjectionDetected)
+          parts.push(wrapUntrustedAssistantContext(binding.instructions, 'team'));
         replyContent = parts.join('\n\n');
       }
 
@@ -734,6 +816,9 @@ export function createContextAssistantService(options: CreateContextAssistantSer
           teamId,
           modelProvider: governance.provider,
           modelId: governance.model,
+          personaId,
+          source: pendingActionCard?.source ?? invokedSource ?? 'builtin',
+          toolName: pendingActionCard?.toolName ?? (invokedSource ? payload.tool?.name : 'builtin.search'),
           hasPendingActionCard: pendingActionCard !== null,
           pendingActionKind: pendingActionCard?.kind ?? null,
           untrustedInjectionDetected,
@@ -786,7 +871,15 @@ export function createContextAssistantService(options: CreateContextAssistantSer
       }
 
       const actorDisplay = formatAssistantActorDisplay(input.actorDisplay);
+      async function claim() {
+        if (
+          options.repository.claimAction &&
+          !(await options.repository.claimAction(input.orgId, input.actionId, payload.confirmationToken))
+        )
+          throw new FasrunError(ErrorCodes.CONFLICT, '操作卡已处理');
+      }
       if (payload.decision === 'reject') {
+        await claim();
         const rejectedCard: AssistantPendingActionCard = {
           ...card,
           status: 'rejected',
@@ -800,6 +893,8 @@ export function createContextAssistantService(options: CreateContextAssistantSer
             actionId: card.id,
             toolName: card.toolName,
             targetObject: card.targetObject,
+            source: card.source ?? 'builtin',
+            personaId: card.personaId ?? 'general',
             viaAssistant: true,
             actorDisplay,
           },
@@ -875,61 +970,79 @@ export function createContextAssistantService(options: CreateContextAssistantSer
       } else only([]);
 
       // Re-verify caller permission right before executing (NEVER escalate!).
-      const requiredPermission =
-        card.toolName === 'governance.propose_security_policy'
-          ? 'policy.propose'
-          : card.toolName === 'plugin.propose_approval'
-            ? 'plugin.approve'
-            : card.toolName === 'orchestration.start_work'
-              ? 'work.create'
-              : card.toolName === 'entry.answer_todo'
-                ? 'work.answer'
-                : 'work.intervene';
-      const permDecision = await options.authorize({
+      const personaId = card.personaId ?? 'general';
+      await setting(input.orgId, personaId);
+      const team = conversation.contextRef.teamId;
+      if (team) await options.assertTeamAccess?.(input.orgId, input.actorId, team);
+      const scope = {
         orgId: input.orgId,
-        memberId: input.actorId,
-        permission: requiredPermission,
-        ...(conversation.contextRef.teamId ? { teamId: conversation.contextRef.teamId } : {}),
-        resource: {
-          toolName: card.toolName,
-          targetObject: card.toolName === 'entry.answer_todo' ? card.parameters.workId : card.targetObject,
-        },
-      });
-      if (!permDecision.allowed) {
-        throw new FasrunError(
-          ErrorCodes.FORBIDDEN,
-          permDecision.reason ?? `Missing permission "${requiredPermission}" to confirm "${card.toolName}"`,
-          { problemCode: 'entry.assistant_permission_denied', permission: requiredPermission },
-        );
-      }
-
+        actorId: input.actorId,
+        actorDisplay,
+        teamId: team ?? input.orgId,
+        requestId: input.requestId,
+        personaId,
+      };
       let execResult: AssistantActionExecutionResult;
-      try {
-        execResult = await options.executeConfirmedAction({
-          actionId: card.id,
-          teamId: conversation.contextRef.teamId,
+      if (card.source && (card.source !== 'builtin' || Object.hasOwn(card.parameters, 'version'))) {
+        execResult = await bus.confirm(scope, card, payload.confirmationToken, claim);
+      } else {
+        await bus.guard(scope, builtin(card.toolName));
+        const requiredPermission =
+          card.toolName === 'governance.propose_security_policy'
+            ? 'policy.propose'
+            : card.toolName === 'plugin.propose_approval'
+              ? 'plugin.approve'
+              : card.toolName === 'orchestration.start_work'
+                ? 'work.create'
+                : card.toolName === 'entry.answer_todo'
+                  ? 'work.answer'
+                  : 'work.intervene';
+        const permDecision = await options.authorize({
           orgId: input.orgId,
-          actorId: input.actorId,
-          actorDisplay,
-          toolName: card.toolName,
-          targetObject: card.targetObject,
-          parameters: card.parameters,
-          requestId: input.requestId,
+          memberId: input.actorId,
+          permission: requiredPermission,
+          ...(conversation.contextRef.teamId ? { teamId: conversation.contextRef.teamId } : {}),
+          resource: {
+            toolName: card.toolName,
+            targetObject: card.toolName === 'entry.answer_todo' ? card.parameters.workId : card.targetObject,
+          },
         });
-      } catch (error) {
-        if (error instanceof FasrunError && error.details.problemCode === 'entry.todo_already_resolved') {
-          const { resolvedByName, resolvedChannel } = error.details;
-          await options.repository.updateMessageActionCard(input.orgId, message.id, {
-            ...card,
-            status: 'rejected',
-            parameters: {
-              todoId: card.targetObject,
-              workId: card.parameters.workId,
-              conflict: { resolvedByName, resolvedChannel },
-            },
-          });
+        if (!permDecision.allowed) {
+          throw new FasrunError(
+            ErrorCodes.FORBIDDEN,
+            permDecision.reason ?? `Missing permission "${requiredPermission}" to confirm "${card.toolName}"`,
+            { problemCode: 'entry.assistant_permission_denied', permission: requiredPermission },
+          );
         }
-        throw error;
+
+        await claim();
+        try {
+          execResult = await options.executeConfirmedAction({
+            actionId: card.id,
+            teamId: conversation.contextRef.teamId,
+            orgId: input.orgId,
+            actorId: input.actorId,
+            actorDisplay,
+            toolName: card.toolName,
+            targetObject: card.targetObject,
+            parameters: card.parameters,
+            requestId: input.requestId,
+          });
+        } catch (error) {
+          if (error instanceof FasrunError && error.details.problemCode === 'entry.todo_already_resolved') {
+            const { resolvedByName, resolvedChannel } = error.details;
+            await options.repository.updateMessageActionCard(input.orgId, message.id, {
+              ...card,
+              status: 'rejected',
+              parameters: {
+                todoId: card.targetObject,
+                workId: card.parameters.workId,
+                conflict: { resolvedByName, resolvedChannel },
+              },
+            });
+          }
+          throw error;
+        }
       }
       const finalStatus = card.kind === 'draft_proposal' ? 'drafted' : 'confirmed';
       const updatedCard: AssistantPendingActionCard = {
@@ -953,6 +1066,8 @@ export function createContextAssistantService(options: CreateContextAssistantSer
           kind: card.kind,
           toolName: card.toolName,
           targetObject: card.targetObject,
+          source: card.source ?? 'builtin',
+          personaId: card.personaId ?? 'general',
           viaAssistant: true,
           actorDisplay,
           ...(execResult.proposalId ? { proposalId: execResult.proposalId } : {}),

@@ -1,4 +1,5 @@
 import {
+  authorizedBinding,
   jiraCloudSite,
   matchesIntegrationScope,
   type ExternalIntegration,
@@ -125,7 +126,14 @@ export async function conversationReferences(
   return result;
 }
 
+export function teamView(i: ExternalIntegration, teamId: string) {
+  const raw = (i.config.teamBindings as Record<string, unknown> | undefined)?.[teamId];
+  return authorizedBinding(i.scope, teamId, raw);
+}
 export function ticketIntegration(i: ExternalIntegration, repo: string, teamId: string) {
+  const view = teamView(i, teamId);
+  if (view && i.provider === 'github' && view.projectOrBoardKey !== repo) return false;
+  if (view && i.provider === 'jira' && view.projectOrBoardKey !== i.config.projectKey) return false;
   const mapping = i.config.teamStatusMapping as { teamId: string }[] | undefined;
   return (
     !i.disabledAt &&
@@ -148,7 +156,20 @@ export function writable(i: ExternalIntegration) {
     (i.provider !== 'github' || i.config.credentialType !== 'app')
   );
 }
-export function ticketFromItem(i: ExternalIntegration, item: UnifiedWorkItem, repo: string): Reference | undefined {
+export function ticketFromItem(
+  i: ExternalIntegration,
+  item: UnifiedWorkItem,
+  repo: string,
+  teamId: string,
+): Reference | undefined {
+  const view = teamView(i, teamId);
+  if (view?.filterLabel && !item.labels.includes(view.filterLabel)) return;
+  if (view?.viewId && item.metadata?.viewId !== view.viewId) return;
+  if (
+    view?.statusOverrides?.done?.toLowerCase() ===
+    (typeof item.metadata?.jiraStatus === 'string' ? item.metadata.jiraStatus : item.state).toLowerCase()
+  )
+    return;
   if (
     i.id !== item.integrationId ||
     i.orgId !== item.orgId ||

@@ -34,6 +34,7 @@ const mappingSampleSchema = z.strictObject({
 });
 export const mappingPreviewInputSchema = z.strictObject({
   mappings: mappingSchema,
+  teamId: text.optional(),
   sample: mappingSampleSchema.optional(),
 });
 export type MappingPreviewInput = z.infer<typeof mappingPreviewInputSchema>;

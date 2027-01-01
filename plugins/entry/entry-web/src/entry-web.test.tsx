@@ -2332,3 +2332,24 @@ it('follows team defaults for new members without creating a personal preference
     }
   }
 });
+
+it('recommends a permitted specialist, hides restricted ones and keeps manual choice', () => {
+  const { container, unmount } = renderElement(
+    <ContextAssistantDrawer
+      open
+      currentPageTitle="规格"
+      currentPath="/specs"
+      effectivePermissions={new Set(['work.view'])}
+      onClose={vi.fn()}
+    />,
+  );
+  try {
+    const selected = () => container.querySelector('.as-personas [aria-pressed=true]')?.textContent;
+    expect(selected()).toBe('规格评审助手');
+    expect(container.querySelector('.as-personas')?.textContent).not.toMatch(/成本助手|合规审计助手/);
+    act(() => container.querySelector<HTMLButtonElement>('.as-personas button')!.click());
+    expect(selected()).toBe('通用助手');
+  } finally {
+    unmount();
+  }
+});

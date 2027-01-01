@@ -31,6 +31,7 @@ import {
   type ConnectorPolicies,
   type ConnectorSettings,
   type ConnectorMetrics,
+  type ExternalSourceTeamBinding,
   type MappingPreviewInput,
   type MappingPreviewResult,
   type ConnectorMappings,
@@ -60,6 +61,11 @@ export interface AdminIntegrationsPageProps extends PageProps {
   metrics?: ConnectorMetrics;
   teams?: readonly { teamId: string; name: string }[];
   canTestRegistration?: boolean;
+  onTeamBinding?: (
+    id: string,
+    teamId: string,
+    value?: ExternalSourceTeamBinding,
+  ) => Promise<{ binding: ExternalSourceTeamBinding | null }>;
   onPreviewMapping?: (id: string, input: MappingPreviewInput) => Promise<MappingPreviewResult>;
   onTestSettings?: (id: string, settings: ConnectorSettings) => Promise<unknown>;
   onSettings?: (id: string, settings: ConnectorSettings) => Promise<unknown>;
@@ -769,6 +775,7 @@ function ConnectorWorkspace(props: AdminIntegrationsPageProps) {
           onClose={close}
         >
           <ConnectorDetail
+            binding={props.onTeamBinding}
             previewMapping={props.onPreviewMapping ? (input) => props.onPreviewMapping!(item.id, input) : undefined}
             item={item}
             editing={detail.editing}

@@ -1,3 +1,4 @@
+import { AssistantPersonaSettings } from './AssistantPersonaSettings.js';
 import { executionRedirect } from '../execution-redirect.js';
 import { workTracePath } from '@fasrun/plugin-orchestration-web';
 import { MemberSearchOnly } from '@fasrun/ui';
@@ -3181,7 +3182,21 @@ function Workspace({
           </Button>
         </section>
       ) : (
-        resolution.page.render(ctx)
+        <>
+          {resolution.page.render(ctx)}
+          {live &&
+            ((!teamAdmin && currentPath === '/admin/organization' && center.roles.includes('org_admin')) ||
+              (teamAdmin &&
+                currentPath === '/admin/info' &&
+                center.team &&
+                center.roles.some((role) => role === 'org_admin' || role === 'team_lead'))) && (
+              <AssistantPersonaSettings
+                key={center.team?.teamId ?? orgId}
+                scope={teamAdmin ? center.team!.teamId : 'organization'}
+                api={configApi}
+              />
+            )}
+        </>
       )}
     </ConfigCenterLayout>
   ) : null;

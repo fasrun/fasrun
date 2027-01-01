@@ -77,6 +77,18 @@ export interface PluginIntegrityDeclaration {
 
 export interface PluginManifest {
   readonly pluginDependencies?: Readonly<Record<string, string>>;
+  readonly assistantTools?:
+    | readonly {
+        name: string;
+        title: string;
+        description: string;
+        readOnly: boolean;
+        requiredPermission?: string | undefined;
+        capabilityId: string;
+        method: string;
+        categories?: readonly string[] | undefined;
+      }[]
+    | undefined;
   readonly settingsSections?: readonly {
     readonly key: string;
     readonly title: string;

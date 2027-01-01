@@ -38,6 +38,16 @@ function declarations(manifest: Manifest) {
     });
 }
 export function validateManifest(m: Manifest) {
+  if (m.assistantTools !== undefined) {
+    const tools = shape.assistantTools.safeParse(m.assistantTools).data;
+    const caps = shape.capabilities.safeParse(m.capabilities).data;
+    if (
+      !tools ||
+      new Set(tools.map((t) => t.name)).size !== tools.length ||
+      tools.some((t) => !caps?.some((c) => c.capabilityId === t.capabilityId && Object.hasOwn(c.methodMap, t.method)))
+    )
+      invalid();
+  }
   if (!shape.pluginDependencies.safeParse(m.pluginDependencies).success) invalid();
   if (m.settingsSections !== undefined) {
     const sections = shape.settingsSections.safeParse(m.settingsSections);

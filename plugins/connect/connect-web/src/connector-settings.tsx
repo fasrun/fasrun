@@ -1,8 +1,10 @@
-import { useRef, useState, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import {
   defaultMappings,
   ticketFields,
   workStatuses,
+  withTeamOverrides,
+  type ExternalSourceTeamBinding,
   type MappingPreviewInput,
   type MappingPreviewResult,
   type ConnectorMappings,
@@ -202,7 +204,119 @@ function MappingPreview({
   );
 }
 
+export type BindingClient = (
+  id: string,
+  teamId: string,
+  value?: ExternalSourceTeamBinding,
+) => Promise<{ binding: ExternalSourceTeamBinding | null }>;
+function TeamBinding({
+  api,
+  id,
+  team,
+  scope,
+  mappings,
+  preview,
+  disabled,
+}: {
+  api: BindingClient;
+  id: string;
+  team: string;
+  scope: readonly string[];
+  mappings: ConnectorMappings;
+  preview: PreviewMapping;
+  disabled: boolean;
+}) {
+  const [draft, set] = useState<ExternalSourceTeamBinding>();
+  const [busy, mark] = useState(false),
+    [note, notify] = useState('');
+  useEffect(() => {
+    let active = true;
+    void api(id, team)
+      .then(({ binding }) => {
+        if (active) set(binding ?? { teamId: team, projectOrBoardKey: scope.find((s) => !s.includes('*')) ?? '' });
+      })
+      .catch(() => {
+        if (active) notify('仅团队管理员可维护团队视图');
+      });
+    return () => {
+      active = false;
+    };
+  }, [api, id, team, scope]);
+  if (!draft)
+    return (
+      <>
+        <span role="status">{note || '读取团队视图…'}</span>
+        <MappingPreview team={team} teamLabel={team} disabled={disabled} mappings={mappings} preview={preview} />
+      </>
+    );
+  async function save(value: ExternalSourceTeamBinding) {
+    mark(true);
+    notify('');
+    try {
+      await api(id, team, value);
+      notify('团队视图已保存');
+    } catch {
+      notify('保存失败，请检查团队权限和组织授权范围');
+    } finally {
+      mark(false);
+    }
+  }
+  return (
+    <section className="cx-section">
+      <h3>团队视图与状态覆写</h3>
+      <p>组织授权范围 · {scope.join('、')}</p>
+      <div className="cx-preview-grid">
+        {(
+          [
+            ['projectOrBoardKey', '项目或看板键'],
+            ['viewId', '视图键'],
+            ['filterLabel', '筛选标签'],
+          ] as const
+        ).map(([key, title]) => (
+          <label key={key}>
+            {title}
+            <Input
+              disabled={busy}
+              value={draft[key] ?? ''}
+              onChange={(e) => set({ ...draft, [key]: e.currentTarget.value || undefined })}
+            />
+          </label>
+        ))}
+        {workStatuses.map((status) => (
+          <label key={status}>
+            {status}
+            <Input
+              disabled={busy}
+              placeholder="继承组织状态"
+              value={draft.statusOverrides?.[status] ?? ''}
+              onChange={(e) => {
+                const overrides = { ...draft.statusOverrides };
+                if (e.currentTarget.value) overrides[status] = e.currentTarget.value;
+                else delete overrides[status];
+                set({ ...draft, statusOverrides: overrides });
+              }}
+            />
+          </label>
+        ))}
+      </div>
+      <Button disabled={busy || disabled || !draft.projectOrBoardKey} onClick={() => void save(draft)}>
+        保存团队视图
+      </Button>
+      <span role="status">{note}</span>
+      <MappingPreview
+        team={team}
+        teamLabel={draft.projectOrBoardKey}
+        disabled={disabled || busy}
+        mappings={withTeamOverrides(mappings, draft)}
+        preview={(input) => preview({ ...input, teamId: team })}
+      />
+    </section>
+  );
+}
 export function MappingEditor({
+  binding,
+  connectorId,
+  scope,
   preview,
   readOnly = false,
   edit,
@@ -211,6 +325,9 @@ export function MappingEditor({
   disabled,
   change,
 }: {
+  binding?: BindingClient | undefined;
+  connectorId?: string;
+  scope?: readonly string[];
   readOnly?: boolean;
   preview?: PreviewMapping | undefined;
   edit?: (() => void) | undefined;
@@ -249,15 +366,28 @@ export function MappingEditor({
       initial.teamStatusMapping.find((r) => r.workStatus === workStatus)!;
     return { fallback, override: rows.find((r) => r.teamId === team && r.workStatus === workStatus) };
   }
-  const previewSection = preview && (
-    <MappingPreview
-      preview={preview}
-      mappings={{ teamStatusMapping: rows, fieldMapping: fields }}
-      team={team}
-      teamLabel={choices.get(team) ?? team}
-      disabled={disabled}
-    />
-  );
+  const previewSection =
+    preview &&
+    (binding && connectorId && scope && team !== 'default' ? (
+      <TeamBinding
+        key={team}
+        api={binding}
+        id={connectorId}
+        team={team}
+        scope={scope}
+        preview={preview}
+        mappings={{ fieldMapping: fields, teamStatusMapping: rows }}
+        disabled={disabled}
+      />
+    ) : (
+      <MappingPreview
+        preview={preview}
+        mappings={{ teamStatusMapping: rows, fieldMapping: fields }}
+        team={team}
+        teamLabel={choices.get(team) ?? team}
+        disabled={disabled}
+      />
+    ));
   if (readOnly)
     return (
       <div className="cx-mappings" data-fasrun-form="">

@@ -1039,3 +1039,50 @@ it.each([true, false])('previews current mappings without saving (readOnly %s)',
     unmount();
   }
 });
+
+it('loads a team view and previews the effective status mapping', async () => {
+  const binding = vi
+    .fn()
+    .mockResolvedValue({ binding: { teamId: 'T', projectOrBoardKey: 'QA', statusOverrides: { done: 'Accepted' } } });
+  const preview = vi.fn().mockRejectedValue(new Error());
+  const { container, unmount } = renderElement(
+    <MappingEditor
+      item={{ provider: 'jira' }}
+      disabled={false}
+      teams={[{ teamId: 'T', name: '研发组' }]}
+      readOnly
+      preview={preview}
+      binding={binding}
+      connectorId="int-a"
+      scope={['QA']}
+    />,
+  );
+  try {
+    act(() => container.querySelector<HTMLButtonElement>('[aria-label=团队]')!.click());
+    await act(async () => {
+      await Promise.resolve();
+      [...document.querySelectorAll<HTMLElement>('[role=option]')].find((el) => el.textContent === '研发组')!.click();
+    });
+    expect(container.textContent).toContain('团队视图与状态覆写');
+    const click = (label: string) =>
+      [...container.querySelectorAll('button')].find((b) => b.textContent === label)!.click();
+    await act(async () => {
+      click('保存团队视图');
+      await Promise.resolve();
+    });
+    expect(binding).toHaveBeenLastCalledWith('int-a', 'T', expect.objectContaining({ projectOrBoardKey: 'QA' }));
+    await act(async () => {
+      click('样例试跑预览');
+      await Promise.resolve();
+    });
+    expect(preview.mock.calls[0]?.[0]).toMatchObject({
+      mappings: {
+        teamStatusMapping: expect.arrayContaining([
+          { teamId: 'T', ticketStatus: 'Accepted', workStatus: 'done' },
+        ]) as unknown,
+      },
+    });
+  } finally {
+    unmount();
+  }
+});

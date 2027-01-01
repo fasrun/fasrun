@@ -10,3 +10,5 @@ export {
   todoItem,
 } from './todos-notifications.js';
 export { teamDashboardLayout } from './dashboard.js';
+
+export * from './personas.js';

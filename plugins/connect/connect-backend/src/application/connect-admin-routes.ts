@@ -1,6 +1,6 @@
-import { isTransientProbeFailure } from './probe-failure.js';
+import { externalSource } from './external-sources.js';
 import { GithubUnavailable, unavailableProblem } from './github-transport.js';
-import { previewMapping } from './mapping-preview.js';
+import { authorizedBinding } from '@fasrun/plugin-connect-common';
 import { mappingPreviewInputSchema, type ConnectorMappings } from '@fasrun/plugin-connect-common';
 import { registerConnectorManagement, type ManagementOptions } from './connector-management.js';
 // Control-plane C9 HTTP routes for external integration health overview and MCP pre-registered client management (SF-8 T005, D-5, R-connect-008, TC-MCP-001).
@@ -18,6 +18,7 @@ import { githubRegistration, githubRepo, type githubClient } from './github-onbo
 import { z, ZodError } from 'zod';
 
 export interface RegisterConnectAdminRoutesOptions {
+  manageTeam?: (req: FastifyRequest, teamId: string) => Promise<boolean>;
   management?: ManagementOptions;
   ownsAlertRepo?: (orgId: string, teamId: string, repo: string) => Promise<boolean>;
   collaboration?: ReturnType<typeof collaborationClient>;
@@ -90,6 +91,45 @@ export function registerConnectAdminRoutes(server: FastifyInstance, options: Reg
   if (options.management) registerConnectorManagement(server, prefix, options.management);
   const management = options.management;
   if (management)
+    for (const method of ['GET', 'PUT'] as const) {
+      const write = method === 'PUT';
+      server.route({
+        method,
+        url: prefix + '/integrations/:id/team-bindings/:teamId',
+        config: {
+          fasrunAuth: { permission: 'authenticated', risk: { readOnly: !write, destructive: false, idempotent: true } },
+        },
+        async handler(req, reply) {
+          const p = req.fasrunPrincipal;
+          if (!p || p.serviceScope) return reply.code(403).send();
+          const { id, teamId } = req.params as { id: string; teamId: string };
+          const { orgId } = p;
+          if (!(await options.manageTeam?.(req, teamId)) || !(await management.teamIds(orgId)).includes(teamId))
+            return reply.code(403).send();
+          const item = await management.repository.findIntegrationById(orgId, id);
+          if (
+            !item ||
+            item.orgId !== orgId ||
+            item.config.kind === 'plugin_secret' ||
+            item.disabledAt ||
+            item.healthStatus === 'disabled'
+          )
+            return reply.code(404).send();
+          const saved = item.config.teamBindings as Record<string, unknown> | undefined;
+          if (!write) return { binding: authorizedBinding(item.scope, teamId, saved?.[teamId]) ?? null };
+          const binding = authorizedBinding(item.scope, teamId, req.body);
+          if (!binding) return reply.code(422).send({ code: 'connect.invalid_team_binding' });
+          if (!(await management.repository.saveTeamBinding?.(item, binding))) return reply.code(409).send();
+          await management.audit.record(
+            { orgId, actorId: p.memberId ?? p.principalId, requestId: req.id },
+            'connect.team_binding_updated',
+            { integrationId: id, teamId },
+          );
+          return { binding };
+        },
+      });
+    }
+  if (management)
     server.post(
       prefix + '/integrations/:id/mappings/preview',
       {
@@ -118,11 +158,24 @@ export function registerConnectAdminRoutes(server: FastifyInstance, options: Reg
         const recent = parsed.data.sample ? undefined : await management.repository.recentMappingSample(orgId, id);
         const signal = recent?.proactive;
         const eventTeam = signal && typeof signal === 'object' && 'teamId' in signal ? signal.teamId : undefined;
-        const target = parsed.data.sample?.teamId ?? recent?.teamId ?? eventTeam ?? item.config.teamId;
+        const target =
+          parsed.data.teamId ?? parsed.data.sample?.teamId ?? recent?.teamId ?? eventTeam ?? item.config.teamId;
         const teamId =
           typeof target === 'string' && (await management.teamIds(orgId)).includes(target) ? target : undefined;
-        if (parsed.data.sample?.teamId && !teamId) return reply.code(422).send({ code: 'connect.invalid_team' });
-        return previewMapping(item.provider, parsed.data, recent, teamId);
+        if ((parsed.data.teamId || parsed.data.sample?.teamId) && !teamId)
+          return reply.code(422).send({ code: 'connect.invalid_team' });
+        return externalSource(item.provider).previewMapping(
+          {
+            orgId,
+            integrationId: id,
+            ...(recent &&
+            (!parsed.data.teamId || (!eventTeam && !recent.teamId) || (recent.teamId ?? eventTeam) === teamId)
+              ? { recent }
+              : {}),
+            ...(teamId ? { teamId } : {}),
+          },
+          parsed.data,
+        );
       },
     );
   const collaboration = options.collaboration;
@@ -253,7 +306,7 @@ export function registerConnectAdminRoutes(server: FastifyInstance, options: Reg
                   ? collaboration(principal.orgId, actor, { action, id })
                   : github(principal.orgId, actor, { action, id });
               const result = await execute.catch(async (error: unknown) => {
-                const transient = isTransientProbeFailure(error);
+                const transient = externalSource(provider ?? 'custom').isTransient(error);
                 await record('degraded', transient);
                 if (transient && !(error instanceof GithubUnavailable)) {
                   throw new FasrunError(ErrorCodes.UPSTREAM_UNAVAILABLE, '连接探测暂时不可达', {

@@ -1,4 +1,4 @@
-import { isTransientProbeFailure } from './probe-failure.js';
+import { externalSource } from './external-sources.js';
 import type { ConnectStoreRepository } from '../infrastructure/connect-store-repository.js';
 
 interface ProbeOptions {
@@ -40,7 +40,7 @@ export function connectorProbes(options: ProbeOptions) {
             await options.verify(orgId, id, provider, timeout);
           } catch (error) {
             healthy = false;
-            transient = isTransientProbeFailure(error);
+            transient = externalSource(provider).isTransient(error);
           }
           if (!signal.aborted)
             await repository.recordIntegrationHealth(orgId, id, healthy ? 'healthy' : 'degraded', {

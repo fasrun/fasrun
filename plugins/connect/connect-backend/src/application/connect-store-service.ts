@@ -330,6 +330,18 @@ export function registerConnectStoreInternalRoutes(
         bodyDataRef: storedBody.ref,
         authorExternalId: body.workItem.authorExternalId,
         state: body.workItem.state,
+        ...(body.provider === 'jira' || body.provider === 'github'
+          ? {
+              metadata: {
+                ...(typeof body.payloadSummary.jiraStatus === 'string'
+                  ? { jiraStatus: body.payloadSummary.jiraStatus.slice(0, 100) }
+                  : {}),
+                ...(typeof body.payloadSummary.viewId === 'string'
+                  ? { viewId: body.payloadSummary.viewId.slice(0, 256) }
+                  : {}),
+              },
+            }
+          : {}),
         assignees: body.workItem.assignees,
         labels: body.workItem.labels,
         headBranch: body.workItem.headBranch ?? null,

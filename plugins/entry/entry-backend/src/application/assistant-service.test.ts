@@ -766,3 +766,72 @@ describe('SF-8 T009 ContextAssistantService unit tests (R-entry-008, TC-AST-001,
     expect(emptyGroup.sources[0]?.url).toBe('https://workbench.xinghe.local/');
   });
 });
+
+it('scopes every tool, keeps external writes pending, and checks permissions again at confirmation', async () => {
+  const audit = createInMemoryAuditService(),
+    execute = vi.fn().mockResolvedValue({
+      title: 'result',
+      password: 'hidden',
+      link: 'ghp_' + 'x'.repeat(26),
+      nested: { callMode: 'personal_subscription', amount: 213 },
+    });
+  let revoked = false;
+  const service = createContextAssistantService({
+    repository: createInMemoryAssistantRepo(),
+    audit,
+    authorize: ({ permission }) => Promise.resolve({ allowed: permission !== 'cost.view' && !revoked }),
+    listReadableItems: () => Promise.resolve([]),
+    executeConfirmedAction: () => Promise.resolve({ executed: false }),
+    tools: () =>
+      Promise.resolve(
+        (['builtin', 'plugin', 'mcp', 'workflow'] as const).map((source) => ({
+          source,
+          name: source,
+          title: '查询',
+          categories: ['audit'],
+          readOnly: source !== 'workflow',
+          permissions: ['work.view'],
+          version: '1',
+          execute,
+        })),
+      ),
+  });
+  const actor = { orgId: 'org_a', actorId: 'mem_1', actorDisplay: '林夏', requestId: 'req_1' };
+  const send = (name: string, personaId: 'general' | 'audit_analyst' | 'finops_analyst' = 'general') =>
+    service.sendMessage({
+      ...actor,
+      payload: {
+        surface: 'workbench',
+        personaId,
+        contextRef: { teamId: 'tem_1', page: '/works' },
+        message: '运行工具',
+        tool: { name, args: {} },
+      },
+    });
+  await expect(send('workflow', 'audit_analyst')).rejects.toThrow();
+  await expect(send('builtin', 'finops_analyst')).rejects.toThrow();
+  for (const name of ['builtin', 'plugin', 'mcp']) {
+    const { assistantMessage } = await send(name);
+    expect(assistantMessage.content).toContain('untrusted_data');
+    expect(assistantMessage.content).not.toMatch(/hidden|213|ghp_/);
+  }
+  const card = (await send('workflow')).pendingActionCard!;
+  expect(card.status).toBe('pending');
+  expect(execute).toHaveBeenCalledTimes(3);
+  const confirm = (confirmationToken: string) =>
+    service.confirmAction({ ...actor, actionId: card.id, payload: { confirmationToken, decision: 'confirm' } });
+  await expect(confirm('bad')).rejects.toThrow();
+  revoked = true;
+  await expect(confirm(card.confirmationToken)).rejects.toThrow();
+  revoked = false;
+  expect((await confirm(card.confirmationToken)).executed).toBe(true);
+  await expect(confirm(card.confirmationToken)).rejects.toThrow();
+  expect(execute).toHaveBeenCalledTimes(4);
+  expect(await audit.list!('org_a', 100)).toContainEqual(
+    expect.objectContaining({
+      actorDisplay: '林夏 经助手',
+      action: 'entry.assistant_action_confirmed',
+      details: expect.objectContaining({ source: 'workflow', personaId: 'general' }) as unknown,
+    }),
+  );
+});
