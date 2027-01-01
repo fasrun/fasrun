@@ -16,6 +16,7 @@ export interface StepExecutionContext {
   readonly inputs: Readonly<Record<string, unknown>>;
   readonly inputLabels: Readonly<Record<string, DataLabels>>;
   readonly replayMode?: boolean;
+  readonly dryRun?: boolean;
   readonly actorId: string;
   readonly requestId: string;
 }
@@ -53,6 +54,8 @@ export interface StepCatalogEntry {
   readonly requiredPermissions?: readonly string[];
   /** System steps must be deterministic for replay conformance (TC-CF-019). */
   readonly deterministic?: boolean;
+  /** Opt in only when execute is read-only or enforces dryRun. */
+  readonly supportsDryRun?: boolean;
   execute(ctx: StepExecutionContext): Promise<StepExecutionResult>;
   resume?(ctx: StepResumeContext): Promise<StepExecutionResult>;
 }

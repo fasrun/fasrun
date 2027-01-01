@@ -52,7 +52,7 @@ const ceilings = new Map([
 ]);
 const ceiling = [...ceilings.values()].reduce((a, b) => a + b, 0);
 let total = 0;
-const sources = globSync([ui + '/**/*', portal + '/**/*', 'plugins/*/*-web/src/**/*'], {
+const sources = globSync([ui + '/**/*', portal + '/**/*', 'plugins/*/*-web/src/**/*', 'plugins/*/*-react/src/**/*'], {
   cwd: root,
   withFileTypes: true,
 })

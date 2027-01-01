@@ -96,6 +96,10 @@ export type WorkflowCommand = z.infer<typeof WorkflowCommandSchema>;
 const identifier = z.string().regex(/^[A-Za-z0-9_.:-]{1,160}$/);
 const run = { orgId: identifier, runId: identifier, at: z.iso.datetime() };
 const node = { ...run, stepId: identifier };
+const failure = {
+  errorCode: z.union([z.enum(ErrorCodes), z.literal('WORKFLOW_STEP_FAILED')]),
+  errorKind: z.enum(['transient', 'permanent']),
+};
 export const WorkflowGraphEventSchema = z.discriminatedUnion('type', [
   z.strictObject({ ...run, type: z.literal('run_started') }),
   z.strictObject({ ...node, type: z.literal('node_started') }),
@@ -105,8 +109,7 @@ export const WorkflowGraphEventSchema = z.discriminatedUnion('type', [
   z.strictObject({
     ...node,
     type: z.literal('node_failed'),
-    errorCode: z.union([z.enum(ErrorCodes), z.literal('WORKFLOW_STEP_FAILED')]),
-    errorKind: z.enum(['transient', 'permanent']),
+    ...failure,
   }),
   z.strictObject({ ...run, type: z.literal('run_finished'), status: z.enum(['resolved', 'failed', 'aborted']) }),
 ]);
@@ -233,3 +236,123 @@ export function computeStructureSignature(plan: PlanDocument): string {
   });
   return sha256Hex(new TextEncoder().encode(canonicalGraph));
 }
+
+// Executable graphs use explicit references. The v1 plan schema above remains unchanged.
+const nodeId = PlanStepSchema.shape.id;
+const slot = z
+  .string()
+  .min(1)
+  .max(128)
+  .refine((s) => !['__proto__', 'prototype', 'constructor'].includes(s));
+export const VariableSelectorSchema = z
+  .strictObject({ scope: z.enum(['sys', 'env', 'input', 'node', 'loop']), nodeId: nodeId.optional(), key: slot })
+  .refine((v) => (v.scope === 'node') === !!v.nodeId);
+export type VariableSelector = z.infer<typeof VariableSelectorSchema>;
+export const WorkflowGraphLimitsSchema = z.strictObject({
+  maxSteps: z.int().min(1).max(500).default(100),
+  maxLoopIterations: z.int().min(1).max(50).default(10),
+  maxParallelBranches: z.int().min(1).max(20).default(8),
+  timeoutSec: z.int().min(1).max(3600).default(300),
+});
+export type WorkflowGraphLimits = z.infer<typeof WorkflowGraphLimitsSchema>;
+const selectors = z.record(slot, VariableSelectorSchema);
+const base = { id: nodeId, dependsOn: z.array(nodeId).max(500).default([]), inputs: selectors.default({}) };
+const body = z.array(nodeId).min(1).max(500);
+export const WorkflowNodeSchema = z.discriminatedUnion('kind', [
+  z.strictObject({
+    ...base,
+    kind: z.literal('step'),
+    catalogKey: PlanStepSchema.shape.catalogKey,
+    catalogVersion: PlanStepSchema.shape.catalogVersion,
+    retry: PlanStepRetrySchema.optional(),
+    waitKind: WorkflowWaitKindSchema.optional(),
+    errorStrategy: WorkflowNodeErrorStrategySchema.optional(),
+  }),
+  z.strictObject({
+    ...base,
+    kind: z.literal('branch'),
+    condition: ConditionExpressionSchema,
+    trueTarget: nodeId,
+    falseTarget: nodeId,
+  }),
+  z.strictObject({
+    ...base,
+    kind: z.literal('parallel'),
+    branches: z.array(body).min(1).max(20),
+    aggregator: selectors.default({}),
+  }),
+  z.strictObject({
+    ...base,
+    kind: z.literal('iteration'),
+    source: VariableSelectorSchema,
+    body,
+    output: VariableSelectorSchema,
+    errorMode: z.enum(['terminated', 'continue_on_error', 'remove_abnormal_output']).default('terminated'),
+  }),
+  z.strictObject({
+    ...base,
+    kind: z.literal('bounded_loop'),
+    loopVariables: selectors,
+    body,
+    updates: selectors.default({}),
+    exitCondition: ConditionExpressionSchema,
+    maxIterations: z.int().min(1).max(50),
+  }),
+]);
+export type WorkflowNode = z.infer<typeof WorkflowNodeSchema>;
+export const ExecutableGraphSchema = z.strictObject({ nodes: z.array(WorkflowNodeSchema).min(1).max(500) });
+export type ExecutableGraph = z.infer<typeof ExecutableGraphSchema>;
+export const WorkflowDefinitionSchema = z.strictObject({
+  id: z.string().regex(/^wfd_[0-9A-HJKMNP-TV-Z]{26}$/),
+  teamId: slot,
+  name: z.string().trim().min(1).max(128),
+  version: z.int().nonnegative(),
+  status: WorkflowDefinitionStatusSchema,
+  graph: ExecutableGraphSchema,
+  limits: WorkflowGraphLimitsSchema.prefault({}),
+  webhookMode: z.enum(['async_ack', 'sync_wait']).optional(),
+});
+export type WorkflowDefinition = z.infer<typeof WorkflowDefinitionSchema>;
+export const CreateDefinitionSchema = WorkflowDefinitionSchema.omit({ id: true, version: true, status: true });
+export const DraftPatchSchema = z.strictObject({ graph: ExecutableGraphSchema });
+export const StartRunSchema = z.strictObject({
+  definitionId: WorkflowDefinitionSchema.shape.id,
+  inputs: z.record(slot, z.json()).default({}),
+});
+const labels = z.strictObject({
+  source: z.string(),
+  trust: z.enum(['confirmed', 'untrusted']),
+  excluded: z.boolean().optional(),
+  readScope: z.array(z.string()).optional(),
+  tags: z.record(z.string(), z.string()).optional(),
+});
+export const SingleNodeDebugInputSchema = z.strictObject({
+  nodeId,
+  mockVariables: z.record(slot, z.json()).default({}),
+  mockLabels: z.record(slot, labels).default({}),
+  dryRun: z.literal(true),
+});
+export type SingleNodeDebugInput = z.infer<typeof SingleNodeDebugInputSchema>;
+
+export const SingleNodeDebugResultSchema = z.strictObject({
+  nodeId,
+  status: z.enum(['resolved', 'failed', 'waiting']),
+  dryRun: z.literal(true),
+  tainted: z.boolean(),
+  outputsSummary: z.string(),
+  errorCode: failure.errorCode.optional(),
+  errorKind: failure.errorKind.optional(),
+});
+export type SingleNodeDebugResult = z.infer<typeof SingleNodeDebugResultSchema>;
+export interface WorkflowNodeExecution {
+  nodeId: string;
+  nodeKind: WorkflowNode['kind'];
+  status: 'resolved' | 'failed' | 'waiting';
+  durationMs: number;
+  inputsSummary: string;
+  outputsSummary: string;
+  tainted: boolean;
+  errorCode?: string;
+  errorKind?: 'transient' | 'permanent';
+}
+export const ResumeInputSchema = z.strictObject({ payload: z.json().optional() });

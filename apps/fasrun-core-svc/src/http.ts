@@ -40,7 +40,9 @@ export function registerHostRoutes(server: FastifyInstance, logger: Logger, opti
       {
         reqId: request.reqId,
         method: request.method,
-        url: request.url.split('?')[0],
+        url: request.url.startsWith('/api/workflow/v1/waits/')
+          ? '/api/workflow/v1/waits/:waitToken/resume'
+          : request.url.split('?')[0],
         statusCode: reply.statusCode,
         responseTime: Math.round(reply.elapsedTime),
       },

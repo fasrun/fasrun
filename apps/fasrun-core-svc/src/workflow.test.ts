@@ -62,6 +62,18 @@ it('binds workflow and legacy extension points to the host engine and protects r
   for (const feature of features) backend.add(feature);
   await backend.start();
   try {
+    const protectedRoutes =
+      backend.routes?.filter(
+        (r) =>
+          r.method !== 'HEAD' && r.url.startsWith('/api/workflow/v1/') && r.auth?.permission === 'automation.manage',
+      ) ?? [];
+    expect(protectedRoutes).toHaveLength(11);
+    const denied = await backend.server.inject({
+      method: 'GET',
+      url: '/api/workflow/v1/definitions',
+      headers: { authorization: 'Bearer test' },
+    });
+    expect(denied.statusCode).toBe(403);
     for (const path of ['status', 'catalog/steps', 'catalog/conditions', 'catalog/triggers']) {
       const url = '/api/workflow/v1/' + path;
       expect(backend.routes?.find((route) => route.url === url)?.auth).toMatchObject({
@@ -73,7 +85,9 @@ it('binds workflow and legacy extension points to the host engine and protects r
       expect(response.statusCode).toBe(200);
       expect(response.body).not.toContain('private');
       if (path === 'catalog/steps') {
-        expect(response.body).toContain('spec.validate');
+        const { items } = response.json<{ items: { key: string; supportsDryRun: boolean }[] }>();
+        expect(items.find((step) => step.key === 'spec.validate')?.supportsDryRun).toBe(true);
+        expect(items.find((step) => step.key === 'spec.open_pr')?.supportsDryRun).toBe(false);
         expect(response.body).toContain('echo');
       }
       if (path === 'catalog/triggers') expect(response.body).toContain('ticket');

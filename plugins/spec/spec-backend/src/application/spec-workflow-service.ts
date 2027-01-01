@@ -603,6 +603,7 @@ export function registerSpecCatalogSteps(
       kind: 'system',
       description:
         'Validates drafted spec files via @fasrun/plugin-spec-common validateSpecs (blocks non-empty open questions).',
+      supportsDryRun: true,
       deterministic: true,
       requiredPermissions: ['spec.write'],
       execute(ctx) {

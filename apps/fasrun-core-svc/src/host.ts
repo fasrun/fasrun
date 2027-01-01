@@ -445,6 +445,7 @@ import { ExecutionEnvTemplateInputSchema, isPrivateIPv4 } from '@fasrun/plugin-e
 import { nodeLanListener } from './node-lan.js';
 import { createNodeEnrollment } from './node-enrollment.js';
 import { registerHostRoutes, withTimeout } from './http.js';
+import { createPostgresWorkflowRepository } from '@fasrun/plugin-workflow-backend';
 import { assemblePlugins } from './plugins.js';
 
 export const COMPONENT = 'core';
@@ -1001,7 +1002,22 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
         }),
       ]
     : undefined;
-  const { features, workflow } = assemblePlugins(options.plugins);
+  const workflowTeams = new WeakMap<FastifyRequest, Promise<Set<string>>>();
+  const { features, workflow } = assemblePlugins(options.plugins, {
+    repository: createPostgresWorkflowRepository(createDatabaseService(pool, 'workflow')),
+    audit,
+    async canAccess(request, team, permission) {
+      const p = request.fasrunPrincipal!;
+      if (!wrappedHostAuth?.authorize || p.orgId === PLATFORM_ORG_ID) return false;
+      let teams = workflowTeams.get(request);
+      if (!teams) {
+        teams = machineScope(request).then((scope) => new Set(scope.visibleIds));
+        workflowTeams.set(request, teams);
+      }
+      if (!(await teams).has(team)) return false;
+      return (await wrappedHostAuth.authorize({ principal: p, permission, scopeType: 'team', scopeId: team })).allowed;
+    },
+  });
   const assembled = createBackend({
     component: COMPONENT,
     env,

@@ -200,6 +200,9 @@
       "path": "plugins/workflow/workflow-node"
     },
     {
+      "path": "plugins/workflow/workflow-react"
+    },
+    {
       "path": "plugins/workflow/workflow-backend"
     }
   ]

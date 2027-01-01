@@ -84,3 +84,66 @@ describe('workflow contracts', () => {
     expect(WorkflowCommandSchema.safeParse({ type: 'pause', payload: 'extra' }).success).toBe(false);
   });
 });
+
+it('enforces every execution limit and rejects arbitrary node and debug payloads', async () => {
+  const { WorkflowGraphLimitsSchema, WorkflowNodeSchema, SingleNodeDebugInputSchema, VariableSelectorSchema } =
+    await import('./index.js');
+  expect(WorkflowGraphLimitsSchema.parse({})).toEqual({
+    maxSteps: 100,
+    maxLoopIterations: 10,
+    maxParallelBranches: 8,
+    timeoutSec: 300,
+  });
+  for (const [k, max] of Object.entries({
+    maxSteps: 500,
+    maxLoopIterations: 50,
+    maxParallelBranches: 20,
+    timeoutSec: 3600,
+  })) {
+    expect(WorkflowGraphLimitsSchema.safeParse({ [k]: max + 1 }).success).toBe(false);
+    expect(WorkflowGraphLimitsSchema.safeParse({ [k]: 0 }).success).toBe(false);
+  }
+  expect(WorkflowNodeSchema.safeParse({ ...step, kind: 'step', script: 'bad' }).success).toBe(false);
+  expect(SingleNodeDebugInputSchema.safeParse({ nodeId: 'x', dryRun: false }).success).toBe(false);
+  expect(VariableSelectorSchema.safeParse({ scope: 'node', key: 'x' }).success).toBe(false);
+});
+
+it('layers conditional targets and input edges, rejects cycles and dangling references', async () => {
+  const { ExecutableGraphSchema, graphLayers, bodies } = await import('./index.js');
+  const task = { ...step, kind: 'step' };
+  const parallel = { kind: 'parallel', id: 'group', branches: [['a'], ['b']] };
+  const iteration = {
+    kind: 'iteration',
+    id: 'iterator',
+    body: ['c'],
+    source: { scope: 'input', key: 'items' },
+    output: { scope: 'node', nodeId: 'c', key: 'out' },
+  };
+  const [group, each] = ExecutableGraphSchema.parse({ nodes: [parallel, iteration] }).nodes;
+  expect(bodies(group!)).toEqual([['a'], ['b']]);
+  expect(bodies(each!)).toEqual([['c']]);
+  const branch = {
+    kind: 'branch',
+    id: 'test',
+    trueTarget: 'a',
+    falseTarget: 'b',
+    condition: { must: [{ condition: 'ok' }] },
+  };
+  const nodes = ExecutableGraphSchema.parse({
+    nodes: [
+      { ...task, id: 'fallback' },
+      { ...task, id: 'b' },
+      { ...task, id: 'end', inputs: { v: { scope: 'node', nodeId: 'a', key: 'x' } } },
+      { ...task, id: 'a', errorStrategy: { mode: 'fail_branch', targetStepId: 'fallback' } },
+      branch,
+    ],
+  }).nodes;
+  expect(graphLayers(nodes).map((layer) => layer.map((n) => n.id))).toEqual([
+    ['test'],
+    ['b', 'a'],
+    ['fallback', 'end'],
+  ]);
+  expect(() => graphLayers(nodes.slice(1))).toThrow();
+  expect(() => graphLayers([...nodes, nodes[0]!])).toThrow();
+  expect(() => graphLayers(ExecutableGraphSchema.parse({ nodes: [{ ...task, dependsOn: ['a'] }] }).nodes)).toThrow();
+});

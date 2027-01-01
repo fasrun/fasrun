@@ -1,0 +1,37 @@
+{
+  "name": "@fasrun/plugin-workflow-react",
+  "version": "0.0.0",
+  "description": "Accessible workflow graph and execution replay components",
+  "license": "Apache-2.0",
+  "type": "module",
+  "exports": {
+    ".": {
+      "@fasrun/source": "./src/index.ts",
+      "types": "./dist/index.d.mts",
+      "default": "./dist/index.mjs"
+    }
+  },
+  "files": [
+    "dist"
+  ],
+  "scripts": {
+    "build": "tsdown",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "@fasrun/plugin-workflow-common": "workspace:*",
+    "@fasrun/ui": "workspace:*",
+    "react": "19.3.1",
+    "lucide-react": "1.87.0"
+  },
+  "devDependencies": {
+    "@types/node": "24.19.2",
+    "@types/react": "19.3.0",
+    "@types/react-dom": "19.3.0",
+    "axe-core": "4.14.1",
+    "happy-dom": "21.0.4",
+    "react-dom": "19.3.1",
+    "tsdown": "0.23.5",
+    "vitest": "4.1.12"
+  }
+}

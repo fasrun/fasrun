@@ -1,3 +1,4 @@
+import { registerWorkflowRoutes, type RouteOptions } from '../application/routes.js';
 import { coreServices, createBackendPlugin } from '@fasrun/backend-plugin-api';
 import {
   createConditionCatalogRegistry,
@@ -22,7 +23,7 @@ const readOnly = {
   },
 } as const;
 
-export function createWorkflowPlugin(catalogs?: ReturnType<typeof createWorkflowCatalogs>) {
+export function createWorkflowPlugin(catalogs?: ReturnType<typeof createWorkflowCatalogs>, options: RouteOptions = {}) {
   return createBackendPlugin({
     pluginId: 'workflow',
     register(env) {
@@ -31,14 +32,23 @@ export function createWorkflowPlugin(catalogs?: ReturnType<typeof createWorkflow
       env.registerExtensionPoint(workflowConditionCatalogExtensionPoint, conditionCatalog);
       env.registerExtensionPoint(workflowTriggerExtensionPoint, triggers);
       env.registerInit({
-        deps: { router: coreServices.httpRouter },
-        init({ router }) {
+        deps: { router: coreServices.httpRouter, audit: coreServices.audit },
+        init({ router, audit }) {
           router.use((app) => {
+            registerWorkflowRoutes(
+              app,
+              { stepCatalog, conditionCatalog },
+              { ...options, audit: options.audit ?? audit },
+            );
             app.get('/status', readOnly, () => ({ plugin: 'workflow', status: 'ok' }));
             app.get('/catalog/steps', readOnly, () => ({
-              items: stepCatalog
-                .listSteps()
-                .map((step) => ({ key: step.key, version: step.version, kind: step.kind, resumable: !!step.resume })),
+              items: stepCatalog.listSteps().map((step) => ({
+                key: step.key,
+                version: step.version,
+                kind: step.kind,
+                resumable: !!step.resume,
+                supportsDryRun: step.supportsDryRun === true,
+              })),
             }));
             app.get('/catalog/conditions', readOnly, () => ({
               items: conditionCatalog.listConditions().map(({ key, version }) => ({ key, version })),

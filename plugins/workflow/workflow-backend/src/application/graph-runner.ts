@@ -1,0 +1,281 @@
+import { setTimeout as delay } from 'node:timers/promises';
+import { newId, type DataLabels } from '@fasrun/contracts-core';
+import {
+  WorkflowDefinitionSchema,
+  WorkflowGraphEventSchema,
+  WorkflowCommandSchema,
+  SingleNodeDebugInputSchema,
+  SingleNodeDebugResultSchema,
+  type WorkflowGraphEvent,
+  type WorkflowDefinition,
+  type WorkflowNodeExecution,
+  type WorkflowCommand,
+  type SingleNodeDebugInput,
+} from '@fasrun/plugin-workflow-common';
+import {
+  createMemoryWorkflowRepository,
+  invalid,
+  conflict,
+  missing,
+  digest,
+  type Run,
+  type WorkflowRepository,
+} from '../infrastructure/repository.js';
+import { traverse, Stop, type Journal, type Cursor, type Resume } from './traversal.js';
+import { requiresPermissions, validateGraph, type Catalogs } from './validate.js';
+import type { Values } from './tainted-variable-pool.js';
+
+export interface Session {
+  definition: WorkflowDefinition;
+  inputs: Values;
+  labels: Record<string, DataLabels>;
+  started: number;
+  deadline: number;
+  steps: number;
+  halted?: boolean;
+  used: string[];
+  // Path includes branch/iteration indices. Only completed instructions are replayed from this journal.
+  cursor?: Cursor;
+  journal: Record<string, Journal>;
+}
+interface Request {
+  orgId: string;
+  actorId: string;
+  definition: WorkflowDefinition;
+  inputs?: Values;
+  labels?: Record<string, DataLabels>;
+}
+type Listener = (event: WorkflowGraphEvent) => void;
+export function createGraphRunner(options: Catalogs & { repository?: WorkflowRepository; now?: () => number }) {
+  const repository = options.repository ?? createMemoryWorkflowRepository(),
+    now = options.now ?? Date.now;
+  const listeners = new Set<Listener>();
+  const controllers = new Map<string, AbortController>();
+  function publish(event: unknown) {
+    const parsed = Object.freeze(WorkflowGraphEventSchema.parse(event));
+    for (const listener of listeners)
+      void Promise.resolve()
+        .then(() => listener(parsed))
+        .catch(() => undefined);
+  }
+  function validate(def: WorkflowDefinition) {
+    return validateGraph(def, options);
+  }
+  async function drive(run: Run, state: Session, resume?: Resume, debug?: WorkflowNodeExecution[]) {
+    const { id: runId, orgId } = run;
+    const emit = (event: object) => {
+      if (!debug) publish({ ...event, orgId, runId, at: new Date(now()).toISOString() });
+    };
+    const ctrl = new AbortController();
+    controllers.set(runId, ctrl);
+    const timer = setTimeout(() => ctrl.abort(), Math.max(0, state.deadline - now()));
+    const check = () => {
+      if (ctrl.signal.aborted || now() >= state.deadline || state.halted) throw new Stop();
+    };
+    async function guard() {
+      check();
+      if (debug) return;
+      for (;;) {
+        const current = await repository.run(orgId, runId);
+        check();
+        if (!current || current.commandState === 'aborted') throw new Stop();
+        if (current.commandState !== 'paused') return;
+        await delay(30);
+        check();
+      }
+    }
+    async function bounded<T>(operation: Promise<T>) {
+      let stop: () => void;
+      const interrupted = new Promise<never>((_, reject) => {
+        stop = () => reject(new Stop());
+        ctrl.signal.addEventListener('abort', stop, { once: true });
+        if (ctrl.signal.aborted) stop();
+      });
+      try {
+        return await Promise.race([operation, interrupted]);
+      } finally {
+        ctrl.signal.removeEventListener('abort', stop!);
+      }
+    }
+    try {
+      if (!resume) emit({ type: 'run_started' });
+      let result: Awaited<ReturnType<typeof traverse>> | undefined;
+      try {
+        result = await traverse({
+          ...options,
+          run,
+          state,
+          now,
+          guard,
+          bounded,
+          emit,
+          ...(resume ? { resume } : {}),
+          debug: !!debug,
+          append: async (node) => {
+            if (debug) debug.push(node);
+            else await repository.append(run, node);
+          },
+        });
+        await guard();
+        run.status = result.status;
+      } catch {
+        run.status = 'failed';
+      }
+      run.durationMs = Math.max(0, now() - state.started);
+      run.summary = { ...run.summary, steps: state.steps };
+      if (!debug) {
+        const current = await repository.run(orgId, runId);
+        if (current?.status === 'aborted') run.status = 'aborted';
+        else {
+          const waits =
+            run.status === 'waiting' ? Object.values(state.journal).flatMap((j) => (j.wait ? [j.wait] : [])) : [];
+          try {
+            await repository.settle(run, waits, state);
+          } catch (error) {
+            if (!waits.length) throw error;
+            run.status = 'failed';
+            await repository.settle(run, [], state);
+          }
+        }
+      }
+      if (run.status !== 'waiting') emit({ type: 'run_finished', status: run.status });
+      return { run, waitTokens: run.status === 'waiting' ? result!.issued : [], pool: result?.pool };
+    } finally {
+      clearTimeout(timer);
+      controllers.delete(runId);
+    }
+  }
+  async function start(request: Request, debug?: WorkflowNodeExecution[]) {
+    const definition = WorkflowDefinitionSchema.parse(structuredClone(request.definition));
+    if ('orgId' in request.definition && request.definition.orgId !== request.orgId) throw missing();
+    validate(definition);
+    if (!debug && definition.status !== 'published') throw invalid();
+    const started = now();
+    const state: Session = {
+      definition,
+      inputs: structuredClone(request.inputs ?? {}),
+      labels: structuredClone(request.labels ?? {}),
+      started,
+      deadline: started + definition.limits.timeoutSec * 1000,
+      steps: 0,
+      used: [],
+      journal: {},
+    };
+    const run: Run = {
+      id: newId('wfr'),
+      orgId: request.orgId,
+      teamId: definition.teamId,
+      definitionId: definition.id,
+      definitionVersion: definition.version,
+      status: 'running',
+      triggerKind: 'manual',
+      commandState: 'running',
+      createdBy: request.actorId,
+      durationMs: 0,
+      summary: { steps: 0, permissions: Array.from(requiresPermissions(definition.graph.nodes, options)) },
+    };
+    if (!debug) await repository.create(run);
+    return { run: structuredClone(run), completion: drive(run, state, undefined, debug) };
+  }
+  async function resumeWait(org: string, token: string, payload: unknown, actorId: string) {
+    if (!actorId.trim()) throw invalid();
+    const hash = digest(org, token);
+    const run = await repository.lookup(org, hash);
+    if (!run) throw missing();
+    const state = await repository.claim(org, hash, now());
+    run.status = 'running';
+    return drive(run, state, { token, payload, actorId });
+  }
+  async function sendCommand(org: string, id: string, raw: WorkflowCommand, actorId: string) {
+    const c = WorkflowCommandSchema.parse(raw);
+    const run = await repository.run(org, id);
+    if (!run) throw missing();
+    if (run.status === 'aborted' && c.type === 'abort') return { run, waitTokens: [] };
+    if (!['running', 'waiting'].includes(run.status)) throw conflict();
+    if (c.type === 'resume' && c.waitToken && (await repository.lookup(org, digest(org, c.waitToken)))?.id !== id)
+      throw conflict();
+    const command = c.type === 'pause' ? 'paused' : c.type === 'abort' ? 'aborted' : 'running';
+    await repository.command(org, id, command);
+    if (command === 'aborted') {
+      if (run.status === 'waiting')
+        publish({ type: 'run_finished', status: 'aborted', orgId: org, runId: id, at: new Date(now()).toISOString() });
+      controllers.get(id)?.abort();
+    }
+    if (c.type === 'resume' && c.waitToken) return resumeWait(org, c.waitToken, c.payload, actorId);
+    return { run: (await repository.run(org, id))!, waitTokens: [] };
+  }
+  async function debugSingleNode(
+    orgId: string,
+    input: SingleNodeDebugInput,
+    definition?: WorkflowDefinition,
+    actorId = 'debug',
+  ) {
+    const data = SingleNodeDebugInputSchema.parse(input);
+    const def =
+      definition ?? (await repository.definitions(orgId)).find((d) => d.graph.nodes.some((n) => n.id === data.nodeId));
+    if (!def || ('orgId' in def && def.orgId !== orgId)) throw missing();
+    const n = def.graph.nodes.find((n) => n.id === data.nodeId);
+    if (!n) throw missing();
+    const inputs = Object.fromEntries(
+      Object.keys({ ...data.mockVariables, ...n.inputs }).map((k) => [k, { scope: 'input' as const, key: k }]),
+    );
+    const records: WorkflowNodeExecution[] = [];
+    if (n.kind !== 'step') {
+      const { previewControl } = await import('./preview.js');
+      return previewControl(n, data, options, def.limits);
+    }
+    const isolated = {
+      id: def.id,
+      version: def.version,
+      teamId: def.teamId,
+      name: def.name,
+      status: def.status,
+      limits: def.limits,
+      graph: {
+        nodes: [
+          { kind: n.kind, id: n.id, catalogKey: n.catalogKey, catalogVersion: n.catalogVersion, inputs, dependsOn: [] },
+        ],
+      },
+    };
+    const job = await start(
+      {
+        orgId,
+        actorId,
+        definition: isolated,
+        inputs: data.mockVariables,
+        labels: data.mockLabels as Record<string, DataLabels>,
+      },
+      records,
+    );
+    await job.completion;
+    const node = records[0];
+    if (!node) throw invalid();
+    return SingleNodeDebugResultSchema.parse({
+      nodeId: n.id,
+      status: node.status,
+      dryRun: true,
+      tainted: node.tainted,
+      outputsSummary: node.outputsSummary,
+      errorCode: node.errorCode,
+      errorKind: node.errorKind,
+    });
+  }
+  return {
+    repository,
+    validate,
+    start,
+    async run(request: Request) {
+      return (await start(request)).completion;
+    },
+    resumeWait,
+    sendCommand,
+    debugSingleNode,
+    subscribeEvents(listener: Listener) {
+      listeners.add(listener);
+      return () => {
+        listeners.delete(listener);
+      };
+    },
+  };
+}
+export type GraphRunner = ReturnType<typeof createGraphRunner>;

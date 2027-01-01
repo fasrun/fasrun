@@ -2,7 +2,12 @@ import { createServiceFactory, type BackendFeature } from '@fasrun/backend-plugi
 import { connectStorePlugin } from '@fasrun/plugin-connect-backend';
 import { specOrchestrationStepsModule } from '@fasrun/plugin-spec-backend';
 import { createOrchestrationPlugin } from '@fasrun/plugin-orchestration-backend';
-import { createWorkflowCatalogs, createWorkflowEngine, createWorkflowPlugin } from '@fasrun/plugin-workflow-backend';
+import {
+  type WorkflowRouteOptions,
+  createWorkflowCatalogs,
+  createWorkflowEngine,
+  createWorkflowPlugin,
+} from '@fasrun/plugin-workflow-backend';
 import { workflowEngineServiceRef } from '@fasrun/plugin-workflow-node';
 // The two marked blocks are maintained by `fasrun plugin new` (SF-1 D-6); keep other code outside them.
 // fasrun:plugins:begin
@@ -35,12 +40,12 @@ export const plugins: readonly BackendFeature[] = [
 ];
 
 // Bind both generations of extension points and the root service to this host only.
-export function assemblePlugins(features: readonly BackendFeature[] = plugins) {
+export function assemblePlugins(features: readonly BackendFeature[] = plugins, options: WorkflowRouteOptions = {}) {
   const catalogs = createWorkflowCatalogs();
   return {
     features: features.map((feature) => {
       if (feature === orchestrationPlugin) return createOrchestrationPlugin(catalogs);
-      if (feature === workflowPlugin) return createWorkflowPlugin(catalogs);
+      if (feature === workflowPlugin) return createWorkflowPlugin(catalogs, options);
       return feature;
     }),
     workflow: createServiceFactory({

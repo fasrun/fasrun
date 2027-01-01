@@ -37,7 +37,7 @@ const conflict = (message: string) => new FasrunError(ErrorCodes.CONFLICT, messa
 const key = (orgId: string, id: string) => JSON.stringify([orgId, id]);
 const tokenKey = (orgId: string, token: string) => sha256Hex(new TextEncoder().encode(key(orgId, token)));
 
-function classify(error: unknown): WorkflowFailure {
+export function classify(error: unknown): WorkflowFailure {
   const transient =
     isFasrunError(error, ErrorCodes.UPSTREAM_UNAVAILABLE) ||
     (error instanceof Error &&

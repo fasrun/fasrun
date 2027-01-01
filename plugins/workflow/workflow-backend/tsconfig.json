@@ -4,17 +4,10 @@
     "outDir": "dist/tsc",
     "rootDir": ".",
     "emitDeclarationOnly": true,
-    "types": [
-      "node"
-    ],
-    "customConditions": [
-      "@fasrun/source"
-    ]
+    "types": ["node"],
+    "customConditions": ["@fasrun/source"]
   },
-  "include": [
-    "src/**/*.ts",
-    "vitest.config.ts"
-  ],
+  "include": ["src/**/*.ts", "vitest.config.ts", "drizzle.config.ts"],
   "references": [
     {
       "path": "../../../packages/contracts-core"
@@ -27,6 +20,12 @@
     },
     {
       "path": "../workflow-node"
+    },
+    {
+      "path": "../../../packages/backend-defaults"
+    },
+    {
+      "path": "../../../packages/test-utils"
     }
   ]
 }

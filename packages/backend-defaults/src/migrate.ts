@@ -23,6 +23,7 @@ export const DEFAULT_PLUGIN_ORDER = [
   'insight',
   'entry',
   'connect',
+  'workflow',
 ] as const;
 
 const IDENTIFIER_RE = /^[a-z][a-z0-9_]*$/;
