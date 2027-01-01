@@ -200,6 +200,28 @@ describe('TC-UI-010 · R-entry-011.S1/S2', () => {
     }
   });
 
+  it('uses shared tooltips for the search command and the sidebar shortcut', () => {
+    const { container, find, unmount } = mount({ previewSlot: true, initialPath: '/about' });
+    try {
+      for (const [testId, label, placement] of [
+        ['topbar-search-trigger', '全局搜索与命令 ⌘K', 'bottom'],
+        ['sidebar-toggle', '收起侧栏 ⌘\\', 'right'],
+      ] as const) {
+        const button = find(testId)!;
+        act(() => button.focus());
+        const tip = container.querySelector<HTMLElement>('.fr-tooltip[role=tooltip]')!;
+        expect(tip.textContent).toBe(label);
+        expect(tip.dataset.placement).toBe(placement);
+        expect(button.getAttribute('aria-describedby')).toBe(tip.id);
+        key('Escape');
+        expect(container.querySelector('[role=tooltip]')).toBeNull();
+        expect(button.hasAttribute('aria-describedby')).toBe(false);
+      }
+    } finally {
+      unmount();
+    }
+  });
+
   it('shows expanded navigation tips only for clipped labels', () => {
     const { find, container, unmount } = mount();
     try {

@@ -663,33 +663,6 @@
   background: var(--brand-50);
   box-shadow: var(--fasrun-shadow-overflow);
 }
-.fr-shell .edge-tooltip {
-  position: absolute;
-  left: calc(100% + 10px);
-  top: 50%;
-  transform: translateY(-50%) translateX(-4px);
-  background: var(--bg-dark);
-  color: var(--fasrun-color-on-dark);
-  border-radius: var(--fasrun-radius, 3px);
-  padding: 5px 9px;
-  box-shadow: var(--shadow-dark);
-  display: inline-flex;
-  align-items: center;
-  gap: 7px;
-  white-space: nowrap;
-  font-size: 12px;
-  font-weight: 500;
-  opacity: 0;
-  pointer-events: none;
-  transition:
-    opacity var(--dur-fast) var(--ease),
-    transform var(--dur-fast) var(--ease);
-}
-.fr-shell .sidebar-edge-wrap:hover .edge-tooltip,
-.fr-shell .sidebar-edge-btn:focus-visible + .edge-tooltip {
-  opacity: 1;
-  transform: translateY(-50%) translateX(0);
-}
 .fr-shell .dark-kbd {
   font-family: var(--font-mono);
   font-size: 10.5px;
@@ -990,32 +963,6 @@
 }
 .fr-shell .fr-content > :is(.repo-page, .c9-connectors, .ins-costs, .ins-activity) {
   min-height: 0;
-}
-.fr-shell .fr-tip {
-  position: fixed;
-  z-index: var(--fasrun-z-dropdown);
-  pointer-events: none;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  max-width: calc(100vw - 16px);
-  box-sizing: border-box;
-  background: var(--bg-dark);
-  color: var(--fasrun-color-on-dark);
-  font-size: 12px;
-  line-height: 18px;
-  padding: 5px 9px;
-  border-radius: var(--fasrun-radius, 3px);
-  box-shadow: var(--shadow-dark);
-  animation: fr-tip-in 120ms var(--ease);
-}
-@keyframes fr-tip-in {
-  from {
-    opacity: 0;
-  }
-  to {
-    opacity: 1;
-  }
 }
 .fr-shell .fr-split[data-shell-tip] > button:disabled {
   pointer-events: none;

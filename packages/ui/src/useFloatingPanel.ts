@@ -10,11 +10,12 @@ export function useFloatingPanel(
   alignStart = false,
   autoAdjustOverflow = true,
   arrowPointAtCenter = false,
+  anchorElement?: HTMLElement,
 ) {
   const anchor = useRef<HTMLSpanElement>(null);
   const panel = useRef<HTMLSpanElement>(null);
   useLayoutEffect(() => {
-    const trigger = anchor.current,
+    const trigger = anchorElement ?? anchor.current,
       box = panel.current;
     if (!open || !trigger || !box) return;
     if (box.showPopover && !box.matches(':popover-open')) box.showPopover();
@@ -72,6 +73,6 @@ export function useFloatingPanel(
       window.removeEventListener('resize', position);
       window.removeEventListener('scroll', position, true);
     };
-  }, [open, placement, alignStart, autoAdjustOverflow, arrowPointAtCenter]);
+  }, [open, placement, alignStart, autoAdjustOverflow, arrowPointAtCenter, anchorElement]);
   return { anchor, panel };
 }

@@ -15,7 +15,9 @@ import { useFloatingPanel, type FloatingPlacement } from './useFloatingPanel.js'
 
 type TooltipTrigger = 'hover' | 'focus' | 'click';
 export interface TooltipProps {
-  children: ReactNode;
+  children?: ReactNode;
+  /** External trigger for controlled, delegated hints in dense toolbars and lists. */
+  anchorElement?: HTMLElement;
   content?: ReactNode;
   title?: ReactNode;
   description?: ReactNode;
@@ -41,6 +43,7 @@ export interface TooltipProps {
 }
 export function Tooltip({
   children,
+  anchorElement,
   title,
   description,
   className,
@@ -72,10 +75,33 @@ export function Tooltip({
   const resolveContainer = getPopupContainer ?? config.getPopupContainer;
   const [container, setContainer] = useState<HTMLElement>();
   const ready = visible && (!resolveContainer || !!container);
-  const { anchor, panel } = useFloatingPanel(ready, placement, false, autoAdjustOverflow, arrowPointAtCenter);
+  const { anchor, panel } = useFloatingPanel(
+    ready,
+    placement,
+    false,
+    autoAdjustOverflow,
+    arrowPointAtCenter,
+    anchorElement,
+  );
   useLayoutEffect(() => {
-    setContainer(visible && anchor.current ? resolveContainer?.(anchor.current) : undefined);
-  }, [visible, resolveContainer, anchor]);
+    const target = anchorElement ?? anchor.current;
+    setContainer(visible && target ? resolveContainer?.(target) : undefined);
+  }, [visible, resolveContainer, anchor, anchorElement]);
+  useLayoutEffect(() => {
+    if (!ready || !anchorElement) return;
+    const attr = 'aria-describedby';
+    const previous = anchorElement.getAttribute(attr);
+    anchorElement.setAttribute(attr, [previous, id].filter(Boolean).join(' '));
+    return () => {
+      const remaining = anchorElement
+        .getAttribute(attr)
+        ?.split(/\s+/)
+        .filter((part) => part !== id)
+        .join(' ');
+      if (remaining) anchorElement.setAttribute(attr, remaining);
+      else anchorElement.removeAttribute(attr);
+    };
+  }, [ready, anchorElement, id]);
   const timer = useRef<number | undefined>(undefined);
   const hovered = useRef(false),
     focused = useRef(false);
@@ -97,7 +123,8 @@ export function Tooltip({
       if (e.key === 'Escape') request(false);
     }
     function outside(e: Event) {
-      if (!anchor.current?.contains(e.target as Node) && !panel.current?.contains(e.target as Node)) request(false);
+      if (!(anchorElement ?? anchor.current)?.contains(e.target as Node) && !panel.current?.contains(e.target as Node))
+        request(false);
     }
     document.addEventListener('keydown', escape);
     if (click) {
@@ -109,7 +136,7 @@ export function Tooltip({
       document.removeEventListener('pointerdown', outside, true);
       document.removeEventListener('focusin', outside, true);
     };
-  }, [visible, open, onOpenChange, click, anchor, panel]);
+  }, [visible, open, onOpenChange, click, anchor, panel, anchorElement]);
 
   const child = isValidElement<{ 'aria-describedby'?: string; disabled?: boolean }>(children);
   const focusAnchor = !child || children.props.disabled;
@@ -130,6 +157,8 @@ export function Tooltip({
       </span>
     </span>
   );
+  const popup = container ? createPortal(hint, container) : hint;
+  if (anchorElement) return popup;
   return (
     <span
       className={['fr-tooltip-anchor', className].filter(Boolean).join(' ')}
@@ -171,7 +200,7 @@ export function Tooltip({
             'aria-describedby': [children.props['aria-describedby'], id].filter(Boolean).join(' '),
           })
         : children}
-      {container ? createPortal(hint, container) : hint}
+      {popup}
     </span>
   );
 }

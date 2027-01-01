@@ -160,6 +160,7 @@ import {
   Menu,
   Search,
   ShellIcon,
+  Tooltip,
   UiSpecimenPage,
   type ResolvedTheme,
 } from '@fasrun/ui';
@@ -618,7 +619,7 @@ function Workspace({
     toast,
     navigateOnNotificationClick,
   );
-  const [tip, setTip] = useState<{ text: string; x: number; y: number } | null>(null);
+  const [tip, setTip] = useState<{ text: string; anchor: HTMLElement; placement: 'right' | 'bottom' } | null>(null);
   useEffect(() => {
     const clear = () => setTip(null);
     window.addEventListener('resize', clear);
@@ -2974,15 +2975,12 @@ function Workspace({
     const anchor = event.target.closest<HTMLElement>('[data-shell-tip]');
     const text = anchor?.dataset.shellTip;
     if (!anchor || !text || anchor.contains(event.relatedTarget instanceof Node ? event.relatedTarget : null)) return;
-    const r = anchor.getBoundingClientRect();
     const side = !!anchor.closest('.sidebar');
     if (side && !mini && anchor.hasAttribute('data-tip-on-overflow')) {
       const label = anchor.querySelector('.nav-item-label, .fr-footer-label');
       if (label && label.scrollWidth <= label.clientWidth) return;
     }
-    const x = side ? r.right + 5 : r.left + r.width / 2 - 50;
-    const y = side ? r.top + r.height / 2 - 14 : r.bottom + 8;
-    setTip({ text, x: Math.max(8, Math.min(innerWidth - 160, x)), y: y + 28 > innerHeight ? r.top - 36 : y });
+    setTip({ text, anchor, placement: side ? 'right' : 'bottom' });
   }
   function hideTip(event: React.MouseEvent | React.FocusEvent) {
     if (!(event.target instanceof Element)) return;
@@ -3209,6 +3207,7 @@ function Workspace({
             type="button"
             className="sidebar-edge-btn"
             data-testid="sidebar-toggle"
+            data-shell-tip={(mini ? msg('展开侧栏') : msg('收起侧栏')) + ' ⌘\\'}
             aria-label={mini ? msg('展开侧栏') : msg('收起侧栏')}
             aria-expanded={!mini}
             onClick={() => {
@@ -3218,7 +3217,6 @@ function Workspace({
           >
             {mini ? <ChevronRight size={14} /> : <ChevronLeft size={14} />}
           </button>
-          <span className="edge-tooltip">{mini ? msg('展开侧栏') : msg('收起侧栏')} ⌘\</span>
         </div>
       )}
       <div className="sidebar-shortcuts" data-testid="sidebar-shortcuts">
@@ -3746,9 +3744,14 @@ function Workspace({
                 </SlideOverDrawer>
               )}
           {tip && !commandPaletteOpen && !dialog && !shortcuts && !panel && (
-            <span role="tooltip" className="fr-tip" style={{ top: tip.y, left: tip.x }}>
-              {tip.text}
-            </span>
+            <Tooltip
+              anchorElement={tip.anchor}
+              title={tip.text}
+              placement={tip.placement}
+              open
+              enterable={false}
+              onOpenChange={() => setTip(null)}
+            />
           )}
           <div className="fr-body">
             <TopProgressBar active={shell.busy} />
