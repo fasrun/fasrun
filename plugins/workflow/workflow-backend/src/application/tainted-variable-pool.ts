@@ -19,7 +19,12 @@ export function combineLabels(labels: readonly DataLabels[]): DataLabels {
     excluded: labels.some((l) => l.excluded === true),
     ...(scope === undefined ? {} : { readScope: scope }),
     ...(labels.some((l) => l.tags)
-      ? { tags: Object.fromEntries(labels.flatMap((l) => Object.entries(l.tags ?? {}))) }
+      ? {
+          tags: {
+            ...Object.fromEntries(labels.flatMap((l) => Object.entries(l.tags ?? {}))),
+            ...(labels.some((l) => l.tags?.secret_material === 'true') ? { secret_material: 'true' } : {}),
+          },
+        }
       : {}),
   };
 }

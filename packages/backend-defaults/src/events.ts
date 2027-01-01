@@ -10,9 +10,10 @@ export interface DomainEventRecord {
   attempts: number;
   nextAttemptAt: string;
   dead: boolean;
+  lastError?: string | null;
   leaseVersion?: number;
 }
-// Durable adapters must enforce uniqueness on eventId and lease rows when polling concurrently.
+// Durable adapters must enforce uniqueness on (orgId, eventId) and lease rows when polling concurrently.
 export interface DomainEventOutboxStore {
   enqueue(event: DomainEventRecord): Promise<void | boolean>;
   listPending(
@@ -125,7 +126,8 @@ export function createEventsService(options: CreateEventsServiceOptions = {}): D
 
     async publish(topic: string, payload: unknown, publishOptions?: PublishEventOptions): Promise<void> {
       const eventId = publishOptions?.eventId ?? newId('evt');
-      if (!remember(eventId)) return;
+      const dedupeKey = JSON.stringify([publishOptions?.orgId, eventId]);
+      if (!remember(dedupeKey)) return;
 
       const meta: EventMeta = {
         eventId,
@@ -139,7 +141,7 @@ export function createEventsService(options: CreateEventsServiceOptions = {}): D
         try {
           if ((await store.enqueue(event)) === false) return;
         } catch (error) {
-          seen.delete(eventId);
+          seen.delete(dedupeKey);
           throw error;
         }
       }

@@ -15,6 +15,7 @@ function record(row: typeof t.$inferSelect): DomainEventRecord {
     payload: row.payloadJson,
     attempts: row.attempts,
     dead: row.status === 'dead',
+    lastError: row.lastError ? 'delivery_failed' : null,
     leaseVersion: row.version,
     nextAttemptAt: row.nextAttemptAt.toISOString(),
   };
@@ -62,7 +63,7 @@ export function createPostgresDomainEventOutboxStore(db: OrgScopedDatabaseServic
             payloadJson: sql`${JSON.stringify(applyFieldRedaction(event.payload, ['secret_material']) ?? null)}::jsonb`,
             nextAttemptAt: new Date(Date.parse(event.nextAttemptAt) + leaseMs),
           })
-          .onConflictDoNothing({ target: t.eventId })
+          .onConflictDoNothing({ target: [t.orgId, t.eventId] })
           .returning({ version: t.version }),
       );
       if (!added[0]) return false;

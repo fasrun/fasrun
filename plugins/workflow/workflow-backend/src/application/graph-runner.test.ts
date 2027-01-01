@@ -3,6 +3,7 @@ import { newId, type DataLabels } from '@fasrun/contracts-core';
 import { WorkflowDefinitionSchema, type WorkflowGraphEvent } from '@fasrun/plugin-workflow-common';
 import type { StepExecutionContext } from '@fasrun/plugin-workflow-node';
 import { createWorkflowCatalogs } from '../starter/plugin.js';
+import { checkpointState } from '../infrastructure/repository.js';
 import { createGraphRunner } from './graph-runner.js';
 import { TaintedVariablePool } from './tainted-variable-pool.js';
 const source = { scope: 'input', key: 'x' };
@@ -286,11 +287,7 @@ describe('tainted graph', () => {
   });
 });
 it('injects secrets only into step memory and never into journal outputs, summaries or events', async () => {
-  const { catalogs, request, calls } = setup(
-    [step('read', { inputs: { x: source } })],
-    {},
-    { x: '${{ secrets.KEY }}' },
-  );
+  const { catalogs, request, calls } = setup([step('read', { inputs: { x: { scope: 'env', key: 'secrets.KEY' } } })]);
   const runner = createGraphRunner({
     ...catalogs,
     resolveVariables: ({ teamId }) => {
@@ -306,4 +303,49 @@ it('injects secrets only into step memory and never into journal outputs, summar
   const nodes = await runner.repository.nodes(orgId, result.run.id);
   expect(nodes[0]).toMatchObject({ tainted: true, inputsSummary: '[REDACTED]', outputsSummary: '[REDACTED]' });
   expect(JSON.stringify([result, events, nodes])).not.toContain('TOP_PRIVATE');
+});
+it('never interpolates runtime input or upstream outputs, even when marked confirmed', async () => {
+  const x = '${{ secrets.API_KEY }}';
+  const { catalogs, request, calls } = setup(
+    [step('first', { inputs: { x: source } }), step('second', { inputs: { x: out('first') } })],
+    {},
+    { x },
+  );
+  const resolveVariables = vi.fn();
+  const runner = createGraphRunner({ ...catalogs, resolveVariables });
+  for (const trust of ['confirmed', 'untrusted'] as const) {
+    await runner.run({ ...request, labels: { x: { source: 'external', trust } } });
+  }
+  expect(calls.map((c) => c.inputs.x)).toEqual([x, x, x, x]);
+  expect(resolveVariables).not.toHaveBeenCalled();
+});
+it('masks secret-tainted state at every persisted checkpoint location', () => {
+  const labels = { ...label, tags: { secret_material: 'true' } };
+  const value = 'hidden-derived-output',
+    answer = { labels, outputs: { x: value } };
+  const state = {
+    labels: { x: labels },
+    inputs: { x: value },
+    cursor: { pool: [['x', { value, labels }]], choices: [['x', answer]] },
+    journal: { read: { done: answer } },
+  };
+  expect(JSON.stringify(checkpointState(state as never))).not.toContain(value);
+  expect(state.inputs.x).toBe(value);
+});
+it('does not recover derived secret material when a workflow resumes', async () => {
+  const { catalogs, execute, request, calls } = setup([
+    step('read', { inputs: { x: { scope: 'env', key: 'secrets.KEY' } } }),
+    step('wait', { inputs: { x: out('read') } }),
+    step('last', { inputs: { x: out('read'), ready: out('wait') } }),
+  ]);
+  execute.mockResolvedValueOnce({ outputs: { x: 'derived-private-value' } });
+  const runner = createGraphRunner({
+    ...catalogs,
+    resolveVariables: () => Promise.resolve({ resolved: { x: 'raw-secret' }, usedSecrets: ['raw-secret'] }),
+  });
+  expect((await runner.run(request)).run.status).toBe('waiting');
+  expect(calls[0]?.inputLabels.x?.tags?.secret_material).toBe('true');
+  expect((await runner.resumeWait(orgId, 'key-wait', true, 'member')).run.status).toBe('resolved');
+  expect(calls.at(-1)?.inputs.x).toBe('[REDACTED]');
+  expect(calls.at(-1)?.inputLabels.x?.tags?.secret_material).toBe('true');
 });

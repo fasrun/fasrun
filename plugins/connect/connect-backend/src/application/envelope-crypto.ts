@@ -1,6 +1,6 @@
 // AES-256-GCM envelope encryption for external integration credentials in fasrun-connect-svc (SF-5 T007, D-7, R-connect-001).
 // Master keys live ONLY in the connect gateway process (FASRUN_CONNECT_MASTER_KEY) and never enter PostgreSQL or fasrun-core-svc.
-import { createCipheriv, createDecipheriv, createHash, randomBytes } from 'node:crypto';
+import { createCipheriv, createDecipheriv, createHash, hkdfSync, randomBytes } from 'node:crypto';
 import { ErrorCodes, FasrunError } from '@fasrun/contracts-core';
 import type { EncryptedSecretEnvelopePayload, IntegrationSecretKind } from '@fasrun/plugin-connect-common';
 
@@ -75,11 +75,32 @@ export function computeSecretFingerprint(plaintext: string): string {
   return `sha256:${digest.slice(0, 16)}`;
 }
 
+// No fallback to the integration key. Legacy envelopes must be re-sealed by their owner.
+const runtimeDomain = 'fasrun.connect.runtime_variable.v1';
+function wrappingKey(master: Buffer, runtime: boolean) {
+  return runtime ? Buffer.from(hkdfSync('sha256', master, Buffer.alloc(0), runtimeDomain, KEY_BYTES)) : master;
+}
+export function sealRuntimeEnvelope(keyring: MasterKeyring, value: string) {
+  return encrypt(keyring, 'app_secret', value, true);
+}
+export function unsealRuntimeEnvelope(keyring: MasterKeyring, envelope: EncryptedSecretEnvelopePayload) {
+  if (envelope.secretKind !== 'app_secret')
+    throw new FasrunError(ErrorCodes.VALIDATION_FAILED, 'Invalid runtime envelope');
+  return decrypt(keyring, envelope, true);
+}
 /** Encrypts a credential plaintext into an AES-256-GCM envelope with a fresh random 256-bit DEK. */
 export function encryptSecretEnvelope(
   keyring: MasterKeyring,
   secretKind: IntegrationSecretKind,
   plaintext: string,
+): EncryptedSecretEnvelopePayload {
+  return encrypt(keyring, secretKind, plaintext, false);
+}
+function encrypt(
+  keyring: MasterKeyring,
+  secretKind: IntegrationSecretKind,
+  plaintext: string,
+  runtime: boolean,
 ): EncryptedSecretEnvelopePayload {
   if (!plaintext) {
     throw new FasrunError(ErrorCodes.VALIDATION_FAILED, `Secret "${secretKind}" must be non-empty`, {
@@ -96,11 +117,13 @@ export function encryptSecretEnvelope(
   const dek = randomBytes(KEY_BYTES);
   const dataIv = randomBytes(IV_BYTES);
   const dataCipher = createCipheriv(AES_256_GCM, dek, dataIv);
+  if (runtime) dataCipher.setAAD(Buffer.from(runtimeDomain));
   const ciphertext = Buffer.concat([dataCipher.update(plaintext, 'utf8'), dataCipher.final()]);
   const authTag = dataCipher.getAuthTag();
 
   const dekIv = randomBytes(IV_BYTES);
-  const dekCipher = createCipheriv(AES_256_GCM, masterKey, dekIv);
+  const dekCipher = createCipheriv(AES_256_GCM, wrappingKey(masterKey, runtime), dekIv);
+  if (runtime) dekCipher.setAAD(Buffer.from(runtimeDomain));
   const encryptedDek = Buffer.concat([dekCipher.update(dek), dekCipher.final()]);
   const dekAuthTag = dekCipher.getAuthTag();
 
@@ -122,6 +145,9 @@ export function encryptSecretEnvelope(
 
 /** Decrypts an AES-256-GCM envelope locally in fasrun-connect-svc using the matching master key version. */
 export function decryptSecretEnvelope(keyring: MasterKeyring, envelope: EncryptedSecretEnvelopePayload): string {
+  return decrypt(keyring, envelope, false);
+}
+function decrypt(keyring: MasterKeyring, envelope: EncryptedSecretEnvelopePayload, runtime: boolean) {
   const masterKey = keyring.keys.get(envelope.masterKeyId);
   if (!masterKey) {
     throw new FasrunError(ErrorCodes.CONFIG_INVALID, `Unknown master key version "${envelope.masterKeyId}"`, {
@@ -131,7 +157,12 @@ export function decryptSecretEnvelope(keyring: MasterKeyring, envelope: Encrypte
 
   let dek: Buffer;
   try {
-    const dekDecipher = createDecipheriv(AES_256_GCM, masterKey, Buffer.from(envelope.dekIv, 'base64'));
+    const dekDecipher = createDecipheriv(
+      AES_256_GCM,
+      wrappingKey(masterKey, runtime),
+      Buffer.from(envelope.dekIv, 'base64'),
+    );
+    if (runtime) dekDecipher.setAAD(Buffer.from(runtimeDomain));
     dekDecipher.setAuthTag(Buffer.from(envelope.dekAuthTag, 'base64'));
     dek = Buffer.concat([dekDecipher.update(Buffer.from(envelope.encryptedDek, 'base64')), dekDecipher.final()]);
   } catch (err) {
@@ -143,6 +174,7 @@ export function decryptSecretEnvelope(keyring: MasterKeyring, envelope: Encrypte
 
   try {
     const dataDecipher = createDecipheriv(AES_256_GCM, dek, Buffer.from(envelope.iv, 'base64'));
+    if (runtime) dataDecipher.setAAD(Buffer.from(runtimeDomain));
     dataDecipher.setAuthTag(Buffer.from(envelope.authTag, 'base64'));
     const plaintext = Buffer.concat([
       dataDecipher.update(Buffer.from(envelope.ciphertext, 'base64')),

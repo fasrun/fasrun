@@ -144,7 +144,16 @@ export function registerConnectAdminRoutes(server: FastifyInstance, options: Reg
       if (!p || p.serviceScope) return reply.code(403).send();
       const { id } = req.params as { id: string };
       if (!options.management || !options.replayInbox) return reply.code(503).send();
-      if (!(await options.replayInbox(p.orgId, id))) return reply.code(409).send({ status: 409 });
+      try {
+        if (!(await options.replayInbox(p.orgId, id))) return reply.code(409).send({ status: 409 });
+      } catch (error) {
+        await options.management.audit.record(
+          { orgId: p.orgId, actorId: p.memberId ?? p.principalId, requestId: req.id },
+          'connect.webhook_inbox.replay_failed',
+          { inboxId: id },
+        );
+        throw error;
+      }
       await options.management.audit.record(
         { orgId: p.orgId, actorId: p.memberId ?? p.principalId, requestId: req.id },
         'connect.webhook_inbox.replayed',

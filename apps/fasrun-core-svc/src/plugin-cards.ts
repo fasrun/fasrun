@@ -108,6 +108,26 @@ type Access = (
   team: string | undefined,
   permission: string,
 ) => Promise<boolean>;
+// Manifest defaults may supply ordinary values but never authorize interpolation.
+export async function resolvePluginConfig(
+  effectiveValues: Readonly<Record<string, unknown>>,
+  records: readonly { values: Readonly<Record<string, unknown>> }[],
+  resolve: (input: Record<string, unknown>) => Promise<{ resolved: unknown; usedSecrets: string[] }>,
+) {
+  const configured = Object.fromEntries(
+    Object.entries(effectiveValues).filter(([key, value]) =>
+      records.some((r) => Object.hasOwn(r.values, key) && JSON.stringify(r.values[key]) === JSON.stringify(value)),
+    ),
+  );
+  const defaults = Object.fromEntries(
+    Object.entries(effectiveValues).filter(
+      ([key, value]) => !Object.hasOwn(configured, key) && !JSON.stringify(value)?.includes('${{'),
+    ),
+  );
+  const { resolved, usedSecrets } = await resolve(configured);
+  return { resolved: { ...defaults, ...(resolved as Record<string, unknown>) }, usedSecrets };
+}
+
 export type RuntimeConfig = (
   item: Installation,
   team?: string,

@@ -21,7 +21,7 @@ CREATE TABLE governance.domain_event_outbox (
   CONSTRAINT ck_domain_event_outbox_version_positive CHECK (version >= 1)
 );
 --> statement-breakpoint
-CREATE UNIQUE INDEX uq_domain_event_id ON governance.domain_event_outbox (event_id);
+CREATE UNIQUE INDEX uq_domain_event_org_id ON governance.domain_event_outbox (org_id, event_id);
 --> statement-breakpoint
 CREATE INDEX ix_domain_event_pending ON governance.domain_event_outbox (status,next_attempt_at) WHERE status = 'pending';
 --> statement-breakpoint

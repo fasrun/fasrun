@@ -1,3 +1,4 @@
+import { checkpointState } from './repository.js';
 import type { OrgScopedDatabaseService } from '@fasrun/backend-defaults';
 import { newId } from '@fasrun/contracts-core';
 import { WorkflowDefinitionSchema, type WorkflowNodeExecution } from '@fasrun/plugin-workflow-common';
@@ -171,6 +172,7 @@ export function createPostgresWorkflowRepository(db: OrgScopedDatabaseService): 
           await tx.update(w).set({ graphState: {}, status: 'expired' }).where(active(orgId, id));
           return;
         }
+        const graphState = checkpointState(state);
         for (const item of waits) {
           const saved = await tx
             .insert(w)
@@ -182,11 +184,11 @@ export function createPostgresWorkflowRepository(db: OrgScopedDatabaseService): 
               runId: id,
               status: 'waiting',
               createdBy: row.createdBy,
-              graphState: state,
+              graphState,
             })
             .onConflictDoUpdate({
               target: [w.orgId, w.tokenDigest],
-              set: { graphState: state, updatedAt: new Date() },
+              set: { graphState, updatedAt: new Date() },
               setWhere: active(orgId, id)!,
             })
             .returning({ id: w.id });

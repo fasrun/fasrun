@@ -876,7 +876,7 @@ export function createDispatchHandler(orgId: string, send: NodeGrpcClient['sendF
                     fasfileConstraintsSummary,
                     mcpEndpointUrl: '',
                     agentToken: '',
-                    customEnv: custom.data,
+                    ...(!reviewing ? { customEnv: custom.data, maskedValues: envValues } : {}),
                     allowedTools: Array.isArray(tools) ? tools.filter((x): x is string => typeof x === 'string') : [],
                     allowedDomains: Array.isArray(domains)
                       ? domains.filter((x): x is string => typeof x === 'string')

@@ -9,7 +9,7 @@ import { and, eq, inArray, sql } from 'drizzle-orm';
 import { z } from 'zod';
 import { createHash } from 'node:crypto';
 import { runtimeVariable as t } from '../infrastructure/schema/index.js';
-import { decryptSecretEnvelope, encryptSecretEnvelope, parseMasterKeyring } from './envelope-crypto.js';
+import { unsealRuntimeEnvelope, sealRuntimeEnvelope, parseMasterKeyring } from './envelope-crypto.js';
 
 type Row = Pick<
   typeof t.$inferSelect,
@@ -45,7 +45,7 @@ export function sealRuntimeValue(kind: string, value: string, masterKey?: string
   if (!masterKey) throw new FasrunError(ErrorCodes.UPSTREAM_UNAVAILABLE, '密钥服务未配置');
   return {
     valueText: null,
-    envelope: encryptSecretEnvelope(parseMasterKeyring(masterKey), 'app_secret', value),
+    envelope: sealRuntimeEnvelope(parseMasterKeyring(masterKey), value),
     keyFingerprint: 'sha256:' + createHash('sha256').update(value).digest('hex'),
   };
 }
@@ -236,7 +236,7 @@ export async function loadResolvedRuntimeVariables(
       const envelope = row.envelope as EncryptedSecretEnvelopePayload;
       if (envelope.secretKind !== 'app_secret') throw Error();
       let value: unknown;
-      if (options.masterKey) value = decryptSecretEnvelope(parseMasterKeyring(options.masterKey), envelope);
+      if (options.masterKey) value = unsealRuntimeEnvelope(parseMasterKeyring(options.masterKey), envelope);
       else if (options.gateway && options.internalToken) {
         const response = await fetch(new URL('/internal/connect/v1/runtime/unseal', options.gateway), {
           method: 'POST',

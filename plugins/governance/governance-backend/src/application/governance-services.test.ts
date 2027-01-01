@@ -13,7 +13,7 @@ import {
   type SecurityPolicyRecord,
 } from '@fasrun/plugin-governance-common';
 import Fastify from 'fastify';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import type { GovernanceRepository } from '../infrastructure/governance-repository.js';
 import { createGovernanceAuditQueryService } from './audit-query-service.js';
 import { createGovernanceBudgetService } from './budget-service.js';
@@ -965,6 +965,41 @@ describe('Governance application services & HTTP routes (TC-SEC-012, TC-SEC-013,
       filter: { chain: 'platform', limit: 20 },
     });
     expect(platRes.items).toHaveLength(1);
+    const scan = vi.spyOn(repo, 'queryAuditEvents').mockImplementation((_org, filter) =>
+      Promise.resolve(
+        Array.from({ length: 201 }, (_, index) => ({
+          ...platRes.items[0]!,
+          seq: (filter.cursorSeq ?? 3001) - index - 1,
+          details: { teamId: 'other' },
+        })),
+      ),
+    );
+    const truncated = await auditQueryService.queryEvents({
+      callerOrgId: orgA,
+      isPlatformAuditor: false,
+      filter: {
+        chain: 'organization',
+        teamId: 'target',
+        filterAst: JSON.stringify({ field: 'action', op: 'eq', value: 'none' }),
+        limit: 10,
+      },
+    });
+    expect(truncated).toMatchObject({ items: [], hasMore: true, nextCursorSeq: 1001 });
+    expect(scan).toHaveBeenCalledTimes(10);
+    const boundedExport = await auditQueryService.exportEvents({
+      callerOrgId: orgA,
+      isPlatformAuditor: false,
+      actorId: 'admin_a',
+      requestId: 'req_bounded',
+      payload: {
+        chain: 'organization',
+        format: 'json',
+        limit: 100,
+        filterAst: JSON.stringify({ field: 'action', op: 'eq', value: 'none' }),
+      },
+    });
+    expect(boundedExport).toMatchObject({ recordCount: 0, hasMore: true, nextCursorSeq: 1001 });
+    scan.mockRestore();
     const verifyRes = await auditQueryService.verifyChain({
       callerOrgId: orgA,
       isPlatformAuditor: true,

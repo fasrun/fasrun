@@ -392,7 +392,7 @@ export function createWorkLifecycle(deps: Deps) {
     // Send positions rather than a second copy of the secret (also handles interpolated URLs).
     const maskedEnvParts: [string, number, number][] = [];
 
-    if (custom) {
+    if (custom && stage['stageRole'] !== 'ai_review') {
       try {
         if (!deps.resolveVariables) return '未配置运行时变量解析器。';
         const { resolved, usedSecrets } = await deps.resolveVariables({

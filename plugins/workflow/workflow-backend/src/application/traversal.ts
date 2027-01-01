@@ -168,7 +168,15 @@ export async function traverse(rt: Runtime) {
       // Resolve all available labels before taking an error strategy for a missing input.
       let missingInput = false;
       for (const [k, v] of Object.entries(n.inputs)) {
-        const item = pool.get(v);
+        // Only a selector embedded in the published graph can name an environment reference.
+        const item =
+          pool.get(v) ??
+          (v.scope === 'env' && n.kind === 'step'
+            ? {
+                value: /^(vars|secrets)\.[A-Z][A-Z0-9_]{1,63}$/.test(v.key) ? '${{ ' + v.key + ' }}' : v.key,
+                labels: combineLabels([]),
+              }
+            : undefined);
         if (!item) {
           missingInput = true;
           continue;
@@ -188,13 +196,20 @@ export async function traverse(rt: Runtime) {
         if (rt.debug && !entry.supportsDryRun) throw invalid();
         let bound = inputs;
         let secrets: string[] = [];
-        if (rt.resolveVariables && JSON.stringify(inputs).includes('${{')) {
+        const trusted = Object.fromEntries(
+          Object.entries(n.inputs)
+            .filter(([key, selector]) => selector.scope === 'env' && inputLabels[key]?.trust === 'confirmed')
+            .map(([key]) => [key, inputs[key]]),
+        );
+        if (rt.resolveVariables && JSON.stringify(trusted).includes('${{')) {
           // Debug sessions must never unseal production credentials.
           if (rt.debug) throw invalid();
           const result = await rt.bounded(
-            rt.resolveVariables({ orgId: run.orgId, ...(run.teamId ? { teamId: run.teamId } : {}), input: inputs }),
+            rt.resolveVariables({ orgId: run.orgId, ...(run.teamId ? { teamId: run.teamId } : {}), input: trusted }),
           );
-          bound = result.resolved as Values;
+          const resolved = result.resolved as Values;
+          bound = { ...inputs };
+          for (const key of Object.keys(trusted)) bound[key] = resolved[key];
           secrets = result.usedSecrets;
           if (secrets.length) {
             labels = { ...labels, excluded: true, tags: { ...labels.tags, secret_material: 'true' } };

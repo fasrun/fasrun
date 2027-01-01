@@ -1,3 +1,6 @@
+import Fastify from 'fastify';
+import { registerPluginGateway } from './plugin-gateway.js';
+import { parseMasterKeyring, encryptSecretEnvelope } from './envelope-crypto.js';
 import { it, expect } from 'vitest';
 import {
   loadResolvedRuntimeVariables,
@@ -47,4 +50,22 @@ it('unseals only a permitted same-kind team override and resolves nested inputs'
   });
   rows[3]!.kind = 'var';
   expect((await loadResolvedRuntimeVariables(db as never, 'org', 't', { masterKey })).secrets.KEY).toBe('base');
+});
+it('rejects integration app_secret envelopes on the runtime unseal endpoint', async () => {
+  const server = Fastify();
+  const keyring = parseMasterKeyring(Buffer.alloc(32, 3).toString('base64'));
+  registerPluginGateway(server, { keyring, internalToken: 'test-internal', store: {} } as never);
+  const post = (op: string, payload: Record<string, unknown>) =>
+    server.inject({
+      method: 'POST',
+      url: '/internal/connect/v1/runtime/' + op,
+      headers: { 'x-fasrun-internal-token': 'test-internal' },
+      payload,
+    });
+  const denied = await post('unseal', { envelope: encryptSecretEnvelope(keyring, 'app_secret', 'sensitive') });
+  expect(denied.statusCode).toBe(422);
+  expect(denied.body).not.toContain('sensitive');
+  const sealed = await post('seal', { value: 'runtime-only' });
+  expect((await post('unseal', { envelope: sealed.json<unknown>() })).json()).toEqual({ value: 'runtime-only' });
+  await server.close();
 });

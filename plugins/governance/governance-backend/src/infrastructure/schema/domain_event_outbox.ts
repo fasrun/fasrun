@@ -31,7 +31,7 @@ export const domainEventOutbox = governanceSchema.table(
       sql`jsonb_typeof(payload_json) in ('object','array','string','number','boolean','null')`,
     ),
     check('ck_domain_event_outbox_version_positive', sql`version >= 1`),
-    uniqueIndex('uq_domain_event_id').on(t.eventId),
+    uniqueIndex('uq_domain_event_org_id').on(t.orgId, t.eventId),
     index('ix_domain_event_pending')
       .on(t.status, t.nextAttemptAt)
       .where(sql`status = 'pending'`),

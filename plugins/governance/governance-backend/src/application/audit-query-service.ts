@@ -158,6 +158,7 @@ export function createGovernanceAuditQueryService(
     });
     return {
       items: filter.teamId ? items.filter((item) => item.teamId === filter.teamId) : items,
+      nextCursorSeq: page.at(-1)?.seq,
       hasMore: rows.length > filter.limit,
       ...(filter.includeSummary && teamNames
         ? { teams: [...teamNames].map(([teamId, name]) => ({ teamId, name })) }
@@ -170,7 +171,7 @@ export function createGovernanceAuditQueryService(
     let cursorSeq = filter.cursorSeq;
     const items: Awaited<ReturnType<typeof fetchBatch>>['items'] = [];
     let teams: Awaited<ReturnType<typeof fetchBatch>>['teams'];
-    for (;;) {
+    for (let scan = 0; scan < 10; scan++) {
       const batch = await fetchBatch(orgId, {
         ...filter,
         limit: 200,
@@ -179,13 +180,20 @@ export function createGovernanceAuditQueryService(
       teams ??= batch.teams;
       for (const item of batch.items) {
         if (evaluateFilterAst(ast, { ...item, riskLevel: item.details.riskLevel })) items.push(item);
-        if (items.length > filter.limit) return { items: items.slice(0, filter.limit), hasMore: true, teams };
+        if (items.length > filter.limit)
+          return {
+            items: items.slice(0, filter.limit),
+            hasMore: true,
+            nextCursorSeq: items[filter.limit - 1]?.seq,
+            teams,
+          };
       }
-      const next = batch.items.at(-1)?.seq;
-      if (!batch.hasMore || next === undefined || next === cursorSeq) break;
+      const next = batch.nextCursorSeq;
+      if (!batch.hasMore || next === undefined || next === cursorSeq)
+        return { items, hasMore: false, nextCursorSeq: undefined, teams };
       cursorSeq = next;
     }
-    return { items, hasMore: false, teams };
+    return { items, hasMore: true, nextCursorSeq: cursorSeq, teams };
   }
   async function summarize(orgId: string, { from, to, teamId }: AuditQueryFilter) {
     const totals: AuditSummary = {
@@ -213,18 +221,17 @@ export function createGovernanceAuditQueryService(
         ...(parsed.targetOrgId ? { targetOrgId: parsed.targetOrgId } : {}),
       });
 
-      const [{ items, hasMore, teams }, summary] = await Promise.all([
+      const [{ items, hasMore, nextCursorSeq, teams }, summary] = await Promise.all([
         fetchPage(chainOrgId, parsed),
         parsed.includeSummary ? summarize(chainOrgId, parsed) : undefined,
       ]);
-      const lastItem = items[items.length - 1];
 
       return {
         chainOrgId,
         items,
         ...(teams ? { teams } : {}),
         ...(summary ? { summary } : {}),
-        nextCursorSeq: hasMore && lastItem ? lastItem.seq : null,
+        nextCursorSeq: hasMore ? (nextCursorSeq ?? null) : null,
         hasMore,
       };
     },
@@ -257,7 +264,7 @@ export function createGovernanceAuditQueryService(
         ...(parsed.targetOrgId ? { targetOrgId: parsed.targetOrgId } : {}),
       });
 
-      const { items: records } = await fetchPage(chainOrgId, parsed);
+      const { items: records, hasMore, nextCursorSeq } = await fetchPage(chainOrgId, parsed);
       const content =
         parsed.format === 'csv' ? formatAuditCsv(records) : JSON.stringify({ chainOrgId, items: records }, null, 2);
       const exportedAt = clock().toISOString();
@@ -291,6 +298,7 @@ export function createGovernanceAuditQueryService(
         contentType: parsed.format === 'csv' ? 'text/csv; charset=utf-8' : 'application/json; charset=utf-8',
         recordCount: records.length,
         content,
+        ...(parsed.filterAst !== undefined ? { hasMore, nextCursorSeq: hasMore ? (nextCursorSeq ?? null) : null } : {}),
         exportedAt,
       };
     },

@@ -158,5 +158,7 @@ it('leases pending deliveries once, rejects stale settlements and isolates dead 
   await store.markDelivered(eventId, dead[0]);
   await service.retryPending(1, orgId, eventId);
   expect(calls).toBe(3);
+  await service.publish('test', {}, { orgId: other, eventId });
+  expect(calls).toBe(4);
   expect(await store.requeueDeadLetter(orgId, eventId)).toBe(false);
 });

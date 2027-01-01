@@ -31,6 +31,24 @@ export interface Wait {
   waitKind: WorkflowWaitKind;
   timeoutAt: number;
 }
+// Both repositories persist the same sanitized copy. Neither the current execution
+// nor the definition is modified when a parallel branch suspends.
+export function checkpointState(state: Session): Session {
+  const saved = structuredClone(state);
+  const masked = '[REDACTED]';
+  for (const [key, labels] of Object.entries(saved.labels))
+    if (labels.tags?.secret_material) saved.inputs[key] = masked;
+  for (const [, entry] of saved.cursor?.pool ?? []) if (entry.labels.tags?.secret_material) entry.value = masked;
+  const answers = [
+    ...Object.values(saved.journal).map((entry) => entry.done),
+    ...(saved.cursor?.choices ?? []).map(([, answer]) => answer),
+  ];
+  for (const answer of answers)
+    if (answer?.labels.tags?.secret_material) {
+      answer.outputs = Object.fromEntries(Object.keys(answer.outputs).map((k) => [k, masked]));
+    }
+  return saved;
+}
 export interface WorkflowRepository {
   definitions(org: string): Promise<Definition[]>;
   definition(org: string, id: string): Promise<Definition | undefined>;
@@ -115,7 +133,7 @@ export function createMemoryWorkflowRepository(): WorkflowRepository {
       }
       Object.assign(run, r, { commandState: run.commandState });
       clear(run);
-      const saved = structuredClone(state);
+      const saved = checkpointState(state);
       for (const w of list) waits.set(w.tokenDigest, { run, state: saved, timeoutAt: w.timeoutAt });
       return Promise.resolve();
     },

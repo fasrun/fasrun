@@ -357,18 +357,19 @@ export function registerOrchestrationRoutes(
         q && !/^wrk-\d+$/.test(q)
           ? await options.relatedWorkIds?.(principal.orgId, q, teamId ? [teamId] : visibleTeamIds)
           : undefined;
+      const batchSize = ast ? 200 : query.limit;
       const load = async () => {
         const works = await options.teamOrchestrationService.listWorks(principal.orgId, {
           sort,
           teamId,
           visibleTeamIds,
-          limit: query.limit + 1,
+          limit: batchSize + 1,
           after,
           memberId,
           q,
           relatedWorkIds,
         });
-        const page = works.filter(
+        const page = (ast ? works.slice(0, batchSize) : works).filter(
           (w) =>
             (!teamId || w.teamId === teamId) &&
             (!visibleTeamIds || (w.teamId ? visibleTeamIds.includes(w.teamId) : w.triggerMemberId === memberId)),
@@ -401,26 +402,29 @@ export function registerOrchestrationRoutes(
           });
         return { matches, items, works, hasMore: page.length > query.limit };
       };
+      let batches = 1;
       let pageResult = await load();
       const matches = pageResult.matches;
       if (ast)
-        while (matches.length <= query.limit && pageResult.works.length > query.limit) {
-          const next = decodeCursor(encodeCursor(pageResult.works.at(-1)!, sort));
+        while (matches.length <= query.limit && pageResult.works.length > batchSize && batches < 10) {
+          batches++;
+          const next = decodeCursor(encodeCursor(pageResult.works[batchSize - 1]!, sort));
           if (!next || JSON.stringify(after) === JSON.stringify(next)) break;
           after = next;
           pageResult = await load();
           matches.push(...pageResult.matches);
         }
-      const hasMore = ast ? matches.length > query.limit : pageResult.hasMore;
+      const truncated = !!ast && matches.length <= query.limit && pageResult.works.length > batchSize;
+      const hasMore = ast ? matches.length > query.limit || truncated : pageResult.hasMore;
       if (ast) matches.splice(query.limit);
-      const items = ast ? matches : pageResult.items;
+      const last = truncated ? pageResult.works[batchSize - 1] : (ast ? matches : pageResult.items).at(-1);
       return reply.status(200).send({
         items: matches,
         count: matches.length,
         activeWorks: scope?.activeWorks,
         scopeVersion: scope?.scopeVersion,
         hasMore,
-        nextCursor: hasMore ? encodeCursor(items.at(-1)!, sort) : null,
+        nextCursor: hasMore && last ? encodeCursor(last, sort) : null,
       });
     },
   );

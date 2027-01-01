@@ -1,10 +1,11 @@
 import type { OrgScopedDatabaseService } from '@fasrun/backend-defaults';
 import type { AuditService } from '@fasrun/backend-plugin-api';
-import { FILTER_FIELDS, parseViewFilter, newId } from '@fasrun/contracts-core';
+import { PLATFORM_ORG_ID, FILTER_FIELDS, parseViewFilter, newId } from '@fasrun/contracts-core';
 import type { FastifyInstance, FastifyRequest } from 'fastify';
-import { and, eq, or, inArray } from 'drizzle-orm';
+import { and, asc, desc, ne, sql, eq, or, inArray } from 'drizzle-orm';
 import { z } from 'zod';
 import { savedView as t } from '../infrastructure/schema/index.js';
+class ViewConflict extends Error {}
 const target = z.enum(['works', 'audit']);
 const fields = z
   .object({
@@ -42,7 +43,8 @@ export function registerSavedViews(
       },
       async handler(req, reply) {
         const p = req.fasrunPrincipal;
-        if (!p || p.kind !== 'member' || p.serviceScope) return reply.code(403).send({ status: 403 });
+        if (!p || p.orgId === PLATFORM_ORG_ID || p.kind !== 'member' || p.serviceScope)
+          return reply.code(403).send({ status: 403 });
         const { orgId } = p,
           actorId = p.memberId ?? p.principalId;
         const teams = await visible(req);
@@ -67,7 +69,8 @@ export function registerSavedViews(
                     and(eq(t.scope, 'team'), inArray(t.teamId, team ? [team] : teams)),
                   ),
                 ),
-              ),
+              )
+              .orderBy(desc(t.isDefault), asc(t.createdAt), asc(t.id)),
           );
           return { items: rows.map(project) };
         }
@@ -107,31 +110,52 @@ export function registerSavedViews(
             isDefault: patch.isDefault ?? old?.isDefault ?? false,
             updatedAt: new Date(),
           };
-          if (old)
-            return db.withOrg(orgId, (tx) =>
-              tx
+          return db.withOrg(orgId, async (tx) => {
+            if (patch.isDefault) {
+              const owner = scope === 'personal' ? actorId : teamId;
+              const bucket = JSON.stringify([orgId, resource.data, scope, owner]);
+              await tx.execute(sql`select pg_advisory_xact_lock(hashtextextended(${bucket},0))`);
+              await tx
                 .update(t)
-                .set({ ...values, version: old.version + 1 })
-                .where(current)
-                .returning(),
-            );
-          return db.withOrg(orgId, (tx) =>
-            tx
-              .insert(t)
-              .values({
-                ...values,
-                id,
-                orgId,
-                teamId,
-                scope,
-                target: resource.data,
-                ownerMemberId: actorId,
-                createdBy: actorId,
-              })
-              .returning(),
-          );
+                .set({ isDefault: false, version: sql`${t.version}+1`, updatedAt: values.updatedAt })
+                .where(
+                  and(
+                    eq(t.orgId, orgId),
+                    eq(t.target, resource.data),
+                    eq(t.scope, scope),
+                    eq(scope === 'personal' ? t.ownerMemberId : t.teamId, owner),
+                    eq(t.isDefault, true),
+                    ne(t.id, id),
+                  ),
+                );
+            }
+            const result = old
+              ? await tx
+                  .update(t)
+                  .set({ ...values, version: old.version + 1 })
+                  .where(current)
+                  .returning()
+              : await tx
+                  .insert(t)
+                  .values({
+                    ...values,
+                    id,
+                    orgId,
+                    teamId,
+                    scope,
+                    target: resource.data,
+                    ownerMemberId: actorId,
+                    createdBy: actorId,
+                  })
+                  .returning();
+            if (!result.length) throw new ViewConflict();
+            return result;
+          });
         };
-        const result = await save();
+        const result = await save().catch((error: unknown) => {
+          if (error instanceof ViewConflict) return [];
+          throw error;
+        });
         if (!result) return invalid();
         if (!result[0]) return reply.code(409).send({ status: 409 });
         await audit.record(

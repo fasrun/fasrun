@@ -719,6 +719,7 @@ describe('insight HTTP routes for C13 usage insights & C14 product telemetry', (
         }),
     };
 
+    let allowCost = false;
     let currentScope: UsageInsightScopeContext = { mode: 'organization', isOrgAdmin: true };
     const server = Fastify();
     server.addHook('preHandler', (request, _reply, done) => {
@@ -740,6 +741,7 @@ describe('insight HTTP routes for C13 usage insights & C14 product telemetry', (
       insightQueryService: stubQuery,
       usageInsightService,
       productTelemetryService,
+      canViewCost: () => Promise.resolve(allowCost),
       resolveUsageScope: () => currentScope,
     });
 
@@ -757,6 +759,11 @@ describe('insight HTTP routes for C13 usage insights & C14 product telemetry', (
 
     const rExport = await server.inject({ method: 'POST', url: '/api/insight/v1/usage/export', payload: {} });
     expect(rExport.statusCode).toBe(200);
+    expect(rExport.body).not.toContain('team_api_cost_usd');
+    allowCost = true;
+    expect((await server.inject({ method: 'POST', url: '/api/insight/v1/usage/export', payload: {} })).body).toContain(
+      'team_api_cost_usd',
+    );
 
     const rBaseGet = await server.inject({ method: 'GET', url: '/api/insight/v1/usage/baselines' });
     expect(rBaseGet.statusCode).toBe(200);

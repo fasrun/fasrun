@@ -4,7 +4,13 @@ import { request } from 'node:https';
 import { BlockList } from 'node:net';
 import type { FastifyInstance, FastifyRequest } from 'fastify';
 import { z } from 'zod';
-import { type MasterKeyring, encryptSecretEnvelope, decryptSecretEnvelope } from './envelope-crypto.js';
+import {
+  type MasterKeyring,
+  sealRuntimeEnvelope,
+  unsealRuntimeEnvelope,
+  encryptSecretEnvelope,
+  decryptSecretEnvelope,
+} from './envelope-crypto.js';
 import { CONNECT_INTERNAL_TOKEN_HEADER, verifyInternalToken } from './internal-auth.js';
 import type { ConnectStoreClient } from './connect-gateway-service.js';
 import { availableFeishu } from './plugin-references.js';
@@ -192,7 +198,7 @@ export function registerPluginGateway(server: FastifyInstance, options: Options 
       if (envelope.secretKind !== 'app_secret') throw Error();
       return reply
         .header('Cache-Control', 'no-store')
-        .send({ value: decryptSecretEnvelope(options.keyring, envelope) });
+        .send({ value: unsealRuntimeEnvelope(options.keyring, envelope) });
     } catch {
       return reply.code(422).send({ code: 'connect.invalid_runtime_envelope' });
     }
@@ -201,7 +207,7 @@ export function registerPluginGateway(server: FastifyInstance, options: Options 
     verify(req);
     const body = z.strictObject({ value: z.string().min(1).max(8192) }).safeParse(req.body);
     if (!body.success) return reply.code(422).send();
-    return reply.send(encryptSecretEnvelope(options.keyring, 'app_secret', body.data.value));
+    return reply.send(sealRuntimeEnvelope(options.keyring, body.data.value));
   });
   server.post('/internal/connect/v1/plugins/seal', { config }, async (req, reply) => {
     verify(req);

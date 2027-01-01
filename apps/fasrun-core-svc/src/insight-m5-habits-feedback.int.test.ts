@@ -27,6 +27,8 @@ import type {
 import {
   createTestDatabase,
   XINGHE_M5_EXPECTED_INSIGHT_METRICS,
+  XINGHE_USAGE_DATES,
+  XINGHE_USAGE_SOURCE_RECORDS,
   XINGHE_M5_USAGE_DATES,
   XINGHE_M5_USAGE_SOURCE_RECORDS,
   XINGHE_MEMBER_IDS,
@@ -417,9 +419,13 @@ describe('SF-9 T007 M5 Usage Habits, Attribution, Feedback & Personal B13-B15 E2
       XINGHE_M5_EXPECTED_INSIGHT_METRICS.memberLuMingchuan.personalSubscriptionCalls,
     );
     expect(b14.personal.personalSubscriptionCostUsd).toBeNull();
-    expect(b14.teamSummary.totalTeamApiCostUsd).toBe(
-      XINGHE_M5_EXPECTED_INSIGHT_METRICS.productTeamOnly.totalTeamApiCostUsd,
-    );
+    expect(b14.teamSummary).not.toHaveProperty('totalTeamApiCostUsd');
+    expect(
+      b14.dailySeries.every(
+        (row) => !Object.hasOwn(row, 'teamApiCostUsd') && typeof row.personalTeamApiCostUsd === 'number',
+      ),
+    ).toBe(true);
+    expect(b14.byRepository.every((row) => !Object.hasOwn(row, 'teamApiCostUsd'))).toBe(true);
     expect(b14.teamSummary.personalSubscriptionCostUsd).toBeNull();
     expect(b14.byRepository.every((r) => r.personalSubscriptionCostUsd === null)).toBe(true);
     expect(b14.byRepository.some((r) => r.key === 'xinghe/audit-portal')).toBe(false);
@@ -449,6 +455,18 @@ describe('SF-9 T007 M5 Usage Habits, Attribution, Feedback & Personal B13-B15 E2
       expect(res.statusCode).toBe(403);
     }
 
+    // CSV rows come from daily usage, independently of M5 attribution.
+    for (const metricDate of [XINGHE_USAGE_DATES.day1, XINGHE_USAGE_DATES.day2]) {
+      await host.usageInsightService.runDailyRollup({
+        orgId: orgA.id,
+        metricDate,
+        actorId: 'system:rollup',
+        records: XINGHE_USAGE_SOURCE_RECORDS.filter((row) => row.metricDate === metricDate).map((row) => ({
+          ...row,
+          teamId: teamIdMap.get(row.teamId)!,
+        })),
+      });
+    }
     // No organization role or implicit team in the authorizer for these users.
     for (const roleCode of ['team_lead', 'member', 'budget_admin'] as const) {
       const user = await directoryRepo.createMember({
@@ -505,11 +523,37 @@ describe('SF-9 T007 M5 Usage Habits, Attribution, Feedback & Personal B13-B15 E2
           expect((await send(teamProduct.id)).json<PersonalCostsResponse>().scope.teamIds).toEqual([teamProduct.id]);
           continue;
         }
+        if (path === 'usage/export') {
+          const csv = result.json<{ csv: string }>().csv.trim().split('\n');
+          const header = csv[0]!.split(',');
+          expect(header.includes('team_api_cost_usd')).toBe(roleCode === 'team_lead');
+          expect(csv.length).toBeGreaterThan(1);
+          expect(csv.slice(1).every((line) => line.split(',').length === header.length)).toBe(true);
+        }
         if (path !== 'usage/export')
           expect(result.json<UsageInsightReport>().scope.teamIds?.slice().sort()).toEqual([...ids].sort());
         expect(result.body).not.toContain(teamSecurity.id);
         expect(result.body).not.toContain('xinghe/audit-portal');
         expect((await send(teamSecurity.id)).statusCode).toBe(403);
+      }
+      if (roleCode === 'member') {
+        await authz.assignRole({
+          orgId: orgA.id,
+          memberId: user.id,
+          roleCode: 'team_lead',
+          scopeType: 'team',
+          scopeRefId: teamProduct.id,
+          actorId: orgAdmin.id,
+          requestId: newId('req'),
+        });
+        const mixed = await host.backend.server.inject({ url: '/api/insight/v1/usage', headers });
+        expect(mixed.statusCode, mixed.body).toBe(200);
+        const report = mixed.json<UsageInsightReport>();
+        expect(report.costAndOutcome).not.toHaveProperty('totalTeamApiCostUsd');
+        expect(report.dailySeries.find((row) => row.teamId === teamProduct.id)).toHaveProperty('teamApiCostUsd');
+        const hidden = report.dailySeries.find((row) => row.teamId === teamInfra.id);
+        expect(hidden).toBeDefined();
+        expect(hidden).not.toHaveProperty('teamApiCostUsd');
       }
     }
     // 5. Org B Admin sees ONLY Org B data via PostgreSQL RLS

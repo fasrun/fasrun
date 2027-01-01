@@ -18,6 +18,8 @@ declare module 'fastify' {
     fasrunAuth?: RouteAuthDeclaration;
   }
   interface FastifyRequest {
+    /** Server-only override after resource authorization, never populated from headers. */
+    fasrunRedactionScope?: { teamId?: string | null; skipPolicies?: readonly FieldRedactionPolicy[] };
     fasrunPrincipal?: AuthenticatedPrincipal;
   }
 }
@@ -166,7 +168,8 @@ export async function requirePlatformScope(request: FastifyRequest, reply: Fasti
 /** Installs route-level authentication and permission checks driven by Fastify route `config.fasrunAuth`. */
 export function installRouteAuthGuard(server: FastifyInstance, auth: AuthService): void {
   server.addHook('preSerialization', async (request, _reply, payload) => {
-    const policies = request.routeOptions.config?.fasrunAuth?.redactPolicies;
+    const decl = request.routeOptions.config?.fasrunAuth;
+    const policies = decl?.redactPolicies;
     if (!policies?.length) return payload;
     const principal = request.fasrunPrincipal;
     const scope = (
@@ -186,11 +189,22 @@ export function installRouteAuthGuard(server: FastifyInstance, auth: AuthService
           (scope.orgId === principal.orgId && scope.memberId === (principal.memberId ?? principal.principalId)))
       ) {
         try {
-          const teamId = scope?.teamId;
+          const target = request.fasrunRedactionScope;
+          if (!decl?.scopeMode && target?.skipPolicies?.includes(rule.policy)) continue;
+          const teamId =
+            decl?.scopeMode && decl.scopeMode !== 'team'
+              ? undefined
+              : target && Object.hasOwn(target, 'teamId')
+                ? target.teamId
+                : scope?.teamId;
+          if (decl?.scopeMode === 'team' && !teamId) {
+            active.push(rule.policy);
+            continue;
+          }
           const decision = await auth.authorize({
             principal,
             permission: rule.skipIfPermission,
-            scopeType: teamId ? 'team' : 'organization',
+            scopeType: decl?.scopeMode === 'platform' ? 'platform' : teamId ? 'team' : 'organization',
             scopeId: teamId ?? principal.orgId,
           });
           if (decision.allowed === true) continue;

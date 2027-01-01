@@ -1066,6 +1066,17 @@ describe('registerOrchestrationRoutes HTTP contract & error mapping', () => {
     ).toBe(1);
     for (const invalid of ['{', JSON.stringify({ field: 'secret', op: 'exists' }), ' '.repeat(8193)])
       expect((await filtered(invalid)).statusCode).toBe(422);
+    let seq = 0;
+    const scan = vi
+      .spyOn(teamOrchestrationService, 'listWorks')
+      .mockImplementation(() =>
+        Promise.resolve(Array.from({ length: 201 }, () => ({ ...createdWork.work, id: 'wrk_' + ++seq }))),
+      );
+    const truncated = await filtered(JSON.stringify({ field: 'repo', op: 'eq', value: 'absent' }));
+    expect(truncated.json()).toMatchObject({ items: [], hasMore: true });
+    expect(truncated.json<{ nextCursor: string }>().nextCursor).toEqual(expect.any(String));
+    expect(scan).toHaveBeenCalledTimes(10);
+    scan.mockRestore();
     const transferRes = await server.inject({
       method: 'POST',
       url: `/api/orchestration/v1/works/${createdWork.work.id}/transfer`,

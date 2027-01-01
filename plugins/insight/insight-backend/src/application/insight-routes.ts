@@ -1,4 +1,4 @@
-import { requirePlatformScope } from '@fasrun/backend-defaults';
+import { applyFieldRedaction, requirePlatformScope } from '@fasrun/backend-defaults';
 // Permission-filtered HTTP routes for insight traces, gate metrics, customer usage insights (C13), and 3-level product telemetry (C14) (SF-7 T007, SF-8 T007, D-7, R-insight-002, R-insight-003, R-insight-004).
 import { parseDisplayCode, ErrorCodes, FasrunError } from '@fasrun/contracts-core';
 import { Level1PreviewSchema } from '@fasrun/plugin-insight-common';
@@ -58,6 +58,7 @@ export interface RegisterInsightRoutesOptions {
   /** Returns undefined for org-wide observers (e.g. org_admin/operator/platform_auditor), or teamIds allowlist for team-scoped observers (e.g. team_lead). */
   readonly resolveAllowedTeamIds?: ResolveAllowedObserveTeamsFn;
   readonly usageInsightService?: UsageInsightService;
+  readonly canViewCost?: (request: FastifyRequest, teamId?: string) => Promise<boolean>;
   readonly resolveUsageScope?: ResolveUsageInsightScopeFn;
   readonly productTelemetryService?: ProductTelemetryService;
   readonly m5InsightService?: M5InsightService;
@@ -264,6 +265,17 @@ export function registerInsightRoutes(server: FastifyInstance, options: Register
     },
   );
 
+  async function canReadCost(request: FastifyRequest, teamId?: string) {
+    try {
+      return (await options.canViewCost?.(request, teamId)) === true;
+    } catch {
+      return false;
+    }
+  }
+  async function allCosts(request: FastifyRequest, teams: readonly string[] | null) {
+    if (teams === null) return canReadCost(request);
+    return teams.length > 0 && (await Promise.all(teams.map((id) => canReadCost(request, id)))).every(Boolean);
+  }
   // --- Customer-Side Usage Insights Routes (C13, R-insight-003, strictly separate from OTel) ---
 
   if (options.usageInsightService) {
@@ -312,7 +324,42 @@ export function registerInsightRoutes(server: FastifyInstance, options: Register
             },
             scope,
           });
-          return reply.status(200).send(report);
+          const teams = report.scope.teamIds;
+          // Authorize the actual report scope, never a caller-selected header.
+          const send = (payload: unknown) => {
+            request.fasrunRedactionScope = { skipPolicies: ['cost_money'] };
+            return reply.status(200).send(payload);
+          };
+          if (!teams && (await canReadCost(request))) return send(report);
+          const ids = new Set(
+            teams ?? [
+              ...report.dailySeries.map((r) => r.teamId),
+              ...report.value.attribution.byTeam.map((r) => r.key),
+              ...(report.m5Attribution?.byTeam ?? []).map((r) => r.key),
+            ],
+          );
+          const visible = new Set<string>();
+          await Promise.all(
+            [...ids].map(async (id) => {
+              if (id && (await canReadCost(request, id))) visible.add(id);
+            }),
+          );
+          if (teams?.length && visible.size === ids.size) return send(report);
+          const strip = (v: unknown) => applyFieldRedaction(v, ['cost_money']);
+          const safe = strip(report) as typeof report;
+          const byTeam = (rows: readonly { key: string }[]) => rows.map((r) => (visible.has(r.key) ? r : strip(r)));
+          return send({
+            ...safe,
+            costAndOutcome: strip(report.costAndOutcome),
+            dailySeries: report.dailySeries.map((r) => (visible.has(r.teamId) ? r : strip(r))),
+            value: {
+              ...safe.value,
+              attribution: { ...safe.value.attribution, byTeam: byTeam(report.value.attribution.byTeam) },
+            },
+            ...(report.m5Attribution
+              ? { m5Attribution: { ...safe.m5Attribution, byTeam: byTeam(report.m5Attribution.byTeam) } }
+              : {}),
+          });
         } catch (err) {
           return sendInsightError(reply, err);
         }
@@ -342,7 +389,13 @@ export function registerInsightRoutes(server: FastifyInstance, options: Register
           if (selected && requested.teamId && selected !== requested.teamId)
             return reply.code(403).send({ code: 'identity.scope_forbidden' });
           const body = selected ? { ...requested, teamId: selected } : requested;
+          const teams = body.teamId
+            ? [body.teamId]
+            : scope.mode === 'organization'
+              ? null
+              : (scope.allowedTeamIds ?? []);
           const exported = await usageService.exportUsageInsightCsv({
+            includeCost: await allCosts(request, teams),
             orgId: principal.orgId,
             query: {
               ...(body.fromDate ? { fromDate: body.fromDate } : {}),
@@ -807,11 +860,30 @@ export function registerInsightRoutes(server: FastifyInstance, options: Register
             scope,
             query: parsePersonalQueryParams((request.query ?? {}) as Record<string, unknown>),
           });
-          if (options.personalDetails && (request.query as { details?: string })?.details === '1') {
-            const details = await options.personalDetails(request, 'costs', result.scope);
-            return reply.status(200).send({ ...result, details });
-          }
-          return reply.status(200).send(result);
+          if (result.scope.memberId !== memberId || result.orgId !== principal.orgId) return reply.code(403).send();
+          const allowed = await allCosts(request, result.scope.teamIds);
+          const safe = applyFieldRedaction(result, ['cost_money']) as typeof result;
+          const data = allowed
+            ? result
+            : {
+                ...safe,
+                personal: result.personal,
+                teamSummary: { ...safe.teamSummary, personalSubscriptionCostUsd: null },
+                byRepository: safe.byRepository.map((row) => ({ ...row, personalSubscriptionCostUsd: null })),
+                byProject: safe.byProject.map((row) => ({ ...row, personalSubscriptionCostUsd: null })),
+                dailySeries: result.dailySeries.map((row, index) => ({
+                  ...safe.dailySeries[index],
+                  personalTeamApiCostUsd: row.personalTeamApiCostUsd,
+                  personalSubscriptionCostUsd: null,
+                })),
+              };
+          // The host authorizes each detail (including team budgets) independently.
+          const details =
+            options.personalDetails && (request.query as { details?: string })?.details === '1'
+              ? await options.personalDetails(request, 'costs', result.scope)
+              : undefined;
+          request.fasrunRedactionScope = { skipPolicies: ['cost_money'] };
+          return reply.status(200).send(details ? { ...data, details } : data);
         } catch (err) {
           return sendInsightError(reply, err);
         }

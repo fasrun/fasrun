@@ -1039,15 +1039,45 @@ describe('Governance Budgets, Dual-Control Security Policies & Audit Query/Expor
       url: viewUrl,
       method: 'POST',
       headers: leadHeaders,
-      payload: { target: 'audit', scope: 'team', teamId: teamA.id, name: 'team', filterAst: ast },
+      payload: { target: 'audit', scope: 'team', teamId: teamA.id, name: 'team', isDefault: true, filterAst: ast },
     });
     expect(view.statusCode, view.body).toBe(200);
     const viewId = view.json<{ id: string }>().id;
+    const second = await host.backend.server.inject({
+      url: viewUrl,
+      method: 'POST',
+      headers: leadHeaders,
+      payload: { target: 'audit', scope: 'team', teamId: teamA.id, name: 'second', filterAst: ast, isDefault: true },
+    });
+    expect(second.statusCode, second.body).toBe(200);
+    const secondId = second.json<{ id: string }>().id;
+    const listDefaults = async () =>
+      (
+        await host.backend.server.inject({ url: viewUrl + '?target=audit&teamId=' + teamA.id, headers: leadHeaders })
+      ).json<unknown>();
+    expect(await listDefaults()).toMatchObject({
+      items: [
+        { id: secondId, isDefault: true },
+        { id: viewId, isDefault: false },
+      ],
+    });
+    const updated = await host.backend.server.inject({
+      url: viewUrl + '/' + viewId,
+      method: 'PATCH',
+      headers: leadHeaders,
+      payload: { isDefault: true },
+    });
+    expect(updated.statusCode, updated.body).toBe(200);
     const views = await host.backend.server.inject({
       url: viewUrl + '?target=audit&teamId=' + teamA.id,
       headers: leadHeaders,
     });
-    expect(views.json()).toMatchObject({ items: [{ id: viewId, filterAst: ast }] });
+    expect(views.json()).toMatchObject({
+      items: [
+        { id: viewId, filterAst: ast, isDefault: true },
+        { id: secondId, isDefault: false },
+      ],
+    });
     const teamAudit = (team: string, headers: Record<string, string>, value = team) =>
       host.backend.server.inject({
         url: '/api/governance/v1/teams/' + team + '/audit/events',
@@ -1062,6 +1092,14 @@ describe('Governance Budgets, Dual-Control Security Policies & Audit Query/Expor
     expect((await teamAudit(otherTeam.id, leadHeaders)).statusCode).toBe(403);
     expect((await teamAudit(teamA.id, leadHeaders, otherTeam.id)).json()).toMatchObject({ items: [] });
     expect((await teamAudit(teamA.id, { authorization: 'Bearer tok-auditor' })).statusCode).toBe(403);
+    const objectFilter = await host.backend.server.inject({
+      method: 'POST',
+      url: '/api/governance/v1/teams/' + teamA.id + '/audit/export',
+      headers: leadHeaders,
+      payload: { filterAst: ast, format: 'json' },
+    });
+    expect(objectFilter.statusCode, objectFilter.body).toBe(200);
+    expect(objectFilter.json()).toHaveProperty('hasMore');
     const deleted = await host.backend.server.inject({
       method: 'DELETE',
       headers: leadHeaders,
@@ -1084,7 +1122,8 @@ describe('Governance Budgets, Dual-Control Security Policies & Audit Query/Expor
     const dead = await host.backend.server.inject({ url: eventsApi + 'dead-letters', headers: adminHeaders });
     expect(dead.statusCode, dead.body).toBe(200);
     expect(dead.body).toContain(eventId);
-    expect(dead.body).not.toContain('sensitive');
+    expect(dead.body).not.toMatch(/sensitive|leaseVersion/);
+    expect(dead.body).toContain('lastError');
     const retry = () =>
       host.backend.server.inject({ method: 'POST', url: eventsApi + eventId + '/retry', headers: adminHeaders });
     expect((await retry()).statusCode).toBe(200);

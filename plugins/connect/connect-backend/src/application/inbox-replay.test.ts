@@ -27,7 +27,7 @@ it('re-enters the authenticated inbox pipeline only after claiming a failed deli
     },
     markFailed: (_: string, _id: string, envelope: unknown) => {
       row.status = 'failed';
-      row.payloadSummary.replayEnvelope = envelope;
+      if (envelope) row.payloadSummary.replayEnvelope = envelope;
       return Promise.resolve();
     },
     listFailed: () => Promise.resolve([row]),
@@ -74,9 +74,14 @@ it('re-enters the authenticated inbox pipeline only after claiming a failed deli
   org = 'other';
   expect((await retry()).statusCode).toBe(409);
   org = 'org';
+  issue.mockRejectedValueOnce(Error('offline'));
+  expect((await retry()).statusCode).toBeGreaterThanOrEqual(500);
+  expect(audit.record).toHaveBeenCalledWith(expect.anything(), 'connect.webhook_inbox.replay_failed', {
+    inboxId: 'id',
+  });
   expect((await retry()).statusCode).toBe(200);
   expect((await retry()).statusCode).toBe(409);
-  expect(issue).toHaveBeenCalledTimes(2);
+  expect(issue).toHaveBeenCalledTimes(3);
   expect(audit.record).toHaveBeenCalledWith(expect.anything(), 'connect.webhook_inbox.replayed', { inboxId: 'id' });
   await server.close();
 });

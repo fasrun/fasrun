@@ -21,6 +21,10 @@ CREATE TABLE entry.saved_view (
   CONSTRAINT ck_saved_view_version_positive CHECK (version >= 1)
 );
 --> statement-breakpoint
+CREATE UNIQUE INDEX uq_saved_view_default_personal ON entry.saved_view (org_id, target, owner_member_id) WHERE scope = 'personal' AND is_default = true;
+--> statement-breakpoint
+CREATE UNIQUE INDEX uq_saved_view_default_team ON entry.saved_view (org_id, target, team_id) WHERE scope = 'team' AND is_default = true;
+--> statement-breakpoint
 CREATE INDEX ix_saved_view_org ON entry.saved_view (org_id,target,scope,team_id);
 --> statement-breakpoint
 ALTER TABLE entry.saved_view ENABLE ROW LEVEL SECURITY;

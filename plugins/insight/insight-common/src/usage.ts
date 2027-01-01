@@ -499,7 +499,10 @@ function escapeCsvCell(value: string | number | null | undefined): string {
 }
 
 /** Serializes a usage insight report into CSV with formula-injection protection (R-insight-003). */
-export function formatUsageInsightCsv(report: UsageInsightReport): { readonly csv: string; readonly rowCount: number } {
+export function formatUsageInsightCsv(
+  report: UsageInsightReport,
+  includeCost = false,
+): { readonly csv: string; readonly rowCount: number } {
   const header = [
     'metric_date',
     'org_id',
@@ -507,7 +510,7 @@ export function formatUsageInsightCsv(report: UsageInsightReport): { readonly cs
     'project_id',
     'completed_work_count',
     'estimated_saved_hours',
-    'team_api_cost_usd',
+    ...(includeCost ? ['team_api_cost_usd'] : []),
     'personal_subscription_calls',
     'personal_subscription_cost_usd',
   ];
@@ -521,7 +524,7 @@ export function formatUsageInsightCsv(report: UsageInsightReport): { readonly cs
         escapeCsvCell(row.projectId),
         escapeCsvCell(row.completedWorkCount),
         escapeCsvCell(row.estimatedSavedHours),
-        escapeCsvCell(row.teamApiCostUsd),
+        ...(includeCost ? [escapeCsvCell(row.teamApiCostUsd)] : []),
         escapeCsvCell(row.personalSubscriptionCalls),
         escapeCsvCell('N/A'),
       ].join(','),

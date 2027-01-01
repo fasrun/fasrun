@@ -1077,6 +1077,19 @@ describe('private input and startup replay', () => {
     });
     return run.then((result) => ({ count, logs, result }));
   }
+  it('masks template credentials on both pipes and excludes them from review', async () => {
+    const ctx = {
+      ...fixture(),
+      customEnv: { APP_ENDPOINT: 'sensitive-runtime-endpoint' },
+      maskedValues: ['sensitive-runtime-endpoint'],
+    };
+    const result = await execute(ctx, 'echo "$APP_ENDPOINT"; echo "$APP_ENDPOINT" >&2');
+    expect(result.result.stdout).toContain('[REDACTED]');
+    expect(JSON.stringify(result)).not.toContain('sensitive-runtime-endpoint');
+    expect(buildSandboxedEnv({ ...ctx, stageRole: 'ai_review' }, { sandboxHomeDir: ctx.tmpDir })).not.toHaveProperty(
+      'APP_ENDPOINT',
+    );
+  });
   it('feeds a large UTF-8 prompt from an unlinked private file, masks images and removes secrets from both pipes', async () => {
     const ctx = fixture('claude-code');
     const text = '提示词'.repeat(50000);

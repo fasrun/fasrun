@@ -12,7 +12,7 @@ import { registerAssistantPersonas } from '@fasrun/plugin-entry-backend';
 import { AuditQueryFilterSchema, auditActionLabel } from '@fasrun/plugin-governance-common';
 import type { PluginInstallationRecord } from '@fasrun/plugin-governance-common';
 import { createCapabilityRegistry, type ExtendedCapabilityRegistry } from '@fasrun/plugin-runtime';
-import { registerCardGateway, checkDependencies, validateManifest } from './plugin-cards.js';
+import { resolvePluginConfig, registerCardGateway, checkDependencies, validateManifest } from './plugin-cards.js';
 import { resolveEffectiveEnvTemplateId, resolveWorkEnvironment } from './work-environment.js';
 import type { ExternalContextItem } from '@fasrun/plugin-knowledge-common';
 import { matchesCodeMapExcludedPath } from '@fasrun/plugin-knowledge-backend';
@@ -2903,13 +2903,9 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
       installationId: item.id,
       ...(team ? { teamId: team } : {}),
     });
-    // A third-party manifest default is never authority to request a secret.
-    const configured = Object.fromEntries(
-      Object.entries(effectiveValues).filter(([key, value]) =>
-        records.some((r) => Object.hasOwn(r.values, key) && JSON.stringify(r.values[key]) === JSON.stringify(value)),
-      ),
+    return resolvePluginConfig(effectiveValues, records, (input) =>
+      resolveVariables({ orgId: item.orgId, ...(team ? { teamId: team } : {}), input }),
     );
-    return resolveVariables({ orgId: item.orgId, ...(team ? { teamId: team } : {}), input: configured });
   }
   const cardDeclarations = registerCardGateway(assembled.server, {
     runtimeConfig,
@@ -3033,7 +3029,17 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
       if (!(await manageDomainEvents(req, false))) return reply.code(403).send({ status: 403 });
       const limit = Number((req.query as { limit?: string }).limit ?? 50);
       if (!Number.isInteger(limit) || limit < 1 || limit > 100) return reply.code(422).send({ status: 422 });
-      return { items: await persistentEvents.listDeadLetters(limit, req.fasrunPrincipal!.orgId) };
+      const letters = await persistentEvents.listDeadLetters(limit, req.fasrunPrincipal!.orgId);
+      return {
+        items: letters.map(({ meta, payload, attempts, dead, nextAttemptAt, lastError }) => ({
+          meta,
+          payload,
+          attempts,
+          dead,
+          nextAttemptAt,
+          lastError,
+        })),
+      };
     },
   );
   assembled.server.post(
@@ -3937,6 +3943,7 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
 
       return resolveMemberTeams(orgId, principalId);
     },
+    canViewCost: (request, teamId) => allowedInScope(request, 'cost.view', teamId ?? null),
     resolveUsageScope: ({ request, orgId, principalId }) => insightAccess(request, orgId, principalId),
     teamScope: (request) => request.fasrunScope?.teamId,
     personalDetails: (request, page, scope) =>
@@ -9556,6 +9563,7 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
       if (selected && filter && selected !== filter) return reply.status(403).send();
       const teamId = filter ?? selected;
       const management = await managementScopeFor(request, teamId);
+      request.fasrunRedactionScope = { teamId: teamId ?? null };
       const { dispatch, observe, release, cost } = management;
       const operational = dispatch.any || observe.any;
       const wb = (request.query as { workbench?: string }).workbench === '1';
@@ -9626,8 +9634,7 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
         )
         .map(({ policy: p, teamApiSpendUsd }) => ({
           teamId: p.scopeRefId,
-          limit: p.monthlyLimit,
-          spent: teamApiSpendUsd,
+          ...(cost.includes(p.scopeRefId) ? { limit: p.monthlyLimit, spent: teamApiSpendUsd } : {}),
         }));
       const dashboard = (request.query as { overview?: string }).overview === '1';
       const relevantTeams = teams.filter(
@@ -10346,6 +10353,7 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
             detail: `Work "${params.id}" not found`,
           });
       }
+      request.fasrunRedactionScope = { teamId: work.teamId ?? null };
       // Whitelist display fields. Never serialize raw step metadata, logs or credentials.
       if ((request.query as { context?: string }).context === '1') {
         const [steps, runs, layers, logAccess, people, versions, costAccess, todos] = await Promise.all([
@@ -11353,6 +11361,7 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
           permission: 'authenticated',
           risk: { readOnly: method === 'GET', destructive: false, idempotent: true },
           redactPolicies: [{ policy: 'cost_money', skipIfPermission: 'cost.view' }],
+          scopeMode: 'organization',
           summary: 'Organization execution policy',
         },
       },
@@ -11457,6 +11466,7 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
         const selected = request.fasrunScope?.teamId;
         if (selected && selected !== teamId) return reply.code(403).send();
         const scope = await managementScopeFor(request, teamId);
+        request.fasrunRedactionScope = { teamId };
         const canEdit = scope.dispatch.includes(teamId);
         if (!canEdit && (method === 'PUT' || !(scope.observe.includes(teamId) || scope.automation.includes(teamId))))
           return reply.code(403).send({ message: '无权访问该团队执行策略' });

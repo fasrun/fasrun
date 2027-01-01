@@ -147,7 +147,7 @@ export function buildSandboxedEnv(
     }
   }
 
-  if (ctx.customEnv) Object.assign(env, CustomEnvSchema.parse(ctx.customEnv));
+  if (ctx.stageRole !== 'ai_review' && ctx.customEnv) Object.assign(env, CustomEnvSchema.parse(ctx.customEnv));
   return env;
 }
 
@@ -680,6 +680,7 @@ interface SandboxedInvocation {
   readonly pnpmStoreDir?: string | undefined;
   readonly cliReleaseDir?: string | undefined;
   readonly requireIsolation?: boolean;
+  readonly maskedValues?: readonly string[];
   readonly ctx: ExecutorInvocationContext;
   readonly deniedReadPaths?: readonly string[];
   readonly audit?: AuditService;
@@ -733,9 +734,18 @@ async function executeOnce(
   let exitCode: number;
 
   let streamFailure = 0;
+  const sensitive = [
+    ...new Set(
+      [
+        ctx.agentToken,
+        ctx.modelScopedApiKey,
+        ...(input.maskedValues ?? []),
+        ...(ctx.maskedValues ?? Object.values(ctx.customEnv ?? {})),
+      ].filter((value): value is string => !!value),
+    ),
+  ].sort((a, b) => b.length - a.length);
   const redact = (text: string) => {
-    if (ctx.agentToken) text = text.replaceAll(ctx.agentToken, '[REDACTED]');
-    if (ctx.modelScopedApiKey) text = text.replaceAll(ctx.modelScopedApiKey, '[REDACTED]');
+    for (const value of sensitive) text = text.replaceAll(value, '[REDACTED]');
     return text;
   };
   const consumeLine = (rawLine: string, newline = true): void => {

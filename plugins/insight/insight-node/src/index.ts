@@ -549,6 +549,7 @@ export interface UsageInsightService {
     readonly scope: UsageInsightScopeContext;
   }): Promise<UsageInsightReport>;
   exportUsageInsightCsv(input: {
+    readonly includeCost?: boolean;
     readonly orgId: string;
     readonly query?: UsageInsightQuery;
     readonly scope: UsageInsightScopeContext;

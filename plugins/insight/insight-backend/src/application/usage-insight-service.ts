@@ -296,9 +296,16 @@ export function createUsageInsightService(options: CreateUsageInsightServiceOpti
 
     queryUsageInsight,
 
-    async exportUsageInsightCsv({ orgId, query, scope, actorId, requestId }): Promise<UsageInsightCsvExport> {
+    async exportUsageInsightCsv({
+      includeCost = false,
+      orgId,
+      query,
+      scope,
+      actorId,
+      requestId,
+    }): Promise<UsageInsightCsvExport> {
       const report = await queryUsageInsight({ orgId, ...(query ? { query } : {}), scope });
-      const { csv, rowCount } = formatUsageInsightCsv(report);
+      const { csv, rowCount } = formatUsageInsightCsv(report, includeCost);
       const exportedAt = clock().toISOString();
       const dateStamp = exportedAt.slice(0, 10);
       const filename = `fasrun-usage-insights-${orgId}-${dateStamp}.csv`;

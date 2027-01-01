@@ -1,7 +1,7 @@
 import type { SafeFilterAST } from '@fasrun/contracts-core';
 import { idCheck } from '@fasrun/backend-defaults';
 import { sql } from 'drizzle-orm';
-import { primaryKey, check, integer, jsonb, text, timestamp, index, boolean } from 'drizzle-orm/pg-core';
+import { primaryKey, check, integer, jsonb, text, timestamp, index, uniqueIndex, boolean } from 'drizzle-orm/pg-core';
 import { entrySchema } from './schema.js';
 export const savedView = entrySchema.table(
   'saved_view',
@@ -29,6 +29,12 @@ export const savedView = entrySchema.table(
     check('ck_saved_view_target', sql`target in ('works','audit')`),
     check('ck_saved_view_name', sql`char_length(trim(name)) between 1 and 80`),
     check('ck_saved_view_version_positive', sql`version >= 1`),
+    uniqueIndex('uq_saved_view_default_personal')
+      .on(t.orgId, t.target, t.ownerMemberId)
+      .where(sql`scope = 'personal' AND is_default = true`),
+    uniqueIndex('uq_saved_view_default_team')
+      .on(t.orgId, t.target, t.teamId)
+      .where(sql`scope = 'team' AND is_default = true`),
     index('ix_saved_view_org').on(t.orgId, t.target, t.scope, t.teamId),
   ],
 );

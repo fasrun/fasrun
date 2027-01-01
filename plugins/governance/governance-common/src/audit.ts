@@ -82,6 +82,10 @@ export type AuditQueryFilter = z.infer<typeof AuditQueryFilterSchema>;
 export const AuditExportInputSchema = z
   .object({
     ...dimensions,
+    filterAst: z
+      .union([z.string(), z.record(z.string(), z.unknown())])
+      .transform((v) => (typeof v === 'string' ? v : JSON.stringify(v)))
+      .optional(),
     chain: z.enum(['organization', 'platform']).default('organization'),
     targetOrgId: z.string().min(1).optional(),
     conditions: conditions.optional(),
@@ -92,6 +96,7 @@ export const AuditExportInputSchema = z
     actorId: z.string().min(1).max(200).optional(),
     from: z.string().datetime().optional(),
     to: z.string().datetime().optional(),
+    cursorSeq: z.number().int().positive().optional(),
     limit: z.number().int().min(1).max(5000).default(1000),
   })
   .strict();
@@ -145,6 +150,8 @@ export interface AuditExportResult {
   readonly chainOrgId: string;
   readonly format: AuditExportFormat;
   readonly contentType: string;
+  readonly hasMore?: boolean;
+  readonly nextCursorSeq?: number | null;
   readonly recordCount: number;
   readonly content: string;
   readonly exportedAt: string;
