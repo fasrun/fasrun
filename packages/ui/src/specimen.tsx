@@ -284,6 +284,7 @@ const semanticColors = [
   ['warning', '警告'],
   ['danger', '危险'],
   ['info', '信息'],
+  ['discovery', '探索 / AI'],
 ] as const;
 const specimenStyles = `
 .ds-sample-heading{display:flex;align-items:baseline;flex-wrap:wrap;gap:var(--fasrun-space-2)}
@@ -292,11 +293,11 @@ const specimenStyles = `
 .ds-row,.ds-scale,.ds-ramp,.ds-tones{display:grid;gap:12px;align-items:center;margin-top:16px}
 .ds-row{grid-template-columns:110px minmax(0,1fr) minmax(0,1fr) minmax(0,1.2fr) auto}
 .ds-row :is(.fr-select,.fr-date-picker){width:100%}
-.ds-scale,.ds-tones{grid-template-columns:repeat(auto-fit,minmax(min(130px,100%),1fr))}
+.ds-scale{grid-template-columns:repeat(auto-fit,minmax(min(130px,100%),1fr))}
 .ds-ramp{grid-template-columns:repeat(auto-fit,minmax(82px,1fr));gap:6px}
-.ds-ramp i,.ds-chips i{display:block;height:32px;border-radius:var(--fasrun-radius)}
-.ds-tones{border-top:1px solid var(--fasrun-border-default);padding-top:14px}
-.ds-chips{display:grid;grid-template-columns:repeat(4,1fr);gap:3px;margin-block:6px}
+.ds-ramp i,.ds-chips i{display:block;box-shadow:inset 0 0 0 1px var(--fasrun-border-subtle);height:32px;border-radius:var(--fasrun-radius)}
+.ds-tones{overflow-x:auto;font-size:var(--fasrun-font-size-sm);border-top:1px solid var(--fasrun-border-default);padding-top:14px}
+.ds-chips{display:grid;grid-template-columns:repeat(7,minmax(74px,1fr));gap:6px;margin-block:6px}
 .ds-scale span,.ds-tones small,.ds-ramp small,.ds-row>strong{font:var(--fasrun-font-size-xs)/var(--fasrun-line-height-xs) var(--fasrun-font-mono);color:var(--fasrun-color-text-secondary)}
 .ds-ramp small,.ds-tones small{display:block}
 .ds-scale span{padding:10px;text-align:center;background:var(--fasrun-bg-surface);border:1px solid var(--fasrun-border-default)}
@@ -353,32 +354,62 @@ function TokenSamples({ tokens }: { tokens: Readonly<Record<string, string>> }) 
       </SpecimenCard>
       <Card
         title="品牌与语义色板对照"
-        subtitle="品牌色阶随主题切换。下方色块从左到右依次为默认、悬浮、按下、弱背景。"
+        subtitle="品牌基础色阶固定，语义色随亮暗主题切换。信息色独立于品牌色。"
         testId="specimen-palette"
       >
         <div className="ds-ramp">
-          {[50, 100, 200, 300, 400, 500, 600, 700, 800].map((n) => (
+          {[50, 100, 200, 300, 400, 500, 600, 700, 800, 900, 950].map((n) => (
             <div key={n}>
-              <i style={{ background: 'var(--fasrun-brand-' + n + ')' }} />
+              <i style={{ background: 'var(--fasrun-primitive-brand-' + n + ')' }} />
               {n}
-              <small>{tokens['--fasrun-brand-' + n]}</small>
+              <small>{tokens['--fasrun-primitive-brand-' + n]}</small>
+            </div>
+          ))}
+        </div>
+        <div className="ds-ramp">
+          {Object.entries({
+            'bg-canvas': '画布',
+            'bg-surface': '表面',
+            'bg-raised': '抬升',
+            'bg-sunken': '下沉',
+            'border-subtle': '弱描边',
+            'border-default': '控件框',
+            'border-strong': '强描边',
+            'color-text-primary': '主文本',
+            'color-text-secondary': '次文本',
+            'color-text-muted': '辅助文本',
+          }).map(([key, label]) => (
+            <div key={key}>
+              <i style={{ background: 'var(--fasrun-' + key + ')' }} />
+              {label}
+              <small>{tokens['--fasrun-' + key]}</small>
             </div>
           ))}
         </div>
         <div className="ds-tones">
           {semanticColors.map(([name, label]) => (
             <div key={name}>
-              {label}
+              <strong style={{ color: 'var(--fasrun-color-' + name + '-text)' }}>{label}</strong>
               <div className="ds-chips">
-                {['', '-hover', '-active', '-weak'].map((suffix) => (
-                  <i
-                    key={suffix}
-                    title={name + suffix}
-                    style={{ background: 'var(--fasrun-color-' + name + suffix + ')' }}
-                  />
-                ))}
+                {Object.entries({
+                  '': '默认',
+                  '-hover': '悬浮',
+                  '-active': '按下',
+                  '-bg': '弱背景',
+                  '-bg-hover': '弱悬浮',
+                  '-border': '描边',
+                  '-text': '文本',
+                }).map(([suffix, role]) => {
+                  const token = '--fasrun-color-' + name + suffix;
+                  return (
+                    <div key={suffix} title={token}>
+                      <i style={{ background: 'var(' + token + ')' }} />
+                      {role}
+                      <small>{tokens[token]}</small>
+                    </div>
+                  );
+                })}
               </div>
-              <small>{tokens['--fasrun-color-' + name]}</small>
             </div>
           ))}
         </div>

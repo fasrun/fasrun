@@ -411,9 +411,9 @@ describe('TC-UI-001 @fasrun/ui design tokens, 17+6 status badges, specimen page 
   it('keeps the shared dark surfaces and Fasrun blues identical in both token exports', () => {
     const css = readFileSync(import.meta.dirname + '/tokens.css', 'utf8').split("[data-theme='dark'] {")[1];
     expect(FASRUN_DARK_TOKENS).toMatchObject({
-      '--fasrun-bg-canvas': '#101014',
-      '--fasrun-bg-surface': '#18181c',
-      '--fasrun-bg-subtle': '#1e1e23',
+      '--fasrun-bg-canvas': '#0E1116',
+      '--fasrun-bg-surface': '#161B22',
+      '--fasrun-bg-subtle': '#0B0E14',
       '--fasrun-brand-600': '#93C5FD',
       '--fasrun-color-accent': '#60A5FA',
     });
@@ -1295,13 +1295,16 @@ describe('DS-1 design invariants', () => {
       [FASRUN_DARK_TOKENS, '#60A5FA'],
     ] as const) {
       expect(theme['--fasrun-color-primary']).toBe(primary);
+      expect(theme['--fasrun-color-info']).not.toBe(primary);
+      expect(theme['--fasrun-border-control']).toBe(theme['--fasrun-border-default']);
+      expect(theme['--fasrun-primitive-brand-950']).toBe('#0B1437');
       expect(theme['--fasrun-color-accent']).toBe(primary);
       expect(TAG_COLORS.every((c) => theme['--fasrun-palette-' + c])).toBe(true);
       expect(
         ['sticky', 'drawer', 'modal', 'dropdown', 'popconfirm', 'toast'].map((z) => theme['--fasrun-z-' + z]),
       ).toEqual(['100', '900', '1200', '1500', '1550', '1600']);
-      for (const name of ['success', 'warning', 'danger', 'info']) {
-        for (const state of ['', '-hover', '-active', '-bg', '-border', '-text'])
+      for (const name of ['success', 'warning', 'danger', 'info', 'primary', 'discovery']) {
+        for (const state of ['', '-hover', '-active', '-bg', '-bg-hover', '-border', '-text'])
           expect(theme['--fasrun-color-' + name + state]).toMatch(/^#[0-9A-F]{6}$/i);
       }
     }

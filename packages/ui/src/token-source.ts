@@ -33,17 +33,21 @@ const lightBrand = {
   600: '#1D4ED8',
   700: '#1546A6',
   800: '#1E3A8A',
+  900: '#172554',
+  950: '#0B1437',
 };
 const darkBrand = {
-  50: '#172F51',
-  100: '#233F6A',
-  200: '#345586',
-  300: '#3568B8',
-  400: '#3B82F6',
+  50: lightBrand[950],
+  100: lightBrand[900],
+  200: lightBrand[800],
+  300: lightBrand[700],
+  400: lightBrand[500],
   500: lightBrand[400],
   600: lightBrand[300],
   700: lightBrand[200],
   800: lightBrand[100],
+  900: lightBrand[50],
+  950: lightBrand[50],
 };
 export const controlHeights = { xs: 24, sm: 24, md: 30, lg: 36 } as const;
 export const fontSizes = { xs: 12, sm: 13, md: 14, lg: 16, xl: 18, '2xl': 20 } as const;
@@ -59,6 +63,7 @@ function type(weight: keyof typeof weights, size: keyof typeof fontSizes) {
 }
 const shared = {
   ...workspaceSizes,
+  ...scale('primitive-brand', lightBrand),
   ...radii,
   '--fasrun-radius-xl': '12px',
   ...scale('control-height', controlHeights, 'px'),
@@ -88,22 +93,18 @@ const shared = {
   '--fasrun-space-8': '32px',
 };
 const lightShadows = {
-  '--fasrun-shadow-xs': '0 1px 2px rgba(15, 23, 42, 0.04)',
-  '--fasrun-shadow-sm': '0 1px 3px rgba(15, 23, 42, 0.06), 0 1px 2px -1px rgba(15, 23, 42, 0.04)',
-  '--fasrun-shadow-md':
-    '0 0 0 1px rgba(15, 23, 42, 0.06), 0 10px 28px -6px rgba(15, 23, 42, 0.12), 0 4px 10px -2px rgba(15, 23, 42, 0.05)',
-  '--fasrun-shadow-lg':
-    '0 0 0 1px rgba(15, 23, 42, 0.08), 0 24px 48px -12px rgba(15, 23, 42, 0.22), 0 8px 16px -4px rgba(15, 23, 42, 0.08)',
+  '--fasrun-shadow-xs': '0 1px 2px rgba(9, 30, 66, 0.05)',
+  '--fasrun-shadow-sm': '0 1px 3px rgba(9, 30, 66, 0.08), 0 1px 2px rgba(9, 30, 66, 0.04)',
+  '--fasrun-shadow-md': '0 4px 12px rgba(9, 30, 66, 0.10), 0 1px 3px rgba(9, 30, 66, 0.06)',
+  '--fasrun-shadow-lg': '0 12px 32px rgba(9, 30, 66, 0.16), 0 2px 6px rgba(9, 30, 66, 0.08)',
 
   '--fasrun-shadow-overflow': '0 6px 16px rgba(15, 23, 42, 0.14)',
 };
 const darkShadows = {
-  '--fasrun-shadow-xs': '0 1px 2px rgba(0, 0, 0, 0.4)',
-  '--fasrun-shadow-sm': '0 1px 3px rgba(0, 0, 0, 0.6), 0 1px 2px -1px rgba(0, 0, 0, 0.4)',
-  '--fasrun-shadow-md':
-    '0 0 0 1px rgba(0, 0, 0, 0.6), 0 10px 28px -6px rgba(0, 0, 0, 0.42), 0 4px 10px -2px rgba(0, 0, 0, 0.5)',
-  '--fasrun-shadow-lg':
-    '0 0 0 1px rgba(0, 0, 0, 0.8), 0 24px 48px -12px rgba(0, 0, 0, 0.52), 0 8px 16px -4px rgba(0, 0, 0, 0.8)',
+  '--fasrun-shadow-xs': '0 1px 2px rgba(0, 0, 0, 0.35)',
+  '--fasrun-shadow-sm': '0 1px 3px rgba(0, 0, 0, 0.45)',
+  '--fasrun-shadow-md': '0 6px 16px rgba(0, 0, 0, 0.55)',
+  '--fasrun-shadow-lg': '0 16px 36px rgba(0, 0, 0, 0.65)',
 
   '--fasrun-shadow-overflow': '0 8px 24px rgba(0, 0, 0, 0.52)',
 };
@@ -115,6 +116,7 @@ interface Tone {
   hover: string;
   active: string;
   bg: string;
+  bgHover: string;
   border: string;
   text: string;
 }
@@ -126,28 +128,105 @@ function tone(name: string, t: Tone) {
     [key + '-active']: t.active,
     [key + '-bg']: t.bg,
     [key + '-weak']: t.bg,
+    [key + '-weak-hover']: t.bgHover,
+    [key + '-bg-hover']: t.bgHover,
     [key + '-border']: t.border,
     [key + '-text']: t.text,
   };
 }
 const lightStatus = {
-  success: { base: '#10965E', hover: '#16B070', active: '#0B7A4B', bg: '#ECFDF5', border: '#A7F3D0', text: '#096941' },
-  warning: { base: '#D97706', hover: '#F59E0B', active: '#B45309', bg: '#FFFBEB', border: '#FDE68A', text: '#92400E' },
-  danger: { base: '#DC2626', hover: '#B91C1C', active: '#991B1B', bg: '#FEF2F2', border: '#FECACA', text: '#B91C1C' },
   info: {
-    base: lightBrand[500],
-    hover: lightBrand[600],
-    active: lightBrand[700],
-    bg: lightBrand[50],
-    border: lightBrand[200],
-    text: lightBrand[700],
+    base: '#0C66E4',
+    hover: '#0055CC',
+    active: '#09326C',
+    bg: '#E9F2FF',
+    bgHover: '#CCE0FF',
+    border: '#85B8FF',
+    text: '#0055CC',
+  },
+  success: {
+    base: '#10965E',
+    hover: '#0D7A4C',
+    active: '#095C39',
+    bg: '#ECFDF5',
+    bgHover: '#D1FAE5',
+    border: '#6EE7B7',
+    text: '#0D7A4C',
+  },
+  warning: {
+    base: '#D97706',
+    hover: '#B45309',
+    active: '#92400E',
+    bg: '#FFFBEB',
+    bgHover: '#FEF3C7',
+    border: '#FCD34D',
+    text: '#92400E',
+  },
+  danger: {
+    base: '#DC2626',
+    hover: '#B91C1C',
+    active: '#991B1B',
+    bg: '#FEF2F2',
+    bgHover: '#FEE2E2',
+    border: '#FCA5A5',
+    text: '#B91C1C',
+  },
+  discovery: {
+    base: '#6E5DC6',
+    hover: '#5E4DB2',
+    active: '#403294',
+    bg: '#F3F0FF',
+    bgHover: '#DFD8FD',
+    border: '#B8ACF6',
+    text: '#5E4DB2',
   },
 };
 const darkStatus = {
-  success: { base: '#35D6A2', hover: '#6EE7B7', active: '#10B981', bg: '#12352E', border: '#21644E', text: '#35D6A2' },
-  warning: { base: '#FCD34D', hover: '#FDE68A', active: '#FBBF24', bg: '#382C18', border: '#785B25', text: '#FCD34D' },
-  danger: { base: '#FDA4AF', hover: '#FECDD3', active: '#FB7185', bg: '#441F29', border: '#80323E', text: '#FDA4AF' },
-  info: { base: '#7DD3FC', hover: '#BAE6FD', active: '#38BDF8', bg: '#152E43', border: '#285577', text: '#7DD3FC' },
+  info: {
+    base: '#579DFF',
+    hover: '#85B8FF',
+    active: '#CCE0FF',
+    bg: '#092957',
+    bgHover: '#09326C',
+    border: '#0055CC',
+    text: '#85B8FF',
+  },
+  success: {
+    base: '#34D399',
+    hover: '#6EE7B7',
+    active: '#A7F3D0',
+    bg: '#063726',
+    bgHover: '#094D35',
+    border: '#0D7A4C',
+    text: '#6EE7B7',
+  },
+  warning: {
+    base: '#F59E0B',
+    hover: '#FBBF24',
+    active: '#FCD34D',
+    bg: '#3B2306',
+    bgHover: '#523108',
+    border: '#B45309',
+    text: '#FCD34D',
+  },
+  danger: {
+    base: '#F87171',
+    hover: '#FCA5A5',
+    active: '#FECACA',
+    bg: '#451212',
+    bgHover: '#5E1818',
+    border: '#B91C1C',
+    text: '#FCA5A5',
+  },
+  discovery: {
+    base: '#9F8FEF',
+    hover: '#B8ACF6',
+    active: '#DFD8FD',
+    bg: '#2B2252',
+    bgHover: '#3A2E6E',
+    border: '#5E4DB2',
+    text: '#B8ACF6',
+  },
 };
 const lightPalette = {
   blue: lightBrand[600],
@@ -158,20 +237,20 @@ const lightPalette = {
   teal: '#006864',
   cyan: '#075E87',
   kelly: '#456500',
-  purple: '#6D28D9',
+  purple: lightStatus.discovery.text,
   magenta: '#AC1259',
   gray: '#525860',
 };
 const darkPalette: Record<keyof typeof lightPalette, string> = {
   blue: darkBrand[600],
-  red: darkStatus.danger.base,
-  yellow: darkStatus.warning.base,
+  red: darkStatus.danger.text,
+  yellow: darkStatus.warning.text,
   orange: '#FDBA74',
-  green: darkStatus.success.base,
+  green: darkStatus.success.text,
   teal: '#5EEAD4',
   cyan: darkStatus.info.base,
   kelly: '#BEF264',
-  purple: '#C4B5FD',
+  purple: darkStatus.discovery.text,
   magenta: '#F9A8D4',
   gray: '#C5C5CD',
 };
@@ -180,13 +259,17 @@ const darkPalette: Record<keyof typeof lightPalette, string> = {
 function theme(dark: boolean): Readonly<Record<string, string>> {
   const brand = dark ? darkBrand : lightBrand;
   const status = dark ? darkStatus : lightStatus;
-  const canvas = dark ? '#101014' : '#F8FAFC';
-  const surface = dark ? '#18181c' : '#FFFFFF';
-  const subtle = dark ? '#1e1e23' : '#F1F5F9';
-  const strong = dark ? '#62626d' : '#CBD5E1';
-  const muted = dark ? '#a1a1ad' : '#62646A';
+  const canvas = dark ? '#0E1116' : '#F7F8FA';
+  const surface = dark ? '#161B22' : '#FFFFFF';
+  const raised = dark ? '#1D232C' : surface;
+  const subtle = dark ? '#0B0E14' : '#F1F2F4';
+  const border = dark ? '#364152' : '#D0D5DD';
+  const muted = dark ? '#7D8898' : '#626F86';
   const inverse = dark ? canvas : surface;
-  const active = dark ? brand[400] : brand[700];
+  const secondary = dark ? '#A9B4C2' : '#44546F';
+  const primary = dark ? '#E6EDF3' : '#172B4D';
+  const pressed = dark ? '#2B3442' : '#E5E7EB';
+  const hover = dark ? '#222933' : subtle;
   return {
     ...shared,
     ...scale('brand', brand),
@@ -196,21 +279,26 @@ function theme(dark: boolean): Readonly<Record<string, string>> {
     ...tone('warning', status.warning),
     ...tone('danger', status.danger),
     ...tone('info', status.info),
-    '--fasrun-color-primary': brand[500],
-    '--fasrun-color-primary-hover': brand[600],
-    '--fasrun-color-primary-active': active,
-    '--fasrun-color-primary-weak': brand[50],
-    '--fasrun-color-primary-weak-hover': brand[100],
+    ...tone('discovery', status.discovery),
+    ...tone('primary', {
+      base: brand[500],
+      hover: brand[600],
+      active: brand[700],
+      bg: brand[50],
+      bgHover: brand[100],
+      border: brand[300],
+      text: brand[600],
+    }),
     '--fasrun-color-primary-active-text': brand[700],
     '--fasrun-color-danger-hover-text': inverse,
     '--fasrun-color-accent': brand[500],
     '--fasrun-color-accent-contrast': inverse,
-    '--fasrun-color-link': brand[500],
-    '--fasrun-color-link-hover': brand[600],
-    '--fasrun-color-text-primary': dark ? '#f4f4f2' : '#2d2d2e',
-    '--fasrun-color-text-secondary': dark ? '#c5c5cd' : '#575859',
+    '--fasrun-color-link': brand[600],
+    '--fasrun-color-link-hover': brand[700],
+    '--fasrun-color-text-primary': primary,
+    '--fasrun-color-text-secondary': secondary,
     '--fasrun-color-text-muted': muted,
-    '--fasrun-color-text-weakest': dark ? '#888995' : '#87888A',
+    '--fasrun-color-text-weakest': muted,
     '--fasrun-color-placeholder': muted,
     '--fasrun-color-text-inverse': inverse,
     '--fasrun-color-on-dark': '#F8FAFC',
@@ -222,35 +310,37 @@ function theme(dark: boolean): Readonly<Record<string, string>> {
     '--fasrun-bg-surface': surface,
     '--fasrun-color-surface': surface,
     '--fasrun-bg-subtle': subtle,
-    '--fasrun-color-surface-elevated': subtle,
-    '--fasrun-bg-hover': dark ? '#27272e' : '#F3F4F6',
-    '--fasrun-bg-active': dark ? '#34343c' : '#E5E7EB',
+    '--fasrun-bg-raised': raised,
+    '--fasrun-bg-sunken': subtle,
+    '--fasrun-color-surface-elevated': raised,
+    '--fasrun-bg-hover': hover,
+    '--fasrun-bg-active': pressed,
     '--fasrun-bg-selected': brand[50],
-    '--fasrun-bg-disabled': dark ? '#29292F' : '#EEF0F3',
+    '--fasrun-bg-disabled': hover,
     '--fasrun-bg-mask': dark ? 'rgba(0, 0, 0, 0.64)' : 'rgba(15, 23, 42, 0.42)',
-    '--fasrun-bg-dark': dark ? subtle : '#0F172A',
-    '--fasrun-bg-dark-elevated': dark ? '#27272e' : '#1E293B',
-    '--fasrun-bg-tooltip': dark ? '#E4E4E9' : '#303137',
-    '--fasrun-border-subtle': dark ? '#25252b' : '#EEF2F6',
-    '--fasrun-border-default': dark ? '#303037' : '#E5E7EB',
-    '--fasrun-border-strong': strong,
+    '--fasrun-bg-dark': dark ? subtle : '#172B4D',
+    '--fasrun-bg-dark-elevated': dark ? raised : '#44546F',
+    '--fasrun-bg-tooltip': primary,
+    '--fasrun-border-subtle': dark ? '#262E3B' : '#E5E7EB',
+    '--fasrun-border-default': border,
+    '--fasrun-border-strong': dark ? '#526075' : '#98A2B3',
     '--fasrun-border-hover': brand[500],
     '--fasrun-border-focus': brand[500],
-    '--fasrun-border-control': dark ? '#737582' : '#BCBEC2',
-    '--fasrun-color-border': dark ? '#393940' : strong,
+    '--fasrun-border-control': border,
+    '--fasrun-color-border': border,
     '--fasrun-color-ring': dark ? 'rgba(147, 197, 253, 0.42)' : 'rgba(37, 99, 235, 0.22)',
     '--fasrun-focus-ring': '0 0 0 2px var(--fasrun-color-ring)',
     '--fasrun-focus-ring-danger': '0 0 0 2px color-mix(in srgb, var(--fasrun-color-danger) 28%, transparent)',
     '--fasrun-shadow-brand': '0 1px 2px color-mix(in srgb, var(--fasrun-color-primary) 25%, transparent)',
     '--fasrun-shadow-inset': 'inset 0 1px 0 rgba(255, 255, 255, 0.2)',
-    '--fasrun-color-waiting': dark ? '#DDD6FE' : '#6D28D9',
-    '--fasrun-color-waiting-bg': dark ? '#302451' : '#EDE9FE',
+    '--fasrun-color-waiting': status.discovery.text,
+    '--fasrun-color-waiting-bg': status.discovery.bg,
     '--fasrun-color-needs-human': dark ? '#FDBA74' : '#AF390C',
     '--fasrun-color-needs-human-bg': dark ? '#402A1E' : '#FFEDD5',
-    '--fasrun-color-cancelled': dark ? '#C5C5CD' : '#475569',
-    '--fasrun-color-cancelled-bg': dark ? '#2B2B32' : '#E2E8F0',
-    '--fasrun-color-neutral': dark ? '#E4E4E9' : '#334155',
-    '--fasrun-color-neutral-bg': dark ? '#29292F' : subtle,
+    '--fasrun-color-cancelled': secondary,
+    '--fasrun-color-cancelled-bg': pressed,
+    '--fasrun-color-neutral': primary,
+    '--fasrun-color-neutral-bg': hover,
   };
 }
 export const FASRUN_LIGHT_TOKENS = theme(false);
