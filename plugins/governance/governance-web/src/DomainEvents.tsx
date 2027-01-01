@@ -28,6 +28,7 @@ export function DomainEvents({ request, retry }: { request: EventRequest; retry:
     return () => ctrl.abort();
   }, [request, revision]);
   async function send(id: string) {
+    if (busy) return;
     setBusy(true);
     fail('');
     announce('');

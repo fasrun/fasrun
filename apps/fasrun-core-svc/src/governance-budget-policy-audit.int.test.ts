@@ -1085,6 +1085,27 @@ describe('Governance Budgets, Dual-Control Security Policies & Audit Query/Expor
         query: { filterAst: JSON.stringify({ ...ast, value }) },
       });
     expect((await teamAudit(teamA.id, adminHeaders)).statusCode).toBe(200);
+    const limitedToken = await host.backend.server.inject({
+      method: 'POST',
+      url: '/api/identity/v1/me/tokens',
+      headers: adminHeaders,
+      payload: { name: 'work-only', scopes: ['work.view'], expiresInDays: 1 },
+    });
+    expect(limitedToken.statusCode).toBe(201);
+    const limitedHeaders = {
+      authorization: 'Bearer ' + limitedToken.json<{ plaintextToken: string }>().plaintextToken,
+    };
+    expect((await teamAudit(teamA.id, limitedHeaders)).statusCode).toBe(403);
+    expect(
+      (
+        await host.backend.server.inject({
+          method: 'POST',
+          url: '/api/governance/v1/teams/' + teamA.id + '/audit/export',
+          headers: limitedHeaders,
+          payload: { format: 'json' },
+        })
+      ).statusCode,
+    ).toBe(403);
     const own = await teamAudit(teamA.id, leadHeaders);
     expect(own.statusCode, own.body).toBe(200);
     const events = own.json<{ items: { teamId: string; action: string }[] }>().items;

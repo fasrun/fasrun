@@ -754,6 +754,7 @@ it('isolates team audit and continues filtered scans after an empty batch', asyn
     expect(page.container.textContent).toContain('团队审计日志');
     expect(page.container.querySelector('[aria-label="所属团队"]')).toBeNull();
     expect(page.container.textContent).not.toContain('校验哈希链');
+    expect(page.container.textContent).not.toContain('该范围内暂无审计日志');
     await clickText('已扫描一批数据，继续加载更多匹配');
     expect(query).toHaveBeenLastCalledWith(
       expect.objectContaining({ teamId: 'dev', filterAst: '{"field":"action","op":"exists"}' }),
@@ -815,6 +816,60 @@ it('keeps the same team and AST across partial audit exports', async () => {
       expect.objectContaining({ filterAst, teamId: 'dev', cursorSeq: 31 }),
     );
     expect(page.container.textContent).toContain('已导出 2 条团队审计日志');
+  } finally {
+    page.unmount();
+  }
+});
+
+it.each(['success', 'failure'])('drops a stale export %s after the audit filter changes', async (outcome) => {
+  let finish!: () => void;
+  const download = vi.fn(
+    () =>
+      new Promise<{ count: number; nextCursorSeq: number }>((resolve, reject) => {
+        finish = () => (outcome === 'success' ? resolve({ count: 17, nextCursorSeq: 8 }) : reject(new Error('failed')));
+      }),
+  );
+  const page = renderElement(<AdminAuditPage downloadOrganizationAudit={download} />);
+  try {
+    await clickText('导出');
+    act(() => page.container.querySelector<HTMLButtonElement>('[data-testid=c7-export-json-btn]')!.click());
+    expect(download).toHaveBeenCalledOnce();
+    await clickText('评审同步');
+    await act(async () => {
+      finish();
+      await Promise.resolve();
+    });
+    expect(page.container.textContent).not.toMatch(/已导出 17|导出失败|继续导出下一批/);
+  } finally {
+    page.unmount();
+  }
+});
+it('blocks concurrent retries while the domain event dispatch is in flight', async () => {
+  let finish!: () => void;
+  const pending = new Promise<void>((resolve) => {
+    finish = resolve;
+  });
+  const retry = vi.fn(() => pending);
+  const page = renderElement(
+    <AdminAuditPage
+      canRetryEvents
+      eventRequest={<T,>(_url: string, method?: string) =>
+        method
+          ? retry().then(() => ({}) as T)
+          : Promise.resolve({ items: [{ meta: { topic: 'work.created', eventId: 'e1' }, attempts: 3 }] } as T)
+      }
+    />,
+  );
+  try {
+    await clickText('域事件死信队列');
+    await clickText('重试派发');
+    await clickText('重试派发');
+    expect(retry).toHaveBeenCalledOnce();
+    await act(async () => {
+      finish();
+      await pending;
+    });
+    expect(page.container.textContent).toContain('已重新提交派发');
   } finally {
     page.unmount();
   }

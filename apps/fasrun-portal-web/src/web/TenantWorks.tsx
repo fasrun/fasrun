@@ -1164,7 +1164,7 @@ export function TenantWorks({
           </>
         ) : (
           <WorkListPage
-            scanning={!!filterAst}
+            scanning={!!filterAst && !!loadMore}
             viewFilter={
               <SafeFilterBar
                 target="works"

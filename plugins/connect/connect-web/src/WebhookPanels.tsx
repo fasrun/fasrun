@@ -76,7 +76,9 @@ export function WebhookPanels({ request, inbound }: { request: WebhookRequest; i
       if (method === 'DELETE') select('');
       say(inbound ? '重新投递成功。' : url.endsWith('/retry') ? '已重新投递。' : '订阅已更新。');
       create(false);
+      reload((n) => n + 1);
     } catch (e) {
+      if (url !== base) reload((n) => n + 1);
       const status = (e as { status?: number }).status;
       fail(
         status === 409
@@ -84,12 +86,13 @@ export function WebhookPanels({ request, inbound }: { request: WebhookRequest; i
             ? '尚有投递正在进行，请稍后再删除。'
             : '已处理或正在重放，请检查最新状态。'
           : status === 503
-            ? '网关或连接器不可用，请稍后重试。'
+            ? url.endsWith('/retry')
+              ? '目标订阅地址投递失败或网关不可用，请稍后重试。'
+              : '网关或连接器不可用，请稍后重试。'
             : '操作失败，请检查配置与权限。',
       );
     } finally {
       ask(undefined);
-      reload((n) => n + 1);
       mark(false);
     }
   }
@@ -222,6 +225,7 @@ export function WebhookPanels({ request, inbound }: { request: WebhookRequest; i
       )}
       {confirm && (
         <ConfirmDialog
+          closeDisabled={busy}
           title={confirm.title}
           confirmLabel={confirm.remove ? '确认删除' : '确认投递'}
           onClose={() => ask(undefined)}
@@ -231,16 +235,23 @@ export function WebhookPanels({ request, inbound }: { request: WebhookRequest; i
         </ConfirmDialog>
       )}
       {creating && (
-        <NewSubscription error={error} close={() => create(false)} submit={(data) => void send(base, 'POST', data)} />
+        <NewSubscription
+          busy={busy}
+          error={error}
+          close={() => create(false)}
+          submit={(data) => void send(base, 'POST', data)}
+        />
       )}
     </section>
   );
 }
 function NewSubscription({
+  busy,
   error,
   close,
   submit,
 }: {
+  busy: boolean;
   error: string;
   close: () => void;
   submit: (data: object) => void;
@@ -251,6 +262,7 @@ function NewSubscription({
     [invalid, warn] = useState(false);
   return (
     <ConfirmDialog
+      closeDisabled={busy}
       title="新建订阅"
       confirmLabel="创建"
       onClose={close}

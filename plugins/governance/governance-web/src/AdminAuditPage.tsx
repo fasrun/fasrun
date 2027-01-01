@@ -1,7 +1,7 @@
 // C7 Audit Logs Page: Separate organization and platform chains, hash-chain verification, search & audited sanitized CSV/JSON export (SF-8 T011, D-9, R-governance-003, TC-UI-006).
 import { TabBar } from '@fasrun/ui';
 import { DomainEvents, type EventRequest } from './DomainEvents.js';
-import { useMemo, useState, useEffect, useRef } from 'react';
+import { useMemo, useState, useEffect, useLayoutEffect, useRef } from 'react';
 import {
   auditActionLabel,
   AUDIT_CATEGORY_LABELS,
@@ -267,6 +267,10 @@ function AuditChainPage({
         : undefined,
     [range, valid, active, keyword, category, resource, platformOnly, teamId, filterAst],
   );
+  const currentFilters = useRef(filters);
+  useLayoutEffect(() => {
+    currentFilters.current = filters;
+  }, [filters]);
   useEffect(() => {
     show(undefined);
     setReceipt('');
@@ -448,6 +452,7 @@ function AuditChainPage({
       setReceipt('');
       void downloadOrganizationAudit(format, cursorSeq ? { ...filters, cursorSeq } : filters)
         .then((result) => {
+          if (currentFilters.current !== filters) return;
           const count = typeof result === 'number' ? result : result.count;
           continueAt(typeof result === 'number' ? undefined : { format, filters, cursor: result.nextCursorSeq });
           setReceipt(
@@ -457,7 +462,9 @@ function AuditChainPage({
               (typeof result === 'number' ? '' : '，还有数据尚未扫描。'),
           );
         })
-        .catch(() => setReceipt('导出失败，请检查权限后重试'))
+        .catch(() => {
+          if (currentFilters.current === filters) setReceipt('导出失败，请检查权限后重试');
+        })
         .finally(() => setDownloading(false));
       return;
     }
@@ -854,7 +861,9 @@ function AuditChainPage({
         ) : loading ? (
           <ConfigSkeleton variant={rows?.length ? 'line' : 'list'} heading={false} />
         ) : (
-          !filteredEvents.length && valid && <p className="audit-load">该范围内暂无审计日志</p>
+          !filteredEvents.length &&
+          valid &&
+          !(filterAst && loadMore.current) && <p className="audit-load">该范围内暂无审计日志</p>
         )}
       </div>
     </div>

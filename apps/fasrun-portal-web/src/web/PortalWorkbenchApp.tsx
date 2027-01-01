@@ -536,15 +536,14 @@ function Workspace({
   const platformAdmin = center.surface === 'platform-admin';
   const standalone = center.purePlatform && admin;
   const currentPath = center.route.replace('/admin/team/', '/admin/');
+  const workbenchTeams = center.session?.scopes.workbenchScopes.find((o) => o.orgId === center.orgId)?.teams;
   // Audit metadata does not authorize a workbench or a general team session.
   const auditOnly =
     teamAdmin &&
     !!center.team &&
     center.roles.includes('org_auditor') &&
     !center.team.roles.some((role) => role !== 'org_auditor') &&
-    !center.session?.scopes.workbenchScopes.some(
-      (o) => o.orgId === center.orgId && o.teams.some((t) => t.teamId === center.team?.teamId),
-    );
+    !workbenchTeams?.some((t) => t.teamId === center.team?.teamId);
   const tenantAdmin =
     live && admin && !platformAdmin && center.valid && !center.chooseTeam && !center.operatorDirectory;
   // Team information has a scoped endpoint and needs no dispatch, trace or directory data.
@@ -567,6 +566,10 @@ function Workspace({
       : undefined;
   const runtimeSource = useAdminRuntime(
     [
+      '/admin/variables',
+      '/admin/notifications',
+      '/admin/ai-employees',
+      '/admin/config-migration',
       '/admin/execution-policy',
       '/admin/execution-governance',
       '/admin/budgets',
@@ -2472,6 +2475,13 @@ function Workspace({
     });
 
     const team = teamAdmin ? center.team?.teamId : undefined;
+    // Saved views fall back to the request scope when teamId is omitted.
+    const canReadTeamViews = (id: string) =>
+      center.roles.includes('org_admin') || workbenchTeams?.some((t) => t.teamId === id);
+    const viewRequest =
+      team && !canReadTeamViews(team) && center.session
+        ? adminApi({ ...center.session, teamId: null }).operations
+        : configApi.operations;
     const independent = [
       [
         'variables',
@@ -2572,16 +2582,20 @@ function Workspace({
                           eventRequest: configApi.operations,
                           canRetryEvents: allowEventRetry,
                         }),
-                    renderViews: (selected, apply) => (
-                      <SafeFilterBar
-                        target="audit"
-                        teamId={auditOnly ? undefined : team || selected}
-                        lockedTeam={!!team}
-                        canShare={!!(team || selected) && allowSharedViews}
-                        request={configApi.operations}
-                        onApply={(ast) => apply(ast ? JSON.stringify(ast) : '')}
-                      />
-                    ),
+                    renderViews: (selected, apply) => {
+                      const target = team || selected;
+                      const viewTeam = target && canReadTeamViews(target) ? target : undefined;
+                      return (
+                        <SafeFilterBar
+                          target="audit"
+                          teamId={viewTeam}
+                          lockedTeam={!!team}
+                          canShare={!!viewTeam && allowSharedViews}
+                          request={viewRequest}
+                          onApply={(ast) => apply(ast ? JSON.stringify(ast) : '')}
+                        />
+                      );
+                    },
                   }
                 : {}),
               ...auditRequests,

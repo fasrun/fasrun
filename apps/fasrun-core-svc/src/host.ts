@@ -3095,9 +3095,8 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
       const orgRoles = (await rbacRepo.listActiveRoleAssignments(p.orgId, actor))
         .filter((r) => r.scopeType === 'organization' && r.scopeRefId === p.orgId)
         .map((r) => r.roleCode);
-      if (orgRoles.includes('org_admin')) return true;
-      const orgAuditor = orgRoles.includes('org_auditor');
-      if (orgAuditor) return allowedInScope(req, 'audit.view', null);
+      if (orgRoles.includes('org_admin') || orgRoles.includes('org_auditor'))
+        return allowedInScope(req, 'audit.view', null);
       if (!(await resolveMemberTeams(p.orgId, actor)).includes(team)) return false;
       return (
         (await allowedInScope(req, 'audit.view', team)) ||

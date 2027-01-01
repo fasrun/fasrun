@@ -1272,12 +1272,16 @@ it.each([
   'team/audit',
   'audit',
   'auditor',
+  'org-auditor',
+  'mixed-auditor',
 ])('loads independent configuration page %s with only its selected scope', async (page) => {
-  const auditor = page === 'auditor';
-  if (auditor) page = 'team/audit';
+  const mixed = page === 'mixed-auditor';
+  const auditor = mixed || page === 'auditor' || page === 'org-auditor';
+  const roles = mixed ? (['org_auditor', 'budget_admin'] as const) : (['org_auditor'] as const);
+  if (auditor) page = page === 'org-auditor' ? 'audit' : 'team/audit';
   const team = page.startsWith('team/');
   const managed = auditor
-    ? { ...org, orgRoles: ['org_auditor'] as const, teams: [{ ...org.teams[0], roles: ['org_auditor'] as const }] }
+    ? { ...org, orgRoles: roles, teams: [{ ...org.teams[0], roles }] }
     : { ...org, orgRoles: ['org_admin'] as const };
   const user = {
     ...session,
@@ -1308,7 +1312,10 @@ it.each([
           })),
         },
       });
-    if (url.includes('/audit')) return reply({ items: [], chainOrgId: org.orgId, nextCursorSeq: null });
+    if (url.includes('/audit'))
+      return reply({ items: [], chainOrgId: org.orgId, nextCursorSeq: null, teams: managed.teams });
+    if (url.includes('/saved-views') && auditor && url.includes('teamId='))
+      return Promise.resolve(new Response(null, { status: 403 }));
     return reply({ items: [] });
   });
   try {
@@ -1318,13 +1325,30 @@ it.each([
     });
     const content = el.querySelector('[data-testid="page-admin-' + page.split('/').at(-1) + '"]');
     expect(content, el.querySelector('.config-content')?.textContent ?? '').toBeTruthy();
+    if (!page.endsWith('audit'))
+      expect(calls.filter((c) => /\/(admin-runtime|admin-templates|traces)\b/.test(c.url))).toEqual([]);
     if (page.endsWith('audit')) {
       const url = team ? '/api/governance/v1/teams/team-a/audit/events?' : '/api/governance/v1/audit?';
       expect(calls.some((c) => c.url.startsWith(url))).toBe(true);
-      if (auditor) {
+      if (auditor && team && !mixed) {
         expect(calls.find((c) => c.url.startsWith(url))?.headers.get('x-fasrun-surface')).toBe('org-admin');
         expect(el.querySelectorAll('.config-center [data-nav-item-id]')).toHaveLength(1);
       }
+      if (!team) {
+        act(() => content!.querySelector<HTMLElement>('[aria-label="所属团队"]')!.click());
+        await act(async () => {
+          Array.from(document.querySelectorAll<HTMLElement>('[role=option]'))
+            .find((n) => n.textContent === org.teams[0].name)!
+            .click();
+          await Promise.resolve();
+        });
+        expect(calls.some((c) => c.url.startsWith(url) && c.url.includes('teamId=team-a'))).toBe(true);
+      }
+      const saved = calls.filter((c) => c.url.startsWith('/api/entry/v1/saved-views?'));
+      expect(saved.length).toBeGreaterThan(0);
+      if (auditor) expect(saved.every((c) => !c.headers.has('x-fasrun-admin-team-id'))).toBe(true);
+      expect(saved.some((c) => c.url.includes('teamId='))).toBe(!auditor);
+      expect(content?.textContent).not.toContain('视图加载失败');
       if (team) {
         expect(content?.textContent).toContain('团队审计日志');
         expect(content?.querySelector('[aria-label="所属团队"]')).toBeNull();

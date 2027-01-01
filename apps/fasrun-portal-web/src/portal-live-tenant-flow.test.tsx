@@ -1016,6 +1016,8 @@ it.each(['light', 'dark'] as const)(
           Object.assign(work, body, { version: 5 });
           return respond({ id: work.id, version: 5 });
         }
+        if (path.endsWith('/works') && url.includes('filterAst=') && url.includes('unmatched'))
+          return respond({ items: [], hasMore: false, nextCursor: null });
         if (path.endsWith('/works') && url.includes('filterAst=') && !url.includes('cursor=older'))
           return respond({ items: [], hasMore: true, nextCursor: 'older' });
         if (path.endsWith('/works') && (url.includes('cursor=older') || url.includes('q=WRK-9999')))
@@ -1846,9 +1848,22 @@ it.each(['light', 'dark'] as const)(
         await new Promise((resolve) => setTimeout(resolve, 350));
       });
       expect(get('work-row-WRK-1066')).toBeFalsy();
+      expect(get('page-work-list')?.textContent).toContain('当前批次暂无匹配的工作项');
       await press(filterButton('已扫描一批数据，继续加载更多匹配'));
       expect(get('work-row-WRK-9999')).toBeTruthy();
       expect(called.some((url) => url.includes('filterAst=') && url.includes('cursor=older'))).toBe(true);
+      act(() => {
+        const input = el.querySelector<HTMLInputElement>('.fr-view-filter input[aria-label="值 1"]')!;
+        Reflect.set(HTMLInputElement.prototype, 'value', 'unmatched', input);
+        input.dispatchEvent(new Event('input', { bubbles: true }));
+      });
+      await press(filterButton('应用条件'));
+      await act(async () => {
+        await new Promise((resolve) => setTimeout(resolve, 350));
+      });
+      expect(called.some((url) => url.includes('filterAst=') && url.includes('unmatched'))).toBe(true);
+      expect(get('page-work-list')?.textContent).not.toContain('当前批次暂无匹配的工作项');
+      expect(filterButton('已扫描一批数据，继续加载更多匹配')).toBeUndefined();
       await press(filterButton('全部（默认）'));
       await press(filterButton('筛选条件'));
       searchWorks('WRK-9999');

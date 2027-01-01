@@ -45,7 +45,12 @@ const operators = {
   not_in: '不在列表中',
   exists: '存在',
 };
-type Row = { field: string; op: string; text: string };
+type Row = { field: string; op: string; text: string; exists: boolean };
+function hasBlankContains(ast: SafeFilterAST): boolean {
+  if ('field' in ast) return ast.op === 'contains' && !ast.value.trim();
+  if ('not' in ast) return hasBlankContains(ast.not);
+  return ('and' in ast ? ast.and : ast.or).some(hasBlankContains);
+}
 function value(field: string, text: string) {
   if (!text.trim()) throw Error();
   if (field === 'hasAutopilot') {
@@ -64,7 +69,7 @@ export function SafeFilterBar(props: SafeFilterBarProps) {
 }
 function FilterEditor({ target, teamId, lockedTeam, canShare, request, onApply }: SafeFilterBarProps) {
   const fields = FILTER_FIELDS[target].filter((k) => !lockedTeam || k !== 'teamId');
-  const blank = (): Row => ({ field: fields[0]!, op: 'eq', text: '' });
+  const blank = (): Row => ({ field: fields[0]!, op: 'eq', text: '', exists: true });
   const [rows, setRows] = useState([blank()]),
     [join, setJoin] = useState('and'),
     [open, toggle] = useState(false);
@@ -94,16 +99,18 @@ function FilterEditor({ target, teamId, lockedTeam, canShare, request, onApply }
   }, [request, target, teamId, rev, lockedTeam]);
   function validate(input: unknown) {
     if (new TextEncoder().encode(JSON.stringify(input)).length > 8192) throw Error();
-    return validateFilterAst(input, fields);
+    const ast = validateFilterAst(input, fields);
+    if (hasBlankContains(ast)) throw Error();
+    return ast;
   }
   function build() {
     return validate(
       original ?? {
-        [join]: rows.map(({ field, op, text }) => ({
+        [join]: rows.map(({ field, op, text, exists }) => ({
           field,
           op,
           ...(op === 'exists'
-            ? {}
+            ? { value: exists }
             : {
                 value:
                   op === 'in' || op === 'not_in'
@@ -123,7 +130,14 @@ function FilterEditor({ target, teamId, lockedTeam, canShare, request, onApply }
       const items = ast ? ('or' in ast ? ast.or : 'and' in ast ? ast.and : [ast]) : [];
       const flat = items.flatMap((n) =>
         'field' in n
-          ? [{ field: n.field, op: n.op, text: Array.isArray(n.value) ? n.value.join(',') : String(n.value ?? '') }]
+          ? [
+              {
+                field: n.field,
+                op: n.op,
+                exists: n.op === 'exists' ? (n.value ?? true) : true,
+                text: Array.isArray(n.value) ? n.value.join(',') : String(n.value ?? ''),
+              },
+            ]
           : [],
       );
       setJoin(group);
@@ -232,7 +246,10 @@ function FilterEditor({ target, teamId, lockedTeam, canShare, request, onApply }
               variant="primary"
               onClick={() => {
                 try {
-                  onApply(build());
+                  if (!rows.length && !original) {
+                    select(undefined);
+                    onApply(null);
+                  } else onApply(build());
                   fail('');
                 } catch {
                   fail(invalid);
@@ -251,7 +268,7 @@ function FilterEditor({ target, teamId, lockedTeam, canShare, request, onApply }
                 <Select
                   aria-label={'字段 ' + (i + 1)}
                   value={row.field}
-                  onValueChange={(field) => patch({ field, text: '', op: 'eq' })}
+                  onValueChange={(field) => patch({ field, text: '', op: 'eq', exists: true })}
                 >
                   {fields.map((f) => (
                     <option key={f} value={f}>
@@ -280,7 +297,14 @@ function FilterEditor({ target, teamId, lockedTeam, canShare, request, onApply }
                     onChange={(e) => patch({ text: e.target.value })}
                   />
                 ) : (
-                  <span />
+                  <Select
+                    aria-label={'存在条件 ' + (i + 1)}
+                    value={String(row.exists)}
+                    onValueChange={(v) => patch({ exists: v === 'true' })}
+                  >
+                    <option value="true">存在</option>
+                    <option value="false">不存在</option>
+                  </Select>
                 )}
                 <Button aria-label={'删除条件 ' + (i + 1)} onClick={() => edit(rows.filter((_, n) => n !== i))}>
                   删除

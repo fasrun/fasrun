@@ -154,3 +154,43 @@ it('updates a personal default in place and deletes it without touching a team b
     host.remove();
   }
 });
+
+it('retains exists=false when editing another row, rejects blank contains and clears the final condition', async () => {
+  const host = document.createElement('div');
+  document.body.appendChild(host);
+  const root = createRoot(host);
+  const apply = vi.fn();
+  const missing = { field: 'repo', op: 'exists', value: false };
+  const view = {
+    id: 'missing',
+    scope: 'personal',
+    name: '未关联仓库',
+    filterAst: { and: [missing, { field: 'status', op: 'contains', value: 'old' }] },
+  };
+  try {
+    await act(async () => {
+      root.render(
+        <SafeFilterBar target="works" request={<T,>() => Promise.resolve({ items: [view] } as T)} onApply={apply} />,
+      );
+      await Promise.resolve();
+    });
+    await clickText('个人 · 未关联仓库');
+    await clickText('筛选条件');
+    expect(host.querySelector('[aria-label="存在条件 1"]')?.textContent).toContain('不存在');
+    fill('值 2', '   ');
+    await clickText('应用条件');
+    expect(apply).toHaveBeenCalledTimes(1);
+    expect(host.textContent).toContain('请检查条件值');
+    fill('值 2', 'ready');
+    await clickText('应用条件');
+    expect(apply).toHaveBeenLastCalledWith({ and: [missing, { field: 'status', op: 'contains', value: 'ready' }] });
+    for (const index of [2, 1])
+      act(() => host.querySelector<HTMLElement>('[aria-label="删除条件 ' + index + '"]')!.click());
+    await clickText('应用条件');
+    expect(apply).toHaveBeenLastCalledWith(null);
+    expect(host.textContent).not.toContain('请检查条件值');
+  } finally {
+    act(() => root.unmount());
+    host.remove();
+  }
+});

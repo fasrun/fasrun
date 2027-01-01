@@ -1216,3 +1216,56 @@ it.each([
     page.unmount();
   }
 });
+
+it.each(['create', 'retry'])(
+  'locks the %s dialog during writes and explains an outbound failure',
+  async (operation) => {
+    let fail!: () => void;
+    const pending = new Promise<never>((_resolve, reject) => {
+      fail = () => reject(Object.assign(new Error('gateway'), { status: 503 }));
+    });
+    const reads: string[] = [];
+    const page = renderElement(
+      <AdminIntegrationsPage
+        integrations={[]}
+        webhookRequest={<T,>(path: string, method?: string) => {
+          if (method) return pending;
+          reads.push(path);
+          const items = path.endsWith('/deliveries')
+            ? [{ id: 'd1', eventId: 'e1', status: 'failed' }]
+            : [{ id: 's1', name: '测试订阅', enabled: true, eventTypes: ['work'] }];
+          return Promise.resolve({ items } as T);
+        }}
+      />,
+    );
+    try {
+      await clickText('外发 Webhook 订阅');
+      if (operation === 'create') {
+        await clickText('新建订阅');
+        fill('订阅名称', '新订阅');
+        fill('目标地址', 'https://example.org/hook');
+        fill('签名密钥', '0123456789abcdef');
+        await clickText('创建');
+      } else {
+        await clickText('近期投递');
+        await clickText('重试');
+        await clickText('确认投递');
+      }
+      const cancel = Array.from(document.querySelectorAll<HTMLButtonElement>('.fr-dialog button')).find(
+        (n) => n.textContent === '取消',
+      );
+      expect(cancel?.disabled).toBe(true);
+      await act(async () => {
+        fail();
+        await pending.catch(() => undefined);
+      });
+      if (operation === 'create') {
+        expect(reads).toHaveLength(1);
+        expect(cancel?.disabled).toBe(false);
+        expect(document.querySelector<HTMLInputElement>('[aria-label="订阅名称"]')?.value).toBe('新订阅');
+      } else expect(page.container.textContent).toContain('目标订阅地址投递失败或网关不可用，请稍后重试。');
+    } finally {
+      page.unmount();
+    }
+  },
+);
