@@ -311,6 +311,15 @@ importers:
       '@fasrun/plugin-spec-node':
         specifier: workspace:*
         version: link:../../plugins/spec/spec-node
+      '@fasrun/plugin-workflow-backend':
+        specifier: workspace:*
+        version: link:../../plugins/workflow/workflow-backend
+      '@fasrun/plugin-workflow-common':
+        specifier: workspace:*
+        version: link:../../plugins/workflow/workflow-common
+      '@fasrun/plugin-workflow-node':
+        specifier: workspace:*
+        version: link:../../plugins/workflow/workflow-node
       fastify:
         specifier: 5.12.8
         version: 5.12.8
@@ -2009,6 +2018,9 @@ importers:
       '@fasrun/plugin-orchestration-node':
         specifier: workspace:*
         version: link:../orchestration-node
+      '@fasrun/plugin-workflow-node':
+        specifier: workspace:*
+        version: link:../../workflow/workflow-node
       drizzle-orm:
         specifier: 0.45.4
         version: 0.45.4(@opentelemetry/api@1.10.0)(@types/pg@8.23.1)(pg@8.23.1)
@@ -2046,6 +2058,9 @@ importers:
       '@fasrun/contracts-core':
         specifier: workspace:*
         version: link:../../../packages/contracts-core
+      '@fasrun/plugin-workflow-common':
+        specifier: workspace:*
+        version: link:../../workflow/workflow-common
       zod:
         specifier: 4.6.7
         version: 4.6.7
@@ -2071,6 +2086,9 @@ importers:
       '@fasrun/plugin-orchestration-common':
         specifier: workspace:*
         version: link:../orchestration-common
+      '@fasrun/plugin-workflow-node':
+        specifier: workspace:*
+        version: link:../../workflow/workflow-node
     devDependencies:
       '@types/node':
         specifier: 24.19.2
@@ -2260,6 +2278,72 @@ importers:
       react-dom:
         specifier: 19.3.1
         version: 19.3.1(react@19.3.1)
+      tsdown:
+        specifier: 0.23.5
+        version: 0.23.5(tsx@4.23.15)(typescript@6.0.3)
+      vitest:
+        specifier: 4.1.12
+        version: 4.1.12(@opentelemetry/api@1.10.0)(@types/node@24.19.2)(@vitest/coverage-v8@4.1.12)(happy-dom@21.0.4)(vite@8.4.2(@types/node@24.19.2)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.15)(yaml@2.9.1))
+
+  plugins/workflow/workflow-backend:
+    dependencies:
+      '@fasrun/backend-plugin-api':
+        specifier: workspace:*
+        version: link:../../../packages/backend-plugin-api
+      '@fasrun/contracts-core':
+        specifier: workspace:*
+        version: link:../../../packages/contracts-core
+      '@fasrun/plugin-workflow-common':
+        specifier: workspace:*
+        version: link:../workflow-common
+      '@fasrun/plugin-workflow-node':
+        specifier: workspace:*
+        version: link:../workflow-node
+    devDependencies:
+      '@types/node':
+        specifier: 24.19.2
+        version: 24.19.2
+      tsdown:
+        specifier: 0.23.5
+        version: 0.23.5(tsx@4.23.15)(typescript@6.0.3)
+      vitest:
+        specifier: 4.1.12
+        version: 4.1.12(@opentelemetry/api@1.10.0)(@types/node@24.19.2)(@vitest/coverage-v8@4.1.12)(happy-dom@21.0.4)(vite@8.4.2(@types/node@24.19.2)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.15)(yaml@2.9.1))
+
+  plugins/workflow/workflow-common:
+    dependencies:
+      '@fasrun/contracts-core':
+        specifier: workspace:*
+        version: link:../../../packages/contracts-core
+    devDependencies:
+      '@types/node':
+        specifier: 24.19.2
+        version: 24.19.2
+      tsdown:
+        specifier: 0.23.5
+        version: 0.23.5(tsx@4.23.15)(typescript@6.0.3)
+      vitest:
+        specifier: 4.1.12
+        version: 4.1.12(@opentelemetry/api@1.10.0)(@types/node@24.19.2)(@vitest/coverage-v8@4.1.12)(happy-dom@21.0.4)(vite@8.4.2(@types/node@24.19.2)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.15)(yaml@2.9.1))
+      zod:
+        specifier: 4.6.7
+        version: 4.6.7
+
+  plugins/workflow/workflow-node:
+    dependencies:
+      '@fasrun/backend-plugin-api':
+        specifier: workspace:*
+        version: link:../../../packages/backend-plugin-api
+      '@fasrun/contracts-core':
+        specifier: workspace:*
+        version: link:../../../packages/contracts-core
+      '@fasrun/plugin-workflow-common':
+        specifier: workspace:*
+        version: link:../workflow-common
+    devDependencies:
+      '@types/node':
+        specifier: 24.19.2
+        version: 24.19.2
       tsdown:
         specifier: 0.23.5
         version: 0.23.5(tsx@4.23.15)(typescript@6.0.3)

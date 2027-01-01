@@ -8,5 +8,5 @@
     "customConditions": ["@fasrun/source"]
   },
   "include": ["src/**/*.ts", "vitest.config.ts"],
-  "references": [{ "path": "../../../packages/contracts-core" }]
+  "references": [{ "path": "../../../packages/contracts-core" }, { "path": "../../workflow/workflow-common" }]
 }

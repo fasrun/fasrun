@@ -445,7 +445,7 @@ import { ExecutionEnvTemplateInputSchema, isPrivateIPv4 } from '@fasrun/plugin-e
 import { nodeLanListener } from './node-lan.js';
 import { createNodeEnrollment } from './node-enrollment.js';
 import { registerHostRoutes, withTimeout } from './http.js';
-import { plugins as defaultPlugins } from './plugins.js';
+import { assemblePlugins } from './plugins.js';
 
 export const COMPONENT = 'core';
 /** Loopback by default; container images and the Helm chart set 0.0.0.0 (SF-1 T018, T019). */
@@ -1001,18 +1001,19 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
         }),
       ]
     : undefined;
+  const { features, workflow } = assemblePlugins(options.plugins);
   const assembled = createBackend({
     component: COMPONENT,
     env,
     logger,
-    ...(backendServices ? { services: backendServices } : {}),
+    services: [workflow, ...(backendServices ?? [])],
   });
   if (wrappedHostAuth) {
     assembled.server.addHook('onRequest', (_request, _reply, done) => {
       scopedPrincipalStore.run({ sessionChecks: new Map() }, done);
     });
   }
-  for (const plugin of options.plugins ?? defaultPlugins) assembled.add(plugin);
+  for (const plugin of features) assembled.add(plugin);
   registerHostRoutes(assembled.server, logger, {
     ready: async () => {
       const result = await withTimeout(

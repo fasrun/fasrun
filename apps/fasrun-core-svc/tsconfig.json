@@ -107,6 +107,15 @@
     },
     {
       "path": "../../plugins/insight/insight-node"
+    },
+    {
+      "path": "../../plugins/workflow/workflow-common"
+    },
+    {
+      "path": "../../plugins/workflow/workflow-node"
+    },
+    {
+      "path": "../../plugins/workflow/workflow-backend"
     }
   ]
 }

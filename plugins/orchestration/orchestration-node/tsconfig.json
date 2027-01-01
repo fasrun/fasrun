@@ -11,6 +11,7 @@
   "references": [
     { "path": "../../../packages/backend-plugin-api" },
     { "path": "../../../packages/contracts-core" },
-    { "path": "../orchestration-common" }
+    { "path": "../orchestration-common" },
+    { "path": "../../workflow/workflow-node" }
   ]
 }

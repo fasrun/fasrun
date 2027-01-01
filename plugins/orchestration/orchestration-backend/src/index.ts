@@ -185,5 +185,5 @@ export {
   type HumanMessageDispatchInput,
   type HumanMessageDispatchResult,
 } from './infrastructure/runtime/index.js';
-export { orchestrationPlugin as default, orchestrationPlugin } from './starter/plugin.js';
+export { orchestrationPlugin as default, orchestrationPlugin, createOrchestrationPlugin } from './starter/plugin.js';
 export * from './infrastructure/team-execution-policy.js';

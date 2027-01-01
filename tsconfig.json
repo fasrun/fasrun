@@ -192,6 +192,15 @@
     },
     {
       "path": "plugins/connect/connect-web"
+    },
+    {
+      "path": "plugins/workflow/workflow-common"
+    },
+    {
+      "path": "plugins/workflow/workflow-node"
+    },
+    {
+      "path": "plugins/workflow/workflow-backend"
     }
   ]
 }

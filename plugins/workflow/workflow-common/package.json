@@ -1,0 +1,33 @@
+{
+  "name": "@fasrun/plugin-workflow-common",
+  "version": "0.0.0",
+  "description": "Workflow plugin, common package",
+  "license": "Apache-2.0",
+  "type": "module",
+  "exports": {
+    ".": {
+      "@fasrun/source": "./src/index.ts",
+      "types": "./dist/index.d.mts",
+      "default": "./dist/index.mjs"
+    }
+  },
+  "files": [
+    "dist"
+  ],
+  "scripts": {
+    "build": "tsdown",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "@fasrun/contracts-core": "workspace:*"
+  },
+  "devDependencies": {
+    "@types/node": "24.19.2",
+    "tsdown": "0.23.5",
+    "vitest": "4.1.12",
+    "zod": "4.6.7"
+  },
+  "peerDependencies": {
+    "zod": "4.6.7"
+  }
+}

@@ -20,6 +20,7 @@
     { "path": "../../identity/identity-common" },
     { "path": "../../identity/identity-node" },
     { "path": "../orchestration-common" },
-    { "path": "../orchestration-node" }
+    { "path": "../orchestration-node" },
+    { "path": "../../workflow/workflow-node" }
   ]
 }

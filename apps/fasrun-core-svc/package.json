@@ -34,6 +34,9 @@
     "@fasrun/plugin-runtime": "workspace:*",
     "@fasrun/plugin-spec-backend": "workspace:*",
     "@fasrun/plugin-spec-node": "workspace:*",
+    "@fasrun/plugin-workflow-backend": "workspace:*",
+    "@fasrun/plugin-workflow-common": "workspace:*",
+    "@fasrun/plugin-workflow-node": "workspace:*",
     "fastify": "5.12.8",
     "pg": "8.23.1",
     "pino": "10.4.0"

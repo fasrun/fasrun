@@ -15,12 +15,14 @@
     "dist"
   ],
   "scripts": {
-    "build": "tsdown"
+    "build": "tsdown",
+    "test": "vitest run"
   },
   "dependencies": {
     "@fasrun/backend-plugin-api": "workspace:*",
     "@fasrun/contracts-core": "workspace:*",
-    "@fasrun/plugin-orchestration-common": "workspace:*"
+    "@fasrun/plugin-orchestration-common": "workspace:*",
+    "@fasrun/plugin-workflow-node": "workspace:*"
   },
   "devDependencies": {
     "@types/node": "24.19.2",
