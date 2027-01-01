@@ -71,7 +71,8 @@ body:has(.config-center) {
 }
 .config-center > header {
   grid-column: 1/-1;
-  border-bottom: 1px solid var(--fasrun-border-default);
+  box-shadow: var(--fasrun-shadow-sm);
+  z-index: 1;
   display: flex;
   gap: 12px;
   align-items: center;
@@ -170,10 +171,6 @@ body:has(.config-center) {
   min-width: 0;
   grid-template-columns: 230px minmax(0, 1fr);
   grid-template-rows: 46px minmax(0, 1fr);
-}
-.fr-shell .config-center > header {
-  box-shadow: var(--fasrun-shadow-sm);
-  z-index: 1;
 }
 .fr-shell .config-center > header h1 {
   color: var(--fasrun-color-text-secondary);
