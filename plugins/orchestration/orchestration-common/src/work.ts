@@ -1,3 +1,4 @@
+import type { AutopilotWorkSummary } from '@fasrun/plugin-workflow-common';
 // Work, control-flow version, step run, data object, and two-phase orchestration contracts (SF-5 T011, D-12).
 import type { DataLabels } from '@fasrun/contracts-core';
 import type { PlanDocument, PlanPhase, PlanStepKind } from './plan.js';
@@ -56,6 +57,7 @@ export interface PendingHumanItem {
 }
 
 export interface WorkRecord {
+  readonly autopilotSummary?: AutopilotWorkSummary;
   readonly workSeq: number;
   readonly workKey: string;
   readonly id: string;

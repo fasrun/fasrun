@@ -68,6 +68,11 @@ it('binds workflow and legacy extension points to the host engine and protects r
           r.method !== 'HEAD' && r.url.startsWith('/api/workflow/v1/') && r.auth?.permission === 'automation.manage',
       ) ?? [];
     expect(protectedRoutes).toHaveLength(11);
+    const experiments =
+      backend.routes?.filter((r) => r.method !== 'HEAD' && r.url.startsWith('/api/workflow/v1/experiments')) ?? [];
+    expect(experiments).toHaveLength(9);
+    for (const r of experiments) expect(r.auth?.permission).toBe('authenticated');
+    expect((await backend.server.inject('/api/workflow/v1/experiments')).statusCode).toBe(401);
     const denied = await backend.server.inject({
       method: 'GET',
       url: '/api/workflow/v1/definitions',

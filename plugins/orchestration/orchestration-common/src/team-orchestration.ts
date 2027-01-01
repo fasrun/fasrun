@@ -1,3 +1,4 @@
+import { AutopilotConfigSchema } from '@fasrun/plugin-workflow-common';
 // Workbench work creation (B6), DBOS scheduled task rules, offboarding work transfer, and C1 dispatch control contracts (SF-8 T004, D-4, R-orchestration-010).
 import { z } from 'zod';
 import {
@@ -295,6 +296,7 @@ export function availableWorkCallMode(
 }
 
 export const CreateWorkbenchWorkInputSchema = z.object({
+  autopilot: AutopilotConfigSchema.optional(),
   specChangeDir: z
     .string()
     .regex(/^(?!archive$)\w[\w.-]{0,159}$/)

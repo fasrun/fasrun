@@ -1090,7 +1090,47 @@ it('TC-ONB-001 bootstraps isolated tenants, pins GitHub specs and admits direct 
     await request(await authorize(memberId), undefined, memberId);
     oauthTrigger = false;
 
-    const created = await request<{ work: { id: string } }>(works, payload, memberId, 201);
+    const orgPolicyPath = 'orchestration/v1/organization/execution-policy';
+    await request(orgPolicyPath, { autopilot: { maxIterationsCap: 6, maxParallelBranchesCap: 2 } });
+    expect(
+      await request(strategyPath, { autopilot: { maxIterationsCap: 12, forceFreezeEvalFiles: false } }),
+    ).toMatchObject({
+      policy: { autopilot: { maxIterationsCap: 6, maxParallelBranchesCap: 2, forceFreezeEvalFiles: true } },
+      clampedFields: expect.arrayContaining([
+        'autopilot.maxIterationsCap',
+        'autopilot.forceFreezeEvalFiles',
+      ]) as unknown,
+    });
+    const created = await request<{ work: { id: string } }>(
+      works,
+      {
+        ...payload,
+        autopilot: {
+          enabled: true,
+          verificationMode: 'ai_auto',
+          metricName: 'p99',
+          direction: 'minimize',
+          acceptanceCriteria: '降低延迟',
+        },
+      },
+      memberId,
+      201,
+    );
+    const replayPath = 'workflow/v1/experiments/by-work/' + created.work.id;
+    const experiment = await request<{ run: { id: string } }>(replayPath);
+    expect(experiment).toMatchObject({
+      run: { workId: created.work.id, teamId, config: { parallelBranches: 2, stopLimits: { maxIterations: 6 } } },
+      attempts: [{ status: 'baseline', attemptNo: 0 }],
+    });
+    expect(await request(works)).toMatchObject({
+      items: expect.arrayContaining([
+        expect.objectContaining({
+          id: created.work.id,
+          autopilotSummary: expect.objectContaining({ experimentRunId: experiment.run.id }) as unknown,
+        }),
+      ]) as unknown,
+    });
+
     expect(
       (await request<{ authorizationRecordId: string }>(works + '/' + created.work.id)).authorizationRecordId,
     ).toMatch(/^auth_/);
@@ -1160,6 +1200,7 @@ it('TC-ONB-001 bootstraps isolated tenants, pins GitHub specs and admits direct 
       });
       return response;
     };
+    expect((await scoped(replayPath, secondTeam.id)).statusCode).toBe(403);
     for (const page of ['analytics', 'costs', 'activity']) {
       const report = await scoped('insight/v1/me/' + page + '?fromDate=2026-12-13&toDate=2026-12-15', secondTeam.id);
       expect(report.statusCode).toBe(200);

@@ -1,6 +1,8 @@
+import { staticAutopilotPreview } from '../application/experiment-service.js';
 import { registerWorkflowRoutes, type RouteOptions } from '../application/routes.js';
 import { coreServices, createBackendPlugin } from '@fasrun/backend-plugin-api';
 import {
+  autopilotPreviewExtensionPoint,
   createConditionCatalogRegistry,
   createStepCatalogRegistry,
   createTriggerCatalogRegistry,
@@ -31,6 +33,7 @@ export function createWorkflowPlugin(catalogs?: ReturnType<typeof createWorkflow
       env.registerExtensionPoint(workflowStepCatalogExtensionPoint, stepCatalog);
       env.registerExtensionPoint(workflowConditionCatalogExtensionPoint, conditionCatalog);
       env.registerExtensionPoint(workflowTriggerExtensionPoint, triggers);
+      env.registerExtensionPoint(autopilotPreviewExtensionPoint, options.previewProvider ?? staticAutopilotPreview);
       env.registerInit({
         deps: { router: coreServices.httpRouter, audit: coreServices.audit },
         init({ router, audit }) {

@@ -1,3 +1,6 @@
+import { registerExperimentRoutes, type ExperimentOptions } from './experiment-routes.js';
+import { createExperimentService } from './experiment-service.js';
+import { createMemoryExperimentRepository } from '../infrastructure/experiments.js';
 import type { FastifyInstance, FastifyRequest, FastifyReply } from 'fastify';
 import type { AuditService } from '@fasrun/backend-plugin-api';
 import { newId, FasrunError, ErrorCodes } from '@fasrun/contracts-core';
@@ -16,7 +19,7 @@ import { createGraphRunner, type GraphRunner } from './graph-runner.js';
 import { requiresPermissions, type Catalogs } from './validate.js';
 import { digest, invalid, missing, type WorkflowRepository, type Run } from '../infrastructure/repository.js';
 
-export interface RouteOptions {
+export interface RouteOptions extends ExperimentOptions {
   repository?: WorkflowRepository;
   audit?: AuditService;
   canAccess?: (request: FastifyRequest, team: string, permission: string) => Promise<boolean>;
@@ -129,6 +132,18 @@ export function registerWorkflowRoutes(
                 : 500;
     return reply.code(status).send({ code: code ?? (status === 422 ? 'INVALID_WORKFLOW' : 'WORKFLOW_FAILED') });
   });
+  registerExperimentRoutes(
+    app,
+    opts.experiments ??
+      createExperimentService({
+        repository: createMemoryExperimentRepository(),
+        audit: opts.audit,
+        ...(opts.previewProvider ? { previewProvider: opts.previewProvider } : {}),
+      }),
+    opts,
+    runner,
+    visible,
+  );
   app.get('/definitions', read, async (req) => {
     const items = await repo.definitions(auth(req).orgId);
     const allowed = [];

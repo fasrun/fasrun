@@ -3,7 +3,9 @@ import { and, eq, sql } from 'drizzle-orm';
 import { newId } from '@fasrun/contracts-core';
 import { teamExecutionPolicy as policies } from './schema/index.js';
 type Row = typeof policies.$inferSelect;
-type Input = Omit<Row, 'updatedAt' | 'id' | 'createdBy' | 'version' | 'createdAt'>;
+type Input = Omit<Row, 'updatedAt' | 'id' | 'createdBy' | 'version' | 'createdAt' | 'autopilot'> & {
+  autopilot?: Row['autopilot'] | undefined;
+};
 export function createTeamExecutionPolicyRepository(db: OrgScopedDatabaseService) {
   return {
     getTeamExecutionPolicy: (orgId: string, teamId: string) =>
@@ -51,6 +53,7 @@ export function createMemoryTeamExecutionPolicyRepository(): ReturnType<typeof c
       const previous = rows.get(key(input.orgId, input.teamId));
       const row = {
         ...input,
+        autopilot: input.autopilot ?? previous?.autopilot ?? {},
         defaultEnvTemplateId: input.defaultEnvTemplateId ?? null,
         id: previous?.id ?? newId('tep'),
         createdAt: previous?.createdAt ?? new Date(),

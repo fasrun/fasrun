@@ -10,3 +10,5 @@ export * from './application/tainted-variable-pool.js';
 export * from './infrastructure/repository.js';
 export * from './infrastructure/postgres.js';
 export { registerWorkflowRoutes, type RouteOptions as WorkflowRouteOptions } from './application/routes.js';
+export * from './application/experiment-service.js';
+export * from './infrastructure/experiments.js';

@@ -77,6 +77,14 @@ export interface CodePrArchiveClosureResult {
 }
 
 export interface ExecutionClosureCoordinator {
+  selectExperimentReviewer(input: {
+    orgId: string;
+    workId: string;
+    teamId: string;
+    actorId: string;
+    candidateIds: readonly string[];
+    requestId: string;
+  }): Promise<string>;
   /** Records an agent clarification question, pausing work into waiting_human_gate until answered via message_queue. */
   recordExecutionQuestion(input: {
     readonly orgId: string;
@@ -413,6 +421,28 @@ export function createExecutionClosureCoordinator(deps: ExecutionClosureCoordina
       };
     },
 
+    // Opening a review must never count as recording a human approval.
+    async selectExperimentReviewer(input) {
+      assertHumanApprovalActor({ actorId: input.actorId, actorKind: 'member', reviewKind: 'human_review' });
+      const work = await requireWork(input.orgId, input.workId);
+      if (work.teamId !== input.teamId) throw new FasrunError(ErrorCodes.FORBIDDEN, '工作所属团队不符');
+      const eligible = input.candidateIds.filter(
+        (id) => id !== work.triggerMemberId && id !== input.actorId && !/^(agt_|ai_review)/i.test(id),
+      );
+      for (const id of eligible) {
+        const decision = await deps.authz.check({
+          orgId: input.orgId,
+          principalId: id,
+          principalKind: 'member',
+          permission: 'pr.review',
+          scope: { orgId: input.orgId, teamId: input.teamId, projectId: work.projectId },
+          resource: { triggerMemberId: work.triggerMemberId },
+          requestId: input.requestId,
+        });
+        if (decision.allowed) return id;
+      }
+      throw new FasrunError(ErrorCodes.CONFLICT, '没有满足职责分离要求的独立评审人');
+    },
     async recordCodePrApproval(input) {
       // 1. Hard guard: AI review / agents NEVER count as human approvals!
       assertHumanApprovalActor({

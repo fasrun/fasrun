@@ -881,7 +881,17 @@ export function registerOidc(
               'x-fasrun-admin-team-id': logo[1],
             })
           : proxyScope(session.view, req.headers);
-      return scope ? headers(session.token, scope.orgId, scope.teamId) : null;
+      if (!scope) return null;
+      const trusted = headers(session.token, scope.orgId, scope.teamId);
+      const surface = req.headers['x-fasrun-surface'] ?? 'workbench';
+      if (
+        typeof surface === 'string' &&
+        /^\/api\/(?:workflow\/v1\/experiments(?:\/|$)|orchestration\/v1\/)/.test(url.pathname)
+      ) {
+        trusted['x-fasrun-surface'] = surface;
+        if (surface === 'workbench') trusted['x-fasrun-workbench-team'] = scope.teamId ?? 'all';
+      }
+      return trusted;
     },
   };
 }

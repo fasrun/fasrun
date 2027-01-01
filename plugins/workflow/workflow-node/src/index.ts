@@ -151,3 +151,4 @@ export const workflowEngineServiceRef = createServiceRef<WorkflowEngineService>(
   scope: 'root',
 });
 export * from './catalog-registry.js';
+export * from './autopilot.js';

@@ -13,6 +13,7 @@ import { createExecutionClosureCoordinator, type NodeControlFrameDispatch } from
 function makeWork(orgId: string, triggerMemberId: string): WorkRecord {
   const now = new Date().toISOString();
   return {
+    teamId: 'team',
     workKey: 'WRK-1001',
     workSeq: 1001,
     id: newId('wrk'),
@@ -278,4 +279,26 @@ describe('ExecutionClosureCoordinator unit tests (SF-6 T012 coverage)', () => {
     expect(okRes.status).toBe('completed');
     expect(okRes.archiveResult?.archivePrefix).toBe('changes/archive/2026-12-14-SF-1-demo');
   });
+});
+
+it('routes experiment review to a distinct authorized human without approving the PR', async () => {
+  for (const allowed of [true, false]) {
+    const f = makeFixture(allowed);
+    const request = {
+      orgId: f.orgId,
+      teamId: 'team',
+      workId: f.work.id,
+      actorId: f.approverId,
+      requestId: 'request',
+      candidateIds: [f.approverId, f.triggerId, 'agt_1'],
+    };
+    await expect(f.coordinator.selectExperimentReviewer(request)).rejects.toThrow();
+    const result = f.coordinator.selectExperimentReviewer({
+      ...request,
+      candidateIds: [...request.candidateIds, f.reviewerId],
+    });
+    if (allowed) expect(await result).toBe(f.reviewerId);
+    else await expect(result).rejects.toThrow();
+    expect(f.coordinator.getCodePrApprovalState(f.work.id, 'repo', 1)).toBeUndefined();
+  }
 });

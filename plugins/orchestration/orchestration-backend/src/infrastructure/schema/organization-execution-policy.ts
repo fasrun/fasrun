@@ -1,11 +1,13 @@
+import type { TeamExecutionPolicy as Policy } from '@fasrun/plugin-orchestration-common';
 import { idCheck } from '@fasrun/backend-defaults';
 import { sql } from 'drizzle-orm';
-import { boolean, check, integer, text, timestamp } from 'drizzle-orm/pg-core';
+import { boolean, check, integer, jsonb, text, timestamp } from 'drizzle-orm/pg-core';
 import { orchestrationSchema } from './schema.js';
 
 export const organizationExecutionPolicy = orchestrationSchema.table(
   'organization_execution_policy',
   {
+    autopilot: jsonb('autopilot').$type<NonNullable<Policy['autopilot']>>().notNull().default({}),
     id: text('id').notNull(),
     createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
     createdBy: text('created_by').notNull(),

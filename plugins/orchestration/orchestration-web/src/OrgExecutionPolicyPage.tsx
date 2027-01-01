@@ -67,7 +67,7 @@ export function OrgExecutionPolicyPage({ api, navigate, notify, markDirty }: Org
     setDraft((old) => old && { ...old, ...update });
     setError('');
   }
-  type NumericKey = { [K in keyof Policy]: Policy[K] extends number | null ? K : never }[keyof Policy];
+  type NumericKey = { [K in keyof Policy]-?: Policy[K] extends number | null ? K : never }[keyof Policy];
   function numberInput(key: NumericKey, label: string, min: number, max: number) {
     return (
       <div className="ep-number-row">

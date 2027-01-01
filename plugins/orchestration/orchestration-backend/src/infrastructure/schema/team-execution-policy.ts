@@ -1,3 +1,4 @@
+import type { TeamExecutionPolicy as Policy } from '@fasrun/plugin-orchestration-common';
 import type { TeamExecutionPolicy } from '@fasrun/plugin-orchestration-common';
 import { idCheck } from '@fasrun/backend-defaults';
 import { sql } from 'drizzle-orm';
@@ -7,6 +8,7 @@ import { orchestrationSchema } from './schema.js';
 export const teamExecutionPolicy = orchestrationSchema.table(
   'team_execution_policy',
   {
+    autopilot: jsonb('autopilot').$type<NonNullable<Policy['autopilot']>>().notNull().default({}),
     id: text('id').notNull(),
     createdBy: text('created_by').notNull(),
     createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),

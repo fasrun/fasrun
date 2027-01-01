@@ -1,3 +1,4 @@
+import { applyFieldRedaction } from '@fasrun/backend-defaults';
 import { portablePolicy } from '@fasrun/plugin-governance-common';
 import { dashboardSettings } from '@fasrun/plugin-entry-backend';
 import { registerConfigBundles, type ConfigBundleTarget } from '@fasrun/plugin-governance-backend';
@@ -458,7 +459,16 @@ import { ExecutionEnvTemplateInputSchema, isPrivateIPv4 } from '@fasrun/plugin-e
 import { nodeLanListener } from './node-lan.js';
 import { createNodeEnrollment } from './node-enrollment.js';
 import { registerHostRoutes, withTimeout } from './http.js';
-import { createPostgresWorkflowRepository } from '@fasrun/plugin-workflow-backend';
+import { DEFAULT_SENSITIVE_READ_SUBPATHS } from '@fasrun/plugin-environment-backend';
+import { resolveAutopilotPolicy } from '@fasrun/plugin-orchestration-common';
+import { createExecutionClosureCoordinator } from '@fasrun/plugin-orchestration-backend';
+import type { AutopilotPreviewProvider } from '@fasrun/plugin-workflow-node';
+import {
+  createExperimentService,
+  createPostgresExperimentRepository,
+  staticAutopilotPreview,
+  createPostgresWorkflowRepository,
+} from '@fasrun/plugin-workflow-backend';
 import { assemblePlugins } from './plugins.js';
 
 export const COMPONENT = 'core';
@@ -482,6 +492,7 @@ export interface CoreHostNodeGrpcConfig {
 }
 
 export interface CoreHostOptions {
+  autopilotPreviewProvider?: AutopilotPreviewProvider;
   pluginCapabilities?: (orgId: string) => ExtendedCapabilityRegistry;
   readonly trunkParser?: typeof parseTrunk;
   readonly githubDeviceFetch?: typeof fetch;
@@ -1016,6 +1027,90 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
         }),
       ]
     : undefined;
+  const domainEvents = options.connectEvents ?? createEventsService();
+  const previewProvider: AutopilotPreviewProvider = {
+    async previewVerification(ctx) {
+      const { request } = ctx;
+      for (const file of [...request.files, ...request.writablePaths, ...request.immutableEvalPaths]) {
+        if (DEFAULT_SENSITIVE_READ_SUBPATHS.some((path) => ('/' + file + '/').includes('/' + path + '/')))
+          throw new FasrunError(ErrorCodes.FORBIDDEN, '沙箱禁止访问敏感路径');
+      }
+      if (ctx.repoRef) {
+        const setting = await knowledgeRepo.getRepoSetting(ctx.orgId, ctx.repoRef);
+        if (!setting || (setting.teamId && setting.teamId !== ctx.teamId))
+          throw new FasrunError(ErrorCodes.FORBIDDEN, '仓库不在当前授权范围');
+      }
+      return (options.autopilotPreviewProvider ?? staticAutopilotPreview).previewVerification(ctx);
+    },
+  };
+  function experiments(database: OrgScopedDatabaseService) {
+    return createExperimentService({
+      repository: createPostgresExperimentRepository(database),
+      audit,
+      previewProvider,
+      policyResolver: {
+        async resolveAutopilotCeiling({ orgId, teamId }) {
+          const [org, team] = await Promise.all([
+            orchestrationRepository.getOrganizationExecutionPolicy(orgId),
+            teamId ? orchestrationRepository.getTeamExecutionPolicy(orgId, teamId) : undefined,
+          ]);
+          return resolveAutopilotPolicy(org?.autopilot, team?.autopilot).autopilot;
+        },
+      },
+      async broadcast(orgId, experimentRunId, branchSlot) {
+        // Consumers reload the scoped branch; never relay the raw prompt.
+        await domainEvents.publish('workflow.experiment.guidance_injected', { experimentRunId, branchSlot }, { orgId });
+      },
+      promoter: {
+        async promoteBestAttemptToReview({
+          orgId,
+          teamId,
+          workId,
+          experimentRunId,
+          bestAttempt,
+          actorMemberId: actorId,
+        }) {
+          if (!teamId) throw new FasrunError(ErrorCodes.FORBIDDEN, '缺少团队');
+          const closure = createExecutionClosureCoordinator({
+            repository: orchestrationRepository,
+            authz: identityAuthzService,
+            audit,
+          });
+          const members = await identityDirectoryRepo.listMembersInTeam(orgId, teamId);
+          const requestId = newId('req');
+          const reviewer = await closure.selectExperimentReviewer({
+            orgId,
+            teamId,
+            workId,
+            actorId,
+            requestId,
+            candidateIds: members.filter((m) => !m.suspended && !m.deactivatedAt).map((m) => m.id),
+          });
+          const todo = await todoNotificationService.createTodo({
+            orgId,
+            teamId,
+            workId,
+            actorId,
+            requestId,
+            kind: 'code_review',
+            gateId: 'experiment-review:' + experimentRunId + ':' + bestAttempt.id,
+            title: '自动探索 · 独立评审 #' + String(bestAttempt.attemptNo),
+            assigneeMemberIds: [reviewer],
+            decisionCard: {
+              blockingReason: '请核验最优检查点 ' + bestAttempt.gitArchiveRef + '。代码合入仍需通过 PR 审批。',
+              allowFreeTextAnswer: true,
+              options: [
+                { id: 'reviewed', label: '已核验', value: 'reviewed' },
+                { id: 'reject', label: '退回', value: 'rejected' },
+              ],
+            },
+          });
+          return { reviewId: todo.id, status: 'pending' };
+        },
+      },
+    });
+  }
+  const experimentService = experiments(createDatabaseService(pool, 'workflow'));
   const workflowTeams = new WeakMap<FastifyRequest, Promise<Set<string>>>();
   const workflowRepository = createPostgresWorkflowRepository(createDatabaseService(pool, 'workflow'));
   const {
@@ -1024,6 +1119,9 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
     catalogs: assistantCatalogs,
   } = assemblePlugins(options.plugins, {
     repository: workflowRepository,
+    experiments: experimentService,
+    previewProvider,
+    workById: (org, id) => orchestrationRepository.findWorkById(org, id),
     audit,
     async canAccess(request, team, permission) {
       const p = request.fasrunPrincipal!;
@@ -1273,7 +1371,7 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
     const storageDir = config.get('STORAGE_DIR') ?? join(tmpdir(), 'fasrun-core-storage');
     connectDataRef =
       options.connectDataRef ?? createDataRefService({ fileStorage: createLocalFileStorage(storageDir), audit });
-    connectEvents = options.connectEvents ?? createEventsService();
+    connectEvents = domainEvents;
     registerConnectStoreInternalRoutes(assembled.server, {
       isOrganizationActive,
       repository: connectRepo,
@@ -5636,9 +5734,13 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
     });
   }
   async function workSummaries(request: FastifyRequest, items: readonly WorkRecord[]) {
-    const [runs, refs] = await Promise.all([
+    const [runs, refs, autopilot] = await Promise.all([
       latestWorkRuns(envDb, request.fasrunPrincipal!.orgId, items),
       tickets(
+        request.fasrunPrincipal!.orgId,
+        items.map((t) => t.id),
+      ),
+      experimentService.summarizeByWorkIds(
         request.fasrunPrincipal!.orgId,
         items.map((t) => t.id),
       ),
@@ -5646,6 +5748,7 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
     const codes = ({ id, sourceEventKey }: WorkRecord) => {
       const latest = runs.get(id);
       return {
+        ...(autopilot[id] ? { autopilotSummary: autopilot[id] } : {}),
         ...workTicket(sourceEventKey, refs.get(id)),
         nodeCode: latest?.nodeCode ?? null,
         latestExecutionId: latest?.id ?? null,
@@ -5862,7 +5965,10 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
     teamScope: (request) => request.fasrunScope?.teamId,
     workCreateOptions,
     async createManagedWork(input, request) {
-      const { orgId, payload } = input;
+      const {
+        orgId,
+        payload: { autopilot, ...payload },
+      } = input;
       const repo = githubRepo.safeParse(payload.repo).data ?? payload.repo;
       const setting = await knowledgeRepo.getRepoSetting(orgId, repo);
       if (!setting) throw new FasrunError(ErrorCodes.VALIDATION_FAILED, '请先接入目标仓库');
@@ -5973,6 +6079,19 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
             },
           });
           if (!result.deduplicated) {
+            if (autopilot?.enabled) {
+              const { id: workId, workKey } = result.work;
+              await experiments(db('workflow')).startExperiment(
+                {
+                  orgId,
+                  requestId: input.requestId,
+                  actorId: input.triggerMemberId,
+                  actorKind: input.principalKind ?? 'member',
+                },
+                { workId, workKey, teamId: payload.teamId },
+                { workId, config: autopilot },
+              );
+            }
             if (source)
               await saveSource(createOrchestrationRepository(db('orchestration')), sourceRefs, result.work, source);
             if (!child)
@@ -10850,6 +10969,9 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
       Math.min(orgDefault, Number(config.get('TEAM_MAX_CONCURRENCY') ?? DEFAULT_CONCURRENCY_LIMITS.teamMaxConcurrency)),
     ),
   };
+  async function policyResponse(request: FastifyRequest, value: unknown, teamId?: string) {
+    return (await allowedInScope(request, 'cost.view', teamId)) ? value : applyFieldRedaction(value, ['cost_money']);
+  }
   async function organizationPolicy(
     orgId: string,
     repo = orchestrationRepository,
@@ -10880,6 +11002,7 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
   async function orgBaselineFor(orgId: string, repo = orchestrationRepository): Promise<OrgExecutionBaseline> {
     const [policy, platform] = await Promise.all([organizationPolicy(orgId, repo), distribution.release()]);
     return {
+      ...(policy.autopilot ? { autopilot: policy.autopilot } : {}),
       orgMaxConcurrency: policy.orgMaxConcurrency,
       defaultTeamMaxConcurrency: policy.defaultTeamMaxConcurrency,
       budgetDowngradeThresholdPct: policy.budgetDowngradeThresholdPct,
@@ -10932,14 +11055,19 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
           return reply.code(403).send({ message: '无权访问或修改组织执行策略' });
         const platform = (await distribution.release()).nodeVersionPolicy;
         const platformBaseline = { platformMaxConcurrency, nodeVersionPolicy: platform };
-        if (method === 'GET') return { policy: await organizationPolicy(orgId), platformBaseline, canEdit };
+        if (method === 'GET')
+          return policyResponse(request, { policy: await organizationPolicy(orgId), platformBaseline, canEdit });
         const patch = UpdateOrganizationExecutionPolicySchema.safeParse(request.body);
         if (!patch.success || !Object.keys(patch.data).length)
           return reply.code(422).send({ message: '请检查组织执行策略的数值范围和节点版本格式' });
         const result = await withOrganizationLock(orchestrationDb, orgId, 'execution-policy', async (db) => {
           const repo = createOrchestrationRepository(db('orchestration'));
           const before = await organizationPolicy(orgId, repo);
-          const parsed = OrganizationExecutionPolicySchema.safeParse({ ...before, ...patch.data });
+          const parsed = OrganizationExecutionPolicySchema.safeParse({
+            ...before,
+            ...patch.data,
+            ...(patch.data.autopilot ? { autopilot: { ...before.autopilot, ...patch.data.autopilot } } : {}),
+          });
           if (!parsed.success) return { error: parsed.error.issues[0]!.message };
           const policy = parsed.data;
           const min = policy.minNodeVersion ?? platform.minSupportedVersion;
@@ -10974,7 +11102,7 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
         });
         if ('error' in result) return reply.code(422).send({ message: result.error });
         if (result.wake) await wakeQueue(orgId);
-        return { policy: result.policy, canEdit, platformBaseline };
+        return policyResponse(request, { policy: result.policy, canEdit, platformBaseline });
       },
     });
   }
@@ -11030,6 +11158,7 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
           return {
             policy: {
               ...policy,
+              autopilot: resolveAutopilotPolicy(orgBaseline.autopilot, row?.autopilot).autopilot,
               inheritsTeamMaxConcurrency: policy.teamMaxConcurrency === null,
               effectiveTeamMaxConcurrency: effectiveConcurrency(orgBaseline, policy.teamMaxConcurrency),
             },
@@ -11057,7 +11186,8 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
             canEdit,
           };
         };
-        if (method === 'GET') return read(orchestrationRepository, entryRepository);
+        if (method === 'GET')
+          return policyResponse(request, await read(orchestrationRepository, entryRepository), teamId);
         if (
           !canEditPendingLimit &&
           (request.body as { maxPendingDecisions?: unknown } | null)?.maxPendingDecisions !== undefined
@@ -11092,10 +11222,16 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
           )
             return { error: '待决定事项上限不得超过组织硬顶' };
           if (changes.budgetDowngradeExemptP1 && !org.allowP1BudgetExempt) return { error: '组织已禁用 P1 预算豁免' };
+          const overrides = { ...(await repo.getTeamExecutionPolicy(orgId, teamId))?.autopilot, ...changes.autopilot };
+          const { autopilot, clampedFields } = resolveAutopilotPolicy(org.autopilot, overrides);
           if (Object.keys(changes).length) {
             const merged = TeamExecutionPolicySchema.safeParse({ ...policyFields(before.policy), ...changes });
             if (!merged.success) return { error: 'L2 升级宽限必须大于 L1' };
-            const values = merged.data;
+            // Persist only explicitly overridden keys so later org changes still flow down.
+            const values = {
+              ...merged.data,
+              autopilot: Object.fromEntries(Object.entries(autopilot).filter(([k]) => Object.hasOwn(overrides, k))),
+            };
             await repo.upsertTeamExecutionPolicy({ ...values, orgId, teamId, updatedByMemberId: actorId });
           }
           if (maxPendingDecisions !== undefined)
@@ -11115,15 +11251,16 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
             before: snapshot(before),
             after: snapshot(after),
           });
-          return after;
+          return { ...after, clampedFields };
         });
         if ('error' in result) return reply.code(422).send({ message: result.error });
         if (changes.teamMaxConcurrency !== undefined) await wakeQueue(orgId);
-        return result;
+        return policyResponse(request, result, teamId);
       },
     });
   }
   function policyFields({
+    autopilot,
     teamMaxConcurrency,
     defaultEnvTemplateId,
     defaultPriority,
@@ -11133,6 +11270,7 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
     preferredNodeLabels,
   }: TeamExecutionPolicy) {
     return {
+      ...(autopilot ? { autopilot } : {}),
       teamMaxConcurrency,
       defaultEnvTemplateId,
       defaultPriority,

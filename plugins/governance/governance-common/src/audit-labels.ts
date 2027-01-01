@@ -1,5 +1,11 @@
 // Codes remain stable in the audit chain and exports. Labels are also used for human-readable filters.
 export const AUDIT_ACTION_LABELS: Readonly<Record<string, string>> = {
+  'workflow.experiment.started': '启动自动探索',
+  'workflow.experiment.attempt_recorded': '结算自动探索尝试',
+  'workflow.experiment.frozen_file_violation': '拦截自动探索冻结文件违规',
+  'workflow.experiment.commanded': '变更自动探索运行状态',
+  'workflow.experiment.guidance_injected': '补充自动探索分支思路',
+  'workflow.experiment.review_requested': '将自动探索检查点提交人工评审',
   'connect.runtime_variable_updated': '更新变量或密钥',
   'connect.runtime_variable_deleted': '删除变量或密钥',
   'entry.notification_routing_updated': '调整通知渠道路由',
@@ -470,6 +476,7 @@ export const AUDIT_RESOURCE_LABELS = {
 
 // First match wins. The repository emits the same ordered predicates before applying the cursor.
 export const AUDIT_RULES: readonly [readonly string[], AuditCategory, AuditResource][] = [
+  [['workflow.experiment.'], 'execution', 'execution'],
   [
     [
       'identity.organization_',

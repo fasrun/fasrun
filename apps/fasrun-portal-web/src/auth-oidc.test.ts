@@ -137,6 +137,17 @@ it('TC-PRF-003 / TC-UI-011 authenticates a browser using PKCE, scopes the proxy 
         expect(req.headers.cookie).toBeUndefined();
         return res.end(JSON.stringify({ status: 'pending' }));
       }
+      if (req.url === '/api/workflow/v1/experiments' || req.url === '/api/orchestration/v1/works') {
+        return res.end(
+          JSON.stringify({
+            org: req.headers['x-fasrun-org-id'],
+            team: req.headers['x-fasrun-team-id'],
+            surface: req.headers['x-fasrun-surface'],
+            selector: req.headers['x-fasrun-workbench-team'],
+            authenticated: !!req.headers.authorization && !req.headers.cookie,
+          }),
+        );
+      }
       if (req.url === '/api/surface-probe' || req.url?.startsWith('/api/identity/v1/teams/team-c/logo')) {
         return res.end(JSON.stringify({ org: req.headers['x-fasrun-org-id'], team: req.headers['x-fasrun-team-id'] }));
       }
@@ -443,6 +454,27 @@ it('TC-PRF-003 / TC-UI-011 authenticates a browser using PKCE, scopes the proxy 
           ...(team ? { 'x-fasrun-admin-team-id': team } : {}),
         },
       });
+    for (const url of ['/api/workflow/v1/experiments', '/api/orchestration/v1/works']) {
+      const select = (team: string) =>
+        host.server.inject({
+          method: 'GET',
+          url,
+          headers: {
+            cookie: leadCookie,
+            'x-fasrun-surface': 'workbench',
+            'x-fasrun-workbench-team': team,
+            'x-fasrun-team-id': 'spoof',
+          },
+        });
+      expect((await select('team-a')).json()).toEqual({
+        org: 'org-a',
+        team: 'team-a',
+        surface: 'workbench',
+        selector: 'team-a',
+        authenticated: true,
+      });
+      expect((await select('foreign')).statusCode).toBe(403);
+    }
     expect((await probe('org-admin', 'org-managed')).json()).toEqual({ org: 'org-managed' });
     expect((await probe('platform-admin', PLATFORM_ORG_ID)).json()).toEqual({ org: PLATFORM_ORG_ID });
     expect((await probe('team-admin', 'org-a', 'team-c')).json()).toEqual({ org: 'org-a', team: 'team-c' });

@@ -1,8 +1,15 @@
+import {
+  AutopilotPolicyOverridesSchema,
+  AutopilotPolicyCeilingSchema,
+  type AutopilotPolicyCeiling,
+} from '@fasrun/plugin-workflow-common';
 import { z } from 'zod';
+const autopilotPolicy = AutopilotPolicyOverridesSchema.optional();
 
 const positive = z.number().int().min(1).max(2147483647);
 const teamFields = z
   .object({
+    autopilot: autopilotPolicy,
     teamMaxConcurrency: positive.nullable(),
     defaultEnvTemplateId: z.string().nullable(),
     defaultPriority: z.enum(['P1', 'P2', 'P3']),
@@ -38,6 +45,7 @@ export const DEFAULT_TEAM_EXECUTION_POLICY: TeamExecutionPolicy = {
   preferredNodeLabels: [],
 };
 export interface TeamExecutionPolicyResponse {
+  clampedFields?: string[];
   policy: TeamExecutionPolicy & { inheritsTeamMaxConcurrency: boolean; effectiveTeamMaxConcurrency: number };
   pendingDecisionLimit: { maxPendingDecisions: number; memberCount: number; defaultMaxPendingDecisions: number };
   orgBaseline: OrgExecutionBaseline & {
@@ -90,6 +98,7 @@ const version = z
   }, '节点版本必须符合 semver 格式')
   .nullable();
 const orgFields = z.object({
+  autopilot: autopilotPolicy,
   orgMaxConcurrency: positive.max(500),
   defaultTeamMaxConcurrency: positive.max(500),
   budgetDowngradeThresholdPct: z.number().int().min(50).max(100),
@@ -165,4 +174,27 @@ export function effectiveTeamEscalations(
       Math.min(p?.l2EscalationMinutes ?? org.defaultL2EscalationMinutes, org.maxL2EscalationMinutes),
     ),
   };
+}
+
+type Overrides = TeamExecutionPolicy['autopilot'];
+export function resolveAutopilotPolicy(org?: Overrides, team?: Overrides) {
+  const base = AutopilotPolicyCeilingSchema.parse(org ?? {});
+  const requested = AutopilotPolicyCeilingSchema.parse({ ...base, ...team });
+  const autopilot: AutopilotPolicyCeiling = {
+    ...requested,
+    enabled: base.enabled && requested.enabled,
+    forceFreezeEvalFiles: base.forceFreezeEvalFiles || requested.forceFreezeEvalFiles,
+    requireIndependentReview: base.requireIndependentReview || requested.requireIndependentReview,
+  };
+  for (const k of [
+    'maxIterationsCap',
+    'maxParallelBranchesCap',
+    'maxRunCostUsdCap',
+    'maxPerIterationTimeoutSecCap',
+  ] as const)
+    autopilot[k] = Math.min(base[k], requested[k]);
+  const clampedFields = (Object.keys(autopilot) as (keyof AutopilotPolicyCeiling)[])
+    .filter((k) => requested[k] !== autopilot[k])
+    .map((k) => 'autopilot.' + k);
+  return { autopilot, clampedFields };
 }
