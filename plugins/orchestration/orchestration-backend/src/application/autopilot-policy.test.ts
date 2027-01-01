@@ -37,3 +37,10 @@ it('inherits missing keys, clamps a weaker team, and retains tighter local overr
   expect(result.clampedFields).toHaveLength(7);
   expect(resolveAutopilotPolicy(org, { maxIterationsCap: 3 }).autopilot).toEqual({ ...org, maxIterationsCap: 3 });
 });
+
+it('does not let undefined team options erase an explicit organization default', () => {
+  const org = { maxIterationsCap: 4, forceFreezeEvalFiles: false };
+  expect(
+    resolveAutopilotPolicy(org, { maxIterationsCap: undefined, forceFreezeEvalFiles: undefined }).autopilot,
+  ).toMatchObject(org);
+});

@@ -26,6 +26,7 @@ export const teamExecutionPolicy = orchestrationSchema.table(
     updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
   },
   (t) => [
+    check('ck_team_execution_autopilot', sql`jsonb_typeof(autopilot) = 'object'`),
     primaryKey({ name: 'pk_team_execution_policy', columns: [t.orgId, t.teamId] }),
     idCheck(t.id, 'tep'),
     check('ck_team_execution_policy_concurrency', sql`${t.teamMaxConcurrency} IS NULL OR ${t.teamMaxConcurrency} >= 1`),

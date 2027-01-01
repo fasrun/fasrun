@@ -290,9 +290,14 @@ it('routes experiment review to a distinct authorized human without approving th
       workId: f.work.id,
       actorId: f.approverId,
       requestId: 'request',
+      actorKind: 'member' as const,
       candidateIds: [f.approverId, f.triggerId, 'agt_1'],
     };
     await expect(f.coordinator.selectExperimentReviewer(request)).rejects.toThrow();
+    for (const actorKind of ['service', 'agent'] as const)
+      await expect(
+        f.coordinator.selectExperimentReviewer({ ...request, actorKind, candidateIds: [f.reviewerId] }),
+      ).rejects.toThrow();
     const result = f.coordinator.selectExperimentReviewer({
       ...request,
       candidateIds: [...request.candidateIds, f.reviewerId],

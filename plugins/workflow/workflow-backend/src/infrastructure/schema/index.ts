@@ -1,5 +1,7 @@
+import { sql } from 'drizzle-orm';
 import { idCheck } from '@fasrun/backend-defaults';
 import {
+  check,
   numeric,
   foreignKey,
   pgSchema,
@@ -10,6 +12,7 @@ import {
   timestamp,
   primaryKey,
   index,
+  unique,
   uniqueIndex,
 } from 'drizzle-orm/pg-core';
 export const schema = pgSchema('workflow');
@@ -137,6 +140,7 @@ export const workflowExperimentRun = schema.table(
     consecutiveNoImprove: integer('consecutive_no_improve').default(0).notNull(),
     accumulatedCostUsd: numeric('accumulated_cost_usd').default('0').notNull(),
     stopReason: text('stop_reason'),
+    pendingOperation: jsonb('pending_operation'),
     frozenSha256Map: jsonb('frozen_sha256_json').default({}).notNull(),
     activeBranches: jsonb('active_branches_json').default([]).notNull(),
     createdBy: text('created_by').notNull(),
@@ -145,10 +149,26 @@ export const workflowExperimentRun = schema.table(
     updatedAt: timestamp('updated_at', { withTimezone: true }).defaultNow().notNull(),
   },
   (t) => [
+    check(
+      'ck_experiment_run_status',
+      sql`status IN ('running','paused','waiting_human_merge','completed','stopped','failed')`,
+    ),
+    check(
+      'ck_experiment_run_limits',
+      sql`version >= 1 AND accumulated_cost_usd >= 0 AND best_attempt_no >= 0 AND total_attempts >= 0 AND kept_attempts >= 0 AND discarded_attempts >= 0 AND failed_attempts >= 0 AND consecutive_no_improve >= 0 AND best_attempt_no <= total_attempts AND total_attempts = kept_attempts + discarded_attempts + failed_attempts`,
+    ),
+    check(
+      'ck_experiment_run_json',
+      sql`jsonb_typeof(config_json) = 'object' AND jsonb_typeof(frozen_sha256_json) = 'object' AND jsonb_typeof(active_branches_json) = 'array' AND (pending_operation IS NULL OR jsonb_typeof(pending_operation) = 'object')`,
+    ),
     primaryKey({ name: 'pk_workflow_experiment_run', columns: [t.id] }),
     idCheck(t.id, 'wfe'),
     idCheck(t.orgId, 'org'),
-    index('ix_workflow_experiment_run_work').on(t.orgId, t.workId, t.createdAt.desc()),
+    unique('uq_workflow_experiment_run_org_id').on(t.orgId, t.id),
+    uniqueIndex('uq_workflow_experiment_run_active_work')
+      .on(t.orgId, t.workId)
+      .where(sql`status IN ('running','paused','waiting_human_merge')`),
+    index('ix_workflow_experiment_run_work').on(t.orgId, t.workId, t.createdAt.desc(), t.id.desc()),
     index('ix_workflow_experiment_run_team').on(t.orgId, t.teamId, t.status),
   ],
 );
@@ -189,13 +209,23 @@ export const workflowExperimentAttempt = schema.table(
     completedAt: timestamp('completed_at', { withTimezone: true }),
   },
   (t) => [
+    check('ck_experiment_attempt_status', sql`status IN ('baseline','running','kept','discarded','failed','crashed')`),
+    check(
+      'ck_experiment_attempt_discard',
+      sql`discard_reason IS NULL OR discard_reason IN ('metric_regression','not_better_than_best','test_failed','frozen_file_violation','independent_review_rejected','timeout','crashed')`,
+    ),
+    check(
+      'ck_experiment_attempt_limits',
+      sql`version >= 1 AND attempt_no >= 0 AND (parent_attempt_no IS NULL OR parent_attempt_no >= 0) AND (branch_slot IS NULL OR branch_slot BETWEEN 1 AND 5) AND cost_usd >= 0 AND duration_ms >= 0`,
+    ),
+    check('ck_experiment_attempt_json', sql`jsonb_typeof(changed_files_json) = 'array'`),
     primaryKey({ name: 'pk_workflow_experiment_attempt', columns: [t.id] }),
     idCheck(t.id, 'wfa'),
     idCheck(t.orgId, 'org'),
     foreignKey({
       name: 'fk_experiment_attempt_run',
-      columns: [t.experimentRunId],
-      foreignColumns: [workflowExperimentRun.id],
+      columns: [t.orgId, t.experimentRunId],
+      foreignColumns: [workflowExperimentRun.orgId, workflowExperimentRun.id],
     }).onDelete('cascade'),
     uniqueIndex('uq_experiment_attempt_no').on(t.experimentRunId, t.attemptNo),
     index('ix_workflow_experiment_attempt_work').on(t.orgId, t.workId, t.createdAt.desc()),

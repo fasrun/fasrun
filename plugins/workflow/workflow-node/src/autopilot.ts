@@ -20,6 +20,7 @@ export interface AutopilotMergePromoter {
       workId: string;
       experimentRunId: string;
       bestAttempt: ExperimentAttempt;
+      gateId: string;
       actorMemberId: string;
       actorKind: string;
       note?: string;

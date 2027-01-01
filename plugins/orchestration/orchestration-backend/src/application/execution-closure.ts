@@ -78,6 +78,7 @@ export interface CodePrArchiveClosureResult {
 
 export interface ExecutionClosureCoordinator {
   selectExperimentReviewer(input: {
+    actorKind: 'member' | 'service' | 'agent' | 'local_admin';
     orgId: string;
     workId: string;
     teamId: string;
@@ -423,7 +424,9 @@ export function createExecutionClosureCoordinator(deps: ExecutionClosureCoordina
 
     // Opening a review must never count as recording a human approval.
     async selectExperimentReviewer(input) {
-      assertHumanApprovalActor({ actorId: input.actorId, actorKind: 'member', reviewKind: 'human_review' });
+      assertHumanApprovalActor({ actorId: input.actorId, actorKind: input.actorKind, reviewKind: 'human_review' });
+      if (input.actorKind !== 'member' || /^ai_review/i.test(input.actorId))
+        throw new FasrunError(ErrorCodes.FORBIDDEN, '仅人工成员可提交实验评审');
       const work = await requireWork(input.orgId, input.workId);
       if (work.teamId !== input.teamId) throw new FasrunError(ErrorCodes.FORBIDDEN, '工作所属团队不符');
       const eligible = input.candidateIds.filter(

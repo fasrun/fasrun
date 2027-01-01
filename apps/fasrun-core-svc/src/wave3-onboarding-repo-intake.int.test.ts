@@ -48,7 +48,7 @@ import { createTestDatabase } from '@fasrun/test-utils';
 import pg from 'pg';
 import { pino } from 'pino';
 import { it, expect, inject } from 'vitest';
-import { createCoreHost, type CoreHost } from './host.js';
+import { createControlledAutopilotPreview, createCoreHost, type CoreHost } from './host.js';
 import { parseTrunk } from './trunk-parser.js';
 
 it('TC-ONB-001 bootstraps isolated tenants, pins GitHub specs and admits direct and signed/pulled works once', async () => {
@@ -632,11 +632,21 @@ it('TC-ONB-001 bootstraps isolated tenants, pins GitHub specs and admits direct 
     await new Promise<void>((resolve) => socket.listen(0, '127.0.0.1', resolve));
     const port = (socket.address() as AddressInfo).port;
     await new Promise<void>((resolve) => socket.close(() => resolve()));
+    let experimentPermissions = false;
     let hideUsage = false,
       interveneOnly = false;
     let budgetChecks = 0;
     const outbound: ExecuteWritebackRequest[] = [];
     core = createCoreHost({
+      autopilotPreviewProvider: createControlledAutopilotPreview(() => {
+        const source = readFileSync(join(fixture, 'example.ts'));
+        return Promise.resolve({
+          files: new Map([['sample.test.ts', readFileSync(join(fixture, 'sample.test.ts'))]]),
+          testsTotalCount: 1,
+          testsPassedCount: source.toString() === 'export function example() {}' ? 1 : 0,
+          baselineMetric: 60,
+        });
+      }),
       trunkParser: parse,
       connectStoreClient: createCoreConnectWritebackService({
         connectGatewayUrl: 'https://connect.test',
@@ -668,7 +678,9 @@ it('TC-ONB-001 bootstraps isolated tenants, pins GitHub specs and admits direct 
             memberId: id,
             kind: 'member',
           }),
-        authorize: ({ principal, permission }) => {
+        authorize: ({ principal, permission, resource }) => {
+          if (experimentPermissions && permission === 'work.intervene')
+            return Promise.resolve({ allowed: principal.memberId === resource?.['triggerMemberId'] });
           if (interveneOnly && permission === 'work.create') return Promise.resolve({ allowed: false });
           if (permission === 'budget.manage') {
             budgetChecks++;
@@ -1091,6 +1103,16 @@ it('TC-ONB-001 bootstraps isolated tenants, pins GitHub specs and admits direct 
     oauthTrigger = false;
 
     const orgPolicyPath = 'orchestration/v1/organization/execution-policy';
+    expect(await request(orgPolicyPath)).toMatchObject({
+      policy: {
+        autopilot: {
+          enabled: true,
+          forceFreezeEvalFiles: true,
+          requireIndependentReview: true,
+          maxParallelBranchesCap: 5,
+        },
+      },
+    });
     await request(orgPolicyPath, { autopilot: { maxIterationsCap: 6, maxParallelBranchesCap: 2 } });
     expect(
       await request(strategyPath, { autopilot: { maxIterationsCap: 12, forceFreezeEvalFiles: false } }),
@@ -1101,6 +1123,22 @@ it('TC-ONB-001 bootstraps isolated tenants, pins GitHub specs and admits direct 
         'autopilot.forceFreezeEvalFiles',
       ]) as unknown,
     });
+    await request(
+      works,
+      {
+        ...payload,
+        autopilot: {
+          enabled: true,
+          verificationMode: 'ai_auto',
+          metricName: 'p99',
+          direction: 'minimize',
+          acceptanceCriteria: '降低延迟',
+          immutableEvalPaths: ['missing.spec.ts'],
+        },
+      },
+      memberId,
+      422,
+    );
     const created = await request<{ work: { id: string } }>(
       works,
       {
@@ -1117,11 +1155,44 @@ it('TC-ONB-001 bootstraps isolated tenants, pins GitHub specs and admits direct 
       201,
     );
     const replayPath = 'workflow/v1/experiments/by-work/' + created.work.id;
-    const experiment = await request<{ run: { id: string } }>(replayPath);
+    const experiment = await request<{ run: { id: string; frozenSha256Map: Record<string, string> } }>(replayPath);
     expect(experiment).toMatchObject({
       run: { workId: created.work.id, teamId, config: { parallelBranches: 2, stopLimits: { maxIterations: 6 } } },
       attempts: [{ status: 'baseline', attemptNo: 0 }],
     });
+    const experimentUrl = 'workflow/v1/experiments/' + experiment.run.id;
+    experimentPermissions = true;
+    await request(experimentUrl + '/command', { command: 'pause' }, lead, 403);
+    await request(experimentUrl + '/branches/1/guidance', { guidance: '对照测试' });
+    await request(experimentUrl + '/command', { command: 'pause' });
+    await request(experimentUrl + '/command', { command: 'resume' });
+    await request(experimentUrl + '/attempts', {
+      branchSlot: 1,
+      executorModel: 'writer',
+      reviewerModel: 'verifier',
+      hypothesis: 'cache',
+      metricValue: 42,
+      testsPassed: true,
+      reviewDecision: 'approved',
+      actualSha256Map: experiment.run.frozenSha256Map,
+      durationMs: 1,
+      costUsd: 0.1,
+    });
+    for (const selectedOptionId of ['reject', 'reviewed']) {
+      const { reviewId } = await request<{ reviewId: string }>(experimentUrl + '/promote-review', { note: '核验基准' });
+      const todo = await core.todoNotificationService.getTodo(orgId, reviewId);
+      expect(todo?.decisionCard.blockingReason).toContain('核验基准');
+      const decisionPath = 'entry/v1/todos/' + reviewId + '/resolve';
+      const selection = { selectedOptionId, decision: 'answer', answerText: '补充原因' };
+      await request(decisionPath, selection, memberId, 403);
+      expect(todo?.assigneeMemberIds[0]).toBeTruthy();
+      await request(decisionPath, selection, todo!.assigneeMemberIds[0]);
+      expect(await request(replayPath)).toMatchObject({
+        run: { status: selectedOptionId === 'reject' ? 'paused' : 'completed' },
+      });
+      if (selectedOptionId === 'reject') await request(experimentUrl + '/command', { command: 'resume' });
+    }
+    experimentPermissions = false;
     expect(await request(works)).toMatchObject({
       items: expect.arrayContaining([
         expect.objectContaining({

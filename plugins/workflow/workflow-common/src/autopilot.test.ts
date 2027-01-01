@@ -32,6 +32,7 @@ it('discards #8 even when it meets the target after a better #7', () => {
   expect(evaluateRatchetDecision(input)).toEqual({
     status: 'discarded',
     discardReason: 'not_better_than_best',
+    improved: false,
     bestMetricAfter: 38.2,
   });
   expect(evaluateRatchetDecision({ ...input, metricValue: 38.2 }).status).toBe('discarded');
@@ -69,7 +70,7 @@ it('enforces all four stop limits and safe defaults', () => {
     perIterationTimeoutSec: 300,
     patienceNoImprove: 4,
   });
-  const s = { bestMetric: 41, totalAttempts: 1, accumulatedCostUsd: 0, consecutiveNoImprove: 0 };
+  const s = { bestAttemptNo: 1, bestMetric: 41, totalAttempts: 1, accumulatedCostUsd: 0, consecutiveNoImprove: 0 };
   expect(evaluateAutopilotStopReason(s, config)).toBeNull();
   expect(evaluateAutopilotStopReason({ ...s, totalAttempts: 20 }, config)).toBe('max_iterations');
   expect(evaluateAutopilotStopReason({ ...s, accumulatedCostUsd: 5 }, config)).toBe('budget_cap_exceeded');
@@ -98,4 +99,28 @@ it('clamps all policy dimensions without mutating input', () => {
   });
   expect(config.stopLimits.maxIterations).toBe(20);
   expect(AutopilotConfigSchema.safeParse({ ...config, immutableEvalPaths: ['../escape'] }).success).toBe(false);
+});
+
+it('does not promote a baseline or replace a better result in non-ratchet mode', () => {
+  expect(evaluateRatchetDecision({ ...input, ratchetKeepBetterOnly: false })).toMatchObject({
+    improved: false,
+    bestMetricAfter: 38.2,
+    status: 'kept',
+  });
+  const baseline = {
+    bestMetric: 39,
+    bestAttemptNo: 0,
+    totalAttempts: 1,
+    consecutiveNoImprove: 1,
+    accumulatedCostUsd: 0,
+  };
+  expect(evaluateAutopilotStopReason(baseline, config)).toBeNull();
+  expect(
+    evaluateAutopilotStopReason({ ...baseline, totalAttempts: 20, accumulatedCostUsd: 5, bestAttemptNo: 20 }, config),
+  ).toBe('target_reached_waiting_merge');
+});
+it('allows ordinary metric capture but rejects invalid, recursive or backtracking patterns', () => {
+  for (const metricRegex of ['[', '(a+)+', '(a|aa)*', '(a)\\1', '(\\d*){2,}', '.*foo.*', '(a+)?+'])
+    expect(AutopilotConfigSchema.safeParse({ ...config, metricRegex }).success).toBe(false);
+  expect(AutopilotConfigSchema.safeParse({ ...config, metricRegex: 'p99=(\\d+(?:\\.\\d+)?)' }).success).toBe(true);
 });

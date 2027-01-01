@@ -459,7 +459,7 @@ import { ExecutionEnvTemplateInputSchema, isPrivateIPv4 } from '@fasrun/plugin-e
 import { nodeLanListener } from './node-lan.js';
 import { createNodeEnrollment } from './node-enrollment.js';
 import { registerHostRoutes, withTimeout } from './http.js';
-import { DEFAULT_SENSITIVE_READ_SUBPATHS } from '@fasrun/plugin-environment-backend';
+import { normalizeAutopilotPath } from '@fasrun/plugin-workflow-common';
 import { resolveAutopilotPolicy } from '@fasrun/plugin-orchestration-common';
 import { createExecutionClosureCoordinator } from '@fasrun/plugin-orchestration-backend';
 import type { AutopilotPreviewProvider } from '@fasrun/plugin-workflow-node';
@@ -491,6 +491,53 @@ export interface CoreHostNodeGrpcConfig {
   readonly onInfraRetryScheduled?: NodeGrpcServerOptions['onInfraRetryScheduled'];
 }
 
+// Local/test hosts can supply a trusted verifier over a server-owned checkout.
+// Do not accept file bytes, success flags or digest tables from the HTTP request.
+export function createControlledAutopilotPreview(
+  verify: (ctx: Parameters<AutopilotPreviewProvider['previewVerification']>[0]) => Promise<{
+    files: ReadonlyMap<string, Uint8Array>;
+    testsPassedCount: number;
+    testsTotalCount: number;
+    baselineMetric: number | null;
+  }>,
+): AutopilotPreviewProvider {
+  return {
+    async previewVerification(ctx) {
+      const started = Date.now();
+      const { files, testsPassedCount, testsTotalCount, baselineMetric } = await verify(ctx);
+      const paths = [...files.keys()];
+      if (paths.some((path) => !normalizeAutopilotPath(path)))
+        throw new FasrunError(ErrorCodes.VALIDATION_FAILED, '评测路径不合法');
+      const plan = await staticAutopilotPreview.previewVerification({
+        ...ctx,
+        request: { ...ctx.request, files: paths },
+      });
+      const frozen = plan.suggestedFrozenPaths;
+      const frozenSha256Map = Object.fromEntries(
+        [...files]
+          .filter(([file]) => frozen.some((path) => file === path || file.startsWith(path + '/')))
+          .map(([path, bytes]) => [path, createHash('sha256').update(bytes).digest('hex')]),
+      );
+      const dryRunPassed =
+        testsTotalCount > 0 &&
+        testsTotalCount === testsPassedCount &&
+        frozen.length > 0 &&
+        frozen.every((path) =>
+          Object.keys(frozenSha256Map).some((file) => file === path || file.startsWith(path + '/')),
+        );
+      return {
+        ...plan,
+        durationMs: Date.now() - started,
+        dryRunPassed,
+        baselineMetric,
+        testsPassedCount,
+        testsTotalCount,
+        frozenSha256Map,
+        warnings: dryRunPassed ? [] : ['受控试跑未通过或缺少冻结文件'],
+      };
+    },
+  };
+}
 export interface CoreHostOptions {
   autopilotPreviewProvider?: AutopilotPreviewProvider;
   pluginCapabilities?: (orgId: string) => ExtendedCapabilityRegistry;
@@ -1032,8 +1079,7 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
     async previewVerification(ctx) {
       const { request } = ctx;
       for (const file of [...request.files, ...request.writablePaths, ...request.immutableEvalPaths]) {
-        if (DEFAULT_SENSITIVE_READ_SUBPATHS.some((path) => ('/' + file + '/').includes('/' + path + '/')))
-          throw new FasrunError(ErrorCodes.FORBIDDEN, '沙箱禁止访问敏感路径');
+        if (!normalizeAutopilotPath(file)) throw new FasrunError(ErrorCodes.FORBIDDEN, '沙箱禁止访问敏感路径');
       }
       if (ctx.repoRef) {
         const setting = await knowledgeRepo.getRepoSetting(ctx.orgId, ctx.repoRef);
@@ -1043,9 +1089,52 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
       return (options.autopilotPreviewProvider ?? staticAutopilotPreview).previewVerification(ctx);
     },
   };
-  function experiments(database: OrgScopedDatabaseService) {
+
+  async function experimentReviewer(
+    orgId: string,
+    teamId: string,
+    workId: string,
+    actorId: string,
+    actorKind: 'member',
+    requestId: string,
+  ) {
+    const closure = createExecutionClosureCoordinator({
+      repository: orchestrationRepository,
+      authz: identityAuthzService,
+      audit,
+    });
+    const members = await identityDirectoryRepo.listMembersInTeam(orgId, teamId);
+
+    return closure.selectExperimentReviewer({
+      actorKind,
+      orgId,
+      teamId,
+      workId,
+      actorId,
+      requestId,
+      candidateIds: members.filter((m) => !m.suspended && !m.deactivatedAt).map((m) => m.id),
+    });
+  }
+  // The lock adapter flushes callbacks only after COMMIT. Await the deferred
+  // audit outside the transaction, before returning the response.
+  function deferredAudit() {
+    const callbacks: Array<() => Promise<void>> = [];
+    return {
+      defer: (db: OrgScopedDatabaseService) => (write: () => Promise<void>) => {
+        if (!db.afterCommit) throw new Error('Missing transactional afterCommit');
+        db.afterCommit(() => {
+          callbacks.push(write);
+        });
+      },
+      async flush() {
+        for (const write of callbacks) await write();
+      },
+    };
+  }
+  function experiments(database: OrgScopedDatabaseService, afterCommit?: (write: () => Promise<void>) => void) {
     return createExperimentService({
       repository: createPostgresExperimentRepository(database),
+      ...(afterCommit ? { afterCommit } : {}),
       audit,
       previewProvider,
       policyResolver: {
@@ -1066,26 +1155,15 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
           orgId,
           teamId,
           workId,
-          experimentRunId,
+          gateId,
+          note,
           bestAttempt,
+          actorKind,
           actorMemberId: actorId,
         }) {
-          if (!teamId) throw new FasrunError(ErrorCodes.FORBIDDEN, '缺少团队');
-          const closure = createExecutionClosureCoordinator({
-            repository: orchestrationRepository,
-            authz: identityAuthzService,
-            audit,
-          });
-          const members = await identityDirectoryRepo.listMembersInTeam(orgId, teamId);
+          if (!teamId || actorKind !== 'human') throw new FasrunError(ErrorCodes.FORBIDDEN, '需要人工成员与团队');
           const requestId = newId('req');
-          const reviewer = await closure.selectExperimentReviewer({
-            orgId,
-            teamId,
-            workId,
-            actorId,
-            requestId,
-            candidateIds: members.filter((m) => !m.suspended && !m.deactivatedAt).map((m) => m.id),
-          });
+          const reviewer = await experimentReviewer(orgId, teamId, workId, actorId, 'member', requestId);
           const todo = await todoNotificationService.createTodo({
             orgId,
             teamId,
@@ -1093,11 +1171,15 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
             actorId,
             requestId,
             kind: 'code_review',
-            gateId: 'experiment-review:' + experimentRunId + ':' + bestAttempt.id,
+            gateId,
             title: '自动探索 · 独立评审 #' + String(bestAttempt.attemptNo),
             assigneeMemberIds: [reviewer],
             decisionCard: {
-              blockingReason: '请核验最优检查点 ' + bestAttempt.gitArchiveRef + '。代码合入仍需通过 PR 审批。',
+              blockingReason:
+                '请核验最优检查点 ' +
+                bestAttempt.gitArchiveRef +
+                '。代码合入仍需通过 PR 审批。' +
+                (note ? ' 提交说明：' + note : ''),
               allowFreeTextAnswer: true,
               options: [
                 { id: 'reviewed', label: '已核验', value: 'reviewed' },
@@ -1123,7 +1205,7 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
     previewProvider,
     workById: (org, id) => orchestrationRepository.findWorkById(org, id),
     audit,
-    async canAccess(request, team, permission) {
+    async canAccess(request, team, permission, resource) {
       const p = request.fasrunPrincipal!;
       if (!wrappedHostAuth?.authorize || p.orgId === PLATFORM_ORG_ID) return false;
       let teams = workflowTeams.get(request);
@@ -1132,7 +1214,15 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
         workflowTeams.set(request, teams);
       }
       if (!(await teams).has(team)) return false;
-      return (await wrappedHostAuth.authorize({ principal: p, permission, scopeType: 'team', scopeId: team })).allowed;
+      return (
+        await wrappedHostAuth.authorize({
+          principal: p,
+          permission,
+          scopeType: 'team',
+          scopeId: team,
+          ...(resource ? { resource } : {}),
+        })
+      ).allowed;
     },
   });
   const assembled = createBackend({
@@ -2133,6 +2223,30 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
       },
       eventHub: entryEventStreamHub,
       beforeResolve: (input, gate) => lifecycle.beforeResolve(input, gate),
+      async resolveExperimentGate(todo, input, claim) {
+        const { orgId, actorId, requestId } = input;
+        const runId = todo.gateId.split(':')[1];
+        if (!runId || !input.interactiveMember) throw new FasrunError(ErrorCodes.FORBIDDEN, '仅允许人工评审');
+        const deferred = deferredAudit();
+        const outcome = await withOrganizationLock(orchestrationDb, orgId, todo.gateId, async (db) => {
+          const result = await createEntryTodoNotificationRepository(
+            db('entry'),
+            resolveWorkSeq,
+          ).resolveGateTodosAtomically(claim);
+          if (!result.won) throw new FasrunError(ErrorCodes.CONFLICT, '待办已由他人处理');
+          const store = db('workflow');
+          await experiments(store, deferred.defer(store)).resolveHumanReview(
+            { orgId, actorId, requestId, actorKind: 'human' },
+            runId,
+            todo.gateId,
+            (input.selectedOptionId ?? input.decision) === 'reject' ? 'reject' : 'approve',
+            input.answerText,
+          );
+          return result;
+        });
+        await deferred.flush();
+        return outcome;
+      },
       async resolveReleaseGate(todo, input, claim) {
         const { orgId, actorId, requestId } = input;
         const releaseId = todo.gateId;
@@ -5969,6 +6083,8 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
         orgId,
         payload: { autopilot, ...payload },
       } = input;
+      if (autopilot?.enabled && input.principalKind === 'service')
+        throw new FasrunError(ErrorCodes.FORBIDDEN, '服务主体不能启动自动探索');
       const repo = githubRepo.safeParse(payload.repo).data ?? payload.repo;
       const setting = await knowledgeRepo.getRepoSetting(orgId, repo);
       if (!setting) throw new FasrunError(ErrorCodes.VALIDATION_FAILED, '请先接入目标仓库');
@@ -6044,6 +6160,19 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
             .update(JSON.stringify([payload.teamId, setting.id, repo, specChangeDir, targetTaskId]))
             .digest('hex')
         : undefined;
+      const prepare = autopilot?.enabled
+        ? await experimentService.prepareExperiment(
+            {
+              orgId,
+              requestId: input.requestId,
+              actorId: input.triggerMemberId,
+              actorKind: input.principalKind ?? 'member',
+            },
+            { teamId: payload.teamId, repoRef: repo },
+            { config: autopilot },
+          )
+        : undefined;
+      const deferred = deferredAudit();
       let source: SourceSnapshot | undefined;
       const created = await withOrganizationLock(
         orchestrationDb,
@@ -6079,17 +6208,12 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
             },
           });
           if (!result.deduplicated) {
-            if (autopilot?.enabled) {
-              const { id: workId, workKey } = result.work;
-              await experiments(db('workflow')).startExperiment(
-                {
-                  orgId,
-                  requestId: input.requestId,
-                  actorId: input.triggerMemberId,
-                  actorKind: input.principalKind ?? 'member',
-                },
-                { workId, workKey, teamId: payload.teamId },
-                { workId, config: autopilot },
+            if (prepare) {
+              const store = db('workflow');
+              await prepare(
+                { workId: result.work.id, workKey: result.work.workKey, teamId: payload.teamId },
+                createPostgresExperimentRepository(store),
+                deferred.defer(store),
               );
             }
             if (source)
@@ -6100,6 +6224,7 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
           return result;
         },
       );
+      await deferred.flush();
       if (
         child &&
         targetTaskId &&
@@ -7626,6 +7751,32 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
         (t.kind === 'merge_approval' || t.kind === 'spec_review' || t.kind === 'release_approval'),
     );
     const owners = new Map<string, readonly string[]>();
+    for (const todo of todos) {
+      if (todo.orgId !== orgId || todo.kind !== 'code_review' || !todo.gateId.startsWith('experiment-review:'))
+        continue;
+      owners.set(todo.id, []);
+      const runId = todo.gateId.split(':')[1];
+      if (todo.status !== 'pending' || !runId) continue;
+      try {
+        const run = await experimentService.repository.get(orgId, runId);
+        const op = run.pendingOperation;
+        if (
+          op?.kind === 'review' &&
+          op.gateId === todo.gateId &&
+          run.workId === todo.workId &&
+          run.teamId === todo.teamId
+        )
+          owners.set(todo.id, [
+            await experimentReviewer(orgId, run.teamId, run.workId, op.requestedBy, 'member', newId('req')),
+          ]);
+      } catch (error) {
+        if (
+          !(error instanceof FasrunError) ||
+          !(error.platformCode === ErrorCodes.CONFLICT || error.platformCode === ErrorCodes.NOT_FOUND)
+        )
+          throw error;
+      }
+    }
     if (!pending.length) return owners;
     const steps = await orchestrationRepository.listStepRunsByWork(
       orgId,
@@ -10977,7 +11128,8 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
     repo = orchestrationRepository,
   ): Promise<OrganizationExecutionPolicy> {
     const row = await repo.getOrganizationExecutionPolicy(orgId);
-    return row ? OrganizationExecutionPolicySchema.strip().parse(row) : defaults;
+    const policy = row ? OrganizationExecutionPolicySchema.strip().parse(row) : defaults;
+    return { ...policy, autopilot: resolveAutopilotPolicy(policy.autopilot).autopilot };
   }
   function compareVersions(a: string, b: string) {
     return compareSemver(parseSemver(a)!, parseSemver(b)!);

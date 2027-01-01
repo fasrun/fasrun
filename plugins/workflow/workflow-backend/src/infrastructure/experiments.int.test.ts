@@ -22,7 +22,26 @@ it('serializes concurrent settlements and reloads replay evidence with forced RL
     const open = () => createPostgresExperimentRepository(createDatabaseService(pool, 'workflow'));
     const orgId = newId('org'),
       ctx = { orgId, actorId: newId('mem'), actorKind: 'human', requestId: 'req' };
-    const svc = createExperimentService({ repository: open(), audit: createInMemoryAuditService() });
+    const frozenSha256Map = { 'test.py': 'f'.repeat(64) };
+    const svc = createExperimentService({
+      previewProvider: {
+        previewVerification: () =>
+          Promise.resolve({
+            derivedCommand: 'python -m pytest',
+            dryRunPassed: true,
+            durationMs: 5,
+            baselineMetric: 60,
+            testsPassedCount: 1,
+            testsTotalCount: 1,
+            suggestedFrozenPaths: ['test.py'],
+            suggestedWritablePaths: [],
+            frozenSha256Map,
+            warnings: [],
+          }),
+      },
+      repository: open(),
+      audit: createInMemoryAuditService(),
+    });
     const work = { teamId: newId('tem'), workId: newId('wrk'), workKey: 'PY-1' };
     const { run } = await svc.startExperiment(ctx, work, {
       workId: work.workId,
@@ -35,10 +54,14 @@ it('serializes concurrent settlements and reloads replay evidence with forced RL
         acceptanceCriteria: '降低延迟',
       },
     });
+    await expect(svc.startExperiment(ctx, work, { workId: work.workId, config: run.config })).rejects.toMatchObject({
+      platformCode: 'FASRUN_CONFLICT',
+    });
     await Promise.all(
       [38.2, 39.4].map((metricValue, i) =>
         svc.recordAttempt(ctx, run.id, {
           metricValue,
+          actualSha256Map: frozenSha256Map,
           executorModel: 'a',
           reviewerModel: 'b',
           reviewDecision: 'approved',
@@ -57,6 +80,8 @@ it('serializes concurrent settlements and reloads replay evidence with forced RL
       accumulatedCostUsd: 0.5,
     });
     expect((await open().attempts(orgId, run.id)).map((a) => a.attemptNo)).toEqual([0, 1, 2]);
+    expect((await open().attempts(orgId, run.id, false))[1]).not.toHaveProperty('verifyLog');
+    expect(await open().attempt(orgId, run.id, 1)).toMatchObject({ verifyLog: 'passed' });
     expect(await open().attempts(newId('org'), run.id)).toEqual([]);
     expect((await pool.query('select id from workflow.workflow_experiment_run')).rows).toEqual([]);
     expect((await pool.query('select id from workflow.workflow_experiment_attempt')).rows).toEqual([]);

@@ -17,17 +17,37 @@ export const AutopilotStopLimitsSchema = z.strictObject({
   patienceNoImprove: z.int().min(1).max(50).default(4),
 });
 export type AutopilotStopLimits = z.infer<typeof AutopilotStopLimitsSchema>;
-const path = z
-  .string()
-  .min(1)
-  .max(512)
-  .refine(
-    (v) =>
-      !v.startsWith('/') &&
-      !/[:\\\p{Cc}]/u.test(v) &&
-      !v.split('/').some((s) => !s || s === '.' || s === '..' || s === '.git') &&
-      !['__proto__', 'constructor', 'prototype'].includes(v),
-  );
+export function isSensitiveAutopilotPath(value: string): boolean {
+  return /(?:^|\/)(?:\.ssh|\.aws|\.config\/gh|\.fasrun|\.git)(?:\/|$)/i.test(value);
+}
+// Reject aliases instead of silently collapsing traversal or empty components.
+export function normalizeAutopilotPath(value: string): string | null {
+  if (
+    !value ||
+    value.length > 512 ||
+    /[:\\\p{Cc}]/u.test(value) ||
+    isSensitiveAutopilotPath(value) ||
+    value.split('/').some((p) => !p || p === '.' || p === '..') ||
+    ['__proto__', 'constructor', 'prototype'].includes(value)
+  )
+    return null;
+  return value;
+}
+const path = z.string().refine((v) => normalizeAutopilotPath(v) !== null, '需要规范且非敏感的仓库相对路径');
+
+// Metric capture is deliberately a subset of JS regex: no assertions, references,
+// or repeated groups. Escaped characters and bracket classes are single atoms.
+export function isSafeMetricRegex(value: string) {
+  if (!value.length || value.length > 512 || /\\(?:[1-9]|k<)|\(\?(?!:)/.test(value)) return false;
+  try {
+    new RegExp(value);
+  } catch {
+    return false;
+  }
+  const pattern = value.replace(/\\.|\[(?:\\.|[^\]\\])*\]/g, 'x');
+  if (/\)(?:[+*]|\{)/.test(pattern)) return false;
+  return !/\{\d{5}|,\d{5}|(?:\.\*|\.\+).*(?:\.\*|\.\+)/.test(pattern);
+}
 const paths = z.array(path).max(500);
 const hashes = z.record(path, z.string().regex(/^[0-9a-f]{64}$/)).refine((h) => Object.keys(h).length <= 500);
 const label = z.string().trim().min(1).max(160);
@@ -37,7 +57,7 @@ const verification = {
   verifyCommand: z.string().trim().min(1).max(512).optional(),
   metricName: label,
   metricUnit: z.string().max(32).optional(),
-  metricRegex: z.string().max(512).optional(),
+  metricRegex: z.string().max(512).refine(isSafeMetricRegex, '不支持的指标提取表达式').optional(),
   direction: AutopilotDirectionSchema,
   targetValue: z.number().optional(),
   immutableEvalPaths: paths.default([]),
@@ -119,6 +139,13 @@ export const ExperimentRunSchema = z.strictObject({
   failedAttempts: count,
   consecutiveNoImprove: count,
   accumulatedCostUsd: cost,
+  pendingOperation: z
+    .discriminatedUnion('kind', [
+      z.strictObject({ kind: z.literal('review'), gateId: z.string().min(1), requestedBy: label }),
+      z.strictObject({ kind: z.literal('command'), id: label, command: z.enum(['pause', 'resume', 'abort']) }),
+    ])
+    .nullable()
+    .default(null),
   stopReason: z.string().nullable(),
   frozenSha256Map: hashes,
   activeBranches: z
@@ -220,10 +247,11 @@ interface DecisionInput extends Pick<
 }
 export function evaluateRatchetDecision(
   i: DecisionInput,
-): Pick<ExperimentAttempt, 'status' | 'discardReason' | 'bestMetricAfter'> {
+): Pick<ExperimentAttempt, 'status' | 'discardReason' | 'bestMetricAfter'> & { improved: boolean } {
   const reject = (status: 'failed' | 'crashed' | 'discarded', discardReason: AutopilotDiscardReason) => ({
     status,
     discardReason,
+    improved: false,
     bestMetricAfter: i.currentBest,
   });
   if (!i.frozenChecksumOk) return reject('failed', 'frozen_file_violation');
@@ -237,33 +265,34 @@ export function evaluateRatchetDecision(
       i.reviewerModel.trim().toLowerCase() === i.executorModel.trim().toLowerCase())
   )
     return reject('discarded', 'independent_review_rejected');
-  if (
-    i.ratchetKeepBetterOnly &&
-    i.currentBest !== null &&
-    !isStrictlyBetterMetric(i.metricValue, i.currentBest, i.direction)
-  )
+  const improved = i.currentBest === null || isStrictlyBetterMetric(i.metricValue, i.currentBest, i.direction);
+  if (i.ratchetKeepBetterOnly && !improved)
     return reject(
       'discarded',
       i.baselineMetric !== null && isStrictlyBetterMetric(i.baselineMetric, i.metricValue, i.direction)
         ? 'metric_regression'
         : 'not_better_than_best',
     );
-  return { status: 'kept', discardReason: null, bestMetricAfter: i.metricValue };
+  return { status: 'kept', discardReason: null, improved, bestMetricAfter: improved ? i.metricValue : i.currentBest };
 }
 export function evaluateAutopilotStopReason(
-  s: Pick<ExperimentRun, 'totalAttempts' | 'accumulatedCostUsd' | 'consecutiveNoImprove' | 'bestMetric'>,
+  s: Pick<
+    ExperimentRun,
+    'totalAttempts' | 'accumulatedCostUsd' | 'consecutiveNoImprove' | 'bestMetric' | 'bestAttemptNo'
+  >,
   config: AutopilotConfig,
 ) {
   const l = config.stopLimits;
-  if (s.totalAttempts >= l.maxIterations) return 'max_iterations';
-  if (s.accumulatedCostUsd >= l.maxRunCostUsd) return 'budget_cap_exceeded';
-  if (s.consecutiveNoImprove >= l.patienceNoImprove) return 'patience_exhausted';
   if (
+    s.bestAttemptNo > 0 &&
     config.targetValue !== undefined &&
     s.bestMetric !== null &&
     (config.direction === 'minimize' ? s.bestMetric <= config.targetValue : s.bestMetric >= config.targetValue)
   )
     return 'target_reached_waiting_merge';
+  if (s.totalAttempts >= l.maxIterations) return 'max_iterations';
+  if (s.accumulatedCostUsd >= l.maxRunCostUsd) return 'budget_cap_exceeded';
+  if (s.consecutiveNoImprove >= l.patienceNoImprove) return 'patience_exhausted';
   return null;
 }
 export function clampAutopilotConfigByPolicy(input: AutopilotConfig, p: AutopilotPolicyCeiling) {
@@ -315,7 +344,7 @@ export const RecordAttemptSchema = ExperimentAttemptSchema.pick({
   reviewDecision: review.default(null),
   reviewSummary: ExperimentAttemptSchema.shape.reviewSummary.default(null),
   diffStat: ExperimentAttemptSchema.shape.diffStat.default(null),
-  changedFiles: paths.default([]),
+  changedFiles: z.array(z.string().max(512)).max(500).default([]),
   diffPatch: ExperimentAttemptSchema.shape.diffPatch.default(null),
   verifyLog: ExperimentAttemptSchema.shape.verifyLog.default(null),
   actualSha256Map: hashes.default({}),
@@ -326,7 +355,10 @@ export const RecordAttemptSchema = ExperimentAttemptSchema.pick({
 export const GuidanceSchema = z.strictObject({ guidance: z.string().trim().min(1).max(4000) });
 export const ExperimentCommandSchema = z.strictObject({ command: z.enum(['pause', 'resume', 'abort']) });
 export const PromoteExperimentSchema = z.strictObject({ note: z.string().max(1000).optional() });
+export const ExperimentBlobQuerySchema = z.strictObject({ includeBlobs: z.enum(['0', '1']).optional() });
 export const ExperimentQuerySchema = z.strictObject({
+  limit: z.coerce.number().int().min(1).max(100).default(50),
+  offset: z.coerce.number().int().min(0).max(2147483647).default(0),
   teamId: label.optional(),
   workId: label.optional(),
   status: status.optional(),

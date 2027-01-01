@@ -3535,6 +3535,20 @@ export function createWorkLifecycle(deps: Deps) {
       gateId: string,
     ) {
       const [kind, id] = gateId.split(':');
+      if (kind === 'experiment-review') {
+        if (!input.interactiveMember) throw new FasrunError(ErrorCodes.FORBIDDEN, '实验核验需要人工登录');
+        assertHumanApprovalActor({ actorId: input.actorId, actorKind: 'member', reviewKind: 'human_review' });
+        const action = input.selectedOptionId ?? input.decision;
+        if (
+          !id ||
+          !action ||
+          !['reviewed', 'approve', 'reject'].includes(action) ||
+          (input.decision === 'approve' && action === 'reject') ||
+          (input.decision === 'reject' && action !== 'reject')
+        )
+          throw new FasrunError(ErrorCodes.VALIDATION_FAILED, '请明确选择已核验或退回');
+        return;
+      }
       if (!id || !['spec_review', 'merge_approval', 'acceptance'].includes(kind!)) return;
       const repository = createOrchestrationRepository(deps.db);
       const work = await repository.findWorkById(input.orgId, id);

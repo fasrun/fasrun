@@ -30,6 +30,7 @@ export const organizationExecutionPolicy = orchestrationSchema.table(
     updatedAt: timestamp('updated_at', { withTimezone: true }).defaultNow().notNull(),
   },
   (t) => [
+    check('ck_organization_execution_autopilot', sql`jsonb_typeof(autopilot) = 'object'`),
     idCheck(t.id, 'oep'),
     check('ck_org_execution_org_max_concurrency', sql`${t.orgMaxConcurrency} BETWEEN 1 AND 500`),
     check(

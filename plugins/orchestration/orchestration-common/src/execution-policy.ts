@@ -179,7 +179,8 @@ export function effectiveTeamEscalations(
 type Overrides = TeamExecutionPolicy['autopilot'];
 export function resolveAutopilotPolicy(org?: Overrides, team?: Overrides) {
   const base = AutopilotPolicyCeilingSchema.parse(org ?? {});
-  const requested = AutopilotPolicyCeilingSchema.parse({ ...base, ...team });
+  const overrides = Object.fromEntries(Object.entries(team ?? {}).filter(([, v]) => v !== undefined));
+  const requested = AutopilotPolicyCeilingSchema.parse({ ...base, ...overrides });
   const autopilot: AutopilotPolicyCeiling = {
     ...requested,
     enabled: base.enabled && requested.enabled,

@@ -5,6 +5,7 @@ export const AUDIT_ACTION_LABELS: Readonly<Record<string, string>> = {
   'workflow.experiment.frozen_file_violation': '拦截自动探索冻结文件违规',
   'workflow.experiment.commanded': '变更自动探索运行状态',
   'workflow.experiment.guidance_injected': '补充自动探索分支思路',
+  'workflow.experiment.review_resolved': '处理自动探索独立评审',
   'workflow.experiment.review_requested': '将自动探索检查点提交人工评审',
   'connect.runtime_variable_updated': '更新变量或密钥',
   'connect.runtime_variable_deleted': '删除变量或密钥',

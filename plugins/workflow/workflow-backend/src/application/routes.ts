@@ -22,7 +22,12 @@ import { digest, invalid, missing, type WorkflowRepository, type Run } from '../
 export interface RouteOptions extends ExperimentOptions {
   repository?: WorkflowRepository;
   audit?: AuditService;
-  canAccess?: (request: FastifyRequest, team: string, permission: string) => Promise<boolean>;
+  canAccess?: (
+    request: FastifyRequest,
+    team: string,
+    permission: string,
+    resource?: { triggerMemberId: string },
+  ) => Promise<boolean>;
 }
 const read = {
   config: {
@@ -91,10 +96,17 @@ export function registerWorkflowRoutes(
 ): GraphRunner {
   const runner = createGraphRunner({ ...catalogs, ...(opts.repository ? { repository: opts.repository } : {}) });
   const repo = runner.repository;
-  const visible = async (req: FastifyRequest, team: string, permission = 'automation.manage') => {
-    const selected = req.headers['x-fasrun-team-id'];
+  const visible = async (
+    req: FastifyRequest,
+    team: string,
+    permission = 'automation.manage',
+    resource?: { triggerMemberId: string },
+  ) => {
+    const selected =
+      (req as FastifyRequest & { fasrunScope?: { teamId?: string | null } }).fasrunScope?.teamId ??
+      req.headers['x-fasrun-team-id'];
     if (selected && selected !== team) return false;
-    return opts.canAccess ? opts.canAccess(req, team, permission) : permission === 'automation.manage';
+    return opts.canAccess ? opts.canAccess(req, team, permission, resource) : permission === 'automation.manage';
   };
   async function permissions(req: FastifyRequest, definition: WorkflowDefinition) {
     for (const permission of requiresPermissions(definition.graph.nodes, catalogs))
@@ -130,7 +142,14 @@ export function registerWorkflowRoutes(
               : code === ErrorCodes.VALIDATION_FAILED || (error instanceof Error && error.name === 'ZodError')
                 ? 422
                 : 500;
-    return reply.code(status).send({ code: code ?? (status === 422 ? 'INVALID_WORKFLOW' : 'WORKFLOW_FAILED') });
+    return reply
+      .code(status)
+      .send({
+        ...(error instanceof FasrunError && error.details['problemCode'] === 'workflow.preview_required'
+          ? { message: error.message }
+          : {}),
+        code: code ?? (status === 422 ? 'INVALID_WORKFLOW' : 'WORKFLOW_FAILED'),
+      });
   });
   registerExperimentRoutes(
     app,
@@ -142,7 +161,7 @@ export function registerWorkflowRoutes(
       }),
     opts,
     runner,
-    visible,
+    opts.canAccess ? visible : () => Promise.resolve(false),
   );
   app.get('/definitions', read, async (req) => {
     const items = await repo.definitions(auth(req).orgId);

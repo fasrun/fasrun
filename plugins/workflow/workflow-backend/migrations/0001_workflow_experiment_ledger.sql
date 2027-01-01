@@ -1,3 +1,5 @@
+SET LOCAL lock_timeout = '3s';
+--> statement-breakpoint
 CREATE TABLE workflow.workflow_experiment_run (
   id text NOT NULL,
   org_id text NOT NULL,
@@ -17,18 +19,27 @@ CREATE TABLE workflow.workflow_experiment_run (
   consecutive_no_improve integer DEFAULT 0 NOT NULL,
   accumulated_cost_usd numeric DEFAULT 0 NOT NULL,
   stop_reason text,
+  pending_operation jsonb,
   frozen_sha256_json jsonb DEFAULT '{}'::jsonb NOT NULL,
   active_branches_json jsonb DEFAULT '[]'::jsonb NOT NULL,
   created_by text NOT NULL,
   version integer DEFAULT 1 NOT NULL,
   created_at timestamptz DEFAULT now() NOT NULL,
   updated_at timestamptz DEFAULT now() NOT NULL,
+  CONSTRAINT uq_workflow_experiment_run_org_id UNIQUE (org_id,id),
+  CONSTRAINT ck_experiment_run_status CHECK (status IN ('running','paused','waiting_human_merge','completed','stopped','failed')),
+  CONSTRAINT ck_experiment_run_limits CHECK (version >= 1 AND accumulated_cost_usd >= 0 AND best_attempt_no >= 0 AND total_attempts >= 0 AND kept_attempts >= 0 AND discarded_attempts >= 0 AND failed_attempts >= 0 AND consecutive_no_improve >= 0 AND best_attempt_no <= total_attempts AND total_attempts = kept_attempts + discarded_attempts + failed_attempts),
+  CONSTRAINT ck_experiment_run_json CHECK (jsonb_typeof(config_json) = 'object' AND jsonb_typeof(frozen_sha256_json) = 'object' AND jsonb_typeof(active_branches_json) = 'array' AND (pending_operation IS NULL OR jsonb_typeof(pending_operation) = 'object')),
   CONSTRAINT pk_workflow_experiment_run PRIMARY KEY (id),
   CONSTRAINT ck_workflow_experiment_run_id CHECK (id ~ '^wfe_[0-9A-HJKMNP-TV-Z]{26}$'),
   CONSTRAINT ck_workflow_experiment_run_org_id CHECK (org_id ~ '^org_[0-9A-HJKMNP-TV-Z]{26}$')
 );
 --> statement-breakpoint
-CREATE INDEX ix_workflow_experiment_run_work ON workflow.workflow_experiment_run (org_id,work_id,created_at DESC NULLS LAST);
+COMMENT ON COLUMN workflow.workflow_experiment_run.pending_operation IS '待转发的控制命令或待核验的独立审查门禁';
+--> statement-breakpoint
+CREATE UNIQUE INDEX uq_workflow_experiment_run_active_work ON workflow.workflow_experiment_run(org_id,work_id) WHERE status IN ('running','paused','waiting_human_merge');
+--> statement-breakpoint
+CREATE INDEX ix_workflow_experiment_run_work ON workflow.workflow_experiment_run (org_id,work_id,created_at DESC NULLS LAST,id DESC NULLS LAST);
 --> statement-breakpoint
 CREATE INDEX ix_workflow_experiment_run_team ON workflow.workflow_experiment_run (org_id,team_id,status);
 --> statement-breakpoint
@@ -117,10 +128,14 @@ CREATE TABLE workflow.workflow_experiment_attempt (
   created_at timestamptz DEFAULT now() NOT NULL,
   updated_at timestamptz DEFAULT now() NOT NULL,
   completed_at timestamptz,
+  CONSTRAINT ck_experiment_attempt_status CHECK (status IN ('baseline','running','kept','discarded','failed','crashed')),
+  CONSTRAINT ck_experiment_attempt_discard CHECK (discard_reason IS NULL OR discard_reason IN ('metric_regression','not_better_than_best','test_failed','frozen_file_violation','independent_review_rejected','timeout','crashed')),
+  CONSTRAINT ck_experiment_attempt_limits CHECK (version >= 1 AND attempt_no >= 0 AND (parent_attempt_no IS NULL OR parent_attempt_no >= 0) AND (branch_slot IS NULL OR branch_slot BETWEEN 1 AND 5) AND cost_usd >= 0 AND duration_ms >= 0),
+  CONSTRAINT ck_experiment_attempt_json CHECK (jsonb_typeof(changed_files_json) = 'array'),
   CONSTRAINT pk_workflow_experiment_attempt PRIMARY KEY (id),
   CONSTRAINT ck_workflow_experiment_attempt_id CHECK (id ~ '^wfa_[0-9A-HJKMNP-TV-Z]{26}$'),
   CONSTRAINT ck_workflow_experiment_attempt_org_id CHECK (org_id ~ '^org_[0-9A-HJKMNP-TV-Z]{26}$'),
-  CONSTRAINT fk_experiment_attempt_run FOREIGN KEY (experiment_run_id) REFERENCES workflow.workflow_experiment_run(id) ON DELETE CASCADE
+  CONSTRAINT fk_experiment_attempt_run FOREIGN KEY (org_id,experiment_run_id) REFERENCES workflow.workflow_experiment_run(org_id,id) ON DELETE CASCADE
 );
 --> statement-breakpoint
 CREATE UNIQUE INDEX uq_experiment_attempt_no ON workflow.workflow_experiment_attempt (experiment_run_id,attempt_no);
