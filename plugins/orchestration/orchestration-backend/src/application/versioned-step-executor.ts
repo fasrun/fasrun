@@ -41,7 +41,7 @@ export function createVersionedStepExecutor(
         workId: ctx.workId,
         stepId: ctx.step.id,
         inputs: ctx.resolvedInputs,
-        inputLabels: {},
+        inputLabels: ctx.inputLabels ?? {},
         replayMode: ctx.replayMode,
         actorId: options.actorId ?? 'system:orchestration',
         requestId: newId('req'),

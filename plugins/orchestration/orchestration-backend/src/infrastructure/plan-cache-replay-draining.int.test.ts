@@ -340,6 +340,19 @@ describe('Plan cache, deterministic replay, and draining step-version isolation 
     let agentInvocations = 0;
     let systemNormalizeCalls = 0;
     let replayModeSeenCount = 0;
+    const dataRef = 'ref://orchestration/draft/patch@0123456789abcdef';
+    await repository.insertDataObject({
+      orgId,
+      dataRef,
+      storageKey: 'test/patch',
+      sourceLabel: 'agent:draft',
+      trust: 'untrusted',
+      isExcluded: true,
+      readScope: ['local'],
+      sizeBytes: 0,
+      createdBy: 'test',
+    });
+    const labelsSeen: unknown[] = [];
 
     stepCatalog.registerStep({
       key: 'sys.normalize',
@@ -366,7 +379,7 @@ describe('Plan cache, deterministic replay, and draining step-version isolation 
         agentInvocations += 1;
         const normalized = typeof ctx.inputs['normalized'] === 'string' ? ctx.inputs['normalized'] : '';
         return Promise.resolve({
-          outputs: { patchSummary: `PATCH:${normalized}` },
+          outputs: { patchSummary: `PATCH:${normalized}`, patchRef: dataRef },
         });
       },
     });
@@ -382,6 +395,7 @@ describe('Plan cache, deterministic replay, and draining step-version isolation 
         } else {
           externalWriteCalls += 1;
         }
+        labelsSeen.push(ctx.inputLabels);
         const summary = typeof ctx.inputs['summary'] === 'string' ? ctx.inputs['summary'] : '';
         return Promise.resolve({
           outputs: { written: true, summaryDigest: `${summary}:ok` },
@@ -425,7 +439,7 @@ describe('Plan cache, deterministic replay, and draining step-version isolation 
           catalogVersion: '1.0.0',
           dependsOn: ['s1_normalize'],
           inputs: { normalized: { from: 'step', stepId: 's1_normalize', outputKey: 'normalized', type: 'string' } },
-          outputs: { patchSummary: 'string' },
+          outputs: { patchSummary: 'string', patchRef: 'data_ref' },
           requiredPermissions: [],
         },
         {
@@ -434,7 +448,10 @@ describe('Plan cache, deterministic replay, and draining step-version isolation 
           catalogKey: 'sys.writeback_pr',
           catalogVersion: '1.0.0',
           dependsOn: ['s2_agent'],
-          inputs: { summary: { from: 'step', stepId: 's2_agent', outputKey: 'patchSummary', type: 'string' } },
+          inputs: {
+            summary: { from: 'step', stepId: 's2_agent', outputKey: 'patchSummary', type: 'string' },
+            patch: { from: 'step', stepId: 's2_agent', outputKey: 'patchRef', type: 'data_ref' },
+          },
           outputs: { written: 'boolean', summaryDigest: 'string' },
           requiredPermissions: [],
         },
@@ -489,6 +506,10 @@ describe('Plan cache, deterministic replay, and draining step-version isolation 
       requestId: newId('req'),
     });
 
+    const expectedLabels = {
+      patch: { source: 'agent:draft', trust: 'untrusted', excluded: true, readScope: ['local'] },
+    };
+    expect(labelsSeen).toEqual([expectedLabels, expectedLabels]);
     expect(replayReport.matched).toBe(true);
     expect(replayReport.mismatches).toEqual([]);
     expect(replayReport.replayedSystemStepIds).toEqual(['s1_normalize', 's3_writeback']);

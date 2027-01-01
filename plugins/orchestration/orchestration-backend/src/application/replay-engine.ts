@@ -4,6 +4,7 @@ import type { StepRunRecord } from '@fasrun/plugin-orchestration-common';
 import type { StepCatalogEntry, StepExecutionContext } from '@fasrun/plugin-orchestration-node';
 import type { OrchestrationRepository } from '../infrastructure/orchestration-repository.js';
 import type { StepCatalogRegistry } from './catalog-registry.js';
+import { resolveStepInputs, resolveInputLabels } from './step-inputs.js';
 import { computePlanTopologicalWaves } from './step-idempotency.js';
 
 export interface SystemStepDeterminismCheckResult {
@@ -27,6 +28,7 @@ export async function verifySystemStepDeterminism(
     readonly workId?: string;
     readonly actorId?: string;
     readonly replayMode?: boolean;
+    readonly inputLabels?: StepExecutionContext['inputLabels'];
   } = {},
 ): Promise<SystemStepDeterminismCheckResult> {
   const orgId = options.orgId ?? newId('org');
@@ -38,7 +40,7 @@ export async function verifySystemStepDeterminism(
     workId,
     stepId: 'conformance_step',
     inputs: sampleInputs,
-    inputLabels: {},
+    inputLabels: options.inputLabels ?? {},
     replayMode: options.replayMode ?? true,
     actorId,
     requestId,
@@ -150,6 +152,7 @@ export function createReplayEngine(options: {
 
       const recordedRuns = await options.repository.listStepRunsByCfv(input.orgId, input.cfvId);
       const runByStepId = new Map(recordedRuns.map((r) => [r.stepId, r]));
+      const refsByStep = Object.fromEntries(recordedRuns.map((r) => [r.stepId, r.outputRefs]));
       const { waves } = computePlanTopologicalWaves(cfv.planDocument);
       const initialInputs = input.initialInputs ?? {};
 
@@ -195,21 +198,16 @@ export function createReplayEngine(options: {
             );
           }
 
-          const resolvedInputs: Record<string, unknown> = {};
-          for (const [inputKey, source] of Object.entries(step.inputs)) {
-            if (source.from === 'initial') {
-              resolvedInputs[inputKey] = initialInputs[source.key];
-            } else {
-              resolvedInputs[inputKey] = outputsByStep[source.stepId]?.[source.outputKey];
-            }
-          }
-
+          const { resolvedInputs, inputRefs } = resolveStepInputs(step, initialInputs, outputsByStep, refsByStep);
           const replayed = await catalogEntry.execute({
             orgId: input.orgId,
             workId: input.workId,
             stepId: step.id,
             inputs: resolvedInputs,
-            inputLabels: {},
+            inputLabels: await resolveInputLabels(options.repository, input.orgId, resolvedInputs, {
+              ...inputRefs,
+              ...recorded.inputRefs,
+            }),
             replayMode: true,
             actorId: input.actorId,
             requestId: input.requestId,

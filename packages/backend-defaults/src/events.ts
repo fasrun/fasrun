@@ -7,18 +7,23 @@ type EventHandler = (payload: unknown, meta?: EventMeta) => Promise<void>;
 export interface DefaultEventsService extends EventsService {
   /** Number of unique event IDs seen by this bus instance. */
   readonly deliveredCount: number;
+  /** Subscriber failures, excluding relay and diagnostic callback failures. */
+  readonly handlerErrorCount: number;
 }
 
 export interface CreateEventsServiceOptions {
   /** Optional bounded capacity of the deduplication set (defaults to 10_000). */
   maxSeenIds?: number;
-  /** Optional cross-component HTTP relay invoked once per unique event. */
+  /** Subscribers are observers. Rejecting a command requires a synchronous check before publication. */
+  onHandlerError?: (error: unknown, meta: EventMeta) => void;
+  /** Invoked once per unique event. Relay failures still reject publish(). */
   relay?: (meta: EventMeta, payload: unknown) => Promise<void>;
 }
 
 /** Creates an EventsService with idempotent event-ID deduplication. */
 export function createEventsService(options: CreateEventsServiceOptions = {}): DefaultEventsService {
   const maxSeen = options.maxSeenIds ?? 10_000;
+  let handlerErrorCount = 0;
   const seen = new Set<string>();
   const handlers = new Map<string, EventHandler[]>();
 
@@ -33,6 +38,9 @@ export function createEventsService(options: CreateEventsServiceOptions = {}): D
   }
 
   return {
+    get handlerErrorCount() {
+      return handlerErrorCount;
+    },
     get deliveredCount() {
       return seen.size;
     },
@@ -50,7 +58,16 @@ export function createEventsService(options: CreateEventsServiceOptions = {}): D
 
       const targets = [...(handlers.get(topic) ?? []), ...(handlers.get('*') ?? [])];
       for (const handler of targets) {
-        await handler(payload, meta);
+        try {
+          await handler(payload, meta);
+        } catch (error) {
+          handlerErrorCount++;
+          try {
+            await Promise.resolve(options.onHandlerError?.(error, meta));
+          } catch {
+            // Diagnostics must not interrupt delivery either.
+          }
+        }
       }
       if (options.relay) {
         await options.relay(meta, payload);

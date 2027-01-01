@@ -109,7 +109,7 @@ export function registerConnectAdminRoutes(server: FastifyInstance, options: Reg
         const { orgId } = principal,
           { id } = request.params as { id: string };
         const item = await management.repository.findIntegrationById(orgId, id);
-        if (!item) return reply.code(404).send();
+        if (!item || item.config.kind === 'plugin_secret') return reply.code(404).send();
         try {
           await validateTeams(orgId, { provider: item.provider, mappings: parsed.data.mappings });
         } catch (error) {

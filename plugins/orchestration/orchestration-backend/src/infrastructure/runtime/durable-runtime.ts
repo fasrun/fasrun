@@ -1,4 +1,5 @@
 // DurableRuntime infrastructure contract decoupling orchestration from DBOS SDK internals (SF-5 T012, D-13, R-orchestration-006).
+import type { DataLabels } from '@fasrun/contracts-core';
 import type { PlanStep } from '@fasrun/plugin-orchestration-common';
 
 export const INTERPRETER_PROTOCOL_VERSION = 'fasrun-interpreter-v1';
@@ -25,6 +26,7 @@ export interface DurableStepExecutionContext {
   readonly definitionHash: string;
   readonly idempotencyKey: string;
   readonly resolvedInputs: Readonly<Record<string, unknown>>;
+  readonly inputLabels?: Readonly<Record<string, DataLabels>>;
   readonly replayMode: boolean;
 }
 

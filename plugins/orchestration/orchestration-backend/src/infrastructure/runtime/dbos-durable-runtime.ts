@@ -8,6 +8,7 @@ import {
   computePlanTopologicalWaves,
   findReusableStepRun,
 } from '../../application/step-idempotency.js';
+import { resolveStepInputs, resolveInputLabels } from '../../application/step-inputs.js';
 import type { OrchestrationRepository } from '../orchestration-repository.js';
 import {
   INTERPRETER_PROTOCOL_VERSION,
@@ -70,24 +71,8 @@ interface StepSubWorkflowInput {
   readonly definitionHash: string;
   readonly idempotencyKey: string;
   readonly resolvedInputs: Readonly<Record<string, unknown>>;
+  readonly inputRefs?: Readonly<Record<string, string>>;
   readonly replayMode: boolean;
-}
-
-function resolveStepInputs(
-  step: PlanStep,
-  initialInputs: Readonly<Record<string, unknown>>,
-  outputsByStep: Readonly<Record<string, Readonly<Record<string, unknown>>>>,
-): Record<string, unknown> {
-  const resolved: Record<string, unknown> = {};
-  for (const [inputKey, source] of Object.entries(step.inputs)) {
-    if (source.from === 'initial') {
-      resolved[inputKey] = initialInputs[source.key];
-    } else {
-      const upstreamOutputs = outputsByStep[source.stepId];
-      resolved[inputKey] = upstreamOutputs ? upstreamOutputs[source.outputKey] : undefined;
-    }
-  }
-  return resolved;
 }
 
 function extractStoredOutputs(run: StepRunRecord): Readonly<Record<string, unknown>> {
@@ -154,6 +139,7 @@ export function createDbosDurableRuntime(options: DbosDurableRuntimeOptions): Du
           definitionHash: subInput.definitionHash,
           idempotencyKey: subInput.idempotencyKey,
           status: 'running',
+          ...(subInput.inputRefs ? { inputRefs: subInput.inputRefs } : {}),
           createdBy: subInput.actorId,
         });
       },
@@ -171,6 +157,12 @@ export function createDbosDurableRuntime(options: DbosDurableRuntimeOptions): Du
           definitionHash: subInput.definitionHash,
           idempotencyKey: subInput.idempotencyKey,
           resolvedInputs: subInput.resolvedInputs,
+          inputLabels: await resolveInputLabels(
+            options.repository,
+            subInput.orgId,
+            subInput.resolvedInputs,
+            subInput.inputRefs,
+          ),
           replayMode: subInput.replayMode,
         }),
       { name: `exec_${subInput.step.id}` },
@@ -454,6 +446,7 @@ export function createDbosDurableRuntime(options: DbosDurableRuntimeOptions): Du
     const { waves, definitionHashes } = computePlanTopologicalWaves(plan);
     const initialInputs = input.initialInputs ?? {};
     const outputsByStep: Record<string, Readonly<Record<string, unknown>>> = {};
+    const refsByStep: Record<string, Readonly<Record<string, string>>> = {};
     const completedStepIds: string[] = [];
     const reusedStepIds: string[] = [];
     const escalatedStepIds: string[] = [];
@@ -487,6 +480,7 @@ export function createDbosDurableRuntime(options: DbosDurableRuntimeOptions): Du
                 definitionHash: reusable.definitionHash,
                 idempotencyKey: reusable.idempotencyKey,
                 status: 'completed',
+                inputRefs: reusable.inputRefs,
                 outputRefs: reusable.outputRefs,
                 metadata: {
                   ...reusable.metadata,
@@ -500,6 +494,7 @@ export function createDbosDurableRuntime(options: DbosDurableRuntimeOptions): Du
             { name: `reuse_step_${step.id}` },
           );
           outputsByStep[step.id] = reusedOutputs;
+          refsByStep[step.id] = reusable.outputRefs;
           completedStepIds.push(step.id);
           reusedStepIds.push(step.id);
           continue;
@@ -517,7 +512,7 @@ export function createDbosDurableRuntime(options: DbosDurableRuntimeOptions): Du
         [];
       for (const item of queuedSteps) {
         const subWorkflowId = `${input.workId}:${loaded.phase}:v${String(loaded.versionNumber)}:${item.step.id}`;
-        const resolvedInputs = resolveStepInputs(item.step, initialInputs, outputsByStep);
+        const { resolvedInputs, inputRefs } = resolveStepInputs(item.step, initialInputs, outputsByStep, refsByStep);
         const handle = await DBOS.startWorkflow(stepSubWf, {
           workflowID: subWorkflowId,
           queueName: workQueueName,
@@ -531,6 +526,7 @@ export function createDbosDurableRuntime(options: DbosDurableRuntimeOptions): Du
           definitionHash: item.definitionHash,
           idempotencyKey: item.idempotencyKey,
           resolvedInputs,
+          inputRefs,
           replayMode: false,
         });
         handles.push({ step: item.step, handle });
@@ -539,6 +535,7 @@ export function createDbosDurableRuntime(options: DbosDurableRuntimeOptions): Du
       for (const entry of handles) {
         const result = await entry.handle.getResult();
         outputsByStep[entry.step.id] = result.outputs;
+        if (result.outputRefs) refsByStep[entry.step.id] = result.outputRefs;
         completedStepIds.push(entry.step.id);
       }
 

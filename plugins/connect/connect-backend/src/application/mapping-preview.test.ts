@@ -48,6 +48,9 @@ it('previews only the authorized connector summary without persistence or untrus
     expect((await send({ sample: { title: 'sample', teamId: 'elsewhere' } })).statusCode).toBe(422);
     expect(sample).toHaveBeenCalledTimes(1);
     expect((await send({})).json()).toMatchObject({ sourceKind: 'builtin_sample' });
+    find.mockResolvedValueOnce({ config: { kind: 'plugin_secret' } });
+    expect((await send({})).statusCode).toBe(404);
+    expect(sample).toHaveBeenCalledTimes(2);
     find.mockResolvedValueOnce(undefined);
     expect((await send({})).statusCode).toBe(404);
     expect(audit).not.toHaveBeenCalled();
