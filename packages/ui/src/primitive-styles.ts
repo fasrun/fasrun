@@ -18,7 +18,7 @@ export const PRIMITIVE_CSS = `
 @container(max-width:420px){.fr-descriptions>div{--fr-description-column:1/-1}}
 .fr-dropdown,.fr-tooltip-anchor{display:inline-flex;vertical-align:middle}
 .fr-dropdown-menu,.fr-tooltip{position:fixed;inset:auto;margin:0;box-sizing:border-box;z-index:var(--fasrun-z-dropdown);font:var(--fasrun-type-body);border-radius:var(--fasrun-radius);box-shadow:var(--fasrun-shadow-overflow);max-height:calc(100dvh - 12px);overflow:auto}
-.fr-tooltip{max-width:min(300px,calc(100vw - 12px));overflow-wrap:anywhere;background:var(--fasrun-bg-tooltip);color:var(--fasrun-color-text-inverse);border:0;padding:var(--fasrun-space-1) var(--fasrun-space-2);font-size:var(--fasrun-font-size-sm)}
+.fr-tooltip{max-height:min(500px,calc(100dvh - 12px));max-width:min(400px,calc(100vw - 12px));overflow-wrap:anywhere;background:var(--fasrun-bg-tooltip);color:var(--fasrun-color-text-inverse);border:0;padding:var(--fasrun-space-1) var(--fasrun-space-2);font-size:var(--fasrun-font-size-sm)}
 .fr-dropdown-menu{min-width:min(144px,90vw);max-width:calc(100vw - 12px);padding:var(--fasrun-space-1);background:var(--fasrun-bg-surface);color:var(--fasrun-color-text-primary);border:1px solid var(--fasrun-border-default)}
 .fr-dropdown-menu [role=separator]{display:block;margin-block:var(--fasrun-space-1);border-top:1px solid var(--fasrun-border-default)}
 .fr-dropdown-menu>small{display:block;max-width:220px;white-space:normal;padding:var(--fasrun-space-2);font-size:var(--fasrun-font-size-xs);color:var(--fasrun-color-text-secondary);border-top:1px solid var(--fasrun-border-subtle)}

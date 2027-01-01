@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from 'react';
+import { Children, isValidElement, type CSSProperties, useState, type ReactNode } from 'react';
 import { Copy } from 'lucide-react';
 import { Button } from './components.js';
 import { useFasrunConfig } from './ConfigProvider.js';
@@ -35,6 +35,10 @@ export function PageHeader({ title, subtitle, badge, actions, breadcrumb }: Page
 }
 
 export interface EmptyProps {
+  titleLevel?: 1 | 2 | 3 | 4 | 5;
+  className?: string;
+  style?: CSSProperties;
+  children?: ReactNode;
   title?: ReactNode;
   description?: ReactNode;
   icon?: ReactNode;
@@ -42,12 +46,30 @@ export interface EmptyProps {
   compact?: boolean;
   context?: string;
 }
-export function Empty({ title, description, action, icon, compact, context }: EmptyProps) {
-  const { renderEmpty, locale, density } = useFasrunConfig();
+export function Empty({
+  children,
+  className,
+  style,
+  titleLevel = 3,
+  title,
+  description,
+  action,
+  icon,
+  compact,
+  context,
+}: EmptyProps) {
+  const { renderEmpty, locale, density, icons } = useFasrunConfig();
   return (
-    <div className="fr-empty" data-compact={compact ?? density === 'compact'}>
-      {icon && <span aria-hidden="true">{icon}</span>}
-      <div className="fr-empty-title">{title ?? renderEmpty?.(context) ?? messages(locale)('暂无数据')}</div>
+    <div
+      className={['fr-empty', className].filter(Boolean).join(' ')}
+      style={style}
+      data-compact={compact ?? density === 'compact'}
+    >
+      {(icon ?? icons.empty) && <span aria-hidden="true">{icon ?? icons.empty}</span>}
+      <div role={title ? 'heading' : undefined} aria-level={title ? titleLevel : undefined} className="fr-empty-title">
+        {title ?? renderEmpty?.(context) ?? (description == null ? messages(locale)('暂无数据') : null)}
+      </div>
+      {children}
       {description && <div>{description}</div>}
       {action}
     </div>
@@ -55,9 +77,15 @@ export function Empty({ title, description, action, icon, compact, context }: Em
 }
 
 export interface DescriptionsProps {
+  title?: ReactNode;
+  children?: ReactNode;
+  column?: number;
+  className?: string;
+  style?: CSSProperties;
+  extra?: ReactNode;
   columns?: number;
   bordered?: boolean;
-  items: readonly { label: ReactNode; value: ReactNode; span?: number; copyable?: boolean | string }[];
+  items?: readonly { label: ReactNode; value: ReactNode; span?: number; copyable?: boolean | string }[];
 }
 function CopyValue({ value }: { value: string }) {
   const msg = messages(useFasrunLocale());
@@ -79,16 +107,46 @@ function CopyValue({ value }: { value: string }) {
     </>
   );
 }
-export function Descriptions({ columns = 2, bordered, items }: DescriptionsProps) {
+export interface DescriptionsItemProps {
+  label: ReactNode;
+  children?: ReactNode;
+  span?: number;
+  copyable?: boolean | string;
+}
+function DescriptionItem({ children }: DescriptionsItemProps) {
+  return <>{children}</>;
+}
+function DescriptionList({
+  column,
+  columns = column ?? 2,
+  bordered,
+  title,
+  extra,
+  children,
+  className,
+  style,
+  items,
+}: DescriptionsProps) {
+  const rows =
+    items ??
+    Children.toArray(children).flatMap((child) =>
+      isValidElement<DescriptionsItemProps>(child) ? [{ ...child.props, value: child.props.children }] : [],
+    );
   const count = Number.isInteger(columns) && columns > 0 ? columns : 2;
   return (
-    <div className="fr-description-wrap">
+    <div className={['fr-description-wrap', className].filter(Boolean).join(' ')} style={style}>
+      {(title || extra) && (
+        <div className="fr-section-title">
+          <strong>{title}</strong>
+          {extra}
+        </div>
+      )}
       <dl
         className="fr-descriptions"
         data-bordered={bordered}
         style={{ gridTemplateColumns: 'repeat(' + count + ',minmax(0,1fr))' }}
       >
-        {items.map(({ label, value, span = 1, copyable }, i) => {
+        {rows.map(({ label, value, span = 1, copyable }, i) => {
           const copy =
             typeof copyable === 'string'
               ? copyable
@@ -117,3 +175,5 @@ export function Descriptions({ columns = 2, bordered, items }: DescriptionsProps
     </div>
   );
 }
+
+export const Descriptions = Object.assign(DescriptionList, { Item: DescriptionItem });

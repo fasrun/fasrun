@@ -1,9 +1,13 @@
 import { useId, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { Button } from './components.js';
-import { AlertTriangle } from './icons.js';
+import { Info, CircleAlert, AlertTriangle } from './icons.js';
 import { useFasrunLocale } from './locale.js';
 export interface PopconfirmProps {
-  title: ReactNode;
+  title: ReactNode | (() => ReactNode);
+  type?: 'warning' | 'error' | 'info';
+  okText?: string;
+  cancelText?: string;
+  placement?: 'top' | 'bottom' | 'left' | 'right';
   children: ReactNode;
   arrow?: 'top' | 'bottom' | 'left' | 'right';
   danger?: boolean;
@@ -17,14 +21,19 @@ export interface PopconfirmProps {
 export function Popconfirm({
   title,
   children,
-  arrow = 'top',
+  placement,
+  type = 'warning',
+  okText,
+  cancelText,
+  arrow = placement ? ({ top: 'bottom', bottom: 'top', left: 'right', right: 'left' } as const)[placement] : 'top',
   onConfirm,
   onCancel,
-  confirmLabel,
-  cancelLabel,
+  confirmLabel = okText,
+  cancelLabel = cancelText,
   disabled,
-  danger,
+  danger = type === 'error',
 }: PopconfirmProps) {
+  const Icon = type === 'info' ? Info : type === 'error' ? CircleAlert : AlertTriangle;
   const en = useFasrunLocale() === 'en';
   const [open, setOpen] = useState(false),
     [busy, setBusy] = useState(false),
@@ -130,8 +139,19 @@ export function Popconfirm({
       {open && (
         <span ref={panel} className="fr-popconfirm" popover="manual" role="dialog" aria-labelledby={id}>
           <span id={id}>
-            <AlertTriangle aria-hidden size={16} />
-            {title}
+            <Icon
+              aria-hidden
+              size={16}
+              style={{
+                color:
+                  type === 'error'
+                    ? 'var(--fasrun-color-danger)'
+                    : type === 'info'
+                      ? 'var(--fasrun-color-info)'
+                      : 'var(--fasrun-color-warning)',
+              }}
+            />
+            {typeof title === 'function' ? title() : title}
           </span>
           {error && <span role="alert">{error}</span>}
           <span>

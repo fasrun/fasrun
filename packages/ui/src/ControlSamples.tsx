@@ -21,11 +21,11 @@ export function ControlSamples() {
   const marks = [26, 56, 88].map((value) => ({ value, label: value + ' km' }));
   return (
     <>
-      <SpecimenCard names={['Alert']} title="信息栏" testId="specimen-alert">
+      <SpecimenCard names={['Alert']} title="提示信息" testId="specimen-alert">
         <div style={stack}>
           <Alert>未单独指定环境模板的仓库将使用团队默认模板。</Alert>
           <Alert tone="warning">本月已使用团队预算的 80%，请留意剩余额度。</Alert>
-          <Alert tone="danger">同步失败，请检查插件凭据与目标表格的访问权限。</Alert>
+          <Alert type="error">同步失败，请检查插件凭据与目标表格的访问权限。</Alert>
         </div>
       </SpecimenCard>
       <SpecimenCard names={['Switch']} title="开关" testId="specimen-switch">

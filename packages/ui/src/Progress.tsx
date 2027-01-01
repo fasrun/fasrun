@@ -1,27 +1,44 @@
 import { useFasrunLocale } from './locale.js';
 
 export interface ProgressProps {
-  value: number;
-  'aria-label': string;
+  value?: number;
+  percent?: number;
+  showInfo?: boolean;
+  type?: 'line' | 'circle';
+  format?: (percent: number) => React.ReactNode;
+  extra?: React.ReactNode | ((percent: number) => React.ReactNode);
+  style?: React.CSSProperties;
+  strokeColor?: string;
+  progressPosition?: 'top' | 'right' | 'left';
+  'aria-label'?: string;
   shape?: 'line' | 'circle';
   size?: 'default' | 'large';
-  status?: 'pending' | 'active' | 'success' | 'failed';
+  status?: 'pending' | 'active' | 'success' | 'failed' | 'normal' | 'exception';
   display?: 'none' | 'percent' | 'icon';
   color?: 'blue' | 'green';
   className?: string;
 }
 
 export function Progress({
-  value,
-  shape = 'line',
+  percent: amountProp,
+  value = amountProp ?? 0,
+  type,
+  shape = type ?? 'line',
+  format,
+  extra,
+  style,
+  strokeColor,
+  progressPosition,
+  showInfo,
   size = 'default',
-  status,
-  display = 'none',
+  status: inputStatus,
+  display = (showInfo ?? amountProp !== undefined) ? 'percent' : 'none',
   color = 'blue',
   className,
   'aria-label': label,
 }: ProgressProps) {
   const locale = useFasrunLocale();
+  const status = inputStatus === 'exception' ? 'failed' : inputStatus;
   const amount = Number.isFinite(value) ? Math.min(100, Math.max(0, value)) : 0;
   const state = status ?? (amount === 100 ? 'success' : amount === 0 ? 'pending' : 'active');
   const pct = state === 'success' ? 100 : state === 'pending' ? 0 : amount;
@@ -34,7 +51,9 @@ export function Progress({
     <span
       className={['fr-meter', className].filter(Boolean).join(' ')}
       role="progressbar"
-      aria-label={label}
+      aria-label={label ?? (locale === 'en' ? 'Progress' : '进度')}
+      style={{ color: strokeColor, ...style }}
+      data-position={progressPosition}
       aria-valuemin={0}
       aria-valuemax={100}
       aria-valuenow={pct}
@@ -67,7 +86,7 @@ export function Progress({
         </span>
       )}
       {display === 'percent' ? (
-        <span className="fr-meter-number">{percent}</span>
+        <span className="fr-meter-number">{format ? format(pct) : percent}</span>
       ) : (
         (display === 'icon' || ring) &&
         (success || failed) && (
@@ -82,6 +101,7 @@ export function Progress({
           </svg>
         )
       )}
+      {typeof extra === 'function' ? extra(pct) : extra}
     </span>
   );
 }

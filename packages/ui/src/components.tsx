@@ -1,3 +1,6 @@
+import { Tooltip, type TooltipProps } from './Tooltip.js';
+import { LoadingIndicator } from './Loading.js';
+import type { CSSProperties, AnchorHTMLAttributes } from 'react';
 import { FormLabel } from './FormLabel.js';
 import { Alert } from './Alert.js';
 import { ChevronDown, ChevronUp } from 'lucide-react';
@@ -50,8 +53,19 @@ const PortalEnabled = createContext(false);
 export function OverlayPortal({ children }: { children: ReactNode }) {
   return <PortalEnabled.Provider value>{children}</PortalEnabled.Provider>;
 }
-export interface ButtonProps extends ButtonHTMLAttributes<HTMLButtonElement> {
-  readonly size?: ButtonSize;
+export interface ButtonProps extends Omit<ButtonHTMLAttributes<HTMLButtonElement>, 'type'> {
+  readonly type?: 'button' | 'reset' | 'submit' | 'primary' | 'default' | 'dashed' | 'text' | 'link';
+  readonly htmlType?: 'button' | 'reset' | 'submit';
+  readonly icon?: ReactNode;
+  readonly block?: boolean;
+  readonly ghost?: boolean;
+  readonly shadow?: boolean;
+  readonly loading?: boolean;
+  readonly danger?: boolean;
+  readonly href?: string;
+  readonly target?: string;
+  readonly tooltipProps?: Omit<TooltipProps, 'children'>;
+  readonly size?: ButtonSize | 'small' | 'large' | 'default';
   readonly startIcon?: ReactNode;
   readonly endIcon?: ReactNode;
   readonly iconOnly?: boolean;
@@ -70,29 +84,47 @@ export interface ButtonProps extends ButtonHTMLAttributes<HTMLButtonElement> {
 
 export function Button({
   size = 'md',
-  iconOnly = false,
-  variant = 'default',
   type = 'button',
-  style,
-  className,
-  startIcon,
+  htmlType,
+  block,
+  danger,
+  shadow,
+  ghost,
+  loading,
+  tooltipProps,
+  disabled,
+  href,
+  target,
+  icon,
+  startIcon = icon,
   endIcon,
   children,
+  iconOnly = !!(startIcon || endIcon) && !children,
+  variant,
+  style,
+  className,
   ...rest
 }: ButtonProps) {
-  return (
-    <button
-      {...rest}
-      type={type}
-      className={['fr-btn', className].filter(Boolean).join(' ')}
-      data-fasrun-button-variant={variant}
-      data-button-size={size}
-      data-icon-only={iconOnly || undefined}
-      style={{ ...buttonMetrics(size, iconOnly), ...style }}
-    >
-      {startIcon && (
+  const scale = size === 'default' ? 'md' : size === 'small' ? 'sm' : size === 'large' ? 'lg' : size;
+  const native = type === 'button' || type === 'submit' || type === 'reset';
+  const kind = variant ?? (native ? 'default' : type === 'text' ? (shadow ? 'shadow' : 'rimless') : type);
+  const blocked = disabled || loading;
+  const shared = {
+    className: ['fr-btn', className].filter(Boolean).join(' '),
+    'data-fasrun-button-variant':
+      danger && kind === 'primary' ? 'danger' : danger && kind === 'default' ? 'danger-outline' : kind,
+    'data-button-size': scale,
+    'data-icon-only': iconOnly || undefined,
+    'data-ghost': (ghost && kind !== 'link') || undefined,
+    'data-danger': (danger && kind === 'rimless') || undefined,
+    'aria-busy': loading || rest['aria-busy'],
+    style: { ...buttonMetrics(scale, iconOnly), ...(block ? { width: '100%' } : {}), ...style },
+  };
+  const body = (
+    <>
+      {(loading || startIcon) && (
         <span aria-hidden="true" className="fr-btn-icon">
-          {startIcon}
+          {loading ? <LoadingIndicator /> : startIcon}
         </span>
       )}
       {children}
@@ -101,49 +133,83 @@ export function Button({
           {endIcon}
         </span>
       )}
-    </button>
+    </>
   );
+  const control =
+    href !== undefined ? (
+      <a
+        {...(rest as AnchorHTMLAttributes<HTMLAnchorElement>)}
+        {...shared}
+        onClick={blocked ? undefined : (rest.onClick as AnchorHTMLAttributes<HTMLAnchorElement>['onClick'])}
+        href={blocked ? undefined : href}
+        target={target}
+        rel={target === '_blank' ? 'noopener noreferrer' : undefined}
+        aria-disabled={blocked || undefined}
+      >
+        {body}
+      </a>
+    ) : (
+      <button {...rest} {...shared} disabled={blocked} type={htmlType ?? (native ? type : 'button')}>
+        {body}
+      </button>
+    );
+  return tooltipProps ? <Tooltip {...tooltipProps}>{control}</Tooltip> : control;
 }
 
 export interface CardProps {
-  readonly title?: ReactNode;
-  readonly subtitle?: string;
-  readonly actions?: ReactNode;
-  readonly children: ReactNode;
-  readonly testId?: string;
+  title?: ReactNode;
+  subtitle?: string;
+  actions?: ReactNode;
+  extra?: ReactNode;
+  children?: ReactNode;
+  testId?: string;
+  hoverShadowLevel?: 0 | 1 | 2 | 3 | 4;
+  hoverable?: boolean;
+  className?: string;
+  style?: CSSProperties;
+  bodyStyle?: CSSProperties;
+  headStyle?: CSSProperties;
+  cover?: ReactNode;
+  loading?: boolean;
+  bordered?: boolean;
 }
-
-export function Card({ title, subtitle, actions, children, testId }: CardProps) {
+export function Card({
+  title,
+  subtitle,
+  extra,
+  actions = extra,
+  children,
+  testId,
+  hoverShadowLevel = 2,
+  hoverable,
+  style,
+  className,
+  bodyStyle,
+  headStyle,
+  cover,
+  loading,
+  bordered = true,
+}: CardProps) {
   return (
     <section
+      className={['fr-card', className].filter(Boolean).join(' ')}
+      style={{ borderRadius: 'var(--fasrun-radius, 3px)', ...style }}
+      data-bordered={bordered}
+      data-hover={hoverable ? hoverShadowLevel : undefined}
       data-testid={testId}
-      style={{
-        backgroundColor: 'var(--fasrun-color-surface)',
-        border: '1px solid var(--fasrun-color-border)',
-        borderRadius: 'var(--fasrun-radius, 3px)',
-        padding: 'var(--fasrun-space-4)',
-      }}
+      aria-busy={loading || undefined}
     >
-      {title || subtitle || actions ? (
-        <header
-          style={{
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'space-between',
-            gap: 'var(--fasrun-space-3)',
-            marginBottom: 'var(--fasrun-space-3)',
-          }}
-        >
+      {cover && <div className="fr-card-cover">{cover}</div>}
+      {title != null || subtitle || actions ? (
+        <header style={headStyle}>
           <div>
-            {title ? <h3 style={{ margin: 0, fontSize: '15px', fontWeight: 500 }}>{title}</h3> : null}
-            {subtitle ? (
-              <p style={{ margin: '2px 0 0', fontSize: '12px', color: 'var(--fasrun-color-text-muted)' }}>{subtitle}</p>
-            ) : null}
+            {title != null && <h3>{title}</h3>}
+            {subtitle && <p>{subtitle}</p>}
           </div>
-          {actions ? <div>{actions}</div> : null}
+          {actions && <div>{actions}</div>}
         </header>
       ) : null}
-      <div>{children}</div>
+      <div style={bodyStyle}>{loading ? <ConfigSkeleton heading={false} variant="line" /> : children}</div>
     </section>
   );
 }
@@ -401,6 +467,13 @@ export function ToastStack({ items, onDismiss }: { items: readonly ShellToast[];
 type OverlayProps = {
   className?: string;
   closeLabel?: string;
+  mask?: boolean;
+  maskClosable?: boolean;
+  placement?: 'left' | 'right';
+  closable?: boolean;
+  keyboard?: boolean;
+  style?: CSSProperties;
+  bodyStyle?: CSSProperties;
   closeDisabled?: boolean;
   descriptionId?: string;
   title: string;
@@ -420,6 +493,13 @@ function Overlay(props: Parameters<typeof OverlayContent>[0]) {
 function OverlayContent({
   className,
   closeLabel,
+  mask = true,
+  placement = 'right',
+  maskClosable = true,
+  closable = true,
+  keyboard = true,
+  style,
+  bodyStyle,
   closeDisabled,
   descriptionId,
   customHeader,
@@ -472,12 +552,15 @@ function OverlayContent({
     <div
       className="fr-backdrop"
       data-drawer={drawer}
+      data-placement={placement}
+      data-mask={mask}
       onClick={(ev) => {
-        if (ev.target === ev.currentTarget && !closeDisabled) onClose();
+        if (maskClosable && ev.target === ev.currentTarget && !closeDisabled) onClose();
       }}
     >
       <div
         ref={panel}
+        style={style}
         tabIndex={-1}
         role="dialog"
         aria-modal="true"
@@ -491,6 +574,7 @@ function OverlayContent({
         className={[drawer ? 'fr-drawer' : 'fr-dialog', className].filter(Boolean).join(' ')}
         onKeyDown={(ev) => {
           if (
+            keyboard &&
             ev.key === 'Escape' &&
             !ev.defaultPrevented &&
             !ev.nativeEvent.isComposing &&
@@ -547,20 +631,24 @@ function OverlayContent({
               <strong id={id}>{title}</strong>
             )}
             {actions}
-            <Button
-              size={drawer || subtitle ? 'sm' : 'xs'}
-              className={drawer ? 'fr-drawer-close' : 'fr-dialog-close'}
-              iconOnly
-              variant="rimless"
-              disabled={closeDisabled}
-              aria-label={closeLabel ?? (locale === 'en' ? 'Close ' : locale === 'zh-TW' ? '關閉' : '关闭') + title}
-              onClick={onClose}
-            >
-              <X size={16} />
-            </Button>
+            {closable && (
+              <Button
+                size={drawer || subtitle ? 'sm' : 'xs'}
+                className={drawer ? 'fr-drawer-close' : 'fr-dialog-close'}
+                iconOnly
+                variant="rimless"
+                disabled={closeDisabled}
+                aria-label={closeLabel ?? (locale === 'en' ? 'Close ' : locale === 'zh-TW' ? '關閉' : '关闭') + title}
+                onClick={onClose}
+              >
+                <X size={16} />
+              </Button>
+            )}
           </header>
         )}
-        <div className="fr-overlay-content">{children}</div>
+        <div className="fr-overlay-content" style={bodyStyle}>
+          {children}
+        </div>
         {footer && <footer>{footer}</footer>}
       </div>
     </div>
@@ -612,7 +700,7 @@ export function SlideOverDrawer(
 ) {
   return <Overlay {...props} drawer />;
 }
-export type ModalProps = OverlayProps & {
+export type DialogProps = OverlayProps & {
   pagination?: { current: number; total: number; onChange: (page: number) => void };
   fullscreen?: boolean;
   layout?: OverlayLayout;
@@ -622,7 +710,7 @@ export type ModalProps = OverlayProps & {
   large?: boolean;
   size?: DialogSize;
 };
-export function Dialog({ pagination, actions, ...props }: ModalProps) {
+export function Dialog({ pagination, actions, ...props }: DialogProps) {
   const en = useFasrunLocale() === 'en';
   return (
     <Overlay
@@ -660,7 +748,100 @@ export function Dialog({ pagination, actions, ...props }: ModalProps) {
     />
   );
 }
-export const Modal = Dialog;
+interface PanelActions {
+  open?: boolean;
+  onClose?: () => void;
+  onCancel?: () => void;
+  onOk?: () => void;
+  okLoading?: boolean;
+  okText?: ReactNode;
+  cancelText?: ReactNode;
+  okButtonProps?: ButtonProps;
+  cancelButtonProps?: ButtonProps;
+  footer?: ReactNode;
+}
+export type ModalProps = Omit<DialogProps, 'onClose'> &
+  PanelActions & { maximizable?: boolean; maximize?: boolean; width?: number; afterClose?: () => void };
+export type DrawerProps = Omit<OverlayProps, 'onClose'> &
+  PanelActions & { size?: 'default' | 'medium' | 'large'; extra?: ReactNode };
+function usePanel({
+  open = true,
+  onClose,
+  onCancel,
+  onOk,
+  okLoading,
+  okText,
+  cancelText,
+  okButtonProps,
+  cancelButtonProps,
+  footer,
+}: PanelActions) {
+  const en = useFasrunLocale() === 'en';
+  const close = onCancel ?? onClose ?? (() => {});
+  return {
+    open,
+    onClose: close,
+    footer:
+      footer !== undefined ? (
+        footer
+      ) : (
+        <>
+          <Button onClick={close} {...cancelButtonProps}>
+            {cancelText ?? (en ? 'Cancel' : '取消')}
+          </Button>
+          <Button variant="primary" loading={!!okLoading} onClick={onOk ?? close} {...okButtonProps}>
+            {okText ?? (en ? 'OK' : '确定')}
+          </Button>
+        </>
+      ),
+  };
+}
+export function Drawer({ size = 'default', mask = false, extra, ...props }: DrawerProps) {
+  const panel = usePanel(props);
+  return panel.open ? (
+    <Overlay
+      {...props}
+      {...panel}
+      drawer
+      mask={mask}
+      actions={extra}
+      size={size === 'large' ? 'lg' : size === 'medium' ? 'md' : 'sm'}
+    />
+  ) : null;
+}
+export function Modal({ maximizable, maximize, width, afterClose, ...props }: ModalProps) {
+  const panel = usePanel(props);
+  const [full, setFull] = useState(false);
+  const previous = useRef(panel.open);
+  useEffect(() => {
+    if (previous.current && !panel.open) {
+      setFull(false);
+      afterClose?.();
+    }
+    previous.current = panel.open;
+  }, [panel.open, afterClose]);
+  const expanded = props.fullscreen ?? maximize ?? full;
+  return panel.open ? (
+    <Dialog
+      {...props}
+      fullscreen={expanded}
+      onClose={panel.onClose}
+      style={{ ...(width && !expanded ? { width, maxWidth: '100%' } : {}), ...props.style }}
+      maskClosable={props.maskClosable ?? props.open === undefined}
+      actions={
+        <>
+          {props.actions}
+          {maximizable && (
+            <Button size="sm" variant="rimless" onClick={() => setFull(!full)}>
+              {expanded ? '还原' : '最大化'}
+            </Button>
+          )}
+        </>
+      }
+      footer={props.open === undefined && !props.onOk ? props.footer : panel.footer}
+    />
+  ) : null;
+}
 export function ConfirmDialog({
   onConfirm,
   word,

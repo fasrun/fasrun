@@ -1,4 +1,20 @@
 export const AVATAR_CSS = `
+
+.fr-avatar,.fr-avatar-rest{position:relative;display:inline-grid;place-items:center;vertical-align:middle;flex:none;box-sizing:border-box;padding:0;border:0;line-height:1;font-weight:400;font-family:inherit;letter-spacing:0;white-space:nowrap;isolation:isolate}
+.fr-avatar img,.fr-avatar::after{border-radius:inherit}
+.fr-avatar img{width:100%;height:100%;transition:opacity .15s}
+.fr-avatar[aria-busy=true]{background:linear-gradient(105deg,var(--fasrun-bg-subtle),var(--fasrun-border-default),var(--fasrun-bg-subtle));background-size:200% 100%;animation:fr-avatar-load 1.2s infinite linear}
+@keyframes fr-avatar-load{to{background-position:200% 0}}
+@media(prefers-reduced-motion:reduce){.fr-avatar[aria-busy=true]{animation:none}}
+.fr-avatar[data-shadow]::after{content:"";position:absolute;inset:0;box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--fasrun-color-text-primary) 10%,transparent);pointer-events:none}
+.fr-avatar-dot,.fr-avatar[data-bordered],.fr-avatar-rest[data-bordered]{box-shadow:0 0 0 1px var(--fasrun-bg-surface)}
+.fr-avatar-dot{position:absolute;inset-inline-end:0;bottom:0;border-radius:50%;width:28%;aspect-ratio:1}
+button.fr-avatar{cursor:pointer}
+button.fr-avatar:focus-visible{outline:2px solid var(--fasrun-border-focus);outline-offset:2px}
+.fr-avatar-stack{display:inline-flex;vertical-align:middle;align-items:center}
+.fr-avatar-stack>*+*{margin-inline-start:-4px}
+.fr-avatar-stack>:is(:hover,:focus-within){position:relative;z-index:1}
+.fr-avatar-rest{aspect-ratio:1;background:var(--fasrun-bg-subtle);color:var(--fasrun-color-text-secondary);font-size:var(--fasrun-font-size-xs)}
 [data-user-avatar],.fr-avatar-group{--fr-avatar-muted:var(--fasrun-border-default);--fr-avatar-hover:var(--fasrun-border-strong);--fr-avatar-active:var(--fasrun-border-control)}
 [data-user-avatar][data-placeholder]{background:linear-gradient(110deg,var(--fasrun-bg-subtle),var(--fr-avatar-muted))}
 .fr-avatar-identity,.fr-avatar-group{display:inline-flex;align-items:center;vertical-align:middle}

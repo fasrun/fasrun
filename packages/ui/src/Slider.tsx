@@ -3,7 +3,10 @@ import { Input } from './Input.js';
 import { useFasrunLocale } from './locale.js';
 
 export type SliderRange = readonly [number, number];
-export type SliderProps = {
+type SliderBase = {
+  className?: string;
+  style?: React.CSSProperties;
+  dotsVisible?: boolean;
   min?: number;
   max?: number;
   step?: number;
@@ -16,13 +19,58 @@ export type SliderProps = {
   inputPosition?: 'left' | 'right';
   'aria-label': string;
   'aria-valuetext'?: string;
-} & (
-  | { range?: false; value: number; onValueChange: (value: number) => void }
-  | { range: true; value: SliderRange; onValueChange: (value: SliderRange) => void }
-);
+};
+type Controlled = SliderBase &
+  (
+    | { range?: false; value: number; onValueChange: (value: number) => void }
+    | { range: true; value: SliderRange; onValueChange: (value: SliderRange) => void }
+  );
 
 /** Native ranges preserve keyboard/touch interaction. Clip the two hit areas at their midpoint. */
+export type SliderProps = SliderBase &
+  (
+    | {
+        range?: false;
+        value?: number;
+        defaultValue?: number;
+        onValueChange?: (value: number) => void;
+        onChange?: (value: number) => void;
+      }
+    | {
+        range: true;
+        value?: SliderRange;
+        defaultValue?: SliderRange;
+        onValueChange?: (value: SliderRange) => void;
+        onChange?: (value: SliderRange) => void;
+      }
+  );
 export function Slider(props: SliderProps) {
+  const min = props.min ?? 0;
+  const [one, setOne] = useState(props.range ? min : (props.defaultValue ?? min)),
+    [two, setTwo] = useState<SliderRange>(props.range ? (props.defaultValue ?? [min, min]) : [min, min]);
+  return props.range ? (
+    <SliderControl
+      {...props}
+      value={props.value ?? two}
+      onValueChange={(v: SliderRange) => {
+        setTwo(v);
+        props.onValueChange?.(v);
+        props.onChange?.(v);
+      }}
+    />
+  ) : (
+    <SliderControl
+      {...props}
+      value={props.value ?? one}
+      onValueChange={(v) => {
+        setOne(v);
+        props.onValueChange?.(v);
+        props.onChange?.(v);
+      }}
+    />
+  );
+}
+function SliderControl(props: Controlled) {
   const { min = 0, max = 100, step = 1, showBounds, ticks, marks = [], startIcon, endIcon, inputPosition } = props;
   const locale = useFasrunLocale();
   const disabled = props.disabled || min >= max || step <= 0;
@@ -80,7 +128,12 @@ export function Slider(props: SliderProps) {
         ? [min, max]
         : [];
   return (
-    <span className="fr-slider" data-disabled={disabled || undefined}>
+    <span
+      className={['fr-slider', props.className].filter(Boolean).join(' ')}
+      style={props.style}
+      data-dots={props.dotsVisible}
+      data-disabled={disabled || undefined}
+    >
       {inputPosition === 'left' && inputs}
       {startIcon}
       <span className="fr-slider-control" data-labels={!!(stops.length || marks.length)}>

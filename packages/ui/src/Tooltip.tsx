@@ -3,15 +3,32 @@ import { useFloatingPanel, type Placement } from './useFloatingPanel.js';
 
 export interface TooltipProps {
   children: ReactNode;
-  content: ReactNode;
+  content?: ReactNode;
+  title?: ReactNode;
+  description?: ReactNode;
+  className?: string;
+  defaultOpen?: boolean;
+  enterable?: boolean;
   placement?: Placement;
   delay?: number;
   open?: boolean;
   onOpenChange?: (open: boolean) => void;
 }
-export function Tooltip({ children, content, placement = 'top', delay = 300, open, onOpenChange }: TooltipProps) {
+export function Tooltip({
+  children,
+  title,
+  description,
+  className,
+  defaultOpen = false,
+  enterable = true,
+  content = title,
+  placement = 'top',
+  delay = 300,
+  open,
+  onOpenChange,
+}: TooltipProps) {
   const id = useId();
-  const [shown, setShown] = useState(false);
+  const [shown, setShown] = useState(defaultOpen);
   const visible = open ?? shown;
   const { anchor, panel } = useFloatingPanel(visible, placement);
   const timer = useRef<number | undefined>(undefined);
@@ -42,7 +59,7 @@ export function Tooltip({ children, content, placement = 'top', delay = 300, ope
   const child = isValidElement<{ 'aria-describedby'?: string }>(children);
   return (
     <span
-      className="fr-tooltip-anchor"
+      className={['fr-tooltip-anchor', className].filter(Boolean).join(' ')}
       ref={anchor}
       tabIndex={child ? undefined : 0}
       aria-describedby={!child && visible ? id : undefined}
@@ -70,8 +87,17 @@ export function Tooltip({ children, content, placement = 'top', delay = 300, ope
           })
         : children}
       {visible && (
-        <span className="fr-tooltip" ref={panel} role="tooltip" id={id} popover="manual" data-placement={placement}>
+        <span
+          className="fr-tooltip"
+          data-enterable={enterable}
+          ref={panel}
+          role="tooltip"
+          id={id}
+          popover="manual"
+          data-placement={placement}
+        >
           {content}
+          {description && <span className="fr-tooltip-description">{description}</span>}
         </span>
       )}
     </span>

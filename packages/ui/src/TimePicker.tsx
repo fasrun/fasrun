@@ -5,32 +5,80 @@ import { Clock, X } from './icons.js';
 import { useFasrunLocale } from './locale.js';
 
 type BaseProps = {
+  className?: string;
+  style?: React.CSSProperties;
+  status?: 'error';
+  allowClear?: boolean;
+  bordered?: boolean;
+  autoFocus?: boolean;
+  inputReadOnly?: boolean;
   disabled?: boolean;
   required?: boolean;
   invalid?: boolean;
   clearable?: boolean;
   seconds?: boolean;
+  format?: 'HH:mm' | 'HH:mm:ss';
   'aria-label'?: string;
 };
 export type TimeRange = readonly [string, string];
-export type TimePickerProps = BaseProps & { value: string; onValueChange: (v: string) => void; placeholder?: string };
+export type TimePickerProps = BaseProps & {
+  value?: string;
+  defaultValue?: string;
+  onChange?: (value: string) => void;
+  onValueChange?: (v: string) => void;
+  placeholder?: string;
+};
 export type TimeRangePickerProps = BaseProps & {
-  value: TimeRange;
-  onValueChange: (v: TimeRange) => void;
+  value?: TimeRange;
+  defaultValue?: TimeRange;
+  onChange?: (value: TimeRange) => void;
+  onValueChange?: (value: TimeRange) => void;
   placeholder?: TimeRange;
 };
 
-export function TimePicker(props: TimePickerProps) {
-  return <Picker {...props} range={false} />;
+function SingleTimePicker(props: TimePickerProps) {
+  const [state, set] = useState(props.defaultValue ?? '');
+  return (
+    <Picker
+      {...props}
+      invalid={props.invalid || props.status === 'error'}
+      clearable={props.allowClear ?? props.clearable ?? true}
+      value={props.value ?? state}
+      onValueChange={(v) => {
+        if (props.value === undefined) set(v);
+        props.onValueChange?.(v);
+        props.onChange?.(v);
+      }}
+      range={false}
+    />
+  );
 }
 export function TimeRangePicker(props: TimeRangePickerProps) {
-  return <Picker {...props} range />;
+  const [state, set] = useState<TimeRange>(props.defaultValue ?? ['', '']);
+  return (
+    <Picker
+      {...props}
+      invalid={props.invalid || props.status === 'error'}
+      clearable={props.allowClear ?? props.clearable ?? true}
+      value={props.value ?? state}
+      onValueChange={(next) => {
+        if (props.value === undefined) set(next);
+        props.onValueChange?.(next);
+        props.onChange?.(next);
+      }}
+      range
+    />
+  );
 }
 
 function two(n: number) {
   return String(n).padStart(2, '0');
 }
-function Picker(props: (TimePickerProps & { range: false }) | (TimeRangePickerProps & { range: true })) {
+function Picker(
+  props:
+    | (TimePickerProps & { value: string; onValueChange: (value: string) => void; range: false })
+    | (TimeRangePickerProps & { range: true; value: TimeRange; onValueChange: (v: TimeRange) => void }),
+) {
   const { locale, timeZone } = useFasrunConfig();
   const en = locale === 'en';
   const tw = locale === 'zh-TW';
@@ -43,7 +91,7 @@ function Picker(props: (TimePickerProps & { range: false }) | (TimeRangePickerPr
   const open = !!draft && !props.disabled;
   const committed: TimeRange = props.range ? props.value : [props.value, ''];
   const values = draft ?? committed;
-  const { seconds = props.range, clearable = true } = props;
+  const { seconds = props.format ? props.format === 'HH:mm:ss' : props.range, clearable = true } = props;
   const pattern = seconds ? '(?:[01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9]' : '(?:[01][0-9]|2[0-3]):[0-5][0-9]';
   const valid = (v: string) => new RegExp('^' + pattern + '$').test(v);
   const error = values.some((v) => v !== '' && !valid(v));
@@ -94,6 +142,8 @@ function Picker(props: (TimePickerProps & { range: false }) | (TimeRangePickerPr
       : (props.placeholder ?? (en ? 'Please select time' : tw ? '請選擇時間' : '请选择时间'));
     return (
       <Input
+        autoFocus={!index && props.autoFocus}
+        readOnly={props.inputReadOnly}
         key={index}
         ref={(el) => {
           fields.current[index] = el;
@@ -137,7 +187,9 @@ function Picker(props: (TimePickerProps & { range: false }) | (TimeRangePickerPr
   }
   return (
     <span
-      className="fr-time"
+      className={['fr-time', props.className].filter(Boolean).join(' ')}
+      style={props.style}
+      data-borderless={props.bordered === false || undefined}
       ref={root}
       data-disabled={props.disabled || undefined}
       data-range={props.range || undefined}
@@ -270,3 +322,4 @@ export function TimeColumns({
     </span>
   );
 }
+export const TimePicker = Object.assign(SingleTimePicker, { RangePicker: TimeRangePicker });

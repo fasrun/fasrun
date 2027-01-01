@@ -16,8 +16,15 @@ import { UserAvatar } from './UserAvatar.js';
 import { LoadingIndicator } from './Loading.js';
 import { Check, ChevronDown, X } from './icons.js';
 
-interface SelectProps {
-  children: ReactNode;
+export interface SelectProps {
+  children?: ReactNode;
+  options?: readonly { value: string; label: string; disabled?: boolean; description?: string }[];
+  showSearch?: boolean;
+  onChange?: (value: string) => void;
+  status?: 'error';
+  bordered?: boolean;
+  autoFocus?: boolean;
+  allowClear?: boolean;
   value?: string;
   defaultValue?: string | undefined;
   onValueChange?: (value: string) => void;
@@ -53,7 +60,17 @@ interface Option {
 /** Combobox with optional editable filtering. Option children describe the choices and are never mounted as native controls. */
 export const MemberSearchOnly = createContext(false);
 export function Select({
-  children,
+  options: items,
+  showSearch,
+  onChange,
+  status,
+  bordered = true,
+  allowClear,
+  children = items?.map((item) => (
+    <option key={item.value} value={item.value} disabled={item.disabled} data-search={item.description}>
+      {item.label}
+    </option>
+  )),
   value,
   defaultValue,
   onValueChange,
@@ -64,7 +81,7 @@ export function Select({
   showArrow = true,
   required,
   hidden,
-  searchable,
+  searchable = showSearch,
   groupLabel,
   openOnFocus = true,
   placeholder,
@@ -72,6 +89,7 @@ export function Select({
   className,
   ...props
 }: SelectProps) {
+  if (status === 'error') props['aria-invalid'] = true;
   const { renderEmpty } = useFasrunConfig();
   const id = useId();
   const disabled = disabledProp || loading;
@@ -90,6 +108,7 @@ export function Select({
       .join('');
     return [{ ...child.props, text, value: child.props.value ?? text }];
   });
+  if (allowClear) options.unshift({ value: '', text: placeholder ?? '清空', children: placeholder ?? '清空' });
   const first = options.findIndex((o) => !o.disabled);
   const index = options.findIndex((o) => o.value === (value ?? draft));
   const current = index < 0 && !placeholder ? first : index;
@@ -113,6 +132,7 @@ export function Select({
     if (current !== i) {
       setDraft(next.value);
       onValueChange?.(next.value);
+      onChange?.(next.value);
     }
     button.current?.focus({ preventScroll: true });
   }
@@ -182,7 +202,11 @@ export function Select({
     <>
       {name && <input type="hidden" name={name} disabled={disabled} value={selected?.value ?? ''} />}
       {searchable ? (
-        <span className={'fr-select fr-select-search field-frame ' + (className ?? '')} hidden={hidden}>
+        <span
+          data-borderless={!bordered || undefined}
+          className={'fr-select fr-select-search field-frame ' + (className ?? '')}
+          hidden={hidden}
+        >
           <Input
             variant="embedded"
             {...props}
@@ -248,6 +272,7 @@ export function Select({
         <button
           {...props}
           ref={button}
+          data-borderless={!bordered || undefined}
           type="button"
           hidden={hidden}
           className={'fr-select ' + (className ?? '')}

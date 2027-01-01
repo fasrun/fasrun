@@ -1,4 +1,4 @@
-import { useEffect, useId, useLayoutEffect, useState, type ReactNode } from 'react';
+import { useEffect, useId, useLayoutEffect, useState, type MouseEventHandler, type ReactNode } from 'react';
 import { ChevronDown } from './icons.js';
 import { Button } from './components.js';
 import { useFloatingPanel } from './useFloatingPanel.js';
@@ -14,20 +14,46 @@ export type DropdownItem =
       disabled?: boolean;
       danger?: boolean;
       onSelect?: () => void;
+      onClick?: MouseEventHandler<HTMLButtonElement> | undefined;
     };
 export interface DropdownProps {
   children: ReactNode;
+  compact?: boolean;
+  open?: boolean;
+  onOpenChange?: (open: boolean) => void;
+  placement?: 'top' | 'bottom' | 'topLeft' | 'bottomLeft';
+  className?: string;
   items: readonly DropdownItem[];
   description?: ReactNode;
   onSelect?: (key: string) => void;
   disabled?: boolean;
 }
-export function Dropdown({ children, items, onSelect, disabled, description }: DropdownProps) {
+function DropdownRoot({
+  children,
+  items,
+  onSelect,
+  disabled,
+  description,
+  compact,
+  open: controlled,
+  onOpenChange,
+  placement = 'bottomLeft',
+  className,
+}: DropdownProps) {
   const id = useId();
-  const [start, setStart] = useState<'first' | 'last' | null>(null);
+  const [internal, setInternal] = useState<'first' | 'last' | null>(null);
   const enabled = !disabled && items.some((item) => item.type !== 'divider' && !item.disabled);
-  const open = enabled && start !== null;
-  const { anchor, panel } = useFloatingPanel(open, 'bottom', true);
+  const open = enabled && (controlled ?? internal !== null);
+  const start = open ? (internal ?? 'first') : null;
+  function setStart(v: 'first' | 'last' | null) {
+    setInternal(v);
+    if (!!v !== open) onOpenChange?.(!!v);
+  }
+  const { anchor, panel } = useFloatingPanel(
+    open,
+    placement.startsWith('top') ? 'top' : 'bottom',
+    placement.endsWith('Left'),
+  );
   const trigger = () => anchor.current?.querySelector('button');
   const buttons = () => Array.from(panel.current?.querySelectorAll<HTMLButtonElement>('button:not(:disabled)') ?? []);
   const restore = () => {
@@ -57,7 +83,7 @@ export function Dropdown({ children, items, onSelect, disabled, description }: D
   }, [open, enabled, anchor]);
   return (
     <span
-      className="fr-dropdown"
+      className={['fr-dropdown', className].filter(Boolean).join(' ')}
       ref={anchor}
       onKeyDown={(e) => {
         if (e.key === 'Escape' && open) {
@@ -85,13 +111,17 @@ export function Dropdown({ children, items, onSelect, disabled, description }: D
       }}
     >
       <Button
+        variant={compact ? 'rimless' : 'default'}
+        {...(compact ? { iconOnly: true, size: 'sm' as const } : { endIcon: <ChevronDown size={14} /> })}
         id={id + '-trigger'}
         disabled={!enabled}
         aria-haspopup="menu"
         aria-expanded={open}
         aria-controls={open ? id : undefined}
-        endIcon={<ChevronDown size={14} />}
-        onClick={() => setStart(open ? null : 'first')}
+        onClick={(e) => {
+          if (compact) e.stopPropagation();
+          setStart(open ? null : 'first');
+        }}
       >
         {children}
       </Button>
@@ -116,8 +146,9 @@ export function Dropdown({ children, items, onSelect, disabled, description }: D
                 tabIndex={-1}
                 disabled={item.disabled}
                 data-danger={item.danger}
-                onClick={() => {
+                onClick={(event) => {
                   restore();
+                  item.onClick?.(event);
                   item.onSelect?.();
                   onSelect?.(item.key);
                 }}
@@ -133,4 +164,14 @@ export function Dropdown({ children, items, onSelect, disabled, description }: D
     </span>
   );
 }
+export const Dropdown = Object.assign(DropdownRoot, {
+  Button: ({ children, onClick, ...props }: DropdownProps & { onClick?: () => void }) => (
+    <span className="fr-compact">
+      <Button onClick={onClick}>{children}</Button>
+      <DropdownRoot {...props} compact>
+        <ChevronDown size={14} role="img" aria-label="更多操作" />
+      </DropdownRoot>
+    </span>
+  ),
+});
 export { Dropdown as DropdownMenu };

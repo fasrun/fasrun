@@ -1,3 +1,4 @@
+import { MessageHost } from './Messages.js';
 import { createContext, useContext, useState, type ReactNode } from 'react';
 import { FasrunLocaleContext, useFasrunLocale, type FasrunLocale } from './locale.js';
 import { FASRUN_TOKENS_CSS, type ResolvedTheme } from './tokens.js';
@@ -6,18 +7,27 @@ export interface FasrunThemeProviderProps {
   readonly children: ReactNode;
 }
 
-export interface FasrunConfigProviderProps extends FasrunThemeProviderProps {
+export interface FasrunConfigProviderProps {
+  readonly theme?: ResolvedTheme;
+  readonly children: ReactNode;
+  readonly icons?: { clear?: ReactNode; expand?: ReactNode; empty?: ReactNode };
+  readonly getPopupContainer?: (trigger: HTMLElement) => HTMLElement;
+
   readonly locale?: FasrunLocale;
   readonly timeZone?: string;
   readonly density?: 'compact' | 'default' | 'comfortable';
   readonly renderEmpty?: (context?: string) => ReactNode;
 }
 const Config = createContext<{
+  icons: NonNullable<FasrunConfigProviderProps['icons']>;
+  getPopupContainer: FasrunConfigProviderProps['getPopupContainer'];
   theme: ResolvedTheme;
   timeZone: string;
   density: NonNullable<FasrunConfigProviderProps['density']>;
   renderEmpty: FasrunConfigProviderProps['renderEmpty'];
 }>({
+  icons: {},
+  getPopupContainer: undefined,
   theme: 'light',
   timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone,
   density: 'default',
@@ -49,8 +59,11 @@ export function wallClock(timeZone: string) {
 export const OverlayRoot = createContext<HTMLElement | null | undefined>(undefined);
 export function FasrunConfigProvider(props: FasrunConfigProviderProps) {
   const parent = useFasrunConfig();
+  const nested = useContext(OverlayRoot) !== undefined;
   const {
-    theme,
+    theme = parent.theme,
+    icons = parent.icons,
+    getPopupContainer = parent.getPopupContainer,
     children,
     locale = parent.locale,
     timeZone = parent.timeZone,
@@ -59,7 +72,7 @@ export function FasrunConfigProvider(props: FasrunConfigProviderProps) {
   } = props;
   const [root, setRoot] = useState<HTMLDivElement | null>(null);
   return (
-    <Config.Provider value={{ theme, timeZone, density, renderEmpty }}>
+    <Config.Provider value={{ icons, getPopupContainer, theme, timeZone, density, renderEmpty }}>
       <FasrunLocaleContext.Provider value={locale}>
         <div
           data-fasrun-density={density}
@@ -74,7 +87,10 @@ export function FasrunConfigProvider(props: FasrunConfigProviderProps) {
           }}
         >
           <style>{FASRUN_TOKENS_CSS}</style>
-          <OverlayRoot.Provider value={root}>{children}</OverlayRoot.Provider>
+          <OverlayRoot.Provider value={root}>
+            {children}
+            {!nested && <MessageHost />}
+          </OverlayRoot.Provider>
         </div>
       </FasrunLocaleContext.Provider>
     </Config.Provider>

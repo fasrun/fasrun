@@ -23,18 +23,24 @@ export function useFloatingPanel(open: boolean, placement: Placement, alignStart
           placement === 'top'
             ? a.top >= b.height + gap
             : window.innerHeight - a.bottom < b.height + gap && a.top > b.height + gap;
+        box.dataset['side'] = above ? 'top' : 'bottom';
         y = above ? a.top - b.height - gap : a.bottom + gap;
       } else {
         const left = placement === 'left' ? a.left >= b.width + gap : window.innerWidth - a.right < b.width + gap;
+        box.dataset['side'] = left ? 'left' : 'right';
         x = left ? a.left - b.width - gap : a.right + gap;
       }
       box.style.left = Math.max(gap, Math.min(x, innerWidth - b.width - gap)) + 'px';
       box.style.top = Math.max(gap, Math.min(y, innerHeight - b.height - gap)) + 'px';
     }
     position();
+    const resize = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(position);
+    resize?.observe(box);
+    resize?.observe(trigger);
     window.addEventListener('resize', position);
     window.addEventListener('scroll', position, true);
     return () => {
+      resize?.disconnect();
       window.removeEventListener('resize', position);
       window.removeEventListener('scroll', position, true);
     };

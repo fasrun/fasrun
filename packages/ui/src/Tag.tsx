@@ -1,4 +1,5 @@
-import type { MouseEventHandler, ReactNode } from 'react';
+import { Tooltip, type TooltipProps } from './Tooltip.js';
+import type { CSSProperties, MouseEventHandler, ReactNode } from 'react';
 import { ChevronDown, X } from './icons.js';
 import { useFasrunLocale } from './locale.js';
 import { UserAvatar, type UserAvatarProps } from './UserAvatar.js';
@@ -17,7 +18,16 @@ export const TAG_COLORS = [
   'gray',
 ] as const;
 export type TagColor = (typeof TAG_COLORS)[number];
-export type TagProps = { children: string; className?: string } & (
+export type TagProps = {
+  children: string;
+  className?: string;
+  style?: CSSProperties;
+  maxWidth?: CSSProperties['maxWidth'];
+  shape?: 'square' | 'round';
+  strong?: boolean;
+  minimal?: boolean;
+  tooltipProps?: Omit<TooltipProps, 'children'>;
+} & (
   | { variant?: 'attribute'; color?: TagColor; appearance?: 'light' | 'dark' }
   | {
       variant: 'system';
@@ -37,9 +47,20 @@ export type TagProps = { children: string; className?: string } & (
 );
 
 export function Tag(props: TagProps) {
+  const tag = <TagBody {...props} />;
+  return props.tooltipProps ? <Tooltip {...props.tooltipProps}>{tag}</Tooltip> : tag;
+}
+function TagBody(props: TagProps) {
   const locale = useFasrunLocale();
   const { children, className } = props;
   const base = {
+    style: {
+      maxWidth: props.maxWidth,
+      borderRadius: props.shape === 'round' ? 'var(--fasrun-radius-full)' : undefined,
+      fontWeight: props.strong ? 600 : undefined,
+      ...props.style,
+    },
+    'data-minimal': props.minimal,
     className: ['fr-tag', className].filter(Boolean).join(' '),
     'data-variant': props.variant ?? 'attribute',
     'data-color': props.variant === 'selector' ? undefined : (props.color ?? 'blue'),

@@ -2,7 +2,7 @@ export const FEEDBACK_CSS = `
 .fr-alert{
  --stripe:var(--fasrun-color-info);display:grid;grid-template-columns:16px minmax(0,1fr);gap:10px;align-items:start;
  background:var(--fasrun-color-surface);color:var(--fasrun-color-text-primary);font-size:14px;line-height:22px;
- padding:8px 10px;border:1px solid var(--fasrun-border-default);border-inline-start:3px solid var(--stripe);border-radius:var(--fasrun-radius);
+ box-sizing:border-box;padding:10px;border:1px solid var(--fasrun-border-default);border-inline-start:4px solid var(--stripe);border-radius:var(--fasrun-radius);
  overflow-wrap:anywhere
 }
 .fr-alert[data-tone=warning]{--stripe:var(--fasrun-color-warning)}

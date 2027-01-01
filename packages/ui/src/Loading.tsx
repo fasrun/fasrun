@@ -1,13 +1,17 @@
-import { useId } from 'react';
-
-export type LoadingProps = {
-  readonly label?: string;
-  readonly className?: string;
-} & (
-  | { readonly direction?: 'horizontal'; readonly size?: 16 | 32 }
-  | { readonly direction: 'vertical'; readonly size?: 16 | 32 | 48 }
-);
-
+import { useEffect, useState, useId, type CSSProperties, type ReactNode } from 'react';
+export interface LoadingProps {
+  label?: string;
+  tip?: ReactNode;
+  direction?: 'horizontal' | 'vertical';
+  layout?: 'horizontal' | 'vertical';
+  size?: 16 | 32 | 48 | 'default' | 'middle' | 'large';
+  delay?: number;
+  loading?: boolean;
+  inverse?: boolean;
+  className?: string;
+  style?: CSSProperties;
+  children?: ReactNode;
+}
 /** Decorative indicator for controls that already expose their busy state. */
 export function LoadingIndicator({ size = 16 }: { size?: 16 | 32 | 48 }) {
   const gradient = useId();
@@ -39,16 +43,50 @@ export function LoadingIndicator({ size = 16 }: { size?: 16 | 32 | 48 }) {
   );
 }
 
-export function Loading({ size = 16, direction = 'horizontal', label = 'Loading', className }: LoadingProps) {
-  return (
+export function Loading({
+  size = 'default',
+  layout,
+  direction = layout ?? 'horizontal',
+  label = 'Loading',
+  tip = label,
+  className,
+  delay = 0,
+  loading = true,
+  inverse,
+  style,
+  children,
+}: LoadingProps) {
+  const [ready, set] = useState(loading && delay <= 0);
+  useEffect(() => {
+    if (!loading || delay <= 0) {
+      set(loading);
+      return;
+    }
+    set(false);
+    const t = setTimeout(() => set(true), delay);
+    return () => clearTimeout(t);
+  }, [delay, loading]);
+  const px = typeof size === 'number' ? size : size === 'large' ? 48 : size === 'middle' ? 32 : 16;
+  const visible = loading && (delay <= 0 || ready);
+  const indicator = visible ? (
     <span
       role="status"
       className={['fr-loading', className].filter(Boolean).join(' ')}
+      data-inverse={inverse || undefined}
+      style={style}
       data-direction={direction}
-      data-size={size}
+      data-size={px}
     >
-      <LoadingIndicator size={size} />
-      {label}
+      <LoadingIndicator size={px} />
+      {tip}
     </span>
+  ) : null;
+  return children == null ? (
+    indicator
+  ) : (
+    <div className="fr-loading-wrap" aria-busy={visible}>
+      <div inert={visible}>{children}</div>
+      {indicator}
+    </div>
   );
 }

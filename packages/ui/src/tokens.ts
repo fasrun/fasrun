@@ -7,6 +7,8 @@ import { SLIDER_CSS } from './slider-styles.js';
 import { FEEDBACK_CSS } from './feedback-styles.js';
 import { TIME_PICKER_CSS } from './time-picker-styles.js';
 import { GUIDANCE_CSS } from './guidance-styles.js';
+import { WIDGET_CSS } from './widget-styles.js';
+import { STEPS_CSS } from './steps-styles.js';
 import { AVATAR_CSS } from './avatar-styles.js';
 import { TAG_CSS } from './tag-styles.js';
 import { DATE_PICKER_CSS } from './date-picker-styles.js';
@@ -98,6 +100,8 @@ export const FASRUN_TOKENS_CSS = [
   FASRUN_DRAWER_CSS,
   GUIDANCE_CSS,
   AVATAR_CSS,
+  STEPS_CSS,
+  WIDGET_CSS,
   TAG_CSS,
   FORM_RULES,
   ACTION_CSS,

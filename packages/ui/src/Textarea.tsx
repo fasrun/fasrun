@@ -1,13 +1,41 @@
-import { useEffect, useImperativeHandle, useRef, useState, type ComponentPropsWithRef } from 'react';
+import {
+  useEffect,
+  useImperativeHandle,
+  useRef,
+  useState,
+  type ReactNode,
+  type KeyboardEvent,
+  type ComponentPropsWithRef,
+} from 'react';
 import { X } from './icons.js';
 import { useFasrunLocale } from './locale.js';
 
 export interface TextareaProps extends ComponentPropsWithRef<'textarea'> {
   clearable?: boolean;
-  showCount?: boolean;
+  allowClear?: boolean;
+  status?: 'error';
+  bordered?: boolean;
+  onPressEnter?: (event: KeyboardEvent<HTMLTextAreaElement>) => void;
+  autoSize?: boolean | { minRows?: number; maxRows?: number };
+  showCount?:
+    boolean | { formatter: (info: { value: string; count: number; maxLength: number | undefined }) => ReactNode };
 }
 
-export function Textarea({ ref, clearable = false, showCount = false, rows = 2, onChange, ...props }: TextareaProps) {
+export function Textarea({
+  ref,
+  allowClear,
+  clearable = allowClear ?? false,
+  autoSize,
+  status,
+  bordered = true,
+  onPressEnter,
+  onKeyDown,
+  style,
+  showCount = false,
+  rows = 2,
+  onChange,
+  ...props
+}: TextareaProps) {
   const locale = useFasrunLocale();
   const node = useRef<HTMLTextAreaElement>(null);
   useImperativeHandle(ref, () => node.current!, []);
@@ -29,11 +57,31 @@ export function Textarea({ ref, clearable = false, showCount = false, rows = 2, 
     control.focus();
   }
   return (
-    <span className="fr-textarea" data-clearable={clearable || undefined}>
+    <span className="fr-textarea" data-count={!!showCount || undefined} data-clearable={clearable || undefined}>
       <textarea
         {...props}
         ref={node}
         rows={rows}
+        aria-invalid={status === 'error' || props['aria-invalid']}
+        data-borderless={!bordered || undefined}
+        style={{
+          ...(autoSize
+            ? {
+                fieldSizing: 'content',
+                resize: 'none',
+                minHeight: 'calc(' + (typeof autoSize === 'object' ? (autoSize.minRows ?? rows) : rows) + 'lh + 16px)',
+                maxHeight:
+                  typeof autoSize === 'object' && autoSize.maxRows
+                    ? 'calc(' + autoSize.maxRows + 'lh + 16px)'
+                    : undefined,
+              }
+            : {}),
+          ...style,
+        }}
+        onKeyDown={(e) => {
+          onKeyDown?.(e);
+          if (e.key === 'Enter' && !e.defaultPrevented && !e.nativeEvent.isComposing) onPressEnter?.(e);
+        }}
         onChange={(e) => {
           if (props.value === undefined) setDraft(e.currentTarget.value);
           onChange?.(e);
@@ -51,8 +99,9 @@ export function Textarea({ ref, clearable = false, showCount = false, rows = 2, 
       )}
       {showCount && (
         <small>
-          {text.length}
-          {props.maxLength !== undefined ? '/' + props.maxLength : ''}
+          {typeof showCount === 'object'
+            ? showCount.formatter({ value: text, count: text.length, maxLength: props.maxLength })
+            : text.length + (props.maxLength !== undefined ? '/' + props.maxLength : '')}
         </small>
       )}
     </span>

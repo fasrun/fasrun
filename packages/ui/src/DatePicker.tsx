@@ -9,6 +9,13 @@ import { useFasrunLocale } from './locale.js';
 
 export type DateRange = readonly [string, string];
 type BaseProps = {
+  className?: string;
+  style?: React.CSSProperties;
+  status?: 'error';
+  allowClear?: boolean;
+  bordered?: boolean;
+  autoFocus?: boolean;
+  inputReadOnly?: boolean;
   id?: string;
   required?: boolean;
   invalid?: boolean;
@@ -19,26 +26,61 @@ type BaseProps = {
 };
 export type DatePickerProps = BaseProps & {
   /** Date, ISO week (YYYY-Www), month (YYYY-MM) or year. */
+  disabledDate?: (date: string) => boolean;
+  picker?: 'date' | 'week' | 'month' | 'year';
+  showNow?: boolean;
   mode?: 'date' | 'week' | 'month' | 'year';
   showTime?: boolean | 'seconds';
   min?: string | undefined;
   max?: string | undefined;
   placeholder?: string;
-  value: string;
-  onValueChange: (date: string) => void;
+  value?: string;
+  defaultValue?: string;
+  onChange?: (value: string) => void;
+  onValueChange?: (date: string) => void;
 };
 export type DateRangePickerProps = BaseProps & {
   presets?: boolean;
   placeholder?: DateRange;
-  value: DateRange;
-  onValueChange: (dates: DateRange) => void;
+  value?: DateRange;
+  defaultValue?: DateRange;
+  onChange?: (value: DateRange) => void;
+  onValueChange?: (value: DateRange) => void;
 };
 
-export function DatePicker(props: DatePickerProps) {
-  return <Picker {...props} range={false} />;
+function SingleDatePicker(props: DatePickerProps) {
+  const [state, set] = useState(props.defaultValue ?? '');
+  return (
+    <Picker
+      {...props}
+      invalid={props.invalid || props.status === 'error'}
+      clearable={props.allowClear ?? props.clearable ?? true}
+      value={props.value ?? state}
+      onValueChange={(v) => {
+        if (props.value === undefined) set(v);
+        props.onValueChange?.(v);
+        props.onChange?.(v);
+      }}
+      range={false}
+    />
+  );
 }
 export function DateRangePicker(props: DateRangePickerProps) {
-  return <Picker {...props} range />;
+  const [state, set] = useState<DateRange>(props.defaultValue ?? ['', '']);
+  return (
+    <Picker
+      {...props}
+      invalid={props.invalid || props.status === 'error'}
+      clearable={props.allowClear ?? props.clearable ?? true}
+      value={props.value ?? state}
+      onValueChange={(next) => {
+        if (props.value === undefined) set(next);
+        props.onValueChange?.(next);
+        props.onChange?.(next);
+      }}
+      range
+    />
+  );
 }
 
 // Store calendar dates without a time zone. Use local noon for arithmetic across DST changes.
@@ -104,13 +146,17 @@ function shortcuts(today: string, en: boolean): [string, DateRange][] {
     [en ? 'This quarter' : '本季度', [quarter, shift(quarter, -1, 3)]],
   ];
 }
-function Picker(props: (DatePickerProps & { range: false }) | (DateRangePickerProps & { range: true })) {
+function Picker(
+  props:
+    | (DatePickerProps & { value: string; onValueChange: (value: string) => void; range: false })
+    | (DateRangePickerProps & { range: true; value: DateRange; onValueChange: (v: DateRange) => void }),
+) {
   const id = useId(),
     locale = useFasrunLocale(),
     english = locale === 'en';
   const { timeZone } = useFasrunConfig();
   const today = wallClock(timeZone).date;
-  const mode = props.range ? 'date' : (props.mode ?? 'date');
+  const mode = props.range ? 'date' : (props.picker ?? props.mode ?? 'date');
   const timed = !props.range && mode === 'date' && props.showTime;
   const seconds = timed === 'seconds';
   const midnight = seconds ? '00:00:00' : '00:00';
@@ -158,7 +204,7 @@ function Picker(props: (DatePickerProps & { range: false }) | (DateRangePickerPr
   const min = props.range ? undefined : props.min;
   const max = props.range ? undefined : props.max;
   function selectable(day: string) {
-    return (!min || day >= min) && (!max || day <= max);
+    return (props.range || !props.disabledDate?.(day)) && (!min || day >= min) && (!max || day <= max);
   }
   const confirmation = draft ?? (timed ? (chosen || start) + ' ' + (clock || midnight) : period || raw);
   const confirmDay = normalDate(confirmation, mode);
@@ -330,6 +376,8 @@ function Picker(props: (DatePickerProps & { range: false }) | (DateRangePickerPr
     const editing = open && active === index;
     return (
       <Input
+        autoFocus={!index && props.autoFocus}
+        readOnly={props.inputReadOnly}
         variant="embedded"
         ref={(el) => {
           fields.current[index] = el;
@@ -495,7 +543,9 @@ function Picker(props: (DatePickerProps & { range: false }) | (DateRangePickerPr
   return (
     <div
       ref={root}
-      className="fr-date-picker field-frame"
+      className={['fr-date-picker field-frame', props.className].filter(Boolean).join(' ')}
+      style={props.style}
+      data-borderless={props.bordered === false || undefined}
       data-range={props.range}
       data-open={open}
       data-invalid={props.invalid}
@@ -621,7 +671,7 @@ function Picker(props: (DatePickerProps & { range: false }) | (DateRangePickerPr
           </div>
           {!props.range && (
             <div className="fr-date-footer">
-              {mode !== 'month' && mode !== 'year' && (
+              {(!timed || props.showNow !== false) && mode !== 'month' && mode !== 'year' && (
                 <button
                   type="button"
                   disabled={!selectable(today)}
@@ -650,3 +700,4 @@ function Picker(props: (DatePickerProps & { range: false }) | (DateRangePickerPr
     </div>
   );
 }
+export const DatePicker = Object.assign(SingleDatePicker, { RangePicker: DateRangePicker });

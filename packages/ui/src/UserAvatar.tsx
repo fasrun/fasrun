@@ -1,4 +1,16 @@
-import { useState } from 'react';
+import {
+  Children,
+  cloneElement,
+  isValidElement,
+  useState,
+  type ReactNode,
+  type CSSProperties,
+  type MouseEventHandler,
+  type ReactEventHandler,
+} from 'react';
+import { Bot } from 'lucide-react';
+import { Tooltip, type TooltipProps } from './Tooltip.js';
+import { useFasrunLocale } from './locale.js';
 import { User } from './icons.js';
 
 const sizes = {
@@ -37,11 +49,11 @@ export interface UserAvatarProps {
   readonly decorative?: boolean;
 }
 
-function initials(name: string, size: keyof typeof sizes) {
+function initials(name: string, shorten: boolean, first = false) {
   const compact = name.replace(/\s+/gu, '').normalize();
   const letters = segmenter ? Array.from(segmenter.segment(compact), (part) => part.segment) : Array.from(compact);
-  if (size === 'option') return (letters[0] ?? '').toUpperCase();
-  const count = size === 'compact' ? 1 : 2;
+  if (first) return (letters[0] ?? '').toUpperCase();
+  const count = shorten ? 1 : 2;
   return (/^\p{Script=Han}+$/u.test(compact) ? letters.slice(-count) : letters.slice(0, count))
     .join('')
     .replace(/[a-z]/g, (c) => c.toUpperCase());
@@ -53,76 +65,216 @@ function memberColor(key: string) {
   return palette[(hash >>> 0) % palette.length];
 }
 
-export function UserAvatar({
-  name,
-  memberId,
-  src,
+const avatarSizes = { nano: 16, mini: 20, small: 24, default: 32, large: 96 };
+const colors = {
+  ...AVATAR_COLORS,
+  gray: 'var(--fasrun-palette-gray)',
+  magenta: 'var(--fasrun-palette-magenta)',
+  fuchsia: 'color-mix(in srgb,var(--fasrun-palette-magenta),var(--fasrun-palette-purple))',
+};
+type Hint = false | Partial<TooltipProps>;
+type AvatarStyle = {
+  size?: keyof typeof avatarSizes | number;
+  bordered?: boolean;
+  shadow?: boolean;
+  shape?: 'circle' | 'square';
+  className?: string;
+  style?: CSSProperties;
+  tooltipProps?: Hint;
+};
+export interface AvatarProps extends AvatarStyle {
+  content?: string;
+  description?: string;
+  src?: string | undefined;
+  crossOrigin?: 'anonymous' | 'use-credentials' | '';
+  loading?: boolean;
+  icon?: ReactNode;
+  color?: keyof typeof colors | undefined;
+  subscript?: keyof typeof colors;
+  shorten?: boolean;
+  onClick?: MouseEventHandler<HTMLButtonElement>;
+  onError?: ReactEventHandler<HTMLImageElement>;
+  onLoad?: ReactEventHandler<HTMLImageElement>;
+}
+function withHint(child: ReactNode, props: Hint | undefined, content: ReactNode) {
+  if (props === false || (!content && !props?.content)) return child;
+  return (
+    <Tooltip content={content} {...props}>
+      {child}
+    </Tooltip>
+  );
+}
+
+function Face({
+  content = '',
+  description,
+  size = 'default',
+  shape = 'circle',
   color,
-  placeholder = false,
-  size = 'member',
-  decorative = false,
-}: UserAvatarProps) {
-  const [failed, setFailed] = useState<string>();
-  const label = name.trim().replace(/^(?:—|未设置姓名)$/, '');
-  const diameter = sizes[size];
-  const text = initials(label, size);
-  const showPhoto = src && failed !== src;
-  // Allow 4px of breathing room on each side of a pair of full-width glyphs.
+  subscript,
+  shadow = true,
+  bordered,
+  shorten = true,
+  icon,
+  src,
+  crossOrigin,
+  loading,
+  onLoad,
+  onError,
+  onClick,
+  className,
+  style,
+  tooltipProps,
+  member,
+}: AvatarProps & { member?: UserAvatarProps }) {
+  const locale = useFasrunLocale();
+  const [photo, setPhoto] = useState<{ url: string; ready: boolean }>();
+  const label = content.trim();
+  const diameter = typeof size === 'number' ? size : avatarSizes[size];
+  const showPhoto = src && (photo?.url !== src || photo.ready);
+  const pending = !!showPhoto && (loading ?? photo?.url !== src);
+  const text = initials(label, shorten && diameter < 24, member?.size === 'option');
   const fontSize =
     diameter >= 96
       ? 40
-      : diameter <= 20
+      : diameter <= 20 && text.length === 1
         ? 12
         : /^[A-Z0-9]{1,2}$/u.test(text) || Array.from(text).length === 1
           ? diameter / 2
-          : (diameter - 8) / 2;
-  return (
-    <span
-      data-user-avatar={size}
+          : Math.max(6, (diameter - 8) / 2);
+  const placeholder = member?.placeholder;
+  const isIcon = !showPhoto && (icon != null || !text);
+  const SymbolIcon = icon === 'system' ? Bot : User;
+  const tag = label || description || (locale === 'en' ? 'Avatar' : locale === 'zh-TW' ? '頭像' : '头像');
+  const interactive = !!onClick;
+  const Root = interactive ? 'button' : 'span';
+  const hidden = member && (member.decorative || !label);
+  const face = (
+    <Root
+      {...(interactive ? { type: 'button' as const, onClick } : { role: hidden ? undefined : 'img' })}
+      aria-hidden={hidden || undefined}
+      aria-label={hidden ? undefined : tag}
+      aria-busy={pending || undefined}
+      title={member && !hidden ? label : undefined}
+      data-user-avatar={member?.size ?? size}
       data-placeholder={placeholder || undefined}
-      aria-hidden={decorative || !label || undefined}
-      role={decorative || !label ? undefined : 'img'}
-      aria-label={decorative ? undefined : label || undefined}
-      title={decorative ? undefined : label || undefined}
+      data-bordered={bordered || undefined}
+      data-shadow={(shadow && !isIcon && !member) || undefined}
+      className={['fr-avatar', className].filter(Boolean).join(' ')}
       style={{
-        display: 'inline-grid',
-        placeItems: 'center',
-        verticalAlign: 'middle',
-        flex: 'none',
         width: diameter,
         height: diameter,
-        borderRadius: '50%',
-        overflow: 'hidden',
-        boxShadow: 'var(--fasrun-shadow-xs)',
-        color: text ? 'var(--fasrun-color-text-inverse)' : 'var(--fasrun-color-text-secondary)',
+        borderRadius: shape === 'square' ? 'var(--fasrun-radius)' : '50%',
+        fontSize,
+        boxShadow: member ? 'var(--fasrun-shadow-xs)' : undefined,
+        color: isIcon && !color ? 'var(--fasrun-color-text-secondary)' : 'var(--fasrun-color-text-inverse)',
         backgroundColor:
           placeholder || showPhoto
             ? 'transparent'
-            : !text
-              ? 'var(--fr-avatar-muted)'
-              : color
-                ? AVATAR_COLORS[color]
-                : memberColor(memberId || label),
-        fontSize,
-        fontWeight: 400,
-        lineHeight: 1,
-        letterSpacing: 0,
-        whiteSpace: 'nowrap',
+            : color
+              ? colors[color]
+              : isIcon
+                ? 'var(--fr-avatar-muted)'
+                : memberColor(member?.memberId || label),
+        ...style,
       }}
     >
       {placeholder ? null : showPhoto ? (
         <img
           key={src}
+          crossOrigin={crossOrigin}
           src={src}
           alt=""
           width={diameter}
           height={diameter}
-          style={{ objectFit: 'cover' }}
-          onError={() => setFailed(src)}
+          style={{ objectFit: 'cover', opacity: pending ? 0 : 1 }}
+          onLoad={(e) => {
+            setPhoto({ url: src, ready: true });
+            onLoad?.(e);
+          }}
+          onError={(e) => {
+            setPhoto({ url: src, ready: false });
+            onError?.(e);
+          }}
         />
+      ) : isIcon ? (
+        icon == null || icon === 'system' || icon === 'user' ? (
+          <SymbolIcon size={diameter * 0.6} aria-hidden="true" />
+        ) : (
+          icon
+        )
       ) : (
-        text || <User size={diameter * 0.6} aria-hidden="true" />
+        text
       )}
+      {subscript && (
+        <span className="fr-avatar-dot" aria-hidden="true" style={{ backgroundColor: colors[subscript] }} />
+      )}
+    </Root>
+  );
+  return member ? face : withHint(face, tooltipProps, [label, description].filter(Boolean).join(' · '));
+}
+export function UserAvatar(props: UserAvatarProps) {
+  return (
+    <Face
+      member={{ ...props, size: props.size ?? 'member' }}
+      size={sizes[props.size ?? 'member']}
+      content={props.name.trim().replace(/^(?:—|未设置姓名)$/, '')}
+      src={props.src}
+      color={props.color}
+    />
+  );
+}
+
+export interface AvatarStackProps extends AvatarStyle {
+  maxCount?: number;
+  children: ReactNode;
+}
+function Group({
+  children,
+  maxCount = 3,
+  size = 'default',
+  bordered = true,
+  shadow = true,
+  shape = 'circle',
+  className,
+  style,
+  tooltipProps = false,
+}: AvatarStackProps) {
+  const locale = useFasrunLocale();
+  const faces = Children.toArray(children).filter((child) => isValidElement<AvatarProps>(child));
+  const limit = Math.max(0, Math.floor(maxCount));
+  const remaining = faces.slice(limit);
+  const more = remaining.length;
+  const label = locale === 'en' ? more + ' more' : '另有 ' + more + ' 人';
+  return (
+    <span role="group" className={['fr-avatar-stack', className].filter(Boolean).join(' ')} style={style}>
+      {faces.slice(0, limit).map((child) => cloneElement(child, { size, bordered, shadow, shape }))}
+      {more > 0 &&
+        withHint(
+          <span
+            role="img"
+            aria-label={label}
+            className="fr-avatar-rest"
+            data-bordered={bordered || undefined}
+            style={{
+              width: typeof size === 'number' ? size : avatarSizes[size],
+              borderRadius: shape === 'square' ? 'var(--fasrun-radius)' : '50%',
+            }}
+          >
+            {more > 99 ? '•••' : '+' + more}
+          </span>,
+          tooltipProps,
+          remaining
+            .map((c) => c.props.content)
+            .filter(Boolean)
+            .join('、') || label,
+        )}
     </span>
   );
 }
+export const Avatar = Object.assign(
+  function Avatar(props: AvatarProps) {
+    return <Face {...props} />;
+  },
+  { Group },
+);

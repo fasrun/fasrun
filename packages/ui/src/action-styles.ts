@@ -1,5 +1,5 @@
 export const ACTION_CSS = `
-button.fr-btn {
+:is(button,a).fr-btn {
   --ink:var(--fasrun-color-primary);--hover:var(--fasrun-color-primary-hover);--pressed:var(--fasrun-color-primary-active);--pressed-ink:var(--fasrun-color-primary-active-text);
   --ring:var(--fasrun-focus-ring);--surface:var(--fasrun-bg-surface);
   --tint:var(--fasrun-color-primary-weak);--down:var(--fasrun-color-primary-weak-hover);
@@ -7,32 +7,33 @@ button.fr-btn {
   color:var(--fasrun-color-text-secondary);background:var(--surface);
   border:1px solid var(--fr-input-border);cursor:pointer;
 }
-button.fr-btn[hidden]{display:none}
+:is(button,a).fr-btn[hidden]{display:none}
 .fr-btn-icon {display:inline-flex;align-items:center;pointer-events:none}
 .fr-btn :where(.fr-btn-icon svg,svg[width="24"]){width:16px;height:16px;flex:none}
 .fr-btn:is([data-button-size=sm],[data-button-size=xs]) :where(.fr-btn-icon svg,svg[width="24"]){width:14px;height:14px}
 .fr-btn[data-fasrun-button-variant^=danger]{--ink:var(--fasrun-color-danger);--hover:var(--fasrun-color-danger-hover);--pressed:var(--fasrun-color-danger-active);--pressed-ink:var(--fasrun-color-danger-text);--ring:var(--fasrun-focus-ring-danger);--tint:var(--fasrun-color-danger-bg);--down:var(--fasrun-color-danger-border)}
-button.fr-btn[data-fasrun-button-variant=dashed]{border-style:dashed}
-.fr-btn[data-fasrun-button-variant]:enabled:is(:hover,:focus-visible){color:var(--ink);border-color:currentColor;background:var(--tint)}
-.fr-btn[data-fasrun-button-variant]:enabled:active{color:var(--pressed-ink);border-color:currentColor;background:var(--down)}
-button.fr-btn:disabled{color:var(--fr-input-hint);background:var(--fasrun-bg-disabled);border-color:var(--fasrun-border-default);cursor:not-allowed;opacity:1}
-button.fr-btn:is([data-fasrun-button-variant=secondary],[data-fasrun-button-variant=danger-outline]){color:var(--ink);border-color:currentColor;background:var(--surface)}
-button.fr-btn:is([data-fasrun-button-variant=secondary],[data-fasrun-button-variant=danger-outline]):enabled:is(:hover,:focus-visible):not(:active){color:var(--hover)}
-button.fr-btn:is([data-fasrun-button-variant=rimless],[data-fasrun-button-variant=link]){background:transparent;border-color:transparent}
-button.fr-btn[data-fasrun-button-variant=link]{color:var(--ink)}
-button.fr-btn:is([data-fasrun-button-variant=rimless],[data-fasrun-button-variant=link]):enabled{border-color:transparent}
-button.fr-btn:is([data-fasrun-button-variant=primary],[data-fasrun-button-variant=danger]){background:var(--ink);color:var(--fasrun-color-text-inverse);border-color:transparent;font-weight:500!important}
-button.fr-btn:is([data-fasrun-button-variant=primary],[data-fasrun-button-variant=danger]):enabled:is(:hover,:focus-visible){background:var(--hover);color:var(--fasrun-color-text-inverse);border-color:transparent}
-button.fr-btn:is([data-fasrun-button-variant=primary],[data-fasrun-button-variant=danger]):enabled:active{background:var(--pressed);color:var(--fasrun-color-text-inverse)}
-button.fr-btn[data-fasrun-button-variant=danger-outline]:enabled:is(:hover,:focus-visible):not(:active){color:var(--fasrun-color-danger-text)}
-button.fr-btn[data-fasrun-button-variant=shadow]{--elevation:var(--fasrun-shadow-overflow);background:var(--surface);border-color:transparent;box-shadow:var(--elevation)}
-button.fr-btn[data-fasrun-button-variant=shadow]:enabled:is(:hover,:focus-visible,:active){background:var(--surface);border-color:transparent;color:var(--ink)}
-button.fr-btn[data-fasrun-button-variant=shadow]:enabled:active{--elevation:var(--fasrun-shadow-xs)}
-button.fr-btn[data-fasrun-button-variant=shadow]:disabled{background:var(--fasrun-bg-disabled)}
-button.fr-btn[data-fasrun-button-variant=ghost]{background:transparent}
-button.fr-btn[data-fasrun-button-variant]:disabled:not([data-fasrun-button-variant=default],[data-fasrun-button-variant=dashed],[data-fasrun-button-variant=rimless],[data-fasrun-button-variant=shadow]){opacity:var(--fasrun-opacity-disabled)}
-button.fr-btn[data-fasrun-button-variant]:focus-visible{outline:none;box-shadow:var(--ring),var(--elevation,0 0 transparent)}
-@media(forced-colors:active){button.fr-btn[data-fasrun-button-variant]:focus-visible{outline:2px solid Highlight;outline-offset:2px}}
+:is(button,a).fr-btn[data-fasrun-button-variant=dashed]{border-style:dashed}
+.fr-btn[data-fasrun-button-variant]:is(:enabled,a[href]):is(:hover,:focus-visible){color:var(--ink);border-color:currentColor;background:var(--tint)}
+.fr-btn[data-fasrun-button-variant]:is(:enabled,a[href]):active{color:var(--pressed-ink);border-color:currentColor;background:var(--down)}
+:is(button,a).fr-btn:is(:disabled,[aria-disabled=true]){color:var(--fr-input-hint);background:var(--fasrun-bg-disabled);border-color:var(--fasrun-border-default);cursor:not-allowed;opacity:1}
+:is(button,a).fr-btn:is([data-fasrun-button-variant=secondary],[data-fasrun-button-variant=danger-outline]){color:var(--ink);border-color:currentColor;background:var(--surface)}
+:is(button,a).fr-btn:is([data-fasrun-button-variant=secondary],[data-fasrun-button-variant=danger-outline]):is(:enabled,a[href]):is(:hover,:focus-visible):not(:active){color:var(--hover)}
+:is(button,a).fr-btn:is([data-fasrun-button-variant=rimless],[data-fasrun-button-variant=link]){background:transparent;border-color:transparent}
+:is(button,a).fr-btn[data-fasrun-button-variant=link]{color:var(--ink)}
+:is(button,a).fr-btn:is([data-fasrun-button-variant=rimless],[data-fasrun-button-variant=link]):is(:enabled,a[href]){border-color:transparent}
+:is(button,a).fr-btn:is([data-fasrun-button-variant=primary],[data-fasrun-button-variant=danger]){background:var(--ink);color:var(--fasrun-color-text-inverse);border-color:transparent;font-weight:500!important}
+:is(button,a).fr-btn:is([data-fasrun-button-variant=primary],[data-fasrun-button-variant=danger]):is(:enabled,a[href]):is(:hover,:focus-visible){background:var(--hover);color:var(--fasrun-color-text-inverse);border-color:transparent}
+:is(button,a).fr-btn:is([data-fasrun-button-variant=primary],[data-fasrun-button-variant=danger]):is(:enabled,a[href]):active{background:var(--pressed);color:var(--fasrun-color-text-inverse)}
+:is(button,a).fr-btn[data-fasrun-button-variant=danger-outline]:is(:enabled,a[href]):is(:hover,:focus-visible):not(:active){color:var(--fasrun-color-danger-text)}
+:is(button,a).fr-btn[data-fasrun-button-variant=shadow]{--elevation:var(--fasrun-shadow-overflow);background:var(--surface);border-color:transparent;box-shadow:var(--elevation)}
+:is(button,a).fr-btn[data-fasrun-button-variant=shadow]:is(:enabled,a[href]):is(:hover,:focus-visible,:active){background:var(--surface);border-color:transparent;color:var(--ink)}
+:is(button,a).fr-btn[data-fasrun-button-variant=shadow]:is(:enabled,a[href]):active{--elevation:var(--fasrun-shadow-xs)}
+:is(button,a).fr-btn[data-fasrun-button-variant=shadow]:is(:disabled,[aria-disabled=true]){background:var(--fasrun-bg-disabled)}
+:is(button,a).fr-btn[data-fasrun-button-variant=ghost]{background:transparent}
+:is(button,a).fr-btn[data-fasrun-button-variant]:is(:disabled,[aria-disabled=true]):not([data-fasrun-button-variant=default],[data-fasrun-button-variant=dashed],[data-fasrun-button-variant=rimless],[data-fasrun-button-variant=shadow]){opacity:var(--fasrun-opacity-disabled)}
+:is(button,a).fr-btn[data-fasrun-button-variant]:focus-visible{outline:none;box-shadow:var(--ring),var(--elevation,0 0 transparent)}
+@media(forced-colors:active){:is(button,a).fr-btn[data-fasrun-button-variant]:focus-visible{outline:2px solid Highlight;outline-offset:2px}}
+
 `;
 export const FORM_LABEL_CSS = `
 .fr-form-label{display:flex;align-items:center;gap:6px;min-width:0;text-align:start}

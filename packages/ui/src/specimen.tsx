@@ -1,3 +1,4 @@
+import { DisplaySamples } from './DisplaySamples.js';
 import { SpecimenCard } from './SpecimenCard.js';
 import { PageHeader, Empty, Descriptions } from './Primitives.js';
 import { FasrunConfigProvider, useFasrunConfig } from './ConfigProvider.js';
@@ -12,17 +13,54 @@ import { Guidance } from './Guidance.js';
 // Complete UI Component Specimen Page aligned with Figma Prototype Group A (SF-7 T001, D-1, R-platform-019.S1, TC-UI-001).
 import { DatePicker, DateRangePicker, type DateRange } from './DatePicker.js';
 import { Select } from './Select.js';
-import { NumberInput } from './NumberInput.js';
+import { FieldSamples } from './FieldSamples.js';
 import { Loading } from './Loading.js';
 import { Input } from './Input.js';
 import { Tag, TAG_COLORS } from './Tag.js';
 import { AvatarGroup, AvatarIdentity } from './AvatarGroup.js';
 import { AVATAR_COLORS, UserAvatar } from './UserAvatar.js';
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Button, Card, CostDisplay, TabBar, TabularNumber } from './components.js';
 import { formatDurationChinese } from './formatters.js';
 import { EXECUTION_STATUS_CODES, ExecutionStatusBadge, WORK_STATUS_CODES, WorkStatusBadge } from './status.js';
 import { FASRUN_DARK_TOKENS, FASRUN_LIGHT_TOKENS, type ResolvedTheme } from './tokens.js';
+
+// Use rendered card headings so the index follows the examples and public export names.
+function SpecimenJump() {
+  const container = useRef<HTMLDivElement>(null);
+  const [targets, setTargets] = useState<{ label: string; value: string; node: HTMLElement }[]>([]);
+  useEffect(() => {
+    const page = container.current?.closest('[data-testid="ui-specimen-page"]');
+    if (!page) return;
+    const entries = Array.from(page.querySelectorAll<HTMLElement>('.ds-sample-heading')).flatMap((node, index) => {
+      const title = node.firstChild?.textContent ?? '';
+      return Array.from(node.querySelectorAll('code'), (code) => ({
+        label: code.textContent + ' · ' + title,
+        value: index + '-' + code.textContent,
+        node,
+      }));
+    });
+    setTargets(entries.sort((a, b) => a.label.localeCompare(b.label, 'en')));
+  }, []);
+  return (
+    <div ref={container} className="ds-jump">
+      <Select
+        aria-label="查找组件"
+        placeholder="查找组件名称"
+        searchable
+        value=""
+        options={targets}
+        onValueChange={(id) => {
+          const heading = targets.find((v) => v.value === id)?.node;
+          if (!heading) return;
+          heading.tabIndex = -1;
+          heading.focus({ preventScroll: true });
+          heading.scrollIntoView({ block: 'start' });
+        }}
+      />
+    </div>
+  );
+}
 
 export interface UiSpecimenPageProps {
   readonly embedded?: boolean;
@@ -34,7 +72,7 @@ export function UiSpecimenPage({ initialTheme = 'light', embedded = false }: UiS
   const Container = embedded ? 'section' : 'main';
   const [theme, setTheme] = useState<ResolvedTheme>(initialTheme);
   const [activeTab, setActiveTab] = useState('tokens');
-  const [quantity, setQuantity] = useState<number | null>(null);
+
   const [day, setDay] = useState('');
   const [period, setPeriod] = useState<DateRange>(['', '']);
   const activeTokens = theme === 'dark' ? FASRUN_DARK_TOKENS : FASRUN_LIGHT_TOKENS;
@@ -56,13 +94,16 @@ export function UiSpecimenPage({ initialTheme = 'light', embedded = false }: UiS
           title="Fasrun 帆驭 · 组件样张"
           subtitle="覆盖浅色 / 深色语义令牌、17 种工作状态徽标、6 种执行状态徽标与核心控件变体"
           actions={
-            <Button
-              variant="secondary"
-              aria-label="切换主题模式"
-              onClick={() => setTheme((prev) => (prev === 'light' ? 'dark' : 'light'))}
-            >
-              当前主题：{theme === 'light' ? '浅色' : '深色'}
-            </Button>
+            <div className="ds-page-tools">
+              <SpecimenJump />
+              <Button
+                variant="secondary"
+                aria-label="切换主题模式"
+                onClick={() => setTheme((prev) => (prev === 'light' ? 'dark' : 'light'))}
+              >
+                当前主题：{theme === 'light' ? '浅色' : '深色'}
+              </Button>
+            </div>
           }
         />
 
@@ -75,7 +116,7 @@ export function UiSpecimenPage({ initialTheme = 'light', embedded = false }: UiS
               label: '双层状态徽标',
               badgeCount: WORK_STATUS_CODES.length + EXECUTION_STATUS_CODES.length,
             },
-            { key: 'controls', label: '控件与排版', badgeCount: 4 },
+            { key: 'controls', label: '控件与排版' },
           ]}
           activeKey={activeTab}
           onSelect={(key) => {
@@ -141,17 +182,7 @@ export function UiSpecimenPage({ initialTheme = 'light', embedded = false }: UiS
               </div>
             </div>
           </SpecimenCard>
-          <SpecimenCard names={['Input']} title="输入框" testId="specimen-input">
-            <div style={{ maxWidth: 480 }}>
-              <Input aria-label="视图名称" placeholder="请输入视图名称" maxLength={32} />
-            </div>
-          </SpecimenCard>
-
-          <SpecimenCard names={['NumberInput']} title="数字输入框" testId="specimen-number-input">
-            <div style={{ maxWidth: 280 }}>
-              <NumberInput aria-label="数量" placeholder="请输入数字" value={quantity} onValueChange={setQuantity} />
-            </div>
-          </SpecimenCard>
+          <FieldSamples />
           <SpecimenCard names={['Select']} title="选择器" testId="specimen-select">
             <Select searchable clearableSearch placeholder="请选择" aria-label="任务优先级">
               {['P1', 'P2', 'P3'].map((priority) => (
@@ -159,7 +190,7 @@ export function UiSpecimenPage({ initialTheme = 'light', embedded = false }: UiS
               ))}
             </Select>
           </SpecimenCard>
-          <SpecimenCard names={['Badge']} title="数字微标" testId="specimen-badges">
+          <SpecimenCard names={['Badge']} title="徽标" testId="specimen-badges">
             <div style={{ display: 'grid', gap: 16 }}>
               {(['default', 'large'] as const).map((size) => (
                 <div key={size} style={row}>
@@ -175,6 +206,7 @@ export function UiSpecimenPage({ initialTheme = 'light', embedded = false }: UiS
               ))}
             </div>
           </SpecimenCard>
+          <DisplaySamples />
           <ControlSamples />
           <ActionSamples />
           <GuideSamples />
@@ -540,7 +572,7 @@ function PrimitiveSamples() {
   const [selected, select] = useState(false);
   return (
     <SpecimenCard
-      names={['Dropdown', 'Tooltip', 'Empty', 'Descriptions']}
+      names={['ConfigProvider', 'Dropdown', 'Tooltip', 'Empty', 'Descriptions']}
       testId="specimen-primitives"
       title="基础组件"
       actions={
