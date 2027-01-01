@@ -259,17 +259,12 @@ const darkPalette: Record<keyof typeof lightPalette, string> = {
 function theme(dark: boolean): Readonly<Record<string, string>> {
   const brand = dark ? darkBrand : lightBrand;
   const status = dark ? darkStatus : lightStatus;
-  const canvas = dark ? '#0E1116' : '#F7F8FA';
-  const surface = dark ? '#161B22' : '#FFFFFF';
-  const raised = dark ? '#1D232C' : surface;
-  const subtle = dark ? '#0B0E14' : '#F1F2F4';
-  const border = dark ? '#364152' : '#D0D5DD';
-  const muted = dark ? '#7D8898' : '#626F86';
+  const canvas = dark ? '#101014' : '#F8FAFC';
+  const surface = dark ? '#18181c' : '#FFFFFF';
+  const subtle = dark ? '#1e1e23' : '#F1F5F9';
+  const strong = dark ? '#62626d' : '#CBD5E1';
+  const muted = dark ? '#a1a1ad' : '#62646A';
   const inverse = dark ? canvas : surface;
-  const secondary = dark ? '#A9B4C2' : '#44546F';
-  const primary = dark ? '#E6EDF3' : '#172B4D';
-  const pressed = dark ? '#2B3442' : '#E5E7EB';
-  const hover = dark ? '#222933' : subtle;
   return {
     ...shared,
     ...scale('brand', brand),
@@ -295,10 +290,10 @@ function theme(dark: boolean): Readonly<Record<string, string>> {
     '--fasrun-color-accent-contrast': inverse,
     '--fasrun-color-link': brand[600],
     '--fasrun-color-link-hover': brand[700],
-    '--fasrun-color-text-primary': primary,
-    '--fasrun-color-text-secondary': secondary,
+    '--fasrun-color-text-primary': dark ? '#f4f4f2' : '#2d2d2e',
+    '--fasrun-color-text-secondary': dark ? '#c5c5cd' : '#575859',
     '--fasrun-color-text-muted': muted,
-    '--fasrun-color-text-weakest': muted,
+    '--fasrun-color-text-weakest': dark ? '#888995' : '#87888A',
     '--fasrun-color-placeholder': muted,
     '--fasrun-color-text-inverse': inverse,
     '--fasrun-color-on-dark': '#F8FAFC',
@@ -310,24 +305,24 @@ function theme(dark: boolean): Readonly<Record<string, string>> {
     '--fasrun-bg-surface': surface,
     '--fasrun-color-surface': surface,
     '--fasrun-bg-subtle': subtle,
-    '--fasrun-bg-raised': raised,
-    '--fasrun-bg-sunken': subtle,
-    '--fasrun-color-surface-elevated': raised,
-    '--fasrun-bg-hover': hover,
-    '--fasrun-bg-active': pressed,
+    '--fasrun-bg-raised': dark ? subtle : surface,
+    '--fasrun-bg-sunken': dark ? canvas : subtle,
+    '--fasrun-color-surface-elevated': subtle,
+    '--fasrun-bg-hover': dark ? '#27272e' : '#F3F4F6',
+    '--fasrun-bg-active': dark ? '#34343c' : '#E5E7EB',
     '--fasrun-bg-selected': brand[50],
-    '--fasrun-bg-disabled': hover,
+    '--fasrun-bg-disabled': dark ? '#29292F' : '#EEF0F3',
     '--fasrun-bg-mask': dark ? 'rgba(0, 0, 0, 0.64)' : 'rgba(15, 23, 42, 0.42)',
-    '--fasrun-bg-dark': dark ? subtle : '#172B4D',
-    '--fasrun-bg-dark-elevated': dark ? raised : '#44546F',
-    '--fasrun-bg-tooltip': primary,
-    '--fasrun-border-subtle': dark ? '#262E3B' : '#E5E7EB',
-    '--fasrun-border-default': border,
-    '--fasrun-border-strong': dark ? '#526075' : '#98A2B3',
+    '--fasrun-bg-dark': dark ? subtle : '#0F172A',
+    '--fasrun-bg-dark-elevated': dark ? '#27272e' : '#1E293B',
+    '--fasrun-bg-tooltip': dark ? '#E4E4E9' : '#303137',
+    '--fasrun-border-subtle': dark ? '#25252b' : '#EEF2F6',
+    '--fasrun-border-default': dark ? '#303037' : '#E5E7EB',
+    '--fasrun-border-strong': strong,
     '--fasrun-border-hover': brand[500],
     '--fasrun-border-focus': brand[500],
-    '--fasrun-border-control': border,
-    '--fasrun-color-border': border,
+    '--fasrun-border-control': dark ? '#737582' : '#BCBEC2',
+    '--fasrun-color-border': dark ? '#393940' : strong,
     '--fasrun-color-ring': dark ? 'rgba(147, 197, 253, 0.42)' : 'rgba(37, 99, 235, 0.22)',
     '--fasrun-focus-ring': '0 0 0 2px var(--fasrun-color-ring)',
     '--fasrun-focus-ring-danger': '0 0 0 2px color-mix(in srgb, var(--fasrun-color-danger) 28%, transparent)',
@@ -337,10 +332,10 @@ function theme(dark: boolean): Readonly<Record<string, string>> {
     '--fasrun-color-waiting-bg': status.discovery.bg,
     '--fasrun-color-needs-human': dark ? '#FDBA74' : '#AF390C',
     '--fasrun-color-needs-human-bg': dark ? '#402A1E' : '#FFEDD5',
-    '--fasrun-color-cancelled': secondary,
-    '--fasrun-color-cancelled-bg': pressed,
-    '--fasrun-color-neutral': primary,
-    '--fasrun-color-neutral-bg': hover,
+    '--fasrun-color-cancelled': dark ? '#C5C5CD' : '#475569',
+    '--fasrun-color-cancelled-bg': dark ? '#2B2B32' : '#E2E8F0',
+    '--fasrun-color-neutral': dark ? '#E4E4E9' : '#334155',
+    '--fasrun-color-neutral-bg': dark ? '#29292F' : subtle,
   };
 }
 export const FASRUN_LIGHT_TOKENS = theme(false);

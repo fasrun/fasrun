@@ -412,9 +412,9 @@ describe('TC-UI-001 @fasrun/ui design tokens, 17+6 status badges, specimen page 
   it('keeps the shared dark surfaces and Fasrun blues identical in both token exports', () => {
     const css = readFileSync(import.meta.dirname + '/tokens.css', 'utf8').split("[data-theme='dark'] {")[1];
     expect(FASRUN_DARK_TOKENS).toMatchObject({
-      '--fasrun-bg-canvas': '#0E1116',
-      '--fasrun-bg-surface': '#161B22',
-      '--fasrun-bg-subtle': '#0B0E14',
+      '--fasrun-bg-canvas': '#101014',
+      '--fasrun-bg-surface': '#18181c',
+      '--fasrun-bg-subtle': '#1e1e23',
       '--fasrun-brand-600': '#93C5FD',
       '--fasrun-color-accent': '#60A5FA',
     });
@@ -1328,7 +1328,6 @@ describe('DS-1 design invariants', () => {
     ] as const) {
       expect(theme['--fasrun-color-primary']).toBe(primary);
       expect(theme['--fasrun-color-info']).not.toBe(primary);
-      expect(theme['--fasrun-border-control']).toBe(theme['--fasrun-border-default']);
       expect(theme['--fasrun-primitive-brand-950']).toBe('#0B1437');
       expect(theme['--fasrun-color-accent']).toBe(primary);
       expect(TAG_COLORS.every((c) => theme['--fasrun-palette-' + c])).toBe(true);
@@ -1340,6 +1339,26 @@ describe('DS-1 design invariants', () => {
           expect(theme['--fasrun-color-' + name + state]).toMatch(/^#[0-9A-F]{6}$/i);
       }
     }
+  });
+  it('keeps neutral dividers distinct from interactive control outlines in both themes', () => {
+    expect(FASRUN_LIGHT_TOKENS).toMatchObject({
+      '--fasrun-color-text-primary': '#2d2d2e',
+      '--fasrun-color-text-secondary': '#575859',
+      '--fasrun-bg-canvas': '#F8FAFC',
+      '--fasrun-bg-surface': '#FFFFFF',
+      '--fasrun-border-subtle': '#EEF2F6',
+      '--fasrun-border-default': '#E5E7EB',
+      '--fasrun-border-strong': '#CBD5E1',
+      '--fasrun-border-control': '#BCBEC2',
+    });
+    expect(FASRUN_DARK_TOKENS).toMatchObject({
+      '--fasrun-color-text-primary': '#f4f4f2',
+      '--fasrun-color-text-secondary': '#c5c5cd',
+      '--fasrun-border-subtle': '#25252b',
+      '--fasrun-border-default': '#303037',
+      '--fasrun-border-strong': '#62626d',
+      '--fasrun-border-control': '#737582',
+    });
   });
   it('keeps component colors in the theme and rejects legacy blues even in the palette', () => {
     expect(FASRUN_TOKENS_CSS).not.toMatch(/#(?:06f|0066ff|0064ff)(?:[a-f\d]{2})?\b/i);
