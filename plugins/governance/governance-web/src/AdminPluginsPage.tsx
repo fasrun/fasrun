@@ -17,6 +17,9 @@ type Template = Submission & { description: string; installed: boolean };
 type Action = 'start' | 'stop' | 'rollback' | 'uninstall';
 export interface AdminPluginsPageProps {
   live?: boolean;
+  teamScope?: string;
+  canEditTeam?: boolean;
+  permissions?: ReadonlySet<string>;
   orgId?: string;
   teams?: readonly { teamId: string; name: string }[];
   canRequest?: boolean;
@@ -110,7 +113,7 @@ export function AdminPluginsPage(props: AdminPluginsPageProps) {
   useEffect(() => {
     setCatalogError('');
     setCatalog(undefined);
-    if (!api) return;
+    if (!api || props.teamScope) return;
     let active = true;
     void api
       .catalog()
@@ -245,7 +248,7 @@ export function AdminPluginsPage(props: AdminPluginsPageProps) {
     <div data-testid="page-admin-plugins" className="ext-page">
       <header>
         <h1>扩展插件</h1>
-        {canRequest && (
+        {canRequest && !props.teamScope && (
           <Button
             style={{ height: 30, padding: '0 15px', fontWeight: 500 }}
             variant="primary"
@@ -276,7 +279,7 @@ export function AdminPluginsPage(props: AdminPluginsPageProps) {
       <div className="ext-tabs">
         <TabBar
           label="扩展插件视图"
-          tabs={tabs}
+          tabs={props.teamScope ? tabs.slice(0, 1) : tabs}
           activeKey={tab}
           onSelect={(key) => {
             if (key === 'catalog' || key === 'records' || key === 'installed') setTab(key);
@@ -288,7 +291,7 @@ export function AdminPluginsPage(props: AdminPluginsPageProps) {
           live={!!props.live}
           api={api}
           items={current}
-          canApprove={!!canApprove}
+          canApprove={!props.teamScope && !!canApprove}
           syncTeams={props.syncTeams}
           busy={busy}
           revision={revision}

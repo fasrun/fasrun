@@ -251,6 +251,9 @@ importers:
       '@fasrun/contracts-core':
         specifier: workspace:*
         version: link:../../packages/contracts-core
+      '@fasrun/frontend-plugin-api':
+        specifier: workspace:*
+        version: link:../../packages/frontend-plugin-api
       '@fasrun/plugin-connect-backend':
         specifier: workspace:*
         version: link:../../plugins/connect/connect-backend
@@ -813,6 +816,9 @@ importers:
       '@fasrun/contracts-core':
         specifier: workspace:*
         version: link:../contracts-core
+      semver:
+        specifier: 7.8.5
+        version: 7.8.5
       zod:
         specifier: 4.6.7
         version: 4.6.7
@@ -823,6 +829,9 @@ importers:
       '@types/node':
         specifier: 24.19.2
         version: 24.19.2
+      '@types/semver':
+        specifier: 7.7.1
+        version: 7.7.1
       '@vitest/coverage-v8':
         specifier: 4.1.12
         version: 4.1.12(vitest@4.1.12)
@@ -3867,6 +3876,9 @@ packages:
 
   '@types/react@19.3.0':
     resolution: {integrity: sha512-N0rFCuH9YoxG9/m61l9MfpJKfmLOVU0em7ipIz6TRgSSkvReLB9vL85GB+yr8Bs5leqpvg96JSwF4ZS1s4viQg==}
+
+  '@types/semver@7.7.1':
+    resolution: {integrity: sha512-FmgJfu+MOcQ370SD0ev7EI8TlCAfKYU+B4m5T3yXc1CiRN94g/SZPtsCkk506aUDtlMnFZvasDwHHUcZUEaYuA==}
 
   '@types/ssh2-streams@0.1.13':
     resolution: {integrity: sha512-faHyY3brO9oLEA0QlcO8N2wT7R0+1sHWZvQ+y3rMLwdY1ZyS1z0W3t65j9PqT4HmQ6ALzNe7RZlNuCNE0wBSWA==}
@@ -7296,6 +7308,8 @@ snapshots:
   '@types/react@19.3.0':
     dependencies:
       csstype: 3.2.3
+
+  '@types/semver@7.7.1': {}
 
   '@types/ssh2-streams@0.1.13':
     dependencies:

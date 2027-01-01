@@ -22,13 +22,15 @@
   "dependencies": {
     "@fasrun/backend-plugin-api": "workspace:*",
     "@fasrun/contracts-core": "workspace:*",
-    "zod": "4.6.7"
+    "zod": "4.6.7",
+    "semver": "7.8.5"
   },
   "devDependencies": {
     "@fasrun/test-utils": "workspace:*",
     "@types/node": "24.19.2",
     "@vitest/coverage-v8": "4.1.12",
     "tsdown": "0.23.5",
-    "vitest": "4.1.12"
+    "vitest": "4.1.12",
+    "@types/semver": "7.7.1"
   }
 }

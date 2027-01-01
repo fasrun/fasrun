@@ -692,6 +692,8 @@ export function registerGovernanceRoutes(server: FastifyInstance, options: Regis
       pluginGovernanceService: options.pluginGovernanceService,
       teamScope: options.teamScope,
       canReadPlugins: options.canReadPlugins,
+      pluginAccess: options.pluginAccess,
+      cardDeclarations: options.cardDeclarations,
       activePluginTeam: options.activePluginTeam,
       memberNames: options.memberNames,
     });

@@ -6,11 +6,11 @@ export const PLUGIN_ALLOWED_SLOTS = ['page', 'nav_item', 'workbench_card', 'deta
 /** Shared by the live registry and the CLI. Unknown kinds fail closed. */
 export function allowedExtensionSlot(slot: {
   kind: string;
-  surface?: string;
-  group?: string;
-  semanticGroup?: string;
-  path?: string;
-  replacesBuiltInId?: string;
+  surface?: string | undefined;
+  group?: string | undefined;
+  semanticGroup?: string | undefined;
+  path?: string | undefined;
+  replacesBuiltInId?: string | undefined;
 }): boolean {
   if (!PLUGIN_ALLOWED_SLOTS.some((kind) => kind === slot.kind) || slot.replacesBuiltInId !== undefined) return false;
   if (slot.surface !== undefined && slot.surface !== 'workbench') return false;
@@ -37,7 +37,31 @@ export function allowedExtensionSlot(slot: {
 const label = z.string().trim().min(1).max(200);
 const text = z.string().max(2000);
 const metric = z.strictObject({ label, value: z.union([text, z.number()]), unit: label.optional() });
-const action = z.strictObject({ label, actionId: label });
+// Deliberately exclude URL escapes, scheme-relative paths, dot segments and query overrides.
+const localPath = /^\/[A-Za-z0-9_-]+(?:\/[A-Za-z0-9_-]+(?:\.[A-Za-z0-9_-]+)*)*$/;
+export const CardBindingSchema = z.strictObject({
+  endpoint: z
+    .string()
+    .max(512)
+    .refine((p) => localPath.test(p) && p.startsWith('/api/') && !p.startsWith('/api/admin/')),
+  refreshIntervalSec: z.int().min(5).max(86400).optional(),
+  teamScoped: z.boolean().optional(),
+});
+export const CardActionSchema = z
+  .strictObject({
+    label,
+    actionId: label,
+    kind: z.enum(['navigate', 'open_detail', 'invoke_capability']).optional(),
+    path: z.string().optional(),
+    permissionPoint: label.optional(),
+    confirmMessage: label.optional(),
+  })
+  .refine((a) => {
+    if (!a.kind || a.kind === 'invoke_capability') return a.path === undefined && /^[\w.-]+$/.test(a.actionId);
+    const path = a.path ?? a.actionId;
+    return localPath.test(path) && !/^\/api(?:\/|$)/i.test(path) && allowedExtensionSlot({ kind: 'page', path });
+  });
+export type CardAction = z.infer<typeof CardActionSchema>;
 export const DeclarativeSectionSchema = z.discriminatedUnion('type', [
   z.strictObject({ type: z.literal('metrics'), items: z.array(metric) }),
   z.strictObject({
@@ -47,11 +71,18 @@ export const DeclarativeSectionSchema = z.discriminatedUnion('type', [
   }),
   z.strictObject({ type: z.literal('list'), items: z.array(z.strictObject({ label, value: text.optional() })) }),
   z.strictObject({ type: z.literal('empty'), title: label, description: text.optional() }),
-  z.strictObject({ type: z.literal('actions'), items: z.array(action) }),
+  z.strictObject({ type: z.literal('actions'), items: z.array(CardActionSchema) }),
 ]);
 export const DeclarativeCardSchema = z.strictObject({
   title: label,
   sections: z.array(DeclarativeSectionSchema).min(1),
+  dataBinding: CardBindingSchema.optional(),
+  layout: z
+    .strictObject({
+      defaultSpan: z.union([z.literal(1), z.literal(2)]).optional(),
+      minSpan: z.union([z.literal(1), z.literal(2)]).optional(),
+    })
+    .optional(),
 });
 export type DeclarativeSection = z.infer<typeof DeclarativeSectionSchema>;
 export type DeclarativeCard = z.infer<typeof DeclarativeCardSchema>;

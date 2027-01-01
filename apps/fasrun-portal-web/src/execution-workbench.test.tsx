@@ -949,7 +949,7 @@ it('drives six live built-ins, scoped overrides, lifecycle and catalog applicati
       permissions: { outboundDomains: ['sonar.internal'] },
       configSchema: [
         { key: 'apiTokenRef', type: 'secret' },
-        { key: 'timeoutSeconds', type: 'number', defaultValue: 60 },
+        { key: 'timeoutSeconds', type: 'number', defaultValue: 60, overridable: true },
       ],
     },
   }));

@@ -18,7 +18,7 @@ export type PluginLifecycleState = (typeof PLUGIN_LIFECYCLE_STATES)[number];
 export const PLUGIN_HOOK_NAMES = ['install', 'uninstall', 'enable', 'disable', 'start', 'stop', 'upgrade'] as const;
 export type PluginHookName = (typeof PLUGIN_HOOK_NAMES)[number];
 
-export const PLUGIN_CONFIG_SCOPES = ['organization', 'team', 'project'] as const;
+export const PLUGIN_CONFIG_SCOPES = ['organization', 'team', 'project', 'platform'] as const;
 export type PluginConfigScope = (typeof PLUGIN_CONFIG_SCOPES)[number];
 
 export const CAPABILITY_DISPATCH_POLICIES = ['single', 'sequential'] as const;
@@ -76,6 +76,15 @@ export interface PluginIntegrityDeclaration {
 }
 
 export interface PluginManifest {
+  readonly pluginDependencies?: Readonly<Record<string, string>>;
+  readonly settingsSections?: readonly {
+    readonly key: string;
+    readonly title: string;
+    readonly description?: string;
+    readonly scope: 'platform' | 'organization' | 'team';
+    readonly permissionPoint?: string;
+    readonly fieldKeys: readonly string[];
+  }[];
   readonly externalOrigins?: readonly string[];
   readonly extensions?: readonly {
     readonly kind: string;
@@ -87,6 +96,7 @@ export interface PluginManifest {
     readonly replacesBuiltInId?: string;
     readonly target?: string;
     readonly tabKey?: string;
+    readonly card?: Readonly<Record<string, unknown>>;
     readonly label?: string;
     readonly title?: string;
     readonly requiredPermissions?: readonly string[];

@@ -9,3 +9,4 @@ export {
   teamPendingLimit,
   todoItem,
 } from './todos-notifications.js';
+export { teamDashboardLayout } from './dashboard.js';

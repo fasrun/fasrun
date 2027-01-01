@@ -670,3 +670,61 @@ it('clears audit filters and export receipts when changing chains', async () => 
     act(() => root.unmount());
   }
 });
+
+import { PluginConfigDrawer } from './PluginConfigDrawer.js';
+import type { AdminPluginsPageProps } from './AdminPluginsPage.js';
+it('shows scoped defaults, masks credentials and removes just the team override', async () => {
+  const save = vi.fn();
+  const api = {
+    save,
+    config: vi.fn().mockResolvedValue({
+      records: [
+        { scopeType: 'organization', values: { name: '统一值', secret: 'hidden' } },
+        { scopeType: 'team', scopeRefId: 't', values: { name: '覆盖值' } },
+      ],
+      effectiveValues: { name: '覆盖值' },
+    }),
+  } as unknown as AdminPluginsPageProps['api'];
+  const item = {
+    id: 'plug',
+    pluginName: 'example',
+    grantedPermissions: [],
+    manifest: {
+      settingsSections: [
+        { key: 'team', scope: 'team', fieldKeys: ['name', 'secret'], title: '通知策略' },
+        { key: 'org', scope: 'organization', title: '其他分域', fieldKeys: ['other'] },
+      ],
+      configSchema: [
+        { key: 'name', type: 'string', overridable: true },
+        { key: 'secret', type: 'secret' },
+        { key: 'other', type: 'string' },
+      ],
+    },
+  } as unknown as NonNullable<AdminPluginsPageProps['items']>[number];
+  const { unmount } = renderElement(
+    <PluginConfigDrawer teamScope="t" canEditTeam item={item} onClose={vi.fn()} api={api!} />,
+  );
+  try {
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 20));
+    });
+    const dialog = document.querySelector('[role="dialog"]')!;
+    for (const text of ['通知策略', '组织默认值统一值', '本团队覆写覆盖值', '当前生效值覆盖值', '继承自组织 · 只读'])
+      expect(dialog.textContent).toContain(text);
+    expect(dialog.textContent).not.toMatch(/hidden|其他分域/);
+    expect(dialog.querySelector<HTMLInputElement>('input[type="password"]')!.value).toBe('');
+    const click = (label: string) =>
+      Array.from(dialog.querySelectorAll('button'))
+        .find((b) => b.textContent === label)!
+        .click();
+    act(() => click('恢复继承组织默认'));
+    expect(dialog.textContent).toContain('当前生效值统一值');
+    await act(async () => {
+      click('保存配置');
+      await Promise.resolve();
+    });
+    expect(save).toHaveBeenCalledWith('plug', { scopeType: 'team', scopeRefId: 't', values: {} });
+  } finally {
+    unmount();
+  }
+});

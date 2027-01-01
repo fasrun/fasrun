@@ -1,3 +1,5 @@
+import { ScopeModelProvider, DeclarativeCardRenderer } from '@fasrun/frontend-app';
+import { useMemo } from 'react';
 import { gateWorkStatus, isArchivedWork } from '@fasrun/plugin-orchestration-web';
 import { useFasrunLocale } from '@fasrun/ui';
 import { personName } from './member-display.js';
@@ -5,7 +7,7 @@ import { messages } from './messages.js';
 import { WorkbenchHomePage, type WorkbenchHomePageProps } from '@fasrun/plugin-entry-web';
 import { WORK_STATUS_CODES, type WorkStatusCode } from '@fasrun/ui';
 import type { PortalAuthSession } from '../auth.js';
-import { livePaths, type TenantData, type Work } from './api/portal-api.js';
+import { dashboardApi, livePaths, type TenantData, type Work } from './api/portal-api.js';
 
 import { WorkbenchPluginCards } from './WorkbenchPluginCards.js';
 import { RuntimeOverview } from './RuntimeOverview.js';
@@ -70,6 +72,30 @@ export function TenantHome({
 }: TenantHomeProps) {
   const locale = useFasrunLocale();
   const msg = messages(locale);
+  const dashboard = useMemo(() => dashboardApi(session), [session]);
+  const extensions = (data.pluginCards ?? []).map((item) => ({
+    id: 'plugin:' + item.id,
+    title: item.title,
+    description: item.pluginName,
+    defaultWide: item.card?.layout?.defaultSpan === 2 || item.card?.layout?.minSpan === 2,
+    minWide: item.card?.layout?.minSpan === 2,
+    content:
+      item.card && item.installationId ? (
+        <ScopeModelProvider
+          value={{ permissions: new Set([...data.permissions, ...(item.actionPermissions ?? [])]), entityRef: item.id }}
+        >
+          <DeclarativeCardRenderer
+            embedded
+            pluginId={item.installationId}
+            pluginName={item.pluginName}
+            card={item.card}
+            {...dashboard.bind(item)}
+          />
+        </ScopeModelProvider>
+      ) : (
+        <WorkbenchPluginCards data={{ ...data, pluginCards: [item] }} navigate={navigate} scope={scope} />
+      ),
+  }));
   const teamName = session.teamName ?? msg('全部团队');
   const overview = data.summary?.overview;
   const runs = new Map(overview?.runs.map((run) => [run.workId, run]));
@@ -154,88 +180,94 @@ export function TenantHome({
   const budget = canSeeCost ? data.budget : undefined;
   const canAnswer = data.permissions.has('work.answer');
   return (
-    <WorkbenchHomePage
-      executionControls={
-        <>
-          {scope.filter}
-          <button type="button" className="hb-link" aria-pressed={auto} onClick={() => toggle(!auto)}>
-            {auto ? '每 30 秒刷新 · 暂停' : '恢复自动刷新'}
-          </button>
-        </>
-      }
-      executionOverview={
-        <>
-          <RuntimeOverview scope={scope} exec={exec} data={data} navigate={navigate} />
-          <WorkbenchPluginCards data={data} navigate={navigate} scope={scope} />
-        </>
-      }
-      state={state}
-      refreshedAt={refreshedAt}
-      onRefresh={onRefresh}
-      openAssistant={openAssistant}
-      onOpenQuickCreate={onOpenQuickCreate}
-      getRun={(workId) => {
-        const run = runs.get(workId);
-        if (!run) return undefined;
-        const progress = data.workList.find((w) => w.id === workId)?.progress;
-        return {
-          id: run.id,
-          executor: run.executor,
-          executionCode: run.executionCode,
-          nodeCode: run.nodeCode,
-          modelLabel: run.modelLabel,
-          callMode: run.callMode,
-          stageProgress: progress?.total ? { completed: progress.completed, total: progress.total } : undefined,
-          durationMs: run.durationMs || (run.startedAt ? Math.max(0, Date.now() - Date.parse(run.startedAt)) : 0),
-          progress: progress?.total ? progress.completed + '/' + progress.total : msg('执行中'),
-          usage: '',
-          open: () => openWork(workId, 'executions'),
-        };
-      }}
-      busy={busy}
-      memberId={session.user.memberId}
-      memberName={data.member === '我' ? '' : data.member}
-      onDirtyChange={onDirtyChange}
-      onNavigate={navigate}
-      canNavigate={(path) =>
-        livePaths.includes(path.split('?')[0]!) &&
-        (!path.startsWith('/insights/') || data.permissions.has('insight.usage_view')) &&
-        (path !== '/insights/costs' || canSeeCost)
-      }
-      onOpenWork={openWork}
-      cards={{
-        costs,
-        machines,
-        completed,
-        personalSubscriptionCalls: overview?.personalSubscriptionCalls,
-        monthBudget: budget?.policy.monthlyLimit,
-        monthSpent: budget?.teamApiSpendUsd,
-        monthPercent: budget?.usagePct,
-        openDrifts: data.summary?.openDrifts,
-        activeWorks: data.summary?.activeWorks,
-        currentSpecs: data.summary?.currentSpecs,
-        overview: overview ?? null,
-        activity: data.activity?.items?.filter((i) => !session.teamId || i.teamId === session.teamId).slice(0, 4),
-        online: data.summary && { online: data.summary.onlineNodes, total: data.summary.totalNodes },
-        machinesUnavailable: !data.machines,
-        costsUnavailable: canSeeCost && !data.costs,
-      }}
-      actions={
-        canAnswer
-          ? {
-              resolveTodo: ({ todoId, selectedOptionId, freeTextAnswer, confirmedRisk }) => {
-                const item = data.todos.find((t) => t.id === todoId);
-                if (item?.status !== 'pending') return;
-                if (!selectedOptionId && freeTextAnswer?.trim() && item.decisionCard.allowFreeTextAnswer) {
-                  resolve(todoId, undefined, 'answer', freeTextAnswer.trim());
-                  return;
-                }
-                const option = item?.decisionCard.options.find((o) => o.id === selectedOptionId);
-                if (option) resolve(todoId, option.id, option.value, freeTextAnswer, confirmedRisk);
-              },
-            }
-          : {}
-      }
-    />
+    <ScopeModelProvider value={{ orgId: session.orgId, activeTeamId: session.teamId, permissions: data.permissions }}>
+      <WorkbenchHomePage
+        teamId={session.teamId}
+        teamLayout={data.teamLayout ?? null}
+        saveTeamLayout={session.teamId && data.permissions.has('automation.manage') ? dashboard.save : undefined}
+        extensionCards={extensions}
+        executionControls={
+          <>
+            {scope.filter}
+            <button type="button" className="hb-link" aria-pressed={auto} onClick={() => toggle(!auto)}>
+              {auto ? '每 30 秒刷新 · 暂停' : '恢复自动刷新'}
+            </button>
+          </>
+        }
+        executionOverview={
+          <>
+            <RuntimeOverview scope={scope} exec={exec} data={data} navigate={navigate} />
+            {data.pluginCards === null && <p role="status">扩展卡片加载失败，请刷新重试。</p>}
+          </>
+        }
+        state={state}
+        refreshedAt={refreshedAt}
+        onRefresh={onRefresh}
+        openAssistant={openAssistant}
+        onOpenQuickCreate={onOpenQuickCreate}
+        getRun={(workId) => {
+          const run = runs.get(workId);
+          if (!run) return undefined;
+          const progress = data.workList.find((w) => w.id === workId)?.progress;
+          return {
+            id: run.id,
+            executor: run.executor,
+            executionCode: run.executionCode,
+            nodeCode: run.nodeCode,
+            modelLabel: run.modelLabel,
+            callMode: run.callMode,
+            stageProgress: progress?.total ? { completed: progress.completed, total: progress.total } : undefined,
+            durationMs: run.durationMs || (run.startedAt ? Math.max(0, Date.now() - Date.parse(run.startedAt)) : 0),
+            progress: progress?.total ? progress.completed + '/' + progress.total : msg('执行中'),
+            usage: '',
+            open: () => openWork(workId, 'executions'),
+          };
+        }}
+        busy={busy}
+        memberId={session.user.memberId}
+        memberName={data.member === '我' ? '' : data.member}
+        onDirtyChange={onDirtyChange}
+        onNavigate={navigate}
+        canNavigate={(path) =>
+          livePaths.includes(path.split('?')[0]!) &&
+          (!path.startsWith('/insights/') || data.permissions.has('insight.usage_view')) &&
+          (path !== '/insights/costs' || canSeeCost)
+        }
+        onOpenWork={openWork}
+        cards={{
+          costs,
+          machines,
+          completed,
+          personalSubscriptionCalls: overview?.personalSubscriptionCalls,
+          monthBudget: budget?.policy.monthlyLimit,
+          monthSpent: budget?.teamApiSpendUsd,
+          monthPercent: budget?.usagePct,
+          openDrifts: data.summary?.openDrifts,
+          activeWorks: data.summary?.activeWorks,
+          currentSpecs: data.summary?.currentSpecs,
+          overview: overview ?? null,
+          activity: data.activity?.items?.filter((i) => !session.teamId || i.teamId === session.teamId).slice(0, 4),
+          online: data.summary && { online: data.summary.onlineNodes, total: data.summary.totalNodes },
+          machinesUnavailable: !data.machines,
+          costsUnavailable: canSeeCost && !data.costs,
+        }}
+        actions={
+          canAnswer
+            ? {
+                resolveTodo: ({ todoId, selectedOptionId, freeTextAnswer, confirmedRisk }) => {
+                  const item = data.todos.find((t) => t.id === todoId);
+                  if (item?.status !== 'pending') return;
+                  if (!selectedOptionId && freeTextAnswer?.trim() && item.decisionCard.allowFreeTextAnswer) {
+                    resolve(todoId, undefined, 'answer', freeTextAnswer.trim());
+                    return;
+                  }
+                  const option = item?.decisionCard.options.find((o) => o.id === selectedOptionId);
+                  if (option) resolve(todoId, option.id, option.value, freeTextAnswer, confirmedRisk);
+                },
+              }
+            : {}
+        }
+      />
+    </ScopeModelProvider>
   );
 }

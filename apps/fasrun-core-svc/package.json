@@ -39,7 +39,8 @@
     "@fasrun/plugin-workflow-node": "workspace:*",
     "fastify": "5.12.8",
     "pg": "8.23.1",
-    "pino": "10.4.0"
+    "pino": "10.4.0",
+    "@fasrun/frontend-plugin-api": "workspace:*"
   },
   "devDependencies": {
     "@fasrun/fasrun-portal-web": "workspace:*",

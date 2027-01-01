@@ -474,18 +474,24 @@ export async function adminData(
       };
     }
     case '/admin/plugins': {
-      if (!['plugin.approve', 'plugin.request', 'plugin.security_review'].some((k) => permissions.has(k))) break;
+      if (
+        !(teamId && permissions.has('automation.manage')) &&
+        !['plugin.approve', 'plugin.request', 'plugin.security_review'].some((k) => permissions.has(k))
+      )
+        break;
       const root = governance + 'plugins';
       const vault = '/api/connect/v1/plugin-secrets';
       const [items, initialRequests] = await Promise.all([
         list<PluginInstallationRecord>(root),
-        list<PluginReviewRequestRecord>(root + '/requests'),
+        teamId ? [] : list<PluginReviewRequestRecord>(root + '/requests'),
       ]);
       return {
         plugins: {
           orgId,
-          teams,
-          syncTeams: teams.filter((t) => t.roles?.includes('team_lead')),
+          permissions,
+          ...(teamId ? { teamScope: teamId, canEditTeam: permissions.has('automation.manage') } : {}),
+          teams: teamId ? teams.filter((t) => t.teamId === teamId) : teams,
+          syncTeams: teams.filter((t) => (!teamId || t.teamId === teamId) && t.roles?.includes('team_lead')),
           items,
           initialRequests,
           api: {

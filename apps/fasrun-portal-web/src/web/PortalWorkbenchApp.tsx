@@ -41,7 +41,14 @@ import {
 import { useShell } from './shell/use-shell.js';
 import { ProfileCenter, useNotificationNavigation } from './shell/ProfileCenter.js';
 import { NotificationDrawer, QuotaDrawer } from './shell/details.js';
-import { createFrontendAppRegistry, groupShellNav } from '@fasrun/frontend-app';
+import {
+  AppShellContext,
+  ScopeModelContext,
+  type AppShell,
+  type ScopeModel,
+  createFrontendAppRegistry,
+  groupShellNav,
+} from '@fasrun/frontend-app';
 import {
   createFrontendPlugin,
   createNavItemExtension,
@@ -366,13 +373,44 @@ export interface PortalWorkbenchAppProps {
 }
 
 function WorkbenchProviders({
+  app,
+  scope,
   theme,
   searchOnly,
   children,
-}: PropsWithChildren<{ theme: ResolvedTheme; searchOnly: boolean }>) {
+}: PropsWithChildren<{ app: AppShell; scope: ScopeModel; theme: ResolvedTheme; searchOnly: boolean }>) {
+  const [question, ask] = useState<{ message: string; resolve: (yes: boolean) => void }>();
+  const confirm = (message: string) =>
+    new Promise<boolean>((resolve) => {
+      ask((previous) => {
+        if (previous) {
+          resolve(false);
+          return previous;
+        }
+        return { message, resolve };
+      });
+    });
+  const answer = (ok: boolean) => {
+    question?.resolve(ok);
+    ask(undefined);
+  };
   return (
     <MemberSearchOnly.Provider value={searchOnly}>
-      <FasrunConfigProvider theme={theme}>{children}</FasrunConfigProvider>
+      <FasrunConfigProvider theme={theme}>
+        <AppShellContext.Provider value={{ ...app, confirm }}>
+          {question && (
+            <ConfirmDialog
+              title="确认操作"
+              confirmLabel="确认"
+              onClose={() => answer(false)}
+              onConfirm={() => answer(true)}
+            >
+              <p>{question.message}</p>
+            </ConfirmDialog>
+          )}
+          <ScopeModelContext.Provider value={scope}>{children}</ScopeModelContext.Provider>
+        </AppShellContext.Provider>
+      </FasrunConfigProvider>
     </MemberSearchOnly.Provider>
   );
 }
@@ -579,6 +617,7 @@ function Workspace({
   const [pure, setPure] = useState(previewSlot);
   const [destinationQuery, setDestinationQuery] = useState((redirect ?? initialPath).split('?')[1] ?? '');
   const [destinationRevision, setDestinationRevision] = useState(0);
+  const [revision, setRevision] = useState<Record<string, number>>({});
   const [theme, setTheme] = useState<ResolvedTheme>(() => readTheme(preferenceKey(authSession), initialTheme));
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [commandPaletteOpen, setCommandPaletteOpen] = useState(initialCommandPaletteOpen);
@@ -1897,6 +1936,26 @@ function Workspace({
   const effective = admin
     ? (bindings.data?.permissions ?? new Set(center.session?.permissions ?? persona.permissions))
     : persona.permissions;
+  const app: AppShell = {
+    theme,
+    locale,
+    timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone,
+    navigate,
+    notify,
+  };
+  const scopeModel: ScopeModel = {
+    orgId,
+    activeTeamId: teamId,
+    permissions: effective,
+    revision,
+    invalidate(keys) {
+      setRevision((current) => {
+        const next = { ...current };
+        for (const key of keys) next[key] = (current[key] ?? 0) + 1;
+        return next;
+      });
+    },
+  };
   const navPermissions = navigationPermissions(effective, center.roles, teamAdmin);
   if (
     teamAdmin ||
@@ -3128,7 +3187,12 @@ function Workspace({
   ) : null;
   if (standalone) {
     return (
-      <WorkbenchProviders searchOnly={!!watermarkOrg?.memberSecurity?.searchOnly} theme={theme}>
+      <WorkbenchProviders
+        app={app}
+        scope={scopeModel}
+        searchOnly={!!watermarkOrg?.memberSecurity?.searchOnly}
+        theme={theme}
+      >
         {configContent}
         {dialog && (
           <ConfirmDialog
@@ -3442,7 +3506,12 @@ function Workspace({
     </aside>
   );
   return (
-    <WorkbenchProviders searchOnly={!!watermarkOrg?.memberSecurity?.searchOnly} theme={theme}>
+    <WorkbenchProviders
+      app={app}
+      scope={scopeModel}
+      searchOnly={!!watermarkOrg?.memberSecurity?.searchOnly}
+      theme={theme}
+    >
       {!platformAdmin && watermarkOrg?.watermarkEnabled && (
         <ScreenWatermark
           mark={mark}

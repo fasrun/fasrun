@@ -2,7 +2,7 @@
 // HTTP APIs with RBAC + SoD, @fasrun/plugin-runtime WASM/container/in-process isolation, and deploy/plugin-runner Helm manifests
 // (SF-9 T001, D-1, R-platform-023.S1, R-platform-023.S2, TC-PLG-003, TC-PLG-004, TC-PLG-005, TC-PLG-007, TC-PLG-009).
 import { createPluginGovernanceRepository, createPluginGovernanceService } from '@fasrun/plugin-governance-backend';
-import { parsePluginManifest } from '@fasrun/plugin-runtime';
+import { createCapabilityRegistry, parsePluginManifest } from '@fasrun/plugin-runtime';
 import { randomBytes } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import type { AddressInfo } from 'node:net';
@@ -129,6 +129,8 @@ describe('SF-9 T001: Plugin Governance HTTP + PostgreSQL RLS + Per-Plugin Runner
       });
     }
 
+    for (const { id: memberId } of [member, teamLead])
+      await dirRepo.addMemberToTeam({ orgId: orgA.id, teamId: team.id, memberId, createdBy: 'sys' });
     const baseAuth = createIdentityAuthProvider({ authzService: authz });
     const tokens = new Map<string, { memberId: string; orgId: string }>([
       ['tok-member', { orgId: orgA.id, memberId: member.id }],
@@ -151,7 +153,23 @@ describe('SF-9 T001: Plugin Governance HTTP + PostgreSQL RLS + Per-Plugin Runner
       ...(baseAuth.authorize ? { authorize: (i) => baseAuth.authorize!(i) } : {}),
     };
 
+    const capabilities = createCapabilityRegistry();
+    const invoked: string[] = [];
+    capabilities.registerCapability({
+      extensionPoint: 'entry.workbench_card',
+      capabilityId: 'quality',
+      contractVersion: '1.0',
+      pluginName: 'acme-sandbox-check',
+      pluginVersion: '1.0.0',
+      invoke: (method, input, ctx) => {
+        invoked.push(method);
+        expect(ctx.orgId).toBe(orgA.id);
+        expect(input).toMatchObject({ teamId: team.id });
+        return Promise.resolve([{ type: 'status', tone: 'success', label: '就绪' }]);
+      },
+    });
     const host = createCoreHost({
+      pluginCapabilities: () => capabilities,
       env: {
         FASRUN_CORE_DATABASE_URL: db.appUrl,
         FASRUN_CORE_INTERNAL_TOKEN: randomBytes(16).toString('hex'),
@@ -174,6 +192,18 @@ describe('SF-9 T001: Plugin Governance HTTP + PostgreSQL RLS + Per-Plugin Runner
       expect(res.statusCode, res.body.slice(0, 300)).toBe(expected);
       return res;
     };
+    const dashboard = (actor: string, write = false) =>
+      host.backend.server.inject({
+        url: '/api/entry/v1/teams/' + team.id + '/dashboard-layout',
+        method: write ? 'PUT' : 'GET',
+        headers: { authorization: 'Bearer tok-' + actor, 'x-fasrun-team-id': team.id },
+        ...(write ? { payload: { layout: [{ id: 'running', wide: true }] } } : {}),
+      });
+    expect((await dashboard('member', true)).statusCode).toBe(403);
+    const saved = await dashboard('lead', true);
+    expect(saved.statusCode, saved.body).toBe(200);
+    expect((await dashboard('lead')).json()).toEqual({ layout: [{ id: 'running', wide: true }] });
+    expect((await dashboard('orgb')).statusCode).toBe(403);
     const getPlugins = async () => (await call('', 'sec')).json<{ items: PluginInstallationRecord[] }>().items;
     const items = await getPlugins();
     expect(items).toHaveLength(6);
@@ -256,6 +286,35 @@ describe('SF-9 T001: Plugin Governance HTTP + PostgreSQL RLS + Per-Plugin Runner
     });
     const manifest = {
       name: 'acme-sandbox-check',
+      capabilities: [
+        {
+          extensionPoint: 'entry.workbench_card',
+          capabilityId: 'quality',
+          methodMap: { read: 'read', check: 'check' },
+        },
+      ],
+      extensions: [
+        {
+          kind: 'workbench_card',
+          id: 'health',
+          requiredPermissions: ['work.view'],
+          card: {
+            title: '检查',
+            dataBinding: { endpoint: '/api/quality', teamScoped: true },
+            sections: [
+              {
+                type: 'actions',
+                items: [
+                  { label: '检查', actionId: 'check', kind: 'invoke_capability', permissionPoint: 'acme.run_check' },
+                ],
+              },
+            ],
+          },
+        },
+      ],
+      settingsSections: [
+        { key: 'team', title: '团队', scope: 'team', fieldKeys: ['severity'], permissionPoint: 'acme.run_check' },
+      ],
       version: '1.0.0',
       publisher: 'acme-inc',
       runtimeMode: 'wasm_sandbox',
@@ -326,6 +385,28 @@ describe('SF-9 T001: Plugin Governance HTTP + PostgreSQL RLS + Per-Plugin Runner
     const { installation } = (await approveRes.json()) as { installation: PluginInstallationRecord };
     expect(installation.status).toBe('installed');
 
+    const card = (actor: string, actionId?: string) =>
+      host.backend.server.inject({
+        url: '/api/governance/v1/plugins/' + installation.id + '/cards/health',
+        method: actionId ? 'POST' : 'GET',
+        headers: { authorization: 'Bearer tok-' + actor, 'x-fasrun-team-id': team.id },
+        ...(actionId ? { payload: { actionId } } : {}),
+      });
+    expect((await card('lead')).statusCode).toBe(403);
+    await call('/' + installation.id + '/lifecycle', 'org', { action: 'enable' });
+    const read = await card('lead');
+    expect(read.statusCode, read.body).toBe(200);
+    expect(read.json()).toMatchObject([{ label: '就绪' }]);
+    expect((await card('lead', 'other')).statusCode).toBe(403);
+    expect((await card('org', 'check')).statusCode).toBe(403);
+    expect((await card('lead', 'check')).statusCode).toBe(200);
+    expect(invoked).toEqual(['read', 'check']);
+    const scopedConfig = '/' + installation.id + '/config';
+    await call(scopedConfig, 'lead', { scopeType: 'team', scopeRefId: team.id, values: { severity: 'high' } });
+    expect((await call(scopedConfig + '?teamId=' + team.id, 'lead')).json()).toMatchObject({
+      effectiveValues: { severity: 'high' },
+    });
+    expect((await call(scopedConfig + '?teamId=' + team.id, 'org')).json()).toMatchObject({ visibleKeys: [] });
     const upgrade = (
       await call(
         '/requests',

@@ -1202,7 +1202,8 @@ it.each(['light', 'dark'] as const)(
         );
       });
       const expected = nav();
-      expect(expected).toHaveLength(9);
+      expect(expected).toHaveLength(10);
+      expect(expected).toContain('governance.nav.admin.plugins');
       expect(expected).toContain('governance.nav.admin.security');
       expect(expected).not.toContain('insight.nav.admin.usage');
       expect(expected).not.toContain('connect.nav.admin.open-access');

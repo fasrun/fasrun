@@ -1,3 +1,4 @@
+import { allowedExtensionSlot } from '@fasrun/frontend-plugin-api';
 import type { TenantData, WorkbenchCard } from './api/portal-api.js';
 import type { ExecutionScope } from './ExecutionScope.js';
 import { isArchivedWork } from '@fasrun/plugin-orchestration-web';
@@ -91,6 +92,11 @@ export function WorkbenchPluginCards({
               <div className="ext-actions">
                 {card.quickLinks.map(({ url, label }, i) => {
                   if (/[\s\\]/u.test(url)) return null;
+                  if (
+                    !card.pluginName.startsWith('fasrun.builtin.') &&
+                    (!/^\/[a-zA-Z0-9_/-]+$/.test(url) || !allowedExtensionSlot({ kind: 'page', path: url }))
+                  )
+                    return null;
                   if (url.startsWith('/') && !url.startsWith('//'))
                     return (
                       <button

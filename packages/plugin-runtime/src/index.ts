@@ -48,3 +48,6 @@ export {
   type WasmSandboxPluginRunner,
   type WasmSandboxRunnerOptions,
 } from './runners/wasm-sandbox-runner.js';
+export * from './dependencies.js';
+export * from './circuit-breaker.js';
+export { validSettings } from './manifest.js';

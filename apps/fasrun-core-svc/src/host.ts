@@ -1,3 +1,6 @@
+import type { PluginInstallationRecord } from '@fasrun/plugin-governance-common';
+import { createCapabilityRegistry, type ExtendedCapabilityRegistry } from '@fasrun/plugin-runtime';
+import { registerCardGateway, checkDependencies, validateManifest } from './plugin-cards.js';
 import { resolveEffectiveEnvTemplateId, resolveWorkEnvironment } from './work-environment.js';
 import type { ExternalContextItem } from '@fasrun/plugin-knowledge-common';
 import { matchesCodeMapExcludedPath } from '@fasrun/plugin-knowledge-backend';
@@ -193,6 +196,7 @@ import {
   publishTodoResolution,
   createUnifiedSearchService,
   mountStatelessMcpRoutes,
+  registerDashboardLayout,
   registerEntryAssistantRoutes,
   registerEntryDocsRoutes,
   registerEntrySearchRoutes,
@@ -469,6 +473,7 @@ export interface CoreHostNodeGrpcConfig {
 }
 
 export interface CoreHostOptions {
+  pluginCapabilities?: (orgId: string) => ExtendedCapabilityRegistry;
   readonly trunkParser?: typeof parseTrunk;
   readonly githubDeviceFetch?: typeof fetch;
   env?: Readonly<Record<string, string | undefined>>;
@@ -2499,7 +2504,64 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
     audit,
   });
   const pluginGovernanceRepo = createPluginGovernanceRepository(governanceDb);
+  const defaultRegistry = createCapabilityRegistry();
+  const registryFor = options.pluginCapabilities ?? (() => defaultRegistry);
+  async function activePluginTeam(orgId: string, id: string) {
+    return (await identityDirectoryRepo.listTeams(orgId)).some((t) => t.id === id && !t.deactivatedAt);
+  }
+  registerDashboardLayout(
+    assembled.server,
+    entryDb,
+    audit,
+    async (req, team, write) =>
+      req.fasrunScope?.teamId === team &&
+      (await activePluginTeam(req.fasrunPrincipal!.orgId, team)) &&
+      (await canViewTeam(req, team)) &&
+      (!write || (await allowedInScope(req, 'automation.manage', team))),
+  );
+  const pluginAccess = async (
+    req: FastifyRequest,
+    item: PluginInstallationRecord,
+    team: string | undefined,
+    point: string,
+  ) => {
+    const principal = req.fasrunPrincipal!;
+    if (principal.serviceScope || (team && !(await activePluginTeam(principal.orgId, team)))) return false;
+    if (point === 'plugin.approve') return allowedInScope(req, 'plugin.approve');
+    if (point === 'automation.manage') return !!team && (await allowedInScope(req, 'automation.manage', team));
+    if (point === 'work.view' && team) return canViewTeam(req, team);
+    const grant = item.grantedPermissions.find((g) => g.permissionCode === point);
+    if (grant) {
+      const roles = await rbacRepo.listActiveRoleAssignments(
+        principal.orgId,
+        principal.memberId ?? principal.principalId,
+      );
+      return roles.some(
+        (r) =>
+          grant.roles.includes(r.roleCode) &&
+          ((r.scopeType === 'organization' && r.scopeRefId === principal.orgId) ||
+            (r.scopeType === 'team' && r.scopeRefId === team)),
+      );
+    }
+    return !!(
+      await wrappedHostAuth?.authorize?.({
+        principal,
+        permission: point,
+        scopeType: team ? 'team' : 'organization',
+        scopeId: team ?? principal.orgId,
+      })
+    )?.allowed;
+  };
+  const cardDeclarations = registerCardGateway(assembled.server, {
+    registry: registryFor,
+    access: pluginAccess,
+    installation: (org, id) => pluginGovernanceRepo.getInstallationById(org, id),
+    audit,
+  });
   const pluginGovernanceService = createPluginGovernanceService({
+    validateManifest,
+    checkDependencies,
+    getHealth: (org, name) => registryFor(org).getPluginHealth(name).state,
     repository: pluginGovernanceRepo,
     withLock: (orgId, key, run) =>
       withOrganizationLock(governanceDb, orgId, key, (db) => run(createPluginGovernanceRepository(db('governance')))),
@@ -2588,8 +2650,9 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
     memberNames: (orgId, ids) => identityDirectoryRepo.memberNames(orgId, ids),
     teamScope: (request) => request.fasrunScope?.teamId,
     visibleTeams: budgetTeams,
-    activePluginTeam: async (orgId, id) =>
-      (await identityDirectoryRepo.listTeams(orgId)).some((t) => t.id === id && !t.deactivatedAt),
+    activePluginTeam,
+    pluginAccess,
+    cardDeclarations,
     canReadPlugins: async (request, mode, target) => {
       const principal = request.fasrunPrincipal!;
       const team = target ?? request.fasrunScope?.teamId;

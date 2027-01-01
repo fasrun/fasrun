@@ -36,6 +36,9 @@ export interface OptionalWorkbenchCardConfig {
   readonly id: string;
   readonly title: string;
   readonly description: string;
+  readonly content?: React.ReactNode;
+  readonly defaultWide?: boolean;
+  readonly minWide?: boolean;
 }
 export const OPTIONAL_WORKBENCH_CARDS: readonly OptionalWorkbenchCardConfig[] = [
   { id: 'running', title: '执行中', description: '正在执行的工作与耗时' },
@@ -158,6 +161,10 @@ export interface WorkbenchHomePageProps {
   readonly memberName?: string;
   readonly memberId?: string;
   readonly onDirtyChange?: ((dirty: boolean) => void) | undefined;
+  readonly teamId?: string | null;
+  readonly teamLayout?: Layout | null;
+  readonly saveTeamLayout?: ((layout: Layout) => Promise<void>) | undefined;
+  readonly extensionCards?: readonly OptionalWorkbenchCardConfig[];
   readonly initialLayout?: Layout | undefined;
   readonly saveLayout?: (layout: Layout) => void;
 }
@@ -759,7 +766,7 @@ function Content({
   }
 }
 
-function readLayout(key: string, memberId: string, orgId: string, defaults: Layout): Layout {
+function readLayout(key: string, memberId: string, orgId: string): Layout | undefined {
   try {
     const storage = window.localStorage;
     let raw = storage.getItem(key);
@@ -773,20 +780,20 @@ function readLayout(key: string, memberId: string, orgId: string, defaults: Layo
         if (previous) raw = storage.getItem(previous);
       }
     }
-    if (!raw) return defaults;
+    if (!raw) return undefined;
     const entries: unknown = JSON.parse(raw);
-    if (!Array.isArray(entries) || entries.length > OPTIONAL_WORKBENCH_CARDS.length) return defaults;
+    if (!Array.isArray(entries) || entries.length > 100) return undefined;
     const seen = new Set<string>();
     const result = [];
     for (const item of entries as unknown[]) {
       if (!item || typeof item !== 'object' || !('id' in item) || typeof item.id !== 'string' || !('wide' in item))
-        return defaults;
+        return undefined;
       if (
         typeof item.wide !== 'boolean' ||
         seen.has(item.id) ||
-        !OPTIONAL_WORKBENCH_CARDS.some((card) => card.id === item.id)
+        (!OPTIONAL_WORKBENCH_CARDS.some((card) => card.id === item.id) && !/^plugin:[\w.:-]{1,173}$/.test(item.id))
       )
-        return defaults;
+        return undefined;
       seen.add(item.id);
       result.push({ id: item.id, wide: item.wide });
     }
@@ -798,13 +805,13 @@ function readLayout(key: string, memberId: string, orgId: string, defaults: Layo
       return overviewLayout;
     return result;
   } catch {
-    return defaults;
+    return undefined;
   }
 }
 
 export function WorkbenchHomePage(props: WorkbenchHomePageProps) {
   const storageKey = props.memberId ? 'fasrun.workbench.layout.v2:' + props.memberId : '';
-  return <HomeLayout key={storageKey} {...props} storageKey={storageKey} />;
+  return <HomeLayout key={JSON.stringify([storageKey, props.teamId])} {...props} storageKey={storageKey} />;
 }
 
 function HomeLayout(props: WorkbenchHomePageProps & { storageKey: string }) {
@@ -812,29 +819,62 @@ function HomeLayout(props: WorkbenchHomePageProps & { storageKey: string }) {
   const msg = messages(locale);
   const { state, memberName, onDirtyChange, initialLayout, saveLayout, onNavigate } = props;
   const defaults = presets[0].layout;
-  const [saved, setSaved] = useState(
-    () =>
-      initialLayout ??
-      (props.memberId ? readLayout(props.storageKey, props.memberId, state.orgId, defaults) : defaults),
+  const [teamDefault, setTeamDefault] = useState(props.teamLayout);
+  const [teamStatus, setTeamStatus] = useState<'saving' | 'saved' | 'error'>();
+  const routes: Record<string, string> = {
+    // Cost stays visible for personal subscription counts. Monetary amounts require a separate grant.
+    machines: '/machines',
+    activity: '/insights/activity',
+    knowledge: '/knowledge',
+    specs: '/specs',
+    connected_repos: '/repos',
+  };
+  const available = [
+    ...OPTIONAL_WORKBENCH_CARDS.filter((c) => !routes[c.id] || props.canNavigate?.(routes[c.id]!) !== false),
+    ...(props.extensionCards ?? []),
+  ];
+  const findCard = (id: string) => available.find((c) => c.id === id);
+  // Never promote a team template or a partially loaded plugin list to a personal preference.
+  const [personal, setSaved] = useState(
+    () => initialLayout ?? (props.memberId ? readLayout(props.storageKey, props.memberId, state.orgId) : undefined),
   );
+  const extensionLayout = (props.extensionCards ?? []).map((c) => ({ id: c.id, wide: !!(c.defaultWide || c.minWide) }));
+  const saved = personal ?? teamDefault ?? [...defaults, ...extensionLayout];
+  useEffect(() => {
+    setTeamDefault(props.teamLayout);
+  }, [props.teamLayout]);
   const { storageKey } = props;
   useEffect(() => {
-    if (!storageKey || initialLayout || saveLayout || saved === defaults) return;
+    if (!storageKey || initialLayout || saveLayout || !personal) return;
     try {
       // Promote a validated legacy layout once, without overwriting later edits.
       if (window.localStorage.getItem(storageKey) === null)
-        window.localStorage.setItem(storageKey, JSON.stringify(saved));
+        window.localStorage.setItem(storageKey, JSON.stringify(personal));
     } catch {
       // Keep the loaded layout usable. Explicit saves report storage failures below.
     }
-  }, [storageKey, saved, initialLayout, saveLayout, defaults]);
+  }, [storageKey, personal, initialLayout, saveLayout]);
   const [saveError, setSaveError] = useState(false);
   const [draft, setDraft] = useState<Layout | null>(null);
   const [catalog, setCatalog] = useState(false);
   const [drag, setDrag] = useState<{ source: string; target: string } | null>(null);
-  const layout = draft ?? saved;
+  const layout = (draft ?? saved)
+    .filter((c) => findCard(c.id))
+    .map((c) => (findCard(c.id)?.minWide ? { ...c, wide: true } : c));
+  const publishTeam = async () => {
+    if (!props.saveTeamLayout || teamStatus === 'saving') return;
+    setTeamStatus('saving');
+    try {
+      await props.saveTeamLayout(layout);
+      setTeamDefault(layout);
+      setTeamStatus('saved');
+    } catch {
+      setTeamStatus('error');
+    }
+  };
   const editing = draft !== null;
   const update = (next: Layout) => {
+    setTeamStatus((previous) => (previous === 'saving' ? previous : undefined));
     setDraft(next);
     onDirtyChange?.(JSON.stringify(next) !== JSON.stringify(saved));
   };
@@ -856,7 +896,11 @@ function HomeLayout(props: WorkbenchHomePageProps & { storageKey: string }) {
     onDirtyChange?.(false);
   };
   const toggle = (id: string) =>
-    update(layout.some((c) => c.id === id) ? layout.filter((c) => c.id !== id) : [...layout, { id, wide: false }]);
+    update(
+      layout.some((c) => c.id === id)
+        ? layout.filter((c) => c.id !== id)
+        : [...layout, { id, wide: !!findCard(id)?.defaultWide }],
+    );
   const move = (from: number, to: number) => {
     const card = layout[from];
     if (!card || !layout[to] || from === to) return;
@@ -1069,7 +1113,7 @@ function HomeLayout(props: WorkbenchHomePageProps & { storageKey: string }) {
                       ? state.works.filter((w) => (id === 'running' ? isRunningWork(w) : w.status === 'completed'))
                           .length
                       : undefined;
-              const title = msg(OPTIONAL_WORKBENCH_CARDS.find((c) => c.id === id)?.title ?? '');
+              const title = msg(findCard(id)?.title ?? '');
               return (
                 <section
                   key={id}
@@ -1175,6 +1219,7 @@ function HomeLayout(props: WorkbenchHomePageProps & { storageKey: string }) {
                       <div className="hb-end hb-row hb-controls">
                         <button
                           type="button"
+                          disabled={!!findCard(id)?.minWide}
                           aria-label={wide ? msg('单列') : msg('全宽')}
                           data-shell-tip={wide ? msg('切换为单列') : msg('切换为全宽')}
                           onClick={() => update(layout.map((c) => (c.id === id ? { id, wide: !wide } : c)))}
@@ -1240,15 +1285,17 @@ function HomeLayout(props: WorkbenchHomePageProps & { storageKey: string }) {
                     )}
                   </div>
                   <div className="hb-card-body" tabIndex={id === 'machines' ? 0 : undefined}>
-                    <Content
-                      id={id}
-                      state={state}
-                      onNavigate={onNavigate}
-                      getRun={props.getRun}
-                      cards={props.cards}
-                      onOpenWork={props.onOpenWork}
-                      canNavigate={props.canNavigate}
-                    />
+                    {findCard(id)?.content ?? (
+                      <Content
+                        id={id}
+                        state={state}
+                        onNavigate={onNavigate}
+                        getRun={props.getRun}
+                        cards={props.cards}
+                        onOpenWork={props.onOpenWork}
+                        canNavigate={props.canNavigate}
+                      />
+                    )}
                   </div>
                 </section>
               );
@@ -1278,7 +1325,7 @@ function HomeLayout(props: WorkbenchHomePageProps & { storageKey: string }) {
                   <strong className="field-label">{msg('「需要你处理」与计数卡')}</strong>
                   <small className="hint-muted hb-end">{msg('固定显示')}</small>
                 </div>
-                {OPTIONAL_WORKBENCH_CARDS.map((c) => {
+                {available.map((c) => {
                   const item = layout.find((item) => item.id === c.id);
                   return (
                     <div className="fr-setting-row" key={c.id}>
@@ -1293,6 +1340,7 @@ function HomeLayout(props: WorkbenchHomePageProps & { storageKey: string }) {
                                 className="btn"
                                 data-size="xs"
                                 key={String(wide)}
+                                disabled={!wide && c.minWide}
                                 aria-pressed={item.wide === wide}
                                 aria-label={msg(c.title) + (wide ? msg('全宽') : msg('单列'))}
                                 onClick={() => update(layout.map((row) => (row.id === c.id ? { ...row, wide } : row)))}
@@ -1318,12 +1366,24 @@ function HomeLayout(props: WorkbenchHomePageProps & { storageKey: string }) {
               </section>
             </div>
             <div className="hb-row hb-submit-bar fr-form-footer">
-              <Button variant="secondary" onClick={() => update(overviewLayout)}>
+              <Button variant="secondary" onClick={() => update([...overviewLayout, ...extensionLayout])}>
                 {msg('显示全部')}
               </Button>
               <Button variant="secondary" onClick={() => update(defaults)}>
                 {msg('恢复默认布局')}
               </Button>
+              {teamDefault && (
+                <Button variant="secondary" onClick={() => update(teamDefault)}>
+                  恢复为团队默认布局
+                </Button>
+              )}
+              {props.saveTeamLayout && (
+                <Button variant="secondary" disabled={teamStatus === 'saving'} onClick={() => void publishTeam()}>
+                  保存为团队默认布局
+                </Button>
+              )}
+              {teamStatus === 'saved' && <span role="status">团队默认布局已更新</span>}
+              {teamStatus === 'error' && <span role="alert">团队默认布局保存失败，请重试。</span>}
               <Button variant="secondary" onClick={() => setCatalog(false)}>
                 {msg('返回排序')}
               </Button>

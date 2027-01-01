@@ -75,3 +75,29 @@ it('accepts the five declarative sections and forbids executable content', () =>
     }).success,
   ).toBe(false);
 });
+
+it('accepts only bounded internal bindings and workbench navigation', () => {
+  const card = { title: '质量', sections: [{ type: 'empty', title: '等待' }], layout: { defaultSpan: 2 } };
+  const binding = (endpoint: string) =>
+    DeclarativeCardSchema.safeParse({ ...card, dataBinding: { endpoint, teamScoped: true, refreshIntervalSec: 30 } })
+      .success;
+  expect(binding('/api/entry/v1/workbench-summary')).toBe(true);
+  for (const url of [
+    '//elsewhere.test/api/a',
+    'https://elsewhere.test',
+    '/api/../admin',
+    '/api/%2e%2e',
+    '/api/admin/x',
+    '/api/test?url=x',
+    '/api/\\bad',
+  ])
+    expect(binding(url)).toBe(false);
+  for (const path of ['/admin/plugins', '//other.org', '/api/test', '/works/%2Fadmin', '/works/../admin']) {
+    expect(
+      DeclarativeSectionSchema.safeParse({
+        type: 'actions',
+        items: [{ kind: 'open_detail', label: '操作', actionId: 'go', path }],
+      }).success,
+    ).toBe(false);
+  }
+});

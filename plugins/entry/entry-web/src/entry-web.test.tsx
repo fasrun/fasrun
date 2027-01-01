@@ -2255,3 +2255,80 @@ describe('治理提议', () => {
     }
   });
 });
+
+it('preserves a personal layout until the team template is explicitly restored and saved', async () => {
+  const saveTeamLayout = vi.fn(),
+    saveLayout = vi.fn();
+  const personal = [{ id: 'running', wide: false }],
+    template = [{ id: 'plugin:acme:feed', wide: true }];
+  const { container, unmount } = renderElement(
+    <WorkbenchHomePage
+      state={buildMainOrgState()}
+      actions={{}}
+      onNavigate={vi.fn()}
+      teamId="t"
+      teamLayout={template}
+      initialLayout={personal}
+      saveTeamLayout={saveTeamLayout}
+      saveLayout={saveLayout}
+      extensionCards={[
+        {
+          id: 'plugin:acme:feed',
+          title: '插件项目',
+          description: '项目状态',
+          minWide: true,
+          content: <strong>动态内容</strong>,
+        },
+      ]}
+    />,
+  );
+  const click = (label: string) =>
+    Array.from(document.querySelectorAll('button'))
+      .find((b) => b.textContent === label)!
+      .click();
+  try {
+    expect(container.textContent).not.toContain('动态内容');
+    act(() => click('编辑卡片'));
+    act(() => click('恢复为团队默认布局'));
+    expect(container.textContent).toContain('动态内容');
+    await act(async () => {
+      click('保存为团队默认布局');
+      await Promise.resolve();
+    });
+    expect(saveTeamLayout).toHaveBeenCalledWith(template);
+    expect(saveLayout).not.toHaveBeenCalled();
+    act(() => click('保存布局'));
+    expect(saveLayout).toHaveBeenCalledWith(template);
+  } finally {
+    unmount();
+  }
+});
+
+it('follows team defaults for new members without creating a personal preference', () => {
+  const memberId = 'new-dashboard-member';
+  const key = 'fasrun.workbench.layout.v2:' + memberId;
+  const show = (teamId: string, id: string) =>
+    renderElement(
+      <WorkbenchHomePage
+        state={buildMainOrgState()}
+        memberId={memberId}
+        actions={{}}
+        onNavigate={vi.fn()}
+        teamId={teamId}
+        teamLayout={[{ id, wide: false }]}
+      />,
+    );
+  for (const [teamId, id] of [
+    ['one', 'machines'],
+    ['two', 'completed'],
+  ] as const) {
+    const { container, unmount } = show(teamId, id);
+    try {
+      expect(container.querySelector('[data-testid="workbench-card-' + id + '"]')).not.toBeNull();
+      expect(container.querySelector('[data-testid="workbench-card-running"]')).toBeNull();
+      expect(localStorage.getItem(key)).toBeNull();
+    } finally {
+      unmount();
+    }
+  }
+});

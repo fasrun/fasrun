@@ -1,3 +1,4 @@
+import type { PluginInstallationRecord } from '@fasrun/plugin-governance-common';
 // Application service for third-party plugin distribution, compatibility check, permission diff,
 // security-review SoD, approval, lifecycle transitions, config hierarchy, and trusted publishers (SF-9 T001, D-1, R-platform-023).
 import { configFields, validateConfig } from './plugin-config.js';
@@ -198,6 +199,13 @@ export interface CreatePluginGovernanceServiceOptions {
   readonly repository: PluginGovernanceRepository;
   readonly audit: AuditService;
   readonly currentFasrunVersion?: string;
+  readonly validateManifest?: (manifest: Readonly<Record<string, unknown>>) => void;
+  readonly checkDependencies?: (
+    installed: readonly PluginInstallationRecord[],
+    manifest: Readonly<Record<string, unknown>>,
+    action: string,
+  ) => void;
+  readonly getHealth?: (orgId: string, name: string) => 'closed' | 'half_open' | 'open';
   readonly withLock?: <T>(
     orgId: string,
     key: string,
@@ -246,6 +254,10 @@ export function createPluginGovernanceService(options: CreatePluginGovernanceSer
     const codes = new Set(extractPermissionCodes(req.manifest));
     if (input.payload.permissionGrants?.some((g) => !codes.has(g.permissionCode)))
       throw new FasrunError(ErrorCodes.VALIDATION_FAILED, '授权点必须来自申请清单');
+    if (input.payload.decision === 'approve') {
+      options.validateManifest?.(req.manifest);
+      options.checkDependencies?.(await repository.listInstallations(input.orgId), req.manifest, req.kind);
+    }
     const decided = await repository.recordApprovalDecision({
       orgId: input.orgId,
       id: req.id,
@@ -342,7 +354,11 @@ export function createPluginGovernanceService(options: CreatePluginGovernanceSer
         repository.listTrustedPublishers(),
       ]);
       const trusted = new Set(publishers.map((p) => p.publisher));
-      return rows.map((row) => ({ ...row, trustedPublisher: trusted.has(row.publisher) }));
+      return rows.map((row) => ({
+        ...row,
+        ...(options.getHealth ? { circuitState: options.getHealth(orgId, row.pluginName) } : {}),
+        trustedPublisher: trusted.has(row.publisher),
+      }));
     },
     listReviewRequests: (orgId) => repository.listReviewRequests(orgId),
     listTrustedPublishers: () => repository.listTrustedPublishers(),
@@ -363,6 +379,7 @@ export function createPluginGovernanceService(options: CreatePluginGovernanceSer
         throw new FasrunError(ErrorCodes.FORBIDDEN, '内置插件和官方发布者标识仅限系统目录使用');
       }
       configFields(input.payload.manifest);
+      options.validateManifest?.(input.payload.manifest);
       if (!isCompatibleRange(currentFasrunVersion, header.fasrunVersionRange)) {
         throw new FasrunError(
           ErrorCodes.VALIDATION_FAILED,
@@ -487,6 +504,13 @@ export function createPluginGovernanceService(options: CreatePluginGovernanceSer
     },
 
     async transitionLifecycle(input) {
+      // Serialize the dependency snapshot and state transition with installation approvals.
+      if (options.withLock) {
+        const { withLock, ...unlocked } = options;
+        return withLock(input.orgId, 'plugin-approval', (repo) =>
+          createPluginGovernanceService({ ...unlocked, repository: repo }).transitionLifecycle(input),
+        );
+      }
       const existing = await repository.getInstallationById(input.orgId, input.installationId);
       if (!existing) {
         throw new FasrunError(ErrorCodes.NOT_FOUND, `Plugin installation "${input.installationId}" not found`, {
@@ -535,6 +559,7 @@ export function createPluginGovernanceService(options: CreatePluginGovernanceSer
           )
           .sort((a, b) => Date.parse(b.approvedAt!) - Date.parse(a.approvedAt!))[0];
         if (!prior) throw new FasrunError(ErrorCodes.CONFLICT, '找不到上一版本的已批准清单');
+        options.checkDependencies?.(await repository.listInstallations(input.orgId), prior.manifest, 'rollback');
         const grants = new Set(extractPermissionCodes(prior.manifest));
         const rolled = await repository.upsertInstallation({
           orgId: input.orgId,
@@ -569,6 +594,11 @@ export function createPluginGovernanceService(options: CreatePluginGovernanceSer
         disable: 'disabled',
         uninstall: 'uninstalled',
       };
+      options.checkDependencies?.(
+        await repository.listInstallations(input.orgId),
+        existing.manifest,
+        input.payload.action,
+      );
       const targetStatus = statusMap[input.payload.action];
       const updated = (await repository.updateInstallationStatus({
         orgId: input.orgId,
@@ -629,7 +659,7 @@ export function createPluginGovernanceService(options: CreatePluginGovernanceSer
           if (item && typeof item === 'object') {
             const f = item as Record<string, unknown>;
             if (typeof f['key'] === 'string') {
-              overridableMap.set(f['key'], f['overridable'] !== false);
+              overridableMap.set(f['key'], f['overridable'] === true);
               if (f['defaultValue'] !== undefined) effective[f['key']] = f['defaultValue'];
             }
           }

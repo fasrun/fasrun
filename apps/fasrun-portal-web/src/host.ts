@@ -38,6 +38,8 @@ const FORWARDED_REQUEST_HEADERS = [
   'last-event-id',
   'x-fasrun-org-id',
   'x-fasrun-team-id',
+  'x-fasrun-locale',
+  'x-fasrun-time-zone',
   'x-request-id',
 ] as const;
 

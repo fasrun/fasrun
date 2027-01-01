@@ -104,3 +104,4 @@ export { entryPlugin as default, entryPlugin } from './starter/plugin.js';
 
 export * from './application/email-templates.js';
 export { sendMail } from './infrastructure/email-transport.js';
+export { registerDashboardLayout } from './application/dashboard-layout.js';

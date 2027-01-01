@@ -1721,3 +1721,17 @@
     padding: 12px;
   }
 }
+.ext-inheritance {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 128px), 1fr));
+  gap: var(--fasrun-space-2);
+  padding: var(--fasrun-space-3);
+  background: var(--fasrun-bg-subtle);
+  color: var(--fasrun-color-text-secondary);
+  border-radius: var(--fasrun-radius-sm);
+}
+.ext-inheritance strong {
+  display: block;
+  overflow-wrap: anywhere;
+  color: var(--fasrun-color-text-primary);
+}

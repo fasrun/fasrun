@@ -113,6 +113,7 @@ export interface PluginDeprecationNotice {
 }
 
 export interface PluginInstallationRecord {
+  readonly circuitState?: 'closed' | 'half_open' | 'open';
   readonly trustedPublisher?: boolean;
   readonly id: string;
   readonly orgId: string;

@@ -1,3 +1,4 @@
+import { DependencyGraph } from './dependencies.js';
 // Plugin lifecycle manager: install/enable/start/stop/disable/uninstall round-trip, hook timeouts,
 // failure state preservation + audit, and atomic upgrade with automatic rollback & additive config/permission merge (SF-9 T001, D-1, R-platform-023.S2, TC-PLG-004, TC-PLG-005).
 import type {
@@ -46,6 +47,7 @@ export interface PluginLifecycleManagerOptions {
 }
 
 export interface PluginLifecycleManager {
+  startAll(pluginNames?: readonly string[], requestId?: string): Promise<ManagedPluginRecord[]>;
   getState(pluginName: string): ManagedPluginRecord | undefined;
   install(bundle: InstalledPluginBundle, requestId?: string): Promise<ManagedPluginRecord>;
   enable(pluginName: string, requestId?: string): Promise<ManagedPluginRecord>;
@@ -127,6 +129,18 @@ export function createPluginLifecycleManager(options: PluginLifecycleManagerOpti
   const hookTimeoutMs = options.hookTimeoutMs ?? 2_000;
   const entries = new Map<string, InternalEntry>();
 
+  const graph = (candidate?: PluginManifest) =>
+    new DependencyGraph([
+      ...Array.from(entries.values(), (e) => ({ ...e.bundle.manifest, state: e.state })),
+      ...(candidate ? [candidate] : []),
+    ]);
+  const validate = (candidate: PluginManifest) =>
+    graph(candidate).order([
+      candidate.name,
+      ...Array.from(entries.values())
+        .filter((e) => e.state === 'running' || e.state === 'enabled')
+        .map((e) => e.bundle.manifest.name),
+    ]);
   const snapshot = (entry: InternalEntry): ManagedPluginRecord => ({
     pluginName: entry.bundle.manifest.name,
     version: entry.bundle.manifest.version,
@@ -178,12 +192,24 @@ export function createPluginLifecycleManager(options: PluginLifecycleManagerOpti
   };
 
   return {
+    async startAll(names, requestId) {
+      const result: ManagedPluginRecord[] = [];
+      for (const name of graph().order(names ? [...names] : undefined)) {
+        const e = requireEntry(name);
+        if (e.state !== 'running') {
+          if (e.state !== 'enabled') await this.enable(name, requestId);
+          result.push(await this.start(name, requestId));
+        } else result.push(snapshot(e));
+      }
+      return result;
+    },
     getState(pluginName) {
       const entry = entries.get(pluginName);
       return entry ? snapshot(entry) : undefined;
     },
 
     async install(bundle, requestId = newId('req')) {
+      validate(bundle.manifest);
       const ctx: PluginLifecycleContext = { orgId, requestId, services, toVersion: bundle.manifest.version };
       try {
         await invokeHook(bundle, 'install', ctx);
@@ -215,6 +241,7 @@ export function createPluginLifecycleManager(options: PluginLifecycleManagerOpti
 
     async enable(pluginName, requestId = newId('req')) {
       const entry = requireEntry(pluginName);
+      graph().order([pluginName]);
       const prevState = entry.state;
       try {
         await invokeHook(entry.bundle, 'enable', makeHookContext(entry, requestId));
@@ -241,6 +268,7 @@ export function createPluginLifecycleManager(options: PluginLifecycleManagerOpti
 
     async start(pluginName, requestId = newId('req')) {
       const entry = requireEntry(pluginName);
+      graph().order([pluginName]);
       const prevState = entry.state;
       try {
         await invokeHook(entry.bundle, 'start', makeHookContext(entry, requestId));
@@ -266,6 +294,7 @@ export function createPluginLifecycleManager(options: PluginLifecycleManagerOpti
 
     async stop(pluginName, requestId = newId('req')) {
       const entry = requireEntry(pluginName);
+      graph().guardRemoval(pluginName);
       const prevState = entry.state;
       try {
         await invokeHook(entry.bundle, 'stop', makeHookContext(entry, requestId));
@@ -291,6 +320,7 @@ export function createPluginLifecycleManager(options: PluginLifecycleManagerOpti
 
     async disable(pluginName, requestId = newId('req')) {
       const entry = requireEntry(pluginName);
+      graph().guardRemoval(pluginName);
       const prevState = entry.state;
       try {
         await invokeHook(entry.bundle, 'disable', makeHookContext(entry, requestId));
@@ -317,6 +347,7 @@ export function createPluginLifecycleManager(options: PluginLifecycleManagerOpti
 
     async uninstall(pluginName, requestId = newId('req')) {
       const entry = requireEntry(pluginName);
+      graph().guardRemoval(pluginName);
       const prevState = entry.state;
       try {
         await invokeHook(entry.bundle, 'uninstall', makeHookContext(entry, requestId));
@@ -346,6 +377,7 @@ export function createPluginLifecycleManager(options: PluginLifecycleManagerOpti
 
     async upgrade(pluginName, nextBundle, requestId = newId('req')) {
       const entry = requireEntry(pluginName);
+      validate(nextBundle.manifest);
       const previousBundle = entry.bundle;
       const previousConfig = { ...entry.configValues };
       const previousPermissions = new Set(entry.grantedPermissionPoints);

@@ -39,7 +39,16 @@ export function sameAdminAccess(previous: PortalAuthSession, current: PortalAuth
 }
 
 const teamOnly = ['execution-policy', 'proactive', 'merge-rules'];
-export const teamPages = ['info', 'permissions', 'members', 'user-groups', 'security-policies', ...teamOnly, 'budgets'];
+export const teamPages = [
+  'info',
+  'plugins',
+  'permissions',
+  'members',
+  'user-groups',
+  'security-policies',
+  ...teamOnly,
+  'budgets',
+];
 export const orgPages = [
   'execution-governance',
   'organization',
@@ -267,7 +276,12 @@ export function navigationPermissions(grants: Iterable<string>, roles: readonly 
     keys.add('dispatch.view');
     keys.add('node.view');
   }
-  if (keys.has('plugin.approve') || keys.has('plugin.security_review') || keys.has('plugin.request'))
+  if (
+    (team && keys.has('automation.manage')) ||
+    keys.has('plugin.approve') ||
+    keys.has('plugin.security_review') ||
+    keys.has('plugin.request')
+  )
     keys.add('plugin.view');
   if (keys.has('env_template.manage') || keys.has('member.manage')) keys.add('env_template.view');
   return keys;

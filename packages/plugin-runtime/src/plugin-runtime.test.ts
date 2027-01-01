@@ -644,3 +644,87 @@ describe('SF-9 T001 @fasrun/plugin-runtime (R-platform-023)', () => {
     ).toThrow(/single-major-version transition window/i);
   });
 });
+it('orders installed dependencies and guards active consumers and manifest scopes', async () => {
+  const orgId = newId('org'),
+    base = makeManifest('in_process', { name: 'base' });
+  const host = createPluginTestHost({ manifest: base, activeOrgId: orgId });
+  const manager = createPluginLifecycleManager({
+    orgId,
+    registry: createCapabilityRegistry(),
+    services: host.services,
+  });
+  const bundle = (name: string, pluginDependencies: Record<string, string> = {}) => {
+    const manifest = { ...base, name, pluginDependencies, capabilities: [] };
+    return {
+      manifest,
+      hooks: {},
+      runner: createInProcessPluginRunner({ manifest, services: host.services, builtin: true, methods: {} }),
+    };
+  };
+  await expect(manager.install(bundle('app', { base: '^1' }))).rejects.toThrow();
+  await manager.install(bundle('base'));
+  await expect(manager.install(bundle('app', { base: '^2' }))).rejects.toThrow();
+  await manager.install(bundle('app', { base: '~1.0.0' }));
+  await expect(manager.upgrade('base', bundle('base', { app: '*' }))).rejects.toThrow(/循环/);
+  expect((await manager.startAll(['app'])).map((r) => r.pluginName)).toEqual(['base', 'app']);
+  for (const op of ['disable', 'stop', 'uninstall'] as const)
+    await expect(manager[op]('base')).rejects.toMatchObject({
+      platformCode: 'FASRUN_CONFLICT',
+      details: { blocked: ['app'] },
+    });
+  const section = {
+    key: 'limits',
+    title: 'Limits',
+    scope: 'team',
+    permissionPoint: 'demo.run',
+    fieldKeys: ['threshold'],
+  };
+  expect(parsePluginManifest({ ...base, settingsSections: [section] }).settingsSections).toHaveLength(1);
+  expect(() => parsePluginManifest({ ...base, settingsSections: [{ ...section, fieldKeys: ['oops'] }] })).toThrow();
+  expect(() => parsePluginManifest({ ...base, pluginDependencies: { bad: ' ' } })).toThrow();
+});
+it('isolates a failing plugin, permits one probe and closes after recovery', async () => {
+  let time = 0,
+    calls = 0;
+  const registry = createCapabilityRegistry({ now: () => time });
+  registry.registerCapability({
+    pluginName: 'demo',
+    capabilityId: 'check',
+    extensionPoint: 'example',
+    pluginVersion: '1.0.0',
+    contractVersion: '1.0',
+    invoke: () => {
+      if (++calls <= 5) return Promise.reject(Error('private'));
+      return Promise.resolve(true);
+    },
+  });
+  const invoke = () => registry.invokeCapability('example', 'check', 'run', {}, makeInvocationContext(newId('org')));
+  for (let i = 0; i < 5; i++) await expect(invoke()).rejects.toThrow();
+  expect(registry.getPluginHealth('demo').state).toBe('open');
+  await expect(invoke()).rejects.toMatchObject({ details: { problemCode: 'plugin.circuit_open' } });
+  time += 30000;
+  expect(registry.getPluginHealth('demo').state).toBe('half_open');
+  const probe = invoke();
+  await expect(invoke()).rejects.toThrow(/暂时/);
+  await probe;
+  expect(registry.getPluginHealth('demo').state).toBe('closed');
+  expect(calls).toBe(6);
+});
+
+it('counts timed out calls without affecting a different plugin', async () => {
+  const registry = createCapabilityRegistry({ failureThreshold: 1, timeoutMs: 10 });
+  for (const name of ['stuck', 'fast'])
+    registry.registerCapability({
+      pluginName: name,
+      capabilityId: name,
+      extensionPoint: 'example',
+      pluginVersion: '1.0.0',
+      contractVersion: '1.0',
+      invoke: () => (name === 'stuck' ? new Promise<never>(() => {}) : Promise.resolve('ok')),
+    });
+  const invoke = (id: string) =>
+    registry.invokeCapability('example', id, 'run', {}, makeInvocationContext(newId('org')));
+  await expect(invoke('stuck')).rejects.toMatchObject({ details: { problemCode: 'plugin.timeout' } });
+  expect(registry.getPluginHealth('stuck').state).toBe('open');
+  await expect(invoke('fast')).resolves.toBe('ok');
+});

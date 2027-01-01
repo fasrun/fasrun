@@ -1,3 +1,5 @@
+import type { CardRequest } from '@fasrun/frontend-app';
+import type { DeclarativeCard } from '@fasrun/frontend-plugin-api';
 import { permissionTeams } from '../../config-scope.js';
 import type {
   TeamExecutionPolicyResponse,
@@ -587,7 +589,60 @@ interface Proposal extends Omit<Policy, 'status'> {
 }
 type ChangeProposal = NonNullable<KnowledgeWebStateSnapshot['changeProposals']>[number] & { proposedByName?: string };
 const pluginsUrl = '/api/governance/v1/plugins';
+type DashboardLayout = readonly { id: string; wide: boolean }[];
+const layoutUrl = (teamId: string) => entry + 'teams/' + encodeURIComponent(teamId) + '/dashboard-layout';
+export function dashboardApi(session: PortalAuthSession) {
+  const headers = { ...scopeHeaders(session, 'workbench'), 'x-fasrun-workbench-team': session.teamId ?? 'all' };
+  const scoped = scopedRequest(headers);
+  return {
+    async save(this: void, layout: DashboardLayout) {
+      if (!session.teamId) throw Error('请选择团队');
+      await scoped(layoutUrl(session.teamId), undefined, { layout }, undefined, 'PUT');
+    },
+    bind(item: WorkbenchCard) {
+      const id = item.installationId!;
+      const key = item.id.slice(id.length + 1);
+      const url = pluginsUrl + '/' + encodeURIComponent(id) + '/cards/' + encodeURIComponent(key);
+      function gateway(ctx: CardRequest) {
+        if (
+          !/^[-\w.]+$/.test(key) ||
+          key === '.' ||
+          key === '..' ||
+          ctx.orgId !== session.orgId ||
+          (ctx.activeTeamId && ctx.activeTeamId !== session.teamId)
+        )
+          throw Error(scopeChangedMessage);
+        return scopedRequest({ ...headers, 'x-fasrun-locale': ctx.locale, 'x-fasrun-time-zone': ctx.timeZone });
+      }
+      return {
+        async read(endpoint: string, ctx: CardRequest, signal: AbortSignal) {
+          const call = gateway(ctx);
+          // Only this host-owned projection bypasses capability dispatch. Never fetch a supplied URL.
+          if (endpoint === entry + 'workbench-summary') {
+            const stats = await loadWorkbenchSummary(session, signal, false, call);
+            if (!sameScope(session, stats)) throw Error(scopeChangedMessage);
+            return [
+              {
+                type: 'metrics',
+                items: [
+                  { label: '活跃工作', value: stats.activeWorks },
+                  { label: '待处理', value: stats.pendingTodos },
+                  { label: '在线节点', value: stats.onlineNodes },
+                ],
+              },
+            ];
+          }
+          return call(url, signal);
+        },
+        invoke: (actionId: string, ctx: CardRequest) => gateway(ctx)(url, undefined, { actionId }),
+      };
+    },
+  };
+}
 export interface WorkbenchCard {
+  installationId?: string;
+  card?: DeclarativeCard;
+  actionPermissions?: readonly string[];
   id: string;
   pluginName: string;
   title: string;
@@ -1402,6 +1457,7 @@ const createPortalApi = (request: ReturnType<typeof scopedRequest>) => ({
       policyQueue,
       pluginRequests,
       pluginCards,
+      teamLayout,
     ] = await Promise.all([
       path === '/admin/integrations' && permissions.has('integration.manage')
         ? get<Options>(knowledge + 'repo-settings').catch(() => undefined)
@@ -1499,6 +1555,11 @@ const createPortalApi = (request: ReturnType<typeof scopedRequest>) => ({
         path === '/todos' && (permissions.has('plugin.approve') || permissions.has('plugin.security_review')),
       ),
       list<WorkbenchCard>(pluginsUrl + '/workbench-cards', home && view).catch(() => null),
+      home && view && session.teamId
+        ? get<{ layout: DashboardLayout | null }>(layoutUrl(session.teamId))
+            .then((r) => r.layout)
+            .catch(() => undefined)
+        : undefined,
     ]);
     const proposals = policyQueue?.items ?? [];
     const securityTeams = policyQueue?.teams ?? scopes.adminScopes.find((o) => o.orgId === session.orgId)?.teams ?? [];
@@ -1525,6 +1586,7 @@ const createPortalApi = (request: ReturnType<typeof scopedRequest>) => ({
           }
         : {}),
       pluginCards,
+      teamLayout,
       canEditSharedKnowledge: effectivePermissions(session, orgAccess ?? access).has('knowledge.edit'),
       admin: await adminData(session, path, permissions, get, (url, body, method) =>
         request(url, undefined, body, undefined, method),

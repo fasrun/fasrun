@@ -447,6 +447,8 @@ describe('TC-PLG-007 PluginGovernanceService SoD, trusted publishers, config hie
       prefix: '/api/v1/governance',
       pluginGovernanceService: svc,
       canReadPlugins: () => Promise.resolve(true),
+      pluginAccess: (req, _item, _team, point) =>
+        Promise.resolve(point === 'plugin.approve' && req.fasrunPrincipal?.memberId === 'mem_orgadmin'),
       activePluginTeam: () => Promise.resolve(true),
     });
     await app.ready();
@@ -523,6 +525,15 @@ describe('TC-PLG-007 PluginGovernanceService SoD, trusted publishers, config hie
       const listInst = await app.inject({ method: 'GET', url: '/api/v1/governance/plugins' });
       expect(listInst.statusCode).toBe(200);
 
+      const admin = activeActor;
+      activeActor = { orgId, principalId: 'mem_lead', memberId: 'mem_lead' };
+      const denied = await app.inject({
+        method: 'PUT',
+        url: `/api/v1/governance/plugins/${instId}/config`,
+        payload: { scopeType: 'organization', scopeRefId: orgId, values: { endpoint: 'https://deny.test' } },
+      });
+      expect(denied.statusCode).toBe(403);
+      activeActor = admin;
       // Config upsert & effective resolution
       const putCfg = await app.inject({
         method: 'PUT',

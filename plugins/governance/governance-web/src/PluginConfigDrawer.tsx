@@ -9,7 +9,11 @@ import type {
 } from '@fasrun/plugin-governance-common';
 import type { AdminPluginsPageProps } from './AdminPluginsPage.js';
 
-export type ConfigResult = { records: PluginConfigRecord[]; effectiveValues: Record<string, unknown> };
+export type ConfigResult = {
+  visibleKeys?: string[];
+  records: PluginConfigRecord[];
+  effectiveValues: Record<string, unknown>;
+};
 interface Field {
   key: string;
   description?: string;
@@ -29,13 +33,16 @@ export function PluginConfigDrawer({
   teams = [],
   syncTeams = [],
   canApprove,
+  teamScope,
+  canEditTeam,
+  permissions,
   onNavigate,
   notify,
 }: AdminPluginsPageProps & { item: PluginInstallationRecord; onClose: () => void }) {
   const [scope, setScope] = useState<UpsertPluginConfigInput['scopeType']>(
-    !canApprove && syncTeams.length ? 'team' : 'organization',
+    teamScope || (!canApprove && syncTeams.length) ? 'team' : 'organization',
   );
-  const [team, setTeam] = useState(syncTeams[0]?.teamId ?? teams[0]?.teamId ?? '');
+  const [team, setTeam] = useState(teamScope ?? syncTeams[0]?.teamId ?? teams[0]?.teamId ?? '');
   const [project, setProject] = useState('');
   const [draft, setDraft] = useState<Record<string, unknown>>({});
   const [refs, setRefs] = useState<GatewayRef[]>([]);
@@ -47,6 +54,32 @@ export function PluginConfigDrawer({
   const [reload, refresh] = useState(0);
   const ref = scope === 'organization' ? orgId : scope === 'team' ? team : project.trim();
   const fields = (item.manifest['configSchema'] ?? []) as Field[];
+  const sections = (item.manifest.settingsSections ?? []) as {
+    key: string;
+    scope: string;
+    title: string;
+    fieldKeys: string[];
+    description?: string;
+    permissionPoint?: string;
+  }[];
+  const groups = sections.length
+    ? sections.filter(
+        (s) =>
+          s.scope === scope &&
+          (!s.permissionPoint ||
+            (config?.visibleKeys
+              ? s.fieldKeys.some((k) => config.visibleKeys!.includes(k))
+              : permissions?.has(s.permissionPoint))),
+      )
+    : [{ key: 'default', title: '', fieldKeys: fields.map((f) => f.key), description: '' }];
+  const canSave = teamScope ? scope === 'team' && canEditTeam : canApprove;
+  const writable = (f: Field) =>
+    canSave &&
+    (scope === 'organization' || f.overridable === true) &&
+    (!f.scopes || f.scopes.includes(scope)) &&
+    groups.some((g) => g.fieldKeys.includes(f.key)) &&
+    (!config?.visibleKeys || config.visibleKeys.includes(f.key));
+  const orgDefaults = config?.records.find((r) => r.scopeType === 'organization')?.values;
   const hasSecrets = fields.some((f) => f.type === 'secret' || f.secret);
   const catalog = item.pluginName === 'fasrun.builtin.service-catalog';
   const domains = (item.manifest['permissions'] as { outboundDomains?: string[] } | undefined)?.outboundDomains ?? [];
@@ -123,7 +156,7 @@ export function PluginConfigDrawer({
     };
   }, [item.id, api, scope, team, ref, reload]);
   async function save() {
-    if (!ref || !api || !canApprove || !config || busy) return;
+    if (!ref || !api || !canSave || !config || busy) return;
     if (
       fields.some(
         (f) =>
@@ -138,7 +171,13 @@ export function PluginConfigDrawer({
     setBusy(true);
     setError('');
     try {
-      await api.save(item.id, { scopeType: scope, scopeRefId: ref, values: draft });
+      await api.save(item.id, {
+        scopeType: scope,
+        scopeRefId: ref,
+        values: Object.fromEntries(
+          fields.filter((f) => writable(f) && Object.hasOwn(draft, f.key)).map((f) => [f.key, draft[f.key]]),
+        ),
+      });
       notify?.('插件配置已保存');
       refresh((n) => n + 1);
     } catch (e) {
@@ -162,16 +201,20 @@ export function PluginConfigDrawer({
         ))}
         <label>
           配置层级
-          <select disabled={busy} value={scope} onChange={(e) => setScope(e.target.value as typeof scope)}>
+          <select
+            disabled={busy || !!teamScope}
+            value={scope}
+            onChange={(e) => setScope(e.target.value as typeof scope)}
+          >
             <option value="organization">组织级默认</option>
             <option value="team">团队级覆盖</option>
-            <option value="project">项目级覆盖</option>
+            {!sections.length && <option value="project">项目级覆盖</option>}
           </select>
         </label>
         {scope !== 'organization' && (
           <label>
             团队
-            <select disabled={busy} value={team} onChange={(e) => setTeam(e.target.value)}>
+            <select disabled={busy || !!teamScope} value={team} onChange={(e) => setTeam(e.target.value)}>
               {teams.map((t) => (
                 <option key={t.teamId} value={t.teamId}>
                   {t.name}
@@ -194,103 +237,145 @@ export function PluginConfigDrawer({
           <Loading label="正在读取配置…" />
         ) : null}
         {config &&
-          fields.map((f) => {
-            const value = draft[f.key] ?? config.effectiveValues[f.key] ?? f.defaultValue ?? '';
-            const valueText = typeof value === 'string' || typeof value === 'number' ? String(value) : '';
-            const update = (next: unknown) => setDraft((old) => ({ ...old, [f.key]: next }));
-            const editable =
-              canApprove &&
-              !busy &&
-              (scope === 'organization' || f.overridable !== false) &&
-              (!f.scopes || f.scopes.includes(scope));
-            const secret = f.type === 'secret' || f.secret;
-            const props = { 'aria-label': f.key, disabled: !editable };
-            return (
-              <div key={f.key}>
-                <label>
-                  {f.description ?? f.key} · {f.key}
-                  {f.type === 'boolean' ? (
-                    <input
-                      {...props}
-                      type="checkbox"
-                      checked={value === true}
-                      onChange={(e) => update(e.target.checked)}
-                    />
-                  ) : f.enumValues ? (
-                    <select {...props} value={valueText} onChange={(e) => update(e.target.value)}>
-                      {f.enumValues.map((v) => (
-                        <option key={v}>{v}</option>
-                      ))}
-                    </select>
-                  ) : f.key === 'quickLinks' || f.type === 'string_array' ? (
-                    <Textarea
-                      clearable
-                      {...props}
-                      rows={4}
-                      value={Array.isArray(value) ? value.join('\n') : valueText}
-                      onChange={(e) => update(f.type === 'string_array' ? e.target.value.split('\n') : e.target.value)}
-                    />
-                  ) : (
-                    <input
-                      {...props}
-                      type={f.type === 'number' ? 'number' : 'text'}
-                      autoComplete="off"
-                      maxLength={f.maxLength}
-                      value={valueText}
-                      onChange={(e) =>
-                        update(f.type === 'number' && e.target.value ? Number(e.target.value) : e.target.value)
-                      }
-                    />
-                  )}
-                </label>
-                {secret && api?.listSecrets && (
-                  <PluginSecretField
-                    name={f.key}
-                    value={valueText}
-                    domains={domains}
-                    refs={refs}
-                    register={api.registerSecret}
-                    disabled={!editable}
-                    onSelect={update}
-                    onRegistered={(r) => {
-                      setRefs((previous) => [r, ...previous.filter((p) => p.secretRef !== r.secretRef)]);
-                      update(r.secretRef);
-                    }}
-                  />
-                )}
-                {secret && (
-                  <small>
-                    仅填接入网关凭据引用名（secretRef），插件侧零明文。
-                    <button type="button" className="ext-link" onClick={() => onNavigate?.('/admin/integrations')}>
-                      前往系统集成管理网关凭据 ↗
-                    </button>
-                  </small>
-                )}
-                {scope !== 'organization' && (
-                  <small>
-                    {Object.hasOwn(draft, f.key) ? (
-                      editable ? (
-                        <button
-                          className="ext-link"
-                          onClick={() => {
-                            const next = { ...draft };
-                            delete next[f.key];
-                            setDraft(next);
-                          }}
-                        >
-                          恢复继承
-                        </button>
+          groups.map((group) => (
+            <section key={group.key}>
+              {group.title && <h3>{group.title}</h3>}
+              {group.description && <p>{group.description}</p>}
+              {group.fieldKeys.map((key) => {
+                const f = fields.find((v) => v.key === key);
+                if (!f || (config.visibleKeys && !config.visibleKeys.includes(key))) return null;
+                const secret = f.type === 'secret' || f.secret;
+                const base = orgDefaults?.[key] ?? f.defaultValue;
+                const override = Object.hasOwn(draft, key) && f.overridable === true;
+                const value =
+                  scope === 'team'
+                    ? override
+                      ? draft[key]
+                      : base
+                    : (draft[key] ?? config.effectiveValues[key] ?? f.defaultValue ?? '');
+                const show = (v: unknown) => {
+                  if (v === undefined || v === null || v === '') return '未设置';
+                  if (secret) return '已配置';
+                  if (Array.isArray(v)) return v.join('、');
+                  return typeof v === 'string' || typeof v === 'number' || typeof v === 'boolean'
+                    ? String(v)
+                    : '已设置';
+                };
+                const valueText = typeof value === 'string' || typeof value === 'number' ? String(value) : '';
+                const update = (next: unknown) => setDraft((old) => ({ ...old, [f.key]: next }));
+                const editable = writable(f) && !busy;
+                const props = { 'aria-label': f.key, disabled: !editable };
+                return (
+                  <div key={f.key}>
+                    <label>
+                      {f.description ?? f.key} · {f.key}
+                      {f.type === 'boolean' ? (
+                        <input
+                          {...props}
+                          type="checkbox"
+                          checked={value === true}
+                          onChange={(e) => update(e.target.checked)}
+                        />
+                      ) : f.enumValues ? (
+                        <select {...props} value={valueText} onChange={(e) => update(e.target.value)}>
+                          {f.enumValues.map((v) => (
+                            <option key={v}>{v}</option>
+                          ))}
+                        </select>
+                      ) : f.key === 'quickLinks' || f.type === 'string_array' ? (
+                        <Textarea
+                          clearable
+                          {...props}
+                          rows={4}
+                          value={Array.isArray(value) ? value.join('\n') : valueText}
+                          onChange={(e) =>
+                            update(f.type === 'string_array' ? e.target.value.split('\n') : e.target.value)
+                          }
+                        />
                       ) : (
-                        '本级覆盖'
-                      )
-                    ) : (
-                      '继承上级'
+                        <input
+                          {...props}
+                          type={secret ? 'password' : f.type === 'number' ? 'number' : 'text'}
+                          autoComplete="off"
+                          maxLength={f.maxLength}
+                          value={
+                            secret &&
+                            (!Object.hasOwn(draft, f.key) || config.records.some((r) => r.values[key] === value))
+                              ? ''
+                              : valueText
+                          }
+                          onChange={(e) =>
+                            update(f.type === 'number' && e.target.value ? Number(e.target.value) : e.target.value)
+                          }
+                        />
+                      )}
+                    </label>
+                    {secret && api?.listSecrets && (
+                      <PluginSecretField
+                        name={f.key}
+                        value={valueText}
+                        domains={domains}
+                        refs={refs}
+                        register={api.registerSecret}
+                        disabled={!editable}
+                        onSelect={update}
+                        onRegistered={(r) => {
+                          setRefs((previous) => [r, ...previous.filter((p) => p.secretRef !== r.secretRef)]);
+                          update(r.secretRef);
+                        }}
+                      />
                     )}
-                  </small>
-                )}
-              </div>
-            );
-          })}
+                    {secret && (
+                      <small>
+                        仅填接入网关凭据引用名（secretRef），插件侧零明文。
+                        <button type="button" className="ext-link" onClick={() => onNavigate?.('/admin/integrations')}>
+                          前往系统集成管理网关凭据 ↗
+                        </button>
+                      </small>
+                    )}
+                    {scope === 'team' && (
+                      <div className="ext-inheritance">
+                        <span>
+                          组织默认值<strong>{show(base)}</strong>
+                        </span>
+                        <span>
+                          本团队覆写
+                          <strong>
+                            {f.overridable !== true ? '继承自组织 · 只读' : override ? show(draft[key]) : '未覆写'}
+                          </strong>
+                        </span>
+                        <span>
+                          当前生效值<strong>{show(value)}</strong>
+                        </span>
+                      </div>
+                    )}
+                    {scope !== 'organization' && (
+                      <small>
+                        {Object.hasOwn(draft, f.key) ? (
+                          editable ? (
+                            <button
+                              className="ext-link"
+                              onClick={() => {
+                                const next = { ...draft };
+                                delete next[f.key];
+                                setDraft(next);
+                              }}
+                            >
+                              {scope === 'team' ? '恢复继承组织默认' : '恢复继承'}
+                            </button>
+                          ) : (
+                            '本级覆盖'
+                          )
+                        ) : (
+                          '继承上级'
+                        )}
+                      </small>
+                    )}
+                  </div>
+                );
+              })}
+            </section>
+          ))}
         {config &&
           (canApprove || (scope !== 'organization' && syncTeams.some((t) => t.teamId === team))) &&
           (api?.test || api?.sync) &&
@@ -316,7 +401,7 @@ export function PluginConfigDrawer({
               {result && <div role="status">{result}</div>}
             </>
           )}
-        {config && canApprove && fields.length > 0 && (
+        {config && fields.some(writable) && (
           <Button variant="primary" disabled={busy} onClick={() => void save()}>
             保存配置
           </Button>

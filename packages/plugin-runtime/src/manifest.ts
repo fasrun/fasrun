@@ -9,6 +9,7 @@ import {
   type PluginPermissionsDeclaration,
 } from '@fasrun/backend-plugin-api';
 import { ErrorCodes, FasrunError } from '@fasrun/contracts-core';
+import { validRange } from 'semver';
 import { z } from 'zod';
 
 const SEMVER_RE = /^(\d+)\.(\d+)\.(\d+)(?:-[0-9A-Za-z.-]+)?$/;
@@ -81,6 +82,52 @@ export const PluginIntegrityDeclarationSchema = z
   })
   .strict();
 
+const pluginName = z
+  .string()
+  .regex(/^(?:fasrun\.builtin\.)?[a-z0-9][a-z0-9-]{1,62}$/, 'Plugin name must be lowercase alphanumeric with hyphens');
+const dependencies = z.record(
+  pluginName,
+  z
+    .string()
+    .trim()
+    .min(1)
+    .max(160)
+    .refine((range) => validRange(range) !== null),
+);
+const key = z.string().trim().min(1).max(120);
+const sections = z.array(
+  z.strictObject({
+    key,
+    title: key,
+    scope: z.enum(['platform', 'organization', 'team']),
+    permissionPoint: key.optional(),
+    fieldKeys: z.array(key).min(1),
+    description: z.string().max(500).optional(),
+  }),
+);
+export function validSettings(m: {
+  settingsSections?: z.infer<typeof sections> | undefined;
+  configSchema: { key: string; scopes?: string[] | undefined }[];
+  permissionPoints: { code: string }[];
+}) {
+  const seen = new Set<string>();
+  for (const section of m.settingsSections ?? []) {
+    const id = section.scope + ':' + section.key;
+    if (
+      seen.has(id) ||
+      (section.permissionPoint && !m.permissionPoints.some((p) => p.code === section.permissionPoint))
+    )
+      return false;
+    seen.add(id);
+    for (const field of section.fieldKeys) {
+      const f = m.configSchema.find((x) => x.key === field);
+      const ref = 'field:' + section.scope + ':' + field;
+      if (!f || seen.has(ref) || (f.scopes && !f.scopes.includes(section.scope))) return false;
+      seen.add(ref);
+    }
+  }
+  return true;
+}
 export const PluginManifestSchema = z
   .object({
     builtIn: z.boolean().optional(),
@@ -104,6 +151,7 @@ export const PluginManifestSchema = z
           semanticGroup: z.string().optional(),
           replacesBuiltInId: z.string().optional(),
           target: z.string().optional(),
+          card: z.record(z.string(), z.unknown()).optional(),
           tabKey: z.string().optional(),
           label: z.string().optional(),
           title: z.string().optional(),
@@ -111,12 +159,9 @@ export const PluginManifestSchema = z
         }),
       )
       .optional(),
-    name: z
-      .string()
-      .regex(
-        /^(?:fasrun\.builtin\.)?[a-z0-9][a-z0-9-]{1,62}$/,
-        'Plugin name must be lowercase alphanumeric with hyphens',
-      ),
+    name: pluginName,
+    pluginDependencies: dependencies.optional(),
+    settingsSections: sections.optional(),
     version: z.string().regex(SEMVER_RE, 'Plugin version must be valid SemVer'),
     publisher: z.string().min(1).max(120),
     displayName: z.string().min(1).max(160).optional(),
@@ -136,7 +181,8 @@ export const PluginManifestSchema = z
     lifecycleHooks: z.array(z.enum(PLUGIN_HOOK_NAMES)),
     integrity: PluginIntegrityDeclarationSchema,
   })
-  .strict();
+  .strict()
+  .refine(validSettings, 'Invalid settings scope, permission or field');
 
 /** Parses and validates a raw plugin manifest object against the strict Zod contract. */
 export function parsePluginManifest(raw: unknown): PluginManifest {

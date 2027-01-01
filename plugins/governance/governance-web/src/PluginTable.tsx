@@ -362,6 +362,9 @@ export function PluginTable({
                       <h3>{name}</h3>
                       <span className={'ext-status ext-' + state}>{checking ? '核对配置中' : states[state]}</span>
                       {builtIn && <span className="ext-tag">官方内置</span>}
+                      {item?.circuitState && (
+                        <span className="ext-tag">{item.circuitState === 'closed' ? '正常' : '熔断降级中'}</span>
+                      )}
                       <span className="ext-publisher">
                         {trusted && (
                           <span title="受信任发布者">
@@ -374,6 +377,7 @@ export function PluginTable({
                     </div>
                     {description && <p>{description}</p>}
                     <PluginMeta runtime={runtime} caps={caps} domains={domains} />
+                    {item && <PluginExposure item={item} />}
                     {notice && <small>{notice}</small>}
                     {checks[id] === 'error' && <small>未能核对启动配置</small>}
                     {missing && item && (
@@ -439,6 +443,25 @@ export function PluginTable({
           },
         )}
       </div>
+    </>
+  );
+}
+
+function PluginExposure({ item }: { item: Installation }) {
+  const deps = Object.entries((item.manifest.pluginDependencies ?? {}) as Record<string, string>).map(
+    ([k, v]) => k + ' ' + v,
+  );
+  const cards = (
+    (item.manifest.extensions ?? []) as { kind: string; title?: string; id?: string; card?: { title: string } }[]
+  )
+    .filter((x) => x.kind === 'workbench_card')
+    .map((x) => x.card?.title ?? x.title ?? x.id);
+  if (!cards.length && manifestMeta(item.manifest).caps.includes('entry.workbench_card'))
+    cards.push(typeof item.manifest.displayName === 'string' ? item.manifest.displayName : item.pluginName);
+  return (
+    <>
+      {!!deps.length && <small>依赖插件 · {deps.join('、')}</small>}
+      {!!cards.length && <small>工作台卡片 · {cards.join('、')}</small>}
     </>
   );
 }

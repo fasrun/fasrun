@@ -1,3 +1,4 @@
+import { PluginCircuitBreaker, type CircuitOptions } from './circuit-breaker.js';
 // Unified Capability Registry: register, unregister, invoke, multi-implementer dispatch, and contract transition adapters (SF-9 T001, D-1, R-platform-023, TC-PLG-009).
 import type {
   CapabilityDispatchPolicy,
@@ -26,6 +27,7 @@ export interface DeprecationNoticeSummary {
 }
 
 export interface ExtendedCapabilityRegistry extends CapabilityRegistry {
+  getPluginHealth: PluginCircuitBreaker['getPluginHealth'];
   registerContractTransitionAdapter(adapter: ContractTransitionAdapter): void;
   setCurrentExtensionPointVersion(extensionPoint: string, contractVersion: string): void;
   getDeprecationNotice(extensionPoint: string, contractVersion: string): DeprecationNoticeSummary;
@@ -45,7 +47,8 @@ export function parseContractMajor(contractVersion: string): number {
   return parsed;
 }
 
-export function createCapabilityRegistry(): ExtendedCapabilityRegistry {
+export function createCapabilityRegistry(options: CircuitOptions = {}): ExtendedCapabilityRegistry {
+  const breaker = new PluginCircuitBreaker(options);
   const byExtensionPoint = new Map<string, Map<string, CapabilityRegistration>>();
   const policies = new Map<string, CapabilityDispatchPolicy>();
   const transitionAdapters = new Map<string, ContractTransitionAdapter>();
@@ -54,6 +57,7 @@ export function createCapabilityRegistry(): ExtendedCapabilityRegistry {
   const adapterKey = (extensionPoint: string, fromVersion: string) => `${extensionPoint}::${fromVersion}`;
 
   return {
+    getPluginHealth: (name) => breaker.getPluginHealth(name),
     setExtensionPointPolicy(extensionPoint, policy) {
       policies.set(extensionPoint, policy);
     },
@@ -186,7 +190,7 @@ export function createCapabilityRegistry(): ExtendedCapabilityRegistry {
       }
       const adapter = transitionAdapters.get(adapterKey(extensionPoint, reg.contractVersion));
       const adaptedIn = adapter?.adaptInput ? adapter.adaptInput(method, input) : input;
-      const rawOut = await reg.invoke(method, adaptedIn, context);
+      const rawOut = await breaker.invoke(reg.pluginName, () => reg.invoke(method, adaptedIn, context));
       const adaptedOut = adapter?.adaptOutput ? adapter.adaptOutput(method, rawOut) : rawOut;
       return adaptedOut as TOutput;
     },
