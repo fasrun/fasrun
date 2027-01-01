@@ -38,7 +38,6 @@ export const wizardStyles = `
   & .wc-flow label.field-block{width:166px;max-width:100%;flex:0 1 166px}
   & .wc-flow .field-label,& .wc-single-fields label:has([role=combobox]) .field-label{display:none}
   & :is(.wc-flow,.wc-single-fields) button.fr-select[role=combobox]{height:33px;min-height:0;padding:0 1px 0 14px;font:400 13px/normal var(--composer-font);border-radius:8px;color:var(--ink)}
-  & :is(.wc-flow,.wc-single-fields) button.fr-select:not(:hover,:focus){border-color:var(--line)}
   & .wc-flow button.fr-select[role=combobox]{height:26px;font-size:11.5px;padding-left:12px}
   & .wc-single-toggle{cursor:pointer;font-size:11.5px;color:var(--wizard-hint)}
   & .wc-single-toggle strong{display:block;font-size:12.5px;color:var(--ink)}

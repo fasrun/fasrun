@@ -1030,6 +1030,7 @@ function PreviewMembers({
         {member.active ? (
           <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
             <select
+              className="field-select"
               aria-label={`为 ${member.name} 选择追加角色`}
               data-testid={`c4-role-select-${member.id}`}
               value={draftRole}
@@ -1261,7 +1262,6 @@ const pillStyle: React.CSSProperties = {
 const selectStyle: React.CSSProperties = {
   padding: '6px 8px',
   borderRadius: 'var(--fasrun-radius, 3px)',
-  border: '1px solid var(--fasrun-color-border)',
   backgroundColor: 'var(--fasrun-color-surface)',
   color: 'var(--fasrun-color-text-primary)',
   fontSize: '12px',
@@ -1272,7 +1272,6 @@ const inputStyle: React.CSSProperties = {
   boxSizing: 'border-box',
   padding: '7px 10px',
   borderRadius: 'var(--fasrun-radius, 3px)',
-  border: '1px solid var(--fasrun-color-border)',
   backgroundColor: 'var(--fasrun-color-surface)',
   color: 'var(--fasrun-color-text-primary)',
   fontSize: '13px',

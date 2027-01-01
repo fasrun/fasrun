@@ -489,7 +489,7 @@ export const nodeStyles = `
  & .wc-pool-search{position:relative;flex:1;min-width:min(100%,190px)}
  & .wc-pool-search svg{position:absolute;left:9px;top:8px;color:var(--hint)}
  & .wc-pool-search input{width:100%;padding:0 8px 0 29px}
- & .wc-pool-tools button.fr-select[role=combobox]{height:29px;min-height:0;font:400 12px var(--composer-font);background:var(--surface);border:1px solid var(--line);color:var(--ink);border-radius:7px}
+ & .wc-pool-tools button.fr-select[role=combobox]{height:29px;min-height:0;font:400 12px var(--composer-font);background:var(--surface);color:var(--ink);border-radius:7px}
  & .wc-pool-tools button.fr-select[role=combobox]{width:auto;padding-inline:8px;max-width:100%;gap:6px}
  & .wc-pool-actions,& .wc-pool-tabs{display:flex;align-items:center;gap:6px}
  & .wc-pool-tabs{border:1px solid var(--line);border-radius:8px;padding:3px;gap:2px;flex-wrap:wrap}

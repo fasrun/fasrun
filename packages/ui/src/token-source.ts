@@ -236,7 +236,7 @@ function theme(dark: boolean): Readonly<Record<string, string>> {
     '--fasrun-border-strong': strong,
     '--fasrun-border-hover': brand[500],
     '--fasrun-border-focus': brand[500],
-    '--fasrun-border-control': dark ? '#737582' : '#868A95',
+    '--fasrun-border-control': dark ? '#737582' : '#BCBEC2',
     '--fasrun-color-border': dark ? '#393940' : strong,
     '--fasrun-color-ring': dark ? 'rgba(147, 197, 253, 0.42)' : 'rgba(37, 99, 235, 0.22)',
     '--fasrun-focus-ring': '0 0 0 2px var(--fasrun-color-ring)',

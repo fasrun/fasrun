@@ -199,7 +199,6 @@ header.fr-list-head:is(.page-header,.repo-heading) {
   min-height:var(--fasrun-control-height);
   padding-inline: 8px;
   font-size: 12px;
-  border: 1px solid var(--fasrun-border-strong);
   border-radius: 3px;
   box-shadow: none;
   background: var(--fasrun-bg-surface);
@@ -213,7 +212,6 @@ header.fr-list-head:is(.page-header,.repo-heading) {
   min-width: 0;
   height:var(--fasrun-control-height);
   padding: 0;
-  border: 0;
 }
 .fr-list-head .fr-list-options .field-search input.field-input {
   width:100%;
@@ -223,11 +221,9 @@ header.fr-list-head:is(.page-header,.repo-heading) {
   padding:0 32px 0 29px;
   font-size:12px;
   text-overflow:ellipsis;
-  border:1px solid var(--fasrun-border-strong);
   border-radius:3px;
   background:var(--fasrun-bg-surface);
 }
-.fr-list-head .fr-list-options .field-search input:focus { border-color:var(--fasrun-color-accent); }
 .fr-list-head .fr-list-options .field-search > svg { position:absolute; left:9px; pointer-events:none; }
 .fr-list-head .fr-list-options .field-search > kbd {
   position:absolute;

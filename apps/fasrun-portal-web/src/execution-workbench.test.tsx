@@ -632,7 +632,11 @@ it.each([true, false])('renders only team strategy and honors canEdit=%s', async
   expect(navigate).toHaveBeenCalledWith('/admin/team/budgets?team=a');
   const resets = el.querySelectorAll<HTMLButtonElement>('legend button');
   expect(resets).toHaveLength(canEdit ? 4 : 0);
-  resets.forEach((button) => expect(button.dataset.fasrunButtonVariant).toBe('secondary'));
+  resets.forEach((button) => {
+    expect(button.dataset.fasrunButtonVariant).toBe('ghost');
+    expect(button.dataset.buttonSize).toBe('md');
+    expect(button.style.color).toBe('');
+  });
   if (!canEdit) {
     expect(el.querySelector('fieldset')!.disabled).toBe(true);
     return;

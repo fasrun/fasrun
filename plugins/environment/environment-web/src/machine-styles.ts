@@ -256,7 +256,7 @@ export const machineStyles = `
 .machines-page :is(button,input,select,textarea){font-family:inherit}
 .machines-page .mono{font-family:var(--font-mono)}
 
-.machines-page .input,.machines-page .select{padding-inline:11px;border-radius:9px;border:1px solid var(--border-default);background:var(--bg-surface);font-size:12.5px;color:var(--text-primary)}
+.machines-page .input,.machines-page .select{padding-inline:11px;border-radius:9px;border:1px solid var(--fasrun-border-control);background:var(--bg-surface);font-size:12.5px;color:var(--text-primary)}
 .machines-page .search-wrap .input{padding-inline:31px 40px}
 .machines-page .node-table thead th:last-child{text-align:right}
 .machines-page .page-header-right .btn-secondary{background:var(--drift-button-bg);border-color:var(--warn-bd)}

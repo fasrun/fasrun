@@ -235,14 +235,10 @@ export function OrganizationMemberDetail({
             </Button>
           )}
           <Button
-            variant={editable ? 'secondary' : 'primary'}
+            variant={editable ? 'danger-outline' : 'primary'}
             disabled={busy}
             onClick={() => ask(true)}
-            style={
-              editable
-                ? { ...actionStyle, color: 'var(--fasrun-color-danger)', borderColor: 'var(--fasrun-color-danger)' }
-                : actionStyle
-            }
+            style={actionStyle}
           >
             {action}
           </Button>

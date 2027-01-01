@@ -96,7 +96,7 @@ export const livingSpecsStyles = `
 .living-specs .spec-toolbar { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; }
 .living-specs .spec-search {
       flex: 1; min-width: 220px; height: 34px; padding: 0 10px; border-radius: var(--r-sm);
-      background: var(--bg-surface); border: 1px solid var(--border); box-shadow: var(--shadow-card);
+      background: var(--bg-surface);  box-shadow: var(--shadow-card);
       display: flex; align-items: center; gap: 7px; color: var(--text-disabled);
     }
 .living-specs .spec-search input { border: none; outline: none; background: transparent; width: 100%; font-size: 12.5px; color: var(--text-primary); box-shadow: none; }
@@ -130,7 +130,7 @@ export const livingSpecsStyles = `
 .living-specs .repo-picker {background:var(--bg-surface);border:1px solid var(--border);border-radius:12px;box-shadow:var(--shadow-card);overflow:hidden}
 .living-specs .repo-overview h2{font-size:14px;margin-right:auto}
 .living-specs .repo-overview .spec-toolbar{padding:12px 16px}
-.living-specs .repo-overview .fr-select{width:auto;min-width:130px;padding:0 12px;height:34px;border:1px solid var(--border);border-radius:8px;background:var(--bg-surface)}
+.living-specs .repo-overview .fr-select{width:auto;min-width:130px;padding:0 12px;height:34px;border-radius:8px;background:var(--bg-surface)}
 .living-specs .repo-table{overflow:auto;max-height:max(300px,calc(100dvh - 360px));border-block:1px solid var(--border)}
 .living-specs .repo-table table{width:100%;border-collapse:collapse;white-space:nowrap;text-align:left;font-variant-numeric:tabular-nums}
 .living-specs th,.living-specs td{padding:13px 16px;border-bottom:1px solid var(--border-subtle)}
@@ -352,14 +352,14 @@ export const livingSpecsStyles = `
       height: 34px;
       padding: 0 11px;
       border-radius: 9px;
-      border: 1px solid var(--border-default);
+      border: 1px solid var(--fasrun-border-control);
       background: var(--bg-surface);
       color: var(--text-primary);
       font-size: 12.5px;
       outline: none;
       transition: border-color 0.15s, box-shadow 0.15s;
     }
-.living-specs .input:hover, .living-specs .select:hover, .living-specs .textarea:hover { border-color: var(--border-strong); }
+.living-specs .input:hover, .living-specs .select:hover, .living-specs .textarea:hover { border-color: var(--fasrun-border-hover); }
 .living-specs .textarea { height: auto; min-height: 76px; padding: 9px 11px; resize: vertical; line-height: 1.55; }
 
 .living-specs .drift-strip { display: flex; flex-direction: column; overflow: hidden; border-bottom: 1px solid var(--fasrun-border-default); }
@@ -608,7 +608,7 @@ export const livingSpecsStyles = `
 .living-specs .bdd-edit-row {display:grid;grid-template-columns:52px minmax(0,1fr);gap:8px;align-items:center}
 .living-specs .drawer-header .drawer-title[data-initial-focus]:focus {outline:none;box-shadow:none !important}
 .living-specs #spec-editor .form-field {min-width:0}
-.living-specs #spec-editor .fr-select {min-width:0;height:34px;font-weight:400;border-color:var(--border-default);border-radius:9px;color:var(--text-primary)}
+.living-specs #spec-editor .fr-select {min-width:0;height:34px;font-weight:400;border-radius:9px;color:var(--text-primary)}
 .living-specs #spec-editor .mono {font-family:var(--font-mono)}
 .living-specs #spec-editor .pill {max-width:100%;white-space:normal;overflow-wrap:anywhere}
 .living-specs .sc-edit-card { background: var(--bg-subtle); border: 1px solid var(--border-default); border-radius: var(--radius-sm); padding: 12px; display: flex; flex-direction: column; gap: 8px; }
@@ -638,7 +638,7 @@ export const livingSpecsStyles = `
 .living-specs .repo-controls{gap:8px}
 .living-specs .repo-controls .search-wrap input:not(:placeholder-shown){padding-right:9px}
 .living-specs .toolbar-right .search-wrap {width:245px}
-.living-specs .toolbar-right .fr-select {height:32px;border:1px solid var(--border);border-radius:9px;padding-inline:10px;background:var(--bg-surface);font-size:12px;width:140px}
+.living-specs .toolbar-right .fr-select {height:32px;border-radius:9px;padding-inline:10px;background:var(--bg-surface);font-size:12px;width:140px}
 .living-specs .repo-controls .repo-switch>.btn{max-width:190px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .living-specs .spec-table .btn-outline,.living-specs .drawer .btn-outline{border:1px solid var(--border)}
 .living-specs .page-tabs-nav{max-width:100%;overflow:auto;scrollbar-width:none}

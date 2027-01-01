@@ -6,13 +6,13 @@ export const DATE_PICKER_CSS = `
   --date-text:var(--fasrun-color-text-primary);
   display:inline-flex; align-items:center; gap:10px;
   width:280px; max-width:100%; height:var(--fasrun-control-height); box-sizing:border-box;
-  padding:0 9px; border:1px solid var(--fasrun-border-strong); border-radius:var(--fasrun-radius);
+  padding:0 9px; border:1px solid var(--fasrun-border-control); border-radius:var(--fasrun-radius);
   background:var(--fasrun-bg-surface); color:var(--date-text); font-size:14px;
   font-variant-numeric:tabular-nums;
 }
 .fr-date-picker[data-range=true]{width:280px}
 .fr-date-picker[data-open=true],.fr-date-picker.field-frame:focus-within{
-  border-color:var(--date-blue)!important;
+  border-color:var(--fasrun-border-focus)!important;
   box-shadow:var(--fasrun-focus-ring)!important;
 }
 .fr-date-picker:has(>input:disabled){opacity:var(--fasrun-opacity-disabled);cursor:not-allowed}
@@ -59,7 +59,7 @@ export const DATE_PICKER_CSS = `
 .fr-date-picker button:disabled{color:var(--date-muted);opacity:var(--fasrun-opacity-disabled);cursor:not-allowed}
 .fr-date-grid button:disabled span{color:inherit;box-shadow:none;background:none}
 .fr-date-live{position:absolute;clip-path:inset(50%);height:1px;width:1px;overflow:hidden}
-.fr-date-picker.field-frame:not(:has(input:disabled)):hover{border-color:var(--date-blue)}
+.fr-date-picker.field-frame:not(:has(input:disabled)):hover{border-color:var(--fasrun-border-hover)}
 .fr-date-picker.field-frame:is([data-invalid=true],:has(input[aria-invalid=true])){border-color:var(--fasrun-color-danger)!important}
 .fr-date-picker[data-invalid=true]:focus-within{box-shadow:var(--fasrun-focus-ring-danger)!important}
 .fr-date-picker.field-frame:has(input:disabled){background:var(--fasrun-bg-subtle);opacity:var(--fasrun-opacity-disabled)}

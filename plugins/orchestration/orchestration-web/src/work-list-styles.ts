@@ -155,13 +155,13 @@ export const workListStyles = `
 .wl .wl-options > .wl-btn,
 .wl .wl-search {
   border-radius: 3px;
-  border: 1px solid var(--fasrun-border-strong);
   height: 28px;
   padding-inline: 8px;
   font-size: 13px;
   background: var(--paper);
   box-shadow: none;
 }
+.wl .wl-options > .wl-btn { border:1px solid var(--fasrun-border-control); }
 .wl .wl-view button.fr-select[role=combobox] { width: 82px; }
 .wl .wl-sort button.fr-select[role=combobox] { width: 136px; }
 .wl .wl-options .wl-btn[aria-expanded=true] { color: var(--brand); border-color: currentColor; }
@@ -429,7 +429,7 @@ export const workListStyles = `
 .wl-pop select {
   padding: 6px;
   background: var(--paper);
-  border: 1px solid var(--line);
+  border: 1px solid var(--fasrun-border-control);
   border-radius: 6px;
   width: 100%;
   min-width: 0;
@@ -630,7 +630,7 @@ export const workListStyles = `
   justify-content: flex-start;
   text-align: left;
   background: var(--paper);
-  border: 1px solid var(--line);
+  border: 1px solid var(--fasrun-border-control);
   padding: 8px 11px;
   margin-bottom: 6px;
   border-radius: 8px;

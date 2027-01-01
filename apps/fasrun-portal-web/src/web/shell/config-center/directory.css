@@ -108,14 +108,6 @@
 .oa-remove {
   margin-top: var(--fasrun-workspace-gap);
 }
-.oa-remove button[data-fasrun-button-variant='danger'] {
-  color: var(--fasrun-color-danger) !important;
-  border-color: currentColor !important;
-  background-color: transparent !important;
-}
-.oa-remove button[data-fasrun-button-variant='danger']:hover {
-  background-color: var(--fasrun-color-danger-bg) !important;
-}
 .oa-feishu {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
@@ -582,13 +574,6 @@
 .ods .ods-title button {
   width: 30px !important;
   padding: 0 !important;
-}
-.ods button.ods-danger {
-  color: var(--fasrun-color-danger) !important;
-}
-.ods-controls button.ods-danger {
-  background: color-mix(in srgb, var(--fasrun-color-danger-bg) 38%, var(--fasrun-bg-surface)) !important;
-  border-color: color-mix(in srgb, var(--fasrun-color-danger) 26%, transparent) !important;
 }
 .ods-edit {
   align-items: flex-end;
@@ -1754,7 +1739,7 @@
   width: 100%;
   height: 100px;
   resize: none;
-  border: 1px solid var(--fasrun-border-strong);
+  border: 1px solid var(--fasrun-border-control);
   background: var(--fasrun-bg-surface);
   color: inherit;
 }
@@ -1762,7 +1747,7 @@
   color: color-mix(in srgb, var(--fasrun-color-text-primary) 50%, var(--fasrun-bg-surface));
 }
 .om-email-field textarea:focus {
-  border-color: var(--fasrun-brand-500);
+  border-color: var(--fasrun-border-focus);
   outline: 2px solid color-mix(in srgb, var(--fasrun-brand-500) 14%, transparent);
 }
 .om-receipt + .om-receipt {

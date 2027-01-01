@@ -91,11 +91,9 @@ export const homeStyles = `
 .hb-heading .hb-link { min-height: 22px; }
 .hb-heading .hb-end {
   --fasrun-page-action-radius: 3px;
-  --fasrun-page-action-border: var(--fasrun-border-strong);
   gap: 10px;
 }
 .hb-heading .hb-end > button[data-fasrun-button-variant='primary'] {
-  --fasrun-page-action-border: transparent;
   margin-left: 10px;
   position: relative;
 }
@@ -545,7 +543,6 @@ export const homeStyles = `
 .hb-detail textarea.field-input {
   min-height: 96px;
   resize: vertical;
-  border: 1px solid var(--hb-border);
   background: var(--hb-surface);
   color: inherit;
 }

@@ -53,12 +53,11 @@ export const workspaceStyles = `
 .c9-connectors .c9-body .form-group>button.fr-select{width:100%}
 .c9-connectors .cx-toolbar .search-box{flex:1 1 170px;max-width:300px;min-width:0}
 .c9-connectors .cx-toolbar .search-box .field-input.search-input{width:100%;height:30px;padding:0 32px;background:var(--fasrun-bg-surface);font-size:13px;border-radius:var(--fasrun-radius)}
-.c9-connectors .cx-toolbar .search-box .field-input.search-input:not(:focus){border-color:var(--cx-outline)}
 .c9-connectors .cx-toolbar .search-box>svg{color:var(--cx-faint)}
 .cx-toolbar .kbd-hint{position:absolute;right:7px;top:50%;transform:translateY(-50%);font:inherit;font-size:12px;line-height:17px;color:var(--cx-faint);background:var(--cx-pale);border:1px solid var(--cx-outline);border-radius:var(--fasrun-radius);padding:0 5px;pointer-events:none}
 .c9-connectors .cx-pages .btn{height:30px}
 .cx-pages .cx-jump{display:inline-flex;align-items:center;gap:8px;white-space:nowrap;color:var(--cx-caption)}
-.c9-connectors .cx-pages .cx-jump input.field-input{width:48px;height:30px;text-align:center;border-radius:var(--fasrun-radius,3px);border:1px solid var(--cx-outline);color:var(--fasrun-color-text-primary);background:var(--fasrun-bg-surface);font-size:12px;padding:0 6px;font-variant-numeric:tabular-nums;appearance:textfield}
+.c9-connectors .cx-pages .cx-jump input.field-input{width:48px;height:30px;text-align:center;border-radius:var(--fasrun-radius,3px);color:var(--fasrun-color-text-primary);background:var(--fasrun-bg-surface);font-size:12px;padding:0 6px;font-variant-numeric:tabular-nums;appearance:textfield}
 .cx-jump input::-webkit-inner-spin-button,.cx-jump input::-webkit-outer-spin-button{appearance:none;margin:0}
 .cx-batch{background:var(--cx-soft);padding-inline:10px}
 .cx-list{display:grid;min-width:0}
@@ -139,7 +138,7 @@ export const workspaceStyles = `
 .c9-connectors .mapping-grid.cx-status-grid{gap:14px}
 .c9-connectors .mapping-grid .map-line{grid-template-columns:56px minmax(0,1fr) 76px;gap:6px;border:var(--cx-line);border-radius:var(--fasrun-radius);background:var(--cx-pale);color:var(--cx-label);padding:7px 9px;font-size:12px;font-weight:500}
 .c9-connectors .mapping-grid .status-line{display:flex;align-items:stretch;flex-direction:column;background:none;color:inherit;border:none;padding:0}
-.c9-connectors .c9-body .mapping-grid input.field-input,.c9-connectors .mapping-grid button.fr-select[role=combobox]{width:100%;min-width:0;height:30px;font-size:13px;padding:0 9px;font-weight:400;color:var(--fasrun-color-text-primary);border-color:var(--cx-outline);border-radius:var(--fasrun-radius)}
+.c9-connectors .c9-body .mapping-grid input.field-input,.c9-connectors .mapping-grid button.fr-select[role=combobox]{width:100%;min-width:0;height:30px;font-size:13px;padding:0 9px;font-weight:400;color:var(--fasrun-color-text-primary);border-radius:var(--fasrun-radius)}
 .c9-connectors .c9-body .mapping-grid .fr-input > input,.c9-connectors .c9-body textarea.mono{font-family:var(--fasrun-font-mono,monospace)}
 .c9-connectors .form-section{gap:16px}
 .cx-app-ids{display:grid;gap:12px;grid-template-columns:repeat(2,minmax(0,1fr))}
@@ -158,7 +157,7 @@ export const workspaceStyles = `
 .c9-connectors .cx-base .form-group strong{font:var(--fasrun-type-label)}
 .cx-base .form-group strong span{color:var(--fasrun-color-danger)}
 .c9-connectors .cx-base .form-hint{font-size:12px;color:var(--cx-caption);line-height:1.5}
-.cx-drawer .fr-drawer-form .cx-base textarea.field-input{height:auto;min-height:30px;padding:4px 9px;line-height:20px;font-size:14px;border-radius:var(--fasrun-radius);border-color:var(--fasrun-border-strong);resize:vertical}
+.cx-drawer .fr-drawer-form .cx-base textarea.field-input{height:auto;min-height:30px;padding:4px 9px;line-height:20px;font-size:14px;border-radius:var(--fasrun-radius);resize:vertical}
 .cx-encryption{color:var(--cx-success);font-size:12px;font-weight:500}
 .cx-key{color:var(--cx-label);background:var(--cx-pale);padding:9px 12px;border:1px solid var(--cx-outline);border-radius:var(--fasrun-radius)}
 .cx-key span{color:var(--cx-caption);font-size:12px}

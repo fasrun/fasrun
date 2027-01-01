@@ -71,10 +71,8 @@ function PolicyGroup({
           <span>{title}</span>
           {reset && (
             <Button
-              size="sm"
               type="button"
-              variant="secondary"
-              style={{ height: 30, paddingInline: 15, fontSize: 14, color: 'var(--fasrun-color-text-secondary)' }}
+              variant="ghost"
               disabled={!canReset}
               aria-label={'重置' + title}
               title="恢复本组默认值并自动保存"

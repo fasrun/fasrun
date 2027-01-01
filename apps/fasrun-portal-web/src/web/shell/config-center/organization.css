@@ -98,7 +98,7 @@
 .om-actions label {
   box-sizing: border-box;
   height: 30px;
-  border: 1px solid var(--fasrun-border-strong);
+  border: 1px solid var(--fasrun-border-control);
   border-radius: var(--fasrun-radius);
   padding: 0 10px;
   background: var(--fasrun-bg-surface);
@@ -889,7 +889,7 @@
 }
 .tm-department-picker summary {
   cursor: pointer;
-  border: 1px solid var(--fasrun-border-strong);
+  border: 1px solid var(--fasrun-border-control);
   border-radius: var(--fasrun-radius);
   padding: 0 10px;
   line-height: 28px;

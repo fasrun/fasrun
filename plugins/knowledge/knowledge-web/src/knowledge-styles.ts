@@ -88,8 +88,8 @@ export const knowledgeStyles = `
 .knowledge-page .pill-amber { background: var(--amber-50); color: var(--amber-700); border: 1px solid var(--amber-200); }
 .knowledge-page .pill-purple { background: var(--purple-50); color: var(--purple-700); border: 1px solid var(--purple-200); }
 .knowledge-page .pill-red { background: var(--red-50); color: var(--red-700); border: 1px solid var(--red-200); }
-.knowledge-page .input, .knowledge-page .select, .knowledge-page .textarea { width: 100%; height: 34px; padding: 0 11px; border-radius: 9px; border: 1px solid var(--border-default); background: var(--bg-surface); color: var(--text-primary); font-size: 12.5px; outline: none; transition: border-color 0.15s, box-shadow 0.15s; }
-.knowledge-page .input:hover, .knowledge-page .select:hover, .knowledge-page .textarea:hover { border-color: var(--border-strong); }
+.knowledge-page .input, .knowledge-page .select, .knowledge-page .textarea { width: 100%; height: 34px; padding: 0 11px; border-radius: 9px; border: 1px solid var(--fasrun-border-control); background: var(--bg-surface); color: var(--text-primary); font-size: 12.5px; outline: none; transition: border-color 0.15s, box-shadow 0.15s; }
+.knowledge-page .input:hover, .knowledge-page .select:hover, .knowledge-page .textarea:hover { border-color: var(--fasrun-border-hover); }
 .knowledge-page .textarea { height: auto; min-height: 76px; padding: 9px 11px; resize: vertical; line-height: 1.55; }
 .knowledge-page .proposal-strip { overflow: hidden; border-bottom: 1px solid var(--fasrun-border-default); }
 .knowledge-page .proposal-strip-head { padding: 10px 20px; display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; }

@@ -281,9 +281,8 @@ function TeamGrant({
       <Button
         size="xs"
         iconOnly
-        variant="ghost"
+        variant="danger-outline"
         disabled={busy}
-        style={{ color: 'var(--fasrun-color-danger)' }}
         aria-label={'撤销' + label + '的' + title + '权限'}
         onClick={() => open(action)}
       >

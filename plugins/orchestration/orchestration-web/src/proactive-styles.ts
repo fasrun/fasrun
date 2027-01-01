@@ -190,7 +190,7 @@ export const proactiveStyles = `
 .pw-rule-toolbar{padding:9px 20px;color:var(--fasrun-color-text-muted);font-size:12.5px;border-bottom:1px solid var(--fasrun-border-subtle)}
 .pw-team .pw-rule-list .pw-scroll{margin:0;border:none;border-radius:0}
 .pw-rule-toolbar button{height:30px}
-.pw-rule-toolbar .wl-search{margin-left:auto;display:flex;align-items:center;gap:6px;width:min(100%,300px);height:30px;padding-inline:8px;border:1px solid var(--fasrun-border-strong);border-radius:var(--fasrun-radius);background:var(--fasrun-bg-surface)}
+.pw-rule-toolbar .wl-search{margin-left:auto;display:flex;align-items:center;gap:6px;width:min(100%,300px);height:30px;padding-inline:8px;border-radius:var(--fasrun-radius);background:var(--fasrun-bg-surface)}
 .pw-rule-toolbar .wl-search input{flex:1;min-width:0;font-size:13px;color:var(--fasrun-color-text-primary)}
 .pw-rule-toolbar .wl-search svg{flex:none}
 .pw-team .pw-rule-list .pw-scroll th[scope=col]{height:37px;box-sizing:border-box;text-align:left;padding:8px;color:var(--fasrun-color-text-muted);border-bottom:1px solid var(--fasrun-border-default)}

@@ -51,7 +51,8 @@ export const FEEDBACK_CSS = `
  background:var(--fasrun-color-surface);color:var(--fasrun-color-text-primary);scrollbar-width:thin
 }
 .fr-textarea[data-clearable]>textarea{padding-inline-end:34px}
-.fr-textarea>textarea:enabled:is(:hover,:focus){border-color:var(--fasrun-color-primary)}
+.fr-textarea>textarea:enabled:hover{border-color:var(--fasrun-border-hover)}
+.fr-textarea>textarea:enabled:focus{border-color:var(--fasrun-border-focus)}
 .fr-textarea>textarea:focus{outline:none;box-shadow:var(--fasrun-focus-ring)}
 .fr-textarea>textarea[aria-invalid=true]:enabled{border-color:var(--fasrun-color-danger);caret-color:var(--fasrun-color-danger)}
 .fr-textarea>textarea[aria-invalid=true]:focus{box-shadow:var(--fasrun-focus-ring-danger)}

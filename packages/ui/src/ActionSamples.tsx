@@ -1,6 +1,7 @@
+import { SpecimenCard } from './SpecimenCard.js';
 import { useState } from 'react';
 import { Pencil, ChevronDown, Trash2 } from 'lucide-react';
-import { Button, Card, ConfirmDialog, Modal } from './components.js';
+import { Button, ConfirmDialog, Modal } from './components.js';
 import { Filter, type FilterGroup, type FilterField } from './Filter.js';
 import { Input } from './Input.js';
 import { FormLabel } from './FormLabel.js';
@@ -44,7 +45,7 @@ function CalendarSamples() {
   });
   const [range, change] = useState<DateRange>(['2023-03-20', '2023-04-03']);
   return (
-    <Card title="日期选择器">
+    <SpecimenCard names={['DatePicker', 'DateRangePicker', 'FormLabel']} title="日期选择器">
       <div style={line}>
         {(['date', 'week', 'month', 'year', 'minute', 'second'] as const).map((key, i) => (
           <div key={key}>
@@ -86,7 +87,7 @@ function CalendarSamples() {
           </div>
         </div>
       </div>
-    </Card>
+    </SpecimenCard>
   );
 }
 export function ActionSamples() {
@@ -108,49 +109,28 @@ export function ActionSamples() {
   };
   return (
     <>
-      <Card title="按钮与链接">
+      <SpecimenCard names={['Button', 'Link']} title="按钮与链接">
         <div style={{ display: 'grid', gap: 8 }}>
           {(
             [
-              'primary',
-              'danger',
-              'secondary',
-              'danger-outline',
-              'default',
-              'dashed',
-              'rimless',
-              'shadow',
-              'link',
-              'ghost',
+              ['primary', '主按钮'],
+              ['danger', '危险按钮'],
+              ['secondary', '次按钮'],
+              ['danger-outline', '危险次按钮'],
+              ['default', '默认按钮'],
+              ['dashed', '虚线按钮'],
+              ['rimless', '无边框按钮'],
+              ['shadow', '投影按钮'],
+              ['link', '链接按钮'],
+              ['ghost', '幽灵按钮'],
             ] as const
-          ).map((variant, i) => {
+          ).map(([variant, label]) => {
             const Icon = variant.startsWith('danger') ? Trash2 : Pencil;
             return (
-              <div
-                key={variant}
-                style={{
-                  ...line,
-                  padding: 10,
-                  ...(variant === 'ghost'
-                    ? { background: 'var(--fasrun-bg-dark)', color: 'var(--fasrun-color-on-dark)' }
-                    : {}),
-                }}
-              >
-                <span style={{ width: 90 }}>
-                  {
-                    [
-                      '主按钮',
-                      '危险按钮',
-                      '次按钮',
-                      '危险次按钮',
-                      '默认按钮',
-                      '虚线按钮',
-                      '无边框按钮',
-                      '投影按钮',
-                      '链接按钮',
-                      '幽灵按钮',
-                    ][i]
-                  }
+              <div key={variant} style={{ ...line, padding: 10 }}>
+                <span className="ds-variant">
+                  {label}
+                  <code>{variant}</code>
                 </span>
                 {(['md', 'sm'] as const).map((size) => (
                   <div style={line} key={size}>
@@ -188,12 +168,12 @@ export function ActionSamples() {
             </div>
           ))}
         </div>
-      </Card>
+      </SpecimenCard>
       <CalendarSamples />
-      <Card title="筛选器">
+      <SpecimenCard names={['Filter']} title="筛选器">
         <Filter fields={fields} value={groups} onValueChange={change} resultCount={0} />
-      </Card>
-      <Card title="模态对话框与气泡确认">
+      </SpecimenCard>
+      <SpecimenCard names={['Modal', 'ConfirmDialog', 'Popconfirm']} title="模态对话框与气泡确认">
         <div style={line}>
           {['表单', '查看详情', '信息', '警告', '删除', '最高警示'].map((m) => (
             <Button key={m} onClick={() => show(m)}>
@@ -213,7 +193,7 @@ export function ActionSamples() {
           ))}
           <span role="status">{notice}</span>
         </div>
-      </Card>
+      </SpecimenCard>
       {modal === '表单' ? (
         <Modal
           title="重命名"

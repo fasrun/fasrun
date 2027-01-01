@@ -37,7 +37,7 @@ export const todoInboxStyles = `
  .ib-line,.opt-top{justify-content:space-between}
  .ib-tools,.ib-foot,.ib-main>header{background:var(--paper);padding:11px 14px;border-bottom:1px solid var(--line);flex:none}
  .ib-tools{padding:12px 14px 10px;border-bottom-color:var(--fasrun-border-subtle)}
- .ib-search{flex:1;background:var(--fasrun-bg-canvas);color:var(--muted);padding:0 5px 0 8px;border:1px solid var(--line);border-radius:7px;height:30px;font-size:12.5px}
+ .ib-search{flex:1;background:var(--fasrun-bg-canvas);color:var(--muted);padding:0 5px 0 8px;border-radius:7px;height:30px;font-size:12.5px}
  .ib-search>svg{flex:none}
  .ib-search.field-search kbd{padding:0 4px;background:var(--paper);font:400 10px/15px var(--fasrun-font-sans,sans-serif);border-radius:4px;color:var(--hint)}
  .ib-search input[type=search]::-webkit-search-cancel-button{display:none}
@@ -109,7 +109,7 @@ export const todoInboxStyles = `
  .opt-card.selected{border-color:var(--blue);background:var(--pale);color:var(--blue)}
  input[type=radio]{accent-color:var(--blue);width:16px;height:16px;margin:0}
  .rec-badge{font-size:11px}
- .note-input{font:inherit;border:1px solid var(--line);border-radius:9px;resize:vertical;min-height:78px;background:var(--paper);color:inherit;padding:10px;outline:none}
+ .note-input{font:inherit;border:1px solid var(--fasrun-border-control);border-radius:9px;resize:vertical;min-height:78px;background:var(--paper);color:inherit;padding:10px;outline:none}
  .quick-phrases{flex-wrap:wrap}
  .ib-submit{justify-self:start;background:var(--blue);color:var(--paper);font-weight:600;border-radius:8px;padding:8px 16px}
  .ib-row{position:relative}

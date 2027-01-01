@@ -1046,7 +1046,7 @@ export const assistantStyles = /* CSS */ `
 .as-options{display:grid;gap:8px;min-width:0;border:1px solid var(--border-hairline);border-radius:10px}
 .as-options p{margin:0}
 .as-options input{margin-right:6px}
-.as-picker textarea,.as-options textarea,.confirm-card select{display:block;background:var(--surface-canvas);color:var(--text-primary);max-width:100%;padding:8px;border:1px solid var(--border-hairline);border-radius:8px}
+.as-picker textarea,.as-options textarea,.confirm-card select{display:block;background:var(--surface-canvas);color:var(--text-primary);max-width:100%;padding:8px;border:1px solid var(--fasrun-border-control);border-radius:8px}
 .as-picker textarea,.as-options textarea{width:100%;min-height:72px}
 :is(.fr-drawer,.agent-main) .confirm-card[data-proposal=true]{--warn-text:var(--fasrun-color-accent);border-color:color-mix(in srgb,var(--brand-primary),rebeccapurple);background:color-mix(in srgb,rebeccapurple 8%,var(--surface-canvas))}
 :is(.fr-drawer,.agent-main) .composer-toolbar{flex-wrap:wrap}

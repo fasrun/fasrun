@@ -2564,7 +2564,7 @@ function NewWorkForm({
         type="submit"
         size="sm"
         variant="primary"
-        style={isQuick ? { ...quickButton, backgroundColor: 'var(--quick-primary)', border: 'none' } : undefined}
+        style={isQuick ? quickButton : undefined}
         data-testid={edit ? 'edit-work-submit' : 'create-work-submit'}
         disabled={!!blocked}
       >
@@ -2583,19 +2583,10 @@ function NewWorkForm({
       <Button
         type="button"
         size="sm"
-        variant="secondary"
+        variant={isQuick ? 'default' : 'secondary'}
         disabled={busy}
         onClick={onCancel}
-        style={
-          isQuick
-            ? {
-                ...quickButton,
-                fontWeight: 500,
-                borderColor: 'var(--quick-border)',
-                backgroundColor: 'var(--quick-bg)',
-              }
-            : undefined
-        }
+        style={isQuick ? quickButton : undefined}
       >
         取消
       </Button>
@@ -2606,11 +2597,7 @@ function NewWorkForm({
         type="button"
         size="sm"
         iconOnly={isQuick}
-        style={
-          isQuick
-            ? { width: 28, height: 28, color: 'var(--quick-close)', backgroundColor: 'var(--quick-bg)' }
-            : undefined
-        }
+        style={isQuick ? { width: 28, height: 28 } : undefined}
         aria-label={edit ? '关闭编辑工作' : '关闭发起工作'}
         onClick={onCancel}
         disabled={busy}

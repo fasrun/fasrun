@@ -957,7 +957,7 @@ export function OrganizationAccounts({ api, markDirty }: OrganizationInfoProps) 
                 <h3>更多操作</h3>
               )}
               <Button
-                variant="danger"
+                variant="danger-outline"
                 disabled={busy || !api}
                 onClick={() => {
                   fail('');

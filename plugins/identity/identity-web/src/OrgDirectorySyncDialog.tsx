@@ -206,8 +206,7 @@ export function OrgDirectorySyncDialog({
                       )}
                       <Button
                         disabled={!read || busy}
-                        variant={enabled ? 'secondary' : 'primary'}
-                        className={enabled ? 'ods-danger' : ''}
+                        variant={enabled ? 'danger-outline' : 'primary'}
                         onClick={() => (enabled ? ask('disable') : toggle())}
                       >
                         {!status.configured ? '立即启用 SCIM 2.0' : enabled ? '停用 SCIM' : '开启 SCIM'}
@@ -235,7 +234,7 @@ export function OrgDirectorySyncDialog({
                         >
                           保存
                         </Button>
-                        <Button disabled={busy} variant="ghost" className="ods-danger" onClick={() => ask('delete')}>
+                        <Button disabled={busy} variant="danger-outline" onClick={() => ask('delete')}>
                           删除配置
                         </Button>
                       </div>
@@ -300,12 +299,7 @@ export function OrgDirectorySyncDialog({
                                   <td>{formatSyncDate(t.expiresAt)}</td>
                                   <td>
                                     {valid ? (
-                                      <Button
-                                        variant="ghost"
-                                        disabled={busy}
-                                        className="ods-danger"
-                                        onClick={() => ask(t.id)}
-                                      >
+                                      <Button variant="danger-outline" disabled={busy} onClick={() => ask(t.id)}>
                                         吊销
                                       </Button>
                                     ) : (

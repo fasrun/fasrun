@@ -6,14 +6,6 @@ import { useState, type ReactNode } from 'react';
 import { InvitationRecords } from './InvitationRecords.js';
 import { Input, Button, Dialog, MemberSelect, Search, Select, UserAvatar, CircleHelp } from '@fasrun/ui';
 import type { MemberApi } from './MemberManagement.js';
-const actionStyle = {
-  height: 30,
-  padding: '0 15px',
-  fontSize: 14,
-  fontWeight: 400,
-  color: 'var(--fasrun-color-text-secondary)',
-  borderColor: 'var(--fasrun-border-strong)',
-};
 export function MemberHeader({
   title,
   count,
@@ -36,31 +28,14 @@ export function MemberHeader({
           <CircleHelp size={14} />
         </i>
       </span>
-      {title === '组织成员' && sync && (
-        <Button size="sm" style={actionStyle} onClick={sync}>
-          组织架构数据同步
-        </Button>
-      )}
-      <Button size="sm" style={actionStyle} onClick={records}>
-        邀请记录
-      </Button>
-      <Button
-        size="sm"
-        style={{ height: 30, padding: '0 15px', fontSize: 14, fontWeight: 500 }}
-        variant="primary"
-        onClick={invite}
-      >
+      {title === '组织成员' && sync && <Button onClick={sync}>组织架构数据同步</Button>}
+      <Button onClick={records}>邀请记录</Button>
+      <Button variant="primary" onClick={invite}>
         邀请成员
       </Button>
     </header>
   );
 }
-const disabledStyle = {
-  ...actionStyle,
-  background: 'var(--fasrun-bg-subtle)',
-  borderColor: 'var(--fasrun-border-default)',
-  color: 'var(--fasrun-color-text-muted)',
-};
 type Team = { id: string; name: string; memberCount?: number };
 export type OrganizationMember = {
   id: string;
@@ -212,20 +187,10 @@ export function OrganizationMembers({
         </OrgDirectorySyncDialog>
       )}
       <div className="om-actions">
-        <Button
-          size="sm"
-          disabled={!canAdd}
-          style={canAdd ? actionStyle : disabledStyle}
-          onClick={() => start('添加到团队', available[0]?.id)}
-        >
+        <Button disabled={!canAdd} onClick={() => start('添加到团队', available[0]?.id)}>
           添加到团队
         </Button>
-        <Button
-          size="sm"
-          disabled={!canAssign}
-          style={canAssign ? actionStyle : disabledStyle}
-          onClick={() => start('设置上级')}
-        >
+        <Button disabled={!canAssign} onClick={() => start('设置上级')}>
           设置上级
         </Button>
         {receipt && <span role="status">{receipt}</span>}

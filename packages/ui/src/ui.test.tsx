@@ -478,6 +478,22 @@ describe('TC-UI-001 @fasrun/ui design tokens, 17+6 status badges, specimen page 
         const themeRoot = container.querySelector('[data-fasrun-theme-root="true"]');
         expect(themeRoot?.getAttribute('data-theme')).toBe(theme);
 
+        const names = Array.from(container.querySelectorAll('h3 code'), (el) => el.textContent);
+        expect(names).toEqual(
+          expect.arrayContaining([
+            'WorkStatusBadge',
+            'Input',
+            'NumberInput',
+            'DatePicker',
+            'DateRangePicker',
+            'Button',
+            'Link',
+            'Popconfirm',
+            'TimeRangePicker',
+          ]),
+        );
+        expect(container.querySelector('.ds-variant code')?.textContent).toBe('primary');
+        expect(container.querySelector('[data-testid="specimen-switch"] h3')?.textContent).toContain('开关');
         const workBadges = container.querySelectorAll(
           '[data-testid="specimen-work-statuses"] [data-fasrun-status-layer="work"]',
         );
@@ -1360,6 +1376,24 @@ describe('DS-1 design invariants', () => {
                 <Tooltip content="提示">
                   <Button>帮助</Button>
                 </Tooltip>
+                <div className="fr-drawer-form" data-fasrun-form="" data-border-sample="">
+                  <Button variant="ghost">重置</Button>
+                  <Select aria-label="优先级" searchable>
+                    <option>P2</option>
+                  </Select>
+                  <Select aria-label="默认模板">
+                    <option>继承组织默认</option>
+                  </Select>
+                  <Input aria-label="节点标签" maxLength={64} showCount />
+                  <Input aria-label="项目名称" className="field-input" />
+                  <NumberInput aria-label="容量" value={2} onValueChange={() => {}} />
+                  <DatePicker aria-label="截止日期" value="2027-01-01" onValueChange={() => {}} />
+                  <TimePicker aria-label="截止时间" value="12:30" onValueChange={() => {}} />
+                  <Textarea aria-label="描述" />
+                  <label className="field-frame field-search">
+                    <Input variant="embedded" type="search" aria-label="按名称搜索" />
+                  </label>
+                </div>
                 <Button variant="danger">删除</Button>
                 <Button variant="secondary">取消</Button>
                 <Link href="#sample">查看文档</Link>
@@ -1389,10 +1423,19 @@ describe('DS-1 design invariants', () => {
             `<script>
    const rows=Array.from(document.querySelectorAll('[data-control-row]'),row=>
      Array.from(row.children).filter(el=>el.getBoundingClientRect().width).map(el=>el.getBoundingClientRect().height));
+   const ghosts=Array.from(document.querySelectorAll('[data-fasrun-button-variant=ghost]'),button=>{
+     const css=getComputedStyle(button);
+     const borders=Array.from(button.parentElement.querySelectorAll('.fr-btn,.fr-select,.fr-input.field-frame,.field-input,.fr-date-picker,.fr-time,.fr-textarea>textarea,.field-search'),el=>getComputedStyle(el).borderColor);
+     const normal=[css.color,css.backgroundColor];
+     button.focus();
+     const focused=[css.color,css.borderColor,css.backgroundColor];
+     button.blur();
+     return {normal,focused,borders};
+   });
    axe.run(document,{runOnly:['color-contrast']}).then(result=>{
      const failures=result.violations.flatMap(v=>v.nodes.map(n=>[n.target,n.failureSummary]));
      const checks=result.passes.flatMap(v=>v.nodes).length;
-     document.body.textContent='MEASURE'+encodeURIComponent(JSON.stringify({rows,failures,checks}))+'ENDRESULT'
+     document.body.textContent='MEASURE'+encodeURIComponent(JSON.stringify({rows,ghosts,failures,checks}))+'ENDRESULT'
    })
    </script>`,
         );
@@ -1415,11 +1458,30 @@ describe('DS-1 design invariants', () => {
         expect(data, 'browser did not complete axe').toBeTruthy();
         const result = JSON.parse(decodeURIComponent(data!)) as {
           rows: number[][];
+          ghosts: { normal: string[]; focused: string[]; borders: string[] }[];
           failures: string[];
           checks: number;
         };
         expect(result.failures).toEqual([]);
         expect(result.checks).toBeGreaterThan(10);
+        const rgb = (hex: string) =>
+          'rgb(' +
+          hex
+            .slice(1)
+            .match(/../g)!
+            .map((pair) => parseInt(pair, 16))
+            .join(', ') +
+          ')';
+        expect(result.ghosts).toEqual(
+          [FASRUN_LIGHT_TOKENS, FASRUN_DARK_TOKENS].map((tokens) => {
+            const primary = rgb(tokens['--fasrun-color-primary']!);
+            return {
+              borders: Array<string>(10).fill(rgb(tokens['--fasrun-border-control']!)),
+              normal: [rgb(tokens['--fasrun-color-text-secondary']!), 'rgba(0, 0, 0, 0)'],
+              focused: [primary, primary, rgb(tokens['--fasrun-color-primary-weak']!)],
+            };
+          }),
+        );
         expect(result.rows).toEqual([24, 24, 30, 36, 24, 24, 30, 36].map((h) => Array<number>(7).fill(h)));
       } finally {
         rmSync(dir, { recursive: true, force: true, maxRetries: 3 });

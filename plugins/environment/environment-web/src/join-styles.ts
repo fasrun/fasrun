@@ -64,9 +64,9 @@ export const joinStyles = `
 .machines-page .join-drawer .config-bar-label{font-size: 13.5px; font-weight: 600; color: var(--text-primary); display: flex; align-items: center; gap: 6px;}
 .machines-page .join-drawer .config-bar-desc{font-size: 12px; color: var(--text-muted); margin-top: 2px;}
 .machines-page .join-drawer .select-wrap{position: relative; flex-shrink: 0;}
-.machines-page .join-drawer .select-control{appearance: none; background: var(--bg-surface); border: 1px solid var(--border-default); border-radius: var(--radius-sm); padding: 7px 34px 7px 12px; font-size: 13px; font-weight: 500; color: var(--text-primary); min-width: 168px; cursor: pointer; transition: border-color var(--transition), box-shadow var(--transition);}
-.machines-page .join-drawer .select-control:hover{border-color: var(--brand-500);}
-.machines-page .join-drawer .select-control:focus{outline: none; border-color: var(--brand-600); box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.14);}
+.machines-page .join-drawer .select-control{appearance: none; background: var(--bg-surface); border: 1px solid var(--fasrun-border-control); border-radius: var(--radius-sm); padding: 7px 34px 7px 12px; font-size: 13px; font-weight: 500; color: var(--text-primary); min-width: 168px; cursor: pointer; transition: border-color var(--transition), box-shadow var(--transition);}
+.machines-page .join-drawer .select-control:hover{border-color: var(--fasrun-border-hover);}
+.machines-page .join-drawer .select-control:focus{outline: none; border-color: var(--fasrun-border-focus); box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.14);}
 .machines-page .join-drawer .section-eyebrow{font-size: 12px; font-weight: 600; color: var(--text-muted); letter-spacing: 0.02em; margin-bottom: 8px;}
 .machines-page .join-drawer .method-tabs{display: grid; grid-template-columns: 1fr 1fr; gap: 10px;}
 .machines-page .join-drawer .method-tab{text-align: left; background: var(--bg-surface); border: 1.5px solid var(--border-subtle); border-radius: var(--radius-md); padding: 12px 14px; cursor: pointer; transition: all var(--transition); display: flex; flex-direction: column; gap: 4px; position: relative;}

@@ -1,6 +1,6 @@
+import { SpecimenCard } from './SpecimenCard.js';
 import { useState } from 'react';
 import { Alert } from './Alert.js';
-import { Card } from './components.js';
 import { CheckCircle2, XCircle } from './icons.js';
 import { Progress } from './Progress.js';
 import { Slider, type SliderRange } from './Slider.js';
@@ -21,14 +21,14 @@ export function ControlSamples() {
   const marks = [26, 56, 88].map((value) => ({ value, label: value + ' km' }));
   return (
     <>
-      <Card title="信息栏" testId="specimen-alert">
+      <SpecimenCard names={['Alert']} title="信息栏" testId="specimen-alert">
         <div style={stack}>
           <Alert>未单独指定环境模板的仓库将使用团队默认模板。</Alert>
           <Alert tone="warning">本月已使用团队预算的 80%，请留意剩余额度。</Alert>
           <Alert tone="danger">同步失败，请检查插件凭据与目标表格的访问权限。</Alert>
         </div>
-      </Card>
-      <Card title="开关" testId="specimen-switch">
+      </SpecimenCard>
+      <SpecimenCard names={['Switch']} title="开关" testId="specimen-switch">
         <div style={row}>
           <Switch aria-label="自动更新" />
           <Switch aria-label="自动保存" defaultChecked />
@@ -36,16 +36,16 @@ export function ControlSamples() {
           <Switch aria-label="强制检查" defaultChecked disabled />
           <Switch aria-label="正在保存" defaultChecked loading />
         </div>
-      </Card>
-      <Card title="多行输入框" testId="specimen-textarea">
+      </SpecimenCard>
+      <SpecimenCard names={['Textarea']} title="多行输入框" testId="specimen-textarea">
         <div style={columns}>
           <Textarea aria-label="输入说明" placeholder="请输入说明" />
           <Textarea aria-label="编辑说明" defaultValue="支持清空和调整高度" clearable maxLength={100} showCount />
           <Textarea aria-label="只读示例" disabled defaultValue="当前不可编辑" />
           <Textarea aria-label="校验示例" aria-invalid="true" clearable defaultValue="请补充配置说明" />
         </div>
-      </Card>
-      <Card title="时间选择器" testId="specimen-time">
+      </SpecimenCard>
+      <SpecimenCard names={['TimePicker', 'TimeRangePicker']} title="时间选择器" testId="specimen-time">
         <div style={row}>
           <TimePicker value={time} onValueChange={setTime} />
           <TimePicker seconds aria-label="精确到秒" value={seconds} onValueChange={setSeconds} />
@@ -53,8 +53,8 @@ export function ControlSamples() {
           <TimePicker disabled aria-label="不可编辑" value={time} onValueChange={setTime} />
           <TimePicker invalid aria-label="校验示例" value={time} onValueChange={setTime} />
         </div>
-      </Card>
-      <Card title="滑动输入条" testId="specimen-slider">
+      </SpecimenCard>
+      <SpecimenCard names={['Slider']} title="滑动输入条" testId="specimen-slider">
         <div style={columns}>
           <div style={stack}>
             <Slider aria-label="数值" value={amount} onValueChange={setAmount} showBounds />
@@ -78,8 +78,8 @@ export function ControlSamples() {
             <Slider range aria-label="锁定范围" disabled value={range} onValueChange={setRange} />
           </div>
         </div>
-      </Card>
-      <Card title="进度条" testId="specimen-progress">
+      </SpecimenCard>
+      <SpecimenCard names={['Progress']} title="进度条" testId="specimen-progress">
         <div style={columns}>
           {(['default', 'large'] as const).map((size) => (
             <div key={size} style={{ ...stack, alignContent: 'start' }}>
@@ -97,7 +97,7 @@ export function ControlSamples() {
             </div>
           ))}
         </div>
-      </Card>
+      </SpecimenCard>
     </>
   );
 }

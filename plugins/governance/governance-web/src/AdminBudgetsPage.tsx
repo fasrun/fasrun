@@ -364,7 +364,6 @@ export function AdminBudgetsPage(props: AdminBudgetsPageProps) {
 const inputStyle: React.CSSProperties = {
   padding: '6px 10px',
   borderRadius: 'var(--fasrun-radius, 3px)',
-  border: '1px solid var(--fasrun-color-border)',
   backgroundColor: 'var(--fasrun-color-surface)',
   color: 'var(--fasrun-color-text-primary)',
   fontSize: '13px',

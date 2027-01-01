@@ -447,9 +447,9 @@ export const composerStyles = `
  & .wc-online{white-space:nowrap;margin-left:3px}
  }
  & .wc-pills>*{min-width:0;max-width:100%}
- & .wc-form[data-fasrun-form] .wc-pills button.fr-select[role=combobox]{font-size:12px;height:28px;padding:0 9px;border-radius:20px;background:var(--tint);max-width:100%;border-color:var(--line);font-weight:500;gap:5px;font-family:inherit;color:inherit}
- & .wc-form[data-fasrun-form] .wc-pills button.fr-select[role=combobox]:hover{border-color:var(--fasrun-border-strong);background:var(--fasrun-bg-hover)}
- & .wc-form[data-fasrun-form] .wc-pills button.fr-select[aria-expanded=true]{background:var(--fasrun-brand-50);border-color:var(--accent);color:var(--accent)}
+ & .wc-form[data-fasrun-form] .wc-pills button.fr-select[role=combobox]{font-size:12px;height:28px;padding:0 9px;border-radius:20px;background:var(--tint);max-width:100%;font-weight:500;gap:5px;font-family:inherit;color:inherit}
+ & .wc-form[data-fasrun-form] .wc-pills button.fr-select[role=combobox]:hover{background:var(--fasrun-bg-hover)}
+ & .wc-form[data-fasrun-form] .wc-pills button.fr-select[aria-expanded=true]{background:var(--fasrun-brand-50);color:var(--accent)}
  & .wc-pills button.fr-select[role=combobox]>svg{color:inherit;width:14px;height:14px}
  & .wc-form[data-fasrun-form] .wc-pills .wc-icon-pill button.fr-select[role=combobox]{padding-left:28px;gap:4px}
  & .wc-pills button span{overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
@@ -478,7 +478,7 @@ export const composerStyles = `
  & .wc-steps .step-summary{margin-left:auto;min-width:0;font-size:12px}
  & .wc-step-body .field-block{display:flex;flex-direction:column;gap:5px}
  & .field-label{font-weight:600;font-size:12px}
- & .wc-step-body .field-input{border:1px solid var(--line);background:var(--surface);color:inherit;font:inherit;padding:6px 10px}
+ & .wc-step-body .field-input{background:var(--surface);color:inherit;font:inherit;padding:6px 10px}
  & .wc-step-body .field-note{font-size:12px;color:var(--muted);margin:0}
  & .wc-summary{position:sticky;top:8px;min-width:0;border-radius:10px;border:1px solid var(--line);overflow:auto;max-height:calc(100dvh - 90px);background:var(--surface);box-shadow:var(--fasrun-shadow-xs);font-size:12px}
  & .wc-summary section{padding:12px 14px;color:var(--muted)}
@@ -572,7 +572,6 @@ export const composerStyles = `
    & .wc-rule-info span{min-width:0;overflow-wrap:anywhere}
    & .wc-rule-field{display:grid;grid-template-columns:minmax(0,1fr);gap:8px}
    & .wc-rule-field button.fr-select[role=combobox]{height:33px;padding:7px 1px 7px 14px;font:400 13px/normal var(--composer-font);border-radius:8px;color:inherit}
-   & .wc-rule-field button.fr-select:not(:hover,:focus){border-color:var(--line)}
    & .wc-rule-field button.fr-select:disabled{background:var(--fasrun-bg-canvas);color:var(--wizard-secondary);opacity:1}
    & .wc-rule-info{display:flex;align-items:center;gap:14px;row-gap:4px;flex-wrap:wrap;background:var(--fasrun-bg-canvas);border:1px solid var(--line);padding:9px 11px;border-radius:8px;color:var(--wizard-secondary);font-size:12px}
    & .wc-rule-info strong{font-family:var(--wizard-mono)}
@@ -583,7 +582,6 @@ export const composerStyles = `
    & .wc-repo-fields .field-block{min-width:0;gap:6px}
    & .wc-repo-fields .field-label{font-size:12px;color:var(--fasrun-color-text-primary)}
    & .wc-repo-fields button.fr-select[role=combobox]{height:33px;min-height:0;padding:7px 1px 7px 14px;font:400 13px/normal var(--wizard-mono);color:inherit;border-radius:8px}
-   & .wc-repo-fields button.fr-select[role=combobox]:not(:hover,:focus){border-color:var(--line)}
    & .wc-repo-fields button.fr-select svg{color:inherit}
    & .wc-branch{display:flex;align-items:center;justify-content:space-between;gap:8px;border:1px solid var(--line);background:var(--tint);color:var(--wizard-secondary);border-radius:8px;padding:7px 10px;font:400 12.5px/1.5 var(--wizard-mono);cursor:not-allowed}
    & .wc-branch output{overflow:hidden;white-space:nowrap;text-overflow:ellipsis}

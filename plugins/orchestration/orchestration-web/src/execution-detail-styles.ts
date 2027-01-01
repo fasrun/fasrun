@@ -154,7 +154,7 @@ export const executionDetailStyles = `
     .inject-row { display: flex; align-items: center; gap: 8px; }
     .inject-input-wrap {
       flex: 1; height: 34px; padding: 0 10px; border-radius: var(--r-md);
-      background: var(--bg-canvas); border: 1px solid var(--border);
+      background: var(--bg-canvas); border: 1px solid var(--fasrun-border-control);
       display: flex; align-items: center; gap: 8px; transition: all var(--dur-fast);
     }
     .inject-input-wrap:focus-within { background: var(--bg-surface); border-color: var(--brand); box-shadow: 0 0 0 3px var(--brand-ring); }
@@ -205,7 +205,7 @@ export const executionDetailStyles = `
     .log-tools { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
     .log-search {
       height: 26px; width: 130px; padding: 0 8px; border-radius: var(--r-sm);
-      border: 1px solid var(--border); background: var(--bg-canvas); font-size: 11.5px;
+      border: 1px solid var(--fasrun-border-control); background: var(--bg-canvas); font-size: 11.5px;
     }
     .log-filter-bar {
       padding: 6px 14px; background: var(--brand-soft); border-bottom: 1px solid var(--brand-border);

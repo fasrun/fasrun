@@ -21,7 +21,6 @@
 }
 .team-config-tools label {
   background: var(--fasrun-bg-surface);
-  border: 1px solid var(--fasrun-border-default);
   border-radius: var(--fasrun-radius);
   gap: 6px;
   padding: 0 9px;
@@ -169,7 +168,7 @@
   font: inherit;
   color: var(--fasrun-color-text-secondary);
   background: var(--fasrun-bg-subtle);
-  border: 1px solid var(--fasrun-border-default);
+  border: 1px solid var(--fasrun-border-control);
   border-right: 0;
   border-radius: var(--fasrun-radius) 0 0 var(--fasrun-radius);
 }
@@ -222,17 +221,12 @@
   align-items: center;
   gap: 6px;
   min-width: 0;
-  border: 1px solid var(--fasrun-border-strong);
   border-radius: var(--fasrun-radius);
   color: var(--fasrun-color-text-muted);
   background: var(--fasrun-bg-surface);
   box-sizing: border-box;
   height: 30px;
   padding: 0 10px;
-}
-.directory-search:focus-within {
-  border-color: var(--fasrun-brand-500);
-  box-shadow: 0 0 0 3px var(--fasrun-brand-50);
 }
 .directory-search svg {
   flex: none;

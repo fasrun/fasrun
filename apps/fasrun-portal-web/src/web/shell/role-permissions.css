@@ -64,7 +64,6 @@
 .prm-toolbar .field-frame {
   flex: 1 1 210px;
   min-width: 0;
-  border: 1px solid var(--fasrun-border-default);
   background: var(--fasrun-bg-surface);
 }
 .fr-dialog .prm-toolbar .field-frame input {

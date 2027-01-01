@@ -21,8 +21,7 @@ export const searchStyles = `
 .fr-advanced-search h1 {display:flex;align-items:center;gap:10px;font-size:18px;line-height:26px;margin:0 0 20px}
 .fr-advanced-search .as-back {border-radius:50%;width:26px;height:26px;justify-content:center;box-shadow:0 1px 4px #0f172a26;border:1px solid var(--fasrun-border-subtle,#eee)}
 .fr-advanced-search form {display:flex;gap:10px;max-width:804px}
-.fr-advanced-search .as-input {display:flex;align-items:center;gap:7px;min-width:0;flex:1;padding:0 10px;color:var(--as-muted);border:1px solid var(--fasrun-border-strong,#b9bfc7);border-radius:3px}
-.fr-advanced-search .as-input:focus-within {border-color:var(--as-accent)}
+.fr-advanced-search .as-input {display:flex;align-items:center;gap:7px;min-width:0;flex:1;padding:0 10px;color:var(--as-muted);border-radius:3px}
 .fr-advanced-search .as-input input {min-width:0;flex:1;height:38px;padding:0;border:none;background:none;font:inherit;outline:none;color:var(--fasrun-color-text-primary,#292d32)}
 .fr-advanced-search .as-input input::-webkit-search-cancel-button {display:none}
 .fr-advanced-search .as-input button:hover,.fr-advanced-search .as-back:hover {color:var(--as-accent)}

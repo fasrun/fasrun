@@ -187,7 +187,7 @@
   margin-left: auto;
   width: var(--fasrun-control-height-sm);
   height: var(--fasrun-control-height-sm);
-  border: 1px solid var(--border-strong);
+  border: 1px solid var(--fasrun-border-control);
   border-radius: var(--fasrun-radius, 3px);
 }
 .fr-shell .works-toolbar > button:hover {
@@ -393,7 +393,7 @@
   padding: 0 8px 0 11px;
   border-radius: var(--fasrun-radius, 3px);
   background: var(--bg-subtle);
-  border: 1px solid var(--border-default);
+  border: 1px solid var(--fasrun-border-control);
   color: var(--text-muted);
   font-size: 12.5px;
   display: flex;
@@ -407,7 +407,7 @@
 }
 .fr-shell .search-trigger:hover {
   background: var(--bg-surface);
-  border-color: var(--border-strong);
+  border-color: var(--fasrun-border-hover);
   color: var(--text-tertiary);
   box-shadow: var(--shadow-xs);
 }
@@ -1897,29 +1897,24 @@
   padding: 0 !important;
 }
 /* Pair each solid fill with the foreground of the active theme. */
-.fr-shell [data-fasrun-page-actions] > button:is(.btn-primary, [data-fasrun-button-variant='primary']) {
+.fr-shell [data-fasrun-page-actions] > button.btn-primary:not(.fr-btn) {
   --fasrun-page-action-bg: var(--fasrun-color-primary);
   --fasrun-page-action-hover: var(--fasrun-color-primary-hover);
   --fasrun-page-action-fg: var(--fasrun-color-accent-contrast);
   --fasrun-page-action-weight: 600;
   --fasrun-page-action-shadow: var(--fasrun-shadow-brand);
 }
-.fr-shell [data-fasrun-page-actions] > button[data-fasrun-button-variant='danger'] {
-  --fasrun-page-action-bg: var(--fasrun-color-danger);
-  --fasrun-page-action-hover: var(--fasrun-color-danger-text);
-  --fasrun-page-action-fg: var(--fasrun-color-accent-contrast);
-  --fasrun-page-action-weight: 600;
-}
-.fr-shell [data-fasrun-page-actions] > button {
+.fr-shell [data-fasrun-page-actions] > button:not(.fr-btn, .fr-select) {
   background: var(--fasrun-page-action-bg, var(--fasrun-bg-surface)) !important;
   color: var(--fasrun-page-action-fg, var(--fasrun-color-text-secondary)) !important;
-  border: 1px solid var(--fasrun-page-action-border, var(--fasrun-page-action-bg, var(--fasrun-border-default))) !important;
+  border: 1px solid var(--fasrun-page-action-border, var(--fasrun-page-action-bg, var(--fasrun-border-control))) !important;
   font-weight: var(--fasrun-page-action-weight, 500) !important;
 }
-.fr-shell [data-fasrun-page-actions] > button:not(:focus-visible) {
+.fr-shell [data-fasrun-page-actions] > button:not(.fr-btn, .fr-select):not(:focus-visible) {
   box-shadow: var(--fasrun-page-action-shadow, none) !important;
 }
-.fr-shell [data-fasrun-page-actions] > button:enabled:hover {
+.fr-shell [data-fasrun-page-actions] > button:not(.fr-btn, .fr-select):enabled:hover {
+  border-color: var(--fasrun-page-action-hover, var(--fasrun-border-hover)) !important;
   background: var(--fasrun-page-action-hover, var(--fasrun-bg-hover)) !important;
   color: var(--fasrun-page-action-fg, var(--fasrun-color-text-primary)) !important;
 }
@@ -2087,7 +2082,7 @@
   gap: 6px;
   font-weight: 500;
 }
-.tenant-page :is(input, select, textarea, button) {
+.tenant-page :is(input, select, textarea, button):not(.fr-btn, .fr-select, [data-fr-input]) {
   box-sizing: border-box;
   font: inherit;
   color: var(--text-primary);
@@ -2096,7 +2091,7 @@
   padding: 3px 12px;
   min-height: var(--fasrun-control-height);
   min-width: 0;
-  border: 1px solid var(--border-strong);
+  border: 1px solid var(--fasrun-border-control);
 }
 .tenant-page button {
   width: fit-content;
@@ -2349,7 +2344,7 @@
   font: inherit;
   color: inherit;
   background: var(--fasrun-bg-surface);
-  border: 1px solid var(--fasrun-border-default);
+  border: 1px solid var(--fasrun-border-control);
   border-radius: var(--fasrun-radius, 3px);
   min-height: 34px;
   padding: 4px 10px;

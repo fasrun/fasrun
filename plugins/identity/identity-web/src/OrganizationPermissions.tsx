@@ -188,8 +188,7 @@ export function OrganizationPermissions({ api, orgId, actorId }: OrganizationInf
                       <Button
                         iconOnly
                         size="xs"
-                        variant="ghost"
-                        style={{ color: 'var(--fasrun-color-danger)' }}
+                        variant="danger-outline"
                         aria-label={'撤销' + m.name + '的' + label + '权限'}
                         title={'撤销' + label}
                         disabled={busy}

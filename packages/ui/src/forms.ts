@@ -171,11 +171,11 @@ form[data-fasrun-form=settings] h3 { font: 500 16px/24px var(--fasrun-font-sans)
 .field-search.field-frame:focus-within { background: var(--fasrun-bg-surface); }
 ${focusTargets} {
   outline: none !important;
-  border-color: var(--fasrun-color-primary) !important;
+  border-color: var(--fasrun-border-focus) !important;
   box-shadow: var(--fasrun-focus-ring) !important;
 }
 /* Preserve validation color without losing the frame's focus halo. */
-.field-frame:focus-within:has([aria-invalid=true]), input[data-fr-input][aria-invalid=true]:focus, .fr-select[aria-invalid=true]:focus {
+.field-frame:focus-within:has([aria-invalid=true]), input[data-fr-input][aria-invalid=true]:focus, .field-input[aria-invalid=true]:focus, .fr-select[aria-invalid=true]:focus {
  box-shadow:var(--fasrun-focus-ring-danger) !important;
   border-color: var(--fasrun-color-danger) !important;
 }
@@ -249,7 +249,7 @@ ${focusTargets} {
 .fr-drawer-form .fr-form-full{grid-column:1/-1}
 .fr-drawer-form[data-fasrun-form] .field-label{font-size:12px;line-height:1.5;font-weight:500}
 .fr-drawer-form .field-required{margin-left:3px;color:var(--fasrun-color-danger)}
-.fr-drawer-form[data-fasrun-form] :is(.field-input,button.fr-select[role=combobox]){border:1px solid var(--fasrun-border-default);color:var(--fasrun-color-text-primary);background:var(--fasrun-bg-surface);font:400 var(--fasrun-control-font)/1.5 var(--fasrun-font-sans);padding-inline:10px}
+.fr-drawer-form[data-fasrun-form] :is(.field-input,button.fr-select[role=combobox]){color:var(--fasrun-color-text-primary);background:var(--fasrun-bg-surface);font:400 var(--fasrun-control-font)/1.5 var(--fasrun-font-sans);padding-inline:10px}
 .fr-drawer-form[data-fasrun-form] textarea.field-input{min-height:76px;padding-block:8px;resize:vertical}
 .fr-drawer-form>.fr-form-footer{display:flex;flex:none;align-items:center;justify-content:flex-end;gap:8px;padding:12px 24px;border-top:1px solid var(--fasrun-border-default);background:var(--fasrun-bg-surface)}
 .fr-drawer-form>.fr-form-footer button{box-shadow:var(--fasrun-shadow-xs)}
@@ -272,6 +272,11 @@ ${focusTargets} {
 :where(input[data-fr-input=default], input[data-fr-input=decorated], .fr-input.field-frame) {
   width: 100%;
   min-width: 0;
+}
+/* Native fields share the same edge as Input. Embedded inputs leave it to the frame. */
+:where(textarea.field-input, select.field-select, input.field-input:not([data-fr-input])) {
+  border: 1px solid var(--fr-input-border);
+  border-radius: var(--fasrun-radius);
 }
 input[data-fr-input=default],
 .fr-input.field-frame,
@@ -331,8 +336,11 @@ input[data-fr-input=decorated]:disabled,
 .fr-number-input > input { appearance: textfield; }
 .fr-number-input > input::-webkit-inner-spin-button,
 .fr-number-input > input::-webkit-outer-spin-button { appearance: none; margin: 0; }
-.fr-number-input:hover:not(:has(input:disabled, input:read-only)) {
-  border-color: var(--fasrun-color-primary);
+input[data-fr-input]:not([data-fr-input=embedded]):enabled:read-write:hover,
+textarea.field-input:enabled:read-write:hover,
+select.field-select:enabled:hover,
+.field-frame:hover:has(> input:enabled:read-write) {
+  border-color: var(--fasrun-border-hover);
 }
 .fr-number-input:has(input:enabled:invalid) { border-color: var(--fasrun-color-danger) !important; }
 .fr-number-steps {
@@ -360,7 +368,7 @@ input[data-fr-input=decorated]:disabled,
 .fr-number-steps button:disabled svg { opacity:var(--fasrun-opacity-disabled); }
 .fr-number-input:has(input:disabled) { --fr-input-border: var(--fasrun-border-default); }
 input[data-fr-input=default][aria-invalid=true],
-.fr-input.field-frame:has(input[aria-invalid=true]) { border-color: var(--fasrun-color-danger) !important; }
+.field-frame:has(> input[aria-invalid=true]) { border-color: var(--fasrun-color-danger) !important; }
 `;
 
 // The installation wizard consumes the standalone forms entry without a theme provider.

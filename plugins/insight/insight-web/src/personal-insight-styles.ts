@@ -26,7 +26,7 @@ export const insightStyles = `
 .ins-page .ip-sub,.ins-page small,.ins-page .ip-empty{font-size:12px;font-weight:400;line-height:1.5;color:var(--muted)}
 .ins-page h2,.ins-page h3{font-size:15px;font-weight:700;color:var(--ink);line-height:1.5;margin:0}
 .ins-page.ins-costs h3{font-size:14px}
-.ins-page :where(input:not([type=checkbox]),select,textarea,button):not(:where(.fr-date-picker *)){border-radius:var(--r);font-family:inherit;font-size:12.5px;font-weight:500;line-height:1.5;max-width:100%;padding:0 11px;color:var(--ink);background:var(--surface);border:1px solid var(--line);height:30px}
+.ins-page :where(input:not([type=checkbox]),select,textarea,button):not(:where(.fr-date-picker *)){border-radius:var(--r);font-family:inherit;font-size:12.5px;font-weight:500;line-height:1.5;max-width:100%;padding:0 11px;color:var(--ink);background:var(--surface);border:1px solid var(--fasrun-border-control);height:30px}
 .ins-page button:not(:where(.fr-date-picker *)){display:inline-flex;justify-content:center;align-items:center;gap:6px;cursor:pointer;box-shadow:0 1px 2px color-mix(in srgb,var(--fasrun-color-text-primary) 3%,transparent)}
 .ins-page button:disabled{opacity:.62;cursor:not-allowed}
 .ins-page button:not(:disabled):not(:where(.fr-date-picker *)):hover{background:var(--tint);color:var(--textblue)}
@@ -225,7 +225,7 @@ export const insightStyles = `
 .ip-budget-fields b span{margin-left:auto}
 .ip-budget-fields b span:not(.ip-tag){color:var(--fasrun-color-success-text);background:var(--fasrun-color-success-bg);border-color:var(--fasrun-color-success-border)}
 .ip-budget-fields label{display:grid;gap:6px;margin:12px 0 6px;font-size:12px;font-weight:600}
-.ip-budget-fields input{border-radius:8px;padding:6px 10px;height:32px;border:1px solid var(--line);background:var(--surface);color:var(--ink);font:13px var(--fasrun-font-mono)}
+.ip-budget-fields input{border-radius:8px;padding:6px 10px;height:32px;border:1px solid var(--fasrun-border-control);background:var(--surface);color:var(--ink);font:13px var(--fasrun-font-mono)}
 .ip-budget-fields input:disabled{color:var(--muted);background:var(--soft)}
 .ip-budget-drawer small{font-size:11px;color:var(--muted)}
 .ip-budget-drawer footer{display:flex;align-items:center;gap:8px;padding:12px 18px;border-top:1px solid var(--line)}
@@ -241,7 +241,7 @@ export const insightStyles = `
 .ins-activity .ip-tabs-meta strong,.ins-activity .ip-tabs .ip-count[data-pending=true]{color:var(--amber);font-weight:600}
 .ins-activity .ip-tools{border-top:0}
 .ins-activity .ip-tools>.ip-line{flex:1 1 260px;container:activity-filters / inline-size}
-.ins-page .ip-search{display:inline-flex;align-items:center;gap:7px;width:250px;max-width:100%;padding:0 7px 0 10px;height:30px;background:var(--soft);border:1px solid var(--fasrun-border-subtle);border-radius:var(--r)}
+.ins-page .ip-search{display:inline-flex;align-items:center;gap:7px;width:250px;max-width:100%;padding:0 7px 0 10px;height:30px;background:var(--soft);border-radius:var(--r)}
 .ins-page .ip-search input[type=search]{flex:1;width:0;min-width:0;height:100%;padding:0;border:0;background:none}
 .ins-page .ip-search kbd{background:var(--surface);border:1px solid var(--line);border-radius:4px;padding:0 4px;font:10px/1.5 var(--fasrun-font-sans)}
 .ins-page .ip-search :is(kbd,svg){flex:none}

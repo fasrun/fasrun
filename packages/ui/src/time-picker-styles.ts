@@ -1,7 +1,8 @@
 export const TIME_PICKER_CSS = `
 .fr-time{position:relative;display:inline-flex;box-sizing:border-box;align-items:center;vertical-align:middle;gap:8px;min-width:0;width:160px;max-width:100%;padding:0 8px;height:var(--fasrun-control-height);border:1px solid var(--fr-input-border);border-radius:var(--fasrun-radius);color:var(--fasrun-color-text-primary);background:var(--fasrun-color-surface);font-size:14px;font-variant-numeric:tabular-nums}
 .fr-time[data-range]{width:300px}
-.fr-time:not([data-disabled]):is(:hover,:focus-within){border-color:var(--fasrun-color-primary)}
+.fr-time:not([data-disabled]):hover{border-color:var(--fasrun-border-hover)}
+.fr-time:not([data-disabled]):focus-within{border-color:var(--fasrun-border-focus)}
 .fr-time:focus-within{box-shadow:var(--fasrun-focus-ring)}
 .fr-time.fr-time[data-invalid]{border-color:var(--fasrun-color-danger)}
 .fr-time[data-invalid]:focus-within{box-shadow:var(--fasrun-focus-ring-danger)}

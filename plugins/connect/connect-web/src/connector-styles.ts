@@ -60,7 +60,7 @@ export const connectorStyles = `
 .c9 .workspace-toolbar { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
 .c9 .search-box { position: relative; width: 260px; }
 .c9 .search-box svg { position: absolute; left: 10px; top: 50%; transform: translateY(-50%); color: var(--fasrun-color-text-muted); pointer-events: none; }
-.c9 .search-input { width: 100%; height: 34px; padding: 0 32px 0 32px; border-radius: 8px; border: 1px solid var(--fasrun-border-default); background: var(--fasrun-bg-canvas); color: var(--fasrun-color-text-primary); font-size: 13px; transition: all 150ms cubic-bezier(.2,0,0,1); }
+.c9 .search-input { width: 100%; height: 34px; padding: 0 32px 0 32px; border-radius: 8px;  background: var(--fasrun-bg-canvas); color: var(--fasrun-color-text-primary); font-size: 13px; transition: all 150ms cubic-bezier(.2,0,0,1); }
 .c9 .search-clear { position: absolute; right: 6px; top: 50%; transform: translateY(-50%); border: none; background: transparent; color: var(--fasrun-color-text-muted); width: 22px; height: 22px; border-radius: 50%; display: flex; align-items: center; justify-content: center; }
 .c9 .search-clear:hover { background: var(--fasrun-bg-subtle); color: var(--fasrun-color-text-primary); }
 .c9 .filter-pills { display: inline-flex; flex-wrap:wrap; align-items: center; gap: 4px; }
@@ -150,7 +150,7 @@ export const connectorStyles = `
 .c9 .platform-option:has(:checked){border-color:var(--fasrun-brand-500);background:var(--fasrun-brand-50)}
 .c9 .platform-option input{accent-color:var(--fasrun-brand-500)}
 .c9 .platform-option,.c9 .auth-choice,.c9 .kpi-card{text-align:left;min-width:0;color:inherit}
-.c9 .c9-body .field-input{width:100%;min-width:0;border:1px solid var(--fasrun-border-strong);border-radius:8px;background:var(--fasrun-bg-surface);color:inherit;font:inherit;padding:8px 12px}
+.c9 .c9-body .field-input{width:100%;min-width:0;border-radius:8px;background:var(--fasrun-bg-surface);color:inherit;font:inherit;padding:8px 12px}
 .c9 .tab-btn,.c9 .search-box .field-input{line-height:normal}
 .c9 .kpi-card,.c9 .status-badge,.c9 .kpi-chip,.c9 .scope-chip{line-height:1.5}
 .c9 .fingerprint-pill{line-height:15px}
@@ -194,7 +194,7 @@ export const connectorStyles = `
 .c9 .mapping-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,350px),1fr));gap:12px 24px}
 .c9 .map-line{display:grid;align-items:center;grid-template-columns:5em minmax(0,1fr) minmax(80px,auto);gap:8px;font-size:13px}
 .c9 .status-line{grid-template-columns:5em minmax(0,1fr)}
-.c9 .mapping-settings .field-input{min-width:0;padding:7px;border-radius:7px;border:1px solid var(--fasrun-border-default);background:var(--fasrun-bg-surface);color:inherit}
+.c9 .mapping-settings .field-input{min-width:0;padding:7px;border-radius:7px;background:var(--fasrun-bg-surface);color:inherit}
 .c9 .private-key{-webkit-text-security:disc}
 @container connectors (max-width: 1100px){.c9 .kpi-grid{grid-template-columns:repeat(3,minmax(0,1fr))}}
 @container connectors (max-width: 1024px) {

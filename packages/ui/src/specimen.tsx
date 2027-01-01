@@ -1,3 +1,4 @@
+import { SpecimenCard } from './SpecimenCard.js';
 import { PageHeader, Empty, Descriptions } from './Primitives.js';
 import { FasrunConfigProvider, useFasrunConfig } from './ConfigProvider.js';
 import { Dropdown } from './Dropdown.js';
@@ -87,7 +88,8 @@ export function UiSpecimenPage({ initialTheme = 'light', embedded = false }: UiS
         <div style={{ display: 'grid', gap: 'var(--fasrun-space-4)', marginTop: 'var(--fasrun-space-4)' }}>
           <TokenSamples tokens={activeTokens} />
           <PrimitiveSamples />
-          <Card
+          <SpecimenCard
+            names={['WorkStatusBadge']}
             title="工作状态徽标（17 种）"
             subtitle="工作级生命周期状态，失败不是工作状态"
             testId="specimen-work-statuses"
@@ -97,9 +99,10 @@ export function UiSpecimenPage({ initialTheme = 'light', embedded = false }: UiS
                 <WorkStatusBadge key={code} status={code} showPrimaryAction />
               ))}
             </div>
-          </Card>
+          </SpecimenCard>
 
-          <Card
+          <SpecimenCard
+            names={['ExecutionStatusBadge']}
             title="执行状态徽标（6 种）"
             subtitle="单次执行结果状态；已取消绝不提供重试"
             testId="specimen-execution-statuses"
@@ -109,9 +112,10 @@ export function UiSpecimenPage({ initialTheme = 'light', embedded = false }: UiS
                 <ExecutionStatusBadge key={code} status={code} showPrimaryAction />
               ))}
             </div>
-          </Card>
+          </SpecimenCard>
 
-          <Card
+          <SpecimenCard
+            names={['WorkStatusBadge', 'ExecutionStatusBadge']}
             title="四类关键异常与等待状态对照"
             subtitle="失败、已取消、等待输入、需人处理各自使用独立图标、语义色与主操作"
             testId="specimen-four-key-states"
@@ -122,9 +126,9 @@ export function UiSpecimenPage({ initialTheme = 'light', embedded = false }: UiS
               <WorkStatusBadge status="waiting_input" showPrimaryAction />
               <WorkStatusBadge status="needs_human" showPrimaryAction />
             </div>
-          </Card>
+          </SpecimenCard>
 
-          <Card title="加载" testId="specimen-loading">
+          <SpecimenCard names={['Loading']} title="加载" testId="specimen-loading">
             <div style={{ display: 'grid', gap: 32 }}>
               <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 48 }}>
                 <Loading />
@@ -136,26 +140,26 @@ export function UiSpecimenPage({ initialTheme = 'light', embedded = false }: UiS
                 ))}
               </div>
             </div>
-          </Card>
-          <Card title="输入框" testId="specimen-input">
+          </SpecimenCard>
+          <SpecimenCard names={['Input']} title="输入框" testId="specimen-input">
             <div style={{ maxWidth: 480 }}>
               <Input aria-label="视图名称" placeholder="请输入视图名称" maxLength={32} />
             </div>
-          </Card>
+          </SpecimenCard>
 
-          <Card title="数字输入框" testId="specimen-number-input">
+          <SpecimenCard names={['NumberInput']} title="数字输入框" testId="specimen-number-input">
             <div style={{ maxWidth: 280 }}>
               <NumberInput aria-label="数量" placeholder="请输入数字" value={quantity} onValueChange={setQuantity} />
             </div>
-          </Card>
-          <Card title="选择器" testId="specimen-select">
+          </SpecimenCard>
+          <SpecimenCard names={['Select']} title="选择器" testId="specimen-select">
             <Select searchable clearableSearch placeholder="请选择" aria-label="任务优先级">
               {['P1', 'P2', 'P3'].map((priority) => (
                 <option key={priority}>{priority}</option>
               ))}
             </Select>
-          </Card>
-          <Card title="数字微标" testId="specimen-badges">
+          </SpecimenCard>
+          <SpecimenCard names={['Badge']} title="数字微标" testId="specimen-badges">
             <div style={{ display: 'grid', gap: 16 }}>
               {(['default', 'large'] as const).map((size) => (
                 <div key={size} style={row}>
@@ -170,23 +174,27 @@ export function UiSpecimenPage({ initialTheme = 'light', embedded = false }: UiS
                 </div>
               ))}
             </div>
-          </Card>
+          </SpecimenCard>
           <ControlSamples />
           <ActionSamples />
           <GuideSamples />
           <TagSamples />
           <AvatarSamples />
-          <Card title="日期选择">
+          <SpecimenCard names={['DatePicker', 'DateRangePicker']} title="日期选择">
             <div style={{ display: 'flex', flexWrap: 'wrap', gap: 16 }}>
               <DatePicker value={day} onValueChange={setDay} />
               <DateRangePicker value={period} onValueChange={setPeriod} />
             </div>
-          </Card>
-          <Card title="按钮、等宽数字、耗时与调用方式口径" testId="specimen-controls">
+          </SpecimenCard>
+          <SpecimenCard
+            names={['Button', 'TabularNumber', 'CostDisplay']}
+            title="按钮、等宽数字、耗时与调用方式口径"
+            testId="specimen-controls"
+          >
             <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 'var(--fasrun-space-3)' }}>
               <Button variant="primary">主要操作</Button>
               <Button variant="secondary">次要操作</Button>
-              <Button variant="ghost">幽灵按钮</Button>
+              <Button variant="ghost">添加项目属性到项目</Button>
               <Button variant="danger">危险操作</Button>
               <span>
                 耗时：
@@ -201,7 +209,7 @@ export function UiSpecimenPage({ initialTheme = 'light', embedded = false }: UiS
                 <CostDisplay callMode="personal_subscription" costCents={999} />
               </span>
             </div>
-          </Card>
+          </SpecimenCard>
         </div>
       </Container>
     </FasrunConfigProvider>
@@ -216,6 +224,9 @@ const semanticColors = [
   ['info', '信息'],
 ] as const;
 const specimenStyles = `
+.ds-sample-heading{display:flex;align-items:baseline;flex-wrap:wrap;gap:var(--fasrun-space-2)}
+.ds-sample-heading code,.ds-variant code{font:400 var(--fasrun-font-size-sm)/var(--fasrun-line-height-sm) var(--fasrun-font-mono);color:var(--fasrun-color-text-secondary);overflow-wrap:anywhere}
+.ds-variant{display:grid;min-width:120px}
 .ds-row,.ds-scale,.ds-ramp,.ds-tones{display:grid;gap:12px;align-items:center;margin-top:16px}
 .ds-row{grid-template-columns:110px minmax(0,1fr) minmax(0,1fr) minmax(0,1.2fr) auto}
 .ds-row :is(.fr-select,.fr-date-picker){width:100%}
@@ -270,10 +281,14 @@ function TokenSamples({ tokens }: { tokens: Readonly<Record<string, string>> }) 
   return (
     <>
       <style>{specimenStyles}</style>
-      <Card title="同行控件对齐验证区" testId="specimen-alignment">
+      <SpecimenCard
+        names={['Input', 'Select', 'DatePicker', 'Button']}
+        title="同行控件对齐验证区"
+        testId="specimen-alignment"
+      >
         <AlignmentRow size="md" />
         <AlignmentRow size="lg" />
-      </Card>
+      </SpecimenCard>
       <Card
         title="品牌与语义色板对照"
         subtitle="品牌色阶随主题切换。下方色块从左到右依次为默认、悬浮、按下、弱背景。"
@@ -337,7 +352,7 @@ function TagSamples() {
   const [removed, setRemoved] = useState<string[]>([]);
   const [expanded, setExpanded] = useState(false);
   return (
-    <Card title="标签" testId="specimen-tags">
+    <SpecimenCard names={['Tag']} title="标签" testId="specimen-tags">
       <div style={{ display: 'grid', gap: 16 }}>
         {(['light', 'dark'] as const).map((appearance) => (
           <div key={appearance} style={row}>
@@ -403,7 +418,7 @@ function TagSamples() {
           )}
         </div>
       </div>
-    </Card>
+    </SpecimenCard>
   );
 }
 function AvatarSamples() {
@@ -416,7 +431,7 @@ function AvatarSamples() {
   const [count, setCount] = useState(6);
   const members = people.slice(0, count);
   return (
-    <Card title="成员头像" testId="specimen-avatars">
+    <SpecimenCard names={['UserAvatar', 'AvatarGroup', 'AvatarIdentity']} title="成员头像" testId="specimen-avatars">
       <div style={{ display: 'grid', gap: 16 }}>
         <div style={row}>
           {people.map((m) => (
@@ -448,7 +463,7 @@ function AvatarSamples() {
           )}
         </div>
       </div>
-    </Card>
+    </SpecimenCard>
   );
 }
 
@@ -457,7 +472,7 @@ function GuideSamples() {
   const [step, move] = useState(2);
   const [closed, setClosed] = useState<string[]>([]);
   return (
-    <Card title="功能引导" testId="specimen-guidance">
+    <SpecimenCard names={['Guidance']} title="功能引导" testId="specimen-guidance">
       <div style={{ ...row, alignItems: 'flex-start', gap: 28, padding: 10 }}>
         {(['top', 'bottom', 'left', 'right'] as const).map((arrow) => {
           const close = () => setClosed([...closed, arrow]);
@@ -516,7 +531,7 @@ function GuideSamples() {
           );
         })}
       </div>
-    </Card>
+    </SpecimenCard>
   );
 }
 
@@ -524,7 +539,8 @@ function PrimitiveSamples() {
   const { theme, timeZone, locale, density } = useFasrunConfig();
   const [selected, select] = useState(false);
   return (
-    <Card
+    <SpecimenCard
+      names={['Dropdown', 'Tooltip', 'Empty', 'Descriptions']}
       testId="specimen-primitives"
       title="基础组件"
       actions={
@@ -562,6 +578,6 @@ function PrimitiveSamples() {
           }
         />
       )}
-    </Card>
+    </SpecimenCard>
   );
 }

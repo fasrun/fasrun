@@ -29,9 +29,7 @@ button.fr-btn[data-fasrun-button-variant=shadow]{--elevation:var(--fasrun-shadow
 button.fr-btn[data-fasrun-button-variant=shadow]:enabled:is(:hover,:focus-visible,:active){background:var(--surface);border-color:transparent;color:var(--ink)}
 button.fr-btn[data-fasrun-button-variant=shadow]:enabled:active{--elevation:var(--fasrun-shadow-xs)}
 button.fr-btn[data-fasrun-button-variant=shadow]:disabled{background:var(--fasrun-bg-disabled)}
-button.fr-btn[data-fasrun-button-variant=ghost]{background:transparent;color:inherit;border-color:color-mix(in srgb,currentColor 40%,transparent);--ring:0 0 0 2px color-mix(in srgb,currentColor 25%,transparent)}
-button.fr-btn[data-fasrun-button-variant=ghost]:enabled:is(:hover,:focus-visible){color:inherit;border-color:currentColor;background:color-mix(in srgb,currentColor 12%,transparent)}
-button.fr-btn[data-fasrun-button-variant=ghost]:enabled:active{background:color-mix(in srgb,currentColor 20%,transparent)}
+button.fr-btn[data-fasrun-button-variant=ghost]{background:transparent}
 button.fr-btn[data-fasrun-button-variant]:disabled:not([data-fasrun-button-variant=default],[data-fasrun-button-variant=dashed],[data-fasrun-button-variant=rimless],[data-fasrun-button-variant=shadow]){opacity:var(--fasrun-opacity-disabled)}
 button.fr-btn[data-fasrun-button-variant]:focus-visible{outline:none;box-shadow:var(--ring),var(--elevation,0 0 transparent)}
 @media(forced-colors:active){button.fr-btn[data-fasrun-button-variant]:focus-visible{outline:2px solid Highlight;outline-offset:2px}}

@@ -15,11 +15,12 @@ export const FILTER_CSS = `
 .fr-filter-checks,.fr-filter-duration,.fr-filter-tags,.fr-filter-results{flex-wrap:wrap;gap:6px}
 .fr-filter-checks{background:var(--fasrun-bg-subtle);padding:4px 10px;gap:12px}
 .fr-filter-checks label{white-space:normal;overflow-wrap:anywhere}
-.fr-filter-tags{min-height:var(--fasrun-control-height);box-sizing:border-box;border:1px solid var(--fasrun-border-strong);border-radius:var(--fasrun-radius);padding:2px}
-.fr-filter-tags:focus-within{border-color:var(--fasrun-color-accent)}
+.fr-filter-tags{min-height:var(--fasrun-control-height);box-sizing:border-box;border:1px solid var(--fasrun-border-control);border-radius:var(--fasrun-radius);padding:2px}
+.fr-filter-tags:hover:has(button.fr-select:enabled){border-color:var(--fasrun-border-hover)}
+.fr-filter-tags:focus-within{border-color:var(--fasrun-border-focus)}
 .fr-filter-tags>.fr-tag,.fr-filter-results>.fr-tag{min-width:0;max-width:100%}
 .fr-filter-tags>input,.fr-filter-tags>div{flex:1 1 90px}
-.fr-filter button.fr-select{height:var(--fasrun-control-height);min-height:var(--fasrun-control-height);width:100%;justify-content:space-between;border-color:var(--fasrun-border-strong)}
+.fr-filter button.fr-select{height:var(--fasrun-control-height);min-height:var(--fasrun-control-height);width:100%;justify-content:space-between;}
 .fr-filter-tags button.fr-select{height:calc(var(--fasrun-control-height) - 6px);min-height:calc(var(--fasrun-control-height) - 6px);border:0;flex:1 1 90px}
 .fr-filter-divider{display:flex;align-items:center;gap:10px}
 .fr-filter-divider::after,.fr-filter-divider::before{content:'';height:1px;flex:1;background:var(--fasrun-border-default)}

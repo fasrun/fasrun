@@ -6,7 +6,7 @@
   padding: 12px 16px;
 }
 .execution-grid .ex-tools :is(select, input, button) {
-  border: 1px solid var(--fasrun-border-default);
+  border: 1px solid var(--fasrun-border-control);
   border-radius: 3px;
   background: transparent;
   color: inherit;
@@ -104,7 +104,7 @@
 .ex-team select {
   color: inherit;
   background: var(--fasrun-bg-surface);
-  border: 1px solid var(--fasrun-border-default);
+  border: 1px solid var(--fasrun-border-control);
   border-radius: 3px;
   height: 30px;
   max-width: 168px;
@@ -308,8 +308,6 @@
 }
 .ep-policy .fr-select-search.ep-priority {
   width: 280px;
-  --fasrun-control-height: 30px;
-  --fasrun-border-strong: var(--fr-input-border);
 }
 @container (max-width: 620px) {
   .ep-row {
@@ -338,7 +336,7 @@
   padding: 5px 9px;
   color: inherit;
   background: var(--fasrun-bg-surface);
-  border: 1px solid var(--fasrun-border-default);
+  border: 1px solid var(--fasrun-border-control);
   border-radius: 3px;
   min-width: 90px;
 }
@@ -406,7 +404,7 @@
 .ext-form :is(input:not([type='checkbox']), select, textarea) {
   width: 100%;
   padding: 7px;
-  border: 1px solid var(--fasrun-border-default);
+  border: 1px solid var(--fasrun-border-control);
   border-radius: 3px;
   color: inherit;
   background: transparent;
