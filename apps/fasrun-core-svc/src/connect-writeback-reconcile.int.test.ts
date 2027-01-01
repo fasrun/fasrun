@@ -19,7 +19,7 @@ import {
   type Backend,
 } from '@fasrun/backend-defaults';
 import { createBackendPlugin } from '@fasrun/backend-plugin-api';
-import { isId, newId } from '@fasrun/contracts-core';
+import { isId } from '@fasrun/contracts-core';
 import connectPlugin, {
   createConnectGatewayService,
   createCoreConnectWritebackService,
@@ -94,6 +94,7 @@ async function setupWritebackDualHost() {
   // 2) Real fasrun-core-svc backed by PostgreSQL
   const coreHost = createCoreHost({
     env: {
+      FASRUN_METRICS_TOKEN: 'local-metrics-collector',
       FASRUN_CORE_DATABASE_URL: db.appUrl,
       FASRUN_CORE_INTERNAL_TOKEN: internalToken,
       FASRUN_CORE_STORAGE_DIR: storageDir,
@@ -118,7 +119,11 @@ async function setupWritebackDualHost() {
     audit,
   });
 
-  const orgId = newId('org');
+  const { id: orgId } = await createIdentityDirectoryRepository(identityDb).createOrganization({
+    name: '对账测试',
+    slug: 'reconcile-test',
+    createdBy: 'sys',
+  });
   const admin = await directory.createMember({
     orgId,
     name: 'Organization Admin',
@@ -388,7 +393,20 @@ describe('Idempotent outbound writebacks & periodic reconciliation (R-connect-00
       headers: { authorization: `Bearer ${admin.id}` },
       payload: { repo: 'acme/app' },
     });
-    expect(run1Res.statusCode).toBe(200);
+    expect(run1Res.statusCode, run1Res.body).toBe(200);
+    expect((await coreHost.backend.server.inject('/metrics')).statusCode).toBe(401);
+    const scrape = await coreHost.backend.server.inject({
+      url: '/metrics',
+      headers: { authorization: 'Bearer local-metrics-collector' },
+    });
+    expect(scrape.statusCode).toBe(200);
+    expect(scrape.body).toContain('fasrun_domain_event_outbox_pending');
+    expect(scrape.body).not.toContain('org_');
+    const tracked = await ownerPool.query(
+      "SELECT status,progress FROM governance.async_task WHERE owner_member_id=$1 AND kind='connector_reconcile'",
+      [admin.id],
+    );
+    expect(tracked.rows).toContainEqual({ status: 'succeeded', progress: 100 });
     const run1 = run1Res.json<ReconcileRepositoryResult>();
     expect(run1.inspectedCount).toBe(3); // issue + PR + review
     expect(run1.emittedCount).toBe(3);

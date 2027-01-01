@@ -304,6 +304,7 @@ export function navigationPermissions(grants: Iterable<string>, roles: readonly 
   if (teamAdmin || (!team && keys.has('integration.manage'))) keys.add('variables.view');
   if (teamAdmin || (!team && orgAdmin)) keys.add('personas.view');
   if (keys.has('personas.view') || (!team && keys.has('organization.manage'))) keys.add('routing.view');
+  if (!team && roles.some((r) => ['org_admin', 'security_admin', 'org_auditor'].includes(r))) keys.add('roles.view');
   if (!team && orgAdmin) keys.add('migration.view');
   if (team && (teamAdmin || keys.has('team.manage') || roles.includes('org_auditor'))) keys.add('audit.view');
   if (keys.has('env_template.manage') || keys.has('member.manage')) keys.add('env_template.view');

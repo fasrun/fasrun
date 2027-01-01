@@ -34,6 +34,7 @@ export interface CreateIdentityWebPluginOptions {
     readonly roleSummary: string;
   };
   readonly teamLead?: boolean;
+  readonly externalRolePage?: boolean;
   readonly organizationInfo?: OrganizationInfoProps;
   readonly teamInfo?: TeamInfoProps;
   readonly getAdminMembersProps?: () => AdminMembersRolesPageProps;
@@ -112,6 +113,7 @@ export function createIdentityWebPlugin(options: CreateIdentityWebPluginOptions)
               ['sms', '短信设置', null],
             ] as const
           ).flatMap(([page, label, view], order) => {
+            if (page === 'roles' && options.externalRolePage) return [];
             const path = '/admin/' + page;
             return [
               createNavItemExtension({

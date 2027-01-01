@@ -1270,6 +1270,8 @@ it.each([
   'notifications',
   'ai-employees',
   'config-migration',
+  'roles',
+  'auditor-roles',
   'team/variables',
   'team/notifications',
   'team/ai-employees',
@@ -1281,14 +1283,17 @@ it.each([
   'org-auditor',
   'mixed-auditor',
 ])('loads independent configuration page %s with only its selected scope', async (page) => {
+  const readOnlyRoles = page === 'auditor-roles';
+  if (readOnlyRoles) page = 'roles';
   const mixed = page === 'mixed-auditor';
   const auditor = mixed || page === 'auditor' || page === 'org-auditor';
   const roles = mixed ? (['org_auditor', 'budget_admin'] as const) : (['org_auditor'] as const);
   if (auditor) page = page === 'org-auditor' ? 'audit' : 'team/audit';
   const team = page.startsWith('team/');
-  const managed = auditor
-    ? { ...org, orgRoles: roles, teams: [{ ...org.teams[0], roles }] }
-    : { ...org, orgRoles: ['org_admin'] as const };
+  const managed =
+    auditor || readOnlyRoles
+      ? { ...org, orgRoles: roles, teams: [{ ...org.teams[0], roles }] }
+      : { ...org, orgRoles: ['org_admin'] as const };
   const user = {
     ...session,
     apiBacked: true,
@@ -1326,6 +1331,7 @@ it.each([
       });
     if (url.includes('/audit'))
       return reply({ items: [], chainOrgId: org.orgId, nextCursorSeq: null, teams: managed.teams });
+    if (url.endsWith('/permission-rules')) return reply({ canAdmin: !readOnlyRoles, items: [] });
     if (url.endsWith('/workflow/v1/definitions'))
       return reply({
         items: [
@@ -1365,6 +1371,12 @@ it.each([
     });
     const content = el.querySelector('[data-testid="page-admin-' + page.split('/').at(-1) + '"]');
     expect(content, el.querySelector('.config-content')?.textContent ?? '').toBeTruthy();
+    if (page === 'roles') {
+      expect(content?.textContent).toContain('权限矩阵');
+      expect(content?.textContent?.includes('只读模式')).toBe(readOnlyRoles);
+      expect(calls.find((c) => c.url.endsWith('/permission-rules'))?.headers.get('x-fasrun-surface')).toBe('org-admin');
+      expect(el.querySelector('[aria-label="任务进度"]')).toBeTruthy();
+    }
     if (page.endsWith('workflows')) {
       expect(content?.textContent).toContain('定义与编排');
       const defs = calls.find((c) => c.url.endsWith('/workflow/v1/definitions'));

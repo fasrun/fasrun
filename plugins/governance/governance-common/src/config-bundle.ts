@@ -93,3 +93,8 @@ export const ConfigBundleDiffSchema = z.strictObject({
   requiresDualApproval: z.array(z.string()),
 });
 export type ConfigBundleDiff = z.infer<typeof ConfigBundleDiffSchema>;
+
+export const ConfigBundleRequestSchema = ConfigMigrationBundleSchema.extend({
+  strategy: z.partialRecord(sections.keyof(), z.enum(['overwrite', 'only_add', 'skip'])).optional(),
+});
+export type ConfigBundleStrategy = NonNullable<z.infer<typeof ConfigBundleRequestSchema>['strategy']>;

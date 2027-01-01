@@ -260,3 +260,20 @@
   background: var(--fasrun-bg-subtle);
   padding: 12px;
 }
+
+.bundle-diff {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));
+  gap: 10px;
+}
+.bundle-diff > div {
+  background: var(--fasrun-bg-subtle);
+  padding: 10px;
+  overflow-wrap: anywhere;
+}
+.bundle-diff strong {
+  color: var(--fasrun-text-primary);
+}
+.bundle-diff > div:last-child strong {
+  color: var(--fasrun-color-warning);
+}

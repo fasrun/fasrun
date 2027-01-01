@@ -29,6 +29,13 @@ import { CONNECT_INTERNAL_TOKEN_HEADER, verifyInternalToken } from './internal-a
 
 /** Transport interface used by connectPlugin to persist opaque ciphertext envelopes in fasrun-core-svc. */
 export interface ConnectStoreClient {
+  reconciliationTask?: (input: {
+    orgId: string;
+    actorId: string;
+    id?: string;
+    status: 'start' | 'running' | 'succeeded' | 'failed';
+    progress?: number;
+  }) => Promise<{ id: string; active: boolean }>;
   createIntegration(input: InternalCreateIntegrationRequest): Promise<ExternalIntegration>;
   listIntegrations(orgId: string): Promise<readonly ExternalIntegration[]>;
   getIntegration(orgId: string, integrationId: string): Promise<ExternalIntegration | undefined>;
@@ -102,6 +109,8 @@ export function createHttpConnectStoreClient(options: {
   }
 
   return {
+    reconciliationTask: (body) =>
+      requestJson('/internal/connect/v1/reconciliation/task', { method: 'POST', body: JSON.stringify(body) }),
     createIntegration(input) {
       return requestJson<ExternalIntegration>('/internal/connect/v1/integrations', {
         method: 'POST',
@@ -235,6 +244,7 @@ export interface ConnectGatewayService {
   reconcileRepository(
     request: ReconcileRepositoryRequest,
     mode?: 'manual' | 'scheduled',
+    actorId?: string,
   ): Promise<ReconcileRepositoryResult>;
 }
 
@@ -638,7 +648,7 @@ export function createConnectGatewayService(options: {
       };
     },
 
-    async reconcileRepository(request, mode = 'manual') {
+    async reconcileRepository(request, mode = 'manual', actorId) {
       const integration = await options.storeClient.getIntegration(request.orgId, request.integrationId);
       if (!integration) {
         throw new FasrunError(ErrorCodes.NOT_FOUND, `External integration "${request.integrationId}" not found`, {
@@ -662,76 +672,93 @@ export function createConnectGatewayService(options: {
         );
       }
 
-      const existingCursor = await options.storeClient.getReconciliationCursor(
-        request.orgId,
-        request.integrationId,
-        request.repo,
-      );
-      // Manual first sync backfills history. Scheduled sync should not auto-admit issues predating onboarding.
-      const initialCursor = mode === 'scheduled' ? integration.createdAt : undefined;
-      const cursorBefore =
-        request.sinceIso ?? existingCursor?.lastSyncedAt ?? initialCursor ?? new Date(0).toISOString();
+      const track = options.storeClient.reconciliationTask;
+      const actor = actorId && mode === 'manual' && track ? { actorId, orgId: request.orgId } : undefined;
+      const task = actor && track ? await track({ ...actor, status: 'start' }) : undefined;
+      async function update(status: 'running' | 'succeeded' | 'failed', progress?: number) {
+        if (!task || !track || !actor) return;
+        const result = await track({ ...actor, id: task.id, status, ...(progress ? { progress } : {}) });
+        if (!result.active && status !== 'failed') throw new FasrunError(ErrorCodes.CONFLICT, '对账任务已取消');
+      }
+      try {
+        const existingCursor = await options.storeClient.getReconciliationCursor(
+          request.orgId,
+          request.integrationId,
+          request.repo,
+        );
+        // Manual first sync backfills history. Scheduled sync should not auto-admit issues predating onboarding.
+        const initialCursor = mode === 'scheduled' ? integration.createdAt : undefined;
+        const cursorBefore =
+          request.sinceIso ?? existingCursor?.lastSyncedAt ?? initialCursor ?? new Date(0).toISOString();
 
-      const envelopes = await getCachedEnvelopes(request.orgId, request.integrationId);
-      const tokenEnvelope =
-        envelopes.find((e) => e.secretKind === 'access_token') ?? envelopes.find((e) => e.secretKind === 'private_key');
-      const credential = tokenEnvelope ? decryptSecretEnvelope(options.keyring, tokenEnvelope) : undefined;
-      const startedAt = Date.now();
-      const items = await adapter.fetchReconciliationItems({
-        config: integration.config,
-        repo: request.repo,
-        sinceIso: cursorBefore,
-        ...(credential ? { credential } : {}),
-      });
+        const envelopes = await getCachedEnvelopes(request.orgId, request.integrationId);
+        const tokenEnvelope =
+          envelopes.find((e) => e.secretKind === 'access_token') ??
+          envelopes.find((e) => e.secretKind === 'private_key');
+        const credential = tokenEnvelope ? decryptSecretEnvelope(options.keyring, tokenEnvelope) : undefined;
+        const startedAt = Date.now();
+        const items = await adapter.fetchReconciliationItems({
+          config: integration.config,
+          repo: request.repo,
+          sinceIso: cursorBefore,
+          ...(credential ? { credential } : {}),
+        });
 
-      let emittedCount = 0;
-      let deduplicatedCount = 0;
-      let maxUpdatedMs = Date.parse(cursorBefore);
+        let emittedCount = 0;
+        let deduplicatedCount = 0;
+        let maxUpdatedMs = Date.parse(cursorBefore);
 
-      for (const item of items) {
-        const ts = Date.parse(item.updatedAt);
-        if (Number.isFinite(ts) && ts > maxUpdatedMs) maxUpdatedMs = ts;
+        for (const [i, item] of items.entries()) {
+          if (i % 25 === 0) await update('running', 10 + Math.floor((80 * i) / items.length));
+          const ts = Date.parse(item.updatedAt);
+          if (Number.isFinite(ts) && ts > maxUpdatedMs) maxUpdatedMs = ts;
 
-        // Feed every reconciled object into the exact same inbox deduplication pipeline as webhooks (D-9).
-        const inboxRes = await options.storeClient.submitInbox({
+          // Feed every reconciled object into the exact same inbox deduplication pipeline as webhooks (D-9).
+          const inboxRes = await options.storeClient.submitInbox({
+            orgId: request.orgId,
+            integrationId: request.integrationId,
+            provider: integration.provider,
+            deliveryId: item.deliveryId,
+            eventType: item.eventType,
+            ...(item.action ? { action: item.action } : {}),
+            payloadSummary: item.payloadSummary,
+            ...(item.workItem ? { workItem: item.workItem } : {}),
+            ...(item.message ? { message: item.message } : {}),
+          });
+          if (inboxRes.inserted) {
+            emittedCount += inboxRes.eventsEmitted;
+          } else {
+            deduplicatedCount += 1;
+          }
+        }
+
+        const cursorAfter = new Date(Math.max(maxUpdatedMs, startedAt)).toISOString();
+        await update('running', 95);
+        await options.storeClient.upsertReconciliationCursor({
           orgId: request.orgId,
           integrationId: request.integrationId,
-          provider: integration.provider,
-          deliveryId: item.deliveryId,
-          eventType: item.eventType,
-          ...(item.action ? { action: item.action } : {}),
-          payloadSummary: item.payloadSummary,
-          ...(item.workItem ? { workItem: item.workItem } : {}),
-          ...(item.message ? { message: item.message } : {}),
+          repo: request.repo,
+          lastSyncedAt: cursorAfter,
+          lastRunStatus: 'ok',
+          lastRunEventsEmitted: emittedCount,
+          actorId: 'connect-reconciler',
         });
-        if (inboxRes.inserted) {
-          emittedCount += inboxRes.eventsEmitted;
-        } else {
-          deduplicatedCount += 1;
-        }
+
+        await update('succeeded');
+        return {
+          integrationId: request.integrationId,
+          provider: integration.provider,
+          repo: request.repo,
+          cursorBefore,
+          cursorAfter,
+          inspectedCount: items.length,
+          emittedCount,
+          deduplicatedCount,
+        };
+      } catch (error) {
+        await update('failed');
+        throw error;
       }
-
-      const cursorAfter = new Date(Math.max(maxUpdatedMs, startedAt)).toISOString();
-      await options.storeClient.upsertReconciliationCursor({
-        orgId: request.orgId,
-        integrationId: request.integrationId,
-        repo: request.repo,
-        lastSyncedAt: cursorAfter,
-        lastRunStatus: 'ok',
-        lastRunEventsEmitted: emittedCount,
-        actorId: 'connect-reconciler',
-      });
-
-      return {
-        integrationId: request.integrationId,
-        provider: integration.provider,
-        repo: request.repo,
-        cursorBefore,
-        cursorAfter,
-        inspectedCount: items.length,
-        emittedCount,
-        deduplicatedCount,
-      };
     },
   };
 }
@@ -877,12 +904,16 @@ export function registerConnectGatewayRoutes(app: FastifyInstance, resolveGatewa
           problemCode: 'connect.repo_required',
         });
       }
-      const result = await resolveGateway().reconcileRepository({
-        orgId: principal.orgId,
-        integrationId: params.id,
-        repo: body.repo,
-        ...(body.sinceIso ? { sinceIso: body.sinceIso } : {}),
-      });
+      const result = await resolveGateway().reconcileRepository(
+        {
+          orgId: principal.orgId,
+          integrationId: params.id,
+          repo: body.repo,
+          ...(body.sinceIso ? { sinceIso: body.sinceIso } : {}),
+        },
+        'manual',
+        principal.memberId ?? principal.principalId,
+      );
       return reply.status(200).send(result);
     },
   );

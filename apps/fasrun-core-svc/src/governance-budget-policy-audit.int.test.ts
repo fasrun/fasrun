@@ -1002,6 +1002,21 @@ describe('Governance Budgets, Dual-Control Security Policies & Audit Query/Expor
     });
     const applied = await migration('apply', bundle);
     expect(applied.statusCode, applied.body).toBe(200);
+    const snapshots = await host.backend.server.inject({
+      url: '/api/governance/v1/config-bundles/snapshots',
+      headers: adminHeaders,
+    });
+    expect(snapshots.statusCode).toBe(200);
+    expect(snapshots.json<{ items: unknown[] }>().items).toHaveLength(1);
+    expect(snapshots.body).not.toContain('bundleJson');
+    const tasks = await host.backend.server.inject({ url: '/api/governance/v1/async-tasks', headers: adminHeaders });
+    expect(tasks.statusCode).toBe(200);
+    const completed = tasks
+      .json<{ items: { kind: string; status: string }[] }>()
+      .items.filter((r) => r.status === 'succeeded')
+      .map((r) => r.kind);
+    expect(completed).toContain('config_bundle_apply');
+    expect(completed).toContain('audit_export');
     const repeatPreview = await migration('import-preview', bundle);
     expect(repeatPreview.json<{ skipped: string[] }>().skipped).toHaveLength(5);
     const exportedAgain = await migration('export', {});

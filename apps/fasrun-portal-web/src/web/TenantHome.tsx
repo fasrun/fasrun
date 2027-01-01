@@ -1,3 +1,4 @@
+import { ScopedTaskTray } from './TaskTray.js';
 import { ScopeModelProvider, DeclarativeCardRenderer } from '@fasrun/frontend-app';
 import { useMemo } from 'react';
 import { gateWorkStatus, isArchivedWork } from '@fasrun/plugin-orchestration-web';
@@ -188,6 +189,7 @@ export function TenantHome({
         extensionCards={extensions}
         executionControls={
           <>
+            <ScopedTaskTray session={session} />
             {scope.filter}
             <button type="button" className="hb-link" aria-pressed={auto} onClick={() => toggle(!auto)}>
               {auto ? '每 30 秒刷新 · 暂停' : '恢复自动刷新'}

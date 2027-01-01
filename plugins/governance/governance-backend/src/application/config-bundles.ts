@@ -4,11 +4,14 @@ import type { AuditService } from '@fasrun/backend-plugin-api';
 import { PLATFORM_ORG_ID, ErrorCodes, FasrunError } from '@fasrun/contracts-core';
 import {
   ConfigMigrationBundleSchema,
+  ConfigBundleRequestSchema,
+  type ConfigBundleStrategy,
   type BundleSections,
   type ConfigBundleDiff,
 } from '@fasrun/plugin-governance-common';
 import type { FastifyInstance, FastifyRequest } from 'fastify';
 
+import type { AsyncTaskTracker, snapshotStore } from './tasks.js';
 type Kind = keyof BundleSections;
 type Item<K extends Kind> = NonNullable<BundleSections[K]>[number];
 export interface ConfigBundleTarget {
@@ -24,9 +27,17 @@ export interface ConfigBundleTarget {
 type Actor = { orgId: string; requestId: string; actorId: string };
 interface Options {
   audit: AuditService;
+  tracker?: AsyncTaskTracker;
+  snapshots: Pick<ReturnType<typeof snapshotStore>, 'list'>;
   allowed: (req: FastifyRequest) => Promise<boolean>;
   target: (actor: Actor, exporting: boolean) => Promise<ConfigBundleTarget>;
-  lock: (actor: Actor, run: (target: ConfigBundleTarget) => Promise<ConfigBundleDiff>) => Promise<ConfigBundleDiff>;
+  lock: (
+    actor: Actor,
+    run: (
+      target: ConfigBundleTarget,
+      store: Pick<ReturnType<typeof snapshotStore>, 'get' | 'save'>,
+    ) => Promise<ConfigBundleDiff>,
+  ) => Promise<ConfigBundleDiff>;
 }
 function invalid(): never {
   throw new FasrunError(ErrorCodes.VALIDATION_FAILED, '迁移包格式无效、条目重复或包含不可迁移字段');
@@ -72,7 +83,7 @@ function identity(item: Item<Kind>) {
     .filter(Boolean)
     .join(' / ');
 }
-export function planBundle(target: ConfigBundleTarget, sections: BundleSections) {
+export function planBundle(target: ConfigBundleTarget, sections: BundleSections, strategy: ConfigBundleStrategy = {}) {
   const diff: ConfigBundleDiff = { added: [], updated: [], skipped: [], requiresDualApproval: [] };
   const tasks: Array<() => Promise<void>> = [];
   const seen = new Set<string>();
@@ -84,6 +95,8 @@ export function planBundle(target: ConfigBundleTarget, sections: BundleSections)
       seen.add(label);
       const current = target.sections[key]?.filter((v) => identity(v) === id) ?? [];
       if (
+        strategy[key] === 'skip' ||
+        (strategy[key] === 'only_add' && current.length > 0) ||
         current.length > 1 ||
         ('team' in item && target.teams.filter((t) => t === item.team).length !== 1) ||
         isDeepStrictEqual(current[0], item)
@@ -117,22 +130,33 @@ export function planBundle(target: ConfigBundleTarget, sections: BundleSections)
     }
   return {
     diff,
-    async apply() {
-      for (const task of tasks) await task();
+    async apply(progress?: (percent: number) => Promise<void>) {
+      let last = 0;
+      for (const [i, task] of tasks.entries()) {
+        const pct = 10 + Math.floor((i * 80) / tasks.length);
+        if (pct >= last + 5) {
+          await progress?.(pct);
+          last = pct;
+        }
+        await task();
+      }
+      await progress?.(95);
     },
   };
 }
 export function registerConfigBundles(server: FastifyInstance, options: Options) {
-  for (const op of ['export', 'import-preview', 'apply'] as const) {
-    server.post(
-      '/api/governance/v1/config-bundles/' + op,
+  for (const op of ['export', 'import-preview', 'apply', 'snapshots', 'rollback'] as const) {
+    const path = '/api/governance/v1/config-bundles/' + (op === 'rollback' ? 'snapshots/:id/rollback' : op);
+    const route = op === 'snapshots' ? server.get.bind(server) : server.post.bind(server);
+    route(
+      path,
       {
         config: {
           fasrunAuth: {
             permission: 'authenticated',
             redactPolicies: ['secret_material'],
             scopeMode: 'organization',
-            risk: { readOnly: op !== 'apply', destructive: false, idempotent: op !== 'export' },
+            risk: { readOnly: op !== 'apply' && op !== 'rollback', destructive: false, idempotent: op !== 'export' },
           },
         },
       },
@@ -146,20 +170,42 @@ export function registerConfigBundles(server: FastifyInstance, options: Options)
           await options.audit.record(actor, 'governance.config_bundle_exported', { schemaVersion: 1 });
           return result;
         }
-        const parsed = ConfigMigrationBundleSchema.safeParse(req.body);
-        if (!parsed.success) return reply.code(422).send({ code: 'invalid_bundle' });
-        const { sections } = parsed.data;
-        if (op === 'import-preview') return planBundle(await options.target(actor, false), sections).diff;
-        return options.lock(actor, async (target) => {
-          const plan = planBundle(target, sections);
-          await plan.apply();
-          await options.audit.record(actor, 'governance.config_bundle_applied', {
-            added: plan.diff.added.length,
-            updated: plan.diff.updated.length,
-            proposed: plan.diff.requiresDualApproval.length,
+        if (op === 'snapshots') return { items: await options.snapshots.list(actor.orgId) };
+        const parsed = op === 'rollback' ? null : ConfigBundleRequestSchema.safeParse(req.body);
+        if (parsed && !parsed.success) return reply.code(422).send({ code: 'invalid_bundle' });
+        const input = parsed?.data;
+        if (op === 'import-preview' && input)
+          return planBundle(await options.target(actor, false), input.sections, input.strategy).diff;
+        const rollback = op === 'rollback';
+        const execute = async (progress?: (percent: number) => Promise<void>) => {
+          const diff = await options.lock(actor, async (target, snapshots) => {
+            const bundle = input ?? (await snapshots.get(actor.orgId, (req.params as { id: string }).id));
+            if (!bundle) throw new FasrunError(ErrorCodes.NOT_FOUND, '迁移快照不存在');
+            const plan = planBundle(target, bundle.sections, input?.strategy);
+            await snapshots.save(
+              actor,
+              rollback ? '回滚前基线' : '迁移前基线',
+              exportBundle(actor.orgId, target.sections),
+              plan.diff,
+            );
+            await plan.apply(progress);
+            return plan.diff;
           });
-          return plan.diff;
-        });
+          await options.audit.record(
+            actor,
+            rollback ? 'governance.config_bundle_rolled_back' : 'governance.config_bundle_applied',
+            {
+              ...(rollback ? { snapshotId: (req.params as { id: string }).id } : {}),
+              added: diff.added.length,
+              updated: diff.updated.length,
+              proposed: diff.requiresDualApproval.length,
+            },
+          );
+          return diff;
+        };
+        return options.tracker
+          ? options.tracker.track(actor, rollback ? 'config_bundle_rollback' : 'config_bundle_apply', execute)
+          : execute();
       },
     );
   }

@@ -16,7 +16,9 @@ import {
 import type { GovernanceAuditQueryService } from '@fasrun/plugin-governance-node';
 import type { GovernanceRepository } from '../infrastructure/governance-repository.js';
 
+import type { AsyncTaskTracker } from './tasks.js';
 export interface CreateGovernanceAuditQueryServiceOptions {
+  readonly tracker?: AsyncTaskTracker;
   readonly teamNames?: (orgId: string) => Promise<ReadonlyMap<string, string>>;
   readonly businessIds?: (orgId: string, keyword: string) => Promise<readonly string[]>;
   readonly repository: GovernanceRepository;
@@ -165,13 +167,18 @@ export function createGovernanceAuditQueryService(
         : {}),
     };
   }
-  async function fetchPage(orgId: string, filter: Omit<AuditQueryFilter, 'chain'>) {
+  async function fetchPage(
+    orgId: string,
+    filter: Omit<AuditQueryFilter, 'chain'>,
+    progress?: (percent: number) => Promise<void>,
+  ) {
     if (filter.filterAst === undefined) return fetchBatch(orgId, filter);
     const ast = parseViewFilter(filter.filterAst, 'audit');
     let cursorSeq = filter.cursorSeq;
     const items: Awaited<ReturnType<typeof fetchBatch>>['items'] = [];
     let teams: Awaited<ReturnType<typeof fetchBatch>>['teams'];
     for (let scan = 0; scan < 10; scan++) {
+      await progress?.(10 + scan * 7);
       const batch = await fetchBatch(orgId, {
         ...filter,
         limit: 200,
@@ -264,43 +271,55 @@ export function createGovernanceAuditQueryService(
         ...(parsed.targetOrgId ? { targetOrgId: parsed.targetOrgId } : {}),
       });
 
-      const { items: records, hasMore, nextCursorSeq } = await fetchPage(chainOrgId, parsed);
-      const content =
-        parsed.format === 'csv' ? formatAuditCsv(records) : JSON.stringify({ chainOrgId, items: records }, null, 2);
-      const exportedAt = clock().toISOString();
+      const run = async (progress?: (percent: number) => Promise<void>) => {
+        const { items: records, hasMore, nextCursorSeq } = await fetchPage(chainOrgId, parsed, progress);
+        await progress?.(85);
+        const content =
+          parsed.format === 'csv' ? formatAuditCsv(records) : JSON.stringify({ chainOrgId, items: records }, null, 2);
+        const exportedAt = clock().toISOString();
 
-      // Mandatory: every compliance export MUST itself be appended to the audit chain (R-governance-003.S1).
-      await options.audit.record(
-        {
-          orgId: chainOrgId,
-          actorId: input.actorId,
-          ...(input.actorDisplay ? { actorDisplay: input.actorDisplay } : {}),
-          requestId: input.requestId,
-        },
-        'governance.audit.exported',
-        {
-          chain: parsed.chain,
+        // Mandatory: every compliance export MUST itself be appended to the audit chain (R-governance-003.S1).
+        await options.audit.record(
+          {
+            orgId: chainOrgId,
+            actorId: input.actorId,
+            ...(input.actorDisplay ? { actorDisplay: input.actorDisplay } : {}),
+            requestId: input.requestId,
+          },
+          'governance.audit.exported',
+          {
+            chain: parsed.chain,
+            chainOrgId,
+            format: parsed.format,
+            recordCount: records.length,
+            categoryFilter: parsed.category ?? null,
+            resourceFilter: parsed.resource ?? null,
+            ...(parsed.teamId ? { teamId: parsed.teamId } : {}),
+            teamFilter: parsed.teamId ?? null,
+            actionFilter: parsed.action ?? null,
+            actorFilter: parsed.actorId ?? null,
+          },
+        );
+
+        return {
           chainOrgId,
           format: parsed.format,
+          contentType: parsed.format === 'csv' ? 'text/csv; charset=utf-8' : 'application/json; charset=utf-8',
           recordCount: records.length,
-          categoryFilter: parsed.category ?? null,
-          resourceFilter: parsed.resource ?? null,
-          ...(parsed.teamId ? { teamId: parsed.teamId } : {}),
-          teamFilter: parsed.teamId ?? null,
-          actionFilter: parsed.action ?? null,
-          actorFilter: parsed.actorId ?? null,
-        },
-      );
-
-      return {
-        chainOrgId,
-        format: parsed.format,
-        contentType: parsed.format === 'csv' ? 'text/csv; charset=utf-8' : 'application/json; charset=utf-8',
-        recordCount: records.length,
-        content,
-        ...(parsed.filterAst !== undefined ? { hasMore, nextCursorSeq: hasMore ? (nextCursorSeq ?? null) : null } : {}),
-        exportedAt,
+          content,
+          ...(parsed.filterAst !== undefined
+            ? { hasMore, nextCursorSeq: hasMore ? (nextCursorSeq ?? null) : null }
+            : {}),
+          exportedAt,
+        };
       };
+      return options.tracker && input.callerOrgId !== PLATFORM_AUDIT_ORG_ID
+        ? options.tracker.track(
+            { orgId: input.callerOrgId, actorId: input.actorId, teamId: parsed.teamId },
+            'audit_export',
+            run,
+          )
+        : run();
     },
   };
 }

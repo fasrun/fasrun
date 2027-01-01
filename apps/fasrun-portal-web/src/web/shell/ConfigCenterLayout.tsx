@@ -265,6 +265,7 @@ function TeamConfigNav({
   );
 }
 export function ConfigCenterLayout({
+  taskTray,
   center,
   groups,
   path,
@@ -289,6 +290,7 @@ export function ConfigCenterLayout({
   logout: () => void;
   navigate: (path: string) => void;
   switchScope: (url: string) => void;
+  taskTray?: ReactNode;
   children: ReactNode;
 }) {
   const platform = center.surface === 'platform-admin',
@@ -332,6 +334,7 @@ export function ConfigCenterLayout({
             </button>
           </>
         )}
+        {taskTray}{' '}
       </header>
       {team ? (
         <TeamConfigNav

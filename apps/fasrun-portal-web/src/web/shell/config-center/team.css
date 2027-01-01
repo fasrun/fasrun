@@ -744,3 +744,30 @@
   color: var(--fasrun-color-primary);
   text-decoration: none;
 }
+
+.permission-matrix {
+  width: 100%;
+  border-collapse: collapse;
+  text-align: left;
+}
+.permission-matrix :is(th, td) {
+  padding: 10px;
+  border-bottom: 1px solid var(--fasrun-border-subtle);
+}
+.permission-matrix th:first-child {
+  width: 24%;
+}
+.permission-matrix small,
+.permission-matrix th span {
+  display: block;
+  font-weight: 400;
+  color: var(--fasrun-color-text-secondary);
+}
+.permission-grants {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(128px, 1fr));
+  gap: 6px;
+}
+.permission-matrix button {
+  white-space: nowrap;
+}

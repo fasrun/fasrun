@@ -24,12 +24,13 @@ it('exports only portable fields, previews without mutation and sends ceilings t
     proactiveRules: save,
   };
   registerConfigBundles(app, {
+    snapshots: { list: vi.fn() },
     allowed: () => Promise.resolve(true),
     target: () => Promise.resolve(target),
     audit: { record },
     lock: async (actor, run) => {
       expect(actor.orgId).toBe('org_target');
-      return run(target);
+      return run(target, { save: vi.fn(), get: vi.fn() });
     },
   });
   const post = (path: string, payload: object) =>

@@ -1,3 +1,6 @@
+import type { TaskRow } from '../TaskTray.js';
+import type { BundleSnapshot } from '@fasrun/plugin-governance-web';
+import type { PermissionRule } from '@fasrun/plugin-identity-web';
 import type { WorkflowStudioApi, StudioRun, StudioDefinition, CatalogStep } from '@fasrun/plugin-workflow-react';
 import type { WorkflowTrigger } from '@fasrun/plugin-workflow-common';
 import type { CustomAssistantEmployee, AssistantShortcutTask } from '@fasrun/plugin-entry-common';
@@ -1761,6 +1764,23 @@ const createPortalApi = (request: ReturnType<typeof scopedRequest>, auditTeam?: 
       typeof change === 'string' ? 'DELETE' : 'PUT',
     );
   },
+  listPermissionRules: (signal?: AbortSignal) =>
+    request<{ canAdmin: boolean; items: PermissionRule[] }>('/api/identity/v1/permission-rules', signal),
+  updatePermissionRule: (key: string, body: { grantedRoles: string[]; enabled: boolean }) =>
+    request('/api/identity/v1/permission-rules/' + encodeURIComponent(key), undefined, body, undefined, 'PUT'),
+  resetPermissionRule: (key: string) =>
+    request('/api/identity/v1/permission-rules/' + encodeURIComponent(key) + '/reset', undefined, {}),
+  listSnapshots: (signal?: AbortSignal) =>
+    request<{ items: BundleSnapshot[] }>('/api/governance/v1/config-bundles/snapshots', signal),
+  rollbackSnapshot: (id: string) =>
+    request<ConfigBundleDiff>(
+      '/api/governance/v1/config-bundles/snapshots/' + encodeURIComponent(id) + '/rollback',
+      undefined,
+      {},
+    ),
+  listTasks: (signal?: AbortSignal) => request<{ items: TaskRow[] }>('/api/governance/v1/async-tasks?limit=30', signal),
+  cancelTask: (id: string) =>
+    request('/api/governance/v1/async-tasks/' + encodeURIComponent(id) + '/cancel', undefined, {}),
   exportBundle: () => request<object>('/api/governance/v1/config-bundles/export', undefined, {}),
   importBundle: (body: object, apply: boolean) =>
     request<ConfigBundleDiff>(

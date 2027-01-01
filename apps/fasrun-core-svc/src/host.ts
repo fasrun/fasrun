@@ -1,7 +1,15 @@
 import { applyFieldRedaction } from '@fasrun/backend-defaults';
 import { portablePolicy } from '@fasrun/plugin-governance-common';
 import { dashboardSettings } from '@fasrun/plugin-entry-backend';
-import { registerConfigBundles, type ConfigBundleTarget } from '@fasrun/plugin-governance-backend';
+import { registerMetrics } from './metrics.js';
+import {
+  AsyncTaskTracker,
+  registerAsyncTasks,
+  taskStore,
+  snapshotStore,
+  registerConfigBundles,
+  type ConfigBundleTarget,
+} from '@fasrun/plugin-governance-backend';
 import {
   registerRuntimeVariables,
   loadResolvedRuntimeVariables,
@@ -138,7 +146,7 @@ import {
   type RoleAssignment,
   TEAM_SERVICE_SCOPES,
 } from '@fasrun/plugin-identity-common';
-import { ErrorCodes, FasrunError, newId, PLATFORM_ORG_ID } from '@fasrun/contracts-core';
+import { ErrorCodes, FasrunError, newId, isId, PLATFORM_ORG_ID } from '@fasrun/contracts-core';
 import {
   coreServices,
   createServiceFactory,
@@ -1093,6 +1101,8 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
       ]
     : undefined;
   const governanceDb = createDatabaseService(pool, 'governance');
+  const tasks = taskStore(governanceDb);
+  const tracker = new AsyncTaskTracker(tasks);
   const eventStore = createPostgresDomainEventOutboxStore(governanceDb);
   const persistentEvents = createEventsService({ outboxStore: eventStore, tenantEventsOnly: true });
   const domainEvents = options.connectEvents ?? persistentEvents;
@@ -1474,31 +1484,41 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
     recordIntegrationHealth: (orgId, id, status) => connectRepo.recordIntegrationHealth(orgId, id, status),
     async syncCollaborationIssues(request, repo, id) {
       const { orgId, memberId } = request.fasrunPrincipal!;
-      const link = await connectRepo.findIntegrationById(orgId, id);
-      if (link?.provider === 'feishu') {
-        // Rebuild only from addressed, owner-authorized events. Never read a chat history.
-        const teamId = (await knowledgeRepo.getRepoSetting(orgId, repo))?.teamId;
-        if (!teamId || !memberId || !ticketIntegration(link, repo, teamId))
-          throw new FasrunError(ErrorCodes.FORBIDDEN, '当前范围无权同步');
-        const tickets = await feishuTickets(assistantRepo, orgId, memberId, teamId, repo, [link]);
-        return { accepted: tickets.length, duplicates: 0, pending: 0 };
-      }
-      if (
-        link?.provider !== 'jira' ||
-        !connectStoreClient ||
-        link.disabledAt ||
-        link.healthStatus !== 'healthy' ||
-        typeof link.config.projectKey !== 'string' ||
-        !link.scope.includes(link.config.projectKey) ||
-        !/^[A-Z0-9_]{1,32}$/.test(link.config.projectKey)
-      )
-        throw new FasrunError(ErrorCodes.FORBIDDEN, '连接器未开放同步');
-      const result = await connectStoreClient
-        .reconcileRepository({ orgId, integrationId: id, repo: link.config.projectKey })
-        .catch(() => {
-          throw new FasrunError(ErrorCodes.CONFLICT, '工单同步失败，请检查连接器');
-        });
-      return { accepted: result.emittedCount, duplicates: result.deduplicatedCount, pending: 0 };
+      return tracker.track(
+        {
+          orgId,
+          actorId: memberId ?? request.fasrunPrincipal!.principalId,
+          teamId: request.fasrunScope?.teamId ?? undefined,
+        },
+        'connector_reconcile',
+        async () => {
+          const link = await connectRepo.findIntegrationById(orgId, id);
+          if (link?.provider === 'feishu') {
+            // Rebuild only from addressed, owner-authorized events. Never read a chat history.
+            const teamId = (await knowledgeRepo.getRepoSetting(orgId, repo))?.teamId;
+            if (!teamId || !memberId || !ticketIntegration(link, repo, teamId))
+              throw new FasrunError(ErrorCodes.FORBIDDEN, '当前范围无权同步');
+            const tickets = await feishuTickets(assistantRepo, orgId, memberId, teamId, repo, [link]);
+            return { accepted: tickets.length, duplicates: 0, pending: 0 };
+          }
+          if (
+            link?.provider !== 'jira' ||
+            !connectStoreClient ||
+            link.disabledAt ||
+            link.healthStatus !== 'healthy' ||
+            typeof link.config.projectKey !== 'string' ||
+            !link.scope.includes(link.config.projectKey) ||
+            !/^[A-Z0-9_]{1,32}$/.test(link.config.projectKey)
+          )
+            throw new FasrunError(ErrorCodes.FORBIDDEN, '连接器未开放同步');
+          const result = await connectStoreClient
+            .reconcileRepository({ orgId, integrationId: id, repo: link.config.projectKey })
+            .catch(() => {
+              throw new FasrunError(ErrorCodes.CONFLICT, '工单同步失败，请检查连接器');
+            });
+          return { accepted: result.emittedCount, duplicates: result.deduplicatedCount, pending: 0 };
+        },
+      );
     },
     async authorizePull(request, repo, id) {
       const principal = request.fasrunPrincipal!;
@@ -2999,6 +3019,7 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
     audit,
   });
   const governanceAuditQueryService = createGovernanceAuditQueryService({
+    tracker,
     teamNames: async (orgId) => new Map((await identityDirectoryRepo.listTeams(orgId)).map((t) => [t.id, t.name])),
     businessIds: (orgId, keyword) => entrySearchRepo.auditBusinessIds!(orgId, keyword),
     memberNames: (orgId, ids) => identityDirectoryRepo.memberNames(orgId, ids),
@@ -3007,6 +3028,57 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
   });
   const pluginGovernanceRepo = createPluginGovernanceRepository(governanceDb);
   const defaultRegistry = createCapabilityRegistry();
+  const countRun = registerMetrics(assembled.server, {
+    token: env['FASRUN_METRICS_TOKEN'],
+    pool,
+    platform: async (token) => {
+      const principal = await wrappedHostAuth?.authenticate(token);
+      if (
+        !principal ||
+        principal.orgId !== PLATFORM_ORG_ID ||
+        principal.kind !== 'member' ||
+        principal.serviceScope ||
+        principal.scopes ||
+        principal.agentIdentityId
+      )
+        return false;
+      return (
+        await rbacRepo.listActiveRoleAssignments(PLATFORM_ORG_ID, principal.memberId ?? principal.principalId)
+      ).some(
+        (a) =>
+          a.scopeType === 'platform' &&
+          a.scopeRefId === PLATFORM_ORG_ID &&
+          !a.revokedAt &&
+          (a.roleCode === 'platform_admin' || a.roleCode === 'operator'),
+      );
+    },
+    collect: async () => {
+      let pending = 0,
+        dead = 0,
+        open = 0;
+      const seen = new Map<typeof defaultRegistry, Set<string>>();
+      for (const { orgId } of await platformAdminService.listOrganizations({ includeMetrics: false })) {
+        const counts = await eventStore.counts(orgId);
+        pending += counts.pending;
+        dead += counts.dead;
+        const registry = registryFor(orgId);
+        const names = seen.get(registry) ?? new Set<string>();
+        seen.set(registry, names);
+        for (const { pluginName } of await pluginGovernanceRepo.listInstallations(orgId)) {
+          if (!names.has(pluginName) && registry.getPluginHealth(pluginName).state === 'open') open++;
+          names.add(pluginName);
+        }
+      }
+      return { pending, dead, open };
+    },
+  });
+  const unsubscribeMetrics = automation.runner.subscribeEvents((event) => {
+    if (event.type === 'run_finished') countRun(event.status);
+  });
+  assembled.server.addHook('onClose', (_app, done) => {
+    unsubscribeMetrics();
+    done();
+  });
   const registryFor = options.pluginCapabilities ?? (() => defaultRegistry);
   async function activePluginTeam(orgId: string, id: string) {
     return (await identityDirectoryRepo.listTeams(orgId)).some((t) => t.id === id && !t.deactivatedAt);
@@ -8456,9 +8528,16 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
       },
     };
   }
+  registerAsyncTasks(assembled.server, tasks, audit, async (org, member) =>
+    (await rbacRepo.listActiveRoleAssignments(org, member)).some(
+      (r) => r.scopeType === 'organization' && r.scopeRefId === org && r.roleCode === 'org_admin' && !r.revokedAt,
+    ),
+  );
   registerConfigBundles(assembled.server, {
     audit,
     target: bundleTarget,
+    tracker,
+    snapshots: snapshotStore(governanceDb),
     async allowed(req) {
       if (req.fasrunScope?.teamId || !(await canManageAssistant(req))) return false;
       const p = req.fasrunPrincipal!;
@@ -8468,7 +8547,7 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
     },
     lock: (actor, run) =>
       withOrganizationLock(governanceDb, actor.orgId, 'config-bundle', async (tx) =>
-        run(await bundleTarget(actor, false, tx)),
+        run(await bundleTarget(actor, false, tx), snapshotStore(tx('governance'))),
       ),
   });
   const personas = registerAssistantPersonas(assembled.server, entryDb, audit, canManageAssistant);
@@ -9333,6 +9412,49 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
             return { orgId };
         }
         return reply.code(404).send();
+      },
+    );
+    assembled.server.post(
+      '/internal/connect/v1/reconciliation/task',
+      {
+        config: {
+          fasrunAuth: {
+            permission: 'public',
+            summary: 'Internal connector progress, authenticated by service token',
+            risk: { readOnly: false, destructive: false, idempotent: false },
+          },
+        },
+      },
+      async (req, reply) => {
+        verifyInternalHeader(req.headers['x-fasrun-internal-token']);
+        const { orgId, actorId, id, status, progress } = (req.body ?? {}) as {
+          orgId: string;
+          actorId: string;
+          id: string;
+          status: string;
+          progress?: number;
+        };
+        if (
+          !isId('org', orgId) ||
+          orgId === PLATFORM_ORG_ID ||
+          typeof actorId !== 'string' ||
+          !actorId ||
+          actorId.length > 100 ||
+          !(await isOrganizationActive(orgId))
+        )
+          return reply.code(403).send();
+        if (status === 'start') {
+          const task = newId('atk');
+          await tasks.start({ orgId, actorId }, task, 'connector_reconcile');
+          return { id: task, active: true };
+        }
+        if (
+          !isId('atk', id) ||
+          (status !== 'running' && status !== 'succeeded' && status !== 'failed') ||
+          (progress !== undefined && (!Number.isInteger(progress) || progress < 1 || progress > 99))
+        )
+          return reply.code(422).send();
+        return { id, active: await tasks.update(orgId, id, status, actorId, progress, 'connector_reconcile') };
       },
     );
     assembled.server.get(

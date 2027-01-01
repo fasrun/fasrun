@@ -27,3 +27,4 @@ export {
 export { governancePlugin as default } from './starter/plugin.js';
 export * from './application/config-bundles.js';
 export * from './infrastructure/domain-event-outbox.js';
+export * from './application/tasks.js';

@@ -121,6 +121,19 @@ export function createPostgresDomainEventOutboxStore(db: OrgScopedDatabaseServic
   };
   return {
     ...store,
+    async counts(org: string) {
+      const rows = await db.withOrg(org, (tx) =>
+        tx
+          .select({ status: t.status, n: sql<number>`count(*)::int` })
+          .from(t)
+          .where(and(eq(t.orgId, org), inArray(t.status, ['pending', 'dead'])))
+          .groupBy(t.status),
+      );
+      return {
+        pending: rows.find((r) => r.status === 'pending')?.n ?? 0,
+        dead: rows.find((r) => r.status === 'dead')?.n ?? 0,
+      };
+    },
     async requeueDeadLetter(org: string, id: string) {
       const rows = await db.withOrg(org, (tx) =>
         tx

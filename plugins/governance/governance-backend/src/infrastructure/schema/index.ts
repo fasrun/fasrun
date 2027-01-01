@@ -15,3 +15,4 @@ export const tableExceptions = {
   plugin_trusted_publisher: { platformLevel: true },
 } as const;
 export { domainEventOutbox } from './domain_event_outbox.js';
+export * from './tasks.js';

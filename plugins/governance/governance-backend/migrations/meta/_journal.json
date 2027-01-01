@@ -64,6 +64,13 @@
       "when": 1798800001000,
       "tag": "0008_domain_event_outbox",
       "breakpoints": true
+    },
+    {
+      "idx": 9,
+      "version": "7",
+      "when": 1798800002000,
+      "tag": "0009_async_tasks_and_bundle_snapshots",
+      "breakpoints": true
     }
   ]
 }
