@@ -943,6 +943,91 @@ describe('Governance Budgets, Dual-Control Security Policies & Audit Query/Expor
     expect(exported.recordCount).toBeGreaterThanOrEqual(5);
     expect(exported.content).toContain('governance.security_policy.confirmed');
 
+    const adminHeaders = { authorization: 'Bearer tok-admin' };
+    const migration = (op: string, payload: object, token = 'tok-admin') =>
+      host.backend.server.inject({
+        url: '/api/governance/v1/config-bundles/' + op,
+        method: 'POST',
+        headers: { authorization: 'Bearer ' + token },
+        payload,
+      });
+    expect((await migration('apply', {}, 'tok-auditor')).statusCode).toBe(403);
+    expect((await migration('apply', {}, 'tok-lead')).statusCode).toBe(403);
+    const snapshot = await migration('export', {});
+    expect(snapshot.statusCode, snapshot.body).toBe(200);
+    const bundle = {
+      ...snapshot.json<Record<string, unknown>>(),
+      sections: {
+        envTemplates: [
+          {
+            name: '导入模板',
+            templateVersion: '1.0.0',
+            timeoutSeconds: 1200,
+            executorChain: [{ executor: 'codex', maxAttempts: 1 }],
+          },
+        ],
+        publishedWorkflows: [
+          {
+            name: '导入流程',
+            team: teamA.name,
+            limits: {},
+            graph: { nodes: [{ kind: 'step', id: 'start', catalogKey: 'prepare', catalogVersion: '1.0.0' }] },
+          },
+        ],
+        proactiveRules: [
+          {
+            team: teamA.name,
+            name: '新规则',
+            sourceSystem: 'jira',
+            priority: 100,
+            autoMinConfidence: 'high',
+            cooldownMinutes: 1440,
+            dailyLimit: 20,
+          },
+        ],
+        teamDashboardLayouts: [{ team: teamA.name, layout: [{ id: 'work', wide: true }] }],
+        securityPolicyTemplates: [
+          { category: 'network_egress', name: '测试安全模板', rulePayload: { deniedHosts: ['example.org'] } },
+        ],
+      },
+    };
+    const preview = await migration('import-preview', bundle);
+    expect(preview.statusCode, preview.body).toBe(200);
+    expect(preview.json()).toMatchObject({
+      requiresDualApproval: ['securityPolicyTemplates / network_egress / 测试安全模板'],
+    });
+    const applied = await migration('apply', bundle);
+    expect(applied.statusCode, applied.body).toBe(200);
+    const repeatPreview = await migration('import-preview', bundle);
+    expect(repeatPreview.json<{ skipped: string[] }>().skipped).toHaveLength(5);
+    const exportedAgain = await migration('export', {});
+    expect(exportedAgain.body).not.toContain('测试安全模板');
+    expect(exportedAgain.body).toContain(teamA.name);
+    const variables = '/api/connect/v1/runtime-variables';
+    const savedVariable = await host.backend.server.inject({
+      method: 'PUT',
+      url: variables,
+      headers: adminHeaders,
+      payload: { key: 'BUILD_ENV', kind: 'var', value: 'dev', allowTeamOverride: true },
+    });
+    expect(savedVariable.statusCode, savedVariable.body).toBe(200);
+    const inherited = await host.backend.server.inject({
+      url: variables + '?teamId=' + teamA.id,
+      headers: { authorization: 'Bearer tok-lead' },
+    });
+    expect(inherited.json()).toMatchObject({ items: [{ key: 'BUILD_ENV', effective: 'dev', source: 'organization' }] });
+    const notificationRoute = '/api/entry/v1/notification-routing/organization';
+    const route = await host.backend.server.inject({
+      url: notificationRoute,
+      method: 'PUT',
+      headers: adminHeaders,
+      payload: { rules: [{ topic: 'work', severity: '*', channels: ['email'] }] },
+    });
+    expect(route.statusCode, route.body).toBe(200);
+    expect(
+      (await host.backend.server.inject({ url: notificationRoute, headers: { authorization: 'Bearer tok-lead' } }))
+        .statusCode,
+    ).toBe(403);
     const postExportAudit = await audit.list!(orgA.id, 500);
     expect(postExportAudit.some((e) => e.action === 'governance.audit.exported')).toBe(true);
   }, 60_000);

@@ -1,3 +1,4 @@
+import { inQuietHours } from '@fasrun/contracts-core';
 // Proactive work rules, three-tier reception mode (off/observe/auto), org ceiling enforcement,
 // org-admin auto-mode confirmation + audit, pending-decision limit pause, and observation triage closure
 // (SF-9 T003, D-3, R-orchestration-011, TC-ORCHESTRATION-011).
@@ -343,6 +344,7 @@ export function createProactiveWorkService(options: CreateProactiveWorkServiceOp
     const processTemplateId = matched.processTemplateId ?? (await options.resolveWorkflow?.(orgId, payload)) ?? null;
     return {
       matched,
+      orgPolicy,
       teamPolicy,
       effectiveMode,
       sourceEventKey,
@@ -411,6 +413,8 @@ export function createProactiveWorkService(options: CreateProactiveWorkServiceOp
       const confirmedBy = org?.orgAdminConfirmedBy ? await options.memberName?.(orgId, org.orgAdminConfirmedBy) : null;
       return {
         ceiling,
+        ...(org?.quietHours ? { quietHours: org.quietHours } : {}),
+        ...(org?.maxAutoTriggersPerHour ? { maxAutoTriggersPerHour: org.maxAutoTriggersPerHour } : {}),
         confirmedBy: confirmedBy ?? null,
         confirmedAt: org?.orgAdminConfirmedAt ?? null,
         teams: await Promise.all(
@@ -463,6 +467,8 @@ export function createProactiveWorkService(options: CreateProactiveWorkServiceOp
     listPolicies: (orgId) => options.proactiveRepository.listPolicies(orgId),
 
     async upsertPolicy({ orgId, payload, actorId, actorRoles, requestId }) {
+      if (payload.scopeType === 'team' && (payload.quietHours || payload.maxAutoTriggersPerHour !== undefined))
+        throw new FasrunError(ErrorCodes.FORBIDDEN, '仅组织可配置兜底熔断');
       const orgPolicy = await options.proactiveRepository.getPolicy(orgId, 'organization', orgId);
       const orgCeilingMode: ProactiveMode = orgPolicy?.mode ?? 'observe';
       const isOrgAdmin = options.resolveIsOrgAdmin
@@ -539,6 +545,10 @@ export function createProactiveWorkService(options: CreateProactiveWorkServiceOp
         scopeRefId: payload.scopeRefId,
         mode: payload.mode,
         highConfidenceOnly,
+        ...(payload.quietHours ? { quietHours: payload.quietHours } : {}),
+        ...(payload.maxAutoTriggersPerHour !== undefined
+          ? { maxAutoTriggersPerHour: payload.maxAutoTriggersPerHour }
+          : {}),
         orgAdminConfirmedBy: switchingToAuto ? actorId : (existing?.orgAdminConfirmedBy ?? null),
         orgAdminConfirmedAt: switchingToAuto
           ? now
@@ -1023,6 +1033,23 @@ export function createProactiveWorkService(options: CreateProactiveWorkServiceOp
         }
         trace.mark('pre_authorization', 'passed', '预授权有效', authorizing);
         const checkingGuards = performance.now();
+        const at = clock();
+        const limit = state.orgPolicy?.maxAutoTriggersPerHour;
+        const circuit = inQuietHours(state.orgPolicy?.quietHours, at)
+          ? 'org_quiet_hours'
+          : limit &&
+              ((await store.proactiveRepository.countOrgAuto?.(orgId, new Date(at.getTime() - 3600000))) ?? limit) >=
+                limit
+            ? 'org_hourly_limit_reached'
+            : undefined;
+        if (circuit) {
+          trace.mark('confidence_budget_guard', 'degraded', reasons[circuit], checkingGuards);
+          await options.audit.record(auditContext, 'orchestration.proactive.hourly_circuit_broken', {
+            ...details,
+            reason: circuit,
+          });
+          return observe(circuit);
+        }
         const reason =
           (triage?.duplicateCandidates.some((c) => !['completed', 'cancelled', 'failed'].includes(c.status))
             ? 'active_duplicate'

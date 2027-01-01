@@ -1,3 +1,4 @@
+import { QuietHoursSchema, type QuietHours } from '@fasrun/contracts-core';
 // Shared contracts for proactive work rules, three-tier reception mode (off/observe/auto),
 // and observation triage closure (SF-9 T003, D-3, R-orchestration-011, TC-ORCHESTRATION-011).
 import { z } from 'zod';
@@ -80,6 +81,8 @@ export const UpsertProactivePolicyInputSchema = z
     scopeRefId: z.string().min(1).max(128),
     mode: z.enum(PROACTIVE_MODES),
     highConfidenceOnly: z.boolean().optional(),
+    quietHours: QuietHoursSchema.optional(),
+    maxAutoTriggersPerHour: z.number().int().min(1).max(500).nullable().optional(),
     orgAdminConfirmed: z.boolean().optional(),
     confirmReason: z.string().max(500).optional(),
   })
@@ -93,6 +96,8 @@ export const PROACTIVE_DEGRADED_REASONS = {
   below_confidence_threshold: '事件置信度低于自动放行门槛',
   cooldown_deduped: '相同事件指纹仍在冷却期',
   daily_limit_reached: '规则近 24 小时自动建单已达上限',
+  org_quiet_hours: '组织静默时段，仅记录观察线索',
+  org_hourly_limit_reached: '组织近一小时自动接收已达上限',
   budget_blocked: '团队 API 预算已达硬上限',
   pending_limit_reached: '团队待决定数量已达上限',
   pre_auth_invalid: '预授权已失效，请重新检查规则授权',
@@ -350,6 +355,8 @@ export const IgnoreProactiveObservationInputSchema = z
 export type IgnoreProactiveObservationPayload = z.infer<typeof IgnoreProactiveObservationInputSchema>;
 
 export interface ProactivePolicyRecord {
+  readonly quietHours?: QuietHours;
+  readonly maxAutoTriggersPerHour?: number;
   readonly id: string;
   readonly orgId: string;
   readonly scopeType: ProactiveScopeType;
@@ -459,6 +466,8 @@ export function proactiveMetrics(items: readonly ProactiveObservationRecord[], n
   };
 }
 export interface ProactiveOrganizationSummary {
+  readonly quietHours?: QuietHours;
+  readonly maxAutoTriggersPerHour?: number;
   ceiling: ProactiveMode;
   confirmedBy: string | null;
   confirmedAt: string | null;

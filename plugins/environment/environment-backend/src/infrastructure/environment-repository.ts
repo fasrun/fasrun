@@ -186,7 +186,8 @@ export interface EnvironmentRepository {
     orgId: string,
     id: string,
     version: number,
-    config: Pick<ExecutionEnvTemplateInput, 'modelRouting' | 'executorChain' | 'allowedModels' | 'callModePreference'>,
+    config: Pick<ExecutionEnvTemplateInput, 'modelRouting' | 'executorChain' | 'allowedModels' | 'callModePreference'> &
+      Partial<Pick<ExecutionEnvTemplateInput, 'timeoutSeconds'>>,
   ): Promise<boolean>;
   findEnvTemplateById(orgId: string, templateId: string): Promise<ExecutionEnvTemplateRecord | undefined>;
   listEnvTemplates(orgId: string): Promise<readonly ExecutionEnvTemplateRecord[]>;

@@ -22,6 +22,7 @@ export {
   type ReadDataRefOptions,
   type RootConfigService,
   type RouteAuthDeclaration,
+  type FieldRedactionPolicy,
   type RouteRiskAttributes,
   type SecretsService,
   type StoredDataRef,

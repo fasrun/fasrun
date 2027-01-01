@@ -641,6 +641,30 @@ describe('TC-ORCHESTRATION-011 ProactiveWorkService & HTTP routes (R-orchestrati
     expect(convertedRun?.workId).toBeTruthy();
     expect(await svc.listRuleRuns('other', { teamId })).toEqual([]);
 
+    const orgPolicy = await proactiveRepository.getPolicy(orgId, 'organization', orgId);
+    proactiveRepository.countOrgAuto = () => Promise.resolve(1);
+    Object.assign(orgPolicy!, { maxAutoTriggersPerHour: 1 });
+    const limited = await svc.evaluateIncomingEvent({
+      orgId,
+      requestId: newId('req'),
+      payload: {
+        teamId,
+        sourceSystem: 'jira',
+        externalEventId: 'org-limit',
+        repo: 'xinghe/payment',
+        title: 'limited',
+        labels: ['auto-triage'],
+        fields: { severity: 'P1' },
+        confidence: 'high',
+      },
+    });
+    expect(limited).toMatchObject({
+      decision: 'observed',
+      observation: { degradedReason: 'org_hourly_limit_reached' },
+    });
+    expect((await svc.listRuleRuns(orgId, { teamId }))[0]?.degradedReason).toBe('org_hourly_limit_reached');
+    expect(actions).toContain('orchestration.proactive.hourly_circuit_broken');
+    proactiveRepository.countOrgAuto = () => Promise.resolve(0);
     blocked = true;
     expect(
       await svc.evaluateIncomingEvent({

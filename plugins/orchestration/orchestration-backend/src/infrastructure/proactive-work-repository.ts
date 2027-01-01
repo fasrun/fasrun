@@ -1,3 +1,4 @@
+import type { QuietHours } from '@fasrun/contracts-core';
 import { formatObservationCode } from '@fasrun/contracts-core';
 import { nextDisplaySequence } from '@fasrun/backend-defaults';
 // PostgreSQL repository for orchestration.proactive_policy, orchestration.proactive_rule,
@@ -28,6 +29,8 @@ function toPolicy(row: typeof proactivePolicy.$inferSelect): ProactivePolicyReco
     scopeType: row.scopeType as ProactiveScopeType,
     scopeRefId: row.scopeRefId,
     mode: row.mode as ProactiveMode,
+    ...(row.quietHours ? { quietHours: row.quietHours } : {}),
+    ...(row.maxAutoTriggersPerHour ? { maxAutoTriggersPerHour: row.maxAutoTriggersPerHour } : {}),
     highConfidenceOnly: row.highConfidenceOnly,
     orgAdminConfirmedBy: row.orgAdminConfirmedBy,
     orgAdminConfirmedAt: row.orgAdminConfirmedAt ? row.orgAdminConfirmedAt.toISOString() : null,
@@ -113,6 +116,8 @@ export interface ProactiveWorkRepository {
     readonly scopeType: ProactiveScopeType;
     readonly scopeRefId: string;
     readonly mode: ProactiveMode;
+    readonly quietHours?: QuietHours;
+    readonly maxAutoTriggersPerHour?: number | null;
     readonly highConfidenceOnly?: boolean;
     readonly orgAdminConfirmedBy: string | null;
     readonly orgAdminConfirmedAt: Date | null;
@@ -128,6 +133,7 @@ export interface ProactiveWorkRepository {
     since: Date,
     fingerprint: string,
   ): Promise<Array<{ workId: string; workKey: string; title: string; status: string; sameFingerprint: boolean }>>;
+  countOrgAuto?(orgId: string, since: Date): Promise<number>;
   guardUsage?(
     orgId: string,
     ruleId: string,
@@ -315,6 +321,8 @@ export function createProactiveWorkRepository(db: OrgScopedDatabaseService): Pro
             .update(proactivePolicy)
             .set({
               mode: input.mode,
+              quietHours: input.quietHours,
+              maxAutoTriggersPerHour: input.maxAutoTriggersPerHour,
               highConfidenceOnly: input.highConfidenceOnly ?? false,
               orgAdminConfirmedBy: input.orgAdminConfirmedBy,
               orgAdminConfirmedAt: input.orgAdminConfirmedAt,
@@ -334,6 +342,8 @@ export function createProactiveWorkRepository(db: OrgScopedDatabaseService): Pro
             scopeType: input.scopeType,
             scopeRefId: input.scopeRefId,
             mode: input.mode,
+            quietHours: input.quietHours,
+            maxAutoTriggersPerHour: input.maxAutoTriggersPerHour,
             highConfidenceOnly: input.highConfidenceOnly ?? false,
             orgAdminConfirmedBy: input.orgAdminConfirmedBy,
             orgAdminConfirmedAt: input.orgAdminConfirmedAt,
@@ -378,6 +388,25 @@ export function createProactiveWorkRepository(db: OrgScopedDatabaseService): Pro
           )
           .orderBy(desc(work.createdAt), desc(work.id))
           .limit(100);
+      });
+    },
+    countOrgAuto(orgId, since) {
+      return db.withOrg(orgId, async (tx) => {
+        // Serialize only budgeted admissions across teams, inside the existing event transaction.
+        await tx.execute(sql`select pg_advisory_xact_lock(hashtextextended(${orgId + ':proactive-org-admission'},0))`);
+        const o = proactiveObservation;
+        const [row] = await tx
+          .select({ count: sql<number>`count(*)::int` })
+          .from(o)
+          .where(
+            and(
+              eq(o.orgId, orgId),
+              eq(o.status, 'converted'),
+              eq(o.decidedBy, 'system:proactive'),
+              gte(o.decidedAt, since),
+            ),
+          );
+        return row?.count ?? 0;
       });
     },
     guardUsage(orgId, ruleId, fingerprint, exclude, daily, cooldown) {

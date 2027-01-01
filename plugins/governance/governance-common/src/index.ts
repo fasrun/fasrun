@@ -103,3 +103,4 @@ export {
   type TrustedPublisherRecord,
   type UpsertPluginConfigInput,
 } from './plugin-governance.js';
+export * from './config-bundle.js';

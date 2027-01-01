@@ -40,7 +40,10 @@ export interface RouteRiskAttributes {
 }
 
 /** Authorization and risk declaration attached to Fastify route `config.fasrunAuth`. */
+export type FieldRedactionPolicy = 'cost_money' | 'pii_email' | 'secret_material';
 export interface RouteAuthDeclaration {
+  readonly scopeMode?: 'platform' | 'organization' | 'team' | 'self';
+  readonly redactPolicies?: readonly FieldRedactionPolicy[];
   /** Permission point (e.g. `work.read`) or `'public'` for explicitly public endpoints. */
   readonly permission: string;
   readonly risk: RouteRiskAttributes;

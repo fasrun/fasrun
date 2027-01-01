@@ -107,3 +107,5 @@ export { sendMail } from './infrastructure/email-transport.js';
 export { registerDashboardLayout } from './application/dashboard-layout.js';
 export * from './application/assistant-tool-bus.js';
 export * from './application/assistant-personas.js';
+export { registerNotificationRouting } from './application/notification-routing.js';
+export { dashboardSettings } from './application/dashboard-layout.js';

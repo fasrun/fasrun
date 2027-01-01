@@ -1,3 +1,4 @@
+import { applyFieldRedaction } from './field-redaction.js';
 // Common HTTP protection helpers: RFC 9457 errors, Idempotency-Key, ETag/If-Match, and route auth enforcement (SF-5 D-1, R-entry-001).
 import { createHash } from 'node:crypto';
 import type { AuthenticatedPrincipal, AuthService, RouteAuthDeclaration } from '@fasrun/backend-plugin-api';
@@ -163,6 +164,10 @@ export async function requirePlatformScope(request: FastifyRequest, reply: Fasti
 
 /** Installs route-level authentication and permission checks driven by Fastify route `config.fasrunAuth`. */
 export function installRouteAuthGuard(server: FastifyInstance, auth: AuthService): void {
+  server.addHook('preSerialization', async (request, _reply, payload) => {
+    const policies = request.routeOptions.config?.fasrunAuth?.redactPolicies;
+    return policies?.length ? applyFieldRedaction(payload, policies) : payload;
+  });
   server.addHook('preHandler', async (request: FastifyRequest) => {
     const decl = request.routeOptions.config?.fasrunAuth;
     if (!decl || decl.permission === 'public') return;
@@ -177,7 +182,7 @@ export function installRouteAuthGuard(server: FastifyInstance, auth: AuthService
     const principal = await auth.authenticate(token);
     request.fasrunPrincipal = principal;
 
-    if (auth.authorize) {
+    {
       // Only use the authenticated scope resolved by the host's preceding guard, never client headers.
       const scope = (
         request as FastifyRequest & { fasrunScope?: { orgId: string; memberId: string; teamId?: string | null } }
@@ -186,11 +191,22 @@ export function installRouteAuthGuard(server: FastifyInstance, auth: AuthService
         scope && scope.orgId === principal.orgId && scope.memberId === (principal.memberId ?? principal.principalId)
           ? scope.teamId
           : undefined;
+      const mode = decl.scopeMode;
+      if (
+        (mode === 'team' && !teamId) ||
+        (mode === 'self' && (!principal.memberId || principal.serviceScope)) ||
+        (mode === 'platform' && principal.orgId !== PLATFORM_ORG_ID) ||
+        (mode === 'organization' &&
+          (principal.orgId === PLATFORM_ORG_ID || principal.serviceScope?.scopeType === 'team'))
+      )
+        throw new FasrunError(ErrorCodes.FORBIDDEN, 'Invalid route scope');
+      if (!auth.authorize) return;
+      const scopedTeam = mode && mode !== 'team' ? undefined : teamId;
       const decision = await auth.authorize({
         principal,
         permission: decl.permission,
-        scopeType: teamId ? 'team' : 'organization',
-        scopeId: teamId ?? principal.orgId,
+        scopeType: mode === 'platform' ? 'platform' : scopedTeam ? 'team' : 'organization',
+        scopeId: scopedTeam ?? principal.orgId,
       });
       if (!decision.allowed) {
         throw new FasrunError(

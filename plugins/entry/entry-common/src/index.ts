@@ -209,7 +209,9 @@ export function optionalFeishuDelivery(topic: string) {
 export function mandatoryNotification(topic: string) {
   return (
     optionalFeishuDelivery(topic) ||
-    topic === 'todo.escalated' ||
+    /^(?:todo[.](?:escalated|policy_confirm)|(?:governance[.])?security_policy[.](?:proposed|approval|confirm)|(?:orchestration[.])?human_gate[._]escalated|budget[.]hard)(?:[._]|$)/.test(
+      topic,
+    ) ||
     normalizeNotificationEventType(topic) === 'governance.budget'
   );
 }
@@ -233,3 +235,4 @@ export function notificationCategory(item: { topic: string; workId?: string | nu
 export function canUnsubscribe(member: { deactivatedAt: unknown } | undefined | null, topic: string) {
   return !!member && !member.deactivatedAt && !mandatoryNotification(topic);
 }
+export * from './routing.js';

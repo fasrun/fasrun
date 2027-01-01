@@ -185,6 +185,12 @@ export function registerPluginGateway(server: FastifyInstance, options: Options 
     verifyInternalToken(options.internalToken, req.headers[CONNECT_INTERNAL_TOKEN_HEADER] as string | undefined);
   const resolve = createPluginSecretResolver(options);
   registerPluginSync(server, options, verify, resolve, pluginTransport);
+  server.post('/internal/connect/v1/runtime/seal', { config }, async (req, reply) => {
+    verify(req);
+    const body = z.strictObject({ value: z.string().min(1).max(8192) }).safeParse(req.body);
+    if (!body.success) return reply.code(422).send();
+    return reply.send(encryptSecretEnvelope(options.keyring, 'app_secret', body.data.value));
+  });
   server.post('/internal/connect/v1/plugins/seal', { config }, async (req, reply) => {
     verify(req);
     const value = z

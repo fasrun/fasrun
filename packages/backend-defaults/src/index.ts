@@ -17,7 +17,7 @@ export {
   type OrgScopedDatabaseService,
 } from './database.js';
 export { createDataRefService, type CreateDataRefServiceOptions } from './data-ref.js';
-export { createEventsService, type CreateEventsServiceOptions, type DefaultEventsService } from './events.js';
+export * from './events.js';
 export { createLocalFileStorage } from './file-storage.js';
 export {
   assertIfMatch,
@@ -53,3 +53,4 @@ export {
   type SanitizedLogContext,
   type SanitizedLogger,
 } from './telemetry-logger.js';
+export * from './field-redaction.js';

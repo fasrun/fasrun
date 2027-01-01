@@ -4,16 +4,35 @@ import { newId } from '@fasrun/contracts-core';
 
 type EventHandler = (payload: unknown, meta?: EventMeta) => Promise<void>;
 
+export interface DomainEventRecord {
+  meta: EventMeta;
+  payload: unknown;
+  attempts: number;
+  nextAttemptAt: string;
+  dead: boolean;
+}
+// Durable adapters must enforce uniqueness on eventId and lease rows when polling concurrently.
+export interface DomainEventOutboxStore {
+  enqueue(event: DomainEventRecord): Promise<void | boolean>;
+  listPending(now: string, limit: number, dead?: boolean): Promise<readonly DomainEventRecord[]>;
+  markDelivered(eventId: string): Promise<void>;
+  markFailed(eventId: string, state: Pick<DomainEventRecord, 'attempts' | 'nextAttemptAt' | 'dead'>): Promise<void>;
+}
 export interface DefaultEventsService extends EventsService {
   /** Number of unique event IDs seen by this bus instance. */
   readonly deliveredCount: number;
   /** Subscriber failures, excluding relay and diagnostic callback failures. */
   readonly handlerErrorCount: number;
+  retryPending(limit?: number): Promise<void>;
+  listDeadLetters(limit?: number): Promise<readonly DomainEventRecord[]>;
 }
 
 export interface CreateEventsServiceOptions {
   /** Optional bounded capacity of the deduplication set (defaults to 10_000). */
   maxSeenIds?: number;
+  outboxStore?: DomainEventOutboxStore;
+  maxAttempts?: number;
+  clock?: () => Date;
   /** Subscribers are observers. Rejecting a command requires a synchronous check before publication. */
   onHandlerError?: (error: unknown, meta: EventMeta) => void;
   /** Invoked once per unique event. Relay failures still reject publish(). */
@@ -37,7 +56,49 @@ export function createEventsService(options: CreateEventsServiceOptions = {}): D
     return true;
   }
 
+  const store = options.outboxStore;
+  const now = () => options.clock?.() ?? new Date();
+  async function deliver({ meta, payload, attempts }: DomainEventRecord) {
+    let failed = false;
+    const topic = meta.topic;
+    const targets = [...(handlers.get(topic) ?? []), ...(handlers.get('*') ?? [])];
+    for (const handler of targets) {
+      try {
+        await handler(payload, meta);
+      } catch (error) {
+        failed = true;
+        handlerErrorCount++;
+        try {
+          await Promise.resolve(options.onHandlerError?.(error, meta));
+        } catch {
+          // Diagnostics must not interrupt delivery either.
+        }
+      }
+    }
+    if (options.relay) {
+      try {
+        await options.relay(meta, payload);
+      } catch (error) {
+        if (!store) throw error;
+        failed = true;
+      }
+    }
+    if (!store) return;
+    if (!failed) return store.markDelivered(meta.eventId);
+    await store.markFailed(meta.eventId, {
+      attempts: attempts + 1,
+      dead: attempts + 1 >= (options.maxAttempts ?? 5),
+      nextAttemptAt: new Date(now().getTime() + Math.min(3600000, 1000 * 2 ** attempts)).toISOString(),
+    });
+  }
   return {
+    async retryPending(limit = 100) {
+      for (const event of (await store?.listPending(now().toISOString(), limit)) ?? [])
+        if (!event.dead && event.nextAttemptAt <= now().toISOString()) await deliver(event);
+    },
+    async listDeadLetters(limit = 100) {
+      return store ? (await store.listPending(now().toISOString(), limit, true)).filter((e) => e.dead) : [];
+    },
     get handlerErrorCount() {
       return handlerErrorCount;
     },
@@ -53,25 +114,19 @@ export function createEventsService(options: CreateEventsServiceOptions = {}): D
         eventId,
         topic,
         ...(publishOptions?.orgId ? { orgId: publishOptions.orgId } : {}),
-        publishedAt: new Date().toISOString(),
+        publishedAt: now().toISOString(),
       };
 
-      const targets = [...(handlers.get(topic) ?? []), ...(handlers.get('*') ?? [])];
-      for (const handler of targets) {
+      const event = { meta, payload, attempts: 0, nextAttemptAt: meta.publishedAt, dead: false };
+      if (store) {
         try {
-          await handler(payload, meta);
+          if ((await store.enqueue(event)) === false) return;
         } catch (error) {
-          handlerErrorCount++;
-          try {
-            await Promise.resolve(options.onHandlerError?.(error, meta));
-          } catch {
-            // Diagnostics must not interrupt delivery either.
-          }
+          seen.delete(eventId);
+          throw error;
         }
       }
-      if (options.relay) {
-        await options.relay(meta, payload);
-      }
+      await deliver(event);
     },
 
     subscribe(topic: string, handler: EventHandler): void {

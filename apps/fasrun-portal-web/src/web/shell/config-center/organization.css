@@ -1735,3 +1735,8 @@
   overflow-wrap: anywhere;
   color: var(--fasrun-color-text-primary);
 }
+.fr-variable-values {
+  overflow-wrap: anywhere;
+  color: var(--fasrun-color-text-secondary);
+  gap: var(--fasrun-space-2);
+}

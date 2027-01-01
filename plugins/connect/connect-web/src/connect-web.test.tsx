@@ -1086,3 +1086,46 @@ it('loads a team view and previews the effective status mapping', async () => {
     unmount();
   }
 });
+
+it('shows fingerprints, effective overrides and read-only inherited keys in the team library', async () => {
+  const { VariableLibrary } = await import('./VariableLibrary.js');
+  const base = {
+    key: 'ORG_KEY',
+    kind: 'secret' as const,
+    allowTeamOverride: false,
+    organization: 'sha256:org',
+    teamOverride: null,
+    effective: 'sha256:org',
+    source: 'organization' as const,
+    references: ['工作流'],
+    description: '',
+  };
+  const variables = vi.fn(() =>
+    Promise.resolve({
+      items: [
+        base,
+        {
+          ...base,
+          key: 'CUSTOM',
+          allowTeamOverride: true,
+          teamOverride: 'sha256:team',
+          effective: 'sha256:team',
+          source: 'team_override' as const,
+        },
+      ],
+    }),
+  );
+  const { container, unmount } = renderElement(
+    <VariableLibrary team="team_x" api={{ variables, changeVariable: vi.fn() }} />,
+  );
+  await act(async () => {
+    container.querySelector('button')!.click();
+    await Promise.resolve();
+  });
+  expect(variables).toHaveBeenCalledWith('team_x');
+  expect(container.textContent).toContain('继承自组织 · 只读');
+  expect(container.textContent).toContain('当前生效 · sha256:team');
+  expect(container.textContent).toContain('恢复继承');
+  expect(container.querySelector('input[type=password]')).toBeNull();
+  unmount();
+});

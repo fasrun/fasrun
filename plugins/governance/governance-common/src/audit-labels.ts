@@ -1,5 +1,11 @@
 // Codes remain stable in the audit chain and exports. Labels are also used for human-readable filters.
 export const AUDIT_ACTION_LABELS: Readonly<Record<string, string>> = {
+  'connect.runtime_variable_updated': '更新变量或密钥',
+  'connect.runtime_variable_deleted': '删除变量或密钥',
+  'entry.notification_routing_updated': '调整通知渠道路由',
+  'orchestration.proactive.hourly_circuit_broken': '触发组织自动接收熔断',
+  'governance.config_bundle_exported': '导出治理配置迁移包',
+  'governance.config_bundle_applied': '应用治理配置迁移包',
   'identity.role_assigned': '授予角色',
   'identity.member.role_assigned': '授予成员角色',
   'identity.role_revoked': '撤销角色',

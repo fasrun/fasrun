@@ -18,6 +18,9 @@
     "build": "tsdown",
     "test": "vitest run"
   },
+  "dependencies": {
+    "zod": "4.3.6"
+  },
   "devDependencies": {
     "@types/node": "24.19.2",
     "tsdown": "0.23.5",

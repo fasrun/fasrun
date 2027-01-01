@@ -30,3 +30,4 @@ export {
   XINGHE_SECURITY_POLICIES,
   XINGHE_SECURITY_PROPOSALS,
 } from './xinghe-governance-data.js';
+export * from './ConfigBundlePanel.js';

@@ -1,3 +1,4 @@
+import type { DomainEventRecord } from './events.js';
 import { expect, it, vi } from 'vitest';
 import { createEventsService } from './events.js';
 
@@ -39,4 +40,33 @@ it('keeps relay failure visible and separate from subscriber errors without a re
   bus.subscribe('topic', () => Promise.reject(new Error('subscriber')));
   await expect(bus.publish('topic', {})).rejects.toBe(offline);
   expect(bus.handlerErrorCount).toBe(1);
+});
+it('stores before delivery, backs off and exposes dead letters', async () => {
+  let row: DomainEventRecord | undefined;
+  let date = 0;
+  const relay = vi.fn(() => Promise.reject(new Error('offline')));
+  const service = createEventsService({
+    clock: () => new Date(date),
+    maxAttempts: 2,
+    relay,
+    outboxStore: {
+      enqueue: (event) => {
+        expect(relay).not.toHaveBeenCalled();
+        row = event;
+        return Promise.resolve();
+      },
+      listPending: () => Promise.resolve(row ? [row] : []),
+      markDelivered: () => Promise.resolve(),
+      markFailed: (_, state) => {
+        Object.assign(row!, state);
+        return Promise.resolve();
+      },
+    },
+  });
+  await service.publish('work', {}, { eventId: 'a' });
+  await service.retryPending();
+  expect(relay).toHaveBeenCalledTimes(1);
+  date = 1000;
+  await service.retryPending();
+  expect(await service.listDeadLetters()).toMatchObject([{ dead: true, attempts: 2 }]);
 });

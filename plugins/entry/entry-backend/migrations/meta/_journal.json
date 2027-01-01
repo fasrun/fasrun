@@ -100,6 +100,19 @@
       "tag": "0013_team_dashboard_layout",
       "breakpoints": true
     },
-    { "idx": 14, "version": "7", "when": 1798785000000, "tag": "0014_assistant_persona_setting", "breakpoints": true }
+    {
+      "idx": 14,
+      "version": "7",
+      "when": 1798785000000,
+      "tag": "0014_assistant_persona_setting",
+      "breakpoints": true
+    },
+    {
+      "idx": 15,
+      "version": "7",
+      "when": 1798787777777,
+      "tag": "0015_notification_routing_policy",
+      "breakpoints": true
+    }
   ]
 }

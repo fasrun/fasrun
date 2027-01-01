@@ -7,3 +7,4 @@ export { webhookDelivery, webhookSubscription } from './webhook-subscriptions.js
 export { reconciliationCursor, writebackReceipt } from './writeback-and-reconcile.js';
 export { connectSchema } from './schema.js';
 export { memberOAuthCredential } from './member-oauth.js';
+export { runtimeVariable } from './runtime_variable.js';

@@ -15,3 +15,4 @@ export type {
   MappingPreviewResult,
   RotationInput,
 } from '@fasrun/plugin-connect-common';
+export * from './VariableLibrary.js';

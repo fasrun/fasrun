@@ -266,3 +266,57 @@ describe('Connect store PostgreSQL repository & internal API (D-7, R-connect-001
     }
   });
 });
+
+it('isolates runtime variable envelopes, overrides, rotations and restoration across tenants', async () => {
+  const { registerRuntimeVariables } = await import('../application/runtime-variables.js');
+  const db = await createTestDatabase(inject('fasrunPostgres'));
+  dbs.push(db);
+  await runMigrations({ connectionString: db.ownerUrl, plugins: discoverPluginMigrations(REPO) });
+  const pool = new pg.Pool({ connectionString: db.appUrl });
+  pools.push(pool);
+  const database = createDatabaseService(pool, 'connect'),
+    server = Fastify(),
+    record = vi.fn();
+  let orgId = newId('org');
+  const principalId = newId('mem');
+  server.addHook('preHandler', (req, _reply, next) => {
+    req.fasrunPrincipal = { orgId, principalId, kind: 'member' };
+    next();
+  });
+  registerRuntimeVariables(
+    server,
+    database,
+    { record },
+    {
+      masterKey: randomBytes(32).toString('base64'),
+      references: () => Promise.resolve([]),
+      access: (_req, team) => Promise.resolve(!team || team === 'team_a'),
+    },
+  );
+  const url = '/api/connect/v1/runtime-variables',
+    teamUrl = url + '?teamId=team_a';
+  const payload = { key: 'MY_SECRET', kind: 'secret', value: 'sensitive-value' };
+  try {
+    expect((await server.inject({ url, method: 'PUT', payload })).statusCode).toBe(200);
+    expect((await server.inject({ url: teamUrl, method: 'PUT', payload })).statusCode).toBe(403);
+    expect(
+      (await server.inject({ url, method: 'PUT', payload: { ...payload, allowTeamOverride: true } })).statusCode,
+    ).toBe(200);
+    expect(
+      (await server.inject({ url: teamUrl, method: 'PUT', payload: { ...payload, value: 'team-value' } })).statusCode,
+    ).toBe(200);
+    const view = await server.inject(teamUrl);
+    expect(view.body).not.toMatch(/sensitive-value|team-value|envelope|ciphertext/);
+    expect(view.json()).toMatchObject({ items: [{ source: 'team_override' }] });
+    expect(view.json<{ items: { effective: string }[] }>().items[0]?.effective).toMatch(/^sha256:/);
+    expect((await server.inject({ url: teamUrl + '&key=MY_SECRET', method: 'DELETE' })).statusCode).toBe(200);
+    expect((await server.inject(teamUrl)).json()).toMatchObject({
+      items: [{ source: 'organization', teamOverride: null }],
+    });
+    expect(JSON.stringify(record.mock.calls)).not.toContain('sensitive-value');
+    orgId = newId('org');
+    expect((await server.inject(url)).json()).toEqual({ items: [] });
+  } finally {
+    await server.close();
+  }
+});

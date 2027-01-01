@@ -1,3 +1,4 @@
+import type { QuietHours } from '@fasrun/contracts-core';
 import type { ProactiveRuleRunStep } from '@fasrun/plugin-orchestration-common';
 import type { ProactiveConditionGroup } from '@fasrun/plugin-orchestration-common';
 import { unique } from 'drizzle-orm/pg-core';
@@ -16,6 +17,8 @@ export const proactivePolicy = orchestrationSchema.table(
     scopeType: text('scope_type').notNull(),
     scopeRefId: text('scope_ref_id').notNull(),
     mode: text('mode').notNull().default('observe'),
+    quietHours: jsonb('quiet_hours').$type<QuietHours>(),
+    maxAutoTriggersPerHour: integer('max_auto_triggers_per_hour'),
     highConfidenceOnly: boolean('high_confidence_only').notNull().default(false),
     orgAdminConfirmedBy: text('org_admin_confirmed_by'),
     orgAdminConfirmedAt: timestamp('org_admin_confirmed_at', { withTimezone: true }),

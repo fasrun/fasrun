@@ -716,6 +716,10 @@ importers:
         version: 4.1.12(@opentelemetry/api@1.10.0)(@types/node@24.19.2)(@vitest/coverage-v8@4.1.12)(happy-dom@21.0.4)(vite@8.4.2(@types/node@24.19.2)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.15)(yaml@2.9.1))
 
   packages/contracts-core:
+    dependencies:
+      zod:
+        specifier: 4.3.6
+        version: 4.3.6
     devDependencies:
       '@types/node':
         specifier: 24.19.2
@@ -1548,6 +1552,9 @@ importers:
       '@fasrun/contracts-core':
         specifier: workspace:*
         version: link:../../../packages/contracts-core
+      '@fasrun/plugin-workflow-common':
+        specifier: workspace:*
+        version: link:../../workflow/workflow-common
       zod:
         specifier: 4.3.6
         version: 4.3.6

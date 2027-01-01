@@ -7,6 +7,6 @@
     "types": ["node"],
     "customConditions": ["@fasrun/source"]
   },
-  "references": [{ "path": "../../../packages/contracts-core" }],
+  "references": [{ "path": "../../../packages/contracts-core" }, { "path": "../../workflow/workflow-common" }],
   "include": ["src/**/*.ts"]
 }

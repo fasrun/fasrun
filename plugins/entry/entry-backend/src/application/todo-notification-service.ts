@@ -1,3 +1,4 @@
+import type { registerNotificationRouting } from './notification-routing.js';
 // Separated todo & notification orchestration service: 3-way atomic sync, reminder & L1/L2 escalation, 5-min coalescing outbox, and team pending limits (SF-7 T004, D-4, R-entry-004).
 import type { AuditService } from '@fasrun/backend-plugin-api';
 import { ErrorCodes, FasrunError, formatWorkKey, parseDisplayCode } from '@fasrun/contracts-core';
@@ -125,6 +126,7 @@ export interface CreateTodoNotificationServiceOptions {
   ) => Promise<void>;
   readonly repository: EntryTodoNotificationRepository;
   readonly audit: AuditService;
+  readonly routing?: ReturnType<typeof registerNotificationRouting>;
   readonly notificationTeam?: (orgId: string, workId: string) => Promise<string | null | undefined>;
   readonly eventHub?: EntryEventStreamHub;
   readonly afterCommit?: (fn: () => void) => void;
@@ -274,6 +276,7 @@ export function createTodoNotificationService(options: CreateTodoNotificationSer
     topic: string,
     defaultFeishu: boolean,
     requested?: readonly string[],
+    route?: { channels: readonly string[]; chat?: string | undefined },
   ) {
     const eventType = normalizeNotificationEventType(topic);
     // Keep existing per-event organization policy ahead of the personal grouping.
@@ -288,16 +291,17 @@ export function createTodoNotificationService(options: CreateTodoNotificationSer
       ? optionalFeishuDelivery(topic) && pref?.channels.includes('feishu')
         ? [...defaults, 'feishu']
         : defaults
-      : (pref?.channels ?? requested ?? defaults);
+      : (pref?.channels ?? route?.channels ?? requested ?? defaults);
     const email = chosen.includes('email') && (await options.emailAvailable?.(orgId, topic));
     return [
       ...new Set(
         chosen.filter(
           (c) =>
             c !== 'workbench' &&
+            c !== 'in_app' &&
             (c !== 'email' || email !== false) &&
-            (c !== 'feishu' || feishu !== false) &&
-            (mandatory || !requested || requested.includes(c)),
+            (c !== 'feishu' || feishu !== false || !!route?.chat) &&
+            (mandatory || ((!route || route.channels.includes(c)) && (!requested || requested.includes(c)))),
         ),
       ),
     ];
@@ -377,20 +381,24 @@ export function createTodoNotificationService(options: CreateTodoNotificationSer
   }
   async function createNotification(input: CreateNotificationInput, extra?: Record<string, unknown>) {
     const now = clock();
+    const teamId =
+      input.teamId ?? (input.workId ? await options.notificationTeam?.(input.orgId, input.workId) : null) ?? null;
+    const route = mandatoryDelivery(input.topic)
+      ? undefined
+      : await options.routing?.(input.orgId, teamId, input.topic, input.severity, now);
     const channels = await deliveryChannels(
       input.orgId,
       input.recipientMemberId,
       input.topic,
       input.defaultFeishu ?? true,
       input.externalChannels,
+      route,
     );
     const deliveryStatus: Record<string, 'delivered' | 'pending' | 'failed'> = { workbench: 'delivered' };
     for (const ch of channels) {
       if (ch !== 'workbench') deliveryStatus[ch] = 'pending';
     }
 
-    const teamId =
-      input.teamId ?? (input.workId ? await options.notificationTeam?.(input.orgId, input.workId) : null) ?? null;
     const actionUrl =
       input.actionUrl ??
       (input.workId
@@ -434,6 +442,7 @@ export function createTodoNotificationService(options: CreateTodoNotificationSer
               input.recipientMemberId,
               teamId ?? 'org',
               channel,
+              ...(route?.chat ? [route.chat] : []),
               ...(channel === 'email' ? [normalizeNotificationEventType(input.topic)] : []),
               nextAttemptAt.getTime(),
             ].join(':');
@@ -446,6 +455,7 @@ export function createTodoNotificationService(options: CreateTodoNotificationSer
         notificationId: created.id,
         itemPayload: {
           ...extra,
+          ...(route?.chat && channel === 'feishu' ? { dutyChatId: route.chat } : {}),
           teamId,
           actionUrl,
           ...(input.actionLabel ? { actionLabel: input.actionLabel } : {}),

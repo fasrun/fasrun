@@ -1,3 +1,6 @@
+import { VariableLibrary } from '@fasrun/plugin-connect-web';
+import { ConfigBundlePanel } from '@fasrun/plugin-governance-web';
+import { NotificationRoutingPanel } from '@fasrun/plugin-identity-web';
 import { AssistantPersonaSettings } from './AssistantPersonaSettings.js';
 import { executionRedirect } from '../execution-redirect.js';
 import { workTracePath } from '@fasrun/plugin-orchestration-web';
@@ -2020,6 +2023,8 @@ function Workspace({
     [live, pageSession, authSession, center.surface, teamAdmin, portalScopes],
   );
   useScopeSync(dataOrgId, live && !platformAdmin && !!pageSession, () => refreshScopeData(true));
+  // Scope-only pages deliberately skip the wider admin data loader.
+  const settingsApi = useMemo(() => (center.session ? adminApi(center.session) : portalApi), [center.session]);
   const configApi = useMemo(() => (adminSession ? adminApi(adminSession) : portalApi), [adminSession]);
   const directoryOrgId = live ? pageSession?.orgId : undefined;
   const directoryTeamId = pageSession?.teamId ?? null;
@@ -3184,6 +3189,28 @@ function Workspace({
       ) : (
         <>
           {resolution.page.render(ctx)}
+          {live && !teamAdmin && currentPath === '/admin/organization' && effective.has('integration.manage') && (
+            <VariableLibrary key={center.orgId} api={settingsApi} />
+          )}
+          {live && !teamAdmin && currentPath === '/admin/organization' && center.roles.includes('org_admin') && (
+            <ConfigBundlePanel key={'bundle-' + center.orgId} api={settingsApi} />
+          )}
+          {live &&
+            teamAdmin &&
+            currentPath === '/admin/info' &&
+            center.team &&
+            center.roles.some((role) => role === 'org_admin' || role === 'team_lead') && (
+              <>
+                <VariableLibrary key={center.team.teamId} api={settingsApi} team={center.team.teamId} />
+                {directoryClient && (
+                  <NotificationRoutingPanel
+                    key={'routing-' + center.team.teamId}
+                    api={directoryClient}
+                    team={center.team.teamId}
+                  />
+                )}
+              </>
+            )}
           {live &&
             ((!teamAdmin && currentPath === '/admin/organization' && center.roles.includes('org_admin')) ||
               (teamAdmin &&
@@ -3193,7 +3220,7 @@ function Workspace({
               <AssistantPersonaSettings
                 key={center.team?.teamId ?? orgId}
                 scope={teamAdmin ? center.team!.teamId : 'organization'}
-                api={configApi}
+                api={settingsApi}
               />
             )}
         </>

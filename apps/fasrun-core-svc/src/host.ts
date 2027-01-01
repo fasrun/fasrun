@@ -1,3 +1,7 @@
+import { portablePolicy } from '@fasrun/plugin-governance-common';
+import { dashboardSettings } from '@fasrun/plugin-entry-backend';
+import { registerConfigBundles, type ConfigBundleTarget } from '@fasrun/plugin-governance-backend';
+import { registerRuntimeVariables } from '@fasrun/plugin-connect-backend';
 import { hostAssistantTools } from './assistant-tools.js';
 import { registerAssistantPersonas } from '@fasrun/plugin-entry-backend';
 import { AuditQueryFilterSchema, auditActionLabel } from '@fasrun/plugin-governance-common';
@@ -201,6 +205,7 @@ import {
   createUnifiedSearchService,
   mountStatelessMcpRoutes,
   registerDashboardLayout,
+  registerNotificationRouting,
   registerEntryAssistantRoutes,
   registerEntryDocsRoutes,
   registerEntrySearchRoutes,
@@ -1091,6 +1096,33 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
       : undefined);
   const inbox = createConnectInboxRepository(connectDb);
   const collaboration = collaborationClient(config.get('CONNECT_URL'), internalToken);
+  registerRuntimeVariables(assembled.server, connectDb, audit, {
+    ...(env['FASRUN_CONNECT_MASTER_KEY'] ? { masterKey: env['FASRUN_CONNECT_MASTER_KEY'] } : {}),
+    gateway: gatewayUrl,
+    internalToken,
+    access: async (req, team) =>
+      team
+        ? canManageAssistant(req, team)
+        : !req.fasrunScope?.teamId && (await allowedInScope(req, 'integration.manage', null)),
+    async references(org, team) {
+      const [templates, flows, plugins] = await Promise.all([
+        environmentRepository.listEnvTemplates(org),
+        workflowRepository.definitions(org),
+        pluginGovernanceRepo.listInstallations(org),
+      ]);
+      const configs = await Promise.all(plugins.map((p) => pluginGovernanceRepo.listConfigsForInstallation(org, p.id)));
+      return [
+        ...templates.map((t) => ({ label: '环境模板 · ' + t.id, config: t })),
+        ...flows
+          .filter((w) => !team || w.teamId === team)
+          .map((w) => ({ label: '工作流 · ' + w.id, config: [w.graph, w.published?.graph] })),
+        ...configs
+          .flat()
+          .filter((c) => !team || c.scopeRefId === org || c.scopeRefId === team)
+          .map((c) => ({ label: '插件配置 · ' + c.id, config: c.values })),
+      ];
+    },
+  });
   registerPluginSecretRoutes(assembled.server, {
     database: connectDb,
     audit,
@@ -1831,6 +1863,16 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
     },
     ...options.entryChannelSync,
   };
+  const routing = registerNotificationRouting(
+    assembled.server,
+    entryDb,
+    audit,
+    (req, team) => (!team && req.fasrunScope?.teamId ? Promise.resolve(false) : canManageAssistant(req, team)),
+    async (org, chat) => {
+      const app = await feishuIntegration(org);
+      return !!app && verifiedChat(org, app.id, chat);
+    },
+  );
   const delivery: OutboxChannelDeliveryAdapter = {
     async deliver(entry) {
       const { orgId, recipientMemberId } = entry;
@@ -1850,6 +1892,25 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
         !(await canDeliverFeishuBatch(batch, (topic) => entryRepository.getPreference(orgId, recipientMemberId, topic)))
       )
         return 'skipped';
+      const chat = batch[0]?.['dutyChatId'];
+      if (typeof chat === 'string' && batch.every((x) => x['dutyChatId'] === chat)) {
+        const app = await feishuIntegration(orgId);
+        if (!app || !(await verifiedChat(orgId, app.id, chat))) return 'skipped';
+        // A group receives no member-specific content, decision buttons or private links.
+        await postFeishu('send-card', {
+          orgId,
+          integrationId: app.id,
+          receiveId: chat,
+          receiveIdType: 'chat_id',
+          idempotencyKey: entry.id,
+          card: buildFeishuNotificationCard({
+            heading: '团队值班提醒',
+            notificationsUrl: absoluteAction('/notifications'),
+            items: [{ title: '团队有新的通知', summary: '请登录工作台查看您有权限访问的内容', severity: 'warning' }],
+          }),
+        });
+        return;
+      }
       const target = await feishuRecipient(orgId, recipientMemberId);
 
       if (!target) return 'skipped';
@@ -1944,6 +2005,7 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
     afterCommit?: (fn: () => void) => void,
   ): TodoNotificationService {
     return createTodoNotificationService({
+      routing,
       organizationPolicy,
       organizationBudgetApprover: async (orgId, memberId) =>
         (await rbacRepo.listActiveRoleAssignments(orgId, memberId)).some((r) => isOrganizationBudgetRole(orgId, r)),
@@ -7504,6 +7566,181 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
       (await allowedInScope(req, 'automation.manage', team))
     );
   }
+  async function bundleTarget(
+    actor: { orgId: string; actorId: string; requestId: string },
+    exporting: boolean,
+    tx?: (schema: string) => OrgScopedDatabaseService,
+  ): Promise<ConfigBundleTarget> {
+    const { orgId, actorId, requestId } = actor;
+    const dashboard = dashboardSettings(tx ? tx('entry') : entryDb, orgId);
+    const environment = tx ? createEnvironmentRepository(tx('environment')) : environmentRepository;
+    const workflow = tx ? createPostgresWorkflowRepository(tx('workflow')) : workflowRepository;
+    const rules = tx ? proactive(tx('orchestration'), tx('entry'), tx) : proactiveWorkService;
+    const security = tx
+      ? createSecurityPolicyService({
+          audit,
+          repository: createGovernanceRepository(tx('governance')),
+          onProposalCreated: (proposal) => {
+            tx('governance').afterCommit?.(() => {
+              void notifySecurity(proposal).catch(() => assembled.server.log.warn('安全提案通知未送达'));
+            });
+            return Promise.resolve();
+          },
+        })
+      : securityPolicyService;
+    const teams = (await identityDirectoryRepo.listTeams(orgId)).filter((t) => !t.deactivatedAt);
+    const byId = new Map(teams.map((t) => [t.id, t.name]));
+    const teamId = (name: string) => teams.find((t) => t.name === name)!.id;
+    const templates = await environment.listEnvTemplates(orgId);
+    const flows = await workflow.definitions(orgId);
+    const triggers = await rules.listRules(orgId);
+    const layouts = await dashboard.list();
+    const policies = (await security.listActivePolicies(orgId)).filter(
+      (p) => p.scopeType === 'organization' && p.scopeRefId === orgId,
+    );
+    const pending = (await security.listProposals(orgId)).filter(
+      (p) => p.status === 'proposed' && p.scopeType === 'organization' && p.scopeRefId === orgId,
+    );
+    function policyTemplate(p: Pick<(typeof policies)[number], 'category' | 'name' | 'rulePayload'>) {
+      const rulePayload = { ...p.rulePayload };
+      delete rulePayload['excludedRepos'];
+      delete rulePayload['excludedEntityIds'];
+      return portablePolicy.safeParse({ name: p.name, category: p.category, rulePayload }).data;
+    }
+    return {
+      teams: teams.map((t) => t.name),
+      pending: pending.map(policyTemplate).filter((p) => p !== undefined),
+      sections: {
+        securityPolicyTemplates: policies.map(policyTemplate).filter((p) => p !== undefined),
+        envTemplates: templates.map((t) => ({
+          name: t.name,
+          templateVersion: t.templateVersion,
+          timeoutSeconds: t.timeoutSeconds,
+          executorChain: t.executorChain.map(({ executor, maxAttempts }) => ({ executor, maxAttempts })),
+        })),
+        publishedWorkflows: flows.flatMap((f) => {
+          const w = exporting ? f.published : f;
+          const team = byId.get(f.teamId);
+          return w && team && f.status !== 'archived' ? [{ team, name: w.name, graph: w.graph, limits: w.limits }] : [];
+        }),
+        proactiveRules: triggers.flatMap((r) => {
+          const team = byId.get(r.teamId);
+          return team
+            ? [
+                {
+                  team,
+                  name: r.name,
+                  sourceSystem: r.sourceSystem,
+                  priority: r.priority,
+                  autoMinConfidence: r.autoMinConfidence ?? 'high',
+                  dailyLimit: r.dailyLimit ?? 20,
+                  cooldownMinutes: r.cooldownMinutes ?? 1440,
+                },
+              ]
+            : [];
+        }),
+        teamDashboardLayouts: layouts.flatMap((l) => {
+          const team = byId.get(l.teamId);
+          return team ? [{ team, layout: l.layout }] : [];
+        }),
+      },
+      async envTemplates(item) {
+        const old = templates.find((e) => e.name === item.name && e.templateVersion === item.templateVersion);
+        if (!old)
+          await environment.createEnvTemplate({
+            orgId,
+            template: ExecutionEnvTemplateInputSchema.parse(item),
+            createdBy: actorId,
+          });
+        else if (
+          !(await environment.updateTemplateModels(orgId, old.id, old.version, {
+            executorChain: item.executorChain,
+            allowedModels: [...old.allowedModels],
+            callModePreference: old.callModePreference,
+            timeoutSeconds: item.timeoutSeconds,
+          }))
+        )
+          throw new FasrunError(ErrorCodes.CONFLICT, '模板已变更，请重新预览');
+      },
+      async publishedWorkflows({ name, team, graph, limits }) {
+        const id = teamId(team);
+        const old = flows.find((f) => f.name === name && f.teamId === id && f.status !== 'archived');
+        await workflow.saveDefinition({
+          ...old,
+          id: old?.id ?? newId('wfd'),
+          orgId,
+          teamId: id,
+          name,
+          graph,
+          limits,
+          status: 'draft',
+          version: old?.version ?? 0,
+          createdBy: old?.createdBy ?? actorId,
+          revision: old?.revision ?? 0,
+          published: old?.published ?? null,
+        });
+      },
+      async proactiveRules({ team, sourceSystem, ...fields }) {
+        const id = teamId(team);
+        const old = triggers.find((r) => r.teamId === id && r.name === fields.name && r.sourceSystem === sourceSystem);
+        if (old) await rules.updateRule({ ...actor, ruleId: old.id, payload: { ...fields, enabled: false } });
+        else
+          await rules.createRule({
+            ...actor,
+            payload: CreateProactiveRuleInputSchema.parse({
+              ...fields,
+              sourceSystem,
+              teamId: id,
+              projectId: TEAM_ALL_PROJECTS_ID,
+              enabled: false,
+            }),
+          });
+      },
+      async teamDashboardLayouts(item) {
+        await dashboard.save(teamId(item.team), item.layout, actorId);
+      },
+      async propose(item) {
+        const level = item.category === 'content_exclusion' ? item.rulePayload.maxAutonomyLevel : undefined;
+        const old = policies.find(
+          (p) =>
+            p.category === item.category &&
+            (level ? p.rulePayload['maxAutonomyLevel'] !== undefined : p.name === item.name),
+        );
+        const rulePayload =
+          level && old && old.rulePayload['maxAutonomyLevel'] !== level
+            ? { ...old.rulePayload, maxAutonomyLevel: level }
+            : { ...old?.rulePayload, ...item.rulePayload };
+        await security.proposeChange({
+          orgId,
+          proposedBy: actorId,
+          requestId,
+          payload: {
+            name: old?.name ?? item.name,
+            category: item.category,
+            scopeType: 'organization',
+            scopeRefId: orgId,
+            rulePayload,
+            targetPolicyId: old?.id ?? null,
+          },
+        });
+      },
+    };
+  }
+  registerConfigBundles(assembled.server, {
+    audit,
+    target: bundleTarget,
+    async allowed(req) {
+      if (req.fasrunScope?.teamId || !(await canManageAssistant(req))) return false;
+      const p = req.fasrunPrincipal!;
+      return !(await rbacRepo.listActiveRoleAssignments(p.orgId, p.memberId ?? p.principalId)).some(
+        (r) => r.roleCode === 'platform_auditor',
+      );
+    },
+    lock: (actor, run) =>
+      withOrganizationLock(governanceDb, actor.orgId, 'config-bundle', async (tx) =>
+        run(await bundleTarget(actor, false, tx)),
+      ),
+  });
   const personas = registerAssistantPersonas(assembled.server, entryDb, audit, canManageAssistant);
   const mcpToolRegistry = createMcpToolRegistry();
   const assistantService = createContextAssistantService({

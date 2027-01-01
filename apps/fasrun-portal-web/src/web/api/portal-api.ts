@@ -1,3 +1,5 @@
+import type { RuntimeVariableView, RuntimeVariableInput } from '@fasrun/plugin-connect-web';
+import type { ConfigBundleDiff } from '@fasrun/plugin-governance-web';
 import type { CardRequest } from '@fasrun/frontend-app';
 import type { DeclarativeCard } from '@fasrun/frontend-plugin-api';
 import { permissionTeams } from '../../config-scope.js';
@@ -1022,7 +1024,8 @@ export function memberApi(
   session: Pick<PortalAuthSession, 'orgId' | 'teamId'>,
 ): Pick<MemberApi, 'read' | 'write' | 'listTokens'> {
   const request = configRequest(session);
-  const endpoint = (path: string) => (path.startsWith('notification-outbox') ? entry : identityAdmin) + path;
+  const endpoint = (path: string) =>
+    (path.startsWith('notification-outbox') || path.startsWith('notification-routing/') ? entry : identityAdmin) + path;
   return {
     read: <T>(path: string, signal: AbortSignal) => request<T>(endpoint(path), signal),
     listTokens: async (id) =>
@@ -1679,6 +1682,29 @@ const createPortalApi = (request: ReturnType<typeof scopedRequest>) => ({
   configureConnector: (id: string, input: ConnectorSettings) =>
     request(integrations + '/' + encodeURIComponent(id) + '/settings', undefined, input, undefined, 'PUT'),
   disableConnector: (id: string) => request(integrations + '/' + encodeURIComponent(id) + '/disable', undefined, {}),
+  variables: (team?: string) =>
+    request<{ items: RuntimeVariableView[] }>(
+      '/api/connect/v1/runtime-variables' + (team ? '?teamId=' + encodeURIComponent(team) : ''),
+    ),
+  changeVariable: (change: RuntimeVariableInput | string, team?: string) => {
+    const params = new URLSearchParams();
+    if (team) params.set('teamId', team);
+    if (typeof change === 'string') params.set('key', change);
+    return request(
+      '/api/connect/v1/runtime-variables?' + params.toString(),
+      undefined,
+      typeof change === 'string' ? undefined : change,
+      undefined,
+      typeof change === 'string' ? 'DELETE' : 'PUT',
+    );
+  },
+  exportBundle: () => request<object>('/api/governance/v1/config-bundles/export', undefined, {}),
+  importBundle: (body: object, apply: boolean) =>
+    request<ConfigBundleDiff>(
+      '/api/governance/v1/config-bundles/' + (apply ? 'apply' : 'import-preview'),
+      undefined,
+      body,
+    ),
   personaSettings: (scope: string, settings?: OrganizationPersonas | TeamPersonas) =>
     request<OrganizationPersonas | TeamPersonas>(
       entry + 'assistant/personas/settings/' + encodeURIComponent(scope),

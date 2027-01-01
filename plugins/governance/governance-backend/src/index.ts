@@ -25,3 +25,4 @@ export {
   type PluginGovernanceRepository,
 } from './infrastructure/plugin-governance-repository.js';
 export { governancePlugin as default } from './starter/plugin.js';
+export * from './application/config-bundles.js';

@@ -12,3 +12,4 @@ export {
 export { teamDashboardLayout } from './dashboard.js';
 
 export * from './personas.js';
+export { notificationRoutingPolicy } from './notification_routing_policy.js';

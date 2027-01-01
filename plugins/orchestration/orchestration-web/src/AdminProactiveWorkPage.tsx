@@ -1,3 +1,4 @@
+import { Button, Input, Switch } from '@fasrun/ui';
 import { AutomationPanel } from './AutomationPanel.js';
 import { proactiveStyles } from './proactive-styles.js';
 import {
@@ -24,6 +25,60 @@ function Governance({
   return (
     <>
       {feedback}
+      <form
+        className="pw-line"
+        key={JSON.stringify([data.quietHours, data.maxAutoTriggersPerHour])}
+        onSubmit={(e) => {
+          e.preventDefault();
+          const f = new FormData(e.currentTarget);
+          const max = Number(f.get('max'));
+          void actions.run(() =>
+            api.policy({
+              scopeType: 'organization',
+              scopeRefId: api.orgId,
+              mode: data.ceiling,
+              maxAutoTriggersPerHour: max || null,
+              quietHours: {
+                enabled: f.has('quiet'),
+                startHour: Number(f.get('start')),
+                endHour: Number(f.get('end')),
+                timeZone: (f.get('zone') as string | null) ?? '',
+              },
+            }),
+          );
+        }}
+      >
+        <label>
+          组织静默时段 <Switch name="quiet" defaultChecked={data.quietHours?.enabled ?? false} />
+        </label>
+        <label>
+          开始小时
+          <Input required type="number" min={0} max={23} name="start" defaultValue={data.quietHours?.startHour ?? 22} />
+        </label>
+        <label>
+          结束小时
+          <Input required type="number" min={0} max={23} name="end" defaultValue={data.quietHours?.endHour ?? 8} />
+        </label>
+        <label>
+          时区
+          <Input name="zone" required defaultValue={data.quietHours?.timeZone ?? zone} />
+        </label>
+        <label>
+          每小时自动接收上限
+          <Input
+            type="number"
+            name="max"
+            min={1}
+            max={500}
+
+            defaultValue={data.maxAutoTriggersPerHour}
+            placeholder="未限制"
+          />
+        </label>
+        <Button type="submit" disabled={actions.busy}>
+          保存组织熔断规则
+        </Button>
+      </form>
       <div className="pw-line pw-org-policy">
         <ModeSelector value={data.ceiling} api={api} {...actions} />
         <small>

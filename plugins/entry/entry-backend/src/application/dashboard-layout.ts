@@ -54,15 +54,7 @@ export function registerDashboardLayout(
         const data = payload.safeParse(req.body);
         if (!data.success) return reply.code(422).send({ code: 'entry.invalid_layout' });
         const { layout } = data.data;
-        await db.withOrg(orgId, (tx) =>
-          tx
-            .insert(table)
-            .values({ orgId, teamId, layout, createdBy: actorId, id: newId('tdl') })
-            .onConflictDoUpdate({
-              target: [table.orgId, table.teamId],
-              set: { layout, updatedAt: new Date(), version: sql`${table.version} + 1` },
-            }),
-        );
+        await dashboardSettings(db, orgId).save(teamId, layout, actorId);
         await audit.record({ orgId, actorId, requestId: req.id }, 'entry.dashboard_layout_updated', {
           teamId,
           count: layout.length,
@@ -71,4 +63,20 @@ export function registerDashboardLayout(
       },
     });
   }
+}
+
+export function dashboardSettings(db: OrgScopedDatabaseService, orgId: string) {
+  return {
+    list: () => db.withOrg(orgId, (tx) => tx.select().from(table).where(eq(table.orgId, orgId))),
+    save: (teamId: string, layout: { id: string; wide: boolean }[], createdBy: string) =>
+      db.withOrg(orgId, (tx) =>
+        tx
+          .insert(table)
+          .values({ orgId, teamId, layout, createdBy, id: newId('tdl') })
+          .onConflictDoUpdate({
+            target: [table.orgId, table.teamId],
+            set: { layout, updatedAt: new Date(), version: sql`${table.version}+1` },
+          }),
+      ),
+  };
 }

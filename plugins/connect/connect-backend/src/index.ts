@@ -147,3 +147,4 @@ export {
 } from './application/account-integrations.js';
 export { registerPluginSecretRoutes } from './application/plugin-secrets.js';
 export { registerPluginGateway, pluginTransport } from './application/plugin-gateway.js';
+export { registerRuntimeVariables, resolveVariableReferences } from './application/runtime-variables.js';
