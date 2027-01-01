@@ -14,7 +14,10 @@ export interface AssistantModelRequest {
 }
 export type AssistantModelProvider = (
   request: AssistantModelRequest,
-) => Promise<{ content?: string; toolCalls?: { name: string; args: Record<string, unknown> }[] } | undefined>;
+) => Promise<
+  | { invalidArguments?: string; content?: string; toolCalls?: { name: string; args: Record<string, unknown> }[] }
+  | undefined
+>;
 export async function callAssistantModel(
   model: AssistantModelProvider,
   bus: AssistantToolBus,
@@ -36,6 +39,17 @@ export async function callAssistantModel(
       toolSpecs: results.length === 3 ? [] : toolSpecs,
     });
     if (!response) return;
+    if (response.invalidArguments !== undefined) {
+      const spec = toolSpecs.find((t) => t.name === response.invalidArguments);
+      await audit.record({ orgId, actorId, requestId }, 'entry.assistant_tool_rejected', {
+        personaId,
+        teamId,
+        employeeId: scope.employee?.id,
+        toolName: spec?.name ?? 'unlisted',
+        reason: 'invalid_arguments',
+      });
+      return { card, content: '模型返回的工具参数格式无效，已拦截本次调用，请重试。' };
+    }
     if (!response.toolCalls?.length) return { card, content: redactSecretString(response.content ?? '') };
     for (const { name, args } of response.toolCalls) {
       if (results.length >= 3) return { card, content: '已达到本轮 3 次工具调用上限。' };

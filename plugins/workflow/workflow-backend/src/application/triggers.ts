@@ -13,11 +13,12 @@ import type { AuditService } from '@fasrun/backend-plugin-api';
 import type { GraphRunner } from './graph-runner.js';
 import { createMemoryTriggerStore, type TriggerStore, type StoredTrigger } from '../infrastructure/triggers.js';
 import { conflict, invalid, missing } from '../infrastructure/repository.js';
-import { vault } from './sealed.js';
+import { vault, type WorkflowKey } from './sealed.js';
 export interface TriggerOptions {
   triggerStore?: TriggerStore;
-  listTriggerOrgs?: () => Promise<string[]>;
-  masterKey?: string | undefined;
+  activeOrg?: (org: string) => Promise<boolean>;
+  warnWorkflow?: (reason: string, id: string) => void;
+  masterKey?: WorkflowKey | undefined;
   now?: () => number;
 }
 const hash = (s: string) => createHash('sha256').update(s).digest('hex');
@@ -51,8 +52,19 @@ function check(trigger: WorkflowTrigger) {
 export function createAutomation(runner: GraphRunner, options: TriggerOptions) {
   const store = options.triggerStore ?? createMemoryTriggerStore();
   const now = options.now ?? Date.now;
-  const key = options.masterKey ?? (options.triggerStore ? '' : randomBytes(32).toString('hex'));
-  const tenants = new Set<string>();
+  const key = options.masterKey ?? (store.persistent ? '' : randomBytes(32).toString('hex'));
+  const buckets = new Map<string, { count: number; until: number }>();
+  function permitted(ip: string) {
+    const time = now();
+    const bucket = buckets.get(ip);
+    if (bucket && bucket.until > time) return ++bucket.count <= 60;
+    if (buckets.size >= 4096) {
+      for (const [k, b] of buckets) if (b.until <= time) buckets.delete(k);
+      if (buckets.size >= 4096) return false;
+    }
+    buckets.set(ip, { count: 1, until: time + 60000 });
+    return true;
+  }
   async function published(org: string, t: WorkflowTrigger) {
     const row = await runner.repository.definition(org, t.definitionId);
     if (!row?.published || row.status === 'archived' || row.teamId !== t.teamId || row.published.teamId !== t.teamId)
@@ -64,23 +76,39 @@ export function createAutomation(runner: GraphRunner, options: TriggerOptions) {
     const definition = await published(orgId, t);
     const time = now(),
       id = hash(receipt);
-    await store.change(orgId, t.id, row.version, (current) => {
-      if (!current.trigger.enabled || (current.receipts[id] ?? 0) > time) throw conflict();
-      const receipts = Object.fromEntries(Object.entries(current.receipts).filter(([, v]) => v > time));
-      if (Object.keys(receipts).length >= 2048) throw conflict();
-      receipts[id] = time + ttl;
-      return { ...current, lastTriggeredAt: new Date(time), receipts };
-    });
-    return runner.start({
-      definition,
-      orgId,
-      actorId: row.createdBy,
-      triggerKind: t.kind,
-      inputs,
-      labels: Object.fromEntries(
-        Object.keys(inputs).map((k) => [k, { source: 'external', trust: 'untrusted' as const }]),
-      ),
-    });
+    if ((row.receipts[id] ?? 0) > time) throw conflict();
+    return runner.start(
+      {
+        definition,
+        orgId,
+        actorId: row.createdBy,
+        triggerKind: t.kind,
+        inputs,
+        labels: Object.fromEntries(
+          Object.keys(inputs).map((k) => [k, { source: 'external', trust: 'untrusted' as const }]),
+        ),
+      },
+      undefined,
+      (run) =>
+        store.change(
+          orgId,
+          t.id,
+          row.version,
+          (current) => {
+            if (!current.trigger.enabled || (current.receipts[id] ?? 0) > time) throw conflict();
+            const receipts = Object.fromEntries(
+              Object.entries(current.receipts).filter(([, expires]) => expires > time),
+            );
+            if (Object.keys(receipts).length >= 16384) {
+              options.warnWorkflow?.('receipt_limit', t.id);
+              throw new FasrunError(ErrorCodes.UPSTREAM_UNAVAILABLE, 'Trigger capacity exceeded');
+            }
+            receipts[id] = time + ttl;
+            return { ...current, lastTriggeredAt: new Date(time), receipts };
+          },
+          { run, create: (r) => runner.repository.create(r) },
+        ),
+    );
   }
   async function dispatch(org: string, event?: { topic: string; eventId: string; payload: unknown }) {
     const date = new Date(now());
@@ -119,10 +147,17 @@ export function createAutomation(runner: GraphRunner, options: TriggerOptions) {
       !/^(sha256=)?[0-9a-f]{64}$/i.test(signature)
     )
       throw denied();
-    for (const org of options.listTriggerOrgs ? await options.listTriggerOrgs() : tenants) {
+    const org = await store.route(id);
+    if (org && (!options.activeOrg || (await options.activeOrg(org)))) {
       const [row] = await store.list(org, id);
-      if (!row || !row.trigger.enabled || row.trigger.kind !== 'webhook' || !row.webhookSecretEnvelope) continue;
-      const secret = vault(key, org + ':' + id, 'webhook').open(row.webhookSecretEnvelope);
+      if (!row || !row.trigger.enabled || row.trigger.kind !== 'webhook' || !row.webhookSecretEnvelope) throw denied();
+      let secret: string;
+      try {
+        secret = vault(key, org + ':' + id, 'webhook').open(row.webhookSecretEnvelope);
+      } catch {
+        options.warnWorkflow?.('webhook_unseal_failed', id);
+        throw denied();
+      }
       const mac = createHmac('sha256', secret)
         .update(stamp + '.')
         .update(bytes)
@@ -135,6 +170,18 @@ export function createAutomation(runner: GraphRunner, options: TriggerOptions) {
         throw invalid();
       }
       if (!body || typeof body !== 'object' || Array.isArray(body)) throw invalid();
+      const checkKeys = (obj: object, depth: number) => {
+        if (depth > 24) throw invalid();
+        for (const [name, value] of Object.entries(obj)) {
+          if (
+            !Array.isArray(obj) &&
+            (!/^[A-Za-z_][A-Za-z0-9_]{0,127}$/.test(name) || ['constructor', 'prototype', '__proto__'].includes(name))
+          )
+            throw invalid();
+          if (value && typeof value === 'object') checkKeys(value as object, depth + 1);
+        }
+      };
+      checkKeys(body, 0);
       try {
         const job = await launch(row, { ...body }, mac.toString('hex'), 601000);
         if (row.trigger.config.mode === 'async_ack') {
@@ -181,6 +228,8 @@ export function createAutomation(runner: GraphRunner, options: TriggerOptions) {
       const ctx = auth(req),
         t = WorkflowTriggerSchema.parse({ ...CreateWorkflowTriggerSchema.parse(req.body), id: newId('wft') });
       await allow(req, t);
+      if (t.kind === 'webhook' && !key)
+        throw new FasrunError(ErrorCodes.UPSTREAM_UNAVAILABLE, 'Webhook key not configured');
       const secret = t.kind === 'webhook' ? randomBytes(32).toString('hex') : undefined;
       if (t.kind === 'webhook' && secret) t.config.secretFingerprint = hash(secret);
       await store.insert({
@@ -192,7 +241,7 @@ export function createAutomation(runner: GraphRunner, options: TriggerOptions) {
         lastTriggeredAt: null,
         webhookSecretEnvelope: secret ? vault(key, ctx.orgId + ':' + t.id, 'webhook').seal(secret) : null,
       });
-      tenants.add(ctx.orgId);
+
       await audit.record(ctx, 'workflow.trigger_created', { triggerId: t.id, teamId: t.teamId });
       return reply.code(201).send({ ...t, ...(secret ? { secret } : {}) });
     });
@@ -204,6 +253,7 @@ export function createAutomation(runner: GraphRunner, options: TriggerOptions) {
         async handler(req) {
           const ctx = auth(req),
             id = (req.params as { id: string }).id;
+          if (req.fasrunPrincipal?.scopes) throw denied();
           const [row] = await store.list(ctx.orgId, id);
           if (!row || !(await visible(req, row.trigger.teamId))) throw missing();
           let trigger: WorkflowTrigger | undefined;
@@ -212,7 +262,7 @@ export function createAutomation(runner: GraphRunner, options: TriggerOptions) {
             trigger = WorkflowTriggerSchema.parse({ ...row.trigger, ...patch });
             if (trigger.kind === 'webhook' && row.trigger.kind === 'webhook')
               trigger.config.secretFingerprint = row.trigger.config.secretFingerprint;
-            await allow(req, trigger);
+            if (patch.enabled !== false || patch.config !== undefined) await allow(req, trigger);
           }
           await store.change(ctx.orgId, id, row.version, (r) =>
             trigger ? { ...r, trigger, createdBy: ctx.actorId, version: r.version + 1 } : null,
@@ -237,6 +287,7 @@ export function createAutomation(runner: GraphRunner, options: TriggerOptions) {
           },
         },
         async (req, reply) => {
+          if (!permitted(req.ip)) return reply.code(429).send({ code: 'workflow.rate_limit' });
           if (!Buffer.isBuffer(req.body)) throw denied();
           const result = await webhook(
             (req.params as { triggerId: string }).triggerId,

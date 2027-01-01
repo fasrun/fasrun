@@ -53,12 +53,12 @@ class Failed extends Error {
 const isTainted = (l: DataLabels) => l.excluded === true || l.trust === 'untrusted';
 type NodeEvent<T = WorkflowGraphEvent> = T extends { stepId: string } ? Omit<T, 'at' | 'runId' | 'orgId'> : never;
 import { newId } from '@fasrun/contracts-core';
-import { vault } from './sealed.js';
+import { vault, type WorkflowKey } from './sealed.js';
 interface Runtime extends Catalogs {
   resolveVariables?: RuntimeVariableResolver | undefined;
   run: Run;
   state: Session;
-  masterKey: string;
+  masterKey: WorkflowKey;
   resume?: Resume;
   debug?: boolean;
   now: () => number;
@@ -283,12 +283,17 @@ export async function traverse(
                       ? rt.now() + delaySec * 1000
                       : undefined
                   : undefined;
+              if (
+                resumeAt !== undefined &&
+                (!Number.isFinite(resumeAt) || resumeAt < rt.now() - 300000 || resumeAt > rt.now() + 30 * 86400000)
+              )
+                throw invalid();
               if (w.kind === 'timer' && n.catalogKey === 'workflow.timer' && resumeAt === undefined) throw invalid();
               const form = w.kind === 'human' ? (n.approvalFormSchema ?? w.approvalFormSchema) : undefined;
               const timeoutAt = w.timeoutAt
                 ? Date.parse(w.timeoutAt)
                 : resumeAt !== undefined
-                  ? Math.max(s.deadline, resumeAt + 60000)
+                  ? Math.max(s.deadline, resumeAt + Math.max(3600000, def.limits.timeoutSec * 1000))
                   : s.deadline;
               const tokenDigest = digest(run.orgId, w.waitToken);
               if (!Number.isFinite(timeoutAt) || timeoutAt <= rt.now() || s.used.includes(tokenDigest)) throw invalid();

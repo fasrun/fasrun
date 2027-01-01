@@ -204,6 +204,7 @@ import {
   createEntryAssistantRepository,
   createEntryEventStreamHub,
   createEntrySearchRepository,
+  invalidateWorkflowTodos,
   createEntryTodoNotificationRepository,
   createM1McpTools,
   createM3EntryMcpTools,
@@ -1214,7 +1215,40 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
   }
   const experimentService = experiments(createDatabaseService(pool, 'workflow'));
   const workflowTeams = new WeakMap<FastifyRequest, Promise<Set<string>>>();
-  const workflowRepository = createPostgresWorkflowRepository(createDatabaseService(pool, 'workflow'));
+  const workflowDb = createDatabaseService(pool, 'workflow');
+  const workflowRepository = createPostgresWorkflowRepository(workflowDb, invalidateWorkflowTodos);
+  const configuredKey = config.get('WEBHOOK_MASTER_KEY') ?? env['FASRUN_CONNECT_MASTER_KEY'];
+  async function workflowApprovers(run: {
+    orgId: string;
+    teamId: string;
+    createdBy: string;
+    summary: { permissions: string[] };
+  }) {
+    const { orgId, teamId, createdBy } = run;
+    const members = (await identityDirectoryRepo.listMembersInTeam(orgId, teamId))
+      .filter((m) => !m.suspended && !m.deactivatedAt)
+      .map((m) => m.id)
+      .sort();
+    const eligible = async (principalId: string) => {
+      for (const permission of ['automation.manage', 'work.answer']) {
+        const result = await identityAuthzService.check({
+          orgId,
+          principalKind: 'member',
+          principalId,
+          permission,
+          scope: { orgId, teamId },
+          requestId: newId('req'),
+        });
+        if (!result.allowed) return false;
+      }
+      return true;
+    };
+    for (const id of members) if (id !== createdBy && (await eligible(id))) return [id];
+    const allowSelf =
+      env['FASRUN_WORKFLOW_ALLOW_LOW_RISK_SELF_APPROVAL'] === 'true' &&
+      run.summary.permissions.every((p) => p.endsWith('.view') || p.endsWith('.read'));
+    return allowSelf && members.includes(createdBy) && (await eligible(createdBy)) ? [createdBy] : [];
+  }
   const {
     features,
     workflow,
@@ -1224,14 +1258,12 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
     resolveVariables,
     repository: workflowRepository,
     triggerStore: createPostgresTriggerStore(createDatabaseService(pool, 'workflow')),
-    masterKey:
-      config.get('WEBHOOK_MASTER_KEY') ??
-      env['FASRUN_CONNECT_MASTER_KEY'] ??
-      Buffer.from(deviceTokenKey).toString('base64'),
-    listTriggerOrgs: async () =>
-      (await platformAdminService.listOrganizations({ includeMetrics: false }))
-        .filter((t) => t.status === 'active' && t.orgId !== PLATFORM_ORG_ID)
-        .map((t) => t.orgId),
+    masterKey: configuredKey ? { ...parseMasterKeyring(configuredKey), legacy: configuredKey } : undefined,
+    activeOrg: isOrganizationActive,
+    warnWorkflow: (reason, id) => logger.warn({ reason, id }, 'Workflow processing failed'),
+    async authorizeApproval(run, actorId) {
+      return (await workflowApprovers(run)).includes(actorId);
+    },
     async authorizeActor(orgId, teamId, actor, permissions) {
       if (orgId === PLATFORM_ORG_ID || !(await machineTeams(orgId, actor)).teams.some((t) => t.id === teamId))
         return false;
@@ -1252,13 +1284,15 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
       return true;
     },
     async onHumanWaitIssued(run, wait) {
+      const assigneeMemberIds = await workflowApprovers(run);
+      if (!assigneeMemberIds.length) throw new FasrunError(ErrorCodes.FORBIDDEN, 'No independent approver');
       await todoNotificationService.createTodo({
         orgId: run.orgId,
         teamId: run.teamId,
         workId: run.id,
         actorId: run.createdBy,
         requestId: newId('req'),
-        assigneeMemberIds: [run.createdBy],
+        assigneeMemberIds,
         kind: 'needs_human',
         title: '工作流审批 · ' + wait.nodeId,
         gateId: 'workflow-wait:' + run.id + ':' + wait.id,
@@ -1268,6 +1302,10 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
           ...(wait.formSchema ? { approvalFormSchema: wait.formSchema } : {}),
         },
       });
+      // An abort can race the post-commit todo insertion.
+      const current = await workflowRepository.run(run.orgId, run.id);
+      if (!current || !['running', 'waiting'].includes(current.status))
+        await workflowDb.withOrg(run.orgId, (tx) => invalidateWorkflowTodos(tx, run.orgId, run.id));
     },
     experiments: experimentService,
     previewProvider,
@@ -2320,6 +2358,35 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
       },
       eventHub: entryEventStreamHub,
       beforeResolve: (input, gate) => lifecycle.beforeResolve(input, gate),
+      async resolveWorkflowGate(todo, input, claim) {
+        const { orgId, actorId } = input;
+        const [, runId, waitId] = todo.gateId.split(':');
+        if (!runId || runId !== todo.workId || !waitId || !input.interactiveMember || input.actorKind !== 'member')
+          throw new FasrunError(ErrorCodes.FORBIDDEN, '仅允许人工审批');
+        const prepare = await automation.runner.prepareHumanApproval(
+          orgId,
+          waitId,
+          runId,
+          input.formData === undefined ? {} : input.formData,
+          actorId,
+        );
+        const { result, drive } = await withOrganizationLock(orchestrationDb, orgId, todo.gateId, async (db) => {
+          const drive = await prepare(createPostgresWorkflowRepository(db('workflow')));
+          const result = await createEntryTodoNotificationRepository(
+            db('entry'),
+            resolveWorkSeq,
+          ).resolveGateTodosAtomically(claim);
+          if (!result.won) throw new FasrunError(ErrorCodes.CONFLICT, '待办已由他人处理');
+          return { result, drive };
+        });
+        try {
+          await drive();
+        } catch {
+          logger.warn({ orgId, runId }, 'Workflow continuation failed after approval');
+          await workflowRepository.fail(orgId, runId);
+        }
+        return result;
+      },
       async resolveExperimentGate(todo, input, claim) {
         const { orgId, actorId, requestId } = input;
         const runId = todo.gateId.split(':')[1];
@@ -7985,6 +8052,21 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
     );
     const owners = new Map<string, readonly string[]>();
     for (const todo of todos) {
+      if (todo.orgId === orgId && todo.gateId.startsWith('workflow-wait:')) {
+        const [, runId, waitId] = todo.gateId.split(':');
+        const item = waitId && todo.status === 'pending' ? await workflowRepository.wait(orgId, waitId) : undefined;
+        owners.set(
+          todo.id,
+          item &&
+            item.run.id === runId &&
+            runId === todo.workId &&
+            item.run.teamId === todo.teamId &&
+            item.wait.waitKind === 'human'
+            ? await workflowApprovers(item.run)
+            : [],
+        );
+        continue;
+      }
       if (todo.orgId !== orgId || todo.kind !== 'code_review' || !todo.gateId.startsWith('experiment-review:'))
         continue;
       owners.set(todo.id, []);
@@ -8635,6 +8717,9 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
           url: hit.url,
           requiredPermission: 'work.view',
         });
+      const reserved = allItems
+        .filter((item) => item.entityType === 'knowledge' && hits.some((h) => h.docId === item.id))
+        .slice(0, 4);
       if (contextRef?.workId) {
         allItems.sort((a, b) => (a.id === contextRef.workId ? -1 : b.id === contextRef.workId ? 1 : 0));
       }
@@ -8674,23 +8759,27 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
           catalog.length &&
           (/服务目录|仓库归属|依赖|负责人|模块|服务|归属/.test(query) || candidates.some((b) => query.includes(b.repo)))
         )
-          return catalog.slice(0, 12);
+          return [...reserved, ...catalog].slice(0, 12);
         allItems.unshift(...catalog);
       }
       if (personaId === 'run_debugger' || personaId === 'spec_reviewer')
         return allItems
           .sort((a, b) => Number(b.entityType === 'knowledge') - Number(a.entityType === 'knowledge'))
           .slice(0, 12);
+      const ranked = (items: AssistantReadableItem[], limit: number) =>
+        [...reserved, ...items.filter((item) => !reserved.includes(item))].slice(0, limit);
       const normQuery = query.trim().toLowerCase();
       const globalQuery = /概览|汇总|所有|全部|\b(?:overview|summary|all)\b/.test(normQuery);
       const specific = Object.values(assistantTopics).some((pattern) => pattern.test(normQuery));
       const requested = (item: AssistantReadableItem) => assistantTopics[item.entityType]?.test(normQuery) ?? false;
-      if (specific && !globalQuery)
-        return allItems.filter((item) => requested(item) || hits.some((h) => h.docId === item.id)).slice(0, 12);
+      if (specific && !globalQuery) return ranked(allItems.filter(requested), 12);
       if (!normQuery || globalQuery || /进度|状态|列表|情况|洞察|status/.test(normQuery)) {
         const priority = (item: AssistantReadableItem) =>
           item.id === contextRef?.workId ? 2 : Number(requested(item));
-        return allItems.sort((a, b) => priority(b) - priority(a)).slice(0, 12);
+        return ranked(
+          allItems.sort((a, b) => priority(b) - priority(a)),
+          12,
+        );
       }
       const matched = allItems.filter(
         (item) =>
@@ -8699,7 +8788,7 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
           item.summary.toLowerCase().includes(normQuery) ||
           item.id.toLowerCase().includes(normQuery),
       );
-      if (matched.length > 0) return matched.slice(0, 10);
+      if (matched.length > 0) return ranked(matched, 10);
 
       const docHits = docsService.searchDocs({ query, limit: 2 }).items;
       if (docHits.length > 0) {
@@ -8909,7 +8998,17 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
     },
   };
   const assistantService = createContextAssistantService(assistantOptions);
-  registerEmployees(assembled.server, entryDb, assistantOptions, (req) => canManageAssistant(req));
+  registerEmployees(
+    assembled.server,
+    entryDb,
+    assistantOptions,
+    (req) => canManageAssistant(req),
+    async (org) =>
+      (await identityDirectoryRepo.listTeams(org))
+        .filter((t) => !t.deactivatedAt)
+        .map((t) => t.id)
+        .sort(),
+  );
 
   async function probeAssistantCatalog(modelsUrl: string) {
     const url = new URL(modelsUrl);
@@ -11896,9 +11995,6 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
     } else if (reference?.kind === 'ticket') return readSource(orchestrationRepository, lifecycleStorage, work);
   }
   const lifecycle = createWorkLifecycle({
-    async resumeWorkflow(orgId, id, runId, payload, actorId) {
-      await automation.runner.resumeCheckpoint(orgId, id, 'human', payload, actorId, runId);
-    },
     resolveVariables,
     externalCheckService,
     warn: (fields) => logger.warn(fields, 'environment.queue_item_wakeup_failed'),

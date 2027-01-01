@@ -1,3 +1,6 @@
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { createPostgresTriggerStore } from './triggers.js';
 import { fileURLToPath } from 'node:url';
 import { createDatabaseService, discoverPluginMigrations, runMigrations } from '@fasrun/backend-defaults';
 import { newId } from '@fasrun/contracts-core';
@@ -111,6 +114,51 @@ it('persists isolated snapshots, enforces RLS and atomically resumes a graph aft
   } finally {
     await a.close();
     await b.close();
+    await pool.end();
+    await db.drop();
+  }
+});
+
+it('upgrades existing webhooks without rewriting checksums or granting unscoped trigger access', async () => {
+  const db = await createTestDatabase(inject('fasrunPostgres'));
+  const pool = new pg.Pool({ connectionString: db.appUrl });
+  const org = newId('org'),
+    foreign = newId('org'),
+    def = newId('wfd'),
+    id = newId('wft');
+  const dir = fileURLToPath(new URL('../../migrations/', import.meta.url));
+  const migrations = [
+    '0000_create_workflow_tables.sql',
+    '0001_workflow_experiment_ledger.sql',
+    '0002_workflow_triggers_and_waits.sql',
+  ].map((filename) => ({ filename, sql: readFileSync(join(dir, filename), 'utf8') }));
+  try {
+    await runMigrations({ connectionString: db.ownerUrl, plugins: [{ schema: 'workflow', migrations }] });
+    const conn = await pool.connect();
+    try {
+      await conn.query('BEGIN');
+      await conn.query("SELECT set_config('fasrun.org_id',$1,true)", [org]);
+      await conn.query(
+        "INSERT INTO workflow.workflow_definition (id,org_id,team_id,name,status,published_version,draft_graph,limits,created_by) VALUES ($1,$2,'team','legacy','published',1,'{}','{}','owner')",
+        [def, org],
+      );
+      await conn.query(
+        "INSERT INTO workflow.workflow_trigger (id,org_id,team_id,definition_id,kind,config_json,created_by) VALUES ($1,$2,'team',$3,'webhook',$4,'owner')",
+        [id, org, def, { mode: 'async_ack' }],
+      );
+      await conn.query('COMMIT');
+    } finally {
+      conn.release();
+    }
+    await runMigrations({ connectionString: db.ownerUrl, plugins: [{ schema: 'workflow', migrationsDir: dir }] });
+    const store = createPostgresTriggerStore(createDatabaseService(pool, 'workflow'));
+    expect(await store.route(id)).toBe(org);
+    expect((await pool.query('SELECT * FROM workflow.webhook_route')).rows).toEqual([]);
+    expect(await store.list(foreign, id)).toEqual([]);
+    expect(await store.list(org, id)).toHaveLength(1);
+    await store.change(org, id, 1, () => null);
+    expect(await store.route(id)).toBeUndefined();
+  } finally {
     await pool.end();
     await db.drop();
   }

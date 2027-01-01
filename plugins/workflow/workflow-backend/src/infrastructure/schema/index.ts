@@ -119,10 +119,10 @@ export const workflowWaitCheckpoint = schema.table(
     idCheck(t.id, 'wfw'),
     idCheck(t.orgId, 'org'),
     uniqueIndex('uq_workflow_wait_checkpoint_token_digest').on(t.orgId, t.tokenDigest),
-    check('ck_wait_form', sql`jsonb_typeof(form_schema_json)='array'`),
+    check('ck_wait_form', sql`form_schema_json IS NULL OR jsonb_typeof(form_schema_json)='array'`),
     index('ix_wait_due')
-      .on(t.status, t.resumeAt)
-      .where(sql`status='waiting' AND resume_at IS NOT NULL`),
+      .on(t.orgId, t.resumeAt, t.id)
+      .where(sql`status='waiting' AND wait_kind='timer' AND resume_at IS NOT NULL`),
     index('ix_workflow_wait_checkpoint_run_id').on(t.orgId, t.runId),
   ],
 );
@@ -267,10 +267,33 @@ export const workflowTrigger = schema.table(
       foreignColumns: [workflowDefinition.orgId, workflowDefinition.teamId, workflowDefinition.id],
     }),
     check('ck_workflow_trigger_config_json', sql`jsonb_typeof(config_json) = 'object'`),
-    check('ck_workflow_trigger_webhook_secret_envelope', sql`jsonb_typeof(webhook_secret_envelope) = 'object'`),
+    check(
+      'ck_workflow_trigger_webhook_secret_envelope',
+      sql`webhook_secret_envelope IS NULL OR jsonb_typeof(webhook_secret_envelope) = 'object'`,
+    ),
     check('ck_workflow_trigger_receipts', sql`jsonb_typeof(receipts) = 'object'`),
     check('ck_workflow_trigger_version', sql`version >= 1`),
     check('ck_workflow_trigger_kind', sql`kind IN ('event','cron','webhook')`),
+    index('ix_trigger_definition').on(t.orgId, t.teamId, t.definitionId),
     index('ix_trigger_enabled').on(t.orgId, t.kind, t.enabled),
+  ],
+);
+export const webhookRoute = schema.table(
+  'webhook_route',
+  {
+    id: text('id').notNull(),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+    createdBy: text('created_by').notNull().default('system'),
+    version: integer('version').notNull().default(1),
+    orgId: text('org_id').notNull(),
+  },
+  (t) => [
+    idCheck(t.id, 'wft'),
+    idCheck(t.orgId, 'org'),
+    primaryKey({ name: 'pk_webhook_route', columns: [t.id] }),
+    foreignKey({ name: 'fk_webhook_route_trigger', columns: [t.id], foreignColumns: [workflowTrigger.id] }).onDelete(
+      'cascade',
+    ),
   ],
 );

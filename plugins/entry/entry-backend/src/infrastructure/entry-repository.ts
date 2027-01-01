@@ -2,7 +2,7 @@ import type { OutboxSummary } from '@fasrun/plugin-entry-common';
 import { formatTodoCode } from '@fasrun/contracts-core';
 // PostgreSQL repository for entry separated todos, notifications, preferences, coalescing outbox, and team pending limits (SF-7 T004, D-4, R-entry-004).
 // Every query runs inside `database.withOrg(orgId, ...)` so RLS is strictly enforced; Drizzle row types never escape infrastructure/.
-import type { OrgScopedDatabaseService } from '@fasrun/backend-defaults';
+import type { OrgScopedDatabaseService, DatabaseTransaction } from '@fasrun/backend-defaults';
 import { newId } from '@fasrun/contracts-core';
 import {
   DEFAULT_PENDING_DECISIONS_PER_MEMBER,
@@ -33,6 +33,19 @@ import {
   todoItem,
 } from './schema/index.js';
 
+export async function invalidateWorkflowTodos(tx: DatabaseTransaction, orgId: string, runId: string) {
+  await tx
+    .update(todoItem)
+    .set({ status: 'invalidated', updatedAt: new Date(), version: sql`${todoItem.version}+1` })
+    .where(
+      and(
+        eq(todoItem.orgId, orgId),
+        eq(todoItem.workId, runId),
+        eq(todoItem.status, 'pending'),
+        sql`starts_with(${todoItem.gateId},${'workflow-wait:' + runId + ':'})`,
+      ),
+    );
+}
 function toTodo(row: typeof todoItem.$inferSelect): TodoItem {
   return {
     todoCode: row.todoCode,

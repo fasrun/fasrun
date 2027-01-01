@@ -48,7 +48,7 @@ export const assistantEmployee = entrySchema.table(
     idCheck(t.id, 'aem'),
     idCheck(t.orgId, 'org'),
     primaryKey({ name: 'pk_assistant_employee', columns: [t.id] }),
-    check('ck_assistant_employee_model_json', sql`jsonb_typeof(model_json) = 'object'`),
+    check('ck_assistant_employee_model_json', sql`model_json IS NULL OR jsonb_typeof(model_json) = 'object'`),
     check('ck_assistant_employee_allowed_tool_names_json', sql`jsonb_typeof(allowed_tool_names_json) = 'array'`),
     check('ck_assistant_employee_skill_policies_json', sql`jsonb_typeof(skill_policies_json) = 'object'`),
     check('ck_assistant_employee_recommended_pages_json', sql`jsonb_typeof(recommended_pages_json) = 'array'`),

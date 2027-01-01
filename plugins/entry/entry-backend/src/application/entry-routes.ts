@@ -332,8 +332,17 @@ export function registerEntryTodoNotificationRoutes(
       try {
         result = await svc.resolveTodo({
           ...(todo.gateId?.startsWith('workflow-wait:') ? { formData: body.formData } : {}),
+          ...(principal.kind ? { actorKind: principal.kind } : {}),
           interactiveMember:
-            principal.kind === 'member' && !principal.scopes && (body.channel ?? 'workbench') === 'workbench',
+            principal.kind === 'member' &&
+            !!principal.memberId &&
+            !principal.agentIdentityId &&
+            !principal.serviceScope &&
+            !/^(agt_|ai_review)/i.test(principal.principalId) &&
+            !/^(agt_|ai_review)/i.test(actorId) &&
+            (!principal.credentialKind || principal.credentialKind === 'oidc') &&
+            !principal.scopes &&
+            (body.channel ?? 'workbench') === 'workbench',
           orgId: principal.orgId,
           todoId: params.id,
           actorId,
@@ -345,6 +354,8 @@ export function registerEntryTodoNotificationRoutes(
           requestId: String(request.id),
         });
       } catch (error) {
+        if (isFasrunError(error) && error.platformCode === ErrorCodes.FORBIDDEN)
+          return reply.code(403).send({ code: 'entry.forbidden' });
         if (
           todo.gateId?.startsWith('workflow-wait:') &&
           isFasrunError(error) &&

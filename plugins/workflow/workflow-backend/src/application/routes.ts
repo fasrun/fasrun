@@ -135,17 +135,19 @@ export function registerWorkflowRoutes(
   app.setErrorHandler((error, _request, reply) => {
     const code = error instanceof FasrunError ? error.platformCode : undefined;
     const status =
-      code === ErrorCodes.UNAUTHORIZED
-        ? 401
-        : code === ErrorCodes.FORBIDDEN
-          ? 403
-          : code === ErrorCodes.NOT_FOUND
-            ? 404
-            : code === ErrorCodes.CONFLICT
-              ? 409
-              : code === ErrorCodes.VALIDATION_FAILED || (error instanceof Error && error.name === 'ZodError')
-                ? 422
-                : 500;
+      code === ErrorCodes.UPSTREAM_UNAVAILABLE
+        ? 503
+        : code === ErrorCodes.UNAUTHORIZED
+          ? 401
+          : code === ErrorCodes.FORBIDDEN
+            ? 403
+            : code === ErrorCodes.NOT_FOUND
+              ? 404
+              : code === ErrorCodes.CONFLICT
+                ? 409
+                : code === ErrorCodes.VALIDATION_FAILED || (error instanceof Error && error.name === 'ZodError')
+                  ? 422
+                  : 500;
     return reply.code(status).send({
       ...(error instanceof FasrunError && error.details['problemCode'] === 'workflow.preview_required'
         ? { message: error.message }

@@ -96,6 +96,7 @@ export {
 } from './application/todo-notification-service.js';
 export { createEntryAssistantRepository, type AssistantRepository } from './infrastructure/assistant-repository.js';
 export {
+  invalidateWorkflowTodos,
   createEntryTodoNotificationRepository,
   type AtomicGateResolutionOutcome,
   type EntryTodoNotificationRepository,

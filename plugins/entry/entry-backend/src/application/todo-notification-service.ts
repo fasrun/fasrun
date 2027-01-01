@@ -112,6 +112,7 @@ export interface CreateTodoNotificationServiceOptions {
     orgId: string,
     todos: readonly TodoItem[],
   ) => Promise<ReadonlyMap<string, readonly string[]>>;
+  readonly resolveWorkflowGate?: CreateTodoNotificationServiceOptions['resolveReleaseGate'];
   readonly resolveExperimentGate?: CreateTodoNotificationServiceOptions['resolveReleaseGate'];
   readonly resolveReleaseGate?: (
     todo: TodoItem,
@@ -611,8 +612,12 @@ export function createTodoNotificationService(options: CreateTodoNotificationSer
         resolutionPayload,
         now,
       };
-      const outcome =
-        todo.kind === 'code_review' && targetGateId.startsWith('experiment-review:') && options.resolveExperimentGate
+      const workflow = targetGateId.startsWith('workflow-wait:');
+      if (workflow && !options.resolveWorkflowGate)
+        throw new FasrunError(ErrorCodes.FORBIDDEN, 'Workflow approval unavailable');
+      const outcome = workflow
+        ? await options.resolveWorkflowGate!(todo, input, claim)
+        : todo.kind === 'code_review' && targetGateId.startsWith('experiment-review:') && options.resolveExperimentGate
           ? await options.resolveExperimentGate(todo, input, claim)
           : todo.kind === 'release_approval' && options.resolveReleaseGate
             ? await options.resolveReleaseGate(todo, input, claim)

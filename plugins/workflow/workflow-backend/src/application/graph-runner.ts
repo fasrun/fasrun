@@ -1,6 +1,6 @@
 import type { RuntimeVariableResolver } from '@fasrun/plugin-workflow-node';
 import { setTimeout as delay } from 'node:timers/promises';
-import { newId, type DataLabels } from '@fasrun/contracts-core';
+import { ErrorCodes, FasrunError, newId, type DataLabels } from '@fasrun/contracts-core';
 import {
   WorkflowDefinitionSchema,
   WorkflowGraphEventSchema,
@@ -14,6 +14,7 @@ import {
   type SingleNodeDebugInput,
 } from '@fasrun/plugin-workflow-common';
 import {
+  checkHumanForm,
   createMemoryWorkflowRepository,
   invalid,
   conflict,
@@ -27,12 +28,14 @@ import { requiresPermissions, validateGraph, type Catalogs } from './validate.js
 import type { Values } from './tainted-variable-pool.js';
 
 import { randomBytes } from 'node:crypto';
-import { vault } from './sealed.js';
+import { vault, type WorkflowKey } from './sealed.js';
 import type { Wait } from '../infrastructure/repository.js';
 import { WorkflowRunTriggerKindSchema, type WorkflowRunTriggerKind } from '@fasrun/plugin-workflow-common';
 export interface AutomationOptions {
-  masterKey?: string | undefined;
+  masterKey?: WorkflowKey | undefined;
   onHumanWaitIssued?: (run: Run, wait: Pick<Wait, 'id' | 'nodeId' | 'formSchema'>) => Promise<void>;
+  warnWorkflow?: (reason: string, id: string) => void;
+  authorizeApproval?: (run: Run, actorId: string) => Promise<boolean>;
   authorizeActor?: (org: string, team: string, actor: string, permissions: string[]) => Promise<boolean>;
 }
 export interface Session {
@@ -204,11 +207,18 @@ export function createGraphRunner(
               if (w.waitKind === 'human' && issued.has(w.tokenDigest)) {
                 // Approval tokens belong to the assigned todo, never the initiating HTTP caller.
                 result!.issued = result!.issued.filter((t) => digest(orgId, t) !== w.tokenDigest);
-                await options.onHumanWaitIssued(run, {
-                  id: w.id,
-                  nodeId: w.nodeId,
-                  ...(w.formSchema ? { formSchema: w.formSchema } : {}),
-                });
+                try {
+                  await options.onHumanWaitIssued(run, {
+                    id: w.id,
+                    nodeId: w.nodeId,
+                    ...(w.formSchema ? { formSchema: w.formSchema } : {}),
+                  });
+                } catch {
+                  options.warnWorkflow?.('human_wait_issue_failed', run.id);
+                  await repository.fail(orgId, run.id, w.id);
+                  run.status = 'failed';
+                  break;
+                }
               }
           }
         }
@@ -220,7 +230,11 @@ export function createGraphRunner(
       controllers.delete(runId);
     }
   }
-  async function start(request: GraphRunRequest, debug?: WorkflowNodeExecution[]) {
+  async function start(
+    request: GraphRunRequest,
+    debug?: WorkflowNodeExecution[],
+    persist = (run: Run) => repository.create(run),
+  ) {
     const definition = WorkflowDefinitionSchema.parse(structuredClone(request.definition));
     if ('orgId' in request.definition && request.definition.orgId !== request.orgId) throw missing();
     const { children, permissions, versions } = await inspect(request.orgId, definition);
@@ -267,23 +281,68 @@ export function createGraphRunner(
       durationMs: 0,
       summary: { steps: 0, permissions },
     };
-    if (!debug) await repository.create(run);
+    if (!debug) await persist(run);
     return { run: structuredClone(run), completion: drive(run, state, undefined, debug) };
   }
-  async function resumeWait(org: string, token: string, payload: unknown, actorId: string) {
-    if (!actorId.trim()) throw invalid();
-    const hash = digest(org, token);
-    const run = await repository.lookup(org, hash);
-    if (!run) throw missing();
+  const denied = () => new FasrunError(ErrorCodes.FORBIDDEN, 'Workflow permission denied');
+  async function authorizeContinuation(run: Run) {
     if (
       options.authorizeActor &&
-      !(await options.authorizeActor(org, run.teamId, run.createdBy, run.summary.permissions))
+      !(await options.authorizeActor(run.orgId, run.teamId, run.createdBy, run.summary.permissions))
     )
-      throw invalid();
-    const state = await repository.claim(org, hash, now(), payload);
+      throw denied();
+  }
+  async function continueClaimed(run: Run, state: Session, resume: Resume) {
     if (state.suspendedAt !== undefined) state.deadline += Math.max(0, now() - state.suspendedAt);
     run.status = 'running';
-    return drive(run, state, { token, payload, actorId });
+    return drive(run, state, resume);
+  }
+  function openWait(org: string, wait: Wait) {
+    if (!wait.sealedToken) throw invalid();
+    const token = vault(masterKey, org + ':' + wait.id, 'wait').open(wait.sealedToken);
+    if (digest(org, token) !== wait.tokenDigest) throw invalid();
+    return token;
+  }
+  // Validate before taking locks. The caller owns the shared todo/checkpoint
+  // transaction and may only invoke the returned continuation after commit.
+  async function prepareHumanApproval(org: string, id: string, runId: string, payload: unknown, actorId: string) {
+    const item = await repository.wait(org, id);
+    if (!item || item.run.id !== runId || item.wait.waitKind !== 'human') throw conflict();
+    const { run, wait } = item;
+    if (!options.authorizeApproval || !(await options.authorizeApproval(run, actorId))) throw denied();
+    await authorizeContinuation(run);
+    if (wait.timeoutAt <= now()) {
+      await repository.fail(org, runId, id);
+      throw conflict();
+    }
+    checkHumanForm(wait, payload);
+    let token: string;
+    try {
+      token = openWait(org, wait);
+    } catch {
+      options.warnWorkflow?.('human_wait_unseal_failed', id);
+      await repository.fail(org, runId, id);
+      throw conflict();
+    }
+    return async (store: WorkflowRepository) => {
+      const state = await store.claim(org, wait.tokenDigest, now(), payload);
+      return () => continueClaimed(run, state, { token, payload, actorId });
+    };
+  }
+  async function resumeWait(org: string, token: string, payload: unknown, actorId: string) {
+    if (!actorId.trim()) throw denied();
+    const hash = digest(org, token);
+    const found = await repository.lookup(org, hash);
+    if (!found) throw missing();
+    const { waitKind, ...run } = found;
+    if (waitKind === 'human') {
+      // Managed approvals are only consumable by the joint todo transaction.
+      if (options.authorizeApproval) throw denied();
+      if (options.authorizeActor && !(await options.authorizeActor(org, run.teamId, actorId, ['work.answer'])))
+        throw denied();
+    }
+    await authorizeContinuation(run);
+    return continueClaimed(run, await repository.claim(org, hash, now(), payload), { token, payload, actorId });
   }
   async function resumeCheckpoint(
     org: string,
@@ -294,20 +353,30 @@ export function createGraphRunner(
     runId?: string,
   ) {
     const item = await repository.wait(org, id);
-    if (!item?.wait.sealedToken || item.wait.waitKind !== kind || (runId && item.run.id !== runId)) throw missing();
-    const token = vault(masterKey, org + ':' + id, 'wait').open(item.wait.sealedToken);
-    return resumeWait(org, token, payload, actorId);
+    if (!item || item.wait.waitKind !== kind || (runId && item.run.id !== runId)) throw missing();
+    return resumeWait(org, openWait(org, item.wait), payload, actorId);
   }
   async function wakeDueTimers(org: string) {
-    const ids = await repository.listDueTimerWaits(org, new Date(now()).toISOString(), 100);
     let count = 0;
-    for (const id of ids)
+    for (let n = 0; n < 100; n++) {
+      const due = await repository.takeDue(org, now());
+      if (!due) break;
+      const { run, state, waitId } = due;
+      if (!state) {
+        options.warnWorkflow?.('wait_expired', waitId);
+        continue;
+      }
       try {
-        await resumeCheckpoint(org, id, 'timer', {}, 'timer');
+        const wait = Object.values(state.journal).find((j) => j.wait?.id === waitId)?.wait;
+        if (!wait || wait.waitKind !== 'timer') throw invalid();
+        await authorizeContinuation(run);
+        await continueClaimed(run, state, { token: openWait(org, wait), payload: {}, actorId: 'timer' });
         count++;
       } catch {
-        /* Another replica may already have claimed this checkpoint. */
+        options.warnWorkflow?.('timer_resume_failed', waitId);
+        await repository.fail(org, run.id);
       }
+    }
     return count;
   }
   async function sendCommand(org: string, id: string, raw: WorkflowCommand, actorId: string) {
@@ -393,6 +462,7 @@ export function createGraphRunner(
     },
     resumeWait,
     inspect,
+    prepareHumanApproval,
     resumeCheckpoint,
     wakeDueTimers,
     sendCommand,

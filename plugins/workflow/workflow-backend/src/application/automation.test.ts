@@ -7,6 +7,9 @@ import type { StepExecutionContext } from '@fasrun/plugin-workflow-node';
 import { registerWorkflowRoutes } from './routes.js';
 import { createWorkflowCatalogs } from '../starter/plugin.js';
 import { createGraphRunner } from './graph-runner.js';
+import { vault } from './sealed.js';
+import { createMemoryTriggerStore } from '../infrastructure/triggers.js';
+import { ErrorCodes } from '@fasrun/contracts-core';
 import { createAutomation } from './triggers.js';
 
 const orgId = newId('org'),
@@ -29,7 +32,7 @@ function definition(nodes: unknown[], team = teamId) {
     graph: { nodes },
   });
 }
-function setup() {
+function setup(persistent = false) {
   let time = Date.now();
   const now = () => time;
   const catalogs = createWorkflowCatalogs();
@@ -54,10 +57,15 @@ function setup() {
   const runner = createGraphRunner({ ...catalogs, now, onHumanWaitIssued, resolveVariables });
   const save = (published: ReturnType<typeof definition>) =>
     runner.repository.saveDefinition({ ...published, published, createdBy: actorId, orgId, revision: 0 });
-  const automation = createAutomation(runner, { now });
+  const store = { ...createMemoryTriggerStore(), persistent };
+  const automation = createAutomation(runner, { now, triggerStore: store });
   const app = Fastify();
   app.addHook('onRequest', (req, _reply, done) => {
-    req.fasrunPrincipal = { principalId: actorId, orgId };
+    req.fasrunPrincipal = {
+      principalId: actorId,
+      orgId,
+      ...(req.headers.authorization ? { scopes: ['automation.manage'] } : {}),
+    };
     done();
   });
   registerWorkflowRoutes(app, catalogs, {
@@ -73,8 +81,11 @@ function setup() {
     resolveVariables,
     onHumanWaitIssued,
     automation,
-    tick: () => {
-      time += 1000;
+    catalogs,
+    store,
+    now,
+    tick: (ms = 1000) => {
+      time += ms;
     },
   };
 }
@@ -136,7 +147,7 @@ it('validates approvals before consuming the wait and wakes timers exactly once'
 it.each(['async_ack', 'sync_wait'])(
   'authenticates raw webhook bytes, isolates values and rejects replays %s',
   async (mode) => {
-    const { app, save, execute, resolveVariables } = setup();
+    const { app, save, execute, resolveVariables, store, runner } = setup();
     const def = await save(definition([step]));
     const created = await app.inject({
       method: 'POST',
@@ -148,29 +159,39 @@ it.each(['async_ack', 'sync_wait'])(
     expect((await app.inject('/triggers')).body).not.toContain(secret);
     const now = Math.floor(Date.now() / 1000),
       body = JSON.stringify({ x }, null, 2);
-    const send = (timestamp: number, key = secret) =>
+    const send = (timestamp: number, key = secret, raw = body) =>
       app.inject({
         method: 'POST',
         url: '/webhooks/' + id,
-        payload: body,
+        payload: raw,
         headers: {
           'content-type': 'application/json',
           'x-fasrun-webhook-timestamp': String(timestamp),
           'x-fasrun-webhook-signature':
             'sha256=' +
             createHmac('sha256', key)
-              .update(timestamp + '.' + body)
+              .update(timestamp + '.' + raw)
               .digest('hex'),
         },
       });
     expect((await send(now, 'bad')).statusCode).toBe(403);
     expect((await send(now - 301)).statusCode).toBe(403);
+    expect((await send(now, secret, JSON.stringify({ nested: { 'bad.key': true } }))).statusCode).toBe(422);
+    const route = vi.spyOn(store, 'route');
+    const lookup = vi.spyOn(store, 'list');
     const accepted = await send(now);
     expect(accepted.statusCode, accepted.body).toBe(mode === 'async_ack' ? 202 : 200);
+    expect(route).toHaveBeenCalledExactlyOnceWith(id);
+    expect(lookup).toHaveBeenCalledExactlyOnceWith(orgId, id);
+    expect(
+      (await app.inject({ method: 'DELETE', url: '/triggers/' + id, headers: { authorization: 'limited' } }))
+        .statusCode,
+    ).toBe(403);
     expect((await send(now)).statusCode).toBe(403);
     expect(execute).toHaveBeenCalledOnce();
     expect(execute.mock.calls[0]?.[0]).toMatchObject({ inputs: { x }, inputLabels: { x: { trust: 'untrusted' } } });
     expect(resolveVariables).not.toHaveBeenCalled();
+    await runner.repository.saveDefinition({ ...def, status: 'archived' });
     expect(
       (await app.inject({ method: 'PATCH', url: '/triggers/' + id, payload: { enabled: false } })).statusCode,
     ).toBe(200);
@@ -188,6 +209,9 @@ it('limits event filters to allowed fields, isolates teams and deduplicates even
     expect(
       (await create('event', { topic: 'work.done', filterAst: { field, op: 'eq', value: 'ok' } })).statusCode,
     ).toBe(field === 'status' ? 201 : 422);
+  const retryEvent = { eventId: '1', topic: 'work.done', payload: { teamId, status: 'ok', x } };
+  vi.spyOn(runner.repository, 'create').mockRejectedValueOnce(Error('rollback'));
+  await expect(automation.dispatch(orgId, retryEvent)).rejects.toThrow();
   await create('cron', { cronExpr: '* * * * *', timezone: 'UTC' });
   for (const [team, status] of [
     ['bad', 'ok'],
@@ -199,5 +223,145 @@ it('limits event filters to allowed fields, isolates teams and deduplicates even
   await automation.dispatch(orgId);
   await automation.dispatch(orgId);
   expect((await runner.repository.runs(orgId)).map((r) => r.triggerKind)).toEqual(['event', 'cron']);
+  await app.close();
+});
+
+it('protects managed human forms, forbids stale approvers and compensates issuance failures', async () => {
+  const { catalogs, app, now, onHumanWaitIssued } = setup();
+  const issued = vi.fn<(run: unknown, w: { id: string }) => Promise<void>>().mockResolvedValue(undefined);
+  const runner = createGraphRunner({
+    ...catalogs,
+    now,
+    onHumanWaitIssued: issued,
+    authorizeApproval: (_run, id) => Promise.resolve(id === 'other'),
+  });
+  const launch = () =>
+    runner.run({
+      orgId,
+      actorId,
+      definition: definition([{ ...step, inputs: {}, catalogKey: 'human', waitKind: 'human' }]),
+    });
+  const { run } = await launch();
+  const id = issued.mock.calls[0]![1].id;
+  const submit = (data: unknown, actor = 'other') => runner.prepareHumanApproval(orgId, id, run.id, data, actor);
+  await expect(submit({}, actorId)).rejects.toMatchObject({ platformCode: ErrorCodes.FORBIDDEN });
+  await expect(runner.resumeWait(orgId, 'human', {}, actorId)).rejects.toMatchObject({
+    platformCode: ErrorCodes.FORBIDDEN,
+  });
+  for (const data of [
+    null,
+    1,
+    [],
+    { nested: {} },
+    { x: 'x'.repeat(4001) },
+    Object.fromEntries(Array.from({ length: 17 }, (_, n) => [n, true])),
+  ])
+    await expect(submit(data)).rejects.toMatchObject({ platformCode: ErrorCodes.VALIDATION_FAILED });
+  const claim = await submit({ ok: true });
+  const afterCommit = await claim(runner.repository);
+  expect((await runner.repository.run(orgId, run.id))?.status).toBe('running');
+  expect((await afterCommit()).run.status).toBe('resolved');
+  onHumanWaitIssued.mockRejectedValueOnce(Error('todo unavailable'));
+  const second = createGraphRunner({ ...catalogs, now, onHumanWaitIssued });
+  const result = await second.run({
+    orgId,
+    actorId,
+    definition: definition([{ ...step, inputs: {}, catalogKey: 'human', waitKind: 'human' }]),
+  });
+  expect(result.run.status).toBe('failed');
+  expect(result.waitTokens).toEqual([]);
+  expect((await second.repository.run(orgId, result.run.id))?.status).toBe('failed');
+  await app.close();
+});
+it('expires overdue waits, skips revoked timers and continues after a restart within the grace period', async () => {
+  const { catalogs, app, now, tick } = setup();
+  let blocked = false;
+  const warnWorkflow = vi.fn();
+  let seq = 0;
+  catalogs.stepCatalog.registerStep({
+    key: 'clock',
+    version: '1.0.0',
+    kind: 'system',
+    execute: () =>
+      Promise.resolve({ status: 'waiting', outputs: {}, wait: { kind: 'timer', waitToken: 'slot' + seq++ } }),
+    resume: () => Promise.resolve({ outputs: {} }),
+  });
+  const runner = createGraphRunner({
+    ...catalogs,
+    now,
+    warnWorkflow,
+    authorizeActor: (_org, _team, actor) => Promise.resolve(!blocked || actor !== 'revoked'),
+  });
+  const start = (actor: string, props: object = { delaySec: 1 }) =>
+    runner.run({
+      orgId,
+      actorId: actor,
+      definition: definition([{ ...step, inputs: {}, catalogKey: 'clock', waitKind: 'timer', ...props }]),
+    });
+  for (const offset of [-301000, 31 * 86400000])
+    expect((await start('bad', { resumeAt: new Date(now() + offset).toISOString() })).run.status).toBe('failed');
+  const expired = await start('old');
+  tick(3602000);
+  const revoked = await start('revoked');
+  const ok = await start('ok');
+  blocked = true;
+  tick(120000);
+  expect(await runner.wakeDueTimers(orgId)).toBe(1);
+  for (const job of [expired, revoked]) expect((await runner.repository.run(orgId, job.run.id))?.status).toBe('failed');
+  expect((await runner.repository.run(orgId, ok.run.id))?.status).toBe('resolved');
+  expect(warnWorkflow).toHaveBeenCalledTimes(2);
+  expect(await runner.wakeDueTimers(orgId)).toBe(0);
+  await app.close();
+});
+it('pins kid across rotations and refuses persistent webhook creation without a stable key', async () => {
+  const keys = new Map([
+    ['old', Buffer.alloc(32, 1)],
+    ['new', Buffer.alloc(32, 2)],
+  ]);
+  const v = (activeKeyId: string) => vault({ activeKeyId, keys }, orgId, 'webhook');
+  const old = v('old').seal('payload');
+  expect(old.kid).toBe('old');
+  expect(v('new').open(old)).toBe('payload');
+  expect(v('new').seal('x').kid).toBe('new');
+  const { app, save } = setup(true);
+  const def = await save(definition([step]));
+  const created = await app.inject({
+    method: 'POST',
+    url: '/triggers',
+    payload: { definitionId: def.id, teamId, kind: 'webhook', config: { mode: 'async_ack' } },
+  });
+  expect(created.statusCode).toBe(503);
+  await app.close();
+});
+
+it('limits failed public requests per IP before storage and resets the bucket', async () => {
+  const { app, tick, store } = setup();
+  const route = vi.spyOn(store, 'route');
+  const send = () => app.inject({ method: 'POST', url: '/webhooks/' + newId('wft'), payload: {} });
+  for (let n = 0; n < 60; n++) expect((await send()).statusCode).toBe(403);
+  expect((await send()).statusCode).toBe(429);
+  tick(60000);
+  expect((await send()).statusCode).toBe(403);
+  expect(route).not.toHaveBeenCalled();
+  await app.close();
+});
+it('signals receipt capacity instead of silently dropping new events', async () => {
+  const { runner, store, save, now, app } = setup();
+  const def = await save(definition([step]));
+  const id = newId('wft');
+  await store.insert({
+    orgId,
+    trigger: { id, definitionId: def.id, teamId, kind: 'event', config: { topic: 'work.done' }, enabled: true },
+    createdBy: actorId,
+    version: 1,
+    webhookSecretEnvelope: null,
+    receipts: Object.fromEntries(Array.from({ length: 16384 }, (_, n) => [String(n), now() + 5000])),
+    lastTriggeredAt: null,
+  });
+  const warnWorkflow = vi.fn();
+  const bus = createAutomation(runner, { triggerStore: store, warnWorkflow, now });
+  await expect(bus.dispatch(orgId, { eventId: 'new', topic: 'work.done', payload: { teamId } })).rejects.toThrow();
+  expect(warnWorkflow).toHaveBeenCalledWith('receipt_limit', id);
+  expect(await runner.repository.runs(orgId)).toEqual([]);
   await app.close();
 });

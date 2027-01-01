@@ -27,6 +27,7 @@ export interface Run {
 }
 import type { ApprovalForm } from '@fasrun/plugin-workflow-common';
 import type { Envelope } from '../application/sealed.js';
+export type DueWait = { run: Run; waitId: string; state?: Session };
 export function checkWait(
   w: { resumeAt?: string | null | undefined; formSchema?: ApprovalForm | null | undefined },
   now: number,
@@ -34,8 +35,9 @@ export function checkWait(
 ) {
   if (w.resumeAt && Date.parse(w.resumeAt) > now) throw conflict();
   if (!w.formSchema) return;
-  const obj = payload ?? {};
+  const obj = payload === undefined ? {} : payload;
   if (
+    !obj ||
     typeof obj !== 'object' ||
     Array.isArray(obj) ||
     Object.keys(obj).some((k) => !w.formSchema!.some((f) => f.key === k))
@@ -55,6 +57,17 @@ export function checkWait(
     )
       throw invalid();
   }
+}
+export function checkHumanForm(wait: Wait, payload: unknown) {
+  const obj = payload === undefined ? {} : payload;
+  if (!obj || typeof obj !== 'object' || Array.isArray(obj) || Object.keys(obj).length > 16) throw invalid();
+  for (const [key, val] of Object.entries(obj)) {
+    if (!key || key.length > 128 || ['__proto__', 'constructor', 'prototype'].includes(key)) throw invalid();
+    if (typeof val === 'string' ? val.length > 4000 : typeof val !== 'boolean' && !Number.isFinite(val))
+      throw invalid();
+  }
+  if (Buffer.byteLength(JSON.stringify(obj)) > 65536) throw invalid();
+  checkWait(wait, 0, obj);
 }
 export interface Wait {
   id: string;
@@ -95,7 +108,9 @@ export interface WorkflowRepository {
   append(run: Run, node: WorkflowNodeExecution): Promise<void>;
   nodes(org: string, id: string): Promise<WorkflowNodeExecution[]>;
   settle(run: Run, waits: Wait[], state: Session): Promise<void>;
-  lookup(org: string, hash: string): Promise<Run | undefined>;
+  lookup(org: string, hash: string): Promise<(Run & { waitKind: string }) | undefined>;
+  takeDue(org: string, now: number): Promise<DueWait | undefined>;
+  fail(org: string, runId: string, waitId?: string): Promise<void>;
   listDueTimerWaits(org: string, nowIso: string, limit: number): Promise<string[]>;
   wait(org: string, id: string): Promise<{ run: Run; wait: Wait } | undefined>;
   claim(org: string, hash: string, now: number, payload?: unknown): Promise<Session>;
@@ -177,7 +192,42 @@ export function createMemoryWorkflowRepository(): WorkflowRepository {
     },
     lookup(org, h) {
       const w = waits.get(h);
-      return Promise.resolve(w?.run.orgId === org ? structuredClone(w.run) : undefined);
+      return Promise.resolve(
+        w?.run.orgId === org ? { ...structuredClone(w.run), waitKind: w.wait.waitKind } : undefined,
+      );
+    },
+    fail(org, id, waitId) {
+      const run = get(org, id);
+      if (waitId && ![...waits.values()].some((w) => w.run === run && w.state && w.wait.id === waitId))
+        return Promise.resolve();
+      if (run.status === 'waiting' || run.status === 'running') {
+        run.status = 'failed';
+        clear(run);
+      }
+      return Promise.resolve();
+    },
+    takeDue(org, now) {
+      for (const w of waits.values()) {
+        if (!w.state || w.run.orgId !== org || w.run.status !== 'waiting') continue;
+        const state = w.state,
+          waitId = w.wait.id;
+        if (w.timeoutAt <= now && ['timer', 'human'].includes(w.wait.waitKind)) {
+          w.run.status = 'failed';
+          clear(w.run);
+          return Promise.resolve({ run: structuredClone(w.run), waitId });
+        }
+        if (
+          w.run.commandState === 'running' &&
+          w.wait.waitKind === 'timer' &&
+          w.wait.resumeAt &&
+          Date.parse(w.wait.resumeAt) <= now
+        ) {
+          w.state = null;
+          w.run.status = 'running';
+          return Promise.resolve({ run: structuredClone(w.run), waitId, state: structuredClone(state) });
+        }
+      }
+      return Promise.resolve(undefined);
     },
     listDueTimerWaits(org, nowIso, limit) {
       return Promise.resolve(

@@ -98,6 +98,7 @@ export function registerEmployees(
   db: OrgScopedDatabaseService,
   opts: CreateContextAssistantServiceOptions,
   manage: (req: FastifyRequest) => Promise<boolean>,
+  availableTeams?: (orgId: string) => Promise<string[]>,
 ) {
   const dir = employeeDirectory(db),
     bus = createAssistantToolBus(opts);
@@ -129,8 +130,18 @@ export function registerEmployees(
             (selected && query.teamId && selected !== query.teamId)
           )
             return reply.code(403).send();
-          const team = selected ?? query.teamId ?? (await opts.resolveMemberTeamId?.(org, actorId)) ?? '';
-          if (team) await opts.assertTeamAccess?.(org, actorId, team);
+          const adminTeams = admin && availableTeams ? await availableTeams(org) : undefined;
+          const team =
+            query.teamId ??
+            selected ??
+            (adminTeams ? adminTeams[0] : await opts.resolveMemberTeamId?.(org, actorId)) ??
+            '';
+          async function verifyTeam(id: string) {
+            if (adminTeams) {
+              if (!adminTeams.includes(id)) throw new FasrunError(ErrorCodes.FORBIDDEN, '团队不可用');
+            } else await opts.assertTeamAccess?.(org, actorId, id);
+          }
+          if (team) await verifyTeam(team);
           const scope: ToolScope = {
             orgId: org,
             teamId: team,
@@ -139,13 +150,28 @@ export function registerEmployees(
             personaId: 'general',
             requestId: req.id,
           };
-          if (action === 'tools/catalog') return { items: await bus.listToolSpecs(scope) };
+          async function catalog(ids: string[]) {
+            const items = new Map<string, Awaited<ReturnType<typeof bus.listToolSpecs>>[number]>();
+            for (const teamId of ids)
+              for (const spec of await bus.listToolSpecs({ ...scope, teamId })) {
+                const prior = items.get(spec.name);
+                if (!prior || !spec.readOnly || spec.requiresSecondApprover) items.set(spec.name, spec);
+              }
+            return [...items.values()];
+          }
+          if (action === 'tools/catalog')
+            return { items: await catalog(adminTeams && !query.teamId ? adminTeams : [team]) };
           const records = await dir.list(org);
           if (!write) {
             const settings = await opts.personas?.organization(org),
               overrides = team ? await opts.personas?.team(org, team) : undefined;
             const applies = (x: { pages: string[] }) =>
-              !query.page || !x.pages.length || x.pages.includes(query.page.split(/[?#]/)[0]!);
+              !query.page ||
+              !x.pages.length ||
+              x.pages.some((route) => {
+                const path = query.page!.split(/[?#]/)[0]!;
+                return path === route || path.startsWith(route + '/');
+              });
             const items: unknown[] = [];
             for (const persona of ASSISTANT_PERSONAS) {
               const id = persona.id;
@@ -174,7 +200,9 @@ export function registerEmployees(
             for (const employee of records) {
               if (
                 (!employee.enabled && !admin) ||
-                (employee.visibleTeamIds.length && !employee.visibleTeamIds.includes(team))
+                ((!admin || query.teamId !== undefined) &&
+                  employee.visibleTeamIds.length &&
+                  !employee.visibleTeamIds.includes(team))
               )
                 continue;
               const { id, name, description, recommendedPages, readOnlyOnly } = employee;
@@ -204,21 +232,26 @@ export function registerEmployees(
             : CreateAssistantEmployeeSchema.safeParse(req.body);
           if (!parsed.success) return reply.code(422).send();
           const employee = parsed.data;
-          for (const target of employee.visibleTeamIds) await opts.assertTeamAccess?.(org, actorId, target);
-          const targets = employee.visibleTeamIds.length ? employee.visibleTeamIds : [team];
-          for (const teamId of targets)
-            if (!validSkills(employee, await bus.listToolSpecs({ ...scope, teamId })))
-              return reply.code(422).send({ code: 'entry.invalid_skill_policy' });
+          for (const target of employee.visibleTeamIds) await verifyTeam(target);
+          const targets = employee.visibleTeamIds.length ? employee.visibleTeamIds : (adminTeams ?? [team]);
+          if (!validSkills(employee, await catalog(targets)))
+            return reply.code(422).send({ code: 'entry.invalid_skill_policy' });
           const values = { ...employee, version: (old?.version ?? 0) + 1, updatedAt: new Date() };
-          const rows = await db.withOrg(org, (tx) =>
-            old
-              ? tx.update(t).set(values).where(where).returning()
-              : tx
-                  .insert(t)
-                  .values({ ...values, id, orgId: org, createdBy: actorId })
-                  .onConflictDoNothing()
-                  .returning(),
-          );
+          const rows = await db
+            .withOrg(org, (tx) =>
+              old
+                ? tx.update(t).set(values).where(where).returning()
+                : tx
+                    .insert(t)
+                    .values({ ...values, id, orgId: org, createdBy: actorId })
+                    .onConflictDoNothing()
+                    .returning(),
+            )
+            .catch((error: unknown) => {
+              const pg = error instanceof Error && error.cause ? error.cause : error;
+              if (pg && typeof pg === 'object' && 'code' in pg && pg.code === '23505') return [];
+              throw error;
+            });
           if (!rows[0]) return reply.code(409).send();
           await opts.audit.record(ctx, old ? 'entry.assistant_employee_updated' : 'entry.assistant_employee_created', {
             employeeId: id,

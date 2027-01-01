@@ -41,6 +41,26 @@ function denied(): never {
 }
 const sensitive =
   /^(?:token|auth|apiKey|key)$|secret|password|passwd|refresh[_-]?token|authorization|cookie|credential|api[_-]?key|access[_-]?token|private[_-]?key|confirmationToken|waitToken|stack/i;
+function validateArgs(value: unknown, depth = 0): void {
+  if (depth > 16) denied();
+  if (typeof value === 'string') {
+    if (
+      detectUntrustedInjectionAttempt(value) ||
+      redactSecretString(value) !== value ||
+      /Bearer\s+|sk-[\w-]{8}|(?:token|secret|password|api[_-]?key)\s*[:=]/i.test(value)
+    )
+      denied();
+  } else if (value && typeof value === 'object') {
+    for (const [k, v] of Object.entries(value)) {
+      if (
+        sensitive.test(k) ||
+        /^(?:orgId|teamId|memberId|principalId|actorId|__proto__|constructor|prototype)$/i.test(k)
+      )
+        denied();
+      validateArgs(v, depth + 1);
+    }
+  }
+}
 export function isolatedResult(value: unknown, source: string) {
   const text = (
     JSON.stringify(value, (key, v: unknown) => {
@@ -135,15 +155,7 @@ export function createAssistantToolBus(opts: {
   }
   async function invoke(s: ToolScope, name: string, args: Record<string, unknown>) {
     const t = await lookup(s, name);
-    const raw = JSON.stringify(args);
-    if (
-      detectUntrustedInjectionAttempt(raw) ||
-      redactSecretString(raw) !== raw ||
-      sensitive.test(raw) ||
-      /"(?:token|auth|key)"\s*:|Bearer\s|sk-[\w-]{8}/i.test(raw) ||
-      /"(?:orgId|teamId|memberId|principalId|actorId|__proto__|constructor|prototype)"\s*:/i.test(raw)
-    )
-      denied();
+    validateArgs(args);
     if (policy(t, s.employee) === 'ask') {
       const card: AssistantPendingActionCard = {
         id: newId('act'),
@@ -177,7 +189,13 @@ export function createAssistantToolBus(opts: {
         actorDisplay: formatAssistantActorDisplay(s.actorDisplay),
       },
       'entry.assistant_tool_read',
-      { source: t.source, toolName: t.name, personaId: s.personaId, teamId: s.teamId },
+      {
+        source: t.source,
+        toolName: t.name,
+        personaId: s.personaId,
+        teamId: s.teamId,
+        ...(s.employee ? { employeeId: s.employee.id } : {}),
+      },
     );
     return { source: t.source, card: null, content: isolatedResult(result, t.source) };
   }

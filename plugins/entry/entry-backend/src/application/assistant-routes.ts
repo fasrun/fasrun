@@ -44,17 +44,19 @@ function sendAssistantError(reply: FastifyReply, error: unknown): FastifyReply {
   }
   if (error instanceof FasrunError) {
     const status =
-      error.code === ErrorCodes.UNAUTHORIZED
-        ? 401
-        : error.code === ErrorCodes.FORBIDDEN
-          ? 403
-          : error.code === ErrorCodes.NOT_FOUND
-            ? 404
-            : error.code === ErrorCodes.CONFLICT
-              ? 409
-              : error.code === ErrorCodes.VALIDATION_FAILED
-                ? 422
-                : 500;
+      error.platformCode === ErrorCodes.UPSTREAM_UNAVAILABLE
+        ? 503
+        : error.code === ErrorCodes.UNAUTHORIZED
+          ? 401
+          : error.code === ErrorCodes.FORBIDDEN
+            ? 403
+            : error.code === ErrorCodes.NOT_FOUND
+              ? 404
+              : error.code === ErrorCodes.CONFLICT
+                ? 409
+                : error.code === ErrorCodes.VALIDATION_FAILED
+                  ? 422
+                  : 500;
     const problemCode = typeof error.details?.['problemCode'] === 'string' ? error.details['problemCode'] : error.code;
     return reply
       .status(status)

@@ -100,6 +100,7 @@ export interface CreateTodoInput {
 
 export interface ResolveTodoInput {
   readonly formData?: unknown;
+  readonly actorKind?: 'member' | 'agent' | 'service' | 'local_admin';
   readonly interactiveMember?: boolean;
   readonly confirmedRisk?: boolean;
   readonly orgId: string;

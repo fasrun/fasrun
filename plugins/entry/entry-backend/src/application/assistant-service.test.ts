@@ -1,4 +1,9 @@
 // Unit tests for SF-8 T009 ContextAssistantService (R-entry-008, D-9, TC-AST-001, TC-AST-002).
+import Fastify from 'fastify';
+import { ErrorCodes } from '@fasrun/contracts-core';
+import { createAssistantToolBus } from './assistant-tool-bus.js';
+import { assistantModel } from './gateway-provider.js';
+import { registerEntryAssistantRoutes } from './assistant-routes.js';
 import type { AssistantModelRequest } from './assistant-model.js';
 import { createInMemoryAuditService } from '@fasrun/backend-defaults';
 import {
@@ -909,4 +914,109 @@ it('feeds only isolated results to the model, caps reads, interrupts writes and 
     expect.objectContaining({ action: 'entry.assistant_tool_rejected' }),
   );
   expect(write).toHaveBeenCalledOnce();
+});
+
+it('checks sensitive argument keys and credential patterns without rejecting ordinary searches', async () => {
+  const execute = vi.fn(() => Promise.resolve({ found: true }));
+  const bus = createAssistantToolBus({
+    audit: createInMemoryAuditService(),
+    authorize: () => Promise.resolve({ allowed: true }),
+    tools: () =>
+      Promise.resolve([
+        {
+          source: 'builtin',
+          name: 'lookup',
+          title: '查询',
+          readOnly: true,
+          categories: ['work'],
+          permissions: ['work.view'],
+          version: '1',
+          execute,
+        },
+      ]),
+  });
+  const scope = {
+    orgId: 'org',
+    actorId: 'mem',
+    teamId: 'team',
+    personaId: 'general' as const,
+    actorDisplay: '用户',
+    requestId: 'req',
+  };
+  for (const query of ['full stack', 'oauth cookie', 'password reset']) await bus.invoke(scope, 'lookup', { query });
+  for (const args of [
+    { params: [{ password: 'x' }] },
+    { query: 'token=hidden' },
+    { query: 'Bearer fake' },
+    { query: 'sk-test-secret-000' },
+  ])
+    await expect(bus.invoke(scope, 'lookup', args)).rejects.toMatchObject({ platformCode: ErrorCodes.FORBIDDEN });
+  expect(execute).toHaveBeenCalledTimes(3);
+});
+it('bounds gateway bodies, handles empty arguments, audits malformed calls and maps availability errors to 503', async () => {
+  const audit = createInMemoryAuditService();
+  const binding = {
+    orgId: 'org_a',
+    teamId: 't',
+    provider: 'fake',
+    modelId: 'model',
+    modelsUrl: 'https://model.invalid/models',
+    completionsUrl: 'https://model.invalid/chat',
+  };
+  const request: AssistantModelRequest = {
+    ...binding,
+    model: 'model',
+    message: 'q',
+    context: '',
+    toolSpecs: [],
+    results: [],
+  };
+  const unavailable = { platformCode: ErrorCodes.UPSTREAM_UNAVAILABLE };
+  for (const text of ['{', JSON.stringify([{ ...binding, completionsUrl: 'bad-url' }])])
+    await expect(assistantModel(text)(request)).rejects.toMatchObject(unavailable);
+  const call = (args: string) =>
+    Response.json({ choices: [{ message: { tool_calls: [{ function: { name: 'tool_0', arguments: args } }] } }] });
+  const fetchMock = vi
+    .spyOn(globalThis, 'fetch')
+    .mockResolvedValueOnce(new Response(' '.repeat(262145)))
+    .mockResolvedValueOnce(call(''))
+    .mockResolvedValueOnce(call('{'));
+  const provider = assistantModel(JSON.stringify([binding]));
+  const app = Fastify();
+  try {
+    await expect(provider(request)).rejects.toMatchObject(unavailable);
+    expect(await provider(request)).toMatchObject({ toolCalls: [{ args: {} }] });
+    let fail = false;
+    const service = createContextAssistantService({
+      repository: createInMemoryAssistantRepo(),
+      audit,
+      modelProvider: () => (fail ? assistantModel('bad')(request) : provider(request)),
+      authorize: () => Promise.resolve({ allowed: true }),
+      listReadableItems: () => Promise.resolve([]),
+      executeConfirmedAction: () => Promise.resolve({ executed: false }),
+    });
+    app.addHook('onRequest', (req, _reply, done) => {
+      req.fasrunPrincipal = { orgId: 'org_a', principalId: 'actor', memberId: 'actor', kind: 'member' };
+      done();
+    });
+    registerEntryAssistantRoutes(app, { assistantService: service });
+    const send = () =>
+      app.inject({
+        method: 'POST',
+        url: '/assistant/messages',
+        payload: { surface: 'workbench', message: '分析记录', contextRef: { teamId: 't', page: '/works' } },
+      });
+    const response = await send();
+    expect(response.statusCode, response.body).toBe(201);
+    expect(response.body).toContain('工具参数格式无效');
+    expect(await audit.list!('org_a', 100)).toContainEqual(
+      expect.objectContaining({ action: 'entry.assistant_tool_rejected' }),
+    );
+    fail = true;
+    const error = await send();
+    expect(error.statusCode, error.body).toBe(503);
+  } finally {
+    fetchMock.mockRestore();
+    await app.close();
+  }
 });

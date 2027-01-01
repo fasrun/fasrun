@@ -1,12 +1,12 @@
 import { checkWait, checkpointState } from './repository.js';
-import type { OrgScopedDatabaseService } from '@fasrun/backend-defaults';
+import type { OrgScopedDatabaseService, DatabaseTransaction } from '@fasrun/backend-defaults';
 import { newId } from '@fasrun/contracts-core';
 import {
   ApprovalFormSchema,
   WorkflowDefinitionSchema,
   type WorkflowNodeExecution,
 } from '@fasrun/plugin-workflow-common';
-import { and, eq, desc, lte } from 'drizzle-orm';
+import { and, eq, desc, lte, or, inArray } from 'drizzle-orm';
 import {
   workflowDefinition as d,
   workflowRun as r,
@@ -51,7 +51,18 @@ function run(row: typeof r.$inferSelect): Run {
   };
 }
 const active = (org: string, id: string) => and(eq(w.orgId, org), eq(w.runId, id), eq(w.status, 'waiting'));
-export function createPostgresWorkflowRepository(db: OrgScopedDatabaseService): WorkflowRepository {
+export function createPostgresWorkflowRepository(
+  db: OrgScopedDatabaseService,
+  invalidate?: (tx: DatabaseTransaction, org: string, id: string) => Promise<void>,
+): WorkflowRepository {
+  async function endWaits(tx: DatabaseTransaction, org: string, id: string) {
+    const expired = await tx
+      .update(w)
+      .set({ status: 'expired', graphState: {}, updatedAt: new Date() })
+      .where(active(org, id))
+      .returning({ kind: w.waitKind });
+    if (expired.some((row) => row.kind === 'human')) await invalidate?.(tx, org, id);
+  }
   return {
     definitions: (org) =>
       db.withOrg(org, async (tx) =>
@@ -128,8 +139,7 @@ export function createPostgresWorkflowRepository(db: OrgScopedDatabaseService): 
         if (!old) throw missing();
         if (old.commandState === commandState) return;
         if (!['running', 'waiting'].includes(old.status)) throw conflict();
-        if (commandState === 'aborted')
-          await tx.update(w).set({ status: 'expired', graphState: {} }).where(active(org, id));
+        if (commandState === 'aborted') await endWaits(tx, org, id);
         await tx
           .update(r)
           .set({ commandState, ...(commandState === 'aborted' ? { status: 'aborted' } : {}), updatedAt: new Date() })
@@ -173,7 +183,7 @@ export function createPostgresWorkflowRepository(db: OrgScopedDatabaseService): 
           .returning();
         if (!changed.length) throw conflict();
         if (!waits.length) {
-          await tx.update(w).set({ graphState: {}, status: 'expired' }).where(active(orgId, id));
+          await endWaits(tx, orgId, id);
           return;
         }
         const graphState = checkpointState(state);
@@ -203,11 +213,69 @@ export function createPostgresWorkflowRepository(db: OrgScopedDatabaseService): 
     lookup: (org, h) =>
       db.withOrg(org, async (tx) => {
         const [item] = await tx
-          .select({ run: r })
+          .select({ run: r, waitKind: w.waitKind })
           .from(w)
           .innerJoin(r, and(eq(w.orgId, r.orgId), eq(w.runId, r.id)))
           .where(and(eq(w.orgId, org), eq(w.tokenDigest, h)));
-        return item ? run(item.run) : undefined;
+        return item ? { ...run(item.run), waitKind: item.waitKind } : undefined;
+      }),
+    fail: (org, id, waitId) =>
+      db.withOrg(org, async (tx) => {
+        const cond = and(eq(r.orgId, org), eq(r.id, id), inArray(r.status, ['running', 'waiting']));
+        const [row] = await tx.select({ id: r.id }).from(r).where(cond).for('update');
+        if (!row) return;
+        if (
+          waitId &&
+          !(
+            await tx
+              .select({ id: w.id })
+              .from(w)
+              .where(and(active(org, id), eq(w.id, waitId)))
+          ).length
+        )
+          return;
+        await tx.update(r).set({ status: 'failed', updatedAt: new Date() }).where(cond);
+        await endWaits(tx, org, id);
+      }),
+    // Claim one locked run and consume its due checkpoint in this same transaction.
+    // No executor or external authorization calls while holding row locks.
+    takeDue: (org, now) =>
+      db.withOrg(org, async (tx) => {
+        const at = new Date(now);
+        const [item] = await tx
+          .select({ record: r, waitId: w.id, timeout: w.timeoutAt, state: w.graphState })
+          .from(r)
+          .innerJoin(w, and(eq(w.orgId, r.orgId), eq(w.runId, r.id)))
+          .where(
+            and(
+              eq(r.orgId, org),
+              eq(w.orgId, org),
+              eq(r.status, 'waiting'),
+              eq(w.status, 'waiting'),
+              or(
+                and(inArray(w.waitKind, ['timer', 'human']), lte(w.timeoutAt, at)),
+                and(eq(r.commandState, 'running'), eq(w.waitKind, 'timer'), lte(w.resumeAt, at)),
+              ),
+            ),
+          )
+          .orderBy(w.resumeAt, w.id)
+          .limit(1)
+          .for('update', { skipLocked: true });
+        if (!item) return;
+        const { record, waitId } = item;
+        const expired = !item.timeout || item.timeout <= at;
+        record.status = expired ? 'failed' : 'running';
+        await tx
+          .update(r)
+          .set({ status: record.status, updatedAt: at })
+          .where(and(eq(r.orgId, org), eq(r.id, record.id)));
+        if (expired) await endWaits(tx, org, record.id);
+        else
+          await tx
+            .update(w)
+            .set({ status: 'consumed', graphState: {}, updatedAt: at })
+            .where(and(eq(w.orgId, org), eq(w.id, waitId)));
+        return { run: run(record), waitId, ...(expired ? {} : { state: item.state as Session }) };
       }),
     listDueTimerWaits: (org, nowIso, limit) =>
       db.withOrg(org, async (tx) =>
@@ -273,6 +341,7 @@ export function createPostgresWorkflowRepository(db: OrgScopedDatabaseService): 
           .update(w)
           .set({ status: expired ? 'expired' : 'consumed', graphState: {}, updatedAt: new Date() })
           .where(expired ? active(org, item.id) : match);
+        if (expired) await invalidate?.(tx, org, item.id);
         return expired ? null : (wait.graphState as Session);
       });
       if (!state) throw conflict();

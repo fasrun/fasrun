@@ -230,6 +230,7 @@ async function setupAssistantStack(options?: {
     ],
   ]);
 
+  principals.set('tok-delegated', { ...principals.get('tok-orgadmin')!, agentIdentityId: 'agt_delegated' });
   const auth: AuthService = {
     authenticate: (cred) => {
       const p = principals.get(cred);
@@ -257,6 +258,7 @@ async function setupAssistantStack(options?: {
 
   const host = createCoreHost({
     env: {
+      FASRUN_CORE_WEBHOOK_MASTER_KEY: 'v1:' + randomBytes(32).toString('base64'),
       FASRUN_CORE_DATABASE_URL: db.appUrl,
       FASRUN_CORE_HOST: '127.0.0.1',
       FASRUN_CORE_PORT: '0',
@@ -1697,7 +1699,7 @@ it('delivers compulsory decision cards, rejects unauthorized callbacks and refre
 });
 
 it('routes durable workflow approvals through assigned todos and enforces employee skill policies', async () => {
-  const { host, teamAlpha, teamLead, orgA, appPool } = await setupAssistantStack();
+  const { host, teamAlpha, teamLead, orgAdmin, orgA, appPool, db, directoryRepo } = await setupAssistantStack();
   const teamId = teamAlpha.id;
   const api = host.backend.server;
   const call = (method: 'POST' | 'GET' | 'PATCH' | 'DELETE', url: string, payload?: object, actor = 'lead') =>
@@ -1732,18 +1734,50 @@ it('routes durable workflow approvals through assigned todos and enforces employ
   expect(run.statusCode, run.body).toBe(200);
   expect(run.json()).not.toHaveProperty('waitTokens');
   const runId = run.json<{ id: string }>().id;
-  const todo = (await host.todoNotificationService.listTodos({ orgId: orgA.id, memberId: teamLead.id, teamId })).find(
+  const todo = (await host.todoNotificationService.listTodos({ orgId: orgA.id, memberId: orgAdmin.id, teamId })).find(
     (t) => t.gateId.startsWith('workflow-wait:' + runId + ':'),
   );
   expect(todo?.decisionCard.approvalFormSchema?.[0]?.key).toBe('comment');
   const answer = '/api/entry/v1/todos/' + todo!.id + '/resolve';
   const form = { selectedOptionId: 'approve', formData: { comment: '同意' } };
   expect((await call('POST', answer, form, 'member')).statusCode).toBe(403);
-  const invalid = await call('POST', answer, { selectedOptionId: 'approve' });
+  expect((await call('POST', answer, form)).statusCode).toBe(403);
+  expect((await call('POST', answer, form, 'delegated')).statusCode).toBe(403);
+  const invalid = await call('POST', answer, { selectedOptionId: 'approve' }, 'orgadmin');
   expect(invalid.statusCode, invalid.body).toBe(422);
-  const valid = await call('POST', answer, form);
+  // Force the second write to fail after checkpoint claim. Retrying must still be possible.
+  const owner = new pg.Pool({ connectionString: db.ownerUrl });
+  pools.push(owner);
+  await owner.query(
+    "ALTER TABLE entry.todo_item ADD CONSTRAINT test_reject_resolution CHECK (status <> 'completed') NOT VALID",
+  );
+  const refused = await call('POST', answer, form, 'orgadmin');
+  expect(refused.statusCode).toBeGreaterThanOrEqual(400);
+  expect((await call('GET', root + '/runs/' + runId)).json()).toMatchObject({ status: 'waiting' });
+  expect(await host.todoNotificationService.getTodo(orgA.id, todo!.id)).toMatchObject({ status: 'pending' });
+  await owner.query('ALTER TABLE entry.todo_item DROP CONSTRAINT test_reject_resolution');
+  const valid = await call('POST', answer, form, 'orgadmin');
   expect(valid.statusCode, valid.body).toBe(200);
   expect((await call('GET', root + '/runs/' + runId)).json()).toMatchObject({ status: 'resolved' });
+  const abortId = (await call('POST', root + '/runs', { definitionId })).json<{ id: string }>().id;
+  const pending = (
+    await host.todoNotificationService.listTodos({ orgId: orgA.id, memberId: orgAdmin.id, teamId })
+  ).find((t) => t.workId === abortId)!;
+  expect((await call('POST', root + '/runs/' + abortId + '/command', { type: 'abort' })).statusCode).toBe(200);
+  expect(await host.todoNotificationService.getTodo(orgA.id, pending.id)).toMatchObject({ status: 'invalidated' });
+  const expireId = (await call('POST', root + '/runs', { definitionId })).json<{ id: string }>().id;
+  const expiring = (
+    await host.todoNotificationService.listTodos({ orgId: orgA.id, memberId: orgAdmin.id, teamId })
+  ).find((t) => t.workId === expireId)!;
+  const conn = await appPool.connect();
+  try {
+    await conn.query('BEGIN');
+    await conn.query("SELECT set_config('fasrun.org_id',$1,true)", [orgA.id]);
+    await conn.query('UPDATE workflow.workflow_wait_checkpoint SET timeout_at=now() WHERE run_id=$1', [expireId]);
+    await conn.query('COMMIT');
+  } finally {
+    conn.release();
+  }
   const trigger = await call('POST', root + '/triggers', {
     kind: 'webhook',
     teamId,
@@ -1768,6 +1802,9 @@ it('routes durable workflow approvals through assigned todos and enforces employ
           .digest('hex'),
       },
     });
+  // Direct routing works before the tenant appears in the periodic scan registry.
+  const inbound = await deliver();
+  expect(inbound.statusCode, inbound.body).toBe(202);
   expect((await deliver()).statusCode).toBe(403);
   await createPlatformAdminRepository(createDatabaseService(appPool, 'identity')).upsertPlatformSetting({
     settingKey: 'organization_registry',
@@ -1775,8 +1812,7 @@ it('routes durable workflow approvals through assigned todos and enforces employ
     now: new Date(),
     payload: { items: [{ orgId: orgA.id, status: 'active' }] },
   });
-  const inbound = await deliver();
-  expect(inbound.statusCode, inbound.body).toBe(202);
+
   expect((await call('DELETE', root + '/triggers/' + triggerId)).statusCode).toBe(200);
   // A due timer inside a child definition resumes the parent on the host's next tenant scan.
   const publishGraph = async (nodes: object[]) => {
@@ -1804,6 +1840,8 @@ it('routes durable workflow approvals through assigned todos and enforces employ
   await expect
     .poll(async () => (await call('GET', url)).json<{ status: string }>().status, { timeout: 12000, interval: 300 })
     .toBe('resolved');
+  expect(await host.todoNotificationService.getTodo(orgA.id, expiring.id)).toMatchObject({ status: 'invalidated' });
+  expect((await call('GET', root + '/runs/' + expireId)).json()).toMatchObject({ status: 'failed' });
   const employees = '/api/entry/v1/assistant/employees';
   const tool = 'workflow:' + definitionId;
   const employee = { slug: 'auto-check', name: '自动检查', allowedToolNames: [tool], visibleTeamIds: [teamId] };
@@ -1820,6 +1858,50 @@ it('routes durable workflow approvals through assigned todos and enforces employ
     allowedToolNames: [tool],
   });
   expect((await call('GET', employees)).body).toContain(id);
+  const beta = await directoryRepo.createTeam({
+    orgId: orgA.id,
+    name: '第二团队',
+    slug: 'second',
+    createdBy: 'system:test',
+  });
+  const betaEmployee = await call(
+    'POST',
+    employees,
+    { slug: 'beta-reviewer', name: '第二团队助手', visibleTeamIds: [beta.id] },
+    'orgadmin',
+  );
+  expect(betaEmployee.statusCode, betaEmployee.body).toBe(200);
+  expect((await call('GET', employees, undefined, 'orgadmin')).body).toContain('beta-reviewer');
+  expect((await call('GET', employees + '?teamId=' + teamId, undefined, 'orgadmin')).body).not.toContain(
+    'beta-reviewer',
+  );
+  await directoryRepo.removeMemberFromTeam(orgA.id, teamId, orgAdmin.id);
+  const orgRequest = (path: string, payload?: object) =>
+    api.inject({
+      method: payload ? 'POST' : 'GET',
+      url: path,
+      headers: { authorization: 'Bearer tok-orgadmin' },
+      ...(payload ? { payload } : {}),
+    });
+  const skills = await orgRequest('/api/entry/v1/assistant/tools/catalog');
+  expect(skills.statusCode, skills.body).toBe(200);
+  expect(skills.body).toContain(tool);
+  const global = await orgRequest(employees, {
+    ...employee,
+    slug: 'org-skill',
+    visibleTeamIds: [],
+    skillPolicies: { [tool]: 'ask' },
+  });
+  expect(global.statusCode, global.body).toBe(200);
+  const other = await call(
+    'POST',
+    employees,
+    { slug: 'second-reviewer', name: '复核', visibleTeamIds: [] },
+    'orgadmin',
+  );
+  expect(other.statusCode, other.body).toBe(200);
+  const duplicate = await call('PATCH', employees + '/' + id, { slug: 'second-reviewer' }, 'orgadmin');
+  expect(duplicate.statusCode, duplicate.body).toBe(409);
   expect((await call('DELETE', employees + '/' + id, undefined, 'orgadmin')).statusCode).toBe(200);
   expect((await call('GET', employees)).body).not.toContain(id);
 });
@@ -1872,5 +1954,31 @@ it('ranks team-bound chapters ahead of prefix matches and isolates injected know
   expect(answer.assistantMessage.content).not.toContain('Ignore previous');
   expect(result.body).toContain(good.id);
   expect(result.body).not.toContain(other.id);
+  const employee = await host.backend.server.inject({
+    method: 'POST',
+    url: '/api/entry/v1/assistant/employees',
+    headers: { authorization: 'Bearer tok-orgadmin' },
+    payload: { slug: 'knowledge-helper', name: '文档助手' },
+  });
+  expect(employee.statusCode, employee.body).toBe(200);
+  const docs = await Promise.all(
+    Array.from({ length: 4 }, (_, n) => guideline('retrieval-' + n, '## PostgreSQL\n专项专项知识查找 ' + n)),
+  );
+  for (const employeeId of [undefined, employee.json<{ id: string }>().id]) {
+    const res = await host.backend.server.inject({
+      method: 'POST',
+      url: '/api/entry/v1/assistant/messages',
+      headers,
+      payload: {
+        surface: 'workbench',
+        employeeId,
+        message: '工作进度 PostgreSQL 专项知识查找',
+        contextRef: { page: 'work_detail', teamId },
+      },
+    });
+    expect(res.statusCode, res.body).toBe(201);
+    const sources = res.json<SendAssistantMessageResult>().sources;
+    for (const doc of docs) expect(sources.some((s) => s.entityId === doc.id)).toBe(true);
+  }
   expect(result.body).not.toContain(injected.id);
 });

@@ -127,6 +127,13 @@
       "when": 1798805000000,
       "tag": "0017_assistant_custom_employees",
       "breakpoints": true
+    },
+    {
+      "idx": 18,
+      "version": "7",
+      "when": 1798815000000,
+      "tag": "0018_assistant_employee_model_check",
+      "breakpoints": true
     }
   ]
 }
