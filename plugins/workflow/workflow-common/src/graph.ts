@@ -1,5 +1,6 @@
 // Declarative control-flow PlanDocument schema and ID-invariant structure signature (SF-5 T004, D-10, R-orchestration-002).
-import { canonicalJson, ErrorCodes, sha256Hex } from '@fasrun/contracts-core';
+import { isValidCronExpression } from './cron.js';
+import { SafeFilterASTSchema, canonicalJson, ErrorCodes, sha256Hex } from '@fasrun/contracts-core';
 import { z } from 'zod';
 import { ConditionExpressionSchema } from './condition.js';
 
@@ -255,19 +256,98 @@ export const WorkflowGraphLimitsSchema = z.strictObject({
   timeoutSec: z.int().min(1).max(3600).default(300),
 });
 export type WorkflowGraphLimits = z.infer<typeof WorkflowGraphLimitsSchema>;
+export const WorkflowRunTriggerKindSchema = z.enum(['manual', 'cron', 'webhook', 'event', 'sub_workflow']);
+export type WorkflowRunTriggerKind = z.infer<typeof WorkflowRunTriggerKindSchema>;
+export const ApprovalFormSchema = z
+  .array(
+    z
+      .strictObject({
+        key: slot,
+        label: z.string().trim().min(1).max(120),
+        type: z.enum(['string', 'number', 'boolean', 'select']),
+        required: z.boolean().default(false),
+        options: z.array(z.string().min(1).max(256)).min(1).max(100).optional(),
+      })
+      .refine((f) => f.type !== 'select' || !!f.options),
+  )
+  .max(16)
+  .refine((fs) => new Set(fs.map((f) => f.key)).size === fs.length);
+export type ApprovalForm = z.infer<typeof ApprovalFormSchema>;
+const definitionId = z.string().regex(/^wfd_[0-9A-HJKMNP-TV-Z]{26}$/);
+const trigger = { definitionId, teamId: slot, enabled: z.boolean().default(true) };
+const configs = [
+  z.strictObject({
+    ...trigger,
+    kind: z.literal('cron'),
+    config: z.strictObject({
+      cronExpr: z.string().max(120).refine(isValidCronExpression),
+      timezone: z
+        .string()
+        .min(1)
+        .max(80)
+        .refine((timeZone) => {
+          try {
+            new Intl.DateTimeFormat('en', { timeZone });
+            return true;
+          } catch {
+            return false;
+          }
+        }),
+    }),
+  }),
+  z.strictObject({
+    ...trigger,
+    kind: z.literal('event'),
+    config: z.strictObject({ topic: z.string().regex(/^[\w.-]{1,160}$/), filterAst: SafeFilterASTSchema.optional() }),
+  }),
+  z.strictObject({
+    ...trigger,
+    kind: z.literal('webhook'),
+    config: z.strictObject({ mode: z.enum(['async_ack', 'sync_wait']), secretFingerprint: z.string().optional() }),
+  }),
+] as const;
+export const CreateWorkflowTriggerSchema = z.discriminatedUnion('kind', configs);
+const triggerId = { id: z.string().regex(/^wft_[0-9A-HJKMNP-TV-Z]{26}$/) };
+export const WorkflowTriggerSchema = z.discriminatedUnion('kind', [
+  configs[0].extend(triggerId),
+  configs[1].extend(triggerId),
+  configs[2].extend(triggerId),
+]);
+export const PatchWorkflowTriggerSchema = z
+  .strictObject({ enabled: z.boolean().optional(), config: z.record(z.string(), z.json()).optional() })
+  .refine((v) => Object.keys(v).length > 0);
+export type WorkflowTrigger = z.infer<typeof WorkflowTriggerSchema>;
 const selectors = z.record(slot, VariableSelectorSchema);
 const base = { id: nodeId, dependsOn: z.array(nodeId).max(500).default([]), inputs: selectors.default({}) };
 const body = z.array(nodeId).min(1).max(500);
 export const WorkflowNodeSchema = z.discriminatedUnion('kind', [
   z.strictObject({
     ...base,
-    kind: z.literal('step'),
-    catalogKey: PlanStepSchema.shape.catalogKey,
-    catalogVersion: PlanStepSchema.shape.catalogVersion,
-    retry: PlanStepRetrySchema.optional(),
-    waitKind: WorkflowWaitKindSchema.optional(),
-    errorStrategy: WorkflowNodeErrorStrategySchema.optional(),
+    kind: z.literal('sub_workflow'),
+    definitionId,
+    onError: z.enum(['abort', 'default_value']).optional(),
+    defaultValue: z.record(slot, z.json()).optional(),
+    next: nodeId.optional(),
   }),
+  z
+    .strictObject({
+      ...base,
+      kind: z.literal('step'),
+      approvalFormSchema: ApprovalFormSchema.optional(),
+      resumeAt: z.iso.datetime({ offset: true }).optional(),
+      delaySec: z.int().min(1).max(604800).optional(),
+      catalogKey: PlanStepSchema.shape.catalogKey,
+      catalogVersion: PlanStepSchema.shape.catalogVersion,
+      retry: PlanStepRetrySchema.optional(),
+      waitKind: WorkflowWaitKindSchema.optional(),
+      errorStrategy: WorkflowNodeErrorStrategySchema.optional(),
+    })
+    .refine(
+      (n) =>
+        (!n.approvalFormSchema || n.waitKind === 'human') &&
+        (!(n.resumeAt || n.delaySec) || n.waitKind === 'timer') &&
+        !(n.resumeAt && n.delaySec),
+    ),
   z.strictObject({
     ...base,
     kind: z.literal('branch'),

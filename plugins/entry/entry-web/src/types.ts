@@ -71,6 +71,7 @@ export interface WorkbenchActions {
   readonly resolveTodo: (input: {
     readonly todoId: string;
     readonly selectedOptionId?: string;
+    readonly formData?: Record<string, string | number | boolean>;
     readonly freeTextAnswer?: string;
     readonly adoptedRecommendation: boolean;
     readonly confirmedRisk?: boolean;

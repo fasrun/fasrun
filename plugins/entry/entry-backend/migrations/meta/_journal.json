@@ -120,6 +120,13 @@
       "when": 1798787778777,
       "tag": "0016_saved_view",
       "breakpoints": true
+    },
+    {
+      "idx": 17,
+      "version": "7",
+      "when": 1798805000000,
+      "tag": "0017_assistant_custom_employees",
+      "breakpoints": true
     }
   ]
 }

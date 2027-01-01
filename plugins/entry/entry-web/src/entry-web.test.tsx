@@ -2430,3 +2430,52 @@ it.each(['reviewed', 'reject', 'readonly'])(
     }
   },
 );
+it('collects typed workflow approval fields before resolving an assigned todo', async () => {
+  const state = buildMainOrgState(),
+    actions = buildMockActions();
+  const first = state.todos.find((t) => t.status === 'pending')!;
+  const todo = {
+    ...first,
+    kind: 'needs_human' as const,
+    gateId: 'workflow-wait:run:wait',
+    assigneeMemberIds: ['reviewer'],
+    decisionCard: {
+      ...first.decisionCard,
+      options: [{ id: 'approve', value: 'approve', label: '提交审批' }],
+      approvalFormSchema: [
+        { key: 'count', label: '复核数量', required: true, type: 'number' as const },
+        { key: 'accepted', label: '结果合格', required: true, type: 'boolean' as const },
+      ],
+    },
+  };
+  const { container, unmount } = renderElement(
+    <TodoInboxPage state={{ ...state, todos: [todo] }} actions={actions} memberId="reviewer" canDecide />,
+  );
+  try {
+    const submit = () => [...container.querySelectorAll('button')].find((el) => el.textContent === '提交审批')!;
+    expect(submit().disabled).toBe(true);
+    const el = container.querySelector<HTMLInputElement>('input[aria-label="复核数量"]')!;
+    act(() => {
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(el, '0');
+      el.dispatchEvent(new Event('input', { bubbles: true }));
+    });
+    expect(submit().disabled).toBe(true);
+    act(() => container.querySelector<HTMLElement>('[role="combobox"][aria-label="结果合格"]')!.click());
+    act(() =>
+      [...document.querySelectorAll<HTMLElement>('[role="option"]')].find((x) => x.textContent === '否')!.click(),
+    );
+    await act(async () => {
+      submit().click();
+      await Promise.resolve();
+    });
+    expect(actions.resolveTodo).toHaveBeenCalledWith(
+      expect.objectContaining({
+        todoId: todo.id,
+        selectedOptionId: 'approve',
+        formData: { count: 0, accepted: false },
+      }),
+    );
+  } finally {
+    unmount();
+  }
+});

@@ -99,6 +99,7 @@ export interface CreateTodoInput {
 }
 
 export interface ResolveTodoInput {
+  readonly formData?: unknown;
   readonly interactiveMember?: boolean;
   readonly confirmedRisk?: boolean;
   readonly orgId: string;

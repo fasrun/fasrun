@@ -13,6 +13,58 @@ export const ASSISTANT_PERSONA_IDS = [
   'finops_analyst',
 ] as const;
 export type AssistantPersonaId = (typeof ASSISTANT_PERSONA_IDS)[number];
+export const AssistantSkillPolicySchema = z.enum(['allow', 'ask', 'deny']);
+export type AssistantSkillPolicy = z.infer<typeof AssistantSkillPolicySchema>;
+const toolName = z
+  .string()
+  .trim()
+  .min(1)
+  .max(240)
+  .refine((s) => !['__proto__', 'constructor', 'prototype'].includes(s));
+const pages = z
+  .array(
+    z
+      .string()
+      .regex(/^\/(?!\/)/)
+      .max(256),
+  )
+  .max(40);
+export const AssistantShortcutTaskSchema = z.strictObject({
+  id: z.string().min(1).max(80),
+  label: z.string().trim().min(1).max(60),
+  prompt: z.string().trim().min(1).max(1000),
+  pages,
+  toolHint: toolName.optional(),
+});
+export type AssistantShortcutTask = z.infer<typeof AssistantShortcutTaskSchema>;
+const tasks = z.array(AssistantShortcutTaskSchema).max(32);
+const employeeId = z.string().regex(/^aem_[0-9A-HJKMNP-TV-Z]{26}$/);
+export const CreateAssistantEmployeeSchema = z.strictObject({
+  slug: z
+    .string()
+    .regex(/^[a-z][a-z0-9_-]{1,63}$/)
+    .refine((s) => !ASSISTANT_PERSONA_IDS.some((id) => id === s)),
+  name: z.string().trim().min(1).max(80),
+  description: z.string().max(500).default(''),
+  enabled: z.boolean().default(true),
+  readOnlyOnly: z.boolean().default(false),
+  model: z
+    .strictObject({ provider: z.string().min(1).max(80), modelId: z.string().min(1).max(120) })
+    .nullable()
+    .default(null),
+  allowedToolNames: z.array(toolName).max(128).default([]),
+  skillPolicies: z.record(toolName, AssistantSkillPolicySchema).default({}),
+  recommendedPages: pages.default([]),
+  shortcutTasks: tasks.default([]),
+  visibleTeamIds: z.array(z.string().min(1).max(100)).max(100).default([]),
+  instructions: z.string().max(4000).default(''),
+});
+export const UpdateAssistantEmployeeSchema = CreateAssistantEmployeeSchema.partial();
+export const CustomAssistantEmployeeSchema = CreateAssistantEmployeeSchema.extend({
+  id: employeeId,
+  version: z.int().positive(),
+});
+export type CustomAssistantEmployee = z.infer<typeof CustomAssistantEmployeeSchema>;
 export const AssistantPersonaDefinitionSchema = z.strictObject({
   id: z.enum(ASSISTANT_PERSONA_IDS),
   name: z.string(),
@@ -22,11 +74,20 @@ export const AssistantPersonaDefinitionSchema = z.strictObject({
   readOnlyOnly: z.boolean(),
   requiredPermission: z.string().optional(),
   recommendedPages: z.array(z.string()),
+  shortcutTasks: tasks.default([]),
 });
 export type AssistantPersonaDefinition = z.infer<typeof AssistantPersonaDefinitionSchema>;
 export const ASSISTANT_PERSONAS: readonly AssistantPersonaDefinition[] = AssistantPersonaDefinitionSchema.array().parse(
   [
     {
+      shortcutTasks: [
+        {
+          id: 'general',
+          label: '汇总待办',
+          prompt: '按优先级列出我的待处理工作、阻塞原因和下一步。',
+          pages: ['/todos'],
+        },
+      ],
       id: 'general',
       name: '通用助手',
       description: '查询当前工作与待办',
@@ -34,6 +95,14 @@ export const ASSISTANT_PERSONAS: readonly AssistantPersonaDefinition[] = Assista
       recommendedPages: [],
     },
     {
+      shortcutTasks: [
+        {
+          id: 'spec_reviewer',
+          label: '检查规格一致性',
+          prompt: '逐项对照需求、设计和验收条件，列出缺口及建议测试。',
+          pages: ['/specs'],
+        },
+      ],
       id: 'spec_reviewer',
       name: '规格评审助手',
       description: '检查活文档三层一致性与验收条件',
@@ -41,6 +110,20 @@ export const ASSISTANT_PERSONAS: readonly AssistantPersonaDefinition[] = Assista
       recommendedPages: ['/specs', '/works/detail'],
     },
     {
+      shortcutTasks: [
+        {
+          id: 'run_debugger',
+          label: '分析失败根因',
+          prompt: '结合执行日志与 Trace 定位首个失败节点，给出证据和复现步骤。',
+          pages: ['/works/detail'],
+        },
+        {
+          id: 'risk',
+          label: '总结探索改动风险',
+          prompt: '比较最优轮次与基线，列出冻结文件、验证和合入风险。',
+          pages: ['/works/detail'],
+        },
+      ],
       id: 'run_debugger',
       name: '执行排障助手',
       description: '定位执行日志、失败检查、节点状态与 Trace',
@@ -48,6 +131,14 @@ export const ASSISTANT_PERSONAS: readonly AssistantPersonaDefinition[] = Assista
       recommendedPages: ['/works/detail', '/machines'],
     },
     {
+      shortcutTasks: [
+        {
+          id: 'audit_analyst',
+          label: '汇总近 7 天高危与冻结拦截',
+          prompt: '按团队和事件类型归纳近七天高危操作和冻结拦截，标明审计编号。',
+          pages: ['/admin/audit'],
+        },
+      ],
       id: 'audit_analyst',
       name: '合规审计助手',
       description: '只读查询审计链与双人提议',
@@ -57,6 +148,14 @@ export const ASSISTANT_PERSONAS: readonly AssistantPersonaDefinition[] = Assista
       recommendedPages: ['/admin/org/audit', '/admin/platform/audit', '/admin/audit'],
     },
     {
+      shortcutTasks: [
+        {
+          id: 'finops_analyst',
+          label: '排查团队成本异常波动',
+          prompt: '比较近两周团队 Token、重试占比和预算消耗，不折算个人订阅。',
+          pages: ['/insights/costs'],
+        },
+      ],
       id: 'finops_analyst',
       name: '效能与成本助手',
       description: '关注团队 Token 消耗、重试浪费与预算预警',
@@ -89,6 +188,8 @@ export const OrganizationPersonasSchema = z.partialRecord(
 export const TeamPersonasSchema = z.partialRecord(
   settingId,
   z.strictObject({
+    knowledgeDocumentIds: z.array(z.string().min(1)).max(50).optional(),
+    shortcutTasks: tasks.optional(),
     knowledgePrefix: z
       .string()
       .trim()
@@ -166,6 +267,7 @@ export type AssistantSourceLink = z.infer<typeof AssistantSourceLinkSchema>;
 export const AssistantPendingActionCardSchema = z.object({
   id: z.string().min(1),
   kind: z.enum(ASSISTANT_ACTION_CARD_KINDS),
+  employeeId: employeeId.optional(),
   personaId: z.enum(ASSISTANT_PERSONA_IDS).optional(),
   source: z.enum(['builtin', 'mcp', 'workflow', 'plugin']).optional(),
   toolName: z.string().min(1),
@@ -194,6 +296,7 @@ export type AssistantUntrustedContext = z.infer<typeof AssistantUntrustedContext
 
 export const SendAssistantMessageInputSchema = z
   .object({
+    employeeId: employeeId.optional(),
     personaId: z.enum(ASSISTANT_PERSONA_IDS).optional(),
     tool: z
       .strictObject({

@@ -1976,12 +1976,14 @@ const createPortalApi = (request: ReturnType<typeof scopedRequest>, auditTeam?: 
     decision: string,
     answerText?: string,
     confirmedRisk = false,
+    formData?: Record<string, string | number | boolean>,
   ) =>
     request<{ resolvedTodos?: TodoItem[]; syncResults?: { channel: string; synced: boolean }[] }>(
       entry + 'todos/' + encodeURIComponent(id) + '/resolve',
       undefined,
       {
         ...(confirmedRisk ? { confirmedRisk } : {}),
+        ...(formData ? { formData } : {}),
         selectedOptionId,
         answerText,
         decision: ['approve', 'reject', 'adopt_recommendation'].includes(decision) ? decision : 'answer',

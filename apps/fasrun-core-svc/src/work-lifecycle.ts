@@ -109,6 +109,7 @@ type Action = 'pause' | 'resume' | 'retry' | 'cancel';
 import type { ExternalCheckService } from '@fasrun/plugin-connect-backend';
 import { qualityGateKey } from './plugin-gate.js';
 type Deps = {
+  resumeWorkflow?: (org: string, id: string, runId: string, payload: unknown, actorId: string) => Promise<void>;
   resolveVariables?: (ctx: {
     orgId: string;
     teamId?: string;
@@ -3554,6 +3555,7 @@ export function createWorkLifecycle(deps: Deps) {
     async beforeResolve(
       input: {
         interactiveMember?: boolean;
+        formData?: unknown;
         orgId: string;
         actorId: string;
         requestId: string;
@@ -3563,6 +3565,16 @@ export function createWorkLifecycle(deps: Deps) {
       gateId: string,
     ) {
       const [kind, id] = gateId.split(':');
+      if (kind === 'workflow-wait') {
+        const waitId = gateId.split(':')[2];
+        if (!input.interactiveMember || !id || !waitId || !deps.resumeWorkflow)
+          throw new FasrunError(ErrorCodes.FORBIDDEN, '工作流审批需要人工登录');
+        assertHumanApprovalActor({ actorId: input.actorId, actorKind: 'member', reviewKind: 'human_review' });
+        if ((input.selectedOptionId && input.selectedOptionId !== 'approve') || input.decision === 'reject')
+          throw new FasrunError(ErrorCodes.VALIDATION_FAILED, '请选择提交审批');
+        await deps.resumeWorkflow(input.orgId, waitId, id, input.formData ?? {}, input.actorId);
+        return;
+      }
       if (kind === 'experiment-review') {
         if (!input.interactiveMember) throw new FasrunError(ErrorCodes.FORBIDDEN, '实验核验需要人工登录');
         assertHumanApprovalActor({ actorId: input.actorId, actorKind: 'member', reviewKind: 'human_review' });

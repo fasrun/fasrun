@@ -22,7 +22,8 @@ export function previewControl(
     return label.excluded || label.trust === 'untrusted';
   });
   let summary: string;
-  if (n.kind === 'parallel') {
+  if (n.kind === 'sub_workflow') summary = n.definitionId;
+  else if (n.kind === 'parallel') {
     if (n.branches.length > limits.maxParallelBranches) throw invalid();
     summary = n.branches.length + ' 个并行分支';
   } else if (n.kind === 'iteration') {

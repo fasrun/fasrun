@@ -8,13 +8,19 @@ import {
   resolveObjectReferences,
 } from '@fasrun/plugin-connect-backend';
 import { hostAssistantTools } from './assistant-tools.js';
-import { registerAssistantPersonas } from '@fasrun/plugin-entry-backend';
+import {
+  registerAssistantPersonas,
+  employeeDirectory,
+  registerEmployees,
+  assistantModel,
+  type CreateContextAssistantServiceOptions,
+} from '@fasrun/plugin-entry-backend';
 import { AuditQueryFilterSchema, auditActionLabel } from '@fasrun/plugin-governance-common';
 import type { PluginInstallationRecord } from '@fasrun/plugin-governance-common';
 import { createCapabilityRegistry, type ExtendedCapabilityRegistry } from '@fasrun/plugin-runtime';
 import { resolvePluginConfig, registerCardGateway, checkDependencies, validateManifest } from './plugin-cards.js';
 import { resolveEffectiveEnvTemplateId, resolveWorkEnvironment } from './work-environment.js';
-import type { ExternalContextItem } from '@fasrun/plugin-knowledge-common';
+import { chunkMarkdownDocument, rankKnowledgeChunks, type ExternalContextItem } from '@fasrun/plugin-knowledge-common';
 import { matchesCodeMapExcludedPath } from '@fasrun/plugin-knowledge-backend';
 import { wrapUntrustedAssistantContext } from '@fasrun/plugin-entry-common';
 import { budgetScopeNames, createReleaseApproval, evaluateTeamBudget } from './execution-budget.js';
@@ -474,6 +480,7 @@ import {
   createPostgresExperimentRepository,
   staticAutopilotPreview,
   createPostgresWorkflowRepository,
+  createPostgresTriggerStore,
 } from '@fasrun/plugin-workflow-backend';
 import { assemblePlugins } from './plugins.js';
 
@@ -1212,9 +1219,56 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
     features,
     workflow,
     catalogs: assistantCatalogs,
+    automation,
   } = assemblePlugins(options.plugins, {
     resolveVariables,
     repository: workflowRepository,
+    triggerStore: createPostgresTriggerStore(createDatabaseService(pool, 'workflow')),
+    masterKey:
+      config.get('WEBHOOK_MASTER_KEY') ??
+      env['FASRUN_CONNECT_MASTER_KEY'] ??
+      Buffer.from(deviceTokenKey).toString('base64'),
+    listTriggerOrgs: async () =>
+      (await platformAdminService.listOrganizations({ includeMetrics: false }))
+        .filter((t) => t.status === 'active' && t.orgId !== PLATFORM_ORG_ID)
+        .map((t) => t.orgId),
+    async authorizeActor(orgId, teamId, actor, permissions) {
+      if (orgId === PLATFORM_ORG_ID || !(await machineTeams(orgId, actor)).teams.some((t) => t.id === teamId))
+        return false;
+      for (const permission of new Set(['automation.manage', ...permissions]))
+        if (
+          !(
+            await identityAuthzService.check({
+              orgId,
+              principalKind: 'member',
+              principalId: actor,
+              permission,
+              scope: { orgId, teamId },
+              requestId: newId('req'),
+            })
+          ).allowed
+        )
+          return false;
+      return true;
+    },
+    async onHumanWaitIssued(run, wait) {
+      await todoNotificationService.createTodo({
+        orgId: run.orgId,
+        teamId: run.teamId,
+        workId: run.id,
+        actorId: run.createdBy,
+        requestId: newId('req'),
+        assigneeMemberIds: [run.createdBy],
+        kind: 'needs_human',
+        title: '工作流审批 · ' + wait.nodeId,
+        gateId: 'workflow-wait:' + run.id + ':' + wait.id,
+        decisionCard: {
+          blockingReason: '请填写工作流审批表单并提交',
+          options: [{ id: 'approve', label: '提交审批', value: 'approve' }],
+          ...(wait.formSchema ? { approvalFormSchema: wait.formSchema } : {}),
+        },
+      });
+    },
     experiments: experimentService,
     previewProvider,
     workById: (org, id) => orchestrationRepository.findWorkById(org, id),
@@ -2352,6 +2406,7 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
         });
       },
       onTodoResolved: async (event) => {
+        if (event.todo.gateId.startsWith('workflow-wait:')) return;
         if (event.todo.kind === 'release_approval') await wakeQueue(event.orgId);
         else await lifecycle.resolved(event);
       },
@@ -3289,6 +3344,10 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
       }
       return groups;
     },
+  });
+  domainEvents.subscribe('*', async (payload, meta) => {
+    if (meta?.orgId && meta.orgId !== PLATFORM_ORG_ID)
+      await automation.dispatch(meta.orgId, { eventId: meta.eventId, topic: meta.topic, payload });
   });
   attachProductEventSubscriber(domainEvents, productTelemetryService);
 
@@ -8187,9 +8246,14 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
   });
   const personas = registerAssistantPersonas(assembled.server, entryDb, audit, canManageAssistant);
   const mcpToolRegistry = createMcpToolRegistry();
-  const assistantService = createContextAssistantService({
+  const employee = employeeDirectory(entryDb).load;
+  const assistantGateways = config.get('ASSISTANT_GATEWAYS');
+  const assistantOptions: CreateContextAssistantServiceOptions = {
+    employee,
+    ...(assistantGateways ? { modelProvider: assistantModel(assistantGateways) } : {}),
     personas,
     tools: hostAssistantTools({
+      runner: automation.runner,
       resolveVariables,
       runtimeConfig,
       registry: registryFor,
@@ -8397,7 +8461,16 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
         now,
       });
     },
-    listReadableItems: async ({ orgId, query, contextRef, memberId, teamId, knowledgePrefix, personaId }) => {
+    listReadableItems: async ({
+      orgId,
+      query,
+      contextRef,
+      memberId,
+      teamId,
+      knowledgePrefix,
+      knowledgeDocumentIds,
+      personaId,
+    }) => {
       if (personaId === 'audit_analyst') {
         const platform = orgId === PLATFORM_ORG_ID;
         if (platform) {
@@ -8541,20 +8614,27 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
           requiredPermission: 'cost.view',
         });
       }
-      for (const g of guidelines) {
-        if (g.teamId && g.teamId !== teamId) continue;
-        if (knowledgePrefix && (g.teamId !== teamId || !g.title.startsWith(knowledgePrefix))) continue;
+      const allowedGuides = guidelines.filter(
+        (g) =>
+          (!g.teamId || g.teamId === teamId) &&
+          (knowledgeDocumentIds?.length
+            ? knowledgeDocumentIds.includes(g.id)
+            : !knowledgePrefix || (g.teamId === teamId && g.title.startsWith(knowledgePrefix))),
+      );
+      const chunks = allowedGuides.flatMap((g) =>
+        chunkMarkdownDocument({ ...g, url: '/knowledge?tab=guidelines&document=' + encodeURIComponent(g.id) }),
+      );
+      const hits = rankKnowledgeChunks(query, chunks);
+      for (const hit of hits)
         allItems.push({
-          id: g.id,
+          id: hit.docId,
           entityType: 'knowledge',
-          title: g.title,
-          summary: g.contentMarkdown.slice(0, 120),
-          ...(g.teamId ? { teamId: g.teamId } : {}),
-          url: '/knowledge',
+          title: hit.heading,
+          summary: hit.snippet,
+          ...(teamId ? { teamId } : {}),
+          url: hit.url,
           requiredPermission: 'work.view',
         });
-      }
-
       if (contextRef?.workId) {
         allItems.sort((a, b) => (a.id === contextRef.workId ? -1 : b.id === contextRef.workId ? 1 : 0));
       }
@@ -8605,7 +8685,8 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
       const globalQuery = /概览|汇总|所有|全部|\b(?:overview|summary|all)\b/.test(normQuery);
       const specific = Object.values(assistantTopics).some((pattern) => pattern.test(normQuery));
       const requested = (item: AssistantReadableItem) => assistantTopics[item.entityType]?.test(normQuery) ?? false;
-      if (specific && !globalQuery) return allItems.filter(requested).slice(0, 12);
+      if (specific && !globalQuery)
+        return allItems.filter((item) => requested(item) || hits.some((h) => h.docId === item.id)).slice(0, 12);
       if (!normQuery || globalQuery || /进度|状态|列表|情况|洞察|status/.test(normQuery)) {
         const priority = (item: AssistantReadableItem) =>
           item.id === contextRef?.workId ? 2 : Number(requested(item));
@@ -8613,6 +8694,7 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
       }
       const matched = allItems.filter(
         (item) =>
+          hits.some((h) => h.docId === item.id) ||
           item.title.toLowerCase().includes(normQuery) ||
           item.summary.toLowerCase().includes(normQuery) ||
           item.id.toLowerCase().includes(normQuery),
@@ -8825,11 +8907,10 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
         result: { status: 'drafted', requiresSecondApprover: true },
       };
     },
-  });
+  };
+  const assistantService = createContextAssistantService(assistantOptions);
+  registerEmployees(assembled.server, entryDb, assistantOptions, (req) => canManageAssistant(req));
 
-  // Bind a read-only model catalog to a specific tenant and team. The catalog must
-  // be reachable without passing credentials through Core or the portal.
-  const assistantGateways = config.get('ASSISTANT_GATEWAYS');
   async function probeAssistantCatalog(modelsUrl: string) {
     const url = new URL(modelsUrl);
     if (
@@ -8929,6 +9010,7 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
   );
 
   registerEntryAssistantRoutes(assembled.server, {
+    employee,
     prefix: '/api/entry/v1',
     assistantService,
     personas,
@@ -11814,6 +11896,9 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
     } else if (reference?.kind === 'ticket') return readSource(orchestrationRepository, lifecycleStorage, work);
   }
   const lifecycle = createWorkLifecycle({
+    async resumeWorkflow(orgId, id, runId, payload, actorId) {
+      await automation.runner.resumeCheckpoint(orgId, id, 'human', payload, actorId, runId);
+    },
     resolveVariables,
     externalCheckService,
     warn: (fields) => logger.warn(fields, 'environment.queue_item_wakeup_failed'),
@@ -12049,6 +12134,16 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
     onDispatch: lifecycle.onDispatch,
   });
 
+  let workflowTimer: ReturnType<typeof setInterval> | undefined, pollingWorkflows: Promise<void> | undefined;
+  async function tickWorkflows() {
+    for (const tenant of await platformAdminService.listOrganizations({ includeMetrics: false })) {
+      if (!workflowTimer) return;
+      if (tenant.status !== 'active' || tenant.orgId === PLATFORM_ORG_ID) continue;
+      const org = tenant.orgId;
+      await automation.runner.wakeDueTimers(org).catch(() => logger.warn({ org }, 'Workflow timer scan failed'));
+      await automation.dispatch(org).catch(() => logger.warn({ org }, 'Workflow cron scan failed'));
+    }
+  }
   let scheduleTimer: ReturnType<typeof setInterval> | undefined;
   let scanning: Promise<void> | undefined;
   let syncingDirectories: Promise<void> | undefined;
@@ -12286,6 +12381,14 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
             });
         }, mailMs).unref();
       }
+      if (!workflowTimer)
+        workflowTimer = setInterval(() => {
+          pollingWorkflows ??= tickWorkflows()
+            .catch(() => logger.warn('Workflow scan failed'))
+            .finally(() => {
+              pollingWorkflows = undefined;
+            });
+        }, 5000).unref();
       const tick = Number(env['FASRUN_CORE_SCHEDULE_TICK_MS'] ?? 30000);
       if (Number.isFinite(tick) && tick > 0 && !scheduleTimer) {
         scheduleTimer = setInterval(() => {
@@ -12330,6 +12433,9 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
       clearInterval(mailTimer);
       mailTimer = undefined;
       await mailing;
+      clearInterval(workflowTimer);
+      workflowTimer = undefined;
+      await pollingWorkflows;
       clearInterval(scheduleTimer);
       scheduleTimer = undefined;
       clearInterval(pollTimer);

@@ -40,7 +40,10 @@ function portable(item: unknown) {
   );
 }
 const keys = Object.keys(ConfigMigrationBundleSchema.shape.sections.shape) as Kind[];
-export function exportBundle(orgId: string, sections: BundleSections) {
+export function exportBundle(
+  orgId: string,
+  sections: BundleSections,
+): ReturnType<typeof ConfigMigrationBundleSchema.parse> {
   const safe: Record<string, unknown[]> = {};
   for (const key of keys) {
     const schema = ConfigMigrationBundleSchema.shape.sections.shape[key].unwrap().element;

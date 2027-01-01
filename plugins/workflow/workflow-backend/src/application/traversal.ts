@@ -3,6 +3,7 @@ import { setTimeout as delay } from 'node:timers/promises';
 import type { DataLabels } from '@fasrun/contracts-core';
 import {
   WorkflowWaitKindSchema,
+  ApprovalFormSchema,
   dependencies,
   targets,
   evaluateConditionExpression,
@@ -51,10 +52,13 @@ class Failed extends Error {
 }
 const isTainted = (l: DataLabels) => l.excluded === true || l.trust === 'untrusted';
 type NodeEvent<T = WorkflowGraphEvent> = T extends { stepId: string } ? Omit<T, 'at' | 'runId' | 'orgId'> : never;
+import { newId } from '@fasrun/contracts-core';
+import { vault } from './sealed.js';
 interface Runtime extends Catalogs {
   resolveVariables?: RuntimeVariableResolver | undefined;
   run: Run;
   state: Session;
+  masterKey: string;
   resume?: Resume;
   debug?: boolean;
   now: () => number;
@@ -63,17 +67,27 @@ interface Runtime extends Catalogs {
   guard: () => Promise<void>;
   bounded: <T>(promise: Promise<T>) => Promise<T>;
 }
-export async function traverse(rt: Runtime) {
+export async function traverse(
+  rt: Runtime,
+  child?: { def: Session['definition']; path: string; pool: TaintedVariablePool; labels: DataLabels },
+) {
   const { run, state: s, stepCatalog, conditionCatalog } = rt;
-  const { definition: def } = s;
+  const def = child?.def ?? s.definition;
+  let terminal: Values = {};
   const { select } = validateGraph(def, rt);
-  const root = s.cursor ? TaintedVariablePool.restore(s.cursor.pool) : new TaintedVariablePool(s.inputs, s.labels);
+  const root =
+    child?.pool ??
+    (s.cursor ? TaintedVariablePool.restore(s.cursor.pool) : new TaintedVariablePool(s.inputs, s.labels));
   root.set({ scope: 'sys', key: 'runId' }, run.id, combineLabels([]));
   const issued: string[] = [];
   const evaluate = (expr: Parameters<typeof evaluateConditionExpression>[0], values: Values) =>
     evaluateConditionExpression(expr, values, (key, v) => conditionCatalog.getCondition(key, v)?.evaluate);
   function charge() {
-    if (s.steps >= def.limits.maxSteps) {
+    if (
+      s.steps >= s.definition.limits.maxSteps ||
+      (child &&
+        Object.keys(s.journal).filter((path) => path.startsWith(child.path + '/')).length >= def.limits.maxSteps)
+    ) {
       s.halted = true;
       throw new Stop();
     }
@@ -118,6 +132,7 @@ export async function traverse(rt: Runtime) {
         }
         throw error;
       }
+      if (path === (child?.path ?? '')) terminal = answer.outputs;
       pool.setNodeOutput(n.id, answer.outputs, answer.labels);
       choices.set(n.id, answer);
       if (answer.failure && !answer.handled) throw new Failed(answer.failure);
@@ -256,11 +271,43 @@ export async function traverse(rt: Runtime) {
                 (n.waitKind && w.kind !== n.waitKind)
               )
                 throw invalid();
-              const timeoutAt = w.timeoutAt ? Math.min(Date.parse(w.timeoutAt), s.deadline) : s.deadline;
+              const delaySec = n.delaySec ?? w.delaySec;
+              const timestamp = n.resumeAt ?? w.resumeAt;
+              if (delaySec !== undefined && (!Number.isInteger(delaySec) || delaySec < 1 || delaySec > 604800))
+                throw invalid();
+              const resumeAt =
+                w.kind === 'timer'
+                  ? timestamp
+                    ? Date.parse(timestamp)
+                    : delaySec
+                      ? rt.now() + delaySec * 1000
+                      : undefined
+                  : undefined;
+              if (w.kind === 'timer' && n.catalogKey === 'workflow.timer' && resumeAt === undefined) throw invalid();
+              const form = w.kind === 'human' ? (n.approvalFormSchema ?? w.approvalFormSchema) : undefined;
+              const timeoutAt = w.timeoutAt
+                ? Date.parse(w.timeoutAt)
+                : resumeAt !== undefined
+                  ? Math.max(s.deadline, resumeAt + 60000)
+                  : s.deadline;
               const tokenDigest = digest(run.orgId, w.waitToken);
               if (!Number.isFinite(timeoutAt) || timeoutAt <= rt.now() || s.used.includes(tokenDigest)) throw invalid();
               s.used.push(tokenDigest);
-              s.journal[path] = { wait: { nodeId: n.id, tokenDigest, timeoutAt, waitKind: w.kind } };
+              const id = newId('wfw');
+              s.journal[path] = {
+                wait: {
+                  id,
+                  nodeId: n.id,
+                  tokenDigest,
+                  timeoutAt,
+                  waitKind: w.kind,
+                  ...(resumeAt !== undefined ? { resumeAt: new Date(resumeAt).toISOString() } : {}),
+                  ...(form ? { formSchema: ApprovalFormSchema.parse(form) } : {}),
+                  ...(resumeAt !== undefined || w.kind === 'human'
+                    ? { sealedToken: vault(rt.masterKey, run.orgId + ':' + id, 'wait').seal(w.waitToken) }
+                    : {}),
+                },
+              };
               issued.push(w.waitToken);
               throw new Suspended();
             }
@@ -292,6 +339,34 @@ export async function traverse(rt: Runtime) {
             if (backoff) await rt.bounded(delay(backoff, undefined, { ref: false }));
             await rt.guard();
           }
+        }
+      }
+      if (n.kind === 'sub_workflow') {
+        const sub = s.children?.[n.definitionId];
+        if (!sub) throw invalid();
+        // A shared journal and step budget keep nested waits atomic with their parent.
+        try {
+          const result = await traverse(
+            {
+              ...rt,
+              run: { ...run, triggerKind: 'sub_workflow', definitionId: sub.id, definitionVersion: sub.version },
+            },
+            { def: sub, path: path + '/child', pool: new TaintedVariablePool(inputs, inputLabels), labels },
+          );
+          issued.push(...result.issued);
+          if (result.status === 'waiting') throw new Suspended();
+          return {
+            outputs: result.outputs,
+            labels: combineLabels([labels, result.labels]),
+            ...(n.next ? { target: n.next } : {}),
+          };
+        } catch (error) {
+          if (error instanceof Suspended || error instanceof Stop || n.onError !== 'default_value') throw error;
+          return {
+            outputs: n.defaultValue ?? {},
+            labels: combineLabels([labels, external]),
+            ...(n.next ? { target: n.next } : {}),
+          };
         }
       }
       if (n.kind === 'branch') {
@@ -382,8 +457,8 @@ export async function traverse(rt: Runtime) {
     return answer;
   }
   try {
-    await block(root, '', select(), combineLabels([]));
-    return { status: 'resolved' as const, issued, pool: root };
+    const labels = await block(root, child?.path ?? '', select(), child?.labels ?? combineLabels([]));
+    return { status: 'resolved' as const, issued, pool: root, outputs: terminal, labels };
   } catch (e) {
     if (e instanceof Suspended) return { status: 'waiting' as const, issued, pool: root };
     throw e;

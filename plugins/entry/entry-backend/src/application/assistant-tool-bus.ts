@@ -7,11 +7,13 @@ import {
   wrapUntrustedAssistantContext,
   type AssistantPendingActionCard,
   type AssistantPersonaId,
+  type CustomAssistantEmployee,
 } from '@fasrun/plugin-entry-common';
 import type { AuditService } from '@fasrun/backend-plugin-api';
 import type { AssistantAuthzInput } from './assistant-service.js';
 
 export interface ToolScope {
+  employee?: CustomAssistantEmployee | undefined;
   orgId: string;
   teamId: string;
   actorId: string;
@@ -20,6 +22,8 @@ export interface ToolScope {
   personaId: AssistantPersonaId;
 }
 export interface AssistantTool {
+  description?: string;
+  inputJsonSchema?: Record<string, unknown>;
   source: 'builtin' | 'plugin' | 'mcp' | 'workflow';
   name: string;
   title: string;
@@ -54,12 +58,15 @@ export function createAssistantToolBus(opts: {
   audit: AuditService;
   authorize: (input: AssistantAuthzInput) => Promise<{ allowed: boolean }>;
 }) {
-  async function guard(s: ToolScope, tool?: Pick<AssistantTool, 'readOnly' | 'categories' | 'permissions'>) {
+  async function guard(
+    s: ToolScope,
+    tool?: Pick<AssistantTool, 'readOnly' | 'categories' | 'permissions' | 'requiresSecondApprover'>,
+  ) {
     const p = ASSISTANT_PERSONAS.find((x) => x.id === s.personaId);
     if (
       !p ||
       (tool &&
-        ((p.readOnlyOnly && !tool.readOnly) ||
+        (((p.readOnlyOnly || s.employee?.readOnlyOnly) && (!tool.readOnly || tool.requiresSecondApprover)) ||
           (!p.allowedToolCategories.includes('*') &&
             !tool.categories.some((c) => p.allowedToolCategories.includes(c)))))
     )
@@ -74,27 +81,55 @@ export function createAssistantToolBus(opts: {
       )
         denied();
   }
-  async function list(s: ToolScope) {
+  function policy(t: AssistantTool, employee?: CustomAssistantEmployee) {
+    if (
+      employee &&
+      (!employee.enabled || !employee.allowedToolNames.includes(t.name) || employee.skillPolicies[t.name] === 'deny')
+    )
+      return 'deny';
+    if (!t.readOnly || t.requiresSecondApprover || employee?.skillPolicies[t.name] === 'ask') return 'ask';
+    return 'allow';
+  }
+  async function listToolSpecs(s: ToolScope, employeeConfig = s.employee) {
     await guard(s);
-    if (!s.teamId || s.teamId === s.orgId) return [];
-    const visible: string[] = [];
-    for (const t of (await opts.tools?.(s)) ?? []) {
-      if (!t.permissions.length) continue;
+    if (!s.teamId || s.orgId === s.teamId) return [];
+    const visible = [];
+    const tools = (await opts.tools?.(s)) ?? [];
+    for (const t of tools) {
+      const effective = policy(t, employeeConfig);
+      if (!t.permissions.length || effective === 'deny' || tools.filter((a) => a.name === t.name).length !== 1)
+        continue;
       try {
-        await guard(s, t);
+        await guard({ ...s, employee: employeeConfig }, t);
       } catch (error) {
-        if (error instanceof FasrunError && error.code === ErrorCodes.FORBIDDEN) continue;
+        if (error instanceof FasrunError && error.platformCode === ErrorCodes.FORBIDDEN) continue;
         throw error;
       }
-      visible.push('/tool ' + t.name + ' {} · ' + (t.readOnly ? '只读' : '需确认'));
+      visible.push({
+        name: t.name,
+        title: t.title,
+        description: t.description ?? t.title,
+        source: t.source,
+        readOnly: t.readOnly,
+        categories: t.categories,
+        requiresSecondApprover: !!t.requiresSecondApprover,
+        inputJsonSchema: t.inputJsonSchema ?? { type: 'object' },
+        policy: effective,
+      });
     }
     return visible;
+  }
+  async function list(s: ToolScope) {
+    return (await listToolSpecs(s)).map(
+      (t) => '/tool ' + t.name + ' {} · ' + (t.policy === 'allow' ? '只读' : '需确认'),
+    );
   }
   async function lookup(s: ToolScope, name: string) {
     await guard(s);
     const matches = ((await opts.tools?.(s)) ?? []).filter((t) => t.name === name);
     const tool = matches[0];
     if (!tool || matches.length !== 1 || !tool.permissions.length || !s.teamId || s.teamId === s.orgId) denied();
+    if (policy(tool, s.employee) === 'deny') denied();
     await guard(s, tool);
     return tool;
   }
@@ -109,11 +144,12 @@ export function createAssistantToolBus(opts: {
       /"(?:orgId|teamId|memberId|principalId|actorId|__proto__|constructor|prototype)"\s*:/i.test(raw)
     )
       denied();
-    if (!t.readOnly) {
+    if (policy(t, s.employee) === 'ask') {
       const card: AssistantPendingActionCard = {
         id: newId('act'),
         source: t.source,
         personaId: s.personaId,
+        ...(s.employee ? { employeeId: s.employee.id } : {}),
         kind: t.requiresSecondApprover ? 'draft_proposal' : 'confirm_action',
         toolName: t.name,
         actionLabel: t.title,
@@ -157,7 +193,8 @@ export function createAssistantToolBus(opts: {
       denied();
     const t = await lookup(s, card.toolName);
     if (
-      t.readOnly ||
+      policy(t, s.employee) !== 'ask' ||
+      card.employeeId !== s.employee?.id ||
       t.version !== card.parameters.version ||
       t.source !== card.source ||
       t.requiresSecondApprover ||
@@ -168,7 +205,7 @@ export function createAssistantToolBus(opts: {
     await t.execute(card.parameters.args as Record<string, unknown>);
     return { executed: true };
   }
-  return { guard, invoke, confirm, list };
+  return { guard, invoke, confirm, list, listToolSpecs };
 }
 
 export type AssistantToolBus = ReturnType<typeof createAssistantToolBus>;

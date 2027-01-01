@@ -125,7 +125,7 @@ function resolveReadOnlyMode(request: FastifyRequest): {
   return { readOnly: false, strictHttp403: false };
 }
 
-function toJsonSchema(schema: z.ZodType): Record<string, unknown> {
+export function toJsonSchema(schema: z.ZodType): Record<string, unknown> {
   const raw = { ...(z.toJSONSchema(schema, { unrepresentable: 'any' }) as Record<string, unknown>) };
   delete raw['$schema'];
   return {

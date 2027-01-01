@@ -174,3 +174,4 @@ export interface OrchestrationStatus {
 export * from './condition.js';
 export * from './plan.js';
 export * from './execution-policy.js';
+export { isValidCronExpression, matchesCronAt } from '@fasrun/plugin-workflow-common';

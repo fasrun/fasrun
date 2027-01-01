@@ -16,11 +16,13 @@ import {
   type WorkflowDefinition,
   type WorkflowGraphEvent,
 } from '@fasrun/plugin-workflow-common';
-import { createGraphRunner, type GraphRunner } from './graph-runner.js';
-import { requiresPermissions, type Catalogs } from './validate.js';
+import { createGraphRunner, type GraphRunner, type AutomationOptions } from './graph-runner.js';
+import type { Catalogs } from './validate.js';
 import { digest, invalid, missing, type WorkflowRepository, type Run } from '../infrastructure/repository.js';
 
-export interface RouteOptions extends ExperimentOptions {
+import { createAutomation, type TriggerOptions } from './triggers.js';
+export interface RouteOptions extends ExperimentOptions, AutomationOptions, TriggerOptions {
+  automation?: ReturnType<typeof createAutomation>;
   resolveVariables?: RuntimeVariableResolver | undefined;
   repository?: WorkflowRepository;
   audit?: AuditService;
@@ -96,11 +98,7 @@ export function registerWorkflowRoutes(
   catalogs: Catalogs,
   opts: RouteOptions & { audit: AuditService },
 ): GraphRunner {
-  const runner = createGraphRunner({
-    ...catalogs,
-    resolveVariables: opts.resolveVariables,
-    ...(opts.repository ? { repository: opts.repository } : {}),
-  });
+  const runner = opts.automation?.runner ?? createGraphRunner({ ...opts, ...catalogs });
   const repo = runner.repository;
   const visible = async (
     req: FastifyRequest,
@@ -115,7 +113,7 @@ export function registerWorkflowRoutes(
     return opts.canAccess ? opts.canAccess(req, team, permission, resource) : permission === 'automation.manage';
   };
   async function permissions(req: FastifyRequest, definition: WorkflowDefinition) {
-    for (const permission of requiresPermissions(definition.graph.nodes, catalogs))
+    for (const permission of (await runner.inspect(auth(req).orgId, definition)).permissions)
       if (!(await visible(req, definition.teamId, permission)))
         throw new FasrunError(ErrorCodes.FORBIDDEN, 'Forbidden');
   }
@@ -155,6 +153,7 @@ export function registerWorkflowRoutes(
       code: code ?? (status === 422 ? 'INVALID_WORKFLOW' : 'WORKFLOW_FAILED'),
     });
   });
+  (opts.automation ?? createAutomation(runner, opts)).register(app, opts.audit, auth, visible);
   registerExperimentRoutes(
     app,
     opts.experiments ??
@@ -221,7 +220,14 @@ export function registerWorkflowRoutes(
     const d = await definition(req);
     const ctx = auth(req);
     const input = SingleNodeDebugInputSchema.parse(req.body);
-    await permissions(req, { ...d, graph: { nodes: d.graph.nodes.filter((n) => n.id === input.nodeId) } });
+    const selected = d.graph.nodes.find((n) => n.id === input.nodeId);
+    if (!selected) throw missing();
+    if (selected.kind === 'step') {
+      const required =
+        catalogs.stepCatalog.getStep(selected.catalogKey, selected.catalogVersion)?.requiredPermissions ?? [];
+      for (const permission of required)
+        if (!(await visible(req, d.teamId, permission))) throw new FasrunError(ErrorCodes.FORBIDDEN, 'Forbidden');
+    }
     return runner.debugSingleNode(ctx.orgId, input, d, ctx.actorId);
   });
   app.post('/runs', write, async (req, reply) => {
@@ -229,7 +235,12 @@ export function registerWorkflowRoutes(
     const d = await definition(req, definitionId);
     if (!d.published || d.status === 'archived') throw invalid();
     await permissions(req, d.published);
-    const job = await runner.start({ ...auth(req), definition: d.published, inputs });
+    const job = await runner.start({
+      ...auth(req),
+      definition: d.published,
+      authorize: (p) => visible(req, d.teamId, p),
+      inputs,
+    });
     if (d.published.webhookMode === 'async_ack') {
       void job.completion.catch(() => req.log.error({ runId: job.run.id }, 'Workflow persistence failed'));
       return reply.code(202).send(job.run);

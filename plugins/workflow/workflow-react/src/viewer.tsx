@@ -11,8 +11,22 @@ import { Tag, Empty, Alert, type TagColor } from '@fasrun/ui';
 import { ArrowRight, Box, GitBranch, GitFork, Repeat, RotateCw } from 'lucide-react';
 import { viewerStyles } from './viewer-styles.js';
 
-const types = { step: '步骤', branch: '条件分支', parallel: '并行', iteration: '迭代', bounded_loop: '有限循环' };
-const icons = { step: Box, branch: GitBranch, parallel: GitFork, iteration: Repeat, bounded_loop: RotateCw };
+const types = {
+  sub_workflow: '子流程',
+  step: '步骤',
+  branch: '条件分支',
+  parallel: '并行',
+  iteration: '迭代',
+  bounded_loop: '有限循环',
+};
+const icons = {
+  sub_workflow: GitBranch,
+  step: Box,
+  branch: GitBranch,
+  parallel: GitFork,
+  iteration: Repeat,
+  bounded_loop: RotateCw,
+};
 const labels = {
   pending: '待执行',
   running: '运行中',

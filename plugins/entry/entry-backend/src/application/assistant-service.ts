@@ -1,4 +1,6 @@
 // Context-aware assistant (B7) and Feishu private/group read-only Q&A service (SF-8 T009, D-9, R-entry-008, TC-AST-001, TC-AST-002).
+import { callAssistantModel, type AssistantModelProvider } from './assistant-model.js';
+import type { CustomAssistantEmployee } from '@fasrun/plugin-entry-common';
 import { createAssistantToolBus, type AssistantTools } from './assistant-tool-bus.js';
 import type { registerAssistantPersonas } from './assistant-personas.js';
 import { randomBytes, timingSafeEqual } from 'node:crypto';
@@ -105,6 +107,8 @@ export interface AssistantActionExecutionResult {
 
 export interface CreateContextAssistantServiceOptions {
   readonly tools?: AssistantTools;
+  readonly modelProvider?: AssistantModelProvider;
+  readonly employee?: (org: string, team: string, id: string) => Promise<CustomAssistantEmployee>;
   readonly personas?: ReturnType<typeof registerAssistantPersonas>;
   readonly repository: AssistantRepository;
   readonly audit: AuditService;
@@ -114,6 +118,7 @@ export interface CreateContextAssistantServiceOptions {
     readonly query: string;
     readonly personaId?: AssistantPersonaId;
     readonly knowledgePrefix?: string;
+    readonly knowledgeDocumentIds?: string[];
     readonly memberId?: string;
     readonly surface?: AssistantSurface;
     readonly contextRef?: AssistantContextRef;
@@ -315,6 +320,17 @@ function buildContextSourceLink(contextRef: AssistantContextRef, workbenchBaseUr
 
 export function createContextAssistantService(options: CreateContextAssistantServiceOptions): ContextAssistantService {
   const bus = createAssistantToolBus(options);
+  async function employeeFor(org: string, team: string, id?: string) {
+    if (!id) return;
+    const employee = await options.employee?.(org, team, id);
+    if (
+      !employee?.enabled ||
+      employee.id !== id ||
+      (employee.visibleTeamIds.length && !employee.visibleTeamIds.includes(team))
+    )
+      throw new FasrunError(ErrorCodes.FORBIDDEN, '员工不可用');
+    return employee;
+  }
   async function setting(org: string, id: AssistantPersonaId) {
     if (id === 'general') return;
     const policy = (await options.personas?.organization(org))?.[id];
@@ -461,6 +477,16 @@ export function createContextAssistantService(options: CreateContextAssistantSer
       }
       const teamId = scopedTeam ?? input.orgId;
       const personaId = payload.personaId ?? 'general';
+      const employee = await employeeFor(input.orgId, teamId, payload.employeeId);
+      if (employee && personaId !== 'general') throw new FasrunError(ErrorCodes.FORBIDDEN, '不允许组合多个助手身份');
+      if (employee?.instructions)
+        untrustedBlocks.push({
+          source: 'employee',
+          text: employee.instructions,
+          wrapped: wrapUntrustedAssistantContext(employee.instructions, 'employee'),
+          hasInjection: detectUntrustedInjectionAttempt(employee.instructions),
+        });
+
       const scope = {
         orgId: input.orgId,
         actorId: input.actorId,
@@ -468,6 +494,7 @@ export function createContextAssistantService(options: CreateContextAssistantSer
         teamId,
         requestId: input.requestId,
         personaId,
+        employee,
       };
       await setting(input.orgId, personaId);
       await bus.guard(scope);
@@ -492,8 +519,8 @@ export function createContextAssistantService(options: CreateContextAssistantSer
         });
       }
       let untrustedInjectionDetected = untrustedBlocks.some((b) => b.hasInjection);
-      const requestedProvider = payload.modelProvider ?? defaultProvider;
-      const requestedModel = payload.modelId ?? defaultModel;
+      const requestedProvider = employee?.model?.provider ?? payload.modelProvider ?? defaultProvider;
+      const requestedModel = employee?.model?.modelId ?? payload.modelId ?? defaultModel;
       const governance = await enforceModelGovernanceAndBudget({
         orgId: input.orgId,
         memberId: input.actorId,
@@ -594,6 +621,7 @@ export function createContextAssistantService(options: CreateContextAssistantSer
           ? []
           : await options.listReadableItems({
               personaId,
+              ...(binding?.knowledgeDocumentIds ? { knowledgeDocumentIds: binding.knowledgeDocumentIds } : {}),
               ...(binding?.knowledgePrefix ? { knowledgePrefix: binding.knowledgePrefix } : {}),
               orgId: input.orgId,
               query: payload.message,
@@ -657,6 +685,7 @@ export function createContextAssistantService(options: CreateContextAssistantSer
         replyContent = result.content;
       } else if (
         !untrustedInjectionDetected &&
+        !employee &&
         (intent.kind === 'confirm_action' || intent.kind === 'draft_proposal')
       ) {
         await bus.guard(scope, builtin(intent.toolName!));
@@ -759,6 +788,30 @@ export function createContextAssistantService(options: CreateContextAssistantSer
         if (binding?.instructions && !untrustedInjectionDetected)
           parts.push(wrapUntrustedAssistantContext(binding.instructions, 'team'));
         replyContent = parts.join('\n\n');
+        if (options.modelProvider && !untrustedInjectionDetected) {
+          const result = await callAssistantModel(
+            options.modelProvider,
+            bus,
+            options.audit,
+            scope,
+            {
+              provider: governance.provider,
+              model: governance.model,
+              message: payload.message,
+              context: [
+                ...untrustedBlocks.map((b) => b.wrapped),
+                ...authorizedItems
+                  .slice(0, 6)
+                  .map((i) => wrapUntrustedAssistantContext(i.title + ' ' + i.summary, 'context')),
+              ].join('\n'),
+            },
+            sources,
+          );
+          if (result) {
+            replyContent = result.content;
+            pendingActionCard = result.card;
+          }
+        }
       }
 
       // 7) Compute & record team_api billing (NEVER personal_subscription!).
@@ -978,6 +1031,7 @@ export function createContextAssistantService(options: CreateContextAssistantSer
         orgId: input.orgId,
         actorId: input.actorId,
         actorDisplay,
+        employee: await employeeFor(input.orgId, team ?? input.orgId, card.employeeId),
         teamId: team ?? input.orgId,
         requestId: input.requestId,
         personaId,

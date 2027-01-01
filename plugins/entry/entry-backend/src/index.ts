@@ -71,6 +71,7 @@ export { createM3EntryMcpTools, createM3SearchMcpTool } from './application/m3-m
 export { createM4McpTools, type M4McpToolDependencies } from './application/m4-mcp-tools.js';
 export { createM5McpTools, type M5McpToolDependencies } from './application/m5-mcp-tools.js';
 export {
+  toJsonSchema as mcpInputSchema,
   mountStatelessMcpRoutes,
   type McpAdminGroupAuthzInput,
   type McpClientAccessVerificationInput,
@@ -110,3 +111,6 @@ export * from './application/assistant-personas.js';
 export { registerNotificationRouting } from './application/notification-routing.js';
 export { dashboardSettings } from './application/dashboard-layout.js';
 export { registerSavedViews } from './application/saved-views.js';
+export * from './application/employees.js';
+export * from './application/assistant-model.js';
+export * from './application/gateway-provider.js';

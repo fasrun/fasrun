@@ -61,6 +61,13 @@ export interface TodoDecisionOption {
 }
 
 export interface TodoDecisionCard {
+  readonly approvalFormSchema?: readonly {
+    key: string;
+    label: string;
+    type: 'string' | 'number' | 'boolean' | 'select';
+    required: boolean;
+    options?: readonly string[] | undefined;
+  }[];
   readonly blockingReason: string;
   readonly options: readonly TodoDecisionOption[];
   readonly recommendedOptionId?: string;

@@ -7,6 +7,7 @@ import type {
   WorkflowCommand,
   WorkflowGraphEvent,
   WorkflowWaitKind,
+  ApprovalForm,
 } from '@fasrun/plugin-workflow-common';
 
 export interface StepExecutionContext {
@@ -28,6 +29,9 @@ export interface StepResumeContext extends StepExecutionContext {
 }
 
 export interface StepWait {
+  readonly approvalFormSchema?: ApprovalForm;
+  readonly delaySec?: number;
+  readonly resumeAt?: string;
   readonly kind: WorkflowWaitKind;
   readonly waitToken: string;
   readonly timeoutAt?: string;

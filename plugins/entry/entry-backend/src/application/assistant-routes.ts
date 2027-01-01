@@ -1,4 +1,5 @@
 // HTTP routes for context-aware assistant (B7) and Feishu read-only Q&A (SF-8 T009, D-9, R-entry-008).
+import type { CreateContextAssistantServiceOptions } from './assistant-service.js';
 import type { registerAssistantPersonas } from './assistant-personas.js';
 import { ErrorCodes, FasrunError, newId } from '@fasrun/contracts-core';
 import {
@@ -12,6 +13,7 @@ import { ZodError } from 'zod';
 
 export interface RegisterEntryAssistantRoutesOptions {
   readonly prefix?: string;
+  readonly employee?: CreateContextAssistantServiceOptions['employee'];
   readonly personas?: ReturnType<typeof registerAssistantPersonas>;
   readonly selectedTeam?: (request: FastifyRequest) => string | null | undefined;
   readonly actionInTeam?: (orgId: string, teamId: string, actionId: string) => Promise<boolean>;
@@ -154,6 +156,18 @@ export function registerEntryAssistantRoutes(
         if (teamId && payload.contextRef.teamId && teamId !== payload.contextRef.teamId)
           return reply.status(403).send({ status: 403 });
         if (teamId) payload.contextRef.teamId = teamId;
+        if (payload.employeeId) {
+          const employee = await options.employee?.(
+            principal.orgId,
+            payload.contextRef.teamId ?? '',
+            payload.employeeId,
+          );
+          if (!employee) return reply.code(403).send();
+          if (employee.model) {
+            payload.modelProvider = employee.model.provider;
+            payload.modelId = employee.model.modelId;
+          }
+        }
         if (payload.personaId && payload.personaId !== 'general') {
           const policy = (await options.personas?.organization(principal.orgId))?.[payload.personaId];
           if (policy?.enabled === false) return reply.code(403).send();

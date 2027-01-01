@@ -1,6 +1,7 @@
 import { sanitizeCapabilityOutput, type RuntimeConfig } from './plugin-cards.js';
 import type { RuntimeVariableResolver } from '@fasrun/plugin-workflow-node';
 import { ErrorCodes, FasrunError, PLATFORM_ORG_ID } from '@fasrun/contracts-core';
+import { mcpInputSchema } from '@fasrun/plugin-entry-backend';
 import type { AssistantTools, AssistantTool, McpToolRegistry } from '@fasrun/plugin-entry-backend';
 import type { PluginInstallationRecord } from '@fasrun/plugin-governance-common';
 import { PluginManifestSchema, type ExtendedCapabilityRegistry } from '@fasrun/plugin-runtime';
@@ -22,12 +23,15 @@ export function hostAssistantTools(opts: {
   mcp: McpToolRegistry;
   catalogs: ReturnType<typeof createWorkflowCatalogs>;
   repository: WorkflowRepository;
+  runner?: ReturnType<typeof createGraphRunner>;
 }): AssistantTools {
-  const runner = createGraphRunner({
-    ...opts.catalogs,
-    resolveVariables: opts.resolveVariables,
-    repository: opts.repository,
-  });
+  const runner =
+    opts.runner ??
+    createGraphRunner({
+      ...opts.catalogs,
+      resolveVariables: opts.resolveVariables,
+      repository: opts.repository,
+    });
   return async ({ orgId, actorId, actorDisplay, requestId, teamId }) => {
     if (orgId === PLATFORM_ORG_ID) return [];
     const tools: AssistantTool[] = [];
@@ -63,6 +67,7 @@ export function hostAssistantTools(opts: {
           source: 'plugin',
           name: 'plugin:' + pluginName + ':' + t.name,
           title: t.title,
+          description: t.description,
           readOnly: t.readOnly && !review && !/\.(create|write|update|delete|manage|intervene)$/.test(permissions[0]!),
           requiresSecondApprover: review,
           version: installation.id + ':' + installation.versionLock,
@@ -112,9 +117,15 @@ export function hostAssistantTools(opts: {
       )
         continue;
       const readOnly = t.risk.readOnly && !t.risk.destructive;
+      const inputJsonSchema = mcpInputSchema(t.inputSchema);
+      // Scope is injected by the host, never supplied by the model.
+      const properties = inputJsonSchema.properties as Record<string, unknown>;
+      for (const name of ['teamId', 'orgId', 'memberId', 'actorId', 'principalId']) delete properties[name];
       tools.push({
         source: 'mcp',
         name: 'mcp:' + t.name,
+        inputJsonSchema,
+        description: t.description ?? t.name,
         title: t.title ?? t.name,
         readOnly,
         version: '1',
@@ -147,9 +158,11 @@ export function hostAssistantTools(opts: {
         definition.status !== 'published'
       )
         continue;
-      const permissions = new Set(['automation.manage']);
+      const inspection = await runner.inspect(orgId, definition).catch(() => undefined);
+      if (!inspection) continue;
+      const permissions = new Set(['automation.manage', ...inspection.permissions]);
       let readOnly = true;
-      for (const n of definition.graph.nodes) {
+      for (const n of [definition, ...Object.values(inspection.children)].flatMap((d) => d.graph.nodes)) {
         if (n.kind !== 'step') continue;
         const step = opts.catalogs.stepCatalog.getStep(n.catalogKey, n.catalogVersion);
         // No explicit read permission is not proof of purity.
@@ -161,13 +174,21 @@ export function hostAssistantTools(opts: {
         source: 'workflow',
         name: 'workflow:' + definition.id,
         title: definition.name,
-        version: String(definition.version),
+        version: Object.keys(inspection.children).length
+          ? JSON.stringify(inspection.versions)
+          : String(definition.version),
         categories: ['workflow'],
         requiresSecondApprover: [...permissions].some(requiresReview),
         permissions: [...permissions],
         readOnly,
         async execute(args) {
-          const { run } = await runner.run({ orgId, actorId, definition, inputs: args });
+          const { run } = await runner.run({
+            orgId,
+            actorId,
+            definition,
+            pinnedVersions: inspection.versions,
+            inputs: args,
+          });
           return { id: run.id, status: run.status };
         },
       });

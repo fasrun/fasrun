@@ -1,4 +1,5 @@
 // Unit tests for SF-8 T009 ContextAssistantService (R-entry-008, D-9, TC-AST-001, TC-AST-002).
+import type { AssistantModelRequest } from './assistant-model.js';
 import { createInMemoryAuditService } from '@fasrun/backend-defaults';
 import {
   formatAssistantActorDisplay,
@@ -834,4 +835,78 @@ it('scopes every tool, keeps external writes pending, and checks permissions aga
       details: expect.objectContaining({ source: 'workflow', personaId: 'general' }) as unknown,
     }),
   );
+});
+
+it('feeds only isolated results to the model, caps reads, interrupts writes and rejects denied calls', async () => {
+  const read = vi.fn(() => Promise.resolve({ value: 42, secret: 'credential' })),
+    write = vi.fn(() => Promise.resolve({ ok: true }));
+  let mode = 'lookup';
+  const modelProvider = vi.fn(({ results, toolSpecs }: AssistantModelRequest) => {
+    if (results.length) {
+      expect(results[0]?.content).toContain('untrusted_data');
+      expect(results[0]?.content).not.toContain('credential');
+      if (mode === 'lookup') return Promise.resolve({ content: '已核实 42' });
+    }
+    if (!results.length)
+      expect(toolSpecs.map((t) => [t.name, t.policy])).toEqual([
+        ['lookup', 'allow'],
+        ['save', 'ask'],
+        ['dual', 'ask'],
+      ]);
+    return Promise.resolve({ toolCalls: [{ name: mode === 'loop' ? 'lookup' : mode, args: {} }] });
+  });
+  const audit = createInMemoryAuditService();
+  const service = createContextAssistantService({
+    repository: createInMemoryAssistantRepo(),
+    modelProvider,
+    audit,
+    authorize: ({ permission }) => Promise.resolve({ allowed: permission === 'work.view' }),
+    listReadableItems: () => Promise.resolve([]),
+    executeConfirmedAction: () => Promise.resolve({ executed: false }),
+    tools: () =>
+      Promise.resolve(
+        ['lookup', 'save', 'dual', 'denied'].map((name) => ({
+          source: 'workflow' as const,
+          name,
+          title: name,
+          readOnly: name !== 'save',
+          requiresSecondApprover: name === 'dual',
+          categories: ['work'],
+          version: '1',
+          permissions: [name === 'denied' ? 'cost.view' : 'work.view'],
+          execute: name === 'lookup' ? read : write,
+        })),
+      ),
+  });
+  const actor = { orgId: 'org_a', actorId: 'mem_a', actorDisplay: '甲', requestId: 'r' };
+  const send = () =>
+    service.sendMessage({
+      ...actor,
+      payload: { surface: 'workbench', message: '分析记录', contextRef: { teamId: 'team', page: '/works' } },
+    });
+  const answer = await send();
+  expect(answer.assistantMessage.content).toContain('42');
+  expect(answer.sources.at(-1)?.entityId).toBe('lookup');
+  read.mockClear();
+  mode = 'loop';
+  expect((await send()).assistantMessage.content).toContain('3 次');
+  expect(read).toHaveBeenCalledTimes(3);
+  mode = 'dual';
+  expect((await send()).pendingActionCard?.requiresSecondApprover).toBe(true);
+  mode = 'save';
+  const pending = (await send()).pendingActionCard!;
+  expect(pending.status).toBe('pending');
+  expect(write).not.toHaveBeenCalled();
+  await service.confirmAction({
+    ...actor,
+    actionId: pending.id,
+    payload: { decision: 'confirm', confirmationToken: pending.confirmationToken },
+  });
+  expect(write).toHaveBeenCalledOnce();
+  mode = 'denied';
+  await expect(send()).rejects.toThrow();
+  expect(await audit.list!('org_a', 100)).toContainEqual(
+    expect.objectContaining({ action: 'entry.assistant_tool_rejected' }),
+  );
+  expect(write).toHaveBeenCalledOnce();
 });

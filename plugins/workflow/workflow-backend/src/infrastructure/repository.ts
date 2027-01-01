@@ -25,7 +25,42 @@ export interface Run {
   durationMs: number;
   summary: { steps: number; permissions: string[] };
 }
+import type { ApprovalForm } from '@fasrun/plugin-workflow-common';
+import type { Envelope } from '../application/sealed.js';
+export function checkWait(
+  w: { resumeAt?: string | null | undefined; formSchema?: ApprovalForm | null | undefined },
+  now: number,
+  payload: unknown,
+) {
+  if (w.resumeAt && Date.parse(w.resumeAt) > now) throw conflict();
+  if (!w.formSchema) return;
+  const obj = payload ?? {};
+  if (
+    typeof obj !== 'object' ||
+    Array.isArray(obj) ||
+    Object.keys(obj).some((k) => !w.formSchema!.some((f) => f.key === k))
+  )
+    throw invalid();
+  for (const f of w.formSchema) {
+    if (!Object.hasOwn(obj, f.key)) {
+      if (f.required) throw invalid();
+      continue;
+    }
+    const value = (obj as Record<string, unknown>)[f.key];
+    if (f.type === 'select' ? typeof value !== 'string' || !f.options?.includes(value) : typeof value !== f.type)
+      throw invalid();
+    if (
+      (typeof value === 'string' && (value.length > 4000 || (f.required && !value.trim()))) ||
+      (typeof value === 'number' && !Number.isFinite(value))
+    )
+      throw invalid();
+  }
+}
 export interface Wait {
+  id: string;
+  resumeAt?: string;
+  formSchema?: ApprovalForm;
+  sealedToken?: Envelope;
   tokenDigest: string;
   nodeId: string;
   waitKind: WorkflowWaitKind;
@@ -61,13 +96,15 @@ export interface WorkflowRepository {
   nodes(org: string, id: string): Promise<WorkflowNodeExecution[]>;
   settle(run: Run, waits: Wait[], state: Session): Promise<void>;
   lookup(org: string, hash: string): Promise<Run | undefined>;
-  claim(org: string, hash: string, now: number): Promise<Session>;
+  listDueTimerWaits(org: string, nowIso: string, limit: number): Promise<string[]>;
+  wait(org: string, id: string): Promise<{ run: Run; wait: Wait } | undefined>;
+  claim(org: string, hash: string, now: number, payload?: unknown): Promise<Session>;
 }
 export function createMemoryWorkflowRepository(): WorkflowRepository {
   const defs = new Map<string, Definition>(),
     runs = new Map<string, Run>(),
     nodes = new Map<string, WorkflowNodeExecution[]>();
-  const waits = new Map<string, { run: Run; state: Session | null; timeoutAt: number }>();
+  const waits = new Map<string, { run: Run; state: Session | null; timeoutAt: number; wait: Wait }>();
   function get(org: string, id: string) {
     const run = runs.get(id);
     if (run?.orgId !== org) throw missing();
@@ -134,17 +171,39 @@ export function createMemoryWorkflowRepository(): WorkflowRepository {
       Object.assign(run, r, { commandState: run.commandState });
       clear(run);
       const saved = checkpointState(state);
-      for (const w of list) waits.set(w.tokenDigest, { run, state: saved, timeoutAt: w.timeoutAt });
+      for (const w of list)
+        waits.set(w.tokenDigest, { run, state: saved, timeoutAt: w.timeoutAt, wait: structuredClone(w) });
       return Promise.resolve();
     },
     lookup(org, h) {
       const w = waits.get(h);
       return Promise.resolve(w?.run.orgId === org ? structuredClone(w.run) : undefined);
     },
-    claim(org, h, now) {
+    listDueTimerWaits(org, nowIso, limit) {
+      return Promise.resolve(
+        [...waits.values()]
+          .filter(
+            (x) =>
+              x.run.orgId === org &&
+              x.state &&
+              x.run.status === 'waiting' &&
+              x.run.commandState === 'running' &&
+              x.wait.resumeAt &&
+              x.wait.resumeAt <= nowIso,
+          )
+          .slice(0, limit)
+          .map((x) => x.wait.id),
+      );
+    },
+    wait(org, id) {
+      const w = [...waits.values()].find((x) => x.run.orgId === org && x.state && x.wait.id === id);
+      return Promise.resolve(w ? structuredClone({ run: w.run, wait: w.wait }) : undefined);
+    },
+    claim(org, h, now, payload) {
       const w = waits.get(h);
       if (!w || w.run.orgId !== org) throw missing();
       if (!w.state || w.run.status !== 'waiting' || w.run.commandState !== 'running') throw conflict();
+      checkWait(w.wait, now, payload);
       const state = w.state;
       w.state = null;
       if (now >= w.timeoutAt) {

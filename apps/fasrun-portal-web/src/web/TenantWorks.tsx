@@ -1093,6 +1093,7 @@ export function TenantWorks({
                   option?.value ?? 'answer',
                   input.freeTextAnswer,
                   input.confirmedRisk,
+                  input.formData,
                 );
                 notify?.('待办已处理', 'success');
                 refresh();

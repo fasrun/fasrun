@@ -12,3 +12,5 @@ export * from './infrastructure/postgres.js';
 export { registerWorkflowRoutes, type RouteOptions as WorkflowRouteOptions } from './application/routes.js';
 export * from './application/experiment-service.js';
 export * from './infrastructure/experiments.js';
+export * from './application/triggers.js';
+export * from './infrastructure/triggers.js';

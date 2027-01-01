@@ -1,6 +1,7 @@
 import type { WorkflowNode } from './graph.js';
 
 export function targets(n: WorkflowNode): string[] {
+  if (n.kind === 'sub_workflow' && n.next) return [n.next];
   if (n.kind === 'branch') return [n.trueTarget, n.falseTarget];
   return n.kind === 'step' && n.errorStrategy?.mode === 'fail_branch' ? [n.errorStrategy.targetStepId] : [];
 }

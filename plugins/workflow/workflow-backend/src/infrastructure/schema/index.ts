@@ -38,6 +38,7 @@ export const workflowDefinition = schema.table(
     primaryKey({ name: 'pk_workflow_definition', columns: [t.id] }),
     idCheck(t.id, 'wfd'),
     idCheck(t.orgId, 'org'),
+    uniqueIndex('uq_workflow_definition_scope').on(t.orgId, t.teamId, t.id),
     index('ix_workflow_definition_team_id').on(t.orgId, t.teamId, t.createdAt),
   ],
 );
@@ -105,6 +106,8 @@ export const workflowWaitCheckpoint = schema.table(
     waitKind: text('wait_kind').notNull(),
     status: text('status').notNull(),
     graphState: jsonb('graph_state').notNull(),
+    resumeAt: timestamp('resume_at', { withTimezone: true }),
+    formSchema: jsonb('form_schema_json'),
     timeoutAt: timestamp('timeout_at', { withTimezone: true }),
     createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
     createdBy: text('created_by').notNull(),
@@ -116,6 +119,10 @@ export const workflowWaitCheckpoint = schema.table(
     idCheck(t.id, 'wfw'),
     idCheck(t.orgId, 'org'),
     uniqueIndex('uq_workflow_wait_checkpoint_token_digest').on(t.orgId, t.tokenDigest),
+    check('ck_wait_form', sql`jsonb_typeof(form_schema_json)='array'`),
+    index('ix_wait_due')
+      .on(t.status, t.resumeAt)
+      .where(sql`status='waiting' AND resume_at IS NOT NULL`),
     index('ix_workflow_wait_checkpoint_run_id').on(t.orgId, t.runId),
   ],
 );
@@ -230,5 +237,40 @@ export const workflowExperimentAttempt = schema.table(
     uniqueIndex('uq_experiment_attempt_no').on(t.experimentRunId, t.attemptNo),
     index('ix_workflow_experiment_attempt_work').on(t.orgId, t.workId, t.createdAt.desc()),
     index('ix_workflow_experiment_attempt_team').on(t.orgId, t.teamId, t.status),
+  ],
+);
+export const workflowTrigger = schema.table(
+  'workflow_trigger',
+  {
+    id: text('id').notNull(),
+    orgId: text('org_id').notNull(),
+    teamId: text('team_id').notNull(),
+    definitionId: text('definition_id').notNull(),
+    kind: text('kind').notNull(),
+    enabled: boolean('enabled').notNull().default(true),
+    config: jsonb('config_json').notNull(),
+    webhookSecretEnvelope: jsonb('webhook_secret_envelope'),
+    lastTriggeredAt: timestamp('last_triggered_at', { withTimezone: true }),
+    receipts: jsonb('receipts').notNull().default({}),
+    createdBy: text('created_by').notNull(),
+    version: integer('version').notNull().default(1),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    idCheck(t.id, 'wft'),
+    idCheck(t.orgId, 'org'),
+    primaryKey({ name: 'pk_workflow_trigger', columns: [t.id] }),
+    foreignKey({
+      name: 'fk_workflow_trigger_definition',
+      columns: [t.orgId, t.teamId, t.definitionId],
+      foreignColumns: [workflowDefinition.orgId, workflowDefinition.teamId, workflowDefinition.id],
+    }),
+    check('ck_workflow_trigger_config_json', sql`jsonb_typeof(config_json) = 'object'`),
+    check('ck_workflow_trigger_webhook_secret_envelope', sql`jsonb_typeof(webhook_secret_envelope) = 'object'`),
+    check('ck_workflow_trigger_receipts', sql`jsonb_typeof(receipts) = 'object'`),
+    check('ck_workflow_trigger_version', sql`version >= 1`),
+    check('ck_workflow_trigger_kind', sql`kind IN ('event','cron','webhook')`),
+    index('ix_trigger_enabled').on(t.orgId, t.kind, t.enabled),
   ],
 );

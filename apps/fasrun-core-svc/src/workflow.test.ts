@@ -67,7 +67,17 @@ it('binds workflow and legacy extension points to the host engine and protects r
         (r) =>
           r.method !== 'HEAD' && r.url.startsWith('/api/workflow/v1/') && r.auth?.permission === 'automation.manage',
       ) ?? [];
-    expect(protectedRoutes).toHaveLength(11);
+    expect(protectedRoutes).toHaveLength(15);
+    expect(
+      protectedRoutes
+        .filter((r) => r.url.startsWith('/api/workflow/v1/triggers'))
+        .map((r) => r.method)
+        .sort(),
+    ).toEqual(['DELETE', 'GET', 'PATCH', 'POST']);
+    expect(
+      backend.routes?.find((r) => r.url === '/api/workflow/v1/webhooks/:triggerId' && r.method === 'POST')?.auth
+        ?.permission,
+    ).toBe('public');
     const experiments =
       backend.routes?.filter((r) => r.method !== 'HEAD' && r.url.startsWith('/api/workflow/v1/experiments')) ?? [];
     expect(experiments).toHaveLength(10);

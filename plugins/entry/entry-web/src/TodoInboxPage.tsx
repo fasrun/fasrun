@@ -33,6 +33,7 @@ import {
   SlideOverDrawer,
   Button,
   Textarea,
+  Select,
   ChevronDown,
   Clock,
   Search,
@@ -134,7 +135,23 @@ const labels: Record<TodoKind, string> = {
   work_transfer: '工作转交',
 };
 const reviewPhrases = ['同意按推荐执行，请留意监控', '已同步相关方知悉', '优先保障稳定性，合入后回归观察 15 分钟'];
-type Draft = { option?: string; note?: string };
+type Draft = { option?: string; note?: string; fields?: Record<string, string> };
+function isWorkflowApproval(item: TodoItem) {
+  return item.gateId?.startsWith('workflow-wait:');
+}
+function approvalData(item: TodoItem, fields: Record<string, string> = {}) {
+  const values: Record<string, string | number | boolean> = {};
+  for (const field of item.decisionCard.approvalFormSchema ?? []) {
+    const raw = fields[field.key];
+    if (!raw?.trim()) {
+      if (field.required) return null;
+      continue;
+    }
+    if (field.type === 'number' && !Number.isFinite(Number(raw))) return null;
+    values[field.key] = field.type === 'number' ? Number(raw) : field.type === 'boolean' ? raw === 'true' : raw;
+  }
+  return values;
+}
 function recommended(todo: TodoItem) {
   const { options, recommendedOptionId } = todo.decisionCard;
   return options.find((o) => o.id === recommendedOptionId) ?? options.find((o) => o.recommended);
@@ -328,7 +345,9 @@ export function TodoInboxPage({
   const lastPosition = useRef(0);
   const [drafts, setDrafts] = useState<Record<string, Draft>>({});
   const hasDraft = Object.entries(drafts).some(
-    ([id, d]) => (d.option || d.note?.trim()) && state.todos.some((t) => t.id === id && t.status === 'pending'),
+    ([id, d]) =>
+      (d.option || d.note?.trim() || Object.values(d.fields ?? {}).some(Boolean)) &&
+      state.todos.some((t) => t.id === id && t.status === 'pending'),
   );
   useEffect(() => {
     onDirtyChange?.(hasDraft);
@@ -456,7 +475,10 @@ export function TodoInboxPage({
     )
       return;
     if (!allowed(todo) || busy || blocked(option) || submitted.current.has(todo.id) || (!option && !note)) return;
+    const formData = isWorkflowApproval(todo) ? approvalData(todo, drafts[todo.id]?.fields) : undefined;
+    if (formData === null) return;
     const input = {
+      ...(formData ? { formData } : {}),
       todoId: todo.id,
       ...(option ? { selectedOptionId: option } : {}),
       ...(note ? { freeTextAnswer: note } : {}),
@@ -500,7 +522,10 @@ export function TodoInboxPage({
   const index = isPending ? pendingIndex : historyIndex;
   const activeList = isPending ? visible : visibleHistory;
   const todo = separate ? undefined : (conflict ?? activeList[index]);
-  const { data: evidence, notice } = useInboxContext(todo, loadWorkContext);
+  const { data: evidence, notice } = useInboxContext(
+    todo && isWorkflowApproval(todo) ? undefined : todo,
+    loadWorkContext,
+  );
   const work = todo && works.get(todo.workId);
   const teamId = todo?.teamId ?? selected?.teamId;
   const links = teamId && governanceForTeam?.(teamId);
@@ -655,7 +680,7 @@ export function TodoInboxPage({
         return;
       }
       if (conflict || busy) return;
-      if (todo && !isExperimentReview(todo) && allowed(todo) && (!narrow || detail)) {
+      if (todo && !isExperimentReview(todo) && !isWorkflowApproval(todo) && allowed(todo) && (!narrow || detail)) {
         if (key === 'r') {
           e.preventDefault();
           recommend();
@@ -1257,7 +1282,55 @@ export function TodoInboxPage({
                     )}
                   </section>
                 )}
-                {isPending && isExperimentReview(todo) ? (
+                {isPending && isWorkflowApproval(todo) ? (
+                  <section className="ib-choice">
+                    <strong>工作流审批</strong>
+                    {allowed(todo) ? (
+                      <>
+                        {todo.decisionCard.approvalFormSchema?.map((field) => {
+                          const value = draft.fields?.[field.key] ?? '';
+                          const set = (text: string) => update({ fields: { ...draft.fields, [field.key]: text } });
+                          return (
+                            <div className="ib-line" key={field.key}>
+                              <span>
+                                {field.label}
+                                {field.required ? '（必填）' : ''}
+                              </span>
+                              {field.type === 'select' || field.type === 'boolean' ? (
+                                <Select aria-label={field.label} value={value} onValueChange={set} disabled={busy}>
+                                  <option value="">请选择</option>
+                                  {(field.type === 'boolean' ? ['true', 'false'] : field.options)?.map((v) => (
+                                    <option key={v} value={v}>
+                                      {field.type === 'boolean' ? (v === 'true' ? '是' : '否') : v}
+                                    </option>
+                                  ))}
+                                </Select>
+                              ) : (
+                                <Input
+                                  type={field.type === 'number' ? 'number' : 'text'}
+                                  aria-label={field.label}
+                                  value={value}
+                                  maxLength={4000}
+                                  onChange={(ev) => set(ev.target.value)}
+                                  disabled={busy}
+                                />
+                              )}
+                            </div>
+                          );
+                        })}
+                        <Button
+                          variant="primary"
+                          disabled={busy || !approvalData(todo, draft.fields)}
+                          onClick={() => void submit(todo, 'approve', '')}
+                        >
+                          提交审批
+                        </Button>
+                      </>
+                    ) : (
+                      <p>等待 {assignees} 审批，你处于只读查看模式。</p>
+                    )}
+                  </section>
+                ) : isPending && isExperimentReview(todo) ? (
                   <section className="ib-choice">
                     <strong>自动探索人工合入核验</strong>
                     {allowed(todo) ? (

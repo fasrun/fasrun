@@ -2,7 +2,7 @@
 import { z } from 'zod';
 import { deliveryFailure, canHandleTodo, type CanResolveTodo } from './todo-notification-service.js';
 import { notificationCategories } from '@fasrun/plugin-entry-common';
-import { isFasrunError, toProblemDetails, redactSecrets, redactSecretString } from '@fasrun/contracts-core';
+import { ErrorCodes, isFasrunError, toProblemDetails, redactSecrets, redactSecretString } from '@fasrun/contracts-core';
 import {
   DOC_CATEGORIES,
   formatDelegatedActorDisplay,
@@ -281,6 +281,7 @@ export function registerEntryTodoNotificationRoutes(
       const params = request.params as { id: string };
       const body = (request.body ?? {}) as {
         channel?: TodoResolutionChannel;
+        formData?: unknown;
         selectedOptionId?: string;
         answerText?: string;
         freeTextAnswer?: string;
@@ -330,6 +331,7 @@ export function registerEntryTodoNotificationRoutes(
       let result;
       try {
         result = await svc.resolveTodo({
+          ...(todo.gateId?.startsWith('workflow-wait:') ? { formData: body.formData } : {}),
           interactiveMember:
             principal.kind === 'member' && !principal.scopes && (body.channel ?? 'workbench') === 'workbench',
           orgId: principal.orgId,
@@ -343,6 +345,12 @@ export function registerEntryTodoNotificationRoutes(
           requestId: String(request.id),
         });
       } catch (error) {
+        if (
+          todo.gateId?.startsWith('workflow-wait:') &&
+          isFasrunError(error) &&
+          error.platformCode === ErrorCodes.VALIDATION_FAILED
+        )
+          return reply.code(422).send({ code: 'workflow.invalid_form' });
         if (!isFasrunError(error) || error.details.problemCode !== 'entry.todo_already_resolved') throw error;
         const name = error.details.resolvedByName;
         const problem = toProblemDetails(error, { reqId: request.id, plugin: 'entry' });

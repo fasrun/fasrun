@@ -1,8 +1,12 @@
-import { checkpointState } from './repository.js';
+import { checkWait, checkpointState } from './repository.js';
 import type { OrgScopedDatabaseService } from '@fasrun/backend-defaults';
 import { newId } from '@fasrun/contracts-core';
-import { WorkflowDefinitionSchema, type WorkflowNodeExecution } from '@fasrun/plugin-workflow-common';
-import { and, eq, desc } from 'drizzle-orm';
+import {
+  ApprovalFormSchema,
+  WorkflowDefinitionSchema,
+  type WorkflowNodeExecution,
+} from '@fasrun/plugin-workflow-common';
+import { and, eq, desc, lte } from 'drizzle-orm';
 import {
   workflowDefinition as d,
   workflowRun as r,
@@ -179,7 +183,8 @@ export function createPostgresWorkflowRepository(db: OrgScopedDatabaseService): 
             .values({
               ...item,
               timeoutAt: new Date(item.timeoutAt),
-              id: newId('wfw'),
+              id: item.id,
+              resumeAt: item.resumeAt ? new Date(item.resumeAt) : null,
               orgId,
               runId: id,
               status: 'waiting',
@@ -204,7 +209,40 @@ export function createPostgresWorkflowRepository(db: OrgScopedDatabaseService): 
           .where(and(eq(w.orgId, org), eq(w.tokenDigest, h)));
         return item ? run(item.run) : undefined;
       }),
-    async claim(org, h, now) {
+    listDueTimerWaits: (org, nowIso, limit) =>
+      db.withOrg(org, async (tx) =>
+        (
+          await tx
+            .select({ id: w.id })
+            .from(w)
+            .innerJoin(r, and(eq(r.orgId, w.orgId), eq(r.id, w.runId)))
+            .where(
+              and(
+                eq(w.orgId, org),
+                eq(r.status, 'waiting'),
+                eq(r.commandState, 'running'),
+                eq(w.status, 'waiting'),
+                eq(w.waitKind, 'timer'),
+                lte(w.resumeAt, new Date(nowIso)),
+              ),
+            )
+            .orderBy(w.resumeAt, w.id)
+            .limit(limit)
+            .for('update', { skipLocked: true })
+        ).map((x) => x.id),
+      ),
+    wait: (org, id) =>
+      db.withOrg(org, async (tx) => {
+        const [row] = await tx
+          .select({ run: r, graph: w.graphState })
+          .from(w)
+          .innerJoin(r, and(eq(w.orgId, r.orgId), eq(w.runId, r.id)))
+          .where(and(eq(w.orgId, org), eq(w.id, id), eq(w.status, 'waiting')));
+        if (!row) return;
+        const wait = Object.values((row.graph as Session).journal).find((j) => j.wait?.id === id)?.wait;
+        return wait ? { run: run(row.run), wait } : undefined;
+      }),
+    async claim(org, h, now, payload) {
       const state = await db.withOrg(org, async (tx) => {
         const match = and(eq(w.orgId, org), eq(w.tokenDigest, h));
         const [item] = await tx.select({ id: w.runId }).from(w).where(match);
@@ -218,6 +256,14 @@ export function createPostgresWorkflowRepository(db: OrgScopedDatabaseService): 
           .from(w)
           .where(and(match, eq(w.status, 'waiting')));
         if (!wait) throw conflict();
+        checkWait(
+          {
+            resumeAt: wait.resumeAt?.toISOString(),
+            formSchema: wait.formSchema ? ApprovalFormSchema.parse(wait.formSchema) : null,
+          },
+          now,
+          payload,
+        );
         const expired = wait.timeoutAt && wait.timeoutAt.getTime() <= now;
         await tx
           .update(r)

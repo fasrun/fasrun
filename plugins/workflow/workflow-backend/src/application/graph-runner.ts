@@ -26,12 +26,23 @@ import { traverse, Stop, type Journal, type Cursor, type Resume } from './traver
 import { requiresPermissions, validateGraph, type Catalogs } from './validate.js';
 import type { Values } from './tainted-variable-pool.js';
 
+import { randomBytes } from 'node:crypto';
+import { vault } from './sealed.js';
+import type { Wait } from '../infrastructure/repository.js';
+import { WorkflowRunTriggerKindSchema, type WorkflowRunTriggerKind } from '@fasrun/plugin-workflow-common';
+export interface AutomationOptions {
+  masterKey?: string | undefined;
+  onHumanWaitIssued?: (run: Run, wait: Pick<Wait, 'id' | 'nodeId' | 'formSchema'>) => Promise<void>;
+  authorizeActor?: (org: string, team: string, actor: string, permissions: string[]) => Promise<boolean>;
+}
 export interface Session {
+  children?: Record<string, WorkflowDefinition>;
   definition: WorkflowDefinition;
   inputs: Values;
   labels: Record<string, DataLabels>;
   started: number;
   deadline: number;
+  suspendedAt?: number;
   steps: number;
   halted?: boolean;
   used: string[];
@@ -39,7 +50,10 @@ export interface Session {
   cursor?: Cursor;
   journal: Record<string, Journal>;
 }
-interface Request {
+export interface GraphRunRequest {
+  triggerKind?: WorkflowRunTriggerKind;
+  authorize?: (permission: string) => Promise<boolean>;
+  pinnedVersions?: Record<string, number>;
   orgId: string;
   actorId: string;
   definition: WorkflowDefinition;
@@ -48,14 +62,53 @@ interface Request {
 }
 type Listener = (event: WorkflowGraphEvent) => void;
 export function createGraphRunner(
-  options: Catalogs & {
-    resolveVariables?: RuntimeVariableResolver | undefined;
-    repository?: WorkflowRepository;
-    now?: () => number;
-  },
+  options: Catalogs &
+    AutomationOptions & {
+      resolveVariables?: RuntimeVariableResolver | undefined;
+      repository?: WorkflowRepository;
+      now?: () => number;
+    },
 ) {
   const repository = options.repository ?? createMemoryWorkflowRepository(),
     now = options.now ?? Date.now;
+  const masterKey = options.masterKey ?? randomBytes(32).toString('hex');
+  async function inspect(org: string, definition: WorkflowDefinition) {
+    const children: Record<string, WorkflowDefinition> = {};
+    const permissions = new Set<string>();
+    const visited = new Set<string>();
+    async function walk(def: WorkflowDefinition, path: string[]) {
+      if (path.length > 3 || path.includes(def.id) || def.teamId !== definition.teamId) throw invalid();
+      const key = [...path, def.id].join('/');
+      if (visited.has(key)) return;
+      if (visited.size >= 500) throw invalid();
+      visited.add(key);
+      validate(def);
+      for (const p of requiresPermissions(def.graph.nodes, options)) permissions.add(p);
+      for (const n of def.graph.nodes)
+        if (n.kind === 'sub_workflow') {
+          let child = children[n.definitionId];
+          if (!child) {
+            const row = await repository.definition(org, n.definitionId);
+            if (
+              !row?.published ||
+              row.status === 'archived' ||
+              row.teamId !== definition.teamId ||
+              row.published.status !== 'published' ||
+              row.published.id !== n.definitionId
+            )
+              throw invalid();
+            child = children[n.definitionId] = row.published;
+          }
+          await walk(child, [...path, def.id]);
+        }
+    }
+    await walk(definition, []);
+    return {
+      children,
+      permissions: [...permissions],
+      versions: Object.fromEntries([definition, ...Object.values(children)].map((d) => [d.id, d.version])),
+    };
+  }
   const listeners = new Set<Listener>();
   const controllers = new Map<string, AbortController>();
   function publish(event: unknown) {
@@ -110,6 +163,7 @@ export function createGraphRunner(
       try {
         result = await traverse({
           ...options,
+          masterKey,
           run,
           state,
           now,
@@ -136,12 +190,26 @@ export function createGraphRunner(
         else {
           const waits =
             run.status === 'waiting' ? Object.values(state.journal).flatMap((j) => (j.wait ? [j.wait] : [])) : [];
+          if (waits.length) state.suspendedAt = now();
           try {
             await repository.settle(run, waits, state);
           } catch (error) {
             if (!waits.length) throw error;
             run.status = 'failed';
             await repository.settle(run, [], state);
+          }
+          if (run.status === 'waiting' && options.onHumanWaitIssued) {
+            const issued = new Set(result!.issued.map((t) => digest(orgId, t)));
+            for (const w of waits)
+              if (w.waitKind === 'human' && issued.has(w.tokenDigest)) {
+                // Approval tokens belong to the assigned todo, never the initiating HTTP caller.
+                result!.issued = result!.issued.filter((t) => digest(orgId, t) !== w.tokenDigest);
+                await options.onHumanWaitIssued(run, {
+                  id: w.id,
+                  nodeId: w.nodeId,
+                  ...(w.formSchema ? { formSchema: w.formSchema } : {}),
+                });
+              }
           }
         }
       }
@@ -152,13 +220,31 @@ export function createGraphRunner(
       controllers.delete(runId);
     }
   }
-  async function start(request: Request, debug?: WorkflowNodeExecution[]) {
+  async function start(request: GraphRunRequest, debug?: WorkflowNodeExecution[]) {
     const definition = WorkflowDefinitionSchema.parse(structuredClone(request.definition));
     if ('orgId' in request.definition && request.definition.orgId !== request.orgId) throw missing();
-    validate(definition);
+    const { children, permissions, versions } = await inspect(request.orgId, definition);
+    if (request.pinnedVersions && JSON.stringify(versions) !== JSON.stringify(request.pinnedVersions)) throw conflict();
+    const parentPermissions = requiresPermissions(definition.graph.nodes, options);
+    for (const p of permissions)
+      if (
+        request.authorize
+          ? !(await request.authorize(p))
+          : Object.keys(children).length && !parentPermissions.has(p) && !options.authorizeActor
+      )
+        throw invalid();
+    if (
+      options.authorizeActor &&
+      !request.authorize &&
+      !debug &&
+      !(await options.authorizeActor(request.orgId, definition.teamId, request.actorId, permissions))
+    )
+      throw invalid();
+
     if (!debug && definition.status !== 'published') throw invalid();
     const started = now();
     const state: Session = {
+      children,
       definition,
       inputs: structuredClone(request.inputs ?? {}),
       labels: structuredClone(request.labels ?? {}),
@@ -175,11 +261,11 @@ export function createGraphRunner(
       definitionId: definition.id,
       definitionVersion: definition.version,
       status: 'running',
-      triggerKind: 'manual',
+      triggerKind: WorkflowRunTriggerKindSchema.parse(request.triggerKind ?? 'manual'),
       commandState: 'running',
       createdBy: request.actorId,
       durationMs: 0,
-      summary: { steps: 0, permissions: Array.from(requiresPermissions(definition.graph.nodes, options)) },
+      summary: { steps: 0, permissions },
     };
     if (!debug) await repository.create(run);
     return { run: structuredClone(run), completion: drive(run, state, undefined, debug) };
@@ -189,9 +275,40 @@ export function createGraphRunner(
     const hash = digest(org, token);
     const run = await repository.lookup(org, hash);
     if (!run) throw missing();
-    const state = await repository.claim(org, hash, now());
+    if (
+      options.authorizeActor &&
+      !(await options.authorizeActor(org, run.teamId, run.createdBy, run.summary.permissions))
+    )
+      throw invalid();
+    const state = await repository.claim(org, hash, now(), payload);
+    if (state.suspendedAt !== undefined) state.deadline += Math.max(0, now() - state.suspendedAt);
     run.status = 'running';
     return drive(run, state, { token, payload, actorId });
+  }
+  async function resumeCheckpoint(
+    org: string,
+    id: string,
+    kind: 'timer' | 'human',
+    payload: unknown,
+    actorId: string,
+    runId?: string,
+  ) {
+    const item = await repository.wait(org, id);
+    if (!item?.wait.sealedToken || item.wait.waitKind !== kind || (runId && item.run.id !== runId)) throw missing();
+    const token = vault(masterKey, org + ':' + id, 'wait').open(item.wait.sealedToken);
+    return resumeWait(org, token, payload, actorId);
+  }
+  async function wakeDueTimers(org: string) {
+    const ids = await repository.listDueTimerWaits(org, new Date(now()).toISOString(), 100);
+    let count = 0;
+    for (const id of ids)
+      try {
+        await resumeCheckpoint(org, id, 'timer', {}, 'timer');
+        count++;
+      } catch {
+        /* Another replica may already have claimed this checkpoint. */
+      }
+    return count;
   }
   async function sendCommand(org: string, id: string, raw: WorkflowCommand, actorId: string) {
     const c = WorkflowCommandSchema.parse(raw);
@@ -271,10 +388,13 @@ export function createGraphRunner(
     repository,
     validate,
     start,
-    async run(request: Request) {
+    async run(request: GraphRunRequest) {
       return (await start(request)).completion;
     },
     resumeWait,
+    inspect,
+    resumeCheckpoint,
+    wakeDueTimers,
     sendCommand,
     debugSingleNode,
     subscribeEvents(listener: Listener) {
