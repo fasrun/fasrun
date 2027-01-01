@@ -1510,6 +1510,101 @@ describe('DS-2 configuration and primitives', () => {
       vi.useRealTimers();
     }
   });
+  it('positions click hints in a custom container and dismisses outside without losing existing descriptions', () => {
+    const host = document.createElement('div');
+    document.body.append(host);
+    const { container, unmount } = renderElement(
+      <Tooltip
+        trigger="click"
+        placement="rightBottom"
+        title="  访问权限  "
+        description="仅限管理员"
+        overlayClassName="hint"
+        getPopupContainer={() => host}
+      >
+        <Button aria-describedby="extra">说明</Button>
+      </Tooltip>,
+    );
+    try {
+      const button = container.querySelector('button')!;
+      act(() => button.click());
+      const hint = host.querySelector<HTMLElement>('.hint[role=tooltip]')!;
+      expect(hint.dataset.placement).toBe('rightBottom');
+      expect(hint.textContent).toBe('访问权限仅限管理员');
+      expect(button.getAttribute('aria-describedby')).toBe('extra ' + hint.id);
+      act(() => {
+        document.body.dispatchEvent(new Event('pointerdown', { bubbles: true }));
+      });
+      expect(host.querySelector('[role=tooltip]')).toBeNull();
+      expect(button.getAttribute('aria-describedby')).toBe('extra');
+    } finally {
+      unmount();
+      host.remove();
+    }
+  });
+  it('mounts an initially open tooltip in the configured container before positioning it', () => {
+    const host = document.createElement('div');
+    document.body.append(host);
+    const { container, unmount } = renderElement(
+      <FasrunConfigProvider theme="light" getPopupContainer={() => host}>
+        <Tooltip defaultOpen title="帮助" placement="topRight">
+          <Button>操作</Button>
+        </Tooltip>
+      </FasrunConfigProvider>,
+    );
+    try {
+      const hint = host.querySelector<HTMLElement>('[role=tooltip]')!;
+      expect(hint.dataset.side).toBeTruthy();
+      expect(container.querySelector('button')?.getAttribute('aria-describedby')).toBe(hint.id);
+    } finally {
+      unmount();
+      host.remove();
+    }
+  });
+  it('respects enter and leave delays, ignores blank tips and supports disabled button focus', () => {
+    vi.useFakeTimers();
+    const { container, unmount } = renderElement(
+      <>
+        <Tooltip title="   " defaultOpen>
+          <Button>空</Button>
+        </Tooltip>
+        <Tooltip title="未授权" mouseEnterDelay={0.2} mouseLeaveDelay={0.3} delay={0}>
+          <Button disabled>提交</Button>
+        </Tooltip>
+      </>,
+    );
+    try {
+      const anchor = container.querySelector<HTMLElement>('.fr-tooltip-anchor[tabindex="0"]')!;
+      const hint = () => container.querySelector('[role=tooltip]');
+      act(() => {
+        anchor.dispatchEvent(new MouseEvent('mouseover', { bubbles: true }));
+      });
+      act(() => {
+        vi.advanceTimersByTime(199);
+      });
+      expect(hint()).toBeNull();
+      act(() => {
+        vi.advanceTimersByTime(1);
+      });
+      expect(hint()?.textContent).toBe('未授权');
+      act(() => {
+        anchor.dispatchEvent(new MouseEvent('mouseout', { bubbles: true }));
+      });
+      act(() => {
+        vi.advanceTimersByTime(299);
+      });
+      expect(hint()).toBeTruthy();
+      act(() => {
+        vi.advanceTimersByTime(1);
+      });
+      expect(hint()).toBeNull();
+      act(() => anchor.focus());
+      expect(anchor.getAttribute('aria-describedby')).toBe(hint()?.id);
+    } finally {
+      unmount();
+      vi.useRealTimers();
+    }
+  });
   it('honors controlled tooltip state on hover', () => {
     const change = vi.fn();
     const { container, unmount } = renderElement(

@@ -1,16 +1,41 @@
-import { cloneElement, isValidElement, useEffect, useId, useRef, useState, type ReactNode } from 'react';
-import { useFloatingPanel, type Placement } from './useFloatingPanel.js';
+import {
+  cloneElement,
+  isValidElement,
+  useEffect,
+  useId,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type CSSProperties,
+  type ReactNode,
+} from 'react';
+import { createPortal } from 'react-dom';
+import { useFasrunConfig } from './ConfigProvider.js';
+import { useFloatingPanel, type FloatingPlacement } from './useFloatingPanel.js';
 
+type TooltipTrigger = 'hover' | 'focus' | 'click';
 export interface TooltipProps {
   children: ReactNode;
   content?: ReactNode;
   title?: ReactNode;
   description?: ReactNode;
   className?: string;
+  style?: CSSProperties;
   defaultOpen?: boolean;
   enterable?: boolean;
-  placement?: Placement;
+  placement?: FloatingPlacement;
+  trigger?: TooltipTrigger | readonly TooltipTrigger[];
+  /** Legacy delay in milliseconds. Mouse-specific delays are in seconds. */
   delay?: number;
+  mouseEnterDelay?: number;
+  mouseLeaveDelay?: number;
+  arrowPointAtCenter?: boolean;
+  autoAdjustOverflow?: boolean;
+  overlayClassName?: string;
+  overlayStyle?: CSSProperties;
+  overlayInnerStyle?: CSSProperties;
+  getPopupContainer?: (trigger: HTMLElement) => HTMLElement;
+  zIndex?: number;
   open?: boolean;
   onOpenChange?: (open: boolean) => void;
 }
@@ -19,87 +44,134 @@ export function Tooltip({
   title,
   description,
   className,
+  style,
   defaultOpen = false,
   enterable = true,
   content = title,
   placement = 'top',
-  delay = 300,
+  trigger = ['hover', 'focus'],
+  delay = 100,
+  mouseEnterDelay,
+  mouseLeaveDelay = 0.1,
+  autoAdjustOverflow = true,
+  arrowPointAtCenter = false,
+  overlayClassName,
+  overlayStyle,
+  overlayInnerStyle,
+  zIndex,
+  getPopupContainer,
   open,
   onOpenChange,
 }: TooltipProps) {
   const id = useId();
+  const config = useFasrunConfig();
   const [shown, setShown] = useState(defaultOpen);
-  const visible = open ?? shown;
-  const { anchor, panel } = useFloatingPanel(visible, placement);
+  const label = typeof content === 'string' ? content.trim() : content;
+  const hasContent = [label, description].some((v) => v != null && typeof v !== 'boolean' && v !== '');
+  const visible = hasContent && (open ?? shown);
+  const resolveContainer = getPopupContainer ?? config.getPopupContainer;
+  const [container, setContainer] = useState<HTMLElement>();
+  const ready = visible && (!resolveContainer || !!container);
+  const { anchor, panel } = useFloatingPanel(ready, placement, false, autoAdjustOverflow, arrowPointAtCenter);
+  useLayoutEffect(() => {
+    setContainer(visible && anchor.current ? resolveContainer?.(anchor.current) : undefined);
+  }, [visible, resolveContainer, anchor]);
   const timer = useRef<number | undefined>(undefined);
   const hovered = useRef(false),
     focused = useRef(false);
+  const click = trigger.includes('click');
   function request(next: boolean, ms = 0) {
     window.clearTimeout(timer.current);
+    if (!hasContent || next === visible) return;
     const apply = () => {
-      setShown(next);
-      if (next !== visible) onOpenChange?.(next);
+      if (open === undefined) setShown(next);
+      onOpenChange?.(next);
     };
     if (ms > 0) timer.current = window.setTimeout(apply, ms);
     else apply();
   }
-  useEffect(() => () => window.clearTimeout(timer.current), []);
+  useEffect(() => () => window.clearTimeout(timer.current), [open, hasContent]);
   useEffect(() => {
     if (!visible) return;
     function escape(e: KeyboardEvent) {
-      if (e.key === 'Escape') {
-        window.clearTimeout(timer.current);
-        setShown(false);
-        onOpenChange?.(false);
-      }
+      if (e.key === 'Escape') request(false);
+    }
+    function outside(e: Event) {
+      if (!anchor.current?.contains(e.target as Node) && !panel.current?.contains(e.target as Node)) request(false);
     }
     document.addEventListener('keydown', escape);
-    return () => document.removeEventListener('keydown', escape);
-  }, [visible, onOpenChange]);
-  const child = isValidElement<{ 'aria-describedby'?: string }>(children);
+    if (click) {
+      document.addEventListener('pointerdown', outside, true);
+      document.addEventListener('focusin', outside, true);
+    }
+    return () => {
+      document.removeEventListener('keydown', escape);
+      document.removeEventListener('pointerdown', outside, true);
+      document.removeEventListener('focusin', outside, true);
+    };
+  }, [visible, open, onOpenChange, click, anchor, panel]);
+
+  const child = isValidElement<{ 'aria-describedby'?: string; disabled?: boolean }>(children);
+  const focusAnchor = !child || children.props.disabled;
+  const hint = ready && (
+    <span
+      className={['fr-tooltip', overlayClassName].filter(Boolean).join(' ')}
+      style={zIndex === undefined ? overlayStyle : { ...overlayStyle, zIndex }}
+      data-enterable={enterable}
+      ref={panel}
+      role="tooltip"
+      id={id}
+      popover="manual"
+      data-placement={placement}
+    >
+      <span className="fr-tooltip-inner" style={overlayInnerStyle}>
+        {label}
+        {description != null && <span className="fr-tooltip-description">{description}</span>}
+      </span>
+    </span>
+  );
   return (
     <span
       className={['fr-tooltip-anchor', className].filter(Boolean).join(' ')}
+      style={style}
       ref={anchor}
-      tabIndex={child ? undefined : 0}
-      aria-describedby={!child && visible ? id : undefined}
+      tabIndex={focusAnchor && hasContent ? 0 : undefined}
+      aria-describedby={focusAnchor && visible ? id : undefined}
+      onClick={(event) => {
+        if (click && !panel.current?.contains(event.target as Node)) request(!visible);
+      }}
+      onKeyDown={(event) => {
+        if (event.key === 'Escape') window.clearTimeout(timer.current);
+        if (click && event.target === event.currentTarget && ['Enter', ' '].includes(event.key)) {
+          event.preventDefault();
+          request(!visible);
+        }
+      }}
       onMouseEnter={() => {
+        if (!trigger.includes('hover')) return;
         hovered.current = true;
-        window.clearTimeout(timer.current);
-        if (!visible) request(true, delay);
+        request(true, mouseEnterDelay === undefined ? delay : mouseEnterDelay * 1000);
       }}
       onMouseLeave={() => {
         hovered.current = false;
-        if (!focused.current) request(false, 80);
+        if (trigger.includes('hover') && !focused.current) request(false, mouseLeaveDelay * 1000);
       }}
       onFocus={() => {
+        if (!trigger.includes('focus')) return;
         focused.current = true;
         request(true, delay);
       }}
       onBlur={() => {
         focused.current = false;
-        if (!hovered.current) request(false);
+        if (trigger.includes('focus') && !hovered.current) request(false);
       }}
     >
-      {child && visible
+      {child && visible && !focusAnchor
         ? cloneElement(children, {
             'aria-describedby': [children.props['aria-describedby'], id].filter(Boolean).join(' '),
           })
         : children}
-      {visible && (
-        <span
-          className="fr-tooltip"
-          data-enterable={enterable}
-          ref={panel}
-          role="tooltip"
-          id={id}
-          popover="manual"
-          data-placement={placement}
-        >
-          {content}
-          {description && <span className="fr-tooltip-description">{description}</span>}
-        </span>
-      )}
+      {container ? createPortal(hint, container) : hint}
     </span>
   );
 }

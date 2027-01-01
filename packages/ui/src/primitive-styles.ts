@@ -18,7 +18,17 @@ export const PRIMITIVE_CSS = `
 @container(max-width:420px){.fr-descriptions>div{--fr-description-column:1/-1}}
 .fr-dropdown,.fr-tooltip-anchor{display:inline-flex;vertical-align:middle}
 .fr-dropdown-menu,.fr-tooltip{position:fixed;inset:auto;margin:0;box-sizing:border-box;z-index:var(--fasrun-z-dropdown);font:var(--fasrun-type-body);border-radius:var(--fasrun-radius);box-shadow:var(--fasrun-shadow-overflow);max-height:calc(100dvh - 12px);overflow:auto}
-.fr-tooltip{max-height:min(500px,calc(100dvh - 12px));max-width:min(400px,calc(100vw - 12px));overflow-wrap:anywhere;background:var(--fasrun-bg-tooltip);color:var(--fasrun-color-text-inverse);border:0;padding:var(--fasrun-space-1) var(--fasrun-space-2);font-size:var(--fasrun-font-size-sm)}
+.fr-tooltip{max-width:min(400px,calc(100vw - 12px));overflow:visible;background:var(--fasrun-bg-tooltip);color:var(--fasrun-color-text-inverse);border:0;padding:0;font-size:var(--fasrun-font-size-xs);font-weight:var(--fasrun-font-weight-medium);line-height:var(--fasrun-line-height-xs)}
+.fr-tooltip-inner{display:block;box-sizing:border-box;overflow:auto;overflow-wrap:anywhere;max-height:min(500px,calc(100dvh - 12px),var(--fr-floating-height,500px));padding:var(--fasrun-space-1) var(--fasrun-space-2);border-radius:inherit}
+.fr-tooltip-description{display:block;opacity:.9;font-weight:var(--fasrun-font-weight-regular)}
+.fr-tooltip[data-enterable=false],.fr-tooltip-anchor>button:disabled{pointer-events:none}
+.fr-tooltip::before{content:'';position:absolute;width:8px;height:8px;background:inherit;transform:rotate(45deg);pointer-events:none}
+.fr-tooltip:is([data-side=top],[data-side=bottom])::before{left:calc(var(--fr-arrow-offset) - 4px)}
+.fr-tooltip:is([data-side=left],[data-side=right])::before{top:calc(var(--fr-arrow-offset) - 4px)}
+.fr-tooltip[data-side=top]::before{bottom:-4px}
+.fr-tooltip[data-side=bottom]::before{top:-4px}
+.fr-tooltip[data-side=left]::before{right:-4px}
+.fr-tooltip[data-side=right]::before{left:-4px}
 .fr-dropdown-menu{min-width:min(144px,90vw);max-width:calc(100vw - 12px);padding:var(--fasrun-space-1);background:var(--fasrun-bg-surface);color:var(--fasrun-color-text-primary);border:1px solid var(--fasrun-border-default)}
 .fr-dropdown-menu [role=separator]{display:block;margin-block:var(--fasrun-space-1);border-top:1px solid var(--fasrun-border-default)}
 .fr-dropdown-menu>small{display:block;max-width:220px;white-space:normal;padding:var(--fasrun-space-2);font-size:var(--fasrun-font-size-xs);color:var(--fasrun-color-text-secondary);border-top:1px solid var(--fasrun-border-subtle)}

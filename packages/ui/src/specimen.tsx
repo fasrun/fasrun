@@ -3,6 +3,7 @@ import { SpecimenCard } from './SpecimenCard.js';
 import { PageHeader, Empty, Descriptions } from './Primitives.js';
 import { FasrunConfigProvider, useFasrunConfig } from './ConfigProvider.js';
 import { Dropdown } from './Dropdown.js';
+import { Space } from './Content.js';
 import { Tooltip } from './Tooltip.js';
 import { FolderOpen, RotateCcw } from 'lucide-react';
 import { controlHeights } from './token-source.js';
@@ -129,6 +130,35 @@ export function UiSpecimenPage({ initialTheme = 'light', embedded = false }: UiS
         <div style={{ display: 'grid', gap: 'var(--fasrun-space-4)', marginTop: 'var(--fasrun-space-4)' }}>
           <TokenSamples tokens={activeTokens} />
           <PrimitiveSamples />
+          <SpecimenCard names={['Tooltip']} title="文字提示" testId="specimen-tooltip">
+            <Space wrap size="m">
+              <Tooltip title="查看最近一次成功备份的时间">
+                <Button>悬停或聚焦</Button>
+              </Tooltip>
+              <Tooltip
+                placement="bottomLeft"
+                trigger="click"
+                title="只读访问"
+                description="可以查看记录，无法修改配置。"
+              >
+                <Button>点击查看说明</Button>
+              </Tooltip>
+              <Tooltip placement="right" title="请先完成版本验收">
+                <Button disabled>放行版本</Button>
+              </Tooltip>
+              <Tooltip
+                title="历史记录"
+                description={Array.from({ length: 30 }, (_, i) => (
+                  <span key={i}>
+                    第 {i + 1} 次巡检 · 备份与恢复检查通过
+                    <br />
+                  </span>
+                ))}
+              >
+                <Button>长内容滚动</Button>
+              </Tooltip>
+            </Space>
+          </SpecimenCard>
           <SpecimenCard
             names={['WorkStatusBadge']}
             title="工作状态徽标（17 种）"
@@ -572,7 +602,7 @@ function PrimitiveSamples() {
   const [selected, select] = useState(false);
   return (
     <SpecimenCard
-      names={['ConfigProvider', 'Dropdown', 'Tooltip', 'Empty', 'Descriptions']}
+      names={['ConfigProvider', 'Dropdown', 'Empty', 'Descriptions']}
       testId="specimen-primitives"
       title="基础组件"
       actions={

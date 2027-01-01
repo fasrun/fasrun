@@ -61,8 +61,6 @@ a.fr-btn{text-decoration:none}
 .fr-card[data-hover="2"]:hover{box-shadow:var(--fasrun-shadow-sm)}
 .fr-card[data-hover="3"]:hover{box-shadow:var(--fasrun-shadow-md)}
 .fr-card[data-hover="4"]:hover{box-shadow:var(--fasrun-shadow-lg)}
-.fr-tooltip-description{display:block;opacity:.9}
-.fr-tooltip[data-enterable=false]{pointer-events:none}
 .fr-empty{overflow-wrap:anywhere}
 .fr-loading-wrap{position:relative}
 .fr-loading-wrap[aria-busy=true]>div{opacity:var(--fasrun-opacity-loading)}
