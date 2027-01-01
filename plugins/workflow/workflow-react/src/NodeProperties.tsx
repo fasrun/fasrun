@@ -122,6 +122,42 @@ function Mapping({
     </fieldset>
   );
 }
+function splitOptions(text: string) {
+  return text
+    .split('\n')
+    .map((s) => s.trim())
+    .filter(Boolean);
+}
+// Keep line breaks during editing while exposing only normalized, non-empty options to the graph.
+function ApprovalOptions({ options, set }: { options: string[]; set: (values: string[]) => void }) {
+  const [text, edit] = useState(options.join('\n'));
+  return (
+    <Textarea
+      value={splitOptions(text).join('\n') === options.join('\n') ? text : options.join('\n')}
+      onChange={(e) => {
+        edit(e.target.value);
+        set(splitOptions(e.target.value));
+      }}
+    />
+  );
+}
+function LimitInput({ value, max, set }: { value: number | undefined; max: number; set: (n: number) => void }) {
+  const [empty, clear] = useState(false);
+  return (
+    <Input
+      type="number"
+      min={1}
+      max={max}
+      value={empty ? '' : (value ?? '')}
+      onBlur={() => clear(false)}
+      onChange={(e) => {
+        const raw = e.target.value;
+        clear(!raw);
+        if (raw) set(Number(raw));
+      }}
+    />
+  );
+}
 function ApprovalFields({ fields, set }: { fields: ApprovalForm; set: (fields: ApprovalForm) => void }) {
   return (
     <fieldset className="wfs-form">
@@ -152,10 +188,7 @@ function ApprovalFields({ fields, set }: { fields: ApprovalForm; set: (fields: A
             {f.type === 'select' && (
               <label>
                 选项（每行一项）
-                <Textarea
-                  value={f.options?.join('\n') ?? ''}
-                  onChange={(e) => patch({ options: e.target.value.split('\n') })}
-                />
+                <ApprovalOptions options={f.options ?? []} set={(options) => patch({ options })} />
               </label>
             )}
             <Checkbox checked={f.required} onChange={(e) => patch({ required: e.target.checked })}>
@@ -169,9 +202,12 @@ function ApprovalFields({ fields, set }: { fields: ApprovalForm; set: (fields: A
       })}
       <Button
         disabled={fields.length >= 16}
-        onClick={() =>
-          set([...fields, { key: 'field' + (fields.length + 1), label: '审批意见', type: 'string', required: true }])
-        }
+        onClick={() => {
+          const keys = new Set(fields.map((f) => f.key));
+          let next = 1;
+          while (keys.has('field' + next)) next++;
+          set([...fields, { key: 'field' + next, label: '审批意见', type: 'string', required: true }]);
+        }}
       >
         添加审批字段
       </Button>
@@ -418,13 +454,7 @@ export function NodeProperties({
               {n.resumeAt === undefined ? (
                 <label>
                   延迟秒数
-                  <Input
-                    type="number"
-                    min={1}
-                    max={604800}
-                    value={n.delaySec ?? ''}
-                    onChange={(e) => set({ ...n, delaySec: Number(e.target.value) })}
-                  />
+                  <LimitInput max={604800} value={n.delaySec} set={(delaySec) => set({ ...n, delaySec })} />
                 </label>
               ) : (
                 <label>
@@ -524,13 +554,7 @@ export function NodeProperties({
         <>
           <label>
             最大循环次数
-            <Input
-              type="number"
-              min={1}
-              max={50}
-              value={n.maxIterations}
-              onChange={(e) => set({ ...n, maxIterations: Number(e.target.value) })}
-            />
+            <LimitInput max={50} value={n.maxIterations} set={(maxIterations) => set({ ...n, maxIterations })} />
           </label>
           <Mapping
             title="循环变量"

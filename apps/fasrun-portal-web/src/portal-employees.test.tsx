@@ -43,10 +43,10 @@ const person = {
   version: 2,
   id,
 };
-async function setup(scope: string) {
+async function setup(scope: string, settings: object = {}) {
   const api = {
     ...portalApi,
-    personaSettings: vi.fn().mockResolvedValue({}),
+    personaSettings: vi.fn().mockResolvedValue(settings),
     employees: vi.fn().mockResolvedValue([person]),
     saveEmployee: vi.fn().mockResolvedValue(person),
     deleteEmployee: vi.fn(),
@@ -109,4 +109,33 @@ it('manages employees, locks write skills to Ask and clears removed skill refere
   await click('删除');
   await click('确认');
   expect(api.deleteEmployee).toHaveBeenCalledWith(id);
+});
+
+it('cancels settings initialization on unmount and refuses incomplete model pairs', async () => {
+  const api = await setup('organization');
+  const signal = api.personaSettings.mock.calls[0]?.[2] as AbortSignal;
+  fill(el.querySelector<HTMLInputElement>('input[name="spec_reviewer.provider"]')!, 'gateway');
+  await click('保存分身设置');
+  expect(el.textContent).toContain('模型提供方与模型 ID 需成对填写');
+  expect(api.personaSettings).toHaveBeenCalledOnce();
+  act(() => root.render(null));
+  expect(signal.aborted).toBe(true);
+});
+it('reports the invalid shortcut field before saving team settings', async () => {
+  const api = await setup('team', {
+    spec_reviewer: { shortcutTasks: [{ id: 'quick', label: '任务', prompt: '提示词', pages: ['invalid'] }] },
+  });
+  await click('保存分身设置');
+  expect(el.textContent).toContain('第 1 个快捷任务的适用页面必须以单个 / 开头');
+  expect(api.personaSettings).toHaveBeenCalledOnce();
+});
+it('removes stale document bindings without losing visible ones', async () => {
+  const api = await setup('team', { spec_reviewer: { knowledgeDocumentIds: ['doc1', 'gone'] } });
+  expect(el.textContent).toContain('已删除文档');
+  await click('移除已删除文档 gone');
+  expect(el.textContent).not.toContain('已删除文档');
+  await click('保存分身设置');
+  expect(api.personaSettings.mock.calls.at(-1)?.[1]).toMatchObject({
+    spec_reviewer: { knowledgeDocumentIds: ['doc1'] },
+  });
 });

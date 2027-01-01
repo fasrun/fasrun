@@ -8,7 +8,23 @@ import { Constraints, Guidelines, Templates } from './KnowledgePanels.js';
 import { WorkflowMatchSimulator } from './WorkflowMatchSimulator.js';
 import { Chain, FlowDetail, FlowEditor, Processes, processGroups } from './Processes.js';
 import { Find, Sheet, Source } from './KnowledgeControls.js';
+const KnowledgeDocumentId = createContext<string | null>(null);
 export const KnowledgeSection = createContext<'workflow' | 'library' | undefined>(undefined);
+export function KnowledgeRouteProvider({
+  section,
+  documentId,
+  children,
+}: {
+  section: 'workflow' | 'library' | undefined;
+  documentId: string | null;
+  children: React.ReactNode;
+}) {
+  return (
+    <KnowledgeSection.Provider value={section}>
+      <KnowledgeDocumentId.Provider value={documentId}>{children}</KnowledgeDocumentId.Provider>
+    </KnowledgeSection.Provider>
+  );
+}
 export interface KnowledgeAndProcessesPageProps {
   readonly teamFilter?: React.ReactNode;
   readonly onOpenWork?: (workId: string) => void;
@@ -283,11 +299,12 @@ export function KnowledgeAndProcessesPage({
   loadWorkKey,
 }: KnowledgeAndProcessesPageProps) {
   const section = useContext(KnowledgeSection);
-  const [active, tab] = useState(section === 'library' ? 'fasfile' : 'processes'),
+  const documentId = useContext(KnowledgeDocumentId);
+  const [active, tab] = useState(section === 'library' ? 'guidelines' : 'processes'),
     [expanded, toggle] = useState(false);
   useEffect(() => {
-    tab(section === 'library' ? 'fasfile' : 'processes');
-  }, [section]);
+    tab(section === 'library' ? 'guidelines' : 'processes');
+  }, [section, documentId]);
   const [queries, setQueries] = useState<Record<string, string>>({});
   const [sort, order] = useState('usage');
   const [processFilter, setProcessFilter] = useState('all');
@@ -381,6 +398,8 @@ export function KnowledgeAndProcessesPage({
       placeholder: '搜索组织规范名称或条款…',
       panel: (
         <Guidelines
+          key={documentId}
+          documentId={documentId}
           q={queries['guidelines'] ?? ''}
           creating={creatingRule}
           onClose={() => createRule(false)}

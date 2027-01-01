@@ -116,7 +116,7 @@ import {
   type WorkFeedbackRecord,
 } from '@fasrun/plugin-insight-web';
 import {
-  KnowledgeSection,
+  KnowledgeRouteProvider,
   createKnowledgeWebPlugin,
   XINGHE_FASFILE_CACHES,
   XINGHE_ORG_GUIDELINES,
@@ -752,14 +752,16 @@ function Workspace({
 
   const isMobile = mobileViewport ?? windowMobile;
   const toolbar = admin ? 'none' : toolbarFor(currentPath);
-  const section =
+  const knowledgeQuery =
     currentPath === '/knowledge'
-      ? new URLSearchParams(
-          syncBrowserUrl && typeof window !== 'undefined' ? window.location.search : destinationQuery,
-        ).get('tab') === 'library'
-        ? 'library'
-        : 'workflow'
+      ? new URLSearchParams(syncBrowserUrl && typeof window !== 'undefined' ? window.location.search : destinationQuery)
       : undefined;
+  const documentId = knowledgeQuery?.get('document') ?? null;
+  const section = !knowledgeQuery
+    ? undefined
+    : documentId !== null || ['library', 'guidelines'].includes(knowledgeQuery.get('tab') ?? '')
+      ? 'library'
+      : 'workflow';
   const [workTabsTarget, setWorkTabsTarget] = useState<HTMLElement | null>(null);
   const [toolbarTarget, setToolbarTarget] = useState<HTMLDivElement | null>(null);
   const topbarActions = useRef<HTMLDivElement>(null);
@@ -1196,6 +1198,7 @@ function Workspace({
             'open',
             'todo',
             'template',
+            'document',
             'capability',
             'repo',
             'q',
@@ -2047,8 +2050,14 @@ function Workspace({
   );
   useScopeSync(dataOrgId, live && !platformAdmin && !!pageSession, () => refreshScopeData(true));
   // Scope-only pages deliberately skip the wider admin data loader.
-  const studio = useMemo(() => (center.session ? workflowStudioApi(center.session) : undefined), [center.session]);
-  const settingsApi = useMemo(() => (center.session ? adminApi(center.session) : portalApi), [center.session]);
+  const settingsOrgId = center.session?.apiBacked ? center.session.orgId : undefined;
+  const settingsTeamId = center.session?.teamId ?? null;
+  const scopeClients = useMemo(() => {
+    if (!settingsOrgId) return { studio: undefined, settingsApi: portalApi };
+    const scope = { orgId: settingsOrgId, teamId: settingsTeamId };
+    return { studio: workflowStudioApi(scope), settingsApi: adminApi(scope) };
+  }, [settingsOrgId, settingsTeamId]);
+  const { studio, settingsApi } = scopeClients;
   const configApi = useMemo(
     () =>
       auditOnly && center.session
@@ -2491,7 +2500,7 @@ function Workspace({
         'workflows',
         team ? '团队工作流中心' : '工作流中心',
         'automation.manage',
-        studio && <WorkflowStudio api={studio} teams={center.teams} teamId={team} />,
+        studio && <WorkflowStudio onDirtyChange={markDirty} api={studio} teams={center.teams} teamId={team} />,
       ],
       [
         'variables',
@@ -4022,7 +4031,7 @@ function Workspace({
                     </section>
                   </>
                 ) : (
-                  <KnowledgeSection.Provider key={section} value={section}>
+                  <KnowledgeRouteProvider key={section} section={section} documentId={documentId}>
                     <PageToolbar.Provider
                       value={
                         toolbar === 'library' && toolbarTarget && !scopePending
@@ -4193,7 +4202,7 @@ function Workspace({
                         )}
                       </div>
                     </PageToolbar.Provider>
-                  </KnowledgeSection.Provider>
+                  </KnowledgeRouteProvider>
                 ))}
             </main>
           </div>

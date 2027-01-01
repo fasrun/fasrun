@@ -1783,10 +1783,10 @@ const createPortalApi = (request: ReturnType<typeof scopedRequest>, auditTeam?: 
   personaGuidelines: async (signal: AbortSignal) =>
     (await request<{ items: { id: string; title: string; teamId?: string }[] }>(knowledge + 'guidelines', signal))
       .items,
-  personaSettings: (scope: string, settings?: OrganizationPersonas | TeamPersonas) =>
+  personaSettings: (scope: string, settings?: OrganizationPersonas | TeamPersonas, signal?: AbortSignal) =>
     request<OrganizationPersonas | TeamPersonas>(
       entry + 'assistant/personas/settings/' + encodeURIComponent(scope),
-      undefined,
+      signal,
       settings,
       undefined,
       settings ? 'PUT' : undefined,
@@ -2083,7 +2083,7 @@ export const workbenchApi = (session: Pick<PortalAuthSession, 'orgId' | 'teamId'
       'x-fasrun-workbench-team': session.teamId ?? 'all',
     }),
   );
-export const adminApi = (session: PortalAuthSession, auditTeam = session.teamId) =>
+export const adminApi = (session: Pick<PortalAuthSession, 'orgId' | 'teamId'>, auditTeam = session.teamId) =>
   createPortalApi(configRequest(session), auditTeam);
 export type TenantData = Awaited<ReturnType<typeof portalApi.load>>;
 
@@ -2215,7 +2215,7 @@ export type EmployeeTool = {
   readOnly: boolean;
   requiresSecondApprover?: boolean;
 };
-export function workflowStudioApi(session: PortalAuthSession): WorkflowStudioApi {
+export function workflowStudioApi(session: Pick<PortalAuthSession, 'orgId' | 'teamId'>): WorkflowStudioApi {
   const call = configRequest(session),
     root = '/api/workflow/v1/';
   const path = (kind: string, id: string) => root + kind + '/' + encodeURIComponent(id);
@@ -2236,15 +2236,32 @@ export function workflowStudioApi(session: PortalAuthSession): WorkflowStudioApi
     runs: (s) => list<StudioRun>('runs', s),
     detail: (id, s) => call(path('runs', id), s),
     command: (id, type) => call(path('runs', id) + '/command', undefined, { type }),
-    subscribe(id, refresh) {
+    subscribe(id, refresh, onError) {
       if (typeof EventSource === 'undefined') {
         const timer = setInterval(refresh, 5000);
         return () => clearInterval(timer);
       }
       const events = new EventSource(scopedStreamUrl(path('runs', id) + '/events', session));
-      events.onmessage = refresh;
-      events.onopen = refresh;
-      return () => events.close();
+      let failures = 0;
+      let closed = false;
+      const stop = () => {
+        if (closed) return;
+        closed = true;
+        events.onmessage = null;
+        events.onerror = null;
+        events.close();
+      };
+      events.onmessage = () => {
+        failures = 0;
+        refresh();
+      };
+      events.onerror = () => {
+        // EventSource hides the HTTP status. CLOSED also covers rejected credentials.
+        if (events.readyState !== EventSource.CLOSED && ++failures < 3) return;
+        stop();
+        onError?.('实时连接已断开，请检查登录状态及团队权限后刷新运行。');
+      };
+      return stop;
     },
   };
 }

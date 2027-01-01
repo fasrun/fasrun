@@ -1326,6 +1326,34 @@ it.each([
       });
     if (url.includes('/audit'))
       return reply({ items: [], chainOrgId: org.orgId, nextCursorSeq: null, teams: managed.teams });
+    if (url.endsWith('/workflow/v1/definitions'))
+      return reply({
+        items: [
+          {
+            id: 'wfd_' + '1'.repeat(26),
+            teamId: 'team-a',
+            name: '编排回归',
+            status: 'draft',
+            version: 0,
+            published: null,
+            graph: {
+              nodes: [
+                {
+                  id: 'start',
+                  kind: 'step',
+                  catalogKey: 'workflow.human',
+                  catalogVersion: '1.0.0',
+                  waitKind: 'human',
+                  dependsOn: [],
+                  inputs: {},
+                },
+              ],
+            },
+          },
+        ],
+      });
+    if (url.endsWith('/workflow/v1/catalog/steps'))
+      return reply({ items: [{ key: 'workflow.human', version: '1.0.0', resumable: true }] });
     if (url.includes('/saved-views') && auditor && url.includes('teamId='))
       return Promise.resolve(new Response(null, { status: 403 }));
     return reply({ items: [] });
@@ -1342,6 +1370,19 @@ it.each([
       const defs = calls.find((c) => c.url.endsWith('/workflow/v1/definitions'));
       expect(defs?.headers.get('x-fasrun-surface')).toBe(team ? 'team-admin' : 'org-admin');
       expect(defs?.headers.get('x-fasrun-admin-team-id')).toBe(team ? 'team-a' : null);
+      const requestCount = () => calls.filter((c) => c.url.endsWith('/workflow/v1/definitions')).length;
+      const count = requestCount();
+      act(() =>
+        [...content!.querySelectorAll('button')].find((btn) => btn.textContent?.includes('添加审批字段'))!.click(),
+      );
+      await act(async () => {
+        root.render(
+          <PortalWorkbenchApp initialPath={'/admin/' + page} authSession={{ ...user, scopes: { ...user.scopes } }} />,
+        );
+        await Promise.resolve();
+      });
+      expect(el.textContent).toContain('人工审批表单 · 1/16');
+      expect(requestCount()).toBe(count);
     }
     if (!page.endsWith('audit'))
       expect(calls.filter((c) => /\/(admin-runtime|admin-templates|traces)\b/.test(c.url))).toEqual([]);
@@ -1483,3 +1524,65 @@ it('sends an employee without a conflicting persona and never overrides external
     vi.unstubAllGlobals();
   }
 });
+
+it.each([
+  'tab=library',
+  'tab=guidelines',
+  'document=ogl_01J0XINGHE0000000000000002',
+  'tab=guidelines&document=ogl_01J0XINGHE0000000000000002',
+])('opens knowledge citations in guidelines for %s', async (query) => {
+  const el = document.createElement('div');
+  document.body.append(el);
+  const root = createRoot(el);
+  try {
+    await act(async () => {
+      root.render(<PortalWorkbenchApp initialPath={'/knowledge?' + query} rolePreset="org_admin" />);
+      await Promise.resolve();
+    });
+    expect(el.querySelector('#tab-guidelines')?.getAttribute('aria-selected')).toBe('true');
+    if (query.includes('document='))
+      expect(document.querySelector('[role=dialog]')?.textContent).toContain('凭据隔离与数据库多租户红线');
+  } finally {
+    act(() => root.unmount());
+    el.remove();
+  }
+});
+it.each([0, 2])(
+  'refreshes only on SSE messages and stops after repeated errors or authorization loss (readyState %i)',
+  (state) => {
+    const streams: Stream[] = [];
+    class Stream {
+      static CLOSED = 2;
+      readyState = state;
+      onopen?: () => void;
+      onmessage?: () => void;
+      onerror?: () => void;
+      close = vi.fn();
+      constructor() {
+        streams.push(this);
+      }
+    }
+    vi.stubGlobal('EventSource', Stream);
+    try {
+      const refresh = vi.fn(),
+        fail = vi.fn();
+      const unsubscribe = workflowStudioApi(session).subscribe('run', refresh, fail);
+      const stream = streams[0]!;
+      stream.onopen?.();
+      expect(refresh).not.toHaveBeenCalled();
+      stream.onmessage?.();
+      expect(refresh).toHaveBeenCalledOnce();
+      if (!state) {
+        stream.onerror?.();
+        stream.onerror?.();
+        expect(fail).not.toHaveBeenCalled();
+      }
+      stream.onerror?.();
+      expect(fail).toHaveBeenCalledOnce();
+      expect(stream.close).toHaveBeenCalledOnce();
+      unsubscribe();
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  },
+);

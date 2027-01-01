@@ -127,6 +127,7 @@ function GuidelineDetail({ rule, close, edit }: { rule: Rule; close: () => void;
 }
 
 export function Guidelines({
+  documentId,
   q,
   teams,
   canEditShared = true,
@@ -138,6 +139,7 @@ export function Guidelines({
   onClose,
 }: {
   q: string;
+  documentId: string | null;
   items: Data['guidelines'];
   canEditShared?: boolean;
   currentTeamId?: string | null;
@@ -147,10 +149,11 @@ export function Guidelines({
   creating: boolean;
   onClose: () => void;
 }) {
-  const [selected, open] = useState<Rule>(),
+  const [selectedId, open] = useState<string | null>(documentId),
     [editing, edit] = useState(false),
     [dirty, mark] = useState(false);
   const teamLabel = (id: string) => teamNames?.get(id) ?? teams.find((r) => r.teamId === id)?.teamName ?? id;
+  const selected = items.find((item) => item.id === selectedId);
   const editable = save && (selected?.teamId ? !currentTeamId || currentTeamId === selected.teamId : canEditShared);
   const shown = items.filter((g) =>
     [g.title, g.category, category(g), g.contentMarkdown, policyPath(g)]
@@ -159,7 +162,7 @@ export function Guidelines({
       .includes(q.trim().toLowerCase()),
   );
   function close() {
-    open(undefined);
+    open(null);
     edit(false);
     mark(false);
     onClose();
@@ -190,7 +193,7 @@ export function Guidelines({
           </thead>
           <tbody ref={pager.scroll}>
             {pager.rows.map((g) => (
-              <tr key={g.id} onClick={() => open(g)}>
+              <tr key={g.id} onClick={() => open(g.id)}>
                 <td>
                   <div className="wf-cell">
                     <span className="wf-icon lock">
@@ -216,7 +219,7 @@ export function Guidelines({
                 <td className="wf-sub mono">{g.updatedAt.slice(0, 10)}</td>
                 <td>
                   <div className="row-actions-cell">
-                    <button className="btn btn-secondary btn-xs" onClick={() => open(g)}>
+                    <button className="btn btn-secondary btn-xs" onClick={() => open(g.id)}>
                       查看全文
                     </button>
                   </div>

@@ -138,6 +138,7 @@ export function TriggerPanel({ api, defs, teamId }: Props) {
                 ? t.config.topic
                 : t.config.mode + ' · ' + (t.config.secretFingerprint ?? '')}
           </code>
+          {t.kind === 'webhook' && <code>POST /api/workflow/v1/webhooks/{t.id}</code>}
           <Switch
             aria-label={'启用触发器 ' + t.id}
             checked={t.enabled}
@@ -285,7 +286,14 @@ export function RunHistory({ api, defs, teamId, initialId }: Props & { initialId
         if (run.id !== selected || (teamId && teamId !== run.teamId)) throw Error('运行范围不一致');
         load(run);
         list((old) => old?.map((x) => (x.id === run.id ? run : x)));
-        if (run.status === 'running' || run.status === 'waiting') stop ??= api.subscribe(run.id, () => void refresh());
+        if (run.status === 'running' || run.status === 'waiting')
+          stop ??= api.subscribe(
+            run.id,
+            () => void refresh(),
+            (message) => {
+              if (!ctl.signal.aborted) fail(message);
+            },
+          );
         else stop?.();
       } catch (err) {
         if (!ctl.signal.aborted) fail(message(err));

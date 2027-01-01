@@ -329,7 +329,8 @@ export function createGraphRunner(
     let token: string;
     try {
       token = openWait(org, wait);
-    } catch {
+    } catch (error) {
+      if (error instanceof FasrunError && error.platformCode === ErrorCodes.UPSTREAM_UNAVAILABLE) throw error;
       options.warnWorkflow?.('human_wait_unseal_failed', id);
       await repository.fail(org, runId, id);
       throw conflict();
@@ -367,6 +368,8 @@ export function createGraphRunner(
     return resumeWait(org, openWait(org, item.wait), payload, actorId);
   }
   async function wakeDueTimers(org: string) {
+    // takeDue consumes the checkpoint. Leave it retryable until the key is restored.
+    if (repository.persistent && !options.masterKey) return 0;
     let count = 0;
     for (let n = 0; n < 100; n++) {
       const due = await repository.takeDue(org, now());

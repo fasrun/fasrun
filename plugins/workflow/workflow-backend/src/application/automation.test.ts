@@ -390,3 +390,47 @@ it.each(['timer', 'human'])('returns 503 rather than sealing %s under a volatile
   await app.close();
   await server.close();
 });
+
+it('keeps pending approvals and due timers recoverable across a restart without the master key', async () => {
+  const { app, catalogs, now, tick } = setup();
+  const repository = { ...createMemoryWorkflowRepository(), persistent: true };
+  const fail = vi.spyOn(repository, 'fail');
+  const take = vi.spyOn(repository, 'takeDue');
+  const issued = vi.fn<(run: unknown, wait: { id: string }) => Promise<void>>().mockResolvedValue(undefined);
+  const options = {
+    ...catalogs,
+    repository,
+    now,
+    onHumanWaitIssued: issued,
+    authorizeApproval: () => Promise.resolve(true),
+  };
+  const masterKey = 'stable-test-key';
+  const runner = createGraphRunner({ ...options, masterKey });
+  const start = (kind: 'human' | 'timer') =>
+    runner.run({
+      orgId,
+      actorId,
+      definition: definition([
+        { ...step, inputs: {}, catalogKey: kind, waitKind: kind, ...(kind === 'timer' ? { delaySec: 1 } : {}) },
+      ]),
+    });
+  const human = await start('human');
+  const timer = await start('timer');
+  const waitId = issued.mock.calls[0]![1].id;
+  const noKey = createGraphRunner(options);
+  tick(2000);
+  await expect(noKey.prepareHumanApproval(orgId, waitId, human.run.id, {}, 'other')).rejects.toMatchObject({
+    platformCode: ErrorCodes.UPSTREAM_UNAVAILABLE,
+  });
+  expect(await noKey.wakeDueTimers(orgId)).toBe(0);
+  expect(take).not.toHaveBeenCalled();
+  expect(fail).not.toHaveBeenCalled();
+  for (const { run } of [human, timer]) expect((await repository.run(orgId, run.id))?.status).toBe('waiting');
+  const restored = createGraphRunner({ ...options, masterKey });
+  const claim = await restored.prepareHumanApproval(orgId, waitId, human.run.id, {}, 'other');
+  const resume = await claim(repository);
+  expect((await resume()).run.status).toBe('resolved');
+  expect(await restored.wakeDueTimers(orgId)).toBe(1);
+  expect((await repository.run(orgId, timer.run.id))?.status).toBe('resolved');
+  await app.close();
+});

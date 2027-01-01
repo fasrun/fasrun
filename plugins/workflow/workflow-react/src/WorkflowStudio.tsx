@@ -59,8 +59,9 @@ export interface WorkflowStudioProps {
   api: WorkflowStudioApi;
   teams: readonly StudioTeam[];
   teamId?: string | undefined;
+  onDirtyChange?: (dirty: boolean) => void;
 }
-export function WorkflowStudio({ api, teams, teamId }: WorkflowStudioProps) {
+export function WorkflowStudio({ api, teams, teamId, onDirtyChange }: WorkflowStudioProps) {
   const editor = useRef<HTMLElement>(null);
   const [epoch, resetEditor] = useState(0);
   const [tab, selectTab] = useState('editor');
@@ -73,7 +74,15 @@ export function WorkflowStudio({ api, teams, teamId }: WorkflowStudioProps) {
     [runId, showRun] = useState('');
   const [dialog, open] = useState<'new' | 'debug' | 'run'>(),
     [name, rename] = useState(''),
-    [team, choose] = useState(teamId ?? teams[0]?.teamId ?? '');
+    [chosenTeam, choose] = useState('');
+  const team = teamId ?? (teams.some((t) => t.teamId === chosenTeam) ? chosenTeam : (teams[0]?.teamId ?? ''));
+  const dirty = !!draft;
+  useEffect(() => {
+    if (!dirty) return;
+    onDirtyChange?.(true);
+    return () => onDirtyChange?.(false);
+  }, [dirty, onDirtyChange]);
+
   const [raw, type] = useState('{}'),
     [debug, setDebug] = useState<SingleNodeDebugResult>();
   const [error, fail] = useState(''),
@@ -108,6 +117,9 @@ export function WorkflowStudio({ api, teams, teamId }: WorkflowStudioProps) {
   const childrenDefs = defs.filter(
     (d) => d.id !== current && d.published && d.teamId === def?.teamId && d.status !== 'archived',
   );
+  const unsupportedDebug =
+    node?.kind === 'step' &&
+    steps.find((s) => s.key === node.catalogKey && s.version === node.catalogVersion)?.supportsDryRun === false;
   const archived = def?.status === 'archived';
   const initial = steps.find((s) => s.key === 'workflow.human') ?? steps[0];
   const [nodeName, setNodeName] = useState('');
@@ -244,7 +256,7 @@ export function WorkflowStudio({ api, teams, teamId }: WorkflowStudioProps) {
               刷新
             </Button>
             <Button
-              disabled={busy || !node || archived}
+              disabled={busy || !draft || archived}
               onClick={() => {
                 resetEditor((x) => x + 1);
                 edit(undefined);
@@ -270,9 +282,10 @@ export function WorkflowStudio({ api, teams, teamId }: WorkflowStudioProps) {
             <Button disabled={busy || !def?.published || archived} onClick={() => open('run')}>
               手动试跑
             </Button>
-            <Button disabled={busy || !node || !!draft || archived} onClick={() => open('debug')}>
+            <Button disabled={busy || !node || !!draft || archived || unsupportedDebug} onClick={() => open('debug')}>
               单节点调试
             </Button>
+            {unsupportedDebug && <small>当前步骤版本不支持安全试跑，无法单节点调试。</small>}
             {draft ? (
               <Tag color="yellow">未保存 · 保存后可调试与发布</Tag>
             ) : (

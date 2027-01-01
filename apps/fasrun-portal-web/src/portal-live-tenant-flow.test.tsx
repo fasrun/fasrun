@@ -374,6 +374,19 @@ it.each(['light', 'dark'] as const)(
           proposal = undefined;
           return respond({});
         }
+        if (path.endsWith('/knowledge/v1/guidelines'))
+          return respond({
+            items: [
+              {
+                id: 'guide1',
+                title: '订单交付指南',
+                slug: 'order',
+                category: 'engineering',
+                contentMarkdown: '核对订单的验收标准',
+                updatedAt: '2026-05-30T09:00:00.000Z',
+              },
+            ],
+          });
         if (path.includes('/assistant/')) {
           const owner = { orgId: active.orgId, ownerMemberId: active.user.memberId };
           const conversation = {
@@ -434,7 +447,15 @@ it.each(['light', 'dark'] as const)(
                 role: 'assistant',
                 id: 'reply' + String(body.message),
                 content: '核对订单',
-                sources: [{ label: '订单', url: '/workbench/works/wrk_2' }],
+                sources: [
+                  { label: '订单', url: '/workbench/works/wrk_2' },
+                  {
+                    entityType: 'knowledge',
+                    entityId: 'guide1',
+                    label: '订单交付指南',
+                    url: '/knowledge?tab=guidelines&document=guide1',
+                  },
+                ],
                 pendingActionCard: body.conversationId
                   ? null
                   : {
@@ -1646,6 +1667,13 @@ it.each(['light', 'dark'] as const)(
       draft('查询策略');
       await press(get('assistant-send-btn'));
       expect(followUp).toBe('admin-thread-admin');
+      await press(
+        [...document.querySelectorAll<HTMLElement>('[data-testid="assistant-source-link"]')].find((link) =>
+          link.textContent?.includes('知识引用'),
+        ),
+      );
+      expect(el.querySelector('#tab-guidelines')?.getAttribute('aria-selected')).toBe('true');
+      expect(document.body.textContent).toContain('核对订单的验收标准');
       pending = true;
       assistantReady = false;
 
@@ -1671,6 +1699,8 @@ it.each(['light', 'dark'] as const)(
       await press(el.querySelector('.knowledge-sections button:last-child'));
       expect(el.querySelector('#tab-processes')).toBeNull();
       expect(el.querySelector('.simulate-route')).toBeNull();
+      expect(el.querySelector('#tab-guidelines')?.getAttribute('aria-selected')).toBe('true');
+      await press(el.querySelector('#tab-fasfile'));
       expect(el.querySelector('#tab-fasfile')?.getAttribute('aria-selected')).toBe('true');
       await press(el.querySelector('.open-repo'));
       expect(get('page-repositories')).toBeTruthy();

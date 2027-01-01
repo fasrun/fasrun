@@ -6,7 +6,7 @@ import type {
   ExecutableGraph,
 } from '@fasrun/plugin-workflow-common';
 export type StudioDefinition = WorkflowDefinition & { published: WorkflowDefinition | null };
-export type CatalogStep = { key: string; version: string; resumable: boolean };
+export type CatalogStep = { key: string; version: string; resumable: boolean; supportsDryRun?: boolean };
 export type StudioRun = {
   id: string;
   definitionId: string;
@@ -34,5 +34,5 @@ export interface WorkflowStudioApi {
   runs(signal: AbortSignal): Promise<StudioRun[]>;
   detail(id: string, signal: AbortSignal): Promise<RunDetail>;
   command(id: string, type: 'pause' | 'resume' | 'abort'): Promise<StudioRun>;
-  subscribe(id: string, refresh: () => void): () => void;
+  subscribe(id: string, refresh: () => void, onError?: (message: string) => void): () => void;
 }
