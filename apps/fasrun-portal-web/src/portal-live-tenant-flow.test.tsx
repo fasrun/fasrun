@@ -2426,9 +2426,12 @@ it.each([
   ['/', '.sk-lanes'],
   ['/works', '.sk-rows'],
   ['/works/new', '.sk-form'],
-  ['/todos', '.sk-rows'],
-  ['/repos', '.sk-form'],
-  ['/insights/activity', '.sk-metrics'],
+  ['/todos', '.sk-todos .sk-detail'],
+  ['/repos', '.sk-metrics'],
+  ['/machines', '.sk-tree'],
+  ['/specs', '.sk-tree'],
+  ['/notifications', '.sk-feed'],
+  ['/insights/activity', '.sk-feed'],
 ])('loads %s inside the shell', (path, layout) => {
   vi.stubGlobal(
     'fetch',
@@ -2441,6 +2444,10 @@ it.each([
     const skeleton = el.querySelector('[data-testid="page-skeleton"]');
     expect(skeleton?.classList.contains('fr-skeleton')).toBe(false);
     expect(skeleton?.querySelector(layout)).toBeTruthy();
+    if (path === '/') {
+      expect(skeleton?.querySelector('.sk-metrics')?.childElementCount).toBe(5);
+      expect(skeleton?.querySelector('.sk-lanes')?.getAttribute('data-board')).toBe('false');
+    }
     expect(el.querySelector('.tenant-page')).toBeNull();
   } finally {
     act(() => root.unmount());

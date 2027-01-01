@@ -926,7 +926,7 @@ export function TenantPage(props: Props) {
     }, 30000);
     return () => clearInterval(timer);
   }, [auto, path, refresh]);
-  if (!data && !loadFailed) return <PageSkeleton path={path} />;
+  if (!data && !loadFailed) return <PageSkeleton path={path} orgId={session.orgId} memberId={session.user.memberId} />;
   if (path === '/notifications' && data)
     return (
       <NotificationsPage
