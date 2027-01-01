@@ -1127,10 +1127,27 @@ it('TC-ONB-001 bootstraps isolated tenants, pins GitHub specs and admits direct 
     expect(await request(workOptions)).toMatchObject({
       autopilot: { maxIterationsCap: 3, forceFreezeEvalFiles: true },
     });
+    await request(strategyPath, { autopilot: { maxRunCostUsdCap: 1.5 } });
+    hideUsage = true;
+    try {
+      const reset = await request(strategyPath, { autopilot: {} });
+      expect(reset).toMatchObject({ hasHiddenBudgetOverride: true, policy: { autopilot: { maxIterationsCap: 6 } } });
+      expect(JSON.stringify(reset)).not.toContain('maxRunCostUsdCap');
+      expect(await request(strategyPath)).toMatchObject({ hasHiddenBudgetOverride: true });
+      await request(strategyPath, { autopilot: { maxRunCostUsdCap: 300 } }, memberId, 403);
+      await request(strategyPath, { autopilot: { enabled: true } });
+    } finally {
+      hideUsage = false;
+    }
+    expect((await request<{ autopilotOverrides: unknown }>(strategyPath)).autopilotOverrides).toEqual({
+      enabled: true,
+      maxRunCostUsdCap: 1.5,
+    });
     expect(await request(strategyPath, { autopilot: {} })).toMatchObject({
       autopilotOverrides: {},
       policy: { autopilot: { maxIterationsCap: 6 } },
     });
+    expect((await request<{ autopilotOverrides: unknown }>(strategyPath)).autopilotOverrides).toEqual({});
     expect(await request(workOptions)).toMatchObject({ autopilot: { maxIterationsCap: 6, maxParallelBranchesCap: 2 } });
     await request(
       works,

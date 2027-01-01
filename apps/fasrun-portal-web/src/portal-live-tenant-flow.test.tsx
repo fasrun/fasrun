@@ -1034,6 +1034,7 @@ it.each(['light', 'dark'] as const)(
             nextCursor: null,
           });
         if (path.endsWith('/works')) return respond({ items: works, nextCursor: anotherPage ? 'older' : null });
+        if (path.endsWith('/experiments/by-work/wrk_2')) return new Response('unavailable', { status: 500 });
         if ((path.endsWith('/works/wrk_1') || path.endsWith('/works/wrk_2')) && String(url).includes('context=1'))
           return respond({
             id: path.split('/').at(-1),
@@ -1865,6 +1866,7 @@ it.each(['light', 'dark'] as const)(
       expect(el.querySelectorAll('.wi-side .wi-progress li')).toHaveLength(8);
       await press(el.querySelector<HTMLElement>('.wd-tabs [role=tab]:nth-child(3)'));
       expect(window.location.search).toContain('work=wrk_2&tab=executions');
+      expect(el.textContent).toContain('自动探索记录暂时不可用');
       await press(el.querySelector<HTMLElement>('.wi-run-link'));
       expect(new URLSearchParams(window.location.search).get('run')).toBe('run_1');
       await press(el.querySelector<HTMLElement>('.wd-tabs [role=tab]:nth-child(5)'));

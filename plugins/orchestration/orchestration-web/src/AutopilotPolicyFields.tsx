@@ -69,7 +69,9 @@ export function AutopilotPolicyFields({
                 step={min < 1 ? 0.1 : 1}
                 value={effective[key]}
                 onValueChange={(n) => {
-                  if (n != null) onChange({ [key]: Math.max(min, Math.min(max, n)) });
+                  if (typeof n !== 'number' || !Number.isFinite(n)) return;
+                  const next = key === 'maxRunCostUsdCap' ? n : Math.round(n);
+                  onChange({ [key]: Math.max(min, Math.min(max, next)) });
                 }}
               />
               {base && <small>组织上限 {max}</small>}

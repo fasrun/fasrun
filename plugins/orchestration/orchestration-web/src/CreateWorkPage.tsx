@@ -41,6 +41,7 @@ export interface CreateWorkRepoOption {
 export interface CreateWorkPageProps {
   readonly onPreviewVerification?: PreviewVerification;
   readonly previewError?: string;
+  readonly onPreviewStart?: () => void;
   readonly syncTickets?: (
     id: string,
     repo: string,

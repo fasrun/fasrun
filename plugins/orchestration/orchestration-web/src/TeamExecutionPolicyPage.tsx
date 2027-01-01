@@ -566,10 +566,11 @@ function TeamPolicyEditor({ teamId, canViewTemplates, api, navigate, markDirty, 
                 checked={inherited}
                 onCheckedChange={(yes) =>
                   change('autopilot', {
-                    autopilot: yes ? {} : { ...baseline.autopilot, enabled: baseline.autopilot?.enabled ?? true },
+                    autopilot: yes ? {} : { enabled: baseline.autopilot?.enabled ?? true },
                   })
                 }
               />
+              {data.hasHiddenBudgetOverride && <small>本团队另有预算上限覆写，恢复继承仅重置可见配置。</small>}
               {data.clampedFields?.length ? (
                 <small role="status" className="ep-cap">
                   已按组织上限钳位：{data.clampedFields.join('、')}

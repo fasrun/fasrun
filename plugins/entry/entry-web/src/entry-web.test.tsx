@@ -2354,49 +2354,75 @@ it('recommends a permitted specialist, hides restricted ones and keeps manual ch
   }
 });
 
-it.each(['reviewed', 'reject'])('resolves experiment review via the existing inbox with %s', async (option) => {
-  const state = buildMainOrgState(),
-    actions = buildMockActions();
-  const first = state.todos.find((x) => x.status === 'pending')!;
-  const todo = {
-    ...first,
-    kind: 'code_review' as const,
-    assigneeMemberIds: ['reviewer'],
-    gateId: 'experiment-review:run:1',
-    decisionCard: {
-      ...first.decisionCard,
-      allowFreeTextAnswer: true,
-      options: [
-        { id: 'reviewed', value: 'reviewed', label: '已核验' },
-        { id: 'reject', value: 'rejected', label: '退回' },
-      ],
-    },
-  };
-  const { container, unmount } = renderElement(
-    <TodoInboxPage state={{ ...state, todos: [todo] }} actions={actions} memberId="reviewer" canDecide />,
-  );
-  try {
-    const find = (label: string) => [...container.querySelectorAll('button')].find((el) => el.textContent === label)!;
-    expect(find('退回').disabled).toBe(true);
-    if (option === 'reject') {
-      const el = container.querySelector<HTMLTextAreaElement>('textarea[aria-label="退回理由"]')!;
-      act(() => {
-        Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value')!.set!.call(el, '补充测试');
-        el.dispatchEvent(new Event('input', { bubbles: true }));
-      });
-    }
-    await act(async () => {
-      find(option === 'reject' ? '退回' : '已核验').click();
-      await Promise.resolve();
-    });
-    expect(actions.resolveTodo).toHaveBeenCalledWith(
-      expect.objectContaining({
-        todoId: todo.id,
-        selectedOptionId: option,
-        ...(option === 'reject' ? { freeTextAnswer: '补充测试' } : {}),
-      }),
+it.each(['reviewed', 'reject', 'readonly'])(
+  'resolves experiment review via the existing inbox with %s',
+  async (option) => {
+    const state = buildMainOrgState(),
+      actions = buildMockActions();
+    const first = state.todos.find((x) => x.status === 'pending')!;
+    const todo = {
+      ...first,
+      kind: 'code_review' as const,
+      assigneeMemberIds: ['reviewer'],
+      gateId: 'experiment-review:run:1',
+      assigneeNames: ['林夏'],
+      decisionCard: {
+        ...first.decisionCard,
+        allowFreeTextAnswer: true,
+        options: [
+          { id: 'reviewed', value: 'reviewed', label: '已核验' },
+          { id: 'reject', value: 'rejected', label: '退回' },
+        ],
+      },
+    };
+    const open = vi.fn();
+    const { container, unmount } = renderElement(
+      <TodoInboxPage
+        state={{ ...state, todos: [todo] }}
+        actions={actions}
+        memberId="reviewer"
+        canDecide={option !== 'readonly'}
+        onOpenWork={open}
+      />,
     );
-  } finally {
-    unmount();
-  }
-});
+    try {
+      const find = (label: string) => [...container.querySelectorAll('button')].find((el) => el.textContent === label)!;
+      for (const key of 'ABCD1234r') {
+        const event = new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true });
+        act(() => {
+          document.dispatchEvent(event);
+        });
+        expect(event.defaultPrevented).toBe(false);
+      }
+      expect(actions.resolveTodo).not.toHaveBeenCalled();
+      act(() => find('查看工作详情 ↗').click());
+      expect(open).toHaveBeenCalledWith(todo.workId, 'executions');
+      if (option === 'readonly') {
+        expect(container.textContent).toContain('等待 林夏 核验');
+        expect(find('已核验')).toBeUndefined();
+        return;
+      }
+      expect(find('退回').disabled).toBe(true);
+      if (option === 'reject') {
+        const el = container.querySelector<HTMLTextAreaElement>('textarea[aria-label="退回理由"]')!;
+        act(() => {
+          Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value')!.set!.call(el, '补充测试');
+          el.dispatchEvent(new Event('input', { bubbles: true }));
+        });
+      }
+      await act(async () => {
+        find(option === 'reject' ? '退回' : '已核验').click();
+        await Promise.resolve();
+      });
+      expect(actions.resolveTodo).toHaveBeenCalledWith(
+        expect.objectContaining({
+          todoId: todo.id,
+          selectedOptionId: option,
+          ...(option === 'reject' ? { freeTextAnswer: '补充测试' } : {}),
+        }),
+      );
+    } finally {
+      unmount();
+    }
+  },
+);

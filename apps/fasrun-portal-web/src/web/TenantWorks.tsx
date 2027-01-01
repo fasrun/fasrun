@@ -430,6 +430,9 @@ export function TenantWorks({
   const { onOpenTraces, onOpenMergeRules } = governanceForTeam(detail?.teamId ?? session.teamId);
   const query = new URLSearchParams(!syncBrowserUrl && destinationQuery ? destinationQuery : window.location.search);
   const [previewError, setPreviewError] = useState('');
+  useEffect(() => {
+    if (path !== '/works/new') setPreviewError('');
+  }, [path]);
   const [editRevision, refreshInspector] = useState(0);
   const loadContext = useCallback(
     async (id: string, signal: AbortSignal) => {
@@ -446,7 +449,7 @@ export function TenantWorks({
       // while the detail endpoint still omits the machine. Match only the exact attempt.
       const summary = detail?.id === id ? detail : works.find((w) => w.id === id);
       const experimentReady = experiment.then<Awaited<NonNullable<WorkContext['experimentReady']>>>((result) => {
-        if (result === undefined) return { experimentError: !!summary?.autopilotSummary };
+        if (result === undefined) return { experimentError: true };
         if (
           !result?.run ||
           !Array.isArray(result.attempts) ||
@@ -860,6 +863,7 @@ export function TenantWorks({
     return (
       <WorkWizard
         previewError={previewError}
+        onPreviewStart={() => setPreviewError('')}
         {...props}
         key={JSON.stringify(wizard)}
         inDrawer
@@ -874,7 +878,10 @@ export function TenantWorks({
         {...(wizard ? { seed: wizard } : {})}
         busy={busy}
         onDraftChange={(dirty = false) => onDirtyChange(dirty)}
-        onCancel={() => navigate('/works')}
+        onCancel={() => {
+          setPreviewError('');
+          navigate('/works');
+        }}
         submit={(values, key) =>
           run(async () => {
             setPreviewError('');

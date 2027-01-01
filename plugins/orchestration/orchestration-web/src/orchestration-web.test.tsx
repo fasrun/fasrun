@@ -4308,6 +4308,48 @@ it('filters work by exploration mode, preserving the team selection and opening 
     history.replaceState({}, '', initial);
   }
 });
+it('keeps the execution list visible while the experiment loads and on lookup failure', async () => {
+  const work = {
+    ...buildState().works[0]!,
+    autopilotSummary: {
+      experimentRunId: 'ex',
+      status: 'running' as const,
+      metricName: 'p99',
+      metricUnit: 'ms',
+      baselineMetric: 50,
+      bestMetric: 42,
+      totalAttempts: 1,
+      keptAttempts: 1,
+      pendingHumanMerge: false,
+    },
+  };
+  const pending = Promise.withResolvers<{ experimentError: boolean }>();
+  const { container, unmount } = renderElement(
+    <WorkInspector
+      work={work}
+      initialTab="executions"
+      loadContext={() =>
+        Promise.resolve({ id: work.id, steps: [], runs: [], layers: [], experimentReady: pending.promise })
+      }
+      todos={undefined}
+      decision={undefined}
+      close={vi.fn()}
+    />,
+  );
+  try {
+    await act(async () => {
+      await Promise.resolve();
+    });
+    expect(container.querySelector('[data-in-run="false"]')).toBeTruthy();
+    await act(async () => {
+      pending.resolve({ experimentError: true });
+      await pending.promise;
+    });
+    expect(container.textContent).toContain('自动探索记录暂时不可用');
+  } finally {
+    unmount();
+  }
+});
 it('opens the ratchet inside the execution inspector without a conventional run', async () => {
   const work = buildState().works[0]!;
   const openExperimentTodo = vi.fn();
@@ -4399,13 +4441,35 @@ it('saves organization limits, enforces them in teams and restores inheritance',
       await Promise.resolve();
     });
     expect(admin.container.textContent).not.toContain('单次探索预算上限');
+    const editLimit = (field: string, raw: string, invalid = false) => {
+      const input = admin.container.querySelector<HTMLInputElement>('#ep-' + field)!;
+      act(() => {
+        Reflect.set(HTMLInputElement.prototype, 'value', raw, input);
+        if (invalid) Object.defineProperty(input, 'valueAsNumber', { value: NaN, configurable: true });
+        input.dispatchEvent(new Event('input', { bubbles: true }));
+        if (invalid) Reflect.deleteProperty(input, 'valueAsNumber');
+      });
+      return input.value;
+    };
+    expect(editLimit('maxIterationsCap', '10.6')).toBe('11');
+    expect(editLimit('maxIterationsCap', '13', true)).toBe('11');
+    expect(editLimit('maxParallelBranchesCap', '2.6')).toBe('3');
+    expect(editLimit('maxPerIterationTimeoutSecCap', '29.2')).toBe('30');
     act(() => admin.container.querySelector<HTMLInputElement>('#ep-enabled')!.click());
     await act(async () => {
       await Promise.resolve();
       admin.container.querySelector('form')!.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
     });
     expect(saveOrgExecutionPolicy).toHaveBeenCalledWith(
-      expect.objectContaining({ autopilot: { ...policy.autopilot, enabled: false } }),
+      expect.objectContaining({
+        autopilot: {
+          ...policy.autopilot,
+          enabled: false,
+          maxIterationsCap: 11,
+          maxParallelBranchesCap: 3,
+          maxPerIterationTimeoutSecCap: 30,
+        },
+      }),
     );
   } finally {
     admin.unmount();
@@ -4418,6 +4482,7 @@ it('saves organization limits, enforces them in teams and restores inheritance',
       effectiveTeamMaxConcurrency: 2,
     },
     autopilotOverrides: { maxIterationsCap: 12 },
+    hasHiddenBudgetOverride: true,
     orgBaseline: { ...policy, envTemplates: [], nodeVersionPolicy },
     pendingDecisionLimit: { memberCount: 1, defaultMaxPendingDecisions: 5, maxPendingDecisions: 5 },
     canEditPendingLimit: true,
@@ -4443,6 +4508,13 @@ it('saves organization limits, enforces them in teams and restores inheritance',
     });
     expect(saveExecutionPolicy).toHaveBeenCalledWith('team', { autopilot: {} });
     expect(container.querySelector('#ep-inherit')).toMatchObject({ checked: true });
+    expect(container.textContent).toContain('另有预算上限覆写');
+    expect(container.querySelector('#ep-maxRunCostUsdCap')).toBeNull();
+    act(() => container.querySelector<HTMLInputElement>('#ep-inherit')!.click());
+    await act(async () => {
+      await new Promise((r) => setTimeout(r, 30));
+    });
+    expect(saveExecutionPolicy).toHaveBeenLastCalledWith('team', { autopilot: { enabled: true } });
   } finally {
     unmount();
   }

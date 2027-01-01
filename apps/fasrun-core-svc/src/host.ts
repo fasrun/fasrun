@@ -11311,6 +11311,18 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
         ).length;
         const defaultMaxPendingDecisions = Math.max(1, memberCount) * 5;
         const canEditPendingLimit = scope.automation.includes(teamId);
+        const canViewCost = await allowedInScope(request, 'cost.view', teamId);
+        const projectPolicy = (data: TeamExecutionPolicyResponse) => {
+          if (canViewCost) return data;
+          return applyFieldRedaction(
+            {
+              ...data,
+              hasHiddenBudgetOverride: data.autopilotOverrides?.maxRunCostUsdCap !== undefined,
+              clampedFields: data.clampedFields?.filter((key) => key !== 'autopilot.maxRunCostUsdCap'),
+            },
+            ['cost_money'],
+          );
+        };
         const read = async (
           repo: typeof orchestrationRepository,
           entry: typeof entryRepository,
@@ -11362,8 +11374,7 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
             canEdit,
           };
         };
-        if (method === 'GET')
-          return policyResponse(request, await read(orchestrationRepository, entryRepository), teamId);
+        if (method === 'GET') return projectPolicy(await read(orchestrationRepository, entryRepository));
         if (
           !canEditPendingLimit &&
           (request.body as { maxPendingDecisions?: unknown } | null)?.maxPendingDecisions !== undefined
@@ -11373,6 +11384,8 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
         if (!parsed.success || !Object.keys(parsed.data).length)
           return reply.code(422).send({ message: '请检查并发数、默认优先级、升级分钟数、节点标签和待决定上限' });
         const { maxPendingDecisions, ...changes } = parsed.data;
+        if (!canViewCost && changes.autopilot?.maxRunCostUsdCap !== undefined)
+          return reply.code(403).send({ message: '无权调整团队探索预算上限' });
         const context = { orgId, actorId, requestId: request.id };
         const result = await withOrganizationLock(orchestrationDb, orgId, 'execution-policy', async (db) => {
           const repo = createOrchestrationRepository(db('orchestration'));
@@ -11398,7 +11411,8 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
           )
             return { error: '待决定事项上限不得超过组织硬顶' };
           if (changes.budgetDowngradeExemptP1 && !org.allowP1BudgetExempt) return { error: '组织已禁用 P1 预算豁免' };
-          // An explicitly empty group resets inheritance. Partial edits retain invisible budget overrides.
+          // Empty patches reset only the fields the operator can manage.
+          const hiddenCap = canViewCost ? undefined : before.autopilotOverrides?.maxRunCostUsdCap;
           const overrides =
             changes.autopilot && !Object.keys(changes.autopilot).length
               ? {}
@@ -11410,7 +11424,10 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
             // Persist only explicitly overridden keys so later org changes still flow down.
             const values = {
               ...merged.data,
-              autopilot: Object.fromEntries(Object.entries(autopilot).filter(([k]) => Object.hasOwn(overrides, k))),
+              autopilot: {
+                ...Object.fromEntries(Object.entries(autopilot).filter(([k]) => Object.hasOwn(overrides, k))),
+                ...(hiddenCap === undefined ? {} : { maxRunCostUsdCap: hiddenCap }),
+              },
             };
             await repo.upsertTeamExecutionPolicy({ ...values, orgId, teamId, updatedByMemberId: actorId });
           }
@@ -11435,7 +11452,7 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
         });
         if ('error' in result) return reply.code(422).send({ message: result.error });
         if (changes.teamMaxConcurrency !== undefined) await wakeQueue(orgId);
-        return policyResponse(request, result, teamId);
+        return projectPolicy(result);
       },
     });
   }

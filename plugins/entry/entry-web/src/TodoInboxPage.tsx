@@ -655,7 +655,7 @@ export function TodoInboxPage({
         return;
       }
       if (conflict || busy) return;
-      if (todo && allowed(todo) && (!narrow || detail)) {
+      if (todo && !isExperimentReview(todo) && allowed(todo) && (!narrow || detail)) {
         if (key === 'r') {
           e.preventDefault();
           recommend();
@@ -1288,7 +1288,12 @@ export function TodoInboxPage({
                         </div>
                       </>
                     ) : (
-                      <p>等待指定审查人核验</p>
+                      <p>等待 {assignees} 核验，你处于只读查看模式。</p>
+                    )}
+                    {onOpenWork && (
+                      <Button variant="ghost" onClick={() => onOpenWork(todo.workId, 'executions')}>
+                        查看工作详情 ↗
+                      </Button>
                     )}
                   </section>
                 ) : (

@@ -187,3 +187,84 @@ it('locks required switches, clamps the draft and previews the selected reposito
   for (const text of ['试跑通过', 'pytest', 'test.py', '仅供预览', 'a'.repeat(64)])
     expect(container.textContent).toContain(text);
 });
+
+it('keeps only finite numbers, rounds bounded integers and allows clearing just the target', () => {
+  const onChange = vi.fn();
+  act(() =>
+    root.render(
+      <AutopilotConfigSection
+        value={{ ...config, targetValue: 40 }}
+        policyCeiling={{ maxParallelBranchesCap: 2, maxIterationsCap: 10, maxRunCostUsdCap: 20 }}
+        onChange={onChange}
+        onPreviewVerification={vi.fn()}
+      />,
+    ),
+  );
+  const edit = (label: string, value: string, invalid = false) => {
+    const input = container.querySelector<HTMLInputElement>('input[aria-label="' + label + '"]')!;
+    onChange.mockClear();
+    act(() => {
+      Reflect.set(HTMLInputElement.prototype, 'value', value, input);
+      if (invalid) Object.defineProperty(input, 'valueAsNumber', { value: NaN, configurable: true });
+      input.dispatchEvent(new Event('input', { bubbles: true }));
+      if (invalid) Reflect.deleteProperty(input, 'valueAsNumber');
+    });
+  };
+  for (const label of ['最大轮次', '单轮超时（秒）', '连续未改善早停', '单次预算（USD）', '并行分支', '目标值']) {
+    edit(label, '13', true);
+    expect(onChange).not.toHaveBeenCalled();
+  }
+  edit('最大轮次', '');
+  expect(onChange).not.toHaveBeenCalled();
+  edit('最大轮次', '6.8');
+  expect(onChange.mock.calls[0]?.[0]).toMatchObject({ stopLimits: { maxIterations: 7 } });
+  edit('最大轮次', '100.5');
+  expect(onChange.mock.calls[0]?.[0]).toMatchObject({ stopLimits: { maxIterations: 10 } });
+  edit('单轮超时（秒）', '10');
+  expect(onChange.mock.calls[0]?.[0]).toMatchObject({ stopLimits: { perIterationTimeoutSec: 30 } });
+  edit('连续未改善早停', '2.5');
+  expect(onChange.mock.calls[0]?.[0]).toMatchObject({ stopLimits: { patienceNoImprove: 3 } });
+  edit('单次预算（USD）', '6.3');
+  expect(onChange.mock.calls[0]?.[0]).toMatchObject({ stopLimits: { maxRunCostUsd: 6.3 } });
+  edit('并行分支', '1.2');
+  expect(onChange.mock.calls[0]?.[0]).toMatchObject({ parallelBranches: 1 });
+  edit('并行分支', '5');
+  expect(onChange.mock.calls[0]?.[0]).toMatchObject({ parallelBranches: 2 });
+  edit('目标值', '38.2');
+  expect(onChange.mock.calls[0]?.[0]).toMatchObject({ targetValue: 38.2 });
+  edit('目标值', '');
+  expect(onChange.mock.calls[0]?.[0]).toMatchObject({ targetValue: undefined });
+});
+it('reloads running evidence after closing the drawer and caches only final evidence', async () => {
+  const done = { ...attempts[1]!, diffPatch: null, verifyLog: '最终结果' };
+  const load = vi
+    .fn()
+    .mockResolvedValueOnce({ ...done, status: 'running', verifyLog: '进行中' })
+    .mockResolvedValue(done);
+  act(() => root.render(<AutopilotRatchetView run={run} attempts={attempts} onLoadAttemptDetail={load} />));
+  for (const expected of ['进行中', '最终结果', '最终结果']) {
+    await click('差异与验证日志');
+    expect(document.body.textContent).toContain(expected);
+    await click('关闭#1 · 差异与验证日志');
+  }
+  expect(load).toHaveBeenCalledTimes(2);
+});
+it('clears a rejected promotion error when cancelling the review dialog', async () => {
+  act(() =>
+    root.render(
+      <AutopilotRatchetView
+        canIntervene
+        run={run}
+        attempts={attempts}
+        onPromoteReview={vi.fn().mockRejectedValue(Error())}
+      />,
+    ),
+  );
+  await click('提交人工合入评审');
+  await click('确认提交');
+  expect(document.body.textContent).toContain('操作未完成');
+  await click('取消');
+  expect(document.body.textContent).not.toContain('操作未完成');
+  await click('提交人工合入评审');
+  expect(document.body.textContent).not.toContain('操作未完成');
+});

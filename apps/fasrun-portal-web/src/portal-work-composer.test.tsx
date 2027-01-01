@@ -834,6 +834,7 @@ it.each(['light', 'dark'] as const)(
       processes: [],
     };
     vi.spyOn(portalModule, 'workbenchApi').mockReturnValue(portalApi);
+    const preview = vi.spyOn(portalApi, 'previewVerification').mockRejectedValueOnce(Error('network'));
     const load = vi.spyOn(portalApi, 'load').mockImplementation(vi.fn().mockResolvedValue(data));
     vi.spyOn(portalApi, 'workCreateOptions').mockImplementation((_team, repo) =>
       Promise.resolve({
@@ -994,6 +995,11 @@ it.each(['light', 'dark'] as const)(
         autopilot: { enabled: true, acceptanceCriteria: '测试全绿' },
       });
       expect(document.activeElement).toBe(get('[data-autopilot-preview]'));
+      expect(rootEl.textContent).toContain('请先完成有效试跑预览');
+      await click('[data-autopilot-preview]');
+      expect(preview).toHaveBeenCalledOnce();
+      expect(rootEl.textContent).not.toContain('请先完成有效试跑预览');
+      expect(rootEl.textContent).toContain('试跑失败');
       await render('draft', account, { title: '未提交' });
       await click('.wc-restored button');
       expect((get('#wc-title') as HTMLInputElement).value).toBe('');

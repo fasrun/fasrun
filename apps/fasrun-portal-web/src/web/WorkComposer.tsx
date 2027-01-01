@@ -302,6 +302,7 @@ export function QuickComposer({
             {...optionsFor(data, session, api)}
             inDrawer
             composer="quick"
+            onPreviewStart={() => setError((current) => (current.includes('试跑预览') ? '' : current))}
             seed={initial}
             busy={busy}
             onSubmit={(values) => void submit(values)}

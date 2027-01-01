@@ -105,7 +105,11 @@ function Ratchet({
     );
     return () => clearInterval(timer);
   }, [frames]);
-  const evidence = drawer === undefined ? undefined : cache[drawer];
+  const [liveEvidence, setLiveEvidence] = useState<AttemptDetail>();
+  const evidence =
+    drawer === undefined
+      ? undefined
+      : (cache[drawer] ?? (liveEvidence?.attemptNo === drawer ? liveEvidence : undefined));
   const loader = useRef(onLoadAttemptDetail);
   useEffect(() => {
     loader.current = onLoadAttemptDetail;
@@ -120,7 +124,8 @@ function Ratchet({
           setLoadingError(true);
           return;
         }
-        setCache((old) => ({ ...old, [drawer]: value }));
+        if (value.status === 'running') setLiveEvidence(value);
+        else setCache((old) => ({ ...old, [drawer]: value }));
       },
       () => {
         if (current) setLoadingError(true);
@@ -161,14 +166,18 @@ function Ratchet({
   const control = canIntervene && !busy && !play && !run.pendingOperation;
   const mutable = run.status === 'running' || run.status === 'paused';
   const codename = roleTerminology === 'codename';
+  function closeDialog() {
+    show(undefined);
+    setError('');
+    setNote('');
+  }
   async function send(fn: () => Promise<void>) {
     if (!control) return;
     setBusy(true);
     setError('');
     try {
       await fn();
-      show(undefined);
-      setNote('');
+      closeDialog();
     } catch {
       setError('操作未完成，请刷新后确认运行状态与权限。');
     } finally {
@@ -240,7 +249,14 @@ function Ratchet({
                     run.bestAttemptNo > 0 &&
                     run.stopReason !== 'aborted' &&
                     !['failed', 'completed'].includes(run.status) && (
-                      <Button variant="primary" disabled={!control} onClick={() => show('review')}>
+                      <Button
+                        variant="primary"
+                        disabled={!control}
+                        onClick={() => {
+                          setError('');
+                          show('review');
+                        }}
+                      >
                         提交人工合入评审
                       </Button>
                     )}
@@ -395,14 +411,17 @@ function Ratchet({
                     maxLength={4000}
                     value={ideas[b.branchSlot] ?? ''}
                     disabled={!control}
-                    onChange={(e) => setIdeas({ ...ideas, [b.branchSlot]: e.currentTarget.value })}
+                    onChange={(e) => {
+                      const text = e.currentTarget.value;
+                      setIdeas((prev) => ({ ...prev, [b.branchSlot]: text }));
+                    }}
                   />
                   <Button
                     disabled={!control || !ideas[b.branchSlot]?.trim()}
                     onClick={() =>
                       void send(async () => {
                         await onInjectGuidance(b.branchSlot, ideas[b.branchSlot]!.trim());
-                        setIdeas({ ...ideas, [b.branchSlot]: '' });
+                        setIdeas((prev) => ({ ...prev, [b.branchSlot]: '' }));
                       })
                     }
                   >
@@ -415,7 +434,14 @@ function Ratchet({
         </div>
       </div>
       {drawer !== undefined && (
-        <SlideOverDrawer title={'#' + drawer + ' · 差异与验证日志'} size="lg" onClose={() => setDrawer(undefined)}>
+        <SlideOverDrawer
+          title={'#' + drawer + ' · 差异与验证日志'}
+          size="lg"
+          onClose={() => {
+            setLiveEvidence(undefined);
+            setDrawer(undefined);
+          }}
+        >
           {evidence ? (
             <Evidence item={evidence} />
           ) : loadingError ? (
@@ -430,11 +456,11 @@ function Ratchet({
       {dialog && (
         <Dialog
           title={dialog === 'review' ? '提交人工合入评审' : '停止自动探索'}
-          onClose={() => show(undefined)}
+          onClose={closeDialog}
           closeDisabled={busy}
           footer={
             <div className="ar-line">
-              <Button disabled={busy} onClick={() => show(undefined)}>
+              <Button disabled={busy} onClick={closeDialog}>
                 取消
               </Button>
               <Button

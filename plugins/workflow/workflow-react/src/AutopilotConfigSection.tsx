@@ -19,6 +19,7 @@ export interface AutopilotConfigSectionProps {
   teamId?: string;
   repoRef?: string;
   policyCeiling?: Partial<AutopilotPolicyCeiling> | undefined;
+  onPreviewStart?: (() => void) | undefined;
   onPreviewVerification: PreviewVerification;
 }
 const initial: AutopilotConfig = {
@@ -42,6 +43,7 @@ export function AutopilotConfigSection({
   teamId,
   repoRef,
   policyCeiling,
+  onPreviewStart,
   onPreviewVerification,
 }: AutopilotConfigSectionProps) {
   const [local, setLocal] = useState(initial);
@@ -61,6 +63,7 @@ export function AutopilotConfigSection({
     onChange?.(config);
   }
   async function preview() {
+    onPreviewStart?.();
     const request = VerificationPreviewRequestSchema.strip().safeParse({ ...c, teamId, repoRef });
     if (!request.success || (c.verificationMode === 'custom' && !c.verifyCommand?.trim())) {
       setError('请填写验收标准、指标名与有效验证命令。');
@@ -99,9 +102,11 @@ export function AutopilotConfigSection({
         min={min}
         max={max}
         step={min === 0.1 ? 0.1 : 1}
-        onValueChange={(v) =>
-          change({ stopLimits: { ...c.stopLimits, [key]: Math.min(max, Math.max(min, v ?? min)) } })
-        }
+        onValueChange={(v) => {
+          if (typeof v !== 'number' || !Number.isFinite(v)) return;
+          const next = key === 'maxRunCostUsd' ? v : Math.round(v);
+          change({ stopLimits: { ...c.stopLimits, [key]: Math.min(max, Math.max(min, next)) } });
+        }}
       />
     </label>
   );
@@ -190,7 +195,10 @@ export function AutopilotConfigSection({
                 aria-label="目标值"
                 step={0.000001}
                 value={c.targetValue ?? null}
-                onValueChange={(v) => change({ targetValue: v ?? undefined })}
+                onValueChange={(v) => {
+                  if (v === null) change({ targetValue: undefined });
+                  else if (typeof v === 'number' && Number.isFinite(v)) change({ targetValue: v });
+                }}
               />
             </label>
           </div>
@@ -240,7 +248,10 @@ export function AutopilotConfigSection({
                 value={c.parallelBranches}
                 min={1}
                 max={policy.maxParallelBranchesCap}
-                onValueChange={(v) => change({ parallelBranches: Math.max(1, v ?? 1) })}
+                onValueChange={(v) => {
+                  if (typeof v !== 'number' || !Number.isFinite(v)) return;
+                  change({ parallelBranches: Math.min(policy.maxParallelBranchesCap, Math.max(1, Math.round(v))) });
+                }}
               />
             </label>
             {limit('maxIterations', '最大轮次', 1, policy.maxIterationsCap)}

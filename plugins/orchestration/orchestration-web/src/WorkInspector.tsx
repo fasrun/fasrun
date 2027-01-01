@@ -868,7 +868,8 @@ export function WorkInspector({
     setRunId('');
   };
   const [tab, setTab] = useState<WorkDetailTabKey>(initialRunId ? 'executions' : initialTab);
-  const effectiveRunId = runId === 'latest' && context?.experiment ? '' : runId;
+  const effectiveRunId =
+    runId === 'latest' && (context?.experiment || work.autopilotSummary || context?.experimentError) ? '' : runId;
   const selectedRun = effectiveRunId === 'latest' ? context?.runs[0]?.id : effectiveRunId;
   useEffect(() => {
     if (full) return onInspectDetail?.(work.id, tab, selectedRun || undefined);
@@ -903,6 +904,7 @@ export function WorkInspector({
             ? {
                 ...r,
                 ...(old.experiment ? { experiment: old.experiment } : {}),
+                ...(old.experimentError ? { experimentError: true } : {}),
                 ...(old.experimentActions ? { experimentActions: old.experimentActions } : {}),
               }
             : r,

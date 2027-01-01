@@ -606,6 +606,7 @@ function NewWorkForm({
   requestKey,
   loadMachineDetails,
   loadOptions,
+  onPreviewStart,
   onPreviewVerification,
   previewError,
   processOptions,
@@ -958,7 +959,7 @@ function NewWorkForm({
         : undefined,
     [config, data?.autopilot],
   );
-  const previewMessage = previewError ?? quick?.submitError;
+  const previewMessage = previewError || quick?.submitError;
   useEffect(() => {
     if (busy || !previewMessage?.includes('试跑预览')) return;
     const button = researchRoot.current?.querySelector<HTMLButtonElement>('[data-autopilot-preview]');
@@ -976,6 +977,7 @@ function NewWorkForm({
           value={autopilot}
           policyCeiling={data.autopilot}
           onChange={(value) => setResearch({ key: catalogKey, value })}
+          onPreviewStart={onPreviewStart}
           onPreviewVerification={onPreviewVerification}
         />
       </div>
