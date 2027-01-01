@@ -32,6 +32,7 @@ import {
   ConfirmDialog,
   SlideOverDrawer,
   Button,
+  Textarea,
   ChevronDown,
   Clock,
   Search,
@@ -442,10 +443,18 @@ export function TodoInboxPage({
     setCurrent('');
     lastPosition.current = 0;
   }
+  const isExperimentReview = (item: TodoItem) =>
+    item.kind === 'code_review' && item.gateId?.startsWith('experiment-review:');
   function allowed(todo: TodoItem) {
     return todo.status === 'pending' && !!canDecide && !!memberId && todo.assigneeMemberIds.includes(memberId);
   }
   async function submit(todo: TodoItem, option: string | undefined, note: string) {
+    if (
+      isExperimentReview(todo) &&
+      (!todo.decisionCard.options.some((o) => o.id === option) ||
+        (option !== 'reviewed' && (option !== 'reject' || !note.trim())))
+    )
+      return;
     if (!allowed(todo) || busy || blocked(option) || submitted.current.has(todo.id) || (!option && !note)) return;
     const input = {
       todoId: todo.id,
@@ -1248,59 +1257,95 @@ export function TodoInboxPage({
                     )}
                   </section>
                 )}
-                {isPending && (
+                {isPending && isExperimentReview(todo) ? (
                   <section className="ib-choice">
-                    <div className="ib-line">
-                      <strong>你的决定</strong>
-                      <small>J/K 切换 · A–D 选方案 · R 采纳 · ⌘↵ 提交</small>
-                    </div>
-                    <Choices
-                      todo={todo}
-                      draft={draft}
-                      selected={choice?.id}
-                      update={update}
-                      editable={allowed(todo) && !busy}
-                      blocked={blocked}
-                      inDrawer={false}
-                    />
+                    <strong>自动探索人工合入核验</strong>
                     {allowed(todo) ? (
-                      <div className="ib-decision-actions">
-                        <button
-                          ref={submitRef}
-                          className="ib-submit"
-                          disabled={!canSubmit}
-                          data-testid={'todo-submit-btn-' + todo.id}
-                          onClick={() => {
-                            if (
-                              choice?.danger ||
-                              /删除|清空|销毁|强制|永久|撤销授权/.test([choice?.label, note].join(' '))
-                            )
-                              setConfirm({ id: todo.id, action: 'submit' });
-                            else void submit(todo, choice?.id, note);
-                          }}
-                        >
-                          {busy ? '正在提交…' : '↑ 提交回答并继续'} <kbd>⌘↵</kbd>
-                        </button>
-                        {onOpenWork && (work || evidence || routeToChat) && (
-                          <button
-                            className="ib-detail-link"
-                            onClick={() => onOpenWork(todo.workId, routeToChat ? 'executions' : undefined)}
+                      <>
+                        <Textarea
+                          aria-label="退回理由"
+                          value={draft.note ?? ''}
+                          onChange={(ev) => update({ note: ev.target.value })}
+                          disabled={busy}
+                          placeholder="退回请填写理由"
+                        />
+                        <div className="ib-decision-actions">
+                          <Button
+                            variant="primary"
+                            disabled={busy || !todo.decisionCard.options.some((o) => o.id === 'reviewed')}
+                            onClick={() => void submit(todo, 'reviewed', '')}
                           >
-                            {routeToChat ? '打开执行终端对话 ↗' : '查看工作详情 ↗'}
-                          </button>
-                        )}
-                      </div>
+                            已核验
+                          </Button>
+                          <Button
+                            disabled={
+                              busy || !draft.note?.trim() || !todo.decisionCard.options.some((o) => o.id === 'reject')
+                            }
+                            onClick={() => void submit(todo, 'reject', draft.note?.trim() ?? '')}
+                          >
+                            退回
+                          </Button>
+                        </div>
+                      </>
                     ) : (
-                      <div className="ib-notice">
-                        当前待办指派给 {assignees} 处理{leads && '，升级负责人 ' + leads}，你处于只读查看模式。
-                      </div>
+                      <p>等待指定审查人核验</p>
                     )}
-                    <div className="ib-sync">
-                      <RefreshCw size={14} />
-                      关联渠道 {channels.join(' · ')}
-                      {channels.length > 1 && '，提交后同步处理结果'}
-                    </div>
                   </section>
+                ) : (
+                  isPending && (
+                    <section className="ib-choice">
+                      <div className="ib-line">
+                        <strong>你的决定</strong>
+                        <small>J/K 切换 · A–D 选方案 · R 采纳 · ⌘↵ 提交</small>
+                      </div>
+                      <Choices
+                        todo={todo}
+                        draft={draft}
+                        selected={choice?.id}
+                        update={update}
+                        editable={allowed(todo) && !busy}
+                        blocked={blocked}
+                        inDrawer={false}
+                      />
+                      {allowed(todo) ? (
+                        <div className="ib-decision-actions">
+                          <button
+                            ref={submitRef}
+                            className="ib-submit"
+                            disabled={!canSubmit}
+                            data-testid={'todo-submit-btn-' + todo.id}
+                            onClick={() => {
+                              if (
+                                choice?.danger ||
+                                /删除|清空|销毁|强制|永久|撤销授权/.test([choice?.label, note].join(' '))
+                              )
+                                setConfirm({ id: todo.id, action: 'submit' });
+                              else void submit(todo, choice?.id, note);
+                            }}
+                          >
+                            {busy ? '正在提交…' : '↑ 提交回答并继续'} <kbd>⌘↵</kbd>
+                          </button>
+                          {onOpenWork && (work || evidence || routeToChat) && (
+                            <button
+                              className="ib-detail-link"
+                              onClick={() => onOpenWork(todo.workId, routeToChat ? 'executions' : undefined)}
+                            >
+                              {routeToChat ? '打开执行终端对话 ↗' : '查看工作详情 ↗'}
+                            </button>
+                          )}
+                        </div>
+                      ) : (
+                        <div className="ib-notice">
+                          当前待办指派给 {assignees} 处理{leads && '，升级负责人 ' + leads}，你处于只读查看模式。
+                        </div>
+                      )}
+                      <div className="ib-sync">
+                        <RefreshCw size={14} />
+                        关联渠道 {channels.join(' · ')}
+                        {channels.length > 1 && '，提交后同步处理结果'}
+                      </div>
+                    </section>
+                  )
                 )}
               </article>
             </div>

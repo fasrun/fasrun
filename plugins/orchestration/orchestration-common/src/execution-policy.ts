@@ -45,6 +45,7 @@ export const DEFAULT_TEAM_EXECUTION_POLICY: TeamExecutionPolicy = {
   preferredNodeLabels: [],
 };
 export interface TeamExecutionPolicyResponse {
+  autopilotOverrides?: TeamExecutionPolicy['autopilot'];
   clampedFields?: string[];
   policy: TeamExecutionPolicy & { inheritsTeamMaxConcurrency: boolean; effectiveTeamMaxConcurrency: number };
   pendingDecisionLimit: { maxPendingDecisions: number; memberCount: number; defaultMaxPendingDecisions: number };

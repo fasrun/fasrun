@@ -1,3 +1,9 @@
+import type { ExperimentAttemptDetail } from '@fasrun/plugin-orchestration-web';
+import type {
+  AutopilotWorkSummary,
+  VerificationPreviewRequest,
+  VerificationPreviewResult,
+} from '@fasrun/plugin-workflow-common';
 import type { RuntimeVariableView, RuntimeVariableInput } from '@fasrun/plugin-connect-web';
 import type { ConfigBundleDiff } from '@fasrun/plugin-governance-web';
 import type { CardRequest } from '@fasrun/frontend-app';
@@ -177,6 +183,7 @@ export class WorkEditConflict extends Error {}
 export class WorkArchived extends WorkEditConflict {}
 export type WorkContext = InspectorContext;
 export interface Work extends TicketReference {
+  autopilotSummary?: AutopilotWorkSummary;
   reviewPrs?: WorkContext['reviewPrs'];
   version?: number;
   description?: string;
@@ -286,6 +293,8 @@ async function loadObservations(
   const { items } = await request<{ items: ProactiveObservationRecord[] }>(observationsUrl + team, signal);
   return items.filter((o) => o.orgId === session.orgId && (!session.teamId || o.teamId === session.teamId));
 }
+const experiments = '/api/workflow/v1/experiments';
+const experimentPath = (id: string) => experiments + '/' + encodeURIComponent(id);
 const works = '/api/orchestration/v1/works',
   knowledge = '/api/knowledge/v1/',
   entry = '/api/entry/v1/',
@@ -356,6 +365,11 @@ async function request<T>(
   if ([502, 503, 504].includes(response.status)) window.dispatchEvent(new Event('fasrun:check-service'));
   const text = await response.text();
   if (!response.ok) {
+    if (response.status === 404 && url.startsWith(experiments + '/by-work/')) return null as T;
+    if (response.status === 422 && url === works && text.includes('workflow.preview_required'))
+      throw Object.assign(new Error('请先完成有效试跑预览并锁定至少一个冻结评测文件。'), {
+        code: 'workflow.preview_required',
+      });
     if (response.status === 409 && text.includes('portal.scope_changed')) {
       if (!signal?.aborted) window.dispatchEvent(new Event('fasrun:scope-changed'));
       throw new ScopeChanged(scopeChangedMessage);
@@ -1911,6 +1925,21 @@ const createPortalApi = (request: ReturnType<typeof scopedRequest>) => ({
     ),
   syncPr: (id: string) =>
     request<Pick<WorkContext, 'reviewPrs'>>(works + '/' + encodeURIComponent(id) + '/sync-pr', undefined, {}),
+  previewVerification: (input: VerificationPreviewRequest) =>
+    request<VerificationPreviewResult>(experiments + '/preview-verification', undefined, input),
+  getWorkExperiment: (workId: string, signal?: AbortSignal) =>
+    request<NonNullable<WorkContext['experiment']> | null>(
+      experiments + '/by-work/' + encodeURIComponent(workId),
+      signal,
+    ),
+  getExperimentAttemptDetail: (id: string, no: number) =>
+    request<ExperimentAttemptDetail>(experimentPath(id) + '/attempts/' + String(no)),
+  sendExperimentCommand: (id: string, command: 'pause' | 'resume' | 'abort') =>
+    request<void>(experimentPath(id) + '/command', undefined, { command }),
+  injectExperimentGuidance: (id: string, slot: number, guidance: string) =>
+    request<void>(experimentPath(id) + '/branches/' + String(slot) + '/guidance', undefined, { guidance }),
+  promoteExperimentReview: (id: string, note: string) =>
+    request<void>(experimentPath(id) + '/promote-review', undefined, { note }),
   workContext: (id: string, signal: AbortSignal) =>
     request<WorkContext>(works + '/' + encodeURIComponent(id) + '?context=1', signal),
   resolve: (
@@ -1981,7 +2010,7 @@ const createPortalApi = (request: ReturnType<typeof scopedRequest>) => ({
 });
 export const portalApi = createPortalApi(request);
 // Bind requests to the page selection. Never mutate the cookie or another tab's workbench scope.
-export const workbenchApi = (session: PortalAuthSession) =>
+export const workbenchApi = (session: Pick<PortalAuthSession, 'orgId' | 'teamId'>) =>
   createPortalApi(
     scopedRequest({
       ...scopeHeaders(session, 'workbench'),

@@ -1,3 +1,4 @@
+import type { AutopilotWorkSummary } from '@fasrun/plugin-workflow-common';
 import type { TicketReference } from '@fasrun/ui';
 // View models & interactive state contracts for @fasrun/plugin-orchestration-web (SF-7 T009, D-8, TC-UI-003, TC-UI-004).
 import type { ExecutionStatusCode, WorkStatusCode } from '@fasrun/ui';
@@ -162,6 +163,7 @@ export interface GateProgress {
 }
 
 export interface DetailedWorkModel extends TicketReference {
+  readonly autopilotSummary?: AutopilotWorkSummary;
   nodeCode?: string | null;
   readonly phase?: string;
   readonly latestExecutionCode?: string | null | undefined;

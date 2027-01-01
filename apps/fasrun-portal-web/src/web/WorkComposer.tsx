@@ -1,9 +1,9 @@
-import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
+import { useMemo, useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import { preferenceKey, storePreference } from './shell/language.js';
 import { Dialog, Button } from '@fasrun/ui';
 import { CreateWorkPage, type CreateWorkFormValues, type CreateWorkPageProps } from '@fasrun/plugin-orchestration-web';
 import type { PortalAuthSession } from '../auth.js';
-import { portalApi, type TenantData } from './api/portal-api.js';
+import { portalApi, workbenchApi, type TenantData } from './api/portal-api.js';
 
 export type Draft = NonNullable<CreateWorkPageProps['seed']>;
 const wizardKey = 'fasrun.work.wizard.v1';
@@ -44,6 +44,7 @@ export function readWizard(scope: string, key = wizardKey): { scope: string; dra
 export function optionsFor(
   data: TenantData,
   session: PortalAuthSession,
+  api: typeof portalApi = portalApi,
 ): Pick<
   CreateWorkPageProps,
   | 'orgName'
@@ -51,6 +52,7 @@ export function optionsFor(
   | 'loadSpecs'
   | 'loadRequiredChecks'
   | 'loadOptions'
+  | 'onPreviewVerification'
   | 'teams'
   | 'repos'
   | 'orgMaxAutonomyLevel'
@@ -59,7 +61,8 @@ export function optionsFor(
   return {
     orgName: session.orgName,
     defaultTeamId: session.teamId,
-    loadOptions: portalApi.workCreateOptions,
+    loadOptions: api.workCreateOptions,
+    onPreviewVerification: api.previewVerification,
     ...(data.permissions.has('work.view')
       ? { loadSpecs: portalApi.workSpecReferences, loadRequiredChecks: portalApi.workRequiredChecks }
       : {}),
@@ -80,12 +83,18 @@ export function optionsFor(
   };
 }
 
-export function createFromDraft(data: TenantData, values: CreateWorkFormValues, key: string) {
+export function createFromDraft(
+  data: TenantData,
+  values: CreateWorkFormValues,
+  key: string,
+  api: typeof portalApi = portalApi,
+) {
   const { teamId, repo, title, goal, workType, callMode, maxReplans, processTemplateKey, launch } = values;
   const target = data.repos.find((r) => r.repo === repo && r.teamId === teamId);
   if (!target || !data.permissions.has('work.create')) throw Error('仓库或发起权限已变更，请刷新页面。');
-  return portalApi.create(
+  return api.create(
     {
+      ...(values.autopilot?.enabled ? { autopilot: values.autopilot } : {}),
       teamId,
       repo,
       projectId: target.id,
@@ -195,6 +204,7 @@ export function QuickComposer({
   connectRepo: () => void;
   remember?: (draft: Draft) => void;
 }) {
+  const api = useMemo(() => workbenchApi(session), [session]);
   const [data, setData] = useState<TenantData>();
   const [retry, setRetry] = useState(0);
   const [error, setError] = useState('');
@@ -255,10 +265,12 @@ export function QuickComposer({
     setBusy(true);
     setError('');
     try {
-      const result = await createFromDraft(data, values, key);
+      const result = await createFromDraft(data, values, key, api);
       if (!mounted.current) return;
       if (keepOpen) {
-        reset({ ...draft.current, title: '', goal: '' });
+        const next = { ...draft.current, title: '', goal: '' };
+        delete next.autopilot;
+        reset(next);
       }
       created(result.work.id, keepOpen);
     } catch (err) {
@@ -287,7 +299,7 @@ export function QuickComposer({
         {data?.permissions.has('work.create') && data.repos.length ? (
           <CreateWorkPage
             key={key}
-            {...optionsFor(data, session)}
+            {...optionsFor(data, session, api)}
             inDrawer
             composer="quick"
             seed={initial}

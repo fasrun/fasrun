@@ -4256,3 +4256,194 @@ it('initializes an observation rule and preserves validation failures for correc
     unmount();
   }
 });
+
+import { AutopilotConfigSchema } from '@fasrun/plugin-workflow-common';
+import {
+  DEFAULT_TEAM_EXECUTION_POLICY,
+  DEFAULT_ORGANIZATION_EXECUTION_POLICY,
+} from '@fasrun/plugin-orchestration-common';
+import { OrgExecutionPolicyPage } from './OrgExecutionPolicyPage.js';
+import { TeamExecutionPolicyPage } from './TeamExecutionPolicyPage.js';
+
+it('filters work by exploration mode, preserving the team selection and opening the execution tab', () => {
+  const state = buildState(),
+    actions = buildActions();
+  const work = {
+    ...state.works[0]!,
+    autopilotSummary: {
+      experimentRunId: 'run',
+      status: 'waiting_human_merge' as const,
+      metricName: 'p99',
+      metricUnit: 'ms',
+      baselineMetric: 50,
+      bestMetric: 38.2,
+      totalAttempts: 8,
+      keptAttempts: 4,
+      pendingHumanMerge: true,
+    },
+  };
+  const initial = location.href;
+  history.replaceState({}, '', '/works?team=abc&executionMode=autopilot');
+  const { container, unmount } = renderElement(
+    <WorkListPage syncListUrl state={{ ...state, works: [work, state.works[1]!] }} actions={actions} />,
+  );
+  try {
+    const buttons = () => [...container.querySelectorAll('button')];
+    const badge = buttons().find((el) => el.textContent?.includes('4/8 保留'))!;
+    expect(badge?.textContent).toContain('38.2ms');
+    expect(badge.textContent).toContain('待拍板合入');
+    expect(container.textContent).not.toContain(state.works[1]!.title);
+    act(() => badge.click());
+    expect(actions.onOpenWorkDetail).toHaveBeenCalledWith(work.id, 'executions');
+    act(() =>
+      buttons()
+        .find((el) => el.textContent === '自动探索')!
+        .click(),
+    );
+    expect(location.search).not.toContain('executionMode');
+    expect(location.search).toContain('team=abc');
+    expect(container.textContent).toContain(state.works[1]!.title);
+  } finally {
+    unmount();
+    history.replaceState({}, '', initial);
+  }
+});
+it('opens the ratchet inside the execution inspector without a conventional run', async () => {
+  const work = buildState().works[0]!;
+  const openExperimentTodo = vi.fn();
+  const run = {
+    id: 'experiment',
+    orgId: MAIN_ORG,
+    teamId: 'team',
+    workId: work.id,
+    workKey: 'PY-20',
+    workflowRunId: null,
+    status: 'running' as const,
+    config: AutopilotConfigSchema.parse({
+      enabled: true,
+      acceptanceCriteria: '压测',
+      metricName: 'p99',
+      direction: 'minimize',
+      verificationMode: 'ai_auto',
+    }),
+    baselineMetric: 50,
+    bestMetric: 50,
+    bestAttemptNo: 0,
+    keptAttempts: 0,
+    totalAttempts: 0,
+    discardedAttempts: 0,
+    failedAttempts: 0,
+    consecutiveNoImprove: 0,
+    pendingOperation: { kind: 'review' as const, gateId: 'experiment-review:test', requestedBy: 'me' },
+    stopReason: null,
+    frozenSha256Map: {},
+    activeBranches: [],
+    createdAt: '',
+    updatedAt: '',
+  };
+  const { container, unmount } = renderElement(
+    <WorkInspector
+      work={work}
+      initialTab="executions"
+      loadContext={() =>
+        Promise.resolve({
+          id: work.id,
+          steps: [],
+          layers: [],
+          runs: [],
+          openExperimentTodo,
+          experimentReady: Promise.resolve({ experiment: { run, attempts: [] } }),
+        })
+      }
+      todos={undefined}
+      decision={undefined}
+      close={vi.fn()}
+    />,
+  );
+  try {
+    await act(async () => {
+      await Promise.resolve();
+    });
+    expect(container.textContent).toContain('回放 (10s)');
+    const choose = (text: string) =>
+      act(() => [...container.querySelectorAll('button')].find((el) => el.textContent === text)!.click());
+    choose('待人工核验');
+    expect(container.textContent).toContain('自动探索人工合入核验');
+    choose('前往待办核验');
+    expect(openExperimentTodo).toHaveBeenCalledOnce();
+    act(() => container.querySelector<HTMLButtonElement>('[role="tab"][id$="plan"]')!.click());
+    const graph = container.querySelector('[aria-label="工作流拓扑"]');
+    expect(graph?.textContent).toContain('有限循环');
+    expect(graph?.textContent).toContain('并行');
+    expect(container.textContent).not.toContain('累计花费');
+  } finally {
+    unmount();
+  }
+});
+it('saves organization limits, enforces them in teams and restores inheritance', async () => {
+  const nodeVersionPolicy = { minSupportedVersion: '1.0.0' };
+  const policy = {
+    ...DEFAULT_ORGANIZATION_EXECUTION_POLICY,
+    autopilot: { enabled: true, forceFreezeEvalFiles: true, requireIndependentReview: true, maxIterationsCap: 8 },
+  };
+  const org = { policy, platformBaseline: { platformMaxConcurrency: 100, nodeVersionPolicy }, canEdit: true };
+  const saveOrgExecutionPolicy = vi.fn().mockResolvedValue(org);
+  const admin = renderElement(
+    <OrgExecutionPolicyPage
+      navigate={vi.fn()}
+      api={{ loadOrgExecutionPolicy: () => Promise.resolve(org), saveOrgExecutionPolicy }}
+    />,
+  );
+  try {
+    await act(async () => {
+      await Promise.resolve();
+    });
+    expect(admin.container.textContent).not.toContain('单次探索预算上限');
+    act(() => admin.container.querySelector<HTMLInputElement>('#ep-enabled')!.click());
+    await act(async () => {
+      await Promise.resolve();
+      admin.container.querySelector('form')!.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
+    });
+    expect(saveOrgExecutionPolicy).toHaveBeenCalledWith(
+      expect.objectContaining({ autopilot: { ...policy.autopilot, enabled: false } }),
+    );
+  } finally {
+    admin.unmount();
+  }
+  const team = {
+    policy: {
+      ...DEFAULT_TEAM_EXECUTION_POLICY,
+      autopilot: policy.autopilot,
+      inheritsTeamMaxConcurrency: true,
+      effectiveTeamMaxConcurrency: 2,
+    },
+    autopilotOverrides: { maxIterationsCap: 12 },
+    orgBaseline: { ...policy, envTemplates: [], nodeVersionPolicy },
+    pendingDecisionLimit: { memberCount: 1, defaultMaxPendingDecisions: 5, maxPendingDecisions: 5 },
+    canEditPendingLimit: true,
+    canEdit: true,
+  };
+  const saveExecutionPolicy = vi.fn().mockResolvedValue({ ...team, autopilotOverrides: {} });
+  const { container, unmount } = renderElement(
+    <TeamExecutionPolicyPage
+      teamId="team"
+      navigate={vi.fn()}
+      api={{ loadExecutionPolicy: () => Promise.resolve(team), saveExecutionPolicy }}
+    />,
+  );
+  try {
+    await act(async () => {
+      await Promise.resolve();
+    });
+    expect(container.querySelector('#ep-forceFreezeEvalFiles')).toMatchObject({ checked: true, disabled: true });
+    expect(container.textContent).toContain('钳制为 8');
+    act(() => container.querySelector<HTMLInputElement>('#ep-inherit')!.click());
+    await act(async () => {
+      await new Promise((r) => setTimeout(r, 30));
+    });
+    expect(saveExecutionPolicy).toHaveBeenCalledWith('team', { autopilot: {} });
+    expect(container.querySelector('#ep-inherit')).toMatchObject({ checked: true });
+  } finally {
+    unmount();
+  }
+});

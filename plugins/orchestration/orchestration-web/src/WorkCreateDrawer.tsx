@@ -1,3 +1,10 @@
+import { AutopilotConfigSection } from '@fasrun/plugin-workflow-react';
+import {
+  AutopilotConfigSchema,
+  AutopilotPolicyCeilingSchema,
+  clampAutopilotConfigByPolicy,
+  type AutopilotConfig,
+} from '@fasrun/plugin-workflow-common';
 import { wizardStyles } from './WorkComposerWizardStyles.js';
 import { missingExecutorWarning, ComposerNodes, PoolScope, nodeStyles } from './WorkComposerNodes.js';
 import { QuickDescription } from './QuickDescription.js';
@@ -599,6 +606,8 @@ function NewWorkForm({
   requestKey,
   loadMachineDetails,
   loadOptions,
+  onPreviewVerification,
+  previewError,
   processOptions,
 }: Props) {
   const saved = seed?.launch;
@@ -937,6 +946,40 @@ function NewWorkForm({
   const [specCatalog, setSpecCatalog] = useState(() => new Map<string, Specs>());
   const [failedCatalog, setFailedCatalog] = useState<string>();
   const catalogKey = JSON.stringify([teamId, repo]);
+  const [research, setResearch] = useState<{ key: string; value: AutopilotConfig } | undefined>(() =>
+    seed?.autopilot ? { key: JSON.stringify([seed.teamId, seed.repo]), value: seed.autopilot } : undefined,
+  );
+  const researchRoot = useRef<HTMLDivElement>(null);
+  const config = research?.key === catalogKey ? research.value : undefined;
+  const autopilot = useMemo(
+    () =>
+      config
+        ? clampAutopilotConfigByPolicy(config, AutopilotPolicyCeilingSchema.parse(data?.autopilot ?? {})).config
+        : undefined,
+    [config, data?.autopilot],
+  );
+  const previewMessage = previewError ?? quick?.submitError;
+  useEffect(() => {
+    if (busy || !previewMessage?.includes('试跑预览')) return;
+    const button = researchRoot.current?.querySelector<HTMLButtonElement>('[data-autopilot-preview]');
+    const parent = button?.closest('details');
+    if (parent) parent.open = true;
+    button?.focus();
+  }, [busy, previewMessage]);
+  const researchSection =
+    !edit && onPreviewVerification && data ? (
+      <div ref={researchRoot}>
+        <AutopilotConfigSection
+          key={catalogKey}
+          teamId={teamId}
+          repoRef={repo}
+          value={autopilot}
+          policyCeiling={data.autopilot}
+          onChange={(value) => setResearch({ key: catalogKey, value })}
+          onPreviewVerification={onPreviewVerification}
+        />
+      </div>
+    ) : null;
   const cached = specCatalog.get(catalogKey);
   useEffect(() => {
     if (!loadSpecs || cached || (!wizard && !quickMention)) return;
@@ -1009,33 +1052,36 @@ function NewWorkForm({
   ];
   const changed = changes.slice(0, locked ? 2 : changes.length).filter(Boolean);
   const configChanged = !locked && changes.slice(2).some(Boolean);
-  const dirty = quick
-    ? !!(title || goal)
-    : edit
-      ? changed.length > 0
-      : !!(
-          (seed && title) ||
-          reference ||
-          (!wizard && query) ||
-          title !== initialTitle.slice(0, 500) ||
-          goal ||
-          (!wizard && kind !== 'ticket') ||
-          repoKey(initial) !== repoKey(target) ||
-          (single && (executor !== 'auto' || selection !== 'auto')) ||
-          workType !== 'feature' ||
-          override ||
-          !!process ||
-          level !== (routed && !process ? (standardRoute.matched?.defaultLevel ?? 'standard') : defaultLevel) ||
-          replans !== '2' ||
-          nodeId ||
-          pool !== 'all' ||
-          preferredMode !== defaultMode ||
-          end !== 'open_pr'
-        );
+  const dirty =
+    !!autopilot?.enabled ||
+    (quick
+      ? !!(title || goal)
+      : edit
+        ? changed.length > 0
+        : !!(
+            (seed && title) ||
+            reference ||
+            (!wizard && query) ||
+            title !== initialTitle.slice(0, 500) ||
+            goal ||
+            (!wizard && kind !== 'ticket') ||
+            repoKey(initial) !== repoKey(target) ||
+            (single && (executor !== 'auto' || selection !== 'auto')) ||
+            workType !== 'feature' ||
+            override ||
+            !!process ||
+            level !== (routed && !process ? (standardRoute.matched?.defaultLevel ?? 'standard') : defaultLevel) ||
+            replans !== '2' ||
+            nodeId ||
+            pool !== 'all' ||
+            preferredMode !== defaultMode ||
+            end !== 'open_pr'
+          ));
   useEffect(() => {
     onDraftChange?.(dirty);
   }, [dirty, onDraftChange]);
   const compactDraft = {
+    ...(autopilot?.enabled ? { autopilot } : {}),
     teamId,
     repo,
     title,
@@ -1076,6 +1122,7 @@ function NewWorkForm({
     }
   }, [
     dirty,
+    autopilot,
     quick,
     composer,
     rememberWizard,
@@ -1110,6 +1157,7 @@ function NewWorkForm({
     edit,
   ]);
   function reset() {
+    setResearch(undefined);
     setCarried(false);
     setRefQuery('');
     setExpanded(false);
@@ -1312,6 +1360,14 @@ function NewWorkForm({
       fail(4, '所选执行器的在线节点未上报该模型，请刷新选项或更换模型。', '[aria-label="模型 ID"],[aria-label=模型]');
       return;
     }
+    if (
+      autopilot?.enabled &&
+      (!AutopilotConfigSchema.safeParse(autopilot).success ||
+        (autopilot.verificationMode === 'custom' && !autopilot.verifyCommand?.trim()))
+    ) {
+      fail(4, '请填写自动探索验收标准、指标名及有效的验证配置。', '[aria-label=验收标准]');
+      return;
+    }
     // Coalesce synchronous submissions. The host owns the in-flight lock and
     // may batch its busy updates if the request fails immediately.
     submitting.current = true;
@@ -1319,6 +1375,7 @@ function NewWorkForm({
       submitting.current = false;
     });
     const values: Parameters<Props['onSubmit']>[0] = {
+      ...(!edit && autopilot?.enabled ? { autopilot } : {}),
       teamId,
       teamName,
       repo,
@@ -2551,9 +2608,9 @@ function NewWorkForm({
             </Button>
           </div>
         )}
-        {(error || quick?.submitError) && (
+        {(error || previewMessage) && (
           <div role="alert" data-testid="create-work-error">
-            {error || quick?.submitError}
+            {error || previewMessage}
           </div>
         )}
       </>
@@ -2793,6 +2850,7 @@ function NewWorkForm({
                     当前仓库没有可用的个人订阅节点，已切换至团队 API，费用计入团队预算。
                   </div>
                 )}
+                {researchSection}
                 {notices}
               </div>
               <div className="wc-actions">
@@ -2964,6 +3022,7 @@ function NewWorkForm({
                         <>
                           {flowField}
                           {executionFields}
+                          {researchSection}
                         </>
                       )}
                     </ComposerStep>
@@ -3099,6 +3158,7 @@ function NewWorkForm({
             }
           >
             {executionFields}
+            {researchSection}
           </Step>{' '}
           <Step step={4} title="做什么" hint="标题、描述与规格层级" summary={levelSummary}>
             {workFields}

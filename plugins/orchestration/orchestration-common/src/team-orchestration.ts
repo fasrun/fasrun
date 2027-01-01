@@ -1,3 +1,4 @@
+import type { AutopilotPolicyCeiling } from '@fasrun/plugin-workflow-common';
 import { AutopilotConfigSchema } from '@fasrun/plugin-workflow-common';
 // Workbench work creation (B6), DBOS scheduled task rules, offboarding work transfer, and C1 dispatch control contracts (SF-8 T004, D-4, R-orchestration-010).
 import { z } from 'zod';
@@ -168,6 +169,7 @@ export function executorUnavailable(
     return scope + '上的 ' + name + (personal ? ' 当前无法使用个人订阅' : ' 不支持团队 API');
 }
 export interface WorkCreateOptions {
+  autopilot?: Partial<AutopilotPolicyCeiling>;
   allowedModels?: readonly string[];
   modelRestricted?: boolean;
   executorKey?: WorkExecutor;

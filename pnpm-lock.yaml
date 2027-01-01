@@ -581,6 +581,9 @@ importers:
       '@fasrun/plugin-spec-web':
         specifier: workspace:*
         version: link:../../plugins/spec/spec-web
+      '@fasrun/plugin-workflow-common':
+        specifier: workspace:*
+        version: link:../../plugins/workflow/workflow-common
       '@fasrun/ui':
         specifier: workspace:*
         version: link:../../packages/ui
@@ -2127,6 +2130,12 @@ importers:
       '@fasrun/plugin-orchestration-common':
         specifier: workspace:*
         version: link:../orchestration-common
+      '@fasrun/plugin-workflow-common':
+        specifier: workspace:*
+        version: link:../../workflow/workflow-common
+      '@fasrun/plugin-workflow-react':
+        specifier: workspace:*
+        version: link:../../workflow/workflow-react
       '@fasrun/ui':
         specifier: workspace:*
         version: link:../../../packages/ui

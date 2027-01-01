@@ -1123,6 +1123,15 @@ it('TC-ONB-001 bootstraps isolated tenants, pins GitHub specs and admits direct 
         'autopilot.forceFreezeEvalFiles',
       ]) as unknown,
     });
+    await request(strategyPath, { autopilot: { maxIterationsCap: 3 } });
+    expect(await request(workOptions)).toMatchObject({
+      autopilot: { maxIterationsCap: 3, forceFreezeEvalFiles: true },
+    });
+    expect(await request(strategyPath, { autopilot: {} })).toMatchObject({
+      autopilotOverrides: {},
+      policy: { autopilot: { maxIterationsCap: 6 } },
+    });
+    expect(await request(workOptions)).toMatchObject({ autopilot: { maxIterationsCap: 6, maxParallelBranchesCap: 2 } });
     await request(
       works,
       {

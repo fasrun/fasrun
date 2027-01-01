@@ -1,4 +1,4 @@
-import { PullRequestLink } from '@fasrun/ui';
+import { Button, Tag, PullRequestLink } from '@fasrun/ui';
 import {
   mergeDecisionLabel,
   mergeGuardLabel,
@@ -834,5 +834,31 @@ export function RepairAction({
       )}
       {repair === 'error' && <small role="alert">{failure}</small>}
     </div>
+  );
+}
+
+export function ExperimentReview({ context }: { context: InspectorContext }) {
+  const experiment = context.experiment;
+  if (experiment?.run.pendingOperation?.kind !== 'review') return null;
+  const { run, attempts } = experiment;
+  const best = attempts.find((a) => a.attemptNo === run.bestAttemptNo);
+  const display = (v: number | null) => (v === null ? '—' : v + (run.config.metricUnit ?? ''));
+  return (
+    <section className="wi-card">
+      <h3>自动探索人工合入核验</h3>
+      <p>
+        最优轮次 #{run.bestAttemptNo} · {run.config.metricName} · {display(run.baselineMetric)} →{' '}
+        {display(run.bestMetric)}
+      </p>
+      <Tag color={best?.frozenChecksumOk ? 'green' : 'red'}>
+        {best?.frozenChecksumOk ? '冻结文件校验通过' : '冻结文件未核验'}
+      </Tag>
+      <p>请由独立评审人核验检查点。代码合入仍需通过 PR 审批。</p>
+      {context.openExperimentTodo && (
+        <Button variant="primary" onClick={context.openExperimentTodo}>
+          前往待办核验
+        </Button>
+      )}
+    </section>
   );
 }

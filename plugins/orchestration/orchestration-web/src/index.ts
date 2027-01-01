@@ -75,3 +75,4 @@ export type {
   OrganizationExecutionPolicy,
   OrganizationExecutionPolicyResponse,
 } from '@fasrun/plugin-orchestration-common';
+export type { AttemptDetail as ExperimentAttemptDetail } from '@fasrun/plugin-workflow-react';

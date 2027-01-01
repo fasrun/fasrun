@@ -611,15 +611,16 @@ it('clears only the pending node label and commits separated labels when leaving
 it.each([true, false])('renders only team strategy and honors canEdit=%s', async (canEdit) => {
   const result = teamStrategy(canEdit);
   const { navigate, save, toast, load } = await renderTeamStrategy(result);
-  expect(el.querySelectorAll('fieldset')).toHaveLength(4);
+  expect(el.querySelectorAll('fieldset')).toHaveLength(5);
   expect(el.querySelector('table')).toBeNull();
   expect([...el.querySelectorAll('.ep-group-heading > span')].map((group) => group.textContent)).toEqual([
     '并发与队列默认值',
     '待决定积压阈值',
     '预算降级与超预算豁免',
     '超时升级规则与节点版本基线',
+    '自动探索与棘轮策略',
   ]);
-  expect(el.querySelectorAll('.ep-fields .ep-columns')).toHaveLength(4);
+  expect(el.querySelectorAll('.ep-fields .ep-columns')).toHaveLength(5);
   expect(el.textContent).toContain('推荐版本 2.0');
   expect(el.textContent).toContain('当前受组织上限钳制为 5');
   expect(el.textContent).toContain('已由组织执行策略全局禁用');
@@ -631,7 +632,7 @@ it.each([true, false])('renders only team strategy and honors canEdit=%s', async
   button('配置团队月度预算')!.click();
   expect(navigate).toHaveBeenCalledWith('/admin/team/budgets?team=a');
   const resets = el.querySelectorAll<HTMLButtonElement>('legend button');
-  expect(resets).toHaveLength(canEdit ? 4 : 0);
+  expect(resets).toHaveLength(canEdit ? 5 : 0);
   resets.forEach((button) => {
     expect(button.dataset.fasrunButtonVariant).toBe('ghost');
     expect(button.dataset.buttonSize).toBe('md');
@@ -752,7 +753,7 @@ it.each([true, false])('validates static organization settings and respects canE
     );
     await Promise.resolve();
   });
-  expect(el.querySelectorAll('fieldset')).toHaveLength(4);
+  expect(el.querySelectorAll('fieldset')).toHaveLength(5);
   expect(el.querySelector('table')).toBeNull();
   expect(el.querySelector('fieldset')!.disabled).toBe(!canEdit);
   if (!canEdit) {

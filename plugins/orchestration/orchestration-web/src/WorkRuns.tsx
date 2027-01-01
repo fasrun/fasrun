@@ -1,3 +1,5 @@
+import { AutopilotRatchetView } from '@fasrun/plugin-workflow-react';
+import { Alert, Button } from '@fasrun/ui';
 import { runModel, stageLabel, sourceLabel } from './run-model.js';
 import { RunStatusBadge } from './RunStatus.js';
 import { ExecutionSpinner, Terminal, formatDurationChinese } from '@fasrun/ui';
@@ -38,7 +40,11 @@ export function WorkRuns({
   cost,
   canViewCost,
   openRun,
+  onReview,
+  onRefresh,
 }: {
+  onReview?: () => void;
+  onRefresh?: () => void;
   work: DetailedWorkModel;
   context: InspectorContext;
   stage: string;
@@ -53,10 +59,21 @@ export function WorkRuns({
     ...runSummary({ work, run, canViewCost, planned: context.planned, loading: false, failed: false }),
   }));
   const latest = rows[0];
+  const experiment = context.experiment;
+  const actions = context.experimentActions;
+  const panel = experiment ? (
+    <AutopilotRatchetView {...experiment} {...actions} {...(onReview ? { onOpenReviewTab: onReview } : {})} />
+  ) : context.experimentError ? (
+    <Alert tone="warning">
+      自动探索记录暂时不可用 <Button onClick={onRefresh}>重试</Button>
+    </Alert>
+  ) : null;
+  if (!latest && panel) return panel;
   if (!latest) return <section className="wi-card wi-empty">暂无执行记录</section>;
   const latestCode = latest.run.executionCode ?? context.latestExecutionCode ?? work.latestExecutionCode ?? '—';
   return (
     <>
+      {panel}
       <div className="wi-run-stats">
         <div>
           <dl>

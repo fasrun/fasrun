@@ -1,3 +1,5 @@
+import type { PreviewVerification } from '@fasrun/plugin-workflow-react';
+import type { AutopilotConfig } from '@fasrun/plugin-workflow-common';
 import type { WorkCreateOptions, WorkLaunch } from '@fasrun/plugin-orchestration-common';
 import { WorkCreateDrawer } from './WorkCreateDrawer.js';
 import { Input, Select } from '@fasrun/ui';
@@ -10,6 +12,7 @@ export type CreateWorkTypeOption = 'feature' | 'bug' | 'maintenance' | 'explorat
 export type CreateWorkAutonomyLevel = 'L1' | 'L2' | 'L3';
 
 export interface CreateWorkFormValues {
+  readonly autopilot?: AutopilotConfig;
   readonly teamId: string;
   readonly teamName: string;
   readonly repo: string;
@@ -36,6 +39,8 @@ export interface CreateWorkRepoOption {
 }
 
 export interface CreateWorkPageProps {
+  readonly onPreviewVerification?: PreviewVerification;
+  readonly previewError?: string;
   readonly syncTickets?: (
     id: string,
     repo: string,

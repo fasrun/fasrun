@@ -1075,6 +1075,13 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
       ]
     : undefined;
   const domainEvents = options.connectEvents ?? createEventsService();
+  async function effectiveAutopilot(orgId: string, teamId?: string) {
+    const [org, team] = await Promise.all([
+      orchestrationRepository.getOrganizationExecutionPolicy(orgId),
+      teamId ? orchestrationRepository.getTeamExecutionPolicy(orgId, teamId) : undefined,
+    ]);
+    return resolveAutopilotPolicy(org?.autopilot, team?.autopilot).autopilot;
+  }
   const previewProvider: AutopilotPreviewProvider = {
     async previewVerification(ctx) {
       const { request } = ctx;
@@ -1112,7 +1119,10 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
       workId,
       actorId,
       requestId,
-      candidateIds: members.filter((m) => !m.suspended && !m.deactivatedAt).map((m) => m.id),
+      candidateIds: members
+        .filter((m) => !m.suspended && !m.deactivatedAt)
+        .map((m) => m.id)
+        .sort(),
     });
   }
   // The lock adapter flushes callbacks only after COMMIT. Await the deferred
@@ -1138,13 +1148,7 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
       audit,
       previewProvider,
       policyResolver: {
-        async resolveAutopilotCeiling({ orgId, teamId }) {
-          const [org, team] = await Promise.all([
-            orchestrationRepository.getOrganizationExecutionPolicy(orgId),
-            teamId ? orchestrationRepository.getTeamExecutionPolicy(orgId, teamId) : undefined,
-          ]);
-          return resolveAutopilotPolicy(org?.autopilot, team?.autopilot).autopilot;
-        },
+        resolveAutopilotCeiling: ({ orgId, teamId }) => effectiveAutopilot(orgId, teamId),
       },
       async broadcast(orgId, experimentRunId, branchSlot) {
         // Consumers reload the scoped branch; never relay the raw prompt.
@@ -5438,7 +5442,8 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
     const { orgId, memberId, visibleIds } = await machineScope(request);
     if (!visibleIds.includes(teamId)) throw new FasrunError(ErrorCodes.FORBIDDEN, '无权访问该团队');
     const can = async (
-      permission: 'automation.manage' | 'work.view' | 'work.create' | 'knowledge.edit' | 'knowledge.manage',
+      permission:
+        'automation.manage' | 'work.view' | 'work.create' | 'knowledge.edit' | 'knowledge.manage' | 'cost.view',
     ) => (await wrappedHostAuth?.authorize?.({ principal, permission, scopeType: 'team', scopeId: teamId }))?.allowed;
     const [read, create, schedule, settings] = await Promise.all([
       can('work.view'),
@@ -5449,20 +5454,35 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
     if (!read || !create) throw new FasrunError(ErrorCodes.FORBIDDEN, '无权在本团队查看或创建工作');
     const bindings = new Map(settings.filter((s) => s.teamId === teamId).map((s) => [s.repo, s.id]));
     if (!bindings.has(repo)) throw new FasrunError(ErrorCodes.FORBIDDEN, '目标仓库不属于当前团队');
-    const [snapshot, works, chats, rules, guidelines, nodes, processes, integrations, hooks, policies, items] =
-      await Promise.all([
-        knowledgeRepo.getLatestFasfileCache(orgId, repo),
-        orchestrationRepository.listLaunchTickets(orgId, teamId),
-        conversationReferences(assistantRepo, orgId, memberId, teamId, repo),
-        schedule ? scheduleRuleService.listRules(orgId, { teamId }) : [],
-        knowledgeRepo.listGuidelines(orgId),
-        environmentRepository.listNodes(orgId),
-        knowledgeService.listProcessTemplates(orgId),
-        connectRepo.listIntegrations(orgId),
-        schedule ? proactiveWorkRepository.listRules(orgId, { teamId }) : [],
-        schedule ? proactiveWorkRepository.listPolicies(orgId) : [],
-        inbox.listWorkItems(orgId),
-      ]);
+    const [
+      snapshot,
+      works,
+      chats,
+      rules,
+      guidelines,
+      nodes,
+      processes,
+      integrations,
+      hooks,
+      policies,
+      items,
+      ceiling,
+      canViewCost,
+    ] = await Promise.all([
+      knowledgeRepo.getLatestFasfileCache(orgId, repo),
+      orchestrationRepository.listLaunchTickets(orgId, teamId),
+      conversationReferences(assistantRepo, orgId, memberId, teamId, repo),
+      schedule ? scheduleRuleService.listRules(orgId, { teamId }) : [],
+      knowledgeRepo.listGuidelines(orgId),
+      environmentRepository.listNodes(orgId),
+      knowledgeService.listProcessTemplates(orgId),
+      connectRepo.listIntegrations(orgId),
+      schedule ? proactiveWorkRepository.listRules(orgId, { teamId }) : [],
+      schedule ? proactiveWorkRepository.listPolicies(orgId) : [],
+      inbox.listWorkItems(orgId),
+      effectiveAutopilot(orgId, teamId),
+      can('cost.view'),
+    ]);
     const { autoRepair, maxRepairs, specFirst } = policyFor(snapshot?.rawContent ?? '');
     const links = integrations.filter((i) => i.orgId === orgId && ticketIntegration(i, repo, teamId));
     const ticketIntegrations: NonNullable<WorkCreateOptions['ticketIntegrations']> = links.map((i) => ({
@@ -5610,6 +5630,9 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
       nodes,
     );
     return {
+      autopilot: canViewCost
+        ? ceiling
+        : (applyFieldRedaction(ceiling, ['cost_money']) as NonNullable<WorkCreateOptions['autopilot']>),
       branch: snapshot?.branch || null,
       ...modelOptions,
       supportsPoolScope: true,
@@ -11308,6 +11331,7 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
           );
           const maxPendingDecisions = limit?.maxPendingDecisions ?? defaultMaxPendingDecisions;
           return {
+            autopilotOverrides: row?.autopilot ?? {},
             policy: {
               ...policy,
               autopilot: resolveAutopilotPolicy(orgBaseline.autopilot, row?.autopilot).autopilot,
@@ -11374,7 +11398,11 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
           )
             return { error: '待决定事项上限不得超过组织硬顶' };
           if (changes.budgetDowngradeExemptP1 && !org.allowP1BudgetExempt) return { error: '组织已禁用 P1 预算豁免' };
-          const overrides = { ...(await repo.getTeamExecutionPolicy(orgId, teamId))?.autopilot, ...changes.autopilot };
+          // An explicitly empty group resets inheritance. Partial edits retain invisible budget overrides.
+          const overrides =
+            changes.autopilot && !Object.keys(changes.autopilot).length
+              ? {}
+              : { ...before.autopilotOverrides, ...changes.autopilot };
           const { autopilot, clampedFields } = resolveAutopilotPolicy(org.autopilot, overrides);
           if (Object.keys(changes).length) {
             const merged = TeamExecutionPolicySchema.safeParse({ ...policyFields(before.policy), ...changes });

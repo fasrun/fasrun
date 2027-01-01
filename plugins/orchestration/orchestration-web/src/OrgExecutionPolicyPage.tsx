@@ -1,3 +1,4 @@
+import { AutopilotPolicyFields } from './AutopilotPolicyFields.js';
 import { useEffect, useState } from 'react';
 import { Button, Alert, Switch, NumberInput } from '@fasrun/ui';
 import {
@@ -162,6 +163,14 @@ export function OrgExecutionPolicyPage({ api, navigate, notify, markDirty }: Org
               {numberInput('defaultL2EscalationMinutes', 'L2 默认宽限（分钟）', 5, 2880)}
               {numberInput('maxL2EscalationMinutes', 'L2 宽限上限（分钟）', 5, 2880)}
               <small>L1 为 5–1440 分钟，L2 为 5–2880 分钟。两级宽限均从待办截止时间起算。</small>
+            </fieldset>
+            <fieldset disabled={disabled}>
+              <legend>自动探索（Autopilot）策略上限</legend>
+              <AutopilotPolicyFields
+                value={draft.autopilot ?? {}}
+                disabled={disabled}
+                onChange={(patch) => change({ autopilot: { ...draft.autopilot, ...patch } })}
+              />
             </fieldset>
             <fieldset disabled={disabled}>
               <h3>节点版本准入基线与链路留存</h3>

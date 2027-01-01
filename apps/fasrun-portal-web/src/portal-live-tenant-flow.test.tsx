@@ -2059,7 +2059,7 @@ it.each(['light', 'dark'] as const)(
       expect(called).toContain('/api/connect/v1/integrations/int_1/sync-issues');
       const originalGrid = el.querySelector('.wl-grid');
       await press(get('topbar-create-work'));
-      await press(el.querySelector<HTMLInputElement>('.composer-quick input[type=checkbox]'));
+      await press(el.querySelector<HTMLInputElement>('.composer-quick .wc-actions input[type=checkbox]'));
       expect(get('create-work-process')?.textContent).toContain('自动匹配');
       await press(get('create-work-process'));
       await press(
@@ -2077,7 +2077,7 @@ it.each(['light', 'dark'] as const)(
       await keyDown('Enter', { metaKey: true });
       expect(get('toast-stack')?.textContent).toContain('查看工作 ↗');
       expect((get('create-work-title') as HTMLInputElement).value).toBe('');
-      await press(el.querySelector<HTMLInputElement>('.composer-quick input[type=checkbox]'));
+      await press(el.querySelector<HTMLInputElement>('.composer-quick .wc-actions input[type=checkbox]'));
       await submit('title', '连续发起二');
       expect(workKeys).toHaveLength(4);
       expect(new Set(workKeys).size).toBe(3);

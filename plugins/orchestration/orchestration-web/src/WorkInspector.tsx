@@ -1,10 +1,19 @@
+import type { AutopilotRatchetViewProps } from '@fasrun/plugin-workflow-react';
 import type { MergeAssessmentDecision } from '@fasrun/plugin-orchestration-common';
 import type { WorkCreateOptions, StepExecutor, WorkExecutor } from '@fasrun/plugin-orchestration-common';
-import { ControlFlow, PlanSide, workflowTitle, type Flow } from './WorkControlFlow.js';
+import { ExperimentPlan, ControlFlow, PlanSide, workflowTitle, type Flow } from './WorkControlFlow.js';
 import { activityLabel, runModel } from './run-model.js';
 import type { LogFrame } from './terminal-stream.js';
 import { runStatus } from './RunStatus.js';
-import { People, MergeConditions, detailPrStatus, ReviewList, RepairAction, layerNames } from './WorkReview.js';
+import {
+  ExperimentReview,
+  People,
+  MergeConditions,
+  detailPrStatus,
+  ReviewList,
+  RepairAction,
+  layerNames,
+} from './WorkReview.js';
 import { cumulativeCost, WorkRuns } from './WorkRuns.js';
 import {
   type CopyNotice,
@@ -53,6 +62,11 @@ export function isArchivedWork(status: string | undefined): status is 'completed
 }
 export const archivedWorkMessage = '已结束的工作已封存，不可编辑';
 export interface InspectorContext {
+  experiment?: Pick<AutopilotRatchetViewProps, 'run' | 'attempts'> | null;
+  experimentReady?: Promise<Pick<InspectorContext, 'experiment' | 'experimentActions' | 'experimentError'>>;
+  experimentError?: boolean;
+  experimentActions?: Omit<AutopilotRatchetViewProps, 'run' | 'attempts'>;
+  openExperimentTodo?: () => void;
   openTrace?: (workId: string, traceId: string) => void;
   teamId?: string | null;
   githubOAuth?: { authorized: boolean; start: () => Promise<void> };
@@ -854,7 +868,8 @@ export function WorkInspector({
     setRunId('');
   };
   const [tab, setTab] = useState<WorkDetailTabKey>(initialRunId ? 'executions' : initialTab);
-  const selectedRun = runId === 'latest' ? context?.runs[0]?.id : runId;
+  const effectiveRunId = runId === 'latest' && context?.experiment ? '' : runId;
+  const selectedRun = effectiveRunId === 'latest' ? context?.runs[0]?.id : effectiveRunId;
   useEffect(() => {
     if (full) return onInspectDetail?.(work.id, tab, selectedRun || undefined);
   }, [full, work.id, tab, selectedRun, onInspectDetail]);
@@ -882,7 +897,19 @@ export function WorkInspector({
       .then((r) => {
         if (r?.id !== work.id || !Array.isArray(r.steps) || !Array.isArray(r.layers) || !Array.isArray(r.runs))
           throw Error();
-        if (!controller.signal.aborted) setContext(r);
+        if (controller.signal.aborted) return;
+        setContext((old) =>
+          r.experimentReady && old?.id === work.id
+            ? {
+                ...r,
+                ...(old.experiment ? { experiment: old.experiment } : {}),
+                ...(old.experimentActions ? { experimentActions: old.experimentActions } : {}),
+              }
+            : r,
+        );
+        return r.experimentReady?.then((extra) => {
+          if (!controller.signal.aborted) setContext({ ...r, ...extra });
+        });
       })
       .catch(() => {
         if (!controller.signal.aborted) setFailed(true);
@@ -919,7 +946,7 @@ export function WorkInspector({
   const latest = context?.runs[0];
   const run = runId === 'latest' ? latest : context?.runs.find((r) => r.id === runId);
   const runProps = { run, work, canViewCost, planned: context?.planned, loading: !context && !failed, failed };
-  const inRun = !!runId;
+  const inRun = !!effectiveRunId;
   const answeringRun = run && run === latest && run.status === 'waiting_input';
   const waitingRun = latest?.status === 'waiting_input';
   const awaitingIntake = !latest && work.phase === 'front' && work.status === 'waiting_input';
@@ -1489,6 +1516,8 @@ export function WorkInspector({
                   {runList ? (
                     <WorkRuns
                       context={context}
+                      onReview={() => returnTo('review')}
+                      onRefresh={() => retry((n) => n + 1)}
                       work={work}
                       cost={cost}
                       stage={row.shortStage}
@@ -1496,16 +1525,22 @@ export function WorkInspector({
                       openRun={openRun}
                     />
                   ) : tab === 'plan' ? (
-                    <WorkPlan openRun={openRun} work={work} context={context} />
+                    <>
+                      <ExperimentPlan context={context} />
+                      <WorkPlan openRun={openRun} work={work} context={context} />
+                    </>
                   ) : tab === 'review' ? (
-                    <ReviewList
-                      onOpenMergeRules={onOpenMergeRules}
-                      openRun={openRun}
-                      onRefresh={() => retry((n) => n + 1)}
-                      context={context}
-                      work={work}
-                      layers={layers}
-                    />
+                    <>
+                      <ExperimentReview context={context} />
+                      <ReviewList
+                        onOpenMergeRules={onOpenMergeRules}
+                        openRun={openRun}
+                        onRefresh={() => retry((n) => n + 1)}
+                        context={context}
+                        work={work}
+                        layers={layers}
+                      />
+                    </>
                   ) : tab === 'activity' ? (
                     <ActivityRecords context={context} openRun={openRun} trace={trace || undefined} />
                   ) : (

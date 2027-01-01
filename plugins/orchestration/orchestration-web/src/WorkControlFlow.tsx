@@ -1,3 +1,5 @@
+import { WorkflowGraphViewer } from '@fasrun/plugin-workflow-react';
+import type { ExecutableGraph } from '@fasrun/plugin-workflow-common';
 import { PullRequestLink } from '@fasrun/ui';
 import type { StepExecutors } from '@fasrun/plugin-orchestration-common';
 import { stageLabel, sourceLabel } from './run-model.js';
@@ -14,6 +16,7 @@ import type { InspectorContext } from './WorkInspector.js';
 
 type Kind = 'system' | 'agent' | 'human_gate';
 export interface Flow {
+  graph?: ExecutableGraph;
   versionNumber: number;
   source: string;
   createdAt: string;
@@ -338,5 +341,64 @@ export function PlanSide({ flow }: { flow: Flow }) {
         ))}
       </section>
     </>
+  );
+}
+
+// The fallback is a read-only projection of ledger slots, never a runnable definition.
+export function ExperimentPlan({ context }: { context: InspectorContext }) {
+  const graph = context.controlFlow?.graph;
+  if (graph) return <WorkflowGraphViewer graph={graph} />;
+  const run = context.experiment?.run;
+  if (!run) return null;
+  const slots = Array.from({ length: run.config.parallelBranches }, (_, i) => 'worktree_' + (i + 1));
+  const projection: ExecutableGraph = {
+    nodes: [
+      {
+        id: 'ratchet',
+        kind: 'bounded_loop',
+        dependsOn: [],
+        inputs: {},
+        body: ['parallel'],
+        loopVariables: {},
+        updates: {},
+        maxIterations: run.config.stopLimits.maxIterations,
+        exitCondition: { must: [{ condition: 'autopilot.stop' }] },
+      },
+      {
+        id: 'parallel',
+        kind: 'parallel',
+        dependsOn: ['ratchet'],
+        inputs: {},
+        branches: slots.map((s) => [s]),
+        aggregator: {},
+      },
+      ...slots.map((id) => ({
+        id,
+        kind: 'step' as const,
+        catalogKey: 'autopilot.worktree',
+        catalogVersion: '1.0.0',
+        dependsOn: ['parallel'],
+        inputs: {},
+      })),
+    ],
+  };
+  const status =
+    run.status === 'completed'
+      ? 'resolved'
+      : run.status === 'running'
+        ? 'running'
+        : run.status === 'failed'
+          ? 'failed'
+          : run.status === 'stopped'
+            ? 'aborted'
+            : 'waiting';
+  return (
+    <section className="wi-card">
+      <h3>自动探索 · 编排示意</h3>
+      <WorkflowGraphViewer
+        graph={projection}
+        statuses={Object.fromEntries(projection.nodes.map((n) => [n.id, status]))}
+      />
+    </section>
   );
 }

@@ -1,10 +1,10 @@
 import { ProactiveDiscovery, type ProactiveDiscoveryProps } from './ProactiveDiscovery.js';
 import type { WorkDetailTabKey } from './WorkDetailPage.js';
-import { ConfirmDialog, TicketBadge } from '@fasrun/ui';
+import { Button, ConfirmDialog, TicketBadge } from '@fasrun/ui';
 import { archivedWorkMessage, isArchivedWork, WorkInspector, ExpandIcon, type LoadInspector } from './WorkInspector.js';
 import { Copy, Terminal, PenLine, Select, SlideOverDrawer, Plus } from '@fasrun/ui';
 import { repoLabel, specLabel, relativeTime } from './work-stages.js';
-import { StatusGlyph, repoColor, Badge, Initiator, rowData } from './work-list-row.js';
+import { ResearchBadge, StatusGlyph, repoColor, Badge, Initiator, rowData } from './work-list-row.js';
 import {
   DownloadIcon,
   Preview,
@@ -224,6 +224,7 @@ export function WorkListPage({
   const status = initial.get('status') === 'running' ? 'executing' : initial.get('status');
   const selectedTab =
     initial.get('listTab') ?? initial.get('tab') ?? (status === 'pending_review' ? 'review' : (status ?? 'all'));
+  const [research, setResearch] = useState(initial.get('executionMode') === 'autopilot');
   const [query, setQuery] = useState(initial.get('q') ?? '');
   useEffect(() => {
     onSearch?.(query.trim());
@@ -236,6 +237,7 @@ export function WorkListPage({
   useEffect(() => {
     if (destinationQuery === undefined) return;
     const next = new URLSearchParams(destinationQuery);
+    setResearch(next.get('executionMode') === 'autopilot');
     const requested = next.get('tab') ?? (next.get('status') === 'running' ? 'executing' : next.get('status'));
     if (requested === 'proactive') {
       setDiscovery({ target: next.get('observation') });
@@ -277,6 +279,7 @@ export function WorkListPage({
       tab: discovering ? 'proactive' : tab === 'all' ? '' : tab,
       observation: discovering ? (discovery.target ?? '') : '',
       q: query,
+      executionMode: research ? 'autopilot' : '',
       repo,
       source,
       level,
@@ -302,6 +305,7 @@ export function WorkListPage({
     mine,
     tab,
     query,
+    research,
     repo,
     source,
     level,
@@ -321,7 +325,8 @@ export function WorkListPage({
   const personal = state.works.filter(
     (w) => pending.has(w.id) || (memberId ? w.triggerMemberId === memberId : w.triggerMemberName === memberName),
   );
-  const scoped = mine ? personal : state.works;
+  const scopedWorks = mine ? personal : state.works;
+  const scoped = research ? scopedWorks.filter((work) => work.autopilotSummary) : scopedWorks;
   const authors = new Map(state.works.map((w) => [w.triggerMemberId ?? w.triggerMemberName, w.triggerMemberName]));
   const authorName = authors.get(author) ?? author;
   const matches = (w: DetailedWorkModel, t: Tab) =>
@@ -416,6 +421,7 @@ export function WorkListPage({
     { label: mode && (mode === 'team_api' ? '团队 API' : '个人订阅'), remove: () => setMode('') },
   ].filter((f) => f.label);
   const reasons = [
+    research && '自动探索',
     source && '来源「' + source + '」',
     !mine && author && '发起人「' + authorName + '」',
     hideEnded && '隐藏已结束',
@@ -431,6 +437,7 @@ export function WorkListPage({
     setAuthor('');
     setHideEnded(false);
     setMode('');
+    setResearch(false);
     setLevel('');
     setOnlyFailed(false);
     setRepo('');
@@ -770,6 +777,13 @@ export function WorkListPage({
               共 {filtered.length} 项
             </span>
             {teamFilter}
+            <Button
+              aria-pressed={research}
+              variant={research ? 'primary' : 'ghost'}
+              onClick={() => setResearch(!research)}
+            >
+              自动探索
+            </Button>
             <span className="wl-sub wl-sr">{scopeHelp}</span>
             <WorkListOptions
               grouped={grouped}
@@ -959,6 +973,10 @@ export function WorkListPage({
                                     >
                                       <Highlight text={work.title} query={search} />
                                     </button>
+                                    <ResearchBadge
+                                      work={work}
+                                      open={() => actions.onOpenWorkDetail(id, 'executions')}
+                                    />
                                     <Failure work={work} />
                                   </div>
                                   <span className="wl-repository" title={work.repository}>

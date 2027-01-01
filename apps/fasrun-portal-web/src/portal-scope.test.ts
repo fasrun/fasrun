@@ -1,6 +1,12 @@
 // @vitest-environment happy-dom
 import { expect, it, vi } from 'vitest';
-import { scopedStreamUrl, bindPortalScope, portalApi, scopeChangedMessage } from './web/api/portal-api.js';
+import {
+  workbenchApi,
+  scopedStreamUrl,
+  bindPortalScope,
+  portalApi,
+  scopeChangedMessage,
+} from './web/api/portal-api.js';
 
 it('pins writes to the document scope and signals a stale session without retrying', async () => {
   const stale = vi.fn();
@@ -39,5 +45,51 @@ it('binds EventSource reconnects to the document scope, including all teams', ()
       _expectedOrg: 'org-a',
       _expectedTeam: teamId ?? '',
     });
+  }
+});
+
+it('binds every experiment request to the selected team and handles absent runs and required previews', async () => {
+  const api = workbenchApi({ orgId: 'o1', teamId: 't2' });
+  const send = vi
+    .fn<typeof fetch>()
+    .mockResolvedValueOnce(new Response('', { status: 404 }))
+    .mockResolvedValueOnce(Response.json({ problemCode: 'workflow.preview_required' }, { status: 422 }))
+    .mockImplementation(() => Promise.resolve(Response.json({})));
+  vi.stubGlobal('fetch', send);
+  try {
+    expect(await api.getWorkExperiment('w1')).toBeNull();
+    await expect(api.create({ teamId: 't2' }, 'key')).rejects.toMatchObject({ code: 'workflow.preview_required' });
+    await api.previewVerification({
+      verificationMode: 'ai_auto',
+      metricName: 'p99',
+      direction: 'minimize',
+      acceptanceCriteria: '降低延迟',
+      files: [],
+      immutableEvalPaths: [],
+      writablePaths: [],
+      teamId: 't2',
+    });
+    await api.sendExperimentCommand('ex', 'pause');
+    await api.injectExperimentGuidance('ex', 1, '缓存');
+    await api.promoteExperimentReview('ex', '通过测试');
+    await api.getExperimentAttemptDetail('ex', 3);
+    const base = '/api/workflow/v1/experiments/';
+    expect(send.mock.calls.map(([url]) => url)).toEqual([
+      base + 'by-work/w1',
+      '/api/orchestration/v1/works',
+      base + 'preview-verification',
+      base + 'ex/command',
+      base + 'ex/branches/1/guidance',
+      base + 'ex/promote-review',
+      base + 'ex/attempts/3',
+    ]);
+    for (const [, init] of send.mock.calls)
+      expect(init?.headers).toMatchObject({
+        'x-fasrun-surface': 'workbench',
+        'x-fasrun-workbench-team': 't2',
+        'x-fasrun-expected-org-id': 'o1',
+      });
+  } finally {
+    vi.unstubAllGlobals();
   }
 });

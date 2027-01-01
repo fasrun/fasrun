@@ -1,3 +1,4 @@
+import { AutopilotPolicyFields } from './AutopilotPolicyFields.js';
 import { type ReactNode, useEffect, useEffectEvent, useRef, useState } from 'react';
 import { Button, Alert, Switch, Input, NumberInput, Select, type ShellToast, Tag, X } from '@fasrun/ui';
 import {
@@ -23,7 +24,7 @@ export interface PolicyProps {
     ) => Promise<TeamExecutionPolicyResponse>;
   };
 }
-function fields({ policy, pendingDecisionLimit }: TeamExecutionPolicyResponse): Form {
+function fields({ autopilotOverrides, policy, pendingDecisionLimit }: TeamExecutionPolicyResponse): Form {
   const {
     teamMaxConcurrency,
     defaultPriority,
@@ -34,6 +35,7 @@ function fields({ policy, pendingDecisionLimit }: TeamExecutionPolicyResponse): 
     preferredNodeLabels,
   } = policy;
   return {
+    autopilot: autopilotOverrides ?? policy.autopilot ?? {},
     teamMaxConcurrency,
     defaultPriority,
     defaultEnvTemplateId,
@@ -44,7 +46,7 @@ function fields({ policy, pendingDecisionLimit }: TeamExecutionPolicyResponse): 
     maxPendingDecisions: pendingDecisionLimit.maxPendingDecisions,
   };
 }
-type Group = 'queue' | 'pending' | 'budget' | 'timeouts';
+type Group = 'queue' | 'pending' | 'budget' | 'timeouts' | 'autopilot';
 type Edit = { patch: Partial<Form>; readyAt: number; failure?: string };
 type GroupProps = {
   title: string;
@@ -235,6 +237,7 @@ function TeamPolicyEditor({ teamId, canViewTemplates, api, navigate, markDirty, 
     ...edits.pending?.patch,
     ...edits.budget?.patch,
     ...edits.timeouts?.patch,
+    ...edits.autopilot?.patch,
   };
   function editable(group: Group) {
     return (
@@ -283,8 +286,11 @@ function TeamPolicyEditor({ teamId, canViewTemplates, api, navigate, markDirty, 
       const result = await api.saveExecutionPolicy(teamId, payload);
       setData(result);
       finish();
-      if (toast) toast({ id, tone: 'success', message: '团队执行策略已保存' });
-      else notify?.('团队执行策略已保存');
+      const message = result.clampedFields?.length
+        ? '已按组织上限钳位：' + result.clampedFields.join('、')
+        : '团队执行策略已保存';
+      if (toast) toast({ id, tone: 'success', message });
+      else notify?.(message);
     } catch (err) {
       const failure = err instanceof Error && err.message ? err.message : '执行策略保存失败';
       finish(failure);
@@ -320,6 +326,7 @@ function TeamPolicyEditor({ teamId, canViewTemplates, api, navigate, markDirty, 
     setTag('');
   }
   const baseline = data?.orgBaseline;
+  const inherited = !Object.keys(draft?.autopilot ?? {}).length;
   const version = baseline?.nodeVersionPolicy;
   const capped = (saved: number | null, effective?: number) =>
     saved != null && effective != null && saved > effective ? (
@@ -447,6 +454,7 @@ function TeamPolicyEditor({ teamId, canViewTemplates, api, navigate, markDirty, 
               </div>
             </PolicyRow>
           </PolicyGroup>
+
           <PolicyGroup
             title="待决定积压阈值"
             {...groupProps('pending', {
@@ -549,6 +557,32 @@ function TeamPolicyEditor({ teamId, canViewTemplates, api, navigate, markDirty, 
               </span>
             </PolicyRow>
             <PolicyRow label="链路留存">{baseline.traceRetentionDays} 天</PolicyRow>
+          </PolicyGroup>
+          <PolicyGroup title="自动探索与棘轮策略" {...groupProps('autopilot', { autopilot: {} })}>
+            <PolicyRow label="继承组织自动探索策略" htmlFor="ep-inherit">
+              <Switch
+                id="ep-inherit"
+                aria-label="继承组织自动探索策略"
+                checked={inherited}
+                onCheckedChange={(yes) =>
+                  change('autopilot', {
+                    autopilot: yes ? {} : { ...baseline.autopilot, enabled: baseline.autopilot?.enabled ?? true },
+                  })
+                }
+              />
+              {data.clampedFields?.length ? (
+                <small role="status" className="ep-cap">
+                  已按组织上限钳位：{data.clampedFields.join('、')}
+                </small>
+              ) : null}
+            </PolicyRow>
+            <AutopilotPolicyFields
+              value={{ ...baseline.autopilot, ...draft.autopilot }}
+              baseline={baseline.autopilot ?? {}}
+              disabled={inherited || !data.canEdit}
+              capped={capped}
+              onChange={(patch) => change('autopilot', { autopilot: { ...draft.autopilot, ...patch } }, 400)}
+            />
           </PolicyGroup>
         </div>
       ) : (

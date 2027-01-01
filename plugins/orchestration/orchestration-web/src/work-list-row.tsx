@@ -1,5 +1,13 @@
 import { workStages } from './work-stages.js';
-import { UserAvatar, ExecutionSpinner, MessageSquare, formatCostDisplay, WORK_STATUS_META } from '@fasrun/ui';
+import {
+  Button,
+  Tag,
+  UserAvatar,
+  ExecutionSpinner,
+  MessageSquare,
+  formatCostDisplay,
+  WORK_STATUS_META,
+} from '@fasrun/ui';
 import type { DetailedWorkModel, ExecutionDetailModel } from './types.js';
 
 const colors = ['#2563eb', '#7c3aed', '#ea580c', '#059669', '#0891b2'];
@@ -120,5 +128,24 @@ export function Badge({ work, showIcon = false }: { work: DetailedWorkModel; sho
       {showIcon && work.status === 'waiting_input' && <MessageSquare size={12} />}
       {info.label}
     </span>
+  );
+}
+
+export function ResearchBadge({ work, open }: { work: DetailedWorkModel; open: () => void }) {
+  const summary = work.autopilotSummary;
+  if (!summary) return null;
+  const metric = summary.bestMetric == null ? '' : ' · ' + summary.bestMetric + (summary.metricUnit ?? '');
+  return (
+    <Button
+      type="link"
+      size="sm"
+      onClick={(e) => {
+        e.stopPropagation();
+        open();
+      }}
+    >
+      自动探索 · {summary.keptAttempts}/{summary.totalAttempts} 保留{metric}
+      {summary.pendingHumanMerge && <Tag color="orange">待拍板合入</Tag>}
+    </Button>
   );
 }

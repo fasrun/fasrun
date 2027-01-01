@@ -8,6 +8,7 @@ import axe from 'axe-core';
 import { FasrunThemeProvider } from '@fasrun/ui';
 import { AdminProactiveWorkPage, CreateWorkPage, type CreateWorkPageProps } from '@fasrun/plugin-orchestration-web';
 import { adminData } from './web/api/admin.js';
+import * as portalModule from './web/api/portal-api.js';
 import { portalApi } from './web/api/portal-api.js';
 import { QuickComposer, ComposerModal, persistWizard, readWizard } from './web/WorkComposer.js';
 
@@ -832,6 +833,7 @@ it.each(['light', 'dark'] as const)(
       permissions: new Set(['work.view', 'work.create']),
       processes: [],
     };
+    vi.spyOn(portalModule, 'workbenchApi').mockReturnValue(portalApi);
     const load = vi.spyOn(portalApi, 'load').mockImplementation(vi.fn().mockResolvedValue(data));
     vi.spyOn(portalApi, 'workCreateOptions').mockImplementation((_team, repo) =>
       Promise.resolve({
@@ -961,6 +963,7 @@ it.each(['light', 'dark'] as const)(
       await click('[data-testid=create-work-submit]');
       expect(get('.wc-quick-body [role=alert]').textContent).toBe('提交未成功');
       await click('[data-testid=create-work-submit]');
+      expect(create.mock.calls[0]?.[0]).not.toHaveProperty('autopilot');
       expect(create.mock.calls[0]?.[1]).toBe(create.mock.calls[1]?.[1]);
       expect(created).toHaveBeenCalledWith('created', true);
       expect(create.mock.calls[1]?.[0]).toMatchObject({
@@ -976,6 +979,21 @@ it.each(['light', 'dark'] as const)(
       expect(get('[aria-label=工作类型]').textContent).toContain('维护');
       expect(get('[aria-label=规格层级]').textContent).toContain('小改动');
       expect(get('[aria-label=调用方式]').textContent).toContain('个人订阅');
+      await click('[aria-label="启用自动探索"]');
+      const criteria = get('[aria-label="验收标准"]') as HTMLTextAreaElement;
+      act(() => {
+        const field = get('#wc-title') as HTMLInputElement;
+        Reflect.set(HTMLInputElement.prototype, 'value', '性能提升', field);
+        field.dispatchEvent(new Event('input', { bubbles: true }));
+        Reflect.set(HTMLTextAreaElement.prototype, 'value', '测试全绿', criteria);
+        criteria.dispatchEvent(new Event('input', { bubbles: true }));
+      });
+      create.mockRejectedValueOnce(Error('请先完成有效试跑预览并锁定至少一个冻结评测文件。'));
+      await click('[data-testid=create-work-submit]');
+      expect(create.mock.calls.at(-1)?.[0]).toMatchObject({
+        autopilot: { enabled: true, acceptanceCriteria: '测试全绿' },
+      });
+      expect(document.activeElement).toBe(get('[data-autopilot-preview]'));
       await render('draft', account, { title: '未提交' });
       await click('.wc-restored button');
       expect((get('#wc-title') as HTMLInputElement).value).toBe('');

@@ -429,9 +429,11 @@ export function TenantWorks({
   const detail = listed ?? (canView && lookup?.id === detailId ? lookup.item : undefined);
   const { onOpenTraces, onOpenMergeRules } = governanceForTeam(detail?.teamId ?? session.teamId);
   const query = new URLSearchParams(!syncBrowserUrl && destinationQuery ? destinationQuery : window.location.search);
+  const [previewError, setPreviewError] = useState('');
   const [editRevision, refreshInspector] = useState(0);
   const loadContext = useCallback(
     async (id: string, signal: AbortSignal) => {
+      const experiment = portalApi.getWorkExperiment(id, signal).catch(() => undefined);
       const context = await portalApi.workContext(id, signal);
       const oauth =
         context.reviewPrs?.some((p) => p.reviewDecision === 'REVIEW_REQUIRED') ||
@@ -443,6 +445,32 @@ export function TenantWorks({
       // During a rolling upgrade the work summary may already include the node code
       // while the detail endpoint still omits the machine. Match only the exact attempt.
       const summary = detail?.id === id ? detail : works.find((w) => w.id === id);
+      const experimentReady = experiment.then<Awaited<NonNullable<WorkContext['experimentReady']>>>((result) => {
+        if (result === undefined) return { experimentError: !!summary?.autopilotSummary };
+        if (
+          !result?.run ||
+          !Array.isArray(result.attempts) ||
+          result.run.workId !== id ||
+          (summary?.teamId && result.run.teamId !== summary.teamId)
+        )
+          return { experiment: null };
+        const key = result.run.id;
+        const after = async (request: Promise<void>) => {
+          await request;
+          refreshInspector((n) => n + 1);
+          refresh();
+        };
+        return {
+          experiment: result,
+          experimentActions: {
+            canIntervene: data.permissions.has('work.intervene') || summary?.triggerMemberId === session.user.memberId,
+            onCommand: (command) => after(portalApi.sendExperimentCommand(key, command)),
+            onPromoteReview: (note) => after(portalApi.promoteExperimentReview(key, note)),
+            onInjectGuidance: (slot, text) => after(portalApi.injectExperimentGuidance(key, slot, text)),
+            onLoadAttemptDetail: (no) => portalApi.getExperimentAttemptDetail(key, no),
+          },
+        };
+      });
       const latestId = summary?.latestExecutionId ?? summary?.latestRun?.id;
       const codeFor = (run: WorkContext['runs'][number]) =>
         run.nodeCode ?? (run.id === latestId ? summary?.nodeCode : undefined);
@@ -469,6 +497,8 @@ export function TenantWorks({
           : undefined;
       return {
         ...context,
+        experimentReady,
+        openExperimentTodo: () => navigate('/todos'),
         teamId: context.teamId ?? summary?.teamId ?? null,
         ...(oauth?.enabled && summary?.triggerMemberId !== session.user.memberId
           ? { githubOAuth: { authorized: oauth.authorized, start: profileApi.authorizeGithub } }
@@ -596,6 +626,7 @@ export function TenantWorks({
       };
     },
     [
+      portalApi,
       data.member,
       data.permissions,
       detail,
@@ -736,7 +767,7 @@ export function TenantWorks({
     }
   };
   function renderDraft() {
-    const props = optionsFor(data, session);
+    const props = optionsFor(data, session, portalApi);
     if (draft) {
       const { edit, stage, seed } = draft;
       if (draft.rejected)
@@ -828,6 +859,7 @@ export function TenantWorks({
       );
     return (
       <WorkWizard
+        previewError={previewError}
         {...props}
         key={JSON.stringify(wizard)}
         inDrawer
@@ -845,7 +877,11 @@ export function TenantWorks({
         onCancel={() => navigate('/works')}
         submit={(values, key) =>
           run(async () => {
-            const result = await createFromDraft(data, values, key);
+            setPreviewError('');
+            const result = await createFromDraft(data, values, key, portalApi).catch((err: unknown) => {
+              if (err instanceof Error && err.message.includes('试跑预览')) setPreviewError(err.message);
+              throw err;
+            });
             saveWorkPreference(session, values.teamId, values.repo, values.callMode);
             rememberWizard?.(undefined);
             onDirtyChange(false);
@@ -906,6 +942,7 @@ export function TenantWorks({
       sourceChannel,
       sourceBadge: badge,
       triggerMemberId: w.triggerMemberId,
+      ...(w.autopilotSummary ? { autopilotSummary: w.autopilotSummary } : {}),
       triggerMemberName: w.triggerMemberName ?? '—',
       authorizationRecordId: w.authorizationRecordId,
       externalUrl: w.externalUrl,

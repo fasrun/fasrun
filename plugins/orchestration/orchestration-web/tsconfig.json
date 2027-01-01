@@ -13,7 +13,9 @@
     { "path": "../../../packages/frontend-plugin-api" },
     { "path": "../../../packages/ui" },
     { "path": "../../knowledge/knowledge-common" },
-    { "path": "../orchestration-common" }
+    { "path": "../orchestration-common" },
+    { "path": "../../workflow/workflow-common" },
+    { "path": "../../workflow/workflow-react" }
   ],
   "include": ["src/**/*.ts", "src/**/*.tsx"]
 }
