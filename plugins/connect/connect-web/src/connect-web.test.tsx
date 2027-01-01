@@ -321,6 +321,84 @@ describe('@fasrun/plugin-connect-web C9 External Integrations & MCP Clients', ()
       unmount();
     }
   });
+  it.each([
+    [true, 'ok', '连接探测暂时不可达'],
+    [false, 'ok', '仓库验证失败，请检查只读访问权限'],
+    [true, 'failed', '对账失败'],
+  ] as const)('shows the latest probe reason (transient %s, sync %s)', (transient, lastSyncStatus, title) => {
+    const { container, unmount } = renderElement(
+      <AdminIntegrationsPage
+        integrations={[
+          {
+            ...XINGHE_EXTERNAL_INTEGRATIONS[0]!,
+            healthStatus: 'degraded',
+            lastSyncStatus,
+            checks: [
+              {
+                at: '2026-12-23T00:01:00Z',
+                status: 'degraded',
+                source: 'manual',
+                ...(transient ? { transient: true } : {}),
+              },
+              { at: '2026-12-23T00:00:00Z', status: 'degraded', source: 'scheduled', transient: true },
+            ],
+          },
+        ]}
+        onVerify={async () => {}}
+        onSettings={async () => {}}
+        onRotate={async () => {}}
+      />,
+    );
+    const click = (selector: string) => act(() => container.querySelector<HTMLButtonElement>(selector)!.click());
+    try {
+      click('.connector-name');
+      const alert = container.querySelector('.cx-degraded')!;
+      expect(alert.querySelector('h3')?.textContent).toBe(title);
+      if (transient && lastSyncStatus !== 'failed') {
+        expect(container.querySelector('.cx-row')?.textContent).toContain('连接探测暂时不可达');
+        expect(alert.textContent).toContain('现有凭据未确认失效');
+        expect(alert.textContent).not.toContain('仓库验证失败');
+        expect(alert.querySelector('.cx-repair button')?.textContent).toBe('重新验证');
+        expect(alert.textContent).toContain('轮换凭据修复');
+        expect(alert.textContent).toContain('编辑授权范围');
+      }
+      expect(container.querySelector('.cx-bars i[title*="自动探测（网络或网关暂不可达）"]')).toBeTruthy();
+      click('.cx-tabs button:last-child');
+      const labels = Array.from(container.querySelectorAll('.cx-logs li strong'), (el) => el.textContent);
+      expect(labels).toEqual([
+        transient ? '验证连接（网络或网关暂不可达）' : '验证连接',
+        '自动探测（网络或网关暂不可达）',
+      ]);
+    } finally {
+      unmount();
+    }
+  });
+  it.each([
+    ['en', 'Connection temporarily unreachable', 'network or gateway temporarily unreachable'],
+    ['zh-TW', '連線探測暫時無法連通', '網路或閘道暫時無法連通'],
+  ] as const)('localizes temporary failures in %s', (locale, title, tooltip) => {
+    const { container, unmount } = renderElement(
+      <FasrunThemeProvider theme="light" locale={locale}>
+        <AdminIntegrationsPage
+          integrations={[
+            {
+              ...XINGHE_EXTERNAL_INTEGRATIONS[0]!,
+              healthStatus: 'degraded',
+              lastSyncStatus: 'ok',
+              checks: [{ at: '2026-12-23T00:01:00Z', status: 'degraded', source: 'scheduled', transient: true }],
+            },
+          ]}
+        />
+      </FasrunThemeProvider>,
+    );
+    try {
+      act(() => container.querySelector<HTMLButtonElement>('.connector-name')!.click());
+      expect(container.querySelector('.cx-degraded h3')?.textContent).toBe(title);
+      expect(container.querySelector('.cx-bars i[title]')?.getAttribute('title')).toContain(tooltip);
+    } finally {
+      unmount();
+    }
+  });
   it('retains the original detail and clears the secret on failure, retry and dismissal', async () => {
     const item = XINGHE_EXTERNAL_INTEGRATIONS[0]!;
     let attempts = 0;

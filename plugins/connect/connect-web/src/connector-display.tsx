@@ -101,22 +101,49 @@ export function latestSync(item: Integration) {
   return latest;
 }
 
-export function timeline(item: Integration) {
+type ConnectorCheck = NonNullable<Integration['checks']>[number];
+
+export function hasTransientProbeFailure(item: Integration) {
+  const latestCheck = item.checks?.[0];
+  return item.lastSyncStatus !== 'failed' && latestCheck?.status === 'degraded' && latestCheck.transient === true;
+}
+
+function checkLabel(check: ConnectorCheck) {
+  const scheduled = check.source === 'scheduled';
+  if (check.status === 'degraded' && check.transient)
+    return scheduled ? '自动探测（网络或网关暂不可达）' : '验证连接（网络或网关暂不可达）';
+  return scheduled ? '自动探测' : '验证连接';
+}
+
+export function timeline(item: Integration, msg = repositoryMessages('zh-CN')) {
   const events = item.recentEvents ?? (item.lastEvent ? [item.lastEvent] : []);
   return [
     ...events.map((e) => ({ at: e.receivedAt, label: e.eventType, status: e.status })),
-    ...(item.checks ?? []).map((c) => ({ ...c, label: c.source === 'scheduled' ? '自动探测' : '验证连接' })),
+    ...(item.checks ?? []).map((c) => ({ ...c, label: msg(checkLabel(c)) })),
   ].sort((a, b) => b.at.localeCompare(a.at));
 }
 
 export function HealthBars({ item: i, stamp }: { item: Integration; stamp: (value: string) => string }) {
+  const msg = repositoryMessages(useFasrunLocale());
   const recent = i.checks ?? [];
   return (
     <>
       <span className="cx-bars">
         {Array.from({ length: 10 }, (_, j) => {
           const log = recent[9 - j];
-          return <i key={j} title={log ? stamp(log.at) + ' · ' + log.status : undefined} className={log?.status} />;
+          return (
+            <i
+              key={j}
+              title={
+                log
+                  ? [stamp(log.at), msg(checkLabel(log)), msg(log.status === 'healthy' ? '验证通过' : '验证失败')].join(
+                      ' · ',
+                    )
+                  : undefined
+              }
+              className={log?.status}
+            />
+          );
         })}
       </span>
       <span>

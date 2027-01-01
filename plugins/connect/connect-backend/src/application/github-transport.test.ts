@@ -153,6 +153,8 @@ it('reports exhausted transient failures as a sanitized 503, preserving non-tran
       statusCode: 503,
       message: '连接 GitHub 超时或网络波动，请稍后重试。',
     });
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response('proxy unavailable', { status: 503 })));
+    await expect(client('org', 'probe', { action: 'verify', id: 'github' })).rejects.toBeInstanceOf(GithubUnavailable);
     send.mockResolvedValueOnce(new Response(token, { status: 403 }));
     expect((await verify()).statusCode).toBe(422);
     expect(send).toHaveBeenCalledTimes(5);

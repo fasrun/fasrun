@@ -585,12 +585,18 @@ async function checkCollaboration(input: CollaborationCheck, request: typeof fet
     return;
   }
   const { siteUrl, accountEmail, token, projectKey } = input;
-  const account = await checkJiraHealth({ config: { siteUrl, accountEmail }, credential: token, fetchFn });
+  const account = await checkJiraHealth({
+    config: { siteUrl, accountEmail },
+    credential: token,
+    fetchFn,
+    throwOnError: true,
+  });
   const authorization = createJiraAuthHeader(accountEmail, token);
   if (!authorization || !account.healthy || !account.accountId) throw Error('Jira account unavailable');
   const response = await fetchFn(siteUrl + '/rest/api/3/project/' + encodeURIComponent(projectKey), {
     headers: { authorization, accept: 'application/json' },
   });
-  if (!response.ok || ((await response.json()) as { key?: string }).key !== projectKey)
-    throw Error('Jira project unavailable');
+  if (!response.ok)
+    throw new FasrunError(ErrorCodes.VALIDATION_FAILED, 'Jira project unavailable', { status: response.status });
+  if (((await response.json()) as { key?: string }).key !== projectKey) throw Error('Jira project unavailable');
 }

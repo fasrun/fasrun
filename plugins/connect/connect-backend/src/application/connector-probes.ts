@@ -1,4 +1,4 @@
-import { GithubUnavailable } from './github-transport.js';
+import { isTransientProbeFailure } from './probe-failure.js';
 import type { ConnectStoreRepository } from '../infrastructure/connect-store-repository.js';
 
 interface ProbeOptions {
@@ -40,7 +40,7 @@ export function connectorProbes(options: ProbeOptions) {
             await options.verify(orgId, id, provider, timeout);
           } catch (error) {
             healthy = false;
-            transient = provider === 'github' && error instanceof GithubUnavailable;
+            transient = isTransientProbeFailure(error);
           }
           if (!signal.aborted)
             await repository.recordIntegrationHealth(orgId, id, healthy ? 'healthy' : 'degraded', {

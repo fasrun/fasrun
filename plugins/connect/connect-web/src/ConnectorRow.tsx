@@ -10,6 +10,7 @@ import {
   ConnectionStatus,
   credentialLabel,
   HealthBars,
+  hasTransientProbeFailure,
   latestSync,
 } from './connector-display.js';
 import { repositoryMessages } from './repository-messages.js';
@@ -62,7 +63,9 @@ export function ConnectorRow({
   const sync = latestSync(i);
   const sub =
     i.healthStatus === 'degraded'
-      ? i.lastSyncSummary || msg('连接已降级')
+      ? hasTransientProbeFailure(i)
+        ? msg('连接探测暂时不可达')
+        : i.lastSyncSummary || msg('连接已降级')
       : sync && sync !== '—'
         ? msg('同步') + ' ' + stamp(sync)
         : msg('暂无同步记录');

@@ -159,6 +159,20 @@ export const repositoryMessages = createMessages({
     'Set external fields and direction (read / both / write)',
     '設定外部平台欄位與同步方向（唯讀 / 雙向 / 回寫）',
   ],
+  连接探测暂时不可达: ['Connection temporarily unreachable', '連線探測暫時無法連通'],
+  '当前为接入网关或上游网络暂不可达（临时故障），现有凭据未确认失效；请确认服务与网络连通后重新验证，无需急于轮换凭据。':
+    [
+      'The gateway or upstream network is temporarily unreachable. Your credentials may still be valid. Check service and network connectivity, then verify again before rotating credentials.',
+      '目前接入閘道或上游網路暫時無法連通（臨時故障），現有憑據尚未確認失效。請確認服務與網路連通後重新驗證，無需急於輪換憑據。',
+    ],
+  '自动探测（网络或网关暂不可达）': [
+    'Scheduled probe (network or gateway temporarily unreachable)',
+    '自動探測（網路或閘道暫時無法連通）',
+  ],
+  '验证连接（网络或网关暂不可达）': [
+    'Verify connection (network or gateway temporarily unreachable)',
+    '驗證連線（網路或閘道暫時無法連通）',
+  ],
   自动探测: ['Scheduled probe', '自動探測'],
   编辑配置: ['Edit configuration', '編輯配置'],
   编辑映射: ['Edit mappings', '編輯對應'],

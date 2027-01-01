@@ -182,7 +182,10 @@ export function githubClient(url?: string, internalToken?: string) {
       const problem = z
         .object({ code: z.string(), detail: z.string().max(200) })
         .safeParse(await response.json().catch(() => null));
-      if (response.status === 503 && problem.success && problem.data.code === unavailableProblem.code)
+      if (
+        (operation.action === 'verify' && [502, 503, 504].includes(response.status)) ||
+        (response.status === 503 && problem.success && problem.data.code === unavailableProblem.code)
+      )
         throw new GithubUnavailable('GitHub gateway unavailable');
       if (response.status === 403 && problem.success && problem.data.code === 'connect.read_only')
         throw new FasrunError(ErrorCodes.FORBIDDEN, readOnlyMessage);

@@ -91,6 +91,7 @@ export const checkHistory = z
       status: z.enum(['healthy', 'degraded']),
       source: z.enum(['scheduled', 'manual', 'registration']).optional(),
       durationMs: z.number().nonnegative().optional(),
+      transient: z.boolean().optional(),
     }),
   )
   .max(10);

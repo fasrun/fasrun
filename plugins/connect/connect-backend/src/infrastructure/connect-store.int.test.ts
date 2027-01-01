@@ -1,3 +1,7 @@
+import type { IntegrationHealthOverview } from '@fasrun/plugin-connect-common';
+import { registerConnectAdminRoutes } from '../application/connect-admin-routes.js';
+import { createMcpClientRegistryService } from '../application/mcp-client-service.js';
+import { createMcpClientRepository } from './mcp-client-repository.js';
 import { createAccountIntegrations } from '../application/account-integrations.js';
 import { GithubUnavailable } from '../application/github-transport.js';
 import { connectorProbes } from '../application/connector-probes.js';
@@ -10,7 +14,7 @@ import {
   discoverPluginMigrations,
   runMigrations,
 } from '@fasrun/backend-defaults';
-import { ErrorCodes, isId, newId } from '@fasrun/contracts-core';
+import { ErrorCodes, FasrunError, isId, newId } from '@fasrun/contracts-core';
 import { createTestDatabase, type TestDatabase } from '@fasrun/test-utils';
 import Fastify from 'fastify';
 import pg from 'pg';
@@ -179,6 +183,51 @@ describe('Connect store PostgreSQL repository & internal API (D-7, R-connect-001
       expect(verify).toHaveBeenCalledTimes(6);
     } finally {
       clock.mockRestore();
+    }
+
+    // Exercise the real manual route, JSONB history and the public projection used by the detail drawer.
+    const admin = Fastify();
+    const audit = createPostgresAuditService(appPool);
+    admin.addHook('preHandler', (req, _reply, done) => {
+      req.fasrunPrincipal = { principalId: 'admin', memberId: 'admin', orgId: orgA, kind: 'member' };
+      done();
+    });
+    registerConnectAdminRoutes(admin, {
+      management: {
+        repository: repo,
+        audit,
+        teamIds: () => Promise.resolve([]),
+        url: undefined,
+        internalToken: undefined,
+      },
+      github: vi
+        .fn()
+        .mockRejectedValueOnce(new GithubUnavailable('GitHub gateway unavailable'))
+        .mockRejectedValueOnce(new FasrunError(ErrorCodes.VALIDATION_FAILED, 'Permission denied')),
+      mcpClientRegistryService: createMcpClientRegistryService({
+        storeRepository: repo,
+        audit,
+        mcpClientRepository: createMcpClientRepository(createDatabaseService(appPool, 'connect')),
+      }),
+    });
+    try {
+      for (const status of [503, 422]) {
+        const response = await admin.inject({ method: 'POST', url: '/integrations/' + created.id + '/verify' });
+        expect(response.statusCode).toBe(status);
+        const stored = await repo.findIntegrationById(orgA, created.id);
+        const list = await admin.inject({ method: 'GET', url: '/integrations' });
+        expect(list.statusCode).toBe(200);
+        const checks = list.json<IntegrationHealthOverview>().items[0]!.checks!;
+        expect(checks).toEqual(stored?.config.checks);
+        expect(checks[0]).toMatchObject({ source: 'manual', status: 'degraded' });
+        if (status === 503) expect(checks[0]).toHaveProperty('transient', true);
+        else {
+          expect(checks[0]).not.toHaveProperty('transient');
+          expect(checks[1]).toHaveProperty('transient', true);
+        }
+      }
+    } finally {
+      await admin.close();
     }
 
     // Internal token verification rejects missing/wrong tokens and accepts exact token.

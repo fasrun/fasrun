@@ -404,12 +404,14 @@ it('verifies Slack workspace and Lark credentials via Connect without echoing se
     return {
       id,
       orgId,
-      provider: id === 'int_lark' ? 'feishu' : 'custom',
+      provider: id === 'int_jira' ? 'jira' : id === 'int_lark' ? 'feishu' : 'custom',
       config:
-        id === 'int_lark'
-          ? { appId: 'cli_lark', apiBaseUrl: 'https://open.larksuite.com' }
-          : { provider: 'slack', workspaceId: 'T123' },
-      scope: [],
+        id === 'int_jira'
+          ? { siteUrl: 'https://example.atlassian.net', projectKey: 'OPS', accountEmail: 'test@example.com' }
+          : id === 'int_lark'
+            ? { appId: 'cli_lark', apiBaseUrl: 'https://open.larksuite.com' }
+            : { provider: 'slack', workspaceId: 'T123' },
+      scope: id === 'int_jira' ? ['OPS'] : [],
       disabledAt: null,
     };
   });
@@ -431,7 +433,10 @@ it('verifies Slack workspace and Lark credentials via Connect without echoing se
     .fn<typeof fetch>()
     .mockResolvedValueOnce(Response.json({ ok: true, team_id: 'T123' }))
     .mockResolvedValueOnce(Response.json({ ok: true, team_id: 'T999' }))
-    .mockResolvedValueOnce(Response.json({ code: 0, tenant_access_token: 'test', expire: 7200 }));
+    .mockResolvedValueOnce(Response.json({ code: 0, tenant_access_token: 'test', expire: 7200 }))
+    .mockResolvedValueOnce(new Response('private-test', { status: 503 }))
+    .mockResolvedValueOnce(new Response('private-test', { status: 503 }))
+    .mockResolvedValueOnce(new Response('private-test', { status: 403 }));
   try {
     const host = createConnectHost({
       logger: silent,
@@ -448,6 +453,9 @@ it('verifies Slack workspace and Lark credentials via Connect without echoing se
       ['int_slack', 200],
       ['int_slack', 422],
       ['int_lark', 200],
+      ['int_lark', 503],
+      ['int_jira', 503],
+      ['int_jira', 422],
     ] as const) {
       const res = await host.backend.server.inject({
         method: 'POST',

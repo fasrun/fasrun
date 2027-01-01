@@ -1,5 +1,6 @@
 import type { DatabaseTransaction, OrgScopedDatabaseService } from '@fasrun/backend-defaults';
 import type { AuditService } from '@fasrun/backend-plugin-api';
+import { isTransientProbeFailure } from './probe-failure.js';
 import { ErrorCodes, FasrunError, newId } from '@fasrun/contracts-core';
 import type { ExternalIntegration, IntegrationSecretKind } from '@fasrun/plugin-connect-common';
 import { and, eq, inArray, isNull, sql } from 'drizzle-orm';
@@ -353,9 +354,11 @@ export function createAccountIntegrations(
       if (!item) invalid('请先保存账号集成');
       const start = Date.now();
       let verifyError: string | undefined;
+      let transient = false;
       try {
         await o.verify(orgId, actorId, item.id);
       } catch (error) {
+        transient = isTransientProbeFailure(error);
         // Never forward gateway bodies, raw network errors or credential values.
         if (error instanceof FasrunError && error.code === ErrorCodes.CONFIG_INVALID)
           verifyError = '接入网关尚未配置，请联系管理员配置接入网关。';
@@ -366,6 +369,7 @@ export function createAccountIntegrations(
       const ok = !verifyError;
       await store.recordIntegrationHealth(orgId, item.id, ok ? 'healthy' : 'degraded', {
         version: item.version,
+        ...(transient ? { transient: true } : {}),
         durationMs: Date.now() - start,
       });
       await o.audit.record(actor, 'connect.account_integration_verified', { provider, integrationId: item.id, ok });

@@ -1,3 +1,4 @@
+import { isTransientProbeFailure } from './probe-failure.js';
 import { GithubUnavailable, unavailableProblem } from './github-transport.js';
 import type { ConnectorMappings } from '@fasrun/plugin-connect-common';
 import { registerConnectorManagement, type ManagementOptions } from './connector-management.js';
@@ -48,17 +49,19 @@ function sendConnectAdminError(reply: FastifyReply, error: unknown): FastifyRepl
   }
   if (error instanceof FasrunError) {
     const status =
-      error.code === ErrorCodes.UNAUTHORIZED
-        ? 401
-        : error.code === ErrorCodes.FORBIDDEN
-          ? 403
-          : error.code === ErrorCodes.NOT_FOUND
-            ? 404
-            : error.code === ErrorCodes.CONFLICT
-              ? 409
-              : error.code === ErrorCodes.VALIDATION_FAILED
-                ? 422
-                : 500;
+      error.code === ErrorCodes.UPSTREAM_UNAVAILABLE
+        ? 503
+        : error.code === ErrorCodes.UNAUTHORIZED
+          ? 401
+          : error.code === ErrorCodes.FORBIDDEN
+            ? 403
+            : error.code === ErrorCodes.NOT_FOUND
+              ? 404
+              : error.code === ErrorCodes.CONFLICT
+                ? 409
+                : error.code === ErrorCodes.VALIDATION_FAILED
+                  ? 422
+                  : 500;
     const problemCode = typeof error.details?.['problemCode'] === 'string' ? error.details['problemCode'] : error.code;
     return reply
       .status(status)
@@ -199,10 +202,11 @@ export function registerConnectAdminRoutes(server: FastifyInstance, options: Reg
               if (current?.config.kind === 'plugin_secret') return reply.code(404).send({ code: 'connect.not_found' });
               const provider = current?.provider ?? (await options.findProvider?.(principal.orgId, id));
               const start = Date.now();
-              const record = (status: 'healthy' | 'degraded') =>
+              const record = (status: 'healthy' | 'degraded', transient?: boolean) =>
                 current && options.management
                   ? options.management.repository.recordIntegrationHealth(principal.orgId, id, status, {
                       version: current.version,
+                      ...(transient ? { transient: true } : {}),
                       durationMs: Date.now() - start,
                     })
                   : options.recordIntegrationHealth?.(principal.orgId, id, status);
@@ -211,7 +215,13 @@ export function registerConnectAdminRoutes(server: FastifyInstance, options: Reg
                   ? collaboration(principal.orgId, actor, { action, id })
                   : github(principal.orgId, actor, { action, id });
               const result = await execute.catch(async (error: unknown) => {
-                await record('degraded');
+                const transient = isTransientProbeFailure(error);
+                await record('degraded', transient);
+                if (transient && !(error instanceof GithubUnavailable)) {
+                  throw new FasrunError(ErrorCodes.UPSTREAM_UNAVAILABLE, '连接探测暂时不可达', {
+                    problemCode: 'connect.gateway_unavailable',
+                  });
+                }
                 throw error;
               });
               await record('healthy');

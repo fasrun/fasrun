@@ -20,7 +20,14 @@ import {
   secretLabels,
 } from './connector-settings.js';
 import { repositoryMessages } from './repository-messages.js';
-import { timeline, HealthBars, latestSync, isAlertWebhook, capabilityLabel } from './connector-display.js';
+import {
+  timeline,
+  hasTransientProbeFailure,
+  HealthBars,
+  latestSync,
+  isAlertWebhook,
+  capabilityLabel,
+} from './connector-display.js';
 import type { ExternalIntegrationView as Integration } from './types.js';
 
 const logSummary = new Map([
@@ -77,7 +84,7 @@ export function ConnectorDetail({
   const [mappings, setMappings] = useState<ConnectorMappings>();
   const [scope, setScope] = useState(item.scope.join('\n'));
   const [name, setName] = useState(item.name);
-  const logs = timeline(item);
+  const logs = timeline(item, msg);
   const alert = isAlertWebhook(item);
   const targetTeam = alert ? teams.find((t) => t.teamId === item.config?.teamId) : undefined;
   const mapping = item.provider !== 'feishu' && !alert;
@@ -109,6 +116,8 @@ export function ConnectorDetail({
     (c) => c.secretKind === 'private_key' || c.secretKind === 'access_token' || c.secretKind === 'app_secret',
   );
   const degraded = item.healthStatus === 'degraded';
+  const latestCheck = item.checks?.[0];
+  const transientFailure = hasTransientProbeFailure(item);
   const repo = mapping && item.provider !== 'jira';
   return (
     <form
@@ -219,19 +228,24 @@ export function ConnectorDetail({
                       {msg(
                         item.lastSyncStatus === 'failed'
                           ? '对账失败'
-                          : item.checks?.[0]?.status === 'degraded'
-                            ? repo
-                              ? '仓库验证失败，请检查只读访问权限'
-                              : '验证失败'
-                            : '连接已降级',
+                          : transientFailure
+                            ? '连接探测暂时不可达'
+                            : latestCheck?.status === 'degraded'
+                              ? repo
+                                ? '仓库验证失败，请检查只读访问权限'
+                                : '验证失败'
+                              : '连接已降级',
                       )}
                     </h3>
                     <p>
-                      {item.providerLabel} · {item.scope.join(', ')}。
+                      {item.providerLabel} · {item.scope.join(', ')}
+                      {msg('。')}
                       {msg(
-                        repo
-                          ? '请检查凭据是否有效，确认授权范围覆盖目标仓库并具备读取权限。'
-                          : '请检查凭据是否有效，以及应用是否有权访问当前授权范围。',
+                        transientFailure
+                          ? '当前为接入网关或上游网络暂不可达（临时故障），现有凭据未确认失效；请确认服务与网络连通后重新验证，无需急于轮换凭据。'
+                          : repo
+                            ? '请检查凭据是否有效，确认授权范围覆盖目标仓库并具备读取权限。'
+                            : '请检查凭据是否有效，以及应用是否有权访问当前授权范围。',
                       )}
                     </p>
                     <div className="cx-repair">
@@ -364,7 +378,7 @@ export function ConnectorDetail({
                       className={failed ? 'failed' : e.status === 'healthy' || e.status === 'processed' ? 'ok' : ''}
                     >
                       <div>
-                        <strong>{e.label === '验证连接' || e.label === '自动探测' ? msg(e.label) : e.label}</strong>
+                        <strong>{e.label}</strong>
                         <p>
                           {summary ? msg(summary) : e.status}
                           {'durationMs' in e && typeof e.durationMs === 'number' && ' · ' + e.durationMs + ' ms'}

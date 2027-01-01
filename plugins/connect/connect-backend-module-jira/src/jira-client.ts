@@ -98,6 +98,8 @@ function extractCommentText(body: unknown): string {
 
 /** Verifies Jira Cloud credentials & endpoint connectivity via GET /rest/api/3/myself. */
 export async function checkJiraHealth(input: {
+  /** Verification gateways must classify transport failures before sanitizing the response. */
+  readonly throwOnError?: boolean;
   readonly config: Readonly<Record<string, unknown>>;
   readonly credential?: string;
   readonly fetchFn?: typeof fetch;
@@ -115,6 +117,7 @@ export async function checkJiraHealth(input: {
     );
     return { healthy: true, ...(me.accountId ? { accountId: me.accountId } : {}) };
   } catch (err) {
+    if (input.throwOnError) throw err;
     return { healthy: false, error: err instanceof Error ? err.message : String(err) };
   }
 }

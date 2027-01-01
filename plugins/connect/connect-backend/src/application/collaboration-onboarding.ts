@@ -1,4 +1,5 @@
 import { registrationConfig, rotationSchema } from '@fasrun/plugin-connect-common';
+import { isTransientProbeFailure } from './probe-failure.js';
 import { ErrorCodes, FasrunError } from '@fasrun/contracts-core';
 import {
   collaborationRegistration,
@@ -50,7 +51,8 @@ export function collaborationClient(url?: string, internalToken?: string) {
     }).catch(() => undefined);
     if (!response?.ok)
       throw new FasrunError(ErrorCodes.VALIDATION_FAILED, '请检查连接器配置、访问权限及接入网关状态。', {
-        verificationFailure: response?.status === 422 ? 'credentials' : 'gateway',
+        verificationFailure: response && [401, 403, 404, 422].includes(response.status) ? 'credentials' : 'gateway',
+        status: response?.status ?? 503,
       });
     const parsed = result.parse(await response.json());
     if (operation.action === 'verify' && (!('id' in parsed) || parsed.id !== operation.id))
@@ -203,7 +205,9 @@ export function registerCollaborationOnboarding(
           });
         } else return reply.status(422).send({ code: 'connect.invalid_provider' });
         return { id: item.id, healthStatus: 'healthy' };
-      } catch {
+      } catch (error) {
+        if (operation.action === 'verify' && isTransientProbeFailure(error))
+          return reply.status(503).send({ code: 'connect.collaboration_unavailable' });
         return reply.status(422).send({ code: 'connect.collaboration_failed' });
       }
     },
