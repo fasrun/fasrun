@@ -109,6 +109,11 @@ type Action = 'pause' | 'resume' | 'retry' | 'cancel';
 import type { ExternalCheckService } from '@fasrun/plugin-connect-backend';
 import { qualityGateKey } from './plugin-gate.js';
 type Deps = {
+  resolveVariables?: (ctx: {
+    orgId: string;
+    teamId?: string;
+    input: unknown;
+  }) => Promise<{ resolved: unknown; usedSecrets: string[] }>;
   externalCheckService: ExternalCheckService;
   warn: (fields: { orgId: string; workId: string; runId: string; err: unknown }) => void;
   approveOnGithub: ReturnType<typeof registerGithubOAuth>;
@@ -382,6 +387,28 @@ export function createWorkLifecycle(deps: Deps) {
         return '获取仓库基线包失败，请检查连接器、分支和提交状态。';
       }
     }
+    const custom = template.executorChain.find((c) => c.executor === run.executorKey)?.customEnv;
+    let customEnv: Record<string, string> | undefined;
+    // Send positions rather than a second copy of the secret (also handles interpolated URLs).
+    const maskedEnvParts: [string, number, number][] = [];
+
+    if (custom) {
+      try {
+        if (!deps.resolveVariables) return '未配置运行时变量解析器。';
+        const { resolved, usedSecrets } = await deps.resolveVariables({
+          orgId,
+          ...(work.teamId ? { teamId: work.teamId } : {}),
+          input: custom,
+        });
+        customEnv = resolved as Record<string, string>;
+        for (const secret of usedSecrets) {
+          const entry = Object.entries(customEnv).find(([, value]) => value.includes(secret));
+          if (entry) maskedEnvParts.push([entry[0], entry[1].indexOf(secret), secret.length]);
+        }
+      } catch {
+        return '环境模板变量不可用，请核查变量与密钥库。';
+      }
+    }
     const key = callMode === 'team_api' ? await issue(event, work, run.resolvedModel ?? configuredModel) : undefined;
     if (typeof key === 'string') return key;
     return (traceId: string, parentSpanId: string) => {
@@ -418,6 +445,7 @@ export function createWorkLifecycle(deps: Deps) {
           ...stage,
           timeoutMs: template.timeoutSeconds * 1000,
           allowedDomains: template.allowedDomains,
+          ...(customEnv ? { customEnv, maskedEnvParts } : {}),
           allowedTools: template.allowedTools,
         },
       });

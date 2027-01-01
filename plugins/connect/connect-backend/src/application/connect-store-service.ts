@@ -1,3 +1,5 @@
+import { createHash, hkdfSync } from 'node:crypto';
+import { encryptSecretEnvelope, decryptSecretEnvelope } from './envelope-crypto.js';
 // Core-side persistence service and internal HTTP endpoints (/internal/connect/v1/*) (SF-5 T007, D-7).
 // Mounted ONLY on fasrun-core-svc; persists opaque ciphertext envelopes and never sees plaintext or master keys.
 import type { AuditService, DataRefService, EventsService } from '@fasrun/backend-plugin-api';
@@ -90,6 +92,7 @@ export function registerConnectStoreInternalRoutes(
     readonly dataRef?: DataRefService;
     readonly events?: EventsService;
     readonly audit: AuditService;
+    installReplay?: (fn: (orgId: string, id: string) => Promise<boolean>) => void;
     readonly internalToken: string;
     readonly clock?: () => Date;
   },
@@ -228,8 +231,49 @@ export function registerConnectStoreInternalRoutes(
   );
 
   // Atomic webhook inbox deduplication, untrusted data-ref persistence, and domain event dispatch (D-8, R-connect-002).
+  // A failed delivery must survive a restart. Keep its encrypted retry input separate from the public summary.
+  const replayKey = (org: string, id: string) => ({
+    activeKeyId: 'inbox',
+    keys: new Map([['inbox', Buffer.from(hkdfSync('sha256', options.internalToken, org, 'connect.inbox:' + id, 32))]]),
+  });
+  options.installReplay?.(async (org, id) => {
+    const inbox = options.inboxRepository;
+    const row = await inbox?.claimFailed?.(org, id);
+    if (!row) return false;
+    try {
+      const integration = await options.repository.findIntegrationById(org, row.integrationId);
+      if (
+        !integration ||
+        integration.disabledAt ||
+        integration.orgId !== org ||
+        (options.isOrganizationActive && !(await options.isOrganizationActive(org)))
+      )
+        throw Error();
+      const body = JSON.parse(
+        decryptSecretEnvelope(
+          replayKey(org, id),
+          row.payloadSummary.replayEnvelope as Parameters<typeof decryptSecretEnvelope>[1],
+        ),
+      ) as InternalInboxSubmitRequest;
+      if (
+        body.orgId !== org ||
+        body.integrationId !== row.integrationId ||
+        body.deliveryId !== row.deliveryId ||
+        body.provider !== row.provider
+      )
+        throw Error();
+      await ingest(body, id);
+      return true;
+    } catch {
+      await inbox?.markFailed?.(org, id);
+      throw new FasrunError(ErrorCodes.UPSTREAM_UNAVAILABLE, '入站事件重放失败');
+    }
+  });
   server.post('/internal/connect/v1/inbox', { config: INTERNAL_ROUTE_AUTH_CONFIG }, async (request, reply) => {
     verifyInternalToken(options.internalToken, readInternalHeader(request));
+    return reply.send(await ingest(request.body as InternalInboxSubmitRequest));
+  });
+  async function ingest(body: InternalInboxSubmitRequest, claimed?: string): Promise<InternalInboxSubmitResult> {
     if (!options.inboxRepository || !options.dataRef?.write || !options.events) {
       throw new FasrunError(
         ErrorCodes.SERVICE_NOT_IMPLEMENTED,
@@ -237,136 +281,86 @@ export function registerConnectStoreInternalRoutes(
         { problemCode: 'connect.inbox_not_configured' },
       );
     }
-    const body = request.body as InternalInboxSubmitRequest;
-    const inboxRes = await options.inboxRepository.tryInsertInboxDelivery({
-      orgId: body.orgId,
-      integrationId: body.integrationId,
-      provider: body.provider,
-      deliveryId: body.deliveryId,
-      eventType: body.eventType,
-      payloadSummary: body.payloadSummary,
-      createdBy: 'connect-gateway',
-    });
+    // A delivery ID is only unique inside one integration. Keep retry URLs within the router parameter limit.
+    const eventId = (topic: string) =>
+      'evt:' +
+      createHash('sha256')
+        .update(JSON.stringify([body.orgId, body.integrationId, body.deliveryId, topic]))
+        .digest('hex');
+    const inboxRes = claimed
+      ? { inserted: true as const, inboxId: claimed }
+      : await options.inboxRepository.tryInsertInboxDelivery({
+          orgId: body.orgId,
+          integrationId: body.integrationId,
+          provider: body.provider,
+          deliveryId: body.deliveryId,
+          eventType: body.eventType,
+          payloadSummary: body.payloadSummary,
+          createdBy: 'connect-gateway',
+        });
 
-    const signal =
-      body.payloadSummary.proactiveSignal === true &&
-      ((body.provider === 'github' &&
-        ['workflow_run', 'check_run', 'dependabot_alert', 'code_scanning_alert'].includes(body.eventType)) ||
-        (body.provider === 'custom' && body.eventType === 'alert'));
-    const issue =
-      body.workItem?.kind === 'issue' &&
-      body.workItem.state === 'open' &&
-      ((body.provider === 'github' &&
-        ((body.eventType === 'issues' && ['opened', 'reopened', 'labeled', 'assigned'].includes(body.action ?? '')) ||
-          (body.eventType === 'issue_comment' &&
-            body.action === 'created' &&
-            /(?:^|\s)@fasrun(?:-bot)?\b/i.test(body.message?.bodyText ?? '')))) ||
-        (body.provider === 'jira' && ['jira:issue_created', 'jira:issue_updated'].includes(body.eventType)));
-    if (!inboxRes.inserted) {
-      const pending = inboxRes.pending;
-      if (pending && (issue || signal) && options.onIssue) {
-        const intake = await options.onIssue(body, pending.discussionId);
-        if (intake !== 'pending')
-          await options.inboxRepository.markInboxProcessed(body.orgId, pending.inboxId, clock(), {
-            intake,
-            discussionId: pending.discussionId,
-          });
-        return reply.send({ inserted: false, duplicate: true, intake, eventsEmitted: 0 });
+    try {
+      const signal =
+        body.payloadSummary.proactiveSignal === true &&
+        ((body.provider === 'github' &&
+          ['workflow_run', 'check_run', 'dependabot_alert', 'code_scanning_alert'].includes(body.eventType)) ||
+          (body.provider === 'custom' && body.eventType === 'alert'));
+      const issue =
+        body.workItem?.kind === 'issue' &&
+        body.workItem.state === 'open' &&
+        ((body.provider === 'github' &&
+          ((body.eventType === 'issues' && ['opened', 'reopened', 'labeled', 'assigned'].includes(body.action ?? '')) ||
+            (body.eventType === 'issue_comment' &&
+              body.action === 'created' &&
+              /(?:^|\s)@fasrun(?:-bot)?\b/i.test(body.message?.bodyText ?? '')))) ||
+          (body.provider === 'jira' && ['jira:issue_created', 'jira:issue_updated'].includes(body.eventType)));
+      if (!inboxRes.inserted) {
+        const pending = inboxRes.pending;
+        if (pending && (issue || signal) && options.onIssue) {
+          const intake = await options.onIssue(body, pending.discussionId);
+          if (intake !== 'pending')
+            await options.inboxRepository.markInboxProcessed(body.orgId, pending.inboxId, clock(), {
+              intake,
+              discussionId: pending.discussionId,
+            });
+          return { inserted: false, duplicate: true, intake, eventsEmitted: 0 };
+        }
+        const duplicateResult: InternalInboxSubmitResult = {
+          inserted: false,
+          duplicate: true,
+          eventsEmitted: 0,
+        };
+        return duplicateResult;
       }
-      const duplicateResult: InternalInboxSubmitResult = {
-        inserted: false,
-        duplicate: true,
-        eventsEmitted: 0,
-      };
-      return reply.status(200).send(duplicateResult);
-    }
 
-    let workItemId: string | undefined;
-    let discussionId: string | undefined;
-    let messageId: string | undefined;
-    let primaryBodyDataRef: string | undefined;
-    let mediaAttachmentRefs: MediaAttachmentDataRef[] = [];
-    let eventsEmitted = 0;
+      let workItemId: string | undefined;
+      let discussionId: string | undefined;
+      let messageId: string | undefined;
+      let primaryBodyDataRef: string | undefined;
+      let mediaAttachmentRefs: MediaAttachmentDataRef[] = [];
+      let eventsEmitted = 0;
 
-    // check_run contains only a branch/number stub. Refresh the linked PR below
-    // without overwriting its author, title or body with placeholder fields.
-    if (body.workItem && !(body.provider === 'github' && body.eventType === 'check_run')) {
-      // Extract and isolate rich-media attachments (images/videos) into immutable `media_attachment` DataRefs (R-connect-009.S1).
-      const isolatedBody = await persistRichMediaAttachments({
-        orgId: body.orgId,
-        provider: body.provider,
-        eventType: body.eventType,
-        text: body.workItem.bodyText,
-        explicitAttachments: body.workItem.mediaAttachments,
-        dataRefService: options.dataRef,
-        createdBy: 'connect-gateway',
-      });
-      mediaAttachmentRefs = [...isolatedBody.mediaAttachmentRefs];
-
-      // Every external issue/PR body is stored strictly as an untrusted data reference (R-connect-002.S2).
-      const storedBody = await options.dataRef.write({
-        orgId: body.orgId,
-        plugin: 'connect',
-        kind: `${body.workItem.kind}_body`,
-        content: isolatedBody.sanitizedText,
-        labels: {
-          trust: 'untrusted',
-          source: `${body.provider}:webhook:${body.eventType}`,
-          excluded: false,
-        },
-        createdBy: 'connect-gateway',
-      });
-      primaryBodyDataRef = storedBody.ref;
-
-      const upsertedItem = await options.inboxRepository.upsertWorkItem({
-        orgId: body.orgId,
-        integrationId: body.integrationId,
-        provider: body.provider,
-        repo: body.workItem.repo,
-        externalId: body.workItem.externalId,
-        externalNumber: body.workItem.externalNumber,
-        kind: body.workItem.kind,
-        title: body.workItem.title,
-        bodyDataRef: storedBody.ref,
-        authorExternalId: body.workItem.authorExternalId,
-        state: body.workItem.state,
-        ...(body.provider === 'jira' || body.provider === 'github'
-          ? {
-              metadata: {
-                ...(typeof body.payloadSummary.jiraStatus === 'string'
-                  ? { jiraStatus: body.payloadSummary.jiraStatus.slice(0, 100) }
-                  : {}),
-                ...(typeof body.payloadSummary.viewId === 'string'
-                  ? { viewId: body.payloadSummary.viewId.slice(0, 256) }
-                  : {}),
-              },
-            }
-          : {}),
-        assignees: body.workItem.assignees,
-        labels: body.workItem.labels,
-        headBranch: body.workItem.headBranch ?? null,
-        baseBranch: body.workItem.baseBranch ?? null,
-        createdBy: 'connect-gateway',
-      });
-      workItemId = upsertedItem.id;
-
-      if (body.message) {
-        const isolatedMsg = await persistRichMediaAttachments({
+      // check_run contains only a branch/number stub. Refresh the linked PR below
+      // without overwriting its author, title or body with placeholder fields.
+      if (body.workItem && !(body.provider === 'github' && body.eventType === 'check_run')) {
+        // Extract and isolate rich-media attachments (images/videos) into immutable `media_attachment` DataRefs (R-connect-009.S1).
+        const isolatedBody = await persistRichMediaAttachments({
           orgId: body.orgId,
           provider: body.provider,
           eventType: body.eventType,
-          text: body.message.bodyText,
-          explicitAttachments: body.message.mediaAttachments,
+          text: body.workItem.bodyText,
+          explicitAttachments: body.workItem.mediaAttachments,
           dataRefService: options.dataRef,
           createdBy: 'connect-gateway',
         });
-        mediaAttachmentRefs = [...mediaAttachmentRefs, ...isolatedMsg.mediaAttachmentRefs];
+        mediaAttachmentRefs = [...isolatedBody.mediaAttachmentRefs];
 
-        const storedMsg = await options.dataRef.write({
+        // Every external issue/PR body is stored strictly as an untrusted data reference (R-connect-002.S2).
+        const storedBody = await options.dataRef.write({
           orgId: body.orgId,
           plugin: 'connect',
-          kind: `${body.message.messageKind}_body`,
-          content: isolatedMsg.sanitizedText,
+          kind: `${body.workItem.kind}_body`,
+          content: isolatedBody.sanitizedText,
           labels: {
             trust: 'untrusted',
             source: `${body.provider}:webhook:${body.eventType}`,
@@ -374,133 +368,203 @@ export function registerConnectStoreInternalRoutes(
           },
           createdBy: 'connect-gateway',
         });
-        primaryBodyDataRef = storedMsg.ref;
+        primaryBodyDataRef = storedBody.ref;
 
-        const upsertedDiscussion = await options.inboxRepository.upsertDiscussion({
-          orgId: body.orgId,
-          integrationId: body.integrationId,
-          workItemId: upsertedItem.id,
-          externalThreadId: body.message.externalThreadId,
-          topic: body.message.topic,
-          createdBy: 'connect-gateway',
-        });
-        discussionId = upsertedDiscussion.id;
-
-        const upsertedMsg = await options.inboxRepository.upsertDiscussionMessage({
-          orgId: body.orgId,
-          discussionId: upsertedDiscussion.id,
-          externalMessageId: body.message.externalMessageId,
-          authorExternalId: body.message.authorExternalId,
-          messageKind: body.message.messageKind,
-          reviewState: body.message.reviewState ?? null,
-          bodyDataRef: storedMsg.ref,
-          createdBy: 'connect-gateway',
-        });
-        messageId = upsertedMsg.id;
-
-        const topic =
-          body.message.messageKind === 'review'
-            ? CONNECT_EVENT_TOPICS.PR_REVIEW_SUBMITTED
-            : CONNECT_EVENT_TOPICS.DISCUSSION_MESSAGE_CREATED;
-
-        const domainEvent: NormalizedConnectDomainEvent = {
+        const upsertedItem = await options.inboxRepository.upsertWorkItem({
           orgId: body.orgId,
           integrationId: body.integrationId,
           provider: body.provider,
-          deliveryId: body.deliveryId,
-          eventType: body.eventType,
-          ...(body.action ? { action: body.action } : {}),
-          repo: upsertedItem.repo,
-          workItemId: upsertedItem.id,
-          externalNumber: upsertedItem.externalNumber,
-          kind: upsertedItem.kind,
-          authorExternalId: upsertedMsg.authorExternalId,
-          assignees: upsertedItem.assignees,
-          bodyDataRef: storedMsg.ref,
-          ...(mediaAttachmentRefs.length > 0 ? { mediaAttachmentRefs } : {}),
-          discussionId: upsertedDiscussion.id,
-          messageId: upsertedMsg.id,
-          reviewState: upsertedMsg.reviewState,
-        };
-        await options.events.publish(topic, domainEvent, {
-          eventId: `evt:${body.deliveryId}:${topic}`,
-          orgId: body.orgId,
-        });
-        eventsEmitted += 1;
-      } else {
-        const domainEvent: NormalizedConnectDomainEvent = {
-          orgId: body.orgId,
-          integrationId: body.integrationId,
-          provider: body.provider,
-          deliveryId: body.deliveryId,
-          eventType: body.eventType,
-          ...(body.action ? { action: body.action } : {}),
-          repo: upsertedItem.repo,
-          workItemId: upsertedItem.id,
-          externalNumber: upsertedItem.externalNumber,
-          kind: upsertedItem.kind,
-          authorExternalId: upsertedItem.authorExternalId,
-          assignees: upsertedItem.assignees,
+          repo: body.workItem.repo,
+          externalId: body.workItem.externalId,
+          externalNumber: body.workItem.externalNumber,
+          kind: body.workItem.kind,
+          title: body.workItem.title,
           bodyDataRef: storedBody.ref,
-          ...(mediaAttachmentRefs.length > 0 ? { mediaAttachmentRefs } : {}),
-        };
-        await options.events.publish(CONNECT_EVENT_TOPICS.WORK_ITEM_UPSERTED, domainEvent, {
-          eventId: `evt:${body.deliveryId}:${CONNECT_EVENT_TOPICS.WORK_ITEM_UPSERTED}`,
-          orgId: body.orgId,
-        });
-        eventsEmitted += 1;
-      }
-    }
-
-    if (body.provider === 'github' && body.workItem?.kind === 'pull_request') await options.onPullRequest?.(body);
-    let intake: InternalInboxSubmitResult['intake'];
-    if (signal && options.onIssue) {
-      await options.inboxRepository.markInboxProcessed(body.orgId, inboxRes.inboxId, clock(), {
-        intake: 'pending',
-        discussionId: '',
-      });
-      intake = await options.onIssue(body, '');
-    }
-    if (issue && body.workItem && workItemId && options.onIssue) {
-      discussionId = (
-        await options.inboxRepository.upsertDiscussion({
-          orgId: body.orgId,
-          integrationId: body.integrationId,
-          workItemId,
-          externalThreadId: body.workItem.externalId,
-          topic: body.workItem.title,
+          authorExternalId: body.workItem.authorExternalId,
+          state: body.workItem.state,
+          ...(body.provider === 'jira' || body.provider === 'github'
+            ? {
+                metadata: {
+                  ...(typeof body.payloadSummary.jiraStatus === 'string'
+                    ? { jiraStatus: body.payloadSummary.jiraStatus.slice(0, 100) }
+                    : {}),
+                  ...(typeof body.payloadSummary.viewId === 'string'
+                    ? { viewId: body.payloadSummary.viewId.slice(0, 256) }
+                    : {}),
+                },
+              }
+            : {}),
+          assignees: body.workItem.assignees,
+          labels: body.workItem.labels,
+          headBranch: body.workItem.headBranch ?? null,
+          baseBranch: body.workItem.baseBranch ?? null,
           createdBy: 'connect-gateway',
-        })
-      ).id;
-      // A failed admission can be resumed without republishing the normalized discussion.
-      await options.inboxRepository.markInboxProcessed(body.orgId, inboxRes.inboxId, clock(), {
-        discussionId,
-        intake: 'pending',
-      });
-      intake = await options.onIssue(body, discussionId);
-    }
-    if (intake !== 'pending')
-      await options.inboxRepository.markInboxProcessed(
-        body.orgId,
-        inboxRes.inboxId,
-        clock(),
-        intake ? { discussionId: discussionId ?? '', intake } : undefined,
-      );
+        });
+        workItemId = upsertedItem.id;
 
-    const result: InternalInboxSubmitResult = {
-      ...(intake ? { intake } : {}),
-      inserted: true,
-      duplicate: false,
-      inboxId: inboxRes.inboxId,
-      ...(workItemId ? { workItemId } : {}),
-      ...(discussionId ? { discussionId } : {}),
-      ...(messageId ? { messageId } : {}),
-      ...(primaryBodyDataRef ? { bodyDataRef: primaryBodyDataRef } : {}),
-      ...(mediaAttachmentRefs.length > 0 ? { mediaAttachmentRefs } : {}),
-      eventsEmitted,
-    };
-    return reply.status(200).send(result);
-  });
+        if (body.message) {
+          const isolatedMsg = await persistRichMediaAttachments({
+            orgId: body.orgId,
+            provider: body.provider,
+            eventType: body.eventType,
+            text: body.message.bodyText,
+            explicitAttachments: body.message.mediaAttachments,
+            dataRefService: options.dataRef,
+            createdBy: 'connect-gateway',
+          });
+          mediaAttachmentRefs = [...mediaAttachmentRefs, ...isolatedMsg.mediaAttachmentRefs];
+
+          const storedMsg = await options.dataRef.write({
+            orgId: body.orgId,
+            plugin: 'connect',
+            kind: `${body.message.messageKind}_body`,
+            content: isolatedMsg.sanitizedText,
+            labels: {
+              trust: 'untrusted',
+              source: `${body.provider}:webhook:${body.eventType}`,
+              excluded: false,
+            },
+            createdBy: 'connect-gateway',
+          });
+          primaryBodyDataRef = storedMsg.ref;
+
+          const upsertedDiscussion = await options.inboxRepository.upsertDiscussion({
+            orgId: body.orgId,
+            integrationId: body.integrationId,
+            workItemId: upsertedItem.id,
+            externalThreadId: body.message.externalThreadId,
+            topic: body.message.topic,
+            createdBy: 'connect-gateway',
+          });
+          discussionId = upsertedDiscussion.id;
+
+          const upsertedMsg = await options.inboxRepository.upsertDiscussionMessage({
+            orgId: body.orgId,
+            discussionId: upsertedDiscussion.id,
+            externalMessageId: body.message.externalMessageId,
+            authorExternalId: body.message.authorExternalId,
+            messageKind: body.message.messageKind,
+            reviewState: body.message.reviewState ?? null,
+            bodyDataRef: storedMsg.ref,
+            createdBy: 'connect-gateway',
+          });
+          messageId = upsertedMsg.id;
+
+          const topic =
+            body.message.messageKind === 'review'
+              ? CONNECT_EVENT_TOPICS.PR_REVIEW_SUBMITTED
+              : CONNECT_EVENT_TOPICS.DISCUSSION_MESSAGE_CREATED;
+
+          const domainEvent: NormalizedConnectDomainEvent = {
+            orgId: body.orgId,
+            integrationId: body.integrationId,
+            provider: body.provider,
+            deliveryId: body.deliveryId,
+            eventType: body.eventType,
+            ...(body.action ? { action: body.action } : {}),
+            repo: upsertedItem.repo,
+            workItemId: upsertedItem.id,
+            externalNumber: upsertedItem.externalNumber,
+            kind: upsertedItem.kind,
+            authorExternalId: upsertedMsg.authorExternalId,
+            assignees: upsertedItem.assignees,
+            bodyDataRef: storedMsg.ref,
+            ...(mediaAttachmentRefs.length > 0 ? { mediaAttachmentRefs } : {}),
+            discussionId: upsertedDiscussion.id,
+            messageId: upsertedMsg.id,
+            reviewState: upsertedMsg.reviewState,
+          };
+          await options.events.publish(topic, domainEvent, {
+            eventId: eventId(topic),
+            orgId: body.orgId,
+          });
+          eventsEmitted += 1;
+        } else {
+          const domainEvent: NormalizedConnectDomainEvent = {
+            orgId: body.orgId,
+            integrationId: body.integrationId,
+            provider: body.provider,
+            deliveryId: body.deliveryId,
+            eventType: body.eventType,
+            ...(body.action ? { action: body.action } : {}),
+            repo: upsertedItem.repo,
+            workItemId: upsertedItem.id,
+            externalNumber: upsertedItem.externalNumber,
+            kind: upsertedItem.kind,
+            authorExternalId: upsertedItem.authorExternalId,
+            assignees: upsertedItem.assignees,
+            bodyDataRef: storedBody.ref,
+            ...(mediaAttachmentRefs.length > 0 ? { mediaAttachmentRefs } : {}),
+          };
+          await options.events.publish(CONNECT_EVENT_TOPICS.WORK_ITEM_UPSERTED, domainEvent, {
+            eventId: eventId(CONNECT_EVENT_TOPICS.WORK_ITEM_UPSERTED),
+            orgId: body.orgId,
+          });
+          eventsEmitted += 1;
+        }
+      }
+
+      if (body.provider === 'github' && body.workItem?.kind === 'pull_request') await options.onPullRequest?.(body);
+      let intake: InternalInboxSubmitResult['intake'];
+      if (signal && options.onIssue) {
+        if (!claimed)
+          await options.inboxRepository.markInboxProcessed(body.orgId, inboxRes.inboxId, clock(), {
+            intake: 'pending',
+            discussionId: '',
+          });
+        intake = await options.onIssue(body, '');
+      }
+      if (issue && body.workItem && workItemId && options.onIssue) {
+        discussionId = (
+          await options.inboxRepository.upsertDiscussion({
+            orgId: body.orgId,
+            integrationId: body.integrationId,
+            workItemId,
+            externalThreadId: body.workItem.externalId,
+            topic: body.workItem.title,
+            createdBy: 'connect-gateway',
+          })
+        ).id;
+        // A failed admission can be resumed without republishing the normalized discussion.
+        if (!claimed)
+          await options.inboxRepository.markInboxProcessed(body.orgId, inboxRes.inboxId, clock(), {
+            discussionId,
+            intake: 'pending',
+          });
+        intake = await options.onIssue(body, discussionId);
+      }
+      if (claimed || intake !== 'pending')
+        await options.inboxRepository.markInboxProcessed(
+          body.orgId,
+          inboxRes.inboxId,
+          clock(),
+          intake ? { discussionId: discussionId ?? '', intake } : undefined,
+        );
+
+      const result: InternalInboxSubmitResult = {
+        ...(intake ? { intake } : {}),
+        inserted: true,
+        duplicate: false,
+        inboxId: inboxRes.inboxId,
+        ...(workItemId ? { workItemId } : {}),
+        ...(discussionId ? { discussionId } : {}),
+        ...(messageId ? { messageId } : {}),
+        ...(primaryBodyDataRef ? { bodyDataRef: primaryBodyDataRef } : {}),
+        ...(mediaAttachmentRefs.length > 0 ? { mediaAttachmentRefs } : {}),
+        eventsEmitted,
+      };
+      return result;
+    } catch (error) {
+      const id = inboxRes.inserted ? inboxRes.inboxId : inboxRes.pending?.inboxId;
+      if (!claimed && id)
+        await options.inboxRepository.markFailed?.(
+          body.orgId,
+          id,
+          encryptSecretEnvelope(replayKey(body.orgId, id), 'app_secret', JSON.stringify(body)),
+        );
+      throw error;
+    }
+  }
 
   // Outbound writeback receipt persistence & lookup (D-9, R-connect-003).
   server.get(

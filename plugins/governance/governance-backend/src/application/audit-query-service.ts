@@ -1,3 +1,4 @@
+import { evaluateFilterAst, parseViewFilter } from '@fasrun/contracts-core';
 // Audit query, SHA-256 hash-chain verification, and sanitized CSV/JSON compliance export service (SF-8 T001, D-1, R-governance-003, TC-SEC-014).
 import { verifyAuditRecords } from '@fasrun/backend-defaults';
 import type { AuditRecord, AuditService } from '@fasrun/backend-plugin-api';
@@ -113,7 +114,7 @@ export function createGovernanceAuditQueryService(
 ): GovernanceAuditQueryService {
   const clock = options.clock ?? (() => new Date());
 
-  async function fetchPage(chainOrgId: string, filter: Omit<AuditQueryFilter, 'chain'>) {
+  async function fetchBatch(chainOrgId: string, filter: Omit<AuditQueryFilter, 'chain'>) {
     const tenant = chainOrgId !== PLATFORM_AUDIT_ORG_ID;
     const [actorNames, teamNames, businessIds] = await Promise.all([
       filter.q || filter.conditions?.some((c) => c.field === 'actor') ? options.memberNames?.(chainOrgId) : undefined,
@@ -156,12 +157,35 @@ export function createGovernanceAuditQueryService(
       };
     });
     return {
-      items,
+      items: filter.teamId ? items.filter((item) => item.teamId === filter.teamId) : items,
       hasMore: rows.length > filter.limit,
       ...(filter.includeSummary && teamNames
         ? { teams: [...teamNames].map(([teamId, name]) => ({ teamId, name })) }
         : {}),
     };
+  }
+  async function fetchPage(orgId: string, filter: Omit<AuditQueryFilter, 'chain'>) {
+    if (filter.filterAst === undefined) return fetchBatch(orgId, filter);
+    const ast = parseViewFilter(filter.filterAst, 'audit');
+    let cursorSeq = filter.cursorSeq;
+    const items: Awaited<ReturnType<typeof fetchBatch>>['items'] = [];
+    let teams: Awaited<ReturnType<typeof fetchBatch>>['teams'];
+    for (;;) {
+      const batch = await fetchBatch(orgId, {
+        ...filter,
+        limit: 200,
+        ...(cursorSeq !== undefined ? { cursorSeq } : {}),
+      });
+      teams ??= batch.teams;
+      for (const item of batch.items) {
+        if (evaluateFilterAst(ast, { ...item, riskLevel: item.details.riskLevel })) items.push(item);
+        if (items.length > filter.limit) return { items: items.slice(0, filter.limit), hasMore: true, teams };
+      }
+      const next = batch.items.at(-1)?.seq;
+      if (!batch.hasMore || next === undefined || next === cursorSeq) break;
+      cursorSeq = next;
+    }
+    return { items, hasMore: false, teams };
   }
   async function summarize(orgId: string, { from, to, teamId }: AuditQueryFilter) {
     const totals: AuditSummary = {
@@ -254,6 +278,7 @@ export function createGovernanceAuditQueryService(
           recordCount: records.length,
           categoryFilter: parsed.category ?? null,
           resourceFilter: parsed.resource ?? null,
+          ...(parsed.teamId ? { teamId: parsed.teamId } : {}),
           teamFilter: parsed.teamId ?? null,
           actionFilter: parsed.action ?? null,
           actorFilter: parsed.actorId ?? null,

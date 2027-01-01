@@ -134,6 +134,13 @@ describe('SandboxPolicyEnforcer: minimal env whitelist, MCP config, and OS sandb
 
   it('constructs strict allowlisted env per executor/callMode and never leaks host secrets', () => {
     const baseCtx = makeContext();
+    const sandboxHomeDir = join(baseCtx.tmpDir, 'home');
+    expect(
+      buildSandboxedEnv({ ...baseCtx, customEnv: { APP_ENDPOINT: 'https://example.test' } }, { sandboxHomeDir }),
+    ).toMatchObject({ APP_ENDPOINT: 'https://example.test' });
+    expect(() =>
+      buildSandboxedEnv({ ...baseCtx, customEnv: { NODE_OPTIONS: 'blocked' } }, { sandboxHomeDir }),
+    ).toThrow();
     const claudeEnv = buildSandboxedEnv(baseCtx, {
       sandboxHomeDir: join(baseCtx.tmpDir, 'home'),
       extraAllowedEnv: {

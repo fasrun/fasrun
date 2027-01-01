@@ -224,8 +224,7 @@ function auditWindow(orgId: string, filter: AuditWindow) {
   const conditions = [eq(auditEvent.orgId, orgId)];
   if (filter.from) conditions.push(gte(auditEvent.createdAt, new Date(filter.from)));
   if (filter.to) conditions.push(lte(auditEvent.createdAt, new Date(filter.to)));
-  if (filter.teamId)
-    conditions.push(sql`(${auditEvent.details}->>'teamId'=${filter.teamId} or ${teamRef}=${filter.teamId})`);
+  if (filter.teamId) conditions.push(sql`coalesce(${auditEvent.details}->>'teamId',${teamRef})=${filter.teamId}`);
   return conditions;
 }
 function dimension(key: 'category' | 'resource') {

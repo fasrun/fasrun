@@ -1,3 +1,4 @@
+import { evaluateFilterAst, parseViewFilter } from '@fasrun/contracts-core';
 // Permission-annotated HTTP routes for B6 workbench work creation, scheduled task rules, offboarding work transfer, and C1 dispatch controls (SF-8 T004, D-4, R-orchestration-010).
 import { ErrorCodes, FasrunError, newId } from '@fasrun/contracts-core';
 import {
@@ -313,6 +314,7 @@ export function registerOrchestrationRoutes(
         fasrunAuth: {
           permission: 'work.view',
           risk: { readOnly: true, destructive: false, idempotent: true },
+          redactPolicies: [{ policy: 'cost_money', skipIfPermission: 'cost.view' }],
           summary: 'Lists organization works ordered by dispatch priority and recency',
         },
       },
@@ -322,6 +324,7 @@ export function registerOrchestrationRoutes(
       if (!principal) return reply.status(401).send({ status: 401, code: 'identity.unauthorized' });
       const parsed = z
         .object({
+          filterAst: z.string().optional(),
           sort: z.string().optional(),
           q: z.string().optional(),
           limit: z.coerce.number().int().min(1).max(200).default(200),
@@ -333,7 +336,13 @@ export function registerOrchestrationRoutes(
         .safeParse(request.query);
       if (!parsed.success) return reply.status(400).send({ status: 400, code: 'orchestration.invalid_page' });
       const query = parsed.data;
-      const after = query.cursor ? decodeCursor(query.cursor) : undefined;
+      let ast;
+      try {
+        ast = query.filterAst === undefined ? undefined : parseViewFilter(query.filterAst, 'works');
+      } catch {
+        return reply.status(422).send({ status: 422, code: 'orchestration.invalid_filter' });
+      }
+      let after = query.cursor ? decodeCursor(query.cursor) : undefined;
       if (query.cursor && !after) return reply.status(400).send({ status: 400, code: 'orchestration.invalid_cursor' });
       const sort = WORK_SORT_MODES.includes(query.sort as WorkSortMode) ? (query.sort as WorkSortMode) : undefined;
       const teamId = options.teamScope?.(request);
@@ -348,42 +357,63 @@ export function registerOrchestrationRoutes(
         q && !/^wrk-\d+$/.test(q)
           ? await options.relatedWorkIds?.(principal.orgId, q, teamId ? [teamId] : visibleTeamIds)
           : undefined;
-      const works = await options.teamOrchestrationService.listWorks(principal.orgId, {
-        sort,
-        teamId,
-        visibleTeamIds,
-        limit: query.limit + 1,
-        after,
-        memberId,
-        q,
-        relatedWorkIds,
-      });
-      const page = works.filter(
-        (w) =>
-          (!teamId || w.teamId === teamId) &&
-          (!visibleTeamIds || (w.teamId ? visibleTeamIds.includes(w.teamId) : w.triggerMemberId === memberId)),
-      );
-      const hasMore = page.length > query.limit;
-      const items = page
-        .slice(0, query.limit)
-        .map((work) => ({ ...work, externalUrl: githubIssueUrl(work.sourceEventKey) }));
-      const summaries = items.length ? await options.workSummaries?.(request, items) : undefined;
-      const matches = items
-        .map((item) => ({ ...item, ...summaries?.get(item.id) }))
-        .filter((w) => {
-          if (!q) return true;
-          if (/^(wrk|exe)-\d+(-\d+)?$/.test(q))
-            return w.workKey.toLowerCase() === q || w.executionCodes?.includes(q.toUpperCase());
-          return [
-            w.title,
-            w.externalTicketKey,
-            w.externalTicketLabel,
-            w.repo,
-            w.id,
-            w.workKey,
-            ...(w.executionIds ?? []),
-          ].some((s) => s?.toLowerCase().includes(q));
+      const load = async () => {
+        const works = await options.teamOrchestrationService.listWorks(principal.orgId, {
+          sort,
+          teamId,
+          visibleTeamIds,
+          limit: query.limit + 1,
+          after,
+          memberId,
+          q,
+          relatedWorkIds,
         });
+        const page = works.filter(
+          (w) =>
+            (!teamId || w.teamId === teamId) &&
+            (!visibleTeamIds || (w.teamId ? visibleTeamIds.includes(w.teamId) : w.triggerMemberId === memberId)),
+        );
+        const items = (ast ? page : page.slice(0, query.limit)).map((work) => ({
+          ...work,
+          externalUrl: githubIssueUrl(work.sourceEventKey),
+        }));
+        const summaries = items.length ? await options.workSummaries?.(request, items) : undefined;
+        const matches = items
+          .map((item) => ({ ...item, ...summaries?.get(item.id) }))
+          .filter((w) => {
+            if (
+              ast &&
+              !evaluateFilterAst(ast, { ...w, priority: w.dispatchPriority, hasAutopilot: !!w.autopilotSummary })
+            )
+              return false;
+            if (!q) return true;
+            if (/^(wrk|exe)-\d+(-\d+)?$/.test(q))
+              return w.workKey.toLowerCase() === q || w.executionCodes?.includes(q.toUpperCase());
+            return [
+              w.title,
+              w.externalTicketKey,
+              w.externalTicketLabel,
+              w.repo,
+              w.id,
+              w.workKey,
+              ...(w.executionIds ?? []),
+            ].some((s) => s?.toLowerCase().includes(q));
+          });
+        return { matches, items, works, hasMore: page.length > query.limit };
+      };
+      let pageResult = await load();
+      const matches = pageResult.matches;
+      if (ast)
+        while (matches.length <= query.limit && pageResult.works.length > query.limit) {
+          const next = decodeCursor(encodeCursor(pageResult.works.at(-1)!, sort));
+          if (!next || JSON.stringify(after) === JSON.stringify(next)) break;
+          after = next;
+          pageResult = await load();
+          matches.push(...pageResult.matches);
+        }
+      const hasMore = ast ? matches.length > query.limit : pageResult.hasMore;
+      if (ast) matches.splice(query.limit);
+      const items = ast ? matches : pageResult.items;
       return reply.status(200).send({
         items: matches,
         count: matches.length,
@@ -720,6 +750,7 @@ export function registerOrchestrationRoutes(
         fasrunAuth: {
           permission: 'budget.release',
           risk: { readOnly: false, destructive: false, idempotent: true },
+          redactPolicies: [{ policy: 'cost_money', skipIfPermission: 'cost.view' }],
           summary: 'Approves or rejects an over-budget execution release in C1 dispatch console',
         },
       },

@@ -1,3 +1,5 @@
+import { createPostgresDomainEventOutboxStore } from './domain-event-outbox.js';
+import { createDatabaseService, createEventsService } from '@fasrun/backend-defaults';
 // PostgreSQL integration tests for append-only hash-chained governance.audit_event (SF-5 T001, D-1, TC-SEC-008).
 import { fileURLToPath } from 'node:url';
 import { createPostgresAuditService, discoverPluginMigrations, runMigrations } from '@fasrun/backend-defaults';
@@ -114,4 +116,47 @@ describe('governance.audit_event append-only hash chain (TC-SEC-008)', () => {
     expect(deletedResult?.ok).toBe(false);
     expect(deletedResult?.brokenAtSeq).toBe(2);
   });
+});
+it('leases pending deliveries once, rejects stale settlements and isolates dead letters', async () => {
+  const db = await createTestDatabase(inject('fasrunPostgres'));
+  dbs.push(db);
+  await runMigrations({ connectionString: db.ownerUrl, plugins: discoverPluginMigrations(REPO) });
+  const pool = new pg.Pool({ connectionString: db.appUrl, max: 4 });
+  pools.push(pool);
+  const store = createPostgresDomainEventOutboxStore(createDatabaseService(pool, 'governance'));
+  const orgId = newId('org'),
+    other = newId('org'),
+    eventId = newId('evt');
+  let now = Date.now(),
+    calls = 0;
+  const service = createEventsService({
+    clock: () => new Date(now),
+    outboxStore: store,
+    maxAttempts: 2,
+    relay: () => {
+      calls++;
+      return calls <= 2 ? Promise.reject(Error('offline')) : Promise.resolve();
+    },
+  });
+  await service.publish('test', { token: 'sensitive', ok: true }, { orgId, eventId });
+  await createEventsService({
+    outboxStore: store,
+    relay: () => {
+      throw Error('duplicate');
+    },
+  }).publish('test', {}, { orgId, eventId });
+  await service.retryPending(1, orgId);
+  expect(calls).toBe(1);
+  now += 2000;
+  await Promise.all([service.retryPending(1, orgId), service.retryPending(1, orgId)]);
+  expect(calls).toBe(2);
+  const dead = await service.listDeadLetters(1, orgId);
+  expect(dead[0]?.payload).toEqual({ ok: true });
+  expect(await service.listDeadLetters(1, other)).toEqual([]);
+  expect(await store.requeueDeadLetter(other, eventId)).toBe(false);
+  expect(await store.requeueDeadLetter(orgId, eventId)).toBe(true);
+  await store.markDelivered(eventId, dead[0]);
+  await service.retryPending(1, orgId, eventId);
+  expect(calls).toBe(3);
+  expect(await store.requeueDeadLetter(orgId, eventId)).toBe(false);
 });

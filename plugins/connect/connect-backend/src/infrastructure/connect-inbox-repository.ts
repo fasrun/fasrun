@@ -81,6 +81,10 @@ function toDiscussionMessage(row: typeof discussionMessage.$inferSelect): Unifie
 }
 
 export interface ConnectInboxRepository {
+  listFailed?(org: string, limit: number, provider?: string): Promise<(typeof webhookInbox.$inferSelect)[]>;
+  markFailed?(org: string, id: string, envelope?: unknown): Promise<void>;
+  claimFailed?(org: string, id: string): Promise<typeof webhookInbox.$inferSelect | undefined>;
+
   recordProactiveSample?(
     orgId: string,
     integrationId: string,
@@ -195,6 +199,57 @@ export function createConnectInboxRepository(database: OrgScopedDatabaseService)
         return rows.map(({ at, event }) => ({ at: at.toISOString(), event }));
       });
     },
+    async listFailed(org, limit, provider) {
+      return database.withOrg(org, (tx) =>
+        tx
+          .select()
+          .from(webhookInbox)
+          .where(
+            and(
+              eq(webhookInbox.orgId, org),
+              eq(webhookInbox.status, 'failed'),
+              provider ? eq(webhookInbox.provider, provider) : undefined,
+            ),
+          )
+          .orderBy(desc(webhookInbox.receivedAt))
+          .limit(limit),
+      );
+    },
+    async markFailed(org, id, envelope) {
+      await database.withOrg(org, (tx) =>
+        tx
+          .update(webhookInbox)
+          .set({
+            status: 'failed',
+            processedAt: null,
+            updatedAt: new Date(),
+            version: sql`${webhookInbox.version}+1`,
+            ...(envelope
+              ? {
+                  payloadSummary: sql`${webhookInbox.payloadSummary} || ${JSON.stringify({ replayEnvelope: envelope })}::jsonb`,
+                }
+              : {}),
+          })
+          .where(
+            and(
+              eq(webhookInbox.orgId, org),
+              eq(webhookInbox.id, id),
+              sql`(${webhookInbox.status}='received' or ${webhookInbox.payloadSummary}->>'intake'='pending')`,
+            ),
+          ),
+      );
+    },
+    async claimFailed(org, id) {
+      return (
+        await database.withOrg(org, (tx) =>
+          tx
+            .update(webhookInbox)
+            .set({ status: 'received', updatedAt: new Date(), version: sql`${webhookInbox.version}+1` })
+            .where(and(eq(webhookInbox.orgId, org), eq(webhookInbox.id, id), eq(webhookInbox.status, 'failed')))
+            .returning(),
+        )
+      )[0];
+    },
     async tryInsertInboxDelivery(input) {
       return database.withOrg(input.orgId, async (tx) => {
         const inboxId = newId('ibx');
@@ -235,7 +290,7 @@ export function createConnectInboxRepository(database: OrgScopedDatabaseService)
               );
             const original = prior?.payloadSummary;
             if (
-              prior &&
+              prior?.status === 'processed' &&
               original?.intake === 'pending' &&
               typeof original.discussionId === 'string' &&
               prior.provider === input.provider &&
@@ -275,9 +330,7 @@ export function createConnectInboxRepository(database: OrgScopedDatabaseService)
           .update(webhookInbox)
           .set({
             status: 'processed',
-            ...(issue
-              ? { payloadSummary: sql`${webhookInbox.payloadSummary} || ${JSON.stringify(issue)}::jsonb` }
-              : {}),
+            payloadSummary: sql`(${webhookInbox.payloadSummary} - 'replayEnvelope') || ${JSON.stringify(issue ?? {})}::jsonb`,
             processedAt,
             updatedAt: processedAt,
             version: sql`${webhookInbox.version} + 1`,

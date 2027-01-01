@@ -64,8 +64,19 @@ const modelRouting = z
       .optional(),
   })
   .strict();
+// Reserve the process/runtime namespace and tool-specific startup flags.
+export const CustomEnvSchema = z
+  .record(
+    z.string().regex(/^(?:APP|PROJECT|CUSTOM|SERVICE|TEST|CI|BUILD|DEPLOY|DB|API)_[A-Z][A-Z0-9_]{0,62}$/),
+    z
+      .string()
+      .max(8192)
+      .regex(/^[^\0]*$/),
+  )
+  .refine((v) => Object.keys(v).length <= 64);
 export const ExecutorChainEntrySchema = z
   .object({
+    customEnv: CustomEnvSchema.optional(),
     executor: ExecutorKeySchema,
     maxAttempts: z.number().int().min(1).max(10).default(2),
     model: modelId.optional(),

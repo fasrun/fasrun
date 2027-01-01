@@ -109,3 +109,4 @@ export * from './application/assistant-tool-bus.js';
 export * from './application/assistant-personas.js';
 export { registerNotificationRouting } from './application/notification-routing.js';
 export { dashboardSettings } from './application/dashboard-layout.js';
+export { registerSavedViews } from './application/saved-views.js';

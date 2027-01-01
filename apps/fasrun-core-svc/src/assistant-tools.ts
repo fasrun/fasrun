@@ -1,3 +1,5 @@
+import { sanitizeCapabilityOutput, type RuntimeConfig } from './plugin-cards.js';
+import type { RuntimeVariableResolver } from '@fasrun/plugin-workflow-node';
 import { ErrorCodes, FasrunError, PLATFORM_ORG_ID } from '@fasrun/contracts-core';
 import type { AssistantTools, AssistantTool, McpToolRegistry } from '@fasrun/plugin-entry-backend';
 import type { PluginInstallationRecord } from '@fasrun/plugin-governance-common';
@@ -13,13 +15,19 @@ const requiresReview = (permission: string) =>
   ['policy.propose', 'policy.confirm', 'plugin.security_review', 'plugin.approve'].includes(permission);
 
 export function hostAssistantTools(opts: {
+  runtimeConfig?: RuntimeConfig;
+  resolveVariables?: RuntimeVariableResolver;
   installations: (org: string) => Promise<readonly PluginInstallationRecord[]>;
   registry: (org: string) => ExtendedCapabilityRegistry;
   mcp: McpToolRegistry;
   catalogs: ReturnType<typeof createWorkflowCatalogs>;
   repository: WorkflowRepository;
 }): AssistantTools {
-  const runner = createGraphRunner({ ...opts.catalogs, repository: opts.repository });
+  const runner = createGraphRunner({
+    ...opts.catalogs,
+    resolveVariables: opts.resolveVariables,
+    repository: opts.repository,
+  });
   return async ({ orgId, actorId, actorDisplay, requestId, teamId }) => {
     if (orgId === PLATFORM_ORG_ID) return [];
     const tools: AssistantTool[] = [];
@@ -60,18 +68,31 @@ export function hostAssistantTools(opts: {
           version: installation.id + ':' + installation.versionLock,
           categories: t.categories ?? ['plugin'],
           permissions,
-          execute: async (args) =>
-            registry.invokeCapability(
-              cap.extensionPoint,
-              t.capabilityId,
-              t.method,
-              { ...args, teamId },
-              {
-                orgId,
-                requestId,
-                caller: { orgId, principalId: actorId, memberId: actorId, roles: [], grantedPermissions: permissions },
-              },
-            ),
+          execute: async (args) => {
+            const config = await opts.runtimeConfig?.(installation, teamId);
+            try {
+              const result = await registry.invokeCapability(
+                cap.extensionPoint,
+                t.capabilityId,
+                t.method,
+                { ...args, teamId, ...(config ? { config: config.resolved } : {}) },
+                {
+                  orgId,
+                  requestId,
+                  caller: {
+                    orgId,
+                    principalId: actorId,
+                    memberId: actorId,
+                    roles: [],
+                    grantedPermissions: permissions,
+                  },
+                },
+              );
+              return sanitizeCapabilityOutput(result, config?.usedSecrets);
+            } catch {
+              throw new FasrunError(ErrorCodes.UPSTREAM_UNAVAILABLE, '插件调用失败');
+            }
+          },
         });
       }
     }

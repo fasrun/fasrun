@@ -106,6 +106,7 @@ export function registerConnectorManagement(server: FastifyInstance, prefix: str
       method: action === 'mappings' || action === 'settings' ? 'PUT' : 'POST',
       config: {
         fasrunAuth: {
+          redactPolicies: ['secret_material'],
           permission: 'integration.manage',
           risk: { readOnly: false, destructive: action === 'disable', idempotent: action === 'mappings' },
           summary: 'Manage connector ' + action,

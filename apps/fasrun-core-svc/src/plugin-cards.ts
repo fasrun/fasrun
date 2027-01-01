@@ -1,3 +1,4 @@
+import { applyFieldRedaction } from '@fasrun/backend-defaults';
 import { DeclarativeCardSchema, allowedExtensionSlot } from '@fasrun/frontend-plugin-api';
 import {
   DependencyGraph,
@@ -107,9 +108,21 @@ type Access = (
   team: string | undefined,
   permission: string,
 ) => Promise<boolean>;
+export type RuntimeConfig = (
+  item: Installation,
+  team?: string,
+) => Promise<{ resolved: unknown; usedSecrets: string[] }>;
+export function sanitizeCapabilityOutput(raw: unknown, secrets: readonly string[] = []) {
+  const response = applyFieldRedaction(raw, ['secret_material']);
+  const text = JSON.stringify(response);
+  if (secrets.some((secret) => text?.includes(JSON.stringify(secret).slice(1, -1))))
+    throw new FasrunError(ErrorCodes.FORBIDDEN, '禁止回显运行时密钥');
+  return response;
+}
 export function registerCardGateway(
   server: FastifyInstance,
   options: {
+    runtimeConfig?: RuntimeConfig;
     registry: (org: string) => ExtendedCapabilityRegistry;
     access: Access;
     installation: (org: string, id: string) => Promise<Installation | null | undefined>;
@@ -203,11 +216,13 @@ export function registerCardGateway(
         if (!capability) return unavailable();
         const meta = req.headers;
         try {
-          const response = await registry.invokeCapability(
+          const config = await options.runtimeConfig?.(item, team);
+          const raw = await registry.invokeCapability(
             point,
             capability.capabilityId,
             op,
             {
+              ...(config ? { config: config.resolved } : {}),
               cardId: key,
               teamId: team ?? null,
               locale: meta['x-fasrun-locale'],
@@ -226,6 +241,7 @@ export function registerCardGateway(
               },
             },
           );
+          const response = sanitizeCapabilityOutput(raw, config?.usedSecrets);
           if (!read) {
             await options.audit.record(
               { orgId: p.orgId, actorId: p.memberId ?? p.principalId, requestId: req.id },

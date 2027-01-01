@@ -152,3 +152,8 @@ export const workflowEngineServiceRef = createServiceRef<WorkflowEngineService>(
 });
 export * from './catalog-registry.js';
 export * from './autopilot.js';
+export type RuntimeVariableResolver = (ctx: {
+  orgId: string;
+  teamId?: string;
+  input: unknown;
+}) => Promise<{ resolved: unknown; usedSecrets: string[] }>;

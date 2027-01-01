@@ -1,3 +1,4 @@
+import type { RuntimeVariableResolver } from '@fasrun/plugin-workflow-node';
 import { setTimeout as delay } from 'node:timers/promises';
 import type { DataLabels } from '@fasrun/contracts-core';
 import {
@@ -51,6 +52,7 @@ class Failed extends Error {
 const isTainted = (l: DataLabels) => l.excluded === true || l.trust === 'untrusted';
 type NodeEvent<T = WorkflowGraphEvent> = T extends { stepId: string } ? Omit<T, 'at' | 'runId' | 'orgId'> : never;
 interface Runtime extends Catalogs {
+  resolveVariables?: RuntimeVariableResolver | undefined;
   run: Run;
   state: Session;
   resume?: Resume;
@@ -184,13 +186,28 @@ export async function traverse(rt: Runtime) {
       if (n.kind === 'step') {
         const entry = stepCatalog.getStep(n.catalogKey, n.catalogVersion)!;
         if (rt.debug && !entry.supportsDryRun) throw invalid();
+        let bound = inputs;
+        let secrets: string[] = [];
+        if (rt.resolveVariables && JSON.stringify(inputs).includes('${{')) {
+          // Debug sessions must never unseal production credentials.
+          if (rt.debug) throw invalid();
+          const result = await rt.bounded(
+            rt.resolveVariables({ orgId: run.orgId, ...(run.teamId ? { teamId: run.teamId } : {}), input: inputs }),
+          );
+          bound = result.resolved as Values;
+          secrets = result.usedSecrets;
+          if (secrets.length) {
+            labels = { ...labels, excluded: true, tags: { ...labels.tags, secret_material: 'true' } };
+            for (const k of Object.keys(inputs)) inputLabels[k] = labels;
+          }
+        }
         const context: StepExecutionContext = {
           orgId: run.orgId,
           actorId: run.createdBy,
           requestId: run.id,
           workId: run.id,
           stepId: n.id,
-          inputs,
+          inputs: bound,
           inputLabels,
           ...(rt.debug ? { dryRun: true, replayMode: true } : {}),
         };
@@ -215,6 +232,7 @@ export async function traverse(rt: Runtime) {
             if (result.status === 'waiting') {
               const w = result.wait;
               if (
+                secrets.some((secret) => w?.waitToken.includes(secret)) ||
                 !w?.waitToken.trim() ||
                 w.waitToken !== w.waitToken.trim() ||
                 !WorkflowWaitKindSchema.safeParse(w.kind).success ||
@@ -231,7 +249,24 @@ export async function traverse(rt: Runtime) {
               issued.push(w.waitToken);
               throw new Suspended();
             }
-            return { outputs: result.outputs, labels };
+            return {
+              outputs: secrets.length
+                ? Object.fromEntries(
+                    Object.entries(result.outputs)
+                      .filter(([k]) => !secrets.some((v) => k.includes(v)))
+                      .map(([k, value]) => {
+                        const serialized = JSON.stringify(value);
+                        return [
+                          k,
+                          secrets.some((v) => serialized?.includes(JSON.stringify(v).slice(1, -1)))
+                            ? '[REDACTED]'
+                            : value,
+                        ];
+                      }),
+                  )
+                : result.outputs,
+              labels,
+            };
           } catch (e) {
             if (e instanceof Suspended || e instanceof Stop) throw e;
             const failure = e instanceof Failed ? e.failure : classify(e);
@@ -312,8 +347,10 @@ export async function traverse(rt: Runtime) {
       nodeKind: n.kind,
       durationMs: Math.max(0, rt.now() - start),
       status: answer?.failure ? 'failed' : wait ? 'waiting' : 'resolved',
-      inputsSummary: Object.keys(inputs).length + ' 项输入',
-      outputsSummary: Object.keys(answer?.outputs ?? {}).length + ' 项输出',
+      inputsSummary: labels.tags?.secret_material ? '[REDACTED]' : Object.keys(inputs).length + ' 项输入',
+      outputsSummary: labels.tags?.secret_material
+        ? '[REDACTED]'
+        : Object.keys(answer?.outputs ?? {}).length + ' 项输出',
       tainted: isTainted(answer?.labels ?? labels),
       ...answer?.failure,
     };

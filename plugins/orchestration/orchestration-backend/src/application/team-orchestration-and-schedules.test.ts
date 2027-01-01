@@ -1055,6 +1055,17 @@ describe('registerOrchestrationRoutes HTTP contract & error mapping', () => {
     expect(listWorksRes.statusCode).toBe(200);
     expect(listWorksRes.json<{ count: number }>().count).toBe(1);
 
+    const filtered = (filterAst: string) => server.inject({ url: '/api/orchestration/v1/works', query: { filterAst } });
+    expect(
+      (await filtered(JSON.stringify({ field: 'hasAutopilot', op: 'eq', value: true }))).json<{ count: number }>()
+        .count,
+    ).toBe(0);
+    expect(
+      (await filtered(JSON.stringify({ field: 'repo', op: 'eq', value: 'xinghe/app' }))).json<{ count: number }>()
+        .count,
+    ).toBe(1);
+    for (const invalid of ['{', JSON.stringify({ field: 'secret', op: 'exists' }), ' '.repeat(8193)])
+      expect((await filtered(invalid)).statusCode).toBe(422);
     const transferRes = await server.inject({
       method: 'POST',
       url: `/api/orchestration/v1/works/${createdWork.work.id}/transfer`,

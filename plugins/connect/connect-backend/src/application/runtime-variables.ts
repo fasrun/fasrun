@@ -1,3 +1,4 @@
+import type { EncryptedSecretEnvelopePayload } from '@fasrun/plugin-connect-common';
 import { CONNECT_INTERNAL_TOKEN_HEADER } from './internal-auth.js';
 import type { FastifyInstance, FastifyRequest } from 'fastify';
 import type { OrgScopedDatabaseService } from '@fasrun/backend-defaults';
@@ -8,7 +9,7 @@ import { and, eq, inArray, sql } from 'drizzle-orm';
 import { z } from 'zod';
 import { createHash } from 'node:crypto';
 import { runtimeVariable as t } from '../infrastructure/schema/index.js';
-import { encryptSecretEnvelope, parseMasterKeyring } from './envelope-crypto.js';
+import { decryptSecretEnvelope, encryptSecretEnvelope, parseMasterKeyring } from './envelope-crypto.js';
 
 type Row = Pick<
   typeof t.$inferSelect,
@@ -27,6 +28,7 @@ type Ref = { label: string; config: unknown };
 export function resolveVariableReferences(
   text: string,
   sources: { vars: Readonly<Record<string, string>>; secrets: Readonly<Record<string, string>> },
+  used?: Set<string>,
 ) {
   return text.replace(/\$\{\{([\s\S]*?)(?:\}\}|$)/g, (match: string, inner: string) => {
     const parts = /^\s*(vars|secrets)\.([A-Z][A-Z0-9_]{1,63})\s*$/.exec(inner);
@@ -34,6 +36,7 @@ export function resolveVariableReferences(
     const key = parts?.[2];
     if (!match.endsWith('}}') || !key || !Object.hasOwn(src, key) || typeof src[key] !== 'string')
       throw new FasrunError(ErrorCodes.VALIDATION_FAILED, '未定义或无效的变量引用');
+    if (parts?.[1] === 'secrets') used?.add(src[key]);
     return src[key];
   });
 }
@@ -94,6 +97,7 @@ export function registerRuntimeVariables(
       url: '/api/connect/v1/runtime-variables',
       config: {
         fasrunAuth: {
+          redactPolicies: ['secret_material'],
           permission: 'authenticated',
           risk: { readOnly: method === 'GET', idempotent: true, destructive: method === 'DELETE' },
         },
@@ -187,4 +191,72 @@ export function registerRuntimeVariables(
         return { ok: true };
       },
     });
+}
+
+export function resolveObjectReferences(input: unknown, sources: Parameters<typeof resolveVariableReferences>[1]) {
+  const used = new Set<string>();
+  function resolve(value: unknown): unknown {
+    if (typeof value === 'string') return resolveVariableReferences(value, sources, used);
+    if (Array.isArray(value)) return value.map(resolve);
+    if (value && typeof value === 'object')
+      return Object.fromEntries(Object.entries(value).map(([key, v]) => [key, resolve(v)]));
+    return value;
+  }
+  return { resolved: resolve(input), usedSecrets: [...used] };
+}
+export async function loadResolvedRuntimeVariables(
+  db: OrgScopedDatabaseService,
+  orgId: string,
+  teamId: string | undefined,
+  options: {
+    masterKey?: string | undefined;
+    gateway?: string | undefined;
+    internalToken?: string | undefined;
+    keys?: ReadonlySet<string>;
+  },
+) {
+  const rows = await db.withOrg(orgId, (tx) =>
+    tx
+      .select()
+      .from(t)
+      .where(and(eq(t.orgId, orgId), inArray(t.teamId, teamId ? ['', teamId] : ['']))),
+  );
+  const vars: Record<string, string> = {},
+    secrets: Record<string, string> = {};
+  const overrides = new Map(rows.filter((r) => teamId && r.teamId === teamId).map((r) => [r.key, r]));
+  for (const base of rows) {
+    if (base.teamId || (options.keys && !options.keys.has(base.kind + 's.' + base.key))) continue;
+    const override = overrides.get(base.key);
+    const row = override && mayOverride(base, override.kind) ? override : base;
+    if (row.kind === 'var') {
+      if (row.valueText !== null) vars[row.key] = row.valueText;
+      continue;
+    }
+    try {
+      const envelope = row.envelope as EncryptedSecretEnvelopePayload;
+      if (envelope.secretKind !== 'app_secret') throw Error();
+      let value: unknown;
+      if (options.masterKey) value = decryptSecretEnvelope(parseMasterKeyring(options.masterKey), envelope);
+      else if (options.gateway && options.internalToken) {
+        const response = await fetch(new URL('/internal/connect/v1/runtime/unseal', options.gateway), {
+          method: 'POST',
+          redirect: 'error',
+          signal: AbortSignal.timeout(5000),
+          headers: { [CONNECT_INTERNAL_TOKEN_HEADER]: options.internalToken, 'content-type': 'application/json' },
+          body: JSON.stringify({ envelope }),
+        });
+        if (response.ok) value = ((await response.json()) as { value?: unknown }).value;
+      }
+      if (
+        typeof value !== 'string' ||
+        !value ||
+        'sha256:' + createHash('sha256').update(value).digest('hex') !== row.keyFingerprint
+      )
+        throw Error();
+      secrets[row.key] = value;
+    } catch {
+      throw new FasrunError(ErrorCodes.UPSTREAM_UNAVAILABLE, '运行时密钥解封失败');
+    }
+  }
+  return { vars, secrets, secretValues: Object.values(secrets) };
 }

@@ -1,3 +1,4 @@
+import type { RuntimeVariableResolver } from '@fasrun/plugin-workflow-node';
 import { setTimeout as delay } from 'node:timers/promises';
 import { newId, type DataLabels } from '@fasrun/contracts-core';
 import {
@@ -46,7 +47,13 @@ interface Request {
   labels?: Record<string, DataLabels>;
 }
 type Listener = (event: WorkflowGraphEvent) => void;
-export function createGraphRunner(options: Catalogs & { repository?: WorkflowRepository; now?: () => number }) {
+export function createGraphRunner(
+  options: Catalogs & {
+    resolveVariables?: RuntimeVariableResolver | undefined;
+    repository?: WorkflowRepository;
+    now?: () => number;
+  },
+) {
   const repository = options.repository ?? createMemoryWorkflowRepository(),
     now = options.now ?? Date.now;
   const listeners = new Set<Listener>();

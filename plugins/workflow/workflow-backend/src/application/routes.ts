@@ -1,3 +1,4 @@
+import type { RuntimeVariableResolver } from '@fasrun/plugin-workflow-node';
 import { registerExperimentRoutes, type ExperimentOptions } from './experiment-routes.js';
 import { createExperimentService } from './experiment-service.js';
 import { createMemoryExperimentRepository } from '../infrastructure/experiments.js';
@@ -20,6 +21,7 @@ import { requiresPermissions, type Catalogs } from './validate.js';
 import { digest, invalid, missing, type WorkflowRepository, type Run } from '../infrastructure/repository.js';
 
 export interface RouteOptions extends ExperimentOptions {
+  resolveVariables?: RuntimeVariableResolver | undefined;
   repository?: WorkflowRepository;
   audit?: AuditService;
   canAccess?: (
@@ -94,7 +96,11 @@ export function registerWorkflowRoutes(
   catalogs: Catalogs,
   opts: RouteOptions & { audit: AuditService },
 ): GraphRunner {
-  const runner = createGraphRunner({ ...catalogs, ...(opts.repository ? { repository: opts.repository } : {}) });
+  const runner = createGraphRunner({
+    ...catalogs,
+    resolveVariables: opts.resolveVariables,
+    ...(opts.repository ? { repository: opts.repository } : {}),
+  });
   const repo = runner.repository;
   const visible = async (
     req: FastifyRequest,
@@ -142,14 +148,12 @@ export function registerWorkflowRoutes(
               : code === ErrorCodes.VALIDATION_FAILED || (error instanceof Error && error.name === 'ZodError')
                 ? 422
                 : 500;
-    return reply
-      .code(status)
-      .send({
-        ...(error instanceof FasrunError && error.details['problemCode'] === 'workflow.preview_required'
-          ? { message: error.message }
-          : {}),
-        code: code ?? (status === 422 ? 'INVALID_WORKFLOW' : 'WORKFLOW_FAILED'),
-      });
+    return reply.code(status).send({
+      ...(error instanceof FasrunError && error.details['problemCode'] === 'workflow.preview_required'
+        ? { message: error.message }
+        : {}),
+      code: code ?? (status === 422 ? 'INVALID_WORKFLOW' : 'WORKFLOW_FAILED'),
+    });
   });
   registerExperimentRoutes(
     app,

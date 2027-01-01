@@ -285,6 +285,7 @@ export function registerInsightRoutes(server: FastifyInstance, options: Register
       {
         config: {
           fasrunAuth: {
+            redactPolicies: [{ policy: 'cost_money', skipIfPermission: 'cost.view' }],
             permission: options.resolveUsageScope ? 'authenticated' : 'insight.usage_view',
             risk: { readOnly: true, destructive: false, idempotent: true },
             summary: 'Query customer-side usage insights (value, reliance, adoption, cost) bounded by org/team scope',
@@ -323,6 +324,7 @@ export function registerInsightRoutes(server: FastifyInstance, options: Register
       {
         config: {
           fasrunAuth: {
+            redactPolicies: [{ policy: 'cost_money', skipIfPermission: 'cost.view' }],
             permission: options.resolveUsageScope ? 'authenticated' : 'insight.usage_view',
             risk: { readOnly: true, destructive: false, idempotent: true },
             summary: 'Export scoped customer-side usage insights as CSV and append an audit record',
@@ -751,6 +753,7 @@ export function registerInsightRoutes(server: FastifyInstance, options: Register
       {
         config: {
           fasrunAuth: {
+            redactPolicies: [{ policy: 'cost_money', skipIfPermission: 'cost.view' }],
             permission: options.resolvePersonalScope ? 'authenticated' : 'insight.usage_view',
             risk: { readOnly: true, destructive: false, idempotent: true },
             summary:
@@ -785,6 +788,7 @@ export function registerInsightRoutes(server: FastifyInstance, options: Register
       {
         config: {
           fasrunAuth: {
+            redactPolicies: [{ policy: 'cost_money', skipIfPermission: 'cost.view' }],
             permission: options.resolvePersonalScope ? 'authenticated' : 'insight.usage_view',
             risk: { readOnly: true, destructive: false, idempotent: true },
             summary:
@@ -819,6 +823,7 @@ export function registerInsightRoutes(server: FastifyInstance, options: Register
       {
         config: {
           fasrunAuth: {
+            redactPolicies: [{ policy: 'cost_money', skipIfPermission: 'cost.view' }],
             permission: options.resolvePersonalScope ? 'authenticated' : 'insight.usage_view',
             risk: { readOnly: true, destructive: false, idempotent: true },
             summary: 'B15 Personal workbench activity timeline (personal and own-team recent work/PR/feedback events)',

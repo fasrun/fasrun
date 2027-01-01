@@ -73,3 +73,13 @@ export function evaluateFilterAst(ast: SafeFilterAST, record: Readonly<Record<st
   }
   return matches(SafeFilterASTSchema.parse(ast));
 }
+
+export const FILTER_FIELDS = {
+  works: ['status', 'workType', 'repo', 'teamId', 'source', 'priority', 'createdBy', 'hasAutopilot'],
+  audit: ['action', 'actorId', 'category', 'riskLevel', 'source', 'teamId', 'requestId', 'createdAt'],
+} as const;
+export function parseViewFilter(value: unknown, target: keyof typeof FILTER_FIELDS): SafeFilterAST {
+  const raw = typeof value === 'string' ? value : JSON.stringify(value);
+  if (!raw || new TextEncoder().encode(raw).length > 8192) throw new Error('Invalid filter size');
+  return validateFilterAst(typeof value === 'string' ? JSON.parse(raw) : value, FILTER_FIELDS[target]);
+}

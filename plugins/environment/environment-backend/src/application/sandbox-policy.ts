@@ -1,3 +1,4 @@
+import { CustomEnvSchema } from '@fasrun/plugin-environment-common';
 // Shared SandboxPolicyEnforcer and streaming adapter executor for Claude Code, Codex, and Agy (SF-6 T005, D-5, R-environment-005, TC-DSP-006, TC-SEC-007).
 import { spawn, spawnSync, type ChildProcess } from 'node:child_process';
 import { type ExecutionInbox, JsonConversation, ProgressStream, object, instruction } from './executor-session.js';
@@ -146,6 +147,7 @@ export function buildSandboxedEnv(
     }
   }
 
+  if (ctx.customEnv) Object.assign(env, CustomEnvSchema.parse(ctx.customEnv));
   return env;
 }
 

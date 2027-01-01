@@ -286,6 +286,15 @@ describe('fasrun-portal-web', () => {
         orgHeader: 'org_01J0XINGHE0000000000000001',
       });
 
+      for (const path of [
+        '/api/governance/v1/teams/t/audit/events',
+        '/api/governance/v1/domain-events/dead-letters',
+        '/api/entry/v1/saved-views?target=works',
+        '/api/connect/v1/webhook-inbox/dead-letters',
+      ]) {
+        const response = await fetch(portalAddress + path);
+        expect(await response.json()).toMatchObject({ path });
+      }
       const sseRes = await fetch(`${portalAddress}/api/entry/v1/events/stream`);
       expect(sseRes.status).toBe(200);
       expect(sseRes.headers.get('content-type')).toContain('text/event-stream');

@@ -127,6 +127,7 @@ export function registerConfigBundles(server: FastifyInstance, options: Options)
         config: {
           fasrunAuth: {
             permission: 'authenticated',
+            redactPolicies: ['secret_material'],
             scopeMode: 'organization',
             risk: { readOnly: op !== 'apply', destructive: false, idempotent: op !== 'export' },
           },

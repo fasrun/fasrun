@@ -44,6 +44,7 @@ const auditCondition = z
 export type AuditCondition = z.infer<typeof auditCondition>;
 const conditions = z.array(auditCondition).max(3);
 const dimensions = {
+  filterAst: z.string().optional(),
   category: z.enum(AUDIT_CATEGORIES).optional(),
   resource: z.enum(AUDIT_RESOURCES).optional(),
   teamId: z.string().trim().min(1).max(200).optional(),

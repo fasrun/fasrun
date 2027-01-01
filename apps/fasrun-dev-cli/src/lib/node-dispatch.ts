@@ -1,3 +1,4 @@
+import { CustomEnvSchema } from '@fasrun/plugin-environment-common';
 import { execFile } from 'node:child_process';
 import {
   mkdtempSync,
@@ -286,9 +287,35 @@ export function createDispatchHandler(orgId: string, send: NodeGrpcClient['sendF
       return;
     }
     if (frame.kind !== 'dispatch' || active) return;
+    const custom = CustomEnvSchema.safeParse(p['customEnv'] ?? {});
+    if (!custom.success) {
+      send({ kind: 'status', runId, payload: { status: 'failed', exitCode: 1, summary: '环境模板变量无效' } });
+      return;
+    }
+    const parts = p['maskedEnvParts'];
+    const envValues = (
+      Array.isArray(parts)
+        ? (parts as [string, number, number][]).map(
+            ([name, start, size]) => custom.data[name]?.slice(start, start + size) ?? '',
+          )
+        : Object.values(custom.data)
+    )
+      .filter(Boolean)
+      .sort((a, b) => b.length - a.length);
+    const scrub = (v: unknown): unknown => {
+      if (typeof v === 'string') return envValues.reduce((s, k) => s.replaceAll(k, '[REDACTED]'), v);
+      if (Array.isArray(v)) return v.map(scrub);
+      if (v && typeof v === 'object')
+        return Object.fromEntries(Object.entries(v).map(([k, value]) => [String(scrub(k)), scrub(value)]));
+      return v;
+    };
     const ids = { traceId: p['traceId'], parentSpanId: p['parentSpanId'] };
     const emit = (kind: 'status' | 'question' | 'log' | 'telemetry', data: Record<string, unknown>) =>
-      send({ kind, runId, payload: { ...data, ...ids } });
+      send({
+        kind,
+        runId,
+        payload: { ...(envValues.length ? (scrub(data) as Record<string, unknown>) : data), ...ids },
+      });
     const abort = new AbortController();
     const job: {
       abort: AbortController;
@@ -849,6 +876,7 @@ export function createDispatchHandler(orgId: string, send: NodeGrpcClient['sendF
                     fasfileConstraintsSummary,
                     mcpEndpointUrl: '',
                     agentToken: '',
+                    customEnv: custom.data,
                     allowedTools: Array.isArray(tools) ? tools.filter((x): x is string => typeof x === 'string') : [],
                     allowedDomains: Array.isArray(domains)
                       ? domains.filter((x): x is string => typeof x === 'string')

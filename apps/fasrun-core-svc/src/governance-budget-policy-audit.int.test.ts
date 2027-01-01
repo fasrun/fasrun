@@ -9,7 +9,11 @@ import {
 } from '@fasrun/backend-defaults';
 import type { AuthService } from '@fasrun/backend-plugin-api';
 import { newId } from '@fasrun/contracts-core';
-import { createGovernanceRepository, requestBudgetRelease } from '@fasrun/plugin-governance-backend';
+import {
+  createPostgresDomainEventOutboxStore,
+  createGovernanceRepository,
+  requestBudgetRelease,
+} from '@fasrun/plugin-governance-backend';
 import { withOrganizationLock } from '@fasrun/plugin-knowledge-backend';
 import { createModelCallRepository } from '@fasrun/plugin-connect-backend';
 import {
@@ -1028,6 +1032,63 @@ describe('Governance Budgets, Dual-Control Security Policies & Audit Query/Expor
       (await host.backend.server.inject({ url: notificationRoute, headers: { authorization: 'Bearer tok-lead' } }))
         .statusCode,
     ).toBe(403);
+    const leadHeaders = { authorization: 'Bearer tok-lead' };
+    const viewUrl = '/api/entry/v1/saved-views';
+    const ast = { field: 'teamId', op: 'eq', value: teamA.id };
+    const view = await host.backend.server.inject({
+      url: viewUrl,
+      method: 'POST',
+      headers: leadHeaders,
+      payload: { target: 'audit', scope: 'team', teamId: teamA.id, name: 'team', filterAst: ast },
+    });
+    expect(view.statusCode, view.body).toBe(200);
+    const viewId = view.json<{ id: string }>().id;
+    const views = await host.backend.server.inject({
+      url: viewUrl + '?target=audit&teamId=' + teamA.id,
+      headers: leadHeaders,
+    });
+    expect(views.json()).toMatchObject({ items: [{ id: viewId, filterAst: ast }] });
+    const teamAudit = (team: string, headers: Record<string, string>, value = team) =>
+      host.backend.server.inject({
+        url: '/api/governance/v1/teams/' + team + '/audit/events',
+        headers,
+        query: { filterAst: JSON.stringify({ ...ast, value }) },
+      });
+    const own = await teamAudit(teamA.id, leadHeaders);
+    expect(own.statusCode, own.body).toBe(200);
+    const events = own.json<{ items: { teamId: string; action: string }[] }>().items;
+    expect(events.some((e) => e.action === 'entry.saved_view.created')).toBe(true);
+    expect(events.every((e) => e.teamId === teamA.id)).toBe(true);
+    expect((await teamAudit(otherTeam.id, leadHeaders)).statusCode).toBe(403);
+    expect((await teamAudit(teamA.id, leadHeaders, otherTeam.id)).json()).toMatchObject({ items: [] });
+    expect((await teamAudit(teamA.id, { authorization: 'Bearer tok-auditor' })).statusCode).toBe(403);
+    const deleted = await host.backend.server.inject({
+      method: 'DELETE',
+      headers: leadHeaders,
+      url: viewUrl + '/' + viewId,
+    });
+    expect(deleted.statusCode, deleted.body).toBe(200);
+    const store = createPostgresDomainEventOutboxStore(createDatabaseService(appPool, 'governance'));
+    const eventId = newId('evt'),
+      now = new Date().toISOString();
+    const record = {
+      meta: { eventId, orgId: orgA.id, topic: 'test', publishedAt: now },
+      payload: { secret: 'sensitive', ok: true },
+      attempts: 0,
+      nextAttemptAt: now,
+      dead: false,
+    };
+    await store.enqueue(record);
+    await store.markFailed(eventId, { attempts: 5, nextAttemptAt: now, dead: true }, record);
+    const eventsApi = '/api/governance/v1/domain-events/';
+    const dead = await host.backend.server.inject({ url: eventsApi + 'dead-letters', headers: adminHeaders });
+    expect(dead.statusCode, dead.body).toBe(200);
+    expect(dead.body).toContain(eventId);
+    expect(dead.body).not.toContain('sensitive');
+    const retry = () =>
+      host.backend.server.inject({ method: 'POST', url: eventsApi + eventId + '/retry', headers: adminHeaders });
+    expect((await retry()).statusCode).toBe(200);
+    expect((await retry()).statusCode).toBe(409);
     const postExportAudit = await audit.list!(orgA.id, 500);
     expect(postExportAudit.some((e) => e.action === 'governance.audit.exported')).toBe(true);
   }, 60_000);

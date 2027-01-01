@@ -1,3 +1,4 @@
+import type { FieldRedactionPolicy } from '@fasrun/backend-plugin-api';
 import { applyFieldRedaction } from './field-redaction.js';
 // Common HTTP protection helpers: RFC 9457 errors, Idempotency-Key, ETag/If-Match, and route auth enforcement (SF-5 D-1, R-entry-001).
 import { createHash } from 'node:crypto';
@@ -166,7 +167,40 @@ export async function requirePlatformScope(request: FastifyRequest, reply: Fasti
 export function installRouteAuthGuard(server: FastifyInstance, auth: AuthService): void {
   server.addHook('preSerialization', async (request, _reply, payload) => {
     const policies = request.routeOptions.config?.fasrunAuth?.redactPolicies;
-    return policies?.length ? applyFieldRedaction(payload, policies) : payload;
+    if (!policies?.length) return payload;
+    const principal = request.fasrunPrincipal;
+    const scope = (
+      request as FastifyRequest & { fasrunScope?: { orgId: string; memberId: string; teamId?: string | null } }
+    ).fasrunScope;
+    const active: FieldRedactionPolicy[] = [];
+    for (const rule of policies) {
+      if (typeof rule === 'string') {
+        active.push(rule);
+        continue;
+      }
+      if (
+        rule.skipIfPermission &&
+        auth.authorize &&
+        principal &&
+        (!scope ||
+          (scope.orgId === principal.orgId && scope.memberId === (principal.memberId ?? principal.principalId)))
+      ) {
+        try {
+          const teamId = scope?.teamId;
+          const decision = await auth.authorize({
+            principal,
+            permission: rule.skipIfPermission,
+            scopeType: teamId ? 'team' : 'organization',
+            scopeId: teamId ?? principal.orgId,
+          });
+          if (decision.allowed === true) continue;
+        } catch {
+          /* A failed permission lookup never grants a redaction exemption. */
+        }
+      }
+      active.push(rule.policy);
+    }
+    return applyFieldRedaction(payload, active);
   });
   server.addHook('preHandler', async (request: FastifyRequest) => {
     const decl = request.routeOptions.config?.fasrunAuth;

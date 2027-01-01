@@ -14,6 +14,7 @@ import type {
 } from '@fasrun/plugin-environment-common';
 
 export interface ExecutorInvocationContext {
+  readonly customEnv?: Readonly<Record<string, string>>;
   /** Set by the sandbox enforcer only after verifying the outer Seatbelt. */
   readonly stageRole?: 'ai_review' | 'spec_draft' | 'code_execute' | 'ci_repair';
   readonly outerSeatbelt?: boolean;

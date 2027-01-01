@@ -1,3 +1,5 @@
+import type { ConnectInboxRepository } from '../infrastructure/connect-inbox-repository.js';
+import { applyFieldRedaction } from '@fasrun/backend-defaults';
 import { externalSource } from './external-sources.js';
 import { GithubUnavailable, unavailableProblem } from './github-transport.js';
 import { authorizedBinding } from '@fasrun/plugin-connect-common';
@@ -18,6 +20,8 @@ import { githubRegistration, githubRepo, type githubClient } from './github-onbo
 import { z, ZodError } from 'zod';
 
 export interface RegisterConnectAdminRoutesOptions {
+  inbox?: Pick<ConnectInboxRepository, 'listFailed'>;
+  replayInbox?: (org: string, id: string) => Promise<boolean>;
   manageTeam?: (req: FastifyRequest, teamId: string) => Promise<boolean>;
   management?: ManagementOptions;
   ownsAlertRepo?: (orgId: string, teamId: string, repo: string) => Promise<boolean>;
@@ -82,6 +86,73 @@ function sendConnectAdminError(reply: FastifyReply, error: unknown): FastifyRepl
 export function registerConnectAdminRoutes(server: FastifyInstance, options: RegisterConnectAdminRoutesOptions): void {
   const prefix = (options.prefix ?? '').replace(/\/+$/, '');
 
+  server.get(
+    prefix + '/webhook-inbox/dead-letters',
+    {
+      config: {
+        fasrunAuth: {
+          scopeMode: 'organization',
+          permission: 'integration.manage',
+          redactPolicies: ['secret_material'],
+          summary: 'List failed webhook deliveries',
+          risk: { readOnly: true, destructive: false, idempotent: true },
+        },
+      },
+    },
+    async (req, reply) => {
+      const p = req.fasrunPrincipal;
+      if (!p || p.serviceScope) return reply.code(403).send();
+      const { provider, limit = '50' } = req.query as { provider?: string; limit?: string };
+      if (
+        (provider !== undefined && (typeof provider !== 'string' || !/^[a-z0-9_-]{1,64}$/.test(provider))) ||
+        typeof limit !== 'string' ||
+        !/^([1-9][0-9]?|100)$/.test(limit)
+      )
+        return reply.code(422).send({ status: 422 });
+      if (!options.inbox?.listFailed) return reply.code(503).send();
+      const rows = await options.inbox.listFailed(p.orgId, Number(limit), provider);
+      return {
+        items: rows.map(
+          ({ id, provider, deliveryId, integrationId, eventType, status, receivedAt, payloadSummary }) => ({
+            id,
+            provider,
+            deliveryId,
+            integrationId,
+            eventType,
+            status,
+            receivedAt,
+            payloadSummary: applyFieldRedaction(payloadSummary, ['secret_material']),
+          }),
+        ),
+      };
+    },
+  );
+  server.post(
+    prefix + '/webhook-inbox/:id/replay',
+    {
+      config: {
+        fasrunAuth: {
+          scopeMode: 'organization',
+          permission: 'integration.manage',
+          summary: 'Replay failed webhook once',
+          risk: { readOnly: false, destructive: false, idempotent: true },
+        },
+      },
+    },
+    async (req, reply) => {
+      const p = req.fasrunPrincipal;
+      if (!p || p.serviceScope) return reply.code(403).send();
+      const { id } = req.params as { id: string };
+      if (!options.management || !options.replayInbox) return reply.code(503).send();
+      if (!(await options.replayInbox(p.orgId, id))) return reply.code(409).send({ status: 409 });
+      await options.management.audit.record(
+        { orgId: p.orgId, actorId: p.memberId ?? p.principalId, requestId: req.id },
+        'connect.webhook_inbox.replayed',
+        { inboxId: id },
+      );
+      return { replayed: true };
+    },
+  );
   async function validateTeams(orgId: string, data: { provider?: string; mappings?: ConnectorMappings | undefined }) {
     if (!data.mappings) return;
     const teams = new Set(['default', ...((await options.management?.teamIds(orgId)) ?? [])]);
@@ -137,6 +208,7 @@ export function registerConnectAdminRoutes(server: FastifyInstance, options: Reg
           fasrunAuth: {
             permission: 'integration.manage',
             risk: { readOnly: true, destructive: false, idempotent: true },
+            redactPolicies: ['secret_material'],
             summary: 'Preview inbound mapping without saving',
           },
         },
@@ -262,6 +334,7 @@ export function registerConnectAdminRoutes(server: FastifyInstance, options: Reg
             fasrunAuth: {
               permission: action === 'issues' ? 'authenticated' : 'integration.manage',
               risk: { readOnly: false, destructive: false, idempotent: action === 'verify' || action === 'issues' },
+              redactPolicies: ['secret_material'],
               summary: 'Repository integration ' + action,
             },
           },
@@ -343,6 +416,7 @@ export function registerConnectAdminRoutes(server: FastifyInstance, options: Reg
         fasrunAuth: {
           permission: 'integration.manage',
           risk: { readOnly: true, destructive: false, idempotent: true },
+          redactPolicies: ['secret_material'],
           summary: 'Lists external integrations with health status and last reconciliation summary for C9',
         },
       },

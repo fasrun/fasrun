@@ -2,7 +2,11 @@ import { applyFieldRedaction } from '@fasrun/backend-defaults';
 import { portablePolicy } from '@fasrun/plugin-governance-common';
 import { dashboardSettings } from '@fasrun/plugin-entry-backend';
 import { registerConfigBundles, type ConfigBundleTarget } from '@fasrun/plugin-governance-backend';
-import { registerRuntimeVariables } from '@fasrun/plugin-connect-backend';
+import {
+  registerRuntimeVariables,
+  loadResolvedRuntimeVariables,
+  resolveObjectReferences,
+} from '@fasrun/plugin-connect-backend';
 import { hostAssistantTools } from './assistant-tools.js';
 import { registerAssistantPersonas } from '@fasrun/plugin-entry-backend';
 import { AuditQueryFilterSchema, auditActionLabel } from '@fasrun/plugin-governance-common';
@@ -210,6 +214,7 @@ import {
   registerEntryAssistantRoutes,
   registerEntryDocsRoutes,
   registerEntrySearchRoutes,
+  registerSavedViews,
   registerEntryTodoNotificationRoutes,
   type AssistantReadableItem,
   type ContextAssistantService,
@@ -266,6 +271,7 @@ import {
   createPluginGovernanceRepository,
   createPluginGovernanceService,
   createSecurityPolicyService,
+  createPostgresDomainEventOutboxStore,
   registerGovernanceRoutes,
   type GovernanceCostSourceFn,
 } from '@fasrun/plugin-governance-backend';
@@ -1074,7 +1080,10 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
         }),
       ]
     : undefined;
-  const domainEvents = options.connectEvents ?? createEventsService();
+  const governanceDb = createDatabaseService(pool, 'governance');
+  const eventStore = createPostgresDomainEventOutboxStore(governanceDb);
+  const persistentEvents = createEventsService({ outboxStore: eventStore, tenantEventsOnly: true });
+  const domainEvents = options.connectEvents ?? persistentEvents;
   async function effectiveAutopilot(orgId: string, teamId?: string) {
     const [org, team] = await Promise.all([
       orchestrationRepository.getOrganizationExecutionPolicy(orgId),
@@ -1204,6 +1213,7 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
     workflow,
     catalogs: assistantCatalogs,
   } = assemblePlugins(options.plugins, {
+    resolveVariables,
     repository: workflowRepository,
     experiments: experimentService,
     previewProvider,
@@ -1233,7 +1243,11 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
     component: COMPONENT,
     env,
     logger,
-    services: [workflow, ...(backendServices ?? [])],
+    services: [
+      workflow,
+      createServiceFactory({ service: coreServices.events, deps: {}, factory: () => domainEvents }),
+      ...(backendServices ?? []),
+    ],
   });
   if (wrappedHostAuth) {
     assembled.server.addHook('onRequest', (_request, _reply, done) => {
@@ -1288,6 +1302,22 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
       : undefined);
   const inbox = createConnectInboxRepository(connectDb);
   const collaboration = collaborationClient(config.get('CONNECT_URL'), internalToken);
+  async function resolveVariables({ orgId, teamId, input }: { orgId: string; teamId?: string; input: unknown }) {
+    const raw = JSON.stringify(input);
+    if (!raw?.includes('${{')) return { resolved: input, usedSecrets: [] };
+    const keys = new Set(
+      [...raw.matchAll(/\$\{\{\s*((?:vars|secrets)\.[A-Z][A-Z0-9_]{1,63})\s*\}\}/g)].map((m) => m[1]!),
+    );
+    return resolveObjectReferences(
+      input,
+      await loadResolvedRuntimeVariables(connectDb, orgId, teamId, {
+        masterKey: env['FASRUN_CONNECT_MASTER_KEY'],
+        gateway: gatewayUrl,
+        internalToken,
+        keys,
+      }),
+    );
+  }
   registerRuntimeVariables(assembled.server, connectDb, audit, {
     ...(env['FASRUN_CONNECT_MASTER_KEY'] ? { masterKey: env['FASRUN_CONNECT_MASTER_KEY'] } : {}),
     gateway: gatewayUrl,
@@ -1323,7 +1353,13 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
     allow: async (req) =>
       (await allowedInScope(req, 'plugin.approve', null)) || (await allowedInScope(req, 'integration.manage', null)),
   });
+  let replayInbox: ((org: string, id: string) => Promise<boolean>) | undefined;
   registerConnectAdminRoutes(assembled.server, {
+    inbox,
+    replayInbox: async (org, id) => {
+      if (!replayInbox) throw new FasrunError(ErrorCodes.UPSTREAM_UNAVAILABLE, '接入网关未配置');
+      return replayInbox(org, id);
+    },
     manageTeam: async (req, team) =>
       (!req.fasrunScope?.teamId || req.fasrunScope.teamId === team) && (await canManageAssistant(req, team)),
     ownsAlertRepo: async (org, team, repo) => (await knowledgeRepo.getRepoSetting(org, repo))?.teamId === team,
@@ -1467,6 +1503,9 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
       options.connectDataRef ?? createDataRefService({ fileStorage: createLocalFileStorage(storageDir), audit });
     connectEvents = domainEvents;
     registerConnectStoreInternalRoutes(assembled.server, {
+      installReplay(fn) {
+        replayInbox = fn;
+      },
       isOrganizationActive,
       repository: connectRepo,
       inboxRepository: inboxRepo,
@@ -2384,6 +2423,8 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
   async function allowedInScope(
     request: FastifyRequest,
     permission:
+      | 'team.manage'
+      | 'organization.manage'
       | 'integration.manage'
       | 'plugin.approve'
       | 'plugin.security_review'
@@ -2597,7 +2638,6 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
     teamScope: (request) => request.fasrunScope?.teamId,
   });
 
-  const governanceDb = createDatabaseService(pool, 'governance');
   const governanceRepo = createGovernanceRepository(governanceDb);
   const defaultGovernanceCostSource: GovernanceCostSourceFn = async (orgId) => {
     const records = await modelCallRepo.listRecords(orgId);
@@ -2857,7 +2897,22 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
       })
     )?.allowed;
   };
+  async function runtimeConfig(item: PluginInstallationRecord, team?: string) {
+    const { effectiveValues, records } = await pluginGovernanceService.resolveEffectiveConfig({
+      orgId: item.orgId,
+      installationId: item.id,
+      ...(team ? { teamId: team } : {}),
+    });
+    // A third-party manifest default is never authority to request a secret.
+    const configured = Object.fromEntries(
+      Object.entries(effectiveValues).filter(([key, value]) =>
+        records.some((r) => Object.hasOwn(r.values, key) && JSON.stringify(r.values[key]) === JSON.stringify(value)),
+      ),
+    );
+    return resolveVariables({ orgId: item.orgId, ...(team ? { teamId: team } : {}), input: configured });
+  }
   const cardDeclarations = registerCardGateway(assembled.server, {
+    runtimeConfig,
     registry: registryFor,
     access: pluginAccess,
     installation: (org, id) => pluginGovernanceRepo.getInstallationById(org, id),
@@ -2951,7 +3006,97 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
     if (ids && (!teamId || !ids.includes(teamId))) return false;
     return allowedInScope(request, 'budget.release', teamId);
   }
+  const deadLetterPath = '/api/governance/v1/domain-events/';
+  async function manageDomainEvents(req: FastifyRequest, write: boolean) {
+    const p = req.fasrunPrincipal;
+    if (!p || p.kind !== 'member' || p.serviceScope || p.orgId === PLATFORM_ORG_ID || req.fasrunScope?.teamId)
+      return false;
+    return (
+      (await allowedInScope(req, write ? 'automation.manage' : 'audit.view', null)) ||
+      (await canManageAssistant(req)) ||
+      (await allowedInScope(req, 'organization.manage', null))
+    );
+  }
+  assembled.server.get(
+    deadLetterPath + 'dead-letters',
+    {
+      config: {
+        fasrunAuth: {
+          permission: 'authenticated',
+          redactPolicies: ['secret_material'],
+          summary: 'List tenant domain event dead letters',
+          risk: { readOnly: true, idempotent: true, destructive: false },
+        },
+      },
+    },
+    async (req, reply) => {
+      if (!(await manageDomainEvents(req, false))) return reply.code(403).send({ status: 403 });
+      const limit = Number((req.query as { limit?: string }).limit ?? 50);
+      if (!Number.isInteger(limit) || limit < 1 || limit > 100) return reply.code(422).send({ status: 422 });
+      return { items: await persistentEvents.listDeadLetters(limit, req.fasrunPrincipal!.orgId) };
+    },
+  );
+  assembled.server.post(
+    deadLetterPath + ':eventId/retry',
+    {
+      config: {
+        fasrunAuth: {
+          permission: 'authenticated',
+          summary: 'Requeue failed domain event',
+          risk: { readOnly: false, idempotent: false, destructive: false },
+        },
+      },
+    },
+    async (req, reply) => {
+      if (!(await manageDomainEvents(req, true))) return reply.code(403).send({ status: 403 });
+      const p = req.fasrunPrincipal!,
+        eventId = (req.params as { eventId: string }).eventId;
+      if (!(await eventStore.requeueDeadLetter(p.orgId, eventId))) return reply.code(409).send({ status: 409 });
+      await audit.record(
+        { orgId: p.orgId, actorId: p.memberId ?? p.principalId, requestId: req.id },
+        'governance.domain_event.retried',
+        { eventId },
+      );
+      await persistentEvents.retryPending(1, p.orgId, eventId);
+      return { requeued: true };
+    },
+  );
+  registerSavedViews(
+    assembled.server,
+    entryDb,
+    audit,
+    async (req) => {
+      const p = req.fasrunPrincipal!;
+      return (await machineTeams(p.orgId, p.memberId ?? p.principalId)).teams
+        .map((t) => t.id)
+        .filter((id) => !req.fasrunScope?.teamId || req.fasrunScope.teamId === id);
+    },
+    async (req, team) =>
+      (await allowedInScope(req, 'automation.manage', team)) || (await allowedInScope(req, 'team.manage', team)),
+  );
   registerGovernanceRoutes(assembled.server, {
+    async canReadTeamAudit(req, team) {
+      const p = req.fasrunPrincipal!;
+      if (
+        p.kind !== 'member' ||
+        p.serviceScope ||
+        p.orgId === PLATFORM_ORG_ID ||
+        (req.fasrunScope?.teamId && req.fasrunScope.teamId !== team) ||
+        !(await activePluginTeam(p.orgId, team))
+      )
+        return false;
+      const actor = p.memberId ?? p.principalId;
+      const orgAuditor = (await rbacRepo.listActiveRoleAssignments(p.orgId, actor)).some(
+        (r) => r.scopeType === 'organization' && r.scopeRefId === p.orgId && r.roleCode === 'org_auditor',
+      );
+      if (orgAuditor) return allowedInScope(req, 'audit.view', null);
+      if (!(await resolveMemberTeams(p.orgId, actor)).includes(team)) return false;
+      return (
+        (await allowedInScope(req, 'audit.view', team)) ||
+        (await allowedInScope(req, 'team.manage', team)) ||
+        (await canManageAssistant(req, team))
+      );
+    },
     memberNames: (orgId, ids) => identityDirectoryRepo.memberNames(orgId, ids),
     teamScope: (request) => request.fasrunScope?.teamId,
     visibleTeams: budgetTeams,
@@ -3138,9 +3283,7 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
       return groups;
     },
   });
-  if (options.connectEvents) {
-    attachProductEventSubscriber(options.connectEvents, productTelemetryService);
-  }
+  attachProductEventSubscriber(domainEvents, productTelemetryService);
 
   const resolveMemberTeams = async (orgId: string, principalId: string): Promise<string[]> => {
     const assignments = await rbacRepo.listActiveRoleAssignments(orgId, principalId);
@@ -8039,6 +8182,8 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
   const assistantService = createContextAssistantService({
     personas,
     tools: hostAssistantTools({
+      resolveVariables,
+      runtimeConfig,
       registry: registryFor,
       installations: (org) => pluginGovernanceRepo.listInstallations(org),
       mcp: mcpToolRegistry,
@@ -9395,6 +9540,7 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
         fasrunAuth: {
           permission: 'authenticated',
           risk: { readOnly: true, destructive: false, idempotent: true },
+          redactPolicies: [{ policy: 'cost_money', skipIfPermission: 'cost.view' }],
           summary: 'Operational snapshot scoped by dispatch, observation and budget grants',
         },
       },
@@ -10175,6 +10321,7 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
         fasrunAuth: {
           permission: 'work.view',
           risk: { readOnly: true, destructive: false, idempotent: true },
+          redactPolicies: [{ policy: 'cost_money', skipIfPermission: 'cost.view' }],
           summary: 'Get a single work with live MCP-aligned long-running task handle and untrusted data labels',
         },
       },
@@ -11205,6 +11352,7 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
         fasrunAuth: {
           permission: 'authenticated',
           risk: { readOnly: method === 'GET', destructive: false, idempotent: true },
+          redactPolicies: [{ policy: 'cost_money', skipIfPermission: 'cost.view' }],
           summary: 'Organization execution policy',
         },
       },
@@ -11296,6 +11444,7 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
         fasrunAuth: {
           permission: 'authenticated',
           risk: { readOnly: method === 'GET', destructive: false, idempotent: true },
+          redactPolicies: [{ policy: 'cost_money', skipIfPermission: 'cost.view' }],
           summary: 'Team execution policy',
         },
       },
@@ -11654,6 +11803,7 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
     } else if (reference?.kind === 'ticket') return readSource(orchestrationRepository, lifecycleStorage, work);
   }
   const lifecycle = createWorkLifecycle({
+    resolveVariables,
     externalCheckService,
     warn: (fields) => logger.warn(fields, 'environment.queue_item_wakeup_failed'),
     approveOnGithub,
@@ -12079,6 +12229,10 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
       try {
         const org = await identityDirectoryRepo.getOrganization(orgId);
         if (!org || org.deactivatedAt || org.archivedAt) continue;
+        if (outboxEnabled && !options.connectEvents)
+          await persistentEvents
+            .retryPending(50, orgId)
+            .catch(() => logger.warn({ orgId }, 'Domain event dispatch failed'));
         if (outboxEnabled)
           await todoNotificationService
             .dispatchPendingOutbox(orgId)

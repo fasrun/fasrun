@@ -1,3 +1,4 @@
+import { parseViewFilter } from '@fasrun/contracts-core';
 import type { FastifyRequest } from 'fastify';
 // Permission-annotated HTTP routes for governance budgets, dual-control security policies, and audit query/verify/export (SF-8 T001, D-1).
 import { ErrorCodes, FasrunError, newId } from '@fasrun/contracts-core';
@@ -48,6 +49,7 @@ export interface RegisterGovernanceRoutesOptions extends PluginReadOptions {
   readonly memberNames?: (orgId: string, ids: readonly string[]) => Promise<Map<string, string>>;
   readonly securityPolicyService: SecurityPolicyEvaluator;
   readonly businessCodes?: (orgId: string, ids: string[], request: FastifyRequest) => Promise<Map<string, string>>;
+  canReadTeamAudit?: (request: FastifyRequest, teamId: string) => Promise<boolean>;
   readonly auditQueryService: GovernanceAuditQueryService;
   readonly pluginGovernanceService?: PluginGovernanceService;
   /** Resolves whether the authenticated principal holds the `platform_auditor` role. */
@@ -130,6 +132,7 @@ export function registerGovernanceRoutes(server: FastifyInstance, options: Regis
         fasrunAuth: {
           permission: 'cost.view',
           risk: { readOnly: true, destructive: false, idempotent: true },
+          redactPolicies: [{ policy: 'cost_money', skipIfPermission: 'cost.view' }],
           summary: 'List hierarchical budget policies and reconciled team API spend summaries',
         },
       },
@@ -178,6 +181,7 @@ export function registerGovernanceRoutes(server: FastifyInstance, options: Regis
         fasrunAuth: {
           permission: 'budget.manage',
           risk: { readOnly: false, destructive: false, idempotent: true },
+          redactPolicies: [{ policy: 'cost_money', skipIfPermission: 'cost.view' }],
           summary: 'Create or update a hierarchical budget policy enforcing parent cap bounds',
         },
       },
@@ -236,6 +240,7 @@ export function registerGovernanceRoutes(server: FastifyInstance, options: Regis
         fasrunAuth: {
           permission: 'cost.view',
           risk: { readOnly: false, destructive: false, idempotent: false },
+          redactPolicies: [{ policy: 'cost_money', skipIfPermission: 'cost.view' }],
           summary: 'Evaluate execution budget before dispatch (warn, auto-downgrade, or require release)',
         },
       },
@@ -273,6 +278,7 @@ export function registerGovernanceRoutes(server: FastifyInstance, options: Regis
         fasrunAuth: {
           permission: 'cost.view',
           risk: { readOnly: true, destructive: false, idempotent: true },
+          redactPolicies: [{ policy: 'cost_money', skipIfPermission: 'cost.view' }],
           summary: 'List budget release requests for hard-limit overruns',
         },
       },
@@ -301,6 +307,7 @@ export function registerGovernanceRoutes(server: FastifyInstance, options: Regis
         fasrunAuth: {
           permission: 'budget.release',
           risk: { readOnly: false, destructive: false, idempotent: false },
+          redactPolicies: [{ policy: 'cost_money', skipIfPermission: 'cost.view' }],
           summary: 'Approve or reject a pending budget release request',
         },
       },
@@ -568,56 +575,77 @@ export function registerGovernanceRoutes(server: FastifyInstance, options: Regis
   }
 
   // --- Audit Query, Hash-Chain Verify & Compliance Export (R-governance-003) ---
-  server.get(
-    `${prefix}/audit`,
-    {
-      config: {
-        fasrunAuth: {
-          permission: 'audit.view',
-          risk: { readOnly: true, destructive: false, idempotent: true },
-          summary: 'Query append-only organization or platform audit events with cursor pagination',
+  for (const path of ['/audit', '/audit/events', '/teams/:teamId/audit/events']) {
+    const teamRoute = path.startsWith('/teams/');
+    server.get(
+      `${prefix}${path}`,
+      {
+        config: {
+          fasrunAuth: {
+            permission: teamRoute ? 'authenticated' : 'audit.view',
+            risk: { readOnly: true, destructive: false, idempotent: true },
+            summary: 'Query append-only organization or platform audit events with cursor pagination',
+          },
         },
       },
-    },
-    async (request, reply) => {
-      const principal = request.fasrunPrincipal;
-      if (!principal) return reply.status(401).send({ status: 401, code: 'identity.unauthorized' });
-      try {
-        const filter = AuditQueryFilterSchema.parse(request.query ?? {});
-        const isPlatformAuditor = await checkPlatformAuditor({
-          orgId: principal.orgId,
-          principalId: principal.memberId ?? principal.principalId,
-        });
-        const res = await options.auditQueryService.queryEvents({
-          callerOrgId: principal.orgId,
-          isPlatformAuditor,
-          filter,
-        });
-        if (res.chainOrgId !== PLATFORM_AUDIT_ORG_ID && res.chainOrgId === principal.orgId) {
-          const refs = res.items.map((row) =>
-            Object.values(row.details).filter(
-              (v): v is string => typeof v === 'string' && /^[a-z]+_[A-Z0-9]{26}$/i.test(v),
-            ),
-          );
-          const codes =
-            (await options.businessCodes?.(res.chainOrgId, [...new Set(refs.flat())], request)) ??
-            new Map<string, string>();
-          return reply.status(200).send({
-            ...res,
-            items: res.items.map((row, n) => ({
-              ...row,
-              targetLink: targetLink(row),
-              businessCodes: [...new Set(refs[n]!.map((id) => codes.get(id)).filter(Boolean))],
-            })),
+      async (request, reply) => {
+        const principal = request.fasrunPrincipal;
+        if (!principal) return reply.status(401).send({ status: 401, code: 'identity.unauthorized' });
+        try {
+          const filter = AuditQueryFilterSchema.parse(request.query ?? {});
+          if (teamRoute) {
+            const teamId = (request.params as { teamId: string }).teamId;
+            if (
+              principal.orgId === PLATFORM_AUDIT_ORG_ID ||
+              filter.chain === 'platform' ||
+              filter.targetOrgId ||
+              !(await options.canReadTeamAudit?.(request, teamId))
+            )
+              return reply.status(403).send({ status: 403 });
+            filter.teamId = teamId;
+            filter.chain = 'organization';
+          }
+          if (filter.filterAst !== undefined)
+            try {
+              parseViewFilter(filter.filterAst, 'audit');
+            } catch {
+              return reply.status(422).send({ status: 422, code: 'audit.invalid_filter' });
+            }
+          const isPlatformAuditor = await checkPlatformAuditor({
+            orgId: principal.orgId,
+            principalId: principal.memberId ?? principal.principalId,
           });
+          const res = await options.auditQueryService.queryEvents({
+            callerOrgId: principal.orgId,
+            isPlatformAuditor,
+            filter,
+          });
+          if (res.chainOrgId !== PLATFORM_AUDIT_ORG_ID && res.chainOrgId === principal.orgId) {
+            const refs = res.items.map((row) =>
+              Object.values(row.details).filter(
+                (v): v is string => typeof v === 'string' && /^[a-z]+_[A-Z0-9]{26}$/i.test(v),
+              ),
+            );
+            const codes =
+              (await options.businessCodes?.(res.chainOrgId, [...new Set(refs.flat())], request)) ??
+              new Map<string, string>();
+            return reply.status(200).send({
+              ...res,
+              ...(teamRoute ? { teams: res.teams?.filter((t) => t.teamId === filter.teamId) } : {}),
+              items: res.items.map((row, n) => ({
+                ...row,
+                targetLink: targetLink(row),
+                businessCodes: [...new Set(refs[n]!.map((id) => codes.get(id)).filter(Boolean))],
+              })),
+            });
+          }
+          return reply.status(200).send(res);
+        } catch (error) {
+          return sendGovernanceError(reply, error);
         }
-        return reply.status(200).send(res);
-      } catch (error) {
-        return sendGovernanceError(reply, error);
-      }
-    },
-  );
-
+      },
+    );
+  }
   server.post(
     `${prefix}/audit/verify`,
     {
@@ -651,41 +679,61 @@ export function registerGovernanceRoutes(server: FastifyInstance, options: Regis
     },
   );
 
-  server.post(
-    `${prefix}/audit/export`,
-    {
-      config: {
-        fasrunAuth: {
-          permission: 'audit.view',
-          risk: { readOnly: false, destructive: false, idempotent: false },
-          summary: 'Export sanitized CSV/JSON audit records and append an audit export event',
+  for (const path of ['/audit/export', '/teams/:teamId/audit/export']) {
+    const teamRoute = path.startsWith('/teams/');
+    server.post(
+      `${prefix}${path}`,
+      {
+        config: {
+          fasrunAuth: {
+            permission: teamRoute ? 'authenticated' : 'audit.view',
+            risk: { readOnly: false, destructive: false, idempotent: false },
+            summary: 'Export sanitized CSV/JSON audit records and append an audit export event',
+          },
         },
       },
-    },
-    async (request, reply) => {
-      const principal = request.fasrunPrincipal;
-      if (!principal) return reply.status(401).send({ status: 401, code: 'identity.unauthorized' });
-      try {
-        const payload = AuditExportInputSchema.parse(request.body ?? {});
-        const isPlatformAuditor = await checkPlatformAuditor({
-          orgId: principal.orgId,
-          principalId: principal.memberId ?? principal.principalId,
-        });
-        const exported = await options.auditQueryService.exportEvents({
-          callerOrgId: principal.orgId,
-          isPlatformAuditor,
-          actorId: principal.memberId ?? principal.principalId,
-          ...(principal.actorDisplay ? { actorDisplay: principal.actorDisplay } : {}),
-          requestId: String(request.headers['x-request-id'] ?? newId('req')),
-          payload,
-        });
-        return reply.status(200).send(exported);
-      } catch (error) {
-        return sendGovernanceError(reply, error);
-      }
-    },
-  );
-
+      async (request, reply) => {
+        const principal = request.fasrunPrincipal;
+        if (!principal) return reply.status(401).send({ status: 401, code: 'identity.unauthorized' });
+        try {
+          const payload = AuditExportInputSchema.parse(request.body ?? {});
+          if (teamRoute) {
+            const teamId = (request.params as { teamId: string }).teamId;
+            if (
+              principal.orgId === PLATFORM_AUDIT_ORG_ID ||
+              payload.chain === 'platform' ||
+              payload.targetOrgId ||
+              !(await options.canReadTeamAudit?.(request, teamId))
+            )
+              return reply.status(403).send({ status: 403 });
+            payload.teamId = teamId;
+            payload.chain = 'organization';
+          }
+          if (payload.filterAst !== undefined)
+            try {
+              parseViewFilter(payload.filterAst, 'audit');
+            } catch {
+              return reply.status(422).send({ status: 422, code: 'audit.invalid_filter' });
+            }
+          const isPlatformAuditor = await checkPlatformAuditor({
+            orgId: principal.orgId,
+            principalId: principal.memberId ?? principal.principalId,
+          });
+          const exported = await options.auditQueryService.exportEvents({
+            callerOrgId: principal.orgId,
+            isPlatformAuditor,
+            actorId: principal.memberId ?? principal.principalId,
+            ...(principal.actorDisplay ? { actorDisplay: principal.actorDisplay } : {}),
+            requestId: String(request.headers['x-request-id'] ?? newId('req')),
+            payload,
+          });
+          return reply.status(200).send(exported);
+        } catch (error) {
+          return sendGovernanceError(reply, error);
+        }
+      },
+    );
+  }
   if (options.pluginGovernanceService) {
     registerPluginGovernanceRoutes(server, {
       prefix,

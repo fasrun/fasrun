@@ -43,7 +43,9 @@ export interface RouteRiskAttributes {
 export type FieldRedactionPolicy = 'cost_money' | 'pii_email' | 'secret_material';
 export interface RouteAuthDeclaration {
   readonly scopeMode?: 'platform' | 'organization' | 'team' | 'self';
-  readonly redactPolicies?: readonly FieldRedactionPolicy[];
+  readonly redactPolicies?: readonly (
+    FieldRedactionPolicy | { readonly policy: FieldRedactionPolicy; readonly skipIfPermission?: string }
+  )[];
   /** Permission point (e.g. `work.read`) or `'public'` for explicitly public endpoints. */
   readonly permission: string;
   readonly risk: RouteRiskAttributes;

@@ -78,3 +78,4 @@ export * from './scheduler-policy.js';
 export { redactExecutorOutput } from './executor-output.js';
 export * from './model-router.js';
 export { MemberLabelsSchema, isManagedNodeLabel, isLocalCredentialPath } from './contracts.js';
+export { CustomEnvSchema } from './contracts.js';

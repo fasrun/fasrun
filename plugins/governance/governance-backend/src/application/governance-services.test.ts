@@ -915,7 +915,12 @@ describe('Governance application services & HTTP routes (TC-SEC-012, TC-SEC-013,
     await audit.record(
       { orgId: orgA, actorId: 'mem_1', actorDisplay: '周景行 经助手', requestId: 'req_a1' },
       'governance.budget.upserted',
-      { ticketBody: 'RAW SECRET BODY MUST BE STRIPPED', apiKey: 'sk-secret-value-123456', safe: 'ok,with"comma' },
+      {
+        teamId: 'team-one',
+        ticketBody: 'RAW SECRET BODY MUST BE STRIPPED',
+        apiKey: 'sk-secret-value-123456',
+        safe: 'ok,with"comma',
+      },
     );
     await audit.record(
       { orgId: PLATFORM_AUDIT_ORG_ID, actorId: 'plat_1', requestId: 'req_p1' },
@@ -1011,9 +1016,34 @@ describe('Governance application services & HTTP routes (TC-SEC-012, TC-SEC-013,
       budgetService,
       securityPolicyService,
       auditQueryService,
+      canReadTeamAudit: (_, team) => Promise.resolve(team === 'team-one'),
       isPlatformAuditor: ({ principalId }) => principalId === 'auditor_1',
     });
 
+    const teamPath = '/api/governance/v1/teams/team-one/audit/';
+    const headers = { 'x-test-actor': 'team-lead' };
+    const queryTeam = (field: string, value: string) =>
+      app.inject({
+        headers,
+        url: teamPath + 'events',
+        query: { teamId: 'other', filterAst: JSON.stringify({ field, op: 'eq', value }) },
+      });
+    expect((await queryTeam('action', 'governance.budget.upserted')).json<{ items: unknown[] }>().items).toHaveLength(
+      1,
+    );
+    expect((await queryTeam('teamId', 'other')).json<{ items: unknown[] }>().items).toEqual([]);
+    expect((await queryTeam('details.secret', 'x')).statusCode).toBe(422);
+    expect((await app.inject({ url: teamPath + 'events?chain=platform', headers })).statusCode).toBe(403);
+    expect((await app.inject({ url: teamPath.replace('team-one', 'other') + 'events', headers })).statusCode).toBe(403);
+    const exportedTeam = await app.inject({
+      method: 'POST',
+      url: teamPath + 'export',
+      headers,
+      payload: { format: 'json', teamId: 'other' },
+    });
+    expect(exportedTeam.statusCode).toBe(200);
+    expect(exportedTeam.body).not.toContain('RAW SECRET');
+    expect((await audit.list!(orgA)).at(-1)?.details.teamId).toBe('team-one');
     expect((await app.inject({ method: 'GET', url: '/api/governance/v1/budgets' })).statusCode).toBe(401);
     expect(
       (

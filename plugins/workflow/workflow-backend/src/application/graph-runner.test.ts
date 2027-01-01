@@ -285,3 +285,25 @@ describe('tainted graph', () => {
     expect((await run()).run.status).toBe('failed');
   });
 });
+it('injects secrets only into step memory and never into journal outputs, summaries or events', async () => {
+  const { catalogs, request, calls } = setup(
+    [step('read', { inputs: { x: source } })],
+    {},
+    { x: '${{ secrets.KEY }}' },
+  );
+  const runner = createGraphRunner({
+    ...catalogs,
+    resolveVariables: ({ teamId }) => {
+      expect(teamId).toBe('t');
+      return Promise.resolve({ resolved: { x: 'TOP_PRIVATE' }, usedSecrets: ['TOP_PRIVATE'] });
+    },
+  });
+  const events: WorkflowGraphEvent[] = [];
+  runner.subscribeEvents((e) => events.push(e));
+  const result = await runner.run(request);
+  expect(calls[0]?.inputs.x).toBe('TOP_PRIVATE');
+  expect(calls[0]?.inputLabels.x).toMatchObject({ excluded: true, tags: { secret_material: 'true' } });
+  const nodes = await runner.repository.nodes(orgId, result.run.id);
+  expect(nodes[0]).toMatchObject({ tainted: true, inputsSummary: '[REDACTED]', outputsSummary: '[REDACTED]' });
+  expect(JSON.stringify([result, events, nodes])).not.toContain('TOP_PRIVATE');
+});

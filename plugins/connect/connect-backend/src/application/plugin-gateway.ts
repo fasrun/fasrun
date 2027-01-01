@@ -185,6 +185,18 @@ export function registerPluginGateway(server: FastifyInstance, options: Options 
     verifyInternalToken(options.internalToken, req.headers[CONNECT_INTERNAL_TOKEN_HEADER] as string | undefined);
   const resolve = createPluginSecretResolver(options);
   registerPluginSync(server, options, verify, resolve, pluginTransport);
+  server.post('/internal/connect/v1/runtime/unseal', { config }, async (req, reply) => {
+    verify(req);
+    try {
+      const { envelope } = req.body as { envelope: Parameters<typeof decryptSecretEnvelope>[1] };
+      if (envelope.secretKind !== 'app_secret') throw Error();
+      return reply
+        .header('Cache-Control', 'no-store')
+        .send({ value: decryptSecretEnvelope(options.keyring, envelope) });
+    } catch {
+      return reply.code(422).send({ code: 'connect.invalid_runtime_envelope' });
+    }
+  });
   server.post('/internal/connect/v1/runtime/seal', { config }, async (req, reply) => {
     verify(req);
     const body = z.strictObject({ value: z.string().min(1).max(8192) }).safeParse(req.body);
