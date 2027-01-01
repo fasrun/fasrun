@@ -35,6 +35,7 @@ import {
   TimeRangePicker,
   Tag,
   AvatarIdentity,
+  Avatar,
   AvatarGroup,
   Badge,
   Guidance,
@@ -894,6 +895,32 @@ it('distinguishes read-only tags, disabled controls and removable invalid option
   }
 });
 
+it('Avatar.Group shows only hidden names with compact initials on focus', () => {
+  const { container, unmount } = renderElement(
+    <Avatar.Group>
+      {['小蓝', '小红', '小绿', '小紫', '小黄'].map((name) => (
+        <Avatar key={name} content={name} />
+      ))}
+    </Avatar.Group>,
+  );
+  try {
+    const rest = container.querySelector<HTMLElement>('.fr-avatar-rest')!;
+    expect(rest.textContent).toBe('+2');
+    act(() => rest.focus());
+    expect(
+      Array.from(container.querySelectorAll('.fr-avatar-member'), (row) => [
+        row.firstChild?.textContent,
+        row.lastChild?.textContent,
+      ]),
+    ).toEqual([
+      ['紫', '小紫'],
+      ['黄', '小黄'],
+    ]);
+  } finally {
+    unmount();
+  }
+});
+
 it('uses compact initials, displays avatar details and exposes overflow and add controls', () => {
   const more = vi.fn(),
     add = vi.fn();
@@ -916,7 +943,12 @@ it('uses compact initials, displays avatar details and exposes overflow and add 
     expect(container.querySelector<HTMLElement>('[data-user-avatar=large]')?.style.width).toBe('96px');
     expect(container.querySelectorAll('[role=group] [data-user-avatar]')).toHaveLength(3);
     expect(container.querySelector('[aria-pressed=true]')?.textContent).toBe('+3');
-    expect(container.querySelector('[role=tooltip]')?.textContent).toBe('剩余 3 个协作者');
+    act(() => container.querySelector<HTMLElement>('[aria-pressed=true]')?.focus());
+    expect(Array.from(container.querySelectorAll('.fr-avatar-member'), (row) => row.lastChild?.textContent)).toEqual([
+      '丁',
+      '戊',
+      '己',
+    ]);
     act(() => container.querySelectorAll('button').forEach((button) => button.click()));
     expect(more).toHaveBeenCalledTimes(1);
     expect(add).toHaveBeenCalledTimes(1);

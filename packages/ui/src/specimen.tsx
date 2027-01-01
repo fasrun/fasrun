@@ -19,7 +19,7 @@ import { Loading } from './Loading.js';
 import { Input } from './Input.js';
 import { Tag, TAG_COLORS } from './Tag.js';
 import { AvatarGroup, AvatarIdentity } from './AvatarGroup.js';
-import { AVATAR_COLORS, UserAvatar } from './UserAvatar.js';
+import { AVATAR_COLORS, Avatar, UserAvatar } from './UserAvatar.js';
 import { useEffect, useRef, useState } from 'react';
 import { Button, Card, CostDisplay, TabBar, TabularNumber } from './components.js';
 import { formatDurationChinese } from './formatters.js';
@@ -520,11 +520,17 @@ function AvatarSamples() {
     name: key[0]!.toUpperCase(),
     color: key as keyof typeof AVATAR_COLORS,
   }));
-  const [show, setShow] = useState(false);
-  const [count, setCount] = useState(6);
-  const members = people.slice(0, count);
+  const [count, setCount] = useState(5);
+  const members = people.slice(0, count).map((m, i) => ({
+    ...m,
+    name: ['林夏', '唐棠', '林晨', '小紫', '小黄', '江波', '余红', '吴真', '米娅'][i] ?? m.name,
+  }));
   return (
-    <SpecimenCard names={['UserAvatar', 'AvatarGroup', 'AvatarIdentity']} title="成员头像" testId="specimen-avatars">
+    <SpecimenCard
+      names={['UserAvatar', 'Avatar', 'Avatar.Group', 'AvatarGroup', 'AvatarIdentity']}
+      title="成员头像"
+      testId="specimen-avatars"
+    >
       <div style={{ display: 'grid', gap: 16 }}>
         <div style={row}>
           {people.map((m) => (
@@ -543,17 +549,14 @@ function AvatarSamples() {
           ))}
         </div>
         <div style={{ ...row, gap: 40 }}>
-          <AvatarGroup members={members} />
-          <AvatarGroup members={members} overflow="more" selected={show} onMore={() => setShow(!show)} />
+          <Avatar.Group>
+            <Avatar content="小蓝" color="blue" />
+            <Avatar content="小红" color="orange" />
+            <Avatar content="小绿" color="magenta" />
+            <Avatar content="小紫" color="blue" />
+            <Avatar content="小黄" color="cyan" />
+          </Avatar.Group>
           <AvatarGroup members={members} {...(count < people.length ? { onAdd: () => setCount(count + 1) } : {})} />
-          {show && (
-            <span>
-              {members
-                .slice(3)
-                .map((m) => m.name)
-                .join('、')}
-            </span>
-          )}
         </div>
       </div>
     </SpecimenCard>

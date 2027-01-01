@@ -1,4 +1,4 @@
-import { useId } from 'react';
+import { Tooltip } from './Tooltip.js';
 import { Plus } from './icons.js';
 import { useFasrunLocale } from './locale.js';
 import { UserAvatar, type UserAvatarProps } from './UserAvatar.js';
@@ -37,7 +37,6 @@ export function AvatarGroup({
   onAdd,
   label,
 }: AvatarGroupProps) {
-  const id = useId();
   const locale = useFasrunLocale();
   const visible = members.slice(0, Math.max(0, maxVisible));
   const remaining = members.length - visible.length;
@@ -54,20 +53,28 @@ export function AvatarGroup({
         <UserAvatar key={m.memberId ?? m.name} {...m} size="sidebar" />
       ))}
       {remaining > 0 && (
-        <span className="fr-avatar-overflow">
+        <Tooltip
+          placement="bottom"
+          delay={0}
+          className="fr-avatar-overflow"
+          overlayClassName="fr-avatar-menu"
+          content={members.slice(visible.length).map((m) => (
+            <span className="fr-avatar-member" key={m.memberId ?? m.name}>
+              <UserAvatar {...m} decorative size="option" />
+              {m.name}
+            </span>
+          ))}
+        >
           {onMore ? (
             <button type="button" aria-label={hint} aria-pressed={selected} onClick={onMore}>
               {more}
             </button>
           ) : (
-            <span role="img" aria-label={hint} tabIndex={0} aria-describedby={id}>
+            <span role="img" aria-label={hint} tabIndex={0}>
               {more}
             </span>
           )}
-          <span className="fr-avatar-tip" role="tooltip" id={id}>
-            {hint}
-          </span>
-        </span>
+        </Tooltip>
       )}
       {onAdd && (
         <button type="button" className="fr-avatar-add" aria-label={add} onClick={onAdd}>

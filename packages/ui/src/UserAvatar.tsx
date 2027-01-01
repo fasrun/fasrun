@@ -238,7 +238,7 @@ function Group({
   shape = 'circle',
   className,
   style,
-  tooltipProps = false,
+  tooltipProps = {},
 }: AvatarStackProps) {
   const locale = useFasrunLocale();
   const faces = Children.toArray(children).filter((child) => isValidElement<AvatarProps>(child));
@@ -255,19 +255,31 @@ function Group({
             role="img"
             aria-label={label}
             className="fr-avatar-rest"
+            tabIndex={0}
             data-bordered={bordered || undefined}
             style={{
               width: typeof size === 'number' ? size : avatarSizes[size],
+              fontSize: size === 'default' ? 'var(--fasrun-font-size-lg)' : undefined,
               borderRadius: shape === 'square' ? 'var(--fasrun-radius)' : '50%',
             }}
           >
-            {more > 99 ? '•••' : '+' + more}
+            {'+' + more}
           </span>,
-          tooltipProps,
-          remaining
-            .map((c) => c.props.content)
-            .filter(Boolean)
-            .join('、') || label,
+          tooltipProps === false
+            ? false
+            : { placement: 'bottom', delay: 0, overlayClassName: 'fr-avatar-menu', ...tooltipProps },
+          remaining.map((c, i) => (
+            <span className="fr-avatar-member" key={c.key ?? i}>
+              <Face
+                size="nano"
+                content={c.props.content ?? ''}
+                src={c.props.src}
+                color={c.props.color}
+                tooltipProps={false}
+              />
+              {c.props.content || c.props.description || label}
+            </span>
+          )),
         )}
     </span>
   );

@@ -36,7 +36,10 @@ button.fr-avatar:focus-visible{outline:2px solid var(--fasrun-border-focus);outl
 .fr-avatar-group .fr-avatar-add:active{background:var(--fasrun-color-primary-active)}
 .fr-avatar-group :focus-visible{outline:2px solid var(--fasrun-color-primary);outline-offset:2px}
 .fr-avatar-overflow:is(:hover,:focus-within){z-index:1}
-.fr-avatar-tip{display:none;position:absolute;inset-block-end:calc(100% + 10px);left:50%;transform:translateX(-50%);padding:6px 10px;border-radius:var(--fasrun-radius);font-size:12px;line-height:18px;white-space:nowrap;background:var(--fasrun-bg-tooltip);color:var(--fasrun-color-text-inverse);box-shadow:var(--fasrun-shadow-overflow);pointer-events:none}
-.fr-avatar-tip:after{content:'';position:absolute;top:100%;left:50%;transform:translateX(-50%);border:5px solid transparent;border-top-color:var(--fasrun-bg-tooltip)}
-.fr-avatar-overflow:is(:hover,:focus-within) .fr-avatar-tip{display:block}
+.fr-tooltip.fr-avatar-menu{background:var(--fasrun-bg-surface);color:var(--fasrun-color-text-primary);border:1px solid var(--fasrun-border-subtle);border-radius:var(--fasrun-radius-md);font:var(--fasrun-type-body)}
+.fr-tooltip.fr-avatar-menu[data-side=bottom]::before{box-shadow:-1px -1px var(--fasrun-border-subtle)}
+.fr-tooltip.fr-avatar-menu[data-side=top]::before{box-shadow:1px 1px var(--fasrun-border-subtle)}
+.fr-avatar-menu .fr-tooltip-inner{padding:var(--fasrun-space-2) var(--fasrun-space-3);max-height:min(280px,var(--fr-floating-height,280px))}
+.fr-avatar-member{display:flex;align-items:center;gap:var(--fasrun-space-1);padding:var(--fasrun-space-2);overflow-wrap:anywhere}
+.fr-avatar-overflow>:first-child:is(:hover,:focus-visible,[aria-describedby]),.fr-avatar-rest:is(:hover,:focus-visible,[aria-describedby]){background:var(--fasrun-color-primary-weak);color:var(--fasrun-color-primary);outline:2px solid currentColor;outline-offset:0}
 `;
