@@ -655,6 +655,20 @@ describe('TC-ORCHESTRATION-011 ProactiveWorkService & HTTP routes (R-orchestrati
     expect(replay.replayedSteps).toHaveLength(8);
     expect(await svc.listRuleRuns(orgId, {})).toHaveLength(runCount);
     const orgPolicy = await proactiveRepository.getPolicy(orgId, 'organization', orgId);
+    const teamPolicy = await proactiveRepository.getPolicy(orgId, 'team', teamId);
+    const replayNow = () => svc.replayRuleRun(orgId, historicalId, () => Promise.resolve(true));
+    Object.assign(teamPolicy!, { mode: 'observe' });
+    expect((await replayNow()).replayedDecision).toBe('observed');
+    Object.assign(teamPolicy!, { mode: 'auto' });
+    Object.assign(orgPolicy!, { mode: 'off' });
+    expect((await replayNow()).replayedDecision).toBe('ignored_disabled');
+    const hour = new Date(convertedRun!.createdAt).getUTCHours();
+    Object.assign(orgPolicy!, {
+      mode: 'auto',
+      quietHours: { enabled: true, startHour: hour, endHour: (hour + 1) % 24, timeZone: 'UTC' },
+    });
+    expect((await replayNow()).replayedDecision).toBe('observed');
+    Object.assign(orgPolicy!, { quietHours: undefined });
     proactiveRepository.countOrgAuto = () => Promise.resolve(1);
     Object.assign(orgPolicy!, { maxAutoTriggersPerHour: 1 });
     const limited = await svc.evaluateIncomingEvent({
@@ -676,6 +690,20 @@ describe('TC-ORCHESTRATION-011 ProactiveWorkService & HTTP routes (R-orchestrati
       observation: { degradedReason: 'org_hourly_limit_reached' },
     });
     expect((await svc.listRuleRuns(orgId, { teamId }))[0]?.degradedReason).toBe('org_hourly_limit_reached');
+    const [observed] = await svc.listRuleRuns(orgId, { teamId, decision: 'observed' });
+    const legacy = await proactiveRepository.getObservationById(orgId, observed!.observationId!);
+    Object.assign(legacy!.payload, {
+      projectId: null,
+      labels: ['auto-triage', null],
+      fields: { severity: 'P1', nested: {}, flag: true, count: 4 },
+    });
+    Object.assign(orgPolicy!, { mode: 'observe' });
+    expect(await svc.replayRuleRun(orgId, observed!.id, () => Promise.resolve(true))).toMatchObject({
+      originalDecision: 'observed',
+      replayedDecision: 'observed',
+      changed: false,
+    });
+    Object.assign(orgPolicy!, { mode: 'auto' });
     expect(actions).toContain('orchestration.proactive.hourly_circuit_broken');
     proactiveRepository.countOrgAuto = () => Promise.resolve(0);
     blocked = true;

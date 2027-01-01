@@ -95,7 +95,11 @@ export function ConnectorDetail({
   const logs = timeline(item, msg);
   const alert = isAlertWebhook(item);
   const targetTeam = alert ? teams.find((t) => t.teamId === item.config?.teamId) : undefined;
-  const mapping = !alert && (item.provider !== 'feishu' || !!discover);
+  const canDiscover =
+    !item.disabledAt &&
+    item.healthStatus !== 'disabled' &&
+    ['jira', 'linear', 'feishu', 'gitlab'].includes(item.provider);
+  const mapping = !alert && (item.provider !== 'feishu' || (canDiscover && !!discover));
   const signed = item.credentials?.some((c) => c.secretKind === 'webhook_secret') ?? false;
   const webhook =
     item.provider === 'github'
@@ -356,7 +360,7 @@ export function ConnectorDetail({
           <div hidden={tab !== '工单映射'}>
             <MappingEditor
               key={item.id}
-              discover={discover}
+              discover={canDiscover ? discover : undefined}
               preview={previewMapping}
               binding={binding}
               connectorId={item.id}

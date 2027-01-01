@@ -704,6 +704,8 @@ it('TC-ONB-001 bootstraps isolated tenants, pins GitHub specs and admits direct 
       observedAuth = '',
       gateCalls = 0;
     const linearSecret = randomBytes(24).toString('hex');
+    let linearVersion = '2026-01-01T00:00:00Z';
+    const tableVersions = new Map<string, number>();
     const linearComments: string[] = [];
     let linearClosed = false,
       linearAuth = false,
@@ -721,18 +723,24 @@ it('TC-ONB-001 bootstraps isolated tenants, pins GitHub specs and admits direct 
         };
         if (query.includes('commentCreate')) {
           linearComments.push(variables.input.body);
-          return Response.json({ data: { commentCreate: { success: true } } });
+          linearVersion = new Date(Date.parse(linearVersion) + 1000).toISOString();
+          return Response.json({
+            data: { commentCreate: { success: true, comment: { issue: { updatedAt: linearVersion } } } },
+          });
         }
         if (query.includes('issueUpdate')) {
           linearClosed = variables.input.stateId === 'done';
-          return Response.json({ data: { issueUpdate: { success: linearClosed } } });
+          linearVersion = new Date(Date.parse(linearVersion) + 1000).toISOString();
+          return Response.json({
+            data: { issueUpdate: { success: linearClosed, issue: { updatedAt: linearVersion } } },
+          });
         }
         if (query.includes('issue(id:'))
           return Response.json({
             data: {
               issue: {
                 identifier: 'ENG-123',
-                updatedAt: '2026-01-01T00:00:00Z',
+                updatedAt: linearVersion,
                 state: { type: linearClosed ? 'completed' : 'started' },
                 team: { states: { nodes: [{ id: 'done', type: 'completed' }] } },
                 comments: { nodes: linearComments.map((body) => ({ body })) },
@@ -755,7 +763,7 @@ it('TC-ONB-001 bootstraps isolated tenants, pins GitHub specs and admits direct 
                   {
                     id: 'lin1',
                     identifier: 'ENG-123',
-                    updatedAt: '2026-01-01T00:00:00Z',
+                    updatedAt: linearVersion,
                     title: 'Linear 需求',
                     description: 'issue ' + linearSecret,
                     url: 'https://linear.app/acme/issue/ENG-123',
@@ -795,7 +803,7 @@ it('TC-ONB-001 bootstraps isolated tenants, pins GitHub specs and admits direct 
         if (path.endsWith('search')) {
           const existing = tableRows.get(body.filter.conditions[0].value[0]);
           return success({
-            items: existing ? [{ record_id: existing, last_modified_time: Date.parse('2025-01-01T00:00:00Z') }] : [],
+            items: existing ? [{ record_id: existing, last_modified_time: tableVersions.get(existing) }] : [],
           });
         }
         const { workKey, status } = body.fields;
@@ -804,7 +812,9 @@ it('TC-ONB-001 bootstraps isolated tenants, pins GitHub specs and admits direct 
         tableWrites.push(workKey + ':' + init.method + ':' + status);
         const record_id = existing ?? 'rec' + tableRows.size;
         tableRows.set(workKey, record_id);
-        return success({ record: { record_id } });
+        const modified = (tableVersions.get(record_id) ?? Date.now() + 30000) + 1000;
+        tableVersions.set(record_id, modified);
+        return success({ record: { record_id, last_modified_time: modified } });
       },
 
       qualityGateFetch: (url, init) => {

@@ -2317,11 +2317,12 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
         : buildFeishuNotificationCard({
             ...presentation,
             notificationsUrl: absoluteAction('/notifications'),
+            ...(custom && batch.length > 1 ? { digestIntroduction: custom.body.slice(0, 500) } : {}),
             heading: custom?.subject.trim() || title,
             items: batch.map((row) => ({
               title: typeof row['title'] === 'string' ? row['title'] : '通知',
               summary:
-                (custom ? custom.body.slice(0, 500) + '\n' : '') +
+                (custom && batch.length === 1 ? custom.body.slice(0, 500) + '\n' : '') +
                 (typeof row['summary'] === 'string' ? row['summary'] : ''),
               severity: row['severity'] === 'error' ? 'error' : row['severity'] === 'warning' ? 'warning' : 'info',
               ...(typeof row['actionUrl'] === 'string' && row['actionUrl'] !== '/'
@@ -6990,12 +6991,25 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
         (ref === 'feishu:' + i.id || (i.config.kind === 'plugin_secret' && i.config.secretRef === ref)),
     );
   }
-  const tableQueue = new Map<string, Promise<boolean>>();
+  const tableQueue = new Map<string, Promise<boolean | 'conflict'>>();
+  async function auditWriteback(
+    orgId: string,
+    workId: string,
+    integrationId: string,
+    result: { ok: boolean; forced?: boolean; conflict?: boolean; reason?: string },
+  ) {
+    if (!result.conflict && !(result.ok && result.forced)) return;
+    await audit.record(
+      { orgId, actorId: 'system:builtin-plugin', requestId: newId('evt') },
+      result.conflict ? 'connect.writeback.conflict' : 'connect.writeback.forced',
+      { workId, integrationId, reason: result.reason ?? 'external_modified_since_sync' },
+    );
+  }
   // Reload after commit so a queued update cannot overwrite a later state with a stale snapshot.
   function pushTable(orgId: string, workId: string, automatic: boolean, prNumber?: number) {
     const key = orgId + ':' + workId;
     const task = (tableQueue.get(key) ?? Promise.resolve())
-      .then(async () => {
+      .then(async (): Promise<boolean | 'conflict'> => {
         const work = await orchestrationRepository.findWorkById(orgId, workId);
         if (!work) return false;
         const plugin = await builtin(orgId, bitableKey, work.teamId ?? undefined, work.repo ?? undefined);
@@ -7015,19 +7029,15 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
             .update(JSON.stringify([plugin.values['appToken'], plugin.values['tableId'], workId]))
             .digest('hex');
         const version = await writebackRepo.getReconciliationCursor(orgId, table.id, versionKey);
-        const writeStartedAt = new Date();
         const policy = conflictPolicy(table.config.teamBindings, plugin.values['tableId'], work.teamId);
-        if (policy === 'fasrun_wins')
-          await audit.record(
-            { orgId, actorId: 'system:builtin-plugin', requestId: newId('evt') },
-            'connect.writeback.forced',
-            { workId, integrationId: table?.id },
-          );
         const result = await pluginCall(orgId, bitableKey, plugin, 'sync-record', {
           conflictPolicy: policy,
           expectedExternalUpdatedAt: version?.lastSyncedAt ?? new Date(0).toISOString(),
           record: workRecord(work, team?.name ?? '', names.get(work.triggerMemberId), prUrl),
         });
+        const completedAt = new Date();
+        await auditWriteback(orgId, workId, table.id, result);
+        if (result.conflict) return 'conflict';
         if (!result.ok) throw Error('Bitable sync failed');
         if (!result.skipped)
           await writebackRepo.upsertReconciliationCursor({
@@ -7036,7 +7046,7 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
             repo: versionKey,
             createdBy: 'connect-gateway',
             lastRunStatus: 'ok',
-            lastSyncedAt: result.externalUpdatedAt ? new Date(result.externalUpdatedAt) : writeStartedAt,
+            lastSyncedAt: result.externalUpdatedAt ? new Date(result.externalUpdatedAt) : completedAt,
             lastRunEventsEmitted: 0,
           });
         return true;
@@ -7199,10 +7209,26 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
           .slice(0, 20);
         let pushedCount = 0,
           pulledCount = 0;
-        for (const w of works) if (await pushTable(orgId, w.id, false)) pushedCount++;
+        const readOnly = (source.config.policies as { readOnly?: boolean } | undefined)?.readOnly;
+        if (!readOnly)
+          for (const w of works) {
+            const outcome = await pushTable(orgId, w.id, false);
+            if (outcome === 'conflict')
+              return {
+                ok: false,
+                conflict: true,
+                reason: 'external_modified_since_sync',
+                summary: '外部对象已更新，请人工复核',
+                pushedCount,
+                pulledCount,
+              };
+            if (outcome) pushedCount++;
+          }
+        const succeeded = readOnly || pushedCount === works.length;
         if (plugin.values['syncDirection'] === 'bidirectional') {
           const result = await pluginCall<{ recordId: string; title: string }>(orgId, bitableKey, plugin, 'pull', {
             since,
+            timeField: probe.timeField,
           });
           if (!result.ok || !result.items) return { ...result, pushedCount, pulledCount };
           if (result.items.length) {
@@ -7274,7 +7300,7 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
           }
         }
         return {
-          ok: pushedCount === works.length,
+          ok: succeeded,
           pushedCount,
           pulledCount,
           summary:
@@ -7283,7 +7309,7 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
             ' 条，新增线索 ' +
             pulledCount +
             ' 条' +
-            (pushedCount === works.length ? '' : '，同步失败 ' + (works.length - pushedCount) + ' 条'),
+            (succeeded ? '' : '，同步失败 ' + (works.length - pushedCount) + ' 条'),
         };
       },
     );
@@ -12019,12 +12045,15 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
             active.values['teamKey'] || active.values['workspaceKey'],
             teamId,
           );
-          if (policy === 'fasrun_wins')
-            await audit.record(
-              { orgId, actorId: 'system:builtin-plugin', requestId: newId('evt') },
-              'connect.writeback.forced',
-              { workId: work.id, integrationId: integration.id },
-            );
+          const versionKey =
+            'writeback/' +
+            createHash('sha256')
+              .update(JSON.stringify(['linear', item.metadata?.['linearIssueId'], item.externalId]))
+              .digest('hex');
+          const version = await writebackRepo.getReconciliationCursor(orgId, integration.id, versionKey);
+          const expectedExternalUpdatedAt = [item.metadata?.['updatedAt'], version?.lastSyncedAt]
+            .filter((v): v is string => typeof v === 'string' && Number.isFinite(Date.parse(v)))
+            .sort((a, b) => Date.parse(b) - Date.parse(a))[0];
           await externalSource('linear').pushBack(
             {
               orgId,
@@ -12032,11 +12061,22 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
               integrationId: integration.id,
               async push(update) {
                 const result = await pluginCall(orgId, linearKey, active, 'writeback', update);
-                if (!result.ok) throw Error('Linear writeback failed');
+                await auditWriteback(orgId, workId, integration.id, result);
+                if (!result.ok) throw Error(result.reason ?? 'Linear writeback failed');
+                if (result.externalUpdatedAt)
+                  await writebackRepo.upsertReconciliationCursor({
+                    orgId,
+                    integrationId: integration.id,
+                    repo: versionKey,
+                    createdBy: 'connect-gateway',
+                    lastRunStatus: 'ok',
+                    lastSyncedAt: new Date(result.externalUpdatedAt),
+                    lastRunEventsEmitted: 0,
+                  });
               },
             },
             {
-              expectedExternalUpdatedAt: item.metadata?.['updatedAt'],
+              expectedExternalUpdatedAt,
               conflictPolicy: policy,
               issueId: item.metadata?.['linearIssueId'],
               issueIdentifier: item.externalId.slice(7),
@@ -12072,10 +12112,13 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
           throw Error('Writeback target unavailable');
         await connectStoreClient.executeWriteback(ticketComment(work, item, source, event));
       })
-      .catch(async () => {
+      .catch(async (error: unknown) => {
         logger.warn({ orgId, workId, event }, 'Ticket writeback failed');
         await audit
           .record({ orgId, actorId: work.createdBy, requestId: newId('evt') }, 'connect.ticket_writeback_failed', {
+            ...(error instanceof Error && error.message === 'external_modified_since_sync'
+              ? { conflict: true, reason: error.message }
+              : {}),
             workId,
             event,
           })

@@ -11,12 +11,12 @@ const labels = {
   ignored_disabled: '已停用',
   ignored_unmatched: '未命中',
 };
-export function TraceSteps({ value }: { value: unknown }) {
+export function TraceSteps({ value, title = '规则触发溯源链' }: { value: unknown; title?: string }) {
   const steps = ProactiveRuleRunStepSchema.array().safeParse(value);
   if (!steps.success || !steps.data.length) return null;
   return (
     <section className="pw-form">
-      <strong>规则触发溯源链</strong>
+      <strong>{title}</strong>
       <ol>
         {steps.data.map((s) => (
           <li key={s.kind}>
@@ -112,7 +112,11 @@ export function RuleRuns({
               <p>
                 {r.sourceSystem} · {r.repo} · {r.externalEventId} · {r.durationMs} ms
               </p>
-              {replay && r.ruleId ? <Replay key={r.id} row={r} replay={replay} /> : <TraceSteps value={r.steps} />}
+              {replay && r.ruleId ? (
+                <Replay zone={zone} key={r.id} row={r} replay={replay} />
+              ) : (
+                <TraceSteps value={r.steps} />
+              )}
               {r.workId && <a href={'/works?work=' + encodeURIComponent(r.workId)}>打开工作详情</a>}
             </details>
           ))
@@ -122,7 +126,15 @@ export function RuleRuns({
   );
 }
 
-function Replay({ row, replay }: { row: ProactiveRuleRun; replay: NonNullable<AutomationApi['replay']> }) {
+function Replay({
+  row,
+  replay,
+  zone,
+}: {
+  zone: string;
+  row: ProactiveRuleRun;
+  replay: NonNullable<AutomationApi['replay']>;
+}) {
   const [result, set] = useState<Awaited<ReturnType<typeof replay>>>(),
     [busy, mark] = useState(false),
     [error, fail] = useState(false);
@@ -140,7 +152,7 @@ function Replay({ row, replay }: { row: ProactiveRuleRun; replay: NonNullable<Au
   }
   return (
     <section className="pw-form">
-      <Button disabled={busy} onClick={() => void verify()}>
+      <Button loading={busy} disabled={busy} onClick={() => void verify()}>
         {busy ? '验证中…' : '用当前规则重放验证'}
       </Button>
       {error && <Alert tone="danger">重放失败，请确认规则仍存在且有团队管理权限。</Alert>}
@@ -148,13 +160,17 @@ function Replay({ row, replay }: { row: ProactiveRuleRun; replay: NonNullable<Au
       <strong>
         原决策 <Tag>{labels[row.decision]}</Tag>
       </strong>
-      <TraceSteps value={result?.originalSteps ?? row.steps} />
+      <TraceSteps title="历史溯源链" value={result?.originalSteps ?? row.steps} />
       {result && (
         <>
           <strong>
             重放决策 <Tag color={result.changed ? 'orange' : 'blue'}>{labels[result.replayedDecision]}</Tag>
           </strong>
-          <TraceSteps value={result.replayedSteps} />
+          <span>
+            重放时间 <time dateTime={result.replayedAt}>{formatTime(result.replayedAt, zone)}</time>{' '}
+            {!result.changed && <Tag>判定未变</Tag>}
+          </span>
+          <TraceSteps title="当前规则重放溯源链" value={result.replayedSteps} />
         </>
       )}
     </section>

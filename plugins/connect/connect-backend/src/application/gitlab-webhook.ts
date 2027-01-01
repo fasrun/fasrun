@@ -1,7 +1,7 @@
 import { createHash, timingSafeEqual } from 'node:crypto';
 import { redactSecretString } from '@fasrun/contracts-core';
-import { matchesIntegrationScope } from '@fasrun/plugin-connect-common';
-import type { FastifyInstance } from 'fastify';
+import { matchesIntegrationScope, type ExternalIntegration } from '@fasrun/plugin-connect-common';
+import type { FastifyInstance, FastifyRequest } from 'fastify';
 import { z } from 'zod';
 import { decryptSecretEnvelope, type MasterKeyring } from './envelope-crypto.js';
 import type { ConnectStoreClient } from './connect-gateway-service.js';
@@ -25,39 +25,54 @@ export function registerGitlabWebhook(
   store: Pick<ConnectStoreClient, 'listIntegrations' | 'listEnvelopes' | 'submitInbox'>,
   keyring: MasterKeyring,
 ) {
+  // Authenticate headers before Fastify parses potentially malformed or unsupported event bodies.
+  const verified = new WeakMap<FastifyRequest, ExternalIntegration[]>();
   server.post(
     '/webhooks/gitlab/:orgId',
     {
       bodyLimit: 524288,
       config: { fasrunAuth: { permission: 'public', risk: { readOnly: false, destructive: false, idempotent: true } } },
+      async onRequest(req, reply) {
+        const supplied = req.headers['x-gitlab-token'];
+        const { orgId } = req.params as { orgId: string };
+        if (typeof supplied !== 'string' || !supplied || !/^org_[0-9A-HJKMNP-TV-Z]{26}$/.test(orgId))
+          return reply.code(401).send();
+        const authenticated: ExternalIntegration[] = [];
+        for (const item of await store.listIntegrations(orgId).catch(() => [])) {
+          if (
+            item.orgId !== orgId ||
+            item.disabledAt ||
+            item.healthStatus === 'disabled' ||
+            item.provider !== 'gitlab' ||
+            item.config.kind === 'plugin_secret'
+          )
+            continue;
+          try {
+            const secret = (await store.listEnvelopes(orgId, item.id)).find(
+              (e) => e.secretKind === 'webhook_secret' && e.orgId === orgId && e.integrationId === item.id,
+            );
+            if (secret && timingSafeEqual(digest(supplied), digest(decryptSecretEnvelope(keyring, secret))))
+              authenticated.push(item);
+          } catch {
+            continue;
+          }
+        }
+        if (!authenticated.length) return reply.code(401).send();
+        verified.set(req, authenticated);
+      },
     },
     async (req, reply) => {
-      const supplied = req.headers['x-gitlab-token'],
-        { orgId } = req.params as { orgId: string };
+      const supplied = req.headers['x-gitlab-token'] as string;
+      const kind = z.object({ object_kind: z.string().min(1) }).safeParse(req.body).data?.object_kind;
+      if (kind && kind !== 'issue' && kind !== 'merge_request') return { ignored: true };
       const payload = event.safeParse(req.body).data;
-      if (!payload || typeof supplied !== 'string' || !supplied || !/^org_[0-9A-HJKMNP-TV-Z]{26}$/.test(orgId))
-        return reply.code(401).send();
+      if (!payload) return reply.code(400).send();
       const url = new URL(payload.project.web_url);
-      if (url.protocol !== 'https:' || url.username || url.password) return reply.code(403).send();
-      const repo = url.host + url.pathname;
-      const source = await store.listIntegrations(orgId).catch(() => []);
-      for (const item of source) {
-        if (
-          item.orgId !== orgId ||
-          item.disabledAt ||
-          item.healthStatus === 'disabled' ||
-          item.provider !== 'gitlab' ||
-          !matchesIntegrationScope(item.scope, repo)
-        )
-          continue;
-        try {
-          const secret = (await store.listEnvelopes(orgId, item.id)).find(
-            (e) => e.secretKind === 'webhook_secret' && e.orgId === orgId && e.integrationId === item.id,
-          );
-          if (!secret || !timingSafeEqual(digest(supplied), digest(decryptSecretEnvelope(keyring, secret)))) continue;
-        } catch {
-          continue;
-        }
+      if (url.protocol !== 'https:' || url.username || url.password) return reply.code(401).send();
+      const repo = url.host + url.pathname.replace(/\/+$/, '');
+      for (const item of verified.get(req) ?? []) {
+        if (!matchesIntegrationScope(item.scope, repo)) continue;
+        const orgId = item.orgId;
         const clean = (s: string) => redactSecretString(s.replaceAll(supplied, '[REDACTED]'));
         const { title, description, author_id, state } = payload.object_attributes;
         const { iid, action, updated_at } = payload.object_attributes;
@@ -90,7 +105,7 @@ export function registerGitlabWebhook(
         });
         return { ok: true };
       }
-      return reply.code(403).send();
+      return reply.code(401).send();
     },
   );
 }

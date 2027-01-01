@@ -253,3 +253,10 @@
   margin-top: 4px;
   color: var(--fasrun-color-text-secondary);
 }
+
+.pa-template-preview {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  background: var(--fasrun-bg-subtle);
+  padding: 12px;
+}

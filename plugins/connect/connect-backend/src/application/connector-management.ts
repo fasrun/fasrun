@@ -62,9 +62,8 @@ export function registerRotationGateway(
       const previous = (await store.listEnvelopes(orgId, id)).find((e) => e.secretKind === input.secretKind);
       if (!previous) return reply.code(422).send({ code: 'connect.missing_secret' });
       if (
-        item.provider === 'custom' &&
-        item.config.provider === 'alert' &&
-        (input.secretKind !== 'webhook_secret' || input.secret.length < 16)
+        (input.secretKind === 'webhook_secret' && input.secret.length < 16) ||
+        (item.provider === 'custom' && item.config.provider === 'alert' && input.secretKind !== 'webhook_secret')
       )
         return reply.code(422).send({ code: 'connect.invalid_rotation' });
       let value = input.secret;

@@ -35,11 +35,17 @@ export function NotificationTools({ api, path, organization }: { api: Api; path:
     setBusy(true);
     resetSimulation();
     try {
+      const time = at.trim();
+      const date = time ? new Date(time.replace(' ', 'T')) : undefined;
+      if (date && Number.isNaN(date.getTime())) {
+        setError(true);
+        return;
+      }
       setResult(
         (await api.write(path + '/simulate', {
-          topic,
+          topic: topic.trim(),
           severity,
-          ...(at ? { atIso: new Date(at.trim().replace(' ', 'T')).toISOString() } : {}),
+          ...(date ? { atIso: date.toISOString() } : {}),
         })) as unknown as Simulation,
       );
     } catch {
@@ -53,16 +59,22 @@ export function NotificationTools({ api, path, organization }: { api: Api; path:
       <section className="pa-panel">
         <h3>路由试跑模拟</h3>
         <div className="pa-actions">
-          <Select
+          <Input
             aria-label="试跑主题"
-            value={topic}
-            options={choices(['work.completed', 'security.alert', 'budget.hard_limit', 'work.failed'])}
             disabled={busy}
-            onValueChange={(value) => {
+            value={topic}
+            list="notification-topics"
+            maxLength={101}
+            onChange={(e) => {
               resetSimulation();
-              setTopic(value);
+              setTopic(e.currentTarget.value);
             }}
           />
+          <datalist id="notification-topics">
+            {['work.completed', 'security.alert', 'budget.hard_limit', 'work.failed'].map((v) => (
+              <option key={v} value={v} />
+            ))}
+          </datalist>
           <Select
             aria-label="试跑严重级"
             value={severity}
@@ -96,8 +108,11 @@ export function NotificationTools({ api, path, organization }: { api: Api; path:
               ]
             }{' '}
             {result.matchedRule?.topic} {result.matchedRule?.severity} ·{' '}
-            {result.inQuietHours ? '静默时段' : '非静默时段'} · {result.channels.join('、')} {result.dutyChatId}。
-            {result.explanation}
+            {result.inQuietHours ? '静默时段' : '非静默时段'} ·{' '}
+            {result.channels
+              .map((c) => (({ in_app: '站内', email: '邮件', feishu: '飞书' }) as Record<string, string>)[c] ?? c)
+              .join('、')}{' '}
+            {result.dutyChatId}。{result.explanation}
           </p>
         )}
       </section>
@@ -129,7 +144,12 @@ function Templates({ api }: { api: Api }) {
           return;
         }
         if (op === 'save') await api.write(root, body, 'PUT');
-        else await api.write(root + '?' + new URLSearchParams({ channel, scenario, locale }).toString(), {}, 'DELETE');
+        else
+          await api.write(
+            root + '?' + new URLSearchParams({ channel, scenario, locale }).toString(),
+            undefined,
+            'DELETE',
+          );
       }
       const next = await api.read?.<{ items: Template[]; variables: string[] }>(root, new AbortController().signal);
       setList(next);
@@ -198,7 +218,7 @@ function Templates({ api }: { api: Api }) {
           {preview && (
             <div role="status">
               <strong>{preview.subject}</strong>
-              <pre>{preview.body}</pre>
+              <pre className="pa-template-preview">{preview.body}</pre>
             </div>
           )}
         </fieldset>

@@ -148,3 +148,134 @@ it('uses the Linear watermark, filters old Bitable rows and blocks writes when L
     await server.close();
   }
 });
+
+it('refreshes write versions and marks only actual forced overwrites', async () => {
+  const server = Fastify();
+  const stamp = (n: number) => new Date(1700000000000 + n * 1000).toISOString();
+  const linearIssue = (v: number) =>
+    Response.json({
+      data: {
+        issue: {
+          updatedAt: stamp(v),
+          state: { type: 'started' },
+          team: { states: { nodes: [{ id: 'done', type: 'completed' }] } },
+          comments: { nodes: [] },
+        },
+      },
+    });
+  const comment = (v: number) =>
+    Response.json({ data: { commentCreate: { success: true, comment: { issue: { updatedAt: stamp(v) } } } } });
+  const linear = vi
+    .fn<typeof fetch>()
+    .mockResolvedValueOnce(linearIssue(0))
+    .mockResolvedValueOnce(comment(1))
+    .mockResolvedValueOnce(linearIssue(1))
+    .mockResolvedValueOnce(comment(2))
+    .mockResolvedValueOnce(Response.json({ data: { issueUpdate: { success: true, issue: { updatedAt: stamp(3) } } } }))
+    .mockResolvedValueOnce(linearIssue(4))
+    .mockResolvedValueOnce(comment(5));
+  const table = (data: object) => Response.json({ code: 0, data });
+  const record = (n: number) => ({ record_id: 'rec1', last_modified_time: Date.parse(stamp(n)) });
+  const feishu = vi
+    .fn<typeof fetch>()
+    .mockResolvedValueOnce(table({ items: [] }))
+    .mockResolvedValueOnce(table({ record: { record_id: 'rec1' } }))
+    .mockResolvedValueOnce(table({ record: record(1) }))
+    .mockResolvedValueOnce(table({ items: [record(1)] }))
+    .mockResolvedValueOnce(table({ record: record(2) }))
+    .mockResolvedValueOnce(table({ items: [record(3)] }))
+    .mockResolvedValueOnce(table({ record: record(4) }));
+  registerPluginSync(
+    server,
+    { linearFetch: linear, feishuBitableFetch: feishu },
+    vi.fn(),
+    () =>
+      Promise.resolve({
+        token: 'fake-token',
+        allowedDomains: ['api.linear.app', 'open.feishu.cn'],
+        integrationId: 'i',
+      }),
+    pluginTransport,
+  );
+  const send = async (path: string, payload: object) =>
+    (
+      await server.inject({
+        method: 'POST',
+        url: '/internal/connect/v1/plugins/' + path,
+        payload: { orgId: 'org', ...payload },
+      })
+    ).json<{ externalUpdatedAt: string; forced: boolean }>();
+  try {
+    const write = (expectedExternalUpdatedAt: string, closeIssue = false) =>
+      send('linear/writeback', {
+        expectedExternalUpdatedAt,
+        conflictPolicy: 'fasrun_wins',
+        issueId: 'i1',
+        apiKeyRef: 'key',
+        commentBody: 'test',
+        closeIssue,
+        idempotencyKey: 'one',
+      });
+    const first = await write(stamp(0));
+    expect(first).toMatchObject({ forced: false, externalUpdatedAt: stamp(1) });
+    const second = await write(first.externalUpdatedAt, true);
+    expect(second).toMatchObject({ forced: false, externalUpdatedAt: stamp(3) });
+    expect(await write(second.externalUpdatedAt)).toMatchObject({ forced: true, externalUpdatedAt: stamp(5) });
+    const save = (expectedExternalUpdatedAt: string) =>
+      send('feishu-bitable/sync-record', {
+        appToken: 'table1',
+        tableId: 'table2',
+        credentialRef: 'key',
+        expectedExternalUpdatedAt,
+        conflictPolicy: 'fasrun_wins',
+        record: { workId: 'w1', workKey: 'W1', title: 'work', teamName: 'team', status: 'active', updatedAt: stamp(1) },
+      });
+    const created = await save(stamp(0));
+    expect(created).toMatchObject({ forced: false, externalUpdatedAt: stamp(1) });
+    expect(feishu.mock.calls[2]?.[0]).toContain('/records/rec1?automatic_fields=true');
+    const next = await save(created.externalUpdatedAt);
+    expect(next).toMatchObject({ forced: false, externalUpdatedAt: stamp(2) });
+    expect(await save(next.externalUpdatedAt)).toMatchObject({ forced: true, externalUpdatedAt: stamp(4) });
+  } finally {
+    await server.close();
+  }
+});
+it('scans past 2000 stale rows without a sort column and stops sorted scans at the watermark', async () => {
+  const server = Fastify();
+  const since = '2026-01-01T00:00:00.000Z';
+  const old = { record_id: 'old', fields: { title: 'old' }, last_modified_time: Date.parse(since) - 1 };
+  const recent = { record_id: 'recent', fields: { title: 'recent' }, last_modified_time: Date.parse(since) };
+  let page = 0;
+  const remote = vi.fn<typeof fetch>().mockImplementation(() => {
+    page++;
+    const items = page === 42 ? [recent] : page === 43 ? [recent, old] : Array.from({ length: 50 }, () => old);
+    return Promise.resolve(Response.json({ code: 0, data: { items, has_more: page !== 42, page_token: 'p' + page } }));
+  });
+  const resolve = vi.fn(() =>
+    Promise.resolve({ token: 'fake-token', allowedDomains: ['open.feishu.cn'], integrationId: 'i' }),
+  );
+  registerPluginSync(server, { feishuBitableFetch: remote }, vi.fn(), resolve, pluginTransport);
+  try {
+    for (const timeField of [undefined, '最后更新时间']) {
+      const response = await server.inject({
+        method: 'POST',
+        url: '/internal/connect/v1/plugins/feishu-bitable/pull',
+        payload: {
+          since,
+          orgId: 'org',
+          appToken: 'test1',
+          tableId: 'table1',
+          credentialRef: 'key',
+          limit: 50,
+          timeField,
+        },
+      });
+      expect(response.json()).toMatchObject({ ok: true, items: [{ recordId: 'recent' }] });
+    }
+    expect(resolve).toHaveBeenCalledWith('org', 'key', true);
+    expect(remote).toHaveBeenCalledTimes(43);
+    expect(remote.mock.calls.at(-1)?.[1]?.body).toContain('"desc":true');
+  } finally {
+    await server.close();
+  }
+});

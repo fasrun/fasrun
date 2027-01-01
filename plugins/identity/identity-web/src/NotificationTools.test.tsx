@@ -26,7 +26,8 @@ it('simulates saved rules and offers preview, save and restore only for the orga
         channels: ['in_app'],
         explanation: '已静默',
       });
-    if (path.includes('preview')) return Promise.resolve({ subject: '提醒', body: '权限调整' });
+    if (path.includes('preview'))
+      return Promise.resolve({ subject: '提醒', body: '权限调整 & R&D', htmlBody: '权限调整 &amp; R&amp;D' });
     row.overridden = method === 'PUT';
     return Promise.resolve({});
   });
@@ -40,13 +41,15 @@ it('simulates saved rules and offers preview, save and restore only for the orga
     act(() => root.render(<NotificationRoutingPanel api={api} />));
     await click('试跑模拟');
     expect(div.textContent).toContain('已静默');
+    expect(div.textContent).toContain('站内');
     await click('管理模板');
     expect(div.textContent).toContain('{{title}}');
     await click('渲染预览');
-    expect(div.textContent).toContain('权限调整');
+    expect(div.textContent).toContain('权限调整 & R&D');
     await click('保存模板');
     expect(row.overridden).toBe(true);
     await click('还原系统默认');
+    expect(write).toHaveBeenLastCalledWith(expect.stringContaining('notification-templates?'), undefined, 'DELETE');
     expect(row.overridden).toBe(false);
     act(() => root.render(<NotificationRoutingPanel api={api} team="team" />));
     expect(div.textContent).not.toContain('通知模板覆盖');

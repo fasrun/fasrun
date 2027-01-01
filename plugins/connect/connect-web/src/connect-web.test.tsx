@@ -1,5 +1,6 @@
 // @vitest-environment happy-dom
 // Unit, DOM & light/dark axe-core tests for @fasrun/plugin-connect-web (C9) (SF-8 T011, D-9, TC-UI-006).
+import { ConnectorDetail } from './ConnectorDetail.js';
 import { MappingEditor } from './connector-settings.js';
 import { XINGHE_EXTERNAL_INTEGRATIONS, XINGHE_MCP_CLIENTS } from './xinghe-connect-data.js';
 import axe from 'axe-core';
@@ -1291,6 +1292,37 @@ it('offers discovered fields and status choices while preserving manual mapping 
     expect(container.textContent).toContain('实时探测');
     expect(container.querySelector('datalist option[value="Review"]')).toBeTruthy();
     expect(container.querySelector('input[list]')).toBeTruthy();
+  } finally {
+    unmount();
+  }
+});
+
+it.each([
+  ['github', 'healthy', false],
+  ['gitlab', 'healthy', true],
+  ['jira', 'disabled', false],
+  ['feishu', 'healthy', true],
+  ['custom', 'healthy', false],
+] as const)('limits schema discovery for %s in state %s', (provider, healthStatus, visible) => {
+  const { container, unmount } = renderElement(
+    <ConnectorDetail
+      item={{ ...XINGHE_EXTERNAL_INTEGRATIONS[0]!, provider, healthStatus }}
+      teams={[]}
+      editing={false}
+      initialTab="工单映射"
+      busy={false}
+      error=""
+      copy={() => null}
+      stamp={() => ''}
+      save={vi.fn()}
+      close={vi.fn()}
+      footer={null}
+      verify={null}
+      discover={vi.fn()}
+    />,
+  );
+  try {
+    expect(container.textContent?.includes('探测远端字段')).toBe(visible);
   } finally {
     unmount();
   }

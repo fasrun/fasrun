@@ -411,6 +411,17 @@ it('renders single notifications with severity, metadata, a single meaningful li
     expect(noTarget.body.elements).toEqual([{ tag: 'markdown', content: item.summary }]);
   }
 });
+it('uses the override heading and shows the digest introduction exactly once', () => {
+  const card = serializeFeishuOpenPlatformCard(
+    buildFeishuNotificationCard({
+      heading: '自定义汇总',
+      digestIntroduction: '汇总导语',
+      items: [item, { ...item, title: '另一条' }],
+    }),
+  );
+  expect(card.header.title.content).toBe('自定义汇总');
+  expect(JSON.stringify(card.body.elements).match(/汇总导语/g)).toHaveLength(1);
+});
 it('keeps mixed digest links beside each item and omits columns without a destination', () => {
   const card = serializeFeishuOpenPlatformCard(
     buildFeishuNotificationCard({

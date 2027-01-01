@@ -109,12 +109,13 @@ export async function remoteFields(
         'Bearer ' + token,
       ),
     );
+    if (res['code'] !== 0) throw Error('Feishu discovery failed');
     fields = rows.parse(object.parse(res['data'])['items']).map((f) =>
       field(
         f['field_name'],
         rows
-          .optional()
-          .parse(object.optional().parse(f['property'])?.['options'])
+          .nullish()
+          .parse(object.nullish().parse(f['property'])?.['options'])
           ?.map((opt) => opt['name']),
       ),
     );

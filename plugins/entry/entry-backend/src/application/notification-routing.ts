@@ -1,6 +1,6 @@
 import type { OrgScopedDatabaseService } from '@fasrun/backend-defaults';
 import type { AuditService } from '@fasrun/backend-plugin-api';
-import { inQuietHours, newId } from '@fasrun/contracts-core';
+import { inQuietHours, newId, PLATFORM_ORG_ID } from '@fasrun/contracts-core';
 import { z } from 'zod';
 import {
   defaultNotificationChannels,
@@ -109,10 +109,18 @@ export function registerNotificationRouting(
       },
     },
     async (req, reply) => {
-      const p = req.fasrunPrincipal!,
+      const p = req.fasrunPrincipal,
         { scope } = req.params as { scope: string },
         team = scope === 'organization' ? undefined : scope;
-      if (p.serviceScope || scope === p.orgId || !(await manage(req, team))) return reply.code(403).send();
+      if (
+        !p ||
+        p.serviceScope ||
+        p.kind !== 'member' ||
+        p.orgId === PLATFORM_ORG_ID ||
+        scope === p.orgId ||
+        !(await manage(req, team))
+      )
+        return reply.code(403).send();
       const input = z
         .strictObject({
           topic: z.string().regex(/^[a-z][a-z0-9_.-]{0,100}$/),
@@ -141,10 +149,18 @@ export function registerNotificationRouting(
         },
       },
       async handler(req, reply) {
-        const p = req.fasrunPrincipal!;
+        const p = req.fasrunPrincipal;
         const { scope } = req.params as { scope: string },
           team = scope === 'organization' ? undefined : scope;
-        if (p.serviceScope || scope === p.orgId || !(await manage(req, team))) return reply.code(403).send();
+        if (
+          !p ||
+          p.serviceScope ||
+          p.kind !== 'member' ||
+          p.orgId === PLATFORM_ORG_ID ||
+          scope === p.orgId ||
+          !(await manage(req, team))
+        )
+          return reply.code(403).send();
         const orgId = p.orgId,
           actorId = p.memberId ?? p.principalId,
           scopeRef = team ?? orgId;

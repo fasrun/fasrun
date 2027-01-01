@@ -73,11 +73,13 @@ export function renderOverride(
   vars: Record<string, string | number>,
   htmlEscape = false,
 ) {
+  const body = renderNotificationTemplate(template.bodyTemplate, vars, { htmlEscape: false }).slice(0, 8000);
   return {
-    subject: renderNotificationTemplate(template.subjectTemplate, vars, { htmlEscape })
+    subject: renderNotificationTemplate(template.subjectTemplate, vars, { htmlEscape: false })
       .replace(/[\r\n]+/g, ' ')
       .slice(0, 240),
-    body: renderNotificationTemplate(template.bodyTemplate, vars, { htmlEscape }).slice(0, 8000),
+    body,
+    ...(htmlEscape ? { htmlBody: escape(body) } : {}),
   };
 }
 export function notificationDefaults(scenario: MailScenario, locale: string, channel: string) {

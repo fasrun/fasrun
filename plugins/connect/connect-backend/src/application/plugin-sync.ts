@@ -16,6 +16,11 @@ const conflict = {
   expectedExternalUpdatedAt: z.string().datetime({ offset: true }).optional(),
   conflictPolicy: z.enum(['manual_review', 'external_wins', 'fasrun_wins']).optional(),
 };
+function isNewer(expected: string | undefined, external: unknown) {
+  if (!expected) return false;
+  const stamp = typeof external === 'number' ? external : typeof external === 'string' ? Date.parse(external) : NaN;
+  return stamp > Date.parse(expected);
+}
 export function writeConflict(
   options: { expectedExternalUpdatedAt?: string | undefined; conflictPolicy?: string | undefined },
   external: unknown,
@@ -148,28 +153,49 @@ async function linearWrite(input: z.infer<typeof write>, call: Call) {
   const blocked = writeConflict(input, issue['updatedAt']);
   if (blocked) return blocked;
   let commented = false,
-    closed = false;
+    closed = false,
+    updated = false;
+  let externalUpdatedAt: string | undefined;
+  const readVersion = (row: unknown) =>
+    z.object({ updatedAt: z.iso.datetime({ offset: true }) }).safeParse(row).data?.updatedAt;
+  const forced = input.conflictPolicy === 'fasrun_wins' && isNewer(input.expectedExternalUpdatedAt, issue['updatedAt']);
   const marker = '<!-- fasrun-wb:' + idempotencyKey + ' -->';
   if (commentBody?.trim() && !nodes(issue['comments']).some((c) => String(c['body']).includes(marker))) {
     const created = await call(
-      'mutation AddComment($input: CommentCreateInput!){commentCreate(input:$input){success}}',
+      'mutation AddComment($input: CommentCreateInput!){commentCreate(input:$input){success comment{issue{updatedAt}}}}',
       { input: { issueId, body: commentBody + '\n\n' + marker } },
     );
     if (asObject(created['commentCreate'])['success'] !== true) throw Error('Comment rejected');
+    const createdComment = asObject(created['commentCreate']);
+    const comment = z.record(z.string(), z.unknown()).safeParse(createdComment['comment']).data;
+    externalUpdatedAt = readVersion(comment?.['issue'] ?? createdComment['issue']);
     commented = true;
   }
   if (closeIssue) {
     if (asObject(issue['state'])['type'] !== 'completed') {
       const completed = nodes(asObject(issue['team'])['states']).find((s) => s['type'] === 'completed');
       const update = await call(
-        'mutation Complete($id:String!, $input:IssueUpdateInput!){issueUpdate(id:$id,input:$input){success}}',
+        'mutation Complete($id:String!, $input:IssueUpdateInput!){issueUpdate(id:$id,input:$input){success issue{updatedAt}}}',
         { id: issueId, input: { stateId: id.parse(completed?.['id']) } },
       );
       if (asObject(update['issueUpdate'])['success'] !== true) throw Error('Update rejected');
+      externalUpdatedAt = readVersion(asObject(update['issueUpdate'])['issue']);
+      updated = true;
     }
     closed = true;
   }
-  return { ok: true, commented, closed, summary: 'Linear 工单已同步' };
+  if ((updated || commented) && !externalUpdatedAt) {
+    const fresh = await call('query IssueVersion($id:String!){issue(id:$id){updatedAt}}', { id: issueId });
+    externalUpdatedAt = readVersion(fresh['issue']);
+  }
+  return {
+    ok: true,
+    commented,
+    closed,
+    forced: forced && (commented || updated),
+    ...(externalUpdatedAt ? { externalUpdatedAt } : {}),
+    summary: 'Linear 工单已同步',
+  };
 }
 
 export function registerPluginSync(
@@ -213,7 +239,11 @@ export function registerPluginSync(
       if (!body.success) return reply.code(422).send(fail('插件参数格式无效'));
       const input = body.data as { orgId: string; apiKeyRef?: string; credentialRef: string };
       try {
-        const cred = await resolve(input.orgId, input.apiKeyRef ?? input.credentialRef);
+        const cred = await resolve(
+          input.orgId,
+          input.apiKeyRef ?? input.credentialRef,
+          path === 'feishu-bitable/pull' || path === 'feishu-bitable/test',
+        );
         if (!cred?.token || (cred.allowedDomains.length && !cred.allowedDomains.includes(host)))
           return reply.code(422).send(fail('网关凭据不存在或未授权此域名'));
         const result = await run(body.data, cred.token, fetcher);
@@ -262,10 +292,12 @@ export function registerPluginSync(
   }
   route('feishu-bitable/test', bitable, async (i, t, f) => {
     const data = await table(i, t, f)('fields?page_size=20');
-    const fields = z.array(z.object({ field_name: z.string() })).parse(data['items']);
+    const fields = z.array(z.object({ field_name: z.string(), type: z.number().optional() })).parse(data['items']);
+    const timeField = fields.find((field) => field.type === 1002)?.field_name;
     return {
       ok: true,
       summary: '已读取 ' + fields.length + ' 个字段',
+      ...(timeField && timeField === clean(timeField, t, 100) ? { timeField } : {}),
       fieldNames: fields.slice(0, 5).map((v) => clean(v.field_name, t, 100)),
     };
   });
@@ -291,9 +323,22 @@ export function registerPluginSync(
       );
       const written = asObject(data['record']);
       const recordId = id.parse(written['record_id']);
-      const modified = z.coerce.number().positive().safeParse(written['last_modified_time']).data;
+      const version = z.coerce.number().int().positive().max(8640000000000000);
+      let modified = version.safeParse(written['last_modified_time']).data;
+      if (!modified) {
+        try {
+          const fresh = await call('records/' + recordId + '?automatic_fields=true');
+          modified = version.safeParse(asObject(fresh['record'])['last_modified_time']).data;
+        } catch {
+          /* Some tables do not expose automatic fields. Use the completed write time in core. */
+        }
+      }
       return {
         ok: true,
+        forced:
+          !!existing &&
+          i.conflictPolicy === 'fasrun_wins' &&
+          isNewer(i.expectedExternalUpdatedAt, existing.last_modified_time),
         action: existing ? 'updated' : 'created',
         recordId,
         ...(modified ? { externalUpdatedAt: new Date(modified).toISOString() } : {}),
@@ -301,49 +346,57 @@ export function registerPluginSync(
       };
     }),
   );
-  route('feishu-bitable/pull', bitable.extend({ limit, ...incremental }), async (i, t, f) => {
-    const rows = [];
-    let pageToken: string | undefined;
-    let pageCount = 0;
-    do {
-      const data = await table(
-        i,
-        t,
-        f,
-      )('records/search?page_size=' + i.limit + (pageToken ? '&page_token=' + encodeURIComponent(pageToken) : ''), {
-        automatic_fields: true,
-        filter: {
-          conjunction: 'and',
-          conditions: [
-            { field_name: 'workKey', operator: 'isEmpty', value: [] },
-            { field_name: 'title', operator: 'isNotEmpty', value: [] },
-          ],
-        },
-      });
-      rows.push(
-        ...z
+  route(
+    'feishu-bitable/pull',
+    bitable.extend({ limit, ...incremental, timeField: z.string().min(1).max(100).optional() }),
+    async (i, t, f) => {
+      const items: { recordId: string; title: string }[] = [];
+      const call = table(i, t, f);
+      const since = i.since ? Date.parse(i.since) : 0;
+      // Bitable sorts by column name. Only use a discovered last-modified column, never assume a localized name.
+      const descending = since > 0 && i.timeField;
+      const visited = new Set<string>();
+      let pageToken: string | undefined;
+      do {
+        const data = await call(
+          'records/search?page_size=' + i.limit + (pageToken ? '&page_token=' + encodeURIComponent(pageToken) : ''),
+          {
+            automatic_fields: true,
+            ...(descending ? { sort: [{ field_name: descending, desc: true }] } : {}),
+            filter: {
+              conjunction: 'and',
+              conditions: [
+                { field_name: 'workKey', operator: 'isEmpty', value: [] },
+                { field_name: 'title', operator: 'isNotEmpty', value: [] },
+              ],
+            },
+          },
+        );
+        const page = z
           .array(
             z.object({
               record_id: id,
               fields: z.record(z.string(), z.unknown()),
-              last_modified_time: z.coerce.number().optional(),
+              last_modified_time: z.coerce.number().positive().optional(),
             }),
           )
-          .parse(data['items'])
-          .slice(0, i.limit),
-      );
-      pageToken = data['has_more'] ? z.string().min(1).parse(data['page_token']) : undefined;
-      if (pageToken && (++pageCount >= 100 || rows.length >= 2000)) throw Error('Incomplete sync');
-    } while (pageToken);
-    const items = rows.flatMap((r) => {
-      if (i.since && r.last_modified_time !== undefined && r.last_modified_time < Date.parse(i.since)) return [];
-
-      const value = r.fields['title'];
-      const title = clean(Array.isArray(value) ? value.map((v) => asObject(v)['text']).join('') : value, t, 450);
-      return title && !r.fields['workKey'] && !r.fields['workId'] ? [{ recordId: r.record_id, title }] : [];
-    });
-    return { ok: true, items, summary: '已读取 ' + items.length + ' 条新记录' };
-  });
+          .parse(data['items']);
+        for (const r of page) {
+          if (r.last_modified_time !== undefined && r.last_modified_time < since) continue;
+          const value = r.fields['title'];
+          const title = clean(Array.isArray(value) ? value.map((v) => asObject(v)['text']).join('') : value, t, 450);
+          if (title && !r.fields['workKey'] && !r.fields['workId']) items.push({ recordId: r.record_id, title });
+        }
+        if (descending && page.some((r) => r.last_modified_time !== undefined && r.last_modified_time < since)) break;
+        pageToken = data['has_more'] ? z.string().min(1).parse(data['page_token']) : undefined;
+        // Bound retained data independently of the number of old rows scanned.
+        if (pageToken && (visited.has(pageToken) || visited.size >= 999 || items.length >= 10000))
+          throw Error('Incomplete sync');
+        if (pageToken) visited.add(pageToken);
+      } while (pageToken);
+      return { ok: true, items, summary: '已读取 ' + items.length + ' 条新记录' };
+    },
+  );
   const hook = options.linearWebhook;
   if (hook)
     server.register((app, _opts, done) => {

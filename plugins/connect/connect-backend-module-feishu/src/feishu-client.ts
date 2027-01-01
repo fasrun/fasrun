@@ -120,11 +120,16 @@ export function buildFeishuNotificationCard(input: FeishuNotificationCardInput):
     ...presentation(input),
     tags: input.tags?.length ? input.tags.slice(0, 2) : [{ text: tag, color }],
     header: {
-      title: count > 1 ? (sameTitle ? commonTitle : 'Fasrun 通知汇总') : input.heading,
+      title:
+        count > 1 && input.digestIntroduction === undefined
+          ? sameTitle
+            ? commonTitle
+            : 'Fasrun 通知汇总'
+          : input.heading,
       template: color,
     },
     body: {
-      summary: count === 1 ? items[0]!.summary : input.heading,
+      summary: count === 1 ? items[0]!.summary : (input.digestIntroduction ?? ''),
       ...(count > 5 && input.notificationsUrl ? { workbenchUrl: input.notificationsUrl } : {}),
       actions: [],
       items,

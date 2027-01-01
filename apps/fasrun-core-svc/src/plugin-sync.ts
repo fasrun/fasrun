@@ -22,6 +22,9 @@ type Reply<T> = {
   latencyMs: number;
   items?: T[];
   action?: string;
+  timeField?: string;
+  forced?: boolean;
+  reason?: 'external_modified_since_sync';
   conflict?: boolean;
   skipped?: boolean;
   externalUpdatedAt?: string;

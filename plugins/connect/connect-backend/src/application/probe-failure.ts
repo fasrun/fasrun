@@ -2,6 +2,7 @@ import { ErrorCodes, FasrunError } from '@fasrun/contracts-core';
 import { GithubUnavailable } from './github-transport.js';
 
 const networkCodes = new Set([
+  'ABORT_ERR',
   'ECONNREFUSED',
   'ECONNRESET',
   'ETIMEDOUT',
@@ -22,7 +23,8 @@ export function isTransientProbeFailure(error: unknown): boolean {
   const details = error instanceof FasrunError ? error.details : undefined;
   const status =
     details?.['status'] ?? ('statusCode' in error ? error.statusCode : 'status' in error ? error.status : undefined);
-  if (typeof status === 'number') return status === 408 || status === 502 || status === 503 || status === 504;
+  if (typeof status === 'number')
+    return status === 429 || status === 408 || status === 502 || status === 503 || status === 504;
   if (details?.['verificationFailure'] === 'credentials') return false;
   if (
     details?.['verificationFailure'] === 'gateway' ||
@@ -30,6 +32,14 @@ export function isTransientProbeFailure(error: unknown): boolean {
   )
     return true;
   if ('code' in error && typeof error.code === 'string' && networkCodes.has(error.code)) return true;
+  if (
+    'cause' in error &&
+    error.cause &&
+    typeof error.cause === 'object' &&
+    'name' in error.cause &&
+    error.cause.name === 'TimeoutError'
+  )
+    return true;
   if (!(error instanceof Error)) return false;
   if (error.name === 'TimeoutError' || /^(?:fetch failed|request timed out|connection refused)$/i.test(error.message))
     return true;

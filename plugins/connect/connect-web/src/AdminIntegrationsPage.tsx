@@ -46,7 +46,15 @@ import { XINGHE_EXTERNAL_INTEGRATIONS, XINGHE_ORG_MAIN_ID } from './xinghe-conne
 
 import { CredentialDrawer, type AlertRepo, type AlertRegistration } from './ConnectorForms.js';
 import { RotationForm, MappingEditor } from './connector-settings.js';
-type SyncSource = ConnectorMappings & { id: string; name: string; provider: Integration['provider']; scope: string[] };
+// /sync-sources only returns enabled Linear and Bitable plugin bindings, including custom credential providers.
+type SyncSource = ConnectorMappings & {
+  id: string;
+  name: string;
+  provider: Integration['provider'];
+  scope: string[];
+  healthStatus?: Integration['healthStatus'];
+  disabledAt?: string | null;
+};
 export interface AdminIntegrationsPageProps extends PageProps {
   webhookRequest?: WebhookRequest;
   webhookScope?: string;
@@ -178,7 +186,11 @@ function SyncMapping({ item, api }: { item: SyncSource; api: AdminIntegrationsPa
         connectorId={item.id}
         scope={item.scope}
         binding={api.onTeamBinding}
-        discover={api.onDiscoverSchema ? () => api.onDiscoverSchema!(item.id) : undefined}
+        discover={
+          api.onDiscoverSchema && !item.disabledAt && item.healthStatus !== 'disabled'
+            ? () => api.onDiscoverSchema!(item.id)
+            : undefined
+        }
         preview={api.onPreviewMapping ? (input) => api.onPreviewMapping!(item.id, input) : undefined}
       />
       <Button disabled={!draft || busy || !api.onMappings} onClick={() => void save()}>

@@ -75,10 +75,12 @@ export function defaultMappings(provider: IntegrationProvider): ConnectorMapping
     })),
   };
 }
-export const rotationSchema = z.strictObject({
-  secretKind: z.enum(INTEGRATION_SECRET_KINDS),
-  secret: z.string().trim().min(1).max(16384),
-});
+export const rotationSchema = z
+  .strictObject({
+    secretKind: z.enum(INTEGRATION_SECRET_KINDS),
+    secret: z.string().trim().min(1).max(16384),
+  })
+  .refine((v) => v.secretKind !== 'webhook_secret' || v.secret.length >= 16);
 export type RotationInput = z.infer<typeof rotationSchema>;
 export interface ConnectorMetrics {
   totalCount: number;

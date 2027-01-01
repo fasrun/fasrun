@@ -193,7 +193,7 @@ export function registerConnectAdminRoutes(server: FastifyInstance, options: Reg
         const items = [];
         for (const { id, name, scope } of sources) {
           const item = await management.repository.findIntegrationById(p.orgId, id);
-          if (!item || item.orgId !== p.orgId || item.disabledAt) continue;
+          if (!item || item.orgId !== p.orgId || item.disabledAt || item.healthStatus === 'disabled') continue;
           const { fieldMapping, teamStatusMapping } = item.config;
           const mappings =
             mappingSchema.safeParse({ fieldMapping, teamStatusMapping }).data ?? defaultMappings(item.provider);
@@ -248,6 +248,7 @@ export function registerConnectAdminRoutes(server: FastifyInstance, options: Reg
         config: {
           fasrunAuth: {
             permission: 'integration.manage',
+            redactPolicies: ['secret_material'],
             scopeMode: 'organization',
             risk: { readOnly: true, destructive: false, idempotent: true },
           },

@@ -210,6 +210,7 @@ export type BindingClient = (
   value?: ExternalSourceTeamBinding,
 ) => Promise<{ binding: ExternalSourceTeamBinding | null }>;
 function TeamBinding({
+  statusList,
   api,
   id,
   team,
@@ -218,6 +219,7 @@ function TeamBinding({
   preview,
   disabled,
 }: {
+  statusList: string;
   api: BindingClient;
   id: string;
   team: string;
@@ -302,6 +304,7 @@ function TeamBinding({
             {status}
             <Input
               disabled={busy}
+              list={statusList}
               placeholder="继承组织状态"
               value={draft.statusOverrides?.[status] ?? ''}
               onChange={(e) => {
@@ -437,6 +440,7 @@ export function MappingEditor({
     (binding && connectorId && scope && team !== 'default' ? (
       <TeamBinding
         key={team}
+        statusList={sid}
         api={binding}
         id={connectorId}
         team={team}

@@ -119,7 +119,7 @@ export interface MemberApi {
   orgId: string;
   write: (
     path: string,
-    payload: object,
+    payload: object | undefined,
     method?: 'PUT' | 'PATCH' | 'DELETE',
   ) => Promise<{
     id?: string;

@@ -55,6 +55,7 @@ export interface FeishuNotificationCardItem {
 
 export interface FeishuNotificationCardInput extends FeishuCardPresentation {
   readonly notificationsUrl?: string;
+  readonly digestIntroduction?: string;
   readonly heading: string;
   readonly items: readonly FeishuNotificationCardItem[];
 }

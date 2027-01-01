@@ -2,6 +2,9 @@ import { randomBytes } from 'node:crypto';
 import Fastify from 'fastify';
 import { expect, it, vi } from 'vitest';
 import type { ExternalIntegration } from '@fasrun/plugin-connect-common';
+import { isTransientProbeFailure } from './probe-failure.js';
+import { rotationSchema } from '@fasrun/plugin-connect-common';
+import { createPluginSecretResolver } from './plugin-gateway.js';
 import { registerGitlabWebhook } from './gitlab-webhook.js';
 import { gitlabClient, gitlabAdapter } from './gitlab-client.js';
 import { parseMasterKeyring, encryptSecretEnvelope } from './envelope-crypto.js';
@@ -94,19 +97,43 @@ it('checks the encrypted GitLab hook token and supplies a stable scoped inbox id
     } as never,
     keyring,
   );
-  const send = (value: string) =>
+  const send = (value: string, repo = 'https://gitlab.com/abc/repo///') =>
     app.inject({
       url: '/webhooks/gitlab/' + orgId,
       method: 'POST',
       headers: { 'x-gitlab-token': value, 'x-gitlab-event-uuid': 'event' },
       payload: {
         object_kind: 'issue',
-        project: { web_url: 'https://gitlab.com/abc/repo' },
+        project: { web_url: repo },
         object_attributes: { iid: 10, action: 'open' },
       },
     });
   try {
-    expect((await send('bad')).statusCode).toBe(403);
+    expect((await send('bad')).statusCode).toBe(401);
+    expect((await send(token, 'https://gitlab.com/abc/foreign')).statusCode).toBe(401);
+    const url = '/webhooks/gitlab/' + orgId;
+    for (const supplied of ['', 'wrong']) {
+      expect(
+        (
+          await app.inject({
+            url,
+            method: 'POST',
+            headers: { 'content-type': 'application/json', 'x-gitlab-token': supplied },
+            payload: '{',
+          })
+        ).statusCode,
+      ).toBe(401);
+    }
+    for (const object_kind of ['push', 'note', 'pipeline']) {
+      const ignored = await app.inject({
+        url,
+        method: 'POST',
+        headers: { 'x-gitlab-token': token },
+        payload: { object_kind },
+      });
+      expect(ignored.statusCode).toBe(200);
+      expect(ignored.json()).toEqual({ ignored: true });
+    }
     expect(submitInbox).not.toHaveBeenCalled();
     for (let n = 0; n < 2; n++) expect((await send(token)).statusCode).toBe(200);
     expect(seen.size).toBe(1);
@@ -141,4 +168,86 @@ it('rejects private GitLab hosts and skips comments already carrying the receipt
   const mock = vi.fn<typeof fetch>().mockResolvedValueOnce(Response.json([{ body: '<!-- fasrun-wb:once -->' }]));
   await gitlabClient('gitlab.com/group/repo', 'secret', '', mock).writeBack('issues', 1, 'once', 'note');
   expect(mock).toHaveBeenCalledTimes(1);
+});
+
+it('accepts nullable Bitable properties but not error responses', async () => {
+  const fetchFn = vi.fn<typeof fetch>();
+  const data = {
+    items: [
+      { field_name: 'title', property: null },
+      { field_name: 'state', property: { options: null } },
+    ],
+  };
+  const discover = () =>
+    remoteFields(
+      { ...item, provider: 'feishu' },
+      'tenant-access',
+      { orgId, id, tableId: 'table1', appToken: 'bitable1' },
+      pluginTransport,
+      '',
+      fetchFn,
+    );
+  fetchFn
+    .mockResolvedValueOnce(Response.json({ code: 0, data }))
+    .mockResolvedValueOnce(Response.json({ code: 999, data }));
+  expect((await discover()).map((f) => f.name)).toEqual(['title', 'state']);
+  await expect(discover()).rejects.toThrow();
+});
+it('classifies abort errors, nested timeouts and rate limiting as transient', () => {
+  for (const error of [
+    { code: 'ABORT_ERR' },
+    new Error('aborted', { cause: new DOMException('timeout', 'TimeoutError') }),
+    { status: 429 },
+  ])
+    expect(isTransientProbeFailure(error)).toBe(true);
+  expect(isTransientProbeFailure({ status: 401 })).toBe(false);
+});
+it.each(['42', '#42', 'issue:42'])('reopens a GitLab issue with key %s', async (issueKey) => {
+  const fetchFn = vi.fn<typeof fetch>().mockResolvedValue(Response.json({}));
+  const transition = (key: string) =>
+    gitlabAdapter('').executeWriteback!({
+      config: {},
+      credential: 'gitlab-test-token',
+      fetchFn,
+      idempotencyKey: 'reopen',
+      payload: {
+        actionKind: 'issue_transition',
+        repo: 'gitlab.com/group/project',
+        issueKey: key,
+        targetStatus: 'open',
+      },
+    });
+  await transition(issueKey);
+  expect(fetchFn).toHaveBeenCalledWith(
+    expect.stringMatching(/issues\/42$/),
+    expect.objectContaining({ method: 'PUT', body: '{"state_event":"reopen"}' }),
+  );
+  await expect(transition('issue:0')).rejects.toThrow();
+  await expect(transition('other42')).rejects.toThrow();
+  expect(fetchFn).toHaveBeenCalledTimes(1);
+});
+it('requires 16 characters when rotating a webhook secret', () => {
+  expect(rotationSchema.safeParse({ secretKind: 'webhook_secret', secret: 'a'.repeat(15) }).success).toBe(false);
+  expect(rotationSchema.safeParse({ secretKind: 'webhook_secret', secret: 'a'.repeat(16) }).success).toBe(true);
+});
+it('authorizes read-only Feishu only for read operations', async () => {
+  const resolveFeishuAdapter = vi.fn(() =>
+    Promise.resolve({ getTenantAccessToken: () => Promise.resolve('tenant-token') }),
+  );
+  const resolve = createPluginSecretResolver({
+    store: {
+      getIntegration: () =>
+        Promise.resolve({
+          ...item,
+          provider: 'feishu',
+          healthStatus: 'healthy',
+          credentials: [{ secretKind: 'app_secret' }],
+          config: { appId: 'app', policies: { readOnly: true } },
+        }),
+    },
+    resolveFeishuAdapter,
+  } as never);
+  expect(await resolve(orgId, 'feishu:' + id)).toBeUndefined();
+  expect(await resolve(orgId, 'feishu:' + id, true)).toMatchObject({ token: 'tenant-token' });
+  expect(resolveFeishuAdapter).toHaveBeenCalledTimes(1);
 });

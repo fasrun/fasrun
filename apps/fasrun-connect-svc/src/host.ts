@@ -20,6 +20,7 @@ import {
   registerRotationGateway,
   registerCollaborationOnboarding,
   type CollaborationCheck,
+  registerGitlabWebhook,
   gitlabAdapter,
   gitAdapter,
   type GitReader,
@@ -205,7 +206,13 @@ export function createConnectHost(options: ConnectHostOptions = {}): ConnectHost
           : [];
       });
     }
-    const resolveFeishuAdapter = async (orgId: string, integrationId: string, verifyGroup = false, plugin = false) => {
+    const resolveFeishuAdapter = async (
+      orgId: string,
+      integrationId: string,
+      verifyGroup = false,
+      plugin = false,
+      readOnly = false,
+    ) => {
       const [integration, envelopes] = await Promise.all([
         coreStore.getIntegration(orgId, integrationId),
         coreStore.listEnvelopes(orgId, integrationId),
@@ -216,7 +223,7 @@ export function createConnectHost(options: ConnectHostOptions = {}): ConnectHost
           problemCode: 'connect.feishu_integration_not_found',
         });
       }
-      if ((integration.config.policies as { readOnly?: boolean } | undefined)?.readOnly)
+      if (!(plugin && readOnly) && (integration.config.policies as { readOnly?: boolean } | undefined)?.readOnly)
         throw new FasrunError(ErrorCodes.FORBIDDEN, 'Read-only Feishu connector cannot send or update cards');
       const secretEnvelope = envelopes.find((e) => e.secretKind === 'app_secret');
       if (!secretEnvelope) {
@@ -422,13 +429,13 @@ export function createConnectHost(options: ConnectHostOptions = {}): ConnectHost
       handleQaEvent: (event) => feishuQaHandler.handleMentionQuestion(event),
     });
 
+    registerGitlabWebhook(backend.server, coreStore, keyring);
     registerPluginGateway(backend.server, {
       internalToken,
       keyring,
       gitHosts: config.get('GIT_HOSTS') ?? '',
-      gitlabSubmit: (body) => coreStore.submitInbox(body),
       store: vaultStore,
-      resolveFeishuAdapter: (org, id) => resolveFeishuAdapter(org, id, false, true),
+      resolveFeishuAdapter: (org, id, readOnly) => resolveFeishuAdapter(org, id, false, true, readOnly),
       ...(options.linearFetch ? { linearFetch: options.linearFetch } : {}),
       ...(options.feishuBitableFetch ? { feishuBitableFetch: options.feishuBitableFetch } : {}),
       linearWebhook: {

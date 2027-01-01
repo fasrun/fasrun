@@ -77,7 +77,8 @@ export function pluginTransport(hostname: string, mock?: typeof fetch): typeof f
     const limit = 1048576;
     if (mock) {
       const response = await mock(url.href, { ...init, signal, redirect: 'error' });
-      if (!response.ok || response.redirected || !response.body) throw Error('Invalid upstream response');
+      if (!response.ok || response.redirected || !response.body)
+        throw Object.assign(Error('Invalid upstream response'), { status: response.status });
       const reader = response.body.getReader() as ReadableStreamDefaultReader<Uint8Array>;
       const chunks: Uint8Array[] = [];
       let size = 0;

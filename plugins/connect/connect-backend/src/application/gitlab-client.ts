@@ -139,11 +139,14 @@ export function gitlabAdapter(allowedHosts: string): ConnectProviderAdapter {
       const client = gitlabClient(payload.repo, gitlabToken(config, credential), allowedHosts, fetchFn);
       if (payload.actionKind !== 'issue_comment' && payload.actionKind !== 'issue_transition')
         throw Error('Unsupported GitLab operation');
-      const iid = payload.actionKind === 'issue_comment' ? payload.issueNumber : Number(payload.issueKey);
+      const iid =
+        payload.actionKind === 'issue_comment'
+          ? payload.issueNumber
+          : Number(/^(?:#|issue:)?([1-9]\d*)$/.exec(payload.issueKey)?.[1]);
       const state =
         payload.actionKind === 'issue_transition'
           ? states.parse(
-              ({ closed: 'close', opened: 'reopen' } as Record<string, string>)[payload.targetStatus] ??
+              ({ closed: 'close', open: 'reopen', opened: 'reopen' } as Record<string, string>)[payload.targetStatus] ??
                 payload.targetStatus,
             )
           : undefined;

@@ -1,7 +1,8 @@
 import { it, expect, vi } from 'vitest';
 import Fastify from 'fastify';
-import { simulateNotification } from './notification-routing.js';
-import { renderNotificationTemplate } from './email-templates.js';
+import { registerNotificationRouting, simulateNotification } from './notification-routing.js';
+import { renderNotificationTemplate, renderOverride } from './email-templates.js';
+import { PLATFORM_ORG_ID } from '@fasrun/contracts-core';
 import { registerNotificationTemplates } from './notification-templates.js';
 it('matches team routes, quiet windows and mandatory delivery without sending', () => {
   const rows = [
@@ -27,6 +28,16 @@ it('matches team routes, quiet windows and mandatory delivery without sending', 
     matchedScope: 'mandatory',
     channels: ['in_app', 'email'],
   });
+});
+it('bounds unescaped text before rendering complete HTML entities', () => {
+  const result = renderOverride(
+    { subjectTemplate: 'R&D', bodyTemplate: '{{title}}'.repeat(36) },
+    { title: '"'.repeat(240) },
+    true,
+  );
+  expect(result.subject).toBe('R&D');
+  expect(result.body).toHaveLength(8000);
+  expect(result.htmlBody).toBe('&quot;'.repeat(8000));
 });
 it('escapes the whole message and never evaluates expressions', () => {
   expect(
@@ -77,10 +88,10 @@ it('restricts template management to admins, previews, saves and resets override
           method: 'POST',
           url: url + '/preview',
           headers,
-          payload: { ...payload, vars: { title: '<img>' } },
+          payload: { ...payload, vars: { title: '<img> &', organization: 'R&D\r\nNew' } },
         })
       ).json(),
-    ).toMatchObject({ body: '&lt;img&gt;' });
+    ).toMatchObject({ subject: 'R&D New', body: '<img> &', htmlBody: '&lt;img&gt; &amp;' });
     expect((await app.inject({ method: 'PUT', url, headers, payload })).statusCode).toBe(200);
     const overrides = async () =>
       (await app.inject({ url, headers }))
@@ -92,5 +103,32 @@ it('restricts template management to admins, previews, saves and resets override
     expect(record).toHaveBeenCalledTimes(2);
   } finally {
     await app.close();
+  }
+});
+
+it('denies platform, service and anonymous callers before consulting routing policies', async () => {
+  const server = Fastify();
+  const manage = vi.fn(() => Promise.resolve(true));
+  let principal: unknown;
+  server.addHook('onRequest', (req, _reply, done) => {
+    Object.assign(req, { fasrunPrincipal: principal });
+    done();
+  });
+  registerNotificationRouting(server, {} as never, {} as never, manage, () => Promise.resolve(true));
+  try {
+    for (principal of [
+      undefined,
+      { kind: 'member', orgId: PLATFORM_ORG_ID },
+      { orgId: 'org', kind: 'service' },
+      { orgId: 'org', kind: 'member', serviceScope: 'agent' },
+    ]) {
+      for (const method of ['GET', 'PUT', 'POST'] as const) {
+        const url = '/api/entry/v1/notification-routing/organization' + (method === 'POST' ? '/simulate' : '');
+        expect((await server.inject({ method, url })).statusCode).toBe(403);
+      }
+    }
+    expect(manage).not.toHaveBeenCalled();
+  } finally {
+    await server.close();
   }
 });

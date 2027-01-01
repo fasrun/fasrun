@@ -155,4 +155,5 @@ export {
 } from './application/runtime-variables.js';
 
 export { withSyncCursor } from './application/plugin-sync.js';
+export { registerGitlabWebhook } from './application/gitlab-webhook.js';
 export { gitlabClient, gitlabAdapter } from './application/gitlab-client.js';

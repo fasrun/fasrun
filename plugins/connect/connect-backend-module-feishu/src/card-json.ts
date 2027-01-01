@@ -112,8 +112,10 @@ function decision(card: FeishuInteractiveCard, elements: Element[]) {
 export function serializeFeishuOpenPlatformCard(card: FeishuInteractiveCard) {
   const { body, header } = card;
   const elements: Element[] = [];
-  if (body.items && body.items.length > 1) digest(body.items, elements, body.workbenchUrl);
-  else if (card.metadata.todoId || body.actions.length || body.resolvedBanner) decision(card, elements);
+  if (body.items && body.items.length > 1) {
+    if (body.summary) elements.push(markdown(escapeText(body.summary)));
+    digest(body.items, elements, body.workbenchUrl);
+  } else if (card.metadata.todoId || body.actions.length || body.resolvedBanner) decision(card, elements);
   else {
     const item = body.items?.[0];
     elements.push(markdown(escapeText(body.summary || header.title)));

@@ -387,7 +387,7 @@ export function createProactiveWorkService(options: CreateProactiveWorkServiceOp
     draft: CreateProactiveRulePayload,
     rows: { event: EvaluateProactiveEventPayload; at: string }[],
     highConfidenceOnly: boolean,
-    replay = false,
+    replay?: { mode: ProactiveMode; quiet: boolean },
   ) {
     const all = draft.projectId === TEAM_ALL_PROJECTS_ID;
     const result: ProactiveDryRun = {
@@ -404,18 +404,33 @@ export function createProactiveWorkService(options: CreateProactiveWorkServiceOp
     const budgets = new Map<string, boolean>();
     for (const { event, at } of rows) {
       const trace = new RunTrace();
-      trace.mark('policy_mode', 'skipped', '试跑按自动接收模式估算');
+      const disabled = replay?.mode === 'off';
+      const observeOnly = replay?.mode === 'observe' || replay?.quiet;
+      if (replay)
+        trace.mark(
+          'policy_mode',
+          disabled ? 'blocked' : observeOnly ? 'degraded' : 'passed',
+          disabled
+            ? '当前接收模式已关闭'
+            : replay.quiet
+              ? reasons.org_quiet_hours
+              : observeOnly
+                ? '当前接收模式仅观察'
+                : '当前允许自动接收',
+        );
+      else trace.mark('policy_mode', 'skipped', '试跑按自动接收模式估算');
       trace.mark('pending_capacity', 'skipped', '历史试跑不占用实时待办额度');
       trace.mark('pre_authorization', 'skipped', '草稿试跑不执行预授权');
-      if (replay && !draft.enabled) {
-        trace.mark('rule_match', 'blocked', '当前规则已停用');
+      if (replay && (disabled || !draft.enabled)) {
+        const why = disabled ? '当前接收模式已关闭' : '当前规则已停用';
+        trace.mark('rule_match', 'blocked', why);
         result.details.push({
           title: event.title,
           repo: event.repo,
           at,
           decision: 'unmatched',
           failedClauses: [],
-          reason: '当前规则已停用',
+          reason: why,
           predictedDecision: 'ignored_disabled',
           steps: trace.finish('ignored_disabled'),
         });
@@ -463,7 +478,7 @@ export function createProactiveWorkService(options: CreateProactiveWorkServiceOp
         continue;
       }
       const guardStart = performance.now();
-      if (!budgets.has(project))
+      if (!observeOnly && !budgets.has(project))
         budgets.set(project, (await options.budgetBlocked?.(orgId, draft.teamId, project)) ?? false);
       result.matchCount++;
       const time = Date.parse(at),
@@ -477,8 +492,21 @@ export function createProactiveWorkService(options: CreateProactiveWorkServiceOp
         },
         budgets.get(project) ?? false,
       );
-      const decision = !reason ? 'auto' : reason === 'cooldown_deduped' ? 'deduped' : 'observe';
-      if (!reason) {
+      const explanation = observeOnly
+        ? replay?.quiet
+          ? reasons.org_quiet_hours
+          : '当前接收模式仅观察'
+        : reason
+          ? reasons[reason]
+          : null;
+      const decision = observeOnly
+        ? 'observe'
+        : !reason
+          ? 'auto'
+          : reason === 'cooldown_deduped'
+            ? 'deduped'
+            : 'observe';
+      if (decision === 'auto') {
         created.push(time);
         result.autoCount++;
       } else if (decision === 'deduped') result.dedupedCount++;
@@ -492,17 +520,17 @@ export function createProactiveWorkService(options: CreateProactiveWorkServiceOp
       if (decision !== 'deduped')
         trace.mark(
           'confidence_budget_guard',
-          reason ? 'degraded' : 'passed',
-          reason ? reasons[reason] : '估算满足自动放行条件',
+          explanation ? 'degraded' : 'passed',
+          explanation ?? '估算满足自动放行条件',
           guardStart,
         );
-      const predictedDecision = reason ? 'observed' : 'converted';
+      const predictedDecision = decision === 'auto' ? 'converted' : 'observed';
       result.details.unshift({
         ...base,
         predictedDecision,
         steps: trace.finish(predictedDecision),
         decision,
-        reason: reason ? reasons[reason] : null,
+        reason: explanation,
       });
     }
     result.details = result.details.slice(0, 30);
@@ -747,25 +775,42 @@ export function createProactiveWorkService(options: CreateProactiveWorkServiceOp
         throw new FasrunError(ErrorCodes.NOT_FOUND, '关联规则不存在');
       const obs = run.observationId ? await repo.getObservationById(orgId, run.observationId) : undefined;
       const snapshot = obs?.teamId === run.teamId && obs.orgId === orgId ? obs : undefined;
+      const payload = snapshot?.payload;
+      const rawFields = payload?.fields;
+      const fields =
+        rawFields && typeof rawFields === 'object' && !Array.isArray(rawFields)
+          ? Object.fromEntries(
+              Object.entries(rawFields)
+                .filter(([, v]) => ['string', 'boolean', 'number'].includes(typeof v))
+                .map(([k, v]) => [k, String(v)]),
+            )
+          : {};
+      const projectId = typeof payload?.projectId === 'string' ? payload.projectId.trim() : '';
       const event = EvaluateProactiveEventInputSchema.parse({
         teamId: run.teamId,
         repo: run.repo,
         title: run.title,
         sourceSystem: run.sourceSystem,
         externalEventId: run.externalEventId,
-        fields: snapshot?.payload.fields,
-        labels: snapshot?.payload.labels,
-        projectId: snapshot?.payload.projectId,
+        fields,
+        labels: Array.isArray(payload?.labels) ? payload.labels.filter((v: unknown) => typeof v === 'string') : [],
+        projectId: projectId || undefined,
         confidence: snapshot?.confidence,
       });
-      const policy = await repo.getPolicy(orgId, 'team', run.teamId);
+      const [orgPolicy, policy] = await Promise.all([
+        repo.getPolicy(orgId, 'organization', orgId),
+        repo.getPolicy(orgId, 'team', run.teamId),
+      ]);
       const draft = {
         ...rule,
         matchLabels: [...rule.matchLabels],
         processTemplateId: rule.processTemplateId ?? undefined,
       };
       const [detail] = (
-        await simulate(orgId, draft, [{ event, at: run.createdAt }], !!policy?.highConfidenceOnly, true)
+        await simulate(orgId, draft, [{ event, at: run.createdAt }], !!policy?.highConfidenceOnly, {
+          mode: resolveEffectiveProactiveMode(orgPolicy?.mode, policy?.mode),
+          quiet: inQuietHours(orgPolicy?.quietHours, new Date(run.createdAt)),
+        })
       ).details;
       const replayedDecision = detail!.predictedDecision;
       const replayedSteps = detail!.steps;

@@ -1,4 +1,3 @@
-import { registerGitlabWebhook } from './gitlab-webhook.js';
 import { remoteFields, discoveryInput } from './source-discovery.js';
 import { isTransientProbeFailure } from './probe-failure.js';
 import { registerPluginSync, type SyncGatewayOptions } from './plugin-sync.js';
@@ -42,21 +41,25 @@ const result = z
   .refine((v) => !!v.status || !!v.grade);
 type Options = {
   gitHosts?: string;
-  gitlabSubmit?: ConnectStoreClient['submitInbox'];
   discoveryFetch?: typeof fetch;
   internalToken: string;
   keyring: MasterKeyring;
   store: Pick<ConnectStoreClient, 'listIntegrations' | 'listEnvelopes' | 'getIntegration'>;
-  resolveFeishuAdapter: (org: string, id: string) => Promise<{ getTenantAccessToken(): Promise<string> }>;
+  resolveFeishuAdapter: (
+    org: string,
+    id: string,
+    readOnly: boolean,
+  ) => Promise<{ getTenantAccessToken(): Promise<string> }>;
   fetchFn?: typeof fetch;
 };
 export function createPluginSecretResolver({ store, keyring, resolveFeishuAdapter }: Options) {
-  return async function resolvePluginSecret(orgId: string, secretRef: string) {
+  return async function resolvePluginSecret(orgId: string, secretRef: string, readOnly = false) {
     if (secretRef.startsWith('feishu:')) {
       const id = secretRef.slice(7);
       const app = await store.getIntegration(orgId, id);
       if (!app || app.orgId !== orgId || !availableFeishu(app)) return;
-      const adapter = await resolveFeishuAdapter(orgId, id);
+      if (!readOnly && (app.config.policies as { readOnly?: boolean } | undefined)?.readOnly) return;
+      const adapter = await resolveFeishuAdapter(orgId, id, readOnly);
       return { token: await adapter.getTenantAccessToken(), allowedDomains: ['open.feishu.cn'] };
     }
     const item = (await store.listIntegrations(orgId)).find(
@@ -91,8 +94,6 @@ export function registerPluginGateway(server: FastifyInstance, options: Options 
   const verify = (req: FastifyRequest) =>
     verifyInternalToken(options.internalToken, req.headers[CONNECT_INTERNAL_TOKEN_HEADER] as string | undefined);
   const resolve = createPluginSecretResolver(options);
-  if (options.gitlabSubmit)
-    registerGitlabWebhook(server, { ...options.store, submitInbox: options.gitlabSubmit }, options.keyring);
   server.post('/internal/connect/v1/discover-schema', { config }, async (req, reply) => {
     verify(req);
     const input = discoveryInput.safeParse(req.body).data;
@@ -105,7 +106,7 @@ export function registerPluginGateway(server: FastifyInstance, options: Options 
       let token;
       if (item.provider === 'feishu') {
         if (!availableFeishu(item)) return reply.code(422).send();
-        token = await (await options.resolveFeishuAdapter(orgId, id)).getTenantAccessToken();
+        token = await (await options.resolveFeishuAdapter(orgId, id, true)).getTenantAccessToken();
       } else {
         const envelope = (await options.store.listEnvelopes(orgId, id)).find(
           (e) => e.orgId === orgId && e.integrationId === id && e.secretKind === 'access_token',
