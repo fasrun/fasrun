@@ -1,11 +1,13 @@
 .fr-shell .fr-content[hidden] {
   display: none;
 }
-.fr-skeleton {
+/* Keep page layout separate from the inline Skeleton in @fasrun/ui. */
+.fr-page-skeleton {
   container-type: inline-size;
+  width: 100%;
   min-width: 0;
 }
-.fr-skeleton :where(div, span) {
+.fr-page-skeleton :where(div, span) {
   box-sizing: border-box;
   min-width: 0;
 }
@@ -36,9 +38,9 @@
   height: 12px;
   border-radius: var(--fasrun-radius, 3px);
   background: color-mix(in srgb, var(--text-muted) 15%, var(--bg-surface));
-  animation: fr-skeleton-pulse 1.6s ease-in-out infinite;
+  animation: fr-page-skeleton-pulse 1.6s ease-in-out infinite;
 }
-@keyframes fr-skeleton-pulse {
+@keyframes fr-page-skeleton-pulse {
   50% {
     opacity: 0.48;
   }
@@ -52,10 +54,10 @@
   height: 21px;
   width: 72%;
 }
-.fr-skeleton[data-home='true'] .sk-heading {
+.fr-page-skeleton[data-home='true'] .sk-heading {
   min-height: 56px;
 }
-.fr-skeleton[data-home='true'] .sk-title {
+.fr-page-skeleton[data-home='true'] .sk-title {
   height: 26px;
   width: 90%;
   margin-bottom: 10px;
@@ -143,7 +145,7 @@
   }
 }
 @container (max-width:420px) {
-  .fr-skeleton[data-home='true'] .sk-heading {
+  .fr-page-skeleton[data-home='true'] .sk-heading {
     align-items: flex-start;
     flex-direction: column;
   }

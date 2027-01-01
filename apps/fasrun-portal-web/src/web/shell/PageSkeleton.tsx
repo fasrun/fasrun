@@ -9,7 +9,7 @@ export function PageSkeleton({ path }: { path: string }) {
   const form = ['/works/new', '/repos'].includes(path);
   const cards = home || path.startsWith('/insights/');
   return (
-    <div className="fr-skeleton" data-home={home} role="status" data-testid="page-skeleton">
+    <div className="fr-page-skeleton" data-home={home} role="status" data-testid="page-skeleton">
       <span className="fr-sr">{msg('正在加载页面')}</span>
       <div className="sk-layout" aria-hidden="true" aria-busy="true">
         <div className="sk-heading">

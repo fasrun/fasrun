@@ -2426,6 +2426,9 @@ it.each([
   ['/', '.sk-lanes'],
   ['/works', '.sk-rows'],
   ['/works/new', '.sk-form'],
+  ['/todos', '.sk-rows'],
+  ['/repos', '.sk-form'],
+  ['/insights/activity', '.sk-metrics'],
 ])('loads %s inside the shell', (path, layout) => {
   vi.stubGlobal(
     'fetch',
@@ -2435,7 +2438,9 @@ it.each([
   const root = createRoot(el);
   try {
     act(() => root.render(<PortalWorkbenchApp authSession={tenant} initialPath={path} />));
-    expect(el.querySelector('[data-testid="page-skeleton"] ' + layout)).toBeTruthy();
+    const skeleton = el.querySelector('[data-testid="page-skeleton"]');
+    expect(skeleton?.classList.contains('fr-skeleton')).toBe(false);
+    expect(skeleton?.querySelector(layout)).toBeTruthy();
     expect(el.querySelector('.tenant-page')).toBeNull();
   } finally {
     act(() => root.unmount());
