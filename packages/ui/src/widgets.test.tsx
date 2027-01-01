@@ -112,14 +112,16 @@ it('validates named controls and submits their current values', async () => {
   );
   const submit = () =>
     node.querySelector('form')!.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
-  await act(() => {
+  await act(async () => {
+    await Promise.resolve();
     submit();
   });
   expect(node.querySelector('[role=alert]')?.textContent).toBe('请填写名称');
   expect(finish).not.toHaveBeenCalled();
   type(node.querySelector('input')!, '测试项目');
   click(node.querySelector<HTMLInputElement>('[type=checkbox]')!);
-  await act(() => {
+  await act(async () => {
+    await Promise.resolve();
     submit();
   });
   expect(finish).toHaveBeenCalledExactlyOnceWith({ title: '测试项目', enabled: true });
@@ -213,7 +215,8 @@ it('keeps uploads local without a destination and ignores rejected files', async
   );
   const input = node.querySelector('input')!;
   Object.defineProperty(input, 'files', { value: [new File([], 'readme'), new File([], 'ignore')] });
-  await act(() => {
+  await act(async () => {
+    await Promise.resolve();
     input.dispatchEvent(new Event('change', { bubbles: true }));
   });
   expect(changed).toHaveBeenCalledTimes(1);
@@ -221,7 +224,8 @@ it('keeps uploads local without a destination and ignores rejected files', async
     file: { status: 'ready', name: 'readme' },
     fileList: [{ name: 'readme' }],
   });
-  await act(() => {
+  await act(async () => {
+    await Promise.resolve();
     node.querySelector<HTMLButtonElement>('[aria-label=移除readme]')!.click();
   });
   expect(node.textContent).not.toContain('readme');
