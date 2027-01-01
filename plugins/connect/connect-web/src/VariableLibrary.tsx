@@ -35,7 +35,7 @@ export function VariableLibrary({ api, team }: { api: LibraryApi; team?: string 
   return (
     <section className="pa-panel">
       <div className="pa-heading">
-        <h2>变量与密钥库</h2>
+        <h2>{team ? '团队变量覆写' : '变量与密钥库'}</h2>
         <div className="pa-actions">
           <Button loading={busy} onClick={() => void reload()}>
             {rows ? '刷新' : '查看变量'}

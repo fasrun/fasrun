@@ -142,7 +142,9 @@ export function createScopeService(options: CreateScopeServiceOptions): ScopeSer
           const directTeamRoles = teamRoleMap.get(teamRecord.id);
           const hasAccessToTeam = orgTeamAccess || memberTeamIds.has(teamRecord.id);
           if (!hasAccessToTeam) {
-            const management = orgLevelRoles.filter((role) => role === 'operator' || role === 'budget_admin');
+            const management = orgLevelRoles.filter(
+              (role) => role === 'operator' || role === 'budget_admin' || role === 'org_auditor',
+            );
             if (management.length)
               adminTeams.push({
                 teamId: teamRecord.id,
@@ -167,7 +169,6 @@ export function createScopeService(options: CreateScopeServiceOptions): ScopeSer
 
           const teamAdminRoles = combinedTeamRoles.filter(
             (role) =>
-              role !== 'org_auditor' &&
               isAdminConsoleRole(role) &&
               (role !== 'team_lead' || (memberTeamIds.has(teamRecord.id) && directTeamRoles?.has(role))),
           );

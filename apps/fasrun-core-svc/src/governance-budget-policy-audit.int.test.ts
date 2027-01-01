@@ -1084,6 +1084,7 @@ describe('Governance Budgets, Dual-Control Security Policies & Audit Query/Expor
         headers,
         query: { filterAst: JSON.stringify({ ...ast, value }) },
       });
+    expect((await teamAudit(teamA.id, adminHeaders)).statusCode).toBe(200);
     const own = await teamAudit(teamA.id, leadHeaders);
     expect(own.statusCode, own.body).toBe(200);
     const events = own.json<{ items: { teamId: string; action: string }[] }>().items;

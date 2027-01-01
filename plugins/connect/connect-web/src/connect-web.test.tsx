@@ -1129,3 +1129,90 @@ it('shows fingerprints, effective overrides and read-only inherited keys in the 
   expect(container.querySelector('input[type=password]')).toBeNull();
   unmount();
 });
+
+async function clickText(text: string) {
+  const target = Array.from(document.querySelectorAll<HTMLElement>('button,[role=option]')).find(
+    (node) => node.textContent?.trim() === text,
+  );
+  expect(target, text).toBeTruthy();
+  await act(async () => {
+    await Promise.resolve();
+    target!.click();
+  });
+}
+function fill(label: string, text: string) {
+  const node = document.querySelector<HTMLInputElement>('input[aria-label="' + label + '"]')!;
+  act(() => {
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(node, text);
+    node.dispatchEvent(new Event('input', { bubbles: true }));
+  });
+}
+
+it('manages subscriptions, retries only the specified delivery and confirms inbound DLQ replay', async () => {
+  const calls: string[] = [];
+  const request = <T,>(path: string, method?: string) => {
+    calls.push((method ?? 'GET') + ' ' + path);
+    const items = path.includes('/dead-letters')
+      ? [{ id: 'wh1', deliveryId: 'received', provider: 'github', payloadSummary: { safe: true } }]
+      : path.endsWith('/deliveries')
+        ? [{ id: 'd1', status: 'failed', eventId: 'ev1' }]
+        : [{ id: 's1', name: '研发', eventTypes: ['work'], enabled: true }];
+    return Promise.resolve({ items } as T);
+  };
+  const page = renderElement(<AdminIntegrationsPage integrations={[]} webhookRequest={request} />);
+  try {
+    await clickText('外发 Webhook 订阅');
+    await clickText('新建订阅');
+    fill('订阅名称', '团队');
+    fill('目标地址', 'https://example.org/hook');
+    fill('签名密钥', '0123456789abcdef');
+    await clickText('创建');
+    const base = '/api/connect/v1/webhook-subscriptions';
+    expect(calls).toContain('POST ' + base);
+    await clickText('近期投递');
+    await clickText('重试');
+    await clickText('确认投递');
+    expect(calls).toContain('POST ' + base + '/s1/deliveries/d1/retry');
+    await clickText('停用');
+    expect(calls).toContain('PUT ' + base + '/s1');
+    await clickText('删除');
+    await clickText('确认删除');
+    expect(calls).toContain('DELETE ' + base + '/s1');
+    await clickText('入站死信重放（DLQ）');
+    fill('提供方', 'github');
+    await clickText('筛选');
+    expect(calls.at(-1)).toContain('provider=github');
+    await clickText('重新投递');
+    const replay = 'POST /api/connect/v1/webhook-inbox/wh1/replay';
+    expect(calls).not.toContain(replay);
+    await clickText('确认投递');
+    expect(calls).toContain(replay);
+    expect(page.container.textContent).toContain('重新投递成功');
+  } finally {
+    page.unmount();
+  }
+});
+
+it.each([
+  [409, '已处理或正在重放'],
+  [503, '网关或连接器不可用'],
+] as const)('explains failed DLQ replay (%s) without exposing backend details', async (status, reason) => {
+  const page = renderElement(
+    <AdminIntegrationsPage
+      integrations={[]}
+      webhookRequest={<T,>(_url: string, method?: string) => {
+        if (method) return Promise.reject(Object.assign(new Error('internal detail'), { status }));
+        return Promise.resolve({ items: [{ id: 'a', deliveryId: '1', provider: 'github' }] } as T);
+      }}
+    />,
+  );
+  try {
+    await clickText('入站死信重放（DLQ）');
+    await clickText('重新投递');
+    await clickText('确认投递');
+    expect(page.container.textContent).toContain(reason);
+    expect(page.container.textContent).not.toContain('internal detail');
+  } finally {
+    page.unmount();
+  }
+});

@@ -138,6 +138,10 @@ describe('TC-UI-006: Admin Console M4 Governance & Connect Frontend (C1/C4/C6/C7
         role: 'org_admin',
         initialPath: '/admin/members',
         expectedNavIds: [
+          'portal.nav.variables',
+          'portal.nav.notifications',
+          'portal.nav.ai-employees',
+          'portal.nav.config-migration',
           'identity.nav.admin.organization',
           'identity.nav.admin.roles',
           'identity.nav.admin.timezone',

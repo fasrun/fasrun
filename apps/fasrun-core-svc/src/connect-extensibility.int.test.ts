@@ -668,5 +668,38 @@ describe('SF-9 T005 connect extensibility E2E (PostgreSQL + RLS + Gateway + Simu
     expect(webhookReceiver.attempts[1]?.parsedBody['id']).toBe(eventId);
     expect(webhookReceiver.attempts[1]?.parsedBody['type']).toBe(CLOUDEVENT_WORK_STATUS_CHANGED_TYPE);
     expect(webhookReceiver.uniqueAcceptedEventIds.size).toBe(1);
+    const base = '/api/connect/v1/webhook-subscriptions/' + subscription.id;
+    const headers = { authorization: 'Bearer ' + adminBearer };
+    const retry = () =>
+      coreHost.backend.server.inject({
+        method: 'POST',
+        headers,
+        url: base + '/deliveries/' + deliveries[0]!.id + '/retry',
+        payload: {},
+      });
+    expect((await retry()).statusCode).toBe(409);
+    const pool = new pg.Pool({ connectionString: db.ownerUrl });
+    try {
+      await pool.query("UPDATE connect.webhook_delivery SET status='failed',delivered_at=NULL WHERE id=$1", [
+        deliveries[0]!.id,
+      ]);
+    } finally {
+      await pool.end();
+    }
+    const replayed = await retry();
+    expect(replayed.statusCode, replayed.body).toBe(200);
+    expect(webhookReceiver.attempts.at(-1)?.signatureValid).toBe(true);
+    expect(webhookReceiver.attempts.at(-1)?.eventId).toBe(eventId);
+    expect((await retry()).statusCode).toBe(409);
+    expect(
+      (
+        await coreHost.backend.server.inject({
+          method: 'DELETE',
+          url: base,
+          headers: { authorization: 'Bearer ' + otherOrgAdminBearer },
+        })
+      ).statusCode,
+    ).not.toBe(200);
+    expect((await coreHost.backend.server.inject({ method: 'DELETE', url: base, headers })).statusCode).toBe(200);
   });
 });

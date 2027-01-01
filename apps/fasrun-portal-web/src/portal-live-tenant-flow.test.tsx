@@ -1016,6 +1016,8 @@ it.each(['light', 'dark'] as const)(
           Object.assign(work, body, { version: 5 });
           return respond({ id: work.id, version: 5 });
         }
+        if (path.endsWith('/works') && url.includes('filterAst=') && !url.includes('cursor=older'))
+          return respond({ items: [], hasMore: true, nextCursor: 'older' });
         if (path.endsWith('/works') && (url.includes('cursor=older') || url.includes('q=WRK-9999')))
           return respond({
             items: [
@@ -1204,7 +1206,16 @@ it.each(['light', 'dark'] as const)(
         );
       });
       const expected = nav();
-      expect(expected).toHaveLength(10);
+      expect(expected).toHaveLength(14);
+      expect(expected).toEqual(
+        expect.arrayContaining([
+          'portal.nav.variables',
+          'portal.nav.notifications',
+          'portal.nav.ai-employees',
+          'governance.nav.admin.audit',
+        ]),
+      );
+      expect(expected).not.toContain('portal.nav.config-migration');
       expect(expected).toContain('governance.nav.admin.plugins');
       expect(expected).toContain('governance.nav.admin.security');
       expect(expected).not.toContain('insight.nav.admin.usage');
@@ -1822,6 +1833,24 @@ it.each(['light', 'dark'] as const)(
           Reflect.set(HTMLInputElement.prototype, 'value', value, input);
           input.dispatchEvent(new Event('input', { bubbles: true }));
         });
+      const filterButton = (text: string) =>
+        [...el.querySelectorAll<HTMLButtonElement>('.wl-left button')].find((node) => node.textContent === text)!;
+      await press(filterButton('筛选条件'));
+      act(() => {
+        const input = el.querySelector<HTMLInputElement>('.fr-view-filter input[aria-label="值 1"]')!;
+        Reflect.set(HTMLInputElement.prototype, 'value', 'cancelled', input);
+        input.dispatchEvent(new Event('input', { bubbles: true }));
+      });
+      await press(filterButton('应用条件'));
+      await act(async () => {
+        await new Promise((resolve) => setTimeout(resolve, 350));
+      });
+      expect(get('work-row-WRK-1066')).toBeFalsy();
+      await press(filterButton('已扫描一批数据，继续加载更多匹配'));
+      expect(get('work-row-WRK-9999')).toBeTruthy();
+      expect(called.some((url) => url.includes('filterAst=') && url.includes('cursor=older'))).toBe(true);
+      await press(filterButton('全部（默认）'));
+      await press(filterButton('筛选条件'));
       searchWorks('WRK-9999');
       await act(async () => {
         await new Promise((resolve) => setTimeout(resolve, 350));

@@ -375,6 +375,8 @@ async function request<T>(
       throw new ScopeChanged(scopeChangedMessage);
     }
     if (response.status === 401 && !signal?.aborted) unauthorized();
+    if (url.startsWith('/api/connect/v1/webhook-') || url.startsWith('/api/governance/v1/domain-events/'))
+      throw Object.assign(Error('投递操作失败'), { status: response.status });
     if (url.endsWith('/execution-policy') && [403, 422].includes(response.status)) {
       if (response.status === 403) throw Error('当前账号无权查看或修改此执行策略');
       let body: unknown;
@@ -1025,7 +1027,13 @@ function workRows(
   };
 }
 
-type WorkPage = { items: Work[]; nextCursor?: string | null; activeWorks?: number; scopeVersion?: string };
+type WorkPage = {
+  items: Work[];
+  hasMore?: boolean;
+  nextCursor?: string | null;
+  activeWorks?: number;
+  scopeVersion?: string;
+};
 import type { MemberApi } from '@fasrun/plugin-identity-web';
 import type {
   PlatformOrganizationSummary,
@@ -1163,7 +1171,9 @@ async function loadQuota(request: ReturnType<typeof scopedRequest>, session: Por
     visible.find(({ policy }) => policy.scopeType === 'organization' && policy.scopeRefId === session.orgId);
   return row && Number.isFinite(row.usagePct) ? row : undefined;
 }
-const createPortalApi = (request: ReturnType<typeof scopedRequest>) => ({
+const createPortalApi = (request: ReturnType<typeof scopedRequest>, auditTeam?: string | null) => ({
+  operations: <T>(url: string, method?: 'POST' | 'PUT' | 'DELETE' | 'PATCH', body?: object, signal?: AbortSignal) =>
+    request<T>(url, signal, body, undefined, method),
   loadOrgExecutionPolicy: (signal: AbortSignal) =>
     request<OrganizationExecutionPolicyResponse>('/api/orchestration/v1/organization/execution-policy', signal),
   saveOrgExecutionPolicy: (value: Partial<OrganizationExecutionPolicy>) =>
@@ -1207,7 +1217,9 @@ const createPortalApi = (request: ReturnType<typeof scopedRequest>) => ({
       teams?: { teamId: string; name: string }[];
       nextCursorSeq: number | null;
     }>(
-      '/api/governance/v1/audit?' +
+      (auditTeam
+        ? '/api/governance/v1/teams/' + encodeURIComponent(auditTeam) + '/audit/events?'
+        : '/api/governance/v1/audit?') +
         new URLSearchParams({
           ...range,
           ...(includeSummary && cursorSeq === undefined ? { includeSummary: 'true' } : {}),
@@ -1221,7 +1233,7 @@ const createPortalApi = (request: ReturnType<typeof scopedRequest>) => ({
     );
     if (result.chainOrgId !== orgId) throw Error('审计查询范围不匹配');
     const items: GovernanceAuditEventView[] = result.items
-      .filter((e) => e.orgId === orgId)
+      .filter((e) => e.orgId === orgId && (!auditTeam || e.teamId === auditTeam))
       .map((e) => ({ ...e, chain, summaryText: e.action }));
     return {
       items,
@@ -1230,29 +1242,43 @@ const createPortalApi = (request: ReturnType<typeof scopedRequest>) => ({
       ...(chain === 'organization' && result.teams ? { teams: result.teams } : {}),
     };
   },
-  async downloadOrganizationAudit(orgId: string, format: 'csv' | 'json', filters?: AuditPageFilters) {
+  async downloadOrganizationAudit(
+    orgId: string,
+    format: 'csv' | 'json',
+    filters?: AuditPageFilters & { cursorSeq?: number },
+  ) {
     const result = await (orgId === PLATFORM_ORG_ID ? platformRequest : request)<{
       chainOrgId: string;
       content: string;
       recordCount: number;
       format: string;
-    }>('/api/governance/v1/audit/export', undefined, {
-      ...filters,
-      order: 'desc',
-      chain: orgId === PLATFORM_ORG_ID ? 'platform' : 'organization',
-      format,
-    });
+      hasMore?: boolean;
+      nextCursorSeq?: number | null;
+    }>(
+      auditTeam
+        ? '/api/governance/v1/teams/' + encodeURIComponent(auditTeam) + '/audit/export'
+        : '/api/governance/v1/audit/export',
+      undefined,
+      {
+        ...filters,
+        order: 'desc',
+        chain: orgId === PLATFORM_ORG_ID ? 'platform' : 'organization',
+        format,
+      },
+    );
     if (result.chainOrgId !== orgId || result.format !== format) throw Error('审计导出范围不匹配');
     const link = document.createElement('a');
     link.href = URL.createObjectURL(
       new Blob([result.content], { type: format === 'csv' ? 'text/csv;charset=utf-8' : 'application/json' }),
     );
-    link.download = (orgId === PLATFORM_ORG_ID ? 'platform' : 'organization') + '-audit.' + format;
+    link.download = (auditTeam ? 'team' : orgId === PLATFORM_ORG_ID ? 'platform' : 'organization') + '-audit.' + format;
     try {
       link.click();
     } finally {
       setTimeout(() => URL.revokeObjectURL(link.href), 1000);
     }
+    if (result.hasMore && result.nextCursorSeq)
+      return { count: result.recordCount, nextCursorSeq: result.nextCursorSeq };
     return result.recordCount;
   },
   about: (signal: AbortSignal) => request<AboutFasrunResponse>(identityAdmin + 'about', signal),
@@ -1262,14 +1288,16 @@ const createPortalApi = (request: ReturnType<typeof scopedRequest>) => ({
     cursor: string | null,
     signal: AbortSignal,
     query?: string,
+    filterAst?: string,
   ) {
     const params = new URLSearchParams({ summary: '1' });
+    if (filterAst) params.set('filterAst', filterAst);
     if (cursor) params.set('cursor', cursor);
     if (query) params.set('q', query);
     const page = await request<WorkPage>(works + '?' + params.toString(), signal);
     return {
       workList: workRows(session, member, page.items, []).workList,
-      workCursor: page.nextCursor ?? null,
+      workCursor: page.hasMore === false ? null : (page.nextCursor ?? null),
       workScopeVersion: page.scopeVersion,
     };
   },
@@ -2017,7 +2045,8 @@ export const workbenchApi = (session: Pick<PortalAuthSession, 'orgId' | 'teamId'
       'x-fasrun-workbench-team': session.teamId ?? 'all',
     }),
   );
-export const adminApi = (session: PortalAuthSession) => createPortalApi(configRequest(session));
+export const adminApi = (session: PortalAuthSession, auditTeam = session.teamId) =>
+  createPortalApi(configRequest(session), auditTeam);
 export type TenantData = Awaited<ReturnType<typeof portalApi.load>>;
 
 export function createAssistantClient(session: PortalAuthSession, surface: AssistantSurface, allSurfaces = false) {

@@ -258,6 +258,10 @@ it('opens organization settings separately and keeps platform and team navigatio
         '环境模板',
         '主动工作',
         '预算策略',
+        '变量与密钥库',
+        '通知路由与外发日志',
+        'AI 专职助手',
+        '配置迁移包',
         '审计日志',
         '安全水印',
         '邮件设置',
@@ -274,6 +278,10 @@ it('opens organization settings separately and keeps platform and team navigatio
         '执行策略',
         '主动工作',
         '预算策略',
+        '团队变量覆写',
+        '团队通知值班路由',
+        '团队 AI 助手知识绑定',
+        '团队审计日志',
       ],
     ].entries()) {
       if (index) act(() => el.querySelector<HTMLButtonElement>('[data-testid=config-trigger]')!.click());
@@ -315,6 +323,7 @@ it('opens organization settings separately and keeps platform and team navigatio
           ['执行管理', '执行策略'],
           ['主动管理', '主动工作'],
           ['预算管理', '预算策略'],
+          ['系统安全', '团队变量覆写', '团队通知值班路由', '团队 AI 助手知识绑定', '团队审计日志'],
         ]);
       }
     }
@@ -374,7 +383,7 @@ it('opens organization settings separately and keeps platform and team navigatio
         />,
       ),
     );
-    expect(el.querySelectorAll('.config-center [data-nav-item-id]')).toHaveLength(10);
+    expect(el.querySelectorAll('.config-center [data-nav-item-id]')).toHaveLength(14);
     expect(el.querySelector('[data-nav-item-id="governance.nav.admin.plugins"]')).toBeTruthy();
     expect(el.querySelector('.config-center')?.textContent).not.toContain('团队使用洞察');
     expect(el.querySelector('.tm-tree')?.textContent).not.toContain('全组织角色');
@@ -594,6 +603,8 @@ it('filters team settings, edits the active team and refreshes its scope label',
     expect(el.querySelector('[data-testid=config-skeleton]')).toBeNull();
     expect(el.querySelector('.team-config-tools small')?.textContent).toBe('灵控智能 / 核心研发组');
     const nav = () => Array.from(el.querySelectorAll('.team-config-nav [data-nav-item-id]'), (n) => n.textContent);
+    expect(el.querySelector('[data-testid^=page-admin-variables]')).toBeNull();
+    expect(el.textContent).not.toContain('通知渠道路由规则');
     expect(nav()).toContain('团队信息');
     act(() => el.querySelector<HTMLButtonElement>('[aria-label="全部展开"]')!.click());
     expect(el.querySelectorAll('.team-config-group[aria-expanded=false]')).toHaveLength(0);
@@ -700,6 +711,8 @@ it('edits organization details and timezone without the workbench team scope', a
     });
     expect(el.querySelector('[data-testid=config-skeleton]')).toBeNull();
     const id = el.querySelector<HTMLInputElement>('#org-id')!;
+    expect(el.querySelector('[data-testid^=page-admin-variables]')).toBeNull();
+    expect(el.textContent).not.toContain('通知渠道路由规则');
     expect(id.readOnly).toBe(true);
     expect(id.value).toBe(org.orgId);
     const field = el.querySelector<HTMLInputElement>('#org-name')!;
@@ -1241,6 +1254,94 @@ it('refreshes release impact after registering a candidate, clears the old page 
       'POST ' + urlBase + '/send',
       'GET ' + urlBase + '/reports',
     ]);
+  } finally {
+    act(() => root.unmount());
+    el.remove();
+    vi.unstubAllGlobals();
+  }
+});
+
+it.each([
+  'variables',
+  'notifications',
+  'ai-employees',
+  'config-migration',
+  'team/variables',
+  'team/notifications',
+  'team/ai-employees',
+  'team/audit',
+  'audit',
+  'auditor',
+])('loads independent configuration page %s with only its selected scope', async (page) => {
+  const auditor = page === 'auditor';
+  if (auditor) page = 'team/audit';
+  const team = page.startsWith('team/');
+  const managed = auditor
+    ? { ...org, orgRoles: ['org_auditor'] as const, teams: [{ ...org.teams[0], roles: ['org_auditor'] as const }] }
+    : { ...org, orgRoles: ['org_admin'] as const };
+  const user = {
+    ...session,
+    apiBacked: true,
+    scopes: {
+      ...session.scopes,
+      adminScopes: [managed],
+      workbenchScopes: [auditor ? { ...managed, teams: [] } : managed],
+    },
+  };
+  const el = document.createElement('div');
+  document.body.appendChild(el);
+  const root = createRoot(el);
+  const calls: { url: string; headers: Headers }[] = [];
+  vi.stubGlobal('fetch', (url: string, init?: RequestInit) => {
+    calls.push({ url, headers: new Headers(init?.headers) });
+    const reply = (value: unknown) => Promise.resolve(new Response(JSON.stringify(value)));
+    if (url.endsWith('/scopes')) return reply(user.scopes);
+    if (url.endsWith('/profile')) return reply({ member: { orgId: org.orgId, name: user.user.name } });
+    if (url.includes('/permissions'))
+      return reply({
+        orgId: org.orgId,
+        memberId: org.memberId,
+        effective: {
+          permissions: ['audit.view', 'integration.manage', 'member.manage', 'work.view'].map((permission) => ({
+            permission,
+            allowed: true,
+          })),
+        },
+      });
+    if (url.includes('/audit')) return reply({ items: [], chainOrgId: org.orgId, nextCursorSeq: null });
+    return reply({ items: [] });
+  });
+  try {
+    await act(async () => {
+      await Promise.resolve();
+      root.render(<PortalWorkbenchApp initialPath={'/admin/' + page} authSession={user} />);
+    });
+    const content = el.querySelector('[data-testid="page-admin-' + page.split('/').at(-1) + '"]');
+    expect(content, el.querySelector('.config-content')?.textContent ?? '').toBeTruthy();
+    if (page.endsWith('audit')) {
+      const url = team ? '/api/governance/v1/teams/team-a/audit/events?' : '/api/governance/v1/audit?';
+      expect(calls.some((c) => c.url.startsWith(url))).toBe(true);
+      if (auditor) {
+        expect(calls.find((c) => c.url.startsWith(url))?.headers.get('x-fasrun-surface')).toBe('org-admin');
+        expect(el.querySelectorAll('.config-center [data-nav-item-id]')).toHaveLength(1);
+      }
+      if (team) {
+        expect(content?.textContent).toContain('团队审计日志');
+        expect(content?.querySelector('[aria-label="所属团队"]')).toBeNull();
+        expect(content?.textContent).not.toContain('域事件死信队列');
+      } else {
+        await act(async () => {
+          await Promise.resolve();
+          Array.from(content!.querySelectorAll('button'))
+            .find((node) => node.textContent === '域事件死信队列')!
+            .click();
+        });
+        const event = calls.find((c) => c.url.includes('/domain-events/dead-letters'));
+        expect(event?.headers.get('x-fasrun-surface')).toBe('org-admin');
+        expect(event?.headers.has('x-fasrun-admin-team-id')).toBe(false);
+        expect(event?.headers.has('x-fasrun-team-id')).toBe(false);
+      }
+    }
   } finally {
     act(() => root.unmount());
     el.remove();

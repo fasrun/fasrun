@@ -261,6 +261,44 @@ export function registerConnectExtensibilityRoutes(
       },
     );
 
+    for (const method of ['DELETE', 'POST'] as const) {
+      const remove = method === 'DELETE';
+      server.route({
+        method,
+        url: prefix + '/webhook-subscriptions/:id' + (remove ? '' : '/deliveries/:deliveryId/retry'),
+        config: {
+          fasrunAuth: {
+            permission: 'integration.manage',
+            scopeMode: 'organization',
+            summary: remove ? 'Delete subscription and delivery history' : 'Retry failed webhook delivery',
+            risk: { readOnly: false, destructive: remove, idempotent: remove },
+          },
+        },
+        async handler(req, reply) {
+          const p = req.fasrunPrincipal;
+          if (!p || p.serviceScope) return reply.code(403).send();
+          const { id, deliveryId } = req.params as { id: string; deliveryId: string };
+          const context = {
+            orgId: p.orgId,
+            subscriptionId: id,
+            actorId: p.memberId ?? p.principalId,
+            requestId: req.id,
+          };
+          try {
+            if (remove) {
+              if (!webhookService.deleteSubscription) return reply.code(503).send();
+              await webhookService.deleteSubscription(context);
+              return { deleted: true };
+            }
+            if (!(await webhookService.retryDelivery?.({ ...context, deliveryId })))
+              return reply.code(503).send({ status: 503 });
+            return { delivered: true };
+          } catch (error) {
+            return sendError(reply, error);
+          }
+        },
+      });
+    }
     server.post(
       `${prefix}/webhook-subscriptions/dispatch`,
       {

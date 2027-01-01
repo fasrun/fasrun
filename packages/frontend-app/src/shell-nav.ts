@@ -102,6 +102,10 @@ const items: readonly [string, string, keyof typeof icons | ReturnType<typeof sh
   ['/admin/proactive', '主动管理', shellIcon('inbox')],
   ['/admin/budgets', '预算管理', shellIcon('coin')],
   ['/admin/merge-rules', '自动化管理', shellIcon('gitMerge')],
+  ['/admin/variables', '系统安全', 'Settings'],
+  ['/admin/notifications', '系统安全', 'Settings'],
+  ['/admin/ai-employees', '系统安全', 'Settings'],
+  ['/admin/config-migration', '系统安全', 'Settings'],
   ['/admin/audit', '系统安全', shellIcon('activity')],
   ['/admin/watermark', '系统安全', shellIcon('shieldCheck')],
   ['/admin/mail', '系统设置', 'Settings'],
@@ -150,6 +154,10 @@ const anchors: Record<string, string> = { 库: 'library', 洞察: 'insights', �
 /** Presentation only. Call after registry permission filtering. */
 export function groupShellNav(visible: readonly NavItemExtension[], team = false) {
   const teamLabels: Record<string, string> = {
+    '/admin/variables': '团队变量覆写',
+    '/admin/notifications': '团队通知值班路由',
+    '/admin/ai-employees': '团队 AI 助手知识绑定',
+    '/admin/audit': '团队审计日志',
     '/admin/security-policies': '安全边界',
     '/admin/merge-rules': '风险分级合并',
     '/admin/members': '成员管理',

@@ -3092,9 +3092,11 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
       )
         return false;
       const actor = p.memberId ?? p.principalId;
-      const orgAuditor = (await rbacRepo.listActiveRoleAssignments(p.orgId, actor)).some(
-        (r) => r.scopeType === 'organization' && r.scopeRefId === p.orgId && r.roleCode === 'org_auditor',
-      );
+      const orgRoles = (await rbacRepo.listActiveRoleAssignments(p.orgId, actor))
+        .filter((r) => r.scopeType === 'organization' && r.scopeRefId === p.orgId)
+        .map((r) => r.roleCode);
+      if (orgRoles.includes('org_admin')) return true;
+      const orgAuditor = orgRoles.includes('org_auditor');
       if (orgAuditor) return allowedInScope(req, 'audit.view', null);
       if (!(await resolveMemberTeams(p.orgId, actor)).includes(team)) return false;
       return (

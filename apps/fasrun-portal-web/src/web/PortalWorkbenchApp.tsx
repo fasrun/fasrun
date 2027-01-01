@@ -1,6 +1,6 @@
 import { VariableLibrary } from '@fasrun/plugin-connect-web';
 import { ConfigBundlePanel } from '@fasrun/plugin-governance-web';
-import { NotificationRoutingPanel } from '@fasrun/plugin-identity-web';
+import { DeliveryFailures, NotificationRoutingPanel } from '@fasrun/plugin-identity-web';
 import { AssistantPersonaSettings } from './AssistantPersonaSettings.js';
 import { executionRedirect } from '../execution-redirect.js';
 import { workTracePath } from '@fasrun/plugin-orchestration-web';
@@ -46,6 +46,7 @@ import { useShell } from './shell/use-shell.js';
 import { ProfileCenter, useNotificationNavigation } from './shell/ProfileCenter.js';
 import { NotificationDrawer, QuotaDrawer } from './shell/details.js';
 import {
+  SafeFilterBar,
   AppShellContext,
   ScopeModelContext,
   type AppShell,
@@ -535,11 +536,21 @@ function Workspace({
   const platformAdmin = center.surface === 'platform-admin';
   const standalone = center.purePlatform && admin;
   const currentPath = center.route.replace('/admin/team/', '/admin/');
+  // Audit metadata does not authorize a workbench or a general team session.
+  const auditOnly =
+    teamAdmin &&
+    !!center.team &&
+    center.roles.includes('org_auditor') &&
+    !center.team.roles.some((role) => role !== 'org_auditor') &&
+    !center.session?.scopes.workbenchScopes.some(
+      (o) => o.orgId === center.orgId && o.teams.some((t) => t.teamId === center.team?.teamId),
+    );
   const tenantAdmin =
     live && admin && !platformAdmin && center.valid && !center.chooseTeam && !center.operatorDirectory;
   // Team information has a scoped endpoint and needs no dispatch, trace or directory data.
   const adminSession =
     tenantAdmin &&
+    !auditOnly &&
     ![
       '/admin/info',
       '/admin/user-groups',
@@ -1962,11 +1973,17 @@ function Workspace({
   };
   const navPermissions = navigationPermissions(effective, center.roles, teamAdmin);
   if (
-    teamAdmin ||
     (platformAdmin && (!center.roles.includes('platform_auditor') || center.roles.includes('platform_admin'))) ||
     (admin && !platformAdmin && center.roles.includes('platform_auditor'))
   )
     navPermissions.delete('audit.view');
+  const allowEventRetry =
+    center.roles.includes('org_admin') ||
+    navPermissions.has('organization.manage') ||
+    navPermissions.has('automation.manage');
+  const allowSharedViews =
+    center.roles.includes('org_admin') ||
+    (teamAdmin && (navPermissions.has('automation.manage') || navPermissions.has('team.manage')));
   const adminRef = useRef(bindings);
   adminRef.current = bindings;
   const operationalRef = useRef(runtimeSource);
@@ -2025,7 +2042,15 @@ function Workspace({
   useScopeSync(dataOrgId, live && !platformAdmin && !!pageSession, () => refreshScopeData(true));
   // Scope-only pages deliberately skip the wider admin data loader.
   const settingsApi = useMemo(() => (center.session ? adminApi(center.session) : portalApi), [center.session]);
-  const configApi = useMemo(() => (adminSession ? adminApi(adminSession) : portalApi), [adminSession]);
+  const configApi = useMemo(
+    () =>
+      auditOnly && center.session
+        ? adminApi({ ...center.session, teamId: null }, center.team?.teamId)
+        : adminSession
+          ? adminApi(adminSession)
+          : portalApi,
+    [adminSession, auditOnly, center.session, center.team],
+  );
   const directoryOrgId = live ? pageSession?.orgId : undefined;
   const directoryTeamId = pageSession?.teamId ?? null;
   const directoryClient = useMemo(
@@ -2446,12 +2471,66 @@ function Workspace({
       },
     });
 
+    const team = teamAdmin ? center.team?.teamId : undefined;
+    const independent = [
+      [
+        'variables',
+        team ? '团队变量覆写' : '变量与密钥库',
+        'variables.view',
+        <VariableLibrary api={settingsApi} {...(team ? { team } : {})} />,
+      ],
+      [
+        'ai-employees',
+        team ? '团队 AI 助手知识绑定' : 'AI 专职助手',
+        'personas.view',
+        <AssistantPersonaSettings scope={team ?? 'organization'} api={settingsApi} />,
+      ],
+      ['config-migration', '配置迁移包', 'migration.view', <ConfigBundlePanel api={settingsApi} />],
+      [
+        'notifications',
+        team ? '团队通知值班路由' : '通知路由与外发日志',
+        'routing.view',
+        directoryApi && (
+          <>
+            <NotificationRoutingPanel api={directoryApi} {...(team ? { team } : {})} />
+            {!team &&
+              (['email', 'feishu'] as const).map((channel) => (
+                <section key={channel}>
+                  <h3>{channel === 'email' ? '邮件' : '飞书'}</h3>
+                  <DeliveryFailures api={directoryApi} channel={channel} />
+                </section>
+              ))}
+          </>
+        ),
+      ],
+    ] as const;
     const portalCorePlugin = createFrontendPlugin({
       id: 'fasrun.portal.core',
       displayName: 'Fasrun 帆驭门户内置扩展',
       version: '0.1.0',
       isBuiltIn: true,
       extensions: [
+        ...independent.flatMap(([slug, title, permission, content]) => {
+          const base = { surface: 'admin' as const, path: '/admin/' + slug, requiredPermissions: [permission] };
+          return [
+            createNavItemExtension({ ...base, id: 'portal.nav.' + slug, group: 'main', label: title, order: 58 }),
+            createPageExtension({
+              ...base,
+              id: 'portal.page.' + slug,
+              title,
+              render: () => (
+                <section
+                  key={[center.orgId, team, slug].join('/')}
+                  data-testid={'page-admin-' + slug}
+                  className="org-settings fr-panel-stack"
+                >
+                  {(!live || (slug !== 'variables' && slug !== 'config-migration')) && <h2>{title}</h2>}
+                  {live ? content : <p>请登录后管理此配置。</p>}
+                </section>
+              ),
+            }),
+          ];
+        }),
         createNavItemExtension({
           id: 'portal.nav.specimen',
           surface: 'workbench',
@@ -2485,6 +2564,26 @@ function Workspace({
         ? {
             getAuditProps: () => ({
               notify,
+              ...(live && !platformAdmin
+                ? {
+                    ...(team
+                      ? { lockedTeam: team }
+                      : {
+                          eventRequest: configApi.operations,
+                          canRetryEvents: allowEventRetry,
+                        }),
+                    renderViews: (selected, apply) => (
+                      <SafeFilterBar
+                        target="audit"
+                        teamId={auditOnly ? undefined : team || selected}
+                        lockedTeam={!!team}
+                        canShare={!!(team || selected) && allowSharedViews}
+                        request={configApi.operations}
+                        onApply={(ast) => apply(ast ? JSON.stringify(ast) : '')}
+                      />
+                    ),
+                  }
+                : {}),
               ...auditRequests,
               orgId: pageSession.orgId,
               teams: pageSession.scopes.adminScopes.find((o) => o.orgId === pageSession.orgId)?.teams ?? [],
@@ -2571,7 +2670,11 @@ function Workspace({
     const connectPlugin = createConnectWebPlugin(
       pageSession
         ? {
-            getIntegrationsProps: () => adminRef.current.integration ?? { integrations: [] },
+            getIntegrationsProps: () => ({
+              ...(adminRef.current.integration ?? { integrations: [] }),
+              webhookRequest: configApi.operations,
+              webhookScope: pageSession.orgId,
+            }),
             getAccessProps: () => adminRef.current.access ?? { mcpClients: [] },
           }
         : {},
@@ -2602,7 +2705,10 @@ function Workspace({
     authSession,
     pageSession,
     refreshScopeData,
+    settingsApi,
     directoryClient,
+    allowEventRetry,
+    allowSharedViews,
     displayScope?.timezone,
     configApi,
     center,
@@ -2641,6 +2747,7 @@ function Workspace({
           .getVisibleNavItems('admin', navPermissions)
           .filter(
             (item) =>
+              (!auditOnly || item.path === '/admin/audit') &&
               (item.path !== '/admin/proactive-governance' || center.roles.includes('org_admin')) &&
               (teamAdmin ? teamPages : orgPages).includes(item.path.slice(7)),
           );
@@ -3187,43 +3294,7 @@ function Workspace({
           </Button>
         </section>
       ) : (
-        <>
-          {resolution.page.render(ctx)}
-          {live && !teamAdmin && currentPath === '/admin/organization' && effective.has('integration.manage') && (
-            <VariableLibrary key={center.orgId} api={settingsApi} />
-          )}
-          {live && !teamAdmin && currentPath === '/admin/organization' && center.roles.includes('org_admin') && (
-            <ConfigBundlePanel key={'bundle-' + center.orgId} api={settingsApi} />
-          )}
-          {live &&
-            teamAdmin &&
-            currentPath === '/admin/info' &&
-            center.team &&
-            center.roles.some((role) => role === 'org_admin' || role === 'team_lead') && (
-              <>
-                <VariableLibrary key={center.team.teamId} api={settingsApi} team={center.team.teamId} />
-                {directoryClient && (
-                  <NotificationRoutingPanel
-                    key={'routing-' + center.team.teamId}
-                    api={directoryClient}
-                    team={center.team.teamId}
-                  />
-                )}
-              </>
-            )}
-          {live &&
-            ((!teamAdmin && currentPath === '/admin/organization' && center.roles.includes('org_admin')) ||
-              (teamAdmin &&
-                currentPath === '/admin/info' &&
-                center.team &&
-                center.roles.some((role) => role === 'org_admin' || role === 'team_lead'))) && (
-              <AssistantPersonaSettings
-                key={center.team?.teamId ?? orgId}
-                scope={teamAdmin ? center.team!.teamId : 'organization'}
-                api={settingsApi}
-              />
-            )}
-        </>
+        resolution.page.render(ctx)
       )}
     </ConfigCenterLayout>
   ) : null;

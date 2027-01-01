@@ -278,6 +278,19 @@ export interface WebhookSubscriptionService {
     readonly actorId: string;
     readonly requestId: string;
   }): Promise<WebhookSubscriptionRecord>;
+  deleteSubscription?(input: {
+    orgId: string;
+    subscriptionId: string;
+    actorId: string;
+    requestId: string;
+  }): Promise<void>;
+  retryDelivery?(input: {
+    orgId: string;
+    subscriptionId: string;
+    deliveryId: string;
+    actorId: string;
+    requestId: string;
+  }): Promise<boolean>;
   disableSubscription(input: {
     readonly orgId: string;
     readonly subscriptionId: string;

@@ -1,3 +1,4 @@
+import { SafeFilterBar } from '@fasrun/frontend-app';
 import { governanceShortcuts } from './config-window.js';
 import {
   quickPreferences,
@@ -120,16 +121,24 @@ function useWorkSearch(
   portalApi: ExecutionScope['api'],
 ) {
   const [query, setQuery] = useState('');
+  const [view, setView] = useState<{ scope: string; ast: string }>();
+  const scopeKey = JSON.stringify([session.orgId, session.teamId, session.user.memberId]);
+  const filterAst = view?.scope === scopeKey ? view.ast : '';
+  const setFilter = (ast: string) => setView({ scope: scopeKey, ast });
+
   const [result, setResult] = useState<{
     data: TenantData;
     query: string;
+    filterAst: string;
     items: Work[];
     next: string | null;
     signal: AbortSignal;
     loading?: boolean;
   }>();
-  const enabled = path === '/works' && !!query && !!data.workCursor && data.permissions.has('work.view');
-  const current = enabled && result?.data === data && result.query === query ? result : undefined;
+  const enabled =
+    path === '/works' && (!!filterAst || (!!query && !!data.workCursor)) && data.permissions.has('work.view');
+  const current =
+    enabled && result?.data === data && result.query === query && result.filterAst === filterAst ? result : undefined;
   useEffect(() => {
     if (!enabled) {
       setResult(undefined);
@@ -139,14 +148,14 @@ function useWorkSearch(
     const { signal } = controller;
     const timer = setTimeout(() => {
       void portalApi
-        .moreWorks(session, data.member, null, signal, query)
+        .moreWorks(session, data.member, null, signal, query, filterAst)
         .then((page) => {
           if (signal.aborted) return;
           if (page.workScopeVersion !== data.workScopeVersion) {
             setResult(undefined);
             return;
           }
-          setResult({ data, query, items: page.workList, next: page.workCursor, signal });
+          setResult({ data, query, filterAst, items: page.workList, next: page.workCursor, signal });
         })
         .catch(() => {
           if (!signal.aborted) notify?.('搜索工作失败，请刷新后重试。', 'error');
@@ -156,13 +165,13 @@ function useWorkSearch(
       clearTimeout(timer);
       controller.abort();
     };
-  }, [enabled, session, data, query, notify]);
+  }, [enabled, session, data, query, notify, filterAst, portalApi]);
   async function moreMatches() {
     if (!current?.next || current.loading || current.signal.aborted) return;
     const { signal, next } = current;
     setResult({ ...current, loading: true });
     try {
-      const page = await portalApi.moreWorks(session, data.member, next, signal, query);
+      const page = await portalApi.moreWorks(session, data.member, next, signal, query, filterAst);
       if (signal.aborted) return;
       if (page.workScopeVersion !== data.workScopeVersion) {
         setResult(undefined);
@@ -176,13 +185,16 @@ function useWorkSearch(
     }
   }
   const works = useMemo(() => {
+    if (filterAst) return current?.items ?? [];
     if (!current) return data.workList;
     const unique = new Map(data.workList.map((row) => [row.id, row]));
     for (const item of current.items) unique.set(item.id, item);
     return [...unique.values()];
-  }, [current, data.workList]);
+  }, [current, data.workList, filterAst]);
   return {
     works,
+    filterAst,
+    setFilter,
     setQuery,
     loadMore: enabled ? (current?.next ? moreMatches : undefined) : data.workCursor ? loadMoreWorks : undefined,
   };
@@ -334,7 +346,14 @@ export function TenantWorks({
     const text = todos.find((t) => t.workId === id && t.gateId === 'intake:' + id)?.decisionCard.blockingReason?.trim();
     return text === '请确认工作目标与受理信息。' ? undefined : text;
   }
-  const { works, setQuery, loadMore } = useWorkSearch(data, session, path, loadMoreWorks, notify, portalApi);
+  const { works, setQuery, loadMore, filterAst, setFilter } = useWorkSearch(
+    data,
+    scope.session,
+    path,
+    loadMoreWorks,
+    notify,
+    portalApi,
+  );
   const detailId = path === '/works/detail' ? workId : null;
   const listed = detailId ? data.workList.find((w) => w.id === detailId || w.workKey === detailId) : undefined;
   const [lookup, setLookup] = useState<{ id: string; item?: Work }>();
@@ -1145,6 +1164,16 @@ export function TenantWorks({
           </>
         ) : (
           <WorkListPage
+            scanning={!!filterAst}
+            viewFilter={
+              <SafeFilterBar
+                target="works"
+                teamId={scope.session.teamId ?? undefined}
+                request={portalApi.operations}
+                canShare={data.permissions.has('automation.manage') || data.permissions.has('team.manage')}
+                onApply={(ast) => setFilter(ast ? JSON.stringify(ast) : '')}
+              />
+            }
             teamFilter={scope.filter}
             governanceForTeam={governanceForTeam}
             destinationRevision={destinationRevision}

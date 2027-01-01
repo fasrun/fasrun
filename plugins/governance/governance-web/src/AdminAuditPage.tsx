@@ -1,4 +1,6 @@
 // C7 Audit Logs Page: Separate organization and platform chains, hash-chain verification, search & audited sanitized CSV/JSON export (SF-8 T011, D-9, R-governance-003, TC-UI-006).
+import { TabBar } from '@fasrun/ui';
+import { DomainEvents, type EventRequest } from './DomainEvents.js';
 import { useMemo, useState, useEffect, useRef } from 'react';
 import {
   auditActionLabel,
@@ -41,6 +43,7 @@ import { XINGHE_AUDIT_EVENTS } from './xinghe-governance-data.js';
 import { auditActorLabel, AuditConditions, defaultConditions, matchesConditions } from './AuditConditions.js';
 
 export type AuditPageFilters = {
+  filterAst?: string;
   from: string;
   to: string;
   category?: AuditCategory;
@@ -113,6 +116,11 @@ function detail(row: GovernanceAuditEventView, ...keys: string[]) {
   return '';
 }
 export interface AdminAuditPageProps {
+  readonly lockedTeam?: string;
+  readonly eventRequest?: EventRequest;
+  readonly canRetryEvents?: boolean;
+  readonly renderViews?: (selected: string, apply: (value: string) => void) => React.ReactNode;
+
   readonly teams?: readonly Team[];
   readonly onNavigate?: (path: string) => void;
   readonly canNavigate?: (path: string) => boolean;
@@ -128,7 +136,10 @@ export interface AdminAuditPageProps {
     signal: AbortSignal,
     cursorSeq?: number,
   ) => Promise<{ items: Row[]; nextCursorSeq: number | null; summary?: AuditSummary; teams?: Team[] }>;
-  readonly downloadOrganizationAudit?: (format: AuditExportFormat, filters: AuditPageFilters) => Promise<number>;
+  readonly downloadOrganizationAudit?: (
+    format: AuditExportFormat,
+    filters: AuditPageFilters & { cursorSeq?: number },
+  ) => Promise<number | { count: number; nextCursorSeq: number }>;
   readonly notify?: (message: string, tone: 'success' | 'error') => void;
   readonly onExportAudit?: (format: AuditExportFormat, chain: 'organization' | 'platform', count: number) => void;
 }
@@ -160,7 +171,8 @@ function verifyChainIntegrity(
 
 export function AdminAuditPage(props: AdminAuditPageProps) {
   // Never render previous-chain data while the next scope is loading.
-  const scope = (props.platformOnly ? 'platform/' : 'organization/') + (props.orgId ?? '');
+  const scope =
+    (props.platformOnly ? 'platform/' : 'organization/') + (props.orgId ?? '') + '/' + (props.lockedTeam ?? '');
   return <AuditChainPage key={scope} {...props} />;
 }
 
@@ -171,6 +183,10 @@ function AuditChainPage({
   canNavigate,
   events: initialEvents,
   platformOnly = false,
+  lockedTeam,
+  eventRequest,
+  canRetryEvents,
+  renderViews,
   currentActorDisplay = '审计查看人',
   notify,
   onExportAudit,
@@ -193,7 +209,9 @@ function AuditChainPage({
         : new Date(),
     ),
   );
-  const [teamId, setTeam] = useState('');
+  const [teamId, setTeam] = useState(lockedTeam ?? '');
+  const [filterAst, setAst] = useState(''),
+    [tab, switchTab] = useState('events');
   const [category, setCategory] = useState<AuditCategory>();
   const [resource, setResource] = useState<AuditResource>();
   const [search, setSearch] = useState('');
@@ -242,14 +260,17 @@ function AuditChainPage({
             ...(keyword.trim() ? { q: keyword.trim() } : {}),
             ...(category ? { category } : {}),
             ...(resource ? { resource } : {}),
+            ...(filterAst ? { filterAst } : {}),
             ...(!platformOnly && teamId ? { teamId } : {}),
             ...(active.length ? { conditions: active } : {}),
           }
         : undefined,
-    [range, valid, active, keyword, category, resource, platformOnly, teamId],
+    [range, valid, active, keyword, category, resource, platformOnly, teamId, filterAst],
   );
   useEffect(() => {
     show(undefined);
+    setReceipt('');
+    continueAt(undefined);
     inspect(undefined);
     setSummary(undefined);
     fail(false);
@@ -362,7 +383,7 @@ function AuditChainPage({
   const days = useMemo(() => groupDays(filteredEvents), [filteredEvents]);
   function checkBottom() {
     const node = list.current;
-    if (!node || !node.clientHeight || loading || failure) return;
+    if (filterAst || !node || !node.clientHeight || loading || failure) return;
     if (node.scrollHeight - node.scrollTop - node.clientHeight <= 120) loadMore.current?.();
   }
   useEffect(() => {
@@ -372,7 +393,7 @@ function AuditChainPage({
     const observer = new ResizeObserver(checkBottom);
     observer.observe(list.current);
     return () => observer.disconnect();
-  }, [filteredEvents, loading, failure]);
+  }, [filteredEvents, loading, failure, filterAst]);
 
   const verifying = useRef<AbortController | null>(null);
   const [verifyStatus, status] = useState<'idle' | 'pending'>('idle');
@@ -415,13 +436,27 @@ function AuditChainPage({
 
   const [downloading, setDownloading] = useState(false);
   const [receipt, setReceipt] = useState('');
-  const handleExport = (format: AuditExportFormat) => {
+  const [continuation, continueAt] = useState<{
+    format: AuditExportFormat;
+    filters: AuditPageFilters;
+    cursor: number;
+  }>();
+  const handleExport = (format: AuditExportFormat, cursorSeq?: number) => {
     if (downloadOrganizationAudit) {
       if (downloading || !filters) return;
       setDownloading(true);
       setReceipt('');
-      void downloadOrganizationAudit(format, filters)
-        .then((count) => setReceipt('已导出 ' + String(count) + (platformOnly ? ' 条平台审计日志' : ' 条组织审计日志')))
+      void downloadOrganizationAudit(format, cursorSeq ? { ...filters, cursorSeq } : filters)
+        .then((result) => {
+          const count = typeof result === 'number' ? result : result.count;
+          continueAt(typeof result === 'number' ? undefined : { format, filters, cursor: result.nextCursorSeq });
+          setReceipt(
+            '已导出 ' +
+              String(count) +
+              (platformOnly ? ' 条平台审计日志' : lockedTeam ? ' 条团队审计日志' : ' 条组织审计日志') +
+              (typeof result === 'number' ? '' : '，还有数据尚未扫描。'),
+          );
+        })
         .catch(() => setReceipt('导出失败，请检查权限后重试'))
         .finally(() => setDownloading(false));
       return;
@@ -494,15 +529,37 @@ function AuditChainPage({
       notify?.('复制失败，请检查剪贴板权限。', 'error');
     }
   }
+  const showQueue = eventRequest && !platformOnly && !lockedTeam;
+  const tabs = showQueue && (
+    <TabBar
+      label="组织审计"
+      activeKey={tab}
+      onSelect={switchTab}
+      tabs={[
+        { key: 'events', label: '审计日志' },
+        { key: 'queue', label: '域事件死信队列' },
+      ]}
+    />
+  );
+  if (showQueue && tab === 'queue')
+    return (
+      <section data-testid="page-admin-audit" className="fr-panel-stack">
+        {tabs}
+        <DomainEvents request={eventRequest} retry={!!canRetryEvents} />
+      </section>
+    );
   return (
     <div data-testid="page-admin-audit" className="org-settings audit-page">
+      {tabs}{' '}
       <header className="audit-head">
         <div>
-          <h2>{platformOnly ? '平台审计日志' : '审计日志'}</h2>
+          <h2>{platformOnly ? '平台审计日志' : lockedTeam ? '团队审计日志' : '审计日志'}</h2>
           <p>
             {platformOnly
               ? '平台审计链 · 仅平台审计员只读查看、校验与脱敏导出。不包含租户业务内容。'
-              : '记录组织内用户操作、执行事件、权限身份、配置插件与评审同步的不可篡改哈希链。'}
+              : lockedTeam
+                ? '仅展示当前团队在组织审计链中的记录，导出内容已脱敏。'
+                : '记录组织内用户操作、执行事件、权限身份、配置插件与评审同步的不可篡改哈希链。'}
           </p>
         </div>
         <div className="audit-tools">
@@ -524,13 +581,15 @@ function AuditChainPage({
             </Select>
           </div>
           {windowSize === 'custom' && <DateRangePicker value={range} onValueChange={dates} />}
-          <Button
-            data-testid="c7-verify-chain-btn"
-            disabled={verifyStatus === 'pending' || (!!remote && !verifyOrganizationAudit)}
-            onClick={handleVerifyHashChain}
-          >
-            {verifyStatus === 'pending' ? '正在校验…' : '校验哈希链'}
-          </Button>
+          {!lockedTeam && (
+            <Button
+              data-testid="c7-verify-chain-btn"
+              disabled={verifyStatus === 'pending' || (!!remote && !verifyOrganizationAudit)}
+              onClick={handleVerifyHashChain}
+            >
+              {verifyStatus === 'pending' ? '正在校验…' : '校验哈希链'}
+            </Button>
+          )}
           <Button
             startIcon={<RefreshCw />}
             onClick={() => {
@@ -582,6 +641,7 @@ function AuditChainPage({
           );
         })}
       </section>
+      {!platformOnly && renderViews?.(teamId, setAst)}{' '}
       <section className="audit-filters" aria-label="快捷筛选">
         <div>
           <div className="audit-chips" role="group" aria-label="类型筛选">
@@ -603,9 +663,16 @@ function AuditChainPage({
               value={search}
               onChange={(e) => setSearch(e.target.value)}
             />
-            {!platformOnly && (
+            {!platformOnly && !lockedTeam && (
               <div className="audit-team">
-                <Select aria-label="所属团队" value={teamId} onValueChange={setTeam}>
+                <Select
+                  aria-label="所属团队"
+                  value={teamId}
+                  onValueChange={(value) => {
+                    setAst('');
+                    setTeam(value);
+                  }}
+                >
                   <option value="">全部团队</option>
                   {choices.map((team) => (
                     <option key={team.teamId} value={team.teamId}>
@@ -643,6 +710,9 @@ function AuditChainPage({
         />
       )}
       {!valid && <Alert>请填写有效的起止日期。</Alert>}
+      {continuation && continuation.filters === filters && !downloading && (
+        <Button onClick={() => handleExport(continuation.format, continuation.cursor)}>继续导出下一批</Button>
+      )}{' '}
       {(downloading || receipt) && <p role="status">{downloading ? '正在导出…' : receipt}</p>}
       {exportPreview && (
         <Card
@@ -774,6 +844,9 @@ function AuditChainPage({
             })}
           </section>
         ))}
+        {filterAst && !failure && !loading && loadMore.current && (
+          <Button onClick={() => loadMore.current?.()}>已扫描一批数据，继续加载更多匹配</Button>
+        )}{' '}
         {failure ? (
           <div role="alert" className="audit-load">
             日志加载失败 <Button onClick={() => loadMore.current?.()}>重试</Button>

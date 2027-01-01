@@ -46,3 +46,4 @@ export { InviteAcceptPage } from './InviteAcceptPage.js';
 
 export { TimezoneSelect } from './TimezoneSelect.js';
 export * from './NotificationRoutingPanel.js';
+export { DeliveryFailures } from './OrganizationAccounts.js';

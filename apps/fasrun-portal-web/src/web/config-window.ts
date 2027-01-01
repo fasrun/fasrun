@@ -40,6 +40,10 @@ export function sameAdminAccess(previous: PortalAuthSession, current: PortalAuth
 
 const teamOnly = ['execution-policy', 'proactive', 'merge-rules'];
 export const teamPages = [
+  'variables',
+  'notifications',
+  'ai-employees',
+  'audit',
   'info',
   'plugins',
   'permissions',
@@ -50,6 +54,10 @@ export const teamPages = [
   'budgets',
 ];
 export const orgPages = [
+  'variables',
+  'notifications',
+  'ai-employees',
+  'config-migration',
   'execution-governance',
   'organization',
   'roles',
@@ -81,6 +89,12 @@ export function orgStart(roles: readonly BuiltInRoleCode[]) {
   return '/admin/members';
 }
 function teamStart(roles: readonly BuiltInRoleCode[]) {
+  if (
+    !roles.includes('org_admin') &&
+    !roles.includes('team_lead') &&
+    (roles.includes('org_auditor') || roles.includes('security_admin'))
+  )
+    return '/admin/team/audit';
   if (
     roles.includes('org_admin') ||
     roles.includes('team_lead') ||
@@ -283,6 +297,13 @@ export function navigationPermissions(grants: Iterable<string>, roles: readonly 
     keys.has('plugin.request')
   )
     keys.add('plugin.view');
+  const orgAdmin = roles.includes('org_admin');
+  const teamAdmin = team && (orgAdmin || roles.includes('team_lead'));
+  if (teamAdmin || (!team && keys.has('integration.manage'))) keys.add('variables.view');
+  if (teamAdmin || (!team && orgAdmin)) keys.add('personas.view');
+  if (keys.has('personas.view') || (!team && keys.has('organization.manage'))) keys.add('routing.view');
+  if (!team && orgAdmin) keys.add('migration.view');
+  if (team && (teamAdmin || keys.has('team.manage') || roles.includes('org_auditor'))) keys.add('audit.view');
   if (keys.has('env_template.manage') || keys.has('member.manage')) keys.add('env_template.view');
   return keys;
 }

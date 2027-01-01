@@ -102,6 +102,20 @@ describe('Scope switcher, per-request withOrg isolation, and B20 About Fasrun (R
       createdBy: 'system:test',
     });
 
+    const auditMember = await directoryRepo.createMember({
+      orgId: orgA.id,
+      name: '组织审计员',
+      email: 'audit@orga.test',
+      createdBy: 'system:test',
+    });
+    await rbacRepo.insertRoleAssignment({
+      orgId: orgA.id,
+      memberId: auditMember.id,
+      roleCode: 'org_auditor',
+      scopeType: 'organization',
+      scopeRefId: orgA.id,
+      createdBy: 'system:test',
+    });
     const aliceSubject = 'oidc-sub-alice-sf7';
     const aliceA = await directoryRepo.createMember({
       orgId: orgA.id,
@@ -349,6 +363,12 @@ describe('Scope switcher, per-request withOrg isolation, and B20 About Fasrun (R
       scopeRefId: auditorA.orgId,
       createdBy: 'sys',
     });
+    const auditScopes = await host.scopeService.listAccessibleScopes({
+      principalId: auditMember.id,
+      currentOrgId: orgA.id,
+    });
+    expect(auditScopes.adminScopes[0]?.teams).toMatchObject([{ teamId: teamA.id, roles: ['org_auditor'] }]);
+    expect(auditScopes.workbenchScopes[0]?.teams).toEqual([]);
     const discovered = await host.scopeService.listAccessibleScopes({
       principalId: aliceA.id,
       currentOrgId: orgA.id,

@@ -1,4 +1,3 @@
-import { NotificationRoutingPanel } from './NotificationRoutingPanel.js';
 import { useEffect, useId, useRef, useState } from 'react';
 import {
   ConfigSkeleton,
@@ -1180,7 +1179,6 @@ export function DeliveryFailures({
   const media = channel === 'email' ? '邮件' : '飞书';
   return (
     <article className="oa-failures">
-      <NotificationRoutingPanel api={api} />
       <header>
         <strong>通知外发投递日志</strong>
         <Button size="sm" disabled={!counts?.failed || !rows || !!pending} onClick={() => void retry()}>

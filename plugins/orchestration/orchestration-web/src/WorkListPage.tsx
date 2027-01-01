@@ -41,6 +41,8 @@ export interface WorkListPageProps {
   readonly intervene?: ((id: string, action: ListAction) => Promise<void>) | undefined;
   readonly onSearch?: (query: string) => void;
   readonly proactive?: ProactiveDiscoveryProps | undefined;
+  readonly viewFilter?: React.ReactNode;
+  readonly scanning?: boolean;
   readonly teamFilter?: React.ReactNode;
   readonly renderWorkTabs?:
     | ((
@@ -199,6 +201,8 @@ export function WorkListPage({
   onRefresh,
   refreshing,
   activeWorks,
+  viewFilter,
+  scanning,
   loadMore,
   onCreateWork,
   onEditWork,
@@ -810,6 +814,7 @@ export function WorkListPage({
             </WorkListOptions>
           </div>
         </header>
+        {viewFilter}
         {filters.length > 0 && (
           <div className="wl-flex wl-chips">
             {filters.map((f) => (
@@ -1045,19 +1050,23 @@ export function WorkListPage({
                 </tbody>
               </table>
             )}
-            {!filtered.length && (
-              <WorkEmpty
-                total={state.works.length}
-                personalEmpty={mine && !personal.length}
-                reasons={reasons}
-                clear={restore}
-                showAll={() => {
-                  setMine(false);
-                  restore();
-                }}
-                create={onCreateWork && (() => onCreateWork(mine && personal.length === 0 ? '' : query.trim()))}
-                fallback={headerAction}
-              />
+            {!filtered.length && scanning ? (
+              <p role="status">当前批次暂无匹配的工作项</p>
+            ) : (
+              !filtered.length && (
+                <WorkEmpty
+                  total={state.works.length}
+                  personalEmpty={mine && !personal.length}
+                  reasons={reasons}
+                  clear={restore}
+                  showAll={() => {
+                    setMine(false);
+                    restore();
+                  }}
+                  create={onCreateWork && (() => onCreateWork(mine && personal.length === 0 ? '' : query.trim()))}
+                  fallback={headerAction}
+                />
+              )
             )}
           </div>
           <footer className="wl-flex">
@@ -1070,7 +1079,7 @@ export function WorkListPage({
                 已加载 {state.works.length} 项
                 {loadMore && (
                   <button className="wl-btn" disabled={refreshing || acting} onClick={() => void loadMore()}>
-                    加载更多
+                    {scanning ? '已扫描一批数据，继续加载更多匹配' : '加载更多'}
                   </button>
                 )}
               </span>

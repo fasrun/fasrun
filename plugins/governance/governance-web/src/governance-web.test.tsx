@@ -728,3 +728,94 @@ it('shows scoped defaults, masks credentials and removes just the team override'
     unmount();
   }
 });
+
+async function clickText(text: string) {
+  const target = Array.from(document.querySelectorAll<HTMLElement>('button,[role=option]')).find(
+    (node) => node.textContent?.trim() === text,
+  );
+  expect(target, text).toBeTruthy();
+  await act(async () => {
+    await Promise.resolve();
+    target!.click();
+  });
+}
+
+it('isolates team audit and continues filtered scans after an empty batch', async () => {
+  const query = vi.fn(() => Promise.resolve({ items: [], nextCursorSeq: 9 }));
+  const page = renderElement(
+    <AdminAuditPage
+      lockedTeam="dev"
+      queryOrganizationAudit={query}
+      renderViews={(_, apply) => <button onClick={() => apply('{"field":"action","op":"exists"}')}>应用视图</button>}
+    />,
+  );
+  try {
+    await clickText('应用视图');
+    expect(page.container.textContent).toContain('团队审计日志');
+    expect(page.container.querySelector('[aria-label="所属团队"]')).toBeNull();
+    expect(page.container.textContent).not.toContain('校验哈希链');
+    await clickText('已扫描一批数据，继续加载更多匹配');
+    expect(query).toHaveBeenLastCalledWith(
+      expect.objectContaining({ teamId: 'dev', filterAst: '{"field":"action","op":"exists"}' }),
+      expect.anything(),
+      9,
+    );
+  } finally {
+    page.unmount();
+  }
+});
+it.each([true, false])('presents organization-only dead letters and gates dispatch retry (%s)', async (canRetry) => {
+  const calls: string[] = [];
+  const page = renderElement(
+    <AdminAuditPage
+      canRetryEvents={canRetry}
+      eventRequest={<T,>(url: string, method?: string) => {
+        calls.push((method ?? 'GET') + ' ' + url);
+        return Promise.resolve({
+          items: [{ meta: { eventId: 'e/1', topic: 'work.changed' }, attempts: 4, lastError: 'timeout' }],
+        } as T);
+      }}
+    />,
+  );
+  try {
+    await clickText('域事件死信队列');
+    expect(page.container.textContent).toContain('work.changed');
+    expect(page.container.textContent?.includes('重试派发')).toBe(canRetry);
+    if (canRetry) {
+      await clickText('重试派发');
+      expect(calls[1]).toBe('POST /api/governance/v1/domain-events/e%2F1/retry');
+      expect(calls).toHaveLength(3);
+    }
+  } finally {
+    page.unmount();
+  }
+});
+
+it('keeps the same team and AST across partial audit exports', async () => {
+  const download = vi.fn().mockResolvedValueOnce({ count: 0, nextCursorSeq: 31 }).mockResolvedValueOnce(2);
+  const filterAst = '{"field":"category","op":"eq","value":"execution"}';
+  const page = renderElement(
+    <AdminAuditPage
+      lockedTeam="dev"
+      downloadOrganizationAudit={download}
+      renderViews={(_, apply) => <button onClick={() => apply(filterAst)}>应用视图</button>}
+    />,
+  );
+  try {
+    await clickText('应用视图');
+    await clickText('导出');
+    await act(async () => {
+      page.container.querySelector<HTMLButtonElement>('[data-testid=c7-export-json-btn]')!.click();
+      await Promise.resolve();
+    });
+    expect(download).toHaveBeenCalledWith('json', expect.objectContaining({ filterAst, teamId: 'dev' }));
+    await clickText('继续导出下一批');
+    expect(download).toHaveBeenLastCalledWith(
+      'json',
+      expect.objectContaining({ filterAst, teamId: 'dev', cursorSeq: 31 }),
+    );
+    expect(page.container.textContent).toContain('已导出 2 条团队审计日志');
+  } finally {
+    page.unmount();
+  }
+});

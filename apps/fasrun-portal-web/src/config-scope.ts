@@ -14,7 +14,11 @@ export const managesOrg = (o: ScopeOrganizationEntry) =>
   o.orgId !== PLATFORM_ORG_ID && o.orgRoles.some((r) => organizationManagers.includes(r));
 export const leadTeams = (o?: ScopeOrganizationEntry) => o?.teams.filter((t) => t.roles.includes('team_lead')) ?? [];
 export const managedTeams = (org?: ScopeOrganizationEntry) =>
-  org?.orgRoles.some((role) => ['org_admin', 'operator', 'budget_admin'].includes(role)) ? org.teams : leadTeams(org);
+  org?.orgRoles.some((role) =>
+    ['org_admin', 'operator', 'budget_admin', 'org_auditor', 'security_admin'].includes(role),
+  )
+    ? org.teams
+    : leadTeams(org);
 export const managesPlatform = (o: ScopeOrganizationEntry) =>
   o.orgId === PLATFORM_ORG_ID &&
   o.orgRoles.some((r) => r === 'platform_admin' || r === 'platform_auditor' || r === 'operator');

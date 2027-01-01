@@ -8,7 +8,7 @@ import type {
   WebhookDeliveryStatus,
   WebhookSubscriptionRecord,
 } from '@fasrun/plugin-connect-common';
-import { and, desc, eq, sql } from 'drizzle-orm';
+import { and, desc, eq, inArray, sql } from 'drizzle-orm';
 import { webhookDelivery, webhookSubscription } from './schema/index.js';
 
 export interface StoredWebhookSubscriptionWithEnvelope {
@@ -95,6 +95,12 @@ export interface WebhookSubscriptionRepository {
     options?: { readonly includeDisabled?: boolean | undefined },
   ): Promise<readonly WebhookSubscriptionRecord[]>;
 
+  deleteSubscription?(orgId: string, id: string): Promise<boolean>;
+  claimFailedDelivery?(
+    orgId: string,
+    id: string,
+    deliveryId: string,
+  ): Promise<{ delivery: WebhookDeliveryRecord; record: StoredWebhookSubscriptionWithEnvelope } | undefined>;
   listActiveSubscriptionsWithEnvelopes(orgId: string): Promise<readonly StoredWebhookSubscriptionWithEnvelope[]>;
 
   getSubscriptionById(orgId: string, subscriptionId: string): Promise<WebhookSubscriptionRecord | undefined>;
@@ -145,6 +151,43 @@ export interface WebhookSubscriptionRepository {
 
 export function createWebhookSubscriptionRepository(db: OrgScopedDatabaseService): WebhookSubscriptionRepository {
   return {
+    deleteSubscription(org, id) {
+      return db.withOrg(org, async (tx) => {
+        const s = webhookSubscription,
+          d = webhookDelivery;
+        const where = and(eq(s.orgId, org), eq(s.id, id));
+        if (!(await tx.select({ id: s.id }).from(s).where(where).for('update')).length) return false;
+        const deliveries = and(eq(d.orgId, org), eq(d.subscriptionId, id));
+        const active = await tx
+          .select({ id: d.id })
+          .from(d)
+          .where(and(deliveries, inArray(d.status, ['pending', 'retrying'])))
+          .limit(1);
+        if (active.length) return false;
+        await tx.delete(d).where(deliveries);
+        await tx.delete(s).where(where);
+        return true;
+      });
+    },
+    claimFailedDelivery(org, id, deliveryId) {
+      return db.withOrg(org, async (tx) => {
+        // Lock in the same order as deletion. Use the current endpoint and key for the entire claim.
+        const s = webhookSubscription;
+        const [current] = await tx
+          .select()
+          .from(s)
+          .where(and(eq(s.orgId, org), eq(s.id, id), eq(s.enabled, true)))
+          .for('update');
+        if (!current) return undefined;
+        const d = webhookDelivery;
+        const [row] = await tx
+          .update(d)
+          .set({ status: 'retrying', updatedAt: new Date(), version: sql`${d.version}+1` })
+          .where(and(eq(d.orgId, org), eq(d.subscriptionId, id), eq(d.id, deliveryId), eq(d.status, 'failed')))
+          .returning();
+        return row ? { delivery: toDeliveryRecord(row), record: toSubscriptionWithEnvelope(current) } : undefined;
+      });
+    },
     async insertSubscription(input) {
       const id = newId('whs');
       return db.withOrg(input.orgId, async (tx) => {

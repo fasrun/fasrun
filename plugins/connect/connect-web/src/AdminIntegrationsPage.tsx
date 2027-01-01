@@ -1,3 +1,5 @@
+import { TabBar } from '@fasrun/ui';
+import { WebhookPanels, type WebhookRequest } from './WebhookPanels.js';
 import {
   ConnectorHeading,
   connectorName,
@@ -44,6 +46,8 @@ import { XINGHE_EXTERNAL_INTEGRATIONS, XINGHE_ORG_MAIN_ID } from './xinghe-conne
 import { CredentialDrawer, type AlertRepo, type AlertRegistration } from './ConnectorForms.js';
 import { RotationForm } from './connector-settings.js';
 export interface AdminIntegrationsPageProps extends PageProps {
+  webhookRequest?: WebhookRequest;
+  webhookScope?: string;
   canViewPlugins?: boolean;
   onNavigate?: (path: string) => void;
   readonly integrations?: readonly Integration[];
@@ -81,6 +85,33 @@ function canVerify(item: Integration) {
   return item.healthStatus !== 'disabled' && Object.hasOwn(platforms, item.provider);
 }
 export function AdminIntegrationsPage(props: AdminIntegrationsPageProps) {
+  const [tab, choose] = useState('integrations');
+  if (!props.webhookRequest) return <ConnectorPage {...props} />;
+  return (
+    <>
+      <TabBar
+        label="集成管理"
+        activeKey={tab}
+        onSelect={choose}
+        tabs={[
+          { key: 'integrations', label: '连接器' },
+          { key: 'outbound', label: '外发 Webhook 订阅' },
+          { key: 'inbound', label: '入站死信重放（DLQ）' },
+        ]}
+      />
+      {tab === 'integrations' ? (
+        <ConnectorPage {...props} />
+      ) : (
+        <WebhookPanels
+          key={(props.webhookScope ?? '') + '/' + tab}
+          request={props.webhookRequest}
+          inbound={tab === 'inbound'}
+        />
+      )}
+    </>
+  );
+}
+function ConnectorPage(props: AdminIntegrationsPageProps) {
   return <ConnectorWorkspace key={props.orgId ?? 'preview'} {...props} />;
 }
 function ConnectorWorkspace(props: AdminIntegrationsPageProps) {

@@ -288,6 +288,43 @@ export function createWebhookSubscriptionService(
       return updated;
     },
 
+    async deleteSubscription({ orgId, subscriptionId, actorId, requestId }) {
+      if (!(await options.repository.deleteSubscription?.(orgId, subscriptionId)))
+        throw new FasrunError(ErrorCodes.CONFLICT, '订阅不存在或仍在投递');
+      await options.audit.record({ orgId, actorId, requestId }, 'connect.webhook_subscription.deleted', {
+        subscriptionId,
+      });
+    },
+    async retryDelivery({ orgId, subscriptionId, deliveryId, actorId, requestId }) {
+      const claim = await options.repository.claimFailedDelivery?.(orgId, subscriptionId, deliveryId);
+      if (!claim) throw new FasrunError(ErrorCodes.CONFLICT, '订阅不可用或投递已处理');
+      const { delivery: row, record } = claim;
+      const result = await options.gatewayClient
+        .deliverSignedWebhook({
+          targetUrl: record.subscription.targetUrl,
+          deliveryId,
+          eventId: row.eventId,
+          rawBody: JSON.stringify(row.cloudEventPayload),
+          secretEnvelope: record.secretEnvelope,
+        })
+        .catch(() => ({ ok: false, statusCode: null }));
+      await options.repository.updateDeliveryAttempt({
+        orgId,
+        deliveryId,
+        status: result.ok ? 'delivered' : 'failed',
+        attemptCount: row.attemptCount + 1,
+        lastStatusCode: result.statusCode,
+        lastError: result.ok ? null : 'delivery_failed',
+        nextAttemptAt: null,
+        deliveredAt: result.ok ? clock() : null,
+      });
+      await options.audit.record({ orgId, actorId, requestId }, 'connect.webhook.retried', {
+        subscriptionId,
+        deliveryId,
+        ok: result.ok,
+      });
+      return result.ok;
+    },
     async disableSubscription(input): Promise<WebhookSubscriptionRecord> {
       const existing = await options.repository.getSubscriptionById(input.orgId, input.subscriptionId);
       if (!existing) {
