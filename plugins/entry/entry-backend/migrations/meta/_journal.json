@@ -134,6 +134,13 @@
       "when": 1798815000000,
       "tag": "0018_assistant_employee_model_check",
       "breakpoints": true
+    },
+    {
+      "idx": 19,
+      "version": "7",
+      "when": 1798816000000,
+      "tag": "0019_notification_template_override",
+      "breakpoints": true
     }
   ]
 }

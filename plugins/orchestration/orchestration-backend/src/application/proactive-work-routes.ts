@@ -241,6 +241,34 @@ export function registerProactiveWorkRoutes(
       }
     },
   );
+  server.post(
+    prefix + '/proactive/rule-runs/:id/replay',
+    {
+      config: {
+        fasrunAuth: {
+          permission: 'automation.manage',
+          risk: { readOnly: true, destructive: false, idempotent: true },
+          summary: 'Replay a historical signal against the current rule',
+        },
+      },
+    },
+    async (req, reply) => {
+      const p = req.fasrunPrincipal;
+      if (!p) return reply.code(401).send();
+      if (p.serviceScope) return reply.code(403).send();
+      const scope = await managementScope(req, options);
+      if (scope.forbidden) return reply.code(403).send();
+      try {
+        return await svc.replayRuleRun(
+          p.orgId,
+          (req.params as { id: string }).id,
+          async (teamId) => scope.includes({ teamId }) && (await scope.write('automation.manage', teamId)),
+        );
+      } catch (error) {
+        return sendProactiveError(reply, error);
+      }
+    },
+  );
   server.get(
     prefix + '/proactive/runs',
     {

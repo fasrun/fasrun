@@ -274,6 +274,7 @@ export function createProactiveWorkRepository(db: OrgScopedDatabaseService): Pro
             and(
               eq(t.orgId, orgId),
               filter.teamId ? eq(t.teamId, filter.teamId) : undefined,
+              filter.id ? eq(t.id, filter.id) : undefined,
               filter.ruleId ? eq(t.ruleId, filter.ruleId) : undefined,
               filter.decision ? eq(t.decision, filter.decision) : undefined,
             ),

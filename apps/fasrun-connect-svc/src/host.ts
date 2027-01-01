@@ -20,6 +20,7 @@ import {
   registerRotationGateway,
   registerCollaborationOnboarding,
   type CollaborationCheck,
+  gitlabAdapter,
   gitAdapter,
   type GitReader,
   createEphemeralTestAccountService,
@@ -424,6 +425,8 @@ export function createConnectHost(options: ConnectHostOptions = {}): ConnectHost
     registerPluginGateway(backend.server, {
       internalToken,
       keyring,
+      gitHosts: config.get('GIT_HOSTS') ?? '',
+      gitlabSubmit: (body) => coreStore.submitInbox(body),
       store: vaultStore,
       resolveFeishuAdapter: (org, id) => resolveFeishuAdapter(org, id, false, true),
       ...(options.linearFetch ? { linearFetch: options.linearFetch } : {}),
@@ -458,7 +461,9 @@ export function createConnectHost(options: ConnectHostOptions = {}): ConnectHost
       keyring,
       storeClient: coreStore,
       providers: new Map([
-        ...gitPlatforms.map((p) => [p, gitAdapter(p)] as const),
+        ...gitPlatforms.map(
+          (p) => [p, p === 'gitlab' ? gitlabAdapter(config.get('GIT_HOSTS') ?? '') : gitAdapter(p)] as const,
+        ),
         ['jira', JIRA_PROVIDER_ADAPTER],
         ['feishu', FEISHU_PROVIDER_ADAPTER],
         [

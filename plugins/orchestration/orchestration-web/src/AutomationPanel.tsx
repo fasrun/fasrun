@@ -1,3 +1,4 @@
+import type { ProactiveReplay } from '@fasrun/plugin-orchestration-common';
 import { RuleRuns } from './RuleRuns.js';
 import type { ProactiveRuleRun } from '@fasrun/plugin-orchestration-common';
 import { EventSourceDrawer } from './EventSourceDrawer.js';
@@ -60,6 +61,7 @@ export interface AutomationApi {
   load: (signal: AbortSignal) => Promise<Catalog>;
   createAccount: (team: string) => Promise<string>;
   createSchedule: (payload: CreateScheduleRulePayload) => Promise<unknown>;
+  replay?: (id: string) => Promise<ProactiveReplay>;
   runs?: (id: string, decision?: ProactiveRuleRun['decision']) => Promise<ProactiveRuleRun[]>;
   dryRun?: (payload: CreateProactiveRulePayload) => Promise<ProactiveDryRun>;
   importPresets: () => Promise<{ created: number; skipped: number }>;
@@ -324,7 +326,14 @@ export function AutomationPanel({
         detail && <ProactiveDetails data={data} zone={zone} detail={detail} close={() => show(undefined)} />
       )}
       {runRule && api.runs && (
-        <RuleRuns key={api.teamId} ruleId={runRule} load={api.runs} close={() => viewRuns(undefined)} zone={zone} />
+        <RuleRuns
+          key={api.teamId}
+          ruleId={runRule}
+          load={api.runs}
+          replay={api.replay}
+          close={() => viewRuns(undefined)}
+          zone={zone}
+        />
       )}
       {editor && (
         <AutomationEditor

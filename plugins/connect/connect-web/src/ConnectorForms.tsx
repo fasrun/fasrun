@@ -335,6 +335,7 @@ export function CredentialDrawer({
         e.preventDefault();
         setIssue('');
         const values = textFields(e.currentTarget);
+
         if (alert) {
           const { name, repo, project, webhookSecret } = values;
           if (
@@ -547,6 +548,9 @@ export function CredentialDrawer({
                           <FieldLabel label={msg('用户名')} />
                           <Input name="username" required autoComplete="off" />
                         </label>
+                      )}
+                      {provider === 'gitlab' && (
+                        <Secret name="webhookSecret" label="GitLab Webhook 密钥（可选，至少 16 位）" required={false} />
                       )}
                       {github && app ? (
                         <>

@@ -115,3 +115,5 @@ export { registerSavedViews } from './application/saved-views.js';
 export * from './application/employees.js';
 export * from './application/assistant-model.js';
 export * from './application/gateway-provider.js';
+
+export * from './application/notification-templates.js';

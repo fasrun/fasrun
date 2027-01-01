@@ -157,30 +157,6 @@ export function createConnectWritebackRepository(database: OrgScopedDatabaseServ
 
     async upsertReconciliationCursor(input) {
       return database.withOrg(input.orgId, async (tx) => {
-        const [existing] = await tx
-          .select()
-          .from(reconciliationCursor)
-          .where(
-            and(
-              eq(reconciliationCursor.orgId, input.orgId),
-              eq(reconciliationCursor.integrationId, input.integrationId),
-              eq(reconciliationCursor.repo, input.repo),
-            ),
-          );
-        if (existing) {
-          const [updated] = await tx
-            .update(reconciliationCursor)
-            .set({
-              lastSyncedAt: input.lastSyncedAt,
-              lastRunStatus: input.lastRunStatus,
-              lastRunEventsEmitted: input.lastRunEventsEmitted,
-              updatedAt: new Date(),
-              version: existing.version + 1,
-            })
-            .where(eq(reconciliationCursor.id, existing.id))
-            .returning();
-          return toReconciliationCursor(updated!);
-        }
         const [created] = await tx
           .insert(reconciliationCursor)
           .values({
@@ -192,6 +168,20 @@ export function createConnectWritebackRepository(database: OrgScopedDatabaseServ
             lastRunStatus: input.lastRunStatus,
             lastRunEventsEmitted: input.lastRunEventsEmitted,
             createdBy: input.createdBy,
+          })
+          .onConflictDoUpdate({
+            target: [reconciliationCursor.orgId, reconciliationCursor.integrationId, reconciliationCursor.repo],
+            set: {
+              lastRunStatus: input.lastRunStatus,
+              ...(input.lastRunStatus === 'failed'
+                ? {}
+                : {
+                    lastSyncedAt: sql`greatest(${reconciliationCursor.lastSyncedAt},excluded.last_synced_at)`,
+                    lastRunEventsEmitted: input.lastRunEventsEmitted,
+                  }),
+              updatedAt: new Date(),
+              version: sql`${reconciliationCursor.version}+1`,
+            },
           })
           .returning();
         return toReconciliationCursor(created!);

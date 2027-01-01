@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
 import {
   defaultMappings,
   ticketFields,
@@ -264,6 +264,21 @@ function TeamBinding({
   return (
     <section className="cx-section">
       <h3>团队视图与状态覆写</h3>
+      <label>
+        写回冲突策略
+        <Select
+          disabled={busy}
+          value={draft.conflictPolicy ?? 'manual_review'}
+          onValueChange={(value) =>
+            set({ ...draft, conflictPolicy: value as ExternalSourceTeamBinding['conflictPolicy'] })
+          }
+          options={[
+            { value: 'manual_review', label: '人工复核' },
+            { value: 'external_wins', label: '保留外部版本' },
+            { value: 'fasrun_wins', label: 'Fasrun 优先（强制写回）' },
+          ]}
+        />
+      </label>
       <p>组织授权范围 · {scope.join('、')}</p>
       <div className="cx-preview-grid">
         {(
@@ -313,7 +328,13 @@ function TeamBinding({
     </section>
   );
 }
+export type DiscoverSchema = () => Promise<{
+  fields: readonly { name: string; enumValues?: readonly string[] }[];
+  fallback: boolean;
+  warning?: string;
+}>;
 export function MappingEditor({
+  discover,
   binding,
   connectorId,
   scope,
@@ -325,6 +346,7 @@ export function MappingEditor({
   disabled,
   change,
 }: {
+  discover?: DiscoverSchema | undefined;
   binding?: BindingClient | undefined;
   connectorId?: string;
   scope?: readonly string[];
@@ -337,6 +359,50 @@ export function MappingEditor({
   change?: (m: ConnectorMappings) => void;
 }) {
   const msg = repositoryMessages(useFasrunLocale());
+  const fid = useId(),
+    sid = useId();
+  const [remote, show] = useState<Awaited<ReturnType<DiscoverSchema>>>(),
+    [probing, mark] = useState(false),
+    [failed, fail] = useState(false);
+  const states = [
+    ...new Set(remote?.fields.filter((f) => /state|status|状态/i.test(f.name)).flatMap((f) => f.enumValues ?? [])),
+  ];
+  const probe = discover && (
+    <div className="cx-section">
+      <Button
+        type="button"
+        disabled={disabled || probing}
+        onClick={() => {
+          mark(true);
+          fail(false);
+          show(undefined);
+          void discover()
+            .then(show)
+            .catch(() => fail(true))
+            .finally(() => mark(false));
+        }}
+      >
+        {probing ? '正在探测…' : '探测远端字段'}
+      </Button>
+      {failed && <Alert tone="danger">无法探测，请检查集成授权。</Alert>}
+      {remote && (
+        <div role="status">
+          <span className="cx-direction read">{remote.fallback ? '离线降级默认' : '实时探测'}</span> {remote.warning}{' '}
+          {remote.fields.map((f) => f.name).join('、')} {states.join('、')}
+        </div>
+      )}
+      <datalist id={fid}>
+        {remote?.fields.map((f, i) => (
+          <option key={i} value={f.name} />
+        ))}
+      </datalist>
+      <datalist id={sid}>
+        {states.map((s) => (
+          <option key={s} value={s} />
+        ))}
+      </datalist>
+    </div>
+  );
   const initial = defaultMappings(item.provider);
   const [fields, updateFields] = useState(item.fieldMapping ?? initial.fieldMapping);
   const [rows, updateRows] = useState(item.teamStatusMapping ?? initial.teamStatusMapping);
@@ -391,6 +457,7 @@ export function MappingEditor({
   if (readOnly)
     return (
       <div className="cx-mappings" data-fasrun-form="">
+        {probe}
         {previewSection}
         <section className="cx-section">
           <div className="cx-between">
@@ -465,6 +532,7 @@ export function MappingEditor({
   return (
     <div data-fasrun-form="">
       <div className="mapping-settings cx-mappings">
+        {probe}
         {previewSection}
         <section className="cx-section">
           <div>
@@ -484,6 +552,7 @@ export function MappingEditor({
                     disabled={disabled}
 
                     aria-label={msg(labels[key])}
+                    list={fid}
                     value={value.field}
                     required
                     maxLength={100}
@@ -531,6 +600,7 @@ export function MappingEditor({
                     maxLength={100}
                     required={team === 'default'}
                     placeholder={fallback.ticketStatus}
+                    list={sid}
                     value={override?.ticketStatus ?? ''}
                     onChange={(e) => {
                       const ticketStatus = e.target.value;

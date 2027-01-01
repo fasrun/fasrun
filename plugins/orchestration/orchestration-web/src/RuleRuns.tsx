@@ -47,10 +47,12 @@ export function TraceSteps({ value }: { value: unknown }) {
 export function RuleRuns({
   ruleId,
   load,
+  replay,
   close,
   zone,
 }: {
   ruleId: string;
+  replay?: AutomationApi['replay'];
   load: NonNullable<AutomationApi['runs']>;
   close: () => void;
   zone: string;
@@ -110,12 +112,51 @@ export function RuleRuns({
               <p>
                 {r.sourceSystem} · {r.repo} · {r.externalEventId} · {r.durationMs} ms
               </p>
-              <TraceSteps value={r.steps} />
+              {replay && r.ruleId ? <Replay key={r.id} row={r} replay={replay} /> : <TraceSteps value={r.steps} />}
               {r.workId && <a href={'/works?work=' + encodeURIComponent(r.workId)}>打开工作详情</a>}
             </details>
           ))
         )}
       </div>
     </SlideOverDrawer>
+  );
+}
+
+function Replay({ row, replay }: { row: ProactiveRuleRun; replay: NonNullable<AutomationApi['replay']> }) {
+  const [result, set] = useState<Awaited<ReturnType<typeof replay>>>(),
+    [busy, mark] = useState(false),
+    [error, fail] = useState(false);
+  async function verify() {
+    mark(true);
+    fail(false);
+    set(undefined);
+    try {
+      set(await replay(row.id));
+    } catch {
+      fail(true);
+    } finally {
+      mark(false);
+    }
+  }
+  return (
+    <section className="pw-form">
+      <Button disabled={busy} onClick={() => void verify()}>
+        {busy ? '验证中…' : '用当前规则重放验证'}
+      </Button>
+      {error && <Alert tone="danger">重放失败，请确认规则仍存在且有团队管理权限。</Alert>}
+      {result?.changed && <Alert tone="warning">当前规则已改变该历史信号的判定结果</Alert>}
+      <strong>
+        原决策 <Tag>{labels[row.decision]}</Tag>
+      </strong>
+      <TraceSteps value={result?.originalSteps ?? row.steps} />
+      {result && (
+        <>
+          <strong>
+            重放决策 <Tag color={result.changed ? 'orange' : 'blue'}>{labels[result.replayedDecision]}</Tag>
+          </strong>
+          <TraceSteps value={result.replayedSteps} />
+        </>
+      )}
+    </section>
   );
 }

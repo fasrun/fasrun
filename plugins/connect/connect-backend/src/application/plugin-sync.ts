@@ -1,3 +1,4 @@
+import type { ConnectWritebackRepository } from '../infrastructure/connect-writeback-repository.js';
 import { createHash, createHmac, timingSafeEqual } from 'node:crypto';
 import type { FastifyInstance, FastifyRequest } from 'fastify';
 import { z } from 'zod';
@@ -10,7 +11,26 @@ const id = z.string().regex(/^[a-zA-Z0-9_-]{1,128}$/);
 const pathId = z.string().regex(/^[a-zA-Z0-9_-]{4,128}$/);
 const ref = z.string().regex(/^[a-zA-Z][a-zA-Z0-9_.:/-]{0,127}$/);
 const apiKeyRef = ref.refine((s) => !s.toLowerCase().startsWith('feishu:'));
-const linear = z.object({ orgId: id, apiKeyRef, workspaceKey: id, teamKey: id.optional() });
+const incremental = { since: z.string().datetime().optional() };
+const conflict = {
+  expectedExternalUpdatedAt: z.string().datetime({ offset: true }).optional(),
+  conflictPolicy: z.enum(['manual_review', 'external_wins', 'fasrun_wins']).optional(),
+};
+export function writeConflict(
+  options: { expectedExternalUpdatedAt?: string | undefined; conflictPolicy?: string | undefined },
+  external: unknown,
+) {
+  const expected = options.expectedExternalUpdatedAt;
+  if (!expected) return;
+  const stamp = typeof external === 'number' ? external : typeof external === 'string' ? Date.parse(external) : NaN;
+  if (stamp <= Date.parse(expected)) return;
+  const reason = 'external_modified_since_sync';
+  if (options.conflictPolicy === 'fasrun_wins') return;
+  if (options.conflictPolicy === 'external_wins')
+    return { ok: true, skipped: true, reason, summary: '已保留外部较新版本' };
+  return { ok: false, conflict: true, reason, summary: '外部对象可能已更新，请人工复核' };
+}
+const linear = z.object({ ...incremental, orgId: id, apiKeyRef, workspaceKey: id, teamKey: id.optional() });
 const limit = z.number().int().min(1).max(50).default(20);
 const bitable = z.object({ orgId: id, credentialRef: ref, appToken: pathId, tableId: pathId });
 const record = z.object({
@@ -24,6 +44,7 @@ const record = z.object({
   updatedAt: z.string(),
 });
 const write = z.object({
+  ...conflict,
   orgId: id,
   apiKeyRef,
   issueId: id,
@@ -67,55 +88,65 @@ async function linearRead(input: z.infer<typeof linear>, call: Call, token: stri
       summary: 'Linear 工作区匹配',
       ...(team ? { matchedTeam: { key: clean(team['key'], token), name: clean(team['name'], token) } } : {}),
     };
-  const result = await call(
-    `query ActiveIssues($limit: Int!${team ? ', $teamKey: String!' : ''}) {
- issues(first:$limit,orderBy:updatedAt,includeArchived:false,filter:{state:{type:{nin:["canceled","completed"]}}${team ? ',team:{key:{eq:$teamKey}}' : ''}}){
- nodes { id identifier title description url priority state { name type } labels { nodes { name } } updatedAt } } }`,
-    { limit: count, ...(team ? { teamKey: team['key'] } : {}) },
-  );
-  const items = nodes(result['issues'])
-    .slice(0, count)
-    .flatMap((i) => {
-      const key = clean(i['identifier'], token, 120),
-        title = clean(i['title'], token, 480);
-      const state = asObject(i['state']);
-      if (
-        !title ||
-        !/^([\w-]+)-[1-9]\d{0,8}$/.test(key) ||
-        i['archivedAt'] ||
-        ['canceled', 'cancelled', 'completed'].includes(String(state['type'])) ||
-        (team && key.slice(0, key.lastIndexOf('-')).toUpperCase() !== String(team['key']).toUpperCase())
-      )
-        return [];
-      const url = clean(i['url'], token, 512);
-      return [
-        {
-          id: id.parse(i['id']),
-          identifier: key,
-          title,
-          description: clean(i['description'], token, 4000),
-          url: /^https:\/\/linear\.app\//.test(url) ? url : '',
-          priority: Number(i['priority']) || 0,
-          state: { name: clean(state['name'], token), type: clean(state['type'], token) },
-          labels: i['labels']
-            ? nodes(i['labels'])
-                .slice(0, 50)
-                .map((l) => clean(l['name'], token, 80))
-            : [],
-          updatedAt: clean(i['updatedAt'], token, 60),
-        },
-      ];
-    });
+  const issues: Record<string, unknown>[] = [];
+  let after: string | undefined;
+  let pageCount = 0;
+  do {
+    const result = await call(
+      `query ActiveIssues($limit: Int!, $after:String${input.since ? ', $since: DateTimeOrDuration!' : ''}${team ? ', $teamKey: String!' : ''}) {
+ issues(first:$limit,after:$after,orderBy:updatedAt,includeArchived:false,filter:{${input.since ? 'updatedAt:{gte:$since},' : ''}state:{type:{nin:["canceled","completed"]}}${team ? ',team:{key:{eq:$teamKey}}' : ''}}){
+ pageInfo {hasNextPage endCursor} nodes { id identifier title description url priority state { name type } labels { nodes { name } } updatedAt } } }`,
+      { limit: count, after, since: input.since, ...(team ? { teamKey: team['key'] } : {}) },
+    );
+    const page = asObject(result['issues']);
+    issues.push(...nodes(page).slice(0, count));
+    const info = page['pageInfo'] ? asObject(page['pageInfo']) : undefined;
+    after = info?.['hasNextPage'] ? z.string().min(1).parse(info['endCursor']) : undefined;
+    if (after && (++pageCount >= 100 || issues.length >= 2000)) throw Error('Incomplete sync');
+  } while (after);
+  const items = issues.flatMap((i) => {
+    const key = clean(i['identifier'], token, 120),
+      title = clean(i['title'], token, 480);
+    const state = asObject(i['state']);
+    if (
+      !title ||
+      !/^([\w-]+)-[1-9]\d{0,8}$/.test(key) ||
+      i['archivedAt'] ||
+      ['canceled', 'cancelled', 'completed'].includes(String(state['type'])) ||
+      (team && key.slice(0, key.lastIndexOf('-')).toUpperCase() !== String(team['key']).toUpperCase())
+    )
+      return [];
+    const url = clean(i['url'], token, 512);
+    return [
+      {
+        id: id.parse(i['id']),
+        identifier: key,
+        title,
+        description: clean(i['description'], token, 4000),
+        url: /^https:\/\/linear\.app\//.test(url) ? url : '',
+        priority: Number(i['priority']) || 0,
+        state: { name: clean(state['name'], token), type: clean(state['type'], token) },
+        labels: i['labels']
+          ? nodes(i['labels'])
+              .slice(0, 50)
+              .map((l) => clean(l['name'], token, 80))
+          : [],
+        updatedAt: clean(i['updatedAt'], token, 60),
+      },
+    ];
+  });
   return { ok: true, items, summary: '已读取 ' + items.length + ' 条 Linear 工单' };
 }
 async function linearWrite(input: z.infer<typeof write>, call: Call) {
   const { issueId, commentBody, closeIssue, idempotencyKey } = input;
   const data = await call(
-    'query IssueForWriteback($id:String!){issue(id:$id){identifier state {type} comments(last:50){nodes{body}} team {states {nodes{id type}}}}}',
+    'query IssueForWriteback($id:String!){issue(id:$id){identifier updatedAt state {type} comments(last:50){nodes{body}} team {states {nodes{id type}}}}}',
     { id: issueId },
   );
   const issue = asObject(data['issue']);
   if (input.issueIdentifier && issue['identifier'] !== input.issueIdentifier) throw Error('Issue mismatch');
+  const blocked = writeConflict(input, issue['updatedAt']);
+  if (blocked) return blocked;
   let commented = false,
     closed = false;
   const marker = '<!-- fasrun-wb:' + idempotencyKey + ' -->';
@@ -238,41 +269,75 @@ export function registerPluginSync(
       fieldNames: fields.slice(0, 5).map((v) => clean(v.field_name, t, 100)),
     };
   });
-  route('feishu-bitable/sync-record', bitable.extend({ record }), (i, t, f) =>
+  route('feishu-bitable/sync-record', bitable.extend({ record, ...conflict }), (i, t, f) =>
     serial(JSON.stringify([i.orgId, i.appToken, i.tableId, i.record.workKey]), async () => {
       const call = table(i, t, f);
       const found = await call('records/search', {
+        automatic_fields: true,
         filter: {
           conjunction: 'and',
           conditions: [{ field_name: 'workKey', operator: 'is', value: [i.record.workKey] }],
         },
       });
-      const existing = z.array(z.object({ record_id: id })).parse(found['items'])[0];
+      const existing = z
+        .array(z.object({ record_id: id, last_modified_time: z.coerce.number().optional() }))
+        .parse(found['items'])[0];
+      const blocked = existing && writeConflict(i, existing.last_modified_time);
+      if (blocked) return blocked;
       const data = await call(
         existing ? 'records/' + existing.record_id : 'records',
         { fields: i.record },
         existing ? 'PUT' : 'POST',
       );
-      const recordId = id.parse(asObject(data['record'])['record_id']);
-      return { ok: true, action: existing ? 'updated' : 'created', recordId, summary: '多维表格已同步' };
+      const written = asObject(data['record']);
+      const recordId = id.parse(written['record_id']);
+      const modified = z.coerce.number().positive().safeParse(written['last_modified_time']).data;
+      return {
+        ok: true,
+        action: existing ? 'updated' : 'created',
+        recordId,
+        ...(modified ? { externalUpdatedAt: new Date(modified).toISOString() } : {}),
+        summary: '多维表格已同步',
+      };
     }),
   );
-  route('feishu-bitable/pull', bitable.extend({ limit }), async (i, t, f) => {
-    const data = await table(
-      i,
-      t,
-      f,
-    )('records/search?page_size=' + i.limit, {
-      filter: {
-        conjunction: 'and',
-        conditions: [
-          { field_name: 'workKey', operator: 'isEmpty', value: [] },
-          { field_name: 'title', operator: 'isNotEmpty', value: [] },
-        ],
-      },
-    });
-    const rows = z.array(z.object({ record_id: id, fields: z.record(z.string(), z.unknown()) })).parse(data['items']);
-    const items = rows.slice(0, i.limit).flatMap((r) => {
+  route('feishu-bitable/pull', bitable.extend({ limit, ...incremental }), async (i, t, f) => {
+    const rows = [];
+    let pageToken: string | undefined;
+    let pageCount = 0;
+    do {
+      const data = await table(
+        i,
+        t,
+        f,
+      )('records/search?page_size=' + i.limit + (pageToken ? '&page_token=' + encodeURIComponent(pageToken) : ''), {
+        automatic_fields: true,
+        filter: {
+          conjunction: 'and',
+          conditions: [
+            { field_name: 'workKey', operator: 'isEmpty', value: [] },
+            { field_name: 'title', operator: 'isNotEmpty', value: [] },
+          ],
+        },
+      });
+      rows.push(
+        ...z
+          .array(
+            z.object({
+              record_id: id,
+              fields: z.record(z.string(), z.unknown()),
+              last_modified_time: z.coerce.number().optional(),
+            }),
+          )
+          .parse(data['items'])
+          .slice(0, i.limit),
+      );
+      pageToken = data['has_more'] ? z.string().min(1).parse(data['page_token']) : undefined;
+      if (pageToken && (++pageCount >= 100 || rows.length >= 2000)) throw Error('Incomplete sync');
+    } while (pageToken);
+    const items = rows.flatMap((r) => {
+      if (i.since && r.last_modified_time !== undefined && r.last_modified_time < Date.parse(i.since)) return [];
+
       const value = r.fields['title'];
       const title = clean(Array.isArray(value) ? value.map((v) => asObject(v)['text']).join('') : value, t, 450);
       return title && !r.fields['workKey'] && !r.fields['workId'] ? [{ recordId: r.record_id, title }] : [];
@@ -336,4 +401,33 @@ export function registerPluginSync(
       });
       done();
     });
+}
+
+export async function withSyncCursor<T extends { ok: boolean; syncedCount?: number; pulledCount?: number }>(
+  store: Pick<ConnectWritebackRepository, 'getReconciliationCursor' | 'upsertReconciliationCursor'>,
+  orgId: string,
+  integrationId: string,
+  scope: unknown[],
+  sync: (since?: string) => Promise<T>,
+) {
+  const repo = 'plugin/' + createHash('sha256').update(JSON.stringify(scope)).digest('hex');
+  const prev = await store.getReconciliationCursor(orgId, integrationId, repo);
+  const cutoff = new Date();
+  let result: T | undefined;
+  try {
+    result = await sync(prev?.lastSyncedAt);
+    return result;
+  } finally {
+    await store.upsertReconciliationCursor({
+      orgId,
+      integrationId,
+      repo,
+      createdBy: 'connect-gateway',
+      lastRunStatus: result?.ok ? 'ok' : 'failed',
+      lastSyncedAt: result?.ok ? cutoff : new Date(prev?.lastSyncedAt ?? 0),
+      lastRunEventsEmitted: result?.ok
+        ? (result.syncedCount ?? result.pulledCount ?? 0)
+        : (prev?.lastRunEventsEmitted ?? 0),
+    });
+  }
 }

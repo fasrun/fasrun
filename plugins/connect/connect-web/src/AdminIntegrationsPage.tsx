@@ -1,3 +1,4 @@
+import type { DiscoverSchema } from './connector-settings.js';
 import { TabBar } from '@fasrun/ui';
 import { WebhookPanels, type WebhookRequest } from './WebhookPanels.js';
 import {
@@ -44,7 +45,8 @@ import type { ExternalIntegrationView as Integration } from './types.js';
 import { XINGHE_EXTERNAL_INTEGRATIONS, XINGHE_ORG_MAIN_ID } from './xinghe-connect-data.js';
 
 import { CredentialDrawer, type AlertRepo, type AlertRegistration } from './ConnectorForms.js';
-import { RotationForm } from './connector-settings.js';
+import { RotationForm, MappingEditor } from './connector-settings.js';
+type SyncSource = ConnectorMappings & { id: string; name: string; provider: Integration['provider']; scope: string[] };
 export interface AdminIntegrationsPageProps extends PageProps {
   webhookRequest?: WebhookRequest;
   webhookScope?: string;
@@ -65,11 +67,13 @@ export interface AdminIntegrationsPageProps extends PageProps {
   metrics?: ConnectorMetrics;
   teams?: readonly { teamId: string; name: string }[];
   canTestRegistration?: boolean;
+  syncSources?: () => Promise<{ items: SyncSource[] }>;
   onTeamBinding?: (
     id: string,
     teamId: string,
     value?: ExternalSourceTeamBinding,
   ) => Promise<{ binding: ExternalSourceTeamBinding | null }>;
+  onDiscoverSchema?: (id: string) => ReturnType<DiscoverSchema>;
   onPreviewMapping?: (id: string, input: MappingPreviewInput) => Promise<MappingPreviewResult>;
   onTestSettings?: (id: string, settings: ConnectorSettings) => Promise<unknown>;
   onSettings?: (id: string, settings: ConnectorSettings) => Promise<unknown>;
@@ -95,11 +99,14 @@ export function AdminIntegrationsPage(props: AdminIntegrationsPageProps) {
         onSelect={choose}
         tabs={[
           { key: 'integrations', label: '连接器' },
+          ...(props.syncSources ? [{ key: 'sources', label: '插件工单映射' }] : []),
           { key: 'outbound', label: '外发 Webhook 订阅' },
           { key: 'inbound', label: '入站死信重放（DLQ）' },
         ]}
       />
-      {tab === 'integrations' ? (
+      {tab === 'sources' ? (
+        <SyncMappings key={props.orgId} {...props} />
+      ) : tab === 'integrations' ? (
         <ConnectorPage {...props} />
       ) : (
         <WebhookPanels
@@ -109,6 +116,76 @@ export function AdminIntegrationsPage(props: AdminIntegrationsPageProps) {
         />
       )}
     </>
+  );
+}
+function SyncMappings(api: AdminIntegrationsPageProps) {
+  const { syncSources } = api;
+  const [items, set] = useState<SyncSource[]>(),
+    [error, fail] = useState(false);
+  useEffect(() => {
+    let active = true;
+    void syncSources?.()
+      .then((r) => {
+        if (active) set(r.items);
+      })
+      .catch(() => {
+        if (active) fail(true);
+      });
+    return () => {
+      active = false;
+    };
+  }, [syncSources]);
+  if (error) return <p role="alert">无法读取插件映射，请检查集成权限。</p>;
+  if (!items?.length) return <p>{items ? '请先启用并配置组织级 Linear 或飞书多维表格插件。' : '正在读取插件映射…'}</p>;
+  return (
+    <section>
+      {items.map((item) => (
+        <SyncMapping key={item.id} item={item} api={api} />
+      ))}
+    </section>
+  );
+}
+function SyncMapping({ item, api }: { item: SyncSource; api: AdminIntegrationsPageProps }) {
+  const [draft, set] = useState<ConnectorMappings>(),
+    [busy, mark] = useState(false),
+    [note, notify] = useState('');
+  async function save() {
+    if (!draft || !api.onMappings) return;
+    mark(true);
+    try {
+      await api.onMappings(item.id, draft);
+      notify('映射已保存');
+      set(undefined);
+    } catch {
+      notify('保存失败，请检查映射与权限。');
+    } finally {
+      mark(false);
+    }
+  }
+  return (
+    <details className="cx-section">
+      <summary>
+        {item.name} · {item.scope.join('、')}
+      </summary>
+      <MappingEditor
+        item={item}
+        disabled={busy}
+        teams={api.teams ?? []}
+        change={(value) => {
+          set(value);
+          notify('');
+        }}
+        connectorId={item.id}
+        scope={item.scope}
+        binding={api.onTeamBinding}
+        discover={api.onDiscoverSchema ? () => api.onDiscoverSchema!(item.id) : undefined}
+        preview={api.onPreviewMapping ? (input) => api.onPreviewMapping!(item.id, input) : undefined}
+      />
+      <Button disabled={!draft || busy || !api.onMappings} onClick={() => void save()}>
+        保存映射
+      </Button>
+      <span role="status">{note}</span>
+    </details>
   );
 }
 function ConnectorPage(props: AdminIntegrationsPageProps) {
@@ -807,6 +884,7 @@ function ConnectorWorkspace(props: AdminIntegrationsPageProps) {
         >
           <ConnectorDetail
             binding={props.onTeamBinding}
+            discover={props.onDiscoverSchema ? () => props.onDiscoverSchema!(item.id) : undefined}
             previewMapping={props.onPreviewMapping ? (input) => props.onPreviewMapping!(item.id, input) : undefined}
             item={item}
             editing={detail.editing}

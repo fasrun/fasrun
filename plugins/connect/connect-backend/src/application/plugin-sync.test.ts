@@ -81,3 +81,70 @@ it('rejects an incompatible secret before calling a provider and keeps Linear co
     await server.close();
   }
 });
+
+it('uses the Linear watermark, filters old Bitable rows and blocks writes when Linear has changed', async () => {
+  const server = Fastify();
+  const since = '2026-01-01T00:00:00.000Z';
+  const remote = vi
+    .fn<typeof fetch>()
+    .mockResolvedValueOnce(Response.json({ data: { organization: { urlKey: 'acme' } } }))
+    .mockResolvedValueOnce(Response.json({ data: { issues: { nodes: [] } } }))
+    .mockResolvedValueOnce(
+      Response.json({
+        code: 0,
+        data: {
+          items: [
+            { record_id: 'older', fields: { title: '旧记录' }, last_modified_time: Date.parse(since) - 1 },
+            { record_id: 'boundary', fields: { title: '边界记录' }, last_modified_time: Date.parse(since) },
+          ],
+        },
+      }),
+    )
+    .mockResolvedValueOnce(Response.json({ data: { issue: { updatedAt: '2026-02-01T00:00:00Z' } } }));
+  registerPluginSync(
+    server,
+    { linearFetch: remote, feishuBitableFetch: remote },
+    vi.fn(),
+    () =>
+      Promise.resolve({
+        token: 'test-only-token',
+        allowedDomains: ['open.feishu.cn', 'api.linear.app'],
+        integrationId: 'i',
+      }),
+    pluginTransport,
+  );
+  const call = (path: string, payload: object) =>
+    server.inject({
+      method: 'POST',
+      url: '/internal/connect/v1/plugins/' + path,
+      payload: { orgId: 'org', ...payload },
+    });
+  try {
+    expect((await call('linear/sync', { workspaceKey: 'acme', apiKeyRef: 'key', since })).json()).toMatchObject({
+      ok: true,
+    });
+    const body = remote.mock.calls[1]?.[1]?.body;
+    expect(typeof body === 'string' && JSON.parse(body)).toMatchObject({
+      query: expect.stringContaining('updatedAt:{gte:$since}') as unknown,
+      variables: { since },
+    });
+    expect(
+      (await call('feishu-bitable/pull', { appToken: 'test1', tableId: 'table1', credentialRef: 'key', since })).json(),
+    ).toMatchObject({ ok: true, items: [{ recordId: 'boundary' }] });
+    expect(
+      (
+        await call('linear/writeback', {
+          apiKeyRef: 'key',
+          issueId: 'issue',
+          idempotencyKey: 'once',
+          commentBody: 'hello',
+          expectedExternalUpdatedAt: since,
+          conflictPolicy: 'manual_review',
+        })
+      ).json(),
+    ).toMatchObject({ ok: false, conflict: true, reason: 'external_modified_since_sync' });
+    expect(remote).toHaveBeenCalledTimes(4);
+  } finally {
+    await server.close();
+  }
+});

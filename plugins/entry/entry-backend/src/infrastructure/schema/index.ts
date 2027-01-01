@@ -12,5 +12,5 @@ export {
 export { teamDashboardLayout } from './dashboard.js';
 
 export * from './personas.js';
-export { notificationRoutingPolicy } from './notification_routing_policy.js';
+export { notificationRoutingPolicy, notificationTemplateOverride } from './notification_routing_policy.js';
 export { savedView } from './saved_view.js';

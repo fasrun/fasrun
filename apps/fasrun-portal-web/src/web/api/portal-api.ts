@@ -1064,7 +1064,11 @@ export function memberApi(
 ): Pick<MemberApi, 'read' | 'write' | 'listTokens'> {
   const request = configRequest(session);
   const endpoint = (path: string) =>
-    (path.startsWith('notification-outbox') || path.startsWith('notification-routing/') ? entry : identityAdmin) + path;
+    (path.startsWith('notification-outbox') ||
+    path.startsWith('notification-routing/') ||
+    path.startsWith('notification-templates')
+      ? entry
+      : identityAdmin) + path;
   return {
     read: <T>(path: string, signal: AbortSignal) => request<T>(endpoint(path), signal),
     listTokens: async (id) =>
@@ -1791,6 +1795,10 @@ const createPortalApi = (request: ReturnType<typeof scopedRequest>, auditTeam?: 
       undefined,
       settings ? 'PUT' : undefined,
     ),
+  syncSources: () =>
+    request<{
+      items: (ConnectorMappings & { id: string; name: string; scope: string[]; provider: IntegrationProvider })[];
+    }>(integrations + '/sync-sources'),
   teamBinding: (id: string, teamId: string, binding?: ExternalSourceTeamBinding) =>
     request<{ binding: ExternalSourceTeamBinding | null }>(
       integrations + '/' + encodeURIComponent(id) + '/team-bindings/' + encodeURIComponent(teamId),
@@ -1798,6 +1806,12 @@ const createPortalApi = (request: ReturnType<typeof scopedRequest>, auditTeam?: 
       binding,
       undefined,
       binding ? 'PUT' : undefined,
+    ),
+  discoverSchema: (id: string) =>
+    request<{ fields: { name: string; enumValues?: string[] }[]; fallback: boolean; warning?: string }>(
+      integrations + '/' + encodeURIComponent(id) + '/discover-schema',
+      undefined,
+      {},
     ),
   previewMapping: (id: string, input: MappingPreviewInput) =>
     request<MappingPreviewResult>(integrations + '/' + encodeURIComponent(id) + '/mappings/preview', undefined, input),

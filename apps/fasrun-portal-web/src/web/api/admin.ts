@@ -392,6 +392,7 @@ export async function adminData(
           return serviceAccount.id;
         },
         createSchedule: (body) => write(orch + 'schedules', body, 'POST'),
+        replay: (id) => write(orch + 'proactive/rule-runs/' + encodeURIComponent(id) + '/replay', {}, 'POST'),
         runs: (ruleId, decision) =>
           list<ProactiveRuleRun>(
             orch +

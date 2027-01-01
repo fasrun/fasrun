@@ -24,6 +24,7 @@ export const ExternalSourceTeamBindingSchema = z.strictObject({
   projectOrBoardKey: key,
   viewId: key.optional(),
   filterLabel: z.string().trim().min(1).max(100).optional(),
+  conflictPolicy: z.enum(['fasrun_wins', 'external_wins', 'manual_review']).optional(),
   statusOverrides: z.partialRecord(z.enum(workStatuses), z.string().trim().min(1).max(100)).optional(),
 });
 export type ExternalSourceTeamBinding = z.infer<typeof ExternalSourceTeamBindingSchema>;

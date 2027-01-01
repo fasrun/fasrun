@@ -732,10 +732,19 @@ it('TC-ONB-001 bootstraps isolated tenants, pins GitHub specs and admits direct 
             data: {
               issue: {
                 identifier: 'ENG-123',
+                updatedAt: '2026-01-01T00:00:00Z',
                 state: { type: linearClosed ? 'completed' : 'started' },
                 team: { states: { nodes: [{ id: 'done', type: 'completed' }] } },
                 comments: { nodes: linearComments.map((body) => ({ body })) },
               },
+            },
+          });
+        if (query.includes('workflowStates'))
+          return Response.json({
+            data: {
+              teams: { nodes: [{ key: 'ENG' }] },
+              workflowStates: { nodes: [{ name: 'Started' }] },
+              issueLabels: { nodes: [{ name: 'bug' }] },
             },
           });
         if (query.includes('issues('))
@@ -746,6 +755,7 @@ it('TC-ONB-001 bootstraps isolated tenants, pins GitHub specs and admits direct 
                   {
                     id: 'lin1',
                     identifier: 'ENG-123',
+                    updatedAt: '2026-01-01T00:00:00Z',
                     title: 'Linear 需求',
                     description: 'issue ' + linearSecret,
                     url: 'https://linear.app/acme/issue/ENG-123',
@@ -784,7 +794,9 @@ it('TC-ONB-001 bootstraps isolated tenants, pins GitHub specs and admits direct 
         };
         if (path.endsWith('search')) {
           const existing = tableRows.get(body.filter.conditions[0].value[0]);
-          return success({ items: existing ? [{ record_id: existing }] : [] });
+          return success({
+            items: existing ? [{ record_id: existing, last_modified_time: Date.parse('2025-01-01T00:00:00Z') }] : [],
+          });
         }
         const { workKey, status } = body.fields;
         const existing = tableRows.get(workKey);
@@ -1941,8 +1953,8 @@ it('TC-ONB-001 bootstraps isolated tenants, pins GitHub specs and admits direct 
           tokens: 94000,
           promptTokens: 90000,
           completionTokens: 4000,
-          costCents: 0,
         });
+        expect(personal).not.toHaveProperty('costCents');
         const connector = await store.createIntegrationWithEnvelopes({
           orgId,
           provider: 'jira',
@@ -3216,6 +3228,14 @@ it('TC-ONB-001 bootstraps isolated tenants, pins GitHub specs and admits direct 
         await request(linear + '/lifecycle', { action: 'start' });
         for (let n = 0; n < 2; n++)
           expect(await request(linear + '/sync', { teamId })).toMatchObject({ ok: true, syncedCount: 1 });
+        const syncSources = () =>
+          request<{ items: { id: string; name: string }[] }>('connect/v1/integrations/sync-sources');
+        const discover = async (name: string) => {
+          const source = (await syncSources()).items.find((i) => i.name === name);
+          expect(source).toBeDefined();
+          return request('connect/v1/integrations/' + source!.id + '/discover-schema', {});
+        };
+        expect(await discover('Linear')).toMatchObject({ fallback: false });
         const linked = (
           await request<{ references: { provider?: string; id: string }[] }>(catalogPath)
         ).references.filter((i) => i.provider === 'Linear');
@@ -3255,6 +3275,7 @@ it('TC-ONB-001 bootstraps isolated tenants, pins GitHub specs and admits direct 
         await configure(table, tableConfig);
         expect(await request(table + '/test', {})).toMatchObject({ ok: true, fieldNames: ['workKey', 'title'] });
         await request(table + '/lifecycle', { action: 'start' });
+        expect(await discover('飞书多维表格')).toMatchObject({ fallback: false });
         for (const pulledCount of [1, 0])
           expect(await request(table + '/sync', { teamId, projectId: repo })).toMatchObject({ ok: true, pulledCount });
         for (const payload of [

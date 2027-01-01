@@ -1,8 +1,9 @@
+import { discoverIntegration } from './source-discovery.js';
 import type { ConnectInboxRepository } from '../infrastructure/connect-inbox-repository.js';
 import { applyFieldRedaction } from '@fasrun/backend-defaults';
 import { externalSource } from './external-sources.js';
 import { GithubUnavailable, unavailableProblem } from './github-transport.js';
-import { authorizedBinding } from '@fasrun/plugin-connect-common';
+import { authorizedBinding, mappingSchema, defaultMappings } from '@fasrun/plugin-connect-common';
 import { mappingPreviewInputSchema, type ConnectorMappings } from '@fasrun/plugin-connect-common';
 import { registerConnectorManagement, type ManagementOptions } from './connector-management.js';
 // Control-plane C9 HTTP routes for external integration health overview and MCP pre-registered client management (SF-8 T005, D-5, R-connect-008, TC-MCP-001).
@@ -23,6 +24,9 @@ export interface RegisterConnectAdminRoutesOptions {
   inbox?: Pick<ConnectInboxRepository, 'listFailed'>;
   replayInbox?: (org: string, id: string) => Promise<boolean>;
   manageTeam?: (req: FastifyRequest, teamId: string) => Promise<boolean>;
+  syncSources?: (
+    org: string,
+  ) => Promise<{ id: string; name: string; scope: string[]; table?: { appToken: unknown; tableId: unknown } }[]>;
   management?: ManagementOptions;
   ownsAlertRepo?: (orgId: string, teamId: string, repo: string) => Promise<boolean>;
   collaboration?: ReturnType<typeof collaborationClient>;
@@ -165,11 +169,39 @@ export function registerConnectAdminRoutes(server: FastifyInstance, options: Reg
   async function validateTeams(orgId: string, data: { provider?: string; mappings?: ConnectorMappings | undefined }) {
     if (!data.mappings) return;
     const teams = new Set(['default', ...((await options.management?.teamIds(orgId)) ?? [])]);
-    if (data.provider === 'feishu' || data.mappings.teamStatusMapping.some((row) => !teams.has(row.teamId)))
+    if (data.mappings.teamStatusMapping.some((row) => !teams.has(row.teamId)))
       throw new FasrunError(ErrorCodes.VALIDATION_FAILED, '请检查团队映射。');
   }
   if (options.management) registerConnectorManagement(server, prefix, options.management);
   const management = options.management;
+  if (management && options.syncSources)
+    server.get(
+      prefix + '/integrations/sync-sources',
+      {
+        config: {
+          fasrunAuth: {
+            permission: 'integration.manage',
+            scopeMode: 'organization',
+            risk: { readOnly: true, destructive: false, idempotent: true },
+          },
+        },
+      },
+      async (req, reply) => {
+        const p = req.fasrunPrincipal;
+        if (!p || p.serviceScope) return reply.code(403).send();
+        const sources = await options.syncSources!(p.orgId);
+        const items = [];
+        for (const { id, name, scope } of sources) {
+          const item = await management.repository.findIntegrationById(p.orgId, id);
+          if (!item || item.orgId !== p.orgId || item.disabledAt) continue;
+          const { fieldMapping, teamStatusMapping } = item.config;
+          const mappings =
+            mappingSchema.safeParse({ fieldMapping, teamStatusMapping }).data ?? defaultMappings(item.provider);
+          items.push({ id, name, scope, provider: item.provider, ...mappings });
+        }
+        return { items };
+      },
+    );
   if (management)
     for (const method of ['GET', 'PUT'] as const) {
       const write = method === 'PUT';
@@ -187,17 +219,17 @@ export function registerConnectAdminRoutes(server: FastifyInstance, options: Reg
           if (!(await options.manageTeam?.(req, teamId)) || !(await management.teamIds(orgId)).includes(teamId))
             return reply.code(403).send();
           const item = await management.repository.findIntegrationById(orgId, id);
-          if (
-            !item ||
-            item.orgId !== orgId ||
-            item.config.kind === 'plugin_secret' ||
-            item.disabledAt ||
-            item.healthStatus === 'disabled'
-          )
+          if (!item || item.orgId !== orgId || item.disabledAt || item.healthStatus === 'disabled')
             return reply.code(404).send();
+          const pluginSource =
+            item.config.kind === 'plugin_secret' || item.provider === 'feishu'
+              ? (await options.syncSources?.(orgId))?.find((s) => s.id === id)
+              : undefined;
+          if (item.config.kind === 'plugin_secret' && !pluginSource) return reply.code(404).send();
+          const scope = pluginSource?.scope ?? item.scope;
           const saved = item.config.teamBindings as Record<string, unknown> | undefined;
-          if (!write) return { binding: authorizedBinding(item.scope, teamId, saved?.[teamId]) ?? null };
-          const binding = authorizedBinding(item.scope, teamId, req.body);
+          if (!write) return { binding: authorizedBinding(scope, teamId, saved?.[teamId]) ?? null };
+          const binding = authorizedBinding(scope, teamId, req.body);
           if (!binding) return reply.code(422).send({ code: 'connect.invalid_team_binding' });
           if (!(await management.repository.saveTeamBinding?.(item, binding))) return reply.code(409).send();
           await management.audit.record(
@@ -209,6 +241,33 @@ export function registerConnectAdminRoutes(server: FastifyInstance, options: Reg
         },
       });
     }
+  if (management)
+    server.post(
+      prefix + '/integrations/:id/discover-schema',
+      {
+        config: {
+          fasrunAuth: {
+            permission: 'integration.manage',
+            scopeMode: 'organization',
+            risk: { readOnly: true, destructive: false, idempotent: true },
+          },
+        },
+      },
+      async (req, reply) => {
+        const p = req.fasrunPrincipal;
+        if (!p || p.serviceScope) return reply.code(403).send();
+        const { id } = req.params as { id: string };
+        const item = await management.repository.findIntegrationById(p.orgId, id);
+        if (!item || item.orgId !== p.orgId || item.disabledAt || item.healthStatus === 'disabled')
+          return reply.code(404).send();
+        const pluginSource =
+          item.config.kind === 'plugin_secret' || item.provider === 'feishu'
+            ? (await options.syncSources?.(p.orgId))?.find((s) => s.id === id)
+            : undefined;
+        if (item.config.kind === 'plugin_secret' && !pluginSource) return reply.code(404).send();
+        return discoverIntegration(management, item, pluginSource?.table);
+      },
+    );
   if (management)
     server.post(
       prefix + '/integrations/:id/mappings/preview',
@@ -230,7 +289,11 @@ export function registerConnectAdminRoutes(server: FastifyInstance, options: Reg
         const { orgId } = principal,
           { id } = request.params as { id: string };
         const item = await management.repository.findIntegrationById(orgId, id);
-        if (!item || item.config.kind === 'plugin_secret') return reply.code(404).send();
+        if (
+          !item ||
+          (item.config.kind === 'plugin_secret' && !(await options.syncSources?.(orgId))?.some((s) => s.id === id))
+        )
+          return reply.code(404).send();
         try {
           await validateTeams(orgId, { provider: item.provider, mappings: parsed.data.mappings });
         } catch (error) {

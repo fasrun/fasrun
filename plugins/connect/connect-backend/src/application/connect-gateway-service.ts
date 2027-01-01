@@ -560,7 +560,8 @@ export function createConnectGatewayService(options: {
         integration.disabledAt ||
         (integration.config.policies as { readOnly?: boolean } | undefined)?.readOnly ||
         (integration.config.projectKey && !integration.scope.includes(request.payload.repo)) ||
-        (integration.config.credentialType && !matchesIntegrationScope(integration.scope, request.payload.repo))
+        ((integration.provider === 'gitlab' || integration.config.credentialType) &&
+          !matchesIntegrationScope(integration.scope, request.payload.repo))
       )
         throw new FasrunError(ErrorCodes.FORBIDDEN, 'Connector writeback is restricted');
       if (!adapter?.executeWriteback) {
@@ -649,7 +650,8 @@ export function createConnectGatewayService(options: {
         integration.disabledAt ||
         (integration.config.policies as { reconciliation?: boolean } | undefined)?.reconciliation === false ||
         (integration.config.projectKey && !integration.scope.includes(request.repo)) ||
-        (integration.config.credentialType && !matchesIntegrationScope(integration.scope, request.repo))
+        ((integration.provider === 'gitlab' || integration.config.credentialType) &&
+          !matchesIntegrationScope(integration.scope, request.repo))
       )
         throw new FasrunError(ErrorCodes.FORBIDDEN, 'Connector reconciliation is restricted');
       if (!adapter?.fetchReconciliationItems) {

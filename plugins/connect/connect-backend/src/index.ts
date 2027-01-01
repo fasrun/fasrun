@@ -153,3 +153,6 @@ export {
   loadResolvedRuntimeVariables,
   resolveObjectReferences,
 } from './application/runtime-variables.js';
+
+export { withSyncCursor } from './application/plugin-sync.js';
+export { gitlabClient, gitlabAdapter } from './application/gitlab-client.js';

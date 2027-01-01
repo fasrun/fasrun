@@ -541,6 +541,27 @@ describe('Separated todos & notifications, 3-way sync, L1/L2 escalation, coalesc
         headers: { authorization: 'Bearer ' + token },
         ...(body ? { payload: body } : {}),
       });
+    const templateKey = { channel: 'email', scenario: 'identity_role_changed', locale: 'zh-CN' };
+    const templates = (method: 'PUT' | 'GET' | 'DELETE', token = 'tok-admin', title = '组织 {{organization}}') =>
+      host.backend.server.inject({
+        method,
+        url:
+          '/api/entry/v1/notification-templates' +
+          (method === 'DELETE' ? '?' + new URLSearchParams(templateKey).toString() : ''),
+        headers: { authorization: 'Bearer ' + token },
+        ...(method === 'PUT' ? { payload: { ...templateKey, subjectTemplate: title, bodyTemplate: '{{title}}' } } : {}),
+      });
+    expect((await templates('PUT', 'readonly-admin')).statusCode).toBe(403);
+    expect((await templates('PUT', 'tok-scoped')).statusCode).toBe(403);
+    expect((await templates('PUT')).statusCode).toBe(200);
+    expect((await templates('PUT', 'tok-admin', '变更提醒')).statusCode).toBe(200);
+    expect((await templates('GET')).json<{ items: unknown[] }>().items).toContainEqual(
+      expect.objectContaining({ ...templateKey, overridden: true, subjectTemplate: '变更提醒' }),
+    );
+    expect((await templates('DELETE')).statusCode).toBe(200);
+    expect((await templates('GET')).json<{ items: unknown[] }>().items).toContainEqual(
+      expect.objectContaining({ ...templateKey, overridden: false }),
+    );
     const organizationPolicy = (token: string, body?: object) =>
       host.backend.server.inject({
         method: body ? 'PUT' : 'GET',

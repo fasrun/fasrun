@@ -354,7 +354,12 @@ export function registerEntryTodoNotificationRoutes(
           requestId: String(request.id),
         });
       } catch (error) {
-        if (isFasrunError(error) && error.platformCode === ErrorCodes.FORBIDDEN)
+        // Other gates may supply their own actionable response, e.g. OAuth precondition (412).
+        if (
+          todo.gateId?.startsWith('workflow-wait:') &&
+          isFasrunError(error) &&
+          error.platformCode === ErrorCodes.FORBIDDEN
+        )
           return reply.code(403).send({ code: 'entry.forbidden' });
         if (
           todo.gateId?.startsWith('workflow-wait:') &&

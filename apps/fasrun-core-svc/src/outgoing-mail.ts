@@ -1,6 +1,12 @@
 import { createHmac, timingSafeEqual } from 'node:crypto';
 import { encryptSecretEnvelope, decryptSecretEnvelope, parseMasterKeyring } from '@fasrun/plugin-connect-backend';
-import { sendMail, renderEmail, mandatoryMail, type MailScenario } from '@fasrun/plugin-entry-backend';
+import {
+  sendMail,
+  renderEmail,
+  mandatoryMail,
+  type MailScenario,
+  type NotificationOverride,
+} from '@fasrun/plugin-entry-backend';
 import { normalizeNotificationEventType, type NotificationOutboxEntry } from '@fasrun/plugin-entry-common';
 import type { readOrganizationMail } from '@fasrun/plugin-identity-backend';
 import {
@@ -10,7 +16,7 @@ import {
 } from '@fasrun/plugin-identity-common';
 import { FasrunError, ErrorCodes } from '@fasrun/contracts-core';
 
-function describe(payload: Record<string, unknown>): [MailScenario, string] {
+export function describeNotification(payload: Record<string, unknown>): [MailScenario, string] {
   const topic = normalizeNotificationEventType(typeof payload['topic'] === 'string' ? payload['topic'] : '');
   if (payload['escalationLevel']) return ['todo_escalation_l1_l2', 'todo.due'];
   if (payload['topic'] === 'governance.budget') return ['budget_usage_warning', topic];
@@ -33,6 +39,11 @@ function testMailChannel(config: Parameters<typeof sendMail>[0]) {
 }
 
 export function outgoingMail(options: {
+  template?: (
+    org: string,
+    scenario: Exclude<MailScenario, 'platform_smtp_test'>,
+    locale: 'zh-CN' | 'zh-TW' | 'en',
+  ) => Promise<NotificationOverride | undefined>;
   key: string | undefined;
   portal: string | undefined;
   workKey: (org: string, id: string) => Promise<string | undefined>;
@@ -163,7 +174,7 @@ export function outgoingMail(options: {
     const [scenario, topic] = invitePath
       ? ['member_welcome_invite' as const, 'invite']
       : entry
-        ? describe(first)
+        ? describeNotification(first)
         : ['platform_smtp_test' as const, 'test'];
     const workId = typeof first['workId'] === 'string' ? first['workId'] : undefined;
     const reference = entry && workId && batch.length === 1 ? await options.workKey(entry.orgId, workId) : undefined;
@@ -207,11 +218,18 @@ export function outgoingMail(options: {
                 : scenario.startsWith('security')
                   ? '/?profile=pat'
                   : '/';
+    const effectiveScenario =
+      batch.length > 1 && scenario !== 'node_health_cert_alert' && scenario !== 'identity_role_changed'
+        ? 'daily_workbench_digest'
+        : scenario;
+    const locale = person?.mail?.locale ?? 'zh-CN';
+    const tenant = entry?.orgId ?? (request.kind === 'invite' ? request.org : undefined);
     const message = renderEmail({
-      scenario:
-        batch.length > 1 && scenario !== 'node_health_cert_alert' && scenario !== 'identity_role_changed'
-          ? 'daily_workbench_digest'
-          : scenario,
+      scenario: effectiveScenario,
+      override:
+        tenant && effectiveScenario !== 'platform_smtp_test'
+          ? await options.template?.(tenant, effectiveScenario, locale)
+          : undefined,
       mandatory: policy?.mandatory,
       reference: reference ?? nodeCode,
       deadline: batch.length === 1 && typeof deadline === 'string' ? deadline : undefined,
@@ -219,7 +237,7 @@ export function outgoingMail(options: {
       timeZone: row?.timezone,
       channel: request.kind === 'test' || request.kind === 'platform' ? testMailChannel(config) : undefined,
       at: entry?.createdAt ?? new Date().toISOString(),
-      locale: person?.mail?.locale ?? 'zh-CN',
+      locale,
       ...(entry ? { count: batch.length } : {}),
       level: Number(first['escalationLevel']),
       link: invitePath ? new URL(invitePath, options.portal).href : signed('open', { action: 'open', path }),

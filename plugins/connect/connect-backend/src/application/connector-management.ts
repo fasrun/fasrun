@@ -79,6 +79,7 @@ export function registerRotationGateway(
   );
 }
 export interface ManagementOptions {
+  canMapPlugin?: (orgId: string, id: string) => Promise<boolean>;
   repository: ConnectStoreRepository;
   audit: AuditService;
   teamIds: (orgId: string) => Promise<string[]>;
@@ -119,7 +120,12 @@ export function registerConnectorManagement(server: FastifyInstance, prefix: str
         const ctx = { orgId, actorId: principal.memberId ?? principal.principalId, requestId: req.id };
         const { id } = req.params as { id: string };
         const item = await repository.findIntegrationById(orgId, id);
-        if (!item || item.config.kind === 'plugin_secret' || (item.disabledAt && action !== 'enable'))
+        if (
+          !item ||
+          (item.config.kind === 'plugin_secret' &&
+            (action !== 'mappings' || principal.serviceScope || !(await options.canMapPlugin?.(orgId, id)))) ||
+          (item.disabledAt && action !== 'enable')
+        )
           return reply.code(404).send({ code: 'connect.not_found' });
         if (action === 'settings' || action === 'enable' || action === 'test') {
           const enable = action === 'enable';
@@ -167,7 +173,7 @@ export function registerConnectorManagement(server: FastifyInstance, prefix: str
           settings.scope = scope.data;
           if (settings.mappings) {
             const teams = new Set(['default', ...(await options.teamIds(orgId))]);
-            if (item.provider === 'feishu' || settings.mappings.teamStatusMapping.some((row) => !teams.has(row.teamId)))
+            if (settings.mappings.teamStatusMapping.some((row) => !teams.has(row.teamId)))
               return reply.code(422).send({ code: 'connect.invalid_mapping' });
           }
           if (['gitlab', 'custom', 'gitee'].includes(item.provider)) {
@@ -242,8 +248,7 @@ export function registerConnectorManagement(server: FastifyInstance, prefix: str
           await service.disableIntegration({ ...ctx, integrationId: id });
         } else if (action === 'mappings') {
           const parsed = mappingSchema.safeParse(req.body);
-          if (!parsed.success || item.provider === 'feishu')
-            return reply.code(422).send({ code: 'connect.invalid_mapping' });
+          if (!parsed.success) return reply.code(422).send({ code: 'connect.invalid_mapping' });
           const teams = new Set(['default', ...(await options.teamIds(orgId))]);
           if (parsed.data.teamStatusMapping.some((r) => !teams.has(r.teamId)))
             return reply.code(422).send({ code: 'connect.invalid_team' });

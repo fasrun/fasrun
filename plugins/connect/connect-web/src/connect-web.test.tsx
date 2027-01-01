@@ -1269,3 +1269,29 @@ it.each(['create', 'retry'])(
     }
   },
 );
+it('offers discovered fields and status choices while preserving manual mapping inputs', async () => {
+  const { container, unmount } = renderElement(
+    <MappingEditor
+      disabled={false}
+      teams={[]}
+      item={{ provider: 'jira' }}
+      discover={() =>
+        Promise.resolve({
+          fields: [{ name: 'summary' }, { name: 'status', enumValues: ['Review'] }],
+          fallback: false,
+        })
+      }
+    />,
+  );
+  try {
+    await act(() => {
+      [...container.querySelectorAll('button')].find((b) => b.textContent === '探测远端字段')!.click();
+      return Promise.resolve();
+    });
+    expect(container.textContent).toContain('实时探测');
+    expect(container.querySelector('datalist option[value="Review"]')).toBeTruthy();
+    expect(container.querySelector('input[list]')).toBeTruthy();
+  } finally {
+    unmount();
+  }
+});

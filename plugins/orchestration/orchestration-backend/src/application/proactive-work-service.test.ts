@@ -39,6 +39,7 @@ function createInMemoryProactiveRepo(): ProactiveWorkRepository {
           .filter(
             (r) =>
               r.orgId === orgId &&
+              (!f.id || r.id === f.id) &&
               (!f.teamId || r.teamId === f.teamId) &&
               (!f.ruleId || r.ruleId === f.ruleId) &&
               (!f.decision || r.decision === f.decision),
@@ -641,6 +642,18 @@ describe('TC-ORCHESTRATION-011 ProactiveWorkService & HTTP routes (R-orchestrati
     expect(convertedRun?.workId).toBeTruthy();
     expect(await svc.listRuleRuns('other', { teamId })).toEqual([]);
 
+    const runCount = (await svc.listRuleRuns(orgId, {})).length;
+    const historicalId = convertedRun!.id;
+    await expect(svc.replayRuleRun(orgId, historicalId, () => Promise.resolve(false))).rejects.toThrow(
+      '无团队管理权限',
+    );
+    await expect(svc.replayRuleRun('other', historicalId, () => Promise.resolve(true))).rejects.toThrow(
+      '触发记录不存在',
+    );
+    const replay = await svc.replayRuleRun(orgId, historicalId, (t) => Promise.resolve(t === teamId));
+    expect(replay.originalDecision).toBe('converted');
+    expect(replay.replayedSteps).toHaveLength(8);
+    expect(await svc.listRuleRuns(orgId, {})).toHaveLength(runCount);
     const orgPolicy = await proactiveRepository.getPolicy(orgId, 'organization', orgId);
     proactiveRepository.countOrgAuto = () => Promise.resolve(1);
     Object.assign(orgPolicy!, { maxAutoTriggersPerHour: 1 });
@@ -916,6 +929,20 @@ describe('TC-ORCHESTRATION-011 ProactiveWorkService & HTTP routes (R-orchestrati
         },
       });
       expect(evalRes.statusCode).toBe(200);
+      const historical = (await app.inject({ method: 'GET', url: runsUrl })).json<{ items: { id: string }[] }>()
+        .items[0]!;
+      const replayUrl = '/api/orchestration/v1/proactive/rule-runs/' + historical.id + '/replay';
+      selectedTeam = 'elsewhere';
+      expect((await app.inject({ method: 'POST', url: replayUrl })).statusCode).toBe(403);
+      selectedTeam = teamId;
+      expect((await app.inject({ method: 'POST', url: replayUrl })).json()).toMatchObject({
+        ruleRunId: historical.id,
+        ruleId,
+      });
+      expect((await app.inject({ method: 'POST', url: replayUrl.replace(historical.id, 'missing') })).statusCode).toBe(
+        404,
+      );
+      selectedTeam = undefined;
       const obsId = evalRes.json<{ observation: { id: string } }>().observation.id;
 
       expect(

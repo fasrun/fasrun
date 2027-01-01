@@ -53,6 +53,40 @@ const actions = {
   platform_smtp_test: ['查看发信设置', '查看發信設定', 'View mail configuration'],
 };
 export type MailScenario = keyof typeof messages;
+export const notificationScenarios = (Object.keys(messages) as MailScenario[]).filter(
+  (k) => k !== 'platform_smtp_test',
+);
+export const notificationVariables = ['title', 'organization', 'reference', 'count', 'scenario'] as const;
+export type NotificationOverride = { subjectTemplate: string; bodyTemplate: string };
+export function renderNotificationTemplate(
+  template: string,
+  vars: Record<string, string | number>,
+  { htmlEscape }: { htmlEscape: boolean },
+) {
+  const rendered = template.replace(/\{\{([A-Za-z][A-Za-z0-9_]*)\}\}/g, (raw: string, key: string) =>
+    notificationVariables.some((k) => k === key) && Object.hasOwn(vars, key) ? String(vars[key]).slice(0, 240) : raw,
+  );
+  return htmlEscape ? escape(rendered) : rendered;
+}
+export function renderOverride(
+  template: NotificationOverride,
+  vars: Record<string, string | number>,
+  htmlEscape = false,
+) {
+  return {
+    subject: renderNotificationTemplate(template.subjectTemplate, vars, { htmlEscape })
+      .replace(/[\r\n]+/g, ' ')
+      .slice(0, 240),
+    body: renderNotificationTemplate(template.bodyTemplate, vars, { htmlEscape }).slice(0, 8000),
+  };
+}
+export function notificationDefaults(scenario: MailScenario, locale: string, channel: string) {
+  const i = locale === 'en' ? 2 : locale === 'zh-TW' ? 1 : 0;
+  return {
+    subjectTemplate: channel === 'email' ? 'Fasrun · ' + messages[scenario][i] : '{{title}}',
+    bodyTemplate: channel === 'email' ? messages[scenario][i]! : '{{title}}',
+  };
+}
 export const mandatoryMail = (scenario: MailScenario) =>
   [
     'budget_usage_warning',
@@ -104,6 +138,7 @@ function mailDateFormat(locale: string, timeZone?: string) {
 }
 
 export function renderEmail(input: {
+  override?: NotificationOverride | undefined;
   scenario: MailScenario;
   locale: 'zh-CN' | 'zh-TW' | 'en';
   link: string;
@@ -120,7 +155,17 @@ export function renderEmail(input: {
   level?: number;
 }) {
   const i = input.locale === 'en' ? 2 : input.locale === 'zh-TW' ? 1 : 0;
-  const title = messages[input.scenario][i]!;
+  const standard = messages[input.scenario][i]!;
+  const custom =
+    input.override &&
+    renderOverride(input.override, {
+      title: standard,
+      scenario: input.scenario,
+      organization: input.organizationName ?? '',
+      reference: input.reference ?? '',
+      count: input.count ?? 1,
+    });
+  const title = custom?.body.trim() || standard;
   const link = url(input.link);
   const required = input.mandatory || mandatoryMail(input.scenario);
   const t = (cn: string, tw: string, en: string) => (i === 0 ? cn : i === 1 ? tw : en);
@@ -132,6 +177,7 @@ export function renderEmail(input: {
       ? t('系统通知', '系統通知', 'System notification')
       : t('工作通知', '工作通知', 'Work notification');
   const rows: [string, string][] = [[t('通知类型', '通知類型', 'Notification type'), type]];
+  if (custom && required) rows.push([type, standard]);
   if (input.reference && /^(WRK|TOD|NOD)-(?=[\d-]{1,20}$)\d+(?:-\d+)*$/.test(input.reference)) {
     const label = input.reference.startsWith('NOD-')
       ? t('节点编号', '節點編號', 'Node ID')
@@ -234,5 +280,5 @@ export function renderEmail(input: {
 </table>
 </body>
 </html>`;
-  return { html, text, subject: 'Fasrun · ' + title, headers };
+  return { html, text, subject: custom?.subject.trim() || 'Fasrun · ' + standard, headers };
 }

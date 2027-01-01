@@ -22,6 +22,9 @@ type Reply<T> = {
   latencyMs: number;
   items?: T[];
   action?: string;
+  conflict?: boolean;
+  skipped?: boolean;
+  externalUpdatedAt?: string;
   recordId?: string;
   code?: string;
   transient?: boolean;

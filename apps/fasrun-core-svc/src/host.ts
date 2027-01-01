@@ -53,7 +53,7 @@ import {
   isRestrictedCredential,
 } from '@fasrun/plugin-identity-backend';
 import { registerGithubOAuth } from './github-oauth.js';
-import { outgoingMail } from './outgoing-mail.js';
+import { outgoingMail, describeNotification } from './outgoing-mail.js';
 import { escalationRecipients } from './escalation-recipients.js';
 import { nodeWarnings, patWarning, type HealthWarning } from './node-warnings.js';
 import {
@@ -167,6 +167,7 @@ import {
   ensureStartupSlackConnector,
   createConnectStoreRepository,
   connectorProbes,
+  withSyncCursor,
   createConnectWritebackRepository,
   createCoreConnectWritebackService,
   createExternalCheckService,
@@ -218,6 +219,9 @@ import {
   mountStatelessMcpRoutes,
   registerDashboardLayout,
   registerNotificationRouting,
+  registerNotificationTemplates,
+  loadNotificationTemplate,
+  renderOverride,
   registerEntryAssistantRoutes,
   registerEntryDocsRoutes,
   registerEntrySearchRoutes,
@@ -1448,6 +1452,7 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
   let replayInbox: ((org: string, id: string) => Promise<boolean>) | undefined;
   registerConnectAdminRoutes(assembled.server, {
     inbox,
+    syncSources,
     replayInbox: async (org, id) => {
       if (!replayInbox) throw new FasrunError(ErrorCodes.UPSTREAM_UNAVAILABLE, '接入网关未配置');
       return replayInbox(org, id);
@@ -1457,6 +1462,7 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
     ownsAlertRepo: async (org, team, repo) => (await knowledgeRepo.getRepoSetting(org, repo))?.teamId === team,
     github,
     management: {
+      canMapPlugin: async (org, id) => (await syncSources(org)).some((s) => s.id === id),
       repository: connectRepo,
       audit,
       url: config.get('CONNECT_URL'),
@@ -2030,7 +2036,16 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
   async function notificationWorkKey(orgId: string, workId: string) {
     return (await orchestrationRepository.workLabels(orgId, [workId])).get(workId)?.workKey;
   }
+  async function canManageNotification(req: FastifyRequest, team?: string) {
+    if ((!team && req.fasrunScope?.teamId) || !(await canManageAssistant(req, team))) return false;
+    // Scoped credentials cannot inherit privileges outside their declared grants.
+    return (
+      !req.fasrunPrincipal?.scopes || allowedInScope(req, team ? 'team.manage' : 'organization.manage', team ?? null)
+    );
+  }
+  registerNotificationTemplates(assembled.server, entryDb, audit, canManageNotification);
   const mail = outgoingMail({
+    template: (org, scenario, locale) => loadNotificationTemplate(entryDb, org, { scenario, locale, channel: 'email' }),
     organization: (orgId) => readOrganizationMail(identityDb, orgId),
     workKey: notificationWorkKey,
     preference: (org, id, topic) => entryRepository.getPreference(org, id, topic),
@@ -2190,7 +2205,7 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
     assembled.server,
     entryDb,
     audit,
-    (req, team) => (!team && req.fasrunScope?.teamId ? Promise.resolve(false) : canManageAssistant(req, team)),
+    canManageNotification,
     async (org, chat) => {
       const app = await feishuIntegration(org);
       return !!app && verifiedChat(org, app.id, chat);
@@ -2256,16 +2271,33 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
       const workKey =
         todo?.workKey ?? (typeof workId === 'string' ? await notificationWorkKey(orgId, workId) : undefined);
       const presentation = feishuPresentation(org, item, workKey);
+      const [scenario] = describeNotification(item ?? {});
+      const locale = (await mailPreference(orgId, recipientMemberId))?.locale ?? 'zh-CN';
+      const template =
+        scenario === 'platform_smtp_test'
+          ? undefined
+          : await loadNotificationTemplate(entryDb, orgId, { channel: 'feishu', scenario, locale });
+      const title = typeof item?.['title'] === 'string' ? item['title'] : (todo?.title ?? 'Fasrun 通知');
+      const custom =
+        template &&
+        renderOverride(template, {
+          title,
+          organization: org.name,
+          reference: workKey ?? '',
+          count: batch.length,
+          scenario,
+        });
       const card = interactive
         ? buildFeishuDecisionCard({
             ...presentation,
             todoId: todo.id,
             workId: todo.workId,
             gateId: todo.gateId,
-            title: typeof item?.['title'] === 'string' ? item['title'] : todo.title,
+            title: custom?.subject.trim() || title,
             blockingReason: redactNodeText(
-              todo.decisionCard.blockingReason.trim() ||
-                (typeof item?.['summary'] === 'string' ? item['summary'].trim() : ''),
+              (custom ? custom.body.slice(0, 500) + '\n' : '') +
+                (todo.decisionCard.blockingReason.trim() ||
+                  (typeof item?.['summary'] === 'string' ? item['summary'].trim() : '')),
               1500,
             ),
             ...(todo.decisionCard.options.some((o) => o.danger || o.requireNote)
@@ -2285,10 +2317,12 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
         : buildFeishuNotificationCard({
             ...presentation,
             notificationsUrl: absoluteAction('/notifications'),
-            heading: typeof item?.['title'] === 'string' ? item['title'] : 'Fasrun 通知',
+            heading: custom?.subject.trim() || title,
             items: batch.map((row) => ({
               title: typeof row['title'] === 'string' ? row['title'] : '通知',
-              summary: typeof row['summary'] === 'string' ? row['summary'] : '',
+              summary:
+                (custom ? custom.body.slice(0, 500) + '\n' : '') +
+                (typeof row['summary'] === 'string' ? row['summary'] : ''),
               severity: row['severity'] === 'error' ? 'error' : row['severity'] === 'warning' ? 'warning' : 'info',
               ...(typeof row['actionUrl'] === 'string' && row['actionUrl'] !== '/'
                 ? { actionUrl: absoluteAction(row['actionUrl']) }
@@ -6917,6 +6951,45 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
         i.config.secretRef === plugin.values['apiKeyRef'],
     );
   }
+  async function syncSources(org: string) {
+    const items = [];
+    for (const key of [linearKey, bitableKey]) {
+      const plugin = await builtin(org, key);
+      if (!plugin) continue;
+      const linear = key === linearKey;
+      if (!plugin.domains.includes(linear ? 'api.linear.app' : 'open.feishu.cn')) continue;
+      const source = await (linear ? linearIntegration(org, plugin) : tableIntegration(org, plugin));
+      const { workspaceKey, teamKey, tableId, appToken } = plugin.values;
+      const ref = linear ? teamKey || workspaceKey : tableId;
+      if (!source || typeof ref !== 'string' || !ref) continue;
+      items.push({
+        id: source.id,
+        name: linear ? 'Linear' : '飞书多维表格',
+        scope: [ref],
+        ...(!linear ? { table: { appToken, tableId } } : {}),
+      });
+    }
+    return items;
+  }
+  function conflictPolicy(bindings: unknown, sourceKey: unknown, team?: string | null) {
+    const binding = team
+      ? (bindings as Record<string, { projectOrBoardKey: string; conflictPolicy?: string }> | undefined)?.[team]
+      : undefined;
+    // A saved override authorizes only the original project or table.
+    return sourceKey && binding?.projectOrBoardKey === sourceKey
+      ? (binding.conflictPolicy ?? 'manual_review')
+      : 'manual_review';
+  }
+  async function tableIntegration(orgId: string, plugin: EffectivePlugin) {
+    const ref = plugin.values['credentialRef'];
+    if (typeof ref !== 'string') return;
+    return (await connectRepo.listIntegrations(orgId)).find(
+      (i) =>
+        i.orgId === orgId &&
+        !i.disabledAt &&
+        (ref === 'feishu:' + i.id || (i.config.kind === 'plugin_secret' && i.config.secretRef === ref)),
+    );
+  }
   const tableQueue = new Map<string, Promise<boolean>>();
   // Reload after commit so a queued update cannot overwrite a later state with a stale snapshot.
   function pushTable(orgId: string, workId: string, automatic: boolean, prNumber?: number) {
@@ -6934,10 +7007,38 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
         const team = teams.find((t) => t.id === work.teamId && !t.deactivatedAt);
         if (work.teamId && !team) return false;
         const prUrl = work.repo && prNumber ? 'https://github.com/' + work.repo + '/pull/' + prNumber : undefined;
+        const table = await tableIntegration(orgId, plugin);
+        if (!table) return false;
+        const versionKey =
+          'writeback/' +
+          createHash('sha256')
+            .update(JSON.stringify([plugin.values['appToken'], plugin.values['tableId'], workId]))
+            .digest('hex');
+        const version = await writebackRepo.getReconciliationCursor(orgId, table.id, versionKey);
+        const writeStartedAt = new Date();
+        const policy = conflictPolicy(table.config.teamBindings, plugin.values['tableId'], work.teamId);
+        if (policy === 'fasrun_wins')
+          await audit.record(
+            { orgId, actorId: 'system:builtin-plugin', requestId: newId('evt') },
+            'connect.writeback.forced',
+            { workId, integrationId: table?.id },
+          );
         const result = await pluginCall(orgId, bitableKey, plugin, 'sync-record', {
+          conflictPolicy: policy,
+          expectedExternalUpdatedAt: version?.lastSyncedAt ?? new Date(0).toISOString(),
           record: workRecord(work, team?.name ?? '', names.get(work.triggerMemberId), prUrl),
         });
         if (!result.ok) throw Error('Bitable sync failed');
+        if (!result.skipped)
+          await writebackRepo.upsertReconciliationCursor({
+            orgId,
+            integrationId: table.id,
+            repo: versionKey,
+            createdBy: 'connect-gateway',
+            lastRunStatus: 'ok',
+            lastSyncedAt: result.externalUpdatedAt ? new Date(result.externalUpdatedAt) : writeStartedAt,
+            lastRunEventsEmitted: 0,
+          });
         return true;
       })
       .catch(async () => {
@@ -6965,209 +7066,227 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
     teamId?: string,
     projectId?: string,
   ) {
-    const bindings = (await knowledgeRepo.listRepoSettings(orgId)).filter(
-      (s) => s.teamId && (!teamId || teamId === s.teamId) && (!projectId || projectId === s.repo),
-    );
-    if (pluginName === linearKey) {
-      const integration = await linearIntegration(orgId, plugin);
-      if (!integration || !connectDataRef?.write)
-        return { ok: false, summary: '未找到 Linear 凭据或工单存储', code: 'connect.plugin_secret_not_found' };
-      const result = await externalSource('linear').pullDelta({
-        orgId,
-        integrationId: integration.id,
-        async pull() {
-          const reply = await pluginCall<LinearIssue>(orgId, linearKey, plugin, 'sync');
-          return { ...reply, ok: reply.ok && !!reply.items, items: reply.items ?? [] };
-        },
-      });
-      if (!result.ok) return result;
-      const workspaceKey = String(plugin.values['workspaceKey']).toLowerCase();
-      const targets = [];
-      for (const binding of bindings) {
-        const effective = await builtin(orgId, linearKey, binding.teamId!, binding.repo);
-        if (
-          effective &&
-          effective.values['apiKeyRef'] === plugin.values['apiKeyRef'] &&
-          String(effective.values['workspaceKey']).toLowerCase() === workspaceKey
-        )
-          targets.push({
-            binding,
-            filter: typeof effective.values['teamKey'] === 'string' ? effective.values['teamKey'].toUpperCase() : '',
-          });
-      }
-      let syncedCount = 0;
-      for (const issue of result.items) {
-        const title = sourceText(issue.title, 480),
-          bodyText = sourceText(issue.description, 4000);
-        const teamKey = issue.identifier.slice(0, issue.identifier.lastIndexOf('-')).toUpperCase();
-        const metadata = {
-          sourcePlugin: 'linear',
-          linearIssueId: issue.id,
-          linearUrl: issue.url,
-          workspaceKey,
-          teamKey,
-          teamId: teamId ?? null,
-          projectId: projectId ?? null,
-          updatedAt: issue.updatedAt,
-          priority: issue.priority,
-          state: issue.state,
-        };
-        const stored = await connectDataRef.write({
-          orgId,
-          plugin: 'connect',
-          kind: 'issue_body',
-          content: bodyText || title,
-          labels: { trust: 'untrusted', source: 'linear:issue', excluded: false },
-          createdBy: 'connect-gateway',
-        });
-        await inbox.upsertWorkItem({
-          orgId,
-          integrationId: integration.id,
-          provider: 'custom',
-          repo:
-            'linear/' +
-            workspaceKey +
-            '/' +
-            (teamId ?? 'all') +
-            '/' +
-            (projectId ? createHash('sha256').update(projectId).digest('hex') : ''),
-          externalId: 'linear:' + issue.identifier,
-          externalNumber: Number(issue.identifier.split('-').at(-1)),
-          kind: 'issue',
-          title,
-          bodyDataRef: stored.ref,
-          authorExternalId: 'linear',
-          state: 'open',
-          assignees: [],
-          labels: issue.labels,
-          metadata,
-          createdBy: 'connect-gateway',
-        });
-        syncedCount++;
-        for (const { binding, filter } of targets) {
-          if (filter && filter !== teamKey) continue;
-          const eventId =
-            'linear:' +
-            createHash('sha256')
-              .update(JSON.stringify([workspaceKey, issue.id, binding.teamId, binding.repo]))
-              .digest('hex');
-          await proactiveWorkService.evaluateIncomingEvent({
+    const source = await (pluginName === linearKey
+      ? linearIntegration(orgId, plugin)
+      : tableIntegration(orgId, plugin));
+    if (!source) return { ok: false, summary: '未找到有效的插件凭据', code: 'connect.plugin_secret_not_found' };
+    const { workspaceKey: workspace, teamKey, appToken, tableId, syncDirection } = plugin.values;
+    return withSyncCursor(
+      writebackRepo,
+      orgId,
+      source.id,
+      [pluginName, workspace, teamKey, appToken, tableId, syncDirection, teamId, projectId],
+      async (since) => {
+        const bindings = (await knowledgeRepo.listRepoSettings(orgId)).filter(
+          (s) => s.teamId && (!teamId || teamId === s.teamId) && (!projectId || projectId === s.repo),
+        );
+        if (pluginName === linearKey) {
+          const integration = source;
+          if (!integration || !connectDataRef?.write)
+            return { ok: false, summary: '未找到 Linear 凭据或工单存储', code: 'connect.plugin_secret_not_found' };
+          const result = await externalSource('linear').pullDelta({
             orgId,
-            requestId,
-            payload: {
-              teamId: binding.teamId!,
-              projectId: binding.id,
-              repo: binding.repo,
-              sourceSystem: 'linear',
-              externalEventId: eventId,
-              title,
-              bodyText,
-              labels: issue.labels,
-              confidence: 'medium',
-              fields: {
-                eventType: 'linear_issue',
-                state: issue.state.name,
-                priority: String(issue.priority),
-                identifier: issue.identifier,
-              },
+            integrationId: integration.id,
+            async pull() {
+              const reply = await pluginCall<LinearIssue>(orgId, linearKey, plugin, 'sync', { since });
+              return { ...reply, ok: reply.ok && !!reply.items, items: reply.items ?? [] };
             },
           });
-        }
-      }
-      return { ok: true, syncedCount, summary: '已同步 ' + syncedCount + ' 条 Linear 工单' };
-    }
-    const probe = await pluginCall(orgId, bitableKey, plugin, 'test');
-    if (!probe.ok) return { ...probe, pushedCount: 0, pulledCount: 0 };
-    const works = (await orchestrationRepository.listWorks(orgId, teamId ? { teamId } : undefined))
-      .filter((w) => !['completed', 'cancelled', 'failed'].includes(w.status) && (!projectId || w.repo === projectId))
-      .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt))
-      .slice(0, 20);
-    let pushedCount = 0,
-      pulledCount = 0;
-    for (const w of works) if (await pushTable(orgId, w.id, false)) pushedCount++;
-    if (plugin.values['syncDirection'] === 'bidirectional') {
-      const result = await pluginCall<{ recordId: string; title: string }>(orgId, bitableKey, plugin, 'pull');
-      if (!result.ok || !result.items) return { ...result, pushedCount, pulledCount };
-      if (result.items.length) {
-        const targets = [];
-        for (const b of bindings) {
-          const effective = await builtin(orgId, bitableKey, b.teamId!, b.repo);
-          if (
-            effective &&
-            ['syncDirection', 'tableId', 'appToken', 'credentialRef'].every(
-              (k) => effective.values[k] === plugin.values[k],
+          if (!result.ok) return result;
+          const workspaceKey = String(plugin.values['workspaceKey']).toLowerCase();
+          const targets = [];
+          for (const binding of bindings) {
+            const effective = await builtin(orgId, linearKey, binding.teamId!, binding.repo);
+            if (
+              effective &&
+              effective.values['apiKeyRef'] === plugin.values['apiKeyRef'] &&
+              String(effective.values['workspaceKey']).toLowerCase() === workspaceKey
             )
-          )
-            targets.push(b);
-        }
-        const binding = targets[0];
-        if (!binding?.teamId || targets.length !== 1)
-          return {
-            ok: false,
-            pushedCount,
-            pulledCount,
-            summary: '已写回 ' + pushedCount + ' 条。拉取新行需要选择唯一的团队仓库，请在项目级覆盖中指定仓库。',
-          };
-        const team = binding.teamId,
-          sourceSystem = 'feishu_bitable';
-        // A bidirectional table is an explicit, observation-only signal. Never grant automatic creation.
-        await withOrganizationLock(orchestrationDb, orgId, 'bitable-source:' + team, async () => {
-          if (
-            !(await proactiveWorkRepository.listRules(orgId, { teamId: team })).some(
-              (r) => r.sourceSystem === sourceSystem,
-            )
-          ) {
-            await proactiveWorkService.createRule({
-              orgId,
-              actorId: 'system:builtin-plugin',
-              requestId,
-              payload: CreateProactiveRuleInputSchema.parse({
-                teamId: team,
-                projectId: TEAM_ALL_PROJECTS_ID,
-                name: '飞书多维表格待决定线索',
-                sourceSystem,
-              }),
-            });
+              targets.push({
+                binding,
+                filter:
+                  typeof effective.values['teamKey'] === 'string' ? effective.values['teamKey'].toUpperCase() : '',
+              });
           }
-        });
-        for (const row of result.items) {
-          const externalEventId =
-            'bitable:' +
-            createHash('sha256')
-              .update(JSON.stringify([plugin.values['appToken'], plugin.values['tableId'], row.recordId]))
-              .digest('hex');
-          if (await proactiveWorkRepository.getObservationByEvent(orgId, sourceSystem, externalEventId)) continue;
-          const event = await proactiveWorkService.evaluateIncomingEvent({
-            orgId,
-            requestId,
-            payload: {
-              teamId: team,
-              repo: binding.repo,
-              projectId: binding.id,
-              sourceSystem,
-              externalEventId,
-              title: sourceText(row.title, 450),
-              labels: [],
-              fields: { eventType: 'bitable_record', recordId: row.recordId },
-              confidence: 'medium',
-            },
-          });
-          if (event.decision === 'observed') pulledCount++;
+          let syncedCount = 0;
+          for (const issue of result.items) {
+            const title = sourceText(issue.title, 480),
+              bodyText = sourceText(issue.description, 4000);
+            const teamKey = issue.identifier.slice(0, issue.identifier.lastIndexOf('-')).toUpperCase();
+            const metadata = {
+              sourcePlugin: 'linear',
+              linearIssueId: issue.id,
+              linearUrl: issue.url,
+              workspaceKey,
+              teamKey,
+              teamId: teamId ?? null,
+              projectId: projectId ?? null,
+              updatedAt: issue.updatedAt,
+              priority: issue.priority,
+              state: issue.state,
+            };
+            const stored = await connectDataRef.write({
+              orgId,
+              plugin: 'connect',
+              kind: 'issue_body',
+              content: bodyText || title,
+              labels: { trust: 'untrusted', source: 'linear:issue', excluded: false },
+              createdBy: 'connect-gateway',
+            });
+            await inbox.upsertWorkItem({
+              orgId,
+              integrationId: integration.id,
+              provider: 'custom',
+              repo:
+                'linear/' +
+                workspaceKey +
+                '/' +
+                (teamId ?? 'all') +
+                '/' +
+                (projectId ? createHash('sha256').update(projectId).digest('hex') : ''),
+              externalId: 'linear:' + issue.identifier,
+              externalNumber: Number(issue.identifier.split('-').at(-1)),
+              kind: 'issue',
+              title,
+              bodyDataRef: stored.ref,
+              authorExternalId: 'linear',
+              state: 'open',
+              assignees: [],
+              labels: issue.labels,
+              metadata,
+              createdBy: 'connect-gateway',
+            });
+            syncedCount++;
+            for (const { binding, filter } of targets) {
+              if (filter && filter !== teamKey) continue;
+              const eventId =
+                'linear:' +
+                createHash('sha256')
+                  .update(JSON.stringify([workspaceKey, issue.id, binding.teamId, binding.repo]))
+                  .digest('hex');
+              await proactiveWorkService.evaluateIncomingEvent({
+                orgId,
+                requestId,
+                payload: {
+                  teamId: binding.teamId!,
+                  projectId: binding.id,
+                  repo: binding.repo,
+                  sourceSystem: 'linear',
+                  externalEventId: eventId,
+                  title,
+                  bodyText,
+                  labels: issue.labels,
+                  confidence: 'medium',
+                  fields: {
+                    eventType: 'linear_issue',
+                    state: issue.state.name,
+                    priority: String(issue.priority),
+                    identifier: issue.identifier,
+                  },
+                },
+              });
+            }
+          }
+          return { ok: true, syncedCount, summary: '已同步 ' + syncedCount + ' 条 Linear 工单' };
         }
-      }
-    }
-    return {
-      ok: pushedCount === works.length,
-      pushedCount,
-      pulledCount,
-      summary:
-        '已写回 ' +
-        pushedCount +
-        ' 条，新增线索 ' +
-        pulledCount +
-        ' 条' +
-        (pushedCount === works.length ? '' : '，同步失败 ' + (works.length - pushedCount) + ' 条'),
-    };
+        const probe = await pluginCall(orgId, bitableKey, plugin, 'test');
+        if (!probe.ok) return { ...probe, pushedCount: 0, pulledCount: 0 };
+        const works = (await orchestrationRepository.listWorks(orgId, teamId ? { teamId } : undefined))
+          .filter(
+            (w) => !['completed', 'cancelled', 'failed'].includes(w.status) && (!projectId || w.repo === projectId),
+          )
+          .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt))
+          .slice(0, 20);
+        let pushedCount = 0,
+          pulledCount = 0;
+        for (const w of works) if (await pushTable(orgId, w.id, false)) pushedCount++;
+        if (plugin.values['syncDirection'] === 'bidirectional') {
+          const result = await pluginCall<{ recordId: string; title: string }>(orgId, bitableKey, plugin, 'pull', {
+            since,
+          });
+          if (!result.ok || !result.items) return { ...result, pushedCount, pulledCount };
+          if (result.items.length) {
+            const targets = [];
+            for (const b of bindings) {
+              const effective = await builtin(orgId, bitableKey, b.teamId!, b.repo);
+              if (
+                effective &&
+                ['syncDirection', 'tableId', 'appToken', 'credentialRef'].every(
+                  (k) => effective.values[k] === plugin.values[k],
+                )
+              )
+                targets.push(b);
+            }
+            const binding = targets[0];
+            if (!binding?.teamId || targets.length !== 1)
+              return {
+                ok: false,
+                pushedCount,
+                pulledCount,
+                summary: '已写回 ' + pushedCount + ' 条。拉取新行需要选择唯一的团队仓库，请在项目级覆盖中指定仓库。',
+              };
+            const team = binding.teamId,
+              sourceSystem = 'feishu_bitable';
+            // A bidirectional table is an explicit, observation-only signal. Never grant automatic creation.
+            await withOrganizationLock(orchestrationDb, orgId, 'bitable-source:' + team, async () => {
+              if (
+                !(await proactiveWorkRepository.listRules(orgId, { teamId: team })).some(
+                  (r) => r.sourceSystem === sourceSystem,
+                )
+              ) {
+                await proactiveWorkService.createRule({
+                  orgId,
+                  actorId: 'system:builtin-plugin',
+                  requestId,
+                  payload: CreateProactiveRuleInputSchema.parse({
+                    teamId: team,
+                    projectId: TEAM_ALL_PROJECTS_ID,
+                    name: '飞书多维表格待决定线索',
+                    sourceSystem,
+                  }),
+                });
+              }
+            });
+            for (const row of result.items) {
+              const externalEventId =
+                'bitable:' +
+                createHash('sha256')
+                  .update(JSON.stringify([plugin.values['appToken'], plugin.values['tableId'], row.recordId]))
+                  .digest('hex');
+              if (await proactiveWorkRepository.getObservationByEvent(orgId, sourceSystem, externalEventId)) continue;
+              const event = await proactiveWorkService.evaluateIncomingEvent({
+                orgId,
+                requestId,
+                payload: {
+                  teamId: team,
+                  repo: binding.repo,
+                  projectId: binding.id,
+                  sourceSystem,
+                  externalEventId,
+                  title: sourceText(row.title, 450),
+                  labels: [],
+                  fields: { eventType: 'bitable_record', recordId: row.recordId },
+                  confidence: 'medium',
+                },
+              });
+              if (event.decision === 'observed') pulledCount++;
+            }
+          }
+        }
+        return {
+          ok: pushedCount === works.length,
+          pushedCount,
+          pulledCount,
+          summary:
+            '已写回 ' +
+            pushedCount +
+            ' 条，新增线索 ' +
+            pulledCount +
+            ' 条' +
+            (pushedCount === works.length ? '' : '，同步失败 ' + (works.length - pushedCount) + ' 条'),
+        };
+      },
+    );
   }
   assembled.server.post(
     '/api/governance/v1/plugins/:id/sync',
@@ -9219,11 +9338,13 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
               i.scope.includes(i.config.projectKey)
             )
               items.push({ orgId, integrationId: i.id, repo: i.config.projectKey });
-            if (i.provider === 'github')
+            if (i.provider === 'github' || i.provider === 'gitlab')
               for (const s of settings) {
                 if (
                   s.teamId &&
-                  ticketIntegration(i, s.repo, s.teamId) &&
+                  (i.provider === 'gitlab'
+                    ? matchesIntegrationScope(i.scope, s.repo)
+                    : ticketIntegration(i, s.repo, s.teamId)) &&
                   (await knowledgeRepo.getLatestFasfileCache(orgId, s.repo))?.parsedSummary.integrationId === i.id
                 )
                   items.push({ orgId, integrationId: i.id, repo: s.repo });
@@ -11893,6 +12014,17 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
                 : event === 'completed'
                   ? '工作已完成'
                   : '工作已受理';
+          const policy = conflictPolicy(
+            integration.config.teamBindings,
+            active.values['teamKey'] || active.values['workspaceKey'],
+            teamId,
+          );
+          if (policy === 'fasrun_wins')
+            await audit.record(
+              { orgId, actorId: 'system:builtin-plugin', requestId: newId('evt') },
+              'connect.writeback.forced',
+              { workId: work.id, integrationId: integration.id },
+            );
           await externalSource('linear').pushBack(
             {
               orgId,
@@ -11904,6 +12036,8 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
               },
             },
             {
+              expectedExternalUpdatedAt: item.metadata?.['updatedAt'],
+              conflictPolicy: policy,
               issueId: item.metadata?.['linearIssueId'],
               issueIdentifier: item.externalId.slice(7),
               ...(syncComments ? { commentBody: work.workKey + ' · ' + text } : {}),

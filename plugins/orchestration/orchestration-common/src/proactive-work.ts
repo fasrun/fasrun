@@ -188,7 +188,18 @@ export const ProactiveRuleRunSchema = z.strictObject({
   createdAt: z.string(),
 });
 export type ProactiveRuleRun = z.infer<typeof ProactiveRuleRunSchema>;
+export interface ProactiveReplay {
+  ruleRunId: string;
+  ruleId: string;
+  originalDecision: ProactiveRuleRun['decision'];
+  replayedDecision: ProactiveRuleRun['decision'];
+  changed: boolean;
+  originalSteps: ProactiveRuleRunStep[];
+  replayedSteps: ProactiveRuleRunStep[];
+  replayedAt: string;
+}
 export type ProactiveRunFilter = {
+  id?: string;
   teamId?: string | undefined;
   ruleId?: string | undefined;
   decision?: ProactiveRuleRun['decision'] | undefined;

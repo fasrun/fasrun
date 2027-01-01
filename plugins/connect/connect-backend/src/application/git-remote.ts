@@ -50,6 +50,7 @@ export const gitRegistration = z
     name: z.string().trim().min(1).max(120).optional(),
     repo: gitScope.optional(),
     scope: gitScope.optional(),
+    webhookSecret: z.string().min(16).max(256).optional(),
     sampleRepo: gitRepo.optional(),
     username: z
       .string()
@@ -80,8 +81,9 @@ export function gitAdapter(provider: Platform): ConnectProviderAdapter {
           : { valid: false, errors: ['告警接入需要团队、唯一仓库及 Webhook 签名密钥'] };
       }
       return gitScope.safeParse(scope).success &&
-        providedSecretKinds.length === 1 &&
-        providedSecretKinds[0] === 'access_token'
+        providedSecretKinds.includes('access_token') &&
+        (providedSecretKinds.length === 1 ||
+          (provider === 'gitlab' && providedSecretKinds.length === 2 && providedSecretKinds.includes('webhook_secret')))
         ? { valid: true }
         : { valid: false, errors: ['Invalid Git credentials or scope'] };
     },

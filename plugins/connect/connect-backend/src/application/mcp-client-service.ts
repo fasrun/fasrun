@@ -43,6 +43,7 @@ export function createMcpClientRegistryService(
 
       const latestCursorByIntegration = new Map<string, ReconciliationCursor>();
       for (const c of cursors) {
+        if (c.repo.startsWith('writeback/')) continue;
         const prev = latestCursorByIntegration.get(c.integrationId);
         if (!prev || Date.parse(c.lastSyncedAt) > Date.parse(prev.lastSyncedAt)) {
           latestCursorByIntegration.set(c.integrationId, c);

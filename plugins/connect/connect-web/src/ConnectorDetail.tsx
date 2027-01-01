@@ -1,3 +1,4 @@
+import type { DiscoverSchema } from './connector-settings.js';
 import type { BindingClient, PreviewMapping } from './connector-settings.js';
 import { useState, useEffect, type ReactNode } from 'react';
 import {
@@ -58,9 +59,11 @@ export function ConnectorDetail({
   checkNow,
   probe,
   binding,
+  discover,
   previewMapping,
 }: {
   binding?: BindingClient | undefined;
+  discover?: DiscoverSchema | undefined;
   previewMapping?: PreviewMapping | undefined;
   item: Integration;
   teams: readonly { teamId: string; name: string }[];
@@ -92,7 +95,7 @@ export function ConnectorDetail({
   const logs = timeline(item, msg);
   const alert = isAlertWebhook(item);
   const targetTeam = alert ? teams.find((t) => t.teamId === item.config?.teamId) : undefined;
-  const mapping = item.provider !== 'feishu' && !alert;
+  const mapping = !alert && (item.provider !== 'feishu' || !!discover);
   const signed = item.credentials?.some((c) => c.secretKind === 'webhook_secret') ?? false;
   const webhook =
     item.provider === 'github'
@@ -103,19 +106,25 @@ export function ConnectorDetail({
             '在 GitHub 订阅 Issues、Dependabot alerts、Code scanning alerts、Workflow runs 与 Check runs 事件，格式选择 application/json。',
           ),
         }
-      : item.provider === 'jira'
+      : item.provider === 'gitlab' && item.credentials?.some((c) => c.secretKind === 'webhook_secret')
         ? {
-            title: msg('Jira Webhook 回调路径'),
-            path: '/webhooks/jira/' + item.id,
-            hint: msg('在 Jira 配置相同的 Webhook 密钥，通过 X-Hub-Signature-256 校验 HMAC-SHA256 签名。'),
+            title: 'GitLab Webhook 回调路径',
+            path: '/webhooks/gitlab/' + item.orgId,
+            hint: '使用 X-Gitlab-Token 校验已登记的 Webhook 密钥。',
           }
-        : alert
+        : item.provider === 'jira'
           ? {
-              title: msg('告警 Webhook 回调路径'),
-              path: '/webhooks/alert/' + item.orgId + '/' + item.id,
-              hint: msg('使用 X-Hub-Signature-256 或 Sentry-Hook-Signature 传递 HMAC-SHA256 签名。'),
+              title: msg('Jira Webhook 回调路径'),
+              path: '/webhooks/jira/' + item.id,
+              hint: msg('在 Jira 配置相同的 Webhook 密钥，通过 X-Hub-Signature-256 校验 HMAC-SHA256 签名。'),
             }
-          : undefined;
+          : alert
+            ? {
+                title: msg('告警 Webhook 回调路径'),
+                path: '/webhooks/alert/' + item.orgId + '/' + item.id,
+                hint: msg('使用 X-Hub-Signature-256 或 Sentry-Hook-Signature 传递 HMAC-SHA256 签名。'),
+              }
+            : undefined;
   const tabs = [overview, ...(mapping ? ['工单映射'] : []), ...(editing ? [] : ['事件与验证日志'])];
   const primary = item.credentials?.find(
     (c) => c.secretKind === 'private_key' || c.secretKind === 'access_token' || c.secretKind === 'app_secret',
@@ -123,7 +132,7 @@ export function ConnectorDetail({
   const degraded = item.healthStatus === 'degraded';
   const latestCheck = item.checks?.[0];
   const transientFailure = hasTransientProbeFailure(item);
-  const repo = mapping && item.provider !== 'jira';
+  const repo = mapping && item.provider !== 'jira' && item.provider !== 'feishu';
   return (
     <form
       className="c9-form fr-drawer-form"
@@ -347,6 +356,7 @@ export function ConnectorDetail({
           <div hidden={tab !== '工单映射'}>
             <MappingEditor
               key={item.id}
+              discover={discover}
               preview={previewMapping}
               binding={binding}
               connectorId={item.id}

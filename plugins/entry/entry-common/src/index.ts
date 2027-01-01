@@ -216,6 +216,7 @@ export function optionalFeishuDelivery(topic: string) {
 }
 export function mandatoryNotification(topic: string) {
   return (
+    topic === 'security.alert' ||
     optionalFeishuDelivery(topic) ||
     /^(?:todo[.](?:escalated|policy_confirm)|(?:governance[.])?security_policy[.](?:proposed|approval|confirm)|(?:orchestration[.])?human_gate[._]escalated|budget[.]hard)(?:[._]|$)/.test(
       topic,

@@ -18,6 +18,7 @@ import {
   type ProactiveEventEvaluationResult,
   type ProactiveTriageDiagnosis,
   type ProactiveDryRun,
+  type CreateProactiveRulePayload,
   computeStructureSignature,
   PROACTIVE_MODE_RANK,
   type EvaluateProactiveEventPayload,
@@ -381,6 +382,132 @@ export function createProactiveWorkService(options: CreateProactiveWorkServiceOp
     if (!(await options.resolveIsOrgAdmin?.(orgId, actorId)))
       throw new FasrunError(ErrorCodes.FORBIDDEN, '仅组织管理员可管理主动工作治理');
   }
+  async function simulate(
+    orgId: string,
+    draft: CreateProactiveRulePayload,
+    rows: { event: EvaluateProactiveEventPayload; at: string }[],
+    highConfidenceOnly: boolean,
+    replay = false,
+  ) {
+    const all = draft.projectId === TEAM_ALL_PROJECTS_ID;
+    const result: ProactiveDryRun = {
+      sampleCount: rows.length,
+      matchCount: 0,
+      autoCount: 0,
+      observationCount: 0,
+      dedupedCount: 0,
+      details: [],
+    };
+    const seen = new Map<string, number>(),
+      created: number[] = [];
+    const projects = new Map<string, string | undefined>();
+    const budgets = new Map<string, boolean>();
+    for (const { event, at } of rows) {
+      const trace = new RunTrace();
+      trace.mark('policy_mode', 'skipped', '试跑按自动接收模式估算');
+      trace.mark('pending_capacity', 'skipped', '历史试跑不占用实时待办额度');
+      trace.mark('pre_authorization', 'skipped', '草稿试跑不执行预授权');
+      if (replay && !draft.enabled) {
+        trace.mark('rule_match', 'blocked', '当前规则已停用');
+        result.details.push({
+          title: event.title,
+          repo: event.repo,
+          at,
+          decision: 'unmatched',
+          failedClauses: [],
+          reason: '当前规则已停用',
+          predictedDecision: 'ignored_disabled',
+          steps: trace.finish('ignored_disabled'),
+        });
+        continue;
+      }
+      const start = performance.now();
+      const explain = explainProactiveRuleMatch({ ...draft, enabled: true }, event);
+      const mismatch = !!event.projectId && !all && event.projectId !== draft.projectId;
+      if (mismatch) explain.failedClauses.push('项目范围不匹配');
+      const match = explain.matched && !mismatch;
+      trace.mark(
+        'rule_match',
+        match ? 'passed' : 'blocked',
+        match ? explain.summary : explain.failedClauses.join('；'),
+        start,
+      );
+      const lookup = performance.now();
+      if (match && !projects.has(event.repo))
+        projects.set(event.repo, await options.projectFor(orgId, draft.teamId, event.repo));
+      const project = projects.get(event.repo);
+      const bound =
+        !!project && (all || draft.projectId === project) && (!event.projectId || event.projectId === project);
+      if (match)
+        trace.mark(
+          'repo_binding',
+          bound ? 'passed' : 'blocked',
+          bound ? '仓库属于目标团队及项目' : reasons.repository_mismatch,
+          lookup,
+        );
+      const base = {
+        title: safeText(event.title),
+        repo: safeText(event.repo),
+        at,
+        failedClauses: explain.failedClauses,
+      };
+      if (!match || !project || !bound) {
+        if (match) explain.failedClauses.push(reasons.repository_mismatch);
+        result.details.unshift({
+          ...base,
+          decision: 'unmatched',
+          predictedDecision: 'ignored_unmatched',
+          reason: explain.failedClauses.join('；'),
+          steps: trace.finish('ignored_unmatched'),
+        });
+        continue;
+      }
+      const guardStart = performance.now();
+      if (!budgets.has(project))
+        budgets.set(project, (await options.budgetBlocked?.(orgId, draft.teamId, project)) ?? false);
+      result.matchCount++;
+      const time = Date.parse(at),
+        key = event.fingerprint ?? event.externalEventId;
+      const reason = guardReason(
+        highConfidenceOnly ? { ...draft, autoMinConfidence: 'high' } : draft,
+        event,
+        {
+          count: created.filter((t) => time - t < 86400000).length,
+          duplicate: time - (seen.get(key) ?? -Infinity) < (draft.cooldownMinutes ?? 1440) * 60000,
+        },
+        budgets.get(project) ?? false,
+      );
+      const decision = !reason ? 'auto' : reason === 'cooldown_deduped' ? 'deduped' : 'observe';
+      if (!reason) {
+        created.push(time);
+        result.autoCount++;
+      } else if (decision === 'deduped') result.dedupedCount++;
+      else result.observationCount++;
+      if (decision !== 'deduped') seen.set(key, time);
+      trace.mark(
+        'dedupe_cooldown',
+        decision === 'deduped' ? 'degraded' : 'passed',
+        decision === 'deduped' ? reasons.cooldown_deduped : '未重复',
+      );
+      if (decision !== 'deduped')
+        trace.mark(
+          'confidence_budget_guard',
+          reason ? 'degraded' : 'passed',
+          reason ? reasons[reason] : '估算满足自动放行条件',
+          guardStart,
+        );
+      const predictedDecision = reason ? 'observed' : 'converted';
+      result.details.unshift({
+        ...base,
+        predictedDecision,
+        steps: trace.finish(predictedDecision),
+        decision,
+        reason: reason ? reasons[reason] : null,
+      });
+    }
+    result.details = result.details.slice(0, 30);
+    return result;
+  }
   return {
     listRuleRuns: (orgId, filter) => repo.listRuleRuns(orgId, filter),
     seedTeamPresets: (input) => seedProactiveTeamPresets(options, input),
@@ -609,109 +736,50 @@ export function createProactiveWorkService(options: CreateProactiveWorkServiceOp
         samples.set(e.data.sourceSystem + ':' + e.data.externalEventId, { at: item.at, event: e.data });
       }
       const rows = [...samples.values()].sort((a, b) => Date.parse(a.at) - Date.parse(b.at)).slice(-200);
-      const result: ProactiveDryRun = {
-        sampleCount: rows.length,
-        matchCount: 0,
-        autoCount: 0,
-        observationCount: 0,
-        dedupedCount: 0,
-        details: [],
+      return simulate(orgId, draft, rows, !!policy?.highConfidenceOnly);
+    },
+    async replayRuleRun(orgId, id, canAccess) {
+      const [run] = await repo.listRuleRuns(orgId, { id, limit: 1 });
+      if (!run || run.id !== id || run.orgId !== orgId) throw new FasrunError(ErrorCodes.NOT_FOUND, '触发记录不存在');
+      if (!(await canAccess(run.teamId))) throw new FasrunError(ErrorCodes.FORBIDDEN, '无团队管理权限');
+      const rule = run.ruleId && (await repo.getRuleById(orgId, run.ruleId));
+      if (!rule || rule.teamId !== run.teamId || rule.orgId !== orgId)
+        throw new FasrunError(ErrorCodes.NOT_FOUND, '关联规则不存在');
+      const obs = run.observationId ? await repo.getObservationById(orgId, run.observationId) : undefined;
+      const snapshot = obs?.teamId === run.teamId && obs.orgId === orgId ? obs : undefined;
+      const event = EvaluateProactiveEventInputSchema.parse({
+        teamId: run.teamId,
+        repo: run.repo,
+        title: run.title,
+        sourceSystem: run.sourceSystem,
+        externalEventId: run.externalEventId,
+        fields: snapshot?.payload.fields,
+        labels: snapshot?.payload.labels,
+        projectId: snapshot?.payload.projectId,
+        confidence: snapshot?.confidence,
+      });
+      const policy = await repo.getPolicy(orgId, 'team', run.teamId);
+      const draft = {
+        ...rule,
+        matchLabels: [...rule.matchLabels],
+        processTemplateId: rule.processTemplateId ?? undefined,
       };
-      const seen = new Map<string, number>(),
-        created: number[] = [];
-      const projects = new Map<string, string | undefined>();
-      const budgets = new Map<string, boolean>();
-      for (const { event, at } of rows) {
-        const trace = new RunTrace();
-        trace.mark('policy_mode', 'skipped', '试跑按自动接收模式估算');
-        trace.mark('pending_capacity', 'skipped', '历史试跑不占用实时待办额度');
-        trace.mark('pre_authorization', 'skipped', '草稿试跑不执行预授权');
-        const start = performance.now();
-        const explain = explainProactiveRuleMatch({ ...draft, enabled: true }, event);
-        const mismatch = !!event.projectId && !all && event.projectId !== draft.projectId;
-        if (mismatch) explain.failedClauses.push('项目范围不匹配');
-        const match = explain.matched && !mismatch;
-        trace.mark(
-          'rule_match',
-          match ? 'passed' : 'blocked',
-          match ? explain.summary : explain.failedClauses.join('；'),
-          start,
-        );
-        const lookup = performance.now();
-        if (match && !projects.has(event.repo))
-          projects.set(event.repo, await options.projectFor(orgId, draft.teamId, event.repo));
-        const project = projects.get(event.repo);
-        const bound =
-          !!project && (all || draft.projectId === project) && (!event.projectId || event.projectId === project);
-        if (match)
-          trace.mark(
-            'repo_binding',
-            bound ? 'passed' : 'blocked',
-            bound ? '仓库属于目标团队及项目' : reasons.repository_mismatch,
-            lookup,
-          );
-        const base = {
-          title: safeText(event.title),
-          repo: safeText(event.repo),
-          at,
-          failedClauses: explain.failedClauses,
-        };
-        if (!match || !project || !bound) {
-          if (match) explain.failedClauses.push(reasons.repository_mismatch);
-          result.details.unshift({
-            ...base,
-            decision: 'unmatched',
-            predictedDecision: 'ignored_unmatched',
-            reason: explain.failedClauses.join('；'),
-            steps: trace.finish('ignored_unmatched'),
-          });
-          continue;
-        }
-        const guardStart = performance.now();
-        if (!budgets.has(project))
-          budgets.set(project, (await options.budgetBlocked?.(orgId, draft.teamId, project)) ?? false);
-        result.matchCount++;
-        const time = Date.parse(at),
-          key = event.fingerprint ?? event.externalEventId;
-        const reason = guardReason(
-          policy?.highConfidenceOnly ? { ...draft, autoMinConfidence: 'high' } : draft,
-          event,
-          {
-            count: created.filter((t) => time - t < 86400000).length,
-            duplicate: time - (seen.get(key) ?? -Infinity) < (draft.cooldownMinutes ?? 1440) * 60000,
-          },
-          budgets.get(project) ?? false,
-        );
-        const decision = !reason ? 'auto' : reason === 'cooldown_deduped' ? 'deduped' : 'observe';
-        if (!reason) {
-          created.push(time);
-          result.autoCount++;
-        } else if (decision === 'deduped') result.dedupedCount++;
-        else result.observationCount++;
-        if (decision !== 'deduped') seen.set(key, time);
-        trace.mark(
-          'dedupe_cooldown',
-          decision === 'deduped' ? 'degraded' : 'passed',
-          decision === 'deduped' ? reasons.cooldown_deduped : '未重复',
-        );
-        if (decision !== 'deduped')
-          trace.mark(
-            'confidence_budget_guard',
-            reason ? 'degraded' : 'passed',
-            reason ? reasons[reason] : '估算满足自动放行条件',
-            guardStart,
-          );
-        const predictedDecision = reason ? 'observed' : 'converted';
-        result.details.unshift({
-          ...base,
-          predictedDecision,
-          steps: trace.finish(predictedDecision),
-          decision,
-          reason: reason ? reasons[reason] : null,
-        });
-      }
-      result.details = result.details.slice(0, 30);
-      return result;
+      const [detail] = (
+        await simulate(orgId, draft, [{ event, at: run.createdAt }], !!policy?.highConfidenceOnly, true)
+      ).details;
+      const replayedDecision = detail!.predictedDecision;
+      const replayedSteps = detail!.steps;
+      if (!snapshot) replayedSteps[0]!.summary += '。无关联线索，仅按留存字段估算，置信度默认中等';
+      return {
+        ruleRunId: id,
+        ruleId: rule.id,
+        originalDecision: run.decision,
+        replayedDecision,
+        changed: run.decision !== replayedDecision,
+        originalSteps: run.steps,
+        replayedSteps,
+        replayedAt: clock().toISOString(),
+      };
     },
     async createRule({ orgId, payload, actorId, requestId }) {
       if (

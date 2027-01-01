@@ -537,7 +537,12 @@ export function registerGithubOnboarding(
                 credentialType: 'https',
                 ...(sample ? { sampleRepo: sample } : {}),
               },
-              secrets: { access_token: secret },
+              secrets: {
+                access_token: secret,
+                ...(provider === 'gitlab' && op.payload.webhookSecret
+                  ? { webhook_secret: op.payload.webhookSecret }
+                  : {}),
+              },
             },
           });
           return { id: item.id, repo, healthStatus: item.healthStatus, secretConfigured: item.secretConfigured };

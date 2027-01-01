@@ -70,6 +70,7 @@ export {
   ProactiveRunDecisionSchema,
   type ProactiveRuleRunStep,
   type ProactiveRuleRun,
+  type ProactiveReplay,
   type ProactiveRunFilter,
   type ProactiveDryRun,
   type ProactiveOrganizationSummary,

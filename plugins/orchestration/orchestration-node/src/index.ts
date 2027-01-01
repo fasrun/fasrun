@@ -28,6 +28,7 @@ import type {
   UpdateFeishuGroup,
   ProactiveOrganizationSummary,
   ProactiveRuleRun,
+  ProactiveReplay,
   ProactiveRunFilter,
   ProactiveDryRun,
   ProactivePolicyRecord,
@@ -189,6 +190,7 @@ export interface ProactiveWorkService {
     onlyKeys?: readonly string[] | undefined;
   }): Promise<{ created: number; skipped: number }>;
   calibration(orgId: string, teamId: string): Promise<ProactiveCalibrationSummary>;
+  replayRuleRun(orgId: string, id: string, canAccess: (teamId: string) => Promise<boolean>): Promise<ProactiveReplay>;
   listRuleRuns(orgId: string, filter: ProactiveRunFilter): Promise<ProactiveRuleRun[]>;
   dryRun(orgId: string, draft: CreateProactiveRulePayload): Promise<ProactiveDryRun>;
   organizationSummary(orgId: string, actorId: string): Promise<ProactiveOrganizationSummary>;
