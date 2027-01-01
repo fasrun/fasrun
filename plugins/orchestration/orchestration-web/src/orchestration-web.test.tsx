@@ -4457,13 +4457,11 @@ it('saves organization limits, enforces them in teams and restores inheritance',
     expect(editLimit('maxPerIterationTimeoutSecCap', '29.2')).toBe('30');
     act(() => admin.container.querySelector<HTMLInputElement>('#ep-enabled')!.click());
     await act(async () => {
-      await Promise.resolve();
-      admin.container.querySelector('form')!.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
+      await new Promise((resolve) => setTimeout(resolve, 450));
     });
     expect(saveOrgExecutionPolicy).toHaveBeenCalledWith(
       expect.objectContaining({
         autopilot: {
-          ...policy.autopilot,
           enabled: false,
           maxIterationsCap: 11,
           maxParallelBranchesCap: 3,

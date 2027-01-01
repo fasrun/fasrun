@@ -1166,7 +1166,7 @@ async function loadQuota(request: ReturnType<typeof scopedRequest>, session: Por
 const createPortalApi = (request: ReturnType<typeof scopedRequest>) => ({
   loadOrgExecutionPolicy: (signal: AbortSignal) =>
     request<OrganizationExecutionPolicyResponse>('/api/orchestration/v1/organization/execution-policy', signal),
-  saveOrgExecutionPolicy: (value: OrganizationExecutionPolicy) =>
+  saveOrgExecutionPolicy: (value: Partial<OrganizationExecutionPolicy>) =>
     request<OrganizationExecutionPolicyResponse>(
       '/api/orchestration/v1/organization/execution-policy',
       undefined,

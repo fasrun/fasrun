@@ -731,52 +731,119 @@ it('saves only the latest draft after a slow write and retries failed fields wit
   expect(el.querySelector('#ep-l1')).toBe(l1);
 });
 
-it.each([true, false])('validates static organization settings and respects canEdit=%s', async (canEdit) => {
+async function renderOrgStrategy(canEdit = true) {
+  vi.useFakeTimers();
   const result = {
-    policy: DEFAULT_ORGANIZATION_EXECUTION_POLICY,
+    policy: { ...DEFAULT_ORGANIZATION_EXECUTION_POLICY, autopilot: { enabled: false, maxIterationsCap: 12 } },
     platformBaseline: {
       platformMaxConcurrency: 500,
+      defaultConcurrency: { orgMaxConcurrency: 24, defaultTeamMaxConcurrency: 6 },
       nodeVersionPolicy: { minSupportedVersion: '0.1.0', maxSupportedVersion: '2.0.0' },
     },
     canEdit,
   };
   const save = vi.fn().mockResolvedValue(result);
+  const load = vi.fn().mockResolvedValue(result);
   const notify = vi.fn();
+  const markDirty = vi.fn();
   root = createRoot(el);
   await act(async () => {
     root.render(
       <OrgExecutionPolicyPage
         navigate={vi.fn()}
         notify={notify}
-        api={{ loadOrgExecutionPolicy: () => Promise.resolve(result), saveOrgExecutionPolicy: save }}
+        markDirty={markDirty}
+        api={{ loadOrgExecutionPolicy: load, saveOrgExecutionPolicy: save }}
       />,
     );
     await Promise.resolve();
   });
-  expect(el.querySelectorAll('fieldset')).toHaveLength(5);
-  expect(el.querySelector('table')).toBeNull();
-  expect(el.querySelector('fieldset')!.disabled).toBe(!canEdit);
-  if (!canEdit) {
+  return { result, save, load, notify, markDirty };
+}
+
+it.each([true, false])(
+  'uses the shared policy editor and autosaves organization changes with canEdit=%s',
+  async (canEdit) => {
+    const { save, load, notify, result, markDirty } = await renderOrgStrategy(canEdit);
+    expect(el.querySelectorAll('.ep-fields .ep-columns')).toHaveLength(5);
+    expect(el.querySelector('form, footer, table')).toBeNull();
+    expect(el.querySelectorAll('legend button')).toHaveLength(canEdit ? 5 : 0);
+    expect(el.querySelector('fieldset')!.disabled).toBe(!canEdit);
     expect(button('保存')).toBeUndefined();
-    return;
-  }
-  const number = el.querySelector<HTMLInputElement>('[type=number]')!;
-  function set(value: string) {
-    act(() => {
-      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(number, value);
-      number.dispatchEvent(new Event('input', { bubbles: true }));
+    expect(button('刷新')).toBeTruthy();
+    if (!canEdit) {
+      expect(el.textContent).toContain('只读');
+      inputPolicy('org-orgMaxConcurrency', '8');
+      await advance();
+      expect(save).not.toHaveBeenCalled();
+      return;
+    }
+    const input = inputPolicy('org-orgMaxConcurrency', '2');
+    await advance();
+    expect(save).not.toHaveBeenCalled();
+    expect(el.querySelector('[role=alert]')?.textContent).toContain('默认团队并发不得超过组织总并发');
+    expect(markDirty).toHaveBeenLastCalledWith(true);
+    save.mockResolvedValueOnce({ ...result, policy: { ...result.policy, orgMaxConcurrency: 8 } });
+    inputPolicy('org-orgMaxConcurrency', '7');
+    inputPolicy('org-orgMaxConcurrency', '8');
+    await advance(499);
+    expect(save).not.toHaveBeenCalled();
+    await advance(1);
+    expect(save).toHaveBeenCalledExactlyOnceWith({ orgMaxConcurrency: 8 });
+    expect(input.value).toBe('8');
+    expect(markDirty).toHaveBeenLastCalledWith(false);
+    expect(load).toHaveBeenCalledTimes(1);
+    expect(notify).toHaveBeenCalledWith('组织执行策略已保存');
+    await act(async () => {
+      button('刷新')!.click();
+      await Promise.resolve();
     });
-  }
-  set('2');
-  expect(button('保存')!.disabled).toBe(true);
-  expect(el.querySelector('[role=alert]')).toBeTruthy();
-  set('8');
+    expect(load).toHaveBeenCalledTimes(2);
+    expect(input.value).toBe('16');
+  },
+);
+
+it('resets only the selected organization group and keeps invalid drafts across retries and refresh', async () => {
+  const { save, load, result } = await renderOrgStrategy();
+  const l1 = inputPolicy('org-defaultL1EscalationMinutes', '90');
+  const resets = el.querySelectorAll<HTMLButtonElement>('legend button');
+  save.mockRejectedValueOnce(new Error('保存失败'));
+  act(() => resets[0]!.click());
+  await advance();
+  expect(save).toHaveBeenCalledExactlyOnceWith(result.platformBaseline.defaultConcurrency);
+  expect(el.textContent).toContain('保存失败');
+  act(() => button('重试')!.click());
+  await advance();
+  expect(save).toHaveBeenCalledTimes(2);
+  expect(el.textContent).not.toContain('保存失败');
   await act(async () => {
-    button('保存')!.click();
+    button('刷新')!.click();
     await Promise.resolve();
   });
-  expect(save).toHaveBeenCalledWith({ ...result.policy, orgMaxConcurrency: 8 });
-  expect(notify).toHaveBeenCalledWith('组织执行策略已保存');
+  expect(load).toHaveBeenCalledTimes(2);
+  expect(l1.value).toBe('90');
+  expect(el.textContent).toContain('L2 默认值和上限必须分别大于 L1');
+  act(() => resets[4]!.click());
+  await advance();
+  const patch = save.mock.lastCall![0] as Partial<typeof DEFAULT_ORGANIZATION_EXECUTION_POLICY>;
+  expect(patch.autopilot).toMatchObject({ enabled: true, maxIterationsCap: 200 });
+  expect(patch.autopilot).not.toHaveProperty('maxRunCostUsdCap');
+  expect(l1.value).toBe('90');
+});
+
+it('refreshes team policy values in place without dropping local edits', async () => {
+  const result = teamStrategy(true);
+  const { load, save } = await renderTeamStrategy(result);
+  const l1 = inputPolicy('l1', '90');
+  load.mockResolvedValueOnce({ ...result, policy: { ...result.policy, l2EscalationMinutes: 45 } });
+  await act(async () => {
+    button('刷新')!.click();
+    await Promise.resolve();
+  });
+  expect(l1.value).toBe('90');
+  expect(el.querySelector<HTMLInputElement>('#ep-l2')?.value).toBe('45');
+  await advance();
+  expect(save).not.toHaveBeenCalled();
 });
 
 it('keeps the team and selected observation when redirecting an old review link', () => {

@@ -1103,7 +1103,13 @@ it('TC-ONB-001 bootstraps isolated tenants, pins GitHub specs and admits direct 
     oauthTrigger = false;
 
     const orgPolicyPath = 'orchestration/v1/organization/execution-policy';
-    expect(await request(orgPolicyPath)).toMatchObject({
+    const initialPolicy = await request<{
+      platformBaseline: { defaultConcurrency: { orgMaxConcurrency: number; defaultTeamMaxConcurrency: number } };
+    }>(orgPolicyPath);
+    const { defaultConcurrency } = initialPolicy.platformBaseline;
+    expect(defaultConcurrency.defaultTeamMaxConcurrency).toBeGreaterThan(0);
+    expect(defaultConcurrency.defaultTeamMaxConcurrency).toBeLessThanOrEqual(defaultConcurrency.orgMaxConcurrency);
+    expect(initialPolicy).toMatchObject({
       policy: {
         autopilot: {
           enabled: true,

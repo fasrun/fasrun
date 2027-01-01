@@ -2272,7 +2272,7 @@ function Workspace({
           defaultAutonomyLevel: r.autonomyLevel,
         })),
       onCreateWorkSubmit: (values) => createWorkSubmitRef.current(values),
-      getOrgExecutionPolicyProps: () => ({ notify, markDirty, ...(pageSession ? { api: configApi } : {}) }),
+      getOrgExecutionPolicyProps: () => ({ toast, markDirty, ...(pageSession ? { api: configApi } : {}) }),
       getExecutionPolicyProps: () => ({
         toast,
         markDirty,

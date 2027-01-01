@@ -11229,7 +11229,14 @@ export function createCoreHost(options: CoreHostOptions = {}): CoreHost {
         if (!canEdit && (method === 'PUT' || !canView))
           return reply.code(403).send({ message: '无权访问或修改组织执行策略' });
         const platform = (await distribution.release()).nodeVersionPolicy;
-        const platformBaseline = { platformMaxConcurrency, nodeVersionPolicy: platform };
+        const platformBaseline = {
+          platformMaxConcurrency,
+          defaultConcurrency: {
+            orgMaxConcurrency: defaults.orgMaxConcurrency,
+            defaultTeamMaxConcurrency: defaults.defaultTeamMaxConcurrency,
+          },
+          nodeVersionPolicy: platform,
+        };
         if (method === 'GET')
           return policyResponse(request, { policy: await organizationPolicy(orgId), platformBaseline, canEdit });
         const patch = UpdateOrganizationExecutionPolicySchema.safeParse(request.body);

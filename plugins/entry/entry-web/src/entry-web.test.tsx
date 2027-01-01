@@ -394,6 +394,10 @@ describe('@fasrun/plugin-entry-web B2/B7/B16/B17/B18 components', () => {
         (container.querySelector('[data-testid="workbench-edit-toggle"]') as HTMLButtonElement).click();
       });
       expect(container.querySelector('[data-testid="workbench-edit-panel"]')).not.toBeNull();
+      const done = container.querySelector('[data-testid="workbench-edit-toggle"]')!;
+      expect(done.textContent).toContain('完成编辑');
+      expect(done.getAttribute('data-fasrun-button-variant')).toBe('primary');
+      expect(done.classList.contains('fr-btn')).toBe(true);
 
       const adoptBtn = container.querySelector(
         '[data-testid="home-adopt-tod_01J0XINGHE0000000000001051"]',

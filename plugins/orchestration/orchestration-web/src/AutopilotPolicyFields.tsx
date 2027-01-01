@@ -1,3 +1,4 @@
+import { PolicyRow } from './ExecutionPolicyPage.js';
 import { Switch, NumberInput } from '@fasrun/ui';
 import { AutopilotPolicyCeilingSchema, type AutopilotPolicyCeiling } from '@fasrun/plugin-workflow-common';
 import { resolveAutopilotPolicy } from '@fasrun/plugin-orchestration-common';
@@ -33,51 +34,45 @@ export function AutopilotPolicyFields({
       {flags.map(([key, label]) => {
         const locked = base && (key === 'enabled' ? !base.enabled : base[key]);
         return (
-          <div key={key} className={base ? 'ep-row' : 'ep-number-row'}>
-            <label htmlFor={'ep-' + key}>{label}</label>
-            <div className="ep-value">
-              <Switch
-                id={'ep-' + key}
-                aria-label={label}
-                checked={effective[key]}
-                disabled={disabled || !!locked}
-                onCheckedChange={(next) => onChange({ [key]: next })}
-              />
-              {base && (
-                <small>
-                  组织基线{locked ? '强制' : ''}
-                  {base[key] ? '开启' : '关闭'}
-                </small>
-              )}
-            </div>
-          </div>
+          <PolicyRow key={key} htmlFor={'ep-' + key} label={label}>
+            <Switch
+              id={'ep-' + key}
+              aria-label={label}
+              checked={effective[key]}
+              disabled={disabled || !!locked}
+              onCheckedChange={(next) => onChange({ [key]: next })}
+            />
+            {base && (
+              <small>
+                组织基线{locked ? '强制' : ''}
+                {base[key] ? '开启' : '关闭'}
+              </small>
+            )}
+          </PolicyRow>
         );
       })}
       {limits.map(([key, label, min, hardMax]) => {
         if (key === 'maxRunCostUsdCap' && typeof value[key] !== 'number') return null;
         const max = base?.[key] ?? hardMax;
         return (
-          <div key={key} className={base ? 'ep-row' : 'ep-number-row'}>
-            <label htmlFor={'ep-' + key}>{label}</label>
-            <div className="ep-value">
-              <NumberInput
-                id={'ep-' + key}
-                aria-label={label}
-                disabled={!!disabled}
-                min={min}
-                max={max}
-                step={min < 1 ? 0.1 : 1}
-                value={effective[key]}
-                onValueChange={(n) => {
-                  if (typeof n !== 'number' || !Number.isFinite(n)) return;
-                  const next = key === 'maxRunCostUsdCap' ? n : Math.round(n);
-                  onChange({ [key]: Math.max(min, Math.min(max, next)) });
-                }}
-              />
-              {base && <small>组织上限 {max}</small>}
-              {capped?.(value[key] ?? null, max)}
-            </div>
-          </div>
+          <PolicyRow key={key} htmlFor={'ep-' + key} label={label}>
+            <NumberInput
+              id={'ep-' + key}
+              aria-label={label}
+              disabled={!!disabled}
+              min={min}
+              max={max}
+              step={min < 1 ? 0.1 : 1}
+              value={effective[key]}
+              onValueChange={(n) => {
+                if (typeof n !== 'number' || !Number.isFinite(n)) return;
+                const next = key === 'maxRunCostUsdCap' ? n : Math.round(n);
+                onChange({ [key]: Math.max(min, Math.min(max, next)) });
+              }}
+            />
+            {base && <small>组织上限 {max}</small>}
+            {capped?.(value[key] ?? null, max)}
+          </PolicyRow>
         );
       })}
     </>

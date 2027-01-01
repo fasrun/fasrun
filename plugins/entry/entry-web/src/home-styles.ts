@@ -997,9 +997,7 @@ export const homeStyles = `
 .hb-home button.hb-online[data-tone=danger]{color:var(--fasrun-color-danger);background:var(--fasrun-color-danger-bg)}
 .hb-home button.hb-online{min-height:23px;display:inline-flex;align-items:center;gap:6px;color:var(--fasrun-color-success);background:var(--fasrun-color-success-bg);font-size:11px;border-radius:999px;padding:2px 9px;border:1px solid color-mix(in srgb,currentColor 25%,transparent)}
 .hb-online:before,.hb-dot{content:'';width:6px;height:6px;border-radius:50%;background:currentColor}
-.hb-heading .hb-end>button:not([data-testid=home-quick-create]){color:var(--fasrun-color-text-secondary);font-weight:500}
 .hb-heading kbd{display:inline-grid;place-items:center;min-width:18px;height:18px;padding:0 4px;border-radius:4px;font:500 10.5px/1 var(--fasrun-font-mono);background:var(--fasrun-bg-canvas);border:1px solid var(--fasrun-border-subtle);color:var(--hb-muted)}
-.hb-heading .hb-end>button:not([aria-label]){min-height:30px;padding:0 10px;border-radius:6px}
 .hb-kpis{gap:0}
 .hb-kpi{gap:10px;background:transparent}
 .hb-kpi+.hb-kpi{border-left:1px solid var(--hb-border)}

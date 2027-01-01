@@ -158,7 +158,11 @@ export type OrgExecutionBaseline = Omit<
 > & { nodeVersionPolicy: VersionBaseline };
 export interface OrganizationExecutionPolicyResponse {
   policy: OrganizationExecutionPolicy;
-  platformBaseline: { platformMaxConcurrency: number; nodeVersionPolicy: VersionBaseline };
+  platformBaseline: {
+    platformMaxConcurrency: number;
+    defaultConcurrency?: Pick<OrganizationExecutionPolicy, 'orgMaxConcurrency' | 'defaultTeamMaxConcurrency'>;
+    nodeVersionPolicy: VersionBaseline;
+  };
   canEdit: boolean;
 }
 export function effectiveTeamEscalations(
