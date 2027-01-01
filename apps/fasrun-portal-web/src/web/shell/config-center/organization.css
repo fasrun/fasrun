@@ -1033,8 +1033,8 @@
 }
 .om-body aside button span,
 .om-list td,
-.om-member span,
-.om-member small {
+.om-member-info,
+.om-member-info > * {
   overflow: hidden;
   white-space: nowrap;
   text-overflow: ellipsis;
@@ -1106,8 +1106,8 @@
   padding: 0;
   cursor: pointer;
 }
-.om-member span,
-.om-member small {
+.om-member-info,
+.om-member-info > * {
   display: block;
 }
 .om-member em,
@@ -1244,7 +1244,7 @@
   color: var(--fasrun-color-text-muted);
   cursor: not-allowed;
 }
-.om-list .om-member small {
+.om-member-info > small {
   margin: 0;
   font-size: 12px;
   color: var(--fasrun-color-text-muted);

@@ -272,7 +272,7 @@ export function OrganizationMembers({
                     <td>
                       <button className="om-member" onClick={() => start('成员详情', m.id)}>
                         <UserAvatar decorative memberId={m.id} name={memberName(m)} />
-                        <span>
+                        <span className="om-member-info">
                           <span>
                             {memberName(m)}
                             {m.roles.some((r) => r.systemDefault && r.roleCode === 'org_admin') && <em>组织负责人</em>}
