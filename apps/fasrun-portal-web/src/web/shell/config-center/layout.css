@@ -154,9 +154,9 @@ body:has(.config-center) {
   overflow: auto;
   margin: 16px;
   background: var(--fasrun-bg-surface);
-  border: 1px solid var(--fasrun-border-default);
+  border: 0;
   border-radius: var(--fasrun-radius);
-  box-shadow: var(--fasrun-shadow-xs);
+  box-shadow: var(--fasrun-shadow-md);
 }
 .config-center > .config-content > [role='alert'] {
   padding: 24px;
